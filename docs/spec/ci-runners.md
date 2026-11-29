@@ -1,7 +1,7 @@
 ---
 type: spec
 status: Accepted
-updated: 2026-11-21
+updated: 2026-11-30
 ---
 
 # CI 与 runner 约定
@@ -20,7 +20,7 @@ updated: 2026-11-21
 | stuhelper-tooling | public | Tooling checks |
 | stuhelper-platform | public | Platform checks |
 | stuhelper-backend | private | Backend checks |
-| stuhelper-web | public | Web checks、Contribution browser checks |
+| stuhelper-web | public | Web checks、各语言的 Contribution browser checks |
 | stuhelper-admin | public | Admin checks、Storage browser checks |
 | verification | private | Verification checks |
 | campus-adapters | private | Campus adapter checks |
@@ -37,7 +37,7 @@ updated: 2026-11-21
 | notifications、information-query | public | Notifications checks、Information query checks |
 | groups、search | public | Groups checks、Search checks |
 
-GitHub 的检查上下文可能包含调用 job 和实际 job。根仓、platform、Web、Admin 的 develop/main 分支保护要求 `check / <检查名>`，tooling 要求 `Tooling checks`。Web、Admin 浏览器检查按路径执行，命中时合入前核对结果。
+GitHub 的检查上下文可能包含调用 job 和实际 job。根仓、platform、Web、Admin 的 develop/main 分支保护要求 `check / <检查名>`，tooling 要求 `Tooling checks`。Web、Admin 浏览器检查按路径执行，命中时合入前核对结果。Web 浏览器检查按语言并行，各作业用单个 Playwright worker 依次运行桌面和手机项目。
 
 其他公开仓的两条维护分支当前未设置必需状态检查。私有仓库受 GitHub 套餐能力限制，由合入者核对上表的结果。始终以当前待合入提交和 GitHub 实际报告的检查名称为准。
 
