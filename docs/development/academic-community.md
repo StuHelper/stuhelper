@@ -1,7 +1,7 @@
 ---
 type: development
 status: Accepted
-updated: 2026-11-27
+updated: 2026-11-30
 ---
 
 # 课程目录与评课社区实施
@@ -31,6 +31,12 @@ catalog 表示课程目录模块，reviews 表示课程评价与导师评论模�
 管理原文和列表使用 `reviews.moderate` 学校权限并记录查看审计。审核结果、策略与重试使用各自 `moderation` 权限。公开响应使用讨论内作者标识和逐项授权的公开标签；目录更正由 `catalog.maintain` 学校范围限制。
 
 教师评分使用各课程等权平均，单门课评价多不会增加该课程权重。分课程统计与总体统计均返回展示等级和样本量，不显示精确均值。导师评论不参与评分。
+
+## 社区评价读取限制
+
+Reviews 候选包含 PostgreSQL 账号额度、请求级脚本拒绝、临时与永久禁读和本人申诉。Admin 在 `/moderation/reading-cases` 提供案件复核。Web 根据已生成的 OpenAPI 实现读取提示和申诉交互。[读取限制规格](../spec/review-reading-access.md)
+
+隔离 PostgreSQL 验证跨实例额度、第三次强命中并发、事务回滚、申诉幂等与到期清理。Admin 队列通过八语言桌面和移动浏览器检查。生产晋级依赖评价界面联合发布完成，自动禁读另依赖有效的隐私告知。
 
 ## 输入、权限与状态
 

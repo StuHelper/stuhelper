@@ -653,6 +653,7 @@ modules:
     contract_status: implemented
     specifications:
       - docs/spec/academic-content.md
+      - docs/spec/review-reading-access.md
       - docs/spec/content-management.md
       - docs/spec/action-eligibility.md
       - docs/spec/personal-center.md
@@ -669,6 +670,7 @@ modules:
       - reviews.read
       - reviews.write
       - reviews.moderate
+      - reviews.reading-cases
     capability_requires:
       reviews.read:
         - identity
@@ -676,7 +678,21 @@ modules:
         - identity
       reviews.moderate:
         - identity
+      reviews.reading-cases:
+        - identity
     scenario_tests:
+      REVREAD-01:
+        - reading_access_test.go#TestReadingPolicyRoutesAndFalsePositives
+      REVREAD-02:
+        - reading_access_test.go#TestReadingQuotaSharedAcrossInstances
+      REVREAD-03:
+        - reading_access_test.go#TestReadingCaseConcurrentThirdHitAndAppeals
+      REVREAD-04:
+        - contract_test.go#TestOpenAPISchemasHTTPContractAndDecisionParity
+      REVREAD-05:
+        - reading_access_test.go#TestReadingExpiryAndRetention
+      REVREAD-07:
+        - reading_access_test.go#TestReadingPolicyRoutesAndFalsePositives
       REVIEWUX-03:
         - reviewux_test.go#TestReviewGradeAndTeacherSelectionHTTPValidation
         - reviewux_test.go#TestReviewDraftWithdrawalAndHistoryRetainGradeAndSelection
@@ -1428,6 +1444,7 @@ applications:
       resources.read:
         - resources
     specifications:
+      - docs/spec/review-reading-access.md
       - docs/spec/sso-compatibility.md
       - docs/spec/internationalization.md
       - docs/spec/module-lifecycle.md
@@ -1446,6 +1463,9 @@ applications:
       - docs/spec/information-query.md
       - docs/spec/module-protocol.md
     scenario_tests:
+      REVREAD-06:
+        - tests/e2e/reading-cases.spec.mjs#confirms permanent restriction and reuses the original key after uncertainty
+        - tests/e2e/reading-cases.spec.mjs#clears private details when case access is revoked
       REVIEWUX-04:
         - tests/e2e/moderation.spec.mjs#moderation previews and applies multiple teachers from the review term
       CM-01:
