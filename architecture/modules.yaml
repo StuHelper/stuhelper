@@ -1347,6 +1347,7 @@ applications:
       resources.read:
         - resources
     specifications:
+      - docs/spec/review-reading-access.md
       - docs/spec/content-management.md
       - docs/spec/discovery-and-statistics.md
       - docs/spec/sso-compatibility.md
@@ -1366,6 +1367,9 @@ applications:
       - docs/spec/notifications.md
       - docs/spec/legal-documents.md
     scenario_tests:
+      REVREAD-06:
+        - tests/e2e/review-reading-access.spec.mjs#a temporary reading restriction offers an appeal and community reading returns after expiry
+        - tests/e2e/review-reading-access.spec.mjs#a script-client rejection shows the browser guidance without offering an account appeal
       VERIFICATION-UX-01:
         - tests/e2e/verification-ux.spec.mjs#finished applications and requests are folded into the history, open ones stay in view
       VERIFICATION-UX-04:
