@@ -85,10 +85,17 @@ modules:
     capabilities:
       - legal.documents
       - legal.manage
+      - legal.reading-confirmation
     capability_requires:
       legal.manage:
         - identity
+      legal.reading-confirmation:
+        - identity
     scenario_tests:
+      REVIEWFAQ-02:
+        - internal/legalapp/localized_reading_test.go#TestSiteDocumentLocalePublicationAndHistoricEvidence
+      REVIEWFAQ-03:
+        - internal/legalapp/localized_reading_test.go#TestFAQReadingTimeCrossDeviceRereadAndAudit
       LEGAL-01:
         - internal/legalapp/integration_test.go#TestPublishedVersionKeepsRenderedSnapshot
         - internal/legalapp/render_test.go#TestRenderDocumentFreezesLiteralValuesAndDigest
@@ -641,6 +648,7 @@ modules:
       - profiles
       - verification
       - identity
+      - legal
     interface_owner: reviews
     contract_status: implemented
     specifications:

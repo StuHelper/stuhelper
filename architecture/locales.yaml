@@ -73,6 +73,77 @@ same_text_exceptions:
         nav.campus:
           value: Campus
           reason: 西班牙语 Campus 表示校园，与英语同形。
+      ja-JP:
+        common.save:
+          value: 保存
+          reason: 日语在此处使用同形汉字词。
+        common.notProvided:
+          value: 未提供
+          reason: 日语在此处使用同形汉字词。
+        home.eyebrow:
+          value: StuHelper · 北京航空航天大学
+          reason: 品牌和大学正式名称保留原字形。
+        resources.editor.unsavedState:
+          value: 未保存
+          reason: 日语在此处使用同形汉字词。
+        resources.editor.term:
+          value: 学期
+          reason: 日语在此处使用同形汉字词。
+        verification.school:
+          value: 学校
+          reason: 日语在此处使用同形汉字词。
+        verification.stages.doctor:
+          value: 博士
+          reason: 日语在此处使用同形汉字词。
+        verification.stages.unknown:
+          value: 未提供
+          reason: 日语在此处使用同形汉字词。
+        verification.kinds.unknown:
+          value: 未提供
+          reason: 日语在此处使用同形汉字词。
+        verification.unified.student:
+          value: 学生
+          reason: 日语在此处使用同形汉字词。
+        demo.notifications:
+          value: 通知
+          reason: 日语在此处使用同形汉字词。
+        profile.save:
+          value: 保存
+          reason: 日语在此处使用同形汉字词。
+        profile.visibility.school:
+          value: 学校
+          reason: 日语在此处使用同形汉字词。
+        profile.badge.student:
+          value: 学生
+          reason: 日语在此处使用同形汉字词。
+        profile.card.fields.school:
+          value: 学校
+          reason: 日语在此处使用同形汉字词。
+        platform.scopes.schools.title:
+          value: 所属学校
+          reason: 日语在此处使用同形汉字词。
+        notifications.namedContent:
+          value: 「{name}」
+          reason: 仅包含名称占位符与作品名引号。
+        search.kinds.school:
+          value: 学校
+          reason: 日语在此处使用同形汉字词。
+        browse.department:
+          value: 学院
+          reason: 日语在此处使用同形汉字词。
+        browse.termLevel:
+          value: "{term}：{level}"
+          reason: 仅包含已本地化的参数和分隔符。
+        legal.latest:
+          value: 最新
+          reason: 日语在此处使用同形汉字词。
+        teacherHomepage.fields.degree:
+          value: 学位
+          reason: 日语在此处使用同形汉字词。
+      ko-KR:
+        notifications.namedContent:
+          value: 「{name}」
+          reason: 仅包含名称占位符与作品名引号。
   admin:
     shared:
       authentication.qq:
@@ -171,3 +242,152 @@ same_text_exceptions:
         common.no:
           value: "No"
           reason: 本语言的正确词语与英文拼写相同。
+      ja-JP:
+        preferences.position.fixed:
+          value: 固定
+          reason: 日语在此处使用同形汉字词。
+        preferences.tabbar.contextMenu.pin:
+          value: 固定
+          reason: 日语在此处使用同形汉字词。
+        preferences.tabbar.contextMenu.maximize:
+          value: 最大化
+          reason: 日语在此处使用同形汉字词。
+        preferences.breadcrumb.background:
+          value: 背景
+          reason: 日语在此处使用同形汉字词。
+        preferences.header.modeFixed:
+          value: 固定
+          reason: 日语在此处使用同形汉字词。
+        ui.tiptap.toolbar.italic:
+          value: 斜体
+          reason: 日语在此处使用同形汉字词。
+        ui.tiptap.toolbar.blockquote:
+          value: 引用
+          reason: 日语在此处使用同形汉字词。
+        ui.widgets.notifications:
+          value: 通知
+          reason: 日语在此处使用同形汉字词。
+        page.common.school:
+          value: 学校
+          reason: 日语在此处使用同形汉字词。
+        page.common.manage:
+          value: 管理
+          reason: 日语在此处使用同形汉字词。
+        page.common.operation:
+          value: 操作
+          reason: 日语在此处使用同形汉字词。
+        page.common.notProvided:
+          value: 未提供
+          reason: 日语在此处使用同形汉字词。
+        page.common.save:
+          value: 保存
+          reason: 日语在此处使用同形汉字词。
+        page.overview.states.stopping:
+          value: 停止中
+          reason: 日语在此处使用同形汉字词。
+        page.moderation.content:
+          value: 内容
+          reason: 日语在此处使用同形汉字词。
+        page.moderation.anonymous:
+          value: 匿名
+          reason: 日语在此处使用同形汉字词。
+        page.moderation.signed:
+          value: 署名
+          reason: 日语在此处使用同形汉字词。
+        page.moderation.batchState.updated:
+          value: 更新
+          reason: 日语在此处使用同形汉字词。
+        page.catalog.name:
+          value: 名称
+          reason: 日语在此处使用同形汉字词。
+        page.catalog.changeState.updated:
+          value: 更新
+          reason: 日语在此处使用同形汉字词。
+        page.catalog.kinds.term:
+          value: 学期
+          reason: 日语在此处使用同形汉字词。
+        page.catalog.importFields.name:
+          value: 名称
+          reason: 日语在此处使用同形汉字词。
+        page.resources.fieldKinds.integer:
+          value: 整数
+          reason: 日语在此处使用同形汉字词。
+        page.verification.student:
+          value: 学生
+          reason: 日语在此处使用同形汉字词。
+        page.verification.stages.doctor:
+          value: 博士
+          reason: 日语在此处使用同形汉字词。
+        page.verification.stages.unknown:
+          value: 未提供
+          reason: 日语在此处使用同形汉字词。
+        page.verification.kinds.unknown:
+          value: 未提供
+          reason: 日语在此处使用同形汉字词。
+        page.openPlatform.scopes.schools:
+          value: 所属学校
+          reason: 日语在此处使用同形汉字词。
+        page.billing.ivoryAmount:
+          value: Ivory {amount}
+          reason: Ivory 是站内单位，金额格式交给本地化接口。
+        page.access.school:
+          value: 学校
+          reason: 日语在此处使用同形汉字词。
+        page.audit.action:
+          value: 操作
+          reason: 日语在此处使用同形汉字词。
+        page.audit.actor:
+          value: 操作者
+          reason: 日语在此处使用同形汉字词。
+        page.audit.results.success:
+          value: 成功
+          reason: 日语在此处使用同形汉字词。
+        page.lookup.auditActor:
+          value: 操作者
+          reason: 日语在此处使用同形汉字词。
+        page.timetable.term:
+          value: 学期
+          reason: 日语在此处使用同形汉字词。
+        page.groups.actor:
+          value: 操作者
+          reason: 日语在此处使用同形汉字词。
+        page.groups.analysis:
+          value: 分析
+          reason: 日语在此处使用同形汉字词。
+        page.groups.commands.warn:
+          value: 警告
+          reason: 日语在此处使用同形汉字词。
+        page.groups.commands.analyze:
+          value: 分析
+          reason: 日语在此处使用同形汉字词。
+        page.groups.ruleKinds.warning_limit:
+          value: 警告上限
+          reason: 日语在此处使用同形汉字词。
+        page.groups.states.succeeded:
+          value: 成功
+          reason: 日语在此处使用同形汉字词。
+        page.eligibility.actions.vote:
+          value: 投票
+          reason: 日语在此处使用同形汉字词。
+        page.feedback.missing:
+          value: 未提供
+          reason: 日语在此处使用同形汉字词。
+        page.teacherSites.seconds:
+          value: "{value} 秒"
+          reason: 秒是日语使用的计时单位。
+        page.teacherSites.reasonCount:
+          value: "{reason}（{count}）"
+          reason: 仅包含已本地化的参数和分隔符。
+        page.teacherSites.status.succeeded:
+          value: 成功
+          reason: 日语在此处使用同形汉字词。
+        page.teacherHomepage.fields.degree:
+          value: 学位
+          reason: 日语在此处使用同形汉字词。
+        page.teacherHomepage.profile.pairValue:
+          value: 内容
+          reason: 日语在此处使用同形汉字词。
+      ko-KR:
+        page.billing.ivoryAmount:
+          value: Ivory {amount}
+          reason: Ivory 是站内单位，金额格式交给本地化接口。
