@@ -1347,6 +1347,7 @@ applications:
       - docs/spec/catalog-operations.md
       - docs/spec/academic-content.md
       - docs/spec/notifications.md
+      - docs/spec/legal-documents.md
     scenario_tests:
       VERIFICATION-UX-01:
         - tests/e2e/verification-ux.spec.mjs#finished applications and requests are folded into the history, open ones stay in view
@@ -1433,6 +1434,7 @@ applications:
       - docs/spec/admin-operations.md
       - docs/spec/content-management.md
       - docs/spec/academic-content.md
+      - docs/spec/legal-documents.md
       - docs/spec/storage-placement.md
       - docs/spec/storage-contribution.md
       - docs/spec/resource-sharing.md
