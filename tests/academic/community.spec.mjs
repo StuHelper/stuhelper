@@ -67,6 +67,11 @@ export async function fixture(page){
       if(kind==='teacher'&&u.searchParams.get('class_id'))items=[teacher];
       return fulfill(route,{items,next:''});
     }
+    if(p.startsWith('/api/v1/catalog/addresses/')){
+      const [kind,address]=p.split('/').slice(-2).map(decodeURIComponent);
+      const entry=(directory[kind]??[]).find(item=>(item.address_id??item.id)===address||item.id===address);
+      return entry?fulfill(route,{object:entry,ids:[entry.id]}):fulfill(route,{code:'not_found'},404);
+    }
     if(p==='/api/v1/catalog/objects/lookup'){const ids=(u.searchParams.get('ids')??'').split(',');const items=Object.values(directory).flat().filter(item=>ids.includes(item.id)&&!restrictedKinds.has(item.kind));return fulfill(route,{items,missing_ids:ids.filter(id=>!items.some(item=>item.id===id))});}
     if(p.startsWith('/api/v1/catalog/objects/')){const id=p.split('/')[5];const item=Object.values(directory).flat().find(v=>v.id===id);if(item&&restrictedKinds.has(item.kind))return fulfill(route,{code:'not_found'},404);}
     if(p.endsWith('/summary')){const id=p.split('/').at(-2);const entry=Object.values(directory).flat().find(item=>item.id===id);return fulfill(route,{object:entry,school,department:entry.kind==='course'?directory.department[0]:null,categories:entry.kind==='course'?directory.category:[],natures:entry.kind==='course'?directory.nature:[],courses: [], teachers: [], course_count:1,teacher_count:entry.kind==='course'?2:1});}
@@ -130,8 +135,7 @@ test('former course link opens the current course with its names and context', a
   const locale = info.project.metadata.locale;
   const labels = catalogue(info).academic.subject;
   const current = { ...course, english_name: 'Systems Engineering', former_codes: ['OLD-201'], former_names: ['Original title'] };
-  await page.route('**/catalog/objects/old-course/summary', route => fulfill(route, { code: 'not_found' }, 404));
-  await page.route('**/catalog/objects/old-course/resolution', route => fulfill(route, {
+  await page.route('**/catalog/addresses/course/old-course', route => fulfill(route, {
     object: { ...current, canonical_id: current.id }, ids: ['old-course', current.id],
   }));
   await page.route('**/catalog/objects/course/summary', route => fulfill(route, {
@@ -159,7 +163,7 @@ test('course review renders grades and retries the selected teacher array after 
   await expect(card).toContainText(a.grade.display.replace('{value}',formatter.format(92)));
   const names=new Intl.ListFormat(info.project.metadata.locale,{style:'long',type:'conjunction'});
   await expect(card).toContainText(names.format(['Teacher A','Teacher B']));
-  await page.getByRole('button',{name:a.subject.writeCourse,exact:true}).click();
+  await page.getByRole('main').getByRole('button',{name:a.subject.writeCourse,exact:true}).click();
   const editor=editorOf(page,a,'course');
   const terms=editor.getByRole('group',{name:a.editor.term,exact:true});
   await expect(terms.getByRole('radio',{name:`Spring semester ${a.editor.enrolledMark}`,exact:true})).toBeVisible();
@@ -169,10 +173,9 @@ test('course review renders grades and retries the selected teacher array after 
   await expect(teachers.getByRole('checkbox',{name:/Teacher B/})).toHaveCount(0);
   await pick(editor,a.editor.teacher,'Teacher A');
   await pick(editor,a.editor.term,'Spring semester');
-  await expect(teachers.getByRole('checkbox',{name:`Teacher B ${a.editor.enrolledMark}`,exact:true})).toBeVisible();
+  await expect(teachers.getByRole('checkbox',{name:`Teacher B ${a.editor.enrolledMark}`,exact:true})).toBeChecked();
   await expect(teachers.getByRole('checkbox',{name:/Teacher A/})).not.toBeChecked();
   await pick(editor,a.editor.teacher,'Teacher A');
-  await pick(editor,a.editor.teacher,'Teacher B');
   await rate(editor,a);
   await editor.getByLabel(a.editor.title,{exact:true}).fill('My course review');
   await editor.getByLabel(a.editor.body,{exact:true}).fill('First-hand teaching experience.');
@@ -235,6 +238,7 @@ test('public course summaries work without teaching counts and hidden teaching r
 
 test('incomplete draft saves and later publishes through its original draft',async({page},info)=>{
   const a=catalogue(info).academic,posts=[];
+  await page.route('**/api/v1/reviews/compose?*',route=>fulfill(route,courseComposer(new URL(route.request().url()).searchParams.get('term_id'),false)));
   await page.route('**/api/v1/reviews/me/drafts',route=>{
     posts.push({path:new URL(route.request().url()).pathname,body:route.request().postDataJSON()});
     return fulfill(route,{id:'draft',state:'draft',revision:1});
@@ -244,7 +248,7 @@ test('incomplete draft saves and later publishes through its original draft',asy
     return fulfill(route,{id:'published',state:'published',revision:1});
   });
   await page.goto(`/courses/course?lang=${info.project.metadata.locale}`);
-  await page.getByRole('button',{name:a.subject.writeCourse,exact:true}).click();
+  await page.getByRole('main').getByRole('button',{name:a.subject.writeCourse,exact:true}).click();
   const editor=editorOf(page,a,'course');
   await editor.getByLabel(a.editor.body,{exact:true}).fill('Working notes.');
   await editor.getByRole('button',{name:a.editor.saveDraft,exact:true}).click();
@@ -342,7 +346,7 @@ test('a member without school data authorization can submit from public candidat
     return fulfill(route,{id:'new-review',state:'pending',revision:1});
   });
   await page.goto(`/courses/course?lang=${info.project.metadata.locale}`);
-  await page.getByRole('button',{name:a.subject.writeCourse,exact:true}).click();
+  await page.getByRole('main').getByRole('button',{name:a.subject.writeCourse,exact:true}).click();
   const editor=editorOf(page,a,'course');
   await expect(editor.getByRole('button',{name:a.editor.saveDraft,exact:true})).toBeEnabled();
   await pick(editor,a.editor.term,'Fall semester');
