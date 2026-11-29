@@ -89,6 +89,12 @@ const catalogue=info=>JSON.parse(fs.readFileSync(path.join(web,`src/locales/${in
 const dimensionNames=['recommendation','quality','difficulty','workload','grading'];
 const draftInput={kind:'course',target_id:'course',term_id:'fall',teacher_ids:['teacher-a'],title:'Saved review',body:'Saved first-hand experience.',ratings:[3,3,3,3,3],signed:false};
 const editorOf=(page,a,kind)=>page.locator('form').filter({has:page.getByRole('heading',{name:a.editor.heading[kind],exact:true})});
+async function openReplyEditor(page, info, academic) {
+  await page.goto(`/reviews/review?lang=${info.project.metadata.locale}`);
+  const card = page.locator('.pinned #review-review');
+  await card.getByRole('button', { name: academic.review.reply, exact: true }).click();
+  return card.locator('form.editor');
+}
 const pick=(scope,label,option)=>scope.getByRole('group',{name:label,exact:true}).getByText(option,{exact:true}).click();
 async function choose(page,label,option){
   await page.getByRole('combobox',{name:label}).click();
@@ -309,13 +315,12 @@ test('a saved draft with another grade scale keeps its value when restored',asyn
   expect(posted).toMatchObject({revision:2,input:{body:saved.input.body,grade:savedGrade}});
 });
 
-test('discussion refresh preserves writing and fixed identity when replying',async({page},info)=>{
+test('voting keeps the inline reply text and its fixed identity',async({page},info)=>{
   const a=catalogue(info).academic;let posted;
   await page.route('**/api/v1/reviews/compose?*',route=>fulfill(route,{...composeBase,identity:'anonymous'}));
   await page.route('**/api/v1/reviews/review/actions',route=>fulfill(route,{id:'review',state:'published',revision:1}));
   await page.route('**/api/v1/reviews/review/replies',route=>{posted=route.request().postDataJSON();return fulfill(route,{id:'reply',state:'published',revision:1})});
-  await page.goto(`/reviews/review?lang=${info.project.metadata.locale}`);
-  const editor=editorOf(page,a,'reply');
+  const editor=await openReplyEditor(page,info,a);
   await editor.getByLabel(a.editor.body,{exact:true}).fill('Reply kept while voting.');
   await expect(editor.getByRole('checkbox')).toHaveCount(0);
   await expect(editor.getByText(a.editor.identityAnonymous,{exact:true})).toBeVisible();
@@ -342,7 +347,7 @@ test('a member without school data authorization can submit from public candidat
   await expect(editor.getByRole('button',{name:a.editor.saveDraft,exact:true})).toBeEnabled();
   await pick(editor,a.editor.term,'Fall semester');
   await expect(editor.getByRole('checkbox',{name:'Teacher A',exact:true})).toBeVisible();
-  await expect(editor.getByText(a.editor.enrolledLegend,{exact:true})).toHaveCount(0);
+  await expect(editor.getByText(a.editor.enrolledLegend)).toHaveCount(0);
   await editor.getByLabel(a.editor.title,{exact:true}).fill('My course review');
   await editor.getByLabel(a.editor.body,{exact:true}).fill('First-hand teaching experience.');
   await rate(editor,a);
@@ -378,8 +383,7 @@ test('own-course teacher reply visibly requires authorized name and teacher badg
   const a=catalogue(info).academic,labels=a.disclosure.labels;let posted;
   await page.route('**/api/v1/reviews/compose?*',route=>fulfill(route,{...composeBase,identity:'anonymous',teacher_reply:true,disclosures:[{key:'real_name',value:'Synthetic Teacher',required:true},{key:'teacher',value:'verified',required:true},{key:'organization',value:'Synthetic Faculty',required:false}]}));
   await page.route('**/api/v1/reviews/review/replies',route=>{posted=route.request().postDataJSON();return fulfill(route,{id:'teacher-reply',state:'published',revision:1})});
-  await page.goto(`/reviews/review?lang=${info.project.metadata.locale}`);
-  const editor=editorOf(page,a,'reply');
+  const editor=await openReplyEditor(page,info,a);
   await expect(editor.getByText(a.disclosure.teacherRequired,{exact:true})).toBeVisible();
   await editor.getByLabel(a.editor.body,{exact:true}).fill('Response from the verified teacher.');
   const publish = editor.getByRole('button',{name:a.editor.publish,exact:true});
@@ -398,8 +402,7 @@ test('teacher replying elsewhere can disclose only the verification badge',async
   const a=catalogue(info).academic,labels=a.disclosure.labels;let posted;
   await page.route('**/api/v1/reviews/compose?*',route=>fulfill(route,{...composeBase,teacher_reply:false,disclosures:[{key:'real_name',value:'Synthetic Teacher',required:false},{key:'teacher',value:'verified',required:false},{key:'organization',value:'Synthetic Faculty',required:false}]}));
   await page.route('**/api/v1/reviews/review/replies',route=>{posted=route.request().postDataJSON();return fulfill(route,{id:'teacher-reply',state:'published',revision:1})});
-  await page.goto(`/reviews/review?lang=${info.project.metadata.locale}`);
-  const editor=editorOf(page,a,'reply');
+  const editor=await openReplyEditor(page,info,a);
   await editor.getByRole('checkbox',{name:new RegExp(labels.teacher)}).check();
   await expect(editor.getByRole('checkbox',{name:new RegExp(labels.real_name)})).not.toBeChecked();
   await editor.getByLabel(a.editor.body,{exact:true}).fill('Reply with badge only.');
