@@ -1,41 +1,39 @@
 {
   "schema_version": 1,
-  "release": "v0.1.36",
   "projects": {
     "platform": {
       "repository": "https://github.com/StuHelper/stuhelper-platform.git",
-      "tag": "v0.2.2",
-      "revision": "7ad9cacaf32e9a428c6ae1e00c8c9465b643b3cd",
+      "tag": "v0.2.3",
+      "revision": "df9d04bfd29733465ece5fcc95928fa97807f56c",
       "dirty": false
     },
     "web": {
       "repository": "https://github.com/StuHelper/stuhelper-web.git",
-      "tag": "v0.1.28",
-      "revision": "d707cac31c02ebb2428ac828ebd22a5d35bb4d8b",
+      "revision": "e6e8723db841650943c79eca8e39a55ac47048d9",
       "dirty": false
     },
     "admin": {
       "repository": "https://github.com/StuHelper/stuhelper-admin.git",
-      "tag": "v0.1.15",
-      "revision": "05fb0f555e76d488362994981e79cb40346d7df2",
+      "tag": "v0.1.22",
+      "revision": "02bf4d7436c55bb7583a3a1a88a3ff85d577c3fe",
       "dirty": false
     },
     "verification": {
       "repository": "https://github.com/StuHelper/stuhelper-verification.git",
-      "tag": "v0.1.12",
-      "revision": "00079ec18cfc7e62fc4e8a88f0e8078ab91c84c1",
+      "tag": "v0.1.22",
+      "revision": "ebf8407ba37683d2e023f0b10462ad13d87c530c",
       "dirty": false
     },
     "storage": {
       "repository": "https://github.com/StuHelper/stuhelper-storage.git",
-      "tag": "v0.1.6",
-      "revision": "97adc66101549c65a863b3246916d136f470fdc7",
+      "tag": "v0.1.10",
+      "revision": "432d29725f0f12a83666e9b134b45dce8e381034",
       "dirty": false
     },
     "media": {
       "repository": "https://github.com/StuHelper/stuhelper-media.git",
-      "tag": "v0.1.3",
-      "revision": "83ea1d2257c2ebe4a2581acbfcac88f425cdda9f",
+      "tag": "v0.1.5",
+      "revision": "763411eaf53c18eb3dcc222b379a7386e315dde4",
       "dirty": false
     },
     "storage-contribution": {
@@ -46,20 +44,20 @@
     },
     "billing": {
       "repository": "https://github.com/StuHelper/stuhelper-billing.git",
-      "tag": "v0.1.2",
-      "revision": "9959d1c37f77c34616dddddde13e1f4a86216ae1",
+      "tag": "v0.1.3",
+      "revision": "fd2118ab1c03128dac925b3fdcc0ae747af90547",
       "dirty": false
     },
     "backend": {
       "repository": "https://github.com/StuHelper/stuhelper-backend.git",
-      "tag": "v0.1.55",
-      "revision": "f76d1768208bf24c5d06c76ca8d6ee1c34b5b78b",
+      "tag": "v0.1.87",
+      "revision": "9657326354ae69fe456f06e1d08784c2ddc15b2a",
       "dirty": false
     },
     "catalog": {
       "repository": "https://github.com/StuHelper/stuhelper-catalog.git",
-      "tag": "v0.1.19",
-      "revision": "f59a12c4da8e8ca9f4a009bac941742ff4d50a94",
+      "tag": "v0.1.38",
+      "revision": "d6c24b0dca53afc9721627a06339c982bd7bf4c4",
       "dirty": false
     },
     "open-platform": {
@@ -70,32 +68,32 @@
     },
     "favorites": {
       "repository": "https://github.com/StuHelper/stuhelper-favorites.git",
-      "tag": "v0.1.3",
-      "revision": "00b1b58713ab820d13d23257252a4f5ff0541a2e",
+      "tag": "v0.1.6",
+      "revision": "7074b95103cce0ba67354b6f90b7b8309cd35dea",
       "dirty": false
     },
     "reviews": {
       "repository": "https://github.com/StuHelper/stuhelper-reviews.git",
-      "tag": "v0.1.10",
-      "revision": "8a84cc8c1d48598188459c02f72572be70f17ee7",
+      "tag": "v0.1.17",
+      "revision": "bda14b21e3e0fca5e06f79a8bcdaf23dec42441b",
       "dirty": false
     },
     "moderation": {
       "repository": "https://github.com/StuHelper/stuhelper-moderation.git",
-      "tag": "v0.1.7",
-      "revision": "a7826fb8df928fe15863bb9b840677383c16c051",
+      "tag": "v0.1.8",
+      "revision": "04dfecce5364458f3649e67927e580ee7e975933",
       "dirty": false
     },
     "resources": {
       "repository": "https://github.com/StuHelper/stuhelper-resources.git",
-      "tag": "v0.1.5",
-      "revision": "48350b1a9a836bab07c10cb117da8ed95777c874",
+      "tag": "v0.1.6",
+      "revision": "90739e8def893bebc54f23b0c2ea7560554a4883",
       "dirty": false
     },
     "profiles": {
       "repository": "https://github.com/StuHelper/stuhelper-profiles.git",
-      "tag": "v0.1.3",
-      "revision": "55c971bf36b6369ce645d29c11cdf8b51ab51a1a",
+      "tag": "v0.1.4",
+      "revision": "30eecd1492d9e3443362ef625b6aa9f9ddbb238b",
       "dirty": false
     },
     "qq-binding": {
@@ -112,14 +110,14 @@
     },
     "information-query": {
       "repository": "https://github.com/StuHelper/stuhelper-information-query.git",
-      "tag": "v0.1.1",
-      "revision": "7ea41152e8704449a3de289e43454c007a895041",
+      "tag": "v0.1.2",
+      "revision": "70ffb021318d414e6d77c69f35f96055f02438d7",
       "dirty": false
     },
     "search": {
       "repository": "https://github.com/StuHelper/stuhelper-search.git",
-      "tag": "v0.1.4",
-      "revision": "b914c258a758dcab6a99aeb764820f8a66fc88fb",
+      "tag": "v0.1.5",
+      "revision": "66fa3d8bd00db0d0332e90ff5ddaa9974993a050",
       "dirty": false
     },
     "groups": {
@@ -130,20 +128,20 @@
     },
     "tooling": {
       "repository": "https://github.com/StuHelper/stuhelper-tooling.git",
-      "tag": "v0.1.13",
-      "revision": "22286b08303bc8a60606ebf67df862ebece10116",
+      "tag": "v0.1.14",
+      "revision": "7e539a84af85eb1bfe987d9960a3ff9319265504",
       "dirty": false
     },
     "ops": {
       "repository": "https://github.com/StuHelper/stuhelper-ops.git",
-      "tag": "v0.1.35",
-      "revision": "11d42340eb88ff81ef12341e4338ccc3ae6637d6",
+      "tag": "v0.1.42",
+      "revision": "613b6c66316495b8f1ae0b0a6e96ac37a0967770",
       "dirty": false
     },
     "campus-adapters": {
       "repository": "https://github.com/StuHelper/stuhelper-campus-adapters.git",
-      "tag": "v0.1.23",
-      "revision": "d1cee8015a77ebf04f7c73e7083fdfe3afa9b1e2",
+      "tag": "v0.1.32",
+      "revision": "ce43b05f74b9ee0e0840160a8429fd88e78b6b0f",
       "dirty": false
     },
     "storage-bhpan": {
