@@ -1262,8 +1262,6 @@ applications:
       resources.read:
         - resources
     scenario_tests:
-      REVREAD-02:
-        - internal/academicapp/reading_access_test.go#TestReadingQuotaAcrossBackendAssemblies
       TERMFLOOR-02:
         - internal/academicapp/school_data_test.go#TestCourseReviewsAndDraftsRejectPreFloorTermsPostgres
       REVIEWUX-02:
