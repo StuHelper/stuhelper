@@ -693,6 +693,9 @@ modules:
         - reading_access_test.go#TestReadingExpiryAndRetention
       REVREAD-07:
         - reading_access_test.go#TestReadingPolicyRoutesAndFalsePositives
+      REVIEWENC-01:
+        - text_encoding_test.go#TestCommunityReviewTextEncodingHTTP
+        - contract_test.go#TestOpenAPISchemasHTTPContractAndDecisionParity
       REVIEWUX-03:
         - reviewux_test.go#TestReviewGradeAndTeacherSelectionHTTPValidation
         - reviewux_test.go#TestReviewDraftWithdrawalAndHistoryRetainGradeAndSelection
