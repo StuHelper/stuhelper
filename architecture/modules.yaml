@@ -68,6 +68,7 @@ modules:
       QQB-04:
         - internal/qqbindingapp/assembly_test.go#TestQQBindingAssemblyOAuthBotsFactsAndClosure
         - internal/qqbindingapp/assembly_test.go#TestQQBindingConfigRejectsUnknownFieldsAndPublicFiles
+        - internal/qqbindingapp/bots_config_test.go#TestQQBindingConfiguredBotsGuideVerificationAndFailureIsolation
   - id: legal
     repository: StuHelper/stuhelper-backend
     visibility: private
@@ -1219,6 +1220,8 @@ modules:
       QQB-01:
         - integration_test.go#TestIndependentBindingsCodesConflictAndClosure
         - integration_test.go#TestCodeRetentionAndReissue
+        - replay_and_rate_test.go#TestVerifyBotRejectsStaleReplayAfterUnlinkReleaseOrClosure
+        - conflict_test.go#TestBotConflictKeepsOriginalBindingAndHonorsClosure
       QQB-02:
         - connect_login_test.go#TestQQLoginConfirmCancelAndRepair
         - connect_login_test.go#TestQQLoginConflictRollsBackBindingAuditOutbox
@@ -1232,8 +1235,11 @@ modules:
       QQB-05:
         - koishi/plugin.test.mjs#accepts group-read only for the private systemd credential
         - koishi/plugin.test.mjs#only direct codes from configured platforms are submitted with stable retry keys
+        - koishi/plugin.test.mjs#official C2C scoped OpenID is used for submission and passive reply
         - koishi/plugin.test.mjs#failure and rate responses do not reveal ownership and all locales carry warnings
         - koishi/plugin.test.mjs#409 replies distinguish an occupied account slot from foreign ownership
+        - koishi/plugin.test.mjs#platform prefix prevents sending OneBot or official QQ codes to the wrong bot across 8 locales
+        - koishi/plugin.test.mjs#409 ownership conflict with conflict_ref includes ticket reference across all 8 locales without leaking holder
 applications:
   - id: backend
     repository: StuHelper/stuhelper-backend
