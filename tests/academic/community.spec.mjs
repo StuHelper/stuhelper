@@ -23,7 +23,10 @@ const schedules=[obj('schedule','schedule','Teaching time',{class_id:'class-one'
 const restrictedKinds=new Set(['term_course','class','assignment','schedule']);
 const directory={term_course:offerings,class:classes,schedule:schedules,school:[school],department:[obj('dept','department','Test College')],category:[obj('seminar','category','Test Seminar')],nature:[obj('optional','nature','Optional')],term:terms,course:[course],teacher:[teacher,otherTeacher]};
 const dimensions=Array.from({length:5},()=>({level:3,samples:2,courses:1}));
-const review={id:'review',root_id:'review',kind:'course',school_id:'school',target_id:'course',term_id:'fall',title:'A student review',body:'Useful course content.',ratings:[3,3,3,3,3],author:{anonymous:true,handle:'anonymous'},revision:1,published_at:'2026-10-27T00:00:00Z',upvotes:0,downvotes:0,my_vote:0,mine:false,state:'published',can_edit:false,teacher_ids:['teacher-a','teacher-b'],grade:{scale:'percent',value:92}};
+const reviewId='ReVi00000001';
+const createdReviewId='ReVi00000002';
+const replyId='RePl00000001';
+const review={id:reviewId,root_id:reviewId,kind:'course',school_id:'school',target_id:'course',term_id:'fall',title:'A student review',body:'Useful course content.',ratings:[3,3,3,3,3],author:{anonymous:true,handle:'anonymous'},revision:1,published_at:'2026-10-27T00:00:00Z',upvotes:0,downvotes:0,my_vote:0,mine:false,state:'published',can_edit:false,teacher_ids:['teacher-a','teacher-b'],grade:{scale:'percent',value:92}};
 // A member with current consent and confirmed campus eligibility.
 const member={authenticated:true,content_school_id:'school',profile:{id:'00000000-0000-4000-8000-000000000001',nickname:'Fixture student',nickname_required:false,bio:'',visibility:{school:true,badge:true,department:true,grade:false,reviews:true,resources:true},group_card_consent:{school:false,grade:false,department:false,name:false,student_id:false,gender:false,nickname:false},revision:1},csrf_token:'a'.repeat(43),phone_bound:true,administrator:false,expires_at:'2030-01-01T00:00:00Z'};
 const webSession = JSON.parse(fs.readFileSync(path.join(web, 'contracts/session.openapi.json'), 'utf8'));
@@ -83,7 +86,7 @@ export async function fixture(page){
     if(p==='/api/v1/reviews/presentation')return fulfill(route,{effective:{school_id:'school',revision:0,rating_texts:{}},configured:null,source:'default'});
     if(p==='/api/v1/reviews/statistics')return fulfill(route,{dimensions,courses:[{course_id:'course',dimensions}],next:'',from:u.searchParams.get('from'),until:u.searchParams.get('until')});
     if(p==='/api/v1/reviews'&&route.request().method()==='GET')return fulfill(route,{items:u.searchParams.get('kind')==='course'?[review]:[],next:''});
-    if(p==='/api/v1/reviews/review')return fulfill(route,review);
+    if(p===`/api/v1/reviews/${reviewId}`)return fulfill(route,review);
     if(p==='/api/v1/reviews/me/entries')return fulfill(route,{items:[],next:''});
     if(p==='/api/v1/reviews/me/references'){const ids=(u.searchParams.get('ids')??'').split(',');const items=Object.values(directory).flat().filter(item=>ids.includes(item.id)&&!restrictedKinds.has(item.kind)).map(({id,kind,name})=>({id,kind,name}));return fulfill(route,{items,missing_ids:ids.filter(id=>!items.some(item=>item.id===id))});}
     if(p.startsWith('/api/v1/reviews/me/')||p==='/api/v1/moderation/tasks')return fulfill(route,[]);
@@ -95,8 +98,8 @@ const dimensionNames=['recommendation','quality','difficulty','workload','gradin
 const draftInput={kind:'course',target_id:'course',term_id:'fall',teacher_ids:['teacher-a'],title:'Saved review',body:'Saved first-hand experience.',ratings:[3,3,3,3,3],signed:false};
 const editorOf=(page,a,kind)=>page.locator('form').filter({has:page.getByRole('heading',{name:a.editor.heading[kind],exact:true})});
 async function openReplyEditor(page, info, academic) {
-  await page.goto(`/reviews/review?lang=${info.project.metadata.locale}`);
-  const card = page.locator('.pinned #review-review');
+  await page.goto(`/reviews/${reviewId}?lang=${info.project.metadata.locale}`);
+  const card = page.locator(`.pinned #review-${reviewId}`);
   await card.getByRole('button', { name: academic.review.reply, exact: true }).click();
   return card.locator('form.editor');
 }
@@ -154,7 +157,7 @@ test('course review renders grades and retries the selected teacher array after 
     if(route.request().method()!=='POST')return route.fallback();
     posts.push({body:route.request().postData(),key:route.request().headers()['idempotency-key']});
     if(posts.length===1)return route.abort('failed');
-    return fulfill(route,{id:'new-review',state:'pending',revision:1});
+    return fulfill(route,{id:createdReviewId,state:'pending',revision:1});
   });
   await page.goto(`/courses/course?lang=${info.project.metadata.locale}`);
   const card=page.locator('article').filter({hasText:'Useful course content.'}).first();
@@ -195,7 +198,7 @@ test('course review renders grades and retries the selected teacher array after 
 
 test('mentor template can be replaced without rating fields',async({page},info)=>{
   const a=catalogue(info).academic;let posted;
-  await page.route('**/api/v1/reviews',async route=>{if(route.request().method()!=='POST')return route.fallback();posted=route.request().postDataJSON();return fulfill(route,{id:'mentor',state:'published',revision:1});});
+  await page.route('**/api/v1/reviews',async route=>{if(route.request().method()!=='POST')return route.fallback();posted=route.request().postDataJSON();return fulfill(route,{id:createdReviewId,state:'published',revision:1});});
   await page.goto(`/teachers/teacher-a?lang=${info.project.metadata.locale}`);
   await page.getByRole('button',{name:a.subject.writeMentor,exact:true}).click();
   const editor=editorOf(page,a,'mentor');
@@ -245,7 +248,7 @@ test('incomplete draft saves and later publishes through its original draft',asy
   });
   await page.route('**/api/v1/reviews/me/drafts/draft/publish',route=>{
     posts.push({path:new URL(route.request().url()).pathname,body:route.request().postDataJSON()});
-    return fulfill(route,{id:'published',state:'published',revision:1});
+    return fulfill(route,{id:createdReviewId,state:'published',revision:1});
   });
   await page.goto(`/courses/course?lang=${info.project.metadata.locale}`);
   await page.getByRole('main').getByRole('button',{name:a.subject.writeCourse,exact:true}).click();
@@ -270,7 +273,7 @@ test('draft conflict keeps local writing until the author chooses a version',asy
   await page.route('**/api/v1/reviews/me/drafts/draft/publish',route=>{
     const body=route.request().postDataJSON();
     if(body.revision===1)return fulfill(route,{code:'conflict'},409);
-    posted=body;return fulfill(route,{id:'published',state:'published',revision:1});
+    posted=body;return fulfill(route,{id:createdReviewId,state:'published',revision:1});
   });
   await page.goto(`/me/reviews?tab=drafts&lang=${info.project.metadata.locale}`);
   await page.getByRole('button',{name:all.me.continueEditing,exact:true}).click();
@@ -301,7 +304,7 @@ test('a saved draft with another grade scale keeps its value when restored',asyn
     const body=route.request().postDataJSON();
     if(body.revision===1)return fulfill(route,{code:'conflict'},409);
     posted=body;
-    return fulfill(route,{id:'published',state:'published',revision:1});
+    return fulfill(route,{id:createdReviewId,state:'published',revision:1});
   });
   await page.goto(`/me/reviews?tab=drafts&lang=${info.project.metadata.locale}`);
   await page.getByRole('button',{name:all.me.continueEditing,exact:true}).click();
@@ -322,8 +325,8 @@ test('a saved draft with another grade scale keeps its value when restored',asyn
 test('voting keeps the inline reply text and its fixed identity',async({page},info)=>{
   const a=catalogue(info).academic;let posted;
   await page.route('**/api/v1/reviews/compose?*',route=>fulfill(route,{...composeBase,identity:'anonymous'}));
-  await page.route('**/api/v1/reviews/review/actions',route=>fulfill(route,{id:'review',state:'published',revision:1}));
-  await page.route('**/api/v1/reviews/review/replies',route=>{posted=route.request().postDataJSON();return fulfill(route,{id:'reply',state:'published',revision:1})});
+  await page.route(`**/api/v1/reviews/${reviewId}/actions`,route=>fulfill(route,{id:reviewId,state:'published',revision:1}));
+  await page.route(`**/api/v1/reviews/${reviewId}/replies`,route=>{posted=route.request().postDataJSON();return fulfill(route,{id:replyId,state:'published',revision:1})});
   const editor=await openReplyEditor(page,info,a);
   await editor.getByLabel(a.editor.body,{exact:true}).fill('Reply kept while voting.');
   await expect(editor.getByRole('checkbox')).toHaveCount(0);
@@ -343,7 +346,7 @@ test('a member without school data authorization can submit from public candidat
   await page.route('**/api/v1/reviews',route=>{
     if(route.request().method()!=='POST')return route.fallback();
     posted=route.request().postDataJSON();
-    return fulfill(route,{id:'new-review',state:'pending',revision:1});
+    return fulfill(route,{id:createdReviewId,state:'pending',revision:1});
   });
   await page.goto(`/courses/course?lang=${info.project.metadata.locale}`);
   await page.getByRole('main').getByRole('button',{name:a.subject.writeCourse,exact:true}).click();
@@ -365,7 +368,7 @@ test('a member without school data authorization can submit from public candidat
 test('student selects authoritative real name independently and sends no attribute values',async({page},info)=>{
   const a=catalogue(info).academic,labels=a.disclosure.labels;let posted;
   await page.route('**/api/v1/reviews/compose?*',route=>fulfill(route,{...composeBase,disclosures:[{key:'real_name',value:'Synthetic Student',required:false},{key:'gender',value:'Synthetic gender',required:false},{key:'department',value:'Synthetic College',required:false}]}));
-  await page.route('**/api/v1/reviews',route=>{if(route.request().method()!=='POST')return route.fallback();posted=route.request().postDataJSON();return fulfill(route,{id:'named-student',state:'published',revision:1})});
+  await page.route('**/api/v1/reviews',route=>{if(route.request().method()!=='POST')return route.fallback();posted=route.request().postDataJSON();return fulfill(route,{id:createdReviewId,state:'published',revision:1})});
   await page.goto(`/teachers/teacher-a?lang=${info.project.metadata.locale}`);
   await page.getByRole('button',{name:a.subject.writeMentor,exact:true}).click();
   const editor=editorOf(page,a,'mentor');
@@ -386,7 +389,7 @@ test('student selects authoritative real name independently and sends no attribu
 test('own-course teacher reply visibly requires authorized name and teacher badge',async({page},info)=>{
   const a=catalogue(info).academic,labels=a.disclosure.labels;let posted;
   await page.route('**/api/v1/reviews/compose?*',route=>fulfill(route,{...composeBase,identity:'anonymous',teacher_reply:true,disclosures:[{key:'real_name',value:'Synthetic Teacher',required:true},{key:'teacher',value:'verified',required:true},{key:'organization',value:'Synthetic Faculty',required:false}]}));
-  await page.route('**/api/v1/reviews/review/replies',route=>{posted=route.request().postDataJSON();return fulfill(route,{id:'teacher-reply',state:'published',revision:1})});
+  await page.route(`**/api/v1/reviews/${reviewId}/replies`,route=>{posted=route.request().postDataJSON();return fulfill(route,{id:replyId,state:'published',revision:1})});
   const editor=await openReplyEditor(page,info,a);
   await expect(editor.getByText(a.disclosure.teacherRequired,{exact:true})).toBeVisible();
   await editor.getByLabel(a.editor.body,{exact:true}).fill('Response from the verified teacher.');
@@ -405,7 +408,7 @@ test('own-course teacher reply visibly requires authorized name and teacher badg
 test('teacher replying elsewhere can disclose only the verification badge',async({page},info)=>{
   const a=catalogue(info).academic,labels=a.disclosure.labels;let posted;
   await page.route('**/api/v1/reviews/compose?*',route=>fulfill(route,{...composeBase,teacher_reply:false,disclosures:[{key:'real_name',value:'Synthetic Teacher',required:false},{key:'teacher',value:'verified',required:false},{key:'organization',value:'Synthetic Faculty',required:false}]}));
-  await page.route('**/api/v1/reviews/review/replies',route=>{posted=route.request().postDataJSON();return fulfill(route,{id:'teacher-reply',state:'published',revision:1})});
+  await page.route(`**/api/v1/reviews/${reviewId}/replies`,route=>{posted=route.request().postDataJSON();return fulfill(route,{id:replyId,state:'published',revision:1})});
   const editor=await openReplyEditor(page,info,a);
   await editor.getByRole('checkbox',{name:new RegExp(labels.teacher)}).check();
   await expect(editor.getByRole('checkbox',{name:new RegExp(labels.real_name)})).not.toBeChecked();
@@ -417,7 +420,7 @@ test('teacher replying elsewhere can disclose only the verification badge',async
 
 test('author can request reconsideration of an eligible decision',async({page},info)=>{
   const all=catalogue(info),a=all.academic;let posted;
-  const task={id:'handled',school_id:'school',can_appeal:true,submission:{object_id:'review',kind:'delete_request',reason:'Author request',evidence:[]},object_revision:1,revision:2,state:'applied',created_at:'2026-10-28T00:00:00Z',updated_at:'2026-10-28T00:00:00Z',decision:{id:'decision',object_id:'review',revision:1,action:'dismiss',reason:'Previous decision'}};
+  const task={id:'handled',school_id:'school',can_appeal:true,submission:{object_id:reviewId,kind:'delete_request',reason:'Author request',evidence:[]},object_revision:1,revision:2,state:'applied',created_at:'2026-10-28T00:00:00Z',updated_at:'2026-10-28T00:00:00Z',decision:{id:'decision',object_id:reviewId,revision:1,action:'dismiss',reason:'Previous decision'}};
   await page.route('**/api/v1/moderation/tasks*',route=>{if(route.request().method()==='GET')return fulfill(route,[task]);posted=route.request().postDataJSON();return fulfill(route,{...task,id:'appeal',state:'waiting',can_appeal:false,submission:posted})});
   await page.goto(`/me/reviews?tab=requests&lang=${info.project.metadata.locale}`);
   await page.getByRole('button',{name:all.me.appeal,exact:true}).click();
@@ -425,5 +428,5 @@ test('author can request reconsideration of an eligible decision',async({page},i
   await dialog.getByLabel(a.review.reason,{exact:true}).fill('Additional evidence for reconsideration.');
   await dialog.getByRole('button',{name:all.common.submit,exact:true}).click();
   await expect(page.getByText(a.review.requestSent,{exact:true})).toBeVisible();
-  expect(posted).toMatchObject({kind:'appeal',previous_task_id:'handled',object_id:'review',reason:'Additional evidence for reconsideration.'});
+  expect(posted).toMatchObject({kind:'appeal',previous_task_id:'handled',object_id:reviewId,reason:'Additional evidence for reconsideration.'});
 });

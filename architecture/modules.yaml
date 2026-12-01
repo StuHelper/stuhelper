@@ -747,6 +747,15 @@ modules:
       ACAD-41:
         - append_test.go#TestCourseAppendFirstPublicationWindow
         - append_test.go#TestPostWindowAppendPreservesAttributionSamplesAndModeration
+      ACAD-45:
+        - public_ids_http_test.go#TestReviewHTTPPublicIDs
+        - public_admin_draft_ids_test.go#TestHTTPAdminAndDraftsUseReviewPublicIDs
+      ACAD-46:
+        - public_ids_test.go#TestReviewPublicIDCollisionAndConcurrentReplay
+      ACAD-47:
+        - public_ids_test.go#TestReviewPublicIDMigrationPreservesLegacyReferences
+      ACAD-48:
+        - moderation_queue_test.go#TestAuthorModerationReasonCodesAdminFiltersAndBatchApprove
       CM-09:
         - management_test.go#TestPresentationConfigAndAttributionChangesAreScopedAndVersioned
       CM-14:
@@ -1286,6 +1295,14 @@ applications:
         - internal/resourceapp/integration_test.go#TestBlockedPublicationRetainsPrivateMediaAndRestoresOriginalBytes
       ACAD-41:
         - internal/academicapp/integration_test.go#TestSchoolPostPublicationAppendFlowsThroughRelayAndDecision
+      ACAD-48:
+        - internal/academicapp/moderation_public_ids_test.go#TestModerationHTTPUsesPublicReviewObjectIDs
+        - internal/auditapp/adapters_test.go#TestNineAuditProvidersSnapshotsAndPartialRecovery
+        - internal/informationqueryapp/combination_test.go#TestInformationBusinessProvidersSensitiveAuditAndScopeFacts
+        - internal/notificationapp/reviews_test.go#TestReviewReplyNotificationsDeliverRootAndNestedRepliesAndSuppressSelfReplies
+        - internal/openplatformapp/integration_test.go#TestOpenPlatformComposesCurrentContentAdmissionAndMinimalOwnedData
+        - internal/openplatformapp/public_reviews_test.go#TestPublicReviewsExcludesWithdrawnDisclosureEntriesEvenForAuthor
+        - internal/searchapp/search_resilience_test.go#TestSearchHTTPDistinguishesSessionOutage503From401AndBatchesDiscovery
       OP-05:
         - internal/openplatformapp/integration_test.go#TestOpenPlatformComposesCurrentContentAdmissionAndMinimalOwnedData
       PC-07:

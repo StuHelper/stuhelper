@@ -1,6 +1,16 @@
 import { execFileSync } from 'node:child_process';
 import ts from 'typescript';
 
+const testNames = new Set(['test', 'it', 'memberTest']);
+
+function testCallee(expression) {
+  if (ts.isCallExpression(expression) && ts.isPropertyAccessExpression(expression.expression) &&
+      expression.expression.name.text === 'each') {
+    return expression.expression.expression;
+  }
+  return expression;
+}
+
 export function scenarioTitles(file, source) {
   const titles = new Set();
   if (file.endsWith('.py')) {
@@ -19,15 +29,17 @@ print(json.dumps([cls.name + '.' + method.name for cls in classes for method in 
   }
   const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest);
   function visit(node) {
-    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) &&
-        ['test', 'it', 'memberTest'].includes(node.expression.text) && node.arguments.length >= 2) {
-      const title = node.arguments[0];
-      if (ts.isStringLiteralLike(title)) titles.add(title.text);
-      if (ts.isTemplateExpression(title) && title.templateSpans.length === 1) {
-        const [span] = title.templateSpans;
-        if (title.head.text.endsWith(' (') && ts.isIdentifier(span.expression) &&
-            span.expression.text === 'locale' && span.literal.text === ')') {
-          titles.add(title.head.text.slice(0, -2));
+    if (ts.isCallExpression(node) && node.arguments.length >= 2) {
+      const callee = testCallee(node.expression);
+      if (ts.isIdentifier(callee) && testNames.has(callee.text)) {
+        const title = node.arguments[0];
+        if (ts.isStringLiteralLike(title)) titles.add(title.text);
+        if (ts.isTemplateExpression(title) && title.templateSpans.length === 1) {
+          const [span] = title.templateSpans;
+          if (title.head.text.endsWith(' (') && ts.isIdentifier(span.expression) &&
+              span.expression.text === 'locale' && span.literal.text === ')') {
+            titles.add(title.head.text.slice(0, -2));
+          }
         }
       }
     }
