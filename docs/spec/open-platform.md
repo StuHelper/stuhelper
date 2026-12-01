@@ -1,7 +1,7 @@
 ---
 type: spec
 status: Accepted
-updated: 2026-11-22
+updated: 2026-12-01
 ---
 
 # 第三方开放平台
@@ -61,7 +61,7 @@ QQ 授权分为“绑定状态”和“绑定状态和 QQ 号码”两档，分�
 | profile | 公开资料 ID、昵称与简介 | profiles |
 | schedule | 本人有效选课 ID、课程、学期、教学班、已知排课与来源更新时间 | catalog |
 | catalog | 当前可见目录的 ID、名称及目录字段 | catalog |
-| public_reviews | 当前可见评价的正文、目标、评分和发布时间。课程评价有关联学期时返回 `term_id`，导师评价省略该字段 | reviews |
+| public_reviews | 当前可见评价的[公开短码](academic-content.md#评价与回复公开标识)、正文、目标、评分和发布时间。课程评价有关联学期时返回 `term_id`，导师评价省略该字段 | reviews |
 
 课表返回当前导入来源提供的排课，未提供时 meetings 为空，不能据此判断用户空闲。个人日程编辑和日历导出不在本次开放平台实现中。QQ 未接入可信来源时返回 503，不返回伪造的未绑定状态。
 
