@@ -34,9 +34,9 @@ QQ 绑定从同一份私有机器人配置生成能力开关、验证码页面�
 
 ## 正式组合与生产范围
 
-生产运行 StuHelper v0.1.31，使用 Backend v0.1.46、Web v0.1.22、Admin v0.1.11。完整组件版本和提交见[正式工作区锁](https://github.com/StuHelper/stuhelper/blob/v0.1.31/workspace.lock.json)，制品摘要见[发行附件](https://github.com/StuHelper/stuhelper/releases/tag/v0.1.31)。
+StuHelper v0.1.31 联合发行使用 Backend v0.1.46、Web v0.1.22、Admin v0.1.11。完整组件版本和提交见[正式工作区锁](https://github.com/StuHelper/stuhelper/blob/v0.1.31/workspace.lock.json)，制品摘要见[发行附件](https://github.com/StuHelper/stuhelper/releases/tag/v0.1.31)。
 
-生产启用评课社区、资料、课程目录、搜索、收藏、通知、认证、审核、存储托管与准入、后台信息查询、仅账务及 QQ 管理与互联。个人课表、OneBot、官方 QQ 机器人、群服务和开放平台保持关闭。
+各项服务能力根据当前生产配置生效。Web 从[主站能力接口](https://stuhelper.com/api/v1/system/capabilities)读取 OneBot、官方 QQ 机器人和 QQ 互联的开放状态。
 
 正式构建使用 Backend 发行提交的 `go.mod` 与 `GOWORK=off`。开发分支的依赖由各仓 `go.mod` 和消费者契约快照记录。部署状态、回退与真实账号验收见[私有 Ops 生产基线](https://github.com/StuHelper/stuhelper-ops/blob/0fc321f665bbbbd3199450ee9dedaf98c349895d/docs/development/production-baseline.md)。
 
