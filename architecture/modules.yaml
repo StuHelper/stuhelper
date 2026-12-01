@@ -1222,6 +1222,9 @@ modules:
         - integration_test.go#TestCodeRetentionAndReissue
         - replay_and_rate_test.go#TestVerifyBotRejectsStaleReplayAfterUnlinkReleaseOrClosure
         - conflict_test.go#TestBotConflictKeepsOriginalBindingAndHonorsClosure
+        - bot_challenge_locale_test.go#TestBotChallengeLanguageMigrationPreservesActiveCodesAndOAuth
+        - code_guide_test.go#TestCodeCopyTextBotTargetsBoundAtAndSelfQQMasking
+        - code_guide_test.go#TestOwnStatusFormatsLegacyShortQQAndPreservesAdminMask
       QQB-02:
         - connect_login_test.go#TestQQLoginConfirmCancelAndRepair
         - connect_login_test.go#TestQQLoginConflictRollsBackBindingAuditOutbox
@@ -1233,13 +1236,15 @@ modules:
       QQB-03:
         - integration_test.go#TestHTTPServiceAuthenticationAndIsolation
       QQB-05:
+        - bot_reply_test.go#TestBotReplyHTTPPolicyAndCodeProjection
+        - bot_reply_test.go#TestBotReplyPolicyLocalesAndConfiguration
+        - bot_challenge_locale_test.go#TestBotChallengeLanguageSnapshotPreservesIdempotencyAndErrorPrivacy
         - koishi/plugin.test.mjs#accepts group-read only for the private systemd credential
         - koishi/plugin.test.mjs#only direct codes from configured platforms are submitted with stable retry keys
-        - koishi/plugin.test.mjs#official C2C scoped OpenID is used for submission and passive reply
-        - koishi/plugin.test.mjs#failure and rate responses do not reveal ownership and all locales carry warnings
-        - koishi/plugin.test.mjs#409 replies distinguish an occupied account slot from foreign ownership
-        - koishi/plugin.test.mjs#platform prefix prevents sending OneBot or official QQ codes to the wrong bot across 8 locales
-        - koishi/plugin.test.mjs#409 ownership conflict with conflict_ref includes ticket reference across all 8 locales without leaking holder
+        - koishi/plugin.test.mjs#official C2C scoped OpenID is used for submission and reply
+        - koishi/plugin.test.mjs#verification replies only with provider text and passes locale preference
+        - koishi/plugin.test.mjs#malformed and wrong-platform codes are ignored silently
+        - koishi/plugin.test.mjs#submission concurrency cap recovers without replying
 applications:
   - id: backend
     repository: StuHelper/stuhelper-backend
