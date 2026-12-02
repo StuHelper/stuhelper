@@ -2,7 +2,7 @@
 
 StuHelper 是校园信息平台，采用 Go、Vue、stuhelper-admin 和按业务划分的独立仓库。Casdoor 使用官方发行版本，各业务通过 OIDC 和官方 API 接入。
 
-生产运行 [StuHelper v0.1.31](https://github.com/StuHelper/stuhelper/releases/tag/v0.1.31)。本批采用 Backend v0.1.46、Web v0.1.22 和 stuhelper-admin v0.1.11。生产就绪、公开页面及匿名访问限制已核验。真实账号操作与短信投递仍待负责人验收。
+生产组合、启用能力和验收进度由私有 Ops 仓库维护。公开源码组合见[发行记录](https://github.com/StuHelper/stuhelper/releases)，运行读回见[生产基线](https://github.com/StuHelper/stuhelper-ops/blob/develop/docs/development/production-baseline.md)。
 
 platform 提供应用框架，backend 装配业务模块。Web 和 stuhelper-admin 提供八种界面语言。课程、评价、审核、学习资料和存储的源码归属见[模块仓库](docs/design/module-repositories.md)，实现与验证结果见[开发工作](docs/development/README.md)。
 
