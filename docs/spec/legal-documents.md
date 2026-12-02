@@ -1,7 +1,7 @@
 ---
 type: spec
 status: Accepted
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 
 # 站点文档与版本
@@ -36,6 +36,7 @@ Backend 将 `email-transfer` 的发布源接入 Verification。当前生效版�
 - 标题和 Markdown 可以引用 `{{variable_key}}`。变量键使用英文小写、数字和下划线，以字母开头。全局变量有说明、当前值、修订号和修改审计。保留键 `document_version` 与 `effective_date` 来自每个版本的元数据。
 - 草稿可新增、编辑、预览和删除。版本号在创建时确定，生效日期允许留空保存。发布要求有效生效日期、已定义且非空的引用变量，并检查 Markdown。服务端拒绝原始 HTML 与不安全的链接。变量作为普通文本插入，邮箱链接使用允许的 `mailto:` 写法。
 - 草稿先保存中文版，再按语言保存和预览，所有编辑共享一个 `If-Match` 修订号。Admin 显示八语保存状态。发布要求八种语言齐备，各语言使用同一生效日和版本号。
+- 发布确认使用服务端预览的完整八语快照和 `publication_digest`，包含生效日期与修订。任一版本内容、语言或引用变量变化时，重新预览并确认。旧单语导入仅用于保留历史或建立草稿。
 - Markdown 标题在发布快照中生成锚点。用户协议各语种第八条使用 `{#article-8}` 标记，访问 `/legal/terms#article-8` 可定位。旧版本由页面为对应标题加定位点，存证内容保留原字节。
 - `email-transfer` 的预览和发布要求正文可见文字引用七项必填变量，分别是接收方全称、地址、联系邮箱、实际处理和保存地点、留存期限、拒发名单保留规则及使用数据安排。文件标题或链接属性中的引用不计入。缺项时返回对应变量键，草稿仍可保存。
 - 发布在同一事务保存使用到的变量值、完整 HTML、摘要和审计。摘要为 HTML 精确 UTF-8 字节的 SHA-256 小写十六进制值。变量改动后，管理员从 `changed_variables` 查看受影响版本。更新对外内容时，创建新的版本并发布。
@@ -72,7 +73,7 @@ Backend 将 `email-transfer` 的发布源接入 Verification。当前生效版�
 
 ## Web、SSO 与 Admin
 
-- Web 提供可匿名访问的 `/legal/{slug}`，直接渲染服务端 HTML，并显示版本、生效日和历史入口。历史详情以固定版本为地址。当前版本不存在时显示暂未发布，服务不可用时允许重试。现有 `/terms.html` 继续作为主站协议入口。
+- Web 提供可匿名访问的 `/legal/{slug}`，直接渲染服务端 HTML。历史页按版本显示生效日期，提供独立的当前生效版本入口。固定地址继续展示指定版本。缺少当前版本时显示暂未发布，读取故障时提供重试。既有 `/terms.html` 保留为主站协议入口。
 - 注册与主站同意使用各自的文件。SSO 弹窗用 GET 读取 `sso-terms` 的 HTML，隐私政策链接指向 `sso-privacy`。跨域读取只允许配置的 SSO 来源，响应提供单一 `Access-Control-Allow-Origin`，无需登录或跨域凭据。正式切换前核对注册页面实际加载的版本与正文。
 - 主站同意通过 `GET /api/v1/auth/consent` 读取 `terms`、`privacy` 的固定版本引用。每次 POST 提交一份文件的 `document_id`、`version`、`digest` 和主动确认。全局 `required` 为 false 时恢复进入业务。
 - Resources 原创授权从 `GET /api/v1/resources/capabilities` 的 `terms` 读取 `upload-license` 的标识、固定链接、版本和摘要，按实际展示的版本勾选。上传请求将标识、版本、摘要和主动确认写入 `origin.consent`。

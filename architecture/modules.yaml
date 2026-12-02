@@ -16,10 +16,16 @@ modules:
       - docs/spec/action-eligibility.md
       - docs/spec/data-retention.md
     scenario_tests:
+      MOD-09:
+        - application/app_test.go#TestCapabilityEndpointRejectsIncompleteProbeAndRecovers
       PLAT-CONFIG-01:
         - postgres/integration_test.go#TestConfigurationConcurrencyReplayRollbackAndRetention
+        - postgres/integration_test.go#TestRuntimeCheckRequiresEligibilityWriteAndResetPrivileges
+        - transport/router_test.go#TestUnknownAPIRouteAndMethodMismatchReturnJSONProblem
         - eligibility/cache_test.go#TestRuleCacheExpiryInvalidationAndFailure
         - eligibility/cache_test.go#TestRuleCacheDoesNotReinsertInvalidatedInFlightRead
+      AE-02:
+        - postgres/eligibility_matrix_test.go#TestInheritedEligibilityVersionTracksOnlyItsGlobalAction
       PLAT-HISTORY-01:
         - postgres/integration_test.go#TestInstallationFactsAreDurableMonotoneAndUnknownFailsClosed
     api: 1
@@ -49,16 +55,24 @@ modules:
     scenario_tests:
       SSO-01:
         - internal/sessionapp/session_test.go#TestOIDCSessionsPersistAndRejectReplayCSRFRevocationAndWrongScope
+        - internal/sessionapp/login_provider_test.go#TestLoginCallbacksKeepEachBrowserFlowIndependent
+        - internal/sessionapp/flow_admission_test.go#TestLoginAdmissionKeepsCapacityForAnotherNetwork
       SSO-02:
         - internal/sessionapp/session_test.go#TestSessionIsolationEncryptionAllDeviceLogoutAndUnavailableProvider
+        - internal/sessionapp/refresh_identity_test.go#TestFailedRefreshKeepsVerifiedIdentityDuringRotation
       SSO-03:
         - internal/sessionapp/session_test.go#TestSessionDatabaseIsolationAndMigrationPreserveActiveSessions
+      SSO-07:
+        - internal/sessionapp/read_methods_test.go#TestSessionHEADOnlyReads
+      SSO-CONSENT-01:
+        - internal/sessionapp/consent_gate_test.go#TestConsentGateAcrossAccessModes
       SSO-PHONE-01:
         - internal/sessionapp/phone_test.go#TestOwnPhoneReadsCurrentBindingWithoutDisclosingNumber
       SSO-PHONE-02:
         - internal/sessionapp/phone_mutation_test.go#TestPhoneRequiresSignedRecentLoginForSameSessionAndSubject
       SSO-PHONE-03:
         - internal/sessionapp/phone_mutation_test.go#TestPhoneSendLimitsSharedByAccountNumberAndGlobal
+        - internal/sessionapp/phone_mutation_test.go#TestPhoneCodeAdmissionIncludesFailedProviderPrechecks
       SSO-PHONE-04:
         - internal/sessionapp/phone_mutation_test.go#TestPhoneChangeCodeConflictAndIdempotency
       SSO-PHONE-05:
@@ -111,6 +125,8 @@ modules:
         - cmd/backend/legal_test.go#TestConfiguredLegalAssembly
       LEGAL-05:
         - internal/legalapp/integration_test.go#TestPreviewAndPublishShareValidation
+        - internal/legalapp/publication_preview_test.go#TestPublicationRequiresReviewedSnapshot
+        - internal/legalapp/publication_preview_test.go#TestPublicationRejectsChangesInAnotherLanguage
         - internal/legalapp/render_test.go#TestRenderDocumentRejectsUnsafeOrUnresolvedTemplates
         - internal/legalapp/email_transfer_test.go#TestEmailTransferPublicationRequiresVisibleVariables
       LEGAL-06:
@@ -914,6 +930,10 @@ modules:
       WP-22:
         - wallet_test.go#TestPurchaseFIFORoundingConcurrentReplayAndRefundCaps
         - wallet_test.go#TestExpiredPurchaseRefundIncludesUnusedPointsWithoutDoubleDebit
+      WP-29:
+        - late_payment_test.go#TestLatePaymentAppearsInQueueAndBlocksClosure
+        - late_payment_test.go#TestLatePaymentMigrationAndFrozenAccountResolution
+        - late_payment_test.go#TestLateRefundCannotConsumeAnotherRefundHold
       WP-23:
         - wallet_test.go#TestWalletClosureFreezesCreditsAndRoutesEnforceActor
       WP-24:
@@ -1096,16 +1116,19 @@ modules:
     scenario_tests:
       OP-01:
         - integration_test.go#TestApplicationApprovalAndPerScopeAuthorization
+        - admin_apps_test.go#TestApplicationReviewPolicyMatchesDecisionAndPreservesExactSeconds
       OP-11:
         - repair_test.go#TestQQTiersRequireIndependentApprovalConsentAndTrustedSource
         - projection_test.go#TestQQProjectionNeverLeaksNumberForStatus
       OP-02:
         - integration_test.go#TestApplicationApprovalAndPerScopeAuthorization
+        - consent_grants_test.go#TestConsentCannotRenewAGrantThatChangedAfterItWasDisplayed
       OP-03:
         - integration_test.go#TestSuspensionConsentBindingAndConcurrentQuota
         - integration_test.go#TestRevocationExpiryQuotaAndClosureFence
       OP-04:
         - integration_test.go#TestHTTPRejectsForgedOwnersAndUsesOAuthExchange
+        - token_protocol_test.go#TestBrowserOriginCannotUseOpenPlatformBusinessEndpoints
       OP-10:
         - repair_test.go#TestCodeReplayRevokesIssuedTokenAndProfileIdentifiersArePairwise
       RET-05:
@@ -1423,6 +1446,8 @@ applications:
       - docs/spec/personal-center.md
       - docs/spec/student-verification.md
       - docs/spec/wallet-and-points.md
+      - docs/spec/favorites.md
+      - docs/spec/open-platform.md
       - docs/spec/action-eligibility.md
       - docs/spec/my-courses.md
       - docs/spec/catalog-operations.md
