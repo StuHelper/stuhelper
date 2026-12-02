@@ -5,13 +5,15 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import test from 'node:test';
 import YAML from 'yaml';
+import { gitEnvironment } from './git-environment.mjs';
 
 test('architecture hook validates the Git index, including partially staged files', t => {
   const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'architecture-index-'));
   t.after(() => fs.rmSync(fixture, { recursive: true, force: true }));
   const repo = path.join(fixture, 'repo');
   fs.mkdirSync(repo);
-  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim();
+  const env = gitEnvironment();
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { env, encoding: 'utf8' }).trim();
   git('init', '-q');
   fs.mkdirSync(path.join(repo, 'scripts'));
   const input = path.join(repo, 'architecture.json');
@@ -25,7 +27,7 @@ test('architecture hook validates the Git index, including partially staged file
   git('add', '.');
   const command = YAML.parse(fs.readFileSync(new URL('../lefthook.yml', import.meta.url), 'utf8'))['pre-commit'].commands.architecture.run;
   const run = () => spawnSync('bash', ['-c', command], {
-    cwd: repo, encoding: 'utf8', env: { ...process.env, GIT_DIR: path.join(repo,'.git'), GIT_WORK_TREE: repo, GIT_INDEX_FILE: path.join(repo,'.git/index') },
+    cwd: repo, encoding: 'utf8', env: { ...env, GIT_DIR: path.join(repo,'.git'), GIT_WORK_TREE: repo, GIT_INDEX_FILE: path.join(repo,'.git/index') },
   });
   fs.writeFileSync(input, '{"valid":false}');
   git('add', 'architecture.json');

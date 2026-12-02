@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
 import YAML from 'yaml';
 import { verifyLocalePolicy, goWorkspace, parseCommand, verifyWorkspaceScenarios, verifyScenarios, verifyClientScenarios, verifySource, verifyAcademicSource, verifyContractSource, verifyClientContracts } from './workspace.mjs';
+import { gitEnvironment } from './git-environment.mjs';
 
 const digest = text => crypto.createHash('sha256').update(text).digest('hex');
 
@@ -139,7 +140,7 @@ test('source records accept official checkout URLs but reject a different reposi
   const checkout = path.join(directory, 'workspace/platform');
   fs.mkdirSync(checkout, { recursive: true });
   fs.writeFileSync(path.join(directory, 'mani.yaml'), 'projects:\n  platform:\n    path: workspace/platform\n    url: https://github.com/StuHelper/stuhelper-platform.git\n');
-  const git = (...args) => execFileSync('git', args, { cwd: checkout, encoding: 'utf8', stdio: 'pipe' }).trim();
+  const git = (...args) => execFileSync('git', args, { cwd: checkout, env: gitEnvironment(), encoding: 'utf8', stdio: 'pipe' }).trim();
   git('init', '-q'); git('config', 'user.name', 'Fixture'); git('config', 'user.email', 'fixture@example.test');
   fs.writeFileSync(path.join(checkout, 'source.txt'), 'source\n'); git('add', '.'); git('commit', '-qm', 'fixture');
   git('remote', 'add', 'origin', 'https://github.com/StuHelper/stuhelper-platform');
@@ -165,7 +166,7 @@ test('contract provenance retrieves the declared historical commit from a fresh 
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'stuhelper-provider-history-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const origin = path.join(directory, 'origin'); fs.mkdirSync(origin);
-  const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: 'pipe' }).trim();
+  const git = (cwd, ...args) => execFileSync('git', args, { cwd, env: gitEnvironment(), encoding: 'utf8', stdio: 'pipe' }).trim();
   git(origin, 'init', '-b', 'develop', '-q'); git(origin, 'config', 'user.name', 'Fixture'); git(origin, 'config', 'user.email', 'fixture@example.test');
   fs.mkdirSync(path.join(origin, 'contracts'));
   fs.writeFileSync(path.join(origin, 'contracts/api.yaml'), 'version: old\n'); git(origin, 'add', '.'); git(origin, 'commit', '-qm', 'original');

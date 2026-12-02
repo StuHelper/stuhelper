@@ -7,10 +7,13 @@ import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
 import { scenarioTitles } from './scenario-titles.mjs';
 import { readYaml, root, verifyScenarioIds } from './architecture.mjs';
+import { gitEnvironment } from './git-environment.mjs';
 
 const readJSON = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
-const git = (directory, ...args) => execFileSync('git', ['-C', directory, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000 }).trim();
+const git = (directory, ...args) => execFileSync('git', ['-C', directory, ...args], {
+  env: gitEnvironment(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000,
+}).trim();
 export const projects = (directory = root) => Object.entries(readYaml(path.join(directory, 'mani.yaml')).projects).map(([name, value]) => ({ name, ...value, directory: path.resolve(directory, value.path) }));
 
 function compareSemverTag(left, right) {
@@ -325,9 +328,13 @@ export function providerSource(checkout, revision, filename) {
   assert(!path.isAbsolute(filename) && !filename.split('/').includes('..'), 'Invalid snapshot path');
   try { git(checkout, 'cat-file', '-e', `${revision}^{commit}`); }
   catch {
-    execFileSync('git', ['-C', checkout, 'fetch', '--no-tags', 'origin', revision], { stdio: 'inherit', timeout: 60_000, killSignal: 'SIGKILL' });
+    execFileSync('git', ['-C', checkout, 'fetch', '--no-tags', 'origin', revision], {
+      env: gitEnvironment(), stdio: ['ignore', 'pipe', 'pipe'], timeout: 60_000, killSignal: 'SIGKILL',
+    });
   }
-  return execFileSync('git', ['-C', checkout, 'show', `${revision}:${filename}`], { encoding: 'utf8', timeout: 30_000 });
+  return execFileSync('git', ['-C', checkout, 'show', `${revision}:${filename}`], {
+    env: gitEnvironment(), encoding: 'utf8', timeout: 30_000,
+  });
 }
 
 export function verifyClientContracts(records, architecture, client, scope, loadProviderSource = providerSource, checkBreaking = compareContracts) {
