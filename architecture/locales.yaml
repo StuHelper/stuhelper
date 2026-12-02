@@ -202,9 +202,6 @@ same_text_exceptions:
         ui.tiptap.toolbar.image:
           value: Image
           reason: 本语言的正确词语与英文拼写相同。
-        ui.widgets.notifications:
-          value: Notifications
-          reason: 本语言的正确词语与英文拼写相同。
         page.framework.title:
           value: Administration
           reason: 本语言的正确词语与英文拼写相同。
@@ -263,9 +260,6 @@ same_text_exceptions:
           reason: 日语在此处使用同形汉字词。
         ui.tiptap.toolbar.blockquote:
           value: 引用
-          reason: 日语在此处使用同形汉字词。
-        ui.widgets.notifications:
-          value: 通知
           reason: 日语在此处使用同形汉字词。
         page.common.school:
           value: 学校

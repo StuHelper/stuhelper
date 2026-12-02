@@ -138,6 +138,8 @@ modules:
       - qq-binding
       - storage
       - storage-contribution
+      - legal
+      - notifications
     interface_owner: profiles
     contract_status: implemented
     specifications:
@@ -173,9 +175,12 @@ modules:
         - group_card_test.go#TestGroupCardConsentAuthorizationAndTransaction
       PC-13:
         - closure_due_test.go#TestProcessDueClosuresAtDeadlineResumesAfterRestartAndLeavesBlockedCasesForAdmin
+        - closure_due_test.go#TestProcessDueClosuresResumesBackgroundBatchAfterRestart
         - closure_due_test.go#TestDueClosureWorkerContinuesPastInvalidRecords
         - closure_concurrency_idempotency_test.go#TestExpiredClosureWorkerCannotAdvanceOrReleaseReplacementLease
         - retention_test.go#TestRetentionCleanupIdempotencyAndCompletedClosures
+      PC-14:
+        - closure_admin_test.go#TestClosureAdminFilteringChronologicalCursorAndAuditEvents
   - id: campus-adapters
     repository: StuHelper/stuhelper-campus-adapters
     visibility: private
@@ -958,6 +963,7 @@ modules:
     capability_requires: {}
     scenario_tests:
       QQ-01:
+        - audit_directory_test.go#TestDirectoryPaginatesVisibleGroupsAndDisclosesStageRules
         - my_groups_test.go#TestMyGroupsOwnIsolationPaginationAndReadOnly
         - my_groups_test.go#TestMyGroupsGeneratedClientAndRouteReservation
         - delivery_membership_test.go#TestGroupsForOwnerPaginationAndBounds
@@ -977,6 +983,8 @@ modules:
         - delivery_membership_test.go#TestConsumeFanoutDeduplicationOldRevisionsAndConcurrency
         - integration_test.go#TestQQAdmissionGraceRestorationExtensionExemptionAndRemoval
       QQ-04:
+        - audit_membership_test.go#TestSweepEndsConfirmedClosedMembership
+        - audit_membership_test.go#TestSweepProgressesDespiteUnavailableMemberFacts
         - delivery_membership_test.go#TestConsumeFailureRollsBackInboxAllGroupsAndOutbox
         - delivery_membership_test.go#TestConsumeApplicantsNoMembershipInvalidAndBoundedFanout
         - integration_test.go#TestQQAdmissionGraceRestorationExtensionExemptionAndRemoval
@@ -988,6 +996,7 @@ modules:
         - facts_test.go#TestGroupFactsFiltersFieldsAtServiceBoundary
         - integration_test.go#TestRulesCardsReportAndBatchPreview
       QQ-08:
+        - audit_admission_test.go#TestMessageCommandsRequireExecutorBeforeEnqueue
         - delivery_membership_test.go#TestPendingOutboxExclusionLimitOrderingAndConfirmation
         - delivery_membership_test.go#TestRelayStopsFailedSubjectWithinBatchAndDeliversOthers
         - api_v03_test.go#TestEveryCollectionTypedPaginationAndAuthorization
@@ -1000,6 +1009,10 @@ modules:
         - contract_test.go#TestAPIPrefixMatchesContractRoutesAndGeneratedClient
         - integration_test.go#TestRetentionInboxRollbackAndNoRecallViewAudit
         - integration_test.go#TestBEEntertainmentDisabledSelfOnlyCooldownAndNoViolation
+      QQ-12:
+        - audit_admission_test.go#TestUnknownStagePausesAdmissionSanctions
+      QQ-13:
+        - audit_admission_test.go#TestAdmissionUsesDeployedChannelAndOptionalConnect
       BE-01:
         - integration_test.go#TestBEEntertainmentDisabledSelfOnlyCooldownAndNoViolation
       BE-02:
@@ -1049,6 +1062,14 @@ modules:
         - service_test.go#TestSensitiveMaskAuditAndFailure
       IQ-08:
         - service_test.go#TestBotDefaultAndGroupDelivery
+        - service_test.go#TestBotGroupUsesCurrentAudience
+      IQ-09:
+        - service_test.go#TestBotGroupDeniesSensitiveFieldsAndOtherScopes
+      IQ-12:
+        - httpapi/request_test.go#TestPreviewAcceptsFullUnicodeBatchWithinBodyLimit
+      IQ-13:
+        - service_test.go#TestStructuredPurposeAndExternalTicket
+        - httpapi/request_test.go#TestQueryAndAuditRejectFreeFormPurposeWithoutStoringIt
   - id: open-platform
     repository: StuHelper/stuhelper-open-platform
     visibility: public
@@ -1156,6 +1177,10 @@ modules:
         - integration_test.go#TestConcurrentDeliveryAggregationPreferencesAndCleanup
       NT-02:
         - integration_test.go#TestOwnershipPaginationReadAndTargetState
+        - read_order_test.go#TestBatchReadUsesClockAfterRecipientLock
+        - read_order_test.go#TestSingleReadChecksExpiryAfterRecipientLock
+        - read_order_test.go#TestNotificationMutationsReturnCommittedUnreadSummary
+        - read_order_test.go#TestReadClockSkewAndMigrationPreserveEarliestPossibleReadTime
       NT-03:
         - integration_test.go#TestConcurrentDeliveryAggregationPreferencesAndCleanup
       NT-04:
@@ -1182,6 +1207,9 @@ modules:
         - recipients_test.go#TestBatchInboxMigrationPreservesExistingData
       NT-11:
         - teacher_homepage_test.go#TestTeacherHomepageNotificationPagingUnreadAndBulkRead
+      NT-12:
+        - closure_maintenance_test.go#TestClosureMarkerExpiresFromDurableCompletion
+        - closure_maintenance_test.go#TestDelayedDeliveryAndAccountClosureShareRecipientLock
   - id: qq-binding
     repository: StuHelper/stuhelper-qq-binding
     visibility: private
@@ -1220,11 +1248,13 @@ modules:
         - integration_test.go#TestCodeRetentionAndReissue
         - replay_and_rate_test.go#TestVerifyBotRejectsStaleReplayAfterUnlinkReleaseOrClosure
         - conflict_test.go#TestBotConflictKeepsOriginalBindingAndHonorsClosure
+        - conflict_test.go#TestConflictRefEndToEndAdminLookupScopeAuditAndExpiry
         - bot_challenge_locale_test.go#TestBotChallengeLanguageMigrationPreservesActiveCodesAndOAuth
         - code_guide_test.go#TestCodeCopyTextBotTargetsBoundAtAndSelfQQMasking
         - code_guide_test.go#TestOwnStatusFormatsLegacyShortQQAndPreservesAdminMask
       QQB-02:
         - connect_login_test.go#TestQQLoginConfirmCancelAndRepair
+        - connect_login_test.go#TestAdminReleaseLeavesQQLoginWithOriginalAccountUntilSelfUnlink
         - connect_login_test.go#TestQQLoginConflictRollsBackBindingAuditOutbox
         - connect_login_test.go#TestQQProviderPermissionAndCallbackErrors
         - confirmation_test.go#TestConfirmationReservesCodeAcrossStates
@@ -1233,6 +1263,10 @@ modules:
         - integration_test.go#TestOAuthHTTPConfirmCancelAndRemovedCallback
       QQB-03:
         - integration_test.go#TestHTTPServiceAuthenticationAndIsolation
+        - bot_admission_test.go#TestBotVerifyAdmissionDeniesWithoutChargingSharedQuota
+        - bot_admission_test.go#TestConcurrentBotVerifyChargesOneAttemptAndReplaysOutcome
+        - audit_repair_test.go#TestBotConfigurationRequiresDistinctCredentials
+        - koishi/plugin.test.mjs#rejects shared credentials across separate bot instances
       QQB-05:
         - bot_reply_test.go#TestBotReplyHTTPPolicyAndCodeProjection
         - bot_reply_test.go#TestBotReplyPolicyLocalesAndConfiguration

@@ -1,7 +1,7 @@
 ---
 type: development
 status: Accepted
-updated: 2026-12-01
+updated: 2026-12-02
 ---
 
 # 后端实施状态
@@ -16,14 +16,14 @@ updated: 2026-12-01
 | catalog | 当前内容准入、本人记录名称、结构化排课、学校学期作息、周课表查询与 iCalendar 导出 |
 | reviews | 当前内容准入、本人记录与经过验证的草稿关联；课程与教师评分统计、课程对比的数据来源 |
 | moderation | 新举报要求内容准入；认证失效后仍可补充本人处理中举报的证据，只返回本人回执 |
-| resources | 预览与下载同权；投诉只需登录，提交时通过准入才保存标题快照；资料购买来源、会员覆盖与交付回执已接入 |
+| resources | 预览与下载使用同一授权；投诉须登录，本人回执省略资料标题和标识；处理结果与资料交付分别记录 |
 | profiles | 昵称 20 和简介 120 个 Unicode 码点；主页展示开关、7 天注销冷静期与可恢复处理进度 |
 | favorites | 课程、教师与资料收藏、按目标集合查询本人收藏状态，以及收藏夹管理 |
 | qq-binding | 三项独立验证、私聊一次性码、QQ 互联授权与已绑定账号登录、解绑与注销、审计及 outbox；私有仓库 StuHelper/stuhelper-qq-binding |
 | open-platform | 应用审批、逐项同意、PKCE、短期令牌、撤回和通知反馈 |
 | billing | 积分与 Ivory 分账、余额和明细、奖励与追回、用户支付指引、充值确认、取消与到期、购买积分、资料解锁、会员、商品退款、加密收款资料与注销结清；生产仅启用账务管理 |
 | platform | 模块生命周期、公共资格规则与安装历史；管理角色、范围授予与撤销；平台管理员拥有全部能力；汇总各模块操作记录 |
-| notifications | 站内通知、未读数、已读管理与互动偏好；当前目标权限检查；inbox 去重、旧修订忽略与多收件人原子写入 |
+| notifications | 站内通知、单条删除、已读与未读统计；当前目标权限检查；inbox 去重、旧修订忽略与多收件人原子写入 |
 | information-query | verification 与 qq-binding 解析线索，按候选分组查询多个业务域；独立域授权、敏感展开审计与独立身份清理 |
 | search | 可重建索引、关键词搜索、热门与我的投票；backend 已装配 catalog、reviews、resources 内容投影与 catalog、reviews、favorites 活动快照及当前权限复核 |
 | groups | 群准入、宽限期、豁免、群规则、消息与娱乐功能；backend 已装配本人查询、资格事件、维护任务和受限 Koishi 执行器 |
@@ -34,11 +34,11 @@ QQ 绑定从同一份私有机器人配置生成能力开关、验证码页面�
 
 ## 正式组合与生产范围
 
-StuHelper v0.1.31 联合发行使用 Backend v0.1.46、Web v0.1.22、Admin v0.1.11。完整组件版本和提交见[正式工作区锁](https://github.com/StuHelper/stuhelper/blob/v0.1.31/workspace.lock.json)，制品摘要见[发行附件](https://github.com/StuHelper/stuhelper/releases/tag/v0.1.31)。
+正式组合的组件提交与制品摘要见[发行记录](https://github.com/StuHelper/stuhelper/releases)。
 
 各项服务能力根据当前生产配置生效。Web 从[主站能力接口](https://stuhelper.com/api/v1/system/capabilities)读取 OneBot、官方 QQ 机器人和 QQ 互联的开放状态。
 
-正式构建使用 Backend 发行提交的 `go.mod` 与 `GOWORK=off`。开发分支的依赖由各仓 `go.mod` 和消费者契约快照记录。部署状态、回退与真实账号验收见[私有 Ops 生产基线](https://github.com/StuHelper/stuhelper-ops/blob/0fc321f665bbbbd3199450ee9dedaf98c349895d/docs/development/production-baseline.md)。
+正式构建使用 Backend 发行提交的 `go.mod` 与 `GOWORK=off`。开发分支的依赖由各仓 `go.mod` 和消费者契约快照记录。部署状态、回退与真实账号验收见[私有 Ops 生产基线](https://github.com/StuHelper/stuhelper-ops/blob/develop/docs/development/production-baseline.md)。
 
 ## 客户端接入
 
@@ -105,13 +105,13 @@ verification、profiles、reviews、resources、groups、billing 已装配公开
 
 | 范围 | 当前状态与剩余事项 |
 | --- | --- |
-| 注销巡检 | Backend 启动后定时处理到期申请。遇到阻断时记录脱敏告警，管理员可从现有列表查看原因并续办。私有监控端口报告注销阻断和人工重试积压。Admin 按独立全局权限列出并重试投递，生产通知送达待验收 |
-| 注销数据 | 后端的账号关闭标记目前无到期清理机制。关闭标记、注销审计和个人资料的到期处理按[数据保留与删除](../spec/data-retention.md)验收 |
+| 注销巡检 | Backend 定时处理到期申请及可继续的分批步骤。管理员按独立权限查看审计，在阻断解除后续办。事件队列读取与重投分别授权 |
+| 注销数据 | 通知注销清除个人通知和偏好，关闭标记阻止迟到投递。生产调度和恢复后的清理按[数据保留与删除](../spec/data-retention.md)验收 |
 | 资格结论 | 资格到期会变更状态，撤回或失效满 30 日后的最小结论清理待验证 |
 | 课表 | 本人查询支持结构化课表和导出。课表变更通知、上课提醒及个人日程编辑待实施 |
 | 信息查询 | 跨账号选课查询不可用。提供方已有批量预览和逐对象争议保留，待 Backend 与 Admin 集成验收。导出待实施 |
-| 认证通知 | 缺少可解析 operation 引用时保留通知，目标显示不可访问 |
-| 通知保留 | 目前按通知创建时间和同一配置期限清理，后端默认 90 日。按已读与未读使用不同期限待实现 |
+| 认证通知 | 事件固定产生时的申请和结果。补材料通知从认证分箱打开对应申请，目标按当前权限读取。生产送达待验收 |
+| 通知保留 | 已读自标记起保留 180 日，未读自创建起最多 365 日，投递详情保留 90 日。生产调度和恢复后的首次清理待验收 |
 | QQ 与群服务 | QQ 互联端到端、真实账号解绑、机器人接入与动作回执待验收 |
 | 交易 | 真实支付、退款及正式组合中的收款资料清理待验收 |
 | 存储与资料 | 生产账号、额度、上传、审核、下载及恢复覆盖见[存储实施](storage-module.md)和[资料实施](resources.md) |
