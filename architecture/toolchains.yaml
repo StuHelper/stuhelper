@@ -1,5 +1,5 @@
 node: 24.22.1
-go: 1.27.3
+go: 1.27.4
 postgresql: 18
 pnpm: 10.33.4
 actionlint: 1.7.12
