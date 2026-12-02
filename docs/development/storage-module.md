@@ -1,14 +1,14 @@
 ---
 type: development
 status: InReview
-updated: 2026-11-24
+updated: 2026-12-03
 ---
 
 # 存储模块实施状态
 
 ## 当前实施
 
-生产 v0.1.31 已装配通用文件、存储、托管、贡献和准入。托管和贡献使用 `2026-11-20-v1` 同意说明。正式组件、提交和制品摘要见[发行记录](https://github.com/StuHelper/stuhelper/releases/tag/v0.1.31)。
+生产已装配通用文件、存储、托管、贡献和准入。托管和贡献使用 `2026-11-20-v1` 同意说明。正式组件与制品摘要见[发行记录](https://github.com/StuHelper/stuhelper/releases)，实际运行组合见[私有 Ops 生产基线](https://github.com/StuHelper/stuhelper-ops/blob/develop/docs/development/production-baseline.md)。
 
 | 组件 | 当前职责 |
 | --- | --- |
@@ -41,7 +41,7 @@ develop 的 storage 会持久化容量观测及最后成功读取时间，读取
 
 本人容量接口区分尚未读取、读取失败和过期。申报上限为云盘剩余空间扣减实例安全余量及个人保留空间，最低为零，并受贡献策略约束。首次申报、重新启用及扩大申报范围均检查当前额度，执行时再复核。
 
-原始容量只随本人视图返回。当前 develop 的 Backend 已装配新契约，Admin 已同步额度读取状态。生产 v0.1.31 使用已发行的组件组合。
+原始容量只随本人视图返回。当前 develop 的 Backend 已装配新契约，Admin 已同步额度读取状态。生产运行已发行的组件组合。
 
 Web 尚未接入本人容量和申报上限。首次读取额度尚未成功时，契约允许 `observed_at` 为空，Web 解析器只接受日期字符串，会把该响应视为不兼容。
 

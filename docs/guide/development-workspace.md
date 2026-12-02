@@ -1,22 +1,24 @@
 ---
 type: guide
 status: Accepted
-updated: 2026-11-21
+updated: 2026-12-03
 ---
 
 # 开发工作区
 
 ## 初始化
 
-主机安装 Git 与 Mani，项目 Node.js、pnpm 和 Go 版本见 `architecture/toolchains.yaml`。在主仓库运行 `make setup`、`mani sync`，再按需要运行 `mani run setup --tags code`。私有仓库使用开发者已有的 GitHub 授权。
+主机安装 Git 与 Mani，Node.js、pnpm 和 Go 版本见 `architecture/toolchains.yaml`。在主仓库运行 `make setup`、`mani sync` 和 `mani exec --all "git config --local fetch.prune true"`，再按需要运行 `mani run setup --tags code`。
 
-主检出位于 `workspace/<仓库名>`，任务工作树位于 `workspace/worktrees/<任务>/<仓库名>`。Mani 登记 25 个配套仓库。各仓路径和可见性以 `mani.yaml` 为准，职责见[模块仓库](../design/module-repositories.md)。
+主检出位于 `workspace/<仓库名>`，任务工作树位于 `workspace/worktrees/<任务>/<仓库名>`。一次性脚本、排查日志、截图和虚拟环境统一放在工作区上层的 `../.stuhelper_local/<任务>/`（权限 `0700`），避免放在 `/tmp` 重启丢失或混入仓库。Mani 登记 25 个配套仓库，职责见[模块仓库](../design/module-repositories.md)。
 
 ## 日常操作
 
 ```bash
 mani run status --all
 mani run fetch --all
+mani run ff --all
+mani run prune --all
 mani run setup --tags code
 mani run check --tags code
 mani run hooks --tags code
@@ -24,7 +26,7 @@ mani run hooks --tags code
 
 每次开发先在目标仓库运行 `git fetch origin develop` 刷新 `origin/develop`。使用 `git worktree add -b <分支> <路径> origin/develop` 建立独立工作树，每个工作树指定一名主要写入者。
 
-同一任务持续更新同一 PR，短期分支通过 squash 合入 develop。正式发布使用 develop 到 main 的 merge commit。发行 tag、镜像和环境晋级各自按授权执行。
+同一任务持续更新同一 PR，短期分支通过 squash 合入 develop。合入后运行 `git worktree remove` 移除任务工作树并用 `git branch -D` 删除已合并本地分支，根仓与 `workspace/<仓库名>` 主检出长期停在干净的 `develop` 分支。正式发布使用 develop 到 main 的 merge commit，发行 tag、镜像和上线按授权执行。
 
 ## 联合开发与正式依赖
 

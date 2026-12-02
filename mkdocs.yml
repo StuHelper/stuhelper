@@ -76,6 +76,7 @@ nav:
       - 文件保护与受控阅读: design/file-protection-and-delivery.md
       - 独立 SSO: design/independent-sso.md
       - 原生多端: design/native-clients.md
+      - 品牌与 Logo: design/brand-logo-system.md
       - 写作模板: design/TEMPLATE.md
   - 规格:
       - 规格导航: spec/README.md

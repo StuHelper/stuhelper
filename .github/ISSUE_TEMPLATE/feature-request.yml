@@ -1,0 +1,21 @@
+name: 功能与架构建议
+description: 提出校园业务改进、规格完善或工程工具建议
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issue 公开可见，请勿附带账号、凭据、Cookie、Token 或真实个人资料。
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 使用场景与痛点
+      description: 说明目标角色是谁、希望完成什么操作，以及现有流程遇到了什么阻碍。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的方案与影响范围
+      description: 说明期望的可观察行为，以及可能涉及的规格文档或业务模块。
+    validations:
+      required: true

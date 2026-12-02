@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="payment-title payment-desc"><title id="payment-title">StuHelper Payment</title><desc id="payment-desc">StuHelper paper plane with an enlarged, detailed 银行卡 insignia. Only the paper plane has gradient folds; all other artwork is flat. Transparent background.</desc><g transform="translate(-85.333333 -85.333333) scale(1.333333333)"><defs>
+    <linearGradient id="payment-wing-blue" gradientUnits="userSpaceOnUse" x1="120" y1="229" x2="335" y2="145">
+      <stop stop-color="#0088e4" />
+      <stop offset=".2" stop-color="#1698e9" />
+      <stop offset=".5" stop-color="#41a9f1" />
+      <stop offset=".85" stop-color="#6bbbf5" />
+      <stop offset="1" stop-color="#75bcf5" />
+    </linearGradient>
+    <linearGradient id="payment-fold-blue" gradientUnits="userSpaceOnUse" x1="195" y1="295" x2="350" y2="148">
+      <stop stop-color="#1782d8" />
+      <stop offset=".4" stop-color="#0062c4" />
+      <stop offset=".75" stop-color="#0050b8" />
+      <stop offset="1" stop-color="#024696" />
+    </linearGradient>
+    <linearGradient id="payment-wing-violet" gradientUnits="userSpaceOnUse" x1="355" y1="161" x2="296" y2="300">
+      <stop stop-color="#77C7EC" />
+      <stop offset=".35" stop-color="#59CACE" />
+      <stop offset=".6" stop-color="#36BDB5" />
+      <stop offset=".8" stop-color="#17A99A" />
+      <stop offset="1" stop-color="#078C7F" />
+    </linearGradient>
+    <linearGradient id="payment-tail-violet" gradientUnits="userSpaceOnUse" x1="241" y1="279" x2="218" y2="337">
+      <stop stop-color="#08495F" />
+      <stop offset=".5" stop-color="#086E73" />
+      <stop offset="1" stop-color="#078D80" />
+    </linearGradient>
+    <linearGradient id="payment-plane-outline" gradientUnits="userSpaceOnUse" x1="185" y1="304" x2="383" y2="124">
+      <stop stop-color="#005d96" />
+      <stop offset="1" stop-color="#5d97ca" />
+    </linearGradient>
+
+    <mask id="payment-plane-cutouts" maskUnits="userSpaceOnUse" x="110" y="120" width="280" height="224" style="mask-type:luminance">
+      <rect x="110" y="120" width="280" height="224" fill="#fff" />
+      <g fill="#000">
+        <path id="payment-diagonal-cutout" d="M 382 124 C 351 158 311 192 256 240 C 231 259 214 282 200 305 L 207 326 L 213 340 C 222 307 239 280 268 249 C 302 212 346 158 382 124 Z" />
+        <path id="payment-curved-cutout" d="M 166 215 C 222 217 281 240 316 308 L 322 324 L 289 324 L 289 309 C 271 279 228 227 166 215 Z" />
+      </g>
+    </mask>
+  <mask id="payment-detail-clearance" maskUnits="userSpaceOnUse" x="80" y="100" width="360" height="340" style="mask-type:luminance"><rect x="80" y="100" width="360" height="340" fill="#fff" /><rect x="240" y="308" width="202" height="124" rx="9" fill="#000" /></mask></defs>
+  <g id="payment-orbit" mask="url(#payment-detail-clearance)">
+    <path id="payment-orbital-ribbon" fill="#079B8A" stroke-linejoin="round" d="M 333.8 253.2 C 354 251.6 368.9 256.2 375.1 265.4 C 389.6 287.8 355.5 327.8 305.3 355.8 C 252.4 385.3 182.2 395.1 143.1 381.7 C 120.7 374 114.7 359.4 135.4 338.4 C 126.6 355.9 124.7 367.1 149.2 375.2 C 120.1 355.4 145.9 323.5 191 296 C 155.8 323.6 135.4 349.3 145.7 366.5 C 162.8 395 252.5 373.3 305.7 351 C 349 329.1 384.8 290.9 372.1 267.9 C 367 258.3 351.7 255.9 333 257 Z" />
+  </g>
+  <g id="payment-shared-paper-plane"><g id="payment-paper-plane" mask="url(#payment-plane-cutouts)" stroke-linejoin="round">
+    <path id="payment-tail" fill="url(#payment-tail-violet)" stroke="#006E68" stroke-width=".8" d="M 239 275 L 289 309 L 264.5 294.8 L 217.2 337.1 Q 211.3 342 214 333.1 Z" stroke-opacity=".3" />
+    <path id="payment-left-wing" fill="url(#payment-wing-blue)" stroke="url(#payment-plane-outline)" stroke-width=".8" d="M 382 124 L 116.8 225.1 Q 110.2 227.9 116.8 232 L 178.4 257 Q 180.5 258 181.2 260 L 382 124 Z" />
+    <path id="payment-blue-fold" fill="url(#payment-fold-blue)" stroke="url(#payment-plane-outline)" stroke-width=".8" d="M 382 124 L 181.2 260 L 200.5 305 L 256 251 Z" />
+    <path id="payment-fold-highlight" fill="#81cdf4" fill-opacity=".75" d="M 382 124 L 181.2 260 L 180 257.4 Z" />
+    <path id="payment-right-wing" fill="url(#payment-wing-violet)" stroke="#006E68" stroke-width=".8" d="M 382 124 L 315.8 308.5 L 289 309 L 239 275 Z" stroke-opacity=".3" />
+    <path id="payment-tail-fold-highlight" fill="none" stroke="#5DD4BD" stroke-width=".9" stroke-opacity=".5" d="M 239 276.2 L 288 308.7" />
+  </g>
+</g><g id="payment-flat-service-symbol" color="#079B8A" transform="translate(244 275) scale(1.88)"><g fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="21" width="94" height="60" rx="8"/><path d="M3 34 H97" stroke-width="9"/><rect x="13" y="42" width="25" height="18" rx="3.5"/><path d="M21 42 V60 M30 42 V60 M13 51 H21 M30 51 H38" stroke-width="1.35"/><g stroke-width="1.55"><path d="M47 47 H52 M56 47 H61 M65 47 H70 M74 47 H79"/><path d="M47 53 H52 M56 53 H61 M65 53 H70 M74 53 H79"/></g><path d="M47 62 H56 M60 62 H66 M70 62 H78" stroke-width="1.45"/><path d="M47 70 H50 M53 70 H59 M63 70 H72" stroke-width="1.4"/><g stroke-width="1.9"><path d="M82 44 Q87 49 82 54 M88 41 Q96 49 88 57 M94 38 Q105 49 94 60"/></g><path d="M82 68 H85 M88 68 H91" stroke-width="1.35"/><path d="M13 73 H38" stroke-width="1.2"/></g></g></g></svg>
