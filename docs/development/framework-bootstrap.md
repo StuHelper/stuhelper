@@ -1,7 +1,7 @@
 ---
 type: development
 status: Accepted
-updated: 2026-11-22
+updated: 2026-12-02
 ---
 
 # 框架实施状态
@@ -14,7 +14,7 @@ backend 负责正式应用装配。登录会话、公开昵称、学生认证、
 
 存储、媒体、存储贡献和资料由独立模块维护。副本、恢复与清理的实现及验证见[存储模块](storage-module.md)，资料上传、审核与下载见[资料模块](resources.md)。
 
-Web 与 stuhelper-admin 提供八语言界面、错误恢复和 RTL 布局。国际化检查覆盖消息键、插值、复数与区域格式。两端主动切换语言时同步地址栏 `lang` 参数的行为仍待实现，见[国际化规格 I18N-09](../spec/internationalization.md#检查范围)。
+Web 与 stuhelper-admin 提供八语言界面、错误恢复和 RTL 布局。Web 已覆盖切换语言后同步 `lang` 并刷新。Admin 语言深链接与刷新按各自的浏览器场景核对。检查范围见[国际化规格 I18N-09](../spec/internationalization.md#检查范围)。
 
 stuhelper-tooling 维护共享检查器、GitHub Actions 工作流和 Lefthook 预设。根仓维护架构、Mani、跨仓检查和应用联调。ops 维护 SSO 官方制品与运行配置，backend 维护应用会话。
 
@@ -98,6 +98,6 @@ backend 的 `make check-business` 是完整浏览器验收入口，使用受限�
 
 ## 生产状态与待验证事项
 
-生产运行 StuHelper v0.1.31，组合使用 Backend v0.1.46、Web v0.1.22 和 Admin v0.1.11。运行配置、上线核对范围和恢复入口见[私有生产基线](https://github.com/StuHelper/stuhelper-ops/blob/develop/docs/development/production-baseline.md)。
+生产组合、能力和读回时间见[私有生产基线](https://github.com/StuHelper/stuhelper-ops/blob/develop/docs/development/production-baseline.md)。运行配置和恢复入口随生产基线维护。
 
 真实账号的近期认证、手机号短信投递、会话退出范围、QQ 实际授权及学校业务结果按生产基线验收。SSO 的迁移实况与剩余项见[迁移状态](sso-migration.md)。

@@ -601,8 +601,6 @@ modules:
     scenario_tests:
       ST-03:
         - reopen_test.go#TestExitedContributionReleasesActiveQuotaAndReopensSameBinding
-      ST-13:
-        - integration_test.go#TestAdoptVerifiedAccountPreservesBindingAndStatistics
 
   - id: favorites
     repository: StuHelper/stuhelper-favorites
