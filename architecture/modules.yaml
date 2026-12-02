@@ -244,6 +244,8 @@ modules:
         - contribution_test.go#TestContributionExitWaitsForRecordedReplicaCleanup
       SP-02:
         - integration_test.go#TestAccountDeduplicationAcrossContributorAccounts
+      SP-07:
+        - admission_policy_integration_test.go#TestAdmissionPlansBothProtectionStagesTogether
       SP-27:
         - content_test.go#TestSharedContentConcurrentProofAndSinglePhysicalObject
         - content_test.go#TestConcurrentSharedIngestKeepsOneProviderIntent
@@ -257,6 +259,7 @@ modules:
         - admission_policy_integration_test.go#TestContributionAdmissionNarrowingRepairsVerifiedReplicas
       SP-30:
         - encryption_integration_test.go#TestRestrictedCiphertextPerVersionAndRotation
+        - encryption_integration_test.go#TestRestrictedReplicaHealthUsesPhysicalBytes
         - encryption_test.go#TestRestrictedEnvelopeRestoreAndAuthenticatedChunks
   - id: storage-bhpan
     repository: StuHelper/stuhelper-storage-bhpan
@@ -352,6 +355,13 @@ modules:
       PC-05:
         - public_profile_test.go#TestPublicProfileFactsOnlyExposeSelectedCurrentAcademicFields
         - public_profile_test.go#TestPublicProfileUsesCollegeNameWithoutGuessingMissingGrade
+      SV-05:
+        - integration_test.go#TestStudentAndIndependentIdentityMatch
+      SV-22:
+        - advanced_test.go#TestMailExpiresWithDiagnosticAndUserCanStartNewChallenge
+        - advanced_test.go#TestMailDiagnosticsMigrationPreservesFailedJob
+      SV-28:
+        - object_access_test.go#TestNotificationObjectBatchOwnershipAndBounds
       SV-TEACHER-01:
         - teachers_test.go#TestTeacherApplicationReviewBindingAndDisclosureConsent
       SV-TEACHER-02:
@@ -415,6 +425,8 @@ modules:
         - favorites
     scenario_tests:
       CAT-ADDRESS-01:
+        - address_test.go#TestProjectedAddressesPublishWithCompletedSourceImport
+        - address_test.go#TestAddressResolutionKeepsOnePublishedSnapshot
         - address_test.go#TestPublicAddressesKeepAliasesAndRequireAdmission
         - address_test.go#TestAddressMigrationConcurrentTeacherReservations
       TERMFLOOR-01:
@@ -551,6 +563,8 @@ modules:
         - complaints_test.go#TestResourceComplaintPortDeduplicatesRetriesAndRejectsPublicBypass
         - integration_test.go#TestPendingReportMergesEvidenceAndAuthorRequestsAreScoped
       CM-02:
+        - resource_review_test.go#TestResourceReviewWaitsForPublicationAndRetriesTheSameDecision
+        - resource_review_test.go#TestResourceReviewWithdrawalEndsTrackedAndOutOfOrderTasks
         - integration_test.go#TestAppendTaskTracksOneItemAndBindsItsDecision
         - integration_test.go#TestDecisionDeliveryRecoversUnknownResultAndRejectsStaleRevision
       CM-05:
@@ -558,6 +572,7 @@ modules:
         - policies_test.go#TestEffectivePolicyAndAdminInitiatedReviewAreScoped
         - policies_test.go#TestResourcePolicyDefaultsToReviewAndUsesScopedQueue
       CM-10:
+        - resource_review_test.go#TestResourceReviewRejectsProposalAndAppealUsesOriginalDecision
         - categories_errors_appeal_test.go#TestClosedCategoriesErrorReasonsRetryAfterAndCanAppeal
         - operations_test.go#TestAppealRequiresContentOwnerAndAnotherReviewer
         - contract_test.go#TestGeneratedAppealSubmissionPreservesRequestFields
@@ -581,7 +596,7 @@ modules:
       CM-22:
         - violation_categories_test.go#TestFixedCategoriesAndRequiredOtherReason
       CM-23:
-        - violation_categories_test.go#TestFixedCategoryMigrationQueueAndComplaintReplay
+        - violation_categories_test.go#TestFixedCategoryMigrationPreservesComplaintAndQueue
       CM-24:
         - teacher_homepage_complaint_test.go#TestTeacherHomepageComplaintQueueAndScope
         - teacher_homepage_complaint_test.go#TestTeacherHomepageComplaintRetention
@@ -600,6 +615,10 @@ modules:
     scenario_tests:
       RS-30:
         - integration_test.go#TestRetainedSourceSurvivesReleaseAndRestoresWithFreshPublication
+      MEDIA-14:
+        - upload_recovery_test.go#TestFinalChunkReplayReconcilesOriginalStorageHandle
+      MEDIA-16:
+        - retention_sweep_test.go#TestRetentionFailureDoesNotDelayOtherExpiredVersions
       MEDIA-11:
         - reuse_test.go#TestOwnContentReuseKeepsIndependentApprovalAndReferences
         - reuse_test.go#TestDigestAloneCannotReuseAnotherOwnersFile
@@ -652,7 +671,11 @@ modules:
       FAV-01:
         - integration_test.go#TestFavoritesOwnershipFoldersAdmissionAndConcurrentReplay
       FAV-02:
+        - canonical_migration_test.go#TestLegacyStoredAliasesUseCanonicalFavoriteIdentity
         - target_filter_test.go#TestFavoritesTargetFilterOwnershipValidationAndPagination
+      FAV-03:
+        - batch_revision_test.go#TestBatchMutationsRejectStaleItemsWithoutChangingFreshItems
+        - batch_revision_test.go#TestConcurrentBatchMovesAcceptOnlyOneSharedRevision
       PC-07:
         - closure_test.go#TestClosureDeletesCollectionsAtomicallyAndPreventsResurrection
   - id: reviews
@@ -708,8 +731,10 @@ modules:
       REVREAD-03:
         - reading_access_test.go#TestReadingCaseConcurrentThirdHitAndAppeals
       REVREAD-04:
+        - audit_reading_access_test.go#TestOwnReadingAppealReceiptSurvivesExpiryAndResolution
         - contract_test.go#TestOpenAPISchemasHTTPContractAndDecisionParity
       REVREAD-05:
+        - audit_reading_access_test.go#TestReadingEvidenceMigrationErasesUnusedNetworkField
         - reading_access_test.go#TestReadingExpiryAndRetention
       REVREAD-07:
         - reading_access_test.go#TestReadingPolicyRoutesAndFalsePositives
@@ -735,6 +760,12 @@ modules:
         - community_test.go#TestComposerUsesCurrentFactsAndDiscussionIdentity
       ACAD-30:
         - integration_test.go#TestWithdrawalWindowExpiryVotesAndPermanentDeletion
+      ACAD-42:
+        - summary_samples_test.go#TestLatestRatingSampleUsesCanonicalCourseAndTeacherAttribution
+      ACAD-43:
+        - assessment_method_test.go#TestAssessmentMethodUsesExplicitTagsOnVisibleCourseReviews
+      ACAD-44:
+        - teacher_notes_test.go#TestCourseTeacherNoteRequiresTeachingAndCurrentDisclosure
       ACAD-32:
         - integration_test.go#TestTeacherEqualCourseWeightsAndBandBoundaries
       ACAD-34:
@@ -854,6 +885,8 @@ modules:
       RS-11:
         - integration_test.go#TestDirectoryPackagesOmitUnauthorizedAndRecheckRights
       RS-13:
+        - review_delivery_test.go#TestModerationApprovalWaitsForReplacementPublication
+        - review_policy_test.go#TestSensitiveResourceSubmissionLeavesExistingDraftsAndReviewQueueUnchanged
         - integration_test.go#TestPublicationContinuityAndStaleReview
       RS-18:
         - integration_test.go#TestDirectoryPackagesOmitUnauthorizedAndRecheckRights
@@ -866,16 +899,16 @@ modules:
       RS-22:
         - integration_test.go#TestDeniedInputsDoNotReachDependencies
       RS-23:
+        - review_routes_test.go#TestReviewReferenceAndSafeFilePreview
         - integration_test.go#TestReviewInspectionIsScopedAndGrantListsIdentifySubjects
       RS-26:
         - file_access_test.go#TestPreviewAndDownloadShareCurrentRightsAndExactMissingConditions
       RS-24:
         - http_test.go#TestReceiptHTTPStatesMatchGeneratedContract
-        - references_test.go#TestComplaintTitleSnapshotRequiresAdmissionAtSubmission
       RS-27:
-        - references_test.go#TestComplaintTitleSnapshotRequiresAdmissionAtSubmission
+        - references_test.go#TestComplaintReceiptsOmitTargetBeforeAndAfterAdmissionChanges
         - complaint_category_test.go#TestResourceComplaintCategoryHTTPAndDelivery
-        - complaint_category_test.go#TestLegacyComplaintCategoryMigrationPreservesReplay
+        - complaint_category_test.go#TestComplaintMigrationPreservesEvidenceAndRedactsOldReceipts
       AE-ACCESS-05:
         - references_test.go#TestOwnResourceNamesRequireUploadOwnershipAndKeepContentPrivate
       AE-ACCESS-07:
@@ -1316,6 +1349,8 @@ applications:
       - docs/spec/open-platform.md
       - docs/spec/personal-center.md
       - docs/spec/student-verification.md
+      - docs/spec/media.md
+      - docs/spec/favorites.md
     optional:
       - catalog
       - reviews
@@ -1340,6 +1375,12 @@ applications:
       resources.read:
         - resources
     scenario_tests:
+      FAV-04:
+        - internal/resourceapp/favorites_test.go#TestResourceFavoritesRequireCurrentAdmissionAndKeepOnlyOwnTitle
+      MEDIA-08:
+        - internal/resourceapp/catalog_moderation_archive_test.go#TestPackageDownloadRevalidatesAuthorizationBeforeEntryAndClose
+      MEDIA-14:
+        - internal/mediaapp/integration_test.go#TestConfiguredMediaUsesSeparateIdentityDatabaseAndStorageLifecycle
       TERMFLOOR-02:
         - internal/academicapp/school_data_test.go#TestCourseReviewsAndDraftsRejectPreFloorTermsPostgres
       REVIEWUX-02:
