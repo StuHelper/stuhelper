@@ -1600,6 +1600,7 @@ applications:
       - docs/spec/personal-center.md
       - docs/spec/information-query.md
       - docs/spec/module-protocol.md
+      - docs/spec/open-platform.md
     scenario_tests:
       REVREAD-06:
         - tests/e2e/reading-cases.spec.mjs#confirms permanent restriction and reuses the original key after uncertainty
