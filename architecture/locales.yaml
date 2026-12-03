@@ -134,9 +134,6 @@ same_text_exceptions:
         browse.termLevel:
           value: "{term}：{level}"
           reason: 仅包含已本地化的参数和分隔符。
-        legal.latest:
-          value: 最新
-          reason: 日语在此处使用同形汉字词。
         teacherHomepage.fields.degree:
           value: 学位
           reason: 日语在此处使用同形汉字词。
