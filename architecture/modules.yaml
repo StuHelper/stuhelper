@@ -1067,6 +1067,16 @@ modules:
         - audit_admission_test.go#TestUnknownStagePausesAdmissionSanctions
       QQ-13:
         - audit_admission_test.go#TestAdmissionUsesDeployedChannelAndOptionalConnect
+      QQ-14:
+        - koishi/runtime.test.mjs#TestLocalArchiveWhitelistAndDeduplication
+        - koishi/runtime.test.mjs#TestLocalArchiveRetentionCanBePausedAndResumed
+        - koishi/runtime.test.mjs#TestLocalArchiveCapacityCanBeRemoved
+        - koishi/runtime.test.mjs#TestLocalGroupEnrollmentAndAdministratorCommands
+      QQ-15:
+        - koishi/runtime.test.mjs#TestLocalAdvertisingAndChannelActions
+        - koishi/runtime.test.mjs#TestLocalAdvertisingSamplesAndReview
+      QQ-16:
+        - koishi/runtime.test.mjs#TestLocalAdmissionUsesListIdentityAndReconcilesMemberJoin
       BE-01:
         - integration_test.go#TestBEEntertainmentDisabledSelfOnlyCooldownAndNoViolation
       BE-02:
