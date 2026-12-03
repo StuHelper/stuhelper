@@ -1636,7 +1636,7 @@ operations:
     scenario_tests:
       CI-16:
         - scripts/deployment.test.mjs#remote verification reads pinned manifests without pulling or pushing images
-        - scripts/workflow-hygiene.test.mjs#Registry verification and deployment use GHCR package read permission
+        - scripts/workflow-hygiene.test.mjs#Only offline GHCR verification remains in the Compose workflow
       SV-SD-06:
         - services/stuhelper-common/test_slot_deploy.py#SlotDeployTests.test_missing_school_term_blocks_switch_before_stopping_backend
         - services/ops-healthcheck/test_healthcheck.py#HealthcheckAndAlertTests.test_school_term_calendar_reports_dependency_failure
