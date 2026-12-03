@@ -1,7 +1,7 @@
 ---
 type: development
 status: Accepted
-updated: 2026-12-03
+updated: 2026-12-04
 ---
 
 # 后端实施状态

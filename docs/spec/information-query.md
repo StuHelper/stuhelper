@@ -1,7 +1,7 @@
 ---
 type: spec
 status: Accepted
-updated: 2026-12-03
+updated: 2026-12-04
 ---
 
 # 全站信息关联查询

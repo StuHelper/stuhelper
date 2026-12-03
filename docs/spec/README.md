@@ -1,7 +1,7 @@
 ---
 type: spec
 status: Accepted
-updated: 2026-12-03
+updated: 2026-12-04
 ---
 
 # 功能与模块规格
