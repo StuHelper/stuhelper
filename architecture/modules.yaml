@@ -1288,19 +1288,18 @@ modules:
       - qq-binding.manage
       - qq-binding.connect
       - qq-binding.onebot
-      - qq-binding.official
       - qq-binding.bot
     capability_requires:
       qq-binding.connect:
         - identity
       qq-binding.onebot:
         - identity
-      qq-binding.official:
-        - identity
       qq-binding.manage:
         - identity
     scenario_tests:
       QQB-01:
+        - binding_modes_test.go#TestQQNumberModesAndAdminOnlyUnlink
+        - binding_modes_test.go#TestQQOfficialBindingRetirementMigration
         - integration_test.go#TestIndependentBindingsCodesConflictAndClosure
         - integration_test.go#TestCodeRetentionAndReissue
         - replay_and_rate_test.go#TestVerifyBotRejectsStaleReplayAfterUnlinkReleaseOrClosure
@@ -1329,8 +1328,8 @@ modules:
         - bot_reply_test.go#TestBotReplyPolicyLocalesAndConfiguration
         - bot_challenge_locale_test.go#TestBotChallengeLanguageSnapshotPreservesIdempotencyAndErrorPrivacy
         - koishi/plugin.test.mjs#accepts group-read only for the private systemd credential
-        - koishi/plugin.test.mjs#only direct codes from configured platforms are submitted with stable retry keys
-        - koishi/plugin.test.mjs#official C2C scoped OpenID is used for submission and reply
+        - koishi/plugin.test.mjs#only direct OneBot codes are submitted with stable retry keys
+        - koishi/plugin.test.mjs#only whitelisted QQ groups report a scoped delivery address
         - koishi/plugin.test.mjs#verification replies only with provider text and passes locale preference
         - koishi/plugin.test.mjs#malformed and wrong-platform codes are ignored silently
         - koishi/plugin.test.mjs#submission concurrency cap recovers without replying
