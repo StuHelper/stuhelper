@@ -1,7 +1,7 @@
 ---
 type: design
 status: Accepted
-updated: 2026-11-21
+updated: 2026-12-04
 ---
 
 # 平台架构
@@ -46,7 +46,7 @@ resources 管理资料、版本、访问与交付。billing 管理货币、交�
 
 platform 管理模块能力、动作资格配置与授权范围，并提供接收事实输入的公共规则求值接口。各业务模块的 Service 获取当前配置和所需事实，完成最终业务判断。Casdoor 目标组织的有效 `IsAdmin` 仍为全局管理员身份的权威来源，学校与业务范围通过业务授权记录管理。不能把普通 provider roles 当成管理授权，也不能由某个插件绕过服务端权限检查。
 
-qq-binding 拥有三项 QQ 身份、验证码、OAuth 状态、审计和 outbox。Koishi 插件通过受权接口提交私聊验证码，开放平台和群服务通过公开接口读取当前整体状态。
+qq-binding 拥有QQ 号码及 QQ 互联身份、验证码、OAuth 状态、审计和 outbox。Koishi 插件通过受权接口提交私聊验证码，开放平台和群服务通过公开接口读取当前整体状态。
 
 ## 业务协作与一致性
 

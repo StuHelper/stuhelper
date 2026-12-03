@@ -1298,19 +1298,18 @@ modules:
       - qq-binding.manage
       - qq-binding.connect
       - qq-binding.onebot
-      - qq-binding.official
       - qq-binding.bot
     capability_requires:
       qq-binding.connect:
         - identity
       qq-binding.onebot:
         - identity
-      qq-binding.official:
-        - identity
       qq-binding.manage:
         - identity
     scenario_tests:
       QQB-01:
+        - binding_modes_test.go#TestQQNumberModesAndAdminOnlyUnlink
+        - binding_modes_test.go#TestQQOfficialBindingRetirementMigration
         - integration_test.go#TestIndependentBindingsCodesConflictAndClosure
         - integration_test.go#TestCodeRetentionAndReissue
         - replay_and_rate_test.go#TestVerifyBotRejectsStaleReplayAfterUnlinkReleaseOrClosure
@@ -1321,7 +1320,7 @@ modules:
         - code_guide_test.go#TestOwnStatusFormatsLegacyShortQQAndPreservesAdminMask
       QQB-02:
         - connect_login_test.go#TestQQLoginConfirmCancelAndRepair
-        - connect_login_test.go#TestAdminReleaseLeavesQQLoginWithOriginalAccountUntilSelfUnlink
+        - connect_login_test.go#TestAdminReleaseClearsQQLoginAndEnablesRebinding
         - connect_login_test.go#TestQQLoginConflictRollsBackBindingAuditOutbox
         - connect_login_test.go#TestQQProviderPermissionAndCallbackErrors
         - confirmation_test.go#TestConfirmationReservesCodeAcrossStates
@@ -1339,11 +1338,14 @@ modules:
         - bot_reply_test.go#TestBotReplyPolicyLocalesAndConfiguration
         - bot_challenge_locale_test.go#TestBotChallengeLanguageSnapshotPreservesIdempotencyAndErrorPrivacy
         - koishi/plugin.test.mjs#accepts group-read only for the private systemd credential
-        - koishi/plugin.test.mjs#only direct codes from configured platforms are submitted with stable retry keys
-        - koishi/plugin.test.mjs#official C2C scoped OpenID is used for submission and reply
+        - koishi/plugin.test.mjs#only direct OneBot codes are submitted with stable retry keys
+        - koishi/plugin.test.mjs#only whitelisted QQ groups report a scoped delivery address
         - koishi/plugin.test.mjs#verification replies only with provider text and passes locale preference
         - koishi/plugin.test.mjs#malformed and wrong-platform codes are ignored silently
         - koishi/plugin.test.mjs#submission concurrency cap recovers without replying
+      QQB-06:
+        - resolver_test.go#TestGroupIdentityAuthorizationUnlinkAndOutbox
+        - resolver_test.go#TestManualNumberCannotActAsOneBotIdentity
 applications:
   - id: backend
     repository: StuHelper/stuhelper-backend
@@ -1606,6 +1608,7 @@ applications:
       - docs/spec/wallet-and-points.md
       - docs/spec/action-eligibility.md
       - docs/spec/my-courses.md
+      - docs/spec/qq-binding.md
       - docs/spec/qq-group-services.md
       - docs/spec/personal-center.md
       - docs/spec/information-query.md

@@ -1,7 +1,7 @@
 ---
 type: development
 status: Accepted
-updated: 2026-12-03
+updated: 2026-12-04
 ---
 
 # 后端实施状态
@@ -19,7 +19,7 @@ updated: 2026-12-03
 | resources | 预览与下载使用同一授权。投诉须登录，本人回执省略资料标题和标识。处理结果与资料交付分别记录 |
 | profiles | 昵称 20 和简介 120 个 Unicode 码点；主页展示开关、7 天注销冷静期与可恢复处理进度 |
 | favorites | 课程、教师与资料收藏、按目标集合查询本人收藏状态，以及收藏夹管理 |
-| qq-binding | 三项独立验证、私聊一次性码、QQ 互联授权与已绑定账号登录、解绑与注销、审计及 outbox；私有仓库 StuHelper/stuhelper-qq-binding |
+| qq-binding | QQ 号码绑定方式、私聊一次性码、QQ 互联授权与已绑定账号登录、解绑与注销、审计及 outbox；私有仓库 StuHelper/stuhelper-qq-binding |
 | open-platform | 应用审批、逐项同意、PKCE、短期令牌、撤回和通知反馈 |
 | billing | 积分与 Ivory 分账、余额和明细、奖励与追回、用户支付指引、充值确认、取消与到期、购买积分、资料解锁、会员、商品退款、加密收款资料与注销结清；生产仅启用账务管理 |
 | platform | 模块生命周期、公共资格规则与安装历史；管理角色、范围授予与撤销；平台管理员拥有全部能力；汇总各模块操作记录 |
