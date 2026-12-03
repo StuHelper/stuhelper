@@ -2,7 +2,7 @@
 
 更新日期：2026-12-03。
 
-上手步骤见 [CONTRIBUTING.md](CONTRIBUTING.md)，安全漏洞报告见 [SECURITY.md](SECURITY.md)，文档写法见 [docs/authoring.md](docs/authoring.md)。`CLAUDE.md` 软链接指向本文件，不同工具共用同一份规则。
+开发贡献见 [CONTRIBUTING.md](CONTRIBUTING.md)，安全漏洞报告见 [SECURITY.md](SECURITY.md)，文档写法见 [docs/authoring.md](docs/authoring.md)。
 
 ## 硬性规定
 
