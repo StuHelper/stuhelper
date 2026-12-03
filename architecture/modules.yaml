@@ -560,7 +560,7 @@ modules:
       CM-22:
         - violation_categories_test.go#TestFixedCategoriesAndRequiredOtherReason
       CM-23:
-        - violation_categories_test.go#TestFixedCategoryMigrationQueueAndComplaintReplay
+        - violation_categories_test.go#TestFixedCategoryMigrationPreservesComplaintAndQueue
       CM-24:
         - teacher_homepage_complaint_test.go#TestTeacherHomepageComplaintQueueAndScope
         - teacher_homepage_complaint_test.go#TestTeacherHomepageComplaintRetention
@@ -850,11 +850,11 @@ modules:
         - file_access_test.go#TestPreviewAndDownloadShareCurrentRightsAndExactMissingConditions
       RS-24:
         - http_test.go#TestReceiptHTTPStatesMatchGeneratedContract
-        - references_test.go#TestComplaintTitleSnapshotRequiresAdmissionAtSubmission
+        - references_test.go#TestComplaintReceiptsOmitTargetBeforeAndAfterAdmissionChanges
       RS-27:
-        - references_test.go#TestComplaintTitleSnapshotRequiresAdmissionAtSubmission
+        - references_test.go#TestComplaintReceiptsOmitTargetBeforeAndAfterAdmissionChanges
         - complaint_category_test.go#TestResourceComplaintCategoryHTTPAndDelivery
-        - complaint_category_test.go#TestLegacyComplaintCategoryMigrationPreservesReplay
+        - complaint_category_test.go#TestComplaintMigrationPreservesEvidenceAndRedactsOldReceipts
       AE-ACCESS-05:
         - references_test.go#TestOwnResourceNamesRequireUploadOwnershipAndKeepContentPrivate
       AE-ACCESS-07:
