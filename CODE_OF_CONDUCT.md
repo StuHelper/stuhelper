@@ -44,7 +44,3 @@
 2. **警告**：针对单次明显违规或重复轻微违规，发出正式警告，并在指定期限内限制相关互动；期内再次违规将升级处理。
 3. **临时封禁**：针对严重违反社区准则或持续不当行为，在指定期限内暂停其在项目所有公开协作渠道的参与权限。
 4. **永久封禁**：针对长期违规、恶意骚扰他人、故意泄露隐私或蓄意破坏系统安全的行为，永久禁止参与社区协作。
-
-## 来源声明
-
-本准则改编自 [Contributor Covenant 2.1 简体中文版](https://www.contributor-covenant.org/zh-cn/version/2/1/code_of_conduct/)，处理分级参考 Mozilla 社区执行阶梯，依照 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.zh-hans) 许可使用，并补充了校园隐私保护条款与本仓库私密报告渠道。
