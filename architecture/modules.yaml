@@ -1310,7 +1310,7 @@ modules:
         - code_guide_test.go#TestOwnStatusFormatsLegacyShortQQAndPreservesAdminMask
       QQB-02:
         - connect_login_test.go#TestQQLoginConfirmCancelAndRepair
-        - connect_login_test.go#TestAdminReleaseLeavesQQLoginWithOriginalAccountUntilSelfUnlink
+        - connect_login_test.go#TestAdminReleaseClearsQQLoginAndEnablesRebinding
         - connect_login_test.go#TestQQLoginConflictRollsBackBindingAuditOutbox
         - connect_login_test.go#TestQQProviderPermissionAndCallbackErrors
         - confirmation_test.go#TestConfirmationReservesCodeAcrossStates
@@ -1333,6 +1333,9 @@ modules:
         - koishi/plugin.test.mjs#verification replies only with provider text and passes locale preference
         - koishi/plugin.test.mjs#malformed and wrong-platform codes are ignored silently
         - koishi/plugin.test.mjs#submission concurrency cap recovers without replying
+      QQB-06:
+        - resolver_test.go#TestGroupIdentityAuthorizationUnlinkAndOutbox
+        - resolver_test.go#TestManualNumberCannotActAsOneBotIdentity
 applications:
   - id: backend
     repository: StuHelper/stuhelper-backend
@@ -1595,6 +1598,7 @@ applications:
       - docs/spec/wallet-and-points.md
       - docs/spec/action-eligibility.md
       - docs/spec/my-courses.md
+      - docs/spec/qq-binding.md
       - docs/spec/qq-group-services.md
       - docs/spec/personal-center.md
       - docs/spec/information-query.md
