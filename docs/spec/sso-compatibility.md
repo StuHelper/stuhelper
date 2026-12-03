@@ -1,7 +1,7 @@
 ---
 type: spec
 status: Accepted
-updated: 2026-12-02
+updated: 2026-12-03
 ---
 
 # SSO 接入与应用会话

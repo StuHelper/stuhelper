@@ -1,7 +1,7 @@
 ---
 type: spec
 status: Accepted
-updated: 2026-12-02
+updated: 2026-12-03
 ---
 
 # 文件与媒体模块
