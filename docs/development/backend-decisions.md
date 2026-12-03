@@ -1,7 +1,7 @@
 ---
 type: development
 status: Accepted
-updated: 2026-12-02
+updated: 2026-12-03
 ---
 
 # 后端实施状态
@@ -16,14 +16,14 @@ updated: 2026-12-02
 | catalog | 当前内容准入、本人记录名称、结构化排课、学校学期作息、周课表查询与 iCalendar 导出 |
 | reviews | 当前内容准入、本人记录与经过验证的草稿关联；课程与教师评分统计、课程对比的数据来源 |
 | moderation | 新举报要求内容准入；认证失效后仍可补充本人处理中举报的证据，只返回本人回执 |
-| resources | 预览与下载使用同一授权；投诉须登录，本人回执省略资料标题和标识；处理结果与资料交付分别记录 |
+| resources | 预览与下载使用同一授权。投诉须登录，本人回执省略资料标题和标识。处理结果与资料交付分别记录 |
 | profiles | 昵称 20 和简介 120 个 Unicode 码点；主页展示开关、7 天注销冷静期与可恢复处理进度 |
 | favorites | 课程、教师与资料收藏、按目标集合查询本人收藏状态，以及收藏夹管理 |
 | qq-binding | 三项独立验证、私聊一次性码、QQ 互联授权与已绑定账号登录、解绑与注销、审计及 outbox；私有仓库 StuHelper/stuhelper-qq-binding |
 | open-platform | 应用审批、逐项同意、PKCE、短期令牌、撤回和通知反馈 |
 | billing | 积分与 Ivory 分账、余额和明细、奖励与追回、用户支付指引、充值确认、取消与到期、购买积分、资料解锁、会员、商品退款、加密收款资料与注销结清；生产仅启用账务管理 |
 | platform | 模块生命周期、公共资格规则与安装历史；管理角色、范围授予与撤销；平台管理员拥有全部能力；汇总各模块操作记录 |
-| notifications | 站内通知、单条删除、已读与未读统计；当前目标权限检查；inbox 去重、旧修订忽略与多收件人原子写入 |
+| notifications | 站内通知、单条删除和未读统计按本人范围操作。inbox 去重、忽略旧修订，多个收件人原子写入。查看目标时执行当前授权 |
 | information-query | verification 与 qq-binding 解析线索，按候选分组查询多个业务域；独立域授权、敏感展开审计与独立身份清理 |
 | search | 可重建索引、关键词搜索、热门与我的投票；backend 已装配 catalog、reviews、resources 内容投影与 catalog、reviews、favorites 活动快照及当前权限复核 |
 | groups | 群准入、宽限期、豁免、群规则、消息与娱乐功能；backend 已装配本人查询、资格事件、维护任务和受限 Koishi 执行器 |
@@ -64,15 +64,15 @@ Admin 已提供会员套餐、覆盖范围、资料定价、会员授予、商�
 
 ## 交易与会员组合
 
-启用交易能力时，backend 装配 billing 扣费、resources 权益消费与回执。paid 表示等待交付，granted 后订单成为 fulfilled，rejected 自动退回原账户。管理员商品退款只撤销对应购买来源，会员投影按修订更新并在下载时判断到期。
+启用交易时，backend 装配 billing 扣费、resources 权益消费和回执。订单 paid 等待交付，granted 后成为 fulfilled，rejected 退回原账户。商品退款只撤销对应购买来源，会员投影按修订更新并在下载时判断到期。
+
+旧钱包 outbox 已停写，升级保留历史记录。钱包和账本继续记录实际写入，同一事务保留审计。资料和会员的交易交付继续使用独立交易 outbox。
 
 resources.purchase 与 membership.purchase 独立读取平台资格配置，资料下载继续使用自己的规则。会员购买还要求实际覆盖配置；已有资料访问权不扣费，规则或事实来源故障不放行。
 
 退款收款资料使用 AES-256-GCM 加密，管理员点击后按独立能力读取，审计成功才返回。私有密钥、billing relay DSN、运行权限与清理参数见[后端交易配置](../guide/backend-commerce.md)。
 
-Billing develop 已按退款终结时间起算 3 年。迁移仅用匹配的终结审计回填日期，缺少终结时间依据的历史资料继续保留。清理跳过有效争议保留。[Billing #36](https://github.com/StuHelper/stuhelper-billing/pull/36)
-
-当前正式组合仍使用按收款资料末次保存时间起算的版本。正式组合切换至包含新清理逻辑和迁移的 Billing 版本后，按退款终结时间起算。[数据保留与删除](../spec/data-retention.md)
+Billing 从退款终结起算收款资料留存期。晚到退款从人工核查结案重新起算。历史记录只按可匹配的终结审计回填，缺少依据或仍有有效争议保留时继续保存。实际应用版本见生产基线。[数据保留与删除](../spec/data-retention.md)
 
 ## 事件与操作记录
 

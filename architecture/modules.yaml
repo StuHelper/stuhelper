@@ -124,6 +124,7 @@ modules:
         - internal/legalapp/integration_test.go#TestLegalRuntimePrivilegesAndAuditRollback
         - cmd/backend/legal_test.go#TestConfiguredLegalAssembly
       LEGAL-05:
+        - cmd/backend/legal_test.go#TestLegalOperatorRejectsRetiredSingleLanguagePublicationCommands
         - internal/legalapp/integration_test.go#TestPreviewAndPublishShareValidation
         - internal/legalapp/publication_preview_test.go#TestPublicationRequiresReviewedSnapshot
         - internal/legalapp/publication_preview_test.go#TestPublicationRejectsChangesInAnotherLanguage
@@ -1496,6 +1497,9 @@ applications:
       - docs/spec/notifications.md
       - docs/spec/legal-documents.md
     scenario_tests:
+      I18N-09:
+        - tests/e2e/locale-switch.spec.mjs#switching language on a page opened with ?lang= keeps the new language and anchor after reload
+        - tests/e2e/locale-switch.spec.mjs#a slower catalogue cannot replace the latest language or direction
       REVREAD-06:
         - tests/e2e/review-reading-access.spec.mjs#a temporary reading restriction offers an appeal and community reading returns after expiry
         - tests/e2e/review-reading-access.spec.mjs#a script-client rejection shows the browser guidance without offering an account appeal
