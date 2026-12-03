@@ -419,9 +419,15 @@ test('teacher replying elsewhere can disclose only the verification badge',async
 });
 
 test('author can request reconsideration of an eligible decision',async({page},info)=>{
-  const all=catalogue(info),a=all.academic;let posted;
+  const all=catalogue(info),a=all.academic;let posted,appeal;
   const task={id:'handled',school_id:'school',can_appeal:true,submission:{object_id:reviewId,kind:'delete_request',reason:'Author request',evidence:[]},object_revision:1,revision:2,state:'applied',created_at:'2026-10-28T00:00:00Z',updated_at:'2026-10-28T00:00:00Z',decision:{id:'decision',object_id:reviewId,revision:1,action:'dismiss',reason:'Previous decision'}};
-  await page.route('**/api/v1/moderation/tasks*',route=>{if(route.request().method()==='GET')return fulfill(route,[task]);posted=route.request().postDataJSON();return fulfill(route,{...task,id:'appeal',state:'waiting',can_appeal:false,submission:posted})});
+  await page.route('**/api/v1/moderation/tasks/page?*',route=>fulfill(route,{items:appeal?[appeal,task]:[task],next_cursor:''}));
+  await page.route('**/api/v1/moderation/tasks',route=>{
+    if(route.request().method()!=='POST')return route.fallback();
+    posted=route.request().postDataJSON();
+    appeal={...task,id:'appeal',revision:1,state:'waiting',can_appeal:false,submission:posted,decision:undefined};
+    return fulfill(route,appeal);
+  });
   await page.goto(`/me/reviews?tab=requests&lang=${info.project.metadata.locale}`);
   await page.getByRole('button',{name:all.me.appeal,exact:true}).click();
   const dialog=page.getByRole('dialog').or(page.getByRole('alertdialog'));

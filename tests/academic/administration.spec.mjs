@@ -15,7 +15,7 @@ const school = object('school', 'school', 'Test University');
 const course = object('course', 'course', 'Test Course');
 const input = { kind: 'course', target_id: 'course', term_id: 'fall', title: 'Pending review', body: 'Original text for moderation.', ratings: [3, 3, 3, 3, 3], signed: false };
 const entry = { id: reviewId, root_id: reviewId, school_id: 'school', input, author_handle: 'discussion-local-handle', anonymous: true, state: 'pending', revision: 1, created_at: '2026-10-27T00:00:00Z', published_at: null };
-const originalTask = { id: 'task', school_id: 'school', submission: { object_id: reviewId, kind: 'review', reason: 'content_review', evidence: [] }, object_revision: 1, revision: 1, state: 'waiting', created_at: '2026-10-27T00:00:00Z', updated_at: '2026-10-27T00:00:00Z' };
+const originalTask = { id: 'task', school_id: 'school', content_kind: 'course', submission: { object_id: reviewId, kind: 'review', reason: 'content_review', evidence: [] }, object_revision: 1, revision: 1, state: 'waiting', created_at: '2026-10-27T00:00:00Z', updated_at: '2026-10-27T00:00:00Z' };
 const fulfill = (route, value, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(value) });
 
 async function fixture(page) {
@@ -31,6 +31,16 @@ async function fixture(page) {
     if (p === `/api/v1/reviews/admin/entries/${reviewId}`) return fulfill(route, entry);
     if (p === `/api/v1/reviews/admin/entries/${reviewId}/history`) return fulfill(route, []);
     if (p === '/api/v1/moderation/tasks') return fulfill(route, [originalTask]);
+    if (p === '/api/v1/moderation/tasks/page') return fulfill(route, { items: [originalTask], next_cursor: '' });
+    if (p === '/api/v1/moderation/tasks/summary') return fulfill(route, {
+      school_id: school.id,
+      waiting: 1,
+      decided: 0,
+      failed: 0,
+      by_content_kind: { course: 1, mentor: 0, reply: 0, resource: 0 },
+      by_request_kind: { review: 1, report: 0, edit_request: 0, delete_request: 0, appeal: 0 },
+      by_category: {},
+    });
     if (p === '/api/v1/moderation/tasks/task') return fulfill(route, originalTask);
     return fulfill(route, { code: 'not_found' }, 404);
   });
