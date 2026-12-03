@@ -1,0 +1,54 @@
+{
+  "kind": "design-study-snapshot",
+  "date": "2026-09-25",
+  "design_version": 6,
+  "scope": "Documentation reference; product repositories own their deployed assets and runtime settings.",
+  "source_notes": {
+    "reference/stuhelper-main.svg": "Copy of the StuHelper vector paper-plane master.",
+    "reference/openai.svg": "The originally named attachment path was unavailable; a local same-name 24x24 candidate was used. Byte identity with the unavailable attachment was not established.",
+    "reference/claude-color.svg": "Copied from the user-provided SVG attachment.",
+    "build.py": "Archived generator; source metadata path made relative and trailing SVG whitespace normalized. Geometry and colors unchanged."
+  },
+  "files": {
+    "ai/stuhelper-ai.svg": {
+      "bytes": 7755,
+      "sha256": "79b58533fe999a57e79989394092928aff933069ae4390f4662c176b5b2c4ef2"
+    },
+    "ai-size-comparison.png": {
+      "bytes": 59763,
+      "sha256": "bee927f367c389ea53e76bd7700f9d85b22819056dac4847f34e5e647cfb57f8"
+    },
+    "build.py": {
+      "bytes": 14200,
+      "sha256": "4ee9a05e59b56a61a99df1e95f97b0e47e62173c0657c641ba5954af2c59a500"
+    },
+    "family-preview.png": {
+      "bytes": 145144,
+      "sha256": "f900574d9103791b8270a54a35d6adfd6f89925626972d9625fe070388cc865f"
+    },
+    "payment/stuhelper-payment.svg": {
+      "bytes": 5406,
+      "sha256": "9125cd571cde0a90907de50360f01b2be1b46a3e0f1beab9be9d82a092ee07f2"
+    },
+    "reference/claude-color.svg": {
+      "bytes": 1696,
+      "sha256": "a3101f3047a119aa11825ad9369510f0c472428c8c52d420e31bc62db44a8364"
+    },
+    "reference/openai.svg": {
+      "bytes": 1707,
+      "sha256": "f3cf560e84bd85915e32b887cb2abd323529be62d8b4001d2f778669b77eda35"
+    },
+    "reference/stuhelper-main.svg": {
+      "bytes": 4534,
+      "sha256": "13a94500812cb9648a6fd66ce2792dcf43e282e2c21c73ea31e0c2cc5de9cf23"
+    },
+    "requirements.txt": {
+      "bytes": 49,
+      "sha256": "95045439c1657f2a698f720daa7cadb236bf8f0bd3db94c1555b6921acfbb637"
+    },
+    "store/stuhelper-store.svg": {
+      "bytes": 5180,
+      "sha256": "5806f0ffe01af41d6e008bcf32e376b1d89737dc4ef2f5dedad96cf5384391fd"
+    }
+  }
+}

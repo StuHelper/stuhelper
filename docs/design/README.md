@@ -1,7 +1,7 @@
 ---
 type: design
 status: Accepted
-updated: 2026-11-21
+updated: 2026-12-03
 ---
 
 # 项目设计
@@ -19,5 +19,6 @@ updated: 2026-11-21
 | [独立 SSO 与应用边界](independent-sso.md) | 官方镜像、独立运维、迁移和恢复机制 |
 | [原生多端设计](native-clients.md) | 技术路线、共享边界、登录和平台限制 |
 | [框架运行与应用入口](framework-runtime.md) | 模块装配、能力降级、健康检查与应用会话 |
+| [品牌与 Logo 设计规范](brand-logo-system.md) | 主品牌纸飞机与子品牌矢量源、尺寸比例及生成校验约定 |
 
 新增主题使用[分类模板](TEMPLATE.md)，并同步维护[文档导航](../README.md)。

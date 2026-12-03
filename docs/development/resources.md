@@ -1,7 +1,7 @@
 ---
 type: development
 status: Accepted
-updated: 2026-11-24
+updated: 2026-12-03
 ---
 
 # 学习资料实施
@@ -55,7 +55,7 @@ ZIP 仅包含当前有权资料。服务端在返回清单、下载分包及写�
 | 正式应用入口的业务联调 | 使用合成身份、PostgreSQL 和 BHpan 协议夹具，验证重启保留资料与会话，资格撤销后禁止下载 |
 | 生产 | 迁移读回四个初始分类及其修订。v0.1.31 的资料路径、发布制品及响应头已做上线探测 |
 
-隔离组合的文件传输使用合成文件及 BHpan 协议夹具。当前生产组件与源码提交见[正式工作区锁](https://github.com/StuHelper/stuhelper/blob/v0.1.31/workspace.lock.json)。统一登录与资格撤销验收见[框架实施](framework-bootstrap.md#统一业务组合验收)。
+隔离组合的文件传输使用合成文件及 BHpan 协议夹具。公开源码组合见[发行记录](https://github.com/StuHelper/stuhelper/releases)，运行状态见[私有 Ops 生产基线](https://github.com/StuHelper/stuhelper-ops/blob/develop/docs/development/production-baseline.md)。统一登录与资格撤销验收见[框架实施](framework-bootstrap.md#统一业务组合验收)。
 
 ## 交付与剩余范围
 
