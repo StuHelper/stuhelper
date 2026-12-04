@@ -1763,6 +1763,8 @@ applications:
         - reviews
       moderation.tasks:
         - moderation
+      media.policy.manage:
+        - media
       storage.operations:
         - storage
       storage.custody.operations:
@@ -1778,6 +1780,7 @@ applications:
       - docs/spec/internationalization.md
       - docs/spec/module-lifecycle.md
       - docs/spec/admin-operations.md
+      - docs/spec/media.md
       - docs/spec/catalog-operations.md
       - docs/spec/notifications.md
       - docs/spec/content-management.md
