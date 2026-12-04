@@ -914,6 +914,7 @@ modules:
         - thresholds_test.go#TestGuardReplayPrivacyCurrentAndDraftImpact
         - thresholds_test.go#TestGuardShadowPrunesExpiredMeasurements
         - thresholds_test.go#TestGuardReplayDeduplicatesSignalsAcrossMeasurementWindows
+        - thresholds_test.go#TestGuardReplayCountsDownloadMeterImpactWithoutRiskPoints
   - id: resources
     repository: StuHelper/stuhelper-resources
     visibility: public
