@@ -238,9 +238,12 @@ modules:
     interface_owner: storage
     contract_status: library
     specifications:
+      - docs/spec/access-guard.md
       - docs/spec/storage-contribution.md
       - docs/spec/storage-placement.md
     scenario_tests:
+      GUARD-07:
+        - download_guard_test.go#TestStorageDownloadGuardMetersContentAndRange
       ST-03:
         - contribution_test.go#TestContributionExitWaitsForRecordedReplicaCleanup
       SP-02:
@@ -388,6 +391,7 @@ modules:
     interface_owner: catalog
     contract_status: implemented
     specifications:
+      - docs/spec/access-guard.md
       - docs/spec/catalog-operations.md
       - docs/spec/my-courses.md
       - docs/spec/student-verification.md
@@ -425,6 +429,14 @@ modules:
         - reviews
         - favorites
     scenario_tests:
+      GUARD-02:
+        - guard_contract_test.go#TestGuardReadContract
+      GUARD-03:
+        - guard_pagination_test.go#TestGuardCatalogCursorsBoundDepthAndReadScope
+        - address_test.go#TestPublicAddressesKeepAliasesAndRequireAdmission
+        - publicids/middleware_test.go#TestCatalogIdentifiersRemainStableAcrossBusinessRoutes
+        - publicids/middleware_test.go#TestCatalogIdentifierBoundaryRejectsRawLookupAndPreservesFileStreaming
+        - issued_references_test.go#TestIssuedCatalogReferencesProtectManualImportsAndExistingObjects
       CAT-ADDRESS-01:
         - address_test.go#TestProjectedAddressesPublishWithCompletedSourceImport
         - address_test.go#TestAddressResolutionKeepsOnePublishedSnapshot
@@ -611,9 +623,13 @@ modules:
     interface_owner: media
     contract_status: library
     specifications:
+      - docs/spec/access-guard.md
       - docs/spec/resource-sharing.md
       - docs/spec/media.md
     scenario_tests:
+      GUARD-07:
+        - download_guard_test.go#TestDownloadGuardMetersRangesAliasesAndArchives
+        - download_guard_test.go#TestDownloadGuardAbortedTransferCountsWrittenBytes
       RS-30:
         - integration_test.go#TestRetainedSourceSurvivesReleaseAndRestoresWithFreshPublication
       MEDIA-14:
@@ -696,6 +712,7 @@ modules:
     interface_owner: reviews
     contract_status: implemented
     specifications:
+      - docs/spec/access-guard.md
       - docs/spec/academic-content.md
       - docs/spec/review-reading-access.md
       - docs/spec/content-management.md
@@ -714,7 +731,6 @@ modules:
       - reviews.read
       - reviews.write
       - reviews.moderate
-      - reviews.reading-cases
     capability_requires:
       reviews.read:
         - identity
@@ -722,23 +738,15 @@ modules:
         - identity
       reviews.moderate:
         - identity
-      reviews.reading-cases:
-        - identity
     scenario_tests:
-      REVREAD-01:
-        - reading_access_test.go#TestReadingPolicyRoutesAndFalsePositives
-      REVREAD-02:
-        - reading_access_test.go#TestReadingQuotaSharedAcrossInstances
-      REVREAD-03:
-        - reading_access_test.go#TestReadingCaseConcurrentThirdHitAndAppeals
-      REVREAD-04:
-        - audit_reading_access_test.go#TestOwnReadingAppealReceiptSurvivesExpiryAndResolution
-        - contract_test.go#TestOpenAPISchemasHTTPContractAndDecisionParity
-      REVREAD-05:
-        - audit_reading_access_test.go#TestReadingEvidenceMigrationErasesUnusedNetworkField
-        - reading_access_test.go#TestReadingExpiryAndRetention
-      REVREAD-07:
-        - reading_access_test.go#TestReadingPolicyRoutesAndFalsePositives
+      GUARD-02:
+        - guard_contract_test.go#TestGuardReadContract
+      GUARD-03:
+        - public_ids_http_test.go#TestGuardReviewListStopsAfterOneHundredPages
+        - teacher_notes_test.go#TestGuardTeacherNotesPageChecksViewerAndCurrentDisclosure
+        - integration_test.go#TestTeacherCourseStatisticsPaginationPreservesOverallWeights
+      GUARD-08:
+        - guard_migration_test.go#TestGuardCutoverPreservesUntransferredCases
       REVIEWENC-01:
         - text_encoding_test.go#TestCommunityReviewTextEncodingHTTP
         - contract_test.go#TestOpenAPISchemasHTTPContractAndDecisionParity
@@ -828,6 +836,92 @@ modules:
         - closure_test.go#TestClosureRetainsAnonymousVotes
         - closure_test.go#TestClosedOwnerKeepsContentWithoutProfileOrDisclosures
         - closure_test.go#TestClosureRejectsPublicationAlreadyWaitingForExternalModeration
+  - id: guard
+    repository: StuHelper/stuhelper-guard
+    visibility: public
+    implementation: in-progress
+    required:
+      - platform
+    optional:
+      - identity
+      - legal
+    interface_owner: guard
+    contract_status: implemented
+    specifications:
+      - docs/spec/access-guard.md
+      - docs/spec/review-reading-access.md
+      - docs/spec/data-retention.md
+    api: 1
+    capabilities:
+      - guard.read
+      - guard.view
+      - guard.rules.manage
+      - guard.captcha.manage
+      - guard.evidence.read
+      - guard.cases.decide
+      - guard.cases.permanent
+    capability_requires:
+      guard.read:
+        - identity
+      guard.view:
+        - identity
+      guard.rules.manage:
+        - identity
+      guard.captcha.manage:
+        - identity
+      guard.evidence.read:
+        - identity
+      guard.cases.decide:
+        - identity
+      guard.cases.permanent:
+        - identity
+    scenario_tests:
+      GUARD-01:
+        - middleware_test.go#TestGuardReadMiddlewareFailClosed
+      GUARD-02:
+        - read_test.go#TestGuardShadowAndCategoryQuotaAcrossInstances
+      GUARD-03:
+        - cases_test.go#TestGuardCaseCursorBoundedAndShared
+      GUARD-04:
+        - middleware_test.go#TestGuardOwnAppealAndAdminPermission
+        - cases_test.go#TestReadingCaseDecisionsAndAppealsAreAtomic
+      GUARD-05:
+        - policy_test.go#TestGuardPolicyIndependentAuthoritiesAndShadowRuntime
+        - policy_http_test.go#TestGuardPolicyHTTPKeepsPermissionsAndRuntimeLayersSeparate
+      GUARD-06:
+        - read_test.go#TestGuardShortLivedNetworkDigest
+        - service_internal_test.go#TestGuardNetworkDigestRotatesOnUTCDay
+      GUARD-07:
+        - download_test.go#TestGuardConcurrentDownloadReservationsAndActualBytes
+        - read_test.go#TestGuardDownloadSettlementAfterExpiry
+        - download_heartbeat_test.go#TestGuardDownloadHeartbeatOutlivesOneLeaseWithoutCheckingCircuit
+        - download_heartbeat_test.go#TestGuardDownloadHeartbeatCancelsFailedRenewal
+        - download_heartbeat_test.go#TestGuardDownloadHeartbeatStopJoinsInFlightRenewal
+        - download_renewal_test.go#TestGuardDownloadRenewalPreservesOccupancyAndRejectsInactiveLeases
+        - download_renewal_test.go#TestGuardDownloadPruneRechecksStaleExpiryAfterAccountLock
+        - download_renewal_test.go#TestGuardDownloadConcurrentRenewalAndSettlement
+      GUARD-08:
+        - casemigration/internal/postgres/transfer_test.go#TestGuardCaseTransferPreservesHistoryAndVerifiesReplay
+        - casemigration/internal/postgres/transfer_test.go#TestGuardCaseTransferRollsBackAndRejectsExtraTargetHistory
+      GUARD-09:
+        - database_test.go#TestGuardRuntimeRoleIsolation
+        - cases_test.go#TestReadingExpiryAndRetention
+      GUARD-10:
+        - read_test.go#TestGuardRiskDecaysAndNeverBlocks
+        - middleware_test.go#TestGuardRecordsOnlySuccessfulAnnotatedDetails
+      GUARD-11:
+        - policy_test.go#TestGuardPolicyPreviewPinsDraftAndAuditsPublishRollback
+        - policy_storage_test.go#TestGuardPolicyPostgresRevisionLifecycle
+        - policy_storage_test.go#TestGuardPolicyPostgresConcurrentDraftAndCrossLanePreviewFence
+      GUARD-12:
+        - thresholds_test.go#TestGuardDailyThresholdsNormalTideAndUTC
+        - thresholds_test.go#TestGuardAutomaticThresholdsCarryForwardAcrossRevisions
+        - policy_runtime_test.go#TestGuardPolicyThresholdMetadataClampsCarriedValuesAndHidesFormerTargets
+      GUARD-13:
+        - thresholds_test.go#TestGuardReplayPrivacyCurrentAndDraftImpact
+        - thresholds_test.go#TestGuardShadowPrunesExpiredMeasurements
+        - thresholds_test.go#TestGuardReplayDeduplicatesSignalsAcrossMeasurementWindows
+        - thresholds_test.go#TestGuardReplayCountsDownloadMeterImpactWithoutRiskPoints
   - id: resources
     repository: StuHelper/stuhelper-resources
     visibility: public
@@ -845,6 +939,7 @@ modules:
     interface_owner: resources
     contract_status: implemented
     specifications:
+      - docs/spec/access-guard.md
       - docs/spec/resource-sharing.md
       - docs/spec/action-eligibility.md
       - docs/spec/personal-center.md
@@ -872,6 +967,13 @@ modules:
       resources.manage:
         - identity
     scenario_tests:
+      GUARD-01:
+        - guard_scoped_reads_test.go#TestGuardMixedResourceRoutesRetainProviderAdmission
+      GUARD-02:
+        - guard_contract_test.go#TestGuardReadContract
+      GUARD-03:
+        - guard_pagination_test.go#TestGuardResourceCursorsBoundDepthAndReadScope
+        - guard_group_counts_test.go#TestGuardGroupCountsBoundsReturnedGroups
       LEGAL-06:
         - terms_integration_test.go#TestManagedTermsRotationPinsReceiptAndRejectsStaleOriginal
         - terms_integration_test.go#TestManagedTermsOutagePreservesReplaysAndReposts
@@ -1150,6 +1252,7 @@ modules:
     interface_owner: open-platform
     contract_status: implemented
     specifications:
+      - docs/spec/access-guard.md
       - docs/spec/open-platform.md
       - docs/spec/data-retention.md
     api: 1
@@ -1158,6 +1261,8 @@ modules:
       - open-platform.data
     capability_requires: {}
     scenario_tests:
+      GUARD-02:
+        - httpapi_contract_test.go#TestDelegatedDataContractDeclaresGuardScopes
       OP-01:
         - integration_test.go#TestApplicationApprovalAndPerScopeAuthorization
         - admin_apps_test.go#TestApplicationReviewPolicyMatchesDecisionAndPreservesExactSeconds
@@ -1192,6 +1297,7 @@ modules:
     interface_owner: search
     contract_status: implemented
     specifications:
+      - docs/spec/access-guard.md
       - docs/spec/discovery-and-statistics.md
     api: 1
     capabilities:
@@ -1199,6 +1305,10 @@ modules:
       - search.projection
     capability_requires: {}
     scenario_tests:
+      GUARD-02:
+        - guard_contract_test.go#TestGuardReadContract
+      GUARD-03:
+        - traversal_test.go#TestSearchCursorBindsFiltersAndLimitsCumulativeTraversal
       DS-01:
         - integration_test.go#TestVisibilityPaginationAndHotTargets
       DS-04:
@@ -1352,6 +1462,7 @@ applications:
     visibility: private
     implementation: framework
     specifications:
+      - docs/spec/access-guard.md
       - docs/spec/review-reading-access.md
       - docs/spec/academic-content.md
       - docs/spec/catalog-operations.md
@@ -1367,6 +1478,7 @@ applications:
     optional:
       - catalog
       - reviews
+      - guard
       - moderation
       - media
       - resources
@@ -1388,6 +1500,21 @@ applications:
       resources.read:
         - resources
     scenario_tests:
+      GUARD-01:
+        - internal/guardapp/routes_test.go#TestGuardRoutesAuthenticateAndCheckContentBeforeGuard
+      GUARD-02:
+        - internal/guardapp/routes_test.go#TestGuardProviderOperationsReachProductionMount
+        - internal/contractroutes/operations_test.go#TestGuardDelegatedScopesComeFromOpenAPIOperations
+        - internal/openplatformapp/guard_test.go#TestDelegatedGuardSourceRequiresCompleteScopeAnnotation
+      GUARD-03:
+        - internal/openplatformapp/guard_test.go#TestDelegatedContentRunsGuardAfterOwnerAdmission
+        - internal/catalogids/adapter_test.go#TestMountedCatalogIdentifiersCoverPersonalFavoriteExportAndReferences
+        - internal/catalogids/adapter_test.go#TestMountedCatalogIdentifierRoundTripsForIssuedManualObject
+      GUARD-06:
+        - internal/sessionapp/guard_network_test.go#TestGuardAddressOnlyTrustsIngressOverLoopback
+      GUARD-07:
+        - internal/guardapp/download_test.go#TestDownloadHeartbeatStopsBeforeSettlementAndCancelsFailedDelivery
+        - internal/guardapp/download_test.go#TestDownloadHeartbeatDoesNotStartWithoutAnAcceptedDelivery
       FAV-04:
         - internal/resourceapp/favorites_test.go#TestResourceFavoritesRequireCurrentAdmissionAndKeepOnlyOwnTitle
       MEDIA-08:
@@ -1457,6 +1584,7 @@ applications:
       - storage-contribution
       - catalog
       - reviews
+      - guard
       - moderation
       - media
       - resources
@@ -1468,6 +1596,8 @@ applications:
       - search
       - groups
     capability_requires:
+      guard.read:
+        - guard
       catalog.directory:
         - catalog
       catalog.read:
@@ -1487,6 +1617,7 @@ applications:
       resources.read:
         - resources
     specifications:
+      - docs/spec/access-guard.md
       - docs/spec/review-reading-access.md
       - docs/spec/content-management.md
       - docs/spec/discovery-and-statistics.md
@@ -1509,10 +1640,15 @@ applications:
       - docs/spec/notifications.md
       - docs/spec/legal-documents.md
     scenario_tests:
+      GUARD-03:
+        - tests/e2e/academic.spec.mjs#teacher notes follow the server cursor through empty pages and retain rows on retry
+        - tests/e2e/academic.spec.mjs#teacher notes remove previously read content when a later page is denied
+        - tests/e2e/academic.spec.mjs#opaque course and teacher references navigate to their published page addresses
       I18N-09:
         - tests/e2e/locale-switch.spec.mjs#switching language on a page opened with ?lang= keeps the new language and anchor after reload
         - tests/e2e/locale-switch.spec.mjs#a slower catalogue cannot replace the latest language or direction
-      REVREAD-06:
+      GUARD-04:
+        - tests/e2e/review-reading-access.spec.mjs#the same reading appeal stays visible after reload and a resolved case has no form
         - tests/e2e/review-reading-access.spec.mjs#a temporary reading restriction offers an appeal and community reading returns after expiry
         - tests/e2e/review-reading-access.spec.mjs#a script-client rejection shows the browser guidance without offering an account appeal
       VERIFICATION-UX-01:
@@ -1565,6 +1701,7 @@ applications:
       - storage-contribution
       - catalog
       - reviews
+      - guard
       - moderation
       - media
       - resources
@@ -1575,6 +1712,18 @@ applications:
       - information-query
       - groups
     capability_requires:
+      guard.view:
+        - guard
+      guard.rules.manage:
+        - guard
+      guard.captcha.manage:
+        - guard
+      guard.evidence.read:
+        - guard
+      guard.cases.decide:
+        - guard
+      guard.cases.permanent:
+        - guard
       catalog.read:
         - catalog
       catalog.maintain:
@@ -1594,6 +1743,7 @@ applications:
       resources.read:
         - resources
     specifications:
+      - docs/spec/access-guard.md
       - docs/spec/review-reading-access.md
       - docs/spec/sso-compatibility.md
       - docs/spec/internationalization.md
@@ -1615,9 +1765,20 @@ applications:
       - docs/spec/module-protocol.md
       - docs/spec/open-platform.md
     scenario_tests:
-      REVREAD-06:
+      GUARD-04:
+        - tests/e2e/reading-cases.spec.mjs#a decision-only reviewer can decide a case without receiving technical evidence
         - tests/e2e/reading-cases.spec.mjs#confirms permanent restriction and reuses the original key after uncertainty
         - tests/e2e/reading-cases.spec.mjs#clears private details when case access is revoked
+      GUARD-05:
+        - tests/e2e/access-guard.spec.mjs#a CAPTCHA manager edits only the CAPTCHA lane without viewer or rules permissions
+        - tests/e2e/access-guard.spec.mjs#removes a lane draft when the server revokes its permission
+      GUARD-11:
+        - tests/e2e/access-guard.spec.mjs#a rules manager saves a draft, previews seven days, publishes and rolls back by revision
+        - tests/e2e/access-guard.spec.mjs#reloads the current revision before retrying an edit rejected as stale
+      GUARD-12:
+        - apps/web-antd/src/features/guard/RulesEditor.test.ts#shows active per-period threshold calculations even after a draft source change
+      GUARD-13:
+        - tests/e2e/access-guard.spec.mjs#a viewer sees shadow metrics and audit without managing either lane
       REVIEWUX-04:
         - tests/e2e/moderation.spec.mjs#moderation previews and applies multiple teachers from the review term
       CM-01:
@@ -1643,11 +1804,17 @@ operations:
     visibility: private
     kind: operations
     specifications:
+      - docs/spec/access-guard.md
       - docs/spec/ci-runners.md
       - docs/spec/admin-operations.md
       - docs/spec/sso-compatibility.md
       - docs/spec/student-verification.md
     scenario_tests:
+      GUARD-07:
+        - services/stuhelper-common/test_configuration.py#ConfigurationTests.test_guard_circuit_rejects_uninitialized_or_unsafe_marker
+      GUARD-08:
+        - services/stuhelper-common/test_guard_cutover.py#GuardCutoverTests.test_guard_cutover_pins_same_database_and_requires_verified_transfer
+        - services/stuhelper-common/test_guard_cutover.py#GuardCutoverTests.test_guard_cutover_refuses_to_retire_reviews_after_failed_verification
       CI-16:
         - scripts/deployment.test.mjs#remote verification reads pinned manifests without pulling or pushing images
         - scripts/workflow-hygiene.test.mjs#Only offline GHCR verification remains in the Compose workflow

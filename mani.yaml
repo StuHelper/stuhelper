@@ -135,6 +135,14 @@ projects:
       - backend
       - code
       - public
+  guard:
+    path: workspace/guard
+    url: https://github.com/StuHelper/stuhelper-guard.git
+    branch: develop
+    tags:
+      - backend
+      - code
+      - public
   moderation:
     path: workspace/moderation
     url: https://github.com/StuHelper/stuhelper-moderation.git

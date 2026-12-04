@@ -13,9 +13,9 @@ const test = base.extend({
 const web=process.env.WEB_PATH || path.resolve('workspace/web');
 const obj=(id,kind,name,extra={})=>({id,kind,name,school_id:'school',credits:null,aliases:[],revision:1,updated_at:'2026-10-27T00:00:00Z',...extra});
 const school=obj('school','school','Test University');
-const course=obj('course','course','Test Course',{department_id:'dept'});
-const teacher=obj('teacher-a','teacher','Teacher A');
-const otherTeacher=obj('teacher-b','teacher','Teacher B');
+const course=obj('course','course','Test Course',{department_id:'dept',address_id:'NEW-201'});
+const teacher=obj('teacher-a','teacher','Teacher A',{address_id:'24794baa-dd6f-4ddb-9514-968cbd96fb8e'});
+const otherTeacher=obj('teacher-b','teacher','Teacher B',{address_id:'7648246b-dcaa-4326-9a2c-9a5f53c8bbb7'});
 const terms=[obj('fall','term','Fall semester'),obj('spring','term','Spring semester')];
 const offerings=[obj('offering-fall','term_course','Fall offering',{course_id:'course',term_id:'fall'}),obj('offering-spring','term_course','Spring offering',{course_id:'course',term_id:'spring'})];
 const classes=[obj('class-one','class','Class One',{term_course_id:'offering-fall',category_id:'seminar',nature_id:'optional'})];
@@ -72,7 +72,13 @@ export async function fixture(page){
     }
     if(p.startsWith('/api/v1/catalog/addresses/')){
       const [kind,address]=p.split('/').slice(-2).map(decodeURIComponent);
-      const entry=(directory[kind]??[]).find(item=>(item.address_id??item.id)===address||item.id===address);
+      const entry=(directory[kind]??[]).find(item=>item.address_id===address);
+      return entry?fulfill(route,{object:entry,ids:[entry.id]}):fulfill(route,{code:'not_found'},404);
+    }
+    const resolution=/^\/api\/v1\/catalog\/objects\/([^/]+)\/resolution$/.exec(p);
+    if(resolution){
+      const id=decodeURIComponent(resolution[1]);
+      const entry=[course,teacher,otherTeacher].find(item=>item.id===id);
       return entry?fulfill(route,{object:entry,ids:[entry.id]}):fulfill(route,{code:'not_found'},404);
     }
     if(p==='/api/v1/catalog/objects/lookup'){const ids=(u.searchParams.get('ids')??'').split(',');const items=Object.values(directory).flat().filter(item=>ids.includes(item.id)&&!restrictedKinds.has(item.kind));return fulfill(route,{items,missing_ids:ids.filter(id=>!items.some(item=>item.id===id))});}
@@ -98,7 +104,14 @@ const dimensionNames=['recommendation','quality','difficulty','workload','gradin
 const draftInput={kind:'course',target_id:'course',term_id:'fall',teacher_ids:['teacher-a'],title:'Saved review',body:'Saved first-hand experience.',ratings:[3,3,3,3,3],signed:false};
 const editorOf=(page,a,kind)=>page.locator('form').filter({has:page.getByRole('heading',{name:a.editor.heading[kind],exact:true})});
 async function openReplyEditor(page, info, academic) {
-  await page.goto(`/reviews/${reviewId}?lang=${info.project.metadata.locale}`);
+  const locale = info.project.metadata.locale;
+  await Promise.all([
+    page.waitForResponse(response => response.ok()
+      && new URL(response.url()).pathname === `/api/v1/catalog/objects/${course.id}/resolution`),
+    page.goto(`/reviews/${reviewId}?lang=${locale}`),
+  ]);
+  await expect(page).toHaveURL(url => url.pathname === `/courses/${course.address_id}`
+    && url.searchParams.get('review') === reviewId && url.searchParams.get('lang') === locale);
   const card = page.locator(`.pinned #review-${reviewId}`);
   await card.getByRole('button', { name: academic.review.reply, exact: true }).click();
   return card.locator('form.editor');
@@ -138,14 +151,15 @@ test('former course link opens the current course with its names and context', a
   const locale = info.project.metadata.locale;
   const labels = catalogue(info).academic.subject;
   const current = { ...course, english_name: 'Systems Engineering', former_codes: ['OLD-201'], former_names: ['Original title'] };
-  await page.route('**/catalog/addresses/course/old-course', route => fulfill(route, {
-    object: { ...current, canonical_id: current.id }, ids: ['old-course', current.id],
+  await page.route('**/catalog/addresses/course/OLD-201', route => fulfill(route, {
+    object: current, ids: [current.id],
   }));
   await page.route('**/catalog/objects/course/summary', route => fulfill(route, {
     object: current, school, department: directory.department[0], categories: [], natures: [], courses: [], teachers: [], course_count: 1, teacher_count: 2,
   }));
-  await page.goto(`/courses/old-course?lang=${locale}&term_id=fall`);
-  await expect(page).toHaveURL(url => url.pathname === '/courses/course' && url.searchParams.get('term_id') === 'fall');
+  await page.goto(`/courses/OLD-201?lang=${locale}&term_id=fall`);
+  await expect(page).toHaveURL(url => url.pathname === `/courses/${current.address_id}`
+    && url.searchParams.get('term_id') === 'fall' && url.searchParams.get('lang') === locale);
   for (const [label, value] of [[labels.englishName, current.english_name], [labels.formerCodes, 'OLD-201'], [labels.formerNames, 'Original title']]) {
     await expect(page.locator('dt').filter({ hasText: label }).locator('xpath=following-sibling::dd[1]')).toHaveText(value);
   }
@@ -159,7 +173,7 @@ test('course review renders grades and retries the selected teacher array after 
     if(posts.length===1)return route.abort('failed');
     return fulfill(route,{id:createdReviewId,state:'pending',revision:1});
   });
-  await page.goto(`/courses/course?lang=${info.project.metadata.locale}`);
+  await page.goto(`/courses/${course.address_id}?lang=${info.project.metadata.locale}`);
   const card=page.locator('article').filter({hasText:'Useful course content.'}).first();
   for(const key of dimensionNames)await expect(card.getByText(a.ratings[key].label,{exact:true})).toBeVisible();
   const formatter=new Intl.NumberFormat(info.project.metadata.locale);
@@ -199,7 +213,7 @@ test('course review renders grades and retries the selected teacher array after 
 test('mentor template can be replaced without rating fields',async({page},info)=>{
   const a=catalogue(info).academic;let posted;
   await page.route('**/api/v1/reviews',async route=>{if(route.request().method()!=='POST')return route.fallback();posted=route.request().postDataJSON();return fulfill(route,{id:createdReviewId,state:'published',revision:1});});
-  await page.goto(`/teachers/teacher-a?lang=${info.project.metadata.locale}`);
+  await page.goto(`/teachers/${teacher.address_id}?lang=${info.project.metadata.locale}`);
   await page.getByRole('button',{name:a.subject.writeMentor,exact:true}).click();
   const editor=editorOf(page,a,'mentor');
   await expect(editor.getByLabel(a.editor.body,{exact:true})).toHaveValue(a.editor.mentorTemplate);
@@ -225,7 +239,7 @@ test('personal page distinguishes failure and denied access without stale conten
 test('public course summaries work without teaching counts and hidden teaching routes do not load',async({page},info)=>{
   const a=catalogue(info).academic,restricted=[];
   page.on('request',request=>{const u=new URL(request.url());if(u.pathname.startsWith('/api/v1/catalog/')&&(restrictedKinds.has(u.searchParams.get('kind'))||u.searchParams.has('class_id')||u.searchParams.has('term_course_id')||/\/(offering-fall|class-one|schedule)(?:\/|$)/.test(u.pathname)))restricted.push(u.pathname);});
-  await page.goto(`/courses/course?lang=${info.project.metadata.locale}`);
+  await page.goto(`/courses/${course.address_id}?lang=${info.project.metadata.locale}`);
   await expect(page.getByRole('heading',{name:'Test Course',exact:true})).toBeVisible();
   await expect(page.getByText('Test College',{exact:true}).first()).toBeVisible();
   await expect(page.getByRole('tab',{name:a.offerings.title,exact:true})).toHaveCount(0);
@@ -250,7 +264,7 @@ test('incomplete draft saves and later publishes through its original draft',asy
     posts.push({path:new URL(route.request().url()).pathname,body:route.request().postDataJSON()});
     return fulfill(route,{id:createdReviewId,state:'published',revision:1});
   });
-  await page.goto(`/courses/course?lang=${info.project.metadata.locale}`);
+  await page.goto(`/courses/${course.address_id}?lang=${info.project.metadata.locale}`);
   await page.getByRole('main').getByRole('button',{name:a.subject.writeCourse,exact:true}).click();
   const editor=editorOf(page,a,'course');
   await editor.getByLabel(a.editor.body,{exact:true}).fill('Working notes.');
@@ -348,7 +362,7 @@ test('a member without school data authorization can submit from public candidat
     posted=route.request().postDataJSON();
     return fulfill(route,{id:createdReviewId,state:'pending',revision:1});
   });
-  await page.goto(`/courses/course?lang=${info.project.metadata.locale}`);
+  await page.goto(`/courses/${course.address_id}?lang=${info.project.metadata.locale}`);
   await page.getByRole('main').getByRole('button',{name:a.subject.writeCourse,exact:true}).click();
   const editor=editorOf(page,a,'course');
   await expect(editor.getByRole('button',{name:a.editor.saveDraft,exact:true})).toBeEnabled();
@@ -369,7 +383,7 @@ test('student selects authoritative real name independently and sends no attribu
   const a=catalogue(info).academic,labels=a.disclosure.labels;let posted;
   await page.route('**/api/v1/reviews/compose?*',route=>fulfill(route,{...composeBase,disclosures:[{key:'real_name',value:'Synthetic Student',required:false},{key:'gender',value:'Synthetic gender',required:false},{key:'department',value:'Synthetic College',required:false}]}));
   await page.route('**/api/v1/reviews',route=>{if(route.request().method()!=='POST')return route.fallback();posted=route.request().postDataJSON();return fulfill(route,{id:createdReviewId,state:'published',revision:1})});
-  await page.goto(`/teachers/teacher-a?lang=${info.project.metadata.locale}`);
+  await page.goto(`/teachers/${teacher.address_id}?lang=${info.project.metadata.locale}`);
   await page.getByRole('button',{name:a.subject.writeMentor,exact:true}).click();
   const editor=editorOf(page,a,'mentor');
   const disclosures=editor.getByRole('group',{name:a.disclosure.title,exact:true});
