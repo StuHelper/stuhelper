@@ -9,6 +9,18 @@ test('declared architecture and all specification owners are valid', () => {
   validateSpecifications(load());
 });
 
+test('guard declares each platform capability independently from the cases owner', () => {
+  const guard = load().modules.find(module => module.id === 'guard');
+  const capabilities = [
+    'guard.read', 'guard.view', 'guard.rules.manage', 'guard.captcha.manage',
+    'guard.evidence.read', 'guard.cases.decide', 'guard.cases.permanent',
+  ];
+  assert.deepEqual(guard.capabilities.toSorted(), capabilities.toSorted());
+  for (const capability of capabilities) {
+    assert.deepEqual(guard.capability_requires[capability], ['identity']);
+  }
+});
+
 test('profiles declares favorites as an optional dependency for account closure', () => {
   const profiles = load().modules.find(module => module.id === 'profiles');
   assert.ok(profiles.optional.includes('favorites'));

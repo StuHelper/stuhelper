@@ -11,7 +11,8 @@ updated: 2026-12-04
 | [模块生命周期](module-lifecycle.md) | 依赖、启停、扩展、能力协商与数据保留 |
 | [动作资格配置](action-eligibility.md) | 全站默认、范围覆盖、可调整条件与既有权益 |
 | [课程、教师与评价](academic-content.md) | 课程、开课、教师、评价、资料和社交引用 |
-| [社区评价读取限制](review-reading-access.md) | 账号读取额度、自动化请求、禁读和申诉 |
+| [全站访问风控](access-guard.md) | 读取类别、影子模式、风险、下载额度和复核申诉 |
+| [社区评价读取限制](review-reading-access.md) | 社区评价接入全站风控的入口、权限与页面行为 |
 | [学生认证的公共对接说明](student-verification.md) | 公共认证入口与私有规格位置 |
 | [资料共享与访问权益](resource-sharing.md) | 原创/转载、长期授权、下架申请、逐用户与群体授权 |
 | [账户与交易的公共对接说明](wallet-and-points.md) | 两套账户、获取奖励、购买权益与退款的业务关系 |

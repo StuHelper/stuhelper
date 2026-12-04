@@ -1,7 +1,7 @@
 ---
 type: development
 status: Accepted
-updated: 2026-12-03
+updated: 2026-12-04
 ---
 
 # 课程目录与评课社区实施
@@ -34,7 +34,7 @@ catalog 表示课程目录模块，reviews 表示课程评价与导师评论模�
 
 ## 社区评价读取限制
 
-Reviews 候选包含 PostgreSQL 账号额度、请求级脚本拒绝、临时与永久禁读和本人申诉。Admin 在 `/moderation/reading-cases` 提供案件复核。Web 候选已接入错误提示、本人申诉和到期状态刷新。[读取限制规格](../spec/review-reading-access.md)
+Guard 接管账号额度、脚本请求规则、禁读和本人申诉。Admin 在 `/moderation/reading-cases` 复核案件，在 `/system/access-guard` 调整潮汐及规则。Web 通过 Guard 读取限制状态和申诉回执。 [读取限制规格](../spec/review-reading-access.md)
 
 隔离 PostgreSQL 验证跨实例额度、第三次强命中并发、事务回滚、申诉幂等与到期清理。Admin 队列通过八语言桌面和移动浏览器检查。生产晋级依赖评价界面联合发布完成，自动禁读另依赖有效的隐私告知。
 

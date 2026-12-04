@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { integrationRefs, lockedCandidateSummary, pullRequestLockChanged } from './integration-refs.mjs';
 import { gitEnvironment } from './git-environment.mjs';
 
-const names = ['platform', 'web', 'admin', 'catalog', 'reviews', 'moderation', 'storage', 'media', 'resources', 'backend'];
+const names = ['platform', 'web', 'admin', 'catalog', 'reviews', 'moderation', 'storage', 'media', 'resources', 'search', 'backend'];
 const current = {
   schema_version: 1, release: 'v0.1.26',
   projects: Object.fromEntries(names.map(name => [name, {
@@ -47,6 +47,19 @@ test('main and manual runs can replay the exact published combination', () => {
   }
   assert.equal(integrationRefs({ GITHUB_EVENT_NAME: 'workflow_dispatch', WEB: 'b'.repeat(40) }, current).web, 'b'.repeat(40));
   assert.throws(() => integrationRefs({ WEB: 'invalid' }, current));
+});
+
+test('guard uses a pinned candidate or release revision while historical locks remain replayable', () => {
+  assert.equal(integrationRefs(pr, current).guard, 'develop');
+  const manual = { GITHUB_EVENT_NAME: 'workflow_dispatch' };
+  assert.equal(integrationRefs(manual, current).guard, undefined);
+  const revision = 'a'.repeat(40);
+  assert.equal(integrationRefs({ ...manual, GUARD: revision }, current).guard, revision);
+  const release = candidate();
+  release.projects.guard = { ...release.projects.catalog, repository: 'https://github.com/StuHelper/stuhelper-guard.git', revision };
+  assert.equal(integrationRefs(manual, release).guard, revision);
+  const search = 'b'.repeat(40);
+  assert.equal(integrationRefs({ ...manual, SEARCH: search }, release).search, search);
 });
 
 test('a new release candidate cannot reuse the known defective storage commit under any tag', () => {

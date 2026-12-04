@@ -49,6 +49,12 @@ on:
       reviews_commit:
         description: Full candidate SHA, or empty for develop
         type: string
+      guard_commit:
+        description: Full candidate SHA, or empty for the default Guard ref
+        type: string
+      search_commit:
+        description: Full candidate SHA, or empty for develop
+        type: string
       moderation_commit:
         description: Full candidate SHA, or empty for develop
         type: string
@@ -92,6 +98,8 @@ jobs:
           ADMIN: ${{ inputs.admin_commit }}
           CATALOG: ${{ inputs.catalog_commit }}
           REVIEWS: ${{ inputs.reviews_commit }}
+          GUARD: ${{ inputs.guard_commit }}
+          SEARCH: ${{ inputs.search_commit }}
           MODERATION: ${{ inputs.moderation_commit }}
           STORAGE: ${{ inputs.storage_commit }}
           MEDIA: ${{ inputs.media_commit }}
@@ -128,6 +136,21 @@ jobs:
           repository: StuHelper/stuhelper-reviews
           ref: ${{ steps.refs.outputs.reviews }}
           path: workspace/reviews
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        if: steps.refs.outputs.guard != ''
+        with:
+          repository: StuHelper/stuhelper-guard
+          ref: ${{ steps.refs.outputs.guard }}
+          path: workspace/guard
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: StuHelper/stuhelper-search
+          ref: ${{ steps.refs.outputs.search }}
+          path: workspace/search
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/checkout@v7.0.1
@@ -176,12 +199,16 @@ jobs:
             printf '%s=%s\n' "$name" "$revision" >> "$GITHUB_OUTPUT"
           done
       - name: Record actual source combination and check contracts
+        env:
+          GUARD_REF: ${{ steps.refs.outputs.guard }}
         run: |
           pnpm install --frozen-lockfile
           make setup-contracts
           node scripts/workspace.mjs snapshot
           node scripts/workspace.mjs toolchains
-          node scripts/workspace.mjs contracts --scope=platform,web,admin,catalog,reviews,moderation,storage,media,resources
+          scope=platform,web,admin,catalog,reviews,moderation,storage,media,resources,search
+          if [ -n "$GUARD_REF" ]; then scope+=,guard; fi
+          node scripts/workspace.mjs contracts --scope="$scope"
       - name: Build public example and clients
         run: |
           (cd workspace/platform && go build -mod=readonly -o bin/stuhelper-platform ./examples/server)
