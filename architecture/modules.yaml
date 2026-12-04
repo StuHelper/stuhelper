@@ -980,12 +980,15 @@ modules:
       - resources.read
       - resources.write
       - resources.manage
+      - resources.policy.manage
     capability_requires:
       resources.read:
         - identity
       resources.write:
         - identity
       resources.manage:
+        - identity
+      resources.policy.manage:
         - identity
     scenario_tests:
       GUARD-01:
