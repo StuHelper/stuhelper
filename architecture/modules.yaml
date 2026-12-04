@@ -186,6 +186,8 @@ modules:
         - avatar_choice_test.go#TestQQProfileSelectionReplaysAndAppliesNicknameDespiteAvatarFailure
         - avatar_choice_test.go#TestNewestAvatarChoiceWinsAndAutoActivatesOnlyAfterReady
         - avatar_choice_test.go#TestAvatarReviewKeepsPreviousImageUntilExplicitRemoval
+      PC-16:
+        - profile_screening_test.go#TestProfileScreeningSettingsAndSharedLocalPolicy
       PC-08:
         - integration_test.go#TestProfileOwnershipReplayConcurrentRevisionAndRuntimeRole
         - avatar_recovery_test.go#TestFlushPendingAvatarReleasesAfterRestartSkipsActiveVersionsAndAdvancesPastFailures
@@ -651,6 +653,10 @@ modules:
         - upload_recovery_test.go#TestFinalChunkReplayReconcilesOriginalStorageHandle
       MEDIA-16:
         - retention_sweep_test.go#TestRetentionFailureDoesNotDelayOtherExpiredVersions
+      MEDIA-19:
+        - profile_avatar_review_test.go#TestProfileAvatarScreeningPrecedesHumanReviewAcrossUploadPaths
+        - profile_avatar_review_test.go#TestProfileAvatarReviewHTTPPermissionPaginationAndMigration
+        - profile_avatar_review_test.go#TestProfileAvatarScreeningRaceCannotPublishCancelledVersion
       MEDIA-11:
         - reuse_test.go#TestOwnContentReuseKeepsIndependentApprovalAndReferences
         - reuse_test.go#TestDigestAloneCannotReuseAnotherOwnersFile
@@ -1663,6 +1669,18 @@ applications:
       - docs/spec/notifications.md
       - docs/spec/legal-documents.md
     scenario_tests:
+      QQB-07:
+        - tests/e2e/account-security.spec.mjs#QQ profile preview is offered separately and starts unchecked
+        - tests/e2e/account-security.spec.mjs#QQ profile offer previews same origin and can be skipped without a profile write
+        - tests/e2e/account-security.spec.mjs#an expired QQ profile offer preserves the completed binding and can be dismissed
+      PC-15:
+        - tests/e2e/account-security.spec.mjs#QQ profile adoption sends only the selected nickname
+        - tests/e2e/account-security.spec.mjs#QQ profile adoption sends only the selected avatar for review
+        - tests/e2e/profile.spec.mjs#removing an avatar cancels pending review without losing unsaved preferences
+        - tests/e2e/profile.spec.mjs#replacing a profile avatar uses the existing media upload and waits for approval
+      PC-16:
+        - tests/e2e/profile.spec.mjs#a pending first nickname keeps the empty active value and does not block preference edits
+        - tests/e2e/account-security.spec.mjs#retrying adoption of both QQ fields reuses only the original request
       GUARD-03:
         - tests/e2e/academic.spec.mjs#teacher notes follow the server cursor through empty pages and retain rows on retry
         - tests/e2e/academic.spec.mjs#teacher notes remove previously read content when a later page is denied
