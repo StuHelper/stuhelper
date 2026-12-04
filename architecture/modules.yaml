@@ -1680,6 +1680,8 @@ applications:
         - tests/e2e/profile.spec.mjs#replacing a profile avatar uses the existing media upload and waits for approval
       PC-16:
         - tests/e2e/profile.spec.mjs#a pending first nickname keeps the empty active value and does not block preference edits
+        - tests/e2e/profile.spec.mjs#a rejected nickname stays editable while the last active name remains in use
+        - tests/e2e/profile.spec.mjs#the overview acknowledges a first nickname in review and lets the owner edit again
         - tests/e2e/account-security.spec.mjs#retrying adoption of both QQ fields reuses only the original request
       GUARD-03:
         - tests/e2e/academic.spec.mjs#teacher notes follow the server cursor through empty pages and retain rows on retry
