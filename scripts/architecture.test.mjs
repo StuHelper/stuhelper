@@ -79,6 +79,7 @@ test('applications and operations validate optional dependencies and private vis
   assert.throws(() => validateModules(repeatedAppDep), /Repeated dependency: web\/catalog/);
 
   const undeclaredAppCap = load();
+  undeclaredAppCap.applications[2].optional = undeclaredAppCap.applications[2].optional.filter(name => name !== 'notifications');
   undeclaredAppCap.applications[2].capability_requires['notifications.inbox'] = ['notifications'];
   assert.throws(() => validateModules(undeclaredAppCap), /Undeclared capability dependency: admin\/notifications\.inbox/);
 });

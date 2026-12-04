@@ -1734,6 +1734,7 @@ applications:
       - open-platform
       - qq-binding
       - information-query
+      - notifications
       - groups
     capability_requires:
       guard.view:
@@ -1773,6 +1774,8 @@ applications:
       - docs/spec/internationalization.md
       - docs/spec/module-lifecycle.md
       - docs/spec/admin-operations.md
+      - docs/spec/catalog-operations.md
+      - docs/spec/notifications.md
       - docs/spec/content-management.md
       - docs/spec/academic-content.md
       - docs/spec/legal-documents.md
