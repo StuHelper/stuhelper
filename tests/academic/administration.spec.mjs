@@ -17,6 +17,7 @@ const input = { kind: 'course', target_id: 'course', term_id: 'fall', title: 'Pe
 const entry = { id: reviewId, root_id: reviewId, school_id: 'school', input, author_handle: 'discussion-local-handle', anonymous: true, state: 'pending', revision: 1, created_at: '2026-10-27T00:00:00Z', published_at: null };
 const originalTask = { id: 'task', school_id: 'school', content_kind: 'course', submission: { object_id: reviewId, kind: 'review', reason: 'content_review', evidence: [] }, object_revision: 1, revision: 1, state: 'waiting', created_at: '2026-10-27T00:00:00Z', updated_at: '2026-10-27T00:00:00Z' };
 const fulfill = (route, value, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(value) });
+const decisionReceipt = decision => ({ ...decision, id: 'synthetic-decision', reason: decision.action });
 
 async function fixture(page) {
   await mockCapabilities(page);
@@ -25,6 +26,7 @@ async function fixture(page) {
     const p = u.pathname;
     if (p === '/api/v1/auth/session') return fulfill(route, administrator);
     if (p === '/api/v1/system/capabilities') return route.fallback();
+    if (p === '/api/v1/admin/school-options') return fulfill(route, { items: [{ id: school.id, name: school.name }], default_school_id: school.id });
     if (p === '/api/v1/catalog/objects' || p === '/api/v1/catalog/admin/objects') return fulfill(route, { items: u.searchParams.get('kind') === 'school' ? [school] : u.searchParams.get('kind') === 'course' ? [course] : [], next: '' });
     if (p === '/api/v1/catalog/admin/objects/course/summary') return fulfill(route, { object: course, school, department: null, categories: [], natures: [], courses: [], teachers: [], course_count: 1, teacher_count: 0, offering_count: 0 });
     if (p === '/api/v1/reviews/admin/entries') return fulfill(route, { items: [entry], next: '' });
@@ -88,7 +90,7 @@ test('moderator reads original and distinguishes queued decision from applied re
   });
   await page.route('**/api/v1/moderation/tasks/task/decisions', route => {
     decision = route.request().postDataJSON();
-    task = { ...task, state: 'decided', revision: 2, decision: decision.decision };
+    task = { ...task, state: 'decided', revision: 2, decision: decisionReceipt(decision.decision) };
     return fulfill(route, task);
   });
   await page.goto(`${base}/moderation/queue?lang=${info.project.metadata.locale}`);
@@ -101,11 +103,11 @@ test('moderator reads original and distinguishes queued decision from applied re
   await choose(page, panel, m.action, m.actions.identity);
   await motion.evaluate(style => style.remove());
   await panel.getByRole('checkbox', { name: m.signedIdentity, exact: true }).check();
-  await panel.getByLabel(m.reason, { exact: true }).fill('Verified author request.');
   await panel.getByRole('button', { name: m.applyDecision, exact: true }).click();
   await expect(panel.getByText(m.decisionQueued, { exact: true })).toBeVisible();
   expect(decision).toMatchObject({ revision: 1, decision: { action: 'identity', author_handle: entry.author_handle, signed: true, revision: 1, object_id: reviewId } });
   expect(decision.decision).not.toHaveProperty('subject');
+  expect(decision.decision).not.toHaveProperty('reason');
   await expect(panel.getByText(m.decisionApplied, { exact: true })).toBeVisible({ timeout: 10000 });
 });
 
@@ -196,7 +198,6 @@ test('catalog merge previews exact records before confirming', async ({ page }, 
   const panel = drawer(page);
   await panel.getByRole('tab', { name: c.lifecycle, exact: true }).click();
   await choose(page, panel, c.mergeTarget, 'Canonical Course');
-  await panel.getByLabel(c.reason, { exact: true }).fill('Checked duplicate record.');
   await expect(panel.getByRole('button', { name: c.confirmMerge, exact: true })).toHaveCount(0);
   await panel.getByRole('button', { name: c.previewMerge, exact: true }).click();
   const plan = panel.locator('.grid').filter({ hasText: 'Canonical Course' });
@@ -205,7 +206,7 @@ test('catalog merge previews exact records before confirming', async ({ page }, 
   await panel.getByRole('button', { name: c.confirmMerge, exact: true }).click();
   await expect(panel.getByText(c.merged, { exact: true })).toBeVisible();
   await expect(panel.getByText('Canonical Course', { exact: true }).first()).toBeVisible();
-  expect(merge).toMatchObject({ target_id: 'target', source_revision: 1, target_revision: 1, preview_token: 'checked-plan', reason: 'Checked duplicate record.' });
+  expect(merge).toEqual({ target_id: 'target', source_revision: 1, target_revision: 1, preview_token: 'checked-plan' });
 });
 
 test('directory import requires a valid preview and sends its confirmation token', async ({ page }, info) => {
@@ -262,13 +263,12 @@ test('moderator attribution correction carries the authoritative evidence revisi
   });
   await page.route('**/api/v1/moderation/tasks/task/decisions', route => {
     decision = route.request().postDataJSON();
-    return fulfill(route, { ...originalTask, state: 'decided', revision: 2, decision: decision.decision });
+    return fulfill(route, { ...originalTask, state: 'decided', revision: 2, decision: decisionReceipt(decision.decision) });
   });
   await page.goto(`${base}/moderation/queue?lang=${info.project.metadata.locale}`);
   await openTask(page, a);
   const panel = drawer(page);
   await choose(page, panel, m.action, m.actions.reassign);
-  await panel.getByLabel(m.reason, { exact: true }).fill('Confirmed corrected source.');
   await expect(panel.getByRole('button', { name: m.applyDecision, exact: true })).toBeDisabled();
   await panel.getByRole('button', { name: m.previewAttribution, exact: true }).click();
   await expect(panel.getByText(fill(m.attributionResult, { teachers: 'Teacher A' }), { exact: true })).toBeVisible();
@@ -276,6 +276,7 @@ test('moderator attribution correction carries the authoritative evidence revisi
   await panel.getByRole('button', { name: m.applyDecision, exact: true }).click();
   await expect(panel.getByText(m.decisionQueued, { exact: true })).toBeVisible();
   expect(decision.decision).toMatchObject({ action: 'reassign', evidence_revision: 'source-v2', teacher_ids: [] });
+  expect(decision.decision).not.toHaveProperty('reason');
 });
 
 test('batch workflow shows preview and per-item delivery state', async ({ page }, info) => {
@@ -290,13 +291,12 @@ test('batch workflow shows preview and per-item delivery state', async ({ page }
   await page.getByRole('row').filter({ hasText: m.taskKind.review }).getByRole('checkbox').check();
   const panel = page.locator('div').filter({ has: page.getByText(m.batchTitle, { exact: true }) }).filter({ has: page.getByRole('combobox', { name: fieldLabel(m.action) }) }).last();
   await choose(page, panel, m.action, m.actions.delete);
-  await panel.getByLabel(m.reason, { exact: true }).fill('Batch moderation reason.');
   await panel.getByRole('button', { name: m.previewBatch, exact: true }).click();
   await expect(panel.getByText(m.batchState.ready, { exact: true })).toBeVisible();
   await panel.getByRole('button', { name: m.applyBatch, exact: true }).click();
   await expect(panel.getByText(m.batchState.decided, { exact: true })).toBeVisible();
   expect(submitted.preview_token).toBe('batch-token');
-  expect(submitted.items).toEqual([{ id: 'task', revision: 1, decision: { id: '', object_id: reviewId, revision: 1, action: 'delete', reason: 'Batch moderation reason.' } }]);
+  expect(submitted.items).toEqual([{ id: 'task', revision: 1, decision: { object_id: reviewId, revision: 1, action: 'delete' } }]);
 });
 
 test('moderator navigates drawer controls with keyboard and closes via Escape', async ({ page }, info) => {
@@ -323,13 +323,8 @@ test('moderator navigates drawer controls with keyboard and closes via Escape', 
   const categoryCombobox = panel.getByRole('combobox', { name: fieldLabel(m.category) });
   await page.keyboard.press('Tab');
   await expect(categoryCombobox).toBeFocused();
-  const presets = panel.getByRole('group', { name: m.presetsLabel }).getByRole('button');
-  for (const preset of await presets.all()) {
-    await page.keyboard.press('Tab');
-    await expect(preset).toBeFocused();
-  }
   await page.keyboard.press('Tab');
-  await expect(panel.getByLabel(m.reason, { exact: true })).toBeFocused();
+  await expect(panel.getByRole('button', { name: m.applyDecision, exact: true })).toBeFocused();
   let leavePrompt = '';
   page.once('dialog', async dialog => {
     leavePrompt = dialog.message();
