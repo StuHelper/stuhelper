@@ -73,6 +73,7 @@ nav:
       - 按模块划分仓库: design/module-repositories.md
       - 课程与内容关系: design/academic-content.md
       - 通用文件与分布式存储: design/storage-architecture.md
+      - 全站访问风控: design/access-guard.md
       - 文件保护与受控阅读: design/file-protection-and-delivery.md
       - 独立 SSO: design/independent-sso.md
       - 原生多端: design/native-clients.md
