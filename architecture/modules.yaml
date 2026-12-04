@@ -894,6 +894,12 @@ modules:
       GUARD-07:
         - download_test.go#TestGuardConcurrentDownloadReservationsAndActualBytes
         - read_test.go#TestGuardDownloadSettlementAfterExpiry
+        - download_heartbeat_test.go#TestGuardDownloadHeartbeatOutlivesOneLeaseWithoutCheckingCircuit
+        - download_heartbeat_test.go#TestGuardDownloadHeartbeatCancelsFailedRenewal
+        - download_heartbeat_test.go#TestGuardDownloadHeartbeatStopJoinsInFlightRenewal
+        - download_renewal_test.go#TestGuardDownloadRenewalPreservesOccupancyAndRejectsInactiveLeases
+        - download_renewal_test.go#TestGuardDownloadPruneRechecksStaleExpiryAfterAccountLock
+        - download_renewal_test.go#TestGuardDownloadConcurrentRenewalAndSettlement
       GUARD-08:
         - casemigration/internal/postgres/transfer_test.go#TestGuardCaseTransferPreservesHistoryAndVerifiesReplay
         - casemigration/internal/postgres/transfer_test.go#TestGuardCaseTransferRollsBackAndRejectsExtraTargetHistory
@@ -1506,6 +1512,9 @@ applications:
         - internal/catalogids/adapter_test.go#TestMountedCatalogIdentifierRoundTripsForIssuedManualObject
       GUARD-06:
         - internal/sessionapp/guard_network_test.go#TestGuardAddressOnlyTrustsIngressOverLoopback
+      GUARD-07:
+        - internal/guardapp/download_test.go#TestDownloadHeartbeatStopsBeforeSettlementAndCancelsFailedDelivery
+        - internal/guardapp/download_test.go#TestDownloadHeartbeatDoesNotStartWithoutAnAcceptedDelivery
       FAV-04:
         - internal/resourceapp/favorites_test.go#TestResourceFavoritesRequireCurrentAdmissionAndKeepOnlyOwnTitle
       MEDIA-08:
