@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { integrationRefs, lockedCandidateSummary, pullRequestLockChanged } from './integration-refs.mjs';
 import { gitEnvironment } from './git-environment.mjs';
 
-const names = ['platform', 'web', 'admin', 'catalog', 'reviews', 'moderation', 'storage', 'media', 'resources', 'backend'];
+const names = ['platform', 'web', 'admin', 'catalog', 'reviews', 'moderation', 'storage', 'media', 'resources', 'search', 'open-platform', 'backend'];
 const current = {
   schema_version: 1, release: 'v0.1.26',
   projects: Object.fromEntries(names.map(name => [name, {
@@ -47,6 +47,23 @@ test('main and manual runs can replay the exact published combination', () => {
   }
   assert.equal(integrationRefs({ GITHUB_EVENT_NAME: 'workflow_dispatch', WEB: 'b'.repeat(40) }, current).web, 'b'.repeat(40));
   assert.throws(() => integrationRefs({ WEB: 'invalid' }, current));
+});
+
+test('public refs exclude Guard while release locks validate its signed component metadata', () => {
+  assert.equal(integrationRefs(pr, current).guard, undefined);
+  const manual = { GITHUB_EVENT_NAME: 'workflow_dispatch', GUARD: 'a'.repeat(40) };
+  const release = candidate();
+  release.projects.guard = { ...release.projects.catalog, repository: 'https://github.com/StuHelper/stuhelper-guard.git' };
+  assert.equal(integrationRefs(manual, release).guard, undefined);
+  assert(lockedCandidateSummary(release).includes('| guard | v0.1.0 |'));
+  release.projects.guard.dirty = true;
+  assert.throws(() => integrationRefs(manual, release), /Uncommitted guard/);
+});
+
+test('delegated read contracts can pin the Open Platform provider', () => {
+  const env = { GITHUB_EVENT_NAME: 'workflow_dispatch', OPEN_PLATFORM: 'd'.repeat(40) };
+  assert.equal(integrationRefs(env, current)['open-platform'], env.OPEN_PLATFORM);
+  assert.equal(integrationRefs(pr, current)['open-platform'], 'develop');
 });
 
 test('a new release candidate cannot reuse the known defective storage commit under any tag', () => {

@@ -445,6 +445,14 @@ test('dynamic client contract gate verifies all declared modules, respects scope
     () => {},
   );
 
+  const generatedNotifications = path.join(clientDir, 'src/api/notifications.gen.ts');
+  fs.appendFileSync(generatedNotifications, '// changed after the snapshot\n');
+  assert.throws(
+    () => verifyClientContracts(records, architecture, { name: 'web', directory: clientDir }, ['platform', 'web'], load, () => {}),
+    /Snapshot digest differs: web\/src\/api\/notifications.gen.ts/,
+  );
+  fs.writeFileSync(generatedNotifications, notifSdk);
+
   // Removing a declared module's .source.json fails immediately instead of silently skipping.
   fs.rmSync(path.join(clientDir, 'contracts/notifications.source.json'));
   assert.throws(

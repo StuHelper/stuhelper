@@ -84,6 +84,7 @@ nav:
       - 模块生命周期: spec/module-lifecycle.md
       - 动作资格配置: spec/action-eligibility.md
       - 课程与评价: spec/academic-content.md
+      - 全站访问风控行为: spec/access-guard.md
       - 社区评价读取限制: spec/review-reading-access.md
       - 学生认证公共接口: spec/student-verification.md
       - 资料与访问权益: spec/resource-sharing.md

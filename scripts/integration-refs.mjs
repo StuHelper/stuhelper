@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { gitEnvironment } from './git-environment.mjs';
 
-const modules = ['platform', 'web', 'admin', 'catalog', 'reviews', 'moderation', 'storage', 'media', 'resources'];
+const modules = ['platform', 'web', 'admin', 'catalog', 'reviews', 'moderation', 'storage', 'media', 'resources', 'search', 'open-platform'];
 const versionTag = /^v(?:\d+\.\d+\.\d+|\d{4}\.\d{2}\.\d{2}\.\d+)$/;
 // actions/checkout fetches the PR merge commit and its parents at depth two.
 export function pullRequestLockChanged(cwd) {
@@ -30,11 +30,11 @@ export function integrationRefs(env, snapshot) {
   }
   const refs = {};
   for (const name of modules) {
-    const explicit = env[name.toUpperCase()] || '';
+    const explicit = env[name.toUpperCase().replaceAll('-', '_')] || '';
     if (explicit) assert.match(explicit, /^[a-f0-9]{40}$/, `Invalid ${name} candidate`);
     let revision = explicit || 'develop';
     if (locked) {
-      const record = snapshot?.projects?.[name];
+      const record = snapshot.projects[name];
       assert.equal(record?.repository, `https://github.com/StuHelper/stuhelper-${name}.git`);
       assert.equal(record?.dirty, false, `Uncommitted ${name} candidate`);
       assert.match(record?.revision ?? '', /^[a-f0-9]{40}$/, `Missing ${name} candidate`);

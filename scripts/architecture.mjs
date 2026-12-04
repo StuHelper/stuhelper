@@ -59,7 +59,7 @@ export function validateModules(config) {
       assert(dependencies.every(dependency => declared.has(dependency)), `Undeclared capability dependency: ${capability}`);
     }
   }
-  for (const id of ['identity', 'verification', 'campus-adapters', 'billing', 'qq-binding']) {
+  for (const id of ['identity', 'verification', 'campus-adapters', 'billing', 'qq-binding', 'guard']) {
     assert.equal(byId.get(id)?.visibility, 'private', `${id} must remain private`);
   }
   assert.equal(byId.get('storage-bhpan')?.visibility, 'public', 'storage-bhpan must remain public');
