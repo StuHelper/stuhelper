@@ -293,7 +293,7 @@ export function verifyContractSource(provider, client, sourceName, source, loadS
   for (const [providerFile, clientFile] of Object.entries(files)) {
     const content = fs.readFileSync(path.join(client.directory, clientFile));
     assert.equal(hash(content), digests[clientFile], `Snapshot digest differs: ${client.name}/${clientFile}`);
-    assert(content.equals(loadSource(source.revision, providerFile)), `Snapshot differs from declared provider revision: ${client.name}/${clientFile}`);
+    if (loadSource) assert(content.equals(loadSource(source.revision, providerFile)), `Snapshot differs from declared provider revision: ${client.name}/${clientFile}`);
     if (clientFile === clientContract) {
       assert.equal(YAML.parse(content.toString('utf8'))?.info?.version, source.version, `Contract version differs: ${snapshot}`);
     }
@@ -338,14 +338,15 @@ export function verifyClientContracts(records, architecture, client, scope, load
     seenRepositories.add(source.repository);
     const provider = records.find(project => project.url === `https://github.com/${source.repository}.git`);
     assert(provider, `Unknown contract provider: ${source.repository}`);
-    if (scope && !scope.includes(provider.name)) continue;
+    const sourceInScope = !scope || scope.includes(provider.name);
     const { providerContract, clientContract } = verifyContractSource(
       provider,
       client,
       sourceName,
       source,
-      (revision, filename) => loadProviderSource(provider.directory, revision, filename),
+      sourceInScope ? (revision, filename) => loadProviderSource(provider.directory, revision, filename) : undefined,
     );
+    if (!sourceInScope) continue;
     const prior = path.join(client.directory, clientContract);
     const current = path.join(provider.directory, providerContract);
     if (!fs.readFileSync(prior).equals(fs.readFileSync(current))) {

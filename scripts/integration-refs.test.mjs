@@ -49,17 +49,15 @@ test('main and manual runs can replay the exact published combination', () => {
   assert.throws(() => integrationRefs({ WEB: 'invalid' }, current));
 });
 
-test('guard uses a pinned candidate or release revision while historical locks remain replayable', () => {
-  assert.equal(integrationRefs(pr, current).guard, 'develop');
-  const manual = { GITHUB_EVENT_NAME: 'workflow_dispatch' };
-  assert.equal(integrationRefs(manual, current).guard, undefined);
-  const revision = 'a'.repeat(40);
-  assert.equal(integrationRefs({ ...manual, GUARD: revision }, current).guard, revision);
+test('public refs exclude Guard while release locks validate its signed component metadata', () => {
+  assert.equal(integrationRefs(pr, current).guard, undefined);
+  const manual = { GITHUB_EVENT_NAME: 'workflow_dispatch', GUARD: 'a'.repeat(40) };
   const release = candidate();
-  release.projects.guard = { ...release.projects.catalog, repository: 'https://github.com/StuHelper/stuhelper-guard.git', revision };
-  assert.equal(integrationRefs(manual, release).guard, revision);
-  const search = 'b'.repeat(40);
-  assert.equal(integrationRefs({ ...manual, SEARCH: search }, release).search, search);
+  release.projects.guard = { ...release.projects.catalog, repository: 'https://github.com/StuHelper/stuhelper-guard.git' };
+  assert.equal(integrationRefs(manual, release).guard, undefined);
+  assert(lockedCandidateSummary(release).includes('| guard | v0.1.0 |'));
+  release.projects.guard.dirty = true;
+  assert.throws(() => integrationRefs(manual, release), /Uncommitted guard/);
 });
 
 test('delegated read contracts can pin the Open Platform provider', () => {
