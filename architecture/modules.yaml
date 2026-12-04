@@ -1624,6 +1624,10 @@ applications:
       - search
       - groups
     capability_requires:
+      profiles.avatar-management:
+        - profiles
+        - identity
+        - media
       profiles.qq-profile-adoption:
         - profiles
         - media
@@ -1821,6 +1825,7 @@ applications:
       MEDIA-19:
         - tests/e2e/avatar-review.spec.mjs#avatar review is a workbench category and applies scoped review decisions
         - tests/e2e/avatar-review.spec.mjs#avatar review category is hidden without permission and makes no reads without capability
+        - tests/e2e/avatar-review.spec.mjs#specialist reviewers use the same workbench without requesting academic moderation
       PC-16:
         - tests/e2e/avatar-review.spec.mjs#workbench separates screening settings and sent-for-review nicknames by permission
       GUARD-04:

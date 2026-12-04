@@ -32,7 +32,7 @@ Verification 负责发码前留证、撤回、投递检查及年度活动记录�
 
 ## QQ 资料采用
 
-QQ Binding 在用户同意后用当次授权提供短时预览。Profiles 拥有昵称和头像的采用状态。Backend 装配 QQ 来源、Profile 写入与现有 Media 头像用途，组合可用时发布 `profiles.qq-profile-adoption`。
+QQ Binding 在用户同意后用当次授权提供短时预览。Profiles 拥有昵称和头像的采用状态。Backend 装配 QQ 来源、Profile 写入与现有 Media 头像用途，组合可用时发布 `profiles.qq-profile-adoption`。手工更换和移除头像独立使用 `profiles.avatar-management`。
 
 Web 在绑定回调独立呈现可选字段，在资料页提供头像上传和移除。QQ 和手工提交共用机审与人工审核流程，Admin 在现有审核工作台处理待审项。 [QQ 绑定](../spec/qq-binding.md#采用-qq-资料) · [个人资料](../spec/personal-center.md#采用与修改资料)
 
