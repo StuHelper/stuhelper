@@ -14,7 +14,7 @@ updated: 2026-12-05
 | [SSO 迁移进度与私有文档](sso-migration.md) | 身份迁移与兼容性验证的私有记录入口 |
 | [StuHelper 开发路线](rewrite-roadmap.md) | 工程基础、业务阶段、原生端和身份数据 |
 | [课程目录与评课社区](academic-community.md) | 目录、评价、审核与页面实现，以及真实接入和验证范围 |
-| [框架实施状态](framework-bootstrap.md) | 平台和客户端的当前实施范围与检查入口 |
+| [框架实施状态](framework-bootstrap.md) | 平台装配、QQ 资料采用、客户端实施与组合检查 |
 | [前端审查处理](frontend-review.md) | 客户端回归位置、学术页面部署能力与待验证事项 |
 | [后端实施状态](backend-decisions.md) | 模块接入、生产范围、隔离验证与剩余工作 |
 | [存储模块实施状态](storage-module.md) | 存储、文件、托管、贡献的实现、真实 BHpan 验收与后续接入 |

@@ -1,7 +1,7 @@
 ---
 type: development
 status: Accepted
-updated: 2026-12-03
+updated: 2026-12-05
 ---
 
 # 框架实施状态
@@ -29,6 +29,12 @@ PostgreSQL 与模拟 Casdoor 验收覆盖同期旧会话、查重、限频、验
 Verification 负责发码前留证、撤回、投递检查及年度活动记录。Backend 通过法律文件服务装配当前生效版本引用。法律文件导入建立专项草稿与接收方变量，运营发布经核准的版本后开放学校邮箱方式。[学校邮箱验证码出境](../spec/student-verification.md#学校邮箱验证码出境)
 
 后端联调覆盖缺版、换版、撤回、重发与去重告警。Web 仍需验收八语言、窄屏、键盘和使用其他认证方式。Resend 实际处理设置待核实。跨校或多学号归并目前缺少获准关联来源，运营在年度核对中登记单独验证结果。
+
+## QQ 资料采用
+
+QQ Binding 在用户同意后用当次授权提供短时预览。Profiles 拥有昵称和头像的采用状态。Backend 装配 QQ 来源、Profile 写入与现有 Media 头像用途，组合可用时发布 `profiles.qq-profile-adoption`。
+
+Web 在绑定回调独立呈现可选字段，在资料页提供头像上传和移除。QQ 和手工提交共用机审与人工审核流程，Admin 在现有审核工作台处理待审项。 [QQ 绑定](../spec/qq-binding.md#采用-qq-资料) · [个人资料](../spec/personal-center.md#采用与修改资料)
 
 ## 课程换号、目录与 QQ 登录
 

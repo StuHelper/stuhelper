@@ -167,10 +167,25 @@ modules:
       - profiles.group-card.read
       - profiles.manage
       - profiles.public
+      - profiles.qq-profile-adoption
+      - profiles.screening-config
+      - profiles.nickname-review
     capability_requires:
       profiles.manage:
         - identity
+      profiles.qq-profile-adoption:
+        - identity
+        - media
+        - qq-binding
+      profiles.screening-config:
+        - identity
+      profiles.nickname-review:
+        - identity
     scenario_tests:
+      PC-15:
+        - avatar_choice_test.go#TestQQProfileSelectionReplaysAndAppliesNicknameDespiteAvatarFailure
+        - avatar_choice_test.go#TestNewestAvatarChoiceWinsAndAutoActivatesOnlyAfterReady
+        - avatar_choice_test.go#TestAvatarReviewKeepsPreviousImageUntilExplicitRemoval
       PC-08:
         - integration_test.go#TestProfileOwnershipReplayConcurrentRevisionAndRuntimeRole
         - avatar_recovery_test.go#TestFlushPendingAvatarReleasesAfterRestartSkipsActiveVersionsAndAdvancesPastFailures
@@ -1456,6 +1471,10 @@ modules:
       QQB-06:
         - resolver_test.go#TestGroupIdentityAuthorizationUnlinkAndOutbox
         - resolver_test.go#TestManualNumberCannotActAsOneBotIdentity
+      QQB-07:
+        - profile_offer_test.go#TestQQProfileOfferIsScopedAndPurged
+        - profile_offer_test.go#TestQQProfileOfferSkipsOrToleratesProviderFailure
+        - profile_offer_test.go#TestQQProfileOfferStopsOnBindingRevisionChange
 applications:
   - id: backend
     repository: StuHelper/stuhelper-backend
@@ -1596,6 +1615,10 @@ applications:
       - search
       - groups
     capability_requires:
+      profiles.qq-profile-adoption:
+        - profiles
+        - media
+        - qq-binding
       guard.read:
         - guard
       catalog.directory:
@@ -1712,6 +1735,12 @@ applications:
       - information-query
       - groups
     capability_requires:
+      media.avatar-review:
+        - media
+      profiles.screening-config:
+        - profiles
+      profiles.nickname-review:
+        - profiles
       guard.view:
         - guard
       guard.rules.manage:
@@ -1761,6 +1790,7 @@ applications:
       - docs/spec/qq-binding.md
       - docs/spec/qq-group-services.md
       - docs/spec/personal-center.md
+      - docs/spec/media.md
       - docs/spec/information-query.md
       - docs/spec/module-protocol.md
       - docs/spec/open-platform.md
