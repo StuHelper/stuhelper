@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { integrationRefs, lockedCandidateSummary, pullRequestLockChanged } from './integration-refs.mjs';
 import { gitEnvironment } from './git-environment.mjs';
 
-const names = ['platform', 'web', 'admin', 'catalog', 'reviews', 'moderation', 'storage', 'media', 'resources', 'search', 'backend'];
+const names = ['platform', 'web', 'admin', 'catalog', 'reviews', 'moderation', 'storage', 'media', 'resources', 'search', 'open-platform', 'backend'];
 const current = {
   schema_version: 1, release: 'v0.1.26',
   projects: Object.fromEntries(names.map(name => [name, {
@@ -60,6 +60,12 @@ test('guard uses a pinned candidate or release revision while historical locks r
   assert.equal(integrationRefs(manual, release).guard, revision);
   const search = 'b'.repeat(40);
   assert.equal(integrationRefs({ ...manual, SEARCH: search }, release).search, search);
+});
+
+test('delegated read contracts can pin the Open Platform provider', () => {
+  const env = { GITHUB_EVENT_NAME: 'workflow_dispatch', OPEN_PLATFORM: 'd'.repeat(40) };
+  assert.equal(integrationRefs(env, current)['open-platform'], env.OPEN_PLATFORM);
+  assert.equal(integrationRefs(pr, current)['open-platform'], 'develop');
 });
 
 test('a new release candidate cannot reuse the known defective storage commit under any tag', () => {

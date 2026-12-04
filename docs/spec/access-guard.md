@@ -12,7 +12,7 @@ updated: 2026-12-04
 
 提供方在 OpenAPI 操作声明 `x-stuhelper-guard-category`。混合目录读取可声明 `x-stuhelper-guard-variant`，由请求类别选择对应额度。backend 统一装配 guard 中间件，依次执行身份与内容准入、风控和对象授权。
 
-委托入口按当前数据授权和受权业务账号判定。已准入的 GET 与 HEAD 使用同一类别，HEAD 保留状态及响应头。
+Open Platform 的混合委托入口用 `x-stuhelper-guard-scopes` 标注受保护的数据范围。平台先核对应用授权、当前业务账号和内容准入，再按对应类别调用 Guard。已准入的 GET 与 HEAD 使用同一类别，HEAD 保留状态及响应头。
 
 | 类别 | 数据 |
 | --- | --- |
