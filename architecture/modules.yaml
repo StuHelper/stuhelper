@@ -734,12 +734,15 @@ modules:
       - reviews.read
       - reviews.write
       - reviews.moderate
+      - reviews.heat-weights
     capability_requires:
       reviews.read:
         - identity
       reviews.write:
         - identity
       reviews.moderate:
+        - identity
+      reviews.heat-weights:
         - identity
     scenario_tests:
       GUARD-02:
@@ -806,6 +809,7 @@ modules:
         - management_test.go#TestPresentationConfigAndAttributionChangesAreScopedAndVersioned
       ACAD-40:
         - management_test.go#TestPresentationConfigAndAttributionChangesAreScopedAndVersioned
+        - heat_weights_test.go#TestHeatWeightsPublishSharedRevisionAndKeepOlderWritersCompatible
         - presentation_test.go#TestPresentationHTTPPreservesRatingTexts
       ACAD-41:
         - append_test.go#TestCourseAppendFirstPublicationWindow
