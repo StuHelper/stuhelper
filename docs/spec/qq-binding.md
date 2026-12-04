@@ -48,7 +48,7 @@ QQ 互联 access token 仅用于本次读取。绑定不读取昵称和头像。
 
 ## 人工解绑与注销
 
-用户通过账号和安全页的联系方式提交人工审核。管理员按账号查看状态，核查申请后用 `POST /api/v1/qq-binding/admin/accounts/{owner}/release` 解除指定项并记录原因。只有 Casdoor 登录关联时，也可处理 QQ 互联解绑。
+用户通过账号和安全页的联系方式提交人工审核。管理员按账号查看状态，核查申请后用 `POST /api/v1/qq-binding/admin/accounts/{owner}/release` 解除指定项，系统自动记录操作者、时间、动作和对象。只有 Casdoor 登录关联时，也可处理 QQ 互联解绑。
 
 解绑提交前通过 Casdoor API 清空当前用户的 `qq` 登录字段并读回。两侧 OpenID 不一致时返回冲突。Casdoor 不可用或未确认清除时，本地绑定、审计、outbox 和幂等回包回滚。同键同请求可重试，已提交时返回原结果。
 

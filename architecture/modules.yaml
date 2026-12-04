@@ -656,6 +656,9 @@ modules:
     specifications:
       - docs/spec/storage-contribution.md
     scenario_tests:
+      CONTRIB-19:
+        - policy_settings_test.go#TestContributionAdminPolicyAuthorizationAndRevision
+        - policy_settings_test.go#TestContributionAdminPolicyPersistsAcrossServicesWithoutRewritingCommitments
       ST-03:
         - reopen_test.go#TestExitedContributionReleasesActiveQuotaAndReopensSameBinding
 
@@ -959,7 +962,10 @@ modules:
       - resources.read
       - resources.write
       - resources.manage
+      - resources.policy.manage
     capability_requires:
+      resources.policy.manage:
+        - identity
       resources.read:
         - identity
       resources.write:
@@ -967,6 +973,9 @@ modules:
       resources.manage:
         - identity
     scenario_tests:
+      RES-POLICY-01:
+        - upload_policy_test.go#TestHTTPUploadPolicyChecksGlobalPermission
+        - upload_policy_test.go#TestUploadPolicyIsRevisionedAuditedAndUsedByEveryInstance
       GUARD-01:
         - guard_scoped_reads_test.go#TestGuardMixedResourceRoutesRetainProviderAdmission
       GUARD-02:
@@ -1234,8 +1243,12 @@ modules:
       IQ-12:
         - httpapi/request_test.go#TestPreviewAcceptsFullUnicodeBatchWithinBodyLimit
       IQ-13:
-        - service_test.go#TestStructuredPurposeAndExternalTicket
-        - httpapi/request_test.go#TestQueryAndAuditRejectFreeFormPurposeWithoutStoringIt
+        - user_search_test.go#TestUserSearchUsesCurrentSchoolScopeAndCommitsAudit
+        - user_search_test.go#TestUserSelectorUsesRolePermissionWithoutDetailedDisclosure
+        - httpapi/handler_test.go#TestAdminUserSearchSDKAndRequestBoundaries
+      IQ-14:
+        - settings_test.go#TestLiveSettingsRequireSiteAuthorizationAndConfiguredBot
+        - postgres/settings_test.go#TestSettingsRevisionIdempotencyAndAuditTransaction
   - id: open-platform
     repository: StuHelper/stuhelper-open-platform
     visibility: public
@@ -1346,8 +1359,11 @@ modules:
     capabilities:
       - notifications.inbox
       - notifications.consume
+      - notifications.configure
     capability_requires:
       notifications.inbox:
+        - identity
+      notifications.configure:
         - identity
     scenario_tests:
       NT-01:
@@ -1387,6 +1403,10 @@ modules:
       NT-12:
         - closure_maintenance_test.go#TestClosureMarkerExpiresFromDurableCompletion
         - closure_maintenance_test.go#TestDelayedDeliveryAndAccountClosureShareRecipientLock
+      NT-13:
+        - settings_test.go#TestNotificationSettingsLiveRevisionAndAudit
+        - settings_test.go#TestNotificationSettingsConcurrentAndHTTPAuthorization
+        - settings_test.go#TestNotificationSettingsAuditPinsRevisionAndFilters
   - id: qq-binding
     repository: StuHelper/stuhelper-qq-binding
     visibility: private
@@ -1462,6 +1482,7 @@ applications:
     visibility: private
     implementation: framework
     specifications:
+      - docs/spec/admin-operations.md
       - docs/spec/access-guard.md
       - docs/spec/review-reading-access.md
       - docs/spec/academic-content.md
@@ -1500,6 +1521,9 @@ applications:
       resources.read:
         - resources
     scenario_tests:
+      AO-08:
+        - internal/sessionapp/navigation_test.go#TestAdminNavigationScopedAndCurrent
+        - internal/sessionapp/navigation_test.go#TestAdminNavigationRequiresSession
       GUARD-01:
         - internal/guardapp/routes_test.go#TestGuardRoutesAuthenticateAndCheckContentBeforeGuard
       GUARD-02:
