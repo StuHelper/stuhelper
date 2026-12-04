@@ -1,7 +1,7 @@
 ---
 type: guide
 status: Accepted
-updated: 2026-11-21
+updated: 2026-12-05
 ---
 
 # 工具链与依赖维护
@@ -17,6 +17,12 @@ CI 从版本文件读取 Go 与 Node.js。Mani 和 Git 是主机工具，开发�
 各仓以 `.github/dependabot.yml` 声明 GitHub Actions、npm 和 Go 等更新范围。维护规则为每周向 develop 提交，次版本和补丁可归组，主版本单独评估。依赖更新按范围运行单仓和组合检查。
 
 安全更新以 GitHub 的依赖图、Dependabot alerts 和 security updates 设置为准。处理 CVE 时先确认受影响的版本、调用路径和修复版本，再运行受影响阶段的检查。
+
+### Koishi 官方 QQ 适配器
+
+`koishi-plugin-adapter-qq-crack` 使用 npm `latest` 跟进 QQ 接口兼容更新。Koishi 构建仅重新解析该适配器及其依赖，其余依赖按锁文件安装。
+
+承载 Koishi 的节点每日检查版本。新版本按获准的源码组合构建，核对 npm 版本和完整性，并通过 OneBot 验证码、官方 QQ 群归档和单聊静默回放后才切换。构建或回放失败时保留现役并记录告警，切换后未就绪时回退。 [Koishi 更新与故障处理](https://github.com/StuHelper/stuhelper-ops/blob/develop/services/koishi/README.md#每日更新与故障处理)
 
 ## 工程工具发行
 

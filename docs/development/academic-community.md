@@ -1,7 +1,7 @@
 ---
 type: development
 status: Accepted
-updated: 2026-12-04
+updated: 2026-12-05
 ---
 
 # 课程目录与评课社区实施
@@ -37,6 +37,10 @@ catalog 表示课程目录模块，reviews 表示课程评价与导师评论模�
 Guard 接管账号额度、脚本请求规则、禁读和本人申诉。Admin 在 `/moderation/reading-cases` 复核案件，在 `/system/access-guard` 调整潮汐及规则。Web 通过 Guard 读取限制状态和申诉回执。 [读取限制规格](../spec/review-reading-access.md)
 
 隔离 PostgreSQL 验证跨实例额度、第三次强命中并发、事务回滚、申诉幂等与到期清理。Admin 队列通过八语言桌面和移动浏览器检查。生产晋级依赖评价界面联合发布完成，自动禁读另依赖有效的隐私告知。
+
+## 评价正文编码验证
+
+Reviews 的 HTTP 回归覆盖评价和回复的 v1 编码与 JSON 响应。Backend 回归验证内容协商，Web 浏览器回归验证长正文在详情页解码并显示。 [评价正文读取保护](../spec/academic-content.md#评价内容读取保护)
 
 ## 评价与回复短码
 
