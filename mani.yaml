@@ -142,7 +142,7 @@ projects:
     tags:
       - backend
       - code
-      - public
+      - private
   moderation:
     path: workspace/moderation
     url: https://github.com/StuHelper/stuhelper-moderation.git

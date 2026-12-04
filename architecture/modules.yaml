@@ -838,7 +838,7 @@ modules:
         - closure_test.go#TestClosureRejectsPublicationAlreadyWaitingForExternalModeration
   - id: guard
     repository: StuHelper/stuhelper-guard
-    visibility: public
+    visibility: private
     implementation: in-progress
     required:
       - platform
