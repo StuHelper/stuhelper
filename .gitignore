@@ -23,6 +23,9 @@ ops/sso/runtime/
 
 /workspace
 .tools/
+.claude/
+.codex/
+.playwright-mcp/
 go.work.sum
 
 test-results/

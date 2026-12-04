@@ -1,7 +1,7 @@
 ---
 type: design
 status: Accepted
-updated: 2026-11-22
+updated: 2026-12-04
 ---
 
 # 按模块划分仓库
@@ -41,7 +41,7 @@ updated: 2026-11-22
 | billing | stuhelper-billing | private | 积分、Ivory、收费、会员售卖、奖励、退款与交易权益凭据 |
 | moderation | stuhelper-moderation | public | 内容审核、举报、申诉与处置结果，内容模块执行状态变化 |
 | media | stuhelper-media | public | 通用文件、不可变版本、上传会话、业务引用、当前权限下载与文件清理协调 |
-| qq-binding | stuhelper-qq-binding | private | 三项 QQ 身份、验证码、OAuth、绑定审计和事件 |
+| qq-binding | stuhelper-qq-binding | private | QQ 号码与 QQ 互联身份、验证码、OAuth、绑定审计和事件 |
 | favorites | stuhelper-favorites | public | 收藏、收藏夹及目标名称快照 |
 | groups | stuhelper-groups | public | 群准入、名片、消息治理与娱乐命令 |
 | information-query | stuhelper-information-query | public | 授权范围内的跨模块查询、审计和批量预览 |

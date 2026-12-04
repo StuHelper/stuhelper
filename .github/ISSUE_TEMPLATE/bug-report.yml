@@ -1,0 +1,51 @@
+name: 问题反馈
+description: 报告 StuHelper 使用或开发检查中遇到的问题
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Issue 公开可见。请勿粘贴学号、姓名、密码、Cookie、Token、验证码、学校原始响应或含个人信息的截图。**
+        安全与隐私漏洞请按 [安全策略](https://github.com/StuHelper/stuhelper/blob/develop/SECURITY.md) 私密提交。
+  - type: dropdown
+    id: scope
+    attributes:
+      label: 涉及客户端或业务模块
+      options:
+        - Web 学生端
+        - stuhelper-admin 管理端
+        - 登录会话与学生认证
+        - 课程目录与评课社区
+        - 学习资料与云盘贡献
+        - QQ 绑定与群服务
+        - 架构文档与跨仓检查工具
+        - 其他
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 版本、分支或浏览器环境
+      description: 线上问题请注明访问时间与浏览器系统；开发问题请注明分支或 commit SHA。
+      placeholder: 例如 Chrome 142 / Linux，或 develop @ 26f99f5
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 说明从哪个入口开始、执行了哪些操作，以及问题出现的频率。
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望行为
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际行为与脱敏提示信息
+      description: 如有错误码、请求标识或控制台输出，请去除敏感字段后填写。
+    validations:
+      required: true

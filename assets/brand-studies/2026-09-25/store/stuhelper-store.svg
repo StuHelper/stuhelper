@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="store-title store-desc"><title id="store-title">StuHelper Store</title><desc id="store-desc">StuHelper paper plane with an enlarged, detailed 超市购物车 insignia. Only the paper plane has gradient folds; all other artwork is flat. Transparent background.</desc><g transform="translate(-85.333333 -85.333333) scale(1.333333333)"><defs>
+    <linearGradient id="store-wing-blue" gradientUnits="userSpaceOnUse" x1="120" y1="229" x2="335" y2="145">
+      <stop stop-color="#0088e4" />
+      <stop offset=".2" stop-color="#1698e9" />
+      <stop offset=".5" stop-color="#41a9f1" />
+      <stop offset=".85" stop-color="#6bbbf5" />
+      <stop offset="1" stop-color="#75bcf5" />
+    </linearGradient>
+    <linearGradient id="store-fold-blue" gradientUnits="userSpaceOnUse" x1="195" y1="295" x2="350" y2="148">
+      <stop stop-color="#1782d8" />
+      <stop offset=".4" stop-color="#0062c4" />
+      <stop offset=".75" stop-color="#0050b8" />
+      <stop offset="1" stop-color="#024696" />
+    </linearGradient>
+    <linearGradient id="store-wing-violet" gradientUnits="userSpaceOnUse" x1="355" y1="161" x2="296" y2="300">
+      <stop stop-color="#F5D694" />
+      <stop offset=".35" stop-color="#F8CA76" />
+      <stop offset=".6" stop-color="#F5B855" />
+      <stop offset=".8" stop-color="#F1A13A" />
+      <stop offset="1" stop-color="#E88723" />
+    </linearGradient>
+    <linearGradient id="store-tail-violet" gradientUnits="userSpaceOnUse" x1="241" y1="279" x2="218" y2="337">
+      <stop stop-color="#8C4A22" />
+      <stop offset=".5" stop-color="#B25C1D" />
+      <stop offset="1" stop-color="#DA791F" />
+    </linearGradient>
+    <linearGradient id="store-plane-outline" gradientUnits="userSpaceOnUse" x1="185" y1="304" x2="383" y2="124">
+      <stop stop-color="#005d96" />
+      <stop offset="1" stop-color="#5d97ca" />
+    </linearGradient>
+
+    <mask id="store-plane-cutouts" maskUnits="userSpaceOnUse" x="110" y="120" width="280" height="224" style="mask-type:luminance">
+      <rect x="110" y="120" width="280" height="224" fill="#fff" />
+      <g fill="#000">
+        <path id="store-diagonal-cutout" d="M 382 124 C 351 158 311 192 256 240 C 231 259 214 282 200 305 L 207 326 L 213 340 C 222 307 239 280 268 249 C 302 212 346 158 382 124 Z" />
+        <path id="store-curved-cutout" d="M 166 215 C 222 217 281 240 316 308 L 322 324 L 289 324 L 289 309 C 271 279 228 227 166 215 Z" />
+      </g>
+    </mask>
+  <mask id="store-detail-clearance" maskUnits="userSpaceOnUse" x="80" y="100" width="360" height="340" style="mask-type:luminance"><rect x="80" y="100" width="360" height="340" fill="#fff" /><rect x="247" y="266" width="194" height="178" rx="9" fill="#000" /></mask></defs>
+  <g id="store-orbit" mask="url(#store-detail-clearance)">
+    <path id="store-orbital-ribbon" fill="#EA902C" stroke-linejoin="round" d="M 333.8 253.2 C 354 251.6 368.9 256.2 375.1 265.4 C 389.6 287.8 355.5 327.8 305.3 355.8 C 252.4 385.3 182.2 395.1 143.1 381.7 C 120.7 374 114.7 359.4 135.4 338.4 C 126.6 355.9 124.7 367.1 149.2 375.2 C 120.1 355.4 145.9 323.5 191 296 C 155.8 323.6 135.4 349.3 145.7 366.5 C 162.8 395 252.5 373.3 305.7 351 C 349 329.1 384.8 290.9 372.1 267.9 C 367 258.3 351.7 255.9 333 257 Z" />
+  </g>
+  <g id="store-shared-paper-plane"><g id="store-paper-plane" mask="url(#store-plane-cutouts)" stroke-linejoin="round">
+    <path id="store-tail" fill="url(#store-tail-violet)" stroke="#B95C16" stroke-width=".8" d="M 239 275 L 289 309 L 264.5 294.8 L 217.2 337.1 Q 211.3 342 214 333.1 Z" stroke-opacity=".3" />
+    <path id="store-left-wing" fill="url(#store-wing-blue)" stroke="url(#store-plane-outline)" stroke-width=".8" d="M 382 124 L 116.8 225.1 Q 110.2 227.9 116.8 232 L 178.4 257 Q 180.5 258 181.2 260 L 382 124 Z" />
+    <path id="store-blue-fold" fill="url(#store-fold-blue)" stroke="url(#store-plane-outline)" stroke-width=".8" d="M 382 124 L 181.2 260 L 200.5 305 L 256 251 Z" />
+    <path id="store-fold-highlight" fill="#81cdf4" fill-opacity=".75" d="M 382 124 L 181.2 260 L 180 257.4 Z" />
+    <path id="store-right-wing" fill="url(#store-wing-violet)" stroke="#B95C16" stroke-width=".8" d="M 382 124 L 315.8 308.5 L 289 309 L 239 275 Z" stroke-opacity=".3" />
+    <path id="store-tail-fold-highlight" fill="none" stroke="#F7C46D" stroke-width=".9" stroke-opacity=".5" d="M 239 276.2 L 288 308.7" />
+  </g>
+</g><g id="store-flat-service-symbol" color="#EA902C" transform="translate(252 260) scale(1.88)"><g fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17 H15 L27 65 H83 M18 28 H96 L87 59 L27 65" stroke-width="3.5"/><path d="M27 65 L24 72 Q23 77 31 77 H84" stroke-width="3.2"/><circle cx="34" cy="88" r="6" stroke-width="3"/><circle cx="79" cy="88" r="6" stroke-width="3"/><path d="M22 40 H92 M25 52 H88 M37 28 L42 63 M56 28 L58 62 M77 28 L75 60" stroke-width="1.8"/><path d="M33 27 V14 H51 V27 M33 19 H51" stroke-width="2.4"/><path d="M64 27 V20 L69 15 V8 H78 V15 L83 20 V27 M69 12 H78" stroke-width="2.3"/><path d="M3 17 H11" stroke-width="5"/></g></g></g></svg>

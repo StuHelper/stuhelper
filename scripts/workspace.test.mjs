@@ -6,27 +6,50 @@ import crypto from 'node:crypto';
 import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
 import YAML from 'yaml';
-import { verifyLocalePolicy, goWorkspace, parseCommand, verifyWorkspaceScenarios, verifyScenarios, verifyClientScenarios, verifySource, verifyAcademicSource, verifyContractSource, verifyClientContracts } from './workspace.mjs';
+import { verifyLocalePolicy, goWorkspace, parseCommand, verifyWorkspaceScenarios, verifyScenarios, verifyClientScenarios, verifyContractSource, verifyClientContracts } from './workspace.mjs';
+import { gitEnvironment } from './git-environment.mjs';
 
 const digest = text => crypto.createHash('sha256').update(text).digest('hex');
 
-test('client contracts are checked against their declared version, allowing a newer provider', () => {
+test('platform snapshots require the committed contract, generated SDK, and behavior cases', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'stuhelper-contract-'));
   try {
     fs.mkdirSync(path.join(directory, 'contracts'));
-    const body = 'openapi: 3.1.0\ninfo:\n  version: 0.1.0\n';
-    fs.writeFileSync(path.join(directory, 'contracts/platform.openapi.yaml'), body);
-    const source = { repository: 'StuHelper/stuhelper-platform', revision: 'a'.repeat(40), version: '0.1.0', sha256: digest(body), files: { 'contracts/platform.openapi.yaml': 'contracts/platform.openapi.yaml', 'sdk/platform.gen.ts': 'src/api/platform.gen.ts', 'contracts/client-cases.json': 'contracts/client-cases.json' } };
     fs.mkdirSync(path.join(directory, 'src/api'), { recursive: true });
-    fs.writeFileSync(path.join(directory, 'src/api/platform.gen.ts'), body);
-    fs.writeFileSync(path.join(directory, 'contracts/client-cases.json'), body);
-    const provider = { url: 'https://github.com/StuHelper/stuhelper-platform.git' };
+    const files = {
+      'contracts/platform.openapi.yaml': 'contracts/platform.openapi.yaml',
+      'sdk/platform.gen.ts': 'src/api/platform.gen.ts',
+      'contracts/client-cases.json': 'contracts/client-cases.json',
+    };
+    const blobs = {
+      'contracts/platform.openapi.yaml': Buffer.from('openapi: 3.1.0\ninfo:\n  version: 0.1.0\n'),
+      'sdk/platform.gen.ts': Buffer.from('export interface PlatformPaths {}\n'),
+      'contracts/client-cases.json': Buffer.from('[]\n'),
+    };
+    const source = {
+      repository: 'StuHelper/stuhelper-platform', revision: 'a'.repeat(40), version: '0.1.0', files,
+      sha256: Object.fromEntries(Object.entries(files).map(([providerPath, localPath]) => [localPath, digest(blobs[providerPath])])),
+    };
+    for (const [providerPath, localPath] of Object.entries(files)) fs.writeFileSync(path.join(directory, localPath), blobs[providerPath]);
+    const provider = { name: 'platform', url: 'https://github.com/StuHelper/stuhelper-platform.git' };
     const client = { name: 'web', directory };
-    verifySource(provider, client, source, (revision, filename) => { assert.equal(revision, source.revision); assert(Object.hasOwn(source.files, filename)); return body; });
-    assert.throws(() => verifySource(provider, client, { ...source, files: {} }, () => body), /must cover/);
-    assert.throws(() => verifySource(provider, client, { ...source, sha256: 'bad' }, () => body), /digest/);
-    fs.writeFileSync(path.join(directory, 'contracts/platform.openapi.yaml'), body + 'tampered: true\n');
-    assert.throws(() => verifySource(provider, client, source, () => body), /Snapshot differs/);
+    const verify = candidate => verifyContractSource(provider, client, 'platform', candidate, (revision, file) => {
+      assert.equal(revision, source.revision);
+      return blobs[file];
+    });
+    assert.deepEqual(verify(source), { providerContract: 'contracts/platform.openapi.yaml', clientContract: 'contracts/platform.openapi.yaml' });
+    assert.throws(() => verify({ ...source, files: {} }), /file mapping/i);
+    assert.throws(() => verify({ ...source, version: undefined }), /version/i);
+    assert.throws(() => verify({ ...source, sha256: source.sha256['contracts/platform.openapi.yaml'] }), /digest/i);
+    const { 'contracts/client-cases.json': omitted, ...partialDigests } = source.sha256;
+    assert(omitted);
+    assert.throws(() => verify({ ...source, sha256: partialDigests }), /digest/i);
+    for (const providerPath of ['sdk/platform.gen.ts', 'contracts/client-cases.json']) {
+      const localPath = files[providerPath];
+      fs.writeFileSync(path.join(directory, localPath), 'replaced bytes\n');
+      assert.throws(() => verify({ ...source, sha256: { ...source.sha256, [localPath]: digest('replaced bytes\n') } }), /Snapshot differs/);
+      fs.writeFileSync(path.join(directory, localPath), blobs[providerPath]);
+    }
   } finally { fs.rmSync(directory, { recursive: true }); }
 });
 
@@ -139,7 +162,7 @@ test('source records accept official checkout URLs but reject a different reposi
   const checkout = path.join(directory, 'workspace/platform');
   fs.mkdirSync(checkout, { recursive: true });
   fs.writeFileSync(path.join(directory, 'mani.yaml'), 'projects:\n  platform:\n    path: workspace/platform\n    url: https://github.com/StuHelper/stuhelper-platform.git\n');
-  const git = (...args) => execFileSync('git', args, { cwd: checkout, encoding: 'utf8', stdio: 'pipe' }).trim();
+  const git = (...args) => execFileSync('git', args, { cwd: checkout, env: gitEnvironment(), encoding: 'utf8', stdio: 'pipe' }).trim();
   git('init', '-q'); git('config', 'user.name', 'Fixture'); git('config', 'user.email', 'fixture@example.test');
   fs.writeFileSync(path.join(checkout, 'source.txt'), 'source\n'); git('add', '.'); git('commit', '-qm', 'fixture');
   git('remote', 'add', 'origin', 'https://github.com/StuHelper/stuhelper-platform');
@@ -165,7 +188,7 @@ test('contract provenance retrieves the declared historical commit from a fresh 
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'stuhelper-provider-history-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const origin = path.join(directory, 'origin'); fs.mkdirSync(origin);
-  const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: 'pipe' }).trim();
+  const git = (cwd, ...args) => execFileSync('git', args, { cwd, env: gitEnvironment(), encoding: 'utf8', stdio: 'pipe' }).trim();
   git(origin, 'init', '-b', 'develop', '-q'); git(origin, 'config', 'user.name', 'Fixture'); git(origin, 'config', 'user.email', 'fixture@example.test');
   fs.mkdirSync(path.join(origin, 'contracts'));
   fs.writeFileSync(path.join(origin, 'contracts/api.yaml'), 'version: old\n'); git(origin, 'add', '.'); git(origin, 'commit', '-qm', 'original');
@@ -174,7 +197,7 @@ test('contract provenance retrieves the declared historical commit from a fresh 
   const current = git(origin, 'rev-parse', 'HEAD'); const checkout = path.join(directory, 'checkout');
   git(directory, 'clone', '--depth', '1', `file://${origin}`, checkout);
   assert.throws(() => git(checkout, 'cat-file', '-e', `${declared}^{commit}`));
-  assert.equal(providerSource(checkout, declared, 'contracts/api.yaml'), 'version: old\n');
+  assert.deepEqual(providerSource(checkout, declared, 'contracts/api.yaml'), Buffer.from('version: old\n'));
   assert.equal(git(checkout, 'rev-parse', 'HEAD'), current);
   assert.equal(git(checkout, 'status', '--porcelain'), '');
 });
@@ -189,21 +212,62 @@ test('academic snapshots reject forged digests, provider revisions and missing m
   fs.writeFileSync(path.join(directory, 'contracts/catalog.openapi.json'), contract);
   fs.writeFileSync(path.join(directory, 'src/api/catalog.gen.ts'), generated);
   const source = { repository: 'StuHelper/stuhelper-catalog', revision: 'a'.repeat(40), version: '0.1.0', files: { 'contracts/catalog.openapi.json': 'contracts/catalog.openapi.json', 'sdk/catalog.gen.ts': 'src/api/catalog.gen.ts' }, sha256: { 'contracts/catalog.openapi.json': digest(contract), 'src/api/catalog.gen.ts': digest(generated) } };
-  const provider = { name: 'catalog' }, client = { directory };
-  const load = (revision, filename) => { assert.equal(revision, source.revision); return filename.startsWith('contracts/') ? contract : generated; };
-  verifyAcademicSource(provider, client, source, load);
-  assert.throws(() => verifyAcademicSource(provider, client, { ...source, files: {} }, load));
-  assert.throws(() => verifyAcademicSource(provider, client, { ...source, revision: 'branch' }, load));
-  assert.throws(() => verifyAcademicSource(provider, client, { ...source, sha256: {} }, load), /digest/);
-  assert.throws(() => verifyAcademicSource(provider, client, source, () => 'different source'), /Snapshot differs/);
+  const provider = { name: 'catalog' }, client = { name: 'web', directory };
+  const load = (revision, filename) => {
+    assert.equal(revision, source.revision);
+    return Buffer.from(filename.startsWith('contracts/') ? contract : generated);
+  };
+  const verify = candidate => verifyContractSource(provider, client, 'catalog', candidate, load);
+  verify(source);
+  assert.throws(() => verify({ ...source, files: {} }), /file mapping/i);
+  assert.throws(() => verify({ ...source, revision: 'branch' }));
+  assert.throws(() => verify({ ...source, sha256: {} }), /digest/i);
+  assert.throws(() => verify({ ...source, sha256: { ...source.sha256, 'contracts/undeclared.openapi.json': digest(contract) } }), /digest/i);
+  assert.throws(() => verifyContractSource(provider, client, 'catalog', source, () => Buffer.from('different source')), /Snapshot differs/);
   const adminGenerated = 'apps/web-antd/src/api/catalog.gen.ts';
   fs.mkdirSync(path.dirname(path.join(directory, adminGenerated)), { recursive: true });
   fs.writeFileSync(path.join(directory, adminGenerated), generated);
   const adminSource = { ...source, files: { ...source.files, 'sdk/catalog.gen.ts': adminGenerated }, sha256: { 'contracts/catalog.openapi.json': digest(contract), [adminGenerated]: digest(generated) } };
-  verifyAcademicSource(provider, { ...client, name: 'admin' }, adminSource, load);
-  assert.throws(() => verifyAcademicSource(provider, { ...client, name: 'admin' }, source, load));
+  verifyContractSource(provider, { ...client, name: 'admin' }, 'catalog', adminSource, load);
+  assert.throws(() => verifyContractSource(provider, { ...client, name: 'admin' }, 'catalog', source, load), /file mapping/i);
 });
 
+
+test('storage, verification, and session snapshots require each delivered SDK and behavior asset', t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'stuhelper-special-contracts-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const client = { name: 'admin', directory };
+  const sdkRoot = 'apps/web-antd/src/api';
+  const variants = [
+    ['storage', 'storage', 'json', {
+      'sdk/custody-browser.ts': `${sdkRoot}/custody.ts`,
+      'sdk/capacity.ts': `${sdkRoot}/capacity.ts`,
+    }],
+    ['verification', 'verification', 'yaml', { 'contracts/verification-cases.json': 'contracts/verification-cases.json' }],
+    ['session', 'backend', 'json', {}],
+  ];
+  for (const [name, provider, extension, companions] of variants) {
+    const contract = `contracts/${name}.openapi.${extension}`;
+    const sdk = `sdk/${name}.gen.ts`;
+    const files = { [contract]: contract, [sdk]: `${sdkRoot}/${name}.gen.ts`, ...companions };
+    const source = { repository: `StuHelper/stuhelper-${provider}`, revision: 'a'.repeat(40), version: '0.1.0', files, sha256: {} };
+    const blobs = new Map();
+    for (const [providerPath, localPath] of Object.entries(files)) {
+      const bytes = Buffer.from(providerPath === contract ? '{"info":{"version":"0.1.0"}}' : `asset at ${providerPath}\n`);
+      const file = path.join(directory, localPath);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, bytes);
+      blobs.set(providerPath, bytes);
+      source.sha256[localPath] = digest(bytes);
+    }
+    const verify = candidate => verifyContractSource({ name: provider }, client, name, candidate, (_revision, file) => blobs.get(file));
+    verify(source);
+    const filesWithoutSdk = { ...files };
+    delete filesWithoutSdk[sdk];
+    assert.throws(() => verify({ ...source, files: filesWithoutSdk }), /file mapping/i);
+    assert.throws(() => verify({ ...source, repository: 'StuHelper/stuhelper-other' }), /provider/i);
+  }
+});
 
 test('scenario verification obeys the explicit integration checkout scope', t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'stuhelper-scope-'));
@@ -280,7 +344,11 @@ test('dynamic client contract gate verifies all declared modules, respects scope
     repository: 'StuHelper/stuhelper-platform',
     revision: rev,
     version: '0.2.0',
-    sha256: digest(platformYaml),
+    sha256: {
+      'contracts/platform.openapi.yaml': digest(platformYaml),
+      'src/api/platform.gen.ts': digest('export {};\n'),
+      'contracts/client-cases.json': digest('{}\n'),
+    },
     files: {
       'contracts/platform.openapi.yaml': 'contracts/platform.openapi.yaml',
       'sdk/platform.gen.ts': 'src/api/platform.gen.ts',
@@ -318,8 +386,11 @@ test('dynamic client contract gate verifies all declared modules, respects scope
     repository: 'StuHelper/stuhelper-storage-contribution',
     revision: rev,
     version: '0.1.0',
-    sha256: digest(contribJson),
-    browser_sha256: digest(contribBrowser),
+    sha256: {
+      'contracts/contribution.openapi.json': digest(contribJson),
+      'src/api/contribution.gen.ts': digest(contribSdk),
+      'src/api/contribution.ts': digest(contribBrowser),
+    },
     files: {
       'contracts/contribution.openapi.json': 'contracts/contribution.openapi.json',
       'sdk/contribution.gen.ts': 'src/api/contribution.gen.ts',
@@ -355,7 +426,7 @@ test('dynamic client contract gate verifies all declared modules, respects scope
   const load = (dir, _rev, file) => {
     const key = `${dir}:${file}`;
     assert(providerBlobs.has(key), `Unexpected provider read: ${key}`);
-    return providerBlobs.get(key);
+    return Buffer.from(providerBlobs.get(key));
   };
 
   verifyClientContracts(records, architecture, { name: 'web', directory: clientDir }, undefined, load, () => {});

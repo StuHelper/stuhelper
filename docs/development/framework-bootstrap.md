@@ -1,7 +1,7 @@
 ---
 type: development
 status: Accepted
-updated: 2026-11-22
+updated: 2026-12-03
 ---
 
 # 框架实施状态
@@ -14,7 +14,7 @@ backend 负责正式应用装配。登录会话、公开昵称、学生认证、
 
 存储、媒体、存储贡献和资料由独立模块维护。副本、恢复与清理的实现及验证见[存储模块](storage-module.md)，资料上传、审核与下载见[资料模块](resources.md)。
 
-Web 与 stuhelper-admin 提供八语言界面、错误恢复和 RTL 布局。国际化检查覆盖消息键、插值、复数与区域格式。两端主动切换语言时同步地址栏 `lang` 参数的行为仍待实现，见[国际化规格 I18N-09](../spec/internationalization.md#检查范围)。
+Web 与 stuhelper-admin 提供八语言界面、错误恢复和 RTL 布局。Web 已覆盖切换语言后同步 `lang` 并刷新。Admin 语言深链接与刷新按各自的浏览器场景核对。检查范围见[国际化规格 I18N-09](../spec/internationalization.md#检查范围)。
 
 stuhelper-tooling 维护共享检查器、GitHub Actions 工作流和 Lefthook 预设。根仓维护架构、Mani、跨仓检查和应用联调。ops 维护 SSO 官方制品与运行配置，backend 维护应用会话。
 
@@ -38,7 +38,7 @@ v4 索引按来源映射新旧课程号。搜索全量重建后，当前号、�
 
 Web 顶栏提供 QQ 登录入口。backend 把配置的提供方名称传给 Casdoor，普通登录和 QQ 登录共用 OIDC 回调。主站的 QQ 登录、互联绑定和解绑规则见[QQ 绑定规格](../spec/qq-binding.md)。
 
-北航目录排除 office hours、博雅类和公共选修课程，体育与外语分类使用规范名称。体育项目由已确认的项目代码归纳，项目评价必须选择本人任课教师。训练队、运动队与裁判课分别展示，缺少项目代码的教学班保留为不可展示。
+北航目录排除 office hours、博雅类和公共选修课程，体育与外语分类使用规范名称。体育项目由已确认的项目代码归纳，项目评价按本人选课与项目教学班提供教师候选，允许多选或不指定教师。训练队、运动队与裁判课分别展示，缺少项目代码的教学班保留为不可展示。
 
 普通目录拒绝开课、教学班、任课关系和排课对象的读取与关联筛选。课程和教师公开摘要保留双方关联数量，省略教学班数量。管理端使用学校范围内的 catalog/admin 读取接口，继续使用完整摘要。
 
@@ -98,6 +98,6 @@ backend 的 `make check-business` 是完整浏览器验收入口，使用受限�
 
 ## 生产状态与待验证事项
 
-生产运行 StuHelper v0.1.31，组合使用 Backend v0.1.46、Web v0.1.22 和 Admin v0.1.11。运行配置、上线核对范围和恢复入口见[私有生产基线](https://github.com/StuHelper/stuhelper-ops/blob/develop/docs/development/production-baseline.md)。
+生产组合、能力和读回时间见[私有生产基线](https://github.com/StuHelper/stuhelper-ops/blob/develop/docs/development/production-baseline.md)。运行配置和恢复入口随生产基线维护。
 
 真实账号的近期认证、手机号短信投递、会话退出范围、QQ 实际授权及学校业务结果按生产基线验收。SSO 的迁移实况与剩余项见[迁移状态](sso-migration.md)。

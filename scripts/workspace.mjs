@@ -7,10 +7,13 @@ import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
 import { scenarioTitles } from './scenario-titles.mjs';
 import { readYaml, root, verifyScenarioIds } from './architecture.mjs';
+import { gitEnvironment } from './git-environment.mjs';
 
 const readJSON = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
-const git = (directory, ...args) => execFileSync('git', ['-C', directory, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000 }).trim();
+const git = (directory, ...args) => execFileSync('git', ['-C', directory, ...args], {
+  env: gitEnvironment(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000,
+}).trim();
 export const projects = (directory = root) => Object.entries(readYaml(path.join(directory, 'mani.yaml')).projects).map(([name, value]) => ({ name, ...value, directory: path.resolve(directory, value.path) }));
 
 function compareSemverTag(left, right) {
@@ -212,25 +215,6 @@ export function toolchains(directory = root, write = false, includeCheckouts = t
   console.log(`PASS: toolchains agree in ${directories.length} checked-out repositories`);
 }
 
-export function verifySource(provider, client, source, loadSource) {
-  assert.match(source.revision, /^[0-9a-f]{40}$/);
-  assert.equal(source.repository, provider.url.replace('https://github.com/', '').replace(/\.git$/, ''));
-  const generated = client.name === 'admin' ? 'apps/web-antd/src/api/platform.gen.ts' : 'src/api/platform.gen.ts';
-  assert.deepEqual(source.files, {
-    'contracts/platform.openapi.yaml': 'contracts/platform.openapi.yaml',
-    'sdk/platform.gen.ts': generated,
-    'contracts/client-cases.json': 'contracts/client-cases.json',
-  }, 'Source record must cover the contract, generated types and shared cases');
-  for (const [providerFile, clientFile] of Object.entries(source.files)) {
-    for (const filename of [providerFile, clientFile]) assert(!path.isAbsolute(filename) && !filename.split('/').includes('..'), 'Invalid snapshot path');
-    const expected = loadSource(source.revision, providerFile);
-    assert.equal(fs.readFileSync(path.join(client.directory, clientFile), 'utf8'), expected, `Snapshot differs from declared provider revision: ${client.name}/${clientFile}`);
-  }
-  const contract = fs.readFileSync(path.join(client.directory, 'contracts/platform.openapi.yaml'));
-  assert.equal(hash(contract), source.sha256, 'Contract digest differs from source record');
-  assert.equal(YAML.parse(contract.toString()).info.version, source.version, 'Contract version differs from source record');
-}
-
 export function verifyScenarios(directory, definition, checkout) {
   const titles = new Map();
   verifyScenarioIds(directory, definition);
@@ -267,56 +251,53 @@ export function verifyClientScenarios(directory, definition, client) {
   verifyScenarios(directory, { ...definition, scenario_tests: manifest.scenario_tests }, client.directory);
 }
 
-export function verifyAcademicSource(provider, client, source, loadSource) {
-  const module = provider.name;
-  assert.match(module, /^[a-z][a-z0-9-]*$/);
-  assert.equal(source.repository, `StuHelper/stuhelper-${module}`);
-  assert.match(source.revision, /^[0-9a-f]{40}$/);
-  const contract = `contracts/${module}.openapi.json`;
-  const generated = client.name === 'admin' ? `apps/web-antd/src/api/${module}.gen.ts` : `src/api/${module}.gen.ts`;
-  assert.deepEqual(source.files, { [contract]: contract, [`sdk/${module}.gen.ts`]: generated });
-  for (const [providerFile, clientFile] of Object.entries(source.files)) {
-    const content = fs.readFileSync(path.join(client.directory, clientFile), 'utf8');
-    assert.equal(content, loadSource(source.revision, providerFile), `Snapshot differs from declared provider revision: ${module}/${clientFile}`);
-    assert.equal(hash(content), source.sha256[clientFile], `Snapshot digest differs: ${clientFile}`);
-  }
-  assert.equal(readJSON(path.join(client.directory, contract)).info.version, source.version);
-}
+// Providers normally publish a same-name OpenAPI contract and generated SDK.
+const snapshotLayouts = new Map([
+  ['platform', { extension: 'yaml', cases: 'contracts/client-cases.json' }],
+  ['platform-admin', { repository: 'platform', stem: 'admin' }],
+  ['platform-eligibility', { repository: 'platform', stem: 'eligibility' }],
+  ['legal', { repository: 'backend', sdk: 'sdk/legal/legal.gen.ts' }],
+  ['session', { repository: 'backend' }],
+  ['verification', { extension: 'yaml', cases: 'contracts/verification-cases.json' }],
+  ['storage', { browser: { 'sdk/custody-browser.ts': 'custody.ts', 'sdk/capacity.ts': 'capacity.ts' } }],
+  ['contribution', { repository: 'storage-contribution', browser: { 'sdk/browser.ts': 'contribution.ts' } }],
+]);
 
 export function verifyContractSource(provider, client, sourceName, source, loadSource) {
-  if (sourceName === 'platform') {
-    verifySource(provider, client, source, loadSource);
-    return { providerContract: 'contracts/platform.openapi.yaml', clientContract: 'contracts/platform.openapi.yaml' };
-  }
-  if (sourceName === provider.name && source.sha256 && typeof source.sha256 === 'object') {
-    verifyAcademicSource(provider, client, source, loadSource);
-    const contract = `contracts/${provider.name}.openapi.json`;
-    return { providerContract: contract, clientContract: contract };
-  }
-  assert.equal(source.repository, `StuHelper/stuhelper-${provider.name}`);
+  assert.match(sourceName, /^[a-z][a-z0-9-]*$/);
   assert.match(source.revision, /^[0-9a-f]{40}$/);
-  const files = source.files ?? { [`contracts/${sourceName}.openapi.json`]: `contracts/${sourceName}.openapi.json` };
-  const entries = Object.entries(files);
-  assert(entries.length > 0, `Empty contract file mapping: ${client.name}/${sourceName}`);
-  for (const [providerFile, clientFile] of entries) {
-    for (const filename of [providerFile, clientFile]) assert(!path.isAbsolute(filename) && !filename.split('/').includes('..'), 'Invalid snapshot path');
-    const content = fs.readFileSync(path.join(client.directory, clientFile), 'utf8');
-    assert.equal(content, loadSource(source.revision, providerFile), `Snapshot differs from declared provider revision: ${provider.name}/${clientFile}`);
-    if (source.sha256 && typeof source.sha256 === 'object') {
-      assert.equal(hash(content), source.sha256[clientFile], `Snapshot digest differs: ${clientFile}`);
+  assert(typeof source.version === 'string' && source.version.trim(), `Missing contract version: ${client.name}/${sourceName}`);
+  const layout = snapshotLayouts.get(sourceName) ?? {};
+  assert.equal(provider.name, layout.repository ?? sourceName, `Invalid provider for ${sourceName}`);
+  assert.equal(source.repository, `StuHelper/stuhelper-${provider.name}`, `Invalid provider repository for ${sourceName}`);
+
+  const stem = layout.stem ?? sourceName;
+  const extension = layout.extension ?? 'json';
+  const providerContract = `contracts/${stem}.openapi.${extension}`;
+  const clientContract = `contracts/${sourceName}.openapi.${extension}`;
+  const apiPath = client.name === 'admin' ? 'apps/web-antd/src/api' : 'src/api';
+  const files = {
+    [providerContract]: clientContract,
+    [layout.sdk ?? `sdk/${stem}.gen.ts`]: `${apiPath}/${sourceName}.gen.ts`,
+  };
+  if (layout.cases) files[layout.cases] = layout.cases;
+  for (const [sourcePath, destination] of Object.entries(layout.browser ?? {})) {
+    files[sourcePath] = `${apiPath}/${destination}`;
+  }
+  const snapshot = `${client.name}/${sourceName}`;
+  assert.deepEqual(source.files, files, `Unexpected snapshot file mapping: ${snapshot}`);
+
+  const digests = source.sha256;
+  assert(digests && typeof digests === 'object' && !Array.isArray(digests), `Expected per-file snapshot digests: ${snapshot}`);
+  assert.deepEqual(Object.keys(digests).sort(), Object.values(files).sort(), `Snapshot digest paths differ: ${snapshot}`);
+  for (const [providerFile, clientFile] of Object.entries(files)) {
+    const content = fs.readFileSync(path.join(client.directory, clientFile));
+    assert.equal(hash(content), digests[clientFile], `Snapshot digest differs: ${client.name}/${clientFile}`);
+    assert(content.equals(loadSource(source.revision, providerFile)), `Snapshot differs from declared provider revision: ${client.name}/${clientFile}`);
+    if (clientFile === clientContract) {
+      assert.equal(YAML.parse(content.toString('utf8'))?.info?.version, source.version, `Contract version differs: ${snapshot}`);
     }
   }
-  if (source.browser_sha256) {
-    const browserTarget = files['sdk/browser.ts'];
-    assert(browserTarget, `Missing sdk/browser.ts mapping: ${client.name}/${sourceName}`);
-    assert.equal(hash(fs.readFileSync(path.join(client.directory, browserTarget), 'utf8')), source.browser_sha256, `Browser SDK digest differs: ${browserTarget}`);
-  }
-  const contracts = entries.filter(([, clientFile]) => /\.openapi\.(?:json|ya?ml)$/.test(clientFile));
-  assert.equal(contracts.length, 1, `Expected one OpenAPI contract in ${client.name}/${sourceName}`);
-  const [providerContract, clientContract] = contracts[0];
-  const rawContract = fs.readFileSync(path.join(client.directory, clientContract));
-  if (typeof source.sha256 === 'string') assert.equal(hash(rawContract), source.sha256, `Contract digest differs: ${clientContract}`);
-  assert.equal(YAML.parse(rawContract.toString('utf8')).info?.version, source.version, `Contract version differs: ${clientContract}`);
   return { providerContract, clientContract };
 }
 
@@ -325,9 +306,13 @@ export function providerSource(checkout, revision, filename) {
   assert(!path.isAbsolute(filename) && !filename.split('/').includes('..'), 'Invalid snapshot path');
   try { git(checkout, 'cat-file', '-e', `${revision}^{commit}`); }
   catch {
-    execFileSync('git', ['-C', checkout, 'fetch', '--no-tags', 'origin', revision], { stdio: 'inherit', timeout: 60_000, killSignal: 'SIGKILL' });
+    execFileSync('git', ['-C', checkout, 'fetch', '--no-tags', 'origin', revision], {
+      env: gitEnvironment(), stdio: ['ignore', 'pipe', 'pipe'], timeout: 60_000, killSignal: 'SIGKILL',
+    });
   }
-  return execFileSync('git', ['-C', checkout, 'show', `${revision}:${filename}`], { encoding: 'utf8', timeout: 30_000 });
+  return execFileSync('git', ['-C', checkout, 'show', `${revision}:${filename}`], {
+    env: gitEnvironment(), timeout: 30_000,
+  });
 }
 
 export function verifyClientContracts(records, architecture, client, scope, loadProviderSource = providerSource, checkBreaking = compareContracts) {

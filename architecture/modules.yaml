@@ -16,10 +16,16 @@ modules:
       - docs/spec/action-eligibility.md
       - docs/spec/data-retention.md
     scenario_tests:
+      MOD-09:
+        - application/app_test.go#TestCapabilityEndpointRejectsIncompleteProbeAndRecovers
       PLAT-CONFIG-01:
         - postgres/integration_test.go#TestConfigurationConcurrencyReplayRollbackAndRetention
+        - postgres/integration_test.go#TestRuntimeCheckRequiresEligibilityWriteAndResetPrivileges
+        - transport/router_test.go#TestUnknownAPIRouteAndMethodMismatchReturnJSONProblem
         - eligibility/cache_test.go#TestRuleCacheExpiryInvalidationAndFailure
         - eligibility/cache_test.go#TestRuleCacheDoesNotReinsertInvalidatedInFlightRead
+      AE-02:
+        - postgres/eligibility_matrix_test.go#TestInheritedEligibilityVersionTracksOnlyItsGlobalAction
       PLAT-HISTORY-01:
         - postgres/integration_test.go#TestInstallationFactsAreDurableMonotoneAndUnknownFailsClosed
     api: 1
@@ -49,16 +55,24 @@ modules:
     scenario_tests:
       SSO-01:
         - internal/sessionapp/session_test.go#TestOIDCSessionsPersistAndRejectReplayCSRFRevocationAndWrongScope
+        - internal/sessionapp/login_provider_test.go#TestLoginCallbacksKeepEachBrowserFlowIndependent
+        - internal/sessionapp/flow_admission_test.go#TestLoginAdmissionKeepsCapacityForAnotherNetwork
       SSO-02:
         - internal/sessionapp/session_test.go#TestSessionIsolationEncryptionAllDeviceLogoutAndUnavailableProvider
+        - internal/sessionapp/refresh_identity_test.go#TestFailedRefreshKeepsVerifiedIdentityDuringRotation
       SSO-03:
         - internal/sessionapp/session_test.go#TestSessionDatabaseIsolationAndMigrationPreserveActiveSessions
+      SSO-07:
+        - internal/sessionapp/read_methods_test.go#TestSessionHEADOnlyReads
+      SSO-CONSENT-01:
+        - internal/sessionapp/consent_gate_test.go#TestConsentGateAcrossAccessModes
       SSO-PHONE-01:
         - internal/sessionapp/phone_test.go#TestOwnPhoneReadsCurrentBindingWithoutDisclosingNumber
       SSO-PHONE-02:
         - internal/sessionapp/phone_mutation_test.go#TestPhoneRequiresSignedRecentLoginForSameSessionAndSubject
       SSO-PHONE-03:
         - internal/sessionapp/phone_mutation_test.go#TestPhoneSendLimitsSharedByAccountNumberAndGlobal
+        - internal/sessionapp/phone_mutation_test.go#TestPhoneCodeAdmissionIncludesFailedProviderPrechecks
       SSO-PHONE-04:
         - internal/sessionapp/phone_mutation_test.go#TestPhoneChangeCodeConflictAndIdempotency
       SSO-PHONE-05:
@@ -68,6 +82,7 @@ modules:
       QQB-04:
         - internal/qqbindingapp/assembly_test.go#TestQQBindingAssemblyOAuthBotsFactsAndClosure
         - internal/qqbindingapp/assembly_test.go#TestQQBindingConfigRejectsUnknownFieldsAndPublicFiles
+        - internal/qqbindingapp/bots_config_test.go#TestQQBindingConfiguredBotsGuideVerificationAndFailureIsolation
   - id: legal
     repository: StuHelper/stuhelper-backend
     visibility: private
@@ -85,10 +100,17 @@ modules:
     capabilities:
       - legal.documents
       - legal.manage
+      - legal.reading-confirmation
     capability_requires:
       legal.manage:
         - identity
+      legal.reading-confirmation:
+        - identity
     scenario_tests:
+      REVIEWFAQ-02:
+        - internal/legalapp/localized_reading_test.go#TestSiteDocumentLocalePublicationAndHistoricEvidence
+      REVIEWFAQ-03:
+        - internal/legalapp/localized_reading_test.go#TestFAQReadingTimeCrossDeviceRereadAndAudit
       LEGAL-01:
         - internal/legalapp/integration_test.go#TestPublishedVersionKeepsRenderedSnapshot
         - internal/legalapp/render_test.go#TestRenderDocumentFreezesLiteralValuesAndDigest
@@ -102,7 +124,10 @@ modules:
         - internal/legalapp/integration_test.go#TestLegalRuntimePrivilegesAndAuditRollback
         - cmd/backend/legal_test.go#TestConfiguredLegalAssembly
       LEGAL-05:
+        - cmd/backend/legal_test.go#TestLegalOperatorRejectsRetiredSingleLanguagePublicationCommands
         - internal/legalapp/integration_test.go#TestPreviewAndPublishShareValidation
+        - internal/legalapp/publication_preview_test.go#TestPublicationRequiresReviewedSnapshot
+        - internal/legalapp/publication_preview_test.go#TestPublicationRejectsChangesInAnotherLanguage
         - internal/legalapp/render_test.go#TestRenderDocumentRejectsUnsafeOrUnresolvedTemplates
         - internal/legalapp/email_transfer_test.go#TestEmailTransferPublicationRequiresVisibleVariables
       LEGAL-06:
@@ -130,6 +155,8 @@ modules:
       - qq-binding
       - storage
       - storage-contribution
+      - legal
+      - notifications
     interface_owner: profiles
     contract_status: implemented
     specifications:
@@ -165,9 +192,12 @@ modules:
         - group_card_test.go#TestGroupCardConsentAuthorizationAndTransaction
       PC-13:
         - closure_due_test.go#TestProcessDueClosuresAtDeadlineResumesAfterRestartAndLeavesBlockedCasesForAdmin
+        - closure_due_test.go#TestProcessDueClosuresResumesBackgroundBatchAfterRestart
         - closure_due_test.go#TestDueClosureWorkerContinuesPastInvalidRecords
         - closure_concurrency_idempotency_test.go#TestExpiredClosureWorkerCannotAdvanceOrReleaseReplacementLease
         - retention_test.go#TestRetentionCleanupIdempotencyAndCompletedClosures
+      PC-14:
+        - closure_admin_test.go#TestClosureAdminFilteringChronologicalCursorAndAuditEvents
   - id: campus-adapters
     repository: StuHelper/stuhelper-campus-adapters
     visibility: private
@@ -179,11 +209,15 @@ modules:
     contract_status: implemented
     specifications:
       - docs/spec/catalog-operations.md
+      - docs/spec/admin-operations.md
     api: 1
     capabilities:
       - campus-adapters.verify
     capability_requires: {}
     scenario_tests:
+      SCHOOL-SYNC-06:
+        - oracledata/repository/groups_test.go#TestG1FinishesSourceQueriesBeforeReusingArchive
+        - oracledata/repository/groups_test.go#TestAllGroupsUseOneCompleteBatchAndNeverActivateOnSourceFailure
       CAT-TEACHER-15:
         - scripts/test_buaa_teacher_sites.py#TeacherSitesTest.test_body_image_public_hops_use_checked_addresses_and_limits
         - scripts/test_buaa_teacher_sites.py#TeacherSitesTest.test_body_image_nonpublic_destinations_never_connect
@@ -211,6 +245,8 @@ modules:
         - contribution_test.go#TestContributionExitWaitsForRecordedReplicaCleanup
       SP-02:
         - integration_test.go#TestAccountDeduplicationAcrossContributorAccounts
+      SP-07:
+        - admission_policy_integration_test.go#TestAdmissionPlansBothProtectionStagesTogether
       SP-27:
         - content_test.go#TestSharedContentConcurrentProofAndSinglePhysicalObject
         - content_test.go#TestConcurrentSharedIngestKeepsOneProviderIntent
@@ -224,6 +260,7 @@ modules:
         - admission_policy_integration_test.go#TestContributionAdmissionNarrowingRepairsVerifiedReplicas
       SP-30:
         - encryption_integration_test.go#TestRestrictedCiphertextPerVersionAndRotation
+        - encryption_integration_test.go#TestRestrictedReplicaHealthUsesPhysicalBytes
         - encryption_test.go#TestRestrictedEnvelopeRestoreAndAuthenticatedChunks
   - id: storage-bhpan
     repository: StuHelper/stuhelper-storage-bhpan
@@ -319,6 +356,13 @@ modules:
       PC-05:
         - public_profile_test.go#TestPublicProfileFactsOnlyExposeSelectedCurrentAcademicFields
         - public_profile_test.go#TestPublicProfileUsesCollegeNameWithoutGuessingMissingGrade
+      SV-05:
+        - integration_test.go#TestStudentAndIndependentIdentityMatch
+      SV-22:
+        - advanced_test.go#TestMailExpiresWithDiagnosticAndUserCanStartNewChallenge
+        - advanced_test.go#TestMailDiagnosticsMigrationPreservesFailedJob
+      SV-28:
+        - object_access_test.go#TestNotificationObjectBatchOwnershipAndBounds
       SV-TEACHER-01:
         - teachers_test.go#TestTeacherApplicationReviewBindingAndDisclosureConsent
       SV-TEACHER-02:
@@ -346,6 +390,7 @@ modules:
     specifications:
       - docs/spec/catalog-operations.md
       - docs/spec/my-courses.md
+      - docs/spec/student-verification.md
       - docs/spec/academic-content.md
       - docs/spec/action-eligibility.md
     api: 1
@@ -372,6 +417,7 @@ modules:
         - identity
       catalog.enrollments:
         - identity
+        - verification
       catalog.maintain:
         - identity
       catalog.directory:
@@ -379,6 +425,20 @@ modules:
         - reviews
         - favorites
     scenario_tests:
+      CAT-ADDRESS-01:
+        - address_test.go#TestProjectedAddressesPublishWithCompletedSourceImport
+        - address_test.go#TestAddressResolutionKeepsOnePublishedSnapshot
+        - address_test.go#TestPublicAddressesKeepAliasesAndRequireAdmission
+        - address_test.go#TestAddressMigrationConcurrentTeacherReservations
+      TERMFLOOR-01:
+        - term_order_test.go#TestEnrollmentAndTermOptionsUseStructuredOrder
+        - projection_test.go#TestReviewOfferingTermsUseCourseAndCutoff
+      TERMFLOOR-03:
+        - termfloor_timetable_test.go#TestTimetableFloorInventoryAndCleanupPostgres
+      REVIEWUX-01:
+        - projection_test.go#TestReviewOfferingTermsUseCourseAndCutoff
+      SV-SD-04:
+        - school_term_calendar_test.go#TestSchoolTermCalendarUndatedTrailingTerms
       CAT-REFRESH-01:
         - teacher_refresh_test.go#TestTeacherRefreshDurableConcurrencyIdempotencyAndTimeout
       CAT-REFRESH-02:
@@ -497,10 +557,15 @@ modules:
       moderation.tasks:
         - identity
     scenario_tests:
+      REVIEWUX-04:
+        - privacy_events_test.go#TestDecisionProjectionHidesEnrollmentEvidenceAndSignedState
+        - batch_validation_runtime_test.go#TestInputValidationFeedbackClockDownloadAuditAndCheckRuntime
       CM-01:
         - complaints_test.go#TestResourceComplaintPortDeduplicatesRetriesAndRejectsPublicBypass
         - integration_test.go#TestPendingReportMergesEvidenceAndAuthorRequestsAreScoped
       CM-02:
+        - resource_review_test.go#TestResourceReviewWaitsForPublicationAndRetriesTheSameDecision
+        - resource_review_test.go#TestResourceReviewWithdrawalEndsTrackedAndOutOfOrderTasks
         - integration_test.go#TestAppendTaskTracksOneItemAndBindsItsDecision
         - integration_test.go#TestDecisionDeliveryRecoversUnknownResultAndRejectsStaleRevision
       CM-05:
@@ -508,6 +573,7 @@ modules:
         - policies_test.go#TestEffectivePolicyAndAdminInitiatedReviewAreScoped
         - policies_test.go#TestResourcePolicyDefaultsToReviewAndUsesScopedQueue
       CM-10:
+        - resource_review_test.go#TestResourceReviewRejectsProposalAndAppealUsesOriginalDecision
         - categories_errors_appeal_test.go#TestClosedCategoriesErrorReasonsRetryAfterAndCanAppeal
         - operations_test.go#TestAppealRequiresContentOwnerAndAnotherReviewer
         - contract_test.go#TestGeneratedAppealSubmissionPreservesRequestFields
@@ -531,7 +597,7 @@ modules:
       CM-22:
         - violation_categories_test.go#TestFixedCategoriesAndRequiredOtherReason
       CM-23:
-        - violation_categories_test.go#TestFixedCategoryMigrationQueueAndComplaintReplay
+        - violation_categories_test.go#TestFixedCategoryMigrationPreservesComplaintAndQueue
       CM-24:
         - teacher_homepage_complaint_test.go#TestTeacherHomepageComplaintQueueAndScope
         - teacher_homepage_complaint_test.go#TestTeacherHomepageComplaintRetention
@@ -550,6 +616,10 @@ modules:
     scenario_tests:
       RS-30:
         - integration_test.go#TestRetainedSourceSurvivesReleaseAndRestoresWithFreshPublication
+      MEDIA-14:
+        - upload_recovery_test.go#TestFinalChunkReplayReconcilesOriginalStorageHandle
+      MEDIA-16:
+        - retention_sweep_test.go#TestRetentionFailureDoesNotDelayOtherExpiredVersions
       MEDIA-11:
         - reuse_test.go#TestOwnContentReuseKeepsIndependentApprovalAndReferences
         - reuse_test.go#TestDigestAloneCannotReuseAnotherOwnersFile
@@ -572,8 +642,6 @@ modules:
     scenario_tests:
       ST-03:
         - reopen_test.go#TestExitedContributionReleasesActiveQuotaAndReopensSameBinding
-      ST-13:
-        - integration_test.go#TestAdoptVerifiedAccountPreservesBindingAndStatistics
 
   - id: favorites
     repository: StuHelper/stuhelper-favorites
@@ -604,7 +672,11 @@ modules:
       FAV-01:
         - integration_test.go#TestFavoritesOwnershipFoldersAdmissionAndConcurrentReplay
       FAV-02:
+        - canonical_migration_test.go#TestLegacyStoredAliasesUseCanonicalFavoriteIdentity
         - target_filter_test.go#TestFavoritesTargetFilterOwnershipValidationAndPagination
+      FAV-03:
+        - batch_revision_test.go#TestBatchMutationsRejectStaleItemsWithoutChangingFreshItems
+        - batch_revision_test.go#TestConcurrentBatchMovesAcceptOnlyOneSharedRevision
       PC-07:
         - closure_test.go#TestClosureDeletesCollectionsAtomicallyAndPreventsResurrection
   - id: reviews
@@ -620,10 +692,12 @@ modules:
       - profiles
       - verification
       - identity
+      - legal
     interface_owner: reviews
     contract_status: implemented
     specifications:
       - docs/spec/academic-content.md
+      - docs/spec/review-reading-access.md
       - docs/spec/content-management.md
       - docs/spec/action-eligibility.md
       - docs/spec/personal-center.md
@@ -640,6 +714,7 @@ modules:
       - reviews.read
       - reviews.write
       - reviews.moderate
+      - reviews.reading-cases
     capability_requires:
       reviews.read:
         - identity
@@ -647,7 +722,34 @@ modules:
         - identity
       reviews.moderate:
         - identity
+      reviews.reading-cases:
+        - identity
     scenario_tests:
+      REVREAD-01:
+        - reading_access_test.go#TestReadingPolicyRoutesAndFalsePositives
+      REVREAD-02:
+        - reading_access_test.go#TestReadingQuotaSharedAcrossInstances
+      REVREAD-03:
+        - reading_access_test.go#TestReadingCaseConcurrentThirdHitAndAppeals
+      REVREAD-04:
+        - audit_reading_access_test.go#TestOwnReadingAppealReceiptSurvivesExpiryAndResolution
+        - contract_test.go#TestOpenAPISchemasHTTPContractAndDecisionParity
+      REVREAD-05:
+        - audit_reading_access_test.go#TestReadingEvidenceMigrationErasesUnusedNetworkField
+        - reading_access_test.go#TestReadingExpiryAndRetention
+      REVREAD-07:
+        - reading_access_test.go#TestReadingPolicyRoutesAndFalsePositives
+      REVIEWENC-01:
+        - text_encoding_test.go#TestCommunityReviewTextEncodingHTTP
+        - contract_test.go#TestOpenAPISchemasHTTPContractAndDecisionParity
+      REVIEWUX-03:
+        - reviewux_test.go#TestReviewGradeAndTeacherSelectionHTTPValidation
+        - reviewux_test.go#TestReviewDraftWithdrawalAndHistoryRetainGradeAndSelection
+      REVIEWUX-04:
+        - reviewux_test.go#TestMultiTeacherStatisticsGradesAndCreateReplay
+        - management_test.go#TestPresentationConfigAndAttributionChangesAreScopedAndVersioned
+      REVIEWUX-05:
+        - postgres/teacher_selection_migration_test.go#TestTeacherSelectionMigrationPreservesAttributionAndCounts
       ACAD-04:
         - integration_test.go#TestContentAdmissionAndCurrentAccessCannotLeakIdentity
       ACAD-05:
@@ -659,6 +761,12 @@ modules:
         - community_test.go#TestComposerUsesCurrentFactsAndDiscussionIdentity
       ACAD-30:
         - integration_test.go#TestWithdrawalWindowExpiryVotesAndPermanentDeletion
+      ACAD-42:
+        - summary_samples_test.go#TestLatestRatingSampleUsesCanonicalCourseAndTeacherAttribution
+      ACAD-43:
+        - assessment_method_test.go#TestAssessmentMethodUsesExplicitTagsOnVisibleCourseReviews
+      ACAD-44:
+        - teacher_notes_test.go#TestCourseTeacherNoteRequiresTeachingAndCurrentDisclosure
       ACAD-32:
         - integration_test.go#TestTeacherEqualCourseWeightsAndBandBoundaries
       ACAD-34:
@@ -691,6 +799,15 @@ modules:
       ACAD-41:
         - append_test.go#TestCourseAppendFirstPublicationWindow
         - append_test.go#TestPostWindowAppendPreservesAttributionSamplesAndModeration
+      ACAD-45:
+        - public_ids_http_test.go#TestReviewHTTPPublicIDs
+        - public_admin_draft_ids_test.go#TestHTTPAdminAndDraftsUseReviewPublicIDs
+      ACAD-46:
+        - public_ids_test.go#TestReviewPublicIDCollisionAndConcurrentReplay
+      ACAD-47:
+        - public_ids_test.go#TestReviewPublicIDMigrationPreservesLegacyReferences
+      ACAD-48:
+        - moderation_queue_test.go#TestAuthorModerationReasonCodesAdminFiltersAndBatchApprove
       CM-09:
         - management_test.go#TestPresentationConfigAndAttributionChangesAreScopedAndVersioned
       CM-14:
@@ -769,6 +886,8 @@ modules:
       RS-11:
         - integration_test.go#TestDirectoryPackagesOmitUnauthorizedAndRecheckRights
       RS-13:
+        - review_delivery_test.go#TestModerationApprovalWaitsForReplacementPublication
+        - review_policy_test.go#TestSensitiveResourceSubmissionLeavesExistingDraftsAndReviewQueueUnchanged
         - integration_test.go#TestPublicationContinuityAndStaleReview
       RS-18:
         - integration_test.go#TestDirectoryPackagesOmitUnauthorizedAndRecheckRights
@@ -781,16 +900,16 @@ modules:
       RS-22:
         - integration_test.go#TestDeniedInputsDoNotReachDependencies
       RS-23:
+        - review_routes_test.go#TestReviewReferenceAndSafeFilePreview
         - integration_test.go#TestReviewInspectionIsScopedAndGrantListsIdentifySubjects
       RS-26:
         - file_access_test.go#TestPreviewAndDownloadShareCurrentRightsAndExactMissingConditions
       RS-24:
         - http_test.go#TestReceiptHTTPStatesMatchGeneratedContract
-        - references_test.go#TestComplaintTitleSnapshotRequiresAdmissionAtSubmission
       RS-27:
-        - references_test.go#TestComplaintTitleSnapshotRequiresAdmissionAtSubmission
+        - references_test.go#TestComplaintReceiptsOmitTargetBeforeAndAfterAdmissionChanges
         - complaint_category_test.go#TestResourceComplaintCategoryHTTPAndDelivery
-        - complaint_category_test.go#TestLegacyComplaintCategoryMigrationPreservesReplay
+        - complaint_category_test.go#TestComplaintMigrationPreservesEvidenceAndRedactsOldReceipts
       AE-ACCESS-05:
         - references_test.go#TestOwnResourceNamesRequireUploadOwnershipAndKeepContentPrivate
       AE-ACCESS-07:
@@ -845,6 +964,10 @@ modules:
       WP-22:
         - wallet_test.go#TestPurchaseFIFORoundingConcurrentReplayAndRefundCaps
         - wallet_test.go#TestExpiredPurchaseRefundIncludesUnusedPointsWithoutDoubleDebit
+      WP-29:
+        - late_payment_test.go#TestLatePaymentAppearsInQueueAndBlocksClosure
+        - late_payment_test.go#TestLatePaymentMigrationAndFrozenAccountResolution
+        - late_payment_test.go#TestLateRefundCannotConsumeAnotherRefundHold
       WP-23:
         - wallet_test.go#TestWalletClosureFreezesCreditsAndRoutesEnforceActor
       WP-24:
@@ -894,6 +1017,7 @@ modules:
     capability_requires: {}
     scenario_tests:
       QQ-01:
+        - audit_directory_test.go#TestDirectoryPaginatesVisibleGroupsAndDisclosesStageRules
         - my_groups_test.go#TestMyGroupsOwnIsolationPaginationAndReadOnly
         - my_groups_test.go#TestMyGroupsGeneratedClientAndRouteReservation
         - delivery_membership_test.go#TestGroupsForOwnerPaginationAndBounds
@@ -913,6 +1037,8 @@ modules:
         - delivery_membership_test.go#TestConsumeFanoutDeduplicationOldRevisionsAndConcurrency
         - integration_test.go#TestQQAdmissionGraceRestorationExtensionExemptionAndRemoval
       QQ-04:
+        - audit_membership_test.go#TestSweepEndsConfirmedClosedMembership
+        - audit_membership_test.go#TestSweepProgressesDespiteUnavailableMemberFacts
         - delivery_membership_test.go#TestConsumeFailureRollsBackInboxAllGroupsAndOutbox
         - delivery_membership_test.go#TestConsumeApplicantsNoMembershipInvalidAndBoundedFanout
         - integration_test.go#TestQQAdmissionGraceRestorationExtensionExemptionAndRemoval
@@ -924,6 +1050,7 @@ modules:
         - facts_test.go#TestGroupFactsFiltersFieldsAtServiceBoundary
         - integration_test.go#TestRulesCardsReportAndBatchPreview
       QQ-08:
+        - audit_admission_test.go#TestMessageCommandsRequireExecutorBeforeEnqueue
         - delivery_membership_test.go#TestPendingOutboxExclusionLimitOrderingAndConfirmation
         - delivery_membership_test.go#TestRelayStopsFailedSubjectWithinBatchAndDeliversOthers
         - api_v03_test.go#TestEveryCollectionTypedPaginationAndAuthorization
@@ -936,6 +1063,20 @@ modules:
         - contract_test.go#TestAPIPrefixMatchesContractRoutesAndGeneratedClient
         - integration_test.go#TestRetentionInboxRollbackAndNoRecallViewAudit
         - integration_test.go#TestBEEntertainmentDisabledSelfOnlyCooldownAndNoViolation
+      QQ-12:
+        - audit_admission_test.go#TestUnknownStagePausesAdmissionSanctions
+      QQ-13:
+        - audit_admission_test.go#TestAdmissionUsesDeployedChannelAndOptionalConnect
+      QQ-14:
+        - koishi/runtime.test.mjs#TestLocalArchiveWhitelistAndDeduplication
+        - koishi/runtime.test.mjs#TestLocalArchiveRetentionCanBePausedAndResumed
+        - koishi/runtime.test.mjs#TestLocalArchiveCapacityCanBeRemoved
+        - koishi/runtime.test.mjs#TestLocalGroupEnrollmentAndAdministratorCommands
+      QQ-15:
+        - koishi/runtime.test.mjs#TestLocalAdvertisingAndChannelActions
+        - koishi/runtime.test.mjs#TestLocalAdvertisingSamplesAndReview
+      QQ-16:
+        - koishi/runtime.test.mjs#TestLocalAdmissionUsesListIdentityAndReconcilesMemberJoin
       BE-01:
         - integration_test.go#TestBEEntertainmentDisabledSelfOnlyCooldownAndNoViolation
       BE-02:
@@ -985,6 +1126,14 @@ modules:
         - service_test.go#TestSensitiveMaskAuditAndFailure
       IQ-08:
         - service_test.go#TestBotDefaultAndGroupDelivery
+        - service_test.go#TestBotGroupUsesCurrentAudience
+      IQ-09:
+        - service_test.go#TestBotGroupDeniesSensitiveFieldsAndOtherScopes
+      IQ-12:
+        - httpapi/request_test.go#TestPreviewAcceptsFullUnicodeBatchWithinBodyLimit
+      IQ-13:
+        - service_test.go#TestStructuredPurposeAndExternalTicket
+        - httpapi/request_test.go#TestQueryAndAuditRejectFreeFormPurposeWithoutStoringIt
   - id: open-platform
     repository: StuHelper/stuhelper-open-platform
     visibility: public
@@ -1011,16 +1160,19 @@ modules:
     scenario_tests:
       OP-01:
         - integration_test.go#TestApplicationApprovalAndPerScopeAuthorization
+        - admin_apps_test.go#TestApplicationReviewPolicyMatchesDecisionAndPreservesExactSeconds
       OP-11:
         - repair_test.go#TestQQTiersRequireIndependentApprovalConsentAndTrustedSource
         - projection_test.go#TestQQProjectionNeverLeaksNumberForStatus
       OP-02:
         - integration_test.go#TestApplicationApprovalAndPerScopeAuthorization
+        - consent_grants_test.go#TestConsentCannotRenewAGrantThatChangedAfterItWasDisplayed
       OP-03:
         - integration_test.go#TestSuspensionConsentBindingAndConcurrentQuota
         - integration_test.go#TestRevocationExpiryQuotaAndClosureFence
       OP-04:
         - integration_test.go#TestHTTPRejectsForgedOwnersAndUsesOAuthExchange
+        - token_protocol_test.go#TestBrowserOriginCannotUseOpenPlatformBusinessEndpoints
       OP-10:
         - repair_test.go#TestCodeReplayRevokesIssuedTokenAndProfileIdentifiersArePairwise
       RET-05:
@@ -1092,6 +1244,10 @@ modules:
         - integration_test.go#TestConcurrentDeliveryAggregationPreferencesAndCleanup
       NT-02:
         - integration_test.go#TestOwnershipPaginationReadAndTargetState
+        - read_order_test.go#TestBatchReadUsesClockAfterRecipientLock
+        - read_order_test.go#TestSingleReadChecksExpiryAfterRecipientLock
+        - read_order_test.go#TestNotificationMutationsReturnCommittedUnreadSummary
+        - read_order_test.go#TestReadClockSkewAndMigrationPreserveEarliestPossibleReadTime
       NT-03:
         - integration_test.go#TestConcurrentDeliveryAggregationPreferencesAndCleanup
       NT-04:
@@ -1118,6 +1274,9 @@ modules:
         - recipients_test.go#TestBatchInboxMigrationPreservesExistingData
       NT-11:
         - teacher_homepage_test.go#TestTeacherHomepageNotificationPagingUnreadAndBulkRead
+      NT-12:
+        - closure_maintenance_test.go#TestClosureMarkerExpiresFromDurableCompletion
+        - closure_maintenance_test.go#TestDelayedDeliveryAndAccountClosureShareRecipientLock
   - id: qq-binding
     repository: StuHelper/stuhelper-qq-binding
     visibility: private
@@ -1139,23 +1298,29 @@ modules:
       - qq-binding.manage
       - qq-binding.connect
       - qq-binding.onebot
-      - qq-binding.official
       - qq-binding.bot
     capability_requires:
       qq-binding.connect:
         - identity
       qq-binding.onebot:
         - identity
-      qq-binding.official:
-        - identity
       qq-binding.manage:
         - identity
     scenario_tests:
       QQB-01:
+        - binding_modes_test.go#TestQQNumberModesAndAdminOnlyUnlink
+        - binding_modes_test.go#TestQQOfficialBindingRetirementMigration
         - integration_test.go#TestIndependentBindingsCodesConflictAndClosure
         - integration_test.go#TestCodeRetentionAndReissue
+        - replay_and_rate_test.go#TestVerifyBotRejectsStaleReplayAfterUnlinkReleaseOrClosure
+        - conflict_test.go#TestBotConflictKeepsOriginalBindingAndHonorsClosure
+        - conflict_test.go#TestConflictRefEndToEndAdminLookupScopeAuditAndExpiry
+        - bot_challenge_locale_test.go#TestBotChallengeLanguageMigrationPreservesActiveCodesAndOAuth
+        - code_guide_test.go#TestCodeCopyTextBotTargetsBoundAtAndSelfQQMasking
+        - code_guide_test.go#TestOwnStatusFormatsLegacyShortQQAndPreservesAdminMask
       QQB-02:
         - connect_login_test.go#TestQQLoginConfirmCancelAndRepair
+        - connect_login_test.go#TestAdminReleaseClearsQQLoginAndEnablesRebinding
         - connect_login_test.go#TestQQLoginConflictRollsBackBindingAuditOutbox
         - connect_login_test.go#TestQQProviderPermissionAndCallbackErrors
         - confirmation_test.go#TestConfirmationReservesCodeAcrossStates
@@ -1164,17 +1329,30 @@ modules:
         - integration_test.go#TestOAuthHTTPConfirmCancelAndRemovedCallback
       QQB-03:
         - integration_test.go#TestHTTPServiceAuthenticationAndIsolation
+        - bot_admission_test.go#TestBotVerifyAdmissionDeniesWithoutChargingSharedQuota
+        - bot_admission_test.go#TestConcurrentBotVerifyChargesOneAttemptAndReplaysOutcome
+        - audit_repair_test.go#TestBotConfigurationRequiresDistinctCredentials
+        - koishi/plugin.test.mjs#rejects shared credentials across separate bot instances
       QQB-05:
+        - bot_reply_test.go#TestBotReplyHTTPPolicyAndCodeProjection
+        - bot_reply_test.go#TestBotReplyPolicyLocalesAndConfiguration
+        - bot_challenge_locale_test.go#TestBotChallengeLanguageSnapshotPreservesIdempotencyAndErrorPrivacy
         - koishi/plugin.test.mjs#accepts group-read only for the private systemd credential
-        - koishi/plugin.test.mjs#only direct codes from configured platforms are submitted with stable retry keys
-        - koishi/plugin.test.mjs#failure and rate responses do not reveal ownership and all locales carry warnings
-        - koishi/plugin.test.mjs#409 replies distinguish an occupied account slot from foreign ownership
+        - koishi/plugin.test.mjs#only direct OneBot codes are submitted with stable retry keys
+        - koishi/plugin.test.mjs#only whitelisted QQ groups report a scoped delivery address
+        - koishi/plugin.test.mjs#verification replies only with provider text and passes locale preference
+        - koishi/plugin.test.mjs#malformed and wrong-platform codes are ignored silently
+        - koishi/plugin.test.mjs#submission concurrency cap recovers without replying
+      QQB-06:
+        - resolver_test.go#TestGroupIdentityAuthorizationUnlinkAndOutbox
+        - resolver_test.go#TestManualNumberCannotActAsOneBotIdentity
 applications:
   - id: backend
     repository: StuHelper/stuhelper-backend
     visibility: private
     implementation: framework
     specifications:
+      - docs/spec/review-reading-access.md
       - docs/spec/academic-content.md
       - docs/spec/catalog-operations.md
       - docs/spec/content-management.md
@@ -1184,6 +1362,8 @@ applications:
       - docs/spec/open-platform.md
       - docs/spec/personal-center.md
       - docs/spec/student-verification.md
+      - docs/spec/media.md
+      - docs/spec/favorites.md
     optional:
       - catalog
       - reviews
@@ -1208,6 +1388,23 @@ applications:
       resources.read:
         - resources
     scenario_tests:
+      FAV-04:
+        - internal/resourceapp/favorites_test.go#TestResourceFavoritesRequireCurrentAdmissionAndKeepOnlyOwnTitle
+      MEDIA-08:
+        - internal/resourceapp/catalog_moderation_archive_test.go#TestPackageDownloadRevalidatesAuthorizationBeforeEntryAndClose
+      MEDIA-14:
+        - internal/mediaapp/integration_test.go#TestConfiguredMediaUsesSeparateIdentityDatabaseAndStorageLifecycle
+      TERMFLOOR-02:
+        - internal/academicapp/school_data_test.go#TestCourseReviewsAndDraftsRejectPreFloorTermsPostgres
+      REVIEWUX-02:
+        - internal/academicapp/school_data_test.go#TestComposerPublicCandidatesAndAuthorizedEnrollmentMarks
+      SV-BATCH-01:
+        - internal/verificationapp/buaa_acceptance_test.go#TestBUAAEntryUsesReplicaAndPreservesAdmission
+        - internal/catalogsource/source_test.go#TestReplicaDirectoryAndOwnEnrollmentDriveRealReviewEligibility
+      SV-SD-04:
+        - cmd/catalog-school/timetables_test.go#TestSchoolDataCalendarSeedAndAuthorizationPostgres
+      REVIEWUX-04:
+        - internal/academicapp/integration_test.go#TestMultiTeacherModerationThroughComposedHTTP
       SV-EMAIL-TRANSFER-01:
         - internal/verificationapp/legal_transfer_test.go#TestPublishedEmailTransferConsentAcrossModules
       SV-EMAIL-TRANSFER-02:
@@ -1218,6 +1415,14 @@ applications:
         - internal/resourceapp/integration_test.go#TestBlockedPublicationRetainsPrivateMediaAndRestoresOriginalBytes
       ACAD-41:
         - internal/academicapp/integration_test.go#TestSchoolPostPublicationAppendFlowsThroughRelayAndDecision
+      ACAD-48:
+        - internal/academicapp/moderation_public_ids_test.go#TestModerationHTTPUsesPublicReviewObjectIDs
+        - internal/auditapp/adapters_test.go#TestNineAuditProvidersSnapshotsAndPartialRecovery
+        - internal/informationqueryapp/combination_test.go#TestInformationBusinessProvidersSensitiveAuditAndScopeFacts
+        - internal/notificationapp/reviews_test.go#TestReviewReplyNotificationsDeliverRootAndNestedRepliesAndSuppressSelfReplies
+        - internal/openplatformapp/integration_test.go#TestOpenPlatformComposesCurrentContentAdmissionAndMinimalOwnedData
+        - internal/openplatformapp/public_reviews_test.go#TestPublicReviewsExcludesWithdrawnDisclosureEntriesEvenForAuthor
+        - internal/searchapp/search_resilience_test.go#TestSearchHTTPDistinguishesSessionOutage503From401AndBatchesDiscovery
       OP-05:
         - internal/openplatformapp/integration_test.go#TestOpenPlatformComposesCurrentContentAdmissionAndMinimalOwnedData
       PC-07:
@@ -1282,6 +1487,7 @@ applications:
       resources.read:
         - resources
     specifications:
+      - docs/spec/review-reading-access.md
       - docs/spec/content-management.md
       - docs/spec/discovery-and-statistics.md
       - docs/spec/sso-compatibility.md
@@ -1294,12 +1500,29 @@ applications:
       - docs/spec/personal-center.md
       - docs/spec/student-verification.md
       - docs/spec/wallet-and-points.md
+      - docs/spec/favorites.md
+      - docs/spec/open-platform.md
       - docs/spec/action-eligibility.md
       - docs/spec/my-courses.md
       - docs/spec/catalog-operations.md
       - docs/spec/academic-content.md
       - docs/spec/notifications.md
+      - docs/spec/legal-documents.md
     scenario_tests:
+      I18N-09:
+        - tests/e2e/locale-switch.spec.mjs#switching language on a page opened with ?lang= keeps the new language and anchor after reload
+        - tests/e2e/locale-switch.spec.mjs#a slower catalogue cannot replace the latest language or direction
+      REVREAD-06:
+        - tests/e2e/review-reading-access.spec.mjs#a temporary reading restriction offers an appeal and community reading returns after expiry
+        - tests/e2e/review-reading-access.spec.mjs#a script-client rejection shows the browser guidance without offering an account appeal
+      VERIFICATION-UX-01:
+        - tests/e2e/verification-ux.spec.mjs#finished applications and requests are folded into the history, open ones stay in view
+      VERIFICATION-UX-04:
+        - tests/e2e/verification-ux.spec.mjs#school data authorization is granted by term, and stopping rechecks keeps the authorized terms
+      VERIFICATION-UX-05:
+        - tests/e2e/verification-ux.spec.mjs#an earlier school data authorization keeps its past terms only after consenting to the term rules
+      ACAD-SD-03:
+        - tests/e2e/academic.spec.mjs#the review editor names the authorized term, also after rechecks have stopped
       CM-10:
         - src/features/account/lifecycle-actions.test.ts#keeps evidence after a refusal and appends it to the selected pending appeal
         - tests/e2e/my-reviews-discussion.spec.mjs#a pending appeal receipt appends evidence to its original request after a lost response
@@ -1371,22 +1594,32 @@ applications:
       resources.read:
         - resources
     specifications:
+      - docs/spec/review-reading-access.md
       - docs/spec/sso-compatibility.md
       - docs/spec/internationalization.md
       - docs/spec/module-lifecycle.md
       - docs/spec/admin-operations.md
       - docs/spec/content-management.md
+      - docs/spec/academic-content.md
+      - docs/spec/legal-documents.md
       - docs/spec/storage-placement.md
       - docs/spec/storage-contribution.md
       - docs/spec/resource-sharing.md
       - docs/spec/wallet-and-points.md
       - docs/spec/action-eligibility.md
       - docs/spec/my-courses.md
+      - docs/spec/qq-binding.md
       - docs/spec/qq-group-services.md
       - docs/spec/personal-center.md
       - docs/spec/information-query.md
       - docs/spec/module-protocol.md
+      - docs/spec/open-platform.md
     scenario_tests:
+      REVREAD-06:
+        - tests/e2e/reading-cases.spec.mjs#confirms permanent restriction and reuses the original key after uncertainty
+        - tests/e2e/reading-cases.spec.mjs#clears private details when case access is revoked
+      REVIEWUX-04:
+        - tests/e2e/moderation.spec.mjs#moderation previews and applies multiple teachers from the review term
       CM-01:
         - tests/e2e/moderation.spec.mjs#a moderator rejects the selected follow-up without deciding its sibling or the original review
       ST-11:
@@ -1413,10 +1646,33 @@ operations:
       - docs/spec/ci-runners.md
       - docs/spec/admin-operations.md
       - docs/spec/sso-compatibility.md
+      - docs/spec/student-verification.md
     scenario_tests:
       CI-16:
         - scripts/deployment.test.mjs#remote verification reads pinned manifests without pulling or pushing images
-        - scripts/workflow-hygiene.test.mjs#Registry verification and deployment use GHCR package read permission
+        - scripts/workflow-hygiene.test.mjs#Only offline GHCR verification remains in the Compose workflow
+      SV-SD-06:
+        - services/stuhelper-common/test_slot_deploy.py#SlotDeployTests.test_missing_school_term_blocks_switch_before_stopping_backend
+        - services/ops-healthcheck/test_healthcheck.py#HealthcheckAndAlertTests.test_school_term_calendar_reports_dependency_failure
+      SCHOOL-SYNC-01:
+        - services/school-sync/test_observed_executor.py#ObservedTests.test_approved_new_source_completes_once_and_preserves_old_failure
+        - services/school-sync/test_observed_executor.py#ObservedTests.test_fixed_phase_windows_begin_at_shanghai_midnight
+      SCHOOL-SYNC-02:
+        - services/school-sync/test_observed_executor.py#ObservedTests.test_failed_group_recovery_keeps_all_fixed_slots
+      SCHOOL-SYNC-04:
+        - services/ops-healthcheck/test_healthcheck.py#HealthcheckAndAlertTests.test_old_published_batch_does_not_degrade_health_but_pause_does
+        - services/ops-healthcheck/test_healthcheck.py#HealthcheckAndAlertTests.test_observed_cleanup_overdue_is_detected
+      SCHOOL-SYNC-03:
+        - services/school-sync/test_observed_executor.py#ObservedTests.test_only_one_group_can_start_and_parallel_operation_is_rejected
+        - services/school-sync/test_observed_executor.py#ObservedTests.test_paused_status_is_read_only_and_scheduled_and_manual_runs_never_read
+      SCHOOL-SYNC-05:
+        - services/stuhelper-common/test_school_sync_accounts.py#SchoolSyncAccountTests.test_staged_deployment_rejects_each_stale_controller_account
+        - services/stuhelper-common/test_school_sync_accounts.py#SchoolSyncAccountTests.test_staged_deployment_rejects_stale_unit_user_and_groups
+        - services/stuhelper-common/test_school_sync_accounts.py#SchoolSyncAccountTests.test_installed_check_uses_effective_systemd_identity
+        - services/stuhelper-common/test_slot_deploy.py#SlotDeployTests.test_missing_school_sync_account_blocks_deploy_before_backend_stop
+        - services/ops-healthcheck/test_healthcheck.py#HealthcheckAndAlertTests.test_missing_school_sync_account_fails_healthcheck_and_alerts_with_code
+      SCHOOL-SYNC-06:
+        - services/school-sync/test_observed_executor.py#ObservedTests.test_source_failure_and_interrupted_attempt_never_retry
 shared_specifications:
   - docs/spec/terminology.md
   - docs/spec/native-clients.md

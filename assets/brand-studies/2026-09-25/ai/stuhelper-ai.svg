@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="ai-title ai-desc"><title id="ai-title">StuHelper AI</title><desc id="ai-desc">StuHelper paper plane with an enlarged, detailed ChatGPT + Claude insignia. Only the paper plane has gradient folds; all other artwork is flat. Transparent background.</desc><g transform="translate(-85.333333 -85.333333) scale(1.333333333)"><defs>
+    <linearGradient id="ai-wing-blue" gradientUnits="userSpaceOnUse" x1="120" y1="229" x2="335" y2="145">
+      <stop stop-color="#0088e4" />
+      <stop offset=".2" stop-color="#1698e9" />
+      <stop offset=".5" stop-color="#41a9f1" />
+      <stop offset=".85" stop-color="#6bbbf5" />
+      <stop offset="1" stop-color="#75bcf5" />
+    </linearGradient>
+    <linearGradient id="ai-fold-blue" gradientUnits="userSpaceOnUse" x1="195" y1="295" x2="350" y2="148">
+      <stop stop-color="#1782d8" />
+      <stop offset=".4" stop-color="#0062c4" />
+      <stop offset=".75" stop-color="#0050b8" />
+      <stop offset="1" stop-color="#024696" />
+    </linearGradient>
+    <linearGradient id="ai-wing-violet" gradientUnits="userSpaceOnUse" x1="355" y1="161" x2="296" y2="300">
+      <stop stop-color="#89B7FB" />
+      <stop offset=".35" stop-color="#9DADFC" />
+      <stop offset=".6" stop-color="#AB92F4" />
+      <stop offset=".8" stop-color="#9670E9" />
+      <stop offset="1" stop-color="#7954DE" />
+    </linearGradient>
+    <linearGradient id="ai-tail-violet" gradientUnits="userSpaceOnUse" x1="241" y1="279" x2="218" y2="337">
+      <stop stop-color="#372078" />
+      <stop offset=".5" stop-color="#4A2A9A" />
+      <stop offset="1" stop-color="#6543BF" />
+    </linearGradient>
+    <linearGradient id="ai-plane-outline" gradientUnits="userSpaceOnUse" x1="185" y1="304" x2="383" y2="124">
+      <stop stop-color="#005d96" />
+      <stop offset="1" stop-color="#5d97ca" />
+    </linearGradient>
+
+    <mask id="ai-plane-cutouts" maskUnits="userSpaceOnUse" x="110" y="120" width="280" height="224" style="mask-type:luminance">
+      <rect x="110" y="120" width="280" height="224" fill="#fff" />
+      <g fill="#000">
+        <path id="ai-diagonal-cutout" d="M 382 124 C 351 158 311 192 256 240 C 231 259 214 282 200 305 L 207 326 L 213 340 C 222 307 239 280 268 249 C 302 212 346 158 382 124 Z" />
+        <path id="ai-curved-cutout" d="M 166 215 C 222 217 281 240 316 308 L 322 324 L 289 324 L 289 309 C 271 279 228 227 166 215 Z" />
+      </g>
+    </mask>
+  <mask id="ai-detail-clearance" maskUnits="userSpaceOnUse" x="80" y="100" width="360" height="340" style="mask-type:luminance"><rect x="80" y="100" width="360" height="340" fill="#fff" /><rect x="223" y="266" width="218" height="178" rx="9" fill="#000" /></mask></defs>
+  <g id="ai-orbit" mask="url(#ai-detail-clearance)">
+    <path id="ai-orbital-ribbon" fill="#7954DE" stroke-linejoin="round" d="M 333.8 253.2 C 354 251.6 368.9 256.2 375.1 265.4 C 389.6 287.8 355.5 327.8 305.3 355.8 C 252.4 385.3 182.2 395.1 143.1 381.7 C 120.7 374 114.7 359.4 135.4 338.4 C 126.6 355.9 124.7 367.1 149.2 375.2 C 120.1 355.4 145.9 323.5 191 296 C 155.8 323.6 135.4 349.3 145.7 366.5 C 162.8 395 252.5 373.3 305.7 351 C 349 329.1 384.8 290.9 372.1 267.9 C 367 258.3 351.7 255.9 333 257 Z" />
+  </g>
+  <g id="ai-shared-paper-plane"><g id="ai-paper-plane" mask="url(#ai-plane-cutouts)" stroke-linejoin="round">
+    <path id="ai-tail" fill="url(#ai-tail-violet)" stroke="#49329B" stroke-width=".8" d="M 239 275 L 289 309 L 264.5 294.8 L 217.2 337.1 Q 211.3 342 214 333.1 Z" stroke-opacity=".3" />
+    <path id="ai-left-wing" fill="url(#ai-wing-blue)" stroke="url(#ai-plane-outline)" stroke-width=".8" d="M 382 124 L 116.8 225.1 Q 110.2 227.9 116.8 232 L 178.4 257 Q 180.5 258 181.2 260 L 382 124 Z" />
+    <path id="ai-blue-fold" fill="url(#ai-fold-blue)" stroke="url(#ai-plane-outline)" stroke-width=".8" d="M 382 124 L 181.2 260 L 200.5 305 L 256 251 Z" />
+    <path id="ai-fold-highlight" fill="#81cdf4" fill-opacity=".75" d="M 382 124 L 181.2 260 L 180 257.4 Z" />
+    <path id="ai-right-wing" fill="url(#ai-wing-violet)" stroke="#49329B" stroke-width=".8" d="M 382 124 L 315.8 308.5 L 289 309 L 239 275 Z" stroke-opacity=".3" />
+    <path id="ai-tail-fold-highlight" fill="none" stroke="#B29BFF" stroke-width=".9" stroke-opacity=".5" d="M 239 276.2 L 288 308.7" />
+  </g>
+</g><g id="ai-flat-service-symbol" color="#7954DE" transform="translate(220 244) scale(2.2)"><g fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><g transform="translate(7 13) scale(2.92)"><path fill="#111111" stroke="none" d="M21.55 10.004a5.416 5.416 0 00-.478-4.501c-1.217-2.09-3.662-3.166-6.05-2.66A5.59 5.59 0 0010.831 1C8.39.995 6.224 2.546 5.473 4.838A5.553 5.553 0 001.76 7.496a5.487 5.487 0 00.691 6.5 5.416 5.416 0 00.477 4.502c1.217 2.09 3.662 3.165 6.05 2.66A5.586 5.586 0 0013.168 23c2.443.006 4.61-1.546 5.361-3.84a5.553 5.553 0 003.715-2.66 5.488 5.488 0 00-.693-6.497v.001zm-8.381 11.558a4.199 4.199 0 01-2.675-.954c.034-.018.093-.05.132-.074l4.44-2.53a.71.71 0 00.364-.623v-6.176l1.877 1.069c.02.01.033.029.036.05v5.115c-.003 2.274-1.87 4.118-4.174 4.123zM4.192 17.78a4.059 4.059 0 01-.498-2.763c.032.02.09.055.131.078l4.44 2.53c.225.13.504.13.73 0l5.42-3.088v2.138a.068.068 0 01-.027.057L9.9 19.288c-1.999 1.136-4.552.46-5.707-1.51h-.001zM3.023 8.216A4.15 4.15 0 015.198 6.41l-.002.151v5.06a.711.711 0 00.364.624l5.42 3.087-1.876 1.07a.067.067 0 01-.063.005l-4.489-2.559c-1.995-1.14-2.679-3.658-1.53-5.63h.001zm15.417 3.54l-5.42-3.088L14.896 7.6a.067.067 0 01.063-.006l4.489 2.557c1.998 1.14 2.683 3.662 1.529 5.633a4.163 4.163 0 01-2.174 1.807V12.38a.71.71 0 00-.363-.623zm1.867-2.773a6.04 6.04 0 00-.132-.078l-4.44-2.53a.731.731 0 00-.729 0l-5.42 3.088V7.325a.068.068 0 01.027-.057L14.1 4.713c2-1.137 4.555-.46 5.707 1.513.487.833.664 1.809.499 2.757h.001zm-11.741 3.81l-1.877-1.068a.065.065 0 01-.036-.051V6.559c.001-2.277 1.873-4.122 4.181-4.12.976 0 1.92.338 2.671.954-.034.018-.092.05-.131.073l-4.44 2.53a.71.71 0 00-.365.623l-.003 6.173v.002zm1.02-2.168L12 9.25l2.414 1.375v2.75L12 14.75l-2.415-1.375v-2.75z"/></g><g transform="translate(47 39) scale(2.1)"><path fill="#D97757" stroke="none" d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z"/></g></g></g></g></svg>

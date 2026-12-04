@@ -1,14 +1,14 @@
 ---
 type: index
 status: Accepted
-updated: 2026-11-21
+updated: 2026-12-03
 ---
 
 # StuHelper 文档
 
 StuHelper 采用独立的官方 Casdoor SSO，以及按业务模块划分的多仓库。查看[业务范围](design/business-scope.md)了解校园业务、身份和账务规则。当前客户端包括 Web 和 stuhelper-admin。
 
-当前生产版本为 [StuHelper v0.1.31](https://github.com/StuHelper/stuhelper/releases/tag/v0.1.31)。各模块的实现、隔离验收和待验证事项见[开发工作](development/README.md)。生产部署记录和真实账号验收由私有 Ops 仓库维护。
+公开源码组合见[发行记录](https://github.com/StuHelper/stuhelper/releases)，生产运行状态与真实账号验收见[私有 Ops 生产基线](https://github.com/StuHelper/stuhelper-ops/blob/develop/docs/development/production-baseline.md)。各模块的实现、隔离验收和待验证事项见[开发工作](development/README.md)。
 
 本项目按 [project-docs-starter](https://github.com/lihaotong0712/project-docs-starter/tree/1c4c6bb1bd401b803ea986b404932926cfc95eb0) 的五类文档架构组织资料。写作规则见[文档维护约定](authoring.md)。
 

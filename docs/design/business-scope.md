@@ -1,7 +1,7 @@
 ---
 type: design
 status: Accepted
-updated: 2026-11-21
+updated: 2026-12-03
 ---
 
 # 项目定位与业务范围
@@ -48,7 +48,7 @@ StuHelper 提供校园信息查询、课程评价、学习资料共享与学生�
 
 ## 品牌、延期范围与非目标
 
-产品使用 StuHelper 名称和纸飞机品牌资产。各客户端使用已核对的品牌源文件及导出物。
+产品使用 StuHelper 名称和纸飞机品牌资产。各客户端使用已核对的品牌源文件及导出物，规范见[品牌与 Logo 设计规范](brand-logo-system.md)。
 
 贡献榜、存储贡献奖励、社交模块和原生客户端延期。参见[存储贡献规格](../spec/storage-contribution.md)、[社交说明](../spec/social-content.md)和[原生多端设计](native-clients.md)。
 

@@ -1,7 +1,7 @@
 ---
 type: spec
 status: Accepted
-updated: 2026-11-22
+updated: 2026-12-04
 ---
 
 # 功能与模块规格
@@ -11,6 +11,7 @@ updated: 2026-11-22
 | [模块生命周期](module-lifecycle.md) | 依赖、启停、扩展、能力协商与数据保留 |
 | [动作资格配置](action-eligibility.md) | 全站默认、范围覆盖、可调整条件与既有权益 |
 | [课程、教师与评价](academic-content.md) | 课程、开课、教师、评价、资料和社交引用 |
+| [社区评价读取限制](review-reading-access.md) | 账号读取额度、自动化请求、禁读和申诉 |
 | [学生认证的公共对接说明](student-verification.md) | 公共认证入口与私有规格位置 |
 | [资料共享与访问权益](resource-sharing.md) | 原创/转载、长期授权、下架申请、逐用户与群体授权 |
 | [账户与交易的公共对接说明](wallet-and-points.md) | 两套账户、获取奖励、购买权益与退款的业务关系 |
@@ -30,7 +31,7 @@ updated: 2026-11-22
 | [机器人娱乐功能](bot-entertainment.md) | 骰子、自助禁言及管理配置 |
 | [社交与内容治理](social-content.md) | 动态、互动、匿名、举报、审核和通知 |
 | [SSO 接入与应用会话](sso-compatibility.md) | 身份绑定、会话授权与消费者验收 |
-| [法律文件与版本](legal-documents.md) | 草稿、变量、不可变发布版本、公开查询与同意引用 |
+| [站点文档与版本](legal-documents.md) | 法律与帮助文档、多语言草稿、不可变发布版本和课程评价 FAQ 确认 |
 | [原生客户端行为](native-clients.md) | 技术路线、共享边界、登录和平台限制 |
 | [CI 触发、runner 与缓存](ci-runners.md) | push/PR、必需检查、runner 分配、依赖缓存与制品保留 |
 | [数据保留与删除](data-retention.md) | 数据分类、保存期限、删除与恢复 |
@@ -38,6 +39,6 @@ updated: 2026-11-22
 | [文件与媒体模块](media.md) | 上传、文件引用、交付与存储状态 |
 | [模块通信与一致性](module-protocol.md) | 事件、幂等、补偿、签名 URL 与数据库边界 |
 | [统一业务术语](terminology.md) | 统一业务概念、英文名称与接口标识 |
-| [QQ 三项独立绑定](qq-binding.md) | QQ 互联、OneBot 和官方机器人各自的绑定与解绑 |
+| [QQ 绑定](qq-binding.md) | QQ 互联、QQ 号码绑定方式与后台解绑 |
 
 新增主题使用[分类模板](TEMPLATE.md)，并同步维护[文档导航](../README.md)。

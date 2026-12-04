@@ -2,12 +2,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { gitEnvironment } from './git-environment.mjs';
 
 const modules = ['platform', 'web', 'admin', 'catalog', 'reviews', 'moderation', 'storage', 'media', 'resources'];
 const versionTag = /^v(?:\d+\.\d+\.\d+|\d{4}\.\d{2}\.\d{2}\.\d+)$/;
 // actions/checkout fetches the PR merge commit and its parents at depth two.
 export function pullRequestLockChanged(cwd) {
-  return execFileSync('git', ['diff', '--name-only', 'HEAD^1', 'HEAD', '--', 'workspace.lock.json'], { cwd, encoding: 'utf8' }).trim() !== '';
+  return execFileSync('git', ['diff', '--name-only', 'HEAD^1', 'HEAD', '--', 'workspace.lock.json'], {
+    cwd, env: gitEnvironment(), encoding: 'utf8',
+  }).trim() !== '';
 }
 function useLock(env, snapshot) {
   if (env.GITHUB_EVENT_NAME === 'pull_request') return env.LOCK_CHANGED === 'true' || env.GITHUB_BASE_REF === 'main';

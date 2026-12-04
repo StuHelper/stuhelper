@@ -76,12 +76,14 @@ nav:
       - 文件保护与受控阅读: design/file-protection-and-delivery.md
       - 独立 SSO: design/independent-sso.md
       - 原生多端: design/native-clients.md
+      - 品牌与 Logo: design/brand-logo-system.md
       - 写作模板: design/TEMPLATE.md
   - 规格:
       - 规格导航: spec/README.md
       - 模块生命周期: spec/module-lifecycle.md
       - 动作资格配置: spec/action-eligibility.md
       - 课程与评价: spec/academic-content.md
+      - 社区评价读取限制: spec/review-reading-access.md
       - 学生认证公共接口: spec/student-verification.md
       - 资料与访问权益: spec/resource-sharing.md
       - 法律文件与版本: spec/legal-documents.md

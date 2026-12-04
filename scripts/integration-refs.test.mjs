@@ -6,6 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { integrationRefs, lockedCandidateSummary, pullRequestLockChanged } from './integration-refs.mjs';
+import { gitEnvironment } from './git-environment.mjs';
 
 const names = ['platform', 'web', 'admin', 'catalog', 'reviews', 'moderation', 'storage', 'media', 'resources', 'backend'];
 const current = {
@@ -73,7 +74,9 @@ test('a shallow PR merge compares the lock to the integrated base', t => {
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
   const repo = path.join(temp, 'source');
   fs.mkdirSync(repo);
-  const git = (...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@localhost', ...args], { cwd: repo, stdio: 'pipe' });
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@localhost', ...args], {
+    cwd: repo, env: gitEnvironment(), stdio: 'pipe',
+  });
   git('init', '-b', 'develop');
   git('commit', '--allow-empty', '-m', 'original base');
   git('switch', '-c', 'feature');

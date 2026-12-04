@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const admin = process.env.ADMIN_PATH || path.join(root, 'workspace/admin');
 const base = 'http://127.0.0.1:18793';
+const reviewId = 'ReVi00000001';
 const messages = info => JSON.parse(fs.readFileSync(path.join(admin, `apps/web-antd/src/locales/langs/${info.project.metadata.locale}/page.json`), 'utf8'));
 const number = (info, value) => new Intl.NumberFormat(info.project.metadata.locale).format(value);
 const fill = (text, values) => Object.entries(values).reduce((out, [key, value]) => out.replace(`{${key}}`, value), text);
@@ -13,8 +14,8 @@ const object = (id, kind, name, extra = {}) => ({ id, kind, name, school_id: 'sc
 const school = object('school', 'school', 'Test University');
 const course = object('course', 'course', 'Test Course');
 const input = { kind: 'course', target_id: 'course', term_id: 'fall', title: 'Pending review', body: 'Original text for moderation.', ratings: [3, 3, 3, 3, 3], signed: false };
-const entry = { id: 'review', root_id: 'review', school_id: 'school', input, author_handle: 'discussion-local-handle', anonymous: true, state: 'pending', revision: 1, created_at: '2026-10-27T00:00:00Z', published_at: null };
-const originalTask = { id: 'task', school_id: 'school', submission: { object_id: 'review', kind: 'review', reason: 'content_review', evidence: [] }, object_revision: 1, revision: 1, state: 'waiting', created_at: '2026-10-27T00:00:00Z', updated_at: '2026-10-27T00:00:00Z' };
+const entry = { id: reviewId, root_id: reviewId, school_id: 'school', input, author_handle: 'discussion-local-handle', anonymous: true, state: 'pending', revision: 1, created_at: '2026-10-27T00:00:00Z', published_at: null };
+const originalTask = { id: 'task', school_id: 'school', content_kind: 'course', submission: { object_id: reviewId, kind: 'review', reason: 'content_review', evidence: [] }, object_revision: 1, revision: 1, state: 'waiting', created_at: '2026-10-27T00:00:00Z', updated_at: '2026-10-27T00:00:00Z' };
 const fulfill = (route, value, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(value) });
 
 async function fixture(page) {
@@ -27,9 +28,19 @@ async function fixture(page) {
     if (p === '/api/v1/catalog/objects' || p === '/api/v1/catalog/admin/objects') return fulfill(route, { items: u.searchParams.get('kind') === 'school' ? [school] : u.searchParams.get('kind') === 'course' ? [course] : [], next: '' });
     if (p === '/api/v1/catalog/admin/objects/course/summary') return fulfill(route, { object: course, school, department: null, categories: [], natures: [], courses: [], teachers: [], course_count: 1, teacher_count: 0, offering_count: 0 });
     if (p === '/api/v1/reviews/admin/entries') return fulfill(route, { items: [entry], next: '' });
-    if (p === '/api/v1/reviews/admin/entries/review') return fulfill(route, entry);
-    if (p === '/api/v1/reviews/admin/entries/review/history') return fulfill(route, []);
+    if (p === `/api/v1/reviews/admin/entries/${reviewId}`) return fulfill(route, entry);
+    if (p === `/api/v1/reviews/admin/entries/${reviewId}/history`) return fulfill(route, []);
     if (p === '/api/v1/moderation/tasks') return fulfill(route, [originalTask]);
+    if (p === '/api/v1/moderation/tasks/page') return fulfill(route, { items: [originalTask], next_cursor: '' });
+    if (p === '/api/v1/moderation/tasks/summary') return fulfill(route, {
+      school_id: school.id,
+      waiting: 1,
+      decided: 0,
+      failed: 0,
+      by_content_kind: { course: 1, mentor: 0, reply: 0, resource: 0 },
+      by_request_kind: { review: 1, report: 0, edit_request: 0, delete_request: 0, appeal: 0 },
+      by_category: {},
+    });
     if (p === '/api/v1/moderation/tasks/task') return fulfill(route, originalTask);
     return fulfill(route, { code: 'not_found' }, 404);
   });
@@ -93,7 +104,7 @@ test('moderator reads original and distinguishes queued decision from applied re
   await panel.getByLabel(m.reason, { exact: true }).fill('Verified author request.');
   await panel.getByRole('button', { name: m.applyDecision, exact: true }).click();
   await expect(panel.getByText(m.decisionQueued, { exact: true })).toBeVisible();
-  expect(decision).toMatchObject({ revision: 1, decision: { action: 'identity', author_handle: entry.author_handle, signed: true, revision: 1, object_id: 'review' } });
+  expect(decision).toMatchObject({ revision: 1, decision: { action: 'identity', author_handle: entry.author_handle, signed: true, revision: 1, object_id: reviewId } });
   expect(decision.decision).not.toHaveProperty('subject');
   await expect(panel.getByText(m.decisionApplied, { exact: true })).toBeVisible({ timeout: 10000 });
 });
@@ -101,7 +112,7 @@ test('moderator reads original and distinguishes queued decision from applied re
 test('revoked moderator permission removes previously read originals', async ({ page }, info) => {
   const a = messages(info);
   let allowed = true;
-  await page.route(url => url.pathname === '/api/v1/reviews/admin/entries/review', route => allowed ? fulfill(route, entry) : fulfill(route, { code: 'forbidden' }, 403));
+  await page.route(url => url.pathname === `/api/v1/reviews/admin/entries/${reviewId}`, route => allowed ? fulfill(route, entry) : fulfill(route, { code: 'forbidden' }, 403));
   await page.goto(`${base}/moderation/queue?lang=${info.project.metadata.locale}`);
   await openTask(page, a);
   allowed = false;
@@ -240,8 +251,11 @@ test('presentation settings persist the full language set and current revision',
 
 test('moderator attribution correction carries the authoritative evidence revision', async ({ page }, info) => {
   const a = messages(info), m = a.moderation;
-  let decision;
-  await page.route('**/api/v1/reviews/admin/entries/review/attribution*', route => fulfill(route, { revision: 1, evidence_revision: 'source-v2', teacher_ids: ['teacher-a'], previous_teacher_ids: ['teacher-b'] }));
+  let preview, decision;
+  await page.route(`**/api/v1/reviews/admin/entries/${reviewId}/attribution*`, route => {
+    preview = route.request().postDataJSON();
+    return fulfill(route, { revision: 1, evidence_revision: 'source-v2', teacher_ids: ['teacher-a'], previous_teacher_ids: ['teacher-b'] });
+  });
   await page.route(/\/api\/v1\/catalog\/(?:admin\/)?objects\?/, route => {
     const kind = new URL(route.request().url()).searchParams.get('kind');
     return fulfill(route, { items: kind === 'school' ? [school] : kind === 'teacher' ? [object('teacher-a', 'teacher', 'Teacher A')] : [], next: '' });
@@ -258,9 +272,10 @@ test('moderator attribution correction carries the authoritative evidence revisi
   await expect(panel.getByRole('button', { name: m.applyDecision, exact: true })).toBeDisabled();
   await panel.getByRole('button', { name: m.previewAttribution, exact: true }).click();
   await expect(panel.getByText(fill(m.attributionResult, { teachers: 'Teacher A' }), { exact: true })).toBeVisible();
+  expect(preview).toEqual({ teacher_ids: [] });
   await panel.getByRole('button', { name: m.applyDecision, exact: true }).click();
   await expect(panel.getByText(m.decisionQueued, { exact: true })).toBeVisible();
-  expect(decision.decision).toMatchObject({ action: 'reassign', evidence_revision: 'source-v2', teacher_id: '' });
+  expect(decision.decision).toMatchObject({ action: 'reassign', evidence_revision: 'source-v2', teacher_ids: [] });
 });
 
 test('batch workflow shows preview and per-item delivery state', async ({ page }, info) => {
@@ -281,7 +296,7 @@ test('batch workflow shows preview and per-item delivery state', async ({ page }
   await panel.getByRole('button', { name: m.applyBatch, exact: true }).click();
   await expect(panel.getByText(m.batchState.decided, { exact: true })).toBeVisible();
   expect(submitted.preview_token).toBe('batch-token');
-  expect(submitted.items).toEqual([{ id: 'task', revision: 1, decision: { id: '', object_id: 'review', revision: 1, action: 'delete', reason: 'Batch moderation reason.' } }]);
+  expect(submitted.items).toEqual([{ id: 'task', revision: 1, decision: { id: '', object_id: reviewId, revision: 1, action: 'delete', reason: 'Batch moderation reason.' } }]);
 });
 
 test('moderator navigates drawer controls with keyboard and closes via Escape', async ({ page }, info) => {

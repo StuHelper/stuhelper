@@ -210,8 +210,14 @@ tasks:
     desc: Show each repository's branch and working tree
     cmd: git status --short --branch
   fetch:
-    desc: Fetch remote refs without switching branches or changing files
-    cmd: git fetch origin --tags
+    desc: Fetch and prune remote refs without switching branches or changing files
+    cmd: git fetch origin --prune --tags
+  ff:
+    desc: Fast-forward clean develop checkouts to origin/develop
+    cmd: git merge --ff-only origin/develop
+  prune:
+    desc: Prune stale git worktree administrative records
+    cmd: git worktree prune
   setup:
     desc: Install each code repository's locked tools
     cmd: make setup

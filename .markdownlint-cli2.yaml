@@ -5,6 +5,9 @@ ignores:
   # Independently maintained repositories checked through their own workflows.
   - 'workspace/**'
   - '.tools/**'
+  - '.claude/**'
+  - '.codex/**'
+  - '.playwright-mcp/**'
   - '**/.git/**'
   - '**/node_modules/**'
   - '**/.venv/**'
