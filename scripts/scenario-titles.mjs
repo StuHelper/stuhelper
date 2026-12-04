@@ -28,10 +28,19 @@ print(json.dumps([cls.name + '.' + method.name for cls in classes for method in 
     return titles;
   }
   const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest);
+  const names = new Set(testNames);
+  for (const statement of tree.statements) {
+    if (!ts.isImportDeclaration(statement) || statement.importClause?.isTypeOnly) continue;
+    const imports = statement.importClause?.namedBindings;
+    if (!imports || !ts.isNamedImports(imports)) continue;
+    for (const { name, propertyName, isTypeOnly } of imports.elements) {
+      if (!isTypeOnly && propertyName && testNames.has(propertyName.text)) names.add(name.text);
+    }
+  }
   function visit(node) {
     if (ts.isCallExpression(node) && node.arguments.length >= 2) {
       const callee = testCallee(node.expression);
-      if (ts.isIdentifier(callee) && testNames.has(callee.text)) {
+      if (ts.isIdentifier(callee) && names.has(callee.text)) {
         const title = node.arguments[0];
         if (ts.isStringLiteralLike(title)) titles.add(title.text);
         if (ts.isTemplateExpression(title) && title.templateSpans.length === 1) {

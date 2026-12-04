@@ -65,6 +65,23 @@ test('table-driven tests resolve their declared title without evaluating the tab
   }
 });
 
+test('scenario references recognize imported test aliases', t => {
+  const dir = fixture(t);
+  fs.writeFileSync(path.join(dir, 'case.spec.ts'), [
+    "import { test as guestTest, helper as other } from '../session-fixture.mjs'",
+    "import type { test as typeOnly } from '../session-fixture.mjs'",
+    "guestTest('expired session result', () => {})",
+    "other('helper call', () => {})",
+    "typeOnly('type-only import', () => {})",
+  ].join('\n'));
+  const check = title => verifyScenarios(dir, {specifications:['spec.md'],
+    scenario_tests:{'MOD-01':['case.spec.ts#' + title]}}, dir);
+  check('expired session result');
+  for (const missing of ['helper call', 'type-only import']) {
+    assert.throws(() => check(missing), /Missing scenario test/);
+  }
+});
+
 test('central references remain checked when the client also has its own scenarios', t => {
   const dir = fixture(t);
   fs.writeFileSync(path.join(dir, 'case.test.ts'), "it('active', () => {})");
