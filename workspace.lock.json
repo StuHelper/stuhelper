@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "release": "v0.1.37",
+  "release": "v0.1.38",
   "projects": {
     "platform": {
       "repository": "https://github.com/StuHelper/stuhelper-platform.git",
@@ -10,8 +10,8 @@
     },
     "web": {
       "repository": "https://github.com/StuHelper/stuhelper-web.git",
-      "tag": "v0.1.58",
-      "revision": "5ceea4f018c37c843b5a07617f896adf7279105d",
+      "tag": "v0.1.59",
+      "revision": "20b7e79eee09226b53aa817fc8262c72027c0a70",
       "dirty": false
     },
     "admin": {
@@ -52,14 +52,14 @@
     },
     "backend": {
       "repository": "https://github.com/StuHelper/stuhelper-backend.git",
-      "tag": "v0.1.89",
-      "revision": "626b9cc761acaf943a2f909880f7b7a908ce6c90",
+      "tag": "v0.1.90",
+      "revision": "71650327b64460d4e1208f842d44e6d0b1bc8f1b",
       "dirty": false
     },
     "catalog": {
       "repository": "https://github.com/StuHelper/stuhelper-catalog.git",
-      "tag": "v0.1.39",
-      "revision": "2dbf0aea15686a37eeb02c898fe0ef0438263958",
+      "tag": "v0.1.40",
+      "revision": "aa27d17300bb944b060b8800f79e58bb4fb0f407",
       "dirty": false
     },
     "open-platform": {
@@ -88,8 +88,8 @@
     },
     "resources": {
       "repository": "https://github.com/StuHelper/stuhelper-resources.git",
-      "tag": "v0.1.7",
-      "revision": "73d8723fc803a0469a7f3add1bbfe337f3c63e75",
+      "tag": "v0.1.8",
+      "revision": "75de540c557f02f7b2cbaad57a0d7edb168ddb59",
       "dirty": false
     },
     "profiles": {
@@ -136,14 +136,14 @@
     },
     "ops": {
       "repository": "https://github.com/StuHelper/stuhelper-ops.git",
-      "tag": "v0.1.44",
-      "revision": "c69d3d540b90d6bb437ab15668eb297f757df004",
+      "tag": "v0.1.45",
+      "revision": "20043f596c320f465029b8296e8436a9a61603b4",
       "dirty": false
     },
     "campus-adapters": {
       "repository": "https://github.com/StuHelper/stuhelper-campus-adapters.git",
-      "tag": "v0.1.34",
-      "revision": "285c8dea1eb0034bd9307594716312b732d4e1c0",
+      "tag": "v0.1.36",
+      "revision": "d9d3773efcc0e46c61f3c6ca6cc92aef887b2d0b",
       "dirty": false
     },
     "storage-bhpan": {
