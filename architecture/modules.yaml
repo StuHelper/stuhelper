@@ -436,6 +436,7 @@ modules:
         - address_test.go#TestPublicAddressesKeepAliasesAndRequireAdmission
         - publicids/middleware_test.go#TestCatalogIdentifiersRemainStableAcrossBusinessRoutes
         - publicids/middleware_test.go#TestCatalogIdentifierBoundaryRejectsRawLookupAndPreservesFileStreaming
+        - issued_references_test.go#TestIssuedCatalogReferencesProtectManualImportsAndExistingObjects
       CAT-ADDRESS-01:
         - address_test.go#TestProjectedAddressesPublishWithCompletedSourceImport
         - address_test.go#TestAddressResolutionKeepsOnePublishedSnapshot
@@ -1497,9 +1498,12 @@ applications:
         - internal/guardapp/routes_test.go#TestGuardRoutesAuthenticateAndCheckContentBeforeGuard
       GUARD-02:
         - internal/guardapp/routes_test.go#TestGuardProviderOperationsReachProductionMount
+        - internal/contractroutes/operations_test.go#TestGuardDelegatedScopesComeFromOpenAPIOperations
+        - internal/openplatformapp/guard_test.go#TestDelegatedGuardSourceRequiresCompleteScopeAnnotation
       GUARD-03:
         - internal/openplatformapp/guard_test.go#TestDelegatedContentRunsGuardAfterOwnerAdmission
         - internal/catalogids/adapter_test.go#TestMountedCatalogIdentifiersCoverPersonalFavoriteExportAndReferences
+        - internal/catalogids/adapter_test.go#TestMountedCatalogIdentifierRoundTripsForIssuedManualObject
       GUARD-06:
         - internal/sessionapp/guard_network_test.go#TestGuardAddressOnlyTrustsIngressOverLoopback
       FAV-04:
