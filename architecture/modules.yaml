@@ -1339,6 +1339,8 @@ modules:
       DS-04:
         - integration_test.go#TestMyVotesHTTPAndTimeout
       DS-05:
+        - runtime_heat_window_test.go#TestPublishedHeatWindowAcrossInstancesAndSnapshots
+        - runtime_heat_window_test.go#TestHeatWindowRequiresVerifiedProjectionCoverage
         - popular_scale_test.go#TestPopularFixedSnapshotRenewalExpiryAndRevocation
         - activity_test.go#TestHeatWeightsWindowAndTeachers
         - activity_test.go#TestActivityOwnership
