@@ -19,6 +19,22 @@ projects:
       - frontend
       - code
       - public
+  sdk-ts:
+    path: workspace/sdk-ts
+    url: https://github.com/StuHelper/stuhelper-sdk-ts.git
+    branch: develop
+    tags:
+      - sdk
+      - code
+      - public
+  miniprogram:
+    path: workspace/miniprogram
+    url: https://github.com/StuHelper/stuhelper-miniprogram.git
+    branch: develop
+    tags:
+      - miniprogram
+      - code
+      - public
   admin:
     path: workspace/admin
     url: https://github.com/StuHelper/stuhelper-admin.git
