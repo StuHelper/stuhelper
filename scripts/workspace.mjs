@@ -323,27 +323,39 @@ export function providerSource(checkout, revision, filename) {
   });
 }
 
+const moduleContractSources = new Map([
+  ['identity', 'session'],
+  ['storage-contribution', 'contribution'],
+]);
+const companionContractSources = new Map([
+  ['platform-admin', 'platform'],
+  ['platform-eligibility', 'platform'],
+  ['legal', 'identity'],
+]);
+
 export function verifyClientContracts(records, architecture, client, scope, loadProviderSource = providerSource, checkBreaking = compareContracts) {
   const app = architecture.applications.find(item => item.id === client.name);
   assert(app, `Missing central application: ${client.name}`);
   const byId = new Map(architecture.modules.map(item => [item.id, item]));
-  const expectedRepositories = new Set([
-    'StuHelper/stuhelper-platform',
-    ...(app.optional ?? []).map(id => {
-      const module = byId.get(id);
-      assert(module, `Unknown optional module in ${client.name}: ${id}`);
-      return module.repository;
-    }),
-  ]);
+  const declaredIds = new Set(['platform', ...(app.optional ?? [])]);
+  const expectedSources = new Map([['platform', 'StuHelper/stuhelper-platform']]);
+  for (const id of app.optional ?? []) {
+    const module = byId.get(id);
+    assert(module, `Unknown optional module in ${client.name}: ${id}`);
+    expectedSources.set(moduleContractSources.get(id) ?? id, module.repository);
+  }
   const contractsDir = path.join(client.directory, 'contracts');
   assert(fs.existsSync(contractsDir), `Missing contracts directory: ${client.name}`);
   const sourceFiles = fs.readdirSync(contractsDir).filter(file => file.endsWith('.source.json')).sort();
-  const seenRepositories = new Set();
+  const seenSources = new Set();
   for (const file of sourceFiles) {
     const sourceName = file.slice(0, -'.source.json'.length);
     const source = readJSON(path.join(contractsDir, file));
-    assert(expectedRepositories.has(source.repository), `Undeclared contract dependency in ${client.name}: ${file} (${source.repository})`);
-    seenRepositories.add(source.repository);
+    const companionOwner = companionContractSources.get(sourceName);
+    const allowedRepository = expectedSources.get(sourceName)
+      ?? (companionOwner && declaredIds.has(companionOwner) ? byId.get(companionOwner)?.repository : undefined);
+    assert.equal(source.repository, allowedRepository, `Undeclared contract dependency in ${client.name}: ${file} (${source.repository})`);
+    seenSources.add(sourceName);
     const provider = records.find(project => project.url === `https://github.com/${source.repository}.git`);
     assert(provider, `Unknown contract provider: ${source.repository}`);
     const sourceInScope = !scope || scope.includes(provider.name);
@@ -361,8 +373,8 @@ export function verifyClientContracts(records, architecture, client, scope, load
       checkBreaking(prior, current);
     }
   }
-  for (const repository of expectedRepositories) {
-    assert(seenRepositories.has(repository), `Missing client contract source in ${client.name}: ${repository}`);
+  for (const [sourceName, repository] of expectedSources) {
+    assert(seenSources.has(sourceName), `Missing client contract source in ${client.name}: ${sourceName} (${repository})`);
   }
 }
 

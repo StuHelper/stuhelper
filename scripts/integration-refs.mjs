@@ -35,10 +35,17 @@ export function integrationRefs(env, snapshot) {
     let revision = explicit || 'develop';
     if (locked) {
       const record = snapshot.projects[name];
-      assert.equal(record?.repository, `https://github.com/StuHelper/stuhelper-${name}.git`);
-      assert.equal(record?.dirty, false, `Uncommitted ${name} candidate`);
-      assert.match(record?.revision ?? '', /^[a-f0-9]{40}$/, `Missing ${name} candidate`);
-      revision = explicit || record.revision;
+      const legacyLockWithoutServices = name === 'services' && !record
+        && env.LOCK_CHANGED !== 'true'
+        && Boolean(snapshot.projects.moderation && snapshot.projects.search);
+      if (legacyLockWithoutServices) {
+        revision = explicit || 'develop';
+      } else {
+        assert.equal(record?.repository, `https://github.com/StuHelper/stuhelper-${name}.git`);
+        assert.equal(record?.dirty, false, `Uncommitted ${name} candidate`);
+        assert.match(record?.revision ?? '', /^[a-f0-9]{40}$/, `Missing ${name} candidate`);
+        revision = explicit || record.revision;
+      }
     }
     refs[name] = revision;
   }

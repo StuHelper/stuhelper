@@ -455,6 +455,19 @@ test('dynamic client contract gate verifies all declared modules, respects scope
   );
   fs.writeFileSync(generatedNotifications, notifSdk);
 
+  // Declaring another logical module in the same consolidated repository still requires its own .source.json.
+  const sharedRepoArchitecture = {
+    modules: [
+      ...architecture.modules,
+      { id: 'search', repository: 'StuHelper/stuhelper-services', module_path: 'search' },
+    ],
+    applications: [{ id: 'web', optional: ['notifications', 'search', 'storage-contribution'] }],
+  };
+  assert.throws(
+    () => verifyClientContracts(records, sharedRepoArchitecture, { name: 'web', directory: clientDir }, ['platform', 'web'], load, () => {}),
+    /Missing client contract source in web: search \(StuHelper\/stuhelper-services\)/,
+  );
+
   // Removing a declared module's .source.json fails immediately instead of silently skipping.
   fs.rmSync(path.join(clientDir, 'contracts/notifications.source.json'));
   assert.throws(
