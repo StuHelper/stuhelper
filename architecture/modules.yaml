@@ -15,7 +15,10 @@ modules:
       - docs/spec/module-protocol.md
       - docs/spec/action-eligibility.md
       - docs/spec/data-retention.md
+      - docs/spec/admin-operations.md
     scenario_tests:
+      OPS-ALERT-POLICY-01:
+        - postgres/ops_alert_policy_test.go#TestOpsAlertPolicyRevisionAndExecutorReceipt
       MOD-09:
         - application/app_test.go#TestCapabilityEndpointRejectsIncompleteProbeAndRecovers
       PLAT-CONFIG-01:
@@ -32,6 +35,7 @@ modules:
     capabilities:
       - platform.status
       - platform.modules
+      - platform.ops-alert-policy.manage
     capability_requires: {}
     critical: true
   - id: identity
@@ -287,6 +291,8 @@ modules:
         - encryption_integration_test.go#TestRestrictedCiphertextPerVersionAndRotation
         - encryption_integration_test.go#TestRestrictedReplicaHealthUsesPhysicalBytes
         - encryption_test.go#TestRestrictedEnvelopeRestoreAndAuthenticatedChunks
+      SP-TRANSFER-01:
+        - transfer_policy_integration_test.go#TestSharedCloudAccountTransferPolicy
   - id: storage-bhpan
     repository: StuHelper/stuhelper-storage-bhpan
     visibility: public
@@ -1933,6 +1939,8 @@ operations:
       - docs/spec/student-verification.md
       - docs/spec/storage-placement.md
     scenario_tests:
+      OPS-ALERT-POLICY-01:
+        - services/ops-healthcheck/test_healthcheck.py#HealthcheckAndAlertTests.test_ops_alert_policy_sync_and_offline_delivery
       GUARD-07:
         - services/stuhelper-common/test_configuration.py#ConfigurationTests.test_guard_circuit_rejects_uninitialized_or_unsafe_marker
       GUARD-08:
