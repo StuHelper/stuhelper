@@ -28,11 +28,11 @@ mani run hooks --tags code
 
 同一任务持续更新同一 PR，短期分支通过 squash 合入 develop。合入后运行 `git worktree remove` 移除任务工作树并用 `git branch -D` 删除已合并本地分支，根仓与 `workspace/<仓库名>` 主检出长期停在干净的 `develop` 分支。正式发布使用 develop 到 main 的 merge commit，发行 tag、镜像和上线按授权执行。
 
-## 任务工作树清理与归档
+## 任务工作树清理
 
 复核旧任务时，用当前 `origin/develop`、合并记录和回执确认交付范围。移除工作树前检查暂存区、未跟踪文件和外部引用。仍需交付的改动从当前 develop 建树，按现行接口补回归并走 PR。
 
-私有历史回执和验收材料可归入 `../.stuhelper_local/archived-worktree-notes/`。有旧路径引用时更新回执链接或保留可解析的原入口。确认工作树及本地分支已移除后，使用 `git worktree list` 和 `git worktree prune --dry-run --verbose` 读回登记。
+任务结束后直接删除不再使用的工作树、本地分支、临时日志、测试数据库和回执，不另行归档。确认工作树及本地分支已移除后，使用 `git worktree list` 和 `git worktree prune --dry-run --verbose` 读回登记。
 
 ## 联合开发与正式依赖
 
