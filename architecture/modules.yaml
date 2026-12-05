@@ -1504,6 +1504,7 @@ applications:
       - docs/spec/personal-center.md
       - docs/spec/student-verification.md
       - docs/spec/media.md
+      - docs/spec/storage-placement.md
       - docs/spec/favorites.md
     optional:
       - catalog
@@ -1848,6 +1849,7 @@ operations:
       - docs/spec/admin-operations.md
       - docs/spec/sso-compatibility.md
       - docs/spec/student-verification.md
+      - docs/spec/storage-placement.md
     scenario_tests:
       GUARD-07:
         - services/stuhelper-common/test_configuration.py#ConfigurationTests.test_guard_circuit_rejects_uninitialized_or_unsafe_marker
