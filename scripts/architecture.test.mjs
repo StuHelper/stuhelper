@@ -65,6 +65,16 @@ test('a repository can host multiple logical modules within the same application
   assert.throws(() => validateModules(config), /Duplicate repository owner/);
 });
 
+test('consolidated repositories require distinct module_path and uniform visibility', () => {
+  const mismatch = load();
+  mismatch.modules.find(module => module.id === 'search').visibility = 'private';
+  assert.throws(() => validateModules(mismatch), /Consolidated repository visibility mismatch/);
+
+  const duplicatePath = load();
+  duplicatePath.modules.find(module => module.id === 'search').module_path = 'moderation';
+  assert.throws(() => validateModules(duplicatePath), /Duplicate repository owner/);
+});
+
 test('applications and operations validate optional dependencies and private visibility', () => {
   const badOps = load();
   badOps.operations[0].visibility = 'public';

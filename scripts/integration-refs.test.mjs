@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { integrationRefs, lockedCandidateSummary, pullRequestLockChanged } from './integration-refs.mjs';
 import { gitEnvironment } from './git-environment.mjs';
 
-const names = ['platform', 'web', 'admin', 'catalog', 'reviews', 'moderation', 'storage', 'media', 'resources', 'search', 'open-platform', 'backend'];
+const names = ['platform', 'web', 'admin', 'catalog', 'reviews', 'services', 'storage', 'resources', 'open-platform', 'backend'];
 const current = {
   schema_version: 1, release: 'v0.1.26',
   projects: Object.fromEntries(names.map(name => [name, {

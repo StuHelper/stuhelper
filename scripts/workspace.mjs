@@ -259,8 +259,15 @@ const snapshotLayouts = new Map([
   ['legal', { repository: 'backend', sdk: 'sdk/legal/legal.gen.ts' }],
   ['session', { repository: 'backend' }],
   ['verification', { extension: 'yaml', cases: 'contracts/verification-cases.json' }],
+  ['qq-binding', { repository: 'verification', prefix: 'qqbinding/' }],
   ['storage', { browser: { 'sdk/custody-browser.ts': 'custody.ts', 'sdk/capacity.ts': 'capacity.ts' } }],
-  ['contribution', { repository: 'storage-contribution', browser: { 'sdk/browser.ts': 'contribution.ts' } }],
+  ['media', { repository: 'storage', prefix: 'media/' }],
+  ['contribution', { repository: 'storage', prefix: 'contribution/', browser: { 'contribution/sdk/browser.ts': 'contribution.ts' } }],
+  ['moderation', { repository: 'services', prefix: 'moderation/' }],
+  ['notifications', { repository: 'services', prefix: 'notifications/' }],
+  ['favorites', { repository: 'services', prefix: 'favorites/' }],
+  ['information-query', { repository: 'services', prefix: 'informationquery/' }],
+  ['search', { repository: 'services', prefix: 'search/' }],
 ]);
 
 export function verifyContractSource(provider, client, sourceName, source, loadSource) {
@@ -271,14 +278,15 @@ export function verifyContractSource(provider, client, sourceName, source, loadS
   assert.equal(provider.name, layout.repository ?? sourceName, `Invalid provider for ${sourceName}`);
   assert.equal(source.repository, `StuHelper/stuhelper-${provider.name}`, `Invalid provider repository for ${sourceName}`);
 
+  const prefix = layout.prefix ?? '';
   const stem = layout.stem ?? sourceName;
   const extension = layout.extension ?? 'json';
-  const providerContract = `contracts/${stem}.openapi.${extension}`;
+  const providerContract = `${prefix}contracts/${stem}.openapi.${extension}`;
   const clientContract = `contracts/${sourceName}.openapi.${extension}`;
   const apiPath = client.name === 'admin' ? 'apps/web-antd/src/api' : 'src/api';
   const files = {
     [providerContract]: clientContract,
-    [layout.sdk ?? `sdk/${stem}.gen.ts`]: `${apiPath}/${sourceName}.gen.ts`,
+    [layout.sdk ?? `${prefix}sdk/${stem}.gen.ts`]: `${apiPath}/${sourceName}.gen.ts`,
   };
   if (layout.cases) files[layout.cases] = layout.cases;
   for (const [sourcePath, destination] of Object.entries(layout.browser ?? {})) {
@@ -367,7 +375,8 @@ export function verifyWorkspaceScenarios(directory, definitions, records, scope)
     const project = records.find(project => project.url === `https://github.com/${definition.repository}.git`);
     assert(project, `Scenario provider checkout missing: ${definition.id}`);
     if (scope && !scope.includes(project.name)) continue;
-    verifyScenarios(directory, definition, project.directory);
+    const moduleDir = definition.module_path ? path.join(project.directory, definition.module_path) : project.directory;
+    verifyScenarios(directory, definition, moduleDir);
   }
 }
 
@@ -408,7 +417,11 @@ export function contracts(directory = root, scope) {
     const project = records.find(item => item.url === `https://github.com/${definition.repository}.git`);
     assert(project, `Runtime module checkout missing: ${definition.id}`);
     if (scope && !scope.includes(project.name)) continue;
-    verifyRuntimeDescriptor(definition, readYaml(path.join(project.directory, 'module.yaml')));
+    const moduleDir = definition.module_path ? path.join(project.directory, definition.module_path) : project.directory;
+    const manifestPath = fs.existsSync(path.join(moduleDir, 'module.yaml'))
+      ? path.join(moduleDir, 'module.yaml')
+      : path.join(moduleDir, 'module.json');
+    verifyRuntimeDescriptor(definition, readYaml(manifestPath));
   }
   for (const client of records.filter(project => project.tags?.includes('frontend'))) {
     if (scope && !scope.includes(client.name)) continue;

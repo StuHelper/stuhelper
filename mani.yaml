@@ -51,14 +51,6 @@ projects:
       - backend
       - code
       - private
-  campus-adapters:
-    path: workspace/campus-adapters
-    url: https://github.com/StuHelper/stuhelper-campus-adapters.git
-    branch: develop
-    tags:
-      - backend
-      - code
-      - private
   storage:
     path: workspace/storage
     url: https://github.com/StuHelper/stuhelper-storage.git
@@ -67,25 +59,9 @@ projects:
       - backend
       - code
       - public
-  media:
-    path: workspace/media
-    url: https://github.com/StuHelper/stuhelper-media.git
-    branch: develop
-    tags:
-      - backend
-      - code
-      - public
-  storage-contribution:
-    path: workspace/storage-contribution
-    url: https://github.com/StuHelper/stuhelper-storage-contribution.git
-    branch: develop
-    tags:
-      - backend
-      - code
-      - public
-  storage-bhpan:
-    path: workspace/storage-bhpan
-    url: https://github.com/StuHelper/stuhelper-storage-bhpan.git
+  services:
+    path: workspace/services
+    url: https://github.com/StuHelper/stuhelper-services.git
     branch: develop
     tags:
       - backend
@@ -135,14 +111,6 @@ projects:
     url: https://github.com/StuHelper/stuhelper-open-platform.git
     branch: develop
     tags: [ backend, code, public ]
-  favorites:
-    path: workspace/favorites
-    url: https://github.com/StuHelper/stuhelper-favorites.git
-    branch: develop
-    tags:
-      - backend
-      - code
-      - public
   reviews:
     path: workspace/reviews
     url: https://github.com/StuHelper/stuhelper-reviews.git
@@ -159,14 +127,6 @@ projects:
       - backend
       - code
       - private
-  moderation:
-    path: workspace/moderation
-    url: https://github.com/StuHelper/stuhelper-moderation.git
-    branch: develop
-    tags:
-      - backend
-      - code
-      - public
   resources:
     path: workspace/resources
     url: https://github.com/StuHelper/stuhelper-resources.git
@@ -178,22 +138,6 @@ projects:
   profiles:
     path: workspace/profiles
     url: https://github.com/StuHelper/stuhelper-profiles.git
-    branch: develop
-    tags:
-      - backend
-      - code
-      - public
-  notifications:
-    path: workspace/notifications
-    url: https://github.com/StuHelper/stuhelper-notifications.git
-    branch: develop
-    tags:
-      - backend
-      - code
-      - public
-  information-query:
-    path: workspace/information-query
-    url: https://github.com/StuHelper/stuhelper-information-query.git
     branch: develop
     tags:
       - backend
@@ -215,22 +159,6 @@ projects:
       - backend
       - code
       - public
-  search:
-    path: workspace/search
-    url: https://github.com/StuHelper/stuhelper-search.git
-    branch: develop
-    tags:
-      - backend
-      - code
-      - public
-  qq-binding:
-    path: workspace/qq-binding
-    url: https://github.com/StuHelper/stuhelper-qq-binding.git
-    branch: develop
-    tags:
-      - backend
-      - code
-      - private
 specs:
   default:
     parallel: false

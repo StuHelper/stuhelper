@@ -14,13 +14,25 @@ export function validateModules(config) {
   const byId = new Map(config.modules.map(module => [module.id, module]));
   assert.equal(byId.size, config.modules.length, 'Duplicate module ID');
   const repositories = new Map();
+  const repoModulePaths = new Set();
   const capabilities = new Set();
   for (const module of config.modules) {
     assert.match(module.id, /^[a-z][a-z0-9-]*$/);
     assert.match(module.repository, /^StuHelper\/stuhelper-[a-z0-9-]+$/);
+    if (module.module_path !== undefined) {
+      assert.match(module.module_path, /^[a-z][a-z0-9-]*(?:\/[a-z][a-z0-9-]*)*$/, `Invalid module_path: ${module.id}`);
+    }
     const owner = repositories.get(module.repository);
-    assert(!owner || (module.in_application && module.in_application === owner.in_application), `Duplicate repository owner: ${module.repository}`);
-    repositories.set(module.repository, module);
+    if (owner) {
+      const sameApplication = Boolean(module.in_application && module.in_application === owner.in_application);
+      const distinctConsolidatedPath = Boolean(
+        (module.module_path || owner.module_path) &&
+        !repoModulePaths.has(`${module.repository}:${module.module_path ?? ''}`),
+      );
+      assert(sameApplication || distinctConsolidatedPath, `Duplicate repository owner: ${module.repository}`);
+    }
+    repositories.set(module.repository, owner ?? module);
+    repoModulePaths.add(`${module.repository}:${module.module_path ?? ''}`);
     assert(['public', 'private'].includes(module.visibility));
     assert(['not-implemented', 'in-progress', 'framework', 'library'].includes(module.implementation));
     assert.equal(module.interface_owner, module.id);
@@ -63,6 +75,11 @@ export function validateModules(config) {
     assert.equal(byId.get(id)?.visibility, 'private', `${id} must remain private`);
   }
   assert.equal(byId.get('storage-bhpan')?.visibility, 'public', 'storage-bhpan must remain public');
+  for (const module of config.modules) {
+    if (module.in_application) continue;
+    const owner = repositories.get(module.repository);
+    assert.equal(module.visibility, owner.visibility, `Consolidated repository visibility mismatch: ${module.repository}`);
+  }
   const apps = new Map(config.applications.map(app => [app.id, app]));
   assert.equal(apps.size, config.applications.length, 'Duplicate application ID');
   for (const app of apps.values()) {
