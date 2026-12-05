@@ -358,16 +358,17 @@ test('dynamic client contract gate verifies all declared modules, respects scope
 
   const notifJson = JSON.stringify({ openapi: '3.1.0', info: { version: '0.3.1' } });
   const notifSdk = 'export interface NotificationPaths {}\n';
-  fs.writeFileSync(path.join(notifDir, 'contracts/notifications.openapi.json'), notifJson);
+  fs.mkdirSync(path.join(notifDir, 'notifications/contracts'), { recursive: true });
+  fs.writeFileSync(path.join(notifDir, 'notifications/contracts/notifications.openapi.json'), notifJson);
   fs.writeFileSync(path.join(clientDir, 'contracts/notifications.openapi.json'), notifJson);
   fs.writeFileSync(path.join(clientDir, 'src/api/notifications.gen.ts'), notifSdk);
   fs.writeFileSync(path.join(clientDir, 'contracts/notifications.source.json'), JSON.stringify({
-    repository: 'StuHelper/stuhelper-notifications',
+    repository: 'StuHelper/stuhelper-services',
     revision: rev,
     version: '0.3.1',
     files: {
-      'contracts/notifications.openapi.json': 'contracts/notifications.openapi.json',
-      'sdk/notifications.gen.ts': 'src/api/notifications.gen.ts',
+      'notifications/contracts/notifications.openapi.json': 'contracts/notifications.openapi.json',
+      'notifications/sdk/notifications.gen.ts': 'src/api/notifications.gen.ts',
     },
     sha256: {
       'contracts/notifications.openapi.json': digest(notifJson),
@@ -378,12 +379,13 @@ test('dynamic client contract gate verifies all declared modules, respects scope
   const contribJson = JSON.stringify({ openapi: '3.1.0', info: { version: '0.1.0' } });
   const contribSdk = 'export interface ContribPaths {}\n';
   const contribBrowser = 'export const client = true;\n';
-  fs.writeFileSync(path.join(contribDir, 'contracts/contribution.openapi.json'), contribJson);
+  fs.mkdirSync(path.join(contribDir, 'contribution/contracts'), { recursive: true });
+  fs.writeFileSync(path.join(contribDir, 'contribution/contracts/contribution.openapi.json'), contribJson);
   fs.writeFileSync(path.join(clientDir, 'contracts/contribution.openapi.json'), contribJson);
   fs.writeFileSync(path.join(clientDir, 'src/api/contribution.gen.ts'), contribSdk);
   fs.writeFileSync(path.join(clientDir, 'src/api/contribution.ts'), contribBrowser);
   fs.writeFileSync(path.join(clientDir, 'contracts/contribution.source.json'), JSON.stringify({
-    repository: 'StuHelper/stuhelper-storage-contribution',
+    repository: 'StuHelper/stuhelper-storage',
     revision: rev,
     version: '0.1.0',
     sha256: {
@@ -392,9 +394,9 @@ test('dynamic client contract gate verifies all declared modules, respects scope
       'src/api/contribution.ts': digest(contribBrowser),
     },
     files: {
-      'contracts/contribution.openapi.json': 'contracts/contribution.openapi.json',
-      'sdk/contribution.gen.ts': 'src/api/contribution.gen.ts',
-      'sdk/browser.ts': 'src/api/contribution.ts',
+      'contribution/contracts/contribution.openapi.json': 'contracts/contribution.openapi.json',
+      'contribution/sdk/contribution.gen.ts': 'src/api/contribution.gen.ts',
+      'contribution/sdk/browser.ts': 'src/api/contribution.ts',
     },
   }));
 
@@ -402,24 +404,24 @@ test('dynamic client contract gate verifies all declared modules, respects scope
     [`${platformDir}:contracts/platform.openapi.yaml`, platformYaml],
     [`${platformDir}:sdk/platform.gen.ts`, 'export {};\n'],
     [`${platformDir}:contracts/client-cases.json`, '{}\n'],
-    [`${notifDir}:contracts/notifications.openapi.json`, notifJson],
-    [`${notifDir}:sdk/notifications.gen.ts`, notifSdk],
-    [`${contribDir}:contracts/contribution.openapi.json`, contribJson],
-    [`${contribDir}:sdk/contribution.gen.ts`, contribSdk],
-    [`${contribDir}:sdk/browser.ts`, contribBrowser],
+    [`${notifDir}:notifications/contracts/notifications.openapi.json`, notifJson],
+    [`${notifDir}:notifications/sdk/notifications.gen.ts`, notifSdk],
+    [`${contribDir}:contribution/contracts/contribution.openapi.json`, contribJson],
+    [`${contribDir}:contribution/sdk/contribution.gen.ts`, contribSdk],
+    [`${contribDir}:contribution/sdk/browser.ts`, contribBrowser],
   ]);
 
   const records = [
     { name: 'platform', url: 'https://github.com/StuHelper/stuhelper-platform.git', directory: platformDir },
-    { name: 'notifications', url: 'https://github.com/StuHelper/stuhelper-notifications.git', directory: notifDir },
-    { name: 'storage-contribution', url: 'https://github.com/StuHelper/stuhelper-storage-contribution.git', directory: contribDir },
+    { name: 'services', url: 'https://github.com/StuHelper/stuhelper-services.git', directory: notifDir },
+    { name: 'storage', url: 'https://github.com/StuHelper/stuhelper-storage.git', directory: contribDir },
     { name: 'web', url: 'https://github.com/StuHelper/stuhelper-web.git', directory: clientDir },
   ];
   const architecture = {
     modules: [
       { id: 'platform', repository: 'StuHelper/stuhelper-platform' },
-      { id: 'notifications', repository: 'StuHelper/stuhelper-notifications' },
-      { id: 'storage-contribution', repository: 'StuHelper/stuhelper-storage-contribution' },
+      { id: 'notifications', repository: 'StuHelper/stuhelper-services', module_path: 'notifications' },
+      { id: 'storage-contribution', repository: 'StuHelper/stuhelper-storage', module_path: 'contribution' },
     ],
     applications: [{ id: 'web', optional: ['notifications', 'storage-contribution'] }],
   };
@@ -430,7 +432,7 @@ test('dynamic client contract gate verifies all declared modules, respects scope
   };
 
   verifyClientContracts(records, architecture, { name: 'web', directory: clientDir }, undefined, load, () => {});
-  verifyContractSource({ name: 'notifications' }, { name: 'web', directory: clientDir }, 'notifications', JSON.parse(fs.readFileSync(path.join(clientDir, 'contracts/notifications.source.json'), 'utf8')), (_r, f) => load(notifDir, _r, f));
+  verifyContractSource({ name: 'services' }, { name: 'web', directory: clientDir }, 'notifications', JSON.parse(fs.readFileSync(path.join(clientDir, 'contracts/notifications.source.json'), 'utf8')), (_r, f) => load(notifDir, _r, f));
 
   // Scoped run does not read unscoped provider directories, while still requiring .source.json files to exist.
   verifyClientContracts(
@@ -452,6 +454,19 @@ test('dynamic client contract gate verifies all declared modules, respects scope
     /Snapshot digest differs: web\/src\/api\/notifications.gen.ts/,
   );
   fs.writeFileSync(generatedNotifications, notifSdk);
+
+  // Declaring another logical module in the same consolidated repository still requires its own .source.json.
+  const sharedRepoArchitecture = {
+    modules: [
+      ...architecture.modules,
+      { id: 'search', repository: 'StuHelper/stuhelper-services', module_path: 'search' },
+    ],
+    applications: [{ id: 'web', optional: ['notifications', 'search', 'storage-contribution'] }],
+  };
+  assert.throws(
+    () => verifyClientContracts(records, sharedRepoArchitecture, { name: 'web', directory: clientDir }, ['platform', 'web'], load, () => {}),
+    /Missing client contract source in web: search \(StuHelper\/stuhelper-services\)/,
+  );
 
   // Removing a declared module's .source.json fails immediately instead of silently skipping.
   fs.rmSync(path.join(clientDir, 'contracts/notifications.source.json'));

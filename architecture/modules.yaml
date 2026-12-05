@@ -225,7 +225,8 @@ modules:
       PC-14:
         - closure_admin_test.go#TestClosureAdminFilteringChronologicalCursorAndAuditEvents
   - id: campus-adapters
-    repository: StuHelper/stuhelper-campus-adapters
+    repository: StuHelper/stuhelper-verification
+    module_path: adapters
     visibility: private
     implementation: in-progress
     required:
@@ -294,7 +295,8 @@ modules:
       SP-TRANSFER-01:
         - transfer_policy_integration_test.go#TestSharedCloudAccountTransferPolicy
   - id: storage-bhpan
-    repository: StuHelper/stuhelper-storage-bhpan
+    repository: StuHelper/stuhelper-storage
+    module_path: bhpan
     visibility: public
     implementation: library
     required: []
@@ -578,7 +580,8 @@ modules:
     eligibility_facts:
       content_access: verification
   - id: moderation
-    repository: StuHelper/stuhelper-moderation
+    repository: StuHelper/stuhelper-services
+    module_path: moderation
     visibility: public
     implementation: in-progress
     required:
@@ -646,7 +649,8 @@ modules:
         - teacher_homepage_complaint_test.go#TestTeacherHomepageComplaintQueueAndScope
         - teacher_homepage_complaint_test.go#TestTeacherHomepageComplaintRetention
   - id: media
-    repository: StuHelper/stuhelper-media
+    repository: StuHelper/stuhelper-storage
+    module_path: media
     visibility: public
     implementation: library
     required:
@@ -685,7 +689,8 @@ modules:
         - reuse_test.go#TestReuseLostResponseAndRestartDoNotResendOrApprove
         - reuse_test.go#TestCancelledReuseReleasesOnlyTheNewHandle
   - id: storage-contribution
-    repository: StuHelper/stuhelper-storage-contribution
+    repository: StuHelper/stuhelper-storage
+    module_path: contribution
     visibility: public
     implementation: library
     required:
@@ -704,7 +709,8 @@ modules:
         - reopen_test.go#TestExitedContributionReleasesActiveQuotaAndReopensSameBinding
 
   - id: favorites
-    repository: StuHelper/stuhelper-favorites
+    repository: StuHelper/stuhelper-services
+    module_path: favorites
     visibility: public
     implementation: in-progress
     required:
@@ -1264,7 +1270,8 @@ modules:
       BE-03:
         - integration_test.go#TestBEEntertainmentDisabledSelfOnlyCooldownAndNoViolation
   - id: information-query
-    repository: StuHelper/stuhelper-information-query
+    repository: StuHelper/stuhelper-services
+    module_path: informationquery
     visibility: public
     implementation: in-progress
     required:
@@ -1365,7 +1372,8 @@ modules:
       RET-05:
         - repair_test.go#TestCleanupIsBoundedPreservesLiveDataAndRollsBackFailures
   - id: search
-    repository: StuHelper/stuhelper-search
+    repository: StuHelper/stuhelper-services
+    module_path: search
     visibility: public
     implementation: in-progress
     required:
@@ -1410,7 +1418,8 @@ modules:
         - activity_test.go#TestActivityReplayAndRebuild
         - activity_test.go#TestActivitySnapshotPagination
   - id: notifications
-    repository: StuHelper/stuhelper-notifications
+    repository: StuHelper/stuhelper-services
+    module_path: notifications
     visibility: public
     implementation: in-progress
     required:
@@ -1479,7 +1488,8 @@ modules:
         - settings_test.go#TestNotificationSettingsConcurrentAndHTTPAuthorization
         - settings_test.go#TestNotificationSettingsAuditPinsRevisionAndFilters
   - id: qq-binding
-    repository: StuHelper/stuhelper-qq-binding
+    repository: StuHelper/stuhelper-verification
+    module_path: qqbinding
     visibility: private
     implementation: in-progress
     required:

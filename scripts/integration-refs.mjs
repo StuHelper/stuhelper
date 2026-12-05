@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { gitEnvironment } from './git-environment.mjs';
 
-const modules = ['platform', 'web', 'admin', 'catalog', 'reviews', 'moderation', 'storage', 'media', 'resources', 'search', 'open-platform'];
+const modules = ['platform', 'web', 'admin', 'catalog', 'reviews', 'services', 'storage', 'resources', 'open-platform'];
 const versionTag = /^v(?:\d+\.\d+\.\d+|\d{4}\.\d{2}\.\d{2}\.\d+)$/;
 // actions/checkout fetches the PR merge commit and its parents at depth two.
 export function pullRequestLockChanged(cwd) {
@@ -35,10 +35,17 @@ export function integrationRefs(env, snapshot) {
     let revision = explicit || 'develop';
     if (locked) {
       const record = snapshot.projects[name];
-      assert.equal(record?.repository, `https://github.com/StuHelper/stuhelper-${name}.git`);
-      assert.equal(record?.dirty, false, `Uncommitted ${name} candidate`);
-      assert.match(record?.revision ?? '', /^[a-f0-9]{40}$/, `Missing ${name} candidate`);
-      revision = explicit || record.revision;
+      const legacyLockWithoutServices = name === 'services' && !record
+        && env.LOCK_CHANGED !== 'true'
+        && Boolean(snapshot.projects.moderation && snapshot.projects.search);
+      if (legacyLockWithoutServices) {
+        revision = explicit || 'develop';
+      } else {
+        assert.equal(record?.repository, `https://github.com/StuHelper/stuhelper-${name}.git`);
+        assert.equal(record?.dirty, false, `Uncommitted ${name} candidate`);
+        assert.match(record?.revision ?? '', /^[a-f0-9]{40}$/, `Missing ${name} candidate`);
+        revision = explicit || record.revision;
+      }
     }
     refs[name] = revision;
   }

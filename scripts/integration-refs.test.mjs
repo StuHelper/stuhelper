@@ -4,11 +4,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { integrationRefs, lockedCandidateSummary, pullRequestLockChanged } from './integration-refs.mjs';
 import { gitEnvironment } from './git-environment.mjs';
 
-const names = ['platform', 'web', 'admin', 'catalog', 'reviews', 'moderation', 'storage', 'media', 'resources', 'search', 'open-platform', 'backend'];
+const names = ['platform', 'web', 'admin', 'catalog', 'reviews', 'services', 'storage', 'resources', 'open-platform', 'backend'];
 const current = {
   schema_version: 1, release: 'v0.1.26',
   projects: Object.fromEntries(names.map(name => [name, {
@@ -64,6 +64,15 @@ test('delegated read contracts can pin the Open Platform provider', () => {
   const env = { GITHUB_EVENT_NAME: 'workflow_dispatch', OPEN_PLATFORM: 'd'.repeat(40) };
   assert.equal(integrationRefs(env, current)['open-platform'], env.OPEN_PLATFORM);
   assert.equal(integrationRefs(pr, current)['open-platform'], 'develop');
+});
+
+test('pre-consolidation published locks remain replayable while updated release locks require services', () => {
+  const legacy = JSON.parse(fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../workspace.lock.json'), 'utf8'));
+  if (!legacy.projects.services) {
+    assert.equal(integrationRefs({ GITHUB_EVENT_NAME: 'workflow_dispatch' }, legacy).services, 'develop');
+    assert.equal(integrationRefs({ GITHUB_EVENT_NAME: 'workflow_dispatch', SERVICES: 'e'.repeat(40) }, legacy).services, 'e'.repeat(40));
+    assert.throws(() => integrationRefs({ ...pr, LOCK_CHANGED: 'true' }, legacy), /stuhelper-services/);
+  }
 });
 
 test('a new release candidate cannot reuse the known defective storage commit under any tag', () => {

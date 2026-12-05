@@ -49,19 +49,13 @@ on:
       reviews_commit:
         description: Full candidate SHA, or empty for develop
         type: string
-      search_commit:
+      services_commit:
         description: Full candidate SHA, or empty for develop
         type: string
       open_platform_commit:
         description: Full delegated-read contract provider SHA, or empty for develop
         type: string
-      moderation_commit:
-        description: Full candidate SHA, or empty for develop
-        type: string
       storage_commit:
-        description: Full candidate SHA, or empty for develop
-        type: string
-      media_commit:
         description: Full candidate SHA, or empty for develop
         type: string
       resources_commit:
@@ -98,11 +92,9 @@ jobs:
           ADMIN: ${{ inputs.admin_commit }}
           CATALOG: ${{ inputs.catalog_commit }}
           REVIEWS: ${{ inputs.reviews_commit }}
-          SEARCH: ${{ inputs.search_commit }}
+          SERVICES: ${{ inputs.services_commit }}
           OPEN_PLATFORM: ${{ inputs.open_platform_commit }}
-          MODERATION: ${{ inputs.moderation_commit }}
           STORAGE: ${{ inputs.storage_commit }}
-          MEDIA: ${{ inputs.media_commit }}
           RESOURCES: ${{ inputs.resources_commit }}
         run: node scripts/integration-refs.mjs
       - uses: actions/checkout@v7.0.1
@@ -140,9 +132,9 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v7.0.1
         with:
-          repository: StuHelper/stuhelper-search
-          ref: ${{ steps.refs.outputs.search }}
-          path: workspace/search
+          repository: StuHelper/stuhelper-services
+          ref: ${{ steps.refs.outputs.services }}
+          path: workspace/services
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/checkout@v7.0.1
@@ -154,23 +146,9 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v7.0.1
         with:
-          repository: StuHelper/stuhelper-moderation
-          ref: ${{ steps.refs.outputs.moderation }}
-          path: workspace/moderation
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/checkout@v7.0.1
-        with:
           repository: StuHelper/stuhelper-storage
           ref: ${{ steps.refs.outputs.storage }}
           path: workspace/storage
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/checkout@v7.0.1
-        with:
-          repository: StuHelper/stuhelper-media
-          ref: ${{ steps.refs.outputs.media }}
-          path: workspace/media
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/checkout@v7.0.1
@@ -203,7 +181,7 @@ jobs:
           make setup-contracts
           node scripts/workspace.mjs snapshot
           node scripts/workspace.mjs toolchains
-          scope=platform,web,admin,catalog,reviews,moderation,storage,media,resources,search,open-platform
+          scope=platform,web,admin,catalog,reviews,services,storage,resources,open-platform
           node scripts/workspace.mjs contracts --scope="$scope"
       - name: Build public example and clients
         run: |
