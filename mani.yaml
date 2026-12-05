@@ -207,6 +207,14 @@ projects:
       - backend
       - code
       - public
+  community:
+    path: workspace/community
+    url: https://github.com/StuHelper/stuhelper-community.git
+    branch: develop
+    tags:
+      - backend
+      - code
+      - public
   search:
     path: workspace/search
     url: https://github.com/StuHelper/stuhelper-search.git

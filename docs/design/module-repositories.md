@@ -1,7 +1,7 @@
 ---
 type: design
 status: Accepted
-updated: 2026-12-05
+updated: 2026-12-06
 ---
 
 # 按模块划分仓库
@@ -47,13 +47,14 @@ updated: 2026-12-05
 | qq-binding | stuhelper-qq-binding | private | QQ 号码与 QQ 互联身份、验证码、OAuth、绑定审计和事件 |
 | favorites | stuhelper-favorites | public | 收藏、收藏夹及目标名称快照 |
 | groups | stuhelper-groups | public | 群准入、名片、消息治理与娱乐命令 |
+| community | stuhelper-community | public | 校园墙动态、评论互动与站内实时群聊（当前已建框架仓） |
 | information-query | stuhelper-information-query | public | 授权范围内的跨模块查询、审计和批量预览 |
 | open-platform | stuhelper-open-platform | public | 开发者应用审批、业务授权与撤回 |
 | search | stuhelper-search | public | 可重建搜索索引、热度与发现查询 |
 | notifications | stuhelper-notifications | public | 站内通知、发送意图、渠道投递与偏好 |
 | 运维仓库 | stuhelper-ops | private | Compose、部署组合、官方 SSO/Koishi 运维与恢复 |
 
-延期的社交模块 community 在架构清单中标记为 `not-implemented`，当前工作区不检出 stuhelper-community。动态、关注、屏蔽和动态内互动见[社交规格](../spec/social-content.md)。
+社交模块 `stuhelper-community` 已完成公开框架仓创建并纳入工作区清单，具体校园墙与站内群聊能力按阶段推进。规格见[社交规格](../spec/social-content.md)。
 
 campus-adapters 负责学校认证与教务数据接入。文件业务按业务 → media → storage → adapter 的方向调用，供应商凭据由私有 backend 管理。
 
