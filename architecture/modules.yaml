@@ -383,6 +383,10 @@ modules:
         - public_profile_test.go#TestPublicProfileUsesCollegeNameWithoutGuessingMissingGrade
       SV-05:
         - integration_test.go#TestStudentAndIndependentIdentityMatch
+      SV-IDV2-03:
+        - external_identity_policy_test.go#TestMarketPolicyPausePreservesReservedAttempts
+      SV-U2-03:
+        - external_identity_policy_test.go#TestSchoolFaceIDPolicySharesExistingCountersAndCaps
       SV-22:
         - advanced_test.go#TestMailExpiresWithDiagnosticAndUserCanStartNewChallenge
         - advanced_test.go#TestMailDiagnosticsMigrationPreservesFailedJob
