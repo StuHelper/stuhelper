@@ -79,6 +79,11 @@ modules:
         - internal/sessionapp/phone_mutation_test.go#TestPhoneUnbindAndUncertainWriteReadback
       SSO-PHONE-06:
         - internal/sessionapp/phone_mutation_test.go#TestPhoneConcurrentOperationsDoNotRepeatProviderWrite
+      SSO-PHONE-07:
+        - internal/sessionapp/phone_admission_policy_test.go#TestAdminPhoneAdmissionPolicyBoundsAuditAndIdempotency
+        - internal/sessionapp/phone_admission_policy_test.go#TestAdminPhoneAdmissionPolicyKeepsExistingCountersAndRecentAuthentication
+        - internal/sessionapp/phone_admission_policy_test.go#TestAdminPhoneAdmissionPolicyConcurrentPublicationAndDeploymentClamp
+        - internal/sessionapp/phone_admission_policy_test.go#TestAdminPhoneAdmissionPolicyRechecksDuringProviderPrecheck
       QQB-04:
         - internal/qqbindingapp/assembly_test.go#TestQQBindingAssemblyOAuthBotsFactsAndClosure
         - internal/qqbindingapp/assembly_test.go#TestQQBindingConfigRejectsUnknownFieldsAndPublicFiles
