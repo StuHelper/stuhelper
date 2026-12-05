@@ -1854,8 +1854,10 @@ applications:
         - tests/e2e/avatar-review.spec.mjs#avatar review is a workbench category and applies scoped review decisions
         - tests/e2e/avatar-review.spec.mjs#avatar review category is hidden without permission and makes no reads without capability
         - tests/e2e/avatar-review.spec.mjs#specialist reviewers use the same workbench without requesting academic moderation
+        - tests/e2e/avatar-review.spec.mjs#a forbidden avatar decision removes the preview and pending queue immediately
       PC-16:
         - tests/e2e/avatar-review.spec.mjs#workbench separates screening settings and sent-for-review nicknames by permission
+        - tests/e2e/avatar-review.spec.mjs#review and screening access falls back to the authorized APIs if capability discovery fails
       GUARD-04:
         - tests/e2e/reading-cases.spec.mjs#a decision-only reviewer can decide a case without receiving technical evidence
         - tests/e2e/reading-cases.spec.mjs#confirms permanent restriction and reuses the original key after uncertainty
