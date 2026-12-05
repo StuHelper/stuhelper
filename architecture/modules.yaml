@@ -1530,6 +1530,16 @@ modules:
         - profile_offer_test.go#TestQQProfileOfferIsScopedAndPurged
         - profile_offer_test.go#TestQQProfileOfferSkipsOrToleratesProviderFailure
         - profile_offer_test.go#TestQQProfileOfferStopsOnBindingRevisionChange
+  - id: sdk-ts
+    repository: StuHelper/stuhelper-sdk-ts
+    visibility: public
+    implementation: library
+    required: []
+    optional: []
+    interface_owner: sdk-ts
+    contract_status: library
+    specifications:
+      - docs/spec/native-clients.md
 applications:
   - id: backend
     repository: StuHelper/stuhelper-backend
@@ -1920,6 +1930,40 @@ applications:
         - tests/e2e/resources.spec.mjs#grant creation and revocation retain the subject and respect current permissions
       RS-11:
         - tests/e2e/resources.spec.mjs#directory editing saves revision and configured names
+  - id: miniprogram
+    repository: StuHelper/stuhelper-miniprogram
+    visibility: public
+    implementation: in-progress
+    optional:
+      - identity
+      - legal
+      - profiles
+      - verification
+      - catalog
+      - reviews
+      - favorites
+      - notifications
+    specifications:
+      - docs/spec/native-clients.md
+      - docs/spec/sso-compatibility.md
+      - docs/spec/academic-content.md
+      - docs/spec/my-courses.md
+      - docs/spec/favorites.md
+      - docs/spec/personal-center.md
+      - docs/spec/notifications.md
+      - docs/spec/legal-documents.md
+      - docs/spec/internationalization.md
+    scenario_tests:
+      CLIENT-01:
+        - tests/auth-flow.test.ts#completes bearer session authentication and profile load without client secrets
+      CLIENT-02:
+        - tests/auth-flow.test.ts#rejects cancelled or missing exchange callback without storing a session
+      CLIENT-03:
+        - tests/auth-flow.test.ts#routes unbound WeChat identity to explicit web-view binding without guessing SSO accounts
+      CLIENT-04:
+        - tests/auth-flow.test.ts#reuses idempotency key when review publication times out
+      CLIENT-05:
+        - tests/auth-flow.test.ts#hides disabled module capabilities while server remains authoritative
 operations:
   - id: ops
     repository: StuHelper/stuhelper-ops
