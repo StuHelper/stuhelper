@@ -1215,6 +1215,10 @@ modules:
         - audit_admission_test.go#TestUnknownStagePausesAdmissionSanctions
       QQ-13:
         - audit_admission_test.go#TestAdmissionUsesDeployedChannelAndOptionalConnect
+      QQ-GOVERNANCE-01:
+        - governance_policy_test.go#TestGovernancePolicyRequiresCurrentGroupScopeAndWorkerReceipt
+        - governance_policy_test.go#TestGovernanceTargetRejectsAliasesAndDuplicatePhysicalRooms
+        - koishi/governance-policy.test.mjs#TestGovernancePolicyAppliesOnlyAfterConfirmationAndFailsClosed
       QQ-14:
         - koishi/runtime.test.mjs#TestLocalArchiveWhitelistAndDeduplication
         - koishi/runtime.test.mjs#TestLocalArchiveRetentionCanBePausedAndResumed
