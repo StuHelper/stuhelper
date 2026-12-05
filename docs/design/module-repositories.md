@@ -27,6 +27,8 @@ updated: 2026-12-05
 | legal | stuhelper-backend | private | 法律文件、全局变量、发布快照及管理审计。见[法律文件规格](../spec/legal-documents.md) |
 | 应用装配 | stuhelper-backend | private | main 入口、模块连接、正式二进制与镜像 |
 | Web | stuhelper-web | public | 学生端 Web、同源 API 传输与用户业务入口 |
+| TypeScript SDK | stuhelper-sdk-ts | public | 平台无关 TypeScript SDK（`@stuhelper/sdk`），供 Web 与小程序共用协议、传输适配与业务客户端 |
+| 微信小程序 | stuhelper-miniprogram | public | 基于原生 TypeScript 与 WXML/WXSS 的企业主体微信小程序端 |
 | Admin | stuhelper-admin | public | 基于 Vben 的管理端、运营入口与宿主认证接入 |
 | 工程工具 | stuhelper-tooling | public | 共享 CLI、action、workflow 与 Lefthook 预设 |
 | profiles | stuhelper-profiles | public | 昵称、头像引用、简介、隐私偏好与业务账号生命周期 |
@@ -84,7 +86,7 @@ backend 的 credentials 与 bhpancustody 保存和使用敏感凭据，公共 st
 
 AI、Store、支付网关与独立站点文档沿用各自仓库。平台业务账务维护支付提供方接口与账本规则。参见[私有账务模块与业务接入](wallet-and-points.md)。
 
-已交付 Web 与 stuhelper-admin。微信小程序、Android、iOS 与 HarmonyOS 延期，技术路线与待确认事项见[原生多端设计](native-clients.md)。
+已交付 Web 与 stuhelper-admin，并启动 `stuhelper-sdk-ts` 与企业主体微信小程序 `stuhelper-miniprogram`。Android、iOS 与 HarmonyOS 延期，详见[原生多端设计](native-clients.md)。
 
 客户端按模块组合界面并使用版本化 SDK，服务端执行业务规则。
 
