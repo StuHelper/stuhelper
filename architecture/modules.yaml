@@ -172,10 +172,27 @@ modules:
       - profiles.group-card.read
       - profiles.manage
       - profiles.public
+      - profiles.qq-profile-adoption
+      - profiles.screening-config
+      - profiles.nickname-review
     capability_requires:
       profiles.manage:
         - identity
+      profiles.qq-profile-adoption:
+        - identity
+        - media
+        - qq-binding
+      profiles.screening-config:
+        - identity
+      profiles.nickname-review:
+        - identity
     scenario_tests:
+      PC-15:
+        - avatar_choice_test.go#TestQQProfileSelectionReplaysAndAppliesNicknameDespiteAvatarFailure
+        - avatar_choice_test.go#TestNewestAvatarChoiceWinsAndAutoActivatesOnlyAfterReady
+        - avatar_choice_test.go#TestAvatarReviewKeepsPreviousImageUntilExplicitRemoval
+      PC-16:
+        - profile_screening_test.go#TestProfileScreeningSettingsAndSharedLocalPolicy
       PC-08:
         - integration_test.go#TestProfileOwnershipReplayConcurrentRevisionAndRuntimeRole
         - avatar_recovery_test.go#TestFlushPendingAvatarReleasesAfterRestartSkipsActiveVersionsAndAdvancesPastFailures
@@ -641,6 +658,10 @@ modules:
         - upload_recovery_test.go#TestFinalChunkReplayReconcilesOriginalStorageHandle
       MEDIA-16:
         - retention_sweep_test.go#TestRetentionFailureDoesNotDelayOtherExpiredVersions
+      MEDIA-19:
+        - profile_avatar_review_test.go#TestProfileAvatarScreeningPrecedesHumanReviewAcrossUploadPaths
+        - profile_avatar_review_test.go#TestProfileAvatarReviewHTTPPermissionPaginationAndMigration
+        - profile_avatar_review_test.go#TestProfileAvatarScreeningRaceCannotPublishCancelledVersion
       MEDIA-LIFECYCLE-01:
         - lifecycle_policy_test.go#TestLifecyclePolicyOnlyChangesNewVersions
         - lifecycle_policy_test.go#TestHTTPLifecyclePolicyUsesOwnRevisionAndAudits
@@ -1490,6 +1511,10 @@ modules:
       QQB-06:
         - resolver_test.go#TestGroupIdentityAuthorizationUnlinkAndOutbox
         - resolver_test.go#TestManualNumberCannotActAsOneBotIdentity
+      QQB-07:
+        - profile_offer_test.go#TestQQProfileOfferIsScopedAndPurged
+        - profile_offer_test.go#TestQQProfileOfferSkipsOrToleratesProviderFailure
+        - profile_offer_test.go#TestQQProfileOfferStopsOnBindingRevisionChange
 applications:
   - id: backend
     repository: StuHelper/stuhelper-backend
@@ -1635,6 +1660,14 @@ applications:
       - search
       - groups
     capability_requires:
+      profiles.avatar-management:
+        - profiles
+        - identity
+        - media
+      profiles.qq-profile-adoption:
+        - profiles
+        - media
+        - qq-binding
       guard.read:
         - guard
       catalog.directory:
@@ -1679,6 +1712,20 @@ applications:
       - docs/spec/notifications.md
       - docs/spec/legal-documents.md
     scenario_tests:
+      QQB-07:
+        - tests/e2e/account-security.spec.mjs#QQ profile preview is offered separately and starts unchecked
+        - tests/e2e/account-security.spec.mjs#QQ profile offer previews same origin and can be skipped without a profile write
+        - tests/e2e/account-security.spec.mjs#an expired QQ profile offer preserves the completed binding and can be dismissed
+      PC-15:
+        - tests/e2e/account-security.spec.mjs#QQ profile adoption sends only the selected nickname
+        - tests/e2e/account-security.spec.mjs#QQ profile adoption sends only the selected avatar for review
+        - tests/e2e/profile.spec.mjs#removing an avatar cancels pending review without losing unsaved preferences
+        - tests/e2e/profile.spec.mjs#replacing a profile avatar uses the existing media upload and waits for approval
+      PC-16:
+        - tests/e2e/profile.spec.mjs#a pending first nickname keeps the empty active value and does not block preference edits
+        - tests/e2e/profile.spec.mjs#a rejected nickname stays editable while the last active name remains in use
+        - tests/e2e/profile.spec.mjs#the overview acknowledges a first nickname in review and lets the owner edit again
+        - tests/e2e/account-security.spec.mjs#retrying adoption of both QQ fields reuses only the original request
       GUARD-03:
         - tests/e2e/academic.spec.mjs#teacher notes follow the server cursor through empty pages and retain rows on retry
         - tests/e2e/academic.spec.mjs#teacher notes remove previously read content when a later page is denied
@@ -1752,6 +1799,12 @@ applications:
       - notifications
       - groups
     capability_requires:
+      media.avatar-review:
+        - media
+      profiles.screening-config:
+        - profiles
+      profiles.nickname-review:
+        - profiles
       guard.view:
         - guard
       guard.rules.manage:
@@ -1806,10 +1859,19 @@ applications:
       - docs/spec/qq-binding.md
       - docs/spec/qq-group-services.md
       - docs/spec/personal-center.md
+      - docs/spec/media.md
       - docs/spec/information-query.md
       - docs/spec/module-protocol.md
       - docs/spec/open-platform.md
     scenario_tests:
+      MEDIA-19:
+        - tests/e2e/avatar-review.spec.mjs#avatar review is a workbench category and applies scoped review decisions
+        - tests/e2e/avatar-review.spec.mjs#avatar review category is hidden without permission and makes no reads without capability
+        - tests/e2e/avatar-review.spec.mjs#specialist reviewers use the same workbench without requesting academic moderation
+        - tests/e2e/avatar-review.spec.mjs#a forbidden avatar decision removes the preview and pending queue immediately
+      PC-16:
+        - tests/e2e/avatar-review.spec.mjs#workbench separates screening settings and sent-for-review nicknames by permission
+        - tests/e2e/avatar-review.spec.mjs#review and screening access falls back to the authorized APIs if capability discovery fails
       GUARD-04:
         - tests/e2e/reading-cases.spec.mjs#a decision-only reviewer can decide a case without receiving technical evidence
         - tests/e2e/reading-cases.spec.mjs#confirms permanent restriction and reuses the original key after uncertainty
