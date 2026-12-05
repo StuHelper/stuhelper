@@ -1136,20 +1136,35 @@ modules:
   - id: community
     repository: StuHelper/stuhelper-community
     visibility: public
-    implementation: not-implemented
+    implementation: framework
     required:
       - platform
       - moderation
     optional:
+      - identity
       - profiles
       - catalog
       - reviews
       - resources
       - media
+      - notifications
     interface_owner: community
-    contract_status: design-only
+    contract_status: framework
     specifications:
       - docs/spec/social-content.md
+    api: 1
+    capabilities:
+      - community.posts.read
+      - community.posts.write
+      - community.chat.read
+      - community.chat.write
+    capability_requires:
+      community.posts.write:
+        - identity
+      community.chat.read:
+        - identity
+      community.chat.write:
+        - identity
   - id: groups
     repository: StuHelper/stuhelper-groups
     visibility: public
