@@ -79,6 +79,11 @@ modules:
         - internal/sessionapp/phone_mutation_test.go#TestPhoneUnbindAndUncertainWriteReadback
       SSO-PHONE-06:
         - internal/sessionapp/phone_mutation_test.go#TestPhoneConcurrentOperationsDoNotRepeatProviderWrite
+      SSO-PHONE-07:
+        - internal/sessionapp/phone_admission_policy_test.go#TestAdminPhoneAdmissionPolicyBoundsAuditAndIdempotency
+        - internal/sessionapp/phone_admission_policy_test.go#TestAdminPhoneAdmissionPolicyKeepsExistingCountersAndRecentAuthentication
+        - internal/sessionapp/phone_admission_policy_test.go#TestAdminPhoneAdmissionPolicyConcurrentPublicationAndDeploymentClamp
+        - internal/sessionapp/phone_admission_policy_test.go#TestAdminPhoneAdmissionPolicyRechecksDuringProviderPrecheck
       QQB-04:
         - internal/qqbindingapp/assembly_test.go#TestQQBindingAssemblyOAuthBotsFactsAndClosure
         - internal/qqbindingapp/assembly_test.go#TestQQBindingConfigRejectsUnknownFieldsAndPublicFiles
@@ -657,6 +662,9 @@ modules:
         - profile_avatar_review_test.go#TestProfileAvatarScreeningPrecedesHumanReviewAcrossUploadPaths
         - profile_avatar_review_test.go#TestProfileAvatarReviewHTTPPermissionPaginationAndMigration
         - profile_avatar_review_test.go#TestProfileAvatarScreeningRaceCannotPublishCancelledVersion
+      MEDIA-LIFECYCLE-01:
+        - lifecycle_policy_test.go#TestLifecyclePolicyOnlyChangesNewVersions
+        - lifecycle_policy_test.go#TestHTTPLifecyclePolicyUsesOwnRevisionAndAudits
       MEDIA-11:
         - reuse_test.go#TestOwnContentReuseKeepsIndependentApprovalAndReferences
         - reuse_test.go#TestDigestAloneCannotReuseAnotherOwnersFile
@@ -1524,6 +1532,7 @@ applications:
       - docs/spec/personal-center.md
       - docs/spec/student-verification.md
       - docs/spec/media.md
+      - docs/spec/storage-placement.md
       - docs/spec/favorites.md
     optional:
       - catalog
@@ -1816,6 +1825,8 @@ applications:
         - reviews
       moderation.tasks:
         - moderation
+      media.policy.manage:
+        - media
       storage.operations:
         - storage
       storage.custody.operations:
@@ -1831,6 +1842,7 @@ applications:
       - docs/spec/internationalization.md
       - docs/spec/module-lifecycle.md
       - docs/spec/admin-operations.md
+      - docs/spec/media.md
       - docs/spec/catalog-operations.md
       - docs/spec/notifications.md
       - docs/spec/content-management.md
@@ -1902,6 +1914,7 @@ operations:
       - docs/spec/admin-operations.md
       - docs/spec/sso-compatibility.md
       - docs/spec/student-verification.md
+      - docs/spec/storage-placement.md
     scenario_tests:
       GUARD-07:
         - services/stuhelper-common/test_configuration.py#ConfigurationTests.test_guard_circuit_rejects_uninitialized_or_unsafe_marker
