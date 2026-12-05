@@ -1810,6 +1810,11 @@ applications:
       - docs/spec/module-protocol.md
       - docs/spec/open-platform.md
     scenario_tests:
+      MEDIA-19:
+        - tests/e2e/avatar-review.spec.mjs#avatar review is a workbench category and applies scoped review decisions
+        - tests/e2e/avatar-review.spec.mjs#avatar review category is hidden without permission and makes no reads without capability
+      PC-16:
+        - tests/e2e/avatar-review.spec.mjs#workbench separates screening settings and sent-for-review nicknames by permission
       GUARD-04:
         - tests/e2e/reading-cases.spec.mjs#a decision-only reviewer can decide a case without receiving technical evidence
         - tests/e2e/reading-cases.spec.mjs#confirms permanent restriction and reuses the original key after uncertainty
