@@ -666,6 +666,8 @@ modules:
         - profile_avatar_review_test.go#TestProfileAvatarScreeningPrecedesHumanReviewAcrossUploadPaths
         - profile_avatar_review_test.go#TestProfileAvatarReviewHTTPPermissionPaginationAndMigration
         - profile_avatar_review_test.go#TestProfileAvatarScreeningRaceCannotPublishCancelledVersion
+      MEDIA-UPLOAD-PURPOSE-01:
+        - purpose_policy_test.go#TestNonResourcePurposeLimitsOnlyApplyToNewUploads
       MEDIA-LIFECYCLE-01:
         - lifecycle_policy_test.go#TestLifecyclePolicyOnlyChangesNewVersions
         - lifecycle_policy_test.go#TestHTTPLifecyclePolicyUsesOwnRevisionAndAudits
@@ -1000,7 +1002,10 @@ modules:
       - resources.write
       - resources.manage
       - resources.policy.manage
+      - resources.upload-purpose.manage
     capability_requires:
+      resources.upload-purpose.manage:
+        - identity
       resources.policy.manage:
         - identity
       resources.read:
@@ -1010,6 +1015,8 @@ modules:
       resources.manage:
         - identity
     scenario_tests:
+      RES-UPLOAD-PURPOSE-01:
+        - upload_purpose_test.go#TestUploadPurposeMappingIsScopedRevisionedAndAudited
       RES-POLICY-01:
         - upload_policy_test.go#TestHTTPUploadPolicyChecksGlobalPermission
         - upload_policy_test.go#TestUploadPolicyIsRevisionedAuditedAndUsedByEveryInstance
