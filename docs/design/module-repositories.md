@@ -1,7 +1,7 @@
 ---
 type: design
 status: Accepted
-updated: 2026-12-05
+updated: 2026-12-06
 ---
 
 # 按模块划分仓库
@@ -27,31 +27,34 @@ updated: 2026-12-05
 | legal | stuhelper-backend | private | 法律文件、全局变量、发布快照及管理审计。见[法律文件规格](../spec/legal-documents.md) |
 | 应用装配 | stuhelper-backend | private | main 入口、模块连接、正式二进制与镜像 |
 | Web | stuhelper-web | public | 学生端 Web、同源 API 传输与用户业务入口 |
+| TypeScript SDK | stuhelper-sdk-ts | public | 平台无关 TypeScript SDK（`@stuhelper/sdk`），供 Web 与小程序共用协议、传输适配与业务客户端 |
+| 微信小程序 | stuhelper-miniprogram | public | 基于原生 TypeScript 与 WXML/WXSS 的企业主体微信小程序端 |
 | Admin | stuhelper-admin | public | 基于 Vben 的管理端、运营入口与宿主认证接入 |
 | 工程工具 | stuhelper-tooling | public | 共享 CLI、action、workflow 与 Lefthook 预设 |
 | profiles | stuhelper-profiles | public | 昵称、头像引用、简介、隐私偏好与业务账号生命周期 |
-| verification | stuhelper-verification | private | 学生资格、独立实名、审核材料与具体认证流程 |
-| campus-adapters | stuhelper-campus-adapters | private | 学校认证协议、学校数据适配与来源映射 |
-| storage | stuhelper-storage | public | 存储实例、准入与容量预占、副本账本、校验修复、可靠任务、清理，以及用户账号托管申请流程 |
-| storage-contribution | stuhelper-storage-contribution | public | 贡献同意、额度与保留空间、期限、暂停退出、撤权及核验统计 |
-| storage-bhpan | stuhelper-storage-bhpan | public | BHpan 登录、稳定身份、目录与文件传输协议；由 storage 的 adapter 桥接使用 |
+| verification | stuhelper-verification | private | 学生资格、独立实名、审核材料、具体认证流程（同仓收拢 `adapters/` 校内适配与 `qqbinding/` QQ 绑定） |
+| campus-adapters | stuhelper-verification（`adapters/`） | private | 学校认证协议、学校数据适配与来源映射 |
+| storage | stuhelper-storage | public | 存储实例、准入与容量预占、副本账本、校验修复、清理与账号托管（同仓收拢 `media/`、`contribution/`、`bhpan/`） |
+| storage-contribution | stuhelper-storage（`contribution/`） | public | 贡献同意、额度与保留空间、期限、暂停退出、撤权及核验统计 |
+| storage-bhpan | stuhelper-storage（`bhpan/`） | public | BHpan 登录、稳定身份、目录与文件传输协议；由 storage 的 adapter 桥接使用 |
 | catalog | stuhelper-catalog | public | 学校、院系、学期、课程、教师、开课与个人课表 |
 | reviews | stuhelper-reviews | public | 课程评价、导师评论、评分、回复、投票与草稿 |
 | guard | stuhelper-guard | private | 按类别计数、风险评估、下载额度、潮汐、处置案件和申诉 |
 | resources | stuhelper-resources | public | 统一分类及字段、课程关联、资料版本、作品许可、审核、访问授权、目录与交付状态 |
 | billing | stuhelper-billing | private | 积分、Ivory、收费、会员售卖、奖励、退款与交易权益凭据 |
-| moderation | stuhelper-moderation | public | 内容审核、举报、申诉与处置结果，内容模块执行状态变化 |
-| media | stuhelper-media | public | 通用文件、不可变版本、上传会话、业务引用、当前权限下载与文件清理协调 |
-| qq-binding | stuhelper-qq-binding | private | QQ 号码与 QQ 互联身份、验证码、OAuth、绑定审计和事件 |
-| favorites | stuhelper-favorites | public | 收藏、收藏夹及目标名称快照 |
+| moderation | stuhelper-services（`moderation/`） | public | 内容审核、举报、申诉与处置结果，内容模块执行状态变化 |
+| media | stuhelper-storage（`media/`） | public | 通用文件、不可变版本、上传会话、业务引用、当前权限下载与文件清理协调 |
+| qq-binding | stuhelper-verification（`qqbinding/`） | private | QQ 号码与 QQ 互联身份、验证码、OAuth、绑定审计和事件 |
+| favorites | stuhelper-services（`favorites/`） | public | 收藏、收藏夹及目标名称快照 |
 | groups | stuhelper-groups | public | 群准入、名片、消息治理与娱乐命令 |
-| information-query | stuhelper-information-query | public | 授权范围内的跨模块查询、审计和批量预览 |
+| community | stuhelper-community | public | 校园墙动态、评论互动与站内实时群聊（当前已建框架仓） |
+| information-query | stuhelper-services（`informationquery/`） | public | 授权范围内的跨模块查询、审计和批量预览 |
 | open-platform | stuhelper-open-platform | public | 开发者应用审批、业务授权与撤回 |
-| search | stuhelper-search | public | 可重建搜索索引、热度与发现查询 |
-| notifications | stuhelper-notifications | public | 站内通知、发送意图、渠道投递与偏好 |
+| search | stuhelper-services（`search/`） | public | 可重建搜索索引、热度与发现查询 |
+| notifications | stuhelper-services（`notifications/`） | public | 站内通知、发送意图、渠道投递与偏好 |
 | 运维仓库 | stuhelper-ops | private | Compose、部署组合、官方 SSO/Koishi 运维与恢复 |
 
-延期的社交模块 community 在架构清单中标记为 `not-implemented`，当前工作区不检出 stuhelper-community。动态、关注、屏蔽和动态内互动见[社交规格](../spec/social-content.md)。
+社交模块 `stuhelper-community` 已完成公开框架仓创建并纳入工作区清单，具体校园墙与站内群聊能力按阶段推进。规格见[社交规格](../spec/social-content.md)。
 
 campus-adapters 负责学校认证与教务数据接入。文件业务按业务 → media → storage → adapter 的方向调用，供应商凭据由私有 backend 管理。
 
@@ -63,12 +66,12 @@ campus-adapters 负责学校认证与教务数据接入。文件业务按业务 
 | --- | --- | --- |
 | 课程资料业务 | resources；调用 catalog、moderation 等公开接口 | 课程关联、业务审核、访问权益、展示和目录由使用方维护 |
 | 其他业务或文件系统 | 相应业务模块 | 使用 media 的文件引用，不直接操作副本、供应商账号或凭据 |
-| 通用文件服务 | media / stuhelper-media | 管理逻辑文件、版本和业务引用，通过 storage 接口使用物理存储 |
+| 通用文件服务 | media / stuhelper-storage（`media/`） | 管理逻辑文件、版本和业务引用，通过 storage 接口使用物理存储 |
 | 通用存储服务 | storage / stuhelper-storage | 管理实例、容量、物理副本、放置、校验、修复及清理 |
 | 平台存储账号管理 | storage + 私有 backend；Admin 提供运营界面 | storage 保存实例、准入、额度和操作账本；backend 保管凭据并登录供应商 |
 | 用户账号托管 | storage 的 custody + 私有 backend | custody 保存同意、申请、归属及恢复状态；backend 执行加密保管、登录和凭据轮换 |
-| 用户容量贡献 | storage-contribution / stuhelper-storage-contribution | 选择已托管实例，管理贡献条件，通过 storage 公开接口协调生效和退出 |
-| BHpan adapter | storage 的 drivers/bhpan + stuhelper-storage-bhpan | 前者将通用存储端口映射到后者的供应商协议，backend 负责装配 |
+| 用户容量贡献 | storage-contribution / stuhelper-storage（`contribution/`） | 选择已托管实例，管理贡献条件，通过 storage 公开接口协调生效和退出 |
+| BHpan adapter | storage 的 drivers/bhpan + stuhelper-storage（`bhpan/`） | 前者将通用存储端口映射到后者的供应商协议，backend 负责装配 |
 | S3/COS 等 adapter | 后续协议实现与桥接 | 当前尚未实现，沿用通用存储端口 |
 | 激励与账务 | 奖励规则后续独立实现，记账归 billing | 贡献榜、奖励计算与贡献到账务接入延期，不阻塞存储和文件能力 |
 
@@ -84,7 +87,7 @@ backend 的 credentials 与 bhpancustody 保存和使用敏感凭据，公共 st
 
 AI、Store、支付网关与独立站点文档沿用各自仓库。平台业务账务维护支付提供方接口与账本规则。参见[私有账务模块与业务接入](wallet-and-points.md)。
 
-已交付 Web 与 stuhelper-admin。微信小程序、Android、iOS 与 HarmonyOS 延期，技术路线与待确认事项见[原生多端设计](native-clients.md)。
+已交付 Web 与 stuhelper-admin，并启动 `stuhelper-sdk-ts` 与企业主体微信小程序 `stuhelper-miniprogram`。Android、iOS 与 HarmonyOS 延期，详见[原生多端设计](native-clients.md)。
 
 客户端按模块组合界面并使用版本化 SDK，服务端执行业务规则。
 

@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { gitEnvironment } from './git-environment.mjs';
 
-const modules = ['platform', 'web', 'admin', 'catalog', 'reviews', 'moderation', 'storage', 'media', 'resources', 'search', 'open-platform'];
+const modules = ['platform', 'web', 'admin', 'catalog', 'reviews', 'services', 'storage', 'resources', 'open-platform'];
 const versionTag = /^v(?:\d+\.\d+\.\d+|\d{4}\.\d{2}\.\d{2}\.\d+)$/;
 // actions/checkout fetches the PR merge commit and its parents at depth two.
 export function pullRequestLockChanged(cwd) {

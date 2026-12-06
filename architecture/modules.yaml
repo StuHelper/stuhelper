@@ -15,7 +15,10 @@ modules:
       - docs/spec/module-protocol.md
       - docs/spec/action-eligibility.md
       - docs/spec/data-retention.md
+      - docs/spec/admin-operations.md
     scenario_tests:
+      OPS-ALERT-POLICY-01:
+        - postgres/ops_alert_policy_test.go#TestOpsAlertPolicyRevisionAndExecutorReceipt
       MOD-09:
         - application/app_test.go#TestCapabilityEndpointRejectsIncompleteProbeAndRecovers
       PLAT-CONFIG-01:
@@ -32,6 +35,7 @@ modules:
     capabilities:
       - platform.status
       - platform.modules
+      - platform.ops-alert-policy.manage
     capability_requires: {}
     critical: true
   - id: identity
@@ -79,6 +83,11 @@ modules:
         - internal/sessionapp/phone_mutation_test.go#TestPhoneUnbindAndUncertainWriteReadback
       SSO-PHONE-06:
         - internal/sessionapp/phone_mutation_test.go#TestPhoneConcurrentOperationsDoNotRepeatProviderWrite
+      SSO-PHONE-07:
+        - internal/sessionapp/phone_admission_policy_test.go#TestAdminPhoneAdmissionPolicyBoundsAuditAndIdempotency
+        - internal/sessionapp/phone_admission_policy_test.go#TestAdminPhoneAdmissionPolicyKeepsExistingCountersAndRecentAuthentication
+        - internal/sessionapp/phone_admission_policy_test.go#TestAdminPhoneAdmissionPolicyConcurrentPublicationAndDeploymentClamp
+        - internal/sessionapp/phone_admission_policy_test.go#TestAdminPhoneAdmissionPolicyRechecksDuringProviderPrecheck
       QQB-04:
         - internal/qqbindingapp/assembly_test.go#TestQQBindingAssemblyOAuthBotsFactsAndClosure
         - internal/qqbindingapp/assembly_test.go#TestQQBindingConfigRejectsUnknownFieldsAndPublicFiles
@@ -167,10 +176,27 @@ modules:
       - profiles.group-card.read
       - profiles.manage
       - profiles.public
+      - profiles.qq-profile-adoption
+      - profiles.screening-config
+      - profiles.nickname-review
     capability_requires:
       profiles.manage:
         - identity
+      profiles.qq-profile-adoption:
+        - identity
+        - media
+        - qq-binding
+      profiles.screening-config:
+        - identity
+      profiles.nickname-review:
+        - identity
     scenario_tests:
+      PC-15:
+        - avatar_choice_test.go#TestQQProfileSelectionReplaysAndAppliesNicknameDespiteAvatarFailure
+        - avatar_choice_test.go#TestNewestAvatarChoiceWinsAndAutoActivatesOnlyAfterReady
+        - avatar_choice_test.go#TestAvatarReviewKeepsPreviousImageUntilExplicitRemoval
+      PC-16:
+        - profile_screening_test.go#TestProfileScreeningSettingsAndSharedLocalPolicy
       PC-08:
         - integration_test.go#TestProfileOwnershipReplayConcurrentRevisionAndRuntimeRole
         - avatar_recovery_test.go#TestFlushPendingAvatarReleasesAfterRestartSkipsActiveVersionsAndAdvancesPastFailures
@@ -199,7 +225,8 @@ modules:
       PC-14:
         - closure_admin_test.go#TestClosureAdminFilteringChronologicalCursorAndAuditEvents
   - id: campus-adapters
-    repository: StuHelper/stuhelper-campus-adapters
+    repository: StuHelper/stuhelper-verification
+    module_path: adapters
     visibility: private
     implementation: in-progress
     required:
@@ -265,8 +292,11 @@ modules:
         - encryption_integration_test.go#TestRestrictedCiphertextPerVersionAndRotation
         - encryption_integration_test.go#TestRestrictedReplicaHealthUsesPhysicalBytes
         - encryption_test.go#TestRestrictedEnvelopeRestoreAndAuthenticatedChunks
+      SP-TRANSFER-01:
+        - transfer_policy_integration_test.go#TestSharedCloudAccountTransferPolicy
   - id: storage-bhpan
-    repository: StuHelper/stuhelper-storage-bhpan
+    repository: StuHelper/stuhelper-storage
+    module_path: bhpan
     visibility: public
     implementation: library
     required: []
@@ -361,6 +391,10 @@ modules:
         - public_profile_test.go#TestPublicProfileUsesCollegeNameWithoutGuessingMissingGrade
       SV-05:
         - integration_test.go#TestStudentAndIndependentIdentityMatch
+      SV-IDV2-03:
+        - external_identity_policy_test.go#TestMarketPolicyPausePreservesReservedAttempts
+      SV-U2-03:
+        - external_identity_policy_test.go#TestSchoolFaceIDPolicySharesExistingCountersAndCaps
       SV-22:
         - advanced_test.go#TestMailExpiresWithDiagnosticAndUserCanStartNewChallenge
         - advanced_test.go#TestMailDiagnosticsMigrationPreservesFailedJob
@@ -546,7 +580,8 @@ modules:
     eligibility_facts:
       content_access: verification
   - id: moderation
-    repository: StuHelper/stuhelper-moderation
+    repository: StuHelper/stuhelper-services
+    module_path: moderation
     visibility: public
     implementation: in-progress
     required:
@@ -614,7 +649,8 @@ modules:
         - teacher_homepage_complaint_test.go#TestTeacherHomepageComplaintQueueAndScope
         - teacher_homepage_complaint_test.go#TestTeacherHomepageComplaintRetention
   - id: media
-    repository: StuHelper/stuhelper-media
+    repository: StuHelper/stuhelper-storage
+    module_path: media
     visibility: public
     implementation: library
     required:
@@ -636,6 +672,15 @@ modules:
         - upload_recovery_test.go#TestFinalChunkReplayReconcilesOriginalStorageHandle
       MEDIA-16:
         - retention_sweep_test.go#TestRetentionFailureDoesNotDelayOtherExpiredVersions
+      MEDIA-19:
+        - profile_avatar_review_test.go#TestProfileAvatarScreeningPrecedesHumanReviewAcrossUploadPaths
+        - profile_avatar_review_test.go#TestProfileAvatarReviewHTTPPermissionPaginationAndMigration
+        - profile_avatar_review_test.go#TestProfileAvatarScreeningRaceCannotPublishCancelledVersion
+      MEDIA-UPLOAD-PURPOSE-01:
+        - purpose_policy_test.go#TestNonResourcePurposeLimitsOnlyApplyToNewUploads
+      MEDIA-LIFECYCLE-01:
+        - lifecycle_policy_test.go#TestLifecyclePolicyOnlyChangesNewVersions
+        - lifecycle_policy_test.go#TestHTTPLifecyclePolicyUsesOwnRevisionAndAudits
       MEDIA-11:
         - reuse_test.go#TestOwnContentReuseKeepsIndependentApprovalAndReferences
         - reuse_test.go#TestDigestAloneCannotReuseAnotherOwnersFile
@@ -644,7 +689,8 @@ modules:
         - reuse_test.go#TestReuseLostResponseAndRestartDoNotResendOrApprove
         - reuse_test.go#TestCancelledReuseReleasesOnlyTheNewHandle
   - id: storage-contribution
-    repository: StuHelper/stuhelper-storage-contribution
+    repository: StuHelper/stuhelper-storage
+    module_path: contribution
     visibility: public
     implementation: library
     required:
@@ -656,11 +702,15 @@ modules:
     specifications:
       - docs/spec/storage-contribution.md
     scenario_tests:
+      CONTRIB-19:
+        - policy_settings_test.go#TestContributionAdminPolicyAuthorizationAndRevision
+        - policy_settings_test.go#TestContributionAdminPolicyPersistsAcrossServicesWithoutRewritingCommitments
       ST-03:
         - reopen_test.go#TestExitedContributionReleasesActiveQuotaAndReopensSameBinding
 
   - id: favorites
-    repository: StuHelper/stuhelper-favorites
+    repository: StuHelper/stuhelper-services
+    module_path: favorites
     visibility: public
     implementation: in-progress
     required:
@@ -731,12 +781,15 @@ modules:
       - reviews.read
       - reviews.write
       - reviews.moderate
+      - reviews.heat-weights
     capability_requires:
       reviews.read:
         - identity
       reviews.write:
         - identity
       reviews.moderate:
+        - identity
+      reviews.heat-weights:
         - identity
     scenario_tests:
       GUARD-02:
@@ -803,6 +856,7 @@ modules:
         - management_test.go#TestPresentationConfigAndAttributionChangesAreScopedAndVersioned
       ACAD-40:
         - management_test.go#TestPresentationConfigAndAttributionChangesAreScopedAndVersioned
+        - heat_weights_test.go#TestHeatWeightsPublishSharedRevisionAndKeepOlderWritersCompatible
         - presentation_test.go#TestPresentationHTTPPreservesRatingTexts
       ACAD-41:
         - append_test.go#TestCourseAppendFirstPublicationWindow
@@ -959,7 +1013,13 @@ modules:
       - resources.read
       - resources.write
       - resources.manage
+      - resources.policy.manage
+      - resources.upload-purpose.manage
     capability_requires:
+      resources.upload-purpose.manage:
+        - identity
+      resources.policy.manage:
+        - identity
       resources.read:
         - identity
       resources.write:
@@ -967,6 +1027,11 @@ modules:
       resources.manage:
         - identity
     scenario_tests:
+      RES-UPLOAD-PURPOSE-01:
+        - upload_purpose_test.go#TestUploadPurposeMappingIsScopedRevisionedAndAudited
+      RES-POLICY-01:
+        - upload_policy_test.go#TestHTTPUploadPolicyChecksGlobalPermission
+        - upload_policy_test.go#TestUploadPolicyIsRevisionedAuditedAndUsedByEveryInstance
       GUARD-01:
         - guard_scoped_reads_test.go#TestGuardMixedResourceRoutesRetainProviderAdmission
       GUARD-02:
@@ -1077,20 +1142,35 @@ modules:
   - id: community
     repository: StuHelper/stuhelper-community
     visibility: public
-    implementation: not-implemented
+    implementation: framework
     required:
       - platform
       - moderation
     optional:
+      - identity
       - profiles
       - catalog
       - reviews
       - resources
       - media
+      - notifications
     interface_owner: community
-    contract_status: design-only
+    contract_status: framework
     specifications:
       - docs/spec/social-content.md
+    api: 1
+    capabilities:
+      - community.posts.read
+      - community.posts.write
+      - community.chat.read
+      - community.chat.write
+    capability_requires:
+      community.posts.write:
+        - identity
+      community.chat.read:
+        - identity
+      community.chat.write:
+        - identity
   - id: groups
     repository: StuHelper/stuhelper-groups
     visibility: public
@@ -1169,6 +1249,10 @@ modules:
         - audit_admission_test.go#TestUnknownStagePausesAdmissionSanctions
       QQ-13:
         - audit_admission_test.go#TestAdmissionUsesDeployedChannelAndOptionalConnect
+      QQ-GOVERNANCE-01:
+        - governance_policy_test.go#TestGovernancePolicyRequiresCurrentGroupScopeAndWorkerReceipt
+        - governance_policy_test.go#TestGovernanceTargetRejectsAliasesAndDuplicatePhysicalRooms
+        - koishi/governance-policy.test.mjs#TestGovernancePolicyAppliesOnlyAfterConfirmationAndFailsClosed
       QQ-14:
         - koishi/runtime.test.mjs#TestLocalArchiveWhitelistAndDeduplication
         - koishi/runtime.test.mjs#TestLocalArchiveRetentionCanBePausedAndResumed
@@ -1186,7 +1270,8 @@ modules:
       BE-03:
         - integration_test.go#TestBEEntertainmentDisabledSelfOnlyCooldownAndNoViolation
   - id: information-query
-    repository: StuHelper/stuhelper-information-query
+    repository: StuHelper/stuhelper-services
+    module_path: informationquery
     visibility: public
     implementation: in-progress
     required:
@@ -1234,8 +1319,12 @@ modules:
       IQ-12:
         - httpapi/request_test.go#TestPreviewAcceptsFullUnicodeBatchWithinBodyLimit
       IQ-13:
-        - service_test.go#TestStructuredPurposeAndExternalTicket
-        - httpapi/request_test.go#TestQueryAndAuditRejectFreeFormPurposeWithoutStoringIt
+        - user_search_test.go#TestUserSearchUsesCurrentSchoolScopeAndCommitsAudit
+        - user_search_test.go#TestUserSelectorUsesRolePermissionWithoutDetailedDisclosure
+        - httpapi/handler_test.go#TestAdminUserSearchSDKAndRequestBoundaries
+      IQ-14:
+        - settings_test.go#TestLiveSettingsRequireSiteAuthorizationAndConfiguredBot
+        - postgres/settings_test.go#TestSettingsRevisionIdempotencyAndAuditTransaction
   - id: open-platform
     repository: StuHelper/stuhelper-open-platform
     visibility: public
@@ -1283,7 +1372,8 @@ modules:
       RET-05:
         - repair_test.go#TestCleanupIsBoundedPreservesLiveDataAndRollsBackFailures
   - id: search
-    repository: StuHelper/stuhelper-search
+    repository: StuHelper/stuhelper-services
+    module_path: search
     visibility: public
     implementation: in-progress
     required:
@@ -1314,6 +1404,8 @@ modules:
       DS-04:
         - integration_test.go#TestMyVotesHTTPAndTimeout
       DS-05:
+        - runtime_heat_window_test.go#TestPublishedHeatWindowAcrossInstancesAndSnapshots
+        - runtime_heat_window_test.go#TestHeatWindowRequiresVerifiedProjectionCoverage
         - popular_scale_test.go#TestPopularFixedSnapshotRenewalExpiryAndRevocation
         - activity_test.go#TestHeatWeightsWindowAndTeachers
         - activity_test.go#TestActivityOwnership
@@ -1326,7 +1418,8 @@ modules:
         - activity_test.go#TestActivityReplayAndRebuild
         - activity_test.go#TestActivitySnapshotPagination
   - id: notifications
-    repository: StuHelper/stuhelper-notifications
+    repository: StuHelper/stuhelper-services
+    module_path: notifications
     visibility: public
     implementation: in-progress
     required:
@@ -1346,8 +1439,11 @@ modules:
     capabilities:
       - notifications.inbox
       - notifications.consume
+      - notifications.configure
     capability_requires:
       notifications.inbox:
+        - identity
+      notifications.configure:
         - identity
     scenario_tests:
       NT-01:
@@ -1387,8 +1483,13 @@ modules:
       NT-12:
         - closure_maintenance_test.go#TestClosureMarkerExpiresFromDurableCompletion
         - closure_maintenance_test.go#TestDelayedDeliveryAndAccountClosureShareRecipientLock
+      NT-13:
+        - settings_test.go#TestNotificationSettingsLiveRevisionAndAudit
+        - settings_test.go#TestNotificationSettingsConcurrentAndHTTPAuthorization
+        - settings_test.go#TestNotificationSettingsAuditPinsRevisionAndFilters
   - id: qq-binding
-    repository: StuHelper/stuhelper-qq-binding
+    repository: StuHelper/stuhelper-verification
+    module_path: qqbinding
     visibility: private
     implementation: in-progress
     required:
@@ -1456,12 +1557,27 @@ modules:
       QQB-06:
         - resolver_test.go#TestGroupIdentityAuthorizationUnlinkAndOutbox
         - resolver_test.go#TestManualNumberCannotActAsOneBotIdentity
+      QQB-07:
+        - profile_offer_test.go#TestQQProfileOfferIsScopedAndPurged
+        - profile_offer_test.go#TestQQProfileOfferSkipsOrToleratesProviderFailure
+        - profile_offer_test.go#TestQQProfileOfferStopsOnBindingRevisionChange
+  - id: sdk-ts
+    repository: StuHelper/stuhelper-sdk-ts
+    visibility: public
+    implementation: library
+    required: []
+    optional: []
+    interface_owner: sdk-ts
+    contract_status: library
+    specifications:
+      - docs/spec/native-clients.md
 applications:
   - id: backend
     repository: StuHelper/stuhelper-backend
     visibility: private
     implementation: framework
     specifications:
+      - docs/spec/admin-operations.md
       - docs/spec/access-guard.md
       - docs/spec/review-reading-access.md
       - docs/spec/academic-content.md
@@ -1474,6 +1590,7 @@ applications:
       - docs/spec/personal-center.md
       - docs/spec/student-verification.md
       - docs/spec/media.md
+      - docs/spec/storage-placement.md
       - docs/spec/favorites.md
     optional:
       - catalog
@@ -1500,6 +1617,9 @@ applications:
       resources.read:
         - resources
     scenario_tests:
+      AO-08:
+        - internal/sessionapp/navigation_test.go#TestAdminNavigationScopedAndCurrent
+        - internal/sessionapp/navigation_test.go#TestAdminNavigationRequiresSession
       GUARD-01:
         - internal/guardapp/routes_test.go#TestGuardRoutesAuthenticateAndCheckContentBeforeGuard
       GUARD-02:
@@ -1596,6 +1716,14 @@ applications:
       - search
       - groups
     capability_requires:
+      profiles.avatar-management:
+        - profiles
+        - identity
+        - media
+      profiles.qq-profile-adoption:
+        - profiles
+        - media
+        - qq-binding
       guard.read:
         - guard
       catalog.directory:
@@ -1640,6 +1768,20 @@ applications:
       - docs/spec/notifications.md
       - docs/spec/legal-documents.md
     scenario_tests:
+      QQB-07:
+        - tests/e2e/account-security.spec.mjs#QQ profile preview is offered separately and starts unchecked
+        - tests/e2e/account-security.spec.mjs#QQ profile offer previews same origin and can be skipped without a profile write
+        - tests/e2e/account-security.spec.mjs#an expired QQ profile offer preserves the completed binding and can be dismissed
+      PC-15:
+        - tests/e2e/account-security.spec.mjs#QQ profile adoption sends only the selected nickname
+        - tests/e2e/account-security.spec.mjs#QQ profile adoption sends only the selected avatar for review
+        - tests/e2e/profile.spec.mjs#removing an avatar cancels pending review without losing unsaved preferences
+        - tests/e2e/profile.spec.mjs#replacing a profile avatar uses the existing media upload and waits for approval
+      PC-16:
+        - tests/e2e/profile.spec.mjs#a pending first nickname keeps the empty active value and does not block preference edits
+        - tests/e2e/profile.spec.mjs#a rejected nickname stays editable while the last active name remains in use
+        - tests/e2e/profile.spec.mjs#the overview acknowledges a first nickname in review and lets the owner edit again
+        - tests/e2e/account-security.spec.mjs#retrying adoption of both QQ fields reuses only the original request
       GUARD-03:
         - tests/e2e/academic.spec.mjs#teacher notes follow the server cursor through empty pages and retain rows on retry
         - tests/e2e/academic.spec.mjs#teacher notes remove previously read content when a later page is denied
@@ -1710,8 +1852,15 @@ applications:
       - open-platform
       - qq-binding
       - information-query
+      - notifications
       - groups
     capability_requires:
+      media.avatar-review:
+        - media
+      profiles.screening-config:
+        - profiles
+      profiles.nickname-review:
+        - profiles
       guard.view:
         - guard
       guard.rules.manage:
@@ -1734,6 +1883,8 @@ applications:
         - reviews
       moderation.tasks:
         - moderation
+      media.policy.manage:
+        - media
       storage.operations:
         - storage
       storage.custody.operations:
@@ -1749,6 +1900,9 @@ applications:
       - docs/spec/internationalization.md
       - docs/spec/module-lifecycle.md
       - docs/spec/admin-operations.md
+      - docs/spec/media.md
+      - docs/spec/catalog-operations.md
+      - docs/spec/notifications.md
       - docs/spec/content-management.md
       - docs/spec/academic-content.md
       - docs/spec/legal-documents.md
@@ -1761,10 +1915,19 @@ applications:
       - docs/spec/qq-binding.md
       - docs/spec/qq-group-services.md
       - docs/spec/personal-center.md
+      - docs/spec/media.md
       - docs/spec/information-query.md
       - docs/spec/module-protocol.md
       - docs/spec/open-platform.md
     scenario_tests:
+      MEDIA-19:
+        - tests/e2e/avatar-review.spec.mjs#avatar review is a workbench category and applies scoped review decisions
+        - tests/e2e/avatar-review.spec.mjs#avatar review category is hidden without permission and makes no reads without capability
+        - tests/e2e/avatar-review.spec.mjs#specialist reviewers use the same workbench without requesting academic moderation
+        - tests/e2e/avatar-review.spec.mjs#a forbidden avatar decision removes the preview and pending queue immediately
+      PC-16:
+        - tests/e2e/avatar-review.spec.mjs#workbench separates screening settings and sent-for-review nicknames by permission
+        - tests/e2e/avatar-review.spec.mjs#review and screening access falls back to the authorized APIs if capability discovery fails
       GUARD-04:
         - tests/e2e/reading-cases.spec.mjs#a decision-only reviewer can decide a case without receiving technical evidence
         - tests/e2e/reading-cases.spec.mjs#confirms permanent restriction and reuses the original key after uncertainty
@@ -1798,6 +1961,40 @@ applications:
         - tests/e2e/resources.spec.mjs#grant creation and revocation retain the subject and respect current permissions
       RS-11:
         - tests/e2e/resources.spec.mjs#directory editing saves revision and configured names
+  - id: miniprogram
+    repository: StuHelper/stuhelper-miniprogram
+    visibility: public
+    implementation: in-progress
+    optional:
+      - identity
+      - legal
+      - profiles
+      - verification
+      - catalog
+      - reviews
+      - favorites
+      - notifications
+    specifications:
+      - docs/spec/native-clients.md
+      - docs/spec/sso-compatibility.md
+      - docs/spec/academic-content.md
+      - docs/spec/my-courses.md
+      - docs/spec/favorites.md
+      - docs/spec/personal-center.md
+      - docs/spec/notifications.md
+      - docs/spec/legal-documents.md
+      - docs/spec/internationalization.md
+    scenario_tests:
+      CLIENT-01:
+        - tests/auth-flow.test.ts#completes bearer session authentication and profile load without client secrets
+      CLIENT-02:
+        - tests/auth-flow.test.ts#rejects cancelled or missing exchange callback without storing a session
+      CLIENT-03:
+        - tests/auth-flow.test.ts#routes unbound WeChat identity to explicit web-view binding without guessing SSO accounts
+      CLIENT-04:
+        - tests/auth-flow.test.ts#reuses idempotency key when review publication times out
+      CLIENT-05:
+        - tests/auth-flow.test.ts#hides disabled module capabilities while server remains authoritative
 operations:
   - id: ops
     repository: StuHelper/stuhelper-ops
@@ -1809,7 +2006,10 @@ operations:
       - docs/spec/admin-operations.md
       - docs/spec/sso-compatibility.md
       - docs/spec/student-verification.md
+      - docs/spec/storage-placement.md
     scenario_tests:
+      OPS-ALERT-POLICY-01:
+        - services/ops-healthcheck/test_healthcheck.py#HealthcheckAndAlertTests.test_ops_alert_policy_sync_and_offline_delivery
       GUARD-07:
         - services/stuhelper-common/test_configuration.py#ConfigurationTests.test_guard_circuit_rejects_uninitialized_or_unsafe_marker
       GUARD-08:

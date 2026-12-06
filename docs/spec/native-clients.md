@@ -1,40 +1,40 @@
 ---
 type: spec
-status: InReview
-updated: 2026-10-25
+status: Accepted
+updated: 2026-12-06
 ---
 
 # 原生客户端行为
 
 ## 范围与适用情况
 
-当前只推进 Web 和 stuhelper-admin，微信小程序、Android、iOS 与 HarmonyOS 暂时搁置。以下原生端机制保留为后续参考，当前没有客户端实现。技术机制与各端成本见[原生多端设计](../design/native-clients.md)。
+本规格适用于企业主体微信小程序（`stuhelper-miniprogram`）及后续 Android、iOS 与 HarmonyOS 原生客户端。共享 TS 协议层由 `stuhelper-sdk-ts` 提供，架构见[原生多端设计](../design/native-clients.md)。
 
 ## 身份与会话
 
-移动端分别注册公有客户端，通过系统认证会话使用授权码与 S256 PKCE 登录。PKCE 保护授权码兑换过程，客户端使用适用于公有客户端的凭据方案。
+微信小程序采用独立无 Cookie 的 Bearer 会话令牌（`Authorization: Bearer <token>`），与浏览器 `HttpOnly` Cookie 会话在持久化与鉴权层严格隔离，禁止混用或互转，且客户端不内置 `AppSecret` 或 OIDC client secret。
 
-登录核对 state、nonce、redirect、issuer、audience 和令牌有效期，按具体 client 与 audience 接受 token。取消、过期或进程恢复后重新核对授权意图，回调继续绑定原发起用户。
+`wx.login()` 仅证明对应 appid 下的微信平台身份。未绑定 StuHelper SSO 账号时，必须经自有业务域名 `<web-view>` 完成 Casdoor OIDC 登录与用户显式确认；严禁凭邮箱、手机号或 openid 猜测关联账号。
 
-微信登录只证明对应 appid 下的平台身份。绑定已有 SSO 账号必须有双方身份的有效证明与用户确认；缺失 unionid 时不推断跨应用身份。换绑/解绑需重新认证与审计。绑定凭证短时、一次性并关联发起端，不通过 URL、二维码或 postMessage 明文传递 access token。
+绑定确认后，服务端仅通过回跳提供短时一次性 `exchange_code`，原生页结合原发起 `bind_token` 原子换取 Bearer 会话，严禁通过 URL、二维码或 `postMessage` 明文传递令牌。取消或过期后不创建绑定与会话。
 
-Web BFF（供浏览器使用的后端）的 cookie 使用 HttpOnly/Secure 等适用属性并执行 CSRF 防护；移动端采用系统安全存储。服务端依然是权限、学生资格和可见性规则的执行者。
+Bearer 会话复用服务端实时权限、学校范围、30 分钟上游复核、强制下线、全部设备退出和 `consent_required` 法律条款门禁。解绑微信记录操作审计并要求幂等键。
+
+移动端原生 App（延期）继续按公有客户端与系统浏览器授权码 + S256 PKCE 规则接入。
 
 ## 功能与离线
 
-各端依据服务端 capability 与自身支持版本展示功能；深链接指向未启用模块或不支持功能时明确反馈。首期离线只支持已缓存的公开课程目录、本人课表和本人草稿。评价全文、认证、支付、群管理和权限相关操作需要联网。恢复网络后同步草稿，冲突时由用户选择保留版本。其他离线下载能力延期；发布评价、课程编辑、身份绑定只有服务端确认后才展示成功，网络重试使用幂等标识。
+各端依据服务端 `/api/v1/system/capabilities` 与自身支持范围展示入口；小程序端隐藏 iOS 禁止的虚拟支付与充值入口。深链接指向未启用模块时明确反馈，服务端仍拒绝未授权请求。
 
-端间共享 API 定义、错误语义与验收场景，原生 UI、导航、设备存储、推送和生命周期各自实现。服务端不能靠开关下发客户端尚未包含的原生功能包。
+首期微信小程序覆盖登录绑定、条款同意、课程与教师目录、评课读写、我的课表、收藏、站内通知与学生认证，并支持八种语言与阿拉伯语 RTL。发布评价、收藏与解绑等写入使用幂等键，网络不确定时只重试原请求。
 
 ## 验收场景
 
 | 场景 | 初始条件与动作 | 预期结果 |
 | --- | --- | --- |
-| CLIENT-01 | 在任一原生端完成 SSO 登录与业务请求 | 对应原 subject，验证正确 audience，未内置服务端 secret |
-| CLIENT-02 | 授权取消、回调过期或 state/nonce 不匹配 | 不创建会话，不错绑用户，可重新开始 |
-| CLIENT-03 | 微信身份尚未关联 SSO，尝试使用受限业务 | 进入明确绑定流程，不凭 email/手机号/openid 猜测 SSO 账号 |
-| CLIENT-04 | 发布请求超时后重试 | 只出现一次已确认内容，结果未知时可查询 |
-| CLIENT-05 | 旧客户端进入关闭模块的深链接 | 展示明确不可用状态，服务器也拒绝操作 |
+| CLIENT-01 | 在微信小程序完成 Bearer 会话登录与资料读取 | 对应原 subject，不携带浏览器 Cookie，未内置服务端 secret |
+| CLIENT-02 | 绑定取消、回调缺失或 `exchange_code` 过期/重放 | 不创建会话，不错绑用户，可重新发起登录 |
+| CLIENT-03 | 微信身份尚未关联 SSO，发起登录或访问受限业务 | 进入 `<web-view>` 明确绑定流程，不凭邮箱/手机号/openid 猜测账号 |
+| CLIENT-04 | 评课发布请求超时后重试 | 复用原幂等键与原始表单快照，不产生重复内容 |
+| CLIENT-05 | 服务端关闭某业务 capability | 客户端隐藏对应入口，服务端同时拒绝直接访问 |
 | CLIENT-06 | iOS/HarmonyOS 模拟器检查通过 | 仅记录对应测试通过，签名、真机和商店验收仍独立记录 |
-
-各端最低系统版本、原生回调方案、会话形式、小程序绑定体验和 SDK 生成能力需要原型确认。实施顺序见[重写路线](../development/rewrite-roadmap.md)。

@@ -1,7 +1,7 @@
 ---
 type: spec
 status: Accepted
-updated: 2026-12-04
+updated: 2026-12-05
 ---
 
 # 功能与模块规格
@@ -17,7 +17,7 @@ updated: 2026-12-04
 | [资料共享与访问权益](resource-sharing.md) | 原创/转载、长期授权、下架申请、逐用户与群体授权 |
 | [账户与交易的公共对接说明](wallet-and-points.md) | 两套账户、获取奖励、购买权益与退款的业务关系 |
 | [收藏与收藏夹](favorites.md) | 课程、教师、资料收藏、收藏夹与旧记录迁移 |
-| [个人中心](personal-center.md) | 资料、认证、账号绑定、本人内容和业务入口 |
+| [个人中心](personal-center.md) | 资料编辑、头像、认证、账号绑定和个人业务入口 |
 | [通知中心](notifications.md) | 通知来源、未读、已读与相关内容跳转 |
 | [我的课程与课表](my-courses.md) | 本人课程、教师、时间、地点与学期 |
 | [QQ 入群认证与群聊管理](qq-group-services.md) | 入群、名片、黑名单、资格宽限期与管理员豁免 |
@@ -37,9 +37,9 @@ updated: 2026-12-04
 | [CI 触发、runner 与缓存](ci-runners.md) | push/PR、必需检查、runner 分配、依赖缓存与制品保留 |
 | [数据保留与删除](data-retention.md) | 数据分类、保存期限、删除与恢复 |
 | [国际化与本地化](internationalization.md) | 八种语言、复数、格式化与 RTL 检查 |
-| [文件与媒体模块](media.md) | 上传、文件引用、交付与存储状态 |
+| [文件与媒体模块](media.md) | 上传、头像审核、文件引用与交付状态 |
 | [模块通信与一致性](module-protocol.md) | 事件、幂等、补偿、签名 URL 与数据库边界 |
 | [统一业务术语](terminology.md) | 统一业务概念、英文名称与接口标识 |
-| [QQ 绑定](qq-binding.md) | QQ 互联、QQ 号码绑定方式与后台解绑 |
+| [QQ 绑定](qq-binding.md) | QQ 互联、可选资料采用、QQ 号码绑定与人工解绑 |
 
 新增主题使用[分类模板](TEMPLATE.md)，并同步维护[文档导航](../README.md)。

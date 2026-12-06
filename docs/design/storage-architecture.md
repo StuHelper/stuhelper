@@ -1,7 +1,7 @@
 ---
 type: design
 status: InReview
-updated: 2026-11-24
+updated: 2026-12-06
 ---
 
 # 通用文件与分布式存储
@@ -58,7 +58,7 @@ flowchart TB
 
 贡献榜、奖励计算及贡献到账务的接入延期。保留贡献容量、使用情况和服务状态统计；奖励服务缺失不影响账号托管、贡献生命周期、文件上传或下载，不作为通用存储能力的启用条件。
 
-stuhelper-storage 和 stuhelper-media 作为独立库交付，提供 OpenAPI 与生成 SDK。backend 提供模块装配、同进程执行器与独立 worker 入口。
+stuhelper-storage 统一交付存储核心、media、contribution 与 bhpan 子模块，并提供 OpenAPI 与生成 SDK。backend 提供模块装配、同进程执行器与独立 worker 入口。
 
 Storage 区分用户贡献的 BHpan 和平台的私有 COS。放置核对有效容量、期限、账号及分类。贡献生命周期由贡献模块协调。
 
@@ -66,7 +66,7 @@ Storage 区分用户贡献的 BHpan 和平台的私有 COS。放置核对有效�
 
 ## 执行器部署与资源预算
 
-生产 backend 在同一进程装配 media、storage 与存储执行器。各模块通过公开接口和独立数据访问身份协作。按需迁出执行器时，独立 worker 使用同一任务账本，业务接口保持一致。
+生产 backend 在同一进程装配 media、storage 与存储执行器。各逻辑模块通过公开接口协作并独占各自 schema，同仓子模块共享存储运行账号与连接池。按需迁出执行器时，独立 worker 使用同一任务账本，业务接口保持一致。
 
 复制、巡检、修复、迁移与清理通过持久化任务账本执行。上传和下载经过有界的传输入口，下载所需的内容校验仍在交付前完成。停止服务时先停止接收和领取新任务，再在限定时间内完成在途操作或保存可恢复进度。
 

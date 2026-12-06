@@ -259,8 +259,15 @@ const snapshotLayouts = new Map([
   ['legal', { repository: 'backend', sdk: 'sdk/legal/legal.gen.ts' }],
   ['session', { repository: 'backend' }],
   ['verification', { extension: 'yaml', cases: 'contracts/verification-cases.json' }],
+  ['qq-binding', { repository: 'verification', prefix: 'qqbinding/' }],
   ['storage', { browser: { 'sdk/custody-browser.ts': 'custody.ts', 'sdk/capacity.ts': 'capacity.ts' } }],
-  ['contribution', { repository: 'storage-contribution', browser: { 'sdk/browser.ts': 'contribution.ts' } }],
+  ['media', { repository: 'storage', prefix: 'media/' }],
+  ['contribution', { repository: 'storage', prefix: 'contribution/', browser: { 'contribution/sdk/browser.ts': 'contribution.ts' } }],
+  ['moderation', { repository: 'services', prefix: 'moderation/' }],
+  ['notifications', { repository: 'services', prefix: 'notifications/' }],
+  ['favorites', { repository: 'services', prefix: 'favorites/' }],
+  ['information-query', { repository: 'services', prefix: 'informationquery/' }],
+  ['search', { repository: 'services', prefix: 'search/' }],
 ]);
 
 export function verifyContractSource(provider, client, sourceName, source, loadSource) {
@@ -271,14 +278,15 @@ export function verifyContractSource(provider, client, sourceName, source, loadS
   assert.equal(provider.name, layout.repository ?? sourceName, `Invalid provider for ${sourceName}`);
   assert.equal(source.repository, `StuHelper/stuhelper-${provider.name}`, `Invalid provider repository for ${sourceName}`);
 
+  const prefix = layout.prefix ?? '';
   const stem = layout.stem ?? sourceName;
   const extension = layout.extension ?? 'json';
-  const providerContract = `contracts/${stem}.openapi.${extension}`;
+  const providerContract = `${prefix}contracts/${stem}.openapi.${extension}`;
   const clientContract = `contracts/${sourceName}.openapi.${extension}`;
   const apiPath = client.name === 'admin' ? 'apps/web-antd/src/api' : 'src/api';
   const files = {
     [providerContract]: clientContract,
-    [layout.sdk ?? `sdk/${stem}.gen.ts`]: `${apiPath}/${sourceName}.gen.ts`,
+    [layout.sdk ?? `${prefix}sdk/${stem}.gen.ts`]: `${apiPath}/${sourceName}.gen.ts`,
   };
   if (layout.cases) files[layout.cases] = layout.cases;
   for (const [sourcePath, destination] of Object.entries(layout.browser ?? {})) {
@@ -315,27 +323,39 @@ export function providerSource(checkout, revision, filename) {
   });
 }
 
+const moduleContractSources = new Map([
+  ['identity', 'session'],
+  ['storage-contribution', 'contribution'],
+]);
+const companionContractSources = new Map([
+  ['platform-admin', 'platform'],
+  ['platform-eligibility', 'platform'],
+  ['legal', 'identity'],
+]);
+
 export function verifyClientContracts(records, architecture, client, scope, loadProviderSource = providerSource, checkBreaking = compareContracts) {
   const app = architecture.applications.find(item => item.id === client.name);
   assert(app, `Missing central application: ${client.name}`);
   const byId = new Map(architecture.modules.map(item => [item.id, item]));
-  const expectedRepositories = new Set([
-    'StuHelper/stuhelper-platform',
-    ...(app.optional ?? []).map(id => {
-      const module = byId.get(id);
-      assert(module, `Unknown optional module in ${client.name}: ${id}`);
-      return module.repository;
-    }),
-  ]);
+  const declaredIds = new Set(['platform', ...(app.optional ?? [])]);
+  const expectedSources = new Map([['platform', 'StuHelper/stuhelper-platform']]);
+  for (const id of app.optional ?? []) {
+    const module = byId.get(id);
+    assert(module, `Unknown optional module in ${client.name}: ${id}`);
+    expectedSources.set(moduleContractSources.get(id) ?? id, module.repository);
+  }
   const contractsDir = path.join(client.directory, 'contracts');
   assert(fs.existsSync(contractsDir), `Missing contracts directory: ${client.name}`);
   const sourceFiles = fs.readdirSync(contractsDir).filter(file => file.endsWith('.source.json')).sort();
-  const seenRepositories = new Set();
+  const seenSources = new Set();
   for (const file of sourceFiles) {
     const sourceName = file.slice(0, -'.source.json'.length);
     const source = readJSON(path.join(contractsDir, file));
-    assert(expectedRepositories.has(source.repository), `Undeclared contract dependency in ${client.name}: ${file} (${source.repository})`);
-    seenRepositories.add(source.repository);
+    const companionOwner = companionContractSources.get(sourceName);
+    const allowedRepository = expectedSources.get(sourceName)
+      ?? (companionOwner && declaredIds.has(companionOwner) ? byId.get(companionOwner)?.repository : undefined);
+    assert.equal(source.repository, allowedRepository, `Undeclared contract dependency in ${client.name}: ${file} (${source.repository})`);
+    seenSources.add(sourceName);
     const provider = records.find(project => project.url === `https://github.com/${source.repository}.git`);
     assert(provider, `Unknown contract provider: ${source.repository}`);
     const sourceInScope = !scope || scope.includes(provider.name);
@@ -353,8 +373,8 @@ export function verifyClientContracts(records, architecture, client, scope, load
       checkBreaking(prior, current);
     }
   }
-  for (const repository of expectedRepositories) {
-    assert(seenRepositories.has(repository), `Missing client contract source in ${client.name}: ${repository}`);
+  for (const [sourceName, repository] of expectedSources) {
+    assert(seenSources.has(sourceName), `Missing client contract source in ${client.name}: ${sourceName} (${repository})`);
   }
 }
 
@@ -367,7 +387,8 @@ export function verifyWorkspaceScenarios(directory, definitions, records, scope)
     const project = records.find(project => project.url === `https://github.com/${definition.repository}.git`);
     assert(project, `Scenario provider checkout missing: ${definition.id}`);
     if (scope && !scope.includes(project.name)) continue;
-    verifyScenarios(directory, definition, project.directory);
+    const moduleDir = definition.module_path ? path.join(project.directory, definition.module_path) : project.directory;
+    verifyScenarios(directory, definition, moduleDir);
   }
 }
 
@@ -408,7 +429,11 @@ export function contracts(directory = root, scope) {
     const project = records.find(item => item.url === `https://github.com/${definition.repository}.git`);
     assert(project, `Runtime module checkout missing: ${definition.id}`);
     if (scope && !scope.includes(project.name)) continue;
-    verifyRuntimeDescriptor(definition, readYaml(path.join(project.directory, 'module.yaml')));
+    const moduleDir = definition.module_path ? path.join(project.directory, definition.module_path) : project.directory;
+    const manifestPath = fs.existsSync(path.join(moduleDir, 'module.yaml'))
+      ? path.join(moduleDir, 'module.yaml')
+      : path.join(moduleDir, 'module.json');
+    verifyRuntimeDescriptor(definition, readYaml(manifestPath));
   }
   for (const client of records.filter(project => project.tags?.includes('frontend'))) {
     if (scope && !scope.includes(client.name)) continue;

@@ -66,7 +66,7 @@ test('mkdocs nav, category indexes and doc links reject duplicates, escaped path
 
   fs.writeFileSync(
     path.join(dir, 'docs/spec/topic.md'),
-    'See [branch](https://github.com/StuHelper/stuhelper-media/blob/codex/media-services/docs/spec/media.md).\n',
+    'See [branch](https://github.com/StuHelper/stuhelper-storage/blob/codex/media-services/media/docs/spec/media.md).\n',
   );
   assert.throws(() => validateDocLinksAndIndexes(dir), /Unstable GitHub branch link/);
 });

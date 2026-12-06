@@ -4,11 +4,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { integrationRefs, lockedCandidateSummary, pullRequestLockChanged } from './integration-refs.mjs';
 import { gitEnvironment } from './git-environment.mjs';
 
-const names = ['platform', 'web', 'admin', 'catalog', 'reviews', 'moderation', 'storage', 'media', 'resources', 'search', 'open-platform', 'backend'];
+const names = ['platform', 'web', 'admin', 'catalog', 'reviews', 'services', 'storage', 'resources', 'open-platform', 'backend'];
 const current = {
   schema_version: 1, release: 'v0.1.26',
   projects: Object.fromEntries(names.map(name => [name, {
@@ -64,6 +64,15 @@ test('delegated read contracts can pin the Open Platform provider', () => {
   const env = { GITHUB_EVENT_NAME: 'workflow_dispatch', OPEN_PLATFORM: 'd'.repeat(40) };
   assert.equal(integrationRefs(env, current)['open-platform'], env.OPEN_PLATFORM);
   assert.equal(integrationRefs(pr, current)['open-platform'], 'develop');
+});
+
+test('published workspace lock includes consolidated services and rejects locks missing it', () => {
+  const published = JSON.parse(fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../workspace.lock.json'), 'utf8'));
+  assert.equal(integrationRefs({ GITHUB_EVENT_NAME: 'workflow_dispatch' }, published).services, published.projects.services.revision);
+  const missingServices = candidate();
+  delete missingServices.projects.services;
+  assert.throws(() => integrationRefs({ GITHUB_EVENT_NAME: 'workflow_dispatch' }, missingServices), /stuhelper-services/);
+  assert.throws(() => integrationRefs({ ...pr, LOCK_CHANGED: 'true' }, missingServices), /stuhelper-services/);
 });
 
 test('a new release candidate cannot reuse the known defective storage commit under any tag', () => {

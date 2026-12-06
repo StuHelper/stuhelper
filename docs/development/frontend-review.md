@@ -1,7 +1,7 @@
 ---
 type: development
 status: Accepted
-updated: 2026-11-21
+updated: 2026-12-05
 ---
 
 # 前端审查处理
@@ -33,7 +33,9 @@ updated: 2026-11-21
 
 Web 和 Admin 对已接入能力判断的可选入口有浏览器回归，覆盖菜单隐藏、直接访问和能力发现失败后的页面行为。服务端仍须对业务请求执行授权。
 
-按 develop 路由检查，Web 课程列表和评价详情缺少相应的能力声明，Admin 审核队列未纳入路由能力映射。三处均需复验在空能力列表下是否满足 CAP-01；历史组合曾在这些入口发出模块请求。
+Web 课程目录和评价详情按 `catalog.read`、`reviews.read` 控制路由，Admin 审核队列按 `moderation.tasks` 控制路由。 [Web #178](https://github.com/StuHelper/stuhelper-web/pull/178) · [Admin #96](https://github.com/StuHelper/stuhelper-admin/pull/96)
+
+两端在 `tests/e2e/capabilities.spec.mjs` 登记 CAP-01。空能力列表下直接访问上述三个页面时，客户端显示暂不可用且不请求对应模块。2026-12-05 重跑定向回归，Web 和 Admin 各通过 16 项，覆盖八语言的桌面和移动视口。
 
 ## 已验证与待验证
 
