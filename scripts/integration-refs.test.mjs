@@ -66,13 +66,13 @@ test('delegated read contracts can pin the Open Platform provider', () => {
   assert.equal(integrationRefs(pr, current)['open-platform'], 'develop');
 });
 
-test('pre-consolidation published locks remain replayable while updated release locks require services', () => {
-  const legacy = JSON.parse(fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../workspace.lock.json'), 'utf8'));
-  if (!legacy.projects.services) {
-    assert.equal(integrationRefs({ GITHUB_EVENT_NAME: 'workflow_dispatch' }, legacy).services, 'develop');
-    assert.equal(integrationRefs({ GITHUB_EVENT_NAME: 'workflow_dispatch', SERVICES: 'e'.repeat(40) }, legacy).services, 'e'.repeat(40));
-    assert.throws(() => integrationRefs({ ...pr, LOCK_CHANGED: 'true' }, legacy), /stuhelper-services/);
-  }
+test('published workspace lock includes consolidated services and rejects locks missing it', () => {
+  const published = JSON.parse(fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../workspace.lock.json'), 'utf8'));
+  assert.equal(integrationRefs({ GITHUB_EVENT_NAME: 'workflow_dispatch' }, published).services, published.projects.services.revision);
+  const missingServices = candidate();
+  delete missingServices.projects.services;
+  assert.throws(() => integrationRefs({ GITHUB_EVENT_NAME: 'workflow_dispatch' }, missingServices), /stuhelper-services/);
+  assert.throws(() => integrationRefs({ ...pr, LOCK_CHANGED: 'true' }, missingServices), /stuhelper-services/);
 });
 
 test('a new release candidate cannot reuse the known defective storage commit under any tag', () => {
