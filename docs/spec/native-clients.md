@@ -1,7 +1,7 @@
 ---
 type: spec
 status: Accepted
-updated: 2026-12-05
+updated: 2026-12-06
 ---
 
 # 原生客户端行为
