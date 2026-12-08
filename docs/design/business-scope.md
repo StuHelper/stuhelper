@@ -1,7 +1,7 @@
 ---
 type: design
 status: Accepted
-updated: 2026-12-03
+updated: 2026-12-09
 ---
 
 # 项目定位与业务范围
@@ -30,7 +30,7 @@ StuHelper 提供校园信息查询、课程评价、学习资料共享与学生�
 | 信息查询 | 从学号、姓名或 QQ 关联查看用户的全站业务记录 | [信息查询](../spec/information-query.md) |
 | 娱乐功能 | 使用和管理骰子、自助禁言等机器人命令 | [娱乐功能](../spec/bot-entertainment.md) |
 
-已交付 Web 与 stuhelper-admin。独立官方 Casdoor SSO 负责登录，AI、Store 等消费方独立接入。参见[独立 SSO](independent-sso.md)。
+Web 与 stuhelper-admin 已交付，`stuhelper-sdk-ts` 与微信小程序 `stuhelper-miniprogram` 已启动实施，`stuhelper-community` 已建框架仓按阶段推进。独立官方 Casdoor SSO 负责登录，AI、Store 等消费方独立接入。参见[独立 SSO](independent-sso.md)。
 
 生产组合已启用 QQ 管理与互联，群服务、机器人、开放平台及本人课表保持关闭。实际开关、运行版本和真实账号验收由[私有 Ops 生产基线](https://github.com/StuHelper/stuhelper-ops/blob/develop/docs/development/production-baseline.md)维护。
 
@@ -50,7 +50,7 @@ StuHelper 提供校园信息查询、课程评价、学习资料共享与学生�
 
 产品使用 StuHelper 名称和纸飞机品牌资产。各客户端使用已核对的品牌源文件及导出物，规范见[品牌与 Logo 设计规范](brand-logo-system.md)。
 
-贡献榜、存储贡献奖励、社交模块和原生客户端延期。参见[存储贡献规格](../spec/storage-contribution.md)、[社交说明](../spec/social-content.md)和[原生多端设计](native-clients.md)。
+贡献榜、存储贡献奖励与 Android、iOS、HarmonyOS 原生客户端延期；社交模块 `stuhelper-community` 已建框架仓按阶段推进。参见[存储贡献规格](../spec/storage-contribution.md)、[社交说明](../spec/social-content.md)和[原生多端设计](native-clients.md)。
 
 继续定位为校园信息平台，不建设作业、实验、提交批改或教学成绩申诉系统，也不向学校系统执行选课、退课、排课、调课或成绩修改。个人课表更正仅影响本人的展示记录。
 

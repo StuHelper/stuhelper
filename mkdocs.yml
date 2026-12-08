@@ -145,4 +145,5 @@ nav:
       - 文档架构: adr/0003-documentation-architecture.md
       - 模块多仓库: adr/0004-modular-multi-repository.md
       - Mani 工作区: adr/0005-mani-workspace.md
+      - 标准库与管理端架构: adr/0006-standard-stack-and-admin-architecture.md
       - 写作模板: adr/TEMPLATE.md

@@ -1,7 +1,7 @@
 ---
 type: adr
 status: Accepted
-updated: 2026-11-21
+updated: 2026-12-09
 ---
 
 # 0005：使用 Mani 管理开发工作区
@@ -14,7 +14,7 @@ StuHelper 的模块分别维护代码、接口、版本和 GitHub PR。工作区
 
 使用主机安装的 Mani 统一检出和任务，各仓库独立维护，ops 固定部署组合。仓库保留独立构建和检查入口。
 
-`mani.yaml` 登记 25 个配套仓库及检出路径。Casdoor 使用官方发行原件，部署配置随 ops 维护。仓库访问权限由 GitHub 管理。
+`mani.yaml` 登记 20 个配套子仓库及检出路径（连同架构根仓共 21 个活跃仓库）。Casdoor 使用官方发行原件，部署配置随 ops 维护。仓库访问权限由 GitHub 管理。
 
 ## 备选与取舍
 

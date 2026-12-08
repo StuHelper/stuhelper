@@ -1,14 +1,14 @@
 ---
 type: development
 status: Accepted
-updated: 2026-12-05
+updated: 2026-12-09
 ---
 
 # 前端审查处理
 
 ## 当前状态
 
-下表记录 Web 审查缺陷的修复结果及回归位置。正式 Web 与 Admin 使用已生成的生产接口，Web 的审阅原型由 `VITE_DEMO=1` 单独启用。当前接口接入见[后端实施](backend-decisions.md)。
+下表记录 Web 审查缺陷的修复结果及回归位置。按 [ADR-0006](../adr/0006-standard-stack-and-admin-architecture.md)，前端契约统一收敛至 `@stuhelper/sdk`，离线开发原型与集成测试统一迁移至 `MSW`（Mock Service Worker），取代源码内遗留的 `src/demo/*` 内存假服务器。当前后端接入见[后端实施](backend-decisions.md)。
 
 ## 已修复的缺陷
 

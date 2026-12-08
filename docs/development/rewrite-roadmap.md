@@ -1,14 +1,14 @@
 ---
 type: development
 status: InReview
-updated: 2026-12-02
+updated: 2026-12-09
 ---
 
 # StuHelper 开发路线
 
 ## 当前交付
 
-工程基础、模块启停、能力发现及 Web 与 Admin 已随正式组合交付。组件和源码提交见[发行记录](https://github.com/StuHelper/stuhelper/releases)。
+工程基础、模块启停、能力发现及 Web 与 Admin 已随正式组合交付；`stuhelper-sdk-ts` 与微信小程序 `stuhelper-miniprogram` 已启动实施，`stuhelper-community` 已建框架仓按阶段推进。全栈标准库、Admin 轻量化与三级缓存基线见 [ADR-0006](../adr/0006-standard-stack-and-admin-architecture.md)，组件和源码提交见[发行记录](https://github.com/StuHelper/stuhelper/releases)。
 
 | 范围 | 当前交付与验收 |
 | --- | --- |
@@ -24,5 +24,5 @@ updated: 2026-12-02
 - 生产账号的核验项目由 Ops 维护，包含真实学生认证、QQ 互联、手机号短信、会话范围和资料审核下载。后台及客户端的后续实现记录在相应主题。
 - SLO、可接受数据丢失时间、恢复时间和容量目标仍待业务规模及压力基准证据。
 - 业务库与 SSO 日常备份的异地留存与恢复、备用服务器接管、吉林和北京 runner 接单及故障切换延后。运维范围见[私有 Ops 生产基线](https://github.com/StuHelper/stuhelper-ops/blob/develop/docs/development/production-baseline.md)。
-- 微信小程序、Android、iOS、HarmonyOS 与独立社交功能继续延期。签名、商店账号与 HarmonyOS 工具链在恢复对应客户端开发时验证。
+- Android、iOS 与 HarmonyOS 原生客户端继续延期并规划端侧直连教务核验（`stuhelper-sdk-ts` 与 `stuhelper-miniprogram` 已启动实施，`stuhelper-community` 已建框架仓按阶段推进）。签名、商店账号与 HarmonyOS 工具链在启动对应原生端开发时验证。
 - 会员、价格、奖励和真实支付继续按账务规格及运营配置安排。业务边界见[业务规则与延期事项](business-decisions.md)。

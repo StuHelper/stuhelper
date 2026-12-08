@@ -11,7 +11,7 @@ StuHelper 自身的代码与文档采用 [AGPL-3.0-only](LICENSE) 许可证发�
 
 | 组件或仓库 | 来源与使用方式 | 许可证说明 |
 | --- | --- | --- |
-| `stuhelper-admin` | 基于 [Vben Admin](https://github.com/vbenjs/vue-vben-admin) `v5.7.0`（`web-antd`）开发，上游提交记录在管理端仓 `vendor/vben.json` | 保留 Vben 源码标识与 MIT 许可证全文（管理端仓 `LICENSES/Vben-MIT.txt`），本项目新增业务代码按 AGPL-3.0-only 发布 |
+| `stuhelper-admin` | 架构决策 [ADR-0006](docs/adr/0006-standard-stack-and-admin-architecture.md) 已确定剥离 Vben Admin `v5.7.0` 重壳并转向轻量自研 `AdminShell`；现存 Vben 壳层待代码重构批次移除 | 现存 Vben 壳层移除前，暂按原状保留 `vendor/vben.json` 与 `LICENSES/Vben-MIT.txt`；待代码重构批次彻底清除相关文件后，同步移除本条声明。本项目业务代码按 AGPL-3.0-only 发布 |
 | Casdoor SSO | 独立部署官方 `casbin/casdoor` 发行镜像，后端通过标准 OIDC 与官方 HTTP API 接入，不修改或重打包上游源码 | 上游采用 Apache-2.0 许可证 |
 | Koishi 机器人 | 开启机器人功能时作为独立进程运行，通过受权 HTTP 接口调用平台模块 | 上游采用 MIT 许可证 |
 
@@ -21,4 +21,4 @@ StuHelper 自身的代码与文档采用 [AGPL-3.0-only](LICENSE) 许可证发�
 
 ## 子仓库独立声明
 
-其他模块仓库若包含协议参考、上游代码副本或驱动补丁（例如私有仓 `stuhelper-campus-adapters` 中的 `go-ora` 与 `bbolt` 声明），均在该仓库根目录的 `NOTICE.md` 和许可证目录中单独记录完整版权信息与文件摘要。
+其他模块仓库若包含协议参考、上游代码副本或驱动补丁（例如私有仓 `stuhelper-verification/adapters` 中的 `go-ora` 与 `bbolt` 声明），均在该仓库根目录的 `NOTICE.md` 和许可证目录中单独记录完整版权信息与文件摘要。

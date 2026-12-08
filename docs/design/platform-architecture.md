@@ -1,7 +1,7 @@
 ---
 type: design
 status: Accepted
-updated: 2026-12-04
+updated: 2026-12-09
 ---
 
 # 平台架构
@@ -14,13 +14,13 @@ updated: 2026-12-04
 
 ## 系统边界与总体架构
 
-StuHelper 采用独立身份服务、按模块分仓的业务系统、Web 与管理端。公开和私有业务模块共同编译进私有 backend，各自维护数据访问权限与接口版本。Casdoor 独立运行，Koishi 按机器人能力开关部署。
+StuHelper 采用独立身份服务、按模块分仓的业务系统、Web、管理端、共享 TS SDK 与微信小程序。公开和私有业务模块共同编译进私有 backend，各自维护数据访问权限与接口版本。Casdoor 独立运行，Koishi 按机器人能力开关部署。
 
-后端使用 Go 与 PostgreSQL。文件通过 media 和 storage 交付，当前接入 BHpan。各组件依赖由工具链清单和锁文件固定。参见[通用文件与分布式存储](storage-architecture.md)。
+后端以 Go 与 PostgreSQL 18 为唯一基线，全栈遵循[行业标准库优先与管理端架构决策](../adr/0006-standard-stack-and-admin-architecture.md)。文件通过 media 和 storage 交付，当前接入 BHpan。各组件依赖由工具链清单和锁文件固定。参见[通用文件与分布式存储](storage-architecture.md)。
 
 ```mermaid
 flowchart TB
-  CLIENT[Web / Admin] --> API[组合 API / 模块能力发现]
+  CLIENT[Web / Admin / 小程序] --> API[组合 API / 模块能力发现]
   CLIENT -. OIDC .-> SSO[独立官方 SSO]
   API --> CORE[公共业务模块]
   API --> PRIVATE[私有认证与账务模块]
@@ -40,7 +40,7 @@ SSO 可以独立登录、启动、更新和恢复。AI、Store 与现有 Payment
 
 catalog 管理公共学校目录、课程、教师和课表，verification 管理学生资格与实名，campus-adapters 管理学校接入。三者通过接口协作，公共学校目录不保存认证材料或学校核验实现。
 
-reviews 管理课程评价、导师评论及其回复、投票和草稿。favorites 管理收藏和收藏夹。教师评分由课程评价派生。社交动态与关注关系归延期的 community 设计。
+reviews 管理课程评价、导师评论及其回复、投票和草稿。favorites 管理收藏和收藏夹。教师评分由课程评价派生。校园墙动态与站内实时群聊归 `stuhelper-community` 模块，已建框架仓按阶段推进。
 
 guard 管理内容访问额度、风险分、下载配额和复核案。backend 按 OpenAPI 标注统一挂载 guard，身份和内容准入先于风控判定，业务模块继续判定对象权限。 [全站访问风控](../spec/access-guard.md)
 
@@ -52,10 +52,10 @@ qq-binding 拥有QQ 号码及 QQ 互联身份、验证码、OAuth 状态、审�
 
 ## 业务协作与一致性
 
-1. 每个模块按 `domain / application / ports / adapters` 组织，分别存放业务规则、用例编排、接口定义和外部系统适配。HTTP handler 和数据库 repository 属于适配器，由程序入口统一组装依赖。小模块可减少目录层数，避免没有实际逻辑的逐层转发。
-2. 每个模块拥有自己的 schema（表的命名空间）、迁移和数据库访问身份。模块可共用数据库实例，但只读写自己的 schema 并使用独立访问身份。SSO 独立管理数据库。跨模块不共享 ORM 实体，不直接跨库查询。
-3. 同步调用走公开应用接口。组合查询由 API 聚合层或可重新构建的查询数据完成，避免客户端为一页内容发送大量请求。模块间使用稳定 ID，不依赖 ID 中的编码含义。
-4. 业务写入、相关审计和 outbox 在同一事务提交。事件采用至少一次投递，因此可能重复，接收方按 event ID 去重，并使用业务对象的 revision（修订号）阻止旧事件覆盖新状态。重试有次数或时间上限，持续失败的事件进入死信队列等待处理。
+1. Go 模块按 `httpapi/ → 根包（或子域包）Service → postgres/` 单向分层：领域接口与 Service 放根包或子域包，HTTP 采用 `oapi-codegen v2` Strict Server 与 `ProblemDetails`，数据层采用 PG18 `pgx/v5` + `sqlc` + `Atlas`/`goose`；`backend` 仅做组装。
+2. 每个逻辑模块拥有自己的 PostgreSQL 18 schema 与标准迁移脚本。独立模块仓独占运行账号，高内聚合仓子模块共享本仓运行账号与连接池（审计与清理走独立维护账号）。SSO 独立管理数据库。跨模块不共享 ORM 实体，不直接跨库查询。
+3. 同步调用走公开接口；前端高频字典经 `@yornaath/batshit` 微批合并，管理端大盘使用后端轻量聚合端点。常规读接口执行 L1（`TanStack Query`）+ L2（鉴权前置 `private, no-cache` + 强 `ETag`）+ L3（`singleflight` + `expirable LRU`）。
+4. 业务写入、操作审计和 outbox 在同一事务提交。跨模块 Outbox 统一复用 `stuhelper-platform` 基于 PG18 原生 `UUIDv7` + `FOR UPDATE SKIP LOCKED` 的标准实现（或 `River`），禁止业务仓复制粘贴 Outbox SQL。接收方按 event ID 去重并核对 `revision`，持续失败的事件进入人工处理队列。
 5. 如果多个模块的操作必须一起成功或失败，设计明确的协调事务。允许分步完成的流程则记录进度，并为失败步骤设计补偿操作。文件先上传到隔离区，确认业务引用后发布，未被引用的文件由有处理上限的后台任务清理。
 6. 搜索、计数和信息流由业务数据生成，可以有明确的短暂延迟。返回结果时仍要检查当前权限、屏蔽关系和下架状态，及时移除不可见内容。
 7. Web BFF 是供浏览器使用的后端，可保存 OIDC 会话并组合页面数据。课程和审核规则继续由业务模块执行。移动端 API 单独定义公有客户端的认证方式。
@@ -71,9 +71,9 @@ qq-binding 拥有QQ 号码及 QQ 互联身份、验证码、OAuth 状态、审�
 
 ## 仓库内结构与发布
 
-每个业务模块仓库按需包含 `docs/`、`contracts/`、实现目录、迁移与模块检查。目录层次按模块规模选择。模块接口生成 SDK，使用方固定兼容版本，避免复制私有实现。跨仓库版本组合和生产配置由私有部署仓库维护。
+每个业务模块仓库按需包含 `docs/`、`contracts/`、`httpapi/`、根包或子域 Service、`postgres/` 与模块检查。提供方 OpenAPI 生成服务端代码并同步至 `@stuhelper/sdk` 单一契约出口，各端锁定版本消费。跨仓库版本组合和生产配置由私有部署仓库维护。
 
-Web 和 Admin 分仓，通过生成的 SDK 共享契约。微信小程序、Android、iOS 与 HarmonyOS 保留参考设计。SSO 运维工具与候选检查由私有 ops 仓库维护。
+Web、Admin 与微信小程序分仓，统一通过 `@stuhelper/sdk` 共享协议与客户端内核；Android、iOS 与 HarmonyOS 原生端延期并规划端侧直连教务核验架构。SSO 运维工具与候选检查由私有 ops 仓库维护。
 
 ## 实施状态与后续设计
 

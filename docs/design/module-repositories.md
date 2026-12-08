@@ -1,7 +1,7 @@
 ---
 type: design
 status: Accepted
-updated: 2026-12-06
+updated: 2026-12-09
 ---
 
 # 按模块划分仓库
@@ -18,7 +18,9 @@ updated: 2026-12-06
 
 ## 仓库与数据归属
 
-下表对应 [Mani 工作区清单](https://github.com/StuHelper/stuhelper/blob/develop/mani.yaml)。backend 维护应用装配、identity 和 legal。同仓模块各自拥有接口、数据与运行身份。
+下表对应 [Mani 工作区清单](https://github.com/StuHelper/stuhelper/blob/develop/mani.yaml)，登记 20 个配套子仓库（连同架构根仓共 21 个活跃仓库）。backend 维护装配、identity 和 legal，各逻辑模块仍独占 PostgreSQL 18 schema 与 OpenAPI 契约。
+
+原独立支撑与存储子仓（`moderation`、`notifications`、`favorites`、`information-query`、`search`、`media`、`storage-contribution`、`storage-bhpan`、`campus-adapters`、`qq-binding`）已分别合入 `services`、`storage` 与 `verification` 并归档。
 
 | 模块 | 仓库 | 可见性 | 拥有的数据与职责 |
 | --- | --- | --- | --- |
@@ -27,9 +29,9 @@ updated: 2026-12-06
 | legal | stuhelper-backend | private | 法律文件、全局变量、发布快照及管理审计。见[法律文件规格](../spec/legal-documents.md) |
 | 应用装配 | stuhelper-backend | private | main 入口、模块连接、正式二进制与镜像 |
 | Web | stuhelper-web | public | 学生端 Web、同源 API 传输与用户业务入口 |
-| TypeScript SDK | stuhelper-sdk-ts | public | 平台无关 TypeScript SDK（`@stuhelper/sdk`），供 Web 与小程序共用协议、传输适配与业务客户端 |
-| 微信小程序 | stuhelper-miniprogram | public | 基于原生 TypeScript 与 WXML/WXSS 的企业主体微信小程序端 |
-| Admin | stuhelper-admin | public | 基于 Vben 的管理端、运营入口与宿主认证接入 |
+| TypeScript SDK | stuhelper-sdk-ts | public | 跨端唯一契约与平台无关 TypeScript SDK（`@stuhelper/sdk`），承载 OpenAPI 类型、`openapi-fetch`、`Valibot`、`query-core`、`batshit` 与风控挂起重放 |
+| 微信小程序 | stuhelper-miniprogram | public | 基于原生 TypeScript 与 WXML/WXSS 的企业主体微信小程序端，定位于移动端高频轻交互与校园社交入口 |
+| Admin | stuhelper-admin | public | 轻量化单包全景运营管理端（Vue 3 + Ant Design Vue + TanStack Query + 自研 AdminShell），剥离 Vben 5 重壳 |
 | 工程工具 | stuhelper-tooling | public | 共享 CLI、action、workflow 与 Lefthook 预设 |
 | profiles | stuhelper-profiles | public | 昵称、头像引用、简介、隐私偏好与业务账号生命周期 |
 | verification | stuhelper-verification | private | 学生资格、独立实名、审核材料、具体认证流程（同仓收拢 `adapters/` 校内适配与 `qqbinding/` QQ 绑定） |
@@ -87,7 +89,7 @@ backend 的 credentials 与 bhpancustody 保存和使用敏感凭据，公共 st
 
 AI、Store、支付网关与独立站点文档沿用各自仓库。平台业务账务维护支付提供方接口与账本规则。参见[私有账务模块与业务接入](wallet-and-points.md)。
 
-已交付 Web 与 stuhelper-admin，并启动 `stuhelper-sdk-ts` 与企业主体微信小程序 `stuhelper-miniprogram`。Android、iOS 与 HarmonyOS 延期，详见[原生多端设计](native-clients.md)。
+Web 与 stuhelper-admin 已交付，`stuhelper-sdk-ts` 与企业主体微信小程序 `stuhelper-miniprogram` 已启动实施，`stuhelper-community` 已建框架仓按阶段推进。Android、iOS 与 HarmonyOS 延期并规划端侧直连教务核验能力，详见[原生多端设计](native-clients.md)。
 
 客户端按模块组合界面并使用版本化 SDK，服务端执行业务规则。
 
@@ -109,7 +111,7 @@ AI、Store、支付网关与独立站点文档沿用各自仓库。平台业务�
 
 ## 数据、版本与部署
 
-每个模块独立拥有数据库结构、迁移与 Repository，不跨模块读写表，不共享内部 ORM 实体。公共模块可共用数据库实例，但使用独立 schema 与访问身份；私有模块同样使用受限访问身份，独立数据库按部署需要配置。任何组合查询都通过 API 或可重建查询记录完成。
+每个逻辑模块独立拥有 PostgreSQL 18 schema、标准迁移脚本（`Atlas` 或 `goose`）与 `sqlc` 持久化层，不跨模块读写表，不共享内部 ORM 实体。独立模块仓独占运行账号，高内聚合仓子模块共享该仓运行账号与连接池（审计与清理走独立维护账号）。任何组合查询都通过 API、后端轻量聚合层或可重建查询投影完成。
 
 事务内保存业务变更、相关处置记录和待发送事件。跨服务事件允许重复，接收方按事件 ID 去重并检查修订号。跨模块流程记录每一步结果和失败补偿，不假定网络调用具有单库事务的原子性。
 

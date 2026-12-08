@@ -1,14 +1,16 @@
 ---
 type: spec
 status: Accepted
-updated: 2026-11-24
+updated: 2026-12-09
 ---
 
 # 模块通信与一致性
 
 ## 事件封套
 
-跨模块事件采用 CloudEvents 1.0 结构。业务写入和 outbox 在所属模块的同一数据库事务提交。生产者通过获准通道发送，消费者使用自己的 inbox 去重和处理记录。
+跨模块事件采用 CloudEvents 1.0 结构，业务写入、操作审计和 outbox 在同一 PostgreSQL 18 事务提交。消费者使用自有 inbox 去重与核对修订。
+
+跨模块 Outbox 统一复用 `stuhelper-platform` 基于 PG18 原生 `UUIDv7` + `FOR UPDATE SKIP LOCKED` 的标准实现（或 `River`），禁止在业务仓库复制粘贴 Outbox 表结构与轮询 SQL。
 
 | 字段 | 约定 |
 | --- | --- |
@@ -67,9 +69,9 @@ outbox 发送从 5 秒开始指数退避，单次等待最长 1 小时，累计�
 
 ## 数据库边界
 
-每个模块创建自己的 schema 和数据库访问身份。运行账号只获得自身数据所需权限，迁移账号单独管理 DDL。跨模块读写经公开接口执行，组合进程保留各模块的独立连接与凭据。
+每个逻辑模块独占自己的 PostgreSQL 18 schema 与标准迁移脚本（`Atlas` 或 `goose`，带递增唯一版本号、SHA256 校验和与 `pg_advisory_lock`）。独立模块仓独占运行账号，高内聚合仓内的子模块共享该仓运行账号与连接池（审计与清理走独立维护账号）；迁移账号单独管理 DDL。跨模块读写经公开接口执行。
 
-导入检查限制跨模块实现包依赖，Handler、Service、Repository 按职责组织。数据库集成测试使用模块运行身份验证越界访问被拒绝。
+模块内按 `httpapi/ → 模块根包（或子域包）Service → postgres/` 单向组织，数据访问统一采用 `pgx/v5` + `sqlc`（仅动态筛选按需用 `squirrel`）。导入检查限制跨模块内部包依赖，数据库集成测试使用模块受限运行身份验证越界访问被拒绝。
 
 ## 验收场景
 

@@ -1,7 +1,7 @@
 ---
 type: guide
 status: Accepted
-updated: 2026-12-05
+updated: 2026-12-09
 ---
 
 # 工具链与依赖维护
@@ -38,18 +38,16 @@ pnpm 锁文件固定实际解析提交。首次更新使用 `pnpm install --no-f
 
 共享依赖的覆盖写在消费者的 pnpm 配置中。
 
-## Web 脚手架
+## 依赖选型与同层唯一标准
 
-新建 Vue 应用优先使用官方 `create-vue`。Web 使用 `@vue/tsconfig`、`@vue/eslint-config-typescript` 和 Node 24 配置，产品路由、接口和国际化代码由应用维护。
+全工作区遵循 [ADR-0006](../adr/0006-standard-stack-and-admin-architecture.md) 确立的“成熟工业标准库优先（Adopt over Build）”与“同层唯一选型（One Standard per Concern）”铁律。凡通用技术基础设施优先采用高星、活跃维护、经生产验证的生态事实标准开源库，严禁各仓手搓通用轮子或引入功能重叠的竞品库。
 
-脚手架适合生成初始结构，升级时仍需要核对依赖的兼容范围。Web 使用 Vue Router 4 和 TypeScript 5.9，主版本升级单独验证。官方说明见 [Vue 快速上手](https://vuejs.org/guide/quick-start)和[工具链指南](https://vuejs.org/guide/scaling-up/tooling)。
+引入新第三方库前须同步核对四项准入条件：事实标准地位、许可证合规并按规登记至 [第三方声明](https://github.com/StuHelper/stuhelper/blob/develop/THIRD_PARTY_NOTICES.md)、跨端共享层（`stuhelper-sdk-ts`）的宿主无关与 ESM Tree-shaking 边界，以及全工作区同层唯一性。
 
-## stuhelper-admin 框架升级
+## 前端脚手架与管理端轻量化
 
-上游来源由 `vendor/vben.json` 的 tag、提交和许可证记录。升级时比较该基线、当前应用与新上游，保留 StuHelper 的接口、语言、依赖及工作流设置。重点核对本地国际化、RTL、工具链和框架接入的差异，更新来源记录后执行完整检查及八语言页面验证。
+Web 与 `stuhelper-admin` 统一使用单一版本 TypeScript、`Vue 3`、`Vite`、`Vue Router`、`@tanstack/vue-query`、`Pinia`（仅纯本地 UI 状态）、`@vueuse/core`、`@vueuse/router` 与 `MSW`，并通过锁定版本的 `@stuhelper/sdk` 消费全部后端契约。
 
-Vben 作为框架来源保留自己的标识和许可证，产品名称使用 stuhelper-admin。
+按 [ADR-0006](../adr/0006-standard-stack-and-admin-architecture.md)，`stuhelper-admin` 决策剥离 Vben Admin v5.7.0 重壳及 TypeScript 5.9/6/7 三编译器混装，收口为单包 `Vue 3 + Ant Design Vue + @tanstack/vue-query + 自研 AdminShell`。
 
-## Admin 编译器兼容
-
-Admin 的 `scripts/contracts` 使用 TypeScript 7 验证契约类型。`scripts/openapi` 单独使用 TypeScript 5.9 的 JavaScript API 生成类型。Vue SFC 与 lint 使用 pnpm catalog 中的 TypeScript 6。
+代码重构批次移除遗留壳层前，暂保留原许可证与来源文件以便核对，移除后同步清理对应声明。

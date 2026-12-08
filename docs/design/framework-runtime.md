@@ -1,14 +1,14 @@
 ---
 type: design
 status: Accepted
-updated: 2026-11-21
+updated: 2026-12-09
 ---
 
 # 框架运行与应用入口
 
 ## 当前范围
 
-platform 提供模块组合、HTTP 边界、契约和远程服务连接。backend 装配持久化业务服务与 Casdoor 会话，Web 与 stuhelper-admin 按服务端能力展示八语言入口和错误恢复。各业务的进度和验证见[框架状态](../development/framework-bootstrap.md)。
+platform 提供模块组合、HTTP 边界、PostgreSQL 18 标准 Outbox、OpenTelemetry 可观测性与远程服务连接。backend 装配持久化业务服务与 Casdoor 会话，`stuhelper-sdk-ts` 统一承载跨端契约，Web、stuhelper-admin 与微信小程序按服务端能力展示八语言入口和错误恢复。各业务的进度和验证见[框架状态](../development/framework-bootstrap.md)。
 
 ## 服务端组合与依赖
 
@@ -34,17 +34,21 @@ Registry 校验业务依赖并确定顺序，Fx 管理启动、回退、停止�
 
 路由声明模块、所需能力与访问类型。受保护路由使用 Authenticator 和 Authorizer，资源权限由业务 Service 检查。正式 backend 注入 Casdoor OIDC 本地会话。公开示例缺少身份适配器时，受保护入口返回 `identity_unavailable`。
 
-平台生成 request ID，统一错误响应隐藏原始异常、凭据和远程响应。响应开始前的 panic 返回结构化 500，响应开始后的 panic 中止连接。默认监听 `127.0.0.1:8080`，由 `STUHELPER_LISTEN` 调整；`STUHELPER_MODULES` 声明启用模块。
+平台生成 request ID 并接入 `OpenTelemetry Go SDK`（`otelhttp`、`otelpgx` 与 `Prometheus` `/metrics`），废除各模块私有 `DiagnosticHook`。错误响应统一采用 RFC 9457 `ProblemDetails`，隐藏原始异常、凭据和远程响应。
+
+响应开始前的 panic 返回结构化 500，开始后的 panic 中止连接。默认监听 `127.0.0.1:8080`，由 `STUHELPER_LISTEN` 调整；`STUHELPER_MODULES` 声明启用模块。
+
+常规受保护读接口在实时鉴权后返回 `Cache-Control: private, no-cache` 与强 `ETag`，命中返回 `304`；热点由 `singleflight` 与 `expirable LRU` 保护。敏感凭据、实名原值与挑战码保留 `no-store`。
 
 启动与停止预算各为 15 秒，读取请求头为 5 秒、请求为 15 秒、写响应为 30 秒。普通 JSON 请求体上限为 1 MiB。能力检查共享最多 2 秒预算，本地 Ready 钩子应为快速内存检查，远程钩子读取缓存。文件上传使用独立接口。
 
 ## 契约与应用
 
-platform 维护 OpenAPI 3.1 并生成 Go 和 TypeScript 类型。客户端保存来源提交、契约版本、摘要和生成快照。工作区核对声明来源，并用 oasdiff 验证当前提供方与客户端契约的兼容性。兼容升级允许客户端滞后更新。
+提供方维护 OpenAPI 3.1，服务端通过 `oapi-codegen v2` Strict Server Interface 生成路由绑定与入参校验。工作区通过 `oasdiff` 核验跨仓兼容性。
 
-两个客户端使用提供方维护的同一组行为用例，覆盖能力、模块状态和错误响应。后续共享 SDK 包承载稳定的请求封装与生成类型，具体时机按接口规模安排。
+跨端契约与强类型客户端统一收口至 `@stuhelper/sdk`（`stuhelper-sdk-ts`），承载 `openapi-fetch`、`Valibot` 静态校验、`@tanstack/query-core`、`@yornaath/batshit` 与 `403 challenge_required` 挂起重放，废止 Web 与 Admin 双份 `contracts/` 复制。
 
-Web 使用 Vue 3、TypeScript、Vite 和 Vue Router，类型与 ESLint 配置复用官方 create-vue 所采用的预设。stuhelper-admin 基于 Vben Admin v5.7.0 的 web-antd 应用，保留布局、主题、组件和 pnpm workspace。第三方源码与许可证可追溯，升级方法见[依赖维护](../guide/dependency-maintenance.md)。
+Web 与 Admin 统一采用 `Vue 3 + TypeScript + Vite + @tanstack/vue-query + Pinia + @vueuse/router + MSW`。Web 原语收口至 `reka-ui` 与 `vue-sonner`；Admin 按 [ADR-0006](../adr/0006-standard-stack-and-admin-architecture.md) 剥离 Vben 重壳，收口为单包 `Ant Design Vue + AdminShell`，详见[依赖维护](../guide/dependency-maintenance.md)。
 
 两端的语言、格式和 RTL 规则由[国际化规格](../spec/internationalization.md)统一管理。页面使用宿主认证传输，并根据能力发现与当前 API 结果展示业务状态。
 
