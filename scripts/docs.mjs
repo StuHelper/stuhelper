@@ -6,6 +6,12 @@ import MarkdownIt from 'markdown-it';
 import YAML from 'yaml';
 
 const markdown = new MarkdownIt('commonmark');
+const archivedRepos = new Set([
+  'stuhelper-campus-adapters', 'stuhelper-favorites', 'stuhelper-information-query',
+  'stuhelper-media', 'stuhelper-moderation', 'stuhelper-notifications',
+  'stuhelper-qq-binding', 'stuhelper-search', 'stuhelper-storage-bhpan',
+  'stuhelper-storage-contribution',
+]);
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -91,11 +97,15 @@ export function validateDocLinksAndIndexes(directory = root) {
         const target = match[1];
         if (target.startsWith('#') || target.startsWith('mailto:')) continue;
         if (/^https?:\/\//.test(target)) {
-          const ghMatch = /^https:\/\/github\.com\/StuHelper\/[^/]+\/(?:blob|tree)\/([^/#?]+)/.exec(target);
+          const ghMatch = /^https:\/\/github\.com\/StuHelper\/([^/]+)\/(?:blob|tree)\/([^/#?]+)/.exec(target);
           if (ghMatch) {
             assert(
-              stableRef.test(ghMatch[1]),
+              stableRef.test(ghMatch[2]),
               `Unstable GitHub branch link at ${relativeFile}:${lineNumber} (${target})`,
+            );
+            assert(
+              !(archivedRepos.has(ghMatch[1]) && (ghMatch[2] === 'develop' || ghMatch[2] === 'main')),
+              `Archived repository branch link at ${relativeFile}:${lineNumber} (${target})`,
             );
           }
           continue;

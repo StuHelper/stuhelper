@@ -1,7 +1,7 @@
 ---
 type: development
 status: Accepted
-updated: 2026-12-05
+updated: 2026-12-09
 ---
 
 # 框架实施状态
@@ -80,7 +80,8 @@ Admin 的 80 项反馈浏览器检查覆盖八语言桌面和手机、阿拉伯�
 | 架构 | 模块依赖、规格归属、工具链、文档与 Actions |
 | platform | Go race、vet、构建、生成一致性、契约和导入边界 |
 | backend | GOWORK=off 的正式依赖构建与检查 |
-| storage-bhpan | 独立 Go 存储适配库、协议夹具、race、vet 与场景映射 |
+| storage | 聚合存储仓（含 `media/`、`contribution/`、`bhpan/`），隔离 PostgreSQL、协议夹具、race、vet 与场景映射 |
+| sdk-ts / miniprogram | 跨端统一 SDK 类型、Tree-shaking、八语言与 `.wxml`/`.ts` 零裸文本、主包 2 MiB 体积校验 |
 | Web/Admin | 类型、lint、国际化、客户端用例与应用构建 |
 | 公开组合 | 契约来源、兼容性与八语言桌面/移动浏览器测试 |
 | ops | Compose、镜像引用、官方 SSO 候选与部署工具测试 |

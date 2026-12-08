@@ -1,7 +1,7 @@
 ---
 type: development
 status: Accepted
-updated: 2026-12-04
+updated: 2026-12-09
 ---
 
 # 后端实施状态
@@ -19,7 +19,8 @@ updated: 2026-12-04
 | resources | 预览与下载使用同一授权。投诉须登录，本人回执省略资料标题和标识。处理结果与资料交付分别记录 |
 | profiles | 昵称 20 和简介 120 个 Unicode 码点；主页展示开关、7 天注销冷静期与可恢复处理进度 |
 | favorites | 课程、教师与资料收藏、按目标集合查询本人收藏状态，以及收藏夹管理 |
-| qq-binding | QQ 号码绑定方式、私聊一次性码、QQ 互联授权与已绑定账号登录、解绑与注销、审计及 outbox；私有仓库 StuHelper/stuhelper-qq-binding |
+| qq-binding | QQ 号码绑定方式、私聊一次性码、QQ 互联授权与已绑定账号登录、解绑与注销、审计及 outbox；位于私有仓库 StuHelper/stuhelper-verification 的 `qqbinding/` 子包 |
+| guard | 读写分类、账号/网络地址双维度原子配额、风险评分、腾讯云天御 L1–L3 验证通行证签发与审计；位于私有仓库 StuHelper/stuhelper-guard |
 | open-platform | 应用审批、逐项同意、PKCE、短期令牌、撤回和通知反馈 |
 | billing | 积分与 Ivory 分账、余额和明细、奖励与追回、用户支付指引、充值确认、取消与到期、购买积分、资料解锁、会员、商品退款、加密收款资料与注销结清；生产仅启用账务管理 |
 | platform | 模块生命周期、公共资格规则与安装历史；管理角色、范围授予与撤销；平台管理员拥有全部能力；汇总各模块操作记录 |
@@ -38,7 +39,7 @@ QQ 绑定从同一份私有机器人配置生成能力开关、验证码页面�
 
 各项服务能力根据当前生产配置生效。Web 从[主站能力接口](https://stuhelper.com/api/v1/system/capabilities)读取 OneBot、官方 QQ 机器人和 QQ 互联的开放状态。
 
-正式构建使用 Backend 发行提交的 `go.mod` 与 `GOWORK=off`。开发分支的依赖由各仓 `go.mod` 和消费者契约快照记录。部署状态、回退与真实账号验收见[私有 Ops 生产基线](https://github.com/StuHelper/stuhelper-ops/blob/develop/docs/development/production-baseline.md)。
+正式构建使用 Backend 发行提交的 `go.mod` 与 `GOWORK=off`。开发分支的依赖由各仓 `go.mod` 与 `@stuhelper/sdk` 锁定版本记录。部署状态、回退与真实账号验收见[私有 Ops 生产清单](https://github.com/StuHelper/stuhelper-ops/blob/develop/docs/development/production-baseline.md)。
 
 ## 客户端接入
 
@@ -72,7 +73,7 @@ resources.purchase 与 membership.purchase 独立读取平台资格配置，资�
 
 退款收款资料使用 AES-256-GCM 加密，管理员点击后按独立能力读取，审计成功才返回。私有密钥、billing relay DSN、运行权限与清理参数见[后端交易配置](../guide/backend-commerce.md)。
 
-Billing 从退款终结起算收款资料留存期。晚到退款从人工核查结案重新起算。历史记录只按可匹配的终结审计回填，缺少依据或仍有有效争议保留时继续保存。实际应用版本见生产基线。[数据保留与删除](../spec/data-retention.md)
+Billing 从退款终结起算收款资料留存期。晚到退款从人工核查结案重新起算。历史记录只按可匹配的终结审计回填，缺少依据或仍有有效争议保留时继续保存。实际应用版本见私有 Ops 生产清单。[数据保留与删除](../spec/data-retention.md)
 
 ## 事件与操作记录
 

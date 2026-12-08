@@ -1,7 +1,7 @@
 ---
 type: guide
 status: Accepted
-updated: 2026-12-05
+updated: 2026-12-09
 ---
 
 # 开发工作区
@@ -10,7 +10,7 @@ updated: 2026-12-05
 
 主机安装 Git 与 Mani，Node.js、pnpm 和 Go 版本见 `architecture/toolchains.yaml`。在主仓库运行 `make setup`、`mani sync` 和 `mani exec --all "git config --local fetch.prune true"`，再按需要运行 `mani run setup --tags code`。
 
-主检出位于 `workspace/<仓库名>`，任务工作树位于 `workspace/worktrees/<任务>/<仓库名>`。一次性脚本、排查日志、截图和虚拟环境统一放在工作区上层的 `../.stuhelper_local/<任务>/`（权限 `0700`），避免放在 `/tmp` 重启丢失或混入仓库。Mani 登记 25 个配套仓库，职责见[模块仓库](../design/module-repositories.md)。
+主检出位于 `workspace/<仓库名>`，任务工作树位于 `workspace/worktrees/<任务>/<仓库名>`。一次性脚本、排查日志、截图和虚拟环境统一放在工作区上层的 `../.stuhelper_local/<任务>/`（权限 `0700`），避免放在 `/tmp` 重启丢失或混入仓库。Mani 登记 20 个配套子仓库（连同根仓共 21 个活跃仓库），职责见[模块仓库](../design/module-repositories.md)。
 
 ## 日常操作
 

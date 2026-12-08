@@ -1,7 +1,7 @@
 ---
 type: spec
 status: Accepted
-updated: 2026-12-04
+updated: 2026-12-09
 ---
 
 # 站点文档与版本
@@ -85,7 +85,7 @@ Backend 将 `email-transfer` 的发布源接入 Verification。当前生效版�
 - 首次发布前和会话待同意时，Admin 使用 `GET /api/v1/admin/legal/documents` 获取文档列表并确认管理授权。待同意时，会话响应保留 `authenticated`、`consent_required`、`csrf_token` 等必要信息。法律文件管理入口依据管理接口的成功响应开放，按响应处理未登录、无权限和服务不可用。
 - 预览使用服务端同一渲染器，可发送未保存的草稿字段。Admin 保留失败时的输入，按错误明细定位变量或正文，修订冲突时显示最新版本。清单使用后端分页。各界面覆盖八语言、键盘操作和窄屏。
 
-Web 与 Admin 从同一 backend 提交复制 `contracts/legal.openapi.json` 和 `sdk/legal/legal.gen.ts`。在 `contracts/legal.source.json` 中记录提供方仓库、完整提交、契约版本、文件映射和 SHA-256。页面使用该快照的生成类型。
+法律文件 OpenAPI 变更后，先在 `stuhelper-backend` 生成 `oapi-codegen` 代码并同步至 `@stuhelper/sdk`（记录来源仓库、提交、版本与 SHA-256）；Web、Admin 与小程序通过 `@stuhelper/sdk` 调用接口，不在各前端仓库单独保留 `contracts/` 副本。
 
 ## 课程评价 FAQ 确认
 

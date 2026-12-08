@@ -1,7 +1,7 @@
 ---
 type: guide
 status: Accepted
-updated: 2026-12-03
+updated: 2026-12-09
 ---
 
 # 后端交易与收款资料配置
@@ -49,7 +49,7 @@ WalletService 与 Repository 使用同一个 AES-256-GCM 密钥实例，账号�
 
 结果未知时先查询原订单。运维使用 `event-retry --config <私有 relay 配置> --summary` 检查积压。使用 `--source billing` 或 `--source resources` 列出人工队列，核对事件后传入 `--id` 重投原事件，沿用原请求和幂等键。
 
-管理端人工重试页面与接口仍待接入。权限与操作要求见[管理规格](../spec/admin-operations.md#跨模块人工事件重试)。
+管理端已上线跨模块人工事件重试页面（`EventRetriesView`）与接口，支持按来源模块核对失败事件并按原事件 ID 与幂等键重新排队。权限与操作要求见[管理规格](../spec/admin-operations.md#跨模块人工事件重试)与[模块通信协议](../spec/module-protocol.md#人工投递重试)。
 
 退款收款资料清理与支付核查由单个 worker 串行执行，每 5 秒最多清理 100 条，整轮最多 20 秒，SQL 最多 5 秒。停机先取消并等待任务退出，再关闭连接。
 
