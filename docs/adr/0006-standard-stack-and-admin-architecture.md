@@ -4,43 +4,43 @@ status: Accepted
 updated: 2026-12-09
 ---
 
-# 0006：全栈行业标准库、管理端轻量化、三级缓存与风控边界
+# 0006：统一前后端开源库栈、管理端单包结构、三级缓存与服务端风控
 
 ## 背景与设计条件
 
-前期迭代中，部分仓库出现重复造轮子与沉重依赖并存的问题：`stuhelper-sdk-ts` 受限于“零运行时依赖”教条而手搓校验与状态机，Web 与 Admin 分别复制两份 `contracts/` 目录并在源码内维护 `src/demo/*` 假服务器，部分筛选条件藏于 `history.state` 无法深链分享。
+早期开发中，`stuhelper-sdk-ts` 为了追求无外部依赖，自行编写了运行时参数校验与请求状态代码；`stuhelper-web` 和 `stuhelper-admin` 各自保存了一份后端 `contracts/` 副本，并在业务目录里放了 `src/demo/*` 模拟服务，部分页面还把筛选条件存在 `history.state` 里导致链接无法直接分享。
 
-同时，`stuhelper-admin` 承载的 Vben Admin v5.7.0 Monorepo 底座体积超过 4 MiB 且引入 TypeScript 5.9、6、7 三套编译器混装，实际业务未使用其绝大多数内建套件；服务端存在手写迁移解析器、重号迁移、复制粘贴 Outbox、一刀切 `Cache-Control: no-store` 以及前端 `disable-devtool` 嗅探补丁等反模式。
+此外，`stuhelper-admin` 引入的 Vben Admin v5.7.0 多包工程体积超过 4 MiB，混装了 TypeScript 5.9、6、7 三套编译器，而实际页面只用到了其中少量组件；后端部分模块各自写了 SQL 迁移解析器和 Outbox 轮询表，对普通受保护读接口统一返回 `no-store`，并在前端加载了 `disable-devtool`。
 
 ## 决策与确认依据
 
-1. **确立“成熟工业标准库优先（Adopt over Build）”并废除“零运行时依赖”教条**：
-   - 通用基础设施一律采用生态内高星、活跃维护、经生产验证的行业事实标准开源库，未经负责人书面豁免禁止手写超过 30 行的通用解析器、缓存淘汰/锁调度、限流器、原生 DOM 坐标浮层或山寨 Mock 服务器。
-   - 引入第三方库须满足事实标准、许可证登记（[第三方声明](https://github.com/StuHelper/stuhelper/blob/develop/THIRD_PARTY_NOTICES.md)）、跨端宿主无关与 Tree-shaking 边界以及同层唯一选型（One Standard per Concern）。
-   - **跨端 SDK**：`@stuhelper/sdk` 宿主无关且支持 ESM Tree-shaking，承载 OpenAPI 类型、`openapi-fetch`、`Valibot`（不塞完整 OpenAPI JSON）、`query-core`、`batshit` 与 `403 challenge_required` 挂起重放，禁提交 `dist/`，废止双份 `contracts/`。
-   - **Vue 双端**：统一用 `@tanstack/vue-query`（QueryKey 绑定 `(principalId, schoolId)`）、`Pinia`（仅本地 UI）、`@vueuse/router`（`?query` 深链）与 `MSW`；Web 保留 Apple Liquid Glass 与 5 维 SVG，原语收口至 `reka-ui` 与 `vue-sonner`。
-   - **Go 数据与契约（PG18）**：统一用 `pgx/v5`（`pgxpool`）+ `sqlc` + `squirrel`（仅动态筛选，严禁拼接 SQL）与标准迁移工具（`Atlas`/`goose`，递增版本号、SHA256 与 `pg_advisory_lock`）；HTTP 用 `oapi-codegen v2` Strict Server 与 `ProblemDetails`。
-   - **Go 运行设施**：缓存与限流用 `singleflight` + `expirable LRU` 与 `x/time/rate`；Outbox 复用 `platform` PG18 `UUIDv7` + `SKIP LOCKED`（或 `River`）；观测接入 `OpenTelemetry Go SDK`（`otelhttp`、`otelpgx`、`Prometheus`），废除私有 `DiagnosticHook`。
-2. **剥离 `stuhelper-admin` 的 Vben 5 重壳并升级全景运营架构**：
-   - 移除未使用的 Vben v5.7.0 Monorepo 子包（`packages/@core`、`packages/effects`、`internal/*`、`vendor/VBEN-UPSTREAM.md`）与多 TS 编译器混装，收口为轻量化单包 `Vue 3 + Ant Design Vue + @tanstack/vue-query + 自研 AdminShell`。
-   - 确立全系统“业务参数零硬编码”铁律，管理端围绕后端聚合态势大盘、User 360° 全景检视台（`/users/:principal`）、主从双栏全键盘流审核工作台与 Schema-Driven 统一配置中心组织。
-3. **确立实时鉴权前置的前后端三级缓存联动**：
-   - **L1（客户端 `TanStack Query`）**：分层 `staleTime` 实现零闪烁切页与并发去重；退登或切校原子清空作用域缓存。
-   - **L2（HTTP `ETag / 304`）**：敏感凭据、实名原值与挑战码保留 `no-store`；常规受保护读接口返回 `Cache-Control: private, no-cache` + 基于 `revision` 的强 `ETag`，实时鉴权通过后比对 `If-None-Match` 短路返回 `304`。
-   - **L3（服务端防击穿）**：`singleflight` + `expirable LRU` + PG18 投影保护高并发热点读取不穿透数据库。
-4. **废除前端 `disable-devtool` 嗅探补丁**：
-   - 移除内容页开发者工具检测与压缩包补丁，全站防爬安全边界完全立足服务端 `stuhelper-guard` 原子配额、风险分、天御 L1~L3 挑战通行证与页面动态可控的轻量账号短码水印。
+1. **通用功能直接采用成熟开源库**：
+   - 网络请求、缓存、参数校验、数据库迁移、SQL 生成、限流、队列、日期处理、UI 交互原语、国际化、监控和测试 Mock，直接采用生态内广泛使用、持续维护的主流开源库；未经负责人书面同意，不再自行编写超过 30 行的通用解析器、缓存淘汰、限流器、DOM 坐标浮层或源码内模拟服务器。
+   - 引入外部库需满足四项条件：主流活跃且类型完整；许可证合规并记入[第三方声明](https://github.com/StuHelper/stuhelper/blob/develop/THIRD_PARTY_NOTICES.md)；`stuhelper-sdk-ts` 内的依赖不引用浏览器 DOM 或微信 `wx` 且支持 ESM Tree-shaking；同类功能全工作区只选一种库。
+   - **跨端 SDK（`@stuhelper/sdk`）**：提供全模块 OpenAPI 生成类型、`openapi-fetch`、`Valibot`（或编译期校验函数，不打入完整 OpenAPI JSON）、`@tanstack/query-core`、`@yornaath/batshit` 批量合并与 `403 challenge_required` 挂起重放；`dist/` 不入库，前端不存 `contracts/` 副本。
+   - **Web 与 Admin 前端栈**：使用 `Vue 3 + TypeScript + Vite + @tanstack/vue-query`（QueryKey 绑定 `(principalId, schoolId)`）、`Pinia`（只存界面状态）、`@vueuse/router`（`?query` 同步）与 `MSW`；Web 保持液态玻璃风格，交互原语用 `reka-ui` 和 `vue-sonner`。
+   - **Go 数据层与接口（PG18）**：使用 `pgx/v5`（`pgxpool`）+ `sqlc` + `squirrel`（仅动态筛选，禁拼 SQL）与统一迁移工具（`Atlas` 或 `goose`，带递增版本、SHA256 与 `pg_advisory_lock`）；HTTP 用 `oapi-codegen v2` Strict Server 与 RFC 9457 `ProblemDetails`。
+   - **Go 运行设施**：防击穿与限流用 `singleflight`、`expirable LRU` 和 `x/time/rate`；Outbox 复用 `stuhelper-platform` 的 PG18 `UUIDv7` + `FOR UPDATE SKIP LOCKED`（或 `River`）；监控统一接入 `OpenTelemetry Go SDK`（`otelhttp`、`otelpgx`、`Prometheus`）。
+2. **简化 `stuhelper-admin` 工程结构并补齐后台管理能力**：
+   - 移除未使用的 Vben v5.7.0 多包目录与多版本 TypeScript 混装，改为单包 `Vue 3 + Ant Design Vue + @tanstack/vue-query + AdminShell` 结构。
+   - 所有可调业务阈值、配额、保留期与开关移出代码常量，统一放入数据库配置表；管理端围绕首页后端聚合概览、用户详情总览（`/users/:principal`）、双栏全键盘审核台（`J/K/A/R/Space`）与 Schema 驱动的配置中心建设。
+3. **采用每次实时鉴权的前后端三级缓存**：
+   - **L1（客户端 `TanStack Query`）**：按数据变化频率设置 `staleTime` 与 `keepPreviousData` 实现无闪烁切页；退出登录或切校时立即清空对应缓存。
+   - **L2（HTTP `ETag / 304`）**：凭据、实名原值、挑战码和错误响应保留 `no-store`；常规受保护读接口返回 `Cache-Control: private, no-cache` 和基于业务 `revision` 的强 `ETag`，服务端每次先校验会话和权限，内容未变时直接返回 `304 Not Modified`。
+   - **L3（服务端防击穿）**：用 `singleflight` + `expirable LRU` + PostgreSQL 18 读投影抵挡突发并发查询。
+4. **移除前端 `disable-devtool` 检测脚本**：
+   - 前端去掉浏览器开发者工具嗅探代码与依赖补丁；防爬完全依靠服务端 `stuhelper-guard` 的原子配额、风险分、天御 L1~L3 验证码通行证，以及页面上可由后台开关的轻量账号短码水印。
 
 ## 备选与取舍
 
-继续维持“零运行时依赖”或保留 Vben 5 Monorepo 会持续放大维护成本、编译分裂与隐蔽边界缺陷。采用行业标准库会引入受控锁文件依赖，但换来类型安全、内存安全、无障碍兼容与长期升级确定性。
+采用主流开源库会增加锁文件中的第三方依赖数量，需要定期通过 Dependabot 跟进安全更新，但能省去大量自研基础代码的维护与排查成本，保证多端类型一致、并发安全和无障碍键盘兼容。
 
-对常规受保护读接口改用 `private, no-cache` 与强 `ETag` 后，仍强制服务端每次实时鉴权，避免缓存绕过权限，同时在内容未变时消除大表 Join 与重复 JSON 传输。
+常规受保护读接口改用 `private, no-cache` 加 `ETag` 后，客户端复用缓存前仍会发请求到服务端做实时权限校验，确保撤权或下架立即生效，同时省掉了未变更数据的数据库重复联查和响应体传输。
 
 ## 后果与验证
 
-- 全工作区按本决策先完成文档、`AGENTS.md`、`.agents/skills/` 与检查器基线统一，随后分批次在各代码仓执行重构迁移并清理遗留 Vben 许可声明、局部 `contracts/` 快照与 `src/demo/*` 假服务器。
-- 跨仓契约检查收敛到提供方 OpenAPI → `@stuhelper/sdk` 单一出口，客户端通过锁定版本消费并由 `oasdiff` 校验兼容性。
+- 各仓库先按本决策统一架构文档、`AGENTS.md`、`.agents/skills/` 与文档检查规则，随后按模块分批推进代码改造，清理管理端多余子包、前端局部 `contracts/` 副本与 `src/demo/*` 目录。
+- 接口定义统一按“提供方 OpenAPI → `@stuhelper/sdk` → 各客户端锁定版本安装”流转，由根仓 `oasdiff` 检查跨仓兼容性。
 
 ## 关联
 

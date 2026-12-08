@@ -8,15 +8,13 @@ updated: 2026-12-09
 
 ## 目标与范围
 
-平台架构定义校园业务模块的协作方式、数据归属和服务拆分条件。模块的启停和扩展行为由[模块生命周期规格](../spec/module-lifecycle.md)定义，实施阶段见[重写计划](../development/rewrite-roadmap.md)。
-
-完整业务见[业务范围](business-scope.md)。模块、仓库和数据归属以[多仓库设计](module-repositories.md)及机器可读清单为准。
+本文说明 StuHelper 各业务模块的协作方式、数据归属与运行分层。模块启停规则见[模块生命周期规格](../spec/module-lifecycle.md)，开发排期见[开发路线](../development/rewrite-roadmap.md)，功能清单见[业务范围](business-scope.md)，仓库列表见[模块仓库划分](module-repositories.md)。
 
 ## 系统边界与总体架构
 
-StuHelper 采用独立身份服务、按模块分仓的业务系统、Web、管理端、共享 TS SDK 与微信小程序。公开和私有业务模块共同编译进私有 backend，各自维护数据访问权限与接口版本。Casdoor 独立运行，Koishi 按机器人能力开关部署。
+StuHelper 由独立部署的官方 Casdoor 身份服务、按业务分仓的 Go 后端模块、共享 TypeScript SDK，以及 Web、管理后台和微信小程序客户端组成。公开与私有 Go 业务模块统一编译进私有 `stuhelper-backend`，Casdoor 独立运行，Koishi 机器人按开关独立部署。
 
-后端以 Go 与 PostgreSQL 18 为唯一基线，全栈遵循[行业标准库优先与管理端架构决策](../adr/0006-standard-stack-and-admin-architecture.md)。文件通过 media 和 storage 交付，当前接入 BHpan。各组件依赖由工具链清单和锁文件固定。参见[通用文件与分布式存储](storage-architecture.md)。
+后端统一使用 Go 与 PostgreSQL 18，前后端技术选型遵循 [ADR-0006](../adr/0006-standard-stack-and-admin-architecture.md)。文件上传下载通过 `media` 和 `storage` 模块处理，当前接入北航云盘（BHpan），见[通用文件与分布式存储](storage-architecture.md)。
 
 ```mermaid
 flowchart TB
@@ -34,67 +32,51 @@ flowchart TB
   SSO --> SDB[(SSO 独立数据库)]
 ```
 
-SSO 可以独立登录、启动、更新和恢复。AI、Store 与现有 Payment 保留原有职责，身份使用 OIDC 接入。OIDC 是应用使用统一登录的协议，业务模块不访问 SSO 数据库。
+Casdoor 拥有独立的数据库和运维升级流程；AI、Store 与独立支付站点同样通过标准 OIDC 接入登录，任何业务模块都不直接连 Casdoor 数据库。
 
 ## 模块与数据所有权
 
-catalog 管理公共学校目录、课程、教师和课表，verification 管理学生资格与实名，campus-adapters 管理学校接入。三者通过接口协作，公共学校目录不保存认证材料或学校核验实现。
+`catalog` 管理公开学校目录、课程、教师、教师官网资料和本人课表；`verification` 管理学生与教师资格及独立实名；`campus-adapters`（位于 `stuhelper-verification/adapters`）负责高校协议接入。公共目录不保存个人认证材料。
 
-reviews 管理课程评价、导师评论及其回复、投票和草稿。favorites 管理收藏和收藏夹。教师评分由课程评价派生。校园墙动态与站内实时群聊归 `stuhelper-community` 模块，已建框架仓按阶段推进。
+`reviews` 管理课程评价、导师评价、回复、投票和草稿；`favorites` 管理跨类型收藏与收藏夹；教师评分由归属该教师的课程评价汇总计算。校园墙动态与站内实时群聊归 `stuhelper-community` 模块。
 
-guard 管理内容访问额度、风险分、下载配额和复核案。backend 按 OpenAPI 标注统一挂载 guard，身份和内容准入先于风控判定，业务模块继续判定对象权限。 [全站访问风控](../spec/access-guard.md)
+`guard` 管理 7 类受保护读取配额、风险分、天御验证码通行证、下载限额和风控案件。`backend` 按 OpenAPI 标注统一挂载 `guard` 中间件，先验登录会话和学校内容准入，再跑 `guard` 判定，最后由业务模块检查对象可见性，见[全站访问风控](../spec/access-guard.md)。
 
-resources 管理资料、版本、访问与交付。billing 管理货币、交易及其产生的权益凭据。资料可以在未安装 billing 时提供免费能力，涉及收费的功能只有在所需能力可用时启用。
+`resources` 管理学习资料、多级目录、版本和下载授权；`billing` 管理积分、Ivory 余额、充值、会员和退款。未启用 `billing` 时免费资料功能独立可用。
 
-platform 管理模块能力、动作资格配置与授权范围，并提供接收事实输入的公共规则求值接口。各业务模块的 Service 获取当前配置和所需事实，完成最终业务判断。Casdoor 目标组织的有效 `IsAdmin` 仍为全局管理员身份的权威来源，学校与业务范围通过业务授权记录管理。不能把普通 provider roles 当成管理授权，也不能由某个插件绕过服务端权限检查。
+`platform` 管理模块生命周期、动作资格配置、管理员角色范围和跨模块操作记录查询。Casdoor 目标组织的有效 `IsAdmin` 是全站管理员身份的唯一来源，细分学校、群与模块权限由 `platform` 授权表维护。
 
-qq-binding 拥有QQ 号码及 QQ 互联身份、验证码、OAuth 状态、审计和 outbox。Koishi 插件通过受权接口提交私聊验证码，开放平台和群服务通过公开接口读取当前整体状态。
+`qq-binding`（位于 `stuhelper-verification/qqbinding`）维护 OneBot 私聊验证码、QQ 互联与官方机器人绑定关系，向群服务和开放平台提供受权查询接口。
 
 ## 业务协作与一致性
 
-1. Go 模块按 `httpapi/ → 根包（或子域包）Service → postgres/` 单向分层：领域接口与 Service 放根包或子域包，HTTP 采用 `oapi-codegen v2` Strict Server 与 `ProblemDetails`，数据层采用 PG18 `pgx/v5` + `sqlc` + `Atlas`/`goose`；`backend` 仅做组装。
-2. 每个逻辑模块拥有自己的 PostgreSQL 18 schema 与标准迁移脚本。独立模块仓独占运行账号，高内聚合仓子模块共享本仓运行账号与连接池（审计与清理走独立维护账号）。SSO 独立管理数据库。跨模块不共享 ORM 实体，不直接跨库查询。
-3. 同步调用走公开接口；前端高频字典经 `@yornaath/batshit` 微批合并，管理端大盘使用后端轻量聚合端点。常规读接口执行 L1（`TanStack Query`）+ L2（鉴权前置 `private, no-cache` + 强 `ETag`）+ L3（`singleflight` + `expirable LRU`）。
-4. 业务写入、操作审计和 outbox 在同一事务提交。跨模块 Outbox 统一复用 `stuhelper-platform` 基于 PG18 原生 `UUIDv7` + `FOR UPDATE SKIP LOCKED` 的标准实现（或 `River`），禁止业务仓复制粘贴 Outbox SQL。接收方按 event ID 去重并核对 `revision`，持续失败的事件进入人工处理队列。
-5. 如果多个模块的操作必须一起成功或失败，设计明确的协调事务。允许分步完成的流程则记录进度，并为失败步骤设计补偿操作。文件先上传到隔离区，确认业务引用后发布，未被引用的文件由有处理上限的后台任务清理。
-6. 搜索、计数和信息流由业务数据生成，可以有明确的短暂延迟。返回结果时仍要检查当前权限、屏蔽关系和下架状态，及时移除不可见内容。
-7. Web BFF 是供浏览器使用的后端，可保存 OIDC 会话并组合页面数据。课程和审核规则继续由业务模块执行。移动端 API 单独定义公有客户端的认证方式。
-8. 各模块独立测试。检查覆盖跨模块实现包导入、契约兼容、模块元信息和架构清单。数据库模块使用实际运行身份验证本模块访问与跨模块拒绝。
+1. **单向代码分层**：Go 模块内部按 `httpapi/ → 根包（或子域包）Service → postgres/` 单向调用；HTTP 层用 `oapi-codegen v2` Strict Server 和 RFC 9457 `ProblemDetails`，数据层用 `pgx/v5` + `sqlc` + `Atlas`/`goose`；`stuhelper-backend` 只做依赖组装。
+2. **Schema 与账号隔离**：每个逻辑模块独占 PostgreSQL 18 schema 和迁移脚本。独立模块仓库使用独立数据库运行账号，合仓内的多个子模块共用该仓运行账号与连接池（审计只读与过期清理使用独立维护账号），禁止跨模块查表或共用 ORM 结构体。
+3. **批量合并与三级缓存**：前端字典查询通过 `@stuhelper/sdk` 中的 `@yornaath/batshit` 自动合并为批量请求，管理后台首页使用后端只读聚合接口；常规受保护读接口结合客户端 `TanStack Query`（L1）、实时鉴权后的 `private, no-cache` + 强 `ETag`（L2）以及服务端 `singleflight` + `expirable LRU`（L3）。
+4. **同事务 Outbox 与幂等消费**：业务修改、操作审计与待发事件在同一数据库事务提交。跨模块事件发送统一复用 `stuhelper-platform` 的 PostgreSQL 18 `UUIDv7` + `FOR UPDATE SKIP LOCKED` Outbox 实现（或 `River`）；消费端按 event ID 去重并校验业务对象 `revision`，连续重试满 24 小时未成功的事件转入人工重试列表。
+5. **分步补偿与文件隔离**：跨模块长流程按步骤持久记录状态并提供失败补偿；上传文件先进入隔离区校验实际类型与哈希，业务审核批准且副本达标后才对外发布引用，未被引用的临时文件由后台定时限量清理。
+6. **读投影二次验权**：搜索与热门排行由异步事件更新读投影，接口返回结果前仍须向来源模块核对当前用户的访问权限与内容上下架状态。
+7. **会话隔离**：浏览器使用后端 BFF Cookie 会话并校验 CSRF；小程序与后续手机端使用独立的公有客户端授权流程和 Bearer 会话。
+8. **真实数据库权限测试**：各模块测试使用真实的受限数据库运行账号，验证正常读写和越界访问其他 schema 被 PostgreSQL 拒绝。
 
-## 运行与质量
+## 运行与监控
 
-业务模块可以在 backend 的 API 与 worker 中运行，也可以按实际需要注册为独立服务。每个模块拥有健康检查、配置验证、任务停止与排空流程。安装方式不改变数据所有权。worker 是处理后台任务的进程，Outbox 是与业务写入同事务保存的待发送事件。
+各模块统一接入 `OpenTelemetry Go SDK`（`otelhttp`、`otelpgx` 与 `Prometheus` `/metrics`），输出脱敏的结构化日志和追踪链路，区分存活探针 `/healthz` 与就绪探针 `/readyz`，所有后台轮询任务均支持超时取消与优雅停机排空。
 
-运行质量包括结构化脱敏日志、请求追踪、分别检查存活与就绪、可取消任务、有容量上限的队列，以及重复请求不重复产生业务结果的幂等 API。数据库恢复需要实际演练，恢复不得覆盖切换后已经完成的新写入。
+数据库备份恢复须定期在隔离环境实测演练，恢复流程不得覆盖切槽后新产生的业务数据。正式 SLO、RPO 与 RTO 指标在压测完成后敲定。
 
-服务质量目标 SLO、可接受数据丢失时间 RPO 和恢复时间 RTO，在业务优先级与基准测试明确后确定。
+## 仓库结构与发布
 
-## 仓库内结构与发布
-
-每个业务模块仓库按需包含 `docs/`、`contracts/`、`httpapi/`、根包或子域 Service、`postgres/` 与模块检查。提供方 OpenAPI 生成服务端代码并同步至 `@stuhelper/sdk` 单一契约出口，各端锁定版本消费。跨仓库版本组合和生产配置由私有部署仓库维护。
-
-Web、Admin 与微信小程序分仓，统一通过 `@stuhelper/sdk` 共享协议与客户端内核；Android、iOS 与 HarmonyOS 原生端延期并规划端侧直连教务核验架构。SSO 运维工具与候选检查由私有 ops 仓库维护。
-
-## 实施状态与后续设计
-
-应用运行方式见[框架运行与应用入口](framework-runtime.md)，实际接入、验证和待办见[框架工作记录](../development/framework-bootstrap.md)。是否引入 OpenFGA 待具体授权用例验证。
-
-模块边界遵循[多仓库决策](../adr/0004-modular-multi-repository.md)。
+每个 Go 业务仓库按需包含 `docs/`、`contracts/`、`httpapi/`、核心 `Service`、`postgres/` 与测试脚本。提供方修改 OpenAPI 后生成服务端代码并同步更新 `@stuhelper/sdk`，Web、管理端与小程序按锁定版本引入 `@stuhelper/sdk`，跨仓版本组合与生产配置由私有 `stuhelper-ops` 维护。
 
 ## 上游线路选择
 
-跨进程上游使用显式配置的有序候选：本机 loopback 或同机网络优先，其次云私网，最后公网域名。程序不扫描网络、不猜测地址。新增上游登记正式身份、候选名称、地址和故障阈值，并提供不携带凭据的身份探测。
+跨进程访问外部或内部上游服务（如 Casdoor、学校同步中继）使用显式配置的有序候选地址列表：优先本机 loopback 或同机内网，其次云私网，最后公网域名。程序不自动扫描网段或猜测地址。
 
-backend 的共享内部 upstream 包负责选择与传输，Casdoor 是第一个使用者。同进程模块继续通过函数和公开服务接口调用，不为线路选择引入额外网络层。
+`stuhelper-backend` 内部的 `upstream` 包统一处理线路选择。除本机 loopback 地址外，所有跨机连接一律要求 TLS/mTLS 并校验正式域名的证书（连接私网 IP 时显式指定 `ServerName`）；OIDC `issuer` 固定使用公开 HTTPS 域名。
 
-每条 HTTPS 线路都验证正式域名的 TLS 证书，连接私网 IP 时仍使用正式域名作为 ServerName。明文 HTTP 仅接受 loopback IP，跨主机私网和 Docker 地址必须使用 TLS 或 mTLS。OIDC issuer 固定为公开 HTTPS 身份。
+配置文件中的 `upstream.candidates` 按访问成本从低到高排列 `name` 和 `url`，最多 8 条；`failure_threshold` 默认 3（范围 1–10）。启动时按顺序逐条探测（每条限时 1 秒），选中第一条可用线路后固定使用，运行期间不做定时轮询探测。
 
-配置示例为 upstream.candidates 数组，每项包含 name、url。顺序代表成本；failure_threshold 默认 3，可设为 1–10。最多八条候选，拒绝重复名称、地址、嵌入凭据、路径、查询参数和不安全明文地址。
+当前线路连续出现连接失败、超时或 TLS 握手错误达到阈值时，才向后探测并切换到下一条可用线路；上游返回正常的业务错误码或 HTTP `5xx` 不触发切线。切走后不会自动切回，待下次重启或由运维通过私有 Unix socket 执行 `upstream-routes --reselect` 重选。
 
-启动时逐条探测，每条最多一秒，选中最靠前的可用线路后固定使用。运行期间没有周期探测。当前线路连续出现连接、超时或 TLS 错误达到阈值时，检查后续候选并切换；上游业务错误和 HTTP 5xx 不触发切换。
-
-切走后不自动切回。下次重启重新从首条选择，运维也可通过私有 Unix socket 执行 upstream-routes --reselect。普通 upstream-routes 查询当前线路、选择结果、连续失败数和原因，不产生上游请求。
-
-自动重试仅用于没有请求体的 GET、HEAD 和 OPTIONS。POST 等写入不自动重放，即使传输失败也交由业务流程查询结果后处理。选择日志只含候选名称和固定原因，不记录凭据或请求载荷。
-
-学校同步中继与普通上游统一遵循“配置候选、按成本排序、验证远端身份、失败后向后尝试、不周期探测”。学校同步以整批为单位切换并保留旧完整副本；普通 HTTP 上游按请求语义决定能否重试。
+自动重试仅限无请求体的 `GET`、`HEAD` 和 `OPTIONS`；`POST` 等写请求遇到网络中断绝不自动重发，统一交由上层按原幂等键或查询接口确认结果。

@@ -8,52 +8,54 @@ updated: 2026-12-09
 
 ## 当前范围
 
-platform 提供模块组合、HTTP 边界、PostgreSQL 18 标准 Outbox、OpenTelemetry 可观测性与远程服务连接。backend 装配持久化业务服务与 Casdoor 会话，`stuhelper-sdk-ts` 统一承载跨端契约，Web、stuhelper-admin 与微信小程序按服务端能力展示八语言入口和错误恢复。各业务的进度和验证见[框架状态](../development/framework-bootstrap.md)。
+`stuhelper-platform` 提供模块注册、HTTP 路由中间件、PostgreSQL 18 公共 Outbox、OpenTelemetry 监控接入和远程模块健康检查。
+
+`stuhelper-backend` 组装各业务服务与 Casdoor 本地会话，`stuhelper-sdk-ts` 提供跨端共享接口客户端，Web、`stuhelper-admin` 与微信小程序按服务端开放能力渲染八语言界面。开发进展见[框架状态](../development/framework-bootstrap.md)。
 
 ## 服务端组合与依赖
 
-平台使用 Go、标准 HTTP 服务和 Uber Fx。模块导出 Definition，声明模块标识、接口主版本、必需依赖、可选依赖和能力。私有 backend 的 main 显式导入模块并交给 application.New；platform 的 examples/server 提供公开示例。
+后端使用 Go 标准 `net/http` 和 Uber Fx。每个模块导出 `Definition`，声明模块 ID、接口主版本、必需依赖、可选依赖和对外能力。私有 `stuhelper-backend` 的 `main` 显式导入所需模块并传给 `application.New`；`stuhelper-platform` 的 `examples/server` 提供公开演示入口。
 
-Registry 校验业务依赖并确定顺序，Fx 管理启动、回退、停止和进程退出。两者分别处理模块规则与进程生命周期。初始化检查重复标识、能力归属、依赖版本和必需依赖环。存在的可选依赖也须满足声明的接口版本。
+`Registry` 校验模块依赖关系并计算启动顺序（拦截重复 ID、能力冲突、接口版本不兼容和循环依赖），Fx 负责启动、失败回退和优雅停机。
 
-必需依赖影响模块基础可用性。可选依赖缺失或暂时不可用时，仅停止在 CapabilityRequires 中声明需要它的能力。例如评价浏览可以继续运行，需要资格结论的发布操作返回暂不可用。
+必需依赖未就绪时模块无法启用；可选依赖缺失或临时故障时，只关闭 `CapabilityRequires` 中声明依赖它的子能力（例如资格服务故障时仍可浏览已有评价，仅暂停新发评价）。
 
-启动失败时 Fx 逆序停止已经启动的模块，失败模块清理自己的部分初始化。停止时先关闭 HTTP 监听并排空请求，再逆序停止模块。启停通过配置和重启生效，数据生命周期由各模块规格管理。
+启动中途出错时 Fx 按相反顺序停止已启动模块；收到停机信号时先停止接收新 HTTP 连接并等待在途请求完成，再逆序关闭各模块。模块启停通过修改配置并重启进程生效。
 
 ## 健康与远程服务
 
-远程服务连接核对 `/internal/v1/module` 的标识、接口主版本和已批准能力。首轮探测最多等待 200 毫秒；配置、凭据或已识别的协议不兼容使启动失败，网络超时和服务暂时不可达使相关能力进入不可用状态。后台探测继续确认初次超时的服务。
+远程模块连接通过 `/internal/v1/module` 核对模块 ID、接口主版本和已批准能力。启动首轮探测最多等待 200 毫秒：配置错误或协议版本不兼容直接中止启动，网络超时则先将该能力标为暂不可用并由后台继续探测。
 
-后台默认每 3 秒探测一次，连续失败时退避至最多 30 秒。请求读取健康快照，快照有效期为两倍探测间隔加单次超时。服务凭据文件由探测过程重新读取，支持文件替换后的凭据轮换。探测和服务停止共享可取消的生命周期，公开流量不会增加远程探测次数。
+后台默认每 3 秒探测一次，连续失败时指数退避至最长 30 秒，每次探测重新读取凭据文件以支持热轮换。业务请求直接读取内存中的健康快照，外部流量不会放大内部探测请求量。
 
-生命周期状态与健康状态分别报告。`/readyz` 检查组合显式声明为 Critical 的模块及其必需依赖；platform 为关键模块。业务服务故障通过能力列表和管理状态呈现，需要该服务的路由返回 `module_unavailable`。
+`/healthz` 表示进程存活，`/readyz` 检查标记为 `Critical` 的核心模块（如 `platform`）及其必需依赖是否就绪。普通业务模块故障通过 `/api/v1/system/capabilities` 和管理后台呈现，访问对应路由返回 `module_unavailable`。
 
-远程连接除 loopback IP 外使用 HTTPS，固定服务地址，拒绝重定向，限制响应大小与等待时间。远端元信息只能确认本地已批准能力。
+远程模块连接除本机 loopback 地址外一律要求 HTTPS，禁止跟随重定向，并严格限制响应体大小与超时时间。
 
 ## HTTP 与身份接口
 
-路由声明模块、所需能力与访问类型。受保护路由使用 Authenticator 和 Authorizer，资源权限由业务 Service 检查。正式 backend 注入 Casdoor OIDC 本地会话。公开示例缺少身份适配器时，受保护入口返回 `identity_unavailable`。
+路由统一声明所属模块、所需能力和访问级别。受保护路由先过 `Authenticator` 和 `Authorizer`，具体对象归属由业务 `Service` 检查。正式 `backend` 注入 Casdoor OIDC 本地数据库会话；公开演示服务未配置身份源时，受保护路由返回 `identity_unavailable`。
 
-平台生成 request ID 并接入 `OpenTelemetry Go SDK`（`otelhttp`、`otelpgx` 与 `Prometheus` `/metrics`），废除各模块私有 `DiagnosticHook`。错误响应统一采用 RFC 9457 `ProblemDetails`，隐藏原始异常、凭据和远程响应。
+平台为每个请求生成 `X-Request-ID`，挂载 `OpenTelemetry Go SDK`（`otelhttp`、`otelpgx` 与 `Prometheus` `/metrics`），错误响应统一返回 RFC 9457 `ProblemDetails` 格式，不向外暴露内部堆栈、凭据或上游原始报错。
 
-响应开始前的 panic 返回结构化 500，开始后的 panic 中止连接。默认监听 `127.0.0.1:8080`，由 `STUHELPER_LISTEN` 调整；`STUHELPER_MODULES` 声明启用模块。
+响应头写出前发生 panic 返回结构化 `500`，响应已开始写出后发生 panic 直接断开连接。服务默认监听 `127.0.0.1:8080`（可通过 `STUHELPER_LISTEN` 覆盖），由 `STUHELPER_MODULES` 指定启用模块。
 
-常规受保护读接口在实时鉴权后返回 `Cache-Control: private, no-cache` 与强 `ETag`，命中返回 `304`；热点由 `singleflight` 与 `expirable LRU` 保护。敏感凭据、实名原值与挑战码保留 `no-store`。
+常规受保护读接口在实时校验会话与权限后，返回 `Cache-Control: private, no-cache` 和基于业务 `revision` 的强 `ETag`（命中 `If-None-Match` 返回 `304`），服务端热点查询通过 `singleflight` 与 `expirable LRU` 合并防击穿；凭据、实名原值、一次性挑战码和错误响应使用 `Cache-Control: no-store`。
 
-启动与停止预算各为 15 秒，读取请求头为 5 秒、请求为 15 秒、写响应为 30 秒。普通 JSON 请求体上限为 1 MiB。能力检查共享最多 2 秒预算，本地 Ready 钩子应为快速内存检查，远程钩子读取缓存。文件上传使用独立接口。
+启动和停机总时限各为 15 秒，HTTP 读请求头超时 5 秒、读请求体超时 15 秒、写响应超时 30 秒，普通 JSON 请求体上限 1 MiB；大文件上传走独立流式路由。
 
-## 契约与应用
+## 契约与客户端应用
 
-提供方维护 OpenAPI 3.1，服务端通过 `oapi-codegen v2` Strict Server Interface 生成路由绑定与入参校验。工作区通过 `oasdiff` 核验跨仓兼容性。
+后端模块各自维护 OpenAPI 3.1 文件，用 `oapi-codegen v2` Strict Server Interface 生成服务端路由绑定和入参校验代码，并由根仓 `oasdiff` 检查跨仓接口兼容性。
 
-跨端契约与强类型客户端统一收口至 `@stuhelper/sdk`（`stuhelper-sdk-ts`），承载 `openapi-fetch`、`Valibot` 静态校验、`@tanstack/query-core`、`@yornaath/batshit` 与 `403 challenge_required` 挂起重放，废止 Web 与 Admin 双份 `contracts/` 复制。
+所有客户端共用 `@stuhelper/sdk`（`stuhelper-sdk-ts`），其中包含全模块生成的 TypeScript 类型、`openapi-fetch` 请求封装、`Valibot` 参数校验、`@tanstack/query-core`、`@yornaath/batshit` 批量查询合并，以及 `403 challenge_required` 验证码挂起重放。
 
-Web 与 Admin 统一采用 `Vue 3 + TypeScript + Vite + @tanstack/vue-query + Pinia + @vueuse/router + MSW`。Web 原语收口至 `reka-ui` 与 `vue-sonner`；Admin 按 [ADR-0006](../adr/0006-standard-stack-and-admin-architecture.md) 剥离 Vben 重壳，收口为单包 `Ant Design Vue + AdminShell`，详见[依赖维护](../guide/dependency-maintenance.md)。
+Web 与 `stuhelper-admin` 共用 `Vue 3 + TypeScript + Vite + @tanstack/vue-query + Pinia + @vueuse/router + MSW`。Web 交互原语用 `reka-ui` 和 `vue-sonner`；`stuhelper-admin` 为单包 `Ant Design Vue + AdminShell`（见 [ADR-0006](../adr/0006-standard-stack-and-admin-architecture.md)）。
 
-两端的语言、格式和 RTL 规则由[国际化规格](../spec/internationalization.md)统一管理。页面使用宿主认证传输，并根据能力发现与当前 API 结果展示业务状态。
+各端多语言、日期数字格式和阿拉伯语 RTL 排版统一遵守[国际化规格](../spec/internationalization.md)。
 
 ## 工作区与验证
 
-Mani 统一管理本地独立仓库。Go Workspace 按已检出的 Go 模块生成，各 Go 仓库独立构建。公开应用集成默认使用 develop，手动候选显式传入完整提交 SHA，每轮记录实际组合。backend 正式构建使用 `GOWORK=off`。部署组合和活动版本由 ops 维护。
+本地开发用 Mani 同步多仓库，正式 Go 构建和 CI 检查固定带 `GOWORK=off`。线上部署组合与槽位状态在私有 `stuhelper-ops` 仓库维护。
 
-框架检查覆盖依赖、能力降级、生命周期回退、远程恢复、身份拒绝和契约兼容。浏览器检查使用共享用例验证两端行为和八语言。数据库、会话、事件和迁移按各业务模块验收。
+自动化检查覆盖模块依赖、能力降级、启动回退、远程恢复、未登录拦截、接口兼容与八语言桌面/移动端浏览器回归测试。

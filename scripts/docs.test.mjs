@@ -30,7 +30,7 @@ test('markdown table validator rejects split tables without separators and ignor
   );
 });
 
-test('mkdocs nav, category indexes and doc links reject duplicates, escaped paths and temporary branches', t => {
+test('mkdocs nav, category indexes and doc links reject duplicates, escaped paths, archived branches and temporary branches', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stuhelper-docs-check-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.mkdirSync(path.join(dir, 'docs/spec'), { recursive: true });
@@ -69,6 +69,12 @@ test('mkdocs nav, category indexes and doc links reject duplicates, escaped path
     'See [branch](https://github.com/StuHelper/stuhelper-storage/blob/codex/media-services/media/docs/spec/media.md).\n',
   );
   assert.throws(() => validateDocLinksAndIndexes(dir), /Unstable GitHub branch link/);
+
+  fs.writeFileSync(
+    path.join(dir, 'docs/spec/topic.md'),
+    'See [archived](https://github.com/StuHelper/stuhelper-media/blob/develop/docs/spec/media.md).\n',
+  );
+  assert.throws(() => validateDocLinksAndIndexes(dir), /Archived repository branch link/);
 });
 
 test('table validation ignores CommonMark indented and fenced code and preserves source lines', () => {

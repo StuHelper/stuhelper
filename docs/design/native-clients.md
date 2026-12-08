@@ -6,53 +6,53 @@ updated: 2026-12-09
 
 # 原生多端设计
 
-Web 与 stuhelper-admin 已交付，共享 SDK（`stuhelper-sdk-ts`）与企业主体微信小程序（`stuhelper-miniprogram`）已启动实施。Android、iOS 与 HarmonyOS 原生端仍延期，并提前确立端侧直连教务的安全减压架构。
+Web 与 `stuhelper-admin` 已上线，跨端共享包 `stuhelper-sdk-ts` 与企业主体微信小程序 `stuhelper-miniprogram` 已启动开发。Android、iOS 与 HarmonyOS 原生手机客户端暂缓，并预留手机端直连教务系统的核验架构。
 
-## 多端产品定位与共享边界
+## 多端定位与共用边界
 
-各端 UI 形态依据终端场景因地制宜，底层严格共享 `@stuhelper/sdk` 契约、八语言规范与服务端 `/api/v1/system/capabilities` 门禁：
+不同终端按各自的使用场景设计界面与交互，底层共用 `@stuhelper/sdk` 接口客户端、八语言词典规范和服务端 `/api/v1/system/capabilities` 功能开关：
 
-- **Web 端（`stuhelper-web`）**：定位于 **PC 桌面严谨高密度生产力工具**，承载深度多维筛选、同课多教师横向对比、资料目录批量浏览与长文评课编辑。
-- **微信小程序与未来原生 App（`stuhelper-miniprogram` / iOS / Android / HarmonyOS）**：定位于 **移动端高频轻交互与校园社交入口**，承载课表速查、快速查课查师、轻互动评价、站内通知与校园墙/群聊。
-- **能力门禁与零生产假数据**：各端所有入口严格受服务端 `capabilities` 开关控制；后端未启用某模块时隐藏或提示未开通，严禁在生产构建中使用本地 Mock 假数据充数。
-- **八语言与零裸文本**：各端统一支持八种语言及阿拉伯语 RTL 排版；微信小程序 `.wxml` 与 `.ts` 同样纳入裸文本零容忍静态检查，严禁硬编码裸中文。
+- **Web 端（`stuhelper-web`）**：面向电脑浏览器的大屏高密度操作场景，适合多条件筛选找课、同课多教师并排对比、批量浏览资料目录以及撰写长篇评课。
+- **微信小程序与后续手机 App（`stuhelper-miniprogram` / iOS / Android / HarmonyOS）**：面向手机端随时打开的高频轻交互与校园社交场景，重点服务课表速查、快速查课查老师、简短互动、消息通知以及校园墙和群聊。
+- **按服务端能力开放入口**：所有客户端根据 `/api/v1/system/capabilities` 控制页面与按钮显隐；后端未启用的模块直接隐藏或提示暂未开放，生产包不使用本地假数据兜底。
+- **八语言与静态文案检查**：各端统一支持八种语言和阿拉伯语 RTL 布局；Web/Admin 的 `.vue`、`.ts` 与微信小程序的 `.wxml`、`.ts` 均由静态检查器拦截未走翻译词典的硬编码文本。
 
-## 技术路线与标准栈
+## 各端技术选型
 
-| 平台 | 技术栈 | 登录、传输与平台能力 |
+| 终端 | 技术选型 | 会话传输与平台能力 |
 | --- | --- | --- |
-| Web / Admin | TypeScript + Vue 3 + Vite + `@tanstack/vue-query` + `Pinia`（仅本地 UI）+ `@vueuse/router` | BFF `HttpOnly`/`Secure` Cookie、CSRF、URL `?query` 深链与服务端实时鉴权 |
-| 共享 TS SDK | `stuhelper-sdk-ts`（`@stuhelper/sdk`），宿主无关且支持 ESM Tree-shaking | 唯一契约出口：OpenAPI 生成类型、`openapi-fetch`、`Valibot` 静态校验、`@tanstack/query-core`、`@yornaath/batshit` 微批合并与 `403 challenge_required` 挂起重放 |
-| 微信小程序 | `stuhelper-miniprogram`（原生 TypeScript + WXML/WXSS） | 企业主体 `<web-view>` 业务域名显式绑定 Casdoor SSO，使用 Bearer 会话与分包加载 |
-| Android | Kotlin + Jetpack Compose（延期） | Custom Tabs + S256 PKCE、App Links、Android Keystore、推送与端侧直连教务 |
-| iOS | Swift + SwiftUI（延期） | `ASWebAuthenticationSession` + S256 PKCE、Universal Links、Keychain、APNs 与端侧直连教务 |
-| HarmonyOS | ArkTS + ArkUI（延期） | 系统浏览器授权 + PKCE、HUKS 安全存储、华为推送与端侧直连教务 |
+| Web / Admin | TypeScript + Vue 3 + Vite + `@tanstack/vue-query` + `Pinia`（仅存本地界面状态）+ `@vueuse/router` | 同源 `HttpOnly`/`Secure` Cookie、CSRF 校验、URL `?query` 参数同步与服务端实时鉴权 |
+| 跨端 TS SDK | `stuhelper-sdk-ts`（`@stuhelper/sdk`），不依赖具体宿主全局变量，支持 ESM Tree-shaking | 提供全模块 OpenAPI 类型、`openapi-fetch`、`Valibot` 校验、`@tanstack/query-core`、`@yornaath/batshit` 批量合并及 `403 challenge_required` 验证重放 |
+| 微信小程序 | `stuhelper-miniprogram`（原生 TypeScript + WXML/WXSS） | 企业主体 `<web-view>` 业务域名显式绑定 Casdoor SSO，使用 Bearer 会话令牌与分包按需加载 |
+| Android | Kotlin + Jetpack Compose（暂缓） | Custom Tabs + S256 PKCE、App Links、Android Keystore、系统推送与手机直连教务 |
+| iOS | Swift + SwiftUI（暂缓） | `ASWebAuthenticationSession` + S256 PKCE、Universal Links、Keychain、APNs 与手机直连教务 |
+| HarmonyOS | ArkTS + ArkUI（暂缓） | 系统浏览器授权 + PKCE、HUKS 安全存储、华为推送与手机直连教务 |
 
-`@stuhelper/sdk` 废除“零运行时依赖”旧教条，改为**宿主平台无关（不耦合浏览器 DOM、`window`/`document` 或微信 `wx` 全局对象）且支持 ESM Tree-shaking**。严禁在生产包内嵌未裁剪的完整 OpenAPI JSON，严禁将编译产物 `dist/` 提交进 Git。
+`@stuhelper/sdk` 核心代码不引用浏览器 `window`/`document` 或微信 `wx` 对象，支持按子路径 Tree-shaking，不在生产构建中打入完整的 OpenAPI JSON 文件，也不将 `dist/` 编译目录提交进 Git。
 
-Web 通过 `@stuhelper/sdk/transport/browser` 接入同源 Cookie、CSRF 与 `ETag` 协商；小程序通过 `@stuhelper/sdk/transport/wechat` 封装 `wx.request` 与 Bearer 令牌；两类传输共用错误码归一化、幂等写锁、`@yornaath/batshit` 字典合并与风控挑战挂起重放拦截器。
+Web 通过 `@stuhelper/sdk/transport/browser` 使用同源 Cookie、CSRF 头与 `ETag` 缓存协商；小程序通过 `@stuhelper/sdk/transport/wechat` 封装 `wx.request` 与 Bearer 令牌；两端共用 RFC 9457 错误解析、幂等提交锁、批量字典查询合并与风控验证码挂起重放。
 
-## 登录与平台适配机制
+## 登录与会话隔离
 
-浏览器使用 BFF 保存 OIDC 会话，由后端校验 Cookie、Origin 和 CSRF。微信小程序使用无 Cookie 的不透明 Bearer 会话令牌，服务端将 Cookie 与 Bearer 传输类型严格隔离，禁止互用。
+浏览器端使用后端 BFF 会话 Cookie 并校验 `Origin` 与 CSRF；微信小程序使用不透明 Bearer 会话令牌，服务端严格区分 Cookie 会话与 Bearer 会话，不允许混用。
 
-企业主体微信小程序通过 `wx.login()` 向后端换取微信平台身份。未绑定账号时，打开自有备案业务域名的 `<web-view>` 完成 Casdoor OIDC 登录与显式确认。
+微信小程序先通过 `wx.login()` 向后端换取微信身份；尚未绑定平台账号时，打开自有备案业务域名下的 `<web-view>` 完成 Casdoor OIDC 登录并由用户本人确认绑定。
 
-确认后服务端仅签发短时一次性 `exchange_code` 回跳原生页换取 Bearer 会话，不在 URL 或 `postMessage` 传递访问令牌。微信端同样接入 `consent_required` 法律条款门禁与上游会话复核，并关闭 iOS 虚拟支付入口。
+确认绑定后，服务端只下发短时一次性 `exchange_code` 跳回小程序原生页换取 Bearer 会话，不在 URL 参数或 `postMessage` 中传输长期访问令牌。小程序同样接入 `consent_required` 用户协议门禁与定期会话复核，并关闭 iOS 端虚拟支付与充值入口。
 
-## 原生 App 端侧直连教务架构（Client-Side Attested Sync）
+## 手机 App 直连教务核验设计（Client-Side Attested Sync）
 
-面向未来 Android、iOS 与 HarmonyOS 原生客户端，规划去中心化的**端侧直连教务与服务端挑战签名核验架构（Client-Side Attested Sync）**，在保障安全与合规的前提下彻底消除中心化托管教务密码和出口 IP 限流瓶颈：
+针对后续 Android、iOS 与 HarmonyOS 原生客户端，设计由手机端直接访问学校教务系统、服务端校验挑战签名的同步方式（Client-Side Attested Sync），避免服务端代存教务密码或集中请求触发学校出口限流：
 
-1. **端侧硬件级凭据隔离**：用户教务账号与凭据仅加密保存在手机本地硬件安全区（iOS Keychain / Android Keystore / HarmonyOS HUKS），绝不上传至 StuHelper 服务端持久化。
-2. **手机直连高校教务源**：原生 App 直接从用户个人网络环境（校园网或移动网络）请求高校教务系统抓取本人课表、选课记录与学期信息，避免集中代抓触发教务反爬与中心服务器带宽压力。
-3. **服务端挑战与数字签名核验**：同步开始前，App 向 StuHelper 服务端请求绑定当前账号、学校与短时有效期的随机挑战 `nonce`；端侧抓取并规范化课表/选课快照后，连同设备完整性证明（App Attest / Play Integrity / 鸿蒙设备证明）、教务响应关键证据摘要与端侧密钥签名提交至服务端。
-4. **最小化核验落库**：服务端核验挑战未过期未重放、签名与设备证明有效以及结构化字段合法后，才更新当前用户的选课投影与 `enrollment_status` 计算依据；异常或伪造载荷直接拒绝并进入风控计分，不污染公共目录。
+1. **教务密码只存手机硬件安全区**：用户的教务账号与密码仅加密保存在本机硬件安全存储（iOS Keychain / Android Keystore / HarmonyOS HUKS）内，不上传到 StuHelper 服务器。
+2. **手机本地网络直连教务**：App 直接从用户手机所处的校园网或移动网络访问学校教务系统拉取本人课表、选课记录和学期信息，分散请求来源，减轻平台后端压力。
+3. **服务端一次性挑战与设备证明**：开始同步前，App 先向 StuHelper 后端申请绑定当前账号、学校与短有效期的随机 `nonce`；手机拉取并解析课表后，附上系统设备完整性证明（App Attest / Play Integrity / 鸿蒙设备证明）、教务原始响应关键摘要与本地密钥签名一并提交。
+4. **验签通过后更新个人选课记录**：服务端核实 `nonce` 未过期未重放、设备证明与签名有效且课程字段合法后，更新该用户的个人选课记录与评课选课标签依据；校验异常的请求直接拒绝并记入风控分数，不写入公共课程目录。
 
-## 构建、校验与风险范围
+## 构建与校验
 
-`stuhelper-sdk-ts` 源码随版本发布至包仓库或锁定版本供 `stuhelper-web`、`stuhelper-admin` 与 `stuhelper-miniprogram` 消费。`stuhelper-miniprogram` 在 Linux 上通过 esbuild 编译并核验八语言完整性、`.wxml`/`.ts` 零裸文本与 2 MiB 主包体积预算。
+`stuhelper-web`、`stuhelper-admin` 与 `stuhelper-miniprogram` 按锁定版本安装 `@stuhelper/sdk`。`stuhelper-miniprogram` 在 Linux CI 中通过 esbuild 编译，自动检查八语言词条完整性、`.wxml`/`.ts` 硬编码文本与 2 MiB 主包体积上限。
 
-公开仓库的 `project.config.json` 仅保留占位 `appid`，真实 `AppID` 与 `AppSecret` 留在仓库外受限私有配置中。Android、iOS、HarmonyOS 的排期、多语言原生 SDK 仓库及 `Client-Side Attested Sync` 的学校协议适配细节按后续阶段单独确认。
+公开仓库的 `project.config.json` 只填占位 `appid`，真实微信 `AppID` 与密钥放在仓库外的私有环境配置中。原生三端的具体排期、原生语言 SDK 仓库以及各校直连教务解析细节在启动对应客户端开发时单独确认。
 
 官方参考：[Android Compose](https://developer.android.com/compose)、[SwiftUI](https://developer.apple.com/swiftui/)、[ArkUI](https://developer.huawei.com/consumer/cn/arkui/devstart/)、[微信小程序](https://developers.weixin.qq.com/miniprogram/dev/framework/)、[RFC 8252](https://www.rfc-editor.org/rfc/rfc8252)。
