@@ -15,7 +15,7 @@
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
-    "@stuhelper/engineering-tools": "git+https://github.com/StuHelper/stuhelper-tooling.git#v0.1.17",
+    "@stuhelper/engineering-tools": "git+https://github.com/StuHelper/stuhelper-tooling.git#v0.1.19",
     "lefthook": "2.2.4",
     "markdown-it": "15.0.3",
     "typescript": "5.9.3"
