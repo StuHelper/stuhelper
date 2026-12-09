@@ -10,7 +10,7 @@ StuHelper 自身的代码与文档采用 [AGPL-3.0-only](LICENSE) 许可证发�
 | --- | --- | --- |
 | Casdoor SSO | 独立部署官方 `casbin/casdoor` 发行镜像，后端通过标准 OIDC 与官方 HTTP API 接入，不修改或重打包上游源码 | 上游采用 Apache-2.0 许可证 |
 | Koishi 机器人 | 开启机器人功能时作为独立进程运行，通过受权 HTTP 接口调用平台模块 | 上游采用 MIT 许可证 |
-| `stuhelper-admin` 内含上游文件 | 管理端仓库中凡带有 [Vben Admin](https://github.com/vbenjs/vue-vben-admin) 上游版权头或记录于 `vendor/vben.json` 的文件（管理端目标架构见 [ADR-0006](docs/adr/0006-standard-stack-and-admin-architecture.md)） | 对应上游文件保留 MIT 许可证全文（管理端仓 `LICENSES/Vben-MIT.txt`），StuHelper 自有业务代码按 AGPL-3.0-only 发布 |
+| `pdfjs-dist`（`stuhelper-admin`） | 管理端在线预览 15 MiB 内 PDF 审核材料 | 上游采用 Apache-2.0 许可证（管理端仓 `LICENSES/PDFjs-Apache-2.0.txt`） |
 
 ## 标准依赖与许可证概况
 

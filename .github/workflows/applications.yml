@@ -226,7 +226,6 @@ jobs:
           pnpm --dir workspace/web install --frozen-lockfile
           pnpm --dir workspace/web run build
           pnpm --dir workspace/admin install --frozen-lockfile
-          pnpm --dir workspace/admin run setup
           pnpm --dir workspace/admin run build
   browser:
     name: Browser (${{ matrix.suite }})
@@ -294,7 +293,6 @@ jobs:
         if: matrix.suite != 'web-resources'
         run: |
           pnpm --dir workspace/admin install --frozen-lockfile
-          pnpm --dir workspace/admin run setup
           pnpm --dir workspace/admin run build
       - name: Run framework browser suite
         if: matrix.suite == 'framework'

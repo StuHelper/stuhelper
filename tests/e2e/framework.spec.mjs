@@ -9,7 +9,13 @@ const root = process.cwd();
 const policy = YAML.parse(fs.readFileSync(path.join(root, 'architecture/locales.yaml'), 'utf8'));
 function messages(testInfo) {
   const locale = testInfo.project.metadata.locale;
-  return { locale, web: JSON.parse(fs.readFileSync(path.join(process.env.WEB_PATH || path.join(root, 'workspace/web'), `src/locales/${locale}.json`), 'utf8')), admin: JSON.parse(fs.readFileSync(path.join(process.env.ADMIN_PATH || path.join(root, 'workspace/admin'), `apps/web-antd/src/locales/langs/${locale}/page.json`), 'utf8')) };
+  const adminAll = JSON.parse(fs.readFileSync(path.join(process.env.ADMIN_PATH || path.join(root, 'workspace/admin'), `src/locales/${locale}.json`), 'utf8'));
+  return {
+    locale,
+    web: JSON.parse(fs.readFileSync(path.join(process.env.WEB_PATH || path.join(root, 'workspace/web'), `src/locales/${locale}.json`), 'utf8')),
+    admin: adminAll.page,
+    adminPreferences: adminAll.preferences,
+  };
 }
 test('Web portal and campus load translated content within the viewport', async ({ page }, testInfo) => {
   const { locale, web } = messages(testInfo);
@@ -65,20 +71,19 @@ test('Web deep links and language selection retain the chosen language', async (
 });
 
 test('stuhelper-admin loads translated controls and keeps identity checks active', async ({ page, request }, testInfo) => {
-  const { locale, admin } = messages(testInfo);
+  const { locale, admin, adminPreferences } = messages(testInfo);
   const errors = collectErrors(page);
   await page.goto(`http://127.0.0.1:18782/?lang=${locale}`);
   await expect(page.locator('#__app-loading__')).toHaveCount(0);
-  await expect(page.getByRole('status')).toContainText(admin.framework.errors.identity);
-  await page.getByRole('button', { name: admin.framework.retry }).click();
-  await expect(page.getByRole('status')).toContainText(admin.framework.errors.identity);
+  await expect(page.getByRole('alert')).toContainText(admin.errors.unauthenticated);
+  await page.getByRole('button', { name: admin.common.retry }).click();
+  await expect(page.getByRole('alert')).toContainText(admin.errors.unauthenticated);
   const response = await request.get('http://127.0.0.1:18780/api/v1/admin/modules', { headers: { Cookie: 'stuhelper_session=synthetic-test' } });
   expect(response.status()).toBe(503);
   expect((await response.json()).code).toBe('identity_unavailable');
   await layout(page, locale);
-  const common = JSON.parse(fs.readFileSync(path.join(process.env.ADMIN_PATH || path.join(root, 'workspace/admin'), `packages/locales/src/langs/${locale}/preferences.json`), 'utf8'));
   const switched = locale === 'en-US' ? 'zh-CN' : 'en-US';
-  await page.getByRole('button', { name: common.language, exact: true }).click();
+  await page.getByRole('button', { name: adminPreferences.language, exact: true }).click();
   await page.getByRole('menuitem', { name: policy.languages[switched].name, exact: true }).click();
   await layout(page, switched);
   const urlLang = new URL(page.url()).searchParams.get('lang');
@@ -87,7 +92,7 @@ test('stuhelper-admin loads translated controls and keeps identity checks active
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('lang', expectedAfterReload);
   await expect(page.locator('#__app-loading__')).toHaveCount(0);
-  await expect(page.getByRole('status')).toContainText(reloadedAdmin.framework.errors.identity);
+  await expect(page.getByRole('alert')).toContainText(reloadedAdmin.errors.unauthenticated);
   await layout(page, expectedAfterReload);
   expect(errors).toEqual([]);
   if (process.env.FRAMEWORK_SCREENSHOTS) {

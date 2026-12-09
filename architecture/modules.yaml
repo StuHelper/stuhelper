@@ -1775,6 +1775,7 @@ applications:
       - docs/spec/academic-content.md
       - docs/spec/notifications.md
       - docs/spec/legal-documents.md
+      - docs/spec/native-clients.md
     scenario_tests:
       QQB-07:
         - tests/e2e/account-security.spec.mjs#QQ profile preview is offered separately and starts unchecked
@@ -1927,6 +1928,7 @@ applications:
       - docs/spec/information-query.md
       - docs/spec/module-protocol.md
       - docs/spec/open-platform.md
+      - docs/spec/native-clients.md
     scenario_tests:
       MEDIA-19:
         - tests/e2e/avatar-review.spec.mjs#avatar review is a workbench category and applies scoped review decisions
@@ -1947,7 +1949,7 @@ applications:
         - tests/e2e/access-guard.spec.mjs#a rules manager saves a draft, previews seven days, publishes and rolls back by revision
         - tests/e2e/access-guard.spec.mjs#reloads the current revision before retrying an edit rejected as stale
       GUARD-12:
-        - apps/web-antd/src/features/guard/RulesEditor.test.ts#shows active per-period threshold calculations even after a draft source change
+        - src/features/guard/RulesEditor.test.ts#shows active per-period threshold calculations even after a draft source change
       GUARD-13:
         - tests/e2e/access-guard.spec.mjs#a viewer sees shadow metrics and audit without managing either lane
       REVIEWUX-04:
@@ -1960,7 +1962,7 @@ applications:
       ST-09:
         - tests/e2e/contributions.spec.mjs#operator retry preserves conditions, retains uncertain request and clears revoked inventory
         - tests/e2e/contributions.spec.mjs#operator login boundary recovers to an empty page
-        - apps/web-antd/src/features/storage/hostTransport.test.ts#passes current host credentials to both APIs and clears private state on revocation
+        - src/features/storage/hostTransport.test.ts#passes current host credentials to both APIs and clears private state on revocation
       RS-19:
         - tests/e2e/resources.spec.mjs#category configuration preserves stable ids, fields and original-request retry
       RS-13:
@@ -1969,6 +1971,19 @@ applications:
         - tests/e2e/resources.spec.mjs#grant creation and revocation retain the subject and respect current permissions
       RS-11:
         - tests/e2e/resources.spec.mjs#directory editing saves revision and configured names
+      CACHE-SCOPE-01:
+        - "src/app/queryClient.test.ts#clears all cached queries on account logout or switch and clears previous school scope on school switch"
+      URL-STATE-01:
+        - "tests/e2e/batch5-workbenches.spec.mjs#POLICY-SCHEMA-01 & URL-STATE-01: Dynamic Policy Center validates bounds/reason, handles 409 conflict, saves with diff and rolls back"
+      POLICY-SCHEMA-01:
+        - "tests/e2e/batch5-workbenches.spec.mjs#POLICY-SCHEMA-01 & URL-STATE-01: Dynamic Policy Center validates bounds/reason, handles 409 conflict, saves with diff and rolls back"
+      ADMIN-OVERVIEW-01:
+        - "tests/e2e/overview.spec.mjs#overview loads all authorized counts via one aggregated request, hides unauthorized cards, and recovers partial degradation"
+        - "tests/e2e/batch5-workbenches.spec.mjs#ADMIN-OVERVIEW-01 & Cmd+K: User 360 overview renders authorized domains in one request and handles partial degradation"
+      ADMIN-MOD-KEY-01:
+        - "tests/e2e/batch5-workbenches.spec.mjs#ADMIN-MOD-KEY-01: Moderation queue supports J/K/Space/A keyboard flow and syncs ?selected= URL state"
+      ADMIN-SINGLE-PKG-01:
+        - "src/shared/shell.test.ts#removes Vben multi-package directories and uses a single TypeScript 5.9 compiler"
   - id: miniprogram
     repository: StuHelper/stuhelper-miniprogram
     visibility: public

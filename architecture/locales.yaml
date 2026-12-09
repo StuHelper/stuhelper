@@ -51,21 +51,6 @@ same_text_exceptions:
         verification.photo:
           value: Photo {index}
           reason: 法语 Photo 表示照片，与英语同形。
-        demo.interactions:
-          value: Interactions
-          reason: 法语 Interactions 表示互动，与英语同形。
-        demo.points:
-          value: Points
-          reason: 法语 Points 表示积分，与英语同形。
-        demo.pageOf:
-          value: Page {p0} / {p1}
-          reason: 法语 Page 表示页，与英语同形。
-        demo.pageNo:
-          value: Page {p0}
-          reason: 法语 Page 表示页，与英语同形。
-        demo.notifications:
-          value: Notifications
-          reason: 法语 Notifications 表示通知，与英语同形。
         nav.campus:
           value: Campus
           reason: 法语 Campus 表示校园，与英语同形。
@@ -104,9 +89,6 @@ same_text_exceptions:
         verification.unified.student:
           value: 学生
           reason: 日语在此处使用同形汉字词。
-        demo.notifications:
-          value: 通知
-          reason: 日语在此处使用同形汉字词。
         profile.save:
           value: 保存
           reason: 日语在此处使用同形汉字词。
@@ -142,66 +124,9 @@ same_text_exceptions:
           value: 「{name}」
           reason: 仅包含名称占位符与作品名引号。
   admin:
-    shared:
-      authentication.qq:
-        value: QQ
-        reason: 品牌名称或通用格式标记保持原文。
-      authentication.gitHub:
-        value: GitHub
-        reason: 品牌名称或通用格式标记保持原文。
-      authentication.google:
-        value: Google
-        reason: 品牌名称或通用格式标记保持原文。
-      preferences.tabbar.styleType.chrome:
-        value: Chrome
-        reason: 品牌名称或通用格式标记保持原文。
-      ui.tiptap.toolbar.heading1:
-        value: H1
-        reason: 品牌名称或通用格式标记保持原文。
-      ui.tiptap.toolbar.heading2:
-        value: H2
-        reason: 品牌名称或通用格式标记保持原文。
-      ui.tiptap.toolbar.heading3:
-        value: H3
-        reason: 品牌名称或通用格式标记保持原文。
-      ui.tiptap.toolbar.heading4:
-        value: H4
-        reason: 品牌名称或通用格式标记保持原文。
-      authentication.weChat:
-        value: WeChat
-        reason: 品牌名称或通用格式标记保持原文。
+    shared: {}
     languages:
       fr-FR:
-        preferences.vertical:
-          value: Vertical
-          reason: 本语言的正确词语与英文拼写相同。
-        preferences.horizontal:
-          value: Horizontal
-          reason: 本语言的正确词语与英文拼写相同。
-        preferences.normal:
-          value: Normal
-          reason: 本语言的正确词语与英文拼写相同。
-        preferences.mode:
-          value: Mode
-          reason: 本语言的正确词语与英文拼写相同。
-        preferences.theme.builtin.violet:
-          value: Violet
-          reason: 本语言的正确词语与英文拼写相同。
-        preferences.theme.builtin.orange:
-          value: Orange
-          reason: 本语言的正确词语与英文拼写相同。
-        preferences.copyright.date:
-          value: Date
-          reason: 本语言的正确词语与英文拼写相同。
-        ui.tiptap.toolbar.code:
-          value: Code
-          reason: 本语言的正确词语与英文拼写相同。
-        ui.tiptap.toolbar.image:
-          value: Image
-          reason: 本语言的正确词语与英文拼写相同。
-        ui.widgets.notifications:
-          value: Notifications
-          reason: 本语言的正确词语与英文拼写相同。
         page.framework.title:
           value: Administration
           reason: 本语言的正确词语与英文拼写相同。
@@ -223,47 +148,7 @@ same_text_exceptions:
         page.overview.module:
           value: Module
           reason: 法语 Module 表示平台模块，与英语同形。
-      es-ES:
-        preferences.vertical:
-          value: Vertical
-          reason: 本语言的正确词语与英文拼写相同。
-        preferences.horizontal:
-          value: Horizontal
-          reason: 本语言的正确词语与英文拼写相同。
-        preferences.normal:
-          value: Normal
-          reason: 本语言的正确词语与英文拼写相同。
-        preferences.general:
-          value: General
-          reason: 本语言的正确词语与英文拼写相同。
-        common.no:
-          value: "No"
-          reason: 本语言的正确词语与英文拼写相同。
       ja-JP:
-        preferences.position.fixed:
-          value: 固定
-          reason: 日语在此处使用同形汉字词。
-        preferences.tabbar.contextMenu.pin:
-          value: 固定
-          reason: 日语在此处使用同形汉字词。
-        preferences.tabbar.contextMenu.maximize:
-          value: 最大化
-          reason: 日语在此处使用同形汉字词。
-        preferences.breadcrumb.background:
-          value: 背景
-          reason: 日语在此处使用同形汉字词。
-        preferences.header.modeFixed:
-          value: 固定
-          reason: 日语在此处使用同形汉字词。
-        ui.tiptap.toolbar.italic:
-          value: 斜体
-          reason: 日语在此处使用同形汉字词。
-        ui.tiptap.toolbar.blockquote:
-          value: 引用
-          reason: 日语在此处使用同形汉字词。
-        ui.widgets.notifications:
-          value: 通知
-          reason: 日语在此处使用同形汉字词。
         page.common.school:
           value: 学校
           reason: 日语在此处使用同形汉字词。
