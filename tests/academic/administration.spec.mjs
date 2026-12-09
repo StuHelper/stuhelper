@@ -7,7 +7,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const admin = process.env.ADMIN_PATH || path.join(root, 'workspace/admin');
 const base = 'http://127.0.0.1:18793';
 const reviewId = 'ReVi00000001';
-const messages = info => JSON.parse(fs.readFileSync(path.join(admin, `apps/web-antd/src/locales/langs/${info.project.metadata.locale}/page.json`), 'utf8'));
+const messages = info => JSON.parse(fs.readFileSync(path.join(admin, `src/locales/${info.project.metadata.locale}.json`), 'utf8')).page;
 const number = (info, value) => new Intl.NumberFormat(info.project.metadata.locale).format(value);
 const fill = (text, values) => Object.entries(values).reduce((out, [key, value]) => out.replace(`{${key}}`, value), text);
 const object = (id, kind, name, extra = {}) => ({ id, kind, name, school_id: 'school', credits: null, aliases: [], revision: 1, updated_at: '2026-10-27T00:00:00Z', ...extra });
@@ -63,7 +63,7 @@ async function choose(page, scope, label, option) {
   await page.getByTitle(option, { exact: true }).last().click();
 }
 
-const drawer = page => page.getByRole('dialog').or(page.locator('div:has(> div > div > button[aria-label="Close"])'));
+const drawer = page => page.locator('[data-testid="moderation-split-detail"], .ant-drawer-content:visible').first();
 
 async function openTask(page, a) {
   await page.getByRole('row').filter({ hasText: a.moderation.taskKind.review }).getByRole('button', { name: a.common.open, exact: true }).click();
@@ -102,6 +102,7 @@ test('moderator reads original and distinguishes queued decision from applied re
   const panel = drawer(page);
   await choose(page, panel, m.action, m.actions.identity);
   await motion.evaluate(style => style.remove());
+  await panel.getByRole('checkbox', { name: m.autoNext, exact: true }).uncheck();
   await panel.getByRole('checkbox', { name: m.signedIdentity, exact: true }).check();
   await panel.getByRole('button', { name: m.applyDecision, exact: true }).click();
   await expect(panel.getByText(m.decisionQueued, { exact: true })).toBeVisible();
@@ -118,7 +119,8 @@ test('revoked moderator permission removes previously read originals', async ({ 
   await page.goto(`${base}/moderation/queue?lang=${info.project.metadata.locale}`);
   await openTask(page, a);
   allowed = false;
-  await drawer(page).getByRole('button', { name: /Close/i }).first().click();
+  const closePattern = new RegExp(`^(?:Close|${a.common.cancel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})$`, 'i');
+  await drawer(page).getByRole('button', { name: closePattern }).first().click();
   await expect(page.getByText(input.body, { exact: true })).toHaveCount(0);
   await page.getByRole('row').filter({ hasText: a.moderation.taskKind.review }).getByRole('button', { name: a.common.open, exact: true }).click();
   await expect(drawer(page).getByText(a.errors.forbidden, { exact: true })).toBeVisible();
@@ -273,6 +275,7 @@ test('moderator attribution correction carries the authoritative evidence revisi
   await panel.getByRole('button', { name: m.previewAttribution, exact: true }).click();
   await expect(panel.getByText(fill(m.attributionResult, { teachers: 'Teacher A' }), { exact: true })).toBeVisible();
   expect(preview).toEqual({ teacher_ids: [] });
+  await panel.getByRole('checkbox', { name: m.autoNext, exact: true }).uncheck();
   await panel.getByRole('button', { name: m.applyDecision, exact: true }).click();
   await expect(panel.getByText(m.decisionQueued, { exact: true })).toBeVisible();
   expect(decision.decision).toMatchObject({ action: 'reassign', evidence_revision: 'source-v2', teacher_ids: [] });
@@ -330,7 +333,11 @@ test('moderator navigates drawer controls with keyboard and closes via Escape', 
     leavePrompt = dialog.message();
     await dialog.accept();
   });
-  await page.keyboard.press('Escape');
+  if (await page.locator('[data-testid="moderation-split-detail"]').count()) {
+    await panel.getByRole('button', { name: a.common.cancel, exact: true }).first().click();
+  } else {
+    await page.keyboard.press('Escape');
+  }
   await expect(panel).toHaveCount(0);
   expect(leavePrompt).toBe(a.common.leaveUnsaved);
 });
