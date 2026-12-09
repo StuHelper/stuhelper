@@ -398,6 +398,7 @@ export function verifyClientSdkDependency(client, sdkProject, checkCommit = veri
       `${client.name}: semver @stuhelper/sdk@${spec} must use registry integrity resolution only`,
     );
   }
+  return spec;
 }
 
 export function verifySdkContracts(records, architecture, sdkProject, scope, loadProviderSource = providerSource, checkBreaking = compareContracts) {
@@ -536,7 +537,7 @@ export function contracts(directory = root, scope) {
   const definitions = architecture.modules;
   const scenarioDefinitions = [
     ...definitions,
-    ...(architecture.applications ?? []).filter(app => !['web', 'admin'].includes(app.id)),
+    ...(architecture.applications ?? []).filter(app => !['web', 'admin', 'miniprogram'].includes(app.id)),
     ...(architecture.operations ?? []),
   ];
   verifyWorkspaceScenarios(directory, scenarioDefinitions, records, scope);
@@ -551,31 +552,35 @@ export function contracts(directory = root, scope) {
     verifyRuntimeDescriptor(definition, readYaml(manifestPath));
   }
   const sdkProject = records.find(project => project.name === 'sdk-ts');
-  let sdkVerified = false;
   if (!scope || scope.includes('sdk-ts')) {
     assert(sdkProject, 'Missing sdk-ts project declaration in mani.yaml');
     assert(fs.existsSync(path.join(sdkProject.directory, 'contracts')), `Missing central SDK checkout or contracts directory: ${sdkProject.directory}`);
     verifySnapshotPairs(sdkProject);
     verifySdkContracts(records, architecture, sdkProject, scope);
-    sdkVerified = true;
   }
-  for (const client of records.filter(project => project.tags?.includes('frontend'))) {
-    if (scope && !scope.includes(client.name)) continue;
-    verifyClientScenarios(directory, architecture.applications.find(app => app.id === client.name), client);
-    if (fs.existsSync(path.join(client.directory, 'contracts'))) {
-      verifySnapshotPairs(client);
-      // When central sdk-ts is already verified as authoritative in this run, keep legacy local snapshot
-      // provenance checks while delegating breaking-change oasdiff comparison to sdk-ts until Batch 4/5 remove them.
-      verifyClientContracts(records, architecture, client, scope, providerSource, sdkVerified ? () => {} : compareContracts);
-    } else {
-      verifyClientSdkDependency(client, sdkProject);
+  const verifiedClientSdkSpecs = new Map();
+  const sdkClients = records.filter(project => project.tags?.includes('frontend') || project.tags?.includes('miniprogram'));
+  for (const client of sdkClients) {
+    const inScope = !scope || scope.includes(client.name);
+    const hasCheckout = fs.existsSync(path.join(client.directory, 'package.json'));
+    if (!hasCheckout) {
+      assert(!inScope, `Missing client checkout: ${client.directory}`);
+      continue;
+    }
+    assert(
+      !fs.existsSync(path.join(client.directory, 'contracts')),
+      `${client.name}: local contracts/ directory is forbidden; consume OpenAPI contracts exclusively via @stuhelper/sdk`,
+    );
+    verifiedClientSdkSpecs.set(client.name, verifyClientSdkDependency(client, sdkProject));
+    if (inScope) {
+      verifyClientScenarios(directory, architecture.applications.find(app => app.id === client.name), client);
     }
   }
-  for (const mp of records.filter(project => project.tags?.includes('miniprogram'))) {
-    if (scope && !scope.includes(mp.name)) continue;
-    assert(fs.existsSync(path.join(mp.directory, 'package.json')), `Missing miniprogram checkout: ${mp.directory}`);
-    verifyClientSdkDependency(mp, sdkProject);
-  }
+  const uniqueSpecs = [...new Set(verifiedClientSdkSpecs.values())];
+  assert(
+    uniqueSpecs.length <= 1,
+    `Clients must pin the exact same @stuhelper/sdk spec: ${[...verifiedClientSdkSpecs.entries()].map(([n, s]) => `${n}=${s}`).join(', ')}`,
+  );
   console.log('PASS: scenario mappings, client snapshot provenance and API compatibility');
 }
 

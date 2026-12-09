@@ -741,3 +741,76 @@ test('contracts fails closed when sdk-ts is in scope but checkout or contracts d
   }));
   assert.throws(() => contracts(directory, ['sdk-ts']), /Missing central SDK checkout or contracts directory/);
 });
+
+test('contracts forbids local contracts/ directories on web, admin, and miniprogram and enforces uniform @stuhelper/sdk pin', async t => {
+  const { contracts } = await import('./workspace.mjs');
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'stuhelper-client-gate-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(directory, 'architecture'));
+  fs.mkdirSync(path.join(directory, 'docs/spec'), { recursive: true });
+  fs.writeFileSync(path.join(directory, 'docs/spec/native-clients.md'), '| CLIENT-01 | cond | res |\n');
+
+  const shaA = 'a'.repeat(40);
+  const shaB = 'b'.repeat(40);
+  const makeClient = (name, sha) => {
+    const dir = path.join(directory, 'workspace', name);
+    fs.mkdirSync(path.join(dir, 'tests'), { recursive: true });
+    const spec = `git+https://github.com/StuHelper/stuhelper-sdk-ts.git#${sha}`;
+    const tarball = `https://codeload.github.com/StuHelper/stuhelper-sdk-ts/tar.gz/${sha}`;
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ dependencies: { '@stuhelper/sdk': spec } }));
+    fs.writeFileSync(path.join(dir, 'pnpm-lock.yaml'), YAML.stringify({
+      lockfileVersion: '9.0',
+      importers: { '.': { dependencies: { '@stuhelper/sdk': { specifier: spec, version: tarball } } } },
+      packages: { [`@stuhelper/sdk@${tarball}`]: { resolution: { gitHosted: true, tarball } } },
+    }));
+    fs.writeFileSync(path.join(dir, 'module.json'), JSON.stringify({ id: name, scenario_tests: { 'CLIENT-01': ['tests/ok.test.ts#ok'] } }));
+    fs.writeFileSync(path.join(dir, 'tests/ok.test.ts'), "it('ok', () => {})\n");
+    return dir;
+  };
+
+  const webDir = makeClient('web', shaA);
+  const adminDir = makeClient('admin', shaA);
+  const mpDir = makeClient('miniprogram', shaA);
+  fs.writeFileSync(path.join(directory, 'mani.yaml'), YAML.stringify({
+    projects: {
+      web: { path: 'workspace/web', url: 'https://github.com/StuHelper/stuhelper-web.git', branch: 'develop', tags: ['frontend', 'code', 'public'] },
+      admin: { path: 'workspace/admin', url: 'https://github.com/StuHelper/stuhelper-admin.git', branch: 'develop', tags: ['frontend', 'code', 'public'] },
+      miniprogram: { path: 'workspace/miniprogram', url: 'https://github.com/StuHelper/stuhelper-miniprogram.git', branch: 'develop', tags: ['miniprogram', 'code', 'public'] },
+    },
+  }));
+  fs.writeFileSync(path.join(directory, 'architecture/modules.yaml'), YAML.stringify({
+    schema_version: 2,
+    modules: [],
+    applications: [
+      { id: 'web', repository: 'StuHelper/stuhelper-web', specifications: ['docs/spec/native-clients.md'], scenario_tests: { 'CLIENT-01': ['tests/ok.test.ts#ok'] } },
+      { id: 'admin', repository: 'StuHelper/stuhelper-admin', specifications: ['docs/spec/native-clients.md'], scenario_tests: { 'CLIENT-01': ['tests/ok.test.ts#ok'] } },
+      { id: 'miniprogram', repository: 'StuHelper/stuhelper-miniprogram', specifications: ['docs/spec/native-clients.md'], scenario_tests: { 'CLIENT-01': ['tests/ok.test.ts#ok'] } },
+    ],
+    operations: [],
+  }));
+
+  // Matching pins with no local contracts/ pass.
+  contracts(directory, ['web', 'admin', 'miniprogram']);
+
+  // Any local contracts/ directory on a client must be rejected.
+  fs.mkdirSync(path.join(webDir, 'contracts'), { recursive: true });
+  assert.throws(() => contracts(directory, ['web', 'admin', 'miniprogram']), /local contracts\/ directory is forbidden/);
+  fs.rmSync(path.join(webDir, 'contracts'), { recursive: true, force: true });
+
+  // Narrowed --scope must still reject a checked-out third client (admin) with local contracts/ or divergent SDK pin.
+  fs.mkdirSync(path.join(adminDir, 'contracts'), { recursive: true });
+  assert.throws(() => contracts(directory, ['web', 'miniprogram']), /admin: local contracts\/ directory is forbidden/);
+  fs.rmSync(path.join(adminDir, 'contracts'), { recursive: true, force: true });
+
+  makeClient('admin', shaB);
+  assert.throws(() => contracts(directory, ['web', 'miniprogram']), /exact same @stuhelper\/sdk spec/);
+  makeClient('admin', shaA);
+
+  // Divergent @stuhelper/sdk pins across clients must be rejected.
+  makeClient('miniprogram', shaB);
+  assert.throws(() => contracts(directory, ['web', 'admin', 'miniprogram']), /exact same @stuhelper\/sdk spec/);
+  // Also reject local contracts/ on miniprogram.
+  makeClient('miniprogram', shaA);
+  fs.mkdirSync(path.join(mpDir, 'contracts'), { recursive: true });
+  assert.throws(() => contracts(directory, ['web', 'admin', 'miniprogram']), /local contracts\/ directory is forbidden/);
+});

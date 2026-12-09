@@ -1997,6 +1997,8 @@ applications:
       - reviews
       - favorites
       - notifications
+      - resources
+      - guard
     specifications:
       - docs/spec/native-clients.md
       - docs/spec/sso-compatibility.md
@@ -2007,6 +2009,8 @@ applications:
       - docs/spec/notifications.md
       - docs/spec/legal-documents.md
       - docs/spec/internationalization.md
+      - docs/spec/resource-sharing.md
+      - docs/spec/access-guard.md
     scenario_tests:
       CLIENT-01:
         - tests/auth-flow.test.ts#completes bearer session authentication and profile load without client secrets
@@ -2018,6 +2022,12 @@ applications:
         - tests/auth-flow.test.ts#reuses idempotency key when review publication times out
       CLIENT-05:
         - tests/auth-flow.test.ts#hides disabled module capabilities while server remains authoritative
+      CACHE-SCOPE-01:
+        - tests/auth-flow.test.ts#isolates query and ETag caches by account and school scope and clears atomically on sign-out or school switch
+      BATCH-LOOKUP-01:
+        - tests/auth-flow.test.ts#coalesces concurrent lookup reads into one batched HTTP request via SDK batchers
+      GUARD-REPLAY-01:
+        - tests/auth-flow.test.ts#suspends concurrent 403 challenge_required requests, replays with X-Guard-Pass, and tracks 429 cooldown
 operations:
   - id: ops
     repository: StuHelper/stuhelper-ops
