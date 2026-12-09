@@ -115,7 +115,7 @@ updated: 2026-12-10
 | POLICY-SCHEMA-01 | 动态配置中心按 Schema 渲染字段与单位换算、拦截越界值与空理由、409 冲突重拉最新值并保留未保存草稿供对比，支持历史版本一键回滚 |
 | ADMIN-OVERVIEW-01 | 首页概览与 `/users/:principal` 用户详情总览均通过单次聚合接口加载，隐藏无权域并支持部分降级独立重试 |
 | ADMIN-MOD-KEY-01 | 双栏审核台支持 `J/K/A/R/Space` 全键盘流与自动推进并同步 `?selected=`，隐藏页签与表单输入不误触发快捷键 |
-| ADMIN-SINGLE-PKG-01 | 管理后台采用单包 `Vue 3 + Ant Design Vue + AdminShell` 与单一 TypeScript 5.9 编译器，彻底移除 Vben 多包壳层并满足 `/admin/` 产物卫生要求 |
+| ADMIN-SINGLE-PKG-01 | 管理后台采用单包 `Vue 3 + Ant Design Vue + AdminShell` 与单一 TypeScript 5.9 编译器，彻底移除 Vben 多包依赖结构并满足 `/admin/` 产物卫生要求 |
 
 ## 教师官网管理验收
 
