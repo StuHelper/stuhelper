@@ -36,6 +36,7 @@ modules:
       - platform.status
       - platform.modules
       - platform.ops-alert-policy.manage
+      - platform.policies.manage
     capability_requires: {}
     critical: true
   - id: identity
@@ -1571,6 +1572,13 @@ modules:
     contract_status: library
     specifications:
       - docs/spec/native-clients.md
+    scenario_tests:
+      CACHE-SCOPE-01:
+        - src/query-keys.test.ts#clears previous school scope on school switch and wipes all Account A data on sign-out/switch
+      BATCH-LOOKUP-01:
+        - src/batch.test.ts#coalesces 20 concurrent course/teacher summary cards into a single batch HTTP request within 10ms
+      GUARD-REPLAY-01:
+        - src/guard.test.ts#opens a single challenge modal for 4 concurrent 403 responses and replays immutable payload with original Idempotency-Key
 applications:
   - id: backend
     repository: StuHelper/stuhelper-backend

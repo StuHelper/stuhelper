@@ -61,6 +61,12 @@ on:
       resources_commit:
         description: Full candidate SHA, or empty for develop
         type: string
+      sdk_ts_commit:
+        description: Full candidate SHA for stuhelper-sdk-ts, or empty for develop
+        type: string
+      miniprogram_commit:
+        description: Full candidate SHA for stuhelper-miniprogram, or empty for develop
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -96,6 +102,8 @@ jobs:
           OPEN_PLATFORM: ${{ inputs.open_platform_commit }}
           STORAGE: ${{ inputs.storage_commit }}
           RESOURCES: ${{ inputs.resources_commit }}
+          SDK_TS: ${{ inputs.sdk_ts_commit }}
+          MINIPROGRAM: ${{ inputs.miniprogram_commit }}
         run: node scripts/integration-refs.mjs
       - uses: actions/checkout@v7.0.1
         with:
@@ -158,6 +166,21 @@ jobs:
           path: workspace/resources
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        if: steps.refs.outputs['sdk-ts'] != ''
+        with:
+          repository: StuHelper/stuhelper-sdk-ts
+          ref: ${{ steps.refs.outputs['sdk-ts'] }}
+          path: workspace/sdk-ts
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        if: steps.refs.outputs.miniprogram != ''
+        with:
+          repository: StuHelper/stuhelper-miniprogram
+          ref: ${{ steps.refs.outputs.miniprogram }}
+          path: workspace/miniprogram
+          persist-credentials: false
       - uses: StuHelper/stuhelper-tooling/actions/setup@v0.1.19
         with:
           go-version-file: .go-version
@@ -166,6 +189,7 @@ jobs:
             pnpm-lock.yaml
             workspace/web/pnpm-lock.yaml
             workspace/admin/pnpm-lock.yaml
+            workspace/sdk-ts/pnpm-lock.yaml
       - name: Pin browser jobs to the checked-out commits
         id: checked
         shell: bash
@@ -176,16 +200,29 @@ jobs:
             printf '%s=%s\n' "$name" "$revision" >> "$GITHUB_OUTPUT"
           done
       - name: Record actual source combination and check contracts
+        env:
+          SDK_TS_REF: ${{ steps.refs.outputs['sdk-ts'] }}
+          MINIPROGRAM_REF: ${{ steps.refs.outputs.miniprogram }}
         run: |
           pnpm install --frozen-lockfile
           make setup-contracts
           node scripts/workspace.mjs snapshot
           node scripts/workspace.mjs toolchains
           scope=platform,web,admin,catalog,reviews,services,storage,resources,open-platform
+          if [ -n "$SDK_TS_REF" ]; then
+            scope="$scope,sdk-ts"
+          fi
+          if [ -n "$MINIPROGRAM_REF" ]; then
+            scope="$scope,miniprogram"
+          fi
           node scripts/workspace.mjs contracts --scope="$scope"
       - name: Build public example and clients
         run: |
           (cd workspace/platform && go build -mod=readonly -o bin/stuhelper-platform ./examples/server)
+          if [ -d workspace/sdk-ts ]; then
+            pnpm --dir workspace/sdk-ts install --frozen-lockfile
+            pnpm --dir workspace/sdk-ts run check
+          fi
           pnpm --dir workspace/web install --frozen-lockfile
           pnpm --dir workspace/web run build
           pnpm --dir workspace/admin install --frozen-lockfile
@@ -240,6 +277,7 @@ jobs:
             pnpm-lock.yaml
             workspace/web/pnpm-lock.yaml
             workspace/admin/pnpm-lock.yaml
+            workspace/sdk-ts/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - uses: StuHelper/stuhelper-tooling/actions/chromium@v0.1.19
       - name: Build platform public server

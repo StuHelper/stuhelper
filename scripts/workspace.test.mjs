@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
 import YAML from 'yaml';
-import { verifyLocalePolicy, goWorkspace, parseCommand, verifyWorkspaceScenarios, verifyScenarios, verifyClientScenarios, verifyContractSource, verifyClientContracts } from './workspace.mjs';
+import { verifyLocalePolicy, goWorkspace, parseCommand, verifyWorkspaceScenarios, verifyScenarios, verifyClientScenarios, verifyContractSource, verifyClientContracts, verifySdkContracts, verifyClientSdkDependency } from './workspace.mjs';
 import { gitEnvironment } from './git-environment.mjs';
 
 const digest = text => crypto.createHash('sha256').update(text).digest('hex');
@@ -536,4 +536,208 @@ test('toolchains synchronize PostgreSQL, Playwright, tooling tags, catalog entri
 
   fs.writeFileSync(path.join(adminDir, 'go.mod'), 'module example.test/admin\n// go 1.27.3\ngo 1.26.0\n');
   assert.throws(() => toolchains(directory, false, true), /go\.mod/);
+});
+
+test('central sdk-ts contract gate verifies all provider snapshots in src/generated and enforces pinned @stuhelper/sdk on migrated clients', t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'stuhelper-sdk-contracts-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const sdkDir = path.join(directory, 'sdk-ts');
+  const platformDir = path.join(directory, 'platform');
+  const backendDir = path.join(directory, 'backend');
+  const catalogDir = path.join(directory, 'catalog');
+  const webDir = path.join(directory, 'web');
+  for (const dir of [
+    path.join(sdkDir, 'contracts'),
+    path.join(sdkDir, 'src/generated'),
+    path.join(platformDir, 'contracts'),
+    path.join(backendDir, 'contracts'),
+    path.join(catalogDir, 'contracts'),
+    webDir,
+  ]) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+
+  const rev = 'd'.repeat(40);
+  const providerBlobs = new Map();
+  const writeSnapshot = (repoName, repoDir, sourceName, fileMap, contractText) => {
+    const sha256 = {};
+    for (const [providerFile, localFile] of Object.entries(fileMap)) {
+      const content = providerFile.includes('.openapi.') ? contractText : `// ${providerFile}\nexport interface paths {}\n`;
+      providerBlobs.set(`${repoDir}:${providerFile}`, content);
+      const localPath = path.join(sdkDir, localFile);
+      fs.mkdirSync(path.dirname(localPath), { recursive: true });
+      fs.writeFileSync(localPath, content);
+      if (providerFile.includes('.openapi.')) {
+        const provPath = path.join(repoDir, providerFile);
+        fs.mkdirSync(path.dirname(provPath), { recursive: true });
+        fs.writeFileSync(provPath, content);
+      }
+      sha256[localFile] = digest(content);
+    }
+    fs.writeFileSync(path.join(sdkDir, `contracts/${sourceName}.source.json`), JSON.stringify({
+      repository: `StuHelper/stuhelper-${repoName}`,
+      revision: rev,
+      version: '1.0.0',
+      files: fileMap,
+      sha256,
+    }));
+  };
+
+  writeSnapshot('platform', platformDir, 'platform', {
+    'contracts/platform.openapi.yaml': 'contracts/platform.openapi.yaml',
+    'sdk/platform.gen.ts': 'src/generated/platform.gen.ts',
+    'contracts/client-cases.json': 'contracts/client-cases.json',
+  }, 'openapi: 3.1.0\ninfo:\n  version: 1.0.0\n');
+  writeSnapshot('platform', platformDir, 'platform-admin', {
+    'contracts/admin.openapi.json': 'contracts/platform-admin.openapi.json',
+    'sdk/admin.gen.ts': 'src/generated/platform-admin.gen.ts',
+  }, JSON.stringify({ openapi: '3.1.0', info: { version: '1.0.0' } }));
+  writeSnapshot('platform', platformDir, 'platform-eligibility', {
+    'contracts/eligibility.openapi.json': 'contracts/platform-eligibility.openapi.json',
+    'sdk/eligibility.gen.ts': 'src/generated/platform-eligibility.gen.ts',
+  }, JSON.stringify({ openapi: '3.1.0', info: { version: '1.0.0' } }));
+  writeSnapshot('platform', platformDir, 'platform-policy', {
+    'contracts/policy.openapi.json': 'contracts/platform-policy.openapi.json',
+    'sdk/policy.gen.ts': 'src/generated/platform-policy.gen.ts',
+  }, JSON.stringify({ openapi: '3.1.0', info: { version: '1.0.0' } }));
+  writeSnapshot('backend', backendDir, 'legal', {
+    'contracts/legal.openapi.json': 'contracts/legal.openapi.json',
+    'sdk/legal/legal.gen.ts': 'src/generated/legal.gen.ts',
+  }, JSON.stringify({ openapi: '3.1.0', info: { version: '1.0.0' } }));
+  writeSnapshot('catalog', catalogDir, 'catalog', {
+    'contracts/catalog.openapi.json': 'contracts/catalog.openapi.json',
+    'sdk/catalog.gen.ts': 'src/generated/catalog.gen.ts',
+  }, JSON.stringify({ openapi: '3.1.0', info: { version: '1.0.0' } }));
+
+  const records = [
+    { name: 'platform', url: 'https://github.com/StuHelper/stuhelper-platform.git', directory: platformDir },
+    { name: 'backend', url: 'https://github.com/StuHelper/stuhelper-backend.git', directory: backendDir },
+    { name: 'catalog', url: 'https://github.com/StuHelper/stuhelper-catalog.git', directory: catalogDir },
+    { name: 'sdk-ts', url: 'https://github.com/StuHelper/stuhelper-sdk-ts.git', directory: sdkDir },
+  ];
+  const architecture = {
+    modules: [
+      { id: 'platform', repository: 'StuHelper/stuhelper-platform' },
+      { id: 'catalog', repository: 'StuHelper/stuhelper-catalog' },
+    ],
+    applications: [{ id: 'web', optional: ['catalog'] }],
+  };
+  const load = (dir, _rev, file) => Buffer.from(providerBlobs.get(`${dir}:${file}`));
+
+  verifySdkContracts(records, architecture, { name: 'sdk-ts', directory: sdkDir }, undefined, load, () => {});
+  fs.rmSync(path.join(sdkDir, 'contracts/platform-policy.source.json'));
+  assert.throws(
+    () => verifySdkContracts(records, architecture, { name: 'sdk-ts', directory: sdkDir }, undefined, load, () => {}),
+    /Missing central SDK contract source in sdk-ts: platform-policy/,
+  );
+
+  const sdkSha = 'e'.repeat(40);
+  const sdkSpec = `git+https://github.com/StuHelper/stuhelper-sdk-ts.git#${sdkSha}`;
+  fs.writeFileSync(path.join(webDir, 'package.json'), JSON.stringify({
+    dependencies: { '@stuhelper/sdk': sdkSpec },
+  }));
+  // Missing pnpm-lock.yaml must fail.
+  assert.throws(() => verifyClientSdkDependency({ name: 'web', directory: webDir }), /pnpm-lock\.yaml/);
+
+  const expectedTarball = `https://codeload.github.com/StuHelper/stuhelper-sdk-ts/tar.gz/${sdkSha}`;
+  fs.writeFileSync(path.join(webDir, 'pnpm-lock.yaml'), YAML.stringify({
+    lockfileVersion: '9.0',
+    importers: {
+      '.': {
+        dependencies: {
+          '@stuhelper/sdk': {
+            specifier: sdkSpec,
+            version: expectedTarball,
+          },
+        },
+      },
+    },
+    packages: {
+      [`@stuhelper/sdk@${expectedTarball}`]: {
+        resolution: { gitHosted: true, tarball: expectedTarball },
+      },
+    },
+  }));
+  fs.mkdirSync(path.join(sdkDir, '.git'), { recursive: true });
+  const checkedCommits = [];
+  verifyClientSdkDependency({ name: 'web', directory: webDir }, { name: 'sdk-ts', directory: sdkDir }, (_dir, sha) => {
+    checkedCommits.push(sha);
+  });
+  assert.deepEqual(checkedCommits, [sdkSha]);
+
+  // Forged SHA not found in sdk-ts repository must fail.
+  assert.throws(
+    () => verifyClientSdkDependency({ name: 'web', directory: webDir }, { name: 'sdk-ts', directory: sdkDir }, () => {
+      throw new Error('Not a valid object name');
+    }),
+    /Not a valid object name/,
+  );
+
+  // Spoofed tarball pointing to another SHA with declared SHA smuggled into version suffix must fail.
+  const otherTarball = `https://codeload.github.com/StuHelper/stuhelper-sdk-ts/tar.gz/${'f'.repeat(40)}`;
+  fs.writeFileSync(path.join(webDir, 'pnpm-lock.yaml'), YAML.stringify({
+    lockfileVersion: '9.0',
+    importers: {
+      '.': {
+        dependencies: {
+          '@stuhelper/sdk': {
+            specifier: sdkSpec,
+            version: `${otherTarball}(peer@${sdkSha})`,
+          },
+        },
+      },
+    },
+    packages: {
+      [`@stuhelper/sdk@${otherTarball}`]: {
+        resolution: { gitHosted: true, tarball: otherTarball },
+      },
+    },
+  }));
+  assert.throws(() => verifyClientSdkDependency({ name: 'web', directory: webDir }), /does not exactly resolve/);
+
+  fs.writeFileSync(path.join(webDir, 'package.json'), JSON.stringify({
+    dependencies: { '@stuhelper/sdk': '1.2.3' },
+  }));
+  fs.writeFileSync(path.join(webDir, 'pnpm-lock.yaml'), YAML.stringify({
+    lockfileVersion: '9.0',
+    importers: { '.': { dependencies: { '@stuhelper/sdk': { specifier: '1.2.3', version: '1.2.3' } } } },
+    packages: { '@stuhelper/sdk@1.2.3': { resolution: { integrity: 'sha512-abc', tarball: 'https://evil.invalid/pkg.tgz' } } },
+  }));
+  assert.throws(() => verifyClientSdkDependency({ name: 'web', directory: webDir }), /registry integrity resolution only/);
+  fs.writeFileSync(path.join(webDir, 'pnpm-lock.yaml'), YAML.stringify({
+    lockfileVersion: '9.0',
+    importers: { '.': { dependencies: { '@stuhelper/sdk': { specifier: '1.2.3', version: '1.2.3' } } } },
+    packages: { '@stuhelper/sdk@1.2.3': { resolution: { integrity: 'sha512-abc', type: 'directory', directory: '../local' } } },
+  }));
+  assert.throws(() => verifyClientSdkDependency({ name: 'web', directory: webDir }), /registry integrity resolution only/);
+  fs.writeFileSync(path.join(webDir, 'pnpm-lock.yaml'), YAML.stringify({
+    lockfileVersion: '9.0',
+    importers: { '.': { dependencies: { '@stuhelper/sdk': { specifier: '1.2.3', version: '1.2.3' } } } },
+    packages: { '@stuhelper/sdk@1.2.3': { resolution: { integrity: 'sha512-abc' } } },
+  }));
+  verifyClientSdkDependency({ name: 'web', directory: webDir });
+
+  fs.writeFileSync(path.join(webDir, 'package.json'), JSON.stringify({
+    dependencies: { '@stuhelper/sdk': 'git+https://github.com/StuHelper/stuhelper-sdk-ts.git#develop' },
+  }));
+  assert.throws(() => verifyClientSdkDependency({ name: 'web', directory: webDir }), /pinned @stuhelper\/sdk/);
+});
+
+test('contracts fails closed when sdk-ts is in scope but checkout or contracts directory is missing', async t => {
+  const { contracts } = await import('./workspace.mjs');
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'stuhelper-missing-sdk-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(directory, 'architecture'));
+  fs.writeFileSync(path.join(directory, 'mani.yaml'), YAML.stringify({
+    projects: {
+      'sdk-ts': { path: 'workspace/sdk-ts', url: 'https://github.com/StuHelper/stuhelper-sdk-ts.git', branch: 'develop', tags: ['sdk', 'code', 'public'] },
+    },
+  }));
+  fs.writeFileSync(path.join(directory, 'architecture/modules.yaml'), YAML.stringify({
+    schema_version: 2,
+    modules: [{ id: 'sdk-ts', repository: 'StuHelper/stuhelper-sdk-ts', implementation: 'library' }],
+    applications: [],
+    operations: [],
+  }));
+  assert.throws(() => contracts(directory, ['sdk-ts']), /Missing central SDK checkout or contracts directory/);
 });
