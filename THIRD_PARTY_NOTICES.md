@@ -12,6 +12,13 @@ StuHelper 自身的代码与文档采用 [AGPL-3.0-only](LICENSE) 许可证发�
 | Koishi 机器人 | 开启机器人功能时作为独立进程运行，通过受权 HTTP 接口调用平台模块 | 上游采用 MIT 许可证 |
 | `stuhelper-admin` 内含上游文件 | 管理端仓库中凡带有 [Vben Admin](https://github.com/vbenjs/vue-vben-admin) 上游版权头或记录于 `vendor/vben.json` 的文件（管理端目标架构见 [ADR-0006](docs/adr/0006-standard-stack-and-admin-architecture.md)） | 对应上游文件保留 MIT 许可证全文（管理端仓 `LICENSES/Vben-MIT.txt`），StuHelper 自有业务代码按 AGPL-3.0-only 发布 |
 
+## 标准依赖与许可证概况
+
+各代码仓库在 `go.mod`、`package.json` 与对应锁文件中采用以下主流开源库（均不修改上游源码，按原许可证合规使用）：
+
+- **Go 后端基础设施**：`pgx/v5`（MIT）、`sqlc`（MIT）、`Masterminds/squirrel`（MIT）、`oapi-codegen/v2`（Apache-2.0）、`pressly/goose/v3`（MIT）、`hashicorp/golang-lru/v2`（MPL-2.0）、`golang.org/x/sync` 与 `golang.org/x/time`（BSD-3-Clause）、`OpenTelemetry Go SDK`（Apache-2.0）、`prometheus/client_golang`（Apache-2.0）。
+- **TypeScript SDK 与前端应用**：`openapi-fetch` 与 `openapi-typescript`（MIT）、`valibot`（MIT）、`@tanstack/query-core` 与 `@tanstack/vue-query`（MIT）、`@yornaath/batshit`（MIT）、`pinia`（MIT）、`@vueuse/core` 与 `@vueuse/router`（MIT）、`reka-ui`（MIT）、`vue-sonner`（MIT）、`ant-design-vue`（MIT）、`msw`（MIT）、`esbuild`（MIT）。
+
 ## 字体与文档工具
 
 - 品牌文字标志参考 `JetBrains Mono`（SIL Open Font License 1.1），导出 SVG 时已转为轮廓路径，仓库不分发字体文件。

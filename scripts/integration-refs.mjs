@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { gitEnvironment } from './git-environment.mjs';
 
 const modules = ['platform', 'web', 'admin', 'catalog', 'reviews', 'services', 'storage', 'resources', 'open-platform'];
+const optionalLockedModules = ['sdk-ts', 'miniprogram'];
 const versionTag = /^v(?:\d+\.\d+\.\d+|\d{4}\.\d{2}\.\d{2}\.\d+)$/;
 // actions/checkout fetches the PR merge commit and its parents at depth two.
 export function pullRequestLockChanged(cwd) {
@@ -41,6 +42,26 @@ export function integrationRefs(env, snapshot) {
       revision = explicit || record.revision;
     }
     refs[name] = revision;
+  }
+  // Only the historical pre-Batch-3 release lock (v0.1.40, unmodified) predates sdk-ts and miniprogram.
+  const allowPreSdkRelease = locked && snapshot?.release === 'v0.1.40' && env.LOCK_CHANGED !== 'true';
+  for (const name of optionalLockedModules) {
+    const explicit = env[name.toUpperCase().replaceAll('-', '_')] || '';
+    if (explicit) assert.match(explicit, /^[a-f0-9]{40}$/, `Invalid ${name} candidate`);
+    if (locked) {
+      const record = snapshot.projects[name];
+      if (!record) {
+        assert(allowPreSdkRelease, `Missing ${name} candidate in workspace.lock.json`);
+        refs[name] = explicit;
+        continue;
+      }
+      assert.equal(record.repository, `https://github.com/StuHelper/stuhelper-${name}.git`);
+      assert.equal(record.dirty, false, `Uncommitted ${name} candidate`);
+      assert.match(record.revision ?? '', /^[a-f0-9]{40}$/, `Missing ${name} candidate`);
+      refs[name] = explicit || record.revision;
+    } else {
+      refs[name] = explicit || 'develop';
+    }
   }
   return refs;
 }

@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { integrationRefs, lockedCandidateSummary, pullRequestLockChanged } from './integration-refs.mjs';
 import { gitEnvironment } from './git-environment.mjs';
 
-const names = ['platform', 'web', 'admin', 'catalog', 'reviews', 'services', 'storage', 'resources', 'open-platform', 'backend'];
+const names = ['platform', 'web', 'admin', 'catalog', 'reviews', 'services', 'storage', 'resources', 'open-platform', 'backend', 'sdk-ts', 'miniprogram'];
 const current = {
   schema_version: 1, release: 'v0.1.26',
   projects: Object.fromEntries(names.map(name => [name, {
@@ -60,10 +60,25 @@ test('public refs exclude Guard while release locks validate its signed componen
   assert.throws(() => integrationRefs(manual, release), /Uncommitted guard/);
 });
 
-test('delegated read contracts can pin the Open Platform provider', () => {
+test('delegated read contracts can pin the Open Platform provider and sdk-ts/miniprogram resolve develop on PRs', () => {
   const env = { GITHUB_EVENT_NAME: 'workflow_dispatch', OPEN_PLATFORM: 'd'.repeat(40) };
   assert.equal(integrationRefs(env, current)['open-platform'], env.OPEN_PLATFORM);
   assert.equal(integrationRefs(pr, current)['open-platform'], 'develop');
+  assert.equal(integrationRefs(pr, current)['sdk-ts'], 'develop');
+  assert.equal(integrationRefs(pr, current).miniprogram, 'develop');
+  assert.equal(integrationRefs({ ...pr, SDK_TS: 'e'.repeat(40), MINIPROGRAM: 'f'.repeat(40) }, current)['sdk-ts'], 'e'.repeat(40));
+  assert.equal(integrationRefs({ ...pr, SDK_TS: 'e'.repeat(40), MINIPROGRAM: 'f'.repeat(40) }, current).miniprogram, 'f'.repeat(40));
+  const legacyLock = structuredClone(current);
+  legacyLock.release = 'v0.1.40';
+  delete legacyLock.projects['sdk-ts'];
+  delete legacyLock.projects.miniprogram;
+  assert.equal(integrationRefs({ GITHUB_EVENT_NAME: 'workflow_dispatch' }, legacyLock)['sdk-ts'], '');
+  assert.throws(() => integrationRefs({ ...pr, LOCK_CHANGED: 'true' }, legacyLock), /Missing sdk-ts candidate/);
+  const newerLock = structuredClone(legacyLock);
+  newerLock.release = 'v0.2.0';
+  assert.throws(() => integrationRefs({ GITHUB_EVENT_NAME: 'workflow_dispatch' }, newerLock), /Missing sdk-ts candidate/);
+  assert.throws(() => integrationRefs({ GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main' }, newerLock), /Missing sdk-ts candidate/);
+  assert.throws(() => integrationRefs({ GITHUB_EVENT_NAME: 'pull_request', GITHUB_BASE_REF: 'main' }, newerLock), /Missing sdk-ts candidate/);
 });
 
 test('published workspace lock includes consolidated services and rejects locks missing it', () => {

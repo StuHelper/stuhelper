@@ -256,6 +256,7 @@ const snapshotLayouts = new Map([
   ['platform', { extension: 'yaml', cases: 'contracts/client-cases.json' }],
   ['platform-admin', { repository: 'platform', stem: 'admin' }],
   ['platform-eligibility', { repository: 'platform', stem: 'eligibility' }],
+  ['platform-policy', { repository: 'platform', stem: 'policy' }],
   ['legal', { repository: 'backend', sdk: 'sdk/legal/legal.gen.ts' }],
   ['session', { repository: 'backend' }],
   ['verification', { extension: 'yaml', cases: 'contracts/verification-cases.json' }],
@@ -283,14 +284,17 @@ export function verifyContractSource(provider, client, sourceName, source, loadS
   const extension = layout.extension ?? 'json';
   const providerContract = `${prefix}contracts/${stem}.openapi.${extension}`;
   const clientContract = `contracts/${sourceName}.openapi.${extension}`;
-  const apiPath = client.name === 'admin' ? 'apps/web-antd/src/api' : 'src/api';
+  const isCentralSdk = client.name === 'sdk-ts';
+  const apiPath = isCentralSdk ? 'src/generated' : (client.name === 'admin' ? 'apps/web-antd/src/api' : 'src/api');
   const files = {
     [providerContract]: clientContract,
     [layout.sdk ?? `${prefix}sdk/${stem}.gen.ts`]: `${apiPath}/${sourceName}.gen.ts`,
   };
   if (layout.cases) files[layout.cases] = layout.cases;
-  for (const [sourcePath, destination] of Object.entries(layout.browser ?? {})) {
-    files[sourcePath] = `${apiPath}/${destination}`;
+  if (!isCentralSdk) {
+    for (const [sourcePath, destination] of Object.entries(layout.browser ?? {})) {
+      files[sourcePath] = `${apiPath}/${destination}`;
+    }
   }
   const snapshot = `${client.name}/${sourceName}`;
   assert.deepEqual(source.files, files, `Unexpected snapshot file mapping: ${snapshot}`);
@@ -330,8 +334,119 @@ const moduleContractSources = new Map([
 const companionContractSources = new Map([
   ['platform-admin', 'platform'],
   ['platform-eligibility', 'platform'],
+  ['platform-policy', 'platform'],
   ['legal', 'identity'],
 ]);
+
+const pinnedGitSdkPattern = /^git\+https:\/\/github\.com\/StuHelper\/stuhelper-sdk-ts\.git#([0-9a-f]{40})$/;
+const pinnedSemverSdkPattern = /^\d+\.\d+\.\d+$/;
+
+function verifyGitCommitExists(checkout, revision) {
+  try { git(checkout, 'cat-file', '-e', `${revision}^{commit}`); }
+  catch {
+    execFileSync('git', ['-C', checkout, 'fetch', '--no-tags', 'origin', revision], {
+      env: gitEnvironment(), stdio: ['ignore', 'pipe', 'pipe'], timeout: 60_000, killSignal: 'SIGKILL',
+    });
+    git(checkout, 'cat-file', '-e', `${revision}^{commit}`);
+  }
+}
+
+export function verifyClientSdkDependency(client, sdkProject, checkCommit = verifyGitCommitExists) {
+  const pkg = readJSON(path.join(client.directory, 'package.json'));
+  const spec = pkg.dependencies?.['@stuhelper/sdk'];
+  const gitMatch = typeof spec === 'string' ? pinnedGitSdkPattern.exec(spec) : null;
+  const isSemver = typeof spec === 'string' && pinnedSemverSdkPattern.test(spec);
+  assert(
+    gitMatch || isSemver,
+    `${client.name}: expected pinned @stuhelper/sdk dependency (40-char commit SHA or exact semver), got ${spec}`,
+  );
+  const lockPath = path.join(client.directory, 'pnpm-lock.yaml');
+  assert(fs.existsSync(lockPath), `${client.name}: missing pnpm-lock.yaml to verify @stuhelper/sdk resolution`);
+  const lock = readYaml(lockPath);
+  const resolved = lock?.importers?.['.']?.dependencies?.['@stuhelper/sdk'];
+  assert(resolved && typeof resolved === 'object', `${client.name}: pnpm-lock.yaml missing @stuhelper/sdk entry`);
+  assert.equal(resolved.specifier, spec, `${client.name}: pnpm-lock.yaml @stuhelper/sdk specifier mismatch`);
+  if (gitMatch) {
+    const sha = gitMatch[1];
+    const expectedTarball = `https://codeload.github.com/StuHelper/stuhelper-sdk-ts/tar.gz/${sha}`;
+    assert(
+      typeof resolved.version === 'string' && (resolved.version === expectedTarball || resolved.version.startsWith(`${expectedTarball}(`)),
+      `${client.name}: pnpm-lock.yaml @stuhelper/sdk version (${resolved.version}) does not exactly resolve to ${expectedTarball}`,
+    );
+    const pkgRecord = lock?.packages?.[`@stuhelper/sdk@${expectedTarball}`];
+    assert.equal(
+      pkgRecord?.resolution?.tarball,
+      expectedTarball,
+      `${client.name}: pnpm-lock.yaml package resolution tarball mismatch for @stuhelper/sdk@${sha}`,
+    );
+    if (sdkProject && fs.existsSync(path.join(sdkProject.directory, '.git'))) {
+      checkCommit(sdkProject.directory, sha);
+    }
+  } else {
+    assert(
+      typeof resolved.version === 'string' && (resolved.version === spec || resolved.version.startsWith(`${spec}(`)),
+      `${client.name}: pnpm-lock.yaml @stuhelper/sdk version (${resolved.version}) does not match ${spec}`,
+    );
+    const pkgRecord = lock?.packages?.[`@stuhelper/sdk@${spec}`];
+    assert(
+      pkgRecord?.resolution && typeof pkgRecord.resolution.integrity === 'string' && pkgRecord.resolution.integrity.length > 0,
+      `${client.name}: pnpm-lock.yaml missing registry integrity for @stuhelper/sdk@${spec}`,
+    );
+    assert.deepEqual(
+      Object.keys(pkgRecord.resolution),
+      ['integrity'],
+      `${client.name}: semver @stuhelper/sdk@${spec} must use registry integrity resolution only`,
+    );
+  }
+}
+
+export function verifySdkContracts(records, architecture, sdkProject, scope, loadProviderSource = providerSource, checkBreaking = compareContracts) {
+  const byId = new Map(architecture.modules.map(item => [item.id, item]));
+  const expectedSources = new Map([
+    ['platform', 'StuHelper/stuhelper-platform'],
+    ['platform-admin', 'StuHelper/stuhelper-platform'],
+    ['platform-eligibility', 'StuHelper/stuhelper-platform'],
+    ['platform-policy', 'StuHelper/stuhelper-platform'],
+    ['legal', 'StuHelper/stuhelper-backend'],
+  ]);
+  for (const app of (architecture.applications ?? []).filter(item => ['web', 'admin', 'miniprogram'].includes(item.id))) {
+    for (const id of app.optional ?? []) {
+      const module = byId.get(id);
+      assert(module, `Unknown optional module in ${app.id}: ${id}`);
+      expectedSources.set(moduleContractSources.get(id) ?? id, module.repository);
+    }
+  }
+  const contractsDir = path.join(sdkProject.directory, 'contracts');
+  assert(fs.existsSync(contractsDir), `Missing contracts directory: ${sdkProject.name}`);
+  const sourceFiles = fs.readdirSync(contractsDir).filter(file => file.endsWith('.source.json')).sort();
+  const seenSources = new Set();
+  for (const file of sourceFiles) {
+    const sourceName = file.slice(0, -'.source.json'.length);
+    const source = readJSON(path.join(contractsDir, file));
+    const allowedRepository = expectedSources.get(sourceName);
+    assert.equal(source.repository, allowedRepository, `Undeclared contract dependency in ${sdkProject.name}: ${file} (${source.repository})`);
+    seenSources.add(sourceName);
+    const provider = records.find(project => project.url === `https://github.com/${source.repository}.git`);
+    assert(provider, `Unknown contract provider: ${source.repository}`);
+    const sourceInScope = !scope || scope.includes(provider.name);
+    const { providerContract, clientContract } = verifyContractSource(
+      provider,
+      sdkProject,
+      sourceName,
+      source,
+      sourceInScope ? (revision, filename) => loadProviderSource(provider.directory, revision, filename) : undefined,
+    );
+    if (!sourceInScope) continue;
+    const prior = path.join(sdkProject.directory, clientContract);
+    const current = path.join(provider.directory, providerContract);
+    if (!fs.readFileSync(prior).equals(fs.readFileSync(current))) {
+      checkBreaking(prior, current);
+    }
+  }
+  for (const [sourceName, repository] of expectedSources) {
+    assert(seenSources.has(sourceName), `Missing central SDK contract source in ${sdkProject.name}: ${sourceName} (${repository})`);
+  }
+}
 
 export function verifyClientContracts(records, architecture, client, scope, loadProviderSource = providerSource, checkBreaking = compareContracts) {
   const app = architecture.applications.find(item => item.id === client.name);
@@ -435,11 +550,31 @@ export function contracts(directory = root, scope) {
       : path.join(moduleDir, 'module.json');
     verifyRuntimeDescriptor(definition, readYaml(manifestPath));
   }
+  const sdkProject = records.find(project => project.name === 'sdk-ts');
+  let sdkVerified = false;
+  if (!scope || scope.includes('sdk-ts')) {
+    assert(sdkProject, 'Missing sdk-ts project declaration in mani.yaml');
+    assert(fs.existsSync(path.join(sdkProject.directory, 'contracts')), `Missing central SDK checkout or contracts directory: ${sdkProject.directory}`);
+    verifySnapshotPairs(sdkProject);
+    verifySdkContracts(records, architecture, sdkProject, scope);
+    sdkVerified = true;
+  }
   for (const client of records.filter(project => project.tags?.includes('frontend'))) {
     if (scope && !scope.includes(client.name)) continue;
-    verifySnapshotPairs(client);
     verifyClientScenarios(directory, architecture.applications.find(app => app.id === client.name), client);
-    verifyClientContracts(records, architecture, client, scope);
+    if (fs.existsSync(path.join(client.directory, 'contracts'))) {
+      verifySnapshotPairs(client);
+      // When central sdk-ts is already verified as authoritative in this run, keep legacy local snapshot
+      // provenance checks while delegating breaking-change oasdiff comparison to sdk-ts until Batch 4/5 remove them.
+      verifyClientContracts(records, architecture, client, scope, providerSource, sdkVerified ? () => {} : compareContracts);
+    } else {
+      verifyClientSdkDependency(client, sdkProject);
+    }
+  }
+  for (const mp of records.filter(project => project.tags?.includes('miniprogram'))) {
+    if (scope && !scope.includes(mp.name)) continue;
+    assert(fs.existsSync(path.join(mp.directory, 'package.json')), `Missing miniprogram checkout: ${mp.directory}`);
+    verifyClientSdkDependency(mp, sdkProject);
   }
   console.log('PASS: scenario mappings, client snapshot provenance and API compatibility');
 }
