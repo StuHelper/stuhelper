@@ -28,11 +28,7 @@ const createdReviewId='ReVi00000002';
 const replyId='RePl00000001';
 const review={id:reviewId,root_id:reviewId,kind:'course',school_id:'school',target_id:'course',term_id:'fall',title:'A student review',body:'Useful course content.',ratings:[3,3,3,3,3],author:{anonymous:true,handle:'anonymous'},revision:1,published_at:'2026-10-27T00:00:00Z',upvotes:0,downvotes:0,my_vote:0,mine:false,state:'published',can_edit:false,teacher_ids:['teacher-a','teacher-b'],grade:{scale:'percent',value:92}};
 // A member with current consent and confirmed campus eligibility.
-const member={authenticated:true,content_school_id:'school',profile:{id:'00000000-0000-4000-8000-000000000001',nickname:'Fixture student',nickname_required:false,bio:'',visibility:{school:true,badge:true,department:true,grade:false,reviews:true,resources:true},group_card_consent:{school:false,grade:false,department:false,name:false,student_id:false,gender:false,nickname:false},revision:1},csrf_token:'a'.repeat(43),phone_bound:true,administrator:false,expires_at:'2030-01-01T00:00:00Z'};
-const webSession = JSON.parse(fs.readFileSync(path.join(web, 'contracts/session.openapi.json'), 'utf8'));
-if (webSession.components.schemas.FullSession?.required?.includes('consent_required')) {
-  member.consent_required = false;
-}
+const member={authenticated:true,consent_required:false,content_school_id:'school',profile:{id:'00000000-0000-4000-8000-000000000001',nickname:'Fixture student',nickname_required:false,bio:'',visibility:{school:true,badge:true,department:true,grade:false,reviews:true,resources:true},group_card_consent:{school:false,grade:false,department:false,name:false,student_id:false,gender:false,nickname:false},revision:1},csrf_token:'a'.repeat(43),phone_bound:true,administrator:false,expires_at:'2030-01-01T00:00:00Z'};
 const summary={campus_eligibility:true,teacher_verified:false,identity_verified:false,evaluated_at:'2026-10-28T00:00:00Z',revision:1,next_evaluation_at:null};
 const fulfill=(route,value,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(value)});
 const composeBase={allowed:true,state:'ready',requirements:[],terms:[],teachers:[],identity:'choice',rule_version:'fixture'};
