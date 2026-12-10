@@ -1,7 +1,7 @@
 ---
 type: development
 status: Accepted
-updated: 2026-11-22
+updated: 2026-12-11
 ---
 
 # SSO 迁移进度与私有文档
@@ -18,7 +18,7 @@ Ops develop 已提供定时清理。经批准的本地数据库维护例外限�
 
 ## 已验证
 
-迁移核对覆盖历史签名、已登录会话样本及启用续期的应用。StuHelper v0.1.31 上线后，公网 discovery、健康检查及应用匿名鉴权通过。范围与证据见[私有 SSO 迁移记录](https://github.com/StuHelper/stuhelper-ops/blob/develop/docs/development/sso-migration.md)和[私有生产基线](https://github.com/StuHelper/stuhelper-ops/blob/develop/docs/development/production-baseline.md)。
+迁移核对覆盖历史签名、已登录会话样本及启用续期的应用。StuHelper v0.1.31 上线后，公网 discovery、健康检查及应用匿名鉴权通过。范围与证据见[私有 SSO 迁移记录](https://github.com/StuHelper/stuhelper-ops/blob/develop/docs/development/sso-migration.md)和[私有生产运行记录](https://github.com/StuHelper/stuhelper-ops/blob/develop/docs/development/production-baseline.md)。
 
 ## 待验证
 

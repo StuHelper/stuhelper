@@ -216,6 +216,22 @@ jobs:
             scope="$scope,miniprogram"
           fi
           node scripts/workspace.mjs contracts --scope="$scope"
+      - name: Warm platform Go module downloads
+        shell: bash
+        env:
+          GOPROXY: https://proxy.golang.org,direct
+        run: |
+          set -euo pipefail
+          cd workspace/platform
+          for attempt in 1 2 3; do
+            if go mod download; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep $((attempt * 5))
+          done
       - name: Build public example and clients
         run: |
           (cd workspace/platform && go build -mod=readonly -o bin/stuhelper-platform ./examples/server)
@@ -279,6 +295,23 @@ jobs:
             workspace/sdk-ts/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - uses: StuHelper/stuhelper-tooling/actions/chromium@v0.1.19
+      - name: Warm platform Go module downloads
+        if: matrix.suite == 'framework'
+        shell: bash
+        env:
+          GOPROXY: https://proxy.golang.org,direct
+        run: |
+          set -euo pipefail
+          cd workspace/platform
+          for attempt in 1 2 3; do
+            if go mod download; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep $((attempt * 5))
+          done
       - name: Build platform public server
         if: matrix.suite == 'framework'
         run: (cd workspace/platform && go build -mod=readonly -o bin/stuhelper-platform ./examples/server)
