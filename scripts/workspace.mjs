@@ -110,7 +110,25 @@ function syncPlaywrightVersion(location, pkg, version, write) {
   return changed;
 }
 
-function syncToolingVersion(location, isRoot, pkg, version, write) {
+const pinnedGitToolingTagPattern = /^git\+https:\/\/github\.com\/StuHelper\/stuhelper-tooling\.git#(v\d+\.\d+\.\d+)$/;
+const pinnedGitToolingShaPattern = /^git\+https:\/\/github\.com\/StuHelper\/stuhelper-tooling\.git#([0-9a-f]{40})$/;
+
+function verifyLocalGitCommit(checkout, revision) {
+  let objectType;
+  try {
+    objectType = execFileSync('git', ['--no-replace-objects', '-C', checkout, 'cat-file', '-t', revision], {
+      env: { ...gitEnvironment(), GIT_NO_LAZY_FETCH: '1', GIT_OPTIONAL_LOCKS: '0' },
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: 30_000,
+    }).trim();
+  } catch {
+    assert.fail(`${checkout}: missing local commit ${revision} (run mani run fetch)`);
+  }
+  assert.equal(objectType, 'commit', `${checkout}: expected commit object for ${revision}, got ${objectType}`);
+}
+
+function syncToolingVersion(location, isRoot, pkg, version, write, toolingDir) {
   if (!version) return false;
   const expectedDependency = `git+https://github.com/StuHelper/stuhelper-tooling.git#${version}`;
   let changed = false;
@@ -119,11 +137,55 @@ function syncToolingVersion(location, isRoot, pkg, version, write) {
       pkg.devDependencies['@stuhelper/engineering-tools'] = expectedDependency;
       changed = true;
     }
+    const spec = pkg.devDependencies['@stuhelper/engineering-tools'];
     if (isRoot || write) {
-      assert.equal(pkg.devDependencies['@stuhelper/engineering-tools'], expectedDependency, `${location}: @stuhelper/engineering-tools`);
+      assert.equal(spec, expectedDependency, `${location}: @stuhelper/engineering-tools`);
     } else {
-      const match = /^git\+https:\/\/github\.com\/StuHelper\/stuhelper-tooling\.git#(v\d+\.\d+\.\d+)$/.exec(pkg.devDependencies['@stuhelper/engineering-tools']);
-      assert(match && compareSemverTag(match[1], version) <= 0, `${location}: invalid @stuhelper/engineering-tools (${pkg.devDependencies['@stuhelper/engineering-tools']})`);
+      const tagMatch = typeof spec === 'string' ? pinnedGitToolingTagPattern.exec(spec) : null;
+      const shaMatch = typeof spec === 'string' ? pinnedGitToolingShaPattern.exec(spec) : null;
+      if (tagMatch) {
+        assert(compareSemverTag(tagMatch[1], version) <= 0, `${location}: invalid @stuhelper/engineering-tools (${spec})`);
+      } else if (shaMatch) {
+        const sha = shaMatch[1];
+        const lockPath = path.join(location, 'pnpm-lock.yaml');
+        assert(fs.existsSync(lockPath), `${location}: missing pnpm-lock.yaml to verify @stuhelper/engineering-tools@${sha}`);
+        const lock = readYaml(lockPath);
+        const resolved = lock?.importers?.['.']?.devDependencies?.['@stuhelper/engineering-tools'];
+        assert(resolved && typeof resolved === 'object', `${location}: pnpm-lock.yaml missing @stuhelper/engineering-tools entry`);
+        assert.equal(resolved.specifier, spec, `${location}: pnpm-lock.yaml @stuhelper/engineering-tools specifier mismatch`);
+        const expectedTarball = `https://codeload.github.com/StuHelper/stuhelper-tooling/tar.gz/${sha}`;
+        assert.equal(
+          resolved.version,
+          expectedTarball,
+          `${location}: pnpm-lock.yaml @stuhelper/engineering-tools version (${resolved.version}) must exactly equal ${expectedTarball}`,
+        );
+        const pkgRecord = lock?.packages?.[`@stuhelper/engineering-tools@${expectedTarball}`];
+        const resolution = pkgRecord?.resolution;
+        assert(resolution && typeof resolution === 'object' && !Array.isArray(resolution), `${location}: pnpm-lock.yaml missing package resolution for @stuhelper/engineering-tools@${sha}`);
+        const resolutionKeys = Object.keys(resolution);
+        assert(
+          resolutionKeys.length > 0 && resolutionKeys.every(key => key === 'tarball' || key === 'integrity' || key === 'gitHosted'),
+          `${location}: pnpm-lock.yaml @stuhelper/engineering-tools@${sha} resolution contains disallowed keys (${resolutionKeys.join(', ')})`,
+        );
+        assert(
+          resolution.gitHosted === undefined || resolution.gitHosted === true,
+          `${location}: pnpm-lock.yaml @stuhelper/engineering-tools@${sha} invalid gitHosted flag`,
+        );
+        assert(
+          resolution.integrity === undefined || (typeof resolution.integrity === 'string' && resolution.integrity.length > 0),
+          `${location}: pnpm-lock.yaml @stuhelper/engineering-tools@${sha} invalid integrity`,
+        );
+        assert.equal(
+          resolution.tarball,
+          expectedTarball,
+          `${location}: pnpm-lock.yaml package resolution tarball mismatch for @stuhelper/engineering-tools@${sha}`,
+        );
+        if (toolingDir && fs.existsSync(path.join(toolingDir, '.git'))) {
+          verifyLocalGitCommit(toolingDir, sha);
+        }
+      } else {
+        assert.fail(`${location}: invalid @stuhelper/engineering-tools (${spec})`);
+      }
     }
   }
   const workflowsDir = path.join(location, '.github/workflows');
@@ -150,7 +212,9 @@ function syncToolingVersion(location, isRoot, pkg, version, write) {
 export function toolchains(directory = root, write = false, includeCheckouts = true) {
   const versions = readYaml(path.join(directory, 'architecture/toolchains.yaml'));
   assert(Number.isSafeInteger(versions.postgresql) && versions.postgresql > 0, 'PostgreSQL must declare a positive integer major version');
-  const directories = [directory, ...(includeCheckouts ? projects(directory).map(project => project.directory).filter(location => fs.existsSync(path.join(location, '.git'))) : [])];
+  const allProjects = includeCheckouts ? projects(directory) : [];
+  const toolingDir = allProjects.find(project => project.name === 'tooling')?.directory;
+  const directories = [directory, ...allProjects.map(project => project.directory).filter(location => fs.existsSync(path.join(location, '.git')))];
   for (const location of directories) {
     const isRoot = path.resolve(location) === path.resolve(directory);
     for (const [file, version] of [['.node-version', versions.node], ['.go-version', versions.go]]) {
@@ -166,7 +230,7 @@ export function toolchains(directory = root, write = false, includeCheckouts = t
       pkg.devDependencies = { ...pkg.devDependencies, lefthook: versions.lefthook };
     }
     const playwrightChanged = syncPlaywrightVersion(location, pkg, versions.playwright, write);
-    const toolingChanged = syncToolingVersion(location, isRoot, pkg, versions.tooling, write);
+    const toolingChanged = syncToolingVersion(location, isRoot, pkg, versions.tooling, write, toolingDir);
     if (write || playwrightChanged || toolingChanged) {
       if (write) fs.writeFileSync(pkgFile, `${JSON.stringify(pkg, null, 2)}\n`);
     }
