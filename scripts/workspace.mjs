@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -713,6 +714,43 @@ export function goWorkspace(directory = root) {
   console.log(`Created local go.work with ${modules.length} modules; formal builds use GOWORK=off`);
 }
 
+export function resolvePostgresBin(directory = root, env = process.env, existsSync = fs.existsSync) {
+  if (env.STUHELPER_TEST_PG_BIN) {
+    assert(existsSync(path.join(env.STUHELPER_TEST_PG_BIN, 'initdb')), `Invalid STUHELPER_TEST_PG_BIN: ${env.STUHELPER_TEST_PG_BIN}`);
+    return env.STUHELPER_TEST_PG_BIN;
+  }
+  const major = readYaml(path.join(directory, 'architecture/toolchains.yaml')).postgresql;
+  const candidate = `/usr/lib/postgresql/${major}/bin`;
+  if (existsSync(path.join(candidate, 'initdb'))) return candidate;
+  assert.fail(`PostgreSQL ${major} binaries not found at ${candidate}; set STUHELPER_TEST_PG_BIN`);
+}
+
+export function opsDatabase(directory = root, runner = execFileSync) {
+  const all = projects(directory);
+  const backend = all.find(project => project.name === 'backend');
+  const ops = all.find(project => project.name === 'ops');
+  assert(backend && fs.existsSync(path.join(backend.directory, 'go.mod')), 'Missing checked-out workspace/backend repository for ops-db check');
+  assert(ops && fs.existsSync(path.join(ops.directory, 'scripts/check-stuhelper-database.py')), 'Missing checked-out workspace/ops repository for ops-db check');
+  const pgBin = resolvePostgresBin(directory);
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'stuhelper-ops-db-'));
+  try {
+    const binary = path.join(tempDir, 'business-migrate');
+    runner('go', ['build', '-mod=readonly', '-o', binary, './cmd/business-migrate'], {
+      cwd: backend.directory,
+      env: { ...process.env, GOWORK: 'off' },
+      stdio: 'inherit',
+      timeout: 300_000,
+    });
+    runner('python3', [path.join(ops.directory, 'scripts/check-stuhelper-database.py'), '--pg-bin', pgBin, '--backend-binary', binary], {
+      cwd: ops.directory,
+      stdio: 'inherit',
+      timeout: 300_000,
+    });
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+}
+
 export function parseCommand(args) {
   const [command, flag, extra] = args;
   assert(!extra, 'Unexpected command argument');
@@ -734,7 +772,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     else if (command === 'contracts') contracts(root, scope);
     else if (command === 'snapshot') snapshot(root, write);
     else if (command === 'go-work') goWorkspace();
-    else throw new Error('Use validate, contracts, toolchains [--write], snapshot [--write], or go-work. Use Mani directly for repository tasks.');
+    else if (command === 'ops-db') opsDatabase();
+    else throw new Error('Use validate, contracts, toolchains [--write], snapshot [--write], go-work, or ops-db. Use Mani directly for repository tasks.');
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

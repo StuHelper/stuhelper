@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
 import YAML from 'yaml';
-import { verifyLocalePolicy, goWorkspace, parseCommand, verifyWorkspaceScenarios, verifyScenarios, verifyClientScenarios, verifyContractSource, verifyClientContracts, verifySdkContracts, verifyClientSdkDependency } from './workspace.mjs';
+import { verifyLocalePolicy, goWorkspace, parseCommand, opsDatabase, verifyWorkspaceScenarios, verifyScenarios, verifyClientScenarios, verifyContractSource, verifyClientContracts, verifySdkContracts, verifyClientSdkDependency } from './workspace.mjs';
 import { gitEnvironment } from './git-environment.mjs';
 
 const digest = text => crypto.createHash('sha256').update(text).digest('hex');
@@ -932,4 +932,50 @@ test('contracts forbids local contracts/ directories on web, admin, and miniprog
   makeClient('miniprogram', shaA);
   fs.mkdirSync(path.join(mpDir, 'contracts'), { recursive: true });
   assert.throws(() => contracts(directory, ['web', 'admin', 'miniprogram']), /local contracts\/ directory is forbidden/);
+});
+
+test('ops-db command builds backend business-migrate with GOWORK=off and runs ops database check', t => {
+  assert.deepEqual(parseCommand(['ops-db']), { command: 'ops-db', write: false });
+  assert.throws(() => parseCommand(['ops-db', '--write']), /Only snapshot and toolchains accept --write/);
+
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'stuhelper-ops-db-test-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(directory, 'architecture'), { recursive: true });
+  fs.writeFileSync(path.join(directory, 'architecture/toolchains.yaml'), YAML.stringify({ postgresql: 18 }));
+  fs.writeFileSync(path.join(directory, 'mani.yaml'), YAML.stringify({
+    projects: {
+      backend: { path: 'workspace/backend', url: 'https://github.com/StuHelper/stuhelper-backend.git', branch: 'develop' },
+      ops: { path: 'workspace/ops', url: 'https://github.com/StuHelper/stuhelper-ops.git', branch: 'develop' },
+    },
+  }));
+  assert.throws(() => opsDatabase(directory), /Missing checked-out workspace\/backend/);
+
+  fs.mkdirSync(path.join(directory, 'workspace/backend'), { recursive: true });
+  fs.writeFileSync(path.join(directory, 'workspace/backend/go.mod'), 'module example.test/backend\n');
+  fs.mkdirSync(path.join(directory, 'workspace/ops/scripts'), { recursive: true });
+  fs.writeFileSync(path.join(directory, 'workspace/ops/scripts/check-stuhelper-database.py'), 'print("ok")\n');
+  const fakePgBin = path.join(directory, 'pgbin');
+  fs.mkdirSync(fakePgBin, { recursive: true });
+  fs.writeFileSync(path.join(fakePgBin, 'initdb'), '');
+
+  const priorPgBin = process.env.STUHELPER_TEST_PG_BIN;
+  process.env.STUHELPER_TEST_PG_BIN = fakePgBin;
+  t.after(() => {
+    if (priorPgBin === undefined) delete process.env.STUHELPER_TEST_PG_BIN;
+    else process.env.STUHELPER_TEST_PG_BIN = priorPgBin;
+  });
+
+  const calls = [];
+  opsDatabase(directory, (cmd, args, opts) => {
+    calls.push({ cmd, args, opts });
+  });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].cmd, 'go');
+  assert.equal(calls[0].opts.env.GOWORK, 'off');
+  assert.equal(calls[0].args[0], 'build');
+  assert.equal(calls[0].args.at(-1), './cmd/business-migrate');
+  assert.equal(calls[1].cmd, 'python3');
+  assert.match(calls[1].args[0], /check-stuhelper-database\.py$/);
+  assert.equal(calls[1].args[2], fakePgBin);
+  assert.equal(calls[1].args[4], calls[0].args[3]);
 });
