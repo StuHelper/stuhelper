@@ -1,7 +1,7 @@
 ---
 type: spec
 status: Accepted
-updated: 2026-12-05
+updated: 2026-12-11
 ---
 
 # SSO 接入与应用会话
@@ -170,4 +170,4 @@ Web 与 Admin 的 module.json 登记实际测试函数，中央规格统一定�
 
 复核继续使用 refresh token，默认间隔和故障宽限各 30 分钟。上游拒绝、已处理的封禁或删除事件、主动退出均撤销本地会话，续期不能恢复已撤销记录。临时故障按既有宽限处理。
 
-生产的 webhook 启用范围、`refreshExpireInHours` 与变更核对见[私有生产基线](https://github.com/StuHelper/stuhelper-ops/blob/develop/docs/development/production-baseline.md)。回退保留切换后的会话与业务写入，配置恢复与程序切换分别记录。
+生产的 webhook 启用范围、`refreshExpireInHours` 与变更核对见[私有生产运行记录](https://github.com/StuHelper/stuhelper-ops/blob/develop/docs/development/production-baseline.md)。回退保留切换后的会话与业务写入，配置恢复与程序切换分别记录。

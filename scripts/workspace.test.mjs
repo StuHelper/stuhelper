@@ -562,6 +562,25 @@ test('toolchains synchronize PostgreSQL, Playwright, tooling tags, catalog entri
     importers: { '.': { devDependencies: { '@stuhelper/engineering-tools': { specifier: shaSpec, version: tarball } } } },
     packages: { [`@stuhelper/engineering-tools@${tarball}`]: { resolution: { tarball } } },
   }));
+  // Mixed revisions across root (tag) and subrepo (SHA) must fail GATE-TOOLCHAIN-UNIFIED.
+  assert.throws(() => toolchains(directory, false, true), /GATE-TOOLCHAIN-UNIFIED/);
+
+  // Pinning root to the identical SHA + lockfile passes once all consuming repos agree and match workspace/tooling HEAD.
+  const rootPkg = JSON.parse(fs.readFileSync(path.join(directory, 'package.json'), 'utf8'));
+  rootPkg.devDependencies['@stuhelper/engineering-tools'] = shaSpec;
+  fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify(rootPkg));
+  fs.writeFileSync(path.join(directory, 'pnpm-lock.yaml'), YAML.stringify({
+    importers: { '.': { devDependencies: { '@stuhelper/engineering-tools': { specifier: shaSpec, version: tarball } } } },
+    packages: { [`@stuhelper/engineering-tools@${tarball}`]: { resolution: { tarball } } },
+  }));
+  toolchains(directory, false, true);
+
+  // Advancing local workspace/tooling HEAD makes older SHA pins fail GATE-TOOLCHAIN-UNIFIED.
+  fs.writeFileSync(path.join(toolingDir, 'head-advance.txt'), 'newer\n');
+  execFileSync('git', ['-C', toolingDir, 'add', 'head-advance.txt'], { env: gitEnv });
+  execFileSync('git', ['-C', toolingDir, 'commit', '-q', '-m', 'advance head'], { env: gitEnv });
+  assert.throws(() => toolchains(directory, false, true), /does not match local workspace\/tooling HEAD/);
+  execFileSync('git', ['-C', toolingDir, 'reset', '--hard', '-q', sha], { env: gitEnv });
   toolchains(directory, false, true);
 
   // Missing commit present only on a local promisor remote must fail without lazy-fetching

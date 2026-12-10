@@ -1,7 +1,7 @@
 ---
 type: spec
 status: Accepted
-updated: 2026-12-05
+updated: 2026-12-11
 ---
 
 # 账户与交易的公共对接说明
@@ -10,7 +10,7 @@ updated: 2026-12-05
 
 个人中心展示本人账户摘要、流水、积分批次、已有订单和奖励历史。钱包以服务端摘要显示未来七日内的到期积分及最早到期时间。
 
-仅账务模式开放本人奖励历史和规则的读取，充值渠道与积分购买方案为空，关闭资料定价、付费解锁、会员和退款入口。启用能力见[私有 Ops 生产基线](https://github.com/StuHelper/stuhelper-ops/blob/develop/docs/development/production-baseline.md)。
+仅账务模式开放本人奖励历史和规则的读取，充值渠道与积分购买方案为空，关闭资料定价、付费解锁、会员和退款入口。启用能力见[私有 Ops 生产运行记录](https://github.com/StuHelper/stuhelper-ops/blob/develop/docs/development/production-baseline.md)。
 
 启用完整交易时，资料解锁和会员购买必须提交用户已确认的 `expected_amount`。实际价格上涨时返回 409 `price_changed`，用户确认新报价后再提交。降价按实际价格扣款，订单显示实际扣款。余额不足时返回差额。
 

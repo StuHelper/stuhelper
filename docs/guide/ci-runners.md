@@ -1,7 +1,7 @@
 ---
 type: guide
 status: Accepted
-updated: 2026-11-21
+updated: 2026-12-11
 ---
 
 # CI 与制品任务
@@ -23,7 +23,7 @@ gh run view <run-id> --log-failed
 
 Web 和 Admin 的 `image.yml` 在 GitHub 托管 runner 构建正式 tag 并发布到 GHCR。Backend 由私有组接单，用站点远程 BuildKit 构建并发布到 GHCR。镜像发行前核对 tag、对应的 main 源码提交与授权，发布后核对 manifest digest。
 
-Ops 使用已构建制品，容器组合通过发布文件选择并校验远端 digest。生产运行方式、晋级与回退入口见私有 ops 的生产基线。Casdoor 维护流程独立执行，见 [SSO 候选检查](sso-candidate.md)。
+Ops 使用已构建制品，容器组合通过发布文件选择并校验远端 digest。生产运行方式、晋级与回退入口见私有 ops 的生产运行记录。Casdoor 维护流程独立执行，见 [SSO 候选检查](sso-candidate.md)。
 
 ## 存储检查
 

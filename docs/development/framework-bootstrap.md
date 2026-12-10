@@ -1,7 +1,7 @@
 ---
 type: development
 status: Accepted
-updated: 2026-12-09
+updated: 2026-12-11
 ---
 
 # 框架实施状态
@@ -105,6 +105,6 @@ backend 的 `make check-business` 是完整浏览器验收入口，使用受限�
 
 ## 生产状态与待验证事项
 
-生产组合、能力和读回时间见[私有生产基线](https://github.com/StuHelper/stuhelper-ops/blob/develop/docs/development/production-baseline.md)。运行配置和恢复入口随生产基线维护。
+生产组合、能力和读回时间见[私有生产运行记录](https://github.com/StuHelper/stuhelper-ops/blob/develop/docs/development/production-baseline.md)。运行配置和恢复入口随生产运行记录维护。
 
-真实账号的近期认证、手机号短信投递、会话退出范围、QQ 实际授权及学校业务结果按生产基线验收。SSO 的迁移实况与剩余项见[迁移状态](sso-migration.md)。
+真实账号的近期认证、手机号短信投递、会话退出范围、QQ 实际授权及学校业务结果按生产运行记录验收。SSO 的迁移实况与剩余项见[迁移状态](sso-migration.md)。

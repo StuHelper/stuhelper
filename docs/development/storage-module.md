@@ -1,14 +1,14 @@
 ---
 type: development
 status: InReview
-updated: 2026-12-03
+updated: 2026-12-11
 ---
 
 # 存储模块实施状态
 
 ## 当前实施
 
-生产已装配通用文件、存储、托管、贡献和准入。托管和贡献使用 `2026-11-20-v1` 同意说明。正式组件与制品摘要见[发行记录](https://github.com/StuHelper/stuhelper/releases)，实际运行组合见[私有 Ops 生产基线](https://github.com/StuHelper/stuhelper-ops/blob/develop/docs/development/production-baseline.md)。
+生产已装配通用文件、存储、托管、贡献和准入。托管和贡献使用 `2026-11-20-v1` 同意说明。正式组件与制品摘要见[发行记录](https://github.com/StuHelper/stuhelper/releases)，实际运行组合见[私有 Ops 生产运行记录](https://github.com/StuHelper/stuhelper-ops/blob/develop/docs/development/production-baseline.md)。
 
 | 组件 | 当前职责 |
 | --- | --- |
@@ -65,7 +65,7 @@ develop 的 storage 会持久化容量观测及最后成功读取时间，读取
 | 真实 BHpan，三个获准账号 | 一份拒绝首次引用，两份可发布，三份达到目标。隔离恢复、缺副本补齐、撤权至零份停止交付和续授恢复通过，测试对象已清理 |
 | 真实 BHpan，两个获准账号 | 平台实例与用户托管实例的直接接口验证凭据更新、暂停恢复、两副本发布、逐字节回读及退出清理 |
 | Web、Admin 浏览器夹具 | 八语言与桌面、移动视口覆盖托管、同意、条件调整、续期、退出及凭据更新。翻译语义仍需人工审阅 |
-| 生产 | 当前就绪和能力以[生产基线](https://github.com/StuHelper/stuhelper-ops/blob/develop/docs/development/production-baseline.md)为准。获准账号仍须验证托管、贡献、长期授权和文件交付 |
+| 生产 | 当前就绪和能力以[生产运行记录](https://github.com/StuHelper/stuhelper-ops/blob/develop/docs/development/production-baseline.md)为准。获准账号仍须验证托管、贡献、长期授权和文件交付 |
 
 共享内容和免上传的数据库回归覆盖并发写入、独立审核、权限及配置变化、最后引用清理与迁移中删除。资料端的验证见[资料实施](resources.md)。
 

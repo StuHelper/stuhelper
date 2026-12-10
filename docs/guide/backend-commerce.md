@@ -1,14 +1,14 @@
 ---
 type: guide
 status: Accepted
-updated: 2026-12-09
+updated: 2026-12-11
 ---
 
 # 后端交易与收款资料配置
 
 ## 适用范围
 
-本指南适用于装配 billing 与 resources 的后端。生产默认使用仅账务模式，保留余额、账务流水和规则入口。资料购买、会员和收款资料按启用相应能力的隔离环境验收，实际运行状态以[私有 Ops 生产基线](https://github.com/StuHelper/stuhelper-ops/blob/develop/docs/development/production-baseline.md)为准。
+本指南适用于装配 billing 与 resources 的后端。生产默认使用仅账务模式，保留余额、账务流水和规则入口。资料购买、会员和收款资料按启用相应能力的隔离环境验收，实际运行状态以[私有 Ops 生产运行记录](https://github.com/StuHelper/stuhelper-ops/blob/develop/docs/development/production-baseline.md)为准。
 
 行为规则见[资料共享](../spec/resource-sharing.md)、[账户与交易](../spec/wallet-and-points.md)和[动作资格](../spec/action-eligibility.md)。实际实现与验收进展见[后端实施状态](../development/backend-decisions.md)。
 
