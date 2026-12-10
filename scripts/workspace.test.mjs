@@ -536,6 +536,106 @@ test('toolchains synchronize PostgreSQL, Playwright, tooling tags, catalog entri
 
   fs.writeFileSync(path.join(adminDir, 'go.mod'), 'module example.test/admin\n// go 1.27.3\ngo 1.26.0\n');
   assert.throws(() => toolchains(directory, false, true), /go\.mod/);
+  fs.writeFileSync(path.join(adminDir, 'go.mod'), 'module example.test/admin\ngo 1.27.3\n');
+
+  // Non-root repos may pin @stuhelper/engineering-tools to an exact 40-char commit SHA matching pnpm-lock.yaml
+  // and a local commit object in stuhelper-tooling, while floating refs, missing lockfiles, annotated tags,
+  // tampered tarballs/resolution types, and unknown SHAs fail without mutating the git checkout.
+  fs.rmSync(path.join(toolingDir, '.git'), { recursive: true, force: true });
+  const gitEnv = { ...gitEnvironment(), GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 'test@example.invalid', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@example.invalid' };
+  execFileSync('git', ['-C', toolingDir, 'init', '-q'], { env: gitEnv });
+  execFileSync('git', ['-C', toolingDir, 'add', '.'], { env: gitEnv });
+  execFileSync('git', ['-C', toolingDir, 'commit', '-q', '-m', 'init'], { env: gitEnv });
+  execFileSync('git', ['-C', toolingDir, 'tag', '-a', 'v0.1.9', '-m', 'release'], { env: gitEnv });
+  const sha = execFileSync('git', ['-C', toolingDir, 'rev-parse', 'HEAD'], { env: gitEnv, encoding: 'utf8' }).trim();
+  const tagObjectSha = execFileSync('git', ['-C', toolingDir, 'rev-parse', 'refs/tags/v0.1.9'], { env: gitEnv, encoding: 'utf8' }).trim();
+  const shaSpec = `git+https://github.com/StuHelper/stuhelper-tooling.git#${sha}`;
+  const tarball = `https://codeload.github.com/StuHelper/stuhelper-tooling/tar.gz/${sha}`;
+  const adminPkg = JSON.parse(fs.readFileSync(path.join(adminDir, 'package.json'), 'utf8'));
+  adminPkg.devDependencies['@stuhelper/engineering-tools'] = shaSpec;
+  fs.writeFileSync(path.join(adminDir, 'package.json'), JSON.stringify(adminPkg));
+
+  // Missing pnpm-lock.yaml must fail for SHA pins.
+  assert.throws(() => toolchains(directory, false, true), /missing pnpm-lock\.yaml/);
+
+  fs.writeFileSync(path.join(adminDir, 'pnpm-lock.yaml'), YAML.stringify({
+    importers: { '.': { devDependencies: { '@stuhelper/engineering-tools': { specifier: shaSpec, version: tarball } } } },
+    packages: { [`@stuhelper/engineering-tools@${tarball}`]: { resolution: { tarball } } },
+  }));
+  toolchains(directory, false, true);
+
+  // Missing commit present only on a local promisor remote must fail without lazy-fetching
+  // (no FETCH_HEAD and no new .git/objects files).
+  const promisorOrigin = path.join(directory, 'tooling-promisor-origin.git');
+  execFileSync('git', ['clone', '--bare', '-q', toolingDir, promisorOrigin], { env: gitEnv });
+  const pushWork = path.join(directory, 'tooling-push-work');
+  execFileSync('git', ['clone', '-q', promisorOrigin, pushWork], { env: gitEnv });
+  fs.writeFileSync(path.join(pushWork, 'extra.txt'), 'remote-only\n');
+  execFileSync('git', ['-C', pushWork, 'add', 'extra.txt'], { env: gitEnv });
+  execFileSync('git', ['-C', pushWork, 'commit', '-q', '-m', 'remote only'], { env: gitEnv });
+  const remoteOnlySha = execFileSync('git', ['-C', pushWork, 'rev-parse', 'HEAD'], { env: gitEnv, encoding: 'utf8' }).trim();
+  execFileSync('git', ['-C', pushWork, 'push', '-q', 'origin', 'HEAD'], { env: gitEnv });
+  execFileSync('git', ['-C', promisorOrigin, 'config', 'uploadpack.allowFilter', 'true'], { env: gitEnv });
+  execFileSync('git', ['-C', toolingDir, 'config', 'core.repositoryformatversion', '1'], { env: gitEnv });
+  execFileSync('git', ['-C', toolingDir, 'remote', 'add', 'origin', `file://${promisorOrigin}`], { env: gitEnv });
+  execFileSync('git', ['-C', toolingDir, 'config', 'extensions.partialClone', 'origin'], { env: gitEnv });
+  execFileSync('git', ['-C', toolingDir, 'config', 'remote.origin.promisor', 'true'], { env: gitEnv });
+  execFileSync('git', ['-C', toolingDir, 'config', 'remote.origin.partialclonefilter', 'blob:none'], { env: gitEnv });
+
+  const listObjectFiles = (dir) => fs.readdirSync(dir, { recursive: true }).sort();
+  const objectsBefore = listObjectFiles(path.join(toolingDir, '.git/objects'));
+  const remoteOnlySpec = `git+https://github.com/StuHelper/stuhelper-tooling.git#${remoteOnlySha}`;
+  const remoteOnlyTarball = `https://codeload.github.com/StuHelper/stuhelper-tooling/tar.gz/${remoteOnlySha}`;
+  adminPkg.devDependencies['@stuhelper/engineering-tools'] = remoteOnlySpec;
+  fs.writeFileSync(path.join(adminDir, 'package.json'), JSON.stringify(adminPkg));
+  fs.writeFileSync(path.join(adminDir, 'pnpm-lock.yaml'), YAML.stringify({
+    importers: { '.': { devDependencies: { '@stuhelper/engineering-tools': { specifier: remoteOnlySpec, version: remoteOnlyTarball } } } },
+    packages: { [`@stuhelper/engineering-tools@${remoteOnlyTarball}`]: { resolution: { tarball: remoteOnlyTarball } } },
+  }));
+  assert.throws(() => toolchains(directory, false, true), /missing local commit/);
+  assert.equal(fs.existsSync(path.join(toolingDir, '.git/FETCH_HEAD')), false);
+  assert.deepEqual(listObjectFiles(path.join(toolingDir, '.git/objects')), objectsBefore);
+
+  // Annotated tag object SHA must be rejected even if a refs/replace entry maps it to a commit.
+  execFileSync('git', ['-C', toolingDir, 'update-ref', `refs/replace/${tagObjectSha}`, sha], { env: gitEnv });
+  const tagSpec = `git+https://github.com/StuHelper/stuhelper-tooling.git#${tagObjectSha}`;
+  const tagTarball = `https://codeload.github.com/StuHelper/stuhelper-tooling/tar.gz/${tagObjectSha}`;
+  adminPkg.devDependencies['@stuhelper/engineering-tools'] = tagSpec;
+  fs.writeFileSync(path.join(adminDir, 'package.json'), JSON.stringify(adminPkg));
+  fs.writeFileSync(path.join(adminDir, 'pnpm-lock.yaml'), YAML.stringify({
+    importers: { '.': { devDependencies: { '@stuhelper/engineering-tools': { specifier: tagSpec, version: tagTarball } } } },
+    packages: { [`@stuhelper/engineering-tools@${tagTarball}`]: { resolution: { tarball: tagTarball } } },
+  }));
+  assert.throws(() => toolchains(directory, false, true), /expected commit object/);
+
+  // Importer version suffix smuggling must fail.
+  adminPkg.devDependencies['@stuhelper/engineering-tools'] = shaSpec;
+  fs.writeFileSync(path.join(adminDir, 'package.json'), JSON.stringify(adminPkg));
+  fs.writeFileSync(path.join(adminDir, 'pnpm-lock.yaml'), YAML.stringify({
+    importers: { '.': { devDependencies: { '@stuhelper/engineering-tools': { specifier: shaSpec, version: `${tarball}(smuggled` } } } },
+    packages: { [`@stuhelper/engineering-tools@${tarball}`]: { resolution: { tarball } } },
+  }));
+  assert.throws(() => toolchains(directory, false, true), /must exactly equal/);
+
+  // Package resolution type override (directory hijack while keeping tarball) must fail.
+  fs.writeFileSync(path.join(adminDir, 'pnpm-lock.yaml'), YAML.stringify({
+    importers: { '.': { devDependencies: { '@stuhelper/engineering-tools': { specifier: shaSpec, version: tarball } } } },
+    packages: { [`@stuhelper/engineering-tools@${tarball}`]: { resolution: { type: 'directory', directory: './local', tarball } } },
+  }));
+  assert.throws(() => toolchains(directory, false, true), /disallowed keys/);
+
+  // Package resolution tarball mismatch with valid importer entry must fail.
+  fs.writeFileSync(path.join(adminDir, 'pnpm-lock.yaml'), YAML.stringify({
+    importers: { '.': { devDependencies: { '@stuhelper/engineering-tools': { specifier: shaSpec, version: tarball } } } },
+    packages: { [`@stuhelper/engineering-tools@${tarball}`]: { resolution: { tarball: 'https://codeload.github.com/StuHelper/stuhelper-tooling/tar.gz/' + 'b'.repeat(40) } } },
+  }));
+  assert.throws(() => toolchains(directory, false, true), /tarball mismatch/);
+  fs.rmSync(path.join(adminDir, 'pnpm-lock.yaml'));
+
+  // Floating branch ref must fail.
+  adminPkg.devDependencies['@stuhelper/engineering-tools'] = 'git+https://github.com/StuHelper/stuhelper-tooling.git#develop';
+  fs.writeFileSync(path.join(adminDir, 'package.json'), JSON.stringify(adminPkg));
+  assert.throws(() => toolchains(directory, false, true), /invalid @stuhelper\/engineering-tools/);
 });
 
 test('central sdk-ts contract gate verifies all provider snapshots in src/generated and enforces pinned @stuhelper/sdk on migrated clients', t => {
