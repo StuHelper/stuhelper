@@ -1143,7 +1143,7 @@ modules:
   - id: community
     repository: StuHelper/stuhelper-community
     visibility: public
-    implementation: framework
+    implementation: in-progress
     required:
       - platform
       - moderation
@@ -1156,7 +1156,7 @@ modules:
       - media
       - notifications
     interface_owner: community
-    contract_status: framework
+    contract_status: implemented
     specifications:
       - docs/spec/social-content.md
     api: 1
@@ -1166,12 +1166,28 @@ modules:
       - community.chat.read
       - community.chat.write
     capability_requires:
+      community.posts.read:
+        - identity
       community.posts.write:
         - identity
       community.chat.read:
         - identity
       community.chat.write:
         - identity
+    scenario_tests:
+      SOC-01:
+        - posts/postgres/community_test.go#TestLinkedTargetRemovalRedactsFeedAndSearch
+      SOC-02:
+        - posts/postgres/community_test.go#TestRepeatedReactionsAreAtomic
+      SOC-03:
+        - posts/postgres/community_test.go#TestAnonymousRepliesDoNotExposeAccountIdentity
+      SOC-04:
+        - posts/postgres/community_test.go#TestModerationDecisionRequiresSchoolAndRevision
+        - posts/postgres/community_test.go#TestCommunityHTTPReportRoutesAndAdmission
+      SOC-05:
+        - httpapi/handler_test.go#TestSchoolSummaryL3CoalescingLiveAuthAndConditionalETag
+      SOC-06:
+        - posts/postgres/repository_test.go#TestPostsOutboxSkipLockedLeaseExpiryAndDeadLetter
   - id: groups
     repository: StuHelper/stuhelper-groups
     visibility: public
@@ -1621,6 +1637,7 @@ applications:
       - information-query
       - search
       - groups
+      - community
     capability_requires:
       resources.read:
         - resources
@@ -1722,6 +1739,7 @@ applications:
       - qq-binding
       - notifications
       - search
+      - community
       - groups
     capability_requires:
       profiles.avatar-management:
@@ -1999,6 +2017,7 @@ applications:
       - notifications
       - resources
       - guard
+      - community
     specifications:
       - docs/spec/native-clients.md
       - docs/spec/sso-compatibility.md
