@@ -1637,6 +1637,7 @@ applications:
       - information-query
       - search
       - groups
+      - community
     capability_requires:
       resources.read:
         - resources
@@ -1738,6 +1739,7 @@ applications:
       - qq-binding
       - notifications
       - search
+      - community
       - groups
     capability_requires:
       profiles.avatar-management:
@@ -2015,6 +2017,7 @@ applications:
       - notifications
       - resources
       - guard
+      - community
     specifications:
       - docs/spec/native-clients.md
       - docs/spec/sso-compatibility.md
