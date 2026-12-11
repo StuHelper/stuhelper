@@ -167,6 +167,7 @@ modules:
       - storage-contribution
       - legal
       - notifications
+      - community
     interface_owner: profiles
     contract_status: implemented
     specifications:
