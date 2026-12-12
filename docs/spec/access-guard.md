@@ -1,7 +1,7 @@
 ---
 type: spec
 status: Accepted
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 
 # 全站访问风控
