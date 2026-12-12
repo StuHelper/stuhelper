@@ -1611,6 +1611,15 @@ modules:
 applications:
   - id: backend
     repository: StuHelper/stuhelper-backend
+    capabilities:
+      - profiles.avatar-management
+      - storage.custody
+      - storage.custody.operations
+      - storage.operations
+      - contributions.manage
+      - contributions.operations
+      - media.avatar-review
+      - media.policy.manage
     visibility: private
     implementation: framework
     specifications:

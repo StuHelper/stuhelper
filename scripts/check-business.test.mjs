@@ -4,7 +4,8 @@ import { verifyBusinessReceipt } from './check-business.mjs';
 
 const sources = Object.fromEntries(['backend', 'web', 'admin'].map((name, i) =>
   [name, { revision: String(i + 1).repeat(40), dirty: false }]));
-const receipt = { sources, checks: [{ scenario: 'isolated round trip', passed: true }] };
+import scenarios from './business-scenarios.json' with { type: 'json' };
+const receipt = { sources, checks: scenarios.map(scenario => ({scenario, passed: true})) };
 const catalog = { Path: 'github.com/StuHelper/stuhelper-catalog', Version: 'v1.0.0', Sum: 'h1:example' };
 const build = {
   Path: 'github.com/StuHelper/stuhelper-backend/cmd/backend',
@@ -20,7 +21,7 @@ test('business acceptance binds every tested checkout to the receipt and require
       assert.throws(() => verifyBusinessReceipt(sources, { ...receipt, sources: changed }, build, catalog), new RegExp(name));
     }
   }
-  for (const checks of [[], [{ passed: false }], [{ passed: 'true' }]]) {
+  for (const checks of [[], receipt.checks.slice(1), receipt.checks.map(() => receipt.checks[0]), [{ passed: false }], [{ passed: 'true' }]]) {
     assert.throws(() => verifyBusinessReceipt(sources, { ...receipt, checks }, build, catalog), /checks/);
   }
 });

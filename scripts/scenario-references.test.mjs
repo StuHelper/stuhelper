@@ -89,3 +89,17 @@ test('central references remain checked when the client also has its own scenari
   const definition = {id:'web', specifications:['spec.md'], scenario_tests:{'MOD-01':['case.test.ts#deleted']}};
   assert.throws(() => verifyClientScenarios(dir, definition, {name:'web',directory:dir}), /Missing scenario test/);
 });
+
+test('disabled suites and explicitly skipped checks cannot satisfy scenarios', t => {
+  const dir = fixture(t);
+  const file = 'case.spec.ts';
+  const check = () => verifyScenarios(dir, {specifications:['spec.md'], scenario_tests:{'MOD-01':[file + '#retry']}}, dir);
+  for (const source of [
+    "describe.skip('disabled', () => { it('retry', () => {}) })",
+    "test('retry', { skip: true }, () => {})",
+    "test('retry', () => { test.skip(); })",
+  ]) {
+    fs.writeFileSync(path.join(dir, file), source);
+    assert.throws(check, /Missing scenario test/);
+  }
+});

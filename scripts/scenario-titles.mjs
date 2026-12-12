@@ -37,7 +37,22 @@ print(json.dumps([cls.name + '.' + method.name for cls in classes for method in 
       if (!isTypeOnly && propertyName && testNames.has(propertyName.text)) names.add(name.text);
     }
   }
+  function disabled(call) {
+    if (ts.isPropertyAccessExpression(call.expression) &&
+        ['skip', 'todo', 'fixme'].includes(call.expression.name.text)) return true;
+    const options = call.arguments[1];
+    if (options && ts.isObjectLiteralExpression(options) && options.properties.some(prop =>
+      ts.isPropertyAssignment(prop) && ['skip', 'todo'].includes(prop.name.getText(tree)) &&
+      prop.initializer.kind === ts.SyntaxKind.TrueKeyword)) return true;
+    const body = call.arguments.at(-1)?.body;
+    return body && ts.isBlock(body) && body.statements.some(stmt =>
+      ts.isExpressionStatement(stmt) && ts.isCallExpression(stmt.expression) &&
+      ts.isPropertyAccessExpression(stmt.expression.expression) &&
+      ['skip', 'fixme'].includes(stmt.expression.expression.name.text) &&
+      (stmt.expression.arguments.length === 0 || stmt.expression.arguments[0].kind === ts.SyntaxKind.TrueKeyword));
+  }
   function visit(node) {
+    if (ts.isCallExpression(node) && disabled(node)) return;
     if (ts.isCallExpression(node) && node.arguments.length >= 2) {
       const callee = testCallee(node.expression);
       if (ts.isIdentifier(callee) && names.has(callee.text)) {

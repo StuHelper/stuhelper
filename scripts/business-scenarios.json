@@ -1,0 +1,20 @@
+[
+  "formal backend starts with identity, profiles, verification, catalog, reviews, moderation, storage, media and resources",
+  "browser completes authorization code, PKCE and session login against the upstream protocol server",
+  "formal backend restart preserves the application session",
+  "administrative configuration and course/enrollment import use the authenticated APIs. The fixture registers three synthetic accounts through the Storage service",
+  "login alone cannot publish a course review or administer student verification",
+  "student submits camera evidence and administrator approval changes current eligibility in the formal application",
+  "a student without school data authorization publishes with an unknown enrollment snapshot",
+  "public nickname edits persist exactly once and conflicting replay is rejected",
+  "course review uses the newly approved campus fact, enrolled term and teacher, public nickname and idempotent submission",
+  "mentor review publishes through the same application with its own eligibility and anonymous identity rules",
+  "course resource uploads real bytes, is reviewed in Admin, publishes and downloads identical content through media and three storage accounts",
+  "backend restart retains resource metadata, supplier content and user session",
+  "current phone binding is rechecked without a new login",
+  "identity provider outage produces dependency failure and recovers with the existing session",
+  "approved student-credential deletion immediately blocks both course and mentor publication",
+  "revocation denies download from an already open resource page and does not fetch supplier bytes",
+  "current Casdoor organization administrator revocation removes administrative access without a new login",
+  "all-device logout removes the active browser session"
+]

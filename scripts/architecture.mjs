@@ -82,6 +82,11 @@ export function validateModules(config) {
   }
   const apps = new Map(config.applications.map(app => [app.id, app]));
   assert.equal(apps.size, config.applications.length, 'Duplicate application ID');
+  for (const capability of apps.get('backend')?.capabilities ?? []) {
+    assert.match(capability, /^[a-z][a-z0-9-]*\.[a-z][a-z0-9.-]*$/);
+    assert(!capabilities.has(capability), `Duplicate capability: ${capability}`);
+    capabilities.add(capability);
+  }
   for (const app of apps.values()) {
     assert.equal(app.repository, `StuHelper/stuhelper-${app.id}`);
     assert.equal(app.visibility, app.id === 'backend' ? 'private' : 'public');
@@ -96,6 +101,7 @@ export function validateModules(config) {
       assert.match(capability, /^[a-z][a-z0-9-]*\.[a-z][a-z0-9.-]*$/);
       assert.equal(new Set(dependencies).size, dependencies.length, `Repeated capability dependency: ${app.id}/${capability}`);
       assert(dependencies.every(dependency => optional.has(dependency)), `Undeclared capability dependency: ${app.id}/${capability}`);
+      assert(capabilities.has(capability), `Unknown capability: ${app.id}/${capability}`);
     }
   }
   const operations = new Map((config.operations ?? []).map(item => [item.id, item]));
