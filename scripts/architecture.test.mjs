@@ -102,3 +102,9 @@ test('central scenario IDs are checked even without provider checkouts', () => {
     assert.throws(() => validateSpecifications(config), /Unknown implemented scenario: UNKNOWN-99/);
   }
 });
+
+test('client capabilities must be provided by a module or the backend composition', () => {
+  const config = load();
+  config.applications.find(app => app.id === 'web').capability_requires['example.missing'] = ['catalog'];
+  assert.throws(() => validateModules(config), /Unknown capability: web\/example\.missing/);
+});

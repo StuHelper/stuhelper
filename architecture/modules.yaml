@@ -274,6 +274,8 @@ modules:
         - download_guard_test.go#TestStorageDownloadGuardMetersContentAndRange
       ST-03:
         - contribution_test.go#TestContributionExitWaitsForRecordedReplicaCleanup
+      ST-08:
+        - sdk/custody-browser.test.ts#custody reads revalidate and writes keep credentials out of caches
       SP-02:
         - integration_test.go#TestAccountDeduplicationAcrossContributorAccounts
       SP-07:
@@ -1310,6 +1312,7 @@ modules:
     capabilities:
       - information-query.query
       - information-query.audit
+      - information-query.settings.manage
     capability_requires: {}
     scenario_tests:
       IQ-01:
@@ -1591,6 +1594,22 @@ modules:
       - docs/spec/favorites.md
       - docs/spec/notifications.md
     scenario_tests:
+      CLIENT-09:
+        - src/errors.test.ts#retains structured provider fields without turning arbitrary prose into a code
+        - src/errors.test.ts#only offers the session reauthentication route on the matching problem code
+        - src/transport/index.test.ts#bounds the wait for response headers even when an injected fetch ignores abort
+        - src/validators.test.ts#requires verification problem metadata and validates optional retry details
+        - src/transport/index.test.ts#keeps provider extensions and request IDs on both typed and raw requests
+        - src/domains/client.test.ts#keeps token exchange errors in their OAuth representation
+      CLIENT-11:
+        - src/mutation.test.ts#respects per-operation batch bounds and isolates late receipts after reset
+      CLIENT-13:
+        - src/academic.test.ts#uses the provider five-rating review input and preserves signed and disclosure fields
+        - src/academic.test.ts#checks review ratings and publication metadata on both detail and page reads
+      CLIENT-14:
+        - src/transport/pagination.test.ts#reads through empty cursor pages and rejects cycles and cancellation without partial results
+      CACHE-ETAG-01:
+        - src/transport/index.test.ts#keeps the wire status authoritative and revalidates only the requested representation
       FAV-01:
         - src/personal.test.ts#loads every folder past twenty pages and never returns a partial total on cursor cycles
         - src/personal.test.ts#preserves favorite titles, detects invalid list rows and keeps the actual removal receipt
@@ -1606,11 +1625,21 @@ modules:
         - src/query-keys.test.ts#clears previous school scope on school switch and wipes all Account A data on sign-out/switch
       BATCH-LOOKUP-01:
         - src/batch.test.ts#coalesces 20 concurrent course/teacher summary cards into a single batch HTTP request within 10ms
+        - src/batch.test.ts#coalesces each domain independently and preserves course and teacher summaries for the same ID
       GUARD-REPLAY-01:
         - src/guard.test.ts#opens a single challenge modal for 4 concurrent 403 responses and replays immutable payload with original Idempotency-Key
 applications:
   - id: backend
     repository: StuHelper/stuhelper-backend
+    capabilities:
+      - profiles.avatar-management
+      - storage.custody
+      - storage.custody.operations
+      - storage.operations
+      - contributions.manage
+      - contributions.operations
+      - media.avatar-review
+      - media.policy.manage
     visibility: private
     implementation: framework
     specifications:

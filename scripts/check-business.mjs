@@ -8,6 +8,8 @@ import { root } from './architecture.mjs';
 import { gitEnvironment } from './git-environment.mjs';
 import { contracts, projects, snapshot, toolchains } from './workspace.mjs';
 
+import scenarios from './business-scenarios.json' with { type: 'json' };
+
 const catalogModule = 'github.com/StuHelper/stuhelper-catalog';
 const readers = ['backend', 'web', 'admin'];
 
@@ -18,6 +20,8 @@ export function verifyBusinessReceipt(sources, receipt, build, catalog) {
   }
   assert(Array.isArray(receipt.checks) && receipt.checks.length && receipt.checks.every(check => check.passed === true),
     'Business checks must be present and successful');
+  assert.deepEqual(receipt.checks.map(check => check.scenario).sort(), [...scenarios].sort(),
+    'Business checks must cover each required scenario exactly once');
   assert.equal(build.Path, 'github.com/StuHelper/stuhelper-backend/cmd/backend');
   const settings = Object.fromEntries(build.Settings.map(({ Key, Value }) => [Key, Value]));
   assert.equal(settings['vcs.revision'], sources.backend.revision, 'Wrong backend binary revision');
@@ -31,6 +35,12 @@ export function verifyBusinessReceipt(sources, receipt, build, catalog) {
 
 function digest(file) {
   return createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+}
+
+function assetDigests(directory) {
+  const files = fs.readdirSync(directory, { recursive: true }).sort();
+  return Object.fromEntries(files.filter(name => fs.lstatSync(path.join(directory, name)).isFile())
+    .map(name => [name, digest(path.join(directory, name))]));
 }
 
 function run() {
@@ -49,6 +59,7 @@ function run() {
     GOWORK: 'off',
     GOFLAGS: '',
     STUHELPER_BUSINESS_EVIDENCE: output,
+    STUHELPER_BUSINESS_MINIPROGRAM: repos.miniprogram,
     STUHELPER_BUSINESS_WEB: repos.web,
     STUHELPER_BUSINESS_ADMIN: repos.admin,
     STUHELPER_BUSINESS_SDK: repos['sdk-ts'],
@@ -71,7 +82,18 @@ function run() {
     web: digest(path.join(repos.web, 'dist/index.html')),
     admin: digest(path.join(repos.admin, 'dist/index.html')),
   };
+  const modules = {};
+  const manifest = go('mod', 'edit', '-json', 'go.mod');
+  for (const { Path, Version } of manifest.Require.filter(dep => dep.Path.startsWith('github.com/StuHelper/'))) {
+    const compiled = build.Deps.find(dep => dep.Path === Path);
+    const pin = go('list', '-mod=readonly', '-m', '-json', Path);
+    assert(compiled && !pin.Replace && compiled.Sum && compiled.Sum === pin.Sum && compiled.Version === Version,
+      'Internal dependency mismatch: ' + Path);
+    modules[Path] = { version: Version, sum: compiled.Sum };
+  }
   const record = {
+    modules,
+    assets: Object.fromEntries(['web', 'admin'].map(name => [name, assetDigests(path.join(repos[name], 'dist'))])),
     projects: before, sdk, go: build.GoVersion,
     catalog: { version: catalog.Version, sum: catalog.Sum },
     sha256: artifacts, checks: receipt.checks.length,

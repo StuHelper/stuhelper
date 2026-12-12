@@ -181,7 +181,7 @@ jobs:
           ref: ${{ steps.refs.outputs.miniprogram }}
           path: workspace/miniprogram
           persist-credentials: false
-      - uses: StuHelper/stuhelper-tooling/actions/setup@v0.1.19
+      - uses: StuHelper/stuhelper-tooling/actions/setup@v0.1.20
         with:
           go-version-file: .go-version
           go-cache-dependency-path: workspace/*/go.sum
@@ -284,7 +284,7 @@ jobs:
           ref: ${{ needs.contracts.outputs.admin }}
           path: workspace/admin
           persist-credentials: false
-      - uses: StuHelper/stuhelper-tooling/actions/setup@v0.1.19
+      - uses: StuHelper/stuhelper-tooling/actions/setup@v0.1.20
         with:
           go-version-file: ${{ matrix.suite == 'framework' && '.go-version' || '' }}
           go-cache-dependency-path: workspace/platform/go.sum
@@ -294,7 +294,7 @@ jobs:
             workspace/admin/pnpm-lock.yaml
             workspace/sdk-ts/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - uses: StuHelper/stuhelper-tooling/actions/chromium@v0.1.19
+      - uses: StuHelper/stuhelper-tooling/actions/chromium@v0.1.20
       - name: Warm platform Go module downloads
         if: matrix.suite == 'framework'
         shell: bash
