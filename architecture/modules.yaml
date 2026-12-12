@@ -1588,7 +1588,17 @@ modules:
     contract_status: library
     specifications:
       - docs/spec/native-clients.md
+      - docs/spec/favorites.md
+      - docs/spec/notifications.md
     scenario_tests:
+      FAV-01:
+        - src/personal.test.ts#preserves favorite titles, detects invalid list rows and keeps the actual removal receipt
+      FAV-02:
+        - src/personal.test.ts#encodes a single favorite target list with escaped commas inside ids
+      NT-02:
+        - src/personal.test.ts#accepts the server unread receipt for summary and both read actions
+        - src/personal.test.ts#rejects receipts with missing counts or invalid breakdowns
+        - src/personal.test.ts#keeps notification read state and the server cursor and rejects invalid timestamps
       CACHE-SCOPE-01:
         - src/query-keys.test.ts#clears previous school scope on school switch and wipes all Account A data on sign-out/switch
       BATCH-LOOKUP-01:
