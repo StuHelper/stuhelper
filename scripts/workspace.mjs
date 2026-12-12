@@ -676,6 +676,7 @@ export function contracts(directory = root, scope) {
     `Clients must pin the exact same @stuhelper/sdk spec: ${[...verifiedClientSdkSpecs.entries()].map(([n, s]) => `${n}=${s}`).join(', ')}`,
   );
   console.log('PASS: scenario mappings, client snapshot provenance and API compatibility');
+  return uniqueSpecs[0];
 }
 
 export function snapshot(directory = root, write = false) {

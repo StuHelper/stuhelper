@@ -1,4 +1,4 @@
-.PHONY: setup setup-contracts check hooks docs
+.PHONY: setup setup-contracts check check-business hooks docs
 setup:
 	LEFTHOOK=0 pnpm install --frozen-lockfile
 setup-contracts:
@@ -11,6 +11,8 @@ check:
 	node --test scripts/*.test.mjs
 	pnpm run check:docs
 	pnpm exec stuhelper-check workflows
+check-business:
+	GOWORK=off node scripts/check-business.mjs
 hooks:
 	pnpm exec lefthook install
 docs:
