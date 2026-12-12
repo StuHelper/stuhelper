@@ -20,8 +20,8 @@ importers:
         specifier: 1.65.1
         version: 1.65.1
       '@stuhelper/engineering-tools':
-        specifier: git+https://github.com/StuHelper/stuhelper-tooling.git#cd7c723da31e5f70454f40a34c6edc4997252a8c
-        version: https://codeload.github.com/StuHelper/stuhelper-tooling/tar.gz/cd7c723da31e5f70454f40a34c6edc4997252a8c
+        specifier: git+https://github.com/StuHelper/stuhelper-tooling.git#4d07e45b8afb78490244548c99fe2225f4076905
+        version: https://codeload.github.com/StuHelper/stuhelper-tooling/tar.gz/4d07e45b8afb78490244548c99fe2225f4076905
       lefthook:
         specifier: 2.2.4
         version: 2.2.4
@@ -56,9 +56,9 @@ packages:
     engines: {node: '>=20'}
     hasBin: true
 
-  '@stuhelper/engineering-tools@https://codeload.github.com/StuHelper/stuhelper-tooling/tar.gz/cd7c723da31e5f70454f40a34c6edc4997252a8c':
-    resolution: {gitHosted: true, integrity: sha512-I5T3yJp6AKKUOeTJqVV1VnMrUxQ7w31GzJP7CvYZ4HDXPnCyRiShOwJAM3+U3rsq3BqR2w5UpE6iUM7kORtBsQ==, tarball: https://codeload.github.com/StuHelper/stuhelper-tooling/tar.gz/cd7c723da31e5f70454f40a34c6edc4997252a8c}
-    version: 0.1.19
+  '@stuhelper/engineering-tools@https://codeload.github.com/StuHelper/stuhelper-tooling/tar.gz/4d07e45b8afb78490244548c99fe2225f4076905':
+    resolution: {gitHosted: true, integrity: sha512-8Zj3Vwa/O8WHzHxbRKVtmeH690GYY4NKFIIxuyeKWP4X8uNmduELjm7TleDnNZILg0GnX2HZ0fyDlXCn67qIsA==, tarball: https://codeload.github.com/StuHelper/stuhelper-tooling/tar.gz/4d07e45b8afb78490244548c99fe2225f4076905}
+    version: 0.1.20
     engines: {node: 24.22.1, pnpm: 10.33.4}
     hasBin: true
 
@@ -379,7 +379,7 @@ snapshots:
     dependencies:
       playwright: 1.65.1
 
-  '@stuhelper/engineering-tools@https://codeload.github.com/StuHelper/stuhelper-tooling/tar.gz/cd7c723da31e5f70454f40a34c6edc4997252a8c':
+  '@stuhelper/engineering-tools@https://codeload.github.com/StuHelper/stuhelper-tooling/tar.gz/4d07e45b8afb78490244548c99fe2225f4076905':
     dependencies:
       '@babel/parser': 7.29.9
       '@vue/compiler-dom': 3.5.44
