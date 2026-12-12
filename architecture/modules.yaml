@@ -1723,6 +1723,7 @@ applications:
     implementation: framework
     optional:
       - identity
+      - legal
       - profiles
       - verification
       - storage
@@ -1864,6 +1865,7 @@ applications:
     implementation: framework
     optional:
       - identity
+      - legal
       - profiles
       - verification
       - storage
