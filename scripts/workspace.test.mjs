@@ -109,6 +109,13 @@ test('client manifests resolve TypeScript and browser tests against central spec
   const client = { name: 'web', directory };
   write();
   verifyClientScenarios(directory, definition, client);
+  definition.optional = ['catalog', 'favorites'];
+  manifest.optional = ['catalog'];
+  write();
+  assert.throws(() => verifyClientScenarios(directory, definition, client), /web: optional modules/);
+  manifest.optional = ['favorites', 'catalog'];
+  write();
+  verifyClientScenarios(directory, definition, client);
   manifest.scenario_tests['RES-CLIENT-02'] = ['api.test.ts#retries original request'];
   write();
   assert.throws(() => verifyClientScenarios(directory, definition, client), /Unknown implemented scenario/);

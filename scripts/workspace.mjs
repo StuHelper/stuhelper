@@ -335,6 +335,11 @@ export function verifyClientScenarios(directory, definition, client) {
   assert(definition, `Missing central application: ${client.name}`);
   const manifest = readJSON(path.join(client.directory, 'module.json'));
   assert.equal(manifest.id, definition.id);
+  assert.deepEqual(
+    (manifest.optional ?? []).toSorted(),
+    (definition.optional ?? []).toSorted(),
+    `${client.name}: optional modules in module.json must match architecture/modules.yaml`,
+  );
   assert(manifest.scenario_tests && Object.keys(manifest.scenario_tests).length, `Missing client scenarios: ${client.name}`);
   verifyScenarios(directory, definition, client.directory);
   verifyScenarios(directory, { ...definition, scenario_tests: manifest.scenario_tests }, client.directory);
@@ -671,6 +676,7 @@ export function contracts(directory = root, scope) {
     `Clients must pin the exact same @stuhelper/sdk spec: ${[...verifiedClientSdkSpecs.entries()].map(([n, s]) => `${n}=${s}`).join(', ')}`,
   );
   console.log('PASS: scenario mappings, client snapshot provenance and API compatibility');
+  return uniqueSpecs[0];
 }
 
 export function snapshot(directory = root, write = false) {

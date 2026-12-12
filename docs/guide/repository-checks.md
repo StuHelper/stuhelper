@@ -1,7 +1,7 @@
 ---
 type: guide
 status: Accepted
-updated: 2026-12-09
+updated: 2026-12-12
 ---
 
 # 仓库检查与文档预览
@@ -53,8 +53,14 @@ node scripts/workspace.mjs contracts
 
 当本地子仓缺少声明的历史提交时，检查脚本会按完整 SHA 从提供方 `origin` 补取对应的 Git 对象，不切换当前工作分支。`make setup-contracts` 会下载固定版本的 `oasdiff` 并校验 SHA-256。
 
+公开组合工作流按本次检出的公开仓库传入 `--scope`。省略该参数会校验全部仓库。按八种语言运行的 Playwright 用例可在标题末尾写 `(${locale})`，在 `module.json` 登记基础用例名。
+
+## 隔离业务验收
+
+交付前，在含私有 Backend 的完整工作区运行 `make check-business`。准备好 PostgreSQL 18、Chromium 和各仓锁定的依赖，保持 Backend、Catalog、SDK、Web、Admin 和小程序检出干净。命令先核对工程工具、三端 SDK 锁文件和跨仓契约，再构建 Backend、Web 和 Admin，使用临时数据库、合成账号和隔离的外部协议服务执行浏览器操作。
+
+验收目录默认位于工作区上层的 `../.stuhelper_local/business-<时间戳>/`，可用 `STUHELPER_BUSINESS_EVIDENCE` 指定本次输出目录。`result.json` 保存各项操作及三仓源码提交。脚本核对验收前后仓库状态、后端二进制中的提交和 Catalog 版本及校验和，全部通过后生成 `verified.json`，记录 SDK 依赖、构建版本、后端二进制、两端入口文件和业务回执的 SHA-256 摘要。真实账号验收另行授权。
+
 ## 文档站点预览
 
 本机安装 `uv` 后运行 `make docs`，会使用固定版本的 `mkdocs==1.6.1`、`mkdocs-material==9.8.1` 和 `mkdocs-mermaid-zoom==0.1.0` 以 `--strict` 模式启动本地预览。CI 直接通过 `stuhelper-check docs` 与 `scripts/docs.mjs` 校验全部文档规则，无需在 CI 中安装 Python 文档站依赖。
-
-公开组合工作流运行场景映射校验时传入 `--scope=platform,web,admin,catalog,reviews,moderation,storage,media,resources`，只核对该作业检出的公开仓库；不传 `--scope` 时核对全量仓库。按八语言参数化的 Playwright 用例支持标题带 `(${locale})`，在 `module.json` 登记基础用例名即可。
