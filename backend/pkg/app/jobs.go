@@ -25,16 +25,22 @@ func (w *reaper) Work(ctx context.Context, _ *river.Job[expireReplays]) error {
 	return err
 }
 
-func jobs(lc fx.Lifecycle, p *pgxpool.Pool) (*river.Client[pgx.Tx], error) {
+func (b *Builder) jobs(p *pgxpool.Pool) (*river.Client[pgx.Tx], error) {
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &reaper{pool: p})
-	c, err := river.NewClient(riverpgxv5.New(p), &river.Config{
+	for _, e := range b.extensions {
+		if reg, ok := e.(WorkerRegistrar); ok {
+			if err := reg.RegisterWorkers(workers, p); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return river.NewClient(riverpgxv5.New(p), &river.Config{
 		Schema: "platform", Workers: workers, Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 2}},
 		PeriodicJobs: []*river.PeriodicJob{river.NewPeriodicJob(river.PeriodicInterval(time.Hour), func() (river.JobArgs, *river.InsertOpts) { return expireReplays{}, nil }, nil)},
 	})
-	if err != nil {
-		return nil, err
-	}
-	lc.Append(fx.Hook{OnStart: func(context.Context) error { return c.Start(context.Background()) }, OnStop: c.Stop})
-	return c, nil
+}
+
+func startJobs(lc fx.Lifecycle, a *API) {
+	lc.Append(fx.Hook{OnStart: func(context.Context) error { return a.River().Start(context.Background()) }, OnStop: a.River().Stop})
 }

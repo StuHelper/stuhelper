@@ -3,6 +3,7 @@ package db
 import (
 	"embed"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -34,7 +35,7 @@ var Grants = []GrantSpec{
 }
 
 // Run as the migration owner. New sensitive relations require explicit classification.
-func PrintGrants(role string) string {
+func PrintGrants(role string, extra ...GrantSpec) string {
 	var b strings.Builder
 	who := pgx.Identifier{role}.Sanitize()
 	b.WriteString("ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;\n")
@@ -46,7 +47,14 @@ func PrintGrants(role string) string {
 		}
 	}
 	fmt.Fprintf(&b, "ALTER DEFAULT PRIVILEGES IN SCHEMA core GRANT SELECT ON TABLES TO %s;\n", who)
-	for _, g := range Grants {
+	fmt.Fprintf(&b, "GRANT SELECT ON ALL TABLES IN SCHEMA core TO %s;\n", who)
+	for _, g := range slices.Concat(Grants, extra) {
+		if g.Kind == "TABLE" && strings.HasPrefix(g.Object, "core.") {
+			fmt.Fprintf(&b, "REVOKE ALL ON TABLE %s FROM %s;\n", g.Object, who)
+		}
+		if g.Rights == "" {
+			continue
+		}
 		fmt.Fprintf(&b, "GRANT %s ON %s %s TO %s;\n", g.Rights, g.Kind, g.Object, who)
 	}
 	return b.String()

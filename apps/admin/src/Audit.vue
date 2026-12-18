@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Button } from 'ant-design-vue'
-import { useScopedQuery } from '@stuhelper/vue-core'
+import { errorKey, useScopedQuery } from '@stuhelper/vue-core'
 const cursor = ref('')
 const { t, locale } = useI18n()
 const { data, error } = useScopedQuery(
@@ -14,7 +14,7 @@ const { data, error } = useScopedQuery(
 )
 </script>
 <template>
-  <p v-if="error">{{ t('error.internal') }}</p>
+  <p v-if="error">{{ t(errorKey(error)) }}</p>
   <p v-if="data && !data.items?.length">{{ t('audit.empty') }}</p>
   <article v-for="item in data?.items" :key="item.id">
     <h2>{{ item.target_id }}</h2>

@@ -4,5 +4,7 @@
   "error.csrf": "確認に失敗しました。再読み込みしてください",
   "error.invalid": "入力内容を確認してください",
   "error.conflict": "データが更新されました。再読み込みしてください",
-  "error.internal": "サービスを利用できません"
+  "error.internal": "サービスを利用できません",
+  "error.guard_challenge": "セキュリティ確認を完了してください",
+  "error.rate_limited": "リクエストが多すぎます。しばらくしてから再試行してください。"
 }

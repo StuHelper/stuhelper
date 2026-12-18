@@ -2,11 +2,11 @@ package app
 
 import (
 	"context"
+	"errors"
 	"net/http"
-	"strings"
-	"time"
 
 	"github.com/StuHelper/stuhelper/backend/internal/domains/admin"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/auth"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/system"
 	"github.com/danielgtaylor/huma/v2"
 )
@@ -29,6 +29,7 @@ func (a *API) cookies(token, csrf string) *cookies {
 	if token == "" {
 		age = -1
 	}
+	secure, _ := a.cfg.origins()
 	out := &cookies{}
 	for _, name := range []string{"stuhelper_session", "stuhelper_csrf"} {
 		session := name == "stuhelper_session"
@@ -36,7 +37,7 @@ func (a *API) cookies(token, csrf string) *cookies {
 		if !session {
 			value = csrf
 		}
-		out.SetCookie = append(out.SetCookie, http.Cookie{Name: name, Value: value, Path: "/", MaxAge: age, SameSite: http.SameSiteLaxMode, HttpOnly: session, Secure: !strings.Contains(a.cfg.Origins, "http://")})
+		out.SetCookie = append(out.SetCookie, http.Cookie{Name: name, Value: value, Path: "/", MaxAge: age, SameSite: http.SameSiteLaxMode, HttpOnly: session, Secure: secure})
 	}
 	return out
 }
@@ -46,14 +47,17 @@ func op(method, path, id string) huma.Operation {
 }
 
 func (a *API) authRoutes() {
-	Register(a, op("POST", "/api/v1/auth/login", "login"), RoutePolicy{Public, CacheNoStore, Protected, Exempt}, func(ctx context.Context, in *credentials) (*cookies, error) {
+	Register(a, op("POST", "/api/v1/auth/login", "login"), RoutePolicy{Auth: Public, Cache: CacheNoStore, Guard: Protected, Consent: Exempt}, func(ctx context.Context, in *credentials) (*cookies, error) {
 		token, csrf, err := a.auth.Login(ctx, in.Body.Username, in.Body.Password)
+		if err != nil && !errors.Is(err, auth.ErrInvalidCredentials) {
+			return nil, serverError(503, "login", err)
+		}
 		if err != nil {
 			return nil, NewError(401, "unauthorized", "Invalid credentials")
 		}
 		return a.cookies(token, csrf), nil
 	})
-	member := RoutePolicy{Member, CacheNoStore, None, Exempt}
+	member := RoutePolicy{Auth: Member, Cache: CacheNoStore, Guard: None, Consent: Exempt}
 	Register(a, op("GET", "/api/v1/auth/session", "session"), member, func(ctx context.Context, _ *struct{}) (*output[Principal], error) {
 		return &output[Principal]{Current(ctx)}, nil
 	})
@@ -66,15 +70,15 @@ func (a *API) authRoutes() {
 }
 
 func (a *API) systemRoutes(s system.Service) {
-	probe := RoutePolicy{Public, CacheNoStore, None, Exempt}
+	probe := RoutePolicy{Auth: Public, Cache: CacheNoStore, Guard: None, Consent: Exempt}
 	Register(a, op("GET", "/healthz", "health"), probe, func(context.Context, *struct{}) (*struct{}, error) { return &struct{}{}, nil })
 	Register(a, op("GET", "/readyz", "ready"), probe, func(ctx context.Context, _ *struct{}) (*struct{}, error) {
-		if s.Ready(ctx) != nil {
-			return nil, NewError(503, "internal", "Database unavailable")
+		if err := s.Ready(ctx); err != nil {
+			return nil, serverError(503, "readiness", err)
 		}
 		return &struct{}{}, nil
 	})
-	Register(a, op("GET", "/api/v1/system/capabilities", "capabilities"), RoutePolicy{Public, CachePublicETag, None, Exempt}, func(context.Context, *struct{}) (*output[system.Capabilities], error) {
+	Register(a, op("GET", "/api/v1/system/capabilities", "capabilities"), RoutePolicy{Auth: Public, Cache: CachePublicETag, Guard: None, Consent: Exempt}, func(context.Context, *struct{}) (*output[system.Capabilities], error) {
 		return &output[system.Capabilities]{s.Capabilities()}, nil
 	})
 }
@@ -94,8 +98,8 @@ type auditInput struct {
 }
 
 func (a *API) adminRoutes(s admin.Service) {
-	read := RoutePolicy{Admin, CachePrivateETag, None, Exempt}
-	adminOnly := RoutePolicy{Admin, CacheNoStore, None, Exempt}
+	read := RoutePolicy{Auth: Admin, Cache: CachePrivateETag, Guard: None, Consent: Exempt}
+	adminOnly := RoutePolicy{Auth: Admin, Cache: CacheNoStore, Guard: None, Consent: Exempt}
 	Register(a, op("GET", "/api/v1/admin/policies", "policies"), read, func(ctx context.Context, in *policiesInput) (*output[[]Policy], error) {
 		items, err := a.store.Snapshot(ctx, in.School)
 		return &output[[]Policy]{items}, err
@@ -106,12 +110,13 @@ func (a *API) adminRoutes(s admin.Service) {
 	})
 	Register(a, op("GET", "/api/v1/admin/audit-logs", "auditLogs"), adminOnly, func(ctx context.Context, in *auditInput) (*output[admin.Page], error) {
 		codec := Codec[admin.Position]{[]byte(a.cfg.CursorKey), "audit:" + Current(ctx).ID, 512}
-		pos := admin.Position{Time: time.Now().Add(time.Minute), ID: "00000000-0000-0000-0000-000000000000"}
-		var err error
+		var pos *admin.Position
 		if in.Cursor != "" {
-			if pos, err = codec.Decode(in.Cursor); err != nil {
+			decoded, err := codec.Decode(in.Cursor)
+			if err != nil {
 				return nil, err
 			}
+			pos = &decoded
 		}
 		page, next, err := s.Audit(ctx, pos)
 		if err != nil {

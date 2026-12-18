@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/StuHelper/stuhelper/backend/internal/domains/admin"
-
 	"github.com/StuHelper/stuhelper/backend/pkg/testpg"
 	"github.com/danielgtaylor/huma/v2"
 )
@@ -26,7 +25,7 @@ func TestRouteFitness(t *testing.T) {
 	if a.VerifyRoutes() == nil {
 		t.Fatal("raw Huma registration passed")
 	}
-	for _, p := range []RoutePolicy{{0, CacheNoStore, None, Exempt}, {Public, 0, None, Exempt}, {Public, CacheNoStore, 0, Exempt}, {Public, CacheNoStore, None, 0}, {Public, CachePrivateETag, None, Exempt}} {
+	for _, p := range []RoutePolicy{{Auth: 0, Cache: CacheNoStore, Guard: None, Consent: Exempt}, {Auth: Public, Cache: 0, Guard: None, Consent: Exempt}, {Auth: Public, Cache: CacheNoStore, Guard: 0, Consent: Exempt}, {Auth: Public, Cache: CacheNoStore, Guard: None, Consent: 0}, {Auth: Public, Cache: CachePrivateETag, Guard: None, Consent: Exempt}} {
 		b := newAPI(Config{})
 		Register(b, op("GET", "/api/incomplete", "bad"), p, fn)
 		if b.VerifyRoutes() == nil {
@@ -113,7 +112,12 @@ func TestAdmin(t *testing.T) {
 	}
 	const path = "admin/policies"
 	req("GET", path, "", "", "", "", 401)
-	login := req("POST", "auth/login", `{"username":"admin","password":"demo-admin"}`, "", "", "", 204)
+	const credentialsJSON = `{"username":"admin","password":"demo-admin"}`
+	for _, bad := range []string{"", "https://other"} {
+		req("POST", "auth/login", credentialsJSON, bad, "", "", 403)
+	}
+	req("POST", "auth/login", strings.Replace(credentialsJSON, "demo-admin", "wrong", 1), c.Origins, "", "", 401)
+	login := req("POST", "auth/login", credentialsJSON, c.Origins, "", "", 204)
 	cookies = login.Result().Cookies()
 	if len(cookies) != 2 {
 		t.Fatal("cookies")
@@ -167,7 +171,13 @@ func TestAdmin(t *testing.T) {
 		}
 		return result
 	}
+	if _, err = owner.Exec(ctx, `UPDATE platform.audit_logs SET created_at=now()+interval '1 day' WHERE reason='page' AND after_value='20'::jsonb`); err != nil {
+		t.Fatal(err)
+	}
 	first := page("")
+	if len(first.Items) == 0 || first.Items[0].After != float64(20) {
+		t.Fatal("newest entry lost to clock skew")
+	}
 	if len(first.Items) != 20 || first.Cursor == "" {
 		t.Fatal("first page")
 	}
@@ -176,4 +186,13 @@ func TestAdmin(t *testing.T) {
 		t.Fatal("last page")
 	}
 	req("GET", "admin/audit-logs?cursor=fake", "", "", "", "", 422)
+
+	pool.Close()
+	for _, w := range []*httptest.ResponseRecorder{
+		req("GET", path, "", "", "", "", 503), req("POST", "auth/login", credentialsJSON, c.Origins, "", "", 503),
+	} {
+		if !strings.Contains(w.Body.String(), `"code":"internal"`) || strings.Contains(w.Body.String(), "closed") {
+			t.Fatal(w.Body.String())
+		}
+	}
 }

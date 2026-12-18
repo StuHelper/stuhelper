@@ -1,32 +1,16 @@
 <script setup lang="ts">
-import { computed, watchEffect } from 'vue'
+import { watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute } from 'vue-router'
 import { Button, ConfigProvider } from 'ant-design-vue'
 import zh from 'ant-design-vue/es/locale/zh_CN'
 import en from 'ant-design-vue/es/locale/en_US'
-import {
-  useSession,
-  useRuntime,
-  useCapabilities,
-  LanguagePicker,
-  AccountForm,
-  deriveMenus,
-  routeAllowed,
-} from '@stuhelper/vue-core'
+import { useSession, useNavigation, LanguagePicker, AccountForm } from '@stuhelper/vue-core'
 import logo from '../../../assets/logo/hxb.svg'
 const { t, locale } = useI18n()
 const { principal, login, logout, loading } = useSession()
-const { routes } = useRuntime()
-const route = useRoute()
-const { data } = useCapabilities()
-const caps = computed(() => data.value?.enabled ?? [])
-const menus = computed(() => deriveMenus(routes, principal.value, caps.value))
-const current = computed(() =>
-  routes.find((r) => r.path === route.path && routeAllowed(r.meta, principal.value, caps.value)),
-)
+const { menus, current, data } = useNavigation()
 watchEffect(() => {
-  document.title = 'StuHelper · ' + t(current.value?.meta.title ?? 'common.admin')
+  document.title = 'StuHelper · ' + t(current.value?.title ?? 'common.admin')
 })
 </script>
 <template>
@@ -43,7 +27,7 @@ watchEffect(() => {
         }}</RouterLink>
       </nav>
       <section v-if="current">
-        <h1>{{ t(current.meta.title) }}</h1>
+        <h1>{{ t(current.title) }}</h1>
         <RouterView />
       </section>
       <p v-else-if="data">{{ t('error.forbidden') }}</p>
@@ -52,7 +36,7 @@ watchEffect(() => {
       <h1>{{ t('auth.login') }}</h1>
       <AccountForm
         :busy="login.isPending.value"
-        :failed="login.isError.value"
+        :error="login.error.value"
         @login="login.mutate($event)"
       />
     </article>

@@ -11,7 +11,7 @@ Exact dependency graphs and versions are recorded in go.mod, go.sum and pnpm-loc
 | PostgreSQL | PostgreSQL License |
 | Vue, Vue Router, Vue I18n, Reka UI, Ant Design Vue, Tailwind CSS | MIT |
 | TanStack Query, openapi-fetch, openapi-typescript | MIT |
-| pnpm, Vite, Vitest, ESLint, Prettier, sqlc, actionlint | MIT |
+| pnpm, Vite, Vitest, jsdom, ESLint, Prettier, sqlc, actionlint | MIT |
 | TypeScript, Playwright | Apache-2.0 |
 
 Preserve copyright notices and license texts when redistributing dependencies.

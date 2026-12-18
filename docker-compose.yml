@@ -12,15 +12,16 @@ services:
     volumes:
       - data:/var/lib/postgresql
   migrate:
-    build: &api
+    build:
       context: .
-      target: backend
+      target: migrate
     depends_on:
       postgres:
         condition: service_healthy
     environment:
       DATABASE_URL: postgres://postgres:local-owner@postgres/stuhelper?sslmode=disable
       STUHELPER_DEV_SEED: "1"
+      STUHELPER_ORIGINS: &origins http://localhost:5173,http://localhost:5174,http://127.0.0.1:5173,http://127.0.0.1:5174
     entrypoint: ["/bin/sh", "-ec"]
     command:
       - |
@@ -31,14 +32,16 @@ services:
         SQL
         server print-grants | psql "$$DATABASE_URL" -v ON_ERROR_STOP=1 -1
   backend:
-    build: *api
+    build:
+      context: .
+      target: backend
     depends_on:
       migrate:
         condition: service_completed_successfully
     environment:
       DATABASE_URL: postgres://stuhelper_runtime:local-app@postgres/stuhelper?sslmode=disable
       STUHELPER_CURSOR_KEY: dev-only-local-cursor-signing-key
-      STUHELPER_ORIGINS: http://localhost:5173,http://localhost:5174,http://127.0.0.1:5173,http://127.0.0.1:5174
+      STUHELPER_ORIGINS: *origins
     ports: ["127.0.0.1:8080:8080"]
   web:
     build: &ui

@@ -83,6 +83,7 @@ export class HttpClient {
     private csrf: () => string,
     private guard = new GuardChallengeCoordinator(),
     private transport: (r: Request) => Promise<Response> = (r) => fetch(r),
+    private onAuthError?: (status: 401 | 403) => void,
   ) {}
   clear() {
     this.epoch++
@@ -108,20 +109,24 @@ export class HttpClient {
         if (scope.school) headers.set('X-School-ID', scope.school)
         if (!read) headers.set('X-CSRF-Token', this.csrf())
         if (entry) headers.set('If-None-Match', entry.tag)
+        const checkEpoch = (expected = epoch) => {
+          if (expected !== this.epoch) throw new DOMException('Session changed', 'AbortError')
+        }
         const send = () => {
-          if (epoch !== this.epoch) throw new DOMException('Session changed', 'AbortError')
+          checkEpoch()
           return this.transport(
             new Request(request.clone(), { cache: 'no-store', signal: ctx?.signal }),
           )
         }
         let response = await send()
+        checkEpoch()
         if (
           response.status === 403 &&
           response.headers.has('X-Guard-Challenge') &&
           (await this.guard.resolve(response.clone()))
         )
           response = await send()
-        if (epoch !== this.epoch) throw new DOMException('Session changed', 'AbortError')
+        checkEpoch()
         const sensitive = /\bno-store\b/i.test(response.headers.get('Cache-Control') ?? '')
         if (sensitive) {
           this.cache.delete(key)
@@ -131,14 +136,20 @@ export class HttpClient {
           return new Response(entry.body, { headers: { 'Content-Type': 'application/json' } })
         if (!response.ok) {
           if (response.status === 429) this.rate.record(response.headers.get('Retry-After'))
-          if ([401, 403].includes(response.status)) this.cache.clear()
+          if (response.status === 401 || response.status === 403) {
+            this.clear()
+            this.onAuthError?.(response.status)
+          }
+          const errorEpoch = this.epoch
           const problem = await response.json().catch(() => null)
+          checkEpoch(errorEpoch)
           throw new HttpError(response.status, problem?.code ?? 'internal')
         }
         const tag = response.headers.get('ETag')
         if (read && tag && !sensitive) {
           const body = await response.clone().text()
-          if (epoch === this.epoch) this.cache.set(key, tag, body)
+          checkEpoch()
+          this.cache.set(key, tag, body)
         }
         return response
       },

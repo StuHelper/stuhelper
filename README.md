@@ -29,7 +29,7 @@ make test-e2e
 测试自动创建并回收数据库与运行角色。真实 E2E 使用本机 4310 至 4312 端口。
 在 `bin/server` 中使用 migrate、print-grants、validate-config、serve、export-openapi 和 export-i18n-keys。
 独立运行时设置 DATABASE_URL、STUHELPER_RUNTIME_ROLE、STUHELPER_CURSOR_KEY 和 STUHELPER_ORIGINS。
-迁移使用所有者连接，服务使用被授权的运行角色。只有迁移时显式设置 STUHELPER_DEV_SEED=1 才创建演示账号。
+迁移使用所有者连接，服务使用被授权的运行角色。演示账号仅供隔离开发库使用。迁移时必须同时设置本地 STUHELPER_ORIGINS 和 STUHELPER_DEV_SEED=1，serve 禁止启用开发种子。
 
 ## 目录
 

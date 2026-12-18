@@ -4,18 +4,23 @@ import {
   inject,
   ref,
   shallowRef,
-  watch,
   watchEffect,
   type Component,
   type InjectionKey,
 } from 'vue'
 import { QueryClient, VueQueryPlugin, useMutation, useQuery } from '@tanstack/vue-query'
 import { createI18n } from 'vue-i18n'
-import { createRouter, createWebHistory } from 'vue-router'
+import {
+  createRouter,
+  createWebHistory,
+  useRoute,
+  type RouteLocationNormalizedLoaded,
+} from 'vue-router'
 import { direction, type Bundles } from '@stuhelper/i18n'
 import {
   createScopedQueryClient,
   HttpClient,
+  HttpError,
   GuardChallengeCoordinator,
   Mutation,
   type ClientExtension,
@@ -37,9 +42,33 @@ export function routeAllowed(meta: RouteMeta, user?: User, capabilities: string[
 export function deriveMenus(routes: ClientRoute[], user?: User, caps?: string[]) {
   return routes.filter((r) => r.meta.menu && routeAllowed(r.meta, user, caps))
 }
+export function errorKey(error: unknown) {
+  return error instanceof HttpError ? 'error.' + error.code : 'error.internal'
+}
+export function matchedRoute(
+  route: Pick<RouteLocationNormalizedLoaded, 'matched' | 'meta'>,
+  user?: User,
+  caps?: string[],
+) {
+  if (
+    !route.matched.length ||
+    !route.matched.every((m) => routeAllowed(m.meta as RouteMeta, user, caps))
+  )
+    return
+  return route.meta as RouteMeta
+}
+export function useNavigation() {
+  const { routes, principal } = useRuntime()
+  const route = useRoute()
+  const { data } = useCapabilities()
+  const capabilities = computed(() => data.value?.enabled ?? [])
+  const menus = computed(() => deriveMenus(routes, principal.value, capabilities.value))
+  const current = computed(() => matchedRoute(route, principal.value, capabilities.value))
+  return { menus, current, data }
+}
 export function createStuHelperRouter(routes: ClientRoute[]) {
   return createRouter({
-    history: createWebHistory(),
+    history: createWebHistory(import.meta.env.BASE_URL),
     routes: routes.map((r) => ({ ...r, meta: { ...r.meta } })),
   })
 }
@@ -48,7 +77,22 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
   const school = ref('')
   const locale = ref(localStorage.getItem('locale') ?? 'zh-CN')
   if (!Object.hasOwn(messages, locale.value)) locale.value = 'zh-CN'
-  const client = createScopedQueryClient((config) => new QueryClient(config))
+  const sessionEpoch = ref(0)
+  const sessionEnabled = ref(true)
+  function clearSession(refresh: boolean) {
+    principal.value = undefined
+    http.clear()
+    client.clear()
+    sessionEnabled.value = refresh
+    sessionEpoch.value++
+  }
+  const client = createScopedQueryClient(
+    (config) => new QueryClient(config),
+    (status) => {
+      // A terminal session failure must not start another anonymous probe.
+      clearSession(status === 403 && !!principal.value)
+    },
+  )
   const csrf = () =>
     document.cookie
       .split('; ')
@@ -67,6 +111,9 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
     locale,
     school,
     principal,
+    sessionEpoch,
+    sessionEnabled,
+    clearSession,
     client,
     extensions,
     routes,
@@ -125,9 +172,9 @@ export function useScopedQuery<T>(
   fetcher: (api: ReturnType<HttpClient['forQuery']>) => Promise<T>,
   args: () => unknown = () => null,
 ) {
-  const { http, scope } = useRuntime()
+  const { http, scope, sessionEpoch } = useRuntime()
   return useQuery({
-    queryKey: computed(() => [name, scope(), args()]),
+    queryKey: computed(() => [name, sessionEpoch.value, scope(), args()]),
     queryFn: (ctx) => fetcher(http.forQuery(ctx)),
   })
 }
@@ -146,37 +193,31 @@ export function useCapabilities() {
   )
 }
 export function useSession() {
-  const { principal, http, client } = useRuntime()
-  const epoch = ref(0)
+  const { principal, http, sessionEpoch, sessionEnabled, clearSession } = useRuntime()
   const session = useQuery({
-    queryKey: computed(() => ['session', epoch.value]),
-    queryFn: async (ctx) => (await http.api(ctx).GET('/api/v1/auth/session')).data!,
-  })
-  watch(
-    session.data,
-    (user) => {
-      principal.value = user
+    queryKey: computed(() => ['session', sessionEpoch.value] as const),
+    enabled: sessionEnabled,
+
+    queryFn: async (ctx) => {
+      const user = (await http.forQuery(ctx)().GET('/api/v1/auth/session')).data!
+      if (ctx.queryKey[1] === sessionEpoch.value && !ctx.signal.aborted) principal.value = user
+      return user
     },
-    { immediate: true },
-  )
-  function clear() {
-    principal.value = undefined
-    http.clear()
-    client.clear()
-    epoch.value++
-  }
+  })
   const login = useScopedMutation<components['schemas']['CredentialsBody']>(async (h, body) => {
     await h.api().POST('/api/v1/auth/login', { body })
-    clear()
+    clearSession(true)
   })
   const logout = useScopedMutation<void>(async (h) => {
-    try {
-      await h.api().POST('/api/v1/auth/logout')
-    } finally {
-      clear()
-    }
+    await h.api().POST('/api/v1/auth/logout')
+    clearSession(false)
   })
-  return { principal, login, logout, loading: session.isPending }
+  return {
+    principal,
+    login,
+    logout,
+    loading: computed(() => sessionEnabled.value && session.isPending.value),
+  }
 }
 export { default as AccountForm } from './AccountForm.vue'
 export { default as LanguagePicker } from './LanguagePicker.vue'

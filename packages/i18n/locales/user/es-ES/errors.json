@@ -4,5 +4,7 @@
   "error.csrf": "Error de verificación. Recarga la página.",
   "error.invalid": "Revisa los datos",
   "error.conflict": "Los datos han cambiado. Recarga la página.",
-  "error.internal": "Servicio no disponible"
+  "error.internal": "Servicio no disponible",
+  "error.guard_challenge": "Completa la verificación de seguridad",
+  "error.rate_limited": "Demasiadas solicitudes. Inténtalo más tarde."
 }

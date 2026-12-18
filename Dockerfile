@@ -5,11 +5,17 @@ RUN go mod download
 COPY backend backend
 RUN CGO_ENABLED=0 go build -o /server ./backend/cmd/server
 
-FROM postgres:18-alpine AS backend
+FROM alpine:3.23 AS backend
+RUN apk add --no-cache ca-certificates && adduser -D -H -u 10001 stuhelper
 COPY --from=compiler /server /usr/local/bin/server
-USER postgres
+USER 10001:10001
 ENTRYPOINT ["server"]
 CMD ["serve"]
+
+FROM backend AS migrate
+USER root
+RUN apk add --no-cache postgresql18-client
+USER 10001:10001
 
 FROM node:24-alpine AS ui
 RUN npm install -g pnpm@12.6.0

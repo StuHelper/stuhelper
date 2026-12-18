@@ -2,10 +2,16 @@ package app
 
 import (
 	"context"
+	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
 )
 
 type AuthMode uint8
@@ -39,10 +45,11 @@ const (
 )
 
 type RoutePolicy struct {
-	Auth    AuthMode
-	Cache   CacheMode
-	Guard   GuardClass
-	Consent ConsentMode
+	Auth                AuthMode
+	Cache               CacheMode
+	Guard               GuardClass
+	Consent             ConsentMode
+	RequireVerification bool
 }
 
 type Principal struct {
@@ -56,13 +63,47 @@ type Extension interface {
 	Register(*API)
 }
 
+// Optional contributions are collected from the same extensions for every CLI command.
+type PolicyRegistrar interface{ RegisterPolicies(*Registry) }
+type MigrationProvider interface {
+	// Migrations returns a stable, distinct history table and a directory of Goose SQL files.
+	Migrations() (historyTable string, source fs.FS)
+}
+type GrantProvider interface{ Grants() []GrantSpec }
+type WorkerRegistrar interface {
+	RegisterWorkers(*river.Workers, *pgxpool.Pool) error
+}
+
+// Pool and River are nil during offline OpenAPI export.
+func (a *API) Pool() *pgxpool.Pool          { return a.store.pool }
+func (a *API) Store() *Store                { return a.store }
+func (a *API) River() *river.Client[pgx.Tx] { return a.river }
+func (a *API) Config() Config               { return a.cfg }
+
 // AuthProvider authenticates external identities, e.g. verified OIDC sessions.
 type AuthProvider interface {
 	Authenticate(*http.Request) (Principal, string, error)
 }
 
+type GuardInput struct {
+	Request   *http.Request
+	Principal Principal
+	Class     GuardClass
+}
+
 type GuardHook interface {
-	Check(context.Context, Principal, GuardClass) error
+	Check(context.Context, GuardInput) *Problem
+}
+
+type ConsentHook interface {
+	CheckConsent(context.Context, Principal) error
+}
+
+// Required consent fails closed until a consent source has been installed.
+type noConsent struct{}
+
+func (noConsent) CheckConsent(context.Context, Principal) error {
+	return errors.New("no consent recorded")
 }
 
 type VerificationHook interface {
@@ -83,7 +124,7 @@ type StorageDriver interface {
 
 type NoopGuard struct{}
 
-func (NoopGuard) Check(context.Context, Principal, GuardClass) error { return nil }
+func (NoopGuard) Check(context.Context, GuardInput) *Problem { return nil }
 
 type FreeEntitlement struct{}
 

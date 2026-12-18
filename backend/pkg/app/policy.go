@@ -20,7 +20,7 @@ type Descriptor struct {
 
 type Definition interface {
 	Describe() Descriptor
-	validate([]byte) error
+	decode([]byte) (any, error)
 }
 
 type Spec[T any] struct {
@@ -37,12 +37,12 @@ func (s Spec[T]) Describe() Descriptor {
 	return d
 }
 
-func (s Spec[T]) validate(b []byte) error {
+func (s Spec[T]) decode(b []byte) (any, error) {
 	var v *T
 	if json.Unmarshal(b, &v) != nil || v == nil || !s.check(*v) {
-		return invalid()
+		return nil, invalid()
 	}
-	return nil
+	return *v, nil
 }
 
 func spec[T any](key, kind string, school bool, def T, check func(T) bool) Spec[T] {
@@ -113,4 +113,16 @@ func (r *Registry) all() []Definition {
 	}
 	sort.Slice(defs, func(i, j int) bool { return defs[i].Describe().Key < defs[j].Describe().Key })
 	return defs
+}
+
+// PolicyValue returns false for a missing key or a mismatched definition.
+func PolicyValue[T any](snapshot []Policy, spec Spec[T]) (T, bool) {
+	for _, p := range snapshot {
+		if p.Key == spec.d.Key {
+			v, ok := p.Effective.(T)
+			return v, ok
+		}
+	}
+	var zero T
+	return zero, false
 }

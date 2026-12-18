@@ -11,48 +11,71 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const audit = `-- name: Audit :many
-SELECT id::text AS event_id, actor_id::text AS actor, action, target_id, reason,
-       before_value, after_value, created_at
-FROM platform.audit_logs
+const auditAfter = `-- name: AuditAfter :many
+SELECT id, actor_id, action, target_type, target_id, before_value, after_value, reason, created_at FROM platform.audit_logs
 WHERE (created_at,id) < ($2::timestamptz,$3::uuid)
 ORDER BY created_at DESC, id DESC LIMIT $1
 `
 
-type AuditParams struct {
+type AuditAfterParams struct {
 	Limit  int32              `json:"limit"`
 	Until  pgtype.Timestamptz `json:"until"`
 	LastID pgtype.UUID        `json:"last_id"`
 }
 
-type AuditRow struct {
-	EventID     string             `json:"event_id"`
-	Actor       string             `json:"actor"`
-	Action      string             `json:"action"`
-	TargetID    string             `json:"target_id"`
-	Reason      string             `json:"reason"`
-	BeforeValue []byte             `json:"before_value"`
-	AfterValue  []byte             `json:"after_value"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-}
-
-func (q *Queries) Audit(ctx context.Context, arg AuditParams) ([]AuditRow, error) {
-	rows, err := q.db.Query(ctx, audit, arg.Limit, arg.Until, arg.LastID)
+func (q *Queries) AuditAfter(ctx context.Context, arg AuditAfterParams) ([]PlatformAuditLog, error) {
+	rows, err := q.db.Query(ctx, auditAfter, arg.Limit, arg.Until, arg.LastID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []AuditRow
+	var items []PlatformAuditLog
 	for rows.Next() {
-		var i AuditRow
+		var i PlatformAuditLog
 		if err := rows.Scan(
-			&i.EventID,
-			&i.Actor,
+			&i.ID,
+			&i.ActorID,
 			&i.Action,
+			&i.TargetType,
 			&i.TargetID,
-			&i.Reason,
 			&i.BeforeValue,
 			&i.AfterValue,
+			&i.Reason,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const auditFirst = `-- name: AuditFirst :many
+SELECT id, actor_id, action, target_type, target_id, before_value, after_value, reason, created_at FROM platform.audit_logs
+ORDER BY created_at DESC, id DESC LIMIT $1
+`
+
+func (q *Queries) AuditFirst(ctx context.Context, limit int32) ([]PlatformAuditLog, error) {
+	rows, err := q.db.Query(ctx, auditFirst, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PlatformAuditLog
+	for rows.Next() {
+		var i PlatformAuditLog
+		if err := rows.Scan(
+			&i.ID,
+			&i.ActorID,
+			&i.Action,
+			&i.TargetType,
+			&i.TargetID,
+			&i.BeforeValue,
+			&i.AfterValue,
+			&i.Reason,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err

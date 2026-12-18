@@ -4,5 +4,7 @@
   "error.csrf": "Request verification failed. Refresh the page.",
   "error.invalid": "Check your input",
   "error.conflict": "Data changed. Refresh and try again.",
-  "error.internal": "Service unavailable"
+  "error.internal": "Service unavailable",
+  "error.guard_challenge": "Complete the security check",
+  "error.rate_limited": "Too many requests. Try again later."
 }

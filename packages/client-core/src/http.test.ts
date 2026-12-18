@@ -63,12 +63,10 @@ it('waits through a pending challenge then replays the frozen mutation', async (
       : Response.json({ revision: 1 })
   }, new GuardChallengeCoordinator(handler))
   const m = new Mutation((key) =>
-    http
-      .api()
-      .PUT('/api/v1/admin/policies/{key}', {
-        params: { path: { key: 'k' }, header: { 'Idempotency-Key': key } },
-        body: { expected_revision: 0, reason: 'x', value: true },
-      }),
+    http.api().PUT('/api/v1/admin/policies/{key}', {
+      params: { path: { key: 'k' }, header: { 'Idempotency-Key': key } },
+      body: { expected_revision: 0, reason: 'x', value: true },
+    }),
   )
   await m.replay()
   expect(handler).toHaveBeenCalledTimes(2)
@@ -106,4 +104,54 @@ it('partitions ETags by principal, school and locale', async () => {
     await http.api().GET(path)
   }
   expect(tags).toEqual([null, '"a"', null, null, null])
+})
+it.each([401, 403] as const)('evicts every query on query and mutation %s', async (status) => {
+  for (const source of ['query', 'mutation']) {
+    const notify = vi.fn()
+    const client = createScopedQueryClient(undefined, notify)
+    client.setQueryData(['session'], { role: 'admin' })
+    client.setQueryData(['audit'], ['restricted'])
+    const fail = async () => {
+      throw new HttpError(status, 'forbidden')
+    }
+    const request =
+      source === 'query'
+        ? client.fetchQuery({ queryKey: ['other'], queryFn: fail })
+        : client.getMutationCache().build(client, { mutationFn: fail }).execute(undefined)
+    await expect(request).rejects.toMatchObject({ status })
+    expect(client.getQueryCache().getAll()).toHaveLength(0)
+    expect(notify).toHaveBeenCalledWith(status)
+  }
+})
+it.each([401, 403] as const)('rejects late responses after terminal %s', async (status) => {
+  let finish!: (response: Response) => void
+  const delayed = new Promise<Response>((resolve) => {
+    finish = resolve
+  })
+  const notify = vi.fn()
+  const send = vi
+    .fn()
+    .mockReturnValueOnce(delayed)
+    .mockResolvedValueOnce(Response.json({ code: 'forbidden' }, { status }))
+  const http = new HttpClient(
+    () => ({ principal: 'admin', school: '', locale: 'en-US' }),
+    'http://localhost',
+    () => '',
+    undefined,
+    send,
+    notify,
+  )
+  const old = http.api().GET(path)
+  await expect(http.api().GET(path)).rejects.toMatchObject({ status })
+  finish(Response.json({ role: 'admin' }, { headers: { ETag: '"old"' } }))
+  await expect(old).rejects.toMatchObject({ name: 'AbortError' })
+  expect(notify).toHaveBeenCalledWith(status)
+  expect(
+    http.cache.get(
+      http.cache.key(
+        { principal: 'admin', school: '', locale: 'en-US' },
+        'http://localhost' + path,
+      ),
+    ),
+  ).toBeUndefined()
 })

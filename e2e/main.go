@@ -27,7 +27,7 @@ func run() error {
 	defer stop()
 	cmd := func(sub string) *exec.Cmd {
 		c := exec.Command("bin/server", sub)
-		c.Env = append(os.Environ(), "DATABASE_URL="+d.Owner, "STUHELPER_DEV_SEED=1", "STUHELPER_RUNTIME_ROLE="+d.Role)
+		c.Env = append(os.Environ(), "DATABASE_URL="+d.Owner, "STUHELPER_DEV_SEED=1", "STUHELPER_ORIGINS=http://127.0.0.1:4311,http://127.0.0.1:4312", "STUHELPER_RUNTIME_ROLE="+d.Role)
 		c.Stderr = os.Stderr
 		return c
 	}

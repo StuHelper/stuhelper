@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"testing"
 	"time"
 
@@ -47,6 +48,8 @@ func TestStore(t *testing.T) {
 	}
 	defer pool.Close()
 	reg := NewRegistry()
+	list := StringListSpec("test.categories", true, []string{}, "a", "b")
+	reg.Add(list)
 	reg.Freeze()
 	writer, reader := NewStore(pool, reg), NewStore(pool, reg)
 	reader.Resize(4)
@@ -113,4 +116,70 @@ func TestStore(t *testing.T) {
 		t.Fatal(count, err)
 	}
 	t.Log("PG18: rollback, 8 concurrent replays, notification and inheritance verified")
+
+	days := IntSpec("account.closure_cooling_days", false, 15, 1, 90)
+	for key, v := range map[string]any{days.d.Key: 30, list.d.Key: []string{"b"}} {
+		if _, e := writer.Update(ctx, actor, key, "typed-key", Change{Value: v, Reason: "round trip"}); e != nil {
+			t.Fatal(e)
+		}
+	}
+	values, e := writer.Snapshot(ctx, "", days, list)
+	if e != nil {
+		t.Fatal(e)
+	}
+	for i, want := range []any{30, []string{"b"}} {
+		for _, got := range []any{values[i].Effective, values[i].Configured} {
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("got %T %v, want %T %v", got, got, want, want)
+			}
+		}
+	}
+
+	if n, ok := PolicyValue(values, days); !ok || n != 30 {
+		t.Fatal(n, ok)
+	}
+	if items, ok := PolicyValue(values, list); !ok || !reflect.DeepEqual(items, []string{"b"}) {
+		t.Fatal(items, ok)
+	}
+	if _, err = writer.Update(ctx, actor, key, "white-key", Change{Value: "pending", Expected: 1, Reason: "  \t "}); err == nil {
+		t.Fatal("blank reason accepted")
+	}
+	if _, err = owner.Exec(ctx, "INSERT INTO platform.policies(scope_school,key,value,revision,updated_by) VALUES('east',$1,'89',2,$2)", days.d.Key, actor); err != nil {
+		t.Fatal(err)
+	}
+	scoped, err := writer.Snapshot(ctx, "east", days)
+	if err != nil || scoped[0].Effective != 30 || scoped[0].Revision != 1 {
+		t.Fatal(scoped, err)
+	}
+
+	// Hold PostgreSQL's table lock until a cache miss is waiting on real I/O.
+	tx, err := owner.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err = tx.Exec(ctx, "LOCK TABLE platform.policies IN ACCESS EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	writer.invalidate(true)
+	result := make(chan error, 1)
+	go func() { _, e := writer.Snapshot(ctx, "slow"); result <- e }()
+	eventually(t, func() bool {
+		var waiting bool
+		e := owner.QueryRow(ctx, "SELECT EXISTS(SELECT FROM pg_locks WHERE relation='platform.policies'::regclass AND NOT granted)").Scan(&waiting)
+		return e == nil && waiting
+	})
+	cleared := make(chan struct{})
+	go func() { writer.invalidate(true); close(cleared) }()
+	select {
+	case <-cleared:
+	case <-time.After(time.Second):
+		t.Fatal("invalidation blocked by SQL")
+	}
+	if err = tx.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err = <-result; err != nil || writer.cache.Len() != 0 {
+		t.Fatal("stale refill", err)
+	}
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,17 +17,20 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/riverqueue/river"
 )
 
 type API struct {
-	huma     huma.API
-	adapter  *policyAdapter
-	cfg      Config
-	auth     auth.Service
-	store    *Store
-	guard    GuardHook
-	provider AuthProvider
-	consent  VerificationHook
+	river        *river.Client[pgx.Tx]
+	huma         huma.API
+	adapter      *policyAdapter
+	cfg          Config
+	auth         auth.Service
+	store        *Store
+	guard        GuardHook
+	provider     AuthProvider
+	consent      ConsentHook
+	verification VerificationHook
 }
 
 type policyAdapter struct {
@@ -37,7 +41,7 @@ type policyAdapter struct {
 }
 
 func newAPI(c Config) *API {
-	a := &API{cfg: c, guard: NoopGuard{}}
+	a := &API{cfg: c, guard: NoopGuard{}, consent: noConsent{}}
 	a.adapter = &policyAdapter{Adapter: humachi.NewAdapter(chi.NewRouter()), api: a, routes: map[*huma.Operation]RoutePolicy{}}
 	cfg := huma.DefaultConfig("StuHelper", "1.0.0")
 	cfg.DocsPath, cfg.OpenAPIPath, cfg.SchemasPath = "", "", ""
@@ -49,7 +53,16 @@ func newAPI(c Config) *API {
 func Register[I, O any](a *API, op huma.Operation, p RoutePolicy, fn func(context.Context, *I) (*O, error)) {
 	a.adapter.pending = &p
 	defer func() { a.adapter.pending = nil }()
-	huma.Register(a.huma, op, fn)
+	huma.Register(a.huma, op, func(ctx context.Context, input *I) (*O, error) {
+		out, err := fn(ctx, input)
+		if err != nil {
+			var status huma.StatusError
+			if !errors.As(err, &status) {
+				return nil, serverError(500, op.OperationID, err)
+			}
+		}
+		return out, err
+	})
 }
 
 func (d *policyAdapter) Handle(op *huma.Operation, next func(huma.Context)) {
@@ -70,10 +83,18 @@ func (p RoutePolicy) valid() bool {
 		(p.Cache != CachePrivateETag || p.Auth != Public) && (p.Cache != CachePublicETag || p.Auth == Public)
 }
 
+func cacheable(method string) bool { return method == http.MethodGet || method == http.MethodHead }
+
 func (a *API) VerifyRoutes() error {
 	seen := map[string]bool{}
 	for op, p := range a.adapter.routes {
 		k := op.Method + " " + op.Path
+		if !cacheable(op.Method) && p.Cache != CacheNoStore {
+			return fmt.Errorf("%s must be no-store", k)
+		}
+		if p.RequireVerification && a.verification == nil {
+			return fmt.Errorf("%s requires identity verification", k)
+		}
 		if seen[k] || !p.valid() || (p.Consent == Required && a.consent == nil) {
 			return fmt.Errorf("duplicate or unclassified route %s", k)
 		}
@@ -110,6 +131,13 @@ func cookie(r *http.Request, name string) string {
 
 func (a *API) authorize(r *http.Request, p RoutePolicy) (session, *Problem) {
 	var s session
+	unsafe := r.Method == "POST" || r.Method == "PUT" || r.Method == "PATCH" || r.Method == "DELETE"
+	if unsafe {
+		origins := r.Header.Values("Origin")
+		if len(origins) != 1 || origins[0] == "" || !slices.Contains(strings.Split(a.cfg.Origins, ","), origins[0]) {
+			return s, NewError(403, "csrf", "Origin rejected")
+		}
+	}
 	var csrf string
 	if p.Auth != Public {
 		s.token = cookie(r, "stuhelper_session")
@@ -120,6 +148,9 @@ func (a *API) authorize(r *http.Request, p RoutePolicy) (session, *Problem) {
 			s.Principal = Principal{u.Uid, u.DisplayName, u.Role}
 			csrf = u.CsrfToken
 		}
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return s, serverError(503, "session", err)
+		}
 		if err != nil || s.ID == "" {
 			return s, NewError(401, "unauthorized", "Sign in required")
 		}
@@ -127,21 +158,26 @@ func (a *API) authorize(r *http.Request, p RoutePolicy) (session, *Problem) {
 			return s, NewError(403, "forbidden", "Administrator required")
 		}
 	}
-	switch r.Method {
-	case "POST", "PUT", "PATCH", "DELETE":
-		if r.Method == "POST" && r.URL.Path == "/api/v1/auth/login" {
-			break
-		}
-		origin := r.Header.Get("Origin")
-		if origin == "" || !slices.Contains(strings.Split(a.cfg.Origins, ","), origin) || csrf == "" || cookie(r, "stuhelper_csrf") != csrf || r.Header.Get("X-CSRF-Token") != csrf {
+	if unsafe && p.Auth != Public {
+		token := []byte(csrf)
+		match := subtle.ConstantTimeCompare(token, []byte(cookie(r, "stuhelper_csrf"))) & subtle.ConstantTimeCompare(token, []byte(r.Header.Get("X-CSRF-Token")))
+		if csrf == "" || match != 1 {
 			return s, NewError(403, "csrf", "Request verification failed")
 		}
 	}
-	if p.Guard == Protected && a.guard.Check(r.Context(), s.Principal, p.Guard) != nil {
-		return s, NewError(403, "forbidden", "Guard rejected request")
+	if p.Guard == Protected {
+		if problem := a.guard.Check(r.Context(), GuardInput{Request: r, Principal: s.Principal, Class: p.Guard}); problem != nil {
+			if (problem.Status != 403 && problem.Status != 429) || !slices.Contains(RegisteredErrorCodes(), problem.Code) {
+				return s, serverError(500, "guard", problem)
+			}
+			return s, problem
+		}
 	}
-	if p.Consent == Required && (a.consent == nil || a.consent.Verify(r.Context(), s.Principal) != nil) {
+	if p.Consent == Required && (a.consent == nil || a.consent.CheckConsent(r.Context(), s.Principal) != nil) {
 		return s, NewError(403, "forbidden", "Consent required")
+	}
+	if p.RequireVerification && (a.verification == nil || a.verification.Verify(r.Context(), s.Principal) != nil) {
+		return s, NewError(403, "forbidden", "Verification required")
 	}
 	return s, nil
 }
@@ -158,12 +194,19 @@ func (b *response) WriteHeader(code int) { b.status = code }
 
 func (a *API) dispatch(w http.ResponseWriter, r *http.Request, op *huma.Operation, p RoutePolicy, next func(huma.Context)) {
 	w.Header().Set("Cache-Control", "no-store")
+	var s session
+	var problem *Problem
 	if !p.valid() {
-		w.WriteHeader(500)
-		return
+		problem = serverError(500, op.OperationID, nil)
+	} else {
+		s, problem = a.authorize(r, p)
 	}
-	s, problem := a.authorize(r, p)
 	if problem != nil {
+		for _, name := range []string{"X-Guard-Challenge", "Retry-After"} {
+			for _, value := range problem.Headers.Values(name) {
+				w.Header().Add(name, value)
+			}
+		}
 		w.Header().Set("Content-Type", "application/problem+json")
 		w.WriteHeader(problem.Status)
 		_ = json.NewEncoder(w).Encode(problem)
@@ -176,7 +219,7 @@ func (a *API) dispatch(w http.ResponseWriter, r *http.Request, op *huma.Operatio
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Del("ETag")
-	if b.status == 200 && p.Cache != CacheNoStore {
+	if cacheable(r.Method) && b.status == 200 && p.Cache != CacheNoStore {
 		hash := sha256.New()
 		if p.Cache == CachePrivateETag {
 			school := r.Header.Get("X-School-ID")

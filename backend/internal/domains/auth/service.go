@@ -14,6 +14,8 @@ import (
 	"golang.org/x/crypto/argon2"
 )
 
+var ErrInvalidCredentials = errors.New("invalid credentials")
+
 type Service struct{ Q *sqlc.Queries }
 
 func password(pass, salt string) string {
@@ -40,7 +42,7 @@ func (s Service) Login(ctx context.Context, user, pass string) (string, string, 
 	salt, want, _ := strings.Cut(row.PasswordHash, "$")
 	got := password(pass, salt)
 	if subtle.ConstantTimeCompare([]byte(got), []byte(want)) != 1 || err != nil {
-		return "", "", pgx.ErrNoRows
+		return "", "", ErrInvalidCredentials
 	}
 	token, csrf := rand.Text(), rand.Text()
 	return token, csrf, s.Q.Login(ctx, sqlc.LoginParams{UserID: row.ID, TokenHash: digest(token), CsrfToken: csrf})

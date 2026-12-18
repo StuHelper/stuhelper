@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { errorKey } from './index'
 import { useI18n } from 'vue-i18n'
-const props = defineProps<{ busy: boolean; failed: boolean }>()
+const props = defineProps<{ busy: boolean; error: unknown }>()
 const emit = defineEmits<{ login: [{ username: string; password: string }] }>()
 const { t } = useI18n()
 const username = ref(''),
@@ -27,7 +28,7 @@ function submit() {
         autocomplete="current-password"
         required
     /></label>
-    <p v-if="failed" role="alert">{{ t('error.unauthorized') }}</p>
+    <p v-if="error" role="alert">{{ t(errorKey(error)) }}</p>
     <button type="submit" :disabled="busy">{{ t('auth.login') }}</button>
   </form>
 </template>

@@ -2,6 +2,7 @@ package db_test
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -9,12 +10,13 @@ import (
 	"github.com/StuHelper/stuhelper/backend/pkg/app"
 	"github.com/StuHelper/stuhelper/backend/pkg/testpg"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestCatalog(t *testing.T) {
 	ctx := t.Context()
 	d := testpg.New(t)
-	cfg := app.Config{DatabaseURL: d.Owner, RuntimeRole: d.Role, DevSeed: true}
+	cfg := app.Config{DatabaseURL: d.Owner, RuntimeRole: d.Role, DevSeed: true, Origins: "http://localhost"}
 	if err := app.Migrate(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -41,9 +43,9 @@ func TestCatalog(t *testing.T) {
  SELECT DISTINCT n.nspname||'.'||coalesce(parent.relname,c.relname),coalesce(parent.oid,c.oid),c.relkind::text
  FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
  LEFT JOIN pg_index i ON i.indexrelid=c.oid LEFT JOIN pg_class parent ON parent.oid=i.indrelid
- WHERE n.nspname=ANY($1)
+ WHERE n.nspname=ANY($1) AND c.relkind IN ('r','p','v','m','f','i','I','S')
  UNION ALL
- SELECT n.nspname||'.'||p.proname||'('||replace(oidvectortypes(p.proargtypes),', ',',')||')',p.oid,'f'
+ SELECT n.nspname||'.'||p.proname||'('||replace(oidvectortypes(p.proargtypes),', ',',')||')',p.oid,'function'
  FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname=ANY($1)`, db.Schemas)
 	if err != nil {
 		t.Fatal(err)
@@ -70,7 +72,7 @@ func TestCatalog(t *testing.T) {
 		switch kind {
 		case "S":
 			fn, rights = "has_sequence_privilege", "USAGE SELECT UPDATE"
-		case "f":
+		case "function":
 			fn, rights = "has_function_privilege", "EXECUTE"
 		}
 		for _, right := range strings.Fields(rights) {
@@ -106,5 +108,57 @@ func TestCatalog(t *testing.T) {
 			t.Fatalf("expected 42501: %s %v", q, err)
 		}
 	}
+	checkDefaults(t, owner, cfg)
 	t.Logf("PG18: %d classified objects, append-only audit verified", len(seen))
+}
+
+// These probes check PostgreSQL's future-object defaults. The role matrix above
+// is tested separately against every relation produced by actual migrations.
+func checkDefaults(t *testing.T, owner *pgxpool.Pool, cfg app.Config) {
+	ctx := t.Context()
+	tx, err := owner.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := tx.Rollback(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
+	exec := func(q string) {
+		t.Helper()
+		if _, err := tx.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, schema := range db.Schemas {
+		exec(fmt.Sprintf(`CREATE TABLE %[1]s.grant_probe(id int);
+ CREATE SEQUENCE %[1]s.grant_serial;
+ CREATE FUNCTION %[1]s.grant_func() RETURNS int LANGUAGE sql AS 'SELECT 1'`, schema))
+	}
+	for pass := 1; pass <= 2; pass++ {
+		if pass == 2 {
+			exec(app.PrintGrants(cfg))
+		}
+		var public int
+		if err := tx.QueryRow(ctx, `WITH objects AS (
+ SELECT coalesce(relacl,acldefault(CASE WHEN relkind='S' THEN 's' ELSE 'r' END::"char",relowner)) acl
+ FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+ WHERE nspname=ANY($1) AND relkind IN ('r','p','v','m','f','S')
+ UNION ALL SELECT coalesce(proacl,acldefault('f',proowner))
+ FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE nspname=ANY($1))
+ SELECT count(*) FROM objects,LATERAL aclexplode(acl) x WHERE grantee=0`, db.Schemas).Scan(&public); err != nil || public != 0 {
+			t.Fatalf("pass %d PUBLIC privileges=%d err=%v", pass, public, err)
+		}
+		for _, s := range db.Schemas {
+			var read, other bool
+			err := tx.QueryRow(ctx, `SELECT has_table_privilege($1,$2,'SELECT'),
+ has_table_privilege($1,$2,'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
+ OR has_sequence_privilege($1,$3,'SELECT,USAGE,UPDATE') OR has_function_privilege($1,$4,'EXECUTE')`,
+				cfg.RuntimeRole, s+".grant_probe", s+".grant_serial", s+".grant_func()").Scan(&read, &other)
+			if err != nil || read != (s == "core") || other {
+				t.Errorf("pass %d %s SELECT=%t other=%t %v", pass, s, read, other, err)
+			}
+		}
+	}
 }

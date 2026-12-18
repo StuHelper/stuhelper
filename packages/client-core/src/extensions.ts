@@ -1,5 +1,5 @@
 import type { ChallengeHandler } from './http'
-export interface RouteMeta {
+export interface RouteMeta extends Record<PropertyKey, unknown> {
   title: string
   menu?: boolean
   admin?: boolean
@@ -13,7 +13,6 @@ export interface ClientRoute {
 export interface ClientExtension {
   id: string
   routes?: ClientRoute[]
-  menus?: string[]
   overviewWidgets?: object[]
   contentOverlay?: object
   guardChallengeHandler?: ChallengeHandler

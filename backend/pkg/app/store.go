@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"time"
 
@@ -26,6 +27,7 @@ type Store struct {
 	cache     *lru.Cache[string, []sqlc.SettingsRow]
 	mu        sync.RWMutex
 	listening bool
+	gen       uint64
 }
 
 func NewStore(p *pgxpool.Pool, r *Registry) *Store {
@@ -43,6 +45,7 @@ func (s *Store) invalidate(online bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.listening = online
+	s.gen++
 	s.cache.Purge()
 }
 
@@ -68,13 +71,19 @@ func (s *Store) listen(ctx context.Context) {
 
 func (s *Store) settings(ctx context.Context, school string) ([]sqlc.SettingsRow, error) {
 	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if rows, ok := s.cache.Get(school); ok {
+	gen, online := s.gen, s.listening
+	rows, hit := s.cache.Get(school)
+	s.mu.RUnlock()
+	if hit {
 		return rows, nil
 	}
 	rows, err := sqlc.New(s.pool).Settings(ctx, school)
-	if err == nil && s.listening {
-		s.cache.Add(school, rows)
+	if err == nil && online {
+		s.mu.RLock()
+		if s.listening && s.gen == gen {
+			s.cache.Add(school, rows)
+		}
+		s.mu.RUnlock()
 	}
 	return rows, err
 }
@@ -92,11 +101,11 @@ func (s *Store) Snapshot(ctx context.Context, school string, specs ...Definition
 		d := spec.Describe()
 		p := Policy{Descriptor: d, Effective: d.Default}
 		for _, row := range rows {
-			if row.Key != d.Key {
+			if row.Key != d.Key || (!d.School && row.ScopeSchool != "") {
 				continue
 			}
-			if err = json.Unmarshal(row.Value, &p.Effective); err != nil {
-				return nil, err
+			if p.Effective, err = spec.decode(row.Value); err != nil {
+				return nil, errors.New("invalid persisted policy: " + d.Key)
 			}
 			if row.ScopeSchool == school || !d.School {
 				p.Configured = p.Effective
@@ -122,8 +131,12 @@ type Revision struct {
 func (s *Store) Update(ctx context.Context, actor, key, idem string, in Change) (Revision, error) {
 	def := s.registry.defs[key]
 	b, err := json.Marshal(in.Value)
-	if err != nil || def == nil || def.validate(b) != nil || (!def.Describe().School && in.School != "") || in.Expected < 0 || in.Reason == "" {
+	in.Reason = strings.TrimSpace(in.Reason)
+	if err != nil || def == nil || (!def.Describe().School && in.School != "") || in.Expected < 0 || in.Reason == "" {
 		return Revision{}, invalid()
+	}
+	if _, err = def.decode(b); err != nil {
+		return Revision{}, err
 	}
 	out, err := Run(ctx, s.pool, actor+":policy:"+key, idem, in, func(tx pgx.Tx) (Revision, error) {
 		var before []byte
@@ -159,6 +172,7 @@ func (s *Store) Update(ctx context.Context, actor, key, idem string, in Change) 
 	})
 	if err == nil {
 		s.mu.Lock()
+		s.gen++
 		s.cache.Purge()
 		s.mu.Unlock()
 	}

@@ -46,19 +46,34 @@ func ValidateConfig(c Config) error {
 	if c.DatabaseURL == "" || len(c.CursorKey) < 32 || c.RuntimeRole == "" {
 		return fmt.Errorf("database URL, runtime role and 32-byte cursor key required")
 	}
+	if _, err := c.origins(); err != nil {
+		return err
+	}
+	_, err := pgxpool.ParseConfig(c.DatabaseURL)
+	return err
+}
+
+// Only an entirely local HTTP setup may use non-Secure cookies.
+func (c Config) origins() (secure bool, err error) {
+	var plain, remote bool
 	for _, s := range strings.Split(c.Origins, ",") {
 		u, e := url.Parse(s)
 		if e != nil || u.Hostname() == "" || strings.Contains(u.Host, "*") ||
 			u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
-			return fmt.Errorf("invalid allowed origin")
+			return true, fmt.Errorf("invalid allowed origin")
 		}
 		local := u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"
+		plain = plain || u.Scheme == "http"
+		remote = remote || !local
 		if u.Scheme != "https" && (!local || u.Scheme != "http") {
-			return fmt.Errorf("non-local origins require HTTPS")
+			return true, fmt.Errorf("non-local origins require HTTPS")
 		}
 	}
-	_, err := pgxpool.ParseConfig(c.DatabaseURL)
-	return err
+
+	if remote && (plain || c.DevSeed) {
+		return true, fmt.Errorf("remote origins forbid local HTTP and development seeds")
+	}
+	return !plain, nil
 }
 
 func Open(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
@@ -82,9 +97,26 @@ func Open(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 
 type GrantSpec = db.GrantSpec
 
-func PrintGrants(c Config) string { return db.PrintGrants(c.RuntimeRole) }
+func PrintGrants(c Config) string { return New().PrintGrants(c) }
 
-func Migrate(ctx context.Context, c Config) error {
+func (b *Builder) PrintGrants(c Config) string {
+	var extra []GrantSpec
+	for _, e := range b.extensions {
+		if provider, ok := e.(GrantProvider); ok {
+			extra = append(extra, provider.Grants()...)
+		}
+	}
+	return db.PrintGrants(c.RuntimeRole, extra...)
+}
+
+func Migrate(ctx context.Context, c Config) error { return New().Migrate(ctx, c) }
+
+func (b *Builder) Migrate(ctx context.Context, c Config) error {
+	if c.DevSeed || c.Origins != "" {
+		if _, err := c.origins(); err != nil {
+			return err
+		}
+	}
 	p, err := Open(ctx, c.DatabaseURL)
 	if err != nil {
 		return err
@@ -96,11 +128,20 @@ func Migrate(ctx context.Context, c Config) error {
 	if err != nil {
 		return err
 	}
-	g, err := goose.NewProvider(goose.DialectPostgres, conn, source)
-	if err != nil {
+	history := map[string]bool{}
+	apply := func(table string, files fs.FS) error {
+		if history[table] || table == "" {
+			return fmt.Errorf("duplicate or empty migration history %q", table)
+		}
+		history[table] = true
+		g, err := goose.NewProvider(goose.DialectPostgres, conn, files, goose.WithTableName(table))
+		if err != nil {
+			return err
+		}
+		_, err = g.Up(ctx)
 		return err
 	}
-	if _, err = g.Up(ctx); err != nil {
+	if err = apply("goose_db_version", source); err != nil {
 		return err
 	}
 	m, err := rivermigrate.New(riverpgxv5.New(p), &rivermigrate.Config{Schema: "platform"})
@@ -109,6 +150,13 @@ func Migrate(ctx context.Context, c Config) error {
 	}
 	if _, err = m.Migrate(ctx, rivermigrate.DirectionUp, nil); err != nil {
 		return err
+	}
+	for _, e := range b.extensions {
+		if provider, ok := e.(MigrationProvider); ok {
+			if err = apply(provider.Migrations()); err != nil {
+				return fmt.Errorf("%s migrations: %w", e.Capability(), err)
+			}
+		}
 	}
 	if c.DevSeed {
 		return (auth.Service{Q: sqlc.New(p)}).Seed(ctx)

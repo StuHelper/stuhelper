@@ -4,5 +4,7 @@
   "error.csrf": "تعذر التحقق. أعد تحميل الصفحة.",
   "error.invalid": "تحقق من البيانات المدخلة",
   "error.conflict": "تغيرت البيانات. أعد تحميل الصفحة.",
-  "error.internal": "الخدمة غير متاحة"
+  "error.internal": "الخدمة غير متاحة",
+  "error.guard_challenge": "أكمل التحقق الأمني",
+  "error.rate_limited": "طلبات كثيرة جدًا. حاول مرة أخرى لاحقًا."
 }

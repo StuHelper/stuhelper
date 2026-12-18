@@ -2,8 +2,8 @@
 import { reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Button, Alert } from 'ant-design-vue'
-import { HttpError, type components } from '@stuhelper/client-core'
-import { useScopedQuery, useScopedMutation, useSchoolScope } from '@stuhelper/vue-core'
+import { type components } from '@stuhelper/client-core'
+import { errorKey, useScopedQuery, useScopedMutation, useSchoolScope } from '@stuhelper/vue-core'
 const { t } = useI18n()
 type Policy = components['schemas']['Policy']
 const school = useSchoolScope()
@@ -37,13 +37,7 @@ const update = useScopedMutation<Policy>(async (h, p, key) => {
   <Alert
     v-if="error || update.error.value"
     type="error"
-    :message="
-      t(
-        update.error.value instanceof HttpError
-          ? 'error.' + update.error.value.code
-          : 'error.internal',
-      )
-    "
+    :message="t(errorKey(update.error.value ?? error))"
   />
   <article v-for="p in data" :key="p.key" :data-testid="p.key">
     <h2>{{ t(p.title) }}</h2>

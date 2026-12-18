@@ -4,5 +4,7 @@
   "error.csrf": "Échec de la vérification. Actualisez la page.",
   "error.invalid": "Vérifiez votre saisie",
   "error.conflict": "Les données ont changé. Actualisez la page.",
-  "error.internal": "Service indisponible"
+  "error.internal": "Service indisponible",
+  "error.guard_challenge": "Effectuez le contrôle de sécurité",
+  "error.rate_limited": "Trop de requêtes. Réessayez plus tard."
 }

@@ -22,6 +22,9 @@ test('Web • all languages, RTL layout, strong validators and real 304', async 
     await expect(page.locator('li')).toHaveCount(3)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   }
+  const home = page.getByRole('navigation').getByRole('link')
+  await expect(home).toHaveAttribute('href', '/')
+  await expect(page).toHaveTitle('StuHelper · ' + (await home.innerText()))
   const url = web + '/api/v1/system/capabilities'
   const first = await page.request.get(url)
   expect(first.status()).toBe(200)
@@ -31,6 +34,11 @@ test('Web • all languages, RTL layout, strong validators and real 304', async 
 })
 test('Web • HttpOnly, no-store, session L1 and revocation', async ({ page, request }) => {
   await page.goto(web)
+  await page.locator('[name=username]').fill('member')
+  await page.locator('[name=password]').fill('invalid')
+  await page.locator('button[type=submit]').click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(page.locator('li')).toHaveCount(3)
   await login(page, 'member')
   await expect(page.getByText(/Demo member/)).toBeVisible()
   const cookies = await page.context().cookies()

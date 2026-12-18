@@ -1,4 +1,5 @@
 import {
+  MutationCache,
   QueryCache,
   QueryClient,
   type Query,
@@ -17,20 +18,17 @@ export function markNoStore(ctx: QueryFunctionContext) {
 }
 export function createScopedQueryClient<T extends QueryClient = QueryClient>(
   factory?: (config: QueryClientConfig) => T,
+  onAuthError?: (status: 401 | 403) => void,
 ) {
-  const cache = new QueryCache({
-    onError(error, query) {
-      if (
-        error &&
-        typeof error === 'object' &&
-        'status' in error &&
-        (error.status === 401 || error.status === 403)
-      ) {
-        query.setState({ data: undefined, dataUpdatedAt: 0 })
-        cache.remove(query)
-      }
-    },
-  })
+  function onError(error: unknown) {
+    if (!error || typeof error !== 'object' || !('status' in error)) return
+    if (error.status !== 401 && error.status !== 403) return
+    // Removing a query alone leaves mounted observers holding their last result.
+    for (const q of cache.getAll()) q.setState({ data: undefined, dataUpdatedAt: 0 })
+    cache.clear()
+    onAuthError?.(error.status)
+  }
+  const cache = new QueryCache({ onError })
   cache.subscribe((event) => {
     const q = event.query
     if (!sensitive.has(q) || event.type === 'removed') return
@@ -40,6 +38,7 @@ export function createScopedQueryClient<T extends QueryClient = QueryClient>(
   })
   const config = {
     queryCache: cache,
+    mutationCache: new MutationCache({ onError }),
     defaultOptions: {
       queries: { retry: false, refetchOnWindowFocus: false },
       mutations: { gcTime: 0 },

@@ -1,22 +1,27 @@
 package app
 
 import (
+	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func RegisteredErrorCodes() []string {
-	return []string{"unauthorized", "forbidden", "csrf", "invalid", "conflict", "internal"}
+	return []string{"unauthorized", "forbidden", "csrf", "invalid", "conflict", "internal", "guard_challenge", "rate_limited"}
 }
 
 type Problem struct {
-	Type   string `json:"type"`
-	Title  string `json:"title"`
-	Status int    `json:"status"`
-	Code   string `json:"code"`
-	Detail string `json:"detail"`
+	Headers http.Header `json:"-"`
+	Type    string      `json:"type"`
+	Title   string      `json:"title"`
+	Status  int         `json:"status"`
+	Code    string      `json:"code"`
+	Detail  string      `json:"detail"`
 }
 
 func (p *Problem) Error() string { return p.Detail }
@@ -29,7 +34,22 @@ func NewError(status int, code, detail string) *Problem {
 	if !slices.Contains(RegisteredErrorCodes(), code) {
 		panic("unregistered error code: " + code)
 	}
-	return &Problem{"urn:stuhelper:error:" + code, http.StatusText(status), status, code, detail}
+	if status >= 500 {
+		return serverError(status, "handler", nil)
+	}
+	return &Problem{Type: "urn:stuhelper:error:" + code, Title: http.StatusText(status), Status: status, Code: code, Detail: detail}
+}
+
+// Keep input values, SQL, connection strings and credentials out of logs.
+func serverError(status int, operation string, cause error) *Problem {
+	var state string
+	var pg *pgconn.PgError
+	if errors.As(cause, &pg) {
+		state = pg.Code
+	}
+	slog.Error("request failed", "operation", operation, "status", status, "cause_type", fmt.Sprintf("%T", cause), "sqlstate", state)
+	title := http.StatusText(status)
+	return &Problem{Type: "urn:stuhelper:error:internal", Title: title, Detail: title, Status: status, Code: "internal"}
 }
 
 func invalid() *Problem { return NewError(422, "invalid", "Invalid input") }
@@ -39,12 +59,15 @@ func conflict() *Problem { return NewError(409, "conflict", "Revision or request
 // Use the same problem schema for Huma validation and domain failures.
 // Do not include underlying database errors or rejected input in responses.
 func init() {
-	huma.NewError = func(status int, message string, _ ...error) huma.StatusError {
+	huma.NewError = func(status int, message string, causes ...error) huma.StatusError {
 		code := "invalid"
 		switch {
 		case status >= 500:
-			code = "internal"
-			message = http.StatusText(status)
+			var err error
+			if len(causes) > 0 {
+				err = causes[0]
+			}
+			return serverError(status, "huma", err)
 		case status == 401:
 			code = "unauthorized"
 		case status == 403:
