@@ -1,0 +1,179 @@
+package app
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/StuHelper/stuhelper/backend/internal/domains/admin"
+
+	"github.com/StuHelper/stuhelper/backend/pkg/testpg"
+	"github.com/danielgtaylor/huma/v2"
+)
+
+func TestRouteFitness(t *testing.T) {
+	a, err := New().Build(Config{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fn := func(context.Context, *struct{}) (*struct{}, error) { return nil, nil }
+	huma.Register(a.huma, op("GET", "/api/unchecked", "raw"), fn)
+	if a.VerifyRoutes() == nil {
+		t.Fatal("raw Huma registration passed")
+	}
+	for _, p := range []RoutePolicy{{0, CacheNoStore, None, Exempt}, {Public, 0, None, Exempt}, {Public, CacheNoStore, 0, Exempt}, {Public, CacheNoStore, None, 0}, {Public, CachePrivateETag, None, Exempt}} {
+		b := newAPI(Config{})
+		Register(b, op("GET", "/api/incomplete", "bad"), p, fn)
+		if b.VerifyRoutes() == nil {
+			t.Fatal(p)
+		}
+	}
+}
+
+func TestPrimitives(t *testing.T) {
+	codec := Codec[int]{[]byte(strings.Repeat("x", 32)), "one", 8}
+	token, err := codec.Encode(17)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, e := codec.Decode(token); v != 17 || e != nil {
+		t.Fatal(v, e)
+	}
+	codec.Scope = "two"
+	for _, s := range []string{token, token + "\n", strings.Repeat("x", 150)} {
+		if _, e := codec.Decode(s); e == nil {
+			t.Fatal("cursor accepted")
+		}
+	}
+	if !ValidKey("1234567~") || ValidKey("1234567 ") || ValidKey("short") || ValidKey(strings.Repeat("a", 129)) {
+		t.Fatal("key")
+	}
+	r := NewRegistry()
+	r.Freeze()
+	defer func() {
+		if recover() == nil {
+			t.Fatal("unfrozen")
+		}
+	}()
+	r.Add(BoolSpec("new", true, true))
+}
+
+func TestAdmin(t *testing.T) {
+	ctx := t.Context()
+	d := testpg.New(t)
+	c := Config{DatabaseURL: d.Owner, RuntimeRole: d.Role, Origins: "http://localhost", DevSeed: true, CursorKey: strings.Repeat("x", 32)}
+	if err := Migrate(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	owner, err := Open(ctx, d.Owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Close()
+	if _, err = owner.Exec(ctx, PrintGrants(c)); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := Open(ctx, d.Runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	a, err := New().Build(c, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cookies []*http.Cookie
+	locale, school := "en-US", ""
+	req := func(method, path, body, origin, key, tag string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(method, "/api/v1/"+path, strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Accept-Language", locale)
+		r.Header.Set("X-School-ID", school)
+		r.Header.Set("Origin", origin)
+		r.Header.Set("Idempotency-Key", key)
+		r.Header.Set("If-None-Match", tag)
+		for _, cookie := range cookies {
+			r.AddCookie(cookie)
+			if cookie.Name == "stuhelper_csrf" {
+				r.Header.Set("X-CSRF-Token", cookie.Value)
+			}
+		}
+		w := httptest.NewRecorder()
+		a.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s %d: %s", path, w.Code, w.Body.String())
+		}
+		return w
+	}
+	const path = "admin/policies"
+	req("GET", path, "", "", "", "", 401)
+	login := req("POST", "auth/login", `{"username":"admin","password":"demo-admin"}`, "", "", "", 204)
+	cookies = login.Result().Cookies()
+	if len(cookies) != 2 {
+		t.Fatal("cookies")
+	}
+	w := req("GET", path, "", "", "", "", 200)
+	var id string
+	if err = pool.QueryRow(ctx, "SELECT id::text FROM identity.users WHERE role='admin'").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	tag := fmt.Sprintf(`"%x"`, sha256.Sum256([]byte("v1\x00"+id+"\x00\x00en-US\x00"+w.Body.String())))
+	if w.Header().Get("ETag") != tag {
+		t.Fatal("unscoped")
+	}
+	req("GET", path, "", "", "", tag, 304)
+	for _, scope := range [][2]string{{"ar-EG", ""}, {"en-US", "west"}} {
+		locale, school = scope[0], scope[1]
+		other := req("GET", path, "", "", "", tag, 200)
+		if other.Header().Get("ETag") == tag || other.Body.String() != w.Body.String() {
+			t.Fatal("invalid private scope")
+		}
+	}
+	locale, school = "en-US", ""
+	const edit = path + "/account.closure_cooling_days"
+	const body = `{"value":20,"expected_revision":0,"reason":"test"}`
+	saved := cookies
+	cookies = saved[:1]
+	req("PUT", edit, body, c.Origins, "test-key", "", 403)
+	cookies = saved
+	req("PUT", edit, body, "https://other", "test-key", "", 403)
+	req("PUT", edit, strings.Replace(body, "20", "99", 1), c.Origins, "test-key", "", 422)
+	for range 2 {
+		req("PUT", edit, body, c.Origins, "test-key", "", 200)
+	}
+	req("PUT", edit, body, c.Origins, "next-key", "", 409)
+	req("PUT", edit, strings.Replace(body, "20", "21", 1), c.Origins, "test-key", "", 409)
+	var count int
+	if err = pool.QueryRow(ctx, "SELECT count(*) FROM platform.audit_logs").Scan(&count); err != nil || count != 1 {
+		t.Fatal(count, err)
+	}
+	for i := 1; i <= 20; i++ {
+		_, err = a.store.Update(ctx, id, "account.closure_cooling_days", fmt.Sprintf("cursor-%02d", i), Change{Value: i, Expected: int64(i), Reason: "page"})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	page := func(cursor string) admin.Page {
+		w := req("GET", "admin/audit-logs?cursor="+cursor, "", "", "", "", 200)
+		var result admin.Page
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	first := page("")
+	if len(first.Items) != 20 || first.Cursor == "" {
+		t.Fatal("first page")
+	}
+	last := page(first.Cursor)
+	if len(last.Items) != 1 || last.Cursor != "" || last.Items[0].Reason != "test" {
+		t.Fatal("last page")
+	}
+	req("GET", "admin/audit-logs?cursor=fake", "", "", "", "", 422)
+}

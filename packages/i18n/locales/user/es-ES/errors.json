@@ -1,0 +1,8 @@
+{
+  "error.unauthorized": "Comprueba tus datos o vuelve a iniciar sesión",
+  "error.forbidden": "Acceso denegado",
+  "error.csrf": "Error de verificación. Recarga la página.",
+  "error.invalid": "Revisa los datos",
+  "error.conflict": "Los datos han cambiado. Recarga la página.",
+  "error.internal": "Servicio no disponible"
+}

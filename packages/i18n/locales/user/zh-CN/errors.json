@@ -1,0 +1,8 @@
+{
+  "error.unauthorized": "请检查登录信息或重新登录",
+  "error.forbidden": "没有访问权限",
+  "error.csrf": "请求验证失败，请刷新页面",
+  "error.invalid": "请检查输入内容",
+  "error.conflict": "数据已变更，请刷新后重试",
+  "error.internal": "服务暂时不可用"
+}

@@ -1,0 +1,49 @@
+import {
+  QueryCache,
+  QueryClient,
+  type Query,
+  type QueryFunctionContext,
+  type QueryClientConfig,
+} from '@tanstack/query-core'
+
+const sensitive = new WeakSet<Query>()
+export function markNoStore(ctx: QueryFunctionContext) {
+  const q = ctx.client.getQueryCache().find({ queryKey: ctx.queryKey })
+  if (q) {
+    sensitive.add(q)
+    q.gcTime = 0
+    q.options.gcTime = 0
+  }
+}
+export function createScopedQueryClient<T extends QueryClient = QueryClient>(
+  factory?: (config: QueryClientConfig) => T,
+) {
+  const cache = new QueryCache({
+    onError(error, query) {
+      if (
+        error &&
+        typeof error === 'object' &&
+        'status' in error &&
+        (error.status === 401 || error.status === 403)
+      ) {
+        query.setState({ data: undefined, dataUpdatedAt: 0 })
+        cache.remove(query)
+      }
+    },
+  })
+  cache.subscribe((event) => {
+    const q = event.query
+    if (!sensitive.has(q) || event.type === 'removed') return
+    q.gcTime = 0
+    q.options.gcTime = 0
+    if (!q.getObserversCount() && q.state.fetchStatus === 'idle') cache.remove(q)
+  })
+  const config = {
+    queryCache: cache,
+    defaultOptions: {
+      queries: { retry: false, refetchOnWindowFocus: false },
+      mutations: { gcTime: 0 },
+    },
+  }
+  return factory ? factory(config) : new QueryClient(config)
+}

@@ -1,0 +1,9 @@
+{
+  "audit.title": "审计日志",
+  "audit.next": "下一页",
+  "audit.empty": "暂无记录",
+  "audit.first": "第一页",
+  "audit.actor": "操作人",
+  "audit.change": "变更内容",
+  "audit.time": "时间"
+}

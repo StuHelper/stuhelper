@@ -1,0 +1,9 @@
+{
+  "common.language": "언어",
+  "common.home": "홈",
+  "common.capabilities": "사용 가능한 서비스",
+  "common.welcome": "{name} 님, 환영합니다",
+  "capability.auth": "계정 및 세션",
+  "capability.policies": "운영 정책",
+  "capability.audit": "감사 기록"
+}

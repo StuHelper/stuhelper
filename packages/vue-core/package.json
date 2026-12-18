@@ -1,0 +1,14 @@
+{
+  "name": "@stuhelper/vue-core",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "vue": "^3.5.0",
+    "vue-router": "^5.0.0",
+    "vue-i18n": "^11.0.0",
+    "@stuhelper/client-core": "workspace:*",
+    "@stuhelper/i18n": "workspace:*",
+    "@tanstack/vue-query": "^5.0.0"
+  }
+}

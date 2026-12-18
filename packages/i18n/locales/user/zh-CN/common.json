@@ -1,0 +1,9 @@
+{
+  "common.language": "语言",
+  "common.home": "主页",
+  "common.capabilities": "可用服务",
+  "common.welcome": "欢迎，{name}",
+  "capability.auth": "账号与会话",
+  "capability.policies": "业务策略",
+  "capability.audit": "审计记录"
+}

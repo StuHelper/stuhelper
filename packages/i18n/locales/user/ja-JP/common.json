@@ -1,0 +1,9 @@
+{
+  "common.language": "言語",
+  "common.home": "ホーム",
+  "common.capabilities": "利用可能なサービス",
+  "common.welcome": "ようこそ、{name} さん",
+  "capability.auth": "アカウントとセッション",
+  "capability.policies": "運用ポリシー",
+  "capability.audit": "監査ログ"
+}

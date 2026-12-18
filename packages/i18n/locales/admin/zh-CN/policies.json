@@ -1,0 +1,18 @@
+{
+  "policies.title": "策略中心",
+  "policies.save": "保存",
+  "policies.saved": "已保存",
+  "policies.reason": "变更原因",
+  "policies.revision": "修订号",
+  "policies.published": "直接发布",
+  "policies.pending": "待审核",
+  "policies.flagged": "已标记",
+  "policies.enabled": "开启",
+  "policies.disabled": "关闭",
+  "policy.site.registration_enabled.title": "开放注册",
+  "policy.site.registration_enabled.description": "允许新用户创建账号",
+  "policy.reviews.default_moderation_mode.title": "评论默认审核模式",
+  "policy.reviews.default_moderation_mode.description": "设置新评论提交后的状态",
+  "policy.account.closure_cooling_days.title": "注销冷静期",
+  "policy.account.closure_cooling_days.description": "账号注销前保留的天数（1 至 90 天）"
+}

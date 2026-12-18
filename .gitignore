@@ -1,0 +1,9 @@
+.tools
+.tools/
+node_modules/
+dist/
+bin/
+test-results/
+playwright-report/
+.env
+*.local

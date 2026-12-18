@@ -1,0 +1,9 @@
+{
+  "common.language": "Language",
+  "common.home": "Home",
+  "common.capabilities": "Available services",
+  "common.welcome": "Welcome, {name}",
+  "capability.auth": "Accounts and sessions",
+  "capability.policies": "Business policies",
+  "capability.audit": "Audit logs"
+}

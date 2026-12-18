@@ -1,0 +1,8 @@
+{
+  "error.unauthorized": "Check your credentials or sign in again",
+  "error.forbidden": "Access denied",
+  "error.csrf": "Request verification failed. Refresh the page.",
+  "error.invalid": "Check your input",
+  "error.conflict": "Data changed. Refresh and try again.",
+  "error.internal": "Service unavailable"
+}

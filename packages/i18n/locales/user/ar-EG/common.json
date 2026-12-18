@@ -1,0 +1,9 @@
+{
+  "common.language": "اللغة",
+  "common.home": "الرئيسية",
+  "common.capabilities": "الخدمات المتاحة",
+  "common.welcome": "مرحبًا، {name}",
+  "capability.auth": "الحسابات والجلسات",
+  "capability.policies": "سياسات التشغيل",
+  "capability.audit": "سجل التدقيق"
+}

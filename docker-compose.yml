@@ -1,0 +1,59 @@
+name: stuhelper-local
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: stuhelper
+      POSTGRES_PASSWORD: local-owner
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "stuhelper"]
+      interval: 2s
+      retries: 30
+    volumes:
+      - data:/var/lib/postgresql
+  migrate:
+    build: &api
+      context: .
+      target: backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://postgres:local-owner@postgres/stuhelper?sslmode=disable
+      STUHELPER_DEV_SEED: "1"
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        server migrate
+        psql "$$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+        SELECT 'CREATE ROLE stuhelper_runtime LOGIN PASSWORD ''local-app'''
+        WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname='stuhelper_runtime') \gexec
+        SQL
+        server print-grants | psql "$$DATABASE_URL" -v ON_ERROR_STOP=1 -1
+  backend:
+    build: *api
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: postgres://stuhelper_runtime:local-app@postgres/stuhelper?sslmode=disable
+      STUHELPER_CURSOR_KEY: dev-only-local-cursor-signing-key
+      STUHELPER_ORIGINS: http://localhost:5173,http://localhost:5174,http://127.0.0.1:5173,http://127.0.0.1:5174
+    ports: ["127.0.0.1:8080:8080"]
+  web:
+    build: &ui
+      context: .
+      target: ui
+    depends_on: [backend]
+    environment: &proxy
+      API_TARGET: http://backend:8080
+    command: ["apps/web", "--host", "0.0.0.0", "--port", "5173"]
+    ports: ["127.0.0.1:5173:5173"]
+  admin:
+    build: *ui
+    depends_on: [backend]
+    environment: *proxy
+    command: ["apps/admin", "--host", "0.0.0.0", "--port", "5174"]
+    ports: ["127.0.0.1:5174:5174"]
+volumes:
+  data: {}

@@ -1,0 +1,9 @@
+{
+  "audit.title": "Audit Logs",
+  "audit.next": "Next page",
+  "audit.empty": "No entries yet",
+  "audit.first": "First page",
+  "audit.actor": "Actor",
+  "audit.change": "Change",
+  "audit.time": "Time"
+}

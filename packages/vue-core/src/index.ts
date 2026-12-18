@@ -1,0 +1,183 @@
+import {
+  computed,
+  createApp,
+  inject,
+  ref,
+  shallowRef,
+  watch,
+  watchEffect,
+  type Component,
+  type InjectionKey,
+} from 'vue'
+import { QueryClient, VueQueryPlugin, useMutation, useQuery } from '@tanstack/vue-query'
+import { createI18n } from 'vue-i18n'
+import { createRouter, createWebHistory } from 'vue-router'
+import { direction, type Bundles } from '@stuhelper/i18n'
+import {
+  createScopedQueryClient,
+  HttpClient,
+  GuardChallengeCoordinator,
+  Mutation,
+  type ClientExtension,
+  type ClientRoute,
+  type RouteMeta,
+  type components,
+} from '@stuhelper/client-core'
+
+type User = components['schemas']['Principal']
+export interface AppOptions {
+  extensions?: ClientExtension[]
+}
+export function routeAllowed(meta: RouteMeta, user?: User, capabilities: string[] = []) {
+  return (
+    (!meta.admin || user?.role === 'admin') &&
+    (!meta.capability || capabilities.includes(meta.capability))
+  )
+}
+export function deriveMenus(routes: ClientRoute[], user?: User, caps?: string[]) {
+  return routes.filter((r) => r.meta.menu && routeAllowed(r.meta, user, caps))
+}
+export function createStuHelperRouter(routes: ClientRoute[]) {
+  return createRouter({
+    history: createWebHistory(),
+    routes: routes.map((r) => ({ ...r, meta: { ...r.meta } })),
+  })
+}
+function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages: Bundles) {
+  const principal = shallowRef<User>()
+  const school = ref('')
+  const locale = ref(localStorage.getItem('locale') ?? 'zh-CN')
+  if (!Object.hasOwn(messages, locale.value)) locale.value = 'zh-CN'
+  const client = createScopedQueryClient((config) => new QueryClient(config))
+  const csrf = () =>
+    document.cookie
+      .split('; ')
+      .find((c) => c.startsWith('stuhelper_csrf='))
+      ?.split('=')[1] ?? ''
+  const scope = () => ({
+    principal: principal.value?.id ?? '',
+    school: school.value,
+    locale: locale.value,
+  })
+  const handler = extensions.find((e) => e.guardChallengeHandler)?.guardChallengeHandler
+  const http = new HttpClient(scope, location.origin, csrf, new GuardChallengeCoordinator(handler))
+  return {
+    http,
+    scope,
+    locale,
+    school,
+    principal,
+    client,
+    extensions,
+    routes,
+    locales: Object.keys(messages),
+  }
+}
+const key: InjectionKey<ReturnType<typeof runtime>> = Symbol('stuhelper')
+export function useRuntime() {
+  return inject(key)!
+}
+export function createShell(
+  root: Component,
+  base: ClientRoute[],
+  source: Bundles,
+  { extensions = [] }: AppOptions,
+) {
+  const routes = base.concat(extensions.flatMap((e) => e.routes ?? []))
+  const messages = structuredClone(source)
+  for (const e of extensions)
+    for (const locale in messages) Object.assign(messages[locale], e.i18nBundles?.[locale])
+  const rt = runtime(extensions, routes, messages)
+  const i18n = createI18n({
+    legacy: false,
+    flatJson: true,
+    locale: rt.locale.value,
+    fallbackLocale: 'zh-CN',
+    messages,
+  })
+  watchEffect(() => {
+    const locale = rt.locale.value
+    document.documentElement.lang = locale
+    document.documentElement.dir = direction(locale)
+    localStorage.setItem('locale', locale)
+    i18n.global.locale.value = locale
+  })
+  if (import.meta.env.VITE_E2E === '1') {
+    Object.assign(window, {
+      sessionCached: () =>
+        rt.client
+          .getQueryCache()
+          .getAll()
+          .some((q) => q.queryKey[0] === 'session' && q.state.data !== undefined),
+    })
+  }
+  return createApp(root)
+    .provide(key, rt)
+    .use(i18n)
+    .use(createStuHelperRouter(routes))
+    .use(VueQueryPlugin, { queryClient: rt.client })
+}
+export function useSchoolScope() {
+  return useRuntime().school
+}
+export function useScopedQuery<T>(
+  name: string,
+  fetcher: (api: ReturnType<HttpClient['forQuery']>) => Promise<T>,
+  args: () => unknown = () => null,
+) {
+  const { http, scope } = useRuntime()
+  return useQuery({
+    queryKey: computed(() => [name, scope(), args()]),
+    queryFn: (ctx) => fetcher(http.forQuery(ctx)),
+  })
+}
+export function useScopedMutation<T>(
+  fn: (http: HttpClient, input: T, key: string) => Promise<void>,
+) {
+  const { http } = useRuntime()
+  return useMutation({
+    mutationFn: (input: T) => new Mutation((key) => fn(http, input, key)).replay(),
+  })
+}
+export function useCapabilities() {
+  return useScopedQuery(
+    'capabilities',
+    async (api) => (await api().GET('/api/v1/system/capabilities')).data!,
+  )
+}
+export function useSession() {
+  const { principal, http, client } = useRuntime()
+  const epoch = ref(0)
+  const session = useQuery({
+    queryKey: computed(() => ['session', epoch.value]),
+    queryFn: async (ctx) => (await http.api(ctx).GET('/api/v1/auth/session')).data!,
+  })
+  watch(
+    session.data,
+    (user) => {
+      principal.value = user
+    },
+    { immediate: true },
+  )
+  function clear() {
+    principal.value = undefined
+    http.clear()
+    client.clear()
+    epoch.value++
+  }
+  const login = useScopedMutation<components['schemas']['CredentialsBody']>(async (h, body) => {
+    await h.api().POST('/api/v1/auth/login', { body })
+    clear()
+  })
+  const logout = useScopedMutation<void>(async (h) => {
+    try {
+      await h.api().POST('/api/v1/auth/logout')
+    } finally {
+      clear()
+    }
+  })
+  return { principal, login, logout, loading: session.isPending }
+}
+export { default as AccountForm } from './AccountForm.vue'
+export { default as LanguagePicker } from './LanguagePicker.vue'
+export { default as ContentGuardSlot } from './ContentGuardSlot.vue'

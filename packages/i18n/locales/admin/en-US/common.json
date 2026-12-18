@@ -1,0 +1,14 @@
+{
+  "common.language": "Language",
+  "common.home": "Home",
+  "common.capabilities": "Available services",
+  "common.welcome": "Welcome, {name}",
+  "capability.auth": "Accounts and sessions",
+  "capability.policies": "Business policies",
+  "capability.audit": "Audit logs",
+  "auth.username": "Username",
+  "auth.password": "Password",
+  "auth.login": "Sign in",
+  "auth.logout": "Sign out",
+  "common.admin": "Administration"
+}

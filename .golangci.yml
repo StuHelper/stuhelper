@@ -1,0 +1,30 @@
+version: "2"
+linters:
+  default: none
+  enable: [errcheck, govet, staticcheck, depguard, ineffassign, unused]
+  settings:
+    govet:
+      enable: [copylocks]
+    depguard:
+      rules:
+        repo:
+          files: ["**/backend/db/**/*.go", "**/backend/db/*.go", "!$test"]
+          deny:
+            - pkg: github.com/StuHelper/stuhelper/backend/internal/domains
+              desc: repositories cannot import services
+            - pkg: github.com/StuHelper/stuhelper/backend/pkg/app
+              desc: repositories cannot import handlers
+        service:
+          files: ["**/backend/internal/domains/**/*.go"]
+          deny:
+            - pkg: github.com/StuHelper/stuhelper/backend/pkg/app
+              desc: services cannot import handlers
+            - pkg: github.com/danielgtaylor/huma
+              desc: keep HTTP in handlers
+        handler:
+          files: ["**/backend/pkg/app/http.go", "**/backend/pkg/app/routes.go"]
+          deny:
+            - pkg: github.com/StuHelper/stuhelper/backend/db
+              desc: handlers call services
+run:
+  timeout: 5m

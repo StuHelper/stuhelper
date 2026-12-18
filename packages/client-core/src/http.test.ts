@@ -1,0 +1,109 @@
+import { expect, it, vi } from 'vitest'
+import { QueryObserver } from '@tanstack/query-core'
+import {
+  createScopedQueryClient,
+  HttpClient,
+  HttpError,
+  GuardChallengeCoordinator,
+  Mutation,
+  RateLimitTracker,
+} from './index'
+function setup(send: (r: Request) => Promise<Response>, guard?: GuardChallengeCoordinator) {
+  const scope = { principal: 'a', school: 's', locale: 'en-US' }
+  const http = new HttpClient(
+    () => scope,
+    'http://localhost',
+    () => '',
+    guard,
+    send,
+  )
+  return { http, scope }
+}
+const path = '/api/v1/auth/session'
+it('evicts no-store on last observer removal even with a long default', async () => {
+  const client = createScopedQueryClient()
+  const { http } = setup(async () =>
+    Response.json({ name: 'user' }, { headers: { 'Cache-Control': 'no-store' } }),
+  )
+  const queryKey = ['session']
+  const observer = new QueryObserver(client, {
+    queryKey,
+    gcTime: 60000,
+    enabled: false,
+    queryFn: async (ctx) => (await http.forQuery(ctx)().GET(path)).data,
+  })
+  const off = observer.subscribe(() => {})
+  await observer.refetch()
+  expect(client.getQueryData(queryKey)).toEqual({ name: 'user' })
+  expect(client.getQueryCache().getAll()[0].gcTime).toBe(0)
+  off()
+  expect(client.getQueryCache().getAll()).toHaveLength(0)
+})
+it.each([401, 403])('purges stale data after %s', async (status) => {
+  const client = createScopedQueryClient()
+  const queryKey = ['restricted']
+  client.setQueryData(queryKey, 'dirty')
+  await expect(
+    client.fetchQuery({
+      queryKey,
+      queryFn: async () => {
+        throw new HttpError(status, 'forbidden')
+      },
+    }),
+  ).rejects.toThrow()
+  expect(client.getQueryData(queryKey)).toBeUndefined()
+})
+it('waits through a pending challenge then replays the frozen mutation', async () => {
+  const handler = vi.fn().mockResolvedValueOnce('pending').mockResolvedValueOnce('retry')
+  const keys: string[] = []
+  const { http } = setup(async (r) => {
+    keys.push(r.headers.get('Idempotency-Key')!)
+    return keys.length === 1
+      ? new Response(null, { status: 403, headers: { 'X-Guard-Challenge': 'required' } })
+      : Response.json({ revision: 1 })
+  }, new GuardChallengeCoordinator(handler))
+  const m = new Mutation((key) =>
+    http
+      .api()
+      .PUT('/api/v1/admin/policies/{key}', {
+        params: { path: { key: 'k' }, header: { 'Idempotency-Key': key } },
+        body: { expected_revision: 0, reason: 'x', value: true },
+      }),
+  )
+  await m.replay()
+  expect(handler).toHaveBeenCalledTimes(2)
+  await m.replay()
+  expect(keys).toEqual([m.key, m.key, m.key])
+})
+it('tracks 429 cooldown', async () => {
+  vi.useFakeTimers()
+  try {
+    const { http } = setup(
+      async () => new Response(null, { status: 429, headers: { 'Retry-After': '3' } }),
+    )
+    await expect(http.api().GET(path)).rejects.toMatchObject({ status: 429 })
+    expect(http.rate.remaining()).toBe(3)
+    vi.advanceTimersByTime(3000)
+    expect(http.rate.remaining()).toBe(0)
+    expect(new RateLimitTracker().remaining()).toBe(0)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+it('partitions ETags by principal, school and locale', async () => {
+  const tags: (string | null)[] = []
+  const { http, scope } = setup(async (r) => {
+    const tag = r.headers.get('If-None-Match')
+    tags.push(tag)
+    return tag
+      ? new Response(null, { status: 304 })
+      : Response.json({ name: 'a' }, { headers: { ETag: '"a"' } })
+  })
+  await http.api().GET(path)
+  expect((await http.api().GET(path)).data?.name).toBe('a')
+  for (const field of ['principal', 'school', 'locale'] as const) {
+    scope[field] = 'other'
+    await http.api().GET(path)
+  }
+  expect(tags).toEqual([null, '"a"', null, null, null])
+})

@@ -1,0 +1,9 @@
+{
+  "common.language": "Язык",
+  "common.home": "Главная",
+  "common.capabilities": "Доступные сервисы",
+  "common.welcome": "Добро пожаловать, {name}",
+  "capability.auth": "Аккаунты и сеансы",
+  "capability.policies": "Правила сервиса",
+  "capability.audit": "Журнал аудита"
+}

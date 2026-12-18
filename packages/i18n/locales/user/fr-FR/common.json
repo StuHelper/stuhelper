@@ -1,0 +1,9 @@
+{
+  "common.language": "Langue",
+  "common.home": "Accueil",
+  "common.capabilities": "Services disponibles",
+  "common.welcome": "Bienvenue, {name}",
+  "capability.auth": "Comptes et sessions",
+  "capability.policies": "Règles de gestion",
+  "capability.audit": "Journal d’audit"
+}

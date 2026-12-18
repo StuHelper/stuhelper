@@ -1,0 +1,8 @@
+@import 'tailwindcss';
+body {
+  font-family: Inter, system-ui, sans-serif;
+  background: radial-gradient(ellipse at 20% 14%, #eef2ff, transparent 60%), #f8faff;
+  color: #17254b;
+  min-height: 100vh;
+  overflow-wrap: anywhere;
+}

@@ -1,0 +1,147 @@
+import createClient from 'openapi-fetch'
+import type { paths } from './generated/openapi.gen'
+import type { QueryFunctionContext } from '@tanstack/query-core'
+import { markNoStore } from './query'
+
+export interface Scope {
+  principal: string
+  school: string
+  locale: string
+}
+export class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+  ) {
+    super(code)
+  }
+}
+export class EtagMemoryCache {
+  private entries = new Map<string, { tag: string; body: string }>()
+  key(scope: Scope, url: string) {
+    return JSON.stringify([scope.principal, scope.school, scope.locale, url])
+  }
+  get(k: string) {
+    return this.entries.get(k)
+  }
+  set(k: string, tag: string, body: string) {
+    if (this.entries.size >= 128) this.entries.delete(this.entries.keys().next().value!)
+    this.entries.set(k, { tag, body })
+  }
+  delete(k: string) {
+    this.entries.delete(k)
+  }
+  clear() {
+    this.entries.clear()
+  }
+}
+export type ChallengeHandler = (response: Response) => Promise<'retry' | 'cancel' | 'pending'>
+export class GuardChallengeCoordinator {
+  private active?: Promise<boolean>
+  constructor(private handler?: ChallengeHandler) {}
+  async resolve(response: Response) {
+    if (!this.handler) return false
+    return (this.active ??= this.wait(response, this.handler).finally(() => {
+      this.active = undefined
+    }))
+  }
+  private async wait(response: Response, handler: ChallengeHandler) {
+    for (;;) {
+      const decision = await handler(response.clone())
+      if (decision !== 'pending') return decision === 'retry'
+    }
+  }
+}
+export class RateLimitTracker {
+  private until = 0
+  record(value: string | null) {
+    const delay =
+      value && /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value ?? '') - Date.now()
+    this.until = Math.max(this.until, Date.now() + (Number.isFinite(delay) ? delay : 1000))
+  }
+  remaining() {
+    return Math.max(0, Math.ceil((this.until - Date.now()) / 1000))
+  }
+}
+export class Mutation<T> {
+  readonly #key = crypto.randomUUID()
+  get key() {
+    return this.#key
+  }
+  constructor(private run: (key: string) => Promise<T>) {}
+  replay() {
+    return this.run(this.key)
+  }
+}
+export class HttpClient {
+  readonly cache = new EtagMemoryCache()
+  readonly rate = new RateLimitTracker()
+  private epoch = 0
+  constructor(
+    private scope: () => Scope,
+    private baseUrl: string,
+    private csrf: () => string,
+    private guard = new GuardChallengeCoordinator(),
+    private transport: (r: Request) => Promise<Response> = (r) => fetch(r),
+  ) {}
+  clear() {
+    this.epoch++
+    this.cache.clear()
+  }
+  forQuery(ctx: QueryFunctionContext) {
+    return <P extends object = paths>() => this.api<P>(ctx)
+  }
+  api<P extends object = paths>(ctx?: QueryFunctionContext) {
+    const scope = { ...this.scope() }
+    const epoch = this.epoch
+    return createClient<P>({
+      baseUrl: this.baseUrl,
+      credentials: 'same-origin',
+      fetch: async (request) => {
+        if (new URL(request.url).origin !== new URL(this.baseUrl).origin)
+          throw new Error('Cross-origin API request')
+        const key = this.cache.key(scope, request.url)
+        const read = request.method === 'GET'
+        const entry = read ? this.cache.get(key) : undefined
+        const headers = request.headers
+        headers.set('Accept-Language', scope.locale)
+        if (scope.school) headers.set('X-School-ID', scope.school)
+        if (!read) headers.set('X-CSRF-Token', this.csrf())
+        if (entry) headers.set('If-None-Match', entry.tag)
+        const send = () => {
+          if (epoch !== this.epoch) throw new DOMException('Session changed', 'AbortError')
+          return this.transport(
+            new Request(request.clone(), { cache: 'no-store', signal: ctx?.signal }),
+          )
+        }
+        let response = await send()
+        if (
+          response.status === 403 &&
+          response.headers.has('X-Guard-Challenge') &&
+          (await this.guard.resolve(response.clone()))
+        )
+          response = await send()
+        if (epoch !== this.epoch) throw new DOMException('Session changed', 'AbortError')
+        const sensitive = /\bno-store\b/i.test(response.headers.get('Cache-Control') ?? '')
+        if (sensitive) {
+          this.cache.delete(key)
+          if (ctx) markNoStore(ctx)
+        }
+        if (response.status === 304 && entry && !sensitive)
+          return new Response(entry.body, { headers: { 'Content-Type': 'application/json' } })
+        if (!response.ok) {
+          if (response.status === 429) this.rate.record(response.headers.get('Retry-After'))
+          if ([401, 403].includes(response.status)) this.cache.clear()
+          const problem = await response.json().catch(() => null)
+          throw new HttpError(response.status, problem?.code ?? 'internal')
+        }
+        const tag = response.headers.get('ETag')
+        if (read && tag && !sensitive) {
+          const body = await response.clone().text()
+          if (epoch === this.epoch) this.cache.set(key, tag, body)
+        }
+        return response
+      },
+    })
+  }
+}

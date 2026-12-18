@@ -1,0 +1,8 @@
+{
+  "error.unauthorized": "認証情報を確認するか再ログインしてください",
+  "error.forbidden": "アクセス権がありません",
+  "error.csrf": "確認に失敗しました。再読み込みしてください",
+  "error.invalid": "入力内容を確認してください",
+  "error.conflict": "データが更新されました。再読み込みしてください",
+  "error.internal": "サービスを利用できません"
+}

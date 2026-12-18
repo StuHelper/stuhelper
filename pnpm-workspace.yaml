@@ -1,0 +1,7 @@
+packages:
+  - apps/*
+  - packages/*
+minimumReleaseAge: 0
+allowBuilds:
+  core-js: false
+  vue-demi: true

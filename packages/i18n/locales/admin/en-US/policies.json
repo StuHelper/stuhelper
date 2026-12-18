@@ -1,0 +1,18 @@
+{
+  "policies.title": "Policy Center",
+  "policies.save": "Save",
+  "policies.saved": "Saved",
+  "policies.reason": "Reason for change",
+  "policies.revision": "Revision",
+  "policies.published": "Published",
+  "policies.pending": "Pending",
+  "policies.flagged": "Flagged",
+  "policies.enabled": "Enabled",
+  "policies.disabled": "Disabled",
+  "policy.site.registration_enabled.title": "Registration",
+  "policy.site.registration_enabled.description": "Allow new accounts to be created",
+  "policy.reviews.default_moderation_mode.title": "Default moderation mode",
+  "policy.reviews.default_moderation_mode.description": "Choose the initial state of new reviews",
+  "policy.account.closure_cooling_days.title": "Account closure cooling period",
+  "policy.account.closure_cooling_days.description": "Days before an account is closed (1 to 90)"
+}
