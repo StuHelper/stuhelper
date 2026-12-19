@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useRoute } from 'vue-router'
-import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Eye, ShieldCheck, UserRound, UserRoundX } from 'lucide-vue-next'
 import { SwitchRoot, SwitchThumb } from 'reka-ui'
@@ -96,9 +96,8 @@ const busy = computed(
 )
 watch(
   [() => route.hash, () => !!activeProfile.value],
-  async ([hash, ready]) => {
+  ([hash, ready]) => {
     if (!ready || !sections.some((section) => '#' + section.id === hash)) return
-    await nextTick()
     document.getElementById(hash.slice(1))?.scrollIntoView()
   },
   { flush: 'post', immediate: true },

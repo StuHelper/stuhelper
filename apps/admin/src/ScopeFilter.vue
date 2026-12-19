@@ -11,9 +11,14 @@ const draft = reactive({
   module: filter.value.module,
   group_id: filter.value.group_id,
 })
-watch(filter, (next) => {
-  for (const key of fields) draft[key] = next[key]
-})
+watch(
+  () => [filter.value.school, filter.value.campus, filter.value.module, filter.value.group_id],
+  ([, campus, module, group_id]) => {
+    draft.campus = campus
+    draft.module = module
+    draft.group_id = group_id
+  },
+)
 const dirty = computed(() => fields.some((key) => (draft[key].trim() || '*') !== filter.value[key]))
 watch(dirty, (value) => emit('update:dirty', value), { immediate: true })
 function apply() {

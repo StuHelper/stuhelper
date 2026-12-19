@@ -17,6 +17,8 @@ html {
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
   scroll-padding-block-start: calc(var(--nav-height) + 1rem);
+  scrollbar-gutter: stable;
+  background: var(--bg);
 }
 
 body {
@@ -93,11 +95,6 @@ h2 {
   line-height: 1.18;
   letter-spacing: var(--tracking-title);
 }
-h3 {
-  font-size: 1.0625rem;
-  font-weight: 620;
-  line-height: 1.3;
-}
 
 a {
   color: var(--accent);
@@ -128,10 +125,6 @@ small {
 :focus-visible {
   outline: 3px solid color-mix(in srgb, var(--accent-fill) 55%, transparent);
   outline-offset: 2px;
-}
-main:focus-visible,
-[tabindex='-1']:focus-visible {
-  outline: none;
 }
 ::selection {
   background: color-mix(in srgb, var(--accent-fill) 26%, transparent);
@@ -207,19 +200,7 @@ main:focus-visible,
   }
 }
 
-/* The gutter stays reserved so a page shorter than the viewport does not shift the layout sideways. */
-html {
-  scrollbar-gutter: stable;
-  background: var(--bg);
-}
-
-/*
- * Appearance change: the new appearance spreads as a circle from the button.
- * Named parts are released for the moment so the whole page is one picture.
- */
-:root.theme-switching * {
-  view-transition-name: none !important;
-}
+/* Appearance change: the new appearance spreads as a circle from the button. */
 :root.theme-switching::view-transition-old(root) {
   display: block;
   animation: none;
@@ -279,8 +260,7 @@ html {
   transform: scale(0.965);
   transition-duration: 0.1s, 0.1s, 0.1s, 0.1s, 0.1s;
 }
-.btn:disabled,
-.btn[aria-disabled='true'] {
+.btn:disabled {
   opacity: 0.42;
   cursor: default;
 }
@@ -364,7 +344,7 @@ html {
 .select:focus,
 .textarea:focus {
   outline: none;
-  background: var(--surface);
+  background-color: var(--surface);
   box-shadow:
     0 0 0 1.5px var(--accent-fill),
     0 0 0 5px var(--accent-soft);
@@ -378,9 +358,6 @@ html {
 .textarea:disabled {
   opacity: 0.5;
   cursor: default;
-}
-.input[aria-invalid='true'] {
-  box-shadow: 0 0 0 1.5px var(--danger);
 }
 .textarea {
   min-height: 7rem;
@@ -596,6 +573,7 @@ html {
   border-radius: 8px;
   background: var(--tile, var(--accent-fill));
   color: #fff;
+  transition: transform 0.5s var(--spring);
 }
 .icon-tile svg {
   width: 18px;
@@ -616,8 +594,12 @@ html {
   animation: reveal 0.4s var(--ease-out);
 }
 .notice-warning {
+  margin-block-end: 1rem;
   background: var(--warning-soft);
   color: var(--warning);
+}
+.notice-warning [role='alert'] {
+  color: inherit;
 }
 .notice .btn {
   color: inherit;
@@ -751,14 +733,12 @@ html {
   text-decoration: none;
   cursor: pointer;
   outline: none;
+  transition: background-color 0.15s;
 }
 .menu-item svg {
   width: 1.0625rem;
   height: 1.0625rem;
   color: var(--label-2);
-}
-.menu-item {
-  transition: background-color 0.15s;
 }
 .menu-item[data-highlighted],
 .menu-item:hover {
@@ -819,32 +799,58 @@ html {
     scale: 0.92;
   }
 }
-.field .select,
-.field .input,
-.field .textarea {
-  font-size: 1rem;
-}
-/* Icon tiles answer a hover on the link or button that contains them. */
-.icon-tile {
-  transition: transform 0.5s var(--spring);
-}
 @media (hover: hover) {
   :is(a, button):hover > .icon-tile,
   :is(a, button):hover > * > .icon-tile {
     transform: scale(1.08) rotate(-5deg);
   }
 }
-
-.notice-warning {
-  margin-block-end: 1rem;
-}
-.notice-warning [role='alert'] {
-  color: inherit;
-}
-.signin {
+.sign-in {
+  display: grid;
+  justify-items: center;
+  gap: 0.75rem;
   max-inline-size: 28rem;
   margin: clamp(1rem, 10vh, 6rem) auto;
-  padding: clamp(1.25rem, 4vw, 2rem);
+  padding: clamp(2rem, 6vw, 3.5rem) clamp(1.25rem, 4vw, 2rem);
+  text-align: center;
+}
+.sign-in-icon {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.sign-in-icon svg {
+  width: 28px;
+  height: 28px;
+}
+.sign-in .muted {
+  max-width: 28em;
+}
+.sign-in-body {
+  inline-size: 100%;
+  margin-block-start: 0.5rem;
+  text-align: start;
+}
+.skeleton {
+  display: grid;
+  gap: 0.75rem;
+}
+.skeleton span[aria-hidden] {
+  display: block;
+  height: 8rem;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(100deg, var(--fill) 30%, var(--fill-strong) 50%, var(--fill) 70%) 0 0 /
+    220% 100%;
+  animation: shimmer 1.6s linear infinite;
+}
+@keyframes shimmer {
+  to {
+    background-position: -220% 0;
+  }
 }
 .divider {
   display: flex;

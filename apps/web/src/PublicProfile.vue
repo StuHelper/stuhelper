@@ -6,7 +6,7 @@ import { errorKey, useScopedQuery } from '@stuhelper/vue-core'
 const { t } = useI18n()
 const route = useRoute()
 const username = () => String(route.params.username)
-const { data, error } = useScopedQuery(
+const { data, error, isPending } = useScopedQuery(
   'public-profile',
   async (api) =>
     (await api().GET('/api/v1/users/{username}', { params: { path: { username: username() } } }))
@@ -15,7 +15,10 @@ const { data, error } = useScopedQuery(
 )
 </script>
 <template>
-  <article class="public-profile card stack">
+  <div v-if="isPending && !data && !error" class="public-profile skeleton" aria-busy="true">
+    <span aria-hidden="true" />
+  </div>
+  <article v-else class="public-profile card stack">
     <template v-if="data">
       <div class="row profile-intro">
         <ProfileAvatar :name="data.display_name" :src="data.avatar_url" />

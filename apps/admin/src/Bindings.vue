@@ -38,9 +38,12 @@ const { data: roles, error: roleError } = useScopedQuery(
 )
 const removing = ref<components['schemas']['BindingView']>()
 const reason = ref('')
-watch(filter, () => {
-  removing.value = undefined
-})
+watch(
+  () => [filter.value.school, filter.value.campus, filter.value.module, filter.value.group_id],
+  () => {
+    removing.value = undefined
+  },
+)
 const revoke = useScopedMutation<string>(async (http, id) => {
   await http.api().DELETE('/api/v1/admin/bindings/{id}', {
     params: { path: { id } },

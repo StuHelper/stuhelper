@@ -56,7 +56,6 @@ const tokenTheme = computed(() => {
   }
 })
 watchEffect(() => {
-  document.documentElement.classList.toggle('dark', theme.value === 'dark')
   document.title = 'StuHelper · ' + t(current.value?.title ?? 'common.admin')
 })
 </script>
@@ -127,7 +126,16 @@ watchEffect(() => {
             </Button>
           </template>
         </Alert>
-        <Button v-if="oidc" size="large" :href="oidcLoginUrl()">{{
+        <Button
+          v-if="oidc && !localAuth"
+          type="primary"
+          size="large"
+          block
+          :href="oidcLoginUrl()"
+        >
+          {{ t('auth.login') }}
+        </Button>
+        <Button v-else-if="oidc" size="large" :href="oidcLoginUrl()">{{
           t('capability.auth.oidc')
         }}</Button>
         <AccountForm
@@ -136,6 +144,7 @@ watchEffect(() => {
           :busy="login.isPending.value"
           :error="login.error.value"
           @login="login.mutate($event)"
+          @clear-error="login.reset()"
         >
           <template #submit>
             <Button html-type="submit" type="primary" size="large" :loading="login.isPending.value">

@@ -6,7 +6,10 @@
     <title>StuHelper</title>
     <script>
       ;(() => {
-        const s = localStorage.getItem('stuhelper.theme')
+        let s = null
+        try {
+          s = localStorage.getItem('stuhelper.theme')
+        } catch {}
         const t =
           s === 'dark' || s === 'light'
             ? s

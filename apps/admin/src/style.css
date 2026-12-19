@@ -16,7 +16,7 @@
   --sh-ease: var(--ease-out);
 }
 
-html.dark {
+:root[data-theme='dark'] {
   --background-deep: 0 0% 0%;
   --background: 240 3% 11%;
   --foreground: 0 0% 95%;
@@ -68,18 +68,9 @@ body,
 }
 
 .ant-input,
-.ant-input-affix-wrapper,
-.ant-input-number,
-.ant-picker,
 .ant-select:not(.ant-select-customize-input) .ant-select-selector {
   border-color: hsl(var(--border));
   box-shadow: none;
-}
-
-.ant-form-item-label > label {
-  color: hsl(var(--muted-foreground));
-  font-size: 13px;
-  font-weight: 500;
 }
 
 .ant-card {
@@ -132,14 +123,6 @@ body,
   overflow: hidden;
 }
 
-.ant-drawer .ant-drawer-header {
-  padding: 10px 16px;
-}
-
-.ant-drawer .ant-drawer-body {
-  padding: 14px 16px;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .ant-btn {
     transition-duration: 0.01ms;
@@ -171,14 +154,14 @@ body,
 .row,
 .tabs,
 .tabs > div,
-.identity,
-button.ant-btn {
+.identity {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 button.ant-btn {
   display: inline-flex;
+  align-items: center;
   justify-content: center;
   gap: 6px;
 }
@@ -374,6 +357,11 @@ button.ant-btn {
   font-size: 13px;
   color: hsl(var(--muted-foreground));
   font-weight: 500;
+}
+.stack legend {
+  font-size: 13px;
+  font-weight: 500;
+  color: hsl(var(--muted-foreground));
 }
 .policies,
 .choices {

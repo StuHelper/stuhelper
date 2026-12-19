@@ -3,11 +3,16 @@ import { useI18n } from 'vue-i18n'
 import { KeyRound } from 'lucide-vue-next'
 import { AccountForm, oidcLoginUrl, type useSession } from '@stuhelper/vue-core'
 
-defineProps<{ localAuth: boolean; oidc: boolean; login: ReturnType<typeof useSession>['login'] }>()
+defineProps<{
+  localAuth: boolean
+  oidc: boolean
+  login: ReturnType<typeof useSession>['login']
+  returnTo?: string
+}>()
 const { t } = useI18n()
 </script>
 <template>
-  <a v-if="oidc" class="btn btn-primary" :href="oidcLoginUrl()">
+  <a v-if="oidc" class="btn btn-primary" :href="oidcLoginUrl(returnTo)">
     <KeyRound aria-hidden="true" />
     {{ t('capability.auth.oidc') }}
   </a>
@@ -17,5 +22,6 @@ const { t } = useI18n()
     :busy="login.isPending.value"
     :error="login.error.value"
     @login="login.mutate($event)"
+    @clear-error="login.reset()"
   />
 </template>

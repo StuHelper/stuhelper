@@ -88,6 +88,20 @@ function normalizeSchool(raw: unknown) {
   const value = typeof raw === 'string' ? raw.trim() : ''
   return value && value !== '*' ? value : ''
 }
+function readStorage(key: string) {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+function writeStorage(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    // Ignore blocked storage or full quota in restricted browser contexts.
+  }
+}
 function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages: Bundles) {
   const principal = shallowRef<User>()
   const router = createStuHelperRouter(routes)
@@ -104,7 +118,7 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
   const themeKey = 'stuhelper.theme'
   const media = window.matchMedia?.('(prefers-color-scheme: dark)')
   const readTheme = (): 'dark' | 'light' => {
-    const saved = localStorage.getItem(themeKey)
+    const saved = readStorage(themeKey)
     return saved === 'dark' || saved === 'light' ? saved : media?.matches ? 'dark' : 'light'
   }
   const theme = ref<'dark' | 'light'>(readTheme())
@@ -118,13 +132,13 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
   })
   function toggleTheme() {
     theme.value = theme.value === 'dark' ? 'light' : 'dark'
-    localStorage.setItem(themeKey, theme.value)
+    writeStorage(themeKey, theme.value)
   }
   function disposeTheme() {
     media?.removeEventListener('change', syncTheme)
     stopThemeWatch()
   }
-  const locale = ref(localStorage.getItem('locale') ?? 'zh-CN')
+  const locale = ref(readStorage('locale') ?? 'zh-CN')
   if (!Object.hasOwn(messages, locale.value)) locale.value = 'zh-CN'
   const sessionEpoch = ref(0)
   const authSeq = ref(0)
@@ -244,7 +258,7 @@ export function createShell(
     const locale = rt.locale.value
     document.documentElement.lang = locale
     document.documentElement.dir = direction(locale)
-    localStorage.setItem('locale', locale)
+    writeStorage('locale', locale)
     i18n.global.locale.value = locale
   })
   if (import.meta.env.VITE_E2E === '1') {
@@ -314,10 +328,15 @@ export function useScopedMutation<T>(
   })
 }
 export function useCapabilities() {
-  return useScopedQuery(
+  const query = useScopedQuery(
     'capabilities',
     async (api) => (await api().GET('/api/v1/system/capabilities')).data!,
   )
+  // Retain the last confirmed public capability list across 403 purges and offline logout.
+  const data = computed<components['schemas']['Capabilities'] | undefined>(
+    (previous) => query.data.value ?? previous,
+  )
+  return { ...query, data }
 }
 export function useSession() {
   const {

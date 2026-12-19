@@ -3,10 +3,16 @@ import { ref, type Component } from 'vue'
 import { errorKey } from './index'
 import { useI18n } from 'vue-i18n'
 const props = defineProps<{ busy: boolean; error: unknown; inputComponent?: Component }>()
-const emit = defineEmits<{ login: [{ username: string; password: string }] }>()
+const emit = defineEmits<{ login: [{ username: string; password: string }]; clearError: [] }>()
 const { t } = useI18n()
 const username = ref(''),
   password = ref('')
+function update(field: 'username' | 'password', event: Event) {
+  const value = (event.target as HTMLInputElement).value
+  if (field === 'username') username.value = value
+  else password.value = value
+  emit('clearError')
+}
 function submit() {
   if (props.busy) return
   emit('login', { username: username.value, password: password.value })
@@ -24,7 +30,7 @@ function submit() {
         name="username"
         autocomplete="username"
         required
-        @input="username = ($event.target as HTMLInputElement).value"
+        @input="update('username', $event)"
       />
     </label>
     <label class="field">
@@ -37,7 +43,7 @@ function submit() {
         type="password"
         autocomplete="current-password"
         required
-        @input="password = ($event.target as HTMLInputElement).value"
+        @input="update('password', $event)"
       />
     </label>
     <p v-if="error" role="alert">{{ t(errorKey(error)) }}</p>

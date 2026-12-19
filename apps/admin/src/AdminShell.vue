@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
 import { useRoute, useRouter, type LocationQuery } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
@@ -44,13 +44,9 @@ const defaultSchool = computed(() => {
   const grants = principal.value.grants.filter((g) => g.permission === route.meta.permission)
   return grants.some((g) => g.school === '*') ? '' : (grants[0]?.school ?? '')
 })
-watch(
-  [defaultSchool, () => route.matched.length],
-  ([value, matched]) => {
-    if (value && matched > 0) school.value = value
-  },
-  { immediate: true },
-)
+watchEffect(() => {
+  if (defaultSchool.value && route.matched.length > 0) school.value = defaultSchool.value
+})
 // Keep only applied filter dimensions for each open tab. The school is shared.
 const tabs = ref(new Map<string, LocationQuery>())
 const target = (path: string) => ({
@@ -60,22 +56,18 @@ const target = (path: string) => ({
 const visited = computed(() =>
   [...tabs.value.keys()].flatMap((path) => props.menus.filter((item) => item.path === path)),
 )
-watch(
-  [
-    principal,
-    () => props.ready,
-    () => props.current,
-    () => props.menus,
-    () => route.path,
-    () => route.matched.length,
-  ],
-  ([user, ready, current, menus, path, matched]) => {
-    if (user && ready && matched > 0 && !current && path === '/' && menus.length > 0) {
-      void router.replace(target(menus[0].path))
-    }
-  },
-  { immediate: true },
-)
+watchEffect(() => {
+  if (
+    principal.value &&
+    props.ready &&
+    route.matched.length > 0 &&
+    !props.current &&
+    route.path === '/' &&
+    props.menus.length > 0
+  ) {
+    void router.replace(target(props.menus[0].path))
+  }
+})
 watch(
   [() => route.fullPath, () => props.current, principal],
   ([, current, user]) => {
