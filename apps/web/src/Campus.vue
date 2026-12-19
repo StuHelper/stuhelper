@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
-import { BookOpen, FolderOpen, ShieldCheck } from 'lucide-vue-next'
+import { BookOpen, FolderOpen, LockKeyhole, ShieldCheck } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import { oidcLoginUrl, useSession, useNavigation } from '@stuhelper/vue-core'
 import CampusHome from './CampusHome.vue'
@@ -26,23 +26,23 @@ const introductions = [
       <h1>{{ t('catalog.title') }}</h1>
       <p class="lead">{{ t('catalog.intro') }}</p>
     </section>
-    <section v-if="ready && (pureSso || localAuth || oidc)" class="card access stack" :class="{ sso: pureSso }">
-      <template v-if="pureSso">
-        <a class="btn btn-primary" :href="oidcLoginUrl(route.fullPath)">
-          {{ t('auth.login') }}
-        </a>
-      </template>
-      <template v-else>
-        <h2>{{ t('auth.login') }}</h2>
+    <section v-if="ready && (pureSso || localAuth || oidc)" class="card panel">
+      <span class="panel-icon" aria-hidden="true"><LockKeyhole /></span>
+      <h2 class="panel-title">{{ t('account.signInRequired') }}</h2>
+      <p class="muted panel-text">{{ t('account.signInHint') }}</p>
+      <a v-if="pureSso" class="btn btn-primary" :href="oidcLoginUrl(route.fullPath)">
+        {{ t('auth.login') }}
+      </a>
+      <div v-else class="panel-form stack">
         <SignIn :local-auth="localAuth" :oidc="oidc" :login="login" :return-to="route.fullPath" />
-      </template>
+      </div>
     </section>
     <ul class="intro">
       <li v-for="item in introductions" :key="item.key" class="card">
         <span class="icon-tile" :style="{ '--tile': item.color }"
           ><component :is="item.icon" aria-hidden="true"
         /></span>
-        <h2>{{ t('catalog.' + item.key) }}</h2>
+        <h2 class="d-title">{{ t('catalog.' + item.key) }}</h2>
         <p class="small muted">{{ t('catalog.' + item.key + 'Hint') }}</p>
       </li>
     </ul>
@@ -64,15 +64,36 @@ const introductions = [
   font-size: clamp(1.0625rem, 1rem + 0.4vw, 1.3125rem);
   line-height: 1.45;
 }
-.access {
-  width: min(100%, 28rem);
+.panel {
+  display: grid;
+  justify-items: center;
+  gap: 0.625rem;
+  text-align: center;
 }
-.access.sso {
-  width: fit-content;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1rem 1.25rem;
+.panel-icon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.panel-icon svg {
+  width: 26px;
+  height: 26px;
+}
+.panel-title {
+  font-size: clamp(1.375rem, 1.2rem + 0.8vw, 1.75rem);
+  font-weight: 650;
+}
+.panel-text {
+  max-width: 30em;
+}
+.panel-form {
+  width: min(100%, 24rem);
+  margin-block-start: 0.5rem;
+  text-align: start;
 }
 .intro {
   display: grid;

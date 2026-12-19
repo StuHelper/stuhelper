@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { ChevronsDownUp, ChevronsUpDown } from 'lucide-vue-next'
 import DirectoryGroup from './DirectoryGroup.vue'
 import type { CourseFilter, Schema } from './catalog'
 
@@ -25,7 +26,7 @@ const groups = computed(() => {
 })
 const masonry = ref<HTMLElement>()
 const columnCount = ref(1)
-const columnWidth = 22 * 16
+const columnWidth = 26 * 16
 let sizes: ResizeObserver | undefined
 watch(masonry, (el) => {
   sizes?.disconnect()
@@ -62,15 +63,19 @@ function toggle(id: string) {
 </script>
 <template>
   <div class="stack">
-    <div class="row">
-      <button class="btn btn-sm" @click="expanded = new Set(groups.map((group) => group.id))">
-        {{ t('catalog.expandGroups') }}
+    <div v-if="groups.length" class="bulk">
+      <button
+        class="btn btn-sm"
+        type="button"
+        @click="expanded = new Set(groups.map((group) => group.id))"
+      >
+        <ChevronsUpDown aria-hidden="true" />{{ t('catalog.expandGroups') }}
       </button>
-      <button class="btn btn-sm btn-ghost" @click="expanded = new Set()">
-        {{ t('catalog.collapseGroups') }}
+      <button class="btn btn-sm" type="button" @click="expanded = new Set()">
+        <ChevronsDownUp aria-hidden="true" />{{ t('catalog.collapseGroups') }}
       </button>
     </div>
-    <div ref="masonry" class="masonry">
+    <div ref="masonry" class="masonry d-list-in">
       <div v-for="(column, index) in columns" :key="index" class="masonry-column">
         <DirectoryGroup
           v-for="group in column"
@@ -86,16 +91,21 @@ function toggle(id: string) {
   </div>
 </template>
 <style scoped>
+.bulk {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.375rem;
+}
 .masonry {
   display: flex;
   gap: 0.875rem;
   align-items: flex-start;
 }
 .masonry-column {
-  display: flex;
+  display: grid;
   flex: 1 1 0;
   min-width: 0;
-  flex-direction: column;
   gap: 0.875rem;
 }
 </style>

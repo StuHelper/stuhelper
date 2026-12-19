@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { BookOpen, Building2, GraduationCap, X } from 'lucide-vue-next'
+import { BookOpen, Building2, ChevronRight, GraduationCap, X } from 'lucide-vue-next'
 import { useScopedPages, useSchoolScope } from '@stuhelper/vue-core'
 import { useSchools, type Schema } from './catalog'
 import PageHeader from './PageHeader.vue'
@@ -38,8 +38,9 @@ function set(values: LocationQueryRaw) {
 }
 function clear() {
   draft.value = ''
-  set({ q: undefined })
+  set({ q: undefined, kind: undefined, school: undefined, campus: undefined })
 }
+const hasFilters = computed(() => Boolean(q.value || kind.value !== 'all' || school.value || campus.value))
 const filters = computed(() => ({
   q: q.value,
   kind: kind.value,
@@ -77,13 +78,13 @@ function link(hit: Schema['SearchHit']) {
         {{ t('catalog.submit') }}
       </button>
       <button
-        v-if="q || draft"
+        v-if="hasFilters"
         type="button"
         class="btn btn-icon btn-ghost"
-        :aria-label="t('catalog.clearSearch')"
+        :aria-label="t('catalog.clearFilters')"
         @click="clear"
       >
-        <X />
+        <X aria-hidden="true" />
       </button>
     </form>
     <TabBar
@@ -148,28 +149,31 @@ function link(hit: Schema['SearchHit']) {
         <button
           v-if="kind !== 'all' || school || campus"
           class="btn btn-sm"
+          type="button"
           @click="set({ kind: undefined, school: undefined, campus: undefined })"
         >
           {{ t('catalog.clearFilters') }}
         </button>
       </div>
-      <section v-for="group in groups" :key="group.value" class="stack">
-        <h2>{{ t('catalog.' + group.label) }}</h2>
-        <ul class="card flush">
+      <section v-for="group in groups" :key="group.value" class="stack-sm">
+        <h2 class="d-title">{{ t('catalog.' + group.label) }}</h2>
+        <ul class="group">
           <li v-for="item in group.items" :key="item.id">
-            <RouterLink :to="link(item)" class="entry">
+            <RouterLink :to="link(item)" class="group-row has-icon">
               <span class="icon-tile" :style="{ '--tile': group.color }"
-                ><component :is="group.icon"
+                ><component :is="group.icon" aria-hidden="true"
               /></span>
               <span class="group-body">
-                <strong>{{ item.name }}</strong>
-                <bdi class="subtle">{{
-                  [item.code, item.title, item.short_code].filter(Boolean).join(' · ')
-                }}</bdi>
+                <span class="group-title truncate">{{ item.name }}</span>
+                <span class="subtle">{{
+                  [item.code, item.title].filter(Boolean).join(' \u00b7 ') ||
+                  t('catalog.' + item.kind)
+                }}</span>
               </span>
-              <span class="catalog-badge">{{
+              <span class="subtle school-label">{{
                 schools?.find((s) => s.slug === item.school)?.name ?? item.school
               }}</span>
+              <ChevronRight class="chevron" aria-hidden="true" />
             </RouterLink>
           </li>
         </ul>
@@ -177,6 +181,7 @@ function link(hit: Schema['SearchHit']) {
       <button
         v-if="query.hasNextPage.value"
         class="btn catalog-more"
+        type="button"
         :disabled="query.isFetching.value"
         @click="query.fetchNextPage()"
       >
@@ -188,6 +193,7 @@ function link(hit: Schema['SearchHit']) {
 <style scoped>
 .search-row {
   display: flex;
+  align-items: center;
   gap: 0.5rem;
 }
 .search-row .btn {
@@ -204,7 +210,11 @@ function link(hit: Schema['SearchHit']) {
   gap: 0.75rem;
   margin-block-start: 0.75rem;
 }
-.catalog-badge {
-  max-width: 38%;
+.school-label {
+  flex: none;
+  max-width: 36%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

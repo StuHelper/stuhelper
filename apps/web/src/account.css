@@ -53,29 +53,6 @@
   height: 16px;
 }
 
-.page-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 1rem 2rem;
-}
-.page-header-copy {
-  display: grid;
-  gap: 0.5rem;
-  flex: 1 1 22rem;
-  max-width: 44rem;
-  min-width: 0;
-}
-.page-header-copy h1 {
-  overflow-wrap: anywhere;
-}
-.page-description {
-  color: var(--label-2);
-  font-size: 1rem;
-  line-height: 1.4;
-}
-
 .public-profile {
   text-align: start;
   max-inline-size: 42rem;

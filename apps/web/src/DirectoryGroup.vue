@@ -69,8 +69,8 @@ watchEffect(() => {
 <template>
   <section ref="element" class="card flush" :style="{ '--hue': hue(group.id) }">
     <header class="group-head">
-      <h2>{{ group.name }}</h2>
-      <span class="subtle">{{ t('catalog.totalCourses', { p0: n(group.count) }) }}</span>
+      <h2 class="card-title truncate">{{ group.name }}</h2>
+      <span class="subtle group-summary">{{ t('catalog.totalCourses', { p0: n(group.count) }) }}</span>
     </header>
     <CourseRows :rows="rows" :info="info" compact />
     <QueryNotice
@@ -100,16 +100,21 @@ section {
   align-items: baseline;
   justify-content: space-between;
   gap: 0.75rem;
+  min-width: 0;
   padding: 0.625rem 0.875rem;
   border: 2px solid var(--hue);
   border-block-end: 0.5px solid var(--separator);
   border-start-start-radius: var(--radius-lg);
   border-start-end-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--hue) 9%, var(--surface));
-  overflow-wrap: anywhere;
 }
-h2 {
-  font-size: 1rem;
+.group-head .card-title {
+  min-width: 0;
+}
+.group-summary {
+  flex: none;
+  font-size: 0.8125rem;
+  white-space: nowrap;
 }
 .more {
   display: flex;
@@ -128,6 +133,11 @@ h2 {
 }
 .more:hover {
   background: var(--fill);
+}
+.more svg {
+  width: 1rem;
+  height: 1rem;
+  transition: transform 0.2s;
 }
 .more[aria-expanded='true'] svg {
   transform: rotate(180deg);

@@ -2,56 +2,72 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { hue, type Schema } from './catalog'
+
 const props = defineProps<{
   rows: Schema['CourseItem'][]
   info: Schema['Structure']
   compact?: boolean
 }>()
 const { t, n } = useI18n()
+const dash = '\u2014'
 const entries = computed(() =>
-  props.rows.map((course) => ({
-    course,
-    department: props.info.departments.find((d) => d.id === course.department_id)?.name,
-    category: props.info.categories.find((c) => c.id === course.category_id),
-    teachers: course.teachers.map((teacher) => teacher.name).join(' · '),
-    subtitle: [
-      course.course_code,
-      course.credits === null
-        ? t('catalog.creditsUnknown')
-        : t('catalog.credits', { credits: n(course.credits) }),
-    ]
-      .filter(Boolean)
-      .join(' · '),
-  })),
+  props.rows.map((course) => {
+    const department = props.info.departments.find((d) => d.id === course.department_id)?.name
+    const category = props.info.categories.find((c) => c.id === course.category_id)
+    const creditsText =
+      course.credits === null ? '' : t('catalog.credits', { credits: n(course.credits) })
+    const second = props.compact ? creditsText || category?.name : department
+    return {
+      course,
+      department,
+      category,
+      teachers: course.teachers.map((teacher) => teacher.name).join(' \u00b7 '),
+      subtitle: [course.course_code, creditsText].filter(Boolean).join(' \u00b7 '),
+      phoneLead: [course.course_code, second].filter(Boolean).join(' \u00b7 '),
+    }
+  }),
 )
 </script>
 <template>
   <div :class="compact ? 'compact' : 'card flush'">
     <div v-if="!compact" class="line head" aria-hidden="true">
       <span
-        v-for="label in ['course', 'department', 'category', 'instructors', 'shortCode']"
+        v-for="label in ['course', 'department', 'category', 'instructors']"
         :key="label"
+        :class="{ dept: label === 'department' }"
         >{{ t('catalog.' + label) }}</span
       >
     </div>
     <ul>
-      <li v-for="{ course, category, teachers, department, subtitle } in entries" :key="course.id">
-        <RouterLink class="line" :to="'/courses/' + course.short_code">
-          <span class="group-body">
-            <strong>{{ course.name }}</strong>
-            <span class="subtle">{{ subtitle }}</span>
-            <span class="subtle phone">{{
-              [compact ? '' : department, category?.name, teachers].filter(Boolean).join(' · ')
-            }}</span>
+      <li
+        v-for="{ course, category, teachers, department, subtitle, phoneLead } in entries"
+        :key="course.id"
+      >
+        <RouterLink class="line" :class="{ compact }" :to="'/courses/' + course.short_code">
+          <span class="main">
+            <strong class="name truncate">{{ course.name }}</strong>
+            <span v-if="subtitle" class="subtle truncate">{{ subtitle }}</span>
+            <span v-if="phoneLead" class="subtle phone"
+              ><span class="truncate">{{ phoneLead }}</span></span
+            >
           </span>
-          <span class="cell">{{ department }}</span>
-          <span class="cell"
-            ><span v-if="category" class="catalog-badge" :style="{ '--hue': hue(category.id) }">{{
-              category.name
-            }}</span></span
-          >
-          <span class="cell">{{ teachers }}</span>
-          <bdi class="mono subtle">{{ course.short_code }}</bdi>
+          <template v-if="!compact">
+            <span class="cell small truncate dept" :class="{ none: !department }">{{
+              department || dash
+            }}</span>
+            <span class="cell"
+              ><span
+                v-if="category"
+                class="tag tag-hue"
+                :style="{ '--hue': hue(category.id) }"
+                :title="category.name"
+                >{{ category.name }}</span
+              ></span
+            >
+            <span class="cell small truncate" :class="{ none: !teachers }">{{
+              teachers || dash
+            }}</span>
+          </template>
         </RouterLink>
       </li>
     </ul>
@@ -59,66 +75,98 @@ const entries = computed(() =>
 </template>
 <style scoped>
 .line {
+  position: relative;
   display: grid;
   align-items: center;
   gap: 0.75rem;
-  min-height: 52px;
-  padding: 0.5rem 1rem;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.3fr) 6rem;
+  min-height: 48px;
+  padding: 0.25rem 1rem;
+  grid-template-columns: minmax(0, 1fr) 12rem 9rem 10rem;
   color: var(--label);
   font-size: 0.9375rem;
-  overflow-wrap: anywhere;
 }
-.line strong {
-  font-weight: 550;
+.line.compact {
+  grid-template-columns: minmax(0, 1fr);
+}
+li + li .line {
+  border-block-start: 0.5px solid var(--separator);
 }
 .line:hover:not(.head) {
   background: var(--accent-soft);
   text-decoration: none;
 }
-.line:hover:not(.head) strong {
+.line:hover:not(.head) .name {
   color: var(--accent);
 }
 .head {
   min-height: 34px;
+  padding-block: 0.25rem;
   border-block-end: 0.5px solid var(--separator);
   color: var(--label-3);
   font-size: 0.8125rem;
 }
-li + li .line {
-  border-block-start: 0.5px solid var(--separator);
+.main {
+  display: grid;
+  min-width: 0;
+  line-height: 1.3;
+}
+.name {
+  color: var(--label);
+  font-size: 0.9375rem;
+  font-weight: 550;
+}
+.main .subtle {
+  font-size: 0.75rem;
 }
 .cell {
+  min-width: 0;
   color: var(--label-2);
-  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
 }
-.catalog-badge {
+.cell.none {
+  color: var(--label-3);
+}
+.cell .tag {
   display: inline-block;
-  background: color-mix(in srgb, var(--hue) 15%, transparent);
-  color: color-mix(in srgb, var(--hue) 50%, var(--label));
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .phone {
   display: none;
 }
-.compact .line {
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-.compact .cell {
-  display: none;
-}
-.compact .phone {
-  display: block;
+@media (min-width: 761px) {
+  @container (max-width: 48rem) {
+    .line:not(.compact) {
+      grid-template-columns: minmax(0, 1fr) 9rem 9rem;
+    }
+    .dept {
+      display: none;
+    }
+  }
 }
 @media (max-width: 760px) {
-  .line {
-    grid-template-columns: minmax(0, 1fr) auto;
+  .line,
+  .line.compact {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0.5rem 0.875rem;
   }
   .head,
   .cell {
     display: none;
   }
+  .main > .subtle.truncate:not(.phone) {
+    display: none;
+  }
   .phone {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+  .name {
+    white-space: normal;
   }
 }
 </style>
