@@ -1,0 +1,18 @@
+{
+  "nav.account": "Меню аккаунта",
+  "nav.campus": "Кампус",
+  "nav.campusSections": "Навигация по кампусу",
+  "nav.courses": "Курсы",
+  "nav.discover": "Обзор",
+  "nav.me": "Профиль",
+  "nav.platform": "Открытая платформа",
+  "nav.primary": "Основная навигация",
+  "nav.products": "Продукты",
+  "nav.teachers": "Преподаватели",
+  "shell.contact": "Связь и отзывы",
+  "shell.footer": "Курсы и преподаватели",
+  "shell.skip": "Перейти к основному содержимому",
+  "shell.themeDark": "Включить тёмное оформление",
+  "shell.themeLight": "Включить светлое оформление",
+  "shell.themeSystem": "Следовать оформлению системы"
+}

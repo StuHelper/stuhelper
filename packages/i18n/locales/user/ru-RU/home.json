@@ -1,0 +1,16 @@
+{
+  "home.description": "Войдите, чтобы найти курсы и преподавателей вашего вуза и посмотреть историю занятий.",
+  "home.entries.courses.text": "Ищите курсы по факультету и категории.",
+  "home.entries.courses.title": "Каталог курсов",
+  "home.entries.me.text": "Здесь можно изменить имя пользователя, аватар и информацию о себе.",
+  "home.entries.me.title": "Личный кабинет",
+  "home.entries.teachers.text": "Найдите преподавателя по имени и посмотрите его кафедру и курсы, которые он вёл.",
+  "home.entries.teachers.title": "Преподаватели и их курсы",
+  "home.eyebrow": "StuHelper",
+  "home.title": "Курсы и преподаватели",
+  "notFound.code": "404",
+  "notFound.description": "Возможно, адрес указан неверно или функция пока недоступна.",
+  "notFound.disabled": "Эта функция не включена",
+  "notFound.home": "На главную",
+  "notFound.title": "Эта страница недоступна"
+}

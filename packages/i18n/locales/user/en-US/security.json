@@ -1,0 +1,13 @@
+{
+  "security.closure.cancel": "Cancel closure request",
+  "security.closure.cancelled": "Closure request cancelled",
+  "security.closure.hint": "Closing covers only the StuHelper account. Your single sign-on account and other applications keep working.",
+  "security.closure.phrase": "close my account",
+  "security.closure.request": "Request closure",
+  "security.closure.requested": "Closure request submitted",
+  "security.closure.scope": "Only the StuHelper account is closed. Your single sign-on account is kept and other applications keep working.",
+  "security.closure.submit": "Submit closure request",
+  "security.closure.title": "Close account",
+  "security.closure.typeToConfirm": "Type “{phrase}” to continue",
+  "security.title": "Account and security"
+}

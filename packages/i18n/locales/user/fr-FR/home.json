@@ -1,0 +1,16 @@
+{
+  "home.description": "Connectez-vous pour découvrir les cours, les enseignants et leurs enseignements par établissement.",
+  "home.entries.courses.text": "Explorez les cours par établissement et catégorie.",
+  "home.entries.courses.title": "Catalogue des cours",
+  "home.entries.me.text": "Gérez votre identifiant, votre avatar et votre biographie.",
+  "home.entries.me.title": "Espace personnel",
+  "home.entries.teachers.text": "Recherchez un enseignant par son nom pour consulter son département et ses cours.",
+  "home.entries.teachers.title": "Enseignants et cours dispensés",
+  "home.eyebrow": "StuHelper",
+  "home.title": "Cours et enseignants",
+  "notFound.code": "404",
+  "notFound.description": "L’adresse est peut-être incorrecte ou la fonctionnalité n’est pas encore disponible.",
+  "notFound.disabled": "Cette fonctionnalité n’est pas activée",
+  "notFound.home": "Retour à l’accueil",
+  "notFound.title": "Cette page est indisponible"
+}

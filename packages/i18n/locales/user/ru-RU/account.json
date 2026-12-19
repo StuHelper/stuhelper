@@ -1,0 +1,12 @@
+{
+  "account.menu.appearance": "Оформление",
+  "account.menu.settings": "Настройки аккаунта",
+  "account.menu.signOut": "Выйти",
+  "account.menu.themeDark": "Тёмное",
+  "account.menu.themeLight": "Светлое",
+  "account.menu.themeSystem": "Как в системе",
+  "account.signIn": "Войти",
+  "account.signInHint": "Войдите, чтобы управлять своими материалами.",
+  "account.signInRequired": "Требуется вход",
+  "account.signingOut": "Выполняется выход…"
+}

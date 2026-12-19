@@ -1,0 +1,19 @@
+{
+  "search.all": "전체",
+  "search.allResults": "전체 결과 보기",
+  "search.filter": "결과 유형",
+  "search.hotkey": "검색 (Ctrl K)",
+  "search.kinds.course": "강의",
+  "search.kinds.school": "학교",
+  "search.kinds.teacher": "교원",
+  "search.noMatch": "일치하는 내용이 없습니다.",
+  "search.open": "검색 열기",
+  "search.placeholder": "학교, 강좌, 교수 또는 단축 코드 검색",
+  "search.placeholderShort": "강의, 교원, 학교 검색",
+  "search.recent": "최근 본 페이지",
+  "search.results": "검색 결과",
+  "search.searching": "검색 중…",
+  "search.submit": "검색",
+  "search.title": "검색",
+  "search.typeToSearch": "검색어를 입력하세요."
+}

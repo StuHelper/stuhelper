@@ -1,12 +1,12 @@
 {
-  "error.unauthorized": "请检查登录信息或重新登录",
-  "error.forbidden": "没有访问权限",
-  "error.csrf": "请求验证失败，请刷新页面",
-  "error.invalid": "请检查输入内容",
   "error.conflict": "数据已变更，请刷新后重试",
-  "error.internal": "服务暂时不可用",
+  "error.consent_required": "请先同意当前版本的使用条款",
+  "error.csrf": "请求验证失败，请刷新页面",
+  "error.forbidden": "没有访问权限",
   "error.guard_challenge": "请完成安全验证",
-  "error.rate_limited": "请求过于频繁，请稍后重试",
+  "error.internal": "服务暂时不可用",
+  "error.invalid": "请检查输入内容",
   "error.not_found": "未找到请求的内容",
-  "error.consent_required": "请先同意当前版本的使用条款"
+  "error.rate_limited": "请求过于频繁，请稍后重试",
+  "error.unauthorized": "请检查登录信息或重新登录"
 }

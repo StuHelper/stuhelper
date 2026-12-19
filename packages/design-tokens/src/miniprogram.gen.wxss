@@ -18,6 +18,7 @@ page {
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --control-touch: 40px;
   --subnav-height: 48px;
+  --reading: 46rem;
   --spring: linear(0, .009, .035 2.1%, .141 4.4%, .723 12.9%, .938 16.7%, 1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%, 1.129 32.8%, 1.051 39.6%, 1.017 43.1%, .991, .977 51%, .974 53.8%, .975 57.1%, .997 69.8%, 1.003 76.9%, 1);
   --focus-ring: var(--accent);
   --nav-height: var(--bar-height);
@@ -69,6 +70,13 @@ page, page.light {
   --c-flame: rgba(255, 106, 0, 1);
   --info: rgba(31, 71, 224, 1);
   --info-soft: rgba(45, 91, 255, 0.09);
+  --c-indigo: rgba(88, 86, 214, 1);
+  --c-cyan: rgba(50, 173, 230, 1);
+  --c-pink: rgba(255, 45, 85, 1);
+  --c-gray: rgba(142, 142, 147, 1);
+  --accent-fill-hover: rgba(74, 114, 255, 1);
+  --badge-fill: rgba(215, 0, 21, 1);
+  --success-soft: rgba(52, 199, 89, 0.14);
 }
 @media (prefers-color-scheme: dark) {
 page {
@@ -114,6 +122,13 @@ page {
   --c-flame: rgba(255, 125, 36, 1);
   --info: rgba(157, 177, 255, 1);
   --info-soft: rgba(110, 140, 255, 0.15);
+  --c-indigo: rgba(109, 106, 232, 1);
+  --c-cyan: rgba(64, 200, 224, 1);
+  --c-pink: rgba(255, 55, 95, 1);
+  --c-gray: rgba(152, 152, 157, 1);
+  --accent-fill-hover: rgba(100, 133, 255, 1);
+  --badge-fill: rgba(224, 24, 45, 1);
+  --success-soft: rgba(48, 209, 88, 0.17);
 }
 }
 page.dark {
@@ -159,4 +174,11 @@ page.dark {
   --c-flame: rgba(255, 125, 36, 1);
   --info: rgba(157, 177, 255, 1);
   --info-soft: rgba(110, 140, 255, 0.15);
+  --c-indigo: rgba(109, 106, 232, 1);
+  --c-cyan: rgba(64, 200, 224, 1);
+  --c-pink: rgba(255, 55, 95, 1);
+  --c-gray: rgba(152, 152, 157, 1);
+  --accent-fill-hover: rgba(100, 133, 255, 1);
+  --badge-fill: rgba(224, 24, 45, 1);
+  --success-soft: rgba(48, 209, 88, 0.17);
 }

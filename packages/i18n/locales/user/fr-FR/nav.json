@@ -1,0 +1,18 @@
+{
+  "nav.account": "Menu du compte",
+  "nav.campus": "Campus",
+  "nav.campusSections": "Navigation du campus",
+  "nav.courses": "Cours",
+  "nav.discover": "Découvrir",
+  "nav.me": "Moi",
+  "nav.platform": "Plateforme ouverte",
+  "nav.primary": "Navigation principale",
+  "nav.products": "Produits",
+  "nav.teachers": "Enseignants",
+  "shell.contact": "Contact et retours",
+  "shell.footer": "Cours et enseignants",
+  "shell.skip": "Aller au contenu principal",
+  "shell.themeDark": "Passer à l’apparence sombre",
+  "shell.themeLight": "Passer à l’apparence claire",
+  "shell.themeSystem": "Suivre l’apparence du système"
+}

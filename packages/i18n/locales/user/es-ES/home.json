@@ -1,0 +1,16 @@
+{
+  "home.description": "Inicia sesión para consultar cursos, docentes y su historial por institución.",
+  "home.entries.courses.text": "Explora cursos por facultad y categoría.",
+  "home.entries.courses.title": "Catálogo de cursos",
+  "home.entries.me.text": "Gestiona tu nombre de usuario, avatar y biografía.",
+  "home.entries.me.title": "Área personal",
+  "home.entries.teachers.text": "Busca docentes por nombre y consulta sus departamentos y los cursos que han impartido.",
+  "home.entries.teachers.title": "Docentes y cursos impartidos",
+  "home.eyebrow": "StuHelper",
+  "home.title": "Cursos y profesores",
+  "notFound.code": "404",
+  "notFound.description": "La dirección puede ser incorrecta o la función aún no está disponible.",
+  "notFound.disabled": "Esta función no está habilitada",
+  "notFound.home": "Volver al inicio",
+  "notFound.title": "Esta página no está disponible"
+}

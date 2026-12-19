@@ -1,0 +1,19 @@
+{
+  "search.all": "全部",
+  "search.allResults": "查看全部结果",
+  "search.filter": "结果类型",
+  "search.hotkey": "搜索（Ctrl K）",
+  "search.kinds.course": "课程",
+  "search.kinds.school": "学校",
+  "search.kinds.teacher": "教师",
+  "search.noMatch": "未找到相关内容。",
+  "search.open": "打开搜索",
+  "search.placeholder": "搜索学校、课程、教师或短码",
+  "search.placeholderShort": "搜索课程、教师、学校",
+  "search.recent": "最近浏览",
+  "search.results": "搜索结果",
+  "search.searching": "正在搜索…",
+  "search.submit": "搜索",
+  "search.title": "搜索",
+  "search.typeToSearch": "输入关键词开始搜索。"
+}

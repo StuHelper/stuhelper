@@ -1,0 +1,12 @@
+{
+  "account.menu.appearance": "المظهر",
+  "account.menu.settings": "إعدادات الحساب",
+  "account.menu.signOut": "تسجيل الخروج",
+  "account.menu.themeDark": "داكن",
+  "account.menu.themeLight": "فاتح",
+  "account.menu.themeSystem": "حسب النظام",
+  "account.signIn": "تسجيل الدخول",
+  "account.signInHint": "سجّل الدخول لعرض محتواك وإدارته.",
+  "account.signInRequired": "يلزم تسجيل الدخول",
+  "account.signingOut": "جارٍ تسجيل الخروج…"
+}

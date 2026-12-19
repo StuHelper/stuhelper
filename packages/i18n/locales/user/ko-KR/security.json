@@ -1,0 +1,13 @@
+{
+  "security.closure.cancel": "해지 신청 취소",
+  "security.closure.cancelled": "해지 신청을 취소했습니다",
+  "security.closure.hint": "해지는 StuHelper 계정에만 적용됩니다. 통합 로그인 계정과 다른 앱은 계속 사용할 수 있습니다.",
+  "security.closure.phrase": "계정 해지",
+  "security.closure.request": "해지 신청",
+  "security.closure.requested": "해지 신청을 제출했습니다",
+  "security.closure.scope": "StuHelper 계정만 해지됩니다. 통합 로그인 계정은 유지되고 다른 앱은 계속 사용할 수 있습니다.",
+  "security.closure.submit": "해지 신청 제출",
+  "security.closure.title": "계정 해지",
+  "security.closure.typeToConfirm": "계속하려면 \"{phrase}\"를 입력하세요",
+  "security.title": "계정 및 보안"
+}

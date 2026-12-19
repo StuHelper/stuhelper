@@ -1,0 +1,181 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { Eye } from 'lucide-vue-next'
+import { useI18n } from 'vue-i18n'
+import { languageName } from '@stuhelper/i18n'
+import { errorKey, errorCode, useRuntime } from '@stuhelper/vue-core'
+import { useLeaveGuard } from '../../shared/composables/leave'
+import AsyncState from '../../shared/ui/AsyncState.vue'
+import SheetDialog from '../../shared/ui/SheetDialog.vue'
+import PublicProfileView from './PublicProfileView.vue'
+import MeLayout from './MeLayout.vue'
+import { useProfileEditor } from './api'
+
+const { t, locale } = useI18n()
+const { locales } = useRuntime()
+const previewOpen = ref(false)
+const { activeProfile, draft, error, busy, dirty, submitProfile, save, privacySave, privacy, refetch } =
+  useProfileEditor()
+useLeaveGuard(() => (dirty.value || busy.value ? t('common.leaveUnsaved') : ''))
+const message = computed(() => {
+  const key = errorKey(save.error.value)
+  if (save.variables.value?.username) {
+    if (key === 'error.rate_limited') return t('profile.cooldown')
+    if (key === 'error.conflict') return t('profile.taken')
+  }
+  return t(key)
+})
+function togglePrivacy(key: (typeof privacy)[number], event: Event) {
+  const input = event.target as HTMLInputElement
+  const checked = input.checked
+  // Show only the server-confirmed setting, including when a write fails.
+  input.checked = !checked
+  privacySave.mutate({ [key]: checked })
+}
+</script>
+
+<template>
+  <MeLayout :title="t('profile.title')" :description="t('profile.description')">
+    <AsyncState
+      :status="activeProfile ? 'ready' : error ? 'error' : 'loading'"
+      :error="errorCode(error)"
+      @retry="refetch()"
+    >
+      <form class="stack-lg" v-if="activeProfile" @submit.prevent="submitProfile">
+        <fieldset class="profile-fields stack-lg" :disabled="busy">
+          <section class="card stack" @input="save.reset()">
+            <div class="row-between">
+              <p class="subtle">
+                {{ dirty ? t('profile.previewSavedOnly') : t('profile.previewHint') }}
+              </p>
+              <button class="btn btn-sm" type="button" @click="previewOpen = true">
+                <Eye aria-hidden="true" />
+                {{ t('profile.preview') }}
+              </button>
+            </div>
+            <RouterLink :to="'/@' + activeProfile.username">
+              <bdi dir="ltr">@{{ activeProfile.username }}</bdi>
+            </RouterLink>
+            <label class="field">
+              <span class="field-label">{{ t('auth.username') }}</span>
+              <input
+                class="input"
+                v-model.trim="draft.username"
+                dir="ltr"
+                name="username"
+                required
+                pattern="[a-z][a-z0-9_]{2,31}"
+              />
+            </label>
+            <small v-if="activeProfile.username_changed_at">
+              {{
+                t('profile.changed', {
+                  time: new Date(activeProfile.username_changed_at).toLocaleString(locale),
+                })
+              }}
+            </small>
+            <label class="field">
+              <span class="field-label">{{ t('profile.name') }}</span>
+              <input
+                class="input"
+                v-model.trim="draft.display_name"
+                name="display_name"
+                maxlength="80"
+                required
+              />
+            </label>
+            <label class="field">
+              <span class="field-label">{{ t('profile.avatar') }}</span>
+              <input
+                class="input"
+                v-model.trim="draft.avatar_url"
+                type="url"
+                name="avatar_url"
+                dir="ltr"
+                pattern="https://.+"
+                maxlength="1024"
+                placeholder="https://"
+              />
+            </label>
+            <label class="field">
+              <span class="field-label">{{ t('profile.bio') }}</span>
+              <textarea class="textarea" v-model="draft.bio" rows="3" name="bio" maxlength="500" />
+            </label>
+            <label class="field">
+              <span class="field-label">{{ t('profile.school') }}</span>
+              <input
+                class="input"
+                v-model.trim="draft.preferred_school"
+                name="preferred_school"
+                maxlength="100"
+              />
+            </label>
+            <label class="field">
+              <span class="field-label">{{ t('profile.locale') }}</span>
+              <select class="select" v-model="draft.preferred_locale" name="preferred_locale">
+                <option v-for="lang of locales" :key="lang" :value="lang">
+                  {{ languageName(lang) }}
+                </option>
+              </select>
+            </label>
+            <p v-if="save.isSuccess.value && !dirty" role="status">
+              {{ t('profile.saved') }}
+            </p>
+          </section>
+          <section class="section" id="privacy" aria-labelledby="profile-public">
+            <h2 id="profile-public" class="d-title">
+              {{ t('profile.privacy') }}
+            </h2>
+            <p class="muted small">
+              {{ t('profile.visibilityHint') }}
+            </p>
+            <div class="card stack">
+              <label v-for="key in privacy" :key="key" class="check switch">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  :data-testid="key"
+                  :checked="activeProfile.privacy_settings[key]"
+                  :aria-checked="activeProfile.privacy_settings[key]"
+                  :data-state="activeProfile.privacy_settings[key] ? 'checked' : 'unchecked'"
+                  @change="togglePrivacy(key, $event)"
+                />
+                <span>{{ t('profile.' + key) }}</span>
+              </label>
+              <p v-if="privacySave.isSuccess.value" role="status">{{ t('profile.saved') }}</p>
+              <p v-if="privacySave.error.value" role="alert">
+                {{ t(errorKey(privacySave.error.value)) }}
+              </p>
+            </div>
+          </section>
+        </fieldset>
+        <p v-if="save.error.value" class="notice notice-warning" role="alert">{{ message }}</p>
+        <div class="form-actions save">
+          <button class="btn btn-primary" type="submit" :disabled="!dirty || busy">
+            {{ t('profile.save') }}
+          </button>
+          <span v-if="dirty" class="subtle">{{ t('profile.unsaved') }}</span>
+        </div>
+      </form>
+    </AsyncState>
+
+    <SheetDialog
+      :open="previewOpen"
+      :title="t('profile.previewTitle')"
+      :description="t('profile.previewDescription')"
+      @close="previewOpen = false"
+    >
+      <PublicProfileView
+        v-if="previewOpen && activeProfile"
+        :username="activeProfile.username"
+        preview
+      />
+    </SheetDialog>
+  </MeLayout>
+</template>
+<style scoped>
+.profile-fields { min-inline-size: 0; border: 0; margin: 0; padding: 0; }
+.check { display: flex; align-items: center; gap: .5rem; }
+.save { position: sticky; inset-block-end: calc(var(--tab-height) + 1rem); }
+@media (min-width: 761px) { .save { position: static; } }
+</style>

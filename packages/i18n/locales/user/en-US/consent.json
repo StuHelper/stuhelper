@@ -1,0 +1,11 @@
+{
+  "consent.agree": "I have read and accept the {name}",
+  "consent.allAccepted": "You have accepted the current version of these documents.",
+  "consent.decline": "Not ready to agree? You can sign out.",
+  "consent.declineTitle": "If you do not accept",
+  "consent.documents.terms": "Terms of Service",
+  "consent.sending": "Submitting…",
+  "consent.submit": "Accept and continue",
+  "consent.title": "Terms of use",
+  "consent.version": "Version {version}"
+}

@@ -1,0 +1,16 @@
+{
+  "home.description": "سجّل الدخول للاطلاع على المقررات والمدرّسين وسجل التدريس حسب الجامعة.",
+  "home.entries.courses.text": "استكشف المقررات حسب الكلية والتصنيف.",
+  "home.entries.courses.title": "دليل المقررات",
+  "home.entries.me.text": "عدّل اسم المستخدم والصورة الشخصية والنبذة التعريفية.",
+  "home.entries.me.title": "المساحة الشخصية",
+  "home.entries.teachers.text": "ابحث عن المدرّسين بالاسم واطّلع على أقسامهم والمقررات التي درّسوها.",
+  "home.entries.teachers.title": "المدرّسون والمقررات التي درّسوها",
+  "home.eyebrow": "StuHelper",
+  "home.title": "المقررات والأساتذة",
+  "notFound.code": "404",
+  "notFound.description": "قد يكون العنوان غير صحيح أو قد تكون الميزة غير متاحة بعد.",
+  "notFound.disabled": "هذه الميزة غير مفعّلة",
+  "notFound.home": "العودة إلى الصفحة الرئيسية",
+  "notFound.title": "هذه الصفحة غير متاحة"
+}

@@ -1,0 +1,18 @@
+{
+  "nav.account": "Account menu",
+  "nav.campus": "Campus",
+  "nav.campusSections": "Campus navigation",
+  "nav.courses": "Courses",
+  "nav.discover": "Discover",
+  "nav.me": "Me",
+  "nav.platform": "Open platform",
+  "nav.primary": "Main navigation",
+  "nav.products": "Products",
+  "nav.teachers": "Teachers",
+  "shell.contact": "Contact and feedback",
+  "shell.footer": "Courses and teachers",
+  "shell.skip": "Skip to main content",
+  "shell.themeDark": "Switch to dark appearance",
+  "shell.themeLight": "Switch to light appearance",
+  "shell.themeSystem": "Follow system appearance"
+}

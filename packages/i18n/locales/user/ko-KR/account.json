@@ -1,0 +1,12 @@
+{
+  "account.menu.appearance": "화면 모드",
+  "account.menu.settings": "계정 설정",
+  "account.menu.signOut": "로그아웃",
+  "account.menu.themeDark": "다크",
+  "account.menu.themeLight": "라이트",
+  "account.menu.themeSystem": "시스템 설정",
+  "account.signIn": "로그인",
+  "account.signInHint": "로그인하면 내 콘텐츠를 확인하고 관리할 수 있습니다.",
+  "account.signInRequired": "로그인이 필요합니다",
+  "account.signingOut": "로그아웃하는 중…"
+}

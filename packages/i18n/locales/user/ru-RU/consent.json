@@ -1,0 +1,11 @@
+{
+  "consent.agree": "Я прочитал(а) и принимаю: {name}",
+  "consent.allAccepted": "Вы приняли текущие версии этих документов.",
+  "consent.decline": "Пока не готовы принять условия? Вы можете выйти.",
+  "consent.declineTitle": "Если вы не согласны",
+  "consent.documents.terms": "Условия использования",
+  "consent.sending": "Отправка…",
+  "consent.submit": "Принять и продолжить",
+  "consent.title": "Условия использования",
+  "consent.version": "Версия {version}"
+}

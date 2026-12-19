@@ -1,0 +1,12 @@
+{
+  "account.menu.appearance": "外观",
+  "account.menu.settings": "账号设置",
+  "account.menu.signOut": "退出登录",
+  "account.menu.themeDark": "深色",
+  "account.menu.themeLight": "浅色",
+  "account.menu.themeSystem": "跟随系统",
+  "account.signIn": "登录",
+  "account.signInHint": "登录后可以查看和管理你的内容。",
+  "account.signInRequired": "请先登录",
+  "account.signingOut": "正在退出…"
+}

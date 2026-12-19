@@ -1,0 +1,12 @@
+{
+  "account.menu.appearance": "Appearance",
+  "account.menu.settings": "Account settings",
+  "account.menu.signOut": "Sign out",
+  "account.menu.themeDark": "Dark",
+  "account.menu.themeLight": "Light",
+  "account.menu.themeSystem": "Match system",
+  "account.signIn": "Sign in",
+  "account.signInHint": "Sign in to view and manage your content.",
+  "account.signInRequired": "Sign in required",
+  "account.signingOut": "Signing out…"
+}

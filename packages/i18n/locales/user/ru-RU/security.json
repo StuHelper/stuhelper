@@ -1,0 +1,13 @@
+{
+  "security.closure.cancel": "Отменить заявку на закрытие",
+  "security.closure.cancelled": "Заявка на закрытие отменена",
+  "security.closure.hint": "Закрывается только аккаунт StuHelper. Единая учётная запись и другие приложения продолжают работать.",
+  "security.closure.phrase": "закрыть аккаунт",
+  "security.closure.request": "Подать заявку на закрытие",
+  "security.closure.requested": "Заявка на закрытие отправлена",
+  "security.closure.scope": "Закрывается только аккаунт StuHelper. Единая учётная запись сохраняется, другие приложения продолжают работать.",
+  "security.closure.submit": "Отправить заявку",
+  "security.closure.title": "Закрыть аккаунт",
+  "security.closure.typeToConfirm": "Введите «{phrase}», чтобы продолжить",
+  "security.title": "Аккаунт и безопасность"
+}

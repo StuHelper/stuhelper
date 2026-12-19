@@ -1,0 +1,80 @@
+/* Shared list, chip, drawer and chart primitives used by the browse pages (prefix d-). Only site design tokens. */
+.d-grid { display: grid; gap: 1rem; grid-template-columns: repeat(12, minmax(0, 1fr)); }
+.d-span-8 { grid-column: span 8; } .d-span-7 { grid-column: span 7; } .d-span-6 { grid-column: span 6; } .d-span-5 { grid-column: span 5; } .d-span-4 { grid-column: span 4; } .d-span-12 { grid-column: span 12; }
+@media (max-width: 900px) { .d-span-8, .d-span-7, .d-span-6, .d-span-5, .d-span-4 { grid-column: span 12; } }
+.d-title { font-size: 1.0625rem; font-weight: 640; }
+.d-chips { display: flex; gap: .375rem; overflow-x: auto; padding-block: 2px; scrollbar-width: none; }
+.d-chips::-webkit-scrollbar { display: none; }
+.d-chip { flex: none; min-height: var(--control-compact); padding: .25rem .875rem; border: 0; border-radius: var(--pill); background: var(--fill); color: var(--label); font: inherit; font-size: .875rem; cursor: pointer; transition: background-color .2s, color .2s, transform .3s var(--spring); }
+.d-chip:hover { background: var(--fill-strong); }
+.d-chip:active { transform: scale(.95); }
+.d-chip[aria-pressed="true"] { background: var(--chip-on); color: var(--on-accent); font-weight: 550; }
+.d-chip[aria-pressed="true"]:hover { background: var(--chip-on-hover); }
+.d-chip[aria-pressed="true"] .num { opacity: 1; }
+/* A coloured dot ties a category chip to the same colour in rows and tags. */
+.d-chip-dot { display: inline-block; width: .5rem; height: .5rem; margin-inline-end: .375rem; border-radius: 50%; background: var(--hue); vertical-align: .0625rem; }
+.d-chip[aria-pressed="true"] .d-chip-dot { box-shadow: 0 0 0 1.5px var(--on-accent); }
+.d-stat { font-size: clamp(1.625rem, 1.3rem + 1.2vw, 2.25rem); font-weight: 680; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.d-level { display: inline-flex; align-items: center; gap: .3125rem; font-size: .8125rem; font-weight: 550; color: var(--label); white-space: nowrap; }
+/* The verdict word takes the colour of its face, so a column of ratings can be scanned by colour. */
+.d-level.tone-1 { color: var(--danger); }
+.d-level.tone-2 { color: var(--warning); }
+.d-level.tone-3 { color: var(--label-2); }
+.d-level.tone-4, .d-level.tone-5 { color: var(--success); }
+.d-dots { display: inline-flex; gap: 2px; }
+.d-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--fill-strong); }
+.d-dots i.on { background: var(--dot, var(--accent-fill)); }
+.d-unread { position: absolute; inset-block-start: 3px; inset-inline-end: 3px; min-width: 16px; height: 16px; padding-inline: 4px; border-radius: var(--pill); background: var(--badge-fill); color: #fff; font-size: .625rem; font-weight: 700; line-height: 16px; text-align: center; box-shadow: 0 0 0 2px var(--bg); }
+.d-progress { height: 6px; border-radius: var(--pill); background: var(--fill); overflow: hidden; }
+.d-progress span { display: block; height: 100%; border-radius: inherit; background: var(--accent-fill); transition: width .6s var(--ease-out); }
+.d-drawer-overlay { position: fixed; inset: 0; z-index: 100; background: rgb(0 0 0 / .35); animation: d-fade .2s; }
+.d-drawer { position: fixed; inset-block: 0; inset-inline-end: 0; z-index: 101; display: flex; flex-direction: column; width: min(100%, 34rem); background: var(--bg); box-shadow: var(--shadow-float); animation: d-slide .3s var(--ease-out); }
+.d-drawer-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; padding: 1rem 1.25rem; border-block-end: .5px solid var(--separator); }
+.d-drawer-head h2 { font-size: 1.125rem; font-weight: 650; }
+.d-drawer-body { flex: 1; min-height: 0; display: grid; align-content: start; gap: 1.25rem; overflow-y: auto; overscroll-behavior: contain; padding: 1.25rem; }
+.d-drawer-grabber { display: none; }
+.d-drawer-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; padding: .75rem 1.25rem calc(.75rem + var(--safe-bottom)); border-block-start: .5px solid var(--separator); }
+@keyframes d-fade { from { opacity: 0; } }
+@keyframes d-slide { from { transform: translateX(100%); } }
+[dir="rtl"] .d-drawer { animation-name: d-slide-rtl; }
+@keyframes d-slide-rtl { from { transform: translateX(-100%); } }
+.d-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--pill); background: var(--fill); }
+.d-seg .btn { min-height: 30px; width: 34px; background: transparent; }
+.d-seg .btn[aria-pressed="true"] { background: var(--surface); color: var(--accent); box-shadow: var(--shadow-card); }
+
+.d-active { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem; animation: d-list-in .18s var(--ease-out); }
+.d-active-item { display: inline-flex; align-items: center; gap: .25rem; min-height: 28px; padding: .125rem .5rem .125rem .75rem; border: 0; border-radius: var(--pill); background: var(--accent-soft); color: var(--accent); font: inherit; font-size: .8125rem; cursor: pointer; }
+.d-active-item:hover { filter: brightness(.96); }
+.d-active-item svg { width: .8125rem; height: .8125rem; }
+.d-active-all { padding: .125rem .375rem; border: 0; background: none; color: var(--label-2); font: inherit; font-size: .8125rem; cursor: pointer; }
+.d-active-all:hover { color: var(--label); text-decoration: underline; }
+.d-list-in { animation: d-list-in .2s var(--ease-out); }
+@keyframes d-list-in { from { opacity: 0; transform: translateY(4px); } }
+.d-row-more { display: none; }
+@media (max-width: 760px) { .d-row-more { display: inline-flex; } }
+.d-drawer[data-state="closed"] { animation: d-slide-out .2s ease-in forwards; }
+[dir="rtl"] .d-drawer[data-state="closed"] { animation-name: d-slide-out-rtl; }
+.d-drawer-overlay[data-state="closed"] { animation: fade-out .2s ease-in forwards; }
+@keyframes d-slide-out { to { transform: translateX(100%); } }
+@keyframes d-slide-out-rtl { to { transform: translateX(-100%); } }
+.d-bump { display: inline-block; animation: d-bump .3s var(--spring); }
+@keyframes d-bump { 40% { transform: scale(1.12); } }
+
+/* On phones the drawer is a sheet that rises from the bottom edge, like the other dialogs, and leaves the page visible above it. */
+@media (max-width: 640px) {
+  .d-drawer, [dir="rtl"] .d-drawer { inset-block: auto 0; inset-inline: 0; width: auto; max-height: calc(100dvh - 3.5rem); border-start-start-radius: var(--radius-xl); border-start-end-radius: var(--radius-xl); animation-name: d-rise; animation-duration: .42s; animation-timing-function: var(--ease); }
+  .d-drawer[data-state="closed"], [dir="rtl"] .d-drawer[data-state="closed"] { animation-name: d-sink; animation-duration: .24s; }
+  .d-drawer-grabber { display: block; align-self: center; flex: none; width: 36px; height: 5px; margin-block-start: .5rem; border-radius: var(--pill); background: var(--fill-strong); }
+  .d-drawer-head { padding-block-start: .625rem; }
+  .d-drawer-foot { justify-content: stretch; }
+  .d-drawer-foot > * { flex: 1 1 auto; }
+}
+@keyframes d-rise { from { transform: translateY(100%); } }
+@keyframes d-sink { to { transform: translateY(100%); } }
+/* Filter chips and view switches are finger sized on touch screens. */
+@media (pointer: coarse) {
+  .d-chip { min-height: var(--control-touch); padding-inline: 1rem; }
+  .d-active-item { min-height: 36px; padding-inline: .875rem .625rem; }
+  .d-active-all { min-height: 36px; padding-inline: .625rem; }
+  .d-seg .btn { min-height: 38px; }
+}

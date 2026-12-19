@@ -1,0 +1,19 @@
+{
+  "search.all": "すべて",
+  "search.allResults": "すべての結果を見る",
+  "search.filter": "結果の種類",
+  "search.hotkey": "検索（Ctrl K）",
+  "search.kinds.course": "授業",
+  "search.kinds.school": "学校",
+  "search.kinds.teacher": "教員",
+  "search.noMatch": "該当する内容はありません。",
+  "search.open": "検索を開く",
+  "search.placeholder": "学校、授業、教員、短縮コードを検索",
+  "search.placeholderShort": "授業・教員・学校を検索",
+  "search.recent": "最近見たページ",
+  "search.results": "検索結果",
+  "search.searching": "検索しています…",
+  "search.submit": "検索",
+  "search.title": "検索",
+  "search.typeToSearch": "キーワードを入力してください。"
+}

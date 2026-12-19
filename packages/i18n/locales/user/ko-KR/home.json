@@ -1,0 +1,16 @@
+{
+  "home.description": "로그인하여 학교별 강좌와 교수진, 강의 이력을 확인하세요.",
+  "home.entries.courses.text": "개설 단과대학과 분류별로 강의를 찾아보세요.",
+  "home.entries.courses.title": "강좌 목록",
+  "home.entries.me.text": "사용자 이름, 아바타, 자기소개를 관리하세요.",
+  "home.entries.me.title": "마이페이지",
+  "home.entries.teachers.text": "이름으로 교원을 검색하고 소속 학과와 담당 강의를 확인하세요.",
+  "home.entries.teachers.title": "교원 및 강의 이력",
+  "home.eyebrow": "StuHelper",
+  "home.title": "강의와 교수",
+  "notFound.code": "404",
+  "notFound.description": "주소가 올바르지 않거나 아직 제공되지 않는 기능입니다.",
+  "notFound.disabled": "이 기능은 활성화되지 않았습니다",
+  "notFound.home": "홈으로 돌아가기",
+  "notFound.title": "이 페이지를 사용할 수 없습니다"
+}

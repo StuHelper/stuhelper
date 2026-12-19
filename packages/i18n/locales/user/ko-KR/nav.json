@@ -1,0 +1,18 @@
+{
+  "nav.account": "계정 메뉴",
+  "nav.campus": "캠퍼스",
+  "nav.campusSections": "캠퍼스 내비게이션",
+  "nav.courses": "강의",
+  "nav.discover": "둘러보기",
+  "nav.me": "내 정보",
+  "nav.platform": "오픈 플랫폼",
+  "nav.primary": "주 메뉴",
+  "nav.products": "제품",
+  "nav.teachers": "교수",
+  "shell.contact": "문의 및 피드백",
+  "shell.footer": "강의와 교수",
+  "shell.skip": "본문으로 이동",
+  "shell.themeDark": "어두운 화면으로 전환",
+  "shell.themeLight": "밝은 화면으로 전환",
+  "shell.themeSystem": "시스템 화면 설정 따르기"
+}

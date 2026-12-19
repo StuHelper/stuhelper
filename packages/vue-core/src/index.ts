@@ -37,6 +37,9 @@ import {
   type components,
 } from '@stuhelper/client-core'
 
+export { useFormat, isolate } from './format'
+export type ThemeChoice = 'system' | 'light' | 'dark'
+
 type User = components['schemas']['Principal']
 export interface AppOptions {
   extensions?: ClientExtension[]
@@ -51,8 +54,11 @@ export function routeAllowed(meta: RouteMeta, user?: User, capabilities: string[
 export function deriveMenus(routes: ClientRoute[], user?: User, caps?: string[]) {
   return routes.filter((r) => r.meta.menu && routeAllowed(r.meta, user, caps))
 }
+export function errorCode(error: unknown) {
+  return error instanceof HttpError ? error.code : 'internal'
+}
 export function errorKey(error: unknown) {
-  return error instanceof HttpError ? 'error.' + error.code : 'error.internal'
+  return 'error.' + errorCode(error)
 }
 export function matchedRoute(
   route: Pick<RouteLocationNormalizedLoaded, 'matched' | 'meta'>,
@@ -124,22 +130,32 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
   })
   const themeKey = 'stuhelper.theme'
   const media = window.matchMedia?.('(prefers-color-scheme: dark)')
-  const readTheme = (): 'dark' | 'light' => {
-    const saved = readStorage(themeKey)
-    return saved === 'dark' || saved === 'light' ? saved : media?.matches ? 'dark' : 'light'
-  }
-  const theme = ref<'dark' | 'light'>(readTheme())
+  const saved = readStorage(themeKey)
+  const themeChoice = ref<ThemeChoice>(saved === 'dark' || saved === 'light' ? saved : 'system')
+  const systemTheme = ref<'light' | 'dark'>(media?.matches ? 'dark' : 'light')
+  const theme = computed(() =>
+    themeChoice.value === 'system' ? systemTheme.value : themeChoice.value,
+  )
   const syncTheme = () => {
-    theme.value = readTheme()
+    systemTheme.value = media?.matches ? 'dark' : 'light'
   }
   media?.addEventListener('change', syncTheme)
   const stopThemeWatch = watchEffect(() => {
     document.documentElement.dataset.theme = theme.value
+    document.documentElement.classList.toggle('dark', theme.value === 'dark')
     document.documentElement.style.colorScheme = theme.value
   })
+  function setThemeChoice(choice: ThemeChoice) {
+    themeChoice.value = choice
+    if (choice !== 'system') return writeStorage(themeKey, choice)
+    try {
+      localStorage.removeItem(themeKey)
+    } catch {
+      // Storage is optional.
+    }
+  }
   function toggleTheme() {
-    theme.value = theme.value === 'dark' ? 'light' : 'dark'
-    writeStorage(themeKey, theme.value)
+    setThemeChoice(theme.value === 'dark' ? 'light' : 'dark')
   }
   function disposeTheme() {
     media?.removeEventListener('change', syncTheme)
@@ -222,6 +238,9 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
     router,
     theme,
     toggleTheme,
+    systemTheme,
+    themeChoice,
+    setThemeChoice,
     disposeTheme,
     scope,
     locale,
@@ -291,8 +310,8 @@ export function createShell(
   return app
 }
 export function useTheme() {
-  const { theme, toggleTheme } = useRuntime()
-  return { theme, toggle: toggleTheme }
+  const { theme, toggleTheme, themeChoice, systemTheme, setThemeChoice } = useRuntime()
+  return { theme, toggle: toggleTheme, themeChoice, systemTheme, setThemeChoice }
 }
 export function useSchoolScope() {
   return useRuntime().school
@@ -349,6 +368,7 @@ export function useScopedPages<T extends { next_cursor: string }>(options: {
   })
   return { ...query, error: computed(() => query.error.value ?? authError.value) }
 }
+export { useScopedPages as useScopedInfiniteQuery }
 export function useScopedMutation<T>(
   fn: (http: HttpClient, input: T, key: string) => Promise<void>,
 ) {
@@ -366,7 +386,8 @@ export function useCapabilities() {
   const data = computed<components['schemas']['Capabilities'] | undefined>(
     (previous) => query.data.value ?? previous,
   )
-  return { ...query, data }
+  const has = (cap: string) => data.value?.enabled?.includes(cap) ?? false
+  return { ...query, data, has }
 }
 export function useSession() {
   const {

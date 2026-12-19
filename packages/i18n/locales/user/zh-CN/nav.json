@@ -1,0 +1,18 @@
+{
+  "nav.account": "账号菜单",
+  "nav.campus": "校园",
+  "nav.campusSections": "校园导航",
+  "nav.courses": "课程",
+  "nav.discover": "发现",
+  "nav.me": "我的",
+  "nav.platform": "开放平台",
+  "nav.primary": "主导航",
+  "nav.products": "产品",
+  "nav.teachers": "教师",
+  "shell.contact": "联系与反馈",
+  "shell.footer": "课程与教师",
+  "shell.skip": "跳至主要内容",
+  "shell.themeDark": "切换到深色外观",
+  "shell.themeLight": "切换到浅色外观",
+  "shell.themeSystem": "跟随系统外观"
+}

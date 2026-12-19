@@ -3,6 +3,12 @@ import { test, expect } from '@playwright/test'
 test('Pure OIDC • direct return links without local credentials', async ({ page }) => {
   for (const [port, path] of [
     [4311, '/campus'],
+    [4311, '/me'],
+    [4311, '/me/profile'],
+    [4311, '/me/privacy'],
+    [4311, '/me/account'],
+    [4311, '/courses/1234567890'],
+    [4311, '/teachers/1234567890'],
     [4311, '/courses?school=east'],
     [4311, '/teachers'],
     [4311, '/search'],

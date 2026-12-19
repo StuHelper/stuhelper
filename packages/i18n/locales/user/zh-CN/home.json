@@ -1,0 +1,16 @@
+{
+  "home.description": "登录后，按学校查找课程和教师，了解课程信息和授课记录。",
+  "home.entries.courses.text": "按开课学院和课程分类，寻找适合自己的课程。",
+  "home.entries.courses.title": "课程目录",
+  "home.entries.me.text": "管理用户名、头像和个人简介。",
+  "home.entries.me.title": "个人中心",
+  "home.entries.teachers.text": "按姓名查找教师，查看所属院系和教授过的课程。",
+  "home.entries.teachers.title": "教师及其授课记录",
+  "home.eyebrow": "StuHelper",
+  "home.title": "课程与教师",
+  "notFound.code": "404",
+  "notFound.description": "地址可能有误，或对应功能尚未开放。",
+  "notFound.disabled": "此功能尚未启用",
+  "notFound.home": "返回首页",
+  "notFound.title": "该页面暂不可用"
+}

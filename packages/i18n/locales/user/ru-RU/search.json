@@ -1,0 +1,19 @@
+{
+  "search.all": "Все",
+  "search.allResults": "Все результаты",
+  "search.filter": "Тип результата",
+  "search.hotkey": "Поиск (Ctrl K)",
+  "search.kinds.course": "Курс",
+  "search.kinds.school": "Учебные заведения",
+  "search.kinds.teacher": "Преподаватель",
+  "search.noMatch": "Ничего не найдено.",
+  "search.open": "Открыть поиск",
+  "search.placeholder": "Искать вуз, курс, преподавателя или короткий код",
+  "search.placeholderShort": "Курсы, преподаватели, школы",
+  "search.recent": "Недавно просмотренные",
+  "search.results": "Результаты поиска",
+  "search.searching": "Идёт поиск…",
+  "search.submit": "Найти",
+  "search.title": "Поиск",
+  "search.typeToSearch": "Введите ключевое слово."
+}

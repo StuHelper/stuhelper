@@ -1,0 +1,19 @@
+{
+  "search.all": "Todo",
+  "search.allResults": "Ver todos los resultados",
+  "search.filter": "Tipo de resultado",
+  "search.hotkey": "Buscar (Ctrl K)",
+  "search.kinds.course": "Curso",
+  "search.kinds.school": "Instituciones",
+  "search.kinds.teacher": "Docente",
+  "search.noMatch": "No hay coincidencias.",
+  "search.open": "Abrir la búsqueda",
+  "search.placeholder": "Buscar institución, curso, docente o código corto",
+  "search.placeholderShort": "Buscar cursos, docentes, escuelas",
+  "search.recent": "Vistos recientemente",
+  "search.results": "Resultados de búsqueda",
+  "search.searching": "Buscando…",
+  "search.submit": "Buscar",
+  "search.title": "Búsqueda",
+  "search.typeToSearch": "Escribe una palabra clave para buscar."
+}

@@ -1,0 +1,16 @@
+{
+  "home.description": "Sign in to explore courses, teachers and teaching records at your school.",
+  "home.entries.courses.text": "Explore courses by offering college and category.",
+  "home.entries.courses.title": "Course catalog",
+  "home.entries.me.text": "Manage your username, avatar and bio.",
+  "home.entries.me.title": "Personal center",
+  "home.entries.teachers.text": "Find teachers by name and see their departments and the courses they have taught.",
+  "home.entries.teachers.title": "Teachers and teaching records",
+  "home.eyebrow": "StuHelper",
+  "home.title": "Courses and teachers",
+  "notFound.code": "404",
+  "notFound.description": "The address may be incorrect, or the feature is not available yet.",
+  "notFound.disabled": "This feature is not enabled",
+  "notFound.home": "Return home",
+  "notFound.title": "This page is unavailable"
+}

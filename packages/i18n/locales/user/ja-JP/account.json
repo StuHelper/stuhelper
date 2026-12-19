@@ -1,0 +1,12 @@
+{
+  "account.menu.appearance": "外観",
+  "account.menu.settings": "アカウント設定",
+  "account.menu.signOut": "ログアウト",
+  "account.menu.themeDark": "ダーク",
+  "account.menu.themeLight": "ライト",
+  "account.menu.themeSystem": "システムに合わせる",
+  "account.signIn": "ログイン",
+  "account.signInHint": "ログインすると自分のコンテンツを確認・管理できます。",
+  "account.signInRequired": "ログインが必要です",
+  "account.signingOut": "ログアウトしています…"
+}

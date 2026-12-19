@@ -1,0 +1,12 @@
+{
+  "account.menu.appearance": "Apariencia",
+  "account.menu.settings": "Ajustes de la cuenta",
+  "account.menu.signOut": "Cerrar sesión",
+  "account.menu.themeDark": "Oscuro",
+  "account.menu.themeLight": "Claro",
+  "account.menu.themeSystem": "Según el sistema",
+  "account.signIn": "Iniciar sesión",
+  "account.signInHint": "Inicia sesión para ver y gestionar tu contenido.",
+  "account.signInRequired": "Inicia sesión",
+  "account.signingOut": "Cerrando sesión…"
+}

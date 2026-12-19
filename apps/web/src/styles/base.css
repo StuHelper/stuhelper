@@ -1,0 +1,170 @@
+@import "@stuhelper/design-tokens/tokens.css";
+
+/*
+ * Explicit appearance override. Without data-theme on the root element,
+ * color-scheme: light dark follows the system appearance automatically.
+ */
+:root[data-theme="dark"] { color-scheme: dark; }
+:root[data-theme="light"] { color-scheme: light; }
+
+/* Each product area has its own accent; everything else is shared. */
+[data-product="api"] {
+  /* White text on the purple button keeps 4.5:1 at rest, on hover and under the 8% highlight. */
+  --button-fill: light-dark(#6335d4, #6a3fd8);
+  --button-fill-hover: light-dark(#5528c4, #5a32c8);
+  --accent: light-dark(#6335d4, #c6b0ff);
+  --accent-fill: light-dark(#7a4de8, #8a61ee);
+  --accent-fill-hover: #8a61ee;
+  --accent-soft: light-dark(rgb(122 77 232 / 11%), rgb(160 125 255 / 18%));
+}
+[data-product="store"] {
+  --button-fill: light-dark(#0a7a55, #0a7a55);
+  --button-fill-hover: light-dark(#086447, #086447);
+  --accent: light-dark(#0a7a55, #84dcb6);
+  --accent-fill: light-dark(#0d9467, #10a674);
+  --accent-fill-hover: #10a674;
+  --accent-soft: light-dark(rgb(13 148 103 / 11%), rgb(60 200 150 / 16%));
+}
+
+@media (min-width: 761px) {
+  :root.has-subnav { --nav-height: calc(var(--bar-height) + var(--subnav-height)); }
+}
+
+/* Tight tracking suits Latin and Cyrillic only; it breaks joined Arabic script. */
+:root:lang(zh), :root:lang(ja), :root:lang(ko), :root:lang(ar) {
+  --tracking-title: 0;
+  --tracking-body: 0;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html {
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  scroll-padding-block-start: calc(var(--nav-height) + 1rem);
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  background: var(--bg);
+  color: var(--label);
+  font-family: var(--font);
+  font-size: 1.0625rem;
+  line-height: 1.5;
+  letter-spacing: var(--tracking-body);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+/* Soft colour behind the page gives the glass something to pick up. */
+body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: radial-gradient(60rem 34rem at 8% -6%, var(--ambient-a), transparent 70%), radial-gradient(52rem 30rem at 96% -4%, var(--ambient-b), transparent 70%), radial-gradient(48rem 30rem at 50% 108%, var(--ambient-c), transparent 70%); }
+
+/* A mouse-driven screen reads comfortably at 16px; touch screens keep 17px, which also stops iOS from zooming into fields. */
+@media (min-width: 761px) and (pointer: fine) {
+  body { font-size: 1rem; }
+}
+
+h1, h2, h3, h4, p, dl, dd, ul, ol, figure, fieldset { margin: 0; padding: 0; }
+fieldset { border: 0; min-width: 0; }
+legend { padding: 0; }
+ul, ol { list-style: none; }
+
+h1 { font-size: clamp(1.625rem, 1.4rem + 1vw, 2.125rem); font-weight: 700; line-height: 1.08; letter-spacing: var(--tracking-title); }
+h2 { font-size: clamp(1.3125rem, 1.2rem + .5vw, 1.625rem); font-weight: 650; line-height: 1.18; letter-spacing: var(--tracking-title); }
+h3 { font-size: 1.0625rem; font-weight: 620; line-height: 1.3; }
+
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; text-underline-offset: .15em; }
+
+img, video { max-width: 100%; }
+code, .mono { font-family: var(--mono); font-size: .92em; letter-spacing: 0; }
+small { font-size: .8125rem; }
+
+:focus { outline: none; }
+:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent-fill) 55%, transparent); outline-offset: 2px; }
+main:focus-visible, [tabindex="-1"]:focus-visible { outline: none; }
+::selection { background: color-mix(in srgb, var(--accent-fill) 26%, transparent); }
+
+/* Text roles */
+.muted { color: var(--label-2); }
+.subtle { color: var(--label-3); font-size: .8125rem; }
+.small { font-size: .9375rem; line-height: 1.45; }
+.caption { color: var(--label-3); font-size: .8125rem; font-weight: 500; }
+.prewrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* User-written text (reviews, replies, resource titles) pairs with dir="auto": each paragraph takes the
+   direction of its own first strong letter, so a Chinese sentence in the Arabic interface keeps its
+   full stop at the end instead of being reordered by the page's RTL direction. */
+.ugc { unicode-bidi: plaintext; text-align: start; }
+.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+
+/* Layout primitives */
+.container { width: min(100%, var(--content)); margin-inline: auto; padding-inline: clamp(1rem, 2.5vw, 1.75rem); }
+.stack { display: grid; gap: 1rem; min-width: 0; }
+.stack > *, .stack-sm > *, .stack-lg > * { min-width: 0; }
+.stack-sm { display: grid; gap: .375rem; min-width: 0; }
+.stack-lg { display: grid; gap: clamp(1.25rem, 2vw, 1.75rem); min-width: 0; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; min-width: 0; }
+.row-between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; min-width: 0; }
+.grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); }
+.grid-wide { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr)); }
+.list { display: grid; gap: .875rem; }
+.list-plain { display: grid; gap: .25rem; }
+.layout-aside { display: grid; gap: clamp(1.25rem, 3vw, 2rem); grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem); align-items: start; }
+
+@media (max-width: 960px) {
+  .layout-aside { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Phones: a focused or scrolled-to control must not end up under the floating tab bar and the
+   write button, so scrolling keeps that much room at the bottom. */
+@media (max-width: 760px) {
+  html { scroll-padding-block-end: calc(var(--tab-height) + var(--safe-bottom) + 60px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    /* Delays go too: a 100ms skeleton or 240ms rating stagger would still be a wait with nothing moving. */
+    animation-delay: 0ms !important;
+    transition-delay: 0ms !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* The gutter stays reserved so a page shorter than the viewport does not shift the layout sideways. */
+html { scrollbar-gutter: stable; background: var(--bg); }
+
+/* Page changes: only the main area fades; the navigation and floating controls stay still. */
+::view-transition-old(root) { display: none; }
+::view-transition-new(root) { animation: none; }
+::view-transition-group(page) { animation: none; }
+::view-transition-old(page), ::view-transition-new(page) { width: 100%; height: auto; object-fit: none; object-position: top; }
+::view-transition-old(page) { animation: page-out .14s ease-in both; }
+::view-transition-new(page) { animation: page-in .24s var(--ease-out) both; }
+::view-transition-group(shell-nav), ::view-transition-group(shell-tabbar), ::view-transition-group(demo-switcher) { animation: none; }
+::view-transition-old(shell-nav), ::view-transition-old(shell-tabbar), ::view-transition-old(demo-switcher) { display: none; }
+::view-transition-new(shell-nav), ::view-transition-new(shell-tabbar), ::view-transition-new(demo-switcher) { animation: none; }
+@keyframes page-out { to { opacity: 0; } }
+@keyframes page-in { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(page), ::view-transition-new(page) { animation: none; }
+  ::view-transition-old(page) { display: none; }
+}
+
+/*
+ * Appearance change: the new appearance spreads as a circle from the button.
+ * Named parts are released for the moment so the whole page is one picture.
+ */
+:root.theme-switching * { view-transition-name: none !important; }
+:root.theme-switching::view-transition-old(root) { display: block; animation: none; }
+:root.theme-switching::view-transition-new(root) { animation: theme-reveal .6s var(--ease-out) both; }
+@keyframes theme-reveal {
+  from { clip-path: circle(0 at var(--theme-x, 50%) var(--theme-y, 0)); }
+  to { clip-path: circle(150vmax at var(--theme-x, 50%) var(--theme-y, 0)); }
+}

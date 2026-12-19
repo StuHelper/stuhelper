@@ -1,0 +1,19 @@
+{
+  "search.all": "الكل",
+  "search.allResults": "عرض كل النتائج",
+  "search.filter": "نوع النتيجة",
+  "search.hotkey": "البحث (Ctrl K)",
+  "search.kinds.course": "مقرر",
+  "search.kinds.school": "الجامعات",
+  "search.kinds.teacher": "مدرّس",
+  "search.noMatch": "لا توجد نتائج مطابقة.",
+  "search.open": "فتح البحث",
+  "search.placeholder": "ابحث عن جامعة أو مقرر أو مدرّس أو رمز مختصر",
+  "search.placeholderShort": "ابحث في المقررات والمدرّسين والمدارس",
+  "search.recent": "تمت زيارتها مؤخرًا",
+  "search.results": "نتائج البحث",
+  "search.searching": "جارٍ البحث…",
+  "search.submit": "بحث",
+  "search.title": "البحث",
+  "search.typeToSearch": "اكتب كلمة للبحث."
+}

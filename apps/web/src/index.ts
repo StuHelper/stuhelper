@@ -1,18 +1,24 @@
 import { createShell, type AppOptions } from '@stuhelper/vue-core'
 import messages from '@stuhelper/i18n/user'
-import App from './App.vue'
 import { BookOpen, Compass, GraduationCap, Search, UserRound } from 'lucide-vue-next'
-import Campus from './Campus.vue'
-import Home from './Home.vue'
-import ProductView from './ProductView.vue'
-import Profile from './Profile.vue'
-import PublicProfile from './PublicProfile.vue'
-import '@stuhelper/design-tokens/tokens.css'
-import './style.css'
-import './shell.css'
-import './landing.css'
-import './account.css'
-import './catalog.css'
+import App from './App.vue'
+import PortalView from './features/portal/PortalView.vue'
+import ProductView from './features/portal/ProductView.vue'
+import HomeView from './features/home/HomeView.vue'
+import NotFoundView from './features/home/NotFoundView.vue'
+import { meLinks } from './features/account/links'
+import './styles/base.css'
+import './styles/components.css'
+import './styles/browse.css'
+
+const directory = () => import('./features/academic/DirectoryView.vue')
+const subject = () => import('./features/academic/SubjectView.vue')
+const personal = {
+  '/me': () => import('./features/account/OverviewView.vue'),
+  '/me/profile': () => import('./features/account/ProfileView.vue'),
+  '/me/privacy': () => import('./features/account/PrivacyView.vue'),
+  '/me/account': () => import('./features/account/SecurityView.vue'),
+}
 
 export function createWebApp(options: AppOptions = {}) {
   return createShell(
@@ -20,112 +26,119 @@ export function createWebApp(options: AppOptions = {}) {
     [
       {
         path: '/',
-        component: Home,
-        meta: { title: 'common.home', menu: true, product: 'portal', platform: '#platform' },
-      },
-      {
-        path: '/campus',
-        component: Campus,
-        meta: {
-          title: 'nav.campus',
-          product: 'campus',
-          menu: true,
-          tab: 'catalog.discover',
-          icon: Compass,
-        },
+        component: PortalView,
+        meta: { title: 'brand.title', section: 'portal', platform: '#platform' },
       },
       {
         path: '/newapi',
         component: ProductView,
-        meta: { title: 'nav.products', product: 'api', menu: true },
+        meta: { title: 'nav.products', section: 'api', menu: true },
       },
       {
         path: '/store',
         component: ProductView,
-        meta: { title: 'nav.products', product: 'store', menu: true },
+        meta: { title: 'nav.products', section: 'store', menu: true },
       },
       {
-        path: '/courses',
-        component: () => import('./Directory.vue'),
+        path: '/campus',
+        component: HomeView,
         meta: {
-          title: 'catalog.courses',
-          member: true,
+          title: 'nav.campus',
+          section: 'home',
           menu: true,
-          capability: 'catalog',
-          tab: 'catalog.courses',
-          shortcut: 'catalog.directory',
-          icon: BookOpen,
-          kind: 'course',
+          tab: 'nav.discover',
+          icon: Compass,
         },
       },
       {
-        path: '/courses/:short_code',
-        component: () => import('./Subject.vue'),
+        path: '/courses',
+        component: directory,
         meta: {
-          title: 'catalog.course',
+          title: 'nav.courses',
+          section: 'courses',
+          kind: 'course',
           member: true,
           capability: 'catalog',
+          menu: true,
+          tab: 'nav.courses',
+          shortcut: 'catalog.directory',
+          icon: BookOpen,
+        },
+      },
+      {
+        path: '/courses/:code([1-9]\\d{9})',
+        component: subject,
+        meta: {
+          title: 'academic.course',
+          section: 'courses',
           kind: 'course',
-          parent: '/courses',
+          member: true,
+          capability: 'catalog',
         },
       },
       {
         path: '/teachers',
-        component: () => import('./Directory.vue'),
+        component: directory,
         meta: {
-          title: 'catalog.teachers',
+          title: 'nav.teachers',
+          section: 'teachers',
+          kind: 'teacher',
           member: true,
-          menu: true,
           capability: 'catalog',
-          tab: 'catalog.teachers',
+          menu: true,
+          tab: 'nav.teachers',
           shortcut: 'catalog.people',
           icon: GraduationCap,
-          kind: 'teacher',
         },
       },
       {
-        path: '/teachers/:short_code',
-        component: () => import('./Subject.vue'),
+        path: '/teachers/:code([1-9]\\d{9})',
+        component: subject,
         meta: {
-          title: 'catalog.teacher',
+          title: 'academic.teacher',
+          section: 'teachers',
+          kind: 'teacher',
           member: true,
           capability: 'catalog',
-          kind: 'teacher',
-          parent: '/teachers',
         },
       },
       {
         path: '/search',
-        component: () => import('./Search.vue'),
+        component: () => import('./features/search/SearchView.vue'),
         meta: {
-          title: 'catalog.submit',
+          title: 'search.title',
+          section: 'search',
           member: true,
-          menu: true,
           capability: 'search',
-          tab: 'catalog.submit',
+          menu: true,
+          tab: 'search.title',
           shortcut: 'catalog.global',
           icon: Search,
           mobileOnly: true,
         },
       },
-      {
-        path: '/profile',
-        component: Profile,
+      ...meLinks.map((link) => ({
+        path: link.to,
+        component: personal[link.to],
         meta: {
-          title: 'profile.title',
-          product: 'account',
-          menu: true,
+          title: link.label,
+          section: 'me',
           member: true,
-          tab: 'nav.me',
-          shortcut: 'profile.title',
-          icon: UserRound,
+          menu: true,
           mobileOnly: true,
+          icon: UserRound,
+          ...(link.to === '/me' ? { tab: 'nav.me', shortcut: 'me.title' } : {}),
         },
-      },
+      })),
       {
         path: '/@:username',
-        component: PublicProfile,
-        meta: { title: 'profile.public', product: 'public' },
+        component: () => import('./features/account/PublicProfileView.vue'),
+        meta: { title: 'profile.public', section: 'public' },
+      },
+      {
+        path: '/:pathMatch(.*)*',
+        component: NotFoundView,
+        meta: { title: 'notFound.title', section: 'missing' },
       },
     ],
     messages,

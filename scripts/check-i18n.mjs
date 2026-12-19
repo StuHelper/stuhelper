@@ -23,7 +23,24 @@ for (const [tier, locales] of Object.entries(tiers)) {
   const domains =
     tier === 'admin'
       ? ['audit', 'catalog', 'common', 'errors', 'permissions', 'policies', 'rbac']
-      : ['auth', 'catalog', 'common', 'errors', 'profile']
+      : [
+          'academic',
+          'account',
+          'auth',
+          'browse',
+          'catalog',
+          'common',
+          'consent',
+          'errors',
+          'home',
+          'me',
+          'nav',
+          'portal',
+          'privacy',
+          'profile',
+          'search',
+          'security',
+        ]
   for (const locale of locales) {
     const path = dir + '/' + locale
     assert.deepEqual(
@@ -39,7 +56,14 @@ for (const [tier, locales] of Object.entries(tiers)) {
     }
     const required = [
       ...(tier === 'user'
-        ? ['profile.show_avatar', 'profile.show_bio', 'profile.show_school']
+        ? [
+            'profile.show_avatar',
+            'profile.show_bio',
+            'profile.show_school',
+            'search.kinds.course',
+            'search.kinds.teacher',
+            'search.kinds.school',
+          ]
         : ['scope.school', 'scope.campus', 'scope.module', 'scope.group_id']),
       ...dynamic.errors,
       ...dynamic.capabilities,
@@ -47,7 +71,9 @@ for (const [tier, locales] of Object.entries(tiers)) {
     ]
     for (const src of sources) {
       if (src.path.startsWith(tier === 'admin' ? 'apps/web/' : 'apps/admin/')) continue
-      for (const [, key] of src.text.matchAll(/(?:\bt\(|\b(?:title|tab|shortcut):\s*)['"]([\w.]+)['"]/g))
+      for (const [, key] of src.text.matchAll(
+        /(?:\b(?:t|tr)\(|\b(?:title|tab|shortcut):\s*)['"]([\w.]+)['"]/g,
+      ))
         if (!key.endsWith('.')) required.push(key)
     }
     for (const k of required) assert(keys.has(k), path + ' missing ' + k)

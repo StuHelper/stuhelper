@@ -1,0 +1,16 @@
+{
+  "home.description": "ログインして学校ごとの授業や教員、担当履歴を確認できます。",
+  "home.entries.courses.text": "開講学部や科目区分から授業を探しましょう。",
+  "home.entries.courses.title": "授業一覧",
+  "home.entries.me.text": "ユーザー名、アバター、自己紹介を編集できます。",
+  "home.entries.me.title": "マイページ",
+  "home.entries.teachers.text": "教員を氏名で検索し、所属学科や担当した授業を確認できます。",
+  "home.entries.teachers.title": "教員と担当履歴",
+  "home.eyebrow": "StuHelper",
+  "home.title": "授業と教員",
+  "notFound.code": "404",
+  "notFound.description": "アドレスが正しくないか、機能がまだ公開されていません。",
+  "notFound.disabled": "この機能は有効になっていません",
+  "notFound.home": "ホームへ戻る",
+  "notFound.title": "このページは利用できません"
+}

@@ -1,0 +1,18 @@
+{
+  "nav.account": "アカウントメニュー",
+  "nav.campus": "キャンパス",
+  "nav.campusSections": "キャンパスのナビゲーション",
+  "nav.courses": "授業",
+  "nav.discover": "見つける",
+  "nav.me": "マイページ",
+  "nav.platform": "オープンプラットフォーム",
+  "nav.primary": "メインナビゲーション",
+  "nav.products": "プロダクト",
+  "nav.teachers": "教員",
+  "shell.contact": "お問い合わせ・フィードバック",
+  "shell.footer": "授業と教員",
+  "shell.skip": "メインコンテンツへ移動",
+  "shell.themeDark": "ダーク表示に切り替える",
+  "shell.themeLight": "ライト表示に切り替える",
+  "shell.themeSystem": "システムの外観に合わせる"
+}

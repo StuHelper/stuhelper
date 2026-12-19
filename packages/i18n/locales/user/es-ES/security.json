@@ -1,0 +1,13 @@
+{
+  "security.closure.cancel": "Cancelar la solicitud de cierre",
+  "security.closure.cancelled": "Solicitud de cierre cancelada",
+  "security.closure.hint": "El cierre solo afecta a la cuenta de StuHelper. Tu cuenta de inicio de sesión único y otras aplicaciones siguen funcionando.",
+  "security.closure.phrase": "cerrar mi cuenta",
+  "security.closure.request": "Solicitar el cierre",
+  "security.closure.requested": "Solicitud de cierre enviada",
+  "security.closure.scope": "Solo se cierra la cuenta de StuHelper. Tu cuenta de inicio de sesión único se conserva y otras aplicaciones siguen funcionando.",
+  "security.closure.submit": "Enviar solicitud de cierre",
+  "security.closure.title": "Cerrar la cuenta",
+  "security.closure.typeToConfirm": "Escribe «{phrase}» para continuar",
+  "security.title": "Cuenta y seguridad"
+}

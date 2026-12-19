@@ -1,12 +1,12 @@
 {
-  "error.unauthorized": "Check your credentials or sign in again",
-  "error.forbidden": "Access denied",
-  "error.csrf": "Request verification failed. Refresh the page.",
-  "error.invalid": "Check your input",
   "error.conflict": "Data changed. Refresh and try again.",
-  "error.internal": "Service unavailable",
+  "error.consent_required": "Accept the current terms of use to continue",
+  "error.csrf": "Request verification failed. Refresh the page.",
+  "error.forbidden": "Access denied",
   "error.guard_challenge": "Complete the security check",
-  "error.rate_limited": "Too many requests. Try again later.",
+  "error.internal": "Service unavailable",
+  "error.invalid": "Check your input",
   "error.not_found": "Requested resource not found",
-  "error.consent_required": "Accept the current terms of use to continue"
+  "error.rate_limited": "Too many requests. Try again later.",
+  "error.unauthorized": "Check your credentials or sign in again"
 }

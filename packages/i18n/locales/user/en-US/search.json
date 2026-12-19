@@ -1,0 +1,19 @@
+{
+  "search.all": "All",
+  "search.allResults": "See all results",
+  "search.filter": "Result type",
+  "search.hotkey": "Search (Ctrl K)",
+  "search.kinds.course": "Course",
+  "search.kinds.school": "Schools",
+  "search.kinds.teacher": "Teacher",
+  "search.noMatch": "Nothing matches.",
+  "search.open": "Open search",
+  "search.placeholder": "Search for a school, course, teacher or short code",
+  "search.placeholderShort": "Search courses, teachers, schools",
+  "search.recent": "Recently viewed",
+  "search.results": "Search results",
+  "search.searching": "Searching…",
+  "search.submit": "Search",
+  "search.title": "Search",
+  "search.typeToSearch": "Type a keyword to search."
+}

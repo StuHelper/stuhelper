@@ -1,0 +1,12 @@
+{
+  "account.menu.appearance": "Apparence",
+  "account.menu.settings": "Paramètres du compte",
+  "account.menu.signOut": "Se déconnecter",
+  "account.menu.themeDark": "Sombre",
+  "account.menu.themeLight": "Clair",
+  "account.menu.themeSystem": "Comme le système",
+  "account.signIn": "Se connecter",
+  "account.signInHint": "Connectez-vous pour consulter et gérer votre contenu.",
+  "account.signInRequired": "Connexion requise",
+  "account.signingOut": "Déconnexion…"
+}

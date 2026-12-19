@@ -1,0 +1,19 @@
+{
+  "search.all": "Tout",
+  "search.allResults": "Voir tous les résultats",
+  "search.filter": "Type de résultat",
+  "search.hotkey": "Rechercher (Ctrl K)",
+  "search.kinds.course": "Cours",
+  "search.kinds.school": "Établissements",
+  "search.kinds.teacher": "Enseignant",
+  "search.noMatch": "Aucun résultat.",
+  "search.open": "Ouvrir la recherche",
+  "search.placeholder": "Établissement, cours, enseignant ou code court",
+  "search.placeholderShort": "Cours, enseignants, écoles",
+  "search.recent": "Consultés récemment",
+  "search.results": "Résultats de recherche",
+  "search.searching": "Recherche en cours…",
+  "search.submit": "Rechercher",
+  "search.title": "Recherche",
+  "search.typeToSearch": "Saisissez un mot-clé pour rechercher."
+}
