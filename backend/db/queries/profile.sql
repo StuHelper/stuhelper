@@ -36,3 +36,29 @@ WHERE id=sqlc.arg(uid)::text::uuid AND status='closing' AND closure_effective_at
 SELECT u.id::text AS id, u.username, u.display_name, u.status,
     ARRAY(SELECT issuer FROM identity.user_identities WHERE user_id=u.id ORDER BY issuer)::text[] AS issuers
 FROM identity.users u WHERE u.username=$1;
+
+-- name: ExpiredClosures :many
+SELECT id::text AS id FROM identity.users
+WHERE status='closing' AND closure_effective_at <= now()
+ORDER BY closure_effective_at, id LIMIT sqlc.arg(batch_size)::int
+FOR UPDATE SKIP LOCKED;
+
+-- name: DeleteUserIdentities :exec
+DELETE FROM identity.user_identities WHERE user_id = sqlc.arg(uid)::text::uuid;
+
+-- name: RevokeUserSessions :exec
+UPDATE identity.sessions SET revoked_at = now()
+WHERE user_id = sqlc.arg(uid)::text::uuid AND revoked_at IS NULL;
+
+-- name: FinalizeClosure :execrows
+UPDATE identity.users
+SET status = 'disabled',
+    username = 'deleted_' || left(replace(id::text, '-', ''), 12),
+    display_name = 'Deleted User',
+    avatar_url = '',
+    bio = '',
+    preferred_school = '',
+    password_hash = NULL,
+    privacy_settings = '{"show_avatar":false,"show_bio":false,"show_school":false}'::jsonb,
+    updated_at = now()
+WHERE id = sqlc.arg(uid)::text::uuid AND status = 'closing' AND closure_effective_at <= now();

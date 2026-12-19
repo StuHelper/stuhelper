@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@stuhelper/client-core": "workspace:*",
+    "@stuhelper/design-tokens": "workspace:*",
     "@stuhelper/i18n": "workspace:*",
     "@stuhelper/vue-core": "workspace:*",
     "ant-design-vue": "^4.0.0",

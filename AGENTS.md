@@ -14,12 +14,14 @@
 - PostgreSQL 18 按 `core`、`identity`、`billing`、`guard`、`platform` 五个 Schema 隔离信任域。
 - 迁移连接使用表所有者角色，配合原生 `ALTER DEFAULT PRIVILEGES` 与 `print-grants` 为受限运行角色授权，并在测试中直接查验数据库系统目录核对表、序列和函数权限。
 - 运行角色对审计日志表仅具备插入和查询权限；策略更新、审计记录、幂等回放与任务入队在同一数据库事务内提交。
+- 租户/学校上下文仅经 URI（Path `/api/v1/schools/{school}/...` 或 Query `?school=`）传递，禁止使用 `X-School-ID` 等自定义业务上下文请求头；私有响应统一 `Vary: Cookie, Accept-Language`。
+- 审核台遵循控制面与内容适配器分离：`backend/pkg/app/moderation.go` 不得直接查询具体业务内容表；通用审核队列统一使用 `moderation.decide` 权限配合四维 `(school, campus, module, *)` 作用域收敛。
 - M3 起新增的公开核心业务域以内部 `app.Extension` 模块放在 `backend/internal/domains/<domain>` 并自带路由（保持 `backend/pkg/app` 精简稳定，禁止业务域反向循环依赖）。
 - 运行时二进制统一通过 `app.ConfigureLogging(os.Stderr)` 输出结构化 JSON `slog` 日志至 `stderr`，客户端主动取消（`context.Canceled`）不记为 `500` 错误日志。
 
 ## 前端与多语言
 - 从后端导出的 OpenAPI 生成唯一 TypeScript 客户端，前端统一通过 `@stuhelper/client-core` 与 `@stuhelper/vue-core` 访问接口，ESLint 禁止业务组件直接调用裸 `fetch`、`axios` 或未封装的异步查询 Hook。
-- 用户端多端客户端（Web、小程序及未来原生端）共享 `@stuhelper/design-tokens`；桌面端 Admin 使用 `Vue 3 + Ant Design Vue + Tailwind CSS v4`（延续 `stuhelper-v0` 视觉，采用原文件移植 `.vue` + 薄 `api.ts`）。
+- `@stuhelper/design-tokens` 是全端唯一主题与令牌真源，编译产出 Web CSS（`tokens.gen.css`）、桌面 Admin CSS（`admin.gen.css`）、小程序 WXSS（`miniprogram.gen.wxss`）与 TS/原生常量（`tokens.gen.ts`）；桌面 Admin 使用 `Vue 3 + Ant Design Vue + Tailwind CSS v4`（Tailwind 仅负责布局与间距，皮肤令牌经 `ConfigProvider` 与 `admin.gen.css` 注入，延续 `stuhelper-v0` 原文件移植 `.vue` + 薄 `api.ts`）。
 - 幂等写操作统一走 `@stuhelper/vue-core` 的 `useScopedMutation`，遇到网络故障或 `>=500` 响应且入参未变时自动复用同一个 `Idempotency-Key`。
 - 导航菜单、页面标题和前端路由权限统一由 `RouteMeta` 推导。
 - 后台策略中心长期控制在 30–40 项需要日常运营调整的业务开关；新增策略须先通过 `app.Spec[T]` 定义类型、作用域与校验规则。连接池、缓存容量、TTL 和超时等底层参数走代码默认值或环境变量，不放进管理台或语言包。

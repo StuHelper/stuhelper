@@ -124,7 +124,6 @@ export class HttpClient {
         const entry = read ? this.cache.get(key) : undefined
         const headers = request.headers
         headers.set('Accept-Language', scope.locale)
-        if (scope.school) headers.set('X-School-ID', scope.school)
         if (!read) headers.set('X-CSRF-Token', this.csrf())
         if (entry) headers.set('If-None-Match', entry.tag)
         const checkEpoch = (expected = epoch) => {

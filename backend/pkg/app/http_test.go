@@ -87,13 +87,12 @@ func TestAdmin(t *testing.T) {
 		t.Fatal(err)
 	}
 	var cookies []*http.Cookie
-	locale, school := "en-US", ""
+	locale := "en-US"
 	req := func(method, path, body, origin, key, tag string, want int) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(method, "/api/v1/"+path, strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Accept-Language", locale)
-		r.Header.Set("X-School-ID", school)
 		r.Header.Set("Origin", origin)
 		r.Header.Set("Idempotency-Key", key)
 		r.Header.Set("If-None-Match", tag)
@@ -128,18 +127,22 @@ func TestAdmin(t *testing.T) {
 		t.Fatal(err)
 	}
 	tag := fmt.Sprintf(`"%x"`, sha256.Sum256([]byte("v1\x00"+id+"\x00\x00en-US\x00"+w.Body.String())))
-	if w.Header().Get("ETag") != tag {
-		t.Fatal("unscoped")
+	if w.Header().Get("ETag") != tag || w.Header().Get("Vary") != "Cookie, Accept-Language" {
+		t.Fatal("unscoped", w.Header())
 	}
 	req("GET", path, "", "", "", tag, 304)
 	for _, scope := range [][2]string{{"ar-EG", ""}, {"en-US", "west"}} {
-		locale, school = scope[0], scope[1]
-		other := req("GET", path, "", "", "", tag, 200)
+		locale = scope[0]
+		target := path
+		if scope[1] != "" {
+			target = path + "?school=" + scope[1]
+		}
+		other := req("GET", target, "", "", "", tag, 200)
 		if other.Header().Get("ETag") == tag || other.Body.String() != w.Body.String() {
 			t.Fatal("invalid private scope")
 		}
 	}
-	locale, school = "en-US", ""
+	locale = "en-US"
 	const edit = path + "/account.closure_cooling_days"
 	const body = `{"value":20,"expected_revision":0,"reason":"test"}`
 	saved := cookies

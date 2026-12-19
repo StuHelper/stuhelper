@@ -24,6 +24,64 @@ func (q *Queries) CancelClosure(ctx context.Context, uid string) (int64, error) 
 	return result.RowsAffected(), nil
 }
 
+const deleteUserIdentities = `-- name: DeleteUserIdentities :exec
+DELETE FROM identity.user_identities WHERE user_id = $1::text::uuid
+`
+
+func (q *Queries) DeleteUserIdentities(ctx context.Context, uid string) error {
+	_, err := q.db.Exec(ctx, deleteUserIdentities, uid)
+	return err
+}
+
+const expiredClosures = `-- name: ExpiredClosures :many
+SELECT id::text AS id FROM identity.users
+WHERE status='closing' AND closure_effective_at <= now()
+ORDER BY closure_effective_at, id LIMIT $1::int
+FOR UPDATE SKIP LOCKED
+`
+
+func (q *Queries) ExpiredClosures(ctx context.Context, batchSize int32) ([]string, error) {
+	rows, err := q.db.Query(ctx, expiredClosures, batchSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const finalizeClosure = `-- name: FinalizeClosure :execrows
+UPDATE identity.users
+SET status = 'disabled',
+    username = 'deleted_' || left(replace(id::text, '-', ''), 12),
+    display_name = 'Deleted User',
+    avatar_url = '',
+    bio = '',
+    preferred_school = '',
+    password_hash = NULL,
+    privacy_settings = '{"show_avatar":false,"show_bio":false,"show_school":false}'::jsonb,
+    updated_at = now()
+WHERE id = $1::text::uuid AND status = 'closing' AND closure_effective_at <= now()
+`
+
+func (q *Queries) FinalizeClosure(ctx context.Context, uid string) (int64, error) {
+	result, err := q.db.Exec(ctx, finalizeClosure, uid)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const identitySummary = `-- name: IdentitySummary :one
 SELECT u.id::text AS id, u.username, u.display_name, u.status,
     ARRAY(SELECT issuer FROM identity.user_identities WHERE user_id=u.id ORDER BY issuer)::text[] AS issuers
@@ -131,6 +189,16 @@ func (q *Queries) RequestClosure(ctx context.Context, arg RequestClosureParams) 
 	var closure_effective_at pgtype.Timestamptz
 	err := row.Scan(&closure_effective_at)
 	return closure_effective_at, err
+}
+
+const revokeUserSessions = `-- name: RevokeUserSessions :exec
+UPDATE identity.sessions SET revoked_at = now()
+WHERE user_id = $1::text::uuid AND revoked_at IS NULL
+`
+
+func (q *Queries) RevokeUserSessions(ctx context.Context, uid string) error {
+	_, err := q.db.Exec(ctx, revokeUserSessions, uid)
+	return err
 }
 
 const updateProfile = `-- name: UpdateProfile :exec

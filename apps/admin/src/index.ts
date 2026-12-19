@@ -41,17 +41,17 @@ export function createAdminApp(options: AppOptions = {}) {
       },
       {
         path: '/moderation/queue',
-        component: () => import('./features/academic/ModerationWorkbench.vue'),
+        component: () => import('./features/moderation/ModerationWorkbench.vue'),
         meta: {
           title: 'page.moderation.queueTitle',
-          permission: 'reviews.moderate',
+          permission: 'moderation.decide',
           capability: 'moderation',
           menu: true,
         },
       },
       {
         path: '/moderation/content',
-        component: () => import('./features/academic/ModerationView.vue'),
+        component: () => import('./features/moderation/ModerationView.vue'),
         meta: {
           title: 'page.moderation.contentTitle',
           permission: 'reviews.moderate',

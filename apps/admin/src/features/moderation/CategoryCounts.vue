@@ -3,15 +3,15 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Button, Card, Space, Tag } from 'ant-design-vue'
 import { useFormat, errorKey } from '@stuhelper/vue-core'
-import { useQueueSummary, type ReviewScope } from './api'
+import { useQueueSummary, type ModerationScope } from './api'
 import { violationCategories, type ViolationCategory } from './violationCategories'
 
-const props = defineProps<{ active: string; scope: ReviewScope; locked: boolean }>()
+const props = defineProps<{ active: string; scope: ModerationScope; locked: boolean }>()
 const emit = defineEmits<{ pick: [category: '' | ViolationCategory] }>()
 const { t } = useI18n()
 const format = useFormat()
 const { data: summary, error, refetch } = useQueueSummary(() => props.scope)
-defineExpose({ reload: refetch })
+defineExpose({ reload: refetch, modules: computed(() => summary.value?.modules ?? []) })
 const rows = computed(() => {
   const counts = summary.value?.by_category ?? {}
   return violationCategories

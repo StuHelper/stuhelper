@@ -348,13 +348,10 @@ func (a *API) dispatch(w http.ResponseWriter, r *http.Request, op *huma.Operatio
 			if school == "" {
 				school = r.URL.Query().Get("school")
 			}
-			if school == "" {
-				school = r.Header.Get("X-School-ID")
-			}
 			locale := r.Header.Get("Accept-Language")
 			_, _ = fmt.Fprintf(hash, "v1\x00%s\x00%s\x00%s\x00", s.ID, school, locale)
 			w.Header().Set("Cache-Control", "private, no-cache")
-			w.Header().Set("Vary", "Cookie, X-School-ID, Accept-Language")
+			w.Header().Set("Vary", "Cookie, Accept-Language")
 		} else {
 			w.Header().Set("Cache-Control", "public, max-age=0, must-revalidate")
 		}

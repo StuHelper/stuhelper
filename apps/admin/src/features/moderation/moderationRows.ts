@@ -20,17 +20,24 @@ export const entryStates = ['pending', 'published', 'flagged', 'hidden', 'remove
 export function useModerationRows(mode: 'queue' | 'content') {
   const route = useRoute()
   const router = useRouter()
-  const selection = useFilter('reviews')
   const queue = mode === 'queue'
+  const selection = useFilter(queue ? undefined : 'reviews')
   const scope = computed(() => ({
     school: selection.value.school === '*' ? '' : selection.value.school,
     campus: selection.value.campus === '*' ? undefined : selection.value.campus,
+    module:
+      queue && typeof route.query.module === 'string' && route.query.module.trim()
+        ? route.query.module.trim()
+        : queue && selection.value.module !== '*'
+          ? selection.value.module
+          : undefined,
   }))
   function parse(): ModerationFilter {
-    const { state, content_kind, category, q } = route.query
+    const { module: mod, state, content_kind, category, q } = route.query
     const states = queue ? taskStates : entryStates
     const kinds = queue ? taskKinds : entryKinds
     return {
+      module: queue && typeof mod === 'string' ? mod.trim() : '',
       state: states.find((x) => x === state) ?? (queue && state !== 'all' ? 'waiting' : ''),
       content_kind: kinds.find((x) => x === content_kind) ?? '',
       category: queue ? (violationCategories.find((x) => x === category) ?? '') : '',
@@ -51,9 +58,10 @@ export function useModerationRows(mode: 'queue' | 'content') {
     items.value.filter((row): row is AdminEntry => 'short_code' in row),
   )
   async function submit() {
-    const { state, content_kind, category, q } = filters
+    const { module: mod, state, content_kind, category, q } = filters
     const query = {
       ...route.query,
+      module: queue ? mod || undefined : route.query.module,
       state: queue ? (state === 'waiting' ? undefined : state || 'all') : state || undefined,
       content_kind: content_kind || undefined,
       category: category || undefined,

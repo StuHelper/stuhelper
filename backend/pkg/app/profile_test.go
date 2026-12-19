@@ -6,11 +6,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/StuHelper/stuhelper/backend/pkg/testpg"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -57,7 +60,9 @@ func (c client) do(method, path, body string, status int) *httptest.ResponseReco
 	r.Header.Set("Origin", localOrigin)
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Idempotency-Key", rand.Text())
-	r.Header.Set("X-School-ID", c.school)
+	if c.school != "" {
+		r.Header.Set("X-School-ID", c.school)
+	}
 	for name, value := range c.headers {
 		r.Header.Set(name, value)
 	}
@@ -195,4 +200,92 @@ func TestConsentAndProfile(t *testing.T) {
 	admin.do("GET", "profile/me", "", 503)
 	admin.do("GET", "auth/session", "", 503)
 	anon.do("GET", "users/reader", "", 404)
+}
+
+func TestFinalizeAccountClosures(t *testing.T) {
+	ctx := t.Context()
+	api, owner := testAPI(t, Config{DevSeed: true, LocalAuth: true})
+	var activeUID, expiredUID string
+	if err := owner.QueryRow(ctx, `INSERT INTO identity.users(username,display_name,avatar_url,bio,preferred_school,password_hash,status,closure_requested_at,closure_effective_at)
+		VALUES ('stay_closing','Stay','https://example.org/a.png','Bio','east','hash','closing',now(),now()+interval '2 days') RETURNING id::text`).Scan(&activeUID); err != nil {
+		t.Fatal(err)
+	}
+	if err := pgx.BeginFunc(ctx, owner, func(tx pgx.Tx) error {
+		id, err := insertOIDCUser(ctx, tx, sqlc.New(tx), "https://idp.example.org", "sub-expire", oidcProfile{
+			PreferredUsername: "bye_stu",
+			Name:              "Bye Student",
+			Picture:           "https://example.org/bye.png",
+		})
+		if err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `UPDATE identity.users SET bio='Secret bio', preferred_school='east', password_hash='hash', status='closing', closure_requested_at=now()-interval '20 days', closure_effective_at=now()-interval '1 minute' WHERE id=$1`, id); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO identity.sessions(user_id,token_hash,csrf_token,expires_at) VALUES ($1,'\x010203','csrf',now()+interval '1 hour')`, id); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `SELECT $1::uuid::text`, id).Scan(&expiredUID)
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Author a review linked to expiredUID to prove FK integrity survives tombstoning.
+	var reviewID string
+	if err := owner.QueryRow(ctx, `INSERT INTO core.reviews(short_code,school_id,kind,target_kind,target_id,term_id,author_id,signed,state,title,body,ratings)
+		SELECT '9123456789', c.school_id, 'course', 'course', c.id, tm.id, $1::uuid, false, 'published', 'Kept', 'Body', '{"recommendation":4,"quality":4,"difficulty":3,"workload":3,"grading":4}'::jsonb
+		FROM core.courses c JOIN core.terms tm ON tm.school_id=c.school_id LIMIT 1 RETURNING id::text`, expiredUID).Scan(&reviewID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Run through the restricted runtime pool to verify least-privilege DELETE on identity.user_identities.
+	n, err := finalizeExpiredClosures(ctx, api.Pool())
+	if err != nil || n != 1 {
+		t.Fatalf("finalized=%d err=%v", n, err)
+	}
+	var stillClosing string
+	if err = owner.QueryRow(ctx, `SELECT status FROM identity.users WHERE id=$1`, activeUID).Scan(&stillClosing); err != nil || stillClosing != "closing" {
+		t.Fatal("non-expired user touched", stillClosing, err)
+	}
+	var username, displayName, avatar, bio, school, status string
+	var hasPassword bool
+	if err = owner.QueryRow(ctx, `SELECT username,display_name,avatar_url,bio,preferred_school,status,password_hash IS NOT NULL FROM identity.users WHERE id=$1`, expiredUID).
+		Scan(&username, &displayName, &avatar, &bio, &school, &status, &hasPassword); err != nil {
+		t.Fatal(err)
+	}
+	if status != "disabled" || !regexp.MustCompile(`^deleted_[0-9a-f]{12}$`).MatchString(username) || displayName != "Deleted User" || avatar != "" || bio != "" || school != "" || hasPassword {
+		t.Fatalf("bad tombstone: %q %q %q %q %q %q %t", username, displayName, avatar, bio, school, status, hasPassword)
+	}
+	var count int
+	if err = owner.QueryRow(ctx, `SELECT count(*) FROM identity.user_identities WHERE user_id=$1`, expiredUID).Scan(&count); err != nil || count != 0 {
+		t.Fatal("identity not unlinked", count, err)
+	}
+	if err = owner.QueryRow(ctx, `SELECT count(*) FROM identity.sessions WHERE user_id=$1 AND revoked_at IS NULL`, expiredUID).Scan(&count); err != nil || count != 0 {
+		t.Fatal("sessions not revoked", count, err)
+	}
+	var auditAfter string
+	if err = owner.QueryRow(ctx, `SELECT after_value::text FROM platform.audit_logs WHERE action='account.closure.finalized' AND actor_id=$1 AND target_id=$1::text`, expiredUID).Scan(&auditAfter); err != nil || strings.Contains(auditAfter, "bye_stu") || strings.Contains(auditAfter, "Secret bio") {
+		t.Fatal("bad audit log", auditAfter, err)
+	}
+	if err = owner.QueryRow(ctx, `SELECT count(*) FROM core.reviews WHERE id=$1 AND author_id=$2`, reviewID, expiredUID).Scan(&count); err != nil || count != 1 {
+		t.Fatal("historical review broken", count, err)
+	}
+
+	// Re-registering with the original username and exact same OIDC (issuer, sub) must succeed as a new user.
+	var newUID string
+	if err = pgx.BeginFunc(ctx, api.Pool(), func(tx pgx.Tx) error {
+		id, e := insertOIDCUser(ctx, tx, sqlc.New(tx), "https://idp.example.org", "sub-expire", oidcProfile{
+			PreferredUsername: "bye_stu",
+			Name:              "Returned Student",
+		})
+		if e != nil {
+			return e
+		}
+		return tx.QueryRow(ctx, `SELECT $1::uuid::text`, id).Scan(&newUID)
+	}); err != nil {
+		t.Fatal("re-registration failed", err)
+	}
+	if newUID == expiredUID {
+		t.Fatal("reused tombstoned user ID")
+	}
 }

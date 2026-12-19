@@ -851,6 +851,7 @@ export interface components {
             by_category: { [key: string]: number; };
             decided: number;
             failed: number;
+            modules: string[];
             waiting: number;
         };
         MyReviewVotesRow: { review_id: string; short_code: string; vote: number; };
@@ -1028,7 +1029,7 @@ export interface operations {
     };
     moderationSummary: {
         parameters: {
-            query?: { school?: string; campus?: string; };
+            query?: { school?: string; campus?: string; module?: string; };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1047,7 +1048,7 @@ export interface operations {
     };
     listModerationTasks: {
         parameters: {
-            query?: { school?: string; campus?: string; state?: "waiting" | "decided" | "failed"; content_kind?: string; category?: string; q?: string; after_id?: string; limit?: number; };
+            query?: { school?: string; campus?: string; module?: string; state?: "waiting" | "decided" | "failed"; content_kind?: string; category?: string; q?: string; after_id?: string; limit?: number; };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1066,7 +1067,7 @@ export interface operations {
     };
     batchDecideModerationTasks: {
         parameters: {
-            query?: { school?: string; campus?: string; };
+            query?: { school?: string; campus?: string; module?: string; };
             header: { "Idempotency-Key": string; };
             path?: never;
             cookie?: never;
@@ -1127,8 +1128,8 @@ export interface operations {
     };
     policies: {
         parameters: {
-            query?: never;
-            header?: { "X-School-ID"?: string; };
+            query?: { school?: string; };
+            header?: never;
             path?: never;
             cookie?: never;
         };

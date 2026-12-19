@@ -15,9 +15,9 @@ import {
 } from 'ant-design-vue'
 import { useFormat, useRuntime, useScopedMutation, errorKey } from '@stuhelper/vue-core'
 import ReasonInput from '../../shared/ui/ReasonInput.vue'
-import { applyBatch, type Decision, type ReviewScope, type Schema, type Task } from './api'
+import { applyBatch, type Decision, type ModerationScope, type Schema, type Task } from './api'
 
-const props = defineProps<{ tasks: Task[]; scope: ReviewScope; blocked: boolean }>()
+const props = defineProps<{ tasks: Task[]; scope: ModerationScope; blocked: boolean }>()
 const chosen = defineModel<string[]>('chosen', { required: true })
 const emit = defineEmits<{ changed: []; pending: [busy: boolean] }>()
 const { t } = useI18n()

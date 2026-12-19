@@ -211,6 +211,9 @@ importers:
       '@stuhelper/client-core':
         specifier: workspace:*
         version: link:../../packages/client-core
+      '@stuhelper/design-tokens':
+        specifier: workspace:*
+        version: link:../../packages/design-tokens
       '@stuhelper/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n

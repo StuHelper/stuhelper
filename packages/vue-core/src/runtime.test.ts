@@ -851,3 +851,48 @@ describe('useScopedMutation idempotency retry reuse', () => {
     }
   })
 })
+
+it('lets extension routes override matching base paths while preserving other routes', () => {
+  let routes: ReturnType<typeof useRuntime>['routes'] = []
+  const BaseHome = defineComponent(() => () => h('span', 'base-home'))
+  const BaseAbout = defineComponent(() => () => h('span', 'base-about'))
+  const ExtHome = defineComponent(() => () => h('span', 'ext-home'))
+  const ExtExtra = defineComponent(() => () => h('span', 'ext-extra'))
+  const Root = defineComponent({
+    setup() {
+      routes = useRuntime().routes
+      return () => h('div')
+    },
+  })
+  const app = createShell(
+    Root,
+    [
+      { path: '/', component: BaseHome, meta: { title: 'common.home' } },
+      { path: '/about', component: BaseAbout, meta: { title: 'common.language' } },
+      { path: '/:pathMatch(.*)*', component: BaseHome, meta: { title: 'error.not_found' } },
+    ],
+    { 'zh-CN': {} },
+    {
+      extensions: [
+        {
+          id: 'ee.web',
+          routes: [
+            { path: '/', component: ExtHome, meta: { title: 'common.theme' } },
+            { path: '/extra', component: ExtExtra, meta: { title: 'common.cancel' } },
+          ],
+        },
+      ],
+    },
+  )
+  app.mount(document.createElement('div'))
+  try {
+    expect(routes.map((r) => [r.path, r.meta.title])).toEqual([
+      ['/', 'common.theme'],
+      ['/about', 'common.language'],
+      ['/extra', 'common.cancel'],
+      ['/:pathMatch(.*)*', 'error.not_found'],
+    ])
+  } finally {
+    app.unmount()
+  }
+})

@@ -7,6 +7,8 @@
   "page.moderation.empty": "Nothing to handle for these filters.",
   "page.moderation.taskType": "Item type",
   "page.moderation.contentKind": "Content type",
+  "page.moderation.module": "Module",
+  "page.moderation.modules.reviews": "Reviews",
   "page.moderation.content": "Content",
   "page.moderation.submissionNote": "Submission note",
   "page.moderation.ruleReview": "Sent for review by school rules",

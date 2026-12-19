@@ -443,7 +443,7 @@ test('Reviews • publishing, draft conflicts, private identity, interaction and
     const threshold = await reader.request.put(
       api + 'admin/policies/reviews.min_reviews_for_rating',
       {
-        headers: { ...(await headers(reader)), 'X-School-ID': 'east' },
+        headers: await headers(reader),
         data: { school: 'east', expected_revision: 0, value: 2, reason: 'Review threshold test' },
       },
     )
@@ -817,15 +817,20 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
     await adminLanguage(member, 'en-US')
     const reads = []
     member.on('response', (r) => {
-      if (r.url().endsWith('/admin/policies'))
-        reads.push([r.status(), r.request().headers()['x-school-id']])
+      const url = new URL(r.url())
+      if (url.pathname.endsWith('/admin/policies'))
+        reads.push([
+          r.status(),
+          url.searchParams.get('school'),
+          r.request().headers()['x-school-id'] ?? null,
+        ])
     })
     await login(member, 'member')
     await expect(member).toHaveURL(admin + '/?school=east')
     const key = 'reviews.default_moderation_mode'
     const card = member.getByTestId(key)
     await expect(card).toBeVisible()
-    expect(reads).toEqual([[200, 'east']])
+    expect(reads).toEqual([[200, 'east', null]])
     await expect(member.getByRole('navigation').getByText('Roles', { exact: true })).toHaveCount(0)
     await member.getByTestId('shell-command-trigger').click()
     const commands = member.getByTestId('command-palette-modal')
@@ -840,7 +845,6 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
     const missing = await member.request.put(admin + '/api/v1/admin/policies/' + key, {
       headers: {
         Origin: admin,
-        'X-School-ID': 'east',
         'X-CSRF-Token': (await member.context().cookies()).find((c) => c.name === 'stuhelper_csrf')
           .value,
         'Idempotency-Key': crypto.randomUUID(),
@@ -853,7 +857,6 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
     const concurrent = await page.request.put(admin + '/api/v1/admin/policies/' + key, {
       headers: {
         Origin: admin,
-        'X-School-ID': 'east',
         'X-CSRF-Token': (await page.context().cookies()).find((c) => c.name === 'stuhelper_csrf')
           .value,
         'Idempotency-Key': crypto.randomUUID(),
@@ -899,9 +902,14 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
     )
     await member.getByRole('navigation').getByText('Policy Center').click()
     await expect(card).toBeVisible()
-    const denied = member.waitForResponse(
-      (r) => r.url().endsWith('/admin/policies') && r.request().headers()['x-school-id'] === 'west',
-    )
+    const denied = member.waitForResponse((r) => {
+      const url = new URL(r.url())
+      return (
+        url.pathname.endsWith('/admin/policies') &&
+        url.searchParams.get('school') === 'west' &&
+        r.request().headers()['x-school-id'] === undefined
+      )
+    })
     await switchSchool(member, 'west')
     expect((await denied).status()).toBe(403)
     await expect(member.getByText('Access denied')).toBeVisible()
@@ -921,7 +929,7 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
       .click()
     await expect(member).toHaveURL(admin + '/?school=east')
     await expect(card).toBeVisible()
-    expect(reads.filter(([, school]) => school === 'west')).toEqual([[403, 'west']])
+    expect(reads.filter(([, school]) => school === 'west')).toEqual([[403, 'west', null]])
     await revoke(page, row)
     await choose(member, card, 'Published')
     await button(card, 'Save').click()
@@ -1552,7 +1560,7 @@ test('Moderation • cross-app queue, shortcuts, batch, history, audited reveal 
     await button(diff, 'Confirm update').click()
     const updated = await update
     expect(updated.status()).toBe(200)
-    expect(updated.request().headers()['x-school-id']).toBe('west')
+    expect(updated.request().headers()['x-school-id']).toBeUndefined()
     await expect(diff).not.toBeVisible()
     const windowCard = page.getByTestId('reviews.edit_window_minutes')
     await windowCard.getByRole('spinbutton').fill('0')
@@ -1564,6 +1572,7 @@ test('Moderation • cross-app queue, shortcuts, batch, history, audited reveal 
     await nav.getByText('Roles', { exact: true }).click()
     await button(page, 'New role').click()
     await field(page, 'code').fill('campus_moderator')
+    await addPermission(page, 'moderation.decide')
     await addPermission(page, 'reviews.moderate')
     await button(page, 'Save').click()
     await expect(page.getByTestId('campus_moderator')).toBeVisible()

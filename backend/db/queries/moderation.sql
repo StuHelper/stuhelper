@@ -14,15 +14,16 @@ SELECT (to_jsonb(t)-'reporter_id'-'decided_by'-'payload'||jsonb_build_object('sc
 -- name: ModerationTasks :many
 SELECT (to_jsonb(t)-'reporter_id'-'decided_by'-'payload'||jsonb_build_object('school',s.slug,'campus',coalesce(c.slug,'')))::jsonb
 FROM platform.moderation_tasks t JOIN core.schools s ON s.id=t.school_id LEFT JOIN core.campuses c ON c.id=t.campus_id
-WHERE t.module=sqlc.arg(module) AND (sqlc.arg(school)::text='' OR s.slug=sqlc.arg(school))
+WHERE (sqlc.arg(all_modules)::bool OR t.module = ANY(sqlc.arg(modules)::text[]))
+ AND (sqlc.arg(school)::text='' OR s.slug=sqlc.arg(school))
  AND (sqlc.arg(campus)::text='' OR c.slug=sqlc.arg(campus))
  AND (sqlc.arg(state)::text='' OR t.state=sqlc.arg(state))
  AND (sqlc.arg(kind)::text='' OR t.content_kind=sqlc.arg(kind))
  AND (sqlc.arg(category)::text='' OR t.category=sqlc.arg(category))
  AND (sqlc.arg(keyword)::text='' OR strpos(lower(t.ticket_no || ' ' || t.reason),lower(sqlc.arg(keyword)))>0
-      OR EXISTS (SELECT FROM core.reviews r WHERE r.id=t.target_id AND r.school_id=t.school_id
+      OR (t.module='reviews' AND EXISTS (SELECT FROM core.reviews r WHERE r.id=t.target_id AND r.school_id=t.school_id
        AND r.campus_id IS NOT DISTINCT FROM t.campus_id
-       AND strpos(lower(r.short_code || ' ' || r.title || ' ' || r.body),lower(sqlc.arg(keyword)))>0))
+       AND strpos(lower(r.short_code || ' ' || r.title || ' ' || r.body),lower(sqlc.arg(keyword)))>0)))
  AND (sqlc.arg(after_id)::text='' OR t.id>nullif(sqlc.arg(after_id),'')::uuid)
 ORDER BY t.id LIMIT sqlc.arg(page_size);
 
@@ -30,7 +31,8 @@ ORDER BY t.id LIMIT sqlc.arg(page_size);
 SELECT t.category,count(*) FILTER(WHERE t.state='waiting') AS waiting,count(*) FILTER(WHERE t.state='decided') AS decided,
  count(*) FILTER(WHERE t.state='failed') AS failed
 FROM platform.moderation_tasks t JOIN core.schools s ON s.id=t.school_id LEFT JOIN core.campuses c ON c.id=t.campus_id
-WHERE t.module=sqlc.arg(module) AND (sqlc.arg(school)::text='' OR s.slug=sqlc.arg(school))
+WHERE (sqlc.arg(all_modules)::bool OR t.module = ANY(sqlc.arg(modules)::text[]))
+ AND (sqlc.arg(school)::text='' OR s.slug=sqlc.arg(school))
  AND (sqlc.arg(campus)::text='' OR c.slug=sqlc.arg(campus))
 GROUP BY t.category;
 

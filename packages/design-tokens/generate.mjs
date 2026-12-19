@@ -1,14 +1,27 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 const file = (path) => new URL(path, import.meta.url)
-const { shared, light, dark, $extensions } = JSON.parse(readFileSync(file('tokens.json'), 'utf8'))
+const { shared, light, dark, admin, $extensions } = JSON.parse(
+  readFileSync(file('tokens.json'), 'utf8'),
+)
 
 const dimension = ({ value, unit }) => value + unit
 const color = ({ components, alpha = 1 }) =>
   'rgba(' + [...components.map((n) => Math.round(n * 255)), alpha].join(', ') + ')'
+const hexColor = ({ components, alpha = 1 }) => {
+  const bytes = components.map((n) =>
+    Math.round(n * 255)
+      .toString(16)
+      .padStart(2, '0'),
+  )
+  return alpha < 1
+    ? color({ components, alpha })
+    : '#' + bytes.join('')
+}
 const formats = {
   color,
   dimension,
   number: String,
+  string: String,
   cubicBezier: (values) => 'cubic-bezier(' + values.join(', ') + ')',
   fontFamily: (names) => names.map((s) => (s.includes(' ') ? JSON.stringify(s) : s)).join(', '),
   shadow: (layers) =>
@@ -22,13 +35,25 @@ const formats = {
       )
       .join(', '),
 }
+const tsFormats = {
+  ...formats,
+  color: hexColor,
+}
 function variables(group) {
   return Object.entries(group)
     .map(([name, { $type, $value }]) => '  --' + name + ': ' + formats[$type]($value) + ';')
     .join('\n')
 }
+function toRecord(group) {
+  return Object.fromEntries(
+    Object.entries(group).map(([name, { $type, $value }]) => [name, tsFormats[$type]($value)]),
+  )
+}
 if (Object.keys(light).sort().join() !== Object.keys(dark).sort().join()) {
   throw new Error('Light and dark tokens must have the same keys')
+}
+if (Object.keys(admin.light).sort().join() !== Object.keys(admin.dark).sort().join()) {
+  throw new Error('Admin light and dark tokens must have the same keys')
 }
 const css = {
   ...$extensions['org.stuhelper.css'],
@@ -62,3 +87,40 @@ for (const [filename, root] of [
       block(explicit('dark'), 'dark', dark),
   )
 }
+
+const adminFont = formats.fontFamily(shared.font.$value)
+const adminEase = formats.cubicBezier(shared['ease-out'].$value)
+writeFileSync(
+  file('src/admin.gen.css'),
+  header +
+    ':root {\n' +
+    variables(admin.shared) +
+    '\n' +
+    variables(admin.light) +
+    '\n  --sh-font: ' +
+    adminFont +
+    ';\n  --sh-ease: ' +
+    adminEase +
+    ';\n}\n' +
+    'html.dark, html[data-theme="dark"] {\n' +
+    variables(admin.dark) +
+    '\n}\n',
+)
+
+const tsHeader = '// Generated from tokens.json.\n'
+writeFileSync(
+  file('src/tokens.gen.ts'),
+  tsHeader +
+    `export const sharedTokens = ${JSON.stringify(toRecord(shared), null, 2)} as const\n` +
+    `export const lightTokens = ${JSON.stringify(toRecord(light), null, 2)} as const\n` +
+    `export const darkTokens = ${JSON.stringify(toRecord(dark), null, 2)} as const\n` +
+    `export const adminTokens = ${JSON.stringify(
+      {
+        shared: toRecord(admin.shared),
+        light: toRecord(admin.light),
+        dark: toRecord(admin.dark),
+      },
+      null,
+      2,
+    )} as const\n`,
+)

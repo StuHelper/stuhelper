@@ -201,9 +201,6 @@ WHERE root.id IN (SELECT coalesce(r.root_id,r.id) FROM core.reviews r
                   WHERE r.id=ANY(sqlc.arg(ids)::text[]::uuid[]))
 ORDER BY root.id FOR UPDATE OF root;
 
--- name: ReviewDecisionTarget :one
-SELECT revision,state FROM core.reviews WHERE id = sqlc.arg(id)::text::uuid;
-
 -- name: ShareDraftSchool :exec
 SELECT s.id FROM core.schools s JOIN core.review_drafts d ON d.school_id=s.id
 WHERE d.id=sqlc.arg(id)::text::uuid AND d.author_id=sqlc.arg(uid)::text::uuid FOR SHARE OF s;

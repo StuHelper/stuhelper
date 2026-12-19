@@ -39,7 +39,7 @@ var Grants = []GrantSpec{
 	{"TABLE", "platform.moderation_decisions", "SELECT, INSERT"},
 	{"FUNCTION", "core.search_tokens(text[])", "EXECUTE"},
 	{"TABLE", "identity.users", "SELECT, INSERT, UPDATE"},
-	{"TABLE", "identity.user_identities", "SELECT, INSERT"},
+	{"TABLE", "identity.user_identities", "SELECT, INSERT, DELETE"},
 	{"TABLE", "identity.legal_consents", "SELECT, INSERT"},
 	{"TABLE", "platform.roles", write},
 	{"TABLE", "platform.role_permissions", "SELECT, INSERT, DELETE"},

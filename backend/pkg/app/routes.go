@@ -100,7 +100,7 @@ func (a *API) systemRoutes(s system.Service) {
 }
 
 type policiesInput struct {
-	School string `header:"X-School-ID" required:"false" maxLength:"100"`
+	School string `query:"school" required:"false" maxLength:"100"`
 }
 
 type updateInput struct {

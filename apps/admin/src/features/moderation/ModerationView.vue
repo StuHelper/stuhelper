@@ -203,6 +203,7 @@ const entryColumns = computed(() => [
         @update:filters="(value) => Object.assign(filters, value)"
         :mode="mode"
         :school="scope.school"
+        :modules="categoryCounts?.modules ?? []"
         :locked="locked"
         @submit="search"
       />

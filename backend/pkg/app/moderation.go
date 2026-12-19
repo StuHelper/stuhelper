@@ -14,10 +14,11 @@ import (
 )
 
 const (
-	moderatePermission = "reviews.moderate"
-	revealPermission   = "reviews.author.read"
-	moderationPath     = "/api/v1/admin/moderation"
-	adminReviews       = "/api/v1/admin/reviews"
+	moderationPermission = "moderation.decide"
+	moderatePermission   = "reviews.moderate"
+	revealPermission     = "reviews.author.read"
+	moderationPath       = "/api/v1/admin/moderation"
+	adminReviews         = "/api/v1/admin/reviews"
 )
 
 type ModerationTask = moderation.Task
@@ -25,13 +26,15 @@ type ModerationPreview = moderation.Preview
 type ModerationDecision = moderation.Decision
 
 // Extensions implementing ModerationHandler are registered during Build.
-// M2 routes authorize and dispatch only module "reviews".
-// ApplyDecision must use tx for all writes. Only LoadPreview returns display data.
+// ApplyDecision must use tx for all writes and return the updated target revision and state.
+// LockTargets must lock all referenced targets in deterministic order to avoid batch deadlocks.
+// Only LoadPreview returns display data.
 type ModerationHandler interface {
 	Module() string
 	ContentKinds() []string
+	LockTargets(context.Context, pgx.Tx, []string) error
 	LoadPreview(context.Context, pgx.Tx, ModerationTask) (ModerationPreview, error)
-	ApplyDecision(context.Context, pgx.Tx, ModerationTask, ModerationDecision) error
+	ApplyDecision(context.Context, pgx.Tx, ModerationTask, ModerationDecision) (targetRevision int32, targetState string, err error)
 }
 
 func (a *API) registerModeration(h ModerationHandler) error {
@@ -47,9 +50,40 @@ func (a *API) registerModeration(h ModerationHandler) error {
 	return nil
 }
 
+func (a *API) moduleHandler(module string) ModerationHandler {
+	for _, h := range a.handlers {
+		if h.Module() == module {
+			return h
+		}
+	}
+	return nil
+}
+
+func (a *API) moderationModules(all bool, allowed []string) []string {
+	seen := map[string]bool{}
+	var modules []string
+	for _, h := range a.handlers {
+		m := h.Module()
+		if seen[m] || (!all && !slices.Contains(allowed, m)) {
+			continue
+		}
+		seen[m] = true
+		modules = append(modules, m)
+	}
+	slices.Sort(modules)
+	if modules == nil {
+		modules = []string{}
+	}
+	return modules
+}
+
+func moderationScope(school, campus, module string) Scope {
+	// Moderation tasks do not belong to a group. A group-only grant cannot see them.
+	return Scope{School: dimension(school), Campus: dimension(campus), Module: dimension(module), GroupID: "*"}
+}
+
 func reviewsScope(school, campus string) Scope {
-	// M2 reviews do not belong to a group. A group-only grant cannot see them.
-	return Scope{School: dimension(school), Campus: dimension(campus), Module: "reviews", GroupID: "*"}
+	return moderationScope(school, campus, "reviews")
 }
 
 type ReviewScope struct {
@@ -59,8 +93,52 @@ type ReviewScope struct {
 
 func (in ReviewScope) AuthorizationScope() Scope { return reviewsScope(in.School, in.Campus) }
 
+type ModerationScope struct {
+	School     string `query:"school" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
+	Campus     string `query:"campus" pattern:"^[a-z0-9][a-z0-9-]{0,47}$"`
+	Module     string `query:"module" pattern:"^[a-z][a-z0-9_-]{0,63}$"`
+	allModules bool
+	modules    []string
+}
+
+func (in *ModerationScope) restrict(grants []Grant, permission string) bool {
+	wantSchool, wantCampus := dimension(in.School), dimension(in.Campus)
+	seen := map[string]bool{}
+	in.allModules = false
+	in.modules = nil
+	for _, g := range grants {
+		if g.Permission != permission || g.GroupID != "*" {
+			continue
+		}
+		if (g.School != "*" && g.School != wantSchool) || (g.Campus != "*" && g.Campus != wantCampus) {
+			continue
+		}
+		if in.Module != "" {
+			if g.Module == "*" || g.Module == in.Module {
+				in.modules = []string{in.Module}
+				return true
+			}
+			continue
+		}
+		if g.Module == "*" {
+			in.allModules = true
+			in.modules = nil
+			return true
+		}
+		if !seen[g.Module] {
+			seen[g.Module] = true
+			in.modules = append(in.modules, g.Module)
+		}
+	}
+	return in.allModules || len(in.modules) > 0
+}
+
+func (in ModerationScope) filterScope() Scope {
+	return moderationScope(in.School, in.Campus, in.Module)
+}
+
 type listTasksInput struct {
-	ReviewScope
+	ModerationScope
 	State       string `query:"state" enum:"waiting,decided,failed"`
 	ContentKind string `query:"content_kind" maxLength:"64"`
 	Category    string `query:"category" maxLength:"80"`
@@ -73,6 +151,7 @@ type moderationSummary struct {
 	Decided    int64            `json:"decided"`
 	Failed     int64            `json:"failed"`
 	ByCategory map[string]int64 `json:"by_category"`
+	Modules    []string         `json:"modules" nullable:"false"`
 }
 type reviewHistoryInput struct {
 	ReviewID
@@ -120,7 +199,7 @@ type taskRef struct {
 	ExpectedRevision
 }
 type batchInput struct {
-	ReviewScope
+	ModerationScope
 	Key  string `header:"Idempotency-Key" required:"true"`
 	Body struct {
 		Items []taskRef `json:"items" nullable:"false" minItems:"1" maxItems:"100"`
@@ -141,9 +220,9 @@ func (a *API) authorizedTask(ctx context.Context, tx pgx.Tx, id string, filter S
 	if err != nil {
 		return task, err
 	}
-	scope := reviewsScope(task.School, task.Campus)
+	scope := moderationScope(task.School, task.Campus, task.Module)
 	h := a.handlers[task.ContentKind]
-	if task.Module != scope.Module || h == nil || h.Module() != task.Module || !covers(filter, scope) || !currentSession(ctx).allows(moderatePermission, scope) {
+	if h == nil || h.Module() != task.Module || !covers(filter, scope) || !currentSession(ctx).allows(moderationPermission, scope) {
 		return task, forbidden()
 	}
 	return task, nil
@@ -151,11 +230,13 @@ func (a *API) authorizedTask(ctx context.Context, tx pgx.Tx, id string, filter S
 
 func (a *API) moderationRoutes() {
 	const tasks = moderationPath + "/tasks"
+	queueList := adminPolicy(moderationPermission, ScopeScoped)
+	queueOne := adminPolicy(moderationPermission, ScopeResource)
 	list := adminPolicy(moderatePermission, ScopeScoped)
 	one := adminPolicy(moderatePermission, ScopeResource)
-	Register(a, op("GET", moderationPath+"/summary", "moderationSummary"), list, func(ctx context.Context, in *ReviewScope) (*output[moderationSummary], error) {
-		rows, err := a.store.queries.ModerationSummary(ctx, sqlc.ModerationSummaryParams{School: in.School, Campus: in.Campus, Module: "reviews"})
-		summary := moderationSummary{ByCategory: make(map[string]int64)}
+	Register(a, op("GET", moderationPath+"/summary", "moderationSummary"), queueList, func(ctx context.Context, in *ModerationScope) (*output[moderationSummary], error) {
+		rows, err := a.store.queries.ModerationSummary(ctx, sqlc.ModerationSummaryParams{School: in.School, Campus: in.Campus, AllModules: in.allModules, Modules: in.modules})
+		summary := moderationSummary{ByCategory: make(map[string]int64), Modules: a.moderationModules(in.allModules, in.modules)}
 		for _, row := range rows {
 			summary.Waiting += row.Waiting
 			summary.Decided += row.Decided
@@ -166,8 +247,8 @@ func (a *API) moderationRoutes() {
 		}
 		return reviewOutput(summary, err)
 	})
-	Register(a, op("GET", tasks, "listModerationTasks"), list, func(ctx context.Context, in *listTasksInput) (*output[taskPage], error) {
-		items, err := moderation.List(ctx, a.store.queries, sqlc.ModerationTasksParams{School: in.School, Campus: in.Campus, Module: "reviews", State: in.State, Kind: in.ContentKind, Category: in.Category, Keyword: strings.TrimSpace(in.Keyword), PageSize: in.Limit + 1, AfterID: in.AfterID})
+	Register(a, op("GET", tasks, "listModerationTasks"), queueList, func(ctx context.Context, in *listTasksInput) (*output[taskPage], error) {
+		items, err := moderation.List(ctx, a.store.queries, sqlc.ModerationTasksParams{School: in.School, Campus: in.Campus, AllModules: in.allModules, Modules: in.modules, State: in.State, Kind: in.ContentKind, Category: in.Category, Keyword: strings.TrimSpace(in.Keyword), PageSize: in.Limit + 1, AfterID: in.AfterID})
 		page := taskPage{Items: items}
 		if len(items) > int(in.Limit) {
 			page.Items = items[:in.Limit]
@@ -175,7 +256,7 @@ func (a *API) moderationRoutes() {
 		}
 		return reviewOutput(page, err)
 	})
-	Register(a, op("GET", tasks+"/{id}", "getModerationTask"), one, func(ctx context.Context, in *ReviewID) (*output[moderation.TaskDetail], error) {
+	Register(a, op("GET", tasks+"/{id}", "getModerationTask"), queueOne, func(ctx context.Context, in *ReviewID) (*output[moderation.TaskDetail], error) {
 		var detail moderation.TaskDetail
 		err := pgx.BeginTxFunc(ctx, a.Pool(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 			task, e := a.authorizedTask(ctx, tx, in.ID, globalScope)
@@ -188,11 +269,11 @@ func (a *API) moderationRoutes() {
 		})
 		return reviewOutput(detail, err)
 	})
-	Register(a, op("POST", tasks+"/{id}/decisions", "decideModerationTask"), one, func(ctx context.Context, in *decideInput) (*output[decisionReceipt], error) {
+	Register(a, op("POST", tasks+"/{id}/decisions", "decideModerationTask"), queueOne, func(ctx context.Context, in *decideInput) (*output[decisionReceipt], error) {
 		return a.decideOne(ctx, in, false)
 	})
-	Register(a, op("POST", tasks+"/batch", "batchDecideModerationTasks"), list, func(ctx context.Context, in *batchInput) (*output[[]decisionReceipt], error) {
-		return reviewOutput(a.decide(ctx, in.Key, in.AuthorizationScope(), in.Body.Items, in.Body.Decision, false))
+	Register(a, op("POST", tasks+"/batch", "batchDecideModerationTasks"), queueList, func(ctx context.Context, in *batchInput) (*output[[]decisionReceipt], error) {
+		return reviewOutput(a.decide(ctx, in.Key, in.filterScope(), in.Body.Items, in.Body.Decision, false))
 	})
 	Register(a, op("GET", adminReviews, "listAdminReviews"), list, func(ctx context.Context, in *adminReviewList) (*output[reviews.ReviewPage], error) {
 		return a.reviewPage(ctx, sqlc.BrowseReviewsParams{Audience: "admin", School: in.School, Campus: in.Campus, State: in.State, Keyword: strings.TrimSpace(in.Keyword)}, in.ReviewPaging)
@@ -322,16 +403,33 @@ func (a *API) decide(ctx context.Context, key string, filter Scope, refs []taskR
 				return nil, conflict()
 			}
 		}
-		q := sqlc.New(tx)
 		if len(tasks) > 1 {
-			ids := make([]string, len(tasks))
-			for i, t := range tasks {
-				ids[i] = t.TargetID
+			byModule := map[string][]string{}
+			modules := []string{}
+			for _, t := range tasks {
+				if _, exists := byModule[t.Module]; !exists {
+					modules = append(modules, t.Module)
+				}
+				if !slices.Contains(byModule[t.Module], t.TargetID) {
+					byModule[t.Module] = append(byModule[t.Module], t.TargetID)
+				}
 			}
-			if err := q.LockReviewRoots(ctx, ids); err != nil {
-				return nil, err
+			slices.Sort(modules)
+			for _, mod := range modules {
+				h := a.moduleHandler(mod)
+				if h == nil {
+					return nil, forbidden()
+				}
+				ids := byModule[mod]
+				slices.Sort(ids)
+				if err := h.LockTargets(ctx, tx, ids); err != nil {
+					return nil, err
+				}
 			}
 			slices.SortFunc(tasks, func(x, y moderation.Task) int {
+				if x.Module != y.Module {
+					return strings.Compare(x.Module, y.Module)
+				}
 				if x.TargetID != y.TargetID {
 					return strings.Compare(x.TargetID, y.TargetID)
 				}
@@ -340,22 +438,19 @@ func (a *API) decide(ctx context.Context, key string, filter Scope, refs []taskR
 		}
 		out := make([]decisionReceipt, 0, len(tasks))
 		for _, t := range tasks {
-			if err := a.handlers[t.ContentKind].ApplyDecision(ctx, tx, t, d); err != nil {
+			targetRev, targetState, err := a.handlers[t.ContentKind].ApplyDecision(ctx, tx, t, d)
+			if err != nil {
 				return nil, err
 			}
 			if err := moderation.Complete(ctx, tx, t, d, s.ID); err != nil {
 				return nil, err
 			}
-			event := auditEvent{action: action, kind: "moderation_task", target: t.ID, scope: reviewsScope(t.School, t.Campus), reason: d.Reason,
+			event := auditEvent{action: action, kind: "moderation_task", target: t.ID, scope: moderationScope(t.School, t.Campus, t.Module), reason: d.Reason,
 				after: map[string]any{"target_id": t.TargetID, "target_revision": t.TargetRevision, "action": d.Action, "category": d.Category}}
 			if err := insertAudit(ctx, tx, s.ID, event); err != nil {
 				return nil, err
 			}
-			target, err := q.ReviewDecisionTarget(ctx, t.TargetID)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, decisionReceipt{TargetID: t.TargetID, TargetRevision: target.Revision, TargetState: target.State, ID: t.ID, Revision: t.Revision + 1, State: "decided"})
+			out = append(out, decisionReceipt{TargetID: t.TargetID, TargetRevision: targetRev, TargetState: targetState, ID: t.ID, Revision: t.Revision + 1, State: "decided"})
 		}
 		return out, nil
 	})

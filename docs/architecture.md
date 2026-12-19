@@ -6,7 +6,7 @@
 
 - **单向依赖**：采用双仓 Open-Core 结构，只有外部扩展仓依赖本公开仓。本仓可独立完成启动、代码生成、构建、测试与发布，不包含任何私有扩展代码、特定高校数据或生产部署配置。
 - **公开核心范围**：包含 `platform` 基础底座，以及 `catalog`、`reviews`、`resources`、`community`、`profiles`、`moderation`、`favorites`、`notifications`、`search`、`groups`、`open-platform`、`storage`、`media` 等通用校园业务模块和全部存储驱动适配器（`local`、`s3`、`cos`、`bhpan` 等）。
-- **编译期扩展接入（按需引入 SPI）**：风控策略、实名学籍核验、计费账务、校务同步及生产运维能力由扩展侧按需实现。后端通过 `backend/pkg/app` 的 `Extension` 接口组装路由、数据库迁移、最小权限授权、业务策略与后台任务（单实例认证/合规钩子重复注册在启动期直接拒绝，风控 `GuardHook` 按注册顺序链式执行）；Web、Admin、小程序及后续原生客户端共用同一套 OpenAPI 契约，通过 `@stuhelper/client-core` 的 `ClientExtension` 在构建期注册扩展路由、菜单与语言包。严格遵循 **Just-in-Time SPI** 原则，不提前多个里程碑预埋没有真实调用方的空接口。
+- **编译期扩展接入（按需引入 SPI）**：风控策略、实名学籍核验、计费账务、校务同步及生产运维能力由扩展侧按需实现。后端通过 `backend/pkg/app` 的 `Extension` 接口组装路由、数据库迁移、最小权限授权、业务策略与后台任务（单实例认证/合规钩子重复注册在启动期直接拒绝，风控 `GuardHook` 按注册顺序链式执行）；Web、Admin、小程序及后续原生客户端共用同一套 OpenAPI 契约，通过 `@stuhelper/client-core` 的 `ClientExtension` 在构建期注册扩展路由、菜单与语言包（`createShell` 支持扩展路由按同 `path` 覆盖核心默认路由；公开核心默认保留 StuHelper 品牌与 API/Store 门户展示，私有仓同时维护 `prod-builds/admin` 与 `prod-builds/web` 发行装配）。严格遵循 **Just-in-Time SPI** 原则，不提前多个里程碑预埋没有真实调用方的空接口。
 - **M3+ 域模块化与内部 Extension 约定**：`backend/pkg/app` 作为面向扩展仓的稳定导出 SDK 保持精简。自 M3 起新增的公开核心业务域（`storage`、`media`、`resources`、`community`、`favorites`、`notifications`、`groups`、`open-platform`）统一放在 `backend/internal/domains/<domain>`，实现与扩展仓同一套 `app.Extension` 接口并自带 HTTP 路由，由 `app.New()` 装配。跨业务域复用的纯函数抽到无依赖共享小包，保持单向无环依赖（DAG）。
 - **M4 预埋 SPI 清账清单**：以下为 M0/M1a 提前预埋且已有单测的扩展钩子——`backend/pkg/app/spi.go` 中的 `AuthProvider`、`ConsentHook`、`VerificationHook`，以及 `packages/client-core/src/extensions.ts` / `packages/vue-core/src/ContentGuardSlot.vue` 中的 `contentOverlay` 与 `guardChallengeHandler`。M3 期间不再新增任何无真实调用方的空钩子；**M4 封板验收时逐项核销**：有真实扩展对接的转正，未使用的当场删除。
 
@@ -16,12 +16,13 @@
 - **登录认证与外部身份**：
   - 公开核心以 `golang.org/x/oauth2` 与 `github.com/coreos/go-oidc/v3` 实现 BFF OIDC 授权码登录。登录态校验使用短时签名 Cookie、`state`、`nonce` 和 PKCE `S256`。服务端通过 Discovery 和 JWKS 验证 ID Token，浏览器只接收本地会话与 CSRF Cookie。
   - 扩展侧如需调用特定身份服务商的管理 API，直接引入对应官方 SDK，不手写 HTTP 请求拼接或自研上游缓存层。
-- **搜索**：直接使用 PostgreSQL 18 原生索引与全文/模糊检索，不额外部署 Meilisearch、OpenSearch 等独立搜索集群。
+- **搜索**：直接使用 PostgreSQL 18 原生索引与全文/模糊检索，不额外部署 Meilisearch、OpenSearch 等独立搜索集群。M1b/M2 当前目录检索使用 `core.search_tokens(text[])`；M3 接入资料与社区长文时统一升级为：在 5 个受审计业务 Schema 之外的独立扩展 Schema 安装官方 `pg_trgm`（避免扩展函数触发 `VerifyCatalogGrants` 白名单冲突），英文/编号及 `>=3` 字符走 `pg_trgm` 相似度容错，中文短词保留 2-gram（剔除低区分度 1-gram），长文本正文搭配原生 `tsvector` + `ts_rank_cd`。
 - **前端与跨端样式**：
   - 从后端导出的 OpenAPI 生成唯一 TypeScript 客户端，业务页面统一通过 `@stuhelper/client-core` 与 `@stuhelper/vue-core`（封装 `@tanstack/vue-query`）发请求，并由 ESLint 拦截业务组件直接调用裸 `fetch`、`axios` 或未封装的查询 Hook。`useScopedMutation` 按 Stripe / IETF `Idempotency-Key` 语义在网络异常或 `>=500` 响应且入参快照未变、会话未切换时自动复用同一幂等键，在成功、`4xx`、`reset()` 或入参变化后自动轮换新键。
-  - M1a 起新增共享包 `packages/design-tokens`（遵循 W3C Design Tokens 规范），集中维护用户端颜色、圆角、字号、间距、阴影与浅深色主题，分别构建出 Web CSS 变量、小程序 WXSS 变量和原生端主题常量（M5）。
-  - Web 端采用 Liquid Glass 视觉风格，搭配 `reka-ui` 与 `lucide-vue-next`，支持 8 种语言与阿拉伯语 RTL 布局；公开核心门户（`/`、`/newapi`、`/store` 及品牌联系入口）为有意设计的 StuHelper 官方品牌开源门户。
-  - 桌面端 Admin 采用轻量单包 `Vue 3 + Ant Design Vue + Tailwind CSS v4` 管理壳（菜单与权限由声明式 `RouteMeta` 推导，含多标签页栏、命令面板与浅/深色切换），不引入重型后台模板；下游私有扩展仓通过 `@stuhelper/admin/tokens.css` 以 `reference` 方式复用同一套 Tailwind 语义令牌，避免重复生成主题变量。
+  - `packages/design-tokens`（遵循 W3C DTCG 规范）是全端唯一设计令牌真源，统一编译产出 Web CSS 变量（`tokens.gen.css`）、桌面 Admin CSS 变量（`admin.gen.css`）、小程序 WXSS 变量（`miniprogram.gen.wxss`）与强类型 TS/原生常量（`tokens.gen.ts`）。
+  - Web 端采用 Liquid Glass 视觉风格，搭配 `reka-ui` 与 `lucide-vue-next`，支持 8 种语言与阿拉伯语 RTL 布局；公开核心默认门户（`/`、`/newapi`、`/store` 及品牌联系入口）保留官方品牌及 API/Store 推广展示，同时下游发行层可通过 `ClientExtension.routes` 按同 `path` 覆盖。
+  - 桌面端 Admin 采用轻量单包 `Vue 3 + Ant Design Vue + Tailwind CSS v4` 管理壳（菜单与权限由声明式 `RouteMeta` 推导，含多标签页栏、命令面板与浅/深色切换）：Tailwind CSS v4 仅承担布局与间距工具类，皮肤与色板统一引自 `@stuhelper/design-tokens/admin.css` 与 `tokens.gen.ts`（经 `ConfigProvider` 注入 Ant Design Vue），下游私有扩展仓通过 `@stuhelper/admin/tokens.css` 以 `reference` 方式复用。
+  - **移动端与小程序管理端分工**：采用「桌面完整 Admin Web + 用户端/小程序内联快捷管理操作 + M5 竖屏轻审核收件箱分包」——共用 `/api/v1/auth/session` 的 `permissions` 与四维 `grants`，小程序竖屏分包直接使用 `miniprogram.gen.wxss`（不依赖 Ant Design Vue）；硬红线：用户端为管理员额外展示的未发布内容或隐私信息必须走 `Cache-Control: no-store` 的独立 `/api/v1/admin/...` 接口，绝不混入普通读接口的 `CachePrivateETag` 缓存。
   - 前端 UI 统一延续 `stuhelper-v0` 既有视觉与交互：直接原文件移植 `.vue` 视图与基础样式，仅重写薄 `api.ts` 接入唯一 OpenAPI 客户端与 `@stuhelper/vue-core`，不再从零重画界面。
 
 ## 3. 数据库隔离、主键与对外标识
@@ -29,7 +30,7 @@
 - **Schema 隔离与最小权限**：PostgreSQL 18 按 `core`、`identity`、`billing`、`guard`、`platform` 五个 Schema 划分信任域。角色授权统一通过原生 `ALTER DEFAULT PRIVILEGES` 与 `print-grants` 生成（重复 `GrantSpec` 直接报错），并通过 `Builder.VerifyCatalogGrants` 对迁移后的系统目录执行 **100% 纯只读**核对（覆盖表、列级 `SELECT/INSERT/UPDATE/REFERENCES`、序列与函数实际权限）；带 `UPDATE/DELETE/TRUNCATE` 试探的不可变审计负例探针物理隔离在测试包 `backend/pkg/testpg` 的回滚事务中。
 - **内部主键**：业务表的 UUID 主键统一采用 PostgreSQL 18 原生 `uuidv7()`（按时间有序、B-Tree 索引友好，同时避免雪花 ID 的机器号分配、时钟回拨与前端大整数精度问题）。
 - **对外标识与内部外键分离**：
-  - **用户**：对外界面与个人主页仅展示 `@username`（如 `/@example`），内部外键统一关联不可变的 `identity.users.id`；外部登录身份通过 `identity.user_identities(issuer, subject) -> user_id` 绑定（遵循 OIDC `(issuer, sub)` 规范，支持本地账号、多种第三方登录与账号合并）。
+  - **用户**：对外界面与个人主页仅展示 `@username`（如 `/@example`），内部外键统一关联不可变的 `identity.users.id`；外部登录身份通过 `identity.user_identities(issuer, subject) -> user_id` 绑定（遵循 OIDC `(issuer, sub)` 规范，支持本地账号、多种第三方登录与账号合并）。账号注销冷静期到期后由 River 周期任务 `finalize_account_closures` 执行**墓碑匿名化（Tombstone Anonymization）**：在同一事务内解绑删除 `identity.user_identities`、吊销全部 `identity.sessions`、清空昵称/头像/简介/密码哈希/偏好学校、将 `username` 改写为 `deleted_<uuid前12位>` 并置 `status='disabled'`，保留内部 `uuidv7` 主键以维系历史内容与审计外键完整性，并写入不含 PII 的 `account.closure.finalized` 审计记录，原用户名与外部 OIDC 身份随即释放可重新注册。
   - **学校与校区**：使用简短可读的 `slug`（如 `/example-u/north`）。
   - **公开可分享内容**（课程、帖子、评课）：使用等长 **10 位非零开头随机纯数字短码**（基于纯数字字符表配合唯一索引冲突重试生成），便于手动输入，也不暴露全站数据总量。
   - **业务单据**（订单、退款单、审核单）：使用 **两位大写业务前缀 + `YYMMDD` + 随机纯数字**（如 `OR261219847291`、`RV261219552817`）。
@@ -41,7 +42,8 @@
 - **关系表 RBAC（M1a）**：在 `platform` Schema 下通过 `platform.roles`、`platform.role_permissions`、`platform.role_bindings` 三张标准关系表配合 `sqlc` 实时查库鉴权，不引入独立权限守护进程，也不维护多节点内存权限缓存或多余的 `*_revisions` 历史表。授权变更与只追加的 `platform.audit_logs` 在同一事务内提交，撤权立即生效。
 - **多层级作用域**：角色绑定维度为 `(school, campus, module, group_id)`（`*` 表示通配），支持全站、全校、单校区及单校区单模块版主等精细授权。非超级管理员向下委派权限时，严格校验目标权限点与作用域均为自身子集，且不允许委派 `platform.*` 权限。
 - **启动期路由自检**：所有接口统一通过 `app.Register` 注册。启动时校验每条路由的 `Auth`、`Cache`、`Guard` 与 `Consent`。Admin 路由还必须声明 `Permission` 与 `Scope`，缺项即拒绝启动。核心和扩展路由共同决定权限种子、OpenAPI 元数据和动态多语言键。
-- **多校上下文传参**：后台策略查询使用可选的 `X-School-ID` 请求头，策略写入按请求体中的学校鉴权。绑定和审计查询仅通过查询参数 `school`、`campus`、`module`、`group_id` 选择范围（不读取 `X-School-ID` 请求头），省略的维度要求通配授权。自 M1b 引入多校目录起，归属学校的业务接口统一通过 URL 路径传递学校标识（`/api/v1/schools/{school}/...`），管理台切换学校与列表筛选统一读取 URL `?school=` 参数。
+- **多校上下文传参（RFC 9110 / AIP-122）**：所有接口统一经 URI 传递学校标识——归属学校的业务接口走 URL 路径（`/api/v1/schools/{school}/...`），后台策略、绑定、审计与审核查询统一走可选查询参数 `?school=`（配合 `campus`、`module`、`group_id`），策略写入按请求体中的学校鉴权；全仓禁用 `X-School-ID` 等隐式自定义业务上下文请求头，私有响应 `Vary` 收敛为 `Cookie, Accept-Language`。
+- **审核台控制面与内容适配器分离**：平台审核调度层（`backend/pkg/app/moderation.go`）只管理统一工单状态机、单号、审计、幂等与多模块权限收敛（统一权限 `moderation.decide` + 四维 `module` 作用域），不得直接查询或锁定任何具体业务内容表；各内容模块实现 `ModerationHandler`（`LockTargets`、`LoadPreview`、`ApplyDecision` 返回更新后的 `(targetRevision, targetState)`），评课专属直管接口保留 `/api/v1/admin/reviews*` 与 `reviews.moderate` 权限。
 - **匿名与隐私字段隔离**：普通读接口的响应 DTO 结构体不包含匿名内容的真实作者或个人敏感信息（PII）。反查匿名作者或读取敏感隐私必须走单独的强审计接口，并按权限分级要求填写操作原因：**超级管理员 `reason` 选填，分派出去的普通管理员 `reason` 必填**，两类操作均在同一事务内写入只追加审计日志。
 
 ### 安全威胁模型（核心防御标尺）
@@ -73,7 +75,7 @@
 | **M1a**（已完成） | `packages/design-tokens`、Web Liquid Glass、Admin 多标签/暗色壳、标准 OIDC（及独立本地密码登录开关）、多层级 RBAC、用户协议与个人资料 | 真实登录、协议签署、细粒度授权、资料修改与会话缓存清理全栈 E2E |
 | **M1b**（已完成） | `catalog` 多校多校区目录、PG18 原生全文/模糊检索、10 位纯数字短码 | 目录浏览筛选、搜索及主体绑定 `ETag` / `304` 协商缓存全栈 E2E |
 | **M2**（已完成） | `reviews` 评课、插件注册式 `moderation` 审核台（支持快捷键操作） | 发评课、草稿、投票、回复与审核联动、撤权即时生效全栈 E2E |
-| **M3** | `storage`（含全部公开存储驱动）、`media`、`resources`、`community`、`favorites`、`notifications`、`groups`、`open-platform`（新域按内部 `app.Extension` 实现，并泛化 `moderation.go` 移除 `"reviews"` 硬编码） | 文件流式上传预览、社区互动与 River 异步通知全栈 E2E |
+| **M3** | `storage`（含全部公开存储驱动）、`media`、`resources`、`community`、`favorites`、`notifications`、`groups`、`open-platform`（新域按内部 `app.Extension` 实现并直接接入插件式审核台；搜索升级为独立 Schema `pg_trgm` + 2-gram + `tsvector`） | 文件流式上传预览、社区互动与 River 异步通知全栈 E2E |
 | **M4**（扩展侧） | 风控防刷、水印、实名核验、强关系账务、社交绑定、存储贡献、隐私排查、校务同步与生产监控部署（封板时逐项核销 M4 预埋 SPI 清账清单） | 生产装配全栈冒烟测试及监控告警、统计面板联调 |
-| **M5** | 小程序公开核心（8 语种 + RTL）、扩展分包与原生客户端接入基线 | 开发者工具与真机连接真实后端完成全流程验证 |
+| **M5** | 小程序公开核心（8 语种 + RTL）、扩展分包、竖屏轻审核收件箱分包（复用 `miniprogram.gen.wxss`）与原生客户端接入基线（消费 `tokens.gen.ts`） | 开发者工具与真机连接真实后端完成全流程验证 |
 | **M6** | 一次性离线迁移工具与全量数据对账 | 基于脱敏副本反复演练核对无误后，在预定维护窗口完成正式切流 |

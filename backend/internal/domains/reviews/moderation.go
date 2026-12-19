@@ -45,18 +45,25 @@ func (Handler) LoadPreview(ctx context.Context, tx pgx.Tx, t moderation.Task) (m
 	return p, nil
 }
 
-func (Handler) ApplyDecision(ctx context.Context, tx pgx.Tx, t moderation.Task, d moderation.Decision) error {
+func (Handler) LockTargets(ctx context.Context, tx pgx.Tx, targetIDs []string) error {
+	if len(targetIDs) == 0 {
+		return nil
+	}
+	return sqlc.New(tx).LockReviewRoots(ctx, targetIDs)
+}
+
+func (Handler) ApplyDecision(ctx context.Context, tx pgx.Tx, t moderation.Task, d moderation.Decision) (int32, string, error) {
 	w := Writer{Tx: tx, Service: Service{Q: sqlc.New(tx)}}
 	r, err := w.Lock(ctx, t.TargetID, "", true)
 	if err != nil {
-		return err
+		return 0, "", err
 	}
 	if t.School != r.School || t.Campus != r.Campus {
-		return ErrForbidden
+		return 0, "", ErrForbidden
 	}
 	var request proposal
 	if err = json.Unmarshal(t.Payload, &request); err != nil {
-		return err
+		return 0, "", err
 	}
 	if t.ContentKind == "review_append" {
 		state := "removed"
@@ -65,20 +72,23 @@ func (Handler) ApplyDecision(ctx context.Context, tx pgx.Tx, t moderation.Task, 
 			state = "published"
 		case "remove", "reject", "hide":
 		default:
-			return ErrInvalid
+			return 0, "", ErrInvalid
 		}
 		n, e := w.Q.DecideAppend(ctx, sqlc.DecideAppendParams{ID: request.AppendID, Review: r.ID, State: state})
 		if e == nil && n != 1 {
-			return ErrConflict
+			return 0, "", ErrConflict
 		}
-		return e
+		if e != nil {
+			return 0, "", e
+		}
+		return r.Revision, r.State, nil
 	}
 	if t.TargetRevision != r.Revision {
-		return ErrConflict
+		return 0, "", ErrConflict
 	}
 	old := r.State
 	if old == "withdrawn" {
-		return ErrConflict
+		return 0, "", ErrConflict
 	}
 	switch d.Action {
 	case "approve":
@@ -87,7 +97,7 @@ func (Handler) ApplyDecision(ctx context.Context, tx pgx.Tx, t moderation.Task, 
 			r.State = "removed"
 		case "review_edit_request":
 			if strings.TrimSpace(request.Body) == "" {
-				return ErrInvalid
+				return 0, "", ErrInvalid
 			}
 			r.Body = request.Body
 		case "review_report":
@@ -97,7 +107,7 @@ func (Handler) ApplyDecision(ctx context.Context, tx pgx.Tx, t moderation.Task, 
 		}
 	case "reject":
 		if t.ContentKind != "review" && t.ContentKind != "review_reply" {
-			return nil
+			return r.Revision, r.State, nil
 		}
 		r.State = "removed"
 	case "hide":
@@ -108,15 +118,18 @@ func (Handler) ApplyDecision(ctx context.Context, tx pgx.Tx, t moderation.Task, 
 		r.State = "published"
 	case "feature", "unfeature":
 		if old != "published" || t.ContentKind != "review" {
-			return ErrInvalid
+			return 0, "", ErrInvalid
 		}
 		r.Featured = d.Action == "feature"
 	default:
-		return ErrInvalid
+		return 0, "", ErrInvalid
 	}
 	r.ReasonCode = d.Category
 	if r.ReasonCode == "" && r.State != "published" {
 		r.ReasonCode = t.Category
 	}
-	return w.save(ctx, r, old, t.ID)
+	if err = w.save(ctx, r, old, t.ID); err != nil {
+		return 0, "", err
+	}
+	return r.Revision + 1, r.State, nil
 }

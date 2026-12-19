@@ -1,8 +1,11 @@
 package app
 
 import (
+	"context"
+	"crypto/rand"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,6 +14,7 @@ import (
 	"github.com/StuHelper/stuhelper/backend/internal/domains/moderation"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/reviews"
 	"github.com/StuHelper/stuhelper/backend/pkg/testpg"
+	"github.com/jackc/pgx/v5"
 )
 
 const taskList = "admin/moderation/tasks"
@@ -205,8 +209,13 @@ func TestModerationPrivacyAndRevocation(t *testing.T) {
 	operator.do("POST", reveal, `{"reason":"check"}`, 403)
 	const scope = `,"school":"east","campus":"main","module":"reviews"`
 	const filter = "?school=east&campus=main"
-	role := root.createRole("moderator", moderatePermission)
+	role := root.createRole("moderator", moderationPermission, moderatePermission)
 	binding := root.grant("member", role, scope)
+	queueOnly := root.createRole("queue_only", moderationPermission)
+	queueOnlyBinding := root.grant("member", queueOnly, `,"school":"east","campus":"south","module":"reviews"`)
+	operator.do("GET", "admin/reviews?school=east&campus=south", "", 403)
+	operator.do("GET", taskList+"?school=east&campus=south", "", 200)
+	root.do("DELETE", "admin/bindings/"+queueOnlyBinding, "", 204)
 	operator.do("POST", reveal, `{"reason":"check"}`, 403)
 	operator.do("GET", taskList, "", 403)
 	operator.do("GET", taskList+filter, "", 200)
@@ -263,4 +272,128 @@ func TestModerationPrivacyAndRevocation(t *testing.T) {
 	operator.do("GET", taskPath, "", 403)
 	operator.do("GET", reviewAdmin+r.ID, "", 403)
 	operator.do("GET", reviewAdmin+r.ID+"/decisions", "", 403)
+}
+
+type notesHandler struct {
+	locked []string
+	revs   map[string]int32
+}
+
+func (*notesHandler) Capability() string     { return "notes" }
+func (*notesHandler) Register(*API)          {}
+func (*notesHandler) Module() string         { return "notes" }
+func (*notesHandler) ContentKinds() []string { return []string{"note"} }
+func (h *notesHandler) LockTargets(_ context.Context, _ pgx.Tx, ids []string) error {
+	h.locked = slices.Clone(ids)
+	return nil
+}
+func (*notesHandler) LoadPreview(_ context.Context, _ pgx.Tx, t moderation.Task) (moderation.Preview, error) {
+	return moderation.Preview{Title: "Note preview", Body: t.Reason, State: "pending", ShortCode: "1234567890"}, nil
+}
+func (h *notesHandler) ApplyDecision(_ context.Context, _ pgx.Tx, t moderation.Task, d moderation.Decision) (int32, string, error) {
+	rev := h.revs[t.TargetID] + 1
+	h.revs[t.TargetID] = rev
+	state := "removed"
+	if d.Action == "approve" {
+		state = "published"
+	}
+	return rev, state, nil
+}
+
+func TestModerationPluginIsolationAndBatch(t *testing.T) {
+	ctx := t.Context()
+	d := testpg.New(t)
+	c := Config{DatabaseURL: d.Owner, RuntimeRole: d.Role, Origins: localOrigin, DevSeed: true, LocalAuth: true, CursorKey: rand.Text() + rand.Text()}
+	ext := &notesHandler{revs: map[string]int32{}}
+	b := New(ext)
+	if err := b.Migrate(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	owner, err := Open(ctx, d.Owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(owner.Close)
+	if _, err = owner.Exec(ctx, b.PrintGrants(c)); err != nil {
+		t.Fatal(err)
+	}
+	runtime, err := Open(ctx, d.Runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(runtime.Close)
+	c.DatabaseURL, c.DevSeed = d.Runtime, false
+	api, err := b.Build(c, runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, mod := client{t: t, api: api}, client{t: t, api: api}
+	root.login("admin")
+	mod.login("member")
+
+	var schoolID, campusID string
+	if err = owner.QueryRow(ctx, `SELECT s.id::text, c.id::text FROM core.schools s JOIN core.campuses c ON c.school_id=s.id WHERE s.slug='east' AND c.slug='main'`).Scan(&schoolID, &campusID); err != nil {
+		t.Fatal(err)
+	}
+	var target1, target2, task1, task2 string
+	if err = owner.QueryRow(ctx, `SELECT uuidv7()::text, uuidv7()::text`).Scan(&target1, &target2); err != nil {
+		t.Fatal(err)
+	}
+	if err = pgx.BeginFunc(ctx, runtime, func(tx pgx.Tx) error {
+		var e error
+		task1, e = moderation.Enqueue(ctx, tx, sqlc.QueueTaskParams{Module: "notes", Sid: schoolID, Campus: campusID, Kind: "note", Target: target1, Revision: 1, Reason: "first note"})
+		if e != nil {
+			return e
+		}
+		task2, e = moderation.Enqueue(ctx, tx, sqlc.QueueTaskParams{Module: "notes", Sid: schoolID, Campus: campusID, Kind: "note", Target: target2, Revision: 1, Reason: "second note"})
+		return e
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Queue-only review moderator cannot see or touch notes tasks.
+	revRole := root.createRole("rev_mod", moderationPermission)
+	revBind := root.grant("member", revRole, `,"school":"east","campus":"main","module":"reviews"`)
+	if sum := decode[moderationSummary](t, mod.do("GET", "admin/moderation/summary?school=east&campus=main", "", 200)); sum.Waiting != 0 || !slices.Equal(sum.Modules, []string{"reviews"}) {
+		t.Fatal("review moderator saw notes summary", sum)
+	}
+	if page := decode[taskPage](t, mod.do("GET", taskList+"?school=east&campus=main", "", 200)); len(page.Items) != 0 {
+		t.Fatal("review moderator saw notes tasks", page)
+	}
+	mod.do("GET", taskList+"/"+task1, "", 403)
+	mod.do("POST", decisionPath(task1), `{"expected_revision":1,"action":"approve","reason":"bad"}`, 403)
+	mod.do("POST", taskList+"/batch?school=east&campus=main", fmt.Sprintf(`{"items":[{"id":%q,"expected_revision":1}],"action":"approve","reason":"bad"}`, task1), 403)
+	root.do("DELETE", "admin/bindings/"+revBind, "", 204)
+
+	// Notes moderator sees, previews, searches, single-decides and batch-decides only notes tasks.
+	notesRole := root.createRole("notes_mod", moderationPermission)
+	root.grant("member", notesRole, `,"school":"east","campus":"main","module":"notes"`)
+	if sum := decode[moderationSummary](t, mod.do("GET", "admin/moderation/summary?school=east&campus=main", "", 200)); sum.Waiting != 2 || !slices.Equal(sum.Modules, []string{"notes"}) {
+		t.Fatal("notes moderator summary mismatch", sum)
+	}
+	if page := decode[taskPage](t, mod.do("GET", taskList+"?school=east&campus=main&q=FIRST", "", 200)); len(page.Items) != 1 || page.Items[0].ID != task1 {
+		t.Fatal("notes keyword search failed", page)
+	}
+	preview := decode[moderation.TaskDetail](t, mod.do("GET", taskList+"/"+task1, "", 200))
+	if preview.Preview.Title != "Note preview" || preview.Preview.Body != "first note" {
+		t.Fatal(preview)
+	}
+	receipts := decode[[]decisionReceipt](t, mod.do("POST", taskList+"/batch?school=east&campus=main&module=notes", fmt.Sprintf(`{"items":[{"id":%q,"expected_revision":1},{"id":%q,"expected_revision":1}],"action":"approve","reason":"verified"}`, task1, task2), 200))
+	if len(receipts) != 2 || len(ext.locked) != 2 || receipts[0].TargetRevision != 1 || receipts[0].TargetState != "published" {
+		t.Fatal("batch plugin dispatch failed", receipts, ext.locked)
+	}
+	wantLocked := []string{target1, target2}
+	slices.Sort(wantLocked)
+	if !slices.Equal(ext.locked, wantLocked) {
+		t.Fatal("LockTargets not sorted", ext.locked, wantLocked)
+	}
+
+	// Super admin sees both registered modules and can filter by ?module=.
+	allSum := decode[moderationSummary](t, root.do("GET", "admin/moderation/summary?school=east&campus=main", "", 200))
+	if !slices.Equal(allSum.Modules, []string{"notes", "reviews"}) || allSum.Decided != 2 {
+		t.Fatal(allSum)
+	}
+	if filtered := decode[taskPage](t, root.do("GET", taskList+"?school=east&campus=main&module=reviews", "", 200)); len(filtered.Items) != 0 {
+		t.Fatal(filtered)
+	}
 }

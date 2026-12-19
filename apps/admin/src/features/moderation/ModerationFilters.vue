@@ -6,10 +6,21 @@ import { violationCategories } from './violationCategories'
 import { entryKinds, entryStates, taskKinds, taskStates } from './moderationRows'
 import type { ModerationFilter } from './api'
 
-const props = defineProps<{ mode: 'queue' | 'content'; school: string; locked: boolean }>()
+const props = defineProps<{
+  mode: 'queue' | 'content'
+  school: string
+  locked: boolean
+  modules: string[]
+}>()
 const filters = defineModel<ModerationFilter>('filters', { required: true })
 const emit = defineEmits<{ submit: [] }>()
-const { t } = useI18n()
+const { t, te } = useI18n()
+const moduleOptions = computed(() =>
+  props.modules.map((value) => {
+    const key = `page.moderation.modules.${value}`
+    return { value, label: te(key) ? t(key) : value }
+  }),
+)
 const stateOptions = computed(() =>
   (props.mode === 'queue' ? taskStates : entryStates).map((value) => ({
     value,
@@ -39,6 +50,20 @@ const contentKindOptions = computed(() =>
       class="moderation-filters flex flex-wrap gap-y-3"
       @submit.prevent="!locked && emit('submit')"
     >
+      <FormItem
+        v-if="mode === 'queue' && moduleOptions.length > 0"
+        :label="t('page.moderation.module')"
+        html-for="moderationview-field-module"
+      >
+        <Select
+          id="moderationview-field-module"
+          v-model:value="filters.module"
+          @change="emit('submit')"
+          class="w-full md:w-40"
+          :disabled="locked"
+          :options="[{ value: '', label: t('page.common.all') }, ...moduleOptions]"
+        />
+      </FormItem>
       <FormItem :label="t('page.common.status')" html-for="moderationview-field-1">
         <Select
           id="moderationview-field-1"

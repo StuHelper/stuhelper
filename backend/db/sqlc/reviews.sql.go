@@ -571,22 +571,6 @@ func (q *Queries) RevealReviewAuthor(ctx context.Context, id string) (RevealRevi
 	return i, err
 }
 
-const reviewDecisionTarget = `-- name: ReviewDecisionTarget :one
-SELECT revision,state FROM core.reviews WHERE id = $1::text::uuid
-`
-
-type ReviewDecisionTargetRow struct {
-	Revision int32  `json:"revision"`
-	State    string `json:"state"`
-}
-
-func (q *Queries) ReviewDecisionTarget(ctx context.Context, id string) (ReviewDecisionTargetRow, error) {
-	row := q.db.QueryRow(ctx, reviewDecisionTarget, id)
-	var i ReviewDecisionTargetRow
-	err := row.Scan(&i.Revision, &i.State)
-	return i, err
-}
-
 const reviewReferences = `-- name: ReviewReferences :one
 SELECT (EXISTS(SELECT FROM core.terms WHERE school_id = $1::text::uuid AND id = $2::text::uuid AND status='active')
  AND (SELECT count(*) FROM core.teachers WHERE school_id = $1::text::uuid AND id=ANY($3::text[]::uuid[])

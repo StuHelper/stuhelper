@@ -7,7 +7,7 @@ import { stateColor } from '../../shared/ui/state-color'
 import type { AdminEntry, Schema } from './api'
 import { diffText } from './textDiff'
 
-const props = defineProps<{ entry: AdminEntry; task?: Schema['TaskDetail'] }>()
+const props = defineProps<{ entry?: AdminEntry; task?: Schema['TaskDetail'] }>()
 const showDiff = defineModel<boolean>('showDiff', { required: true })
 const { t } = useI18n()
 const format = useFormat()
@@ -17,14 +17,14 @@ const proposed = computed(() =>
   append.value ? props.task?.preview.body : props.task?.preview.proposed_body,
 )
 const proposedSegments = computed(() => {
-  const body = props.entry.body
+  const body = props.entry?.body ?? props.task?.preview.body ?? ''
   if (!proposed.value) return []
   return diffText(body, append.value ? body + '\n' + proposed.value : proposed.value)
 })
 </script>
 
 <template>
-  <Descriptions :column="{ xs: 1, sm: 2 }" size="small" bordered>
+  <Descriptions v-if="entry" :column="{ xs: 1, sm: 2 }" size="small" bordered>
     <DescriptionsItem :label="t('page.moderation.contentKind')">
       {{ t(`page.moderation.kind.${entry.kind}`) }}
     </DescriptionsItem>
@@ -55,7 +55,7 @@ const proposedSegments = computed(() => {
     </DescriptionsItem>
   </Descriptions>
 
-  <section class="rounded border border-border p-4">
+  <section v-if="entry" class="rounded border border-border p-4">
     <h3 v-if="entry.title" class="mb-2 text-base font-semibold">
       {{ entry.title }}
     </h3>
@@ -70,6 +70,12 @@ const proposedSegments = computed(() => {
         }}
       </Tag>
     </div>
+  </section>
+  <section v-else-if="task" class="rounded border border-border p-4">
+    <h3 v-if="task.preview.title" class="mb-2 text-base font-semibold">
+      {{ task.preview.title }}
+    </h3>
+    <p class="whitespace-pre-wrap break-words">{{ task.preview.body }}</p>
   </section>
 
   <section v-if="proposed" class="rounded border border-border p-4">

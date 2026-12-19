@@ -51,15 +51,17 @@ const moderationSummary = `-- name: ModerationSummary :many
 SELECT t.category,count(*) FILTER(WHERE t.state='waiting') AS waiting,count(*) FILTER(WHERE t.state='decided') AS decided,
  count(*) FILTER(WHERE t.state='failed') AS failed
 FROM platform.moderation_tasks t JOIN core.schools s ON s.id=t.school_id LEFT JOIN core.campuses c ON c.id=t.campus_id
-WHERE t.module=$1 AND ($2::text='' OR s.slug=$2)
- AND ($3::text='' OR c.slug=$3)
+WHERE ($1::bool OR t.module = ANY($2::text[]))
+ AND ($3::text='' OR s.slug=$3)
+ AND ($4::text='' OR c.slug=$4)
 GROUP BY t.category
 `
 
 type ModerationSummaryParams struct {
-	Module string `json:"module"`
-	School string `json:"school"`
-	Campus string `json:"campus"`
+	AllModules bool     `json:"all_modules"`
+	Modules    []string `json:"modules"`
+	School     string   `json:"school"`
+	Campus     string   `json:"campus"`
 }
 
 type ModerationSummaryRow struct {
@@ -70,7 +72,12 @@ type ModerationSummaryRow struct {
 }
 
 func (q *Queries) ModerationSummary(ctx context.Context, arg ModerationSummaryParams) ([]ModerationSummaryRow, error) {
-	rows, err := q.db.Query(ctx, moderationSummary, arg.Module, arg.School, arg.Campus)
+	rows, err := q.db.Query(ctx, moderationSummary,
+		arg.AllModules,
+		arg.Modules,
+		arg.School,
+		arg.Campus,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -115,34 +122,37 @@ func (q *Queries) ModerationTask(ctx context.Context, id string) (ModerationTask
 const moderationTasks = `-- name: ModerationTasks :many
 SELECT (to_jsonb(t)-'reporter_id'-'decided_by'-'payload'||jsonb_build_object('school',s.slug,'campus',coalesce(c.slug,'')))::jsonb
 FROM platform.moderation_tasks t JOIN core.schools s ON s.id=t.school_id LEFT JOIN core.campuses c ON c.id=t.campus_id
-WHERE t.module=$1 AND ($2::text='' OR s.slug=$2)
- AND ($3::text='' OR c.slug=$3)
- AND ($4::text='' OR t.state=$4)
- AND ($5::text='' OR t.content_kind=$5)
- AND ($6::text='' OR t.category=$6)
- AND ($7::text='' OR strpos(lower(t.ticket_no || ' ' || t.reason),lower($7))>0
-      OR EXISTS (SELECT FROM core.reviews r WHERE r.id=t.target_id AND r.school_id=t.school_id
+WHERE ($1::bool OR t.module = ANY($2::text[]))
+ AND ($3::text='' OR s.slug=$3)
+ AND ($4::text='' OR c.slug=$4)
+ AND ($5::text='' OR t.state=$5)
+ AND ($6::text='' OR t.content_kind=$6)
+ AND ($7::text='' OR t.category=$7)
+ AND ($8::text='' OR strpos(lower(t.ticket_no || ' ' || t.reason),lower($8))>0
+      OR (t.module='reviews' AND EXISTS (SELECT FROM core.reviews r WHERE r.id=t.target_id AND r.school_id=t.school_id
        AND r.campus_id IS NOT DISTINCT FROM t.campus_id
-       AND strpos(lower(r.short_code || ' ' || r.title || ' ' || r.body),lower($7))>0))
- AND ($8::text='' OR t.id>nullif($8,'')::uuid)
-ORDER BY t.id LIMIT $9
+       AND strpos(lower(r.short_code || ' ' || r.title || ' ' || r.body),lower($8))>0)))
+ AND ($9::text='' OR t.id>nullif($9,'')::uuid)
+ORDER BY t.id LIMIT $10
 `
 
 type ModerationTasksParams struct {
-	Module   string `json:"module"`
-	School   string `json:"school"`
-	Campus   string `json:"campus"`
-	State    string `json:"state"`
-	Kind     string `json:"kind"`
-	Category string `json:"category"`
-	Keyword  string `json:"keyword"`
-	AfterID  string `json:"after_id"`
-	PageSize int32  `json:"page_size"`
+	AllModules bool     `json:"all_modules"`
+	Modules    []string `json:"modules"`
+	School     string   `json:"school"`
+	Campus     string   `json:"campus"`
+	State      string   `json:"state"`
+	Kind       string   `json:"kind"`
+	Category   string   `json:"category"`
+	Keyword    string   `json:"keyword"`
+	AfterID    string   `json:"after_id"`
+	PageSize   int32    `json:"page_size"`
 }
 
 func (q *Queries) ModerationTasks(ctx context.Context, arg ModerationTasksParams) ([][]byte, error) {
 	rows, err := q.db.Query(ctx, moderationTasks,
-		arg.Module,
+		arg.AllModules,
+		arg.Modules,
 		arg.School,
 		arg.Campus,
 		arg.State,

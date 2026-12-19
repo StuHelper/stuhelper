@@ -3,7 +3,9 @@
   "private": true,
   "type": "module",
   "exports": {
+    ".": "./src/tokens.gen.ts",
     "./tokens.css": "./src/tokens.gen.css",
+    "./admin.css": "./src/admin.gen.css",
     "./tokens.json": "./tokens.json",
     "./miniprogram.wxss": "./src/miniprogram.gen.wxss"
   }

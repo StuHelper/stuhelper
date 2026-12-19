@@ -181,6 +181,7 @@ CREATE TABLE identity.users (
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE INDEX users_closing ON identity.users (closure_effective_at) WHERE status = 'closing';
 
 CREATE TABLE identity.user_identities (
     id uuid PRIMARY KEY DEFAULT uuidv7(),

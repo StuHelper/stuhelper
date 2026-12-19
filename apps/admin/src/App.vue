@@ -15,6 +15,7 @@ import {
 import zh from 'ant-design-vue/es/locale/zh_CN'
 import en from 'ant-design-vue/es/locale/en_US'
 import { ChevronDown, Languages, LogOut, Moon, Sun } from 'lucide-vue-next'
+import { adminTokens, sharedTokens } from '@stuhelper/design-tokens'
 import { languageName } from '@stuhelper/i18n'
 import {
   useSession,
@@ -34,23 +35,24 @@ const { menus, current, localAuth, oidc, ready } = useNavigation()
 const { theme, toggle } = useTheme()
 const tokenTheme = computed(() => {
   const dark = theme.value === 'dark'
+  const palette = dark ? adminTokens.dark : adminTokens.light
   return {
     algorithm: dark ? antTheme.darkAlgorithm : antTheme.defaultAlgorithm,
-    components: dark ? undefined : { Tag: { 'orange-7': '#9b4700' } },
+    components: dark ? undefined : { Tag: { 'orange-7': palette['tag-orange'] } },
     token: {
-      colorPrimary: dark ? '#2f8cff' : '#0071e3',
+      colorPrimary: palette.primary,
       ...(dark && {
-        colorBgContainer: '#1c1c1e',
-        colorBgElevated: '#242426',
-        colorLink: '#7db7ff',
-        colorLinkHover: '#a6ceff',
-        colorLinkActive: '#609fea',
+        colorBgContainer: palette.background,
+        colorBgElevated: palette.elevated,
+        colorLink: palette.link,
+        colorLinkHover: palette['link-hover'],
+        colorLinkActive: palette['link-active'],
       }),
-      borderRadius: 8,
-      controlHeight: 32,
-      fontSize: 14,
-      motionDurationMid: '0.25s',
-      motionEaseOut: 'cubic-bezier(.22, 1, .36, 1)',
+      borderRadius: parseInt(adminTokens.shared['control-radius'], 10),
+      controlHeight: parseInt(adminTokens.shared['control-height'], 10),
+      fontSize: parseInt(adminTokens.shared['font-size'], 10),
+      motionDurationMid: adminTokens.shared['motion-duration-mid'],
+      motionEaseOut: sharedTokens['ease-out'],
       wireframe: false,
     },
   }

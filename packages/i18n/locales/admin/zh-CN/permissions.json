@@ -11,5 +11,6 @@
   "permission.platform.audit.read": "查看审计记录",
   "permission.profiles.pii.read": "查看敏感身份信息",
   "permission.reviews.moderate": "审核评价",
+  "permission.moderation.decide": "审核处置",
   "permission.reviews.author.read": "查看匿名评价作者身份"
 }

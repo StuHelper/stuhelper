@@ -235,15 +235,15 @@ function close(path: string) {
   padding: 6px 12px;
   gap: 4px;
   overflow: auto;
-  background: hsl(var(--header));
-  border-block-end: 1px solid hsl(var(--border));
+  background: var(--header);
+  border-block-end: 1px solid var(--border);
 }
 .tabs > div {
   flex: none;
   padding-inline: 10px;
   border-radius: 8px;
   font-size: 13px;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
 }
 .tabs a {
   color: inherit;
@@ -262,11 +262,11 @@ function close(path: string) {
 }
 .tabs > div:hover,
 .tabs button:hover {
-  background: hsl(var(--accent));
+  background: var(--accent);
 }
 .tabs > div.active {
-  color: hsl(var(--primary));
-  background: hsl(var(--primary) / 12%);
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
   font-weight: 600;
 }
 .login-page {
@@ -310,11 +310,11 @@ function close(path: string) {
 .signin .field {
   display: grid;
   gap: 4px;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
   font-size: 13px;
 }
 .signin .login [role='alert'] {
-  color: hsl(var(--destructive));
+  color: var(--destructive);
 }
 .signin .ant-card-body {
   display: grid;

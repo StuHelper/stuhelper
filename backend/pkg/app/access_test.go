@@ -78,7 +78,7 @@ func TestDelegation(t *testing.T) {
 			operator.do("GET", path+strings.Replace(query, dim, "*", 1), "", 403)
 		}
 	}
-	// X-School-ID header must not override missing query parameters on scoped binding/audit lists.
+	// X-School-ID header must not override missing query parameters on scoped binding/audit/policy lists.
 	operator.school = "east"
 	operator.do("GET", "admin/bindings?campus=north&module=reviews&group_id=editors", "", 403)
 	operator.school = ""
@@ -194,10 +194,11 @@ func TestSchoolPolicies(t *testing.T) {
 	const path = "admin/policies"
 	const key = path + "/reviews.default_moderation_mode"
 	operator.do("GET", path, "", 403)
-	operator.school = "west"
-	operator.do("GET", path, "", 403)
 	operator.school = "east"
-	got := decode[[]Policy](t, operator.do("GET", path, "", 200))
+	operator.do("GET", path, "", 403)
+	operator.school = ""
+	operator.do("GET", path+"?school=west", "", 403)
+	got := decode[[]Policy](t, operator.do("GET", path+"?school=east", "", 200))
 	want := []string{"reviews.default_moderation_mode", "reviews.edit_window_minutes", "reviews.min_reviews_for_rating"}
 	if len(got) != len(want) {
 		t.Fatal(got)

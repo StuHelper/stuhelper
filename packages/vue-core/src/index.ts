@@ -268,7 +268,21 @@ export function createShell(
   source: Bundles,
   { extensions = [] }: AppOptions,
 ) {
-  const routes = base.concat(extensions.flatMap((e) => e.routes ?? []))
+  const byPath = new Map<string, ClientRoute>()
+  for (const r of extensions.flatMap((e) => e.routes ?? [])) byPath.set(r.path, r)
+  const replaced = new Set<string>()
+  const merged = base.map((r) => {
+    const override = byPath.get(r.path)
+    if (!override) return r
+    replaced.add(r.path)
+    return override
+  })
+  const added = [...byPath.values()].filter((r) => !replaced.has(r.path))
+  const catchAll = merged.findIndex((r) => r.path.includes(':pathMatch'))
+  const routes =
+    catchAll === -1
+      ? merged.concat(added)
+      : [...merged.slice(0, catchAll), ...added, ...merged.slice(catchAll)]
   const messages = structuredClone(source)
   for (const e of extensions)
     for (const locale in messages) Object.assign(messages[locale], e.i18nBundles?.[locale])
