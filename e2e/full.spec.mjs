@@ -55,6 +55,31 @@ test('Web • HttpOnly, no-store, session L1 and revocation', async ({ page, req
     headers: { Cookie: 'stuhelper_session=' + token.value },
   })
   expect(replay.status()).toBe(401)
+
+  // Offline logout clears local sensitive state immediately, shows retry banner, and confirms on reconnect.
+  await login(page, 'member')
+  await expect(page.getByText(/Demo member/)).toBeVisible()
+  const offlineToken = (await page.context().cookies()).find((c) => c.name === 'stuhelper_session')
+  try {
+    await page.context().setOffline(true)
+    await page.getByRole('button', { name: '退出登录' }).click()
+    await expect(page.locator('[name=username]')).toBeVisible()
+    await expect(page.getByText(/Demo member/)).toHaveCount(0)
+    expect(await page.evaluate(() => window.sessionCached())).toBe(false)
+    await expect(page.getByRole('alert')).toBeVisible()
+    await expect(page.getByRole('button', { name: '重试退出' })).toBeVisible()
+    await page.context().setOffline(false)
+    const retry = page.waitForResponse((r) => r.url().endsWith('/logout'))
+    await page.getByRole('button', { name: '重试退出' }).click()
+    expect((await retry).status()).toBe(204)
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  } finally {
+    await page.context().setOffline(false)
+  }
+  const offlineReplay = await request.get(web + session, {
+    headers: { Cookie: 'stuhelper_session=' + offlineToken.value },
+  })
+  expect(offlineReplay.status()).toBe(401)
 })
 test('Admin • two languages, persisted policy and immutable audit entry', async ({ page }) => {
   await page.goto(admin)

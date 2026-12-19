@@ -10,5 +10,7 @@
   "auth.password": "Password",
   "auth.login": "Sign in",
   "auth.logout": "Sign out",
+  "auth.logoutUnconfirmed": "Signed out and cleared local data, but server sign-out is not yet confirmed.",
+  "auth.retryLogout": "Retry sign out",
   "common.admin": "Administration"
 }

@@ -10,7 +10,7 @@ import {
 } from '@stuhelper/vue-core'
 import logo from '../../../assets/logo/mark.svg'
 const { t } = useI18n()
-const { principal, login, logout, loading } = useSession()
+const { principal, login, logout, logoutUnconfirmed, loading } = useSession()
 const { menus, current } = useNavigation()
 watchEffect(() => {
   document.title = 'StuHelper · ' + t(current.value?.title ?? 'common.home')
@@ -50,6 +50,17 @@ watchEffect(() => {
         </template>
         <template v-else-if="!loading">
           <h2 class="mb-6 text-2xl font-semibold">{{ t('auth.login') }}</h2>
+          <div v-if="logoutUnconfirmed" class="mb-4 grid gap-2 text-sm">
+            <p role="alert" class="break-words text-rose-700">{{ t('auth.logoutUnconfirmed') }}</p>
+            <button
+              type="button"
+              class="w-fit cursor-pointer text-indigo-700 disabled:opacity-50"
+              :disabled="logout.isPending.value"
+              @click="logout.mutate()"
+            >
+              {{ t('auth.retryLogout') }}
+            </button>
+          </div>
           <AccountForm
             :busy="login.isPending.value"
             :error="login.error.value"

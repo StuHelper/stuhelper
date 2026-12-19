@@ -80,6 +80,7 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
   if (!Object.hasOwn(messages, locale.value)) locale.value = 'zh-CN'
   const sessionEpoch = ref(0)
   const sessionEnabled = ref(true)
+  const logoutUnconfirmed = ref(false)
   function clearSession(refresh: boolean) {
     principal.value = undefined
     http.clear()
@@ -123,6 +124,7 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
     principal,
     sessionEpoch,
     sessionEnabled,
+    logoutUnconfirmed,
     clearSession,
     client,
     extensions,
@@ -203,7 +205,8 @@ export function useCapabilities() {
   )
 }
 export function useSession() {
-  const { principal, http, sessionEpoch, sessionEnabled, clearSession } = useRuntime()
+  const { principal, http, sessionEpoch, sessionEnabled, logoutUnconfirmed, clearSession } =
+    useRuntime()
   const session = useQuery({
     queryKey: computed(() => ['session', sessionEpoch.value] as const),
     enabled: sessionEnabled,
@@ -230,6 +233,8 @@ export function useSession() {
       } finally {
         credentials.password = ''
       }
+      logoutUnconfirmed.value = false
+      rawLogout.reset()
       clearSession(true)
     },
   })
@@ -260,14 +265,45 @@ export function useSession() {
       }
     },
   }
-  const logout = useScopedMutation<void>(async (h) => {
-    await h.api().POST('/api/v1/auth/logout')
-    clearSession(false)
+  // Clear local session state immediately so offline/failed logout cannot leave sensitive views visible.
+  const rawLogout = useMutation<void, unknown, number>({
+    networkMode: 'always',
+    retry: false,
+    gcTime: 0,
+    mutationFn: async (logoutEpoch) => {
+      try {
+        await http.api().POST('/api/v1/auth/logout')
+        if (sessionEpoch.value === logoutEpoch) logoutUnconfirmed.value = false
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return
+        if (err instanceof HttpError && err.status === 401) {
+          if (!principal.value && !sessionEnabled.value) logoutUnconfirmed.value = false
+          return
+        }
+        if (sessionEpoch.value !== logoutEpoch) return
+        logoutUnconfirmed.value = true
+        throw err
+      }
+    },
   })
+  const logout = {
+    isPending: rawLogout.isPending,
+    error: rawLogout.error,
+    reset: rawLogout.reset,
+    mutate: () => {
+      clearSession(false)
+      rawLogout.mutate(sessionEpoch.value)
+    },
+    mutateAsync: async () => {
+      clearSession(false)
+      await rawLogout.mutateAsync(sessionEpoch.value)
+    },
+  }
   return {
     principal,
     login,
     logout,
+    logoutUnconfirmed,
     loading: computed(() => sessionEnabled.value && session.isPending.value),
   }
 }

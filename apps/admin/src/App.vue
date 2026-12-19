@@ -7,7 +7,7 @@ import en from 'ant-design-vue/es/locale/en_US'
 import { useSession, useNavigation, LanguagePicker, AccountForm } from '@stuhelper/vue-core'
 import logo from '../../../assets/logo/mark.svg'
 const { t, locale } = useI18n()
-const { principal, login, logout, loading } = useSession()
+const { principal, login, logout, logoutUnconfirmed, loading } = useSession()
 const { menus, current, data } = useNavigation()
 watchEffect(() => {
   document.title = 'StuHelper · ' + t(current.value?.title ?? 'common.admin')
@@ -34,6 +34,14 @@ watchEffect(() => {
     </main>
     <article v-else-if="!loading" class="signin">
       <h1>{{ t('auth.login') }}</h1>
+      <div v-if="logoutUnconfirmed" style="display: grid; gap: 0.5rem; margin-bottom: 1rem">
+        <p role="alert" style="color: #ab2845; overflow-wrap: anywhere">
+          {{ t('auth.logoutUnconfirmed') }}
+        </p>
+        <Button :disabled="logout.isPending.value" @click="logout.mutate()">
+          {{ t('auth.retryLogout') }}
+        </Button>
+      </div>
       <AccountForm
         :busy="login.isPending.value"
         :error="login.error.value"

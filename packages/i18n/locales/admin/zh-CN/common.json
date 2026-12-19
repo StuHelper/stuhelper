@@ -10,5 +10,7 @@
   "auth.password": "密码",
   "auth.login": "登录",
   "auth.logout": "退出登录",
+  "auth.logoutUnconfirmed": "本机已退出并清理数据，服务器会话尚未确认注销。",
+  "auth.retryLogout": "重试退出",
   "common.admin": "管理后台"
 }

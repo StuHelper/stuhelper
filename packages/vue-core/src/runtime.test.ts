@@ -222,6 +222,100 @@ describe('shared authentication', () => {
       vi.unstubAllGlobals()
     }
   })
+
+  it('clears local session immediately on offline logout, supports retry (204/401), and ignores stale logout failure after new login', async () => {
+    let runtime!: ReturnType<typeof useRuntime>
+    let session!: ReturnType<typeof useSession>
+    let sessionChecks = 0
+    let logoutMode: 'fail' | 'ok' | '401' | 'hang' = 'fail'
+    let rejectStaleLogout!: () => void
+    let loggedIn = true
+    vi.stubGlobal('fetch', async (r: Request) => {
+      const path = new URL(r.url).pathname
+      if (path.endsWith('/session')) {
+        sessionChecks++
+        return loggedIn
+          ? Response.json({ id: '1', name: 'Admin', role: 'admin' }, { headers: { 'Cache-Control': 'no-store' } })
+          : Response.json({ code: 'unauthorized' }, { status: 401 })
+      }
+      if (path.endsWith('/login')) {
+        loggedIn = true
+        return new Response(null, { status: 204 })
+      }
+      if (path.endsWith('/logout')) {
+        if (logoutMode === 'fail') throw new TypeError('Failed to fetch')
+        if (logoutMode === '401') return Response.json({ code: 'unauthorized' }, { status: 401 })
+        if (logoutMode === 'hang') {
+          return new Promise<Response>((_, reject) => {
+            rejectStaleLogout = () => reject(new TypeError('Late network error'))
+          })
+        }
+        loggedIn = false
+        return new Response(null, { status: 204 })
+      }
+      return new Response(null, { status: 204 })
+    })
+    const Page = defineComponent({
+      setup() {
+        runtime = useRuntime()
+        session = useSession()
+        return () => h('span', session.principal.value?.role ?? '-')
+      },
+    })
+    const host = document.createElement('div')
+    const app = createShell(
+      Page,
+      [{ path: '/', component: Page, meta: { title: 'common.home' } }],
+      { 'zh-CN': {} },
+      {},
+    )
+    try {
+      app.mount(host)
+      await vi.waitFor(() => expect(host.textContent).toBe('admin'))
+      const checksBeforeLogout = sessionChecks
+      runtime.client.setQueryData(['audit'], 'secret-rows')
+
+      // 1) Offline logout clears local state synchronously and flags server unconfirmed without probing old session.
+      onlineManager.setOnline(false)
+      const pendingFail = session.logout.mutateAsync()
+      expect(session.principal.value).toBeUndefined()
+      expect(runtime.client.getQueryData(['audit'])).toBeUndefined()
+      await expect(pendingFail).rejects.toThrow()
+      expect(session.logoutUnconfirmed.value).toBe(true)
+      expect(sessionChecks).toBe(checksBeforeLogout)
+
+      // 2) Retry returning 204 clears logoutUnconfirmed.
+      onlineManager.setOnline(true)
+      logoutMode = 'ok'
+      await session.logout.mutateAsync()
+      expect(session.logoutUnconfirmed.value).toBe(false)
+
+      // 3) Retry returning 401 (already revoked server-side) also clears logoutUnconfirmed.
+      logoutMode = 'fail'
+      await expect(session.logout.mutateAsync()).rejects.toThrow()
+      expect(session.logoutUnconfirmed.value).toBe(true)
+      logoutMode = '401'
+      await session.logout.mutateAsync()
+      expect(session.logoutUnconfirmed.value).toBe(false)
+
+      // 4) Stale in-flight logout failing after a new login must not clear the new session or set logoutUnconfirmed.
+      await session.login.mutateAsync({ username: 'demo', password: 'demo-secret' })
+      await vi.waitFor(() => expect(host.textContent).toBe('admin'))
+      logoutMode = 'hang'
+      const stale = session.logout.mutateAsync()
+      await vi.waitFor(() => expect(rejectStaleLogout).toBeDefined())
+      await session.login.mutateAsync({ username: 'demo', password: 'demo-secret' })
+      await vi.waitFor(() => expect(host.textContent).toBe('admin'))
+      rejectStaleLogout()
+      await stale
+      expect(session.principal.value?.role).toBe('admin')
+      expect(session.logoutUnconfirmed.value).toBe(false)
+    } finally {
+      onlineManager.setOnline(true)
+      app.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
 })
 it('authorizes resolved parameter routes, including parent requirements', () => {
   const router = createStuHelperRouter([
