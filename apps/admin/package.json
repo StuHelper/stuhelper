@@ -2,7 +2,10 @@
   "name": "@stuhelper/admin",
   "private": true,
   "type": "module",
-  "exports": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./tokens.css": "./src/styles/tokens.css"
+  },
   "scripts": {
     "build": "vite build",
     "preview": "vite preview"

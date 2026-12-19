@@ -631,6 +631,9 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
         .filter({ hasText: /东部示例学校 \(east\)/ }),
     ).toHaveCount(0)
     await member.getByTestId('school').getByRole('combobox').fill('')
+    await expect(
+      member.locator('.ant-select-item-option-content').filter({ hasText: /west/ }),
+    ).toHaveCount(0)
     await member
       .locator('.ant-select-item-option-content')
       .filter({ hasText: /东部示例学校 \(east\)/ })

@@ -13,7 +13,7 @@ const school = useSchoolScope()
 const { data, refetch } = useAdminSchools()
 const knownLabels = ref(new Map<string, string>())
 watch(
-  () => principal.value?.id,
+  [() => principal.value?.id, () => JSON.stringify(principal.value?.grants ?? [])],
   () => {
     knownLabels.value = new Map()
   },

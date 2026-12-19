@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Eye } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import { languageName } from '@stuhelper/i18n'
@@ -20,12 +20,19 @@ const previewOpen = ref(false)
 const { activeProfile, draft, error, busy, dirty, submitProfile, save, privacySave, privacy, refetch } =
   useProfileEditor()
 const manualSchool = ref(false)
+watch(
+  [() => save.isSuccess.value, () => activeProfile.value?.preferred_school],
+  ([ok]) => {
+    if (ok) manualSchool.value = false
+  },
+)
 const selectedSchool = computed(() =>
   manualSchool.value
     ? ''
     : (schools.value?.find((school) => school.slug === draft.preferred_school)?.slug ?? ''),
 )
 function chooseSchool(slug: string) {
+  save.reset()
   manualSchool.value = !slug
   draft.preferred_school = slug
 }
@@ -128,7 +135,7 @@ function togglePrivacy(key: (typeof privacy)[number], event: Event) {
                 </option>
               </AppSelect>
             </label>
-            <label v-if="!selectedSchool" class="field">
+            <label v-if="schools && !selectedSchool" class="field">
               <span class="field-label">{{ t('profile.otherSchool') }}</span>
               <input
                 class="input"
@@ -140,7 +147,12 @@ function togglePrivacy(key: (typeof privacy)[number], event: Event) {
             </label>
             <label class="field">
               <span class="field-label">{{ t('profile.locale') }}</span>
-              <AppSelect class="select" v-model="draft.preferred_locale" name="preferred_locale">
+              <AppSelect
+                class="select"
+                v-model="draft.preferred_locale"
+                name="preferred_locale"
+                @update:model-value="save.reset()"
+              >
                 <option v-for="lang of locales" :key="lang" :value="lang" :lang="lang">
                   {{ languageName(lang) }}
                 </option>

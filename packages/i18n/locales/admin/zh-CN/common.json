@@ -28,8 +28,6 @@
   "page.common.cancel": "取消",
   "page.common.retry": "重试",
   "page.common.empty": "暂无内容。",
-  "page.common.uncertain": "结果尚未确认。为避免重复提交，只能重试原请求，输入内容暂时锁定。",
-  "page.common.retryOriginal": "重试原请求",
   "page.common.notProvided": "未提供",
   "page.common.operation": "操作",
   "page.common.reloadCampus": "重新加载学校信息",
@@ -37,6 +35,5 @@
   "page.common.search": "搜索",
   "page.common.revisionValue": "修订号 {value}",
   "page.common.save": "保存",
-  "page.errors.write_response_unrecognized": "无法识别写入回执，操作可能已生效。请勿重复提交，请刷新页面核对结果。",
   "page.errors.unavailable": "服务或所需依赖暂时不可用，请稍后重试。"
 }

@@ -1,11 +1,9 @@
 import { createShell, type AppOptions } from '@stuhelper/vue-core'
 import messages from '@stuhelper/i18n/admin'
 import App from './App.vue'
-import 'ant-design-vue/dist/reset.css'
 import './styles/theme.css'
 export { default as AdminPage } from './shared/ui/AdminPage.vue'
 export { default as LoadState } from './shared/ui/LoadState.vue'
-export { default as MutationAlert } from './shared/ui/MutationAlert.vue'
 
 export function createAdminApp(options: AppOptions = {}) {
   return createShell(
