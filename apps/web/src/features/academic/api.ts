@@ -77,7 +77,7 @@ export function useDirectory(kind: Kind, slug: Ref<string | undefined>, filters:
               department_id,
               q,
               cursor,
-              sort: sort === 'recent' ? 'recent' : 'name',
+              sort: sort === 'recent' || sort === 'reviews' || sort === 'recommend' ? sort : 'name',
             },
           },
         })

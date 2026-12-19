@@ -328,8 +328,9 @@ func TestReviewCatalogMerge(t *testing.T) {
 	r := decode[reviews.Review](t, f.member.do("POST", reviewList, body, 200))
 	f.member.do("POST", "reviews/"+r.ShortCode+"/replies", `{"body":"reply"}`, 200)
 	f.member.do("POST", reviewList, fmt.Sprintf(`{"kind":"mentor","target_kind":"teacher","target_id":%q,"term_id":%q,%s}`, old, f.terms[0].ID, sampleContent), 200)
+	draftTeachers := fmt.Sprintf(`[%q,%q]`, strings.ToUpper(old), strings.ToUpper(teacher.ID))
 	for _, tc := range []struct{ kind, review, source, target string }{{"course", "course", f.course.ID, course.ID}, {"teacher", "mentor", old, teacher.ID}} {
-		draft := fmt.Sprintf(`{"school":"east","kind":%q,"target_kind":%q,"target_id":%q,"payload":{"teacher_ids":%s,"term_id":%q,%s}}`, tc.review, tc.kind, tc.source, linked, f.terms[0].ID, sampleContent)
+		draft := fmt.Sprintf(`{"school":"east","kind":%q,"target_kind":%q,"target_id":%q,"payload":{"teacher_ids":%s,"term_id":%q,%s}}`, tc.review, tc.kind, tc.source, draftTeachers, f.terms[0].ID, sampleContent)
 		f.member.do("POST", draftList, draft, 200)
 		f.root.do("POST", admin+tc.kind+"s/"+tc.source+"/merge", mergeBody(tc.target, 1, 1), 200)
 		url := reviewList + "/summary?target_kind=" + tc.kind + "&target_id=" + tc.target
@@ -349,7 +350,11 @@ func TestReviewCatalogMerge(t *testing.T) {
 	if gotTeacher.ID != teacher.ID || gotTeacher.ReviewCount != 1 || gotTeacher.Recommendation != "strongly_recommended" {
 		t.Fatal(gotTeacher)
 	}
-	for _, d := range decode[[]reviews.ReviewDraft](t, f.member.do("GET", draftList, "", 200)) {
+	drafts := decode[[]reviews.ReviewDraft](t, f.member.do("GET", draftList, "", 200))
+	if len(drafts) != 2 {
+		t.Fatalf("expected both merged drafts, got %d", len(drafts))
+	}
+	for _, d := range drafts {
 		if len(d.Payload.TeacherIDs) != 1 || d.Payload.TeacherIDs[0] != teacher.ID {
 			t.Fatal(d)
 		}

@@ -238,7 +238,6 @@ a.tag-hue:hover { background: color-mix(in srgb, var(--hue) 22%, transparent); }
 .notice-error { background: var(--danger-soft); color: var(--danger); }
 .notice-info { background: var(--info-soft); color: var(--info); }
 /* Shown in place of review text while developer tools are open, inside a card or where the list would be. */
-.protect-hidden { margin: 0; padding: .625rem .75rem; border-radius: var(--radius-sm); background: var(--fill); color: var(--label-2); font-size: .8125rem; line-height: 1.5; }
 .notice .btn { color: inherit; background: color-mix(in srgb, currentcolor 12%, transparent); }
 .notice.stack, .notice.stack-sm { display: grid; justify-content: stretch; }
 

@@ -281,9 +281,9 @@ const composing = ref(false)
           {{ t('academic.review.reply') }}
           <span v-if="review.reply_count">{{ format.number(review.reply_count) }}</span>
         </button>
-        <template v-if="review.mine && editCountdownText">
+        <template v-if="review.mine && (editCountdownText || review.state === 'pending')">
           <span v-if="editCountdownText" class="subtle mono">{{ editCountdownText }}</span>
-          <button class="btn btn-sm" type="button" :disabled="locked" @click="openPanel('edit')">
+          <button v-if="editCountdownText" class="btn btn-sm" type="button" :disabled="locked" @click="openPanel('edit')">
             {{ t('academic.review.edit') }}
           </button>
           <button

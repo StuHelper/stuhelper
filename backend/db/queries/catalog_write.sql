@@ -241,7 +241,7 @@ SELECT review_id,sqlc.arg(target)::text::uuid FROM moved ON CONFLICT DO NOTHING;
 UPDATE core.review_drafts d
 SET payload = jsonb_set(d.payload,'{teacher_ids}',(
     SELECT jsonb_agg(teacher ORDER BY first_pos) FROM (
-        SELECT CASE WHEN lower(x.id) = sqlc.arg(source)::text THEN sqlc.arg(target)::text ELSE x.id END AS teacher,
+        SELECT CASE WHEN lower(x.id) = sqlc.arg(source)::text THEN sqlc.arg(target)::text ELSE lower(x.id) END AS teacher,
                min(x.pos) AS first_pos
         FROM jsonb_array_elements_text(d.payload->'teacher_ids') WITH ORDINALITY x(id,pos)
         GROUP BY 1

@@ -17,8 +17,11 @@ export function useReviewActions(
     async (_, body, key) => {
       const review = props.review
       if ('action' in body) {
-        await api.act(review.short_code, body, key)
-        if (body.action === 'append') appendBody.value = ''
+        const res = await api.act(review.short_code, body, key)
+        if (body.action === 'append') {
+          appendBody.value = ''
+          success.value = t(res.state === 'published' ? 'academic.editor.published' : 'academic.editor.pending')
+        }
         if (body.action === 'withdraw') removed(review.id)
         if (body.action === 'report') success.value = t('academic.review.reportSent')
         if (body.action.startsWith('request') || body.action === 'appeal')

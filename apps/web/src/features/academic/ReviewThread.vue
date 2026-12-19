@@ -123,7 +123,7 @@ watch(
 )
 
 function submitted(result: Review) {
-  toast(t(result.state === 'pending' ? 'academic.editor.pending' : 'academic.editor.published'))
+  toast(t(result.state === 'published' ? 'academic.editor.published' : 'academic.editor.pending'))
   target.value = undefined
   emit('close')
   if (result.state === 'published') {

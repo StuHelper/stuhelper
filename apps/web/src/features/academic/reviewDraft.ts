@@ -187,7 +187,13 @@ export function useReviewDraft(
               payload,
               withdrawn: false,
             })
-          : await api.createDraft({ ...target, kind: props.kind, school: props.schoolId, payload })
+          : await api.createDraft({
+              ...target,
+              kind: props.kind,
+              school: props.schoolId,
+              ...(props.kind === 'reply' && parent_id ? { parent_id } : {}),
+              payload,
+            })
         draftId.value = draft.id
         revision.value = draft.revision
         expires.value = draft.expires_at
