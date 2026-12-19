@@ -740,3 +740,114 @@ it('clears stale 403 authError when queryKey changes to a disabled query', async
     vi.unstubAllGlobals()
   }
 })
+
+describe('useScopedMutation idempotency retry reuse', () => {
+  function mountMutation<T>(
+    run: (http: ReturnType<typeof useRuntime>['http'], input: T, key: string) => Promise<void>,
+  ) {
+    let runtime!: ReturnType<typeof useRuntime>
+    let mut!: ReturnType<typeof useScopedMutation<T>>
+    const root = defineComponent(() => {
+      runtime = useRuntime()
+      mut = useScopedMutation(run)
+      return () => h('div')
+    })
+    const app = createShell(
+      root,
+      [{ path: '/', component: root, meta: { title: 'common.home' } }],
+      { 'zh-CN': {} },
+      {},
+    )
+    app.mount(document.createElement('div'))
+    return { runtime, mut, unmount: () => app.unmount() }
+  }
+
+  it('reuses key on network and 5xx retries with canonical key order, and rotates on success', async () => {
+    const keys: string[] = []
+    let outcome: 'network' | '503' | 'ok' = 'network'
+    const ctx = mountMutation<{ a: number; b: number }>(async (_http, _input, key) => {
+      keys.push(key)
+      if (outcome === 'network') throw new TypeError('Failed to fetch')
+      if (outcome === '503') throw new HttpError(503, 'internal')
+    })
+    try {
+      await expect(ctx.mut.mutateAsync({ b: 2, a: 1 })).rejects.toThrow(TypeError)
+      await expect(ctx.mut.mutateAsync({ a: 1, b: 2 })).rejects.toThrow(TypeError)
+      expect(keys[1]).toBe(keys[0])
+
+      outcome = '503'
+      await expect(ctx.mut.mutateAsync({ b: 2, a: 1 })).rejects.toMatchObject({ status: 503 })
+      expect(keys[2]).toBe(keys[0])
+
+      outcome = 'ok'
+      await ctx.mut.mutateAsync({ a: 1, b: 2 })
+      expect(keys[3]).toBe(keys[0])
+
+      await ctx.mut.mutateAsync({ a: 1, b: 2 })
+      expect(keys[4]).not.toBe(keys[0])
+    } finally {
+      ctx.unmount()
+    }
+  })
+
+  it('rotates key on changed payload, 4xx error, explicit reset and session change', async () => {
+    const keys: string[] = []
+    let nextError: Error | undefined
+    const ctx = mountMutation<{ value: number }>(async (_http, _input, key) => {
+      keys.push(key)
+      if (nextError) throw nextError
+    })
+    try {
+      nextError = new HttpError(503, 'internal')
+      await expect(ctx.mut.mutateAsync({ value: 1 })).rejects.toMatchObject({ status: 503 })
+      await expect(ctx.mut.mutateAsync({ value: 2 })).rejects.toMatchObject({ status: 503 })
+      expect(keys[1]).not.toBe(keys[0])
+
+      nextError = new HttpError(409, 'conflict')
+      await expect(ctx.mut.mutateAsync({ value: 2 })).rejects.toMatchObject({ status: 409 })
+      expect(keys[2]).toBe(keys[1])
+      await expect(ctx.mut.mutateAsync({ value: 2 })).rejects.toMatchObject({ status: 409 })
+      expect(keys[3]).not.toBe(keys[2])
+
+      nextError = new HttpError(422, 'invalid')
+      await expect(ctx.mut.mutateAsync({ value: 2 })).rejects.toMatchObject({ status: 422 })
+      nextError = undefined
+      await ctx.mut.mutateAsync({ value: 2 })
+      expect(keys[5]).not.toBe(keys[4])
+
+      nextError = new HttpError(503, 'internal')
+      await expect(ctx.mut.mutateAsync({ value: 3 })).rejects.toMatchObject({ status: 503 })
+      ctx.mut.reset()
+      nextError = undefined
+      await ctx.mut.mutateAsync({ value: 3 })
+      expect(keys[7]).not.toBe(keys[6])
+
+      nextError = new HttpError(503, 'internal')
+      await expect(ctx.mut.mutateAsync({ value: 4 })).rejects.toMatchObject({ status: 503 })
+      ctx.runtime.clearSession(false)
+      nextError = undefined
+      await ctx.mut.mutateAsync({ value: 4 })
+      expect(keys[9]).not.toBe(keys[8])
+    } finally {
+      ctx.unmount()
+    }
+  })
+
+  it('handles non-serializable function inputs by generating a fresh key per call', async () => {
+    const keys: string[] = []
+    const ctx = mountMutation<() => void>(async (_http, input, key) => {
+      keys.push(key)
+      input()
+      throw new HttpError(503, 'internal')
+    })
+    try {
+      const fn = () => {}
+      await expect(ctx.mut.mutateAsync(fn)).rejects.toMatchObject({ status: 503 })
+      await expect(ctx.mut.mutateAsync(fn)).rejects.toMatchObject({ status: 503 })
+      expect(keys).toHaveLength(2)
+      expect(keys[1]).not.toBe(keys[0])
+    } finally {
+      ctx.unmount()
+    }
+  })
+})

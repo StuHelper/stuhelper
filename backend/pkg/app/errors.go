@@ -56,6 +56,10 @@ func invalid() *Problem { return NewError(422, "invalid", "Invalid input") }
 
 func conflict() *Problem { return NewError(409, "conflict", "Revision or request mismatch") }
 
+func canceled() *Problem {
+	return &Problem{Type: "urn:stuhelper:error:internal", Title: "Client Closed Request", Status: 499, Code: "internal", Detail: "Request canceled"}
+}
+
 // Use the same problem schema for Huma validation and domain failures.
 // Do not include underlying database errors or rejected input in responses.
 func init() {

@@ -92,16 +92,19 @@ func Register[I, O any](a *API, op huma.Operation, p RoutePolicy, fn func(contex
 		}
 		out, err := fn(ctx, input)
 		if err != nil {
-			return nil, handlerError(op.OperationID, err)
+			return nil, handlerError(ctx, op.OperationID, err)
 		}
 		return out, err
 	})
 }
 
-func handlerError(operation string, err error) error {
+func handlerError(ctx context.Context, operation string, err error) error {
 	var status huma.StatusError
 	if errors.As(err, &status) {
 		return err
+	}
+	if errors.Is(ctx.Err(), context.Canceled) && errors.Is(err, context.Canceled) {
+		return canceled()
 	}
 	return serverError(500, operation, err)
 }
@@ -213,6 +216,9 @@ func (a *API) authorize(r *http.Request, p RoutePolicy) (session, *Problem) {
 			s.Grants = []Grant{}
 		}
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			if errors.Is(r.Context().Err(), context.Canceled) && errors.Is(err, context.Canceled) {
+				return s, canceled()
+			}
 			return s, serverError(503, "session", err)
 		}
 		if err != nil || s.ID == "" {
@@ -220,6 +226,9 @@ func (a *API) authorize(r *http.Request, p RoutePolicy) (session, *Problem) {
 		}
 		if p.Auth == Admin {
 			if err = s.loadGrants(r.Context(), a); err != nil {
+				if errors.Is(r.Context().Err(), context.Canceled) && errors.Is(err, context.Canceled) {
+					return s, canceled()
+				}
 				return s, serverError(503, "permissions", err)
 			}
 			if !slices.Contains(s.Permissions, p.Permission) || (p.Scope == ScopeGlobal && !s.allows(p.Permission, globalScope)) {

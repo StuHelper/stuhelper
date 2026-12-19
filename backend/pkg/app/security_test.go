@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -323,12 +324,30 @@ func TestServerProblem(t *testing.T) {
 	var logs bytes.Buffer
 	before := slog.Default()
 	defer slog.SetDefault(before)
-	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	ConfigureLogging(&logs)
 	a := newAPI(Config{})
 	Register(a, op("GET", "/api/problem", "fail"), RoutePolicy{Auth: Public, Cache: CacheNoStore, Guard: None, Consent: Exempt}, func(context.Context, *struct{}) (*struct{}, error) { return nil, errors.New("sensitive-credential") })
 	w := httptest.NewRecorder()
 	a.ServeHTTP(w, httptest.NewRequest("GET", "/api/problem", nil))
-	if w.Code != 500 || !strings.Contains(w.Body.String(), "internal") || !strings.Contains(logs.String(), "cause_type") || !strings.Contains(logs.String(), `"operation":"fail"`) || strings.Contains(w.Body.String()+logs.String(), "sensitive-credential") {
+	if w.Code != 500 || !json.Valid(logs.Bytes()) || !strings.Contains(w.Body.String(), "internal") || !strings.Contains(logs.String(), "cause_type") || !strings.Contains(logs.String(), `"operation":"fail"`) || strings.Contains(w.Body.String()+logs.String(), "sensitive-credential") {
 		t.Fatal(w.Code, logs.String(), w.Body.String())
+	}
+
+	logs.Reset()
+	cancelAPI := newAPI(Config{})
+	Register(cancelAPI, op("GET", "/api/cancel", "cancel"), RoutePolicy{Auth: Public, Cache: CacheNoStore, Guard: None, Consent: Exempt}, func(context.Context, *struct{}) (*struct{}, error) { return nil, context.Canceled })
+
+	canceledCtx, cancel := context.WithCancel(t.Context())
+	cancel()
+	cw := httptest.NewRecorder()
+	cancelAPI.ServeHTTP(cw, httptest.NewRequest("GET", "/api/cancel", nil).WithContext(canceledCtx))
+	if cw.Code != 499 || logs.Len() != 0 {
+		t.Fatalf("client-canceled request: status=%d logs=%q", cw.Code, logs.String())
+	}
+
+	aw := httptest.NewRecorder()
+	cancelAPI.ServeHTTP(aw, httptest.NewRequest("GET", "/api/cancel", nil))
+	if aw.Code != 500 || !json.Valid(logs.Bytes()) || !strings.Contains(logs.String(), `"operation":"cancel"`) || !strings.Contains(logs.String(), `"cause_type"`) {
+		t.Fatalf("internal canceled error: status=%d logs=%q", aw.Code, logs.String())
 	}
 }

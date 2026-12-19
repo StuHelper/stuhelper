@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -174,6 +174,13 @@ func (b *Builder) Serve(c Config) error {
 	return nil
 }
 
+func ConfigureLogging(w io.Writer) {
+	if w == nil {
+		w = os.Stderr
+	}
+	slog.SetDefault(slog.New(slog.NewJSONHandler(w, nil)))
+}
+
 func startHTTP(lc fx.Lifecycle, a *API, shutdown fx.Shutdowner) {
 	srv := &http.Server{Addr: a.cfg.Addr, Handler: a, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -187,7 +194,7 @@ func startHTTP(lc fx.Lifecycle, a *API, shutdown fx.Shutdowner) {
 		go func() { defer close(done); a.store.listen(ctx) }()
 		go func() {
 			if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
-				log.Print(err)
+				slog.Error("http server stopped", "cause_type", fmt.Sprintf("%T", err))
 				_ = shutdown.Shutdown(fx.ExitCode(1))
 			}
 		}()
@@ -196,6 +203,7 @@ func startHTTP(lc fx.Lifecycle, a *API, shutdown fx.Shutdowner) {
 }
 
 func (b *Builder) CLI(args []string) error {
+	ConfigureLogging(os.Stderr)
 	c := Env()
 	if len(args) != 1 {
 		return errors.New("expected one command")

@@ -14,9 +14,13 @@
 - PostgreSQL 18 按 `core`、`identity`、`billing`、`guard`、`platform` 五个 Schema 隔离信任域。
 - 迁移连接使用表所有者角色，配合原生 `ALTER DEFAULT PRIVILEGES` 与 `print-grants` 为受限运行角色授权，并在测试中直接查验数据库系统目录核对表、序列和函数权限。
 - 运行角色对审计日志表仅具备插入和查询权限；策略更新、审计记录、幂等回放与任务入队在同一数据库事务内提交。
+- M3 起新增的公开核心业务域以内部 `app.Extension` 模块放在 `backend/internal/domains/<domain>` 并自带路由（保持 `backend/pkg/app` 精简稳定，禁止业务域反向循环依赖）。
+- 运行时二进制统一通过 `app.ConfigureLogging(os.Stderr)` 输出结构化 JSON `slog` 日志至 `stderr`，客户端主动取消（`context.Canceled`）不记为 `500` 错误日志。
 
 ## 前端与多语言
 - 从后端导出的 OpenAPI 生成唯一 TypeScript 客户端，前端统一通过 `@stuhelper/client-core` 与 `@stuhelper/vue-core` 访问接口，ESLint 禁止业务组件直接调用裸 `fetch`、`axios` 或未封装的异步查询 Hook。
+- 用户端多端客户端（Web、小程序及未来原生端）共享 `@stuhelper/design-tokens`；桌面端 Admin 使用 `Vue 3 + Ant Design Vue + Tailwind CSS v4`（延续 `stuhelper-v0` 视觉，采用原文件移植 `.vue` + 薄 `api.ts`）。
+- 幂等写操作统一走 `@stuhelper/vue-core` 的 `useScopedMutation`，遇到网络故障或 `>=500` 响应且入参未变时自动复用同一个 `Idempotency-Key`。
 - 导航菜单、页面标题和前端路由权限统一由 `RouteMeta` 推导。
 - 后台策略中心长期控制在 30–40 项需要日常运营调整的业务开关；新增策略须先通过 `app.Spec[T]` 定义类型、作用域与校验规则。连接池、缓存容量、TTL 和超时等底层参数走代码默认值或环境变量，不放进管理台或语言包。
 - Admin 仅维护 `zh-CN` 和 `en-US`；Web、小程序及后续原生端维护 8 种语言，阿拉伯语启用 RTL 布局。
@@ -25,6 +29,7 @@
 ## 验证与交付
 - 修改 HTTP 接口或 SQL 查询后必须运行 `make generate`，不得手动编辑自动生成的文件。
 - 提交前确保 `make check` 与 `make test-e2e` 全部通过；数据库权限测试必须针对真实迁移表执行，浏览器 E2E 测试不得拦截 `/api/*` 伪造响应。
+- 零引用的死代码与过期导出须立即删除；每个里程碑封板时执行 `docker compose build` 验证容器镜像构建链路。
 - 严禁提交密钥、令牌、个人隐私数据或生产环境配置；本地演示账号仅限在隔离开发与测试库显式开启。
 - 任何涉及远端推送、发版打 Tag、生产环境访问、数据库迁移、切流或回滚的操作，均须事先获得维护者明确确认。
 - 详细架构与研发流程见 [docs/architecture.md](docs/architecture.md) 和 [docs/workflow.md](docs/workflow.md)。

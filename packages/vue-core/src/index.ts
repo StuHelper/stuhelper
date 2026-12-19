@@ -369,13 +369,88 @@ export function useScopedPages<T extends { next_cursor: string }>(options: {
   return { ...query, error: computed(() => query.error.value ?? authError.value) }
 }
 export { useScopedPages as useScopedInfiniteQuery }
+function canonicalValue(value: unknown, seen: WeakSet<object>): unknown | symbol {
+  if (value === undefined) return { __stuhelper_undef: true }
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value
+  if (typeof value === 'number') return Number.isFinite(value) ? value : UNSERIALIZABLE
+  if (typeof value !== 'object') return UNSERIALIZABLE
+  if (seen.has(value)) return UNSERIALIZABLE
+  seen.add(value)
+  try {
+    if (Array.isArray(value)) {
+      const out: unknown[] = []
+      for (const item of value) {
+        const next = canonicalValue(item, seen)
+        if (next === UNSERIALIZABLE) return UNSERIALIZABLE
+        out.push(next)
+      }
+      return out
+    }
+    const proto = Object.getPrototypeOf(value)
+    if (proto !== Object.prototype && proto !== null) return UNSERIALIZABLE
+    const out: Record<string, unknown> = {}
+    for (const k of Object.keys(value).sort()) {
+      const v = (value as Record<string, unknown>)[k]
+      if (v === undefined) continue
+      const next = canonicalValue(v, seen)
+      if (next === UNSERIALIZABLE) return UNSERIALIZABLE
+      out[k] = next
+    }
+    return out
+  } finally {
+    seen.delete(value)
+  }
+}
+
+const UNSERIALIZABLE = Symbol('unserializable')
+
+function mutationFingerprint(value: unknown): string | undefined {
+  const normalized = canonicalValue(value, new WeakSet<object>())
+  if (normalized === UNSERIALIZABLE) return undefined
+  return JSON.stringify(normalized)
+}
+
 export function useScopedMutation<T>(
   fn: (http: HttpClient, input: T, key: string) => Promise<void>,
 ) {
-  const { http } = useRuntime()
-  return useMutation({
-    mutationFn: (input: T) => new Mutation((key) => fn(http, input, key)).replay(),
+  const { http, sessionEpoch } = useRuntime()
+  let pending: { fingerprint: string; key: string; epoch: number } | undefined
+  const mutation = useMutation({
+    mutationFn: async (input: T) => {
+      const epoch = sessionEpoch.value
+      const fingerprint = mutationFingerprint(input)
+      const key =
+        fingerprint !== undefined &&
+        pending?.fingerprint === fingerprint &&
+        pending.epoch === epoch
+          ? pending.key
+          : new Mutation(() => Promise.resolve()).key
+      if (pending && pending.key !== key) pending = undefined
+      try {
+        await fn(http, input, key)
+        pending = undefined
+      } catch (err) {
+        const uncertain =
+          err instanceof HttpError
+            ? err.status >= 500
+            : !(err instanceof DOMException && err.name === 'AbortError')
+        if (uncertain && fingerprint !== undefined && sessionEpoch.value === epoch) {
+          pending = { fingerprint, key, epoch }
+        } else {
+          pending = undefined
+        }
+        throw err
+      }
+    },
   })
+  const rawReset = mutation.reset
+  return {
+    ...mutation,
+    reset() {
+      pending = undefined
+      rawReset()
+    },
+  } as typeof mutation
 }
 export function useCapabilities() {
   const query = useScopedQuery(
@@ -511,5 +586,4 @@ export function useSession() {
   }
 }
 export { default as AccountForm } from './AccountForm.vue'
-export { default as LanguagePicker } from './LanguagePicker.vue'
 export { default as ContentGuardSlot } from './ContentGuardSlot.vue'
