@@ -38,6 +38,7 @@ backend/   命令、公开装配接口、领域服务、迁移及查询
 packages/  类型化客户端、Vue 运行时和语言包
 apps/      Web、Admin 与后续客户端规划
 assets/    品牌资源
+docs/      架构总纲与研发流程文档
 scripts/   语言包校验与差异工具
 e2e/       PostgreSQL、Go、Vite 和 Chromium 集成验收
 ```
