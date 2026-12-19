@@ -33,7 +33,7 @@ const { data, error, refetch } = useTerms()
       <p v-else class="skeleton">
         <span aria-hidden="true" />
       </p>
-      <p class="subtle small">
+      <p class="row subtle small">
         <RouterLink to="/me/profile#privacy">{{ t('profile.privacy') }}</RouterLink>
         <RouterLink to="/me/account#security-closure">
           {{ t('privacy.closure') }}

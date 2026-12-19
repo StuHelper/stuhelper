@@ -6,10 +6,11 @@ import { meLinks, meGroups } from './links'
 import { useProfile } from './api'
 import ProfileAvatar from './ProfileAvatar.vue'
 import MeLayout from './MeLayout.vue'
-import { errorKey } from '@stuhelper/vue-core'
+import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
+import { errorCode } from '@stuhelper/vue-core'
 
 const { t } = useI18n()
-const { data: profile, error } = useProfile()
+const { data: profile, error, refetch } = useProfile()
 const menu = computed(() =>
   meGroups.map((group) => ({ ...group, links: meLinks.filter((link) => link.group === group.id) })),
 )
@@ -59,7 +60,7 @@ const menu = computed(() =>
         </ul>
       </section>
     </div>
-    <p v-else-if="error" role="alert">{{ t(errorKey(error)) }}</p>
+    <ErrorNotice v-else-if="error" :code="errorCode(error)" @retry="refetch()" />
     <div v-else class="skeleton"><span aria-hidden="true" /></div>
   </MeLayout>
 </template>

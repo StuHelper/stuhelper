@@ -5,6 +5,8 @@ import { useI18n } from 'vue-i18n'
 import { languageName } from '@stuhelper/i18n'
 import { errorKey, errorCode, useRuntime } from '@stuhelper/vue-core'
 import { useLeaveGuard } from '../../shared/composables/leave'
+import AppSelect from '../../shared/ui/AppSelect.vue'
+import { useSchools } from '../academic/api'
 import AsyncState from '../../shared/ui/AsyncState.vue'
 import SheetDialog from '../../shared/ui/SheetDialog.vue'
 import PublicProfileView from './PublicProfileView.vue'
@@ -13,9 +15,20 @@ import { useProfileEditor } from './api'
 
 const { t, locale } = useI18n()
 const { locales } = useRuntime()
+const { data: schools } = useSchools()
 const previewOpen = ref(false)
 const { activeProfile, draft, error, busy, dirty, submitProfile, save, privacySave, privacy, refetch } =
   useProfileEditor()
+const manualSchool = ref(false)
+const selectedSchool = computed(() =>
+  manualSchool.value
+    ? ''
+    : (schools.value?.find((school) => school.slug === draft.preferred_school)?.slug ?? ''),
+)
+function chooseSchool(slug: string) {
+  manualSchool.value = !slug
+  draft.preferred_school = slug
+}
 useLeaveGuard(() => (dirty.value || busy.value ? t('common.leaveUnsaved') : ''))
 const message = computed(() => {
   const key = errorKey(save.error.value)
@@ -103,20 +116,35 @@ function togglePrivacy(key: (typeof privacy)[number], event: Event) {
             </label>
             <label class="field">
               <span class="field-label">{{ t('profile.school') }}</span>
+              <AppSelect
+                class="select"
+                :model-value="selectedSchool"
+                :aria-label="t('profile.school')"
+                @update:model-value="chooseSchool"
+              >
+                <option value="">{{ t('profile.otherSchool') }}</option>
+                <option v-for="school in schools" :key="school.slug" :value="school.slug">
+                  {{ school.name }}
+                </option>
+              </AppSelect>
+            </label>
+            <label v-if="!selectedSchool" class="field">
+              <span class="field-label">{{ t('profile.otherSchool') }}</span>
               <input
                 class="input"
                 v-model.trim="draft.preferred_school"
                 name="preferred_school"
+                @input="manualSchool = true"
                 maxlength="100"
               />
             </label>
             <label class="field">
               <span class="field-label">{{ t('profile.locale') }}</span>
-              <select class="select" v-model="draft.preferred_locale" name="preferred_locale">
-                <option v-for="lang of locales" :key="lang" :value="lang">
+              <AppSelect class="select" v-model="draft.preferred_locale" name="preferred_locale">
+                <option v-for="lang of locales" :key="lang" :value="lang" :lang="lang">
                   {{ languageName(lang) }}
                 </option>
-              </select>
+              </AppSelect>
             </label>
             <p v-if="save.isSuccess.value && !dirty" role="status">
               {{ t('profile.saved') }}
@@ -175,7 +203,6 @@ function togglePrivacy(key: (typeof privacy)[number], event: Event) {
 </template>
 <style scoped>
 .profile-fields { min-inline-size: 0; border: 0; margin: 0; padding: 0; }
-.check { display: flex; align-items: center; gap: .5rem; }
 .save { position: sticky; inset-block-end: calc(var(--tab-height) + 1rem); }
 @media (min-width: 761px) { .save { position: static; } }
 </style>

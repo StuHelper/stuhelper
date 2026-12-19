@@ -28,7 +28,6 @@ const { t, locale } = useI18n()
 const { principal, logout, loading, localAuth, oidc, signInOpen, signInUrl, login, returnTo } =
   useAccess()
 const { themeChoice, setThemeChoice } = useTheme()
-const leaving = logout.isPending
 
 // On the narrowest phones the bar has no room for the appearance and language buttons, so the
 // account menu offers both; wider screens keep them in the bar and this part is not rendered.
@@ -56,16 +55,7 @@ const { change: chooseLocale, localeOptions } = useLocaleChange()
 
 <template>
   <SessionNotice />
-  <span
-    v-if="leaving && principal"
-    class="avatar avatar-busy"
-    role="status"
-    :aria-label="t('account.signingOut')"
-    :title="t('account.signingOut')"
-  >
-    <LoaderCircle aria-hidden="true" />
-  </span>
-  <DropdownMenuRoot v-else-if="principal" :modal="false" :dir="locale === 'ar-EG' ? 'rtl' : 'ltr'">
+  <DropdownMenuRoot v-if="principal" :modal="false" :dir="locale === 'ar-EG' ? 'rtl' : 'ltr'">
     <DropdownMenuTrigger class="avatar" data-testid="account" :aria-label="t('nav.account')">
       <ProfileAvatar class="account-icon" :nickname="principal.display_name || principal.username" />
     </DropdownMenuTrigger>
@@ -170,9 +160,6 @@ const { change: chooseLocale, localeOptions } = useLocaleChange()
 .avatar { --avatar: 32px; padding: 0; border: 0; font: inherit; font-size: .875rem; font-weight: 600; cursor: pointer; transition: transform .3s var(--spring); }
 .avatar:active { transform: scale(.92); }
 .account-icon { --avatar: 32px; }
-.avatar-busy { cursor: progress; }
-.avatar-busy svg { width: 18px; height: 18px; animation: spin .7s linear infinite; }
-@media (prefers-reduced-motion: reduce) { .avatar-busy svg { animation: none; } }
 </style>
 <style>
 /* The menu is teleported out of this component, so these rules cannot be scoped. */

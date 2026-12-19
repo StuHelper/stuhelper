@@ -20,10 +20,9 @@ import {
   UserRound,
   Waypoints,
 } from 'lucide-vue-next'
-import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RouterLink } from 'vue-router'
 import { useCapabilities } from '@stuhelper/vue-core'
+import { RouterLink } from 'vue-router'
 import logo from '../../../../../assets/logo/mark.svg'
 import wordmark from '../../../../../assets/logo/wordmark.svg'
 import { products } from '../../app/products'
@@ -49,7 +48,6 @@ const allCampus = [
   { key: 'compare', icon: Scale },
   { key: 'schedule', icon: CalendarDays },
 ] as const
-const campus = computed(() => allCampus.filter((point) => has(point.key)))
 const api = [
   { key: 'protocols', icon: Waypoints },
   { key: 'tokens', icon: KeyRound },
@@ -112,7 +110,7 @@ const platform = [
           {{ t('portal.campus.lead') }}
         </p>
         <div class="lp-points">
-          <div v-for="point in campus" :key="point.key" class="lp-point">
+          <div v-for="point in allCampus" :key="point.key" class="lp-point">
             <component :is="point.icon" aria-hidden="true" />
             <div>
               <b>{{ t(`portal.campus.points.${point.key}.title`) }}</b>

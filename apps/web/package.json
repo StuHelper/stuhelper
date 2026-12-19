@@ -12,8 +12,6 @@
     "@stuhelper/design-tokens": "workspace:*",
     "@stuhelper/i18n": "workspace:*",
     "@stuhelper/vue-core": "workspace:*",
-    "@vueuse/core": "15.1.0",
-    "@vueuse/router": "15.1.0",
     "lucide-vue-next": "^1.0.0",
     "reka-ui": "2.12.0",
     "vue": "^3.5.0",

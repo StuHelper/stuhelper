@@ -1,6 +1,4 @@
-import { computed, type WritableComputedRef } from 'vue'
-import { useDebounceFn } from '@vueuse/core'
-import { useRouteQuery } from '@vueuse/router'
+import { computed } from 'vue'
 import { useRoute, useRouter, type LocationQuery, type LocationQueryRaw, type RouteLocationRaw } from 'vue-router'
 
 const maxLength = 2000
@@ -49,31 +47,11 @@ export function withFilters(path: string, filters: Record<string, string | undef
   return Object.keys(query).length ? { path, query } : { path }
 }
 
-/**
- * Reactive single-parameter URL `?query` binding powered by `@vueuse/router` (`useRouteQuery`).
- * Omits the parameter from the URL when set to empty string or `defaultValue`.
- */
-export function useUrlParam(name: string, defaultValue = '', mode: 'replace' | 'push' = 'replace'): WritableComputedRef<string> {
-  const raw = useRouteQuery<string | undefined>(name, undefined, { mode })
-  return computed<string>({
-    get: () => {
-      const value = cleanValue(raw.value)
-      return value || defaultValue
-    },
-    set: (next: string) => {
-      const cleaned = cleanValue(next)
-      raw.value = !cleaned || cleaned === defaultValue ? undefined : cleaned
-    },
-  })
-}
-
 export interface PageFilterOptions<K extends string> {
   /** Default values omitted from the URL `?query` when active. */
   defaults?: Partial<Record<K, string>>
   /** Optional mapping from internal key name to canonical URL query parameter name. */
   aliases?: Partial<Record<K, string>>
-  /** Debounce duration in milliseconds for `replaceDebounced` (default 250ms). */
-  debounceMs?: number
 }
 
 function readParam(query: LocationQuery, key: string, alias?: string): string {
@@ -85,8 +63,7 @@ function readParam(query: LocationQuery, key: string, alias?: string): string {
 /**
  * Synchronize page list filters bidirectionally with canonical URL `?query` search parameters.
  * - Default and empty values are omitted from the URL, and query keys are sorted deterministically.
- * - `replace` updates the current history entry (tab/filter toggles); `replaceDebounced` debounces
- *   high-frequency text search (`250ms`) with `router.replace` so typing does not pollute Back history.
+ * - `replace` updates the current history entry (tab/filter toggles).
  * - `push` adds a history entry (directory drilldown).
  * - `#hash` is reserved exclusively for in-page anchors and is never used for filters.
  */
@@ -148,15 +125,11 @@ export function usePageFilters<K extends string>(keys: readonly K[], options: Pa
     void router.replace({ path, query, hash: route.hash })
   }
 
-  const replaceDebounced = useDebounceFn((changes: Partial<Record<K, string | undefined>>) => {
-    replace(changes)
-  }, options.debounceMs ?? 250)
-
   function push(changes: Partial<Record<K, string | undefined>>) {
     if (router.currentRoute.value.path !== path) return
     const query = buildNextQuery(changes)
     void router.push({ path, query })
   }
 
-  return { values, signature, replace, replaceDebounced, push }
+  return { values, signature, replace, push }
 }

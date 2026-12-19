@@ -230,7 +230,6 @@ const bulk = ref<{ expanded: boolean; turn: number }>({ expanded: false, turn: 0
 const setAll = (expanded: boolean) => {
   bulk.value = { expanded, turn: bulk.value.turn + 1 }
 }
-// At most two department pages are read at once, however many departments are expanded.
 const groups = computed(() => facets.value.departments.filter((f) => f.count > 0))
 watch(slug, () => {
   quick.value = undefined
