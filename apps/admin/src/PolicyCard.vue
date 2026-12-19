@@ -43,7 +43,8 @@ watch(
   ([p, currentSchool]) => {
     const prev = synced.value
     const schoolChanged = currentSchool !== lastSchool
-    const dirty = prev !== undefined && JSON.stringify(draft.value) !== JSON.stringify(snapshot(prev))
+    const dirty =
+      prev !== undefined && JSON.stringify(draft.value) !== JSON.stringify(snapshot(prev))
     if (schoolChanged || !dirty || p.revision !== prev?.revision) {
       draft.value = snapshot(p)
     }
@@ -81,41 +82,43 @@ function change(value: Selection | boolean) {
 }
 </script>
 <template>
-  <Card :data-testid="policy.key" :title="t(policy.title)">
-    <p>{{ t(policy.description) }}</p>
+  <Card class="policy-card" :data-testid="policy.key" :title="t(policy.title)">
+    <p class="policy-description">{{ t(policy.description) }}</p>
     <div class="row">
       <Tag>{{ school || t('scope.global') }}</Tag>
       <small>{{ t('policies.revision') }} {{ policy.revision }}</small>
     </div>
     <form class="stack" @submit.prevent="update.mutate()" @input="clearFeedback">
-      <Switch
-        v-if="policy.kind === 'bool'"
-        :checked="!!draft"
-        :disabled="!writable || update.isPending.value"
-        :aria-label="t(policy.title)"
-        :checked-children="t('policies.enabled')"
-        :un-checked-children="t('policies.disabled')"
-        @update:checked="change(!!$event)"
-      />
-      <Select
-        v-else-if="policy.kind === 'list' || policy.kind === 'enum'"
-        :value="draft as Selection"
-        :mode="policy.kind === 'list' ? 'multiple' : undefined"
-        :aria-label="t(policy.title)"
-        :disabled="!writable || update.isPending.value"
-        :options="policy.choices?.map((value) => ({ value, label: label(value) }))"
-        @change="change($event as Selection)"
-      />
-      <Input
-        v-else
-        v-model:value="draft as string"
-        :type="policy.kind === 'int' ? 'number' : 'text'"
-        :min="policy.min"
-        :max="policy.max"
-        :disabled="!writable || update.isPending.value"
-        :aria-label="t(policy.title)"
-        required
-      />
+      <div class="policy-control">
+        <Switch
+          v-if="policy.kind === 'bool'"
+          :checked="!!draft"
+          :disabled="!writable || update.isPending.value"
+          :aria-label="t(policy.title)"
+          :checked-children="t('policies.enabled')"
+          :un-checked-children="t('policies.disabled')"
+          @update:checked="change(!!$event)"
+        />
+        <Select
+          v-else-if="policy.kind === 'list' || policy.kind === 'enum'"
+          :value="draft as Selection"
+          :mode="policy.kind === 'list' ? 'multiple' : undefined"
+          :aria-label="t(policy.title)"
+          :disabled="!writable || update.isPending.value"
+          :options="policy.choices?.map((value) => ({ value, label: label(value) }))"
+          @change="change($event as Selection)"
+        />
+        <Input
+          v-else
+          v-model:value="draft as string"
+          :type="policy.kind === 'int' ? 'number' : 'text'"
+          :min="policy.min"
+          :max="policy.max"
+          :disabled="!writable || update.isPending.value"
+          :aria-label="t(policy.title)"
+          required
+        />
+      </div>
       <template v-if="writable">
         <ReasonInput v-model="reason" />
         <Alert v-if="update.error.value" type="error" :message="t(errorKey(update.error.value))" />

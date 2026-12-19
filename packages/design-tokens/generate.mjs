@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 const file = (path) => new URL(path, import.meta.url)
-const { shared, light, dark } = JSON.parse(readFileSync(file('tokens.json'), 'utf8'))
+const { shared, light, dark, $extensions } = JSON.parse(readFileSync(file('tokens.json'), 'utf8'))
 
 const dimension = ({ value, unit }) => value + unit
 const color = ({ components, alpha = 1 }) =>
@@ -9,6 +9,7 @@ const formats = {
   color,
   dimension,
   number: String,
+  cubicBezier: (values) => 'cubic-bezier(' + values.join(', ') + ')',
   fontFamily: (names) => names.map((s) => (s.includes(' ') ? JSON.stringify(s) : s)).join(', '),
   shadow: (layers) =>
     layers
@@ -26,6 +27,13 @@ function variables(group) {
     .map(([name, { $type, $value }]) => '  --' + name + ': ' + formats[$type]($value) + ';')
     .join('\n')
 }
+if (Object.keys(light).sort().join() !== Object.keys(dark).sort().join()) {
+  throw new Error('Light and dark tokens must have the same keys')
+}
+const css = {
+  ...$extensions['org.stuhelper.css'],
+  'glass-filter': `saturate(${shared['glass-saturation'].$value * 100}%) blur(${dimension(shared['glass-blur'].$value)})`,
+}
 const header = '/* Generated from tokens.json. */\n'
 for (const [filename, root] of [
   ['tokens.gen.css', ':root'],
@@ -39,7 +47,11 @@ for (const [filename, root] of [
     root +
     ' {\n' +
     variables(shared) +
-    '\n  --glass-filter: saturate(var(--glass-saturation)) blur(var(--glass-blur));\n}\n'
+    '\n' +
+    Object.entries(css)
+      .map(([key, value]) => `  --${key}: ${value};`)
+      .join('\n') +
+    '\n}\n'
   const system = '@media (prefers-color-scheme: dark) {\n' + block(root, 'dark', dark) + '}\n'
   writeFileSync(
     file('src/' + filename),

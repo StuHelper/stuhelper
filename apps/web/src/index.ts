@@ -6,6 +6,9 @@ import Profile from './Profile.vue'
 import PublicProfile from './PublicProfile.vue'
 import '@stuhelper/design-tokens/tokens.css'
 import './style.css'
+import './shell.css'
+import './landing.css'
+import './account.css'
 
 export function createWebApp(options: AppOptions = {}) {
   return createShell(

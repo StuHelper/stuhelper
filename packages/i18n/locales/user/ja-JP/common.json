@@ -9,5 +9,6 @@
   "capability.auth.local": "ローカルパスワードでログイン",
   "capability.auth.oidc": "シングルサインオン",
   "common.theme": "テーマを切り替える",
-  "common.intro": "ようこそ、"
+  "common.intro": "ようこそ、",
+  "common.adminService": "管理画面で有効"
 }

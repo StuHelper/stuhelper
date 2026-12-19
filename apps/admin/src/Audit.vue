@@ -1,20 +1,16 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Alert, Button, Card } from 'ant-design-vue'
 import { errorKey, useScopedQuery } from '@stuhelper/vue-core'
-import { type Scope, useFilter } from './scope'
+import { useFilter } from './scope'
 import ScopeFilter from './ScopeFilter.vue'
 import ScopeTags from './ScopeTags.vue'
 const { t, locale } = useI18n()
 const filter = useFilter()
 const cursor = ref('')
 const history = ref<string[]>([])
-function onFilter(next: Scope) {
-  filter.value = next
-  cursor.value = ''
-  history.value = []
-}
+watch(filter, firstPage, { flush: 'sync' })
 function firstPage() {
   cursor.value = ''
   history.value = []
@@ -35,7 +31,7 @@ const { data, error } = useScopedQuery(
 )
 </script>
 <template>
-  <ScopeFilter :model-value="filter" @update:model-value="onFilter" />
+  <ScopeFilter v-model="filter" />
   <Alert v-if="error" type="error" :message="t(errorKey(error))" />
   <p v-if="data && !data.items?.length">{{ t('audit.empty') }}</p>
   <article v-for="item in data?.items" :key="item.id">

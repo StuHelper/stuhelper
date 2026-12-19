@@ -19,5 +19,8 @@
   "profile.grace": "提交后进入冷静期，生效前可撤销申请。",
   "profile.effective": "注销将于 {time} 生效，此前可撤销。",
   "profile.request": "申请注销",
-  "profile.cancel": "撤销注销"
+  "profile.cancel": "撤销注销",
+  "profile.details": "个人资料",
+  "profile.description": "管理用户名、头像和个人简介。",
+  "profile.visibilityHint": "选择在公开主页上展示的信息。"
 }

@@ -19,5 +19,8 @@
   "profile.grace": "申請後の猶予期間内は取り消すことができます。",
   "profile.effective": "{time} に削除されます。それまでは申請を取り消せます。",
   "profile.request": "削除を申請",
-  "profile.cancel": "削除を取り消す"
+  "profile.cancel": "削除を取り消す",
+  "profile.details": "プロフィール情報",
+  "profile.description": "ユーザー名、アバター、自己紹介を編集できます。",
+  "profile.visibilityHint": "公開プロフィールに表示する情報を選択してください。"
 }

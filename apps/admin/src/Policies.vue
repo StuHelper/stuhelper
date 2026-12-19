@@ -11,7 +11,7 @@ const { data, refetch, error } = useScopedQuery(
 </script>
 <template>
   <Alert v-if="error" type="error" :message="t(errorKey(error))" />
-  <div class="cards">
+  <div class="policies">
     <PolicyCard v-for="p of data" :key="p.key" :policy="p" :reload="refetch" />
   </div>
 </template>

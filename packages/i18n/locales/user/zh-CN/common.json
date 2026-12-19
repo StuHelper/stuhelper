@@ -9,5 +9,6 @@
   "capability.auth.local": "本地密码登录",
   "capability.auth.oidc": "统一身份登录",
   "common.theme": "切换深浅色",
-  "common.intro": "欢迎使用"
+  "common.intro": "欢迎使用",
+  "common.adminService": "管理后台已启用"
 }

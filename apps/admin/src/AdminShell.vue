@@ -1,12 +1,22 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { useRoute, useRouter, type LocationQuery } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { Alert, Button } from 'ant-design-vue'
-import { PanelLeftClose, PanelLeftOpen, X, School } from 'lucide-vue-next'
+import {
+  Alert,
+  Button,
+  Drawer,
+  Layout,
+  LayoutContent,
+  LayoutHeader,
+  LayoutSider,
+} from 'ant-design-vue'
+import { PanelLeftClose, PanelLeftOpen, X, Menu as MenuIcon } from 'lucide-vue-next'
 import type { ClientRoute, RouteMeta } from '@stuhelper/client-core'
 import { useRuntime, useSchoolScope } from '@stuhelper/vue-core'
-import logo from '../../../assets/logo/mark.svg'
+import SchoolSwitcher from './SchoolSwitcher.vue'
+import AdminMenu from './AdminMenu.vue'
+import { filterFields } from './scope'
 
 const props = defineProps<{ menus: ClientRoute[]; current?: RouteMeta; ready: boolean }>()
 const { t } = useI18n()
@@ -14,12 +24,21 @@ const { principal } = useRuntime()
 const route = useRoute()
 const router = useRouter()
 const school = useSchoolScope()
-const input = ref('')
 const collapsed = ref(false)
-const tabs = ref<string[]>([])
-const schools = computed(() => [
-  ...new Set(principal.value?.grants.map((g) => g.school).filter((s) => s !== '*')),
-])
+const drawer = ref(false)
+const media = window.matchMedia('(max-width: 767px)')
+const mobile = ref(media.matches)
+function syncLayout() {
+  mobile.value = media.matches
+  drawer.value = false
+}
+media.addEventListener('change', syncLayout)
+onBeforeUnmount(() => media.removeEventListener('change', syncLayout))
+function toggleSidebar() {
+  if (mobile.value) drawer.value = !drawer.value
+  else collapsed.value = !collapsed.value
+}
+
 const defaultSchool = computed(() => {
   if (school.value || !principal.value || principal.value.is_super_admin) return ''
   const grants = principal.value.grants.filter((g) => g.permission === route.meta.permission)
@@ -32,16 +51,14 @@ watch(
   },
   { immediate: true },
 )
-watch(
-  school,
-  (value) => {
-    input.value = value
-  },
-  { immediate: true },
-)
-const target = (path: string) => ({ path, query: { school: school.value || undefined } })
+// Keep only applied filter dimensions for each open tab. The school is shared.
+const tabs = ref(new Map<string, LocationQuery>())
+const target = (path: string) => ({
+  path,
+  query: { school: school.value || undefined, ...tabs.value.get(path) },
+})
 const visited = computed(() =>
-  tabs.value.flatMap((path) => props.menus.filter((item) => item.path === path)),
+  [...tabs.value.keys()].flatMap((path) => props.menus.filter((item) => item.path === path)),
 )
 watch(
   [
@@ -60,10 +77,20 @@ watch(
   { immediate: true },
 )
 watch(
-  [() => route.path, () => props.current, principal],
-  ([path, current, user]) => {
-    if (!user) tabs.value = []
-    else if (current?.menu && !tabs.value.includes(path)) tabs.value.push(path)
+  [() => route.fullPath, () => props.current, principal],
+  ([, current, user]) => {
+    drawer.value = false
+    if (!user) {
+      tabs.value.clear()
+      return
+    }
+    if (!current?.menu) return
+    const query: LocationQuery = {}
+    for (const key of filterFields) {
+      const value = route.query[key]
+      if (typeof value === 'string') query[key] = value
+    }
+    tabs.value.set(route.path, query)
   },
   { immediate: true },
 )
@@ -71,48 +98,52 @@ function close(path: string) {
   const paths = visited.value.map((item) => item.path)
   const index = paths.indexOf(path)
   if (route.path === path) void router.push(target(paths[index + 1] ?? paths[index - 1]))
-  tabs.value = tabs.value.filter((item) => item !== path)
+  tabs.value.delete(path)
 }
 </script>
 <template>
-  <header class="top">
-    <Button
-      v-if="principal"
-      type="text"
-      :aria-label="t('shell.sidebar')"
-      :aria-expanded="!collapsed"
-      @click="collapsed = !collapsed"
+  <Layout v-if="principal" class="workspace">
+    <LayoutSider
+      v-if="!mobile"
+      class="sidebar"
+      collapsible
+      :trigger="null"
+      :collapsed="collapsed"
+      :width="240"
+      :collapsed-width="64"
     >
-      <PanelLeftOpen v-if="collapsed" :size="20" />
-      <PanelLeftClose v-else :size="20" />
-    </Button>
-    <strong>
-      <img :src="logo" width="34" alt="" />
-      StuHelper · {{ t('common.admin') }}
-    </strong>
-    <form v-if="principal" class="row school" @submit.prevent="school = input === '*' ? '' : input">
-      <School :size="18" />
-      <input
-        v-model.trim="input"
-        list="schools"
-        maxlength="100"
-        name="school"
-        :aria-label="t('scope.school')"
-        :placeholder="t('scope.global')"
-      />
-      <datalist id="schools"><option v-for="id of schools" :key="id" :value="id" /></datalist>
-      <Button html-type="submit">{{ t('shell.switch') }}</Button>
-    </form>
-    <slot name="tools" />
-  </header>
-  <div v-if="principal" class="workspace">
-    <nav v-if="!collapsed">
-      <RouterLink v-for="item in menus" :key="item.path" :to="target(item.path)">
-        {{ t(item.meta.title) }}
-      </RouterLink>
-    </nav>
-    <main>
-      <div class="tabs" data-testid="tabs">
+      <AdminMenu :items="menus" :target="target" :collapsed="collapsed" />
+    </LayoutSider>
+    <Drawer
+      v-else
+      v-model:open="drawer"
+      placement="left"
+      :width="260"
+      :closable="false"
+      :body-style="{ padding: 0 }"
+      destroy-on-close
+    >
+      <div class="sidebar">
+        <AdminMenu :items="menus" :target="target" mobile @close="drawer = false" />
+      </div>
+    </Drawer>
+    <Layout class="workspace-main" :inert="drawer">
+      <LayoutHeader class="top">
+        <Button
+          type="text"
+          size="small"
+          :aria-label="t('shell.sidebar')"
+          :aria-expanded="mobile ? drawer : !collapsed"
+          @click="toggleSidebar"
+        >
+          <MenuIcon v-if="mobile" :size="16" />
+          <PanelLeftOpen v-else-if="collapsed" :size="16" />
+          <PanelLeftClose v-else :size="16" />
+        </Button>
+        <SchoolSwitcher />
+        <div class="tools"><slot name="tools" /></div>
+      </LayoutHeader>
+      <div v-if="visited.length" class="tabs" data-testid="tabs">
         <div v-for="item of visited" :key="item.path" :class="{ active: route.path === item.path }">
           <RouterLink :to="target(item.path)">{{ t(item.meta.title) }}</RouterLink>
           <button
@@ -124,12 +155,15 @@ function close(path: string) {
           </button>
         </div>
       </div>
-      <section class="page">
+      <LayoutContent class="page">
         <h1 v-if="current">{{ t(current.title) }}</h1>
         <Alert v-if="ready && !current" type="error" show-icon :message="t('error.forbidden')" />
         <RouterView v-else-if="current && !defaultSchool" />
-      </section>
-    </main>
-  </div>
-  <slot v-else />
+      </LayoutContent>
+    </Layout>
+  </Layout>
+  <main v-else class="login-page">
+    <div class="tools"><slot name="tools" /></div>
+    <slot />
+  </main>
 </template>

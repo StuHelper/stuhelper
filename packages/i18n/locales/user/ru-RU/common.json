@@ -9,5 +9,6 @@
   "capability.auth.local": "Вход по локальному паролю",
   "capability.auth.oidc": "Единый вход",
   "common.theme": "Сменить тему",
-  "common.intro": "Добро пожаловать в"
+  "common.intro": "Добро пожаловать в",
+  "common.adminService": "Включено в панели управления"
 }

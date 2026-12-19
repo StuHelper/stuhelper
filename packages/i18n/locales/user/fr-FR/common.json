@@ -9,5 +9,6 @@
   "capability.auth.local": "Connexion par mot de passe local",
   "capability.auth.oidc": "Authentification unique",
   "common.theme": "Changer de thème",
-  "common.intro": "Bienvenue sur"
+  "common.intro": "Bienvenue sur",
+  "common.adminService": "Activé dans l’administration"
 }

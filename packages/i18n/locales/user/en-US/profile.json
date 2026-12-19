@@ -19,5 +19,8 @@
   "profile.grace": "You can withdraw your request during the waiting period.",
   "profile.effective": "Closure takes effect on {time}. You can withdraw your request until then.",
   "profile.request": "Request closure",
-  "profile.cancel": "Cancel closure"
+  "profile.cancel": "Cancel closure",
+  "profile.details": "Profile details",
+  "profile.description": "Manage your username, avatar and bio.",
+  "profile.visibilityHint": "Choose what appears on your public profile."
 }

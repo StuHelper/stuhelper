@@ -19,5 +19,8 @@
   "profile.grace": "Vous pouvez retirer votre demande pendant le délai de réflexion.",
   "profile.effective": "La fermeture prendra effet le {time}. Vous pouvez l’annuler avant cette date.",
   "profile.request": "Demander la fermeture",
-  "profile.cancel": "Annuler la fermeture"
+  "profile.cancel": "Annuler la fermeture",
+  "profile.details": "Informations du profil",
+  "profile.description": "Gérez votre identifiant, votre avatar et votre biographie.",
+  "profile.visibilityHint": "Choisissez les informations visibles sur votre profil public."
 }

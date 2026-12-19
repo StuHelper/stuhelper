@@ -1,65 +1,119 @@
 <script setup lang="ts">
-import { watchEffect } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Alert, Button, ConfigProvider, theme as antTheme } from 'ant-design-vue'
+import {
+  Alert,
+  Button,
+  Card,
+  ConfigProvider,
+  Dropdown,
+  Input,
+  Menu,
+  MenuItem,
+  theme as antTheme,
+} from 'ant-design-vue'
 import zh from 'ant-design-vue/es/locale/zh_CN'
 import en from 'ant-design-vue/es/locale/en_US'
-import { LogOut, Moon, Sun } from 'lucide-vue-next'
+import { ChevronDown, Languages, LogOut, Moon, Sun } from 'lucide-vue-next'
+import { languageName } from '@stuhelper/i18n'
 import {
   useSession,
   useNavigation,
   useTheme,
-  LanguagePicker,
+  useRuntime,
   AccountForm,
   oidcLoginUrl,
 } from '@stuhelper/vue-core'
 import logo from '../../../assets/logo/mark.svg'
 import AdminShell from './AdminShell.vue'
-const { t, locale } = useI18n()
-const route = useRoute()
+
+const { t } = useI18n()
+const { locale, locales } = useRuntime()
 const { principal, login, logout, logoutUnconfirmed, loading } = useSession()
 const { menus, current, localAuth, oidc, ready } = useNavigation()
 const { theme, toggle } = useTheme()
-function currentReturnTo() {
-  const base = import.meta.env.BASE_URL.endsWith('/')
-    ? import.meta.env.BASE_URL
-    : import.meta.env.BASE_URL + '/'
-  const url = new URL(route.fullPath.replace(/^\//, ''), location.origin + base)
-  return url.pathname + url.search
-}
+const tokenTheme = computed(() => {
+  const dark = theme.value === 'dark'
+  return {
+    algorithm: dark ? antTheme.darkAlgorithm : antTheme.defaultAlgorithm,
+    components: dark ? undefined : { Tag: { 'orange-7': '#9b4700' } },
+    token: {
+      colorPrimary: dark ? '#2f8cff' : '#0071e3',
+      ...(dark && {
+        colorBgContainer: '#1c1c1e',
+        colorBgElevated: '#242426',
+        colorLink: '#7db7ff',
+        colorLinkHover: '#a6ceff',
+        colorLinkActive: '#609fea',
+      }),
+      borderRadius: 8,
+      controlHeight: 32,
+      fontSize: 14,
+      motionDurationMid: '0.25s',
+      motionEaseOut: 'cubic-bezier(.22, 1, .36, 1)',
+      wireframe: false,
+    },
+  }
+})
 watchEffect(() => {
+  document.documentElement.classList.toggle('dark', theme.value === 'dark')
   document.title = 'StuHelper · ' + t(current.value?.title ?? 'common.admin')
 })
 </script>
 <template>
   <ConfigProvider
     :locale="locale === 'zh-CN' ? zh : en"
-    :theme="{
-      algorithm: theme === 'dark' ? antTheme.darkAlgorithm : antTheme.defaultAlgorithm,
-      token: { borderRadius: 10 },
-    }"
+    :theme="tokenTheme"
+    :auto-insert-space-in-button="false"
   >
     <AdminShell :menus="menus" :current="current" :ready="ready">
       <template #tools>
         <Button
           type="text"
+          size="small"
           data-testid="theme"
           :aria-label="t('common.theme')"
           :aria-pressed="theme === 'dark'"
           @click="toggle"
         >
-          <Sun v-if="theme === 'dark'" :size="18" />
-          <Moon v-else :size="18" />
+          <Sun v-if="theme === 'dark'" :size="16" />
+          <Moon v-else :size="16" />
         </Button>
-        <LanguagePicker />
-        <Button v-if="principal" @click="logout.mutate()">
-          <LogOut :size="16" />
-          {{ t('auth.logout') }}
-        </Button>
+        <Dropdown :trigger="['click']" placement="bottomRight">
+          <Button
+            type="text"
+            size="small"
+            data-testid="language"
+            :aria-label="t('common.language')"
+          >
+            <Languages :size="16" />
+          </Button>
+          <template #overlay>
+            <Menu :selected-keys="[locale]">
+              <MenuItem v-for="lang in locales" :key="lang" @click="locale = lang">
+                <span :lang="lang">{{ languageName(lang) }}</span>
+              </MenuItem>
+            </Menu>
+          </template>
+        </Dropdown>
+        <Dropdown v-if="principal" :trigger="['click']" placement="bottomRight">
+          <Button type="text" size="small" data-testid="account" class="account">
+            <bdi>{{ principal.display_name }}</bdi><ChevronDown :size="14" />
+          </Button>
+          <template #overlay>
+            <Menu>
+              <MenuItem key="logout" @click="logout.mutate()">
+                <template #icon><LogOut :size="16" /></template>
+                {{ t('auth.logout') }}
+              </MenuItem>
+            </Menu>
+          </template>
+        </Dropdown>
       </template>
-      <article v-if="!loading" class="signin">
-        <img width="52" :src="logo" alt="" />
+      <Card v-if="!loading" class="signin">
+        <div class="identity">
+          <img width="52" :src="logo" alt="" />StuHelper · {{ t('common.admin') }}
+        </div>
         <h1>{{ t('auth.login') }}</h1>
         <Alert
           v-if="logoutUnconfirmed"
@@ -68,21 +122,28 @@ watchEffect(() => {
           :message="t('auth.logoutUnconfirmed')"
         >
           <template #action>
-            <Button :disabled="logout.isPending.value" @click="logout.mutate()">
+            <Button size="small" :disabled="logout.isPending.value" @click="logout.mutate()">
               {{ t('auth.retryLogout') }}
             </Button>
           </template>
         </Alert>
-        <Button v-if="oidc" size="large" :href="oidcLoginUrl(currentReturnTo())">
-          {{ t('capability.auth.oidc') }}
-        </Button>
+        <Button v-if="oidc" size="large" :href="oidcLoginUrl()">{{
+          t('capability.auth.oidc')
+        }}</Button>
         <AccountForm
           v-if="localAuth"
+          :input-component="Input"
           :busy="login.isPending.value"
           :error="login.error.value"
           @login="login.mutate($event)"
-        />
-      </article>
+        >
+          <template #submit>
+            <Button html-type="submit" type="primary" size="large" :loading="login.isPending.value">
+              {{ t('auth.login') }}
+            </Button>
+          </template>
+        </AccountForm>
+      </Card>
     </AdminShell>
   </ConfigProvider>
 </template>

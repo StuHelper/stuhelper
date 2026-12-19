@@ -13,13 +13,23 @@ test('Web • all languages, RTL layout, strong validators and real 304', async 
   await page.setViewportSize({ width: 375, height: 810 })
   await page.goto(web)
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN')
+  await expect(page.locator('.nav-bar')).toHaveCSS('height', '52px')
+  await expect(page.locator('.tabbar')).toBeVisible()
+  for (const surface of ['.nav-bar', '.tabbar']) {
+    await expect(page.locator(surface)).toHaveCSS('backdrop-filter', 'saturate(1.9) blur(28px)')
+  }
+  await expect(page.locator('.lp-tile').first()).toHaveCSS('backdrop-filter', 'none')
+  await expect(page.locator('.lp-name')).toBeVisible()
+  await expect(page.getByTestId('theme')).toHaveCSS('width', '36px')
+  await expect(page.getByTestId('language')).toHaveCSS('width', '36px')
+  await expect(page.locator('.login')).toHaveCount(0)
   const picker = page.getByTestId('language')
   await expect(picker.locator('option')).toHaveCount(8)
   for (const lang of ['zh-CN', 'en-US', 'fr-FR', 'ru-RU', 'ja-JP', 'ko-KR', 'es-ES', 'ar-EG']) {
     await picker.selectOption(lang)
     await expect(page.locator('html')).toHaveAttribute('lang', lang)
     await expect(page.locator('html')).toHaveAttribute('dir', lang === 'ar-EG' ? 'rtl' : 'ltr')
-    await expect(page.locator('li')).toHaveCount(5)
+    await expect(page.locator('.lp-tile')).toHaveCount(5)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   }
   await page.getByTestId('theme').click()
@@ -33,7 +43,7 @@ test('Web • all languages, RTL layout, strong validators and real 304', async 
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await page.getByTestId('theme').click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
-  const home = page.getByRole('navigation').getByRole('link')
+  const home = page.locator('.tabbar a[href="/"]')
   await expect(home).toHaveAttribute('href', '/')
   await expect(page).toHaveTitle('StuHelper · ' + (await home.innerText()))
   const url = web + '/api/v1/system/capabilities'
@@ -45,22 +55,33 @@ test('Web • all languages, RTL layout, strong validators and real 304', async 
 })
 test('Web • HttpOnly, no-store, session L1 and revocation', async ({ page, request }) => {
   await page.goto(web)
+  await page.getByTestId('sign-in').click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await expect(page.locator('.sheet')).toHaveCSS('backdrop-filter', 'saturate(1.9) blur(28px)')
+  await expect(page.locator('.login button[type=submit]')).toHaveCSS(
+    'background-color',
+    'rgb(36, 72, 216)',
+  )
   await page.locator('[name=username]').fill('member')
   await page.locator('[name=password]').fill('invalid')
   await page.locator('button[type=submit]').click()
   await expect(page.getByRole('alert')).toBeVisible()
-  await expect(page.locator('li')).toHaveCount(5)
+  await expect(page.locator('.lp-tile')).toHaveCount(5)
   await login(page, 'member')
-  await expect(page.getByText(/Demo member/)).toBeVisible()
+  await page.getByTestId('account').click()
+  await expect(page.getByRole('menu')).toContainText('Demo member')
+  await expect(page.getByRole('menu')).toContainText('@member')
+  await expect(page.getByRole('menu')).toHaveCSS('backdrop-filter', 'saturate(1.9) blur(28px)')
+  await expect(page.getByRole('menuitem', { name: '公开主页' })).toHaveAttribute('href', '/@member')
   const cookies = await page.context().cookies()
   const token = cookies.find((c) => c.name === 'stuhelper_session')
   expect(token.httpOnly).toBe(true)
   expect(cookies.find((c) => c.name === 'stuhelper_csrf').httpOnly).toBe(false)
   expect(await page.evaluate(() => window.sessionCached())).toBe(true)
   const logout = page.waitForResponse((r) => r.url().endsWith('/logout'))
-  await page.getByRole('button', { name: '退出登录' }).click()
+  await page.getByRole('menuitem', { name: '退出登录' }).click()
   expect((await logout).status()).toBe(204)
-  await expect(page.locator('[name=username]')).toBeVisible()
+  await expect(page.getByTestId('sign-in')).toBeVisible()
   expect(await page.evaluate(() => window.sessionCached())).toBe(false)
   const replay = await request.get(web + session, {
     headers: { Cookie: 'stuhelper_session=' + token.value },
@@ -68,13 +89,15 @@ test('Web • HttpOnly, no-store, session L1 and revocation', async ({ page, req
   expect(replay.status()).toBe(401)
 
   // Offline logout clears local sensitive state immediately, shows retry banner, and confirms on reconnect.
+  await page.getByTestId('sign-in').click()
   await login(page, 'member')
-  await expect(page.getByText(/Demo member/)).toBeVisible()
+  await page.getByTestId('account').click()
+  await expect(page.getByRole('menu')).toContainText('Demo member')
   const offlineToken = (await page.context().cookies()).find((c) => c.name === 'stuhelper_session')
   try {
     await page.context().setOffline(true)
-    await page.getByRole('button', { name: '退出登录' }).click()
-    await expect(page.locator('[name=username]')).toBeVisible()
+    await page.getByRole('menuitem', { name: '退出登录' }).click()
+    await expect(page.getByTestId('sign-in')).toBeVisible()
     await expect(page.getByText(/Demo member/)).toHaveCount(0)
     expect(await page.evaluate(() => window.sessionCached())).toBe(false)
     await expect(page.getByRole('alert')).toBeVisible()
@@ -126,6 +149,11 @@ test('Web • OIDC code flow, consent, private and public profile, closure', asy
   await expect(page).toHaveURL(web + '/profile')
   await expect(page.getByText(/2026-01/)).toBeVisible()
   expect(profileRequests).toEqual([])
+  const checkbox = page.getByRole('checkbox')
+  await expect(checkbox).not.toBeChecked()
+  await expect(button(page, 'Agree and continue')).toBeDisabled()
+  await checkbox.check()
+  expect(profileRequests).toEqual([])
   const consent = response(page, 'POST', 'auth/consents')
   const sessionAfterConsent = response(page, 'GET', 'auth/session')
   await button(page, 'Agree and continue').click()
@@ -149,6 +177,10 @@ test('Web • OIDC code flow, consent, private and public profile, closure', asy
   await field(page, 'preferred_locale').selectOption('fr-FR')
   await button(page, 'Save profile').click()
   await expect(page.getByRole('status')).toHaveText('Profile saved')
+  await expect(page.locator('.me .card').first()).toHaveCSS('border-radius', '26px')
+  await expect(page.getByTestId('show_avatar')).toHaveCSS('width', '46px')
+  await expect(page.getByTestId('show_avatar')).toHaveCSS('height', '26px')
+  await field(page, 'bio').fill('Draft during visibility change')
   const privacy = response(page, 'PATCH', 'profile/me')
   await page.getByTestId('show_avatar').click()
   expect(await (await privacy).json()).toMatchObject({
@@ -157,6 +189,9 @@ test('Web • OIDC code flow, consent, private and public profile, closure', asy
   })
   await expect(page.getByTestId('show_avatar')).toHaveAttribute('aria-checked', 'false')
   await expect(page.getByTestId('show_avatar')).toHaveAttribute('data-state', 'unchecked')
+  await expect(field(page, 'bio')).toHaveValue('Draft during visibility change')
+  await expect(page.locator('#privacy [role=status]')).toHaveText('Profile saved')
+  await field(page, 'bio').fill('Field notes')
   await page.getByRole('link', { name: /@alice_stu/ }).click()
   await expect(page).toHaveURL(web + '/@alice_stu')
   await expect(page.locator('article')).toContainText('Field notes')
@@ -178,13 +213,21 @@ test('Web • OIDC code flow, consent, private and public profile, closure', asy
       await expect(anonymous.locator('article')).toContainText(text)
     await expect(anonymous.locator('article img')).toHaveCount(0)
     expect(await anonymous.content()).not.toMatch(uuid)
+    await languages(anonymous).selectOption('ar-EG')
+    await expect(anonymous.locator('article h1')).toHaveText('Alice A.')
+    await expect(anonymous.locator('.avatar')).toHaveCSS('width', '56px')
+    const edges = await anonymous
+      .locator('.group-body bdi')
+      .evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().right)))
+    expect(edges).toHaveLength(3)
+    expect(new Set(edges).size).toBe(1)
     await noOverflow(anonymous)
     await anonymous.goto(web + '/@unknown_stu')
     await expect(anonymous.getByRole('alert')).toContainText('404')
   } finally {
     await anonymous.close()
   }
-  await page.getByRole('navigation').getByText('My profile').click()
+  await page.locator('.nav-links').getByText('My profile').click()
   const closing = response(page, 'POST', 'profile/closure')
   await button(page, 'Request closure').click()
   const { closure_effective_at } = await (await closing).json()
@@ -218,16 +261,24 @@ test('Web • OIDC code flow, consent, private and public profile, closure', asy
   await expect(page.getByRole('alert')).toContainText('must wait')
 })
 
+async function adminLanguage(page, lang) {
+  await languages(page).click()
+  const options = page.locator('.ant-dropdown:visible [role=menuitem]')
+  await expect(options).toHaveCount(2)
+  await options.filter({ has: page.locator('[lang="' + lang + '"]') }).click()
+  await expect(page.locator('html')).toHaveAttribute('lang', lang)
+}
 async function switchSchool(page, school) {
-  await field(page, 'school').fill(school)
-  await button(page, 'Switch school').click()
+  const input = page.getByTestId('school').getByRole('combobox')
+  await input.fill(school)
+  await input.press('Enter')
   await expect(page).toHaveURL(new RegExp('school=' + school + '$'))
 }
 async function choose(page, container, label) {
   await container.locator('.ant-select-selector').click()
   await page.locator('.ant-select-item-option-content').filter({ hasText: label }).click()
 }
-async function filterBy(page, campus, module, group) {
+async function filterBy(page, { campus, module, group }) {
   await field(page, 'campus').fill(campus)
   await field(page, 'module').fill(module)
   await field(page, 'group_id').fill(group)
@@ -274,27 +325,31 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
     '/api/v1/auth/oidc/login?return_to=%2Froles%3Fschool%3Deast',
   )
   await page.goto(admin)
-  await expect(languages(page).locator('option')).toHaveCount(2)
   for (const [lang, label] of [
     ['en-US', 'Sign in'],
     ['zh-CN', '登录'],
     ['en-US', 'Sign in'],
   ]) {
-    await languages(page).selectOption(lang)
+    await adminLanguage(page, lang)
     await expect(page.locator('h1')).toHaveText(label)
   }
   await login(page, 'admin')
   const nav = page.getByRole('navigation')
   const tabs = page.getByTestId('tabs')
   await expect(nav.getByRole('link')).toHaveCount(4)
+  await expect(page.locator('.ant-layout-sider')).toHaveCSS('width', '240px')
+  await expect(page.locator('.ant-layout-header')).toHaveCSS('height', '56px')
+  await expect(page.locator('.ant-layout-header')).toHaveCSS('backdrop-filter', 'blur(12px)')
   await button(page, 'Toggle sidebar').click()
-  await expect(nav).toHaveCount(0)
+  await expect(page.locator('.ant-layout-sider')).toHaveCSS('width', '64px')
   await button(page, 'Toggle sidebar').click()
-  await languages(page).selectOption('zh-CN')
+  await adminLanguage(page, 'zh-CN')
   await expect(nav.getByText('角色管理')).toBeVisible()
-  await languages(page).selectOption('en-US')
+  await expect(page.locator('.policy-card button[type=submit]').first()).toHaveText('保存')
+  await adminLanguage(page, 'en-US')
   await page.getByTestId('theme').click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await expect(page.locator('html')).toHaveClass(/dark/)
   const cooldown = page.getByTestId('profile.username_change_cooldown_days')
   await expect(cooldown.locator('input[type=number]')).toHaveAttribute('min', '0')
   await expect(cooldown.locator('input[type=number]')).toHaveAttribute('max', '365')
@@ -332,6 +387,10 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
   await field(page, 'code').fill('review_reader')
   await button(page, 'Save').click()
   await expect(page.getByTestId('review_reader')).toBeVisible()
+  const schoolInput = page.getByTestId('school').getByRole('combobox', { name: 'School' })
+  await schoolInput.fill('west')
+  await schoolInput.blur()
+  await expect(schoolInput).toHaveValue('')
   await switchSchool(page, 'east')
   await nav.getByText('Role bindings').click()
   await expect(tabs.getByRole('link')).toHaveCount(3)
@@ -343,10 +402,15 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
   await expect(page).toHaveURL(admin + '/bindings?school=east')
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  await expect(field(page, 'school')).toHaveValue('east')
+  await expect(page.getByTestId('school').getByRole('combobox')).toHaveValue('east')
   await page.getByTestId('theme').click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
-  await filterBy(page, 'north', 'reviews', 'g1')
+  await filterBy(page, { campus: 'north', module: 'reviews', group: 'g1' })
+  const filterTops = await page
+    .locator('.scope-filter :is(.ant-tag, input, button)')
+    .evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().top)))
+  expect(filterTops).toHaveLength(5)
+  expect(new Set(filterTops).size).toBe(1)
   const narrow = await bind(page)
   expect(narrow).toMatchObject({
     username: 'member',
@@ -358,8 +422,26 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
   })
   const row = page.getByRole('row').filter({ hasText: 'review_lead' })
   await expect(row).toContainText('Demo member')
+  await expect(page).toHaveURL(
+    admin + '/bindings?school=east&campus=north&module=reviews&group_id=g1',
+  )
+  await nav.getByText('Audit Logs').click()
+  await filterBy(page, { campus: 'south', module: '*', group: '*' })
+  await tabs.getByText('Role bindings').click()
+  for (const [fieldName, value] of [
+    ['campus', 'north'],
+    ['module', 'reviews'],
+    ['group_id', 'g1'],
+  ]) {
+    await expect(field(page, fieldName)).toHaveValue(value)
+    await expect(page.locator('.ant-card .tags')).toContainText(value)
+    await expect(row).toContainText(value)
+  }
+  await page.reload()
+  await expect(field(page, 'group_id')).toHaveValue('g1')
+  await expect(row).toBeVisible()
   await revoke(page, row)
-  await filterBy(page, '*', '*', '*')
+  await filterBy(page, { campus: '*', module: '*', group: '*' })
   expect(await bind(page)).toMatchObject({
     school: 'east',
     campus: '*',
@@ -370,7 +452,7 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
   const member = await browser.newPage()
   try {
     await member.goto(admin)
-    await languages(member).selectOption('en-US')
+    await adminLanguage(member, 'en-US')
     const reads = []
     member.on('response', (r) => {
       if (r.url().endsWith('/admin/policies'))
@@ -417,7 +499,7 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
     // Pending filter edits block BindingForm submission until applied.
     await field(member, 'campus').fill('north')
     await expect(button(member, 'Add binding')).toBeDisabled()
-    await filterBy(member, 'north', 'reviews', 'g2')
+    await filterBy(member, { campus: 'north', module: 'reviews', group: 'g2' })
     expect(await bind(member, 'review_reader')).toMatchObject({
       school: 'east',
       campus: 'north',
@@ -437,7 +519,12 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
     await switchSchool(member, 'west')
     expect((await denied).status()).toBe(403)
     await expect(member.getByText('Access denied')).toBeVisible()
-    await switchSchool(member, 'east')
+    await member.getByTestId('school').getByRole('combobox').click()
+    await member
+      .locator('.ant-select-item-option-content')
+      .filter({ hasText: /^east$/ })
+      .click()
+    await expect(member).toHaveURL(admin + '/?school=east')
     await expect(card).toBeVisible()
     expect(reads.filter(([, school]) => school === 'west')).toEqual([[403, 'west']])
     await revoke(page, row)
@@ -456,7 +543,7 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
   }
   await nav.getByText('Audit Logs').click()
   await expect(page.getByRole('heading', { name: 'Audit Logs' })).toBeVisible()
-  await filterBy(page, 'north', 'reviews', 'g1')
+  await filterBy(page, { campus: 'north', module: 'reviews', group: 'g1' })
   await expect(page.locator('article')).toHaveCount(2)
   await expect(page.locator('article').first()).toContainText('binding.delete')
   await expect(page.locator('article').last()).toContainText('binding.create')
@@ -469,12 +556,12 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
   await button(page, 'Save').click()
   await expect(page.getByTestId('audit_only')).toBeVisible()
   await nav.getByText('Role bindings').click()
-  await filterBy(page, 'north', '*', '*')
+  await filterBy(page, { campus: 'north', module: '*', group: '*' })
   await bind(page, 'audit_only')
   const auditor = await browser.newPage()
   try {
     await auditor.goto(admin)
-    await languages(auditor).selectOption('en-US')
+    await adminLanguage(auditor, 'en-US')
     await login(auditor, 'member')
     await expect(auditor).toHaveURL(admin + '/audit?school=east')
     await expect(auditor.getByRole('heading', { name: 'Audit Logs' })).toBeVisible()
@@ -483,11 +570,11 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
         new URL(r.url()).pathname === '/api/v1/admin/audit-logs' &&
         new URL(r.url()).searchParams.get('campus') === 'south',
     )
-    await filterBy(auditor, 'south', '*', '*')
+    await filterBy(auditor, { campus: 'south', module: '*', group: '*' })
     expect((await deniedAudit).status()).toBe(403)
     await expect(auditor.getByText('Access denied')).toBeVisible()
     await expect(field(auditor, 'campus')).toBeVisible()
-    await filterBy(auditor, 'north', '*', '*')
+    await filterBy(auditor, { campus: 'north', module: '*', group: '*' })
     await expect(auditor.getByRole('alert')).toHaveCount(0)
   } finally {
     await auditor.close()
@@ -500,4 +587,19 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
   await button(page.getByTestId('review_reader'), 'Delete').click()
   await button(page.getByRole('dialog'), 'Delete').click()
   await expect(page.getByTestId('review_reader')).toHaveCount(0)
+  await page.getByTestId('school').hover()
+  await page.getByTestId('school').locator('.ant-select-clear').click()
+  await expect(page).toHaveURL(admin + '/roles')
+  await page.setViewportSize({ width: 375, height: 810 })
+  await button(page, 'Toggle sidebar').click()
+  await page.locator('.ant-drawer').getByText('Policy Center').click()
+  await expect(page.locator('.ant-drawer nav')).not.toBeVisible()
+  await expect(button(page, 'Toggle sidebar')).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.getByRole('heading', { name: 'Policy Center' })).toBeVisible()
+  await noOverflow(page)
+  await page.getByTestId('account').click()
+  const signedOut = response(page, 'POST', 'auth/logout')
+  await page.getByRole('menuitem', { name: 'Sign out' }).click()
+  expect((await signedOut).status()).toBe(204)
+  await expect(field(page, 'password')).toBeVisible()
 })

@@ -9,5 +9,6 @@
   "capability.auth.local": "로컬 비밀번호 로그인",
   "capability.auth.oidc": "통합 로그인",
   "common.theme": "테마 전환",
-  "common.intro": "환영합니다"
+  "common.intro": "환영합니다",
+  "common.adminService": "관리자 페이지에서 활성화됨"
 }

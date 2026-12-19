@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { GraduationCap } from 'lucide-vue-next'
+import ProfileAvatar from './ProfileAvatar.vue'
 import { errorKey, useScopedQuery } from '@stuhelper/vue-core'
 const { t } = useI18n()
 const route = useRoute()
@@ -15,22 +15,24 @@ const { data, error } = useScopedQuery(
 )
 </script>
 <template>
-  <article class="glass panel centered stack public-profile">
+  <article class="public-profile card stack">
     <template v-if="data">
-      <img
-        v-if="data.avatar_url"
-        :src="data.avatar_url"
-        referrerpolicy="no-referrer"
-        width="96"
-        height="96"
-        alt=""
-      />
-      <h1 dir="auto">{{ data.display_name }}</h1>
-      <p class="handle"><bdi dir="ltr" class="accent">@{{ data.username }}</bdi></p>
-      <p v-if="data.bio" dir="auto">{{ data.bio }}</p>
-      <p v-if="data.preferred_school">
-        <GraduationCap :size="20" />
-        <bdi>{{ data.preferred_school }}</bdi>
+      <div class="row profile-intro">
+        <ProfileAvatar :name="data.display_name" :src="data.avatar_url" />
+        <div class="group-body">
+          <h1>
+            <bdi>{{ data.display_name }}</bdi>
+          </h1>
+          <p>
+            <bdi dir="ltr">@{{ data.username }}</bdi>
+          </p>
+          <p v-if="data.preferred_school" class="subtle">
+            <bdi>{{ data.preferred_school }}</bdi>
+          </p>
+        </div>
+      </div>
+      <p v-if="data.bio" class="prewrap">
+        <bdi>{{ data.bio }}</bdi>
       </p>
     </template>
     <p v-if="error" role="alert">

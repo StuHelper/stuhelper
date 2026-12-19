@@ -9,5 +9,6 @@
   "capability.auth.local": "تسجيل الدخول بكلمة مرور محلية",
   "capability.auth.oidc": "تسجيل الدخول الموحّد",
   "common.theme": "تبديل المظهر",
-  "common.intro": "مرحبًا بك في"
+  "common.intro": "مرحبًا بك في",
+  "common.adminService": "مفعّل في لوحة الإدارة"
 }

@@ -19,5 +19,8 @@
   "profile.grace": "Puedes retirar la solicitud durante el periodo de espera.",
   "profile.effective": "El cierre se hará efectivo el {time}. Hasta entonces puedes cancelar la solicitud.",
   "profile.request": "Solicitar el cierre",
-  "profile.cancel": "Cancelar el cierre"
+  "profile.cancel": "Cancelar el cierre",
+  "profile.details": "Datos del perfil",
+  "profile.description": "Gestiona tu nombre de usuario, avatar y biografía.",
+  "profile.visibilityHint": "Elige qué información aparece en tu perfil público."
 }

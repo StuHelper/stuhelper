@@ -9,5 +9,6 @@
   "capability.auth.local": "Local password sign-in",
   "capability.auth.oidc": "Single sign-on",
   "common.theme": "Toggle appearance",
-  "common.intro": "Welcome to"
+  "common.intro": "Welcome to",
+  "common.adminService": "Enabled in administration"
 }

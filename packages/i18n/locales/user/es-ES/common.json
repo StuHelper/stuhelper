@@ -9,5 +9,6 @@
   "capability.auth.local": "Inicio de sesión con contraseña local",
   "capability.auth.oidc": "Inicio de sesión único",
   "common.theme": "Cambiar tema",
-  "common.intro": "Te damos la bienvenida a"
+  "common.intro": "Te damos la bienvenida a",
+  "common.adminService": "Habilitado en administración"
 }

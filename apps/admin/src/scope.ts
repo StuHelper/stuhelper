@@ -1,10 +1,11 @@
 import { useRuntime, useSchoolScope } from '@stuhelper/vue-core'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import type { components } from '@stuhelper/client-core'
-import { ref, watch } from 'vue'
+import { computed } from 'vue'
 
 export type Scope = Omit<components['schemas']['Grant'], 'permission'>
-export const dimensions = ['school', 'campus', 'module', 'group_id'] as const
+export const filterFields = ['campus', 'module', 'group_id'] as const
+export const dimensions = ['school', ...filterFields] as const
 
 export function covers(grant: Scope, target: Scope) {
   return dimensions.every((k) => grant[k] === '*' || grant[k] === target[k])
@@ -15,6 +16,7 @@ export function schoolScope(school = ''): Scope {
 export function useFilter() {
   const { principal } = useRuntime()
   const route = useRoute()
+  const router = useRouter()
   const selectedSchool = useSchoolScope()
   function resolveScope(value: string) {
     const scope = schoolScope(value)
@@ -29,9 +31,20 @@ export function useFilter() {
     }
     return scope
   }
-  const filter = ref<Scope>(resolveScope(selectedSchool.value))
-  watch(selectedSchool, (value) => {
-    filter.value = resolveScope(value)
+  return computed<Scope>({
+    get() {
+      const scope = resolveScope(selectedSchool.value)
+      for (const key of filterFields) {
+        const value = route.query[key]
+        if (typeof value === 'string') scope[key] = value.trim() || '*'
+      }
+      return scope
+    },
+    set({ campus, module, group_id }) {
+      void router.replace({
+        query: { ...route.query, campus, module, group_id },
+        hash: route.hash,
+      })
+    },
   })
-  return filter
 }
