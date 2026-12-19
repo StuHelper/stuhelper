@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Alert, Button, Card, Input, Tag } from 'ant-design-vue'
+import { Alert, Button, Card, Input, Modal, Tag } from 'ant-design-vue'
 import type { components } from '@stuhelper/client-core'
 import { errorKey, useRuntime, useScopedMutation, useScopedQuery } from '@stuhelper/vue-core'
 import ReasonInput from './ReasonInput.vue'
@@ -51,9 +51,24 @@ const save = useScopedMutation<Role>(async (http, role) => {
 </script>
 <template>
   <Alert v-if="error" type="error" :message="t(errorKey(error))" />
-  <Button v-if="manage && !draft" type="primary" @click="edit()">{{ t('roles.create') }}</Button>
-  <Card v-if="manage && draft">
-    <form class="stack" @submit.prevent="save.mutate(draft)">
+  <Button v-if="manage && options.length && !draft" type="primary" @click="edit()">
+    {{ t('roles.create') }}
+  </Button>
+  <Modal
+    :open="!!(manage && draft)"
+    :title="
+      draft
+        ? deleting
+          ? t('roles.delete')
+          : draft.id
+            ? t('roles.edit')
+            : t('roles.create')
+        : ''
+    "
+    :footer="null"
+    @cancel="draft = undefined"
+  >
+    <form v-if="draft" class="stack" @submit.prevent="save.mutate(draft)">
       <Alert v-if="deleting" type="warning" :message="t('roles.confirm', { code: draft.code })" />
       <template v-else>
         <label>
@@ -87,7 +102,7 @@ const save = useScopedMutation<Role>(async (http, role) => {
         </Button>
       </div>
     </form>
-  </Card>
+  </Modal>
   <Card v-for="role in data" :key="role.id" :data-testid="role.code" :title="role.code">
     <template #extra>
       <Tag v-if="role.is_system" color="blue">{{ t('roles.system') }}</Tag>

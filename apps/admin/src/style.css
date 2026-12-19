@@ -8,9 +8,13 @@ body {
 .row,
 .top strong,
 .tabs,
-.tabs > div,
-button.ant-btn {
+.tabs > div {
   display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+button.ant-btn {
+  display: inline-flex;
   align-items: center;
   gap: var(--space-sm);
 }
@@ -25,6 +29,7 @@ button.ant-btn {
   inset-block-start: 0;
   z-index: 5;
   background: var(--glass-strong);
+  -webkit-backdrop-filter: var(--glass-filter);
   backdrop-filter: var(--glass-filter);
   border-bottom: 1px solid var(--separator);
 }
@@ -180,6 +185,11 @@ small {
 .choices {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
 }
+.choices label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .choices input {
   accent-color: var(--accent);
 }
@@ -193,7 +203,7 @@ small {
 .filters label {
   flex: 1 0 135px;
 }
-.filters label:has([name='user_id']) {
+.filters label:has([name='username']) {
   flex-grow: 2;
 }
 .filters .reason {

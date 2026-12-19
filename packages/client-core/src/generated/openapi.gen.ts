@@ -237,8 +237,8 @@ export interface components {
     schemas: {
         AcceptInputBody: { document_key?: "terms"; version: string; };
         AuditEntry: { action: string; actor_id: string; after_value: unknown; before_value: unknown; campus: string; created_at: string; group_id: string; id: string; module: string; reason: string; school: string; target_id: string; target_type: string; };
-        BindingInputBody: { campus: string; group_id: string; module: string; reason?: string; role_id: string; school: string; user_id: string; };
-        BindingsRow: { campus: string; display_name: string; group_id: string; id: string; module: string; role_code: string; role_id: string; school: string; user_id: string; username: string; };
+        BindingInputBody: { campus: string; group_id: string; module: string; reason?: string; role_id: string; school: string; username: string; };
+        BindingView: { campus: string; can_revoke: boolean; display_name: string; group_id: string; id: string; module: string; role_code: string; role_id: string; school: string; user_id: string; username: string; };
         Capabilities: { enabled: string[] | null; version: string; };
         Change: { expected_revision: number; reason?: string; school?: string; value: unknown; };
         Closure: { closure_effective_at: string; };
@@ -317,7 +317,7 @@ export interface operations {
         responses: {
             200: {
                 headers: { [name: string]: unknown; };
-                content: { "application/json": components["schemas"]["BindingsRow"][] | null; };
+                content: { "application/json": components["schemas"]["BindingView"][] | null; };
             };
             default: {
                 headers: { [name: string]: unknown; };
@@ -333,7 +333,7 @@ export interface operations {
         responses: {
             200: {
                 headers: { [name: string]: unknown; };
-                content: { "application/json": components["schemas"]["BindingsRow"]; };
+                content: { "application/json": components["schemas"]["BindingView"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };

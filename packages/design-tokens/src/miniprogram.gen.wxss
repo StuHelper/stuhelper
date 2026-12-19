@@ -65,8 +65,8 @@ page {
   --warning: rgba(255, 179, 64, 1);
   --danger: rgba(255, 105, 97, 1);
   --danger-soft: rgba(255, 69, 58, 0.18);
-  --glass-edge: inset 0px 1px 0px 0px rgba(255, 255, 255, 0.16), inset 0px 0px 0px 0.5px rgba(255, 255, 255, 0.1), inset 0px -0.5px 0px 0px rgba(0, 0, 0, 0);
-  --glass-shadow: 0px 1px 2px 0px rgba(0, 0, 0, 0), 0px 12px 34px -10px rgba(0, 0, 0, 0.7);
+  --glass-edge: inset 0px 1px 0px 0px rgba(255, 255, 255, 0.16), inset 0px 0px 0px 0.5px rgba(255, 255, 255, 0.1);
+  --glass-shadow: 0px 12px 34px -10px rgba(0, 0, 0, 0.7);
 }
 }
 page.dark {
@@ -93,6 +93,6 @@ page.dark {
   --warning: rgba(255, 179, 64, 1);
   --danger: rgba(255, 105, 97, 1);
   --danger-soft: rgba(255, 69, 58, 0.18);
-  --glass-edge: inset 0px 1px 0px 0px rgba(255, 255, 255, 0.16), inset 0px 0px 0px 0.5px rgba(255, 255, 255, 0.1), inset 0px -0.5px 0px 0px rgba(0, 0, 0, 0);
-  --glass-shadow: 0px 1px 2px 0px rgba(0, 0, 0, 0), 0px 12px 34px -10px rgba(0, 0, 0, 0.7);
+  --glass-edge: inset 0px 1px 0px 0px rgba(255, 255, 255, 0.16), inset 0px 0px 0px 0.5px rgba(255, 255, 255, 0.1);
+  --glass-shadow: 0px 12px 34px -10px rgba(0, 0, 0, 0.7);
 }

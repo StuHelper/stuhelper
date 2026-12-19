@@ -587,10 +587,11 @@ describe('shared authentication', () => {
       await vi.waitFor(() => expect(session.principal.value?.consent_required).toBe(true))
       expect(sessionChecks).toBe(beforeConsent + 1)
 
-      // Offline logout preserves both localAuth and oidc sign-in options after cache purge.
+      // Offline logout preserves ready, localAuth and oidc sign-in options after cache purge.
       onlineManager.setOnline(false)
       loggedIn = false
       await expect(session.logout.mutateAsync()).rejects.toThrow()
+      expect(nav.ready.value).toBe(true)
       expect(nav.localAuth.value).toBe(true)
       expect(nav.oidc.value).toBe(true)
     } finally {
@@ -696,6 +697,10 @@ it('uses the route as the only school source and preserves unrelated query and h
     await vi.waitFor(() =>
       expect(rt.router.currentRoute.value.fullPath).toBe('/?school=west&view=all#top'),
     )
+    await rt.router.push('/?school=%20*%20&view=all#top')
+    expect(rt.scope().school).toBe('')
+    school.value = '*'
+    await vi.waitFor(() => expect(rt.router.currentRoute.value.query.school).toBeUndefined())
     await rt.router.push('/')
     expect(school.value).toBe('')
   } finally {

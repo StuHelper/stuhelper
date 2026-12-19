@@ -17,9 +17,16 @@ import ConsentGate from './ConsentGate.vue'
 
 const { t } = useI18n()
 const route = useRoute()
-const { principal, login, logout, logoutUnconfirmed, loading, refresh } = useSession()
+const { principal, login, logout, logoutUnconfirmed, loading } = useSession()
 const { menus, current, localAuth, oidc } = useNavigation()
 const { theme, toggle } = useTheme()
+function currentReturnTo() {
+  const base = import.meta.env.BASE_URL.endsWith('/')
+    ? import.meta.env.BASE_URL
+    : import.meta.env.BASE_URL + '/'
+  const url = new URL(route.fullPath.replace(/^\//, ''), location.origin + base)
+  return url.pathname + url.search
+}
 watchEffect(() => {
   document.title = 'StuHelper · ' + t(current.value?.title ?? 'common.home')
 })
@@ -68,7 +75,6 @@ watchEffect(() => {
     <ContentGuardSlot>
       <ConsentGate
         v-if="principal?.consent_required && (route.meta.member || route.path === '/')"
-        :refresh="refresh"
       />
       <div v-else-if="route.path === '/' || (route.meta.member && !principal)" class="landing">
         <RouterView v-if="current" />
@@ -79,7 +85,7 @@ watchEffect(() => {
           </template>
           <template v-else>
             <h2>{{ t('auth.login') }}</h2>
-            <a v-if="oidc" class="primary" :href="oidcLoginUrl()">
+            <a v-if="oidc" class="primary" :href="oidcLoginUrl(currentReturnTo())">
               <KeyRound :size="18" />
               {{ t('capability.auth.oidc') }}
             </a>
@@ -93,9 +99,7 @@ watchEffect(() => {
           </template>
         </section>
       </div>
-      <RouterView v-else-if="current && !loading" v-slot="{ Component }">
-        <component :is="Component" v-bind="route.meta.member ? { refresh } : {}" />
-      </RouterView>
+      <RouterView v-else-if="current && !loading" />
       <p v-else-if="!loading">{{ t('error.not_found') }}</p>
     </ContentGuardSlot>
   </main>

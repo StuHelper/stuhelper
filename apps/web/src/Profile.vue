@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { computed, reactive, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ExternalLink, ShieldCheck } from 'lucide-vue-next'
+import { SwitchRoot, SwitchThumb } from 'reka-ui'
 import { languageName } from '@stuhelper/i18n'
 import type { components } from '@stuhelper/client-core'
 import { errorKey, useRuntime, useScopedMutation, useScopedQuery } from '@stuhelper/vue-core'
 
-const props = defineProps<{ refresh: () => Promise<unknown> }>()
 const { t, locale } = useI18n()
-const { locales, client } = useRuntime()
+const { locales, client, refreshSession } = useRuntime()
+type ProfileData = components['schemas']['Profile']
 type Patch = components['schemas']['ProfileInputBody']
 const fields = [
   'username',
@@ -31,25 +32,41 @@ const { data, error, refetch } = useScopedQuery(
   'profile',
   async (api) => (await api().GET('/api/v1/profile/me')).data!,
 )
+// Keep the last synced profile across locale refetches and 403 cache purges so drafts and errors remain visible.
+const synced = ref<ProfileData>()
 watch(
   data,
-  (user, previous) => {
+  (user) => {
     if (!user) return
+    const previous = synced.value
     for (const field of fields) {
       if (!previous || draft[field] === previous[field]) draft[field] = user[field]
     }
+    synced.value = user
   },
   { immediate: true },
 )
+const activeProfile = computed(() => data.value ?? synced.value)
 const changes = computed<Patch>(() =>
-  Object.fromEntries(fields.filter((k) => draft[k] !== data.value?.[k]).map((k) => [k, draft[k]])),
+  Object.fromEntries(
+    fields.filter((k) => draft[k] !== activeProfile.value?.[k]).map((k) => [k, draft[k]]),
+  ),
 )
 const save = useScopedMutation<Patch>(async (http, body) => {
   await http.api().PATCH('/api/v1/profile/me', { body })
   client.removeQueries({ queryKey: ['public-profile'] })
   await refetch({ throwOnError: true })
-  if (body.username || body.display_name) await props.refresh()
+  if (body.username || body.display_name) await refreshSession()
 })
+const privacySave = useScopedMutation<NonNullable<Patch['privacy_settings']>>(async (http, body) => {
+  await http.api().PATCH('/api/v1/profile/me', { body: { privacy_settings: body } })
+  client.removeQueries({ queryKey: ['public-profile'] })
+  await refetch({ throwOnError: true })
+})
+function submitProfile() {
+  if (busy.value || !Object.keys(changes.value).length) return
+  save.mutate(changes.value)
+}
 const message = computed(() => {
   const key = errorKey(save.error.value)
   if (save.variables.value?.username) {
@@ -62,17 +79,22 @@ const closure = useScopedMutation<boolean>(async (http, cancel) => {
   if (cancel) await http.api().DELETE('/api/v1/profile/closure')
   else await http.api().POST('/api/v1/profile/closure')
   await refetch({ throwOnError: true })
-  await props.refresh()
+  await refreshSession()
 })
-const busy = computed(() => save.isPending.value || closure.isPending.value)
+const busy = computed(
+  () => save.isPending.value || privacySave.isPending.value || closure.isPending.value,
+)
 </script>
 <template>
   <p v-if="error" role="alert">{{ t(errorKey(error)) }}</p>
-  <div v-if="data" class="profile-grid">
-    <form class="glass panel stack" @submit.prevent="save.mutate(changes)">
+  <p v-if="save.error.value" role="alert">{{ message }}</p>
+  <p v-if="privacySave.error.value" role="alert">{{ t(errorKey(privacySave.error.value)) }}</p>
+  <p v-if="closure.error.value" role="alert">{{ t(errorKey(closure.error.value)) }}</p>
+  <div v-if="activeProfile" class="profile-grid">
+    <form class="glass panel stack" @submit.prevent="submitProfile" @input="save.reset()">
       <h1>{{ t('profile.title') }}</h1>
-      <RouterLink class="inline-link" :to="'/@' + data.username">
-        <bdi dir="ltr">@{{ data.username }}</bdi>
+      <RouterLink class="inline-link" :to="'/@' + activeProfile.username">
+        <bdi dir="ltr">@{{ activeProfile.username }}</bdi>
         · {{ t('profile.public') }}
         <ExternalLink :size="16" />
       </RouterLink>
@@ -86,9 +108,11 @@ const busy = computed(() => save.isPending.value || closure.isPending.value)
           pattern="[a-z][a-z0-9_]{2,31}"
         />
       </label>
-      <small v-if="data.username_changed_at">
+      <small v-if="activeProfile.username_changed_at">
         {{
-          t('profile.changed', { time: new Date(data.username_changed_at).toLocaleString(locale) })
+          t('profile.changed', {
+            time: new Date(activeProfile.username_changed_at).toLocaleString(locale),
+          })
         }}
       </small>
       <label>
@@ -123,8 +147,7 @@ const busy = computed(() => save.isPending.value || closure.isPending.value)
           </option>
         </select>
       </label>
-      <p v-if="save.error.value" role="alert">{{ message }}</p>
-      <p v-else-if="save.isSuccess.value && !Object.keys(changes).length" role="status">
+      <p v-if="save.isSuccess.value && !Object.keys(changes).length" role="status">
         {{ t('profile.saved') }}
       </p>
       <button class="primary" :disabled="busy || !Object.keys(changes).length">
@@ -137,36 +160,39 @@ const busy = computed(() => save.isPending.value || closure.isPending.value)
           <ShieldCheck :size="23" />
           {{ t('profile.privacy') }}
         </h2>
-        <button
-          v-for="field in privacy"
-          :key="field"
-          role="switch"
-          :aria-checked="data.privacy_settings[field]"
-          :data-testid="field"
-          :disabled="busy"
-          @click="save.mutate({ privacy_settings: { [field]: !data.privacy_settings[field] } })"
-        >
-          {{ t('profile.' + field) }}
-          <span />
-        </button>
+        <div v-for="field in privacy" :key="field" class="switch-row">
+          <span>{{ t('profile.' + field) }}</span>
+          <SwitchRoot
+            class="switch"
+            :data-testid="field"
+            :aria-label="t('profile.' + field)"
+            :model-value="activeProfile.privacy_settings[field]"
+            :disabled="busy"
+            @update:model-value="
+              (checked) => privacySave.mutate({ [field]: Boolean(checked) })
+            "
+          >
+            <SwitchThumb class="switch-thumb" />
+          </SwitchRoot>
+        </div>
+        <p v-if="privacySave.isSuccess.value" role="status">{{ t('profile.saved') }}</p>
       </section>
       <section class="glass panel stack">
         <h2>{{ t('profile.closure') }}</h2>
-        <p v-if="data.closure_effective_at">
+        <p v-if="activeProfile.closure_effective_at">
           {{
             t('profile.effective', {
-              time: new Date(data.closure_effective_at).toLocaleString(locale),
+              time: new Date(activeProfile.closure_effective_at).toLocaleString(locale),
             })
           }}
         </p>
         <p v-else>{{ t('profile.grace') }}</p>
-        <p v-if="closure.error.value" role="alert">{{ t(errorKey(closure.error.value)) }}</p>
         <button
           class="danger"
           :disabled="busy"
-          @click="closure.mutate(!!data.closure_effective_at)"
+          @click="closure.mutate(!!activeProfile.closure_effective_at)"
         >
-          {{ data.closure_effective_at ? t('profile.cancel') : t('profile.request') }}
+          {{ activeProfile.closure_effective_at ? t('profile.cancel') : t('profile.request') }}
         </button>
       </section>
     </aside>

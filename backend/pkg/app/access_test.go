@@ -15,10 +15,10 @@ func (c client) createRole(code string, permissions ...string) string {
 	return decode[sqlc.RolesRow](c.t, c.do("POST", "admin/roles", body, 200)).ID
 }
 
-func (c client) grant(uid, role, scope string) string {
+func (c client) grant(username, role, scope string) string {
 	c.t.Helper()
-	body := fmt.Sprintf(`{"user_id":%q,"role_id":%q%s}`, uid, role, scope)
-	return decode[sqlc.BindingsRow](c.t, c.do("POST", "admin/bindings", body, 200)).ID
+	body := fmt.Sprintf(`{"username":%q,"role_id":%q%s}`, username, role, scope)
+	return decode[BindingView](c.t, c.do("POST", "admin/bindings", body, 200)).ID
 }
 
 func TestDelegation(t *testing.T) {
@@ -47,8 +47,8 @@ func TestDelegation(t *testing.T) {
 		t.Fatal(refreshed)
 	}
 	// Deleting the last super_admin binding must fail with 409 conflict to prevent lockout.
-	superBindings := decode[[]sqlc.BindingsRow](t, root.do("GET", "admin/bindings", "", 200))
-	if len(superBindings) != 1 || superBindings[0].Username != "admin" || superBindings[0].RoleCode != "super_admin" {
+	superBindings := decode[[]BindingView](t, root.do("GET", "admin/bindings", "", 200))
+	if len(superBindings) != 1 || superBindings[0].Username != "admin" || superBindings[0].RoleCode != "super_admin" || !superBindings[0].CanRevoke {
 		t.Fatal(superBindings)
 	}
 	root.do("DELETE", "admin/bindings/"+superBindings[0].ID, "", 409)
@@ -64,7 +64,7 @@ func TestDelegation(t *testing.T) {
 	manager := root.createRole("manager", "platform.bindings.manage", "platform.bindings.read", "platform.audit.read")
 	reviewer := root.createRole("reviewer", "profiles.pii.read")
 	platform := root.createRole("observer", "platform.audit.read")
-	binding := root.grant(user.ID, manager, scope)
+	binding := root.grant("member", manager, scope)
 	user = decode[Principal](t, operator.do("GET", "auth/session", "", 200))
 	if len(user.Grants) != 3 || user.Grants[0].Module != "reviews" {
 		t.Fatal(user.Grants)
@@ -84,8 +84,8 @@ func TestDelegation(t *testing.T) {
 	if assignable := decode[[]sqlc.RolesRow](t, operator.do("GET", "admin/assignable-roles"+query, "", 200)); len(assignable) != 0 {
 		t.Fatal("expected no assignable roles before reviewer grant", assignable)
 	}
-	bindings := decode[[]sqlc.BindingsRow](t, operator.do("GET", "admin/bindings"+query, "", 200))
-	if len(bindings) != 1 || bindings[0].ID != binding || bindings[0].Username != "member" || bindings[0].RoleCode != "manager" {
+	bindings := decode[[]BindingView](t, operator.do("GET", "admin/bindings"+query, "", 200))
+	if len(bindings) != 1 || bindings[0].ID != binding || bindings[0].Username != "member" || bindings[0].RoleCode != "manager" || bindings[0].CanRevoke {
 		t.Fatal(bindings)
 	}
 	page := decode[admin.Page](t, operator.do("GET", "admin/audit-logs"+query, "", 200))
@@ -94,13 +94,13 @@ func TestDelegation(t *testing.T) {
 	}
 	delegate := func(role, scope string, status int) {
 		t.Helper()
-		body := fmt.Sprintf(`{"user_id":%q,"role_id":%q,"reason":"delegate"%s}`, super.ID, role, scope)
+		body := fmt.Sprintf(`{"username":"admin","role_id":%q,"reason":"delegate"%s}`, role, scope)
 		operator.do("POST", "admin/bindings", body, status)
 	}
 	delegate(reviewer, scope, 403)
 	delegate(platform, scope, 403)
 	delegate(roles[0].ID, scope, 403)
-	root.grant(user.ID, reviewer, scope)
+	root.grant("member", reviewer, scope)
 	assignable := decode[[]sqlc.RolesRow](t, operator.do("GET", "admin/assignable-roles"+query, "", 200))
 	if len(assignable) != 1 || assignable[0].ID != reviewer {
 		t.Fatal("expected only reviewer assignable", assignable)
@@ -108,16 +108,50 @@ func TestDelegation(t *testing.T) {
 	operator.do("POST", "admin/users/member/pii", `{"reason":"check"}`, 403)
 	delegate(reviewer, strings.Replace(scope, "east", "other", 1), 403)
 	delegate(reviewer, strings.Replace(scope, "reviews", "*", 1), 403)
-	body := fmt.Sprintf(`{"user_id":%q,"role_id":%q%s}`, super.ID, reviewer, scope)
+	body := fmt.Sprintf(`{"username":"admin","role_id":%q%s}`, reviewer, scope)
 	operator.do("POST", "admin/bindings", body, 422)
-	delegated := operator.grant(super.ID, reviewer, scope+`,"reason":"valid"`)
+	delegated := operator.grant("admin", reviewer, scope+`,"reason":"valid"`)
+	operator.do("POST", "admin/bindings", fmt.Sprintf(`{"username":"missing_user","role_id":%q,"reason":"valid"%s}`, reviewer, scope), 404)
+	withDelegated := decode[[]BindingView](t, operator.do("GET", "admin/bindings"+query, "", 200))
+	var sawRevokable, sawPlatform bool
+	for _, item := range withDelegated {
+		if item.ID == delegated {
+			sawRevokable = item.CanRevoke
+		}
+		if item.ID == binding {
+			sawPlatform = !item.CanRevoke
+		}
+	}
+	if !sawRevokable || !sawPlatform {
+		t.Fatal("unexpected can_revoke flags", withDelegated)
+	}
 	operator.do("DELETE", "admin/bindings/"+delegated, "", 422)
 	operator.do("DELETE", "admin/bindings/"+delegated, `{"reason":"end"}`, 204)
 	operator.do("DELETE", "admin/bindings/"+binding, `{"reason":"platform"}`, 403)
 	root.do("DELETE", "admin/bindings/"+binding, "", 204)
 	operator.do("GET", "admin/bindings"+query, "", 403)
 
-	global := root.grant(user.ID, reviewer, "")
+	// Per-row can_revoke remains true when the actor holds read broadly (east/*) and manage narrowly (east/north).
+	readerRole := root.createRole("broad_reader", "platform.bindings.read")
+	narrowManager := root.createRole("narrow_mgr", "platform.bindings.manage", "profiles.pii.read")
+	bRead := root.grant("member", readerRole, `,"school":"east"`)
+	bMgr := root.grant("member", narrowManager, `,"school":"east","campus":"north"`)
+	bNarrow := root.grant("admin", reviewer, `,"school":"east","campus":"north"`)
+	broadList := decode[[]BindingView](t, operator.do("GET", "admin/bindings?school=east", "", 200))
+	var narrowCanRevoke bool
+	for _, item := range broadList {
+		if item.ID == bNarrow {
+			narrowCanRevoke = item.CanRevoke
+		}
+	}
+	if !narrowCanRevoke {
+		t.Fatal("expected narrow binding to report can_revoke=true in broad list", broadList)
+	}
+	root.do("DELETE", "admin/bindings/"+bNarrow, "", 204)
+	root.do("DELETE", "admin/bindings/"+bMgr, "", 204)
+	root.do("DELETE", "admin/bindings/"+bRead, "", 204)
+
+	global := root.grant("member", reviewer, "")
 	const pii = "admin/users/member/pii"
 	operator.do("POST", pii, "{}", 422)
 	operator.do("POST", pii, `{"reason":"   "}`, 422)
@@ -152,9 +186,9 @@ func TestSchoolPolicies(t *testing.T) {
 	api, _ := testAPI(t, Config{DevSeed: true, LocalAuth: true})
 	root, operator := client{t: t, api: api}, client{t: t, api: api}
 	root.login("admin")
-	user := operator.login("member")
+	operator.login("member")
 	role := root.createRole("school", "platform.policies.read", "platform.policies.manage", "platform.audit.read")
-	root.grant(user.ID, role, `,"school":"east"`)
+	root.grant("member", role, `,"school":"east"`)
 	const path = "admin/policies"
 	const key = path + "/reviews.default_moderation_mode"
 	operator.do("GET", path, "", 403)

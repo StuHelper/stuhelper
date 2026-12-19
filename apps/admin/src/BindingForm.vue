@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Alert, Button, Card, Input, Select } from 'ant-design-vue'
 import { errorKey, useScopedMutation } from '@stuhelper/vue-core'
@@ -10,23 +10,30 @@ import ScopeTags from './ScopeTags.vue'
 const props = defineProps<{
   scope: Scope
   roles: components['schemas']['RolesRow'][]
+  blocked?: boolean
   reload: () => Promise<unknown>
 }>()
 const { t } = useI18n()
-const user = ref('')
+const username = ref('')
 const role = ref<string>()
 const reason = ref('')
+watch(
+  () => props.roles,
+  (next) => {
+    if (role.value && !next.some((item) => item.id === role.value)) role.value = undefined
+  },
+)
 const bind = useScopedMutation<void>(async (http) => {
-  if (!role.value) return
+  if (!role.value || props.blocked) return
   await http.api().POST('/api/v1/admin/bindings', {
     body: {
       ...props.scope,
-      user_id: user.value.trim(),
+      username: username.value.trim(),
       role_id: role.value,
       reason: reason.value.trim() || undefined,
     },
   })
-  user.value = ''
+  username.value = ''
   role.value = undefined
   reason.value = ''
   await props.reload()
@@ -36,10 +43,16 @@ const bind = useScopedMutation<void>(async (http) => {
   <Card :title="t('bindings.create')">
     <p>{{ t('bindings.scope') }}</p>
     <ScopeTags :scope="scope" />
+    <Alert v-if="blocked" type="info" show-icon :message="t('bindings.applyFirst')" />
     <form class="row filters" @submit.prevent="bind.mutate()">
       <label>
         {{ t('bindings.user') }}
-        <Input v-model:value="user" name="user_id" required />
+        <Input
+          v-model:value="username"
+          name="username"
+          pattern="[a-z][a-z0-9_]{2,31}"
+          required
+        />
       </label>
       <label>
         {{ t('roles.code') }}
@@ -50,7 +63,12 @@ const bind = useScopedMutation<void>(async (http) => {
         />
       </label>
       <ReasonInput v-model="reason" />
-      <Button type="primary" html-type="submit" :loading="bind.isPending.value" :disabled="!role">
+      <Button
+        type="primary"
+        html-type="submit"
+        :loading="bind.isPending.value"
+        :disabled="blocked || !role"
+      >
         {{ t('bindings.create') }}
       </Button>
     </form>

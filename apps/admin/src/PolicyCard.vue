@@ -25,34 +25,50 @@ const writable = computed(
 const reason = ref('')
 const label = (value: string) => (te('policies.' + value) ? t('policies.' + value) : value)
 type Selection = string | string[]
-const draft = ref<Selection | boolean>('')
+function snapshot(p: components['schemas']['Policy']): Selection | boolean {
+  const value = p.effective
+  return p.kind === 'list'
+    ? Array.isArray(value)
+      ? [...value]
+      : []
+    : typeof value === 'boolean'
+      ? value
+      : String(value)
+}
+const synced = ref<components['schemas']['Policy']>()
+let lastSchool = school.value
+const draft = ref<Selection | boolean>(snapshot(props.policy))
 watch(
-  () => props.policy,
-  (p) => {
-    const value = p.effective
-    draft.value =
-      p.kind === 'list'
-        ? Array.isArray(value)
-          ? [...value]
-          : []
-        : typeof value === 'boolean'
-          ? value
-          : String(value)
+  [() => props.policy, school],
+  ([p, currentSchool]) => {
+    const prev = synced.value
+    const schoolChanged = currentSchool !== lastSchool
+    const dirty = prev !== undefined && JSON.stringify(draft.value) !== JSON.stringify(snapshot(prev))
+    if (schoolChanged || !dirty || p.revision !== prev?.revision) {
+      draft.value = snapshot(p)
+    }
+    synced.value = p
+    lastSchool = currentSchool
   },
   { immediate: true },
 )
 const update = useScopedMutation<void>(async (http, _, key) => {
   const { kind, revision, key: name } = props.policy
   const value = kind === 'int' ? Number(draft.value) : draft.value
-  await http.api().PUT('/api/v1/admin/policies/{key}', {
-    params: { path: { key: name }, header: { 'Idempotency-Key': key } },
-    body: {
-      value,
-      expected_revision: revision,
-      school: school.value,
-      reason: reason.value.trim() || undefined,
-    },
-  })
+  try {
+    await http.api().PUT('/api/v1/admin/policies/{key}', {
+      params: { path: { key: name }, header: { 'Idempotency-Key': key } },
+      body: {
+        value,
+        expected_revision: revision,
+        school: school.value,
+        reason: reason.value.trim() || undefined,
+      },
+    })
+  } catch (err) {
+    if (errorKey(err) === 'error.conflict') await props.reload()
+    throw err
+  }
   reason.value = ''
   await props.reload()
 })

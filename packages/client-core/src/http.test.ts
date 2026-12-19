@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest'
 import { QueryObserver } from '@tanstack/query-core'
 import {
   createScopedQueryClient,
+  purgeQueryCache,
   HttpClient,
   HttpError,
   GuardChallengeCoordinator,
@@ -154,4 +155,50 @@ it.each([401, 403] as const)('rejects late responses after terminal %s', async (
       ),
     ),
   ).toBeUndefined()
+})
+it.each([
+  [401, 'unauthorized'],
+  [403, 'forbidden'],
+] as const)('falls back to %s code when purge aborts body read', async (status, code) => {
+  const client = createScopedQueryClient()
+  const http = new HttpClient({
+    scope: () => ({ principal: 'admin', school: 'west', locale: 'en-US' }),
+    baseUrl: 'http://localhost',
+    csrf: () => '',
+    transport: async (request) => {
+      const response = Response.json({ code: 'other' }, { status })
+      const readJson = response.json.bind(response)
+      response.json = async () => {
+        if (request.signal.aborted) throw new DOMException('Aborted', 'AbortError')
+        return readJson()
+      }
+      return response
+    },
+    onAuthError: () => purgeQueryCache(client.getQueryCache()),
+  })
+  let error!: Promise<unknown>
+  await client
+    .fetchQuery({
+      queryKey: ['policies'],
+      queryFn: (ctx) => {
+        const req = http.forQuery(ctx)().GET(path)
+        error = req.then(
+          () => undefined,
+          (err) => err,
+        )
+        return req
+      },
+    })
+    .catch(() => {})
+  await expect(error).resolves.toMatchObject({ status, code, handled: true })
+  expect(client.getQueryCache().getAll()).toHaveLength(0)
+  expect(http.cache.size).toBe(0)
+})
+it('preserves exact error code for non-query 403 responses', async () => {
+  const { http } = setup(async () => Response.json({ code: 'csrf' }, { status: 403 }))
+  await expect(http.api().POST('/api/v1/auth/logout')).rejects.toMatchObject({
+    status: 403,
+    code: 'csrf',
+    handled: true,
+  })
 })

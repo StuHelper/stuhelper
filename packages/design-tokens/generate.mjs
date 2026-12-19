@@ -3,7 +3,7 @@ const file = (path) => new URL(path, import.meta.url)
 const { shared, light, dark } = JSON.parse(readFileSync(file('tokens.json'), 'utf8'))
 
 const dimension = ({ value, unit }) => value + unit
-const color = ({ components, alpha }) =>
+const color = ({ components, alpha = 1 }) =>
   'rgba(' + [...components.map((n) => Math.round(n * 255)), alpha].join(', ') + ')'
 const formats = {
   color,

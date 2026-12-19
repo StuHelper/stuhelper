@@ -76,7 +76,8 @@ func (q *Queries) Audit(ctx context.Context, arg AuditParams) ([]PlatformAuditLo
 
 const bindings = `-- name: Bindings :many
 SELECT b.id::text AS id, b.user_id::text AS user_id, u.username, u.display_name,
-    b.role_id::text AS role_id, r.code AS role_code,
+    b.role_id::text AS role_id, r.code AS role_code, r.is_system AS role_is_system,
+    ARRAY(SELECT p.permission FROM platform.role_permissions p WHERE p.role_id=r.id ORDER BY p.permission)::text[] AS role_permissions,
     b.school, b.campus, b.module, b.group_id
 FROM platform.role_bindings b
 JOIN identity.users u ON u.id=b.user_id
@@ -96,16 +97,18 @@ type BindingsParams struct {
 }
 
 type BindingsRow struct {
-	ID          string `json:"id"`
-	UserID      string `json:"user_id"`
-	Username    string `json:"username"`
-	DisplayName string `json:"display_name"`
-	RoleID      string `json:"role_id"`
-	RoleCode    string `json:"role_code"`
-	School      string `json:"school"`
-	Campus      string `json:"campus"`
-	Module      string `json:"module"`
-	GroupID     string `json:"group_id"`
+	ID              string   `json:"id"`
+	UserID          string   `json:"user_id"`
+	Username        string   `json:"username"`
+	DisplayName     string   `json:"display_name"`
+	RoleID          string   `json:"role_id"`
+	RoleCode        string   `json:"role_code"`
+	RoleIsSystem    bool     `json:"role_is_system"`
+	RolePermissions []string `json:"role_permissions"`
+	School          string   `json:"school"`
+	Campus          string   `json:"campus"`
+	Module          string   `json:"module"`
+	GroupID         string   `json:"group_id"`
 }
 
 func (q *Queries) Bindings(ctx context.Context, arg BindingsParams) ([]BindingsRow, error) {
@@ -129,6 +132,8 @@ func (q *Queries) Bindings(ctx context.Context, arg BindingsParams) ([]BindingsR
 			&i.DisplayName,
 			&i.RoleID,
 			&i.RoleCode,
+			&i.RoleIsSystem,
+			&i.RolePermissions,
 			&i.School,
 			&i.Campus,
 			&i.Module,

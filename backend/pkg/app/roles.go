@@ -113,8 +113,8 @@ func (a *API) deleteRole(ctx context.Context, in *deleteInput) (*struct{}, error
 
 type bindingInput struct {
 	Body struct {
-		UserID string `json:"user_id" format:"uuid"`
-		RoleID string `json:"role_id" format:"uuid"`
+		Username string `json:"username" pattern:"^[a-z][a-z0-9_]{2,31}$"`
+		RoleID   string `json:"role_id" format:"uuid"`
 		Scope
 		ReasonInput
 	}
@@ -129,13 +129,31 @@ type unbindInput struct {
 	Body *ReasonInput
 }
 
-func bindingScope(b sqlc.BindingsRow) Scope {
+type BindingRecord struct {
+	ID          string `json:"id"`
+	UserID      string `json:"user_id"`
+	Username    string `json:"username"`
+	DisplayName string `json:"display_name"`
+	RoleID      string `json:"role_id"`
+	RoleCode    string `json:"role_code"`
+	School      string `json:"school"`
+	Campus      string `json:"campus"`
+	Module      string `json:"module"`
+	GroupID     string `json:"group_id"`
+}
+
+type BindingView struct {
+	BindingRecord
+	CanRevoke bool `json:"can_revoke"`
+}
+
+func bindingScope(b BindingRecord) Scope {
 	return Scope{School: b.School, Campus: b.Campus, Module: b.Module, GroupID: b.GroupID}
 }
 
-func (a *API) bind(ctx context.Context, in *bindingInput) (*output[sqlc.BindingsRow], error) {
+func (a *API) bind(ctx context.Context, in *bindingInput) (*output[BindingView], error) {
 	v := in.Body
-	var b sqlc.BindingsRow
+	var b BindingRecord
 	err := a.audited(ctx, v.Reason, func(tx pgx.Tx) (auditEvent, error) {
 		event := auditEvent{action: "binding.create", kind: "binding", scope: v.Scope}
 		role, err := lockRole(ctx, tx, v.RoleID)
@@ -145,24 +163,28 @@ func (a *API) bind(ctx context.Context, in *bindingInput) (*output[sqlc.Bindings
 		if !currentSession(ctx).canDelegate(role, v.Scope) || (role.IsSystem && v.Scope != globalScope) {
 			return event, forbidden()
 		}
+		var userID string
+		if err = tx.QueryRow(ctx, "SELECT id::text FROM identity.users WHERE username=$1", v.Username).Scan(&userID); err != nil {
+			return event, err
+		}
 		err = tx.QueryRow(ctx, `WITH inserted AS (
             INSERT INTO platform.role_bindings(user_id,role_id,school,campus,module,group_id)
             VALUES ($1,$2,$3,$4,$5,$6) RETURNING id,user_id,role_id,school,campus,module,group_id
         )
         SELECT b.id::text,b.user_id::text,u.username,u.display_name,b.role_id::text,r.code,b.school,b.campus,b.module,b.group_id
         FROM inserted b JOIN identity.users u ON u.id=b.user_id JOIN platform.roles r ON r.id=b.role_id`,
-			v.UserID, v.RoleID, v.School, v.Campus, v.Module, v.GroupID).Scan(
+			userID, v.RoleID, v.School, v.Campus, v.Module, v.GroupID).Scan(
 			&b.ID, &b.UserID, &b.Username, &b.DisplayName, &b.RoleID, &b.RoleCode, &b.School, &b.Campus, &b.Module, &b.GroupID)
 		event.target, event.after = b.ID, b
 		return event, err
 	})
-	return &output[sqlc.BindingsRow]{b}, err
+	return &output[BindingView]{BindingView{BindingRecord: b, CanRevoke: true}}, err
 }
 
 func (a *API) unbind(ctx context.Context, in *unbindInput) (*struct{}, error) {
 	actor := currentSession(ctx)
 	err := a.audited(ctx, in.Body.value(), func(tx pgx.Tx) (auditEvent, error) {
-		var b sqlc.BindingsRow
+		var b BindingRecord
 		event := auditEvent{action: "binding.delete", kind: "binding", target: in.ID}
 		err := tx.QueryRow(ctx, `SELECT b.id::text,b.user_id::text,u.username,u.display_name,b.role_id::text,r.code,b.school,b.campus,b.module,b.group_id
             FROM platform.role_bindings b
@@ -232,13 +254,28 @@ func (a *API) accessRoutes() {
 		return a.saveRole(ctx, in.ID, in.Body)
 	})
 	Register(a, op("DELETE", base+"roles/{id}", "deleteRole"), manage, a.deleteRole)
-	Register(a, op("GET", base+"bindings", "bindings"), adminPolicy("platform.bindings.read", ScopeScoped), func(ctx context.Context, in *ScopeFilter) (*output[[]sqlc.BindingsRow], error) {
+	Register(a, op("GET", base+"bindings", "bindings"), adminPolicy("platform.bindings.read", ScopeScoped), func(ctx context.Context, in *ScopeFilter) (*output[[]BindingView], error) {
 		scope := in.scope()
+		actor := currentSession(ctx)
 		rows, err := a.store.queries.Bindings(ctx, sqlc.BindingsParams{School: scope.School, Campus: scope.Campus, Module: scope.Module, GroupID: scope.GroupID})
-		if rows == nil {
-			rows = []sqlc.BindingsRow{}
+		if err != nil {
+			return nil, err
 		}
-		return &output[[]sqlc.BindingsRow]{rows}, err
+		views := make([]BindingView, 0, len(rows))
+		for _, row := range rows {
+			rec := BindingRecord{
+				ID: row.ID, UserID: row.UserID, Username: row.Username, DisplayName: row.DisplayName,
+				RoleID: row.RoleID, RoleCode: row.RoleCode,
+				School: row.School, Campus: row.Campus, Module: row.Module, GroupID: row.GroupID,
+			}
+			role := sqlc.RolesRow{ID: row.RoleID, Code: row.RoleCode, IsSystem: row.RoleIsSystem, Permissions: row.RolePermissions}
+			rowScope := bindingScope(rec)
+			views = append(views, BindingView{
+				BindingRecord: rec,
+				CanRevoke:     actor.allows("platform.bindings.manage", rowScope) && actor.canDelegate(role, rowScope),
+			})
+		}
+		return &output[[]BindingView]{views}, nil
 	})
 	Register(a, op("POST", base+"bindings", "createBinding"), adminPolicy("platform.bindings.manage", ScopeScoped), a.bind)
 	Register(a, op("DELETE", base+"bindings/{id}", "deleteBinding"), adminPolicy("platform.bindings.manage", ScopeResource), a.unbind)

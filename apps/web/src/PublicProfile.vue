@@ -26,7 +26,7 @@ const { data, error } = useScopedQuery(
         alt=""
       />
       <h1 dir="auto">{{ data.display_name }}</h1>
-      <bdi dir="ltr" class="accent">@{{ data.username }}</bdi>
+      <p class="handle"><bdi dir="ltr" class="accent">@{{ data.username }}</bdi></p>
       <p v-if="data.bio" dir="auto">{{ data.bio }}</p>
       <p v-if="data.preferred_school">
         <GraduationCap :size="20" />

@@ -156,6 +156,7 @@ test('Web • OIDC code flow, consent, private and public profile, closure', asy
     privacy_settings: { show_avatar: false, show_school: true, show_bio: true },
   })
   await expect(page.getByTestId('show_avatar')).toHaveAttribute('aria-checked', 'false')
+  await expect(page.getByTestId('show_avatar')).toHaveAttribute('data-state', 'unchecked')
   await page.getByRole('link', { name: /@alice_stu/ }).click()
   await expect(page).toHaveURL(web + '/@alice_stu')
   await expect(page.locator('article')).toContainText('Field notes')
@@ -198,9 +199,23 @@ test('Web • OIDC code flow, consent, private and public profile, closure', asy
   expect((await cancel).status()).toBe(204)
   await expect(button(page, 'Request closure')).toBeEnabled()
   await page.setViewportSize({ width: 375, height: 810 })
+  // Unsaved draft survives locale change, and privacy toggle status stays scoped to its own card.
+  await field(page, 'bio').fill('Unsaved Arabic check')
   await languages(page).selectOption('ar-EG')
   await expect(field(page, 'display_name')).toHaveValue('Alice A.')
+  await expect(field(page, 'bio')).toHaveValue('Unsaved Arabic check')
   await noOverflow(page)
+  await languages(page).selectOption('en-US')
+  await field(page, 'bio').fill('Field notes')
+  // Verify rename cooldown (429) on the synthetic OIDC user without touching seeded admin.
+  await field(page, 'username').fill('alice_next')
+  await button(page, 'Save profile').click()
+  await expect(page.getByText(/Last changed on/)).toBeVisible()
+  await field(page, 'username').fill('alice_third')
+  const limited = response(page, 'PATCH', 'profile/me')
+  await button(page, 'Save profile').click()
+  expect((await limited).status()).toBe(429)
+  await expect(page.getByRole('alert')).toContainText('must wait')
 })
 
 async function switchSchool(page, school) {
@@ -219,7 +234,7 @@ async function filterBy(page, campus, module, group) {
   await button(page, 'Apply filters').click()
 }
 async function bind(page, role = 'review_lead') {
-  await field(page, 'user_id').fill(process.env.E2E_MEMBER_ID)
+  await field(page, 'username').fill('member')
   await choose(page, page.locator('main'), role)
   if (role === 'review_reader') {
     await button(page, 'Add binding').click()
@@ -234,18 +249,18 @@ async function bind(page, role = 'review_lead') {
 }
 async function revoke(page, row, reason = '') {
   await button(row, 'Revoke binding').click()
+  const dialog = page.getByRole('dialog')
   if (reason) {
-    const confirm = page.locator('form').filter({ has: button(page, 'Confirm revocation') })
-    await button(confirm, 'Confirm revocation').click()
-    expect(await field(confirm, 'reason').evaluate((input) => input.validity.valueMissing)).toBe(
+    await button(dialog, 'Confirm revocation').click()
+    expect(await field(dialog, 'reason').evaluate((input) => input.validity.valueMissing)).toBe(
       true,
     )
-    await field(confirm, 'reason').fill(reason)
+    await field(dialog, 'reason').fill(reason)
   }
   const revoked = page.waitForResponse(
     (r) => r.request().method() === 'DELETE' && r.url().includes('/admin/bindings/'),
   )
-  await button(page, 'Confirm revocation').click()
+  await button(dialog, 'Confirm revocation').click()
   expect((await revoked).status()).toBe(204)
   await expect(row).toHaveCount(0)
 }
@@ -339,6 +354,7 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
     campus: 'north',
     module: 'reviews',
     group_id: 'g1',
+    can_revoke: true,
   })
   const row = page.getByRole('row').filter({ hasText: 'review_lead' })
   await expect(row).toContainText('Demo member')
@@ -398,6 +414,9 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
     expect((await (await assignable).json()).map((r) => r.code)).toEqual(['review_reader'])
     await expect(member.getByRole('row').filter({ hasText: 'review_lead' })).toBeVisible()
     await expect(button(member, 'Revoke binding')).toHaveCount(0)
+    // Pending filter edits block BindingForm submission until applied.
+    await field(member, 'campus').fill('north')
+    await expect(button(member, 'Add binding')).toBeDisabled()
     await filterBy(member, 'north', 'reviews', 'g2')
     expect(await bind(member, 'review_reader')).toMatchObject({
       school: 'east',
@@ -442,21 +461,43 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
   await expect(page.locator('article').first()).toContainText('binding.delete')
   await expect(page.locator('article').last()).toContainText('binding.create')
   await nav.getByText('Roles').click()
+  // Create a non-policy delegated role to verify / auto-redirects to the first allowed page
+  // and that an unauthorized ScopeFilter keeps the filter mounted so the user can recover.
+  await button(page, 'New role').click()
+  await field(page, 'code').fill('audit_only')
+  await page.locator('input[value="platform.audit.read"]').check()
+  await button(page, 'Save').click()
+  await expect(page.getByTestId('audit_only')).toBeVisible()
+  await nav.getByText('Role bindings').click()
+  await filterBy(page, 'north', '*', '*')
+  await bind(page, 'audit_only')
+  const auditor = await browser.newPage()
+  try {
+    await auditor.goto(admin)
+    await languages(auditor).selectOption('en-US')
+    await login(auditor, 'member')
+    await expect(auditor).toHaveURL(admin + '/audit?school=east')
+    await expect(auditor.getByRole('heading', { name: 'Audit Logs' })).toBeVisible()
+    const deniedAudit = auditor.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === '/api/v1/admin/audit-logs' &&
+        new URL(r.url()).searchParams.get('campus') === 'south',
+    )
+    await filterBy(auditor, 'south', '*', '*')
+    expect((await deniedAudit).status()).toBe(403)
+    await expect(auditor.getByText('Access denied')).toBeVisible()
+    await expect(field(auditor, 'campus')).toBeVisible()
+    await filterBy(auditor, 'north', '*', '*')
+    await expect(auditor.getByRole('alert')).toHaveCount(0)
+  } finally {
+    await auditor.close()
+  }
+  await revoke(page, page.getByRole('row').filter({ hasText: 'audit_only' }))
+  await nav.getByText('Roles').click()
+  await button(page.getByTestId('audit_only'), 'Delete').click()
+  await button(page.getByRole('dialog'), 'Delete').click()
+  await expect(page.getByTestId('audit_only')).toHaveCount(0)
   await button(page.getByTestId('review_reader'), 'Delete').click()
-  await button(page, 'Delete').click()
+  await button(page.getByRole('dialog'), 'Delete').click()
   await expect(page.getByTestId('review_reader')).toHaveCount(0)
-  await test.step('Web username cooldown for the local operator', async () => {
-    await page.goto(web + '/profile')
-    await languages(page).selectOption('en-US')
-    await button(page, 'Agree and continue').click()
-    await expect(field(page, 'username')).toHaveValue('admin')
-    await field(page, 'username').fill('new_admin')
-    await button(page, 'Save profile').click()
-    await expect(page.getByText(/Last changed on/)).toBeVisible()
-    await field(page, 'username').fill('next_admin')
-    const limited = response(page, 'PATCH', 'profile/me')
-    await button(page, 'Save profile').click()
-    expect((await limited).status()).toBe(429)
-    await expect(page.getByRole('alert')).toContainText('must wait')
-  })
 })

@@ -5,8 +5,6 @@ import {
   ref,
   shallowRef,
   watchEffect,
-  onMounted,
-  onUnmounted,
   type Component,
   type InjectionKey,
 } from 'vue'
@@ -65,20 +63,17 @@ export function useNavigation() {
   const { routes, principal } = useRuntime()
   const route = useRoute()
   const { data } = useCapabilities()
-  // Public feature flags survive a scoped denial so the user can switch schools.
-  const capabilities = computed<string[]>((previous) =>
-    data.value ? (data.value.enabled ?? []) : (previous ?? []),
+  // Retain the last confirmed public capability list across 403 purges and offline logout.
+  const loaded = computed<string[] | undefined>((previous) =>
+    data.value ? (data.value.enabled ?? []) : previous,
   )
+  const ready = computed(() => loaded.value !== undefined)
+  const capabilities = computed(() => loaded.value ?? [])
   const menus = computed(() => deriveMenus(routes, principal.value, capabilities.value))
   const current = computed(() => matchedRoute(route, principal.value, capabilities.value))
-  // Public sign-in options remain available when offline logout purges session queries.
-  const localAuth = computed<boolean>(
-    (previous) => data.value?.enabled?.includes('auth.local') ?? previous ?? false,
-  )
-  const oidc = computed<boolean>(
-    (previous) => data.value?.enabled?.includes('auth.oidc') ?? previous ?? false,
-  )
-  return { menus, current, data, localAuth, oidc }
+  const localAuth = computed(() => capabilities.value.includes('auth.local'))
+  const oidc = computed(() => capabilities.value.includes('auth.oidc'))
+  return { menus, current, data, ready, localAuth, oidc }
 }
 export function oidcLoginUrl(returnTo = location.pathname + location.search) {
   return '/api/v1/auth/oidc/login?return_to=' + encodeURIComponent(returnTo)
@@ -89,24 +84,46 @@ export function createStuHelperRouter(routes: ClientRoute[]) {
     routes: routes.map((r) => ({ ...r, meta: { ...r.meta } })),
   })
 }
+function normalizeSchool(raw: unknown) {
+  const value = typeof raw === 'string' ? raw.trim() : ''
+  return value && value !== '*' ? value : ''
+}
 function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages: Bundles) {
   const principal = shallowRef<User>()
   const router = createStuHelperRouter(routes)
   const school = computed({
     get() {
-      const value = router.currentRoute.value.query.school
-      return typeof value === 'string' && value !== '*' ? value.trim() : ''
+      return normalizeSchool(router.currentRoute.value.query.school)
     },
     set(value: string) {
+      const normalized = normalizeSchool(value)
       const { query, hash } = router.currentRoute.value
-      void router.replace({ query: { ...query, school: value.trim() || undefined }, hash })
+      void router.replace({ query: { ...query, school: normalized || undefined }, hash })
     },
   })
-  const forbidden = ref(false)
-  router.afterEach(() => {
-    forbidden.value = false
+  const themeKey = 'stuhelper.theme'
+  const media = window.matchMedia?.('(prefers-color-scheme: dark)')
+  const readTheme = (): 'dark' | 'light' => {
+    const saved = localStorage.getItem(themeKey)
+    return saved === 'dark' || saved === 'light' ? saved : media?.matches ? 'dark' : 'light'
+  }
+  const theme = ref<'dark' | 'light'>(readTheme())
+  const syncTheme = () => {
+    theme.value = readTheme()
+  }
+  media?.addEventListener('change', syncTheme)
+  const stopThemeWatch = watchEffect(() => {
+    document.documentElement.dataset.theme = theme.value
+    document.documentElement.style.colorScheme = theme.value
   })
-  const theme = ref<'dark' | 'light'>('light')
+  function toggleTheme() {
+    theme.value = theme.value === 'dark' ? 'light' : 'dark'
+    localStorage.setItem(themeKey, theme.value)
+  }
+  function disposeTheme() {
+    media?.removeEventListener('change', syncTheme)
+    stopThemeWatch()
+  }
   const locale = ref(localStorage.getItem('locale') ?? 'zh-CN')
   if (!Object.hasOwn(messages, locale.value)) locale.value = 'zh-CN'
   const sessionEpoch = ref(0)
@@ -114,7 +131,6 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
   const sessionEnabled = ref(true)
   const logoutUnconfirmed = ref(false)
   function clearSession(refresh: boolean) {
-    forbidden.value = false
     principal.value = undefined
     http.clear()
     purgeQueryCache(client.getQueryCache())
@@ -122,35 +138,21 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
     sessionEnabled.value = refresh
     sessionEpoch.value++
   }
+  async function refreshSession() {
+    const { data, error } = await http.api().GET('/api/v1/auth/session')
+    if (error) throw error
+    if (data) {
+      principal.value = data
+      authSeq.value++
+    }
+    return data
+  }
   let recheckInFlight = false
-  function sameGrants(a: User['grants'], b: User['grants']) {
-    if (a.length !== b.length) return false
-    return a.every(
-      (g, i) =>
-        g.permission === b[i].permission &&
-        g.school === b[i].school &&
-        g.campus === b[i].campus &&
-        g.module === b[i].module &&
-        g.group_id === b[i].group_id,
-    )
-  }
-  function principalChanged(prev: User, next: User) {
-    return (
-      prev.id !== next.id ||
-      prev.username !== next.username ||
-      prev.is_super_admin !== next.is_super_admin ||
-      prev.consent_required !== next.consent_required ||
-      prev.permissions.length !== next.permissions.length ||
-      prev.permissions.some((p, i) => p !== next.permissions[i]) ||
-      !sameGrants(prev.grants, next.grants)
-    )
-  }
   function handleAuthError(status: 401 | 403) {
     if (status === 401) {
       clearSession(false)
       return
     }
-    forbidden.value = true
     // Purge L1 immediately on 403 without unmounting the page or looping on scoped/consent errors.
     http.clear()
     purgeQueryCache(client.getQueryCache())
@@ -162,9 +164,8 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
       .GET('/api/v1/auth/session')
       .then(({ data }) => {
         if (!data || authSeq.value !== beforeAuthSeq || !principal.value) return
-        if (principalChanged(principal.value, data)) {
+        if (JSON.stringify(principal.value) !== JSON.stringify(data)) {
           principal.value = data
-          authSeq.value++
         }
       })
       .catch(() => {
@@ -198,8 +199,9 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
   return {
     http,
     router,
-    forbidden,
     theme,
+    toggleTheme,
+    disposeTheme,
     scope,
     locale,
     school,
@@ -209,6 +211,7 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
     sessionEnabled,
     logoutUnconfirmed,
     clearSession,
+    refreshSession,
     client,
     extensions,
     routes,
@@ -258,32 +261,17 @@ export function createShell(
           .some((q) => q.queryKey[0] === 'session' && q.state.data !== undefined),
     })
   }
-  return createApp(root)
+  const app = createApp(root)
     .provide(key, rt)
     .use(i18n)
     .use(rt.router)
     .use(VueQueryPlugin, { queryClient: rt.client })
+  app.onUnmount(rt.disposeTheme)
+  return app
 }
 export function useTheme() {
-  const { theme } = useRuntime()
-  const key = 'stuhelper.theme'
-  const system = window.matchMedia?.('(prefers-color-scheme: dark)')
-  const sync = () => {
-    const saved = localStorage.getItem(key)
-    theme.value = saved === 'dark' || saved === 'light' ? saved : system?.matches ? 'dark' : 'light'
-  }
-  sync()
-  watchEffect(() => {
-    document.documentElement.dataset.theme = theme.value
-    document.documentElement.style.colorScheme = theme.value
-  })
-  onMounted(() => system?.addEventListener('change', sync))
-  onUnmounted(() => system?.removeEventListener('change', sync))
-  function toggle() {
-    theme.value = theme.value === 'dark' ? 'light' : 'dark'
-    localStorage.setItem(key, theme.value)
-  }
-  return { theme, toggle }
+  const { theme, toggleTheme } = useRuntime()
+  return { theme, toggle: toggleTheme }
 }
 export function useSchoolScope() {
   return useRuntime().school
@@ -294,10 +282,28 @@ export function useScopedQuery<T>(
   args: () => unknown = () => null,
 ) {
   const { http, scope, sessionEpoch } = useRuntime()
-  return useQuery({
+  const authError = shallowRef<unknown>()
+  let runSeq = 0
+  const query = useQuery({
     queryKey: computed(() => [name, sessionEpoch.value, scope(), args()]),
-    queryFn: (ctx) => fetcher(http.forQuery(ctx)),
+    queryFn: async (ctx) => {
+      const seq = ++runSeq
+      authError.value = undefined
+      try {
+        return await fetcher(http.forQuery(ctx))
+      } catch (err) {
+        // purgeQueryCache clears in-flight queries on 403; retain the denial on this observer.
+        if (seq === runSeq && err instanceof HttpError && err.status === 403) {
+          authError.value = err
+        }
+        throw err
+      }
+    },
   })
+  return {
+    ...query,
+    error: computed(() => query.error.value ?? authError.value),
+  }
 }
 export function useScopedMutation<T>(
   fn: (http: HttpClient, input: T, key: string) => Promise<void>,
@@ -322,6 +328,7 @@ export function useSession() {
     sessionEnabled,
     logoutUnconfirmed,
     clearSession,
+    refreshSession,
   } = useRuntime()
   const session = useQuery({
     queryKey: computed(() => ['session', sessionEpoch.value] as const),
@@ -429,7 +436,7 @@ export function useSession() {
     login,
     logout,
     logoutUnconfirmed,
-    refresh: () => session.refetch({ throwOnError: true }),
+    refresh: refreshSession,
     loading: computed(() => sessionEnabled.value && session.isPending.value),
   }
 }

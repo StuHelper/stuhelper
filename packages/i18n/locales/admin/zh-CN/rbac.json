@@ -18,7 +18,8 @@
   "bindings.create": "新增绑定",
   "bindings.revoke": "撤销绑定",
   "bindings.confirm": "确认撤销",
-  "bindings.user": "用户 ID",
+  "bindings.user": "用户名",
+  "bindings.applyFirst": "请先应用上方筛选条件再新增绑定，避免误授通配作用域。",
   "bindings.name": "显示名称",
   "bindings.scope": "新绑定采用已应用的筛选范围，星号代表该维度全部。",
   "bindings.empty": "该范围内没有绑定"

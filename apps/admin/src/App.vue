@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { watchEffect } from 'vue'
+import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Alert, Button, ConfigProvider, theme as antTheme } from 'ant-design-vue'
 import zh from 'ant-design-vue/es/locale/zh_CN'
@@ -16,9 +17,17 @@ import {
 import logo from '../../../assets/logo/mark.svg'
 import AdminShell from './AdminShell.vue'
 const { t, locale } = useI18n()
+const route = useRoute()
 const { principal, login, logout, logoutUnconfirmed, loading } = useSession()
-const { menus, current, localAuth, oidc, data } = useNavigation()
+const { menus, current, localAuth, oidc, ready } = useNavigation()
 const { theme, toggle } = useTheme()
+function currentReturnTo() {
+  const base = import.meta.env.BASE_URL.endsWith('/')
+    ? import.meta.env.BASE_URL
+    : import.meta.env.BASE_URL + '/'
+  const url = new URL(route.fullPath.replace(/^\//, ''), location.origin + base)
+  return url.pathname + url.search
+}
 watchEffect(() => {
   document.title = 'StuHelper · ' + t(current.value?.title ?? 'common.admin')
 })
@@ -31,7 +40,7 @@ watchEffect(() => {
       token: { borderRadius: 10 },
     }"
   >
-    <AdminShell :menus="menus" :current="current" :ready="!!data">
+    <AdminShell :menus="menus" :current="current" :ready="ready">
       <template #tools>
         <Button
           type="text"
@@ -64,7 +73,7 @@ watchEffect(() => {
             </Button>
           </template>
         </Alert>
-        <Button v-if="oidc" size="large" :href="oidcLoginUrl()">
+        <Button v-if="oidc" size="large" :href="oidcLoginUrl(currentReturnTo())">
           {{ t('capability.auth.oidc') }}
         </Button>
         <AccountForm

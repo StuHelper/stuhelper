@@ -10,7 +10,7 @@ import logo from '../../../assets/logo/mark.svg'
 
 const props = defineProps<{ menus: ClientRoute[]; current?: RouteMeta; ready: boolean }>()
 const { t } = useI18n()
-const { principal, forbidden } = useRuntime()
+const { principal } = useRuntime()
 const route = useRoute()
 const router = useRouter()
 const school = useSchoolScope()
@@ -26,9 +26,9 @@ const defaultSchool = computed(() => {
   return grants.some((g) => g.school === '*') ? '' : (grants[0]?.school ?? '')
 })
 watch(
-  defaultSchool,
-  (value) => {
-    if (value) school.value = value
+  [defaultSchool, () => route.matched.length],
+  ([value, matched]) => {
+    if (value && matched > 0) school.value = value
   },
   { immediate: true },
 )
@@ -42,6 +42,22 @@ watch(
 const target = (path: string) => ({ path, query: { school: school.value || undefined } })
 const visited = computed(() =>
   tabs.value.flatMap((path) => props.menus.filter((item) => item.path === path)),
+)
+watch(
+  [
+    principal,
+    () => props.ready,
+    () => props.current,
+    () => props.menus,
+    () => route.path,
+    () => route.matched.length,
+  ],
+  ([user, ready, current, menus, path, matched]) => {
+    if (user && ready && matched > 0 && !current && path === '/' && menus.length > 0) {
+      void router.replace(target(menus[0].path))
+    }
+  },
+  { immediate: true },
 )
 watch(
   [() => route.path, () => props.current, principal],
@@ -110,13 +126,8 @@ function close(path: string) {
       </div>
       <section class="page">
         <h1 v-if="current">{{ t(current.title) }}</h1>
-        <Alert
-          v-if="forbidden || (ready && !current)"
-          type="error"
-          show-icon
-          :message="t('error.forbidden')"
-        />
-        <RouterView v-else-if="current && !defaultSchool" :key="school" />
+        <Alert v-if="ready && !current" type="error" show-icon :message="t('error.forbidden')" />
+        <RouterView v-else-if="current && !defaultSchool" />
       </section>
     </main>
   </div>

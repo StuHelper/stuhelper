@@ -70,7 +70,6 @@ func run() error {
 	defer provider.Close()
 	test := exec.Command("pnpm", "exec", "playwright", "test", "--config", "e2e/playwright.config.mjs")
 	test.Env = append(os.Environ(), "DATABASE_URL="+d.Runtime,
-		"E2E_MEMBER_ID="+memberID,
 		"STUHELPER_OIDC_ISSUER="+provider.URL,
 		"STUHELPER_OIDC_CLIENT_ID=browser",
 		"STUHELPER_OIDC_CLIENT_SECRET="+secret,
@@ -89,11 +88,12 @@ func run() error {
  EXISTS(SELECT FROM identity.users u
    JOIN identity.user_identities i ON i.user_id=u.id
    JOIN identity.legal_consents c ON c.user_id=u.id
-   WHERE i.issuer=$1 AND i.subject='student' AND u.username='alice_stu'
+   WHERE i.issuer=$1 AND i.subject='student' AND u.username='alice_next'
    AND c.document_key='terms' AND c.version='2026-01'
    AND u.display_name='Alice A.' AND u.bio='Field notes' AND u.preferred_school='East'
    AND u.preferred_locale='fr-FR' AND u.avatar_url='https://example.org/new.png'
    AND u.privacy_settings->>'show_avatar'='false' AND u.status='active'
+   AND u.username_changed_at IS NOT NULL
    AND u.closure_requested_at IS NULL AND u.closure_effective_at IS NULL),
  EXISTS(SELECT FROM platform.policies p JOIN platform.audit_logs a ON a.actor_id=p.updated_by
    WHERE p.key='reviews.default_moderation_mode' AND p.scope_school='east' AND p.value='"pending"'::jsonb

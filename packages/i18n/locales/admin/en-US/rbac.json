@@ -18,7 +18,8 @@
   "bindings.create": "Add binding",
   "bindings.revoke": "Revoke binding",
   "bindings.confirm": "Confirm revocation",
-  "bindings.user": "User ID",
+  "bindings.user": "Username",
+  "bindings.applyFirst": "Apply the pending filter edits above before adding a binding to avoid granting a broader scope.",
   "bindings.name": "Display name",
   "bindings.scope": "The new binding uses the applied filters. An asterisk includes all values in that dimension.",
   "bindings.empty": "No bindings in this scope"

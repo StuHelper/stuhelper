@@ -33,7 +33,8 @@ ORDER BY p.permission,b.school,b.campus,b.module,b.group_id;
 
 -- name: Bindings :many
 SELECT b.id::text AS id, b.user_id::text AS user_id, u.username, u.display_name,
-    b.role_id::text AS role_id, r.code AS role_code,
+    b.role_id::text AS role_id, r.code AS role_code, r.is_system AS role_is_system,
+    ARRAY(SELECT p.permission FROM platform.role_permissions p WHERE p.role_id=r.id ORDER BY p.permission)::text[] AS role_permissions,
     b.school, b.campus, b.module, b.group_id
 FROM platform.role_bindings b
 JOIN identity.users u ON u.id=b.user_id
