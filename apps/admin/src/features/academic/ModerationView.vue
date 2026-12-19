@@ -69,11 +69,16 @@ watch(
   },
 )
 watch(
-  [items, () => route.query.selected],
-  ([list, id]) => {
+  [items, () => route.query.selected, () => rows.isFetching.value, () => rows.hasNextPage.value],
+  ([list, id, fetching, hasNext]) => {
     if (!id) selected.value = ''
     else if (list.some((row) => row.id === id)) selected.value = String(id)
-    else if (selected.value !== id) selected.value = ''
+    else if (selected.value !== id) {
+      selected.value = ''
+      if (!fetching && !hasNext) {
+        void router.replace({ query: { ...route.query, selected: undefined } })
+      }
+    }
   },
   { immediate: true },
 )
@@ -195,6 +200,7 @@ const entryColumns = computed(() => [
 
       <ModerationFilters
         :filters="filters"
+        @update:filters="(value) => Object.assign(filters, value)"
         :mode="mode"
         :school="scope.school"
         :locked="locked"

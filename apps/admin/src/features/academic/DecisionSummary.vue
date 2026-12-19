@@ -55,7 +55,7 @@ const proposedSegments = computed(() => {
     </DescriptionsItem>
   </Descriptions>
 
-  <section class="rounded border p-4">
+  <section class="rounded border border-border p-4">
     <h3 v-if="entry.title" class="mb-2 text-base font-semibold">
       {{ entry.title }}
     </h3>
@@ -72,7 +72,7 @@ const proposedSegments = computed(() => {
     </div>
   </section>
 
-  <section v-if="proposed" class="rounded border p-4">
+  <section v-if="proposed" class="rounded border border-border p-4">
     <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
       <h4 class="text-sm font-semibold">
         {{ t(append ? 'page.moderation.appendForReview' : 'page.moderation.proposedEdit') }}

@@ -75,6 +75,7 @@ const batch = useScopedMutation<Schema['BatchInputBody']>(async (http, body, key
   emit('changed')
 })
 const busy = computed(() => props.blocked || batch.isPending.value)
+const staleConflict = computed(() => errorKey(batch.error.value) === 'error.conflict')
 watch(batch.isPending, (value) => emit('pending', value))
 watch(
   [chosen, batchAction, reason],
@@ -100,6 +101,11 @@ function prepare() {
     reason: reason.value.trim() || undefined,
     items: selected.value.map(({ id, revision }) => ({ id, expected_revision: revision })),
   }
+}
+function reloadBatch() {
+  preview.value = undefined
+  batch.reset()
+  emit('changed')
 }
 function cancel() {
   chosen.value = []
@@ -172,10 +178,13 @@ function cancel() {
         v-if="preview"
         type="primary"
         :loading="batch.isPending.value"
-        :disabled="busy"
+        :disabled="busy || staleConflict"
         @click="batch.mutate(preview)"
       >
         {{ t('page.moderation.applyBatch') }}
+      </Button>
+      <Button v-if="staleConflict" :disabled="busy" @click="reloadBatch">
+        {{ t('page.common.retry') }}
       </Button>
       <Button :disabled="busy" @click="cancel">{{ t('page.common.cancel') }}</Button>
     </Space>

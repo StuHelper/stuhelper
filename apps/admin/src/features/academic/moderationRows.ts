@@ -20,7 +20,7 @@ export const entryStates = ['pending', 'published', 'flagged', 'hidden', 'remove
 export function useModerationRows(mode: 'queue' | 'content') {
   const route = useRoute()
   const router = useRouter()
-  const selection = useFilter()
+  const selection = useFilter('reviews')
   const queue = mode === 'queue'
   const scope = computed(() => ({
     school: selection.value.school === '*' ? '' : selection.value.school,

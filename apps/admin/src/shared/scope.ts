@@ -13,7 +13,7 @@ export function covers(grant: Scope, target: Scope) {
 export function schoolScope(school = ''): Scope {
   return { school: school || '*', campus: '*', module: '*', group_id: '*' }
 }
-export function useFilter() {
+export function useFilter(requiredModule?: string) {
   const { principal } = useRuntime()
   const route = useRoute()
   const router = useRouter()
@@ -23,7 +23,11 @@ export function useFilter() {
     const permission = route.meta.permission
     const grants =
       principal.value?.grants.filter(
-        (g) => g.permission === permission && (g.school === '*' || g.school === scope.school),
+        (g) =>
+          g.permission === permission &&
+          (g.school === '*' || g.school === scope.school) &&
+          (!requiredModule ||
+            (g.group_id === '*' && (g.module === '*' || g.module === requiredModule))),
       ) ?? []
     if (grants.length && !grants.some((g) => covers(g, scope))) {
       const { campus, module, group_id } = grants[0]

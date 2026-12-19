@@ -1,3 +1,5 @@
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
+
 @theme {
   --color-background: hsl(var(--background));
   --color-background-deep: hsl(var(--background-deep));

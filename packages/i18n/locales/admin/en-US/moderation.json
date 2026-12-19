@@ -100,7 +100,7 @@
   "page.moderation.categorySummary": "Waiting by category",
   "page.moderation.categorySummaryWaiting": "Waiting tasks at this school: {count}",
   "page.moderation.categorySummaryEmpty": "No categorised tasks are waiting.",
-  "page.moderation.shortcutsHint": "Shortcuts: J / K switch item · A quick approve · R focus reject · Space zoom preview · H Select hide",
+  "page.moderation.shortcutsHint": "Shortcuts: J / K switch item · A quick approve · R focus reject · Space zoom preview · H select hide",
   "page.moderation.kind.course": "Course review",
   "page.moderation.kind.mentor": "Mentor comment",
   "page.moderation.kind.reply": "Discussion reply",
