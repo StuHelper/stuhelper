@@ -54,12 +54,12 @@ type coursesInput struct {
 	Category    string `query:"category_id" format:"uuid"`
 	Nature      string `query:"nature_id" format:"uuid"`
 	TeacherCode string `query:"teacher_code" pattern:"^[1-9][0-9]{9}$"`
-	Sort        string `query:"sort" enum:"name,code,recent" default:"name"`
+	Sort        string `query:"sort" enum:"name,code,recent,reviews,recommend" default:"name"`
 }
 
 type teachersInput struct {
 	BrowseInput
-	Sort string `query:"sort" enum:"name,recent" default:"name"`
+	Sort string `query:"sort" enum:"name,recent,reviews,recommend" default:"name"`
 }
 
 type adminCoursesInput struct {
@@ -67,13 +67,13 @@ type adminCoursesInput struct {
 	Category    string `query:"category_id" format:"uuid"`
 	Nature      string `query:"nature_id" format:"uuid"`
 	TeacherCode string `query:"teacher_code" pattern:"^[1-9][0-9]{9}$"`
-	Sort        string `query:"sort" enum:"name,code,recent" default:"name"`
+	Sort        string `query:"sort" enum:"name,code,recent,reviews,recommend" default:"name"`
 	Status      string `query:"status" enum:"all,active,inactive,merged" default:"all"`
 }
 
 type adminTeachersInput struct {
 	BrowseInput
-	Sort   string `query:"sort" enum:"name,recent" default:"name"`
+	Sort   string `query:"sort" enum:"name,recent,reviews,recommend" default:"name"`
 	Status string `query:"status" enum:"all,active,inactive,merged" default:"all"`
 }
 
@@ -129,6 +129,32 @@ func (a *API) catalogCursor(ctx context.Context, p paging) (Codec[catalog.Positi
 	return codec, pos, err
 }
 
+func browseDirectory[T catalog.CoursesPage | catalog.TeachersPage](ctx context.Context, a *API, p paging, read func(context.Context, catalog.Filter, catalog.Position) (T, *catalog.Position, error)) (*output[T], error) {
+	settings, err := reviewService(ctx, a.store.queries).Policy(ctx, p.filter.School)
+	if err != nil {
+		return nil, err
+	}
+	p.filter.MinimumReviews = int32(settings.MinReviews)
+	codec, pos, err := a.catalogCursor(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	page, next, err := read(ctx, p.filter, pos)
+	if next != nil {
+		cursor, e := codec.Encode(*next)
+		if e != nil {
+			return nil, e
+		}
+		switch v := any(&page).(type) {
+		case *catalog.CoursesPage:
+			v.NextCursor = cursor
+		case *catalog.TeachersPage:
+			v.NextCursor = cursor
+		}
+	}
+	return catalogOutput(page, err)
+}
+
 func (a *API) browseRoutes(r catalog.Reader, policy RoutePolicy, path string) {
 	if policy.Auth == Admin {
 		Register(a, op("GET", path+"/courses", "listAdminCourses"), policy, func(ctx context.Context, in *adminCoursesInput) (*output[catalog.CoursesPage], error) {
@@ -137,27 +163,11 @@ func (a *API) browseRoutes(r catalog.Reader, policy RoutePolicy, path string) {
 				Category: in.Category, Nature: in.Nature, TeacherCode: in.TeacherCode,
 				Query: in.Query, Limit: in.Limit, Sort: in.Sort,
 			}
-			codec, pos, err := a.catalogCursor(ctx, paging{"listAdminCourses", in.Cursor, f})
-			if err != nil {
-				return nil, err
-			}
-			page, next, err := r.Courses(ctx, f, pos)
-			if next != nil {
-				page.NextCursor, err = codec.Encode(*next)
-			}
-			return catalogOutput(page, err)
+			return browseDirectory(ctx, a, paging{"listAdminCourses", in.Cursor, f}, r.Courses)
 		})
 		Register(a, op("GET", path+"/teachers", "listAdminTeachers"), policy, func(ctx context.Context, in *adminTeachersInput) (*output[catalog.TeachersPage], error) {
 			f := catalog.Filter{Admin: true, Status: in.Status, School: in.School, Campus: in.Campus, Department: in.Department, Query: in.Query, Limit: in.Limit, Sort: in.Sort}
-			codec, pos, err := a.catalogCursor(ctx, paging{"listAdminTeachers", in.Cursor, f})
-			if err != nil {
-				return nil, err
-			}
-			page, next, err := r.Teachers(ctx, f, pos)
-			if next != nil {
-				page.NextCursor, err = codec.Encode(*next)
-			}
-			return catalogOutput(page, err)
+			return browseDirectory(ctx, a, paging{"listAdminTeachers", in.Cursor, f}, r.Teachers)
 		})
 		return
 	}
@@ -167,27 +177,11 @@ func (a *API) browseRoutes(r catalog.Reader, policy RoutePolicy, path string) {
 			Category: in.Category, Nature: in.Nature, TeacherCode: in.TeacherCode,
 			Query: in.Query, Limit: in.Limit, Sort: in.Sort,
 		}
-		codec, pos, err := a.catalogCursor(ctx, paging{"listSchoolCourses", in.Cursor, f})
-		if err != nil {
-			return nil, err
-		}
-		page, next, err := r.Courses(ctx, f, pos)
-		if next != nil {
-			page.NextCursor, err = codec.Encode(*next)
-		}
-		return catalogOutput(page, err)
+		return browseDirectory(ctx, a, paging{"listSchoolCourses", in.Cursor, f}, r.Courses)
 	})
 	Register(a, op("GET", path+"/teachers", "listSchoolTeachers"), policy, func(ctx context.Context, in *teachersInput) (*output[catalog.TeachersPage], error) {
 		f := catalog.Filter{School: in.School, Campus: in.Campus, Department: in.Department, Query: in.Query, Limit: in.Limit, Sort: in.Sort}
-		codec, pos, err := a.catalogCursor(ctx, paging{"listSchoolTeachers", in.Cursor, f})
-		if err != nil {
-			return nil, err
-		}
-		page, next, err := r.Teachers(ctx, f, pos)
-		if next != nil {
-			page.NextCursor, err = codec.Encode(*next)
-		}
-		return catalogOutput(page, err)
+		return browseDirectory(ctx, a, paging{"listSchoolTeachers", in.Cursor, f}, r.Teachers)
 	})
 }
 

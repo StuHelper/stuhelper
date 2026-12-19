@@ -44,6 +44,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/moderation/summary": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["moderationSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/moderation/tasks": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listModerationTasks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/moderation/tasks/batch": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["batchDecideModerationTasks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/moderation/tasks/{id}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["getModerationTask"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/moderation/tasks/{id}/decisions": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["decideModerationTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/policies": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get: operations["policies"];
@@ -60,6 +115,50 @@ export interface paths {
         get?: never;
         put: operations["updatePolicy"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/reviews": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listAdminReviews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/reviews/{id}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["getAdminReview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/reviews/{id}/author-reveal": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["revealReviewAuthor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/reviews/{id}/moderate": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["moderateReview"];
         delete?: never;
         options?: never;
         head?: never;
@@ -253,6 +352,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/schools/{school}/terms": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listAdminTerms"];
+        put?: never;
+        post: operations["createTerm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/schools/{school}/terms/{id}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["updateTerm"];
+        trace?: never;
+    };
     "/api/v1/admin/users/{username}/pii": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get?: never;
@@ -352,6 +473,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/review-drafts": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listReviewDrafts"];
+        put?: never;
+        post: operations["createReviewDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/review-drafts/{id}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["deleteReviewDraft"];
+        options?: never;
+        head?: never;
+        patch: operations["updateReviewDraft"];
+        trace?: never;
+    };
+    "/api/v1/me/review-drafts/{id}/publish": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["publishReviewDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/review-votes": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listMyReviewVotes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/reviews": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listMyReviews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/reviews/{id}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["getMyReview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/profile/closure": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get?: never;
@@ -372,6 +559,50 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["updateProfile"];
+        trace?: never;
+    };
+    "/api/v1/reviews/{short_code}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["getReview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["editReview"];
+        trace?: never;
+    };
+    "/api/v1/reviews/{short_code}/actions": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["actOnReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reviews/{short_code}/replies": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["replyToReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reviews/{short_code}/vote": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put: operations["voteReview"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/schools": {
@@ -418,6 +649,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/schools/{school}/reviews": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listReviews"];
+        put?: never;
+        post: operations["createReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schools/{school}/reviews/composer": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["getReviewComposer"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schools/{school}/reviews/summaries": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["getReviewSummaries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schools/{school}/reviews/summary": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["getReviewSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/schools/{school}/search": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get: operations["searchSchoolCatalog"];
@@ -443,6 +718,17 @@ export interface paths {
     "/api/v1/schools/{school}/teachers/{short_code}": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get: operations["getSchoolTeacher"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schools/{school}/terms": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listTerms"];
         put?: never;
         post?: never;
         delete?: never;
@@ -511,7 +797,9 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         AcceptInputBody: { document_key?: "terms"; version: string; };
+        ActionResult: { append_id?: string; state: string; task_id?: string; };
         AuditEntry: { action: string; actor_id: string; after_value: unknown; before_value: unknown; campus: string; created_at: string; group_id: string; id: string; module: string; reason: string; school: string; target_id: string; target_type: string; };
+        BatchInputBody: { action: "approve" | "reject" | "hide" | "remove" | "restore" | "feature" | "unfeature"; category?: string; items: components["schemas"]["TaskRef"][] | null; reason?: string; };
         BindingInputBody: { campus: string; group_id: string; module: string; reason?: string; role_id: string; school: string; username: string; };
         BindingView: { campus: string; can_revoke: boolean; display_name: string; group_id: string; id: string; module: string; role_code: string; role_id: string; school: string; user_id: string; username: string; };
         Campus: { created_at: string; id: string; name: string; revision: number; short_name: string; slug: string; status: string; updated_at: string; };
@@ -519,10 +807,11 @@ export interface components {
         Capabilities: { enabled: string[] | null; version: string; };
         Change: { expected_revision: number; reason?: string; school?: string; value: unknown; };
         Closure: { closure_effective_at: string; };
+        Composer: { draft_ids: string[]; eligible: boolean; entry_ids: string[]; target_id: string; teachers: components["schemas"]["ReviewTeacher"][]; terms: components["schemas"]["Term"][]; };
         Course: { aliases: string[]; campus_id: string | null; canonical_id: string | null; category_id: string | null; course_code: string; created_at: string; credits: number | null; department_id: string | null; description: string; english_name: string; former_codes: string[]; former_names: string[]; hours: number | null; id: string; name: string; nature_id: string | null; revision: number; short_code: string; status: string; updated_at: string; };
         CourseDetail: { campus?: components["schemas"]["CampusRef"]; category?: components["schemas"]["NamedRef"]; course: components["schemas"]["Course"]; department?: components["schemas"]["NamedRef"]; nature?: components["schemas"]["NamedRef"]; redirected_from?: string; school: components["schemas"]["School"]; teachers: components["schemas"]["Teacher"][]; };
         CourseFacets: { campuses: components["schemas"]["Facet"][]; categories: components["schemas"]["Facet"][]; departments: components["schemas"]["Facet"][]; natures: components["schemas"]["Facet"][]; };
-        CourseItem: { aliases: string[]; campus_id: string | null; canonical_id: string | null; category_id: string | null; course_code: string; created_at: string; credits: number | null; department_id: string | null; description: string; english_name: string; former_codes: string[]; former_names: string[]; hours: number | null; id: string; name: string; nature_id: string | null; revision: number; short_code: string; status: string; teacher_ids: string[]; teachers: components["schemas"]["TeacherRef"][]; updated_at: string; };
+        CourseItem: { aliases: string[]; campus_id: string | null; canonical_id: string | null; category_id: string | null; course_code: string; created_at: string; credits: number | null; department_id: string | null; description: string; english_name: string; former_codes: string[]; former_names: string[]; hours: number | null; id: string; name: string; nature_id: string | null; recommendation: "unrated" | "not_recommended" | "average" | "recommended" | "strongly_recommended"; review_count: number; revision: number; short_code: string; status: string; teacher_ids: string[]; teachers: components["schemas"]["TeacherRef"][]; updated_at: string; };
         CoursesPage: { facets: components["schemas"]["CourseFacets"]; items: components["schemas"]["CourseItem"][]; next_cursor: string; total: number; };
         CreateCampusInputBody: { name: string; reason?: string; short_name?: string; slug: string; status: "active" | "inactive"; };
         CreateCourse: { aliases?: string[]; campus_id?: string | null; category_id?: string | null; course_code?: string; credits?: number | null; department_id?: string | null; description?: string; english_name?: string; former_codes?: string[]; former_names?: string[]; hours?: number | null; name: string; nature_id?: string | null; reason?: string; status: "active" | "inactive"; teacher_ids?: string[]; };
@@ -530,29 +819,68 @@ export interface components {
         CreateSchoolInputBody: { code?: string; description?: string; english_name?: string; name: string; reason?: string; short_name?: string; slug: string; status: "active" | "inactive"; };
         CreateTaxonomy: { kind: "category" | "nature"; name: string; reason?: string; sort_order?: number; status: "active" | "inactive"; };
         CreateTeacher: { aliases?: string[]; avatar_url?: string; bio?: string; campus_id?: string | null; department_id?: string | null; homepage_url?: string; name: string; reason?: string; status: "active" | "inactive"; title?: string; };
+        CreateTerm: { code: string; ends_on: string; name: string; reason?: string; starts_on: string; status: "active" | "inactive"; };
         CredentialsBody: { password: string; username: string; };
+        DecideInputBody: { action: "approve" | "reject" | "hide" | "remove" | "restore" | "feature" | "unfeature"; category?: string; expected_revision: number; reason?: string; };
+        DecisionReceipt: { id: string; revision: number; state: string; };
         Department: { code: string; created_at: string; id: string; name: string; revision: number; status: string; updated_at: string; };
+        Dimensions5Int64: { difficulty: number[]; grading: number[]; quality: number[]; recommendation: number[]; workload: number[]; };
+        DimensionsFloat64: { difficulty: number; grading: number; quality: number; recommendation: number; workload: number; };
+        DraftPayload: { assessment_method?: string; body?: string; disclosures?: string[] | null; grade?: components["schemas"]["Grade"]; ratings?: components["schemas"]["Ratings"]; signed?: boolean; teacher_ids?: string[] | null; term_id?: string; title?: string; };
+        EditDraftInputBody: { expected_revision: number; payload?: components["schemas"]["DraftPayload"]; withdrawn?: boolean; };
+        ExpectedRevision: { expected_revision: number; };
         Facet: { count: number; id: string; name: string; slug?: string; };
+        Grade: { scale: "percent"; value: number; } | { scale: "five_level"; value: "excellent" | "good" | "medium" | "pass" | "fail"; } | { scale: "two_level"; value: "pass" | "fail"; } | { scale: "withdrawn"; };
         Grant: { campus: string; group_id: string; module: string; permission: string; school: string; };
         IdentitySummaryRow: { display_name: string; id: string; issuers: string[] | null; status: string; username: string; };
         MergeInputBody: { reason?: string; source_revision: number; target_id: string; target_revision: number; };
+        ModerationSummaryRow: { decided: number; failed: number; waiting: number; };
+        MyReviewVotesRow: { review_id: string; short_code: string; vote: number; };
         NamedRef: { id: string; name: string; };
+        NewDraft: { kind: "course" | "mentor" | "reply"; parent_id?: string; payload: components["schemas"]["DraftPayload"]; root_id?: string; school: string; target_id: string; target_kind: "course" | "teacher"; };
+        NewReview: { assessment_method?: string; body: string; disclosures?: string[] | null; grade?: components["schemas"]["Grade"]; kind: "course" | "mentor"; ratings: components["schemas"]["Ratings"]; signed?: boolean; target_id: string; target_kind: "course" | "teacher"; teacher_ids?: string[] | null; term_id: string; title?: string; };
         Page: { cursor: string; items: components["schemas"]["AuditEntry"][] | null; };
         PatchCampusInputBody: { name?: string; reason?: string; revision: number; short_name?: string; status?: "active" | "inactive"; };
         PatchCourse: { aliases?: string[]; campus_id?: string | null; category_id?: string | null; course_code?: string; credits?: number | null; department_id?: string | null; description?: string; english_name?: string; former_codes?: string[]; former_names?: string[]; hours?: number | null; name?: string; nature_id?: string | null; reason?: string; revision: number; status?: "active" | "inactive"; teacher_ids?: string[]; };
         PatchDepartment: { code?: string; name?: string; reason?: string; revision: number; status?: "active" | "inactive"; };
+        PatchReviewInputBody: { assessment_method?: string; body?: string; disclosures?: string[]; expected_revision: number; grade?: components["schemas"]["Grade"]; ratings?: components["schemas"]["Ratings"]; signed?: boolean; title?: string; };
         PatchSchoolInputBody: { code?: string; description?: string; english_name?: string; name?: string; reason?: string; revision: number; short_name?: string; status?: "active" | "inactive"; };
         PatchTaxonomyInputBody: { name?: string; reason?: string; revision: number; sort_order?: number; status?: "active" | "inactive"; };
         PatchTeacher: { aliases?: string[]; avatar_url?: string; bio?: string; campus_id?: string | null; department_id?: string | null; homepage_url?: string; name?: string; reason?: string; revision: number; status?: "active" | "inactive"; title?: string; };
+        PatchTerm: { code?: string; ends_on?: string; expected_revision: number; name?: string; reason?: string; starts_on?: string; status?: "active" | "inactive"; };
         Policy: { choices?: string[] | null; configured: unknown; default: unknown; description: string; effective: unknown; key: string; kind: string; max?: number; min?: number; revision: number; school: boolean; title: string; };
+        Preview: { body: string; proposed_body?: string; short_code: string; state: string; title: string; };
         Principal: { closure_effective_at: string | null; consent_required: boolean; display_name: string; grants: components["schemas"]["Grant"][]; id: string; is_super_admin: boolean; permissions: string[]; username: string; };
         Privacy: { show_avatar: boolean; show_bio: boolean; show_school: boolean; };
         PrivacyPatch: { show_avatar?: boolean; show_bio?: boolean; show_school?: boolean; };
         Problem: { code: string; detail: string; status: number; title: string; type: string; };
         Profile: { avatar_url: string; bio: string; closure_effective_at: string | null; display_name: string; preferred_locale: string; preferred_school: string; privacy_settings: components["schemas"]["Privacy"]; username: string; username_changed_at: string | null; };
         ProfileInputBody: { avatar_url?: string; bio?: string; display_name?: string; preferred_locale?: "zh-CN" | "en-US" | "fr-FR" | "ru-RU" | "ja-JP" | "ko-KR" | "es-ES" | "ar-EG"; preferred_school?: string; privacy_settings?: components["schemas"]["PrivacyPatch"]; username?: string; };
+        PublicAuthor: { avatar_url: string; display_name: string; username: string; };
         PublicProfileRow: { avatar_url: string; bio: string; display_name: string; preferred_school: string; username: string; };
+        Ratings: { difficulty: number; grading: number; quality: number; recommendation: number; workload: number; };
         ReasonInput: { reason?: string; };
+        RevealReviewAuthorRow: { display_name: string; user_id: string; username: string; };
+        Review: { appends: components["schemas"]["ReviewAppend"][]; assessment_method: string; author?: components["schemas"]["PublicAuthor"]; body: string; campus: string; campus_id?: string; created_at: string; disclosures: string[]; downvotes: number; featured: boolean; grade?: components["schemas"]["Grade"]; id: string; kind: "course" | "mentor" | "reply"; mine: boolean; moderation_reason_code: string; parent_id?: string; published_at?: string; ratings?: components["schemas"]["Ratings"]; reply_count: number; revision: number; root_id?: string; school: string; school_id: string; short_code: string; signed: boolean; state: "published" | "pending" | "flagged" | "hidden" | "removed" | "withdrawn"; target_id: string; target_kind: "course" | "teacher"; teacher_ids: string[]; term_id?: string; title: string; updated_at: string; upvotes: number; };
+        ReviewAction: { action: "append" | "withdraw" | "request_edit" | "request_delete" | "appeal" | "report"; body?: string; category?: string; expected_revision?: number; reason?: string; };
+        ReviewAppend: { body: string; created_at: string; id: string; state: "pending" | "published" | "removed"; };
+        ReviewDetail: { appends: components["schemas"]["ReviewAppend"][]; assessment_method: string; author?: components["schemas"]["PublicAuthor"]; body: string; campus: string; campus_id?: string; created_at: string; disclosures: string[]; downvotes: number; featured: boolean; grade?: components["schemas"]["Grade"]; id: string; kind: "course" | "mentor" | "reply"; mine: boolean; moderation_reason_code: string; parent_id?: string; published_at?: string; ratings?: components["schemas"]["Ratings"]; replies: components["schemas"]["Review"][]; reply_count: number; revision: number; root_id?: string; school: string; school_id: string; short_code: string; signed: boolean; state: "published" | "pending" | "flagged" | "hidden" | "removed" | "withdrawn"; target_id: string; target_kind: "course" | "teacher"; teacher_ids: string[]; term_id?: string; title: string; updated_at: string; upvotes: number; };
+        ReviewDraft: { created_at: string; expires_at: string; id: string; kind: "course" | "mentor" | "reply"; parent_id?: string; payload: components["schemas"]["DraftPayload"]; revision: number; root_id?: string; school: string; target_id: string; target_kind: "course" | "teacher"; updated_at: string; withdrawn: boolean; };
+        ReviewPage: { items: components["schemas"]["Review"][]; next_cursor: string; };
+        ReviewReply: { body: string; parent_id?: string; signed?: boolean; };
+        ReviewSummaries: { items: components["schemas"]["ReviewSummary"][]; };
+        ReviewSummary: {
+            assessment_methods: { [key: string]: number; };
+            averages: components["schemas"]["DimensionsFloat64"];
+            distribution: components["schemas"]["Dimensions5Int64"];
+            recommendation: "unrated" | "not_recommended" | "average" | "recommended" | "strongly_recommended";
+            review_count: number;
+            target_id: string;
+            target_kind: "course" | "teacher";
+            terms: components["schemas"]["ReviewTrend"][];
+        };
+        ReviewTeacher: { id: string; name: string; short_code: string; };
+        ReviewTrend: { averages: components["schemas"]["DimensionsFloat64"]; review_count: number; term_id: string; term_name: string; };
         Revision: { revision: number; };
         RoleChange: { code: string; permissions: string[]; reason?: string; };
         RolesRow: { code: string; id: string; is_system: boolean; permissions: string[] | null; };
@@ -561,14 +889,21 @@ export interface components {
         SearchHit: { category?: string; category_id?: string; code?: string; credits?: number; department?: string; id: string; kind: "school" | "course" | "teacher"; name: string; school: string; short_code?: string; title?: string; };
         SearchPage: { items: components["schemas"]["SearchHit"][]; next_cursor: string; };
         Structure: { campuses: components["schemas"]["Campus"][]; categories: components["schemas"]["Taxonomy"][]; code: string; created_at: string; departments: components["schemas"]["Department"][]; description: string; english_name: string; id: string; name: string; natures: components["schemas"]["Taxonomy"][]; revision: number; short_name: string; slug: string; status: string; updated_at: string; };
+        Task: { campus: string; category: string; content_kind: string; created_at: string; decided_at?: string; decision_action: string; decision_reason: string; id: string; module: string; reason: string; revision: number; school: string; state: "waiting" | "decided" | "failed"; target_id: string; target_revision: number; ticket_no: string; updated_at: string; };
+        TaskDetail: { campus: string; category: string; content_kind: string; created_at: string; decided_at?: string; decision_action: string; decision_reason: string; id: string; module: string; preview: components["schemas"]["Preview"]; reason: string; revision: number; school: string; state: "waiting" | "decided" | "failed"; target_id: string; target_revision: number; ticket_no: string; updated_at: string; };
+        TaskPage: { items: components["schemas"]["Task"][]; next_id?: string; };
+        TaskRef: { expected_revision: number; id: string; };
         Taxonomy: { created_at: string; id: string; name: string; revision: number; sort_order: number; status: string; updated_at: string; };
         Teacher: { aliases: string[]; avatar_url: string; bio: string; campus_id: string | null; canonical_id: string | null; created_at: string; department_id: string | null; homepage_url: string; id: string; name: string; revision: number; short_code: string; status: string; title: string; updated_at: string; };
         TeacherDetail: { campus?: components["schemas"]["CampusRef"]; courses: components["schemas"]["Course"][]; department?: components["schemas"]["NamedRef"]; redirected_from?: string; school: components["schemas"]["School"]; teacher: components["schemas"]["Teacher"]; };
         TeacherFacets: { campuses: components["schemas"]["Facet"][]; departments: components["schemas"]["Facet"][]; };
-        TeacherItem: { aliases: string[]; avatar_url: string; bio: string; campus_id: string | null; canonical_id: string | null; course_count: number; created_at: string; department_id: string | null; homepage_url: string; id: string; name: string; revision: number; short_code: string; status: string; title: string; updated_at: string; };
+        TeacherItem: { aliases: string[]; avatar_url: string; bio: string; campus_id: string | null; canonical_id: string | null; course_count: number; created_at: string; department_id: string | null; homepage_url: string; id: string; name: string; recommendation: "unrated" | "not_recommended" | "average" | "recommended" | "strongly_recommended"; review_count: number; revision: number; short_code: string; status: string; title: string; updated_at: string; };
         TeacherRef: { id: string; name: string; short_code: string; title?: string; };
         TeachersPage: { facets: components["schemas"]["TeacherFacets"]; items: components["schemas"]["TeacherItem"][]; next_cursor: string; total: number; };
+        Term: { code: string; ends_on: string; id: string; name: string; revision: number; school_id: string; starts_on: string; status: "active" | "inactive"; };
         Terms: { accepted: boolean; document_key: string; version: string; };
+        VoteInputBody: { vote: -1 | 0 | 1; };
+        VoteResult: { downvotes: number; upvotes: number; vote: number; };
     };
     responses: never;
     parameters: never;
@@ -672,6 +1007,105 @@ export interface operations {
             };
         };
     };
+    moderationSummary: {
+        parameters: {
+            query?: { school?: string; campus?: string; };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["ModerationSummaryRow"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listModerationTasks: {
+        parameters: {
+            query?: { school?: string; campus?: string; state?: "waiting" | "decided" | "failed"; content_kind?: string; after_id?: string; limit?: number; };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["TaskPage"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    batchDecideModerationTasks: {
+        parameters: {
+            query?: { school?: string; campus?: string; };
+            header: { "Idempotency-Key": string; };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["BatchInputBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["DecisionReceipt"][] | null; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    getModerationTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["TaskDetail"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    decideModerationTask: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["DecideInputBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["DecisionReceipt"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
     policies: {
         parameters: {
             query?: never;
@@ -705,6 +1139,86 @@ export interface operations {
             200: {
                 headers: { [name: string]: unknown; };
                 content: { "application/json": components["schemas"]["Revision"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listAdminReviews: {
+        parameters: {
+            query?: { school?: string; campus?: string; kind?: "course" | "mentor" | "reply"; sort?: "recent" | "votes" | "replies" | "rating"; limit?: number; cursor?: string; state?: "published" | "pending" | "flagged" | "hidden" | "removed" | "withdrawn"; };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["ReviewPage"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    getAdminReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["Review"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    revealReviewAuthor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: { "application/json": components["schemas"]["ReasonInput"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["RevealReviewAuthorRow"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    moderateReview: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["DecideInputBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["DecisionReceipt"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };
@@ -884,7 +1398,7 @@ export interface operations {
     };
     listAdminCourses: {
         parameters: {
-            query?: { campus?: string; department_id?: string; q?: string; limit?: number; cursor?: string; category_id?: string; nature_id?: string; teacher_code?: string; sort?: "name" | "code" | "recent"; status?: "all" | "active" | "inactive" | "merged"; };
+            query?: { campus?: string; department_id?: string; q?: string; limit?: number; cursor?: string; category_id?: string; nature_id?: string; teacher_code?: string; sort?: "name" | "code" | "recent" | "reviews" | "recommend"; status?: "all" | "active" | "inactive" | "merged"; };
             header?: never;
             path: { school: string; };
             cookie?: never;
@@ -1069,7 +1583,7 @@ export interface operations {
     };
     listAdminTeachers: {
         parameters: {
-            query?: { campus?: string; department_id?: string; q?: string; limit?: number; cursor?: string; sort?: "name" | "recent"; status?: "all" | "active" | "inactive" | "merged"; };
+            query?: { campus?: string; department_id?: string; q?: string; limit?: number; cursor?: string; sort?: "name" | "recent" | "reviews" | "recommend"; status?: "all" | "active" | "inactive" | "merged"; };
             header?: never;
             path: { school: string; };
             cookie?: never;
@@ -1142,6 +1656,67 @@ export interface operations {
             200: {
                 headers: { [name: string]: unknown; };
                 content: { "application/json": components["schemas"]["Teacher"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listAdminTerms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["Term"][] | null; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    createTerm: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["CreateTerm"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["Term"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    updateTerm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { school: string; id: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["PatchTerm"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["Term"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };
@@ -1320,6 +1895,149 @@ export interface operations {
             };
         };
     };
+    listReviewDrafts: {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["ReviewDraft"][] | null; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    createReviewDraft: {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        requestBody: {
+            content: { "application/json": components["schemas"]["NewDraft"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["ReviewDraft"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    deleteReviewDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: { [name: string]: unknown; };
+                content?: never;
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    updateReviewDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["EditDraftInputBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["ReviewDraft"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    publishReviewDraft: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["ExpectedRevision"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["Review"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listMyReviewVotes: {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["MyReviewVotesRow"][] | null; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listMyReviews: {
+        parameters: {
+            query?: { kind?: "course" | "mentor" | "reply"; sort?: "recent" | "votes" | "replies" | "rating"; limit?: number; cursor?: string; };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["ReviewPage"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    getMyReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["Review"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
     requestClosure: {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         requestBody?: never;
@@ -1378,6 +2096,109 @@ export interface operations {
             };
         };
     };
+    getReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { short_code: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["ReviewDetail"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    editReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { short_code: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["PatchReviewInputBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["Review"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    actOnReview: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { short_code: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["ReviewAction"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["ActionResult"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    replyToReview: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { short_code: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["ReviewReply"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["Review"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    voteReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { short_code: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["VoteInputBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["VoteResult"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
     listSchools: {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         requestBody?: never;
@@ -1413,7 +2234,7 @@ export interface operations {
     };
     listSchoolCourses: {
         parameters: {
-            query?: { campus?: string; department_id?: string; q?: string; limit?: number; cursor?: string; category_id?: string; nature_id?: string; teacher_code?: string; sort?: "name" | "code" | "recent"; };
+            query?: { campus?: string; department_id?: string; q?: string; limit?: number; cursor?: string; category_id?: string; nature_id?: string; teacher_code?: string; sort?: "name" | "code" | "recent" | "reviews" | "recommend"; };
             header?: never;
             path: { school: string; };
             cookie?: never;
@@ -1449,6 +2270,103 @@ export interface operations {
             };
         };
     };
+    listReviews: {
+        parameters: {
+            query?: { target_kind?: "course" | "teacher"; target_id?: string; target_code?: string; teacher_id?: string; term_id?: string; kind?: "course" | "mentor" | "reply"; sort?: "recent" | "votes" | "replies" | "rating"; limit?: number; cursor?: string; };
+            header?: never;
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["ReviewPage"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    createReview: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["NewReview"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["Review"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    getReviewComposer: {
+        parameters: {
+            query: { target_kind: "course" | "teacher"; target_id?: string; target_code?: string; };
+            header?: never;
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["Composer"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    getReviewSummaries: {
+        parameters: {
+            query: { target_kind: "course" | "teacher"; ids: string; };
+            header?: never;
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["ReviewSummaries"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    getReviewSummary: {
+        parameters: {
+            query: { target_kind: "course" | "teacher"; target_id?: string; target_code?: string; teacher_id?: string; term_id?: string; };
+            header?: never;
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["ReviewSummary"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
     searchSchoolCatalog: {
         parameters: {
             query: { q: string; campus?: string; cursor?: string; limit?: number; department_id?: string; kind?: "all" | "course" | "teacher"; };
@@ -1470,7 +2388,7 @@ export interface operations {
     };
     listSchoolTeachers: {
         parameters: {
-            query?: { campus?: string; department_id?: string; q?: string; limit?: number; cursor?: string; sort?: "name" | "recent"; };
+            query?: { campus?: string; department_id?: string; q?: string; limit?: number; cursor?: string; sort?: "name" | "recent" | "reviews" | "recommend"; };
             header?: never;
             path: { school: string; };
             cookie?: never;
@@ -1499,6 +2417,25 @@ export interface operations {
             200: {
                 headers: { [name: string]: unknown; };
                 content: { "application/json": components["schemas"]["TeacherDetail"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listTerms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["Term"][] | null; };
             };
             default: {
                 headers: { [name: string]: unknown; };

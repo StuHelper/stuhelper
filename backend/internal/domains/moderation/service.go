@@ -1,0 +1,96 @@
+package moderation
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/StuHelper/stuhelper/backend/db/sqlc"
+	"github.com/StuHelper/stuhelper/backend/internal/number"
+	"github.com/jackc/pgx/v5"
+)
+
+var ErrConflict = errors.New("stale moderation task")
+
+type Task struct {
+	ID             string     `json:"id" format:"uuid"`
+	TicketNo       string     `json:"ticket_no" pattern:"^RV[0-9]{12}$"`
+	School         string     `json:"school"`
+	Campus         string     `json:"campus"`
+	Module         string     `json:"module"`
+	ContentKind    string     `json:"content_kind"`
+	TargetID       string     `json:"target_id" format:"uuid"`
+	TargetRevision int32      `json:"target_revision"`
+	State          string     `json:"state" enum:"waiting,decided,failed"`
+	Category       string     `json:"category"`
+	Reason         string     `json:"reason"`
+	DecisionAction string     `json:"decision_action"`
+	DecisionReason string     `json:"decision_reason"`
+	DecidedAt      *time.Time `json:"decided_at,omitempty"`
+	Revision       int32      `json:"revision"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
+	Payload        []byte     `json:"-"`
+}
+
+type Preview struct {
+	Title        string `json:"title"`
+	Body         string `json:"body"`
+	State        string `json:"state"`
+	ShortCode    string `json:"short_code"`
+	ProposedBody string `json:"proposed_body,omitempty"`
+}
+
+type Decision struct {
+	Action   string `json:"action" enum:"approve,reject,hide,remove,restore,feature,unfeature"`
+	Category string `json:"category,omitempty" maxLength:"80"`
+	Reason   string `json:"reason,omitempty" maxLength:"500"`
+}
+
+type TaskDetail struct {
+	Task
+	Preview Preview `json:"preview"`
+}
+
+func Enqueue(ctx context.Context, tx pgx.Tx, args sqlc.QueueTaskParams) (string, error) {
+	if args.Payload == nil {
+		args.Payload = []byte("{}")
+	}
+	return number.Insert(ctx, tx, "moderation_tasks_ticket_no_key", number.Ticket, func(sp pgx.Tx, ticket string) (string, error) {
+		args.Ticket = ticket
+		return sqlc.New(sp).QueueTask(ctx, args)
+	})
+}
+
+func Get(ctx context.Context, tx pgx.Tx, id string) (Task, error) {
+	row, err := sqlc.New(tx).ModerationTask(ctx, id)
+	var task Task
+	if err == nil {
+		err = json.Unmarshal(row.Task, &task)
+		task.Payload = row.Payload
+	}
+	return task, err
+}
+
+func List(ctx context.Context, q *sqlc.Queries, args sqlc.ModerationTasksParams) ([]Task, error) {
+	rows, err := q.ModerationTasks(ctx, args)
+	if err != nil {
+		return nil, err
+	}
+	tasks := make([]Task, len(rows))
+	for i, b := range rows {
+		if err = json.Unmarshal(b, &tasks[i]); err != nil {
+			return nil, err
+		}
+	}
+	return tasks, nil
+}
+
+func Complete(ctx context.Context, tx pgx.Tx, t Task, d Decision, actor string) error {
+	n, err := sqlc.New(tx).CompleteTask(ctx, sqlc.CompleteTaskParams{ID: t.ID, Expected: t.Revision, Action: d.Action, Reason: d.Reason, Category: d.Category, Actor: actor})
+	if err == nil && n != 1 {
+		return ErrConflict
+	}
+	return err
+}

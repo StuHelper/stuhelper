@@ -93,6 +93,9 @@ type TeacherRef struct {
 }
 
 type CourseItem struct {
+	ReviewCount    int64  `json:"review_count"`
+	Recommendation string `json:"recommendation" enum:"unrated,not_recommended,average,recommended,strongly_recommended"`
+
 	Course
 	TeacherIDs []string     `json:"teacher_ids" nullable:"false"`
 	Teachers   []TeacherRef `json:"teachers" nullable:"false"`
@@ -107,6 +110,9 @@ type Teacher struct {
 }
 
 type TeacherItem struct {
+	ReviewCount    int64  `json:"review_count"`
+	Recommendation string `json:"recommendation" enum:"unrated,not_recommended,average,recommended,strongly_recommended"`
+
 	Teacher
 	CourseCount int64 `json:"course_count"`
 }

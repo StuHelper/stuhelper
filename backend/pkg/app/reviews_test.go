@@ -1,0 +1,317 @@
+package app
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/StuHelper/stuhelper/backend/internal/domains/catalog"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/reviews"
+	"github.com/StuHelper/stuhelper/backend/internal/number"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+const reviewList = "schools/east/reviews"
+const draftList = "me/review-drafts"
+const sampleContent = `"body":"Synthetic review","ratings":{"recommendation":5,"quality":4,"difficulty":3,"workload":2,"grading":1},"grade":{"scale":"percent","value":90},"assessment_method":"mixed"`
+
+type reviewFixture struct {
+	root, member client
+	owner        *pgxpool.Pool
+	course       catalog.CourseItem
+	terms        []reviews.Term
+}
+
+func reviewClients(t *testing.T) reviewFixture {
+	t.Helper()
+	root, member, owner := catalogClients(t)
+	courses := decode[catalog.CoursesPage](t, member.do("GET", "schools/east/courses?campus=main&sort=code", "", 200))
+	terms := decode[[]reviews.Term](t, member.do("GET", "schools/east/terms", "", 200))
+	if len(terms) != 2 || terms[0].Code != "2026-spring" || terms[1].Code != "2025-fall" {
+		t.Fatal(terms)
+	}
+	return reviewFixture{root, member, owner, courses.Items[0], terms}
+}
+func (f reviewFixture) body() string {
+	return fmt.Sprintf(`{"kind":"course","target_kind":"course","target_id":%q,"term_id":%q,"teacher_ids":[%q],%s}`, f.course.ID, f.terms[0].ID, f.course.TeacherIDs[0], sampleContent)
+}
+func (f reviewFixture) post() reviews.Review {
+	f.member.t.Helper()
+	return decode[reviews.Review](f.member.t, f.member.do("POST", reviewList, f.body(), 200))
+}
+func (f reviewFixture) policy(key, value string, expected int) {
+	f.root.t.Helper()
+	f.root.do("PUT", "admin/policies/reviews."+key, fmt.Sprintf(`{"school":"east","value":%s,"expected_revision":%d}`, value, expected), 200)
+}
+func (f reviewFixture) exec(query string, args ...any) {
+	f.root.t.Helper()
+	if _, err := f.owner.Exec(f.root.t.Context(), query, args...); err != nil {
+		f.root.t.Fatal(err)
+	}
+}
+func (f reviewFixture) count(expected int, query string, args ...any) {
+	f.root.t.Helper()
+	var n int
+	if err := f.owner.QueryRow(f.root.t.Context(), query, args...).Scan(&n); err != nil || n != expected {
+		f.root.t.Fatal(query, n, err)
+	}
+}
+
+func TestReviewLifecycle(t *testing.T) {
+	f := reviewClients(t)
+	m, other := f.member, f.root
+	m.headers = map[string]string{"Idempotency-Key": "create-once"}
+	created := decode[reviews.Review](t, m.do("POST", reviewList, f.body(), 200))
+	if created.ID != decode[reviews.Review](t, m.do("POST", reviewList, f.body(), 200)).ID || created.State != "published" || !created.Mine || created.Author != nil || created.Campus != "main" || !regexp.MustCompile(`^[1-9][0-9]{9}$`).MatchString(created.ShortCode) {
+		t.Fatal(created)
+	}
+	m.do("POST", reviewList, strings.Replace(f.body(), "Synthetic", "Other", 1), 409)
+	m.headers = nil
+	path := "reviews/" + created.ShortCode
+	m.do("GET", "me/reviews/"+created.ID, "", 200)
+	other.do("GET", "me/reviews/"+created.ID, "", 404)
+	if page := decode[reviews.ReviewPage](t, m.do("GET", "me/reviews", "", 200)); len(page.Items) != 1 || !page.Items[0].Mine {
+		t.Fatal(page)
+	}
+	etag := m.do("GET", path, "", 200).Header().Get("ETag")
+	if etag == "" {
+		t.Fatal("missing ETag")
+	}
+	cached := m
+	cached.headers = map[string]string{"If-None-Match": etag}
+	cached.do("GET", path, "", 304)
+	other.headers = cached.headers
+	other.do("GET", path, "", 200)
+	cached.headers = map[string]string{"If-None-Match": etag, "Accept-Language": "ja-JP"}
+	cached.do("GET", path, "", 200)
+	cached.headers = other.headers
+	other.headers = nil
+	patch := `{"expected_revision":1,"body":"edited"}`
+	other.do("PATCH", path, patch, 403)
+	m.do("PATCH", path, patch, 200)
+	m.do("PATCH", path, patch, 409)
+	if got := decode[reviews.ReviewDetail](t, cached.do("GET", path, "", 200)); got.Body != "edited" || got.Revision != 2 {
+		t.Fatal(got)
+	}
+	f.policy("edit_window_minutes", "0", 0)
+	m.do("PATCH", path, `{"expected_revision":2,"body":"late"}`, 403)
+	other.do("POST", path+"/actions", `{"action":"append","body":"bad"}`, 403)
+	m.do("POST", path+"/actions", `{"action":"append","body":"new note"}`, 200)
+	reply := decode[reviews.Review](t, other.do("POST", path+"/replies", `{"body":"answer","signed":true}`, 200))
+	if reply.Author == nil || reply.Author.Username != "admin" || reply.RootID != created.ID || reply.ParentID != created.ID || reply.Ratings != nil {
+		t.Fatal(reply)
+	}
+	for _, v := range []int{1, 1, -1, -1, 0, 0, 1} {
+		counts := decode[reviews.VoteResult](t, other.do("PUT", path+"/vote", fmt.Sprintf(`{"vote":%d}`, v), 200))
+		if int(counts.Upvotes-counts.Downvotes) != v || counts.Upvotes+counts.Downvotes > 1 {
+			t.Fatal(counts)
+		}
+	}
+	other.do("PUT", path+"/vote", `{"vote":2}`, 422)
+	if !strings.Contains(other.do("GET", "me/review-votes", "", 200).Body.String(), created.ID) {
+		t.Fatal("missing vote")
+	}
+	d := decode[reviews.ReviewDetail](t, m.do("GET", path, "", 200))
+	if d.ReplyCount != 1 || len(d.Replies) != 1 || len(d.Appends) != 1 || d.Appends[0].Body != "new note" || d.Upvotes != 1 || d.Revision != 2 {
+		t.Fatal(d)
+	}
+	other.do("POST", "reviews/"+reply.ShortCode+"/actions", `{"action":"withdraw"}`, 200)
+	if d = decode[reviews.ReviewDetail](t, m.do("GET", path, "", 200)); d.ReplyCount != 0 || len(d.Replies) != 0 {
+		t.Fatal(d)
+	}
+	m.do("POST", path+"/actions", `{"action":"withdraw"}`, 200)
+	m.do("GET", path, "", 404)
+	if d := decode[reviews.Review](t, m.do("GET", "me/reviews/"+created.ID, "", 200)); d.State != "withdrawn" {
+		t.Fatal(d)
+	}
+}
+
+func TestReviewDraftsAndTerms(t *testing.T) {
+	f := reviewClients(t)
+	m, root := f.member, f.root
+	const adminTerms = "admin/schools/east/terms"
+	root.do("GET", adminTerms, "", 200)
+	term := decode[reviews.Term](t, root.do("POST", adminTerms, `{"code":"summer","name":"Summer","starts_on":"2026-07-01","ends_on":"2026-08-31"}`, 200))
+	root.do("PATCH", adminTerms+"/"+term.ID, `{"expected_revision":1,"status":"inactive"}`, 200)
+	root.do("PATCH", adminTerms+"/"+term.ID, `{"expected_revision":1,"name":"old"}`, 409)
+	if len(decode[[]reviews.Term](t, m.do("GET", "schools/east/terms", "", 200))) != 2 {
+		t.Fatal("inactive term")
+	}
+	f.count(2, "SELECT count(*) FROM platform.audit_logs WHERE target_id=$1", term.ID)
+	draft := fmt.Sprintf(`{"school":"east","kind":"course","target_kind":"course","target_id":%q,"payload":{"body":"draft"}}`, f.course.ID)
+	d := decode[reviews.ReviewDraft](t, m.do("POST", draftList, draft, 200))
+	path := draftList + "/" + d.ID
+	root.do("DELETE", path, "", 404)
+	root.do("PATCH", path, `{"expected_revision":1,"withdrawn":true}`, 404)
+	m.do("POST", path+"/publish", `{"expected_revision":1}`, 422)
+	patch := fmt.Sprintf(`{"expected_revision":1,"payload":{"term_id":%q,%s}}`, f.terms[0].ID, sampleContent)
+	m.do("PATCH", path, patch, 200)
+	m.do("PATCH", path, patch, 409)
+	m.do("POST", path+"/publish", `{"expected_revision":1}`, 409)
+	composerPath := reviewList + "/composer?target_kind=course&target_code=" + f.course.ShortCode
+	c := decode[reviews.Composer](t, m.do("GET", composerPath, "", 200))
+	if !c.Eligible || len(c.Teachers) != 1 || len(c.Terms) != 2 || len(c.DraftIDs) != 1 || c.DraftIDs[0] != d.ID {
+		t.Fatal(c)
+	}
+	f.exec("REVOKE DELETE ON core.review_drafts FROM " + m.api.cfg.RuntimeRole)
+	m.do("POST", path+"/publish", `{"expected_revision":2}`, 500)
+	f.count(0, "SELECT count(*) FROM core.reviews")
+	f.exec("GRANT DELETE ON core.review_drafts TO " + m.api.cfg.RuntimeRole)
+	if drafts := decode[[]reviews.ReviewDraft](t, m.do("GET", draftList, "", 200)); len(drafts) != 1 || drafts[0].Revision != 2 {
+		t.Fatal(drafts)
+	}
+	r := decode[reviews.Review](t, m.do("POST", path+"/publish", `{"expected_revision":2}`, 200))
+	if drafts := decode[[]reviews.ReviewDraft](t, m.do("GET", draftList, "", 200)); len(drafts) != 0 {
+		t.Fatal(drafts)
+	}
+	c = decode[reviews.Composer](t, m.do("GET", composerPath, "", 200))
+	if len(c.EntryIDs) != 1 || c.EntryIDs[0] != r.ID || len(c.DraftIDs) != 0 {
+		t.Fatal(c)
+	}
+	d = decode[reviews.ReviewDraft](t, m.do("POST", draftList, draft, 200))
+	m.do("DELETE", draftList+"/"+d.ID, "", 204)
+}
+
+func TestReviewSummaryAndCatalog(t *testing.T) {
+	f := reviewClients(t)
+	m := f.member
+	west := decode[catalog.CoursesPage](t, m.do("GET", "schools/west/courses", "", 200)).Items[0]
+	westTerm := decode[[]reviews.Term](t, m.do("GET", "schools/west/terms", "", 200))[0]
+	for _, bad := range [][2]string{{f.course.ID, west.ID}, {f.course.TeacherIDs[0], west.TeacherIDs[0]}, {f.terms[0].ID, westTerm.ID}, {`"value":90`, `"value":101`}, {`"difficulty":3`, `"difficulty":0`}} {
+		m.do("POST", reviewList, strings.Replace(f.body(), bad[0], bad[1], 1), 422)
+	}
+	r := f.post()
+	sURL := reviewList + "/summary?target_kind=course&target_id=" + f.course.ID
+	if got := decode[reviews.ReviewSummary](t, m.do("GET", sURL, "", 200)); got.ReviewCount != 1 || got.Recommendation != "unrated" {
+		t.Fatal(got)
+	}
+	if got := decode[catalog.CoursesPage](t, m.do("GET", "schools/east/courses?sort=reviews", "", 200)).Items[0]; got.ReviewCount != 1 || got.Recommendation != "unrated" {
+		t.Fatal(got)
+	}
+	f.policy("min_reviews_for_rating", "2", 0)
+	r2 := decode[reviews.Review](t, m.do("POST", reviewList, strings.Replace(f.body(), f.terms[0].ID, f.terms[1].ID, 1), 200))
+	if r.ShortCode == r2.ShortCode {
+		t.Fatal("duplicate code")
+	}
+	s := decode[reviews.ReviewSummary](t, m.do("GET", sURL, "", 200))
+	if s.ReviewCount != 2 || len(s.Terms) != 2 || s.AssessmentMethods["mixed"] != 2 || s.Recommendation != "strongly_recommended" {
+		t.Fatal(s)
+	}
+	if s.Averages != (reviews.Dimensions[float64]{Recommendation: 5, Quality: 4, Difficulty: 3, Workload: 2, Grading: 1}) ||
+		s.Distribution != (reviews.Dimensions[[5]int64]{Recommendation: [5]int64{4: 2}, Quality: [5]int64{3: 2}, Difficulty: [5]int64{2: 2}, Workload: [5]int64{1: 2}, Grading: [5]int64{0: 2}}) {
+		t.Fatal(s)
+	}
+	batch := decode[reviewSummaries](t, m.do("GET", reviewList+"/summaries?target_kind=course&ids="+f.course.ID+","+west.ID, "", 200))
+	if len(batch.Items) != 2 || batch.Items[0].ReviewCount != 2 || batch.Items[1].ReviewCount != 0 {
+		t.Fatal(batch)
+	}
+	m.do("GET", reviewList+"/summaries?target_kind=course&ids="+strings.Repeat(f.course.ID+",", 100)+west.ID, "", 422)
+	path := reviewList + "?target_kind=course&target_code=" + f.course.ShortCode + "&teacher_id=" + f.course.TeacherIDs[0] + "&limit=1"
+	first := decode[reviews.ReviewPage](t, m.do("GET", path, "", 200))
+	if len(first.Items) != 1 || first.NextCursor == "" {
+		t.Fatal(first)
+	}
+	next := path + "&cursor=" + first.NextCursor
+	if second := decode[reviews.ReviewPage](t, m.do("GET", next, "", 200)); len(second.Items) != 1 || first.Items[0].ID == second.Items[0].ID {
+		t.Fatal(second)
+	}
+	f.root.do("GET", next, "", 422)
+	m.do("GET", next+"&sort=rating", "", 422)
+	m.do("GET", next+"x", "", 422)
+	for _, sort := range []string{"reviews", "recommend"} {
+		url := "schools/east/courses?sort=" + sort + "&limit=1"
+		page := decode[catalog.CoursesPage](t, m.do("GET", url, "", 200))
+		if page.Items[0].ID != f.course.ID || page.Items[0].ReviewCount != 2 || page.Items[0].Recommendation != s.Recommendation {
+			t.Fatal(page)
+		}
+		if second := decode[catalog.CoursesPage](t, m.do("GET", url+"&cursor="+page.NextCursor, "", 200)); second.Items[0].ID == f.course.ID {
+			t.Fatal(second)
+		}
+	}
+	mentor := fmt.Sprintf(`{"kind":"mentor","target_kind":"teacher","target_id":%q,"term_id":%q,%s}`, f.course.TeacherIDs[0], f.terms[0].ID, sampleContent)
+	m.do("POST", reviewList, mentor, 200)
+	f.policy("min_reviews_for_rating", "1", 1)
+	for _, sort := range []string{"reviews", "recommend"} {
+		teacher := decode[catalog.TeachersPage](t, m.do("GET", "schools/east/teachers?sort="+sort, "", 200)).Items[0]
+		if teacher.ID != f.course.TeacherIDs[0] || teacher.ReviewCount != 1 || teacher.Recommendation != "strongly_recommended" {
+			t.Fatal(teacher)
+		}
+	}
+}
+
+func TestReviewCodeAndTicketSavepoints(t *testing.T) {
+	f := reviewClients(t)
+	f.policy(modePolicy, `"pending"`, 0)
+	// The moderation insert is part of creating content, even if an INSERT grant is lost.
+	role := f.member.api.cfg.RuntimeRole
+	f.exec("REVOKE INSERT ON platform.moderation_tasks FROM " + role)
+	f.member.do("POST", reviewList, f.body(), 500)
+	f.count(0, "SELECT count(*) FROM core.reviews")
+	f.exec("GRANT INSERT ON platform.moderation_tasks TO " + role)
+	r := f.post()
+	task := f.waiting()[0]
+	ctx := t.Context()
+	tx, err := f.member.api.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	for _, tc := range []struct {
+		constraint, existing, query string
+		generate                    func() (string, error)
+	}{
+		{"reviews_short_code_key", r.ShortCode, `INSERT INTO core.reviews
+   (short_code,school_id,campus_id,kind,target_kind,target_id,term_id,author_id,state,body,ratings)
+   SELECT $1,school_id,campus_id,kind,target_kind,target_id,term_id,author_id,state,body,ratings
+   FROM core.reviews WHERE id=$2 RETURNING id::text`, number.ShortCode},
+		{"moderation_tasks_ticket_no_key", task.TicketNo, `INSERT INTO platform.moderation_tasks
+   (ticket_no,school_id,campus_id,module,content_kind,target_id)
+   SELECT $1,school_id,campus_id,'reviews','review',id FROM core.reviews WHERE id=$2 RETURNING id::text`, number.Ticket},
+	} {
+		attempts := 0
+		generate := func() (string, error) {
+			attempts++
+			if attempts == 1 {
+				return tc.existing, nil
+			}
+			return tc.generate()
+		}
+		id, e := number.Insert(ctx, tx, tc.constraint, generate, func(sp pgx.Tx, code string) (string, error) {
+			var id string
+			e := sp.QueryRow(ctx, tc.query, code, r.ID).Scan(&id)
+			return id, e
+		})
+		if e != nil || id == "" || attempts < 2 {
+			t.Fatal(tc.constraint, id, attempts, e)
+		}
+	}
+}
+
+func TestReviewReplyDraftAndIdempotency(t *testing.T) {
+	f := reviewClients(t)
+	r := f.post()
+	m := f.member
+	draft := fmt.Sprintf(`{"kind":"reply","school":"east","target_kind":"course","target_id":%q,"parent_id":%q,"payload":{"body":"first"}}`, r.TargetID, r.ID)
+	d := decode[reviews.ReviewDraft](t, m.do("POST", draftList, draft, 200))
+	if d.RootID != r.ID {
+		t.Fatal(d)
+	}
+	path := "reviews/" + r.ShortCode
+	child := decode[reviews.Review](t, m.do("POST", draftList+"/"+d.ID+"/publish", `{"expected_revision":1}`, 200))
+	m.headers = map[string]string{"Idempotency-Key": "repeat-reply"}
+	for range 2 {
+		nested := decode[reviews.Review](t, m.do("POST", path+"/replies", fmt.Sprintf(`{"body":"nested","parent_id":%q}`, child.ID), 200))
+		if nested.ParentID != child.ID || nested.RootID != r.ID || nested.Author != nil {
+			t.Fatal(nested)
+		}
+	}
+	if got := decode[reviews.ReviewDetail](t, f.root.do("GET", path, "", 200)); got.ReplyCount != 2 || len(got.Replies) != 2 {
+		t.Fatal(got)
+	}
+	f.root.do("POST", reviewAdmin+r.ID+"/moderate", `{"action":"hide","expected_revision":1}`, 200)
+	f.root.do("GET", "reviews/"+child.ShortCode, "", 404)
+	f.root.do("PUT", "reviews/"+child.ShortCode+"/vote", `{"vote":1}`, 404)
+	f.root.do("POST", "reviews/"+child.ShortCode+"/replies", `{"body":"should fail"}`, 404)
+}

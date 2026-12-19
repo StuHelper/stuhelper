@@ -1,0 +1,159 @@
+package reviews
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+
+	"github.com/StuHelper/stuhelper/backend/db/sqlc"
+	"github.com/jackc/pgx/v5"
+)
+
+// Drafts may lack a term or a complete rating. Publication uses the same
+// validation and policy snapshot as a direct submission.
+type DraftPayload struct {
+	TermID           string   `json:"term_id,omitempty" format:"uuid"`
+	TeacherIDs       []string `json:"teacher_ids,omitempty" maxItems:"50"`
+	Title            string   `json:"title,omitempty" maxLength:"200"`
+	Body             string   `json:"body,omitempty" maxLength:"20000"`
+	Signed           bool     `json:"signed,omitempty"`
+	Ratings          *Ratings `json:"ratings,omitempty"`
+	Grade            *Grade   `json:"grade,omitempty"`
+	AssessmentMethod string   `json:"assessment_method,omitempty" maxLength:"100"`
+	Disclosures      []string `json:"disclosures,omitempty" maxItems:"20"`
+}
+type NewDraft struct {
+	School     string       `json:"school" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
+	Kind       string       `json:"kind" enum:"course,mentor,reply"`
+	TargetKind string       `json:"target_kind" enum:"course,teacher"`
+	TargetID   string       `json:"target_id" format:"uuid"`
+	RootID     string       `json:"root_id,omitempty" format:"uuid"`
+	ParentID   string       `json:"parent_id,omitempty" format:"uuid"`
+	Payload    DraftPayload `json:"payload"`
+}
+type ReviewDraft struct {
+	NewDraft
+	ID        string    `json:"id" format:"uuid"`
+	Revision  int32     `json:"revision"`
+	Withdrawn bool      `json:"withdrawn"`
+	ExpiresAt time.Time `json:"expires_at"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+func (s Service) Drafts(ctx context.Context) ([]ReviewDraft, error) {
+	data, err := s.Q.MyDrafts(ctx, s.UID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ReviewDraft, len(data))
+	for i, b := range data {
+		if err = json.Unmarshal(b, &out[i]); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func (w Writer) draft(ctx context.Context, id string) (ReviewDraft, error) {
+	return decode[ReviewDraft](w.Q.LockDraft(ctx, sqlc.LockDraftParams{ID: id, Uid: w.UID}))
+}
+
+func (w Writer) CreateDraft(ctx context.Context, in NewDraft) (ReviewDraft, error) {
+	t, err := w.Target(ctx, in.School, in.TargetKind, in.TargetID, "")
+	if err != nil {
+		return ReviewDraft{}, err
+	}
+	if in.Kind == "reply" {
+		if in.ParentID == "" {
+			in.ParentID = in.RootID
+		}
+		if in.ParentID == "" {
+			return ReviewDraft{}, ErrInvalid
+		}
+		parent, e := w.One(ctx, "member", in.ParentID, "")
+		if e != nil {
+			return ReviewDraft{}, e
+		}
+		root := parent.RootID
+		if root == "" {
+			root = parent.ID
+		}
+		if parent.School != in.School || parent.TargetID != t.ID || parent.TargetKind != in.TargetKind || in.RootID != "" && in.RootID != root {
+			return ReviewDraft{}, ErrInvalid
+		}
+		in.RootID = root
+	} else if in.RootID != "" || in.ParentID != "" || (in.Kind == "course") != (in.TargetKind == "course") {
+		return ReviewDraft{}, ErrInvalid
+	}
+	data, err := json.Marshal(in.Payload)
+	if err != nil {
+		return ReviewDraft{}, err
+	}
+	id, err := w.Q.CreateDraft(ctx, sqlc.CreateDraftParams{Uid: w.UID, Sid: t.SchoolID, Kind: in.Kind, Target: t.ID, TargetKind: in.TargetKind, Root: in.RootID, Parent: in.ParentID, Payload: data})
+	if err != nil {
+		return ReviewDraft{}, err
+	}
+	return w.draft(ctx, id)
+}
+
+func (w Writer) EditDraft(ctx context.Context, id string, expected int32, payload *DraftPayload, withdrawn *bool) (ReviewDraft, error) {
+	d, err := w.draft(ctx, id)
+	if err != nil {
+		return d, err
+	}
+	if d.Revision != expected {
+		return d, ErrConflict
+	}
+	if payload == nil && withdrawn == nil {
+		return d, ErrInvalid
+	}
+	if payload != nil {
+		d.Payload = *payload
+	}
+	if withdrawn != nil {
+		d.Withdrawn = *withdrawn
+	}
+	data, err := json.Marshal(d.Payload)
+	if err != nil {
+		return d, err
+	}
+	if err = w.Q.UpdateDraft(ctx, sqlc.UpdateDraftParams{ID: id, Uid: w.UID, Payload: data, Withdrawn: d.Withdrawn}); err != nil {
+		return d, err
+	}
+	return w.draft(ctx, id)
+}
+
+func (w Writer) DeleteDraft(ctx context.Context, id string) error {
+	n, err := w.Q.DeleteDraft(ctx, sqlc.DeleteDraftParams{ID: id, Uid: w.UID})
+	if err == nil && n == 0 {
+		return pgx.ErrNoRows
+	}
+	return err
+}
+
+func (w Writer) Publish(ctx context.Context, id string, expected int32) (Review, error) {
+	d, err := w.draft(ctx, id)
+	if err != nil {
+		return Review{}, err
+	}
+	if d.Withdrawn || expected != d.Revision {
+		return Review{}, ErrConflict
+	}
+	p := d.Payload
+	c := ReviewContent{Body: p.Body, Title: p.Title, Signed: p.Signed, Ratings: p.Ratings, Grade: p.Grade, AssessmentMethod: p.AssessmentMethod, Disclosures: p.Disclosures}
+	var r Review
+	if d.Kind == "reply" {
+		parent, e := w.Lock(ctx, d.ParentID, "", false)
+		if e != nil {
+			return r, e
+		}
+		r, err = w.replyTo(ctx, parent, c)
+	} else {
+		r, err = w.Create(ctx, d.School, NewReview{Kind: d.Kind, TargetID: d.TargetID, TargetKind: d.TargetKind, TermID: p.TermID, TeacherIDs: p.TeacherIDs, ReviewContent: c})
+	}
+	if err != nil {
+		return r, err
+	}
+	return r, w.DeleteDraft(ctx, id)
+}

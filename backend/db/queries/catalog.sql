@@ -69,10 +69,21 @@ WHERE original.short_code = @short_code AND (@school::text='' OR s.slug = @schoo
 -- name: BrowseCourses :one
 WITH school AS (
     SELECT sc.id FROM core.schools sc WHERE sc.slug = @school AND (@admin::bool OR sc.status='active')
+),
+ratings AS (
+    SELECT r.target_id,count(*) AS review_count,
+        CASE WHEN count(*)>= @minimum_reviews::int THEN avg((r.ratings->>'recommendation')::int)::float8 ELSE 0 END AS score
+    FROM core.reviews r JOIN school s ON s.id=r.school_id
+    WHERE r.state='published' AND r.kind<>'reply' AND r.target_kind='course'
+    GROUP BY r.target_id
 ), matches AS (
     SELECT c.id,c.campus_id,c.department_id,c.category_id,c.nature_id,
-           CASE WHEN @ordering::text='code' THEN c.course_code ELSE c.name END AS label,c.updated_at
+           CASE WHEN @ordering::text='code' THEN c.course_code ELSE c.name END AS label,c.updated_at,
+           coalesce(r.review_count,0) AS review_count,coalesce(r.score,0) AS score,
+           CASE @ordering::text WHEN 'reviews' THEN coalesce(r.review_count,0)::float8
+               WHEN 'recommend' THEN coalesce(r.score,0) ELSE 0 END AS metric
     FROM core.courses c JOIN school s ON s.id=c.school_id
+    LEFT JOIN ratings r ON r.target_id=c.id
     LEFT JOIN core.campuses p ON p.id=c.campus_id
     WHERE ((NOT @admin::bool AND c.status='active') OR (@admin::bool AND (@status::text IN ('','all') OR c.status = @status)))
       AND (@campus::text='' OR (p.slug = @campus AND (@admin::bool OR p.status='active')))
@@ -95,14 +106,18 @@ WITH school AS (
     SELECT m.* FROM matches m
     WHERE @last_id::text='' OR CASE WHEN @ordering::text='recent'
         THEN (m.updated_at,m.id)<(@last_time::timestamptz,nullif(@last_id,'')::uuid)
+        WHEN @ordering::text IN ('reviews','recommend')
+        THEN (m.metric,m.id)<(@last_metric::float8,nullif(@last_id,'')::uuid)
         ELSE (m.label,m.id)>(@last_label::text,nullif(@last_id,'')::uuid) END
-    ORDER BY CASE WHEN @ordering::text='recent' THEN m.updated_at END DESC,
-        CASE WHEN @ordering::text='recent' THEN m.id END DESC, m.label,m.id
+    ORDER BY m.metric DESC, CASE WHEN @ordering::text='recent' THEN m.updated_at END DESC,
+        CASE WHEN @ordering::text IN ('recent','reviews','recommend') THEN m.id END DESC, m.label,m.id
     LIMIT @page_size
 )
 SELECT jsonb_build_object(
+    'scores', (SELECT jsonb_object_agg(id,score) FROM page),
     'items', ARRAY(
         SELECT to_jsonb(c) || jsonb_build_object(
+            'review_count',p.review_count,
             'teacher_ids', ARRAY(
                 SELECT t.id FROM core.course_teachers ct JOIN core.teachers t ON t.id=ct.teacher_id
                 WHERE ct.course_id=c.id AND t.school_id=c.school_id AND (@admin::bool OR t.status='active')
@@ -116,8 +131,8 @@ SELECT jsonb_build_object(
             )
         )
         FROM page p JOIN core.courses c ON c.id=p.id
-        ORDER BY CASE WHEN @ordering::text='recent' THEN p.updated_at END DESC,
-            CASE WHEN @ordering::text='recent' THEN p.id END DESC, p.label,p.id
+        ORDER BY p.metric DESC, CASE WHEN @ordering::text='recent' THEN p.updated_at END DESC,
+            CASE WHEN @ordering::text IN ('recent','reviews','recommend') THEN p.id END DESC, p.label,p.id
     ),
     'total', (SELECT count(*) FROM matches),
     'facets', jsonb_build_object(
@@ -151,10 +166,21 @@ SELECT jsonb_build_object(
 -- name: BrowseTeachers :one
 WITH school AS (
     SELECT sc.id FROM core.schools sc WHERE sc.slug = @school AND (@admin::bool OR sc.status='active')
+),
+ratings AS (
+    SELECT r.target_id,count(*) AS review_count,
+        CASE WHEN count(*)>= @minimum_reviews::int THEN avg((r.ratings->>'recommendation')::int)::float8 ELSE 0 END AS score
+    FROM core.reviews r JOIN school s ON s.id=r.school_id
+    WHERE r.state='published' AND r.kind<>'reply' AND r.target_kind='teacher'
+    GROUP BY r.target_id
 ), matches AS (
     SELECT t.id,t.campus_id,t.department_id,
-           t.name AS label,t.updated_at
+           t.name AS label,t.updated_at,
+           coalesce(r.review_count,0) AS review_count,coalesce(r.score,0) AS score,
+           CASE @ordering::text WHEN 'reviews' THEN coalesce(r.review_count,0)::float8
+               WHEN 'recommend' THEN coalesce(r.score,0) ELSE 0 END AS metric
     FROM core.teachers t JOIN school s ON s.id=t.school_id
+    LEFT JOIN ratings r ON r.target_id=t.id
     LEFT JOIN core.campuses p ON p.id=t.campus_id
     WHERE ((NOT @admin::bool AND t.status='active') OR (@admin::bool AND (@status::text IN ('','all') OR t.status = @status)))
       AND (@campus::text='' OR (p.slug = @campus AND (@admin::bool OR p.status='active')))
@@ -170,20 +196,24 @@ WITH school AS (
     SELECT m.* FROM matches m
     WHERE @last_id::text='' OR CASE WHEN @ordering::text='recent'
         THEN (m.updated_at,m.id)<(@last_time::timestamptz,nullif(@last_id,'')::uuid)
+        WHEN @ordering::text IN ('reviews','recommend')
+        THEN (m.metric,m.id)<(@last_metric::float8,nullif(@last_id,'')::uuid)
         ELSE (m.label,m.id)>(@last_label::text,nullif(@last_id,'')::uuid) END
-    ORDER BY CASE WHEN @ordering::text='recent' THEN m.updated_at END DESC,
-        CASE WHEN @ordering::text='recent' THEN m.id END DESC, m.label,m.id
+    ORDER BY m.metric DESC, CASE WHEN @ordering::text='recent' THEN m.updated_at END DESC,
+        CASE WHEN @ordering::text IN ('recent','reviews','recommend') THEN m.id END DESC, m.label,m.id
     LIMIT @page_size
 )
 SELECT jsonb_build_object(
+    'scores', (SELECT jsonb_object_agg(id,score) FROM page),
     'items', ARRAY(
-        SELECT to_jsonb(t) || jsonb_build_object('course_count', (
+        SELECT to_jsonb(t) || jsonb_build_object(
+            'review_count',p.review_count,'course_count', (
                 SELECT count(*) FROM core.course_teachers ct JOIN core.courses c ON c.id=ct.course_id
                 WHERE ct.teacher_id=t.id AND c.school_id=t.school_id AND c.status='active'
             ))
         FROM page p JOIN core.teachers t ON t.id=p.id
-        ORDER BY CASE WHEN @ordering::text='recent' THEN p.updated_at END DESC,
-            CASE WHEN @ordering::text='recent' THEN p.id END DESC, p.label,p.id
+        ORDER BY p.metric DESC, CASE WHEN @ordering::text='recent' THEN p.updated_at END DESC,
+            CASE WHEN @ordering::text IN ('recent','reviews','recommend') THEN p.id END DESC, p.label,p.id
     ),
     'total', (SELECT count(*) FROM matches),
     'facets', jsonb_build_object(

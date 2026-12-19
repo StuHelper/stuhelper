@@ -18,5 +18,9 @@
   "policy.legal.current_terms_version.title": "Current terms version",
   "policy.legal.current_terms_version.description": "Changing this version requires users to accept the terms again",
   "policy.profile.username_change_cooldown_days.title": "Username change interval",
-  "policy.profile.username_change_cooldown_days.description": "Minimum number of days between username changes (0 to 365)"
+  "policy.profile.username_change_cooldown_days.description": "Minimum number of days between username changes (0 to 365)",
+  "policy.reviews.min_reviews_for_rating.title": "Minimum reviews for a recommendation",
+  "policy.reviews.min_reviews_for_rating.description": "Show a recommendation once this many reviews are published (1–50).",
+  "policy.reviews.edit_window_minutes.title": "Review editing window",
+  "policy.reviews.edit_window_minutes.description": "Minutes after submission when authors can edit directly (0–1440). Set to 0 to disable direct edits."
 }

@@ -97,6 +97,11 @@ func (s *Store) Snapshot(ctx context.Context, school string, specs ...Definition
 	if len(specs) == 0 {
 		specs = s.registry.all()
 	}
+	return resolvePolicies(rows, school, specs)
+}
+
+func resolvePolicies(rows []sqlc.SettingsRow, school string, specs []Definition) ([]Policy, error) {
+	var err error
 	out := make([]Policy, 0, len(specs))
 	for _, spec := range specs {
 		d := spec.Describe()

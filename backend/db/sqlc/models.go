@@ -83,6 +83,75 @@ type CoreDepartment struct {
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
 }
 
+type CoreReview struct {
+	ID                   pgtype.UUID        `json:"id"`
+	ShortCode            string             `json:"short_code"`
+	SchoolID             pgtype.UUID        `json:"school_id"`
+	CampusID             pgtype.UUID        `json:"campus_id"`
+	Kind                 string             `json:"kind"`
+	TargetKind           string             `json:"target_kind"`
+	TargetID             pgtype.UUID        `json:"target_id"`
+	RootID               pgtype.UUID        `json:"root_id"`
+	ParentID             pgtype.UUID        `json:"parent_id"`
+	TermID               pgtype.UUID        `json:"term_id"`
+	AuthorID             pgtype.UUID        `json:"author_id"`
+	Signed               bool               `json:"signed"`
+	State                string             `json:"state"`
+	Title                string             `json:"title"`
+	Body                 string             `json:"body"`
+	Ratings              []byte             `json:"ratings"`
+	Grade                []byte             `json:"grade"`
+	AssessmentMethod     string             `json:"assessment_method"`
+	Disclosures          []string           `json:"disclosures"`
+	Featured             bool               `json:"featured"`
+	ModerationReasonCode string             `json:"moderation_reason_code"`
+	Upvotes              int32              `json:"upvotes"`
+	Downvotes            int32              `json:"downvotes"`
+	ReplyCount           int32              `json:"reply_count"`
+	Revision             int32              `json:"revision"`
+	PublishedAt          pgtype.Timestamptz `json:"published_at"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CoreReviewAppend struct {
+	ID        pgtype.UUID        `json:"id"`
+	ReviewID  pgtype.UUID        `json:"review_id"`
+	Body      string             `json:"body"`
+	State     string             `json:"state"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type CoreReviewDraft struct {
+	ID         pgtype.UUID        `json:"id"`
+	AuthorID   pgtype.UUID        `json:"author_id"`
+	SchoolID   pgtype.UUID        `json:"school_id"`
+	Kind       string             `json:"kind"`
+	TargetKind string             `json:"target_kind"`
+	TargetID   pgtype.UUID        `json:"target_id"`
+	RootID     pgtype.UUID        `json:"root_id"`
+	ParentID   pgtype.UUID        `json:"parent_id"`
+	Payload    []byte             `json:"payload"`
+	Withdrawn  bool               `json:"withdrawn"`
+	Revision   int32              `json:"revision"`
+	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CoreReviewTeacher struct {
+	ReviewID  pgtype.UUID `json:"review_id"`
+	TeacherID pgtype.UUID `json:"teacher_id"`
+}
+
+type CoreReviewVote struct {
+	ReviewID  pgtype.UUID        `json:"review_id"`
+	UserID    pgtype.UUID        `json:"user_id"`
+	Vote      int16              `json:"vote"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
 type CoreSchool struct {
 	ID          pgtype.UUID        `json:"id"`
 	Slug        string             `json:"slug"`
@@ -114,6 +183,19 @@ type CoreTeacher struct {
 	Revision     int64              `json:"revision"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CoreTerm struct {
+	ID        pgtype.UUID        `json:"id"`
+	SchoolID  pgtype.UUID        `json:"school_id"`
+	Code      string             `json:"code"`
+	Name      string             `json:"name"`
+	StartsOn  pgtype.Date        `json:"starts_on"`
+	EndsOn    pgtype.Date        `json:"ends_on"`
+	Status    string             `json:"status"`
+	Revision  int32              `json:"revision"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
 }
 
 type IdentityLegalConsent struct {
@@ -184,6 +266,44 @@ type PlatformIdempotencyReplay struct {
 	ResponseBody   []byte             `json:"response_body"`
 	ExpiresAt      pgtype.Timestamptz `json:"expires_at"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+type PlatformModerationDecision struct {
+	ID             pgtype.UUID        `json:"id"`
+	TaskID         pgtype.UUID        `json:"task_id"`
+	SchoolID       pgtype.UUID        `json:"school_id"`
+	Module         string             `json:"module"`
+	ContentKind    string             `json:"content_kind"`
+	TargetID       pgtype.UUID        `json:"target_id"`
+	TargetRevision int32              `json:"target_revision"`
+	Action         string             `json:"action"`
+	Category       string             `json:"category"`
+	Reason         string             `json:"reason"`
+	ActorID        pgtype.UUID        `json:"actor_id"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+type PlatformModerationTask struct {
+	ID             pgtype.UUID        `json:"id"`
+	TicketNo       string             `json:"ticket_no"`
+	SchoolID       pgtype.UUID        `json:"school_id"`
+	CampusID       pgtype.UUID        `json:"campus_id"`
+	Module         string             `json:"module"`
+	ContentKind    string             `json:"content_kind"`
+	TargetID       pgtype.UUID        `json:"target_id"`
+	TargetRevision int32              `json:"target_revision"`
+	ReporterID     pgtype.UUID        `json:"reporter_id"`
+	State          string             `json:"state"`
+	Category       string             `json:"category"`
+	Reason         string             `json:"reason"`
+	Payload        []byte             `json:"payload"`
+	DecisionAction string             `json:"decision_action"`
+	DecisionReason string             `json:"decision_reason"`
+	DecidedBy      pgtype.UUID        `json:"decided_by"`
+	DecidedAt      pgtype.Timestamptz `json:"decided_at"`
+	Revision       int32              `json:"revision"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
 }
 
 type PlatformPolicy struct {

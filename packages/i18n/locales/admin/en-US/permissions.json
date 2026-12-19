@@ -9,5 +9,7 @@
   "permission.platform.policies.read": "View policies",
   "permission.platform.policies.manage": "Manage policies",
   "permission.platform.audit.read": "View audit logs",
-  "permission.profiles.pii.read": "View sensitive identity information"
+  "permission.profiles.pii.read": "View sensitive identity information",
+  "permission.reviews.moderate": "Moderate reviews",
+  "permission.reviews.author.read": "Reveal anonymous review authors"
 }

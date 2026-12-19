@@ -14,6 +14,7 @@ import (
 
 	"github.com/StuHelper/stuhelper/backend/internal/domains/admin"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/auth"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/reviews"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/system"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/fx"
@@ -27,7 +28,7 @@ type Builder struct {
 func New(ext ...Extension) *Builder { return &Builder{ext, NewRegistry()} }
 
 func (b *Builder) capabilities(c Config) []string {
-	names := []string{"auth", "policies", "audit", "catalog", "search"}
+	names := []string{"auth", "policies", "audit", "catalog", "search", "reviews", "moderation"}
 	if c.LocalAuth {
 		names = append(names, "auth.local")
 	}
@@ -71,9 +72,15 @@ func (b *Builder) Build(c Config, p *pgxpool.Pool) (*API, error) {
 	a.profileRoutes()
 	a.accessRoutes()
 	a.catalogRoutes()
+	a.handlers = make(map[string]ModerationHandler)
+	if err := a.registerModeration(reviews.Handler{}); err != nil {
+		return nil, err
+	}
+	a.reviewRoutes()
+	a.moderationRoutes()
 	a.systemRoutes(system.Service{DB: p, Enabled: b.capabilities(c)})
 	a.adminRoutes(admin.Service{Q: a.store.queries})
-	seenCaps := map[string]bool{"auth": true, "auth.local": true, "auth.oidc": true, "policies": true, "audit": true, "catalog": true, "search": true}
+	seenCaps := map[string]bool{"auth": true, "auth.local": true, "auth.oidc": true, "policies": true, "audit": true, "catalog": true, "search": true, "reviews": true, "moderation": true}
 	for _, e := range b.extensions {
 		capName := e.Capability()
 		if capName == "" || seenCaps[capName] {
@@ -100,6 +107,11 @@ func (b *Builder) Build(c Config, p *pgxpool.Pool) (*API, error) {
 				return nil, fmt.Errorf("duplicate VerificationHook from %q", capName)
 			}
 			a.verification = hook
+		}
+		if h, ok := e.(ModerationHandler); ok {
+			if err := a.registerModeration(h); err != nil {
+				return nil, err
+			}
 		}
 		e.Register(a)
 	}

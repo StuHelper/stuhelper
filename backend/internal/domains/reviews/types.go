@@ -1,0 +1,189 @@
+package reviews
+
+import (
+	"encoding/json"
+	"errors"
+	"math"
+	"strings"
+	"time"
+)
+
+var (
+	ErrInvalid   = errors.New("invalid review input")
+	ErrConflict  = errors.New("stale review")
+	ErrForbidden = errors.New("review access denied")
+)
+
+type Term struct {
+	ID       string `json:"id" format:"uuid"`
+	SchoolID string `json:"school_id" format:"uuid"`
+	Code     string `json:"code"`
+	Name     string `json:"name"`
+	StartsOn string `json:"starts_on" format:"date"`
+	EndsOn   string `json:"ends_on" format:"date"`
+	Status   string `json:"status" enum:"active,inactive"`
+	Revision int32  `json:"revision"`
+}
+
+type Ratings struct {
+	Recommendation int `json:"recommendation" minimum:"1" maximum:"5"`
+	Quality        int `json:"quality" minimum:"1" maximum:"5"`
+	Difficulty     int `json:"difficulty" minimum:"1" maximum:"5"`
+	Workload       int `json:"workload" minimum:"1" maximum:"5"`
+	Grading        int `json:"grading" minimum:"1" maximum:"5"`
+}
+
+func (r Ratings) values() [5]int {
+	return [5]int{r.Recommendation, r.Quality, r.Difficulty, r.Workload, r.Grading}
+}
+
+type Grade struct {
+	Scale string `json:"scale" enum:"percent,five_level,two_level,withdrawn"`
+	Value any    `json:"value,omitempty" doc:"Integer 0–100 for percent, pass or fail for two_level, also excellent, good or medium for five_level. Omit for withdrawn."`
+}
+
+func (g *Grade) valid() bool {
+	if g == nil {
+		return true
+	}
+	switch g.Scale {
+	case "percent":
+		n, ok := g.Value.(float64)
+		return ok && math.Trunc(n) == n && n >= 0 && n <= 100
+	case "five_level", "two_level":
+		s, ok := g.Value.(string)
+		return ok && (s == "pass" || s == "fail" || g.Scale == "five_level" && (s == "excellent" || s == "good" || s == "medium"))
+	case "withdrawn":
+		return g.Value == nil
+	}
+	return false
+}
+
+type ReviewContent struct {
+	Title            string   `json:"title,omitempty" maxLength:"200"`
+	Body             string   `json:"body" minLength:"1" maxLength:"20000"`
+	Signed           bool     `json:"signed,omitempty"`
+	Ratings          *Ratings `json:"ratings"`
+	Grade            *Grade   `json:"grade,omitempty"`
+	AssessmentMethod string   `json:"assessment_method,omitempty" maxLength:"100"`
+	Disclosures      []string `json:"disclosures,omitempty" maxItems:"20"`
+}
+
+func (c ReviewContent) valid(reply bool) bool {
+	if strings.TrimSpace(c.Body) == "" || !c.Grade.valid() {
+		return false
+	}
+	if reply {
+		return c.Ratings == nil && c.Grade == nil && c.AssessmentMethod == "" && len(c.Disclosures) == 0
+	}
+	r := c.Ratings
+	if r == nil {
+		return false
+	}
+	for _, v := range r.values() {
+		if v < 1 || v > 5 {
+			return false
+		}
+	}
+	return true
+}
+
+type NewReview struct {
+	Kind       string   `json:"kind" enum:"course,mentor"`
+	TargetKind string   `json:"target_kind" enum:"course,teacher"`
+	TargetID   string   `json:"target_id" format:"uuid"`
+	TermID     string   `json:"term_id" format:"uuid"`
+	TeacherIDs []string `json:"teacher_ids,omitempty" maxItems:"50"`
+	ReviewContent
+}
+type ReviewReply struct {
+	Body     string `json:"body" minLength:"1" maxLength:"20000"`
+	Signed   bool   `json:"signed,omitempty"`
+	ParentID string `json:"parent_id,omitempty" format:"uuid"`
+}
+type EditReview struct {
+	Title            *string   `json:"title,omitempty" maxLength:"200"`
+	Body             *string   `json:"body,omitempty" minLength:"1" maxLength:"20000"`
+	Signed           *bool     `json:"signed,omitempty"`
+	Ratings          *Ratings  `json:"ratings,omitempty"`
+	Grade            *Grade    `json:"grade,omitempty"`
+	AssessmentMethod *string   `json:"assessment_method,omitempty" maxLength:"100"`
+	Disclosures      *[]string `json:"disclosures,omitempty" maxItems:"20"`
+}
+
+type PublicAuthor struct {
+	Username    string `json:"username"`
+	DisplayName string `json:"display_name"`
+	AvatarURL   string `json:"avatar_url"`
+}
+type ReviewAppend struct {
+	ID        string    `json:"id" format:"uuid"`
+	Body      string    `json:"body"`
+	State     string    `json:"state" enum:"pending,published,removed"`
+	CreatedAt time.Time `json:"created_at"`
+}
+type Review struct {
+	ID               string         `json:"id" format:"uuid"`
+	ShortCode        string         `json:"short_code" pattern:"^[1-9][0-9]{9}$"`
+	School           string         `json:"school"`
+	SchoolID         string         `json:"school_id" format:"uuid"`
+	Campus           string         `json:"campus"`
+	CampusID         string         `json:"campus_id,omitempty" format:"uuid"`
+	Kind             string         `json:"kind" enum:"course,mentor,reply"`
+	TargetKind       string         `json:"target_kind" enum:"course,teacher"`
+	TargetID         string         `json:"target_id" format:"uuid"`
+	RootID           string         `json:"root_id,omitempty" format:"uuid"`
+	ParentID         string         `json:"parent_id,omitempty" format:"uuid"`
+	TermID           string         `json:"term_id,omitempty" format:"uuid"`
+	TeacherIDs       []string       `json:"teacher_ids" nullable:"false"`
+	Signed           bool           `json:"signed"`
+	Author           *PublicAuthor  `json:"author,omitempty"`
+	Mine             bool           `json:"mine"`
+	Title            string         `json:"title"`
+	Body             string         `json:"body"`
+	Ratings          *Ratings       `json:"ratings,omitempty"`
+	Grade            *Grade         `json:"grade,omitempty"`
+	AssessmentMethod string         `json:"assessment_method"`
+	Disclosures      []string       `json:"disclosures" nullable:"false"`
+	Appends          []ReviewAppend `json:"appends" nullable:"false"`
+	State            string         `json:"state" enum:"published,pending,flagged,hidden,removed,withdrawn"`
+	Featured         bool           `json:"featured"`
+	ReasonCode       string         `json:"moderation_reason_code"`
+	Upvotes          int32          `json:"upvotes"`
+	Downvotes        int32          `json:"downvotes"`
+	ReplyCount       int32          `json:"reply_count"`
+	Revision         int32          `json:"revision"`
+	CreatedAt        time.Time      `json:"created_at"`
+	UpdatedAt        time.Time      `json:"updated_at"`
+	PublishedAt      *time.Time     `json:"published_at,omitempty"`
+}
+
+type ReviewDetail struct {
+	Review
+	Replies []Review `json:"replies" nullable:"false"`
+}
+type ReviewPage struct {
+	Items      []Review `json:"items" nullable:"false"`
+	NextCursor string   `json:"next_cursor"`
+}
+type ReviewTeacher struct {
+	ID        string `json:"id" format:"uuid"`
+	Name      string `json:"name"`
+	ShortCode string `json:"short_code"`
+}
+type Composer struct {
+	Eligible bool            `json:"eligible"`
+	TargetID string          `json:"target_id" format:"uuid"`
+	Terms    []Term          `json:"terms" nullable:"false"`
+	Teachers []ReviewTeacher `json:"teachers" nullable:"false"`
+	DraftIDs []string        `json:"draft_ids" nullable:"false"`
+	EntryIDs []string        `json:"entry_ids" nullable:"false"`
+}
+
+func decode[T any](data []byte, err error) (T, error) {
+	var v T
+	if err == nil {
+		err = json.Unmarshal(data, &v)
+	}
+	return v, err
+}

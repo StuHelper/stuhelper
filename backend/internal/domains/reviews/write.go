@@ -1,0 +1,391 @@
+package reviews
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/StuHelper/stuhelper/backend/db/sqlc"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/moderation"
+	"github.com/StuHelper/stuhelper/backend/internal/number"
+	"github.com/jackc/pgx/v5"
+)
+
+type Writer struct {
+	Service
+	Tx pgx.Tx
+}
+
+func (w Writer) Lock(ctx context.Context, id, code string, admin bool) (Review, error) {
+	r, err := decode[Review](w.Q.LockReview(ctx, sqlc.LockReviewParams{Uid: w.UID, Admin: admin, ID: id, Code: code}))
+	if r.Kind == "reply" {
+		r.Ratings = nil
+	}
+	return r, err
+}
+
+func (w Writer) visible(ctx context.Context, r Review) error {
+	if r.State != "published" {
+		return pgx.ErrNoRows
+	}
+	if r.RootID != "" {
+		root, err := w.Lock(ctx, r.RootID, "", false)
+		if err != nil {
+			return err
+		}
+		if root.State != "published" {
+			return pgx.ErrNoRows
+		}
+	}
+	return nil
+}
+
+func (w Writer) Create(ctx context.Context, school string, in NewReview) (Review, error) {
+	if (in.Kind == "course") != (in.TargetKind == "course") || !in.valid(false) || in.TermID == "" {
+		return Review{}, ErrInvalid
+	}
+	target, err := w.Target(ctx, school, in.TargetKind, in.TargetID, "")
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Review{}, ErrInvalid
+	}
+	if err != nil {
+		return Review{}, err
+	}
+	if in.TeacherIDs == nil {
+		in.TeacherIDs = []string{}
+	}
+	valid, err := w.Q.ReviewReferences(ctx, sqlc.ReviewReferencesParams{Sid: target.SchoolID, Teachers: in.TeacherIDs, Term: in.TermID})
+	if err != nil {
+		return Review{}, err
+	}
+	if !valid {
+		return Review{}, ErrInvalid
+	}
+	return w.insert(ctx, Review{Kind: in.Kind, School: school, SchoolID: target.SchoolID, CampusID: target.CampusID, TargetKind: in.TargetKind,
+		TargetID: target.ID, TeacherIDs: in.TeacherIDs, TermID: in.TermID}, in.ReviewContent)
+}
+
+func (w Writer) Reply(ctx context.Context, code string, in ReviewReply) (Review, error) {
+	parent, err := w.Lock(ctx, "", code, false)
+	if err != nil {
+		return Review{}, err
+	}
+	if in.ParentID != "" && parent.ID != in.ParentID {
+		if parent.Kind == "reply" || parent.State != "published" {
+			return Review{}, ErrInvalid
+		}
+		child, e := w.Lock(ctx, in.ParentID, "", false)
+		if e != nil {
+			return Review{}, e
+		}
+		if child.RootID != parent.ID {
+			return Review{}, ErrInvalid
+		}
+		parent = child
+	}
+	return w.replyTo(ctx, parent, ReviewContent{Body: in.Body, Signed: in.Signed})
+}
+
+func (w Writer) replyTo(ctx context.Context, parent Review, c ReviewContent) (Review, error) {
+	if !c.valid(true) {
+		return Review{}, ErrInvalid
+	}
+	if err := w.visible(ctx, parent); err != nil {
+		return Review{}, err
+	}
+	root := parent.RootID
+	if root == "" {
+		root = parent.ID
+	}
+	return w.insert(ctx, Review{Kind: "reply", School: parent.School, SchoolID: parent.SchoolID, CampusID: parent.CampusID,
+		TargetKind: parent.TargetKind, TargetID: parent.TargetID, TermID: parent.TermID, ParentID: parent.ID, RootID: root}, c)
+}
+
+func encode(r *Ratings, g *Grade) ([]byte, []byte, error) {
+	ratings := []byte("{}")
+	var grade []byte
+	var err error
+	if r != nil {
+		ratings, err = json.Marshal(r)
+	}
+	if err == nil && g != nil {
+		grade, err = json.Marshal(g)
+	}
+	return ratings, grade, err
+}
+
+func (w Writer) insert(ctx context.Context, r Review, c ReviewContent) (Review, error) {
+	policy, err := w.Policy(ctx, r.School)
+	if err != nil {
+		return Review{}, err
+	}
+	ratings, grade, err := encode(c.Ratings, c.Grade)
+	if err != nil {
+		return Review{}, err
+	}
+	if c.Disclosures == nil {
+		c.Disclosures = []string{}
+	}
+	r.State = policy.Mode
+	r.Revision = 1
+	r.ID, err = number.Insert(ctx, w.Tx, "reviews_short_code_key", number.ShortCode, func(sp pgx.Tx, code string) (string, error) {
+		return sqlc.New(sp).CreateReview(ctx, sqlc.CreateReviewParams{Sid: r.SchoolID, Campus: r.CampusID, Code: code,
+			Kind: r.Kind, TargetKind: r.TargetKind, Target: r.TargetID, Root: r.RootID, Parent: r.ParentID, Term: r.TermID, Uid: w.UID,
+			Signed: c.Signed, Title: c.Title, Body: c.Body, Ratings: ratings, Grade: grade, Method: c.AssessmentMethod, Disclosures: c.Disclosures, State: r.State})
+	})
+	if err != nil {
+		return Review{}, err
+	}
+	if len(r.TeacherIDs) > 0 {
+		if err = w.Q.LinkReviewTeachers(ctx, sqlc.LinkReviewTeachersParams{ID: r.ID, Teachers: r.TeacherIDs}); err != nil {
+			return Review{}, err
+		}
+	}
+	if r.State == "published" {
+		err = w.adjust(ctx, r, "")
+	} else {
+		err = w.queueContent(ctx, r)
+	}
+	if err != nil {
+		return Review{}, err
+	}
+	return w.One(ctx, "mine", r.ID, "")
+}
+
+func (w Writer) queueContent(ctx context.Context, r Review) error {
+	kind := "review"
+	if r.Kind == "reply" {
+		kind = "review_reply"
+	}
+	_, err := w.queue(ctx, r, kind, "", "", "", nil)
+	return err
+}
+
+func (w Writer) queue(ctx context.Context, r Review, kind, reporter, category, reason string, payload []byte) (string, error) {
+	return moderation.Enqueue(ctx, w.Tx, sqlc.QueueTaskParams{Module: "reviews", Kind: kind, Sid: r.SchoolID, Campus: r.CampusID, Target: r.ID,
+		Revision: r.Revision, Reporter: reporter, Category: category, Reason: reason, Payload: payload})
+}
+
+// Counters never advance the content revision or invalidate a moderation preview.
+func (w Writer) adjust(ctx context.Context, r Review, old string) error {
+	if r.Kind != "reply" || (r.State == "published") == (old == "published") {
+		return nil
+	}
+	delta := int32(-1)
+	if r.State == "published" {
+		delta = 1
+	}
+	return w.Q.AdjustReplies(ctx, sqlc.AdjustRepliesParams{ID: r.RootID, Delta: delta})
+}
+
+func (w Writer) save(ctx context.Context, r Review, old, keepTask string) error {
+	ratings, grade, err := encode(r.Ratings, r.Grade)
+	if err != nil {
+		return err
+	}
+	if err = w.Q.UpdateReview(ctx, sqlc.UpdateReviewParams{ID: r.ID, Title: r.Title, Body: r.Body, Signed: r.Signed, Ratings: ratings,
+		Grade: grade, Method: r.AssessmentMethod, Disclosures: r.Disclosures, State: r.State, Featured: r.Featured, ReasonCode: r.ReasonCode}); err != nil {
+		return err
+	}
+	if err = w.adjust(ctx, r, old); err != nil {
+		return err
+	}
+	return w.Q.RetireReviewTasks(ctx, sqlc.RetireReviewTasksParams{Target: r.ID, KeepID: keepTask})
+}
+
+func (w Writer) Edit(ctx context.Context, code string, expected int32, edit EditReview) (Review, error) {
+	r, err := w.Lock(ctx, "", code, false)
+	if err != nil {
+		return Review{}, err
+	}
+	if !r.Mine {
+		return Review{}, ErrForbidden
+	}
+	if r.Revision != expected {
+		return Review{}, ErrConflict
+	}
+	policy, err := w.Policy(ctx, r.School)
+	if err != nil {
+		return Review{}, err
+	}
+	if !time.Now().Before(r.CreatedAt.Add(time.Duration(policy.EditMinutes)*time.Minute)) ||
+		(r.State != "published" && r.State != "pending" && r.State != "flagged") {
+		return Review{}, ErrForbidden
+	}
+	if edit == (EditReview{}) {
+		return Review{}, ErrInvalid
+	}
+	if edit.Body != nil {
+		r.Body = *edit.Body
+	}
+	if edit.Title != nil {
+		r.Title = *edit.Title
+	}
+	if edit.Signed != nil {
+		r.Signed = *edit.Signed
+	}
+	if edit.Ratings != nil {
+		r.Ratings = edit.Ratings
+	}
+	if edit.Grade != nil {
+		r.Grade = edit.Grade
+	}
+	if edit.AssessmentMethod != nil {
+		r.AssessmentMethod = *edit.AssessmentMethod
+	}
+	if edit.Disclosures != nil {
+		r.Disclosures = *edit.Disclosures
+	}
+	content := ReviewContent{Body: r.Body, Ratings: r.Ratings, Grade: r.Grade, AssessmentMethod: r.AssessmentMethod, Disclosures: r.Disclosures}
+	if !content.valid(r.Kind == "reply") {
+		return Review{}, ErrInvalid
+	}
+	old := r.State
+	if old == "published" {
+		r.State = policy.Mode
+	}
+	if err = w.save(ctx, r, old, ""); err != nil {
+		return Review{}, err
+	}
+	if r.State != "published" {
+		r.Revision++
+		if err = w.queueContent(ctx, r); err != nil {
+			return Review{}, err
+		}
+	}
+	return w.One(ctx, "mine", r.ID, "")
+}
+
+type ReviewAction struct {
+	Action           string `json:"action" enum:"append,withdraw,request_edit,request_delete,appeal,report"`
+	Body             string `json:"body,omitempty" maxLength:"20000"`
+	Category         string `json:"category,omitempty" maxLength:"80"`
+	Reason           string `json:"reason,omitempty" maxLength:"500"`
+	ExpectedRevision int32  `json:"expected_revision,omitempty" minimum:"1"`
+}
+type ActionResult struct {
+	State    string `json:"state"`
+	TaskID   string `json:"task_id,omitempty" format:"uuid"`
+	AppendID string `json:"append_id,omitempty" format:"uuid"`
+}
+type proposal struct {
+	Body     string `json:"body,omitempty"`
+	AppendID string `json:"append_id,omitempty"`
+}
+
+func (w Writer) Act(ctx context.Context, code string, in ReviewAction) (ActionResult, error) {
+	var out ActionResult
+	r, err := w.Lock(ctx, "", code, false)
+	if err != nil {
+		return out, err
+	}
+	if in.Action == "report" {
+		if err = w.visible(ctx, r); err != nil {
+			return out, err
+		}
+	} else if !r.Mine {
+		return out, ErrForbidden
+	}
+	if in.ExpectedRevision != 0 && r.Revision != in.ExpectedRevision {
+		return out, ErrConflict
+	}
+	in.Reason = strings.TrimSpace(in.Reason)
+	in.Category = strings.TrimSpace(in.Category)
+	out.State = r.State
+	var kind string
+	var p proposal
+	switch in.Action {
+	case "withdraw":
+		if r.State == "withdrawn" || r.State == "removed" {
+			return out, ErrConflict
+		}
+		old := r.State
+		r.State = "withdrawn"
+		out.State = r.State
+		return out, w.save(ctx, r, old, "")
+	case "append":
+		if strings.TrimSpace(in.Body) == "" || r.Kind == "reply" || r.State != "published" {
+			return out, ErrInvalid
+		}
+		policy, e := w.Policy(ctx, r.School)
+		if e != nil {
+			return out, e
+		}
+		out.State = policy.Mode
+		if out.State == "flagged" {
+			out.State = "pending"
+		}
+		out.AppendID, err = w.Q.AddAppend(ctx, sqlc.AddAppendParams{ID: r.ID, State: out.State, Body: in.Body})
+		if err != nil || out.State == "published" {
+			return out, err
+		}
+		kind = "review_append"
+		p.AppendID = out.AppendID
+	case "report":
+		if in.Reason == "" || in.Category == "" {
+			return out, ErrInvalid
+		}
+		kind = "review_report"
+	case "request_edit":
+		if r.State != "published" || strings.TrimSpace(in.Body) == "" {
+			return out, ErrInvalid
+		}
+		kind = "review_edit_request"
+		p.Body = in.Body
+	case "request_delete":
+		if r.State == "withdrawn" || r.State == "removed" {
+			return out, ErrConflict
+		}
+		kind = "review_delete_request"
+	case "appeal":
+		if r.State != "hidden" && r.State != "removed" && r.State != "flagged" {
+			return out, ErrInvalid
+		}
+		kind = "review_appeal"
+	default:
+		return out, ErrInvalid
+	}
+	payload, err := json.Marshal(p)
+	if err != nil {
+		return out, err
+	}
+	out.TaskID, err = w.queue(ctx, r, kind, w.UID, in.Category, in.Reason, payload)
+	return out, err
+}
+
+type VoteResult struct {
+	Vote      int16 `json:"vote"`
+	Upvotes   int32 `json:"upvotes"`
+	Downvotes int32 `json:"downvotes"`
+}
+
+func (w Writer) Vote(ctx context.Context, code string, vote int16) (VoteResult, error) {
+	r, err := w.Lock(ctx, "", code, false)
+	if err != nil {
+		return VoteResult{}, err
+	}
+	if err = w.visible(ctx, r); err != nil {
+		return VoteResult{}, err
+	}
+	// The review lock serializes voters, including two concurrent first votes.
+	old, err := w.Q.PreviousVote(ctx, sqlc.PreviousVoteParams{ID: r.ID, Uid: w.UID})
+	if err != nil {
+		return VoteResult{}, err
+	}
+	if old == vote {
+		return VoteResult{Vote: vote, Upvotes: r.Upvotes, Downvotes: r.Downvotes}, nil
+	}
+	if vote == 0 {
+		err = w.Q.DeleteVote(ctx, sqlc.DeleteVoteParams{ID: r.ID, Uid: w.UID})
+	} else {
+		err = w.Q.SaveVote(ctx, sqlc.SaveVoteParams{ID: r.ID, Uid: w.UID, Vote: vote})
+	}
+	if err != nil {
+		return VoteResult{}, err
+	}
+	counts, err := w.Q.AdjustVotes(ctx, sqlc.AdjustVotesParams{ID: r.ID,
+		UpDelta: int32(max(vote, 0) - max(old, 0)), DownDelta: int32(max(-vote, 0) - max(-old, 0))})
+	return VoteResult{Vote: vote, Upvotes: counts.Upvotes, Downvotes: counts.Downvotes}, err
+}

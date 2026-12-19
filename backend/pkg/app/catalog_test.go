@@ -77,7 +77,7 @@ func TestCatalogOpenAPI(t *testing.T) {
 			}
 		}
 	}
-	if count != 28 {
+	if count != 37 {
 		t.Fatal(count)
 	}
 	for _, name := range []string{"CreateCourse", "PatchCourse", "CreateTeacher", "PatchTeacher"} {

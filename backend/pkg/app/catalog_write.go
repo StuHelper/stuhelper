@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/catalog"
 	"github.com/jackc/pgx/v5"
 )
@@ -44,10 +45,19 @@ func writeCatalog[T any](ctx context.Context, opt catalogWrite, change func(*cat
 	}
 	var state catalogTx
 	authorize := func(tx pgx.Tx) error {
+		var minimum int64
+		if opt.kind == "course" {
+			settings, e := reviewService(ctx, sqlc.New(tx)).Policy(ctx, opt.school)
+			if e != nil {
+				return e
+			}
+			minimum = int64(settings.MinReviews)
+		}
 		w, err := catalog.NewWriter(ctx, tx, catalog.Options{
-			School:    opt.school,
-			Exclusive: opt.exclusive,
-			Allows:    func(campus string) bool { return s.allows(catalogManage, catalogScope(opt.school, campus)) },
+			MinimumReviews: minimum,
+			School:         opt.school,
+			Exclusive:      opt.exclusive,
+			Allows:         func(campus string) bool { return s.allows(catalogManage, catalogScope(opt.school, campus)) },
 		})
 		if err != nil {
 			return err

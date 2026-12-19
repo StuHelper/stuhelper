@@ -2,13 +2,12 @@ package catalog
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
-	"math/big"
-	"strconv"
 	"strings"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/reviews"
+	codes "github.com/StuHelper/stuhelper/backend/internal/number"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -21,21 +20,23 @@ var (
 // Lock the school first so link replacements, redirects and reference checks
 // for one school see a stable graph, even for overlapping merges.
 type Writer struct {
-	tx       pgx.Tx
-	q        *sqlc.Queries
-	school   School
-	allows   func(string) bool
-	campuses map[string]string
+	minimumReviews int64
+	tx             pgx.Tx
+	q              *sqlc.Queries
+	school         School
+	allows         func(string) bool
+	campuses       map[string]string
 }
 
 type Options struct {
-	School    string
-	Exclusive bool
-	Allows    func(campus string) bool
+	MinimumReviews int64
+	School         string
+	Exclusive      bool
+	Allows         func(campus string) bool
 }
 
 func NewWriter(ctx context.Context, tx pgx.Tx, opt Options) (*Writer, error) {
-	w := &Writer{tx: tx, q: sqlc.New(tx), allows: opt.Allows, campuses: make(map[string]string)}
+	w := &Writer{minimumReviews: opt.MinimumReviews, tx: tx, q: sqlc.New(tx), allows: opt.Allows, campuses: make(map[string]string)}
 	if opt.School != "" {
 		lock := w.q.LockSchoolShare
 		if opt.Exclusive {
@@ -50,13 +51,7 @@ func NewWriter(ctx context.Context, tx pgx.Tx, opt Options) (*Writer, error) {
 	return w, nil
 }
 
-func shortCode() (string, error) {
-	n, err := rand.Int(rand.Reader, big.NewInt(9_000_000_000))
-	if err != nil {
-		return "", err
-	}
-	return strconv.FormatInt(n.Int64()+1_000_000_000, 10), nil
-}
+func shortCode() (string, error) { return codes.ShortCode() }
 
 type codeInsert struct {
 	generate func() (string, error)
@@ -122,11 +117,18 @@ func (w *Writer) CheckCampus(ctx context.Context, id *string) (string, error) {
 }
 
 func (w *Writer) Course(ctx context.Context, id string) (CourseItem, error) {
-	c, err := decode[CourseItem](w.q.LockCourse(ctx, sqlc.LockCourseParams{SchoolID: w.school.ID, ID: id}))
+	data, err := decode[struct {
+		CourseItem
+		Score float64 `json:"score"`
+	}](w.q.LockCourse(ctx, sqlc.LockCourseParams{SchoolID: w.school.ID, ID: id}))
 	if err == nil {
-		_, err = w.CheckCampus(ctx, c.CampusID)
+		_, err = w.CheckCampus(ctx, data.CampusID)
 	}
-	return c, err
+	data.Recommendation = "unrated"
+	if data.ReviewCount >= w.minimumReviews {
+		data.Recommendation = reviews.Band(data.Score)
+	}
+	return data.CourseItem, err
 }
 
 func (w *Writer) Teacher(ctx context.Context, id string) (Teacher, error) {

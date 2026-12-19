@@ -35,5 +35,7 @@
   "page.common.search": "搜索",
   "page.common.revisionValue": "修订号 {value}",
   "page.common.save": "保存",
-  "page.errors.unavailable": "服务或所需依赖暂时不可用，请稍后重试。"
+  "page.errors.unavailable": "服务或所需依赖暂时不可用，请稍后重试。",
+  "capability.reviews": "课程与导师评价",
+  "capability.moderation": "内容审核"
 }

@@ -338,6 +338,7 @@ func (q *Queries) LockCategory(ctx context.Context, arg LockCategoryParams) ([]b
 
 const lockCourse = `-- name: LockCourse :one
 SELECT (to_jsonb(r) || jsonb_build_object(
+    'review_count',stats.samples,'score',stats.score,
     'teacher_ids', ARRAY(
         SELECT teacher_id FROM core.course_teachers WHERE course_id=r.id ORDER BY teacher_id
     ),
@@ -348,7 +349,13 @@ SELECT (to_jsonb(r) || jsonb_build_object(
         ORDER BY t.name, t.id
     )
 ))::jsonb AS data
-FROM core.courses r WHERE r.school_id = $1::text::uuid AND r.id = $2::text::uuid FOR UPDATE
+FROM core.courses r
+CROSS JOIN LATERAL (
+    SELECT count(*) AS samples,avg((v.ratings->>'recommendation')::int)::float8 AS score
+    FROM core.reviews v WHERE v.school_id=r.school_id AND v.target_kind='course' AND v.target_id=r.id
+        AND v.kind<>'reply' AND v.state='published'
+) stats
+WHERE r.school_id = $1::text::uuid AND r.id = $2::text::uuid FOR UPDATE OF r
 `
 
 type LockCourseParams struct {

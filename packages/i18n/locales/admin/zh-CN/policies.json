@@ -18,5 +18,9 @@
   "policy.legal.current_terms_version.title": "当前条款版本",
   "policy.legal.current_terms_version.description": "更新版本后，用户需重新同意使用条款",
   "policy.profile.username_change_cooldown_days.title": "用户名修改间隔",
-  "policy.profile.username_change_cooldown_days.description": "两次修改用户名之间的最少天数（0 至 365 天）"
+  "policy.profile.username_change_cooldown_days.description": "两次修改用户名之间的最少天数（0 至 365 天）",
+  "policy.reviews.min_reviews_for_rating.title": "推荐等级最低评价数",
+  "policy.reviews.min_reviews_for_rating.description": "已发布评价达到该数量后才显示推荐等级（1 至 50 条）",
+  "policy.reviews.edit_window_minutes.title": "评价直接编辑时限",
+  "policy.reviews.edit_window_minutes.description": "提交后允许作者直接编辑的分钟数，设为 0 时关闭直接编辑（0 至 1440 分钟）"
 }

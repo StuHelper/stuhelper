@@ -197,8 +197,15 @@ func TestSchoolPolicies(t *testing.T) {
 	operator.school = "west"
 	operator.do("GET", path, "", 403)
 	operator.school = "east"
-	if got := decode[[]Policy](t, operator.do("GET", path, "", 200)); len(got) != 1 || !got[0].School {
+	got := decode[[]Policy](t, operator.do("GET", path, "", 200))
+	want := []string{"reviews.default_moderation_mode", "reviews.edit_window_minutes", "reviews.min_reviews_for_rating"}
+	if len(got) != len(want) {
 		t.Fatal(got)
+	}
+	for i, p := range got {
+		if !p.School || p.Key != want[i] {
+			t.Fatal(p)
+		}
 	}
 	operator.do("PUT", key, `{"value":"pending","expected_revision":0,"school":"west","reason":"cross"}`, 403)
 	operator.do("PUT", key, `{"value":"pending","expected_revision":0,"reason":"global"}`, 403)

@@ -410,7 +410,7 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
   const nav = page.getByRole('navigation')
   const tabs = page.getByTestId('tabs')
   await expect(nav.getByRole('link')).toHaveCount(6)
-  await expect(page.locator('.policy-card')).toHaveCount(5)
+  await expect(page.locator('.policy-card')).toHaveCount(7)
   await expect(page.locator('.ant-layout-sider')).toHaveCSS('width', '240px')
   await expect(page.locator('.ant-layout-header')).toHaveCSS('height', '56px')
   await expect(page.locator('.ant-layout-header')).toHaveCSS('backdrop-filter', 'blur(12px)')
@@ -724,7 +724,7 @@ test('Admin • offline sign-out clears the workspace and supports retry', async
   await page.goto(admin)
   await adminLanguage(page, 'en-US')
   await login(page, 'admin')
-  await expect(page.locator('.policy-card')).toHaveCount(5)
+  await expect(page.locator('.policy-card')).toHaveCount(7)
   await page.getByTestId('account').click()
   try {
     await page.context().setOffline(true)

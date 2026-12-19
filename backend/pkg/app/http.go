@@ -21,6 +21,7 @@ import (
 )
 
 type API struct {
+	handlers     map[string]ModerationHandler
 	river        *river.Client[pgx.Tx]
 	huma         huma.API
 	adapter      *policyAdapter

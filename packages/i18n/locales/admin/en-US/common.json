@@ -35,5 +35,7 @@
   "page.common.search": "Search",
   "page.common.revisionValue": "Revision {value}",
   "page.common.save": "Save",
-  "page.errors.unavailable": "The service or a required dependency is temporarily unavailable. Please try again later."
+  "page.errors.unavailable": "The service or a required dependency is temporarily unavailable. Please try again later.",
+  "capability.reviews": "Course and mentor reviews",
+  "capability.moderation": "Content moderation"
 }

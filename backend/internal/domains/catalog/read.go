@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/reviews"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -58,6 +59,7 @@ func (r Reader) Teacher(ctx context.Context, school, code string) (TeacherDetail
 }
 
 type Filter struct {
+	MinimumReviews                                            int32
 	School, Campus, Department, Category, Nature, TeacherCode string
 	Query, Kind, Sort, Status                                 string
 	Limit                                                     int32
@@ -67,18 +69,37 @@ type Filter struct {
 
 // Position is the last emitted sort tuple. The HTTP layer signs it with the full filter.
 type Position struct {
+	Metric          float64
 	Label, ID, Kind string
 	Updated         time.Time
 	Rank            int32
 }
 
+func metric(sort string, count int64, score float64) float64 {
+	switch sort {
+	case "reviews":
+		return float64(count)
+	case "recommend":
+		return score
+	}
+	return 0
+}
+
 func (r Reader) Courses(ctx context.Context, f Filter, pos Position) (CoursesPage, *Position, error) {
-	page, err := decode[CoursesPage](r.Q.BrowseCourses(ctx, sqlc.BrowseCoursesParams{
+	result, err := decode[struct {
+		CoursesPage
+		Scores map[string]float64 `json:"scores"`
+	}](r.Q.BrowseCourses(ctx, sqlc.BrowseCoursesParams{
+		MinimumReviews: f.MinimumReviews, LastMetric: pos.Metric,
 		School: f.School, Admin: f.Admin, Status: f.Status, Campus: f.Campus, Department: f.Department,
 		Category: f.Category, Nature: f.Nature, TeacherCode: f.TeacherCode, Words: strings.Fields(f.Query),
 		Ordering: f.Sort, PageSize: f.Limit + 1, LastID: pos.ID, LastLabel: pos.Label,
 		LastTime: pgtype.Timestamptz{Time: pos.Updated, Valid: pos.ID != ""},
 	}))
+	page := result.CoursesPage
+	for i, item := range page.Items {
+		page.Items[i].Recommendation = reviews.Band(result.Scores[item.ID])
+	}
 	if err != nil || len(page.Items) <= int(f.Limit) {
 		return page, nil, err
 	}
@@ -88,21 +109,29 @@ func (r Reader) Courses(ctx context.Context, f Filter, pos Position) (CoursesPag
 	if f.Sort == "code" {
 		label = last.CourseCode
 	}
-	return page, &Position{ID: last.ID, Label: label, Updated: last.UpdatedAt}, nil
+	return page, &Position{Metric: metric(f.Sort, last.ReviewCount, result.Scores[last.ID]), ID: last.ID, Label: label, Updated: last.UpdatedAt}, nil
 }
 
 func (r Reader) Teachers(ctx context.Context, f Filter, pos Position) (TeachersPage, *Position, error) {
-	page, err := decode[TeachersPage](r.Q.BrowseTeachers(ctx, sqlc.BrowseTeachersParams{
+	result, err := decode[struct {
+		TeachersPage
+		Scores map[string]float64 `json:"scores"`
+	}](r.Q.BrowseTeachers(ctx, sqlc.BrowseTeachersParams{
+		MinimumReviews: f.MinimumReviews, LastMetric: pos.Metric,
 		School: f.School, Admin: f.Admin, Status: f.Status, Campus: f.Campus, Department: f.Department,
 		Words: strings.Fields(f.Query), Ordering: f.Sort, PageSize: f.Limit + 1, LastID: pos.ID, LastLabel: pos.Label,
 		LastTime: pgtype.Timestamptz{Time: pos.Updated, Valid: pos.ID != ""},
 	}))
+	page := result.TeachersPage
+	for i, item := range page.Items {
+		page.Items[i].Recommendation = reviews.Band(result.Scores[item.ID])
+	}
 	if err != nil || len(page.Items) <= int(f.Limit) {
 		return page, nil, err
 	}
 	page.Items = page.Items[:f.Limit]
 	last := page.Items[f.Limit-1]
-	return page, &Position{ID: last.ID, Label: last.Name, Updated: last.UpdatedAt}, nil
+	return page, &Position{Metric: metric(f.Sort, last.ReviewCount, result.Scores[last.ID]), ID: last.ID, Label: last.Name, Updated: last.UpdatedAt}, nil
 }
 
 func (r Reader) Search(ctx context.Context, f Filter, pos Position) (SearchPage, *Position, error) {

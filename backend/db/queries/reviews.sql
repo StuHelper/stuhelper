@@ -1,0 +1,180 @@
+-- name: Terms :one
+SELECT coalesce(jsonb_agg(t ORDER BY t.starts_on DESC,t.id) FILTER (WHERE t.id IS NOT NULL),'[]')::jsonb
+FROM core.schools s LEFT JOIN core.terms t ON t.school_id=s.id AND (sqlc.arg(admin)::bool OR t.status='active')
+WHERE s.slug = sqlc.arg(school) AND (sqlc.arg(admin)::bool OR s.status='active') GROUP BY s.id;
+
+-- name: CreateTerm :one
+INSERT INTO core.terms (school_id,code,name,starts_on,ends_on,status)
+SELECT s.id,sqlc.arg(code),sqlc.arg(name),sqlc.arg(starts)::text::date,sqlc.arg(ends)::text::date,sqlc.arg(status) FROM core.schools s WHERE s.slug = sqlc.arg(school)
+RETURNING to_jsonb(terms.*)::jsonb;
+
+-- name: LockTerm :one
+SELECT to_jsonb(t)::jsonb FROM core.terms t JOIN core.schools s ON s.id=t.school_id
+WHERE s.slug = sqlc.arg(school) AND t.id = sqlc.arg(id)::text::uuid FOR UPDATE OF t;
+
+-- name: UpdateTerm :one
+UPDATE core.terms SET code = sqlc.arg(code),name = sqlc.arg(name),starts_on = sqlc.arg(starts)::text::date,ends_on = sqlc.arg(ends)::text::date,
+ status = sqlc.arg(status),revision=revision+1,updated_at=now() WHERE id = sqlc.arg(id)::text::uuid RETURNING to_jsonb(terms.*)::jsonb;
+
+-- name: ReviewTarget :one
+WITH targets AS (
+    SELECT c.id,c.school_id,c.campus_id,c.short_code FROM core.courses c
+    WHERE sqlc.arg(kind)::text='course' AND c.status='active'
+    UNION ALL
+    SELECT t.id,t.school_id,t.campus_id,t.short_code FROM core.teachers t
+    WHERE sqlc.arg(kind)::text='teacher' AND t.status='active'
+)
+SELECT t.id::text AS id,s.id::text AS school_id,coalesce(t.campus_id::text,'')::text AS campus_id
+FROM targets t JOIN core.schools s ON s.id=t.school_id
+WHERE s.slug = sqlc.arg(school) AND s.status='active'
+AND (sqlc.arg(id)::text='' OR t.id=nullif(sqlc.arg(id),'')::uuid) AND (sqlc.arg(code)::text='' OR t.short_code = sqlc.arg(code));
+
+-- name: ReviewReferences :one
+SELECT (EXISTS(SELECT FROM core.terms WHERE school_id = sqlc.arg(sid)::text::uuid AND id = sqlc.arg(term)::text::uuid AND status='active')
+ AND (SELECT count(*) FROM core.teachers WHERE school_id = sqlc.arg(sid)::text::uuid AND id=ANY(sqlc.arg(teachers)::text[]::uuid[])
+ AND status='active')=cardinality(sqlc.arg(teachers)::text[]))::bool AS valid;
+
+-- name: ComposerInfo :one
+SELECT jsonb_build_object(
+    'teachers',ARRAY(SELECT jsonb_build_object('id',t.id,'name',t.name,'short_code',t.short_code)
+        FROM core.teachers t WHERE t.school_id = sqlc.arg(sid)::text::uuid AND t.status='active' AND
+        ((sqlc.arg(kind)::text='teacher' AND t.id = sqlc.arg(target)::text::uuid) OR (sqlc.arg(kind)='course' AND EXISTS(
+        SELECT FROM core.course_teachers ct WHERE ct.course_id = sqlc.arg(target)::text::uuid AND ct.teacher_id=t.id))) ORDER BY t.name,t.id),
+    'draft_ids',ARRAY(SELECT id FROM core.review_drafts WHERE school_id = sqlc.arg(sid)::text::uuid AND author_id = sqlc.arg(uid)::text::uuid
+        AND target_kind = sqlc.arg(kind) AND target_id = sqlc.arg(target)::text::uuid AND expires_at>now() ORDER BY id DESC),
+    'entry_ids',ARRAY(SELECT id FROM core.reviews WHERE school_id = sqlc.arg(sid)::text::uuid AND author_id = sqlc.arg(uid)::text::uuid
+        AND target_kind = sqlc.arg(kind) AND target_id = sqlc.arg(target)::text::uuid AND kind<>'reply' ORDER BY id DESC)
+)::jsonb;
+
+-- name: BrowseReviews :many
+WITH matches AS (
+    SELECT r.*,s.slug AS school,coalesce(c.slug,'') AS campus,
+      CASE sqlc.arg(ordering)::text WHEN 'votes' THEN r.upvotes-r.downvotes WHEN 'replies' THEN r.reply_count
+      WHEN 'rating' THEN coalesce((r.ratings->>'recommendation')::int,0) ELSE 0 END AS score
+    FROM core.reviews r JOIN core.schools s ON s.id=r.school_id LEFT JOIN core.campuses c ON c.id=r.campus_id
+    WHERE (sqlc.arg(school)::text='' OR s.slug = sqlc.arg(school)) AND (sqlc.arg(campus)::text='' OR c.slug = sqlc.arg(campus))
+      AND CASE sqlc.arg(audience)::text
+        WHEN 'admin' THEN true WHEN 'mine' THEN r.author_id = nullif(sqlc.arg(uid)::text,'')::uuid
+        WHEN 'member' THEN s.status='active' AND r.state='published' AND (r.root_id IS NULL OR
+          EXISTS(SELECT FROM core.reviews root WHERE root.id=r.root_id AND root.state='published'))
+        ELSE false END
+      AND (sqlc.arg(id)::text='' OR r.id=nullif(sqlc.arg(id),'')::uuid)
+      AND (sqlc.arg(code)::text='' OR r.short_code = sqlc.arg(code))
+      AND (sqlc.arg(root)::text='' OR r.root_id=nullif(sqlc.arg(root),'')::uuid)
+      AND (sqlc.arg(state)::text='' OR r.state = sqlc.arg(state))
+      AND (sqlc.arg(target_kind)::text='' OR r.target_kind = sqlc.arg(target_kind))
+      AND (sqlc.arg(target)::text='' OR r.target_id=nullif(sqlc.arg(target),'')::uuid)
+      AND (sqlc.arg(term)::text='' OR r.term_id=nullif(sqlc.arg(term),'')::uuid)
+      AND (sqlc.arg(kind)::text='' OR r.kind = sqlc.arg(kind) OR (sqlc.arg(kind)='roots' AND r.kind<>'reply'))
+      AND (sqlc.arg(teacher)::text='' OR EXISTS (SELECT FROM core.review_teachers rt
+           WHERE rt.review_id=r.id AND rt.teacher_id=nullif(sqlc.arg(teacher),'')::uuid))
+), page AS (
+    SELECT m.* FROM matches m
+    WHERE sqlc.arg(last_id)::text='' OR (m.score,m.id)<(sqlc.arg(last_score)::int,nullif(sqlc.arg(last_id),'')::uuid)
+    ORDER BY m.score DESC,m.id DESC LIMIT nullif(sqlc.arg(page_size)::int,0)
+)
+SELECT (to_jsonb(p)-'author_id'-'score' || jsonb_build_object(
+    'mine',sqlc.arg(audience)::text<>'admin' AND p.author_id = nullif(sqlc.arg(uid)::text,'')::uuid,
+    'author',CASE WHEN p.signed THEN jsonb_build_object('username',u.username,'display_name',u.display_name,
+       'avatar_url',CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END,
+    'teacher_ids',ARRAY(SELECT teacher_id FROM core.review_teachers WHERE review_id=p.id ORDER BY teacher_id),
+    'appends',ARRAY(SELECT to_jsonb(a) FROM core.review_appends a WHERE a.review_id=p.id
+        AND (sqlc.arg(audience)::text<>'member' OR a.state='published') ORDER BY a.id)
+))::jsonb AS item,coalesce(p.score,0)::int AS score
+FROM page p LEFT JOIN identity.users u ON p.signed AND u.id=p.author_id ORDER BY p.score DESC,p.id DESC;
+
+-- name: ReviewStats :many
+SELECT r.target_id::text AS target_id,t.id::text AS term_id,t.name AS term_name,r.assessment_method,
+ r.ratings,count(*) AS samples
+FROM core.reviews r JOIN core.schools s ON s.id=r.school_id JOIN core.terms t ON t.id=r.term_id
+WHERE s.slug = sqlc.arg(school) AND s.status='active' AND r.target_kind = sqlc.arg(kind) AND r.target_id=ANY(sqlc.arg(ids)::text[]::uuid[])
+ AND r.kind<>'reply' AND r.state='published' AND (sqlc.arg(term)::text='' OR t.id=nullif(sqlc.arg(term),'')::uuid)
+ AND (sqlc.arg(teacher)::text='' OR EXISTS (SELECT FROM core.review_teachers rt WHERE rt.review_id=r.id AND rt.teacher_id=nullif(sqlc.arg(teacher),'')::uuid))
+GROUP BY r.target_id,t.id,r.assessment_method,r.ratings ORDER BY t.starts_on,t.id;
+
+-- name: RevealReviewAuthor :one
+SELECT u.id::text AS user_id,u.username,u.display_name FROM identity.users u
+JOIN core.reviews r ON r.author_id=u.id WHERE r.id = sqlc.arg(id)::text::uuid;
+
+-- name: LockReview :one
+-- Lock the root before a reply for nested posts, votes and moderation alike.
+WITH target AS (
+    SELECT input.id,input.root_id FROM core.reviews input
+    WHERE input.id=nullif(sqlc.arg(id)::text,'')::uuid OR input.short_code=sqlc.arg(code)
+), locked AS MATERIALIZED (
+    SELECT r.* FROM core.reviews r JOIN target t ON r.id=t.id OR r.id=t.root_id
+    ORDER BY r.root_id NULLS FIRST FOR UPDATE OF r
+)
+SELECT (to_jsonb(r)-'author_id' || jsonb_build_object('school',s.slug,'campus',coalesce(c.slug,''),
+    'mine',r.author_id=nullif(sqlc.arg(uid)::text,'')::uuid))::jsonb
+FROM locked r JOIN target t ON r.id=t.id JOIN core.schools s ON s.id=r.school_id
+LEFT JOIN core.campuses c ON c.id=r.campus_id WHERE sqlc.arg(admin)::bool OR s.status='active';
+
+-- name: CreateReview :one
+INSERT INTO core.reviews (short_code,school_id,campus_id,kind,target_kind,target_id,root_id,parent_id,term_id,
+ author_id,signed,state,title,body,ratings,grade,assessment_method,disclosures,published_at)
+VALUES (sqlc.arg(code),sqlc.arg(sid)::text::uuid,nullif(sqlc.arg(campus)::text,'')::uuid,sqlc.arg(kind),sqlc.arg(target_kind),sqlc.arg(target)::text::uuid,
+ nullif(sqlc.arg(root)::text,'')::uuid,nullif(sqlc.arg(parent)::text,'')::uuid,nullif(sqlc.arg(term)::text,'')::uuid,sqlc.arg(uid)::text::uuid,
+ sqlc.arg(signed),sqlc.arg(state),sqlc.arg(title),sqlc.arg(body),sqlc.arg(ratings),sqlc.arg(grade),sqlc.arg(method),sqlc.arg(disclosures),CASE WHEN sqlc.arg(state)='published' THEN now() END)
+RETURNING id::text;
+
+-- name: LinkReviewTeachers :exec
+INSERT INTO core.review_teachers(review_id,teacher_id) SELECT sqlc.arg(id)::text::uuid,unnest(sqlc.arg(teachers)::text[]::uuid[]);
+
+-- name: UpdateReview :exec
+UPDATE core.reviews SET title = sqlc.arg(title),body = sqlc.arg(body),signed = sqlc.arg(signed),ratings = sqlc.arg(ratings),grade = sqlc.arg(grade),
+ assessment_method = sqlc.arg(method),disclosures = sqlc.arg(disclosures),state = sqlc.arg(state),featured = sqlc.arg(featured),moderation_reason_code = sqlc.arg(reason_code),
+ revision=revision+1,updated_at=now(),published_at=CASE WHEN sqlc.arg(state)='published' THEN coalesce(published_at,now()) ELSE published_at END
+WHERE id = sqlc.arg(id)::text::uuid;
+
+-- name: AdjustReplies :exec
+UPDATE core.reviews SET reply_count=reply_count+sqlc.arg(delta)::int,updated_at=now() WHERE id = sqlc.arg(id)::text::uuid;
+
+-- name: AddAppend :one
+INSERT INTO core.review_appends(review_id,body,state) VALUES (sqlc.arg(id)::text::uuid,sqlc.arg(body),sqlc.arg(state)) RETURNING id::text;
+
+-- name: DecideAppend :execrows
+UPDATE core.review_appends SET state = sqlc.arg(state) WHERE id = sqlc.arg(id)::text::uuid AND review_id = sqlc.arg(review)::text::uuid AND state='pending';
+
+-- name: SaveVote :exec
+INSERT INTO core.review_votes(review_id,user_id,vote) VALUES (sqlc.arg(id)::text::uuid,sqlc.arg(uid)::text::uuid,sqlc.arg(vote))
+ON CONFLICT(review_id,user_id) DO UPDATE SET vote=excluded.vote,updated_at=now()
+WHERE review_votes.vote<>excluded.vote;
+
+-- name: DeleteVote :exec
+DELETE FROM core.review_votes WHERE review_id = sqlc.arg(id)::text::uuid AND user_id = sqlc.arg(uid)::text::uuid;
+
+-- name: PreviousVote :one
+SELECT coalesce((SELECT vote FROM core.review_votes WHERE review_id=sqlc.arg(id)::text::uuid
+ AND user_id=sqlc.arg(uid)::text::uuid),0)::smallint AS vote;
+
+-- name: AdjustVotes :one
+UPDATE core.reviews SET upvotes=upvotes+sqlc.arg(up_delta)::int,downvotes=downvotes+sqlc.arg(down_delta)::int
+WHERE id=sqlc.arg(id)::text::uuid RETURNING upvotes,downvotes;
+
+-- name: MyReviewVotes :many
+SELECT v.review_id::text AS review_id,r.short_code,v.vote FROM core.review_votes v JOIN core.reviews r ON r.id=v.review_id
+WHERE v.user_id = sqlc.arg(uid)::text::uuid ORDER BY v.updated_at DESC,v.review_id;
+
+-- name: CreateDraft :one
+INSERT INTO core.review_drafts(author_id,school_id,kind,target_kind,target_id,root_id,parent_id,payload,expires_at)
+VALUES (sqlc.arg(uid)::text::uuid,sqlc.arg(sid)::text::uuid,sqlc.arg(kind),sqlc.arg(target_kind),sqlc.arg(target)::text::uuid,
+ nullif(sqlc.arg(root)::text,'')::uuid,nullif(sqlc.arg(parent)::text,'')::uuid,sqlc.arg(payload),now()+interval '30 days')
+RETURNING id::text;
+
+-- name: MyDrafts :many
+SELECT (to_jsonb(d)-'author_id'||jsonb_build_object('school',s.slug))::jsonb
+FROM core.review_drafts d JOIN core.schools s ON s.id=d.school_id
+WHERE d.author_id = sqlc.arg(uid)::text::uuid AND d.expires_at>now() ORDER BY d.updated_at DESC,d.id DESC;
+
+-- name: LockDraft :one
+SELECT (to_jsonb(d)-'author_id'||jsonb_build_object('school',s.slug))::jsonb
+FROM core.review_drafts d JOIN core.schools s ON s.id=d.school_id
+WHERE d.id = sqlc.arg(id)::text::uuid AND d.author_id = sqlc.arg(uid)::text::uuid AND d.expires_at>now() FOR UPDATE OF d;
+
+-- name: UpdateDraft :exec
+UPDATE core.review_drafts SET payload = sqlc.arg(payload),withdrawn = sqlc.arg(withdrawn),revision=revision+1,
+ expires_at=now()+interval '30 days',updated_at=now() WHERE id = sqlc.arg(id)::text::uuid AND author_id = sqlc.arg(uid)::text::uuid;
+
+-- name: DeleteDraft :execrows
+DELETE FROM core.review_drafts WHERE id = sqlc.arg(id)::text::uuid AND author_id = sqlc.arg(uid)::text::uuid;
