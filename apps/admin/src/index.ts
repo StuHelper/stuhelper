@@ -21,12 +21,22 @@ export function createAdminApp(options: AppOptions = {}) {
       {
         path: '/schools',
         component: () => import('./Schools.vue'),
-        meta: { title: 'catalog.schools', permission: 'catalog.read', menu: true },
+        meta: {
+          title: 'catalog.schools',
+          permission: 'catalog.read',
+          menu: true,
+          capability: 'catalog',
+        },
       },
       {
         path: '/catalog',
         component: () => import('./Catalog.vue'),
-        meta: { title: 'catalog.catalog', permission: 'catalog.read', menu: true },
+        meta: {
+          title: 'catalog.catalog',
+          permission: 'catalog.read',
+          menu: true,
+          capability: 'catalog',
+        },
       },
       {
         path: '/roles',

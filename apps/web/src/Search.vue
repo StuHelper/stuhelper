@@ -18,16 +18,18 @@ const school = useSchoolScope()
 const options = computed(() => schools.value?.find((s) => s.slug === school.value)?.campuses ?? [])
 const campus = computed(() => String(route.query.campus ?? ''))
 const kinds = [
-  { value: 'school', icon: Building2, color: 'var(--c-green)' },
-  { value: 'course', icon: BookOpen, color: 'var(--c-blue)' },
-  { value: 'teacher', icon: GraduationCap, color: 'var(--c-purple)' },
+  { value: 'school', label: 'schools', icon: Building2, color: 'var(--c-green)' },
+  { value: 'course', label: 'courses', icon: BookOpen, color: 'var(--c-blue)' },
+  { value: 'teacher', label: 'teachers', icon: GraduationCap, color: 'var(--c-purple)' },
 ] as const
-const tabs = computed(() =>
-  ['all', ...kinds.map((k) => k.value)].map((value) => ({ value, label: t('catalog.' + value) })),
-)
+const tabs = computed(() => [
+  { value: 'all', label: t('catalog.all') },
+  ...kinds.map((k) => ({ value: k.value, label: t('catalog.' + k.label) })),
+])
 const kind = computed<Schema['SearchHit']['kind'] | 'all'>(
   () => kinds.find((k) => k.value === route.query.kind)?.value ?? 'all',
 )
+const filtersOpen = ref(Boolean(school.value || campus.value))
 const q = computed(() => String(route.query.q ?? '').trim())
 const draft = ref(q.value)
 watch(q, (value) => (draft.value = value))
@@ -91,7 +93,11 @@ function link(hit: Schema['SearchHit']) {
       @update:model-value="set({ kind: $event === 'all' ? undefined : $event })"
     >
       <template #filters>
-        <details class="search-filters" :open="!!school || !!campus">
+        <details
+          class="search-filters"
+          :open="filtersOpen"
+          @toggle="filtersOpen = ($event.target as HTMLDetailsElement).open"
+        >
           <summary>{{ t('catalog.filters') }}</summary>
           <div class="filter-options">
             <label class="field"
@@ -140,6 +146,7 @@ function link(hit: Schema['SearchHit']) {
       <div v-else-if="!groups.length" class="catalog-empty card">
         {{ t('catalog.noMatch') }}
         <button
+          v-if="kind !== 'all' || school || campus"
           class="btn btn-sm"
           @click="set({ kind: undefined, school: undefined, campus: undefined })"
         >
@@ -147,7 +154,7 @@ function link(hit: Schema['SearchHit']) {
         </button>
       </div>
       <section v-for="group in groups" :key="group.value" class="stack">
-        <h2>{{ t('catalog.' + group.value) }}</h2>
+        <h2>{{ t('catalog.' + group.label) }}</h2>
         <ul class="card flush">
           <li v-for="item in group.items" :key="item.id">
             <RouterLink :to="link(item)" class="entry">

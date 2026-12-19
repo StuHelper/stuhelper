@@ -19,16 +19,18 @@ const { school, allows, manages } = useCatalogAccess()
 const schools = useAdminSchools()
 const structure = useStructure()
 const section = ref<keyof typeof sections>('campus')
-const editing = ref<{ kind: StructureKind; row?: StructureRow }>()
+const editing = ref<{ kind: StructureKind; row?: StructureRow; formKey: number; missing?: boolean }>()
 watch(school, () => (editing.value = undefined))
 async function reload() {
   const previous = editing.value
+  if (!previous) return
   const list = await schools.refetch()
   const result = await structure.refetch()
-  if (!previous || previous !== editing.value || list.error || result.error) return
+  if (previous !== editing.value || list.error || result.error) return
   const rows = previous.kind === 'school' ? list.data : result.data?.[sections[previous.kind]]
   const row = rows?.find((r) => r.id === previous.row?.id)
-  editing.value = row ? { kind: previous.kind, row } : undefined
+  if (row) editing.value = { kind: previous.kind, row, formKey: previous.formKey + 1 }
+  else editing.value = { ...previous, missing: true }
 }
 </script>
 <template>
@@ -37,7 +39,7 @@ async function reload() {
       <Button
         v-if="allows('catalog.schools.manage')"
         type="primary"
-        @click="editing = { kind: 'school' }"
+        @click="editing = { kind: 'school', formKey: 0 }"
         >{{ t('catalog.create', { kind: t('catalog.school') }) }}</Button
       >
     </template>
@@ -47,20 +49,17 @@ async function reload() {
       :rows="schools.data.value ?? []"
       :busy="schools.isFetching.value"
     >
-      <template #default="{ field, record }">
-        <Button v-if="field === 'name'" type="link" @click="school = record.slug">{{
-          record.name
-        }}</Button>
-        <template v-else-if="field === 'actions'">
-          <Button
-            v-if="allows('catalog.schools.manage')"
-            type="link"
-            size="small"
-            @click="editing = { kind: 'school', row: record }"
-            >{{ t('roles.edit') }}</Button
-          >
-        </template>
-        <template v-else>{{ record.name }}</template>
+      <template #name="{ record }">
+        <Button type="link" @click="school = record.slug">{{ record.name }}</Button>
+      </template>
+      <template #actions="{ record }">
+        <Button
+          v-if="allows('catalog.schools.manage')"
+          type="link"
+          size="small"
+          @click="editing = { kind: 'school', row: record, formKey: 0 }"
+          >{{ t('roles.edit') }}</Button
+        >
       </template>
     </CatalogTable>
   </Card>
@@ -74,7 +73,7 @@ async function reload() {
     />
     <Tabs v-else v-model:active-key="section">
       <template #rightExtra>
-        <Button v-if="manages()" type="primary" @click="editing = { kind: section }">{{
+        <Button v-if="manages()" type="primary" @click="editing = { kind: section, formKey: 0 }">{{
           t('catalog.create', { kind: t('catalog.' + section) })
         }}</Button>
       </template>
@@ -84,17 +83,14 @@ async function reload() {
           :rows="(structure.data.value?.[collection] ?? []) as StructureRow[]"
           :busy="structure.isFetching.value"
         >
-          <template #default="{ field, record }">
-            <template v-if="field === 'actions'">
-              <Button
-                v-if="manages()"
-                type="link"
-                size="small"
-                @click="editing = { kind, row: record }"
-                >{{ t('roles.edit') }}</Button
-              >
-            </template>
-            <template v-else>{{ record.name }}</template>
+          <template #actions="{ record }">
+            <Button
+              v-if="manages()"
+              type="link"
+              size="small"
+              @click="editing = { kind, row: record, formKey: 0 }"
+              >{{ t('roles.edit') }}</Button
+            >
           </template>
         </CatalogTable>
       </TabPane>
@@ -102,7 +98,6 @@ async function reload() {
   </Card>
   <StructureModal
     v-if="editing"
-    :key="editing.row?.revision"
     v-bind="editing"
     :school="school"
     @close="editing = undefined"

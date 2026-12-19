@@ -14,7 +14,7 @@ const { t } = useI18n()
 const router = useRouter()
 const { menus } = useNavigation()
 const shortcuts = computed(() => menus.value.filter((item) => item.meta.shortcut))
-const colors = ['var(--c-blue)', 'var(--c-purple)', '#e07e20', 'var(--c-green)']
+const colors = ['var(--c-blue)', 'var(--c-purple)', 'var(--c-orange)', 'var(--c-green)']
 const hour = new Date().getHours()
 const greeting =
   hour < 12 ? 'catalog.goodMorning' : hour < 18 ? 'catalog.goodAfternoon' : 'catalog.goodEvening'
@@ -117,15 +117,15 @@ form {
   min-width: 0;
 }
 .shortcuts {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.75rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.625rem;
 }
 .shortcut {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.5rem 0.75rem;
+  padding: 0.5rem 0.875rem 0.5rem 0.5rem;
   border-radius: var(--pill);
   background: var(--surface);
   box-shadow: var(--shadow-card);
@@ -144,10 +144,5 @@ form {
 }
 .accent {
   color: var(--accent);
-}
-@media (max-width: 760px) {
-  .shortcuts {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 </style>

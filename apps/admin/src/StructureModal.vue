@@ -1,31 +1,54 @@
 <script setup lang="ts">
-import { reactive } from 'vue'
-import { Button, Input, InputNumber, Modal, Select, Textarea } from 'ant-design-vue'
+import { reactive, ref, watch } from 'vue'
+import { Alert, Button, Input, InputNumber, Modal, Select, Textarea } from 'ant-design-vue'
 import { useI18n } from 'vue-i18n'
 import { useRuntime, useScopedMutation } from '@stuhelper/vue-core'
 import type { StructureKind, StructureRow } from './catalog'
 import ReasonInput from './ReasonInput.vue'
 import CatalogAlert from './CatalogAlert.vue'
 
-const props = defineProps<{ kind: StructureKind; row?: StructureRow; school: string }>()
+const props = defineProps<{
+  kind: StructureKind
+  row?: StructureRow
+  school: string
+  formKey: number
+  missing?: boolean
+}>()
 const emit = defineEmits<{ close: []; reload: [] }>()
 const { t } = useI18n()
 const { client } = useRuntime()
-const { row, kind, school } = props
 const form = reactive({
-  name: row?.name ?? '',
-  slug: row && 'slug' in row ? row.slug : '',
-  code: row && 'code' in row ? row.code : '',
-  shortName: row && 'short_name' in row ? row.short_name : '',
-  englishName: row && 'english_name' in row ? row.english_name : '',
-  description: row && 'description' in row ? row.description : '',
-  order: row && 'sort_order' in row ? row.sort_order : 0,
-  status: row?.status === 'inactive' ? ('inactive' as const) : ('active' as const),
+  name: '',
+  slug: '',
+  code: '',
+  shortName: '',
+  englishName: '',
+  description: '',
+  order: 0,
+  status: 'active' as 'active' | 'inactive',
   reason: '',
 })
-const { mutate, isPending, error } = useScopedMutation<void>(async (http, _, key) => {
+function fill(row?: StructureRow) {
+  form.name = row?.name ?? ''
+  form.slug = row && 'slug' in row ? row.slug : ''
+  form.code = row && 'code' in row ? row.code : ''
+  form.shortName = row && 'short_name' in row ? row.short_name : ''
+  form.englishName = row && 'english_name' in row ? row.english_name : ''
+  form.description = row && 'description' in row ? row.description : ''
+  form.order = row && 'sort_order' in row ? row.sort_order : 0
+  form.status = row?.status === 'inactive' ? 'inactive' : 'active'
+  form.reason = ''
+}
+fill(props.row)
+watch(
+  () => props.formKey,
+  () => fill(props.row),
+)
+const draftKey = ref(crypto.randomUUID())
+const { mutate, isPending, error } = useScopedMutation<void>(async (http) => {
+  const { row, kind, school } = props
   const api = http.api()
-  const header = { 'Idempotency-Key': key }
+  const header = { 'Idempotency-Key': draftKey.value }
   const params = { path: { school }, header }
   const common = {
     name: form.name.trim(),
@@ -77,6 +100,7 @@ const { mutate, isPending, error } = useScopedMutation<void>(async (http, _, key
         body: { ...body, kind },
       })
   }
+  draftKey.value = crypto.randomUUID()
   await Promise.all(
     ['admin-schools', 'admin-structure'].map((name) =>
       client.invalidateQueries({ queryKey: [name] }),
@@ -84,15 +108,23 @@ const { mutate, isPending, error } = useScopedMutation<void>(async (http, _, key
   )
   emit('close')
 })
+function submit() {
+  if (isPending.value || !form.name.trim()) return
+  mutate()
+}
 </script>
 <template>
   <Modal
     open
     :footer="null"
+    :mask-closable="false"
+    :closable="!isPending"
+    :keyboard="!isPending"
     :title="t(row ? 'catalog.edit' : 'catalog.create', { kind: t('catalog.' + kind) })"
     @cancel="!isPending && emit('close')"
   >
-    <form class="stack" @submit.prevent="mutate()">
+    <form class="stack" @submit.prevent="submit">
+      <Alert v-if="missing" type="warning" show-icon :message="t('catalog.entryGone')" />
       <label v-if="kind === 'school' || kind === 'campus'"
         >{{ t('catalog.slug') }}
         <Input
@@ -143,7 +175,7 @@ const { mutate, isPending, error } = useScopedMutation<void>(async (http, _, key
           "
       /></label>
       <ReasonInput v-model="form.reason" />
-      <CatalogAlert :error="error" @reload="emit('reload')" />
+      <CatalogAlert :error="error" :can-reload="!!row" @reload="emit('reload')" />
       <div class="row">
         <Button
           type="primary"

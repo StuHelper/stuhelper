@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Button, Card, Input, RadioGroup, Select } from 'ant-design-vue'
+import { useRuntime } from '@stuhelper/vue-core'
 import {
   useCatalogAccess,
   useCatalogPages,
@@ -16,6 +17,7 @@ import CatalogDrawer from './CatalogDrawer.vue'
 
 const props = defineProps<{ structure: Schema['Structure'] }>()
 const { t } = useI18n()
+const { client } = useRuntime()
 const { allows, manages } = useCatalogAccess()
 const kind = ref<Kind>('course')
 const status = ref<Status>('all')
@@ -41,7 +43,7 @@ const { pages, rows } = useCatalogPages({
     campus: campus.value || undefined,
   }),
 })
-const editing = ref<{ entry?: Entry }>()
+const editing = ref<{ entry?: Entry; formKey: number; missing?: boolean }>()
 const findCampus = (id: string | null) => props.structure.campuses.find((c) => c.id === id)
 const writable = computed(() => props.structure.campuses.filter((c) => manages(c.slug)))
 function search() {
@@ -51,10 +53,16 @@ function search() {
 }
 async function reload() {
   const previous = editing.value
+  if (!previous) return
+  await client.invalidateQueries({ queryKey: ['admin-catalog'] })
   const result = await pages.refetch()
   if (result.error || previous !== editing.value) return
-  const entry = rows.value.find((r) => r.id === previous?.entry?.id)
-  editing.value = entry && entry.status !== 'merged' ? { entry } : undefined
+  const entry = rows.value.find((r) => r.id === previous.entry?.id)
+  if (entry && entry.status !== 'merged') {
+    editing.value = { entry, formKey: previous.formKey + 1 }
+  } else {
+    editing.value = { ...previous, missing: true }
+  }
 }
 </script>
 <template>
@@ -88,7 +96,7 @@ async function reload() {
           data-testid="catalog-status"
       /></label>
       <Button type="primary" html-type="submit">{{ t('catalog.search') }}</Button>
-      <Button v-if="manages() || writable.length" @click="editing = {}">{{
+      <Button v-if="manages() || writable.length" @click="editing = { formKey: 0 }">{{
         t('catalog.create', { kind: t('catalog.' + kind) })
       }}</Button>
     </form>
@@ -100,23 +108,18 @@ async function reload() {
       @reload="pages.isFetchNextPageError.value ? pages.fetchNextPage() : pages.refetch()"
     />
     <CatalogTable :fields="fields" :rows="rows" :busy="pages.isLoading.value">
-      <template #default="{ field, record }">
-        <template v-if="field === 'campus'">{{
-          findCampus(record.campus_id)?.name || '—'
-        }}</template>
-        <template v-else-if="field === 'department'">{{
-          structure.departments.find((d) => d.id === record.department_id)?.name || '—'
-        }}</template>
-        <template v-else-if="field === 'actions'">
-          <Button
-            v-if="record.status !== 'merged' && manages(findCampus(record.campus_id)?.slug)"
-            type="link"
-            size="small"
-            @click="editing = { entry: record }"
-            >{{ t('roles.edit') }}</Button
-          >
-        </template>
-        <template v-else>{{ record.name }}</template>
+      <template #campus="{ record }">{{ findCampus(record.campus_id)?.name || '—' }}</template>
+      <template #department="{ record }">{{
+        structure.departments.find((d) => d.id === record.department_id)?.name || '—'
+      }}</template>
+      <template #actions="{ record }">
+        <Button
+          v-if="record.status !== 'merged' && manages(findCampus(record.campus_id)?.slug)"
+          type="link"
+          size="small"
+          @click="editing = { entry: record, formKey: 0 }"
+          >{{ t('roles.edit') }}</Button
+        >
       </template>
     </CatalogTable>
     <Button
@@ -129,8 +132,9 @@ async function reload() {
   </Card>
   <CatalogDrawer
     v-if="editing"
-    :key="editing.entry?.revision"
     :entry="editing.entry"
+    :form-key="editing.formKey"
+    :missing="editing.missing"
     :structure="structure"
     :campuses="writable"
     :campus="campus"

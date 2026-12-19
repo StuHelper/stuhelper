@@ -69,7 +69,7 @@ function apply(value: unknown) {
       id="school-code"
       v-model:value="input"
       size="small"
-      :allow-clear="canClear"
+      :allow-clear="canClear && route.meta.permission !== 'catalog.read'"
       :filter-option="filterSchool"
       :default-active-first-option="false"
       :options="options"

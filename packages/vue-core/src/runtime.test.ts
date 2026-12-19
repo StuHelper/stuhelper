@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, ref } from 'vue'
 import { onlineManager } from '@tanstack/vue-query'
 import { describe, expect, it, vi } from 'vitest'
 import { HttpError } from '@stuhelper/client-core'
@@ -15,6 +15,7 @@ import {
   useNavigation,
   useRuntime,
   useScopedQuery,
+  useScopedPages,
   useScopedMutation,
 } from './index'
 
@@ -705,5 +706,37 @@ it('uses the route as the only school source and preserves unrelated query and h
     expect(school.value).toBe('')
   } finally {
     app.unmount()
+  }
+})
+
+it('clears stale 403 authError when queryKey changes to a disabled query', async () => {
+  const keyArg = ref('denied')
+  let pages!: ReturnType<typeof useScopedPages<{ next_cursor: string }>>
+  vi.stubGlobal('fetch', async () => Response.json({ code: 'forbidden' }, { status: 403 }))
+  const root = defineComponent(() => {
+    pages = useScopedPages({
+      name: 'test-pages',
+      args: () => keyArg.value,
+      enabled: () => keyArg.value !== 'off',
+      load: async () => {
+        throw new HttpError(403, 'forbidden')
+      },
+    })
+    return () => h('div')
+  })
+  const app = createShell(
+    root,
+    [{ path: '/', component: root, meta: { title: 'common.home' } }],
+    { 'zh-CN': {} },
+    {},
+  )
+  app.mount(document.createElement('div'))
+  try {
+    await vi.waitFor(() => expect(pages.error.value).toBeInstanceOf(HttpError))
+    keyArg.value = 'off'
+    await vi.waitFor(() => expect(pages.error.value).toBeUndefined())
+  } finally {
+    app.unmount()
+    vi.unstubAllGlobals()
   }
 })

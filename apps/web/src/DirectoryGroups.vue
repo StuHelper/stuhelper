@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import DirectoryGroup from './DirectoryGroup.vue'
 import type { CourseFilter, Schema } from './catalog'
@@ -9,23 +9,55 @@ const props = defineProps<{
   info: Schema['Structure']
   filters: CourseFilter
   facets: Schema['Facet'][]
-  total: number
 }>()
 const { t } = useI18n()
 const expanded = ref(new Set<string>())
 const groups = computed(() => {
   const departments = new Map(
-    props.facets.map((d) => [d.id, { ...d, rows: [] as Schema['CourseItem'][] }]),
+    props.facets
+      .filter((d) => d.count > 0)
+      .map((d) => [d.id, { ...d, rows: [] as Schema['CourseItem'][] }]),
   )
-  const unassigned = props.total - props.facets.reduce((sum, d) => sum + d.count, 0)
-  if (unassigned > 0)
-    departments.set('', { id: '', name: t('catalog.unassigned'), count: unassigned, rows: [] })
-  for (const row of props.rows) departments.get(row.department_id ?? '')?.rows.push(row)
+  for (const row of props.rows) {
+    if (row.department_id) departments.get(row.department_id)?.rows.push(row)
+  }
   return [...departments.values()]
 })
+const masonry = ref<HTMLElement>()
+const columnCount = ref(1)
+const columnWidth = 22 * 16
+let sizes: ResizeObserver | undefined
+watch(masonry, (el) => {
+  sizes?.disconnect()
+  if (!el || typeof ResizeObserver === 'undefined') return
+  const measure = () => {
+    columnCount.value = Math.max(1, Math.floor((el.clientWidth + 14) / (columnWidth + 14)))
+  }
+  measure()
+  sizes = new ResizeObserver(measure)
+  sizes.observe(el)
+})
+onBeforeUnmount(() => sizes?.disconnect())
+const columns = computed(() => {
+  const preview = 3
+  const out = Array.from({ length: columnCount.value }, () => ({
+    height: 0,
+    items: [] as typeof groups.value,
+  }))
+  for (const group of groups.value) {
+    const count = Math.min(group.count, preview)
+    const height = 3 + count * 3.5 + (group.count > preview ? 2.5 : 0)
+    const target = out.reduce((low, column) => (column.height < low.height ? column : low))
+    target.items.push(group)
+    target.height += height
+  }
+  return out.map((column) => column.items)
+})
 function toggle(id: string) {
-  if (expanded.value.has(id)) expanded.value.delete(id)
-  else expanded.value.add(id)
+  const next = new Set(expanded.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  expanded.value = next
 }
 </script>
 <template>
@@ -34,26 +66,36 @@ function toggle(id: string) {
       <button class="btn btn-sm" @click="expanded = new Set(groups.map((group) => group.id))">
         {{ t('catalog.expandGroups') }}
       </button>
-      <button class="btn btn-sm btn-ghost" @click="expanded.clear()">
+      <button class="btn btn-sm btn-ghost" @click="expanded = new Set()">
         {{ t('catalog.collapseGroups') }}
       </button>
     </div>
-    <div class="masonry">
-      <DirectoryGroup
-        v-for="group in groups"
-        :key="group.id"
-        :group="group"
-        :info="info"
-        :filters="filters"
-        :expanded="expanded.has(group.id)"
-        @toggle="toggle(group.id)"
-      />
+    <div ref="masonry" class="masonry">
+      <div v-for="(column, index) in columns" :key="index" class="masonry-column">
+        <DirectoryGroup
+          v-for="group in column"
+          :key="group.id"
+          :group="group"
+          :info="info"
+          :filters="filters"
+          :expanded="expanded.has(group.id)"
+          @toggle="toggle(group.id)"
+        />
+      </div>
     </div>
   </div>
 </template>
 <style scoped>
 .masonry {
-  columns: 22rem 3;
-  column-gap: 0.875rem;
+  display: flex;
+  gap: 0.875rem;
+  align-items: flex-start;
+}
+.masonry-column {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.875rem;
 }
 </style>

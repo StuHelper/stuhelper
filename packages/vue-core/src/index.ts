@@ -4,6 +4,7 @@ import {
   inject,
   ref,
   shallowRef,
+  watch,
   watchEffect,
   type Component,
   type InjectionKey,
@@ -94,14 +95,14 @@ function normalizeSchool(raw: unknown) {
   const value = typeof raw === 'string' ? raw.trim() : ''
   return value && value !== '*' ? value : ''
 }
-function readStorage(key: string) {
+export function readStorage(key: string) {
   try {
     return localStorage.getItem(key)
   } catch {
     return null
   }
 }
-function writeStorage(key: string, value: string) {
+export function writeStorage(key: string, value: string) {
   try {
     localStorage.setItem(key, value)
   } catch {
@@ -301,6 +302,10 @@ function useQueryScope(name: string, args: () => unknown) {
   const queryKey = computed(() => [name, sessionEpoch.value, scope(), args()])
   const authError = shallowRef<unknown>()
   let runSeq = 0
+  watch(queryKey, () => {
+    runSeq++
+    authError.value = undefined
+  })
   async function read<T>(load: () => Promise<T>) {
     const seq = ++runSeq
     authError.value = undefined

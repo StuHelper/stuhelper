@@ -199,8 +199,85 @@
     display: inline-flex;
   }
 }
-.has-tabbar .product-menu {
+.nav.scrolled .nav-bar,
+.nav.scrolled .subnav-row {
+  box-shadow:
+    var(--glass-edge),
+    0 2px 4px rgb(0 0 0 / 5%),
+    0 18px 40px -12px rgb(0 0 0 / 24%);
+}
+.subnav-container {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.subnav {
+  margin-block-start: 0.5rem;
+}
+.subnav-row {
+  pointer-events: auto;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
+  width: fit-content;
+  max-width: 100%;
+  height: 40px;
+  padding-inline: 0.25rem;
+  overflow-x: auto;
+  border-radius: var(--pill);
+  scrollbar-width: none;
+  background: var(--glass);
+  box-shadow: var(--glass-edge), var(--glass-shadow);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  transition: box-shadow 0.3s;
+}
+.subnav-line {
+  position: absolute;
+  inset-block: 50% auto;
+  height: 2rem;
+  border-radius: var(--pill);
+  background: var(--accent-soft);
+  translate: 0 -50%;
+  pointer-events: none;
+}
+.subnav-line.ready {
+  transition:
+    left 0.5s var(--ease),
+    width 0.5s var(--ease);
+}
+.subnav-row a {
+  position: relative;
   display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.375rem;
+  height: 2rem;
+  padding-inline: 0.75rem;
+  border-radius: var(--pill);
+  color: var(--label-2);
+  font-size: 0.875rem;
+  white-space: nowrap;
+  transition:
+    color 0.2s,
+    transform 0.3s var(--spring);
+}
+.subnav-row a:hover {
+  color: var(--label);
+  text-decoration: none;
+}
+.subnav-row a:active {
+  transform: scale(0.94);
+}
+.subnav-row a svg {
+  width: 16px;
+  height: 16px;
+}
+.subnav-row a[aria-current='page'] {
+  color: var(--accent);
+  font-weight: 600;
 }
 .product-menu {
   align-items: center;
@@ -224,27 +301,13 @@
   width: 16px;
   height: 16px;
 }
-@media (max-width: 760px) {
-  .has-tabbar .nav-links a,
-  .has-tabbar .nav-pill {
-    display: none;
-  }
-}
-@media (max-width: 940px) {
-  .has-tabbar .nav-links {
-    min-width: 0;
-    flex: 1 1 auto;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .has-tabbar .nav-tools {
-    flex: none;
-  }
-}
 .nav-tools > * {
   flex-shrink: 0;
 }
 @media (max-width: 760px) {
+  .subnav {
+    display: none;
+  }
   .nav-bar {
     gap: 0.625rem;
   }

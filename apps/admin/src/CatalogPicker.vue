@@ -31,14 +31,38 @@ const { pages, rows } = useCatalogPages({
     status: 'active',
   }),
 })
+const known = ref(new Map<string, Schema['TeacherRef'] | Entry>())
+watch(
+  () => [props.initial, rows.value] as const,
+  ([initial, loaded]) => {
+    const next = new Map(known.value)
+    for (const teacher of initial ?? []) if (!next.has(teacher.id)) next.set(teacher.id, teacher)
+    for (const entry of loaded) next.set(entry.id, entry)
+    known.value = next
+  },
+  { immediate: true },
+)
 const options = computed(() => {
-  const entries = new Map<string, Schema['TeacherRef']>()
+  const entries = new Map<string, Schema['TeacherRef'] | Entry>()
   for (const entry of rows.value) {
     const campus = props.structure.campuses.find((c) => c.id === entry.campus_id)
     if (entry.id !== props.exclude && (props.multiple || manages(campus?.slug)))
       entries.set(entry.id, entry)
   }
-  if (!search.value) for (const teacher of props.initial ?? []) entries.set(teacher.id, teacher)
+  const selectedIds = Array.isArray(model.value)
+    ? model.value
+    : model.value
+      ? [model.value]
+      : []
+  for (const id of selectedIds) {
+    const cached = known.value.get(id)
+    if (cached && id !== props.exclude) entries.set(id, cached)
+  }
+  if (!search.value) {
+    for (const teacher of props.initial ?? []) {
+      if (teacher.id !== props.exclude) entries.set(teacher.id, teacher)
+    }
+  }
   return [...entries.values()].map((item) => ({
     value: item.id,
     label: item.name + ' · ' + item.short_code,
@@ -53,6 +77,11 @@ function scroll(event: UIEvent) {
   )
     void pages.fetchNextPage()
 }
+function onChange(value: unknown) {
+  const id = typeof value === 'string' ? value : ''
+  const item = known.value.get(id)
+  emit('select', item && 'revision' in item ? item : undefined)
+}
 </script>
 <template>
   <Select
@@ -66,13 +95,7 @@ function scroll(event: UIEvent) {
     :placeholder="t('catalog.choose')"
     @search="text = $event"
     @popup-scroll="scroll"
-    @change="
-      (value) =>
-        emit(
-          'select',
-          rows.find((item) => item.id === value),
-        )
-    "
+    @change="onChange"
   />
   <CatalogAlert :error="pages.error.value" read @reload="pages.refetch()" />
 </template>

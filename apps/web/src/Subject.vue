@@ -5,9 +5,10 @@ import { useI18n } from 'vue-i18n'
 import { BookOpen, ChevronRight, ExternalLink, GraduationCap, Info } from 'lucide-vue-next'
 import { HttpError } from '@stuhelper/client-core'
 import { useScopedQuery } from '@stuhelper/vue-core'
-import TabBar from './TabBar.vue'
+import ProfileAvatar from './ProfileAvatar.vue'
 import PageHeader from './PageHeader.vue'
 import QueryNotice from './QueryNotice.vue'
+import { hue } from './catalog'
 
 const route = useRoute()
 const router = useRouter()
@@ -49,8 +50,8 @@ watch(
   },
 )
 watch(
-  data,
-  (detail) => {
+  [data, () => route.path],
+  ([detail]) => {
     if (detail?.redirected_from === code.value && route.path !== canonical.value) {
       void router.replace({ path: canonical.value, query: route.query, hash: route.hash })
     }
@@ -61,21 +62,36 @@ const facts = computed(() => {
   const d = data.value
   if (!d || !entry.value) return []
   const c = course.value
+  const schoolQuery = { school: d.school.slug }
   return [
-    ['shortCode', entry.value.short_code],
-    ['code', c?.course_code],
-    ['englishName', c?.english_name],
-    ['creditsLabel', c && (c.credits === null ? t('catalog.unknown') : n(c.credits))],
-    ['hours', c?.hours != null ? n(c.hours) : ''],
-    ['school', d.school.name],
-    ['campus', d.campus?.name],
-    ['department', d.department?.name],
-    ['courseCategory', 'category' in d ? d.category?.name : ''],
-    ['nature', 'nature' in d ? d.nature?.name : ''],
-    ['aliases', entry.value.aliases.join(' · ')],
-    ['formerCodes', c?.former_codes.join(' · ')],
-    ['formerNames', c?.former_names.join(' · ')],
-  ].filter(([, value]) => value)
+    { key: 'shortCode', value: entry.value.short_code },
+    { key: 'code', value: c?.course_code },
+    { key: 'englishName', value: c?.english_name },
+    { key: 'creditsLabel', value: c && (c.credits === null ? t('catalog.unknown') : n(c.credits)) },
+    { key: 'hours', value: c?.hours != null ? n(c.hours) : '' },
+    { key: 'school', value: d.school.name },
+    { key: 'campus', value: d.campus?.name },
+    {
+      key: 'department',
+      value: d.department?.name,
+      to:
+        isCourse.value && d.department
+          ? { path: '/courses', query: { ...schoolQuery, department: d.department.id } }
+          : undefined,
+    },
+    {
+      key: 'courseCategory',
+      value: 'category' in d ? d.category?.name : '',
+      to:
+        'category' in d && d.category
+          ? { path: '/courses', query: { ...schoolQuery, category: d.category.id } }
+          : undefined,
+    },
+    { key: 'nature', value: 'nature' in d ? d.nature?.name : '' },
+    { key: 'aliases', value: entry.value.aliases.join(' · ') },
+    { key: 'formerCodes', value: c?.former_codes.join(' · ') },
+    { key: 'formerNames', value: c?.former_names.join(' · ') },
+  ].filter((item) => item.value)
 })
 const related = computed(() => {
   const detail = data.value
@@ -97,37 +113,49 @@ const tab = computed(() => (isCourse.value ? 'instructors' : 'taughtCourses'))
     <p v-if="data.redirected_from" class="notice" role="status">
       <Info :size="18" />{{ t('catalog.redirect') }}
     </p>
+    <PageHeader
+      :eyebrow="[data.school.name, data.department?.name].filter(Boolean).join(' · ')"
+      :title="entry.name"
+      :description="course?.course_code || teacher?.title"
+    >
+      <div v-if="teacher" class="subject-avatar">
+        <ProfileAvatar
+          :name="teacher.name"
+          :src="/^https?:\/\//.test(teacher.avatar_url) ? teacher.avatar_url : ''"
+          :style="{ background: 'linear-gradient(145deg,' + hue(teacher.id) + ',var(--c-blue))' }"
+        />
+      </div>
+      <RouterLink
+        class="btn btn-sm"
+        :to="{ path: String(route.meta.parent), query: { school: data.school.slug } }"
+        >{{ t(isCourse ? 'catalog.browseCourses' : 'catalog.browseTeachers') }}</RouterLink
+      >
+    </PageHeader>
     <div class="subject-layout">
       <div class="stack-lg">
-        <PageHeader
-          :eyebrow="[data.school.name, data.department?.name].filter(Boolean).join(' · ')"
-          :title="entry.name"
-          :description="course?.course_code || teacher?.title"
-        >
-          <RouterLink
-            class="btn btn-sm"
-            :to="{ path: String(route.meta.parent), query: { school: data.school.slug } }"
-            >{{ t(isCourse ? 'catalog.browseCourses' : 'catalog.browseTeachers') }}</RouterLink
-          >
-        </PageHeader>
         <section class="card stack">
           <h2>{{ t('catalog.biography') }}</h2>
           <p class="muted prewrap">
             {{ course?.description || teacher?.bio || t('catalog.empty') }}
           </p>
         </section>
-        <TabBar
-          :tabs="[{ value: tab, label: t('catalog.' + tab) }]"
-          :label="t('catalog.sections')"
-          :model-value="tab"
-        >
+        <section class="stack">
+          <h2 class="section-heading">{{ t('catalog.' + tab) }}</h2>
           <ul v-if="related.length" class="card flush">
             <li v-for="item in related" :key="item.id">
               <RouterLink
                 class="entry"
                 :to="(isCourse ? '/teachers/' : '/courses/') + item.short_code"
               >
-                <span class="icon-tile"><GraduationCap v-if="isCourse" /><BookOpen v-else /></span>
+                <ProfileAvatar
+                  v-if="isCourse && 'avatar_url' in item"
+                  :name="item.name"
+                  :src="/^https?:\/\//.test(item.avatar_url) ? item.avatar_url : ''"
+                  :style="{
+                    background: 'linear-gradient(145deg,' + hue(item.id) + ',var(--c-blue))',
+                  }"
+                />
+                <span v-else class="icon-tile"><GraduationCap v-if="isCourse" /><BookOpen v-else /></span>
                 <span class="group-body">
                   <strong>{{ item.name }}</strong><span class="subtle">{{
                     'title' in item ? item.title : item.course_code
@@ -141,15 +169,16 @@ const tab = computed(() => (isCourse.value ? 'instructors' : 'taughtCourses'))
           <p v-else class="card muted">
             {{ t(isCourse ? 'catalog.noTeachers' : 'catalog.noCourses') }}
           </p>
-        </TabBar>
+        </section>
       </div>
       <aside class="card facts-card stack">
         <h2>{{ t('catalog.facts') }}</h2>
         <dl class="facts">
-          <div v-for="[key, value] in facts" :key="key">
-            <dt>{{ t('catalog.' + key) }}</dt>
+          <div v-for="item in facts" :key="item.key">
+            <dt>{{ t('catalog.' + item.key) }}</dt>
             <dd>
-              <bdi :class="{ mono: key === 'shortCode' }">{{ value }}</bdi>
+              <RouterLink v-if="item.to" :to="item.to">{{ item.value }}</RouterLink>
+              <bdi v-else :class="{ mono: item.key === 'shortCode' }">{{ item.value }}</bdi>
             </dd>
           </div>
           <div v-if="teacher && /^https?:\/\//.test(teacher.homepage_url)">
@@ -172,9 +201,13 @@ const tab = computed(() => (isCourse.value ? 'instructors' : 'taughtCourses'))
   gap: 1.5rem;
   align-items: start;
 }
-.facts-card h2 {
-  font-size: 0.9375rem;
+.facts-card h2,
+.section-heading {
+  font-size: 1rem;
   color: var(--label-2);
+}
+.subject-avatar :deep(.avatar) {
+  --avatar: 44px;
 }
 .facts {
   display: grid;

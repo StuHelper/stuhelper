@@ -48,7 +48,7 @@ const date = computed(
         v-else-if="column.key === 'revision' || column.key === 'slug' || column.key === 'code'"
         >{{ record[column.key] || '—' }}</template
       >
-      <slot v-else :field="String(column.key)" :record="rows[index]">{{ record.name }}</slot>
+      <slot v-else :name="String(column.key)" :record="rows[index]">{{ record.name }}</slot>
     </template>
   </Table>
 </template>

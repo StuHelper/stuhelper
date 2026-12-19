@@ -73,9 +73,11 @@ const entries = computed(() =>
   font-weight: 550;
 }
 .line:hover:not(.head) {
-  background: var(--fill);
-  color: var(--accent);
+  background: var(--accent-soft);
   text-decoration: none;
+}
+.line:hover:not(.head) strong {
+  color: var(--accent);
 }
 .head {
   min-height: 34px;

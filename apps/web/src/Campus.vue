@@ -1,16 +1,20 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import { useRoute } from 'vue-router'
 import { BookOpen, FolderOpen, ShieldCheck } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
-import { useSession, useNavigation } from '@stuhelper/vue-core'
+import { oidcLoginUrl, useSession, useNavigation } from '@stuhelper/vue-core'
 import CampusHome from './CampusHome.vue'
 import SignIn from './SignIn.vue'
 
 const { t } = useI18n()
+const route = useRoute()
 const { principal, login } = useSession()
-const { localAuth, oidc } = useNavigation()
+const { localAuth, oidc, ready } = useNavigation()
+const pureSso = computed(() => oidc.value && !localAuth.value)
 const introductions = [
   { key: 'reviews', icon: BookOpen, color: 'var(--c-blue)' },
-  { key: 'materials', icon: FolderOpen, color: '#e07e20' },
+  { key: 'materials', icon: FolderOpen, color: 'var(--c-orange)' },
   { key: 'identity', icon: ShieldCheck, color: 'var(--c-green)' },
 ]
 </script>
@@ -22,9 +26,16 @@ const introductions = [
       <h1>{{ t('catalog.title') }}</h1>
       <p class="lead">{{ t('catalog.intro') }}</p>
     </section>
-    <section class="card access stack">
-      <h2>{{ t('auth.login') }}</h2>
-      <SignIn :local-auth="localAuth" :oidc="oidc" :login="login" />
+    <section v-if="ready && (pureSso || localAuth || oidc)" class="card access stack" :class="{ sso: pureSso }">
+      <template v-if="pureSso">
+        <a class="btn btn-primary" :href="oidcLoginUrl(route.fullPath)">
+          {{ t('auth.login') }}
+        </a>
+      </template>
+      <template v-else>
+        <h2>{{ t('auth.login') }}</h2>
+        <SignIn :local-auth="localAuth" :oidc="oidc" :login="login" :return-to="route.fullPath" />
+      </template>
     </section>
     <ul class="intro">
       <li v-for="item in introductions" :key="item.key" class="card">
@@ -55,6 +66,13 @@ const introductions = [
 }
 .access {
   width: min(100%, 28rem);
+}
+.access.sso {
+  width: fit-content;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem 1.25rem;
 }
 .intro {
   display: grid;

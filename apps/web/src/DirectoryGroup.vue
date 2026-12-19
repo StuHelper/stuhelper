@@ -20,43 +20,39 @@ const element = ref<HTMLElement>()
 const visible = ref(false)
 let observer: IntersectionObserver | undefined
 onMounted(() => {
-  observer = new IntersectionObserver(([entry]) => (visible.value = entry.isIntersecting), {
-    rootMargin: '400px',
-  })
+  observer = new IntersectionObserver(
+    (entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return
+      visible.value = true
+      observer?.disconnect()
+    },
+    { rootMargin: '400px' },
+  )
   if (element.value) observer.observe(element.value)
 })
 onBeforeUnmount(() => observer?.disconnect())
 
 // Use the directory page when possible. Departments beyond that page are
-// discovered from facets and read independently as they approach the viewport.
+// discovered from facets and read independently once they approach the viewport.
 const wanted = computed(() =>
   props.expanded ? props.group.count : Math.min(preview, props.group.count),
 )
 const remote = computed(() => props.group.rows.length < wanted.value)
-const limit = computed(() => (props.expanded || !props.group.id ? 100 : preview))
 const query = useScopedPages({
   name: 'department-courses',
-  args: () => [props.info.slug, props.filters, props.group.id, limit.value],
+  args: () => [props.info.slug, props.filters, props.group.id],
   enabled: () => remote.value && visible.value,
   load: async (api, cursor) => {
-    const query = {
-      ...props.filters,
-      department_id: props.group.id || undefined,
-      limit: limit.value,
-      cursor,
+    const params = {
+      path: { school: props.info.slug },
+      query: { ...props.filters, department_id: props.group.id, limit: 100, cursor },
     }
-    const params = { path: { school: props.info.slug }, query }
     return (await api().GET('/api/v1/schools/{school}/courses', { params })).data!
   },
 })
 const rows = computed(() => {
   if (!remote.value || !query.data.value) return props.group.rows.slice(0, wanted.value)
-  const loaded = query.data.value.pages.flatMap((page) => page.items)
-  // Null departments have no UUID for the department_id predicate.
-  return (props.group.id ? loaded : loaded.filter((item) => !item.department_id)).slice(
-    0,
-    wanted.value,
-  )
+  return query.data.value.pages.flatMap((page) => page.items).slice(0, wanted.value)
 })
 watchEffect(() => {
   if (
@@ -81,7 +77,7 @@ watchEffect(() => {
       v-if="remote"
       :busy="query.isFetching.value"
       :error="query.error.value"
-      @retry="query.refetch()"
+      @retry="query.isFetchNextPageError.value ? query.fetchNextPage() : query.refetch()"
     />
     <button
       v-if="group.count > preview"
@@ -97,8 +93,7 @@ watchEffect(() => {
 </template>
 <style scoped>
 section {
-  break-inside: avoid;
-  margin-block-end: 0.875rem;
+  min-width: 0;
 }
 .group-head {
   display: flex;

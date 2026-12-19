@@ -8,10 +8,10 @@ function walk(dir) {
     if (['node_modules', 'dist'].includes(f.name)) continue
     const path = dir + '/' + f.name
     if (f.isDirectory()) walk(path)
-    else if (/\.(vue|ts)$/.test(path)) {
+    else if (/\.(vue|ts|css)$/.test(path)) {
       const text = readFileSync(path, 'utf8')
       assert(!/\p{Script=Han}/u.test(text), path)
-      sources.push({ path, text })
+      if (!path.endsWith('.css')) sources.push({ path, text })
     }
   }
 }
@@ -47,7 +47,7 @@ for (const [tier, locales] of Object.entries(tiers)) {
     ]
     for (const src of sources) {
       if (src.path.startsWith(tier === 'admin' ? 'apps/web/' : 'apps/admin/')) continue
-      for (const [, key] of src.text.matchAll(/(?:\bt\(|\btitle:\s*)['"]([\w.]+)['"]/g))
+      for (const [, key] of src.text.matchAll(/(?:\bt\(|\b(?:title|tab|shortcut):\s*)['"]([\w.]+)['"]/g))
         if (!key.endsWith('.')) required.push(key)
     }
     for (const k of required) assert(keys.has(k), path + ' missing ' + k)

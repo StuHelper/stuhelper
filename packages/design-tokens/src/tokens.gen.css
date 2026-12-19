@@ -52,6 +52,7 @@
   --glass-shadow: 0px 1px 2px 0px rgba(0, 0, 0, 0.04), 0px 12px 34px -10px rgba(0, 0, 0, 0.16);
   --c-blue: rgba(45, 91, 255, 1);
   --c-green: rgba(52, 199, 89, 1);
+  --c-orange: rgba(255, 149, 0, 1);
   --c-red: rgba(255, 59, 48, 1);
   --c-purple: rgba(175, 82, 222, 1);
   --control-edge: inset 0px 0.5px 0px 0px rgba(255, 255, 255, 0.7);
@@ -91,6 +92,7 @@
   --glass-shadow: 0px 12px 34px -10px rgba(0, 0, 0, 0.7);
   --c-blue: rgba(91, 125, 255, 1);
   --c-green: rgba(48, 209, 88, 1);
+  --c-orange: rgba(255, 159, 10, 1);
   --c-red: rgba(255, 69, 58, 1);
   --c-purple: rgba(191, 90, 242, 1);
   --control-edge: inset 0px 0.5px 0px 0px rgba(255, 255, 255, 0.12);
@@ -130,6 +132,7 @@
   --glass-shadow: 0px 12px 34px -10px rgba(0, 0, 0, 0.7);
   --c-blue: rgba(91, 125, 255, 1);
   --c-green: rgba(48, 209, 88, 1);
+  --c-orange: rgba(255, 159, 10, 1);
   --c-red: rgba(255, 69, 58, 1);
   --c-purple: rgba(191, 90, 242, 1);
   --control-edge: inset 0px 0.5px 0px 0px rgba(255, 255, 255, 0.12);

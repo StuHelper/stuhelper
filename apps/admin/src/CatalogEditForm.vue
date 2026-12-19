@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Button, Checkbox, Input, InputNumber, Select, Textarea } from 'ant-design-vue'
 import { useScopedMutation } from '@stuhelper/vue-core'
@@ -16,7 +16,7 @@ const props = defineProps<{
   campus: string
   readCampus?: string
 }>()
-const emit = defineEmits<{ saved: []; reload: [] }>()
+const emit = defineEmits<{ saved: []; reload: []; busy: [value: boolean] }>()
 const { t } = useI18n()
 const { manages } = useCatalogAccess()
 const { entry, kind, structure, campuses } = props
@@ -52,10 +52,35 @@ const tags =
 function options(items: { id: string; name: string }[]) {
   return items.map((item) => ({ value: item.id, label: item.name }))
 }
-const { mutate, isPending, error } = useScopedMutation<void>(async (http, _, key) => {
+function snapshot() {
+  return JSON.stringify({
+    name: draft.name,
+    aliases: draft.aliases,
+    campus: draft.campus,
+    department: draft.department,
+    category: draft.category,
+    nature: draft.nature,
+    description: draft.description,
+    code: draft.code,
+    englishName: draft.englishName,
+    credits: draft.credits,
+    unknown: unknown.value,
+    hours: draft.hours,
+    teachers: draft.teachers,
+    former_codes: draft.former_codes,
+    former_names: draft.former_names,
+    title: draft.title,
+    avatar: draft.avatar,
+    homepage: draft.homepage,
+  })
+}
+const baseline = snapshot()
+const dirty = computed(() => !entry || snapshot() !== baseline)
+const draftKey = ref(crypto.randomUUID())
+const { mutate, isPending, error } = useScopedMutation<void>(async (http) => {
   const api = http.api()
   const school = structure.slug
-  const header = { 'Idempotency-Key': key }
+  const header = { 'Idempotency-Key': draftKey.value }
   const common = {
     name: draft.name.trim(),
     aliases: draft.aliases,
@@ -106,11 +131,18 @@ const { mutate, isPending, error } = useScopedMutation<void>(async (http, _, key
         body: { ...body, status: 'active' },
       })
   }
+  draftKey.value = crypto.randomUUID()
   emit('saved')
 })
+watch(isPending, (value) => emit('busy', value))
+function submit() {
+  if (isPending.value) return
+  if (!draft.name.trim() || (!unknown.value && draft.credits == null) || !dirty.value) return
+  mutate()
+}
 </script>
 <template>
-  <form class="stack catalog-form" @submit.prevent="mutate()">
+  <form class="stack catalog-form" @submit.prevent="submit">
     <label
       >{{ t('catalog.name')
       }}<Input v-model:value="draft.name" name="name" required :maxlength="200"
@@ -211,12 +243,12 @@ const { mutate, isPending, error } = useScopedMutation<void>(async (http, _, key
       />
     </label>
     <ReasonInput v-model="draft.reason" />
-    <CatalogAlert :error="error" @reload="emit('reload')" />
+    <CatalogAlert :error="error" :can-reload="!!entry" @reload="emit('reload')" />
     <Button
       html-type="submit"
       type="primary"
       :loading="isPending"
-      :disabled="!draft.name.trim() || (!unknown && draft.credits == null)"
+      :disabled="!dirty || !draft.name.trim() || (!unknown && draft.credits == null)"
       >{{ t('policies.save') }}</Button
     >
   </form>

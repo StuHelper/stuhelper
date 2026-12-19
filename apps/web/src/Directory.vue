@@ -12,6 +12,7 @@ import SearchField from './SearchField.vue'
 import ChipScroller from './ChipScroller.vue'
 import CourseRows from './CourseRows.vue'
 import DirectoryGroups from './DirectoryGroups.vue'
+import ProfileAvatar from './ProfileAvatar.vue'
 
 const route = useRoute()
 const { t, n } = useI18n()
@@ -21,8 +22,8 @@ const courses = computed(() => route.meta.kind === 'course')
 const text = ref('')
 const keyword = ref('')
 const campus = ref('')
-const department = ref('')
-const category = ref('')
+const department = ref(typeof route.query.department === 'string' ? route.query.department : '')
+const category = ref(typeof route.query.category === 'string' ? route.query.category : '')
 const sort = ref<'name' | 'recent' | 'code'>('name')
 const grouped = ref(false)
 watch(text, (value, _, cleanup) => {
@@ -107,7 +108,13 @@ const categories = computed(
 )
 const active = computed(() =>
   [
-    { label: text.value.trim(), remove: () => (text.value = '') },
+    {
+      label: keyword.value,
+      remove: () => {
+        text.value = ''
+        keyword.value = ''
+      },
+    },
     {
       label: info.value?.campuses.find((c) => c.slug === campus.value)?.name,
       remove: () => (campus.value = ''),
@@ -211,7 +218,10 @@ function retry() {
     </div>
     <QueryNotice v-if="failure" :error="failure.error.value" @retry="retry" />
     <QueryNotice
-      v-else-if="schools.isPending.value || (schools.data.value?.length && query.isPending.value)"
+      v-else-if="
+        schools.isPending.value ||
+        (schools.data.value?.length && (structure.isPending.value || query.isPending.value))
+      "
       busy
     />
     <div v-else-if="!rows.length" class="card catalog-empty">
@@ -220,34 +230,29 @@ function retry() {
         {{ t('catalog.clearFilters') }}
       </button>
     </div>
-    <template v-if="info && rows.length">
+    <div
+      v-if="info && rows.length"
+      class="stack directory-results"
+      :class="{ stale: query.isFetching.value }"
+    >
       <DirectoryGroups
         v-if="courses && grouped && first"
         :rows="courseRows"
         :info="info"
         :facets="first.facets.departments"
-        :total="first.total"
         :filters="{ ...filters, category_id: category || undefined }"
       />
       <CourseRows v-else-if="courses" :rows="courseRows" :info="info" />
       <ul v-else class="card flush">
         <li v-for="teacher in teacherRows" :key="teacher.id">
           <RouterLink class="entry" :to="'/teachers/' + teacher.short_code">
-            <img
-              v-if="teacher.avatar_url"
-              :src="teacher.avatar_url"
-              alt=""
-              class="avatar"
-              referrerpolicy="no-referrer"
-            />
-            <span
-              v-else
-              class="avatar"
+            <ProfileAvatar
+              :name="teacher.name"
+              :src="/^https?:\/\//.test(teacher.avatar_url) ? teacher.avatar_url : ''"
               :style="{
                 background: 'linear-gradient(145deg,' + hue(teacher.id) + ',var(--c-blue))',
               }"
-              >{{ Array.from(teacher.name)[0] }}</span
-            >
+            />
             <span class="group-body">
               <strong
                 >{{ teacher.name }} <span class="subtle">{{ teacher.title }}</span></strong
@@ -276,7 +281,7 @@ function retry() {
       >
         {{ t('catalog.loadMore') }}
       </button>
-    </template>
+    </div>
   </div>
 </template>
 <style scoped>
@@ -345,6 +350,12 @@ function retry() {
   max-width: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+.directory-results {
+  transition: opacity 0.15s;
+}
+.directory-results.stale {
+  opacity: 0.55;
 }
 @media (max-width: 760px) {
   .directory-tools .search-field {

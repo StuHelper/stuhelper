@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ChevronDown, Globe, LockKeyhole, X } from 'lucide-vue-next'
@@ -36,12 +36,12 @@ import ThemeToggle from './ThemeToggle.vue'
 const { t, locale } = useI18n()
 const route = useRoute()
 const { principal, login, logout, logoutUnconfirmed, loading } = useSession()
-const { current, localAuth, oidc, ready } = useNavigation()
+const { current, data, localAuth, oidc, ready } = useNavigation()
 const signInOpen = ref(false)
 const requiresLogin = computed(() => route.meta.member && !principal.value)
 const { routes } = useRuntime()
 const product = computed(() => route.meta.product ?? 'campus')
-const promotional = computed(() => product.value !== 'campus')
+const showTabbar = computed(() => product.value === 'campus' || product.value === 'account')
 const portal = routes.find((item) => item.meta.product === 'portal')!
 const activeProduct = computed(() =>
   product.value === 'portal' && route.hash === portal.meta.platform ? 'platform' : product.value,
@@ -50,10 +50,10 @@ const productLinks = [
   ...routes.flatMap<{ product: string; to: string } & ({ label: string } | { name: string })>(
     ({ meta, path }) => {
       if (!meta.menu) return []
-      const product = meta.product
-      if (product === 'campus') return [{ product, to: path, label: meta.title }]
-      if (product === 'api' || product === 'store')
-        return [{ product, to: path, name: products[product].name }]
+      const itemProduct = meta.product
+      if (itemProduct === 'campus') return [{ product: itemProduct, to: path, label: meta.title }]
+      if (itemProduct === 'api' || itemProduct === 'store')
+        return [{ product: itemProduct, to: path, name: products[itemProduct].name }]
       return []
     },
   ),
@@ -66,17 +66,17 @@ const productLinks = [
 const inBar = (link: (typeof productLinks)[number]) =>
   link.product === activeProduct.value ||
   (link.product === 'campus' && !productLinks.some((item) => item.product === activeProduct.value))
-const tabItems = routes.filter(({ meta }) => meta.menu && meta.tab)
-const desktopItems = tabItems.filter(({ meta }) => !meta.mobileOnly)
-const selected = computed(() => route.meta.parent ?? route.path)
-const switcher = computed(() =>
-  promotional.value
-    ? productLinks
-    : [
-        { to: portal.path, label: 'catalog.portal', product: 'portal' },
-        ...productLinks.filter((link) => link.product !== 'campus'),
-      ],
+const capabilities = computed(() => data.value?.enabled ?? [])
+const tabItems = computed(() =>
+  routes.filter(
+    ({ meta }) =>
+      meta.menu &&
+      meta.tab &&
+      (!meta.capability || capabilities.value.includes(meta.capability)),
+  ),
 )
+const desktopItems = computed(() => tabItems.value.filter(({ meta }) => !meta.mobileOnly))
+const selected = computed(() => route.meta.parent ?? route.path)
 function destination(path: string) {
   if (!route.query.school || path === '/search' || path === '/profile') return path
   return { path, query: { school: route.query.school } }
@@ -105,29 +105,57 @@ watch(signInOpen, () => {
   login.reset()
 })
 
+watchEffect(() => {
+  document.documentElement.classList.toggle('has-subnav', product.value === 'campus')
+})
 const scrolled = ref(false)
 const links = ref<HTMLElement>()
+const subnavRow = ref<HTMLElement>()
 const pill = ref<{ left: string; width: string; ready: boolean }>()
-function measure() {
-  const currentLink = links.value?.querySelector<HTMLElement>('[aria-current="page"]')
+const line = ref<{ left: string; width: string; ready: boolean }>()
+function place(
+  row: HTMLElement | undefined,
+  mark: typeof pill,
+) {
+  const currentLink = row?.querySelector<HTMLElement>('[aria-current="page"]')
   if (!currentLink || currentLink.offsetWidth === 0) {
-    pill.value = undefined
+    mark.value = undefined
     return
   }
-  const readyToSlide = !!pill.value
-  pill.value = {
+  const readyToSlide = !!mark.value
+  mark.value = {
     left: currentLink.offsetLeft + 'px',
     width: currentLink.offsetWidth + 'px',
     ready: readyToSlide,
   }
 }
+function measure() {
+  place(links.value, pill)
+  place(subnavRow.value, line)
+}
 function trackScroll() {
   scrolled.value = window.scrollY > 4
 }
 let resize: ResizeObserver | undefined
-watch([() => route.path, () => route.hash, () => route.matched.length, locale], measure, {
-  flush: 'post',
+watch(
+  [() => route.path, () => route.hash, () => route.matched.length, locale, desktopItems],
+  measure,
+  { flush: 'post' },
+)
+watch(subnavRow, (el, prev) => {
+  if (!resize) return
+  if (prev) resize.unobserve(prev)
+  if (el) resize.observe(el)
+  void nextTick().then(measure)
 })
+watch(
+  () => route.path,
+  async (_path, previous) => {
+    if (previous === undefined) return
+    await nextTick()
+    document.getElementById('main-content')?.focus({ preventScroll: true })
+  },
+)
 onMounted(() => {
   measure()
   void document.fonts?.ready.then(measure)
@@ -135,14 +163,16 @@ onMounted(() => {
   window.addEventListener('scroll', trackScroll, { passive: true })
   resize = new ResizeObserver(measure)
   if (links.value) resize.observe(links.value)
+  if (subnavRow.value) resize.observe(subnavRow.value)
 })
 onBeforeUnmount(() => {
+  document.documentElement.classList.remove('has-subnav')
   resize?.disconnect()
   window.removeEventListener('scroll', trackScroll)
 })
 </script>
 <template>
-  <div class="shell" :class="{ 'has-tabbar': !promotional }" :data-product="product">
+  <div class="shell" :class="{ 'has-tabbar': showTabbar }" :data-product="product">
     <header class="nav" :class="{ scrolled }">
       <div class="container">
         <div class="nav-bar">
@@ -158,34 +188,22 @@ onBeforeUnmount(() => {
               :class="{ ready: pill.ready }"
               :style="{ left: pill.left, width: pill.width }"
             />
-            <template v-if="promotional">
-              <RouterLink
-                v-for="link in productLinks"
-                :key="link.product"
-                :to="link.to"
-                :class="{ 'other-product': !inBar(link) }"
-                :aria-current="activeProduct === link.product ? 'page' : undefined"
-              >
-                {{ 'label' in link ? t(link.label) : link.name }}
-              </RouterLink>
-            </template>
-            <template v-else>
-              <RouterLink
-                v-for="item in desktopItems"
-                :key="item.path"
-                :to="destination(item.path)"
-                :aria-current="selected === item.path ? 'page' : undefined"
-              >
-                {{ t(String(item.meta.tab)) }}
-              </RouterLink>
-            </template>
+            <RouterLink
+              v-for="link in productLinks"
+              :key="link.product"
+              :to="link.to"
+              :class="{ 'other-product': !inBar(link) }"
+              :aria-current="activeProduct === link.product ? 'page' : undefined"
+            >
+              {{ 'label' in link ? t(link.label) : link.name }}
+            </RouterLink>
             <DropdownMenuRoot :modal="false" :dir="direction(locale)">
               <DropdownMenuTrigger class="product-menu" :aria-label="t('nav.products')">
                 <ChevronDown aria-hidden="true" />
               </DropdownMenuTrigger>
               <DropdownMenuPortal>
                 <DropdownMenuContent class="menu" align="start" :side-offset="8">
-                  <DropdownMenuItem v-for="link in switcher" :key="link.product" as-child>
+                  <DropdownMenuItem v-for="link in productLinks" :key="link.product" as-child>
                     <RouterLink
                       class="menu-item"
                       :to="link.to"
@@ -239,8 +257,33 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </div>
+      <nav
+        v-if="product === 'campus' && desktopItems.length"
+        class="subnav"
+        :aria-label="t('nav.campusSections')"
+      >
+        <div class="container subnav-container">
+          <div ref="subnavRow" class="subnav-row">
+            <span
+              v-if="line"
+              class="subnav-line"
+              :class="{ ready: line.ready }"
+              :style="{ left: line.left, width: line.width }"
+              aria-hidden="true"
+            />
+            <RouterLink
+              v-for="item in desktopItems"
+              :key="item.path"
+              :to="destination(item.path)"
+              :aria-current="selected === item.path ? 'page' : undefined"
+            >
+              <component :is="item.meta.icon" aria-hidden="true" />{{ t(String(item.meta.tab)) }}
+            </RouterLink>
+          </div>
+        </div>
+      </nav>
     </header>
-    <main class="container shell-main">
+    <main id="main-content" class="container shell-main" tabindex="-1">
       <div v-if="logoutUnconfirmed" class="notice notice-warning">
         <p role="alert">{{ t('auth.logoutUnconfirmed') }}</p>
         <button class="btn btn-sm" :disabled="logout.isPending.value" @click="logout.mutate()">
@@ -287,7 +330,7 @@ onBeforeUnmount(() => {
         <span class="footer-note">{{ t('shell.footer') }}</span>
       </div>
     </footer>
-    <nav v-if="!promotional" class="tabbar" :aria-label="t('nav.campusSections')">
+    <nav v-if="showTabbar && tabItems.length" class="tabbar" :aria-label="t('nav.campusSections')">
       <RouterLink
         v-for="item in tabItems"
         :key="item.path"

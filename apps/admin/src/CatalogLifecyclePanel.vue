@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Alert, Button, Card, Popconfirm } from 'ant-design-vue'
 import { useRuntime, useScopedMutation } from '@stuhelper/vue-core'
@@ -14,7 +14,7 @@ const props = defineProps<{
   structure: Schema['Structure']
   readCampus?: string
 }>()
-const emit = defineEmits<{ saved: []; reload: [] }>()
+const emit = defineEmits<{ saved: []; reload: []; busy: [value: boolean] }>()
 const { t } = useI18n()
 const { principal } = useRuntime()
 const { entry, kind, structure } = props
@@ -49,6 +49,11 @@ const { mutate, error, isPending } = useScopedMutation<'merge' | 'state'>(
     emit('saved')
   },
 )
+watch(isPending, (value) => emit('busy', value))
+function act(action: 'merge' | 'state') {
+  if (isPending.value) return
+  mutate(action)
+}
 </script>
 <template>
   <div class="stack">
@@ -75,20 +80,20 @@ const { mutate, error, isPending } = useScopedMutation<'merge' | 'state'>(
       </Card>
     </div>
     <ReasonInput v-model="reason" />
-    <CatalogAlert :error="error" @reload="emit('reload')" />
+    <CatalogAlert :error="error" can-reload @reload="emit('reload')" />
     <div class="row">
       <Button
         :disabled="!valid || isPending"
         :danger="status === 'inactive'"
-        @click="mutate('state')"
-        >{{ t('catalog.' + status) }}</Button
+        @click="act('state')"
+        >{{ t(status === 'active' ? 'catalog.activate' : 'catalog.deactivate') }}</Button
       >
       <Popconfirm
         :title="t('catalog.mergeHint')"
         :ok-text="t('catalog.confirm')"
         :cancel-text="t('common.cancel')"
         :disabled="!valid || !target || isPending"
-        @confirm="mutate('merge')"
+        @confirm="act('merge')"
       >
         <Button type="primary" :disabled="!valid || !target || isPending">{{
           t('catalog.confirm')
