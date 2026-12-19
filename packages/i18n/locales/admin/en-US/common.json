@@ -6,6 +6,8 @@
   "capability.auth": "Accounts and sessions",
   "capability.policies": "Business policies",
   "capability.audit": "Audit logs",
+  "capability.catalog": "School and course catalog",
+  "capability.search": "Catalog search",
   "auth.username": "Username",
   "auth.password": "Password",
   "auth.login": "Sign in",

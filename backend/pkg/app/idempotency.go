@@ -25,6 +25,18 @@ func ValidKey(k string) bool {
 
 // Run serializes duplicate keys and commits only successful responses with their effects.
 func Run[T any](ctx context.Context, p *pgxpool.Pool, scope, key string, request any, fn func(pgx.Tx) (T, error)) (T, error) {
+	return run(ctx, replayOptions{pool: p, scope: scope, key: key, request: request}, fn)
+}
+
+type replayOptions struct {
+	pool       *pgxpool.Pool
+	scope, key string
+	request    any
+	authorize  func(pgx.Tx) error
+}
+
+func run[T any](ctx context.Context, opt replayOptions, fn func(pgx.Tx) (T, error)) (T, error) {
+	scope, key, request := opt.scope, opt.key, opt.request
 	var result T
 	if !ValidKey(key) || scope == "" {
 		return result, invalid()
@@ -34,9 +46,15 @@ func Run[T any](ctx context.Context, p *pgxpool.Pool, scope, key string, request
 		return result, err
 	}
 	digest := sha256.Sum256(input)
-	err = pgx.BeginFunc(ctx, p, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, opt.pool, func(tx pgx.Tx) error {
 		if _, e := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", scope+":"+key); e != nil {
 			return e
+		}
+		// Resource permissions must also be checked before returning a stored response.
+		if opt.authorize != nil {
+			if err := opt.authorize(tx); err != nil {
+				return err
+			}
 		}
 		var hash, body []byte
 		e := tx.QueryRow(ctx, `SELECT request_hash,response_body FROM platform.idempotency_replays

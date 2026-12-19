@@ -6,6 +6,8 @@
   "capability.auth": "Comptes et sessions",
   "capability.policies": "Règles de gestion",
   "capability.audit": "Journal d’audit",
+  "capability.catalog": "Catalogue des établissements et des cours",
+  "capability.search": "Recherche dans le catalogue",
   "capability.auth.local": "Connexion par mot de passe local",
   "capability.auth.oidc": "Authentification unique",
   "common.theme": "Changer de thème",

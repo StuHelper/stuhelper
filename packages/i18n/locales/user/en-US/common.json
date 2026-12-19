@@ -6,6 +6,8 @@
   "capability.auth": "Accounts and sessions",
   "capability.policies": "Business policies",
   "capability.audit": "Audit logs",
+  "capability.catalog": "School and course catalog",
+  "capability.search": "Catalog search",
   "capability.auth.local": "Local password sign-in",
   "capability.auth.oidc": "Single sign-on",
   "common.theme": "Toggle appearance",

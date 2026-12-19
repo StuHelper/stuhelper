@@ -19,6 +19,7 @@ type client struct {
 	api     *API
 	cookies []*http.Cookie
 	school  string
+	headers map[string]string
 }
 
 func testAPI(t *testing.T, c Config) (*API, *pgxpool.Pool) {
@@ -57,6 +58,9 @@ func (c client) do(method, path, body string, status int) *httptest.ResponseReco
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Idempotency-Key", rand.Text())
 	r.Header.Set("X-School-ID", c.school)
+	for name, value := range c.headers {
+		r.Header.Set(name, value)
+	}
 	for _, cookie := range c.cookies {
 		r.AddCookie(cookie)
 		if cookie.Name == "stuhelper_csrf" {

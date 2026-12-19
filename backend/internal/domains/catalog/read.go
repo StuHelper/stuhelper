@@ -1,0 +1,131 @@
+package catalog
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/StuHelper/stuhelper/backend/db/sqlc"
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+var ErrInvalid = errors.New("invalid catalog input")
+
+type Reader struct{ Q *sqlc.Queries }
+
+func decode[T any](data []byte, err error) (T, error) {
+	var v T
+	if err == nil {
+		err = json.Unmarshal(data, &v)
+	}
+	return v, err
+}
+
+func decodeRows[T any](data [][]byte, err error) ([]T, error) {
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]T, len(data))
+	for i, row := range data {
+		if err = json.Unmarshal(row, &rows[i]); err != nil {
+			return nil, err
+		}
+	}
+	return rows, nil
+}
+
+func (r Reader) Schools(ctx context.Context) ([]SchoolSummary, error) {
+	return decodeRows[SchoolSummary](r.Q.CatalogSchools(ctx))
+}
+
+func (r Reader) AdminSchools(ctx context.Context, slugs []string) ([]School, error) {
+	return decodeRows[School](r.Q.AdminSchools(ctx, slugs))
+}
+
+func (r Reader) Structure(ctx context.Context, school string, admin bool) (Structure, error) {
+	return decode[Structure](r.Q.SchoolStructure(ctx, sqlc.SchoolStructureParams{School: school, Admin: admin}))
+}
+
+func (r Reader) Course(ctx context.Context, school, code string) (CourseDetail, error) {
+	return decode[CourseDetail](r.Q.CourseDetail(ctx, sqlc.CourseDetailParams{School: school, ShortCode: code}))
+}
+
+func (r Reader) Teacher(ctx context.Context, school, code string) (TeacherDetail, error) {
+	return decode[TeacherDetail](r.Q.TeacherDetail(ctx, sqlc.TeacherDetailParams{School: school, ShortCode: code}))
+}
+
+type Filter struct {
+	School, Campus, Department, Category, Nature, TeacherCode string
+	Query, Kind, Sort                                         string
+	Limit                                                     int32
+	Admin                                                     bool
+	IncludeSchools                                            bool
+}
+
+// Position is the last emitted sort tuple. The HTTP layer signs it with the full filter.
+type Position struct {
+	Label, ID, Kind string
+	Updated         time.Time
+	Rank            int32
+}
+
+func (r Reader) Courses(ctx context.Context, f Filter, pos Position) (CoursesPage, *Position, error) {
+	page, err := decode[CoursesPage](r.Q.BrowseCourses(ctx, sqlc.BrowseCoursesParams{
+		School: f.School, Admin: f.Admin, Campus: f.Campus, Department: f.Department,
+		Category: f.Category, Nature: f.Nature, TeacherCode: f.TeacherCode, Words: strings.Fields(f.Query),
+		Ordering: f.Sort, PageSize: f.Limit + 1, LastID: pos.ID, LastLabel: pos.Label,
+		LastTime: pgtype.Timestamptz{Time: pos.Updated, Valid: pos.ID != ""},
+	}))
+	if err != nil || len(page.Items) <= int(f.Limit) {
+		return page, nil, err
+	}
+	page.Items = page.Items[:f.Limit]
+	last := page.Items[f.Limit-1]
+	label := last.Name
+	if f.Sort == "code" {
+		label = last.CourseCode
+	}
+	return page, &Position{ID: last.ID, Label: label, Updated: last.UpdatedAt}, nil
+}
+
+func (r Reader) Teachers(ctx context.Context, f Filter, pos Position) (TeachersPage, *Position, error) {
+	page, err := decode[TeachersPage](r.Q.BrowseTeachers(ctx, sqlc.BrowseTeachersParams{
+		School: f.School, Admin: f.Admin, Campus: f.Campus, Department: f.Department,
+		Words: strings.Fields(f.Query), Ordering: f.Sort, PageSize: f.Limit + 1, LastID: pos.ID, LastLabel: pos.Label,
+		LastTime: pgtype.Timestamptz{Time: pos.Updated, Valid: pos.ID != ""},
+	}))
+	if err != nil || len(page.Items) <= int(f.Limit) {
+		return page, nil, err
+	}
+	page.Items = page.Items[:f.Limit]
+	last := page.Items[f.Limit-1]
+	return page, &Position{ID: last.ID, Label: last.Name, Updated: last.UpdatedAt}, nil
+}
+
+func (r Reader) Search(ctx context.Context, f Filter, pos Position) (SearchPage, *Position, error) {
+	page := SearchPage{Items: []SearchHit{}}
+	words := strings.Fields(f.Query)
+	if len(words) == 0 {
+		return page, nil, ErrInvalid
+	}
+	if pos.ID == "" {
+		pos.Rank = -1
+	}
+	hits, err := r.Q.SearchCatalog(ctx, sqlc.SearchCatalogParams{
+		School: f.School, Campus: f.Campus, Department: f.Department, Kind: f.Kind, IncludeSchools: f.IncludeSchools, Query: strings.Join(words, " "),
+		Words: words, PageSize: f.Limit + 1, LastRank: pos.Rank, LastLabel: pos.Label, LastID: pos.ID, LastKind: pos.Kind,
+	})
+	if err != nil {
+		return page, nil, err
+	}
+	for i, hit := range hits {
+		if i == int(f.Limit) {
+			last := hits[i-1]
+			return page, &Position{ID: last.ID, Label: last.Name, Kind: last.Kind, Rank: last.Relevance}, nil
+		}
+		page.Items = append(page.Items, SearchHit{Kind: hit.Kind, School: hit.School, ID: hit.ID, Name: hit.Name, ShortCode: hit.ShortCode, Code: hit.Code})
+	}
+	return page, nil, nil
+}

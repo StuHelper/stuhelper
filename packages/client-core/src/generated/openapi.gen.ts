@@ -88,6 +88,171 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/schools": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listAdminSchools"];
+        put?: never;
+        post: operations["createSchool"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/schools/{school}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["updateSchool"];
+        trace?: never;
+    };
+    "/api/v1/admin/schools/{school}/campuses": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["createCampus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/schools/{school}/campuses/{campus}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["updateCampus"];
+        trace?: never;
+    };
+    "/api/v1/admin/schools/{school}/courses": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listAdminCourses"];
+        put?: never;
+        post: operations["createCourse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/schools/{school}/courses/{id}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["updateCourse"];
+        trace?: never;
+    };
+    "/api/v1/admin/schools/{school}/courses/{id}/merge": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["mergeCourse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/schools/{school}/departments": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["createDepartment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/schools/{school}/departments/{id}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["updateDepartment"];
+        trace?: never;
+    };
+    "/api/v1/admin/schools/{school}/structure": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["getAdminSchoolStructure"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/schools/{school}/taxonomies": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["createTaxonomy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/schools/{school}/taxonomies/{kind}/{id}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["updateTaxonomy"];
+        trace?: never;
+    };
+    "/api/v1/admin/schools/{school}/teachers": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listAdminTeachers"];
+        put?: never;
+        post: operations["createTeacher"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/schools/{school}/teachers/{id}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["updateTeacher"];
+        trace?: never;
+    };
+    "/api/v1/admin/schools/{school}/teachers/{id}/merge": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["mergeTeacher"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/users/{username}/pii": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get?: never;
@@ -165,6 +330,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/catalog/courses/{short_code}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["getCourseByShortCode"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalog/teachers/{short_code}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["getTeacherByShortCode"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/profile/closure": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get?: never;
@@ -185,6 +372,94 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["updateProfile"];
+        trace?: never;
+    };
+    "/api/v1/schools": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listSchools"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schools/{school}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["getSchool"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schools/{school}/courses": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listSchoolCourses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schools/{school}/courses/{short_code}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["getSchoolCourse"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schools/{school}/search": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["searchSchoolCatalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schools/{school}/teachers": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listSchoolTeachers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schools/{school}/teachers/{short_code}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["getSchoolTeacher"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/search": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["searchCatalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/system/capabilities": {
@@ -239,13 +514,34 @@ export interface components {
         AuditEntry: { action: string; actor_id: string; after_value: unknown; before_value: unknown; campus: string; created_at: string; group_id: string; id: string; module: string; reason: string; school: string; target_id: string; target_type: string; };
         BindingInputBody: { campus: string; group_id: string; module: string; reason?: string; role_id: string; school: string; username: string; };
         BindingView: { campus: string; can_revoke: boolean; display_name: string; group_id: string; id: string; module: string; role_code: string; role_id: string; school: string; user_id: string; username: string; };
+        Campus: { created_at: string; id: string; name: string; revision: number; short_name: string; slug: string; status: string; updated_at: string; };
         Capabilities: { enabled: string[] | null; version: string; };
         Change: { expected_revision: number; reason?: string; school?: string; value: unknown; };
         Closure: { closure_effective_at: string; };
+        Course: { aliases: string[]; campus_id: string | null; canonical_id: string | null; category_id: string | null; course_code: string; created_at: string; credits: number | null; department_id: string | null; description: string; english_name: string; former_codes: string[]; former_names: string[]; hours: number | null; id: string; name: string; nature_id: string | null; revision: number; short_code: string; status: string; updated_at: string; };
+        CourseDetail: { course: components["schemas"]["Course"]; redirected_from?: string; school: components["schemas"]["School"]; teachers: components["schemas"]["Teacher"][]; };
+        CourseFacets: { campuses: components["schemas"]["Facet"][]; categories: components["schemas"]["Facet"][]; departments: components["schemas"]["Facet"][]; natures: components["schemas"]["Facet"][]; };
+        CourseItem: { aliases: string[]; campus_id: string | null; canonical_id: string | null; category_id: string | null; course_code: string; created_at: string; credits: number | null; department_id: string | null; description: string; english_name: string; former_codes: string[]; former_names: string[]; hours: number | null; id: string; name: string; nature_id: string | null; revision: number; short_code: string; status: string; teacher_ids: string[]; updated_at: string; };
+        CoursesPage: { facets: components["schemas"]["CourseFacets"]; items: components["schemas"]["CourseItem"][]; next_cursor: string; total: number; };
+        CreateCampusInputBody: { name: string; reason?: string; short_name?: string; slug: string; status: "active" | "inactive"; };
+        CreateCourse: { aliases?: string[]; campus_id?: string | null; category_id?: string | null; course_code?: string; credits?: number | null; department_id?: string | null; description?: string; english_name?: string; former_codes?: string[]; former_names?: string[]; hours?: number | null; name: string; nature_id?: string | null; reason?: string; status: "active" | "inactive"; teacher_ids?: string[]; };
+        CreateDepartment: { code?: string; name: string; reason?: string; status: "active" | "inactive"; };
+        CreateSchoolInputBody: { code?: string; description?: string; english_name?: string; name: string; reason?: string; short_name?: string; slug: string; status: "active" | "inactive"; };
+        CreateTaxonomy: { kind: "category" | "nature"; name: string; reason?: string; sort_order?: number; status: "active" | "inactive"; };
+        CreateTeacher: { aliases?: string[]; avatar_url?: string; bio?: string; campus_id?: string | null; department_id?: string | null; homepage_url?: string; name: string; reason?: string; status: "active" | "inactive"; title?: string; };
         CredentialsBody: { password: string; username: string; };
+        Department: { code: string; created_at: string; id: string; name: string; revision: number; status: string; updated_at: string; };
+        Facet: { count: number; id: string; name: string; slug?: string; };
         Grant: { campus: string; group_id: string; module: string; permission: string; school: string; };
         IdentitySummaryRow: { display_name: string; id: string; issuers: string[] | null; status: string; username: string; };
+        MergeInputBody: { reason?: string; source_revision: number; target_id: string; target_revision: number; };
         Page: { cursor: string; items: components["schemas"]["AuditEntry"][] | null; };
+        PatchCampusInputBody: { name?: string; reason?: string; revision: number; short_name?: string; status?: "active" | "inactive"; };
+        PatchCourse: { aliases?: string[]; campus_id?: string | null; category_id?: string | null; course_code?: string; credits?: number | null; department_id?: string | null; description?: string; english_name?: string; former_codes?: string[]; former_names?: string[]; hours?: number | null; name?: string; nature_id?: string | null; reason?: string; revision: number; status?: "active" | "inactive"; teacher_ids?: string[]; };
+        PatchDepartment: { code?: string; name?: string; reason?: string; revision: number; status?: "active" | "inactive"; };
+        PatchSchoolInputBody: { code?: string; description?: string; english_name?: string; name?: string; reason?: string; revision: number; short_name?: string; status?: "active" | "inactive"; };
+        PatchTaxonomyInputBody: { name?: string; reason?: string; sort_order?: number; status?: "active" | "inactive"; };
+        PatchTeacher: { aliases?: string[]; avatar_url?: string; bio?: string; campus_id?: string | null; department_id?: string | null; homepage_url?: string; name?: string; reason?: string; revision: number; status?: "active" | "inactive"; title?: string; };
         Policy: { choices?: string[] | null; configured: unknown; default: unknown; description: string; effective: unknown; key: string; kind: string; max?: number; min?: number; revision: number; school: boolean; title: string; };
         Principal: { closure_effective_at: string | null; consent_required: boolean; display_name: string; grants: components["schemas"]["Grant"][]; id: string; is_super_admin: boolean; permissions: string[]; username: string; };
         Privacy: { show_avatar: boolean; show_bio: boolean; show_school: boolean; };
@@ -258,6 +554,17 @@ export interface components {
         Revision: { revision: number; };
         RoleChange: { code: string; permissions: string[]; reason?: string; };
         RolesRow: { code: string; id: string; is_system: boolean; permissions: string[] | null; };
+        School: { code: string; created_at: string; description: string; english_name: string; id: string; name: string; revision: number; short_name: string; slug: string; status: string; updated_at: string; };
+        SchoolSummary: { campuses: components["schemas"]["Campus"][]; code: string; created_at: string; description: string; english_name: string; id: string; name: string; revision: number; short_name: string; slug: string; status: string; updated_at: string; };
+        SearchHit: { code?: string; id: string; kind: "school" | "course" | "teacher"; name: string; school: string; short_code?: string; };
+        SearchPage: { items: components["schemas"]["SearchHit"][]; next_cursor: string; };
+        Structure: { campuses: components["schemas"]["Campus"][]; categories: components["schemas"]["Taxonomy"][]; code: string; created_at: string; departments: components["schemas"]["Department"][]; description: string; english_name: string; id: string; name: string; natures: components["schemas"]["Taxonomy"][]; revision: number; short_name: string; slug: string; status: string; updated_at: string; };
+        Taxonomy: { created_at: string; id: string; name: string; sort_order: number; status: string; updated_at: string; };
+        Teacher: { aliases: string[]; avatar_url: string; bio: string; campus_id: string | null; canonical_id: string | null; created_at: string; department_id: string | null; homepage_url: string; id: string; name: string; revision: number; short_code: string; status: string; title: string; updated_at: string; };
+        TeacherDetail: { courses: components["schemas"]["Course"][]; redirected_from?: string; school: components["schemas"]["School"]; teacher: components["schemas"]["Teacher"]; };
+        TeacherFacets: { campuses: components["schemas"]["Facet"][]; departments: components["schemas"]["Facet"][]; };
+        TeacherItem: { aliases: string[]; avatar_url: string; bio: string; campus_id: string | null; canonical_id: string | null; course_count: number; created_at: string; department_id: string | null; homepage_url: string; id: string; name: string; revision: number; short_code: string; status: string; title: string; updated_at: string; };
+        TeachersPage: { facets: components["schemas"]["TeacherFacets"]; items: components["schemas"]["TeacherItem"][]; next_cursor: string; total: number; };
         Terms: { accepted: boolean; document_key: string; version: string; };
     };
     responses: never;
@@ -474,6 +781,371 @@ export interface operations {
             };
         };
     };
+    listAdminSchools: {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["School"][] | null; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    createSchool: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["CreateSchoolInputBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["School"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    updateSchool: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["PatchSchoolInputBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["School"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    createCampus: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["CreateCampusInputBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["Campus"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    updateCampus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { school: string; campus: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["PatchCampusInputBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["Campus"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listAdminCourses: {
+        parameters: {
+            query?: { campus?: string; department_id?: string; q?: string; limit?: number; cursor?: string; category_id?: string; nature_id?: string; teacher_code?: string; sort?: "name" | "code" | "recent"; };
+            header?: never;
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["CoursesPage"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    createCourse: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["CreateCourse"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["CourseItem"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    updateCourse: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { school: string; id: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["PatchCourse"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["CourseItem"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    mergeCourse: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { school: string; id: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["MergeInputBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["CourseItem"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    createDepartment: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["CreateDepartment"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["Department"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    updateDepartment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { school: string; id: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["PatchDepartment"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["Department"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    getAdminSchoolStructure: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["Structure"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    createTaxonomy: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["CreateTaxonomy"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["Taxonomy"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    updateTaxonomy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { school: string; kind: "category" | "nature"; id: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["PatchTaxonomyInputBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["Taxonomy"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listAdminTeachers: {
+        parameters: {
+            query?: { campus?: string; department_id?: string; q?: string; limit?: number; cursor?: string; sort?: "name" | "recent"; };
+            header?: never;
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["TeachersPage"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    createTeacher: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["CreateTeacher"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["Teacher"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    updateTeacher: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { school: string; id: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["PatchTeacher"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["Teacher"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    mergeTeacher: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { school: string; id: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["MergeInputBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["Teacher"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
     readPII: {
         parameters: {
             query?: never;
@@ -607,6 +1279,44 @@ export interface operations {
             };
         };
     };
+    getCourseByShortCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { short_code: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["CourseDetail"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    getTeacherByShortCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { short_code: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["TeacherDetail"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
     requestClosure: {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         requestBody?: never;
@@ -658,6 +1368,153 @@ export interface operations {
             200: {
                 headers: { [name: string]: unknown; };
                 content: { "application/json": components["schemas"]["Profile"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listSchools: {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["SchoolSummary"][] | null; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    getSchool: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["Structure"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listSchoolCourses: {
+        parameters: {
+            query?: { campus?: string; department_id?: string; q?: string; limit?: number; cursor?: string; category_id?: string; nature_id?: string; teacher_code?: string; sort?: "name" | "code" | "recent"; };
+            header?: never;
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["CoursesPage"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    getSchoolCourse: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { school: string; short_code: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["CourseDetail"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    searchSchoolCatalog: {
+        parameters: {
+            query: { q: string; campus?: string; cursor?: string; limit?: number; department_id?: string; kind?: "all" | "course" | "teacher"; };
+            header?: never;
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["SearchPage"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listSchoolTeachers: {
+        parameters: {
+            query?: { campus?: string; department_id?: string; q?: string; limit?: number; cursor?: string; sort?: "name" | "recent"; };
+            header?: never;
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["TeachersPage"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    getSchoolTeacher: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { school: string; short_code: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["TeacherDetail"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    searchCatalog: {
+        parameters: {
+            query: { q: string; campus?: string; cursor?: string; limit?: number; school?: string; kind?: "all" | "school" | "course" | "teacher"; };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["SearchPage"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };

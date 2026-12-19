@@ -8,6 +8,112 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type CoreCampuse struct {
+	ID        pgtype.UUID        `json:"id"`
+	SchoolID  pgtype.UUID        `json:"school_id"`
+	Slug      string             `json:"slug"`
+	Name      string             `json:"name"`
+	ShortName string             `json:"short_name"`
+	Status    string             `json:"status"`
+	Revision  int64              `json:"revision"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CoreCourse struct {
+	ID           pgtype.UUID        `json:"id"`
+	ShortCode    string             `json:"short_code"`
+	SchoolID     pgtype.UUID        `json:"school_id"`
+	CampusID     pgtype.UUID        `json:"campus_id"`
+	DepartmentID pgtype.UUID        `json:"department_id"`
+	CategoryID   pgtype.UUID        `json:"category_id"`
+	NatureID     pgtype.UUID        `json:"nature_id"`
+	CourseCode   string             `json:"course_code"`
+	Name         string             `json:"name"`
+	EnglishName  string             `json:"english_name"`
+	Credits      pgtype.Numeric     `json:"credits"`
+	Hours        pgtype.Numeric     `json:"hours"`
+	Description  string             `json:"description"`
+	Aliases      []string           `json:"aliases"`
+	FormerCodes  []string           `json:"former_codes"`
+	FormerNames  []string           `json:"former_names"`
+	Status       string             `json:"status"`
+	CanonicalID  pgtype.UUID        `json:"canonical_id"`
+	Revision     int64              `json:"revision"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CoreCourseCategory struct {
+	ID        pgtype.UUID        `json:"id"`
+	SchoolID  pgtype.UUID        `json:"school_id"`
+	Name      string             `json:"name"`
+	SortOrder int32              `json:"sort_order"`
+	Status    string             `json:"status"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CoreCourseNature struct {
+	ID        pgtype.UUID        `json:"id"`
+	SchoolID  pgtype.UUID        `json:"school_id"`
+	Name      string             `json:"name"`
+	SortOrder int32              `json:"sort_order"`
+	Status    string             `json:"status"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CoreCourseTeacher struct {
+	CourseID  pgtype.UUID        `json:"course_id"`
+	TeacherID pgtype.UUID        `json:"teacher_id"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type CoreDepartment struct {
+	ID        pgtype.UUID        `json:"id"`
+	SchoolID  pgtype.UUID        `json:"school_id"`
+	Code      string             `json:"code"`
+	Name      string             `json:"name"`
+	Status    string             `json:"status"`
+	Revision  int64              `json:"revision"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CoreSchool struct {
+	ID          pgtype.UUID        `json:"id"`
+	Slug        string             `json:"slug"`
+	Code        string             `json:"code"`
+	Name        string             `json:"name"`
+	ShortName   string             `json:"short_name"`
+	EnglishName string             `json:"english_name"`
+	Description string             `json:"description"`
+	Status      string             `json:"status"`
+	Revision    int64              `json:"revision"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CoreTeacher struct {
+	ID           pgtype.UUID        `json:"id"`
+	ShortCode    string             `json:"short_code"`
+	SchoolID     pgtype.UUID        `json:"school_id"`
+	CampusID     pgtype.UUID        `json:"campus_id"`
+	DepartmentID pgtype.UUID        `json:"department_id"`
+	Name         string             `json:"name"`
+	Title        string             `json:"title"`
+	Bio          string             `json:"bio"`
+	AvatarUrl    string             `json:"avatar_url"`
+	HomepageUrl  string             `json:"homepage_url"`
+	Aliases      []string           `json:"aliases"`
+	Status       string             `json:"status"`
+	CanonicalID  pgtype.UUID        `json:"canonical_id"`
+	Revision     int64              `json:"revision"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
 type IdentityLegalConsent struct {
 	ID          pgtype.UUID        `json:"id"`
 	UserID      pgtype.UUID        `json:"user_id"`

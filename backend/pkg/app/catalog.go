@@ -1,0 +1,214 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"github.com/StuHelper/stuhelper/backend/internal/domains/catalog"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+const (
+	schoolsPath      = "/api/v1/schools"
+	schoolPath       = schoolsPath + "/{school}"
+	adminSchoolsPath = "/api/v1/admin/schools"
+	adminSchoolPath  = adminSchoolsPath + "/{school}"
+	catalogRead      = "catalog.read"
+	catalogManage    = "catalog.manage"
+)
+
+func catalogScope(school, campus string) Scope {
+	return Scope{School: dimension(school), Campus: dimension(campus), Module: "catalog", GroupID: "*"}
+}
+
+type SchoolPathInput struct {
+	School string `path:"school" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
+}
+
+func (in SchoolPathInput) AuthorizationScope() Scope { return catalogScope(in.School, "") }
+
+type ShortCodeInput struct {
+	Code string `path:"short_code" pattern:"^[1-9][0-9]{9}$"`
+}
+
+type schoolCodeInput struct {
+	SchoolPathInput
+	ShortCodeInput
+}
+
+type BrowseInput struct {
+	SchoolPathInput
+	Campus     string `query:"campus" pattern:"^[a-z0-9][a-z0-9-]{0,47}$"`
+	Department string `query:"department_id" format:"uuid"`
+	Query      string `query:"q" maxLength:"128"`
+	Limit      int32  `query:"limit" default:"30" minimum:"1" maximum:"100"`
+	Cursor     string `query:"cursor" maxLength:"4096"`
+}
+
+func (in BrowseInput) AuthorizationScope() Scope { return catalogScope(in.School, in.Campus) }
+
+type coursesInput struct {
+	BrowseInput
+	Category    string `query:"category_id" format:"uuid"`
+	Nature      string `query:"nature_id" format:"uuid"`
+	TeacherCode string `query:"teacher_code" pattern:"^[1-9][0-9]{9}$"`
+	Sort        string `query:"sort" enum:"name,code,recent" default:"name"`
+}
+
+type teachersInput struct {
+	BrowseInput
+	Sort string `query:"sort" enum:"name,recent" default:"name"`
+}
+
+type SearchInput struct {
+	Query  string `query:"q" required:"true" minLength:"1" maxLength:"128"`
+	Campus string `query:"campus" pattern:"^[a-z0-9][a-z0-9-]{0,47}$"`
+	Cursor string `query:"cursor" maxLength:"4096"`
+	Limit  int32  `query:"limit" default:"20" minimum:"1" maximum:"50"`
+}
+
+type schoolSearchInput struct {
+	SchoolPathInput
+	SearchInput
+	Department string `query:"department_id" format:"uuid"`
+	Kind       string `query:"kind" enum:"all,course,teacher" default:"all"`
+}
+
+type globalSearchInput struct {
+	SearchInput
+	School string `query:"school" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
+	Kind   string `query:"kind" enum:"all,school,course,teacher" default:"all"`
+}
+
+func catalogError(err error) error {
+	var pg *pgconn.PgError
+	switch {
+	case errors.Is(err, catalog.ErrInvalid), errors.As(err, &pg) && (pg.Code == "22P02" || pg.Code == "23514"):
+		return invalid()
+	case errors.Is(err, catalog.ErrConflict):
+		return conflict()
+	case errors.Is(err, catalog.ErrDenied):
+		return forbidden()
+	}
+	return resourceError(err)
+}
+
+func catalogOutput[T any](v T, err error) (*output[T], error) {
+	return &output[T]{v}, catalogError(err)
+}
+
+type paging struct {
+	operation, cursor string
+	filter            catalog.Filter
+}
+
+func (a *API) catalogCursor(ctx context.Context, p paging) (Codec[catalog.Position], catalog.Position, error) {
+	signature, err := json.Marshal(p.filter)
+	codec := Codec[catalog.Position]{Key: []byte(a.cfg.CursorKey), Scope: "catalog:" + p.operation + "\x00" + Current(ctx).ID + "\x00" + string(signature), MaxBytes: 3072}
+	if err != nil || p.cursor == "" {
+		return codec, catalog.Position{}, err
+	}
+	pos, err := codec.Decode(p.cursor)
+	return codec, pos, err
+}
+
+func (a *API) browseRoutes(r catalog.Reader, policy RoutePolicy, path string) {
+	admin := policy.Auth == Admin
+	courseID, teacherID := "listSchoolCourses", "listSchoolTeachers"
+	if admin {
+		courseID, teacherID = "listAdminCourses", "listAdminTeachers"
+	}
+	Register(a, op("GET", path+"/courses", courseID), policy, func(ctx context.Context, in *coursesInput) (*output[catalog.CoursesPage], error) {
+		f := catalog.Filter{
+			Admin: admin, School: in.School, Campus: in.Campus, Department: in.Department,
+			Category: in.Category, Nature: in.Nature, TeacherCode: in.TeacherCode,
+			Query: in.Query, Limit: in.Limit, Sort: in.Sort,
+		}
+		codec, pos, err := a.catalogCursor(ctx, paging{courseID, in.Cursor, f})
+		if err != nil {
+			return nil, err
+		}
+		page, next, err := r.Courses(ctx, f, pos)
+		if next != nil {
+			page.NextCursor, err = codec.Encode(*next)
+		}
+		return catalogOutput(page, err)
+	})
+	Register(a, op("GET", path+"/teachers", teacherID), policy, func(ctx context.Context, in *teachersInput) (*output[catalog.TeachersPage], error) {
+		f := catalog.Filter{Admin: admin, School: in.School, Campus: in.Campus, Department: in.Department, Query: in.Query, Limit: in.Limit, Sort: in.Sort}
+		codec, pos, err := a.catalogCursor(ctx, paging{teacherID, in.Cursor, f})
+		if err != nil {
+			return nil, err
+		}
+		page, next, err := r.Teachers(ctx, f, pos)
+		if next != nil {
+			page.NextCursor, err = codec.Encode(*next)
+		}
+		return catalogOutput(page, err)
+	})
+}
+
+func (a *API) catalogRoutes() {
+	r := catalog.Reader{Q: a.store.queries}
+	public := RoutePolicy{Auth: Public, Cache: CachePublicETag, Guard: None, Consent: Exempt}
+	member := RoutePolicy{Auth: Member, Cache: CachePrivateETag, Guard: Protected, Consent: Required}
+	Register(a, op("GET", schoolsPath, "listSchools"), public, func(ctx context.Context, _ *struct{}) (*output[[]catalog.SchoolSummary], error) {
+		return catalogOutput(r.Schools(ctx))
+	})
+	Register(a, op("GET", schoolPath, "getSchool"), public, func(ctx context.Context, in *SchoolPathInput) (*output[catalog.Structure], error) {
+		return catalogOutput(r.Structure(ctx, in.School, false))
+	})
+	a.browseRoutes(r, member, schoolPath)
+	Register(a, op("GET", schoolPath+"/courses/{short_code}", "getSchoolCourse"), member, func(ctx context.Context, in *schoolCodeInput) (*output[catalog.CourseDetail], error) {
+		return catalogOutput(r.Course(ctx, in.School, in.Code))
+	})
+	Register(a, op("GET", schoolPath+"/teachers/{short_code}", "getSchoolTeacher"), member, func(ctx context.Context, in *schoolCodeInput) (*output[catalog.TeacherDetail], error) {
+		return catalogOutput(r.Teacher(ctx, in.School, in.Code))
+	})
+	Register(a, op("GET", "/api/v1/catalog/courses/{short_code}", "getCourseByShortCode"), member, func(ctx context.Context, in *ShortCodeInput) (*output[catalog.CourseDetail], error) {
+		return catalogOutput(r.Course(ctx, "", in.Code))
+	})
+	Register(a, op("GET", "/api/v1/catalog/teachers/{short_code}", "getTeacherByShortCode"), member, func(ctx context.Context, in *ShortCodeInput) (*output[catalog.TeacherDetail], error) {
+		return catalogOutput(r.Teacher(ctx, "", in.Code))
+	})
+	search := func(ctx context.Context, p paging) (*output[catalog.SearchPage], error) {
+		codec, pos, err := a.catalogCursor(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		page, next, err := r.Search(ctx, p.filter, pos)
+		if next != nil {
+			page.NextCursor, err = codec.Encode(*next)
+		}
+		return catalogOutput(page, err)
+	}
+	Register(a, op("GET", schoolPath+"/search", "searchSchoolCatalog"), member, func(ctx context.Context, in *schoolSearchInput) (*output[catalog.SearchPage], error) {
+		return search(ctx, paging{"school", in.Cursor, catalog.Filter{School: in.School, Campus: in.Campus, Department: in.Department, Query: in.Query, Kind: in.Kind, Limit: in.Limit}})
+	})
+	Register(a, op("GET", "/api/v1/search", "searchCatalog"), member, func(ctx context.Context, in *globalSearchInput) (*output[catalog.SearchPage], error) {
+		return search(ctx, paging{"global", in.Cursor, catalog.Filter{IncludeSchools: true, School: in.School, Campus: in.Campus, Query: in.Query, Kind: in.Kind, Limit: in.Limit}})
+	})
+	read := adminPolicy(catalogRead, ScopeScoped)
+	a.browseRoutes(r, read, adminSchoolPath)
+	Register(a, op("GET", adminSchoolsPath, "listAdminSchools"), read, func(ctx context.Context, in *adminSchoolList) (*output[[]catalog.School], error) {
+		return catalogOutput(r.AdminSchools(ctx, in.slugs))
+	})
+	Register(a, op("GET", adminSchoolPath+"/structure", "getAdminSchoolStructure"), read, func(ctx context.Context, in *SchoolPathInput) (*output[catalog.Structure], error) {
+		return catalogOutput(r.Structure(ctx, in.School, true))
+	})
+	a.structureRoutes()
+	a.entryRoutes()
+}
+
+// A collection spanning several scopes must use the filtered grants in its query.
+type adminSchoolList struct{ slugs []string }
+
+func (in *adminSchoolList) restrict(grants []Grant, permission string) bool {
+	for _, g := range grants {
+		if g.Permission == permission && covers(g.Scope, catalogScope(g.School, g.Campus)) {
+			in.slugs = append(in.slugs, g.School)
+		}
+	}
+	return len(in.slugs) > 0
+}

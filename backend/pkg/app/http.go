@@ -56,6 +56,10 @@ func newAPI(c Config) *API {
 	return a
 }
 
+type scopedCollection interface {
+	restrict([]Grant, string) bool
+}
+
 func Register[I, O any](a *API, op huma.Operation, p RoutePolicy, fn func(context.Context, *I) (*O, error)) {
 	if p.Auth == Admin {
 		if op.Extensions == nil {
@@ -66,16 +70,23 @@ func Register[I, O any](a *API, op huma.Operation, p RoutePolicy, fn func(contex
 	}
 	var zero *I
 	_, hasScoped := any(zero).(ScopedInput)
-	a.adapter.pending = &routeEntry{policy: p, scopedInput: hasScoped}
+	_, collection := any(zero).(scopedCollection)
+	a.adapter.pending = &routeEntry{policy: p, scopedInput: hasScoped || collection}
 	defer func() { a.adapter.pending = nil }()
 	huma.Register(a.huma, op, func(ctx context.Context, input *I) (*O, error) {
 		if p.Scope == ScopeScoped {
-			scoped, ok := any(input).(ScopedInput)
-			if !ok {
+			s := currentSession(ctx)
+			switch scoped := any(input).(type) {
+			case ScopedInput:
+				if !s.allows(p.Permission, scoped.AuthorizationScope()) {
+					return nil, forbidden()
+				}
+			case scopedCollection:
+				if !scoped.restrict(s.Grants, p.Permission) {
+					return nil, forbidden()
+				}
+			default:
 				return nil, serverError(500, op.OperationID, errors.New("missing ScopedInput"))
-			}
-			if !currentSession(ctx).allows(p.Permission, scoped.AuthorizationScope()) {
-				return nil, forbidden()
 			}
 		}
 		out, err := fn(ctx, input)
@@ -323,7 +334,10 @@ func (a *API) dispatch(w http.ResponseWriter, r *http.Request, op *huma.Operatio
 	if b.status == 200 {
 		hash := sha256.New()
 		if p.Cache == CachePrivateETag {
-			school := r.Header.Get("X-School-ID")
+			school := chi.URLParam(r, "school")
+			if school == "" {
+				school = r.Header.Get("X-School-ID")
+			}
 			locale := r.Header.Get("Accept-Language")
 			_, _ = fmt.Fprintf(hash, "v1\x00%s\x00%s\x00%s\x00", s.ID, school, locale)
 			w.Header().Set("Cache-Control", "private, no-cache")

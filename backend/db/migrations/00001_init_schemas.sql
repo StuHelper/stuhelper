@@ -5,6 +5,163 @@ CREATE SCHEMA billing;
 CREATE SCHEMA guard;
 CREATE SCHEMA platform;
 
+-- +goose StatementBegin
+CREATE FUNCTION core.search_tokens(texts text[]) RETURNS text[]
+LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+    SELECT COALESCE(array_agg(DISTINCT substring(word FROM pos FOR len)), '{}'::text[])
+    FROM unnest(COALESCE(texts, '{}'::text[])) AS raw
+    CROSS JOIN LATERAL unnest(regexp_split_to_array(lower(trim(COALESCE(raw, ''))), '\s+')) AS word
+    CROSS JOIN generate_series(1, 2) AS len
+    CROSS JOIN LATERAL generate_series(1, length(word) - len + 1) AS pos
+    WHERE word <> ''
+$$;
+-- +goose StatementEnd
+
+CREATE TABLE core.schools (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    slug text UNIQUE NOT NULL CHECK (slug ~ '^[a-z0-9][a-z0-9-]{1,47}$'),
+    code text NOT NULL DEFAULT '',
+    name text NOT NULL CHECK (btrim(name) <> ''),
+    short_name text NOT NULL DEFAULT '',
+    english_name text NOT NULL DEFAULT '',
+    description text NOT NULL DEFAULT '',
+    status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','inactive')),
+    revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX schools_search ON core.schools USING gin (core.search_tokens(ARRAY[slug,code,name,short_name,english_name]));
+
+CREATE TABLE core.campuses (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    school_id uuid NOT NULL REFERENCES core.schools(id),
+    slug text NOT NULL CHECK (slug ~ '^[a-z0-9][a-z0-9-]{0,47}$'),
+    name text NOT NULL CHECK (btrim(name) <> ''),
+    short_name text NOT NULL DEFAULT '',
+    status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','inactive')),
+    revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (school_id,slug),
+    UNIQUE (school_id,id)
+);
+
+CREATE TABLE core.departments (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    school_id uuid NOT NULL REFERENCES core.schools(id),
+    code text NOT NULL DEFAULT '',
+    name text NOT NULL CHECK (btrim(name) <> ''),
+    status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','inactive')),
+    revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (school_id,name),
+    UNIQUE (school_id,id)
+);
+
+CREATE TABLE core.course_categories (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    school_id uuid NOT NULL REFERENCES core.schools(id),
+    name text NOT NULL CHECK (btrim(name) <> ''),
+    sort_order integer NOT NULL DEFAULT 0,
+    status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','inactive')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (school_id,name),
+    UNIQUE (school_id,id)
+);
+
+CREATE TABLE core.course_natures (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    school_id uuid NOT NULL REFERENCES core.schools(id),
+    name text NOT NULL CHECK (btrim(name) <> ''),
+    sort_order integer NOT NULL DEFAULT 0,
+    status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','inactive')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (school_id,name),
+    UNIQUE (school_id,id)
+);
+
+CREATE TABLE core.courses (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    short_code text UNIQUE NOT NULL CHECK (short_code ~ '^[1-9][0-9]{9}$'),
+    school_id uuid NOT NULL REFERENCES core.schools(id),
+    campus_id uuid,
+    department_id uuid,
+    category_id uuid,
+    nature_id uuid,
+    course_code text NOT NULL DEFAULT '',
+    name text NOT NULL CHECK (btrim(name) <> ''),
+    english_name text NOT NULL DEFAULT '',
+    credits numeric(4,1) CHECK (credits BETWEEN 0 AND 100),
+    hours numeric(5,1) CHECK (hours BETWEEN 0 AND 1000),
+    description text NOT NULL DEFAULT '',
+    aliases text[] NOT NULL DEFAULT '{}',
+    former_codes text[] NOT NULL DEFAULT '{}',
+    former_names text[] NOT NULL DEFAULT '{}',
+    status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','inactive','merged')),
+    canonical_id uuid,
+    revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (school_id,id),
+    FOREIGN KEY (school_id,campus_id) REFERENCES core.campuses(school_id,id),
+    FOREIGN KEY (school_id,department_id) REFERENCES core.departments(school_id,id),
+    FOREIGN KEY (school_id,category_id) REFERENCES core.course_categories(school_id,id),
+    FOREIGN KEY (school_id,nature_id) REFERENCES core.course_natures(school_id,id),
+    FOREIGN KEY (school_id,canonical_id) REFERENCES core.courses(school_id,id),
+    CHECK ((status = 'merged') = (canonical_id IS NOT NULL)),
+    CHECK (canonical_id IS NULL OR canonical_id <> id)
+);
+CREATE INDEX courses_browse ON core.courses (school_id,status,name,id);
+CREATE INDEX courses_department ON core.courses (school_id,department_id);
+CREATE INDEX courses_campus ON core.courses (school_id,campus_id);
+CREATE INDEX courses_canonical ON core.courses (canonical_id) WHERE canonical_id IS NOT NULL;
+CREATE INDEX courses_search ON core.courses USING gin (
+    core.search_tokens(ARRAY[short_code,course_code,name,english_name] || aliases || former_codes || former_names)
+);
+
+CREATE TABLE core.teachers (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    short_code text UNIQUE NOT NULL CHECK (short_code ~ '^[1-9][0-9]{9}$'),
+    school_id uuid NOT NULL REFERENCES core.schools(id),
+    campus_id uuid,
+    department_id uuid,
+    name text NOT NULL CHECK (btrim(name) <> ''),
+    title text NOT NULL DEFAULT '',
+    bio text NOT NULL DEFAULT '',
+    avatar_url text NOT NULL DEFAULT '',
+    homepage_url text NOT NULL DEFAULT '',
+    aliases text[] NOT NULL DEFAULT '{}',
+    status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','inactive','merged')),
+    canonical_id uuid,
+    revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (school_id,id),
+    FOREIGN KEY (school_id,campus_id) REFERENCES core.campuses(school_id,id),
+    FOREIGN KEY (school_id,department_id) REFERENCES core.departments(school_id,id),
+    FOREIGN KEY (school_id,canonical_id) REFERENCES core.teachers(school_id,id),
+    CHECK ((status = 'merged') = (canonical_id IS NOT NULL)),
+    CHECK (canonical_id IS NULL OR canonical_id <> id)
+);
+CREATE INDEX teachers_browse ON core.teachers (school_id,status,name,id);
+CREATE INDEX teachers_department ON core.teachers (school_id,department_id);
+CREATE INDEX teachers_campus ON core.teachers (school_id,campus_id);
+CREATE INDEX teachers_canonical ON core.teachers (canonical_id) WHERE canonical_id IS NOT NULL;
+CREATE INDEX teachers_search ON core.teachers USING gin (
+    core.search_tokens(ARRAY[short_code,name,title] || aliases)
+);
+
+CREATE TABLE core.course_teachers (
+    course_id uuid NOT NULL REFERENCES core.courses(id) ON DELETE CASCADE,
+    teacher_id uuid NOT NULL REFERENCES core.teachers(id) ON DELETE CASCADE,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (course_id,teacher_id)
+);
+CREATE INDEX course_teachers_teacher ON core.course_teachers (teacher_id,course_id);
+
 CREATE TABLE identity.users (
     id uuid PRIMARY KEY DEFAULT uuidv7(),
     username text UNIQUE NOT NULL,

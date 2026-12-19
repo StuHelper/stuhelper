@@ -6,6 +6,8 @@
   "capability.auth": "账号与会话",
   "capability.policies": "业务策略",
   "capability.audit": "审计记录",
+  "capability.catalog": "学校与课程目录",
+  "capability.search": "目录搜索",
   "capability.auth.local": "本地密码登录",
   "capability.auth.oidc": "统一身份登录",
   "common.theme": "切换深浅色",

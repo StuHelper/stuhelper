@@ -6,6 +6,8 @@
   "capability.auth": "アカウントとセッション",
   "capability.policies": "運用ポリシー",
   "capability.audit": "監査ログ",
+  "capability.catalog": "学校・科目一覧",
+  "capability.search": "カタログ検索",
   "capability.auth.local": "ローカルパスワードでログイン",
   "capability.auth.oidc": "シングルサインオン",
   "common.theme": "テーマを切り替える",

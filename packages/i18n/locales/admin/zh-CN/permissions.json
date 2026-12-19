@@ -1,4 +1,7 @@
 {
+  "permission.catalog.schools.manage": "管理学校",
+  "permission.catalog.read": "查看课程与教师目录",
+  "permission.catalog.manage": "管理课程与教师目录",
   "permission.platform.roles.read": "查看角色",
   "permission.platform.roles.manage": "管理角色",
   "permission.platform.bindings.read": "查看角色绑定",

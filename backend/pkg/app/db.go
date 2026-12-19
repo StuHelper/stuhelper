@@ -11,6 +11,7 @@ import (
 	"github.com/StuHelper/stuhelper/backend/db"
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/auth"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/catalog"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
@@ -189,7 +190,10 @@ func (b *Builder) Migrate(ctx context.Context, c Config) error {
 		return err
 	}
 	if c.DevSeed {
-		return (auth.Service{Q: q}).Seed(ctx)
+		if err = (auth.Service{Q: q}).Seed(ctx); err != nil {
+			return err
+		}
+		return catalog.Seed(ctx, p)
 	}
 	return nil
 }

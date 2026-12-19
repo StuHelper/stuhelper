@@ -6,6 +6,8 @@
   "capability.auth": "Аккаунты и сеансы",
   "capability.policies": "Правила сервиса",
   "capability.audit": "Журнал аудита",
+  "capability.catalog": "Каталог учебных заведений и курсов",
+  "capability.search": "Поиск по каталогу",
   "capability.auth.local": "Вход по локальному паролю",
   "capability.auth.oidc": "Единый вход",
   "common.theme": "Сменить тему",

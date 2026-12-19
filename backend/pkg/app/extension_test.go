@@ -27,7 +27,7 @@ type record struct{}
 
 func (record) Kind() string { return "catalog_record" }
 
-func (*sample) Capability() string { return "catalog" }
+func (*sample) Capability() string { return "sample" }
 
 func (e *sample) Register(a *app.API) { e.api = a }
 

@@ -614,3 +614,36 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
   expect((await signedOut).status()).toBe(204)
   await expect(field(page, 'password')).toBeVisible()
 })
+
+test('Catalog • school filters, short links, search and private 304', async ({ page }) => {
+  const api = web + '/api/v1'
+  const east = api + '/schools/east'
+  const url = east + '/courses?campus=main&q=' + encodeURIComponent('高数')
+  expect((await page.request.get(url)).status()).toBe(401)
+  await page.goto(web)
+  await page.getByTestId('sign-in').click()
+  await login(page, 'member')
+  const csrf = (await page.context().cookies()).find((c) => c.name === 'stuhelper_csrf')
+  const terms = await (await page.request.get(api + '/auth/consents')).json()
+  const consent = await page.request.post(api + '/auth/consents', {
+    headers: { Origin: web, 'X-CSRF-Token': csrf.value },
+    data: { version: terms.version },
+  })
+  expect(consent.status()).toBe(200)
+  const response = await page.request.get(url)
+  expect(response.status()).toBe(200)
+  expect(response.headers()['cache-control']).toBe('private, no-cache')
+  const { items, total } = await response.json()
+  expect(total).toBe(1)
+  expect(items[0].short_code).toMatch(/^[1-9][0-9]{9}$/)
+  const headers = { 'If-None-Match': response.headers().etag }
+  expect((await page.request.get(url, { headers })).status()).toBe(304)
+  const link = api + '/catalog/courses/' + items[0].short_code
+  const detail = await (await page.request.get(link)).json()
+  expect(detail.school.slug).toBe('east')
+  expect(detail.course.id).toBe(items[0].id)
+  const search = await page.request.get(east + '/search?q=' + detail.teachers[0].short_code)
+  expect((await search.json()).items).toMatchObject([{ kind: 'teacher', id: detail.teachers[0].id }])
+  const wrong = api + '/schools/west/courses/' + items[0].short_code
+  expect((await page.request.get(wrong)).status()).toBe(404)
+})

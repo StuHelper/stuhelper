@@ -6,6 +6,8 @@
   "capability.auth": "Cuentas y sesiones",
   "capability.policies": "Políticas operativas",
   "capability.audit": "Registro de auditoría",
+  "capability.catalog": "Catálogo de centros y cursos",
+  "capability.search": "Búsqueda en el catálogo",
   "capability.auth.local": "Inicio de sesión con contraseña local",
   "capability.auth.oidc": "Inicio de sesión único",
   "common.theme": "Cambiar tema",

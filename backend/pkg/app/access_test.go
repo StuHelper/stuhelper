@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -26,14 +27,15 @@ func TestDelegation(t *testing.T) {
 	root, operator := client{t: t, api: api}, client{t: t, api: api}
 	super := root.login("admin")
 	user := operator.login("member")
-	if !super.IsSuperAdmin || len(super.Permissions) != 8 || len(super.Grants) != 8 {
+	permissions := api.permissions()
+	if !super.IsSuperAdmin || !slices.Equal(super.Permissions, permissions) || len(super.Grants) != len(permissions) {
 		t.Fatal(super)
 	}
 	if len(user.Grants) != 0 {
 		t.Fatal(user.Grants)
 	}
 	roles := decode[[]sqlc.RolesRow](t, root.do("GET", "admin/roles", "", 200))
-	if len(roles) != 1 || !roles[0].IsSystem || len(roles[0].Permissions) != 8 {
+	if len(roles) != 1 || !roles[0].IsSystem || !slices.Equal(roles[0].Permissions, permissions) {
 		t.Fatal(roles)
 	}
 	// Stale permissions on super_admin are pruned on re-sync.
@@ -43,7 +45,7 @@ func TestDelegation(t *testing.T) {
 	if err := sqlc.New(owner).SeedPermissions(t.Context(), roles[0].Permissions); err != nil {
 		t.Fatal(err)
 	}
-	if refreshed := decode[[]sqlc.RolesRow](t, root.do("GET", "admin/roles", "", 200)); len(refreshed[0].Permissions) != 8 {
+	if refreshed := decode[[]sqlc.RolesRow](t, root.do("GET", "admin/roles", "", 200)); !slices.Equal(refreshed[0].Permissions, permissions) {
 		t.Fatal(refreshed)
 	}
 	// Deleting the last super_admin binding must fail with 409 conflict to prevent lockout.

@@ -6,6 +6,8 @@
   "capability.auth": "الحسابات والجلسات",
   "capability.policies": "سياسات التشغيل",
   "capability.audit": "سجل التدقيق",
+  "capability.catalog": "دليل المؤسسات التعليمية والمقررات",
+  "capability.search": "البحث في الدليل",
   "capability.auth.local": "تسجيل الدخول بكلمة مرور محلية",
   "capability.auth.oidc": "تسجيل الدخول الموحّد",
   "common.theme": "تبديل المظهر",

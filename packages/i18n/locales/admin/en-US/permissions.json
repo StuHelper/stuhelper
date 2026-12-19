@@ -1,4 +1,7 @@
 {
+  "permission.catalog.schools.manage": "Manage schools",
+  "permission.catalog.read": "View course and teacher catalogs",
+  "permission.catalog.manage": "Manage course and teacher catalogs",
   "permission.platform.roles.read": "View roles",
   "permission.platform.roles.manage": "Manage roles",
   "permission.platform.bindings.read": "View role bindings",

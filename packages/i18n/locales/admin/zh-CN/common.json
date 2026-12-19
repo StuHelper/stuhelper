@@ -6,6 +6,8 @@
   "capability.auth": "账号与会话",
   "capability.policies": "业务策略",
   "capability.audit": "审计记录",
+  "capability.catalog": "学校与课程目录",
+  "capability.search": "目录搜索",
   "auth.username": "用户名",
   "auth.password": "密码",
   "auth.login": "登录",
