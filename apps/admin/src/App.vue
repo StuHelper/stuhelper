@@ -8,7 +8,7 @@ import { useSession, useNavigation, LanguagePicker, AccountForm } from '@stuhelp
 import logo from '../../../assets/logo/mark.svg'
 const { t, locale } = useI18n()
 const { principal, login, logout, logoutUnconfirmed, loading } = useSession()
-const { menus, current, data } = useNavigation()
+const { menus, current, data, localAuth, oidc } = useNavigation()
 watchEffect(() => {
   document.title = 'StuHelper · ' + t(current.value?.title ?? 'common.admin')
 })
@@ -42,7 +42,9 @@ watchEffect(() => {
           {{ t('auth.retryLogout') }}
         </Button>
       </div>
+      <a v-if="oidc" href="/api/v1/auth/oidc/login">{{ t('capability.auth.oidc') }}</a>
       <AccountForm
+        v-if="localAuth"
         :busy="login.isPending.value"
         :error="login.error.value"
         @login="login.mutate($event)"

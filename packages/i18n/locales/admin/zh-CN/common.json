@@ -12,5 +12,7 @@
   "auth.logout": "退出登录",
   "auth.logoutUnconfirmed": "本机已退出并清理数据，服务器会话尚未确认注销。",
   "auth.retryLogout": "重试退出",
-  "common.admin": "管理后台"
+  "common.admin": "管理后台",
+  "capability.auth.local": "本地密码登录",
+  "capability.auth.oidc": "统一身份登录"
 }

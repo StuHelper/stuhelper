@@ -5,5 +5,7 @@
   "common.welcome": "Te damos la bienvenida, {name}",
   "capability.auth": "Cuentas y sesiones",
   "capability.policies": "Políticas operativas",
-  "capability.audit": "Registro de auditoría"
+  "capability.audit": "Registro de auditoría",
+  "capability.auth.local": "Inicio de sesión con contraseña local",
+  "capability.auth.oidc": "Inicio de sesión único"
 }

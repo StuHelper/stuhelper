@@ -9,6 +9,13 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type Scope struct {
+	School  string `json:"school,omitempty" default:"*" minLength:"1" maxLength:"100"`
+	Campus  string `json:"campus,omitempty" default:"*" minLength:"1" maxLength:"100"`
+	Module  string `json:"module,omitempty" default:"*" minLength:"1" maxLength:"100"`
+	GroupID string `json:"group_id,omitempty" default:"*" minLength:"1" maxLength:"100"`
+}
+
 type Position struct {
 	Time time.Time
 	ID   string
@@ -32,19 +39,16 @@ type Page struct {
 
 type Service struct{ Q *sqlc.Queries }
 
-func (s Service) Audit(ctx context.Context, pos *Position) (Page, *Position, error) {
+func (s Service) Audit(ctx context.Context, pos *Position, scope Scope) (Page, *Position, error) {
 	const size = 20
-	var rows []sqlc.PlatformAuditLog
-	var err error
-	if pos == nil {
-		rows, err = s.Q.AuditFirst(ctx, size+1)
-	} else {
-		args := sqlc.AuditAfterParams{Limit: size + 1, Until: pgtype.Timestamptz{Time: pos.Time, Valid: true}}
-		if err = args.LastID.Scan(pos.ID); err != nil {
+	args := sqlc.AuditParams{Limit: size + 1, School: scope.School, Campus: scope.Campus, Module: scope.Module, GroupID: scope.GroupID}
+	if pos != nil {
+		args.Until = pgtype.Timestamptz{Time: pos.Time, Valid: true}
+		if err := args.LastID.Scan(pos.ID); err != nil {
 			return Page{}, nil, err
 		}
-		rows, err = s.Q.AuditAfter(ctx, args)
 	}
+	rows, err := s.Q.Audit(ctx, args)
 	if err != nil {
 		return Page{}, nil, err
 	}

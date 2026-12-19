@@ -12,5 +12,7 @@
   "auth.logout": "Sign out",
   "auth.logoutUnconfirmed": "Signed out and cleared local data, but server sign-out is not yet confirmed.",
   "auth.retryLogout": "Retry sign out",
-  "common.admin": "Administration"
+  "common.admin": "Administration",
+  "capability.auth.local": "Local password sign-in",
+  "capability.auth.oidc": "Single sign-on"
 }

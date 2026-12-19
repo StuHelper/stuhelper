@@ -7,6 +7,7 @@ import {
   createShell,
   createStuHelperRouter,
   matchedRoute,
+  routeAllowed,
   errorKey,
   useSession,
   useRuntime,
@@ -21,13 +22,16 @@ describe('shared authentication', () => {
     let change!: ReturnType<typeof useScopedMutation<void>>
     let role = ''
     let checks = 0
-    const user = { id: '1', name: 'Demo', role: 'admin' }
+    const user = { id: '1', display_name: 'Demo', permissions: [] }
     vi.stubGlobal('fetch', async (r: Request) => {
       const path = new URL(r.url).pathname
       if (path.endsWith('/session')) {
         checks++
         return role
-          ? Response.json({ ...user, role }, { headers: { 'Cache-Control': 'no-store' } })
+          ? Response.json(
+              { ...user, username: 'demo', is_super_admin: role === 'admin' },
+              { headers: { 'Cache-Control': 'no-store' } },
+            )
           : Response.json({ code: 'unauthorized' }, { status: 401 })
       }
       if (path.endsWith('/login')) {
@@ -51,7 +55,10 @@ describe('shared authentication', () => {
         change = useScopedMutation(async (http) => {
           await http.api().GET('/api/v1/admin/policies')
         })
-        return () => h('span', session.principal.value?.role ?? '-')
+        return () => {
+          const user = session.principal.value
+          return h('span', user ? (user.is_super_admin ? 'admin' : 'member') : '-')
+        }
       },
     })
     const host = document.createElement('div')
@@ -113,7 +120,7 @@ describe('shared authentication', () => {
       const path = new URL(r.url).pathname
       if (path.endsWith('/session')) {
         return Response.json(
-          { id: '1', name: 'Admin', role: 'admin' },
+          { id: '1', username: 'admin', is_super_admin: true, permissions: [] },
           { headers: { 'Cache-Control': 'no-store' } },
         )
       }
@@ -154,7 +161,12 @@ describe('shared authentication', () => {
       })
       vi.stubGlobal('fetch', async (r: Request) => {
         if (new URL(r.url).pathname.endsWith('/session')) {
-          return Response.json({ id: '1', name: 'Member', role: 'member' })
+          return Response.json({
+            id: '1',
+            username: 'member',
+            is_super_admin: false,
+            permissions: [],
+          })
         }
         queueMicrotask(secondHeaders)
         return new Response(
@@ -164,7 +176,10 @@ describe('shared authentication', () => {
           { status: 403 },
         )
       })
-      void runtime.http.api().GET('/api/v1/admin/policies').catch(() => {})
+      void runtime.http
+        .api()
+        .GET('/api/v1/admin/policies')
+        .catch(() => {})
       await waitSecond
       app.unmount()
       expect(runtime.client.getQueryData(['sensitive'])).toBeUndefined()
@@ -235,7 +250,10 @@ describe('shared authentication', () => {
       if (path.endsWith('/session')) {
         sessionChecks++
         return loggedIn
-          ? Response.json({ id: '1', name: 'Admin', role: 'admin' }, { headers: { 'Cache-Control': 'no-store' } })
+          ? Response.json(
+              { id: '1', username: 'admin', is_super_admin: true, permissions: [] },
+              { headers: { 'Cache-Control': 'no-store' } },
+            )
           : Response.json({ code: 'unauthorized' }, { status: 401 })
       }
       if (path.endsWith('/login')) {
@@ -259,7 +277,7 @@ describe('shared authentication', () => {
       setup() {
         runtime = useRuntime()
         session = useSession()
-        return () => h('span', session.principal.value?.role ?? '-')
+        return () => h('span', session.principal.value?.username ?? '-')
       },
     })
     const host = document.createElement('div')
@@ -308,7 +326,7 @@ describe('shared authentication', () => {
       await vi.waitFor(() => expect(host.textContent).toBe('admin'))
       rejectStaleLogout()
       await stale
-      expect(session.principal.value?.role).toBe('admin')
+      expect(session.principal.value?.username).toBe('admin')
       expect(session.logoutUnconfirmed.value).toBe(false)
     } finally {
       onlineManager.setOnline(true)
@@ -330,7 +348,7 @@ describe('shared authentication', () => {
         sessionChecks++
         return loggedIn
           ? Response.json(
-              { id: '1', name: 'Admin', role: 'admin' },
+              { id: '1', username: 'admin', is_super_admin: true, permissions: [] },
               { headers: { 'Cache-Control': 'no-store' } },
             )
           : Response.json({ code: 'unauthorized' }, { status: 401 })
@@ -347,7 +365,7 @@ describe('shared authentication', () => {
       setup() {
         runtime = useRuntime()
         session = useSession()
-        return () => h('span', session.principal.value?.role ?? '-')
+        return () => h('span', session.principal.value?.username ?? '-')
       },
     })
     const host = document.createElement('div')
@@ -446,7 +464,7 @@ describe('shared authentication', () => {
       await vi.waitFor(() => expect(host.textContent).toBe('admin'))
       resolveStale403(Response.json({ code: 'csrf' }, { status: 403 }))
       await stale403
-      expect(session.principal.value?.role).toBe('admin')
+      expect(session.principal.value?.username).toBe('admin')
       expect(session.logoutUnconfirmed.value).toBe(false)
 
       // Earlier hanging logout superseded by a newer 204 logout must not flip logoutUnconfirmed back to true.
@@ -481,7 +499,7 @@ it('authorizes resolved parameter routes, including parent requirements', () => 
   expect(matchedRoute(route, undefined, ['courses'])?.title).toBe('common.home')
   expect(matchedRoute(route)).toBeUndefined()
   expect(matchedRoute({ matched: [], meta: {} })).toBeUndefined()
-  const parent = { ...route.matched[0], meta: { admin: true } }
+  const parent = { ...route.matched[0], meta: { permission: 'platform.roles.read' } }
   expect(
     matchedRoute({ matched: [parent, ...route.matched], meta: route.meta }, undefined, ['courses']),
   ).toBeUndefined()
@@ -489,4 +507,21 @@ it('authorizes resolved parameter routes, including parent requirements', () => 
 it('uses the domain error code and a generic fallback', () => {
   expect(errorKey(new HttpError(429, 'rate_limited'))).toBe('error.rate_limited')
   expect(errorKey(new Error('offline'))).toBe('error.internal')
+})
+
+it('requires the route permission and enabled capability for delegated admins', () => {
+  const meta = { title: 'common.home', permission: 'platform.audit.read', capability: 'audit' }
+  const member = {
+    id: '1',
+    username: 'demo',
+    display_name: 'Demo',
+    permissions: [],
+    is_super_admin: false,
+    closure_effective_at: null,
+    consent_required: false,
+  }
+  expect(routeAllowed(meta, member, ['audit'])).toBe(false)
+  expect(routeAllowed(meta, { ...member, permissions: [meta.permission] }, ['audit'])).toBe(true)
+  expect(routeAllowed(meta, { ...member, is_super_admin: true }, ['audit'])).toBe(true)
+  expect(routeAllowed(meta, { ...member, is_super_admin: true }, [])).toBe(false)
 })

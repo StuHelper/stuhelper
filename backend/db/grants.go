@@ -21,7 +21,12 @@ type GrantSpec struct{ Kind, Object, Rights string }
 const write = "SELECT, INSERT, UPDATE, DELETE"
 
 var Grants = []GrantSpec{
-	{"TABLE", "identity.users", "SELECT"},
+	{"TABLE", "identity.users", "SELECT, INSERT, UPDATE"},
+	{"TABLE", "identity.user_identities", "SELECT, INSERT, UPDATE"},
+	{"TABLE", "identity.legal_consents", "SELECT, INSERT"},
+	{"TABLE", "platform.roles", write},
+	{"TABLE", "platform.role_permissions", "SELECT, INSERT, DELETE"},
+	{"TABLE", "platform.role_bindings", "SELECT, INSERT, DELETE"},
 	{"TABLE", "identity.sessions", "SELECT, INSERT, UPDATE"},
 	{"TABLE", "platform.policies", "SELECT, INSERT, UPDATE"},
 	{"TABLE", "platform.audit_logs", "SELECT, INSERT"},
@@ -99,6 +104,10 @@ func VerifyCatalog(ctx context.Context, runtime *pgxpool.Pool, role string, extr
  SELECT coalesce(relacl,acldefault(CASE WHEN relkind='S' THEN 's' ELSE 'r' END::"char",relowner)) acl
  FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
  WHERE nspname=ANY($1) AND relkind IN ('r','p','v','m','f','S')
+ UNION ALL SELECT nspacl FROM pg_namespace WHERE nspname=ANY($1)
+ UNION ALL SELECT a.attacl FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid
+ JOIN pg_namespace n ON n.oid=c.relnamespace
+ WHERE nspname=ANY($1) AND a.attnum>0 AND NOT a.attisdropped
  UNION ALL SELECT coalesce(proacl,acldefault('f',proowner))
  FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE nspname=ANY($1))
  SELECT count(*) FROM objects,LATERAL aclexplode(acl) x WHERE grantee=0`, Schemas).Scan(&publicCount)

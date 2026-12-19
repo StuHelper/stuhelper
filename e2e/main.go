@@ -47,7 +47,7 @@ func run() error {
 		return err
 	}
 	test := exec.Command("pnpm", "exec", "playwright", "test", "--config", "e2e/playwright.config.mjs")
-	test.Env = append(os.Environ(), "DATABASE_URL="+d.Runtime, "STUHELPER_DEV_SEED=0", "STUHELPER_RUNTIME_ROLE="+d.Role, "STUHELPER_CURSOR_KEY="+rand.Text()+rand.Text(),
+	test.Env = append(os.Environ(), "DATABASE_URL="+d.Runtime, "STUHELPER_DEV_SEED=0", "STUHELPER_LOCAL_AUTH=1", "STUHELPER_RUNTIME_ROLE="+d.Role, "STUHELPER_CURSOR_KEY="+rand.Text()+rand.Text(),
 		"STUHELPER_ORIGINS=http://127.0.0.1:4311,http://127.0.0.1:4312",
 		"STUHELPER_ADDR=127.0.0.1:4310", "API_TARGET=http://127.0.0.1:4310")
 	test.Stdout, test.Stderr = os.Stdout, os.Stderr

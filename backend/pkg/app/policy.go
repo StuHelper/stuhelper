@@ -1,7 +1,10 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"regexp"
 	"slices"
 	"sort"
 )
@@ -88,11 +91,20 @@ type Registry struct {
 	frozen bool
 }
 
+var (
+	registration = BoolSpec("site.registration_enabled", false, true)
+	closureDays  = IntSpec("account.closure_cooling_days", false, 15, 1, 90)
+	termsVersion = spec("legal.current_terms_version", "text", false, "2026-01", regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,39}$`).MatchString)
+	renameDays   = IntSpec("profile.username_change_cooldown_days", false, 30, 0, 365)
+)
+
 func NewRegistry() *Registry {
 	r := &Registry{defs: map[string]Definition{}}
-	r.Add(BoolSpec("site.registration_enabled", false, true))
+	r.Add(registration)
+	r.Add(termsVersion)
+	r.Add(renameDays)
 	r.Add(StringSpec("reviews.default_moderation_mode", true, "published", "published", "pending", "flagged"))
-	r.Add(IntSpec("account.closure_cooling_days", false, 15, 1, 90))
+	r.Add(closureDays)
 	return r
 }
 
@@ -113,6 +125,19 @@ func (r *Registry) all() []Definition {
 	}
 	sort.Slice(defs, func(i, j int) bool { return defs[i].Describe().Key < defs[j].Describe().Key })
 	return defs
+}
+
+func globalPolicy[T any](ctx context.Context, store *Store, spec Spec[T]) (T, error) {
+	snapshot, err := store.Snapshot(ctx, "", spec)
+	if err != nil {
+		var zero T
+		return zero, err
+	}
+	value, ok := PolicyValue(snapshot, spec)
+	if !ok {
+		return value, errors.New("invalid policy type")
+	}
+	return value, nil
 }
 
 // PolicyValue returns false for a missing key or a mismatched definition.

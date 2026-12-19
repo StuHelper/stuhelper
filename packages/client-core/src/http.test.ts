@@ -96,10 +96,10 @@ it('partitions ETags by principal, school and locale', async () => {
     tags.push(tag)
     return tag
       ? new Response(null, { status: 304 })
-      : Response.json({ name: 'a' }, { headers: { ETag: '"a"' } })
+      : Response.json({ display_name: 'a' }, { headers: { ETag: '"a"' } })
   })
   await http.api().GET(path)
-  expect((await http.api().GET(path)).data?.name).toBe('a')
+  expect((await http.api().GET(path)).data?.display_name).toBe('a')
   for (const field of ['principal', 'school', 'locale'] as const) {
     scope[field] = 'other'
     await http.api().GET(path)
@@ -110,7 +110,7 @@ it.each([401, 403] as const)('evicts every query on query and mutation %s', asyn
   for (const source of ['query', 'mutation']) {
     const notify = vi.fn()
     const client = createScopedQueryClient(undefined, notify)
-    client.setQueryData(['session'], { role: 'admin' })
+    client.setQueryData(['session'], { is_super_admin: true })
     client.setQueryData(['audit'], ['restricted'])
     const fail = async () => {
       throw new HttpError(status, 'forbidden')
@@ -143,7 +143,7 @@ it.each([401, 403] as const)('rejects late responses after terminal %s', async (
   })
   const old = http.api().GET(path)
   await expect(http.api().GET(path)).rejects.toMatchObject({ status })
-  finish(Response.json({ role: 'admin' }, { headers: { ETag: '"old"' } }))
+  finish(Response.json({ is_super_admin: true }, { headers: { ETag: '"old"' } }))
   await expect(old).rejects.toMatchObject({ name: 'AbortError' })
   expect(notify).toHaveBeenCalledWith(status)
   expect(

@@ -36,7 +36,7 @@ export interface AppOptions {
 }
 export function routeAllowed(meta: RouteMeta, user?: User, capabilities: string[] = []) {
   return (
-    (!meta.admin || user?.role === 'admin') &&
+    (!meta.permission || user?.is_super_admin || user?.permissions.includes(meta.permission)) &&
     (!meta.capability || capabilities.includes(meta.capability))
   )
 }
@@ -65,7 +65,12 @@ export function useNavigation() {
   const capabilities = computed(() => data.value?.enabled ?? [])
   const menus = computed(() => deriveMenus(routes, principal.value, capabilities.value))
   const current = computed(() => matchedRoute(route, principal.value, capabilities.value))
-  return { menus, current, data }
+  // Public sign-in options remain available when offline logout purges session queries.
+  const localAuth = computed<boolean>(
+    (previous) => data.value?.enabled?.includes('auth.local') ?? previous ?? false,
+  )
+  const oidc = computed(() => data.value?.enabled?.includes('auth.oidc'))
+  return { menus, current, data, localAuth, oidc }
 }
 export function createStuHelperRouter(routes: ClientRoute[]) {
   return createRouter({

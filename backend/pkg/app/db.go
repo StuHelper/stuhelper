@@ -20,18 +20,24 @@ import (
 )
 
 type Config struct {
-	DatabaseURL, RuntimeRole, Addr, Origins, CursorKey string
-	DevSeed                                            bool
+	DatabaseURL, RuntimeRole, Addr, Origins, CursorKey          string
+	DevSeed, LocalAuth                                          bool
+	OIDCIssuer, OIDCClientID, OIDCClientSecret, OIDCRedirectURL string
 }
 
 func Env() Config {
 	c := Config{
-		DatabaseURL: os.Getenv("DATABASE_URL"),
-		RuntimeRole: os.Getenv("STUHELPER_RUNTIME_ROLE"),
-		Addr:        os.Getenv("STUHELPER_ADDR"),
-		Origins:     os.Getenv("STUHELPER_ORIGINS"),
-		CursorKey:   os.Getenv("STUHELPER_CURSOR_KEY"),
-		DevSeed:     os.Getenv("STUHELPER_DEV_SEED") == "1",
+		DatabaseURL:      os.Getenv("DATABASE_URL"),
+		RuntimeRole:      os.Getenv("STUHELPER_RUNTIME_ROLE"),
+		Addr:             os.Getenv("STUHELPER_ADDR"),
+		Origins:          os.Getenv("STUHELPER_ORIGINS"),
+		CursorKey:        os.Getenv("STUHELPER_CURSOR_KEY"),
+		LocalAuth:        os.Getenv("STUHELPER_LOCAL_AUTH") == "1",
+		OIDCIssuer:       os.Getenv("STUHELPER_OIDC_ISSUER"),
+		OIDCClientID:     os.Getenv("STUHELPER_OIDC_CLIENT_ID"),
+		OIDCClientSecret: os.Getenv("STUHELPER_OIDC_CLIENT_SECRET"),
+		OIDCRedirectURL:  os.Getenv("STUHELPER_OIDC_REDIRECT_URL"),
+		DevSeed:          os.Getenv("STUHELPER_DEV_SEED") == "1",
 	}
 	if c.Addr == "" {
 		c.Addr = ":8080"
@@ -49,8 +55,15 @@ func ValidateConfig(c Config) error {
 	if _, err := c.origins(); err != nil {
 		return err
 	}
+	if err := c.validateOIDC(); err != nil {
+		return err
+	}
 	_, err := pgxpool.ParseConfig(c.DatabaseURL)
 	return err
+}
+
+func localHost(host string) bool {
+	return host == "localhost" || host == "127.0.0.1" || host == "::1"
 }
 
 // Only an entirely local HTTP setup may use non-Secure cookies.
@@ -62,7 +75,7 @@ func (c Config) origins() (secure bool, err error) {
 			u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
 			return true, fmt.Errorf("invalid allowed origin")
 		}
-		local := u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"
+		local := localHost(u.Hostname())
 		plain = plain || u.Scheme == "http"
 		remote = remote || !local
 		if u.Scheme != "https" && (!local || u.Scheme != "http") {
@@ -167,8 +180,16 @@ func (b *Builder) Migrate(ctx context.Context, c Config) error {
 			}
 		}
 	}
+	api, err := b.Build(Config{}, nil)
+	if err != nil {
+		return err
+	}
+	q := sqlc.New(p)
+	if err = q.SeedPermissions(ctx, api.permissions()); err != nil {
+		return err
+	}
 	if c.DevSeed {
-		return (auth.Service{Q: sqlc.New(p)}).Seed(ctx)
+		return (auth.Service{Q: q}).Seed(ctx)
 	}
 	return nil
 }

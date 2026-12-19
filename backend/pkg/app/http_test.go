@@ -65,7 +65,7 @@ func TestPrimitives(t *testing.T) {
 func TestAdmin(t *testing.T) {
 	ctx := t.Context()
 	d := testpg.New(t)
-	c := Config{DatabaseURL: d.Owner, RuntimeRole: d.Role, Origins: "http://localhost", DevSeed: true, CursorKey: strings.Repeat("x", 32)}
+	c := Config{DatabaseURL: d.Owner, RuntimeRole: d.Role, Origins: "http://localhost", DevSeed: true, LocalAuth: true, CursorKey: strings.Repeat("x", 32)}
 	if err := Migrate(ctx, c); err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestAdmin(t *testing.T) {
 	}
 	w := req("GET", path, "", "", "", "", 200)
 	var id string
-	if err = pool.QueryRow(ctx, "SELECT id::text FROM identity.users WHERE role='admin'").Scan(&id); err != nil {
+	if err = pool.QueryRow(ctx, "SELECT id::text FROM identity.users WHERE username='admin'").Scan(&id); err != nil {
 		t.Fatal(err)
 	}
 	tag := fmt.Sprintf(`"%x"`, sha256.Sum256([]byte("v1\x00"+id+"\x00\x00en-US\x00"+w.Body.String())))

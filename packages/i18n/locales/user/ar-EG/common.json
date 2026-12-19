@@ -5,5 +5,7 @@
   "common.welcome": "مرحبًا، {name}",
   "capability.auth": "الحسابات والجلسات",
   "capability.policies": "سياسات التشغيل",
-  "capability.audit": "سجل التدقيق"
+  "capability.audit": "سجل التدقيق",
+  "capability.auth.local": "تسجيل الدخول بكلمة مرور محلية",
+  "capability.auth.oidc": "تسجيل الدخول الموحّد"
 }

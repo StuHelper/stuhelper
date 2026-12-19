@@ -23,6 +23,7 @@ type Policy struct {
 
 type Store struct {
 	pool      *pgxpool.Pool
+	queries   *sqlc.Queries
 	registry  *Registry
 	cache     *lru.Cache[string, []sqlc.SettingsRow]
 	mu        sync.RWMutex
@@ -32,7 +33,7 @@ type Store struct {
 
 func NewStore(p *pgxpool.Pool, r *Registry) *Store {
 	c, _ := lru.New[string, []sqlc.SettingsRow](128)
-	return &Store{pool: p, registry: r, cache: c}
+	return &Store{pool: p, queries: sqlc.New(p), registry: r, cache: c}
 }
 
 func (s *Store) Resize(n int) {
@@ -77,7 +78,7 @@ func (s *Store) settings(ctx context.Context, school string) ([]sqlc.SettingsRow
 	if hit {
 		return rows, nil
 	}
-	rows, err := sqlc.New(s.pool).Settings(ctx, school)
+	rows, err := s.queries.Settings(ctx, school)
 	if err == nil && online {
 		s.mu.RLock()
 		if s.listening && s.gen == gen {
@@ -121,7 +122,7 @@ type Change struct {
 	Value    any    `json:"value"`
 	School   string `json:"school,omitempty" maxLength:"100"`
 	Expected int64  `json:"expected_revision" minimum:"0"`
-	Reason   string `json:"reason" minLength:"1" maxLength:"500"`
+	Reason   string `json:"reason,omitempty" maxLength:"500"`
 }
 
 type Revision struct {
@@ -132,7 +133,7 @@ func (s *Store) Update(ctx context.Context, actor, key, idem string, in Change) 
 	def := s.registry.defs[key]
 	b, err := json.Marshal(in.Value)
 	in.Reason = strings.TrimSpace(in.Reason)
-	if err != nil || def == nil || (!def.Describe().School && in.School != "") || in.Expected < 0 || in.Reason == "" {
+	if err != nil || def == nil || (!def.Describe().School && in.School != "") || in.Expected < 0 || (in.Reason == "" && !currentSession(ctx).IsSuperAdmin) {
 		return Revision{}, invalid()
 	}
 	if _, err = def.decode(b); err != nil {
@@ -162,8 +163,8 @@ func (s *Store) Update(ctx context.Context, actor, key, idem string, in Change) 
 		if in.School != "" {
 			target = in.School + ":" + key
 		}
-		_, e = tx.Exec(ctx, `INSERT INTO platform.audit_logs(actor_id,action,target_type,target_id,before_value,after_value,reason)
- VALUES($1,'policy.update','policy',$2,$3,$4,$5)`, actor, target, before, b, in.Reason)
+		_, e = tx.Exec(ctx, `INSERT INTO platform.audit_logs(actor_id,action,target_type,target_id,before_value,after_value,reason,school)
+ VALUES($1,'policy.update','policy',$2,$3,$4,$5,$6)`, actor, target, before, b, in.Reason, dimension(in.School))
 		if e != nil {
 			return Revision{}, e
 		}

@@ -34,8 +34,8 @@ func TestStore(t *testing.T) {
 	}
 	defer owner.Close()
 	var actor string
-	if err = owner.QueryRow(ctx, `INSERT INTO identity.users(username,display_name,role,password_hash)
- SELECT 'policy-test','Policy test','admin','disabled' WHERE NOT EXISTS (SELECT FROM identity.users)
+	if err = owner.QueryRow(ctx, `INSERT INTO identity.users(username,display_name)
+ SELECT 'policy-test','Policy test' WHERE NOT EXISTS (SELECT FROM identity.users)
  RETURNING id::text`).Scan(&actor); err != nil {
 		t.Fatal("expected no default seeds", err)
 	}

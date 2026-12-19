@@ -12,7 +12,7 @@
 
 - **Go 后端**：HTTP 层采用 `Huma v2 + Chi`，由 Go 结构体统一声明参数校验、OpenAPI 3.1 文档与 RFC 9457 错误响应（`CacheNoStore` 及写接口直通底层流式 `ResponseWriter`，支持大文件与流式传输）；数据访问采用 `pgx/v5 + sqlc + Goose`；依赖注入与生命周期由 `Fx` 管理；异步事务任务统一交给 `River`，不再另建自定义 Outbox 表或轮询重试机制。
 - **登录认证与外部身份**：
-  - 公开核心登录采用标准 BFF OIDC 流程（M1a 接入 `golang.org/x/oauth2` 与 `github.com/coreos/go-oidc/v3`，支持自动 Discovery、JWKS 自动轮换、PKCE `S256` 及 `HttpOnly; SameSite=Lax` 会话 Cookie），兼容 Casdoor、Keycloak、Authentik 等标准 OIDC 服务；同时保留仅在本地开发与隔离测试库显式启用的本地账号登录（M0 已实现，M1a 接入 OIDC 时补充独立本地登录开关，非开发环境默认关闭）。
+  - 公开核心以 `golang.org/x/oauth2` 与 `github.com/coreos/go-oidc/v3` 实现 BFF OIDC 授权码登录。登录态校验使用短时签名 Cookie、`state`、`nonce` 和 PKCE `S256`。服务端通过 Discovery 和 JWKS 验证 ID Token，浏览器只接收本地会话与 CSRF Cookie。
   - 扩展侧如需调用特定身份服务商的管理 API，直接引入对应官方 SDK，不手写 HTTP 请求拼接或自研上游缓存层。
 - **搜索**：直接使用 PostgreSQL 18 原生索引与全文/模糊检索，不额外部署 Meilisearch、OpenSearch 等独立搜索集群。
 - **前端与跨端样式**：
@@ -24,7 +24,7 @@
 ## 3. 数据库隔离、主键与对外标识
 
 - **Schema 隔离与最小权限**：PostgreSQL 18 按 `core`、`identity`、`billing`、`guard`、`platform` 五个 Schema 划分信任域。角色授权统一通过原生 `ALTER DEFAULT PRIVILEGES` 与 `print-grants` 生成（重复 `GrantSpec` 直接报错），并通过 `Builder.VerifyCatalogGrants` 对迁移后的系统目录执行 **100% 纯只读**核对（覆盖表、列级 `SELECT/INSERT/UPDATE/REFERENCES`、序列与函数实际权限）；带 `UPDATE/DELETE/TRUNCATE` 试探的不可变审计负例探针物理隔离在测试包 `backend/pkg/testpg` 的回滚事务中。
-- **内部主键**：M0 初始表暂用 `gen_random_uuid()`，M1a 起全库统一采用 PostgreSQL 18 原生 `uuidv7()`（按时间有序、B-Tree 索引友好，同时避免雪花 ID 的机器号分配、时钟回拨与前端大整数精度问题）。
+- **内部主键**：业务表的 UUID 主键统一采用 PostgreSQL 18 原生 `uuidv7()`（按时间有序、B-Tree 索引友好，同时避免雪花 ID 的机器号分配、时钟回拨与前端大整数精度问题）。
 - **对外标识与内部外键分离**：
   - **用户**：对外界面与个人主页仅展示 `@username`（如 `/@example`），内部外键统一关联不可变的 `identity.users.id`；外部登录身份通过 `identity.user_identities(issuer, subject) -> user_id` 绑定（遵循 OIDC `(issuer, sub)` 规范，支持本地账号、多种第三方登录与账号合并）。
   - **学校与校区**：使用简短可读的 `slug`（如 `/example-u/north`）。
@@ -37,16 +37,16 @@
 
 - **关系表 RBAC（M1a）**：在 `platform` Schema 下通过 `platform.roles`、`platform.role_permissions`、`platform.role_bindings` 三张标准关系表配合 `sqlc` 实时查库鉴权，不引入独立权限守护进程，也不维护多节点内存权限缓存或多余的 `*_revisions` 历史表。授权变更与只追加的 `platform.audit_logs` 在同一事务内提交，撤权立即生效。
 - **多层级作用域**：角色绑定维度为 `(school, campus, module, group_id)`（`*` 表示通配），支持全站、全校、单校区及单校区单模块版主等精细授权。非超级管理员向下委派权限时，严格校验目标权限点与作用域均为自身子集，且不允许委派 `platform.*` 权限。
-- **启动期路由自检**：所有接口统一通过 `app.Register` 注册。当前 M0 强制校验每条路由的 `Auth`、`Cache`、`Guard` 与 `Consent` 策略（缺失任一项即拒绝启动）；M1a 随细粒度 RBAC 落地补齐 `Permission` 与 `Scope` 声明，并在启动时自动导出权限键纳入 OpenAPI 与动态多语言校验。
-- **多校上下文传参**：当前 M0 的后台策略查询暂支持可选 `X-School-ID` 请求头；自 M1b 引入多校目录起，归属学校的业务接口统一通过 URL 路径传递学校标识（`/api/v1/schools/{school}/...`），管理台切换学校与列表筛选统一读取 URL `?school=` 参数。
+- **启动期路由自检**：所有接口统一通过 `app.Register` 注册。启动时校验每条路由的 `Auth`、`Cache`、`Guard` 与 `Consent`。Admin 路由还必须声明 `Permission` 与 `Scope`，缺项即拒绝启动。核心和扩展路由共同决定权限种子、OpenAPI 元数据和动态多语言键。
+- **多校上下文传参**：后台策略查询使用可选的 `X-School-ID` 请求头，策略写入按请求体中的学校鉴权。绑定和审计查询通过 `school`、`campus`、`module`、`group_id` 选择范围，省略的维度要求通配授权。自 M1b 引入多校目录起，归属学校的业务接口统一通过 URL 路径传递学校标识（`/api/v1/schools/{school}/...`），管理台切换学校与列表筛选统一读取 URL `?school=` 参数。
 - **匿名与隐私字段隔离**：普通读接口的响应 DTO 结构体不包含匿名内容的真实作者或个人敏感信息（PII）。反查匿名作者或读取敏感隐私必须走单独的强审计接口，并按权限分级要求填写操作原因：**超级管理员 `reason` 选填，分派出去的普通管理员 `reason` 必填**，两类操作均在同一事务内写入只追加审计日志。
 
 ### 安全威胁模型（核心防御标尺）
 
 1. **校园公用电脑与浏览器状态残留**：假设前一名用户在图书馆或机房公用电脑上断网提交登录/退出、触发 `401/403` 或直接离开后，另一名用户接着操作——所有 Mutation 全局禁用离线暂停与自动重试（`networkMode: 'always', retry: false`），密码绝不进入 TanStack `variables`/`MutationCache`；终止性 `401/403` 在收到响应头后立即清空 L1 查询与活跃观察者数据（可恢复风控挑战由独立挑战协议处理，等待期间的保护与会话切换在接入真实风控时闭环）；主动退出立即同步清理本地会话与缓存，服务端退出失败时明确提示并支持重试。
 2. **跨站请求与敏感缓存**：所有写请求强制校验来源（`Origin`），依赖已登录会话的写请求同时校验 CSRF 令牌；敏感响应强制 `Cache-Control: no-store`，私有 `ETag` 绑定主体、学校、语言与响应体。
-3. **数据库运行角色越权与审计篡改**：受限运行角色仅拥有被显式分类的信任域对象权限，无超级权限、无对象级 `PUBLIC` 残留（后续权限切片补齐列级与 Schema 级 `PUBLIC` 断言）、无审计表表级或列级改写/删除/截断权限。
-4. **开发与测试能力外泄**：演示种子仅限本地源隔离库迁移时显式开启，服务运行期拒绝开启 `DevSeed`；M1a 接入 OIDC 时同步引入默认关闭的独立本地密码登录开关。
+3. **数据库运行角色越权与审计篡改**：受限运行角色仅拥有被显式分类的信任域对象权限，无超级权限、无 Schema、表、列、序列和函数级 `PUBLIC` 残留、无审计表表级或列级改写/删除/截断权限。
+4. **开发与测试能力外泄**：演示种子仅限本地源隔离库迁移时显式开启，服务运行期拒绝开启 `DevSeed`。本地密码登录由独立的 `STUHELPER_LOCAL_AUTH` 开关控制，默认关闭。
 5. **契约漂移与扩展冲突**：单实例扩展 Hook 重复注册在启动期直接报错，私有扩展契约合并阶段校验核心路径、参数、组件与安全方案不被静默覆盖。
 
 ## 5. 业务策略中心与多语言维护

@@ -5,5 +5,7 @@
   "common.welcome": "Добро пожаловать, {name}",
   "capability.auth": "Аккаунты и сеансы",
   "capability.policies": "Правила сервиса",
-  "capability.audit": "Журнал аудита"
+  "capability.audit": "Журнал аудита",
+  "capability.auth.local": "Вход по локальному паролю",
+  "capability.auth.oidc": "Единый вход"
 }

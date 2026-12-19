@@ -6,5 +6,7 @@
   "error.conflict": "数据已变更，请刷新后重试",
   "error.internal": "服务暂时不可用",
   "error.guard_challenge": "请完成安全验证",
-  "error.rate_limited": "请求过于频繁，请稍后重试"
+  "error.rate_limited": "请求过于频繁，请稍后重试",
+  "error.not_found": "未找到请求的内容",
+  "error.consent_required": "请先同意当前版本的使用条款"
 }

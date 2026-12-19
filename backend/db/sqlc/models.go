@@ -8,6 +8,14 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type IdentityLegalConsent struct {
+	ID          pgtype.UUID        `json:"id"`
+	UserID      pgtype.UUID        `json:"user_id"`
+	DocumentKey string             `json:"document_key"`
+	Version     string             `json:"version"`
+	AcceptedAt  pgtype.Timestamptz `json:"accepted_at"`
+}
+
 type IdentitySession struct {
 	ID        pgtype.UUID        `json:"id"`
 	UserID    pgtype.UUID        `json:"user_id"`
@@ -19,12 +27,28 @@ type IdentitySession struct {
 }
 
 type IdentityUser struct {
-	ID           pgtype.UUID        `json:"id"`
-	Username     string             `json:"username"`
-	DisplayName  string             `json:"display_name"`
-	Role         string             `json:"role"`
-	PasswordHash string             `json:"password_hash"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	ID                 pgtype.UUID        `json:"id"`
+	Username           string             `json:"username"`
+	DisplayName        string             `json:"display_name"`
+	AvatarUrl          string             `json:"avatar_url"`
+	Bio                string             `json:"bio"`
+	PreferredSchool    string             `json:"preferred_school"`
+	PreferredLocale    string             `json:"preferred_locale"`
+	PrivacySettings    []byte             `json:"privacy_settings"`
+	ClosureRequestedAt pgtype.Timestamptz `json:"closure_requested_at"`
+	ClosureEffectiveAt pgtype.Timestamptz `json:"closure_effective_at"`
+	PasswordHash       pgtype.Text        `json:"password_hash"`
+	Status             string             `json:"status"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+}
+
+type IdentityUserIdentity struct {
+	ID        pgtype.UUID        `json:"id"`
+	UserID    pgtype.UUID        `json:"user_id"`
+	Issuer    string             `json:"issuer"`
+	Subject   string             `json:"subject"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
 type PlatformAuditLog struct {
@@ -36,6 +60,10 @@ type PlatformAuditLog struct {
 	BeforeValue []byte             `json:"before_value"`
 	AfterValue  []byte             `json:"after_value"`
 	Reason      string             `json:"reason"`
+	School      string             `json:"school"`
+	Campus      string             `json:"campus"`
+	Module      string             `json:"module"`
+	GroupID     string             `json:"group_id"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
@@ -56,4 +84,28 @@ type PlatformPolicy struct {
 	Revision    int64              `json:"revision"`
 	UpdatedBy   pgtype.UUID        `json:"updated_by"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type PlatformRole struct {
+	ID        pgtype.UUID        `json:"id"`
+	Code      string             `json:"code"`
+	IsSystem  bool               `json:"is_system"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type PlatformRoleBinding struct {
+	ID        pgtype.UUID        `json:"id"`
+	UserID    pgtype.UUID        `json:"user_id"`
+	RoleID    pgtype.UUID        `json:"role_id"`
+	School    string             `json:"school"`
+	Campus    string             `json:"campus"`
+	Module    string             `json:"module"`
+	GroupID   string             `json:"group_id"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type PlatformRolePermission struct {
+	RoleID     pgtype.UUID `json:"role_id"`
+	Permission string      `json:"permission"`
 }

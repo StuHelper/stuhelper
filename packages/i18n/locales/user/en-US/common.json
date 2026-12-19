@@ -5,5 +5,7 @@
   "common.welcome": "Welcome, {name}",
   "capability.auth": "Accounts and sessions",
   "capability.policies": "Business policies",
-  "capability.audit": "Audit logs"
+  "capability.audit": "Audit logs",
+  "capability.auth.local": "Local password sign-in",
+  "capability.auth.oidc": "Single sign-on"
 }

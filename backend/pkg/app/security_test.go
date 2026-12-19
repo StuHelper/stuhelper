@@ -78,8 +78,8 @@ func (dupAuth) Authenticate(*http.Request) (Principal, string, error) {
 
 type onlyConsent struct{ name string }
 
-func (c onlyConsent) Capability() string                      { return c.name }
-func (onlyConsent) Register(*API)                             {}
+func (c onlyConsent) Capability() string                          { return c.name }
+func (onlyConsent) Register(*API)                                 {}
 func (onlyConsent) CheckConsent(context.Context, Principal) error { return nil }
 
 type onlyVerify struct{ name string }
@@ -198,11 +198,24 @@ func TestRequestChecks(t *testing.T) {
 	call(core, "", 200)
 }
 
+func TestAdminPolicy(t *testing.T) {
+	for _, policy := range []RoutePolicy{
+		adminPolicy("", ScopeGlobal), adminPolicy(" ", ScopeScoped),
+		adminPolicy("platform.roles.read", ScopeNone), adminPolicy("platform.roles.manage", 99),
+	} {
+		a := newAPI(Config{})
+		Register(a, op("GET", "/admin", "admin"), policy, echo)
+		if a.VerifyRoutes() == nil {
+			t.Fatal("invalid admin route", policy)
+		}
+	}
+}
+
 func TestWritePolicy(t *testing.T) {
 	for _, method := range []string{"POST", "PUT", "DELETE", "PATCH"} {
 		for _, p := range []RoutePolicy{
 			{Auth: Public, Cache: CachePublicETag, Guard: None, Consent: Exempt},
-			{Auth: Admin, Cache: CachePrivateETag, Guard: None, Consent: Exempt},
+			{Auth: Admin, Permission: "platform.roles.read", Scope: ScopeGlobal, Cache: CachePrivateETag, Guard: None, Consent: Exempt},
 		} {
 			a := newAPI(Config{Origins: localOrigin})
 			Register(a, op(method, "/api/check", "bad-cache"), p, echo)

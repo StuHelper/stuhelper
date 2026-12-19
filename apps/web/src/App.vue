@@ -11,7 +11,7 @@ import {
 import logo from '../../../assets/logo/mark.svg'
 const { t } = useI18n()
 const { principal, login, logout, logoutUnconfirmed, loading } = useSession()
-const { menus, current } = useNavigation()
+const { menus, current, localAuth, oidc } = useNavigation()
 watchEffect(() => {
   document.title = 'StuHelper · ' + t(current.value?.title ?? 'common.home')
 })
@@ -42,7 +42,7 @@ watchEffect(() => {
       >
         <template v-if="principal">
           <h2 class="mb-6 text-2xl font-semibold">
-            {{ t('common.welcome', { name: principal.name }) }}
+            {{ t('common.welcome', { name: principal.display_name }) }}
           </h2>
           <button class="cursor-pointer text-indigo-700" @click="logout.mutate()">
             {{ t('auth.logout') }}
@@ -61,7 +61,9 @@ watchEffect(() => {
               {{ t('auth.retryLogout') }}
             </button>
           </div>
+          <a v-if="oidc" href="/api/v1/auth/oidc/login">{{ t('capability.auth.oidc') }}</a>
           <AccountForm
+            v-if="localAuth"
             :busy="login.isPending.value"
             :error="login.error.value"
             @login="login.mutate($event)"

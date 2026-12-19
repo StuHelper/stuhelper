@@ -6,5 +6,7 @@
   "error.conflict": "Los datos han cambiado. Recarga la página.",
   "error.internal": "Servicio no disponible",
   "error.guard_challenge": "Completa la verificación de seguridad",
-  "error.rate_limited": "Demasiadas solicitudes. Inténtalo más tarde."
+  "error.rate_limited": "Demasiadas solicitudes. Inténtalo más tarde.",
+  "error.not_found": "No se encontró el recurso solicitado",
+  "error.consent_required": "Acepta las condiciones de uso vigentes para continuar"
 }

@@ -11,19 +11,76 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const accept = `-- name: Accept :exec
+INSERT INTO identity.legal_consents(user_id,document_key,version)
+VALUES ($2::text::uuid,'terms',$1) ON CONFLICT DO NOTHING
+`
+
+type AcceptParams struct {
+	Version string `json:"version"`
+	Uid     string `json:"uid"`
+}
+
+func (q *Queries) Accept(ctx context.Context, arg AcceptParams) error {
+	_, err := q.db.Exec(ctx, accept, arg.Version, arg.Uid)
+	return err
+}
+
+const accepted = `-- name: Accepted :one
+SELECT EXISTS(SELECT FROM identity.legal_consents
+WHERE user_id=$2::text::uuid AND document_key='terms' AND version=$1)
+`
+
+type AcceptedParams struct {
+	Version string `json:"version"`
+	Uid     string `json:"uid"`
+}
+
+func (q *Queries) Accepted(ctx context.Context, arg AcceptedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, accepted, arg.Version, arg.Uid)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const credentials = `-- name: Credentials :one
-SELECT id, password_hash FROM identity.users WHERE username=$1
+SELECT id, password_hash FROM identity.users
+WHERE username=$1 AND password_hash IS NOT NULL AND status <> 'disabled'
+AND (closure_effective_at IS NULL OR closure_effective_at > now())
 `
 
 type CredentialsRow struct {
 	ID           pgtype.UUID `json:"id"`
-	PasswordHash string      `json:"password_hash"`
+	PasswordHash pgtype.Text `json:"password_hash"`
 }
 
 func (q *Queries) Credentials(ctx context.Context, username string) (CredentialsRow, error) {
 	row := q.db.QueryRow(ctx, credentials, username)
 	var i CredentialsRow
 	err := row.Scan(&i.ID, &i.PasswordHash)
+	return i, err
+}
+
+const findIdentity = `-- name: FindIdentity :one
+SELECT u.id, u.status <> 'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now()) AS enabled
+FROM identity.user_identities i JOIN identity.users u ON i.user_id=u.id
+WHERE i.issuer=$1 AND i.subject=$2
+`
+
+type FindIdentityParams struct {
+	Issuer  string `json:"issuer"`
+	Subject string `json:"subject"`
+}
+
+type FindIdentityRow struct {
+	ID      pgtype.UUID `json:"id"`
+	Enabled pgtype.Bool `json:"enabled"`
+}
+
+func (q *Queries) FindIdentity(ctx context.Context, arg FindIdentityParams) (FindIdentityRow, error) {
+	row := q.db.QueryRow(ctx, findIdentity, arg.Issuer, arg.Subject)
+	var i FindIdentityRow
+	err := row.Scan(&i.ID, &i.Enabled)
 	return i, err
 }
 
@@ -53,16 +110,18 @@ func (q *Queries) Logout(ctx context.Context, tokenHash []byte) error {
 }
 
 const lookup = `-- name: Lookup :one
-SELECT u.id::text AS uid, u.display_name, u.role, s.csrf_token
+SELECT u.id::text AS uid, u.username, u.display_name, u.closure_effective_at, s.csrf_token
 FROM identity.sessions s JOIN identity.users u ON u.id=s.user_id
 WHERE s.token_hash=$1 AND s.expires_at>now() AND s.revoked_at IS NULL
+AND u.status <> 'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
 `
 
 type LookupRow struct {
-	Uid         string `json:"uid"`
-	DisplayName string `json:"display_name"`
-	Role        string `json:"role"`
-	CsrfToken   string `json:"csrf_token"`
+	Uid                string             `json:"uid"`
+	Username           string             `json:"username"`
+	DisplayName        string             `json:"display_name"`
+	ClosureEffectiveAt pgtype.Timestamptz `json:"closure_effective_at"`
+	CsrfToken          string             `json:"csrf_token"`
 }
 
 func (q *Queries) Lookup(ctx context.Context, tokenHash []byte) (LookupRow, error) {
@@ -70,31 +129,63 @@ func (q *Queries) Lookup(ctx context.Context, tokenHash []byte) (LookupRow, erro
 	var i LookupRow
 	err := row.Scan(
 		&i.Uid,
+		&i.Username,
 		&i.DisplayName,
-		&i.Role,
+		&i.ClosureEffectiveAt,
 		&i.CsrfToken,
 	)
 	return i, err
 }
 
+const registerIdentity = `-- name: RegisterIdentity :one
+WITH created AS (
+    INSERT INTO identity.users(username,display_name) VALUES ($1,$2) RETURNING id
+)
+INSERT INTO identity.user_identities(user_id,issuer,subject)
+SELECT id,$3,$4 FROM created RETURNING user_id
+`
+
+type RegisterIdentityParams struct {
+	Username    string `json:"username"`
+	DisplayName string `json:"display_name"`
+	Issuer      string `json:"issuer"`
+	Subject     string `json:"subject"`
+}
+
+func (q *Queries) RegisterIdentity(ctx context.Context, arg RegisterIdentityParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, registerIdentity,
+		arg.Username,
+		arg.DisplayName,
+		arg.Issuer,
+		arg.Subject,
+	)
+	var user_id pgtype.UUID
+	err := row.Scan(&user_id)
+	return user_id, err
+}
+
 const seed = `-- name: Seed :exec
-INSERT INTO identity.users(username,display_name,role,password_hash)
-VALUES ($1,$2,$3,$4) ON CONFLICT (username) DO NOTHING
+WITH created AS (
+    INSERT INTO identity.users(username,display_name,password_hash)
+    SELECT $1,$2,$3 WHERE NOT EXISTS (
+        SELECT FROM identity.user_identities WHERE issuer='local' AND subject=$1
+    )
+    ON CONFLICT (username) DO NOTHING RETURNING id, username
+), linked AS (
+    INSERT INTO identity.user_identities(user_id,issuer,subject)
+    SELECT id,'local',username FROM created RETURNING user_id,subject
+)
+INSERT INTO platform.role_bindings(user_id,role_id)
+SELECT user_id,r.id FROM linked,platform.roles r WHERE subject='admin' AND r.code='super_admin'
 `
 
 type SeedParams struct {
-	Username     string `json:"username"`
-	DisplayName  string `json:"display_name"`
-	Role         string `json:"role"`
-	PasswordHash string `json:"password_hash"`
+	Username     string      `json:"username"`
+	DisplayName  string      `json:"display_name"`
+	PasswordHash pgtype.Text `json:"password_hash"`
 }
 
 func (q *Queries) Seed(ctx context.Context, arg SeedParams) error {
-	_, err := q.db.Exec(ctx, seed,
-		arg.Username,
-		arg.DisplayName,
-		arg.Role,
-		arg.PasswordHash,
-	)
+	_, err := q.db.Exec(ctx, seed, arg.Username, arg.DisplayName, arg.PasswordHash)
 	return err
 }

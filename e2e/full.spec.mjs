@@ -19,7 +19,7 @@ test('Web • all languages, RTL layout, strong validators and real 304', async 
     await picker.selectOption(lang)
     await expect(page.locator('html')).toHaveAttribute('lang', lang)
     await expect(page.locator('html')).toHaveAttribute('dir', lang === 'ar-EG' ? 'rtl' : 'ltr')
-    await expect(page.locator('li')).toHaveCount(3)
+    await expect(page.locator('li')).toHaveCount(4)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   }
   const home = page.getByRole('navigation').getByRole('link')
@@ -38,7 +38,7 @@ test('Web • HttpOnly, no-store, session L1 and revocation', async ({ page, req
   await page.locator('[name=password]').fill('invalid')
   await page.locator('button[type=submit]').click()
   await expect(page.getByRole('alert')).toBeVisible()
-  await expect(page.locator('li')).toHaveCount(3)
+  await expect(page.locator('li')).toHaveCount(4)
   await login(page, 'member')
   await expect(page.getByText(/Demo member/)).toBeVisible()
   const cookies = await page.context().cookies()

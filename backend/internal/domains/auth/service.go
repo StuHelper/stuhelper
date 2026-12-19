@@ -11,6 +11,7 @@ import (
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"golang.org/x/crypto/argon2"
 )
 
@@ -18,14 +19,26 @@ var ErrInvalidCredentials = errors.New("invalid credentials")
 
 type Service struct{ Q *sqlc.Queries }
 
-func password(pass, salt string) string {
-	return hex.EncodeToString(argon2.IDKey([]byte(pass), []byte(salt), 3, 64*1024, 2, 32))
+var passwordSlots = make(chan struct{}, 4)
+
+func password(ctx context.Context, pass, salt string) (string, error) {
+	select {
+	case passwordSlots <- struct{}{}:
+		defer func() { <-passwordSlots }()
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+	return hex.EncodeToString(argon2.IDKey([]byte(pass), []byte(salt), 3, 64*1024, 2, 32)), nil
 }
 
 func (s Service) Seed(ctx context.Context) error {
 	for _, name := range []string{"member", "admin"} {
 		salt := rand.Text()
-		if err := s.Q.Seed(ctx, sqlc.SeedParams{Username: name, Role: name, DisplayName: "Demo " + name, PasswordHash: salt + "$" + password("demo-"+name, salt)}); err != nil {
+		hash, err := password(ctx, "demo-"+name, salt)
+		if err != nil {
+			return err
+		}
+		if err := s.Q.Seed(ctx, sqlc.SeedParams{Username: name, DisplayName: "Demo " + name, PasswordHash: pgtype.Text{String: salt + "$" + hash, Valid: true}}); err != nil {
 			return err
 		}
 	}
@@ -39,13 +52,20 @@ func (s Service) Login(ctx context.Context, user, pass string) (string, string, 
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", "", err
 	}
-	salt, want, _ := strings.Cut(row.PasswordHash, "$")
-	got := password(pass, salt)
+	salt, want, _ := strings.Cut(row.PasswordHash.String, "$")
+	got, hashErr := password(ctx, pass, salt)
+	if hashErr != nil {
+		return "", "", hashErr
+	}
 	if subtle.ConstantTimeCompare([]byte(got), []byte(want)) != 1 || err != nil {
 		return "", "", ErrInvalidCredentials
 	}
+	return s.Start(ctx, row.ID)
+}
+
+func (s Service) Start(ctx context.Context, id pgtype.UUID) (string, string, error) {
 	token, csrf := rand.Text(), rand.Text()
-	return token, csrf, s.Q.Login(ctx, sqlc.LoginParams{UserID: row.ID, TokenHash: digest(token), CsrfToken: csrf})
+	return token, csrf, s.Q.Login(ctx, sqlc.LoginParams{UserID: id, TokenHash: digest(token), CsrfToken: csrf})
 }
 
 func (s Service) Session(ctx context.Context, token string) (sqlc.LookupRow, error) {

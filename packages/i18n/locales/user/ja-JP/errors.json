@@ -6,5 +6,7 @@
   "error.conflict": "データが更新されました。再読み込みしてください",
   "error.internal": "サービスを利用できません",
   "error.guard_challenge": "セキュリティ確認を完了してください",
-  "error.rate_limited": "リクエストが多すぎます。しばらくしてから再試行してください。"
+  "error.rate_limited": "リクエストが多すぎます。しばらくしてから再試行してください。",
+  "error.not_found": "指定した情報が見つかりません",
+  "error.consent_required": "現在の利用規約に同意してください"
 }

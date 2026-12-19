@@ -5,5 +5,7 @@
   "common.welcome": "{name} 님, 환영합니다",
   "capability.auth": "계정 및 세션",
   "capability.policies": "운영 정책",
-  "capability.audit": "감사 기록"
+  "capability.audit": "감사 기록",
+  "capability.auth.local": "로컬 비밀번호 로그인",
+  "capability.auth.oidc": "통합 로그인"
 }

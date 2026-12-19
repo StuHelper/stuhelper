@@ -5,5 +5,7 @@
   "common.welcome": "ようこそ、{name} さん",
   "capability.auth": "アカウントとセッション",
   "capability.policies": "運用ポリシー",
-  "capability.audit": "監査ログ"
+  "capability.audit": "監査ログ",
+  "capability.auth.local": "ローカルパスワードでログイン",
+  "capability.auth.oidc": "シングルサインオン"
 }

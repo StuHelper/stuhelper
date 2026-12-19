@@ -12,12 +12,22 @@ export function createAdminApp(options: AppOptions = {}) {
       {
         path: '/',
         component: Policies,
-        meta: { title: 'policies.title', admin: true, menu: true, capability: 'policies' },
+        meta: {
+          title: 'policies.title',
+          permission: 'platform.policies.read',
+          menu: true,
+          capability: 'policies',
+        },
       },
       {
         path: '/audit',
         component: Audit,
-        meta: { title: 'audit.title', admin: true, menu: true, capability: 'audit' },
+        meta: {
+          title: 'audit.title',
+          permission: 'platform.audit.read',
+          menu: true,
+          capability: 'audit',
+        },
       },
     ],
     messages,

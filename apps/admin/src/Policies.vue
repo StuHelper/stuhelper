@@ -3,10 +3,17 @@ import { reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Button, Alert } from 'ant-design-vue'
 import { type components } from '@stuhelper/client-core'
-import { errorKey, useScopedQuery, useScopedMutation, useSchoolScope } from '@stuhelper/vue-core'
+import {
+  errorKey,
+  useScopedQuery,
+  useScopedMutation,
+  useSchoolScope,
+  useRuntime,
+} from '@stuhelper/vue-core'
 const { t } = useI18n()
 type Policy = components['schemas']['Policy']
 const school = useSchoolScope()
+const { principal } = useRuntime()
 const saved = ref('')
 const draft = reactive<Record<string, string>>({})
 const reasons = reactive<Record<string, string>>({})
@@ -24,7 +31,7 @@ const update = useScopedMutation<Policy>(async (h, p, key) => {
       value,
       expected_revision: p.revision,
       school: p.school ? school.value : '',
-      reason: reasons[p.key] || t('policies.title'),
+      reason: reasons[p.key]?.trim(),
     },
   })
   delete draft[p.key]
@@ -42,11 +49,16 @@ const update = useScopedMutation<Policy>(async (h, p, key) => {
   <article v-for="p in data" :key="p.key" :data-testid="p.key">
     <h2>{{ t(p.title) }}</h2>
     <p>{{ t(p.description) }} · {{ t('policies.revision') }} {{ p.revision }}</p>
-    <form @submit.prevent="update.mutate(p)">
+    <form
+      v-if="
+        principal?.is_super_admin || principal?.permissions.includes('platform.policies.manage')
+      "
+      @submit.prevent="update.mutate(p)"
+    >
       <input
-        v-if="p.kind === 'int'"
+        v-if="p.kind === 'int' || p.kind === 'text'"
         :aria-label="t(p.title)"
-        type="number"
+        :type="p.kind === 'int' ? 'number' : 'text'"
         required
         :value="draft[p.key] ?? p.effective"
         :min="p.min"
@@ -70,6 +82,7 @@ const update = useScopedMutation<Policy>(async (h, p, key) => {
       <input
         v-model="reasons[p.key]"
         maxlength="500"
+        :required="!principal?.is_super_admin"
         :placeholder="t('policies.reason')"
         :aria-label="t('policies.reason')"
       />
