@@ -17,7 +17,8 @@
 1. **切片设计卡对齐**
    - 开工前输出 1 页精简设计卡，明确：终态表结构、新增权限点、新增策略（核对总量约 30–40 项预算）、路由元数据（`Auth`/`Permission`/`Scope`/`Cache`/`Guard`/`Consent`）、UI 范围与 E2E 验收用例。
    - 经负责人确认后再派单实现。
-2. **终态编码实现（Codex `gpt-6.3-astra` `xhigh`）**
+2. **终态编码实现（实现代理 / Generator）**
+   - 选用符合 [CONTRIBUTING.md](../CONTRIBUTING.md) 能力要求的前沿高推理编码模型执行，不绑定特定版本型号，随模型迭代自然升级。
    - 严格按设计卡与 [architecture.md](architecture.md) 一次性完成终态实现，零旧模型兼容层、零手搓已选定生态库的轮子、零千行上帝 Service。
    - 文案改动仅编辑分域 `zh-CN` 源词典；变更契约后必须运行 `make generate`，禁止手改生成文件。
 3. **差量翻译与双仓确定性全栈验证**
@@ -27,7 +28,8 @@
      - `make check`（`go test -race -count=1 ./...`、真实 PG18 目录授权校验、`golangci-lint`、`check:i18n`、`vue-tsc`、`eslint --max-warnings 0`、`vitest`、Web 与 Admin 构建及 `/admin/` 子路径校验、`actionlint`）；
      - `make test-e2e`（零 `/api/*` Mock 的真实全栈 Chromium E2E）。
    - 若本机存在并列检出的扩展仓库，必须同步执行其 `make generate check` 联检，防止公开 SPI 变更破坏单向依赖。
-4. **跨模型独立根因复审闭环（Gemini 4 Neon `high`/`xhigh` ↔ Astra `xhigh`）**
+4. **跨模型独立根因复审闭环（独立复审代理 ↔ 实现代理）**
+   - 优先选用与实现侧不同模型家族、且上下文完全隔离的前沿高推理模型逐行复审，避免同源盲区。
    - 独立上下文逐行复审架构不变量、越权/隐私隔离、缓存泄露、边界条件、造轮子与「表面打补丁」问题。
    - 每条缺陷必须同时写明**根因分析与根因修法**。
    - 生成侧逐条确认或提供证据反证，双方达成 100% 一致后按根因修复，重跑第 3 步全套验证并提交复审，循环直至 **0 缺陷 `approved`**。
