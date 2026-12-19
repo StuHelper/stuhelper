@@ -298,7 +298,7 @@ describe('shared authentication', () => {
       await session.logout.mutateAsync()
       expect(session.logoutUnconfirmed.value).toBe(false)
 
-      // 4) Stale in-flight logout failing after a new login must not clear the new session or set logoutUnconfirmed.
+      // 4) Stale in-flight logout failing with network error after a new login must not clear the new session or set logoutUnconfirmed.
       await session.login.mutateAsync({ username: 'demo', password: 'demo-secret' })
       await vi.waitFor(() => expect(host.textContent).toBe('admin'))
       logoutMode = 'hang'
@@ -309,6 +309,162 @@ describe('shared authentication', () => {
       rejectStaleLogout()
       await stale
       expect(session.principal.value?.role).toBe('admin')
+      expect(session.logoutUnconfirmed.value).toBe(false)
+    } finally {
+      onlineManager.setOnline(true)
+      app.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('handles the full logout HTTP response matrix and race conditions', async () => {
+    let runtime!: ReturnType<typeof useRuntime>
+    let session!: ReturnType<typeof useSession>
+    let sessionChecks = 0
+    let loggedIn = true
+    let responder: () => Promise<Response> = async () => new Response(null, { status: 204 })
+
+    vi.stubGlobal('fetch', async (r: Request) => {
+      const path = new URL(r.url).pathname
+      if (path.endsWith('/session')) {
+        sessionChecks++
+        return loggedIn
+          ? Response.json(
+              { id: '1', name: 'Admin', role: 'admin' },
+              { headers: { 'Cache-Control': 'no-store' } },
+            )
+          : Response.json({ code: 'unauthorized' }, { status: 401 })
+      }
+      if (path.endsWith('/login')) {
+        loggedIn = true
+        return new Response(null, { status: 204 })
+      }
+      if (path.endsWith('/logout')) return responder()
+      return new Response(null, { status: 204 })
+    })
+
+    const Page = defineComponent({
+      setup() {
+        runtime = useRuntime()
+        session = useSession()
+        return () => h('span', session.principal.value?.role ?? '-')
+      },
+    })
+    const host = document.createElement('div')
+    const app = createShell(
+      Page,
+      [{ path: '/', component: Page, meta: { title: 'common.home' } }],
+      { 'zh-CN': {} },
+      {},
+    )
+    const cases: Array<{
+      name: string
+      respond: () => Promise<Response>
+      expectUnconfirmed: boolean
+      expectError?: { status: number; code: string }
+      expectNetworkReject?: boolean
+    }> = [
+      {
+        name: '204 success',
+        respond: async () => {
+          loggedIn = false
+          return new Response(null, { status: 204 })
+        },
+        expectUnconfirmed: false,
+      },
+      {
+        name: '401 unauthorized (already revoked)',
+        respond: async () => Response.json({ code: 'unauthorized' }, { status: 401 }),
+        expectUnconfirmed: false,
+      },
+      {
+        name: '403 csrf (server session remains live)',
+        respond: async () => Response.json({ code: 'csrf' }, { status: 403 }),
+        expectUnconfirmed: true,
+        expectError: { status: 403, code: 'csrf' },
+      },
+      {
+        name: '403 forbidden',
+        respond: async () => Response.json({ code: 'forbidden' }, { status: 403 }),
+        expectUnconfirmed: true,
+        expectError: { status: 403, code: 'forbidden' },
+      },
+      {
+        name: '500 internal',
+        respond: async () => Response.json({ code: 'internal' }, { status: 500 }),
+        expectUnconfirmed: true,
+        expectError: { status: 500, code: 'internal' },
+      },
+      {
+        name: 'network error',
+        respond: async () => {
+          throw new TypeError('Failed to fetch')
+        },
+        expectUnconfirmed: true,
+        expectNetworkReject: true,
+      },
+    ]
+
+    try {
+      app.mount(host)
+      await vi.waitFor(() => expect(host.textContent).toBe('admin'))
+
+      for (const tc of cases) {
+        if (!session.principal.value) {
+          await session.login.mutateAsync({ username: 'demo', password: 'demo-secret' })
+          await vi.waitFor(() => expect(host.textContent).toBe('admin'))
+        }
+        runtime.client.setQueryData(['audit'], `secret-${tc.name}`)
+        const checksBefore = sessionChecks
+        responder = tc.respond
+        const attempt = session.logout.mutateAsync()
+        // Always clears local state synchronously before the HTTP request settles.
+        expect(session.principal.value).toBeUndefined()
+        expect(runtime.client.getQueryData(['audit'])).toBeUndefined()
+        if (tc.expectError) {
+          await expect(attempt).rejects.toMatchObject(tc.expectError)
+        } else if (tc.expectNetworkReject) {
+          await expect(attempt).rejects.toThrow(TypeError)
+        } else {
+          await attempt
+        }
+        expect(session.logoutUnconfirmed.value).toBe(tc.expectUnconfirmed)
+        expect(sessionChecks).toBe(checksBefore)
+      }
+
+      // Stale logout resolving with 403 csrf after a newer login must be aborted without touching the new session.
+      await session.login.mutateAsync({ username: 'demo', password: 'demo-secret' })
+      await vi.waitFor(() => expect(host.textContent).toBe('admin'))
+      let resolveStale403!: (r: Response) => void
+      responder = () =>
+        new Promise<Response>((resolve) => {
+          resolveStale403 = resolve
+        })
+      const stale403 = session.logout.mutateAsync()
+      await vi.waitFor(() => expect(resolveStale403).toBeDefined())
+      await session.login.mutateAsync({ username: 'demo', password: 'demo-secret' })
+      await vi.waitFor(() => expect(host.textContent).toBe('admin'))
+      resolveStale403(Response.json({ code: 'csrf' }, { status: 403 }))
+      await stale403
+      expect(session.principal.value?.role).toBe('admin')
+      expect(session.logoutUnconfirmed.value).toBe(false)
+
+      // Earlier hanging logout superseded by a newer 204 logout must not flip logoutUnconfirmed back to true.
+      let rejectEarlier!: () => void
+      responder = () =>
+        new Promise<Response>((_, reject) => {
+          rejectEarlier = () => reject(new TypeError('Late offline failure'))
+        })
+      const earlier = session.logout.mutateAsync()
+      await vi.waitFor(() => expect(rejectEarlier).toBeDefined())
+      responder = async () => {
+        loggedIn = false
+        return new Response(null, { status: 204 })
+      }
+      await session.logout.mutateAsync()
+      expect(session.logoutUnconfirmed.value).toBe(false)
+      rejectEarlier()
+      await earlier
       expect(session.logoutUnconfirmed.value).toBe(false)
     } finally {
       onlineManager.setOnline(true)

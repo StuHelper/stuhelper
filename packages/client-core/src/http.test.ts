@@ -10,13 +10,14 @@ import {
 } from './index'
 function setup(send: (r: Request) => Promise<Response>, guard?: GuardChallengeCoordinator) {
   const scope = { principal: 'a', school: 's', locale: 'en-US' }
-  const http = new HttpClient(
-    () => scope,
-    'http://localhost',
-    () => '',
+  const http = new HttpClient({
+    scope: () => scope,
+    baseUrl: 'http://localhost',
+    csrf: () => '',
     guard,
-    send,
-  )
+    transport: send,
+    onAuthError: () => {},
+  })
   return { http, scope }
 }
 const path = '/api/v1/auth/session'
@@ -133,14 +134,13 @@ it.each([401, 403] as const)('rejects late responses after terminal %s', async (
     .fn()
     .mockReturnValueOnce(delayed)
     .mockResolvedValueOnce(Response.json({ code: 'forbidden' }, { status }))
-  const http = new HttpClient(
-    () => ({ principal: 'admin', school: '', locale: 'en-US' }),
-    'http://localhost',
-    () => '',
-    undefined,
-    send,
-    notify,
-  )
+  const http = new HttpClient({
+    scope: () => ({ principal: 'admin', school: '', locale: 'en-US' }),
+    baseUrl: 'http://localhost',
+    csrf: () => '',
+    transport: send,
+    onAuthError: notify,
+  })
   const old = http.api().GET(path)
   await expect(http.api().GET(path)).rejects.toMatchObject({ status })
   finish(Response.json({ role: 'admin' }, { headers: { ETag: '"old"' } }))

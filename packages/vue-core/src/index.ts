@@ -79,6 +79,7 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
   const locale = ref(localStorage.getItem('locale') ?? 'zh-CN')
   if (!Object.hasOwn(messages, locale.value)) locale.value = 'zh-CN'
   const sessionEpoch = ref(0)
+  const authSeq = ref(0)
   const sessionEnabled = ref(true)
   const logoutUnconfirmed = ref(false)
   function clearSession(refresh: boolean) {
@@ -108,14 +109,13 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
     locale: locale.value,
   })
   const handler = extensions.find((e) => e.guardChallengeHandler)?.guardChallengeHandler
-  const http = new HttpClient(
+  const http = new HttpClient({
     scope,
-    location.origin,
+    baseUrl: location.origin,
     csrf,
-    new GuardChallengeCoordinator(handler),
-    undefined,
-    handleAuthError,
-  )
+    guard: new GuardChallengeCoordinator(handler),
+    onAuthError: handleAuthError,
+  })
   return {
     http,
     scope,
@@ -123,6 +123,7 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
     school,
     principal,
     sessionEpoch,
+    authSeq,
     sessionEnabled,
     logoutUnconfirmed,
     clearSession,
@@ -205,7 +206,7 @@ export function useCapabilities() {
   )
 }
 export function useSession() {
-  const { principal, http, sessionEpoch, sessionEnabled, logoutUnconfirmed, clearSession } =
+  const { principal, http, sessionEpoch, authSeq, sessionEnabled, logoutUnconfirmed, clearSession } =
     useRuntime()
   const session = useQuery({
     queryKey: computed(() => ['session', sessionEpoch.value] as const),
@@ -213,7 +214,10 @@ export function useSession() {
 
     queryFn: async (ctx) => {
       const user = (await http.forQuery(ctx)().GET('/api/v1/auth/session')).data!
-      if (ctx.queryKey[1] === sessionEpoch.value && !ctx.signal.aborted) principal.value = user
+      if (ctx.queryKey[1] === sessionEpoch.value && !ctx.signal.aborted) {
+        principal.value = user
+        authSeq.value++
+      }
       return user
     },
   })
@@ -233,6 +237,7 @@ export function useSession() {
       } finally {
         credentials.password = ''
       }
+      authSeq.value++
       logoutUnconfirmed.value = false
       rawLogout.reset()
       clearSession(true)
@@ -266,37 +271,42 @@ export function useSession() {
     },
   }
   // Clear local session state immediately so offline/failed logout cannot leave sensitive views visible.
+  // Track logout races with authSeq instead of sessionEpoch because 401/403 cleanup bumps sessionEpoch.
   const rawLogout = useMutation<void, unknown, number>({
     networkMode: 'always',
     retry: false,
     gcTime: 0,
-    mutationFn: async (logoutEpoch) => {
+    mutationFn: async (logoutSeq) => {
       try {
         await http.api().POST('/api/v1/auth/logout')
-        if (sessionEpoch.value === logoutEpoch) logoutUnconfirmed.value = false
+        if (authSeq.value === logoutSeq) logoutUnconfirmed.value = false
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') return
+        if (authSeq.value !== logoutSeq) return
         if (err instanceof HttpError && err.status === 401) {
-          if (!principal.value && !sessionEnabled.value) logoutUnconfirmed.value = false
+          logoutUnconfirmed.value = false
           return
         }
-        if (sessionEpoch.value !== logoutEpoch) return
         logoutUnconfirmed.value = true
         throw err
       }
     },
   })
+  function startLogout() {
+    authSeq.value++
+    const seq = authSeq.value
+    clearSession(false)
+    return seq
+  }
   const logout = {
     isPending: rawLogout.isPending,
     error: rawLogout.error,
     reset: rawLogout.reset,
     mutate: () => {
-      clearSession(false)
-      rawLogout.mutate(sessionEpoch.value)
+      rawLogout.mutate(startLogout())
     },
     mutateAsync: async () => {
-      clearSession(false)
-      await rawLogout.mutateAsync(sessionEpoch.value)
+      await rawLogout.mutateAsync(startLogout())
     },
   }
   return {

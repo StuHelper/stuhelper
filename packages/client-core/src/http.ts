@@ -74,18 +74,32 @@ export class Mutation<T> {
     return this.run(this.key)
   }
 }
+export interface HttpClientOptions {
+  scope: () => Scope
+  baseUrl: string
+  csrf: () => string
+  onAuthError: (status: 401 | 403) => void
+  guard?: GuardChallengeCoordinator
+  transport?: (r: Request) => Promise<Response>
+}
 export class HttpClient {
   readonly cache = new EtagMemoryCache()
   readonly rate = new RateLimitTracker()
+  private readonly scope: () => Scope
+  private readonly baseUrl: string
+  private readonly csrf: () => string
+  private readonly guard: GuardChallengeCoordinator
+  private readonly transport: (r: Request) => Promise<Response>
+  private readonly onAuthError: (status: 401 | 403) => void
   private epoch = 0
-  constructor(
-    private scope: () => Scope,
-    private baseUrl: string,
-    private csrf: () => string,
-    private guard = new GuardChallengeCoordinator(),
-    private transport: (r: Request) => Promise<Response> = (r) => fetch(r),
-    private onAuthError?: (status: 401 | 403) => void,
-  ) {}
+  constructor(options: HttpClientOptions) {
+    this.scope = options.scope
+    this.baseUrl = options.baseUrl
+    this.csrf = options.csrf
+    this.onAuthError = options.onAuthError
+    this.guard = options.guard ?? new GuardChallengeCoordinator()
+    this.transport = options.transport ?? ((r) => fetch(r))
+  }
   clear() {
     this.epoch++
     this.cache.clear()
@@ -140,10 +154,8 @@ export class HttpClient {
           let handled = false
           if (response.status === 401 || response.status === 403) {
             this.clear()
-            if (this.onAuthError) {
-              handled = true
-              this.onAuthError(response.status)
-            }
+            handled = true
+            this.onAuthError(response.status)
           }
           const errorEpoch = this.epoch
           const problem = await response.json().catch(() => null)
