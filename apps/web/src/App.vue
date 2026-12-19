@@ -1,73 +1,277 @@
 <script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
+import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { watchEffect } from 'vue'
+import { ChevronDown, Globe, House, LockKeyhole, UserRound, X } from 'lucide-vue-next'
 import {
-  AccountForm,
-  LanguagePicker,
+  DialogClose,
+  DialogContent,
+  DialogOverlay,
+  DialogPortal,
+  DialogRoot,
+  DialogTitle,
+  DialogTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuPortal,
+  DropdownMenuRoot,
+  DropdownMenuTrigger,
+} from 'reka-ui'
+import { direction } from '@stuhelper/i18n'
+import {
   ContentGuardSlot,
-  useSession,
+  LanguagePicker,
+  oidcLoginUrl,
   useNavigation,
+  useSession,
 } from '@stuhelper/vue-core'
 import logo from '../../../assets/logo/mark.svg'
-const { t } = useI18n()
+import { products } from './products'
+import AccountMenu from './AccountMenu.vue'
+import ConsentGate from './ConsentGate.vue'
+import SignIn from './SignIn.vue'
+import ThemeToggle from './ThemeToggle.vue'
+
+const { t, locale } = useI18n()
+const route = useRoute()
 const { principal, login, logout, logoutUnconfirmed, loading } = useSession()
-const { menus, current } = useNavigation()
+const { current, localAuth, oidc, ready } = useNavigation()
+const signInOpen = ref(false)
+const requiresLogin = computed(() => route.meta.member && !principal.value)
+const product = computed(() => {
+  if (route.path === '/') return 'portal'
+  if (route.path === products.api.path) return 'api'
+  if (route.path === '/store') return 'store'
+  if (route.path === '/campus') return 'campus'
+  return 'account'
+})
+const promotional = computed(() => ['portal', 'api', 'store'].includes(product.value))
+const activeProduct = computed(() =>
+  product.value === 'portal' && route.hash === '#platform' ? 'platform' : product.value,
+)
+const productLinks = [
+  { to: '/campus', label: 'nav.campus', product: 'campus' },
+  { to: products.api.path, name: products.api.name, product: 'api' },
+  { to: '/store', name: products.store.name, product: 'store' },
+  { to: { path: '/', hash: '#platform' }, label: 'nav.platform', product: 'platform' },
+] as const
+const inBar = (link: (typeof productLinks)[number]) =>
+  link.product === activeProduct.value ||
+  (link.product === 'campus' && !productLinks.some((item) => item.product === activeProduct.value))
+const tabItems = [
+  { to: '/', label: 'common.home', icon: House },
+  { to: '/profile', label: 'nav.me', icon: UserRound },
+] as const
+function currentReturnTo() {
+  const base = import.meta.env.BASE_URL.endsWith('/')
+    ? import.meta.env.BASE_URL
+    : import.meta.env.BASE_URL + '/'
+  const url = new URL(route.fullPath.replace(/^\//, ''), location.origin + base)
+  return url.pathname + url.search
+}
+const pureSso = computed(() => oidc.value && !localAuth.value)
+
 watchEffect(() => {
-  document.title = 'StuHelper · ' + t(current.value?.title ?? 'common.home')
+  if (product.value === 'api' || product.value === 'store') {
+    document.title = products[product.value].fullName
+    return
+  }
+  const key = current.value?.title ?? 'common.home'
+  document.title = 'StuHelper · ' + t(key)
+})
+watch([principal, () => route.path], () => {
+  signInOpen.value = false
+})
+watch(signInOpen, () => {
+  login.reset()
+})
+
+const scrolled = ref(false)
+const links = ref<HTMLElement>()
+const pill = ref<{ left: string; width: string; ready: boolean }>()
+function measure() {
+  const currentLink = links.value?.querySelector<HTMLElement>('[aria-current="page"]')
+  if (!currentLink || currentLink.offsetWidth === 0) {
+    pill.value = undefined
+    return
+  }
+  const readyToSlide = !!pill.value
+  pill.value = {
+    left: currentLink.offsetLeft + 'px',
+    width: currentLink.offsetWidth + 'px',
+    ready: readyToSlide,
+  }
+}
+function trackScroll() {
+  scrolled.value = window.scrollY > 4
+}
+let resize: ResizeObserver | undefined
+watch([() => route.path, () => route.hash, () => route.matched.length, locale], measure, {
+  flush: 'post',
+})
+onMounted(() => {
+  measure()
+  void document.fonts?.ready.then(measure)
+  trackScroll()
+  window.addEventListener('scroll', trackScroll, { passive: true })
+  resize = new ResizeObserver(measure)
+  if (links.value) resize.observe(links.value)
+})
+onBeforeUnmount(() => {
+  resize?.disconnect()
+  window.removeEventListener('scroll', trackScroll)
 })
 </script>
 <template>
-  <main class="mx-auto max-w-5xl px-5 py-7 sm:px-10">
-    <header class="flex flex-wrap items-center justify-between gap-3">
-      <div class="flex items-center gap-2 text-xl font-bold tracking-tight">
-        <img :src="logo" alt="" width="40" />StuHelper
-      </div>
-      <nav class="flex flex-wrap gap-4">
-        <RouterLink
-          v-for="item in menus"
-          :key="item.path"
-          :to="item.path"
-          class="text-indigo-700"
-          >{{ t(item.meta.title) }}</RouterLink
-        >
-      </nav>
-      <LanguagePicker />
-    </header>
-    <div class="mt-14 grid gap-8 md:mt-28 md:grid-cols-[1.25fr_1fr]">
-      <ContentGuardSlot>
-        <RouterView v-if="current" />
-      </ContentGuardSlot>
-      <section
-        class="rounded-3xl border border-slate-200 bg-white p-7 shadow-xl shadow-indigo-100/50"
-      >
-        <template v-if="principal">
-          <h2 class="mb-6 text-2xl font-semibold">
-            {{ t('common.welcome', { name: principal.name }) }}
-          </h2>
-          <button class="cursor-pointer text-indigo-700" @click="logout.mutate()">
-            {{ t('auth.logout') }}
-          </button>
-        </template>
-        <template v-else-if="!loading">
-          <h2 class="mb-6 text-2xl font-semibold">{{ t('auth.login') }}</h2>
-          <div v-if="logoutUnconfirmed" class="mb-4 grid gap-2 text-sm">
-            <p role="alert" class="break-words text-rose-700">{{ t('auth.logoutUnconfirmed') }}</p>
-            <button
-              type="button"
-              class="w-fit cursor-pointer text-indigo-700 disabled:opacity-50"
-              :disabled="logout.isPending.value"
-              @click="logout.mutate()"
+  <div class="shell" :class="{ 'has-tabbar': !promotional }" :data-product="product">
+    <header class="nav" :class="{ scrolled }">
+      <div class="container">
+        <div class="nav-bar">
+          <RouterLink class="brand" to="/" aria-label="StuHelper">
+            <img :src="logo" alt="" width="26" height="26" />
+            <span class="brand-name">StuHelper</span>
+          </RouterLink>
+          <nav ref="links" class="nav-links" :aria-label="t('nav.primary')">
+            <span
+              v-if="pill"
+              aria-hidden="true"
+              class="nav-pill"
+              :class="{ ready: pill.ready }"
+              :style="{ left: pill.left, width: pill.width }"
+            />
+            <RouterLink
+              v-for="link in productLinks"
+              :key="link.product"
+              :to="link.to"
+              :class="{ 'other-product': !inBar(link) }"
+              :aria-current="activeProduct === link.product ? 'page' : undefined"
             >
-              {{ t('auth.retryLogout') }}
-            </button>
+              {{ 'label' in link ? t(link.label) : link.name }}
+            </RouterLink>
+            <DropdownMenuRoot :modal="false" :dir="direction(locale)">
+              <DropdownMenuTrigger class="product-menu" :aria-label="t('nav.products')">
+                <ChevronDown aria-hidden="true" />
+              </DropdownMenuTrigger>
+              <DropdownMenuPortal>
+                <DropdownMenuContent class="menu" align="start" :side-offset="8">
+                  <DropdownMenuItem v-for="link in productLinks" :key="link.product" as-child>
+                    <RouterLink
+                      class="menu-item"
+                      :to="link.to"
+                      :aria-current="activeProduct === link.product ? 'page' : undefined"
+                    >
+                      {{ 'label' in link ? t(link.label) : link.name }}
+                    </RouterLink>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenuPortal>
+            </DropdownMenuRoot>
+          </nav>
+          <div class="nav-tools">
+            <ThemeToggle />
+            <span class="locale">
+              <Globe aria-hidden="true" />
+              <LanguagePicker class="locale-select" />
+            </span>
+            <AccountMenu v-if="principal" :principal="principal" @logout="logout.mutate()" />
+            <a
+              v-else-if="!loading && pureSso"
+              class="btn btn-sm btn-primary"
+              data-testid="sign-in"
+              :href="oidcLoginUrl(currentReturnTo())"
+            >
+              {{ t('auth.login') }}
+            </a>
+            <DialogRoot v-else-if="!loading && (localAuth || oidc)" v-model:open="signInOpen">
+              <DialogTrigger class="btn btn-sm btn-primary" data-testid="sign-in">
+                {{ t('auth.login') }}
+              </DialogTrigger>
+              <DialogPortal>
+                <DialogOverlay class="sheet-overlay" />
+                <DialogContent class="sheet" :aria-describedby="undefined">
+                  <span class="sheet-grabber" aria-hidden="true" />
+                  <div class="sheet-head">
+                    <DialogTitle class="sheet-title">{{ t('auth.login') }}</DialogTitle>
+                    <DialogClose class="btn btn-icon btn-ghost" :aria-label="t('auth.close')">
+                      <X aria-hidden="true" />
+                    </DialogClose>
+                  </div>
+                  <SignIn
+                    :local-auth="localAuth"
+                    :oidc="oidc"
+                    :login="login"
+                    :return-to="currentReturnTo()"
+                  />
+                </DialogContent>
+              </DialogPortal>
+            </DialogRoot>
           </div>
-          <AccountForm
-            :busy="login.isPending.value"
-            :error="login.error.value"
-            @login="login.mutate($event)"
-          />
-        </template>
-      </section>
-    </div>
-  </main>
+        </div>
+      </div>
+    </header>
+    <main class="container shell-main">
+      <div v-if="logoutUnconfirmed" class="notice notice-warning">
+        <p role="alert">{{ t('auth.logoutUnconfirmed') }}</p>
+        <button class="btn btn-sm" :disabled="logout.isPending.value" @click="logout.mutate()">
+          {{ t('auth.retryLogout') }}
+        </button>
+      </div>
+      <ContentGuardSlot>
+        <ConsentGate
+          v-if="principal?.consent_required && (route.meta.member || route.path === '/')"
+          @logout="logout.mutate()"
+        />
+        <section
+          v-else-if="requiresLogin && !loading && ready"
+          id="login"
+          class="card sign-in"
+        >
+          <span class="sign-in-icon" aria-hidden="true"><LockKeyhole /></span>
+          <h1>{{ t('account.signInRequired') }}</h1>
+          <p class="muted">{{ t('account.signInHint') }}</p>
+          <a
+            v-if="pureSso"
+            class="btn btn-primary"
+            :href="oidcLoginUrl(currentReturnTo())"
+          >
+            {{ t('auth.login') }}
+          </a>
+          <div v-else-if="oidc || localAuth" class="sign-in-body stack">
+            <SignIn
+              :local-auth="localAuth"
+              :oidc="oidc"
+              :login="login"
+              :return-to="currentReturnTo()"
+            />
+          </div>
+          <p v-else role="alert">{{ t('error.unauthorized') }}</p>
+        </section>
+        <RouterView v-else-if="current && !loading" />
+        <p v-else-if="!loading && !requiresLogin">{{ t('error.not_found') }}</p>
+      </ContentGuardSlot>
+    </main>
+    <footer class="shell-footer">
+      <div class="container footer-row">
+        <span class="footer-brand">StuHelper</span>
+        <nav class="footer-links" :aria-label="t('nav.products')">
+          <RouterLink v-for="link in productLinks" :key="link.product" :to="link.to">
+            {{ 'label' in link ? t(link.label) : link.name }}
+          </RouterLink>
+        </nav>
+        <span class="footer-note">{{ t('shell.footer') }}</span>
+      </div>
+    </footer>
+    <nav v-if="!promotional" class="tabbar" :aria-label="t('nav.campusSections')">
+      <RouterLink
+        v-for="item in tabItems"
+        :key="item.to"
+        class="tabbar-item"
+        :to="item.to"
+        :aria-current="route.path === item.to ? 'page' : undefined"
+      >
+        <component :is="item.icon" aria-hidden="true" />
+        <span>{{ t(item.label) }}</span>
+      </RouterLink>
+    </nav>
+  </div>
 </template>

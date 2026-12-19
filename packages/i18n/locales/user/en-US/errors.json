@@ -6,5 +6,7 @@
   "error.conflict": "Data changed. Refresh and try again.",
   "error.internal": "Service unavailable",
   "error.guard_challenge": "Complete the security check",
-  "error.rate_limited": "Too many requests. Try again later."
+  "error.rate_limited": "Too many requests. Try again later.",
+  "error.not_found": "Requested resource not found",
+  "error.consent_required": "Accept the current terms of use to continue"
 }

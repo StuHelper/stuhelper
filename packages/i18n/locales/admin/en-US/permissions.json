@@ -1,0 +1,10 @@
+{
+  "permission.platform.roles.read": "View roles",
+  "permission.platform.roles.manage": "Manage roles",
+  "permission.platform.bindings.read": "View role bindings",
+  "permission.platform.bindings.manage": "Manage role bindings",
+  "permission.platform.policies.read": "View policies",
+  "permission.platform.policies.manage": "Manage policies",
+  "permission.platform.audit.read": "View audit logs",
+  "permission.profiles.pii.read": "View sensitive identity information"
+}

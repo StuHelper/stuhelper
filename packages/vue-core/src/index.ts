@@ -36,7 +36,8 @@ export interface AppOptions {
 }
 export function routeAllowed(meta: RouteMeta, user?: User, capabilities: string[] = []) {
   return (
-    (!meta.admin || user?.role === 'admin') &&
+    (!meta.member || !!user) &&
+    (!meta.permission || user?.is_super_admin || user?.permissions.includes(meta.permission)) &&
     (!meta.capability || capabilities.includes(meta.capability))
   )
 }
@@ -62,10 +63,20 @@ export function useNavigation() {
   const { routes, principal } = useRuntime()
   const route = useRoute()
   const { data } = useCapabilities()
-  const capabilities = computed(() => data.value?.enabled ?? [])
+  // Retain the last confirmed public capability list across 403 purges and offline logout.
+  const loaded = computed<string[] | undefined>((previous) =>
+    data.value ? (data.value.enabled ?? []) : previous,
+  )
+  const ready = computed(() => loaded.value !== undefined)
+  const capabilities = computed(() => loaded.value ?? [])
   const menus = computed(() => deriveMenus(routes, principal.value, capabilities.value))
   const current = computed(() => matchedRoute(route, principal.value, capabilities.value))
-  return { menus, current, data }
+  const localAuth = computed(() => capabilities.value.includes('auth.local'))
+  const oidc = computed(() => capabilities.value.includes('auth.oidc'))
+  return { menus, current, data, ready, localAuth, oidc }
+}
+export function oidcLoginUrl(returnTo = location.pathname + location.search) {
+  return '/api/v1/auth/oidc/login?return_to=' + encodeURIComponent(returnTo)
 }
 export function createStuHelperRouter(routes: ClientRoute[]) {
   return createRouter({
@@ -73,10 +84,61 @@ export function createStuHelperRouter(routes: ClientRoute[]) {
     routes: routes.map((r) => ({ ...r, meta: { ...r.meta } })),
   })
 }
+function normalizeSchool(raw: unknown) {
+  const value = typeof raw === 'string' ? raw.trim() : ''
+  return value && value !== '*' ? value : ''
+}
+function readStorage(key: string) {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+function writeStorage(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    // Ignore blocked storage or full quota in restricted browser contexts.
+  }
+}
 function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages: Bundles) {
   const principal = shallowRef<User>()
-  const school = ref('')
-  const locale = ref(localStorage.getItem('locale') ?? 'zh-CN')
+  const router = createStuHelperRouter(routes)
+  const school = computed({
+    get() {
+      return normalizeSchool(router.currentRoute.value.query.school)
+    },
+    set(value: string) {
+      const normalized = normalizeSchool(value)
+      const { query, hash } = router.currentRoute.value
+      void router.replace({ query: { ...query, school: normalized || undefined }, hash })
+    },
+  })
+  const themeKey = 'stuhelper.theme'
+  const media = window.matchMedia?.('(prefers-color-scheme: dark)')
+  const readTheme = (): 'dark' | 'light' => {
+    const saved = readStorage(themeKey)
+    return saved === 'dark' || saved === 'light' ? saved : media?.matches ? 'dark' : 'light'
+  }
+  const theme = ref<'dark' | 'light'>(readTheme())
+  const syncTheme = () => {
+    theme.value = readTheme()
+  }
+  media?.addEventListener('change', syncTheme)
+  const stopThemeWatch = watchEffect(() => {
+    document.documentElement.dataset.theme = theme.value
+    document.documentElement.style.colorScheme = theme.value
+  })
+  function toggleTheme() {
+    theme.value = theme.value === 'dark' ? 'light' : 'dark'
+    writeStorage(themeKey, theme.value)
+  }
+  function disposeTheme() {
+    media?.removeEventListener('change', syncTheme)
+    stopThemeWatch()
+  }
+  const locale = ref(readStorage('locale') ?? 'zh-CN')
   if (!Object.hasOwn(messages, locale.value)) locale.value = 'zh-CN'
   const sessionEpoch = ref(0)
   const authSeq = ref(0)
@@ -90,21 +152,53 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
     sessionEnabled.value = refresh
     sessionEpoch.value++
   }
-  function handleAuthError(status: 401 | 403) {
-    // A terminal session failure must not start another anonymous probe.
-    clearSession(status === 403 && !!principal.value)
+  async function refreshSession() {
+    const { data, error } = await http.api().GET('/api/v1/auth/session')
+    if (error) throw error
+    if (data) {
+      principal.value = data
+      authSeq.value++
+    }
+    return data
   }
-  const client = createScopedQueryClient(
-    (config) => new QueryClient(config),
-    handleAuthError,
-  )
+  let recheckInFlight = false
+  function handleAuthError(status: 401 | 403) {
+    if (status === 401) {
+      clearSession(false)
+      return
+    }
+    // Purge L1 immediately on 403 without unmounting the page or looping on scoped/consent errors.
+    http.clear()
+    purgeQueryCache(client.getQueryCache())
+    if (!principal.value || recheckInFlight) return
+    recheckInFlight = true
+    const beforeAuthSeq = authSeq.value
+    void http
+      .api()
+      .GET('/api/v1/auth/session')
+      .then(({ data }) => {
+        if (!data || authSeq.value !== beforeAuthSeq || !principal.value) return
+        if (JSON.stringify(principal.value) !== JSON.stringify(data)) {
+          principal.value = data
+        }
+      })
+      .catch(() => {
+        // 401 is already handled by HttpClient.onAuthError; ignore transient or aborted rechecks.
+      })
+      .finally(() => {
+        recheckInFlight = false
+      })
+  }
+  const client = createScopedQueryClient((config) => new QueryClient(config), handleAuthError)
   const csrf = () =>
     document.cookie
       .split('; ')
       .find((c) => c.startsWith('stuhelper_csrf='))
       ?.split('=')[1] ?? ''
+  // A permissions-only session recheck must not recreate purged queries.
+  const principalId = computed(() => principal.value?.id ?? '')
   const scope = () => ({
-    principal: principal.value?.id ?? '',
+    principal: principalId.value,
     school: school.value,
     locale: locale.value,
   })
@@ -118,6 +212,10 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
   })
   return {
     http,
+    router,
+    theme,
+    toggleTheme,
+    disposeTheme,
     scope,
     locale,
     school,
@@ -127,6 +225,7 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
     sessionEnabled,
     logoutUnconfirmed,
     clearSession,
+    refreshSession,
     client,
     extensions,
     routes,
@@ -159,11 +258,16 @@ export function createShell(
     const locale = rt.locale.value
     document.documentElement.lang = locale
     document.documentElement.dir = direction(locale)
-    localStorage.setItem('locale', locale)
+    writeStorage('locale', locale)
     i18n.global.locale.value = locale
   })
   if (import.meta.env.VITE_E2E === '1') {
     Object.assign(window, {
+      l1Empty: () =>
+        rt.client
+          .getQueryCache()
+          .getAll()
+          .every((q) => q.state.data === undefined) && rt.http.cache.size === 0,
       sessionCached: () =>
         rt.client
           .getQueryCache()
@@ -171,11 +275,17 @@ export function createShell(
           .some((q) => q.queryKey[0] === 'session' && q.state.data !== undefined),
     })
   }
-  return createApp(root)
+  const app = createApp(root)
     .provide(key, rt)
     .use(i18n)
-    .use(createStuHelperRouter(routes))
+    .use(rt.router)
     .use(VueQueryPlugin, { queryClient: rt.client })
+  app.onUnmount(rt.disposeTheme)
+  return app
+}
+export function useTheme() {
+  const { theme, toggleTheme } = useRuntime()
+  return { theme, toggle: toggleTheme }
 }
 export function useSchoolScope() {
   return useRuntime().school
@@ -186,10 +296,28 @@ export function useScopedQuery<T>(
   args: () => unknown = () => null,
 ) {
   const { http, scope, sessionEpoch } = useRuntime()
-  return useQuery({
+  const authError = shallowRef<unknown>()
+  let runSeq = 0
+  const query = useQuery({
     queryKey: computed(() => [name, sessionEpoch.value, scope(), args()]),
-    queryFn: (ctx) => fetcher(http.forQuery(ctx)),
+    queryFn: async (ctx) => {
+      const seq = ++runSeq
+      authError.value = undefined
+      try {
+        return await fetcher(http.forQuery(ctx))
+      } catch (err) {
+        // purgeQueryCache clears in-flight queries on 403; retain the denial on this observer.
+        if (seq === runSeq && err instanceof HttpError && err.status === 403) {
+          authError.value = err
+        }
+        throw err
+      }
+    },
   })
+  return {
+    ...query,
+    error: computed(() => query.error.value ?? authError.value),
+  }
 }
 export function useScopedMutation<T>(
   fn: (http: HttpClient, input: T, key: string) => Promise<void>,
@@ -200,14 +328,27 @@ export function useScopedMutation<T>(
   })
 }
 export function useCapabilities() {
-  return useScopedQuery(
+  const query = useScopedQuery(
     'capabilities',
     async (api) => (await api().GET('/api/v1/system/capabilities')).data!,
   )
+  // Retain the last confirmed public capability list across 403 purges and offline logout.
+  const data = computed<components['schemas']['Capabilities'] | undefined>(
+    (previous) => query.data.value ?? previous,
+  )
+  return { ...query, data }
 }
 export function useSession() {
-  const { principal, http, sessionEpoch, authSeq, sessionEnabled, logoutUnconfirmed, clearSession } =
-    useRuntime()
+  const {
+    principal,
+    http,
+    sessionEpoch,
+    authSeq,
+    sessionEnabled,
+    logoutUnconfirmed,
+    clearSession,
+    refreshSession,
+  } = useRuntime()
   const session = useQuery({
     queryKey: computed(() => ['session', sessionEpoch.value] as const),
     enabled: sessionEnabled,
@@ -314,6 +455,7 @@ export function useSession() {
     login,
     logout,
     logoutUnconfirmed,
+    refresh: refreshSession,
     loading: computed(() => sessionEnabled.value && session.isPending.value),
   }
 }

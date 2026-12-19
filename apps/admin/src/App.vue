@@ -1,52 +1,158 @@
 <script setup lang="ts">
-import { watchEffect } from 'vue'
+import { computed, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Button, ConfigProvider } from 'ant-design-vue'
+import {
+  Alert,
+  Button,
+  Card,
+  ConfigProvider,
+  Dropdown,
+  Input,
+  Menu,
+  MenuItem,
+  theme as antTheme,
+} from 'ant-design-vue'
 import zh from 'ant-design-vue/es/locale/zh_CN'
 import en from 'ant-design-vue/es/locale/en_US'
-import { useSession, useNavigation, LanguagePicker, AccountForm } from '@stuhelper/vue-core'
+import { ChevronDown, Languages, LogOut, Moon, Sun } from 'lucide-vue-next'
+import { languageName } from '@stuhelper/i18n'
+import {
+  useSession,
+  useNavigation,
+  useTheme,
+  useRuntime,
+  AccountForm,
+  oidcLoginUrl,
+} from '@stuhelper/vue-core'
 import logo from '../../../assets/logo/mark.svg'
-const { t, locale } = useI18n()
+import AdminShell from './AdminShell.vue'
+
+const { t } = useI18n()
+const { locale, locales } = useRuntime()
 const { principal, login, logout, logoutUnconfirmed, loading } = useSession()
-const { menus, current, data } = useNavigation()
+const { menus, current, localAuth, oidc, ready } = useNavigation()
+const { theme, toggle } = useTheme()
+const tokenTheme = computed(() => {
+  const dark = theme.value === 'dark'
+  return {
+    algorithm: dark ? antTheme.darkAlgorithm : antTheme.defaultAlgorithm,
+    components: dark ? undefined : { Tag: { 'orange-7': '#9b4700' } },
+    token: {
+      colorPrimary: dark ? '#2f8cff' : '#0071e3',
+      ...(dark && {
+        colorBgContainer: '#1c1c1e',
+        colorBgElevated: '#242426',
+        colorLink: '#7db7ff',
+        colorLinkHover: '#a6ceff',
+        colorLinkActive: '#609fea',
+      }),
+      borderRadius: 8,
+      controlHeight: 32,
+      fontSize: 14,
+      motionDurationMid: '0.25s',
+      motionEaseOut: 'cubic-bezier(.22, 1, .36, 1)',
+      wireframe: false,
+    },
+  }
+})
 watchEffect(() => {
   document.title = 'StuHelper · ' + t(current.value?.title ?? 'common.admin')
 })
 </script>
 <template>
-  <ConfigProvider :locale="locale === 'zh-CN' ? zh : en">
-    <header>
-      <strong><img :src="logo" width="36" alt="" /> StuHelper · {{ t('common.admin') }}</strong>
-      <LanguagePicker />
-      <Button v-if="principal" @click="logout.mutate()">{{ t('auth.logout') }}</Button>
-    </header>
-    <main v-if="principal">
-      <nav>
-        <RouterLink v-for="item in menus" :key="item.path" :to="item.path">{{
-          t(item.meta.title)
-        }}</RouterLink>
-      </nav>
-      <section v-if="current">
-        <h1>{{ t(current.title) }}</h1>
-        <RouterView />
-      </section>
-      <p v-else-if="data">{{ t('error.forbidden') }}</p>
-    </main>
-    <article v-else-if="!loading" class="signin">
-      <h1>{{ t('auth.login') }}</h1>
-      <div v-if="logoutUnconfirmed" style="display: grid; gap: 0.5rem; margin-bottom: 1rem">
-        <p role="alert" style="color: #ab2845; overflow-wrap: anywhere">
-          {{ t('auth.logoutUnconfirmed') }}
-        </p>
-        <Button :disabled="logout.isPending.value" @click="logout.mutate()">
-          {{ t('auth.retryLogout') }}
+  <ConfigProvider
+    :locale="locale === 'zh-CN' ? zh : en"
+    :theme="tokenTheme"
+    :auto-insert-space-in-button="false"
+  >
+    <AdminShell :menus="menus" :current="current" :ready="ready">
+      <template #tools>
+        <Button
+          type="text"
+          size="small"
+          data-testid="theme"
+          :aria-label="t('common.theme')"
+          :aria-pressed="theme === 'dark'"
+          @click="toggle"
+        >
+          <Sun v-if="theme === 'dark'" :size="16" />
+          <Moon v-else :size="16" />
         </Button>
-      </div>
-      <AccountForm
-        :busy="login.isPending.value"
-        :error="login.error.value"
-        @login="login.mutate($event)"
-      />
-    </article>
+        <Dropdown :trigger="['click']" placement="bottomRight">
+          <Button
+            type="text"
+            size="small"
+            data-testid="language"
+            :aria-label="t('common.language')"
+          >
+            <Languages :size="16" />
+          </Button>
+          <template #overlay>
+            <Menu :selected-keys="[locale]">
+              <MenuItem v-for="lang in locales" :key="lang" @click="locale = lang">
+                <span :lang="lang">{{ languageName(lang) }}</span>
+              </MenuItem>
+            </Menu>
+          </template>
+        </Dropdown>
+        <Dropdown v-if="principal" :trigger="['click']" placement="bottomRight">
+          <Button type="text" size="small" data-testid="account" class="account">
+            <bdi>{{ principal.display_name }}</bdi><ChevronDown :size="14" />
+          </Button>
+          <template #overlay>
+            <Menu>
+              <MenuItem key="logout" @click="logout.mutate()">
+                <template #icon><LogOut :size="16" /></template>
+                {{ t('auth.logout') }}
+              </MenuItem>
+            </Menu>
+          </template>
+        </Dropdown>
+      </template>
+      <Card v-if="!loading" class="signin">
+        <div class="identity">
+          <img width="52" :src="logo" alt="" />StuHelper · {{ t('common.admin') }}
+        </div>
+        <h1>{{ t('auth.login') }}</h1>
+        <Alert
+          v-if="logoutUnconfirmed"
+          type="warning"
+          show-icon
+          :message="t('auth.logoutUnconfirmed')"
+        >
+          <template #action>
+            <Button size="small" :disabled="logout.isPending.value" @click="logout.mutate()">
+              {{ t('auth.retryLogout') }}
+            </Button>
+          </template>
+        </Alert>
+        <Button
+          v-if="oidc && !localAuth"
+          type="primary"
+          size="large"
+          block
+          :href="oidcLoginUrl()"
+        >
+          {{ t('auth.login') }}
+        </Button>
+        <Button v-else-if="oidc" size="large" :href="oidcLoginUrl()">{{
+          t('capability.auth.oidc')
+        }}</Button>
+        <AccountForm
+          v-if="localAuth"
+          :input-component="Input"
+          :busy="login.isPending.value"
+          :error="login.error.value"
+          @login="login.mutate($event)"
+          @clear-error="login.reset()"
+        >
+          <template #submit>
+            <Button html-type="submit" type="primary" size="large" :loading="login.isPending.value">
+              {{ t('auth.login') }}
+            </Button>
+          </template>
+        </AccountForm>
+      </Card>
+    </AdminShell>
   </ConfigProvider>
 </template>

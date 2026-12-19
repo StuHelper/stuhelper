@@ -12,5 +12,15 @@
   "auth.logout": "退出登录",
   "auth.logoutUnconfirmed": "本机已退出并清理数据，服务器会话尚未确认注销。",
   "auth.retryLogout": "重试退出",
-  "common.admin": "管理后台"
+  "common.admin": "管理后台",
+  "capability.auth.local": "本地密码登录",
+  "capability.auth.oidc": "统一身份登录",
+  "common.theme": "切换深浅色",
+  "common.optional": "选填",
+  "common.required": "必填",
+  "common.cancel": "取消",
+  "common.actions": "操作",
+  "shell.sidebar": "切换侧边栏",
+  "shell.switch": "切换学校",
+  "shell.close": "关闭{title}"
 }

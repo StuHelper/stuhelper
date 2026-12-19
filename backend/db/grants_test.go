@@ -46,11 +46,22 @@ func TestCatalog(t *testing.T) {
 		t.Fatal("defaults", err)
 	}
 	if _, err = runtime.Exec(ctx, `INSERT INTO platform.audit_logs(actor_id,action,target_type,target_id,after_value,reason)
- SELECT id,'test','policy','site.registration_enabled','true','test' FROM identity.users WHERE role='admin'`); err != nil {
+ SELECT id,'test','policy','site.registration_enabled','true','test' FROM identity.users WHERE username='admin'`); err != nil {
 		t.Fatal(err)
 	}
 	if err = runtime.QueryRow(ctx, "SELECT count(*)=1 FROM platform.audit_logs").Scan(&ok); err != nil || !ok {
 		t.Fatal(err)
+	}
+	for _, grant := range []string{"USAGE ON SCHEMA identity", "SELECT (username) ON identity.users"} {
+		if _, err = owner.Exec(ctx, "GRANT "+grant+" TO PUBLIC"); err != nil {
+			t.Fatal(err)
+		}
+		if err = db.VerifyCatalog(ctx, runtime, d.Role); err == nil || !strings.Contains(err.Error(), "PUBLIC privileges") {
+			t.Fatalf("missed PUBLIC %s: %v", grant, err)
+		}
+		if _, err = owner.Exec(ctx, "REVOKE "+grant+" FROM PUBLIC"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	// Duplicate GrantSpec must be rejected rather than silently overriding core rights.
 	dup := db.GrantSpec{Kind: "TABLE", Object: "platform.audit_logs", Rights: "SELECT, INSERT, UPDATE"}

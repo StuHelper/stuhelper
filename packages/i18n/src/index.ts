@@ -1,5 +1,5 @@
 export const languageName = (locale: string) =>
-  new Intl.DisplayNames([locale], { type: 'language' }).of(locale)
+  new Intl.DisplayNames([locale], { type: 'language' }).of(locale.split('-')[0])
 export const direction = (locale: string) => (locale === 'ar-EG' ? 'rtl' : 'ltr')
 export type Bundles = Record<string, Record<string, string>>
 export function combine(files: Bundles) {

@@ -19,6 +19,9 @@ export class HttpError extends Error {
 }
 export class EtagMemoryCache {
   private entries = new Map<string, { tag: string; body: string }>()
+  get size() {
+    return this.entries.size
+  }
   key(scope: Scope, url: string) {
     return JSON.stringify([scope.principal, scope.school, scope.locale, url])
   }
@@ -160,7 +163,13 @@ export class HttpClient {
           const errorEpoch = this.epoch
           const problem = await response.json().catch(() => null)
           checkEpoch(errorEpoch)
-          throw new HttpError(response.status, problem?.code ?? 'internal', handled)
+          const fallback =
+            response.status === 401
+              ? 'unauthorized'
+              : response.status === 403
+                ? 'forbidden'
+                : 'internal'
+          throw new HttpError(response.status, problem?.code ?? fallback, handled)
         }
         const tag = response.headers.get('ETag')
         if (read && tag && !sensitive) {

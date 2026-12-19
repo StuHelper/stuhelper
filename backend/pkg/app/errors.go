@@ -12,7 +12,7 @@ import (
 )
 
 func RegisteredErrorCodes() []string {
-	return []string{"unauthorized", "forbidden", "csrf", "invalid", "conflict", "internal", "guard_challenge", "rate_limited"}
+	return []string{"unauthorized", "forbidden", "not_found", "consent_required", "csrf", "invalid", "conflict", "internal", "guard_challenge", "rate_limited"}
 }
 
 type Problem struct {
@@ -72,6 +72,8 @@ func init() {
 			code = "unauthorized"
 		case status == 403:
 			code = "forbidden"
+		case status == 404:
+			code = "not_found"
 		case status == 409:
 			code = "conflict"
 		}

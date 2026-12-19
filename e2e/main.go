@@ -4,9 +4,21 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/rsa"
+	"encoding/json"
+	"errors"
 	"log"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
+	"sync"
+	"time"
+
+	"github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
+	"golang.org/x/oauth2"
 
 	"github.com/StuHelper/stuhelper/backend/pkg/app"
 	"github.com/StuHelper/stuhelper/backend/pkg/testpg"
@@ -46,24 +58,145 @@ func run() error {
 	if _, err = p.Exec(ctx, string(sql)); err != nil {
 		return err
 	}
+	var memberID string
+	if err = p.QueryRow(ctx, "SELECT id::text FROM identity.users WHERE username='member'").Scan(&memberID); err != nil {
+		return err
+	}
+	secret := rand.Text()
+	provider, err := startProvider(secret)
+	if err != nil {
+		return err
+	}
+	defer provider.Close()
 	test := exec.Command("pnpm", "exec", "playwright", "test", "--config", "e2e/playwright.config.mjs")
-	test.Env = append(os.Environ(), "DATABASE_URL="+d.Runtime, "STUHELPER_DEV_SEED=0", "STUHELPER_RUNTIME_ROLE="+d.Role, "STUHELPER_CURSOR_KEY="+rand.Text()+rand.Text(),
+	test.Env = append(os.Environ(), "DATABASE_URL="+d.Runtime,
+		"STUHELPER_OIDC_ISSUER="+provider.URL,
+		"STUHELPER_OIDC_CLIENT_ID=browser",
+		"STUHELPER_OIDC_CLIENT_SECRET="+secret,
+		"STUHELPER_OIDC_REDIRECT_URL="+callback,
+		"STUHELPER_DEV_SEED=0", "STUHELPER_LOCAL_AUTH=1",
+		"STUHELPER_RUNTIME_ROLE="+d.Role,
+		"STUHELPER_CURSOR_KEY="+rand.Text()+rand.Text(),
 		"STUHELPER_ORIGINS=http://127.0.0.1:4311,http://127.0.0.1:4312",
 		"STUHELPER_ADDR=127.0.0.1:4310", "API_TARGET=http://127.0.0.1:4310")
 	test.Stdout, test.Stderr = os.Stdout, os.Stderr
 	if err = test.Run(); err != nil {
 		return err
 	}
-	var ok bool
-	err = p.QueryRow(ctx, `SELECT EXISTS(SELECT FROM platform.policies WHERE key='reviews.default_moderation_mode' AND value='"pending"'::jsonb)
- AND EXISTS(SELECT FROM platform.audit_logs WHERE target_id='reviews.default_moderation_mode' AND after_value='"pending"'::jsonb)
- AND EXISTS(SELECT FROM identity.sessions WHERE revoked_at IS NOT NULL)`).Scan(&ok)
+	var profile, policy, access, revoked bool
+	err = p.QueryRow(ctx, `SELECT
+ EXISTS(SELECT FROM identity.users u
+   JOIN identity.user_identities i ON i.user_id=u.id
+   JOIN identity.legal_consents c ON c.user_id=u.id
+   WHERE i.issuer=$1 AND i.subject='student' AND u.username='alice_next'
+   AND c.document_key='terms' AND c.version='2026-01'
+   AND u.display_name='Alice A.' AND u.bio='Field notes' AND u.preferred_school='East'
+   AND u.preferred_locale='fr-FR' AND u.avatar_url='https://example.org/new.png'
+   AND u.privacy_settings->>'show_avatar'='false' AND u.status='active'
+   AND u.username_changed_at IS NOT NULL
+   AND u.closure_requested_at IS NULL AND u.closure_effective_at IS NULL),
+ EXISTS(SELECT FROM platform.policies p JOIN platform.audit_logs a ON a.actor_id=p.updated_by
+   WHERE p.key='reviews.default_moderation_mode' AND p.scope_school='east' AND p.value='"pending"'::jsonb
+   AND a.action='policy.update' AND a.target_id='east:'||p.key AND a.after_value=p.value
+   AND a.school='east' AND a.reason='Semester review' AND a.actor_id=$2::uuid),
+ EXISTS(SELECT FROM platform.roles r
+   JOIN platform.audit_logs created ON created.target_id=r.id::text AND created.action='role.create'
+   JOIN platform.audit_logs bound ON bound.after_value->>'role_id'=r.id::text AND bound.action='binding.create'
+   JOIN platform.audit_logs removed ON removed.target_id=bound.target_id AND removed.action='binding.delete'
+   WHERE r.code='review_lead' AND created.reason='' AND bound.reason='' AND removed.reason=''
+   AND bound.after_value->>'user_id'=$2::uuid::text AND removed.before_value=bound.after_value
+   AND bound.school='east' AND bound.campus='*' AND bound.module='*' AND bound.group_id='*'
+   AND NOT EXISTS(SELECT FROM platform.role_bindings b WHERE b.user_id=$2::uuid)
+   AND EXISTS(SELECT FROM platform.audit_logs WHERE action='binding.delete'
+     AND school='east' AND campus='north' AND module='reviews' AND group_id='g1')
+   AND EXISTS(SELECT FROM platform.audit_logs grant_log
+     JOIN platform.audit_logs revoke_log ON grant_log.target_id=revoke_log.target_id
+     WHERE grant_log.action='binding.create' AND grant_log.actor_id=$2::uuid AND grant_log.reason='Delegate reader'
+     AND revoke_log.action='binding.delete' AND revoke_log.actor_id=$2::uuid AND revoke_log.reason='Revoke reader'
+     AND grant_log.school='east' AND grant_log.campus='north' AND grant_log.module='reviews' AND grant_log.group_id='g2')),
+ EXISTS(SELECT FROM identity.sessions WHERE user_id=$2::uuid AND revoked_at IS NOT NULL)`,
+		provider.URL, memberID).Scan(&profile, &policy, &access, &revoked)
 	if err != nil {
 		return err
 	}
-	if !ok {
-		return os.ErrInvalid
+	if !profile || !policy || !access || !revoked {
+		log.Printf("profile=%t policy=%t access=%t revoked=%t", profile, policy, access, revoked)
+		return errors.New("incomplete browser test records")
 	}
-	log.Print("PG18 confirmed policy, audit and revoked session")
+	log.Print("PG18 confirmed OIDC identity, consent, profile, closure cancellation, policy, role, bindings, audit and revocation")
 	return nil
+}
+
+const callback = "http://127.0.0.1:4311/api/v1/auth/oidc/callback"
+
+// The isolated provider has one pre-authenticated synthetic student. The real
+// server still performs discovery, code exchange, PKCE and ID token verification.
+func startProvider(secret string) (*httptest.Server, error) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		return nil, err
+	}
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, nil)
+	if err != nil {
+		return nil, err
+	}
+	mux := http.NewServeMux()
+	srv := httptest.NewServer(mux)
+	send := func(w http.ResponseWriter, data any) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		if err := json.NewEncoder(w).Encode(data); err != nil {
+			log.Print(err)
+		}
+	}
+	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
+		send(w, map[string]any{"issuer": srv.URL, "authorization_endpoint": srv.URL + "/authorize",
+			"token_endpoint": srv.URL + "/token", "jwks_uri": srv.URL + "/keys",
+			"response_types_supported": []string{"code"}, "subject_types_supported": []string{"public"},
+			"scopes_supported": []string{"openid", "profile"}, "code_challenge_methods_supported": []string{"S256"},
+			"token_endpoint_auth_methods_supported": []string{"client_secret_basic"},
+			"id_token_signing_alg_values_supported": []string{"RS256"}})
+	})
+	mux.HandleFunc("GET /keys", func(w http.ResponseWriter, _ *http.Request) {
+		send(w, jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, Algorithm: "RS256", Use: "sig"}}})
+	})
+	var codes sync.Map
+	mux.HandleFunc("GET /authorize", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("client_id") != "browser" || q.Get("scope") != "openid profile" || q.Get("redirect_uri") != callback ||
+			q.Get("response_type") != "code" || q.Get("code_challenge_method") != "S256" || q.Get("code_challenge") == "" ||
+			q.Get("nonce") == "" || q.Get("state") == "" {
+			http.Error(w, "invalid_request", http.StatusBadRequest)
+			return
+		}
+		code := rand.Text()
+		codes.Store(code, q)
+		http.Redirect(w, r, callback+"?code="+code+"&state="+url.QueryEscape(q.Get("state")), http.StatusFound)
+	})
+	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
+		id, pass, ok := r.BasicAuth()
+		if !ok || id != "browser" || pass != secret {
+			http.Error(w, "invalid_client", http.StatusUnauthorized)
+			return
+		}
+		value, found := codes.LoadAndDelete(r.PostFormValue("code"))
+		verifier := r.PostFormValue("code_verifier")
+		if !found || r.PostFormValue("grant_type") != "authorization_code" || r.PostFormValue("redirect_uri") != callback ||
+			verifier == "" || oauth2.S256ChallengeFromVerifier(verifier) != value.(url.Values).Get("code_challenge") {
+			http.Error(w, "invalid_grant", http.StatusBadRequest)
+			return
+		}
+		claims := map[string]any{
+			"iss": srv.URL, "sub": "student", "aud": id, "nonce": value.(url.Values).Get("nonce"),
+			"exp": time.Now().Add(time.Minute).Unix(), "iat": time.Now().Unix(),
+			"preferred_username": "alice_stu", "name": "Alice Student", "picture": "https://example.org/alice.png",
+		}
+		raw, err := jwt.Signed(signer).Claims(claims).Serialize()
+		if err != nil {
+			http.Error(w, "signing failed", http.StatusInternalServerError)
+			return
+		}
+		send(w, map[string]any{"token_type": "Bearer", "access_token": rand.Text(), "expires_in": 60, "id_token": raw})
+	})
+	return srv, nil
 }

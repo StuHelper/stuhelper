@@ -2,9 +2,9 @@ package app
 
 import (
 	"context"
-	"errors"
 	"io/fs"
 	"net/http"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -41,7 +41,20 @@ const (
 	Required
 )
 
+// ScopeGlobal requires a grant covering all four dimensions. ScopeScoped uses ScopedInput.
+// ScopeResource verifies the resource scope inside the handler transaction.
+type ScopeMode uint8
+
+const (
+	ScopeNone ScopeMode = iota
+	ScopeGlobal
+	ScopeScoped
+	ScopeResource
+)
+
 type RoutePolicy struct {
+	Permission          string
+	Scope               ScopeMode
 	Auth                AuthMode
 	Cache               CacheMode
 	Guard               GuardClass
@@ -50,9 +63,14 @@ type RoutePolicy struct {
 }
 
 type Principal struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Role string `json:"role"`
+	ID                 string     `json:"id"`
+	Username           string     `json:"username"`
+	DisplayName        string     `json:"display_name"`
+	IsSuperAdmin       bool       `json:"is_super_admin"`
+	Permissions        []string   `json:"permissions" nullable:"false"`
+	Grants             []Grant    `json:"grants" nullable:"false"`
+	ConsentRequired    bool       `json:"consent_required"`
+	ClosureEffectiveAt *time.Time `json:"closure_effective_at" nullable:"true"`
 }
 
 type Extension interface {
@@ -94,13 +112,6 @@ type GuardHook interface {
 
 type ConsentHook interface {
 	CheckConsent(context.Context, Principal) error
-}
-
-// Required consent fails closed until a consent source has been installed.
-type noConsent struct{}
-
-func (noConsent) CheckConsent(context.Context, Principal) error {
-	return errors.New("no consent recorded")
 }
 
 type VerificationHook interface {

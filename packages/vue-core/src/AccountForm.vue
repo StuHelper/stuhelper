@@ -1,12 +1,18 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, type Component } from 'vue'
 import { errorKey } from './index'
 import { useI18n } from 'vue-i18n'
-const props = defineProps<{ busy: boolean; error: unknown }>()
-const emit = defineEmits<{ login: [{ username: string; password: string }] }>()
+const props = defineProps<{ busy: boolean; error: unknown; inputComponent?: Component }>()
+const emit = defineEmits<{ login: [{ username: string; password: string }]; clearError: [] }>()
 const { t } = useI18n()
 const username = ref(''),
   password = ref('')
+function update(field: 'username' | 'password', event: Event) {
+  const value = (event.target as HTMLInputElement).value
+  if (field === 'username') username.value = value
+  else password.value = value
+  emit('clearError')
+}
 function submit() {
   if (props.busy) return
   emit('login', { username: username.value, password: password.value })
@@ -14,53 +20,35 @@ function submit() {
 }
 </script>
 <template>
-  <form class="login" @submit.prevent="submit">
-    <label
-      >{{ t('auth.username')
-      }}<input v-model="username" name="username" autocomplete="username" required
-    /></label>
-    <label
-      >{{ t('auth.password')
-      }}<input
-        v-model="password"
+  <form class="login stack" @submit.prevent="submit">
+    <label class="field">
+      <span class="field-label">{{ t('auth.username') }}</span>
+      <component
+        :is="inputComponent ?? 'input'"
+        class="input"
+        :value="username"
+        name="username"
+        autocomplete="username"
+        required
+        @input="update('username', $event)"
+      />
+    </label>
+    <label class="field">
+      <span class="field-label">{{ t('auth.password') }}</span>
+      <component
+        :is="inputComponent ?? 'input'"
+        class="input"
+        :value="password"
         name="password"
         type="password"
         autocomplete="current-password"
         required
-    /></label>
+        @input="update('password', $event)"
+      />
+    </label>
     <p v-if="error" role="alert">{{ t(errorKey(error)) }}</p>
-    <button type="submit" :disabled="busy">{{ t('auth.login') }}</button>
+    <slot name="submit">
+      <button class="btn btn-primary" type="submit" :disabled="busy">{{ t('auth.login') }}</button>
+    </slot>
   </form>
 </template>
-<style scoped>
-.login,
-label {
-  display: grid;
-  gap: 0.5rem;
-}
-.login {
-  gap: 1rem;
-}
-input {
-  width: 100%;
-  min-width: 0;
-  background: #fff;
-  color: #192749;
-  border: 1px solid #c9d3e5;
-  border-radius: 10px;
-  padding: 10px 12px;
-  font: inherit;
-}
-button {
-  cursor: pointer;
-  color: white;
-  background: #344cca;
-  border: 0;
-  border-radius: 10px;
-  padding: 12px;
-  font-weight: 600;
-}
-[role='alert'] {
-  color: #ab2845;
-}
-</style>

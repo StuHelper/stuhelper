@@ -6,5 +6,7 @@
   "error.conflict": "Les données ont changé. Actualisez la page.",
   "error.internal": "Service indisponible",
   "error.guard_challenge": "Effectuez le contrôle de sécurité",
-  "error.rate_limited": "Trop de requêtes. Réessayez plus tard."
+  "error.rate_limited": "Trop de requêtes. Réessayez plus tard.",
+  "error.not_found": "Ressource introuvable",
+  "error.consent_required": "Veuillez accepter les conditions d’utilisation en vigueur"
 }

@@ -30,20 +30,25 @@ type API struct {
 	guards       []GuardHook
 	provider     AuthProvider
 	consent      ConsentHook
-	hasConsent   bool
+	oidc         *oidcClient
 	verification VerificationHook
+}
+
+type routeEntry struct {
+	policy      RoutePolicy
+	scopedInput bool
 }
 
 type policyAdapter struct {
 	huma.Adapter
 	api     *API
-	pending *RoutePolicy
-	routes  map[*huma.Operation]RoutePolicy
+	pending *routeEntry
+	routes  map[*huma.Operation]routeEntry
 }
 
 func newAPI(c Config) *API {
-	a := &API{cfg: c, consent: noConsent{}}
-	a.adapter = &policyAdapter{Adapter: humachi.NewAdapter(chi.NewRouter()), api: a, routes: map[*huma.Operation]RoutePolicy{}}
+	a := &API{cfg: c}
+	a.adapter = &policyAdapter{Adapter: humachi.NewAdapter(chi.NewRouter()), api: a, routes: map[*huma.Operation]routeEntry{}}
 	cfg := huma.DefaultConfig("StuHelper", "1.0.0")
 	cfg.DocsPath, cfg.OpenAPIPath, cfg.SchemasPath = "", "", ""
 	cfg.CreateHooks = nil
@@ -52,33 +57,66 @@ func newAPI(c Config) *API {
 }
 
 func Register[I, O any](a *API, op huma.Operation, p RoutePolicy, fn func(context.Context, *I) (*O, error)) {
-	a.adapter.pending = &p
+	if p.Auth == Admin {
+		if op.Extensions == nil {
+			op.Extensions = map[string]any{}
+		}
+		op.Extensions["x-permission"] = p.Permission
+		op.Extensions["x-scope"] = map[ScopeMode]string{ScopeScoped: "scoped", ScopeGlobal: "global", ScopeResource: "resource"}[p.Scope]
+	}
+	var zero *I
+	_, hasScoped := any(zero).(ScopedInput)
+	a.adapter.pending = &routeEntry{policy: p, scopedInput: hasScoped}
 	defer func() { a.adapter.pending = nil }()
 	huma.Register(a.huma, op, func(ctx context.Context, input *I) (*O, error) {
+		if p.Scope == ScopeScoped {
+			scoped, ok := any(input).(ScopedInput)
+			if !ok {
+				return nil, serverError(500, op.OperationID, errors.New("missing ScopedInput"))
+			}
+			if !currentSession(ctx).allows(p.Permission, scoped.AuthorizationScope()) {
+				return nil, forbidden()
+			}
+		}
 		out, err := fn(ctx, input)
 		if err != nil {
-			var status huma.StatusError
-			if !errors.As(err, &status) {
-				return nil, serverError(500, op.OperationID, err)
-			}
+			return nil, handlerError(op.OperationID, err)
 		}
 		return out, err
 	})
 }
 
-func (d *policyAdapter) Handle(op *huma.Operation, next func(huma.Context)) {
-	var p RoutePolicy
-	if d.pending != nil {
-		p = *d.pending
+func handlerError(operation string, err error) error {
+	var status huma.StatusError
+	if errors.As(err, &status) {
+		return err
 	}
-	d.routes[op] = p
+	return serverError(500, operation, err)
+}
+
+func (d *policyAdapter) Handle(op *huma.Operation, next func(huma.Context)) {
+	var entry routeEntry
+	if d.pending != nil {
+		entry = *d.pending
+	}
+	d.routes[op] = entry
 	d.Adapter.Handle(op, func(ctx huma.Context) {
 		r, w := humachi.Unwrap(ctx)
-		d.api.dispatch(w, r, op, p, next)
+		d.api.dispatch(w, r, op, entry.policy, next)
 	})
 }
 
 func (p RoutePolicy) valid() bool {
+	if p.Auth == Public && (p.Consent == Required || p.RequireVerification) {
+		return false
+	}
+	if p.Auth == Admin {
+		if strings.TrimSpace(p.Permission) == "" || (p.Scope != ScopeGlobal && p.Scope != ScopeScoped && p.Scope != ScopeResource) {
+			return false
+		}
+	} else if p.Permission != "" || p.Scope != ScopeNone {
+		return false
+	}
 	return p.Auth >= Public && p.Auth <= Admin && p.Cache >= CacheNoStore && p.Cache <= CachePublicETag &&
 		p.Guard >= None && p.Guard <= Protected && p.Consent >= Exempt && p.Consent <= Required &&
 		(p.Cache != CachePrivateETag || p.Auth != Public) && (p.Cache != CachePublicETag || p.Auth == Public)
@@ -88,7 +126,8 @@ func cacheable(method string) bool { return method == http.MethodGet || method =
 
 func (a *API) VerifyRoutes() error {
 	seen := map[string]bool{}
-	for op, p := range a.adapter.routes {
+	for op, entry := range a.adapter.routes {
+		p := entry.policy
 		k := op.Method + " " + op.Path
 		if !cacheable(op.Method) && p.Cache != CacheNoStore {
 			return fmt.Errorf("%s must be no-store", k)
@@ -96,14 +135,17 @@ func (a *API) VerifyRoutes() error {
 		if p.RequireVerification && a.verification == nil {
 			return fmt.Errorf("%s requires identity verification", k)
 		}
-		if seen[k] || !p.valid() || (p.Consent == Required && a.consent == nil) {
+		if p.Scope == ScopeScoped && !entry.scopedInput {
+			return fmt.Errorf("scoped route %s requires ScopedInput", k)
+		}
+		if seen[k] || !p.valid() {
 			return fmt.Errorf("duplicate or unclassified route %s", k)
 		}
 		seen[k] = true
 	}
 	for path, item := range a.huma.OpenAPI().Paths {
 		for _, op := range []*huma.Operation{item.Get, item.Post, item.Put, item.Patch, item.Delete, item.Head, item.Options, item.Trace} {
-			if op != nil && !a.adapter.routes[op].valid() {
+			if op != nil && !a.adapter.routes[op].policy.valid() {
 				return fmt.Errorf("missing route policy %s", path)
 			}
 		}
@@ -146,8 +188,17 @@ func (a *API) authorize(r *http.Request, p RoutePolicy) (session, *Problem) {
 		if errors.Is(err, pgx.ErrNoRows) && a.provider != nil {
 			s.Principal, csrf, err = a.provider.Authenticate(r)
 		} else {
-			s.Principal = Principal{u.Uid, u.DisplayName, u.Role}
+			s.Principal = Principal{ID: u.Uid, Username: u.Username, DisplayName: u.DisplayName, Permissions: []string{}, Grants: []Grant{}}
+			if u.ClosureEffectiveAt.Valid {
+				s.ClosureEffectiveAt = &u.ClosureEffectiveAt.Time
+			}
 			csrf = u.CsrfToken
+		}
+		if s.Permissions == nil {
+			s.Permissions = []string{}
+		}
+		if s.Grants == nil {
+			s.Grants = []Grant{}
 		}
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return s, serverError(503, "session", err)
@@ -155,8 +206,13 @@ func (a *API) authorize(r *http.Request, p RoutePolicy) (session, *Problem) {
 		if err != nil || s.ID == "" {
 			return s, NewError(401, "unauthorized", "Sign in required")
 		}
-		if p.Auth == Admin && s.Role != "admin" {
-			return s, NewError(403, "forbidden", "Administrator required")
+		if p.Auth == Admin {
+			if err = s.loadGrants(r.Context(), a); err != nil {
+				return s, serverError(503, "permissions", err)
+			}
+			if !slices.Contains(s.Permissions, p.Permission) || (p.Scope == ScopeGlobal && !s.allows(p.Permission, globalScope)) {
+				return s, forbidden()
+			}
 		}
 	}
 	if unsafe && p.Auth != Public {
@@ -177,8 +233,10 @@ func (a *API) authorize(r *http.Request, p RoutePolicy) (session, *Problem) {
 			}
 		}
 	}
-	if p.Consent == Required && (a.consent == nil || a.consent.CheckConsent(r.Context(), s.Principal) != nil) {
-		return s, NewError(403, "forbidden", "Consent required")
+	if p.Consent == Required {
+		if problem := a.consentProblem(r.Context(), s.Principal); problem != nil {
+			return s, problem
+		}
 	}
 	if p.RequireVerification && (a.verification == nil || a.verification.Verify(r.Context(), s.Principal) != nil) {
 		return s, NewError(403, "forbidden", "Verification required")

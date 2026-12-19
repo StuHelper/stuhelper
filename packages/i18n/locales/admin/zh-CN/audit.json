@@ -1,5 +1,6 @@
 {
   "audit.title": "审计日志",
+  "audit.prev": "上一页",
   "audit.next": "下一页",
   "audit.empty": "暂无记录",
   "audit.first": "第一页",

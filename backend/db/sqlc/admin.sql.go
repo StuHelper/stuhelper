@@ -11,20 +11,37 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const auditAfter = `-- name: AuditAfter :many
-SELECT id, actor_id, action, target_type, target_id, before_value, after_value, reason, created_at FROM platform.audit_logs
-WHERE (created_at,id) < ($2::timestamptz,$3::uuid)
+const audit = `-- name: Audit :many
+SELECT id, actor_id, action, target_type, target_id, before_value, after_value, reason, school, campus, module, group_id, created_at FROM platform.audit_logs
+WHERE ($2::timestamptz IS NULL OR
+       (created_at,id) < ($2::timestamptz,$3::uuid))
+AND ($4::text='*' OR school=$4)
+AND ($5::text='*' OR campus=$5)
+AND ($6::text='*' OR module=$6)
+AND ($7::text='*' OR group_id=$7)
 ORDER BY created_at DESC, id DESC LIMIT $1
 `
 
-type AuditAfterParams struct {
-	Limit  int32              `json:"limit"`
-	Until  pgtype.Timestamptz `json:"until"`
-	LastID pgtype.UUID        `json:"last_id"`
+type AuditParams struct {
+	Limit   int32              `json:"limit"`
+	Until   pgtype.Timestamptz `json:"until"`
+	LastID  pgtype.UUID        `json:"last_id"`
+	School  string             `json:"school"`
+	Campus  string             `json:"campus"`
+	Module  string             `json:"module"`
+	GroupID string             `json:"group_id"`
 }
 
-func (q *Queries) AuditAfter(ctx context.Context, arg AuditAfterParams) ([]PlatformAuditLog, error) {
-	rows, err := q.db.Query(ctx, auditAfter, arg.Limit, arg.Until, arg.LastID)
+func (q *Queries) Audit(ctx context.Context, arg AuditParams) ([]PlatformAuditLog, error) {
+	rows, err := q.db.Query(ctx, audit,
+		arg.Limit,
+		arg.Until,
+		arg.LastID,
+		arg.School,
+		arg.Campus,
+		arg.Module,
+		arg.GroupID,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -41,6 +58,10 @@ func (q *Queries) AuditAfter(ctx context.Context, arg AuditAfterParams) ([]Platf
 			&i.BeforeValue,
 			&i.AfterValue,
 			&i.Reason,
+			&i.School,
+			&i.Campus,
+			&i.Module,
+			&i.GroupID,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -53,30 +74,70 @@ func (q *Queries) AuditAfter(ctx context.Context, arg AuditAfterParams) ([]Platf
 	return items, nil
 }
 
-const auditFirst = `-- name: AuditFirst :many
-SELECT id, actor_id, action, target_type, target_id, before_value, after_value, reason, created_at FROM platform.audit_logs
-ORDER BY created_at DESC, id DESC LIMIT $1
+const bindings = `-- name: Bindings :many
+SELECT b.id::text AS id, b.user_id::text AS user_id, u.username, u.display_name,
+    b.role_id::text AS role_id, r.code AS role_code, r.is_system AS role_is_system,
+    ARRAY(SELECT p.permission FROM platform.role_permissions p WHERE p.role_id=r.id ORDER BY p.permission)::text[] AS role_permissions,
+    b.school, b.campus, b.module, b.group_id
+FROM platform.role_bindings b
+JOIN identity.users u ON u.id=b.user_id
+JOIN platform.roles r ON r.id=b.role_id
+WHERE ($1::text='*' OR b.school=$1)
+AND ($2::text='*' OR b.campus=$2)
+AND ($3::text='*' OR b.module=$3)
+AND ($4::text='*' OR b.group_id=$4)
+ORDER BY b.id
 `
 
-func (q *Queries) AuditFirst(ctx context.Context, limit int32) ([]PlatformAuditLog, error) {
-	rows, err := q.db.Query(ctx, auditFirst, limit)
+type BindingsParams struct {
+	School  string `json:"school"`
+	Campus  string `json:"campus"`
+	Module  string `json:"module"`
+	GroupID string `json:"group_id"`
+}
+
+type BindingsRow struct {
+	ID              string   `json:"id"`
+	UserID          string   `json:"user_id"`
+	Username        string   `json:"username"`
+	DisplayName     string   `json:"display_name"`
+	RoleID          string   `json:"role_id"`
+	RoleCode        string   `json:"role_code"`
+	RoleIsSystem    bool     `json:"role_is_system"`
+	RolePermissions []string `json:"role_permissions"`
+	School          string   `json:"school"`
+	Campus          string   `json:"campus"`
+	Module          string   `json:"module"`
+	GroupID         string   `json:"group_id"`
+}
+
+func (q *Queries) Bindings(ctx context.Context, arg BindingsParams) ([]BindingsRow, error) {
+	rows, err := q.db.Query(ctx, bindings,
+		arg.School,
+		arg.Campus,
+		arg.Module,
+		arg.GroupID,
+	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []PlatformAuditLog
+	var items []BindingsRow
 	for rows.Next() {
-		var i PlatformAuditLog
+		var i BindingsRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.ActorID,
-			&i.Action,
-			&i.TargetType,
-			&i.TargetID,
-			&i.BeforeValue,
-			&i.AfterValue,
-			&i.Reason,
-			&i.CreatedAt,
+			&i.UserID,
+			&i.Username,
+			&i.DisplayName,
+			&i.RoleID,
+			&i.RoleCode,
+			&i.RoleIsSystem,
+			&i.RolePermissions,
+			&i.School,
+			&i.Campus,
+			&i.Module,
+			&i.GroupID,
 		); err != nil {
 			return nil, err
 		}
@@ -86,6 +147,108 @@ func (q *Queries) AuditFirst(ctx context.Context, limit int32) ([]PlatformAuditL
 		return nil, err
 	}
 	return items, nil
+}
+
+const grants = `-- name: Grants :many
+SELECT r.code, r.is_system, p.permission, b.school, b.campus, b.module, b.group_id
+FROM platform.role_bindings b JOIN platform.roles r ON r.id=b.role_id
+JOIN platform.role_permissions p ON p.role_id=r.id
+WHERE b.user_id=$1::text::uuid
+ORDER BY p.permission,b.school,b.campus,b.module,b.group_id
+`
+
+type GrantsRow struct {
+	Code       string `json:"code"`
+	IsSystem   bool   `json:"is_system"`
+	Permission string `json:"permission"`
+	School     string `json:"school"`
+	Campus     string `json:"campus"`
+	Module     string `json:"module"`
+	GroupID    string `json:"group_id"`
+}
+
+func (q *Queries) Grants(ctx context.Context, uid string) ([]GrantsRow, error) {
+	rows, err := q.db.Query(ctx, grants, uid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GrantsRow
+	for rows.Next() {
+		var i GrantsRow
+		if err := rows.Scan(
+			&i.Code,
+			&i.IsSystem,
+			&i.Permission,
+			&i.School,
+			&i.Campus,
+			&i.Module,
+			&i.GroupID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const roles = `-- name: Roles :many
+SELECT r.id::text AS id, r.code, r.is_system, array_agg(p.permission ORDER BY p.permission)::text[] AS permissions
+FROM platform.roles r JOIN platform.role_permissions p ON p.role_id=r.id
+GROUP BY r.id ORDER BY r.code
+`
+
+type RolesRow struct {
+	ID          string   `json:"id"`
+	Code        string   `json:"code"`
+	IsSystem    bool     `json:"is_system"`
+	Permissions []string `json:"permissions"`
+}
+
+func (q *Queries) Roles(ctx context.Context) ([]RolesRow, error) {
+	rows, err := q.db.Query(ctx, roles)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RolesRow
+	for rows.Next() {
+		var i RolesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.IsSystem,
+			&i.Permissions,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const seedPermissions = `-- name: SeedPermissions :exec
+WITH system_role AS (
+    INSERT INTO platform.roles(code,is_system) VALUES ('super_admin',true)
+    ON CONFLICT(code) DO UPDATE SET is_system=true RETURNING id
+), removed AS (
+    DELETE FROM platform.role_permissions rp
+    USING system_role sr
+    WHERE rp.role_id=sr.id AND NOT (rp.permission=ANY($1::text[]))
+)
+INSERT INTO platform.role_permissions(role_id,permission)
+SELECT id,unnest($1::text[]) FROM system_role ON CONFLICT DO NOTHING
+`
+
+func (q *Queries) SeedPermissions(ctx context.Context, permissions []string) error {
+	_, err := q.db.Exec(ctx, seedPermissions, permissions)
+	return err
 }
 
 const settings = `-- name: Settings :many

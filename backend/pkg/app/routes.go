@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/StuHelper/stuhelper/backend/internal/domains/admin"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/auth"
@@ -48,6 +49,9 @@ func op(method, path, id string) huma.Operation {
 
 func (a *API) authRoutes() {
 	Register(a, op("POST", "/api/v1/auth/login", "login"), RoutePolicy{Auth: Public, Cache: CacheNoStore, Guard: Protected, Consent: Exempt}, func(ctx context.Context, in *credentials) (*cookies, error) {
+		if !a.cfg.LocalAuth {
+			return nil, notFound()
+		}
 		token, csrf, err := a.auth.Login(ctx, in.Body.Username, in.Body.Password)
 		if err != nil && !errors.Is(err, auth.ErrInvalidCredentials) {
 			return nil, serverError(503, "login", err)
@@ -57,9 +61,21 @@ func (a *API) authRoutes() {
 		}
 		return a.cookies(token, csrf), nil
 	})
+	a.oidcRoutes()
+	a.consentRoutes()
 	member := RoutePolicy{Auth: Member, Cache: CacheNoStore, Guard: None, Consent: Exempt}
 	Register(a, op("GET", "/api/v1/auth/session", "session"), member, func(ctx context.Context, _ *struct{}) (*output[Principal], error) {
-		return &output[Principal]{Current(ctx)}, nil
+		s := currentSession(ctx)
+		if err := s.loadGrants(ctx, a); err != nil {
+			return nil, serverError(503, "permissions", err)
+		}
+		p := s.Principal
+		problem := a.consentProblem(ctx, p)
+		if problem != nil && problem.Status >= 500 {
+			return nil, problem
+		}
+		p.ConsentRequired = problem != nil
+		return &output[Principal]{p}, nil
 	})
 	Register(a, op("POST", "/api/v1/auth/logout", "logout"), member, func(ctx context.Context, _ *struct{}) (*cookies, error) {
 		if err := a.auth.Logout(ctx, ctx.Value(requestKey{}).(session).token); err != nil {
@@ -94,22 +110,33 @@ type updateInput struct {
 }
 
 type auditInput struct {
+	ScopeFilter
 	Cursor string `query:"cursor"`
 }
 
 func (a *API) adminRoutes(s admin.Service) {
-	read := RoutePolicy{Auth: Admin, Cache: CachePrivateETag, Guard: None, Consent: Exempt}
-	adminOnly := RoutePolicy{Auth: Admin, Cache: CacheNoStore, Guard: None, Consent: Exempt}
+	read := adminPolicy("platform.policies.read", ScopeScoped)
+	read.Cache = CachePrivateETag
 	Register(a, op("GET", "/api/v1/admin/policies", "policies"), read, func(ctx context.Context, in *policiesInput) (*output[[]Policy], error) {
 		items, err := a.store.Snapshot(ctx, in.School)
+		if !currentSession(ctx).allows(read.Permission, globalScope) {
+			items = slices.DeleteFunc(items, func(p Policy) bool { return !p.School })
+		}
 		return &output[[]Policy]{items}, err
 	})
-	Register(a, op("PUT", "/api/v1/admin/policies/{key}", "updatePolicy"), adminOnly, func(ctx context.Context, in *updateInput) (*output[Revision], error) {
-		rev, err := a.store.Update(ctx, Current(ctx).ID, in.Key, in.Idempotency, in.Body)
+	Register(a, op("PUT", "/api/v1/admin/policies/{key}", "updatePolicy"), adminPolicy("platform.policies.manage", ScopeScoped), func(ctx context.Context, in *updateInput) (*output[Revision], error) {
+		rev, err := a.store.Update(ctx, UpdateOptions{
+			Actor:         Current(ctx).ID,
+			Key:           in.Key,
+			Idempotency:   in.Idempotency,
+			Change:        in.Body,
+			RequireReason: !Current(ctx).IsSuperAdmin,
+		})
 		return &output[Revision]{rev}, err
 	})
-	Register(a, op("GET", "/api/v1/admin/audit-logs", "auditLogs"), adminOnly, func(ctx context.Context, in *auditInput) (*output[admin.Page], error) {
-		codec := Codec[admin.Position]{[]byte(a.cfg.CursorKey), "audit:" + Current(ctx).ID, 512}
+	Register(a, op("GET", "/api/v1/admin/audit-logs", "auditLogs"), adminPolicy("platform.audit.read", ScopeScoped), func(ctx context.Context, in *auditInput) (*output[admin.Page], error) {
+		scope := in.scope()
+		codec := Codec[admin.Position]{[]byte(a.cfg.CursorKey), "audit:" + Current(ctx).ID + scopeKey(scope), 512}
 		var pos *admin.Position
 		if in.Cursor != "" {
 			decoded, err := codec.Decode(in.Cursor)
@@ -118,7 +145,7 @@ func (a *API) adminRoutes(s admin.Service) {
 			}
 			pos = &decoded
 		}
-		page, next, err := s.Audit(ctx, pos)
+		page, next, err := s.Audit(ctx, pos, scope)
 		if err != nil {
 			return nil, err
 		}

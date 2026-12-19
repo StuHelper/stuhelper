@@ -1,5 +1,6 @@
 {
   "audit.title": "Audit Logs",
+  "audit.prev": "Previous page",
   "audit.next": "Next page",
   "audit.empty": "No entries yet",
   "audit.first": "First page",

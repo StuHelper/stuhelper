@@ -12,7 +12,6 @@ import (
 	"os"
 	"time"
 
-	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/admin"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/auth"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/system"
@@ -27,8 +26,14 @@ type Builder struct {
 
 func New(ext ...Extension) *Builder { return &Builder{ext, NewRegistry()} }
 
-func (b *Builder) capabilities() []string {
+func (b *Builder) capabilities(c Config) []string {
 	names := []string{"auth", "policies", "audit"}
+	if c.LocalAuth {
+		names = append(names, "auth.local")
+	}
+	if c.OIDCIssuer != "" {
+		names = append(names, "auth.oidc")
+	}
 	for _, e := range b.extensions {
 		names = append(names, e.Capability())
 	}
@@ -57,13 +62,17 @@ func (b *Builder) Build(c Config, p *pgxpool.Pool) (*API, error) {
 		}
 		a.river = client
 	}
-	q := sqlc.New(p)
-	a.auth = auth.Service{Q: q}
 	a.store = NewStore(p, b.Registry)
+	a.auth = auth.Service{Q: a.store.queries}
+	if err := a.configureOIDC(); err != nil {
+		return nil, err
+	}
 	a.authRoutes()
-	a.systemRoutes(system.Service{DB: p, Enabled: b.capabilities()})
-	a.adminRoutes(admin.Service{Q: q})
-	seenCaps := map[string]bool{"auth": true, "policies": true, "audit": true}
+	a.profileRoutes()
+	a.accessRoutes()
+	a.systemRoutes(system.Service{DB: p, Enabled: b.capabilities(c)})
+	a.adminRoutes(admin.Service{Q: a.store.queries})
+	seenCaps := map[string]bool{"auth": true, "auth.local": true, "auth.oidc": true, "policies": true, "audit": true}
 	for _, e := range b.extensions {
 		capName := e.Capability()
 		if capName == "" || seenCaps[capName] {
@@ -80,11 +89,10 @@ func (b *Builder) Build(c Config, p *pgxpool.Pool) (*API, error) {
 			a.provider = hook
 		}
 		if hook, ok := e.(ConsentHook); ok {
-			if a.hasConsent {
+			if a.consent != nil {
 				return nil, fmt.Errorf("duplicate ConsentHook from %q", capName)
 			}
 			a.consent = hook
-			a.hasConsent = true
 		}
 		if hook, ok := e.(VerificationHook); ok {
 			if a.verification != nil {
@@ -106,8 +114,14 @@ func (b *Builder) ExportOpenAPI(w io.Writer) error {
 }
 
 func (b *Builder) ExportI18nKeys(w io.Writer) error {
-	b.preparePolicies()
+	a, err := b.Build(Config{}, nil)
+	if err != nil {
+		return err
+	}
 	keys := map[string][]string{}
+	for _, permission := range a.permissions() {
+		keys["permissions"] = append(keys["permissions"], "permission."+permission)
+	}
 	for _, def := range b.Registry.all() {
 		d := def.Describe()
 		keys["policies"] = append(keys["policies"], d.Title, d.Description)
@@ -118,7 +132,7 @@ func (b *Builder) ExportI18nKeys(w io.Writer) error {
 	for _, code := range RegisteredErrorCodes() {
 		keys["errors"] = append(keys["errors"], "error."+code)
 	}
-	for _, name := range b.capabilities() {
+	for _, name := range b.capabilities(Config{LocalAuth: true, OIDCIssuer: "enabled"}) {
 		keys["capabilities"] = append(keys["capabilities"], "capability."+name)
 	}
 	return json.NewEncoder(w).Encode(keys)
