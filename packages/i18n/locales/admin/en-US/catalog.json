@@ -56,5 +56,16 @@
   "catalog.choose": "Search by name or short code",
   "catalog.allCampuses": "All campuses",
   "catalog.unassigned": "Unassigned",
-  "catalog.kind": "Type"
+  "catalog.kind": "Type",
+  "page.catalog.title": "Course and teacher records",
+  "page.catalog.intro": "Edit courses and teachers, change their status and merge duplicate records.",
+  "page.catalog.kind": "Record type",
+  "page.catalog.name": "Name",
+  "page.catalog.biography": "Description",
+  "page.catalog.code": "Course code",
+  "page.catalog.credits": "Credits",
+  "page.catalog.creditsHint": "Keep unknown credits as not provided; zero credits means something else.",
+  "page.catalog.creditsUnknown": "Credits not provided",
+  "page.catalog.aliases": "Other names",
+  "page.catalog.mergeTarget": "Merge into"
 }

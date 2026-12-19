@@ -1,16 +1,19 @@
 import { createShell, type AppOptions } from '@stuhelper/vue-core'
 import messages from '@stuhelper/i18n/admin'
 import App from './App.vue'
-import '@stuhelper/design-tokens/tokens.css'
 import 'ant-design-vue/dist/reset.css'
-import './style.css'
+import './styles/theme.css'
+export { default as AdminPage } from './shared/ui/AdminPage.vue'
+export { default as LoadState } from './shared/ui/LoadState.vue'
+export { default as MutationAlert } from './shared/ui/MutationAlert.vue'
+
 export function createAdminApp(options: AppOptions = {}) {
   return createShell(
     App,
     [
       {
         path: '/',
-        component: () => import('./Policies.vue'),
+        component: () => import('./features/policies/PolicyCenterView.vue'),
         meta: {
           title: 'policies.title',
           permission: 'platform.policies.read',
@@ -20,7 +23,7 @@ export function createAdminApp(options: AppOptions = {}) {
       },
       {
         path: '/schools',
-        component: () => import('./Schools.vue'),
+        component: () => import('./features/academic/SchoolsView.vue'),
         meta: {
           title: 'catalog.schools',
           permission: 'catalog.read',
@@ -30,7 +33,7 @@ export function createAdminApp(options: AppOptions = {}) {
       },
       {
         path: '/catalog',
-        component: () => import('./Catalog.vue'),
+        component: () => import('./features/academic/CatalogView.vue'),
         meta: {
           title: 'catalog.catalog',
           permission: 'catalog.read',
@@ -40,17 +43,17 @@ export function createAdminApp(options: AppOptions = {}) {
       },
       {
         path: '/roles',
-        component: () => import('./Roles.vue'),
+        component: () => import('./features/access/RolesView.vue'),
         meta: { title: 'roles.title', permission: 'platform.roles.read', menu: true },
       },
       {
         path: '/bindings',
-        component: () => import('./Bindings.vue'),
+        component: () => import('./features/access/BindingsView.vue'),
         meta: { title: 'bindings.title', permission: 'platform.bindings.read', menu: true },
       },
       {
         path: '/audit',
-        component: () => import('./Audit.vue'),
+        component: () => import('./features/access/AuditView.vue'),
         meta: {
           title: 'audit.title',
           permission: 'platform.audit.read',

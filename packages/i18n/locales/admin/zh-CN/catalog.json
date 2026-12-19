@@ -56,5 +56,16 @@
   "catalog.choose": "搜索名称或短码",
   "catalog.allCampuses": "全部校区",
   "catalog.unassigned": "不指定",
-  "catalog.kind": "类型"
+  "catalog.kind": "类型",
+  "page.catalog.title": "课程与教师维护",
+  "page.catalog.intro": "维护课程和教师资料，管理启用状态并合并重复记录。",
+  "page.catalog.kind": "对象类型",
+  "page.catalog.name": "名称",
+  "page.catalog.biography": "简介",
+  "page.catalog.code": "课程代码",
+  "page.catalog.credits": "学分",
+  "page.catalog.creditsHint": "学分未知时保持未提供，零学分有不同含义。",
+  "page.catalog.creditsUnknown": "学分未提供",
+  "page.catalog.aliases": "其他名称",
+  "page.catalog.mergeTarget": "合并到"
 }

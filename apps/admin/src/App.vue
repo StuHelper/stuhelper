@@ -25,7 +25,7 @@ import {
   oidcLoginUrl,
 } from '@stuhelper/vue-core'
 import logo from '../../../assets/logo/mark.svg'
-import AdminShell from './AdminShell.vue'
+import AdminShell from './shell/AdminShell.vue'
 
 const { t } = useI18n()
 const { locale, locales } = useRuntime()
@@ -70,8 +70,10 @@ watchEffect(() => {
         <Button
           type="text"
           size="small"
+          class="inline-flex! items-center justify-center"
           data-testid="theme"
           :aria-label="t('common.theme')"
+          :title="theme === 'dark' ? t('preferences.theme.light') : t('preferences.theme.dark')"
           :aria-pressed="theme === 'dark'"
           @click="toggle"
         >
@@ -82,8 +84,9 @@ watchEffect(() => {
           <Button
             type="text"
             size="small"
+            class="inline-flex! items-center justify-center"
             data-testid="language"
-            :aria-label="t('common.language')"
+            :aria-label="t('preferences.language')"
           >
             <Languages :size="16" />
           </Button>
@@ -96,8 +99,13 @@ watchEffect(() => {
           </template>
         </Dropdown>
         <Dropdown v-if="principal" :trigger="['click']" placement="bottomRight">
-          <Button type="text" size="small" data-testid="account" class="account">
-            <bdi>{{ principal.display_name }}</bdi><ChevronDown :size="14" />
+          <Button
+            type="text"
+            size="small"
+            data-testid="account"
+            class="inline-flex! items-center gap-1 max-w-[31vw] sm:max-w-56"
+          >
+            <bdi class="truncate">{{ principal.display_name }}</bdi><ChevronDown :size="14" />
           </Button>
           <template #overlay>
             <Menu>
@@ -110,7 +118,7 @@ watchEffect(() => {
         </Dropdown>
       </template>
       <Card v-if="!loading" class="signin">
-        <div class="identity">
+        <div class="identity flex items-center">
           <img width="52" :src="logo" alt="" />StuHelper · {{ t('common.admin') }}
         </div>
         <h1>{{ t('auth.login') }}</h1>
@@ -121,18 +129,17 @@ watchEffect(() => {
           :message="t('auth.logoutUnconfirmed')"
         >
           <template #action>
-            <Button size="small" :disabled="logout.isPending.value" @click="logout.mutate()">
+            <Button
+              size="small"
+              class="inline-flex! items-center justify-center"
+              :disabled="logout.isPending.value"
+              @click="logout.mutate()"
+            >
               {{ t('auth.retryLogout') }}
             </Button>
           </template>
         </Alert>
-        <Button
-          v-if="oidc && !localAuth"
-          type="primary"
-          size="large"
-          block
-          :href="oidcLoginUrl()"
-        >
+        <Button v-if="oidc && !localAuth" type="primary" size="large" block :href="oidcLoginUrl()">
           {{ t('auth.login') }}
         </Button>
         <Button v-else-if="oidc" size="large" :href="oidcLoginUrl()">{{

@@ -24,5 +24,19 @@
   "common.actions": "Actions",
   "shell.sidebar": "Toggle sidebar",
   "shell.switch": "Switch school",
-  "shell.close": "Close {title}"
+  "shell.close": "Close {title}",
+  "page.common.cancel": "Cancel",
+  "page.common.retry": "Retry",
+  "page.common.empty": "Nothing here yet.",
+  "page.common.uncertain": "The result is not confirmed yet. To avoid a duplicate, only the original request can be retried and the form stays locked.",
+  "page.common.retryOriginal": "Retry the original request",
+  "page.common.notProvided": "Not provided",
+  "page.common.operation": "Actions",
+  "page.common.reloadCampus": "Reload university information",
+  "page.common.keyword": "Keyword",
+  "page.common.search": "Search",
+  "page.common.revisionValue": "Revision {value}",
+  "page.common.save": "Save",
+  "page.errors.write_response_unrecognized": "The write response was not recognized. The change may have taken effect. Do not resubmit. Refresh the page to check the result.",
+  "page.errors.unavailable": "The service or a required dependency is temporarily unavailable. Please try again later."
 }

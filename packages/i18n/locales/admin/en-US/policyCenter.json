@@ -1,0 +1,19 @@
+{
+  "policyCenter.title": "Dynamic Policy Center",
+  "policyCenter.description": "Manage global and school runtime policies with before/after diff review and audit reasons.",
+  "policyCenter.searchPlaceholder": "Filter by policy key, module, or description",
+  "policyCenter.moduleFilter": "Filter by module",
+  "policyCenter.tabs.policies": "Runtime policies",
+  "policyCenter.scope.global": "Global default",
+  "policyCenter.scope.school": "School override: {school}",
+  "policyCenter.boundsHint": "Range: {min} ~ {max}",
+  "policyCenter.errors.invalidInput": "Submitted value or audit reason failed validation",
+  "policyCenter.errors.invalidInteger": "Enter a valid integer",
+  "policyCenter.errors.outOfBounds": "Value must be within {min} ~ {max}",
+  "policyCenter.errors.conflict": "Revision conflict detected; reload the latest revision and retry",
+  "policyCenter.diffModal.title": "Confirm policy change",
+  "policyCenter.diffModal.before": "Before",
+  "policyCenter.diffModal.after": "After",
+  "policyCenter.diffModal.confirm": "Confirm update",
+  "policyCenter.actions.reloadLatest": "Reload latest"
+}

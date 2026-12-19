@@ -6,5 +6,10 @@
   "audit.first": "First page",
   "audit.actor": "Actor",
   "audit.change": "Change",
-  "audit.time": "Time"
+  "audit.time": "Time",
+  "page.audit.intro": "Review actions in your scope by time. Expand a record to compare values before and after the change.",
+  "page.audit.time": "Time",
+  "page.audit.actor": "Actor",
+  "page.audit.action": "Action",
+  "page.audit.target": "Target"
 }

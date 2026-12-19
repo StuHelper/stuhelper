@@ -347,6 +347,16 @@ async function filterBy(page, { campus, module, group }) {
   await field(page, 'group_id').fill(group)
   await button(page, 'Apply filters').click()
 }
+async function addPermission(page, permission) {
+  const input = page.locator('#access-role-capabilities')
+  if ((await input.getAttribute('aria-expanded')) !== 'true') await input.click()
+  const option = page.locator(
+    '.ant-select-dropdown:visible .ant-select-item-option[title="' + permission + '"]',
+  )
+  await option.click()
+  await expect(option).toHaveAttribute('aria-selected', 'true')
+  await input.press('Escape')
+}
 async function bind(page, role = 'review_lead') {
   await field(page, 'username').fill('member')
   await choose(page, page.locator('main'), role)
@@ -400,6 +410,7 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
   const nav = page.getByRole('navigation')
   const tabs = page.getByTestId('tabs')
   await expect(nav.getByRole('link')).toHaveCount(6)
+  await expect(page.locator('.policy-card')).toHaveCount(5)
   await expect(page.locator('.ant-layout-sider')).toHaveCSS('width', '240px')
   await expect(page.locator('.ant-layout-header')).toHaveCSS('height', '56px')
   await expect(page.locator('.ant-layout-header')).toHaveCSS('backdrop-filter', 'blur(12px)')
@@ -408,17 +419,19 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
   await button(page, 'Toggle sidebar').click()
   await adminLanguage(page, 'zh-CN')
   await expect(nav.getByText('角色管理')).toBeVisible()
-  await expect(page.locator('.policy-card button[type=submit]').first()).toHaveText('保存')
+  await expect(page.locator('.policy-card button[data-testid^=policy-save-]').first()).toHaveText(
+    '保存',
+  )
   await adminLanguage(page, 'en-US')
   await page.getByTestId('theme').click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   const cooldown = page.getByTestId('profile.username_change_cooldown_days')
-  await expect(cooldown.locator('input[type=number]')).toHaveAttribute('min', '0')
-  await expect(cooldown.locator('input[type=number]')).toHaveAttribute('max', '365')
+  await expect(cooldown.getByRole('spinbutton')).toHaveAttribute('aria-valuemin', '0')
+  await expect(cooldown.getByRole('spinbutton')).toHaveAttribute('aria-valuemax', '365')
   await expect
     .poll(() =>
       cooldown
-        .locator('input[type=number]')
+        .locator('.ant-input-number')
         .evaluate((node) => getComputedStyle(node).backgroundColor),
     )
     .not.toBe('rgb(255, 255, 255)')
@@ -435,7 +448,7 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
     'platform.bindings.manage',
     'profiles.pii.read',
   ]) {
-    await page.locator('input[value="' + permission + '"]').check()
+    await addPermission(page, permission)
   }
   const created = response(page, 'POST', 'admin/roles')
   await button(page, 'Save').click()
@@ -443,7 +456,7 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
   await expect(page.getByTestId('review_lead')).toBeVisible()
   await button(page, 'New role').click()
   await field(page, 'code').fill('reader')
-  await page.locator('input[value="profiles.pii.read"]').check()
+  await addPermission(page, 'profiles.pii.read')
   await button(page, 'Save').click()
   await button(page.getByTestId('reader'), 'Edit').click()
   await field(page, 'code').fill('review_reader')
@@ -454,6 +467,12 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
   await schoolInput.blur()
   await expect(schoolInput).toHaveValue('')
   await switchSchool(page, 'east')
+  await page.keyboard.press('Control+k')
+  const palette = page.getByTestId('command-palette-modal')
+  await expect(palette.getByRole('option')).toHaveCount(6)
+  await palette.getByRole('textbox').fill('/bindings')
+  await palette.getByRole('textbox').press('Enter')
+  await expect(page).toHaveURL(admin + '/bindings?school=east')
   await nav.getByText('Role bindings').click()
   await expect(tabs.getByRole('link')).toHaveCount(3)
   await tabs.getByText('Policy Center').click()
@@ -496,7 +515,7 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
     ['group_id', 'g1'],
   ]) {
     await expect(field(page, fieldName)).toHaveValue(value)
-    await expect(page.locator('.ant-card .tags')).toContainText(value)
+    await expect(page.getByTestId('binding-form').locator('.tags')).toContainText(value)
     await expect(row).toContainText(value)
   }
   await page.reload()
@@ -527,9 +546,16 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
     await expect(card).toBeVisible()
     expect(reads).toEqual([[200, 'east']])
     await expect(member.getByRole('navigation').getByText('Roles', { exact: true })).toHaveCount(0)
+    await member.getByTestId('shell-command-trigger').click()
+    const commands = member.getByTestId('command-palette-modal')
+    await expect(commands.getByRole('option')).toHaveCount(3)
+    await expect(commands.getByText('Roles', { exact: true })).toHaveCount(0)
+    await member.keyboard.press('Escape')
     await choose(member, card, 'Pending')
     await button(card, 'Save').click()
-    expect(await field(card, 'reason').evaluate((input) => input.validity.valueMissing)).toBe(true)
+    const diff = member.getByTestId('policy-diff-modal')
+    await button(diff, 'Confirm update').click()
+    expect(await field(diff, 'reason').evaluate((input) => input.validity.valueMissing)).toBe(true)
     const missing = await member.request.put(admin + '/api/v1/admin/policies/' + key, {
       headers: {
         Origin: admin,
@@ -542,15 +568,32 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
     })
     expect(missing.status()).toBe(422)
     expect(await missing.json()).toMatchObject({ code: 'invalid' })
-    await field(card, 'reason').fill('Semester review')
+    await field(diff, 'reason').fill('Semester review')
+    const concurrent = await page.request.put(admin + '/api/v1/admin/policies/' + key, {
+      headers: {
+        Origin: admin,
+        'X-School-ID': 'east',
+        'X-CSRF-Token': (await page.context().cookies()).find((c) => c.name === 'stuhelper_csrf')
+          .value,
+        'Idempotency-Key': crypto.randomUUID(),
+      },
+      data: { school: 'east', value: 'flagged', expected_revision: 0 },
+    })
+    expect(concurrent.status()).toBe(200)
+    const stale = response(member, 'PUT', 'admin/policies/' + key)
+    await button(diff, 'Confirm update').click()
+    expect((await stale).status()).toBe(409)
+    await button(diff, 'Reload latest').click()
+    await expect(diff.locator('code')).toHaveText(['flagged', 'pending'])
+    await expect(field(diff, 'reason')).toHaveValue('Semester review')
     const update = response(member, 'PUT', 'admin/policies/' + key)
-    await button(card, 'Save').click()
+    await button(diff, 'Confirm update').click()
     expect((await update).status()).toBe(200)
     await expect(card.getByRole('status')).toHaveText('Saved')
     await member.reload()
     await expect(card).toContainText('Pending')
     await member.getByRole('navigation').getByText('Audit Logs').click()
-    await expect(member.locator('article').filter({ hasText: key })).toContainText(
+    await expect(member.locator('tr[data-row-key]').filter({ hasText: key }).first()).toContainText(
       'Semester review',
     )
     const assignable = response(member, 'GET', 'admin/assignable-roles')
@@ -596,10 +639,12 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
     await expect(card).toBeVisible()
     expect(reads.filter(([, school]) => school === 'west')).toEqual([[403, 'west']])
     await revoke(page, row)
-    await field(card, 'reason').fill('After revocation')
+    await choose(member, card, 'Published')
+    await button(card, 'Save').click()
+    await field(diff, 'reason').fill('After revocation')
     const forbidden = response(member, 'PUT', 'admin/policies/' + key)
     const recheck = response(member, 'GET', 'auth/session')
-    await button(card, 'Save').click()
+    await button(diff, 'Confirm update').click()
     expect((await forbidden).status()).toBe(403)
     expect(await (await recheck).json()).toMatchObject({ permissions: [], grants: [] })
     await expect(member.getByText('Access denied')).toBeVisible()
@@ -612,15 +657,15 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
   await nav.getByText('Audit Logs').click()
   await expect(page.getByRole('heading', { name: 'Audit Logs' })).toBeVisible()
   await filterBy(page, { campus: 'north', module: 'reviews', group: 'g1' })
-  await expect(page.locator('article')).toHaveCount(2)
-  await expect(page.locator('article').first()).toContainText('binding.delete')
-  await expect(page.locator('article').last()).toContainText('binding.create')
+  await expect(page.locator('tr[data-row-key]')).toHaveCount(2)
+  await expect(page.locator('tr[data-row-key]').first()).toContainText('binding.delete')
+  await expect(page.locator('tr[data-row-key]').last()).toContainText('binding.create')
   await nav.getByText('Roles').click()
   // Create a non-policy delegated role to verify / auto-redirects to the first allowed page
   // and that an unauthorized ScopeFilter keeps the filter mounted so the user can recover.
   await button(page, 'New role').click()
   await field(page, 'code').fill('audit_only')
-  await page.locator('input[value="platform.audit.read"]').check()
+  await addPermission(page, 'platform.audit.read')
   await button(page, 'Save').click()
   await expect(page.getByTestId('audit_only')).toBeVisible()
   await nav.getByText('Role bindings').click()
@@ -670,6 +715,28 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
   await page.getByRole('menuitem', { name: 'Sign out' }).click()
   expect((await signedOut).status()).toBe(204)
   await expect(field(page, 'password')).toBeVisible()
+})
+
+test('Admin • offline sign-out clears the workspace and supports retry', async ({ page }) => {
+  await page.goto(admin)
+  await adminLanguage(page, 'en-US')
+  await login(page, 'admin')
+  await expect(page.locator('.policy-card')).toHaveCount(5)
+  await page.getByTestId('account').click()
+  try {
+    await page.context().setOffline(true)
+    await page.getByRole('menuitem', { name: 'Sign out' }).click()
+    await expect(page.locator('.policy-card')).toHaveCount(0)
+    await expect(page.getByTestId('tabs')).toHaveCount(0)
+    expect(await page.evaluate(() => window.sessionCached())).toBe(false)
+    await expect(page.getByRole('alert')).toContainText('server sign-out is not yet confirmed')
+  } finally {
+    await page.context().setOffline(false)
+  }
+  const retry = response(page, 'POST', 'auth/logout')
+  await button(page, 'Retry sign out').click()
+  expect((await retry).status()).toBe(204)
+  await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
 test('Catalog • school filters, short links, search and private 304', async ({ page }) => {
@@ -873,6 +940,13 @@ test('Admin • school structure, course revisions, lifecycle, merge and canonic
   await createStructure({ kind: '校区', name: 'Harbor', path: 'campuses' })
   await page.getByRole('tab', { name: '院系', exact: true }).click()
   await createStructure({ kind: '院系', name: 'Navigation', path: 'departments' })
+  for (const [kind, name] of [
+    ['课程类别', 'Seamanship'],
+    ['课程性质', 'Practical'],
+  ]) {
+    await page.getByRole('tab', { name: kind, exact: true }).click()
+    await createStructure({ kind, name, path: 'taxonomies' })
+  }
   await page.getByRole('navigation').getByText('目录维护').click()
   await selectOption(page.getByTestId('catalog-status'), /^启用$/)
   await expect(page.locator('tbody')).toContainText('高等数学')
@@ -883,8 +957,14 @@ test('Admin • school structure, course revisions, lifecycle, merge and canonic
     await button(page, '新建课程').click()
     await field(drawer, 'name').fill(name)
     await field(drawer, 'course_code').fill(code)
-    await selectOption(drawer.locator('label').filter({ hasText: /^校区/ }), 'Harbor')
-    await selectOption(drawer.locator('label').filter({ hasText: /^院系/ }), 'Navigation')
+    await selectOption(
+      drawer.locator('.ant-form-item').filter({ has: page.locator('#entry-campus') }),
+      'Harbor',
+    )
+    await selectOption(
+      drawer.locator('.ant-form-item').filter({ has: page.locator('#entry-department') }),
+      'Navigation',
+    )
     await field(drawer, 'reason').fill('Create ' + code)
     const created = response(page, 'POST', courses)
     await button(drawer, '保存').click()
@@ -952,8 +1032,7 @@ test('Admin • campus-limited teacher editor, required reason and concurrent re
   await login(page, 'admin')
   await button(page, 'New role').click()
   await field(page, 'code').fill('catalog_operator')
-  for (const name of ['catalog.read', 'catalog.manage'])
-    await page.locator('input[value="' + name + '"]').check()
+  for (const name of ['catalog.read', 'catalog.manage']) await addPermission(page, name)
   await button(page, 'Save').click()
   await expect(page.getByTestId('catalog_operator')).toBeVisible()
   await page.getByRole('navigation').getByText('Role bindings').click()
@@ -1061,4 +1140,29 @@ test('Catalog • cursor pages and complete department previews beyond the first
   await expect(page.locator('.group-row')).toHaveCount(20)
   await button(page, '加载更多').click()
   await expect(page.locator('.group-row')).toHaveCount(32)
+})
+
+test('Admin • new school and revisioned school edits', async ({ page }) => {
+  await page.goto(admin + '/schools?school=east')
+  await login(page, 'admin')
+  await button(page, '新建学校').click()
+  const modal = page.locator('.ant-modal:visible')
+  await field(modal, 'slug').fill('harbor')
+  await field(modal, 'name').fill('Harbor Institute')
+  const created = response(page, 'POST', 'admin/schools')
+  await button(modal, '保存').click()
+  const result = await created
+  expect(result.status()).toBe(200)
+  expect(result.request().headers()['idempotency-key']).toBeTruthy()
+  const row = page.getByRole('row').filter({ hasText: 'Harbor Institute' })
+  await button(row, '编辑').click()
+  await expect(field(modal, 'slug')).toBeDisabled()
+  await field(modal, 'name').fill('Harbor Institute North')
+  const changed = response(page, 'PATCH', 'admin/schools/harbor')
+  await button(modal, '保存').click()
+  expect(await (await changed).json()).toMatchObject({
+    revision: 2,
+    name: 'Harbor Institute North',
+  })
+  await expect(row).toContainText('Harbor Institute North')
 })

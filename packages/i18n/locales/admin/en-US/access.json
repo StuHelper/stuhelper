@@ -1,0 +1,7 @@
+{
+  "page.access.intro": "Platform administrators have site-wide access. When you grant a role to another administrator, your permissions determine the available scopes.",
+  "page.access.role": "Role",
+  "page.access.administrator": "Administrator access",
+  "page.access.scope": "Scope",
+  "page.access.templates": "Roles"
+}

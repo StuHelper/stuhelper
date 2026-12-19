@@ -1,0 +1,8 @@
+{
+  "shell.command.trigger": "快捷搜索",
+  "shell.command.title": "全局命令面板",
+  "shell.command.placeholder": "搜索菜单或路径",
+  "shell.command.empty": "未找到匹配的页面或操作",
+  "shell.schoolSwitcher.all": "全站范围",
+  "page.framework.title": "管理工作台"
+}

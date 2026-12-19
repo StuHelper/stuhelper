@@ -1,0 +1,193 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import {
+  Alert,
+  Button,
+  Card,
+  Drawer,
+  Form,
+  FormItem,
+  Input,
+  Modal,
+  Select,
+  Table,
+  Tag,
+} from 'ant-design-vue'
+import { useRoles, type Role } from './api'
+import AdminPage from '../../shared/ui/AdminPage.vue'
+import LoadState from '../../shared/ui/LoadState.vue'
+import { stopExpandedSelectEscape } from '../../shared/ui/popupEscape'
+import { errorKey, useRuntime, errorCode } from '@stuhelper/vue-core'
+import ReasonInput from '../../shared/ui/ReasonInput.vue'
+import { covers, schoolScope } from '../../shared/scope'
+const { t } = useI18n()
+const { principal } = useRuntime()
+const { list, save } = useRoles()
+const { data, error, refetch } = list
+const globalPermission = (permission: string) =>
+  principal.value?.grants.some((g) => g.permission === permission && covers(g, schoolScope()))
+const manage = computed(
+  () => principal.value?.is_super_admin || globalPermission('platform.roles.manage'),
+)
+const options = computed(
+  () =>
+    data.value
+      ?.find((r) => r.code === 'super_admin' && r.is_system)
+      ?.permissions?.filter(
+        (p) =>
+          principal.value?.is_super_admin || (!p.startsWith('platform.') && globalPermission(p)),
+      ) ?? [],
+)
+const draft = ref<Role>()
+const deleting = ref(false)
+const reason = ref('')
+function edit(role?: Role, remove = false) {
+  draft.value = role
+    ? { ...role, permissions: [...(role.permissions ?? [])] }
+    : { code: '', permissions: [], is_system: false, id: '' }
+  deleting.value = remove
+  reason.value = ''
+  save.reset()
+}
+const columns = computed(() => [
+  { key: 'name', title: t('page.access.role') },
+  { key: 'capabilities', title: t('roles.permissions') },
+  ...(manage.value ? [{ key: 'action', title: t('page.common.operation') }] : []),
+])
+function submit() {
+  if (!draft.value || save.isPending.value) return
+  save.mutate(
+    { role: draft.value, reason: reason.value.trim() || undefined, deleting: deleting.value },
+    {
+      onSuccess: () => {
+        draft.value = undefined
+      },
+    },
+  )
+}
+function close() {
+  if (!save.isPending.value) draft.value = undefined
+}
+</script>
+<template>
+  <AdminPage :title="t('roles.title')" :description="t('page.access.intro')">
+    <Card :bordered="false" :title="t('page.access.templates')">
+      <template #extra>
+        <Button v-if="manage && options.length && !draft" @click="edit()">{{
+          t('roles.create')
+        }}</Button>
+      </template>
+      <LoadState
+        :status="error ? 'error' : data ? 'ready' : 'loading'"
+        :error="error ? errorCode(error) : ''"
+        @retry="refetch()"
+      >
+        <Table
+          :columns="columns"
+          :data-source="data"
+          :pagination="false"
+          row-key="id"
+          size="small"
+          :scroll="{ x: 560 }"
+          :custom-row="(row: Role) => ({ class: 'role-row', 'data-testid': row.code })"
+        >
+          <template #bodyCell="{ column, record }">
+            <template v-if="column.key === 'name'"
+              ><b>{{ record.code }}</b>
+              <Tag v-if="record.is_system" color="blue">{{ t('roles.system') }}</Tag></template
+            >
+            <template v-else-if="column.key === 'capabilities'">
+              <Tag
+                v-for="permission in record.permissions"
+                :key="permission"
+                class="mb-1"
+                :title="permission"
+                >{{ t('permission.' + permission) }}</Tag
+              >
+            </template>
+            <template
+              v-else-if="
+                column.key === 'action' &&
+                !record.is_system &&
+                manage &&
+                !draft &&
+                record.permissions?.every((p: string) => options.includes(p))
+              "
+            >
+              <Button type="link" size="small" @click="edit(record as Role)">{{
+                t('roles.edit')
+              }}</Button>
+              <Button type="link" size="small" danger @click="edit(record as Role, true)">{{
+                t('roles.delete')
+              }}</Button>
+            </template>
+          </template>
+        </Table>
+      </LoadState>
+    </Card>
+    <Drawer
+      :open="!!(manage && draft && !deleting)"
+      :width="560"
+      :title="t(draft?.id ? 'roles.edit' : 'roles.create')"
+      :mask-closable="false"
+      destroy-on-close
+      @close="close"
+    >
+      <Form v-if="draft && !deleting" layout="vertical" @submit.prevent="submit">
+        <FormItem :label="t('roles.code')" required html-for="access-role-name">
+          <Input
+            id="access-role-name"
+            v-model:value="draft.code"
+            name="code"
+            required
+            pattern="[a-z][a-z0-9_]{0,63}"
+          />
+        </FormItem>
+        <FormItem :label="t('roles.permissions')" required html-for="access-role-capabilities">
+          <Select
+            id="access-role-capabilities"
+            :value="draft.permissions ?? []"
+            mode="multiple"
+            :virtual="false"
+            option-filter-prop="label"
+            :options="
+              options.map((value) => ({ value, label: t('permission.' + value), title: value }))
+            "
+            @change="draft.permissions = $event as string[]"
+            @keydown.esc="stopExpandedSelectEscape"
+          />
+        </FormItem>
+        <ReasonInput v-model="reason" />
+        <Alert v-if="save.error.value" type="error" :message="t(errorKey(save.error.value))" />
+        <Button
+          class="mt-3"
+          html-type="submit"
+          type="primary"
+          :disabled="!draft.permissions?.length"
+          :loading="save.isPending.value"
+          >{{ t('policies.save') }}</Button
+        >
+      </Form>
+    </Drawer>
+    <Modal
+      :open="!!(manage && draft && deleting)"
+      :title="t('roles.delete')"
+      :footer="null"
+      :mask-closable="false"
+      @cancel="close"
+    >
+      <form v-if="draft && deleting" class="flex flex-col gap-3" @submit.prevent="submit">
+        <Alert type="warning" :message="t('roles.confirm', { code: draft.code })" />
+        <ReasonInput v-model="reason" />
+        <Alert v-if="save.error.value" type="error" :message="t(errorKey(save.error.value))" />
+        <div class="flex gap-2">
+          <Button danger html-type="submit" type="primary" :loading="save.isPending.value">{{
+            t('roles.delete')
+          }}</Button>
+          <Button :disabled="save.isPending.value" @click="close">{{ t('common.cancel') }}</Button>
+        </div>
+      </form>
+    </Modal>
+  </AdminPage>
+</template>

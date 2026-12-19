@@ -1,0 +1,19 @@
+{
+  "policyCenter.title": "动态配置中心",
+  "policyCenter.description": "集中管理全站与校级运行策略，保存前对比变更并记录审计原因。",
+  "policyCenter.searchPlaceholder": "按策略键、模块或说明筛选",
+  "policyCenter.moduleFilter": "按模块筛选",
+  "policyCenter.tabs.policies": "业务运行策略",
+  "policyCenter.scope.global": "全站默认",
+  "policyCenter.scope.school": "学校覆盖：{school}",
+  "policyCenter.boundsHint": "范围：{min} ~ {max}",
+  "policyCenter.errors.invalidInput": "提交的参数值或原因不符合校验规则",
+  "policyCenter.errors.invalidInteger": "请输入合法整数",
+  "policyCenter.errors.outOfBounds": "数值超出允许范围（{min} ~ {max}）",
+  "policyCenter.errors.conflict": "检测到并发修订冲突，请加载最新修订后重试",
+  "policyCenter.diffModal.title": "确认策略变更",
+  "policyCenter.diffModal.before": "变更前",
+  "policyCenter.diffModal.after": "变更后",
+  "policyCenter.diffModal.confirm": "确认提交",
+  "policyCenter.actions.reloadLatest": "加载最新修订"
+}

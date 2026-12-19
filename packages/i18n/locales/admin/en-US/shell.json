@@ -1,0 +1,8 @@
+{
+  "shell.command.trigger": "Quick search",
+  "shell.command.title": "Command Palette",
+  "shell.command.placeholder": "Search menus or paths",
+  "shell.command.empty": "No matching routes or actions",
+  "shell.schoolSwitcher.all": "All schools",
+  "page.framework.title": "Administration"
+}

@@ -1,0 +1,231 @@
+@import "tailwindcss";
+@source "../";
+
+@theme {
+  --color-background: hsl(var(--background));
+  --color-background-deep: hsl(var(--background-deep));
+  --color-foreground: hsl(var(--foreground));
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-border: hsl(var(--border));
+  --color-primary: hsl(var(--primary));
+  --color-destructive: hsl(var(--destructive));
+  --color-accent: hsl(var(--accent));
+  --color-sidebar: hsl(var(--sidebar));
+  --color-header: hsl(var(--header));
+}
+
+:root {
+  --background-deep: 240 11% 96%;
+  --background: 0 0% 100%;
+  --foreground: 240 10% 10%;
+  --muted: 240 6% 94%;
+  --muted-foreground: 240 5% 42%;
+  --border: 240 6% 89%;
+  --primary: 211 100% 45%;
+  --destructive: 0 72% 50%;
+  --sidebar: 240 11% 96%;
+  --header: 240 14% 98%;
+  --accent: 240 8% 93%;
+  --radius: 0.75rem;
+  --sh-glass: rgb(250 250 252 / 78%);
+  --sh-card-shadow: 0 1px 2px rgb(0 0 0 / 3%), 0 6px 20px rgb(0 0 0 / 4%);
+  --sh-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", "Segoe UI", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans Arabic", "Noto Sans", Arial, sans-serif;
+  --sh-ease: cubic-bezier(.22, 1, .36, 1);
+}
+
+html.dark, html[data-theme="dark"] {
+  --background-deep: 0 0% 0%;
+  --background: 240 3% 11%;
+  --foreground: 0 0% 95%;
+  --muted: 240 4% 18%;
+  --muted-foreground: 240 5% 64%;
+  --border: 240 3% 22%;
+  --primary: 211 100% 58%;
+  --destructive: 0 72% 60%;
+  --sidebar: 240 3% 8%;
+  --header: 240 3% 11%;
+  --accent: 240 3% 20%;
+  --sh-glass: rgb(29 29 31 / 78%);
+  --sh-card-shadow: none;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: hsl(var(--background-deep));
+  color: hsl(var(--foreground));
+  font-family: var(--sh-font);
+  -webkit-font-smoothing: antialiased;
+}
+
+html, body, .ant-typography, .ant-btn, .ant-input, .ant-select, .ant-table, .ant-card, .ant-modal, .ant-drawer, .ant-menu {
+  font-family: var(--sh-font);
+}
+
+.ant-btn {
+  transition: transform 0.14s var(--sh-ease), background-color 0.14s var(--sh-ease), border-color 0.14s var(--sh-ease);
+}
+
+.ant-btn:not(.ant-btn-circle, .ant-btn-link, .ant-btn-text) {
+  border-radius: 8px;
+}
+
+.ant-input,
+.ant-input-affix-wrapper,
+.ant-input-number,
+.ant-picker,
+.ant-select:not(.ant-select-customize-input) .ant-select-selector {
+  border-color: hsl(var(--border));
+  box-shadow: none;
+}
+
+.ant-form-item-label > label {
+  color: hsl(var(--muted-foreground));
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.ant-card {
+  border: 0 !important;
+  border-radius: 12px;
+  box-shadow: var(--sh-card-shadow) !important;
+}
+
+.ant-card .ant-card-body {
+  padding: 14px 16px;
+}
+
+.ant-card .ant-card-head {
+  min-height: 44px;
+  padding-inline: 16px;
+  border-block-end: 0 !important;
+  font-size: 15px;
+}
+
+.ant-table-wrapper {
+  overflow: hidden;
+  border-radius: 10px;
+  background: hsl(var(--background));
+}
+
+.ant-table-thead > tr > th {
+  border-block-end: 0.5px solid hsl(var(--border)) !important;
+  background: transparent !important;
+  color: hsl(var(--muted-foreground)) !important;
+  font-size: 13px;
+  font-weight: 500 !important;
+}
+
+.ant-table-thead > tr > th::before {
+  display: none;
+}
+
+.ant-table-tbody > tr > td {
+  border-block-end: 0.5px solid hsl(var(--border)) !important;
+  transition: background-color 0.15s;
+}
+
+.ant-table-tbody > tr:last-child > td {
+  border-block-end: 0 !important;
+}
+
+.ant-table-wrapper .ant-table-thead > tr > th,
+.ant-table-wrapper .ant-table-tbody > tr > td {
+  padding: 8px 12px !important;
+}
+
+.ant-table-wrapper .ant-table-tbody > tr.ant-table-measure-row > td {
+  height: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+}
+
+.ant-table-wrapper .ant-pagination {
+  padding-inline: 16px;
+}
+
+.ant-tag {
+  border: 0;
+  border-radius: 980px;
+  padding-inline: 10px;
+  font-weight: 550;
+}
+
+.ant-alert {
+  border: 0;
+  border-radius: 12px;
+}
+
+.ant-modal-mask,
+.ant-drawer-mask {
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.ant-modal .ant-modal-content {
+  padding: 20px;
+  border-radius: 16px;
+}
+
+.ant-modal .ant-modal-title {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.ant-drawer-content-wrapper {
+  max-width: 100vw;
+  overflow: hidden;
+}
+
+.ant-drawer .ant-drawer-header {
+  padding: 10px 16px;
+}
+
+.ant-drawer .ant-drawer-body {
+  padding: 14px 16px;
+}
+
+.ant-tabs-nav::before {
+  border-block-end: 0 !important;
+}
+
+.ant-tabs-ink-bar {
+  height: 2.5px !important;
+  border-radius: 2px;
+}
+
+.ant-segmented {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.ant-statistic-title {
+  font-size: 13px !important;
+}
+
+.ant-statistic-content {
+  font-size: 22px !important;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.ant-form-inline .ant-form-item {
+  margin-inline-end: 12px;
+  margin-block-end: 0;
+}
+
+.ant-form-vertical .ant-form-item {
+  margin-block-end: 12px;
+}
+
+.ant-form-vertical .ant-form-item-label {
+  padding-block-end: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ant-btn {
+    transition-duration: 0.01ms;
+  }
+}

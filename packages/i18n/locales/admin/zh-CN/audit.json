@@ -6,5 +6,10 @@
   "audit.first": "第一页",
   "audit.actor": "操作人",
   "audit.change": "变更内容",
-  "audit.time": "时间"
+  "audit.time": "时间",
+  "page.audit.intro": "按时间查看授权范围内的操作，展开记录可对比变更前后的值。",
+  "page.audit.time": "时间",
+  "page.audit.actor": "操作者",
+  "page.audit.action": "操作",
+  "page.audit.target": "对象"
 }
