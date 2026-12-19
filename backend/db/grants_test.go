@@ -2,11 +2,13 @@ package db_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/StuHelper/stuhelper/backend/db"
 	"github.com/StuHelper/stuhelper/backend/pkg/app"
 	"github.com/StuHelper/stuhelper/backend/pkg/testpg"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -34,6 +36,9 @@ func TestCatalog(t *testing.T) {
 	if err = db.VerifyCatalog(ctx, runtime, d.Role); err != nil {
 		t.Fatal(err)
 	}
+	if err = testpg.VerifyAuditImmutability(ctx, runtime); err != nil {
+		t.Fatal(err)
+	}
 	var ok bool
 	if err = owner.QueryRow(ctx, `SELECT EXISTS(SELECT FROM pg_default_acl a JOIN pg_namespace n ON a.defaclnamespace=n.oid,
  LATERAL aclexplode(a.defaclacl) x WHERE n.nspname='core' AND x.grantee=$1::regrole AND x.privilege_type='SELECT')
@@ -45,6 +50,35 @@ func TestCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err = runtime.QueryRow(ctx, "SELECT count(*)=1 FROM platform.audit_logs").Scan(&ok); err != nil || !ok {
+		t.Fatal(err)
+	}
+	// Duplicate GrantSpec must be rejected rather than silently overriding core rights.
+	dup := db.GrantSpec{Kind: "TABLE", Object: "platform.audit_logs", Rights: "SELECT, INSERT, UPDATE"}
+	if err = db.VerifyCatalog(ctx, runtime, d.Role, dup); err == nil || !strings.Contains(err.Error(), "duplicate grant specification") {
+		t.Fatalf("expected duplicate grant rejection, got %v", err)
+	}
+	// Column-level UPDATE grant must be caught read-only, and VerifyAuditImmutability must roll back any successful probe.
+	who := pgx.Identifier{d.Role}.Sanitize()
+	if _, err = owner.Exec(ctx, "GRANT UPDATE (reason) ON platform.audit_logs TO "+who); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.VerifyCatalog(ctx, runtime, d.Role); err == nil || !strings.Contains(err.Error(), "column privilege leak") {
+		t.Fatalf("expected column privilege leak error, got %v", err)
+	}
+	if err = testpg.VerifyAuditImmutability(ctx, runtime); err == nil {
+		t.Fatal("expected immutability probe failure under column UPDATE grant")
+	}
+	var reason string
+	if err = runtime.QueryRow(ctx, "SELECT reason FROM platform.audit_logs").Scan(&reason); err != nil || reason != "test" {
+		t.Fatalf("audit row mutated despite rollback guard: reason=%q err=%v", reason, err)
+	}
+	if _, err = owner.Exec(ctx, "REVOKE UPDATE (reason) ON platform.audit_logs FROM "+who); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.VerifyCatalog(ctx, runtime, d.Role); err != nil {
+		t.Fatal(err)
+	}
+	if err = testpg.VerifyAuditImmutability(ctx, runtime); err != nil {
 		t.Fatal(err)
 	}
 	checkDefaults(t, owner, cfg)

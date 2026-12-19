@@ -4,6 +4,7 @@ package testpg
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -13,6 +14,8 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type Database struct{ Owner, Runtime, Role string }
@@ -89,4 +92,35 @@ func Start(ctx context.Context) (Database, func(), error) {
 	u.User = url.UserPassword(db.Role, pass)
 	db.Runtime = u.String()
 	return db, cleanup, nil
+}
+
+// VerifyAuditImmutability probes write rejection inside rolled-back savepoints so
+// even a misconfigured database can never retain mutated or truncated audit rows.
+func VerifyAuditImmutability(ctx context.Context, runtime *pgxpool.Pool) error {
+	tx, err := runtime.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	for _, q := range []string{
+		"UPDATE platform.audit_logs SET reason='changed'",
+		"DELETE FROM platform.audit_logs",
+		"TRUNCATE platform.audit_logs",
+	} {
+		if _, err = tx.Exec(ctx, "SAVEPOINT audit_probe"); err != nil {
+			return err
+		}
+		_, probeErr := tx.Exec(ctx, q)
+		if _, rbErr := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT audit_probe"); rbErr != nil {
+			return rbErr
+		}
+		if _, relErr := tx.Exec(ctx, "RELEASE SAVEPOINT audit_probe"); relErr != nil {
+			return relErr
+		}
+		var pg *pgconn.PgError
+		if !errors.As(probeErr, &pg) || pg.Code != "42501" {
+			return fmt.Errorf("expected 42501 on %q, got %v", q, probeErr)
+		}
+	}
+	return nil
 }

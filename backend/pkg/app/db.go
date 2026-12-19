@@ -186,6 +186,7 @@ func runtimePool(lc fx.Lifecycle, c Config) (*pgxpool.Pool, error) {
  AND has_table_privilege('platform.audit_logs','SELECT')
  AND has_table_privilege('platform.audit_logs','INSERT')
  AND NOT has_table_privilege('platform.audit_logs','UPDATE,DELETE,TRUNCATE')
+ AND NOT has_any_column_privilege('platform.audit_logs','UPDATE')
  FROM pg_roles WHERE rolname=current_user`, c.RuntimeRole).Scan(&valid)
 			if err != nil || !valid {
 				p.Close()

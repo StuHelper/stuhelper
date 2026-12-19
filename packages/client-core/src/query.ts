@@ -40,12 +40,12 @@ export function createScopedQueryClient<T extends QueryClient = QueryClient>(
     q.options.gcTime = 0
     if (!q.getObserversCount() && q.state.fetchStatus === 'idle') cache.remove(q)
   })
-  const config = {
+  const config: QueryClientConfig = {
     queryCache: cache,
     mutationCache: new MutationCache({ onError }),
     defaultOptions: {
       queries: { retry: false, refetchOnWindowFocus: false },
-      mutations: { gcTime: 0 },
+      mutations: { gcTime: 0, networkMode: 'always', retry: false },
     },
   }
   return factory ? factory(config) : new QueryClient(config)

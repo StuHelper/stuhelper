@@ -13,7 +13,6 @@ export interface ClientRoute {
 export interface ClientExtension {
   id: string
   routes?: ClientRoute[]
-  overviewWidgets?: object[]
   contentOverlay?: object
   guardChallengeHandler?: ChallengeHandler
   i18nBundles?: Record<string, Record<string, string>>

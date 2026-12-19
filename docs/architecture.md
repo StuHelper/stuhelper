@@ -6,7 +6,7 @@
 
 - **单向依赖**：采用双仓 Open-Core 结构，只有外部扩展仓依赖本公开仓。本仓可独立完成启动、代码生成、构建、测试与发布，不包含任何私有扩展代码、特定高校数据或生产部署配置。
 - **公开核心范围**：包含 `platform` 基础底座，以及 `catalog`、`reviews`、`resources`、`community`、`profiles`、`moderation`、`favorites`、`notifications`、`search`、`groups`、`open-platform`、`storage`、`media` 等通用校园业务模块和全部存储驱动适配器（`local`、`s3`、`cos`、`bhpan` 等）。
-- **编译期扩展接入**：风控策略、实名学籍核验、计费账务、校务同步及生产运维能力由扩展侧按需实现。后端通过 `backend/pkg/app` 的 `Extension` 接口组装路由、数据库迁移、最小权限授权、业务策略与后台任务（单实例认证/合规钩子重复注册在启动期直接拒绝，风控 `GuardHook` 按注册顺序链式执行）；Web、Admin、小程序及后续原生客户端共用同一套 OpenAPI 契约，通过 `@stuhelper/client-core` 的 `ClientExtension` 在构建期注册扩展路由、菜单与语言包。
+- **编译期扩展接入（按需引入 SPI）**：风控策略、实名学籍核验、计费账务、校务同步及生产运维能力由扩展侧按需实现。后端通过 `backend/pkg/app` 的 `Extension` 接口组装路由、数据库迁移、最小权限授权、业务策略与后台任务（单实例认证/合规钩子重复注册在启动期直接拒绝，风控 `GuardHook` 按注册顺序链式执行）；Web、Admin、小程序及后续原生客户端共用同一套 OpenAPI 契约，通过 `@stuhelper/client-core` 的 `ClientExtension` 在构建期注册扩展路由、菜单与语言包。严格遵循 **Just-in-Time SPI** 原则，不提前多个里程碑预埋没有真实调用方的空接口。
 
 ## 2. 技术栈选型
 
@@ -23,7 +23,7 @@
 
 ## 3. 数据库隔离、主键与对外标识
 
-- **Schema 隔离与最小权限**：PostgreSQL 18 按 `core`、`identity`、`billing`、`guard`、`platform` 五个 Schema 划分信任域。角色授权统一通过原生 `ALTER DEFAULT PRIVILEGES` 与 `print-grants` 生成，并通过 `Builder.VerifyCatalogGrants` 直接查验迁移后的系统目录，核对表、序列与函数的实际权限。
+- **Schema 隔离与最小权限**：PostgreSQL 18 按 `core`、`identity`、`billing`、`guard`、`platform` 五个 Schema 划分信任域。角色授权统一通过原生 `ALTER DEFAULT PRIVILEGES` 与 `print-grants` 生成（重复 `GrantSpec` 直接报错），并通过 `Builder.VerifyCatalogGrants` 对迁移后的系统目录执行 **100% 纯只读**核对（覆盖表、列级 `SELECT/INSERT/UPDATE/REFERENCES`、序列与函数实际权限）；带 `UPDATE/DELETE/TRUNCATE` 试探的不可变审计负例探针物理隔离在测试包 `backend/pkg/testpg` 的回滚事务中。
 - **内部主键**：M0 初始表暂用 `gen_random_uuid()`，M1a 起全库统一采用 PostgreSQL 18 原生 `uuidv7()`（按时间有序、B-Tree 索引友好，同时避免雪花 ID 的机器号分配、时钟回拨与前端大整数精度问题）。
 - **对外标识与内部外键分离**：
   - **用户**：对外界面与个人主页仅展示 `@username`（如 `/@example`），内部外键统一关联不可变的 `identity.users.id`；外部登录身份通过 `identity.user_identities(issuer, subject) -> user_id` 绑定（遵循 OIDC `(issuer, sub)` 规范，支持本地账号、多种第三方登录与账号合并）。
@@ -40,6 +40,14 @@
 - **启动期路由自检**：所有接口统一通过 `app.Register` 注册。当前 M0 强制校验每条路由的 `Auth`、`Cache`、`Guard` 与 `Consent` 策略（缺失任一项即拒绝启动）；M1a 随细粒度 RBAC 落地补齐 `Permission` 与 `Scope` 声明，并在启动时自动导出权限键纳入 OpenAPI 与动态多语言校验。
 - **多校上下文传参**：当前 M0 的后台策略查询暂支持可选 `X-School-ID` 请求头；自 M1b 引入多校目录起，归属学校的业务接口统一通过 URL 路径传递学校标识（`/api/v1/schools/{school}/...`），管理台切换学校与列表筛选统一读取 URL `?school=` 参数。
 - **匿名与隐私字段隔离**：普通读接口的响应 DTO 结构体不包含匿名内容的真实作者或个人敏感信息（PII）。反查匿名作者或读取敏感隐私必须走单独的强审计接口，并按权限分级要求填写操作原因：**超级管理员 `reason` 选填，分派出去的普通管理员 `reason` 必填**，两类操作均在同一事务内写入只追加审计日志。
+
+### 安全威胁模型（核心防御标尺）
+
+1. **校园公用电脑与浏览器状态残留**：假设前一名用户在图书馆或机房公用电脑上断网提交登录、触发 `401/403` 或直接离开后，另一名用户接着操作——所有 Mutation 全局禁用离线暂停与自动重试（`networkMode: 'always', retry: false`），密码绝不进入 TanStack `variables`/`MutationCache`，`401/403` 在响应头阶段立即清空 L1 查询与活跃观察者数据。
+2. **跨站请求与敏感缓存**：写接口强制校验来源与 CSRF 令牌，敏感接口强制 `Cache-Control: no-store`，私有 `ETag` 绑定主体、学校、语言与响应体。
+3. **数据库运行角色越权与审计篡改**：受限运行角色仅拥有被显式分类的信任域对象权限，无超级权限、无 `PUBLIC` 残留、无审计表表级或列级改写/删除/截断权限。
+4. **开发与测试能力外泄**：演示种子仅限本地源隔离库迁移时显式开启，服务运行期拒绝开启 `DevSeed`；M1a 接入 OIDC 时同步引入默认关闭的独立本地密码登录开关。
+5. **契约漂移与扩展冲突**：单实例扩展 Hook 重复注册在启动期直接报错，私有扩展契约合并阶段校验核心路径、参数、组件与安全方案不被静默覆盖。
 
 ## 5. 业务策略中心与多语言维护
 

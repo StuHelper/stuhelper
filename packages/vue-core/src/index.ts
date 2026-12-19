@@ -214,12 +214,52 @@ export function useSession() {
       return user
     },
   })
-  const login = useScopedMutation<components['schemas']['CredentialsBody']>(async (h, body) => {
-    const credentials = { username: body.username, password: body.password }
-    body.password = ''
-    await h.api().POST('/api/v1/auth/login', { body: credentials })
-    clearSession(true)
+  // Keep passwords out of TanStack Mutation variables and MutationCache; disable offline pause/retry.
+  const loginSecrets = new WeakMap<object, () => string>()
+  const rawLogin = useMutation<void, unknown, { username: string }>({
+    networkMode: 'always',
+    retry: false,
+    gcTime: 0,
+    mutationFn: async (vars) => {
+      const take = loginSecrets.get(vars)
+      loginSecrets.delete(vars)
+      if (!take) throw new HttpError(401, 'unauthorized')
+      const credentials = { username: vars.username, password: take() }
+      try {
+        await http.api().POST('/api/v1/auth/login', { body: credentials })
+      } finally {
+        credentials.password = ''
+      }
+      clearSession(true)
+    },
   })
+  function prepareLogin(body: components['schemas']['CredentialsBody']) {
+    let secret = body.password
+    body.password = ''
+    const vars = { username: body.username }
+    loginSecrets.set(vars, () => {
+      const value = secret
+      secret = ''
+      return value
+    })
+    return vars
+  }
+  const login = {
+    isPending: rawLogin.isPending,
+    isPaused: rawLogin.isPaused,
+    error: rawLogin.error,
+    variables: rawLogin.variables,
+    reset: rawLogin.reset,
+    mutate: (body: components['schemas']['CredentialsBody']) => rawLogin.mutate(prepareLogin(body)),
+    mutateAsync: async (body: components['schemas']['CredentialsBody']) => {
+      const vars = prepareLogin(body)
+      try {
+        await rawLogin.mutateAsync(vars)
+      } finally {
+        loginSecrets.delete(vars)
+      }
+    },
+  }
   const logout = useScopedMutation<void>(async (h) => {
     await h.api().POST('/api/v1/auth/logout')
     clearSession(false)

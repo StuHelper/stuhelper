@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { defineComponent, h } from 'vue'
+import { onlineManager } from '@tanstack/vue-query'
 import { describe, expect, it, vi } from 'vitest'
 import { HttpError } from '@stuhelper/client-core'
 import {
@@ -31,7 +32,7 @@ describe('shared authentication', () => {
       }
       if (path.endsWith('/login')) {
         const body = (await r.json()) as { password: string }
-        if (body.password !== 'demo')
+        if (body.password !== 'demo-secret')
           return Response.json({ code: 'unauthorized' }, { status: 401 })
         role = 'admin'
       } else if (path.endsWith('/logout')) role = ''
@@ -66,17 +67,19 @@ describe('shared authentication', () => {
       await vi.waitFor(() => expect(sessions.every((s) => !s.loading.value)).toBe(true))
       expect(checks).toBe(1)
 
-      // Failed login keeps domain error intact while scrubbing password from Mutation observer state.
-      await expect(
-        sessions[0].login.mutateAsync({ username: 'demo', password: 'wrong-secret' }),
-      ).rejects.toMatchObject({ status: 401 })
-      expect(sessions[0].login.variables.value?.password).toBe('')
+      // Failed login keeps domain error intact and never stores password in Mutation variables.
+      const badInput = { username: 'demo', password: 'wrong-secret' }
+      await expect(sessions[0].login.mutateAsync(badInput)).rejects.toMatchObject({ status: 401 })
+      expect(badInput.password).toBe('')
+      expect('password' in (sessions[0].login.variables.value ?? {})).toBe(false)
+      expect(JSON.stringify(sessions[0].login.variables.value ?? {})).not.toContain('wrong-secret')
       expect(sessions[0].login.error.value).toMatchObject({ status: 401 })
 
       const login = async () =>
-        sessions[0].login.mutateAsync({ username: 'demo', password: 'demo' })
+        sessions[0].login.mutateAsync({ username: 'demo', password: 'demo-secret' })
       await login()
-      expect(sessions[0].login.variables.value?.password).toBe('')
+      expect('password' in (sessions[0].login.variables.value ?? {})).toBe(false)
+      expect(JSON.stringify(sessions[0].login.variables.value ?? {})).not.toContain('demo-secret')
       await vi.waitFor(() => expect(host.textContent).toBe('adminadmin'))
       expect(checks).toBe(2)
       runtime.client.setQueryData(['policies'], 'restricted')
@@ -166,6 +169,56 @@ describe('shared authentication', () => {
       app.unmount()
       expect(runtime.client.getQueryData(['sensitive'])).toBeUndefined()
     } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+  it('rejects offline login immediately without pausing, keeping password, or replaying on reconnect', async () => {
+    let runtime!: ReturnType<typeof useRuntime>
+    let session!: ReturnType<typeof useSession>
+    let loginCalls = 0
+    vi.stubGlobal('fetch', async (r: Request) => {
+      const path = new URL(r.url).pathname
+      if (path.endsWith('/session')) return Response.json({ code: 'unauthorized' }, { status: 401 })
+      if (path.endsWith('/login')) {
+        loginCalls++
+        throw new TypeError('Failed to fetch')
+      }
+      return new Response(null, { status: 204 })
+    })
+    const Page = defineComponent({
+      setup() {
+        runtime = useRuntime()
+        session = useSession()
+        return () => h('div')
+      },
+    })
+    const host = document.createElement('div')
+    const app = createShell(
+      Page,
+      [{ path: '/', component: Page, meta: { title: 'common.home' } }],
+      { 'zh-CN': {} },
+      {},
+    )
+    try {
+      app.mount(host)
+      await vi.waitFor(() => expect(session.loading.value).toBe(false))
+      onlineManager.setOnline(false)
+      const creds = { username: 'demo', password: 'offline-secret' }
+      await expect(session.login.mutateAsync(creds)).rejects.toThrow()
+      expect(loginCalls).toBe(1)
+      expect(creds.password).toBe('')
+      expect(session.login.isPaused.value).toBe(false)
+      expect('password' in (session.login.variables.value ?? {})).toBe(false)
+      for (const m of runtime.client.getMutationCache().getAll()) {
+        expect(m.state.isPaused).toBe(false)
+        expect(JSON.stringify(m.state.variables ?? {})).not.toContain('offline-secret')
+      }
+      onlineManager.setOnline(true)
+      await new Promise((r) => setTimeout(r, 20))
+      expect(loginCalls).toBe(1)
+    } finally {
+      onlineManager.setOnline(true)
+      app.unmount()
       vi.unstubAllGlobals()
     }
   })

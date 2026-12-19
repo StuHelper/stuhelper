@@ -3,13 +3,11 @@ package db
 import (
 	"context"
 	"embed"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -52,7 +50,13 @@ func PrintGrants(role string, extra ...GrantSpec) string {
 	}
 	fmt.Fprintf(&b, "ALTER DEFAULT PRIVILEGES IN SCHEMA core GRANT SELECT ON TABLES TO %s;\n", who)
 	fmt.Fprintf(&b, "GRANT SELECT ON ALL TABLES IN SCHEMA core TO %s;\n", who)
+	seen := map[string]bool{}
 	for _, g := range slices.Concat(Grants, extra) {
+		k := g.Kind + "\x00" + g.Object
+		if seen[k] {
+			panic("duplicate grant specification: " + g.Kind + " " + g.Object)
+		}
+		seen[k] = true
 		if g.Kind == "TABLE" && strings.HasPrefix(g.Object, "core.") {
 			fmt.Fprintf(&b, "REVOKE ALL ON TABLE %s FROM %s;\n", g.Object, who)
 		}
@@ -62,6 +66,14 @@ func PrintGrants(role string, extra ...GrantSpec) string {
 		fmt.Fprintf(&b, "GRANT %s ON %s %s TO %s;\n", g.Rights, g.Kind, g.Object, who)
 	}
 	return b.String()
+}
+
+func isColumnPrivilege(right string) bool {
+	switch right {
+	case "SELECT", "INSERT", "UPDATE", "REFERENCES":
+		return true
+	}
+	return false
 }
 
 func hasGrantRight(rights, want string) bool {
@@ -108,7 +120,16 @@ func VerifyCatalog(ctx context.Context, runtime *pgxpool.Pool, role string, extr
 	defer rows.Close()
 
 	expected := map[string]GrantSpec{}
+	seenSpec := map[string]bool{}
 	for _, g := range slices.Concat(Grants, extra) {
+		specKey := g.Kind + "\x00" + g.Object
+		if seenSpec[specKey] {
+			return fmt.Errorf("duplicate grant specification for %s %s", g.Kind, g.Object)
+		}
+		if _, exists := expected[g.Object]; exists {
+			return fmt.Errorf("duplicate grant specification for %s %s", g.Kind, g.Object)
+		}
+		seenSpec[specKey] = true
 		expected[g.Object] = g
 	}
 	seen := map[string]bool{}
@@ -135,6 +156,13 @@ func VerifyCatalog(ctx context.Context, runtime *pgxpool.Pool, role string, extr
 			if err = runtime.QueryRow(ctx, "SELECT "+fn+"($1::oid,$2)", oid, right).Scan(&ok); err != nil || ok != want {
 				return fmt.Errorf("privilege mismatch on %s %s: got=%t want=%t err=%w", name, right, ok, want, err)
 			}
+			// PostgreSQL only supports column-level checks for SELECT/INSERT/UPDATE/REFERENCES.
+			if kind != "S" && kind != "function" && !want && isColumnPrivilege(right) {
+				var colOK bool
+				if err = runtime.QueryRow(ctx, "SELECT has_any_column_privilege($1::oid,$2)", oid, right).Scan(&colOK); err != nil || colOK {
+					return fmt.Errorf("column privilege leak on %s %s: got=%t err=%w", name, right, colOK, err)
+				}
+			}
 		}
 	}
 	if err = rows.Err(); err != nil {
@@ -143,13 +171,6 @@ func VerifyCatalog(ctx context.Context, runtime *pgxpool.Pool, role string, extr
 	for name := range expected {
 		if !seen[name] {
 			return fmt.Errorf("missing expected database object %s", name)
-		}
-	}
-	for _, q := range []string{"UPDATE platform.audit_logs SET reason='changed'", "DELETE FROM platform.audit_logs", "TRUNCATE platform.audit_logs"} {
-		_, err = runtime.Exec(ctx, q)
-		var pg *pgconn.PgError
-		if !errors.As(err, &pg) || pg.Code != "42501" {
-			return fmt.Errorf("expected 42501 on %q, got %v", q, err)
 		}
 	}
 	return nil

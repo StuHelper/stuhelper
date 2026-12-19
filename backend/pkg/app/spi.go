@@ -3,11 +3,8 @@ package app
 import (
 	"context"
 	"errors"
-	"io"
 	"io/fs"
 	"net/http"
-	"os"
-	"path/filepath"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -108,33 +105,4 @@ func (noConsent) CheckConsent(context.Context, Principal) error {
 
 type VerificationHook interface {
 	Verify(context.Context, Principal) error
-}
-
-type EntitlementHook interface {
-	Allowed(context.Context, Principal, string) bool
-}
-
-type ContentScreenHook interface {
-	Screen(context.Context, Principal, string) error
-}
-
-type StorageDriver interface {
-	Open(context.Context, string) (io.ReadCloser, error)
-}
-
-type NoopGuard struct{}
-
-func (NoopGuard) Check(context.Context, GuardInput) *Problem { return nil }
-
-type FreeEntitlement struct{}
-
-func (FreeEntitlement) Allowed(context.Context, Principal, string) bool { return true }
-
-type LocalStorageDriver struct{ Root string }
-
-func (d LocalStorageDriver) Open(_ context.Context, key string) (io.ReadCloser, error) {
-	if !filepath.IsLocal(key) {
-		return nil, os.ErrInvalid
-	}
-	return os.OpenInRoot(d.Root, key)
 }
