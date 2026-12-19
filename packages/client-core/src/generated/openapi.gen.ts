@@ -558,7 +558,7 @@ export interface components {
         RolesRow: { code: string; id: string; is_system: boolean; permissions: string[] | null; };
         School: { code: string; created_at: string; description: string; english_name: string; id: string; name: string; revision: number; short_name: string; slug: string; status: string; updated_at: string; };
         SchoolSummary: { campuses: components["schemas"]["Campus"][]; code: string; created_at: string; description: string; english_name: string; id: string; name: string; revision: number; short_name: string; slug: string; status: string; updated_at: string; };
-        SearchHit: { code?: string; id: string; kind: "school" | "course" | "teacher"; name: string; school: string; short_code?: string; title?: string; };
+        SearchHit: { category?: string; category_id?: string; code?: string; credits?: number; department?: string; id: string; kind: "school" | "course" | "teacher"; name: string; school: string; short_code?: string; title?: string; };
         SearchPage: { items: components["schemas"]["SearchHit"][]; next_cursor: string; };
         Structure: { campuses: components["schemas"]["Campus"][]; categories: components["schemas"]["Taxonomy"][]; code: string; created_at: string; departments: components["schemas"]["Department"][]; description: string; english_name: string; id: string; name: string; natures: components["schemas"]["Taxonomy"][]; revision: number; short_name: string; slug: string; status: string; updated_at: string; };
         Taxonomy: { created_at: string; id: string; name: string; revision: number; sort_order: number; status: string; updated_at: string; };

@@ -1,7 +1,7 @@
 import { createShell, type AppOptions } from '@stuhelper/vue-core'
 import messages from '@stuhelper/i18n/user'
 import App from './App.vue'
-import { BookOpen, GraduationCap, House, Search, UserRound } from 'lucide-vue-next'
+import { BookOpen, Compass, GraduationCap, Search, UserRound } from 'lucide-vue-next'
 import Campus from './Campus.vue'
 import Home from './Home.vue'
 import ProductView from './ProductView.vue'
@@ -30,8 +30,8 @@ export function createWebApp(options: AppOptions = {}) {
           title: 'nav.campus',
           product: 'campus',
           menu: true,
-          tab: 'catalog.home',
-          icon: House,
+          tab: 'catalog.discover',
+          icon: Compass,
         },
       },
       {
@@ -105,6 +105,7 @@ export function createWebApp(options: AppOptions = {}) {
           tab: 'catalog.submit',
           shortcut: 'catalog.global',
           icon: Search,
+          mobileOnly: true,
         },
       },
       {

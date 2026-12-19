@@ -13,9 +13,9 @@ const props = defineProps<{
   filters: CourseFilter
   expanded: boolean
 }>()
-defineEmits<{ toggle: [] }>()
+defineEmits<{ toggle: []; quick: [course: Schema['CourseItem']] }>()
 const { t, n } = useI18n()
-const preview = 3
+const preview = 5
 const element = ref<HTMLElement>()
 const visible = ref(false)
 let observer: IntersectionObserver | undefined
@@ -72,7 +72,7 @@ watchEffect(() => {
       <h2 class="card-title truncate">{{ group.name }}</h2>
       <span class="subtle group-summary">{{ t('catalog.totalCourses', { p0: n(group.count) }) }}</span>
     </header>
-    <CourseRows :rows="rows" :info="info" compact />
+    <CourseRows :rows="rows" :info="info" compact @quick="$emit('quick', $event)" />
     <QueryNotice
       v-if="remote"
       :busy="query.isFetching.value"

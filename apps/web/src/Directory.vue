@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { X } from 'lucide-vue-next'
+import { Eye, X } from 'lucide-vue-next'
 import { useScopedPages, useScopedQuery } from '@stuhelper/vue-core'
 import { hue, useActiveSchool, type Schema } from './catalog'
 import SchoolPicker from './SchoolPicker.vue'
@@ -13,6 +13,7 @@ import ChipScroller from './ChipScroller.vue'
 import CourseRows from './CourseRows.vue'
 import DirectoryGroups from './DirectoryGroups.vue'
 import ProfileAvatar from './ProfileAvatar.vue'
+import QuickView from './QuickView.vue'
 
 const route = useRoute()
 const { t, n } = useI18n()
@@ -24,8 +25,11 @@ const keyword = ref('')
 const campus = ref('')
 const department = ref(typeof route.query.department === 'string' ? route.query.department : '')
 const category = ref(typeof route.query.category === 'string' ? route.query.category : '')
+const nature = ref(typeof route.query.nature === 'string' ? route.query.nature : '')
+const teacherCode = ref(typeof route.query.teacher === 'string' ? route.query.teacher : '')
 const sort = ref<'name' | 'recent' | 'code'>('name')
 const grouped = ref(false)
+const quick = ref<{ kind: 'course' | 'teacher'; code: string; name: string; note?: string }>()
 watch(text, (value, _, cleanup) => {
   const timer = setTimeout(() => (keyword.value = value.trim()), 220)
   cleanup(() => clearTimeout(timer))
@@ -36,12 +40,24 @@ function clear() {
   campus.value = ''
   department.value = ''
   category.value = ''
+  nature.value = ''
+  teacherCode.value = ''
   sort.value = 'name'
 }
 watch([courses, scope], () => {
   clear()
   grouped.value = false
+  quick.value = undefined
 })
+watch(
+  () => [route.query.department, route.query.category, route.query.nature, route.query.teacher],
+  ([dept, cat, nat, teach]) => {
+    if (typeof dept === 'string') department.value = dept
+    if (typeof cat === 'string') category.value = cat
+    if (typeof nat === 'string') nature.value = nat
+    if (typeof teach === 'string') teacherCode.value = teach
+  },
+)
 const structure = useScopedQuery(
   'structure',
   async (api) => {
@@ -53,26 +69,50 @@ const structure = useScopedQuery(
   () => slug.value,
 )
 const info = structure.data
+const teacherFilter = useScopedQuery(
+  'teacher-filter-name',
+  async (api) => {
+    if (!teacherCode.value || !/^[1-9][0-9]{9}$/.test(teacherCode.value)) return null
+    return (
+      await api().GET('/api/v1/catalog/teachers/{short_code}', {
+        params: { path: { short_code: teacherCode.value } },
+      })
+    ).data!
+  },
+  () => (courses.value && teacherCode.value ? teacherCode.value : null),
+)
 const filters = computed(() => ({
   q: keyword.value || undefined,
   campus: campus.value || undefined,
   department_id: department.value || undefined,
   sort: sort.value,
 }))
+const courseFilters = computed(() => ({
+  ...filters.value,
+  category_id: category.value || undefined,
+  nature_id: nature.value || undefined,
+  teacher_code: teacherCode.value || undefined,
+}))
 const query = useScopedPages<Schema['CoursesPage'] | Schema['TeachersPage']>({
   name: 'directory',
-  args: () => [slug.value, courses.value, filters.value, category.value],
+  args: () =>
+    courses.value
+      ? [slug.value, true, courseFilters.value]
+      : [slug.value, false, filters.value],
   enabled: () => !!slug.value,
   load: async (api, cursor) => {
     const path = { school: slug.value! }
-    const query = { ...filters.value, cursor }
     if (courses.value) {
-      const params = { path, query: { ...query, category_id: category.value || undefined } }
+      const params = { path, query: { ...courseFilters.value, cursor } }
       return (await api().GET('/api/v1/schools/{school}/courses', { params })).data!
     }
     const params = {
       path,
-      query: { ...query, sort: sort.value === 'recent' ? ('recent' as const) : ('name' as const) },
+      query: {
+        ...filters.value,
+        cursor,
+        sort: sort.value === 'recent' ? ('recent' as const) : ('name' as const),
+      },
     }
     return (await api().GET('/api/v1/schools/{school}/teachers', { params })).data!
   },
@@ -85,15 +125,23 @@ const rows = computed(() =>
 const courseRows = computed(() => rows.value.filter((row) => 'course_code' in row))
 const teacherRows = computed(() => rows.value.filter((row) => 'course_count' in row))
 // Category facets include the category predicate. Keep counts for the other chips
-// based on the same school, campus, department and search term.
+// based on the same school, campus, department, nature, teacher and search term.
 const counts = useScopedQuery(
   'category-counts',
   async (api) => {
     if (!slug.value || !courses.value || !category.value) return null
-    const params = { path: { school: slug.value }, query: { ...filters.value, limit: 1 } }
+    const params = {
+      path: { school: slug.value },
+      query: {
+        ...filters.value,
+        nature_id: nature.value || undefined,
+        teacher_code: teacherCode.value || undefined,
+        limit: 1,
+      },
+    }
     return (await api().GET('/api/v1/schools/{school}/courses', { params })).data!
   },
-  () => (category.value ? [slug.value, filters.value] : null),
+  () => (category.value ? [slug.value, filters.value, nature.value, teacherCode.value] : null),
 )
 const facets = computed(() => {
   const data = category.value ? counts.data.value : first.value
@@ -127,12 +175,47 @@ const active = computed(() =>
       label: categories.value.find((c) => c.id === category.value)?.name,
       remove: () => (category.value = ''),
     },
+    {
+      label: courses.value
+        ? info.value?.natures.find((item) => item.id === nature.value)?.name
+        : '',
+      remove: () => (nature.value = ''),
+    },
+    {
+      label:
+        courses.value && teacherCode.value
+          ? t('catalog.taughtBy', {
+              name: teacherFilter.data.value?.teacher.name || t('catalog.unknown'),
+            })
+          : '',
+      remove: () => (teacherCode.value = ''),
+    },
   ].filter((item) => item.label),
 )
 const failure = computed(() => [schools, structure, counts, query].find((q) => q.error.value))
 function retry() {
   if (query.isFetchNextPageError.value) void query.fetchNextPage()
   else void failure.value?.refetch()
+}
+function openCourse(course: Schema['CourseItem']) {
+  const credits =
+    course.credits === null ? '' : t('catalog.credits', { credits: n(course.credits) })
+  const dept = info.value?.departments.find((d) => d.id === course.department_id)?.name
+  quick.value = {
+    kind: 'course',
+    code: course.short_code,
+    name: course.name,
+    note: [course.course_code, dept, credits].filter(Boolean).join(' \u00b7 '),
+  }
+}
+function openTeacher(teacher: Schema['TeacherItem']) {
+  const dept = info.value?.departments.find((d) => d.id === teacher.department_id)?.name
+  quick.value = {
+    kind: 'teacher',
+    code: teacher.short_code,
+    name: teacher.name,
+    note: [teacher.title, dept].filter(Boolean).join(' \u00b7 '),
+  }
 }
 </script>
 <template>
@@ -234,8 +317,8 @@ function retry() {
         >
           {{ item.label }}<X aria-hidden="true" />
         </button>
-        <button class="d-active-all" type="button" @click="clear">
-          {{ t('catalog.clearFilters') }}
+        <button v-if="active.length > 1" class="d-active-all" type="button" @click="clear">
+          {{ t('catalog.clearAll') }}
         </button>
       </div>
     </div>
@@ -263,9 +346,10 @@ function retry() {
         :rows="courseRows"
         :info="info"
         :facets="first.facets.departments"
-        :filters="{ ...filters, category_id: category || undefined }"
+        :filters="courseFilters"
+        @quick="openCourse"
       />
-      <CourseRows v-else-if="courses" :rows="courseRows" :info="info" />
+      <CourseRows v-else-if="courses" :rows="courseRows" :info="info" @quick="openCourse" />
       <ul v-else class="rows d-list-in">
         <li v-for="teacher in teacherRows" :key="teacher.id">
           <div class="row-item teacher-row">
@@ -294,6 +378,16 @@ function retry() {
                 <span>{{ t('catalog.totalCourses', { p0: n(teacher.course_count) }) }}</span>
               </p>
             </div>
+            <div class="row-end">
+              <button
+                class="btn btn-sm btn-icon btn-quiet"
+                type="button"
+                :aria-label="t('catalog.quickViewItem', { p0: teacher.name })"
+                @click="openTeacher(teacher)"
+              >
+                <Eye aria-hidden="true" />
+              </button>
+            </div>
           </div>
         </li>
       </ul>
@@ -307,6 +401,13 @@ function retry() {
         {{ t('catalog.loadMore') }}
       </button>
     </div>
+    <QuickView
+      :kind="quick?.kind ?? (courses ? 'course' : 'teacher')"
+      :code="quick?.code"
+      :name="quick?.name"
+      :note="quick?.note"
+      @close="quick = undefined"
+    />
   </div>
 </template>
 <style scoped>

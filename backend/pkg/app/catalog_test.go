@@ -122,6 +122,9 @@ func TestCatalogReads(t *testing.T) {
 	if math.CourseCode != "MATH101" || !regexp.MustCompile(`^[1-9][0-9]{9}$`).MatchString(math.ShortCode) || len(math.Teachers) != 1 || math.Teachers[0].Name == "" {
 		t.Fatal(math)
 	}
+	if math.Credits == nil || *math.Credits != 5 || math.Hours == nil || *math.Hours != 80 || math.Description == "" {
+		t.Fatal("missing seeded course metadata", math)
+	}
 	detail := decode[catalog.CourseDetail](t, member.do("GET", courses+"/"+math.ShortCode, "", 200))
 	if detail.Course.ID != math.ID || len(detail.Teachers) != 1 || detail.School.Slug != "east" || detail.Campus == nil || detail.Campus.Slug != "main" || detail.Department == nil || detail.Category == nil || detail.Nature == nil {
 		t.Fatal(detail)
@@ -157,6 +160,10 @@ func TestCatalogReads(t *testing.T) {
 			if len(got.Items) != 1 || got.Items[0].ID != math.ID {
 				t.Fatal(path, q, got)
 			}
+			hit := got.Items[0]
+			if hit.Credits == nil || *hit.Credits != 5 || hit.Department != "数学系" || hit.CategoryID == "" || hit.Category != "基础课" {
+				t.Fatal("missing enriched course search hit fields", hit)
+			}
 		}
 		rows := decode[catalog.CoursesPage](t, member.do("GET", courses+"?q="+url.QueryEscape(q), "", 200))
 		if rows.Total != 1 || rows.Items[0].ID != math.ID {
@@ -174,8 +181,8 @@ func TestCatalogReads(t *testing.T) {
 		if len(page.Items) != want {
 			t.Fatal(path, page)
 		}
-		if strings.Contains(path, "kind=teacher") && want == 1 && page.Items[0].Title == "" {
-			t.Fatal("missing teacher title", page.Items[0])
+		if strings.Contains(path, "kind=teacher") && want == 1 && (page.Items[0].Title == "" || page.Items[0].Department != "数学系") {
+			t.Fatal("missing teacher title or department", page.Items[0])
 		}
 	}
 	root.do("POST", "admin/schools/east/courses", `{"name":"abc","aliases":["bcde"]}`, 200)

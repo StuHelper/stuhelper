@@ -120,6 +120,7 @@
   transform: scale(0.94);
 }
 .nav-tools {
+  container: nav-tools / inline-size;
   display: flex;
   flex: 1;
   justify-content: flex-end;
@@ -197,6 +198,9 @@
   }
   .product-menu {
     display: inline-flex;
+    flex: none;
+    min-inline-size: 36px;
+    padding: 0 0.25rem;
   }
 }
 .nav.scrolled .nav-bar,
@@ -321,6 +325,7 @@
     flex: none;
   }
   .nav-tools {
+    container-type: normal;
     flex: none;
     gap: 0.125rem;
   }

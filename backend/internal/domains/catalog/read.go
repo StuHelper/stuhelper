@@ -135,7 +135,22 @@ func (r Reader) Search(ctx context.Context, f Filter, pos Position) (SearchPage,
 			last := hits[i-1]
 			return page, &Position{ID: last.ID, Label: last.Name, Kind: last.Kind, Rank: last.Relevance}, nil
 		}
-		page.Items = append(page.Items, SearchHit{Kind: hit.Kind, School: hit.School, ID: hit.ID, Name: hit.Name, Title: hit.Title, ShortCode: hit.ShortCode, Code: hit.Code})
+		var credits *float64
+		if hit.Credits.Valid {
+			v, convErr := hit.Credits.Float64Value()
+			if convErr != nil {
+				return page, nil, convErr
+			}
+			if v.Valid {
+				val := v.Float64
+				credits = &val
+			}
+		}
+		page.Items = append(page.Items, SearchHit{
+			Kind: hit.Kind, School: hit.School, ID: hit.ID, Name: hit.Name, Title: hit.Title,
+			ShortCode: hit.ShortCode, Code: hit.Code, Credits: credits,
+			Department: hit.Department, CategoryID: hit.CategoryID, Category: hit.Category,
+		})
 	}
 	return page, nil, nil
 }

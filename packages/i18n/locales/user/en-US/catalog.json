@@ -92,5 +92,18 @@
   "catalog.redirect": "This record was merged. You’re viewing the current entry.",
   "catalog.placeholder": "Search for a school, course, teacher or short code",
   "catalog.scrollBack": "Scroll back",
-  "catalog.scrollForward": "Scroll forward"
+  "catalog.scrollForward": "Scroll forward",
+  "catalog.discover": "Discover",
+  "catalog.college": "Offering college",
+  "catalog.teacherDepartment": "Department",
+  "catalog.taughtBy": "Taught by: {name}",
+  "catalog.findCourses": "Courses by this teacher",
+  "catalog.quickView": "Quick view",
+  "catalog.quickViewItem": "Quick view of {p0}",
+  "catalog.viewDetails": "View details",
+  "catalog.clearAll": "Clear all",
+  "catalog.openSearch": "Open search",
+  "catalog.placeholderShort": "Search courses, teachers, schools",
+  "catalog.allResults": "See all results",
+  "catalog.searching": "Searching…"
 }

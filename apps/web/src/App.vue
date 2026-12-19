@@ -30,6 +30,7 @@ import logo from '../../../assets/logo/mark.svg'
 import { products } from './products'
 import AccountMenu from './AccountMenu.vue'
 import ConsentGate from './ConsentGate.vue'
+import SearchPalette from './SearchPalette.vue'
 import SignIn from './SignIn.vue'
 import ThemeToggle from './ThemeToggle.vue'
 
@@ -217,6 +218,14 @@ onBeforeUnmount(() => {
             </DropdownMenuRoot>
           </nav>
           <div class="nav-tools">
+            <SearchPalette
+              v-if="
+                product !== 'portal' &&
+                product !== 'api' &&
+                product !== 'store' &&
+                capabilities.includes('search')
+              "
+            />
             <ThemeToggle />
             <span class="locale">
               <Globe aria-hidden="true" />

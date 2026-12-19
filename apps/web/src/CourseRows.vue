@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { Eye } from 'lucide-vue-next'
 import { hue, type Schema } from './catalog'
 
 const props = defineProps<{
@@ -8,6 +9,7 @@ const props = defineProps<{
   info: Schema['Structure']
   compact?: boolean
 }>()
+const emit = defineEmits<{ quick: [course: Schema['CourseItem']] }>()
 const { t, n } = useI18n()
 const dash = '\u2014'
 const entries = computed(() =>
@@ -31,44 +33,55 @@ const entries = computed(() =>
 <template>
   <div :class="compact ? 'compact' : 'card flush'">
     <div v-if="!compact" class="line head" aria-hidden="true">
-      <span
-        v-for="label in ['course', 'department', 'category', 'instructors']"
-        :key="label"
-        :class="{ dept: label === 'department' }"
-        >{{ t('catalog.' + label) }}</span
-      >
+      <span>{{ t('catalog.course') }}</span>
+      <span class="dept">{{ t('catalog.department') }}</span>
+      <span>{{ t('catalog.category') }}</span>
+      <span>{{ t('catalog.instructors') }}</span>
+      <span />
     </div>
     <ul>
       <li
         v-for="{ course, category, teachers, department, subtitle, phoneLead } in entries"
         :key="course.id"
+        class="line"
+        :class="{ compact }"
       >
-        <RouterLink class="line" :class="{ compact }" :to="'/courses/' + course.short_code">
-          <span class="main">
-            <strong class="name truncate">{{ course.name }}</strong>
-            <span v-if="subtitle" class="subtle truncate">{{ subtitle }}</span>
-            <span v-if="phoneLead" class="subtle phone"
-              ><span class="truncate">{{ phoneLead }}</span></span
-            >
-          </span>
-          <template v-if="!compact">
-            <span class="cell small truncate dept" :class="{ none: !department }">{{
-              department || dash
-            }}</span>
-            <span class="cell"
-              ><span
-                v-if="category"
-                class="tag tag-hue"
-                :style="{ '--hue': hue(category.id) }"
-                :title="category.name"
-                >{{ category.name }}</span
-              ></span
-            >
-            <span class="cell small truncate" :class="{ none: !teachers }">{{
-              teachers || dash
-            }}</span>
-          </template>
-        </RouterLink>
+        <span class="main">
+          <RouterLink class="name truncate" :to="'/courses/' + course.short_code"
+            ><strong>{{ course.name }}</strong></RouterLink
+          >
+          <span v-if="subtitle" class="subtle truncate">{{ subtitle }}</span>
+          <span v-if="phoneLead" class="subtle phone"
+            ><span class="truncate">{{ phoneLead }}</span></span
+          >
+        </span>
+        <template v-if="!compact">
+          <span class="cell small truncate dept" :class="{ none: !department }">{{
+            department || dash
+          }}</span>
+          <span class="cell"
+            ><span
+              v-if="category"
+              class="tag tag-hue"
+              :style="{ '--hue': hue(category.id) }"
+              :title="category.name"
+              >{{ category.name }}</span
+            ></span
+          >
+          <span class="cell small truncate" :class="{ none: !teachers }">{{
+            teachers || dash
+          }}</span>
+        </template>
+        <span class="ops">
+          <button
+            class="btn btn-sm btn-icon btn-quiet peek"
+            type="button"
+            :aria-label="t('catalog.quickViewItem', { p0: course.name })"
+            @click="emit('quick', course)"
+          >
+            <Eye aria-hidden="true" />
+          </button>
+        </span>
       </li>
     </ul>
   </div>
@@ -81,22 +94,18 @@ const entries = computed(() =>
   gap: 0.75rem;
   min-height: 48px;
   padding: 0.25rem 1rem;
-  grid-template-columns: minmax(0, 1fr) 12rem 9rem 10rem;
+  grid-template-columns: minmax(0, 1fr) 12rem 9rem 10rem 2.75rem;
   color: var(--label);
   font-size: 0.9375rem;
 }
 .line.compact {
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 2.75rem;
 }
-li + li .line {
+li.line + li.line {
   border-block-start: 0.5px solid var(--separator);
 }
-.line:hover:not(.head) {
+li.line:hover {
   background: var(--accent-soft);
-  text-decoration: none;
-}
-.line:hover:not(.head) .name {
-  color: var(--accent);
 }
 .head {
   min-height: 34px;
@@ -115,6 +124,18 @@ li + li .line {
   font-size: 0.9375rem;
   font-weight: 550;
 }
+.name strong {
+  font-weight: inherit;
+}
+.name::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.name:hover {
+  color: var(--accent);
+  text-decoration: none;
+}
 .main .subtle {
   font-size: 0.75rem;
 }
@@ -127,11 +148,32 @@ li + li .line {
   color: var(--label-3);
 }
 .cell .tag {
+  position: relative;
   display: inline-block;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.ops {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.125rem;
+}
+@media (hover: hover) {
+  .ops .btn.peek {
+    opacity: 0.7;
+    transition:
+      opacity 0.15s,
+      background-color 0.2s,
+      color 0.2s;
+  }
+  li.line:hover .ops .btn,
+  li.line:focus-within .ops .btn {
+    opacity: 1;
+  }
 }
 .phone {
   display: none;
@@ -139,7 +181,7 @@ li + li .line {
 @media (min-width: 761px) {
   @container (max-width: 48rem) {
     .line:not(.compact) {
-      grid-template-columns: minmax(0, 1fr) 9rem 9rem;
+      grid-template-columns: minmax(0, 1fr) 9rem 9rem 2.75rem;
     }
     .dept {
       display: none;
@@ -149,7 +191,7 @@ li + li .line {
 @media (max-width: 760px) {
   .line,
   .line.compact {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto;
     padding: 0.5rem 0.875rem;
   }
   .head,
@@ -167,6 +209,9 @@ li + li .line {
   }
   .name {
     white-space: normal;
+  }
+  .ops .btn {
+    opacity: 1;
   }
 }
 </style>

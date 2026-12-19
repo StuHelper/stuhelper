@@ -8,6 +8,7 @@ import { useScopedQuery } from '@stuhelper/vue-core'
 import ProfileAvatar from './ProfileAvatar.vue'
 import PageHeader from './PageHeader.vue'
 import QueryNotice from './QueryNotice.vue'
+import TabBar from './TabBar.vue'
 import { hue } from './catalog'
 
 const route = useRoute()
@@ -67,7 +68,7 @@ const facts = computed(() => {
   const nature = 'nature' in d ? d.nature : undefined
   return [
     {
-      key: 'department',
+      key: isCourse.value ? 'college' : 'teacherDepartment',
       value: d.department?.name,
       to:
         isCourse.value && d.department
@@ -91,6 +92,7 @@ const facts = computed(() => {
     {
       key: 'nature',
       value: nature?.name,
+      to: nature ? { path: '/courses', query: { ...schoolQuery, nature: nature.id } } : undefined,
       tag: 'info' as const,
     },
     { key: 'campus', value: d.campus?.name },
@@ -107,6 +109,7 @@ const related = computed(() => {
   return 'teachers' in detail ? detail.teachers : detail.courses
 })
 const tab = computed(() => (isCourse.value ? 'instructors' : 'taughtCourses'))
+const relatedTabs = computed(() => [{ value: tab.value, label: t('catalog.' + tab.value) }])
 function courseSubtitle(item: (typeof related.value)[number]) {
   if (!('course_code' in item)) return ''
   const credits = item.credits === null ? '' : t('catalog.credits', { credits: n(item.credits) })
@@ -130,7 +133,9 @@ function courseSubtitle(item: (typeof related.value)[number]) {
       :back="{ path: String(route.meta.parent), query: { school: data.school.slug } }"
       :back-label="t(isCourse ? 'catalog.courses' : 'catalog.teachers')"
       :title="entry.name"
-      :description="[data.school.name, data.department?.name, teacher?.title].filter(Boolean).join(' \u00b7 ')"
+      :description="
+        [data.school.name, data.department?.name, teacher?.title].filter(Boolean).join(' \u00b7 ')
+      "
     >
       <div v-if="teacher" class="subject-avatar">
         <ProfileAvatar
@@ -154,8 +159,10 @@ function courseSubtitle(item: (typeof related.value)[number]) {
                 :to="item.to"
                 >{{ item.value }}</RouterLink
               >
+              <RouterLink v-else-if="item.to && item.tag === 'info'" class="tag tag-info" :to="item.to">{{
+                item.value
+              }}</RouterLink>
               <RouterLink v-else-if="item.to" :to="item.to">{{ item.value }}</RouterLink>
-              <span v-else-if="item.tag === 'info'" class="tag tag-info">{{ item.value }}</span>
               <span v-else :class="{ mono: item.mono }">{{ item.value }}</span>
             </dd>
           </div>
@@ -174,40 +181,53 @@ function courseSubtitle(item: (typeof related.value)[number]) {
             {{ course?.description || teacher?.bio || t('catalog.empty') }}
           </p>
         </div>
+        <RouterLink
+          v-if="teacher"
+          class="btn btn-sm find-courses"
+          :to="{ path: '/courses', query: { school: data.school.slug, teacher: teacher.short_code } }"
+        >
+          {{ t('catalog.findCourses') }}
+        </RouterLink>
       </aside>
       <section class="section">
-        <h2 class="d-title">{{ t('catalog.' + tab) }}</h2>
-        <ul v-if="related.length" class="grid related">
-          <li v-for="item in related" :key="item.id" class="card stack-sm related-card">
-            <div v-if="isCourse && 'avatar_url' in item" class="row related-head">
-              <ProfileAvatar
-                class="related-avatar"
-                :name="item.name"
-                :src="/^https?:\/\//.test(item.avatar_url) ? item.avatar_url : ''"
-                :style="{
-                  background: 'linear-gradient(145deg,' + hue(item.id) + ',var(--c-blue))',
-                }"
-              />
-              <div class="group-body">
-                <RouterLink class="card-title" :to="'/teachers/' + item.short_code">{{
+        <TabBar
+          :tabs="relatedTabs"
+          :model-value="tab"
+          :label="t('catalog.sections')"
+          @update:model-value="() => {}"
+        >
+          <ul v-if="related.length" class="grid related">
+            <li v-for="item in related" :key="item.id" class="card stack-sm related-card">
+              <div v-if="isCourse && 'avatar_url' in item" class="row related-head">
+                <ProfileAvatar
+                  class="related-avatar"
+                  :name="item.name"
+                  :src="/^https?:\/\//.test(item.avatar_url) ? item.avatar_url : ''"
+                  :style="{
+                    background: 'linear-gradient(145deg,' + hue(item.id) + ',var(--c-blue))',
+                  }"
+                />
+                <div class="group-body">
+                  <RouterLink class="card-title" :to="'/teachers/' + item.short_code">{{
+                    item.name
+                  }}</RouterLink>
+                  <span v-if="item.title" class="small muted">{{ item.title }}</span>
+                </div>
+              </div>
+              <template v-else>
+                <RouterLink class="card-title" :to="'/courses/' + item.short_code">{{
                   item.name
                 }}</RouterLink>
-                <span v-if="item.title" class="small muted">{{ item.title }}</span>
-              </div>
-            </div>
-            <template v-else>
-              <RouterLink class="card-title" :to="'/courses/' + item.short_code">{{
-                item.name
-              }}</RouterLink>
-              <span v-if="courseSubtitle(item)" class="small muted">{{
-                courseSubtitle(item)
-              }}</span>
-            </template>
-          </li>
-        </ul>
-        <p v-else class="card muted small">
-          {{ t(isCourse ? 'catalog.noTeachers' : 'catalog.noCourses') }}
-        </p>
+                <span v-if="courseSubtitle(item)" class="small muted">{{
+                  courseSubtitle(item)
+                }}</span>
+              </template>
+            </li>
+          </ul>
+          <p v-else class="card muted small">
+            {{ t(isCourse ? 'catalog.noTeachers' : 'catalog.noCourses') }}
+          </p>
+        </TabBar>
       </section>
     </div>
   </div>
@@ -220,10 +240,7 @@ function courseSubtitle(item: (typeof related.value)[number]) {
 .facts-card {
   padding-block: 1rem;
 }
-.facts-card h2 {
-  font-size: 0.9375rem;
-  color: var(--label-2);
-}
+.facts-card h2,
 .facts-card h3 {
   font-size: 0.9375rem;
   color: var(--label-2);
@@ -249,6 +266,9 @@ function courseSubtitle(item: (typeof related.value)[number]) {
 .facts dd {
   font-size: 0.9375rem;
   font-weight: 500;
+}
+.find-courses {
+  justify-self: start;
 }
 .related {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));

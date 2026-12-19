@@ -1,24 +1,20 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronRight, Flame } from 'lucide-vue-next'
 import { useNavigation, useScopedQuery } from '@stuhelper/vue-core'
 import { hue, useActiveSchool } from './catalog'
 import SchoolPicker from './SchoolPicker.vue'
-import SearchField from './SearchField.vue'
 import QueryNotice from './QueryNotice.vue'
 
 defineProps<{ name: string }>()
 const { t, n } = useI18n()
-const router = useRouter()
 const { menus } = useNavigation()
 const shortcuts = computed(() => menus.value.filter((item) => item.meta.shortcut))
 const colors = ['var(--c-blue)', 'var(--c-purple)', 'var(--c-orange)', 'var(--c-green)']
 const hour = new Date().getHours()
 const greeting =
   hour < 12 ? 'catalog.goodMorning' : hour < 18 ? 'catalog.goodAfternoon' : 'catalog.goodEvening'
-const text = ref('')
 const { school, schools } = useActiveSchool()
 const slug = computed(() => school.value?.slug)
 const recent = useScopedQuery(
@@ -50,24 +46,12 @@ function target(path: string) {
     query: { school: ['/courses', '/teachers'].includes(path) ? slug.value : undefined },
   }
 }
-function search() {
-  if (text.value.trim()) void router.push({ path: '/search', query: { q: text.value.trim() } })
-}
 </script>
 <template>
   <div class="stack-lg">
     <header class="top">
       <h1 class="hello">{{ t(greeting, { name }) }}</h1>
-      <div class="top-tools">
-        <SchoolPicker v-if="school" :school="school" :options="schools.data.value ?? []" />
-        <form class="home-search" role="search" @submit.prevent="search">
-          <SearchField
-            v-model="text"
-            :label="t('catalog.searchLabel')"
-            :placeholder="t('catalog.searchPlaceholder')"
-          />
-        </form>
-      </div>
+      <SchoolPicker v-if="school" :school="school" :options="schools.data.value ?? []" />
     </header>
     <nav class="shortcuts" :aria-label="t('catalog.shortcuts')">
       <RouterLink
@@ -127,7 +111,7 @@ function search() {
       </section>
       <section class="d-span-5 stack" aria-labelledby="h-departments">
         <div class="row-between">
-          <h2 id="h-departments" class="d-title">{{ t('catalog.department') }}</h2>
+          <h2 id="h-departments" class="d-title">{{ t('catalog.college') }}</h2>
           <RouterLink class="small" :to="target('/courses')">{{ t('catalog.viewAll') }}</RouterLink>
         </div>
         <QueryNotice
@@ -166,20 +150,6 @@ function search() {
 .hello {
   font-size: clamp(1.625rem, 1.3rem + 1.4vw, 2.25rem);
   overflow-wrap: anywhere;
-}
-.top-tools {
-  display: flex;
-  flex: 0 1 38rem;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.625rem;
-  min-width: 0;
-}
-.home-search {
-  display: flex;
-  flex: 1 1 18rem;
-  min-width: 0;
 }
 .shortcuts {
   display: flex;
@@ -246,13 +216,6 @@ function search() {
   }
   .hello {
     font-size: 1.5rem;
-  }
-  .top-tools {
-    flex: 1 1 100%;
-    justify-content: stretch;
-  }
-  .home-search {
-    flex: 1 1 100%;
   }
   .shortcut {
     min-height: 40px;

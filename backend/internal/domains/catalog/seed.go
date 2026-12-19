@@ -9,13 +9,14 @@ import (
 )
 
 type demoCourse struct {
-	code, name, english, alias string
+	code, name, english, alias, description string
+	credits, hours                          float64
 }
 
 type demoCampus struct {
-	slug, department, teacher string
-	category, nature          string
-	courses                   []demoCourse
+	slug, department, teacher, bio string
+	category, nature               string
+	courses                        []demoCourse
 }
 
 type demoSchool struct {
@@ -27,17 +28,17 @@ type demoSchool struct {
 func Seed(ctx context.Context, p *pgxpool.Pool) error {
 	schools := []demoSchool{
 		{slug: "east", code: "90001", name: "东部示例学校", campuses: []demoCampus{
-			{slug: "main", department: "数学系", teacher: "张示例", category: "基础课", nature: "必修", courses: []demoCourse{
-				{code: "MATH101", name: "高等数学", english: "Advanced Mathematics", alias: "高数"},
-				{code: "MATH102", name: "线性代数", english: "Linear Algebra", alias: "线代"},
+			{slug: "main", department: "数学系", teacher: "张示例", bio: "从事基础数学课程教学与教研工作。", category: "基础课", nature: "必修", courses: []demoCourse{
+				{code: "MATH101", name: "高等数学", english: "Advanced Mathematics", alias: "高数", credits: 5, hours: 80, description: "讲授一元与多元微积分、级数及常微分方程等基础内容。"},
+				{code: "MATH102", name: "线性代数", english: "Linear Algebra", alias: "线代", credits: 3, hours: 48, description: "讲授矩阵运算、线性方程组、特征值与二次型。"},
 			}},
-			{slug: "south", department: "计算机系", teacher: "李示例", category: "专业课", nature: "选修", courses: []demoCourse{
-				{code: "CS101", name: "程序设计", english: "Programming", alias: "编程"},
+			{slug: "south", department: "计算机系", teacher: "李示例", bio: "从事计算机基础课程教学与实验指导。", category: "专业课", nature: "选修", courses: []demoCourse{
+				{code: "CS101", name: "程序设计", english: "Programming", alias: "编程", credits: 3.5, hours: 64, description: "讲授结构化程序设计、基础数据结构与算法实践。"},
 			}},
 		}},
 		{slug: "west", code: "90002", name: "西部示例学校", campuses: []demoCampus{
-			{slug: "north", department: "科学系", teacher: "王示例", courses: []demoCourse{
-				{code: "SCI101", name: "基础物理", english: "Basic Physics", alias: "物理"},
+			{slug: "north", department: "科学系", teacher: "王示例", bio: "从事大学物理公共课程教学与实验建设。", courses: []demoCourse{
+				{code: "SCI101", name: "基础物理", english: "Basic Physics", alias: "物理", credits: 4, hours: 64, description: "讲授力学、电磁学与光学基础理论。"},
 			}},
 		}},
 	}
@@ -88,7 +89,7 @@ func (site demoCampus) seed(ctx context.Context, w *Writer, order int32) error {
 		return err
 	}
 	entry := Entry{CampusID: &campus.ID, DepartmentID: &dept.ID, Record: demoRecord(site.teacher), Aliases: []string{w.school.Slug + " tutor"}}
-	teacher, err := w.SaveTeacher(ctx, Teacher{Entry: entry, Title: "讲师"})
+	teacher, err := w.SaveTeacher(ctx, Teacher{Entry: entry, Title: "讲师", Bio: site.bio})
 	if err != nil {
 		return err
 	}
@@ -108,9 +109,11 @@ func (site demoCampus) seed(ctx context.Context, w *Writer, order int32) error {
 		return err
 	}
 	for _, demo := range site.courses {
+		credits, hours := demo.credits, demo.hours
 		c := CourseItem{TeacherIDs: []string{teacher.ID}}
 		c.Entry = Entry{Record: demoRecord(demo.name), CampusID: &campus.ID, DepartmentID: &dept.ID, Aliases: []string{demo.alias}}
-		c.CourseCode, c.EnglishName = demo.code, demo.english
+		c.CourseCode, c.EnglishName, c.Description = demo.code, demo.english, demo.description
+		c.Credits, c.Hours = &credits, &hours
 		c.FormerCodes, c.FormerNames = []string{}, []string{}
 		c.CategoryID, c.NatureID = category, nature
 		if _, err = w.SaveCourse(ctx, c); err != nil {

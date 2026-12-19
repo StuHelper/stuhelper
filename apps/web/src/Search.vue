@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { BookOpen, Building2, ChevronRight, GraduationCap, X } from 'lucide-vue-next'
 import { useScopedPages, useSchoolScope } from '@stuhelper/vue-core'
 import { useSchools, type Schema } from './catalog'
+import CourseCardLine from './CourseCardLine.vue'
 import PageHeader from './PageHeader.vue'
 import SearchField from './SearchField.vue'
 import TabBar from './TabBar.vue'
@@ -40,7 +41,7 @@ function clear() {
   draft.value = ''
   set({ q: undefined, kind: undefined, school: undefined, campus: undefined })
 }
-const hasFilters = computed(() => Boolean(q.value || kind.value !== 'all' || school.value || campus.value))
+const hasExtraFilters = computed(() => Boolean(kind.value !== 'all' || school.value || campus.value))
 const filters = computed(() => ({
   q: q.value,
   kind: kind.value,
@@ -78,7 +79,7 @@ function link(hit: Schema['SearchHit']) {
         {{ t('catalog.submit') }}
       </button>
       <button
-        v-if="hasFilters"
+        v-if="hasExtraFilters"
         type="button"
         class="btn btn-icon btn-ghost"
         :aria-label="t('catalog.clearFilters')"
@@ -163,10 +164,19 @@ function link(hit: Schema['SearchHit']) {
               <span class="icon-tile" :style="{ '--tile': group.color }"
                 ><component :is="group.icon" aria-hidden="true"
               /></span>
-              <span class="group-body">
+              <CourseCardLine
+                v-if="item.kind === 'course'"
+                :name="item.name"
+                :code="item.code"
+                :credits="item.credits"
+                :department="item.department"
+                :category-id="item.category_id"
+                :category="item.category"
+              />
+              <span v-else class="group-body">
                 <span class="group-title truncate">{{ item.name }}</span>
                 <span class="subtle">{{
-                  [item.code, item.title].filter(Boolean).join(' \u00b7 ') ||
+                  [item.department, item.code, item.title].filter(Boolean).join(' \u00b7 ') ||
                   t('catalog.' + item.kind)
                 }}</span>
               </span>

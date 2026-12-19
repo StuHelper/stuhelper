@@ -10,8 +10,14 @@ const { t } = useI18n()
 const { principal } = useRuntime()
 const route = useRoute()
 const school = useSchoolScope()
-const input = ref(school.value)
 const { data, refetch } = useAdminSchools()
+const knownLabels = ref(new Map<string, string>())
+watch(
+  () => principal.value?.id,
+  () => {
+    knownLabels.value = new Map()
+  },
+)
 const options = computed(() => {
   const labels = new Map(data.value?.map((s) => [s.slug, s.name + ' (' + s.slug + ')']))
   for (const grant of principal.value?.grants ?? []) {
@@ -26,6 +32,30 @@ const options = computed(() => {
   return [...labels].map(([value, label]) => ({ value, label }))
 })
 watch(
+  data,
+  (list) => {
+    if (!list?.length) return
+    const next = new Map(knownLabels.value)
+    for (const s of list) next.set(s.slug, s.name + ' (' + s.slug + ')')
+    knownLabels.value = next
+  },
+  { immediate: true },
+)
+const labelOf = (slug: string) =>
+  options.value.find((item) => item.value === slug)?.label ??
+  knownLabels.value.get(slug) ??
+  slug
+const slugOf = (raw: string) => {
+  const option = options.value.find((item) => item.value === raw || item.label === raw)
+  if (option) return option.value
+  for (const [slug, label] of knownLabels.value.entries()) {
+    if (slug === raw || label === raw) return slug
+  }
+  return raw
+}
+const input = ref(labelOf(school.value))
+const focused = ref(false)
+watch(
   [data, () => route.meta.permission, school],
   () => {
     if (route.meta.permission === 'catalog.read' && !school.value && data.value?.length)
@@ -33,8 +63,17 @@ watch(
   },
   { immediate: true },
 )
+watch([school, options, knownLabels], () => {
+  if (!focused.value) input.value = labelOf(school.value)
+})
 function filterSchool(term: string, option?: { label?: unknown }) {
-  if (term === school.value && options.value.some((item) => item.value === term)) return true
+  if (
+    options.value.some(
+      (item) => item.value === school.value && (term === item.label || term === item.value),
+    )
+  ) {
+    return true
+  }
   return String(option?.label).toLowerCase().includes(term.toLowerCase())
 }
 const canClear = computed(
@@ -44,24 +83,22 @@ const canClear = computed(
       (g) => g.permission === route.meta.permission && g.school === '*',
     ),
 )
-watch(school, (value) => {
-  input.value = value
-})
 function apply(value: unknown) {
-  const code = typeof value === 'string' ? value.trim() : ''
+  const raw = typeof value === 'string' ? value.trim() : ''
+  const code = slugOf(raw)
   if (!code && !canClear.value) {
-    input.value = school.value
+    input.value = labelOf(school.value)
     return
   }
-  school.value = code
-  input.value = code === '*' ? '' : code
+  if (code !== school.value) school.value = code
+  input.value = code === '*' ? '' : labelOf(code)
 }
 </script>
 <template>
   <form
     class="school"
     data-testid="school"
-    :title="options.find((item) => item.value === school)?.label ?? t('shell.switch')"
+    :title="labelOf(school) || t('shell.switch')"
     @submit.prevent="apply(input)"
   >
     <label for="school-code" class="visually-hidden">{{ t('scope.school') }}</label>
@@ -74,7 +111,11 @@ function apply(value: unknown) {
       :default-active-first-option="false"
       :options="options"
       :placeholder="t('scope.global')"
-      @blur="input = school"
+      @focus="focused = true"
+      @blur="
+        focused = false;
+        input = labelOf(school)
+      "
       @dropdown-visible-change="(open: boolean) => open && !data && refetch()"
       @select="apply"
       @clear="apply('')"

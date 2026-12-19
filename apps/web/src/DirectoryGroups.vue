@@ -11,6 +11,7 @@ const props = defineProps<{
   filters: CourseFilter
   facets: Schema['Facet'][]
 }>()
+const emit = defineEmits<{ quick: [course: Schema['CourseItem']] }>()
 const { t } = useI18n()
 const expanded = ref(new Set<string>())
 const groups = computed(() => {
@@ -40,7 +41,7 @@ watch(masonry, (el) => {
 })
 onBeforeUnmount(() => sizes?.disconnect())
 const columns = computed(() => {
-  const preview = 3
+  const preview = 5
   const out = Array.from({ length: columnCount.value }, () => ({
     height: 0,
     items: [] as typeof groups.value,
@@ -85,6 +86,7 @@ function toggle(id: string) {
           :filters="filters"
           :expanded="expanded.has(group.id)"
           @toggle="toggle(group.id)"
+          @quick="emit('quick', $event)"
         />
       </div>
     </div>

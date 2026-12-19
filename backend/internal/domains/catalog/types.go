@@ -164,13 +164,17 @@ type TeachersPage struct {
 }
 
 type SearchHit struct {
-	Kind      string `json:"kind" enum:"school,course,teacher"`
-	School    string `json:"school"`
-	ID        string `json:"id" format:"uuid"`
-	Name      string `json:"name"`
-	Title     string `json:"title,omitempty"`
-	ShortCode string `json:"short_code,omitempty"`
-	Code      string `json:"code,omitempty"`
+	Kind       string   `json:"kind" enum:"school,course,teacher"`
+	School     string   `json:"school"`
+	ID         string   `json:"id" format:"uuid"`
+	Name       string   `json:"name"`
+	Title      string   `json:"title,omitempty"`
+	ShortCode  string   `json:"short_code,omitempty"`
+	Code       string   `json:"code,omitempty"`
+	Credits    *float64 `json:"credits,omitempty"`
+	Department string   `json:"department,omitempty"`
+	CategoryID string   `json:"category_id,omitempty"`
+	Category   string   `json:"category,omitempty"`
 }
 
 type SearchPage struct {

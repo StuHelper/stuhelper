@@ -206,6 +206,7 @@ SELECT jsonb_build_object(
 WITH hits AS (
     SELECT 'school'::text AS kind,s.slug AS school,s.id::text AS id,s.name,
            ''::text AS title,''::text AS short_code,s.code AS code,
+           NULL::numeric AS credits,''::text AS department,''::text AS category_id,''::text AS category,
            CASE WHEN lower(@query::text)=ANY(ARRAY[lower(s.slug),lower(s.code),lower(s.name)]) THEN 0
                 WHEN starts_with(lower(s.slug),lower(@query)) OR starts_with(lower(s.code),lower(@query)) OR starts_with(lower(s.name),lower(@query)) THEN 1
                 ELSE 2 END::int AS relevance
@@ -222,12 +223,15 @@ WITH hits AS (
     UNION ALL
     SELECT 'course'::text AS kind,s.slug AS school,c.id::text AS id,c.name,
            ''::text AS title,c.short_code AS short_code,c.course_code AS code,
+           c.credits,coalesce(d.name,'')::text AS department,coalesce(k.id::text,'')::text AS category_id,coalesce(k.name,'')::text AS category,
            CASE WHEN lower(@query::text)=ANY(ARRAY[lower(c.short_code),lower(c.course_code),lower(c.name)]) THEN 0
                 WHEN starts_with(lower(c.short_code),lower(@query)) OR starts_with(lower(c.course_code),lower(@query)) OR starts_with(lower(c.name),lower(@query)) THEN 1
                 ELSE 2 END::int AS relevance
     FROM core.courses c
     JOIN core.schools s ON s.id=c.school_id
     LEFT JOIN core.campuses p ON p.id=c.campus_id
+    LEFT JOIN core.departments d ON d.id=c.department_id AND d.school_id=s.id
+    LEFT JOIN core.course_categories k ON k.id=c.category_id AND k.school_id=s.id
     WHERE @kind::text IN ('all','course') AND s.status='active' AND (@school::text='' OR s.slug = @school)
       AND c.status='active' AND (@campus='' OR (p.slug = @campus AND p.status='active'))
       AND (@department='' OR c.department_id=nullif(@department,'')::uuid)
@@ -239,12 +243,14 @@ WITH hits AS (
     UNION ALL
     SELECT 'teacher'::text AS kind,s.slug AS school,t.id::text AS id,t.name,
            t.title AS title,t.short_code AS short_code,''::text AS code,
+           NULL::numeric AS credits,coalesce(d.name,'')::text AS department,''::text AS category_id,''::text AS category,
            CASE WHEN lower(@query::text)=ANY(ARRAY[lower(t.short_code),lower(t.name)]) THEN 0
                 WHEN starts_with(lower(t.short_code),lower(@query)) OR starts_with(lower(t.name),lower(@query)) THEN 1
                 ELSE 2 END::int AS relevance
     FROM core.teachers t
     JOIN core.schools s ON s.id=t.school_id
     LEFT JOIN core.campuses p ON p.id=t.campus_id
+    LEFT JOIN core.departments d ON d.id=t.department_id AND d.school_id=s.id
     WHERE @kind::text IN ('all','teacher') AND s.status='active' AND (@school::text='' OR s.slug = @school)
       AND t.status='active' AND (@campus='' OR (p.slug = @campus AND p.status='active'))
       AND (@department='' OR t.department_id=nullif(@department,'')::uuid)
