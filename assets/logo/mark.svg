@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="stuhelper-title stuhelper-description">
   <title id="stuhelper-title">StuHelper</title>
   <desc id="stuhelper-description">A blue and violet paper plane encircled by an orbital ribbon.</desc>
-  <!-- Vector master: StuHelper assets/logo/hxb.svg; redrawn from the former hxb.png raster. -->
+  <!-- Vector master: StuHelper assets/logo/mark.svg -->
   <defs>
     <linearGradient id="wing-blue" gradientUnits="userSpaceOnUse" x1="120" y1="229" x2="335" y2="145">
       <stop stop-color="#0088e4"/>

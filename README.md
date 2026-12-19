@@ -1,23 +1,27 @@
 # StuHelper
 
-StuHelper 是开源校园服务基础平台。M0 提供账号会话、服务能力发现、业务策略和不可改写的运行时审计记录。
+StuHelper 是一个开源校园服务基础平台（AGPL-3.0），采用单向 Open-Core 架构：公开仓提供通用校园业务底座与多端基础框架，校级定制、风控和生产运维能力在扩展仓中通过编译期接口单向接入。
+
+当前基线（M0）包含账号会话、模块能力发现、后台业务策略配置和只追加的操作审计日志。
 
 ## 本地体验
 
-在仓库根目录运行 `docker compose up`。首次启动会构建镜像、初始化 PostgreSQL 18、迁移、授权并写入演示账号。
+在仓库根目录运行 `docker compose up`。首次启动会自动构建镜像、初始化 PostgreSQL 18、执行数据库迁移与最小权限授权，并写入本地演示账号：
 
-| 入口 | 用户名 | 密码 |
-| --- | --- | --- |
-| [Web](http://localhost:5173) | member | demo-member |
-| [Admin](http://localhost:5174) | admin | demo-admin |
+| 入口 | 地址 | 用户名 | 密码 |
+| --- | --- | --- | --- |
+| 用户端 Web | [http://localhost:5173](http://localhost:5173) | `member` | `demo-member` |
+| 管理台 Admin | [http://localhost:5174](http://localhost:5174) | `admin` | `demo-admin` |
 
-两个入口共用同一主机的会话 Cookie。需要同时体验两个身份时，请使用不同浏览器配置文件。
-Compose 仅供本地开发。停止服务运行 `docker compose down`，数据卷会保留。
+两个前端共用同一主机的会话 Cookie；如需同时登录两个身份，请分别使用无痕窗口或不同的浏览器配置文件。
 
-## 开发与验收
+Docker Compose 配置仅供本地开发使用。运行 `docker compose down` 可停止服务（默认保留数据卷）。
 
-使用 Go 1.27.5、Node 24、pnpm 12.6、PostgreSQL 18、sqlc 1.31.1、golangci-lint 2.16 和 actionlint 1.7。
-将 `STUHELPER_TEST_PG_BIN` 指向包含 initdb 和 pg_ctl 的目录，或将 `TEST_DATABASE_URL` 指向可创建库和角色的隔离测试实例。
+## 开发与测试
+
+本地开发依赖 `Go 1.27.5`、`Node 24`、`pnpm 12.6`、`PostgreSQL 18`、`sqlc 1.31.1`、`golangci-lint 2.16` 与 `actionlint 1.7`。
+
+运行测试前，需将 `STUHELPER_TEST_PG_BIN` 指向包含 `initdb` 和 `pg_ctl` 的目录，或将 `TEST_DATABASE_URL` 指向具备建库与建角色权限的隔离测试实例：
 
 ```sh
 make setup
@@ -26,21 +30,24 @@ make check
 make test-e2e
 ```
 
-测试自动创建并回收数据库与运行角色。真实 E2E 使用本机 4310 至 4312 端口。
-在 `bin/server` 中使用 migrate、print-grants、validate-config、serve、export-openapi 和 export-i18n-keys。
-独立运行时设置 DATABASE_URL、STUHELPER_RUNTIME_ROLE、STUHELPER_CURSOR_KEY 和 STUHELPER_ORIGINS。
-迁移使用所有者连接，服务使用被授权的运行角色。演示账号仅供隔离开发库使用。迁移时必须同时设置本地 STUHELPER_ORIGINS 和 STUHELPER_DEV_SEED=1，serve 禁止启用开发种子。
+测试会自动创建并清理临时数据库与运行角色；全栈 E2E 默认占用本机 `4310`–`4312` 端口。
 
-## 目录
+### 后端子命令与环境变量
+
+编译后的 `bin/server` 提供以下子命令：`migrate`、`print-grants`、`validate-config`、`serve`、`export-openapi`、`export-i18n-keys`。
+
+直接启动服务时需配置 `DATABASE_URL`、`STUHELPER_RUNTIME_ROLE`、`STUHELPER_CURSOR_KEY` 与 `STUHELPER_ORIGINS`。数据库迁移使用表所有者连接执行，日常服务进程使用受限运行角色连接。演示账号仅限本地开发与隔离测试库使用：仅在 `migrate` 阶段同时配置本地 `STUHELPER_ORIGINS` 与 `STUHELPER_DEV_SEED=1` 时才会写入，`serve` 阶段不允许开启 `STUHELPER_DEV_SEED`。
+
+## 目录结构
 
 ```text
-backend/   命令、公开装配接口、领域服务、迁移及查询
-packages/  类型化客户端、Vue 运行时和语言包
-apps/      Web、Admin 与后续客户端规划
-assets/    品牌资源
-docs/      架构总纲与研发流程文档
-scripts/   语言包校验与差异工具
-e2e/       PostgreSQL、Go、Vite 和 Chromium 集成验收
+backend/   服务端入口、公开扩展接口（pkg/app）、领域模块、迁移与 sqlc 查询
+packages/  OpenAPI 生成的 TypeScript 客户端、Vue 运行时封装与多语言词典
+apps/      用户端 Web、管理台 Admin 以及小程序和原生端设计说明
+assets/    品牌图标与字标资源
+docs/      架构设计与研发测试规范
+scripts/   OpenAPI 客户端生成、多语言完整性校验与词条差异导出脚本
+e2e/       基于真实 PostgreSQL 18、Go 后端、Vite 构建产物与 Chromium 的端到端测试
 ```
 
-参阅 [贡献指南](CONTRIBUTING.md)、[安全说明](SECURITY.md) 和 [许可证](LICENSE)。
+更多信息请参阅 [贡献指南](CONTRIBUTING.md)、[安全说明](SECURITY.md)、[行为准则](CODE_OF_CONDUCT.md) 与 [许可证](LICENSE)。

@@ -5,7 +5,7 @@ import { Button, ConfigProvider } from 'ant-design-vue'
 import zh from 'ant-design-vue/es/locale/zh_CN'
 import en from 'ant-design-vue/es/locale/en_US'
 import { useSession, useNavigation, LanguagePicker, AccountForm } from '@stuhelper/vue-core'
-import logo from '../../../assets/logo/hxb.svg'
+import logo from '../../../assets/logo/mark.svg'
 const { t, locale } = useI18n()
 const { principal, login, logout, loading } = useSession()
 const { menus, current, data } = useNavigation()

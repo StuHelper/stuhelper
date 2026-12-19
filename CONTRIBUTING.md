@@ -1,14 +1,10 @@
 # 贡献指南
 
-开始前请阅读 [开发约定](AGENTS.md) 和 [行为准则](CODE_OF_CONDUCT.md)。
+参与贡献前，请先阅读 [开发约定](AGENTS.md) 与 [行为准则](CODE_OF_CONDUCT.md)。
 
-## AI 模型要求
+## 本地开发与自检
 
-用于代码、测试、迁移、文档和 PR 的模型能力不得低于 gpt-6-astra、gpt-6.2-astra、gpt-6.2-sol、gemini-4-carbon、claude-opus-5-5 或 claude-fable-5-2 的水平。提交者负责审核全部生成内容。
-
-## 本地开发
-
-按 [README](README.md) 准备工具链和专用测试数据库。
+请按 [README](README.md) 准备好本地工具链与隔离的 PostgreSQL 18 测试实例，并在提交前跑通全套生成与校验：
 
 ```sh
 make setup
@@ -17,10 +13,15 @@ make check
 make test-e2e
 ```
 
-使用 `docker compose up` 体验完整应用。
+如需在浏览器中手动验证完整交互，可运行 `docker compose up`。
 
-## Pull Request
+## AI 辅助开发说明
 
-从 develop 新建主题分支。一个 PR 解决一个问题，标题使用 feat、fix、test 或 docs 等类型前缀。
-说明用户影响、验证命令及结果。界面改动附截图，数据库变更说明切换、数据保留与回滚策略。
-提交相应测试和重新生成的契约，合入前确认 CI 通过。
+欢迎使用高推理能力的编码模型辅助编写代码、测试与文档，但提交者本人需对 PR 中的全部内容负责——提交前请逐行审阅生成代码，确保没有引入历史兼容死代码、重复造轮子、越权隐患或绕过真实环境的假测试。
+
+## 提交 Pull Request
+
+- 从 `develop` 分支切出独立的功能或修复分支。
+- 保持每个 PR 聚焦单一主题，标题使用 `feat:`、`fix:`、`test:`、`docs:` 等常规前缀。
+- 在描述中说明改动背景、对用户或接口的影响，以及本地验证命令与运行结果；涉及界面改动请附上截图，涉及数据库结构调整请说明迁移与回滚方案。
+- 接口或查询变更请一并提交 `make generate` 重新生成的契约文件，合入前确保 GitHub Actions CI 全部通过。

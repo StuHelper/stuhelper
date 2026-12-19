@@ -25,6 +25,9 @@ test-web:
 	pnpm run typecheck
 	pnpm run lint
 	pnpm run test
+	VITE_BASE=/admin/ pnpm --filter @stuhelper/admin build
+	grep -F 'src="/admin/assets/' apps/admin/dist/index.html
+	grep -F 'href="/admin/assets/' apps/admin/dist/index.html
 	pnpm run build
 
 test-e2e:

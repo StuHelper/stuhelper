@@ -8,7 +8,7 @@ import {
   useSession,
   useNavigation,
 } from '@stuhelper/vue-core'
-import logo from '../../../assets/logo/hxb.svg'
+import logo from '../../../assets/logo/mark.svg'
 const { t } = useI18n()
 const { principal, login, logout, loading } = useSession()
 const { menus, current } = useNavigation()

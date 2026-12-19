@@ -1,35 +1,30 @@
 # StuHelper 开发约定
 
-## 边界
-- 采用双仓单向 Open-Core。扩展仓依赖此公开仓。此仓独立启动、生成、构建、测试和发布。
-- COS、S3、BHpan 等所有存储适配器留在公开核心。
-- 防滥用、水印、验证、计费、QQ 绑定、存储贡献、信息查询、博雅同步和运维仅在扩展侧实现。
-- 按目标模型直接设计。旧数据用一次性离线 ETL 切换，业务代码不得引入旧模型兼容层。
-- 项目统一使用 StuHelper 名称。保护未提交改动，禁止修改历史参考检出。
+## 仓库边界
+- 采用双仓单向 Open-Core 模式：只有外部扩展仓依赖本公开仓，本仓可独立完成启动、代码生成、构建、测试与发布。
+- 本仓不引入任何私有扩展仓的名称、接口、校内专属数据或生产部署配置。
+- `local`、`s3`、`cos`、`bhpan` 等对象存储驱动统一保留在公开核心。
+- 新功能直接按目标数据模型实现，不保留旧模型兼容代码；存量老数据后续通过一次性离线 ETL 导入。
+- 项目统一使用 `StuHelper` 命名。开发过程中不要覆盖未提交的本地改动，也不要修改仅作参考的旧版本目录。
 
-## 单一事实来源
-- Huma 和 Chi 定义 HTTP 契约。服务层使用 pgx、sqlc 和 Goose。Fx 管理生命周期，River 负责作业。
-- 所有接口经 Register 注册。启动检查每条路由的 Auth、Cache、Guard、Consent，缺失即失败。
-- 私有强 ETag 绑定主体、学校、语言和响应体。敏感响应强制 no-store，401/403 立即清理 L1。
-- PostgreSQL 18 的 core、identity、billing、guard、platform 按信任域隔离。
-- 迁移所有者执行 print-grants 和原生 ALTER DEFAULT PRIVILEGES。真实目录门禁覆盖表、序列和函数。
-- 运行角色只能追加和读取审计记录。策略、审计、幂等重放及通知同事务提交。
-- 从 OpenAPI 生成唯一 TS 客户端，统一经 @stuhelper/client-core 和 @stuhelper/vue-core 访问。
-- 菜单、标题和权限由 RouteMeta 推导。禁止旁路 HTTP、自建任务中继和重复异步组合函数。
+## 后端与数据规范
+- HTTP 层基于 `Huma v2 + Chi` 定义接口与 OpenAPI 契约；数据层使用 `pgx/v5 + sqlc + Goose`；依赖生命周期由 `Fx` 管理，异步任务统一走 `River`。
+- 所有路由必须通过 `app.Register` 注册。启动时自动校验每条路由的 `Auth`、`Cache`、`Guard` 与 `Consent` 声明（M1a 随细粒度 RBAC 补齐 `Permission` 与 `Scope`），缺项直接拒绝启动。
+- 私有强 `ETag` 绑定当前用户、学校范围、语言和响应内容；敏感接口强制 `Cache-Control: no-store`，前端遇到 `401`/`403` 立即清空本地会话与内存缓存。
+- PostgreSQL 18 按 `core`、`identity`、`billing`、`guard`、`platform` 五个 Schema 隔离信任域。
+- 迁移连接使用表所有者角色，配合原生 `ALTER DEFAULT PRIVILEGES` 与 `print-grants` 为受限运行角色授权，并在测试中直接查验数据库系统目录核对表、序列和函数权限。
+- 运行角色对审计日志表仅具备插入和查询权限；策略更新、审计记录、幂等回放与任务入队在同一数据库事务内提交。
 
-## 产品与翻译
-- 运营决策集中在管理端策略中心，长期预计约 30 至 40 项。增加策略先定义类型、作用域和校验。
-- LRU 容量、缓存 TTL、连接池和超时采用代码默认值或环境配置，禁止进入管理界面或翻译包。
-- 管理端仅 zh-CN 和 en-US。Web、小程序和未来原生端使用八种语言，阿拉伯语使用 RTL。
-- 开发者编辑分域 zh-CN。用 pnpm run i18n:diff 输出差异，交给 AI 翻译流程同步其他语言并复核。
-- 法律文本必须人工批准。CI 校验静态键、后端导出键、占位符和源码裸中文。
+## 前端与多语言
+- 从后端导出的 OpenAPI 生成唯一 TypeScript 客户端，前端统一通过 `@stuhelper/client-core` 与 `@stuhelper/vue-core` 访问接口，ESLint 禁止业务组件直接调用裸 `fetch`、`axios` 或未封装的异步查询 Hook。
+- 导航菜单、页面标题和前端路由权限统一由 `RouteMeta` 推导。
+- 后台策略中心长期控制在 30–40 项需要日常运营调整的业务开关；新增策略须先通过 `app.Spec[T]` 定义类型、作用域与校验规则。连接池、缓存容量、TTL 和超时等底层参数走代码默认值或环境变量，不放进管理台或语言包。
+- Admin 仅维护 `zh-CN` 和 `en-US`；Web、小程序及后续原生端维护 8 种语言，阿拉伯语启用 RTL 布局。
+- 修改文案时只编辑分域 `zh-CN` 源词典，运行 `pnpm run i18n:diff` 导出变更词条后再同步其他语言；正式法律协议文本须经人工审定。CI 自动校验静态词条、后端导出动态键、占位符和源码裸中文。
 
-## 交付
-- 修改契约后运行 make generate。禁止手改生成文件。
-- 优先真实全栈 E2E。在 GitHub 公共运行器执行 make check 和 make test-e2e。
-- 只能用迁移产生的真实表验证数据库权限。浏览器测试禁止拦截 API 伪造响应。
-- 禁止提交密钥、令牌、个人数据或生产配置。开发账号只在隔离开发和测试库显式启用。
-- 生产访问、迁移、部署、流量切换及回滚需要负责人对目标和动作明确授权。
-
-## 文档
-- 架构与流程真源见 [docs/architecture.md](docs/architecture.md) 与 [docs/workflow.md](docs/workflow.md)。
+## 验证与交付
+- 修改 HTTP 接口或 SQL 查询后必须运行 `make generate`，不得手动编辑自动生成的文件。
+- 提交前确保 `make check` 与 `make test-e2e` 全部通过；数据库权限测试必须针对真实迁移表执行，浏览器 E2E 测试不得拦截 `/api/*` 伪造响应。
+- 严禁提交密钥、令牌、个人隐私数据或生产环境配置；本地演示账号仅限在隔离开发与测试库显式开启。
+- 任何涉及远端推送、发版打 Tag、生产环境访问、数据库迁移、切流或回滚的操作，均须事先获得维护者明确确认。
+- 详细架构与研发流程见 [docs/architecture.md](docs/architecture.md) 和 [docs/workflow.md](docs/workflow.md)。
