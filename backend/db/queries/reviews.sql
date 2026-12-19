@@ -75,13 +75,26 @@ WITH matches AS (
 )
 SELECT (to_jsonb(p)-'author_id'-'score' || jsonb_build_object(
     'mine',sqlc.arg(audience)::text<>'admin' AND p.author_id = nullif(sqlc.arg(uid)::text,'')::uuid,
+    'target_short_code',coalesce(course.short_code,teacher.short_code),
+    'target_name',coalesce(course.name,teacher.name),
+    'term_name',term.name,
+    'root_short_code',root.short_code,
+    'my_vote',coalesce(v.vote,0),
+    'teacher_names',ARRAY(SELECT t.name FROM core.review_teachers rt JOIN core.teachers t ON t.id=rt.teacher_id
+                          WHERE rt.review_id=p.id ORDER BY rt.teacher_id),
     'author',CASE WHEN p.signed THEN jsonb_build_object('username',u.username,'display_name',u.display_name,
        'avatar_url',CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END,
     'teacher_ids',ARRAY(SELECT teacher_id FROM core.review_teachers WHERE review_id=p.id ORDER BY teacher_id),
     'appends',ARRAY(SELECT to_jsonb(a) FROM core.review_appends a WHERE a.review_id=p.id
         AND (sqlc.arg(audience)::text<>'member' OR a.state='published') ORDER BY a.id)
 ))::jsonb AS item,coalesce(p.score,0)::int AS score
-FROM page p LEFT JOIN identity.users u ON p.signed AND u.id=p.author_id ORDER BY p.score DESC,p.id DESC;
+FROM page p
+LEFT JOIN core.reviews root ON root.id=p.root_id
+LEFT JOIN core.courses course ON p.target_kind='course' AND course.id=p.target_id AND course.school_id=p.school_id
+LEFT JOIN core.teachers teacher ON p.target_kind='teacher' AND teacher.id=p.target_id AND teacher.school_id=p.school_id
+LEFT JOIN core.terms term ON term.id=p.term_id
+LEFT JOIN core.review_votes v ON v.review_id=p.id AND v.user_id=nullif(sqlc.arg(uid)::text,'')::uuid AND sqlc.arg(audience)<>'admin'
+LEFT JOIN identity.users u ON p.signed AND u.id=p.author_id ORDER BY p.score DESC,p.id DESC;
 
 -- name: ReviewStats :many
 SELECT r.target_id::text AS target_id,t.id::text AS term_id,t.name AS term_name,r.assessment_method,
@@ -100,7 +113,8 @@ JOIN core.reviews r ON r.author_id=u.id WHERE r.id = sqlc.arg(id)::text::uuid;
 -- Lock the root before a reply for nested posts, votes and moderation alike.
 WITH target AS (
     SELECT input.id,input.root_id FROM core.reviews input
-    WHERE input.id=nullif(sqlc.arg(id)::text,'')::uuid OR input.short_code=sqlc.arg(code)
+    WHERE (input.id=nullif(sqlc.arg(id)::text,'')::uuid OR input.short_code=sqlc.arg(code))
+      AND (sqlc.arg(root)::text='' OR input.root_id=nullif(sqlc.arg(root),'')::uuid)
 ), locked AS MATERIALIZED (
     SELECT r.* FROM core.reviews r JOIN target t ON r.id=t.id OR r.id=t.root_id
     ORDER BY r.root_id NULLS FIRST FOR UPDATE OF r
@@ -178,3 +192,21 @@ UPDATE core.review_drafts SET payload = sqlc.arg(payload),withdrawn = sqlc.arg(w
 
 -- name: DeleteDraft :execrows
 DELETE FROM core.review_drafts WHERE id = sqlc.arg(id)::text::uuid AND author_id = sqlc.arg(uid)::text::uuid;
+
+-- name: LockReviewRoots :exec
+-- Prelock all affected threads before applying any batch decision.
+SELECT root.id FROM core.reviews root
+WHERE root.id IN (SELECT coalesce(r.root_id,r.id) FROM core.reviews r
+                  WHERE r.id=ANY(sqlc.arg(ids)::text[]::uuid[]))
+ORDER BY root.id FOR UPDATE OF root;
+
+-- name: ReviewDecisionTarget :one
+SELECT revision,state FROM core.reviews WHERE id = sqlc.arg(id)::text::uuid;
+
+-- name: ShareDraftSchool :exec
+SELECT s.id FROM core.schools s JOIN core.review_drafts d ON d.school_id=s.id
+WHERE d.id=sqlc.arg(id)::text::uuid AND d.author_id=sqlc.arg(uid)::text::uuid FOR SHARE OF s;
+
+-- name: ShareReviewSchool :exec
+SELECT s.id FROM core.schools s JOIN core.reviews r ON r.school_id=s.id
+WHERE r.short_code=sqlc.arg(code) FOR SHARE OF s;

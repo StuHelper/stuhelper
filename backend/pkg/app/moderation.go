@@ -24,6 +24,7 @@ type ModerationPreview = moderation.Preview
 type ModerationDecision = moderation.Decision
 
 // Extensions implementing ModerationHandler are registered during Build.
+// M2 routes authorize and dispatch only module "reviews".
 // ApplyDecision must use tx for all writes. Only LoadPreview returns display data.
 type ModerationHandler interface {
 	Module() string
@@ -93,14 +94,17 @@ type batchInput struct {
 	ReviewScope
 	Key  string `header:"Idempotency-Key" required:"true"`
 	Body struct {
-		Items []taskRef `json:"items" minItems:"1" maxItems:"100"`
+		Items []taskRef `json:"items" nullable:"false" minItems:"1" maxItems:"100"`
 		moderation.Decision
 	}
 }
 type decisionReceipt struct {
-	ID       string `json:"id" format:"uuid"`
-	Revision int32  `json:"revision"`
-	State    string `json:"state"`
+	TargetID       string `json:"target_id" format:"uuid"`
+	TargetRevision int32  `json:"target_revision"`
+	TargetState    string `json:"target_state"`
+	ID             string `json:"id" format:"uuid"`
+	Revision       int32  `json:"revision"`
+	State          string `json:"state"`
 }
 
 func (a *API) authorizedTask(ctx context.Context, tx pgx.Tx, id string, filter Scope) (moderation.Task, error) {
@@ -256,8 +260,22 @@ func (a *API) decide(ctx context.Context, key string, filter Scope, refs []taskR
 				return nil, conflict()
 			}
 		}
-		// Use one stable order for overlapping batches.
-		slices.SortFunc(tasks, func(x, y moderation.Task) int { return strings.Compare(x.TargetID, y.TargetID) })
+		q := sqlc.New(tx)
+		if len(tasks) > 1 {
+			ids := make([]string, len(tasks))
+			for i, t := range tasks {
+				ids[i] = t.TargetID
+			}
+			if err := q.LockReviewRoots(ctx, ids); err != nil {
+				return nil, err
+			}
+			slices.SortFunc(tasks, func(x, y moderation.Task) int {
+				if x.TargetID != y.TargetID {
+					return strings.Compare(x.TargetID, y.TargetID)
+				}
+				return strings.Compare(x.ID, y.ID)
+			})
+		}
 		out := make([]decisionReceipt, 0, len(tasks))
 		for _, t := range tasks {
 			if err := a.handlers[t.ContentKind].ApplyDecision(ctx, tx, t, d); err != nil {
@@ -271,7 +289,11 @@ func (a *API) decide(ctx context.Context, key string, filter Scope, refs []taskR
 			if err := insertAudit(ctx, tx, s.ID, event); err != nil {
 				return nil, err
 			}
-			out = append(out, decisionReceipt{ID: t.ID, Revision: t.Revision + 1, State: "decided"})
+			target, err := q.ReviewDecisionTarget(ctx, t.TargetID)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, decisionReceipt{TargetID: t.TargetID, TargetRevision: target.Revision, TargetState: target.State, ID: t.ID, Revision: t.Revision + 1, State: "decided"})
 		}
 		return out, nil
 	})

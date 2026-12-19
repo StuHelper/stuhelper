@@ -105,7 +105,7 @@ type listReviewsInput struct {
 type batchSummaryInput struct {
 	SchoolPathInput
 	TargetKind string `query:"target_kind" required:"true" enum:"course,teacher"`
-	IDs        string `query:"ids" required:"true" minLength:"1" maxLength:"3699"`
+	IDs        string `query:"ids" required:"true" minLength:"1" maxLength:"3699" pattern:"^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}(,[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12})*$"`
 }
 type reviewSummaries struct {
 	Items []reviews.ReviewSummary `json:"items" nullable:"false"`

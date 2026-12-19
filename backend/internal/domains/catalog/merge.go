@@ -77,6 +77,9 @@ func (w *Writer) MergeCourses(ctx context.Context, m Merge, before Pair[CourseIt
 	if err := w.q.MoveCourseLinks(ctx, sqlc.MoveCourseLinksParams{Source: s.ID, Target: t.ID}); err != nil {
 		return Pair[CourseItem]{}, err
 	}
+	if err := w.q.MoveReviewTargets(ctx, sqlc.MoveReviewTargetsParams{Sid: w.school.ID, Kind: "course", Source: s.ID, Target: t.ID}); err != nil {
+		return Pair[CourseItem]{}, err
+	}
 	if err := w.q.RedirectCourse(ctx, sqlc.RedirectCourseParams{SchoolID: w.school.ID, Source: s.ID, Target: t.ID}); err != nil {
 		return Pair[CourseItem]{}, err
 	}
@@ -106,6 +109,15 @@ func (w *Writer) MergeTeachers(ctx context.Context, m Merge, before Pair[Teacher
 		return Pair[Teacher]{}, err
 	}
 	if err := w.q.MoveTeacherLinks(ctx, sqlc.MoveTeacherLinksParams{Source: s.ID, Target: t.ID}); err != nil {
+		return Pair[Teacher]{}, err
+	}
+	if err := w.q.MoveReviewTargets(ctx, sqlc.MoveReviewTargetsParams{Sid: w.school.ID, Kind: "teacher", Source: s.ID, Target: t.ID}); err != nil {
+		return Pair[Teacher]{}, err
+	}
+	if err := w.q.MoveReviewTeachers(ctx, sqlc.MoveReviewTeachersParams{Source: s.ID, Target: t.ID}); err != nil {
+		return Pair[Teacher]{}, err
+	}
+	if err := w.q.MoveDraftTeachers(ctx, sqlc.MoveDraftTeachersParams{Sid: w.school.ID, Source: s.ID, Target: t.ID}); err != nil {
 		return Pair[Teacher]{}, err
 	}
 	if err := w.q.RedirectTeacher(ctx, sqlc.RedirectTeacherParams{SchoolID: w.school.ID, Source: s.ID, Target: t.ID}); err != nil {

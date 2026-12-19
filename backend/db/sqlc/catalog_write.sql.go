@@ -465,6 +465,80 @@ func (q *Queries) MoveCourseLinks(ctx context.Context, arg MoveCourseLinksParams
 	return err
 }
 
+const moveDraftTeachers = `-- name: MoveDraftTeachers :exec
+UPDATE core.review_drafts d
+SET payload = jsonb_set(d.payload,'{teacher_ids}',(
+    SELECT jsonb_agg(teacher ORDER BY first_pos) FROM (
+        SELECT CASE WHEN lower(x.id) = $1::text THEN $2::text ELSE x.id END AS teacher,
+               min(x.pos) AS first_pos
+        FROM jsonb_array_elements_text(d.payload->'teacher_ids') WITH ORDINALITY x(id,pos)
+        GROUP BY 1
+    ) dedup
+)),revision=revision+1,updated_at=now()
+WHERE d.school_id = $3::text::uuid AND EXISTS (
+    SELECT FROM jsonb_array_elements_text(d.payload->'teacher_ids') AS v(id) WHERE lower(v.id) = $1::text
+)
+`
+
+type MoveDraftTeachersParams struct {
+	Source string `json:"source"`
+	Target string `json:"target"`
+	Sid    string `json:"sid"`
+}
+
+// Keep the first occurrence of each selected teacher, in selection order.
+func (q *Queries) MoveDraftTeachers(ctx context.Context, arg MoveDraftTeachersParams) error {
+	_, err := q.db.Exec(ctx, moveDraftTeachers, arg.Source, arg.Target, arg.Sid)
+	return err
+}
+
+const moveReviewTargets = `-- name: MoveReviewTargets :exec
+WITH moved AS (
+    UPDATE core.reviews SET target_id = $1::text::uuid
+    WHERE school_id = $2::text::uuid AND target_kind = $3
+      AND target_id = $4::text::uuid
+)
+UPDATE core.review_drafts AS d SET target_id = $1::text::uuid
+WHERE d.school_id = $2::text::uuid AND d.target_kind = $3
+  AND d.target_id = $4::text::uuid
+`
+
+type MoveReviewTargetsParams struct {
+	Target string `json:"target"`
+	Sid    string `json:"sid"`
+	Kind   string `json:"kind"`
+	Source string `json:"source"`
+}
+
+func (q *Queries) MoveReviewTargets(ctx context.Context, arg MoveReviewTargetsParams) error {
+	_, err := q.db.Exec(ctx, moveReviewTargets,
+		arg.Target,
+		arg.Sid,
+		arg.Kind,
+		arg.Source,
+	)
+	return err
+}
+
+const moveReviewTeachers = `-- name: MoveReviewTeachers :exec
+WITH moved AS (
+    DELETE FROM core.review_teachers WHERE teacher_id = $2::text::uuid
+    RETURNING review_id
+)
+INSERT INTO core.review_teachers (review_id,teacher_id)
+SELECT review_id,$1::text::uuid FROM moved ON CONFLICT DO NOTHING
+`
+
+type MoveReviewTeachersParams struct {
+	Target string `json:"target"`
+	Source string `json:"source"`
+}
+
+func (q *Queries) MoveReviewTeachers(ctx context.Context, arg MoveReviewTeachersParams) error {
+	_, err := q.db.Exec(ctx, moveReviewTeachers, arg.Target, arg.Source)
+	return err
+}
+
 const moveTeacherLinks = `-- name: MoveTeacherLinks :exec
 WITH moved AS (
     DELETE FROM core.course_teachers WHERE teacher_id = $2::text::uuid

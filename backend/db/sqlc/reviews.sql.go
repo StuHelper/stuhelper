@@ -92,13 +92,26 @@ WITH matches AS (
 )
 SELECT (to_jsonb(p)-'author_id'-'score' || jsonb_build_object(
     'mine',$1::text<>'admin' AND p.author_id = nullif($2::text,'')::uuid,
+    'target_short_code',coalesce(course.short_code,teacher.short_code),
+    'target_name',coalesce(course.name,teacher.name),
+    'term_name',term.name,
+    'root_short_code',root.short_code,
+    'my_vote',coalesce(v.vote,0),
+    'teacher_names',ARRAY(SELECT t.name FROM core.review_teachers rt JOIN core.teachers t ON t.id=rt.teacher_id
+                          WHERE rt.review_id=p.id ORDER BY rt.teacher_id),
     'author',CASE WHEN p.signed THEN jsonb_build_object('username',u.username,'display_name',u.display_name,
        'avatar_url',CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END,
     'teacher_ids',ARRAY(SELECT teacher_id FROM core.review_teachers WHERE review_id=p.id ORDER BY teacher_id),
     'appends',ARRAY(SELECT to_jsonb(a) FROM core.review_appends a WHERE a.review_id=p.id
         AND ($1::text<>'member' OR a.state='published') ORDER BY a.id)
 ))::jsonb AS item,coalesce(p.score,0)::int AS score
-FROM page p LEFT JOIN identity.users u ON p.signed AND u.id=p.author_id ORDER BY p.score DESC,p.id DESC
+FROM page p
+LEFT JOIN core.reviews root ON root.id=p.root_id
+LEFT JOIN core.courses course ON p.target_kind='course' AND course.id=p.target_id AND course.school_id=p.school_id
+LEFT JOIN core.teachers teacher ON p.target_kind='teacher' AND teacher.id=p.target_id AND teacher.school_id=p.school_id
+LEFT JOIN core.terms term ON term.id=p.term_id
+LEFT JOIN core.review_votes v ON v.review_id=p.id AND v.user_id=nullif($2::text,'')::uuid AND $1<>'admin'
+LEFT JOIN identity.users u ON p.signed AND u.id=p.author_id ORDER BY p.score DESC,p.id DESC
 `
 
 type BrowseReviewsParams struct {
@@ -399,7 +412,8 @@ func (q *Queries) LockDraft(ctx context.Context, arg LockDraftParams) ([]byte, e
 const lockReview = `-- name: LockReview :one
 WITH target AS (
     SELECT input.id,input.root_id FROM core.reviews input
-    WHERE input.id=nullif($3::text,'')::uuid OR input.short_code=$4
+    WHERE (input.id=nullif($3::text,'')::uuid OR input.short_code=$4)
+      AND ($5::text='' OR input.root_id=nullif($5,'')::uuid)
 ), locked AS MATERIALIZED (
     SELECT r.id, r.short_code, r.school_id, r.campus_id, r.kind, r.target_kind, r.target_id, r.root_id, r.parent_id, r.term_id, r.author_id, r.signed, r.state, r.title, r.body, r.ratings, r.grade, r.assessment_method, r.disclosures, r.featured, r.moderation_reason_code, r.upvotes, r.downvotes, r.reply_count, r.revision, r.published_at, r.created_at, r.updated_at FROM core.reviews r JOIN target t ON r.id=t.id OR r.id=t.root_id
     ORDER BY r.root_id NULLS FIRST FOR UPDATE OF r
@@ -415,6 +429,7 @@ type LockReviewParams struct {
 	Admin bool   `json:"admin"`
 	ID    string `json:"id"`
 	Code  string `json:"code"`
+	Root  string `json:"root"`
 }
 
 // Lock the root before a reply for nested posts, votes and moderation alike.
@@ -424,10 +439,24 @@ func (q *Queries) LockReview(ctx context.Context, arg LockReviewParams) ([]byte,
 		arg.Admin,
 		arg.ID,
 		arg.Code,
+		arg.Root,
 	)
 	var column_1 []byte
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const lockReviewRoots = `-- name: LockReviewRoots :exec
+SELECT root.id FROM core.reviews root
+WHERE root.id IN (SELECT coalesce(r.root_id,r.id) FROM core.reviews r
+                  WHERE r.id=ANY($1::text[]::uuid[]))
+ORDER BY root.id FOR UPDATE OF root
+`
+
+// Prelock all affected threads before applying any batch decision.
+func (q *Queries) LockReviewRoots(ctx context.Context, ids []string) error {
+	_, err := q.db.Exec(ctx, lockReviewRoots, ids)
+	return err
 }
 
 const lockTerm = `-- name: LockTerm :one
@@ -536,6 +565,22 @@ func (q *Queries) RevealReviewAuthor(ctx context.Context, id string) (RevealRevi
 	row := q.db.QueryRow(ctx, revealReviewAuthor, id)
 	var i RevealReviewAuthorRow
 	err := row.Scan(&i.UserID, &i.Username, &i.DisplayName)
+	return i, err
+}
+
+const reviewDecisionTarget = `-- name: ReviewDecisionTarget :one
+SELECT revision,state FROM core.reviews WHERE id = $1::text::uuid
+`
+
+type ReviewDecisionTargetRow struct {
+	Revision int32  `json:"revision"`
+	State    string `json:"state"`
+}
+
+func (q *Queries) ReviewDecisionTarget(ctx context.Context, id string) (ReviewDecisionTargetRow, error) {
+	row := q.db.QueryRow(ctx, reviewDecisionTarget, id)
+	var i ReviewDecisionTargetRow
+	err := row.Scan(&i.Revision, &i.State)
 	return i, err
 }
 
@@ -671,6 +716,31 @@ type SaveVoteParams struct {
 
 func (q *Queries) SaveVote(ctx context.Context, arg SaveVoteParams) error {
 	_, err := q.db.Exec(ctx, saveVote, arg.ID, arg.Uid, arg.Vote)
+	return err
+}
+
+const shareDraftSchool = `-- name: ShareDraftSchool :exec
+SELECT s.id FROM core.schools s JOIN core.review_drafts d ON d.school_id=s.id
+WHERE d.id=$1::text::uuid AND d.author_id=$2::text::uuid FOR SHARE OF s
+`
+
+type ShareDraftSchoolParams struct {
+	ID  string `json:"id"`
+	Uid string `json:"uid"`
+}
+
+func (q *Queries) ShareDraftSchool(ctx context.Context, arg ShareDraftSchoolParams) error {
+	_, err := q.db.Exec(ctx, shareDraftSchool, arg.ID, arg.Uid)
+	return err
+}
+
+const shareReviewSchool = `-- name: ShareReviewSchool :exec
+SELECT s.id FROM core.schools s JOIN core.reviews r ON r.school_id=s.id
+WHERE r.short_code=$1 FOR SHARE OF s
+`
+
+func (q *Queries) ShareReviewSchool(ctx context.Context, code string) error {
+	_, err := q.db.Exec(ctx, shareReviewSchool, code)
 	return err
 }
 

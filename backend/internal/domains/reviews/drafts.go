@@ -9,18 +9,27 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// Unset dimensions are only valid in a draft. Publish requires all five.
+type DraftRatings struct {
+	Recommendation int `json:"recommendation,omitempty" minimum:"1" maximum:"5"`
+	Quality        int `json:"quality,omitempty" minimum:"1" maximum:"5"`
+	Difficulty     int `json:"difficulty,omitempty" minimum:"1" maximum:"5"`
+	Workload       int `json:"workload,omitempty" minimum:"1" maximum:"5"`
+	Grading        int `json:"grading,omitempty" minimum:"1" maximum:"5"`
+}
+
 // Drafts may lack a term or a complete rating. Publication uses the same
 // validation and policy snapshot as a direct submission.
 type DraftPayload struct {
-	TermID           string   `json:"term_id,omitempty" format:"uuid"`
-	TeacherIDs       []string `json:"teacher_ids,omitempty" maxItems:"50"`
-	Title            string   `json:"title,omitempty" maxLength:"200"`
-	Body             string   `json:"body,omitempty" maxLength:"20000"`
-	Signed           bool     `json:"signed,omitempty"`
-	Ratings          *Ratings `json:"ratings,omitempty"`
-	Grade            *Grade   `json:"grade,omitempty"`
-	AssessmentMethod string   `json:"assessment_method,omitempty" maxLength:"100"`
-	Disclosures      []string `json:"disclosures,omitempty" maxItems:"20"`
+	TermID           string        `json:"term_id,omitempty" format:"uuid"`
+	TeacherIDs       []string      `json:"teacher_ids,omitempty" maxItems:"50" nullable:"false"`
+	Title            string        `json:"title,omitempty" maxLength:"200"`
+	Body             string        `json:"body,omitempty" maxLength:"20000"`
+	Signed           bool          `json:"signed,omitempty"`
+	Ratings          *DraftRatings `json:"ratings,omitempty"`
+	Grade            *Grade        `json:"grade,omitempty"`
+	AssessmentMethod string        `json:"assessment_method,omitempty" maxLength:"100"`
+	Disclosures      []string      `json:"disclosures,omitempty" maxItems:"20" nullable:"false"`
 }
 type NewDraft struct {
 	School     string       `json:"school" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
@@ -60,6 +69,12 @@ func (w Writer) draft(ctx context.Context, id string) (ReviewDraft, error) {
 }
 
 func (w Writer) CreateDraft(ctx context.Context, in NewDraft) (ReviewDraft, error) {
+	if !validDisclosures(in.Payload.Disclosures) {
+		return ReviewDraft{}, ErrInvalid
+	}
+	if _, err := w.Q.LockSchoolShare(ctx, in.School); err != nil {
+		return ReviewDraft{}, err
+	}
 	t, err := w.Target(ctx, in.School, in.TargetKind, in.TargetID, "")
 	if err != nil {
 		return ReviewDraft{}, err
@@ -109,6 +124,9 @@ func (w Writer) EditDraft(ctx context.Context, id string, expected int32, payloa
 		return d, ErrInvalid
 	}
 	if payload != nil {
+		if !validDisclosures(payload.Disclosures) {
+			return d, ErrInvalid
+		}
 		d.Payload = *payload
 	}
 	if withdrawn != nil {
@@ -133,6 +151,9 @@ func (w Writer) DeleteDraft(ctx context.Context, id string) error {
 }
 
 func (w Writer) Publish(ctx context.Context, id string, expected int32) (Review, error) {
+	if err := w.Q.ShareDraftSchool(ctx, sqlc.ShareDraftSchoolParams{ID: id, Uid: w.UID}); err != nil {
+		return Review{}, err
+	}
 	d, err := w.draft(ctx, id)
 	if err != nil {
 		return Review{}, err
@@ -141,7 +162,7 @@ func (w Writer) Publish(ctx context.Context, id string, expected int32) (Review,
 		return Review{}, ErrConflict
 	}
 	p := d.Payload
-	c := ReviewContent{Body: p.Body, Title: p.Title, Signed: p.Signed, Ratings: p.Ratings, Grade: p.Grade, AssessmentMethod: p.AssessmentMethod, Disclosures: p.Disclosures}
+	c := ReviewContent{Body: p.Body, Title: p.Title, Signed: p.Signed, Ratings: (*Ratings)(p.Ratings), Grade: p.Grade, AssessmentMethod: p.AssessmentMethod, Disclosures: p.Disclosures}
 	var r Review
 	if d.Kind == "reply" {
 		parent, e := w.Lock(ctx, d.ParentID, "", false)

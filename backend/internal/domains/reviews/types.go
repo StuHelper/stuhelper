@@ -6,6 +6,7 @@ import (
 	"math"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 var (
@@ -66,15 +67,26 @@ type ReviewContent struct {
 	Ratings          *Ratings `json:"ratings"`
 	Grade            *Grade   `json:"grade,omitempty"`
 	AssessmentMethod string   `json:"assessment_method,omitempty" maxLength:"100"`
-	Disclosures      []string `json:"disclosures,omitempty" maxItems:"20"`
+	Disclosures      []string `json:"disclosures,omitempty" maxItems:"20" nullable:"false"`
+}
+
+const DisclosureLimit = 80
+
+func validDisclosures(items []string) bool {
+	for _, item := range items {
+		if utf8.RuneCountInString(item) > DisclosureLimit {
+			return false
+		}
+	}
+	return true
 }
 
 func (c ReviewContent) valid(reply bool) bool {
-	if strings.TrimSpace(c.Body) == "" || !c.Grade.valid() {
+	if strings.TrimSpace(c.Body) == "" || !c.Grade.valid() || !validDisclosures(c.Disclosures) {
 		return false
 	}
 	if reply {
-		return c.Ratings == nil && c.Grade == nil && c.AssessmentMethod == "" && len(c.Disclosures) == 0
+		return c.Title == "" && c.Ratings == nil && c.Grade == nil && c.AssessmentMethod == "" && len(c.Disclosures) == 0
 	}
 	r := c.Ratings
 	if r == nil {
@@ -93,7 +105,7 @@ type NewReview struct {
 	TargetKind string   `json:"target_kind" enum:"course,teacher"`
 	TargetID   string   `json:"target_id" format:"uuid"`
 	TermID     string   `json:"term_id" format:"uuid"`
-	TeacherIDs []string `json:"teacher_ids,omitempty" maxItems:"50"`
+	TeacherIDs []string `json:"teacher_ids,omitempty" maxItems:"50" nullable:"false"`
 	ReviewContent
 }
 type ReviewReply struct {
@@ -108,7 +120,7 @@ type EditReview struct {
 	Ratings          *Ratings  `json:"ratings,omitempty"`
 	Grade            *Grade    `json:"grade,omitempty"`
 	AssessmentMethod *string   `json:"assessment_method,omitempty" maxLength:"100"`
-	Disclosures      *[]string `json:"disclosures,omitempty" maxItems:"20"`
+	Disclosures      *[]string `json:"disclosures,omitempty" maxItems:"20" nullable:"false"`
 }
 
 type PublicAuthor struct {
@@ -123,6 +135,13 @@ type ReviewAppend struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 type Review struct {
+	TargetShortCode  string         `json:"target_short_code"`
+	TargetName       string         `json:"target_name"`
+	TermName         string         `json:"term_name"`
+	TeacherNames     []string       `json:"teacher_names" nullable:"false"`
+	RootShortCode    string         `json:"root_short_code,omitempty"`
+	MyVote           int16          `json:"my_vote"`
+	EditUntil        *time.Time     `json:"edit_until,omitempty"`
 	ID               string         `json:"id" format:"uuid"`
 	ShortCode        string         `json:"short_code" pattern:"^[1-9][0-9]{9}$"`
 	School           string         `json:"school"`

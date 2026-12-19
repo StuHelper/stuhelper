@@ -28,4 +28,9 @@ func (a *API) gradeSchema() {
 		variant("withdrawn", nil),
 	}}
 	grade.PrecomputeMessages()
+	for _, typ := range []reflect.Type{reflect.TypeFor[reviews.NewReview](), reflect.TypeFor[reviews.DraftPayload](), reflect.TypeOf(patchReviewInput{}.Body)} {
+		schema := registry.Schema(typ, false, "")
+		schema.Properties["disclosures"].Items.MaxLength = new(reviews.DisclosureLimit)
+		schema.PrecomputeMessages()
+	}
 }

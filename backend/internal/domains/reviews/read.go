@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/jackc/pgx/v5"
@@ -62,6 +63,7 @@ func (s Service) Browse(ctx context.Context, p sqlc.BrowseReviewsParams) (Review
 	if err != nil {
 		return page, nil, err
 	}
+	editWindows := map[string]time.Duration{}
 	for i, row := range rows {
 		if i == int(p.PageSize)-1 {
 			return page, &Position{ID: page.Items[i-1].ID, Score: rows[i-1].Score}, nil
@@ -72,6 +74,19 @@ func (s Service) Browse(ctx context.Context, p sqlc.BrowseReviewsParams) (Review
 		}
 		if v.Kind == "reply" {
 			v.Ratings = nil
+		}
+		if v.Mine && (v.State == "published" || v.State == "pending" || v.State == "flagged") {
+			window, ok := editWindows[v.School]
+			if !ok {
+				policy, e := s.Policy(ctx, v.School)
+				if e != nil {
+					return page, nil, e
+				}
+				window = time.Duration(policy.EditMinutes) * time.Minute
+				editWindows[v.School] = window
+			}
+			until := v.CreatedAt.Add(window)
+			v.EditUntil = &until
 		}
 		page.Items = append(page.Items, v)
 	}

@@ -217,3 +217,36 @@ WITH removed AS (
 INSERT INTO core.course_teachers (course_id,teacher_id)
 SELECT sqlc.arg(course_id)::text::uuid,unnest(sqlc.arg(teachers)::text[]::uuid[])
 ON CONFLICT DO NOTHING;
+
+-- name: MoveReviewTargets :exec
+WITH moved AS (
+    UPDATE core.reviews SET target_id = sqlc.arg(target)::text::uuid
+    WHERE school_id = sqlc.arg(sid)::text::uuid AND target_kind = sqlc.arg(kind)
+      AND target_id = sqlc.arg(source)::text::uuid
+)
+UPDATE core.review_drafts AS d SET target_id = sqlc.arg(target)::text::uuid
+WHERE d.school_id = sqlc.arg(sid)::text::uuid AND d.target_kind = sqlc.arg(kind)
+  AND d.target_id = sqlc.arg(source)::text::uuid;
+
+-- name: MoveReviewTeachers :exec
+WITH moved AS (
+    DELETE FROM core.review_teachers WHERE teacher_id = sqlc.arg(source)::text::uuid
+    RETURNING review_id
+)
+INSERT INTO core.review_teachers (review_id,teacher_id)
+SELECT review_id,sqlc.arg(target)::text::uuid FROM moved ON CONFLICT DO NOTHING;
+
+-- name: MoveDraftTeachers :exec
+-- Keep the first occurrence of each selected teacher, in selection order.
+UPDATE core.review_drafts d
+SET payload = jsonb_set(d.payload,'{teacher_ids}',(
+    SELECT jsonb_agg(teacher ORDER BY first_pos) FROM (
+        SELECT CASE WHEN lower(x.id) = sqlc.arg(source)::text THEN sqlc.arg(target)::text ELSE x.id END AS teacher,
+               min(x.pos) AS first_pos
+        FROM jsonb_array_elements_text(d.payload->'teacher_ids') WITH ORDINALITY x(id,pos)
+        GROUP BY 1
+    ) dedup
+)),revision=revision+1,updated_at=now()
+WHERE d.school_id = sqlc.arg(sid)::text::uuid AND EXISTS (
+    SELECT FROM jsonb_array_elements_text(d.payload->'teacher_ids') AS v(id) WHERE lower(v.id) = sqlc.arg(source)::text
+);

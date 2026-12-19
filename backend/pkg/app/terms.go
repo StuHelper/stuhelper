@@ -29,7 +29,7 @@ func (a *API) termRoutes(read RoutePolicy) {
 	Register(a, op("GET", schoolPath+"/terms", "listTerms"), read, func(ctx context.Context, in *SchoolPathInput) (*output[[]reviews.Term], error) {
 		return reviewOutput(reviewService(ctx, a.store.queries).Terms(ctx, in.School, false))
 	})
-	Register(a, op("GET", path, "listAdminTerms"), admin, func(ctx context.Context, in *SchoolPathInput) (*output[[]reviews.Term], error) {
+	Register(a, op("GET", path, "listAdminTerms"), adminPolicy(catalogRead, ScopeScoped), func(ctx context.Context, in *SchoolPathInput) (*output[[]reviews.Term], error) {
 		return reviewOutput(reviewService(ctx, a.store.queries).Terms(ctx, in.School, true))
 	})
 	Register(a, op("POST", path, "createTerm"), admin, func(ctx context.Context, in *createInput[createTerm]) (*output[reviews.Term], error) {
@@ -46,10 +46,7 @@ func (a *API) termRoutes(read RoutePolicy) {
 			return t, insertAudit(ctx, tx, Current(ctx).ID, auditEvent{action: "catalog.term.create", kind: "term", target: t.ID, reason: reason, after: t, scope: in.AuthorizationScope()})
 		}))
 	})
-	Register(a, op("PATCH", path+"/{id}", "updateTerm"), adminPolicy(catalogManage, ScopeResource), func(ctx context.Context, in *patchInput[patchTerm]) (*output[reviews.Term], error) {
-		if !currentSession(ctx).allows(catalogManage, in.AuthorizationScope()) {
-			return nil, forbidden()
-		}
+	Register(a, op("PATCH", path+"/{id}", "updateTerm"), admin, func(ctx context.Context, in *patchInput[patchTerm]) (*output[reviews.Term], error) {
 		b := in.Body
 		var result reviews.Term
 		err := a.audited(ctx, b.Reason, func(tx pgx.Tx) (auditEvent, error) {

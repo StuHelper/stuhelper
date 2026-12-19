@@ -46,6 +46,9 @@ func (w Writer) Create(ctx context.Context, school string, in NewReview) (Review
 	if (in.Kind == "course") != (in.TargetKind == "course") || !in.valid(false) || in.TermID == "" {
 		return Review{}, ErrInvalid
 	}
+	if _, err := w.Q.LockSchoolShare(ctx, school); err != nil {
+		return Review{}, err
+	}
 	target, err := w.Target(ctx, school, in.TargetKind, in.TargetID, "")
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Review{}, ErrInvalid
@@ -68,6 +71,9 @@ func (w Writer) Create(ctx context.Context, school string, in NewReview) (Review
 }
 
 func (w Writer) Reply(ctx context.Context, code string, in ReviewReply) (Review, error) {
+	if err := w.Q.ShareReviewSchool(ctx, code); err != nil {
+		return Review{}, err
+	}
 	parent, err := w.Lock(ctx, "", code, false)
 	if err != nil {
 		return Review{}, err
@@ -76,12 +82,12 @@ func (w Writer) Reply(ctx context.Context, code string, in ReviewReply) (Review,
 		if parent.Kind == "reply" || parent.State != "published" {
 			return Review{}, ErrInvalid
 		}
-		child, e := w.Lock(ctx, in.ParentID, "", false)
+		child, e := decode[Review](w.Q.LockReview(ctx, sqlc.LockReviewParams{Uid: w.UID, ID: in.ParentID, Root: parent.ID}))
+		if errors.Is(e, pgx.ErrNoRows) {
+			return Review{}, ErrInvalid
+		}
 		if e != nil {
 			return Review{}, e
-		}
-		if child.RootID != parent.ID {
-			return Review{}, ErrInvalid
 		}
 		parent = child
 	}
@@ -238,7 +244,7 @@ func (w Writer) Edit(ctx context.Context, code string, expected int32, edit Edit
 	if edit.Disclosures != nil {
 		r.Disclosures = *edit.Disclosures
 	}
-	content := ReviewContent{Body: r.Body, Ratings: r.Ratings, Grade: r.Grade, AssessmentMethod: r.AssessmentMethod, Disclosures: r.Disclosures}
+	content := ReviewContent{Title: r.Title, Body: r.Body, Ratings: r.Ratings, Grade: r.Grade, AssessmentMethod: r.AssessmentMethod, Disclosures: r.Disclosures}
 	if !content.valid(r.Kind == "reply") {
 		return Review{}, ErrInvalid
 	}

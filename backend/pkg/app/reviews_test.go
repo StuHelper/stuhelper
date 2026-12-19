@@ -315,3 +315,64 @@ func TestReviewReplyDraftAndIdempotency(t *testing.T) {
 	f.root.do("PUT", "reviews/"+child.ShortCode+"/vote", `{"vote":1}`, 404)
 	f.root.do("POST", "reviews/"+child.ShortCode+"/replies", `{"body":"should fail"}`, 404)
 }
+
+func TestReviewCatalogMerge(t *testing.T) {
+	f := reviewClients(t)
+	f.policy("min_reviews_for_rating", "1", 0)
+	const admin = "admin/schools/east/"
+	course := decode[catalog.CourseItem](t, f.root.do("POST", admin+"courses", `{"name":"Canonical"}`, 200))
+	teacher := decode[catalog.Teacher](t, f.root.do("POST", admin+"teachers", `{"name":"Canonical"}`, 200))
+	old := f.course.TeacherIDs[0]
+	linked := fmt.Sprintf(`[%q,%q]`, old, teacher.ID)
+	body := strings.Replace(f.body(), fmt.Sprintf(`[%q]`, old), linked, 1)
+	r := decode[reviews.Review](t, f.member.do("POST", reviewList, body, 200))
+	f.member.do("POST", "reviews/"+r.ShortCode+"/replies", `{"body":"reply"}`, 200)
+	f.member.do("POST", reviewList, fmt.Sprintf(`{"kind":"mentor","target_kind":"teacher","target_id":%q,"term_id":%q,%s}`, old, f.terms[0].ID, sampleContent), 200)
+	for _, tc := range []struct{ kind, review, source, target string }{{"course", "course", f.course.ID, course.ID}, {"teacher", "mentor", old, teacher.ID}} {
+		draft := fmt.Sprintf(`{"school":"east","kind":%q,"target_kind":%q,"target_id":%q,"payload":{"teacher_ids":%s,"term_id":%q,%s}}`, tc.review, tc.kind, tc.source, linked, f.terms[0].ID, sampleContent)
+		f.member.do("POST", draftList, draft, 200)
+		f.root.do("POST", admin+tc.kind+"s/"+tc.source+"/merge", mergeBody(tc.target, 1, 1), 200)
+		url := reviewList + "/summary?target_kind=" + tc.kind + "&target_id=" + tc.target
+		if summary := decode[reviews.ReviewSummary](t, f.member.do("GET", url, "", 200)); summary.ReviewCount != 1 || summary.Recommendation != "strongly_recommended" {
+			t.Fatal(summary)
+		}
+		f.count(0, "SELECT count(*) FROM core.reviews WHERE target_id=$1", tc.source)
+		f.count(1, "SELECT count(*) FROM core.review_drafts WHERE target_id=$1", tc.target)
+	}
+	f.count(1, "SELECT count(*) FROM core.review_teachers WHERE review_id=$1 AND teacher_id=$2", r.ID, teacher.ID)
+	f.count(0, "SELECT count(*) FROM core.review_teachers WHERE teacher_id=$1", old)
+	got := decode[catalog.CoursesPage](t, f.member.do("GET", "schools/east/courses?sort=reviews", "", 200)).Items[0]
+	if got.ID != course.ID || got.ReviewCount != 1 || got.Recommendation != "strongly_recommended" {
+		t.Fatal(got)
+	}
+	gotTeacher := decode[catalog.TeachersPage](t, f.member.do("GET", "schools/east/teachers?sort=reviews", "", 200)).Items[0]
+	if gotTeacher.ID != teacher.ID || gotTeacher.ReviewCount != 1 || gotTeacher.Recommendation != "strongly_recommended" {
+		t.Fatal(gotTeacher)
+	}
+	for _, d := range decode[[]reviews.ReviewDraft](t, f.member.do("GET", draftList, "", 200)) {
+		if len(d.Payload.TeacherIDs) != 1 || d.Payload.TeacherIDs[0] != teacher.ID {
+			t.Fatal(d)
+		}
+		f.member.do("POST", draftList+"/"+d.ID+"/publish", fmt.Sprintf(`{"expected_revision":%d}`, d.Revision), 200)
+	}
+}
+
+func TestReviewInputAndDecisionReceipt(t *testing.T) {
+	f := reviewClients(t)
+	r := f.post()
+	other := f.post()
+	path := "reviews/" + r.ShortCode
+	reply := decode[reviews.Review](t, f.member.do("POST", path+"/replies", `{"body":"nested"}`, 200))
+	f.member.do("POST", "reviews/"+other.ShortCode+"/replies", fmt.Sprintf(`{"body":"cross-root","parent_id":%q}`, reply.ID), 422)
+	f.member.do("PATCH", "reviews/"+reply.ShortCode, `{"title":"not allowed","expected_revision":1}`, 422)
+	f.member.do("PATCH", path, fmt.Sprintf(`{"disclosures":[%q],"expected_revision":1}`, strings.Repeat("x", 81)), 422)
+	f.member.do("GET", reviewList+"/summaries?target_kind=course&ids="+strings.ReplaceAll(r.ID, "-", ""), "", 422)
+	a := decode[decisionReceipt](t, f.root.do("POST", reviewAdmin+r.ID+"/moderate", `{"action":"hide","expected_revision":1}`, 200))
+	if a.TargetID != r.ID || a.TargetRevision != 2 || a.TargetState != "hidden" {
+		t.Fatal(a)
+	}
+	b := decode[decisionReceipt](t, f.root.do("POST", reviewAdmin+r.ID+"/moderate", fmt.Sprintf(`{"action":"restore","expected_revision":%d}`, a.TargetRevision), 200))
+	if b.TargetRevision != 3 || b.TargetState != "published" {
+		t.Fatal(b)
+	}
+}
