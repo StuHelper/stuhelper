@@ -16,16 +16,20 @@ export function markNoStore(ctx: QueryFunctionContext) {
     q.options.gcTime = 0
   }
 }
+export function purgeQueryCache(cache: QueryCache) {
+  // Removing a query alone leaves mounted observers holding their last result.
+  for (const q of cache.getAll()) q.setState({ data: undefined, dataUpdatedAt: 0 })
+  cache.clear()
+}
 export function createScopedQueryClient<T extends QueryClient = QueryClient>(
   factory?: (config: QueryClientConfig) => T,
   onAuthError?: (status: 401 | 403) => void,
 ) {
   function onError(error: unknown) {
     if (!error || typeof error !== 'object' || !('status' in error)) return
+    if ('handled' in error && error.handled) return
     if (error.status !== 401 && error.status !== 403) return
-    // Removing a query alone leaves mounted observers holding their last result.
-    for (const q of cache.getAll()) q.setState({ data: undefined, dataUpdatedAt: 0 })
-    cache.clear()
+    purgeQueryCache(cache)
     onAuthError?.(error.status)
   }
   const cache = new QueryCache({ onError })

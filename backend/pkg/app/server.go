@@ -63,17 +63,33 @@ func (b *Builder) Build(c Config, p *pgxpool.Pool) (*API, error) {
 	a.authRoutes()
 	a.systemRoutes(system.Service{DB: p, Enabled: b.capabilities()})
 	a.adminRoutes(admin.Service{Q: q})
+	seenCaps := map[string]bool{"auth": true, "policies": true, "audit": true}
 	for _, e := range b.extensions {
+		capName := e.Capability()
+		if capName == "" || seenCaps[capName] {
+			return nil, fmt.Errorf("duplicate or empty extension capability %q", capName)
+		}
+		seenCaps[capName] = true
 		if hook, ok := e.(GuardHook); ok {
-			a.guard = hook
+			a.guards = append(a.guards, hook)
 		}
 		if hook, ok := e.(AuthProvider); ok {
+			if a.provider != nil {
+				return nil, fmt.Errorf("duplicate AuthProvider from %q", capName)
+			}
 			a.provider = hook
 		}
 		if hook, ok := e.(ConsentHook); ok {
+			if a.hasConsent {
+				return nil, fmt.Errorf("duplicate ConsentHook from %q", capName)
+			}
 			a.consent = hook
+			a.hasConsent = true
 		}
 		if hook, ok := e.(VerificationHook); ok {
+			if a.verification != nil {
+				return nil, fmt.Errorf("duplicate VerificationHook from %q", capName)
+			}
 			a.verification = hook
 		}
 		e.Register(a)

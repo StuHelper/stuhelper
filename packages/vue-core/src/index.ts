@@ -19,6 +19,7 @@ import {
 import { direction, type Bundles } from '@stuhelper/i18n'
 import {
   createScopedQueryClient,
+  purgeQueryCache,
   HttpClient,
   HttpError,
   GuardChallengeCoordinator,
@@ -82,16 +83,18 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
   function clearSession(refresh: boolean) {
     principal.value = undefined
     http.clear()
-    client.clear()
+    purgeQueryCache(client.getQueryCache())
+    client.getMutationCache().clear()
     sessionEnabled.value = refresh
     sessionEpoch.value++
   }
+  function handleAuthError(status: 401 | 403) {
+    // A terminal session failure must not start another anonymous probe.
+    clearSession(status === 403 && !!principal.value)
+  }
   const client = createScopedQueryClient(
     (config) => new QueryClient(config),
-    (status) => {
-      // A terminal session failure must not start another anonymous probe.
-      clearSession(status === 403 && !!principal.value)
-    },
+    handleAuthError,
   )
   const csrf = () =>
     document.cookie
@@ -104,7 +107,14 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
     locale: locale.value,
   })
   const handler = extensions.find((e) => e.guardChallengeHandler)?.guardChallengeHandler
-  const http = new HttpClient(scope, location.origin, csrf, new GuardChallengeCoordinator(handler))
+  const http = new HttpClient(
+    scope,
+    location.origin,
+    csrf,
+    new GuardChallengeCoordinator(handler),
+    undefined,
+    handleAuthError,
+  )
   return {
     http,
     scope,
@@ -205,7 +215,9 @@ export function useSession() {
     },
   })
   const login = useScopedMutation<components['schemas']['CredentialsBody']>(async (h, body) => {
-    await h.api().POST('/api/v1/auth/login', { body })
+    const credentials = { username: body.username, password: body.password }
+    body.password = ''
+    await h.api().POST('/api/v1/auth/login', { body: credentials })
     clearSession(true)
   })
   const logout = useScopedMutation<void>(async (h) => {

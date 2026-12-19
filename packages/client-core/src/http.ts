@@ -12,6 +12,7 @@ export class HttpError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
+    readonly handled = false,
   ) {
     super(code)
   }
@@ -136,14 +137,18 @@ export class HttpClient {
           return new Response(entry.body, { headers: { 'Content-Type': 'application/json' } })
         if (!response.ok) {
           if (response.status === 429) this.rate.record(response.headers.get('Retry-After'))
+          let handled = false
           if (response.status === 401 || response.status === 403) {
             this.clear()
-            this.onAuthError?.(response.status)
+            if (this.onAuthError) {
+              handled = true
+              this.onAuthError(response.status)
+            }
           }
           const errorEpoch = this.epoch
           const problem = await response.json().catch(() => null)
           checkEpoch(errorEpoch)
-          throw new HttpError(response.status, problem?.code ?? 'internal')
+          throw new HttpError(response.status, problem?.code ?? 'internal', handled)
         }
         const tag = response.headers.get('ETag')
         if (read && tag && !sensitive) {

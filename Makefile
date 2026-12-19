@@ -1,4 +1,3 @@
-export TMPDIR := /tmp
 export GOWORK := off
 .PHONY: setup generate check test-go test-web test-e2e
 setup:
@@ -24,6 +23,7 @@ test-web:
 	pnpm run check:i18n
 	pnpm run typecheck
 	pnpm run lint
+	node --test eslint.config.test.mjs
 	pnpm run test
 	VITE_BASE=/admin/ pnpm --filter @stuhelper/admin build
 	grep -F 'src="/admin/assets/' apps/admin/dist/index.html

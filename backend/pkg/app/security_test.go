@@ -9,6 +9,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 )
 
 const localOrigin = "http://localhost:5173"
@@ -52,6 +55,99 @@ func echo(context.Context, *struct{}) (*output[string], error) { return &output[
 
 func (*checks) Register(a *API) {
 	Register(a, op("POST", "/api/check", "check"), RoutePolicy{Auth: Public, Cache: CacheNoStore, Guard: Protected, Consent: Required, RequireVerification: true}, echo)
+}
+
+type extraGuard struct{ name string }
+
+func (g extraGuard) Capability() string { return g.name }
+func (extraGuard) Register(*API)        {}
+func (extraGuard) Check(_ context.Context, in GuardInput) *Problem {
+	if in.Request.Header.Get("X-Second-Guard") == "block" {
+		return NewError(429, "rate_limited", "Second guard blocked")
+	}
+	return nil
+}
+
+type dupAuth struct{ name string }
+
+func (d dupAuth) Capability() string { return d.name }
+func (dupAuth) Register(*API)        {}
+func (dupAuth) Authenticate(*http.Request) (Principal, string, error) {
+	return Principal{}, "", nil
+}
+
+type onlyConsent struct{ name string }
+
+func (c onlyConsent) Capability() string                      { return c.name }
+func (onlyConsent) Register(*API)                             {}
+func (onlyConsent) CheckConsent(context.Context, Principal) error { return nil }
+
+type onlyVerify struct{ name string }
+
+func (v onlyVerify) Capability() string                    { return v.name }
+func (onlyVerify) Register(*API)                           {}
+func (onlyVerify) Verify(context.Context, Principal) error { return nil }
+
+func TestExtensionHookSafetyAndStreaming(t *testing.T) {
+	cfg := Config{Origins: localOrigin}
+	c1 := &checks{consent: true, verified: true}
+	c2 := &checks{consent: true, verified: true}
+	if _, err := New(c1, c2).Build(cfg, nil); err == nil {
+		t.Fatal("duplicate capability accepted")
+	}
+	if _, err := New(dupAuth{"auth1"}, dupAuth{"auth2"}).Build(cfg, nil); err == nil || !strings.Contains(err.Error(), "duplicate AuthProvider") {
+		t.Fatal("duplicate AuthProvider accepted")
+	}
+	if _, err := New(onlyConsent{"c1"}, onlyConsent{"c2"}).Build(cfg, nil); err == nil || !strings.Contains(err.Error(), "duplicate ConsentHook") {
+		t.Fatal("duplicate ConsentHook accepted")
+	}
+	if _, err := New(onlyVerify{"v1"}, onlyVerify{"v2"}).Build(cfg, nil); err == nil || !strings.Contains(err.Error(), "duplicate VerificationHook") {
+		t.Fatal("duplicate VerificationHook accepted")
+	}
+
+	// Multiple GuardHooks compose in registration order instead of overwriting earlier hooks.
+	chained, err := New(c1, extraGuard{"second-guard"}).Build(cfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r1 := httptest.NewRequest("POST", "/api/check", nil)
+	r1.Header.Set("Origin", localOrigin)
+	r1.Header.Set("X-Test", "challenge")
+	w1 := httptest.NewRecorder()
+	chained.ServeHTTP(w1, r1)
+	if w1.Code != 403 || w1.Header().Get("X-Guard-Challenge") != "opaque" {
+		t.Fatal("first guard overwritten:", w1.Code, w1.Body.String())
+	}
+	r2 := httptest.NewRequest("POST", "/api/check", nil)
+	r2.Header.Set("Origin", localOrigin)
+	r2.Header.Set("X-Second-Guard", "block")
+	w2 := httptest.NewRecorder()
+	chained.ServeHTTP(w2, r2)
+	if w2.Code != 429 {
+		t.Fatal("second guard did not execute:", w2.Code)
+	}
+
+	// CacheNoStore streams chunks directly and supports Flush() without buffering full body.
+	streamAPI := newAPI(cfg)
+	flushed := false
+	Register(streamAPI, op("GET", "/api/stream", "stream"), RoutePolicy{Auth: Public, Cache: CacheNoStore, Guard: None, Consent: Exempt}, func(_ context.Context, _ *struct{}) (*huma.StreamResponse, error) {
+		return &huma.StreamResponse{
+			Body: func(ctx huma.Context) {
+				_, hw := humachi.Unwrap(ctx)
+				_, _ = hw.Write([]byte("chunk-1\n"))
+				if f, ok := hw.(http.Flusher); ok {
+					f.Flush()
+					flushed = true
+				}
+				_, _ = hw.Write([]byte("chunk-2\n"))
+			},
+		}, nil
+	})
+	rec := httptest.NewRecorder()
+	streamAPI.ServeHTTP(rec, httptest.NewRequest("GET", "/api/stream", nil))
+	if !flushed || rec.Code != 200 || rec.Header().Get("Cache-Control") != "no-store" || rec.Body.String() != "chunk-1\nchunk-2\n" {
+		t.Fatal(flushed, rec.Code, rec.Header(), rec.Body.String())
+	}
 }
 
 func TestRequestChecks(t *testing.T) {

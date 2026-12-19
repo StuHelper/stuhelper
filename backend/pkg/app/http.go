@@ -27,9 +27,10 @@ type API struct {
 	cfg          Config
 	auth         auth.Service
 	store        *Store
-	guard        GuardHook
+	guards       []GuardHook
 	provider     AuthProvider
 	consent      ConsentHook
+	hasConsent   bool
 	verification VerificationHook
 }
 
@@ -41,7 +42,7 @@ type policyAdapter struct {
 }
 
 func newAPI(c Config) *API {
-	a := &API{cfg: c, guard: NoopGuard{}, consent: noConsent{}}
+	a := &API{cfg: c, consent: noConsent{}}
 	a.adapter = &policyAdapter{Adapter: humachi.NewAdapter(chi.NewRouter()), api: a, routes: map[*huma.Operation]RoutePolicy{}}
 	cfg := huma.DefaultConfig("StuHelper", "1.0.0")
 	cfg.DocsPath, cfg.OpenAPIPath, cfg.SchemasPath = "", "", ""
@@ -166,11 +167,14 @@ func (a *API) authorize(r *http.Request, p RoutePolicy) (session, *Problem) {
 		}
 	}
 	if p.Guard == Protected {
-		if problem := a.guard.Check(r.Context(), GuardInput{Request: r, Principal: s.Principal, Class: p.Guard}); problem != nil {
-			if (problem.Status != 403 && problem.Status != 429) || !slices.Contains(RegisteredErrorCodes(), problem.Code) {
-				return s, serverError(500, "guard", problem)
+		in := GuardInput{Request: r, Principal: s.Principal, Class: p.Guard}
+		for _, g := range a.guards {
+			if problem := g.Check(r.Context(), in); problem != nil {
+				if (problem.Status != 403 && problem.Status != 429) || !slices.Contains(RegisteredErrorCodes(), problem.Code) {
+					return s, serverError(500, "guard", problem)
+				}
+				return s, problem
 			}
-			return s, problem
 		}
 	}
 	if p.Consent == Required && (a.consent == nil || a.consent.CheckConsent(r.Context(), s.Principal) != nil) {
@@ -181,6 +185,38 @@ func (a *API) authorize(r *http.Request, p RoutePolicy) (session, *Problem) {
 	}
 	return s, nil
 }
+
+type noStoreWriter struct {
+	http.ResponseWriter
+	wroteHeader bool
+}
+
+func (w *noStoreWriter) sanitize() {
+	if !w.wroteHeader {
+		w.wroteHeader = true
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Del("ETag")
+	}
+}
+
+func (w *noStoreWriter) WriteHeader(code int) {
+	w.sanitize()
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *noStoreWriter) Write(p []byte) (int, error) {
+	w.sanitize()
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *noStoreWriter) Flush() {
+	w.sanitize()
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (w *noStoreWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 type response struct {
 	bytes.Buffer
@@ -212,14 +248,21 @@ func (a *API) dispatch(w http.ResponseWriter, r *http.Request, op *huma.Operatio
 		_ = json.NewEncoder(w).Encode(problem)
 		return
 	}
+	reqCtx := r.WithContext(context.WithValue(r.Context(), requestKey{}, s))
+	if !cacheable(r.Method) || p.Cache == CacheNoStore {
+		sw := &noStoreWriter{ResponseWriter: w}
+		next(humachi.NewContext(op, reqCtx, sw))
+		sw.sanitize()
+		return
+	}
 	b := &response{header: make(http.Header), status: 200}
-	next(humachi.NewContext(op, r.WithContext(context.WithValue(r.Context(), requestKey{}, s)), b))
+	next(humachi.NewContext(op, reqCtx, b))
 	for k, v := range b.header {
 		w.Header()[k] = v
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Del("ETag")
-	if cacheable(r.Method) && b.status == 200 && p.Cache != CacheNoStore {
+	if b.status == 200 {
 		hash := sha256.New()
 		if p.Cache == CachePrivateETag {
 			school := r.Header.Get("X-School-ID")

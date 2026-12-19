@@ -6,13 +6,13 @@
 
 - **单向依赖**：采用双仓 Open-Core 结构，只有外部扩展仓依赖本公开仓。本仓可独立完成启动、代码生成、构建、测试与发布，不包含任何私有扩展代码、特定高校数据或生产部署配置。
 - **公开核心范围**：包含 `platform` 基础底座，以及 `catalog`、`reviews`、`resources`、`community`、`profiles`、`moderation`、`favorites`、`notifications`、`search`、`groups`、`open-platform`、`storage`、`media` 等通用校园业务模块和全部存储驱动适配器（`local`、`s3`、`cos`、`bhpan` 等）。
-- **编译期扩展接入**：风控策略、实名学籍核验、计费账务、校务同步及生产运维能力由扩展侧按需实现。后端通过 `backend/pkg/app` 的 `Extension` 接口组装路由、数据库迁移、最小权限授权、业务策略与后台任务；Web、Admin、小程序及后续原生客户端共用同一套 OpenAPI 契约，通过 `@stuhelper/client-core` 的 `ClientExtension` 在构建期注册扩展路由、菜单与语言包。
+- **编译期扩展接入**：风控策略、实名学籍核验、计费账务、校务同步及生产运维能力由扩展侧按需实现。后端通过 `backend/pkg/app` 的 `Extension` 接口组装路由、数据库迁移、最小权限授权、业务策略与后台任务（单实例认证/合规钩子重复注册在启动期直接拒绝，风控 `GuardHook` 按注册顺序链式执行）；Web、Admin、小程序及后续原生客户端共用同一套 OpenAPI 契约，通过 `@stuhelper/client-core` 的 `ClientExtension` 在构建期注册扩展路由、菜单与语言包。
 
 ## 2. 技术栈选型
 
-- **Go 后端**：HTTP 层采用 `Huma v2 + Chi`，由 Go 结构体统一声明参数校验、OpenAPI 3.1 文档与 RFC 9457 错误响应；数据访问采用 `pgx/v5 + sqlc + Goose`；依赖注入与生命周期由 `Fx` 管理；异步事务任务统一交给 `River`，不再另建自定义 Outbox 表或轮询重试机制。
+- **Go 后端**：HTTP 层采用 `Huma v2 + Chi`，由 Go 结构体统一声明参数校验、OpenAPI 3.1 文档与 RFC 9457 错误响应（`CacheNoStore` 及写接口直通底层流式 `ResponseWriter`，支持大文件与流式传输）；数据访问采用 `pgx/v5 + sqlc + Goose`；依赖注入与生命周期由 `Fx` 管理；异步事务任务统一交给 `River`，不再另建自定义 Outbox 表或轮询重试机制。
 - **登录认证与外部身份**：
-  - 公开核心登录采用标准 BFF OIDC 流程（M1a 接入 `golang.org/x/oauth2` 与 `github.com/coreos/go-oidc/v3`，支持自动 Discovery、JWKS 自动轮换、PKCE `S256` 及 `HttpOnly; SameSite=Lax` 会话 Cookie），兼容 Casdoor、Keycloak、Authentik 等标准 OIDC 服务；同时保留仅在本地开发与隔离测试库显式启用的本地账号登录（M0 已实现）。
+  - 公开核心登录采用标准 BFF OIDC 流程（M1a 接入 `golang.org/x/oauth2` 与 `github.com/coreos/go-oidc/v3`，支持自动 Discovery、JWKS 自动轮换、PKCE `S256` 及 `HttpOnly; SameSite=Lax` 会话 Cookie），兼容 Casdoor、Keycloak、Authentik 等标准 OIDC 服务；同时保留仅在本地开发与隔离测试库显式启用的本地账号登录（M0 已实现，M1a 接入 OIDC 时补充独立本地登录开关，非开发环境默认关闭）。
   - 扩展侧如需调用特定身份服务商的管理 API，直接引入对应官方 SDK，不手写 HTTP 请求拼接或自研上游缓存层。
 - **搜索**：直接使用 PostgreSQL 18 原生索引与全文/模糊检索，不额外部署 Meilisearch、OpenSearch 等独立搜索集群。
 - **前端与跨端样式**：
@@ -23,10 +23,10 @@
 
 ## 3. 数据库隔离、主键与对外标识
 
-- **Schema 隔离与最小权限**：PostgreSQL 18 按 `core`、`identity`、`billing`、`guard`、`platform` 五个 Schema 划分信任域。角色授权统一通过原生 `ALTER DEFAULT PRIVILEGES` 与 `print-grants` 生成，并在测试中直接查验迁移后的系统目录，核对表、序列与函数的实际权限。
+- **Schema 隔离与最小权限**：PostgreSQL 18 按 `core`、`identity`、`billing`、`guard`、`platform` 五个 Schema 划分信任域。角色授权统一通过原生 `ALTER DEFAULT PRIVILEGES` 与 `print-grants` 生成，并通过 `Builder.VerifyCatalogGrants` 直接查验迁移后的系统目录，核对表、序列与函数的实际权限。
 - **内部主键**：M0 初始表暂用 `gen_random_uuid()`，M1a 起全库统一采用 PostgreSQL 18 原生 `uuidv7()`（按时间有序、B-Tree 索引友好，同时避免雪花 ID 的机器号分配、时钟回拨与前端大整数精度问题）。
 - **对外标识与内部外键分离**：
-  - **用户**：对外界面与个人主页仅展示 `@username`（如 `/@xuaryan`），内部外键统一关联不可变的 `identity.users.id`；外部登录身份通过 `identity.user_identities(issuer, subject) -> user_id` 绑定（遵循 OIDC `(issuer, sub)` 规范，支持本地账号、多种第三方登录与账号合并）。
+  - **用户**：对外界面与个人主页仅展示 `@username`（如 `/@example`），内部外键统一关联不可变的 `identity.users.id`；外部登录身份通过 `identity.user_identities(issuer, subject) -> user_id` 绑定（遵循 OIDC `(issuer, sub)` 规范，支持本地账号、多种第三方登录与账号合并）。
   - **学校与校区**：使用简短可读的 `slug`（如 `/example-u/north`）。
   - **公开可分享内容**（课程、帖子、评课）：使用等长 **10 位非零开头随机纯数字短码**（基于纯数字字符表配合唯一索引冲突重试生成），便于手动输入，也不暴露全站数据总量。
   - **业务单据**（订单、退款单、审核单）：使用 **两位大写业务前缀 + `YYMMDD` + 随机纯数字**（如 `OR261219847291`、`RV261219552817`）。
@@ -58,11 +58,11 @@
 
 | 里程碑 | 核心范围 | 验收标准 |
 | --- | --- | --- |
-| **M0**（已完成） | 双仓单向扩展骨架、Huma + 5 Schema + River、统一 TS 客户端、分层多语言与 CI | 真实 PG18 + Go + Web/Admin 构建校验与全栈 E2E 跑通 |
-| **M1a** | `packages/design-tokens`、Web Liquid Glass、Admin 多标签/暗色壳、标准 OIDC、多层级 RBAC、用户协议与个人资料 | 真实登录、协议签署、细粒度授权、资料修改与会话缓存清理全栈 E2E |
+| **M0**（已完成） | 双仓单向扩展骨架、Huma + 5 Schema + River、统一 TS 客户端、分层多语言与并行 CI | 真实 PG18 + Go + Web/Admin 构建校验与全栈 E2E 跑通 |
+| **M1a** | `packages/design-tokens`、Web Liquid Glass、Admin 多标签/暗色壳、标准 OIDC（及独立本地密码登录开关）、多层级 RBAC、用户协议与个人资料 | 真实登录、协议签署、细粒度授权、资料修改与会话缓存清理全栈 E2E |
 | **M1b** | `catalog` 多校多校区目录、PG18 原生全文/模糊检索、10 位纯数字短码 | 目录浏览筛选、搜索及主体绑定 `ETag` / `304` 协商缓存全栈 E2E |
 | **M2** | `reviews` 评课、插件注册式 `moderation` 审核台（支持快捷键操作） | 发评课、草稿、投票、回复与审核联动、撤权即时生效全栈 E2E |
-| **M3** | `storage`（含全部公开存储驱动）、`media`、`resources`、`community`、`favorites`、`notifications`、`groups`、`open-platform` | 文件上传预览、社区互动与 River 异步通知全栈 E2E |
+| **M3** | `storage`（含全部公开存储驱动）、`media`、`resources`、`community`、`favorites`、`notifications`、`groups`、`open-platform` | 文件流式上传预览、社区互动与 River 异步通知全栈 E2E |
 | **M4**（扩展侧） | 风控防刷、水印、实名核验、强关系账务、社交绑定、存储贡献、隐私排查、校务同步与生产监控部署 | 生产装配全栈冒烟测试及监控告警、统计面板联调 |
 | **M5** | 小程序公开核心（8 语种 + RTL）、扩展分包与原生客户端接入基线 | 开发者工具与真机连接真实后端完成全流程验证 |
 | **M6** | 一次性离线迁移工具与全量数据对账 | 基于脱敏副本反复演练核对无误后，在预定维护窗口完成正式切流 |

@@ -1,11 +1,73 @@
 name: CI
-on: [push, pull_request]
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+    branches: [develop, main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
+
 jobs:
-  check:
+  verify:
+    name: Lint, Typecheck & Unit
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 10
+    env:
+      GOWORK: "off"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Cache actionlint
+        id: actionlint-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/stuhelper-tools/actionlint
+          key: actionlint-${{ runner.os }}-v1.7.12
+      - name: Install actionlint
+        if: steps.actionlint-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.cache/stuhelper-tools/actionlint
+          curl -fsSL https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz | tar -xz -C ~/.cache/stuhelper-tools/actionlint actionlint
+      - name: Lint workflow
+        run: ~/.cache/stuhelper-tools/actionlint/actionlint .github/workflows/ci.yml
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Check i18n and untranslated source text
+        run: pnpm run check:i18n
+      - name: TypeScript and Vue typecheck
+        run: pnpm run typecheck
+      - name: ESLint and bypass negative tests
+        run: |
+          pnpm run lint
+          node --test eslint.config.test.mjs
+      - name: Frontend unit tests
+        run: pnpm run test
+      - name: Verify Admin /admin/ subpath build
+        run: |
+          VITE_BASE=/admin/ pnpm --filter @stuhelper/admin build
+          grep -F 'src="/admin/assets/' apps/admin/dist/index.html
+          grep -F 'href="/admin/assets/' apps/admin/dist/index.html
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.16.0
+
+  fullstack:
+    name: PG18 Race, Codegen & E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:18-alpine
@@ -17,29 +79,51 @@ jobs:
           --health-interval 3s --health-timeout 5s --health-retries 20
     env:
       GOWORK: "off"
-      TMPDIR: /tmp
       TEST_DATABASE_URL: postgres://postgres:ci@127.0.0.1:5432/postgres?sslmode=disable
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - run: npm install -g pnpm@12.6.0
-      - run: pnpm install --frozen-lockfile
-      - name: Install generation and workflow checks
-        run: |
-          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
-          curl -fsSL https://github.com/sqlc-dev/sqlc/releases/download/v1.31.1/sqlc_1.31.1_linux_amd64.tar.gz | tar -xz -C "$(go env GOPATH)/bin" sqlc
-      - run: actionlint .github/workflows/ci.yml
-      - run: make generate && git diff --exit-code && test -z "$(git ls-files --others --exclude-standard)"
-      - name: Go race tests and PostgreSQL catalog grants
-        run: go test -race -count=1 ./...
-      - uses: golangci/golangci-lint-action@v9
+          cache: pnpm
+      - uses: actions/setup-go@v6
         with:
-          version: v2.16.0
-      - run: make test-web
-      - run: pnpm exec playwright install --with-deps --only-shell chromium
-      - run: make test-e2e
+          go-version-file: go.mod
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Cache sqlc
+        id: sqlc-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/stuhelper-tools/sqlc
+          key: sqlc-${{ runner.os }}-v1.31.1
+      - name: Install sqlc
+        if: steps.sqlc-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.cache/stuhelper-tools/sqlc
+          curl -fsSL https://github.com/sqlc-dev/sqlc/releases/download/v1.31.1/sqlc_1.31.1_linux_amd64.tar.gz | tar -xz -C ~/.cache/stuhelper-tools/sqlc sqlc
+      - name: Cache Playwright Chromium shell
+        id: playwright-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-shell-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Install Playwright Chromium shell
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install --only-shell chromium
+      - name: Build server and verify generated sqlc, OpenAPI, and i18n keys
+        run: |
+          ~/.cache/stuhelper-tools/sqlc/sqlc generate
+          go build -o bin/server ./backend/cmd/server
+          bin/server export-openapi > bin/openapi.json
+          node scripts/generate-client.mjs
+          bin/server export-i18n-keys > packages/i18n/dynamic-i18n-keys.gen.json
+          git diff --exit-code
+          test -z "$(git ls-files --others --exclude-standard)"
+      - name: Go race tests and PostgreSQL 18 catalog grants
+        run: go test -race -count=1 ./...
+      - name: Full-stack E2E (PostgreSQL 18 + Go + Vite + Chromium)
+        run: |
+          VITE_E2E=1 pnpm run build
+          go run ./e2e

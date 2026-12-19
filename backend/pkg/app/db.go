@@ -99,14 +99,23 @@ type GrantSpec = db.GrantSpec
 
 func PrintGrants(c Config) string { return New().PrintGrants(c) }
 
-func (b *Builder) PrintGrants(c Config) string {
+func (b *Builder) extraGrants() []GrantSpec {
 	var extra []GrantSpec
 	for _, e := range b.extensions {
 		if provider, ok := e.(GrantProvider); ok {
 			extra = append(extra, provider.Grants()...)
 		}
 	}
-	return db.PrintGrants(c.RuntimeRole, extra...)
+	return extra
+}
+
+func (b *Builder) PrintGrants(c Config) string {
+	return db.PrintGrants(c.RuntimeRole, b.extraGrants()...)
+}
+
+// VerifyCatalogGrants verifies that every relation, sequence, and function across all 5 schemas is explicitly classified and matches runtime grants.
+func (b *Builder) VerifyCatalogGrants(ctx context.Context, runtime *pgxpool.Pool, role string) error {
+	return db.VerifyCatalog(ctx, runtime, role, b.extraGrants()...)
 }
 
 func Migrate(ctx context.Context, c Config) error { return New().Migrate(ctx, c) }

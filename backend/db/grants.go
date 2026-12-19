@@ -1,12 +1,16 @@
 package db
 
 import (
+	"context"
 	"embed"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 //go:embed migrations/*.sql
@@ -58,4 +62,95 @@ func PrintGrants(role string, extra ...GrantSpec) string {
 		fmt.Fprintf(&b, "GRANT %s ON %s %s TO %s;\n", g.Rights, g.Kind, g.Object, who)
 	}
 	return b.String()
+}
+
+func hasGrantRight(rights, want string) bool {
+	for _, token := range strings.Split(rights, ",") {
+		if strings.TrimSpace(token) == want {
+			return true
+		}
+	}
+	return false
+}
+
+// VerifyCatalog audits every migrated relation, sequence, and function in Schemas against Grants + extra.
+func VerifyCatalog(ctx context.Context, runtime *pgxpool.Pool, role string, extra ...GrantSpec) error {
+	var ok bool
+	err := runtime.QueryRow(ctx, `SELECT NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole
+ AND rolname=$1 AND (SELECT count(*) FROM pg_namespace WHERE nspname=ANY($2))=5
+ FROM pg_roles WHERE rolname=current_user`, role, Schemas).Scan(&ok)
+	if err != nil || !ok {
+		return fmt.Errorf("unexpected runtime role %q: %w", role, err)
+	}
+	var publicCount int
+	err = runtime.QueryRow(ctx, `WITH objects AS (
+ SELECT coalesce(relacl,acldefault(CASE WHEN relkind='S' THEN 's' ELSE 'r' END::"char",relowner)) acl
+ FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+ WHERE nspname=ANY($1) AND relkind IN ('r','p','v','m','f','S')
+ UNION ALL SELECT coalesce(proacl,acldefault('f',proowner))
+ FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE nspname=ANY($1))
+ SELECT count(*) FROM objects,LATERAL aclexplode(acl) x WHERE grantee=0`, Schemas).Scan(&publicCount)
+	if err != nil || publicCount != 0 {
+		return fmt.Errorf("PUBLIC privileges remaining=%d: %w", publicCount, err)
+	}
+
+	rows, err := runtime.Query(ctx, `
+ SELECT DISTINCT n.nspname||'.'||coalesce(parent.relname,c.relname),coalesce(parent.oid,c.oid),c.relkind::text
+ FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+ LEFT JOIN pg_index i ON i.indexrelid=c.oid LEFT JOIN pg_class parent ON parent.oid=i.indrelid
+ WHERE n.nspname=ANY($1) AND c.relkind IN ('r','p','v','m','f','i','I','S')
+ UNION ALL
+ SELECT n.nspname||'.'||p.proname||'('||replace(oidvectortypes(p.proargtypes),', ',',')||')',p.oid,'function'
+ FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname=ANY($1)`, Schemas)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	expected := map[string]GrantSpec{}
+	for _, g := range slices.Concat(Grants, extra) {
+		expected[g.Object] = g
+	}
+	seen := map[string]bool{}
+	for rows.Next() {
+		var name, kind string
+		var oid uint32
+		if err = rows.Scan(&name, &oid, &kind); err != nil {
+			return err
+		}
+		g, known := expected[name]
+		if !known {
+			return fmt.Errorf("unclassified database object %s (%s)", name, kind)
+		}
+		seen[name] = true
+		fn, rights := "has_table_privilege", "SELECT INSERT UPDATE DELETE TRUNCATE REFERENCES TRIGGER MAINTAIN"
+		switch kind {
+		case "S":
+			fn, rights = "has_sequence_privilege", "USAGE SELECT UPDATE"
+		case "function":
+			fn, rights = "has_function_privilege", "EXECUTE"
+		}
+		for _, right := range strings.Fields(rights) {
+			want := hasGrantRight(g.Rights, right)
+			if err = runtime.QueryRow(ctx, "SELECT "+fn+"($1::oid,$2)", oid, right).Scan(&ok); err != nil || ok != want {
+				return fmt.Errorf("privilege mismatch on %s %s: got=%t want=%t err=%w", name, right, ok, want, err)
+			}
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	for name := range expected {
+		if !seen[name] {
+			return fmt.Errorf("missing expected database object %s", name)
+		}
+	}
+	for _, q := range []string{"UPDATE platform.audit_logs SET reason='changed'", "DELETE FROM platform.audit_logs", "TRUNCATE platform.audit_logs"} {
+		_, err = runtime.Exec(ctx, q)
+		var pg *pgconn.PgError
+		if !errors.As(err, &pg) || pg.Code != "42501" {
+			return fmt.Errorf("expected 42501 on %q, got %v", q, err)
+		}
+	}
+	return nil
 }

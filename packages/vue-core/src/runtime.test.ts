@@ -9,6 +9,7 @@ import {
   errorKey,
   useSession,
   useRuntime,
+  useScopedQuery,
   useScopedMutation,
 } from './index'
 
@@ -28,8 +29,12 @@ describe('shared authentication', () => {
           ? Response.json({ ...user, role }, { headers: { 'Cache-Control': 'no-store' } })
           : Response.json({ code: 'unauthorized' }, { status: 401 })
       }
-      if (path.endsWith('/login')) role = 'admin'
-      else if (path.endsWith('/logout')) role = ''
+      if (path.endsWith('/login')) {
+        const body = (await r.json()) as { password: string }
+        if (body.password !== 'demo')
+          return Response.json({ code: 'unauthorized' }, { status: 401 })
+        role = 'admin'
+      } else if (path.endsWith('/logout')) role = ''
       else
         return Response.json(
           { code: role ? 'forbidden' : 'unauthorized' },
@@ -60,9 +65,18 @@ describe('shared authentication', () => {
       app.mount(host)
       await vi.waitFor(() => expect(sessions.every((s) => !s.loading.value)).toBe(true))
       expect(checks).toBe(1)
+
+      // Failed login keeps domain error intact while scrubbing password from Mutation observer state.
+      await expect(
+        sessions[0].login.mutateAsync({ username: 'demo', password: 'wrong-secret' }),
+      ).rejects.toMatchObject({ status: 401 })
+      expect(sessions[0].login.variables.value?.password).toBe('')
+      expect(sessions[0].login.error.value).toMatchObject({ status: 401 })
+
       const login = async () =>
         sessions[0].login.mutateAsync({ username: 'demo', password: 'demo' })
       await login()
+      expect(sessions[0].login.variables.value?.password).toBe('')
       await vi.waitFor(() => expect(host.textContent).toBe('adminadmin'))
       expect(checks).toBe(2)
       runtime.client.setQueryData(['policies'], 'restricted')
@@ -82,6 +96,76 @@ describe('shared authentication', () => {
       expect(checks).toBe(4)
     } finally {
       app.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('purges L1 cache immediately on 403 response headers even if page unmounts before body completes', async () => {
+    let runtime!: ReturnType<typeof useRuntime>
+    let headersArrived!: () => void
+    const onHeaders = new Promise<void>((resolve) => {
+      headersArrived = resolve
+    })
+    vi.stubGlobal('fetch', async (r: Request) => {
+      const path = new URL(r.url).pathname
+      if (path.endsWith('/session')) {
+        return Response.json(
+          { id: '1', name: 'Admin', role: 'admin' },
+          { headers: { 'Cache-Control': 'no-store' } },
+        )
+      }
+      headersArrived()
+      const stalled = new ReadableStream<Uint8Array>({
+        start() {
+          // Never closes before component unmount / abort.
+        },
+      })
+      return new Response(stalled, {
+        status: 403,
+        headers: { 'Content-Type': 'application/problem+json' },
+      })
+    })
+    const Page = defineComponent({
+      setup() {
+        useSession()
+        runtime = useRuntime()
+        useScopedQuery('audit', async (api) => (await api().GET('/api/v1/admin/audit-logs')).data!)
+        return () => h('div')
+      },
+    })
+    const host = document.createElement('div')
+    const app = createShell(
+      Page,
+      [{ path: '/', component: Page, meta: { title: 'common.home' } }],
+      { 'zh-CN': {} },
+      {},
+    )
+    try {
+      app.mount(host)
+      await onHeaders
+      runtime.client.setQueryData(['sensitive'], 'cached-secret')
+      // Trigger another 403 whose body never finishes, then unmount immediately upon headers.
+      let secondHeaders!: () => void
+      const waitSecond = new Promise<void>((resolve) => {
+        secondHeaders = resolve
+      })
+      vi.stubGlobal('fetch', async (r: Request) => {
+        if (new URL(r.url).pathname.endsWith('/session')) {
+          return Response.json({ id: '1', name: 'Member', role: 'member' })
+        }
+        queueMicrotask(secondHeaders)
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start() {},
+          }),
+          { status: 403 },
+        )
+      })
+      void runtime.http.api().GET('/api/v1/admin/policies').catch(() => {})
+      await waitSecond
+      app.unmount()
+      expect(runtime.client.getQueryData(['sensitive'])).toBeUndefined()
+    } finally {
       vi.unstubAllGlobals()
     }
   })
