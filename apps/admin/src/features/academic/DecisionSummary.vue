@@ -1,0 +1,130 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { Alert, Button, Descriptions, DescriptionsItem, Tag } from 'ant-design-vue'
+import { useFormat } from '@stuhelper/vue-core'
+import { stateColor } from '../../shared/ui/state-color'
+import type { AdminEntry, Schema } from './api'
+import { diffText } from './textDiff'
+
+const props = defineProps<{ entry: AdminEntry; task?: Schema['TaskDetail'] }>()
+const showDiff = defineModel<boolean>('showDiff', { required: true })
+const { t } = useI18n()
+const format = useFormat()
+const dimensions = ['recommendation', 'quality', 'difficulty', 'workload', 'grading'] as const
+const append = computed(() => props.task?.content_kind === 'review_append')
+const proposed = computed(() =>
+  append.value ? props.task?.preview.body : props.task?.preview.proposed_body,
+)
+const proposedSegments = computed(() => {
+  const body = props.entry.body
+  if (!proposed.value) return []
+  return diffText(body, append.value ? body + '\n' + proposed.value : proposed.value)
+})
+</script>
+
+<template>
+  <Descriptions :column="{ xs: 1, sm: 2 }" size="small" bordered>
+    <DescriptionsItem :label="t('page.moderation.contentKind')">
+      {{ t(`page.moderation.kind.${entry.kind}`) }}
+    </DescriptionsItem>
+    <DescriptionsItem :label="t('page.moderation.target')">
+      <span class="break-words">{{ entry.target_name }}</span>
+    </DescriptionsItem>
+    <DescriptionsItem v-if="entry.term_name" :label="t('page.moderation.term')">
+      {{ entry.term_name }}
+    </DescriptionsItem>
+    <DescriptionsItem :label="t('page.common.status')">
+      <Tag :color="stateColor(entry.state)">{{ t(`page.moderation.state.${entry.state}`) }}</Tag>
+      <Tag v-if="entry.featured" color="green">
+        {{ t('page.moderation.featured') }}
+      </Tag>
+    </DescriptionsItem>
+    <DescriptionsItem :label="t('page.moderation.author')">
+      {{ !entry.signed ? t('page.moderation.anonymous') : t('page.moderation.signed') }}
+      <bdi v-if="entry.signed && entry.author"> · @{{ entry.author.username }}</bdi>
+    </DescriptionsItem>
+    <DescriptionsItem :label="t('page.common.revision')">
+      {{ format.number(entry.revision) }}
+    </DescriptionsItem>
+    <DescriptionsItem :label="t('page.moderation.publishedAt')">
+      {{ entry.published_at ? format.dateTime(entry.published_at) : t('page.common.notProvided') }}
+    </DescriptionsItem>
+    <DescriptionsItem v-if="entry.kind === 'course'" :label="t('page.moderation.teacher')">
+      {{ entry.teacher_names.join(', ') || t('page.moderation.noTeacher') }}
+    </DescriptionsItem>
+  </Descriptions>
+
+  <section class="rounded border p-4">
+    <h3 v-if="entry.title" class="mb-2 text-base font-semibold">
+      {{ entry.title }}
+    </h3>
+    <p class="whitespace-pre-wrap break-words">{{ entry.body }}</p>
+    <div v-if="entry.ratings" class="mt-3 flex flex-wrap gap-2">
+      <Tag v-for="name in dimensions" :key="name">
+        {{ t(`page.moderation.ratings.${name}.label`) }} ·
+        {{
+          entry.ratings[name]
+            ? t(`page.moderation.ratings.${name}.level${entry.ratings[name]}`)
+            : t('page.moderation.unrated')
+        }}
+      </Tag>
+    </div>
+  </section>
+
+  <section v-if="proposed" class="rounded border p-4">
+    <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+      <h4 class="text-sm font-semibold">
+        {{ t(append ? 'page.moderation.appendForReview' : 'page.moderation.proposedEdit') }}
+      </h4>
+      <Button size="small" html-type="button" @click="showDiff = !showDiff">
+        {{ t(showDiff ? 'page.moderation.showPlain' : 'page.moderation.showDiff') }}
+      </Button>
+    </div>
+    <p v-if="showDiff" class="whitespace-pre-wrap break-words text-sm">
+      <template v-for="(segment, index) in proposedSegments" :key="index">
+        <del
+          v-if="segment.kind === 'removed'"
+          class="bg-red-500/15 text-red-700 line-through dark:text-red-300"
+          >{{ segment.text }}</del
+        >
+        <ins
+          v-else-if="segment.kind === 'added'"
+          class="bg-emerald-500/15 text-emerald-700 underline dark:text-emerald-300"
+          >{{ segment.text }}</ins
+        >
+        <span v-else>{{ segment.text }}</span>
+      </template>
+    </p>
+    <p v-else class="whitespace-pre-wrap break-words text-sm">
+      {{ proposed }}
+    </p>
+  </section>
+
+  <Alert v-if="task" type="info" :message="t(`page.moderation.taskKind.${task.content_kind}`)">
+    <template #description>
+      <p v-if="task.reason" class="whitespace-pre-wrap break-words">
+        {{ task.reason }}
+      </p>
+      <p>
+        {{ t('page.moderation.category') }}:
+        {{
+          task.category
+            ? t(`page.moderation.categories.${task.category}`)
+            : t('page.moderation.uncategorized')
+        }}
+      </p>
+      <code>{{ task.ticket_no }}</code>
+      <p>
+        {{ t('page.common.status') }}:
+        {{ t(`page.moderation.taskState.${task.state}`) }}
+      </p>
+      <p v-if="task.decision_action">
+        {{ t(`page.moderation.actions.${task.decision_action}`) }}
+        <template v-if="task.decision_reason && task.decision_reason !== task.decision_action">
+          · {{ t('page.moderation.decisionNote', { reason: task.decision_reason }) }}
+        </template>
+      </p>
+    </template>
+  </Alert>
+</template>

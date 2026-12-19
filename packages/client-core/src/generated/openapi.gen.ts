@@ -154,6 +154,17 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/reviews/{id}/decisions": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listReviewDecisions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/reviews/{id}/moderate": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get?: never;
@@ -822,6 +833,7 @@ export interface components {
         CreateTerm: { code: string; ends_on: string; name: string; reason?: string; starts_on: string; status: "active" | "inactive"; };
         CredentialsBody: { password: string; username: string; };
         DecideInputBody: { action: "approve" | "reject" | "hide" | "remove" | "restore" | "feature" | "unfeature"; category?: string; expected_revision: number; reason?: string; };
+        DecisionPage: { items: components["schemas"]["ReviewDecision"][]; next_id?: string; };
         DecisionReceipt: { id: string; revision: number; state: string; target_id: string; target_revision: number; target_state: string; };
         Department: { code: string; created_at: string; id: string; name: string; revision: number; status: string; updated_at: string; };
         Dimensions5Int64: { difficulty: number[]; grading: number[]; quality: number[]; recommendation: number[]; workload: number[]; };
@@ -835,7 +847,12 @@ export interface components {
         Grant: { campus: string; group_id: string; module: string; permission: string; school: string; };
         IdentitySummaryRow: { display_name: string; id: string; issuers: string[] | null; status: string; username: string; };
         MergeInputBody: { reason?: string; source_revision: number; target_id: string; target_revision: number; };
-        ModerationSummaryRow: { decided: number; failed: number; waiting: number; };
+        ModerationSummary: {
+            by_category: { [key: string]: number; };
+            decided: number;
+            failed: number;
+            waiting: number;
+        };
         MyReviewVotesRow: { review_id: string; short_code: string; vote: number; };
         NamedRef: { id: string; name: string; };
         NewDraft: { kind: "course" | "mentor" | "reply"; parent_id?: string; payload: components["schemas"]["DraftPayload"]; root_id?: string; school: string; target_id: string; target_kind: "course" | "teacher"; };
@@ -865,6 +882,7 @@ export interface components {
         Review: { appends: components["schemas"]["ReviewAppend"][]; assessment_method: string; author?: components["schemas"]["PublicAuthor"]; body: string; campus: string; campus_id?: string; created_at: string; disclosures: string[]; downvotes: number; edit_until?: string; featured: boolean; grade?: components["schemas"]["Grade"]; id: string; kind: "course" | "mentor" | "reply"; mine: boolean; moderation_reason_code: string; my_vote: number; parent_id?: string; published_at?: string; ratings?: components["schemas"]["Ratings"]; reply_count: number; revision: number; root_id?: string; root_short_code?: string; school: string; school_id: string; short_code: string; signed: boolean; state: "published" | "pending" | "flagged" | "hidden" | "removed" | "withdrawn"; target_id: string; target_kind: "course" | "teacher"; target_name: string; target_short_code: string; teacher_ids: string[]; teacher_names: string[]; term_id?: string; term_name: string; title: string; updated_at: string; upvotes: number; };
         ReviewAction: { action: "append" | "withdraw" | "request_edit" | "request_delete" | "appeal" | "report"; body?: string; category?: string; expected_revision?: number; reason?: string; };
         ReviewAppend: { body: string; created_at: string; id: string; state: "pending" | "published" | "removed"; };
+        ReviewDecision: { action: string; category: string; content_kind: string; created_at: string; id: string; reason: string; target_revision: number; ticket_no: string; };
         ReviewDetail: { appends: components["schemas"]["ReviewAppend"][]; assessment_method: string; author?: components["schemas"]["PublicAuthor"]; body: string; campus: string; campus_id?: string; created_at: string; disclosures: string[]; downvotes: number; edit_until?: string; featured: boolean; grade?: components["schemas"]["Grade"]; id: string; kind: "course" | "mentor" | "reply"; mine: boolean; moderation_reason_code: string; my_vote: number; parent_id?: string; published_at?: string; ratings?: components["schemas"]["Ratings"]; replies: components["schemas"]["Review"][]; reply_count: number; revision: number; root_id?: string; root_short_code?: string; school: string; school_id: string; short_code: string; signed: boolean; state: "published" | "pending" | "flagged" | "hidden" | "removed" | "withdrawn"; target_id: string; target_kind: "course" | "teacher"; target_name: string; target_short_code: string; teacher_ids: string[]; teacher_names: string[]; term_id?: string; term_name: string; title: string; updated_at: string; upvotes: number; };
         ReviewDraft: { created_at: string; expires_at: string; id: string; kind: "course" | "mentor" | "reply"; parent_id?: string; payload: components["schemas"]["DraftPayload"]; revision: number; root_id?: string; school: string; target_id: string; target_kind: "course" | "teacher"; updated_at: string; withdrawn: boolean; };
         ReviewPage: { items: components["schemas"]["Review"][]; next_cursor: string; };
@@ -1019,7 +1037,7 @@ export interface operations {
         responses: {
             200: {
                 headers: { [name: string]: unknown; };
-                content: { "application/json": components["schemas"]["ModerationSummaryRow"]; };
+                content: { "application/json": components["schemas"]["ModerationSummary"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };
@@ -1029,7 +1047,7 @@ export interface operations {
     };
     listModerationTasks: {
         parameters: {
-            query?: { school?: string; campus?: string; state?: "waiting" | "decided" | "failed"; content_kind?: string; after_id?: string; limit?: number; };
+            query?: { school?: string; campus?: string; state?: "waiting" | "decided" | "failed"; content_kind?: string; category?: string; q?: string; after_id?: string; limit?: number; };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1149,7 +1167,7 @@ export interface operations {
     };
     listAdminReviews: {
         parameters: {
-            query?: { school?: string; campus?: string; kind?: "course" | "mentor" | "reply"; sort?: "recent" | "votes" | "replies" | "rating"; limit?: number; cursor?: string; state?: "published" | "pending" | "flagged" | "hidden" | "removed" | "withdrawn"; };
+            query?: { school?: string; campus?: string; kind?: "course" | "mentor" | "reply"; sort?: "recent" | "votes" | "replies" | "rating"; limit?: number; cursor?: string; q?: string; state?: "published" | "pending" | "flagged" | "hidden" | "removed" | "withdrawn"; };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1199,6 +1217,25 @@ export interface operations {
             200: {
                 headers: { [name: string]: unknown; };
                 content: { "application/json": components["schemas"]["RevealReviewAuthorRow"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listReviewDecisions: {
+        parameters: {
+            query?: { before_id?: string; limit?: number; };
+            header?: never;
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["DecisionPage"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };

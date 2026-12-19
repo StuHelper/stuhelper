@@ -7,6 +7,8 @@ package sqlc
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const completeTask = `-- name: CompleteTask :execrows
@@ -45,12 +47,13 @@ func (q *Queries) CompleteTask(ctx context.Context, arg CompleteTaskParams) (int
 	return result.RowsAffected(), nil
 }
 
-const moderationSummary = `-- name: ModerationSummary :one
-SELECT count(*) FILTER(WHERE t.state='waiting') AS waiting,count(*) FILTER(WHERE t.state='decided') AS decided,
+const moderationSummary = `-- name: ModerationSummary :many
+SELECT t.category,count(*) FILTER(WHERE t.state='waiting') AS waiting,count(*) FILTER(WHERE t.state='decided') AS decided,
  count(*) FILTER(WHERE t.state='failed') AS failed
 FROM platform.moderation_tasks t JOIN core.schools s ON s.id=t.school_id LEFT JOIN core.campuses c ON c.id=t.campus_id
 WHERE t.module=$1 AND ($2::text='' OR s.slug=$2)
  AND ($3::text='' OR c.slug=$3)
+GROUP BY t.category
 `
 
 type ModerationSummaryParams struct {
@@ -60,16 +63,35 @@ type ModerationSummaryParams struct {
 }
 
 type ModerationSummaryRow struct {
-	Waiting int64 `json:"waiting"`
-	Decided int64 `json:"decided"`
-	Failed  int64 `json:"failed"`
+	Category string `json:"category"`
+	Waiting  int64  `json:"waiting"`
+	Decided  int64  `json:"decided"`
+	Failed   int64  `json:"failed"`
 }
 
-func (q *Queries) ModerationSummary(ctx context.Context, arg ModerationSummaryParams) (ModerationSummaryRow, error) {
-	row := q.db.QueryRow(ctx, moderationSummary, arg.Module, arg.School, arg.Campus)
-	var i ModerationSummaryRow
-	err := row.Scan(&i.Waiting, &i.Decided, &i.Failed)
-	return i, err
+func (q *Queries) ModerationSummary(ctx context.Context, arg ModerationSummaryParams) ([]ModerationSummaryRow, error) {
+	rows, err := q.db.Query(ctx, moderationSummary, arg.Module, arg.School, arg.Campus)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ModerationSummaryRow
+	for rows.Next() {
+		var i ModerationSummaryRow
+		if err := rows.Scan(
+			&i.Category,
+			&i.Waiting,
+			&i.Decided,
+			&i.Failed,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const moderationTask = `-- name: ModerationTask :one
@@ -97,8 +119,13 @@ WHERE t.module=$1 AND ($2::text='' OR s.slug=$2)
  AND ($3::text='' OR c.slug=$3)
  AND ($4::text='' OR t.state=$4)
  AND ($5::text='' OR t.content_kind=$5)
- AND ($6::text='' OR t.id>nullif($6,'')::uuid)
-ORDER BY t.id LIMIT $7
+ AND ($6::text='' OR t.category=$6)
+ AND ($7::text='' OR strpos(lower(t.ticket_no || ' ' || t.reason),lower($7))>0
+      OR EXISTS (SELECT FROM core.reviews r WHERE r.id=t.target_id AND r.school_id=t.school_id
+       AND r.campus_id IS NOT DISTINCT FROM t.campus_id
+       AND strpos(lower(r.short_code || ' ' || r.title || ' ' || r.body),lower($7))>0))
+ AND ($8::text='' OR t.id>nullif($8,'')::uuid)
+ORDER BY t.id LIMIT $9
 `
 
 type ModerationTasksParams struct {
@@ -107,6 +134,8 @@ type ModerationTasksParams struct {
 	Campus   string `json:"campus"`
 	State    string `json:"state"`
 	Kind     string `json:"kind"`
+	Category string `json:"category"`
+	Keyword  string `json:"keyword"`
 	AfterID  string `json:"after_id"`
 	PageSize int32  `json:"page_size"`
 }
@@ -118,6 +147,8 @@ func (q *Queries) ModerationTasks(ctx context.Context, arg ModerationTasksParams
 		arg.Campus,
 		arg.State,
 		arg.Kind,
+		arg.Category,
+		arg.Keyword,
 		arg.AfterID,
 		arg.PageSize,
 	)
@@ -195,4 +226,70 @@ type RetireReviewTasksParams struct {
 func (q *Queries) RetireReviewTasks(ctx context.Context, arg RetireReviewTasksParams) error {
 	_, err := q.db.Exec(ctx, retireReviewTasks, arg.Target, arg.KeepID)
 	return err
+}
+
+const reviewDecisions = `-- name: ReviewDecisions :many
+SELECT d.id::text AS id, t.ticket_no, d.content_kind, d.target_revision, d.action,
+ d.category, d.reason, d.created_at
+FROM platform.moderation_tasks t JOIN platform.moderation_decisions d ON d.task_id=t.id
+WHERE t.module='reviews' AND t.target_id=$1::text::uuid
+ AND t.school_id=$2::text::uuid
+ AND t.campus_id IS NOT DISTINCT FROM nullif($3::text,'')::uuid
+ AND ($4::text='' OR d.id<nullif($4,'')::uuid)
+ORDER BY d.id DESC LIMIT $5
+`
+
+type ReviewDecisionsParams struct {
+	Target   string `json:"target"`
+	School   string `json:"school"`
+	Campus   string `json:"campus"`
+	BeforeID string `json:"before_id"`
+	PageSize int32  `json:"page_size"`
+}
+
+type ReviewDecisionsRow struct {
+	ID             string             `json:"id"`
+	TicketNo       string             `json:"ticket_no"`
+	ContentKind    string             `json:"content_kind"`
+	TargetRevision int32              `json:"target_revision"`
+	Action         string             `json:"action"`
+	Category       string             `json:"category"`
+	Reason         string             `json:"reason"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+// Keep the history scoped to the original task even if the review moves.
+func (q *Queries) ReviewDecisions(ctx context.Context, arg ReviewDecisionsParams) ([]ReviewDecisionsRow, error) {
+	rows, err := q.db.Query(ctx, reviewDecisions,
+		arg.Target,
+		arg.School,
+		arg.Campus,
+		arg.BeforeID,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReviewDecisionsRow
+	for rows.Next() {
+		var i ReviewDecisionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TicketNo,
+			&i.ContentKind,
+			&i.TargetRevision,
+			&i.Action,
+			&i.Category,
+			&i.Reason,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

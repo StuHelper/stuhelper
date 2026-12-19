@@ -9,7 +9,9 @@ const columns = computed(() => [
   ...props.fields.map((key) => ({ key, title: t('catalog.' + key) })),
   { key: 'status', title: t('catalog.status') },
   { key: 'revision', title: t('policies.revision') },
-  { key: 'updated_at', title: t('catalog.updated') },
+  ...(props.fields.includes('starts_on')
+    ? []
+    : [{ key: 'updated_at', title: t('catalog.updated') }]),
   { key: 'actions', title: t('common.actions') },
 ])
 const date = computed(
@@ -45,7 +47,13 @@ const date = computed(
       }}</template>
       <template v-else-if="column.key === 'order'">{{ record.sort_order }}</template>
       <template
-        v-else-if="column.key === 'revision' || column.key === 'slug' || column.key === 'code'"
+        v-else-if="
+          column.key === 'starts_on' ||
+          column.key === 'ends_on' ||
+          column.key === 'revision' ||
+          column.key === 'slug' ||
+          column.key === 'code'
+        "
         >{{ record[column.key] || '—' }}</template
       >
       <slot v-else :name="String(column.key)" :record="rows[index]">{{ record.name }}</slot>

@@ -5,6 +5,8 @@ import { useRoute, type RouteLocationRaw } from 'vue-router'
 import { Button, Menu, MenuItem } from 'ant-design-vue'
 import {
   Blocks,
+  ClipboardList,
+  MessagesSquare,
   BookOpen,
   Building2,
   FileClock,
@@ -36,6 +38,8 @@ const icons: Record<string, typeof Blocks> = {
   'audit.title': FileClock,
   'catalog.schools': Building2,
   'catalog.catalog': BookOpen,
+  'page.moderation.queueTitle': ClipboardList,
+  'page.moderation.contentTitle': MessagesSquare,
 }
 </script>
 <template>

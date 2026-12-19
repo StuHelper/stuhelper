@@ -28,6 +28,7 @@ for (const [tier, locales] of Object.entries(tiers)) {
           'catalog',
           'common',
           'errors',
+          'moderation',
           'permissions',
           'policies',
           'policyCenter',

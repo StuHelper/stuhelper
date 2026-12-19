@@ -678,7 +678,15 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
   await login(page, 'admin')
   const nav = page.getByRole('navigation')
   const tabs = page.getByTestId('tabs')
-  await expect(nav.getByRole('link')).toHaveCount(6)
+  await expect(nav.getByRole('link')).toHaveCount(8)
+  await expect(nav.getByRole('link', { name: 'Moderation queue' })).toHaveAttribute(
+    'href',
+    '/moderation/queue',
+  )
+  await expect(nav.getByRole('link', { name: 'Content management' })).toHaveAttribute(
+    'href',
+    '/moderation/content',
+  )
   await expect(page.locator('.policy-card')).toHaveCount(7)
   await expect(page.locator('.ant-layout-sider')).toHaveCSS('width', '240px')
   await expect(page.locator('.ant-layout-header')).toHaveCSS('height', '56px')
@@ -738,7 +746,11 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
   await switchSchool(page, 'east')
   await page.keyboard.press('Control+k')
   const palette = page.getByTestId('command-palette-modal')
-  await expect(palette.getByRole('option')).toHaveCount(6)
+  await expect(palette.getByRole('option')).toHaveCount(8)
+  await expect(palette.getByRole('option').filter({ hasText: '/moderation/queue' })).toHaveCount(1)
+  await expect(palette.getByRole('option').filter({ hasText: '/moderation/content' })).toHaveCount(
+    1,
+  )
   await palette.getByRole('textbox').fill('/bindings')
   await palette.getByRole('textbox').press('Enter')
   await expect(page).toHaveURL(admin + '/bindings?school=east')
@@ -1438,4 +1450,490 @@ test('Admin • new school and revisioned school edits', async ({ page }) => {
     name: 'Harbor Institute North',
   })
   await expect(row).toContainText('Harbor Institute North')
+})
+
+test('Moderation • teacher sorting and revisioned academic terms', async ({ page }) => {
+  await page.goto(web + '/courses')
+  await login(page, 'admin')
+  await acceptTermsIfRequired(page)
+  await page.goto(web + '/teachers?school=east')
+  await expect(page.locator('.teacher-row .row-title').first()).toBeVisible()
+  for (const [label, sort] of [
+    ['评价最多', 'reviews'],
+    ['最推荐', 'recommend'],
+  ]) {
+    const list = response(page, 'GET', 'schools/east/teachers')
+    await chooseOption(page, page.getByRole('combobox', { name: '排序' }), label)
+    const result = await list
+    expect(result.status()).toBe(200)
+    expect(new URL(result.url()).searchParams.get('sort')).toBe(sort)
+    await expect(page.locator('.teacher-row .row-title').first()).toHaveText(
+      (await result.json()).items[0].name,
+    )
+  }
+  const path = 'admin/schools/east/terms'
+  const terms = response(page, 'GET', path)
+  await page.goto(admin + '/schools?school=east')
+  await page.getByRole('tab', { name: '学期', exact: true }).click()
+  expect((await terms).status()).toBe(200)
+  await button(page, '新建学期').click()
+  const modal = page.getByRole('dialog')
+  for (const [key, value] of Object.entries({
+    name: 'Spring term',
+    code: 'S2031',
+    starts_on: '2031-02-10',
+    ends_on: '2031-06-15',
+    reason: 'Calendar setup',
+  })) {
+    await field(modal, key).fill(value)
+  }
+  const create = response(page, 'POST', path)
+  await button(modal, '保存').click()
+  const created = await create
+  expect(created.status()).toBe(200)
+  expect(created.request().headers()['idempotency-key']).toBeTruthy()
+  const term = await created.json()
+  expect(term).toMatchObject({ revision: 1, code: 'S2031', starts_on: '2031-02-10' })
+  const row = page.getByRole('row').filter({ hasText: 'S2031' })
+  await expect(row).toContainText('Spring term')
+  await button(row, '编辑').click()
+  await field(modal, 'name').fill('Spring semester')
+  await field(modal, 'ends_on').fill('2031-06-18')
+  const patch = response(page, 'PATCH', path + '/' + term.id)
+  await button(modal, '保存').click()
+  const changed = await patch
+  expect(changed.status()).toBe(200)
+  expect(await changed.json()).toMatchObject({
+    revision: 2,
+    name: 'Spring semester',
+    ends_on: '2031-06-18',
+  })
+  await expect(row).toContainText('Spring semester')
+})
+
+test('Moderation • cross-app queue, shortcuts, batch, history, audited reveal and revocation', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(100000)
+  const student = await browser.newPage()
+  const operator = await browser.newPage()
+  const reader = await page.context().newPage()
+  const api = '/api/v1/'
+  const tasks = 'admin/moderation/tasks'
+  const schoolReviews = 'schools/west/reviews'
+  const title = 'Anonymous physics lab'
+  const errors = []
+  for (const client of [student, operator, reader, page]) {
+    client.setDefaultTimeout(8000)
+    client.on('pageerror', (err) => errors.push(err.message))
+    client.on('response', (res) => {
+      if (res.status() >= 500) errors.push(res.url())
+    })
+  }
+  async function post(p, origin, path, data) {
+    const token = (await p.context().cookies()).find((c) => c.name === 'stuhelper_csrf').value
+    return p.request.post(origin + api + path, {
+      headers: { Origin: origin, 'X-CSRF-Token': token, 'Idempotency-Key': crypto.randomUUID() },
+      data,
+    })
+  }
+  try {
+    await page.goto(admin + '/?school=west')
+    await adminLanguage(page, 'en-US')
+    await login(page, 'admin')
+    const key = 'reviews.default_moderation_mode'
+    const card = page.getByTestId(key)
+    await choose(page, card, 'Pending')
+    await button(card, 'Save').click()
+    const diff = page.getByTestId('policy-diff-modal')
+    await field(diff, 'reason').fill('Moderate lab reviews')
+    const update = response(page, 'PUT', 'admin/policies/' + key)
+    await button(diff, 'Confirm update').click()
+    const updated = await update
+    expect(updated.status()).toBe(200)
+    expect(updated.request().headers()['x-school-id']).toBe('west')
+    await expect(diff).not.toBeVisible()
+    const windowCard = page.getByTestId('reviews.edit_window_minutes')
+    await windowCard.getByRole('spinbutton').fill('0')
+    await button(windowCard, 'Save').click()
+    const windowUpdate = response(page, 'PUT', 'admin/policies/reviews.edit_window_minutes')
+    await button(diff, 'Confirm update').click()
+    expect((await windowUpdate).status()).toBe(200)
+    const nav = page.getByRole('navigation')
+    await nav.getByText('Roles', { exact: true }).click()
+    await button(page, 'New role').click()
+    await field(page, 'code').fill('campus_moderator')
+    await addPermission(page, 'reviews.moderate')
+    await button(page, 'Save').click()
+    await expect(page.getByTestId('campus_moderator')).toBeVisible()
+    await nav.getByText('Role bindings').click()
+    await filterBy(page, { campus: 'north', module: 'reviews', group: '*' })
+    const binding = await bind(page, 'campus_moderator')
+    expect(binding).toMatchObject({
+      school: 'west',
+      campus: 'north',
+      module: 'reviews',
+      group_id: '*',
+    })
+
+    await student.goto(web + '/courses')
+    const logged = response(student, 'GET', 'auth/oidc/callback')
+    await student.locator('main a[href*="oidc/login"]').click()
+    expect((await logged).status()).toBe(302)
+    await student.waitForURL(web + '/courses')
+    await acceptTermsIfRequired(student)
+    const author = await (await student.request.get(web + session)).json()
+    await expect(student.locator('li.line .name').first()).toBeVisible()
+    await student.goto(web + '/courses?school=west&campus=north&q=SCI101')
+    const line = student.locator('li.line').filter({ hasText: '基础物理' })
+    await line.locator('a.name').click()
+    await student.locator('.subject-head .write').click()
+    const course = student.url()
+    const editor = student.locator('form.editor.card')
+    await editor.getByRole('group', { name: '评课学期' }).locator('.choice').first().click()
+    await editor.getByRole('group', { name: '任课教师' }).locator('.choice').first().click()
+    for (let i = 0; i < 5; i++)
+      await editor.locator('.rating-group').nth(i).locator('.rating-option').nth(3).click()
+    await editor.locator('input.input').first().fill(title)
+    await editor.locator('textarea').fill('Laboratory and weekly experiments')
+    const latestFeed = response(student, 'GET', schoolReviews)
+    const submission = response(student, 'POST', schoolReviews)
+    await button(editor, '发布').click()
+    const sent = await submission
+    expect(sent.status()).toBe(200)
+    const review = await sent.json()
+    expect(review).toMatchObject({ state: 'pending', signed: false, campus: 'north' })
+    await expect(editor).not.toBeVisible()
+    await expect(student.getByText('已提交，等待审核。')).toBeVisible()
+    const refreshed = await latestFeed
+    if (refreshed.status() === 304) {
+      expect(refreshed.request().headers()['if-none-match']).toBeTruthy()
+    } else {
+      expect(refreshed.status()).toBe(200)
+      expect((await refreshed.json()).items).toHaveLength(0)
+    }
+    await expect(student.locator('.feed .review-title')).toHaveCount(0)
+    await student.goto(web + '/me/reviews')
+    await expect(student.locator('.own-rows li').filter({ hasText: title })).toContainText('审核中')
+    await student.locator('.own-rows a').filter({ hasText: title }).click()
+    await expect(button(student, '撤回')).toBeVisible()
+    await expect(button(student, '编辑')).toHaveCount(0)
+    await reader.goto(web + '/courses')
+    await acceptTermsIfRequired(reader)
+    await expect(reader.locator('li.line .name').first()).toBeVisible()
+    const feed = response(reader, 'GET', schoolReviews)
+    await reader.goto(course)
+    await expect(reader.locator('.subject-head')).toBeVisible()
+    expect((await (await feed).json()).items).toHaveLength(0)
+    await expect(reader.getByText(title)).toHaveCount(0)
+    expect((await reader.request.get(web + api + 'reviews/' + review.short_code)).status()).toBe(
+      404,
+    )
+    const adminReview = 'admin/reviews/' + review.id
+    const reveal = adminReview + '/author-reveal'
+    await operator.goto(admin + '/moderation/queue')
+    await adminLanguage(operator, 'en-US')
+    const list = response(operator, 'GET', tasks)
+    await login(operator, 'member')
+    const initial = await list
+    expect(initial.status()).toBe(200)
+    expect(new URL(initial.url()).searchParams.get('campus')).toBe('north')
+    const queue = await initial.json()
+    expect(queue.items).toHaveLength(1)
+    const task = queue.items[0]
+    expect(task.ticket_no).toMatch(/^RV\d{12}$/)
+    await expect(operator.getByText('Waiting tasks at this school: 1')).toBeVisible()
+    await expect(operator.getByText(task.ticket_no)).toBeVisible()
+    const detail = operator.getByTestId('moderation-split-detail')
+    const taskDetail = response(operator, 'GET', tasks + '/' + task.id)
+    const ordinary = response(operator, 'GET', adminReview)
+    await operator.keyboard.press('j')
+    await expect(detail).toContainText(title)
+    await expect(detail.locator('section .ant-tag')).toHaveCount(5)
+    const payloads = [
+      JSON.stringify(queue),
+      await (await taskDetail).text(),
+      await (await ordinary).text(),
+      await operator.locator('main').innerHTML(),
+    ]
+    for (const secret of [
+      author.id,
+      author.username,
+      author.display_name,
+      'author_id',
+      'reporter_id',
+      '"username"',
+      '"display_name"',
+      '"avatar_url"',
+    ]) {
+      expect(secret).toBeTruthy()
+      for (const payload of payloads) expect(payload).not.toContain(secret)
+    }
+    await expect(button(operator, 'Reveal anonymous author')).toHaveCount(0)
+    expect((await post(operator, admin, reveal, { reason: 'Permission check' })).status()).toBe(403)
+    await operator.keyboard.press('Space')
+    await expect(operator.getByTestId('moderation-preview-modal')).toContainText(review.body)
+    await operator.keyboard.press('Escape')
+    await expect(operator.getByTestId('moderation-preview-modal')).not.toBeVisible()
+    await operator.keyboard.press('a')
+    await expect(field(detail, 'reason')).toBeFocused()
+    await expect(button(detail, 'Save decision')).toBeDisabled()
+    await field(detail, 'reason').fill('Approved by campus moderator')
+    const approve = response(operator, 'POST', tasks + '/' + task.id + '/decisions')
+    await button(detail, 'Save decision').click()
+    const approved = await approve
+    expect(approved.status()).toBe(200)
+    expect(approved.request().headers()['idempotency-key']).toBeTruthy()
+    const published = await approved.json()
+    expect(published.target_state).toBe('published')
+    await expect(operator.getByText('Waiting tasks at this school: 0')).toBeVisible()
+    await reader.goto(course)
+    const visible = reader.locator('#review-' + review.id)
+    await expect(visible).toContainText(title)
+    await expect(visible.locator('.review-name')).toHaveText('匿名用户')
+    await student.goto(web + '/courses?school=west&campus=north&q=SCI101')
+    await expect(line.locator('.cell.small').last()).toHaveText('1')
+
+    await visible.locator(':scope > .review-head .corner-action').click()
+    await visible.locator('.violation-trigger').click()
+    await reader.locator('.violation-option').filter({ hasText: '广告垃圾' }).click()
+    await visible.locator('.review-panel textarea').fill('Lab report check')
+    const reportResult = response(reader, 'POST', 'reviews/' + review.short_code + '/actions')
+    await visible.locator('.review-panel button[type=submit]').click()
+    const report = await (await reportResult).json()
+    expect(report.task_id).toBeTruthy()
+    await operator.reload()
+    await operator.getByRole('button', { name: /Spam or ads/ }).click()
+    await expect(operator).toHaveURL(/category=spam/)
+    await field(operator, 'q').fill('Lab report check')
+    await button(operator, 'Search').click()
+    await expect(operator).toHaveURL(/q=Lab\+report\+check/)
+    await operator.setViewportSize({ width: 760, height: 850 })
+    await button(operator.getByRole('row').filter({ hasText: 'Lab report check' }), 'Open').click()
+    const drawer = operator.locator('.ant-drawer-content:visible')
+    await expect(drawer).toContainText(title)
+    await expect(detail).toHaveCount(0)
+    await drawer.locator('h3').click()
+    await operator.keyboard.press('r')
+    await expect(drawer.locator('#decisionpanel-field-category')).toBeFocused()
+    await expect(drawer.locator('.ant-select-selection-item').first()).toHaveText('Hide content')
+    await drawer.locator('.ant-select-selector').first().click()
+    await operator
+      .locator('.ant-select-dropdown:visible .ant-select-item-option[title="Reject"]')
+      .click()
+    await field(drawer, 'reason').fill('Report lacks evidence')
+    const dismissal = response(operator, 'POST', tasks + '/' + report.task_id + '/decisions')
+    await button(drawer, 'Save decision').click()
+    expect((await dismissal).status()).toBe(200)
+    await expect(drawer).not.toBeVisible()
+
+    async function pendingReview(name) {
+      const res = await post(student, web, schoolReviews, {
+        kind: review.kind,
+        target_kind: review.target_kind,
+        target_id: review.target_id,
+        term_id: review.term_id,
+        teacher_ids: review.teacher_ids,
+        ratings: review.ratings,
+        body: 'Synthetic notes for ' + name,
+        title: name,
+      })
+      expect(res.status()).toBe(200)
+      const item = await res.json()
+      expect(item.state).toBe('pending')
+      return item
+    }
+    const extra = [await pendingReview('Batch one'), await pendingReview('Batch two')]
+    await operator.setViewportSize({ width: 1350, height: 900 })
+    await operator.goto(admin + '/moderation/queue?school=west')
+    await expect(operator.getByText('Waiting tasks at this school: 2')).toBeVisible()
+    const tickets = operator.locator('tbody tr.ant-table-row')
+    await expect(tickets).toHaveCount(2)
+    await operator.keyboard.press('j')
+    await expect(detail).toContainText('Batch one')
+    await operator.keyboard.press('j')
+    await expect(detail).toContainText('Batch two')
+    await operator.keyboard.press('k')
+    await expect(detail).toContainText('Batch one')
+    await button(detail, 'Cancel').click()
+    await tickets.nth(0).getByRole('checkbox').check()
+    await tickets.nth(1).getByRole('checkbox').check()
+    const batch = operator.getByTestId('moderation-batch')
+    await button(batch, 'Preview each item').click()
+    await expect(field(batch, 'reason')).toHaveJSProperty('required', true)
+    await expect(button(batch, 'Submit batch decisions')).toHaveCount(0)
+    await field(batch, 'reason').fill('Reviewed both reports')
+    await button(batch, 'Preview each item').click()
+    await expect(batch.getByText('Ready', { exact: true })).toHaveCount(2)
+    const batched = response(operator, 'POST', tasks + '/batch')
+    await button(batch, 'Submit batch decisions').click()
+    const saved = await batched
+    expect(saved.status()).toBe(200)
+    expect(saved.request().headers()['idempotency-key']).toBeTruthy()
+    expect((await saved.json()).map((x) => x.target_id).sort()).toEqual(
+      extra.map((x) => x.id).sort(),
+    )
+    await expect(batch.getByText('Decision saved', { exact: true })).toHaveCount(2)
+    await expect(batch.getByText('Published', { exact: true })).toHaveCount(2)
+    await expect(operator.getByText('Waiting tasks at this school: 0')).toBeVisible()
+
+    // A held follow-up and a proposed replacement each have their own diff.
+    await student.goto(web + '/me/reviews/' + extra[0].id)
+    const followup = student.locator('.review-followup-form')
+    await followup.locator('textarea').fill('Updated experiment notes')
+    const appended = response(student, 'POST', 'reviews/' + extra[0].short_code + '/actions')
+    await followup.locator('button[type=submit]').click()
+    const draft = await (await appended).json()
+    expect(draft.state).toBe('pending')
+    await expect(student.getByText('已提交，等待审核。')).toBeVisible()
+    const proposal = await post(student, web, 'reviews/' + extra[1].short_code + '/actions', {
+      action: 'request_edit',
+      body: 'Edited notes for Batch two',
+      reason: 'Fix typo',
+    })
+    expect(proposal.status()).toBe(200)
+    const correction = await proposal.json()
+    await operator.reload()
+    await expect(operator.getByText('Waiting tasks at this school: 2')).toBeVisible()
+    await operator.keyboard.press('j')
+    await expect(detail.locator('ins')).toContainText('Updated experiment notes')
+    await expect(detail.getByRole('checkbox')).toBeChecked()
+    await operator.keyboard.press('a')
+    await field(detail, 'reason').fill('Follow-up verified')
+    const appendDecision = response(operator, 'POST', tasks + '/' + draft.task_id + '/decisions')
+    await button(detail, 'Save decision').click()
+    expect((await appendDecision).status()).toBe(200)
+    await expect(detail.locator('ins')).toContainText('Edited')
+    await expect(detail.locator('del')).toContainText('Synthetic')
+    await detail.locator('h3').click()
+    await operator.keyboard.press('a')
+    await field(detail, 'reason').fill('Correction verified')
+    const editDecision = response(operator, 'POST', tasks + '/' + correction.task_id + '/decisions')
+    await button(detail, 'Save decision').click()
+    expect((await editDecision).status()).toBe(200)
+    await expect(operator.getByText('Waiting tasks at this school: 0')).toBeVisible()
+    const revised = await reader.request.get(web + api + 'reviews/' + extra[1].short_code)
+    expect((await revised.json()).body).toBe('Edited notes for Batch two')
+
+    const contentPath = '/moderation/content?school=west'
+    await operator.goto(admin + contentPath)
+    const contentRow = operator.getByRole('row').filter({ hasText: title })
+    await button(contentRow, 'Open').click()
+    await expect(detail).toContainText(review.body)
+    await expect(detail.getByRole('checkbox')).not.toBeChecked()
+    const reads = []
+    operator.on('request', (req) => {
+      if (req.method() === 'GET' && new URL(req.url()).pathname === api + adminReview)
+        reads.push(req.url())
+    })
+    async function directAction(label, reason, state, revision) {
+      await detail.locator('.ant-select-selector').first().click()
+      await operator
+        .locator('.ant-select-dropdown:visible .ant-select-item-option')
+        .filter({ hasText: label })
+        .click()
+      await field(detail, 'reason').fill(reason)
+      const action = response(operator, 'POST', adminReview + '/moderate')
+      await button(detail, 'Save decision').click()
+      const result = await action
+      expect(result.status()).toBe(200)
+      const receipt = await result.json()
+      expect(receipt).toMatchObject({
+        target_id: review.id,
+        target_revision: revision + 1,
+        target_state: state,
+      })
+      await expect(detail.locator('.ant-descriptions')).toContainText(
+        state === 'hidden' ? 'Hidden' : 'Published',
+      )
+      return receipt.target_revision
+    }
+    const hidden = await directAction(
+      'Hide content',
+      'Temporary hold',
+      'hidden',
+      published.target_revision,
+    )
+    expect((await reader.request.get(web + api + 'reviews/' + review.short_code)).status()).toBe(
+      404,
+    )
+    await directAction('Restore visibility', 'Verified content', 'published', hidden)
+    expect(reads).toEqual([])
+    expect((await reader.request.get(web + api + 'reviews/' + review.short_code)).status()).toBe(
+      200,
+    )
+    await detail.getByText('History for this content').click()
+    const history = detail.locator('.ant-timeline-item')
+    await expect(history).toHaveCount(4)
+    for (const [index, reason] of [
+      'Verified content',
+      'Temporary hold',
+      'Report lacks evidence',
+      'Approved by campus moderator',
+    ].entries()) {
+      await expect(history.nth(index)).toContainText(reason)
+    }
+
+    await page.goto(admin + contentPath)
+    await button(page.getByRole('row').filter({ hasText: title }), 'Open').click()
+    const rootDetail = page.getByTestId('moderation-split-detail')
+    await expect(rootDetail).toContainText(title)
+    await expect(rootDetail).not.toContainText(author.username)
+    await button(rootDetail, 'Reveal anonymous author').click()
+    const dialog = page.getByRole('dialog')
+    await field(dialog, 'reason').fill('Investigate synthetic report')
+    const lookup = response(page, 'POST', reveal)
+    await button(dialog, 'Confirm reveal').click()
+    const identity = await lookup
+    expect(identity.status()).toBe(200)
+    expect(identity.headers()['cache-control']).toBe('no-store')
+    await expect(dialog).toContainText('@' + author.username)
+    await expect(dialog).toContainText(author.display_name)
+    await page.keyboard.press('Escape')
+    await expect(dialog).not.toBeVisible()
+    await expect(rootDetail).not.toContainText(author.username)
+    expect(await (await page.request.get(admin + api + adminReview)).text()).not.toContain(
+      author.username,
+    )
+    await nav.getByText('Audit Logs').click()
+    const log = page.getByRole('row').filter({ hasText: 'reviews.author.read' })
+    await expect(log).toContainText(review.id)
+    await expect(log).toContainText('Investigate synthetic report')
+
+    const final = await pendingReview('Revocation check')
+    const last = response(operator, 'GET', tasks)
+    await operator.goto(admin + '/moderation/queue?school=west')
+    const openTask = (await (await last).json()).items[0]
+    expect(openTask.target_id).toBe(final.id)
+    await operator.keyboard.press('j')
+    await expect(detail).toContainText(final.title)
+    await operator.keyboard.press('a')
+    await field(detail, 'reason').fill('Access should be gone')
+    const menus = operator.getByRole('navigation').getByRole('link')
+    await expect(menus).toHaveCount(2)
+    await operator.keyboard.press('Control+k')
+    const palette = operator.getByTestId('command-palette-modal')
+    await expect(palette.getByRole('option')).toHaveCount(2)
+    await operator.keyboard.press('Escape')
+    await expect(palette).not.toBeVisible()
+    await page.goto(admin + '/bindings?school=west&campus=north&module=reviews&group_id=*')
+    await revoke(page, page.getByRole('row').filter({ hasText: 'campus_moderator' }))
+    const denied = response(operator, 'POST', tasks + '/' + openTask.id + '/decisions')
+    await button(detail, 'Save decision').click()
+    expect((await denied).status()).toBe(403)
+    await expect(operator.getByText('Access denied')).toBeVisible()
+    expect(await operator.evaluate(() => window.l1Empty())).toBe(true)
+    await expect(detail).toHaveCount(0)
+    await expect(menus).toHaveCount(0)
+    await expect(operator.getByTestId('tabs').getByRole('link')).toHaveCount(0)
+    await operator.keyboard.press('Control+k')
+    await expect(palette).toBeVisible()
+    await expect(palette.getByRole('option')).toHaveCount(0)
+    await expect(palette).not.toContainText('Moderation queue')
+    await expect(palette).not.toContainText('Content management')
+    expect(errors).toEqual([])
+  } finally {
+    await Promise.all([student.close(), operator.close(), reader.close()])
+  }
 })

@@ -78,17 +78,18 @@ WITH matches AS (
       AND ($6::text='' OR r.id=nullif($6,'')::uuid)
       AND ($7::text='' OR r.short_code = $7)
       AND ($8::text='' OR r.root_id=nullif($8,'')::uuid)
-      AND ($9::text='' OR r.state = $9)
-      AND ($10::text='' OR r.target_kind = $10)
-      AND ($11::text='' OR r.target_id=nullif($11,'')::uuid)
-      AND ($12::text='' OR r.term_id=nullif($12,'')::uuid)
-      AND ($13::text='' OR r.kind = $13 OR ($13='roots' AND r.kind<>'reply'))
-      AND ($14::text='' OR EXISTS (SELECT FROM core.review_teachers rt
-           WHERE rt.review_id=r.id AND rt.teacher_id=nullif($14,'')::uuid))
+      AND ($9::text='' OR strpos(lower(r.short_code || ' ' || r.title || ' ' || r.body),lower($9))>0)
+      AND ($10::text='' OR r.state = $10)
+      AND ($11::text='' OR r.target_kind = $11)
+      AND ($12::text='' OR r.target_id=nullif($12,'')::uuid)
+      AND ($13::text='' OR r.term_id=nullif($13,'')::uuid)
+      AND ($14::text='' OR r.kind = $14 OR ($14='roots' AND r.kind<>'reply'))
+      AND ($15::text='' OR EXISTS (SELECT FROM core.review_teachers rt
+           WHERE rt.review_id=r.id AND rt.teacher_id=nullif($15,'')::uuid))
 ), page AS (
     SELECT m.id, m.short_code, m.school_id, m.campus_id, m.kind, m.target_kind, m.target_id, m.root_id, m.parent_id, m.term_id, m.author_id, m.signed, m.state, m.title, m.body, m.ratings, m.grade, m.assessment_method, m.disclosures, m.featured, m.moderation_reason_code, m.upvotes, m.downvotes, m.reply_count, m.revision, m.published_at, m.created_at, m.updated_at, m.school, m.campus, m.score FROM matches m
-    WHERE $15::text='' OR (m.score,m.id)<($16::int,nullif($15,'')::uuid)
-    ORDER BY m.score DESC,m.id DESC LIMIT nullif($17::int,0)
+    WHERE $16::text='' OR (m.score,m.id)<($17::int,nullif($16,'')::uuid)
+    ORDER BY m.score DESC,m.id DESC LIMIT nullif($18::int,0)
 )
 SELECT (to_jsonb(p)-'author_id'-'score' || jsonb_build_object(
     'mine',$1::text<>'admin' AND p.author_id = nullif($2::text,'')::uuid,
@@ -123,6 +124,7 @@ type BrowseReviewsParams struct {
 	ID         string `json:"id"`
 	Code       string `json:"code"`
 	Root       string `json:"root"`
+	Keyword    string `json:"keyword"`
 	State      string `json:"state"`
 	TargetKind string `json:"target_kind"`
 	Target     string `json:"target"`
@@ -149,6 +151,7 @@ func (q *Queries) BrowseReviews(ctx context.Context, arg BrowseReviewsParams) ([
 		arg.ID,
 		arg.Code,
 		arg.Root,
+		arg.Keyword,
 		arg.State,
 		arg.TargetKind,
 		arg.Target,

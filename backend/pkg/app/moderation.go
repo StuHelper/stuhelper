@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/moderation"
@@ -62,8 +63,35 @@ type listTasksInput struct {
 	ReviewScope
 	State       string `query:"state" enum:"waiting,decided,failed"`
 	ContentKind string `query:"content_kind" maxLength:"64"`
+	Category    string `query:"category" maxLength:"80"`
+	Keyword     string `query:"q" maxLength:"160"`
 	AfterID     string `query:"after_id" format:"uuid"`
 	Limit       int32  `query:"limit" default:"50" minimum:"1" maximum:"100"`
+}
+type moderationSummary struct {
+	Waiting    int64            `json:"waiting"`
+	Decided    int64            `json:"decided"`
+	Failed     int64            `json:"failed"`
+	ByCategory map[string]int64 `json:"by_category"`
+}
+type reviewHistoryInput struct {
+	ReviewID
+	BeforeID string `query:"before_id" format:"uuid"`
+	Limit    int32  `query:"limit" default:"25" minimum:"1" maximum:"100"`
+}
+type reviewDecision struct {
+	ID             string    `json:"id" format:"uuid"`
+	TicketNo       string    `json:"ticket_no"`
+	ContentKind    string    `json:"content_kind"`
+	TargetRevision int32     `json:"target_revision"`
+	Action         string    `json:"action"`
+	Category       string    `json:"category"`
+	Reason         string    `json:"reason"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+type decisionPage struct {
+	Items  []reviewDecision `json:"items" nullable:"false"`
+	NextID string           `json:"next_id,omitempty"`
 }
 type taskPage struct {
 	Items  []moderation.Task `json:"items" nullable:"false"`
@@ -72,7 +100,8 @@ type taskPage struct {
 type adminReviewList struct {
 	ReviewScope
 	ReviewPaging
-	State string `query:"state" enum:"published,pending,flagged,hidden,removed,withdrawn"`
+	Keyword string `query:"q" maxLength:"160"`
+	State   string `query:"state" enum:"published,pending,flagged,hidden,removed,withdrawn"`
 }
 type revealAuthorInput struct {
 	ReviewID
@@ -124,11 +153,21 @@ func (a *API) moderationRoutes() {
 	const tasks = moderationPath + "/tasks"
 	list := adminPolicy(moderatePermission, ScopeScoped)
 	one := adminPolicy(moderatePermission, ScopeResource)
-	Register(a, op("GET", moderationPath+"/summary", "moderationSummary"), list, func(ctx context.Context, in *ReviewScope) (*output[sqlc.ModerationSummaryRow], error) {
-		return reviewOutput(a.store.queries.ModerationSummary(ctx, sqlc.ModerationSummaryParams{School: in.School, Campus: in.Campus, Module: "reviews"}))
+	Register(a, op("GET", moderationPath+"/summary", "moderationSummary"), list, func(ctx context.Context, in *ReviewScope) (*output[moderationSummary], error) {
+		rows, err := a.store.queries.ModerationSummary(ctx, sqlc.ModerationSummaryParams{School: in.School, Campus: in.Campus, Module: "reviews"})
+		summary := moderationSummary{ByCategory: make(map[string]int64)}
+		for _, row := range rows {
+			summary.Waiting += row.Waiting
+			summary.Decided += row.Decided
+			summary.Failed += row.Failed
+			if row.Category != "" && row.Waiting > 0 {
+				summary.ByCategory[row.Category] = row.Waiting
+			}
+		}
+		return reviewOutput(summary, err)
 	})
 	Register(a, op("GET", tasks, "listModerationTasks"), list, func(ctx context.Context, in *listTasksInput) (*output[taskPage], error) {
-		items, err := moderation.List(ctx, a.store.queries, sqlc.ModerationTasksParams{School: in.School, Campus: in.Campus, Module: "reviews", State: in.State, Kind: in.ContentKind, PageSize: in.Limit + 1, AfterID: in.AfterID})
+		items, err := moderation.List(ctx, a.store.queries, sqlc.ModerationTasksParams{School: in.School, Campus: in.Campus, Module: "reviews", State: in.State, Kind: in.ContentKind, Category: in.Category, Keyword: strings.TrimSpace(in.Keyword), PageSize: in.Limit + 1, AfterID: in.AfterID})
 		page := taskPage{Items: items}
 		if len(items) > int(in.Limit) {
 			page.Items = items[:in.Limit]
@@ -156,19 +195,42 @@ func (a *API) moderationRoutes() {
 		return reviewOutput(a.decide(ctx, in.Key, in.AuthorizationScope(), in.Body.Items, in.Body.Decision, false))
 	})
 	Register(a, op("GET", adminReviews, "listAdminReviews"), list, func(ctx context.Context, in *adminReviewList) (*output[reviews.ReviewPage], error) {
-		return a.reviewPage(ctx, sqlc.BrowseReviewsParams{Audience: "admin", School: in.School, Campus: in.Campus, State: in.State}, in.ReviewPaging)
+		return a.reviewPage(ctx, sqlc.BrowseReviewsParams{Audience: "admin", School: in.School, Campus: in.Campus, State: in.State, Keyword: strings.TrimSpace(in.Keyword)}, in.ReviewPaging)
 	})
 	Register(a, op("GET", adminReviews+"/{id}", "getAdminReview"), one, func(ctx context.Context, in *ReviewID) (*output[reviews.Review], error) {
-		r, err := reviewService(ctx, a.store.queries).One(ctx, "admin", in.ID, "")
-		if err == nil && !currentSession(ctx).allows(moderatePermission, reviewsScope(r.School, r.Campus)) {
-			return nil, forbidden()
+		return reviewOutput(a.adminReview(ctx, in.ID))
+	})
+	Register(a, op("GET", adminReviews+"/{id}/decisions", "listReviewDecisions"), one, func(ctx context.Context, in *reviewHistoryInput) (*output[decisionPage], error) {
+		r, err := a.adminReview(ctx, in.ID)
+		if err != nil {
+			return nil, reviewError(err)
 		}
-		return reviewOutput(r, err)
+		rows, err := a.store.queries.ReviewDecisions(ctx, sqlc.ReviewDecisionsParams{Target: r.ID, School: r.SchoolID, Campus: r.CampusID, BeforeID: in.BeforeID, PageSize: in.Limit + 1})
+		page := decisionPage{Items: make([]reviewDecision, 0, len(rows))}
+		if len(rows) > int(in.Limit) {
+			rows = rows[:in.Limit]
+			page.NextID = rows[in.Limit-1].ID
+		}
+		for _, row := range rows {
+			page.Items = append(page.Items, reviewDecision{
+				ID: row.ID, TicketNo: row.TicketNo, ContentKind: row.ContentKind, TargetRevision: row.TargetRevision,
+				Action: row.Action, Category: row.Category, Reason: row.Reason, CreatedAt: row.CreatedAt.Time,
+			})
+		}
+		return reviewOutput(page, err)
 	})
 	Register(a, op("POST", adminReviews+"/{id}/moderate", "moderateReview"), one, func(ctx context.Context, in *decideInput) (*output[decisionReceipt], error) {
 		return a.decideOne(ctx, in, true)
 	})
 	Register(a, op("POST", adminReviews+"/{id}/author-reveal", "revealReviewAuthor"), adminPolicy(revealPermission, ScopeResource), a.revealAuthor)
+}
+
+func (a *API) adminReview(ctx context.Context, id string) (reviews.Review, error) {
+	r, err := reviewService(ctx, a.store.queries).One(ctx, "admin", id, "")
+	if err == nil && !currentSession(ctx).allows(moderatePermission, reviewsScope(r.School, r.Campus)) {
+		return reviews.Review{}, forbidden()
+	}
+	return r, err
 }
 
 func (a *API) revealAuthor(ctx context.Context, in *revealAuthorInput) (*output[sqlc.RevealReviewAuthorRow], error) {

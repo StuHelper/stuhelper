@@ -61,6 +61,7 @@ WITH matches AS (
       AND (sqlc.arg(id)::text='' OR r.id=nullif(sqlc.arg(id),'')::uuid)
       AND (sqlc.arg(code)::text='' OR r.short_code = sqlc.arg(code))
       AND (sqlc.arg(root)::text='' OR r.root_id=nullif(sqlc.arg(root),'')::uuid)
+      AND (sqlc.arg(keyword)::text='' OR strpos(lower(r.short_code || ' ' || r.title || ' ' || r.body),lower(sqlc.arg(keyword)))>0)
       AND (sqlc.arg(state)::text='' OR r.state = sqlc.arg(state))
       AND (sqlc.arg(target_kind)::text='' OR r.target_kind = sqlc.arg(target_kind))
       AND (sqlc.arg(target)::text='' OR r.target_id=nullif(sqlc.arg(target),'')::uuid)

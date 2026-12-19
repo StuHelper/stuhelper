@@ -18,15 +18,32 @@ WHERE t.module=sqlc.arg(module) AND (sqlc.arg(school)::text='' OR s.slug=sqlc.ar
  AND (sqlc.arg(campus)::text='' OR c.slug=sqlc.arg(campus))
  AND (sqlc.arg(state)::text='' OR t.state=sqlc.arg(state))
  AND (sqlc.arg(kind)::text='' OR t.content_kind=sqlc.arg(kind))
+ AND (sqlc.arg(category)::text='' OR t.category=sqlc.arg(category))
+ AND (sqlc.arg(keyword)::text='' OR strpos(lower(t.ticket_no || ' ' || t.reason),lower(sqlc.arg(keyword)))>0
+      OR EXISTS (SELECT FROM core.reviews r WHERE r.id=t.target_id AND r.school_id=t.school_id
+       AND r.campus_id IS NOT DISTINCT FROM t.campus_id
+       AND strpos(lower(r.short_code || ' ' || r.title || ' ' || r.body),lower(sqlc.arg(keyword)))>0))
  AND (sqlc.arg(after_id)::text='' OR t.id>nullif(sqlc.arg(after_id),'')::uuid)
 ORDER BY t.id LIMIT sqlc.arg(page_size);
 
--- name: ModerationSummary :one
-SELECT count(*) FILTER(WHERE t.state='waiting') AS waiting,count(*) FILTER(WHERE t.state='decided') AS decided,
+-- name: ModerationSummary :many
+SELECT t.category,count(*) FILTER(WHERE t.state='waiting') AS waiting,count(*) FILTER(WHERE t.state='decided') AS decided,
  count(*) FILTER(WHERE t.state='failed') AS failed
 FROM platform.moderation_tasks t JOIN core.schools s ON s.id=t.school_id LEFT JOIN core.campuses c ON c.id=t.campus_id
 WHERE t.module=sqlc.arg(module) AND (sqlc.arg(school)::text='' OR s.slug=sqlc.arg(school))
- AND (sqlc.arg(campus)::text='' OR c.slug=sqlc.arg(campus));
+ AND (sqlc.arg(campus)::text='' OR c.slug=sqlc.arg(campus))
+GROUP BY t.category;
+
+-- name: ReviewDecisions :many
+-- Keep the history scoped to the original task even if the review moves.
+SELECT d.id::text AS id, t.ticket_no, d.content_kind, d.target_revision, d.action,
+ d.category, d.reason, d.created_at
+FROM platform.moderation_tasks t JOIN platform.moderation_decisions d ON d.task_id=t.id
+WHERE t.module='reviews' AND t.target_id=sqlc.arg(target)::text::uuid
+ AND t.school_id=sqlc.arg(school)::text::uuid
+ AND t.campus_id IS NOT DISTINCT FROM nullif(sqlc.arg(campus)::text,'')::uuid
+ AND (sqlc.arg(before_id)::text='' OR d.id<nullif(sqlc.arg(before_id),'')::uuid)
+ORDER BY d.id DESC LIMIT sqlc.arg(page_size);
 
 -- name: CompleteTask :execrows
 WITH done AS (

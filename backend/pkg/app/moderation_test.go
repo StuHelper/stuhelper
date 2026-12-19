@@ -108,7 +108,7 @@ func TestModerationModesAndAtomicity(t *testing.T) {
 	if preview.Preview.Body != "held append" {
 		t.Fatal(preview)
 	}
-	summary := decode[sqlc.ModerationSummaryRow](t, root.do("GET", "admin/moderation/summary", "", 200))
+	summary := decode[moderationSummary](t, root.do("GET", "admin/moderation/summary", "", 200))
 	if summary.Waiting != 3 || summary.Decided != 1 {
 		t.Fatal(summary)
 	}
@@ -143,6 +143,15 @@ func TestModerationRequestsAndReports(t *testing.T) {
 	}
 	f.root.do("POST", path+"/actions", `{"action":"report","reason":"why"}`, 422)
 	id := action(f.root, `{"action":"report","category":"spam","reason":"rule"}`)
+	summary := decode[moderationSummary](t, f.root.do("GET", "admin/moderation/summary?school=east&campus=main", "", 200))
+	if summary.ByCategory["spam"] != 1 {
+		t.Fatal(summary)
+	}
+	for query, want := range map[string]int{"category=spam&q=RULE": 1, "category=other": 0, "q=unknown": 0, "q=" + r.ShortCode: 1} {
+		if page := decode[taskPage](t, f.root.do("GET", taskList+"?"+query, "", 200)); len(page.Items) != want {
+			t.Fatal(query, page)
+		}
+	}
 	f.decision(id, "hide")
 	f.member.do("GET", path, "", 404)
 	id = action(f.member, `{"action":"appeal","reason":"please check"}`)
@@ -165,6 +174,15 @@ func TestModerationRequestsAndReports(t *testing.T) {
 	f.decision(id, "remove")
 	f.member.do("GET", path, "", 404)
 	f.count(6, "SELECT count(*) FROM platform.moderation_decisions WHERE target_id=$1", r.ID)
+	history := reviewAdmin + r.ID + "/decisions?limit=3"
+	first := decode[decisionPage](t, f.root.do("GET", history, "", 200))
+	if len(first.Items) != 3 || first.Items[0].Action != "remove" || first.NextID == "" {
+		t.Fatal(first)
+	}
+	second := decode[decisionPage](t, f.root.do("GET", history+"&before_id="+first.NextID, "", 200))
+	if len(second.Items) != 3 || second.Items[2].Category != "spam" || second.NextID != "" || second.Items[0].ID >= first.NextID {
+		t.Fatal(second)
+	}
 }
 
 func TestModerationPrivacyAndRevocation(t *testing.T) {
@@ -227,6 +245,7 @@ func TestModerationPrivacyAndRevocation(t *testing.T) {
 		target := decode[reviews.Review](t, operator.do("POST", "schools/"+location.school+"/reviews", other.body(), 200))
 		bad := reviewAdmin + target.ID
 		operator.do("GET", bad, "", 403)
+		operator.do("GET", bad+"/decisions", "", 403)
 		operator.do("POST", bad+"/author-reveal", `{"reason":"bad"}`, 403)
 		operator.do("POST", bad+"/moderate", `{"action":"hide","expected_revision":1,"reason":"bad"}`, 403)
 		ticket := decode[reviews.ActionResult](t, root.do("POST", "reviews/"+target.ShortCode+"/actions", `{"action":"report","reason":"bad","category":"spam"}`, 200))
@@ -243,4 +262,5 @@ func TestModerationPrivacyAndRevocation(t *testing.T) {
 	operator.do("POST", decisionPath(report.TaskID), decide, 403)
 	operator.do("GET", taskPath, "", 403)
 	operator.do("GET", reviewAdmin+r.ID, "", 403)
+	operator.do("GET", reviewAdmin+r.ID+"/decisions", "", 403)
 }

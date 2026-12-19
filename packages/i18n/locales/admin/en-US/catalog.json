@@ -67,5 +67,8 @@
   "page.catalog.creditsHint": "Keep unknown credits as not provided; zero credits means something else.",
   "page.catalog.creditsUnknown": "Credits not provided",
   "page.catalog.aliases": "Other names",
-  "page.catalog.mergeTarget": "Merge into"
+  "page.catalog.mergeTarget": "Merge into",
+  "catalog.term": "Academic term",
+  "catalog.starts_on": "Start date",
+  "catalog.ends_on": "End date"
 }

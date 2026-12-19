@@ -24,6 +24,8 @@ const form = reactive({
   shortName: '',
   englishName: '',
   description: '',
+  starts_on: '',
+  ends_on: '',
   order: 0,
   status: 'active' as 'active' | 'inactive',
   reason: '',
@@ -35,6 +37,8 @@ function fill(row?: StructureRow) {
   form.shortName = row && 'short_name' in row ? row.short_name : ''
   form.englishName = row && 'english_name' in row ? row.english_name : ''
   form.description = row && 'description' in row ? row.description : ''
+  form.starts_on = row && 'starts_on' in row ? row.starts_on : ''
+  form.ends_on = row && 'ends_on' in row ? row.ends_on : ''
   form.order = row && 'sort_order' in row ? row.sort_order : 0
   form.status = row?.status === 'inactive' ? 'inactive' : 'active'
   form.reason = ''
@@ -48,11 +52,8 @@ const draftKey = ref(crypto.randomUUID())
 const { mutate, isPending, error } = useScopedMutation<void>(async (http) => {
   await saveStructure(http, props.kind, props.school, props.row, form, draftKey.value)
   draftKey.value = crypto.randomUUID()
-  await Promise.all(
-    ['admin-schools', 'admin-structure'].map((name) =>
-      client.invalidateQueries({ queryKey: [name] }),
-    ),
-  )
+  const queries = props.kind === 'term' ? ['admin-terms'] : ['admin-schools', 'admin-structure']
+  await Promise.all(queries.map((name) => client.invalidateQueries({ queryKey: [name] })))
   emit('close')
 })
 function submit() {
@@ -95,9 +96,25 @@ function submit() {
         >{{ t('catalog.shortName')
         }}<Input v-model:value="form.shortName" name="short_name" :maxlength="100"
       /></label>
-      <label v-if="kind === 'school' || kind === 'department'"
-        >{{ t('catalog.code') }}<Input v-model:value="form.code" name="code" :maxlength="64"
+      <label v-if="kind === 'school' || kind === 'department' || kind === 'term'"
+        >{{ t('catalog.code')
+        }}<Input v-model:value="form.code" name="code" :maxlength="64" :required="kind === 'term'"
       /></label>
+      <template v-if="kind === 'term'">
+        <label
+          >{{ t('catalog.starts_on')
+          }}<Input type="date" name="starts_on" required v-model:value="form.starts_on"
+        /></label>
+        <label
+          >{{ t('catalog.ends_on')
+          }}<Input
+            type="date"
+            name="ends_on"
+            required
+            :min="form.starts_on"
+            v-model:value="form.ends_on"
+        /></label>
+      </template>
       <template v-if="kind === 'school'">
         <label
           >{{ t('catalog.englishName')

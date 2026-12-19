@@ -40,6 +40,26 @@ export function createAdminApp(options: AppOptions = {}) {
         },
       },
       {
+        path: '/moderation/queue',
+        component: () => import('./features/academic/ModerationWorkbench.vue'),
+        meta: {
+          title: 'page.moderation.queueTitle',
+          permission: 'reviews.moderate',
+          capability: 'moderation',
+          menu: true,
+        },
+      },
+      {
+        path: '/moderation/content',
+        component: () => import('./features/academic/ModerationView.vue'),
+        meta: {
+          title: 'page.moderation.contentTitle',
+          permission: 'reviews.moderate',
+          capability: 'moderation',
+          menu: true,
+        },
+      },
+      {
         path: '/roles',
         component: () => import('./features/access/RolesView.vue'),
         meta: { title: 'roles.title', permission: 'platform.roles.read', menu: true },

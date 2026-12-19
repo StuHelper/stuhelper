@@ -6,14 +6,15 @@ import { covers, schoolScope } from '../../shared/scope'
 export type Schema = components['schemas']
 export type Entry = Schema['CourseItem'] | Schema['TeacherItem']
 export type Kind = 'course' | 'teacher'
-export type StructureKind = 'school' | 'campus' | 'department' | 'category' | 'nature'
+export type StructureKind = 'school' | 'campus' | 'department' | 'category' | 'nature' | 'term'
 export type StructureRow =
-  Schema['School'] | Schema['Campus'] | Schema['Department'] | Schema['Taxonomy']
+  Schema['School'] | Schema['Campus'] | Schema['Department'] | Schema['Taxonomy'] | Schema['Term']
 export const sections = {
   campus: 'campuses',
   department: 'departments',
   category: 'categories',
   nature: 'natures',
+  term: 'terms',
 } as const
 export function useCatalogAccess() {
   const { principal } = useRuntime()
@@ -65,6 +66,20 @@ export function useStructure() {
         params: { path: { school: school.value } },
       })
     ).data!
+  })
+}
+
+export function useAdminTerms() {
+  const { school, allows } = useCatalogAccess()
+  return useScopedQuery('admin-terms', async (api) => {
+    if (!school.value || !allows('catalog.read')) return []
+    return (
+      (
+        await api().GET('/api/v1/admin/schools/{school}/terms', {
+          params: { path: { school: school.value } },
+        })
+      ).data ?? []
+    )
   })
 }
 
@@ -180,6 +195,8 @@ export interface StructureDraft {
   shortName: string
   englishName: string
   description: string
+  starts_on: string
+  ends_on: string
   order: number
   status: 'active' | 'inactive'
   reason: string
@@ -225,6 +242,19 @@ export async function saveStructure(
       })
     else
       await api.POST('/api/v1/admin/schools/{school}/campuses', { params, body: { ...body, slug } })
+  } else if (kind === 'term') {
+    const body = {
+      ...common,
+      code: form.code.trim(),
+      starts_on: form.starts_on,
+      ends_on: form.ends_on,
+    }
+    if (row)
+      await api.PATCH('/api/v1/admin/schools/{school}/terms/{id}', {
+        params: { path: { school, id: row.id } },
+        body: { ...body, expected_revision: row.revision },
+      })
+    else await api.POST('/api/v1/admin/schools/{school}/terms', { params, body })
   } else if (kind === 'department') {
     const body = { ...common, code: form.code }
     if (row)
@@ -277,4 +307,135 @@ export async function updateLifecycle(
       await api.PATCH('/api/v1/admin/schools/{school}/courses/{id}', { params: { path }, body })
     else await api.PATCH('/api/v1/admin/schools/{school}/teachers/{id}', { params: { path }, body })
   }
+}
+
+export type AdminEntry = Schema['Review']
+export type Task = Schema['Task']
+export type Decision = Schema['DecideInputBody']
+export type ReviewScope = { school: string; campus?: string }
+export type ModerationFilter = { state: string; content_kind: string; category: string; q: string }
+
+export function useModerationPages(
+  mode: 'queue' | 'content',
+  scope: () => ReviewScope,
+  filters: () => ModerationFilter,
+) {
+  return useScopedPages<{ items: (Task | AdminEntry)[]; next_cursor: string }>({
+    name: 'admin-moderation',
+    enabled: () => !!scope().school,
+    args: () => [mode, scope(), filters()],
+    load: async (api, cursor) => {
+      const { state, content_kind, category, q } = filters()
+      const query = { ...scope(), q: q || undefined }
+      if (mode === 'queue') {
+        const { data } = await api().GET('/api/v1/admin/moderation/tasks', {
+          params: {
+            query: {
+              ...query,
+              state: (state || undefined) as Task['state'] | undefined,
+              content_kind: content_kind || undefined,
+              category: category || undefined,
+              after_id: cursor,
+            },
+          },
+        })
+        return { items: data!.items, next_cursor: data!.next_id ?? '' }
+      }
+      return (
+        await api().GET('/api/v1/admin/reviews', {
+          params: {
+            query: {
+              ...query,
+              state: (state || undefined) as AdminEntry['state'] | undefined,
+              kind: (content_kind || undefined) as AdminEntry['kind'] | undefined,
+              cursor,
+            },
+          },
+        })
+      ).data!
+    },
+  })
+}
+
+export function useQueueSummary(scope: () => ReviewScope) {
+  return useScopedQuery(
+    'admin-moderation-summary',
+    async (api) =>
+      (await api().GET('/api/v1/admin/moderation/summary', { params: { query: scope() } })).data!,
+    scope,
+  )
+}
+
+export function useDecisionDetail(id: string, queue: boolean) {
+  return useScopedQuery(
+    'admin-decision',
+    async (api) => {
+      const task = queue
+        ? (
+            await api().GET('/api/v1/admin/moderation/tasks/{id}', {
+              params: { path: { id } },
+            })
+          ).data
+        : undefined
+      const entry = (
+        await api().GET('/api/v1/admin/reviews/{id}', {
+          params: { path: { id: task?.target_id ?? id } },
+        })
+      ).data!
+      return { entry, task }
+    },
+    () => [queue, id],
+  )
+}
+
+export function useDecisionHistory(id: string) {
+  return useScopedPages({
+    name: 'admin-decision-history',
+    args: () => id,
+    load: async (api, before_id) => {
+      const { data } = await api().GET('/api/v1/admin/reviews/{id}/decisions', {
+        params: { path: { id }, query: { before_id } },
+      })
+      return { items: data!.items, next_cursor: data!.next_id ?? '' }
+    },
+  })
+}
+
+export async function decide(
+  http: HttpClient,
+  id: string,
+  queue: boolean,
+  body: Decision,
+  key: string,
+) {
+  const params = { path: { id }, header: { 'Idempotency-Key': key } }
+  const api = http.api()
+  return queue
+    ? (await api.POST('/api/v1/admin/moderation/tasks/{id}/decisions', { params, body })).data!
+    : (await api.POST('/api/v1/admin/reviews/{id}/moderate', { params, body })).data!
+}
+
+export async function applyBatch(
+  http: HttpClient,
+  query: ReviewScope,
+  body: Schema['BatchInputBody'],
+  key: string,
+) {
+  return (
+    (
+      await http.api().POST('/api/v1/admin/moderation/tasks/batch', {
+        params: { query, header: { 'Idempotency-Key': key } },
+        body,
+      })
+    ).data ?? []
+  )
+}
+
+export async function revealAuthor(http: HttpClient, id: string, reason: string) {
+  return (
+    await http.api().POST('/api/v1/admin/reviews/{id}/author-reveal', {
+      params: { path: { id } },
+      body: { reason: reason.trim() || undefined },
+    })
+  ).data!
 }

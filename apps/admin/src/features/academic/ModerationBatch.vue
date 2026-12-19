@@ -1,0 +1,183 @@
+<script setup lang="ts">
+import { computed, ref, shallowRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import {
+  Alert,
+  Button,
+  Card,
+  Form,
+  FormItem,
+  List,
+  ListItem,
+  Select,
+  Space,
+  Tag,
+} from 'ant-design-vue'
+import { useFormat, useRuntime, useScopedMutation, errorKey } from '@stuhelper/vue-core'
+import ReasonInput from '../../shared/ui/ReasonInput.vue'
+import { applyBatch, type Decision, type ReviewScope, type Schema, type Task } from './api'
+
+const props = defineProps<{ tasks: Task[]; scope: ReviewScope; blocked: boolean }>()
+const chosen = defineModel<string[]>('chosen', { required: true })
+const emit = defineEmits<{ changed: []; pending: [busy: boolean] }>()
+const { t } = useI18n()
+const format = useFormat()
+const { principal } = useRuntime()
+const reason = ref('')
+const batchAction = ref<Decision['action']>('approve')
+const selected = computed(() => props.tasks.filter((task) => chosen.value.includes(task.id)))
+const actions = computed(() =>
+  selected.value.some((t) => t.content_kind === 'review_append')
+    ? ['approve', 'reject']
+    : ['approve', 'reject', 'hide', 'remove', 'restore'],
+)
+type Outcome = {
+  id: string
+  ticket: string
+  kind: string
+  action: Decision['action']
+  state: string
+  target?: string
+}
+const completed = shallowRef<Outcome[]>()
+const preview = shallowRef<Schema['BatchInputBody']>()
+const batchRows = computed(
+  () =>
+    completed.value ??
+    (preview.value &&
+      selected.value.map((task) => ({
+        id: task.id,
+        ticket: task.ticket_no,
+        kind: task.content_kind,
+        action: batchAction.value,
+        state: 'ready',
+      }))),
+)
+const batch = useScopedMutation<Schema['BatchInputBody']>(async (http, body, key) => {
+  const targets = selected.value
+  const result = await applyBatch(http, props.scope, body, key)
+  // The server locks in target order, so pair the receipts by task ID.
+  const receipts = new Map(result.map((item) => [item.id, item]))
+  chosen.value = []
+  reason.value = ''
+  preview.value = undefined
+  completed.value = targets.map((task) => {
+    const receipt = receipts.get(task.id)
+    return {
+      id: task.id,
+      ticket: task.ticket_no,
+      kind: task.content_kind,
+      action: body.action,
+      state: receipt?.state ?? 'conflict',
+      target: receipt?.target_state,
+    }
+  })
+  emit('changed')
+})
+const busy = computed(() => props.blocked || batch.isPending.value)
+watch(batch.isPending, (value) => emit('pending', value))
+watch(
+  [chosen, batchAction, reason],
+  () => {
+    preview.value = undefined
+    if (chosen.value.length) completed.value = undefined
+    if (!batch.isPending.value) batch.reset()
+    if (!actions.value.includes(batchAction.value)) batchAction.value = 'approve'
+  },
+  { flush: 'sync' },
+)
+function prepare() {
+  if (
+    busy.value ||
+    !chosen.value.length ||
+    selected.value.length !== chosen.value.length ||
+    selected.value.some((task) => task.state !== 'waiting') ||
+    (!principal.value?.is_super_admin && !reason.value.trim())
+  )
+    return
+  preview.value = {
+    action: batchAction.value,
+    reason: reason.value.trim() || undefined,
+    items: selected.value.map(({ id, revision }) => ({ id, expected_revision: revision })),
+  }
+}
+function cancel() {
+  chosen.value = []
+  completed.value = undefined
+  reason.value = ''
+}
+</script>
+<template>
+  <Card
+    v-if="chosen.length > 0 || completed"
+    :bordered="false"
+    :title="t('page.moderation.batchTitle')"
+    data-testid="moderation-batch"
+  >
+    <template v-if="chosen.length">
+      <p class="text-muted-foreground mb-4 text-sm">
+        {{ t('page.moderation.batchHint', { count: format.number(chosen.length) }) }}
+      </p>
+      <Form layout="vertical" @submit.prevent="prepare">
+        <FormItem :label="t('page.moderation.action')" html-for="moderationview-field-5">
+          <Select
+            id="moderationview-field-5"
+            v-model:value="batchAction"
+            :disabled="busy"
+            :options="
+              actions.map((value) => ({ value, label: t(`page.moderation.actions.${value}`) }))
+            "
+          />
+        </FormItem>
+        <ReasonInput v-model="reason" />
+        <Button class="my-3" :disabled="busy" html-type="submit">{{
+          t('page.moderation.previewBatch')
+        }}</Button>
+      </Form>
+    </template>
+    <Alert
+      v-if="batch.error.value"
+      type="error"
+      show-icon
+      :message="t(errorKey(batch.error.value))"
+    />
+    <List v-if="batchRows" size="small" bordered class="mb-4" :data-source="batchRows">
+      <template #renderItem="{ item }">
+        <ListItem>
+          <div class="flex w-full min-w-0 flex-wrap items-center gap-2">
+            <div class="w-full min-w-0 break-words md:w-auto md:min-w-36 md:flex-1">
+              <span class="font-mono text-xs">{{ item.ticket }}</span>
+              · {{ t(`page.moderation.taskKind.${item.kind}`) }}
+            </div>
+            <Tag class="max-w-full whitespace-normal">{{
+              t(`page.moderation.actions.${item.action}`)
+            }}</Tag>
+            <Tag
+              :color="batch.error.value ? 'red' : item.state === 'ready' ? 'blue' : 'green'"
+              class="max-w-full whitespace-normal"
+            >
+              {{
+                batch.error.value
+                  ? t(errorKey(batch.error.value))
+                  : t(`page.moderation.batchState.${item.state}`)
+              }}
+            </Tag>
+            <Tag v-if="item.target">{{ t(`page.moderation.state.${item.target}`) }}</Tag>
+          </div>
+        </ListItem>
+      </template>
+    </List>
+    <Space class="mt-4" wrap>
+      <Button
+        v-if="preview"
+        type="primary"
+        :loading="batch.isPending.value"
+        :disabled="busy"
+        @click="batch.mutate(preview)"
+      >
+        {{ t('page.moderation.applyBatch') }}
+      </Button>
+      <Button :disabled="busy" @click="cancel">{{ t('page.common.cancel') }}</Button>
+    </Space>
+  </Card>
+</template>

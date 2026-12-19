@@ -4,6 +4,7 @@ import { Button, Card, Tabs, TabPane, Empty } from 'ant-design-vue'
 import { useI18n } from 'vue-i18n'
 import {
   useAdminSchools,
+  useAdminTerms,
   useCatalogAccess,
   useStructure,
   sections,
@@ -18,6 +19,7 @@ import StructureModal from './StructureModal.vue'
 const { t } = useI18n()
 const { school, allows, manages } = useCatalogAccess()
 const schools = useAdminSchools()
+const terms = useAdminTerms()
 const structure = useStructure()
 const section = ref<keyof typeof sections>('campus')
 const editing = ref<{
@@ -30,10 +32,20 @@ watch(school, () => (editing.value = undefined))
 async function reload() {
   const previous = editing.value
   if (!previous) return
-  const list = await schools.refetch()
-  const result = await structure.refetch()
-  if (previous !== editing.value || list.error || result.error) return
-  const rows = previous.kind === 'school' ? list.data : result.data?.[sections[previous.kind]]
+  const kind = previous.kind
+  const result =
+    kind === 'school'
+      ? await schools.refetch()
+      : kind === 'term'
+        ? await terms.refetch()
+        : await structure.refetch()
+  if (previous !== editing.value || result.error) return
+  const rows =
+    kind === 'school'
+      ? schools.data.value
+      : kind === 'term'
+        ? terms.data.value
+        : structure.data.value?.[sections[kind]]
   const row = rows?.find((r) => r.id === previous.row?.id)
   if (row) editing.value = { kind: previous.kind, row, formKey: previous.formKey + 1 }
   else editing.value = { ...previous, missing: true }
@@ -91,14 +103,30 @@ async function reload() {
               >{{ t('catalog.create', { kind: t('catalog.' + section) }) }}</Button
             >
           </template>
-          <TabPane v-for="(collection, kind) in sections" :key="kind" :tab="t('catalog.' + kind)">
+          <TabPane
+            v-for="(collection, kind) in sections"
+            :key="kind"
+            :tab="t('catalog.' + kind)"
+            :disabled="kind === 'term' && !allows('catalog.read')"
+          >
+            <CatalogAlert
+              v-if="kind === 'term'"
+              :error="terms.error.value"
+              read
+              @reload="terms.refetch()"
+            />
             <CatalogTable
-              :fields="[
-                'name',
-                kind === 'campus' ? 'slug' : kind === 'department' ? 'code' : 'order',
-              ]"
-              :rows="(structure.data.value?.[collection] ?? []) as StructureRow[]"
-              :busy="structure.isFetching.value"
+              :fields="
+                kind === 'term'
+                  ? ['name', 'code', 'starts_on', 'ends_on']
+                  : ['name', kind === 'campus' ? 'slug' : kind === 'department' ? 'code' : 'order']
+              "
+              :rows="
+                (collection === 'terms'
+                  ? (terms.data.value ?? [])
+                  : (structure.data.value?.[collection] ?? [])) as StructureRow[]
+              "
+              :busy="kind === 'term' ? terms.isFetching.value : structure.isFetching.value"
             >
               <template #actions="{ record }">
                 <Button
