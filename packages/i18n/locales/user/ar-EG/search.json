@@ -15,5 +15,13 @@
   "search.searching": "جارٍ البحث…",
   "search.submit": "بحث",
   "search.title": "البحث",
-  "search.typeToSearch": "اكتب كلمة للبحث."
+  "search.typeToSearch": "اكتب كلمة للبحث.",
+  "search.votes.cancel": "سحب التصويت",
+  "search.votes.description": "تصويتاتك بمفيد أو غير مفيد على التقييمات. افتح التقييم لتغيير التصويت أو سحبه.",
+  "search.votes.down": "غير مفيد",
+  "search.votes.empty": "لم تصوّت بعد.",
+  "search.votes.readable": "المحتوى المتاح الذي صوّتُّ عليه",
+  "search.votes.review": "تقييم",
+  "search.votes.title": "تصويتاتي",
+  "search.votes.up": "مفيد"
 }

@@ -1,7 +1,21 @@
 {
+  "me.appeal": "Demander un réexamen",
+  "me.backToReviews": "Retour à mes avis",
+  "me.content": "Mon contenu",
+  "me.continueEditing": "Continuer la modification",
+  "me.deleteDraft": "Supprimer le brouillon",
+  "me.deleteDraftConfirm": "Supprimer ce brouillon non publié ?",
+  "me.draftNormal": "Brouillon",
+  "me.draftWithdrawn": "Retiré pour modification",
   "me.groups.account": "Compte",
   "me.links.privacy": "Conditions acceptées",
   "me.overview": "Vue d’ensemble",
+  "me.ownEntry": "Mon contenu",
   "me.profile.edit": "Modifier le profil",
+  "me.reviewEmpty.drafts": "Aucun brouillon.",
+  "me.reviewEmpty.entries": "Vous n’avez encore publié aucun avis.",
+  "me.reviewTabs.drafts": "Brouillons",
+  "me.reviewTabs.entries": "Mes avis",
+  "me.reviews": "Mes avis",
   "me.title": "Espace personnel"
 }

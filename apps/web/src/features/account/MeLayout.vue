@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import { useCapabilities } from '@stuhelper/vue-core'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute } from 'vue-router'
 import PageHeader from '../../shared/ui/PageHeader.vue'
@@ -22,8 +24,10 @@ const route = useRoute()
 const covers = (to: string) => route.path === to || (to !== '/me' && route.path.startsWith(`${to}/`))
 // The most specific link wins.
 const current = (to: string) =>
-  covers(to) && !links.some((link) => link.to !== to && link.to.startsWith(`${to}/`) && covers(link.to))
-const links = meLinks
+  covers(to) &&
+  !links.value.some((link) => link.to !== to && link.to.startsWith(`${to}/`) && covers(link.to))
+const { has } = useCapabilities()
+const links = computed(() => meLinks.filter((link) => !link.capability || has(link.capability)))
 </script>
 
 <template>

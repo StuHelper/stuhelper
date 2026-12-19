@@ -15,5 +15,13 @@
   "search.searching": "Recherche en cours…",
   "search.submit": "Rechercher",
   "search.title": "Recherche",
-  "search.typeToSearch": "Saisissez un mot-clé pour rechercher."
+  "search.typeToSearch": "Saisissez un mot-clé pour rechercher.",
+  "search.votes.cancel": "Retirer mon vote",
+  "search.votes.description": "Vos votes utile et pas utile sur les avis. Ouvrez un avis pour modifier ou retirer votre vote.",
+  "search.votes.down": "Pas utile",
+  "search.votes.empty": "Vous n’avez pas encore voté.",
+  "search.votes.readable": "Contenus accessibles pour lesquels j’ai voté",
+  "search.votes.review": "Avis",
+  "search.votes.title": "Mes votes",
+  "search.votes.up": "Utile"
 }

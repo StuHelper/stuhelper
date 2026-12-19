@@ -15,5 +15,13 @@
   "search.searching": "Идёт поиск…",
   "search.submit": "Найти",
   "search.title": "Поиск",
-  "search.typeToSearch": "Введите ключевое слово."
+  "search.typeToSearch": "Введите ключевое слово.",
+  "search.votes.cancel": "Отозвать голос",
+  "search.votes.description": "Ваши голоса «полезно» и «бесполезно» за отзывы. Чтобы изменить или отменить голос, откройте отзыв.",
+  "search.votes.down": "Бесполезно",
+  "search.votes.empty": "Вы ещё не голосовали.",
+  "search.votes.readable": "Доступные публикации с моими голосами",
+  "search.votes.review": "Отзыв",
+  "search.votes.title": "Мои голоса",
+  "search.votes.up": "Полезно"
 }

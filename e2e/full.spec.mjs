@@ -388,6 +388,275 @@ async function revoke(page, row, reason = '') {
   expect((await revoked).status()).toBe(204)
   await expect(row).toHaveCount(0)
 }
+async function acceptTermsIfRequired(page) {
+  const current = await page.request.get(web + session)
+  expect(current.ok()).toBe(true)
+  if (!(await current.json()).consent_required) return
+  await page.getByRole('checkbox').check()
+  const accepted = response(page, 'POST', 'auth/consents')
+  await button(page, '同意并继续').click()
+  expect((await accepted).status()).toBe(200)
+  await expect(page.locator('li.line .name').first()).toBeVisible()
+}
+
+test('Reviews • publishing, draft conflicts, private identity, interaction and RTL', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(90000)
+  page.setDefaultTimeout(8500)
+  const reader = await browser.newPage()
+  reader.setDefaultTimeout(8500)
+  const api = web + '/api/v1/'
+  async function headers(p) {
+    return {
+      Origin: web,
+      'X-CSRF-Token': (await p.context().cookies()).find((c) => c.name === 'stuhelper_csrf').value,
+      'Idempotency-Key': crypto.randomUUID(),
+    }
+  }
+  async function enter(p, user) {
+    await p.goto(web + '/courses')
+    await login(p, user)
+    await acceptTermsIfRequired(p)
+    await p.goto(web + '/courses?school=east')
+  }
+  async function submit(p, method, path, trigger, status = 200) {
+    await expect(trigger).toBeEnabled()
+    const result = response(p, method, path)
+    await trigger.click()
+    const res = await result
+    expect(res.status(), path).toBe(status)
+    return res.json()
+  }
+  try {
+    await enter(page, 'member')
+    await enter(reader, 'admin')
+    const author = await (await page.request.get(web + session)).json()
+    const clientErrors = []
+    for (const client of [page, reader]) {
+      client.on('pageerror', (err) => clientErrors.push(err.message))
+      client.on('response', (res) => {
+        if (res.status() >= 500) clientErrors.push(new URL(res.url()).pathname)
+      })
+    }
+    const threshold = await reader.request.put(
+      api + 'admin/policies/reviews.min_reviews_for_rating',
+      {
+        headers: { ...(await headers(reader)), 'X-School-ID': 'east' },
+        data: { school: 'east', expected_revision: 0, value: 2, reason: 'Review threshold test' },
+      },
+    )
+    expect(threshold.status()).toBe(200)
+    const line = page.locator('li.line').filter({ hasText: '高等数学' })
+    const name = line.locator('a.name')
+    const coursePath = await name.getAttribute('href')
+    await name.click()
+    const editor = page.locator('form.editor.card')
+    async function compose(title, signed) {
+      await page.locator('.subject-head .write').click()
+      await editor.getByRole('group', { name: '评课学期' }).locator('.choice').first().click()
+      await editor.getByRole('group', { name: '任课教师' }).locator('.choice').first().click()
+      for (const [i, value] of [5, 4, 3, 2, 1].entries()) {
+        await editor
+          .locator('.rating-group')
+          .nth(i)
+          .locator('.rating-option')
+          .nth(value - 1)
+          .click()
+      }
+      await editor.locator('input.input').first().fill(title)
+      await editor.locator('textarea').fill('Synthetic body ' + title)
+      await editor.locator('.grade-input .choice').filter({ hasText: '百分制' }).click()
+      await editor.locator('.grade-percent').fill('92')
+      await chooseOption(page, editor.locator('.app-select-trigger'), '闭卷考试')
+      if (signed) await editor.locator('.check.switch').click()
+    }
+    await compose('Anonymous course notes', false)
+    const root = await submit(page, 'POST', 'schools/east/reviews', button(editor, '发布'))
+    expect(root).toMatchObject({
+      signed: false,
+      state: 'published',
+      grade: { scale: 'percent', value: 92 },
+      assessment_method: 'closed_book',
+      ratings: { recommendation: 5, quality: 4, difficulty: 3, workload: 2, grading: 1 },
+    })
+    expect(root).not.toHaveProperty('author')
+    const path = 'reviews/' + root.short_code
+    await expect(page.locator('.stats')).toContainText('数据较少')
+    // Check the reader's entire subject view before there are any signed contributions.
+    await reader.goto(web + coursePath)
+    await expect(reader.locator('.review-name')).toHaveText('匿名用户')
+    const publicDOM = await reader.locator('main').innerHTML()
+    const publicPage = await (
+      await reader.request.get(
+        api + 'schools/east/reviews?target_kind=course&target_id=' + root.target_id,
+      )
+    ).json()
+    expect(publicPage.items).toHaveLength(1)
+    for (const secret of [author.id, author.username, author.display_name]) {
+      expect(secret).toBeTruthy()
+      expect(publicDOM).not.toContain(secret)
+      expect(JSON.stringify(publicPage)).not.toContain(secret)
+    }
+    await page.locator('.subnav a[href="/courses"]').click()
+    await expect(line.locator('.cell.small').last()).toHaveText('1')
+    await expect(line.locator('.rec .d-level')).toHaveCount(0)
+    await name.click()
+    await compose('Signed course notes', true)
+    const draft = await submit(page, 'POST', 'me/review-drafts', button(editor, '保存草稿'))
+    const draftPath = 'me/review-drafts/' + draft.id
+    await expect(editor).toContainText('草稿已保存')
+    const other = await page.context().newPage()
+    await other.goto(web + '/me/reviews?tab=drafts')
+    await button(other, '继续编辑').click()
+    const newer = other.locator('form.editor')
+    await newer.locator('textarea').fill('A newer saved version')
+    const changed = await submit(other, 'PATCH', draftPath, button(newer, '保存草稿'))
+    expect(changed.revision).toBe(draft.revision + 1)
+    await expect(button(newer, '保存草稿')).toBeEnabled()
+    await other.close()
+    await editor.locator('textarea').fill('Preserve my text')
+    await submit(page, 'PATCH', draftPath, button(editor, '保存草稿'), 409)
+    await button(editor, '查看已保存版本').click()
+    await expect(editor).toContainText('A newer saved version')
+    await button(editor, '用当前内容更新此版本').click()
+    const signed = await submit(page, 'POST', draftPath + '/publish', button(editor, '发布'))
+    expect(signed).toMatchObject({
+      signed: true,
+      body: 'Preserve my text',
+      author: { username: author.username },
+    })
+    expect(await (await page.request.get(api + 'me/review-drafts')).json()).toEqual([])
+    await expect(page.locator('.stats .radar .shape')).toHaveCount(1)
+    await expect(page.locator('.stats .dist li')).toHaveCount(5)
+    await expect(page.locator('.stats .trend')).toBeVisible()
+    await expect(page.locator('.stats')).toContainText('闭卷考试')
+    await page.locator('.subnav a[href="/courses"]').click()
+    await expect(line.locator('.cell.small').last()).toHaveText('2')
+    await expect(line.locator('.rec .d-level')).toHaveText('强烈推荐')
+    for (const label of ['评价最多', '最推荐']) {
+      await chooseOption(page, page.getByRole('combobox', { name: '排序' }), label)
+      await expect(page.locator('li.line .name').first()).toHaveText('高等数学')
+    }
+    await line.locator('.peek').click()
+    await expect(page.locator('.d-drawer .verdict-level')).toHaveText('强烈推荐')
+    await button(page.locator('.d-drawer'), '关闭').click()
+    await page.goto(web + '/me/reviews')
+    await page.locator('.own-rows .row-title').filter({ hasText: root.title }).click()
+    await expect(page).toHaveURL(web + '/me/reviews/' + root.id)
+    const own = page.locator('article.review').first()
+    await button(own, '编辑').click()
+    await own.locator('.review-panel textarea').fill('Edited while the window is open')
+    const edited = await submit(
+      page,
+      'PATCH',
+      path,
+      own.locator('.review-panel button[type=submit]'),
+    )
+    expect(edited.revision).toBe(2)
+    await expect(own.locator('.review-body')).toHaveText(edited.body)
+    await own.locator('.review-followup-form textarea').fill('An extra note')
+    await submit(page, 'POST', path + '/actions', own.locator('.review-followup-form button'))
+    await expect(own.locator('.review-append')).toHaveText('An extra note')
+    await reader.goto(web + '/' + path)
+    await expect(reader).toHaveURL(web + coursePath + '?review=' + root.short_code)
+    const card = reader.locator('.pinned > article')
+    await expect(card.locator('.review-name')).toHaveText('匿名用户')
+    const detail = await (await reader.request.get(api + path)).json()
+    expect(detail).not.toHaveProperty('author')
+    expect(detail).not.toHaveProperty('author_id')
+    for (const secret of [author.id, author.username, author.display_name].filter(Boolean)) {
+      expect(JSON.stringify(detail)).not.toContain(secret)
+      expect(await card.evaluate((node) => node.outerHTML)).not.toContain(secret)
+    }
+    for (const [side, vote] of [
+      ['up', 1],
+      ['down', -1],
+      ['down', 0],
+      ['up', 1],
+    ]) {
+      const voted = await submit(reader, 'PUT', path + '/vote', card.locator('.vote.' + side))
+      expect(voted.vote).toBe(vote)
+      await expect(card.locator('.vote-score')).toHaveText(String(vote))
+    }
+    await card.locator('.reply-action').click()
+    const inline = card.locator('.editor.inline')
+    await inline.locator('textarea').fill('Synthetic reply')
+    const reply = await submit(
+      reader,
+      'POST',
+      path + '/replies',
+      inline.locator('button[type=submit]'),
+    )
+    await expect(card.locator('.thread .review-body')).toHaveText(reply.body)
+    await expect(card.locator(':scope > .review-foot .reply-action')).toContainText('1')
+    expect((await (await reader.request.get(api + path)).json()).reply_count).toBe(1)
+    await card.locator('.thread .reply-action').click()
+    await inline.locator('textarea').fill('Nested synthetic reply')
+    const nested = await submit(
+      reader,
+      'POST',
+      path + '/replies',
+      inline.locator('button[type=submit]'),
+    )
+    expect(nested).toMatchObject({ parent_id: reply.id, root_id: root.id })
+    await expect(card.locator('.thread-children .review-body')).toHaveText(nested.body)
+    await reader.goto(web + '/reviews/' + nested.short_code)
+    await expect(card.locator('.thread-children article.focused')).toContainText(nested.body)
+    await card.locator(':scope > .review-head .corner-action').click()
+    await card.locator('.violation-trigger').click()
+    await reader.locator('.violation-option').filter({ hasText: '教师或课程对应错误' }).click()
+    await card.locator('.review-panel textarea').fill('Review report')
+    const report = await submit(
+      reader,
+      'POST',
+      path + '/actions',
+      card.locator('.review-panel button[type=submit]'),
+    )
+    expect(report.task_id).toBeTruthy()
+    await reader.goto(web + '/me/votes')
+    await expect(reader.locator('main a[href="/' + path + '"]')).toBeVisible()
+    await submit(reader, 'PUT', path + '/vote', button(reader, '取消投票'))
+    await expect(reader.locator('main a[href="/' + path + '"]')).toHaveCount(0)
+    await page.goto(web + coursePath)
+    await page.getByRole('tab', { name: '任课教师' }).click()
+    await page.locator('.related a').filter({ hasText: '张示例' }).click()
+    await expect(page.locator('.feed .review-title')).toHaveCount(2)
+    await page.getByRole('tab', { name: '导师评价' }).click()
+    await expect(page.locator('.feed')).toContainText('暂无导师评论')
+    await page.locator('.subject-head .write').click()
+    await editor.getByRole('group', { name: '评课学期' }).locator('.choice').first().click()
+    for (const group of await editor.locator('.rating-group').all())
+      await group.locator('.rating-option').last().click()
+    await editor.locator('input.input').first().fill('Synthetic mentor')
+    await editor.locator('textarea').fill('Synthetic supervision')
+    const mentor = await submit(page, 'POST', 'schools/east/reviews', button(editor, '发布'))
+    expect(mentor).toMatchObject({
+      kind: 'mentor',
+      target_kind: 'teacher',
+      target_id: root.teacher_ids[0],
+    })
+    await expect(page.locator('.feed .review-title')).toHaveText(mentor.title)
+    await page.locator('.launcher-bar').click()
+    await page.locator('.launcher-input').fill('MATH101')
+    await page.locator('.launcher-row').filter({ hasText: '高等数学' }).click()
+    await expect(editor).toBeVisible()
+    await button(editor, '取消').click()
+    await expect(page).toHaveURL(web + coursePath)
+    await page.setViewportSize({ width: 375, height: 810 })
+    await changeLanguage(page, 'ar-EG')
+    await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
+    await expect(page.locator('.stats .dist')).toBeVisible()
+    await expect(page.locator('.stats .radar')).toBeVisible()
+    await expect(page.locator('.feed .review-title')).toHaveCount(2)
+    await noOverflow(page)
+    expect(clientErrors).toEqual([])
+  } finally {
+    await reader.close()
+  }
+})
+
 test('Admin • scoped roles, four dimensions, policy reasons and immediate revocation', async ({
   page,
   browser,
@@ -835,7 +1104,8 @@ test('Web • campus, directories, detail, search, private cache and Arabic RTL'
   }
   await expect(page.locator('.facts-card')).toContainText('MATH101')
   await expect(page.locator('.facts-card')).toContainText('必修')
-  await expect(page.locator('.subject-layout [role=tab]')).toHaveCount(1)
+  await expect(page.locator('.subject-layout [role=tab]')).toHaveCount(2)
+  await page.getByRole('tab', { name: '任课教师' }).click()
   await expect(
     page.locator('a[href^="/compare"], a[href^="/resources"], a[href^="/me/favorites"]'),
   ).toHaveCount(0)
@@ -843,6 +1113,7 @@ test('Web • campus, directories, detail, search, private cache and Arabic RTL'
   await expect(page).toHaveURL(/\/teachers\/\d{10}$/)
   await expect(page.locator('h1')).toHaveText('张示例')
   const teacherCode = new URL(page.url()).pathname.split('/').at(-1)
+  await page.getByRole('tab', { name: '教授过的课程' }).click()
   const cached = page.waitForResponse((r) => r.url() === url && r.status() === 304)
   await page.locator('.related a').filter({ hasText: '高等数学' }).click()
   expect((await cached).request().headers()['if-none-match']).toBe(tag)
@@ -1123,8 +1394,7 @@ test('Catalog • cursor pages and complete department previews beyond the first
   await button(page, '加载更多').click()
   await expect(page.locator('tbody tr[data-row-key]')).toHaveCount(32)
   await page.goto(web + '/courses?school=west')
-  await page.getByRole('checkbox').check()
-  await button(page, '同意并继续').click()
+  await acceptTermsIfRequired(page)
   await expect(page.locator('li.line .name')).toHaveCount(30)
   await button(page, '按学院').click()
   await expect(page.locator('.group-head')).toContainText('33')

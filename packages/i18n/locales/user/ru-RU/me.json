@@ -1,7 +1,21 @@
 {
+  "me.appeal": "Запросить пересмотр",
+  "me.backToReviews": "Назад к моим отзывам",
+  "me.content": "Моё содержимое",
+  "me.continueEditing": "Продолжить редактирование",
+  "me.deleteDraft": "Удалить черновик",
+  "me.deleteDraftConfirm": "Удалить этот неопубликованный черновик?",
+  "me.draftNormal": "Черновик",
+  "me.draftWithdrawn": "Отозван для правки",
   "me.groups.account": "Аккаунт",
   "me.links.privacy": "Принятые условия",
   "me.overview": "Обзор",
+  "me.ownEntry": "Моя запись",
   "me.profile.edit": "Изменить профиль",
+  "me.reviewEmpty.drafts": "Черновиков нет.",
+  "me.reviewEmpty.entries": "Вы ещё не публиковали отзывов.",
+  "me.reviewTabs.drafts": "Черновики",
+  "me.reviewTabs.entries": "Мои отзывы",
+  "me.reviews": "Мои отзывы",
   "me.title": "Личный кабинет"
 }

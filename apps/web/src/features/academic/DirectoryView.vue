@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import RatingLevel from './ratings/RatingLevel.vue'
+import { recommendationLevel } from './ratings/levels'
+import { useCapabilities } from '@stuhelper/vue-core'
 import { teacherPath } from './paths'
 import { ChevronsDownUp, ChevronsUpDown, Eye } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, onDeactivated, ref, watch } from 'vue'
@@ -23,6 +26,7 @@ import RowMore from '../../shared/ui/RowMore.vue'
 
 const route = useRoute()
 const kind = route.meta.kind === 'course' ? 'course' : 'teacher'
+const { has } = useCapabilities()
 const { t } = useI18n()
 const format = useFormat()
 const { school, schools, profile } = useActiveSchool()
@@ -38,7 +42,12 @@ const filters = computed<CourseFilter>(() => {
     q: q || undefined,
     campus: campus || undefined,
     department_id: department || undefined,
-    sort: sort === 'recent' || (sort === 'code' && kind === 'course') ? sort : 'name',
+    sort:
+      (has('reviews') && (sort === 'recommend' || sort === 'reviews')) ||
+      sort === 'recent' ||
+      (sort === 'code' && kind === 'course')
+        ? sort
+        : 'name',
     ...(kind === 'course'
       ? {
           category_id: category || undefined,
@@ -358,6 +367,8 @@ const columns = computed(() => {
           :aria-label="t('browse.sort')"
           @update:model-value="(value: string) => set({ sort: value === 'name' ? undefined : value })"
         >
+          <option v-if="has('reviews')" value="reviews">{{ t('browse.mostReviews') }}</option>
+          <option v-if="has('reviews')" value="recommend">{{ t('browse.mostRecommended') }}</option>
           <option value="recent">{{ t('catalog.byRecent') }}</option>
           <option v-if="kind === 'course'" value="code">{{ t('catalog.byCode') }}</option>
           <option value="name">
@@ -445,9 +456,20 @@ const columns = computed(() => {
               <p class="row-meta">
                 <span class="wrap">{{ departmentName(row.department_id ?? '') }}</span>
                 <span>{{ row.title }}</span>
+                <span v-if="has('reviews')">
+                  {{
+                    row.review_count
+                      ? t('browse.reviewCount', { p0: format.number(row.review_count) })
+                      : t('browse.noReviews')
+                  }}
+                </span>
               </p>
             </div>
             <div class="row-end">
+              <RatingLevel
+                v-if="has('reviews') && recommendationLevel[row.recommendation]"
+                :level="recommendationLevel[row.recommendation]"
+              />
               <button
                 class="btn btn-sm btn-icon btn-quiet desk"
                 type="button"

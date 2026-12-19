@@ -1,7 +1,21 @@
 {
+  "me.appeal": "Solicitar revisión",
+  "me.backToReviews": "Volver a mis reseñas",
+  "me.content": "Mi contenido",
+  "me.continueEditing": "Seguir editando",
+  "me.deleteDraft": "Eliminar borrador",
+  "me.deleteDraftConfirm": "¿Eliminar este borrador sin publicar?",
+  "me.draftNormal": "Borrador",
+  "me.draftWithdrawn": "Retirado para editar",
   "me.groups.account": "Cuenta",
   "me.links.privacy": "Condiciones aceptadas",
   "me.overview": "Resumen",
+  "me.ownEntry": "Mi entrada",
   "me.profile.edit": "Editar perfil",
+  "me.reviewEmpty.drafts": "No tienes borradores.",
+  "me.reviewEmpty.entries": "Aún no has publicado reseñas.",
+  "me.reviewTabs.drafts": "Borradores",
+  "me.reviewTabs.entries": "Mis reseñas",
+  "me.reviews": "Mis reseñas",
   "me.title": "Área personal"
 }

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useCapabilities } from '@stuhelper/vue-core'
+import StatisticsPanel from './StatisticsPanel.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import SideDrawer from '../../shared/ui/SideDrawer.vue'
@@ -7,6 +9,7 @@ import { subjectPath } from './paths'
 
 const props = defineProps<{ kind: Kind; id?: string; name?: string; note?: string }>()
 defineEmits<{ close: [] }>()
+const { has } = useCapabilities()
 const { t, n } = useI18n()
 const { entry, course, teacher, data, related, error, refetch } = useDetail(props.kind, () => props.id)
 const biography = computed(() => teacher.value?.bio || course.value?.description)
@@ -38,6 +41,14 @@ const subtitle = computed(() => {
       <span class="visually-hidden">{{ t('common.loading') }}</span>
       <span class="block-tall" aria-hidden="true" />
     </div>
+    <StatisticsPanel
+      v-if="has('reviews') && entry && data"
+      quick
+      :kind="kind"
+      :name="entry.name"
+      :target-id="entry.id"
+      :school-id="data.school.slug"
+    />
     <section v-if="related?.length" class="stack-sm">
       <h3 class="d-title">
         {{ t(kind === 'course' ? 'browse.instructors' : 'browse.taughtCourses') }}

@@ -1,6 +1,7 @@
 import { computed, watch, type Ref } from 'vue'
 import {
   readStorage,
+  useRuntime,
   useScopedQuery,
   useSchoolScope,
   writeStorage,
@@ -9,13 +10,7 @@ import {
 import type { components, paths } from '@stuhelper/client-core'
 import { useProfile } from '../account/api'
 
-export const dimensions = [
-  'recommendation',
-  'quality',
-  'difficulty',
-  'workload',
-  'grading',
-] as const
+export const dimensions = ['recommendation', 'quality', 'difficulty', 'workload', 'grading'] as const
 export type Kind = 'course' | 'teacher'
 export type Schema = components['schemas']
 export function useSchools() {
@@ -29,8 +24,7 @@ export function useActiveSchool() {
   const storageKey = 'stuhelper.school'
   const school = computed(() => {
     const options = schools.data.value ?? []
-    const find = (slug?: string | null) =>
-      options.find((s) => s.slug === slug?.trim().toLowerCase())
+    const find = (slug?: string | null) => options.find((s) => s.slug === slug?.trim().toLowerCase())
     const requested = find(scope.value)
     if (requested || profile.isPending.value) return requested
     return find(profile.data.value?.preferred_school) ?? find(readStorage(storageKey)) ?? options[0]
@@ -54,19 +48,14 @@ export function useStructure(slug: Ref<string | undefined>) {
     'structure',
     async (api) => {
       if (!slug.value) return null
-      return (
-        await api().GET('/api/v1/schools/{school}', { params: { path: { school: slug.value } } })
-      ).data!
+      return (await api().GET('/api/v1/schools/{school}', { params: { path: { school: slug.value } } }))
+        .data!
     },
     () => slug.value,
   )
 }
 
-export function useDirectory(
-  kind: Kind,
-  slug: Ref<string | undefined>,
-  filters: Ref<CourseFilter>,
-) {
+export function useDirectory(kind: Kind, slug: Ref<string | undefined>, filters: Ref<CourseFilter>) {
   const structure = useStructure(slug)
   const query = useScopedInfiniteQuery<Schema['CoursesPage'] | Schema['TeachersPage']>({
     name: 'directory',
@@ -168,9 +157,7 @@ export function useDetail(kind: Kind, code: () => string | undefined) {
     () => [kind, code()],
   )
   const data = query.data
-  const course = computed(() =>
-    data.value && 'course' in data.value ? data.value.course : undefined,
-  )
+  const course = computed(() => (data.value && 'course' in data.value ? data.value.course : undefined))
   const teacher = computed(() =>
     data.value && 'teacher' in data.value ? data.value.teacher : undefined,
   )
@@ -195,5 +182,195 @@ export function useRecentCourses(slug: Ref<string | undefined>) {
       return (await api().GET('/api/v1/schools/{school}/courses', { params })).data!.items
     },
     () => slug.value,
+  )
+}
+
+export type Recommendation = Schema['ReviewSummary']['recommendation']
+export type Review = Schema['Review']
+export type Grade = Schema['Grade']
+export type Draft = Schema['ReviewDraft']
+export type Band = { level: number; samples: number; courses?: number; ratio?: number }
+export type ReviewKind = Review['kind']
+export type AssessmentMethod = NonNullable<Review['assessment_method']>
+export function levels(ratings?: Schema['DraftRatings']) {
+  return dimensions.map((name) => ratings?.[name] ?? 0)
+}
+
+export function useReviewSummary(school: () => string, kind: Kind, id: () => string) {
+  return useScopedQuery(
+    'review-summary',
+    async (api) => {
+      const params = { path: { school: school() }, query: { target_kind: kind, target_id: id() } }
+      return (await api().GET('/api/v1/schools/{school}/reviews/summary', { params })).data!
+    },
+    () => [school(), kind, id()],
+  )
+}
+export function useComposer(school: () => string, kind: Kind, id: () => string) {
+  return useScopedQuery(
+    'review-composer',
+    async (api) => {
+      const params = { path: { school: school() }, query: { target_kind: kind, target_id: id() } }
+      return (await api().GET('/api/v1/schools/{school}/reviews/composer', { params })).data!
+    },
+    () => [school(), kind, id()],
+  )
+}
+export function useReview(code: () => string | undefined) {
+  return useScopedQuery(
+    'review-detail',
+    async (api) => {
+      const short_code = code()
+      if (!short_code) return null
+      return (await api().GET('/api/v1/reviews/{short_code}', { params: { path: { short_code } } }))
+        .data!
+    },
+    code,
+  )
+}
+export function useDrafts() {
+  return useScopedQuery(
+    'review-drafts',
+    async (api) => (await api().GET('/api/v1/me/review-drafts')).data ?? [],
+  )
+}
+export function useMyReviews() {
+  return useScopedInfiniteQuery({
+    name: 'review-mine',
+    args: () => null,
+    load: async (api, cursor) =>
+      (await api().GET('/api/v1/me/reviews', { params: { query: { cursor } } })).data!,
+  })
+}
+export function useMyReview(id: () => string) {
+  return useScopedQuery(
+    'review-own',
+    async (api) =>
+      (await api().GET('/api/v1/me/reviews/{id}', { params: { path: { id: id() } } })).data!,
+    id,
+  )
+}
+export function useMyVotes() {
+  return useScopedQuery(
+    'review-votes',
+    async (api) => (await api().GET('/api/v1/me/review-votes')).data ?? [],
+  )
+}
+export function useFeed(
+  school: () => string,
+  filters: () => NonNullable<paths['/api/v1/schools/{school}/reviews']['get']['parameters']['query']>,
+) {
+  return useScopedInfiniteQuery({
+    name: 'review-feed',
+    args: () => [school(), filters()],
+    load: async (api, cursor) =>
+      (
+        await api().GET('/api/v1/schools/{school}/reviews', {
+          params: { path: { school: school() }, query: { ...filters(), cursor } },
+        })
+      ).data!,
+  })
+}
+export function useReviewAPI() {
+  const { http, client } = useRuntime()
+  const invalidate = async (catalog = false) => {
+    const names = [
+      'review-feed',
+      'review-detail',
+      'review-mine',
+      'review-own',
+      'review-votes',
+      'review-composer',
+      'review-drafts',
+    ]
+    if (catalog)
+      names.push('review-summary', 'directory', 'department-courses', 'catalog-detail', 'recent-courses')
+    await Promise.all(names.map((name) => client.invalidateQueries({ queryKey: [name] })))
+  }
+  const header = (key: string) => ({ 'Idempotency-Key': key })
+  return {
+    invalidate,
+    async create(school: string, body: Schema['NewReview'], key: string) {
+      return (
+        await http.api().POST('/api/v1/schools/{school}/reviews', {
+          params: { path: { school }, header: header(key) },
+          body,
+        })
+      ).data!
+    },
+    async reply(short_code: string, body: Schema['ReviewReply'], key: string) {
+      return (
+        await http.api().POST('/api/v1/reviews/{short_code}/replies', {
+          params: { path: { short_code }, header: header(key) },
+          body,
+        })
+      ).data!
+    },
+    async edit(short_code: string, body: Schema['PatchReviewInputBody']) {
+      return (
+        await http
+          .api()
+          .PATCH('/api/v1/reviews/{short_code}', { params: { path: { short_code } }, body })
+      ).data!
+    },
+    async act(short_code: string, body: Schema['ReviewAction'], key: string) {
+      return (
+        await http.api().POST('/api/v1/reviews/{short_code}/actions', {
+          params: { path: { short_code }, header: header(key) },
+          body,
+        })
+      ).data!
+    },
+    async vote(short_code: string, vote: -1 | 0 | 1) {
+      return (
+        await http
+          .api()
+          .PUT('/api/v1/reviews/{short_code}/vote', { params: { path: { short_code } }, body: { vote } })
+      ).data!
+    },
+    async listDrafts() {
+      return (await http.api().GET('/api/v1/me/review-drafts')).data ?? []
+    },
+    async createDraft(body: Schema['NewDraft']) {
+      return (await http.api().POST('/api/v1/me/review-drafts', { body })).data!
+    },
+    async updateDraft(id: string, body: Schema['EditDraftInputBody']) {
+      return (
+        await http.api().PATCH('/api/v1/me/review-drafts/{id}', { params: { path: { id } }, body })
+      ).data!
+    },
+    async removeDraft(id: string) {
+      await http.api().DELETE('/api/v1/me/review-drafts/{id}', { params: { path: { id } } })
+    },
+    async publishDraft(id: string, expected_revision: number, key: string) {
+      return (
+        await http.api().POST('/api/v1/me/review-drafts/{id}/publish', {
+          params: { path: { id }, header: header(key) },
+          body: { expected_revision },
+        })
+      ).data!
+    },
+  }
+}
+
+export function useLauncherSearch(slug: () => string | undefined, search: () => string) {
+  return useScopedQuery(
+    'review-launcher',
+    async (api) => {
+      const school = slug()
+      if (!school || !search()) return []
+      const params = { path: { school }, query: { q: search(), limit: 8 } }
+      const page = (await api().GET('/api/v1/schools/{school}/courses', { params })).data!
+      return page.items.map((item) => ({
+        id: item.id,
+        name: item.name,
+        short_code: item.short_code,
+        kind: 'course' as const,
+        school,
+        code: item.course_code,
+        credits: item.credits ?? undefined,
+      }))
+    },
+    () => [slug(), search()],
   )
 }

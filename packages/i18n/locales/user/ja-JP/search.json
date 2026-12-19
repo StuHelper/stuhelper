@@ -15,5 +15,13 @@
   "search.searching": "検索しています…",
   "search.submit": "検索",
   "search.title": "検索",
-  "search.typeToSearch": "キーワードを入力してください。"
+  "search.typeToSearch": "キーワードを入力してください。",
+  "search.votes.cancel": "投票を取り消す",
+  "search.votes.description": "評価に対する「役に立った」「役に立たなかった」の投票です。変更や取り消しは各評価のページで行います。",
+  "search.votes.down": "役に立たなかった",
+  "search.votes.empty": "まだ投票していません。",
+  "search.votes.readable": "投票した閲覧可能な投稿",
+  "search.votes.review": "評価",
+  "search.votes.title": "自分の投票",
+  "search.votes.up": "役に立った"
 }

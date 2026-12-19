@@ -15,5 +15,13 @@
   "search.searching": "正在搜索…",
   "search.submit": "搜索",
   "search.title": "搜索",
-  "search.typeToSearch": "输入关键词开始搜索。"
+  "search.typeToSearch": "输入关键词开始搜索。",
+  "search.votes.cancel": "取消投票",
+  "search.votes.description": "本人对评价的有用和没用投票。修改或取消投票请进入对应评价。",
+  "search.votes.down": "没用",
+  "search.votes.empty": "暂无投票记录。",
+  "search.votes.readable": "我投过票且可查看的内容",
+  "search.votes.review": "评价",
+  "search.votes.title": "我的投票",
+  "search.votes.up": "有用"
 }

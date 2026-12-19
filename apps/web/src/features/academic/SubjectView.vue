@@ -1,4 +1,10 @@
 <script setup lang="ts">
+import { PenLine } from 'lucide-vue-next'
+import { useCapabilities } from '@stuhelper/vue-core'
+import StatisticsPanel from './StatisticsPanel.vue'
+import ReviewEditor from './ReviewEditor.vue'
+import ReviewFeed from './ReviewFeed.vue'
+import type { Review } from './api'
 import { TabsContent } from 'reka-ui'
 import { hue } from '../../shared/hue'
 import RelatedSubjectsPanel from './RelatedSubjectsPanel.vue'
@@ -41,10 +47,62 @@ const nature = computed(() =>
 )
 const credits = computed(() => course.value?.credits ?? undefined)
 const biography = computed(() => teacher.value?.bio || course.value?.description)
-const tab = ref(kind === 'course' ? 'teachers' : 'courses')
+const { has } = useCapabilities()
+const canReadReviews = computed(() => has('reviews'))
+const relatedTab = kind === 'course' ? 'teachers' : 'courses'
 const tabs = computed(() => [
-  { value: tab.value, label: t(kind === 'course' ? 'browse.instructors' : 'browse.taughtCourses') },
+  ...(canReadReviews.value
+    ? kind === 'course'
+      ? [{ value: 'reviews', label: t('academic.subject.courseReviews') }]
+      : [
+          { value: 'teaching', label: t('academic.subject.teacherCourseReviews') },
+          { value: 'mentor', label: t('academic.subject.mentorReviews') },
+        ]
+    : []),
+  { value: relatedTab, label: t(kind === 'course' ? 'browse.instructors' : 'browse.taughtCourses') },
 ])
+const tab = computed({
+  get: () => tabs.value.find((item) => item.value === route.query.tab)?.value ?? tabs.value[0]!.value,
+  set: (value: string) => {
+    void router.replace({
+      query: {
+        ...route.query,
+        tab: value === tabs.value[0]?.value ? undefined : value,
+        review: undefined,
+        reply: undefined,
+      },
+    })
+  },
+})
+const composing = ref(false)
+const published = ref('')
+const pinnedReview = computed(() =>
+  typeof route.query.review === 'string' ? route.query.review : undefined,
+)
+const focusReply = computed(() =>
+  typeof route.query.reply === 'string' ? route.query.reply : undefined,
+)
+watch(
+  () => [route.params.code, route.query.write],
+  ([next, write], previous) => {
+    if (next !== previous?.[0]) {
+      composing.value = false
+      published.value = ''
+    }
+    if (write === '1' && kind === 'course' && canReadReviews.value) {
+      composing.value = true
+      void router.replace({ query: { ...route.query, write: undefined } })
+    }
+  },
+  { immediate: true },
+)
+function submitted(review: Review) {
+  published.value = t(
+    review.state === 'published' ? 'academic.editor.published' : 'academic.editor.pending',
+  )
+  composing.value = false
+  tab.value = kind === 'course' ? 'reviews' : 'mentor'
+}
 // Additional actions require both a registered implementation and an enabled capability.
 const actions = computed(() =>
   menus.value.filter(
@@ -96,7 +154,7 @@ watch(
               .join(' · ')
           }}
         </p>
-        <template v-if="actions.length" #actions>
+        <template v-if="actions.length || canReadReviews" #actions>
           <RouterLink
             v-for="action in actions"
             :key="action.path"
@@ -105,6 +163,15 @@ watch(
           >
             {{ t(action.meta.title) }}
           </RouterLink>
+          <button
+            v-if="canReadReviews && !composing"
+            class="btn btn-primary write"
+            type="button"
+            @click="composing = true"
+          >
+            <PenLine aria-hidden="true" />
+            {{ t(kind === 'course' ? 'academic.subject.writeCourse' : 'academic.subject.writeMentor') }}
+          </button>
         </template>
       </PageHeader>
 
@@ -112,20 +179,57 @@ watch(
         {{ t('catalog.redirect') }}
       </p>
 
+      <p v-if="published" class="notice notice-success" role="status">{{ published }}</p>
       <div class="subject-layout">
         <div class="stack-lg">
-          <section class="section">
-            <TabBar
-              v-model="tab"
-              :tabs="tabs"
-              :label="t('academic.subject.sections')"
-              id-prefix="subject"
-            >
-              <TabsContent :value="tab" class="tab-panel stack">
-                <RelatedSubjectsPanel :kind="kind" :items="related" />
-              </TabsContent>
-            </TabBar>
-          </section>
+          <ReviewEditor
+            v-if="canReadReviews && composing"
+            :key="subject.id"
+            :kind="kind === 'course' ? 'course' : 'mentor'"
+            :target-id="subject.id"
+            :school-id="entryData.school.slug"
+            @submitted="submitted"
+            @cancel="composing = false"
+          />
+          <template v-else>
+            <StatisticsPanel
+              v-if="canReadReviews"
+              :kind="kind"
+              :target-id="subject.id"
+              :school-id="entryData.school.slug"
+              :name="subject.name"
+            />
+            <section class="section">
+              <TabBar
+                v-model="tab"
+                :tabs="tabs"
+                :label="t('academic.subject.sections')"
+                id-prefix="subject"
+              >
+                <TabsContent
+                  v-for="item in tabs.slice(0, -1)"
+                  :key="item.value"
+                  :value="item.value"
+                  class="tab-panel"
+                >
+                  <ReviewFeed
+                    v-if="tab === item.value"
+                    :key="subject.id"
+                    :school-id="entryData.school.slug"
+                    :target-id="subject.id"
+                    :teaching="tab === 'teaching'"
+                    :courses="related"
+                    :kind="tab === 'mentor' ? 'mentor' : 'course'"
+                    :pinned-id="pinnedReview"
+                    :focus-reply="focusReply"
+                  />
+                </TabsContent>
+                <TabsContent :value="relatedTab" class="tab-panel stack">
+                  <RelatedSubjectsPanel :kind="kind" :items="related" />
+                </TabsContent>
+              </TabBar>
+            </section>
+          </template>
         </div>
 
         <aside class="card stack facts-card">
@@ -264,12 +368,13 @@ watch(
 </template>
 <style scoped>
 @media (max-width: 760px) {
+  .subject-head :deep(.page-actions .write) { order: -1; flex-basis: 100%; min-height: 44px; font-size: .9375rem; }
   .subject-head, .subject-head :deep(.page-header-main) { min-width: 0; max-width: 100%; }
   .subject-head :deep(.page-actions) { flex-wrap: wrap; width: 100%; min-width: 0; gap: .5rem; }
   .subject-head :deep(.page-actions .btn) { flex: 1 1 auto; min-height: 40px; padding-block: .25rem; padding-inline: .875rem; font-size: .875rem; }
 
 }
-.subject-layout { display: grid; gap: 1rem; }
+.subject-layout { display: grid; grid-template-columns:minmax(0,1fr); gap: 1rem; }
 .facts-card { order: -1; padding-block: 1rem; }
 .facts-card h2 { font-size: .9375rem; color: var(--label-2); }
 .facts-card .facts { display: flex; flex-wrap: wrap; gap: .75rem 2.5rem; }

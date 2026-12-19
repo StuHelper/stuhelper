@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ReviewLauncher from '../../features/academic/ReviewLauncher.vue'
+import { writingReview } from '../../features/academic/writing'
 import { ChevronDown } from 'lucide-vue-next'
 import { useRuntime, useCapabilities, routeAllowed } from '@stuhelper/vue-core'
 import logo from '../../../../../assets/logo/mark.svg'
@@ -39,6 +41,14 @@ const product = computed(() => {
   if (['portal', 'api', 'store'].includes(section.value)) return section.value
   return ['home', 'courses', 'teachers', 'search'].includes(section.value) ? 'campus' : 'account'
 })
+const canWriteReview = computed(
+  () =>
+    product.value === 'campus' &&
+    principal.value &&
+    !principal.value.consent_required &&
+    capabilities.has('reviews') &&
+    !writingReview.value,
+)
 const promotional = computed(() => ['portal', 'api', 'store'].includes(product.value))
 const portal = routes.find((item) => item.meta.section === 'portal')!
 const campus = routes.find((item) => item.meta.section === 'home')!
@@ -67,7 +77,11 @@ const visibleTabs = computed(() =>
       ({ meta }) =>
         meta.menu &&
         meta.tab &&
-        routeAllowed({ ...meta, member: false }, principal.value, capabilities.data.value?.enabled ?? []),
+        routeAllowed(
+          { ...meta, member: false },
+          principal.value,
+          capabilities.data.value?.enabled ?? [],
+        ),
     )
     .map(({ path, meta }) => ({
       to: path,
@@ -166,7 +180,11 @@ watch(
 
 <template>
   <a class="skip-link" href="#main-content">{{ t('shell.skip') }}</a>
-  <div class="shell" :class="{ 'has-tabbar': !promotional }" :data-product="product">
+  <div
+    class="shell"
+    :class="{ 'has-tabbar': !promotional, 'has-review-launcher': canWriteReview }"
+    :data-product="product"
+  >
     <header class="nav" :class="{ scrolled }">
       <div class="container">
         <div class="nav-bar">
@@ -242,9 +260,18 @@ watch(
               {{ t(link.label) }}
             </RouterLink>
           </div>
+          <ReviewLauncher
+            v-if="canWriteReview"
+            :key="accountScope"
+            variant="bar"
+            :secondary="!!route.params.code"
+          />
         </div>
       </nav>
     </header>
+    <div v-if="canWriteReview" class="launcher-phone">
+      <ReviewLauncher :key="accountScope" variant="fab" />
+    </div>
     <main id="main-content" class="container shell-main" tabindex="-1">
       <slot />
     </main>

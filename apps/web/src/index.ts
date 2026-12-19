@@ -14,6 +14,8 @@ import './styles/browse.css'
 const directory = () => import('./features/academic/DirectoryView.vue')
 const subject = () => import('./features/academic/SubjectView.vue')
 const personal = {
+  '/me/reviews': () => import('./features/academic/MyReviewsView.vue'),
+  '/me/votes': () => import('./features/search/MyVotesView.vue'),
   '/me': () => import('./features/account/OverviewView.vue'),
   '/me/profile': () => import('./features/account/ProfileView.vue'),
   '/me/privacy': () => import('./features/account/PrivacyView.vue'),
@@ -117,11 +119,22 @@ export function createWebApp(options: AppOptions = {}) {
           mobileOnly: true,
         },
       },
+      {
+        path: '/reviews/:code([1-9][0-9]{9})',
+        component: () => import('./features/academic/ReviewLinkView.vue'),
+        meta: { title: 'browse.reviews', section: 'courses', member: true, capability: 'reviews' },
+      },
+      {
+        path: '/me/reviews/:id',
+        component: () => import('./features/academic/OwnEntryView.vue'),
+        meta: { title: 'me.ownEntry', section: 'me', member: true, capability: 'reviews' },
+      },
       ...meLinks.map((link) => ({
         path: link.to,
         component: personal[link.to],
         meta: {
           title: link.label,
+          capability: link.capability,
           section: 'me',
           member: true,
           menu: true,

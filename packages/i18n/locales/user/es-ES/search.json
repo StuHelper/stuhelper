@@ -15,5 +15,13 @@
   "search.searching": "Buscando…",
   "search.submit": "Buscar",
   "search.title": "Búsqueda",
-  "search.typeToSearch": "Escribe una palabra clave para buscar."
+  "search.typeToSearch": "Escribe una palabra clave para buscar.",
+  "search.votes.cancel": "Retirar mi voto",
+  "search.votes.description": "Tus votos de útil y no útil en las reseñas. Abre una reseña para cambiar o retirar tu voto.",
+  "search.votes.down": "No útil",
+  "search.votes.empty": "Aún no has votado.",
+  "search.votes.readable": "Contenido que he votado y puedo ver",
+  "search.votes.review": "Reseña",
+  "search.votes.title": "Mis votos",
+  "search.votes.up": "Útil"
 }

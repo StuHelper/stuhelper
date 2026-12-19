@@ -1,7 +1,21 @@
 {
+  "me.appeal": "طلب إعادة النظر",
+  "me.backToReviews": "العودة إلى تقييماتي",
+  "me.content": "محتواي",
+  "me.continueEditing": "متابعة التعديل",
+  "me.deleteDraft": "حذف المسودة",
+  "me.deleteDraftConfirm": "هل تريد حذف هذه المسودة غير المنشورة؟",
+  "me.draftNormal": "مسودة",
+  "me.draftWithdrawn": "مسحوب للتعديل",
   "me.groups.account": "الحساب",
   "me.links.privacy": "الشروط المقبولة",
   "me.overview": "نظرة عامة",
+  "me.ownEntry": "مدخلي",
   "me.profile.edit": "تعديل الملف",
+  "me.reviewEmpty.drafts": "لا توجد مسودات.",
+  "me.reviewEmpty.entries": "لم تنشر أي تقييم بعد.",
+  "me.reviewTabs.drafts": "المسودات",
+  "me.reviewTabs.entries": "تقييماتي",
+  "me.reviews": "تقييماتي",
   "me.title": "المساحة الشخصية"
 }

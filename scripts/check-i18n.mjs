@@ -52,6 +52,7 @@ for (const [tier, locales] of Object.entries(tiers)) {
           'profile',
           'search',
           'security',
+          'violation',
         ]
   for (const locale of locales) {
     const path = dir + '/' + locale

@@ -1,7 +1,21 @@
 {
+  "me.appeal": "Request reconsideration",
+  "me.backToReviews": "Back to my reviews",
+  "me.content": "My content",
+  "me.continueEditing": "Continue editing",
+  "me.deleteDraft": "Delete draft",
+  "me.deleteDraftConfirm": "Delete this unpublished draft?",
+  "me.draftNormal": "Draft",
+  "me.draftWithdrawn": "Withdrawn for editing",
   "me.groups.account": "Account",
   "me.links.privacy": "Accepted terms",
   "me.overview": "Overview",
+  "me.ownEntry": "My entry",
   "me.profile.edit": "Edit profile",
+  "me.reviewEmpty.drafts": "Your drafts folder is empty.",
+  "me.reviewEmpty.entries": "You have not posted any reviews yet.",
+  "me.reviewTabs.drafts": "Drafts",
+  "me.reviewTabs.entries": "My reviews",
+  "me.reviews": "My reviews",
   "me.title": "Personal center"
 }

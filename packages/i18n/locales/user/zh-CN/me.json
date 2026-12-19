@@ -1,7 +1,21 @@
 {
+  "me.appeal": "申请复核",
+  "me.backToReviews": "返回我的评价",
+  "me.content": "我的内容",
+  "me.continueEditing": "继续编辑",
+  "me.deleteDraft": "删除草稿",
+  "me.deleteDraftConfirm": "确认删除该未发布草稿？",
+  "me.draftNormal": "草稿",
+  "me.draftWithdrawn": "撤回重编",
   "me.groups.account": "账号",
   "me.links.privacy": "已同意的用户协议",
   "me.overview": "概览",
+  "me.ownEntry": "我的内容详情",
   "me.profile.edit": "编辑资料",
+  "me.reviewEmpty.drafts": "草稿箱是空的。",
+  "me.reviewEmpty.entries": "暂无已发布的评价。",
+  "me.reviewTabs.drafts": "草稿箱",
+  "me.reviewTabs.entries": "我的评价",
+  "me.reviews": "我的评价",
   "me.title": "个人中心"
 }

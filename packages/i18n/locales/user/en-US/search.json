@@ -15,5 +15,13 @@
   "search.searching": "Searching…",
   "search.submit": "Search",
   "search.title": "Search",
-  "search.typeToSearch": "Type a keyword to search."
+  "search.typeToSearch": "Type a keyword to search.",
+  "search.votes.cancel": "Withdraw vote",
+  "search.votes.description": "Your helpful and not helpful votes on reviews. Open a review to change or withdraw your vote.",
+  "search.votes.down": "Not helpful",
+  "search.votes.empty": "You have not voted yet.",
+  "search.votes.readable": "Voted content I can view",
+  "search.votes.review": "Review",
+  "search.votes.title": "My votes",
+  "search.votes.up": "Helpful"
 }

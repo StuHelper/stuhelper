@@ -1,7 +1,21 @@
 {
+  "me.appeal": "再審査を申請",
+  "me.backToReviews": "自分の評価に戻る",
+  "me.content": "自分のコンテンツ",
+  "me.continueEditing": "編集を続ける",
+  "me.deleteDraft": "下書きを削除",
+  "me.deleteDraftConfirm": "この未投稿の下書きを削除しますか？",
+  "me.draftNormal": "下書き",
+  "me.draftWithdrawn": "取り下げて編集中",
   "me.groups.account": "アカウント",
   "me.links.privacy": "同意済みの利用規約",
   "me.overview": "概要",
+  "me.ownEntry": "自分の投稿",
   "me.profile.edit": "プロフィールを編集",
+  "me.reviewEmpty.drafts": "下書きはありません。",
+  "me.reviewEmpty.entries": "まだ評価を投稿していません。",
+  "me.reviewTabs.drafts": "下書き",
+  "me.reviewTabs.entries": "自分のレビュー",
+  "me.reviews": "自分の評価",
   "me.title": "マイページ"
 }

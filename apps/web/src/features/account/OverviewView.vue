@@ -7,12 +7,20 @@ import { useProfile } from './api'
 import ProfileAvatar from './ProfileAvatar.vue'
 import MeLayout from './MeLayout.vue'
 import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
-import { errorCode } from '@stuhelper/vue-core'
+import { errorCode, useCapabilities } from '@stuhelper/vue-core'
 
 const { t } = useI18n()
 const { data: profile, error, refetch } = useProfile()
+const { has } = useCapabilities()
 const menu = computed(() =>
-  meGroups.map((group) => ({ ...group, links: meLinks.filter((link) => link.group === group.id) })),
+  meGroups
+    .map((group) => ({
+      ...group,
+      links: meLinks.filter(
+        (link) => link.group === group.id && (!link.capability || has(link.capability)),
+      ),
+    }))
+    .filter((group) => group.links.length),
 )
 </script>
 

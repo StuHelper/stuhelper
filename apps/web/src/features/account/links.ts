@@ -1,4 +1,4 @@
-import { FileCheck2, LockKeyhole, UserRound, UserRoundCog } from 'lucide-vue-next'
+import { FileText, ThumbsUp, FileCheck2, LockKeyhole, UserRound, UserRoundCog } from 'lucide-vue-next'
 import type { Component } from 'vue'
 
 /**
@@ -7,18 +7,35 @@ import type { Component } from 'vue'
  * same entries grouped like a settings menu. A page missing here is unreachable on phones.
  */
 export interface MeLink {
-  to: '/me' | '/me/profile' | '/me/privacy' | '/me/account'
+  to: '/me' | '/me/profile' | '/me/privacy' | '/me/account' | '/me/reviews' | '/me/votes'
+  capability?: 'reviews'
   label: string
   icon: Component
   tile: string
   /** Section of the phone menu. The overview itself is the menu, so it has none. */
-  group?: 'account'
+  group?: 'account' | 'content'
   /** One line under the title in the phone menu. */
   detail?: string
 }
 
 export const meLinks: MeLink[] = [
   { to: '/me', label: 'me.overview', icon: UserRound, tile: 'var(--c-gray)' },
+  {
+    to: '/me/reviews',
+    label: 'me.reviews',
+    icon: FileText,
+    tile: 'var(--c-blue)',
+    group: 'content',
+    capability: 'reviews',
+  },
+  {
+    to: '/me/votes',
+    label: 'search.votes.title',
+    icon: ThumbsUp,
+    tile: 'var(--c-blue)',
+    group: 'content',
+    capability: 'reviews',
+  },
   {
     to: '/me/profile',
     label: 'profile.title',
@@ -44,4 +61,7 @@ export const meLinks: MeLink[] = [
 ]
 
 /** Phone menu sections in display order, with the message key of each heading. */
-export const meGroups = [{ id: 'account', title: 'me.groups.account' }] as const
+export const meGroups = [
+  { id: 'content', title: 'me.content' },
+  { id: 'account', title: 'me.groups.account' },
+] as const

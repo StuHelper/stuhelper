@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import RatingLevel from './ratings/RatingLevel.vue'
+import { recommendationLevel } from './ratings/levels'
+import { useCapabilities } from '@stuhelper/vue-core'
 import { coursePath } from './paths'
 import { hue } from '../../shared/hue'
 import { Eye } from 'lucide-vue-next'
@@ -14,6 +17,7 @@ const props = defineProps<{
   compact?: boolean
 }>()
 const emit = defineEmits<{ open: [row: DirectoryItem] }>()
+const { has } = useCapabilities()
 const { t } = useI18n()
 const format = useFormat()
 const department = (row: DirectoryItem) =>
@@ -37,22 +41,32 @@ const phoneLead = (row: DirectoryItem, compact: boolean) => {
     : department(row)
   return [row.course_code, second].filter(Boolean).join(' · ')
 }
+const level = (row: DirectoryItem) => recommendationLevel[row.recommendation]
+const dash = '—'
+const reviewText = (n: number) =>
+  n ? t('browse.reviewCount', { p0: format.value.number(n) }) : t('browse.noReviews')
 </script>
 
 <template>
-  <div v-if="!compact" class="line head" aria-hidden="true">
+  <div v-if="!compact" class="line head" :class="{ plain: !has('reviews') }" aria-hidden="true">
     <span>{{ t('nav.courses') }}</span>
     <span class="dept">{{ t('browse.department') }}</span>
     <span>{{ t('browse.category') }}</span>
+    <span v-if="has('reviews')">{{ t('browse.recommendation') }}</span>
+    <span v-if="has('reviews')">{{ t('browse.reviews') }}</span>
     <span />
   </div>
   <ul>
-    <li v-for="r in rows" :key="r.id" class="line" :class="{ compact }">
+    <li v-for="r in rows" :key="r.id" class="line" :class="{ compact, plain: !has('reviews') }">
       <span class="main">
         <RouterLink class="name truncate" :to="coursePath(r)">{{ r.name }}</RouterLink>
         <span class="subtle truncate">{{ sub(r) }}</span>
         <span class="subtle phone">
           <span class="truncate">{{ phoneLead(r, compact) }}</span>
+          <template v-if="has('reviews')">
+            <span class="count">{{ reviewText(r.review_count) }}</span>
+            <RatingLevel v-if="level(r)" :level="level(r)" />
+          </template>
         </span>
       </span>
       <template v-if="!compact">
@@ -68,6 +82,15 @@ const phoneLead = (row: DirectoryItem, compact: boolean) => {
           >
             {{ category(r)?.name }}
           </RouterLink>
+        </span>
+      </template>
+      <template v-if="has('reviews')">
+        <span class="cell rec" :class="{ none: !level(r) }">
+          <RatingLevel v-if="level(r)" :level="level(r)" />
+          <template v-else>{{ dash }}</template>
+        </span>
+        <span v-if="!compact" class="cell small" :class="{ none: !r.review_count }">
+          {{ r.review_count ? format.number(r.review_count) : dash }}
         </span>
       </template>
       <span class="ops">
@@ -89,8 +112,10 @@ const phoneLead = (row: DirectoryItem, compact: boolean) => {
   </ul>
 </template>
 <style scoped>
-.line { position: relative; display: grid; align-items: center; gap: .75rem; min-height: 44px; padding: .25rem 1rem; grid-template-columns: minmax(0, 1fr) 12rem 9rem 3rem; }
-.line.compact { grid-template-columns: minmax(0, 1fr) 3rem; }
+.line { position: relative; display: grid; align-items: center; gap: .75rem; min-height: 44px; padding: .25rem 1rem; grid-template-columns: minmax(0, 1fr) 12rem 9rem 7.5rem 3.5rem 3rem; }
+.line.compact { grid-template-columns: minmax(0, 1fr) auto 3rem; }
+.line.plain { grid-template-columns: minmax(0, 1fr) 12rem 9rem 3rem; }
+.line.compact.plain { grid-template-columns: minmax(0, 1fr) 3rem; }
 li.line + li.line { border-block-start: .5px solid var(--separator); }
 li.line:hover { background: var(--accent-soft); }
 .head { min-height: 34px; padding-block: .25rem; border-block-end: .5px solid var(--separator); color: var(--label-3); font-size: .8125rem; }
@@ -103,14 +128,18 @@ li.line:hover { background: var(--accent-soft); }
 /* Desktop rows keep two lines (name, then code · credits) at about 44–48px, beside the scan columns. */
 li.line { min-height: 48px; padding-block: .25rem; }
 .cell { min-width: 0; color: var(--label-2); font-variant-numeric: tabular-nums; }
+.cell.none { color: var(--label-3); }
 /* A category stays on one line; a name longer than the column is cut with its full text in the tooltip. */
 .cell .tag { position: relative; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Drop the department column first in a narrow card. */
+.rec { display: flex; align-items: center; }
+/* A narrow card drops the department column first; the name and the rating matter more. Phones have their own layout below. */
 @media (min-width: 761px) {
   @container (max-width: 50rem) {
-    .line:not(.compact) { grid-template-columns: minmax(0, 1fr) 9rem 3rem; }
+    .line:not(.compact) { grid-template-columns: minmax(0, 1fr) 9rem 7.5rem 3.5rem 3rem; }
+    .line.plain:not(.compact) { grid-template-columns: minmax(0, 1fr) 9rem 3rem; }
     .dept { display: none; }
   }
+  @container (max-width: 24rem) { .line.compact .rec { display: none; } }
 }
 .ops { position: relative; z-index: 1; display: flex; justify-content: flex-end; gap: .125rem; }
 /* With a mouse the row actions appear on hover or keyboard focus. The quick view stays faintly visible so it can be found. */
@@ -120,10 +149,13 @@ li.line { min-height: 48px; padding-block: .25rem; }
   li.line:hover .ops .btn, li.line:focus-within .ops .btn, .ops .btn[aria-pressed="true"] { opacity: 1; }
 }
 @media (max-width: 760px) {
-  .line, .line.compact { grid-template-columns: minmax(0, 1fr) auto; }
-  .head, .cell { display: none; }
+  .line, .line.compact, .line.plain, .line.compact.plain { grid-template-columns: minmax(0, 1fr) auto; }
+  .head, .cell, .line.compact .rec { display: none; }
   .phone { display: flex; align-items: center; gap: .5rem; min-width: 0; }
   .main > .subtle.truncate:not(.phone) { display: none; }
+  .phone :deep(.d-level) { flex: none; font-size: .75rem; }
+  .phone .count { flex: none; }
+  .phone .count::before { content: "·" / ""; margin-inline-end: .5rem; }
   .name { white-space: normal; }
   .line { padding: .5rem .875rem; }
   .ops .btn { opacity: 1; }
