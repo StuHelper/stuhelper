@@ -73,6 +73,7 @@ type patchTaxonomyInput struct {
 	ID   string `path:"id" format:"uuid"`
 	Body struct {
 		EditRecord
+		RevisionInput
 		SortOrder *int32 `json:"sort_order,omitempty"`
 	}
 }
@@ -172,6 +173,9 @@ func (a *API) structureRoutes() {
 			t, err := tx.Taxonomy(ctx, in.Kind, in.ID)
 			if err != nil {
 				return t, err
+			}
+			if t.Revision != in.Body.Revision {
+				return t, conflict()
 			}
 			tx.before, tx.target = t, t.ID
 			b.apply(&t.Record)

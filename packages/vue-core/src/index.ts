@@ -8,7 +8,13 @@ import {
   type Component,
   type InjectionKey,
 } from 'vue'
-import { QueryClient, VueQueryPlugin, useMutation, useQuery } from '@tanstack/vue-query'
+import {
+  QueryClient,
+  VueQueryPlugin,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+} from '@tanstack/vue-query'
 import { createI18n } from 'vue-i18n'
 import {
   createRouter,
@@ -290,34 +296,53 @@ export function useTheme() {
 export function useSchoolScope() {
   return useRuntime().school
 }
+function useQueryScope(name: string, args: () => unknown) {
+  const { http, scope, sessionEpoch } = useRuntime()
+  const queryKey = computed(() => [name, sessionEpoch.value, scope(), args()])
+  const authError = shallowRef<unknown>()
+  let runSeq = 0
+  async function read<T>(load: () => Promise<T>) {
+    const seq = ++runSeq
+    authError.value = undefined
+    try {
+      return await load()
+    } catch (err) {
+      // purgeQueryCache clears in-flight queries on 403. Keep the denial on this observer.
+      if (seq === runSeq && err instanceof HttpError && err.status === 403) authError.value = err
+      throw err
+    }
+  }
+  return { http, queryKey, authError, read }
+}
+
 export function useScopedQuery<T>(
   name: string,
   fetcher: (api: ReturnType<HttpClient['forQuery']>) => Promise<T>,
   args: () => unknown = () => null,
 ) {
-  const { http, scope, sessionEpoch } = useRuntime()
-  const authError = shallowRef<unknown>()
-  let runSeq = 0
+  const { http, queryKey, authError, read } = useQueryScope(name, args)
   const query = useQuery({
-    queryKey: computed(() => [name, sessionEpoch.value, scope(), args()]),
-    queryFn: async (ctx) => {
-      const seq = ++runSeq
-      authError.value = undefined
-      try {
-        return await fetcher(http.forQuery(ctx))
-      } catch (err) {
-        // purgeQueryCache clears in-flight queries on 403; retain the denial on this observer.
-        if (seq === runSeq && err instanceof HttpError && err.status === 403) {
-          authError.value = err
-        }
-        throw err
-      }
-    },
+    queryKey,
+    queryFn: (ctx) => read(() => fetcher(http.forQuery(ctx))),
   })
-  return {
-    ...query,
-    error: computed(() => query.error.value ?? authError.value),
-  }
+  return { ...query, error: computed(() => query.error.value ?? authError.value) }
+}
+
+export function useScopedPages<T extends { next_cursor: string }>(options: {
+  name: string
+  args: () => unknown
+  enabled?: () => boolean
+  load: (api: ReturnType<HttpClient['forQuery']>, cursor?: string) => Promise<T>
+}) {
+  const { http, queryKey, authError, read } = useQueryScope(options.name, options.args)
+  const query = useInfiniteQuery({
+    queryKey,
+    enabled: computed(() => options.enabled?.() ?? true),
+    initialPageParam: '',
+    queryFn: (ctx) => read(() => options.load(http.forQuery(ctx), ctx.pageParam || undefined)),
+    getNextPageParam: (page) => page.next_cursor || undefined,
+  })
+  return { ...query, error: computed(() => query.error.value ?? authError.value) }
 }
 export function useScopedMutation<T>(
   fn: (http: HttpClient, input: T, key: string) => Promise<void>,

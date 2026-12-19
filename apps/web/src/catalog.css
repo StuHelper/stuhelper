@@ -1,0 +1,95 @@
+.eyebrow {
+  color: var(--accent);
+  font-size: 0.8125rem;
+  font-weight: 650;
+}
+.select.mini,
+.search-field input {
+  min-height: 42px;
+  padding-block: 0.375rem;
+  border-radius: var(--pill);
+  background-color: var(--surface);
+  box-shadow: var(--shadow-card);
+  font-size: 0.9375rem;
+  min-width: 0;
+  max-width: 100%;
+}
+.mini.school-picker {
+  width: auto;
+  max-width: min(100%, 21rem);
+}
+.search-field {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex: 1 1 16rem;
+}
+.search-field input {
+  padding-inline-start: 2.5rem;
+  width: 100%;
+}
+.search-field svg {
+  position: absolute;
+  inset-inline-start: 0.875rem;
+  top: 50%;
+  translate: 0 -50%;
+  width: 18px;
+  color: var(--label-3);
+  pointer-events: none;
+}
+.card.flush {
+  overflow: hidden;
+  padding: 0;
+}
+.entry {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--label);
+  padding: 0.8rem 1rem;
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+.entry:hover {
+  background: var(--fill);
+  text-decoration: none;
+}
+.entry strong {
+  font-weight: 580;
+}
+li + li > .entry {
+  border-block-start: 0.5px solid var(--separator);
+}
+.chevron {
+  color: var(--label-3);
+  flex: none;
+}
+[dir='rtl'] .chevron {
+  transform: rotate(180deg);
+}
+.catalog-badge {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: var(--pill);
+  font-size: 0.8125rem;
+  padding: 0.18rem 0.625rem;
+  font-weight: 550;
+  max-width: 100%;
+}
+.catalog-empty {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: center;
+  text-align: center;
+  color: var(--label-2);
+  padding-block: 2.5rem;
+}
+.catalog-more {
+  justify-self: center;
+}
+@media (max-width: 760px) {
+  .search-field input,
+  .select.mini {
+    font-size: 1rem;
+  }
+}

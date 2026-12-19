@@ -542,7 +542,7 @@ export interface components {
         PatchCourse: { aliases?: string[]; campus_id?: string | null; category_id?: string | null; course_code?: string; credits?: number | null; department_id?: string | null; description?: string; english_name?: string; former_codes?: string[]; former_names?: string[]; hours?: number | null; name?: string; nature_id?: string | null; reason?: string; revision: number; status?: "active" | "inactive"; teacher_ids?: string[]; };
         PatchDepartment: { code?: string; name?: string; reason?: string; revision: number; status?: "active" | "inactive"; };
         PatchSchoolInputBody: { code?: string; description?: string; english_name?: string; name?: string; reason?: string; revision: number; short_name?: string; status?: "active" | "inactive"; };
-        PatchTaxonomyInputBody: { name?: string; reason?: string; sort_order?: number; status?: "active" | "inactive"; };
+        PatchTaxonomyInputBody: { name?: string; reason?: string; revision: number; sort_order?: number; status?: "active" | "inactive"; };
         PatchTeacher: { aliases?: string[]; avatar_url?: string; bio?: string; campus_id?: string | null; department_id?: string | null; homepage_url?: string; name?: string; reason?: string; revision: number; status?: "active" | "inactive"; title?: string; };
         Policy: { choices?: string[] | null; configured: unknown; default: unknown; description: string; effective: unknown; key: string; kind: string; max?: number; min?: number; revision: number; school: boolean; title: string; };
         Principal: { closure_effective_at: string | null; consent_required: boolean; display_name: string; grants: components["schemas"]["Grant"][]; id: string; is_super_admin: boolean; permissions: string[]; username: string; };
@@ -561,7 +561,7 @@ export interface components {
         SearchHit: { code?: string; id: string; kind: "school" | "course" | "teacher"; name: string; school: string; short_code?: string; title?: string; };
         SearchPage: { items: components["schemas"]["SearchHit"][]; next_cursor: string; };
         Structure: { campuses: components["schemas"]["Campus"][]; categories: components["schemas"]["Taxonomy"][]; code: string; created_at: string; departments: components["schemas"]["Department"][]; description: string; english_name: string; id: string; name: string; natures: components["schemas"]["Taxonomy"][]; revision: number; short_name: string; slug: string; status: string; updated_at: string; };
-        Taxonomy: { created_at: string; id: string; name: string; sort_order: number; status: string; updated_at: string; };
+        Taxonomy: { created_at: string; id: string; name: string; revision: number; sort_order: number; status: string; updated_at: string; };
         Teacher: { aliases: string[]; avatar_url: string; bio: string; campus_id: string | null; canonical_id: string | null; created_at: string; department_id: string | null; homepage_url: string; id: string; name: string; revision: number; short_code: string; status: string; title: string; updated_at: string; };
         TeacherDetail: { campus?: components["schemas"]["CampusRef"]; courses: components["schemas"]["Course"][]; department?: components["schemas"]["NamedRef"]; redirected_from?: string; school: components["schemas"]["School"]; teacher: components["schemas"]["Teacher"]; };
         TeacherFacets: { campuses: components["schemas"]["Facet"][]; departments: components["schemas"]["Facet"][]; };

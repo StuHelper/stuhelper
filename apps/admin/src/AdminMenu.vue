@@ -2,7 +2,16 @@
 import { useI18n } from 'vue-i18n'
 import { useRoute, type RouteLocationRaw } from 'vue-router'
 import { Button, Menu, MenuItem } from 'ant-design-vue'
-import { Blocks, FileClock, ShieldCheck, SlidersHorizontal, UsersRound, X } from 'lucide-vue-next'
+import {
+  Blocks,
+  BookOpen,
+  Building2,
+  FileClock,
+  ShieldCheck,
+  SlidersHorizontal,
+  UsersRound,
+  X,
+} from 'lucide-vue-next'
 import type { ClientRoute } from '@stuhelper/client-core'
 import { useTheme } from '@stuhelper/vue-core'
 import logo from '../../../assets/logo/mark.svg'
@@ -22,6 +31,8 @@ const icons: Record<string, typeof Blocks> = {
   'roles.title': ShieldCheck,
   'bindings.title': UsersRound,
   'audit.title': FileClock,
+  'catalog.schools': Building2,
+  'catalog.catalog': BookOpen,
 }
 </script>
 <template>

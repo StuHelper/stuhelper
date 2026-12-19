@@ -68,20 +68,23 @@ func run() error {
 		return err
 	}
 	defer provider.Close()
-	test := exec.Command("pnpm", "exec", "playwright", "test", "--config", "e2e/playwright.config.mjs")
-	test.Env = append(os.Environ(), "DATABASE_URL="+d.Runtime,
+	browserEnv := append(os.Environ(), "DATABASE_URL="+d.Runtime,
 		"STUHELPER_OIDC_ISSUER="+provider.URL,
 		"STUHELPER_OIDC_CLIENT_ID=browser",
 		"STUHELPER_OIDC_CLIENT_SECRET="+secret,
 		"STUHELPER_OIDC_REDIRECT_URL="+callback,
-		"STUHELPER_DEV_SEED=0", "STUHELPER_LOCAL_AUTH=1",
+		"STUHELPER_DEV_SEED=0",
 		"STUHELPER_RUNTIME_ROLE="+d.Role,
 		"STUHELPER_CURSOR_KEY="+rand.Text()+rand.Text(),
 		"STUHELPER_ORIGINS=http://127.0.0.1:4311,http://127.0.0.1:4312",
 		"STUHELPER_ADDR=127.0.0.1:4310", "API_TARGET=http://127.0.0.1:4310")
-	test.Stdout, test.Stderr = os.Stdout, os.Stderr
-	if err = test.Run(); err != nil {
-		return err
+	for _, local := range []string{"1", "0"} {
+		test := exec.Command("pnpm", "exec", "playwright", "test", "--config", "e2e/playwright.config.mjs")
+		test.Env = append(browserEnv, "STUHELPER_LOCAL_AUTH="+local)
+		test.Stdout, test.Stderr = os.Stdout, os.Stderr
+		if err = test.Run(); err != nil {
+			return err
+		}
 	}
 	var profile, policy, access, revoked bool
 	err = p.QueryRow(ctx, `SELECT
@@ -123,6 +126,33 @@ func run() error {
 		log.Printf("profile=%t policy=%t access=%t revoked=%t", profile, policy, access, revoked)
 		return errors.New("incomplete browser test records")
 	}
+	var catalog bool
+	err = p.QueryRow(ctx, `SELECT EXISTS (
+   SELECT FROM core.schools s
+   JOIN core.campuses p ON p.school_id=s.id AND p.slug='harbor'
+   JOIN core.departments d ON d.school_id=s.id AND d.name='Navigation'
+   JOIN core.courses c ON c.school_id=s.id AND c.campus_id=p.id AND c.department_id=d.id
+   JOIN core.courses target ON c.canonical_id=target.id AND target.school_id=s.id
+   JOIN platform.audit_logs campus ON campus.school=s.slug AND campus.action='catalog.campus.create'
+     AND campus.target_id=p.slug AND campus.reason='Add Harbor'
+   JOIN platform.audit_logs dept ON dept.school=s.slug AND dept.action='catalog.department.create'
+     AND dept.target_id=d.id::text AND dept.reason='Add Navigation'
+   JOIN platform.audit_logs merged ON merged.school=s.slug AND merged.action='catalog.course.merge'
+     AND merged.target_id=c.id::text AND merged.reason='Merge duplicate'
+     AND merged.before_value #>> '{source,revision}'='3'
+     AND merged.before_value #>> '{target,revision}'='1'
+     AND merged.after_value #>> '{target,id}'=target.id::text
+   WHERE s.slug='east' AND c.course_code='SEA101' AND c.status='merged' AND c.revision=4
+     AND target.course_code='SEA102' AND target.status='active' AND target.revision=2
+     AND 'SEA101'=ANY(target.former_codes) AND 'Sailing Fundamentals'=ANY(target.former_names)
+ )`).Scan(&catalog)
+	if err != nil {
+		return err
+	}
+	if !catalog {
+		return errors.New("missing catalog merge, structure or audit records")
+	}
+	log.Print("PG18 confirmed catalog revisions, canonical reference, former codes and audit records")
 	log.Print("PG18 confirmed OIDC identity, consent, profile, closure cancellation, policy, role, bindings, audit and revocation")
 	return nil
 }

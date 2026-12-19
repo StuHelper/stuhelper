@@ -35,6 +35,7 @@ type Department struct {
 
 type Taxonomy struct {
 	Record
+	Revision  int64 `json:"revision"`
 	SortOrder int32 `json:"sort_order"`
 }
 

@@ -1,37 +1,69 @@
 <script setup lang="ts">
-import { CalendarDays, FolderOpen, MessageSquareText, Scale, UserRound } from 'lucide-vue-next'
+import { BookOpen, FolderOpen, ShieldCheck } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
-import PageHeader from './PageHeader.vue'
+import { useSession, useNavigation } from '@stuhelper/vue-core'
+import CampusHome from './CampusHome.vue'
+import SignIn from './SignIn.vue'
 
 const { t } = useI18n()
-const highlights = [
-  { key: 'reviews', icon: MessageSquareText },
-  { key: 'resources', icon: FolderOpen },
-  { key: 'compare', icon: Scale },
-  { key: 'schedule', icon: CalendarDays },
-] as const
+const { principal, login } = useSession()
+const { localAuth, oidc } = useNavigation()
+const introductions = [
+  { key: 'reviews', icon: BookOpen, color: 'var(--c-blue)' },
+  { key: 'materials', icon: FolderOpen, color: '#e07e20' },
+  { key: 'identity', icon: ShieldCheck, color: 'var(--c-green)' },
+]
 </script>
-
 <template>
-  <div class="stack-lg">
-    <PageHeader :title="t('portal.campus.name')" :description="t('portal.campus.lead')">
-      <RouterLink class="btn btn-sm btn-primary" to="/profile">
-        <UserRound aria-hidden="true" />{{ t('profile.title') }}
-      </RouterLink>
-    </PageHeader>
-    <div class="lp-cards four campus-grid">
-      <article v-for="item in highlights" :key="item.key" class="lp-card">
-        <component :is="item.icon" aria-hidden="true" />
-        <b>{{ t(`portal.campus.points.${item.key}.title`) }}</b>
-        <p>{{ t(`portal.campus.points.${item.key}.text`) }}</p>
-      </article>
-    </div>
+  <CampusHome v-if="principal" :name="principal.display_name || principal.username" />
+  <div v-else class="stack-lg">
+    <section class="hero">
+      <p class="eyebrow">StuHelper · {{ t('nav.campus') }}</p>
+      <h1>{{ t('catalog.title') }}</h1>
+      <p class="lead">{{ t('catalog.intro') }}</p>
+    </section>
+    <section class="card access stack">
+      <h2>{{ t('auth.login') }}</h2>
+      <SignIn :local-auth="localAuth" :oidc="oidc" :login="login" />
+    </section>
+    <ul class="intro">
+      <li v-for="item in introductions" :key="item.key" class="card">
+        <span class="icon-tile" :style="{ '--tile': item.color }"
+          ><component :is="item.icon" aria-hidden="true"
+        /></span>
+        <h2>{{ t('catalog.' + item.key) }}</h2>
+        <p class="small muted">{{ t('catalog.' + item.key + 'Hint') }}</p>
+      </li>
+    </ul>
   </div>
 </template>
-
 <style scoped>
-.campus-grid {
-  margin-block-start: 0;
-  --pc: var(--c-blue);
+.hero {
+  display: grid;
+  gap: 0.75rem;
+  padding-block: clamp(1rem, 4vw, 3rem) 0;
+}
+.hero h1 {
+  font-size: clamp(2.25rem, 1.5rem + 3.4vw, 4rem);
+  letter-spacing: var(--tracking-title);
+}
+.lead {
+  max-width: 36rem;
+  color: var(--label-2);
+  font-size: clamp(1.0625rem, 1rem + 0.4vw, 1.3125rem);
+  line-height: 1.45;
+}
+.access {
+  width: min(100%, 28rem);
+}
+.intro {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+}
+.intro li {
+  display: grid;
+  gap: 0.5rem;
+  align-content: start;
 }
 </style>

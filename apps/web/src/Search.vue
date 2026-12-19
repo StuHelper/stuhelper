@@ -1,0 +1,203 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
+import { useI18n } from 'vue-i18n'
+import { BookOpen, Building2, GraduationCap, X } from 'lucide-vue-next'
+import { useScopedPages, useSchoolScope } from '@stuhelper/vue-core'
+import { useSchools, type Schema } from './catalog'
+import PageHeader from './PageHeader.vue'
+import SearchField from './SearchField.vue'
+import TabBar from './TabBar.vue'
+import QueryNotice from './QueryNotice.vue'
+
+const route = useRoute()
+const router = useRouter()
+const { t } = useI18n()
+const { data: schools, error, refetch } = useSchools()
+const school = useSchoolScope()
+const options = computed(() => schools.value?.find((s) => s.slug === school.value)?.campuses ?? [])
+const campus = computed(() => String(route.query.campus ?? ''))
+const kinds = [
+  { value: 'school', icon: Building2, color: 'var(--c-green)' },
+  { value: 'course', icon: BookOpen, color: 'var(--c-blue)' },
+  { value: 'teacher', icon: GraduationCap, color: 'var(--c-purple)' },
+] as const
+const tabs = computed(() =>
+  ['all', ...kinds.map((k) => k.value)].map((value) => ({ value, label: t('catalog.' + value) })),
+)
+const kind = computed<Schema['SearchHit']['kind'] | 'all'>(
+  () => kinds.find((k) => k.value === route.query.kind)?.value ?? 'all',
+)
+const q = computed(() => String(route.query.q ?? '').trim())
+const draft = ref(q.value)
+watch(q, (value) => (draft.value = value))
+function set(values: LocationQueryRaw) {
+  void router.replace({ query: { ...route.query, ...values } })
+}
+function clear() {
+  draft.value = ''
+  set({ q: undefined })
+}
+const filters = computed(() => ({
+  q: q.value,
+  kind: kind.value,
+  school: school.value || undefined,
+  campus: campus.value || undefined,
+}))
+const query = useScopedPages({
+  name: 'search',
+  args: () => filters.value,
+  enabled: () => !!q.value,
+  load: async (api, cursor) =>
+    (await api().GET('/api/v1/search', { params: { query: { ...filters.value, cursor } } })).data!,
+})
+const groups = computed(() => {
+  const hits = query.data.value?.pages.flatMap((p) => p.items) ?? []
+  return kinds
+    .map((k) => ({ ...k, items: hits.filter((hit) => hit.kind === k.value) }))
+    .filter((group) => group.items.length)
+})
+function link(hit: Schema['SearchHit']) {
+  if (hit.kind === 'school') return { path: '/courses', query: { school: hit.school } }
+  return (hit.kind === 'course' ? '/courses/' : '/teachers/') + hit.short_code
+}
+</script>
+<template>
+  <div class="stack-lg">
+    <PageHeader :title="t(String(route.meta.title))" />
+    <form class="search-row" role="search" @submit.prevent="set({ q: draft.trim() || undefined })">
+      <SearchField
+        v-model="draft"
+        :label="t('catalog.submit')"
+        :placeholder="t('catalog.placeholder')"
+      />
+      <button class="btn btn-primary" type="submit" :disabled="!draft.trim() && !q">
+        {{ t('catalog.submit') }}
+      </button>
+      <button
+        v-if="q || draft"
+        type="button"
+        class="btn btn-icon btn-ghost"
+        :aria-label="t('catalog.clearSearch')"
+        @click="clear"
+      >
+        <X />
+      </button>
+    </form>
+    <TabBar
+      :tabs="tabs"
+      :model-value="kind"
+      :label="t('catalog.filter')"
+      @update:model-value="set({ kind: $event === 'all' ? undefined : $event })"
+    >
+      <template #filters>
+        <details class="search-filters" :open="!!school || !!campus">
+          <summary>{{ t('catalog.filters') }}</summary>
+          <div class="filter-options">
+            <label class="field"
+              ><span class="field-label">{{ t('catalog.school') }}</span>
+              <select
+                class="select"
+                :value="school"
+                @change="
+                  set({
+                    school: ($event.target as HTMLSelectElement).value || undefined,
+                    campus: undefined,
+                  })
+                "
+              >
+                <option value="">{{ t('catalog.all') }}</option>
+                <option v-for="item in schools" :key="item.id" :value="item.slug">
+                  {{ item.name }}
+                </option>
+              </select>
+            </label>
+            <label class="field"
+              ><span class="field-label">{{ t('catalog.campus') }}</span>
+              <select
+                class="select"
+                :disabled="!options.length"
+                :value="campus"
+                @change="set({ campus: ($event.target as HTMLSelectElement).value || undefined })"
+              >
+                <option value="">{{ t('catalog.allCampuses') }}</option>
+                <option v-for="item in options" :key="item.id" :value="item.slug">
+                  {{ item.name }}
+                </option>
+              </select>
+            </label>
+          </div>
+        </details>
+        <QueryNotice :error="error" @retry="refetch()" />
+      </template>
+      <p v-if="!q" class="muted">{{ t('catalog.typeToSearch') }}</p>
+      <QueryNotice
+        v-else-if="query.isPending.value || query.error.value"
+        :error="query.error.value"
+        busy
+        @retry="query.isFetchNextPageError.value ? query.fetchNextPage() : query.refetch()"
+      />
+      <div v-else-if="!groups.length" class="catalog-empty card">
+        {{ t('catalog.noMatch') }}
+        <button
+          class="btn btn-sm"
+          @click="set({ kind: undefined, school: undefined, campus: undefined })"
+        >
+          {{ t('catalog.clearFilters') }}
+        </button>
+      </div>
+      <section v-for="group in groups" :key="group.value" class="stack">
+        <h2>{{ t('catalog.' + group.value) }}</h2>
+        <ul class="card flush">
+          <li v-for="item in group.items" :key="item.id">
+            <RouterLink :to="link(item)" class="entry">
+              <span class="icon-tile" :style="{ '--tile': group.color }"
+                ><component :is="group.icon"
+              /></span>
+              <span class="group-body">
+                <strong>{{ item.name }}</strong>
+                <bdi class="subtle">{{
+                  [item.code, item.title, item.short_code].filter(Boolean).join(' · ')
+                }}</bdi>
+              </span>
+              <span class="catalog-badge">{{
+                schools?.find((s) => s.slug === item.school)?.name ?? item.school
+              }}</span>
+            </RouterLink>
+          </li>
+        </ul>
+      </section>
+      <button
+        v-if="query.hasNextPage.value"
+        class="btn catalog-more"
+        :disabled="query.isFetching.value"
+        @click="query.fetchNextPage()"
+      >
+        {{ t('catalog.loadMore') }}
+      </button>
+    </TabBar>
+  </div>
+</template>
+<style scoped>
+.search-row {
+  display: flex;
+  gap: 0.5rem;
+}
+.search-row .btn {
+  flex: none;
+}
+.search-filters summary {
+  cursor: pointer;
+  color: var(--label-2);
+  font-weight: 550;
+}
+.filter-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.75rem;
+  margin-block-start: 0.75rem;
+}
+.catalog-badge {
+  max-width: 38%;
+}
+</style>

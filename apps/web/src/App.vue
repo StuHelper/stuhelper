@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { ChevronDown, Globe, House, LockKeyhole, UserRound, X } from 'lucide-vue-next'
+import { ChevronDown, Globe, LockKeyhole, X } from 'lucide-vue-next'
 import {
   DialogClose,
   DialogContent,
@@ -24,6 +24,7 @@ import {
   oidcLoginUrl,
   useNavigation,
   useSession,
+  useRuntime,
 } from '@stuhelper/vue-core'
 import logo from '../../../assets/logo/mark.svg'
 import { products } from './products'
@@ -38,30 +39,48 @@ const { principal, login, logout, logoutUnconfirmed, loading } = useSession()
 const { current, localAuth, oidc, ready } = useNavigation()
 const signInOpen = ref(false)
 const requiresLogin = computed(() => route.meta.member && !principal.value)
-const product = computed(() => {
-  if (route.path === '/') return 'portal'
-  if (route.path === products.api.path) return 'api'
-  if (route.path === '/store') return 'store'
-  if (route.path === '/campus') return 'campus'
-  return 'account'
-})
-const promotional = computed(() => ['portal', 'api', 'store'].includes(product.value))
+const { routes } = useRuntime()
+const product = computed(() => route.meta.product ?? 'campus')
+const promotional = computed(() => product.value !== 'campus')
+const portal = routes.find((item) => item.meta.product === 'portal')!
 const activeProduct = computed(() =>
-  product.value === 'portal' && route.hash === '#platform' ? 'platform' : product.value,
+  product.value === 'portal' && route.hash === portal.meta.platform ? 'platform' : product.value,
 )
 const productLinks = [
-  { to: '/campus', label: 'nav.campus', product: 'campus' },
-  { to: products.api.path, name: products.api.name, product: 'api' },
-  { to: '/store', name: products.store.name, product: 'store' },
-  { to: { path: '/', hash: '#platform' }, label: 'nav.platform', product: 'platform' },
-] as const
+  ...routes.flatMap<{ product: string; to: string } & ({ label: string } | { name: string })>(
+    ({ meta, path }) => {
+      if (!meta.menu) return []
+      const product = meta.product
+      if (product === 'campus') return [{ product, to: path, label: meta.title }]
+      if (product === 'api' || product === 'store')
+        return [{ product, to: path, name: products[product].name }]
+      return []
+    },
+  ),
+  {
+    to: { path: portal.path, hash: String(portal.meta.platform) },
+    label: 'nav.platform',
+    product: 'platform',
+  },
+]
 const inBar = (link: (typeof productLinks)[number]) =>
   link.product === activeProduct.value ||
   (link.product === 'campus' && !productLinks.some((item) => item.product === activeProduct.value))
-const tabItems = [
-  { to: '/', label: 'common.home', icon: House },
-  { to: '/profile', label: 'nav.me', icon: UserRound },
-] as const
+const tabItems = routes.filter(({ meta }) => meta.menu && meta.tab)
+const desktopItems = tabItems.filter(({ meta }) => !meta.mobileOnly)
+const selected = computed(() => route.meta.parent ?? route.path)
+const switcher = computed(() =>
+  promotional.value
+    ? productLinks
+    : [
+        { to: portal.path, label: 'catalog.portal', product: 'portal' },
+        ...productLinks.filter((link) => link.product !== 'campus'),
+      ],
+)
+function destination(path: string) {
+  if (!route.query.school || path === '/search' || path === '/profile') return path
+  return { path, query: { school: route.query.school } }
+}
 function currentReturnTo() {
   const base = import.meta.env.BASE_URL.endsWith('/')
     ? import.meta.env.BASE_URL
@@ -139,22 +158,34 @@ onBeforeUnmount(() => {
               :class="{ ready: pill.ready }"
               :style="{ left: pill.left, width: pill.width }"
             />
-            <RouterLink
-              v-for="link in productLinks"
-              :key="link.product"
-              :to="link.to"
-              :class="{ 'other-product': !inBar(link) }"
-              :aria-current="activeProduct === link.product ? 'page' : undefined"
-            >
-              {{ 'label' in link ? t(link.label) : link.name }}
-            </RouterLink>
+            <template v-if="promotional">
+              <RouterLink
+                v-for="link in productLinks"
+                :key="link.product"
+                :to="link.to"
+                :class="{ 'other-product': !inBar(link) }"
+                :aria-current="activeProduct === link.product ? 'page' : undefined"
+              >
+                {{ 'label' in link ? t(link.label) : link.name }}
+              </RouterLink>
+            </template>
+            <template v-else>
+              <RouterLink
+                v-for="item in desktopItems"
+                :key="item.path"
+                :to="destination(item.path)"
+                :aria-current="selected === item.path ? 'page' : undefined"
+              >
+                {{ t(String(item.meta.tab)) }}
+              </RouterLink>
+            </template>
             <DropdownMenuRoot :modal="false" :dir="direction(locale)">
               <DropdownMenuTrigger class="product-menu" :aria-label="t('nav.products')">
                 <ChevronDown aria-hidden="true" />
               </DropdownMenuTrigger>
               <DropdownMenuPortal>
                 <DropdownMenuContent class="menu" align="start" :side-offset="8">
-                  <DropdownMenuItem v-for="link in productLinks" :key="link.product" as-child>
+                  <DropdownMenuItem v-for="link in switcher" :key="link.product" as-child>
                     <RouterLink
                       class="menu-item"
                       :to="link.to"
@@ -218,22 +249,17 @@ onBeforeUnmount(() => {
       </div>
       <ContentGuardSlot>
         <ConsentGate
-          v-if="principal?.consent_required && (route.meta.member || route.path === '/')"
+          v-if="
+            principal?.consent_required &&
+            (route.meta.member || product === 'portal' || route.meta.product === 'campus')
+          "
           @logout="logout.mutate()"
         />
-        <section
-          v-else-if="requiresLogin && !loading && ready"
-          id="login"
-          class="card sign-in"
-        >
+        <section v-else-if="requiresLogin && !loading && ready" id="login" class="card sign-in">
           <span class="sign-in-icon" aria-hidden="true"><LockKeyhole /></span>
           <h1>{{ t('account.signInRequired') }}</h1>
           <p class="muted">{{ t('account.signInHint') }}</p>
-          <a
-            v-if="pureSso"
-            class="btn btn-primary"
-            :href="oidcLoginUrl(currentReturnTo())"
-          >
+          <a v-if="pureSso" class="btn btn-primary" :href="oidcLoginUrl(currentReturnTo())">
             {{ t('auth.login') }}
           </a>
           <div v-else-if="oidc || localAuth" class="sign-in-body stack">
@@ -264,13 +290,13 @@ onBeforeUnmount(() => {
     <nav v-if="!promotional" class="tabbar" :aria-label="t('nav.campusSections')">
       <RouterLink
         v-for="item in tabItems"
-        :key="item.to"
+        :key="item.path"
         class="tabbar-item"
-        :to="item.to"
-        :aria-current="route.path === item.to ? 'page' : undefined"
+        :to="destination(item.path)"
+        :aria-current="selected === item.path ? 'page' : undefined"
       >
-        <component :is="item.icon" aria-hidden="true" />
-        <span>{{ t(item.label) }}</span>
+        <component :is="item.meta.icon" aria-hidden="true" />
+        <span>{{ t(String(item.meta.tab)) }}</span>
       </RouterLink>
     </nav>
   </div>

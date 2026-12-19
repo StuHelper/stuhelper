@@ -565,7 +565,7 @@ func (q *Queries) UpdateCampus(ctx context.Context, arg UpdateCampusParams) ([]b
 
 const updateCategory = `-- name: UpdateCategory :one
 UPDATE core.course_categories AS r SET
-    name = $1, sort_order = $2, status = $3, updated_at = now()
+    name = $1, sort_order = $2, status = $3, revision = revision+1, updated_at = now()
 WHERE r.school_id = $4::text::uuid AND r.id = $5::text::uuid
 RETURNING to_jsonb(r)::jsonb AS data
 `
@@ -679,7 +679,7 @@ func (q *Queries) UpdateDepartment(ctx context.Context, arg UpdateDepartmentPara
 
 const updateNature = `-- name: UpdateNature :one
 UPDATE core.course_natures AS r SET
-    name = $1, sort_order = $2, status = $3, updated_at = now()
+    name = $1, sort_order = $2, status = $3, revision = revision+1, updated_at = now()
 WHERE r.school_id = $4::text::uuid AND r.id = $5::text::uuid
 RETURNING to_jsonb(r)::jsonb AS data
 `

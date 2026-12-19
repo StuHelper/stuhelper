@@ -19,6 +19,16 @@ export function createAdminApp(options: AppOptions = {}) {
         },
       },
       {
+        path: '/schools',
+        component: () => import('./Schools.vue'),
+        meta: { title: 'catalog.schools', permission: 'catalog.read', menu: true },
+      },
+      {
+        path: '/catalog',
+        component: () => import('./Catalog.vue'),
+        meta: { title: 'catalog.catalog', permission: 'catalog.read', menu: true },
+      },
+      {
         path: '/roles',
         component: () => import('./Roles.vue'),
         meta: { title: 'roles.title', permission: 'platform.roles.read', menu: true },

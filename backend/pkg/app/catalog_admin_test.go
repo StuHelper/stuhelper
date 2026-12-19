@@ -36,8 +36,15 @@ func TestCatalogStructure(t *testing.T) {
 	root.do("PATCH", path+"/departments/"+d.ID, `{"revision":1,"status":"inactive"}`, 409)
 	for _, kind := range []string{"nature", "category"} {
 		tax := decode[catalog.Taxonomy](t, root.do("POST", path+"/taxonomies", fmt.Sprintf(`{"kind":%q,"name":"demo"}`, kind), 200))
-		root.do("PATCH", path+"/taxonomies/"+kind+"/"+tax.ID, `{"sort_order":5,"status":"inactive"}`, 200)
-		root.do("PATCH", "admin/schools/east/taxonomies/"+kind+"/"+tax.ID, `{"name":"other"}`, 404)
+		url := path + "/taxonomies/" + kind + "/" + tax.ID
+		root.do("PATCH", url, `{"sort_order":5,"status":"inactive"}`, 422)
+		const patch = `{"revision":1,"sort_order":5,"status":"inactive"}`
+		updated := decode[catalog.Taxonomy](t, root.do("PATCH", url, patch, 200))
+		if tax.Revision != 1 || updated.Revision != 2 || updated.Status != "inactive" {
+			t.Fatalf("%s: %+v", kind, updated)
+		}
+		root.do("PATCH", url, patch, 409)
+		root.do("PATCH", "admin/schools/east/taxonomies/"+kind+"/"+tax.ID, `{"revision":2,"name":"other"}`, 404)
 	}
 	public := decode[catalog.Structure](t, member.do("GET", "schools/demo", "", 200))
 	if public.Code != "test" || public.ShortName != "New" || len(public.Campuses)+len(public.Categories)+len(public.Natures) != 0 || len(public.Departments) != 1 || public.Departments[0].Code != "D" {

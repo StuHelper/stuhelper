@@ -70,7 +70,7 @@ INSERT INTO core.course_categories AS r (
 
 -- name: UpdateCategory :one
 UPDATE core.course_categories AS r SET
-    name = sqlc.arg(name), sort_order = sqlc.arg(sort_order), status = sqlc.arg(status), updated_at = now()
+    name = sqlc.arg(name), sort_order = sqlc.arg(sort_order), status = sqlc.arg(status), revision = revision+1, updated_at = now()
 WHERE r.school_id = sqlc.arg(school_id)::text::uuid AND r.id = sqlc.arg(id)::text::uuid
 RETURNING to_jsonb(r)::jsonb AS data;
 
@@ -87,7 +87,7 @@ INSERT INTO core.course_natures AS r (
 
 -- name: UpdateNature :one
 UPDATE core.course_natures AS r SET
-    name = sqlc.arg(name), sort_order = sqlc.arg(sort_order), status = sqlc.arg(status), updated_at = now()
+    name = sqlc.arg(name), sort_order = sqlc.arg(sort_order), status = sqlc.arg(status), revision = revision+1, updated_at = now()
 WHERE r.school_id = sqlc.arg(school_id)::text::uuid AND r.id = sqlc.arg(id)::text::uuid
 RETURNING to_jsonb(r)::jsonb AS data;
 

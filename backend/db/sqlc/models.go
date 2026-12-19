@@ -49,6 +49,7 @@ type CoreCourseCategory struct {
 	SchoolID  pgtype.UUID        `json:"school_id"`
 	Name      string             `json:"name"`
 	SortOrder int32              `json:"sort_order"`
+	Revision  int64              `json:"revision"`
 	Status    string             `json:"status"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
@@ -59,6 +60,7 @@ type CoreCourseNature struct {
 	SchoolID  pgtype.UUID        `json:"school_id"`
 	Name      string             `json:"name"`
 	SortOrder int32              `json:"sort_order"`
+	Revision  int64              `json:"revision"`
 	Status    string             `json:"status"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`

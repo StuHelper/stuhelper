@@ -1,6 +1,7 @@
 import { createShell, type AppOptions } from '@stuhelper/vue-core'
 import messages from '@stuhelper/i18n/user'
 import App from './App.vue'
+import { BookOpen, GraduationCap, House, Search, UserRound } from 'lucide-vue-next'
 import Campus from './Campus.vue'
 import Home from './Home.vue'
 import ProductView from './ProductView.vue'
@@ -11,27 +12,98 @@ import './style.css'
 import './shell.css'
 import './landing.css'
 import './account.css'
+import './catalog.css'
 
 export function createWebApp(options: AppOptions = {}) {
   return createShell(
     App,
     [
-      { path: '/', component: Home, meta: { title: 'common.home', menu: true } },
-      { path: '/campus', component: Campus, meta: { title: 'nav.campus' } },
+      {
+        path: '/',
+        component: Home,
+        meta: { title: 'common.home', menu: true, product: 'portal', platform: '#platform' },
+      },
+      {
+        path: '/campus',
+        component: Campus,
+        meta: {
+          title: 'nav.campus',
+          product: 'campus',
+          menu: true,
+          tab: 'catalog.home',
+          icon: House,
+        },
+      },
       {
         path: '/newapi',
         component: ProductView,
-        meta: { title: 'nav.products' },
+        meta: { title: 'nav.products', product: 'api', menu: true },
       },
       {
         path: '/store',
         component: ProductView,
-        meta: { title: 'nav.products' },
+        meta: { title: 'nav.products', product: 'store', menu: true },
+      },
+      {
+        path: '/courses',
+        component: () => import('./Directory.vue'),
+        meta: {
+          title: 'catalog.course',
+          member: true,
+          menu: true,
+          tab: 'catalog.course',
+          shortcut: 'catalog.directory',
+          icon: BookOpen,
+          kind: 'course',
+        },
+      },
+      {
+        path: '/courses/:short_code',
+        component: () => import('./Subject.vue'),
+        meta: { title: 'catalog.course', member: true, kind: 'course', parent: '/courses' },
+      },
+      {
+        path: '/teachers',
+        component: () => import('./Directory.vue'),
+        meta: {
+          title: 'catalog.teacher',
+          member: true,
+          menu: true,
+          tab: 'catalog.teacher',
+          shortcut: 'catalog.people',
+          icon: GraduationCap,
+          kind: 'teacher',
+        },
+      },
+      {
+        path: '/teachers/:short_code',
+        component: () => import('./Subject.vue'),
+        meta: { title: 'catalog.teacher', member: true, kind: 'teacher', parent: '/teachers' },
+      },
+      {
+        path: '/search',
+        component: () => import('./Search.vue'),
+        meta: {
+          title: 'catalog.submit',
+          member: true,
+          menu: true,
+          tab: 'catalog.submit',
+          shortcut: 'catalog.global',
+          icon: Search,
+        },
       },
       {
         path: '/profile',
         component: Profile,
-        meta: { title: 'profile.title', menu: true, member: true },
+        meta: {
+          title: 'profile.title',
+          menu: true,
+          member: true,
+          tab: 'nav.me',
+          shortcut: 'profile.title',
+          icon: UserRound,
+          mobileOnly: true,
+        },
       },
       { path: '/@:username', component: PublicProfile, meta: { title: 'profile.public' } },
     ],

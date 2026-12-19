@@ -3,9 +3,11 @@ const preview = (name, port) => ({
   command: `exec node ../node_modules/vite/bin/vite.js preview ../apps/${name} --host 127.0.0.1 --port ${port} --strictPort`,
   url: 'http://127.0.0.1:' + port,
 })
+const ssoOnly = process.env.STUHELPER_LOCAL_AUTH === '0'
 export default defineConfig({
   testDir: '.',
-  testMatch: '*.spec.mjs',
+  testMatch: ssoOnly ? 'sso.spec.mjs' : '*.spec.mjs',
+  testIgnore: ssoOnly ? [] : ['sso.spec.mjs'],
   workers: 1,
   reporter: 'list',
   outputDir: '../test-results',

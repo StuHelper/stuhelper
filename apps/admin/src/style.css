@@ -502,3 +502,31 @@ button.ant-btn {
     border-block-end: 1px solid hsl(var(--border));
   }
 }
+.catalog-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 14px;
+}
+.catalog-fields .row {
+  align-items: flex-end;
+}
+.catalog-fields .ant-checkbox-wrapper,
+.catalog-filters .ant-radio-button-wrapper {
+  display: inline-flex !important;
+  align-items: center;
+  min-height: 32px;
+}
+.catalog-filters .ant-radio-button-wrapper-checked {
+  color: var(--on-accent) !important;
+}
+.load-more {
+  justify-self: center;
+}
+.ant-table-cell {
+  max-width: 22rem;
+  white-space: normal;
+}
+.ant-drawer .stack .ant-select,
+.ant-modal .stack .ant-select {
+  width: 100%;
+}
