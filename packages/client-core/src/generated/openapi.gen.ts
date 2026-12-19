@@ -515,13 +515,14 @@ export interface components {
         BindingInputBody: { campus: string; group_id: string; module: string; reason?: string; role_id: string; school: string; username: string; };
         BindingView: { campus: string; can_revoke: boolean; display_name: string; group_id: string; id: string; module: string; role_code: string; role_id: string; school: string; user_id: string; username: string; };
         Campus: { created_at: string; id: string; name: string; revision: number; short_name: string; slug: string; status: string; updated_at: string; };
+        CampusRef: { id: string; name: string; slug: string; };
         Capabilities: { enabled: string[] | null; version: string; };
         Change: { expected_revision: number; reason?: string; school?: string; value: unknown; };
         Closure: { closure_effective_at: string; };
         Course: { aliases: string[]; campus_id: string | null; canonical_id: string | null; category_id: string | null; course_code: string; created_at: string; credits: number | null; department_id: string | null; description: string; english_name: string; former_codes: string[]; former_names: string[]; hours: number | null; id: string; name: string; nature_id: string | null; revision: number; short_code: string; status: string; updated_at: string; };
-        CourseDetail: { course: components["schemas"]["Course"]; redirected_from?: string; school: components["schemas"]["School"]; teachers: components["schemas"]["Teacher"][]; };
+        CourseDetail: { campus?: components["schemas"]["CampusRef"]; category?: components["schemas"]["NamedRef"]; course: components["schemas"]["Course"]; department?: components["schemas"]["NamedRef"]; nature?: components["schemas"]["NamedRef"]; redirected_from?: string; school: components["schemas"]["School"]; teachers: components["schemas"]["Teacher"][]; };
         CourseFacets: { campuses: components["schemas"]["Facet"][]; categories: components["schemas"]["Facet"][]; departments: components["schemas"]["Facet"][]; natures: components["schemas"]["Facet"][]; };
-        CourseItem: { aliases: string[]; campus_id: string | null; canonical_id: string | null; category_id: string | null; course_code: string; created_at: string; credits: number | null; department_id: string | null; description: string; english_name: string; former_codes: string[]; former_names: string[]; hours: number | null; id: string; name: string; nature_id: string | null; revision: number; short_code: string; status: string; teacher_ids: string[]; updated_at: string; };
+        CourseItem: { aliases: string[]; campus_id: string | null; canonical_id: string | null; category_id: string | null; course_code: string; created_at: string; credits: number | null; department_id: string | null; description: string; english_name: string; former_codes: string[]; former_names: string[]; hours: number | null; id: string; name: string; nature_id: string | null; revision: number; short_code: string; status: string; teacher_ids: string[]; teachers: components["schemas"]["TeacherRef"][]; updated_at: string; };
         CoursesPage: { facets: components["schemas"]["CourseFacets"]; items: components["schemas"]["CourseItem"][]; next_cursor: string; total: number; };
         CreateCampusInputBody: { name: string; reason?: string; short_name?: string; slug: string; status: "active" | "inactive"; };
         CreateCourse: { aliases?: string[]; campus_id?: string | null; category_id?: string | null; course_code?: string; credits?: number | null; department_id?: string | null; description?: string; english_name?: string; former_codes?: string[]; former_names?: string[]; hours?: number | null; name: string; nature_id?: string | null; reason?: string; status: "active" | "inactive"; teacher_ids?: string[]; };
@@ -535,6 +536,7 @@ export interface components {
         Grant: { campus: string; group_id: string; module: string; permission: string; school: string; };
         IdentitySummaryRow: { display_name: string; id: string; issuers: string[] | null; status: string; username: string; };
         MergeInputBody: { reason?: string; source_revision: number; target_id: string; target_revision: number; };
+        NamedRef: { id: string; name: string; };
         Page: { cursor: string; items: components["schemas"]["AuditEntry"][] | null; };
         PatchCampusInputBody: { name?: string; reason?: string; revision: number; short_name?: string; status?: "active" | "inactive"; };
         PatchCourse: { aliases?: string[]; campus_id?: string | null; category_id?: string | null; course_code?: string; credits?: number | null; department_id?: string | null; description?: string; english_name?: string; former_codes?: string[]; former_names?: string[]; hours?: number | null; name?: string; nature_id?: string | null; reason?: string; revision: number; status?: "active" | "inactive"; teacher_ids?: string[]; };
@@ -556,14 +558,15 @@ export interface components {
         RolesRow: { code: string; id: string; is_system: boolean; permissions: string[] | null; };
         School: { code: string; created_at: string; description: string; english_name: string; id: string; name: string; revision: number; short_name: string; slug: string; status: string; updated_at: string; };
         SchoolSummary: { campuses: components["schemas"]["Campus"][]; code: string; created_at: string; description: string; english_name: string; id: string; name: string; revision: number; short_name: string; slug: string; status: string; updated_at: string; };
-        SearchHit: { code?: string; id: string; kind: "school" | "course" | "teacher"; name: string; school: string; short_code?: string; };
+        SearchHit: { code?: string; id: string; kind: "school" | "course" | "teacher"; name: string; school: string; short_code?: string; title?: string; };
         SearchPage: { items: components["schemas"]["SearchHit"][]; next_cursor: string; };
         Structure: { campuses: components["schemas"]["Campus"][]; categories: components["schemas"]["Taxonomy"][]; code: string; created_at: string; departments: components["schemas"]["Department"][]; description: string; english_name: string; id: string; name: string; natures: components["schemas"]["Taxonomy"][]; revision: number; short_name: string; slug: string; status: string; updated_at: string; };
         Taxonomy: { created_at: string; id: string; name: string; sort_order: number; status: string; updated_at: string; };
         Teacher: { aliases: string[]; avatar_url: string; bio: string; campus_id: string | null; canonical_id: string | null; created_at: string; department_id: string | null; homepage_url: string; id: string; name: string; revision: number; short_code: string; status: string; title: string; updated_at: string; };
-        TeacherDetail: { courses: components["schemas"]["Course"][]; redirected_from?: string; school: components["schemas"]["School"]; teacher: components["schemas"]["Teacher"]; };
+        TeacherDetail: { campus?: components["schemas"]["CampusRef"]; courses: components["schemas"]["Course"][]; department?: components["schemas"]["NamedRef"]; redirected_from?: string; school: components["schemas"]["School"]; teacher: components["schemas"]["Teacher"]; };
         TeacherFacets: { campuses: components["schemas"]["Facet"][]; departments: components["schemas"]["Facet"][]; };
         TeacherItem: { aliases: string[]; avatar_url: string; bio: string; campus_id: string | null; canonical_id: string | null; course_count: number; created_at: string; department_id: string | null; homepage_url: string; id: string; name: string; revision: number; short_code: string; status: string; title: string; updated_at: string; };
+        TeacherRef: { id: string; name: string; short_code: string; title?: string; };
         TeachersPage: { facets: components["schemas"]["TeacherFacets"]; items: components["schemas"]["TeacherItem"][]; next_cursor: string; total: number; };
         Terms: { accepted: boolean; document_key: string; version: string; };
     };
@@ -881,7 +884,7 @@ export interface operations {
     };
     listAdminCourses: {
         parameters: {
-            query?: { campus?: string; department_id?: string; q?: string; limit?: number; cursor?: string; category_id?: string; nature_id?: string; teacher_code?: string; sort?: "name" | "code" | "recent"; };
+            query?: { campus?: string; department_id?: string; q?: string; limit?: number; cursor?: string; category_id?: string; nature_id?: string; teacher_code?: string; sort?: "name" | "code" | "recent"; status?: "all" | "active" | "inactive" | "merged"; };
             header?: never;
             path: { school: string; };
             cookie?: never;
@@ -1066,7 +1069,7 @@ export interface operations {
     };
     listAdminTeachers: {
         parameters: {
-            query?: { campus?: string; department_id?: string; q?: string; limit?: number; cursor?: string; sort?: "name" | "recent"; };
+            query?: { campus?: string; department_id?: string; q?: string; limit?: number; cursor?: string; sort?: "name" | "recent"; status?: "all" | "active" | "inactive" | "merged"; };
             header?: never;
             path: { school: string; };
             cookie?: never;

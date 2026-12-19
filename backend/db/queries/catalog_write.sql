@@ -2,6 +2,10 @@
 SELECT (to_jsonb(r))::jsonb AS data
 FROM core.schools r WHERE r.slug = sqlc.arg(slug) FOR UPDATE;
 
+-- name: LockSchoolShare :one
+SELECT (to_jsonb(r))::jsonb AS data
+FROM core.schools r WHERE r.slug = sqlc.arg(slug) FOR SHARE;
+
 -- name: CreateSchool :one
 INSERT INTO core.schools AS r (
     slug, code, name, short_name, english_name, description, status
@@ -88,9 +92,17 @@ WHERE r.school_id = sqlc.arg(school_id)::text::uuid AND r.id = sqlc.arg(id)::tex
 RETURNING to_jsonb(r)::jsonb AS data;
 
 -- name: LockCourse :one
-SELECT (to_jsonb(r) || jsonb_build_object('teacher_ids', ARRAY(
-    SELECT teacher_id FROM core.course_teachers WHERE course_id=r.id ORDER BY teacher_id
-)))::jsonb AS data
+SELECT (to_jsonb(r) || jsonb_build_object(
+    'teacher_ids', ARRAY(
+        SELECT teacher_id FROM core.course_teachers WHERE course_id=r.id ORDER BY teacher_id
+    ),
+    'teachers', ARRAY(
+        SELECT jsonb_build_object('id', t.id, 'short_code', t.short_code, 'name', t.name, 'title', t.title)
+        FROM core.course_teachers ct JOIN core.teachers t ON t.id=ct.teacher_id
+        WHERE ct.course_id=r.id AND t.school_id=r.school_id
+        ORDER BY t.name, t.id
+    )
+))::jsonb AS data
 FROM core.courses r WHERE r.school_id = sqlc.arg(school_id)::text::uuid AND r.id = sqlc.arg(id)::text::uuid FOR UPDATE;
 
 -- name: CreateCourse :one
@@ -104,7 +116,8 @@ INSERT INTO core.courses AS r (
     nullif(sqlc.arg(nature_id)::text,'')::uuid, sqlc.arg(course_code), sqlc.arg(name), sqlc.arg(english_name),
     sqlc.narg(credits)::float8, sqlc.narg(hours)::float8, sqlc.arg(description), sqlc.arg(aliases),
     sqlc.arg(former_codes), sqlc.arg(former_names), sqlc.arg(status)
-) RETURNING to_jsonb(r)::jsonb AS data;
+) ON CONFLICT (short_code) DO NOTHING
+RETURNING to_jsonb(r)::jsonb AS data;
 
 -- name: UpdateCourse :one
 UPDATE core.courses AS r SET
@@ -146,7 +159,8 @@ INSERT INTO core.teachers AS r (
     sqlc.arg(school_id)::text::uuid, sqlc.arg(short_code), nullif(sqlc.arg(campus_id)::text,'')::uuid,
     nullif(sqlc.arg(department_id)::text,'')::uuid, sqlc.arg(name), sqlc.arg(title), sqlc.arg(bio), sqlc.arg(avatar_url),
     sqlc.arg(homepage_url), sqlc.arg(aliases), sqlc.arg(status)
-) RETURNING to_jsonb(r)::jsonb AS data;
+) ON CONFLICT (short_code) DO NOTHING
+RETURNING to_jsonb(r)::jsonb AS data;
 
 -- name: UpdateTeacher :one
 UPDATE core.teachers AS r SET
@@ -196,13 +210,3 @@ WITH removed AS (
 INSERT INTO core.course_teachers (course_id,teacher_id)
 SELECT sqlc.arg(course_id)::text::uuid,unnest(sqlc.arg(teachers)::text[]::uuid[])
 ON CONFLICT DO NOTHING;
-
--- Serialize contenders for the same code across the two independent unique indexes.
--- name: LockCatalogCode :exec
-SELECT pg_advisory_xact_lock(hashtextextended('catalog.short_code:' || sqlc.arg(code)::text,0));
-
--- name: OtherCatalogCodeExists :one
-SELECT CASE WHEN sqlc.arg(course)::bool
-    THEN EXISTS (SELECT FROM core.teachers t WHERE t.short_code = sqlc.arg(code))
-    ELSE EXISTS (SELECT FROM core.courses c WHERE c.short_code = sqlc.arg(code))
-END::bool;

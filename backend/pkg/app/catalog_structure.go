@@ -40,8 +40,6 @@ type createCampusInput struct {
 	}
 }
 
-func (in createCampusInput) AuthorizationScope() Scope { return catalogScope(in.School, in.Body.Slug) }
-
 type patchCampusInput struct {
 	SchoolPathInput
 	Campus string `path:"campus" pattern:"^[a-z0-9][a-z0-9-]{0,47}$"`
@@ -51,8 +49,6 @@ type patchCampusInput struct {
 		ShortName *string `json:"short_name,omitempty" maxLength:"100"`
 	}
 }
-
-func (in patchCampusInput) AuthorizationScope() Scope { return catalogScope(in.School, in.Campus) }
 
 type createDepartment struct {
 	CreateRecord
@@ -94,7 +90,7 @@ func (a *API) structureRoutes() {
 	})
 	Register(a, op("PATCH", adminSchoolPath, "updateSchool"), global, func(ctx context.Context, in *patchSchoolInput) (*output[catalog.School], error) {
 		b := in.Body
-		opt := catalogWrite{api: a, kind: "school", action: "update", school: in.School, reason: b.Reason}
+		opt := catalogWrite{api: a, kind: "school", action: "update", school: in.School, reason: b.Reason, exclusive: true}
 		return writeCatalog(ctx, opt, func(tx *catalogTx) (catalog.School, error) {
 			s := tx.School()
 			if s.Revision != b.Revision {

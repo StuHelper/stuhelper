@@ -10,7 +10,6 @@ import (
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -30,14 +29,19 @@ type Writer struct {
 }
 
 type Options struct {
-	School string
-	Allows func(campus string) bool
+	School    string
+	Exclusive bool
+	Allows    func(campus string) bool
 }
 
 func NewWriter(ctx context.Context, tx pgx.Tx, opt Options) (*Writer, error) {
 	w := &Writer{tx: tx, q: sqlc.New(tx), allows: opt.Allows, campuses: make(map[string]string)}
 	if opt.School != "" {
-		s, err := decode[School](w.q.LockSchool(ctx, opt.School))
+		lock := w.q.LockSchoolShare
+		if opt.Exclusive {
+			lock = w.q.LockSchool
+		}
+		s, err := decode[School](lock(ctx, opt.School))
 		if err != nil {
 			return nil, err
 		}
@@ -55,40 +59,24 @@ func shortCode() (string, error) {
 }
 
 type codeInsert struct {
-	constraint string
-	generate   func() (string, error)
-	insert     func(*sqlc.Queries, string) ([]byte, error)
+	generate func() (string, error)
+	insert   func(*sqlc.Queries, string) ([]byte, error)
 }
 
 func (w *Writer) insertCode(ctx context.Context, op codeInsert) ([]byte, error) {
-	for attempt := 0; ; attempt++ {
+	_ = ctx
+	for attempt := 0; attempt <= 5; attempt++ {
 		code, err := op.generate()
 		if err != nil {
 			return nil, err
 		}
-		var row []byte
-		// pgx implements nested transactions with SAVEPOINT / ROLLBACK TO SAVEPOINT.
-		err = pgx.BeginFunc(ctx, w.tx, func(savepoint pgx.Tx) error {
-			q := sqlc.New(savepoint)
-			if e := q.LockCatalogCode(ctx, code); e != nil {
-				return e
-			}
-			taken, e := q.OtherCatalogCodeExists(ctx, sqlc.OtherCatalogCodeExistsParams{Course: op.constraint == "courses_short_code_key", Code: code})
-			if e != nil {
-				return e
-			}
-			if taken {
-				return ErrConflict
-			}
-			row, e = op.insert(q, code)
-			return e
-		})
-		var pg *pgconn.PgError
-		collision := errors.Is(err, ErrConflict) || (errors.As(err, &pg) && pg.Code == "23505" && pg.ConstraintName == op.constraint)
-		if attempt == 5 || !collision {
-			return row, err
+		row, err := op.insert(w.q, code)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
 		}
+		return row, err
 	}
+	return nil, ErrConflict
 }
 
 func value(s *string) string {
@@ -119,6 +107,10 @@ func (w *Writer) references(ctx context.Context, refs sqlc.CatalogReferencesPara
 	}
 	w.campuses[refs.Campus] = r.CampusSlug
 	return r.CampusSlug, nil
+}
+
+func (w *Writer) CampusSlug(id *string) string {
+	return w.campuses[value(id)]
 }
 
 func (w *Writer) CheckCampus(ctx context.Context, id *string) (string, error) {
@@ -161,7 +153,7 @@ func (w *Writer) SaveCourse(ctx context.Context, c CourseItem) (CourseItem, erro
 	var err error
 	if c.ID == "" {
 		data, err = w.insertCode(ctx, codeInsert{
-			constraint: "courses_short_code_key", generate: shortCode,
+			generate: shortCode,
 			insert: func(q *sqlc.Queries, code string) ([]byte, error) {
 				return q.CreateCourse(ctx, sqlc.CreateCourseParams{
 					SchoolID: w.school.ID, ShortCode: code, Name: c.Name, Status: c.Status,
@@ -199,7 +191,7 @@ func (w *Writer) SaveTeacher(ctx context.Context, t Teacher) (Teacher, error) {
 	}
 	if t.ID == "" {
 		return decode[Teacher](w.insertCode(ctx, codeInsert{
-			constraint: "teachers_short_code_key", generate: shortCode,
+			generate: shortCode,
 			insert: func(q *sqlc.Queries, code string) ([]byte, error) {
 				return q.CreateTeacher(ctx, sqlc.CreateTeacherParams{
 					SchoolID: w.school.ID, ShortCode: code, Name: t.Name, Status: t.Status, CampusID: refs.Campus,

@@ -73,9 +73,28 @@ type Course struct {
 	FormerNames []string `json:"former_names" nullable:"false"`
 }
 
+type NamedRef struct {
+	ID   string `json:"id" format:"uuid"`
+	Name string `json:"name"`
+}
+
+type CampusRef struct {
+	ID   string `json:"id" format:"uuid"`
+	Slug string `json:"slug"`
+	Name string `json:"name"`
+}
+
+type TeacherRef struct {
+	ID        string `json:"id" format:"uuid"`
+	ShortCode string `json:"short_code" pattern:"^[1-9][0-9]{9}$"`
+	Name      string `json:"name"`
+	Title     string `json:"title,omitempty"`
+}
+
 type CourseItem struct {
 	Course
-	TeacherIDs []string `json:"teacher_ids" nullable:"false"`
+	TeacherIDs []string     `json:"teacher_ids" nullable:"false"`
+	Teachers   []TeacherRef `json:"teachers" nullable:"false"`
 }
 
 type Teacher struct {
@@ -92,17 +111,23 @@ type TeacherItem struct {
 }
 
 type CourseDetail struct {
-	School         School    `json:"school"`
-	Course         Course    `json:"course"`
-	Teachers       []Teacher `json:"teachers" nullable:"false"`
-	RedirectedFrom string    `json:"redirected_from,omitempty"`
+	School         School     `json:"school"`
+	Course         Course     `json:"course"`
+	Campus         *CampusRef `json:"campus,omitempty"`
+	Department     *NamedRef  `json:"department,omitempty"`
+	Category       *NamedRef  `json:"category,omitempty"`
+	Nature         *NamedRef  `json:"nature,omitempty"`
+	Teachers       []Teacher  `json:"teachers" nullable:"false"`
+	RedirectedFrom string     `json:"redirected_from,omitempty"`
 }
 
 type TeacherDetail struct {
-	School         School   `json:"school"`
-	Teacher        Teacher  `json:"teacher"`
-	Courses        []Course `json:"courses" nullable:"false"`
-	RedirectedFrom string   `json:"redirected_from,omitempty"`
+	School         School     `json:"school"`
+	Teacher        Teacher    `json:"teacher"`
+	Campus         *CampusRef `json:"campus,omitempty"`
+	Department     *NamedRef  `json:"department,omitempty"`
+	Courses        []Course   `json:"courses" nullable:"false"`
+	RedirectedFrom string     `json:"redirected_from,omitempty"`
 }
 
 type Facet struct {
@@ -142,6 +167,7 @@ type SearchHit struct {
 	School    string `json:"school"`
 	ID        string `json:"id" format:"uuid"`
 	Name      string `json:"name"`
+	Title     string `json:"title,omitempty"`
 	ShortCode string `json:"short_code,omitempty"`
 	Code      string `json:"code,omitempty"`
 }

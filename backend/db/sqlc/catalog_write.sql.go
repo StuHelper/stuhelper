@@ -123,7 +123,8 @@ INSERT INTO core.courses AS r (
     nullif($6::text,'')::uuid, $7, $8, $9,
     $10::float8, $11::float8, $12, $13,
     $14, $15, $16
-) RETURNING to_jsonb(r)::jsonb AS data
+) ON CONFLICT (short_code) DO NOTHING
+RETURNING to_jsonb(r)::jsonb AS data
 `
 
 type CreateCourseParams struct {
@@ -264,7 +265,8 @@ INSERT INTO core.teachers AS r (
     $1::text::uuid, $2, nullif($3::text,'')::uuid,
     nullif($4::text,'')::uuid, $5, $6, $7, $8,
     $9, $10, $11
-) RETURNING to_jsonb(r)::jsonb AS data
+) ON CONFLICT (short_code) DO NOTHING
+RETURNING to_jsonb(r)::jsonb AS data
 `
 
 type CreateTeacherParams struct {
@@ -317,16 +319,6 @@ func (q *Queries) LockCampus(ctx context.Context, arg LockCampusParams) ([]byte,
 	return data, err
 }
 
-const lockCatalogCode = `-- name: LockCatalogCode :exec
-SELECT pg_advisory_xact_lock(hashtextextended('catalog.short_code:' || $1::text,0))
-`
-
-// Serialize contenders for the same code across the two independent unique indexes.
-func (q *Queries) LockCatalogCode(ctx context.Context, code string) error {
-	_, err := q.db.Exec(ctx, lockCatalogCode, code)
-	return err
-}
-
 const lockCategory = `-- name: LockCategory :one
 SELECT (to_jsonb(r))::jsonb AS data
 FROM core.course_categories r WHERE r.school_id = $1::text::uuid AND r.id = $2::text::uuid FOR UPDATE
@@ -345,9 +337,17 @@ func (q *Queries) LockCategory(ctx context.Context, arg LockCategoryParams) ([]b
 }
 
 const lockCourse = `-- name: LockCourse :one
-SELECT (to_jsonb(r) || jsonb_build_object('teacher_ids', ARRAY(
-    SELECT teacher_id FROM core.course_teachers WHERE course_id=r.id ORDER BY teacher_id
-)))::jsonb AS data
+SELECT (to_jsonb(r) || jsonb_build_object(
+    'teacher_ids', ARRAY(
+        SELECT teacher_id FROM core.course_teachers WHERE course_id=r.id ORDER BY teacher_id
+    ),
+    'teachers', ARRAY(
+        SELECT jsonb_build_object('id', t.id, 'short_code', t.short_code, 'name', t.name, 'title', t.title)
+        FROM core.course_teachers ct JOIN core.teachers t ON t.id=ct.teacher_id
+        WHERE ct.course_id=r.id AND t.school_id=r.school_id
+        ORDER BY t.name, t.id
+    )
+))::jsonb AS data
 FROM core.courses r WHERE r.school_id = $1::text::uuid AND r.id = $2::text::uuid FOR UPDATE
 `
 
@@ -409,6 +409,18 @@ func (q *Queries) LockSchool(ctx context.Context, slug string) ([]byte, error) {
 	return data, err
 }
 
+const lockSchoolShare = `-- name: LockSchoolShare :one
+SELECT (to_jsonb(r))::jsonb AS data
+FROM core.schools r WHERE r.slug = $1 FOR SHARE
+`
+
+func (q *Queries) LockSchoolShare(ctx context.Context, slug string) ([]byte, error) {
+	row := q.db.QueryRow(ctx, lockSchoolShare, slug)
+	var data []byte
+	err := row.Scan(&data)
+	return data, err
+}
+
 const lockTeacher = `-- name: LockTeacher :one
 SELECT (to_jsonb(r))::jsonb AS data
 FROM core.teachers r WHERE r.school_id = $1::text::uuid AND r.id = $2::text::uuid FOR UPDATE
@@ -464,25 +476,6 @@ type MoveTeacherLinksParams struct {
 func (q *Queries) MoveTeacherLinks(ctx context.Context, arg MoveTeacherLinksParams) error {
 	_, err := q.db.Exec(ctx, moveTeacherLinks, arg.Target, arg.Source)
 	return err
-}
-
-const otherCatalogCodeExists = `-- name: OtherCatalogCodeExists :one
-SELECT CASE WHEN $1::bool
-    THEN EXISTS (SELECT FROM core.teachers t WHERE t.short_code = $2)
-    ELSE EXISTS (SELECT FROM core.courses c WHERE c.short_code = $2)
-END::bool
-`
-
-type OtherCatalogCodeExistsParams struct {
-	Course bool   `json:"course"`
-	Code   string `json:"code"`
-}
-
-func (q *Queries) OtherCatalogCodeExists(ctx context.Context, arg OtherCatalogCodeExistsParams) (bool, error) {
-	row := q.db.QueryRow(ctx, otherCatalogCodeExists, arg.Course, arg.Code)
-	var column_1 bool
-	err := row.Scan(&column_1)
-	return column_1, err
 }
 
 const redirectCourse = `-- name: RedirectCourse :exec

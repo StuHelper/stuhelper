@@ -119,11 +119,11 @@ func TestCatalogReads(t *testing.T) {
 		t.Fatal(list)
 	}
 	math := list.Items[1]
-	if math.CourseCode != "MATH101" || !regexp.MustCompile(`^[1-9][0-9]{9}$`).MatchString(math.ShortCode) {
+	if math.CourseCode != "MATH101" || !regexp.MustCompile(`^[1-9][0-9]{9}$`).MatchString(math.ShortCode) || len(math.Teachers) != 1 || math.Teachers[0].Name == "" {
 		t.Fatal(math)
 	}
 	detail := decode[catalog.CourseDetail](t, member.do("GET", courses+"/"+math.ShortCode, "", 200))
-	if detail.Course.ID != math.ID || len(detail.Teachers) != 1 || detail.School.Slug != "east" {
+	if detail.Course.ID != math.ID || len(detail.Teachers) != 1 || detail.School.Slug != "east" || detail.Campus == nil || detail.Campus.Slug != "main" || detail.Department == nil || detail.Category == nil || detail.Nature == nil {
 		t.Fatal(detail)
 	}
 	teacher := detail.Teachers[0]
@@ -132,6 +132,7 @@ func TestCatalogReads(t *testing.T) {
 	member.do("GET", "catalog/courses/"+math.ShortCode, "", 200)
 	member.do("GET", "catalog/teachers/"+teacher.ShortCode, "", 200)
 	member.do("GET", "schools/absent/teachers", "", 404)
+	member.do("GET", "schools/absent/search?q=math", "", 404)
 	member.do("GET", "schools/east/courses?limit=101", "", 422)
 	member.do("GET", "schools/east/teachers?sort=code", "", 422)
 	member.do("GET", "schools/east/search?kind=school&q=x", "", 422)
@@ -142,7 +143,7 @@ func TestCatalogReads(t *testing.T) {
 		t.Fatal(teachers)
 	}
 	td := decode[catalog.TeacherDetail](t, member.do("GET", "schools/east/teachers/"+teacher.ShortCode, "", 200))
-	if len(td.Courses) != 2 {
+	if len(td.Courses) != 2 || td.Campus == nil || td.Campus.Slug != "main" || td.Department == nil {
 		t.Fatal(td)
 	}
 	filters := "campus=main&department_id=" + *math.DepartmentID + "&category_id=" + *math.CategoryID + "&nature_id=" + *math.NatureID + "&teacher_code=" + teacher.ShortCode
@@ -172,6 +173,9 @@ func TestCatalogReads(t *testing.T) {
 		page := decode[catalog.SearchPage](t, member.do("GET", path, "", 200))
 		if len(page.Items) != want {
 			t.Fatal(path, page)
+		}
+		if strings.Contains(path, "kind=teacher") && want == 1 && page.Items[0].Title == "" {
+			t.Fatal("missing teacher title", page.Items[0])
 		}
 	}
 	root.do("POST", "admin/schools/east/courses", `{"name":"abc","aliases":["bcde"]}`, 200)
@@ -250,6 +254,11 @@ func TestCatalogCursorAndCache(t *testing.T) {
 	if got := member.do("GET", "schools/west/courses?q=absent", "", 200); got.Body.String() != empty.Body.String() {
 		t.Fatal("school binding test requires identical bodies")
 	}
+	eastSearch := member.do("GET", "search?school=east&q=absent", "", 200)
+	member.headers["If-None-Match"] = eastSearch.Header().Get("ETag")
+	if got := member.do("GET", "search?school=west&q=absent", "", 200); got.Body.String() != eastSearch.Body.String() || got.Header().Get("ETag") == eastSearch.Header().Get("ETag") {
+		t.Fatal("query school ETag leak")
+	}
 }
 
 func TestCatalogPermissions(t *testing.T) {
@@ -268,12 +277,23 @@ func TestCatalogPermissions(t *testing.T) {
 	if len(schools) != 1 || schools[0].Slug != "east" {
 		t.Fatal(schools)
 	}
-	op.do("GET", prefix+"structure", "", 403)
+	st := decode[catalog.Structure](t, op.do("GET", prefix+"structure", "", 200))
+	if len(st.Campuses) != 1 || st.Campuses[0].Slug != "main" {
+		t.Fatal(st.Campuses)
+	}
 	op.do("POST", "admin/schools", `{"slug":"demo","name":"demo","reason":"test"}`, 403)
 	op.do("GET", prefix+"courses", "", 403)
 	op.do("GET", prefix+"teachers?campus=south", "", 403)
 	op.do("GET", "admin/schools/west/courses?campus=main", "", 403)
+	op.do("POST", "admin/schools/west/courses", `{"name":"X"}`, 403)
+	op.do("POST", "admin/schools/absent/courses", `{"name":"X"}`, 403)
+	op.do("PATCH", "admin/schools/west/courses/00000000-0000-0000-0000-000000000000", `{"revision":1}`, 403)
+	op.headers = map[string]string{"Idempotency-Key": "bad"}
+	op.do("POST", "admin/schools/west/courses", `{"name":"X","reason":"r"}`, 403)
+	op.headers = nil
 	op.do("POST", prefix+"campuses", `{"slug":"new","name":"New","reason":"why"}`, 403)
+	op.do("POST", prefix+"campuses", `{"slug":"main","name":"Main","reason":"why"}`, 403)
+	op.do("PATCH", prefix+"campuses/main", `{"revision":1,"status":"inactive","reason":"why"}`, 403)
 	op.do("POST", prefix+"departments", `{"name":"New","reason":"why"}`, 403)
 	op.do("POST", prefix+"teachers", `{"name":"T","reason":"why"}`, 403)
 	main := decode[catalog.CoursesPage](t, op.do("GET", prefix+"courses?campus=main", "", 200)).Items[0]

@@ -31,8 +31,11 @@ func (m Merge) validate(source, target Entry) error {
 	return nil
 }
 
-func union(groups ...[]string) []string {
+func union(exclude []string, groups ...[]string) []string {
 	seen := map[string]bool{"": true}
+	for _, v := range exclude {
+		seen[v] = true
+	}
 	result := []string{}
 	for _, items := range groups {
 		for _, v := range items {
@@ -60,10 +63,15 @@ func (w *Writer) MergeCourses(ctx context.Context, m Merge, before Pair[CourseIt
 	if err := m.validate(s.Entry, t.Entry); err != nil {
 		return Pair[CourseItem]{}, err
 	}
-	t.Aliases = union(t.Aliases, s.Aliases, []string{s.Name, s.EnglishName, s.CourseCode})
-	t.FormerCodes = union(t.FormerCodes, s.FormerCodes, []string{s.CourseCode})
-	t.FormerNames = union(t.FormerNames, s.FormerNames, []string{s.Name})
-	if _, err := w.SaveCourse(ctx, t); err != nil {
+	t.FormerNames = union([]string{t.Name}, t.FormerNames, s.FormerNames, []string{s.Name})
+	t.FormerCodes = union([]string{t.CourseCode}, t.FormerCodes, s.FormerCodes, []string{s.CourseCode})
+	t.Aliases = union([]string{t.Name, t.EnglishName, t.CourseCode}, t.Aliases, s.Aliases, []string{s.EnglishName})
+	if _, err := w.q.UpdateCourse(ctx, sqlc.UpdateCourseParams{
+		SchoolID: w.school.ID, ID: t.ID, Name: t.Name, Status: t.Status,
+		CampusID: value(t.CampusID), DepartmentID: value(t.DepartmentID), CategoryID: value(t.CategoryID), NatureID: value(t.NatureID),
+		CourseCode: t.CourseCode, EnglishName: t.EnglishName, Credits: number(t.Credits), Hours: number(t.Hours),
+		Description: t.Description, Aliases: t.Aliases, FormerCodes: t.FormerCodes, FormerNames: t.FormerNames,
+	}); err != nil {
 		return Pair[CourseItem]{}, err
 	}
 	if err := w.q.MoveCourseLinks(ctx, sqlc.MoveCourseLinksParams{Source: s.ID, Target: t.ID}); err != nil {
@@ -90,8 +98,11 @@ func (w *Writer) MergeTeachers(ctx context.Context, m Merge, before Pair[Teacher
 	if err := m.validate(s.Entry, t.Entry); err != nil {
 		return Pair[Teacher]{}, err
 	}
-	t.Aliases = union(t.Aliases, s.Aliases, []string{s.Name})
-	if _, err := w.SaveTeacher(ctx, t); err != nil {
+	t.Aliases = union([]string{t.Name}, t.Aliases, s.Aliases, []string{s.Name})
+	if _, err := w.q.UpdateTeacher(ctx, sqlc.UpdateTeacherParams{
+		SchoolID: w.school.ID, ID: t.ID, Name: t.Name, Status: t.Status, CampusID: value(t.CampusID),
+		DepartmentID: value(t.DepartmentID), Title: t.Title, Bio: t.Bio, AvatarUrl: t.AvatarURL, HomepageUrl: t.HomepageURL, Aliases: t.Aliases,
+	}); err != nil {
 		return Pair[Teacher]{}, err
 	}
 	if err := w.q.MoveTeacherLinks(ctx, sqlc.MoveTeacherLinksParams{Source: s.ID, Target: t.ID}); err != nil {

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/StuHelper/stuhelper/backend/internal/domains/catalog"
@@ -12,6 +13,7 @@ type catalogWrite struct {
 	api                                  *API
 	school, campus, kind, action, reason string
 	key                                  string
+	exclusive                            bool
 	request                              any
 	authorize                            func(*catalog.Writer) error
 }
@@ -25,6 +27,17 @@ type catalogTx struct {
 
 func writeCatalog[T any](ctx context.Context, opt catalogWrite, change func(*catalogTx) (T, error)) (*output[T], error) {
 	s := currentSession(ctx)
+	if opt.school != "" && opt.kind != "school" {
+		allowed := slices.ContainsFunc(s.Grants, func(g Grant) bool {
+			return g.Permission == catalogManage &&
+				(g.School == "*" || g.School == opt.school) &&
+				(g.Module == "*" || g.Module == "catalog") &&
+				g.GroupID == "*"
+		})
+		if !allowed {
+			return nil, forbidden()
+		}
+	}
 	reason := strings.TrimSpace(opt.reason)
 	if !s.IsSuperAdmin && reason == "" {
 		return nil, invalid()
@@ -32,8 +45,9 @@ func writeCatalog[T any](ctx context.Context, opt catalogWrite, change func(*cat
 	var state catalogTx
 	authorize := func(tx pgx.Tx) error {
 		w, err := catalog.NewWriter(ctx, tx, catalog.Options{
-			School: opt.school,
-			Allows: func(campus string) bool { return s.allows(catalogManage, catalogScope(opt.school, campus)) },
+			School:    opt.school,
+			Exclusive: opt.exclusive,
+			Allows:    func(campus string) bool { return s.allows(catalogManage, catalogScope(opt.school, campus)) },
 		})
 		if err != nil {
 			return err

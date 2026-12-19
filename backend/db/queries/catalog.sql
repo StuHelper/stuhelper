@@ -23,9 +23,16 @@ SELECT (to_jsonb(s) || jsonb_build_object(
 ))::jsonb AS structure
 FROM core.schools s WHERE s.slug = @school AND (@admin::bool OR s.status='active');
 
+-- name: ActiveSchoolExists :one
+SELECT EXISTS(SELECT 1 FROM core.schools WHERE slug = @school AND status = 'active')::bool;
+
 -- name: CourseDetail :one
 SELECT jsonb_build_object(
     'school', s, 'course', c,
+    'campus', CASE WHEN p.id IS NOT NULL THEN jsonb_build_object('id', p.id, 'slug', p.slug, 'name', p.name) END,
+    'department', CASE WHEN d.id IS NOT NULL THEN jsonb_build_object('id', d.id, 'name', d.name) END,
+    'category', CASE WHEN k.id IS NOT NULL THEN jsonb_build_object('id', k.id, 'name', k.name) END,
+    'nature', CASE WHEN n.id IS NOT NULL THEN jsonb_build_object('id', n.id, 'name', n.name) END,
     'redirected_from', CASE WHEN original.id<>c.id THEN original.short_code ELSE '' END,
     'teachers', ARRAY(SELECT to_jsonb(t) FROM core.course_teachers ct
         JOIN core.teachers t ON t.id=ct.teacher_id
@@ -34,12 +41,18 @@ SELECT jsonb_build_object(
 FROM core.courses original
 JOIN core.courses c ON c.id=coalesce(original.canonical_id,original.id)
 JOIN core.schools s ON s.id=c.school_id
+LEFT JOIN core.campuses p ON p.id=c.campus_id AND p.school_id=s.id AND p.status='active'
+LEFT JOIN core.departments d ON d.id=c.department_id AND d.school_id=s.id
+LEFT JOIN core.course_categories k ON k.id=c.category_id AND k.school_id=s.id
+LEFT JOIN core.course_natures n ON n.id=c.nature_id AND n.school_id=s.id
 WHERE original.short_code = @short_code AND (@school::text='' OR s.slug = @school)
   AND s.status='active' AND c.status='active';
 
 -- name: TeacherDetail :one
 SELECT jsonb_build_object(
     'school', s, 'teacher', t,
+    'campus', CASE WHEN p.id IS NOT NULL THEN jsonb_build_object('id', p.id, 'slug', p.slug, 'name', p.name) END,
+    'department', CASE WHEN d.id IS NOT NULL THEN jsonb_build_object('id', d.id, 'name', d.name) END,
     'redirected_from', CASE WHEN original.id<>t.id THEN original.short_code ELSE '' END,
     'courses', ARRAY(SELECT to_jsonb(c) FROM core.course_teachers ct
         JOIN core.courses c ON c.id=ct.course_id
@@ -48,6 +61,8 @@ SELECT jsonb_build_object(
 FROM core.teachers original
 JOIN core.teachers t ON t.id=coalesce(original.canonical_id,original.id)
 JOIN core.schools s ON s.id=t.school_id
+LEFT JOIN core.campuses p ON p.id=t.campus_id AND p.school_id=s.id AND p.status='active'
+LEFT JOIN core.departments d ON d.id=t.department_id AND d.school_id=s.id
 WHERE original.short_code = @short_code AND (@school::text='' OR s.slug = @school)
   AND s.status='active' AND t.status='active';
 
@@ -59,8 +74,8 @@ WITH school AS (
            CASE WHEN @ordering::text='code' THEN c.course_code ELSE c.name END AS label,c.updated_at
     FROM core.courses c JOIN school s ON s.id=c.school_id
     LEFT JOIN core.campuses p ON p.id=c.campus_id
-    WHERE (@admin::bool OR c.status='active')
-      AND (@campus::text='' OR p.slug = @campus)
+    WHERE ((NOT @admin::bool AND c.status='active') OR (@admin::bool AND (@status::text IN ('','all') OR c.status = @status)))
+      AND (@campus::text='' OR (p.slug = @campus AND (@admin::bool OR p.status='active')))
       AND (@department::text='' OR c.department_id=nullif(@department,'')::uuid)
       AND (@category::text='' OR c.category_id=nullif(@category,'')::uuid)
       AND (@nature::text='' OR c.nature_id=nullif(@nature,'')::uuid)
@@ -87,11 +102,19 @@ WITH school AS (
 )
 SELECT jsonb_build_object(
     'items', ARRAY(
-        SELECT to_jsonb(c) || jsonb_build_object('teacher_ids', ARRAY(
+        SELECT to_jsonb(c) || jsonb_build_object(
+            'teacher_ids', ARRAY(
                 SELECT t.id FROM core.course_teachers ct JOIN core.teachers t ON t.id=ct.teacher_id
                 WHERE ct.course_id=c.id AND t.school_id=c.school_id AND (@admin::bool OR t.status='active')
                 ORDER BY t.id
-            ))
+            ),
+            'teachers', ARRAY(
+                SELECT jsonb_build_object('id', t.id, 'short_code', t.short_code, 'name', t.name, 'title', t.title)
+                FROM core.course_teachers ct JOIN core.teachers t ON t.id=ct.teacher_id
+                WHERE ct.course_id=c.id AND t.school_id=c.school_id AND (@admin::bool OR t.status='active')
+                ORDER BY t.name, t.id
+            )
+        )
         FROM page p JOIN core.courses c ON c.id=p.id
         ORDER BY CASE WHEN @ordering::text='recent' THEN p.updated_at END DESC,
             CASE WHEN @ordering::text='recent' THEN p.id END DESC, p.label,p.id
@@ -133,8 +156,8 @@ WITH school AS (
            t.name AS label,t.updated_at
     FROM core.teachers t JOIN school s ON s.id=t.school_id
     LEFT JOIN core.campuses p ON p.id=t.campus_id
-    WHERE (@admin::bool OR t.status='active')
-      AND (@campus::text='' OR p.slug = @campus)
+    WHERE ((NOT @admin::bool AND t.status='active') OR (@admin::bool AND (@status::text IN ('','all') OR t.status = @status)))
+      AND (@campus::text='' OR (p.slug = @campus AND (@admin::bool OR p.status='active')))
       AND (@department::text='' OR t.department_id=nullif(@department,'')::uuid)
       AND (cardinality(@words::text[])=0 OR (
           core.search_tokens(ARRAY[t.short_code,t.name,t.title] || t.aliases) @> core.search_tokens(@words::text[])
@@ -182,7 +205,7 @@ SELECT jsonb_build_object(
 -- name: SearchCatalog :many
 WITH hits AS (
     SELECT 'school'::text AS kind,s.slug AS school,s.id::text AS id,s.name,
-           ''::text AS short_code,s.code AS code,
+           ''::text AS title,''::text AS short_code,s.code AS code,
            CASE WHEN lower(@query::text)=ANY(ARRAY[lower(s.slug),lower(s.code),lower(s.name)]) THEN 0
                 WHEN starts_with(lower(s.slug),lower(@query)) OR starts_with(lower(s.code),lower(@query)) OR starts_with(lower(s.name),lower(@query)) THEN 1
                 ELSE 2 END::int AS relevance
@@ -198,7 +221,7 @@ WITH hits AS (
       )
     UNION ALL
     SELECT 'course'::text AS kind,s.slug AS school,c.id::text AS id,c.name,
-           c.short_code AS short_code,c.course_code AS code,
+           ''::text AS title,c.short_code AS short_code,c.course_code AS code,
            CASE WHEN lower(@query::text)=ANY(ARRAY[lower(c.short_code),lower(c.course_code),lower(c.name)]) THEN 0
                 WHEN starts_with(lower(c.short_code),lower(@query)) OR starts_with(lower(c.course_code),lower(@query)) OR starts_with(lower(c.name),lower(@query)) THEN 1
                 ELSE 2 END::int AS relevance
@@ -206,7 +229,7 @@ WITH hits AS (
     JOIN core.schools s ON s.id=c.school_id
     LEFT JOIN core.campuses p ON p.id=c.campus_id
     WHERE @kind::text IN ('all','course') AND s.status='active' AND (@school::text='' OR s.slug = @school)
-      AND c.status='active' AND (@campus='' OR p.slug = @campus)
+      AND c.status='active' AND (@campus='' OR (p.slug = @campus AND p.status='active'))
       AND (@department='' OR c.department_id=nullif(@department,'')::uuid)
       AND core.search_tokens(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names) @> core.search_tokens(@words::text[])
       AND NOT EXISTS (
@@ -215,7 +238,7 @@ WITH hits AS (
       )
     UNION ALL
     SELECT 'teacher'::text AS kind,s.slug AS school,t.id::text AS id,t.name,
-           t.short_code AS short_code,''::text AS code,
+           t.title AS title,t.short_code AS short_code,''::text AS code,
            CASE WHEN lower(@query::text)=ANY(ARRAY[lower(t.short_code),lower(t.name)]) THEN 0
                 WHEN starts_with(lower(t.short_code),lower(@query)) OR starts_with(lower(t.name),lower(@query)) THEN 1
                 ELSE 2 END::int AS relevance
@@ -223,7 +246,7 @@ WITH hits AS (
     JOIN core.schools s ON s.id=t.school_id
     LEFT JOIN core.campuses p ON p.id=t.campus_id
     WHERE @kind::text IN ('all','teacher') AND s.status='active' AND (@school::text='' OR s.slug = @school)
-      AND t.status='active' AND (@campus='' OR p.slug = @campus)
+      AND t.status='active' AND (@campus='' OR (p.slug = @campus AND p.status='active'))
       AND (@department='' OR t.department_id=nullif(@department,'')::uuid)
       AND core.search_tokens(ARRAY[t.short_code,t.name,t.title] || t.aliases) @> core.search_tokens(@words::text[])
       AND NOT EXISTS (

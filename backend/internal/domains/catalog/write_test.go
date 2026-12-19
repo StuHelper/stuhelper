@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"errors"
 	"regexp"
 	"testing"
 
@@ -20,7 +21,7 @@ func TestShortCode(t *testing.T) {
 	}
 }
 
-func TestShortCodeSavepoint(t *testing.T) {
+func TestShortCodeRetry(t *testing.T) {
 	ctx := t.Context()
 	d := testpg.New(t)
 	conn, err := pgx.Connect(ctx, d.Owner)
@@ -45,7 +46,7 @@ func TestShortCodeSavepoint(t *testing.T) {
 			return err
 		}
 		calls := 0
-		op := codeInsert{constraint: "teachers_short_code_key", generate: func() (string, error) {
+		op := codeInsert{generate: func() (string, error) {
 			calls++
 			if calls == 3 {
 				return "9999999999", nil
@@ -65,35 +66,20 @@ func TestShortCodeSavepoint(t *testing.T) {
 			t.Fatalf("collision retry: %d %+v", calls, row)
 		}
 		calls = 0
-		if _, err = w.insertCode(ctx, op); err == nil || calls != 6 {
-			t.Fatalf("unbounded retry: %d %v", calls, err)
+		if _, err = w.insertCode(ctx, op); !errors.Is(err, ErrConflict) || calls != 6 {
+			t.Fatalf("retry cap: %d %v", calls, err)
 		}
+		sentinel := errors.New("boom")
 		calls = 0
-		op.constraint = "unrelated_key"
-		if _, err = w.insertCode(ctx, op); err == nil || calls != 1 {
-			t.Fatalf("unrelated constraint retried: %d %v", calls, err)
-		}
-		if _, err = tx.Exec(ctx, "INSERT INTO core.courses(school_id,short_code,name) VALUES ($1,'7777777777','Demo')", s.ID); err != nil {
-			return err
-		}
-		calls = 0
-		op.constraint = "teachers_short_code_key"
-		op.generate = func() (string, error) {
-			calls++
-			if calls == 1 {
-				return "7777777777", nil
-			}
-			return "8888888888", nil
-		}
-		row, err = decode[Teacher](w.insertCode(ctx, op))
-		if err != nil || calls != 2 || row.ShortCode != "8888888888" {
-			t.Fatalf("cross-kind collision: %d %v", calls, err)
+		op.insert = func(*sqlc.Queries, string) ([]byte, error) { return nil, sentinel }
+		if _, err = w.insertCode(ctx, op); !errors.Is(err, sentinel) || calls != 1 {
+			t.Fatalf("non-collision error retried: %d %v", calls, err)
 		}
 		var count int
 		if err = tx.QueryRow(ctx, "SELECT count(*) FROM core.teachers").Scan(&count); err != nil {
 			return err
 		}
-		if count != 3 {
+		if count != 2 {
 			t.Fatal(count)
 		}
 		return nil

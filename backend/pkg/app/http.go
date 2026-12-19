@@ -336,6 +336,9 @@ func (a *API) dispatch(w http.ResponseWriter, r *http.Request, op *huma.Operatio
 		if p.Cache == CachePrivateETag {
 			school := chi.URLParam(r, "school")
 			if school == "" {
+				school = r.URL.Query().Get("school")
+			}
+			if school == "" {
 				school = r.Header.Get("X-School-ID")
 			}
 			locale := r.Header.Get("Accept-Language")

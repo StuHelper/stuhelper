@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -58,7 +59,7 @@ func (r Reader) Teacher(ctx context.Context, school, code string) (TeacherDetail
 
 type Filter struct {
 	School, Campus, Department, Category, Nature, TeacherCode string
-	Query, Kind, Sort                                         string
+	Query, Kind, Sort, Status                                 string
 	Limit                                                     int32
 	Admin                                                     bool
 	IncludeSchools                                            bool
@@ -73,7 +74,7 @@ type Position struct {
 
 func (r Reader) Courses(ctx context.Context, f Filter, pos Position) (CoursesPage, *Position, error) {
 	page, err := decode[CoursesPage](r.Q.BrowseCourses(ctx, sqlc.BrowseCoursesParams{
-		School: f.School, Admin: f.Admin, Campus: f.Campus, Department: f.Department,
+		School: f.School, Admin: f.Admin, Status: f.Status, Campus: f.Campus, Department: f.Department,
 		Category: f.Category, Nature: f.Nature, TeacherCode: f.TeacherCode, Words: strings.Fields(f.Query),
 		Ordering: f.Sort, PageSize: f.Limit + 1, LastID: pos.ID, LastLabel: pos.Label,
 		LastTime: pgtype.Timestamptz{Time: pos.Updated, Valid: pos.ID != ""},
@@ -92,7 +93,7 @@ func (r Reader) Courses(ctx context.Context, f Filter, pos Position) (CoursesPag
 
 func (r Reader) Teachers(ctx context.Context, f Filter, pos Position) (TeachersPage, *Position, error) {
 	page, err := decode[TeachersPage](r.Q.BrowseTeachers(ctx, sqlc.BrowseTeachersParams{
-		School: f.School, Admin: f.Admin, Campus: f.Campus, Department: f.Department,
+		School: f.School, Admin: f.Admin, Status: f.Status, Campus: f.Campus, Department: f.Department,
 		Words: strings.Fields(f.Query), Ordering: f.Sort, PageSize: f.Limit + 1, LastID: pos.ID, LastLabel: pos.Label,
 		LastTime: pgtype.Timestamptz{Time: pos.Updated, Valid: pos.ID != ""},
 	}))
@@ -110,6 +111,15 @@ func (r Reader) Search(ctx context.Context, f Filter, pos Position) (SearchPage,
 	if len(words) == 0 {
 		return page, nil, ErrInvalid
 	}
+	if !f.IncludeSchools && f.School != "" {
+		exists, err := r.Q.ActiveSchoolExists(ctx, f.School)
+		if err != nil {
+			return page, nil, err
+		}
+		if !exists {
+			return page, nil, pgx.ErrNoRows
+		}
+	}
 	if pos.ID == "" {
 		pos.Rank = -1
 	}
@@ -125,7 +135,7 @@ func (r Reader) Search(ctx context.Context, f Filter, pos Position) (SearchPage,
 			last := hits[i-1]
 			return page, &Position{ID: last.ID, Label: last.Name, Kind: last.Kind, Rank: last.Relevance}, nil
 		}
-		page.Items = append(page.Items, SearchHit{Kind: hit.Kind, School: hit.School, ID: hit.ID, Name: hit.Name, ShortCode: hit.ShortCode, Code: hit.Code})
+		page.Items = append(page.Items, SearchHit{Kind: hit.Kind, School: hit.School, ID: hit.ID, Name: hit.Name, Title: hit.Title, ShortCode: hit.ShortCode, Code: hit.Code})
 	}
 	return page, nil, nil
 }

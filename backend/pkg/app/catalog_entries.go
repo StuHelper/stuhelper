@@ -155,8 +155,8 @@ func (a *API) entryRoutes() {
 				return saved, err
 			}
 			tx.target = saved.ID
-			tx.campus, err = tx.CheckCampus(ctx, saved.CampusID)
-			return saved, err
+			tx.campus = tx.CampusSlug(saved.CampusID)
+			return saved, nil
 		})
 	})
 	Register(a, op("PATCH", courses+"/{id}", "updateCourse"), policy, func(ctx context.Context, in *patchInput[patchCourse]) (*output[catalog.CourseItem], error) {
@@ -173,17 +173,18 @@ func (a *API) entryRoutes() {
 			tx.before, tx.target = c, c.ID
 			b.apply(&c.Record)
 			b.applyCourse(&c)
-			tx.campus, err = tx.CheckCampus(ctx, c.CampusID)
+			saved, err := tx.SaveCourse(ctx, c)
 			if err != nil {
-				return c, err
+				return saved, err
 			}
-			return tx.SaveCourse(ctx, c)
+			tx.campus = tx.CampusSlug(saved.CampusID)
+			return saved, nil
 		})
 	})
 	Register(a, op("POST", courses+"/{id}/merge", "mergeCourse"), policy, func(ctx context.Context, in *mergeInput) (*output[catalog.CourseItem], error) {
 		m := in.merge()
 		var pair catalog.Pair[catalog.CourseItem]
-		opt := catalogWrite{api: a, kind: "course", action: "merge", school: in.School, reason: in.Body.Reason, key: in.Key, request: in}
+		opt := catalogWrite{api: a, kind: "course", action: "merge", school: in.School, reason: in.Body.Reason, key: in.Key, exclusive: true, request: in}
 		opt.authorize = func(w *catalog.Writer) error {
 			var err error
 			pair, err = w.CoursePair(ctx, m)
@@ -196,8 +197,8 @@ func (a *API) entryRoutes() {
 				return after.Target, err
 			}
 			tx.after = after
-			tx.campus, err = tx.CheckCampus(ctx, pair.Source.CampusID)
-			return after.Target, err
+			tx.campus = tx.CampusSlug(pair.Source.CampusID)
+			return after.Target, nil
 		})
 	})
 	Register(a, op("POST", teachers, "createTeacher"), policy, func(ctx context.Context, in *createInput[createTeacher]) (*output[catalog.Teacher], error) {
@@ -215,8 +216,8 @@ func (a *API) entryRoutes() {
 				return saved, err
 			}
 			tx.target = saved.ID
-			tx.campus, err = tx.CheckCampus(ctx, saved.CampusID)
-			return saved, err
+			tx.campus = tx.CampusSlug(saved.CampusID)
+			return saved, nil
 		})
 	})
 	Register(a, op("PATCH", teachers+"/{id}", "updateTeacher"), policy, func(ctx context.Context, in *patchInput[patchTeacher]) (*output[catalog.Teacher], error) {
@@ -233,17 +234,18 @@ func (a *API) entryRoutes() {
 			tx.before, tx.target = t, t.ID
 			b.apply(&t.Record)
 			b.applyTeacher(&t)
-			tx.campus, err = tx.CheckCampus(ctx, t.CampusID)
+			saved, err := tx.SaveTeacher(ctx, t)
 			if err != nil {
-				return t, err
+				return saved, err
 			}
-			return tx.SaveTeacher(ctx, t)
+			tx.campus = tx.CampusSlug(saved.CampusID)
+			return saved, nil
 		})
 	})
 	Register(a, op("POST", teachers+"/{id}/merge", "mergeTeacher"), policy, func(ctx context.Context, in *mergeInput) (*output[catalog.Teacher], error) {
 		m := in.merge()
 		var pair catalog.Pair[catalog.Teacher]
-		opt := catalogWrite{api: a, kind: "teacher", action: "merge", school: in.School, reason: in.Body.Reason, key: in.Key, request: in}
+		opt := catalogWrite{api: a, kind: "teacher", action: "merge", school: in.School, reason: in.Body.Reason, key: in.Key, exclusive: true, request: in}
 		opt.authorize = func(w *catalog.Writer) error {
 			var err error
 			pair, err = w.TeacherPair(ctx, m)
@@ -256,8 +258,8 @@ func (a *API) entryRoutes() {
 				return after.Target, err
 			}
 			tx.after = after
-			tx.campus, err = tx.CheckCampus(ctx, pair.Source.CampusID)
-			return after.Target, err
+			tx.campus = tx.CampusSlug(pair.Source.CampusID)
+			return after.Target, nil
 		})
 	})
 }

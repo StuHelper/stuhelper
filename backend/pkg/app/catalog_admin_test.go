@@ -21,9 +21,16 @@ func TestCatalogStructure(t *testing.T) {
 	root.do("POST", "admin/schools", `{"slug":"demo","name":"Duplicate"}`, 409)
 	root.do("PATCH", path, `{"revision":1,"short_name":"New"}`, 200)
 	root.do("PATCH", path, `{"revision":1,"short_name":"Old"}`, 409)
-	root.do("POST", path+"/campuses", `{"slug":"a","name":"A"}`, 200)
+	campusA := decode[catalog.Campus](t, root.do("POST", path+"/campuses", `{"slug":"a","name":"A"}`, 200))
+	root.do("POST", path+"/courses", fmt.Sprintf(`{"name":"CampusCourse","campus_id":%q}`, campusA.ID), 200)
 	root.do("PATCH", path+"/campuses/a", `{"revision":1,"status":"inactive"}`, 200)
 	root.do("PATCH", path+"/campuses/a", `{"revision":1,"name":"B"}`, 409)
+	if page := decode[catalog.CoursesPage](t, member.do("GET", "schools/demo/courses?campus=a", "", 200)); len(page.Items) != 0 {
+		t.Fatal("inactive campus leaked course", page)
+	}
+	if hits := decode[catalog.SearchPage](t, member.do("GET", "schools/demo/search?campus=a&q=CampusCourse", "", 200)); len(hits.Items) != 0 {
+		t.Fatal("inactive campus leaked search hit", hits)
+	}
 	d := decode[catalog.Department](t, root.do("POST", path+"/departments", `{"name":"Demo department","code":"D"}`, 200))
 	root.do("PATCH", path+"/departments/"+d.ID, `{"revision":1,"name":"Changed"}`, 200)
 	root.do("PATCH", path+"/departments/"+d.ID, `{"revision":1,"status":"inactive"}`, 409)
@@ -43,6 +50,7 @@ func TestCatalogStructure(t *testing.T) {
 	root.do("PATCH", path, `{"revision":2,"status":"inactive"}`, 200)
 	member.do("GET", "schools/demo", "", 404)
 	member.do("GET", "schools/demo/courses", "", 404)
+	member.do("GET", "schools/demo/search?q=CampusCourse", "", 404)
 	root.do("GET", path+"/structure", "", 200)
 	if got := decode[[]catalog.SchoolSummary](t, member.do("GET", "schools", "", 200)); len(got) != 2 {
 		t.Fatal(got)
@@ -51,7 +59,7 @@ func TestCatalogStructure(t *testing.T) {
 		t.Fatal(got)
 	}
 	var count int
-	if err := owner.QueryRow(t.Context(), "SELECT count(*) FROM platform.audit_logs WHERE module='catalog' AND school='demo'").Scan(&count); err != nil || count != 11 {
+	if err := owner.QueryRow(t.Context(), "SELECT count(*) FROM platform.audit_logs WHERE module='catalog' AND school='demo'").Scan(&count); err != nil || count != 12 {
 		t.Fatal(count, err)
 	}
 }
@@ -183,5 +191,32 @@ func TestCatalogMerge(t *testing.T) {
 	member.do("GET", "schools/east/courses/"+a.ShortCode, "", 404)
 	if strings.Contains(member.do("GET", "catalog/teachers/"+z.ShortCode, "", 200).Body.String(), c.ShortCode) {
 		t.Fatal("inactive course visible")
+	}
+	if got := decode[catalog.CoursesPage](t, root.do("GET", courses+"?status=merged", "", 200)); got.Total != 2 {
+		t.Fatal("merged filter", got.Total)
+	}
+	if got := decode[catalog.CoursesPage](t, root.do("GET", courses+"?status=inactive", "", 200)); got.Total != 1 || got.Items[0].ID != c.ID {
+		t.Fatal("inactive filter", got)
+	}
+	if got := decode[catalog.CoursesPage](t, root.do("GET", courses+"?status=active", "", 200)); got.Total != 0 {
+		t.Fatal("active filter", got.Total)
+	}
+	if got := decode[catalog.TeachersPage](t, root.do("GET", teachers+"?status=merged", "", 200)); got.Total != 2 {
+		t.Fatal("merged teachers", got.Total)
+	}
+	if got := decode[catalog.TeachersPage](t, root.do("GET", teachers+"?status=active", "", 200)); got.Total != 1 || got.Items[0].ID != z.ID {
+		t.Fatal("active teachers", got)
+	}
+	dupSrc := decode[catalog.CourseItem](t, root.do("POST", courses, `{"name":"Same","course_code":"SAME1","english_name":"Same Eng"}`, 200))
+	dupDst := decode[catalog.CourseItem](t, root.do("POST", courses, `{"name":"Same","course_code":"SAME1","english_name":"Same Eng"}`, 200))
+	dupMerged := decode[catalog.CourseItem](t, root.do("POST", courses+"/"+dupSrc.ID+"/merge", mergeBody(dupDst.ID, 1, 1), 200))
+	if len(dupMerged.FormerNames) != 0 || len(dupMerged.FormerCodes) != 0 || len(dupMerged.Aliases) != 0 {
+		t.Fatal("self-polluted merge", dupMerged)
+	}
+	tSrc := decode[catalog.Teacher](t, root.do("POST", teachers, `{"name":"SameT"}`, 200))
+	tDst := decode[catalog.Teacher](t, root.do("POST", teachers, `{"name":"SameT"}`, 200))
+	tMerged := decode[catalog.Teacher](t, root.do("POST", teachers+"/"+tSrc.ID+"/merge", mergeBody(tDst.ID, 1, 1), 200))
+	if len(tMerged.Aliases) != 0 {
+		t.Fatal("self-polluted teacher merge", tMerged)
 	}
 }

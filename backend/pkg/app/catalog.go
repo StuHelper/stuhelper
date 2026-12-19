@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 
 	"github.com/StuHelper/stuhelper/backend/internal/domains/catalog"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -61,6 +62,21 @@ type teachersInput struct {
 	Sort string `query:"sort" enum:"name,recent" default:"name"`
 }
 
+type adminCoursesInput struct {
+	BrowseInput
+	Category    string `query:"category_id" format:"uuid"`
+	Nature      string `query:"nature_id" format:"uuid"`
+	TeacherCode string `query:"teacher_code" pattern:"^[1-9][0-9]{9}$"`
+	Sort        string `query:"sort" enum:"name,code,recent" default:"name"`
+	Status      string `query:"status" enum:"all,active,inactive,merged" default:"all"`
+}
+
+type adminTeachersInput struct {
+	BrowseInput
+	Sort   string `query:"sort" enum:"name,recent" default:"name"`
+	Status string `query:"status" enum:"all,active,inactive,merged" default:"all"`
+}
+
 type SearchInput struct {
 	Query  string `query:"q" required:"true" minLength:"1" maxLength:"128"`
 	Campus string `query:"campus" pattern:"^[a-z0-9][a-z0-9-]{0,47}$"`
@@ -114,18 +130,44 @@ func (a *API) catalogCursor(ctx context.Context, p paging) (Codec[catalog.Positi
 }
 
 func (a *API) browseRoutes(r catalog.Reader, policy RoutePolicy, path string) {
-	admin := policy.Auth == Admin
-	courseID, teacherID := "listSchoolCourses", "listSchoolTeachers"
-	if admin {
-		courseID, teacherID = "listAdminCourses", "listAdminTeachers"
+	if policy.Auth == Admin {
+		Register(a, op("GET", path+"/courses", "listAdminCourses"), policy, func(ctx context.Context, in *adminCoursesInput) (*output[catalog.CoursesPage], error) {
+			f := catalog.Filter{
+				Admin: true, Status: in.Status, School: in.School, Campus: in.Campus, Department: in.Department,
+				Category: in.Category, Nature: in.Nature, TeacherCode: in.TeacherCode,
+				Query: in.Query, Limit: in.Limit, Sort: in.Sort,
+			}
+			codec, pos, err := a.catalogCursor(ctx, paging{"listAdminCourses", in.Cursor, f})
+			if err != nil {
+				return nil, err
+			}
+			page, next, err := r.Courses(ctx, f, pos)
+			if next != nil {
+				page.NextCursor, err = codec.Encode(*next)
+			}
+			return catalogOutput(page, err)
+		})
+		Register(a, op("GET", path+"/teachers", "listAdminTeachers"), policy, func(ctx context.Context, in *adminTeachersInput) (*output[catalog.TeachersPage], error) {
+			f := catalog.Filter{Admin: true, Status: in.Status, School: in.School, Campus: in.Campus, Department: in.Department, Query: in.Query, Limit: in.Limit, Sort: in.Sort}
+			codec, pos, err := a.catalogCursor(ctx, paging{"listAdminTeachers", in.Cursor, f})
+			if err != nil {
+				return nil, err
+			}
+			page, next, err := r.Teachers(ctx, f, pos)
+			if next != nil {
+				page.NextCursor, err = codec.Encode(*next)
+			}
+			return catalogOutput(page, err)
+		})
+		return
 	}
-	Register(a, op("GET", path+"/courses", courseID), policy, func(ctx context.Context, in *coursesInput) (*output[catalog.CoursesPage], error) {
+	Register(a, op("GET", path+"/courses", "listSchoolCourses"), policy, func(ctx context.Context, in *coursesInput) (*output[catalog.CoursesPage], error) {
 		f := catalog.Filter{
-			Admin: admin, School: in.School, Campus: in.Campus, Department: in.Department,
+			School: in.School, Campus: in.Campus, Department: in.Department,
 			Category: in.Category, Nature: in.Nature, TeacherCode: in.TeacherCode,
 			Query: in.Query, Limit: in.Limit, Sort: in.Sort,
 		}
-		codec, pos, err := a.catalogCursor(ctx, paging{courseID, in.Cursor, f})
+		codec, pos, err := a.catalogCursor(ctx, paging{"listSchoolCourses", in.Cursor, f})
 		if err != nil {
 			return nil, err
 		}
@@ -135,9 +177,9 @@ func (a *API) browseRoutes(r catalog.Reader, policy RoutePolicy, path string) {
 		}
 		return catalogOutput(page, err)
 	})
-	Register(a, op("GET", path+"/teachers", teacherID), policy, func(ctx context.Context, in *teachersInput) (*output[catalog.TeachersPage], error) {
-		f := catalog.Filter{Admin: admin, School: in.School, Campus: in.Campus, Department: in.Department, Query: in.Query, Limit: in.Limit, Sort: in.Sort}
-		codec, pos, err := a.catalogCursor(ctx, paging{teacherID, in.Cursor, f})
+	Register(a, op("GET", path+"/teachers", "listSchoolTeachers"), policy, func(ctx context.Context, in *teachersInput) (*output[catalog.TeachersPage], error) {
+		f := catalog.Filter{School: in.School, Campus: in.Campus, Department: in.Department, Query: in.Query, Limit: in.Limit, Sort: in.Sort}
+		codec, pos, err := a.catalogCursor(ctx, paging{"listSchoolTeachers", in.Cursor, f})
 		if err != nil {
 			return nil, err
 		}
@@ -194,8 +236,14 @@ func (a *API) catalogRoutes() {
 	Register(a, op("GET", adminSchoolsPath, "listAdminSchools"), read, func(ctx context.Context, in *adminSchoolList) (*output[[]catalog.School], error) {
 		return catalogOutput(r.AdminSchools(ctx, in.slugs))
 	})
-	Register(a, op("GET", adminSchoolPath+"/structure", "getAdminSchoolStructure"), read, func(ctx context.Context, in *SchoolPathInput) (*output[catalog.Structure], error) {
-		return catalogOutput(r.Structure(ctx, in.School, true))
+	Register(a, op("GET", adminSchoolPath+"/structure", "getAdminSchoolStructure"), read, func(ctx context.Context, in *adminStructureInput) (*output[catalog.Structure], error) {
+		st, err := r.Structure(ctx, in.School, true)
+		if err == nil && !slices.Contains(in.campuses, "*") {
+			st.Campuses = slices.DeleteFunc(st.Campuses, func(c catalog.Campus) bool {
+				return !slices.Contains(in.campuses, c.Slug)
+			})
+		}
+		return catalogOutput(st, err)
 	})
 	a.structureRoutes()
 	a.entryRoutes()
@@ -211,4 +259,18 @@ func (in *adminSchoolList) restrict(grants []Grant, permission string) bool {
 		}
 	}
 	return len(in.slugs) > 0
+}
+
+type adminStructureInput struct {
+	School   string `path:"school" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
+	campuses []string
+}
+
+func (in *adminStructureInput) restrict(grants []Grant, permission string) bool {
+	for _, g := range grants {
+		if g.Permission == permission && (g.School == "*" || g.School == in.School) && (g.Module == "*" || g.Module == "catalog") && g.GroupID == "*" {
+			in.campuses = append(in.campuses, g.Campus)
+		}
+	}
+	return len(in.campuses) > 0
 }
