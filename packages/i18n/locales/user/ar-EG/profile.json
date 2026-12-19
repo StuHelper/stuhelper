@@ -1,0 +1,23 @@
+{
+  "profile.title": "ملفي الشخصي",
+  "profile.public": "الملف العام",
+  "profile.name": "الاسم المعروض",
+  "profile.avatar": "رابط الصورة الشخصية",
+  "profile.bio": "نبذة عني",
+  "profile.school": "المؤسسة التعليمية المفضلة",
+  "profile.locale": "اللغة المفضلة",
+  "profile.save": "حفظ الملف",
+  "profile.saved": "تم حفظ الملف",
+  "profile.privacy": "إعدادات الخصوصية",
+  "profile.show_avatar": "إظهار الصورة الشخصية",
+  "profile.show_bio": "إظهار النبذة",
+  "profile.show_school": "إظهار المؤسسة التعليمية",
+  "profile.changed": "آخر تغيير في {time}. يمكنك تغيير اسم المستخدم مجددًا بعد انتهاء فترة الانتظار.",
+  "profile.cooldown": "لم تنتهِ فترة الانتظار لتغيير اسم المستخدم مجددًا.",
+  "profile.taken": "اسم المستخدم مستخدم بالفعل. اختر اسمًا آخر.",
+  "profile.closure": "إغلاق الحساب",
+  "profile.grace": "يمكنك التراجع عن طلب الإغلاق خلال فترة الانتظار.",
+  "profile.effective": "سيُغلق الحساب في {time}. يمكنك إلغاء الطلب قبل ذلك.",
+  "profile.request": "طلب إغلاق الحساب",
+  "profile.cancel": "إلغاء طلب الإغلاق"
+}

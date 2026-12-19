@@ -1,0 +1,10 @@
+{
+  "name": "@stuhelper/design-tokens",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./tokens.css": "./src/tokens.gen.css",
+    "./tokens.json": "./tokens.json",
+    "./miniprogram.wxss": "./src/miniprogram.gen.wxss"
+  }
+}

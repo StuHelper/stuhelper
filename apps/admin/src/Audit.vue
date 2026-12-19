@@ -1,32 +1,51 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Button } from 'ant-design-vue'
+import { Alert, Button, Card } from 'ant-design-vue'
 import { errorKey, useScopedQuery } from '@stuhelper/vue-core'
-const cursor = ref('')
+import { useFilter } from './scope'
+import ScopeFilter from './ScopeFilter.vue'
+import ScopeTags from './ScopeTags.vue'
 const { t, locale } = useI18n()
+const filter = useFilter()
+const cursor = ref('')
+watch(
+  filter,
+  () => {
+    cursor.value = ''
+  },
+  { flush: 'sync' },
+)
+const query = () => ({ ...filter.value, cursor: cursor.value })
 const { data, error } = useScopedQuery(
   'audit',
   async (api) =>
-    (await api().GET('/api/v1/admin/audit-logs', { params: { query: { cursor: cursor.value } } }))
-      .data!,
-  () => cursor.value,
+    (await api().GET('/api/v1/admin/audit-logs', { params: { query: query() } })).data!,
+  query,
 )
 </script>
 <template>
-  <p v-if="error">{{ t(errorKey(error)) }}</p>
+  <ScopeFilter v-model="filter" />
+  <Alert v-if="error" type="error" :message="t(errorKey(error))" />
   <p v-if="data && !data.items?.length">{{ t('audit.empty') }}</p>
   <article v-for="item in data?.items" :key="item.id">
-    <h2>{{ item.target_id }}</h2>
-    <p>
-      {{ t('audit.change') }} · {{ item.before_value ?? '—' }} → <b>{{ item.after_value }}</b>
-    </p>
-    <p>{{ item.reason }}</p>
-    <small
-      >{{ t('audit.actor') }} · {{ item.actor_id }} · {{ t('audit.time') }} ·
-      {{ new Date(item.created_at).toLocaleString(locale) }}</small
-    >
+    <Card>
+      <h2>{{ item.action }} · {{ item.target_type }} · {{ item.target_id }}</h2>
+      <ScopeTags :scope="item" />
+      <p>{{ t('policies.reason') }} · {{ item.reason || '—' }}</p>
+      <div class="change">
+        <pre>{{ JSON.stringify(item.before_value, null, 2) }}</pre>
+        <span :aria-label="t('audit.change')">→</span>
+        <pre>{{ JSON.stringify(item.after_value, null, 2) }}</pre>
+      </div>
+      <small>
+        {{ t('audit.actor') }} · {{ item.actor_id }} · {{ t('audit.time') }} ·
+        {{ new Date(item.created_at).toLocaleString(locale) }}
+      </small>
+    </Card>
   </article>
-  <Button v-if="cursor" @click="cursor = ''">{{ t('audit.first') }}</Button>
-  <Button v-if="data?.cursor" @click="cursor = data.cursor">{{ t('audit.next') }}</Button>
+  <div class="row">
+    <Button v-if="cursor" @click="cursor = ''">{{ t('audit.first') }}</Button>
+    <Button v-if="data?.cursor" @click="cursor = data.cursor">{{ t('audit.next') }}</Button>
+  </div>
 </template>

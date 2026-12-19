@@ -7,5 +7,7 @@
   "capability.policies": "Règles de gestion",
   "capability.audit": "Journal d’audit",
   "capability.auth.local": "Connexion par mot de passe local",
-  "capability.auth.oidc": "Authentification unique"
+  "capability.auth.oidc": "Authentification unique",
+  "common.theme": "Changer de thème",
+  "common.intro": "Bienvenue sur"
 }

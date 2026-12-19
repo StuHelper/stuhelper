@@ -8,13 +8,15 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "vue": "^3.5.0",
-    "vue-router": "^5.0.0",
-    "vue-i18n": "^11.0.0",
     "@stuhelper/client-core": "workspace:*",
-    "@stuhelper/vue-core": "workspace:*",
+    "@stuhelper/design-tokens": "workspace:*",
     "@stuhelper/i18n": "workspace:*",
+    "@stuhelper/vue-core": "workspace:*",
     "@tanstack/vue-query": "^5.0.0",
-    "ant-design-vue": "^4.0.0"
+    "ant-design-vue": "^4.0.0",
+    "lucide-vue-next": "^1.0.0",
+    "vue": "^3.5.0",
+    "vue-i18n": "^11.0.0",
+    "vue-router": "^5.0.0"
   }
 }

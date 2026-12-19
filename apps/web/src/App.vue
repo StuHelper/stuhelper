@@ -1,76 +1,102 @@
 <script setup lang="ts">
-import { useI18n } from 'vue-i18n'
 import { watchEffect } from 'vue'
+import { useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
+import { LogOut, Moon, Sun, KeyRound } from 'lucide-vue-next'
 import {
   AccountForm,
   LanguagePicker,
   ContentGuardSlot,
   useSession,
   useNavigation,
+  useTheme,
   oidcLoginUrl,
 } from '@stuhelper/vue-core'
 import logo from '../../../assets/logo/mark.svg'
+import ConsentGate from './ConsentGate.vue'
+
 const { t } = useI18n()
-const { principal, login, logout, logoutUnconfirmed, loading } = useSession()
+const route = useRoute()
+const { principal, login, logout, logoutUnconfirmed, loading, refresh } = useSession()
 const { menus, current, localAuth, oidc } = useNavigation()
+const { theme, toggle } = useTheme()
 watchEffect(() => {
   document.title = 'StuHelper · ' + t(current.value?.title ?? 'common.home')
 })
 </script>
 <template>
-  <main class="mx-auto max-w-5xl px-5 py-7 sm:px-10">
-    <header class="flex flex-wrap items-center justify-between gap-3">
-      <div class="flex items-center gap-2 text-xl font-bold tracking-tight">
-        <img :src="logo" alt="" width="40" />StuHelper
-      </div>
-      <nav class="flex flex-wrap gap-4">
-        <RouterLink
-          v-for="item in menus"
-          :key="item.path"
-          :to="item.path"
-          class="text-indigo-700"
-          >{{ t(item.meta.title) }}</RouterLink
-        >
-      </nav>
-      <LanguagePicker />
-    </header>
-    <div class="mt-14 grid gap-8 md:mt-28 md:grid-cols-[1.25fr_1fr]">
-      <ContentGuardSlot>
-        <RouterView v-if="current" />
-      </ContentGuardSlot>
-      <section
-        class="rounded-3xl border border-slate-200 bg-white p-7 shadow-xl shadow-indigo-100/50"
+  <header class="glass topbar">
+    <RouterLink class="brand" to="/">
+      <img :src="logo" alt="" width="36" />
+      StuHelper
+    </RouterLink>
+    <nav>
+      <RouterLink v-for="item in menus" :key="item.path" :to="item.path">
+        {{ t(item.meta.title) }}
+      </RouterLink>
+    </nav>
+    <div class="tools">
+      <button
+        class="icon"
+        data-testid="theme"
+        :aria-label="t('common.theme')"
+        :aria-pressed="theme === 'dark'"
+        @click="toggle"
       >
-        <template v-if="principal">
-          <h2 class="mb-6 text-2xl font-semibold">
-            {{ t('common.welcome', { name: principal.display_name }) }}
-          </h2>
-          <button class="cursor-pointer text-indigo-700" @click="logout.mutate()">
-            {{ t('auth.logout') }}
-          </button>
-        </template>
-        <template v-else-if="!loading">
-          <h2 class="mb-6 text-2xl font-semibold">{{ t('auth.login') }}</h2>
-          <div v-if="logoutUnconfirmed" class="mb-4 grid gap-2 text-sm">
-            <p role="alert" class="break-words text-rose-700">{{ t('auth.logoutUnconfirmed') }}</p>
-            <button
-              type="button"
-              class="w-fit cursor-pointer text-indigo-700 disabled:opacity-50"
-              :disabled="logout.isPending.value"
-              @click="logout.mutate()"
-            >
-              {{ t('auth.retryLogout') }}
-            </button>
-          </div>
-          <a v-if="oidc" :href="oidcLoginUrl()">{{ t('capability.auth.oidc') }}</a>
-          <AccountForm
-            v-if="localAuth"
-            :busy="login.isPending.value"
-            :error="login.error.value"
-            @login="login.mutate($event)"
-          />
-        </template>
-      </section>
+        <Sun v-if="theme === 'dark'" />
+        <Moon v-else />
+      </button>
+      <LanguagePicker />
+      <button
+        v-if="principal"
+        class="icon"
+        :aria-label="t('auth.logout')"
+        :title="t('auth.logout')"
+        @click="logout.mutate()"
+      >
+        <LogOut />
+      </button>
     </div>
+  </header>
+  <main>
+    <div v-if="logoutUnconfirmed" class="glass notice">
+      <p role="alert">{{ t('auth.logoutUnconfirmed') }}</p>
+      <button :disabled="logout.isPending.value" @click="logout.mutate()">
+        {{ t('auth.retryLogout') }}
+      </button>
+    </div>
+    <ContentGuardSlot>
+      <ConsentGate
+        v-if="principal?.consent_required && (route.meta.member || route.path === '/')"
+        :refresh="refresh"
+      />
+      <div v-else-if="route.path === '/' || (route.meta.member && !principal)" class="landing">
+        <RouterView v-if="current" />
+        <section v-if="!loading" class="glass panel stack signin">
+          <template v-if="principal">
+            <h2>{{ t('common.welcome', { name: principal.display_name }) }}</h2>
+            <RouterLink class="primary" to="/profile">{{ t('profile.title') }}</RouterLink>
+          </template>
+          <template v-else>
+            <h2>{{ t('auth.login') }}</h2>
+            <a v-if="oidc" class="primary" :href="oidcLoginUrl()">
+              <KeyRound :size="18" />
+              {{ t('capability.auth.oidc') }}
+            </a>
+            <p v-if="oidc && localAuth" class="divider">{{ t('capability.auth.local') }}</p>
+            <AccountForm
+              v-if="localAuth"
+              :busy="login.isPending.value"
+              :error="login.error.value"
+              @login="login.mutate($event)"
+            />
+          </template>
+        </section>
+      </div>
+      <RouterView v-else-if="current && !loading" v-slot="{ Component }">
+        <component :is="Component" v-bind="route.meta.member ? { refresh } : {}" />
+      </RouterView>
+      <p v-else-if="!loading">{{ t('error.not_found') }}</p>
+    </ContentGuardSlot>
   </main>
 </template>

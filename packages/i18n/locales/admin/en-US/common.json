@@ -14,5 +14,13 @@
   "auth.retryLogout": "Retry sign out",
   "common.admin": "Administration",
   "capability.auth.local": "Local password sign-in",
-  "capability.auth.oidc": "Single sign-on"
+  "capability.auth.oidc": "Single sign-on",
+  "common.theme": "Toggle appearance",
+  "common.optional": "Optional",
+  "common.required": "Required",
+  "common.cancel": "Cancel",
+  "common.actions": "Actions",
+  "shell.sidebar": "Toggle sidebar",
+  "shell.switch": "Switch school",
+  "shell.close": "Close {title}"
 }

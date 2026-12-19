@@ -13,10 +13,10 @@ const { locale, locales } = useRuntime()
 <style scoped>
 select {
   padding: 8px 12px;
-  border: 1px solid #d5def1;
+  border: 1px solid var(--separator);
   border-radius: 10px;
-  background: white;
-  color: #20325d;
+  background: var(--surface-raised);
+  color: var(--label);
   max-width: 48vw;
   font: inherit;
   cursor: pointer;

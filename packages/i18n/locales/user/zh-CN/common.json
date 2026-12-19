@@ -7,5 +7,7 @@
   "capability.policies": "业务策略",
   "capability.audit": "审计记录",
   "capability.auth.local": "本地密码登录",
-  "capability.auth.oidc": "统一身份登录"
+  "capability.auth.oidc": "统一身份登录",
+  "common.theme": "切换深浅色",
+  "common.intro": "欢迎使用"
 }

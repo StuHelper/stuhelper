@@ -211,6 +211,9 @@ importers:
       '@stuhelper/client-core':
         specifier: workspace:*
         version: link:../../packages/client-core
+      '@stuhelper/design-tokens':
+        specifier: workspace:*
+        version: link:../../packages/design-tokens
       '@stuhelper/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
@@ -223,6 +226,9 @@ importers:
       ant-design-vue:
         specifier: ^4.0.0
         version: 4.2.6(vue@3.5.48(typescript@5.9.3))
+      lucide-vue-next:
+        specifier: ^1.0.0
+        version: 1.0.0(vue@3.5.48(typescript@5.9.3))
       vue:
         specifier: ^3.5.0
         version: 3.5.48(typescript@5.9.3)
@@ -238,6 +244,9 @@ importers:
       '@stuhelper/client-core':
         specifier: workspace:*
         version: link:../../packages/client-core
+      '@stuhelper/design-tokens':
+        specifier: workspace:*
+        version: link:../../packages/design-tokens
       '@stuhelper/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
@@ -250,6 +259,9 @@ importers:
       '@tanstack/vue-query':
         specifier: ^5.0.0
         version: 5.108.9(vue@3.5.48(typescript@5.9.3))
+      lucide-vue-next:
+        specifier: ^1.0.0
+        version: 1.0.0(vue@3.5.48(typescript@5.9.3))
       reka-ui:
         specifier: 2.12.0
         version: 2.12.0(vue@3.5.48(typescript@5.9.3))
@@ -274,6 +286,8 @@ importers:
       openapi-fetch:
         specifier: 0.17.0
         version: 0.17.0
+
+  packages/design-tokens: {}
 
   packages/i18n:
     dependencies:
@@ -1421,6 +1435,12 @@ packages:
   lru-cache@11.6.2:
     resolution: {integrity: sha512-dc+TJW5SVJQK/tHLKO5WjtqdXQi0VJkBrBHAqC14pcPGlVO1XT5XXv7YhXJfJD+vz6ZLtALz4DHgoj7CfSkLBw==}
     engines: {node: 20 || >=22}
+
+  lucide-vue-next@1.0.0:
+    resolution: {integrity: sha512-V6SPvx1IHTj/UY+FrIYWV5faISsPSb8BnWSFDxAtezWKvWc9ZZ40PDrdu1/Qb5vg4lHWr1hs1BAMGVGm6V1Xdg==}
+    deprecated: Package deprecated. Please use @lucide/vue instead.
+    peerDependencies:
+      vue: '>=3.0.1'
 
   magic-string-ast@1.0.3:
     resolution: {integrity: sha512-CvkkH1i81zl7mmb94DsRiFeG9V2fR2JeuK8yDgS8oiZSFa++wWLEgZ5ufEOyLHbvSbD1gTRKv9NdX69Rnvr9JA==}
@@ -3083,6 +3103,10 @@ snapshots:
       js-tokens: 4.0.0
 
   lru-cache@11.6.2: {}
+
+  lucide-vue-next@1.0.0(vue@3.5.48(typescript@5.9.3)):
+    dependencies:
+      vue: 3.5.48(typescript@5.9.3)
 
   magic-string-ast@1.0.3:
     dependencies:

@@ -7,5 +7,7 @@
   "capability.policies": "Políticas operativas",
   "capability.audit": "Registro de auditoría",
   "capability.auth.local": "Inicio de sesión con contraseña local",
-  "capability.auth.oidc": "Inicio de sesión único"
+  "capability.auth.oidc": "Inicio de sesión único",
+  "common.theme": "Cambiar tema",
+  "common.intro": "Te damos la bienvenida a"
 }

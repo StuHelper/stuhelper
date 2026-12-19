@@ -1,0 +1,23 @@
+{
+  "profile.title": "Mon profil",
+  "profile.public": "Profil public",
+  "profile.name": "Nom affiché",
+  "profile.avatar": "URL de l’avatar",
+  "profile.bio": "Présentation",
+  "profile.school": "Établissement préféré",
+  "profile.locale": "Langue préférée",
+  "profile.save": "Enregistrer le profil",
+  "profile.saved": "Profil enregistré",
+  "profile.privacy": "Visibilité du profil",
+  "profile.show_avatar": "Afficher l’avatar",
+  "profile.show_bio": "Afficher la présentation",
+  "profile.show_school": "Afficher l’établissement",
+  "profile.changed": "Dernière modification le {time}. Vous pourrez changer votre identifiant après le délai d’attente.",
+  "profile.cooldown": "Le délai entre deux changements d’identifiant n’est pas écoulé.",
+  "profile.taken": "Cet identifiant est déjà pris. Choisissez-en un autre.",
+  "profile.closure": "Fermeture du compte",
+  "profile.grace": "Vous pouvez retirer votre demande pendant le délai de réflexion.",
+  "profile.effective": "La fermeture prendra effet le {time}. Vous pouvez l’annuler avant cette date.",
+  "profile.request": "Demander la fermeture",
+  "profile.cancel": "Annuler la fermeture"
+}

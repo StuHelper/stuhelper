@@ -10,6 +10,8 @@ import {
   routeAllowed,
   errorKey,
   useSession,
+  useTheme,
+  useSchoolScope,
   useNavigation,
   useRuntime,
   useScopedQuery,
@@ -632,4 +634,71 @@ it('requires the route permission and enabled capability for delegated admins', 
   expect(routeAllowed(meta, { ...member, permissions: [meta.permission] }, ['audit'])).toBe(true)
   expect(routeAllowed(meta, { ...member, is_super_admin: true }, ['audit'])).toBe(true)
   expect(routeAllowed(meta, { ...member, is_super_admin: true }, [])).toBe(false)
+})
+
+it('tracks system appearance until an explicit theme is saved, and restores it on remount', async () => {
+  const media = Object.assign(new EventTarget(), { matches: true })
+  vi.stubGlobal('matchMedia', () => media)
+  let appearance!: ReturnType<typeof useTheme>
+  const root = defineComponent(() => {
+    appearance = useTheme()
+    return () => h('div')
+  })
+  const mount = () => {
+    const app = createShell(
+      root,
+      [{ path: '/', component: root, meta: { title: 'common.home' } }],
+      { 'zh-CN': {} },
+      {},
+    )
+    app.mount(document.createElement('div'))
+    return app
+  }
+  let app = mount()
+  try {
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    media.matches = false
+    media.dispatchEvent(new Event('change'))
+    expect(appearance.theme.value).toBe('light')
+    appearance.toggle()
+    expect(localStorage.getItem('stuhelper.theme')).toBe('dark')
+    app.unmount()
+    app = mount()
+    expect(document.documentElement.style.colorScheme).toBe('dark')
+    expect(appearance.theme.value).toBe('dark')
+  } finally {
+    app.unmount()
+    vi.unstubAllGlobals()
+    localStorage.removeItem('stuhelper.theme')
+  }
+})
+
+it('uses the route as the only school source and preserves unrelated query and hash', async () => {
+  let rt!: ReturnType<typeof useRuntime>
+  let school!: ReturnType<typeof useSchoolScope>
+  const root = defineComponent(() => {
+    rt = useRuntime()
+    school = useSchoolScope()
+    return () => h('div')
+  })
+  const app = createShell(
+    root,
+    [{ path: '/', component: root, meta: { title: 'common.home' } }],
+    { 'zh-CN': {} },
+    {},
+  )
+  app.mount(document.createElement('div'))
+  try {
+    await rt.router.isReady()
+    await rt.router.push('/?school=east&view=all#top')
+    expect(rt.scope().school).toBe('east')
+    school.value = 'west'
+    await vi.waitFor(() =>
+      expect(rt.router.currentRoute.value.fullPath).toBe('/?school=west&view=all#top'),
+    )
+    await rt.router.push('/')
+    expect(school.value).toBe('')
+  } finally {
+    app.unmount()
+  }
 })

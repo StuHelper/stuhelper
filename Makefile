@@ -6,6 +6,7 @@ setup:
 	pnpm exec playwright install --only-shell chromium
 
 generate:
+	node packages/design-tokens/generate.mjs
 	sqlc generate
 	go build -o bin/server ./backend/cmd/server
 	bin/server export-openapi > bin/openapi.json

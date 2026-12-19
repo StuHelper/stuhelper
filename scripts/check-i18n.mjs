@@ -21,7 +21,9 @@ for (const [tier, locales] of Object.entries(tiers)) {
   const dir = root + '/' + tier
   assert.deepEqual(readdirSync(dir).sort(), [...locales].sort())
   const domains =
-    tier === 'admin' ? ['audit', 'common', 'errors', 'permissions', 'policies'] : ['auth', 'common', 'errors']
+    tier === 'admin'
+      ? ['audit', 'common', 'errors', 'permissions', 'policies', 'rbac']
+      : ['auth', 'common', 'errors', 'profile']
   for (const locale of locales) {
     const path = dir + '/' + locale
     assert.deepEqual(
@@ -36,6 +38,9 @@ for (const [tier, locales] of Object.entries(tiers)) {
       }
     }
     const required = [
+      ...(tier === 'user'
+        ? ['profile.show_avatar', 'profile.show_bio', 'profile.show_school']
+        : ['scope.school', 'scope.campus', 'scope.module', 'scope.group_id']),
       ...dynamic.errors,
       ...dynamic.capabilities,
       ...(tier === 'admin' ? [...dynamic.policies, ...dynamic.permissions] : []),

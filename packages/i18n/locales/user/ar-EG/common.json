@@ -7,5 +7,7 @@
   "capability.policies": "سياسات التشغيل",
   "capability.audit": "سجل التدقيق",
   "capability.auth.local": "تسجيل الدخول بكلمة مرور محلية",
-  "capability.auth.oidc": "تسجيل الدخول الموحّد"
+  "capability.auth.oidc": "تسجيل الدخول الموحّد",
+  "common.theme": "تبديل المظهر",
+  "common.intro": "مرحبًا بك في"
 }

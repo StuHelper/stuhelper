@@ -19,6 +19,9 @@ export class HttpError extends Error {
 }
 export class EtagMemoryCache {
   private entries = new Map<string, { tag: string; body: string }>()
+  get size() {
+    return this.entries.size
+  }
   key(scope: Scope, url: string) {
     return JSON.stringify([scope.principal, scope.school, scope.locale, url])
   }

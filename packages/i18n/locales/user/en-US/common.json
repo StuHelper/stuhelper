@@ -7,5 +7,7 @@
   "capability.policies": "Business policies",
   "capability.audit": "Audit logs",
   "capability.auth.local": "Local password sign-in",
-  "capability.auth.oidc": "Single sign-on"
+  "capability.auth.oidc": "Single sign-on",
+  "common.theme": "Toggle appearance",
+  "common.intro": "Welcome to"
 }

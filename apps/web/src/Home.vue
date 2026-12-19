@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Separator } from 'reka-ui'
+import { Check } from 'lucide-vue-next'
 import { useCapabilities } from '@stuhelper/vue-core'
 const { t, te } = useI18n()
 const { data } = useCapabilities()
@@ -10,13 +10,16 @@ const capabilities = computed(() =>
 )
 </script>
 <template>
-  <section class="min-w-0 py-3 md:pe-10">
-    <h1 class="text-4xl font-bold tracking-tight md:text-5xl">{{ t('common.capabilities') }}</h1>
-    <p class="mt-4 font-mono text-sm text-indigo-600">API {{ data?.version }}</p>
-    <Separator class="my-6 h-px bg-slate-200" />
-    <ul class="grid gap-4">
-      <li v-for="cap in capabilities" :key="cap" class="flex items-center gap-3 font-medium">
-        <span class="size-2 rounded-full bg-teal-500" />{{ t('capability.' + cap) }}
+  <section class="hero">
+    <h1>
+      {{ t('common.intro') }}
+      <span>StuHelper</span>
+    </h1>
+    <h2>{{ t('common.capabilities') }}</h2>
+    <ul>
+      <li v-for="cap in capabilities" :key="cap">
+        <Check :size="18" />
+        {{ t('capability.' + cap) }}
       </li>
     </ul>
   </section>

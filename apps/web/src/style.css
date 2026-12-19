@@ -1,8 +1,329 @@
 @import 'tailwindcss';
+
 body {
-  font-family: Inter, system-ui, sans-serif;
-  background: radial-gradient(ellipse at 20% 14%, #eef2ff, transparent 60%), #f8faff;
-  color: #17254b;
-  min-height: 100vh;
+  min-block-size: 100dvh;
+  font: 1rem/1.55 var(--font);
+  color: var(--label);
   overflow-wrap: anywhere;
+  background:
+    radial-gradient(ellipse at 8% 6%, var(--ambient-a), transparent 60%),
+    radial-gradient(ellipse at 98% 0%, var(--ambient-b), transparent 54%),
+    radial-gradient(ellipse at 48% 108%, var(--ambient-c), transparent 54%), var(--bg);
+  background-attachment: fixed;
+}
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+.glass {
+  background: var(--glass);
+  box-shadow: var(--glass-edge), var(--glass-shadow);
+  backdrop-filter: var(--glass-filter);
+  border-radius: var(--radius-lg);
+}
+.topbar,
+.tools,
+.brand,
+nav,
+li,
+h2,
+.inline-link,
+.public-profile p,
+.notice {
+  display: flex;
+  gap: var(--space-sm);
+  align-items: center;
+}
+.topbar {
+  position: sticky;
+  inset-block-start: 12px;
+  z-index: 2;
+  max-inline-size: 72rem;
+  margin: 12px auto;
+  padding: 10px 18px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.brand {
+  font-size: 1.2rem;
+  font-weight: 750;
+  letter-spacing: -0.03em;
+}
+nav {
+  flex-wrap: wrap;
+  margin-inline-end: auto;
+  margin-inline-start: 1rem;
+}
+nav a {
+  padding: 0.45rem 0.85rem;
+  border-radius: var(--pill);
+  color: var(--label-2);
+  font-weight: 550;
+}
+nav a:hover,
+nav .router-link-exact-active {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+button,
+.primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.6rem 1rem;
+  min-block-size: 44px;
+  border-radius: var(--pill);
+  cursor: pointer;
+  font-weight: 600;
+  background: var(--fill);
+  text-align: center;
+  transition:
+    background-color 0.2s,
+    transform 0.2s;
+}
+button:hover {
+  background-color: var(--fill-strong);
+}
+button:active:not(:disabled),
+.primary:active {
+  transform: scale(0.98);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.primary,
+.login button[type='submit'] {
+  border-radius: var(--pill);
+  background: var(--button-fill) linear-gradient(rgb(255 255 255 / 9%), transparent);
+  color: var(--on-accent);
+}
+.primary:hover,
+.login button[type='submit']:hover {
+  background-color: var(--button-fill-hover);
+}
+.signin:has(a) .login button[type='submit'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.icon {
+  inline-size: 40px;
+  min-block-size: 40px;
+  padding: 0;
+}
+.icon svg {
+  inline-size: 19px;
+}
+main {
+  max-inline-size: 68rem;
+  padding: 0 var(--space-lg);
+  margin: clamp(2rem, 7vh, 5rem) auto;
+}
+.landing,
+.profile-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: clamp(1.5rem, 5vw, 5rem);
+  align-items: center;
+}
+.landing {
+  min-block-size: 65vh;
+}
+.profile-grid {
+  align-items: start;
+  gap: var(--space-lg);
+}
+.panel {
+  padding: clamp(1.4rem, 3.5vw, 2.6rem);
+  border-radius: var(--radius-xl);
+}
+.stack,
+.stack label {
+  display: grid;
+  gap: var(--space);
+  grid-template-columns: minmax(0, 1fr);
+}
+.stack label {
+  font-weight: 550;
+  gap: 0.4rem;
+}
+.stack :is(input, select, textarea) {
+  inline-size: 100%;
+  padding: 0.65rem 0.9rem;
+  font: inherit;
+  font-weight: 400;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--separator);
+  background: var(--surface-raised);
+}
+.signin:only-child {
+  grid-column: 1/-1;
+  inline-size: min(100%, 26rem);
+  margin-inline: auto;
+}
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  font-size: 0.86rem;
+  color: var(--label-2);
+}
+.divider:before,
+.divider:after {
+  content: '';
+  flex: 1;
+  block-size: 1px;
+  background: var(--separator);
+}
+h1,
+h2 {
+  font-weight: 700;
+  line-height: 1.2;
+}
+h1 {
+  font-size: 2rem;
+}
+h2 {
+  font-size: 1.4rem;
+}
+.hero h1 {
+  font-size: clamp(2rem, 5vw, 4rem);
+  line-height: 1.08;
+}
+.hero h1 span {
+  display: block;
+  color: var(--accent);
+  letter-spacing: -0.045em;
+  margin-block-start: 0.2em;
+}
+.hero h2 {
+  margin-block: 2.4rem 1rem;
+  font-size: 1rem;
+  color: var(--label-2);
+}
+ul {
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+li {
+  padding: 0.48rem 0.85rem;
+  background: var(--glass);
+  border-radius: var(--pill);
+  font-size: 0.92rem;
+}
+li svg,
+[role='status'] {
+  color: var(--success);
+}
+.centered {
+  max-inline-size: 32rem;
+  margin-inline: auto;
+  margin-block-start: 10vh;
+}
+.accent,
+.inline-link {
+  color: var(--accent);
+}
+.inline-link:hover {
+  text-decoration: underline;
+}
+.public-profile img {
+  border-radius: 50%;
+  aspect-ratio: 1;
+  object-fit: cover;
+}
+.public-profile p[dir] {
+  white-space: pre-wrap;
+}
+small,
+.panel p {
+  color: var(--label-2);
+}
+[role='switch'] {
+  background: transparent;
+  padding: 0.4rem 0;
+  text-align: start;
+  justify-content: space-between;
+}
+[role='switch'] span {
+  flex: none;
+  display: flex;
+  padding: 3px;
+  inline-size: 46px;
+  border-radius: var(--pill);
+  background: var(--label-2);
+}
+[role='switch'] span:before {
+  content: '';
+  background: white;
+  inline-size: 22px;
+  block-size: 22px;
+  border-radius: 50%;
+}
+[role='switch'][aria-checked='true'] span {
+  background: var(--button-fill);
+  justify-content: flex-end;
+}
+.notice {
+  padding: 1rem;
+  flex-wrap: wrap;
+}
+.danger {
+  background: var(--danger-soft);
+}
+.danger,
+[role='alert'],
+.panel [role='alert'] {
+  color: var(--danger);
+}
+@media (max-width: 74rem) {
+  .topbar {
+    margin-inline: 12px;
+  }
+}
+@media (max-width: 760px) {
+  .topbar {
+    padding: 10px 12px;
+    gap: 6px;
+  }
+  nav {
+    order: 1;
+    margin: 0;
+    font-size: 0.9rem;
+  }
+  .tools {
+    gap: 4px;
+  }
+  .tools select[data-testid] {
+    max-inline-size: 23vw;
+    padding: 8px 4px;
+    font-size: 0.88rem;
+  }
+  .brand {
+    font-size: 1rem;
+    gap: 4px;
+  }
+  .brand img {
+    inline-size: 28px;
+  }
+  .icon {
+    inline-size: 36px;
+    min-block-size: 36px;
+  }
+  main {
+    padding-inline: 1rem;
+  }
+  .landing,
+  .profile-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hero h2 {
+    margin-block: 1.25rem 0.6rem;
+  }
+  li {
+    padding: 0.35rem 0.6rem;
+    font-size: 0.82rem;
+  }
 }

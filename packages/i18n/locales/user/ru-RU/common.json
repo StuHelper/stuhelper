@@ -7,5 +7,7 @@
   "capability.policies": "Правила сервиса",
   "capability.audit": "Журнал аудита",
   "capability.auth.local": "Вход по локальному паролю",
-  "capability.auth.oidc": "Единый вход"
+  "capability.auth.oidc": "Единый вход",
+  "common.theme": "Сменить тему",
+  "common.intro": "Добро пожаловать в"
 }

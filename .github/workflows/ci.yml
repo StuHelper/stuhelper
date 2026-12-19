@@ -114,11 +114,7 @@ jobs:
         run: pnpm exec playwright install --only-shell chromium
       - name: Build server and verify generated sqlc, OpenAPI, and i18n keys
         run: |
-          ~/.cache/stuhelper-tools/sqlc/sqlc generate
-          go build -o bin/server ./backend/cmd/server
-          bin/server export-openapi > bin/openapi.json
-          node scripts/generate-client.mjs
-          bin/server export-i18n-keys > packages/i18n/dynamic-i18n-keys.gen.json
+          PATH="$HOME/.cache/stuhelper-tools/sqlc:$PATH" make generate
           git diff --exit-code
           test -z "$(git ls-files --others --exclude-standard)"
       - name: Go race tests and PostgreSQL 18 catalog grants

@@ -19,9 +19,20 @@ test('Web • all languages, RTL layout, strong validators and real 304', async 
     await picker.selectOption(lang)
     await expect(page.locator('html')).toHaveAttribute('lang', lang)
     await expect(page.locator('html')).toHaveAttribute('dir', lang === 'ar-EG' ? 'rtl' : 'ltr')
-    await expect(page.locator('li')).toHaveCount(4)
+    await expect(page.locator('li')).toHaveCount(5)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   }
+  await page.getByTestId('theme').click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  const revalidation = page.waitForResponse(
+    (r) => r.url().endsWith('/capabilities') && r.status() === 304,
+  )
+  await picker.selectOption('en-US')
+  expect((await revalidation).request().headers()['if-none-match']).toMatch(/^"[0-9a-f]{64}"$/)
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await page.getByTestId('theme').click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
   const home = page.getByRole('navigation').getByRole('link')
   await expect(home).toHaveAttribute('href', '/')
   await expect(page).toHaveTitle('StuHelper · ' + (await home.innerText()))
@@ -38,7 +49,7 @@ test('Web • HttpOnly, no-store, session L1 and revocation', async ({ page, req
   await page.locator('[name=password]').fill('invalid')
   await page.locator('button[type=submit]').click()
   await expect(page.getByRole('alert')).toBeVisible()
-  await expect(page.locator('li')).toHaveCount(4)
+  await expect(page.locator('li')).toHaveCount(5)
   await login(page, 'member')
   await expect(page.getByText(/Demo member/)).toBeVisible()
   const cookies = await page.context().cookies()
@@ -81,31 +92,371 @@ test('Web • HttpOnly, no-store, session L1 and revocation', async ({ page, req
   })
   expect(offlineReplay.status()).toBe(401)
 })
-test('Admin • two languages, persisted policy and immutable audit entry', async ({ page }) => {
+const response = (page, method, path) =>
+  page.waitForResponse(
+    (r) => r.request().method() === method && new URL(r.url()).pathname === '/api/v1/' + path,
+  )
+const button = (page, name) => page.getByRole('button', { name, exact: true })
+const field = (page, name) => page.locator('[name="' + name + '"]')
+const languages = (page) => page.getByTestId('language')
+const noOverflow = async (page) =>
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+
+test('Web • OIDC code flow, consent, private and public profile, closure', async ({
+  page,
+  browser,
+}) => {
+  const profileRequests = []
+  page.on('request', (r) => {
+    if (r.url().endsWith('/profile/me')) profileRequests.push(r.method())
+  })
+  await page.goto(web + '/profile')
+  await languages(page).selectOption('en-US')
+  const auth = page.waitForRequest((r) => new URL(r.url()).pathname === '/authorize')
+  const callback = response(page, 'GET', 'auth/oidc/callback')
+  const terms = response(page, 'GET', 'auth/consents')
+  await page.getByRole('link', { name: 'Single sign-on' }).click()
+  const params = new URL((await auth).url()).searchParams
+  expect(params.get('code_challenge_method')).toBe('S256')
+  expect(params.get('scope')).toBe('openid profile')
+  expect(params.get('nonce')).toBeTruthy()
+  expect(params.get('state')).toBeTruthy()
+  expect((await callback).status()).toBe(302)
+  expect((await terms).status()).toBe(200)
+  await expect(page).toHaveURL(web + '/profile')
+  await expect(page.getByText(/2026-01/)).toBeVisible()
+  expect(profileRequests).toEqual([])
+  const consent = response(page, 'POST', 'auth/consents')
+  const sessionAfterConsent = response(page, 'GET', 'auth/session')
+  await button(page, 'Agree and continue').click()
+  expect((await consent).status()).toBe(200)
+  expect(await (await sessionAfterConsent).json()).toMatchObject({
+    username: 'alice_stu',
+    consent_required: false,
+  })
+  await expect(field(page, 'username')).toHaveValue('alice_stu')
+  expect(profileRequests).toEqual(['GET'])
+  await field(page, 'username').fill('member')
+  const conflict = response(page, 'PATCH', 'profile/me')
+  await button(page, 'Save profile').click()
+  expect((await conflict).status()).toBe(409)
+  await expect(page.getByRole('alert')).toContainText('taken')
+  await field(page, 'username').fill('alice_stu')
+  await field(page, 'display_name').fill('Alice A.')
+  await field(page, 'bio').fill('Field notes')
+  await field(page, 'avatar_url').fill('https://example.org/new.png')
+  await field(page, 'preferred_school').fill('East')
+  await field(page, 'preferred_locale').selectOption('fr-FR')
+  await button(page, 'Save profile').click()
+  await expect(page.getByRole('status')).toHaveText('Profile saved')
+  const privacy = response(page, 'PATCH', 'profile/me')
+  await page.getByTestId('show_avatar').click()
+  expect(await (await privacy).json()).toMatchObject({
+    bio: 'Field notes',
+    privacy_settings: { show_avatar: false, show_school: true, show_bio: true },
+  })
+  await expect(page.getByTestId('show_avatar')).toHaveAttribute('aria-checked', 'false')
+  await page.getByRole('link', { name: /@alice_stu/ }).click()
+  await expect(page).toHaveURL(web + '/@alice_stu')
+  await expect(page.locator('article')).toContainText('Field notes')
+  const anonymous = await browser.newPage({ viewport: { width: 375, height: 810 } })
+  try {
+    const published = response(anonymous, 'GET', 'users/alice_stu')
+    await anonymous.goto(web + '/@alice_stu')
+    const body = await (await published).json()
+    expect(body).toEqual({
+      username: 'alice_stu',
+      display_name: 'Alice A.',
+      avatar_url: '',
+      bio: 'Field notes',
+      preferred_school: 'East',
+    })
+    const uuid = /[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}/i
+    expect(JSON.stringify(body)).not.toMatch(uuid)
+    for (const text of ['@alice_stu', 'Alice A.', 'Field notes', 'East'])
+      await expect(anonymous.locator('article')).toContainText(text)
+    await expect(anonymous.locator('article img')).toHaveCount(0)
+    expect(await anonymous.content()).not.toMatch(uuid)
+    await noOverflow(anonymous)
+    await anonymous.goto(web + '/@unknown_stu')
+    await expect(anonymous.getByRole('alert')).toContainText('404')
+  } finally {
+    await anonymous.close()
+  }
+  await page.getByRole('navigation').getByText('My profile').click()
+  const closing = response(page, 'POST', 'profile/closure')
+  await button(page, 'Request closure').click()
+  const { closure_effective_at } = await (await closing).json()
+  expect(Date.parse(closure_effective_at)).toBeGreaterThan(Date.now())
+  const effective = await page.evaluate(
+    (at) => new Date(at).toLocaleString('en-US'),
+    closure_effective_at,
+  )
+  await expect(page.getByText(/Closure takes effect/)).toContainText(effective)
+  const cancel = response(page, 'DELETE', 'profile/closure')
+  await button(page, 'Cancel closure').click()
+  expect((await cancel).status()).toBe(204)
+  await expect(button(page, 'Request closure')).toBeEnabled()
+  await page.setViewportSize({ width: 375, height: 810 })
+  await languages(page).selectOption('ar-EG')
+  await expect(field(page, 'display_name')).toHaveValue('Alice A.')
+  await noOverflow(page)
+})
+
+async function switchSchool(page, school) {
+  await field(page, 'school').fill(school)
+  await button(page, 'Switch school').click()
+  await expect(page).toHaveURL(new RegExp('school=' + school + '$'))
+}
+async function choose(page, container, label) {
+  await container.locator('.ant-select-selector').click()
+  await page.locator('.ant-select-item-option-content').filter({ hasText: label }).click()
+}
+async function filterBy(page, campus, module, group) {
+  await field(page, 'campus').fill(campus)
+  await field(page, 'module').fill(module)
+  await field(page, 'group_id').fill(group)
+  await button(page, 'Apply filters').click()
+}
+async function bind(page, role = 'review_lead') {
+  await field(page, 'user_id').fill(process.env.E2E_MEMBER_ID)
+  await choose(page, page.locator('main'), role)
+  if (role === 'review_reader') {
+    await button(page, 'Add binding').click()
+    expect(await field(page, 'reason').evaluate((input) => input.validity.valueMissing)).toBe(true)
+    await field(page, 'reason').fill('Delegate reader')
+  }
+  const bound = response(page, 'POST', 'admin/bindings')
+  await button(page, 'Add binding').click()
+  const result = await bound
+  expect(result.status()).toBe(200)
+  return result.json()
+}
+async function revoke(page, row, reason = '') {
+  await button(row, 'Revoke binding').click()
+  if (reason) {
+    const confirm = page.locator('form').filter({ has: button(page, 'Confirm revocation') })
+    await button(confirm, 'Confirm revocation').click()
+    expect(await field(confirm, 'reason').evaluate((input) => input.validity.valueMissing)).toBe(
+      true,
+    )
+    await field(confirm, 'reason').fill(reason)
+  }
+  const revoked = page.waitForResponse(
+    (r) => r.request().method() === 'DELETE' && r.url().includes('/admin/bindings/'),
+  )
+  await button(page, 'Confirm revocation').click()
+  expect((await revoked).status()).toBe(204)
+  await expect(row).toHaveCount(0)
+}
+test('Admin • scoped roles, four dimensions, policy reasons and immediate revocation', async ({
+  page,
+  browser,
+}) => {
+  await page.goto(admin + '/roles?school=east')
+  await expect(page.locator('a[href*="/auth/oidc/login"]')).toHaveAttribute(
+    'href',
+    '/api/v1/auth/oidc/login?return_to=%2Froles%3Fschool%3Deast',
+  )
   await page.goto(admin)
-  const picker = page.getByTestId('language')
-  await expect(picker.locator('option')).toHaveCount(2)
+  await expect(languages(page).locator('option')).toHaveCount(2)
   for (const [lang, label] of [
     ['en-US', 'Sign in'],
     ['zh-CN', '登录'],
     ['en-US', 'Sign in'],
   ]) {
-    await picker.selectOption(lang)
+    await languages(page).selectOption(lang)
     await expect(page.locator('h1')).toHaveText(label)
   }
   await login(page, 'admin')
-  const key = 'reviews.default_moderation_mode'
-  const card = page.getByTestId(key)
-  await card.locator('select').selectOption('pending')
-  await card.getByPlaceholder('Reason for change').fill('Semester review')
-  const change = page.waitForResponse((r) => r.request().method() === 'PUT')
-  await card.getByRole('button', { name: 'Save' }).click()
-  expect((await change).status()).toBe(200)
-  await expect(card.getByRole('status')).toHaveText('Saved')
+  const nav = page.getByRole('navigation')
+  const tabs = page.getByTestId('tabs')
+  await expect(nav.getByRole('link')).toHaveCount(4)
+  await button(page, 'Toggle sidebar').click()
+  await expect(nav).toHaveCount(0)
+  await button(page, 'Toggle sidebar').click()
+  await languages(page).selectOption('zh-CN')
+  await expect(nav.getByText('角色管理')).toBeVisible()
+  await languages(page).selectOption('en-US')
+  await page.getByTestId('theme').click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  const cooldown = page.getByTestId('profile.username_change_cooldown_days')
+  await expect(cooldown.locator('input[type=number]')).toHaveAttribute('min', '0')
+  await expect(cooldown.locator('input[type=number]')).toHaveAttribute('max', '365')
+  await expect
+    .poll(() =>
+      cooldown
+        .locator('input[type=number]')
+        .evaluate((node) => getComputedStyle(node).backgroundColor),
+    )
+    .not.toBe('rgb(255, 255, 255)')
+  await nav.getByText('Roles').click()
+  await expect(page.getByTestId('super_admin').getByRole('button')).toHaveCount(0)
+  await expect(page.getByTestId('super_admin')).toBeVisible()
+  await button(page, 'New role').click()
+  await field(page, 'code').fill('review_lead')
+  for (const permission of [
+    'platform.policies.read',
+    'platform.policies.manage',
+    'platform.audit.read',
+    'platform.bindings.read',
+    'platform.bindings.manage',
+    'profiles.pii.read',
+  ]) {
+    await page.locator('input[value="' + permission + '"]').check()
+  }
+  const created = response(page, 'POST', 'admin/roles')
+  await button(page, 'Save').click()
+  expect((await created).status()).toBe(200)
+  await expect(page.getByTestId('review_lead')).toBeVisible()
+  await button(page, 'New role').click()
+  await field(page, 'code').fill('reader')
+  await page.locator('input[value="profiles.pii.read"]').check()
+  await button(page, 'Save').click()
+  await button(page.getByTestId('reader'), 'Edit').click()
+  await field(page, 'code').fill('review_reader')
+  await button(page, 'Save').click()
+  await expect(page.getByTestId('review_reader')).toBeVisible()
+  await switchSchool(page, 'east')
+  await nav.getByText('Role bindings').click()
+  await expect(tabs.getByRole('link')).toHaveCount(3)
+  await tabs.getByText('Policy Center').click()
+  await expect(page).toHaveURL(admin + '/?school=east')
+  await button(tabs, 'Close Policy Center').click()
+  await expect(tabs.getByRole('link')).toHaveCount(2)
+  await tabs.getByText('Role bindings').click()
+  await expect(page).toHaveURL(admin + '/bindings?school=east')
   await page.reload()
-  await expect(card.locator('select')).toHaveValue('pending')
-  await page.getByRole('link', { name: 'Audit Logs' }).click()
-  const event = page.locator('article').filter({ hasText: key })
-  await expect(event).toContainText('Semester review')
-  await expect(event).toContainText('pending')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await expect(field(page, 'school')).toHaveValue('east')
+  await page.getByTestId('theme').click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await filterBy(page, 'north', 'reviews', 'g1')
+  const narrow = await bind(page)
+  expect(narrow).toMatchObject({
+    username: 'member',
+    school: 'east',
+    campus: 'north',
+    module: 'reviews',
+    group_id: 'g1',
+  })
+  const row = page.getByRole('row').filter({ hasText: 'review_lead' })
+  await expect(row).toContainText('Demo member')
+  await revoke(page, row)
+  await filterBy(page, '*', '*', '*')
+  expect(await bind(page)).toMatchObject({
+    school: 'east',
+    campus: '*',
+    module: '*',
+    group_id: '*',
+  })
+  await expect(row).toBeVisible()
+  const member = await browser.newPage()
+  try {
+    await member.goto(admin)
+    await languages(member).selectOption('en-US')
+    const reads = []
+    member.on('response', (r) => {
+      if (r.url().endsWith('/admin/policies'))
+        reads.push([r.status(), r.request().headers()['x-school-id']])
+    })
+    await login(member, 'member')
+    await expect(member).toHaveURL(admin + '/?school=east')
+    const key = 'reviews.default_moderation_mode'
+    const card = member.getByTestId(key)
+    await expect(card).toBeVisible()
+    expect(reads).toEqual([[200, 'east']])
+    await expect(member.getByRole('navigation').getByText('Roles', { exact: true })).toHaveCount(0)
+    await choose(member, card, 'Pending')
+    await button(card, 'Save').click()
+    expect(await field(card, 'reason').evaluate((input) => input.validity.valueMissing)).toBe(true)
+    const missing = await member.request.put(admin + '/api/v1/admin/policies/' + key, {
+      headers: {
+        Origin: admin,
+        'X-School-ID': 'east',
+        'X-CSRF-Token': (await member.context().cookies()).find((c) => c.name === 'stuhelper_csrf')
+          .value,
+        'Idempotency-Key': crypto.randomUUID(),
+      },
+      data: { school: 'east', value: 'pending', expected_revision: 0 },
+    })
+    expect(missing.status()).toBe(422)
+    expect(await missing.json()).toMatchObject({ code: 'invalid' })
+    await field(card, 'reason').fill('Semester review')
+    const update = response(member, 'PUT', 'admin/policies/' + key)
+    await button(card, 'Save').click()
+    expect((await update).status()).toBe(200)
+    await expect(card.getByRole('status')).toHaveText('Saved')
+    await member.reload()
+    await expect(card).toContainText('Pending')
+    await member.getByRole('navigation').getByText('Audit Logs').click()
+    await expect(member.locator('article').filter({ hasText: key })).toContainText(
+      'Semester review',
+    )
+    const assignable = response(member, 'GET', 'admin/assignable-roles')
+    await member.getByRole('navigation').getByText('Role bindings').click()
+    expect((await (await assignable).json()).map((r) => r.code)).toEqual(['review_reader'])
+    await expect(member.getByRole('row').filter({ hasText: 'review_lead' })).toBeVisible()
+    await expect(button(member, 'Revoke binding')).toHaveCount(0)
+    await filterBy(member, 'north', 'reviews', 'g2')
+    expect(await bind(member, 'review_reader')).toMatchObject({
+      school: 'east',
+      campus: 'north',
+      module: 'reviews',
+      group_id: 'g2',
+    })
+    await revoke(
+      member,
+      member.getByRole('row').filter({ hasText: 'review_reader' }),
+      'Revoke reader',
+    )
+    await member.getByRole('navigation').getByText('Policy Center').click()
+    await expect(card).toBeVisible()
+    const denied = member.waitForResponse(
+      (r) => r.url().endsWith('/admin/policies') && r.request().headers()['x-school-id'] === 'west',
+    )
+    await switchSchool(member, 'west')
+    expect((await denied).status()).toBe(403)
+    await expect(member.getByText('Access denied')).toBeVisible()
+    await switchSchool(member, 'east')
+    await expect(card).toBeVisible()
+    expect(reads.filter(([, school]) => school === 'west')).toEqual([[403, 'west']])
+    await revoke(page, row)
+    await field(card, 'reason').fill('After revocation')
+    const forbidden = response(member, 'PUT', 'admin/policies/' + key)
+    const recheck = response(member, 'GET', 'auth/session')
+    await button(card, 'Save').click()
+    expect((await forbidden).status()).toBe(403)
+    expect(await (await recheck).json()).toMatchObject({ permissions: [], grants: [] })
+    await expect(member.getByText('Access denied')).toBeVisible()
+    await expect(card).toHaveCount(0)
+    await expect(member.getByRole('navigation').getByRole('link')).toHaveCount(0)
+    expect(await member.evaluate(() => window.l1Empty())).toBe(true)
+  } finally {
+    await member.close()
+  }
+  await nav.getByText('Audit Logs').click()
+  await expect(page.getByRole('heading', { name: 'Audit Logs' })).toBeVisible()
+  await filterBy(page, 'north', 'reviews', 'g1')
+  await expect(page.locator('article')).toHaveCount(2)
+  await expect(page.locator('article').first()).toContainText('binding.delete')
+  await expect(page.locator('article').last()).toContainText('binding.create')
+  await nav.getByText('Roles').click()
+  await button(page.getByTestId('review_reader'), 'Delete').click()
+  await button(page, 'Delete').click()
+  await expect(page.getByTestId('review_reader')).toHaveCount(0)
+  await test.step('Web username cooldown for the local operator', async () => {
+    await page.goto(web + '/profile')
+    await languages(page).selectOption('en-US')
+    await button(page, 'Agree and continue').click()
+    await expect(field(page, 'username')).toHaveValue('admin')
+    await field(page, 'username').fill('new_admin')
+    await button(page, 'Save profile').click()
+    await expect(page.getByText(/Last changed on/)).toBeVisible()
+    await field(page, 'username').fill('next_admin')
+    const limited = response(page, 'PATCH', 'profile/me')
+    await button(page, 'Save profile').click()
+    expect((await limited).status()).toBe(429)
+    await expect(page.getByRole('alert')).toContainText('must wait')
+  })
 })

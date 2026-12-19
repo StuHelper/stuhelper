@@ -7,5 +7,7 @@
   "capability.policies": "운영 정책",
   "capability.audit": "감사 기록",
   "capability.auth.local": "로컬 비밀번호 로그인",
-  "capability.auth.oidc": "통합 로그인"
+  "capability.auth.oidc": "통합 로그인",
+  "common.theme": "테마 전환",
+  "common.intro": "환영합니다"
 }

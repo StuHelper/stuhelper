@@ -44,23 +44,23 @@ label {
 input {
   width: 100%;
   min-width: 0;
-  background: #fff;
-  color: #192749;
-  border: 1px solid #c9d3e5;
+  background: var(--surface-raised);
+  color: var(--label);
+  border: 1px solid var(--separator);
   border-radius: 10px;
   padding: 10px 12px;
   font: inherit;
 }
 button {
   cursor: pointer;
-  color: white;
-  background: #344cca;
+  color: var(--on-accent);
+  background: var(--button-fill);
   border: 0;
   border-radius: 10px;
   padding: 12px;
   font-weight: 600;
 }
 [role='alert'] {
-  color: #ab2845;
+  color: var(--danger);
 }
 </style>

@@ -2,11 +2,23 @@ import { createShell, type AppOptions } from '@stuhelper/vue-core'
 import messages from '@stuhelper/i18n/user'
 import App from './App.vue'
 import Home from './Home.vue'
+import Profile from './Profile.vue'
+import PublicProfile from './PublicProfile.vue'
+import '@stuhelper/design-tokens/tokens.css'
 import './style.css'
+
 export function createWebApp(options: AppOptions = {}) {
   return createShell(
     App,
-    [{ path: '/', component: Home, meta: { title: 'common.home', menu: true } }],
+    [
+      { path: '/', component: Home, meta: { title: 'common.home', menu: true } },
+      {
+        path: '/profile',
+        component: Profile,
+        meta: { title: 'profile.title', menu: true, member: true },
+      },
+      { path: '/@:username', component: PublicProfile, meta: { title: 'profile.public' } },
+    ],
     messages,
     options,
   )
