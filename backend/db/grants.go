@@ -22,7 +22,7 @@ const write = "SELECT, INSERT, UPDATE, DELETE"
 
 var Grants = []GrantSpec{
 	{"TABLE", "identity.users", "SELECT, INSERT, UPDATE"},
-	{"TABLE", "identity.user_identities", "SELECT, INSERT, UPDATE"},
+	{"TABLE", "identity.user_identities", "SELECT, INSERT"},
 	{"TABLE", "identity.legal_consents", "SELECT, INSERT"},
 	{"TABLE", "platform.roles", write},
 	{"TABLE", "platform.role_permissions", "SELECT, INSERT, DELETE"},
@@ -116,10 +116,9 @@ func VerifyCatalog(ctx context.Context, runtime *pgxpool.Pool, role string, extr
 	}
 
 	rows, err := runtime.Query(ctx, `
- SELECT DISTINCT n.nspname||'.'||coalesce(parent.relname,c.relname),coalesce(parent.oid,c.oid),c.relkind::text
+ SELECT DISTINCT n.nspname||'.'||c.relname,c.oid,c.relkind::text
  FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
- LEFT JOIN pg_index i ON i.indexrelid=c.oid LEFT JOIN pg_class parent ON parent.oid=i.indrelid
- WHERE n.nspname=ANY($1) AND c.relkind IN ('r','p','v','m','f','i','I','S')
+ WHERE n.nspname=ANY($1) AND c.relkind IN ('r','p','v','m','f','S')
  UNION ALL
  SELECT n.nspname||'.'||p.proname||'('||replace(oidvectortypes(p.proargtypes),', ',',')||')',p.oid,'function'
  FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname=ANY($1)`, Schemas)

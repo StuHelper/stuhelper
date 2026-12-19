@@ -13,7 +13,8 @@ CREATE TABLE identity.users (
     bio text NOT NULL DEFAULT '',
     preferred_school text NOT NULL DEFAULT '',
     preferred_locale text NOT NULL DEFAULT 'zh-CN',
-    privacy_settings jsonb NOT NULL DEFAULT '{}'::jsonb,
+    privacy_settings jsonb NOT NULL DEFAULT '{"show_avatar":true,"show_bio":true,"show_school":true}'::jsonb,
+    username_changed_at timestamptz,
     closure_requested_at timestamptz,
     closure_effective_at timestamptz,
     password_hash text,
@@ -102,9 +103,6 @@ CREATE TABLE platform.audit_logs (
     created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX audit_time ON platform.audit_logs (created_at DESC, id DESC);
-
-CREATE INDEX username_changes ON platform.audit_logs (actor_id, created_at DESC)
-    WHERE action='profile.rename';
 
 CREATE TABLE platform.idempotency_replays (
     scope text NOT NULL,

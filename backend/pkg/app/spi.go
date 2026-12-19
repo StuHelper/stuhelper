@@ -42,12 +42,14 @@ const (
 )
 
 // ScopeGlobal requires a grant covering all four dimensions. ScopeScoped uses ScopedInput.
+// ScopeResource verifies the resource scope inside the handler transaction.
 type ScopeMode uint8
 
 const (
 	ScopeNone ScopeMode = iota
 	ScopeGlobal
 	ScopeScoped
+	ScopeResource
 )
 
 type RoutePolicy struct {
@@ -66,6 +68,7 @@ type Principal struct {
 	DisplayName        string     `json:"display_name"`
 	IsSuperAdmin       bool       `json:"is_super_admin"`
 	Permissions        []string   `json:"permissions" nullable:"false"`
+	Grants             []Grant    `json:"grants" nullable:"false"`
 	ConsentRequired    bool       `json:"consent_required"`
 	ClosureEffectiveAt *time.Time `json:"closure_effective_at" nullable:"true"`
 }

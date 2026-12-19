@@ -139,15 +139,16 @@ func (q *Queries) Lookup(ctx context.Context, tokenHash []byte) (LookupRow, erro
 
 const registerIdentity = `-- name: RegisterIdentity :one
 WITH created AS (
-    INSERT INTO identity.users(username,display_name) VALUES ($1,$2) RETURNING id
+    INSERT INTO identity.users(username,display_name,avatar_url) VALUES ($1,$2,$3) RETURNING id
 )
 INSERT INTO identity.user_identities(user_id,issuer,subject)
-SELECT id,$3,$4 FROM created RETURNING user_id
+SELECT id,$4,$5 FROM created RETURNING user_id
 `
 
 type RegisterIdentityParams struct {
 	Username    string `json:"username"`
 	DisplayName string `json:"display_name"`
+	AvatarUrl   string `json:"avatar_url"`
 	Issuer      string `json:"issuer"`
 	Subject     string `json:"subject"`
 }
@@ -156,6 +157,7 @@ func (q *Queries) RegisterIdentity(ctx context.Context, arg RegisterIdentityPara
 	row := q.db.QueryRow(ctx, registerIdentity,
 		arg.Username,
 		arg.DisplayName,
+		arg.AvatarUrl,
 		arg.Issuer,
 		arg.Subject,
 	)

@@ -16,10 +16,9 @@ type Scope = admin.Scope
 
 var globalScope = Scope{School: "*", Campus: "*", Module: "*", GroupID: "*"}
 
-// ScopedInput resolves the resource being accessed. Without a resolver a
-// scoped operation requires a global grant.
+// ScopedInput resolves the resource scope directly from request inputs.
 type ScopedInput interface {
-	AuthorizationScope(context.Context, *API) (Scope, error)
+	AuthorizationScope() Scope
 }
 
 type Grant struct {
@@ -45,29 +44,24 @@ func scopeKey(s Scope) string {
 }
 
 type ScopeFilter struct {
-	School       string `query:"school" maxLength:"100"`
-	HeaderSchool string `header:"X-School-ID" maxLength:"100"`
-	Campus       string `query:"campus" maxLength:"100"`
-	Module       string `query:"module" maxLength:"100"`
-	GroupID      string `query:"group_id" maxLength:"100"`
+	School  string `query:"school" maxLength:"100"`
+	Campus  string `query:"campus" maxLength:"100"`
+	Module  string `query:"module" maxLength:"100"`
+	GroupID string `query:"group_id" maxLength:"100"`
 }
 
 func (f ScopeFilter) scope() Scope {
-	school := f.School
-	if school == "" {
-		school = f.HeaderSchool
-	}
-	return Scope{School: dimension(school), Campus: dimension(f.Campus), Module: dimension(f.Module), GroupID: dimension(f.GroupID)}
+	return Scope{School: dimension(f.School), Campus: dimension(f.Campus), Module: dimension(f.Module), GroupID: dimension(f.GroupID)}
 }
 
-func (f ScopeFilter) AuthorizationScope(context.Context, *API) (Scope, error) { return f.scope(), nil }
+func (f *ScopeFilter) AuthorizationScope() Scope { return f.scope() }
 
-func (in *policiesInput) AuthorizationScope(context.Context, *API) (Scope, error) {
-	return schoolScope(in.School), nil
+func (in *policiesInput) AuthorizationScope() Scope {
+	return schoolScope(in.School)
 }
 
-func (in *updateInput) AuthorizationScope(context.Context, *API) (Scope, error) {
-	return schoolScope(in.Body.School), nil
+func (in *updateInput) AuthorizationScope() Scope {
+	return schoolScope(in.Body.School)
 }
 
 func covers(own, target Scope) bool {
@@ -82,16 +76,16 @@ func currentSession(ctx context.Context) session {
 }
 
 func (s session) allows(permission string, target Scope) bool {
-	return slices.ContainsFunc(s.grants, func(g Grant) bool {
+	return slices.ContainsFunc(s.Grants, func(g Grant) bool {
 		return g.Permission == permission && covers(g.Scope, target)
 	})
 }
 
 func (a *API) permissions() []string {
 	var names []string
-	for _, p := range a.adapter.routes {
-		if p.Auth == Admin {
-			names = append(names, p.Permission)
+	for _, entry := range a.adapter.routes {
+		if entry.policy.Auth == Admin {
+			names = append(names, entry.policy.Permission)
 		}
 	}
 	slices.Sort(names)
@@ -103,7 +97,7 @@ func (s *session) loadGrants(ctx context.Context, a *API) error {
 	if err != nil {
 		return err
 	}
-	s.grants = make([]Grant, 0, len(rows))
+	s.Grants = make([]Grant, 0, len(rows))
 	s.Permissions = make([]string, 0, len(rows))
 	s.IsSuperAdmin = false
 	for _, row := range rows {
@@ -111,7 +105,7 @@ func (s *session) loadGrants(ctx context.Context, a *API) error {
 		if row.IsSystem && row.Code == "super_admin" && scope == globalScope {
 			s.IsSuperAdmin = true
 		}
-		s.grants = append(s.grants, Grant{row.Permission, scope})
+		s.Grants = append(s.Grants, Grant{row.Permission, scope})
 		s.Permissions = append(s.Permissions, row.Permission)
 	}
 	s.Permissions = slices.Compact(s.Permissions)
@@ -158,18 +152,34 @@ type auditEvent struct {
 	scope                        Scope
 }
 
-func (e auditEvent) record(ctx context.Context, tx pgx.Tx) error {
-	before, err := json.Marshal(e.before)
+func marshalAuditValue(v any) (any, error) {
+	if v == nil {
+		return nil, nil
+	}
+	if raw, ok := v.([]byte); ok {
+		if len(raw) == 0 {
+			return nil, nil
+		}
+		return raw, nil
+	}
+	return json.Marshal(v)
+}
+
+func insertAudit(ctx context.Context, tx pgx.Tx, actorID string, e auditEvent) error {
+	before, err := marshalAuditValue(e.before)
 	if err != nil {
 		return err
 	}
-	after, err := json.Marshal(e.after)
+	after, err := marshalAuditValue(e.after)
 	if err != nil {
 		return err
+	}
+	if after == nil {
+		after = []byte("null")
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO platform.audit_logs
         (actor_id,action,target_type,target_id,before_value,after_value,reason,school,campus,module,group_id)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, Current(ctx).ID, e.action, e.kind, e.target, before, after, e.reason,
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, actorID, e.action, e.kind, e.target, before, after, e.reason,
 		e.scope.School, e.scope.Campus, e.scope.Module, e.scope.GroupID)
 	return err
 }
@@ -185,7 +195,7 @@ func (a *API) audited(ctx context.Context, reason string, fn func(pgx.Tx) (audit
 			return err
 		}
 		event.reason = reason
-		return event.record(ctx, tx)
+		return insertAudit(ctx, tx, Current(ctx).ID, event)
 	})
 	return resourceError(err)
 }

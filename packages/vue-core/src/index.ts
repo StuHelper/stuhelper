@@ -69,8 +69,13 @@ export function useNavigation() {
   const localAuth = computed<boolean>(
     (previous) => data.value?.enabled?.includes('auth.local') ?? previous ?? false,
   )
-  const oidc = computed(() => data.value?.enabled?.includes('auth.oidc'))
+  const oidc = computed<boolean>(
+    (previous) => data.value?.enabled?.includes('auth.oidc') ?? previous ?? false,
+  )
   return { menus, current, data, localAuth, oidc }
+}
+export function oidcLoginUrl(returnTo = location.pathname + location.search) {
+  return '/api/v1/auth/oidc/login?return_to=' + encodeURIComponent(returnTo)
 }
 export function createStuHelperRouter(routes: ClientRoute[]) {
   return createRouter({
@@ -95,9 +100,56 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
     sessionEnabled.value = refresh
     sessionEpoch.value++
   }
+  let recheckInFlight = false
+  function sameGrants(a: User['grants'], b: User['grants']) {
+    if (a.length !== b.length) return false
+    return a.every(
+      (g, i) =>
+        g.permission === b[i].permission &&
+        g.school === b[i].school &&
+        g.campus === b[i].campus &&
+        g.module === b[i].module &&
+        g.group_id === b[i].group_id,
+    )
+  }
+  function principalChanged(prev: User, next: User) {
+    return (
+      prev.id !== next.id ||
+      prev.username !== next.username ||
+      prev.is_super_admin !== next.is_super_admin ||
+      prev.consent_required !== next.consent_required ||
+      prev.permissions.length !== next.permissions.length ||
+      prev.permissions.some((p, i) => p !== next.permissions[i]) ||
+      !sameGrants(prev.grants, next.grants)
+    )
+  }
   function handleAuthError(status: 401 | 403) {
-    // A terminal session failure must not start another anonymous probe.
-    clearSession(status === 403 && !!principal.value)
+    if (status === 401) {
+      clearSession(false)
+      return
+    }
+    // Purge L1 immediately on 403 without unmounting the page or looping on scoped/consent errors.
+    http.clear()
+    purgeQueryCache(client.getQueryCache())
+    if (!principal.value || recheckInFlight) return
+    recheckInFlight = true
+    const beforeAuthSeq = authSeq.value
+    void http
+      .api()
+      .GET('/api/v1/auth/session')
+      .then(({ data }) => {
+        if (!data || authSeq.value !== beforeAuthSeq || !principal.value) return
+        if (principalChanged(principal.value, data)) {
+          principal.value = data
+          authSeq.value++
+        }
+      })
+      .catch(() => {
+        // 401 is already handled by HttpClient.onAuthError; ignore transient or aborted rechecks.
+      })
+      .finally(() => {
+        recheckInFlight = false
+      })
   }
   const client = createScopedQueryClient(
     (config) => new QueryClient(config),

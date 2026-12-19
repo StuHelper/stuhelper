@@ -17,8 +17,8 @@ type Descriptor struct {
 	Title       string   `json:"title"`
 	Description string   `json:"description"`
 	Choices     []string `json:"choices,omitempty"`
-	Min         int      `json:"min,omitempty"`
-	Max         int      `json:"max,omitempty"`
+	Min         *int     `json:"min,omitempty"`
+	Max         *int     `json:"max,omitempty"`
 }
 
 type Definition interface {
@@ -61,7 +61,8 @@ func BoolSpec(key string, school, def bool) Spec[bool] {
 
 func IntSpec(key string, school bool, def, min, max int) Spec[int] {
 	s := spec(key, "int", school, def, func(i int) bool { return i >= min && i <= max })
-	s.d.Min, s.d.Max = min, max
+	minVal, maxVal := min, max
+	s.d.Min, s.d.Max = &minVal, &maxVal
 	return s
 }
 

@@ -74,7 +74,7 @@ func TestStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	change := Change{Value: "pending", Reason: "test"}
-	if _, err = writer.Update(ctx, actor, key, "shared-key", change); err == nil {
+	if _, err = writer.Update(ctx, UpdateOptions{Actor: actor, Key: key, Idempotency: "shared-key", Change: change, RequireReason: true}); err == nil {
 		t.Fatal("missing audit permission ignored")
 	}
 	var clean bool
@@ -88,7 +88,7 @@ func TestStore(t *testing.T) {
 	results := make(chan error, 8)
 	for range 8 {
 		go func() {
-			rev, e := writer.Update(ctx, actor, key, "shared-key", change)
+			rev, e := writer.Update(ctx, UpdateOptions{Actor: actor, Key: key, Idempotency: "shared-key", Change: change, RequireReason: true})
 			if e == nil && rev.Revision != 1 {
 				e = fmt.Errorf("replay revision %d", rev.Revision)
 			}
@@ -104,7 +104,7 @@ func TestStore(t *testing.T) {
 	if p := read("east"); p.Configured != nil || p.Revision != 0 {
 		t.Fatal(p)
 	}
-	if _, err = writer.Update(ctx, actor, key, "school-key", Change{Value: "flagged", School: "east", Reason: "override"}); err != nil {
+	if _, err = writer.Update(ctx, UpdateOptions{Actor: actor, Key: key, Idempotency: "school-key", Change: Change{Value: "flagged", School: "east", Reason: "override"}, RequireReason: true}); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, func() bool { return read("east").Effective == "flagged" })
@@ -119,7 +119,7 @@ func TestStore(t *testing.T) {
 
 	days := IntSpec("account.closure_cooling_days", false, 15, 1, 90)
 	for key, v := range map[string]any{days.d.Key: 30, list.d.Key: []string{"b"}} {
-		if _, e := writer.Update(ctx, actor, key, "typed-key", Change{Value: v, Reason: "round trip"}); e != nil {
+		if _, e := writer.Update(ctx, UpdateOptions{Actor: actor, Key: key, Idempotency: "typed-key", Change: Change{Value: v, Reason: "round trip"}, RequireReason: true}); e != nil {
 			t.Fatal(e)
 		}
 	}
@@ -141,7 +141,7 @@ func TestStore(t *testing.T) {
 	if items, ok := PolicyValue(values, list); !ok || !reflect.DeepEqual(items, []string{"b"}) {
 		t.Fatal(items, ok)
 	}
-	if _, err = writer.Update(ctx, actor, key, "white-key", Change{Value: "pending", Expected: 1, Reason: "  \t "}); err == nil {
+	if _, err = writer.Update(ctx, UpdateOptions{Actor: actor, Key: key, Idempotency: "white-key", Change: Change{Value: "pending", Expected: 1, Reason: "  \t "}, RequireReason: true}); err == nil {
 		t.Fatal("blank reason accepted")
 	}
 	if _, err = owner.Exec(ctx, "INSERT INTO platform.policies(scope_school,key,value,revision,updated_by) VALUES('east',$1,'89',2,$2)", days.d.Key, actor); err != nil {

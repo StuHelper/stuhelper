@@ -4,7 +4,13 @@ import { useI18n } from 'vue-i18n'
 import { Button, ConfigProvider } from 'ant-design-vue'
 import zh from 'ant-design-vue/es/locale/zh_CN'
 import en from 'ant-design-vue/es/locale/en_US'
-import { useSession, useNavigation, LanguagePicker, AccountForm } from '@stuhelper/vue-core'
+import {
+  useSession,
+  useNavigation,
+  LanguagePicker,
+  AccountForm,
+  oidcLoginUrl,
+} from '@stuhelper/vue-core'
 import logo from '../../../assets/logo/mark.svg'
 const { t, locale } = useI18n()
 const { principal, login, logout, logoutUnconfirmed, loading } = useSession()
@@ -42,7 +48,7 @@ watchEffect(() => {
           {{ t('auth.retryLogout') }}
         </Button>
       </div>
-      <a v-if="oidc" href="/api/v1/auth/oidc/login">{{ t('capability.auth.oidc') }}</a>
+      <a v-if="oidc" :href="oidcLoginUrl()">{{ t('capability.auth.oidc') }}</a>
       <AccountForm
         v-if="localAuth"
         :busy="login.isPending.value"

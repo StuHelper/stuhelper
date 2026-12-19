@@ -38,7 +38,7 @@
 - **关系表 RBAC（M1a）**：在 `platform` Schema 下通过 `platform.roles`、`platform.role_permissions`、`platform.role_bindings` 三张标准关系表配合 `sqlc` 实时查库鉴权，不引入独立权限守护进程，也不维护多节点内存权限缓存或多余的 `*_revisions` 历史表。授权变更与只追加的 `platform.audit_logs` 在同一事务内提交，撤权立即生效。
 - **多层级作用域**：角色绑定维度为 `(school, campus, module, group_id)`（`*` 表示通配），支持全站、全校、单校区及单校区单模块版主等精细授权。非超级管理员向下委派权限时，严格校验目标权限点与作用域均为自身子集，且不允许委派 `platform.*` 权限。
 - **启动期路由自检**：所有接口统一通过 `app.Register` 注册。启动时校验每条路由的 `Auth`、`Cache`、`Guard` 与 `Consent`。Admin 路由还必须声明 `Permission` 与 `Scope`，缺项即拒绝启动。核心和扩展路由共同决定权限种子、OpenAPI 元数据和动态多语言键。
-- **多校上下文传参**：后台策略查询使用可选的 `X-School-ID` 请求头，策略写入按请求体中的学校鉴权。绑定和审计查询通过 `school`、`campus`、`module`、`group_id` 选择范围，省略的维度要求通配授权。自 M1b 引入多校目录起，归属学校的业务接口统一通过 URL 路径传递学校标识（`/api/v1/schools/{school}/...`），管理台切换学校与列表筛选统一读取 URL `?school=` 参数。
+- **多校上下文传参**：后台策略查询使用可选的 `X-School-ID` 请求头，策略写入按请求体中的学校鉴权。绑定和审计查询仅通过查询参数 `school`、`campus`、`module`、`group_id` 选择范围（不读取 `X-School-ID` 请求头），省略的维度要求通配授权。自 M1b 引入多校目录起，归属学校的业务接口统一通过 URL 路径传递学校标识（`/api/v1/schools/{school}/...`），管理台切换学校与列表筛选统一读取 URL `?school=` 参数。
 - **匿名与隐私字段隔离**：普通读接口的响应 DTO 结构体不包含匿名内容的真实作者或个人敏感信息（PII）。反查匿名作者或读取敏感隐私必须走单独的强审计接口，并按权限分级要求填写操作原因：**超级管理员 `reason` 选填，分派出去的普通管理员 `reason` 必填**，两类操作均在同一事务内写入只追加审计日志。
 
 ### 安全威胁模型（核心防御标尺）

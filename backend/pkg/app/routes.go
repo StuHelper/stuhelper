@@ -50,7 +50,7 @@ func op(method, path, id string) huma.Operation {
 func (a *API) authRoutes() {
 	Register(a, op("POST", "/api/v1/auth/login", "login"), RoutePolicy{Auth: Public, Cache: CacheNoStore, Guard: Protected, Consent: Exempt}, func(ctx context.Context, in *credentials) (*cookies, error) {
 		if !a.cfg.LocalAuth {
-			return nil, forbidden()
+			return nil, notFound()
 		}
 		token, csrf, err := a.auth.Login(ctx, in.Body.Username, in.Body.Password)
 		if err != nil && !errors.Is(err, auth.ErrInvalidCredentials) {
@@ -65,7 +65,11 @@ func (a *API) authRoutes() {
 	a.consentRoutes()
 	member := RoutePolicy{Auth: Member, Cache: CacheNoStore, Guard: None, Consent: Exempt}
 	Register(a, op("GET", "/api/v1/auth/session", "session"), member, func(ctx context.Context, _ *struct{}) (*output[Principal], error) {
-		p := Current(ctx)
+		s := currentSession(ctx)
+		if err := s.loadGrants(ctx, a); err != nil {
+			return nil, serverError(503, "permissions", err)
+		}
+		p := s.Principal
 		problem := a.consentProblem(ctx, p)
 		if problem != nil && problem.Status >= 500 {
 			return nil, problem
@@ -121,7 +125,13 @@ func (a *API) adminRoutes(s admin.Service) {
 		return &output[[]Policy]{items}, err
 	})
 	Register(a, op("PUT", "/api/v1/admin/policies/{key}", "updatePolicy"), adminPolicy("platform.policies.manage", ScopeScoped), func(ctx context.Context, in *updateInput) (*output[Revision], error) {
-		rev, err := a.store.Update(ctx, Current(ctx).ID, in.Key, in.Idempotency, in.Body)
+		rev, err := a.store.Update(ctx, UpdateOptions{
+			Actor:         Current(ctx).ID,
+			Key:           in.Key,
+			Idempotency:   in.Idempotency,
+			Change:        in.Body,
+			RequireReason: !Current(ctx).IsSuperAdmin,
+		})
 		return &output[Revision]{rev}, err
 	})
 	Register(a, op("GET", "/api/v1/admin/audit-logs", "auditLogs"), adminPolicy("platform.audit.read", ScopeScoped), func(ctx context.Context, in *auditInput) (*output[admin.Page], error) {

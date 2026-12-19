@@ -129,20 +129,29 @@ type Revision struct {
 	Revision int64 `json:"revision"`
 }
 
-func (s *Store) Update(ctx context.Context, actor, key, idem string, in Change) (Revision, error) {
-	def := s.registry.defs[key]
+type UpdateOptions struct {
+	Actor         string
+	Key           string
+	Idempotency   string
+	Change        Change
+	RequireReason bool
+}
+
+func (s *Store) Update(ctx context.Context, opts UpdateOptions) (Revision, error) {
+	in := opts.Change
+	def := s.registry.defs[opts.Key]
 	b, err := json.Marshal(in.Value)
 	in.Reason = strings.TrimSpace(in.Reason)
-	if err != nil || def == nil || (!def.Describe().School && in.School != "") || in.Expected < 0 || (in.Reason == "" && !currentSession(ctx).IsSuperAdmin) {
+	if err != nil || def == nil || (!def.Describe().School && in.School != "") || in.Expected < 0 || (opts.RequireReason && in.Reason == "") {
 		return Revision{}, invalid()
 	}
 	if _, err = def.decode(b); err != nil {
 		return Revision{}, err
 	}
-	out, err := Run(ctx, s.pool, actor+":policy:"+key, idem, in, func(tx pgx.Tx) (Revision, error) {
+	out, err := Run(ctx, s.pool, opts.Actor+":policy:"+opts.Key, opts.Idempotency, in, func(tx pgx.Tx) (Revision, error) {
 		var before []byte
 		var rev int64
-		e := tx.QueryRow(ctx, `SELECT value,revision FROM platform.policies WHERE scope_school=$1 AND key=$2 FOR UPDATE`, in.School, key).Scan(&before, &rev)
+		e := tx.QueryRow(ctx, `SELECT value,revision FROM platform.policies WHERE scope_school=$1 AND key=$2 FOR UPDATE`, in.School, opts.Key).Scan(&before, &rev)
 		if e != nil && !errors.Is(e, pgx.ErrNoRows) {
 			return Revision{}, e
 		}
@@ -152,23 +161,30 @@ func (s *Store) Update(ctx context.Context, actor, key, idem string, in Change) 
 		tag, e := tx.Exec(ctx, `INSERT INTO platform.policies(scope_school,key,value,revision,updated_by)
  VALUES($1,$2,$3,1,$4) ON CONFLICT(scope_school,key) DO UPDATE
  SET value=$3,revision=platform.policies.revision+1,updated_by=$4,updated_at=now()
- WHERE platform.policies.revision=$5`, in.School, key, b, actor, in.Expected)
+ WHERE platform.policies.revision=$5`, in.School, opts.Key, b, opts.Actor, in.Expected)
 		if e != nil {
 			return Revision{}, e
 		}
 		if tag.RowsAffected() != 1 {
 			return Revision{}, conflict()
 		}
-		target := key
+		target := opts.Key
 		if in.School != "" {
-			target = in.School + ":" + key
+			target = in.School + ":" + opts.Key
 		}
-		_, e = tx.Exec(ctx, `INSERT INTO platform.audit_logs(actor_id,action,target_type,target_id,before_value,after_value,reason,school)
- VALUES($1,'policy.update','policy',$2,$3,$4,$5,$6)`, actor, target, before, b, in.Reason, dimension(in.School))
+		e = insertAudit(ctx, tx, opts.Actor, auditEvent{
+			action: "policy.update",
+			kind:   "policy",
+			target: target,
+			before: before,
+			after:  b,
+			reason: in.Reason,
+			scope:  schoolScope(in.School),
+		})
 		if e != nil {
 			return Revision{}, e
 		}
-		_, e = tx.Exec(ctx, "SELECT pg_notify('stuhelper_policy_changed',$1)", key)
+		_, e = tx.Exec(ctx, "SELECT pg_notify('stuhelper_policy_changed',$1)", opts.Key)
 		return Revision{rev + 1}, e
 	})
 	if err == nil {

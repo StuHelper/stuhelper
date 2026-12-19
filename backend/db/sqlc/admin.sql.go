@@ -75,13 +75,17 @@ func (q *Queries) Audit(ctx context.Context, arg AuditParams) ([]PlatformAuditLo
 }
 
 const bindings = `-- name: Bindings :many
-SELECT id::text AS id, user_id::text AS user_id, role_id::text AS role_id, school, campus, module, group_id
-FROM platform.role_bindings
-WHERE ($1::text='*' OR school=$1)
-AND ($2::text='*' OR campus=$2)
-AND ($3::text='*' OR module=$3)
-AND ($4::text='*' OR group_id=$4)
-ORDER BY id
+SELECT b.id::text AS id, b.user_id::text AS user_id, u.username, u.display_name,
+    b.role_id::text AS role_id, r.code AS role_code,
+    b.school, b.campus, b.module, b.group_id
+FROM platform.role_bindings b
+JOIN identity.users u ON u.id=b.user_id
+JOIN platform.roles r ON r.id=b.role_id
+WHERE ($1::text='*' OR b.school=$1)
+AND ($2::text='*' OR b.campus=$2)
+AND ($3::text='*' OR b.module=$3)
+AND ($4::text='*' OR b.group_id=$4)
+ORDER BY b.id
 `
 
 type BindingsParams struct {
@@ -92,13 +96,16 @@ type BindingsParams struct {
 }
 
 type BindingsRow struct {
-	ID      string `json:"id"`
-	UserID  string `json:"user_id"`
-	RoleID  string `json:"role_id"`
-	School  string `json:"school"`
-	Campus  string `json:"campus"`
-	Module  string `json:"module"`
-	GroupID string `json:"group_id"`
+	ID          string `json:"id"`
+	UserID      string `json:"user_id"`
+	Username    string `json:"username"`
+	DisplayName string `json:"display_name"`
+	RoleID      string `json:"role_id"`
+	RoleCode    string `json:"role_code"`
+	School      string `json:"school"`
+	Campus      string `json:"campus"`
+	Module      string `json:"module"`
+	GroupID     string `json:"group_id"`
 }
 
 func (q *Queries) Bindings(ctx context.Context, arg BindingsParams) ([]BindingsRow, error) {
@@ -118,7 +125,10 @@ func (q *Queries) Bindings(ctx context.Context, arg BindingsParams) ([]BindingsR
 		if err := rows.Scan(
 			&i.ID,
 			&i.UserID,
+			&i.Username,
+			&i.DisplayName,
 			&i.RoleID,
+			&i.RoleCode,
 			&i.School,
 			&i.Campus,
 			&i.Module,
@@ -222,6 +232,10 @@ const seedPermissions = `-- name: SeedPermissions :exec
 WITH system_role AS (
     INSERT INTO platform.roles(code,is_system) VALUES ('super_admin',true)
     ON CONFLICT(code) DO UPDATE SET is_system=true RETURNING id
+), removed AS (
+    DELETE FROM platform.role_permissions rp
+    USING system_role sr
+    WHERE rp.role_id=sr.id AND NOT (rp.permission=ANY($1::text[]))
 )
 INSERT INTO platform.role_permissions(role_id,permission)
 SELECT id,unnest($1::text[]) FROM system_role ON CONFLICT DO NOTHING

@@ -101,7 +101,7 @@ func TestLocalAuth(t *testing.T) {
 	if strings.Contains(c.do("GET", "system/capabilities", "", 200).Body.String(), "auth.") {
 		t.Fatal("disabled capability advertised")
 	}
-	c.do("POST", "auth/login", `{"username":"member","password":"demo-member"}`, 403)
+	c.do("POST", "auth/login", `{"username":"member","password":"demo-member"}`, 404)
 	c.do("GET", "auth/oidc/login", "", 404)
 	c.do("GET", "auth/oidc/callback", "", 404)
 }
@@ -134,21 +134,34 @@ func TestConsentAndProfile(t *testing.T) {
 	member.do("PATCH", "profile/me", `{"username":"bad name"}`, 422)
 	member.do("PATCH", "profile/me", `{"username":"admin"}`, 409)
 	profile := decode[Profile](t, member.do("PATCH", "profile/me", `{"username":"reader","display_name":"Reader","avatar_url":"https://example.org/avatar","bio":"About","preferred_school":"east","preferred_locale":"fr-FR"}`, 200))
-	if profile.Username != "reader" || profile.PreferredLocale != "fr-FR" {
+	if profile.Username != "reader" || profile.PreferredLocale != "fr-FR" || profile.UsernameChangedAt == nil || !profile.Privacy.ShowAvatar || !profile.Privacy.ShowBio || !profile.Privacy.ShowSchool {
 		t.Fatal(profile)
 	}
-	member.do("PATCH", "profile/me", `{"username":"again"}`, 409)
+	// Rename cooldown returns 429 rate_limited (distinct from duplicate username 409) and never pollutes audit_logs.
+	cooldownResp := member.do("PATCH", "profile/me", `{"username":"again"}`, 429)
+	if decode[Problem](t, cooldownResp).Code != "rate_limited" {
+		t.Fatal(cooldownResp.Body.String())
+	}
+	var auditRenames int
+	if err := owner.QueryRow(t.Context(), "SELECT count(*) FROM platform.audit_logs WHERE action='profile.rename'").Scan(&auditRenames); err != nil || auditRenames != 0 {
+		t.Fatal("student rename polluted audit_logs", auditRenames, err)
+	}
 	anon := client{t: t, api: api}
 	anon.do("GET", "users/member", "", 404)
+	// Public profile shows avatar, bio, and school by default (opt-out privacy model) with zero UUID/PII.
 	public := anon.do("GET", "users/reader", "", 200)
 	fields := decode[map[string]string](t, public)
-	if len(fields) != 4 || fields["username"] != "reader" || fields["display_name"] != "Reader" || fields["avatar_url"] != "" || fields["bio"] != "" || strings.Contains(public.Body.String(), p.ID) {
+	if len(fields) != 5 || fields["username"] != "reader" || fields["display_name"] != "Reader" ||
+		fields["avatar_url"] != "https://example.org/avatar" || fields["bio"] != "About" ||
+		fields["preferred_school"] != "east" || strings.Contains(public.Body.String(), p.ID) {
 		t.Fatal(fields)
 	}
-	member.do("PATCH", "profile/me", `{"privacy_settings":{"show_avatar":false,"show_bio":true}}`, 200)
-	shown := anon.do("GET", "users/reader", "", 200)
-	if shown.Header().Get("ETag") == public.Header().Get("ETag") || decode[map[string]string](t, shown)["bio"] != "About" {
-		t.Fatal(shown.Body)
+	// Partial privacy PATCH updates only provided flags without resetting untouched keys.
+	member.do("PATCH", "profile/me", `{"privacy_settings":{"show_avatar":false}}`, 200)
+	hiddenAvatar := anon.do("GET", "users/reader", "", 200)
+	hiddenFields := decode[map[string]string](t, hiddenAvatar)
+	if hiddenAvatar.Header().Get("ETag") == public.Header().Get("ETag") || hiddenFields["avatar_url"] != "" || hiddenFields["bio"] != "About" || hiddenFields["preferred_school"] != "east" {
+		t.Fatal(hiddenAvatar.Body.String())
 	}
 	admin := client{t: t, api: api}
 	admin.login("admin")

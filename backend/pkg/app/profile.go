@@ -15,6 +15,13 @@ import (
 type Privacy struct {
 	ShowAvatar bool `json:"show_avatar"`
 	ShowBio    bool `json:"show_bio"`
+	ShowSchool bool `json:"show_school"`
+}
+
+type PrivacyPatch struct {
+	ShowAvatar *bool `json:"show_avatar,omitempty"`
+	ShowBio    *bool `json:"show_bio,omitempty"`
+	ShowSchool *bool `json:"show_school,omitempty"`
 }
 
 type Profile struct {
@@ -25,18 +32,19 @@ type Profile struct {
 	PreferredSchool    string     `json:"preferred_school"`
 	PreferredLocale    string     `json:"preferred_locale"`
 	Privacy            Privacy    `json:"privacy_settings"`
+	UsernameChangedAt  *time.Time `json:"username_changed_at" nullable:"true"`
 	ClosureEffectiveAt *time.Time `json:"closure_effective_at" nullable:"true"`
 }
 
 type profileInput struct {
 	Body struct {
-		Username        *string  `json:"username,omitempty" pattern:"^[a-z][a-z0-9_]{2,31}$"`
-		DisplayName     *string  `json:"display_name,omitempty" minLength:"1" maxLength:"80"`
-		AvatarURL       *string  `json:"avatar_url,omitempty" maxLength:"1024" pattern:"^(https://[^[:space:]]+)?$"`
-		Bio             *string  `json:"bio,omitempty" maxLength:"500"`
-		PreferredSchool *string  `json:"preferred_school,omitempty" maxLength:"100"`
-		PreferredLocale *string  `json:"preferred_locale,omitempty" enum:"zh-CN,en-US,fr-FR,ru-RU,ja-JP,ko-KR,es-ES,ar-EG"`
-		Privacy         *Privacy `json:"privacy_settings,omitempty"`
+		Username        *string       `json:"username,omitempty" pattern:"^[a-z][a-z0-9_]{2,31}$"`
+		DisplayName     *string       `json:"display_name,omitempty" minLength:"1" maxLength:"80"`
+		AvatarURL       *string       `json:"avatar_url,omitempty" maxLength:"1024" pattern:"^(https://[^[:space:]]+)?$"`
+		Bio             *string       `json:"bio,omitempty" maxLength:"500"`
+		PreferredSchool *string       `json:"preferred_school,omitempty" maxLength:"100"`
+		PreferredLocale *string       `json:"preferred_locale,omitempty" enum:"zh-CN,en-US,fr-FR,ru-RU,ja-JP,ko-KR,es-ES,ar-EG"`
+		Privacy         *PrivacyPatch `json:"privacy_settings,omitempty"`
 	}
 }
 
@@ -45,8 +53,18 @@ func profile(ctx context.Context, q *sqlc.Queries) (*output[Profile], error) {
 	if err != nil {
 		return nil, resourceError(err)
 	}
-	p := Profile{Username: row.Username, DisplayName: row.DisplayName, AvatarURL: row.AvatarUrl, Bio: row.Bio,
-		PreferredSchool: row.PreferredSchool, PreferredLocale: row.PreferredLocale}
+	p := Profile{
+		Username:        row.Username,
+		DisplayName:     row.DisplayName,
+		AvatarURL:       row.AvatarUrl,
+		Bio:             row.Bio,
+		PreferredSchool: row.PreferredSchool,
+		PreferredLocale: row.PreferredLocale,
+		Privacy:         Privacy{ShowAvatar: true, ShowBio: true, ShowSchool: true},
+	}
+	if row.UsernameChangedAt.Valid {
+		p.UsernameChangedAt = &row.UsernameChangedAt.Time
+	}
 	if row.ClosureEffectiveAt.Valid {
 		p.ClosureEffectiveAt = &row.ClosureEffectiveAt.Time
 	}
@@ -61,33 +79,6 @@ func optionalText(v *string) pgtype.Text {
 		return pgtype.Text{}
 	}
 	return pgtype.Text{String: *v, Valid: true}
-}
-
-func checkRename(ctx context.Context, tx pgx.Tx, change rename) error {
-	uid := Current(ctx).ID
-	var old string
-	if err := tx.QueryRow(ctx, "SELECT username FROM identity.users WHERE id=$1 FOR UPDATE", uid).Scan(&old); err != nil {
-		return err
-	}
-	if old == change.username {
-		return nil
-	}
-	var cooling bool
-	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM platform.audit_logs
-        WHERE actor_id=$1 AND action='profile.rename' AND created_at>now()-$2::int*interval '24 hours')`, uid, change.days).Scan(&cooling)
-	if err != nil {
-		return err
-	}
-	if cooling {
-		return conflict()
-	}
-	event := auditEvent{action: "profile.rename", kind: "user", target: uid, scope: globalScope}
-	return event.record(ctx, tx)
-}
-
-type rename struct {
-	username string
-	days     int
 }
 
 func (a *API) updateProfile(ctx context.Context, in *profileInput) (*output[Profile], error) {
@@ -112,8 +103,13 @@ func (a *API) updateProfile(ctx context.Context, in *profileInput) (*output[Prof
 	var result *output[Profile]
 	err = pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
 		if v.Username != nil {
-			if err := checkRename(ctx, tx, rename{*v.Username, days}); err != nil {
+			var old string
+			var changedAt pgtype.Timestamptz
+			if err := tx.QueryRow(ctx, "SELECT username,username_changed_at FROM identity.users WHERE id=$1 FOR UPDATE", args.Uid).Scan(&old, &changedAt); err != nil {
 				return err
+			}
+			if old != *v.Username && days > 0 && changedAt.Valid && time.Since(changedAt.Time) < time.Duration(days)*24*time.Hour {
+				return NewError(429, "rate_limited", "Username change cooldown active")
 			}
 		}
 		q := sqlc.New(tx)
@@ -157,12 +153,12 @@ type usernameInput struct {
 
 type piiInput struct {
 	Username string `path:"username"`
-	Body     ReasonInput
+	Body     *ReasonInput
 }
 
 func (a *API) readPII(ctx context.Context, in *piiInput) (*output[sqlc.IdentitySummaryRow], error) {
 	var summary sqlc.IdentitySummaryRow
-	err := a.audited(ctx, in.Body.Reason, func(tx pgx.Tx) (auditEvent, error) {
+	err := a.audited(ctx, in.Body.value(), func(tx pgx.Tx) (auditEvent, error) {
 		var err error
 		summary, err = sqlc.New(tx).IdentitySummary(ctx, in.Username)
 		return auditEvent{action: "profiles.pii.read", kind: "user", target: summary.ID, scope: globalScope}, err

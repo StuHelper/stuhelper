@@ -10,6 +10,7 @@ import {
   routeAllowed,
   errorKey,
   useSession,
+  useNavigation,
   useRuntime,
   useScopedQuery,
   useScopedMutation,
@@ -22,7 +23,7 @@ describe('shared authentication', () => {
     let change!: ReturnType<typeof useScopedMutation<void>>
     let role = ''
     let checks = 0
-    const user = { id: '1', display_name: 'Demo', permissions: [] }
+    const user = { id: '1', display_name: 'Demo', permissions: [], grants: [] }
     vi.stubGlobal('fetch', async (r: Request) => {
       const path = new URL(r.url).pathname
       if (path.endsWith('/session')) {
@@ -120,7 +121,7 @@ describe('shared authentication', () => {
       const path = new URL(r.url).pathname
       if (path.endsWith('/session')) {
         return Response.json(
-          { id: '1', username: 'admin', is_super_admin: true, permissions: [] },
+          { id: '1', username: 'admin', is_super_admin: true, permissions: [], grants: [] },
           { headers: { 'Cache-Control': 'no-store' } },
         )
       }
@@ -166,6 +167,7 @@ describe('shared authentication', () => {
             username: 'member',
             is_super_admin: false,
             permissions: [],
+            grants: [],
           })
         }
         queueMicrotask(secondHeaders)
@@ -251,7 +253,7 @@ describe('shared authentication', () => {
         sessionChecks++
         return loggedIn
           ? Response.json(
-              { id: '1', username: 'admin', is_super_admin: true, permissions: [] },
+              { id: '1', username: 'admin', is_super_admin: true, permissions: [], grants: [] },
               { headers: { 'Cache-Control': 'no-store' } },
             )
           : Response.json({ code: 'unauthorized' }, { status: 401 })
@@ -348,7 +350,7 @@ describe('shared authentication', () => {
         sessionChecks++
         return loggedIn
           ? Response.json(
-              { id: '1', username: 'admin', is_super_admin: true, permissions: [] },
+              { id: '1', username: 'admin', is_super_admin: true, permissions: [], grants: [] },
               { headers: { 'Cache-Control': 'no-store' } },
             )
           : Response.json({ code: 'unauthorized' }, { status: 401 })
@@ -490,6 +492,111 @@ describe('shared authentication', () => {
       vi.unstubAllGlobals()
     }
   })
+
+  it('purges L1 on scoped 403 and consent_required without looping or wiping mutation errors, and keeps oidc option after offline logout', async () => {
+    let runtime!: ReturnType<typeof useRuntime>
+    let session!: ReturnType<typeof useSession>
+    let nav!: ReturnType<typeof useNavigation>
+    let sessionChecks = 0
+    let consentRequired = false
+    let loggedIn = true
+    let failMode: 'forbidden' | 'consent' = 'forbidden'
+    vi.stubGlobal('fetch', async (r: Request) => {
+      const path = new URL(r.url).pathname
+      if (path.endsWith('/capabilities')) {
+        return Response.json({ enabled: ['auth', 'auth.oidc', 'auth.local'] })
+      }
+      if (path.endsWith('/session')) {
+        sessionChecks++
+        return loggedIn
+          ? Response.json(
+              {
+                id: '1',
+                username: 'school-admin',
+                display_name: 'School Admin',
+                is_super_admin: false,
+                permissions: ['platform.policies.read'],
+                grants: [
+                  {
+                    permission: 'platform.policies.read',
+                    school: 'east',
+                    campus: '*',
+                    module: '*',
+                    group_id: '*',
+                  },
+                ],
+                consent_required: consentRequired,
+                closure_effective_at: null,
+              },
+              { headers: { 'Cache-Control': 'no-store' } },
+            )
+          : Response.json({ code: 'unauthorized' }, { status: 401 })
+      }
+      if (path.endsWith('/policies')) {
+        return failMode === 'consent'
+          ? Response.json({ code: 'consent_required' }, { status: 403 })
+          : Response.json({ code: 'forbidden' }, { status: 403 })
+      }
+      if (path.endsWith('/logout')) throw new TypeError('Failed to fetch')
+      return new Response(null, { status: 204 })
+    })
+    let mut!: ReturnType<typeof useScopedMutation<void>>
+    const Page = defineComponent({
+      setup() {
+        runtime = useRuntime()
+        session = useSession()
+        nav = useNavigation()
+        mut = useScopedMutation(async (http) => {
+          await http.api().GET('/api/v1/admin/policies')
+        })
+        return () => h('span', session.principal.value?.username ?? '-')
+      },
+    })
+    const host = document.createElement('div')
+    const app = createShell(
+      Page,
+      [{ path: '/', component: Page, meta: { title: 'common.home' } }],
+      { 'zh-CN': {} },
+      {},
+    )
+    try {
+      app.mount(host)
+      await vi.waitFor(() => expect(host.textContent).toBe('school-admin'))
+      await vi.waitFor(() => expect(nav.oidc.value).toBe(true))
+      expect(nav.localAuth.value).toBe(true)
+
+      // Scoped 403 purges L1 immediately, probes /session at most once, stays mounted, and keeps mutation error.
+      runtime.client.setQueryData(['policies'], 'east-only')
+      const beforeForbidden = sessionChecks
+      await expect(mut.mutateAsync()).rejects.toMatchObject({ status: 403, code: 'forbidden' })
+      expect(runtime.client.getQueryData(['policies'])).toBeUndefined()
+      await vi.waitFor(() => expect(sessionChecks).toBe(beforeForbidden + 1))
+      expect(session.principal.value?.username).toBe('school-admin')
+      expect(mut.error.value).toMatchObject({ status: 403, code: 'forbidden' })
+
+      // consent_required updates principal.consent_required in place without looping.
+      failMode = 'consent'
+      consentRequired = true
+      const beforeConsent = sessionChecks
+      await expect(mut.mutateAsync()).rejects.toMatchObject({
+        status: 403,
+        code: 'consent_required',
+      })
+      await vi.waitFor(() => expect(session.principal.value?.consent_required).toBe(true))
+      expect(sessionChecks).toBe(beforeConsent + 1)
+
+      // Offline logout preserves both localAuth and oidc sign-in options after cache purge.
+      onlineManager.setOnline(false)
+      loggedIn = false
+      await expect(session.logout.mutateAsync()).rejects.toThrow()
+      expect(nav.localAuth.value).toBe(true)
+      expect(nav.oidc.value).toBe(true)
+    } finally {
+      onlineManager.setOnline(true)
+      app.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
 })
 it('authorizes resolved parameter routes, including parent requirements', () => {
   const router = createStuHelperRouter([
@@ -516,6 +623,7 @@ it('requires the route permission and enabled capability for delegated admins', 
     username: 'demo',
     display_name: 'Demo',
     permissions: [],
+    grants: [],
     is_super_admin: false,
     closure_effective_at: null,
     consent_required: false,

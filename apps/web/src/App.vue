@@ -7,6 +7,7 @@ import {
   ContentGuardSlot,
   useSession,
   useNavigation,
+  oidcLoginUrl,
 } from '@stuhelper/vue-core'
 import logo from '../../../assets/logo/mark.svg'
 const { t } = useI18n()
@@ -61,7 +62,7 @@ watchEffect(() => {
               {{ t('auth.retryLogout') }}
             </button>
           </div>
-          <a v-if="oidc" href="/api/v1/auth/oidc/login">{{ t('capability.auth.oidc') }}</a>
+          <a v-if="oidc" :href="oidcLoginUrl()">{{ t('capability.auth.oidc') }}</a>
           <AccountForm
             v-if="localAuth"
             :busy="login.isPending.value"

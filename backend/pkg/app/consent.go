@@ -2,9 +2,13 @@ package app
 
 import (
 	"context"
+	"errors"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 )
+
+// ErrConsentRequired signals that the authenticated user must accept current terms.
+var ErrConsentRequired = errors.New("consent required")
 
 type Terms struct {
 	DocumentKey string `json:"document_key"`
@@ -21,29 +25,35 @@ func (a *API) terms(ctx context.Context, uid string) (Terms, error) {
 	return Terms{DocumentKey: "terms", Version: version, Accepted: ok}, err
 }
 
-func (a *API) CheckConsent(ctx context.Context, p Principal) error {
-	if p.ID == "" {
-		return forbidden()
-	}
-	terms, err := a.terms(ctx, p.ID)
+func (a *API) checkTerms(ctx context.Context, uid string) error {
+	terms, err := a.terms(ctx, uid)
 	if err != nil {
-		return serverError(503, "consent", err)
+		return err
 	}
 	if !terms.Accepted {
-		return NewError(403, "consent_required", "Consent required")
+		return ErrConsentRequired
 	}
 	return nil
 }
 
 func (a *API) consentProblem(ctx context.Context, p Principal) *Problem {
-	err := a.consent.CheckConsent(ctx, p)
+	var err error
+	if a.consent != nil {
+		err = a.consent.CheckConsent(ctx, p)
+	} else {
+		err = a.checkTerms(ctx, p.ID)
+	}
 	if err == nil {
 		return nil
 	}
-	if problem, ok := err.(*Problem); ok && problem.Status >= 500 {
+	var problem *Problem
+	if errors.As(err, &problem) {
 		return problem
 	}
-	return NewError(403, "consent_required", "Consent required")
+	if errors.Is(err, ErrConsentRequired) {
+		return NewError(403, "consent_required", "Consent required")
+	}
+	return serverError(503, "consent", err)
 }
 
 type acceptInput struct {

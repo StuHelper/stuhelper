@@ -22,14 +22,16 @@ type Position struct {
 }
 
 type AuditEntry struct {
-	ID     string    `json:"id"`
-	Actor  string    `json:"actor_id"`
-	Action string    `json:"action"`
-	Target string    `json:"target_id"`
-	Before any       `json:"before_value"`
-	After  any       `json:"after_value"`
-	Reason string    `json:"reason"`
-	At     time.Time `json:"created_at"`
+	ID         string    `json:"id"`
+	Actor      string    `json:"actor_id"`
+	Action     string    `json:"action"`
+	TargetType string    `json:"target_type"`
+	Target     string    `json:"target_id"`
+	Before     any       `json:"before_value"`
+	After      any       `json:"after_value"`
+	Reason     string    `json:"reason"`
+	Scope
+	At         time.Time `json:"created_at"`
 }
 
 type Page struct {
@@ -58,7 +60,16 @@ func (s Service) Audit(ctx context.Context, pos *Position, scope Scope) (Page, *
 			last := page.Items[i-1]
 			return page, &Position{last.At, last.ID}, nil
 		}
-		e := AuditEntry{ID: r.ID.String(), Actor: r.ActorID.String(), Action: r.Action, Target: r.TargetID, Reason: r.Reason, At: r.CreatedAt.Time}
+		e := AuditEntry{
+			ID:         r.ID.String(),
+			Actor:      r.ActorID.String(),
+			Action:     r.Action,
+			TargetType: r.TargetType,
+			Target:     r.TargetID,
+			Reason:     r.Reason,
+			Scope:      Scope{School: r.School, Campus: r.Campus, Module: r.Module, GroupID: r.GroupID},
+			At:         r.CreatedAt.Time,
+		}
 		if r.BeforeValue != nil {
 			if err = json.Unmarshal(r.BeforeValue, &e.Before); err != nil {
 				return Page{}, nil, err

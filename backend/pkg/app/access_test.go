@@ -26,16 +26,33 @@ func TestDelegation(t *testing.T) {
 	root, operator := client{t: t, api: api}, client{t: t, api: api}
 	super := root.login("admin")
 	user := operator.login("member")
-	if !super.IsSuperAdmin || len(super.Permissions) != 8 {
+	if !super.IsSuperAdmin || len(super.Permissions) != 8 || len(super.Grants) != 8 {
 		t.Fatal(super)
 	}
-	if n := decode[[]Grant](t, operator.do("GET", "admin/me/navigation", "", 200)); len(n) != 0 {
-		t.Fatal(n)
+	if len(user.Grants) != 0 {
+		t.Fatal(user.Grants)
 	}
 	roles := decode[[]sqlc.RolesRow](t, root.do("GET", "admin/roles", "", 200))
 	if len(roles) != 1 || !roles[0].IsSystem || len(roles[0].Permissions) != 8 {
 		t.Fatal(roles)
 	}
+	// Stale permissions on super_admin are pruned on re-sync.
+	if _, err := owner.Exec(t.Context(), `INSERT INTO platform.role_permissions(role_id,permission) VALUES ($1,'legacy.obsolete.read')`, roles[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := sqlc.New(owner).SeedPermissions(t.Context(), roles[0].Permissions); err != nil {
+		t.Fatal(err)
+	}
+	if refreshed := decode[[]sqlc.RolesRow](t, root.do("GET", "admin/roles", "", 200)); len(refreshed[0].Permissions) != 8 {
+		t.Fatal(refreshed)
+	}
+	// Deleting the last super_admin binding must fail with 409 conflict to prevent lockout.
+	superBindings := decode[[]sqlc.BindingsRow](t, root.do("GET", "admin/bindings", "", 200))
+	if len(superBindings) != 1 || superBindings[0].Username != "admin" || superBindings[0].RoleCode != "super_admin" {
+		t.Fatal(superBindings)
+	}
+	root.do("DELETE", "admin/bindings/"+superBindings[0].ID, "", 409)
+
 	root.do("DELETE", "admin/roles/"+roles[0].ID, "", 403)
 	root.do("PUT", "admin/roles/"+roles[0].ID, `{"code":"other","permissions":["profiles.pii.read"]}`, 403)
 	root.do("POST", "admin/roles", `{"code":"empty","permissions":[]}`, 422)
@@ -48,22 +65,31 @@ func TestDelegation(t *testing.T) {
 	reviewer := root.createRole("reviewer", "profiles.pii.read")
 	platform := root.createRole("observer", "platform.audit.read")
 	binding := root.grant(user.ID, manager, scope)
-	if n := decode[[]Grant](t, operator.do("GET", "admin/me/navigation", "", 200)); len(n) != 3 || n[0].Module != "reviews" {
-		t.Fatal(n)
+	user = decode[Principal](t, operator.do("GET", "auth/session", "", 200))
+	if len(user.Grants) != 3 || user.Grants[0].Module != "reviews" {
+		t.Fatal(user.Grants)
 	}
-	for _, path := range []string{"admin/bindings", "admin/audit-logs"} {
+	for _, path := range []string{"admin/bindings", "admin/audit-logs", "admin/assignable-roles"} {
 		operator.do("GET", path, "", 403)
 		for _, dim := range []string{"east", "north", "reviews", "editors"} {
 			operator.do("GET", path+strings.Replace(query, dim, "other", 1), "", 403)
 			operator.do("GET", path+strings.Replace(query, dim, "*", 1), "", 403)
 		}
 	}
+	// X-School-ID header must not override missing query parameters on scoped binding/audit lists.
+	operator.school = "east"
+	operator.do("GET", "admin/bindings?campus=north&module=reviews&group_id=editors", "", 403)
+	operator.school = ""
+
+	if assignable := decode[[]sqlc.RolesRow](t, operator.do("GET", "admin/assignable-roles"+query, "", 200)); len(assignable) != 0 {
+		t.Fatal("expected no assignable roles before reviewer grant", assignable)
+	}
 	bindings := decode[[]sqlc.BindingsRow](t, operator.do("GET", "admin/bindings"+query, "", 200))
-	if len(bindings) != 1 || bindings[0].ID != binding {
+	if len(bindings) != 1 || bindings[0].ID != binding || bindings[0].Username != "member" || bindings[0].RoleCode != "manager" {
 		t.Fatal(bindings)
 	}
 	page := decode[admin.Page](t, operator.do("GET", "admin/audit-logs"+query, "", 200))
-	if len(page.Items) != 1 || page.Items[0].Target != binding {
+	if len(page.Items) != 1 || page.Items[0].Target != binding || page.Items[0].TargetType != "binding" || page.Items[0].School != "east" || page.Items[0].Module != "reviews" {
 		t.Fatal(page)
 	}
 	delegate := func(role, scope string, status int) {
@@ -75,6 +101,10 @@ func TestDelegation(t *testing.T) {
 	delegate(platform, scope, 403)
 	delegate(roles[0].ID, scope, 403)
 	root.grant(user.ID, reviewer, scope)
+	assignable := decode[[]sqlc.RolesRow](t, operator.do("GET", "admin/assignable-roles"+query, "", 200))
+	if len(assignable) != 1 || assignable[0].ID != reviewer {
+		t.Fatal("expected only reviewer assignable", assignable)
+	}
 	operator.do("POST", "admin/users/member/pii", `{"reason":"check"}`, 403)
 	delegate(reviewer, strings.Replace(scope, "east", "other", 1), 403)
 	delegate(reviewer, strings.Replace(scope, "reviews", "*", 1), 403)
@@ -95,10 +125,10 @@ func TestDelegation(t *testing.T) {
 	if summary.Header().Get("Cache-Control") != "no-store" || decode[sqlc.IdentitySummaryRow](t, summary).ID != user.ID {
 		t.Fatal(summary.Body)
 	}
-	root.do("POST", pii, "{}", 200)
+	root.do("POST", pii, "", 200)
 	var ok bool
 	err := owner.QueryRow(t.Context(), `SELECT count(*)=2 AND bool_or(actor_id=$1 AND reason='ticket')
-        AND bool_or(actor_id=$2 AND reason='') AND bool_and(after_value='null'::jsonb)
+        AND bool_or(actor_id=$2 AND reason='') AND bool_and(before_value IS NULL AND after_value='null'::jsonb)
         FROM platform.audit_logs WHERE action='profiles.pii.read' AND target_id=$1::uuid::text`, user.ID, super.ID).Scan(&ok)
 	if err != nil || !ok {
 		t.Fatal("PII audit", err)
@@ -139,7 +169,7 @@ func TestSchoolPolicies(t *testing.T) {
 	operator.do("PUT", key, `{"value":"pending","expected_revision":0,"school":"east"}`, 422)
 	operator.do("PUT", key, `{"value":"pending","expected_revision":0,"school":"east","reason":"change"}`, 200)
 	operator.do("GET", "admin/audit-logs?school=west", "", 403)
-	log := operator.do("GET", "admin/audit-logs", "", 200)
+	log := operator.do("GET", "admin/audit-logs?school=east", "", 200)
 	if !strings.Contains(log.Body.String(), "policy.update") || strings.Contains(log.Body.String(), "role.create") {
 		t.Fatal(log.Body)
 	}

@@ -89,7 +89,7 @@ func (b *Builder) Build(c Config, p *pgxpool.Pool) (*API, error) {
 			a.provider = hook
 		}
 		if hook, ok := e.(ConsentHook); ok {
-			if a.consent != a {
+			if a.consent != nil {
 				return nil, fmt.Errorf("duplicate ConsentHook from %q", capName)
 			}
 			a.consent = hook

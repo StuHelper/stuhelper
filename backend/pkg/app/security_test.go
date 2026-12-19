@@ -22,7 +22,7 @@ func (*checks) Capability() string { return "checks" }
 
 func (c *checks) CheckConsent(context.Context, Principal) error {
 	if !c.consent {
-		return errors.New("missing consent")
+		return ErrConsentRequired
 	}
 	return nil
 }
@@ -35,7 +35,7 @@ func (c *checks) Verify(context.Context, Principal) error {
 }
 
 func (*checks) Check(_ context.Context, in GuardInput) *Problem {
-	if in.Request == nil || in.Request.URL.Path != "/api/check" || in.Class != Protected || in.Principal.ID != "" {
+	if in.Request == nil || in.Request.URL.Path != "/api/check" || in.Class != Protected || in.Principal.ID == "" {
 		return NewError(403, "forbidden", "bad input")
 	}
 	switch in.Request.Header.Get("X-Test") {
@@ -51,10 +51,17 @@ func (*checks) Check(_ context.Context, in GuardInput) *Problem {
 	return nil
 }
 
+func (*checks) Authenticate(r *http.Request) (Principal, string, error) {
+	if r.Header.Get("X-Auth") == "member" {
+		return Principal{ID: "u-1", Username: "member", DisplayName: "Member", Permissions: []string{}, Grants: []Grant{}}, "csrf", nil
+	}
+	return Principal{}, "", nil
+}
+
 func echo(context.Context, *struct{}) (*output[string], error) { return &output[string]{"ok"}, nil }
 
 func (*checks) Register(a *API) {
-	Register(a, op("POST", "/api/check", "check"), RoutePolicy{Auth: Public, Cache: CacheNoStore, Guard: Protected, Consent: Required, RequireVerification: true}, echo)
+	Register(a, op("POST", "/api/check", "check"), RoutePolicy{Auth: Member, Cache: CacheNoStore, Guard: Protected, Consent: Required, RequireVerification: true}, echo)
 }
 
 type extraGuard struct{ name string }
@@ -112,6 +119,9 @@ func TestExtensionHookSafetyAndStreaming(t *testing.T) {
 	}
 	r1 := httptest.NewRequest("POST", "/api/check", nil)
 	r1.Header.Set("Origin", localOrigin)
+	r1.Header.Set("X-Auth", "member")
+	r1.Header.Set("X-CSRF-Token", "csrf")
+	r1.AddCookie(&http.Cookie{Name: "stuhelper_csrf", Value: "csrf"})
 	r1.Header.Set("X-Test", "challenge")
 	w1 := httptest.NewRecorder()
 	chained.ServeHTTP(w1, r1)
@@ -120,6 +130,9 @@ func TestExtensionHookSafetyAndStreaming(t *testing.T) {
 	}
 	r2 := httptest.NewRequest("POST", "/api/check", nil)
 	r2.Header.Set("Origin", localOrigin)
+	r2.Header.Set("X-Auth", "member")
+	r2.Header.Set("X-CSRF-Token", "csrf")
+	r2.AddCookie(&http.Cookie{Name: "stuhelper_csrf", Value: "csrf"})
 	r2.Header.Set("X-Second-Guard", "block")
 	w2 := httptest.NewRecorder()
 	chained.ServeHTTP(w2, r2)
@@ -161,6 +174,9 @@ func TestRequestChecks(t *testing.T) {
 		t.Helper()
 		r := httptest.NewRequest("POST", "/api/check", nil)
 		r.Header.Set("Origin", localOrigin)
+		r.Header.Set("X-Auth", "member")
+		r.Header.Set("X-CSRF-Token", "csrf")
+		r.AddCookie(&http.Cookie{Name: "stuhelper_csrf", Value: "csrf"})
 		r.Header.Set("X-Test", mode)
 		w := httptest.NewRecorder()
 		api.ServeHTTP(w, r)
@@ -183,31 +199,60 @@ func TestRequestChecks(t *testing.T) {
 		}
 	}
 	checks.verified = true
-	call(a, "", 403)
+	if w := call(a, "", 403); !strings.Contains(w.Body.String(), "consent_required") {
+		t.Fatal(w.Body.String())
+	}
 	checks.verified, checks.consent = false, true
 	call(a, "", 403)
 	checks.verified = true
 	call(a, "", 200)
-	core := newAPI(cfg)
-	Register(core, op("POST", "/api/check", "consent"), RoutePolicy{Auth: Public, Cache: CacheNoStore, Guard: None, Consent: Required}, echo)
-	if err := core.VerifyRoutes(); err != nil {
+
+	// Unexpected errors from custom ConsentHook must surface as 503 internal, not 403 consent_required.
+	broken := &consentErrHook{err: errors.New("upstream db down")}
+	brokenAPI, err := New(memberAuth{}, broken).Build(cfg, nil)
+	if err != nil {
 		t.Fatal(err)
 	}
-	call(core, "", 403)
-	core.consent = checks
-	call(core, "", 200)
+	Register(brokenAPI, op("POST", "/api/check", "consentErr"), RoutePolicy{Auth: Member, Cache: CacheNoStore, Guard: None, Consent: Required}, echo)
+	if w := call(brokenAPI, "", 503); !strings.Contains(w.Body.String(), `"code":"internal"`) {
+		t.Fatal(w.Body.String())
+	}
 }
+
+type memberAuth struct{}
+
+func (memberAuth) Capability() string { return "member-auth" }
+func (memberAuth) Register(*API)      {}
+func (memberAuth) Authenticate(r *http.Request) (Principal, string, error) {
+	if r.Header.Get("X-Auth") == "member" {
+		return Principal{ID: "u-1", Username: "member", DisplayName: "Member", Permissions: []string{}, Grants: []Grant{}}, "csrf", nil
+	}
+	return Principal{}, "", nil
+}
+
+type consentErrHook struct{ err error }
+
+func (*consentErrHook) Capability() string                          { return "consent-err" }
+func (*consentErrHook) Register(*API)                               {}
+func (h *consentErrHook) CheckConsent(context.Context, Principal) error { return h.err }
 
 func TestAdminPolicy(t *testing.T) {
 	for _, policy := range []RoutePolicy{
 		adminPolicy("", ScopeGlobal), adminPolicy(" ", ScopeScoped),
 		adminPolicy("platform.roles.read", ScopeNone), adminPolicy("platform.roles.manage", 99),
+		{Auth: Public, Cache: CacheNoStore, Guard: None, Consent: Required},
+		{Auth: Public, Cache: CacheNoStore, Guard: None, Consent: Exempt, RequireVerification: true},
 	} {
 		a := newAPI(Config{})
 		Register(a, op("GET", "/admin", "admin"), policy, echo)
 		if a.VerifyRoutes() == nil {
-			t.Fatal("invalid admin route", policy)
+			t.Fatal("invalid route accepted", policy)
 		}
+	}
+	scopedMissing := newAPI(Config{})
+	Register(scopedMissing, op("GET", "/scoped", "scoped"), adminPolicy("platform.policies.read", ScopeScoped), echo)
+	if err := scopedMissing.VerifyRoutes(); err == nil || !strings.Contains(err.Error(), "ScopedInput") {
+		t.Fatalf("expected missing ScopedInput rejection, got %v", err)
 	}
 }
 

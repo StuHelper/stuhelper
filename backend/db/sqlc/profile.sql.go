@@ -52,7 +52,7 @@ func (q *Queries) IdentitySummary(ctx context.Context, username string) (Identit
 }
 
 const profile = `-- name: Profile :one
-SELECT username,display_name,avatar_url,bio,preferred_school,preferred_locale,privacy_settings,closure_effective_at
+SELECT username,display_name,avatar_url,bio,preferred_school,preferred_locale,privacy_settings,username_changed_at,closure_effective_at
 FROM identity.users WHERE id=$1::text::uuid
 `
 
@@ -64,6 +64,7 @@ type ProfileRow struct {
 	PreferredSchool    string             `json:"preferred_school"`
 	PreferredLocale    string             `json:"preferred_locale"`
 	PrivacySettings    []byte             `json:"privacy_settings"`
+	UsernameChangedAt  pgtype.Timestamptz `json:"username_changed_at"`
 	ClosureEffectiveAt pgtype.Timestamptz `json:"closure_effective_at"`
 }
 
@@ -78,6 +79,7 @@ func (q *Queries) Profile(ctx context.Context, uid string) (ProfileRow, error) {
 		&i.PreferredSchool,
 		&i.PreferredLocale,
 		&i.PrivacySettings,
+		&i.UsernameChangedAt,
 		&i.ClosureEffectiveAt,
 	)
 	return i, err
@@ -85,17 +87,19 @@ func (q *Queries) Profile(ctx context.Context, uid string) (ProfileRow, error) {
 
 const publicProfile = `-- name: PublicProfile :one
 SELECT username,display_name,
-    CASE WHEN privacy_settings->>'show_avatar'='true' THEN avatar_url ELSE '' END::text AS avatar_url,
-    CASE WHEN privacy_settings->>'show_bio'='true' THEN bio ELSE '' END::text AS bio
+    CASE WHEN coalesce(privacy_settings->>'show_avatar','true')='true' THEN avatar_url ELSE '' END::text AS avatar_url,
+    CASE WHEN coalesce(privacy_settings->>'show_bio','true')='true' THEN bio ELSE '' END::text AS bio,
+    CASE WHEN coalesce(privacy_settings->>'show_school','true')='true' THEN preferred_school ELSE '' END::text AS preferred_school
 FROM identity.users WHERE username=$1 AND status <> 'disabled'
     AND (closure_effective_at IS NULL OR closure_effective_at > now())
 `
 
 type PublicProfileRow struct {
-	Username    string `json:"username"`
-	DisplayName string `json:"display_name"`
-	AvatarUrl   string `json:"avatar_url"`
-	Bio         string `json:"bio"`
+	Username        string `json:"username"`
+	DisplayName     string `json:"display_name"`
+	AvatarUrl       string `json:"avatar_url"`
+	Bio             string `json:"bio"`
+	PreferredSchool string `json:"preferred_school"`
 }
 
 func (q *Queries) PublicProfile(ctx context.Context, username string) (PublicProfileRow, error) {
@@ -106,6 +110,7 @@ func (q *Queries) PublicProfile(ctx context.Context, username string) (PublicPro
 		&i.DisplayName,
 		&i.AvatarUrl,
 		&i.Bio,
+		&i.PreferredSchool,
 	)
 	return i, err
 }
@@ -130,13 +135,14 @@ func (q *Queries) RequestClosure(ctx context.Context, arg RequestClosureParams) 
 
 const updateProfile = `-- name: UpdateProfile :exec
 UPDATE identity.users SET
+    username_changed_at=CASE WHEN $1::text IS NOT NULL AND $1::text <> username THEN now() ELSE username_changed_at END,
     username=coalesce($1,username),
     display_name=coalesce($2,display_name),
     avatar_url=coalesce($3,avatar_url),
     bio=coalesce($4,bio),
     preferred_school=coalesce($5,preferred_school),
     preferred_locale=coalesce($6,preferred_locale),
-    privacy_settings=coalesce($7,privacy_settings),
+    privacy_settings=CASE WHEN $7::jsonb IS NULL THEN privacy_settings ELSE privacy_settings || $7::jsonb END,
     updated_at=now()
 WHERE id=$8::text::uuid
 `

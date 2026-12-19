@@ -35,6 +35,7 @@ type IdentityUser struct {
 	PreferredSchool    string             `json:"preferred_school"`
 	PreferredLocale    string             `json:"preferred_locale"`
 	PrivacySettings    []byte             `json:"privacy_settings"`
+	UsernameChangedAt  pgtype.Timestamptz `json:"username_changed_at"`
 	ClosureRequestedAt pgtype.Timestamptz `json:"closure_requested_at"`
 	ClosureEffectiveAt pgtype.Timestamptz `json:"closure_effective_at"`
 	PasswordHash       pgtype.Text        `json:"password_hash"`
