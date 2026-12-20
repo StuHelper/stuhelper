@@ -1,0 +1,16 @@
+{
+  "favorites.title": "내 즐겨찾기",
+  "favorites.add": "즐겨찾기에 추가",
+  "favorites.saved": "저장됨, 즐겨찾기 관리",
+  "favorites.move": "폴더로 이동",
+  "favorites.remove": "즐겨찾기에서 삭제",
+  "favorites.default": "기본 폴더",
+  "favorites.create": "새 폴더",
+  "favorites.rename": "이름 변경",
+  "favorites.delete": "폴더 삭제",
+  "favorites.name": "폴더 이름(최대 20자)",
+  "favorites.migrate": "삭제하면 항목이 기본 폴더로 이동합니다.",
+  "favorites.newest": "최근 저장순",
+  "favorites.unavailable": "사용할 수 없는 항목",
+  "capability.favorites": "내 즐겨찾기"
+}

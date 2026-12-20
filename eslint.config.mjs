@@ -1,6 +1,6 @@
 import ts from 'typescript-eslint'
 import vue from 'eslint-plugin-vue'
-const prefix = '/^(review_|resource_|reviews[.]|resources[.]|community[.])/'
+const prefix = '/^(review_|resource_|community_|group_|reviews[.]|resources[.]|community[.]|groups[.])/'
 const domain = {
   selector: `Literal[value=${prefix}], TemplateElement[value.cooked=${prefix}]`,
   message: 'Use moderation metadata and module-specific translations.',

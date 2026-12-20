@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FavoriteButton from '../favorites/FavoriteButton.vue'
 import { PenLine } from 'lucide-vue-next'
 import { useCapabilities } from '@stuhelper/vue-core'
 import StatisticsPanel from './StatisticsPanel.vue'
@@ -154,7 +155,8 @@ watch(
               .join(' · ')
           }}
         </p>
-        <template v-if="actions.length || canReadReviews" #actions>
+        <template #actions>
+          <FavoriteButton :kind="kind" :id="subject.id" />
           <RouterLink
             v-for="action in actions"
             :key="action.path"

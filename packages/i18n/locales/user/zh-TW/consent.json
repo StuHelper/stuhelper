@@ -1,0 +1,11 @@
+{
+  "consent.agree": "我已閱讀並同意{name}",
+  "consent.allAccepted": "你已同意以上檔案的當前版本。",
+  "consent.decline": "暫不同意？你可以退出登入。",
+  "consent.declineTitle": "不同意怎麼辦",
+  "consent.documents.terms": "《使用者服務協議》",
+  "consent.sending": "正在提交…",
+  "consent.submit": "同意並繼續",
+  "consent.title": "使用條款",
+  "consent.version": "版本 {version}"
+}

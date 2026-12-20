@@ -157,5 +157,8 @@
   "page.moderation.fields.resources.source": "Source",
   "page.moderation.fields.resources.author": "Original author",
   "page.moderation.fields.resources.license": "License",
-  "page.moderation.fields.resources.tags": "Tags"
+  "page.moderation.fields.resources.tags": "Tags",
+  "page.moderation.fields.community.tags": "Tags",
+  "page.moderation.fields.community.location": "Location",
+  "page.moderation.fields.community.time_hint": "Time"
 }

@@ -1,3 +1,4 @@
+import { reviewPermissions } from '../academic/reviewPermissions'
 import { computed, reactive, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useFilter } from '../../shared/scope'
@@ -12,7 +13,7 @@ export function useModerationRows(mode: 'queue' | 'content') {
   const route = useRoute()
   const router = useRouter()
   const queue = mode === 'queue'
-  const selection = useFilter(queue ? undefined : 'reviews')
+  const selection = useFilter(queue ? undefined : reviewPermissions.module)
   const scope = computed(() => ({
     school: selection.value.school === '*' ? '' : selection.value.school,
     campus: selection.value.campus === '*' ? undefined : selection.value.campus,

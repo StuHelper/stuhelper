@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { reviewPermissions } from '../academic/reviewPermissions'
+import AuthorReveal from '../../shared/ui/AuthorReveal.vue'
+import { reviewPermissions, reviewRoutes } from '../academic/reviewPermissions'
 import { computed, onBeforeUnmount, ref, shallowRef, watch, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Alert, Button, Form, FormItem, Modal, Select, Space } from 'ant-design-vue'
@@ -11,7 +12,7 @@ import { stopExpandedSelectEscape } from '../../shared/ui/popupEscape'
 import DecisionSummary from './DecisionSummary.vue'
 import DecisionHistory from './DecisionHistory.vue'
 import { violationCategories } from './violationCategories'
-import { decide, revealAuthor, useDecisionDetail, type Decision, type Schema } from './api'
+import { decide, useDecisionDetail, type Decision, type Schema } from './api'
 
 const props = defineProps<{
   kinds: Schema['KindSpec'][]
@@ -48,43 +49,40 @@ const categoryOptions = computed(() =>
 const showDiff = ref(true)
 const previewZoomOpen = ref(false)
 const revealOpen = ref(false)
-const revealReason = ref('')
-const author = shallowRef<Schema['RevealReviewAuthorRow']>()
+const revealBusy = ref(false)
+const revealDirty = ref(false)
 const decisionForm = useTemplateRef('decisionForm')
 const required = computed(() => !principal.value?.is_super_admin)
-const canReveal = computed(() => {
-  const r = entry.value
-  if (!r || r.signed) return false
-  const scope = { school: r.school, campus: r.campus || '*', module: 'reviews', group_id: '*' }
-  return (
+const revealPath = computed(() => {
+  const item = props.queue ? task.value : entry.value
+  if (!item || item.id !== props.id) return undefined
+  const path =
+    'preview' in item
+      ? item.preview.author_reveal_path
+      : !item.signed
+        ? reviewRoutes.reveal(item.id)
+        : undefined
+  const permission =
+    'preview' in item ? item.preview.author_reveal_permission : reviewPermissions.revealAuthor
+  if (!path || !permission) return undefined
+  const scope = {
+    school: item.school,
+    campus: item.campus || '*',
+    module: 'module' in item ? item.module : reviewPermissions.module,
+    group_id: '*',
+  }
+  if (
     principal.value?.is_super_admin ||
-    principal.value?.grants.some((g) => g.permission === reviewPermissions.revealAuthor && covers(g, scope))
+    principal.value?.grants.some((g) => g.permission === permission && covers(g, scope))
   )
-})
-// The result belongs only to the open dialog, never to the normal query or mutation cache.
-const reveal = useScopedMutation<void>(async (http) => {
-  const id = entry.value!.id
-  const result = await revealAuthor(http, id, revealReason.value)
-  if (revealOpen.value && canReveal.value && entry.value?.id === id) author.value = result
+    return path
+  return undefined
 })
 function closeReveal() {
   revealOpen.value = false
-  author.value = undefined
-  revealReason.value = ''
-  reveal.reset()
+  revealBusy.value = revealDirty.value = false
 }
-watch(
-  canReveal,
-  (allowed) => {
-    if (!allowed) closeReveal()
-  },
-  { flush: 'sync' },
-)
-function submitReveal() {
-  if (!canReveal.value || reveal.isPending.value || (required.value && !revealReason.value.trim()))
-    return
-  reveal.mutate()
-}
+watch([revealPath, () => props.id], closeReveal, { flush: 'sync' })
 
 const spec = computed(() => props.kinds.find((k) => k.kind === task.value?.content_kind))
 const actions = computed<Decision['action'][]>(() => {
@@ -118,7 +116,7 @@ const dirty = computed(
     !!action.value ||
     !!reason.value ||
     category.value !== initialCategory.value ||
-    !!revealReason.value,
+    revealDirty.value,
 )
 const deciding = useScopedMutation<Decision>(async (http, body, key) => {
   const receipt = await decide(http, props.id, props.queue, body, key)
@@ -150,7 +148,7 @@ const deciding = useScopedMutation<Decision>(async (http, body, key) => {
 
   if (current.entry) await client.invalidateQueries({ queryKey: ['admin-decision-history'] })
 })
-const saving = computed(() => deciding.isPending.value || reveal.isPending.value)
+const saving = computed(() => deciding.isPending.value || revealBusy.value)
 const busy = computed(() => saving.value || props.blocked)
 watch([saving, dirty], () => emit('pending', saving.value, dirty.value), { immediate: true })
 onBeforeUnmount(() => {
@@ -209,7 +207,7 @@ function togglePreviewZoom() {
 }
 function dismissModal() {
   if (previewZoomOpen.value) previewZoomOpen.value = false
-  if (revealOpen.value && !reveal.isPending.value) closeReveal()
+  if (revealOpen.value && !revealBusy.value) closeReveal()
 }
 defineExpose({
   quickApprove,
@@ -230,7 +228,7 @@ defineExpose({
     >
       <template v-if="entry || task">
         <DecisionSummary :spec="spec" v-model:show-diff="showDiff" :entry="entry" :task="task" />
-        <Button v-if="canReveal" :disabled="busy" @click="revealOpen = true">{{
+        <Button v-if="revealPath" :disabled="busy" @click="revealOpen = true">{{
           t('page.moderation.reveal')
         }}</Button>
         <div ref="decisionForm">
@@ -295,29 +293,17 @@ defineExpose({
         <DecisionHistory v-if="entry" :id="entry.id" />
       </template>
     </LoadState>
-    <Modal
-      v-if="canReveal && revealOpen"
-      open
-      :title="t('page.moderation.reveal')"
-      :footer="null"
-      :closable="!reveal.isPending.value"
-      :keyboard="!reveal.isPending.value"
-      :mask-closable="false"
-      @cancel="closeReveal"
-    >
-      <div v-if="author" class="grid gap-1 text-base">
-        <bdi>{{ author.display_name }}</bdi>
-        <bdi class="font-mono">@{{ author.username }}</bdi>
-      </div>
-      <form v-else class="grid gap-4" @submit.prevent="submitReveal">
-        <Alert type="warning" show-icon :message="t('page.moderation.revealAudit')" />
-        <ReasonInput v-model="revealReason" />
-        <Alert v-if="reveal.error.value" type="error" :message="t(errorKey(reveal.error.value))" />
-        <Button type="primary" html-type="submit" :loading="reveal.isPending.value">{{
-          t('page.moderation.confirmReveal')
-        }}</Button>
-      </form>
-    </Modal>
+    <AuthorReveal
+      v-if="revealPath && revealOpen"
+      :path="revealPath"
+      @close="closeReveal"
+      @pending="
+        (busy, dirty) => {
+          revealBusy = busy
+          revealDirty = dirty
+        }
+      "
+    />
     <Modal v-model:open="previewZoomOpen" :footer="null" :width="760" :title="previewTitle">
       <div
         v-if="entry || task"

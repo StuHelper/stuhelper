@@ -1,4 +1,13 @@
-import { FileText, ThumbsUp, FileCheck2, LockKeyhole, UserRound, UserRoundCog } from 'lucide-vue-next'
+import {
+  Bookmark,
+  MessagesSquare,
+  FileText,
+  ThumbsUp,
+  FileCheck2,
+  LockKeyhole,
+  UserRound,
+  UserRoundCog,
+} from 'lucide-vue-next'
 import type { Component } from 'vue'
 
 /**
@@ -7,8 +16,17 @@ import type { Component } from 'vue'
  * same entries grouped like a settings menu. A page missing here is unreachable on phones.
  */
 export interface MeLink {
-  to: '/me' | '/me/profile' | '/me/privacy' | '/me/account' | '/me/reviews' | '/me/votes' | '/me/resources'
-  capability?: 'reviews' | 'resources'
+  to:
+    | '/me'
+    | '/me/profile'
+    | '/me/privacy'
+    | '/me/account'
+    | '/me/reviews'
+    | '/me/votes'
+    | '/me/resources'
+    | '/me/posts'
+    | '/me/favorites'
+  capability?: 'reviews' | 'resources' | 'favorites' | 'community'
   label: string
   icon: Component
   tile: string
@@ -27,6 +45,22 @@ export const meLinks: MeLink[] = [
     tile: 'var(--c-blue)',
     group: 'content',
     capability: 'reviews',
+  },
+  {
+    to: '/me/posts',
+    label: 'community.mine',
+    icon: MessagesSquare,
+    tile: 'var(--c-green)',
+    group: 'content',
+    capability: 'community',
+  },
+  {
+    to: '/me/favorites',
+    label: 'favorites.title',
+    icon: Bookmark,
+    tile: 'var(--c-orange)',
+    group: 'content',
+    capability: 'favorites',
   },
   {
     to: '/me/resources',

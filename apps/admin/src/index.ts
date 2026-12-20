@@ -11,6 +11,11 @@ export function createAdminApp(options: AppOptions = {}) {
     App,
     [
       {
+        path: '/community',
+        component: () => import('./features/community/Manage.vue'),
+        meta: { title: 'community.title', permission: 'community.moderate', menu: true, capability: 'community' },
+      },
+      {
         path: '/resources',
         component: () => import('./features/resources/Manage.vue'),
         meta: {

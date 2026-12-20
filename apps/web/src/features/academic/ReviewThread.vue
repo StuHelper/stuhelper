@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch 
 import { useI18n } from 'vue-i18n'
 import { useFormat } from '@stuhelper/vue-core'
 import { useToast } from '../../shared/ui/toast'
-import { useReview, type Review } from './api'
+import { useReviewReplies, useReview, type Review } from './api'
 import { useAuthorName } from './presentation'
 import ReviewCard from './ReviewCard.vue'
 import ReviewEditor from './ReviewEditor.vue'
@@ -29,12 +29,25 @@ let lastScrolledFocusId = ''
 const thread = useReview(() =>
   (inView.value && props.count) || expanded.value ? props.root.short_code : undefined,
 )
-const rows = computed(() => thread.data.value?.replies ?? [])
+const replies = useReviewReplies(
+  () => props.root.short_code,
+  () => thread.data.value,
+  () => focusTargetId.value,
+)
+const rows = computed(() => {
+  const merged = new Map<string, Review>()
+  for (const row of thread.data.value?.replies ?? []) merged.set(row.id, row)
+  for (const page of replies.data.value?.pages ?? []) {
+    for (const row of page.items) merged.set(row.id, row)
+    for (const row of page.focused_chain ?? []) merged.set(row.id, row)
+  }
+  return [...merged.values()]
+})
 const visible = computed(() => (expanded.value ? rows.value : rows.value.slice(0, shownCount)))
 const remaining = computed(() => Math.max(0, (props.count ?? 0) - visible.value.length))
-const loading = thread.isFetching
-const failed = thread.isError
-const more = computed(() => remaining.value > 0 && !expanded.value)
+const loading = computed(() => thread.isFetching.value || replies.isFetching.value)
+const failed = computed(() => thread.isError.value || replies.isError.value)
+const more = computed(() => replies.hasNextPage.value || (!expanded.value && remaining.value > 0))
 
 async function scrollToFocusedReply(id: string) {
   if (!id || lastScrolledFocusId === id) return
@@ -60,8 +73,10 @@ watch(
 )
 
 function expand() {
+  if (thread.isError.value) return void thread.refetch()
+  if (replies.isError.value && !replies.isFetchNextPageError.value) return void replies.refetch()
+  if (expanded.value) void replies.fetchNextPage()
   expanded.value = true
-  if (failed.value) void thread.refetch()
 }
 
 onMounted(() => {

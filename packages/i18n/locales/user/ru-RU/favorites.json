@@ -1,0 +1,16 @@
+{
+  "favorites.title": "Избранное",
+  "favorites.add": "Добавить в избранное",
+  "favorites.saved": "Сохранено, управлять избранным",
+  "favorites.move": "Переместить в папку",
+  "favorites.remove": "Удалить из избранного",
+  "favorites.default": "Папка по умолчанию",
+  "favorites.create": "Новая папка",
+  "favorites.rename": "Переименовать",
+  "favorites.delete": "Удалить папку",
+  "favorites.name": "Название папки (до 20 символов)",
+  "favorites.migrate": "При удалении содержимое переместится в папку по умолчанию.",
+  "favorites.newest": "Недавно добавленные",
+  "favorites.unavailable": "Материал недоступен",
+  "capability.favorites": "Избранное"
+}

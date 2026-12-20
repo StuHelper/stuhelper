@@ -891,6 +891,17 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/posts/{short_code}/moderated-comments": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["myModeratedComments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/resources": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get: operations["myResources"];
@@ -1158,6 +1169,17 @@ export interface paths {
     "/api/v1/schools/{school}": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get: operations["getSchool"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schools/{school}/community/meta": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["communityMeta"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1436,10 +1458,11 @@ export interface components {
         CommunityComment: { anonymous: boolean; anonymous_label?: string; author: components["schemas"]["CommunityAuthor"] | null; body: string; campus: string; created_at: string; id: string; is_post_author: boolean; mine: boolean; parent_id?: string; post_id: string; published_at?: string; revision: number; school: string; short_code: string; state: "published" | "pending" | "hidden" | "removed" | "withdrawn"; updated_at: string; };
         CommunityIdentity: { display_name: string; user_id: string; username: string; };
         CommunityImage: { media_asset_id: string; mime_type: string; size_bytes: number; };
+        CommunityMeta: { allow_anonymous: boolean; moderation_mode: "published" | "pending"; posts_enabled: boolean; };
         CommunityModeration: { action: "hide" | "remove" | "restore" | "pin" | "unpin" | "lock" | "unlock"; expected_revision: number; reason?: string; };
         CommunityPageCommunityComment: { items: components["schemas"]["CommunityComment"][]; next_cursor?: string; };
         CommunityPageCommunityPost: { items: components["schemas"]["CommunityPost"][]; next_cursor?: string; };
-        CommunityPost: { anonymous: boolean; anonymous_label?: string; author: components["schemas"]["CommunityAuthor"] | null; body: string; campus: string; channel: string; comment_count: number; created_at: string; id: string; images: components["schemas"]["CommunityImage"][]; like_count: number; liked: boolean; linked_id?: string; linked_kind?: string; locked: boolean; mine: boolean; mutual_aid?: components["schemas"]["MutualAid"]; pinned: boolean; published_at?: string; revision: number; school: string; short_code: string; state: "published" | "pending" | "hidden" | "removed" | "withdrawn"; tags: string[]; title: string; updated_at: string; zone: "square" | "mutual_aid"; } | components["schemas"]["UnavailablePost"];
+        CommunityPost: { anonymous: boolean; anonymous_label?: string; author: components["schemas"]["CommunityAuthor"] | null; body: string; campus: string; channel: string; comment_count: number; created_at: string; id: string; images: components["schemas"]["CommunityImage"][]; like_count: number; liked: boolean; linked_id?: string; linked_kind?: string; linked_short_code?: string; locked: boolean; mine: boolean; mutual_aid?: components["schemas"]["MutualAid"]; pinned: boolean; published_at?: string; revision: number; school: string; short_code: string; state: "published" | "pending" | "hidden" | "removed" | "withdrawn"; tags: string[]; title: string; updated_at: string; zone: "square" | "mutual_aid"; } | components["schemas"]["UnavailablePost"];
         CommunityReceipt: { id: string; revision: number; short_code: string; state: string; task_id?: string; };
         CommunityRequest: { category?: string; kind: "report" | "appeal"; reason: string; };
         Composer: { draft_ids: string[]; eligible: boolean; entry_ids: string[]; target_id: string; teachers: components["schemas"]["ReviewTeacher"][]; terms: components["schemas"]["Term"][]; };
@@ -1552,7 +1575,7 @@ export interface components {
         PrivacyPatch: { show_avatar?: boolean; show_bio?: boolean; show_school?: boolean; };
         Problem: { code: string; detail: string; status: number; title: string; type: string; };
         Profile: { avatar_url: string; bio: string; closure_effective_at: string | null; display_name: string; preferred_locale: string; preferred_school: string; privacy_settings: components["schemas"]["Privacy"]; username: string; username_changed_at: string | null; };
-        ProfileInputBody: { avatar_url?: string; bio?: string; display_name?: string; preferred_locale?: "zh-CN" | "en-US" | "fr-FR" | "ru-RU" | "ja-JP" | "ko-KR" | "es-ES" | "ar-EG"; preferred_school?: string; privacy_settings?: components["schemas"]["PrivacyPatch"]; username?: string; };
+        ProfileInputBody: { avatar_url?: string; bio?: string; display_name?: string; preferred_locale?: "zh-CN" | "zh-TW" | "en-US" | "fr-FR" | "ru-RU" | "ja-JP" | "ko-KR" | "es-ES" | "ar-EG"; preferred_school?: string; privacy_settings?: components["schemas"]["PrivacyPatch"]; username?: string; };
         PublicAuthor: { avatar_url: string; display_name: string; username: string; };
         PublicProfileRow: { avatar_url: string; bio: string; display_name: string; preferred_school: string; username: string; };
         Ratings: { difficulty: number; grading: number; quality: number; recommendation: number; workload: number; };
@@ -3596,6 +3619,25 @@ export interface operations {
             };
         };
     };
+    myModeratedComments: {
+        parameters: {
+            query?: { limit?: number; cursor?: string; };
+            header?: never;
+            path: { short_code: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["CommunityPageCommunityComment"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
     myResources: {
         parameters: {
             query?: { cursor?: string; limit?: number; short_code?: string; };
@@ -4232,6 +4274,25 @@ export interface operations {
             200: {
                 headers: { [name: string]: unknown; };
                 content: { "application/json": components["schemas"]["Structure"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    communityMeta: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["CommunityMeta"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };

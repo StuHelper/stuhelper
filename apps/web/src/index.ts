@@ -1,6 +1,13 @@
 import { createShell, type AppOptions } from '@stuhelper/vue-core'
 import messages from '@stuhelper/i18n/user'
-import { BookOpen, Compass, GraduationCap, Search, UserRound } from 'lucide-vue-next'
+import {
+  MessagesSquare,
+  BookOpen,
+  Compass,
+  GraduationCap,
+  Search,
+  UserRound,
+} from 'lucide-vue-next'
 import App from './App.vue'
 import PortalView from './features/portal/PortalView.vue'
 import ProductView from './features/portal/ProductView.vue'
@@ -14,6 +21,8 @@ import './styles/browse.css'
 const directory = () => import('./features/academic/DirectoryView.vue')
 const subject = () => import('./features/academic/SubjectView.vue')
 const personal = {
+  '/me/favorites': () => import('./features/favorites/FavoritesView.vue'),
+  '/me/posts': () => import('./features/community/MyPostsView.vue'),
   '/me/resources': () => import('./features/resources/Mine.vue'),
   '/me/reviews': () => import('./features/academic/MyReviewsView.vue'),
   '/me/votes': () => import('./features/search/MyVotesView.vue'),
@@ -110,8 +119,11 @@ export function createWebApp(options: AppOptions = {}) {
         component: () => import('./features/resources/Browse.vue'),
         meta: {
           title: 'resources.title',
-          section: 'courses',
+          section: 'resources',
           menu: true,
+          tab: 'resources.title',
+          shortcut: 'resources.title',
+          desktopOnly: true,
           member: true,
           capability: 'resources',
           icon: BookOpen,
@@ -120,14 +132,19 @@ export function createWebApp(options: AppOptions = {}) {
       {
         path: '/resources/new',
         component: () => import('./features/resources/Editor.vue'),
-        meta: { title: 'resources.new', section: 'courses', member: true, capability: 'resources' },
+        meta: {
+          title: 'resources.new',
+          section: 'resources',
+          member: true,
+          capability: 'resources',
+        },
       },
       {
         path: '/resources/:code/edit',
         component: () => import('./features/resources/Editor.vue'),
         meta: {
           title: 'resources.edit',
-          section: 'courses',
+          section: 'resources',
           member: true,
           capability: 'resources',
         },
@@ -137,9 +154,34 @@ export function createWebApp(options: AppOptions = {}) {
         component: () => import('./features/resources/Detail.vue'),
         meta: {
           title: 'resources.title',
-          section: 'courses',
+          section: 'resources',
           member: true,
           capability: 'resources',
+        },
+      },
+      {
+        path: '/community',
+        component: () => import('./features/community/CommunityView.vue'),
+        meta: {
+          title: 'community.title',
+          tab: 'community.title',
+          shortcut: 'community.title',
+          section: 'community',
+          member: true,
+          menu: true,
+          desktopOnly: true,
+          capability: 'community',
+          icon: MessagesSquare,
+        },
+      },
+      {
+        path: '/community/posts/:code([1-9]\\d{9})',
+        component: () => import('./features/community/CommunityPostView.vue'),
+        meta: {
+          title: 'community.title',
+          section: 'community',
+          member: true,
+          capability: 'community',
         },
       },
       {
@@ -177,7 +219,8 @@ export function createWebApp(options: AppOptions = {}) {
           member: true,
           menu: true,
           mobileOnly: true,
-          icon: UserRound,
+          icon: link.to === '/me' ? UserRound : link.icon,
+          ...(['/me/posts', '/me/favorites'].includes(link.to) ? { shortcut: link.label } : {}),
           ...(link.to === '/me' ? { tab: 'nav.me', shortcut: 'me.title' } : {}),
         },
       })),

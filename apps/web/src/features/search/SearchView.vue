@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Building2, BookOpen, FileText, GraduationCap, Search, X } from 'lucide-vue-next'
+import { Building2, BookOpen, FileText, MessagesSquare, GraduationCap, Search, X } from 'lucide-vue-next'
 import { computed, ref, watch, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { errorCode } from '@stuhelper/vue-core'
@@ -15,12 +15,13 @@ import CourseCardLine from '../academic/CourseCardLine.vue'
 
 const { t } = useI18n()
 const page = usePageFilters(['q', 'kind', 'school', 'campus'] as const)
-const kinds: readonly SearchKind[] = ['school', 'course', 'teacher', 'resource']
+const kinds: readonly SearchKind[] = ['school', 'course', 'teacher', 'resource', 'post']
 const icons: Record<SearchKind, Component> = {
   school: Building2,
   course: BookOpen,
   teacher: GraduationCap,
   resource: FileText,
+  post: MessagesSquare,
 }
 const { data: schools, error: schoolError, refetch } = useSchools()
 const q = computed(() => searchText(page.values.value.q))
@@ -155,7 +156,11 @@ function clear() {
                 <span class="group-title">{{ item.name }}</span>
                 <span class="subtle">
                   {{
-                    [t('search.kinds.' + item.kind), item.title, item.department]
+                    [
+                      t('search.kinds.' + item.kind),
+                      item.kind === 'post' && item.title ? t('community.' + item.title) : item.title,
+                      item.department,
+                    ]
                       .filter(Boolean)
                       .join(' · ')
                   }}

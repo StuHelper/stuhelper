@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FavoriteButton from '../favorites/FavoriteButton.vue'
 import ViolationSelect from '../moderation/ViolationSelect.vue'
 import { Flag, MessageCircle, TriangleAlert } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, ref } from 'vue'
@@ -270,6 +271,7 @@ const composing = ref(false)
         compact
       />
       <div class="row review-actions">
+        <FavoriteButton v-if="published" kind="review" :id="review.id" />
         <button
           v-if="(replyEnabled || (compact && isRoot)) && published"
           class="btn btn-sm btn-ghost reply-action"

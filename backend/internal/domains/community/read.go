@@ -80,6 +80,11 @@ type CommunityImage struct {
 	MIME string `json:"mime_type"`
 	Size int64  `json:"size_bytes"`
 }
+type CommunityMeta struct {
+	Enabled   bool   `json:"posts_enabled"`
+	Anonymous bool   `json:"allow_anonymous"`
+	Mode      string `json:"moderation_mode" enum:"published,pending"`
+}
 type CommunityPost struct {
 	CommunityEntry
 	Code        string           `json:"short_code"`
@@ -91,6 +96,7 @@ type CommunityPost struct {
 	Tags        []string         `json:"tags" nullable:"false"`
 	LinkedKind  string           `json:"linked_kind,omitempty"`
 	LinkedID    string           `json:"linked_id,omitempty"`
+	LinkedCode  string           `json:"linked_short_code,omitempty"`
 	Aid         *MutualAid       `json:"mutual_aid,omitempty"`
 	Images      []CommunityImage `json:"images" nullable:"false"`
 	Likes       int              `json:"like_count"`
@@ -200,6 +206,10 @@ const selectPost = `SELECT CASE WHEN NOT $5::boolean AND NOT ` + available + ` T
  jsonb_build_object('id',p.id,'short_code',p.short_code,'unavailable_reason','linked_target_unavailable','pinned',p.pinned)
  ELSE to_jsonb(p)-'author_id'-'search_tsv'||jsonb_build_object(` + author + `,
  'mutual_aid',CASE WHEN p.state='published' THEN p.mutual_aid ELSE p.mutual_aid-'contact_hint' END,
+ 'linked_short_code',CASE p.linked_kind
+   WHEN 'course' THEN (SELECT short_code FROM core.courses WHERE id=p.linked_id)
+   WHEN 'teacher' THEN (SELECT short_code FROM core.teachers WHERE id=p.linked_id)
+   WHEN 'resource' THEN (SELECT short_code FROM core.resources WHERE id=p.linked_id) END,
  'liked',EXISTS(SELECT FROM core.community_post_likes l WHERE l.post_id=p.id AND l.user_id=$1),
  'images',ARRAY(SELECT jsonb_build_object('media_asset_id',m.id,'mime_type',m.mime_type,'size_bytes',m.size_bytes)
  FROM core.community_post_images i JOIN core.media_assets m ON m.id=i.media_asset_id WHERE i.post_id=p.id AND m.state='active' ORDER BY i.sort_order)) END
@@ -226,9 +236,9 @@ func detail(ctx context.Context, a *app.API, code, id string) (*out[CommunityPos
 	}
 	return reply(p, err)
 }
-func comments(ctx context.Context, a *app.API, i adminList, code string) (*out[CommunityPage[CommunityComment]], error) {
-	return page(ctx, a, i.Paging, "comments", []any{code, i.School, i.Campus, i.State, i.Q, i.Post, i.Zone, i.Channel, i.LinkedKind, i.LinkedID}, selectComment+`
- ($4='' OR (p.short_code=$4 AND x.state='published' AND `+visible+`))
+func comments(ctx context.Context, a *app.API, i adminList, code string, moderated bool) (*out[CommunityPage[CommunityComment]], error) {
+	return page(ctx, a, i.Paging, "comments", []any{code, i.School, i.Campus, i.State, i.Q, i.Post, i.Zone, i.Channel, i.LinkedKind, i.LinkedID, moderated}, selectComment+`
+ ($4='' OR (p.short_code=$4 AND (CASE WHEN $14 THEN x.author_id=$1 AND x.state IN ('hidden','removed') ELSE x.state='published' END) AND `+visible+`))
  AND ($5='' OR s.slug=$5) AND ($6='' OR c.slug=$6) AND ($7='' OR x.state=$7)
  AND ($8='' OR strpos(lower(x.body),lower($8))>0) AND ($9='' OR x.post_id=nullif($9,'')::uuid)
  AND ($10='' OR p.zone=$10) AND ($11='' OR p.channel=$11) AND ($12='' OR p.linked_kind=$12)
@@ -251,10 +261,35 @@ func (e *Extension) Register(a *app.API) {
 		PostPath
 		Paging
 	}) (*out[CommunityPage[CommunityComment]], error) {
-		return comments(ctx, a, adminList{Filters: Filters{Paging: i.Paging}}, i.Code)
+		return comments(ctx, a, adminList{Filters: Filters{Paging: i.Paging}}, i.Code, false)
 	})
 	private := read
 	private.Cache = app.CacheNoStore
+	app.Register(a, op("GET", "/api/v1/schools/{school}/community/meta", "communityMeta"), read, func(ctx context.Context, i *SchoolPath) (*out[CommunityMeta], error) {
+		var active bool
+		if err := a.Pool().QueryRow(ctx, "SELECT status='active' FROM core.schools WHERE slug=$1", i.School).Scan(&active); err != nil {
+			return nil, app.ResourceError(err)
+		}
+		if !active {
+			return nil, app.NotFound()
+		}
+		values, err := a.Store().Snapshot(ctx, i.School, media.PostsEnabled, anonymous, mode)
+		if err != nil {
+			return nil, err
+		}
+		var m CommunityMeta
+		m.Enabled, _ = app.PolicyValue(values, media.PostsEnabled)
+		m.Anonymous, _ = app.PolicyValue(values, anonymous)
+		m.Mode, _ = app.PolicyValue(values, mode)
+		return reply(m, nil)
+	})
+	// Keep author-only appeal candidates out of the public, ETag-cached thread.
+	app.Register(a, op("GET", "/api/v1/me/posts/{short_code}/moderated-comments", "myModeratedComments"), private, func(ctx context.Context, i *struct {
+		PostPath
+		Paging
+	}) (*out[CommunityPage[CommunityComment]], error) {
+		return comments(ctx, a, adminList{Filters: Filters{Paging: i.Paging}}, i.Code, true)
+	})
 	app.Register(a, op("GET", "/api/v1/me/posts", "listMyPosts"), private, func(ctx context.Context, i *Filters) (*out[CommunityPage[CommunityPost]], error) {
 		return posts(ctx, a, adminList{Filters: *i}, "mine")
 	})
@@ -266,6 +301,6 @@ func (e *Extension) Register(a *app.API) {
 		return detail(ctx, a, "", i.ID)
 	})
 	app.Register(a, op("GET", admin+"/comments", "adminCommunityComments"), list, func(ctx context.Context, i *adminList) (*out[CommunityPage[CommunityComment]], error) {
-		return comments(ctx, a, *i, "")
+		return comments(ctx, a, *i, "", false)
 	})
 }

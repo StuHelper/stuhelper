@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FavoriteButton from '../favorites/FavoriteButton.vue'
 import RatingLevel from './ratings/RatingLevel.vue'
 import { recommendationLevel } from './ratings/levels'
 import { useCapabilities } from '@stuhelper/vue-core'
@@ -466,6 +467,7 @@ const columns = computed(() => {
               </p>
             </div>
             <div class="row-end">
+              <FavoriteButton kind="teacher" :id="row.id" />
               <RatingLevel
                 v-if="has('reviews') && recommendationLevel[row.recommendation]"
                 :level="recommendationLevel[row.recommendation]"

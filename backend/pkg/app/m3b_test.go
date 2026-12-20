@@ -87,6 +87,10 @@ func TestCommunityModerationAndPrivacy(t *testing.T) {
 	}
 	f.count(1, "SELECT count(*) FROM platform.audit_logs WHERE action='community.author.read' AND target_id=$1", p.ID)
 	root.do("PUT", "admin/policies/community.default_moderation_mode", `{"school":"east","value":"pending","expected_revision":0}`, 200)
+	meta := decode[community.CommunityMeta](t, m.do("GET", "schools/east/community/meta", "", 200))
+	if !meta.Enabled || !meta.Anonymous || meta.Mode != "pending" {
+		t.Fatal(meta)
+	}
 	status := decode[community.CommunityReceipt](t, m.do("PATCH", url+"/mutual-aid-status", `{"expected_revision":1,"status":"in_progress"}`, 200))
 	if status.State != "published" || status.Revision != 2 {
 		t.Fatal(status)
@@ -115,6 +119,12 @@ func TestCommunityModerationAndPrivacy(t *testing.T) {
 	f.count(1, "SELECT count(*) FROM platform.audit_logs WHERE action='community.moderate' AND target_id=$1", p.ID)
 	root.do("POST", "admin/community/comments/"+c.ID+"/moderate", `{"expected_revision":1,"action":"hide"}`, 200)
 	f.count(1, "SELECT count(*) FROM core.community_posts WHERE id=$1 AND comment_count=1", p.ID)
+	mine := "me/posts/" + p.Code + "/moderated-comments"
+	own := m.do("GET", mine, "", 200)
+	if !strings.Contains(own.Header().Get("Cache-Control"), "no-store") || !strings.Contains(own.Body.String(), c.ID) ||
+		strings.Contains(root.do("GET", mine, "", 200).Body.String(), c.ID) || strings.Contains(m.do("GET", url+"/comments", "", 200).Body.String(), `"id":"`+c.ID+`"`) {
+		t.Fatal("moderated comment visibility")
+	}
 	root.do("POST", "admin/community/comments/"+c.ID+"/author-reveal", `{}`, 200)
 	f.exec("UPDATE identity.users SET status='closing',closure_effective_at=now() WHERE username='member'")
 	if body := root.do("GET", url+"/comments", "", 200).Body.String(); !strings.Contains(body, `"author":null`) || strings.Contains(body, "Demo member") {
@@ -153,6 +163,9 @@ func TestCommunityLinkedSearch(t *testing.T) {
 	f := reviewClients(t)
 	m := f.member
 	p := decode[community.CommunityReceipt](t, m.do("POST", posts, square+fmt.Sprintf(`,"linked_kind":"course","linked_id":%q}`, f.course.ID), 200))
+	if got := decode[community.CommunityPost](t, m.do("GET", "community/posts/"+p.Code, "", 200)); got.LinkedCode != f.course.ShortCode {
+		t.Fatal(got)
+	}
 	queries := []string{"search?kind=post&q=Stargazing", "schools/east/search?kind=post&q=Stargazing", posts + "?q=Stargazing"}
 	for _, q := range queries {
 		if body := m.do("GET", q, "", 200).Body.String(); !strings.Contains(body, p.Code) {

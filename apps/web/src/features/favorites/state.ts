@@ -1,0 +1,119 @@
+import { computed, inject, provide, shallowRef, watch, type InjectionKey } from 'vue'
+import { useRuntime, useScopedMutation, useScopedPages } from '@stuhelper/vue-core'
+import type { Schema } from '../academic/api'
+
+export type Item = Schema['FavoriteItem']
+export type Kind = Item['target_kind']
+export type Folder = Schema['FavoriteFolder']
+type Target = Schema['FavoriteTarget']
+type Move = { target: Target; folder: string } | { ids: string[] }
+type Request = { resolve: (folder: string | null) => void; reject: (error: unknown) => void }
+const key: InjectionKey<ReturnType<typeof provideFavorites>> = Symbol('favorites')
+export function provideFavorites() {
+  const { http, sessionEpoch, client } = useRuntime()
+  const move = shallowRef<Move>()
+  const pending = new Map<Kind, Map<string, Request[]>>()
+  // The dialog and queued reads have no lifetime beyond their original session.
+  watch(
+    [sessionEpoch, move],
+    (_, __, cleanup) => {
+      const signal = http.binarySignal
+      const clear = () => {
+        move.value = undefined
+        pending.clear()
+      }
+      signal.addEventListener('abort', clear, { once: true })
+      cleanup(() => signal.removeEventListener('abort', clear))
+    },
+    { immediate: true, flush: 'sync' },
+  )
+  async function flush(kind: Kind, batch: Map<string, Request[]>, signal: AbortSignal) {
+    if (pending.get(kind) === batch) pending.delete(kind)
+    try {
+      signal.throwIfAborted()
+      const { data } = await http.api().GET('/api/v1/favorites/items', {
+        params: { query: { kind, target_ids: [...batch.keys()].join(','), limit: 100 } },
+        signal,
+      })
+      signal.throwIfAborted()
+      const folders = new Map(data!.items.map((i) => [i.target_id, i.folder_id]))
+      for (const [id, requests] of batch)
+        for (const r of requests) r.resolve(folders.get(id) ?? null)
+    } catch (e) {
+      for (const requests of batch.values()) for (const r of requests) r.reject(e)
+    }
+  }
+  function lookup(kind: Kind, id: string) {
+    let batch = pending.get(kind)
+    if (!batch || (!batch.has(id) && batch.size >= 100)) {
+      const next = new Map<string, Request[]>()
+      const signal = http.binarySignal
+      pending.set(kind, next)
+      queueMicrotask(() => void flush(kind, next, signal))
+      batch = next
+    }
+    const requests = batch.get(id) ?? []
+    batch.set(id, requests)
+    return new Promise<string | null>((resolve, reject) => requests.push({ resolve, reject }))
+  }
+  const invalidate = () =>
+    Promise.all(
+      ['favorite-status', 'favorite-items', 'favorite-folders'].map((name) =>
+        client.invalidateQueries({ queryKey: [name] }),
+      ),
+    )
+  const state = { lookup, move, invalidate }
+  provide(key, state)
+  return state
+}
+export function useFavorites() {
+  return inject(key)!
+}
+
+export function useFolders() {
+  const pages = useScopedPages<Schema['FavoriteFolders']>({
+    name: 'favorite-folders',
+    args: () => null,
+    load: async (api, cursor) =>
+      (await api().GET('/api/v1/favorites/folders', { params: { query: { cursor } } })).data!,
+  })
+  return {
+    ...pages,
+    folders: computed(() => pages.data.value?.pages.flatMap((p) => p.items) ?? []),
+  }
+}
+
+export function useFavoriteChange() {
+  const { invalidate } = useFavorites()
+  return useScopedMutation<
+    | { action: 'set' | 'remove'; target: Target; folder?: string }
+    | { action: 'batch'; ids: string[]; folder?: string }
+    | { action: 'refresh'; id: string }
+  >(async (http, input, key) => {
+    const api = http.api()
+    const header = { 'Idempotency-Key': key }
+    const params = { header }
+    if (input.action === 'refresh')
+      await api.POST('/api/v1/favorites/items/{id}/refresh', {
+        params: { header, path: { id: input.id } },
+      })
+    else if (input.action === 'batch') {
+      if (input.folder)
+        await api.POST('/api/v1/favorites/items/batch-move', {
+          params,
+          body: { folder_id: input.folder, item_ids: input.ids },
+        })
+      else
+        await api.POST('/api/v1/favorites/items/batch-remove', {
+          params,
+          body: { item_ids: input.ids },
+        })
+    } else if (input.action === 'set')
+      await api.POST('/api/v1/favorites/targets/set', {
+        params,
+        body: { ...input.target, folder_id: input.folder },
+      })
+    else await api.POST('/api/v1/favorites/targets/remove', { params, body: input.target })
+    await invalidate()
+  })
+}

@@ -351,3 +351,95 @@ it('allows queue and managed previews only on their scoped same-origin routes', 
   await expect(preview('admin/resources/123')).rejects.toMatchObject({ status: 400 })
   expect(http.cache.size).toBe(0)
 })
+
+it('only previews same-origin community images on the three image routes', async () => {
+  const send = vi.fn(async (r: Request) => {
+    expect([r.credentials, r.cache, r.redirect]).toEqual(['same-origin', 'no-store', 'error'])
+    return new Response('image', { headers: { 'Content-Type': 'image/png' } })
+  })
+  const { http } = setup(send)
+  const read = (path: string) => http.preview('/api/v1/' + path, new AbortController().signal)
+  for (const path of [
+    'community/posts/1234567890/images/abc',
+    'admin/community/posts/abc/images/def/preview',
+    'admin/community/managed/abc/images/def/preview',
+  ])
+    await expect(read(path)).resolves.toBeInstanceOf(Blob)
+  for (const path of [
+    'community/posts/0234567890/images/abc',
+    'community/posts/1234567890/images/abc?download=1',
+    'admin/community/comments/abc/images/def/preview',
+    'community/managed/abc/images/def/preview',
+  ])
+    await expect(read(path)).rejects.toMatchObject({ status: 400 })
+  await expect(
+    http.preview(
+      'https://example.org/api/v1/community/posts/1234567890/images/abc',
+      new AbortController().signal,
+    ),
+  ).rejects.toMatchObject({ status: 400 })
+  expect(send).toHaveBeenCalledTimes(3)
+})
+
+it('binds author reveal to the approved path, CSRF session and response epoch', async () => {
+  const path = '/api/v1/admin/community/posts/abc-def/author-reveal'
+  const author = { user_id: '1', username: 'demo', display_name: 'Demo' }
+  let token = 'initial'
+  const send = vi.fn(async (r: Request) => {
+    expect(r.url).toBe('http://localhost' + path)
+    expect(r.method).toBe('POST')
+    expect(r.cache).toBe('no-store')
+    expect(r.headers.get('X-CSRF-Token')).toBe('initial')
+    expect(await r.json()).toEqual({ reason: 'audit' })
+    return Response.json(author)
+  })
+  const http = new HttpClient({
+    baseUrl: 'http://localhost',
+    scope: () => ({ principal: 'a', school: '', locale: 'en-US' }),
+    csrf: () => token,
+    onAuthError: () => {},
+    transport: send,
+  })
+  http.bindSession(token)
+  for (const invalid of [
+    'https://example.org' + path,
+    path + '?a',
+    path + '#test',
+    path.replace('admin/', ''),
+    path.replace('abc-def', 'invalid'),
+  ])
+    await expect(http.revealAuthor(invalid, 'audit')).rejects.toMatchObject({ status: 400 })
+  await expect(http.revealAuthor(path, 'audit')).resolves.toEqual(author)
+  const stale = http.revealAuthor(path, 'audit')
+  http.clear()
+  await expect(stale).rejects.toMatchObject({ name: 'AbortError' })
+  token = 'switched'
+  await expect(http.revealAuthor(path, 'audit')).rejects.toMatchObject({ name: 'AbortError' })
+  expect(send).toHaveBeenCalledTimes(2)
+})
+
+it('revalidates a challenged reveal and purges active work on a terminal denial', async () => {
+  const denied = vi.fn()
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce(new Response('', { status: 403, headers: { 'X-Guard-Challenge': '1' } }))
+    .mockResolvedValueOnce(Response.json({ code: 'forbidden' }, { status: 403 }))
+  const http = new HttpClient({
+    baseUrl: 'http://localhost',
+    scope: () => ({ principal: 'a', school: '', locale: 'en-US' }),
+    csrf: () => 'bound',
+    guard: new GuardChallengeCoordinator(async () => 'retry'),
+    transport: send,
+    onAuthError: denied,
+  })
+  http.bindSession('bound')
+  http.cache.set('a', 'validator', 'private')
+  const signal = http.binarySignal
+  await expect(
+    http.revealAuthor('/api/v1/admin/community/comments/abc/author-reveal', 'audit'),
+  ).rejects.toMatchObject({ status: 403, handled: true })
+  expect(send).toHaveBeenCalledTimes(2)
+  expect(denied).toHaveBeenCalledWith(403)
+  expect(signal.aborted).toBe(true)
+  expect(http.cache.size).toBe(0)
+})

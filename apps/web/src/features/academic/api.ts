@@ -228,6 +228,30 @@ export function useReview(code: () => string | undefined) {
     code,
   )
 }
+export function useReviewReplies(
+  code: () => string,
+  initial: () => Schema['ReviewDetail'] | null | undefined,
+  focus: () => string,
+) {
+  return useScopedInfiniteQuery<Schema['ReviewReplyPage']>({
+    name: 'review-replies',
+    enabled: () => !!initial(),
+    args: () => [code(), initial()?.replies_next_cursor, initial()?.revision, focus()],
+    load: async (api, cursor) => {
+      const first = initial()!
+      // The detail query owns the embedded page. Only seed its cursor here so
+      // a refetch never replaces freshly edited rows with an older copy.
+      if (!cursor && !focus()) return { items: [], next_cursor: first.replies_next_cursor ?? '' }
+      const { data } = await api().GET('/api/v1/reviews/{short_code}/replies', {
+        params: {
+          path: { short_code: code() },
+          query: { cursor, limit: 20, focus_id: cursor ? undefined : focus() || undefined },
+        },
+      })
+      return data!
+    },
+  })
+}
 export function useDrafts() {
   return useScopedQuery(
     'review-drafts',
@@ -277,6 +301,7 @@ export function useReviewAPI() {
     const names = [
       'review-feed',
       'review-detail',
+      'review-replies',
       'review-mine',
       'review-own',
       'review-votes',

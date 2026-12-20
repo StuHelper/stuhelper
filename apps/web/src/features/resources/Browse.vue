@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FavoriteButton from '../favorites/FavoriteButton.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Files, Download, Plus } from 'lucide-vue-next'
@@ -258,9 +259,12 @@ const zip = useScopedMutation<string[]>(async (http, file_ids) => {
           <template v-for="[group, items] in grouped" :key="group">
             <h2 v-if="group">{{ group }}</h2>
             <article v-for="r in items" :key="r.id" class="card stack">
-              <RouterLink class="card-title line" :to="'/resources/' + r.short_code"
-                ><Files />{{ r.version.title }}</RouterLink
-              >
+              <div class="line split">
+                <RouterLink class="card-title line" :to="'/resources/' + r.short_code">
+                  <Files />{{ r.version.title }}
+                </RouterLink>
+                <FavoriteButton kind="resource" :id="r.id" />
+              </div>
               <small class="muted"
                 >{{ r.course_name }} · {{ r.uploader ?? t('common.unknown') }} ·
                 {{ r.version.tags?.join(' · ') }}</small

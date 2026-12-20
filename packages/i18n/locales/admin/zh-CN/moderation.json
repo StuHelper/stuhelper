@@ -157,5 +157,8 @@
   "page.moderation.fields.resources.source": "出处",
   "page.moderation.fields.resources.author": "原作者",
   "page.moderation.fields.resources.license": "许可协议",
-  "page.moderation.fields.resources.tags": "标签"
+  "page.moderation.fields.resources.tags": "标签",
+  "page.moderation.fields.community.tags": "标签",
+  "page.moderation.fields.community.location": "地点",
+  "page.moderation.fields.community.time_hint": "时间"
 }

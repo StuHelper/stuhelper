@@ -1,0 +1,16 @@
+{
+  "favorites.title": "Mis favoritos",
+  "favorites.add": "Añadir a favoritos",
+  "favorites.saved": "Guardado, gestionar favorito",
+  "favorites.move": "Mover a carpeta",
+  "favorites.remove": "Quitar de favoritos",
+  "favorites.default": "Carpeta predeterminada",
+  "favorites.create": "Nueva carpeta",
+  "favorites.rename": "Cambiar nombre",
+  "favorites.delete": "Eliminar carpeta",
+  "favorites.name": "Nombre de la carpeta (máximo 20 caracteres)",
+  "favorites.migrate": "Al eliminarla, los elementos se moverán a la carpeta predeterminada.",
+  "favorites.newest": "Guardados recientemente",
+  "favorites.unavailable": "Contenido no disponible",
+  "capability.favorites": "Mis favoritos"
+}

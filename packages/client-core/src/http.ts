@@ -177,14 +177,37 @@ export class HttpClient {
     }
     return response
   }
+  async revealAuthor(path: string, reason: string) {
+    const url = new URL(path, this.baseUrl)
+    const match = /^\/api\/v1\/admin\/(?:[a-z]+\/)+([\da-f-]+)\/author-reveal$/.exec(url.pathname)
+    if (!match || url.origin !== new URL(this.baseUrl).origin || url.search || url.hash)
+      throw new HttpError(400, 'invalid')
+    type RevealPath = Extract<keyof paths, `${string}/author-reveal`>
+    const route = url.pathname.replace(
+      /\/[\da-f-]+\/author-reveal$/,
+      '/{id}/author-reveal',
+    ) as RevealPath
+    const epoch = this.epoch
+    const { data } = await this.api().POST(route, {
+      params: { path: { id: match[1] } },
+      body: { reason: reason.trim() || undefined },
+      redirect: 'error',
+    })
+    if (epoch !== this.epoch) throw new DOMException('Session changed', 'AbortError')
+    return data!
+  }
   async preview(path: string, abort: AbortSignal) {
     const signal = AbortSignal.any([abort, this.binarySignal])
     const url = new URL(path, this.baseUrl)
     if (
       url.origin !== new URL(this.baseUrl).origin ||
-      !/^\/api\/v1\/(?:resources\/[1-9]\d{9}|admin\/resources\/(?:[\da-f-]+\/)?versions\/[\da-f-]+)\/files\/[\da-f-]+\/preview$/.test(
-        url.pathname,
-      )
+      url.search ||
+      url.hash ||
+      ![
+        /^\/api\/v1\/(?:resources\/[1-9]\d{9}|admin\/resources\/(?:[\da-f-]+\/)?versions\/[\da-f-]+)\/files\/[\da-f-]+\/preview$/,
+        /^\/api\/v1\/community\/posts\/[1-9]\d{9}\/images\/[\da-f-]+$/,
+        /^\/api\/v1\/admin\/community\/(?:posts|managed)\/[\da-f-]+\/images\/[\da-f-]+\/preview$/,
+      ].some((pattern) => pattern.test(url.pathname))
     )
       throw new HttpError(400, 'invalid')
     const response = await this.guarded(

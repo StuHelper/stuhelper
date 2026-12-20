@@ -23,6 +23,7 @@ watch(
     const query: Record<string, string> = { review: entry.root_short_code || entry.short_code }
     if (typeof route.query.lang === 'string') query.lang = route.query.lang
     if (entry.root_id) query.reply = entry.id
+    else if (typeof route.query.focus_id === 'string') query.reply = route.query.focus_id
     if (entry.target_kind === 'teacher') query.tab = 'mentor'
     void router.replace({ path: subjectPath(entry.target_kind, entry.target_short_code), query })
   },

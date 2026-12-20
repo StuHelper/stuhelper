@@ -39,7 +39,7 @@ const section = computed(() => String(route.meta.section ?? 'me'))
 const capabilities = useCapabilities()
 const product = computed(() => {
   if (['portal', 'api', 'store'].includes(section.value)) return section.value
-  return ['home', 'courses', 'teachers', 'search'].includes(section.value) ? 'campus' : 'account'
+  return ['home', 'courses', 'teachers', 'resources', 'community', 'search'].includes(section.value) ? 'campus' : 'account'
 })
 const canWriteReview = computed(
   () =>
@@ -89,12 +89,14 @@ const visibleTabs = computed(() =>
       section: meta.section,
       icon: meta.icon as Component,
       mobileOnly: meta.mobileOnly,
+      desktopOnly: meta.desktopOnly,
       active: () => section.value === meta.section,
     })),
 )
+const mobileTabs = computed(() => visibleTabs.value.filter((link) => !link.desktopOnly))
 const visibleSubnav = computed(() => visibleTabs.value.filter((link) => !link.mobileOnly))
 function destination(path: string) {
-  return route.query.school && ['/campus', '/courses', '/teachers'].includes(path)
+  return route.query.school && ['/campus', '/courses', '/teachers', '/resources', '/community'].includes(path)
     ? { path, query: { school: route.query.school } }
     : path
 }
@@ -294,7 +296,7 @@ watch(
     </footer>
     <nav v-if="!promotional" class="tabbar" :aria-label="t('nav.campusSections')">
       <RouterLink
-        v-for="tab in visibleTabs"
+        v-for="tab in mobileTabs"
         :key="tab.to"
         class="tabbar-item"
         :to="destination(tab.to)"

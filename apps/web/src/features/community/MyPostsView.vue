@@ -1,0 +1,78 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useScopedPages, errorCode } from '@stuhelper/vue-core'
+import PageHeader from '../../shared/ui/PageHeader.vue'
+import PagedState from '../../shared/ui/PagedState.vue'
+import StatusTag from '../../shared/ui/StatusTag.vue'
+import { useToast } from '../../shared/ui/toast'
+import type { Schema } from '../academic/api'
+import Composer from './Composer.vue'
+import EntryActions from './EntryActions.vue'
+import { postPath, type Post, type Receipt } from './api'
+import './community.css'
+const { t } = useI18n()
+const toast = useToast()
+const editing = ref<Post>()
+const { data, error, isPending, refetch, isFetchingNextPage, fetchNextPage } = useScopedPages<
+  Schema['CommunityPageCommunityPost']
+>({
+  name: 'my-posts',
+  args: () => null,
+  load: async (api, cursor) =>
+    (await api().GET('/api/v1/me/posts', { params: { query: { cursor } } })).data!,
+})
+const rows = computed(() => data.value?.pages.flatMap((p) => p.items) ?? [])
+function saved(result: Receipt) {
+  editing.value = undefined
+  toast(t('resources.' + result.state))
+  void refetch()
+}
+</script>
+<template>
+  <div class="community appear">
+    <PageHeader :title="t('community.mine')" back="/community" :back-label="t('community.title')" />
+    <PagedState
+      :status="error ? 'error' : isPending ? 'loading' : 'ready'"
+      :error="errorCode(error)"
+      :count="rows.length"
+      :next="data?.pages.at(-1)?.next_cursor ?? ''"
+      :appending="isFetchingNextPage"
+      @more="fetchNextPage()"
+      @retry="refetch()"
+    >
+      <article v-for="p in rows" :key="p.id" class="card stack">
+        <p v-if="'unavailable_reason' in p">{{ t('community.unavailable') }}</p>
+        <template v-else>
+          <RouterLink
+            v-if="p.state === 'published'"
+            class="card-title"
+            :to="postPath(p.short_code)"
+            >{{ p.title }}</RouterLink
+          >
+          <h2 v-else>{{ p.title }}</h2>
+          <div class="tools">
+            <StatusTag :tone="p.state === 'published' ? 'success' : 'warning'">{{
+              t('resources.' + p.state)
+            }}</StatusTag>
+            <button
+              v-if="!p.locked && ['pending', 'published'].includes(p.state)"
+              class="btn btn-sm"
+              @click="editing = p"
+            >
+              {{ t('community.edit') }}
+            </button>
+            <EntryActions :entry="p" @withdrawn="refetch()" />
+          </div>
+        </template>
+      </article>
+    </PagedState>
+    <Composer
+      v-if="editing"
+      :school="editing.school"
+      :post="editing"
+      @close="editing = undefined"
+      @saved="saved"
+    />
+  </div>
+</template>

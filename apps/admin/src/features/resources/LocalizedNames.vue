@@ -6,7 +6,7 @@ import { languageName } from '@stuhelper/i18n'
 
 const names = defineModel<Record<string, string>>({ required: true })
 const { t } = useI18n()
-const extra = ['fr-FR', 'ru-RU', 'ja-JP', 'ko-KR', 'es-ES', 'ar-EG']
+const extra = ['zh-TW', 'fr-FR', 'ru-RU', 'ja-JP', 'ko-KR', 'es-ES', 'ar-EG']
 const visible = computed(() => ['zh-CN', 'en-US', ...extra.filter((lang) => lang in names.value)])
 const remaining = computed(() =>
   extra

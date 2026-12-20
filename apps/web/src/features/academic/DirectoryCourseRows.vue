@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FavoriteButton from '../favorites/FavoriteButton.vue'
 import RatingLevel from './ratings/RatingLevel.vue'
 import { recommendationLevel } from './ratings/levels'
 import { useCapabilities } from '@stuhelper/vue-core'
@@ -94,6 +95,7 @@ const reviewText = (n: number) =>
         </span>
       </template>
       <span class="ops">
+        <FavoriteButton kind="course" :id="r.id" />
         <button
           class="btn btn-sm btn-icon btn-quiet desk peek"
           type="button"
@@ -112,10 +114,10 @@ const reviewText = (n: number) =>
   </ul>
 </template>
 <style scoped>
-.line { position: relative; display: grid; align-items: center; gap: .75rem; min-height: 44px; padding: .25rem 1rem; grid-template-columns: minmax(0, 1fr) 12rem 9rem 7.5rem 3.5rem 3rem; }
-.line.compact { grid-template-columns: minmax(0, 1fr) auto 3rem; }
-.line.plain { grid-template-columns: minmax(0, 1fr) 12rem 9rem 3rem; }
-.line.compact.plain { grid-template-columns: minmax(0, 1fr) 3rem; }
+.line { position: relative; display: grid; align-items: center; gap: .75rem; min-height: 44px; padding: .25rem 1rem; grid-template-columns: minmax(0, 1fr) 12rem 9rem 7.5rem 3.5rem 5.25rem; }
+.line.compact { grid-template-columns: minmax(0, 1fr) auto 5.25rem; }
+.line.plain { grid-template-columns: minmax(0, 1fr) 12rem 9rem 5.25rem; }
+.line.compact.plain { grid-template-columns: minmax(0, 1fr) 5.25rem; }
 li.line + li.line { border-block-start: .5px solid var(--separator); }
 li.line:hover { background: var(--accent-soft); }
 .head { min-height: 34px; padding-block: .25rem; border-block-end: .5px solid var(--separator); color: var(--label-3); font-size: .8125rem; }
@@ -135,8 +137,8 @@ li.line { min-height: 48px; padding-block: .25rem; }
 /* A narrow card drops the department column first; the name and the rating matter more. Phones have their own layout below. */
 @media (min-width: 761px) {
   @container (max-width: 50rem) {
-    .line:not(.compact) { grid-template-columns: minmax(0, 1fr) 9rem 7.5rem 3.5rem 3rem; }
-    .line.plain:not(.compact) { grid-template-columns: minmax(0, 1fr) 9rem 3rem; }
+    .line:not(.compact) { grid-template-columns: minmax(0, 1fr) 9rem 7.5rem 3.5rem 5.25rem; }
+    .line.plain:not(.compact) { grid-template-columns: minmax(0, 1fr) 9rem 5.25rem; }
     .dept { display: none; }
   }
   @container (max-width: 24rem) { .line.compact .rec { display: none; } }

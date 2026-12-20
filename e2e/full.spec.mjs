@@ -6,7 +6,7 @@ const webLanguage = (page) => page.locator('.locale:visible .app-select-trigger'
 async function changeLanguage(page, locale) {
   await webLanguage(page).click()
   const options = page.getByRole('option')
-  await expect(options).toHaveCount(8)
+  await expect(options).toHaveCount(9)
   await page.locator('[role=option][lang="' + locale + '"]').click()
   await expect(page.locator('html')).toHaveAttribute('lang', locale)
 }
@@ -39,7 +39,7 @@ test('Web • all languages, RTL layout, strong validators and real 304', async 
   await expect(webTheme(page)).toHaveCSS('width', '36px')
   await expect(page.locator('.footer-settings .locale')).toHaveCSS('width', '36px')
   await expect(page.locator('form.login')).toHaveCount(0)
-  for (const lang of ['zh-CN', 'en-US', 'fr-FR', 'ru-RU', 'ja-JP', 'ko-KR', 'es-ES', 'ar-EG']) {
+  for (const lang of ['zh-CN', 'zh-TW', 'en-US', 'fr-FR', 'ru-RU', 'ja-JP', 'ko-KR', 'es-ES', 'ar-EG']) {
     await changeLanguage(page, lang)
     await expect(page.locator('html')).toHaveAttribute('lang', lang)
     await expect(page.locator('html')).toHaveAttribute('dir', lang === 'ar-EG' ? 'rtl' : 'ltr')
@@ -303,7 +303,7 @@ test('Web • OIDC code flow, consent, private and public profile, closure', asy
   await expect(page.locator('html')).toHaveClass(/dark/)
   await page.getByTestId('account').click()
   await page.getByRole('menuitem', { name: 'Language' }).click()
-  await expect(page.getByRole('menuitemradio')).toHaveCount(8)
+  await expect(page.getByRole('menuitemradio')).toHaveCount(9)
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
   await field(page, 'bio').fill('Unsaved Arabic check')
@@ -640,6 +640,43 @@ test('Reviews • publishing, draft conflicts, private identity, interaction and
     await expect(card.locator('.thread-children .review-body')).toHaveText(nested.body)
     await reader.goto(web + '/reviews/' + nested.short_code)
     await expect(card.locator('.thread-children article.focused')).toContainText(nested.body)
+    // The last three replies form a branch entirely beyond the embedded first page.
+    let parent = root
+    const chain = []
+    for (let n = 3; n <= 23; n++) {
+      const result = await reader.request.post(api + path + '/replies', {
+        headers: await headers(reader),
+        data: { parent_id: parent.id, body: 'M7 reply ' + n },
+      })
+      expect(result.status()).toBe(200)
+      if (n >= 21) {
+        parent = await result.json()
+        chain.push(parent)
+      }
+    }
+    const focused = reader.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname.endsWith('/replies') &&
+        new URL(r.url()).searchParams.get('focus_id') === parent.id,
+    )
+    await reader.goto(web + '/' + path + '?focus_id=' + parent.id)
+    expect((await (await focused).json()).focused_chain.map((r) => r.id)).toEqual(
+      chain.map((r) => r.id),
+    )
+    const branch = card
+      .locator('.thread-group')
+      .filter({ has: reader.locator('#review-' + parent.id) })
+    await expect(branch.locator('article')).toHaveCount(3)
+    await expect(branch.locator('.thread-children article.focused')).toContainText(parent.body)
+    const next = reader.waitForResponse((r) => {
+      const url = new URL(r.url())
+      return url.pathname.endsWith('/replies') && !!url.searchParams.get('cursor')
+    })
+    await button(card, '加载更多回复').click()
+    expect(new URL((await next).url()).searchParams.get('limit')).toBe('20')
+    await expect(card.locator('.thread article')).toHaveCount(23)
+    await expect(branch.locator('.focused')).toHaveCount(1)
+    await expect(button(card, '加载更多回复')).toHaveCount(0)
     await card.locator(':scope > .review-head .corner-action').click()
     await card.locator('.violation-trigger').click()
     await reader.locator('.violation-option').filter({ hasText: '教师或课程对应错误' }).click()
@@ -714,7 +751,7 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
   await login(page, 'admin')
   const nav = page.getByRole('navigation')
   const tabs = page.getByTestId('tabs')
-  await expect(nav.getByRole('link')).toHaveCount(12)
+  await expect(nav.getByRole('link')).toHaveCount(13)
   await expect(nav.getByRole('link', { name: 'Moderation queue' })).toHaveAttribute(
     'href',
     '/moderation/queue',
@@ -723,7 +760,7 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
     'href',
     '/moderation/content',
   )
-  await expect(page.locator('.policy-card')).toHaveCount(12)
+  await expect(page.locator('.policy-card')).toHaveCount(15)
   await expect(page.locator('.ant-layout-sider')).toHaveCSS('width', '240px')
   await expect(page.locator('.ant-layout-header')).toHaveCSS('height', '56px')
   await expect(page.locator('.ant-layout-header')).toHaveCSS('backdrop-filter', 'blur(12px)')
@@ -782,7 +819,7 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
   await switchSchool(page, 'east')
   await page.keyboard.press('Control+k')
   const palette = page.getByTestId('command-palette-modal')
-  await expect(palette.getByRole('option')).toHaveCount(12)
+  await expect(palette.getByRole('option')).toHaveCount(13)
   await expect(palette.getByRole('option').filter({ hasText: '/moderation/queue' })).toHaveCount(1)
   await expect(palette.getByRole('option').filter({ hasText: '/moderation/content' })).toHaveCount(
     1,
@@ -1049,7 +1086,7 @@ test('Admin • offline sign-out clears the workspace and supports retry', async
   await page.goto(admin)
   await adminLanguage(page, 'en-US')
   await login(page, 'admin')
-  await expect(page.locator('.policy-card')).toHaveCount(12)
+  await expect(page.locator('.policy-card')).toHaveCount(15)
   await page.getByTestId('account').click()
   try {
     await page.context().setOffline(true)
@@ -1163,9 +1200,7 @@ test('Web • campus, directories, detail, search, private cache and Arabic RTL'
   await expect(page.locator('a[href^="/resources?"][href*="course_id="]')).toBeVisible()
   await expect(page.locator('.subject-layout [role=tab]')).toHaveCount(2)
   await page.getByRole('tab', { name: '任课教师' }).click()
-  await expect(
-    page.locator('a[href^="/compare"], a[href^="/me/favorites"]'),
-  ).toHaveCount(0)
+  await expect(page.locator('.subject-head .favorite-button')).toBeVisible()
   await page.locator('.related a').filter({ hasText: '张示例' }).click()
   await expect(page).toHaveURL(/\/teachers\/\d{10}$/)
   await expect(page.locator('h1')).toHaveText('张示例')
@@ -2422,5 +2457,424 @@ test('M3a • resource taxonomy, uploads, queue, previews, search, ZIP, RTL and 
     expect(errors).toEqual([])
   } finally {
     await Promise.all([member.close(), reader.close()])
+  }
+})
+
+async function writeFixture(page, origin, method, path, data, expected = 200) {
+  const csrf = (await page.context().cookies()).find((c) => c.name === 'stuhelper_csrf').value
+  const result = await page.request[method](origin + '/api/v1/' + path, {
+    headers: { Origin: origin, 'X-CSRF-Token': csrf, 'Idempotency-Key': crypto.randomUUID() },
+    data,
+  })
+  expect(result.status(), path + ' ' + (await result.text())).toBe(expected)
+  if (expected !== 204) return result.json()
+}
+
+async function signOutWeb(page) {
+  await page.getByTestId('account').click()
+  const logout = response(page, 'POST', 'auth/logout')
+  await page.getByRole('menuitem', { name: '退出登录' }).click()
+  expect((await logout).status()).toBe(204)
+  await expect(page.locator('.favorite-button')).toHaveCount(0)
+}
+
+test('M3b • batched favorites, folder migration, bulk actions and account isolation', async ({
+  page,
+}) => {
+  test.setTimeout(50000)
+  await page.goto(web + '/courses')
+  await login(page, 'member')
+  await acceptTermsIfRequired(page)
+  const batches = []
+  page.on('request', (r) => {
+    const url = new URL(r.url())
+    if (url.pathname === '/api/v1/favorites/items' && url.searchParams.get('kind') === 'resource')
+      batches.push(url.searchParams)
+  })
+  await page.goto(web + '/resources?school=east')
+  const buttons = page.locator('article .favorite-button')
+  await expect(buttons).toHaveCount(30)
+  await expect(buttons.last()).toBeEnabled()
+  expect(batches).toHaveLength(1)
+  expect(batches[0].get('limit')).toBe('100')
+  expect(new Set(batches[0].get('target_ids').split(',')).size).toBe(30)
+  for (const index of [0, 1]) {
+    await buttons.nth(index).click()
+    await expect(buttons.nth(index)).toHaveAttribute('aria-pressed', 'true')
+  }
+  await signOutWeb(page)
+  await login(page, 'admin')
+  await expect(buttons.first()).toBeEnabled()
+  await expect(buttons.first()).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.locator('.favorite-button[aria-pressed=true]')).toHaveCount(0)
+  await signOutWeb(page)
+  await login(page, 'member')
+  await expect(buttons.first()).toHaveAttribute('aria-pressed', 'true')
+  await buttons.first().click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('默认收藏夹')
+  await page.keyboard.press('Escape')
+  await page.goto(web + '/me/favorites')
+  const items = page.locator('.favorites article')
+  await expect(items).toHaveCount(2)
+  const save = async (name) => {
+    await field(dialog, 'folder-name').fill(name)
+    await button(dialog, '确认').click()
+    await expect(dialog).not.toBeVisible()
+  }
+  await button(page, '新建收藏夹').click()
+  await save('Books')
+  for (const input of await items.getByRole('checkbox').all()) await input.check()
+  const bulk = page.locator('.favorites section > .tools').filter({ hasText: '2 / 100' })
+  await button(bulk, '移至收藏夹').click()
+  const moved = response(page, 'POST', 'favorites/items/batch-move')
+  await button(dialog, 'Books').click()
+  expect((await moved).status()).toBe(200)
+  await expect(dialog).not.toBeVisible()
+  await button(page, 'Books').click()
+  await expect(items).toHaveCount(2)
+  await button(page, '重命名').click()
+  await save('Reading')
+  await expect(button(page, 'Reading')).toHaveAttribute('aria-pressed', 'true')
+  await button(page, '删除收藏夹').click()
+  await expect(dialog).toContainText('默认收藏夹')
+  await button(dialog, '确认').click()
+  await expect(button(page, 'Reading')).toHaveCount(0)
+  await button(page, '默认收藏夹').click()
+  await expect(items).toHaveCount(2)
+  await expect(button(page, '删除收藏夹')).toHaveCount(0)
+  const refreshed = page.waitForResponse((r) => r.url().endsWith('/refresh'))
+  await button(items.first(), '刷新').click()
+  expect((await refreshed).status()).toBe(200)
+  await page.setViewportSize({ width: 360, height: 760 })
+  await changeLanguage(page, 'ar-EG')
+  await expect(items).toHaveCount(2)
+  await noOverflow(page)
+  await changeLanguage(page, 'zh-CN')
+  for (const input of await items.getByRole('checkbox').all()) await input.check()
+  await button(bulk, '取消收藏').click()
+  const removed = response(page, 'POST', 'favorites/items/batch-remove')
+  await button(dialog, '确认').click()
+  expect((await removed).status()).toBe(200)
+  await expect(items).toHaveCount(0)
+})
+
+test('M3b • anonymous community, audited queue, managed previews, comments, reports and RTL', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(110000)
+  const member = await browser.newPage()
+  const reader = await browser.newPage()
+  const operator = await browser.newPage()
+  const errors = []
+  for (const tab of [page, member, reader, operator]) {
+    tab.setDefaultTimeout(8500)
+    tab.on('pageerror', (e) => errors.push(e.message))
+    tab.on('response', (r) => {
+      if (r.status() >= 500) errors.push(r.url())
+    })
+  }
+  const write = (path, data) => writeFixture(page, admin, 'post', 'admin/' + path, data)
+  const policy = (value, expected_revision) =>
+    writeFixture(page, admin, 'put', 'admin/policies/community.default_moderation_mode', {
+      school: 'east',
+      expected_revision,
+      value,
+    })
+  const title = 'M3b library courier'
+  let binding
+  try {
+    await page.goto(admin + '/community?school=east')
+    await login(page, 'admin')
+    await policy('pending', 0)
+    for (const [tab, user] of [
+      [member, 'member'],
+      [reader, 'admin'],
+    ]) {
+      await tab.goto(web + '/courses')
+      await login(tab, user)
+      await acceptTermsIfRequired(tab)
+    }
+    await member.goto(web + '/community?school=east&zone=mutual_aid')
+    await expect(member.locator('.subnav a[href="/resources?school=east"]')).toBeVisible()
+    await button(member, '发布帖子').click()
+    const composer = member.locator('.d-drawer')
+    await expect(composer).toContainText('审核')
+    await field(composer, 'post-title').fill(title)
+    await field(composer, 'post-body').fill('Please return this book')
+    await field(composer, 'post-location').fill('Library')
+    await field(composer, 'post-time').fill('Friday')
+    await field(composer, 'post-anonymous').check()
+    await chooseOption(member, field(composer, 'linked-kind'), '课程')
+    await field(composer, 'linked-id').click()
+    const lookup = member.waitForResponse(
+      (r) => r.url().includes('/courses?') && new URL(r.url()).searchParams.get('q') === 'MATH101',
+    )
+    await member.locator('.app-search-input').fill('MATH101')
+    expect(new URL((await lookup).url()).searchParams.get('limit')).toBe('20')
+    await member.getByRole('option', { name: '高等数学', exact: true }).click()
+    const uploaded = member.waitForResponse(
+      (r) => r.url().endsWith('/content') && r.request().method() === 'PATCH',
+    )
+    await field(composer, 'post-images').setInputFiles({
+      name: 'library.png',
+      mimeType: 'image/png',
+      buffer: await reader.screenshot({ clip: { x: 0, y: 0, width: 32, height: 32 } }),
+    })
+    const asset = (await (await uploaded).json()).asset_id
+    expect(asset).toBeTruthy()
+    await expect(composer).toContainText('library.png')
+    const created = response(member, 'POST', 'schools/east/community/posts')
+    await button(composer, '提交').click()
+    const sent = await created
+    expect(sent.status()).toBe(200)
+    const post = await sent.json()
+    expect(post.state).toBe('pending')
+    await expect(member).toHaveURL(web + '/me/posts')
+    await expect(member.locator('article').filter({ hasText: title })).toContainText('待审核')
+    const endpoint = 'community/posts/' + post.short_code
+    const detailPath = web + '/' + endpoint
+    const image = web + '/api/v1/' + endpoint + '/images/' + asset
+    const queue = 'admin/community/posts/' + post.id
+    const preview = queue + '/images/' + asset + '/preview'
+    async function approve(receipt, reveal = false) {
+      await page.goto(admin + '/moderation/queue?school=east&module=community')
+      const row = page.locator('tr[data-row-key="' + receipt.task_id + '"]')
+      await row.getByRole('button').last().click()
+      const detail = page.getByTestId('moderation-split-detail')
+      await expect(detail).toContainText(title)
+      if (reveal) {
+        await expect(detail.locator('a[target=_blank]')).toHaveCount(0)
+        const request = response(page, 'GET', preview)
+        await button(detail, asset).click()
+        expect((await request).status()).toBe(200)
+        const modal = page.getByRole('dialog')
+        await expect(modal.locator('img')).toHaveAttribute('src', /^blob:/)
+        await page.locator('.ant-modal-close').click()
+        await expect(modal).not.toBeVisible()
+        await button(detail, '查看匿名作者').click()
+        await field(modal, 'reason').fill('Synthetic audit')
+        const identity = response(page, 'POST', queue + '/author-reveal')
+        await button(modal, '确认查看').click()
+        expect((await identity).headers()['cache-control']).toBe('no-store')
+        await expect(modal).toContainText('@member')
+        await page.keyboard.press('Escape')
+        await expect(modal).not.toBeVisible()
+        await expect(detail).not.toContainText('@member')
+      }
+      await detail.locator('h3').first().click()
+      const decision = response(
+        page,
+        'POST',
+        'admin/moderation/tasks/' + receipt.task_id + '/decisions',
+      )
+      await page.keyboard.press('a')
+      expect((await decision).status()).toBe(200)
+    }
+    await approve(post, true)
+    await reader.goto(web + '/search?kind=post&q=courier')
+    await reader.getByText(title, { exact: true }).click()
+    await expect(reader).toHaveURL(detailPath)
+    await expect(reader.locator('.community-post-card a[href^="/courses/"]')).toBeVisible()
+    await reader.locator('.community-post-card .favorite-button').click()
+    await expect(reader.locator('.favorite-button')).toHaveAttribute('aria-pressed', 'true')
+    const like = button(reader, '点赞')
+    for (const value of ['true', 'false']) {
+      await like.click()
+      await expect(like).toHaveAttribute('aria-pressed', value)
+    }
+    await member.setViewportSize({ width: 360, height: 300 })
+    const images = []
+    member.on('request', (r) => {
+      if (r.url() === image) images.push(r)
+    })
+    await member.goto(web + '/community?school=east')
+    const thumb = member.locator('.community-thumb').first()
+    await expect(thumb).toBeAttached()
+    await expect(thumb).not.toBeInViewport()
+    expect(images).toHaveLength(0)
+    await thumb.scrollIntoViewIfNeeded()
+    await expect(thumb.locator('img')).toHaveAttribute('src', /^blob:/)
+    expect(images).toHaveLength(1)
+    await thumb.click()
+    await expect(member.locator('.lightbox')).toBeVisible()
+    await member.keyboard.press('Escape')
+    await member.setViewportSize({ width: 360, height: 800 })
+    await changeLanguage(member, 'ar-EG')
+    await expect(member.locator('.community-thumb img').first()).toBeVisible()
+    await expect(member.locator('.tabbar a')).toHaveCount(5)
+    await noOverflow(member)
+    await changeLanguage(member, 'zh-CN')
+    await expect(thumb.locator('img')).toBeVisible()
+    const blob = await thumb.locator('img').getAttribute('src')
+    await signOutWeb(member)
+    await expect(member.locator('.community-thumb img')).toHaveCount(0)
+    expect(
+      await member.evaluate(async (src) => {
+        const img = new Image()
+        img.src = src
+        return img.decode().then(
+          () => true,
+          () => false,
+        )
+      }, blob),
+    ).toBe(false)
+    await member.setViewportSize({ width: 1280, height: 800 })
+    await login(member, 'member')
+    await member.goto(detailPath)
+    const status = response(member, 'PATCH', endpoint + '/mutual-aid-status')
+    await chooseOption(member, field(member, 'aid-status'), '进行中')
+    expect(await (await status).json()).toMatchObject({ state: 'published' })
+    await expect(field(member, 'aid-status')).toHaveText('进行中')
+    await button(member, '编辑帖子').click()
+    await field(composer, 'post-body').fill('Updated request')
+    const edited = response(member, 'PATCH', endpoint)
+    await button(composer, '提交').click()
+    const pending = await (await edited).json()
+    expect(pending.state).toBe('pending')
+    await expect(member).toHaveURL(web + '/me/posts')
+    expect((await reader.request.get(image)).status()).toBe(404)
+    await approve(pending)
+    await policy('published', 1)
+    await member.goto(detailPath)
+    const comments = member.locator('#comments')
+    async function comment(text, anon) {
+      await field(comments, 'comment-body').fill(text)
+      await field(comments, 'comment-anonymous').setChecked(anon)
+      const result = response(member, 'POST', endpoint + '/comments')
+      await button(comments, '提交').click()
+      const entry = await (await result).json()
+      expect(entry.state).toBe('published')
+      await expect(comments).toContainText(text)
+      return entry
+    }
+    const first = await comment('First anonymous message', true)
+    await expect(comments.locator('article').first()).toContainText('楼主')
+    await button(comments, '回复').click()
+    await comment('Signed answer', false)
+    await expect(comments.locator('.child')).not.toContainText('楼主')
+    for (let n = 3; n <= 21; n++)
+      await writeFixture(member, web, 'post', endpoint + '/comments', {
+        body: 'Comment ' + n,
+        anonymous: true,
+        parent_id: first.id,
+      })
+    await member.reload()
+    await expect(comments.locator('article')).toHaveCount(20)
+    const next = response(member, 'GET', endpoint + '/comments')
+    await button(comments, '加载更多').click()
+    expect(new URL((await next).url()).searchParams.get('cursor')).toBeTruthy()
+    await expect(comments.locator('.child')).toHaveCount(20)
+    await expect(comments.locator('.child').last()).toContainText('Comment 21')
+    const labels = await comments.locator('article bdi').allTextContents()
+    expect(new Set(labels).size).toBe(21)
+    const role = await write('roles', {
+      code: 'community_operator',
+      permissions: ['community.moderate'],
+    })
+    binding = await write('bindings', {
+      username: 'member',
+      role_id: role.id,
+      school: 'east',
+      campus: '*',
+      module: 'community',
+      group_id: '*',
+    })
+    await operator.goto(admin + '/community?school=east')
+    await login(operator, 'member')
+    expect((await (await operator.request.get(admin + session)).json()).permissions).toEqual([
+      'community.moderate',
+    ])
+    const row = operator.locator('tr[data-row-key="' + post.id + '"]')
+    const drawer = operator.locator('.ant-drawer-content')
+    async function manage(label) {
+      await button(row, '管理').click()
+      await expect(button(drawer, '查看匿名作者')).toHaveCount(0)
+      if (label === '置顶') {
+        const managed = response(
+          operator,
+          'GET',
+          'admin/community/managed/' + post.id + '/images/' + asset + '/preview',
+        )
+        await drawer.getByRole('button', { name: /预览/ }).click()
+        expect((await managed).status()).toBe(200)
+        await expect(operator.locator('.ant-modal img')).toHaveAttribute('src', /^blob:/)
+        await operator.locator('.ant-modal-close').click()
+        expect((await operator.request.get(admin + '/api/v1/' + preview)).status()).toBe(403)
+      }
+      await expect(button(drawer, label)).toBeDisabled()
+      await field(drawer, 'reason').fill('Check community access')
+      const result = response(operator, 'POST', queue + '/moderate')
+      await button(drawer, label).click()
+      const res = await result
+      expect(res.status()).toBe(200)
+      expect(res.request().headers()['idempotency-key']).toBeTruthy()
+      await expect(drawer).not.toBeVisible()
+    }
+    // Direct comment management and an appeal only visible to its author.
+    await operator.getByRole('tab', { name: '评论' }).click()
+    const commentRow = operator.locator('tr[data-row-key="' + first.id + '"]')
+    await button(commentRow, '管理').click()
+    await expect(button(drawer, '置顶')).toHaveCount(0)
+    await field(drawer, 'reason').fill('Investigate a comment')
+    const hiddenComment = response(
+      operator,
+      'POST',
+      'admin/community/comments/' + first.id + '/moderate',
+    )
+    await button(drawer, '隐藏内容').click()
+    expect((await hiddenComment).status()).toBe(200)
+    await expect(drawer).not.toBeVisible()
+    await member.reload()
+    const mine = comments.locator('article').filter({ hasText: 'First anonymous message' })
+    await button(mine, '申诉').click()
+    const appeal = member.getByRole('dialog')
+    await appeal.locator('textarea').fill('Review the hidden comment')
+    const submitted = response(member, 'POST', 'community/comments/' + first.id + '/requests')
+    await button(appeal, '提交').click()
+    expect((await submitted).status()).toBe(200)
+    await operator.getByRole('tab', { name: '帖子' }).click()
+    await manage('置顶')
+    await manage('锁定')
+    await member.reload()
+    await expect(field(comments, 'comment-body')).toBeDisabled()
+    await manage('解锁')
+    await manage('隐藏内容')
+    expect((await member.request.get(image)).status()).toBe(404)
+    await manage('恢复公开')
+    expect((await member.request.get(image)).status()).toBe(200)
+    await reader.reload()
+    await button(reader.locator('.community-post-card'), '举报').click()
+    const dialog = reader.getByRole('dialog')
+    await dialog.locator('textarea').fill('Synthetic moderation report')
+    const report = response(reader, 'POST', endpoint + '/requests')
+    await button(dialog, '提交').click()
+    expect((await report).status()).toBe(200)
+    await manage('隐藏内容')
+    expect((await reader.request.get(image)).status()).toBe(404)
+    const favorites = response(reader, 'GET', 'favorites/items')
+    await reader.goto(web + '/me/favorites?kind=post')
+    expect((await (await favorites).json()).items[0]).toMatchObject({
+      available: false,
+      title_snapshot: title,
+    })
+    const unavailable = reader.locator('.favorites article').filter({ hasText: title })
+    await expect(unavailable).toContainText('内容已不可用')
+    const checked = reader.waitForResponse((r) => r.url().endsWith('/refresh'))
+    await button(unavailable, '刷新').click()
+    expect(await (await checked).json()).toMatchObject({ available: false, title_snapshot: title })
+    await button(unavailable, '取消收藏').click()
+    await expect(unavailable).toHaveCount(0)
+    await member.goto(web + '/me/posts')
+    await button(member.locator('article').filter({ hasText: title }), '申诉').click()
+    await appeal.locator('textarea').fill('Review the post')
+    const appealPost = response(member, 'POST', endpoint + '/requests')
+    await button(appeal, '提交').click()
+    expect((await appealPost).status()).toBe(200)
+    expect(errors).toEqual([])
+  } finally {
+    if (binding) await writeFixture(page, admin, 'delete', 'admin/bindings/' + binding.id, {}, 204)
+    await Promise.all([member.close(), reader.close(), operator.close()])
   }
 })

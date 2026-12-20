@@ -1,0 +1,16 @@
+{
+  "favorites.title": "مفضلاتي",
+  "favorites.add": "إضافة إلى المفضلة",
+  "favorites.saved": "تم الحفظ، إدارة المفضلة",
+  "favorites.move": "نقل إلى مجلد",
+  "favorites.remove": "إزالة من المفضلة",
+  "favorites.default": "المجلد الافتراضي",
+  "favorites.create": "مجلد جديد",
+  "favorites.rename": "إعادة تسمية",
+  "favorites.delete": "حذف المجلد",
+  "favorites.name": "اسم المجلد (حتى 20 حرفًا)",
+  "favorites.migrate": "عند الحذف ستنتقل العناصر إلى المجلد الافتراضي.",
+  "favorites.newest": "المحفوظة مؤخرًا",
+  "favorites.unavailable": "المحتوى غير متاح",
+  "capability.favorites": "مفضلاتي"
+}

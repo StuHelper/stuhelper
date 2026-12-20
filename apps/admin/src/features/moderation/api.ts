@@ -1,4 +1,4 @@
-import { reviewPermissions } from '../academic/reviewPermissions'
+import { reviewPermissions, reviewRoutes } from '../academic/reviewPermissions'
 import type { HttpClient, components } from '@stuhelper/client-core'
 import { useRuntime, useScopedPages, useScopedQuery } from '@stuhelper/vue-core'
 import { covers } from '../../shared/scope'
@@ -44,7 +44,7 @@ export function useModerationPages(
         return { items: data!.items, next_cursor: data!.next_id ?? '' }
       }
       return (
-        await api().GET('/api/v1/admin/reviews', {
+        await api().GET(reviewRoutes.list, {
           params: {
             query: {
               school: current.school,
@@ -85,15 +85,15 @@ export function useDecisionDetail(id: string, queue: boolean) {
       let entry: AdminEntry | undefined
       if (!task) {
         entry = (
-          await api().GET('/api/v1/admin/reviews/{id}', {
+          await api().GET(reviewRoutes.detail, {
             params: { path: { id } },
           })
         ).data!
-      } else if (task.module === 'reviews') {
+      } else if (task.module === reviewPermissions.module) {
         const scope = {
           school: task.school,
           campus: task.campus || '*',
-          module: 'reviews',
+          module: reviewPermissions.module,
           group_id: '*',
         }
         const canReadReview =
@@ -103,7 +103,7 @@ export function useDecisionDetail(id: string, queue: boolean) {
           )
         if (canReadReview) {
           entry = (
-            await api().GET('/api/v1/admin/reviews/{id}', {
+            await api().GET(reviewRoutes.detail, {
               params: { path: { id: task.target_id } },
             })
           ).data
@@ -120,7 +120,7 @@ export function useDecisionHistory(id: string) {
     name: 'admin-decision-history',
     args: () => id,
     load: async (api, before_id) => {
-      const { data } = await api().GET('/api/v1/admin/reviews/{id}/decisions', {
+      const { data } = await api().GET(reviewRoutes.decisions, {
         params: { path: { id }, query: { before_id } },
       })
       return { items: data!.items, next_cursor: data!.next_id ?? '' }
@@ -139,7 +139,7 @@ export async function decide(
   const api = http.api()
   return queue
     ? (await api.POST('/api/v1/admin/moderation/tasks/{id}/decisions', { params, body })).data!
-    : (await api.POST('/api/v1/admin/reviews/{id}/moderate', { params, body })).data!
+    : (await api.POST(reviewRoutes.moderate, { params, body })).data!
 }
 
 export async function applyBatch(
@@ -156,13 +156,4 @@ export async function applyBatch(
       })
     ).data ?? []
   )
-}
-
-export async function revealAuthor(http: HttpClient, id: string, reason: string) {
-  return (
-    await http.api().POST('/api/v1/admin/reviews/{id}/author-reveal', {
-      params: { path: { id } },
-      body: { reason: reason.trim() || undefined },
-    })
-  ).data!
 }

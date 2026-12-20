@@ -4,6 +4,8 @@ import { useI18n } from 'vue-i18n'
 import { direction } from '@stuhelper/i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { ContentGuardSlot, useRuntime } from '@stuhelper/vue-core'
+import {provideFavorites} from './features/favorites/state'
+import FavoriteMoveDialog from './features/favorites/FavoriteMoveDialog.vue'
 import AppLayout from './app/layout/AppLayout.vue'
 import { installPageTransition } from './app/transition'
 import { provideAccess } from './features/account/access'
@@ -17,6 +19,7 @@ const { locale } = useI18n()
 const route = useRoute()
 const { sessionEpoch } = useRuntime()
 const { principal, current, ready, loading, logout } = provideAccess()
+const {move}=provideFavorites()
 installPageTransition(useRouter())
 </script>
 
@@ -45,6 +48,7 @@ installPageTransition(useRouter())
       </AppLayout>
       <ToastHost />
       <ConfirmHost />
+      <FavoriteMoveDialog v-if="move" :key="sessionEpoch" />
     </TooltipProvider>
   </ConfigProvider>
 </template>
