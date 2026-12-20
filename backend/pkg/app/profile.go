@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"strconv"
 	"strings"
 	"time"
 
@@ -135,9 +134,9 @@ type closure struct {
 	EffectiveAt time.Time `json:"closure_effective_at"`
 }
 
-func (a *routes) notifyClosure(ctx context.Context, tx pgx.Tx, uid, key string) error {
+func (a *routes) notifyClosure(ctx context.Context, tx pgx.Tx, uid, key, token string) error {
 	return a.NotifyTx(ctx, tx, NotificationEvent{OwnerID: uid, SourceModule: "identity", TargetKind: "account",
-		TitleKey: key, DedupKey: "closure:" + uid + ":" + key + ":" + strconv.FormatInt(time.Now().UnixNano(), 10)})
+		TitleKey: key, DedupKey: "closure:" + uid + ":" + key + ":" + token})
 }
 
 func (a *routes) requestClosure(ctx context.Context, _ *struct{}) (*output[closure], error) {
@@ -146,35 +145,35 @@ func (a *routes) requestClosure(ctx context.Context, _ *struct{}) (*output[closu
 		return nil, err
 	}
 	uid := Current(ctx).ID
-	var at pgtype.Timestamptz
+	var request sqlc.RequestClosureRow
 	err = pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
 		if err := GuardClosure(ctx, tx, uid); err != nil {
 			return err
 		}
 		var e error
-		at, e = sqlc.New(tx).RequestClosure(ctx, sqlc.RequestClosureParams{Uid: uid, Days: int32(days)})
+		request, e = sqlc.New(tx).RequestClosure(ctx, sqlc.RequestClosureParams{Uid: uid, Days: int32(days)})
 		if e != nil {
 			return e
 		}
-		return a.notifyClosure(ctx, tx, uid, "account.closure_requested")
+		return a.notifyClosure(ctx, tx, uid, "account.closure_requested", request.Token)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, Conflict()
 	}
-	return &output[closure]{closure{at.Time}}, err
+	return &output[closure]{closure{request.ClosureEffectiveAt.Time}}, err
 }
 
 func (a *routes) cancelClosure(ctx context.Context, _ *struct{}) (*struct{}, error) {
 	uid := Current(ctx).ID
 	err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
-		count, err := sqlc.New(tx).CancelClosure(ctx, uid)
+		token, err := sqlc.New(tx).CancelClosure(ctx, uid)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Conflict()
+		}
 		if err != nil {
 			return err
 		}
-		if count == 0 {
-			return Conflict()
-		}
-		return a.notifyClosure(ctx, tx, uid, "account.closure_cancelled")
+		return a.notifyClosure(ctx, tx, uid, "account.closure_cancelled", token)
 	})
 	return &struct{}{}, err
 }

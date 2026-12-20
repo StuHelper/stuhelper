@@ -63,6 +63,33 @@ type out[T any] struct{ Body T }
 
 func reply[T any](v T, err error) (*out[T], error) { return &out[T]{v}, app.ResourceError(err) }
 
+func pageIDs(ctx context.Context, q *sqlc.Queries, uid string, i *listInput, p settings, pos position) ([]pgtype.UUID, error) {
+	size := i.Limit + 1
+	after := pgtype.Timestamptz{Time: pos.UpdatedAt, Valid: pos.ID != ""}
+	switch {
+	case i.UnreadOnly && i.Box != "":
+		if after.Valid {
+			return q.ListUnreadNotificationIDsByBoxAfter(ctx, sqlc.ListUnreadNotificationIDsByBoxAfterParams{Uid: uid, Box: i.Box, UnreadDays: p.unread, AfterTime: after, AfterID: pos.ID, PageSize: size})
+		}
+		return q.ListUnreadNotificationIDsByBox(ctx, sqlc.ListUnreadNotificationIDsByBoxParams{Uid: uid, Box: i.Box, UnreadDays: p.unread, PageSize: size})
+	case i.UnreadOnly:
+		if after.Valid {
+			return q.ListUnreadNotificationIDsAfter(ctx, sqlc.ListUnreadNotificationIDsAfterParams{Uid: uid, UnreadDays: p.unread, AfterTime: after, AfterID: pos.ID, PageSize: size})
+		}
+		return q.ListUnreadNotificationIDs(ctx, sqlc.ListUnreadNotificationIDsParams{Uid: uid, UnreadDays: p.unread, PageSize: size})
+	case i.Box != "":
+		if after.Valid {
+			return q.ListNotificationIDsByBoxAfter(ctx, sqlc.ListNotificationIDsByBoxAfterParams{Uid: uid, Box: i.Box, UnreadDays: p.unread, ReadDays: p.read, AfterTime: after, AfterID: pos.ID, PageSize: size})
+		}
+		return q.ListNotificationIDsByBox(ctx, sqlc.ListNotificationIDsByBoxParams{Uid: uid, Box: i.Box, UnreadDays: p.unread, ReadDays: p.read, PageSize: size})
+	default:
+		if after.Valid {
+			return q.ListNotificationIDsAfter(ctx, sqlc.ListNotificationIDsAfterParams{Uid: uid, UnreadDays: p.unread, ReadDays: p.read, AfterTime: after, AfterID: pos.ID, PageSize: size})
+		}
+		return q.ListNotificationIDs(ctx, sqlc.ListNotificationIDsParams{Uid: uid, UnreadDays: p.unread, ReadDays: p.read, PageSize: size})
+	}
+}
+
 func list(ctx context.Context, a *app.API, i *listInput) (NotificationPage, error) {
 	uid := app.Current(ctx).ID
 	codec := app.Codec[position]{Key: []byte(a.Config().CursorKey), MaxBytes: 256,
@@ -75,13 +102,20 @@ func list(ctx context.Context, a *app.API, i *listInput) (NotificationPage, erro
 			return page, err
 		}
 	}
-	p, err := policies(ctx, a.Queries())
-	if err != nil {
-		return page, err
-	}
-	rows, err := a.Queries().ListNotifications(ctx, sqlc.ListNotificationsParams{
-		Uid: uid, Box: i.Box, UnreadOnly: i.UnreadOnly, ReadDays: p.read, UnreadDays: p.unread,
-		AfterTime: pgtype.Timestamptz{Time: pos.UpdatedAt, Valid: pos.ID != ""}, AfterID: pos.ID, PageSize: i.Limit + 1})
+	var rows []sqlc.ListNotificationsRow
+	err = pgx.BeginTxFunc(ctx, a.Pool(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		q := sqlc.New(tx)
+		p, err := policies(ctx, q)
+		if err != nil {
+			return err
+		}
+		ids, err := pageIDs(ctx, q, uid, i, p, pos)
+		if err != nil || len(ids) == 0 {
+			return err
+		}
+		rows, err = q.ListNotifications(ctx, sqlc.ListNotificationsParams{Uid: uid, Ids: ids})
+		return err
+	})
 	if err != nil {
 		return page, err
 	}
@@ -148,11 +182,11 @@ type notificationPreferencesInput struct {
 func mutate[T any](ctx context.Context, a *app.API, action, key string, in any, fn func(*sqlc.Queries, string) (T, error)) (*out[T], error) {
 	uid := app.Current(ctx).ID
 	opts := app.ReplayOptions{Pool: a.Pool(), Scope: "notifications." + action + ":" + uid, Key: key, Request: in, Authorize: func(tx pgx.Tx) error {
-		active, err := lockOwner(ctx, sqlc.New(tx), uid, false)
+		status, err := lockOwner(ctx, sqlc.New(tx), uid)
 		if err != nil {
 			return err
 		}
-		if !active {
+		if status == "" {
 			return app.NotFound()
 		}
 		return nil

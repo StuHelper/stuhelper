@@ -153,7 +153,7 @@ func (w Writer) insert(ctx context.Context, r Review, c ReviewContent) (Review, 
 	}
 	if r.State == "published" {
 		err = w.adjust(ctx, r, "")
-		if err == nil && r.Kind == "reply" {
+		if err == nil && r.Kind == "reply" && w.NotifyReply != nil {
 			err = w.NotifyReply(ctx, w.Tx, r.ID, w.UID)
 		}
 	} else {

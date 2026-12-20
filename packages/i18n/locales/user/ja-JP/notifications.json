@@ -2,6 +2,7 @@
   "capability.notifications": "お知らせ",
   "notifications.title": "お知らせ",
   "notifications.unread": "お知らせ、未読 {count} 件",
+  "notifications.unreadCount": "未読 {count} 件",
   "notifications.unreadMark": "未読",
   "notifications.boxesLabel": "お知らせの種類",
   "notifications.boxes.all": "すべて",

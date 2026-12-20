@@ -11,7 +11,11 @@ describe('notification targets', () => {
     ['review_reply', '/reviews/1234567890', '/me/reviews/' + target.target_id],
     ['resource', '/resources/1234567890', '/me/resources'],
     ['community_post', '/community/posts/1234567890', '/me/posts'],
-    ['community_comment', '/community/posts/1234567890#comments', '/me/posts'],
+    [
+      'community_comment',
+      '/community/posts/1234567890#comments',
+      '/community/posts/1234567890#comments',
+    ],
     ['role_binding', '/me', '/me'],
     ['account', '/me/account', '/me/account'],
   ]
@@ -20,6 +24,8 @@ describe('notification targets', () => {
     expect(targetRoute({ ...item, target_status: 'unavailable' })).toBeNull()
     expect(targetRoute({ ...item, target_status: 'accessible' })).toBe(link)
     expect(targetRoute({ ...item, target_status: 'owner_only' })).toBe(own)
+    if (target_kind === 'community_comment')
+      expect(targetRoute({ ...item, target_status: 'owner_only', target_code: '' })).toBeNull()
     if (target_kind !== 'role_binding' && target_kind !== 'account')
       expect(targetRoute({ ...item, target_status: 'accessible', target_code: '' })).toBeNull()
   })

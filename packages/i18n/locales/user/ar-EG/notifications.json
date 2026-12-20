@@ -2,6 +2,7 @@
   "capability.notifications": "الإشعارات",
   "notifications.title": "الإشعارات",
   "notifications.unread": "الإشعارات غير المقروءة: {count}",
+  "notifications.unreadCount": "غير المقروءة: {count}",
   "notifications.unreadMark": "غير مقروء",
   "notifications.boxesLabel": "فئات الإشعارات",
   "notifications.boxes.all": "الكل",

@@ -70,8 +70,8 @@ func TestExpireNotifications(t *testing.T) {
 		`INSERT INTO core.notifications(owner_id,box,kind,source_module,target_kind,title_key,read_at,updated_at,created_at)
          SELECT $1,'system','account','identity','account','account.closure_requested',
              CASE WHEN i%2=0 THEN now()-interval '2 days' END,
-             CASE WHEN i=2001 THEN now() ELSE now()-interval '4 days' END,now()-interval '5 days'
-         FROM generate_series(1,2001) i`,
+             CASE WHEN i=4003 THEN now() ELSE now()-interval '4 days' END,now()-interval '5 days'
+         FROM generate_series(1,4003) i`,
 		`INSERT INTO core.notification_dedup(owner_id,dedup_key,created_at)
          SELECT $1,i::text,CASE WHEN i=2002 THEN now()-interval '2 days' ELSE now()-interval '4 days' END
          FROM generate_series(1,2002) i`,
@@ -80,11 +80,20 @@ func TestExpireNotifications(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if n, err := q.ExpireNotifications(ctx, sqlc.ExpireNotificationsParams{ReadDays: 1, UnreadDays: 3}); err != nil || n != 1000 {
+	if n, err := q.ExpireReadNotifications(ctx, 1); err != nil || n != 1000 {
 		t.Fatal(n, err)
 	}
-	if n, err := q.ExpireNotificationDedup(ctx, 3); err != nil || n != 1000 {
+	if n, err := q.ExpireUnreadNotifications(ctx, 3); err != nil || n != 1000 {
 		t.Fatal(n, err)
+	}
+	keys, err := q.ExpiredNotificationKeys(ctx, 3)
+	if err != nil || len(keys) != 1000 {
+		t.Fatal(len(keys), err)
+	}
+	for i := 1; i < len(keys); i++ {
+		if keys[i-1].DedupKey >= keys[i].DedupKey {
+			t.Fatal("dedup keys out of order")
+		}
 	}
 	worker := ExpireNotificationsWorker{pool: p}
 	if err := worker.Work(ctx, nil); err != nil {

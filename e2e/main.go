@@ -86,7 +86,7 @@ func run() error {
 	if _, err = p.Exec(ctx, `
  INSERT INTO identity.users(username,display_name,password_hash)
  SELECT name,name,u.password_hash FROM identity.users u,
-   unnest(ARRAY['notice_author','notice_peer','notice_owner','notice_reporter','notice_history','notice_empty']) name
+   unnest(ARRAY['notice_author','notice_peer','notice_owner','notice_reporter','notice_history','notice_empty','notice_comment']) name
  WHERE u.username='member';
  INSERT INTO core.notifications(owner_id,box,kind,source_module,target_kind,title_key,created_at,updated_at)
  SELECT u.id,'system','account','identity','account','account.closure_cancelled',stamp,stamp

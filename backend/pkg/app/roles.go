@@ -104,6 +104,24 @@ func (a *routes) deleteRole(ctx context.Context, in *deleteInput) (*struct{}, er
 			return event, Forbidden()
 		}
 		event.Before = old
+		rows, err := tx.Query(ctx, `DELETE FROM platform.role_bindings WHERE role_id=$1
+			RETURNING id::text, user_id::text, school, module`, in.ID)
+		if err != nil {
+			return event, err
+		}
+		bindings, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (BindingRecord, error) {
+			b := BindingRecord{RoleCode: old.Code}
+			err := row.Scan(&b.ID, &b.UserID, &b.School, &b.Module)
+			return b, err
+		})
+		if err != nil {
+			return event, err
+		}
+		for _, b := range bindings {
+			if err = a.notifyBinding(ctx, tx, b, "system.role_revoked"); err != nil {
+				return event, err
+			}
+		}
 		_, err = tx.Exec(ctx, "DELETE FROM platform.roles WHERE id=$1", in.ID)
 		return event, err
 	})

@@ -2,6 +2,7 @@
   "capability.notifications": "通知中心",
   "notifications.title": "通知中心",
   "notifications.unread": "通知中心，{count} 条未读",
+  "notifications.unreadCount": "{count} 条未读",
   "notifications.unreadMark": "未读",
   "notifications.boxesLabel": "通知分类",
   "notifications.boxes.all": "全部",

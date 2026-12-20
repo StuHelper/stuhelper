@@ -2,6 +2,7 @@
   "capability.notifications": "Notificaciones",
   "notifications.title": "Notificaciones",
   "notifications.unread": "Notificaciones sin leer: {count}",
+  "notifications.unreadCount": "{count} sin leer",
   "notifications.unreadMark": "Sin leer",
   "notifications.boxesLabel": "Categorías de notificaciones",
   "notifications.boxes.all": "Todas",

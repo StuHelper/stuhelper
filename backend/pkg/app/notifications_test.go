@@ -123,13 +123,14 @@ func TestNotificationDelivery(t *testing.T) {
 		if err := enqueue(ev, nil); err != nil {
 			t.Fatal(err)
 		}
+		f.drainNotifications()
 	}
 	items := f.notices(m, "")
 	n := findNotice(t, items, ev.TitleKey, 1)
 	if n.TargetID != nil || n.TargetStatus != "accessible" || n.Box != "system" {
 		t.Fatal(n)
 	}
-	f.count(2, "SELECT count(*) FROM platform.river_job WHERE kind='deliver_notification' AND queue='notifications' AND max_attempts=5 AND state='completed'")
+	f.count(1, "SELECT count(*) FROM platform.river_job WHERE kind='deliver_notification' AND queue='notifications' AND max_attempts=5 AND state='completed'")
 	id := inbox + "/" + n.ID
 	root.do("POST", id+"/read", "", 404)
 	root.do("DELETE", id, "", 404)
@@ -186,6 +187,8 @@ func TestNotificationDelivery(t *testing.T) {
 	findNotice(t, items, "interaction.reply", 0)
 	findNotice(t, items, "interaction.like", 0)
 	findNotice(t, items, "account.closure_cancelled", 1)
+	f.count(2, `SELECT count(*) FROM core.notification_dedup WHERE dedup_key LIKE 'closure:%:account.closure_%'
+        AND uuid_extract_version(split_part(dedup_key, ':', 4)::uuid)=7`)
 	f.exec("UPDATE identity.users SET status='closing',closure_effective_at=now() WHERE id=$1", uid)
 	ev.DedupKey = "closure:after"
 	ev.TitleKey = "account.closure_requested"
@@ -258,7 +261,11 @@ func TestNotificationCommunity(t *testing.T) {
 	p := decode[community.CommunityReceipt](t, m.do("POST", posts, square+"}", 200))
 	path := "community/posts/" + p.Code
 	manage := "admin/community/posts/" + p.ID + "/moderate"
-	for _, method := range []string{"PUT", "PUT", "DELETE", "PUT"} {
+	other.do("PUT", path+"/like", "", 200)
+	f.drainNotifications()
+	const likeJobs = "SELECT count(*) FROM platform.river_job WHERE args->>'title_key'='interaction.like'"
+	f.count(1, likeJobs)
+	for _, method := range []string{"PUT", "DELETE", "PUT"} {
 		other.do(method, path+"/like", "", 200)
 	}
 	c := decode[community.CommunityReceipt](t, root.do("POST", path+"/comments", `{"body":"PRIVATE-COMMENT","anonymous":true}`, 200))
@@ -266,7 +273,7 @@ func TestNotificationCommunity(t *testing.T) {
 	if like := findNotice(t, items, "interaction.like", 1); like.ActorCount != 1 {
 		t.Fatal(like)
 	}
-	f.count(2, "SELECT count(*) FROM platform.river_job WHERE args->>'title_key'='interaction.like'")
+	f.count(1, likeJobs)
 	f.count(1, `SELECT count(*) FROM core.notification_dedup WHERE dedup_key ~ '^like:[0-9a-f]{16}:community_post:'`)
 	root.do("PUT", "admin/policies/community.default_moderation_mode", `{"school":"east","value":"pending","expected_revision":0}`, 200)
 	pending := decode[community.CommunityReceipt](t, other.do("POST", path+"/comments", fmt.Sprintf(`{"parent_id":%q,"body":"PRIVATE-CHILD","anonymous":true}`, c.ID), 200))
@@ -342,6 +349,10 @@ func TestNotificationResources(t *testing.T) {
 	if n.TargetTitle != "Atlas" || n.TargetStatus != "owner_only" || n.TargetCode != draft.Code {
 		t.Fatal(n)
 	}
+	m.do("DELETE", "resources/"+draft.ID, `{"expected_revision":3}`, 200)
+	if n = findNotice(t, f.notices(m, ""), "content.rejected", 1); n.TargetStatus != "unavailable" || n.TargetTitle != "" || n.TargetCode != "" {
+		t.Fatal(n)
+	}
 	live := submit("Notes")
 	f.decision(live.Task, "approve")
 	if n = findNotice(t, f.notices(m, ""), "content.approved", 1); n.TargetStatus != "accessible" {
@@ -362,9 +373,13 @@ func TestNotificationResources(t *testing.T) {
 		t.Fatal(n)
 	}
 	root.do("POST", "admin/resources/"+live.ID+"/moderate", `{"expected_revision":5,"action":"remove"}`, 200)
-	if n = findNotice(t, f.notices(m, ""), "content.removed", 1); n.TargetStatus != "unavailable" || n.TargetTitle != "" {
+	if n = findNotice(t, f.notices(m, ""), "content.removed", 1); n.TargetStatus != "owner_only" || n.TargetTitle != "Notes" || n.TargetCode != live.Code {
 		t.Fatal(n)
 	}
+	root.do("POST", "admin/resources/"+live.ID+"/moderate", `{"expected_revision":6,"action":"restore"}`, 200)
+	deletion := decode[resourceResult](t, m.do("POST", req, `{"kind":"delete_request","reason":"duplicate"}`, 200))
+	f.decision(deletion.Task, "approve")
+	findNotice(t, f.notices(m, ""), "content.removed", 2)
 }
 
 func TestNotificationBindingsAndPagination(t *testing.T) {
@@ -430,4 +445,158 @@ func TestNotificationBindingsAndPagination(t *testing.T) {
 	m.do("POST", inbox+"/"+items[0].ID+"/read", "", 404)
 	m.do("POST", readAll, "", 200)
 	f.count(2, "SELECT count(*) FROM core.notifications WHERE read_at IS NULL")
+}
+
+func TestNotificationClosingWrites(t *testing.T) {
+	f := notificationClients(t)
+	m := f.member
+	p := f.post()
+	f.root.do("POST", "reviews/"+p.ShortCode+"/replies", `{"body":"hello"}`, 200)
+	f.drainNotifications()
+	m.do("POST", "profile/closure", "", 200)
+	n := findNotice(t, f.notices(m, ""), "account.closure_requested", 1)
+	path := inbox + "/" + n.ID
+	body := `{"reply_enabled":false,"like_enabled":true,"expected_revision":0}`
+	for _, status := range []int{200, 401} {
+		if status == 401 {
+			f.exec("UPDATE identity.users SET closure_effective_at=now() WHERE username='member'")
+		}
+		read := m.do("POST", path+"/read", "", status)
+		all := m.do("POST", inbox+"/read-all", "", status)
+		m.do("DELETE", path, "", status)
+		m.do("PUT", prefs, body, status)
+		if status == 200 && (decode[notifications.UnreadSummary](t, read).Count != 1 || decode[notifications.UnreadSummary](t, all).Count != 0) {
+			t.Fatal("incorrect cooling-off receipts")
+		}
+	}
+}
+
+func TestNotificationLikeBurst(t *testing.T) {
+	// Leave workers stopped to exercise River uniqueness before any claim is committed.
+	f := reviewClients(t)
+	p := decode[community.CommunityReceipt](t, f.member.do("POST", posts, square+"}", 200))
+	for _, method := range []string{"PUT", "DELETE", "PUT"} {
+		f.root.do(method, "community/posts/"+p.Code+"/like", "", 200)
+	}
+	f.count(1, "SELECT count(*) FROM platform.river_job WHERE args->>'title_key'='interaction.like' AND state='available'")
+}
+
+func TestNotificationLikeReenabled(t *testing.T) {
+	f := notificationClients(t)
+	p := decode[community.CommunityReceipt](t, f.member.do("POST", posts, square+"}", 200))
+	path := "community/posts/" + p.Code + "/like"
+	f.member.do("PUT", prefs, `{"reply_enabled":true,"like_enabled":false,"expected_revision":0}`, 200)
+	f.root.do("PUT", path, "", 200)
+	findNotice(t, f.notices(f.member, ""), "interaction.like", 0)
+	f.count(0, "SELECT count(*) FROM core.notification_dedup WHERE dedup_key LIKE 'like:%'")
+	f.member.do("PUT", prefs, `{"reply_enabled":true,"like_enabled":true,"expected_revision":1}`, 200)
+	f.root.do("DELETE", path, "", 200)
+	f.root.do("PUT", path, "", 200)
+	findNotice(t, f.notices(f.member, ""), "interaction.like", 1)
+}
+
+func TestNotificationRoleDeletion(t *testing.T) {
+	f := notificationClients(t)
+	other := f.reporter()
+	role := f.root.createRole("reviewer", moderatePermission)
+	const scope = `,"school":"east","campus":"main","module":"reviews"`
+	memberID := f.root.grant("member", role, scope)
+	otherID := f.root.grant("reporter", role, scope)
+	f.root.do("DELETE", "admin/roles/"+role, "", 204)
+	for _, tc := range []struct {
+		who client
+		id  string
+	}{{f.member, memberID}, {other, otherID}} {
+		n := findNotice(t, f.notices(tc.who, ""), "system.role_revoked", 1)
+		if n.TargetID == nil || *n.TargetID != tc.id || n.Params != (NotificationParams{RoleCode: "reviewer", School: "east", Module: "reviews"}) {
+			t.Fatal(n)
+		}
+	}
+}
+
+func TestNotificationReviewDecisions(t *testing.T) {
+	f := notificationClients(t)
+	path := "reviews/" + f.post().ShortCode
+	f.policy(modePolicy, `"pending"`, 0)
+	decide := func(body, action string) {
+		task := decode[reviews.ActionResult](t, f.member.do("POST", path+"/actions", body, 200))
+		f.decision(task.TaskID, action)
+	}
+	for i, action := range []string{"reject", "hide", "remove"} {
+		decide(`{"action":"append","body":"proposal"}`, action)
+		if n := findNotice(t, f.notices(f.member, ""), "content.rejected", i+1); n.TargetStatus != "accessible" {
+			t.Fatal(n)
+		}
+	}
+	decide(`{"action":"append","body":"approved"}`, "approve")
+	findNotice(t, f.notices(f.member, ""), "content.approved", 1)
+	decide(`{"action":"request_delete","reason":"duplicate"}`, "reject")
+	findNotice(t, f.notices(f.member, ""), "content.rejected", 4)
+	decide(`{"action":"request_delete","reason":"duplicate"}`, "approve")
+	findNotice(t, f.notices(f.member, ""), "content.removed", 1)
+}
+
+func TestNotificationFirstPublication(t *testing.T) {
+	for _, kind := range []string{"comment", "reply"} {
+		for _, via := range []string{"appeal", "restore"} {
+			t.Run(kind+"/"+via, func(t *testing.T) {
+				f := notificationClients(t)
+				author := f.reporter()
+				var manage, appeal, task, postID string
+				if kind == "comment" {
+					p := decode[community.CommunityReceipt](t, f.member.do("POST", posts, square+"}", 200))
+					postID = p.ID
+					f.root.do("PUT", "admin/policies/community.default_moderation_mode", `{"school":"east","value":"pending","expected_revision":0}`, 200)
+					c := decode[community.CommunityReceipt](t, author.do("POST", "community/posts/"+p.Code+"/comments", `{"body":"pending"}`, 200))
+					manage, appeal, task = "admin/community/comments/"+c.ID+"/moderate", "community/comments/"+c.ID, c.Task
+				} else {
+					r := f.post()
+					f.policy(modePolicy, `"pending"`, 0)
+					c := decode[reviews.Review](t, author.do("POST", "reviews/"+r.ShortCode+"/replies", `{"body":"pending"}`, 200))
+					manage, appeal, task = reviewAdmin+c.ID+"/moderate", "reviews/"+c.ShortCode+"/actions", f.waiting()[0].ID
+				}
+				direct := func(action string, revision int) {
+					f.root.do("POST", manage, fmt.Sprintf(`{"action":%q,"expected_revision":%d}`, action, revision), 200)
+				}
+				f.decision(task, "hide")
+				findNotice(t, f.notices(f.member, ""), "interaction.reply", 0)
+				if kind == "comment" {
+					n := findNotice(t, f.notices(author, ""), "content.hidden", 1)
+					if n.TargetStatus != "owner_only" || n.TargetTitle != "Stargazing" || n.TargetCode == "" {
+						t.Fatal(n)
+					}
+					author.do("GET", "me/posts/"+n.TargetCode+"/moderated-comments", "", 200)
+				}
+				if via == "restore" {
+					direct("restore", 2)
+				} else if kind == "comment" {
+					a := decode[community.CommunityReceipt](t, author.do("POST", appeal+"/requests", `{"kind":"appeal","reason":"review"}`, 200))
+					f.decision(a.Task, "approve")
+				} else {
+					a := decode[reviews.ActionResult](t, author.do("POST", appeal, `{"action":"appeal","reason":"review"}`, 200))
+					f.decision(a.TaskID, "approve")
+				}
+				first := findNotice(t, f.notices(f.member, ""), "interaction.reply", 1)
+				direct("hide", 3)
+				direct("restore", 4)
+				if n := findNotice(t, f.notices(f.member, ""), "interaction.reply", 1); n.ID != first.ID || n.ActorCount != 1 {
+					t.Fatal(n)
+				}
+				if kind == "comment" {
+					direct("remove", 5)
+					if n := findNotice(t, f.notices(author, ""), "content.removed", 1); n.TargetStatus != "owner_only" || n.TargetTitle != "Stargazing" {
+						t.Fatal(n)
+					}
+					if via == "restore" {
+						author.do("DELETE", appeal, `{"expected_revision":6}`, 200)
+					} else {
+						f.root.do("POST", "admin/community/posts/"+postID+"/moderate", `{"expected_revision":1,"action":"hide"}`, 200)
+					}
+					if n := findNotice(t, f.notices(author, ""), "content.removed", 1); n.TargetStatus != "unavailable" || n.TargetTitle != "" || n.TargetCode != "" {
+						t.Fatal(n)
+					}
+				}
+			})
+		}
+	}
 }

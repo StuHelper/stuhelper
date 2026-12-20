@@ -107,6 +107,8 @@ func (f reviewFixture) waitBlocked(tx pgx.Tx, n int) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
 	for {
 		if _, err := tx.Exec(ctx, "SELECT pg_stat_clear_snapshot()"); err != nil {
 			t.Fatal(err)
@@ -118,7 +120,11 @@ func (f reviewFixture) waitBlocked(tx pgx.Tx, n int) {
 		if count >= n {
 			return
 		}
-		time.Sleep(10 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-tick.C:
+		}
 	}
 }
 

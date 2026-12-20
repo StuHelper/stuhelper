@@ -3190,6 +3190,7 @@ test('M3c • preference conflicts, moderation privacy, role notices and author 
     await expect(reply).toBeChecked()
     await expect(like).not.toBeChecked()
     await reply.uncheck()
+    await expect(sheet.getByRole('alert')).toHaveCount(0)
     await like.check()
     const saved = response(owner, 'PUT', preferences)
     await button(sheet, '保存设置').click()
@@ -3306,6 +3307,54 @@ test('M3c • preference conflicts, moderation privacy, role notices and author 
   }
 })
 
+test('M3c • a fresh inbox reconciles a zero badge and opens a hidden comment for appeal', async ({
+  page,
+  browser,
+}) => {
+  const author = await browser.newPage()
+  try {
+    await page.goto(admin)
+    await login(page, 'admin')
+    await noticeLogin(author, 'notice_comment')
+    await author.locator('.nav-links a[href="/campus"]').click()
+    await expect(author).toHaveURL(web + '/campus')
+    await expect(badge(author)).toHaveCount(0)
+    const requests = trackUnreadRequests(author)
+    const post = await noticePost(author, 'Comment appeal')
+    const body = 'A moderated comment'
+    const comment = await writeFixture(author, web, 'post', post + '/comments', { body })
+    await writeFixture(page, admin, 'post', 'admin/community/comments/' + comment.id + '/moderate', {
+      action: 'hide',
+      expected_revision: 1,
+    })
+    await expect.poll(() => notices(author), notificationPoll).toMatchObject([
+      { title_key: 'content.hidden', target_status: 'owner_only', target_kind: 'community_comment' },
+    ])
+    expect(requests).toEqual([])
+    await bell(author).click()
+    const rows = notificationRows(author)
+    await expect(rows).toContainText('Comment appeal')
+    await expect(button(author, '全部标为已读')).toBeEnabled()
+    await expect(badge(author)).toHaveText('1')
+    await expect(author.locator('.d-chip .num')).toHaveText(['1', '1'])
+    await expect(author.locator('.d-chip .num').last()).toHaveAttribute('aria-label', '1 条未读')
+    expect(requests).toHaveLength(1)
+    await rows.locator('.note').click()
+    await expect(author).toHaveURL(web + '/' + post + '#comments')
+    await expect(badge(author)).toHaveCount(0)
+    const moderated = author.locator('#comments article').filter({ hasText: body })
+    await button(moderated, '申诉').click()
+    const dialog = author.getByRole('dialog')
+    await dialog.locator('textarea').fill('Please review this comment')
+    const appealed = response(author, 'POST', 'community/comments/' + comment.id + '/requests')
+    await button(dialog, '提交').click()
+    expect((await appealed).status()).toBe(200)
+    expect(requests).toHaveLength(1)
+  } finally {
+    await author.close()
+  }
+})
+
 test('M3c • retention, signed cursor, Arabic mobile inbox and shared computer logout', async ({
   page,
   browser,
@@ -3351,9 +3400,18 @@ test('M3c • retention, signed cursor, Arabic mobile inbox and shared computer 
     await button(modal, '确认提交').click()
     expect((await saved).status()).toBe(200)
     await expect(card.getByText('已保存', { exact: true })).toBeVisible()
-    await reader.reload()
+    // The old page still shows rows which expired while it was open.
+    const expired = reader.waitForResponse(
+      (r) => r.url().endsWith('/read') && r.request().method() === 'POST',
+    )
+    await button(rows.last(), '标为已读').click()
+    expect((await expired).status()).toBe(404)
     await expect(rows).toHaveCount(1)
     await expect(badge(reader)).toHaveText('1')
+    await expect(reader.locator('.notice-error')).toBeVisible()
+    await field(reader, 'unread_only').check()
+    await expect(reader.locator('.notice-error')).toHaveCount(0)
+    await field(reader, 'unread_only').uncheck()
 
     await signOutWeb(reader)
     await expect(bell(reader)).toHaveCount(0)

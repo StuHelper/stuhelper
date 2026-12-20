@@ -194,7 +194,7 @@ func (h reviewHandler) ApplyDecision(ctx context.Context, tx pgx.Tx, t Moderatio
 	kind := "review"
 	if subject.Kind == "reply" {
 		kind = "review_reply"
-		if t.ContentKind == kind && (subject.State == "pending" || subject.State == "flagged") && s == "published" {
+		if subject.State != "published" && s == "published" {
 			if err = h.notifyReply(ctx, tx, t.TargetID, subject.Uid); err != nil {
 				return 0, "", err
 			}

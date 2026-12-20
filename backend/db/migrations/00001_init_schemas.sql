@@ -751,8 +751,8 @@ CREATE TABLE core.notifications (
 );
 CREATE INDEX notifications_owner_browse ON core.notifications (owner_id, updated_at DESC, id DESC);
 CREATE INDEX notifications_owner_box ON core.notifications (owner_id, box, updated_at DESC, id DESC);
-CREATE INDEX notifications_owner_unread ON core.notifications (owner_id, updated_at DESC, id DESC) WHERE read_at IS NULL;
-CREATE INDEX notifications_interaction_agg ON core.notifications (owner_id, source_module, target_kind, target_id, title_key)
+CREATE INDEX notifications_owner_unread ON core.notifications (owner_id, updated_at DESC, id DESC) INCLUDE (box) WHERE read_at IS NULL;
+CREATE INDEX notifications_interaction_agg ON core.notifications (owner_id, source_module, target_kind, target_id, title_key, updated_at DESC, id DESC)
     WHERE kind = 'interaction' AND read_at IS NULL;
 CREATE INDEX notifications_expire_read ON core.notifications (read_at) WHERE read_at IS NOT NULL;
 CREATE INDEX notifications_expire_unread ON core.notifications (updated_at) WHERE read_at IS NULL;

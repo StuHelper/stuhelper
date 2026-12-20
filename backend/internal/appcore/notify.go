@@ -14,6 +14,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 )
 
 // ActorID is used only for self-suppression. In particular it must not survive
@@ -121,7 +122,19 @@ func (a *API) NotifyTx(ctx context.Context, tx pgx.Tx, ev NotificationEvent) err
 	if err := ev.Normalize(); err != nil {
 		return err
 	}
-	_, err := a.river.InsertTx(ctx, tx, NotificationJobArgs{ev}, &river.InsertOpts{Queue: "notifications", MaxAttempts: 5})
+	opts := &river.InsertOpts{Queue: "notifications", MaxAttempts: 5}
+	if ev.DedupKey != "" {
+		// Only the worker claims a key, after evaluating the recipient's preferences.
+		claimed, err := sqlc.New(tx).NotificationClaimed(ctx, sqlc.NotificationClaimedParams{Uid: ev.OwnerID, DedupKey: ev.DedupKey})
+		if err != nil || claimed {
+			return err
+		}
+		opts.UniqueOpts = river.UniqueOpts{ByArgs: true, ByQueue: true, ByState: []rivertype.JobState{
+			rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning,
+			rivertype.JobStateRetryable, rivertype.JobStateScheduled,
+		}}
+	}
+	_, err := a.river.InsertTx(ctx, tx, NotificationJobArgs{ev}, opts)
 	return err
 }
 
@@ -170,6 +183,13 @@ func NotifyDecision(ctx context.Context, tx pgx.Tx, notify NotifyFunc, n Decisio
 			return send(n.OwnerID, "appeal.approved")
 		}
 		return send(n.OwnerID, "appeal.rejected")
+	}
+	if strings.HasSuffix(t.ContentKind, "_delete_request") && d.Action == "approve" {
+		return send(n.OwnerID, "content.removed")
+	}
+	if t.ContentKind == "review_append" && d.Action != "approve" {
+		// Only the proposal was rejected. The original review stays published.
+		return send(n.OwnerID, "content.rejected")
 	}
 	key := map[string]string{"approve": "content.approved", "reject": "content.rejected", "hide": "content.hidden", "remove": "content.removed", "restore": "content.restored"}[d.Action]
 	if key == "" {

@@ -1,4 +1,4 @@
-import type { components, HttpClient } from '@stuhelper/client-core'
+import { HttpError, type components, type HttpClient } from '@stuhelper/client-core'
 import { useRuntime, useScopedMutation, useScopedPages, useScopedQuery } from '@stuhelper/vue-core'
 
 type Schema = components['schemas']
@@ -52,9 +52,20 @@ function useSummaryMutation<T>(
   }
   return useScopedMutation<T, Summary>(async (http, input, key) => {
     const epoch = sessionEpoch.value
-    const summary = await write(http, input, key)
-    onSuccess(summary, epoch)
-    return summary
+    try {
+      const summary = await write(http, input, key)
+      onSuccess(summary, epoch)
+      return summary
+    } catch (error) {
+      if (epoch === sessionEpoch.value && error instanceof HttpError && error.status === 404) {
+        // Expired or deleted elsewhere. Refresh both snapshots for this session.
+        await Promise.all([
+          client.invalidateQueries({ queryKey: ['notifications-list', epoch] }),
+          client.invalidateQueries({ queryKey: ['notifications-unread', epoch] }),
+        ])
+      }
+      throw error
+    }
   })
 }
 
@@ -128,10 +139,9 @@ export function targetRoute(
       if (owner) return '/me/resources'
       return code ? '/resources/' + code : null
     case 'community_post':
-    case 'community_comment':
       if (owner) return '/me/posts'
-      return code
-        ? '/community/posts/' + code + (n.target_kind === 'community_comment' ? '#comments' : '')
-        : null
+      return code ? '/community/posts/' + code : null
+    case 'community_comment':
+      return code ? '/community/posts/' + code + '#comments' : null
   }
 }

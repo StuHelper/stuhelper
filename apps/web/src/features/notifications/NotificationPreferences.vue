@@ -21,7 +21,9 @@ const draft = ref<typeof data.value>()
 const current = computed(() => draft.value ?? data.value)
 
 function toggle(key: (typeof settings)[number]) {
-  if (current.value && !busy.value) draft.value = { ...current.value, [key]: !current.value[key] }
+  if (!current.value || busy.value) return
+  save.reset()
+  draft.value = { ...current.value, [key]: !current.value[key] }
 }
 
 function submit() {

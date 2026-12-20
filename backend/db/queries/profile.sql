@@ -26,11 +26,11 @@ WHERE id=sqlc.arg(uid)::text::uuid;
 -- name: RequestClosure :one
 UPDATE identity.users SET status='closing', closure_requested_at=now(),
     closure_effective_at=now()+sqlc.arg(days)::int*interval '24 hours',updated_at=now()
-WHERE id=sqlc.arg(uid)::text::uuid AND status='active' RETURNING closure_effective_at;
+WHERE id=sqlc.arg(uid)::text::uuid AND status='active' RETURNING closure_effective_at,uuidv7()::text AS token;
 
--- name: CancelClosure :execrows
+-- name: CancelClosure :one
 UPDATE identity.users SET status='active',closure_requested_at=NULL,closure_effective_at=NULL,updated_at=now()
-WHERE id=sqlc.arg(uid)::text::uuid AND status='closing' AND closure_effective_at>now();
+WHERE id=sqlc.arg(uid)::text::uuid AND status='closing' AND closure_effective_at>now() RETURNING uuidv7()::text AS token;
 
 -- name: IdentitySummary :one
 SELECT u.id::text AS id, u.username, u.display_name, u.status,

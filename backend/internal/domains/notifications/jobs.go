@@ -48,17 +48,19 @@ func policies(ctx context.Context, q *sqlc.Queries) (settings, error) {
 	return settings{int32(read), int32(unread), int32(seconds)}, nil
 }
 
-func lockOwner(ctx context.Context, q *sqlc.Queries, uid string, closureRequest bool) (bool, error) {
+// Lock the account through the write or replay, serializing with closure finalization.
+func lockOwner(ctx context.Context, q *sqlc.Queries, uid string) (string, error) {
 	row, err := q.LockNotificationOwner(ctx, uid)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
+		return "", nil
 	}
-	if err != nil || (row.ClosureEffectiveAt.Valid && !row.ClosureEffectiveAt.Time.After(row.CheckedAt.Time)) {
-		return false, err
+	if err != nil {
+		return "", err
 	}
-	// RequestClosure changes the status before River can see the job.
-	// Only its own receipt is deliverable during the cooling-off period.
-	return row.Status == "active" || (closureRequest && row.Status == "closing" && row.ClosureEffectiveAt.Valid), nil
+	if row.Status == "active" || (row.Status == "closing" && row.ClosureEffectiveAt.Valid && row.ClosureEffectiveAt.Time.After(row.CheckedAt.Time)) {
+		return row.Status, nil
+	}
+	return "", nil
 }
 
 type DeliverNotificationWorker struct {
@@ -80,8 +82,9 @@ func deliver(ctx context.Context, q *sqlc.Queries, ev app.NotificationEvent) err
 	if err := ev.Normalize(); err != nil {
 		return err
 	}
-	ok, err := lockOwner(ctx, q, ev.OwnerID, ev.TitleKey == "account.closure_requested")
-	if err != nil || !ok {
+	status, err := lockOwner(ctx, q, ev.OwnerID)
+	// A closing account can still manage its inbox but receives only the closure receipt.
+	if err != nil || status == "" || (status == "closing" && ev.TitleKey != "account.closure_requested") {
 		return err
 	}
 	if ev.Kind == "interaction" {
@@ -134,21 +137,48 @@ type ExpireNotificationsWorker struct {
 
 func (w *ExpireNotificationsWorker) Work(ctx context.Context, _ *river.Job[expireNotifications]) error {
 	q := sqlc.New(w.pool)
+	p, err := policies(ctx, q)
+	if err != nil {
+		return err
+	}
+	for _, batch := range []struct {
+		expire func(context.Context, int32) (int64, error)
+		days   int32
+	}{
+		{q.ExpireReadNotifications, p.read},
+		{q.ExpireUnreadNotifications, p.unread},
+	} {
+		for {
+			n, err := batch.expire(ctx, batch.days)
+			if err != nil {
+				return err
+			}
+			if n < 1000 {
+				break
+			}
+		}
+	}
+	return drainDedup(ctx, q, q.ExpiredNotificationKeys, max(p.read, p.unread))
+}
+
+// A single ordered batch per round trip keeps account closure and retention
+// deletes in the same primary-key order without granting UPDATE on dedup.
+func drainDedup[T any](ctx context.Context, q *sqlc.Queries, selectKeys func(context.Context, T) ([]sqlc.CoreNotificationDedup, error), arg T) error {
 	for {
-		p, err := policies(ctx, q)
-		if err != nil {
+		keys, err := selectKeys(ctx, arg)
+		if err != nil || len(keys) == 0 {
 			return err
 		}
-		n, err := q.ExpireNotifications(ctx, sqlc.ExpireNotificationsParams{ReadDays: p.read, UnreadDays: p.unread})
-		if err != nil {
-			return err
+		batch := make([]sqlc.DeleteNotificationDedupParams, len(keys))
+		for i, k := range keys {
+			batch[i] = sqlc.DeleteNotificationDedupParams(k)
 		}
-		d, err := q.ExpireNotificationDedup(ctx, max(p.read, p.unread))
-		if err != nil || n < 1000 && d < 1000 {
+		if err = q.DeleteNotificationDedup(ctx, batch).Close(); err != nil || len(keys) < 1000 {
 			return err
 		}
 	}
 }
+
 func (*Extension) RegisterWorkers(w *river.Workers, p *pgxpool.Pool) error {
 	river.AddWorker(w, &DeliverNotificationWorker{pool: p})
 	river.AddWorker(w, &ExpireNotificationsWorker{pool: p})
@@ -168,5 +198,5 @@ func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error
 	if err := q.DeleteNotificationPreferences(ctx, uid); err != nil {
 		return err
 	}
-	return q.DeleteNotificationDedup(ctx, uid)
+	return drainDedup(ctx, q, q.OwnerNotificationKeys, uid)
 }

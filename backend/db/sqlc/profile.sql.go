@@ -11,17 +11,16 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const cancelClosure = `-- name: CancelClosure :execrows
+const cancelClosure = `-- name: CancelClosure :one
 UPDATE identity.users SET status='active',closure_requested_at=NULL,closure_effective_at=NULL,updated_at=now()
-WHERE id=$1::text::uuid AND status='closing' AND closure_effective_at>now()
+WHERE id=$1::text::uuid AND status='closing' AND closure_effective_at>now() RETURNING uuidv7()::text AS token
 `
 
-func (q *Queries) CancelClosure(ctx context.Context, uid string) (int64, error) {
-	result, err := q.db.Exec(ctx, cancelClosure, uid)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) CancelClosure(ctx context.Context, uid string) (string, error) {
+	row := q.db.QueryRow(ctx, cancelClosure, uid)
+	var token string
+	err := row.Scan(&token)
+	return token, err
 }
 
 const deleteUserIdentities = `-- name: DeleteUserIdentities :exec
@@ -175,7 +174,7 @@ func (q *Queries) PublicProfile(ctx context.Context, username string) (PublicPro
 const requestClosure = `-- name: RequestClosure :one
 UPDATE identity.users SET status='closing', closure_requested_at=now(),
     closure_effective_at=now()+$1::int*interval '24 hours',updated_at=now()
-WHERE id=$2::text::uuid AND status='active' RETURNING closure_effective_at
+WHERE id=$2::text::uuid AND status='active' RETURNING closure_effective_at,uuidv7()::text AS token
 `
 
 type RequestClosureParams struct {
@@ -183,11 +182,16 @@ type RequestClosureParams struct {
 	Uid  string `json:"uid"`
 }
 
-func (q *Queries) RequestClosure(ctx context.Context, arg RequestClosureParams) (pgtype.Timestamptz, error) {
+type RequestClosureRow struct {
+	ClosureEffectiveAt pgtype.Timestamptz `json:"closure_effective_at"`
+	Token              string             `json:"token"`
+}
+
+func (q *Queries) RequestClosure(ctx context.Context, arg RequestClosureParams) (RequestClosureRow, error) {
 	row := q.db.QueryRow(ctx, requestClosure, arg.Days, arg.Uid)
-	var closure_effective_at pgtype.Timestamptz
-	err := row.Scan(&closure_effective_at)
-	return closure_effective_at, err
+	var i RequestClosureRow
+	err := row.Scan(&i.ClosureEffectiveAt, &i.Token)
+	return i, err
 }
 
 const revokeUserSessions = `-- name: RevokeUserSessions :exec

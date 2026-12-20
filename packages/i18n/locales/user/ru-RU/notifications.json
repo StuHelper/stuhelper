@@ -2,6 +2,7 @@
   "capability.notifications": "Уведомления",
   "notifications.title": "Уведомления",
   "notifications.unread": "Уведомления, непрочитанных: {count}",
+  "notifications.unreadCount": "Непрочитанных: {count}",
   "notifications.unreadMark": "Не прочитано",
   "notifications.boxesLabel": "Категории уведомлений",
   "notifications.boxes.all": "Все",

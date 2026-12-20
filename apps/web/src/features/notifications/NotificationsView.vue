@@ -49,10 +49,18 @@ const unreadOnly = computed(() => values.value.unread_only === 'true')
 const summary = useUnreadCount()
 const count = (name: (typeof boxes)[number]) =>
   (name === 'all' ? summary.data.value?.count : summary.data.value?.by_box[name]) ?? 0
-const { data, isPending, error, refetch, isFetchingNextPage, fetchNextPage } = useNotifications(
-  () => ({ box: activeBox.value, unread_only: unreadOnly.value }),
-)
+const {
+  data,
+  isPending,
+  error,
+  refetch,
+  isFetching,
+  dataUpdatedAt,
+  isFetchingNextPage,
+  fetchNextPage,
+} = useNotifications(() => ({ box: activeBox.value, unread_only: unreadOnly.value }))
 const rows = computed(() => data.value?.pages.flatMap((p) => p.items) ?? [])
+const hasUnread = computed(() => rows.value.some((item) => !item.read_at))
 const mark = useMarkRead()
 const markAll = useMarkAllRead()
 const remove = useDeleteNotification()
@@ -70,7 +78,20 @@ watch(summary.data, (next, previous) => {
   )
     void refetch()
 })
+// A fresh list may precede the shell's next poll. Ignore old pages during a
+// refresh and the interval between a local write receipt and its list update.
+watch(
+  [rows, dataUpdatedAt, summary.data],
+  () => {
+    if (writing.value || isFetching.value || summary.isFetching.value || !summary.data.value) return
+    if (hasUnread.value && count(box.value) === 0) void summary.refetch()
+  },
+  { immediate: true },
+)
 const failure = ref<unknown>()
+watch([box, unreadOnly], () => {
+  failure.value = undefined
+})
 const onError = (error: unknown) => {
   failure.value = error
 }
@@ -111,7 +132,12 @@ function roleDetails({ params }: Notification) {
 <template>
   <MeLayout :title="t('notifications.title')">
     <template #actions>
-      <button type="button" class="btn btn-sm" :disabled="writing || !count(box)" @click="readAll">
+      <button
+        type="button"
+        class="btn btn-sm"
+        :disabled="writing || (!count(box) && !hasUnread)"
+        @click="readAll"
+      >
         <CheckCheck aria-hidden="true" />{{ t('notifications.readAll') }}
       </button>
       <button type="button" class="btn btn-sm" @click="preferences = true">
@@ -132,7 +158,7 @@ function roleDetails({ params }: Notification) {
           <span
             v-if="count(name)"
             class="num"
-            :aria-label="t('notifications.unread', { count: format.number(count(name)) })"
+            :aria-label="t('notifications.unreadCount', { count: format.number(count(name)) })"
             >{{ format.number(count(name)) }}</span
           >
         </button>

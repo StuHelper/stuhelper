@@ -12,6 +12,9 @@ ON CONFLICT (owner_id) DO UPDATE SET reply_enabled=excluded.reply_enabled, like_
     revision=p.revision+1, updated_at=now()
 RETURNING reply_enabled, like_enabled, revision;
 
+-- name: NotificationClaimed :one
+SELECT EXISTS(SELECT FROM core.notification_dedup WHERE owner_id=sqlc.arg(uid)::text::uuid AND dedup_key=sqlc.arg(dedup_key));
+
 -- name: ClaimNotification :one
 INSERT INTO core.notification_dedup(owner_id,dedup_key) VALUES (sqlc.arg(uid)::text::uuid,sqlc.arg(dedup_key))
 ON CONFLICT DO NOTHING RETURNING dedup_key;
@@ -57,24 +60,39 @@ DELETE FROM core.notifications WHERE owner_id=sqlc.arg(uid)::text::uuid;
 -- name: DeleteNotificationPreferences :exec
 DELETE FROM core.notification_preferences WHERE owner_id=sqlc.arg(uid)::text::uuid;
 
--- name: DeleteNotificationDedup :exec
-DELETE FROM core.notification_dedup WHERE owner_id=sqlc.arg(uid)::text::uuid;
+-- name: OwnerNotificationKeys :many
+SELECT * FROM core.notification_dedup WHERE owner_id=sqlc.arg(uid)::text::uuid
+ORDER BY owner_id,dedup_key LIMIT 1000;
 
--- name: ExpireNotifications :execrows
-DELETE FROM core.notifications n WHERE n.id IN (
-    SELECT x.id FROM core.notifications x
-    WHERE (x.read_at IS NOT NULL AND x.read_at < now()-make_interval(days => sqlc.arg(read_days)::int))
-       OR (x.read_at IS NULL AND x.updated_at < now()-make_interval(days => sqlc.arg(unread_days)::int))
-    LIMIT 1000 FOR UPDATE SKIP LOCKED
-);
+-- Keep each batch bounded even if the planner would hash-join against the whole table.
+-- ctid stays inside one statement and the selected rows are locked before deletion.
 
--- The runtime role has no UPDATE privilege on dedup, so cannot SELECT FOR UPDATE here.
--- name: ExpireNotificationDedup :execrows
-DELETE FROM core.notification_dedup d WHERE (d.owner_id,d.dedup_key) IN (
-    SELECT x.owner_id,x.dedup_key FROM core.notification_dedup x
-    WHERE x.created_at < now()-make_interval(days => sqlc.arg(days)::int)
-    ORDER BY x.created_at LIMIT 1000
-);
+-- name: ExpireReadNotifications :execrows
+DELETE FROM core.notifications n WHERE n.ctid=ANY(ARRAY(
+    SELECT ctid FROM core.notifications
+    WHERE read_at IS NOT NULL AND read_at < now()-make_interval(days => sqlc.arg(days)::int)
+    ORDER BY read_at LIMIT 1000 FOR UPDATE SKIP LOCKED
+));
+
+-- name: ExpireUnreadNotifications :execrows
+DELETE FROM core.notifications n WHERE n.ctid=ANY(ARRAY(
+    SELECT ctid FROM core.notifications
+    WHERE read_at IS NULL AND updated_at < now()-make_interval(days => sqlc.arg(days)::int)
+    ORDER BY updated_at LIMIT 1000 FOR UPDATE SKIP LOCKED
+));
+
+-- The runtime role cannot lock dedup rows with FOR UPDATE. A DELETE USING
+-- join can reorder the keys, so both cleanup paths feed ordered keys to pgx.
+-- name: ExpiredNotificationKeys :many
+SELECT * FROM (
+    SELECT * FROM core.notification_dedup
+    WHERE created_at < now()-make_interval(days => sqlc.arg(days)::int)
+    ORDER BY created_at LIMIT 1000
+) batch ORDER BY owner_id,dedup_key;
+
+-- Check the original timestamp in case a key was reclaimed after selection.
+-- name: DeleteNotificationDedup :batchexec
+DELETE FROM core.notification_dedup WHERE owner_id=$1 AND dedup_key=$2 AND created_at=$3;
 
 -- name: NotificationReporter :one
 SELECT coalesce(reporter_id::text,'')::text AS uid FROM platform.moderation_tasks WHERE id=sqlc.arg(task)::text::uuid;
@@ -99,21 +117,68 @@ SELECT parent.author_id::text,parent.id::text,'community_comment'::text
 FROM core.community_comments c JOIN core.community_comments parent ON parent.id=c.parent_id
 WHERE c.id=sqlc.arg(comment)::text::uuid AND c.state='published';
 
+-- Each combination has a stable plan, including after pgx switches to a generic plan.
+-- Select only the page IDs here. Resolve visibility once for that page in the same snapshot.
+
+-- name: ListNotificationIDs :many
+SELECT id FROM core.notifications WHERE owner_id=sqlc.arg(uid)::text::uuid
+  AND ((read_at IS NULL AND updated_at >= now()-make_interval(days => sqlc.arg(unread_days)::int))
+    OR (read_at IS NOT NULL AND read_at >= now()-make_interval(days => sqlc.arg(read_days)::int)))
+ORDER BY updated_at DESC,id DESC LIMIT sqlc.arg(page_size);
+
+-- name: ListNotificationIDsAfter :many
+SELECT id FROM core.notifications WHERE owner_id=sqlc.arg(uid)::text::uuid
+  AND ((read_at IS NULL AND updated_at >= now()-make_interval(days => sqlc.arg(unread_days)::int))
+    OR (read_at IS NOT NULL AND read_at >= now()-make_interval(days => sqlc.arg(read_days)::int)))
+  AND (updated_at,id) < (sqlc.arg(after_time)::timestamptz,sqlc.arg(after_id)::text::uuid)
+ORDER BY updated_at DESC,id DESC LIMIT sqlc.arg(page_size);
+
+-- name: ListNotificationIDsByBox :many
+SELECT id FROM core.notifications WHERE owner_id=sqlc.arg(uid)::text::uuid
+  AND box=sqlc.arg(box)
+  AND ((read_at IS NULL AND updated_at >= now()-make_interval(days => sqlc.arg(unread_days)::int))
+    OR (read_at IS NOT NULL AND read_at >= now()-make_interval(days => sqlc.arg(read_days)::int)))
+ORDER BY updated_at DESC,id DESC LIMIT sqlc.arg(page_size);
+
+-- name: ListNotificationIDsByBoxAfter :many
+SELECT id FROM core.notifications WHERE owner_id=sqlc.arg(uid)::text::uuid
+  AND box=sqlc.arg(box)
+  AND ((read_at IS NULL AND updated_at >= now()-make_interval(days => sqlc.arg(unread_days)::int))
+    OR (read_at IS NOT NULL AND read_at >= now()-make_interval(days => sqlc.arg(read_days)::int)))
+  AND (updated_at,id) < (sqlc.arg(after_time)::timestamptz,sqlc.arg(after_id)::text::uuid)
+ORDER BY updated_at DESC,id DESC LIMIT sqlc.arg(page_size);
+
+-- name: ListUnreadNotificationIDs :many
+SELECT id FROM core.notifications WHERE owner_id=sqlc.arg(uid)::text::uuid
+  AND read_at IS NULL AND updated_at >= now()-make_interval(days => sqlc.arg(unread_days)::int)
+ORDER BY updated_at DESC,id DESC LIMIT sqlc.arg(page_size);
+
+-- name: ListUnreadNotificationIDsAfter :many
+SELECT id FROM core.notifications WHERE owner_id=sqlc.arg(uid)::text::uuid
+  AND read_at IS NULL AND updated_at >= now()-make_interval(days => sqlc.arg(unread_days)::int)
+  AND (updated_at,id) < (sqlc.arg(after_time)::timestamptz,sqlc.arg(after_id)::text::uuid)
+ORDER BY updated_at DESC,id DESC LIMIT sqlc.arg(page_size);
+
+-- name: ListUnreadNotificationIDsByBox :many
+SELECT id FROM core.notifications WHERE owner_id=sqlc.arg(uid)::text::uuid
+  AND box=sqlc.arg(box)
+  AND read_at IS NULL AND updated_at >= now()-make_interval(days => sqlc.arg(unread_days)::int)
+ORDER BY updated_at DESC,id DESC LIMIT sqlc.arg(page_size);
+
+-- name: ListUnreadNotificationIDsByBoxAfter :many
+SELECT id FROM core.notifications WHERE owner_id=sqlc.arg(uid)::text::uuid
+  AND box=sqlc.arg(box)
+  AND read_at IS NULL AND updated_at >= now()-make_interval(days => sqlc.arg(unread_days)::int)
+  AND (updated_at,id) < (sqlc.arg(after_time)::timestamptz,sqlc.arg(after_id)::text::uuid)
+ORDER BY updated_at DESC,id DESC LIMIT sqlc.arg(page_size);
+
 -- name: ListNotifications :many
-WITH page AS (
-    SELECT n.* FROM core.notifications n
-    WHERE n.owner_id=sqlc.arg(uid)::text::uuid AND (sqlc.arg(box)::text='' OR n.box=sqlc.arg(box))
-      AND ((n.read_at IS NULL AND n.updated_at >= now()-make_interval(days => sqlc.arg(unread_days)::int))
-        OR (NOT sqlc.arg(unread_only)::bool AND n.read_at IS NOT NULL AND n.read_at >= now()-make_interval(days => sqlc.arg(read_days)::int)))
-      AND (sqlc.arg(after_id)::text='' OR (n.updated_at,n.id)<(sqlc.arg(after_time)::timestamptz,nullif(sqlc.arg(after_id),'')::uuid))
-    ORDER BY n.updated_at DESC,n.id DESC LIMIT sqlc.arg(page_size)
-)
 SELECT n.id::text AS id, n.box,n.kind,n.source_module,n.target_kind,coalesce(n.target_id::text,'')::text AS target_id,
     n.title_key,n.reason_code,n.params,n.actor_count,n.read_at,n.created_at,n.updated_at,
     (CASE WHEN t.visible THEN 'accessible' WHEN t.own THEN 'owner_only' ELSE 'unavailable' END)::text AS target_status,
     (CASE WHEN t.visible OR t.own THEN t.title ELSE '' END)::text AS target_title,
     (CASE WHEN t.visible OR t.own THEN t.code ELSE '' END)::text AS target_code
-FROM page n LEFT JOIN LATERAL (
+FROM core.notifications n LEFT JOIN LATERAL (
     SELECT true AS visible,false AS own,''::text AS title,''::text AS code
     WHERE n.target_kind IN ('role_binding','account')
     UNION ALL
@@ -124,7 +189,9 @@ FROM page n LEFT JOIN LATERAL (
     WHERE r.id=n.target_id AND ((n.target_kind='review' AND r.kind<>'reply') OR (n.target_kind='review_reply' AND r.kind='reply'))
     UNION ALL
     SELECT r.state='published' AND v.state='published' AND c.status='active',
-        r.uploader_id=n.owner_id AND r.state<>'removed',r.title,r.short_code
+        r.uploader_id=n.owner_id AND (r.state<>'removed' OR r.active_version_id IS NOT NULL OR EXISTS(
+            SELECT FROM core.resource_versions rv WHERE rv.resource_id=r.id AND rv.state='rejected'
+        )),r.title,r.short_code
     FROM core.resources r JOIN core.schools s ON s.id=r.school_id AND s.status='active'
     JOIN core.courses c ON c.id=r.course_id
     LEFT JOIN core.resource_versions v ON v.id=r.active_version_id
@@ -135,15 +202,15 @@ FROM page n LEFT JOIN LATERAL (
     FROM core.community_posts p JOIN core.schools s ON s.id=p.school_id AND s.status='active'
     WHERE n.target_kind='community_post' AND p.id=n.target_id
     UNION ALL
-    SELECT c.state='published' AND p.live,c.author_id=n.owner_id,
-        CASE WHEN p.live OR p.author_id=n.owner_id THEN p.title ELSE '' END,
-        CASE WHEN p.live OR p.author_id=n.owner_id THEN p.short_code ELSE '' END
+    SELECT c.state='published' AND p.live,
+        c.author_id=n.owner_id AND p.live AND c.state IN ('hidden','removed'),p.title,p.short_code
     FROM core.community_comments c JOIN core.schools s ON s.id=c.school_id AND s.status='active'
     JOIN LATERAL (
-        SELECT x.title,x.short_code,x.author_id,
+        SELECT x.title,x.short_code,
             x.state='published' AND core.community_link_available(x.school_id,x.linked_kind,x.linked_id) AS live
         FROM core.community_posts x WHERE x.id=c.post_id AND x.school_id=c.school_id
     ) p ON true
     WHERE n.target_kind='community_comment' AND c.id=n.target_id
 ) t ON true
+WHERE n.owner_id=sqlc.arg(uid)::text::uuid AND n.id=ANY(sqlc.arg(ids)::uuid[])
 ORDER BY n.updated_at DESC,n.id DESC;

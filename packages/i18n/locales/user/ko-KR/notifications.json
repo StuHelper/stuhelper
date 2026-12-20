@@ -2,6 +2,7 @@
   "capability.notifications": "알림",
   "notifications.title": "알림",
   "notifications.unread": "알림, 읽지 않음 {count}개",
+  "notifications.unreadCount": "읽지 않음 {count}개",
   "notifications.unreadMark": "읽지 않음",
   "notifications.boxesLabel": "알림 유형",
   "notifications.boxes.all": "전체",

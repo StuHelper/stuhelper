@@ -112,6 +112,14 @@ func (t target) transition(ctx context.Context, tx pgx.Tx, state, except string)
 	t.Revision++
 	return t.CommunityReceipt, err
 }
+func (e *Extension) moderateTarget(ctx context.Context, tx pgx.Tx, t target, state, except string) (CommunityReceipt, error) {
+	r, err := t.transition(ctx, tx, state, except)
+	if err == nil && t.post != "" && t.State != "published" && r.State == "published" {
+		err = notifyComment(ctx, tx, e.notify, t)
+	}
+	return r, err
+}
+
 func (e *Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, task moderation.Task, d moderation.Decision) (int32, string, error) {
 	t, err := lock(ctx, tx, task.TargetID, "", strings.HasPrefix(task.ContentKind, "community_comment"))
 	if err != nil {
@@ -140,14 +148,9 @@ func (e *Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, task moderatio
 	default:
 		return 0, "", app.Invalid()
 	}
-	r, err := t.transition(ctx, tx, state, task.ID)
+	r, err := e.moderateTarget(ctx, tx, t, state, task.ID)
 	if err != nil {
 		return 0, "", err
-	}
-	if task.ContentKind == "community_comment" && t.State == "pending" && r.State == "published" {
-		if err = notifyComment(ctx, tx, e.notify, t); err != nil {
-			return 0, "", err
-		}
 	}
 	notice.Revision = r.Revision
 	return r.Revision, r.State, app.NotifyDecision(ctx, tx, e.notify, notice)
@@ -219,7 +222,7 @@ func (e *Extension) admin(a *app.API) {
 					if b.Action == "restore" && t.State != "hidden" && t.State != "removed" {
 						return CommunityReceipt{}, app.Conflict()
 					}
-					result, err = t.transition(ctx, tx, state, "")
+					result, err = e.moderateTarget(ctx, tx, t, state, "")
 					if err == nil {
 						err = app.NotifyDecision(ctx, tx, e.notify, app.DecisionNotice{
 							Task:     moderation.Task{Direct: true, Module: e.Module(), TargetID: t.ID},

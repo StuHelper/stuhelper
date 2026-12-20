@@ -2,6 +2,7 @@
   "capability.notifications": "Notifications",
   "notifications.title": "Notifications",
   "notifications.unread": "Notifications, non lues : {count}",
+  "notifications.unreadCount": "{count} non lues",
   "notifications.unreadMark": "Non lue",
   "notifications.boxesLabel": "Catégories de notifications",
   "notifications.boxes.all": "Toutes",

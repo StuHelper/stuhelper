@@ -118,15 +118,6 @@ func (q *Queries) DeleteNotification(ctx context.Context, arg DeleteNotification
 	return result.RowsAffected(), nil
 }
 
-const deleteNotificationDedup = `-- name: DeleteNotificationDedup :exec
-DELETE FROM core.notification_dedup WHERE owner_id=$1::text::uuid
-`
-
-func (q *Queries) DeleteNotificationDedup(ctx context.Context, uid string) error {
-	_, err := q.db.Exec(ctx, deleteNotificationDedup, uid)
-	return err
-}
-
 const deleteNotificationPreferences = `-- name: DeleteNotificationPreferences :exec
 DELETE FROM core.notification_preferences WHERE owner_id=$1::text::uuid
 `
@@ -145,43 +136,69 @@ func (q *Queries) DeleteOwnerNotifications(ctx context.Context, uid string) erro
 	return err
 }
 
-const expireNotificationDedup = `-- name: ExpireNotificationDedup :execrows
-DELETE FROM core.notification_dedup d WHERE (d.owner_id,d.dedup_key) IN (
-    SELECT x.owner_id,x.dedup_key FROM core.notification_dedup x
-    WHERE x.created_at < now()-make_interval(days => $1::int)
-    ORDER BY x.created_at LIMIT 1000
-)
+const expireReadNotifications = `-- name: ExpireReadNotifications :execrows
+
+DELETE FROM core.notifications n WHERE n.ctid=ANY(ARRAY(
+    SELECT ctid FROM core.notifications
+    WHERE read_at IS NOT NULL AND read_at < now()-make_interval(days => $1::int)
+    ORDER BY read_at LIMIT 1000 FOR UPDATE SKIP LOCKED
+))
 `
 
-// The runtime role has no UPDATE privilege on dedup, so cannot SELECT FOR UPDATE here.
-func (q *Queries) ExpireNotificationDedup(ctx context.Context, days int32) (int64, error) {
-	result, err := q.db.Exec(ctx, expireNotificationDedup, days)
+// Keep each batch bounded even if the planner would hash-join against the whole table.
+// ctid stays inside one statement and the selected rows are locked before deletion.
+func (q *Queries) ExpireReadNotifications(ctx context.Context, days int32) (int64, error) {
+	result, err := q.db.Exec(ctx, expireReadNotifications, days)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
 }
 
-const expireNotifications = `-- name: ExpireNotifications :execrows
-DELETE FROM core.notifications n WHERE n.id IN (
-    SELECT x.id FROM core.notifications x
-    WHERE (x.read_at IS NOT NULL AND x.read_at < now()-make_interval(days => $1::int))
-       OR (x.read_at IS NULL AND x.updated_at < now()-make_interval(days => $2::int))
-    LIMIT 1000 FOR UPDATE SKIP LOCKED
-)
+const expireUnreadNotifications = `-- name: ExpireUnreadNotifications :execrows
+DELETE FROM core.notifications n WHERE n.ctid=ANY(ARRAY(
+    SELECT ctid FROM core.notifications
+    WHERE read_at IS NULL AND updated_at < now()-make_interval(days => $1::int)
+    ORDER BY updated_at LIMIT 1000 FOR UPDATE SKIP LOCKED
+))
 `
 
-type ExpireNotificationsParams struct {
-	ReadDays   int32 `json:"read_days"`
-	UnreadDays int32 `json:"unread_days"`
-}
-
-func (q *Queries) ExpireNotifications(ctx context.Context, arg ExpireNotificationsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, expireNotifications, arg.ReadDays, arg.UnreadDays)
+func (q *Queries) ExpireUnreadNotifications(ctx context.Context, days int32) (int64, error) {
+	result, err := q.db.Exec(ctx, expireUnreadNotifications, days)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const expiredNotificationKeys = `-- name: ExpiredNotificationKeys :many
+SELECT owner_id, dedup_key, created_at FROM (
+    SELECT owner_id, dedup_key, created_at FROM core.notification_dedup
+    WHERE created_at < now()-make_interval(days => $1::int)
+    ORDER BY created_at LIMIT 1000
+) batch ORDER BY owner_id,dedup_key
+`
+
+// The runtime role cannot lock dedup rows with FOR UPDATE. A DELETE USING
+// join can reorder the keys, so both cleanup paths feed ordered keys to pgx.
+func (q *Queries) ExpiredNotificationKeys(ctx context.Context, days int32) ([]CoreNotificationDedup, error) {
+	rows, err := q.db.Query(ctx, expiredNotificationKeys, days)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CoreNotificationDedup
+	for rows.Next() {
+		var i CoreNotificationDedup
+		if err := rows.Scan(&i.OwnerID, &i.DedupKey, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const insertNotification = `-- name: InsertNotification :exec
@@ -216,21 +233,188 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 	return err
 }
 
+const listNotificationIDs = `-- name: ListNotificationIDs :many
+
+SELECT id FROM core.notifications WHERE owner_id=$1::text::uuid
+  AND ((read_at IS NULL AND updated_at >= now()-make_interval(days => $2::int))
+    OR (read_at IS NOT NULL AND read_at >= now()-make_interval(days => $3::int)))
+ORDER BY updated_at DESC,id DESC LIMIT $4
+`
+
+type ListNotificationIDsParams struct {
+	Uid        string `json:"uid"`
+	UnreadDays int32  `json:"unread_days"`
+	ReadDays   int32  `json:"read_days"`
+	PageSize   int32  `json:"page_size"`
+}
+
+// Each combination has a stable plan, including after pgx switches to a generic plan.
+// Select only the page IDs here. Resolve visibility once for that page in the same snapshot.
+func (q *Queries) ListNotificationIDs(ctx context.Context, arg ListNotificationIDsParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listNotificationIDs,
+		arg.Uid,
+		arg.UnreadDays,
+		arg.ReadDays,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listNotificationIDsAfter = `-- name: ListNotificationIDsAfter :many
+SELECT id FROM core.notifications WHERE owner_id=$1::text::uuid
+  AND ((read_at IS NULL AND updated_at >= now()-make_interval(days => $2::int))
+    OR (read_at IS NOT NULL AND read_at >= now()-make_interval(days => $3::int)))
+  AND (updated_at,id) < ($4::timestamptz,$5::text::uuid)
+ORDER BY updated_at DESC,id DESC LIMIT $6
+`
+
+type ListNotificationIDsAfterParams struct {
+	Uid        string             `json:"uid"`
+	UnreadDays int32              `json:"unread_days"`
+	ReadDays   int32              `json:"read_days"`
+	AfterTime  pgtype.Timestamptz `json:"after_time"`
+	AfterID    string             `json:"after_id"`
+	PageSize   int32              `json:"page_size"`
+}
+
+func (q *Queries) ListNotificationIDsAfter(ctx context.Context, arg ListNotificationIDsAfterParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listNotificationIDsAfter,
+		arg.Uid,
+		arg.UnreadDays,
+		arg.ReadDays,
+		arg.AfterTime,
+		arg.AfterID,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listNotificationIDsByBox = `-- name: ListNotificationIDsByBox :many
+SELECT id FROM core.notifications WHERE owner_id=$1::text::uuid
+  AND box=$2
+  AND ((read_at IS NULL AND updated_at >= now()-make_interval(days => $3::int))
+    OR (read_at IS NOT NULL AND read_at >= now()-make_interval(days => $4::int)))
+ORDER BY updated_at DESC,id DESC LIMIT $5
+`
+
+type ListNotificationIDsByBoxParams struct {
+	Uid        string `json:"uid"`
+	Box        string `json:"box"`
+	UnreadDays int32  `json:"unread_days"`
+	ReadDays   int32  `json:"read_days"`
+	PageSize   int32  `json:"page_size"`
+}
+
+func (q *Queries) ListNotificationIDsByBox(ctx context.Context, arg ListNotificationIDsByBoxParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listNotificationIDsByBox,
+		arg.Uid,
+		arg.Box,
+		arg.UnreadDays,
+		arg.ReadDays,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listNotificationIDsByBoxAfter = `-- name: ListNotificationIDsByBoxAfter :many
+SELECT id FROM core.notifications WHERE owner_id=$1::text::uuid
+  AND box=$2
+  AND ((read_at IS NULL AND updated_at >= now()-make_interval(days => $3::int))
+    OR (read_at IS NOT NULL AND read_at >= now()-make_interval(days => $4::int)))
+  AND (updated_at,id) < ($5::timestamptz,$6::text::uuid)
+ORDER BY updated_at DESC,id DESC LIMIT $7
+`
+
+type ListNotificationIDsByBoxAfterParams struct {
+	Uid        string             `json:"uid"`
+	Box        string             `json:"box"`
+	UnreadDays int32              `json:"unread_days"`
+	ReadDays   int32              `json:"read_days"`
+	AfterTime  pgtype.Timestamptz `json:"after_time"`
+	AfterID    string             `json:"after_id"`
+	PageSize   int32              `json:"page_size"`
+}
+
+func (q *Queries) ListNotificationIDsByBoxAfter(ctx context.Context, arg ListNotificationIDsByBoxAfterParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listNotificationIDsByBoxAfter,
+		arg.Uid,
+		arg.Box,
+		arg.UnreadDays,
+		arg.ReadDays,
+		arg.AfterTime,
+		arg.AfterID,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNotifications = `-- name: ListNotifications :many
-WITH page AS (
-    SELECT n.id, n.owner_id, n.box, n.kind, n.source_module, n.target_kind, n.target_id, n.title_key, n.reason_code, n.params, n.actor_count, n.read_at, n.created_at, n.updated_at FROM core.notifications n
-    WHERE n.owner_id=$1::text::uuid AND ($2::text='' OR n.box=$2)
-      AND ((n.read_at IS NULL AND n.updated_at >= now()-make_interval(days => $3::int))
-        OR (NOT $4::bool AND n.read_at IS NOT NULL AND n.read_at >= now()-make_interval(days => $5::int)))
-      AND ($6::text='' OR (n.updated_at,n.id)<($7::timestamptz,nullif($6,'')::uuid))
-    ORDER BY n.updated_at DESC,n.id DESC LIMIT $8
-)
 SELECT n.id::text AS id, n.box,n.kind,n.source_module,n.target_kind,coalesce(n.target_id::text,'')::text AS target_id,
     n.title_key,n.reason_code,n.params,n.actor_count,n.read_at,n.created_at,n.updated_at,
     (CASE WHEN t.visible THEN 'accessible' WHEN t.own THEN 'owner_only' ELSE 'unavailable' END)::text AS target_status,
     (CASE WHEN t.visible OR t.own THEN t.title ELSE '' END)::text AS target_title,
     (CASE WHEN t.visible OR t.own THEN t.code ELSE '' END)::text AS target_code
-FROM page n LEFT JOIN LATERAL (
+FROM core.notifications n LEFT JOIN LATERAL (
     SELECT true AS visible,false AS own,''::text AS title,''::text AS code
     WHERE n.target_kind IN ('role_binding','account')
     UNION ALL
@@ -241,7 +425,9 @@ FROM page n LEFT JOIN LATERAL (
     WHERE r.id=n.target_id AND ((n.target_kind='review' AND r.kind<>'reply') OR (n.target_kind='review_reply' AND r.kind='reply'))
     UNION ALL
     SELECT r.state='published' AND v.state='published' AND c.status='active',
-        r.uploader_id=n.owner_id AND r.state<>'removed',r.title,r.short_code
+        r.uploader_id=n.owner_id AND (r.state<>'removed' OR r.active_version_id IS NOT NULL OR EXISTS(
+            SELECT FROM core.resource_versions rv WHERE rv.resource_id=r.id AND rv.state='rejected'
+        )),r.title,r.short_code
     FROM core.resources r JOIN core.schools s ON s.id=r.school_id AND s.status='active'
     JOIN core.courses c ON c.id=r.course_id
     LEFT JOIN core.resource_versions v ON v.id=r.active_version_id
@@ -252,29 +438,23 @@ FROM page n LEFT JOIN LATERAL (
     FROM core.community_posts p JOIN core.schools s ON s.id=p.school_id AND s.status='active'
     WHERE n.target_kind='community_post' AND p.id=n.target_id
     UNION ALL
-    SELECT c.state='published' AND p.live,c.author_id=n.owner_id,
-        CASE WHEN p.live OR p.author_id=n.owner_id THEN p.title ELSE '' END,
-        CASE WHEN p.live OR p.author_id=n.owner_id THEN p.short_code ELSE '' END
+    SELECT c.state='published' AND p.live,
+        c.author_id=n.owner_id AND p.live AND c.state IN ('hidden','removed'),p.title,p.short_code
     FROM core.community_comments c JOIN core.schools s ON s.id=c.school_id AND s.status='active'
     JOIN LATERAL (
-        SELECT x.title,x.short_code,x.author_id,
+        SELECT x.title,x.short_code,
             x.state='published' AND core.community_link_available(x.school_id,x.linked_kind,x.linked_id) AS live
         FROM core.community_posts x WHERE x.id=c.post_id AND x.school_id=c.school_id
     ) p ON true
     WHERE n.target_kind='community_comment' AND c.id=n.target_id
 ) t ON true
+WHERE n.owner_id=$1::text::uuid AND n.id=ANY($2::uuid[])
 ORDER BY n.updated_at DESC,n.id DESC
 `
 
 type ListNotificationsParams struct {
-	Uid        string             `json:"uid"`
-	Box        string             `json:"box"`
-	UnreadDays int32              `json:"unread_days"`
-	UnreadOnly bool               `json:"unread_only"`
-	ReadDays   int32              `json:"read_days"`
-	AfterID    string             `json:"after_id"`
-	AfterTime  pgtype.Timestamptz `json:"after_time"`
-	PageSize   int32              `json:"page_size"`
+	Uid string        `json:"uid"`
+	Ids []pgtype.UUID `json:"ids"`
 }
 
 type ListNotificationsRow struct {
@@ -297,16 +477,7 @@ type ListNotificationsRow struct {
 }
 
 func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsParams) ([]ListNotificationsRow, error) {
-	rows, err := q.db.Query(ctx, listNotifications,
-		arg.Uid,
-		arg.Box,
-		arg.UnreadDays,
-		arg.UnreadOnly,
-		arg.ReadDays,
-		arg.AfterID,
-		arg.AfterTime,
-		arg.PageSize,
-	)
+	rows, err := q.db.Query(ctx, listNotifications, arg.Uid, arg.Ids)
 	if err != nil {
 		return nil, err
 	}
@@ -335,6 +506,162 @@ func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsPa
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnreadNotificationIDs = `-- name: ListUnreadNotificationIDs :many
+SELECT id FROM core.notifications WHERE owner_id=$1::text::uuid
+  AND read_at IS NULL AND updated_at >= now()-make_interval(days => $2::int)
+ORDER BY updated_at DESC,id DESC LIMIT $3
+`
+
+type ListUnreadNotificationIDsParams struct {
+	Uid        string `json:"uid"`
+	UnreadDays int32  `json:"unread_days"`
+	PageSize   int32  `json:"page_size"`
+}
+
+func (q *Queries) ListUnreadNotificationIDs(ctx context.Context, arg ListUnreadNotificationIDsParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listUnreadNotificationIDs, arg.Uid, arg.UnreadDays, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnreadNotificationIDsAfter = `-- name: ListUnreadNotificationIDsAfter :many
+SELECT id FROM core.notifications WHERE owner_id=$1::text::uuid
+  AND read_at IS NULL AND updated_at >= now()-make_interval(days => $2::int)
+  AND (updated_at,id) < ($3::timestamptz,$4::text::uuid)
+ORDER BY updated_at DESC,id DESC LIMIT $5
+`
+
+type ListUnreadNotificationIDsAfterParams struct {
+	Uid        string             `json:"uid"`
+	UnreadDays int32              `json:"unread_days"`
+	AfterTime  pgtype.Timestamptz `json:"after_time"`
+	AfterID    string             `json:"after_id"`
+	PageSize   int32              `json:"page_size"`
+}
+
+func (q *Queries) ListUnreadNotificationIDsAfter(ctx context.Context, arg ListUnreadNotificationIDsAfterParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listUnreadNotificationIDsAfter,
+		arg.Uid,
+		arg.UnreadDays,
+		arg.AfterTime,
+		arg.AfterID,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnreadNotificationIDsByBox = `-- name: ListUnreadNotificationIDsByBox :many
+SELECT id FROM core.notifications WHERE owner_id=$1::text::uuid
+  AND box=$2
+  AND read_at IS NULL AND updated_at >= now()-make_interval(days => $3::int)
+ORDER BY updated_at DESC,id DESC LIMIT $4
+`
+
+type ListUnreadNotificationIDsByBoxParams struct {
+	Uid        string `json:"uid"`
+	Box        string `json:"box"`
+	UnreadDays int32  `json:"unread_days"`
+	PageSize   int32  `json:"page_size"`
+}
+
+func (q *Queries) ListUnreadNotificationIDsByBox(ctx context.Context, arg ListUnreadNotificationIDsByBoxParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listUnreadNotificationIDsByBox,
+		arg.Uid,
+		arg.Box,
+		arg.UnreadDays,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnreadNotificationIDsByBoxAfter = `-- name: ListUnreadNotificationIDsByBoxAfter :many
+SELECT id FROM core.notifications WHERE owner_id=$1::text::uuid
+  AND box=$2
+  AND read_at IS NULL AND updated_at >= now()-make_interval(days => $3::int)
+  AND (updated_at,id) < ($4::timestamptz,$5::text::uuid)
+ORDER BY updated_at DESC,id DESC LIMIT $6
+`
+
+type ListUnreadNotificationIDsByBoxAfterParams struct {
+	Uid        string             `json:"uid"`
+	Box        string             `json:"box"`
+	UnreadDays int32              `json:"unread_days"`
+	AfterTime  pgtype.Timestamptz `json:"after_time"`
+	AfterID    string             `json:"after_id"`
+	PageSize   int32              `json:"page_size"`
+}
+
+func (q *Queries) ListUnreadNotificationIDsByBoxAfter(ctx context.Context, arg ListUnreadNotificationIDsByBoxAfterParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listUnreadNotificationIDsByBoxAfter,
+		arg.Uid,
+		arg.Box,
+		arg.UnreadDays,
+		arg.AfterTime,
+		arg.AfterID,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -402,6 +729,22 @@ func (q *Queries) MarkNotificationRead(ctx context.Context, arg MarkNotification
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const notificationClaimed = `-- name: NotificationClaimed :one
+SELECT EXISTS(SELECT FROM core.notification_dedup WHERE owner_id=$1::text::uuid AND dedup_key=$2)
+`
+
+type NotificationClaimedParams struct {
+	Uid      string `json:"uid"`
+	DedupKey string `json:"dedup_key"`
+}
+
+func (q *Queries) NotificationClaimed(ctx context.Context, arg NotificationClaimedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, notificationClaimed, arg.Uid, arg.DedupKey)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const notificationPreferences = `-- name: NotificationPreferences :one
@@ -478,6 +821,31 @@ func (q *Queries) NotificationUnreadCount(ctx context.Context, arg NotificationU
 		&i.System,
 	)
 	return i, err
+}
+
+const ownerNotificationKeys = `-- name: OwnerNotificationKeys :many
+SELECT owner_id, dedup_key, created_at FROM core.notification_dedup WHERE owner_id=$1::text::uuid
+ORDER BY owner_id,dedup_key LIMIT 1000
+`
+
+func (q *Queries) OwnerNotificationKeys(ctx context.Context, uid string) ([]CoreNotificationDedup, error) {
+	rows, err := q.db.Query(ctx, ownerNotificationKeys, uid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CoreNotificationDedup
+	for rows.Next() {
+		var i CoreNotificationDedup
+		if err := rows.Scan(&i.OwnerID, &i.DedupKey, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const reviewReplyRecipients = `-- name: ReviewReplyRecipients :many
