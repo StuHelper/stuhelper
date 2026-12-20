@@ -212,6 +212,37 @@ type CoreMediaUpload struct {
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
 }
 
+type CoreNotification struct {
+	ID           pgtype.UUID        `json:"id"`
+	OwnerID      pgtype.UUID        `json:"owner_id"`
+	Box          string             `json:"box"`
+	Kind         string             `json:"kind"`
+	SourceModule string             `json:"source_module"`
+	TargetKind   string             `json:"target_kind"`
+	TargetID     pgtype.UUID        `json:"target_id"`
+	TitleKey     string             `json:"title_key"`
+	ReasonCode   string             `json:"reason_code"`
+	Params       []byte             `json:"params"`
+	ActorCount   int32              `json:"actor_count"`
+	ReadAt       pgtype.Timestamptz `json:"read_at"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CoreNotificationDedup struct {
+	OwnerID   pgtype.UUID        `json:"owner_id"`
+	DedupKey  string             `json:"dedup_key"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type CoreNotificationPreference struct {
+	OwnerID      pgtype.UUID        `json:"owner_id"`
+	ReplyEnabled bool               `json:"reply_enabled"`
+	LikeEnabled  bool               `json:"like_enabled"`
+	Revision     int32              `json:"revision"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
 type CoreResource struct {
 	ID               pgtype.UUID        `json:"id"`
 	ShortCode        string             `json:"short_code"`

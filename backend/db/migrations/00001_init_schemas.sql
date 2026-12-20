@@ -732,3 +732,43 @@ CREATE TABLE core.favorite_items (
 );
 CREATE INDEX favorite_items_target ON core.favorite_items (target_kind, target_id);
 CREATE INDEX favorite_items_owner ON core.favorite_items(owner_id,id);
+
+CREATE TABLE core.notifications (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    owner_id uuid NOT NULL REFERENCES identity.users(id),
+    box text NOT NULL CHECK (box IN ('interaction','review','system')),
+    kind text NOT NULL CHECK (kind IN ('interaction','business','security','account')),
+    source_module text NOT NULL CHECK (source_module <> ''),
+    target_kind text NOT NULL CHECK (target_kind <> ''),
+    target_id uuid,
+    title_key text NOT NULL CHECK (title_key <> ''),
+    reason_code text NOT NULL DEFAULT '',
+    params jsonb NOT NULL DEFAULT '{}'::jsonb,
+    actor_count int NOT NULL DEFAULT 1 CHECK (actor_count >= 1),
+    read_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX notifications_owner_browse ON core.notifications (owner_id, updated_at DESC, id DESC);
+CREATE INDEX notifications_owner_box ON core.notifications (owner_id, box, updated_at DESC, id DESC);
+CREATE INDEX notifications_owner_unread ON core.notifications (owner_id, updated_at DESC, id DESC) WHERE read_at IS NULL;
+CREATE INDEX notifications_interaction_agg ON core.notifications (owner_id, source_module, target_kind, target_id, title_key)
+    WHERE kind = 'interaction' AND read_at IS NULL;
+CREATE INDEX notifications_expire_read ON core.notifications (read_at) WHERE read_at IS NOT NULL;
+CREATE INDEX notifications_expire_unread ON core.notifications (updated_at) WHERE read_at IS NULL;
+
+CREATE TABLE core.notification_preferences (
+    owner_id uuid PRIMARY KEY REFERENCES identity.users(id),
+    reply_enabled boolean NOT NULL DEFAULT true,
+    like_enabled boolean NOT NULL DEFAULT true,
+    revision int NOT NULL DEFAULT 1,
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE core.notification_dedup (
+    owner_id uuid NOT NULL REFERENCES identity.users(id),
+    dedup_key text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (owner_id, dedup_key)
+);
+CREATE INDEX notification_dedup_created ON core.notification_dedup (created_at);

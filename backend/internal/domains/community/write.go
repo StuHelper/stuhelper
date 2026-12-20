@@ -269,7 +269,21 @@ type NewComment struct {
 	Body      string `json:"body" minLength:"1" maxLength:"4000"`
 }
 
-func (t target) comment(ctx context.Context, tx pgx.Tx, b NewComment) (CommunityReceipt, error) {
+func notifyComment(ctx context.Context, tx pgx.Tx, notify app.NotifyFunc, t target) error {
+	recipients, err := sqlc.New(tx).CommunityCommentRecipients(ctx, t.ID)
+	if err != nil {
+		return err
+	}
+	for _, r := range recipients {
+		if err = notify(ctx, tx, app.NotificationEvent{OwnerID: r.Uid, ActorID: t.uid, SourceModule: "community", TargetKind: r.TargetKind,
+			TargetID: r.Target, TitleKey: "interaction.reply", DedupKey: "reply:" + t.ID + ":" + r.Uid}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (t target) comment(ctx context.Context, tx pgx.Tx, b NewComment, notify app.NotifyFunc) (CommunityReceipt, error) {
 	if !t.live {
 		return CommunityReceipt{}, app.NotFound()
 	}
@@ -291,6 +305,9 @@ func (t target) comment(ctx context.Context, tx pgx.Tx, b NewComment) (Community
 	}
 	if state == "published" {
 		if _, err = tx.Exec(ctx, "UPDATE core.community_posts SET comment_count=comment_count+1 WHERE id=$1", t.post); err != nil {
+			return CommunityReceipt{}, err
+		}
+		if err = notifyComment(ctx, tx, notify, t); err != nil {
 			return CommunityReceipt{}, err
 		}
 	}

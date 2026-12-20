@@ -1012,6 +1012,72 @@ export interface paths {
         patch: operations["uploadPATCH"];
         trace?: never;
     };
+    "/api/v1/notifications": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/preferences": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["getNotificationPreferences"];
+        put: operations["updateNotificationPreferences"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/read-all": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["markAllNotificationsRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/unread-count": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["getNotificationUnreadCount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/{id}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["deleteNotification"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/{id}/read": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["markNotificationRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/profile/closure": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get?: never;
@@ -1557,6 +1623,12 @@ export interface components {
         NewDraft: { kind: "course" | "mentor" | "reply"; parent_id?: string; payload: components["schemas"]["DraftPayload"]; root_id?: string; school: string; target_id: string; target_kind: "course" | "teacher"; };
         NewPost: { anonymous?: boolean; body: string; campus_id?: string; channel: "course" | "resource" | "campus" | "market" | "team" | "errand" | "agency"; linked_id?: string; linked_kind?: string; media_asset_ids?: string[] | null; mutual_aid?: components["schemas"]["MutualAid"]; tags?: string[] | null; title: string; zone: "square" | "mutual_aid"; };
         NewReview: { assessment_method?: string; body: string; disclosures?: string[]; grade?: components["schemas"]["Grade"]; kind: "course" | "mentor"; ratings: components["schemas"]["Ratings"]; signed?: boolean; target_id: string; target_kind: "course" | "teacher"; teacher_ids?: string[]; term_id: string; title?: string; };
+        Notification: { actor_count: number; box: "interaction" | "review" | "system"; created_at: string; id: string; kind: "interaction" | "business" | "security" | "account"; params: components["schemas"]["NotificationParams"]; read_at: string | null; reason_code: string; source_module: string; target_code: string; target_id: string | null; target_kind: "review" | "review_reply" | "resource" | "community_post" | "community_comment" | "role_binding" | "account"; target_status: "accessible" | "owner_only" | "unavailable"; target_title: string; title_key: "account.closure_cancelled" | "account.closure_requested" | "appeal.approved" | "appeal.rejected" | "content.approved" | "content.hidden" | "content.rejected" | "content.removed" | "content.restored" | "interaction.like" | "interaction.reply" | "report.resolved" | "system.role_granted" | "system.role_revoked"; updated_at: string; };
+        NotificationPage: { items: components["schemas"]["Notification"][]; next_cursor?: string; };
+        NotificationParams: { module?: string; role_code?: string; school?: string; };
+        NotificationPreferences: { like_enabled: boolean; reply_enabled: boolean; revision: number; };
+        NotificationPreferencesInputBody: { expected_revision: number; like_enabled: boolean; reply_enabled: boolean; };
+        NotificationReadAllInputBody: { box?: "interaction" | "review" | "system"; };
         PackageInputBody: { file_ids: string[] | null; };
         PackageResult: { download_path: string; id: string; };
         Page: { cursor: string; items: components["schemas"]["AuditEntry"][] | null; };
@@ -1673,6 +1745,8 @@ export interface components {
         Term: { code: string; ends_on: string; id: string; name: string; revision: number; school_id: string; starts_on: string; status: "active" | "inactive"; };
         Terms: { accepted: boolean; document_key: string; version: string; };
         UnavailablePost: { id: string; short_code: string; unavailable_reason: "linked_target_unavailable"; };
+        UnreadByBox: { interaction: number; review: number; system: number; };
+        UnreadSummary: { by_box: components["schemas"]["UnreadByBox"]; count: number; };
         Upload: { asset_id?: string; declared_size: number; detected_mime?: string; filename: string; id: string; sha256?: string; state: string; uploaded_bytes: number; };
         Version: {
             attributes?: { [key: string]: unknown; };
@@ -3899,6 +3973,133 @@ export interface operations {
             200: {
                 headers: { [name: string]: unknown; };
                 content: { "application/json": components["schemas"]["Upload"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listNotifications: {
+        parameters: {
+            query?: { box?: "interaction" | "review" | "system"; unread_only?: boolean; cursor?: string; limit?: number; };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["NotificationPage"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    getNotificationPreferences: {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["NotificationPreferences"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    updateNotificationPreferences: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["NotificationPreferencesInputBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["NotificationPreferences"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    markAllNotificationsRead: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: { "application/json": components["schemas"]["NotificationReadAllInputBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["UnreadSummary"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    getNotificationUnreadCount: {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["UnreadSummary"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    deleteNotification: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["UnreadSummary"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    markNotificationRead: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["UnreadSummary"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };

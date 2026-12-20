@@ -12,7 +12,15 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-type Extension struct{ Storage *storage.Extension }
+type Extension struct {
+	Storage *storage.Extension
+	notify  app.NotifyFunc
+}
+
+func (e Extension) WithNotifier(notify app.NotifyFunc) app.Extension {
+	e.notify = notify
+	return &e
+}
 
 func (*Extension) Capability() string { return "community" }
 

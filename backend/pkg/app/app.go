@@ -10,6 +10,7 @@ import (
 	"github.com/StuHelper/stuhelper/backend/internal/domains/community"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/favorites"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/media"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/notifications"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/resources"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/storage"
 	"github.com/danielgtaylor/huma/v2"
@@ -32,7 +33,7 @@ func setup(api *API) error {
 	a.profileRoutes()
 	a.accessRoutes()
 	a.catalogRoutes()
-	if err := a.RegisterModeration(reviewHandler{}); err != nil {
+	if err := a.RegisterModeration(reviewHandler{notify: a.NotifyTx}); err != nil {
 		return err
 	}
 	a.reviewRoutes()
@@ -43,7 +44,7 @@ func New(ext ...Extension) *Builder { return appcore.New(setup, builtins(ext)...
 func builtins(ext []Extension) []Extension {
 	s := storage.New()
 	m := &media.Extension{Storage: s}
-	return append([]Extension{s, m, &resources.Extension{Storage: s}, &community.Extension{Storage: s}, &favorites.Extension{}}, ext...)
+	return append([]Extension{s, m, &resources.Extension{Storage: s}, &community.Extension{Storage: s}, &favorites.Extension{}, &notifications.Extension{}}, ext...)
 }
 func Migrate(ctx context.Context, c Config) error { return New().Migrate(ctx, c) }
 func PrintGrants(c Config) string                 { return New().PrintGrants(c) }
@@ -133,6 +134,10 @@ func ServerError(status int, operation string, cause error) *Problem {
 func Invalid() *Problem  { return appcore.Invalid() }
 func Conflict() *Problem { return appcore.Conflict() }
 
+type NotificationEvent = appcore.NotificationEvent
+type NotificationParams = appcore.NotificationParams
+type NotificationJobArgs = appcore.NotificationJobArgs
+type NotifyFunc = appcore.NotifyFunc
 type API = appcore.API
 type ScopedCollection = appcore.ScopedCollection
 

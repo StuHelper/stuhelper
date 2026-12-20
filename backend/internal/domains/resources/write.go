@@ -297,7 +297,7 @@ func (e *Extension) writes(a *app.API) {
 				return receipt{}, app.Invalid()
 			}
 			if b.Kind == "report" {
-				if !slices.Contains(violations, b.Category) {
+				if moderation.CategoryCode(b.Category) == "" {
 					return receipt{}, app.Invalid()
 				}
 				if r.State != "published" {
@@ -311,5 +311,3 @@ func (e *Extension) writes(a *app.API) {
 	})
 	e.moderate(a)
 }
-
-var violations = []string{"illegal_content", "pornography", "gambling_drugs", "fraud", "violence_threat", "minors_harm", "personal_attack", "harassment_discrimination", "defamation_rumor", "privacy_leak", "impersonation", "copyright", "other_ip", "academic_integrity", "leaked_exam", "fake_review", "wrong_teacher", "wrong_info", "spam", "malware", "duplicate", "low_quality", "author_update", "other"}

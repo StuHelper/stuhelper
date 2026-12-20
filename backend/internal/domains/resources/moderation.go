@@ -161,7 +161,7 @@ func submit(ctx context.Context, tx pgx.Tx, r target) (receipt, error) {
 	}
 	return out, err
 }
-func (*Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, t moderation.Task, d moderation.Decision) (int32, string, error) {
+func (e *Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, t moderation.Task, d moderation.Decision) (int32, string, error) {
 	r, err := lock(ctx, tx, t.TargetID)
 	if err != nil {
 		return 0, "", err
@@ -172,6 +172,14 @@ func (*Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, t moderation.Tas
 	if r.Revision != t.TargetRevision && (t.ContentKind == "resource" || t.ContentKind == "resource_edit") {
 		return 0, "", app.Conflict()
 	}
+	rev, state, err := applyDecision(ctx, tx, r, t, d)
+	if err == nil {
+		err = app.NotifyDecision(ctx, tx, e.notify, app.DecisionNotice{Task: t, Decision: d, OwnerID: r.uid, TargetKind: "resource", Revision: rev})
+	}
+	return rev, state, err
+}
+func applyDecision(ctx context.Context, tx pgx.Tx, r target, t moderation.Task, d moderation.Decision) (int32, string, error) {
+	var err error
 	action := d.Action
 	if action == "approve" {
 		switch t.ContentKind {
@@ -259,6 +267,7 @@ func (e *Extension) moderate(a *app.API) {
 			if err != nil {
 				return app.DecisionReceipt{}, err
 			}
+			t.Direct = true
 			return a.CompleteDecision(ctx, tx, t, d, moderate)
 		}))
 	})

@@ -114,6 +114,10 @@ func (b *Builder) Build(c Config, p *pgxpool.Pool) (*API, error) {
 			}
 			a.verification = hook
 		}
+		// Bind to this API only: a later offline export may reuse the builder.
+		if binder, ok := e.(interface{ WithNotifier(NotifyFunc) Extension }); ok {
+			e = binder.WithNotifier(a.NotifyTx)
+		}
 		if h, ok := e.(ModerationHandler); ok {
 			if err := a.RegisterModeration(h); err != nil {
 				return nil, err
@@ -138,6 +142,10 @@ func (b *Builder) ExportI18nKeys(w io.Writer) error {
 		return err
 	}
 	keys := map[string][]string{}
+	for key := range notificationTitles {
+		keys["notifications"] = append(keys["notifications"], "notifications."+key)
+	}
+	slices.Sort(keys["notifications"])
 	for _, m := range a.moderationModules(true, nil) {
 		keys["moderation"] = append(keys["moderation"], "page.moderation.modules."+m)
 	}

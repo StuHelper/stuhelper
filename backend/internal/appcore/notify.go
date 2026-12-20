@@ -1,0 +1,179 @@
+package appcore
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/StuHelper/stuhelper/backend/db/sqlc"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/moderation"
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/jackc/pgx/v5"
+	"github.com/riverqueue/river"
+)
+
+// ActorID is used only for self-suppression. In particular it must not survive
+// serialization to River, even when the interaction is anonymous.
+type NotificationEvent struct {
+	OwnerID      string             `json:"owner_id"`
+	ActorID      string             `json:"-"`
+	Box          string             `json:"box"`
+	Kind         string             `json:"kind"`
+	SourceModule string             `json:"source_module"`
+	TargetKind   string             `json:"target_kind"`
+	TargetID     string             `json:"target_id,omitempty"`
+	TitleKey     string             `json:"title_key"`
+	ReasonCode   string             `json:"reason_code,omitempty"`
+	Params       NotificationParams `json:"params"`
+	DedupKey     string             `json:"dedup_key,omitempty"`
+}
+
+type NotificationParams struct {
+	RoleCode string `json:"role_code,omitempty"`
+	School   string `json:"school,omitempty"`
+	Module   string `json:"module,omitempty"`
+}
+
+type NotifyFunc = func(context.Context, pgx.Tx, NotificationEvent) error
+type NotificationJobArgs struct{ NotificationEvent }
+
+func (NotificationJobArgs) Kind() string { return "deliver_notification" }
+
+type NotificationTitle string
+type classification struct{ box, kind string }
+
+var notificationTitles = map[string]classification{
+	"interaction.reply":         {"interaction", "interaction"},
+	"interaction.like":          {"interaction", "interaction"},
+	"content.approved":          {"review", "business"},
+	"content.rejected":          {"review", "business"},
+	"content.hidden":            {"review", "business"},
+	"content.removed":           {"review", "business"},
+	"content.restored":          {"review", "business"},
+	"report.resolved":           {"review", "business"},
+	"appeal.approved":           {"review", "business"},
+	"appeal.rejected":           {"review", "business"},
+	"system.role_granted":       {"system", "security"},
+	"system.role_revoked":       {"system", "security"},
+	"account.closure_requested": {"system", "account"},
+	"account.closure_cancelled": {"system", "account"},
+}
+
+func (NotificationTitle) Schema(huma.Registry) *huma.Schema {
+	s := &huma.Schema{Type: "string"}
+	for _, key := range slices.Sorted(maps.Keys(notificationTitles)) {
+		s.Enum = append(s.Enum, key)
+	}
+	return s
+}
+
+// Bindings accept free-form scope dimensions. Only forward code-shaped values.
+var notificationCode = regexp.MustCompile(`^(\*|[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,99})$`)
+
+func scopeCode(value string) string {
+	if notificationCode.MatchString(value) {
+		return value
+	}
+	return ""
+}
+
+// Normalize applies the same closed catalog on both sides of the queue.
+func (ev *NotificationEvent) Normalize() error {
+	c, ok := notificationTitles[ev.TitleKey]
+	if !ok || ev.SourceModule == "" || (ev.TargetID == "" && ev.TargetKind != "account") {
+		return errors.New("invalid notification event")
+	}
+	switch ev.TargetKind {
+	case "account":
+		if c.kind != "account" || ev.TargetID != "" {
+			return errors.New("invalid account notice")
+		}
+	case "role_binding":
+		if c.kind != "security" {
+			return errors.New("invalid role notice")
+		}
+	case "review", "review_reply", "resource", "community_post", "community_comment":
+		if c.kind != "business" && c.kind != "interaction" {
+			return errors.New("invalid content notice")
+		}
+	default:
+		return errors.New("invalid notification target")
+	}
+	ev.Box, ev.Kind = c.box, c.kind
+	ev.ActorID = ""
+	ev.ReasonCode = moderation.CategoryCode(ev.ReasonCode)
+	if c.kind == "security" {
+		ev.Params = NotificationParams{RoleCode: scopeCode(ev.Params.RoleCode), School: scopeCode(ev.Params.School), Module: scopeCode(ev.Params.Module)}
+	} else {
+		ev.Params = NotificationParams{}
+	}
+	return nil
+}
+
+func (a *API) NotifyTx(ctx context.Context, tx pgx.Tx, ev NotificationEvent) error {
+	if a == nil || a.river == nil || ev.OwnerID == "" || (ev.ActorID != "" && strings.EqualFold(ev.OwnerID, ev.ActorID)) {
+		return nil
+	}
+	if err := ev.Normalize(); err != nil {
+		return err
+	}
+	_, err := a.river.InsertTx(ctx, tx, NotificationJobArgs{ev}, &river.InsertOpts{Queue: "notifications", MaxAttempts: 5})
+	return err
+}
+
+type DecisionNotice struct {
+	Task                ModerationTask
+	Decision            ModerationDecision
+	OwnerID, TargetKind string
+	Revision            int32
+}
+
+// NotifyDecision is called by the content adapter after a successful transition.
+// Reports have two independent audiences; a dismissal only concerns the reporter.
+func NotifyDecision(ctx context.Context, tx pgx.Tx, notify NotifyFunc, n DecisionNotice) error {
+	t, d := n.Task, n.Decision
+	category := d.Category
+	if category == "" {
+		category = t.Category
+	}
+	send := func(owner, key string) error {
+		dedup := "task:" + t.ID + ":" + key + ":" + owner
+		if t.Direct {
+			dedup = fmt.Sprintf("direct:%s:%s:r%d:%s", n.TargetKind, t.TargetID, n.Revision, key)
+		}
+		return notify(ctx, tx, NotificationEvent{OwnerID: owner, ActorID: Current(ctx).ID, SourceModule: t.Module,
+			TargetKind: n.TargetKind, TargetID: t.TargetID, TitleKey: key, ReasonCode: category, DedupKey: dedup})
+	}
+	if strings.HasSuffix(t.ContentKind, "_report") {
+		reporter, err := sqlc.New(tx).NotificationReporter(ctx, t.ID)
+		if err != nil {
+			return err
+		}
+		if err = send(reporter, "report.resolved"); err != nil {
+			return err
+		}
+		switch d.Action {
+		case "approve", "hide":
+			return send(n.OwnerID, "content.hidden")
+		case "remove":
+			return send(n.OwnerID, "content.removed")
+		default:
+			return nil
+		}
+	}
+	if strings.HasSuffix(t.ContentKind, "_appeal") {
+		if d.Action == "approve" || d.Action == "restore" {
+			return send(n.OwnerID, "appeal.approved")
+		}
+		return send(n.OwnerID, "appeal.rejected")
+	}
+	key := map[string]string{"approve": "content.approved", "reject": "content.rejected", "hide": "content.hidden", "remove": "content.removed", "restore": "content.restored"}[d.Action]
+	if key == "" {
+		return nil
+	}
+	return send(n.OwnerID, key)
+}

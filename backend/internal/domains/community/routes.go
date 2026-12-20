@@ -2,6 +2,8 @@ package community
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"strings"
 
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
@@ -57,7 +59,7 @@ func withdraw(ctx context.Context, a *app.API, key, id, code string, revision in
 		return t.transition(ctx, tx, "withdrawn", "")
 	})
 }
-func (*Extension) writes(a *app.API) {
+func (e *Extension) writes(a *app.API) {
 	app.Register(a, op("POST", schoolPosts, "createCommunityPost"), write, func(ctx context.Context, i *struct {
 		SchoolPath
 		Mutation
@@ -138,7 +140,7 @@ func (*Extension) writes(a *app.API) {
 			if err != nil {
 				return CommunityReceipt{}, err
 			}
-			return t.comment(ctx, tx, i.Body)
+			return t.comment(ctx, tx, i.Body, e.notify)
 		})
 	})
 	app.Register(a, op("DELETE", commentPath, "withdrawCommunityComment"), write, func(ctx context.Context, i *struct {
@@ -177,7 +179,12 @@ func (*Extension) writes(a *app.API) {
 					query = `WITH changed AS (DELETE FROM core.community_post_likes WHERE post_id=$1 AND user_id=$2 RETURNING post_id)
  UPDATE core.community_posts SET like_count=like_count-1 FROM changed WHERE id=post_id`
 				}
-				_, err = tx.Exec(ctx, query, t.ID, uid)
+				tag, err := tx.Exec(ctx, query, t.ID, uid)
+				if err == nil && method == "PUT" && tag.RowsAffected() == 1 {
+					hash := sha256.Sum256([]byte(uid))
+					err = e.notify(ctx, tx, app.NotificationEvent{OwnerID: t.uid, ActorID: uid, SourceModule: e.Module(), TargetKind: t.kind(),
+						TargetID: t.ID, TitleKey: "interaction.like", DedupKey: fmt.Sprintf("like:%x:%s:%s", hash[:8], t.kind(), t.ID)})
+				}
 				return t.CommunityReceipt, err
 			})
 		})

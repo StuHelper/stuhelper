@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
+	"github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/moderation"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/reviews"
 	"github.com/jackc/pgx/v5"
@@ -152,18 +153,52 @@ func (a *routes) moderateReview(ctx context.Context, in *DecideInput) (*output[D
 		if err != nil {
 			return DecisionReceipt{}, err
 		}
+		task.Direct = true
 		return a.CompleteDecision(ctx, tx, task, d, moderatePermission)
 	}))
 }
 
 // Keep review error translation on the content side of the moderation boundary.
-type reviewHandler struct{ reviews.Handler }
+type reviewHandler struct {
+	reviews.Handler
+	notify NotifyFunc
+}
+
+func (h reviewHandler) notifyReply(ctx context.Context, tx pgx.Tx, id, actor string) error {
+	recipients, err := sqlc.New(tx).ReviewReplyRecipients(ctx, id)
+	if err != nil {
+		return err
+	}
+	for _, r := range recipients {
+		if err = h.notify(ctx, tx, NotificationEvent{OwnerID: r.Uid, ActorID: actor, SourceModule: h.Module(),
+			TargetKind: r.TargetKind, TargetID: r.Target, TitleKey: "interaction.reply", DedupKey: "reply:" + id + ":" + r.Uid}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 func (h reviewHandler) LoadPreview(ctx context.Context, tx pgx.Tx, t ModerationTask) (ModerationPreview, error) {
 	p, err := h.Handler.LoadPreview(ctx, tx, t)
 	return p, contentError(err)
 }
 func (h reviewHandler) ApplyDecision(ctx context.Context, tx pgx.Tx, t ModerationTask, d ModerationDecision) (int32, string, error) {
+	subject, err := sqlc.New(tx).NotificationReviewSubject(ctx, t.TargetID)
+	if err != nil {
+		return 0, "", contentError(err)
+	}
 	n, s, err := h.Handler.ApplyDecision(ctx, tx, t, d)
-	return n, s, contentError(err)
+	if err != nil {
+		return 0, "", contentError(err)
+	}
+	kind := "review"
+	if subject.Kind == "reply" {
+		kind = "review_reply"
+		if t.ContentKind == kind && (subject.State == "pending" || subject.State == "flagged") && s == "published" {
+			if err = h.notifyReply(ctx, tx, t.TargetID, subject.Uid); err != nil {
+				return 0, "", err
+			}
+		}
+	}
+	return n, s, appcore.NotifyDecision(ctx, tx, h.notify, appcore.DecisionNotice{Task: t, Decision: d, OwnerID: subject.Uid, TargetKind: kind, Revision: n})
 }

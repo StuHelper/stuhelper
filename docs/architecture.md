@@ -5,7 +5,7 @@
 ## 1. Open-Core 边界与扩展方式
 
 - **单向依赖**：采用双仓 Open-Core 结构，只有外部扩展仓依赖本公开仓。本仓可独立完成启动、代码生成、构建、测试与发布，不包含任何私有扩展代码、特定高校数据或生产部署配置。
-- **公开核心范围**：包含 `platform` 基础底座，以及 `catalog`、`reviews`、`resources`、`community`、`profiles`、`moderation`、`favorites`、`notifications`、`search`、`groups`、`open-platform`、`storage`、`media` 等通用校园业务模块和全部存储驱动适配器（`local`、`s3`、`cos`、`bhpan` 等）。
+- **公开核心范围**：包含 `platform` 基础底座，以及 `catalog`、`reviews`、`resources`、`community`、`profiles`、`moderation`、`favorites`、`notifications`、`search`、`open-platform`、`storage`、`media` 等通用校园业务模块和全部存储驱动适配器（`local`、`s3`、`cos`、`bhpan` 等）。站内校园群组（`groups`）按需后置，QQ群管理（`qq_groups`、Koishi、NapCat）仅在私有扩展实现，复用 `platform.role_bindings.group_id`。
 - **编译期扩展接入（按需引入 SPI）**：风控策略、实名学籍核验、计费账务、校务同步及生产运维能力由扩展侧按需实现。后端通过 `backend/pkg/app` 的 `Extension` 接口组装路由、数据库迁移、最小权限授权、业务策略与后台任务（单实例认证/合规钩子重复注册在启动期直接拒绝，风控 `GuardHook` 按注册顺序链式执行）；Web、Admin、小程序及后续原生客户端共用同一套 OpenAPI 契约，通过 `@stuhelper/client-core` 的 `ClientExtension` 在构建期注册扩展路由、菜单与语言包（`createShell` 支持扩展路由按同 `path` 覆盖核心默认路由；公开核心默认保留 StuHelper 品牌与 API/Store 门户展示，私有仓同时维护 `prod-builds/admin` 与 `prod-builds/web` 发行装配）。严格遵循 **Just-in-Time SPI** 原则，不提前多个里程碑预埋没有真实调用方的空接口。
 - **核心模块与公开接口**：`backend/pkg/app` 通过类型别名和薄封装公开稳定接口。HTTP 注册、策略读取、事务授权、幂等、审计、审核调度和 River 任务注册集中在 `backend/internal/appcore`。目录、评课、账号等既有路由保留原位置。`app.New` 创建存储、媒体和资料扩展，共用同一套驱动。内部扩展依赖 `appcore`，不反向导入 `pkg/app`。契约导出和权限初始化均可在没有数据库连接或 River 客户端的情况下注册路由。
 - **M4 扩展接口复核**：以下为 M0/M1a 提前预埋且已有单测的扩展钩子——`backend/internal/appcore/spi.go` 中的 `AuthProvider`、`ConsentHook`、`VerificationHook`，以及 `packages/client-core/src/extensions.ts` / `packages/vue-core/src/ContentGuardSlot.vue` 中的 `contentOverlay` 与 `guardChallengeHandler`。M3 期间不再新增任何无真实调用方的空钩子；M4 验收时逐项确认调用方，删除未使用的接口。
@@ -89,7 +89,7 @@
 | **M1b**（已完成） | `catalog` 多校多校区目录、PG18 原生全文/模糊检索、10 位纯数字短码 | 目录浏览筛选、搜索及主体绑定 `ETag` / `304` 协商缓存全栈 E2E |
 | **M2**（已完成） | `reviews` 评课、插件注册式 `moderation` 审核台（支持快捷键操作） | 发评课、草稿、投票、回复与审核联动、撤权即时生效全栈 E2E |
 | **M3a**（本分支） | 存储驱动、媒体上传、课程资料、通用审核台和 PG18 检索 | 分类目录、分块上传、版本审核、搜索、预览、Range、ZIP 和撤销访问的全栈测试 |
-| **M3b–M3d** | 社区、收藏、通知、群组及开放平台 | 社区互动与 River 异步通知全栈测试 |
+| **M3b–M3d** | 社区、收藏、通知及开放平台，站内校园群组按需后置 | 社区互动与 River 异步通知全栈测试 |
 | **M4**（扩展侧） | 风控防刷、水印、实名核验、强关系账务、社交绑定、存储贡献、隐私排查、校务同步与生产监控部署（验收时复核扩展接口） | 生产装配全栈冒烟测试及监控告警、统计面板联调 |
 | **M5** | 小程序公开核心（8 语种 + RTL）、扩展分包、竖屏轻审核收件箱分包（复用 `miniprogram.gen.wxss`）与原生客户端接入基线（消费 `tokens.gen.ts`） | 开发者工具与真机连接真实后端完成全流程验证 |
 | **M6** | 一次性离线迁移工具与全量数据对账 | 基于脱敏副本反复演练核对无误后，在预定维护窗口完成正式切流 |

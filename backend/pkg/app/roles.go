@@ -150,6 +150,12 @@ func bindingScope(b BindingRecord) Scope {
 	return Scope{School: b.School, Campus: b.Campus, Module: b.Module, GroupID: b.GroupID}
 }
 
+func (a *routes) notifyBinding(ctx context.Context, tx pgx.Tx, b BindingRecord, key string) error {
+	return a.NotifyTx(ctx, tx, NotificationEvent{OwnerID: b.UserID, ActorID: Current(ctx).ID, SourceModule: "platform",
+		TargetKind: "role_binding", TargetID: b.ID, TitleKey: key, DedupKey: "binding:" + b.ID + ":" + key,
+		Params: NotificationParams{RoleCode: b.RoleCode, School: b.School, Module: b.Module}})
+}
+
 func (a *routes) bind(ctx context.Context, in *bindingInput) (*output[BindingView], error) {
 	v := in.Body
 	var b BindingRecord
@@ -183,6 +189,9 @@ func (a *routes) bind(ctx context.Context, in *bindingInput) (*output[BindingVie
 			userID, v.RoleID, v.School, v.Campus, v.Module, v.GroupID).Scan(
 			&b.ID, &b.UserID, &b.Username, &b.DisplayName, &b.RoleID, &b.RoleCode, &b.School, &b.Campus, &b.Module, &b.GroupID)
 		event.Target, event.After = b.ID, b
+		if err == nil {
+			err = a.notifyBinding(ctx, tx, b, "system.role_granted")
+		}
 		return event, err
 	})
 	return &output[BindingView]{BindingView{BindingRecord: b, CanRevoke: true}}, err
@@ -226,6 +235,9 @@ func (a *routes) unbind(ctx context.Context, in *unbindInput) (*struct{}, error)
 		tag, err := tx.Exec(ctx, "DELETE FROM platform.role_bindings WHERE id=$1", b.ID)
 		if err == nil && tag.RowsAffected() == 0 {
 			return event, NotFound()
+		}
+		if err == nil {
+			err = a.notifyBinding(ctx, tx, b, "system.role_revoked")
 		}
 		return event, err
 	})

@@ -56,7 +56,7 @@ func reviewService(ctx context.Context, q *sqlc.Queries) reviews.Service {
 
 func writeReview[T any](ctx context.Context, a *routes, scope, key string, request any, fn func(reviews.Writer) (T, error)) (*output[T], error) {
 	apply := func(tx pgx.Tx) (T, error) {
-		return fn(reviews.Writer{Tx: tx, Service: reviewService(ctx, sqlc.New(tx))})
+		return fn(reviews.Writer{Tx: tx, Service: reviewService(ctx, sqlc.New(tx)), NotifyReply: reviewHandler{notify: a.NotifyTx}.notifyReply})
 	}
 	if scope != "" {
 		return contentOutput(Run(ctx, a.Pool(), scope+":"+Current(ctx).ID, key, request, apply))

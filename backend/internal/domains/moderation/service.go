@@ -14,6 +14,7 @@ import (
 var ErrConflict = errors.New("stale moderation task")
 
 type Task struct {
+	Direct         bool       `json:"-"`
 	ID             string     `json:"id" format:"uuid"`
 	TicketNo       string     `json:"ticket_no" pattern:"^RV[0-9]{12}$"`
 	School         string     `json:"school"`
@@ -119,4 +120,16 @@ type Attachment struct {
 	MIME     string `json:"mime_type"`
 	Size     int64  `json:"size_bytes"`
 	URL      string `json:"preview_url,omitempty"`
+}
+
+// CategoryCode excludes free text from report categories and decision notices.
+func CategoryCode(v string) string {
+	switch v {
+	case "illegal_content", "pornography", "gambling_drugs", "fraud", "violence_threat", "minors_harm",
+		"personal_attack", "harassment_discrimination", "defamation_rumor", "privacy_leak", "impersonation",
+		"copyright", "other_ip", "academic_integrity", "leaked_exam", "fake_review", "wrong_teacher",
+		"wrong_info", "spam", "malware", "duplicate", "low_quality", "author_update", "other":
+		return v
+	}
+	return ""
 }

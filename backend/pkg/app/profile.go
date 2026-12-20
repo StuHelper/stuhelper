@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -134,6 +135,11 @@ type closure struct {
 	EffectiveAt time.Time `json:"closure_effective_at"`
 }
 
+func (a *routes) notifyClosure(ctx context.Context, tx pgx.Tx, uid, key string) error {
+	return a.NotifyTx(ctx, tx, NotificationEvent{OwnerID: uid, SourceModule: "identity", TargetKind: "account",
+		TitleKey: key, DedupKey: "closure:" + uid + ":" + key + ":" + strconv.FormatInt(time.Now().UnixNano(), 10)})
+}
+
 func (a *routes) requestClosure(ctx context.Context, _ *struct{}) (*output[closure], error) {
 	days, err := GlobalPolicy(ctx, a.Store(), ClosureDays)
 	if err != nil {
@@ -147,7 +153,10 @@ func (a *routes) requestClosure(ctx context.Context, _ *struct{}) (*output[closu
 		}
 		var e error
 		at, e = sqlc.New(tx).RequestClosure(ctx, sqlc.RequestClosureParams{Uid: uid, Days: int32(days)})
-		return e
+		if e != nil {
+			return e
+		}
+		return a.notifyClosure(ctx, tx, uid, "account.closure_requested")
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, Conflict()
@@ -156,10 +165,17 @@ func (a *routes) requestClosure(ctx context.Context, _ *struct{}) (*output[closu
 }
 
 func (a *routes) cancelClosure(ctx context.Context, _ *struct{}) (*struct{}, error) {
-	count, err := a.Queries().CancelClosure(ctx, Current(ctx).ID)
-	if err == nil && count == 0 {
-		return nil, Conflict()
-	}
+	uid := Current(ctx).ID
+	err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+		count, err := sqlc.New(tx).CancelClosure(ctx, uid)
+		if err != nil {
+			return err
+		}
+		if count == 0 {
+			return Conflict()
+		}
+		return a.notifyClosure(ctx, tx, uid, "account.closure_cancelled")
+	})
 	return &struct{}{}, err
 }
 

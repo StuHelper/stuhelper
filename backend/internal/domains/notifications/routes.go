@@ -1,0 +1,238 @@
+package notifications
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/StuHelper/stuhelper/backend/db/sqlc"
+	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+type Notification struct {
+	ID           string                 `json:"id" format:"uuid"`
+	Box          string                 `json:"box" enum:"interaction,review,system"`
+	Kind         string                 `json:"kind" enum:"interaction,business,security,account"`
+	SourceModule string                 `json:"source_module"`
+	TargetKind   string                 `json:"target_kind" enum:"review,review_reply,resource,community_post,community_comment,role_binding,account"`
+	TargetID     *string                `json:"target_id" format:"uuid" nullable:"true"`
+	TargetStatus string                 `json:"target_status" enum:"accessible,owner_only,unavailable"`
+	TargetTitle  string                 `json:"target_title"`
+	TargetCode   string                 `json:"target_code"`
+	TitleKey     app.NotificationTitle  `json:"title_key"`
+	ReasonCode   string                 `json:"reason_code"`
+	Params       app.NotificationParams `json:"params"`
+	ActorCount   int32                  `json:"actor_count" minimum:"1"`
+	ReadAt       *time.Time             `json:"read_at" nullable:"true"`
+	CreatedAt    time.Time              `json:"created_at"`
+	UpdatedAt    time.Time              `json:"updated_at"`
+}
+type NotificationPage struct {
+	Items []Notification `json:"items" nullable:"false"`
+	Next  string         `json:"next_cursor,omitempty"`
+}
+type UnreadByBox struct {
+	Interaction int64 `json:"interaction"`
+	Review      int64 `json:"review"`
+	System      int64 `json:"system"`
+}
+type UnreadSummary struct {
+	Count int64       `json:"count"`
+	ByBox UnreadByBox `json:"by_box"`
+}
+type NotificationPreferences struct {
+	ReplyEnabled bool  `json:"reply_enabled"`
+	LikeEnabled  bool  `json:"like_enabled"`
+	Revision     int32 `json:"revision"`
+}
+type listInput struct {
+	Box        string `query:"box" enum:"interaction,review,system"`
+	UnreadOnly bool   `query:"unread_only"`
+	Cursor     string `query:"cursor" maxLength:"4096"`
+	Limit      int32  `query:"limit" default:"20" minimum:"1" maximum:"100"`
+}
+type position struct {
+	UpdatedAt time.Time
+	ID        string
+}
+type out[T any] struct{ Body T }
+
+func reply[T any](v T, err error) (*out[T], error) { return &out[T]{v}, app.ResourceError(err) }
+
+func list(ctx context.Context, a *app.API, i *listInput) (NotificationPage, error) {
+	uid := app.Current(ctx).ID
+	codec := app.Codec[position]{Key: []byte(a.Config().CursorKey), MaxBytes: 256,
+		Scope: fmt.Sprintf("notifications:%s:%s:%t:%d", uid, i.Box, i.UnreadOnly, i.Limit)}
+	var pos position
+	var page NotificationPage
+	var err error
+	if i.Cursor != "" {
+		if pos, err = codec.Decode(i.Cursor); err != nil {
+			return page, err
+		}
+	}
+	p, err := policies(ctx, a.Queries())
+	if err != nil {
+		return page, err
+	}
+	rows, err := a.Queries().ListNotifications(ctx, sqlc.ListNotificationsParams{
+		Uid: uid, Box: i.Box, UnreadOnly: i.UnreadOnly, ReadDays: p.read, UnreadDays: p.unread,
+		AfterTime: pgtype.Timestamptz{Time: pos.UpdatedAt, Valid: pos.ID != ""}, AfterID: pos.ID, PageSize: i.Limit + 1})
+	if err != nil {
+		return page, err
+	}
+	page.Items = make([]Notification, 0, len(rows))
+	if len(rows) > int(i.Limit) {
+		rows = rows[:i.Limit]
+		last := rows[len(rows)-1]
+		page.Next, err = codec.Encode(position{last.UpdatedAt.Time, last.ID})
+		if err != nil {
+			return page, err
+		}
+	}
+	for _, r := range rows {
+		n := Notification{ID: r.ID, Box: r.Box, Kind: r.Kind, SourceModule: r.SourceModule, TargetKind: r.TargetKind,
+			TargetStatus: r.TargetStatus, TargetTitle: r.TargetTitle, TargetCode: r.TargetCode, TitleKey: app.NotificationTitle(r.TitleKey),
+			ReasonCode: r.ReasonCode, ActorCount: r.ActorCount, CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time}
+		if r.TargetID != "" {
+			n.TargetID = &r.TargetID
+		}
+		if r.ReadAt.Valid {
+			n.ReadAt = &r.ReadAt.Time
+		}
+		if err = json.Unmarshal(r.Params, &n.Params); err != nil {
+			return page, err
+		}
+		page.Items = append(page.Items, n)
+	}
+	return page, nil
+}
+func summary(ctx context.Context, q *sqlc.Queries, uid string, days int32) (UnreadSummary, error) {
+	r, err := q.NotificationUnreadCount(ctx, sqlc.NotificationUnreadCountParams{Uid: uid, UnreadDays: days})
+	return UnreadSummary{Count: r.Total, ByBox: UnreadByBox{Interaction: r.Interaction, Review: r.Review, System: r.System}}, err
+}
+func preferences(ctx context.Context, q *sqlc.Queries, uid string) (NotificationPreferences, error) {
+	r, err := q.NotificationPreferences(ctx, uid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return NotificationPreferences{ReplyEnabled: true, LikeEnabled: true}, nil
+	}
+	return NotificationPreferences(r), err
+}
+
+type Mutation struct {
+	Key string `header:"Idempotency-Key" required:"true"`
+}
+type itemInput struct {
+	Mutation
+	app.ResourceID
+}
+type notificationReadAllInput struct {
+	Mutation
+	Body *struct {
+		Box string `json:"box,omitempty" enum:"interaction,review,system"`
+	}
+}
+type notificationPreferencesInput struct {
+	Mutation
+	Body struct {
+		ReplyEnabled bool  `json:"reply_enabled"`
+		LikeEnabled  bool  `json:"like_enabled"`
+		Expected     int32 `json:"expected_revision" minimum:"0"`
+	}
+}
+
+func mutate[T any](ctx context.Context, a *app.API, action, key string, in any, fn func(*sqlc.Queries, string) (T, error)) (*out[T], error) {
+	uid := app.Current(ctx).ID
+	opts := app.ReplayOptions{Pool: a.Pool(), Scope: "notifications." + action + ":" + uid, Key: key, Request: in, Authorize: func(tx pgx.Tx) error {
+		active, err := lockOwner(ctx, sqlc.New(tx), uid, false)
+		if err != nil {
+			return err
+		}
+		if !active {
+			return app.NotFound()
+		}
+		return nil
+	}}
+	return reply(app.RunAuthorized(ctx, opts, func(tx pgx.Tx) (T, error) { return fn(sqlc.New(tx), uid) }))
+}
+
+func change(ctx context.Context, a *app.API, action, key string, in any, fn func(*sqlc.Queries, string, settings) error) (*out[UnreadSummary], error) {
+	return mutate(ctx, a, action, key, in, func(q *sqlc.Queries, uid string) (UnreadSummary, error) {
+		p, err := policies(ctx, q)
+		if err != nil {
+			return UnreadSummary{}, err
+		}
+		if err = fn(q, uid, p); err != nil {
+			return UnreadSummary{}, err
+		}
+		return summary(ctx, q, uid, p.unread)
+	})
+}
+
+func op(method, path, id string) app.Operation {
+	return app.Operation{Method: method, Path: "/api/v1/notifications" + path, OperationID: id}
+}
+func (*Extension) Register(a *app.API) {
+	read := app.RoutePolicy{Auth: app.Member, Cache: app.CacheNoStore, Guard: app.None, Consent: app.Required}
+	count := read
+	count.Cache = app.CachePrivateETag
+	write := read
+	write.Guard = app.Protected
+	app.Register(a, op("GET", "", "listNotifications"), read, func(ctx context.Context, i *listInput) (*out[NotificationPage], error) {
+		return reply(list(ctx, a, i))
+	})
+	app.Register(a, op("GET", "/unread-count", "getNotificationUnreadCount"), count, func(ctx context.Context, _ *struct{}) (*out[UnreadSummary], error) {
+		p, err := policies(ctx, a.Queries())
+		if err != nil {
+			return nil, err
+		}
+		return reply(summary(ctx, a.Queries(), app.Current(ctx).ID, p.unread))
+	})
+	app.Register(a, op("POST", "/{id}/read", "markNotificationRead"), write, func(ctx context.Context, i *itemInput) (*out[UnreadSummary], error) {
+		return change(ctx, a, "read", i.Key, i, func(q *sqlc.Queries, uid string, p settings) error {
+			n, err := q.MarkNotificationRead(ctx, sqlc.MarkNotificationReadParams{Uid: uid, ID: i.ID, ReadDays: p.read, UnreadDays: p.unread})
+			if err == nil && n == 0 {
+				return app.NotFound()
+			}
+			return err
+		})
+	})
+	app.Register(a, op("POST", "/read-all", "markAllNotificationsRead"), write, func(ctx context.Context, i *notificationReadAllInput) (*out[UnreadSummary], error) {
+		return change(ctx, a, "read-all", i.Key, i, func(q *sqlc.Queries, uid string, p settings) error {
+			var box string
+			if i.Body != nil {
+				box = i.Body.Box
+			}
+			return q.MarkAllNotificationsRead(ctx, sqlc.MarkAllNotificationsReadParams{Uid: uid, Box: box, UnreadDays: p.unread})
+		})
+	})
+	app.Register(a, op("DELETE", "/{id}", "deleteNotification"), write, func(ctx context.Context, i *itemInput) (*out[UnreadSummary], error) {
+		return change(ctx, a, "delete", i.Key, i, func(q *sqlc.Queries, uid string, _ settings) error {
+			n, err := q.DeleteNotification(ctx, sqlc.DeleteNotificationParams{Uid: uid, ID: i.ID})
+			if err == nil && n == 0 {
+				return app.NotFound()
+			}
+			return err
+		})
+	})
+	app.Register(a, op("GET", "/preferences", "getNotificationPreferences"), read, func(ctx context.Context, _ *struct{}) (*out[NotificationPreferences], error) {
+		return reply(preferences(ctx, a.Queries(), app.Current(ctx).ID))
+	})
+	app.Register(a, op("PUT", "/preferences", "updateNotificationPreferences"), write, func(ctx context.Context, i *notificationPreferencesInput) (*out[NotificationPreferences], error) {
+		return mutate(ctx, a, "preferences", i.Key, i, func(q *sqlc.Queries, uid string) (NotificationPreferences, error) {
+			current, err := preferences(ctx, q, uid)
+			if err != nil {
+				return current, err
+			}
+			if current.Revision != i.Body.Expected {
+				return current, app.Conflict()
+			}
+			saved, err := q.SaveNotificationPreferences(ctx, sqlc.SaveNotificationPreferencesParams{Uid: uid, ReplyEnabled: i.Body.ReplyEnabled, LikeEnabled: i.Body.LikeEnabled})
+			return NotificationPreferences(saved), err
+		})
+	})
+}

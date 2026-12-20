@@ -112,7 +112,7 @@ func (t target) transition(ctx context.Context, tx pgx.Tx, state, except string)
 	t.Revision++
 	return t.CommunityReceipt, err
 }
-func (*Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, task moderation.Task, d moderation.Decision) (int32, string, error) {
+func (e *Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, task moderation.Task, d moderation.Decision) (int32, string, error) {
 	t, err := lock(ctx, tx, task.TargetID, "", strings.HasPrefix(task.ContentKind, "community_comment"))
 	if err != nil {
 		return 0, "", err
@@ -123,6 +123,7 @@ func (*Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, task moderation.
 	if t.Revision != task.TargetRevision || t.State == "withdrawn" {
 		return 0, "", app.Conflict()
 	}
+	notice := app.DecisionNotice{Task: task, Decision: d, OwnerID: t.uid, TargetKind: t.kind(), Revision: t.Revision}
 	state := "hidden"
 	switch d.Action {
 	case "approve":
@@ -131,7 +132,7 @@ func (*Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, task moderation.
 		}
 	case "reject":
 		if task.ContentKind != t.kind() {
-			return t.Revision, t.State, nil
+			return t.Revision, t.State, app.NotifyDecision(ctx, tx, e.notify, notice)
 		}
 	case "remove":
 		state = "removed"
@@ -140,7 +141,16 @@ func (*Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, task moderation.
 		return 0, "", app.Invalid()
 	}
 	r, err := t.transition(ctx, tx, state, task.ID)
-	return r.Revision, r.State, err
+	if err != nil {
+		return 0, "", err
+	}
+	if task.ContentKind == "community_comment" && t.State == "pending" && r.State == "published" {
+		if err = notifyComment(ctx, tx, e.notify, t); err != nil {
+			return 0, "", err
+		}
+	}
+	notice.Revision = r.Revision
+	return r.Revision, r.State, app.NotifyDecision(ctx, tx, e.notify, notice)
 }
 
 type CommunityModeration struct {
@@ -154,7 +164,7 @@ type CommunityIdentity struct {
 	Name     string `json:"display_name"`
 }
 
-func (*Extension) admin(a *app.API) {
+func (e *Extension) admin(a *app.API) {
 	for _, part := range []string{"Post", "Comment"} {
 		comment := part == "Comment"
 		base := admin + "/" + strings.ToLower(part) + "s/{id}"
@@ -210,6 +220,11 @@ func (*Extension) admin(a *app.API) {
 						return CommunityReceipt{}, app.Conflict()
 					}
 					result, err = t.transition(ctx, tx, state, "")
+					if err == nil {
+						err = app.NotifyDecision(ctx, tx, e.notify, app.DecisionNotice{
+							Task:     moderation.Task{Direct: true, Module: e.Module(), TargetID: t.ID},
+							Decision: moderation.Decision{Action: b.Action}, OwnerID: t.uid, TargetKind: t.kind(), Revision: result.Revision})
+					}
 				} else {
 					if comment {
 						return CommunityReceipt{}, app.Invalid()

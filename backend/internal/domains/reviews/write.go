@@ -15,7 +15,8 @@ import (
 
 type Writer struct {
 	Service
-	Tx pgx.Tx
+	Tx          pgx.Tx
+	NotifyReply func(context.Context, pgx.Tx, string, string) error
 }
 
 func (w Writer) Lock(ctx context.Context, id, code string, admin bool) (Review, error) {
@@ -152,6 +153,9 @@ func (w Writer) insert(ctx context.Context, r Review, c ReviewContent) (Review, 
 	}
 	if r.State == "published" {
 		err = w.adjust(ctx, r, "")
+		if err == nil && r.Kind == "reply" {
+			err = w.NotifyReply(ctx, w.Tx, r.ID, w.UID)
+		}
 	} else {
 		err = w.queueContent(ctx, r)
 	}
