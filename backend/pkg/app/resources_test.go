@@ -353,6 +353,8 @@ func TestResourcePagination(t *testing.T) {
  WITH v AS (INSERT INTO core.resource_versions(resource_id,version_no,state,category_id,title,origin_kind)
  SELECT id,1,state,category_id,title,origin_kind FROM core.resources WHERE title LIKE 'Cursor %' RETURNING id,resource_id)
  UPDATE core.resources r SET active_version_id=v.id FROM v WHERE r.id=v.resource_id`)
+	f.exec(`UPDATE core.resources SET description='校园观星活动与高数复习', tags=ARRAY['借用望远镜','整理习题集'] WHERE short_code='9000000004'`)
+	checkHybridSearch(t, f.member, "schools/east/resources", "9000000004")
 	const byID = "schools/east/resources?id=00000000-0000-4000-8000-000000000004"
 	if result := decode[resources.ResourcesPage](t, f.member.do("GET", byID, "", 200)); len(result.Items) != 1 || result.Items[0].Code != "9000000004" {
 		t.Fatal(result)

@@ -3,6 +3,7 @@ package community
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
@@ -197,10 +198,12 @@ const available = `core.community_link_available(p.school_id,p.linked_kind,p.lin
 const published = `p.state='published' AND s.status='active'`
 const visible = published + ` AND ` + available
 
+const activeAuthor = `u.status<>'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>now())`
+
 // Labels depend on the entry alone. Never send author IDs to ordinary or moderation clients.
 const author = `'school',s.slug,'campus',coalesce(c.slug,''),'mine',x.author_id=$1::uuid,
  'anonymous_label',CASE WHEN x.anonymous THEN right(x.id::text,8) END,
- 'author',CASE WHEN NOT x.anonymous AND u.status<>'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>now())
+ 'author',CASE WHEN NOT x.anonymous AND ` + activeAuthor + `
  THEN jsonb_build_object('username',u.username,'display_name',u.display_name,'avatar_url',
  CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END`
 const joins = ` JOIN core.schools s ON s.id=x.school_id LEFT JOIN core.campuses c ON c.id=x.campus_id JOIN identity.users u ON u.id=x.author_id WHERE `
@@ -209,7 +212,7 @@ const joins = ` JOIN core.schools s ON s.id=x.school_id LEFT JOIN core.campuses 
 func selectPost(detail bool) string {
 	contact := `$5::boolean OR p.author_id=$1::uuid`
 	if detail {
-		contact += ` OR (p.state='published' AND coalesce(p.mutual_aid->>'status','open') IN ('open','in_progress'))`
+		contact += ` OR (p.state='published' AND coalesce(p.mutual_aid->>'status','open') IN ('open','in_progress') AND ` + activeAuthor + `)`
 	}
 	return `SELECT CASE WHEN NOT $5::boolean AND p.author_id<>$1::uuid AND NOT ` + available + ` THEN
  jsonb_build_object('id',p.id,'short_code',p.short_code,'unavailable_reason','linked_target_unavailable')
@@ -236,12 +239,18 @@ const selectComment = `SELECT to_jsonb(x)-'author_id'||jsonb_build_object(` + au
 
 func posts(ctx context.Context, a *app.API, i adminList, view string) (*out[CommunityPage[CommunityPost]], error) {
 	where := map[string]string{"public": visible, "mine": "p.author_id=$1", "admin": "true"}[view]
-	return page(ctx, a, i.Paging, view, []any{view == "admin", i.School, i.Campus, i.Zone, i.Channel, i.LinkedKind, i.LinkedID, i.State, i.Q, i.Post}, selectPost(false)+where+`
+	i.Q = strings.TrimSpace(i.Q)
+	filters := []any{view == "admin", i.School, i.Campus, i.Zone, i.Channel, i.LinkedKind, i.LinkedID, i.State, i.Post}
+	where += `
  AND ($6='' OR s.slug=$6)
  AND ($7='' OR c.slug=$7) AND ($8='' OR p.zone=$8) AND ($9='' OR p.channel=$9)
  AND ($10='' OR p.linked_kind=$10) AND ($11='' OR p.linked_id=nullif($11,'')::uuid) AND ($12='' OR p.state=$12)
- AND ($13='' OR `+app.HybridSearchSQL("ARRAY[p.short_code,p.title,p.body] || p.tags", "p.search_tsv", "$13")+`)
- AND ($14='' OR p.id=nullif($14,'')::uuid)
+ AND ($13='' OR p.id=nullif($13,'')::uuid)`
+	if i.Q != "" {
+		filters = append(filters, i.Q)
+		where += " AND " + app.HybridSearchSQL("ARRAY[p.short_code,p.title,p.body] || p.tags", "p.search_tsv", "$14")
+	}
+	return page(ctx, a, i.Paging, view, filters, selectPost(false)+where+`
  AND ($2='' OR (p.pinned,p.id)<($4::bool,nullif($2,'')::uuid)) ORDER BY p.pinned DESC,p.id DESC LIMIT $3`,
 		func(p CommunityPost) position { return position{p.ID, p.Pinned} })
 }
@@ -273,7 +282,7 @@ func (e *Extension) Register(a *app.API) {
 	}) (*out[CommunityPage[CommunityPost]], error) {
 		return posts(ctx, a, adminList{Filters: i.Filters, School: i.School}, "public")
 	})
-	app.Register(a, op("GET", postPath, "getCommunityPost"), read, func(ctx context.Context, i *PostPath) (*out[CommunityPost], error) { return detail(ctx, a, i.Code, "") })
+	app.Register(a, op("GET", postPath, "getCommunityPost"), write, func(ctx context.Context, i *PostPath) (*out[CommunityPost], error) { return detail(ctx, a, i.Code, "") })
 	app.Register(a, op("GET", postPath+"/comments", "listCommunityComments"), read, func(ctx context.Context, i *struct {
 		PostPath
 		Paging

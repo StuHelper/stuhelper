@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
@@ -240,10 +242,16 @@ func (e *Extension) Register(a *app.API) {
 	e.writes(a)
 	e.transfers(a)
 	app.Register(a, op("GET", schoolPath, "browseResources"), read, func(ctx context.Context, i *browse) (*out[ResourcesPage], error) {
-		return page(ctx, a, publicVersion, i.ResourcePaging, i.Sort, published+`AND s.slug=$6 AND ($7='' OR r.course_id=nullif($7,'')::uuid) AND ($8='' OR r.category_id=nullif($8,'')::uuid)
- AND ($9='' OR r.directory_id=nullif($9,'')::uuid) AND ($10='' OR `+app.HybridSearchSQL("ARRAY[r.short_code,r.title,r.description] || r.tags", "r.search_tsv", "$10")+`)
- AND ($11::text='' OR r.attributes->>$11::text=$12) AND ($13='' OR r.id=nullif($13,'')::uuid)`,
-			i.School, i.Course, i.Category, i.Directory, i.Q, i.Field, i.Value, i.ID)
+		i.Q = strings.TrimSpace(i.Q)
+		filters := []any{i.School, i.Course, i.Category, i.Directory, i.Field, i.Value, i.ID}
+		where := published + `AND s.slug=$6 AND ($7='' OR r.course_id=nullif($7,'')::uuid) AND ($8='' OR r.category_id=nullif($8,'')::uuid)
+ AND ($9='' OR r.directory_id=nullif($9,'')::uuid)
+ AND ($10::text='' OR r.attributes->>$10::text=$11) AND ($12='' OR r.id=nullif($12,'')::uuid)`
+		if i.Q != "" {
+			filters = append(filters, i.Q)
+			where += " AND " + app.HybridSearchSQL("ARRAY[r.short_code,r.title,r.description] || r.tags", "r.search_tsv", fmt.Sprintf("$%d", 5+len(filters)))
+		}
+		return page(ctx, a, publicVersion, i.ResourcePaging, i.Sort, where, filters...)
 	})
 	app.Register(a, op("GET", schoolPath+"/duplicates", "duplicateResources"), private, func(ctx context.Context, i *duplicates) (*out[[]resource], error) {
 		return reply(list(ctx, a.Pool(), publicVersion, published+`AND s.slug=$3 AND r.course_id=(SELECT coalesce(canonical_id,id) FROM core.courses WHERE school_id=s.id AND id=$4)

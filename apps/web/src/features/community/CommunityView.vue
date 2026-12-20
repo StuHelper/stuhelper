@@ -38,9 +38,10 @@ const { values: f, replace } = usePageFilters([
   'linked_kind',
   'linked_id',
 ] as const)
+const linkedKind = computed(() => kinds.find((k) => k === f.value.linked_kind) ?? '')
 const active = computed(() =>
   Object.entries(f.value)
-    .filter(([k, v]) => v && k !== 'linked_id')
+    .filter(([k, v]) => v && k !== 'linked_id' && (k !== 'linked_kind' || linkedKind.value))
     .map(([key, value]) => ({
       key,
       label:
@@ -62,7 +63,7 @@ const { data, isPending, error, refetch, isFetchingNextPage, fetchNextPage } = u
   enabled: () => !!slug.value,
   args: () => [slug.value, f.value],
   load: async (api, cursor) => {
-    const { zone, channel, campus, q, linked_kind, linked_id } = f.value
+    const { zone, channel, campus, q, linked_id } = f.value
     return (
       await api().GET('/api/v1/schools/{school}/community/posts', {
         params: {
@@ -73,8 +74,8 @@ const { data, isPending, error, refetch, isFetchingNextPage, fetchNextPage } = u
             campus: campus || undefined,
             zone: zones.find((z) => z === zone),
             channel: channels(zone).find((k) => k === channel),
-            linked_kind: kinds.find((k) => k === linked_kind),
-            linked_id: linked_id || undefined,
+            linked_kind: linkedKind.value || undefined,
+            linked_id: linkedKind.value && linked_id ? linked_id : undefined,
           },
         },
       })
@@ -156,8 +157,8 @@ function retryOptions() {
       </ChipScroller>
       <LinkedTarget
         :school="slug"
-        :kind="f.linked_kind"
-        :id="f.linked_id"
+        :kind="linkedKind"
+        :id="linkedKind ? f.linked_id : ''"
         @change="(linked_kind, linked_id) => replace({ linked_kind, linked_id })"
       />
       <FilterBar

@@ -2966,6 +2966,18 @@ test('M3b • linked filters survive reload and authors can rescue unavailable p
     const endpoint = 'community/posts/' + post.short_code
     const detail = web + '/' + endpoint
     const cards = reader.locator('.community-post-card')
+    for (const query of ['linked_id=bad&linked_kind=bogus', 'linked_id=bad']) {
+      const feed = response(reader, 'GET', 'schools/east/community/posts')
+      await reader.goto(web + '/community?' + query)
+      const result = await feed
+      expect(result.status()).toBe(200)
+      const params = new URL(result.url()).searchParams
+      expect(params.has('linked_kind')).toBe(false)
+      expect(params.has('linked_id')).toBe(false)
+      await expect(cards.filter({ hasText: title })).toBeVisible()
+      await expect(field(reader, 'linked-id')).toHaveCount(0)
+      await expect(reader.locator('body')).not.toContainText('search.kinds.bogus')
+    }
     async function reloadFilter(kind, id, label) {
       await reader.goto(web + '/community?linked_kind=' + kind + '&linked_id=' + id)
       await reader.reload()
