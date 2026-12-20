@@ -20,6 +20,61 @@ type CoreCampuse struct {
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
 }
 
+type CoreCommunityComment struct {
+	ID          pgtype.UUID        `json:"id"`
+	PostID      pgtype.UUID        `json:"post_id"`
+	ParentID    pgtype.UUID        `json:"parent_id"`
+	SchoolID    pgtype.UUID        `json:"school_id"`
+	CampusID    pgtype.UUID        `json:"campus_id"`
+	AuthorID    pgtype.UUID        `json:"author_id"`
+	Anonymous   bool               `json:"anonymous"`
+	State       string             `json:"state"`
+	Body        string             `json:"body"`
+	Revision    int32              `json:"revision"`
+	PublishedAt pgtype.Timestamptz `json:"published_at"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CoreCommunityPost struct {
+	ID           pgtype.UUID        `json:"id"`
+	ShortCode    string             `json:"short_code"`
+	SchoolID     pgtype.UUID        `json:"school_id"`
+	CampusID     pgtype.UUID        `json:"campus_id"`
+	Zone         string             `json:"zone"`
+	Channel      string             `json:"channel"`
+	AuthorID     pgtype.UUID        `json:"author_id"`
+	Anonymous    bool               `json:"anonymous"`
+	State        string             `json:"state"`
+	Pinned       bool               `json:"pinned"`
+	Locked       bool               `json:"locked"`
+	Title        string             `json:"title"`
+	Body         string             `json:"body"`
+	Tags         []string           `json:"tags"`
+	LinkedKind   string             `json:"linked_kind"`
+	LinkedID     pgtype.UUID        `json:"linked_id"`
+	MutualAid    []byte             `json:"mutual_aid"`
+	LikeCount    int32              `json:"like_count"`
+	CommentCount int32              `json:"comment_count"`
+	SearchTsv    interface{}        `json:"search_tsv"`
+	Revision     int32              `json:"revision"`
+	PublishedAt  pgtype.Timestamptz `json:"published_at"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CoreCommunityPostImage struct {
+	PostID       pgtype.UUID `json:"post_id"`
+	SortOrder    int32       `json:"sort_order"`
+	MediaAssetID pgtype.UUID `json:"media_asset_id"`
+}
+
+type CoreCommunityPostLike struct {
+	PostID    pgtype.UUID        `json:"post_id"`
+	UserID    pgtype.UUID        `json:"user_id"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
 type CoreCourse struct {
 	ID           pgtype.UUID        `json:"id"`
 	ShortCode    string             `json:"short_code"`
@@ -81,6 +136,31 @@ type CoreDepartment struct {
 	Revision  int64              `json:"revision"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CoreFavoriteFolder struct {
+	ID        pgtype.UUID        `json:"id"`
+	OwnerID   pgtype.UUID        `json:"owner_id"`
+	Name      string             `json:"name"`
+	IsDefault bool               `json:"is_default"`
+	SortOrder int32              `json:"sort_order"`
+	Revision  int32              `json:"revision"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CoreFavoriteItem struct {
+	ID            pgtype.UUID        `json:"id"`
+	OwnerID       pgtype.UUID        `json:"owner_id"`
+	FolderID      pgtype.UUID        `json:"folder_id"`
+	TargetKind    string             `json:"target_kind"`
+	TargetID      pgtype.UUID        `json:"target_id"`
+	TargetCode    string             `json:"target_code"`
+	SchoolSlug    string             `json:"school_slug"`
+	TitleSnapshot string             `json:"title_snapshot"`
+	Revision      int32              `json:"revision"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
 }
 
 type CoreMediaAsset struct {

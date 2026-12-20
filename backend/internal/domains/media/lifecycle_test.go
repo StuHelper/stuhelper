@@ -221,3 +221,54 @@ func TestFailedAttachRetryAndStagingExpiry(t *testing.T) {
 		}
 	}
 }
+
+func TestCommunityImageReferences(t *testing.T) {
+	ctx := t.Context()
+	m, p := mediaFixture(t)
+	var uid, post, asset string
+	err := p.QueryRow(ctx, `WITH u AS (INSERT INTO identity.users(username,display_name) VALUES('tester','Tester') RETURNING id),
+ s AS (INSERT INTO core.schools(slug,name) VALUES('test','Test') RETURNING id),
+ post AS (INSERT INTO core.community_posts(school_id,short_code,author_id,zone,channel,title,body,state)
+ SELECT s.id,'9111111111',u.id,'square','team','Title','Body','published' FROM u,s RETURNING id),
+ k AS (SELECT uuidv7() id), b AS (INSERT INTO core.media_blobs(id,storage_driver,object_key,sha256,size_bytes,mime_type,ref_count,state)
+ SELECT id,'local','blobs/aa/'||id::text,repeat('a',64),8,'image/png',1,'ready' FROM k RETURNING *),
+ asset AS (INSERT INTO core.media_assets(owner_id,blob_id,purpose,filename,mime_type,size_bytes,sha256,state,created_at)
+ SELECT u.id,b.id,'community_image','image.png',b.mime_type,b.size_bytes,b.sha256,'staging',now()-interval '26 hours' FROM u,b RETURNING id),
+ image AS (INSERT INTO core.community_post_images(post_id,sort_order,media_asset_id) SELECT post.id,0,asset.id FROM post,asset)
+ SELECT u.id::text,post.id::text,asset.id::text FROM u,post,asset`).Scan(&uid, &post, &asset)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(want string, refs int) {
+		t.Helper()
+		var state string
+		var n int
+		err := p.QueryRow(ctx, "SELECT a.state,b.ref_count FROM core.media_assets a JOIN core.media_blobs b ON b.id=a.blob_id WHERE a.id=$1", asset).Scan(&state, &n)
+		if err != nil || n != refs || state != want {
+			t.Fatal(state, n, err)
+		}
+	}
+	if err = m.expire(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	check("staging", 1)
+	if _, err = p.Exec(ctx, "UPDATE core.media_assets SET state='active',module='community',target_id=$2 WHERE id=$1", asset, post); err != nil {
+		t.Fatal(err)
+	}
+	release := func(module string) {
+		t.Helper()
+		if err := pgx.BeginFunc(ctx, p, func(tx pgx.Tx) error { return Release(ctx, tx, uid, module, post) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	release("community")
+	check("active", 1)
+	if _, err = p.Exec(ctx, "DELETE FROM core.community_post_images WHERE post_id=$1", post); err != nil {
+		t.Fatal(err)
+	}
+	release("resources")
+	check("active", 1)
+	release("community")
+	release("community")
+	check("deleted", 0)
+}

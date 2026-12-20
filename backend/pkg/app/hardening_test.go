@@ -258,7 +258,7 @@ func TestModerationBoundary(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, forbidden := range []string{"internal/domains/reviews", "internal/domains/resources", "core.reviews", "core.resources"} {
+		for _, forbidden := range []string{"internal/domains/reviews", "internal/domains/resources", "core.reviews", "core.resources", "internal/domains/community", "core.community_posts", "core.community_comments"} {
 			if strings.Contains(string(data), forbidden) {
 				t.Errorf("%s depends on %s", file, forbidden)
 			}
@@ -285,7 +285,7 @@ func TestPaginationOpenAPI(t *testing.T) {
 	for path, methods := range spec.Paths {
 		for method, op := range methods {
 			for _, p := range op.Parameters {
-				if p.In == "query" && (p.Name == "offset" || p.Name == "limit" && p.Schema.Maximum <= 0) {
+				if p.In == "query" && (p.Name == "offset" || p.Name == "limit" && (p.Schema.Maximum <= 0 || p.Schema.Maximum > 100)) {
 					t.Errorf("%s %s: invalid pagination parameter %s", method, path, p.Name)
 				}
 			}

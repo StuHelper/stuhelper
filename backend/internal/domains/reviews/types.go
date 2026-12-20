@@ -182,10 +182,10 @@ type Review struct {
 type reviewFields Review
 
 func (r Review) MarshalJSON() ([]byte, error) {
-	return r.marshal(nil)
+	return r.marshal(nil, "")
 }
 
-func (r Review) marshal(replies *[]Review) ([]byte, error) {
+func (r Review) marshal(replies *[]Review, next string) ([]byte, error) {
 	var author **PublicAuthor
 	if r.Signed {
 		author = &r.Author
@@ -194,12 +194,16 @@ func (r Review) marshal(replies *[]Review) ([]byte, error) {
 		reviewFields
 		Author  **PublicAuthor `json:"author,omitempty"`
 		Replies *[]Review      `json:"replies,omitempty"`
-	}{reviewFields(r), author, replies})
+		Next    string         `json:"replies_next_cursor,omitempty"`
+	}{reviewFields(r), author, replies, next})
 }
 
-func (r ReviewDetail) MarshalJSON() ([]byte, error) { return r.marshal(&r.Replies) }
+func (r ReviewDetail) MarshalJSON() ([]byte, error) {
+	return r.marshal(&r.Replies, r.RepliesNextCursor)
+}
 
 type ReviewDetail struct {
+	RepliesNextCursor string `json:"replies_next_cursor,omitempty"`
 	Review
 	Replies []Review `json:"replies" nullable:"false"`
 }

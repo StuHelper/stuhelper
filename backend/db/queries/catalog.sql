@@ -319,3 +319,26 @@ WITH hits AS (
 )
 SELECT * FROM hits WHERE (relevance,name COLLATE "C",id,kind) > (@last_rank::int,@last_label::text,@last_id::text,@last_kind::text)
 ORDER BY relevance,name COLLATE "C",id,kind LIMIT @page_size;
+
+-- name: SearchPosts :many
+WITH hits AS (
+ SELECT 'post'::text AS kind,s.slug AS school,r.id::text AS id,r.title AS name,
+ r.channel AS title,r.short_code,''::text AS code,NULL::numeric AS credits,
+ ''::text AS department,''::text AS category_id,''::text AS category,
+ CASE WHEN lower(@query::text) IN (lower(r.title),r.short_code) THEN 0
+ WHEN starts_with(lower(r.title),lower(@query)) OR starts_with(r.short_code,@query) THEN 1
+ WHEN strpos(lower(r.title),lower(@query))>0 THEN 2
+ ELSE 2000-least(1000,(1000*ts_rank_cd(r.search_tsv,plainto_tsquery('simple',@query)))::int)
+ - (500*extensions.word_similarity(@query,core.join_text(ARRAY[r.short_code,r.title,r.body] || r.tags)))::int END::int AS relevance
+ FROM core.community_posts r JOIN core.schools s ON s.id=r.school_id LEFT JOIN core.campuses p ON p.id=r.campus_id
+ WHERE @kind::text IN ('all','post') AND r.state='published' AND s.status='active'
+ AND core.community_link_available(r.school_id,r.linked_kind,r.linked_id)
+ AND (@school::text='' OR s.slug = @school) AND (@campus::text='' OR (p.slug = @campus AND p.status='active'))
+ AND @department::text=''
+ AND ((core.search_tokens(ARRAY[r.short_code,r.title,r.body] || r.tags) @> core.search_tokens(@words::text[])
+ AND NOT EXISTS (SELECT FROM unnest(@words::text[]) AS term WHERE strpos(lower(core.join_text(ARRAY[r.short_code,r.title,r.body] || r.tags)),lower(term))=0))
+ OR (length(@query)>=3 AND @query::text OPERATOR(extensions.<%) core.join_text(ARRAY[r.short_code,r.title,r.body] || r.tags))
+ OR r.search_tsv @@ plainto_tsquery('simple',@query))
+)
+SELECT * FROM hits WHERE (relevance,name COLLATE "C",id,kind) > (@last_rank::int,@last_label::text,@last_id::text,@last_kind::text)
+ORDER BY relevance,name COLLATE "C",id,kind LIMIT @page_size;

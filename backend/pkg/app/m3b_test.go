@@ -1,0 +1,423 @@
+package app
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/StuHelper/stuhelper/backend/internal/domains/catalog"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/community"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/favorites"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/media"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/reviews"
+	"github.com/jackc/pgx/v5"
+)
+
+const posts = "schools/east/community/posts"
+const square = `{"zone":"square","channel":"campus","title":"Stargazing","body":"Bring a telescope"`
+const rev1 = `{"expected_revision":1}`
+
+func TestReviewReplyPage(t *testing.T) {
+	f := reviewClients(t)
+	r := f.post()
+	root := "reviews/" + r.ShortCode
+	url := root + "/replies"
+	var ids []string
+	for i := range 23 {
+		parent := r.ID
+		if i >= 21 {
+			parent = ids[i-1]
+		}
+		reply := decode[reviews.Review](t, f.member.do("POST", url, fmt.Sprintf(`{"parent_id":%q,"body":"response %d"}`, parent, i), 200))
+		ids = append(ids, reply.ID)
+	}
+	d := decode[reviews.ReviewDetail](t, f.member.do("GET", root, "", 200))
+	if len(d.Replies) != 20 || d.RepliesNextCursor == "" {
+		t.Fatal(len(d.Replies), d.RepliesNextCursor)
+	}
+	for i, r := range d.Replies {
+		if r.ID != ids[i] {
+			t.Fatal(i, r.ID)
+		}
+	}
+	m := f.member
+	var err error
+	m.api, err = New(extraGuard{"guard-test"}).Build(m.api.Config(), m.api.Pool())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.headers = map[string]string{"X-Second-Guard": "block"}
+	m.do("GET", root, "", 429)
+	page := decode[reviews.ReviewReplyPage](t, m.do("GET", url+"?focus_id="+ids[22], "", 200))
+	if page.NextCursor != d.RepliesNextCursor || len(page.FocusedChain) != 3 || page.FocusedChain[0].ID != ids[20] || page.FocusedChain[2].ID != ids[22] {
+		t.Fatal(page.FocusedChain)
+	}
+	next := url + "?cursor=" + d.RepliesNextCursor
+	last := decode[reviews.ReviewReplyPage](t, m.do("GET", next, "", 200))
+	if len(last.Items) != 3 || last.Items[0].ID != ids[20] || last.NextCursor != "" {
+		t.Fatal(last)
+	}
+	m.do("GET", next+"&limit=21", "", 422)
+	f.root.do("GET", next, "", 422)
+	f.exec("UPDATE core.reviews SET state='hidden' WHERE id=$1", ids[21])
+	m.do("GET", url+"?focus_id="+ids[22], "", 404)
+	f.exec("UPDATE core.reviews SET state='hidden' WHERE id=$1", ids[22])
+	m.do("GET", url+"?focus_id="+ids[22], "", 404)
+}
+
+func TestCommunityModerationAndPrivacy(t *testing.T) {
+	f := reviewClients(t)
+	m, root := f.member, f.root
+	p := decode[community.CommunityReceipt](t, m.do("POST", posts, `{"zone":"mutual_aid","channel":"errand","anonymous":true,"title":"Pickup","body":"Book","mutual_aid":{"contact_hint":"private"}}`, 200))
+	url := "community/posts/" + p.Code
+	manage := "admin/community/posts/" + p.ID
+	got := decode[community.CommunityPost](t, root.do("GET", url, "", 200))
+	if got.Author != nil || got.Label == "" || got.Aid == nil || got.Aid.ContactHint != "private" || got.Aid.Status != "open" {
+		t.Fatal(got)
+	}
+	c := decode[community.CommunityReceipt](t, m.do("POST", url+"/comments", `{"body":"reply","anonymous":true}`, 200))
+	m.do("POST", url+"/comments", fmt.Sprintf(`{"body":"second","parent_id":%q}`, c.ID), 200)
+	rows := decode[community.CommunityPage[community.CommunityComment]](t, root.do("GET", url+"/comments", "", 200)).Items
+	if len(rows) != 2 || !rows[0].OP || rows[0].Author != nil || rows[0].Label == got.Label || rows[1].OP || rows[1].Author == nil {
+		t.Fatal(rows)
+	}
+	m.do("POST", manage+"/author-reveal", `{}`, 403)
+	if who := decode[community.CommunityIdentity](t, root.do("POST", manage+"/author-reveal", `{}`, 200)); who.Username != "member" {
+		t.Fatal(who)
+	}
+	f.count(1, "SELECT count(*) FROM platform.audit_logs WHERE action='community.author.read' AND target_id=$1", p.ID)
+	root.do("PUT", "admin/policies/community.default_moderation_mode", `{"school":"east","value":"pending","expected_revision":0}`, 200)
+	status := decode[community.CommunityReceipt](t, m.do("PATCH", url+"/mutual-aid-status", `{"expected_revision":1,"status":"in_progress"}`, 200))
+	if status.State != "published" || status.Revision != 2 {
+		t.Fatal(status)
+	}
+	f.count(0, "SELECT count(*) FROM platform.moderation_tasks WHERE target_id=$1", p.ID)
+	pending := decode[community.CommunityReceipt](t, m.do("PATCH", url, `{"expected_revision":2,"body":"Changed"}`, 200))
+	if pending.State != "pending" || pending.Task == "" {
+		t.Fatal(pending)
+	}
+	root.do("GET", url, "", 404)
+	if x := root.do("GET", manage, "", 200).Body.String(); strings.Contains(x, "private") {
+		t.Fatal(x)
+	}
+	task := decode[ModerationTaskDetail](t, root.do("GET", taskList+"/"+pending.Task, "", 200))
+	if task.Preview.AuthorRevealPermission != "community.author.read" || task.Preview.AuthorRevealPath != "/api/v1/"+manage+"/author-reveal" {
+		t.Fatal(task)
+	}
+	root.do("POST", decisionPath(pending.Task), `{"action":"approve","expected_revision":1}`, 200)
+	root.headers = map[string]string{"Idempotency-Key": "moderate-lock-once"}
+	for range 2 {
+		root.do("POST", manage+"/moderate", `{"action":"lock","expected_revision":4}`, 200)
+	}
+	m.do("PATCH", url, `{"expected_revision":5,"title":"No"}`, 403)
+	m.do("POST", url+"/comments", `{"body":"No"}`, 403)
+	root.headers = nil
+	f.count(1, "SELECT count(*) FROM platform.audit_logs WHERE action='community.moderate' AND target_id=$1", p.ID)
+	root.do("POST", "admin/community/comments/"+c.ID+"/moderate", `{"expected_revision":1,"action":"hide"}`, 200)
+	f.count(1, "SELECT count(*) FROM core.community_posts WHERE id=$1 AND comment_count=1", p.ID)
+	root.do("POST", "admin/community/comments/"+c.ID+"/author-reveal", `{}`, 200)
+	f.exec("UPDATE identity.users SET status='closing',closure_effective_at=now() WHERE username='member'")
+	if body := root.do("GET", url+"/comments", "", 200).Body.String(); !strings.Contains(body, `"author":null`) || strings.Contains(body, "Demo member") {
+		t.Fatal(body)
+	}
+}
+
+func TestCommunityRevokeDuringReveal(t *testing.T) {
+	f := reviewClients(t)
+	p := decode[community.CommunityReceipt](t, f.root.do("POST", posts, square+`,"anonymous":true}`, 200))
+	binding := f.root.grant("member", f.root.createRole("author_reader", "community.author.read"), `,"school":"east","module":"community"`)
+	ctx := t.Context()
+	path := "admin/community/posts/" + p.ID + "/author-reveal"
+	f.member.do("POST", path, `{}`, 422)
+	f.member.do("POST", path, `{"reason":"granted"}`, 200)
+	var status <-chan int
+	err := pgx.BeginFunc(ctx, f.owner, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT id FROM core.community_posts WHERE id=$1 FOR UPDATE", p.ID); err != nil {
+			return err
+		}
+		status = requestStatus(f.member, "POST", path, `{"reason":"revoked"}`)
+		f.waitBlocked(tx, 1)
+		_, err := tx.Exec(ctx, "DELETE FROM platform.role_bindings WHERE id=$1", binding)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := <-status; got != 403 {
+		t.Fatal(got)
+	}
+	f.count(1, "SELECT count(*) FROM platform.audit_logs WHERE action='community.author.read'")
+}
+
+func TestCommunityLinkedSearch(t *testing.T) {
+	f := reviewClients(t)
+	m := f.member
+	p := decode[community.CommunityReceipt](t, m.do("POST", posts, square+fmt.Sprintf(`,"linked_kind":"course","linked_id":%q}`, f.course.ID), 200))
+	queries := []string{"search?kind=post&q=Stargazing", "schools/east/search?kind=post&q=Stargazing", posts + "?q=Stargazing"}
+	for _, q := range queries {
+		if body := m.do("GET", q, "", 200).Body.String(); !strings.Contains(body, p.Code) {
+			t.Fatal(q, body)
+		}
+	}
+	f.exec("UPDATE core.courses SET status='inactive' WHERE id=$1", f.course.ID)
+	for _, q := range queries {
+		if body := m.do("GET", q, "", 200).Body.String(); strings.Contains(body, p.Code) {
+			t.Fatal(q, body)
+		}
+	}
+	stub := decode[map[string]any](t, m.do("GET", "community/posts/"+p.Code, "", 200))
+	if len(stub) != 3 || stub["unavailable_reason"] != "linked_target_unavailable" {
+		t.Fatal(stub)
+	}
+	m.do("POST", "community/posts/"+p.Code+"/comments", `{"body":"blocked"}`, 404)
+}
+func TestFavoritesVisibilityFoldersAndBatch(t *testing.T) {
+	f := reviewClients(t)
+	m, root := f.member, f.root
+	folders := decode[favorites.FavoriteFolders](t, m.do("GET", "favorites/folders", "", 200)).Items
+	if len(folders) != 1 || !folders[0].Default {
+		t.Fatal(folders)
+	}
+	m.do("DELETE", "favorites/folders/"+folders[0].ID, "", 403)
+	folder := decode[favorites.FavoriteFolder](t, m.do("POST", "favorites/folders", `{"name":"Cafe\u0301"}`, 200))
+	if folder.Name != "Café" {
+		t.Fatal(folder)
+	}
+	m.do("POST", "favorites/folders", `{"name":"Café"}`, 409)
+	m.do("POST", "favorites/folders", `{"name":"123456789012345678901"}`, 422)
+	m.do("PATCH", "favorites/folders/"+folder.ID, `{"name":"Stars","expected_revision":1}`, 200)
+	p := decode[community.CommunityReceipt](t, m.do("POST", posts, square+"}", 200))
+	bookmark := fmt.Sprintf(`{"target_kind":"post","target_id":%q,"folder_id":%q}`, p.ID, folder.ID)
+	item := decode[favorites.FavoriteItem](t, m.do("POST", "favorites/targets/set", bookmark, 200))
+	if !item.Available || item.Title != "Stargazing" || item.Folder != folder.ID {
+		t.Fatal(item)
+	}
+	course := favorite(t, m, "course", f.course.ID)
+	q := "favorites/items?kind=post&target_ids=" + p.ID + "," + course.Target
+	list := decode[favorites.FavoritePage](t, m.do("GET", q, "", 200))
+	if len(list.Items) != 1 || list.Items[0].ID != item.ID || !list.Items[0].Available {
+		t.Fatal(list)
+	}
+	for _, sort := range []string{"name", "newest"} {
+		url := "favorites/items?limit=1&sort=" + sort
+		first := decode[favorites.FavoritePage](t, m.do("GET", url, "", 200))
+		if len(first.Items) != 1 || first.Next == "" {
+			t.Fatal(first)
+		}
+		last := decode[favorites.FavoritePage](t, m.do("GET", url+"&cursor="+first.Next, "", 200))
+		if len(last.Items) != 1 || last.Items[0].ID == first.Items[0].ID || last.Next != "" {
+			t.Fatal(last)
+		}
+		root.do("GET", url+"&cursor="+first.Next, "", 422)
+	}
+	m.do("POST", "favorites/items/batch-move", fmt.Sprintf(`{"item_ids":[%q,%q],"folder_id":%q}`, item.ID, course.ID, folder.ID), 200)
+	m.do("DELETE", "favorites/folders/"+folder.ID, rev1, 409)
+	m.do("DELETE", "favorites/folders/"+folder.ID, `{"expected_revision":2}`, 200)
+	f.count(2, "SELECT count(*) FROM core.favorite_items WHERE folder_id=$1", folders[0].ID)
+	m.do("POST", "favorites/items/batch-remove", fmt.Sprintf(`{"item_ids":[%q,%q]}`, item.ID, f.course.ID), 404)
+	f.count(2, "SELECT count(*) FROM core.favorite_items WHERE folder_id=$1", folders[0].ID)
+	refresh := "favorites/items/" + item.ID + "/refresh"
+	for _, state := range []string{"hidden", "pending", "removed"} {
+		f.exec("UPDATE core.community_posts SET state=$1,title='Unreleased title' WHERE id=$2", state, p.ID)
+		got := decode[favorites.FavoriteItem](t, m.do("POST", refresh, "", 200))
+		if got.Available || got.Title != "Stargazing" || got.Revision != 3 {
+			t.Fatal(got)
+		}
+		if body := m.do("GET", q, "", 200).Body.String(); strings.Contains(body, "Unreleased") || !strings.Contains(body, `"available":false`) {
+			t.Fatal(body)
+		}
+		root.do("POST", "favorites/targets/set", fmt.Sprintf(`{"target_kind":"post","target_id":%q}`, p.ID), 404)
+	}
+	f.exec("UPDATE core.community_posts SET state='published' WHERE id=$1", p.ID)
+	got := decode[favorites.FavoriteItem](t, m.do("POST", refresh, "", 200))
+	if !got.Available || got.Title != "Unreleased title" {
+		t.Fatal(got)
+	}
+	m.do("POST", "favorites/items/batch-remove", fmt.Sprintf(`{"item_ids":[%q,%q]}`, item.ID, course.ID), 200)
+	f.count(0, "SELECT count(*) FROM core.favorite_items")
+}
+func favorite(t *testing.T, c client, kind, id string) favorites.FavoriteItem {
+	t.Helper()
+	return decode[favorites.FavoriteItem](t, c.do("POST", "favorites/targets/set", fmt.Sprintf(`{"target_kind":%q,"target_id":%q}`, kind, id), 200))
+}
+func TestCommunityFavoriteCatalogMerge(t *testing.T) {
+	f := reviewClients(t)
+	root, m := f.root, f.member
+	root.do("PUT", "admin/policies/community.default_moderation_mode", `{"school":"east","value":"pending","expected_revision":0}`, 200)
+	const admin = "admin/schools/east/"
+	course := decode[catalog.CourseItem](t, root.do("POST", admin+"courses", `{"name":"Canonical"}`, 200))
+	teacher := decode[catalog.Teacher](t, root.do("POST", admin+"teachers", `{"name":"Canonical"}`, 200))
+	for _, tc := range []struct{ kind, src, dst string }{{"course", f.course.ID, course.ID}, {"teacher", f.course.TeacherIDs[0], teacher.ID}} {
+		favorite(t, m, tc.kind, tc.src)
+		favorite(t, m, tc.kind, tc.dst)
+		other := favorite(t, root, tc.kind, tc.src)
+		p := decode[community.CommunityReceipt](t, m.do("POST", posts, square+fmt.Sprintf(`,"linked_kind":%q,"linked_id":%q,"campus_id":%q}`, tc.kind, tc.src, *f.course.CampusID), 200))
+		root.do("POST", admin+tc.kind+"s/"+tc.src+"/merge", mergeBody(tc.dst, 1, 1), 200)
+		f.count(2, "SELECT count(*) FROM core.favorite_items WHERE target_id=$1", tc.dst)
+		f.count(1, "SELECT count(*) FROM core.favorite_items WHERE id=$1 AND target_id=$2 AND revision=2", other.ID, tc.dst)
+		if x := favorite(t, m, tc.kind, tc.src); x.Target != tc.dst {
+			t.Fatal(x)
+		}
+		f.count(1, `SELECT count(*) FROM core.community_posts p JOIN platform.moderation_tasks t ON t.target_id=p.id WHERE p.id=$1 AND linked_id=$2 AND p.revision=2 AND t.target_revision=2 AND t.campus_id IS NOT DISTINCT FROM p.campus_id`, p.ID, tc.dst)
+		root.do("POST", decisionPath(p.Task), `{"action":"approve","expected_revision":2}`, 200)
+	}
+}
+func TestCommunityImagesAndClosure(t *testing.T) {
+	f := reviewClients(t)
+	m, root := f.member, f.root
+	root.do("PUT", "admin/policies/resources.upload_enabled", `{"school":"east","value":false,"expected_revision":0}`, 200)
+	const upload = "media/uploads?school=east"
+	m.do("POST", upload, `{"purpose":"resource_file","filename":"file.txt","declared_size":7}`, 403)
+	m.do("POST", upload, `{"purpose":"community_image","filename":"image.png","declared_size":10485761}`, 413)
+	send := func(data string, want int) string {
+		t.Helper()
+		u := decode[media.Upload](t, m.do("POST", upload, fmt.Sprintf(`{"purpose":"community_image","filename":"photo.png","declared_size":%d}`, len(data)), 200))
+		c := m
+		c.headers = map[string]string{"Content-Type": "application/octet-stream", "Upload-Offset": "0"}
+		w := c.do("PATCH", "media/uploads/"+u.ID+"/content", data, want)
+		if want != 200 {
+			return ""
+		}
+		return decode[media.Upload](t, w).Asset
+	}
+	send("<svg></svg>", 415)
+	send("not an image", 415)
+	const png = "\x89PNG\r\n\x1a\nsynthetic"
+	asset := send(png, 200)
+	body := square + fmt.Sprintf(`,"media_asset_ids":[%q]}`, asset)
+	root.do("POST", posts, body, 404)
+	p := decode[community.CommunityReceipt](t, m.do("POST", posts, body, 200))
+	m.do("POST", posts, body, 404)
+	part := "/images/" + asset
+	url := "community/posts/" + p.Code
+	resp := m.do("GET", url+part, "", 200)
+	if resp.Body.String() != png || resp.Header().Get("Content-Security-Policy") != "default-src 'none'; sandbox" || resp.Header().Get("X-Content-Type-Options") != "nosniff" || !strings.HasPrefix(resp.Header().Get("Content-Disposition"), "inline") || resp.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal(resp.Header())
+	}
+	queue := "admin/community/posts/" + p.ID + part + "/preview"
+	managed := "admin/community/managed/" + p.ID + part + "/preview"
+	bind := root.grant("member", root.createRole("post_preview", "community.moderate"), `,"school":"east","module":"community"`)
+	m.do("GET", managed, "", 200)
+	m.do("GET", queue, "", 403)
+	f.exec("DELETE FROM platform.role_bindings WHERE id=$1", bind)
+	root.grant("member", root.createRole("post_queue", "moderation.decide"), `,"school":"east","module":"community"`)
+	m.do("GET", managed, "", 403)
+	m.do("GET", queue, "", 200)
+	m.do("PUT", url+"/like", "", 200)
+	m.do("PUT", url+"/like", "", 200)
+	f.count(1, "SELECT count(*) FROM core.community_posts WHERE id=$1 AND like_count=1", p.ID)
+	favorite(t, m, "post", p.ID)
+	m.do("POST", url+"/comments", `{"body":"Retain"}`, 200)
+	m.do("POST", posts, strings.Replace(square, "campus", "market", 1)+"}", 200)
+	m.do("POST", posts, `{"zone":"mutual_aid","channel":"agency","title":"Pickup","body":"Book","mutual_aid":{"contact_hint":"erase"}}`, 200)
+	root.do("PUT", "admin/policies/community.default_moderation_mode", `{"school":"east","value":"pending","expected_revision":0}`, 200)
+	m.do("POST", url+"/comments", `{"body":"Retire"}`, 200)
+	m.do("POST", posts, square+"}", 200)
+	f.exec("UPDATE identity.users SET status='closing',closure_effective_at=now() WHERE username='member'")
+	if n, err := FinalizeExpiredClosures(t.Context(), m.api.Pool()); n != 1 || err != nil {
+		t.Fatal(n, err)
+	}
+	f.count(1, "SELECT count(*) FROM core.community_posts WHERE id=$1 AND state='published' AND like_count=0", p.ID)
+	f.count(3, "SELECT count(*) FROM core.community_posts WHERE state='withdrawn' AND NOT coalesce(mutual_aid ? 'contact_hint',false)")
+	f.count(1, "SELECT count(*) FROM core.community_comments WHERE post_id=$1 AND state='withdrawn'", p.ID)
+	f.count(1, "SELECT count(*) FROM core.community_comments WHERE post_id=$1 AND state='published'", p.ID)
+	f.count(1, "SELECT count(*) FROM core.media_assets WHERE id=$1 AND state='deleted'", asset)
+	f.count(0, "SELECT count(*) FROM core.favorite_items")
+	f.count(0, "SELECT count(*) FROM core.favorite_folders")
+	root.do("GET", url+part, "", 404)
+}
+
+func TestCommunityRequestsAndPagination(t *testing.T) {
+	f := reviewClients(t)
+	m, root := f.member, f.root
+	p := decode[community.CommunityReceipt](t, m.do("POST", posts, square+"}", 200))
+	url := "community/posts/" + p.Code
+	for _, base := range []string{posts, "admin/community/posts?school=east"} {
+		sep := "?"
+		if strings.Contains(base, "?") {
+			sep = "&"
+		}
+		first := decode[community.CommunityPage[community.CommunityPost]](t, root.do("GET", base+sep+"limit=1", "", 200))
+		if len(first.Items) != 1 || first.Items[0].ID != p.ID || first.Next == "" {
+			t.Fatal(first)
+		}
+		next := base + sep + "limit=1&cursor=" + first.Next
+		second := decode[community.CommunityPage[community.CommunityPost]](t, root.do("GET", next, "", 200))
+		if len(second.Items) != 1 || second.Items[0].ID == p.ID {
+			t.Fatal(second)
+		}
+		root.do("GET", next+"&zone=square", "", 422)
+	}
+	c := decode[community.CommunityReceipt](t, m.do("POST", url+"/comments", `{"body":"First","anonymous":true}`, 200))
+	root.do("POST", url+"/comments", `{"body":"Second"}`, 200)
+	first := decode[community.CommunityPage[community.CommunityComment]](t, m.do("GET", url+"/comments?limit=1", "", 200))
+	if len(first.Items) != 1 || first.Items[0].ID != c.ID || first.Next == "" {
+		t.Fatal(first)
+	}
+	second := decode[community.CommunityPage[community.CommunityComment]](t, m.do("GET", url+"/comments?limit=1&cursor="+first.Next, "", 200))
+	if len(second.Items) != 1 || second.Items[0].Body != "Second" {
+		t.Fatal(second)
+	}
+	if body := root.do("GET", "admin/community/comments?school=east&post_id="+p.ID, "", 200).Body.String(); !strings.Contains(body, c.ID) {
+		t.Fatal(body)
+	}
+	for _, path := range []string{"community/comments/" + c.ID, url} {
+		report := decode[community.CommunityReceipt](t, root.do("POST", path+"/requests", `{"kind":"report","reason":"review"}`, 200))
+		preview := decode[ModerationTaskDetail](t, root.do("GET", taskList+"/"+report.Task, "", 200)).Preview
+		if path != url && preview.AuthorRevealPath != "/api/v1/admin/community/comments/"+c.ID+"/author-reveal" {
+			t.Fatal(preview)
+		}
+		if path == url && preview.AuthorRevealPermission != "" {
+			t.Fatal(preview)
+		}
+		f.decision(report.Task, "approve")
+		appeal := decode[community.CommunityReceipt](t, m.do("POST", path+"/requests", `{"kind":"appeal","reason":"restore"}`, 200))
+		f.decision(appeal.Task, "approve")
+	}
+	m.do("DELETE", "community/comments/"+c.ID, `{"expected_revision":3}`, 200)
+	m.do("DELETE", url, `{"expected_revision":3}`, 200)
+	m.do("GET", url, "", 404)
+	root.do("PUT", "admin/policies/community.allow_anonymous", `{"school":"east","value":false,"expected_revision":0}`, 200)
+	m.do("POST", posts, square+`,"anonymous":true}`, 403)
+	root.do("PUT", "admin/policies/community.posts_enabled", `{"school":"east","value":false,"expected_revision":0}`, 200)
+	m.do("POST", posts, square+"}", 403)
+	m.do("POST", "media/uploads?school=east", `{"purpose":"community_image","filename":"image.jpg","declared_size":10}`, 403)
+}
+
+func TestFavoritesCapsAndOwnerIsolation(t *testing.T) {
+	f := reviewClients(t)
+	m, root := f.member, f.root
+	foreign := decode[favorites.FavoriteFolders](t, root.do("GET", "favorites/folders", "", 200)).Items[0]
+	m.do("POST", "favorites/targets/set", fmt.Sprintf(`{"target_kind":"course","target_id":%q,"folder_id":%q}`, f.course.ID, foreign.ID), 404)
+	m.do("GET", "favorites/items?target_ids="+f.course.ID, "", 422)
+	m.do("GET", "favorites/items?kind=course&target_ids="+strings.Repeat(f.course.ID+",", 100)+f.course.ID, "", 422)
+	item := favorite(t, m, "review", f.post().ID)
+	m.do("POST", "favorites/targets/remove", fmt.Sprintf(`{"target_kind":"review","target_id":%q}`, item.Target), 200)
+	f.exec(`INSERT INTO core.favorite_folders(owner_id,name) SELECT id,'group-'||n FROM identity.users CROSS JOIN generate_series(1,199) n WHERE username='member'`)
+	m.do("POST", "favorites/folders", `{"name":"Over limit"}`, 409)
+	page := decode[favorites.FavoriteFolders](t, m.do("GET", "favorites/folders", "", 200))
+	if len(page.Items) != 100 || !page.Items[0].Default || page.Next == "" {
+		t.Fatal(len(page.Items))
+	}
+	last := decode[favorites.FavoriteFolders](t, m.do("GET", "favorites/folders?cursor="+page.Next, "", 200))
+	if len(last.Items) != 100 || last.Items[0].Default || last.Next != "" {
+		t.Fatal(len(last.Items))
+	}
+	f.exec(`INSERT INTO core.favorite_items(owner_id,folder_id,target_kind,target_id,target_code,school_slug,title_snapshot)
+ SELECT owner_id,id,'post',uuidv7(),'1111111111','east','Snapshot' FROM core.favorite_folders CROSS JOIN generate_series(1,10000) WHERE id=$1`, item.Folder)
+	var batch string
+	if err := f.owner.QueryRow(t.Context(), "SELECT string_agg(target_id::text,',') FROM (SELECT target_id FROM core.favorite_items WHERE folder_id=$1 ORDER BY id LIMIT 100) items", item.Folder).Scan(&batch); err != nil {
+		t.Fatal(err)
+	}
+	query := "favorites/items?kind=post&target_ids=" + batch
+	for _, tc := range []struct {
+		filter string
+		want   int
+	}{{"", 30}, {"&limit=30", 30}, {"&limit=100", 100}} {
+		page := decode[favorites.FavoritePage](t, m.do("GET", query+tc.filter, "", 200))
+		if len(page.Items) != tc.want {
+			t.Fatal(tc.filter, len(page.Items))
+		}
+	}
+	m.do("POST", "favorites/targets/set", fmt.Sprintf(`{"target_kind":"course","target_id":%q}`, f.course.ID), 409)
+}

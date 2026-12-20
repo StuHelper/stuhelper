@@ -611,3 +611,124 @@ CREATE TABLE core.resource_packages (
     expires_at timestamptz NOT NULL DEFAULT now()+interval '10 minutes'
 );
 CREATE INDEX resource_packages_expiry ON core.resource_packages(expires_at);
+
+CREATE INDEX media_assets_target ON core.media_assets (module, target_id) WHERE target_id IS NOT NULL;
+
+CREATE TABLE core.community_posts (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    short_code text UNIQUE NOT NULL CHECK (short_code ~ '^[1-9][0-9]{9}$'),
+    school_id uuid NOT NULL REFERENCES core.schools(id),
+    campus_id uuid,
+    zone text NOT NULL,
+    channel text NOT NULL,
+    author_id uuid NOT NULL REFERENCES identity.users(id),
+    anonymous boolean NOT NULL DEFAULT false,
+    state text NOT NULL CHECK (state IN ('pending','published','hidden','removed','withdrawn')),
+    pinned boolean NOT NULL DEFAULT false,
+    locked boolean NOT NULL DEFAULT false,
+    title text NOT NULL CHECK (length(title) BETWEEN 1 AND 120),
+    body text NOT NULL CHECK (length(body) BETWEEN 1 AND 8000),
+    tags text[] NOT NULL DEFAULT '{}' CHECK (cardinality(tags)<=4),
+    linked_kind text NOT NULL DEFAULT '',
+    linked_id uuid,
+    mutual_aid jsonb,
+    like_count int NOT NULL DEFAULT 0 CHECK (like_count>=0),
+    comment_count int NOT NULL DEFAULT 0 CHECK (comment_count>=0),
+    search_tsv tsvector GENERATED ALWAYS AS (to_tsvector('simple', coalesce(short_code,'') || ' ' || coalesce(title,'') || ' ' || coalesce(body,'') || ' ' || core.join_text(tags))) STORED,
+    revision int NOT NULL DEFAULT 1,
+    published_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    FOREIGN KEY (school_id,campus_id) REFERENCES core.campuses(school_id,id),
+    CHECK ((zone='square' AND channel IN ('course','resource','campus','market','team'))
+        OR (zone='mutual_aid' AND channel IN ('errand','agency'))),
+    CHECK ((linked_kind = '' AND linked_id IS NULL) OR (linked_kind IN ('course','teacher','resource') AND linked_id IS NOT NULL))
+);
+CREATE INDEX community_posts_browse ON core.community_posts (school_id,state,zone,channel,pinned,id);
+CREATE INDEX community_posts_author ON core.community_posts (author_id,updated_at,id);
+CREATE INDEX community_posts_linked ON core.community_posts (linked_kind, linked_id) WHERE linked_id IS NOT NULL;
+CREATE INDEX community_posts_fts ON core.community_posts USING gin(search_tsv);
+CREATE INDEX community_posts_trgm ON core.community_posts USING gin(core.join_text(ARRAY[short_code,title,body] || tags) extensions.gin_trgm_ops);
+CREATE INDEX community_posts_tokens ON core.community_posts USING gin(core.search_tokens(ARRAY[short_code,title,body] || tags));
+
+-- +goose StatementBegin
+CREATE FUNCTION core.community_link_available(sid uuid, kind text, target uuid) RETURNS boolean
+LANGUAGE sql STABLE AS $$
+    SELECT CASE kind
+      WHEN '' THEN target IS NULL
+      WHEN 'course' THEN EXISTS(SELECT FROM core.courses WHERE school_id=sid AND id=target AND status='active')
+      WHEN 'teacher' THEN EXISTS(SELECT FROM core.teachers WHERE school_id=sid AND id=target AND status='active')
+      WHEN 'resource' THEN EXISTS(SELECT FROM core.resources r JOIN core.courses c ON c.id=r.course_id
+        WHERE r.school_id=sid AND r.id=target AND r.state='published' AND r.active_version_id IS NOT NULL AND c.status='active')
+      ELSE false END
+$$;
+-- +goose StatementEnd
+
+CREATE TABLE core.community_post_images (
+    post_id uuid NOT NULL REFERENCES core.community_posts(id),
+    sort_order int NOT NULL CHECK (sort_order BETWEEN 0 AND 8),
+    media_asset_id uuid NOT NULL REFERENCES core.media_assets(id),
+    PRIMARY KEY (post_id,sort_order),
+    UNIQUE(post_id,media_asset_id)
+);
+CREATE INDEX community_post_images_asset ON core.community_post_images(media_asset_id);
+
+CREATE TABLE core.community_comments (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    post_id uuid NOT NULL REFERENCES core.community_posts(id),
+    parent_id uuid CHECK (parent_id <> id),
+    school_id uuid NOT NULL REFERENCES core.schools(id),
+    campus_id uuid,
+    author_id uuid NOT NULL REFERENCES identity.users(id),
+    anonymous boolean NOT NULL DEFAULT false,
+    state text NOT NULL CHECK (state IN ('pending','published','hidden','removed','withdrawn')),
+    body text NOT NULL CHECK (length(body) BETWEEN 1 AND 4000),
+    revision int NOT NULL DEFAULT 1,
+    published_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE(post_id,id),
+    FOREIGN KEY (post_id,parent_id) REFERENCES core.community_comments(post_id,id),
+    FOREIGN KEY (school_id,campus_id) REFERENCES core.campuses(school_id,id)
+);
+CREATE INDEX community_comments_thread ON core.community_comments(post_id,state,id);
+CREATE INDEX community_comments_author ON core.community_comments(author_id);
+CREATE TABLE core.community_post_likes (
+    post_id uuid NOT NULL REFERENCES core.community_posts(id),
+    user_id uuid NOT NULL REFERENCES identity.users(id),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY(post_id,user_id)
+);
+CREATE INDEX community_likes_user ON core.community_post_likes(user_id);
+
+CREATE TABLE core.favorite_folders (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    owner_id uuid NOT NULL REFERENCES identity.users(id),
+    name text NOT NULL DEFAULT '',
+    is_default boolean NOT NULL DEFAULT false,
+    sort_order int NOT NULL DEFAULT 0,
+    revision int NOT NULL DEFAULT 1,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE(owner_id,id),
+    UNIQUE(owner_id,name),
+    CHECK ((is_default AND name='') OR (NOT is_default AND length(name) BETWEEN 1 AND 20 AND name=normalize(name)))
+);
+CREATE UNIQUE INDEX favorite_folders_default ON core.favorite_folders(owner_id) WHERE is_default;
+CREATE TABLE core.favorite_items (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    owner_id uuid NOT NULL REFERENCES identity.users(id),
+    folder_id uuid NOT NULL,
+    target_kind text NOT NULL CHECK(target_kind IN ('course','teacher','resource','post','review')),
+    target_id uuid NOT NULL,
+    target_code text NOT NULL,
+    school_slug text NOT NULL,
+    title_snapshot text NOT NULL,
+    revision int NOT NULL DEFAULT 1,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    FOREIGN KEY(owner_id,folder_id) REFERENCES core.favorite_folders(owner_id,id),
+    UNIQUE(owner_id,target_kind,target_id)
+);
+CREATE INDEX favorite_items_target ON core.favorite_items (target_kind, target_id);
+CREATE INDEX favorite_items_owner ON core.favorite_items(owner_id,id);

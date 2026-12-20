@@ -35,14 +35,16 @@ type Task struct {
 }
 
 type Preview struct {
-	OriginalBody string       `json:"original_body,omitempty"`
-	Fields       []Field      `json:"fields,omitempty"`
-	Attachments  []Attachment `json:"attachments,omitempty"`
-	Title        string       `json:"title"`
-	Body         string       `json:"body"`
-	State        string       `json:"state"`
-	ShortCode    string       `json:"short_code"`
-	ProposedBody string       `json:"proposed_body,omitempty"`
+	AuthorRevealPath       string       `json:"author_reveal_path,omitempty"`
+	AuthorRevealPermission string       `json:"author_reveal_permission,omitempty"`
+	OriginalBody           string       `json:"original_body,omitempty"`
+	Fields                 []Field      `json:"fields,omitempty"`
+	Attachments            []Attachment `json:"attachments,omitempty"`
+	Title                  string       `json:"title"`
+	Body                   string       `json:"body"`
+	State                  string       `json:"state"`
+	ShortCode              string       `json:"short_code"`
+	ProposedBody           string       `json:"proposed_body,omitempty"`
 }
 
 type Decision struct {

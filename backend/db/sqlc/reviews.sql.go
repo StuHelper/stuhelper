@@ -68,18 +68,18 @@ func (q *Queries) AdjustVotes(ctx context.Context, arg AdjustVotesParams) (Adjus
 const browseReviews = `-- name: BrowseReviews :many
 WITH matches AS (
     SELECT r.id, r.short_code, r.school_id, r.campus_id, r.kind, r.target_kind, r.target_id, r.root_id, r.parent_id, r.term_id, r.author_id, r.signed, r.state, r.title, r.body, r.ratings, r.grade, r.assessment_method, r.disclosures, r.featured, r.moderation_reason_code, r.upvotes, r.downvotes, r.reply_count, r.revision, r.published_at, r.created_at, r.updated_at,s.slug AS school,coalesce(c.slug,'') AS campus,
-      CASE $3::text WHEN 'votes' THEN r.upvotes-r.downvotes WHEN 'replies' THEN r.reply_count
+      CASE $4::text WHEN 'votes' THEN r.upvotes-r.downvotes WHEN 'replies' THEN r.reply_count
       WHEN 'rating' THEN coalesce((r.ratings->>'recommendation')::int,0) ELSE 0 END AS score
     FROM core.reviews r JOIN core.schools s ON s.id=r.school_id LEFT JOIN core.campuses c ON c.id=r.campus_id
-    WHERE ($4::text='' OR s.slug = $4) AND ($5::text='' OR c.slug = $5)
+    WHERE ($5::text='' OR s.slug = $5) AND ($6::text='' OR c.slug = $6)
       AND CASE $1::text
         WHEN 'admin' THEN true WHEN 'mine' THEN r.author_id = nullif($2::text,'')::uuid
         WHEN 'member' THEN s.status='active' AND r.state='published' AND (r.root_id IS NULL OR
           EXISTS(SELECT FROM core.reviews root WHERE root.id=r.root_id AND root.state='published'))
         ELSE false END
-      AND ($6::text='' OR r.id=nullif($6,'')::uuid)
-      AND ($7::text='' OR r.short_code = $7)
-      AND ($8::text='' OR r.root_id=nullif($8,'')::uuid)
+      AND ($7::text='' OR r.id=nullif($7,'')::uuid)
+      AND ($8::text='' OR r.short_code = $8)
+      AND ($3::text[] IS NULL OR r.id=ANY($3::text[]::uuid[]))
       AND ($9::text='' OR strpos(lower(r.short_code || ' ' || r.title || ' ' || r.body),lower($9))>0)
       AND ($10::text='' OR r.state = $10)
       AND ($11::text='' OR r.target_kind = $11)
@@ -91,7 +91,7 @@ WITH matches AS (
 ), page AS (
     SELECT m.id, m.short_code, m.school_id, m.campus_id, m.kind, m.target_kind, m.target_id, m.root_id, m.parent_id, m.term_id, m.author_id, m.signed, m.state, m.title, m.body, m.ratings, m.grade, m.assessment_method, m.disclosures, m.featured, m.moderation_reason_code, m.upvotes, m.downvotes, m.reply_count, m.revision, m.published_at, m.created_at, m.updated_at, m.school, m.campus, m.score FROM matches m
     WHERE $16::text='' OR (m.score,m.id)<($17::int,nullif($16,'')::uuid)
-    ORDER BY m.score DESC,m.id DESC LIMIT nullif($18::int,0)
+    ORDER BY m.score DESC,m.id DESC LIMIT $18::int
 )
 SELECT (to_jsonb(p)-'author_id'-'score' || jsonb_build_object(
     'mine',$1::text<>'admin' AND p.author_id = nullif($2::text,'')::uuid,
@@ -115,28 +115,28 @@ LEFT JOIN core.teachers teacher ON p.target_kind='teacher' AND teacher.id=p.targ
 LEFT JOIN core.terms term ON term.id=p.term_id
 LEFT JOIN core.review_votes v ON v.review_id=p.id AND v.user_id=nullif($2::text,'')::uuid AND $1<>'admin'
 LEFT JOIN identity.users u ON p.signed AND u.id=p.author_id AND u.status <> 'disabled'
- AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now()) ORDER BY p.score DESC,p.id DESC
+ AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now()) ORDER BY array_position($3::text[],p.id::text),p.score DESC,p.id DESC
 `
 
 type BrowseReviewsParams struct {
-	Audience   string `json:"audience"`
-	Uid        string `json:"uid"`
-	Ordering   string `json:"ordering"`
-	School     string `json:"school"`
-	Campus     string `json:"campus"`
-	ID         string `json:"id"`
-	Code       string `json:"code"`
-	Root       string `json:"root"`
-	Keyword    string `json:"keyword"`
-	State      string `json:"state"`
-	TargetKind string `json:"target_kind"`
-	Target     string `json:"target"`
-	Term       string `json:"term"`
-	Kind       string `json:"kind"`
-	Teacher    string `json:"teacher"`
-	LastID     string `json:"last_id"`
-	LastScore  int32  `json:"last_score"`
-	PageSize   int32  `json:"page_size"`
+	Audience   string   `json:"audience"`
+	Uid        string   `json:"uid"`
+	ReplyIds   []string `json:"reply_ids"`
+	Ordering   string   `json:"ordering"`
+	School     string   `json:"school"`
+	Campus     string   `json:"campus"`
+	ID         string   `json:"id"`
+	Code       string   `json:"code"`
+	Keyword    string   `json:"keyword"`
+	State      string   `json:"state"`
+	TargetKind string   `json:"target_kind"`
+	Target     string   `json:"target"`
+	Term       string   `json:"term"`
+	Kind       string   `json:"kind"`
+	Teacher    string   `json:"teacher"`
+	LastID     string   `json:"last_id"`
+	LastScore  int32    `json:"last_score"`
+	PageSize   int32    `json:"page_size"`
 }
 
 type BrowseReviewsRow struct {
@@ -148,12 +148,12 @@ func (q *Queries) BrowseReviews(ctx context.Context, arg BrowseReviewsParams) ([
 	rows, err := q.db.Query(ctx, browseReviews,
 		arg.Audience,
 		arg.Uid,
+		arg.ReplyIds,
 		arg.Ordering,
 		arg.School,
 		arg.Campus,
 		arg.ID,
 		arg.Code,
-		arg.Root,
 		arg.Keyword,
 		arg.State,
 		arg.TargetKind,
@@ -383,6 +383,44 @@ func (q *Queries) DeleteVote(ctx context.Context, arg DeleteVoteParams) error {
 	return err
 }
 
+const focusedReplyIDs = `-- name: FocusedReplyIDs :many
+WITH RECURSIVE chain AS (
+    SELECT r.id,r.parent_id,0 AS depth FROM core.reviews r
+    WHERE r.root_id=$1::text::uuid AND r.id=$2::text::uuid AND r.state='published'
+    UNION ALL
+    SELECT p.id,p.parent_id,c.depth+1 FROM chain c JOIN core.reviews p ON p.id=c.parent_id
+    WHERE p.root_id=$1::text::uuid AND p.state='published' AND c.depth<20
+)
+SELECT chain.id::text FROM chain
+WHERE EXISTS (SELECT FROM chain ancestor WHERE ancestor.parent_id=$1::text::uuid)
+ORDER BY depth DESC
+`
+
+type FocusedReplyIDsParams struct {
+	Root  string `json:"root"`
+	Focus string `json:"focus"`
+}
+
+func (q *Queries) FocusedReplyIDs(ctx context.Context, arg FocusedReplyIDsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, focusedReplyIDs, arg.Root, arg.Focus)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var chain_id string
+		if err := rows.Scan(&chain_id); err != nil {
+			return nil, err
+		}
+		items = append(items, chain_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const linkReviewTeachers = `-- name: LinkReviewTeachers :exec
 INSERT INTO core.review_teachers(review_id,teacher_id) SELECT $1::text::uuid,unnest($2::text[]::uuid[])
 `
@@ -567,6 +605,39 @@ FROM core.reviews r WHERE r.id=$1::text::uuid AND t.target_id=r.id
 func (q *Queries) RefreshReviewSearch(ctx context.Context, target string) error {
 	_, err := q.db.Exec(ctx, refreshReviewSearch, target)
 	return err
+}
+
+const replyPageIDs = `-- name: ReplyPageIDs :many
+SELECT r.id::text FROM core.reviews r
+WHERE r.root_id=$1::text::uuid AND r.state='published'
+  AND ($2::text='' OR r.id>nullif($2,'')::uuid)
+ORDER BY r.id ASC LIMIT $3::int + 1
+`
+
+type ReplyPageIDsParams struct {
+	Root     string `json:"root"`
+	LastID   string `json:"last_id"`
+	PageSize int32  `json:"page_size"`
+}
+
+func (q *Queries) ReplyPageIDs(ctx context.Context, arg ReplyPageIDsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, replyPageIDs, arg.Root, arg.LastID, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var r_id string
+		if err := rows.Scan(&r_id); err != nil {
+			return nil, err
+		}
+		items = append(items, r_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const retireReviewTasks = `-- name: RetireReviewTasks :exec

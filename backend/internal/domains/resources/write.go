@@ -186,7 +186,7 @@ func save(ctx context.Context, tx pgx.Tx, r target, b Edit) (receipt, error) {
 			return receipt{}, err
 		}
 	}
-	if err = media.Release(ctx, tx, r.uid, r.ID); err != nil {
+	if err = media.Release(ctx, tx, r.uid, "resources", r.ID); err != nil {
 		return receipt{}, err
 	}
 	err = tx.QueryRow(ctx, `UPDATE core.resources SET pending_version_id=$2,revision=$3,updated_at=now(),course_id=$4,teacher_id=nullif($5,'')::uuid,term_id=nullif($6,'')::uuid,directory_id=nullif($7,'')::uuid,
@@ -222,7 +222,7 @@ func removeDraft(ctx context.Context, tx pgx.Tx, r target) error {
 	if _, err := tx.Exec(ctx, `UPDATE core.resource_versions SET state='removed',title='-',description='',tags='{}',attributes='{}',origin_author='',origin_license='',origin_source='' WHERE resource_id=$1 AND state IN ('draft','pending','rejected')`, r.ID); err != nil {
 		return err
 	}
-	if err := media.Release(ctx, tx, r.uid, r.ID); err != nil {
+	if err := media.Release(ctx, tx, r.uid, "resources", r.ID); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, `UPDATE core.resources SET pending_version_id=NULL,revision=revision+1,updated_at=now(),title=CASE WHEN active_version_id IS NULL THEN '-' ELSE title END,state=CASE WHEN active_version_id IS NULL THEN 'removed' ELSE state END WHERE id=$1`, r.ID)

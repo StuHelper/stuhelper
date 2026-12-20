@@ -108,11 +108,14 @@ func (e *Extension) AfterClosure(ctx context.Context, p *pgxpool.Pool, uid strin
 const decrementRefs = `, counts AS (SELECT blob_id,count(*) n FROM released GROUP BY blob_id)
  UPDATE core.media_blobs b SET ref_count=ref_count-counts.n,updated_at=now() FROM counts WHERE b.id=counts.blob_id`
 
-func Release(ctx context.Context, tx pgx.Tx, uid, target string) error {
+// Release removes unreferenced assets for the supplied module targets.
+// Account closure uses an empty module to release only unbound staging assets.
+func Release(ctx context.Context, tx pgx.Tx, uid, module string, targets ...string) error {
 	_, err := tx.Exec(ctx, `WITH released AS (UPDATE core.media_assets a SET state='deleted',updated_at=now()
- WHERE a.owner_id=$1 AND ((a.state='staging' AND $2='') OR (a.state='active' AND a.module='resources' AND a.target_id=nullif($2,'')::uuid))
+ WHERE a.owner_id=$1 AND ((a.state='staging' AND $2='') OR (a.state='active' AND a.module=$2 AND a.target_id=ANY($3::uuid[])))
  AND NOT EXISTS (SELECT FROM core.resource_files f WHERE f.media_asset_id=a.id)
- RETURNING blob_id)`+decrementRefs, uid, target)
+ AND NOT EXISTS (SELECT FROM core.community_post_images i WHERE i.media_asset_id=a.id)
+ RETURNING blob_id)`+decrementRefs, uid, module, targets)
 	return err
 }
 
@@ -168,6 +171,7 @@ func (e *Extension) expire(ctx context.Context, p *pgxpool.Pool) error {
 		tag, err := p.Exec(ctx, `WITH candidates AS (
  SELECT id FROM core.media_assets a WHERE state='staging' AND created_at<now()-interval '24 hours'
  AND NOT EXISTS (SELECT FROM core.resource_files f WHERE f.media_asset_id=a.id)
+ AND NOT EXISTS (SELECT FROM core.community_post_images i WHERE i.media_asset_id=a.id)
  ORDER BY created_at,id LIMIT 200 FOR UPDATE SKIP LOCKED),
  released AS (UPDATE core.media_assets SET state='deleted',updated_at=now() WHERE id IN (SELECT id FROM candidates) RETURNING blob_id)`+decrementRefs)
 		if err != nil || tag.RowsAffected() == 0 {

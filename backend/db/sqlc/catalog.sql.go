@@ -528,6 +528,104 @@ func (q *Queries) SearchCatalog(ctx context.Context, arg SearchCatalogParams) ([
 	return items, nil
 }
 
+const searchPosts = `-- name: SearchPosts :many
+WITH hits AS (
+ SELECT 'post'::text AS kind,s.slug AS school,r.id::text AS id,r.title AS name,
+ r.channel AS title,r.short_code,''::text AS code,NULL::numeric AS credits,
+ ''::text AS department,''::text AS category_id,''::text AS category,
+ CASE WHEN lower($6::text) IN (lower(r.title),r.short_code) THEN 0
+ WHEN starts_with(lower(r.title),lower($6)) OR starts_with(r.short_code,$6) THEN 1
+ WHEN strpos(lower(r.title),lower($6))>0 THEN 2
+ ELSE 2000-least(1000,(1000*ts_rank_cd(r.search_tsv,plainto_tsquery('simple',$6)))::int)
+ - (500*extensions.word_similarity($6,core.join_text(ARRAY[r.short_code,r.title,r.body] || r.tags)))::int END::int AS relevance
+ FROM core.community_posts r JOIN core.schools s ON s.id=r.school_id LEFT JOIN core.campuses p ON p.id=r.campus_id
+ WHERE $7::text IN ('all','post') AND r.state='published' AND s.status='active'
+ AND core.community_link_available(r.school_id,r.linked_kind,r.linked_id)
+ AND ($8::text='' OR s.slug = $8) AND ($9::text='' OR (p.slug = $9 AND p.status='active'))
+ AND $10::text=''
+ AND ((core.search_tokens(ARRAY[r.short_code,r.title,r.body] || r.tags) @> core.search_tokens($11::text[])
+ AND NOT EXISTS (SELECT FROM unnest($11::text[]) AS term WHERE strpos(lower(core.join_text(ARRAY[r.short_code,r.title,r.body] || r.tags)),lower(term))=0))
+ OR (length($6)>=3 AND $6::text OPERATOR(extensions.<%) core.join_text(ARRAY[r.short_code,r.title,r.body] || r.tags))
+ OR r.search_tsv @@ plainto_tsquery('simple',$6))
+)
+SELECT kind, school, id, name, title, short_code, code, credits, department, category_id, category, relevance FROM hits WHERE (relevance,name COLLATE "C",id,kind) > ($1::int,$2::text,$3::text,$4::text)
+ORDER BY relevance,name COLLATE "C",id,kind LIMIT $5
+`
+
+type SearchPostsParams struct {
+	LastRank   int32    `json:"last_rank"`
+	LastLabel  string   `json:"last_label"`
+	LastID     string   `json:"last_id"`
+	LastKind   string   `json:"last_kind"`
+	PageSize   int32    `json:"page_size"`
+	Query      string   `json:"query"`
+	Kind       string   `json:"kind"`
+	School     string   `json:"school"`
+	Campus     string   `json:"campus"`
+	Department string   `json:"department"`
+	Words      []string `json:"words"`
+}
+
+type SearchPostsRow struct {
+	Kind       string         `json:"kind"`
+	School     string         `json:"school"`
+	ID         string         `json:"id"`
+	Name       string         `json:"name"`
+	Title      string         `json:"title"`
+	ShortCode  string         `json:"short_code"`
+	Code       string         `json:"code"`
+	Credits    pgtype.Numeric `json:"credits"`
+	Department string         `json:"department"`
+	CategoryID string         `json:"category_id"`
+	Category   string         `json:"category"`
+	Relevance  int32          `json:"relevance"`
+}
+
+func (q *Queries) SearchPosts(ctx context.Context, arg SearchPostsParams) ([]SearchPostsRow, error) {
+	rows, err := q.db.Query(ctx, searchPosts,
+		arg.LastRank,
+		arg.LastLabel,
+		arg.LastID,
+		arg.LastKind,
+		arg.PageSize,
+		arg.Query,
+		arg.Kind,
+		arg.School,
+		arg.Campus,
+		arg.Department,
+		arg.Words,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SearchPostsRow
+	for rows.Next() {
+		var i SearchPostsRow
+		if err := rows.Scan(
+			&i.Kind,
+			&i.School,
+			&i.ID,
+			&i.Name,
+			&i.Title,
+			&i.ShortCode,
+			&i.Code,
+			&i.Credits,
+			&i.Department,
+			&i.CategoryID,
+			&i.Category,
+			&i.Relevance,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const searchResources = `-- name: SearchResources :many
 WITH hits AS (
  SELECT 'resource'::text AS kind,s.slug AS school,r.id::text AS id,r.title AS name,

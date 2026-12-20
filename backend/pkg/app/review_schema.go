@@ -3,6 +3,7 @@ package app
 import (
 	"reflect"
 
+	"github.com/StuHelper/stuhelper/backend/internal/domains/community"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/reviews"
 	"github.com/danielgtaylor/huma/v2"
 )
@@ -10,9 +11,15 @@ import (
 // Keep nullable signed authors and the four grading scales in both generated clients.
 func (a *routes) reviewSchema() {
 	registry := a.Huma().OpenAPI().Components.Schemas
-	for _, typ := range []reflect.Type{reflect.TypeFor[reviews.Review](), reflect.TypeFor[reviews.ReviewDetail]()} {
+	for _, typ := range []reflect.Type{reflect.TypeFor[reviews.Review](), reflect.TypeFor[reviews.ReviewDetail](), reflect.TypeFor[community.CommunityComment](), reflect.TypeFor[community.CommunityPost]()} {
 		schema := registry.Schema(typ, false, "")
 		schema.Properties["author"] = &huma.Schema{OneOf: []*huma.Schema{schema.Properties["author"], {Type: "null"}}}
+		if typ == reflect.TypeFor[community.CommunityPost]() {
+			// Redacted posts expose only stable identifiers and the unavailable reason.
+			full := *schema
+			delete(full.Properties, "unavailable_reason")
+			*schema = huma.Schema{OneOf: []*huma.Schema{&full, registry.Schema(reflect.TypeFor[community.UnavailablePost](), true, "")}}
+		}
 		schema.PrecomputeMessages()
 	}
 	grade := registry.Schema(reflect.TypeFor[reviews.Grade](), false, "")

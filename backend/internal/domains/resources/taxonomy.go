@@ -154,7 +154,7 @@ func (*Extension) taxonomy(a *app.API) {
 		if m.Categories, err = taxonomyList(ctx, a.Pool(), cats, i.School, "", false); err != nil {
 			return nil, err
 		}
-		limits, err := media.Policy(ctx, a, i.School)
+		limits, err := media.Policy(ctx, a, i.School, "resource_file")
 		if err != nil {
 			return nil, err
 		}

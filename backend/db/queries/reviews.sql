@@ -60,7 +60,7 @@ WITH matches AS (
         ELSE false END
       AND (sqlc.arg(id)::text='' OR r.id=nullif(sqlc.arg(id),'')::uuid)
       AND (sqlc.arg(code)::text='' OR r.short_code = sqlc.arg(code))
-      AND (sqlc.arg(root)::text='' OR r.root_id=nullif(sqlc.arg(root),'')::uuid)
+      AND (sqlc.arg(reply_ids)::text[] IS NULL OR r.id=ANY(sqlc.arg(reply_ids)::text[]::uuid[]))
       AND (sqlc.arg(keyword)::text='' OR strpos(lower(r.short_code || ' ' || r.title || ' ' || r.body),lower(sqlc.arg(keyword)))>0)
       AND (sqlc.arg(state)::text='' OR r.state = sqlc.arg(state))
       AND (sqlc.arg(target_kind)::text='' OR r.target_kind = sqlc.arg(target_kind))
@@ -72,7 +72,7 @@ WITH matches AS (
 ), page AS (
     SELECT m.* FROM matches m
     WHERE sqlc.arg(last_id)::text='' OR (m.score,m.id)<(sqlc.arg(last_score)::int,nullif(sqlc.arg(last_id),'')::uuid)
-    ORDER BY m.score DESC,m.id DESC LIMIT nullif(sqlc.arg(page_size)::int,0)
+    ORDER BY m.score DESC,m.id DESC LIMIT sqlc.arg(page_size)::int
 )
 SELECT (to_jsonb(p)-'author_id'-'score' || jsonb_build_object(
     'mine',sqlc.arg(audience)::text<>'admin' AND p.author_id = nullif(sqlc.arg(uid)::text,'')::uuid,
@@ -96,7 +96,7 @@ LEFT JOIN core.teachers teacher ON p.target_kind='teacher' AND teacher.id=p.targ
 LEFT JOIN core.terms term ON term.id=p.term_id
 LEFT JOIN core.review_votes v ON v.review_id=p.id AND v.user_id=nullif(sqlc.arg(uid)::text,'')::uuid AND sqlc.arg(audience)<>'admin'
 LEFT JOIN identity.users u ON p.signed AND u.id=p.author_id AND u.status <> 'disabled'
- AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now()) ORDER BY p.score DESC,p.id DESC;
+ AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now()) ORDER BY array_position(sqlc.arg(reply_ids)::text[],p.id::text),p.score DESC,p.id DESC;
 
 -- name: ReviewStats :many
 SELECT r.target_id::text AS target_id,t.id::text AS term_id,t.name AS term_name,r.assessment_method,
@@ -232,3 +232,21 @@ WHERE module='reviews' AND target_id=sqlc.arg(target)::text::uuid AND state='wai
 UPDATE platform.moderation_tasks t SET search_text=r.short_code || ' ' || r.title || ' ' || r.body
 FROM core.reviews r WHERE r.id=sqlc.arg(target)::text::uuid AND t.target_id=r.id
  AND t.module='reviews' AND t.state='waiting';
+
+-- name: ReplyPageIDs :many
+SELECT r.id::text FROM core.reviews r
+WHERE r.root_id=sqlc.arg(root)::text::uuid AND r.state='published'
+  AND (sqlc.arg(last_id)::text='' OR r.id>nullif(sqlc.arg(last_id),'')::uuid)
+ORDER BY r.id ASC LIMIT sqlc.arg(page_size)::int + 1;
+
+-- name: FocusedReplyIDs :many
+WITH RECURSIVE chain AS (
+    SELECT r.id,r.parent_id,0 AS depth FROM core.reviews r
+    WHERE r.root_id=sqlc.arg(root)::text::uuid AND r.id=sqlc.arg(focus)::text::uuid AND r.state='published'
+    UNION ALL
+    SELECT p.id,p.parent_id,c.depth+1 FROM chain c JOIN core.reviews p ON p.id=c.parent_id
+    WHERE p.root_id=sqlc.arg(root)::text::uuid AND p.state='published' AND c.depth<20
+)
+SELECT chain.id::text FROM chain
+WHERE EXISTS (SELECT FROM chain ancestor WHERE ancestor.parent_id=sqlc.arg(root)::text::uuid)
+ORDER BY depth DESC;

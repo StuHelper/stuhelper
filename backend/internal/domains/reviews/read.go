@@ -3,7 +3,6 @@ package reviews
 import (
 	"context"
 	"encoding/json"
-	"slices"
 	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
@@ -54,10 +53,7 @@ type Position struct {
 
 func (s Service) Browse(ctx context.Context, p sqlc.BrowseReviewsParams) (ReviewPage, *Position, error) {
 	p.Uid = s.UID
-	// A detail request reads the complete thread in a repeatable-read snapshot.
-	if p.PageSize > 0 {
-		p.PageSize++
-	}
+	p.PageSize++
 	rows, err := s.Q.BrowseReviews(ctx, p)
 	page := ReviewPage{Items: []Review{}}
 	if err != nil {
@@ -104,16 +100,71 @@ func (s Service) One(ctx context.Context, audience, id, code string) (Review, er
 	return page.Items[0], nil
 }
 
-func (s Service) Detail(ctx context.Context, code string) (ReviewDetail, error) {
+type ReplyCursor interface {
+	Encode(string) (string, error)
+	Decode(string) (string, error)
+}
+
+type ReviewReplyPage struct {
+	ReviewPage
+	FocusedChain []Review `json:"focused_chain,omitempty"`
+}
+
+func (s Service) Detail(ctx context.Context, code string, codec ReplyCursor) (ReviewDetail, error) {
 	item, err := s.One(ctx, "member", "", code)
 	d := ReviewDetail{Review: item, Replies: []Review{}}
 	if err != nil || item.Kind == "reply" {
 		return d, err
 	}
-	page, _, err := s.Browse(ctx, sqlc.BrowseReviewsParams{Audience: "member", Root: item.ID})
-	slices.Reverse(page.Items)
-	d.Replies = page.Items
+	page, err := s.Replies(ctx, item, codec, "", "", 20)
+	d.Replies, d.RepliesNextCursor = page.Items, page.NextCursor
 	return d, err
+}
+
+func (s Service) Replies(ctx context.Context, root Review, codec ReplyCursor, cursor, focus string, limit int32) (ReviewReplyPage, error) {
+	var page ReviewReplyPage
+	if root.Kind == "reply" || limit < 1 || limit > 100 {
+		return page, ErrInvalid
+	}
+	p := sqlc.ReplyPageIDsParams{Root: root.ID, PageSize: limit}
+	var err error
+	if cursor != "" {
+		if p.LastID, err = codec.Decode(cursor); err != nil {
+			return page, err
+		}
+	}
+	ids, err := s.Q.ReplyPageIDs(ctx, p)
+	if err != nil {
+		return page, err
+	}
+	if len(ids) > int(limit) {
+		ids = ids[:limit]
+		page.NextCursor, err = codec.Encode(ids[limit-1])
+		if err != nil {
+			return page, err
+		}
+	}
+	// Hydrate only the selected IDs, preserving the same author and vote projection as other reads.
+	load := func(ids []string) ([]Review, error) {
+		if len(ids) == 0 {
+			return []Review{}, nil
+		}
+		result, _, err := s.Browse(ctx, sqlc.BrowseReviewsParams{Audience: "member", ReplyIds: ids, PageSize: int32(len(ids))})
+		return result.Items, err
+	}
+	page.Items, err = load(ids)
+	if err != nil || focus == "" {
+		return page, err
+	}
+	chain, err := s.Q.FocusedReplyIDs(ctx, sqlc.FocusedReplyIDsParams{Root: root.ID, Focus: focus})
+	if err != nil {
+		return page, err
+	}
+	if len(chain) == 0 {
+		return page, pgx.ErrNoRows
+	}
+	page.FocusedChain, err = load(chain)
+	return page, err
 }
 
 type Dimensions[T any] struct {

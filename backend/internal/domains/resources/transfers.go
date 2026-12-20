@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"mime"
 	"net/http"
 	"strconv"
 	"strings"
@@ -126,41 +125,6 @@ func parseRange(s string, n int64) (int64, int64, error) {
 	return 0, 0, huma.ErrorWithHeaders(app.NewError(416, "range_not_satisfiable", "Invalid byte range"), http.Header{"Content-Range": {fmt.Sprintf("bytes */%d", n)}, "Accept-Ranges": {"bytes"}})
 }
 
-type timedWriter struct {
-	w http.ResponseWriter
-	c *http.ResponseController
-}
-
-func (w timedWriter) Write(p []byte) (int, error) {
-	_ = w.c.SetWriteDeadline(time.Now().Add(time.Minute))
-	return w.w.Write(p)
-}
-func stream(name, typ string, inline bool, start, n, total int64, partial bool, send func(io.Writer) error) *huma.StreamResponse {
-	return &huma.StreamResponse{Body: func(c huma.Context) {
-		_, w := humachi.Unwrap(c)
-		h := w.Header()
-		h.Set("Cache-Control", "no-store")
-		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Content-Type", typ)
-		disp := "attachment"
-		if inline {
-			disp = "inline"
-			h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
-		}
-		h.Set("Content-Disposition", mime.FormatMediaType(disp, map[string]string{"filename": name}))
-		if n >= 0 {
-			h.Set("Content-Length", strconv.FormatInt(n, 10))
-			h.Set("Accept-Ranges", "bytes")
-		}
-		if partial {
-			h.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, start+n-1, total))
-			w.WriteHeader(206)
-		}
-		if send(timedWriter{w, http.NewResponseController(w)}) != nil {
-			panic(http.ErrAbortHandler)
-		}
-	}}
-}
 func (e *Extension) serve(ctx context.Context, a *app.API, i lookup, span string, inline bool) (*huma.StreamResponse, error) {
 	o, err := e.resolve(ctx, a, i)
 	if err != nil {
@@ -185,7 +149,7 @@ func (e *Extension) serve(ctx context.Context, a *app.API, i lookup, span string
 	if err != nil {
 		return nil, err
 	}
-	return stream(o.name, o.mime, inline, start, n, o.size, span != "", func(w io.Writer) error { defer func() { _ = f.Close() }(); _, err := io.CopyN(w, f, n); return err }), nil
+	return media.Stream(o.name, o.mime, inline, start, n, o.size, span != "", func(w io.Writer) error { defer func() { _ = f.Close() }(); _, err := io.CopyN(w, f, n); return err }), nil
 }
 func streamOp(path, id string) huma.Operation {
 	return huma.Operation{Method: "GET", Path: path, OperationID: id, MaxBodyBytes: -1, BodyReadTimeout: -1}
@@ -243,7 +207,7 @@ func (e *Extension) transfers(a *app.API) {
 		if err = e.validatePackage(ctx, a, i.School, ids); err != nil {
 			return nil, err
 		}
-		return stream("StuHelper.zip", "application/zip", false, 0, -1, 0, false, func(w io.Writer) error {
+		return media.Stream("StuHelper.zip", "application/zip", false, 0, -1, 0, false, func(w io.Writer) error {
 			z := zip.NewWriter(w)
 			for j, id := range ids {
 				o, err := e.resolve(ctx, a, lookup{id: id, school: i.School})

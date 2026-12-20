@@ -44,6 +44,105 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/community/comments": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["adminCommunityComments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/community/comments/{id}/author-reveal": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["revealCommunityCommentAuthor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/community/comments/{id}/moderate": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["moderateCommunityComment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/community/managed/{id}/images/{asset_id}/preview": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["previewManagedCommunityImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/community/posts": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["adminCommunityPosts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/community/posts/{id}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["adminCommunityPost"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/community/posts/{id}/author-reveal": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["revealCommunityPostAuthor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/community/posts/{id}/images/{asset_id}/preview": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["previewCommunityImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/community/posts/{id}/moderate": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["moderateCommunityPost"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/moderation/summary": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get: operations["moderationSummary"];
@@ -605,6 +704,193 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/community/comments/{id}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["withdrawCommunityComment"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/community/comments/{id}/requests": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["requestCommunityComment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/community/posts/{short_code}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["getCommunityPost"];
+        put?: never;
+        post?: never;
+        delete: operations["withdrawCommunityPost"];
+        options?: never;
+        head?: never;
+        patch: operations["editCommunityPost"];
+        trace?: never;
+    };
+    "/api/v1/community/posts/{short_code}/comments": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listCommunityComments"];
+        put?: never;
+        post: operations["createCommunityComment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/community/posts/{short_code}/images/{asset_id}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["getCommunityImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/community/posts/{short_code}/like": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put: operations["likeCommunityPost"];
+        post?: never;
+        delete: operations["unlikeCommunityPost"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/community/posts/{short_code}/mutual-aid-status": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["setMutualAidStatus"];
+        trace?: never;
+    };
+    "/api/v1/community/posts/{short_code}/requests": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["requestCommunityPost"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/favorites/folders": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listFavoriteFolders"];
+        put?: never;
+        post: operations["createFavoriteFolder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/favorites/folders/{id}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["deleteFavoriteFolder"];
+        options?: never;
+        head?: never;
+        patch: operations["editFavoriteFolder"];
+        trace?: never;
+    };
+    "/api/v1/favorites/items": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listFavoriteItems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/favorites/items/batch-move": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["batchMoveFavoriteItems"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/favorites/items/batch-remove": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["batchRemoveFavoriteItems"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/favorites/items/{id}/refresh": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["refreshFavoriteItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/favorites/targets/remove": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["removeFavoriteTarget"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/favorites/targets/set": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["setFavoriteTarget"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/posts": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listMyPosts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/resources": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get: operations["myResources"];
@@ -838,7 +1124,7 @@ export interface paths {
     };
     "/api/v1/reviews/{short_code}/replies": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
-        get?: never;
+        get: operations["listReviewReplies"];
         put?: never;
         post: operations["replyToReview"];
         delete?: never;
@@ -874,6 +1160,17 @@ export interface paths {
         get: operations["getSchool"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schools/{school}/community/posts": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listCommunityPosts"];
+        put?: never;
+        post: operations["createCommunityPost"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1135,6 +1432,16 @@ export interface components {
         Capabilities: { enabled: string[] | null; version: string; };
         Change: { expected_revision: number; reason?: string; school?: string; value: unknown; };
         Closure: { closure_effective_at: string; };
+        CommunityAuthor: { avatar_url: string; display_name: string; username: string; };
+        CommunityComment: { anonymous: boolean; anonymous_label?: string; author: components["schemas"]["CommunityAuthor"] | null; body: string; campus: string; created_at: string; id: string; is_post_author: boolean; mine: boolean; parent_id?: string; post_id: string; published_at?: string; revision: number; school: string; short_code: string; state: "published" | "pending" | "hidden" | "removed" | "withdrawn"; updated_at: string; };
+        CommunityIdentity: { display_name: string; user_id: string; username: string; };
+        CommunityImage: { media_asset_id: string; mime_type: string; size_bytes: number; };
+        CommunityModeration: { action: "hide" | "remove" | "restore" | "pin" | "unpin" | "lock" | "unlock"; expected_revision: number; reason?: string; };
+        CommunityPageCommunityComment: { items: components["schemas"]["CommunityComment"][]; next_cursor?: string; };
+        CommunityPageCommunityPost: { items: components["schemas"]["CommunityPost"][]; next_cursor?: string; };
+        CommunityPost: { anonymous: boolean; anonymous_label?: string; author: components["schemas"]["CommunityAuthor"] | null; body: string; campus: string; channel: string; comment_count: number; created_at: string; id: string; images: components["schemas"]["CommunityImage"][]; like_count: number; liked: boolean; linked_id?: string; linked_kind?: string; locked: boolean; mine: boolean; mutual_aid?: components["schemas"]["MutualAid"]; pinned: boolean; published_at?: string; revision: number; school: string; short_code: string; state: "published" | "pending" | "hidden" | "removed" | "withdrawn"; tags: string[]; title: string; updated_at: string; zone: "square" | "mutual_aid"; } | components["schemas"]["UnavailablePost"];
+        CommunityReceipt: { id: string; revision: number; short_code: string; state: string; task_id?: string; };
+        CommunityRequest: { category?: string; kind: "report" | "appeal"; reason: string; };
         Composer: { draft_ids: string[]; eligible: boolean; entry_ids: string[]; target_id: string; teachers: components["schemas"]["ReviewTeacher"][]; terms: components["schemas"]["Term"][]; };
         Course: { aliases: string[]; campus_id: string | null; canonical_id: string | null; category_id: string | null; course_code: string; created_at: string; credits: number | null; department_id: string | null; description: string; english_name: string; former_codes: string[]; former_names: string[]; hours: number | null; id: string; name: string; nature_id: string | null; revision: number; short_code: string; status: string; updated_at: string; };
         CourseDetail: { campus?: components["schemas"]["CampusRef"]; category?: components["schemas"]["NamedRef"]; course: components["schemas"]["Course"]; department?: components["schemas"]["NamedRef"]; nature?: components["schemas"]["NamedRef"]; redirected_from?: string; school: components["schemas"]["School"]; teachers: components["schemas"]["Teacher"][]; };
@@ -1175,6 +1482,7 @@ export interface components {
             title: string;
         };
         EditDraftInputBody: { expected_revision: number; payload?: components["schemas"]["DraftPayload"]; withdrawn?: boolean; };
+        EditFavoriteFolderRequest: { expected_revision: number; name?: string; sort_order?: number; };
         EditInputBody: {
             attributes?: { [key: string]: unknown; };
             category_id: string;
@@ -1192,8 +1500,18 @@ export interface components {
             term_id?: string;
             title: string;
         };
+        EditPost: { anonymous?: boolean; body?: string; expected_revision: number; linked_id?: string; linked_kind?: string; media_asset_ids?: string[] | null; mutual_aid?: components["schemas"]["MutualAid"]; tags?: string[] | null; title?: string; };
         ExpectedRevision: { expected_revision: number; };
         Facet: { count: number; id: string; name: string; slug?: string; };
+        FavoriteChange: { affected: number; };
+        FavoriteFolder: { id: string; is_default: boolean; name: string; revision: number; sort_order: number; };
+        FavoriteFolderFields: { name: string; sort_order?: number; };
+        FavoriteFolders: { items: components["schemas"]["FavoriteFolder"][]; next_cursor?: string; };
+        FavoriteItem: { available: boolean; folder_id: string; id: string; revision: number; school_slug: string; target_code: string; target_id: string; target_kind: "course" | "teacher" | "resource" | "post" | "review"; title_snapshot: string; };
+        FavoriteMove: { folder_id: string; item_ids: string[]; };
+        FavoritePage: { items: components["schemas"]["FavoriteItem"][]; next_cursor?: string; };
+        FavoriteSelection: { item_ids: string[]; };
+        FavoriteTarget: { target_id: string; target_kind: "course" | "teacher" | "resource" | "post" | "review"; };
         Field: { key: string; value: string; };
         Grade: { scale: "percent"; value: number; } | { scale: "five_level"; value: "excellent" | "good" | "medium" | "pass" | "fail"; } | { scale: "two_level"; value: "pass" | "fail"; } | { scale: "withdrawn"; };
         Grant: { campus: string; group_id: string; module: string; permission: string; school: string; };
@@ -1209,9 +1527,12 @@ export interface components {
             modules: string[];
             waiting: number;
         };
+        MutualAid: { contact_hint?: string; location?: string; status?: "open" | "in_progress" | "completed" | "closed"; time_hint?: string; };
         MyReviewVotesRow: { review_id: string; short_code: string; vote: number; };
         NamedRef: { id: string; name: string; };
+        NewComment: { anonymous?: boolean; body: string; parent_id?: string; };
         NewDraft: { kind: "course" | "mentor" | "reply"; parent_id?: string; payload: components["schemas"]["DraftPayload"]; root_id?: string; school: string; target_id: string; target_kind: "course" | "teacher"; };
+        NewPost: { anonymous?: boolean; body: string; campus_id?: string; channel: "course" | "resource" | "campus" | "market" | "team" | "errand" | "agency"; linked_id?: string; linked_kind?: string; media_asset_ids?: string[] | null; mutual_aid?: components["schemas"]["MutualAid"]; tags?: string[] | null; title: string; zone: "square" | "mutual_aid"; };
         NewReview: { assessment_method?: string; body: string; disclosures?: string[]; grade?: components["schemas"]["Grade"]; kind: "course" | "mentor"; ratings: components["schemas"]["Ratings"]; signed?: boolean; target_id: string; target_kind: "course" | "teacher"; teacher_ids?: string[]; term_id: string; title?: string; };
         PackageInputBody: { file_ids: string[] | null; };
         PackageResult: { download_path: string; id: string; };
@@ -1225,7 +1546,7 @@ export interface components {
         PatchTeacher: { aliases?: string[]; avatar_url?: string; bio?: string; campus_id?: string | null; department_id?: string | null; homepage_url?: string; name?: string; reason?: string; revision: number; status?: "active" | "inactive"; title?: string; };
         PatchTerm: { code?: string; ends_on?: string; expected_revision: number; name?: string; reason?: string; starts_on?: string; status?: "active" | "inactive"; };
         Policy: { choices?: string[] | null; configured: unknown; default: unknown; description: string; effective: unknown; key: string; kind: string; max?: number; min?: number; revision: number; school: boolean; title: string; };
-        Preview: { attachments?: components["schemas"]["Attachment"][] | null; body: string; fields?: components["schemas"]["Field"][] | null; original_body?: string; proposed_body?: string; short_code: string; state: string; title: string; };
+        Preview: { attachments?: components["schemas"]["Attachment"][] | null; author_reveal_path?: string; author_reveal_permission?: string; body: string; fields?: components["schemas"]["Field"][] | null; original_body?: string; proposed_body?: string; short_code: string; state: string; title: string; };
         Principal: { closure_effective_at: string | null; consent_required: boolean; display_name: string; grants: components["schemas"]["Grant"][]; id: string; is_super_admin: boolean; permissions: string[]; username: string; };
         Privacy: { show_avatar: boolean; show_bio: boolean; show_school: boolean; };
         PrivacyPatch: { show_avatar?: boolean; show_bio?: boolean; show_school?: boolean; };
@@ -1247,10 +1568,11 @@ export interface components {
         ReviewAction: { action: "append" | "withdraw" | "request_edit" | "request_delete" | "appeal" | "report"; body?: string; category?: string; expected_revision?: number; reason?: string; };
         ReviewAppend: { body: string; created_at: string; id: string; state: "pending" | "published" | "removed"; };
         ReviewDecision: { action: string; category: string; content_kind: string; created_at: string; id: string; reason: string; target_revision: number; ticket_no: string; };
-        ReviewDetail: { appends: components["schemas"]["ReviewAppend"][]; assessment_method: string; author?: components["schemas"]["PublicAuthor"] | null; body: string; campus: string; campus_id?: string; created_at: string; disclosures: string[]; downvotes: number; edit_until?: string; featured: boolean; grade?: components["schemas"]["Grade"]; id: string; kind: "course" | "mentor" | "reply"; mine: boolean; moderation_reason_code: string; my_vote: number; parent_id?: string; published_at?: string; ratings?: components["schemas"]["Ratings"]; replies: components["schemas"]["Review"][]; reply_count: number; revision: number; root_id?: string; root_short_code?: string; school: string; school_id: string; short_code: string; signed: boolean; state: "published" | "pending" | "flagged" | "hidden" | "removed" | "withdrawn"; target_id: string; target_kind: "course" | "teacher"; target_name: string; target_short_code: string; teacher_ids: string[]; teacher_names: string[]; term_id?: string; term_name: string; title: string; updated_at: string; upvotes: number; };
+        ReviewDetail: { appends: components["schemas"]["ReviewAppend"][]; assessment_method: string; author?: components["schemas"]["PublicAuthor"] | null; body: string; campus: string; campus_id?: string; created_at: string; disclosures: string[]; downvotes: number; edit_until?: string; featured: boolean; grade?: components["schemas"]["Grade"]; id: string; kind: "course" | "mentor" | "reply"; mine: boolean; moderation_reason_code: string; my_vote: number; parent_id?: string; published_at?: string; ratings?: components["schemas"]["Ratings"]; replies: components["schemas"]["Review"][]; replies_next_cursor?: string; reply_count: number; revision: number; root_id?: string; root_short_code?: string; school: string; school_id: string; short_code: string; signed: boolean; state: "published" | "pending" | "flagged" | "hidden" | "removed" | "withdrawn"; target_id: string; target_kind: "course" | "teacher"; target_name: string; target_short_code: string; teacher_ids: string[]; teacher_names: string[]; term_id?: string; term_name: string; title: string; updated_at: string; upvotes: number; };
         ReviewDraft: { created_at: string; expires_at: string; id: string; kind: "course" | "mentor" | "reply"; parent_id?: string; payload: components["schemas"]["DraftPayload"]; revision: number; root_id?: string; school: string; target_id: string; target_kind: "course" | "teacher"; updated_at: string; withdrawn: boolean; };
         ReviewPage: { items: components["schemas"]["Review"][]; next_cursor: string; };
         ReviewReply: { body: string; parent_id?: string; signed?: boolean; };
+        ReviewReplyPage: { focused_chain?: components["schemas"]["Review"][] | null; items: components["schemas"]["Review"][]; next_cursor: string; };
         ReviewSummaries: { items: components["schemas"]["ReviewSummary"][]; };
         ReviewSummary: {
             assessment_methods: { [key: string]: number; };
@@ -1269,8 +1591,10 @@ export interface components {
         RolesRow: { code: string; id: string; is_system: boolean; permissions: string[] | null; };
         School: { code: string; created_at: string; description: string; english_name: string; id: string; name: string; revision: number; short_name: string; slug: string; status: string; updated_at: string; };
         SchoolSummary: { campuses: components["schemas"]["Campus"][]; code: string; created_at: string; description: string; english_name: string; id: string; name: string; revision: number; short_name: string; slug: string; status: string; updated_at: string; };
-        SearchHit: { category?: string; category_id?: string; code?: string; credits?: number; department?: string; id: string; kind: "school" | "course" | "teacher" | "resource"; name: string; school: string; short_code?: string; title?: string; };
+        SearchHit: { category?: string; category_id?: string; code?: string; credits?: number; department?: string; id: string; kind: "school" | "course" | "teacher" | "resource" | "post"; name: string; school: string; short_code?: string; title?: string; };
         SearchPage: { items: components["schemas"]["SearchHit"][]; next_cursor: string; };
+        SetFavoriteInputBody: { folder_id?: string; target_id: string; target_kind: "course" | "teacher" | "resource" | "post" | "review"; };
+        StatusChangeBody: { expected_revision: number; status: "open" | "in_progress" | "completed" | "closed"; };
         StorageStatus: { blobs: number; bytes: number; driver: string; healthy: boolean; };
         Structure: { campuses: components["schemas"]["Campus"][]; categories: components["schemas"]["Taxonomy"][]; code: string; created_at: string; departments: components["schemas"]["Department"][]; description: string; english_name: string; id: string; name: string; natures: components["schemas"]["Taxonomy"][]; revision: number; short_name: string; slug: string; status: string; updated_at: string; };
         Task: { campus: string; category: string; content_kind: string; created_at: string; decided_at?: string; decision_action: string; decision_reason: string; id: string; module: string; reason: string; revision: number; school: string; state: "waiting" | "decided" | "failed"; target_id: string; target_revision: number; ticket_no: string; updated_at: string; };
@@ -1325,6 +1649,7 @@ export interface components {
         TeachersPage: { facets: components["schemas"]["TeacherFacets"]; items: components["schemas"]["TeacherItem"][]; next_cursor: string; total: number; };
         Term: { code: string; ends_on: string; id: string; name: string; revision: number; school_id: string; starts_on: string; status: "active" | "inactive"; };
         Terms: { accepted: boolean; document_key: string; version: string; };
+        UnavailablePost: { id: string; short_code: string; unavailable_reason: "linked_target_unavailable"; };
         Upload: { asset_id?: string; declared_size: number; detected_mime?: string; filename: string; id: string; sha256?: string; state: string; uploaded_bytes: number; };
         Version: {
             attributes?: { [key: string]: unknown; };
@@ -1440,6 +1765,185 @@ export interface operations {
             204: {
                 headers: { [name: string]: unknown; };
                 content?: never;
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    adminCommunityComments: {
+        parameters: {
+            query?: { limit?: number; cursor?: string; campus?: string; q?: string; zone?: "square" | "mutual_aid"; channel?: "course" | "resource" | "campus" | "market" | "team" | "errand" | "agency"; linked_kind?: "course" | "teacher" | "resource"; linked_id?: string; school?: string; state?: string; post_id?: string; };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["CommunityPageCommunityComment"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    revealCommunityCommentAuthor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: { "application/json": components["schemas"]["ReasonInput"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["CommunityIdentity"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    moderateCommunityComment: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["CommunityModeration"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["CommunityReceipt"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    previewManagedCommunityImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { id: string; asset_id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "image/gif": Blob; "image/jpeg": Blob; "image/png": Blob; "image/webp": Blob; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    adminCommunityPosts: {
+        parameters: {
+            query?: { limit?: number; cursor?: string; campus?: string; q?: string; zone?: "square" | "mutual_aid"; channel?: "course" | "resource" | "campus" | "market" | "team" | "errand" | "agency"; linked_kind?: "course" | "teacher" | "resource"; linked_id?: string; school?: string; state?: string; post_id?: string; };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["CommunityPageCommunityPost"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    adminCommunityPost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["CommunityPost"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    revealCommunityPostAuthor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: { "application/json": components["schemas"]["ReasonInput"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["CommunityIdentity"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    previewCommunityImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { id: string; asset_id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "image/gif": Blob; "image/jpeg": Blob; "image/png": Blob; "image/webp": Blob; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    moderateCommunityPost: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["CommunityModeration"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["CommunityReceipt"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };
@@ -2627,6 +3131,471 @@ export interface operations {
             };
         };
     };
+    withdrawCommunityComment: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["ExpectedRevision"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["CommunityReceipt"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    requestCommunityComment: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["CommunityRequest"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["CommunityReceipt"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    getCommunityPost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { short_code: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["CommunityPost"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    withdrawCommunityPost: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { short_code: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["ExpectedRevision"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["CommunityReceipt"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    editCommunityPost: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { short_code: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["EditPost"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["CommunityReceipt"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listCommunityComments: {
+        parameters: {
+            query?: { limit?: number; cursor?: string; };
+            header?: never;
+            path: { short_code: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["CommunityPageCommunityComment"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    createCommunityComment: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { short_code: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["NewComment"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["CommunityReceipt"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    getCommunityImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { short_code: string; asset_id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "image/gif": Blob; "image/jpeg": Blob; "image/png": Blob; "image/webp": Blob; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    likeCommunityPost: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { short_code: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["CommunityReceipt"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    unlikeCommunityPost: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { short_code: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["CommunityReceipt"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    setMutualAidStatus: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { short_code: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["StatusChangeBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["CommunityReceipt"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    requestCommunityPost: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { short_code: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["CommunityRequest"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["CommunityReceipt"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listFavoriteFolders: {
+        parameters: {
+            query?: { cursor?: string; limit?: number; };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["FavoriteFolders"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    createFavoriteFolder: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["FavoriteFolderFields"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["FavoriteFolder"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    deleteFavoriteFolder: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: { "application/json": components["schemas"]["ExpectedRevision"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["FavoriteChange"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    editFavoriteFolder: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["EditFavoriteFolderRequest"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["FavoriteFolder"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listFavoriteItems: {
+        parameters: {
+            query?: { folder_id?: string; kind?: "course" | "teacher" | "resource" | "post" | "review"; q?: string; sort?: "newest" | "name"; target_ids?: string; cursor?: string; limit?: number; };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["FavoritePage"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    batchMoveFavoriteItems: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["FavoriteMove"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["FavoriteChange"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    batchRemoveFavoriteItems: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["FavoriteSelection"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["FavoriteChange"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    refreshFavoriteItem: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["FavoriteItem"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    removeFavoriteTarget: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["FavoriteTarget"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["FavoriteChange"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    setFavoriteTarget: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["SetFavoriteInputBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["FavoriteItem"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listMyPosts: {
+        parameters: {
+            query?: { limit?: number; cursor?: string; campus?: string; q?: string; zone?: "square" | "mutual_aid"; channel?: "course" | "resource" | "campus" | "market" | "team" | "errand" | "agency"; linked_kind?: "course" | "teacher" | "resource"; linked_id?: string; };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["CommunityPageCommunityPost"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
     myResources: {
         parameters: {
             query?: { cursor?: string; limit?: number; short_code?: string; };
@@ -3176,6 +4145,25 @@ export interface operations {
             };
         };
     };
+    listReviewReplies: {
+        parameters: {
+            query?: { cursor?: string; limit?: number; focus_id?: string; };
+            header?: never;
+            path: { short_code: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["ReviewReplyPage"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
     replyToReview: {
         parameters: {
             query?: never;
@@ -3244,6 +4232,46 @@ export interface operations {
             200: {
                 headers: { [name: string]: unknown; };
                 content: { "application/json": components["schemas"]["Structure"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listCommunityPosts: {
+        parameters: {
+            query?: { limit?: number; cursor?: string; campus?: string; q?: string; zone?: "square" | "mutual_aid"; channel?: "course" | "resource" | "campus" | "market" | "team" | "errand" | "agency"; linked_kind?: "course" | "teacher" | "resource"; linked_id?: string; };
+            header?: never;
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["CommunityPageCommunityPost"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    createCommunityPost: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["NewPost"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["CommunityReceipt"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };
@@ -3525,7 +4553,7 @@ export interface operations {
     };
     searchSchoolCatalog: {
         parameters: {
-            query: { q: string; campus?: string; cursor?: string; limit?: number; department_id?: string; kind?: "all" | "course" | "teacher" | "resource"; };
+            query: { q: string; campus?: string; cursor?: string; limit?: number; department_id?: string; kind?: "all" | "course" | "teacher" | "resource" | "post"; };
             header?: never;
             path: { school: string; };
             cookie?: never;
@@ -3601,7 +4629,7 @@ export interface operations {
     };
     searchCatalog: {
         parameters: {
-            query: { q: string; campus?: string; cursor?: string; limit?: number; school?: string; kind?: "all" | "school" | "course" | "teacher" | "resource"; };
+            query: { q: string; campus?: string; cursor?: string; limit?: number; school?: string; kind?: "all" | "school" | "course" | "teacher" | "resource" | "post"; };
             header?: never;
             path?: never;
             cookie?: never;

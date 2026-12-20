@@ -66,6 +66,10 @@ func TestModerationModesAndAtomicity(t *testing.T) {
 		t.Fatal(tasks)
 	}
 	task := tasks[0]
+	authorPreview := decode[moderation.TaskDetail](t, root.do("GET", taskList+"/"+task.ID, "", 200)).Preview
+	if authorPreview.AuthorRevealPath != "/api/v1/admin/reviews/"+pending.ID+"/author-reveal" || authorPreview.AuthorRevealPermission != "reviews.author.read" {
+		t.Fatal(authorPreview)
+	}
 	path := decisionPath(task.ID)
 	root.do("POST", path, `{"expected_revision":2,"action":"approve"}`, 409)
 	root.do("POST", path, `{"expected_revision":1,"action":"unknown"}`, 422)
@@ -391,7 +395,7 @@ func TestModerationPluginIsolationAndBatch(t *testing.T) {
 
 	// Super admin sees both registered modules and can filter by ?module=.
 	allSum := decode[moderationSummary](t, root.do("GET", "admin/moderation/summary?school=east&campus=main", "", 200))
-	if !slices.Equal(allSum.Modules, []string{"notes", "resources", "reviews"}) || allSum.Decided != 2 {
+	if !slices.Equal(allSum.Modules, []string{"community", "notes", "resources", "reviews"}) || allSum.Decided != 2 {
 		t.Fatal(allSum)
 	}
 	if filtered := decode[taskPage](t, root.do("GET", taskList+"?school=east&campus=main&module=reviews", "", 200)); len(filtered.Items) != 0 {

@@ -27,6 +27,10 @@ func (Handler) LoadPreview(ctx context.Context, tx pgx.Tx, t moderation.Task) (m
 		return p, ErrForbidden
 	}
 	p = moderation.Preview{Title: r.Title, Body: r.Body, State: r.State, ShortCode: r.ShortCode}
+	if !r.Signed {
+		p.AuthorRevealPath = "/api/v1/admin/reviews/" + r.ID + "/author-reveal"
+		p.AuthorRevealPermission = "reviews.author.read"
+	}
 	var request proposal
 	if err = json.Unmarshal(t.Payload, &request); err != nil {
 		return p, err

@@ -105,7 +105,7 @@ func (e *Extension) create(ctx context.Context, a *app.API, in *createUpload) (U
 	if !ValidName(b.Filename) {
 		return Upload{}, app.Invalid()
 	}
-	l, err := Policy(ctx, a, in.School)
+	l, err := Policy(ctx, a, in.School, b.Purpose)
 	if err != nil {
 		return Upload{}, err
 	}
@@ -225,7 +225,7 @@ func (e *Extension) append(ctx context.Context, a *app.API, in *chunk) (u Upload
 		}
 		_ = e.clean(cleanup, pool, key)
 	}()
-	limits, err := Policy(ctx, a, school)
+	limits, err := Policy(ctx, a, school, purpose)
 	if err != nil {
 		return u, err
 	}

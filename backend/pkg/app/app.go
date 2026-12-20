@@ -7,6 +7,8 @@ import (
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 
 	"github.com/StuHelper/stuhelper/backend/internal/appcore"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/community"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/favorites"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/media"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/resources"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/storage"
@@ -41,7 +43,7 @@ func New(ext ...Extension) *Builder { return appcore.New(setup, builtins(ext)...
 func builtins(ext []Extension) []Extension {
 	s := storage.New()
 	m := &media.Extension{Storage: s}
-	return append([]Extension{s, m, &resources.Extension{Storage: s}}, ext...)
+	return append([]Extension{s, m, &resources.Extension{Storage: s}, &community.Extension{Storage: s}, &favorites.Extension{}}, ext...)
 }
 func Migrate(ctx context.Context, c Config) error { return New().Migrate(ctx, c) }
 func PrintGrants(c Config) string                 { return New().PrintGrants(c) }

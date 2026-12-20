@@ -15,10 +15,15 @@ import (
 	"github.com/gabriel-vasile/mimetype"
 )
 
+const CommunityImageMax = 10 << 20
+
+var rasterTypes = []string{"image/png", "image/jpeg", "image/webp", "image/gif"}
+
 var (
-	Enabled = app.BoolSpec("resources.upload_enabled", true, true)
-	Size    = app.IntSpec("resources.max_file_size_mb", true, 100, 1, 1024)
-	Groups  = app.StringListSpec("resources.allowed_file_groups", true, []string{"pdf", "office", "image", "text", "archive"}, "pdf", "office", "image", "text", "archive", "code")
+	PostsEnabled = app.BoolSpec("community.posts_enabled", true, true)
+	Enabled      = app.BoolSpec("resources.upload_enabled", true, true)
+	Size         = app.IntSpec("resources.max_file_size_mb", true, 100, 1, 1024)
+	Groups       = app.StringListSpec("resources.allowed_file_groups", true, []string{"pdf", "office", "image", "text", "archive"}, "pdf", "office", "image", "text", "archive", "code")
 )
 
 type Limits struct {
@@ -27,7 +32,18 @@ type Limits struct {
 	Groups  []string
 }
 
-func Policy(ctx context.Context, a *app.API, school string) (Limits, error) {
+func Policy(ctx context.Context, a *app.API, school, purpose string) (Limits, error) {
+	if purpose == "community_image" {
+		if school == "" {
+			return Limits{}, app.Invalid()
+		}
+		rows, err := a.Store().Snapshot(ctx, school, PostsEnabled)
+		if err != nil {
+			return Limits{}, err
+		}
+		enabled, _ := app.PolicyValue(rows, PostsEnabled)
+		return Limits{enabled, CommunityImageMax, []string{"image"}}, nil
+	}
 	rows, err := a.Store().Snapshot(ctx, school, Enabled, Size, Groups)
 	if err != nil {
 		return Limits{}, err
@@ -44,11 +60,12 @@ func ValidName(n string) bool {
 	return !strings.EqualFold(filepath.Ext(n), ".svg") && len(n) > 0 && len(n) <= 240 && !strings.ContainsAny(n, "/\\:*?\"<>|") && !strings.Contains(n, "..") && !strings.HasSuffix(n, ".") && strings.TrimSpace(n) == n && !reserved.MatchString(n) && strings.IndexFunc(n, unicode.IsControl) < 0
 }
 func group(m, name string) string {
+	if RasterImage(m) {
+		return "image"
+	}
 	switch m {
 	case "application/pdf":
 		return "pdf"
-	case "image/png", "image/jpeg", "image/gif", "image/webp":
-		return "image"
 	case "text/plain", "text/markdown", "text/csv":
 		if slices.Contains([]string{".go", ".java", ".cpp", ".c", ".h", ".py", ".js", ".ts", ".rs"}, strings.ToLower(filepath.Ext(name))) {
 			return "code"
@@ -61,8 +78,9 @@ func group(m, name string) string {
 	}
 	return ""
 }
+func RasterImage(m string) bool { return slices.Contains(rasterTypes, m) }
 func Safe(m string) bool {
-	return group(m, "") == "image" || m == "application/pdf" || m == "text/plain" || m == "text/markdown"
+	return RasterImage(m) || m == "application/pdf" || m == "text/plain" || m == "text/markdown"
 }
 func (l Limits) Allows(m, name string) bool { return slices.Contains(l.Groups, group(m, name)) }
 func sniff(f *os.File, name string) (string, error) {

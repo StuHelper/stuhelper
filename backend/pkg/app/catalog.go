@@ -89,13 +89,13 @@ type schoolSearchInput struct {
 	SchoolPathInput
 	SearchInput
 	Department string `query:"department_id" format:"uuid"`
-	Kind       string `query:"kind" enum:"all,course,teacher,resource" default:"all"`
+	Kind       string `query:"kind" enum:"all,course,teacher,resource,post" default:"all"`
 }
 
 type globalSearchInput struct {
 	SearchInput
 	School string `query:"school" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
-	Kind   string `query:"kind" enum:"all,school,course,teacher,resource" default:"all"`
+	Kind   string `query:"kind" enum:"all,school,course,teacher,resource,post" default:"all"`
 }
 
 func catalogError(err error) error {

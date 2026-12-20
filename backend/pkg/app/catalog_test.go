@@ -53,7 +53,7 @@ func TestCatalogOpenAPI(t *testing.T) {
 	}
 	count := 0
 	for path, methods := range spec.Paths {
-		if strings.Contains(path, "/resource") {
+		if strings.Contains(path, "/resource") || strings.Contains(path, "/community") {
 			continue
 		}
 		if !strings.HasPrefix(path, schoolsPath) && !strings.HasPrefix(path, adminSchoolsPath) && !strings.HasPrefix(path, "/api/v1/catalog/") && path != "/api/v1/search" {

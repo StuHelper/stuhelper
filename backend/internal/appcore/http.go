@@ -22,6 +22,8 @@ import (
 	"github.com/riverqueue/river"
 )
 
+type Operation = huma.Operation
+
 type API struct {
 	specs        map[string]ModerationKindSpec
 	handlers     map[string]ModerationHandler

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
@@ -178,10 +179,28 @@ func (a *routes) reviewRoutes() {
 		var detail reviews.ReviewDetail
 		err := pgx.BeginTxFunc(ctx, a.Pool(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 			var e error
-			detail, e = reviewService(ctx, sqlc.New(tx)).Detail(ctx, in.Code)
+			detail, e = reviewService(ctx, sqlc.New(tx)).Detail(ctx, in.Code, a.replyCodec(ctx, in.Code, 20))
 			return e
 		})
 		return contentOutput(detail, err)
+	})
+	Register(a.API, op("GET", reviewPath+"/replies", "listReviewReplies"), RoutePolicy{Auth: Member, Cache: CachePrivateETag, Guard: None, Consent: Required}, func(ctx context.Context, in *struct {
+		ShortCodeInput
+		Cursor string `query:"cursor" maxLength:"4096"`
+		Limit  int32  `query:"limit" default:"20" minimum:"1" maximum:"100"`
+		Focus  string `query:"focus_id" format:"uuid"`
+	}) (*output[reviews.ReviewReplyPage], error) {
+		var page reviews.ReviewReplyPage
+		err := pgx.BeginTxFunc(ctx, a.Pool(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+			s := reviewService(ctx, sqlc.New(tx))
+			root, err := s.One(ctx, "member", "", in.Code)
+			if err != nil {
+				return err
+			}
+			page, err = s.Replies(ctx, root, a.replyCodec(ctx, in.Code, in.Limit), in.Cursor, in.Focus, in.Limit)
+			return err
+		})
+		return contentOutput(page, err)
 	})
 	Register(a.API, op("GET", "/api/v1/me/reviews", "listMyReviews"), private, func(ctx context.Context, in *ReviewPaging) (*output[reviews.ReviewPage], error) {
 		return a.reviewPage(ctx, sqlc.BrowseReviewsParams{Audience: "mine"}, *in)
@@ -283,4 +302,8 @@ func (a *routes) draftRoutes(p RoutePolicy) {
 	Register(a.API, op("POST", draftsPath+"/{id}/publish", "publishReviewDraft"), p, func(ctx context.Context, in *publishDraftInput) (*output[reviews.Review], error) {
 		return writeReview(ctx, a, "review.publish:"+in.ID, in.Key, in.Body, func(w reviews.Writer) (reviews.Review, error) { return w.Publish(ctx, in.ID, in.Body.Expected) })
 	})
+}
+
+func (a *routes) replyCodec(ctx context.Context, code string, limit int32) Codec[string] {
+	return Codec[string]{Key: []byte(a.Config().CursorKey), Scope: fmt.Sprintf("review-replies:%s:%s:%d", Current(ctx).ID, code, limit), MaxBytes: 128}
 }
