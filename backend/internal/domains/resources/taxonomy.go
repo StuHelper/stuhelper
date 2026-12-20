@@ -32,6 +32,16 @@ type TaxonomyItem struct {
 	Status   string            `json:"status" enum:"active,inactive"`
 	Revision int32             `json:"revision,omitempty"`
 }
+type courseOptions struct {
+	SchoolPath
+	Q     string `query:"q" maxLength:"128"`
+	ID    string `query:"id" format:"uuid"`
+	Limit int    `query:"limit" default:"30" minimum:"1" maximum:"50"`
+}
+type directoryOptions struct {
+	SchoolPath
+	Course string `query:"course_id" format:"uuid" required:"true"`
+}
 type resourceCourse struct {
 	ID         string `json:"id"`
 	ShortCode  string `json:"short_code"`
@@ -39,11 +49,10 @@ type resourceCourse struct {
 	Name       string `json:"name"`
 }
 type meta struct {
-	Categories  []TaxonomyItem `json:"categories" nullable:"false"`
-	Directories []TaxonomyItem `json:"directories" nullable:"false"`
-	MaxFiles    int            `json:"max_files"`
-	MaxBytes    int64          `json:"max_bytes"`
-	Enabled     bool           `json:"upload_enabled"`
+	Categories []TaxonomyItem `json:"categories" nullable:"false"`
+	MaxFiles   int            `json:"max_files"`
+	MaxBytes   int64          `json:"max_bytes"`
+	Enabled    bool           `json:"upload_enabled"`
 }
 
 var slug = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,47}$`)
@@ -100,8 +109,16 @@ func validAttributes(schema []attributeField, attrs map[string]any) bool {
 const cats = "core.resource_categories"
 const dirs = "core.resource_directories"
 
-func taxonomyList(ctx context.Context, q queryer, table, school string, all bool) ([]TaxonomyItem, error) {
-	rows, err := q.Query(ctx, "SELECT to_jsonb(t) FROM "+table+" t JOIN core.schools s ON s.id=t.school_id WHERE s.slug=$1 AND ($2 OR (s.status='active' AND t.status='active')) ORDER BY t.sort_order,t.id", school, all)
+func taxonomyList(ctx context.Context, q queryer, table, school, course string, all bool) ([]TaxonomyItem, error) {
+	query := "SELECT to_jsonb(t) FROM " + table + " t JOIN core.schools s ON s.id=t.school_id WHERE s.slug=$1 AND ($2 OR (s.status='active' AND t.status='active'))"
+	args := []any{school, all}
+	if table == dirs {
+		query += " AND t.course_id=$3 AND ($2 OR EXISTS (SELECT FROM core.courses c WHERE c.id=t.course_id AND c.status='active')) ORDER BY t.sort_order,t.id LIMIT 500"
+		args = append(args, course)
+	} else {
+		query += " ORDER BY t.sort_order,t.id"
+	}
+	rows, err := q.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -134,10 +151,7 @@ func (*Extension) taxonomy(a *app.API) {
 	app.Register(a, op("GET", schoolPath+"/meta", "resourceMeta"), read, func(ctx context.Context, i *SchoolPath) (*out[meta], error) {
 		var m meta
 		var err error
-		if m.Categories, err = taxonomyList(ctx, a.Pool(), cats, i.School, false); err != nil {
-			return nil, err
-		}
-		if m.Directories, err = taxonomyList(ctx, a.Pool(), dirs, i.School, false); err != nil {
+		if m.Categories, err = taxonomyList(ctx, a.Pool(), cats, i.School, "", false); err != nil {
 			return nil, err
 		}
 		limits, err := media.Policy(ctx, a, i.School)
@@ -150,11 +164,28 @@ func (*Extension) taxonomy(a *app.API) {
 		m.MaxFiles, _ = app.PolicyValue(snapshot, files)
 		return reply(m, err)
 	})
+	app.Register(a, op("GET", schoolPath+"/directories", "listPublicResourceDirectories"), read, func(ctx context.Context, i *directoryOptions) (*out[[]TaxonomyItem], error) {
+		return reply(taxonomyList(ctx, a.Pool(), dirs, i.School, i.Course, false))
+	})
+	const adminTaxonomy = "/api/v1/admin/schools/{school}/resource-"
 	options := app.AdminPolicy(manage, app.ScopeScoped)
 	options.Cache = app.CachePrivateETag
-	app.Register(a, op("GET", "/api/v1/admin/schools/{school}/resource-courses", "listResourceCourses"), options, func(ctx context.Context, i *SchoolPath) (*out[[]resourceCourse], error) {
+	app.Register(a, op("GET", adminTaxonomy+"directories", "listResourceDirectories"), options, func(ctx context.Context, i *directoryOptions) (*out[[]TaxonomyItem], error) {
+		return reply(taxonomyList(ctx, a.Pool(), dirs, i.School, i.Course, true))
+	})
+	app.Register(a, op("GET", adminTaxonomy+"categories", "listResourceCategories"), options, func(ctx context.Context, i *SchoolPath) (*out[[]TaxonomyItem], error) {
+		return reply(taxonomyList(ctx, a.Pool(), cats, i.School, "", true))
+	})
+	app.Register(a, op("GET", adminTaxonomy+"courses", "listResourceCourses"), options, func(ctx context.Context, i *courseOptions) (*out[[]resourceCourse], error) {
+		words := strings.Fields(i.Q)
 		rows, err := a.Pool().Query(ctx, `SELECT c.id::text,c.short_code,c.course_code,c.name FROM core.courses c
- JOIN core.schools s ON s.id=c.school_id WHERE s.slug=$1 AND c.status='active' ORDER BY c.name,c.course_code,c.id`, i.School)
+ JOIN core.schools s ON s.id=c.school_id
+ CROSS JOIN LATERAL (SELECT ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names AS terms) search
+ WHERE s.slug=$1 AND c.status='active' AND ($2='' OR c.id=nullif($2,'')::uuid)
+ AND (cardinality($3::text[])=0 OR (core.search_tokens(terms) @> core.search_tokens($3)
+ AND NOT EXISTS(SELECT FROM unnest($3) term WHERE strpos(lower(core.join_text(terms)),lower(term))=0))
+ OR (length($4::text)>=3 AND $4 OPERATOR(extensions.<%) core.join_text(terms) AND extensions.word_similarity($4,core.join_text(terms))>0.8))
+ ORDER BY c.name,c.course_code,c.id LIMIT $5`, i.School, i.ID, words, strings.Join(words, " "), i.Limit)
 		if err != nil {
 			return nil, err
 		}
@@ -165,11 +196,8 @@ func (*Extension) taxonomy(a *app.API) {
 		if table == dirs {
 			name = "Directories"
 		}
-		path := "/api/v1/admin/schools/{school}/resource-" + strings.ToLower(name)
+		path := adminTaxonomy + strings.ToLower(name)
 		p := options
-		app.Register(a, op("GET", path, "listResource"+name), p, func(ctx context.Context, i *SchoolPath) (*out[[]TaxonomyItem], error) {
-			return reply(taxonomyList(ctx, a.Pool(), table, i.School, true))
-		})
 		p.Cache = app.CacheNoStore
 		save := func(ctx context.Context, i *TaxWrite, id string, remove bool) (*out[TaxonomyItem], error) {
 			b := i.Body

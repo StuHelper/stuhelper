@@ -68,32 +68,33 @@ ratings AS (
     LEFT JOIN ratings r ON r.target_id=c.id
     LEFT JOIN core.campuses p ON p.id=c.campus_id
     WHERE ((NOT $1::bool AND c.status='active') OR ($1::bool AND ($5::text IN ('','all') OR c.status = $5)))
-      AND ($6::text='' OR (p.slug = $6 AND ($1::bool OR p.status='active')))
-      AND ($7::text='' OR c.department_id=nullif($7,'')::uuid)
-      AND ($8::text='' OR c.category_id=nullif($8,'')::uuid)
-      AND ($9::text='' OR c.nature_id=nullif($9,'')::uuid)
-      AND ($10::text='' OR EXISTS (
+      AND ($6::text='' OR c.id=nullif($6,'')::uuid)
+      AND ($7::text='' OR (p.slug = $7 AND ($1::bool OR p.status='active')))
+      AND ($8::text='' OR c.department_id=nullif($8,'')::uuid)
+      AND ($9::text='' OR c.category_id=nullif($9,'')::uuid)
+      AND ($10::text='' OR c.nature_id=nullif($10,'')::uuid)
+      AND ($11::text='' OR EXISTS (
           SELECT FROM core.course_teachers ct JOIN core.teachers t ON ct.teacher_id=t.id
-          WHERE ct.course_id=c.id AND t.school_id=c.school_id AND t.short_code = $10
+          WHERE ct.course_id=c.id AND t.school_id=c.school_id AND t.short_code = $11
             AND ($1::bool OR t.status='active')
       ))
-      AND (cardinality($11::text[])=0 OR (
-          core.search_tokens(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names) @> core.search_tokens($11::text[])
+      AND (cardinality($12::text[])=0 OR (
+          core.search_tokens(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names) @> core.search_tokens($12::text[])
           AND NOT EXISTS (
-              SELECT FROM unnest($11::text[]) AS term
+              SELECT FROM unnest($12::text[]) AS term
               WHERE strpos(lower(array_to_string(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names, E'\n')), lower(term))=0
           )
       ))
 ), page AS (
     SELECT m.id, m.campus_id, m.department_id, m.category_id, m.nature_id, m.label, m.updated_at, m.review_count, m.score, m.metric FROM matches m
-    WHERE $12::text='' OR CASE WHEN $2::text='recent'
-        THEN (m.updated_at,m.id)<($13::timestamptz,nullif($12,'')::uuid)
+    WHERE $13::text='' OR CASE WHEN $2::text='recent'
+        THEN (m.updated_at,m.id)<($14::timestamptz,nullif($13,'')::uuid)
         WHEN $2::text IN ('reviews','recommend')
-        THEN (m.metric,m.id)<($14::float8,nullif($12,'')::uuid)
-        ELSE (m.label,m.id)>($15::text,nullif($12,'')::uuid) END
+        THEN (m.metric,m.id)<($15::float8,nullif($13,'')::uuid)
+        ELSE (m.label,m.id)>($16::text,nullif($13,'')::uuid) END
     ORDER BY m.metric DESC, CASE WHEN $2::text='recent' THEN m.updated_at END DESC,
         CASE WHEN $2::text IN ('recent','reviews','recommend') THEN m.id END DESC, m.label,m.id
-    LIMIT $16
+    LIMIT $17
 )
 SELECT jsonb_build_object(
     'scores', (SELECT jsonb_object_agg(id,score) FROM page),
@@ -152,6 +153,7 @@ type BrowseCoursesParams struct {
 	School         string             `json:"school"`
 	MinimumReviews int32              `json:"minimum_reviews"`
 	Status         string             `json:"status"`
+	CourseID       string             `json:"course_id"`
 	Campus         string             `json:"campus"`
 	Department     string             `json:"department"`
 	Category       string             `json:"category"`
@@ -172,6 +174,7 @@ func (q *Queries) BrowseCourses(ctx context.Context, arg BrowseCoursesParams) ([
 		arg.School,
 		arg.MinimumReviews,
 		arg.Status,
+		arg.CourseID,
 		arg.Campus,
 		arg.Department,
 		arg.Category,

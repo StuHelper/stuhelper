@@ -267,7 +267,7 @@ func (e *Extension) writes(a *app.API) {
 					}
 					r.State = "removed"
 				} else {
-					if r.State != "pending" && r.State != "flagged" && r.State != "published" {
+					if r.State != "pending" && r.State != "published" {
 						return receipt{}, app.Conflict()
 					}
 					if r.pending != "" {

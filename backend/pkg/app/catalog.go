@@ -51,6 +51,7 @@ func (in BrowseInput) AuthorizationScope() Scope { return catalogScope(in.School
 
 type coursesInput struct {
 	BrowseInput
+	ID          string `query:"id" format:"uuid"`
 	Category    string `query:"category_id" format:"uuid"`
 	Nature      string `query:"nature_id" format:"uuid"`
 	TeacherCode string `query:"teacher_code" pattern:"^[1-9][0-9]{9}$"`
@@ -173,7 +174,7 @@ func (a *routes) browseRoutes(r catalog.Reader, policy RoutePolicy, path string)
 	}
 	Register(a.API, op("GET", path+"/courses", "listSchoolCourses"), policy, func(ctx context.Context, in *coursesInput) (*output[catalog.CoursesPage], error) {
 		f := catalog.Filter{
-			School: in.School, Campus: in.Campus, Department: in.Department,
+			CourseID: in.ID, School: in.School, Campus: in.Campus, Department: in.Department,
 			Category: in.Category, Nature: in.Nature, TeacherCode: in.TeacherCode,
 			Query: in.Query, Limit: in.Limit, Sort: in.Sort,
 		}

@@ -34,7 +34,7 @@ func TestCatalog(t *testing.T) {
 	}
 	defer runtime.Close()
 
-	if err = db.VerifyCatalog(ctx, runtime, d.Role); err != nil {
+	if err = app.New().VerifyCatalogGrants(ctx, runtime, d.Role); err != nil {
 		t.Fatal(err)
 	}
 	if err = testpg.VerifyAuditImmutability(ctx, runtime); err != nil {

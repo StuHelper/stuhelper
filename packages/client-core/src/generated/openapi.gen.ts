@@ -165,6 +165,17 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/resources/{id}/versions/{version_id}/files/{file_id}/preview": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["previewManagedResourceFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/reviews": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get: operations["listAdminReviews"];
@@ -902,6 +913,17 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/schools/{school}/resources/directories": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listPublicResourceDirectories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/schools/{school}/resources/duplicates": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get: operations["duplicateResources"];
@@ -1178,7 +1200,7 @@ export interface components {
         IdentitySummaryRow: { display_name: string; id: string; issuers: string[] | null; status: string; username: string; };
         KindSpec: { actions: string[]; batch_actions: string[]; kind: string; module: string; proposal_mode: "none" | "append" | "replace"; quick_approve: string; quick_hide: string; quick_reject: string; };
         MergeInputBody: { reason?: string; source_revision: number; target_id: string; target_revision: number; };
-        Meta: { categories: components["schemas"]["TaxonomyItem"][]; directories: components["schemas"]["TaxonomyItem"][]; max_bytes: number; max_files: number; upload_enabled: boolean; };
+        Meta: { categories: components["schemas"]["TaxonomyItem"][]; max_bytes: number; max_files: number; upload_enabled: boolean; };
         ModerationSummary: {
             by_category: { [key: string]: number; };
             decided: number;
@@ -1219,6 +1241,7 @@ export interface components {
         Resource: { campus: string; course_id: string; course_name: string; directory_id?: string; history?: components["schemas"]["Version"][] | null; id: string; mine: boolean; revision: number; school: string; short_code: string; state: string; teacher_id?: string; term_id?: string; uploader: string | null; version: components["schemas"]["Version"]; };
         ResourceCourse: { course_code: string; id: string; name: string; short_code: string; };
         ResourceFile: { display_name: string; id: string; media_asset_id?: string; mime_type: string; sha256: string; size_bytes: number; };
+        ResourcesPage: { items: components["schemas"]["Resource"][]; next_cursor?: string; };
         RevealReviewAuthorRow: { display_name: string; user_id: string; username: string; };
         Review: { appends: components["schemas"]["ReviewAppend"][]; assessment_method: string; author?: components["schemas"]["PublicAuthor"] | null; body: string; campus: string; campus_id?: string; created_at: string; disclosures: string[]; downvotes: number; edit_until?: string; featured: boolean; grade?: components["schemas"]["Grade"]; id: string; kind: "course" | "mentor" | "reply"; mine: boolean; moderation_reason_code: string; my_vote: number; parent_id?: string; published_at?: string; ratings?: components["schemas"]["Ratings"]; reply_count: number; revision: number; root_id?: string; root_short_code?: string; school: string; school_id: string; short_code: string; signed: boolean; state: "published" | "pending" | "flagged" | "hidden" | "removed" | "withdrawn"; target_id: string; target_kind: "course" | "teacher"; target_name: string; target_short_code: string; teacher_ids: string[]; teacher_names: string[]; term_id?: string; term_name: string; title: string; updated_at: string; upvotes: number; };
         ReviewAction: { action: "append" | "withdraw" | "request_edit" | "request_delete" | "appeal" | "report"; body?: string; category?: string; expected_revision?: number; reason?: string; };
@@ -1565,7 +1588,7 @@ export interface operations {
     };
     adminResources: {
         parameters: {
-            query?: { school?: string; campus?: string; state?: string; q?: string; offset?: number; };
+            query?: { cursor?: string; limit?: number; school?: string; campus?: string; state?: string; q?: string; };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1574,7 +1597,7 @@ export interface operations {
         responses: {
             200: {
                 headers: { [name: string]: unknown; };
-                content: { "application/json": components["schemas"]["Resource"][] | null; };
+                content: { "application/json": components["schemas"]["ResourcesPage"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };
@@ -1634,6 +1657,25 @@ export interface operations {
             200: {
                 headers: { [name: string]: unknown; };
                 content: { "application/json": components["schemas"]["DecisionReceipt"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    previewManagedResourceFile: {
+        parameters: {
+            query?: never;
+            header?: { Range?: string; };
+            path: { file_id: string; version_id: string; id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content?: never;
             };
             default: {
                 headers: { [name: string]: unknown; };
@@ -2097,7 +2139,7 @@ export interface operations {
     };
     listResourceCourses: {
         parameters: {
-            query?: never;
+            query?: { q?: string; id?: string; limit?: number; };
             header?: never;
             path: { school: string; };
             cookie?: never;
@@ -2116,7 +2158,7 @@ export interface operations {
     };
     listResourceDirectories: {
         parameters: {
-            query?: never;
+            query: { course_id: string; };
             header?: never;
             path: { school: string; };
             cookie?: never;
@@ -2587,7 +2629,7 @@ export interface operations {
     };
     myResources: {
         parameters: {
-            query?: { short_code?: string; offset?: number; };
+            query?: { cursor?: string; limit?: number; short_code?: string; };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2596,7 +2638,7 @@ export interface operations {
         responses: {
             200: {
                 headers: { [name: string]: unknown; };
-                content: { "application/json": components["schemas"]["Resource"][] | null; };
+                content: { "application/json": components["schemas"]["ResourcesPage"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };
@@ -3211,7 +3253,7 @@ export interface operations {
     };
     listSchoolCourses: {
         parameters: {
-            query?: { campus?: string; department_id?: string; q?: string; limit?: number; cursor?: string; category_id?: string; nature_id?: string; teacher_code?: string; sort?: "name" | "code" | "recent" | "reviews" | "recommend"; };
+            query?: { campus?: string; department_id?: string; q?: string; limit?: number; cursor?: string; id?: string; category_id?: string; nature_id?: string; teacher_code?: string; sort?: "name" | "code" | "recent" | "reviews" | "recommend"; };
             header?: never;
             path: { school: string; };
             cookie?: never;
@@ -3249,7 +3291,7 @@ export interface operations {
     };
     browseResources: {
         parameters: {
-            query?: { course_id?: string; directory_id?: string; category_id?: string; q?: string; field?: string; value?: string; sort?: "recent" | "title"; offset?: number; };
+            query?: { cursor?: string; limit?: number; course_id?: string; directory_id?: string; category_id?: string; q?: string; field?: string; value?: string; sort?: "recent" | "title"; };
             header?: never;
             path: { school: string; };
             cookie?: never;
@@ -3258,7 +3300,7 @@ export interface operations {
         responses: {
             200: {
                 headers: { [name: string]: unknown; };
-                content: { "application/json": components["schemas"]["Resource"][] | null; };
+                content: { "application/json": components["schemas"]["ResourcesPage"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };
@@ -3280,6 +3322,25 @@ export interface operations {
             200: {
                 headers: { [name: string]: unknown; };
                 content: { "application/json": components["schemas"]["Receipt"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listPublicResourceDirectories: {
+        parameters: {
+            query: { course_id: string; };
+            header?: never;
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["TaxonomyItem"][] | null; };
             };
             default: {
                 headers: { [name: string]: unknown; };

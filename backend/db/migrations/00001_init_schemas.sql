@@ -538,7 +538,7 @@ CREATE TABLE core.resources (
     term_id uuid,
     directory_id uuid,
     uploader_id uuid NOT NULL REFERENCES identity.users(id),
-    state text NOT NULL DEFAULT 'draft' CHECK(state IN ('draft','pending','published','flagged','hidden','removed','withdrawn')),
+    state text NOT NULL DEFAULT 'draft' CHECK(state IN ('draft','pending','published','hidden','removed','withdrawn')),
     category_id uuid NOT NULL REFERENCES core.resource_categories(id),
     title text NOT NULL CHECK(btrim(title)<>''),
     description text NOT NULL DEFAULT '',

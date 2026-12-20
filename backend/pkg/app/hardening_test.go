@@ -1,7 +1,9 @@
 package app
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http/httptest"
 	"os"
@@ -251,10 +253,42 @@ func TestModerationKindLocks(t *testing.T) {
 	}
 }
 func TestModerationBoundary(t *testing.T) {
-	for file, Forbidden := range map[string]string{"../../internal/appcore/moderation.go": "internal/domains/reviews", "../../db/queries/moderation.sql": "core.reviews"} {
+	for _, file := range []string{"../../internal/appcore/moderation.go", "../../db/queries/moderation.sql"} {
 		data, err := os.ReadFile(file)
-		if err != nil || strings.Contains(string(data), Forbidden) {
-			t.Fatal(file, err)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, forbidden := range []string{"internal/domains/reviews", "internal/domains/resources", "core.reviews", "core.resources"} {
+			if strings.Contains(string(data), forbidden) {
+				t.Errorf("%s depends on %s", file, forbidden)
+			}
+		}
+	}
+}
+
+func TestPaginationOpenAPI(t *testing.T) {
+	var buf bytes.Buffer
+	if err := New().ExportOpenAPI(&buf); err != nil {
+		t.Fatal(err)
+	}
+	var spec struct {
+		Paths map[string]map[string]struct {
+			Parameters []struct {
+				Name, In string
+				Schema   struct{ Maximum float64 }
+			}
+		}
+	}
+	if err := json.Unmarshal(buf.Bytes(), &spec); err != nil {
+		t.Fatal(err)
+	}
+	for path, methods := range spec.Paths {
+		for method, op := range methods {
+			for _, p := range op.Parameters {
+				if p.In == "query" && (p.Name == "offset" || p.Name == "limit" && p.Schema.Maximum <= 0) {
+					t.Errorf("%s %s: invalid pagination parameter %s", method, path, p.Name)
+				}
+			}
 		}
 	}
 }

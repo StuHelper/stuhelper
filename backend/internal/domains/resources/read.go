@@ -2,7 +2,9 @@ package resources
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
@@ -15,7 +17,7 @@ type Extension struct{ Storage *storage.Extension }
 
 func (*Extension) Capability() string { return "resources" }
 
-var mode = app.StringSpec("resources.default_moderation_mode", true, "pending", "published", "pending", "flagged")
+var mode = app.StringSpec("resources.default_moderation_mode", true, "pending", "published", "pending")
 var files = app.IntSpec("resources.max_files_per_resource", true, 10, 1, 20)
 
 func (*Extension) RegisterPolicies(r *app.Registry) { r.Add(mode); r.Add(files) }
@@ -91,9 +93,25 @@ type resource struct {
 	Mine       bool      `json:"mine"`
 	Version    version   `json:"version"`
 	History    []version `json:"history,omitempty"`
+	title      string
+	orderedAt  *time.Time
+}
+type ResourcePaging struct {
+	Cursor string `query:"cursor" maxLength:"4096"`
+	Limit  int    `query:"limit" default:"30" minimum:"1" maximum:"100"`
+}
+type ResourcesPage struct {
+	Items      []resource `json:"items" nullable:"false"`
+	NextCursor string     `json:"next_cursor,omitempty"`
+}
+type position struct {
+	ID    string
+	At    *time.Time `json:",omitempty"`
+	Title string     `json:",omitempty"`
 }
 type browse struct {
 	SchoolPath
+	ResourcePaging
 	Course    string `query:"course_id" format:"uuid"`
 	Directory string `query:"directory_id" format:"uuid"`
 	Category  string `query:"category_id" format:"uuid"`
@@ -101,7 +119,6 @@ type browse struct {
 	Field     string `query:"field" maxLength:"50"`
 	Value     string `query:"value" maxLength:"200"`
 	Sort      string `query:"sort" enum:"recent,title" default:"recent"`
-	Offset    int    `query:"offset" minimum:"0"`
 }
 type Detail struct {
 	Code   string `path:"short_code" pattern:"^[1-9][0-9]{9}$"`
@@ -113,11 +130,11 @@ type duplicates struct {
 	SHA    string `query:"sha256" pattern:"^[0-9a-f]{64}$" required:"true"`
 }
 type adminList struct {
+	ResourcePaging
 	School string `query:"school"`
 	Campus string `query:"campus"`
 	State  string `query:"state"`
 	Q      string `query:"q" maxLength:"150"`
-	Offset int    `query:"offset" minimum:"0"`
 }
 
 func (i *adminList) AuthorizationScope() app.Scope { return scope(i.School, i.Campus) }
@@ -141,7 +158,7 @@ const versions = `SELECT coalesce(jsonb_agg(to_jsonb(v)||jsonb_build_object('fil
  FROM core.resource_versions v WHERE v.resource_id=r.id AND ($2='owner' OR ($2='submitted' AND v.state<>'draft') OR ($2='published' AND v.id=r.active_version_id))`
 const selectResources = `SELECT r.id::text,r.short_code,s.slug,coalesce(p.slug,''),r.course_id::text,c.name,coalesce(r.teacher_id::text,''),coalesce(r.term_id::text,''),coalesce(r.directory_id::text,''),
  r.state,r.revision,CASE WHEN u.status<>'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>now()) THEN u.username END,
- r.uploader_id=$1::uuid,(` + versions + `) FROM core.resources r JOIN identity.users u ON u.id=r.uploader_id JOIN core.schools s ON s.id=r.school_id
+ r.uploader_id=$1::uuid,r.title,CASE WHEN $2='published' THEN r.published_at ELSE r.updated_at END,(` + versions + `) FROM core.resources r JOIN identity.users u ON u.id=r.uploader_id JOIN core.schools s ON s.id=r.school_id
  JOIN core.courses c ON c.id=r.course_id LEFT JOIN core.campuses p ON p.id=r.campus_id WHERE `
 const published = `r.state='published' AND s.status='active' AND c.status='active' AND r.active_version_id IS NOT NULL `
 
@@ -153,7 +170,7 @@ func list(ctx context.Context, q queryer, view versionView, where string, args .
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (resource, error) {
 		var r resource
 		var vs []version
-		err := row.Scan(&r.ID, &r.Code, &r.School, &r.Campus, &r.Course, &r.CourseName, &r.Teacher, &r.Term, &r.Directory, &r.State, &r.Revision, &r.Uploader, &r.Mine, &vs)
+		err := row.Scan(&r.ID, &r.Code, &r.School, &r.Campus, &r.Course, &r.CourseName, &r.Teacher, &r.Term, &r.Directory, &r.State, &r.Revision, &r.Uploader, &r.Mine, &r.title, &r.orderedAt, &vs)
 		if err == nil && len(vs) == 0 {
 			return r, errors.New("missing version")
 		}
@@ -166,6 +183,48 @@ func list(ctx context.Context, q queryer, view versionView, where string, args .
 		return r, err
 	})
 }
+
+// The view identifies the endpoint. Sign the same filters passed to the query.
+func page(ctx context.Context, a *app.API, view versionView, p ResourcePaging, sort, where string, filters ...any) (*out[ResourcesPage], error) {
+	signature, err := json.Marshal([]any{app.Current(ctx).ID, view, sort, p.Limit, filters})
+	if err != nil {
+		return nil, err
+	}
+	codec := app.Codec[position]{Key: []byte(a.Config().CursorKey), Scope: "resources:" + string(signature), MaxBytes: 2048}
+	var pos position
+	if p.Cursor != "" {
+		pos, err = codec.Decode(p.Cursor)
+		if err != nil {
+			return nil, err
+		}
+	}
+	// $1 and $2 belong to list. Reserve $3-$5 for the cursor tuple and page size.
+	var key any = pos.At
+	order := ` AND ($3='' OR (r.updated_at,r.id)<($4::timestamptz,nullif($3,'')::uuid)) ORDER BY r.updated_at DESC,r.id DESC`
+	if sort == "title" {
+		key = pos.Title
+		order = ` AND ($3='' OR (r.title COLLATE "C",r.id)>($4::text,nullif($3,'')::uuid)) ORDER BY r.title COLLATE "C" ASC,r.id ASC`
+	} else if view == publicVersion {
+		// DESC places null timestamps first. A null cursor must also reach dated rows.
+		order = ` AND ($3='' OR (r.published_at,r.id)<($4::timestamptz,nullif($3,'')::uuid)
+ OR ($4 IS NULL AND (r.published_at IS NOT NULL OR r.id<nullif($3,'')::uuid)))
+ ORDER BY r.published_at DESC,r.id DESC`
+	}
+	args := append([]any{pos.ID, key, p.Limit + 1}, filters...)
+	items, err := list(ctx, a.Pool(), view, where+order+" LIMIT $5", args...)
+	result := ResourcesPage{Items: items}
+	if err == nil && len(items) > p.Limit {
+		result.Items = items[:p.Limit]
+		last := result.Items[p.Limit-1]
+		next := position{ID: last.ID, At: last.orderedAt}
+		if sort == "title" {
+			next.Title, next.At = last.title, nil
+		}
+		result.NextCursor, err = codec.Encode(next)
+	}
+	return reply(result, err)
+}
+
 func one(rs []resource, err error) (*out[resource], error) {
 	if err != nil {
 		return nil, err
@@ -179,12 +238,12 @@ func (e *Extension) Register(a *app.API) {
 	e.taxonomy(a)
 	e.writes(a)
 	e.transfers(a)
-	app.Register(a, op("GET", schoolPath, "browseResources"), read, func(ctx context.Context, i *browse) (*out[[]resource], error) {
-		return reply(list(ctx, a.Pool(), publicVersion, published+`AND s.slug=$3 AND ($4='' OR r.course_id=nullif($4,'')::uuid) AND ($5='' OR r.category_id=nullif($5,'')::uuid)
- AND ($6='' OR r.directory_id=nullif($6,'')::uuid) AND ($7='' OR (core.search_tokens(ARRAY[r.short_code,r.title,r.description] || r.tags) @> core.search_tokens(ARRAY[$7::text])
- AND strpos(lower(core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags)),lower($7))>0)
- OR (length($7)>=3 AND $7::text OPERATOR(extensions.<%) core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags)))
- AND ($8::text='' OR r.attributes->>$8::text=$9) ORDER BY CASE WHEN $10='title' THEN r.title END,r.published_at DESC,r.id LIMIT 50 OFFSET $11`, i.School, i.Course, i.Category, i.Directory, i.Q, i.Field, i.Value, i.Sort, i.Offset))
+	app.Register(a, op("GET", schoolPath, "browseResources"), read, func(ctx context.Context, i *browse) (*out[ResourcesPage], error) {
+		return page(ctx, a, publicVersion, i.ResourcePaging, i.Sort, published+`AND s.slug=$6 AND ($7='' OR r.course_id=nullif($7,'')::uuid) AND ($8='' OR r.category_id=nullif($8,'')::uuid)
+ AND ($9='' OR r.directory_id=nullif($9,'')::uuid) AND ($10='' OR (core.search_tokens(ARRAY[r.short_code,r.title,r.description] || r.tags) @> core.search_tokens(ARRAY[$10::text])
+ AND strpos(lower(core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags)),lower($10))>0)
+ OR (length($10)>=3 AND $10::text OPERATOR(extensions.<%) core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags)))
+ AND ($11::text='' OR r.attributes->>$11::text=$12)`, i.School, i.Course, i.Category, i.Directory, i.Q, i.Field, i.Value)
 	})
 	app.Register(a, op("GET", schoolPath+"/duplicates", "duplicateResources"), private, func(ctx context.Context, i *duplicates) (*out[[]resource], error) {
 		return reply(list(ctx, a.Pool(), publicVersion, published+`AND s.slug=$3 AND r.course_id=(SELECT coalesce(canonical_id,id) FROM core.courses WHERE school_id=s.id AND id=$4)
@@ -194,13 +253,13 @@ func (e *Extension) Register(a *app.API) {
 		return one(list(ctx, a.Pool(), publicVersion, published+"AND r.short_code=$3 AND ($4='' OR s.slug=$4)", i.Code, i.School))
 	})
 	app.Register(a, op("GET", "/api/v1/me/resources", "myResources"), private, func(ctx context.Context, i *struct {
-		Code   string `query:"short_code"`
-		Offset int    `query:"offset" minimum:"0"`
-	}) (*out[[]resource], error) {
-		return reply(list(ctx, a.Pool(), ownerHistory, "r.uploader_id=$1 AND (r.state<>'removed' OR r.active_version_id IS NOT NULL OR EXISTS(SELECT FROM core.resource_versions v WHERE v.resource_id=r.id AND v.state='rejected')) AND ($3='' OR r.short_code=$3) ORDER BY r.updated_at DESC,r.id LIMIT 50 OFFSET $4", i.Code, i.Offset))
+		ResourcePaging
+		Code string `query:"short_code"`
+	}) (*out[ResourcesPage], error) {
+		return page(ctx, a, ownerHistory, i.ResourcePaging, "", "r.uploader_id=$1 AND (r.state<>'removed' OR r.active_version_id IS NOT NULL OR EXISTS(SELECT FROM core.resource_versions v WHERE v.resource_id=r.id AND v.state='rejected')) AND ($6='' OR r.short_code=$6)", i.Code)
 	})
-	app.Register(a, op("GET", adminPath, "adminResources"), app.AdminPolicy(moderate, app.ScopeScoped), func(ctx context.Context, i *adminList) (*out[[]resource], error) {
-		return reply(list(ctx, a.Pool(), submittedHistory, `r.state<>'draft' AND ($3='' OR s.slug=$3) AND ($4='' OR p.slug=$4) AND ($5='' OR r.state=$5) AND ($6='' OR strpos(lower(r.title||' '||r.short_code),lower($6))>0) ORDER BY r.updated_at DESC,r.id LIMIT 50 OFFSET $7`, i.School, i.Campus, i.State, i.Q, i.Offset))
+	app.Register(a, op("GET", adminPath, "adminResources"), app.AdminPolicy(moderate, app.ScopeScoped), func(ctx context.Context, i *adminList) (*out[ResourcesPage], error) {
+		return page(ctx, a, submittedHistory, i.ResourcePaging, "", `r.state<>'draft' AND ($6='' OR s.slug=$6) AND ($7='' OR p.slug=$7) AND ($8='' OR r.state=$8) AND ($9='' OR strpos(lower(r.title||' '||r.short_code),lower($9))>0)`, i.School, i.Campus, i.State, i.Q)
 	})
 	app.Register(a, op("GET", adminPath+"/{id}", "adminResource"), app.AdminPolicy(moderate, app.ScopeResource), func(ctx context.Context, i *app.ResourceID) (*out[resource], error) {
 		r, err := one(list(ctx, a.Pool(), submittedHistory, "r.state<>'draft' AND r.id=$3", i.ID))

@@ -86,6 +86,7 @@ ratings AS (
     LEFT JOIN ratings r ON r.target_id=c.id
     LEFT JOIN core.campuses p ON p.id=c.campus_id
     WHERE ((NOT @admin::bool AND c.status='active') OR (@admin::bool AND (@status::text IN ('','all') OR c.status = @status)))
+      AND (@course_id::text='' OR c.id=nullif(@course_id,'')::uuid)
       AND (@campus::text='' OR (p.slug = @campus AND (@admin::bool OR p.status='active')))
       AND (@department::text='' OR c.department_id=nullif(@department,'')::uuid)
       AND (@category::text='' OR c.category_id=nullif(@category,'')::uuid)

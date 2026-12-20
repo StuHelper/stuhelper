@@ -13,6 +13,7 @@ import (
 
 	"github.com/StuHelper/stuhelper/backend/internal/domains/catalog"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/media"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/resources"
 )
 
 type resourceResult struct {
@@ -29,7 +30,9 @@ func TestResourceFlow(t *testing.T) {
 	root.do("GET", "admin/storage/status", "", 200)
 	cat := decode[resourceResult](t, root.do("POST", "admin/schools/east/resource-categories", `{"slug":"papers","names":{"zh-CN":"Papers"},"status":"active"}`, 200))
 	dir := decode[resourceResult](t, root.do("POST", "admin/schools/east/resource-directories", fmt.Sprintf(`{"course_id":%q,"names":{"zh-CN":"June"},"status":"active"}`, f.course.ID), 200))
-	m.do("GET", path+"/meta", "", 200)
+	if meta := decode[map[string]any](t, m.do("GET", path+"/meta", "", 200)); len(meta) != 4 || meta["categories"] == nil || meta["max_files"] == nil || meta["max_bytes"] == nil || meta["upload_enabled"] == nil {
+		t.Fatal(meta)
+	}
 	create := func(c client, extra string) media.Upload {
 		return decode[media.Upload](t, c.do("POST", "media/uploads?school=east", `{"purpose":"resource_file","filename":"lecture.txt","declared_size":6`+extra+"}", 200))
 	}
@@ -80,15 +83,11 @@ func TestResourceFlow(t *testing.T) {
 	}
 	m.do("POST", path+"/packages", `{"file_ids":["malformed"]}`, 422)
 	r := decode[resourceResult](t, m.do("POST", path, body, 200))
+	role := root.createRole("resource_preview", "resources.moderate")
+	binding := root.grant("member", role, `,"school":"east","campus":"main","module":"resources"`)
 	checkPrivateDraft := func(first bool) {
 		t.Helper()
-		mine := decode[[]struct {
-			Version struct {
-				ID, State string
-				Files     []resourceResult
-			}
-			History []resourceResult
-		}](t, m.do("GET", "me/resources?short_code="+r.Code, "", 200))
+		mine := decode[resources.ResourcesPage](t, m.do("GET", "me/resources?short_code="+r.Code, "", 200)).Items
 		if len(mine) != 1 || mine[0].Version.State != "draft" || len(mine[0].History) == 0 || mine[0].History[0].State != "draft" || len(mine[0].Version.Files) != 1 {
 			t.Fatal(mine)
 		}
@@ -102,7 +101,9 @@ func TestResourceFlow(t *testing.T) {
 		} else if got := root.do("GET", "admin/resources/"+r.ID, "", 200).Body.String(); strings.Contains(got, draft.ID) || !strings.Contains(got, "Integral calculus") {
 			t.Fatal(got)
 		}
-		root.do("GET", "admin/resources/versions/"+draft.ID+"/files/"+draft.Files[0].ID+"/preview", "", 404)
+		preview := "/versions/" + draft.ID + "/files/" + draft.Files[0].ID + "/preview"
+		root.do("GET", "admin/resources"+preview, "", 404)
+		m.do("GET", "admin/resources/"+r.ID+preview, "", 404)
 	}
 	checkPrivateDraft(true)
 	m.do("GET", "resources/"+r.Code, "", 404)
@@ -111,8 +112,16 @@ func TestResourceFlow(t *testing.T) {
 	if len(detail.Preview.Attachments) != 1 {
 		t.Fatal(detail)
 	}
-	root.do("GET", strings.TrimPrefix(detail.Preview.Attachments[0].URL, "/api/v1/"), "", 200)
+	queue := strings.TrimPrefix(detail.Preview.Attachments[0].URL, "/api/v1/")
+	root.do("GET", queue, "", 200)
+	m.do("GET", queue, "", 403)
+	managed := strings.Replace(queue, "resources/", "resources/"+r.ID+"/", 1)
+	if got := m.do("GET", managed, "", 200); got.Body.String() != "abcdef" || got.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal(got.Body, got.Header())
+	}
+	m.do("GET", strings.Replace(managed, r.ID, f.course.ID, 1), "", 404)
 	root.do("POST", decisionPath(r.Task), `{"action":"approve","expected_revision":1}`, 200)
+	m.do("GET", managed, "", 200)
 	m.do("GET", path, "", 200)
 	m.do("GET", path+"/duplicates?course_id="+f.course.ID+"&sha256="+u.SHA, "", 200)
 	for _, query := range []string{"search?kind=resource&q=calclus", path + "?q=calclus", "search?kind=resource&q=trigonomtry", path + "?q=trigonomtry"} {
@@ -162,6 +171,9 @@ func TestResourceFlow(t *testing.T) {
 	root.do("POST", "admin/resources/"+r.ID+"/moderate", `{"expected_revision":7,"action":"hide"}`, 200)
 	m.do("GET", download, "", 404)
 	m.do("GET", z, "", 404)
+	root.do("DELETE", "admin/bindings/"+binding, "", 204)
+	root.grant("member", role, `,"school":"east","campus":"south","module":"resources"`)
+	m.do("GET", managed, "", 403)
 }
 
 type ModerationTaskDetail struct {
@@ -273,4 +285,115 @@ func TestResourceCourseOptions(t *testing.T) {
 	if resp.Header().Get("ETag") == "" || len(rows) != 1 || len(rows[0]) != 4 || rows[0]["id"] != f.course.ID || rows[0]["short_code"] != f.course.ShortCode || rows[0]["name"] != f.course.Name || rows[0]["course_code"] == "" {
 		t.Fatal(resp.Header(), rows)
 	}
+	f.exec(`INSERT INTO core.courses(school_id,short_code,course_code,name,aliases)
+ SELECT school_id,'8000000'||(100+i),'OPT'||i,'Option '||i,ARRAY[CASE WHEN i=60 THEN 'BiochemicalEngineeringLaboratory' ELSE 'Other' END]
+ FROM core.courses, generate_series(1,60) i WHERE id=$1`, f.course.ID)
+	for query, want := range map[string]int{"": 30, "?limit=50": 50, "?q=Option&limit=3": 3} {
+		if got := decode[[]resourceResult](t, f.member.do("GET", options+query, "", 200)); len(got) != want {
+			t.Fatal(query, len(got))
+		}
+	}
+	f.member.do("GET", options+"?limit=51", "", 422)
+	for query, code := range map[string]string{"?id=" + f.course.ID: f.course.ShortCode, "?q=Advanced+MATH101": f.course.ShortCode, "?q=BiochemicalEngineeringLabratory": "8000000160"} {
+		got := decode[[]resourceResult](t, f.member.do("GET", options+query, "", 200))
+		if len(got) != 1 || got[0].Code != code {
+			t.Fatal(query, got)
+		}
+	}
+	if got := decode[catalog.CoursesPage](t, f.member.do("GET", "schools/east/courses?id="+f.course.ID, "", 200)); len(got.Items) != 1 || got.Items[0].ID != f.course.ID || got.NextCursor != "" {
+		t.Fatal(got)
+	}
+}
+
+func TestResourceDirectories(t *testing.T) {
+	f := reviewClients(t)
+	f.exec(`INSERT INTO core.resource_directories(school_id,course_id,names,status)
+ SELECT school_id,id,'{}',CASE WHEN id=$1 THEN 'inactive' ELSE 'active' END FROM core.courses`, f.course.ID)
+	routes := []struct {
+		c    client
+		path string
+		want int
+	}{
+		{f.member, "schools/east/resources/directories", 1},
+		{f.root, "admin/schools/east/resource-directories", 2},
+	}
+	for _, tc := range routes {
+		tc.c.do("GET", tc.path, "", 422)
+		tc.c.do("GET", tc.path+"?course_id=bad", "", 422)
+		path := tc.path + "?course_id=" + f.course.ID
+		resp := tc.c.do("GET", path, "", 200)
+		dirs := decode[[]resources.TaxonomyItem](t, resp)
+		if len(dirs) != tc.want || resp.Header().Get("ETag") == "" {
+			t.Fatal(tc.path, dirs)
+		}
+		for _, dir := range dirs {
+			if dir.Course != f.course.ID || (tc.want == 1 && dir.Status != "active") {
+				t.Fatal(tc.path, dir)
+			}
+		}
+	}
+	f.exec(`INSERT INTO core.resource_directories(school_id,course_id,names)
+ SELECT school_id,id,'{}' FROM core.courses, generate_series(1,500) WHERE id=$1`, f.course.ID)
+	for _, tc := range routes {
+		if dirs := decode[[]resources.TaxonomyItem](t, tc.c.do("GET", tc.path+"?course_id="+f.course.ID, "", 200)); len(dirs) != 500 {
+			t.Fatal(tc.path, len(dirs))
+		}
+	}
+}
+
+func TestResourcePagination(t *testing.T) {
+	f := reviewClients(t)
+	f.root.grant("member", f.root.createRole("resource_moderator", "resources.moderate"), `,"school":"east","campus":"main","module":"resources"`)
+	f.exec(`INSERT INTO core.resources(id,short_code,school_id,campus_id,course_id,uploader_id,category_id,title,origin_kind,state,published_at,updated_at)
+ SELECT ('00000000-0000-4000-8000-00000000000'||i)::uuid,'900000000'||i,c.school_id,c.campus_id,c.id,u.id,k.id,
+ 'Cursor '||(ARRAY['b','A','A','A','b','A','b'])[i],'original','published',
+ CASE WHEN i<5 THEN now()+((i-1)/3)*interval '1 microsecond' END, now()-((i-1)/3)*interval '1 microsecond'
+ FROM generate_series(1,7) i,core.courses c,identity.users u,core.resource_categories k
+ WHERE c.course_code='MATH101' AND u.username='member' AND k.school_id=c.school_id AND k.slug='slides';
+ WITH v AS (INSERT INTO core.resource_versions(resource_id,version_no,state,category_id,title,origin_kind)
+ SELECT id,1,state,category_id,title,origin_kind FROM core.resources WHERE title LIKE 'Cursor %' RETURNING id,resource_id)
+ UPDATE core.resources r SET active_version_id=v.id FROM v WHERE r.id=v.resource_id`)
+	for _, tc := range []struct{ path, change, want string }{
+		{"schools/east/resources?q=Cursor&sort=recent", "&field=year", "7654321"},
+		{"schools/east/resources?q=Cursor&sort=title", "&course_id=" + f.course.ID, "2346157"},
+		{"me/resources?", "&short_code=9000000001", "3216547"},
+		{"admin/resources?school=east&campus=main&q=Cursor", "&state=published", "3216547"},
+	} {
+		base := tc.path + "&limit=2"
+		cursor, got := "", ""
+		for {
+			page := decode[resources.ResourcesPage](t, f.member.do("GET", base+"&cursor="+cursor, "", 200))
+			if len(page.Items) != min(2, len(tc.want)-len(got)) || len(page.Items) == 0 {
+				t.Fatal(tc.path, got, page)
+			}
+			if cursor == "" {
+				token := "&cursor=" + page.NextCursor
+				if strings.Contains(base, "sort=title") {
+					f.member.do("GET", strings.Replace(base, "sort=title", "sort=recent", 1)+token, "", 422)
+				}
+				f.root.do("GET", base+token, "", 422)
+				f.member.do("GET", base+tc.change+token, "", 422)
+				if err := decode[struct{ Code string }](t, f.member.do("GET", base+token+"x", "", 422)); err.Code != "invalid" {
+					t.Fatal(err)
+				}
+			}
+			for _, item := range page.Items {
+				got += strings.TrimPrefix(item.Code, "900000000")
+			}
+			cursor = page.NextCursor
+			if cursor == "" {
+				break
+			}
+		}
+		if got != tc.want {
+			t.Fatal(tc.path, got, tc.want)
+		}
+		f.member.do("GET", tc.path+"&limit=0", "", 422)
+		f.member.do("GET", tc.path+"&limit=101", "", 422)
+	}
+}
+
+func TestResourceModerationMode(t *testing.T) {
+	f := reviewClients(t)
+	f.root.do("PUT", "admin/policies/resources.default_moderation_mode", `{"school":"east","value":"flagged","expected_revision":0}`, 422)
 }

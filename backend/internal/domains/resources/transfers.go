@@ -27,7 +27,7 @@ type memberFile struct {
 	FileInput
 	Detail
 }
-type adminFile struct {
+type AdminFile struct {
 	FileInput
 	Version string `path:"version_id" format:"uuid"`
 }
@@ -59,7 +59,7 @@ type object struct {
 	key, name, mime string
 	size            int64
 }
-type lookup struct{ id, code, school, version string }
+type lookup struct{ id, code, school, version, resource string }
 
 func (e *Extension) resolve(ctx context.Context, a *app.API, i lookup) (object, error) {
 	var o object
@@ -70,12 +70,19 @@ func (e *Extension) resolve(ctx context.Context, a *app.API, i lookup) (object, 
  JOIN core.media_assets m ON m.id=f.media_asset_id JOIN core.media_blobs b ON b.id=m.blob_id
  WHERE f.id=$1::uuid AND m.state='active' AND m.target_id=r.id AND b.state='ready'
  AND (($2='' AND (`+published+`) AND r.active_version_id=v.id AND v.state='published' AND ($3='' OR r.short_code=$3) AND ($4='' OR s.slug=$4))
- OR ($2<>'' AND v.id=nullif($2,'')::uuid AND v.state<>'draft'))`, i.id, i.version, i.code, i.school).Scan(&o.key, &o.name, &o.mime, &o.size, &s, &c, &driver)
+ OR ($2<>'' AND v.id=nullif($2,'')::uuid AND v.state<>'draft'
+ AND ($5='' OR (r.id=nullif($5,'')::uuid AND r.state<>'draft'))))`, i.id, i.version, i.code, i.school, i.resource).Scan(&o.key, &o.name, &o.mime, &o.size, &s, &c, &driver)
 	if err != nil {
 		return o, app.ResourceError(err)
 	}
-	if i.version != "" && !app.CurrentSession(ctx).Allows("moderation.decide", scope(s, c)) {
-		return o, app.Forbidden()
+	if i.version != "" {
+		permission := "moderation.decide"
+		if i.resource != "" {
+			permission = moderate
+		}
+		if !app.CurrentSession(ctx).Allows(permission, scope(s, c)) {
+			return o, app.Forbidden()
+		}
 	}
 	if !media.ValidName(o.name) {
 		return o, app.NotFound()
@@ -209,8 +216,14 @@ func (e *Extension) transfers(a *app.API) {
 			return e.serve(ctx, a, lookup{id: i.ID, code: i.Code, school: i.School}, i.Range, action == "preview")
 		})
 	}
-	app.Register(a, streamOp(adminPath+"/versions/{version_id}/files/{file_id}/preview", "previewAdminResourceFile"), app.AdminPolicy("moderation.decide", app.ScopeResource), func(ctx context.Context, i *adminFile) (*huma.StreamResponse, error) {
+	app.Register(a, streamOp(adminPath+"/versions/{version_id}/files/{file_id}/preview", "previewAdminResourceFile"), app.AdminPolicy("moderation.decide", app.ScopeResource), func(ctx context.Context, i *AdminFile) (*huma.StreamResponse, error) {
 		return e.serve(ctx, a, lookup{id: i.ID, version: i.Version}, i.Range, true)
+	})
+	app.Register(a, streamOp(adminPath+"/{id}/versions/{version_id}/files/{file_id}/preview", "previewManagedResourceFile"), app.AdminPolicy(moderate, app.ScopeResource), func(ctx context.Context, i *struct {
+		AdminFile
+		Resource string `path:"id" format:"uuid"`
+	}) (*huma.StreamResponse, error) {
+		return e.serve(ctx, a, lookup{id: i.ID, version: i.Version, resource: i.Resource}, i.Range, true)
 	})
 	app.Register(a, op("POST", schoolPath+"/packages", "packageResources"), write, func(ctx context.Context, i *packageInput) (*out[packageResult], error) {
 		if err := e.validatePackage(ctx, a, i.School, i.Body.IDs); err != nil {
