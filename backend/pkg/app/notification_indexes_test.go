@@ -24,8 +24,11 @@ func TestNotificationIndexes(t *testing.T) {
    CASE WHEN i%10<>0 THEN now()-i*interval '1 hour' END, now()-i*interval '1 hour'
  FROM identity.users u CROSS JOIN generate_series(1,6000) i;
  INSERT INTO core.notification_dedup(owner_id,dedup_key,created_at)
- SELECT owner_id,id::text,updated_at FROM core.notifications`)
-	f.exec("VACUUM ANALYZE core.notifications, core.notification_dedup")
+ SELECT owner_id,id::text,updated_at FROM core.notifications;
+ INSERT INTO identity.users(username,display_name)
+ SELECT 'recipient_'||i,'Recipient' FROM generate_series(1,4000) i;
+ INSERT INTO core.notification_preferences(owner_id) SELECT id FROM identity.users`)
+	f.exec("VACUUM ANALYZE core.notifications, core.notification_dedup, identity.users, core.notification_preferences")
 
 	// Inspect statements prepared by the actual routes and sqlc workers on one session.
 	m := f.member
@@ -61,6 +64,11 @@ func TestNotificationIndexes(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := sqlc.New(tx)
+	if _, err = q.NotificationDeliverable(ctx, sqlc.NotificationDeliverableParams{
+		Uid: f.course.ID, TitleKey: "interaction.like", DedupKey: "like:test",
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = q.AggregateNotification(ctx, sqlc.AggregateNotificationParams{
 		Uid: f.course.ID, Target: f.course.ID, SourceModule: "community", TargetKind: "community_post", TitleKey: "interaction.like", Seconds: 600,
 	}); err != nil {
@@ -97,6 +105,9 @@ func TestNotificationIndexes(t *testing.T) {
 		if strings.Contains(plan, "Seq Scan") {
 			t.Errorf("%s full scan:\n%s", query, plan)
 		}
+		if query == "NotificationDeliverable" && strings.Contains(plan, "LockRows") {
+			t.Errorf("%s locks recipients before enqueue:\n%s", query, plan)
+		}
 		if query != "ExpiredNotificationKeys" && strings.Contains(plan, "Sort Key:") {
 			t.Errorf("%s cannot use the index order:\n%s", query, plan)
 		}
@@ -127,6 +138,7 @@ func TestNotificationIndexes(t *testing.T) {
 		check(tc.query, tc.index, "Index Cond:")
 		check(tc.query+"After", tc.index, "Index Cond:")
 	}
+	check("NotificationDeliverable", "users_pkey", "notification_preferences_pkey", "notification_dedup_pkey")
 	check("NotificationUnreadCount", "Index Only Scan using notifications_owner_unread")
 	check("AggregateNotification", "notifications_interaction_agg")
 	check("ExpireReadNotifications", "notifications_expire_read", "Tid Scan")

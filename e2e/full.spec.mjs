@@ -2522,9 +2522,14 @@ test('M3b • batched favorites, folder migration, bulk actions and account isol
     await button(dialog, '确认').click()
     await expect(dialog).not.toBeVisible()
   }
+  const selectBoth = async () => {
+    const checkboxes = items.getByRole('checkbox')
+    await expect(checkboxes).toHaveCount(2)
+    for (const index of [0, 1]) await checkboxes.nth(index).check()
+  }
   await button(page, '新建收藏夹').click()
   await save('Books')
-  for (const input of await items.getByRole('checkbox').all()) await input.check()
+  await selectBoth()
   const bulk = page.locator('.favorites section > .tools').filter({ hasText: '2 / 100' })
   await button(bulk, '移至收藏夹').click()
   const moved = response(page, 'POST', 'favorites/items/batch-move')
@@ -2551,7 +2556,7 @@ test('M3b • batched favorites, folder migration, bulk actions and account isol
   await expect(items).toHaveCount(2)
   await noOverflow(page)
   await changeLanguage(page, 'zh-CN')
-  for (const input of await items.getByRole('checkbox').all()) await input.check()
+  await selectBoth()
   await button(bulk, '取消收藏').click()
   const removed = response(page, 'POST', 'favorites/items/batch-remove')
   await button(dialog, '确认').click()

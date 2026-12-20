@@ -122,19 +122,22 @@ func (a *API) NotifyTx(ctx context.Context, tx pgx.Tx, ev NotificationEvent) err
 	if err := ev.Normalize(); err != nil {
 		return err
 	}
+	// This snapshot only filters the queue. The worker rechecks under the owner
+	// lock before claiming a key, so muted events never consume it.
+	deliverable, err := sqlc.New(tx).NotificationDeliverable(ctx, sqlc.NotificationDeliverableParams{
+		Uid: ev.OwnerID, TitleKey: ev.TitleKey, DedupKey: ev.DedupKey,
+	})
+	if err != nil || !deliverable {
+		return err
+	}
 	opts := &river.InsertOpts{Queue: "notifications", MaxAttempts: 5}
 	if ev.DedupKey != "" {
-		// Only the worker claims a key, after evaluating the recipient's preferences.
-		claimed, err := sqlc.New(tx).NotificationClaimed(ctx, sqlc.NotificationClaimedParams{Uid: ev.OwnerID, DedupKey: ev.DedupKey})
-		if err != nil || claimed {
-			return err
-		}
 		opts.UniqueOpts = river.UniqueOpts{ByArgs: true, ByQueue: true, ByState: []rivertype.JobState{
 			rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning,
 			rivertype.JobStateRetryable, rivertype.JobStateScheduled,
 		}}
 	}
-	_, err := a.river.InsertTx(ctx, tx, NotificationJobArgs{ev}, opts)
+	_, err = a.river.InsertTx(ctx, tx, NotificationJobArgs{ev}, opts)
 	return err
 }
 

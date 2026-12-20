@@ -731,17 +731,30 @@ func (q *Queries) MarkNotificationRead(ctx context.Context, arg MarkNotification
 	return result.RowsAffected(), nil
 }
 
-const notificationClaimed = `-- name: NotificationClaimed :one
-SELECT EXISTS(SELECT FROM core.notification_dedup WHERE owner_id=$1::text::uuid AND dedup_key=$2)
+const notificationDeliverable = `-- name: NotificationDeliverable :one
+SELECT EXISTS (
+    SELECT FROM identity.users u
+    LEFT JOIN core.notification_preferences p ON p.owner_id = u.id
+    WHERE u.id = $1::text::uuid
+      AND (u.status = 'active' OR (u.status = 'closing' AND u.closure_effective_at > now()
+           AND $2::text = 'account.closure_requested'))
+      AND ($2::text <> 'interaction.like' OR coalesce(p.like_enabled, true))
+      AND ($2::text <> 'interaction.reply' OR coalesce(p.reply_enabled, true))
+      AND ($3::text = '' OR NOT EXISTS (
+          SELECT FROM core.notification_dedup d
+          WHERE d.owner_id = u.id AND d.dedup_key = $3
+      ))
+)
 `
 
-type NotificationClaimedParams struct {
+type NotificationDeliverableParams struct {
 	Uid      string `json:"uid"`
+	TitleKey string `json:"title_key"`
 	DedupKey string `json:"dedup_key"`
 }
 
-func (q *Queries) NotificationClaimed(ctx context.Context, arg NotificationClaimedParams) (bool, error) {
-	row := q.db.QueryRow(ctx, notificationClaimed, arg.Uid, arg.DedupKey)
+func (q *Queries) NotificationDeliverable(ctx context.Context, arg NotificationDeliverableParams) (bool, error) {
+	row := q.db.QueryRow(ctx, notificationDeliverable, arg.Uid, arg.TitleKey, arg.DedupKey)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err

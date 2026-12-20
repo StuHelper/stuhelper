@@ -18,10 +18,18 @@ import (
 const inbox = "notifications"
 const unread = inbox + "/unread-count"
 const prefs = inbox + "/preferences"
+const deliveryJobs = "SELECT count(*) FROM platform.river_job WHERE kind='deliver_notification'"
 
 func notificationClients(t *testing.T) reviewFixture {
 	t.Helper()
 	f := reviewClients(t)
+	f.startNotifications()
+	return f
+}
+
+func (f reviewFixture) startNotifications() {
+	t := f.root.t
+	t.Helper()
 	jobs := f.root.api.River()
 	if err := jobs.Start(context.Background()); err != nil {
 		t.Fatal(err)
@@ -33,7 +41,6 @@ func notificationClients(t *testing.T) reviewFixture {
 			t.Error(err)
 		}
 	})
-	return f
 }
 
 // Wait for finalization, including jobs discarded by preference or dedup checks.
@@ -118,7 +125,7 @@ func TestNotificationDelivery(t *testing.T) {
 	if err := enqueue(self, nil); err != nil {
 		t.Fatal(err)
 	}
-	f.count(0, "SELECT count(*) FROM platform.river_job WHERE kind='deliver_notification'")
+	f.count(0, deliveryJobs)
 	for range 2 {
 		if err := enqueue(ev, nil); err != nil {
 			t.Fatal(err)
@@ -173,13 +180,17 @@ func TestNotificationDelivery(t *testing.T) {
 	path := "community/posts/" + post.Code
 	root.do("POST", path+"/comments", `{"body":"muted"}`, 200)
 	root.do("PUT", path+"/like", "", 200)
+	f.count(0, deliveryJobs+" AND args->>'title_key' IN ('interaction.like','interaction.reply')")
 	root.do("POST", "admin/community/posts/"+post.ID+"/moderate", `{"action":"hide","expected_revision":1}`, 200)
 	findNotice(t, f.notices(m, ""), "content.hidden", 1)
 	m.do("POST", "profile/closure", "", 200)
-	ev.DedupKey = "closure:other"
-	if err := enqueue(ev, nil); err != nil {
-		t.Fatal(err)
+	for _, key := range []string{"closure:other", ""} {
+		ev.DedupKey = key
+		if err := enqueue(ev, nil); err != nil {
+			t.Fatal(err)
+		}
 	}
+	f.count(1, deliveryJobs+" AND args->>'title_key'='account.closure_cancelled'")
 	findNotice(t, f.notices(m, ""), "account.closure_requested", 1)
 	f.count(0, "SELECT count(*) FROM core.notification_dedup WHERE dedup_key='closure:other'")
 	m.do("DELETE", "profile/closure", "", 204)
@@ -478,7 +489,22 @@ func TestNotificationLikeBurst(t *testing.T) {
 	for _, method := range []string{"PUT", "DELETE", "PUT"} {
 		f.root.do(method, "community/posts/"+p.Code+"/like", "", 200)
 	}
-	f.count(1, "SELECT count(*) FROM platform.river_job WHERE args->>'title_key'='interaction.like' AND state='available'")
+	f.count(1, deliveryJobs+" AND args->>'title_key'='interaction.like' AND state='available'")
+
+	// The owner's preference may change after enqueue and before the worker runs.
+	f.member.do("PUT", prefs, `{"reply_enabled":true,"like_enabled":false,"expected_revision":0}`, 200)
+	f.startNotifications()
+	findNotice(t, f.notices(f.member, ""), "interaction.like", 0)
+	f.count(0, "SELECT count(*) FROM core.notification_dedup WHERE dedup_key LIKE 'like:%'")
+}
+
+func (f reviewFixture) toggleLikes(path string) {
+	f.root.t.Helper()
+	for range 4 {
+		f.root.do("PUT", path, "", 200)
+		f.root.do("DELETE", path, "", 200)
+		f.drainNotifications()
+	}
 }
 
 func TestNotificationLikeReenabled(t *testing.T) {
@@ -486,13 +512,46 @@ func TestNotificationLikeReenabled(t *testing.T) {
 	p := decode[community.CommunityReceipt](t, f.member.do("POST", posts, square+"}", 200))
 	path := "community/posts/" + p.Code + "/like"
 	f.member.do("PUT", prefs, `{"reply_enabled":true,"like_enabled":false,"expected_revision":0}`, 200)
-	f.root.do("PUT", path, "", 200)
+	f.toggleLikes(path)
+	f.count(0, deliveryJobs)
 	findNotice(t, f.notices(f.member, ""), "interaction.like", 0)
 	f.count(0, "SELECT count(*) FROM core.notification_dedup WHERE dedup_key LIKE 'like:%'")
 	f.member.do("PUT", prefs, `{"reply_enabled":true,"like_enabled":true,"expected_revision":1}`, 200)
-	f.root.do("DELETE", path, "", 200)
 	f.root.do("PUT", path, "", 200)
 	findNotice(t, f.notices(f.member, ""), "interaction.like", 1)
+	f.count(1, deliveryJobs)
+	f.root.do("DELETE", path, "", 200)
+	f.toggleLikes(path)
+	f.count(1, deliveryJobs)
+}
+
+func TestNotificationLikesDuringClosure(t *testing.T) {
+	f := notificationClients(t)
+	m := f.member
+	p := decode[community.CommunityReceipt](t, m.do("POST", posts, square+"}", 200))
+	path := "community/posts/" + p.Code + "/like"
+
+	m.do("POST", "profile/closure", "", 200)
+	findNotice(t, f.notices(m, ""), "account.closure_requested", 1)
+	f.count(1, deliveryJobs)
+	f.toggleLikes(path)
+	f.count(1, deliveryJobs)
+
+	m.do("DELETE", "profile/closure", "", 204)
+	findNotice(t, f.notices(m, ""), "account.closure_cancelled", 1)
+	f.count(2, deliveryJobs)
+
+	m.do("POST", "profile/closure", "", 200)
+	findNotice(t, f.notices(m, ""), "account.closure_requested", 2)
+	f.exec("UPDATE identity.users SET closure_effective_at=now() WHERE username='member'")
+	if total, err := FinalizeExpiredClosures(t.Context(), m.api.Pool()); err != nil || total != 1 {
+		t.Fatal(total, err)
+	}
+	f.count(1, `SELECT count(*) FROM core.community_posts p JOIN identity.users u ON u.id=p.author_id
+        WHERE p.id=$1 AND p.state='published' AND u.status='disabled'`, p.ID)
+	f.count(3, deliveryJobs)
+	f.toggleLikes(path)
+	f.count(3, deliveryJobs)
 }
 
 func TestNotificationRoleDeletion(t *testing.T) {

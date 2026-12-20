@@ -56,6 +56,7 @@ const {
   refetch,
   isFetching,
   dataUpdatedAt,
+  hasNextPage,
   isFetchingNextPage,
   fetchNextPage,
 } = useNotifications(() => ({ box: activeBox.value, unread_only: unreadOnly.value }))
@@ -78,15 +79,36 @@ watch(summary.data, (next, previous) => {
   )
     void refetch()
 })
-// A fresh list may precede the shell's next poll. Ignore old pages during a
-// refresh and the interval between a local write receipt and its list update.
+// A newer list can reveal deliveries or reads from another tab before the next poll.
+let lastReconciledListAt = 0
+// A filter change can precede the query update and still expose the previous box's rows.
 watch(
-  [rows, dataUpdatedAt, summary.data],
-  () => {
-    if (writing.value || isFetching.value || summary.isFetching.value || !summary.data.value) return
-    if (hasUnread.value && count(box.value) === 0) void summary.refetch()
+  [dataUpdatedAt, summary.dataUpdatedAt, isFetching, summary.isFetching, writing],
+  ([listAt, summaryAt]) => {
+    if (writing.value || isPending.value || isFetching.value || error.value || !data.value) return
+    if (summary.isFetching.value || !summary.data.value) return
+    if (summaryAt <= 0 || summaryAt >= listAt || lastReconciledListAt === listAt) return
+
+    let visibleUnread = 0
+    const visibleByBox = { interaction: 0, review: 0, system: 0 }
+    for (const item of rows.value) {
+      if (item.read_at) continue
+      visibleUnread++
+      if (box.value === 'all') visibleByBox[item.box]++
+    }
+    // Until the last page, visible counts are only lower bounds.
+    const mismatch = (visible: number, cached: number) =>
+      hasNextPage.value ? visible > cached : visible !== cached
+    if (
+      mismatch(visibleUnread, count(box.value)) ||
+      (box.value === 'all' &&
+        boxes.some((name) => name !== 'all' && mismatch(visibleByBox[name], count(name))))
+    ) {
+      lastReconciledListAt = listAt
+      void summary.refetch()
+    }
   },
-  { immediate: true },
+  { immediate: true, flush: 'post' },
 )
 const failure = ref<unknown>()
 watch([box, unreadOnly], () => {

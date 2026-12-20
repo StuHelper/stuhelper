@@ -12,8 +12,20 @@ ON CONFLICT (owner_id) DO UPDATE SET reply_enabled=excluded.reply_enabled, like_
     revision=p.revision+1, updated_at=now()
 RETURNING reply_enabled, like_enabled, revision;
 
--- name: NotificationClaimed :one
-SELECT EXISTS(SELECT FROM core.notification_dedup WHERE owner_id=sqlc.arg(uid)::text::uuid AND dedup_key=sqlc.arg(dedup_key));
+-- name: NotificationDeliverable :one
+SELECT EXISTS (
+    SELECT FROM identity.users u
+    LEFT JOIN core.notification_preferences p ON p.owner_id = u.id
+    WHERE u.id = sqlc.arg(uid)::text::uuid
+      AND (u.status = 'active' OR (u.status = 'closing' AND u.closure_effective_at > now()
+           AND sqlc.arg(title_key)::text = 'account.closure_requested'))
+      AND (sqlc.arg(title_key)::text <> 'interaction.like' OR coalesce(p.like_enabled, true))
+      AND (sqlc.arg(title_key)::text <> 'interaction.reply' OR coalesce(p.reply_enabled, true))
+      AND (sqlc.arg(dedup_key)::text = '' OR NOT EXISTS (
+          SELECT FROM core.notification_dedup d
+          WHERE d.owner_id = u.id AND d.dedup_key = sqlc.arg(dedup_key)
+      ))
+);
 
 -- name: ClaimNotification :one
 INSERT INTO core.notification_dedup(owner_id,dedup_key) VALUES (sqlc.arg(uid)::text::uuid,sqlc.arg(dedup_key))
