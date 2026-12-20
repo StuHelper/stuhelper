@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Building2, BookOpen, GraduationCap, Search, X } from 'lucide-vue-next'
+import { Building2, BookOpen, FileText, GraduationCap, Search, X } from 'lucide-vue-next'
 import { computed, ref, watch, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { errorCode } from '@stuhelper/vue-core'
@@ -15,11 +15,12 @@ import CourseCardLine from '../academic/CourseCardLine.vue'
 
 const { t } = useI18n()
 const page = usePageFilters(['q', 'kind', 'school', 'campus'] as const)
-const kinds: readonly SearchKind[] = ['school', 'course', 'teacher']
+const kinds: readonly SearchKind[] = ['school', 'course', 'teacher', 'resource']
 const icons: Record<SearchKind, Component> = {
   school: Building2,
   course: BookOpen,
   teacher: GraduationCap,
+  resource: FileText,
 }
 const { data: schools, error: schoolError, refetch } = useSchools()
 const q = computed(() => searchText(page.values.value.q))

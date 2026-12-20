@@ -2,7 +2,11 @@ import openapiTS, { astToString } from 'openapi-typescript'
 import ts from 'typescript'
 import { writeFileSync } from 'node:fs'
 
-const ast = await openapiTS(new URL('../bin/openapi.json', import.meta.url))
+const ast = await openapiTS(new URL('../bin/openapi.json', import.meta.url), {
+  transform(schema) {
+    if (schema.format === 'binary') return ts.factory.createTypeReferenceNode('Blob')
+  },
+})
 // Keep leaf parameter and response maps on one line without changing their types.
 function compact(node) {
   if (

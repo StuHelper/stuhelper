@@ -1,4 +1,4 @@
-package app
+package appcore
 
 import (
 	"bytes"
@@ -25,34 +25,34 @@ func ValidKey(k string) bool {
 
 // Run serializes duplicate keys and commits only successful responses with their effects.
 func Run[T any](ctx context.Context, p *pgxpool.Pool, scope, key string, request any, fn func(pgx.Tx) (T, error)) (T, error) {
-	return run(ctx, replayOptions{pool: p, scope: scope, key: key, request: request}, fn)
+	return RunAuthorized(ctx, ReplayOptions{Pool: p, Scope: scope, Key: key, Request: request}, fn)
 }
 
-type replayOptions struct {
-	pool       *pgxpool.Pool
-	scope, key string
-	request    any
-	authorize  func(pgx.Tx) error
+type ReplayOptions struct {
+	Pool       *pgxpool.Pool
+	Scope, Key string
+	Request    any
+	Authorize  func(pgx.Tx) error
 }
 
-func run[T any](ctx context.Context, opt replayOptions, fn func(pgx.Tx) (T, error)) (T, error) {
-	scope, key, request := opt.scope, opt.key, opt.request
+func RunAuthorized[T any](ctx context.Context, opt ReplayOptions, fn func(pgx.Tx) (T, error)) (T, error) {
+	scope, key, request := opt.Scope, opt.Key, opt.Request
 	var result T
 	if !ValidKey(key) || scope == "" {
-		return result, invalid()
+		return result, Invalid()
 	}
 	input, err := json.Marshal(request)
 	if err != nil {
 		return result, err
 	}
 	digest := sha256.Sum256(input)
-	err = pgx.BeginFunc(ctx, opt.pool, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, opt.Pool, func(tx pgx.Tx) error {
 		if _, e := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", scope+":"+key); e != nil {
 			return e
 		}
 		// Resource permissions must also be checked before returning a stored response.
-		if opt.authorize != nil {
-			if err := opt.authorize(tx); err != nil {
+		if opt.Authorize != nil {
+			if err := opt.Authorize(tx); err != nil {
 				return err
 			}
 		}
@@ -61,7 +61,7 @@ func run[T any](ctx context.Context, opt replayOptions, fn func(pgx.Tx) (T, erro
  WHERE scope=$1 AND idempotency_key=$2 AND expires_at>now()`, scope, key).Scan(&hash, &body)
 		if e == nil {
 			if !bytes.Equal(hash, digest[:]) {
-				return conflict()
+				return Conflict()
 			}
 			return json.Unmarshal(body, &result)
 		}

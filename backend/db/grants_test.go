@@ -15,6 +15,7 @@ import (
 func TestCatalog(t *testing.T) {
 	ctx := t.Context()
 	d := testpg.New(t)
+	t.Setenv("STUHELPER_STORAGE_ROOT", t.TempDir())
 	cfg := app.Config{DatabaseURL: d.Owner, RuntimeRole: d.Role, DevSeed: true, Origins: "http://localhost"}
 	if err := app.Migrate(ctx, cfg); err != nil {
 		t.Fatal(err)
@@ -52,7 +53,7 @@ func TestCatalog(t *testing.T) {
 	if err = runtime.QueryRow(ctx, "SELECT count(*)=1 FROM platform.audit_logs").Scan(&ok); err != nil || !ok {
 		t.Fatal(err)
 	}
-	for _, grant := range []string{"USAGE ON SCHEMA identity", "SELECT (username) ON identity.users"} {
+	for _, grant := range []string{"USAGE ON SCHEMA identity", "USAGE ON SCHEMA extensions", "EXECUTE ON FUNCTION extensions.similarity(text,text)", "SELECT (username) ON identity.users"} {
 		if _, err = owner.Exec(ctx, "GRANT "+grant+" TO PUBLIC"); err != nil {
 			t.Fatal(err)
 		}

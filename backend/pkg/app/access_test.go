@@ -27,7 +27,7 @@ func TestDelegation(t *testing.T) {
 	root, operator := client{t: t, api: api}, client{t: t, api: api}
 	super := root.login("admin")
 	user := operator.login("member")
-	permissions := api.permissions()
+	permissions := api.Permissions()
 	if !super.IsSuperAdmin || !slices.Equal(super.Permissions, permissions) || len(super.Grants) != len(permissions) {
 		t.Fatal(super)
 	}
@@ -48,7 +48,7 @@ func TestDelegation(t *testing.T) {
 	if refreshed := decode[[]sqlc.RolesRow](t, root.do("GET", "admin/roles", "", 200)); !slices.Equal(refreshed[0].Permissions, permissions) {
 		t.Fatal(refreshed)
 	}
-	// Deleting the last super_admin binding must fail with 409 conflict to prevent lockout.
+	// Deleting the last super_admin binding must fail with 409 Conflict to prevent lockout.
 	superBindings := decode[[]BindingView](t, root.do("GET", "admin/bindings", "", 200))
 	if len(superBindings) != 1 || superBindings[0].Username != "admin" || superBindings[0].RoleCode != "super_admin" || !superBindings[0].CanRevoke {
 		t.Fatal(superBindings)
@@ -199,7 +199,7 @@ func TestSchoolPolicies(t *testing.T) {
 	operator.school = ""
 	operator.do("GET", path+"?school=west", "", 403)
 	got := decode[[]Policy](t, operator.do("GET", path+"?school=east", "", 200))
-	want := []string{"reviews.default_moderation_mode", "reviews.edit_window_minutes", "reviews.min_reviews_for_rating"}
+	want := []string{"resources.allowed_file_groups", "resources.default_moderation_mode", "resources.max_file_size_mb", "resources.max_files_per_resource", "resources.upload_enabled", "reviews.default_moderation_mode", "reviews.edit_window_minutes", "reviews.min_reviews_for_rating"}
 	if len(got) != len(want) {
 		t.Fatal(got)
 	}

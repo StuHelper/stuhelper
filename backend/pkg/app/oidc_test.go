@@ -121,16 +121,16 @@ func TestOIDCConfig(t *testing.T) {
 	t.Setenv("STUHELPER_OIDC_REDIRECT_URL", redirectURL)
 	c := Env()
 	c.CursorKey = rand.Text() + rand.Text()
-	if err := c.validateOIDC(); err != nil || c.OIDCClientSecret != "test-only" || c.OIDCIssuer == "" {
+	if err := c.ValidateOIDC(); err != nil || c.OIDCClientSecret != "test-only" || c.OIDCIssuer == "" {
 		t.Fatal("OIDC configuration", err)
 	}
 	c.OIDCIssuer = "http://login.example.org"
-	if c.validateOIDC() == nil {
+	if c.ValidateOIDC() == nil {
 		t.Fatal("insecure issuer")
 	}
 	// Partial configuration (e.g. missing issuer typo) must fail validation instead of silently disabling OIDC.
 	partial := Config{OIDCClientID: "client", CursorKey: c.CursorKey}
-	if partial.validateOIDC() == nil {
+	if partial.ValidateOIDC() == nil {
 		t.Fatal("partial OIDC config silently passed")
 	}
 }

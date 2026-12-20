@@ -245,11 +245,11 @@ WITH hits AS (
       AND @department::text='' AND (@campus::text='' OR EXISTS (
           SELECT FROM core.campuses p WHERE p.school_id=s.id AND p.slug = @campus AND p.status='active'
       ))
-      AND core.search_tokens(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name]) @> core.search_tokens(@words::text[])
+      AND ((core.search_tokens(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name]) @> core.search_tokens(@words::text[])
       AND NOT EXISTS (
           SELECT FROM unnest(@words::text[]) AS term
           WHERE strpos(lower(array_to_string(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name], E'\n')), lower(term))=0
-      )
+      )) OR (length(@query::text)>=3 AND @query::text OPERATOR(extensions.<%) core.join_text(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name]) AND extensions.word_similarity(@query,core.join_text(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name]))>0.8))
     UNION ALL
     SELECT 'course'::text AS kind,s.slug AS school,c.id::text AS id,c.name,
            ''::text AS title,c.short_code AS short_code,c.course_code AS code,
@@ -265,11 +265,11 @@ WITH hits AS (
     WHERE @kind::text IN ('all','course') AND s.status='active' AND (@school::text='' OR s.slug = @school)
       AND c.status='active' AND (@campus='' OR (p.slug = @campus AND p.status='active'))
       AND (@department='' OR c.department_id=nullif(@department,'')::uuid)
-      AND core.search_tokens(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names) @> core.search_tokens(@words::text[])
+      AND ((core.search_tokens(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names) @> core.search_tokens(@words::text[])
       AND NOT EXISTS (
           SELECT FROM unnest(@words::text[]) AS term
           WHERE strpos(lower(array_to_string(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names, E'\n')), lower(term))=0
-      )
+      )) OR (length(@query::text)>=3 AND @query::text OPERATOR(extensions.<%) core.join_text(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names) AND extensions.word_similarity(@query,core.join_text(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names))>0.8))
     UNION ALL
     SELECT 'teacher'::text AS kind,s.slug AS school,t.id::text AS id,t.name,
            t.title AS title,t.short_code AS short_code,''::text AS code,
@@ -284,13 +284,37 @@ WITH hits AS (
     WHERE @kind::text IN ('all','teacher') AND s.status='active' AND (@school::text='' OR s.slug = @school)
       AND t.status='active' AND (@campus='' OR (p.slug = @campus AND p.status='active'))
       AND (@department='' OR t.department_id=nullif(@department,'')::uuid)
-      AND core.search_tokens(ARRAY[t.short_code,t.name,t.title] || t.aliases) @> core.search_tokens(@words::text[])
+      AND ((core.search_tokens(ARRAY[t.short_code,t.name,t.title] || t.aliases) @> core.search_tokens(@words::text[])
       AND NOT EXISTS (
           SELECT FROM unnest(@words::text[]) AS term
           WHERE strpos(lower(array_to_string(ARRAY[t.short_code,t.name,t.title] || t.aliases, E'\n')), lower(term))=0
-      )
+      )) OR (length(@query::text)>=3 AND @query::text OPERATOR(extensions.<%) core.join_text(ARRAY[t.short_code,t.name,t.title] || t.aliases) AND extensions.word_similarity(@query,core.join_text(ARRAY[t.short_code,t.name,t.title] || t.aliases))>0.8))
 )
 SELECT * FROM hits
-WHERE (relevance,name,id,kind) > (@last_rank::int,@last_label::text,@last_id::text,@last_kind::text)
-ORDER BY relevance,name,id,kind
+WHERE (relevance,name COLLATE "C",id,kind) > (@last_rank::int,@last_label::text,@last_id::text,@last_kind::text)
+ORDER BY relevance,name COLLATE "C",id,kind
 LIMIT @page_size;
+
+-- name: SearchResources :many
+WITH hits AS (
+ SELECT 'resource'::text AS kind,s.slug AS school,r.id::text AS id,r.title AS name,
+ c.name AS title,r.short_code,c.course_code AS code,NULL::numeric AS credits,
+ coalesce(d.name,'')::text AS department,r.category_id::text AS category_id,coalesce(k.names->>'zh-CN','')::text AS category,
+ CASE WHEN lower(@query::text) IN (lower(r.title),r.short_code) THEN 0
+ WHEN starts_with(lower(r.title),lower(@query)) OR starts_with(r.short_code,@query) THEN 1
+ WHEN strpos(lower(r.title),lower(@query))>0 THEN 2
+ ELSE 2000-least(1000,(1000*ts_rank_cd(r.search_tsv,plainto_tsquery('simple',@query)))::int)
+ - (500*extensions.word_similarity(@query,core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags)))::int END::int AS relevance
+ FROM core.resources r JOIN core.schools s ON s.id=r.school_id JOIN core.courses c ON c.id=r.course_id
+ JOIN core.resource_categories k ON k.id=r.category_id
+ LEFT JOIN core.departments d ON d.id=c.department_id LEFT JOIN core.campuses p ON p.id=r.campus_id
+ WHERE @kind::text IN ('all','resource') AND r.state='published' AND s.status='active' AND c.status='active'
+ AND (@school::text='' OR s.slug = @school) AND (@campus::text='' OR (p.slug = @campus AND p.status='active'))
+ AND (@department::text='' OR c.department_id=nullif(@department,'')::uuid)
+ AND ((core.search_tokens(ARRAY[r.short_code,r.title,r.description] || r.tags) @> core.search_tokens(@words::text[])
+ AND NOT EXISTS (SELECT FROM unnest(@words::text[]) AS term WHERE strpos(lower(core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags)),lower(term))=0))
+ OR (length(@query)>=3 AND extensions.word_similarity(@query,core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags))>=0.45)
+ OR r.search_tsv @@ plainto_tsquery('simple',@query))
+)
+SELECT * FROM hits WHERE (relevance,name COLLATE "C",id,kind) > (@last_rank::int,@last_label::text,@last_id::text,@last_kind::text)
+ORDER BY relevance,name COLLATE "C",id,kind LIMIT @page_size;

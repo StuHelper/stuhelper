@@ -714,7 +714,7 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
   await login(page, 'admin')
   const nav = page.getByRole('navigation')
   const tabs = page.getByTestId('tabs')
-  await expect(nav.getByRole('link')).toHaveCount(8)
+  await expect(nav.getByRole('link')).toHaveCount(12)
   await expect(nav.getByRole('link', { name: 'Moderation queue' })).toHaveAttribute(
     'href',
     '/moderation/queue',
@@ -723,7 +723,7 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
     'href',
     '/moderation/content',
   )
-  await expect(page.locator('.policy-card')).toHaveCount(7)
+  await expect(page.locator('.policy-card')).toHaveCount(12)
   await expect(page.locator('.ant-layout-sider')).toHaveCSS('width', '240px')
   await expect(page.locator('.ant-layout-header')).toHaveCSS('height', '56px')
   await expect(page.locator('.ant-layout-header')).toHaveCSS('backdrop-filter', 'blur(12px)')
@@ -782,7 +782,7 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
   await switchSchool(page, 'east')
   await page.keyboard.press('Control+k')
   const palette = page.getByTestId('command-palette-modal')
-  await expect(palette.getByRole('option')).toHaveCount(8)
+  await expect(palette.getByRole('option')).toHaveCount(12)
   await expect(palette.getByRole('option').filter({ hasText: '/moderation/queue' })).toHaveCount(1)
   await expect(palette.getByRole('option').filter({ hasText: '/moderation/content' })).toHaveCount(
     1,
@@ -1049,7 +1049,7 @@ test('Admin • offline sign-out clears the workspace and supports retry', async
   await page.goto(admin)
   await adminLanguage(page, 'en-US')
   await login(page, 'admin')
-  await expect(page.locator('.policy-card')).toHaveCount(7)
+  await expect(page.locator('.policy-card')).toHaveCount(12)
   await page.getByTestId('account').click()
   try {
     await page.context().setOffline(true)
@@ -1160,10 +1160,11 @@ test('Web • campus, directories, detail, search, private cache and Arabic RTL'
   }
   await expect(page.locator('.facts-card')).toContainText('MATH101')
   await expect(page.locator('.facts-card')).toContainText('必修')
+  await expect(page.locator('a[href^="/resources?"][href*="course_id="]')).toBeVisible()
   await expect(page.locator('.subject-layout [role=tab]')).toHaveCount(2)
   await page.getByRole('tab', { name: '任课教师' }).click()
   await expect(
-    page.locator('a[href^="/compare"], a[href^="/resources"], a[href^="/me/favorites"]'),
+    page.locator('a[href^="/compare"], a[href^="/me/favorites"]'),
   ).toHaveCount(0)
   await page.locator('.related a').filter({ hasText: '张示例' }).click()
   await expect(page).toHaveURL(/\/teachers\/\d{10}$/)
@@ -1980,5 +1981,133 @@ test('Moderation • cross-app queue, shortcuts, batch, history, audited reveal 
     expect(errors).toEqual([])
   } finally {
     await Promise.all([student.close(), operator.close(), reader.close()])
+  }
+})
+
+test('M3a • resource taxonomy, uploads, queue, previews, search, ZIP, RTL and revocation', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(75000)
+  const member = await browser.newPage()
+  const reader = await browser.newPage()
+  const title = 'Calculus workbook'
+  const errors = []
+  for (const tab of [page, member, reader]) {
+    tab.setDefaultTimeout(9000)
+    tab.on('pageerror', (e) => errors.push(e.message))
+    tab.on('response', (r) => {
+      if (r.status() >= 500) errors.push(r.url())
+    })
+  }
+  try {
+    await page.goto(admin + '/resources/categories?school=east')
+    await login(page, 'admin')
+    await field(page, 'slug').fill('workbook')
+    await field(page, 'zh-CN').fill('讲义')
+    const category = response(page, 'POST', 'admin/schools/east/resource-categories')
+    await page.locator('main form button[type=submit]').click()
+    expect((await category).status()).toBe(200)
+    await page.goto(admin + '/resources/directories?school=east')
+    await page.locator('main form .ant-select-selector').first().click()
+    await page
+      .locator('.ant-select-item-option-content')
+      .filter({ hasText: '高等数学' })
+      .first()
+      .click()
+    await field(page, 'zh-CN').fill('期末复习')
+    const directory = response(page, 'POST', 'admin/schools/east/resource-directories')
+    await page.locator('main form button[type=submit]').click()
+    expect((await directory).status()).toBe(200)
+    await member.goto(web + '/courses')
+    await login(member, 'member')
+    await acceptTermsIfRequired(member)
+    await member.goto(web + '/resources/new?school=east')
+    await field(member, 'resource-title').fill(title)
+    await field(member, 'resource-course').selectOption({ label: '高等数学' })
+    await field(member, 'resource-category').selectOption({ label: '讲义' })
+    await field(member, 'resource-directory').selectOption({ label: '期末复习' })
+    await button(member, '下一页').click()
+    const text = 'Fundamental theorem of calculus'
+    const pdf = await reader.pdf()
+    await member.locator('input[type=file]').setInputFiles([
+      { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from(text) },
+      { name: 'notes.pdf', mimeType: 'application/pdf', buffer: pdf },
+    ])
+    await expect(member.locator('.file')).toHaveCount(2)
+    const created = response(member, 'POST', 'schools/east/resources')
+    await button(member, '提交').click()
+    const resource = await (await created).json()
+    await expect(member).toHaveURL(web + '/me/resources')
+    await expect(member.locator('article').filter({ hasText: title })).toContainText('待审核')
+    async function task(name) {
+      await page.goto(admin + '/moderation/queue?school=east&module=resources')
+      const row = page.locator('tr[data-row-key]').filter({ hasText: name }).first()
+      await row.getByRole('button').last().click()
+      const detail = page.getByTestId('moderation-split-detail')
+      await expect(detail).toContainText(title)
+      return detail
+    }
+    const panel = await task('新资料')
+    const preview = await panel.getByRole('link', { name: 'notes.txt' }).getAttribute('href')
+    const approvedPreview = await page.request.get(admin + preview)
+    expect(await approvedPreview.text()).toBe(text)
+    expect(approvedPreview.headers()['content-security-policy']).toContain('sandbox')
+    await panel.locator('h3').first().click()
+    const approved = page.waitForResponse(
+      (r) => r.url().endsWith('/decisions') && r.request().method() === 'POST',
+    )
+    await page.keyboard.press('a')
+    expect((await approved).status()).toBe(200)
+    await reader.goto(web + '/courses')
+    await login(reader, 'admin')
+    await acceptTermsIfRequired(reader)
+    await reader.goto(web + '/search?q=calclus&kind=resource')
+    await reader.getByText(title, { exact: true }).first().click()
+    await expect(reader.locator('pre')).toContainText(text)
+    const download = await reader.locator('.resources a[download]').getAttribute('href')
+    const part = await reader.request.get(web + download, { headers: { Range: 'bytes=1-4' } })
+    expect(part.status()).toBe(206)
+    expect(await part.text()).toBe(text.slice(1, 5))
+    await button(reader, 'notes.pdf').click()
+    await expect(reader.locator('.resources canvas')).toBeVisible()
+    await reader.goto(web + '/resources?school=east')
+    const card = reader.locator('article').filter({ hasText: title })
+    await card.getByRole('checkbox').first().check()
+    await card.getByRole('checkbox').last().check()
+    const archive = reader.waitForEvent('download')
+    await reader.getByRole('button', { name: /打包下载/ }).click()
+    const zip = await archive
+    expect(await zip.failure()).toBeNull()
+    expect(zip.suggestedFilename()).toMatch(/\.zip$/)
+    await reader.setViewportSize({ width: 375, height: 812 })
+    await changeLanguage(reader, 'ar-EG')
+    await expect(reader.locator('html')).toHaveAttribute('dir', 'rtl')
+    await noOverflow(reader)
+    await card.getByText(title).click()
+    await expect(reader.locator('pre')).toContainText(text)
+    await noOverflow(reader)
+    await changeLanguage(reader, 'zh-CN')
+    await button(reader, '举报').click()
+    await reader.locator('dialog textarea').fill('M3a test')
+    const reported = response(reader, 'POST', 'resources/' + resource.id + '/requests')
+    await button(reader.locator('dialog'), '提交').click()
+    expect((await reported).status()).toBe(200)
+    const report = await task('资料举报')
+    await report.locator('h3').first().click()
+    await page.keyboard.press('h')
+    const hidden = page.waitForResponse(
+      (r) => r.url().endsWith('/decisions') && r.request().method() === 'POST',
+    )
+    await button(report, '保存处理决定').click()
+    expect((await hidden).status()).toBe(200)
+    expect((await reader.request.get(web + download)).status()).toBe(404)
+    expect((await reader.request.get(zip.url())).status()).toBe(404)
+    await reader.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await expect(reader.locator('.resources [role=alert]')).toBeVisible()
+    await expect(reader.locator('.preview')).toHaveCount(0)
+    expect(errors).toEqual([])
+  } finally {
+    await Promise.all([member.close(), reader.close()])
   }
 })

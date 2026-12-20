@@ -1,4 +1,4 @@
-package app
+package appcore
 
 import (
 	"errors"
@@ -12,7 +12,7 @@ import (
 )
 
 func RegisteredErrorCodes() []string {
-	return []string{"unauthorized", "forbidden", "not_found", "consent_required", "csrf", "invalid", "conflict", "internal", "guard_challenge", "rate_limited"}
+	return []string{"unauthorized", "forbidden", "not_found", "consent_required", "csrf", "invalid", "conflict", "internal", "guard_challenge", "rate_limited", "payload_too_large", "unsupported_media_type", "range_not_satisfiable"}
 }
 
 type Problem struct {
@@ -35,13 +35,13 @@ func NewError(status int, code, detail string) *Problem {
 		panic("unregistered error code: " + code)
 	}
 	if status >= 500 {
-		return serverError(status, "handler", nil)
+		return ServerError(status, "handler", nil)
 	}
 	return &Problem{Type: "urn:stuhelper:error:" + code, Title: http.StatusText(status), Status: status, Code: code, Detail: detail}
 }
 
 // Keep input values, SQL, connection strings and credentials out of logs.
-func serverError(status int, operation string, cause error) *Problem {
+func ServerError(status int, operation string, cause error) *Problem {
 	var state string
 	var pg *pgconn.PgError
 	if errors.As(cause, &pg) {
@@ -52,9 +52,9 @@ func serverError(status int, operation string, cause error) *Problem {
 	return &Problem{Type: "urn:stuhelper:error:internal", Title: title, Detail: title, Status: status, Code: "internal"}
 }
 
-func invalid() *Problem { return NewError(422, "invalid", "Invalid input") }
+func Invalid() *Problem { return NewError(422, "invalid", "Invalid input") }
 
-func conflict() *Problem { return NewError(409, "conflict", "Revision or request mismatch") }
+func Conflict() *Problem { return NewError(409, "conflict", "Revision or request mismatch") }
 
 func canceled() *Problem {
 	return &Problem{Type: "urn:stuhelper:error:internal", Title: "Client Closed Request", Status: 499, Code: "internal", Detail: "Request canceled"}
@@ -71,13 +71,19 @@ func init() {
 			if len(causes) > 0 {
 				err = causes[0]
 			}
-			return serverError(status, "huma", err)
+			return ServerError(status, "huma", err)
 		case status == 401:
 			code = "unauthorized"
 		case status == 403:
 			code = "forbidden"
 		case status == 404:
 			code = "not_found"
+		case status == 413:
+			code = "payload_too_large"
+		case status == 415:
+			code = "unsupported_media_type"
+		case status == 416:
+			code = "range_not_satisfiable"
 		case status == 409:
 			code = "conflict"
 		}

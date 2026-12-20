@@ -35,11 +35,14 @@ type Task struct {
 }
 
 type Preview struct {
-	Title        string `json:"title"`
-	Body         string `json:"body"`
-	State        string `json:"state"`
-	ShortCode    string `json:"short_code"`
-	ProposedBody string `json:"proposed_body,omitempty"`
+	OriginalBody string       `json:"original_body,omitempty"`
+	Fields       []Field      `json:"fields,omitempty"`
+	Attachments  []Attachment `json:"attachments,omitempty"`
+	Title        string       `json:"title"`
+	Body         string       `json:"body"`
+	State        string       `json:"state"`
+	ShortCode    string       `json:"short_code"`
+	ProposedBody string       `json:"proposed_body,omitempty"`
 }
 
 type Decision struct {
@@ -93,4 +96,25 @@ func Complete(ctx context.Context, tx pgx.Tx, t Task, d Decision, actor string) 
 		return ErrConflict
 	}
 	return err
+}
+
+type KindSpec struct {
+	Kind         string   `json:"kind"`
+	Module       string   `json:"module"`
+	Actions      []string `json:"actions" nullable:"false"`
+	BatchActions []string `json:"batch_actions" nullable:"false"`
+	QuickApprove string   `json:"quick_approve"`
+	QuickReject  string   `json:"quick_reject"`
+	QuickHide    string   `json:"quick_hide"`
+	ProposalMode string   `json:"proposal_mode" enum:"none,append,replace"`
+}
+type Field struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+type Attachment struct {
+	Filename string `json:"filename"`
+	MIME     string `json:"mime_type"`
+	Size     int64  `json:"size_bytes"`
+	URL      string `json:"preview_url,omitempty"`
 }

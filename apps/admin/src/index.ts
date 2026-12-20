@@ -10,6 +10,46 @@ export function createAdminApp(options: AppOptions = {}) {
     App,
     [
       {
+        path: '/resources',
+        component: () => import('./features/resources/Manage.vue'),
+        meta: {
+          title: 'resources.title',
+          permission: 'resources.moderate',
+          menu: true,
+          capability: 'resources',
+        },
+      },
+      {
+        path: '/resources/categories',
+        component: () => import('./features/resources/Taxonomy.vue'),
+        meta: {
+          title: 'resources.categories',
+          permission: 'resources.manage',
+          menu: true,
+          capability: 'resources',
+        },
+      },
+      {
+        path: '/resources/directories',
+        component: () => import('./features/resources/Taxonomy.vue'),
+        meta: {
+          title: 'resources.directories',
+          permission: 'resources.manage',
+          menu: true,
+          capability: 'resources',
+        },
+      },
+      {
+        path: '/storage',
+        component: () => import('./features/resources/Storage.vue'),
+        meta: {
+          title: 'resources.storage',
+          permission: 'storage.read',
+          menu: true,
+          capability: 'storage',
+        },
+      },
+      {
         path: '/',
         component: () => import('./features/policies/PolicyCenterView.vue'),
         meta: {

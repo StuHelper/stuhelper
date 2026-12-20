@@ -1,4 +1,4 @@
-package app
+package appcore
 
 import (
 	"context"
@@ -97,10 +97,10 @@ func (s *Store) Snapshot(ctx context.Context, school string, specs ...Definition
 	if len(specs) == 0 {
 		specs = s.registry.all()
 	}
-	return resolvePolicies(rows, school, specs)
+	return ResolvePolicies(rows, school, specs)
 }
 
-func resolvePolicies(rows []sqlc.SettingsRow, school string, specs []Definition) ([]Policy, error) {
+func ResolvePolicies(rows []sqlc.SettingsRow, school string, specs []Definition) ([]Policy, error) {
 	var err error
 	out := make([]Policy, 0, len(specs))
 	for _, spec := range specs {
@@ -111,7 +111,7 @@ func resolvePolicies(rows []sqlc.SettingsRow, school string, specs []Definition)
 				continue
 			}
 			if p.Effective, err = spec.decode(row.Value); err != nil {
-				return nil, errors.New("invalid persisted policy: " + d.Key)
+				return nil, errors.New("Invalid persisted policy: " + d.Key)
 			}
 			if row.ScopeSchool == school || !d.School {
 				p.Configured = p.Effective
@@ -148,7 +148,7 @@ func (s *Store) Update(ctx context.Context, opts UpdateOptions) (Revision, error
 	b, err := json.Marshal(in.Value)
 	in.Reason = strings.TrimSpace(in.Reason)
 	if err != nil || def == nil || (!def.Describe().School && in.School != "") || in.Expected < 0 || (opts.RequireReason && in.Reason == "") {
-		return Revision{}, invalid()
+		return Revision{}, Invalid()
 	}
 	if _, err = def.decode(b); err != nil {
 		return Revision{}, err
@@ -161,7 +161,7 @@ func (s *Store) Update(ctx context.Context, opts UpdateOptions) (Revision, error
 			return Revision{}, e
 		}
 		if rev != in.Expected {
-			return Revision{}, conflict()
+			return Revision{}, Conflict()
 		}
 		tag, e := tx.Exec(ctx, `INSERT INTO platform.policies(scope_school,key,value,revision,updated_by)
  VALUES($1,$2,$3,1,$4) ON CONFLICT(scope_school,key) DO UPDATE
@@ -171,20 +171,20 @@ func (s *Store) Update(ctx context.Context, opts UpdateOptions) (Revision, error
 			return Revision{}, e
 		}
 		if tag.RowsAffected() != 1 {
-			return Revision{}, conflict()
+			return Revision{}, Conflict()
 		}
 		target := opts.Key
 		if in.School != "" {
 			target = in.School + ":" + opts.Key
 		}
-		e = insertAudit(ctx, tx, opts.Actor, auditEvent{
-			action: "policy.update",
-			kind:   "policy",
-			target: target,
-			before: before,
-			after:  b,
-			reason: in.Reason,
-			scope:  schoolScope(in.School),
+		e = InsertAudit(ctx, tx, opts.Actor, AuditEvent{
+			Action: "policy.update",
+			Kind:   "policy",
+			Target: target,
+			Before: before,
+			After:  b,
+			Reason: in.Reason,
+			Scope:  SchoolScope(in.School),
 		})
 		if e != nil {
 			return Revision{}, e

@@ -17,6 +17,7 @@ export function searchText(text: string) {
 
 export function targetRoute(hit: SearchItem) {
   if (hit.kind === 'school') return withFilters('/courses', { school: hit.school })
+  if (hit.kind === 'resource') return '/resources/' + hit.short_code
   return subjectPath(hit.kind, hit.short_code!)
 }
 

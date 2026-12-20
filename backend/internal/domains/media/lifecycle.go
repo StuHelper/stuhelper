@@ -1,0 +1,175 @@
+package media
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/StuHelper/stuhelper/backend/internal/domains/storage"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
+)
+
+func (e *Extension) complete(ctx context.Context, p *pgxpool.Pool, u *Upload, f *os.File, uid, purpose string) error {
+	// A crashed uploader must not keep a subsequent request open until hourly recovery.
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
+	defer cancel()
+	driver := e.Storage.Kind()
+	var owned string
+	for {
+		var id, key string
+		err := pgx.BeginFunc(ctx, p, func(tx pgx.Tx) error {
+			var state string
+			err := tx.QueryRow(ctx, `SELECT id::text,state FROM core.media_blobs WHERE storage_driver=$1 AND sha256=$2 AND state IN ('ready','uploading') FOR UPDATE`, driver, u.SHA).Scan(&id, &state)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return tx.QueryRow(ctx, `WITH b AS (SELECT uuidv7() AS id) INSERT INTO core.media_blobs(id,storage_driver,object_key,sha256,size_bytes,mime_type,state)
+ SELECT id,$1,'blobs/'||left($2,2)||'/'||id::text,$2,$3,$4,'uploading' FROM b ON CONFLICT DO NOTHING RETURNING id::text,object_key`, driver, u.SHA, u.Size, u.MIME).Scan(&id, &key)
+			}
+			if err != nil {
+				return err
+			}
+			if state == "uploading" && owned != id {
+				return nil
+			}
+			if err = attach(ctx, tx, u, uid, purpose, id); err != nil {
+				return err
+			}
+			return tx.QueryRow(ctx, `UPDATE core.media_uploads SET state='ready',uploaded_bytes=declared_size,expected_sha256=$2,detected_mime=$3,blob_id=$4,asset_id=$5,updated_at=now() WHERE id=$1 AND state='completing' RETURNING id::text`, u.ID, u.SHA, u.MIME, id, u.Asset).Scan(&u.ID)
+		})
+		if errors.Is(err, pgx.ErrNoRows) && key == "" && id == "" {
+			continue
+		}
+		if err != nil || u.State == "ready" {
+			return err
+		}
+		if key != "" {
+			owned = id
+			if err = e.Storage.Put(ctx, key, f); err != nil {
+				cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				defer cancel()
+				_, _ = p.Exec(cleanup, "UPDATE core.media_blobs SET state='deleting',updated_at=now()-interval '11 minutes' WHERE id=$1 AND state='uploading'", id)
+				return err
+			}
+		} else {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+	}
+}
+func (e *Extension) clean(ctx context.Context, p *pgxpool.Pool, key string) error {
+	if err := os.Remove(filepath.Join(e.Storage.Staging(), key)); err == nil || errors.Is(err, os.ErrNotExist) {
+		_, err = p.Exec(ctx, "UPDATE core.media_uploads SET cleaned=true WHERE staging_key=$1 AND state IN ('aborted','expired','ready')", key)
+		return err
+	} else {
+		return err
+	}
+}
+func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error {
+	if _, err := tx.Exec(ctx, "UPDATE core.media_uploads SET state='aborted',updated_at=now() WHERE owner_id=$1 AND state IN ('open','completing')", uid); err != nil {
+		return err
+	}
+	return Release(ctx, tx, uid, "")
+}
+
+// The hourly expiry job also picks up aborted uploads if the process stops after commit.
+func (e *Extension) AfterClosure(ctx context.Context, p *pgxpool.Pool, uid string) error {
+	rows, err := p.Query(ctx, "SELECT staging_key FROM core.media_uploads WHERE owner_id=$1 AND state='aborted' AND NOT cleaned", uid)
+	if err != nil {
+		return err
+	}
+	keys, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, k := range keys {
+		if err = e.clean(ctx, p, k); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+func Release(ctx context.Context, tx pgx.Tx, uid, target string) error {
+	_, err := tx.Exec(ctx, `WITH released AS (UPDATE core.media_assets a SET state='deleted',updated_at=now()
+ WHERE a.owner_id=$1 AND ((a.state='staging' AND $2='') OR (a.state='active' AND a.module='resources' AND a.target_id=nullif($2,'')::uuid))
+ AND NOT EXISTS (SELECT FROM core.resource_files f WHERE f.media_asset_id=a.id)
+ RETURNING blob_id), counts AS (SELECT blob_id,count(*) n FROM released GROUP BY blob_id)
+ UPDATE core.media_blobs b SET ref_count=ref_count-counts.n,updated_at=now() FROM counts WHERE b.id=counts.blob_id`, uid, target)
+	return err
+}
+
+type expire struct{}
+
+func (expire) Kind() string { return "expire_media_uploads" }
+
+type gc struct{}
+
+func (gc) Kind() string { return "gc_orphan_media_blobs" }
+
+type worker[T river.JobArgs] struct {
+	river.WorkerDefaults[T]
+	run func(context.Context) error
+}
+
+func (w *worker[T]) Work(ctx context.Context, _ *river.Job[T]) error { return w.run(ctx) }
+func (e *Extension) RegisterWorkers(w *river.Workers, p *pgxpool.Pool) error {
+	river.AddWorker(w, &worker[expire]{run: func(ctx context.Context) error { return e.expire(ctx, p) }})
+	river.AddWorker(w, &worker[gc]{run: func(ctx context.Context) error { return e.gc(ctx, p) }})
+	return nil
+}
+func (*Extension) PeriodicJobs() ([]*river.PeriodicJob, map[string]river.QueueConfig) {
+	var jobs []*river.PeriodicJob
+	for _, args := range []river.JobArgs{expire{}, gc{}} {
+		jobs = append(jobs, river.NewPeriodicJob(river.PeriodicInterval(time.Hour), func() (river.JobArgs, *river.InsertOpts) { return args, &river.InsertOpts{Queue: "media"} }, nil))
+	}
+	return jobs, map[string]river.QueueConfig{"media": {MaxWorkers: 2}}
+}
+func (e *Extension) expire(ctx context.Context, p *pgxpool.Pool) error {
+	for {
+		rows, err := p.Query(ctx, `WITH candidates AS (SELECT id FROM core.media_uploads WHERE NOT cleaned AND
+ (state IN ('expired','aborted','ready') OR (state='open' AND expires_at<=now()) OR (state='completing' AND updated_at<now()-interval '2 hours')) LIMIT 200 FOR UPDATE SKIP LOCKED)
+ UPDATE core.media_uploads SET state=CASE WHEN state IN ('open','completing') THEN 'expired' ELSE state END,updated_at=now() WHERE id IN (SELECT id FROM candidates) RETURNING staging_key`)
+		if err != nil {
+			return err
+		}
+		keys, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+		for _, key := range keys {
+			if err = e.clean(ctx, p, key); err != nil {
+				return err
+			}
+		}
+		if len(keys) < 200 {
+			return nil
+		}
+	}
+}
+func (e *Extension) gc(ctx context.Context, p *pgxpool.Pool) error {
+	for {
+		var id, key string
+		// One autocommitted claim per object. Scan releases the connection before remote I/O.
+		err := p.QueryRow(ctx, `UPDATE core.media_blobs SET state='deleting',updated_at=now() WHERE id=(
+ SELECT b.id FROM core.media_blobs b WHERE b.storage_driver=$1 AND b.ref_count=0 AND
+ (b.state='ready' OR (b.state='deleting' AND b.updated_at<now()-interval '10 minutes') OR (b.state='uploading' AND b.updated_at<now()-interval '2 hours'))
+ AND NOT EXISTS (SELECT FROM core.media_assets a WHERE a.blob_id=b.id AND a.state<>'deleted') LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id::text,object_key`, e.Storage.Kind()).Scan(&id, &key)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err = e.Storage.Delete(ctx, key); err != nil && !errors.Is(err, storage.ErrNotFound) {
+			return err
+		}
+		if _, err = p.Exec(ctx, "UPDATE core.media_blobs SET state='deleted',updated_at=now() WHERE id=$1 AND state='deleting'", id); err != nil {
+			return err
+		}
+	}
+}

@@ -158,10 +158,10 @@ func TestReviewDraftsAndTerms(t *testing.T) {
 	if !c.Eligible || len(c.Teachers) != 1 || len(c.Terms) != 2 || len(c.DraftIDs) != 1 || c.DraftIDs[0] != d.ID {
 		t.Fatal(c)
 	}
-	f.exec("REVOKE DELETE ON core.review_drafts FROM " + m.api.cfg.RuntimeRole)
+	f.exec("REVOKE DELETE ON core.review_drafts FROM " + m.api.Config().RuntimeRole)
 	m.do("POST", path+"/publish", `{"expected_revision":2}`, 500)
 	f.count(0, "SELECT count(*) FROM core.reviews")
-	f.exec("GRANT DELETE ON core.review_drafts TO " + m.api.cfg.RuntimeRole)
+	f.exec("GRANT DELETE ON core.review_drafts TO " + m.api.Config().RuntimeRole)
 	if drafts := decode[[]reviews.ReviewDraft](t, m.do("GET", draftList, "", 200)); len(drafts) != 1 || drafts[0].Revision != 2 {
 		t.Fatal(drafts)
 	}
@@ -248,7 +248,7 @@ func TestReviewCodeAndTicketSavepoints(t *testing.T) {
 	f := reviewClients(t)
 	f.policy(modePolicy, `"pending"`, 0)
 	// The moderation insert is part of creating content, even if an INSERT grant is lost.
-	role := f.member.api.cfg.RuntimeRole
+	role := f.member.api.Config().RuntimeRole
 	f.exec("REVOKE INSERT ON platform.moderation_tasks FROM " + role)
 	f.member.do("POST", reviewList, f.body(), 500)
 	f.count(0, "SELECT count(*) FROM core.reviews")
@@ -376,11 +376,11 @@ func TestReviewInputAndDecisionReceipt(t *testing.T) {
 	f.member.do("PATCH", "reviews/"+reply.ShortCode, `{"title":"not allowed","expected_revision":1}`, 422)
 	f.member.do("PATCH", path, fmt.Sprintf(`{"disclosures":[%q],"expected_revision":1}`, strings.Repeat("x", 81)), 422)
 	f.member.do("GET", reviewList+"/summaries?target_kind=course&ids="+strings.ReplaceAll(r.ID, "-", ""), "", 422)
-	a := decode[decisionReceipt](t, f.root.do("POST", reviewAdmin+r.ID+"/moderate", `{"action":"hide","expected_revision":1}`, 200))
+	a := decode[DecisionReceipt](t, f.root.do("POST", reviewAdmin+r.ID+"/moderate", `{"action":"hide","expected_revision":1}`, 200))
 	if a.TargetID != r.ID || a.TargetRevision != 2 || a.TargetState != "hidden" {
 		t.Fatal(a)
 	}
-	b := decode[decisionReceipt](t, f.root.do("POST", reviewAdmin+r.ID+"/moderate", fmt.Sprintf(`{"action":"restore","expected_revision":%d}`, a.TargetRevision), 200))
+	b := decode[DecisionReceipt](t, f.root.do("POST", reviewAdmin+r.ID+"/moderate", fmt.Sprintf(`{"action":"restore","expected_revision":%d}`, a.TargetRevision), 200))
 	if b.TargetRevision != 3 || b.TargetState != "published" {
 		t.Fatal(b)
 	}

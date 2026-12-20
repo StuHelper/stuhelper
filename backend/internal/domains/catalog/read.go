@@ -134,7 +134,7 @@ func (r Reader) Teachers(ctx context.Context, f Filter, pos Position) (TeachersP
 	return page, &Position{Metric: metric(f.Sort, last.ReviewCount, result.Scores[last.ID]), ID: last.ID, Label: last.Name, Updated: last.UpdatedAt}, nil
 }
 
-func (r Reader) Search(ctx context.Context, f Filter, pos Position) (SearchPage, *Position, error) {
+func (r Reader) Search(ctx context.Context, f Filter, pos Position, search func(context.Context, *sqlc.Queries, sqlc.SearchCatalogParams) ([]sqlc.SearchCatalogRow, error)) (SearchPage, *Position, error) {
 	page := SearchPage{Items: []SearchHit{}}
 	words := strings.Fields(f.Query)
 	if len(words) == 0 {
@@ -152,7 +152,7 @@ func (r Reader) Search(ctx context.Context, f Filter, pos Position) (SearchPage,
 	if pos.ID == "" {
 		pos.Rank = -1
 	}
-	hits, err := r.Q.SearchCatalog(ctx, sqlc.SearchCatalogParams{
+	hits, err := search(ctx, r.Q, sqlc.SearchCatalogParams{
 		School: f.School, Campus: f.Campus, Department: f.Department, Kind: f.Kind, IncludeSchools: f.IncludeSchools, Query: strings.Join(words, " "),
 		Words: words, PageSize: f.Limit + 1, LastRank: pos.Rank, LastLabel: pos.Label, LastID: pos.ID, LastKind: pos.Kind,
 	})

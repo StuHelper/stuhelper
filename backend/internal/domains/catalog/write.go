@@ -20,6 +20,7 @@ var (
 // Lock the school first so link replacements, redirects and reference checks
 // for one school see a stable graph, even for overlapping merges.
 type Writer struct {
+	move           MoveHook
 	minimumReviews int64
 	tx             pgx.Tx
 	q              *sqlc.Queries
@@ -28,7 +29,9 @@ type Writer struct {
 	campuses       map[string]string
 }
 
+type MoveHook func(context.Context, pgx.Tx, sqlc.MoveReviewTargetsParams) error
 type Options struct {
+	Move           MoveHook
 	MinimumReviews int64
 	School         string
 	Exclusive      bool
@@ -36,7 +39,7 @@ type Options struct {
 }
 
 func NewWriter(ctx context.Context, tx pgx.Tx, opt Options) (*Writer, error) {
-	w := &Writer{minimumReviews: opt.MinimumReviews, tx: tx, q: sqlc.New(tx), allows: opt.Allows, campuses: make(map[string]string)}
+	w := &Writer{move: opt.Move, minimumReviews: opt.MinimumReviews, tx: tx, q: sqlc.New(tx), allows: opt.Allows, campuses: make(map[string]string)}
 	if opt.School != "" {
 		lock := w.q.LockSchoolShare
 		if opt.Exclusive {

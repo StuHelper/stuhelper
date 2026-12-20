@@ -31,6 +31,14 @@ func main() {
 }
 
 func run() error {
+	root, err := os.MkdirTemp("", "stuhelper-e2e-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(root) }()
+	if err = os.Setenv("STUHELPER_STORAGE_ROOT", root); err != nil {
+		return err
+	}
 	ctx := context.Background()
 	d, stop, err := testpg.Start(ctx)
 	if err != nil {

@@ -14,6 +14,7 @@ import './styles/browse.css'
 const directory = () => import('./features/academic/DirectoryView.vue')
 const subject = () => import('./features/academic/SubjectView.vue')
 const personal = {
+  '/me/resources': () => import('./features/resources/Mine.vue'),
   '/me/reviews': () => import('./features/academic/MyReviewsView.vue'),
   '/me/votes': () => import('./features/search/MyVotesView.vue'),
   '/me': () => import('./features/account/OverviewView.vue'),
@@ -102,6 +103,43 @@ export function createWebApp(options: AppOptions = {}) {
           kind: 'teacher',
           member: true,
           capability: 'catalog',
+        },
+      },
+      {
+        path: '/resources',
+        component: () => import('./features/resources/Browse.vue'),
+        meta: {
+          title: 'resources.title',
+          section: 'courses',
+          menu: true,
+          member: true,
+          capability: 'resources',
+          icon: BookOpen,
+        },
+      },
+      {
+        path: '/resources/new',
+        component: () => import('./features/resources/Editor.vue'),
+        meta: { title: 'resources.new', section: 'courses', member: true, capability: 'resources' },
+      },
+      {
+        path: '/resources/:code/edit',
+        component: () => import('./features/resources/Editor.vue'),
+        meta: {
+          title: 'resources.edit',
+          section: 'courses',
+          member: true,
+          capability: 'resources',
+        },
+      },
+      {
+        path: '/resources/:code',
+        component: () => import('./features/resources/Detail.vue'),
+        meta: {
+          title: 'resources.title',
+          section: 'courses',
+          member: true,
+          capability: 'resources',
         },
       },
       {

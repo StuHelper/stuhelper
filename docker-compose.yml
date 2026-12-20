@@ -12,6 +12,7 @@ services:
     volumes:
       - data:/var/lib/postgresql
   migrate:
+    volumes: ["storage:/data/storage"]
     build:
       context: .
       target: migrate
@@ -32,6 +33,7 @@ services:
         SQL
         server print-grants | psql "$$DATABASE_URL" -v ON_ERROR_STOP=1 -1
   backend:
+    volumes: ["storage:/data/storage"]
     build:
       context: .
       target: backend
@@ -60,4 +62,5 @@ services:
     command: ["apps/admin", "--host", "0.0.0.0", "--port", "5174"]
     ports: ["127.0.0.1:5174:5174"]
 volumes:
+  storage: {}
   data: {}

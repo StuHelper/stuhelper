@@ -34,6 +34,7 @@ for (const [tier, locales] of Object.entries(tiers)) {
           'policyCenter',
           'preferences',
           'rbac',
+          'resources',
           'shell',
         ]
       : [
@@ -51,6 +52,7 @@ for (const [tier, locales] of Object.entries(tiers)) {
           'portal',
           'privacy',
           'profile',
+          'resources',
           'search',
           'security',
           'violation',
@@ -76,12 +78,15 @@ for (const [tier, locales] of Object.entries(tiers)) {
             'profile.show_school',
             'search.kinds.course',
             'search.kinds.teacher',
+            'search.kinds.resource',
             'search.kinds.school',
           ]
         : ['scope.school', 'scope.campus', 'scope.module', 'scope.group_id']),
       ...dynamic.errors,
       ...dynamic.capabilities,
-      ...(tier === 'admin' ? [...dynamic.policies, ...dynamic.permissions] : []),
+      ...(tier === 'admin'
+        ? [...dynamic.moderation, ...dynamic.policies, ...dynamic.permissions]
+        : []),
     ]
     for (const src of sources) {
       if (src.path.startsWith(tier === 'admin' ? 'apps/web/' : 'apps/admin/')) continue

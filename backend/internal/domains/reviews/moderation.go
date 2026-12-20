@@ -34,7 +34,9 @@ func (Handler) LoadPreview(ctx context.Context, tx pgx.Tx, t moderation.Task) (m
 	if t.ContentKind == "review_append" {
 		for _, a := range r.Appends {
 			if a.ID == request.AppendID {
-				p.Body = a.Body
+				p.OriginalBody = r.Body
+				p.ProposedBody = a.Body
+				p.Body = r.Body
 				p.State = a.State
 				return p, nil
 			}
@@ -132,4 +134,26 @@ func (Handler) ApplyDecision(ctx context.Context, tx pgx.Tx, t moderation.Task, 
 		return 0, "", err
 	}
 	return r.Revision + 1, r.State, nil
+}
+func (h Handler) KindSpecs() []moderation.KindSpec {
+	var out []moderation.KindSpec
+	for _, kind := range h.ContentKinds() {
+		s := moderation.KindSpec{Kind: kind, Module: h.Module(), Actions: []string{"approve", "reject", "hide", "remove", "restore"}, BatchActions: []string{"approve", "reject", "hide", "remove"}, QuickApprove: "approve", QuickReject: "reject", QuickHide: "hide", ProposalMode: "none"}
+		switch kind {
+		case "review":
+			s.Actions = append(s.Actions, "feature", "unfeature")
+		case "review_report":
+			s.QuickApprove = "reject"
+			s.QuickReject = "hide"
+		case "review_delete_request":
+			s.QuickApprove = ""
+		case "review_edit_request":
+			s.ProposalMode = "replace"
+		case "review_append":
+			s.ProposalMode = "append"
+			s.Actions = s.BatchActions
+		}
+		out = append(out, s)
+	}
+	return out
 }

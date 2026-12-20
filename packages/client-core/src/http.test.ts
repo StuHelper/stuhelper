@@ -235,3 +235,66 @@ it.each(['', 'second'])('aborts before transport if confirmed CSRF becomes "%s"'
   expect(mismatch).toHaveBeenCalledOnce()
   expect(http.cache.size).toBe(0)
 })
+
+it('sends sequential binary chunks and stops before a changed CSRF snapshot', async () => {
+  let token = 'bound'
+  const offsets: number[] = []
+  const progress: number[] = []
+  const http = new HttpClient({
+    scope: () => ({ principal: 'a', school: 's', locale: 'en-US' }),
+    baseUrl: 'http://localhost',
+    csrf: () => token,
+    onAuthError: () => {},
+    transport: async (req) => {
+      offsets.push(Number(req.headers.get('Upload-Offset')))
+      expect(req.headers.get('X-CSRF-Token')).toBe('bound')
+      expect(req.headers.get('Content-Type')).toBe('application/octet-stream')
+      const n = (await req.arrayBuffer()).byteLength
+      expect(n).toBe(4194304)
+      token = 'switched'
+      return Response.json({ uploaded_bytes: n })
+    },
+  })
+  http.bindSession('bound')
+  await expect(
+    http.upload({
+      id: 'abc',
+      file: new Blob([new Uint8Array(4194305)]),
+      offset: 0,
+      signal: new AbortController().signal,
+      progress: (n) => progress.push(n),
+    }),
+  ).rejects.toMatchObject({ name: 'AbortError' })
+  expect(offsets).toEqual([0])
+  expect(progress).toEqual([4194304])
+})
+it('never caches binary previews and revokes their lifetime on auth failure', async () => {
+  let status = 200
+  const { http } = setup(
+    async () =>
+      new Response('binary', { status, headers: { 'Content-Type': 'text/plain', ETag: 'tag' } }),
+  )
+  const session = http.binarySignal
+  const preview = () =>
+    http.preview('/api/v1/resources/1234567890/files/abc/preview', new AbortController().signal)
+  expect(await (await preview()).text()).toBe('binary')
+  expect(http.cache.size).toBe(0)
+  status = 403
+  await expect(preview()).rejects.toMatchObject({ status: 403 })
+  expect(session.aborted).toBe(true)
+})
+it('rejects oversized and cross-origin previews before reading the body', async () => {
+  const { http } = setup(
+    async () =>
+      new Response('binary', {
+        headers: { 'Content-Type': 'application/pdf', 'Content-Length': '52428801' },
+      }),
+  )
+  const path = '/api/v1/resources/1234567890/files/abc/preview'
+  await expect(http.preview(path, new AbortController().signal)).rejects.toMatchObject({
+    status: 413,
+  })
+  await expect(
+    http.preview('https://example.org' + path, new AbortController().signal),
+  ).rejects.toMatchObject({ status: 400 })
+})

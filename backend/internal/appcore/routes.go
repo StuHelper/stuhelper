@@ -1,4 +1,4 @@
-package app
+package appcore
 
 import (
 	"context"
@@ -21,17 +21,17 @@ type credentials struct {
 	}
 }
 
-type cookies struct {
+type Cookies struct {
 	SetCookie []http.Cookie `header:"Set-Cookie"`
 }
 
-func (a *API) cookies(token, csrf string) *cookies {
+func (a *API) Cookies(token, csrf string) *Cookies {
 	age := 43200
 	if token == "" {
 		age = -1
 	}
-	secure, _ := a.cfg.origins()
-	out := &cookies{}
+	secure, _ := a.cfg.SecureOrigins()
+	out := &Cookies{}
 	for _, name := range []string{"stuhelper_session", "stuhelper_csrf"} {
 		session := name == "stuhelper_session"
 		value := token
@@ -48,26 +48,25 @@ func op(method, path, id string) huma.Operation {
 }
 
 func (a *API) authRoutes() {
-	Register(a, op("POST", "/api/v1/auth/login", "login"), RoutePolicy{Auth: Public, Cache: CacheNoStore, Guard: Protected, Consent: Exempt}, func(ctx context.Context, in *credentials) (*cookies, error) {
+	Register(a, op("POST", "/api/v1/auth/login", "login"), RoutePolicy{Auth: Public, Cache: CacheNoStore, Guard: Protected, Consent: Exempt}, func(ctx context.Context, in *credentials) (*Cookies, error) {
 		if !a.cfg.LocalAuth {
-			return nil, notFound()
+			return nil, NotFound()
 		}
 		token, csrf, err := a.auth.Login(ctx, in.Body.Username, in.Body.Password)
 		if err != nil && !errors.Is(err, auth.ErrInvalidCredentials) {
-			return nil, serverError(503, "login", err)
+			return nil, ServerError(503, "login", err)
 		}
 		if err != nil {
 			return nil, NewError(401, "unauthorized", "Invalid credentials")
 		}
-		return a.cookies(token, csrf), nil
+		return a.Cookies(token, csrf), nil
 	})
-	a.oidcRoutes()
 	a.consentRoutes()
 	member := RoutePolicy{Auth: Member, Cache: CacheNoStore, Guard: None, Consent: Exempt}
 	Register(a, op("GET", "/api/v1/auth/session", "session"), member, func(ctx context.Context, _ *struct{}) (*output[Principal], error) {
-		s := currentSession(ctx)
+		s := CurrentSession(ctx)
 		if err := s.loadGrants(ctx, a); err != nil {
-			return nil, serverError(503, "permissions", err)
+			return nil, ServerError(503, "permissions", err)
 		}
 		p := s.Principal
 		problem := a.consentProblem(ctx, p)
@@ -77,11 +76,11 @@ func (a *API) authRoutes() {
 		p.ConsentRequired = problem != nil
 		return &output[Principal]{p}, nil
 	})
-	Register(a, op("POST", "/api/v1/auth/logout", "logout"), member, func(ctx context.Context, _ *struct{}) (*cookies, error) {
-		if err := a.auth.Logout(ctx, ctx.Value(requestKey{}).(session).token); err != nil {
+	Register(a, op("POST", "/api/v1/auth/logout", "logout"), member, func(ctx context.Context, _ *struct{}) (*Cookies, error) {
+		if err := a.auth.Logout(ctx, ctx.Value(requestKey{}).(Session).token); err != nil {
 			return nil, err
 		}
-		return a.cookies("", ""), nil
+		return a.Cookies("", ""), nil
 	})
 }
 
@@ -90,7 +89,7 @@ func (a *API) systemRoutes(s system.Service) {
 	Register(a, op("GET", "/healthz", "health"), probe, func(context.Context, *struct{}) (*struct{}, error) { return &struct{}{}, nil })
 	Register(a, op("GET", "/readyz", "ready"), probe, func(ctx context.Context, _ *struct{}) (*struct{}, error) {
 		if err := s.Ready(ctx); err != nil {
-			return nil, serverError(503, "readiness", err)
+			return nil, ServerError(503, "readiness", err)
 		}
 		return &struct{}{}, nil
 	})
@@ -115,16 +114,16 @@ type auditInput struct {
 }
 
 func (a *API) adminRoutes(s admin.Service) {
-	read := adminPolicy("platform.policies.read", ScopeScoped)
+	read := AdminPolicy("platform.policies.read", ScopeScoped)
 	read.Cache = CachePrivateETag
 	Register(a, op("GET", "/api/v1/admin/policies", "policies"), read, func(ctx context.Context, in *policiesInput) (*output[[]Policy], error) {
 		items, err := a.store.Snapshot(ctx, in.School)
-		if !currentSession(ctx).allows(read.Permission, globalScope) {
+		if !CurrentSession(ctx).Allows(read.Permission, GlobalScope) {
 			items = slices.DeleteFunc(items, func(p Policy) bool { return !p.School })
 		}
 		return &output[[]Policy]{items}, err
 	})
-	Register(a, op("PUT", "/api/v1/admin/policies/{key}", "updatePolicy"), adminPolicy("platform.policies.manage", ScopeScoped), func(ctx context.Context, in *updateInput) (*output[Revision], error) {
+	Register(a, op("PUT", "/api/v1/admin/policies/{key}", "updatePolicy"), AdminPolicy("platform.policies.manage", ScopeScoped), func(ctx context.Context, in *updateInput) (*output[Revision], error) {
 		rev, err := a.store.Update(ctx, UpdateOptions{
 			Actor:         Current(ctx).ID,
 			Key:           in.Key,
@@ -134,9 +133,9 @@ func (a *API) adminRoutes(s admin.Service) {
 		})
 		return &output[Revision]{rev}, err
 	})
-	Register(a, op("GET", "/api/v1/admin/audit-logs", "auditLogs"), adminPolicy("platform.audit.read", ScopeScoped), func(ctx context.Context, in *auditInput) (*output[admin.Page], error) {
-		scope := in.scope()
-		codec := Codec[admin.Position]{[]byte(a.cfg.CursorKey), "audit:" + Current(ctx).ID + scopeKey(scope), 512}
+	Register(a, op("GET", "/api/v1/admin/audit-logs", "auditLogs"), AdminPolicy("platform.audit.read", ScopeScoped), func(ctx context.Context, in *auditInput) (*output[admin.Page], error) {
+		scope := in.FilterScope()
+		codec := Codec[admin.Position]{[]byte(a.cfg.CursorKey), "audit:" + Current(ctx).ID + ScopeKey(scope), 512}
 		var pos *admin.Position
 		if in.Cursor != "" {
 			decoded, err := codec.Decode(in.Cursor)

@@ -199,6 +199,7 @@ const entryColumns = computed(() => [
       />
 
       <ModerationFilters
+        :kinds="categoryCounts?.kinds ?? []"
         :filters="filters"
         @update:filters="(value) => Object.assign(filters, value)"
         :mode="mode"
@@ -337,6 +338,7 @@ const entryColumns = computed(() => [
             </LoadState>
           </Card>
           <ModerationBatch
+            :kinds="categoryCounts?.kinds ?? []"
             v-if="queue"
             v-model:chosen="chosen"
             :tasks="tasks"
@@ -376,6 +378,7 @@ const entryColumns = computed(() => [
             {{ t('page.moderation.shortcutsHint') }}
           </p>
           <DecisionPanel
+            :kinds="categoryCounts?.kinds ?? []"
             ref="decisionPanel"
             :key="selected"
             :id="selected"

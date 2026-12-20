@@ -51,7 +51,7 @@ type profileInput struct {
 func profile(ctx context.Context, q *sqlc.Queries) (*output[Profile], error) {
 	row, err := q.Profile(ctx, Current(ctx).ID)
 	if err != nil {
-		return nil, resourceError(err)
+		return nil, ResourceError(err)
 	}
 	p := Profile{
 		Username:        row.Username,
@@ -85,13 +85,13 @@ func reservedUsername(name string) bool {
 	return strings.HasPrefix(strings.ToLower(name), "deleted_")
 }
 
-func (a *API) updateProfile(ctx context.Context, in *profileInput) (*output[Profile], error) {
+func (a *routes) updateProfile(ctx context.Context, in *profileInput) (*output[Profile], error) {
 	v := in.Body
 	if v.Username != nil && reservedUsername(*v.Username) {
 		return nil, NewError(400, "invalid", "Reserved username")
 	}
 	if v.DisplayName != nil && strings.TrimSpace(*v.DisplayName) == "" {
-		return nil, invalid()
+		return nil, Invalid()
 	}
 	args := sqlc.UpdateProfileParams{Uid: Current(ctx).ID, Username: optionalText(v.Username),
 		DisplayName: optionalText(v.DisplayName), Bio: optionalText(v.Bio), AvatarUrl: optionalText(v.AvatarURL),
@@ -103,7 +103,7 @@ func (a *API) updateProfile(ctx context.Context, in *profileInput) (*output[Prof
 		}
 		args.PrivacySettings = data
 	}
-	days, err := globalPolicy(ctx, a.store, renameDays)
+	days, err := GlobalPolicy(ctx, a.Store(), RenameDays)
 	if err != nil {
 		return nil, err
 	}
@@ -127,22 +127,22 @@ func (a *API) updateProfile(ctx context.Context, in *profileInput) (*output[Prof
 		result, err = profile(ctx, q)
 		return err
 	})
-	return result, resourceError(err)
+	return result, ResourceError(err)
 }
 
 type closure struct {
 	EffectiveAt time.Time `json:"closure_effective_at"`
 }
 
-func (a *API) requestClosure(ctx context.Context, _ *struct{}) (*output[closure], error) {
-	days, err := globalPolicy(ctx, a.store, closureDays)
+func (a *routes) requestClosure(ctx context.Context, _ *struct{}) (*output[closure], error) {
+	days, err := GlobalPolicy(ctx, a.Store(), ClosureDays)
 	if err != nil {
 		return nil, err
 	}
 	uid := Current(ctx).ID
 	var at pgtype.Timestamptz
 	err = pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
-		if err := guardClosure(ctx, tx, uid); err != nil {
+		if err := GuardClosure(ctx, tx, uid); err != nil {
 			return err
 		}
 		var e error
@@ -150,15 +150,15 @@ func (a *API) requestClosure(ctx context.Context, _ *struct{}) (*output[closure]
 		return e
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, conflict()
+		return nil, Conflict()
 	}
 	return &output[closure]{closure{at.Time}}, err
 }
 
-func (a *API) cancelClosure(ctx context.Context, _ *struct{}) (*struct{}, error) {
-	count, err := a.store.queries.CancelClosure(ctx, Current(ctx).ID)
+func (a *routes) cancelClosure(ctx context.Context, _ *struct{}) (*struct{}, error) {
+	count, err := a.Queries().CancelClosure(ctx, Current(ctx).ID)
 	if err == nil && count == 0 {
-		return nil, conflict()
+		return nil, Conflict()
 	}
 	return &struct{}{}, err
 }
@@ -172,34 +172,34 @@ type piiInput struct {
 	Body     *ReasonInput
 }
 
-func (a *API) readPII(ctx context.Context, in *piiInput) (*output[sqlc.IdentitySummaryRow], error) {
+func (a *routes) readPII(ctx context.Context, in *piiInput) (*output[sqlc.IdentitySummaryRow], error) {
 	var summary sqlc.IdentitySummaryRow
-	err := a.audited(ctx, in.Body.value(), func(tx pgx.Tx) (auditEvent, error) {
+	err := a.Audited(ctx, in.Body.Value(), func(tx pgx.Tx) (AuditEvent, error) {
 		if _, err := tx.Exec(ctx, "SELECT id FROM identity.users WHERE username=$1 FOR SHARE", in.Username); err != nil {
-			return auditEvent{}, err
+			return AuditEvent{}, err
 		}
-		if _, err := authorizeInTx(ctx, tx, "profiles.pii.read", globalScope, in.Body.value()); err != nil {
-			return auditEvent{}, err
+		if _, err := AuthorizeInTx(ctx, tx, "profiles.pii.read", GlobalScope, in.Body.Value()); err != nil {
+			return AuditEvent{}, err
 		}
 		var err error
 		summary, err = sqlc.New(tx).IdentitySummary(ctx, in.Username)
-		return auditEvent{action: "profiles.pii.read", kind: "user", target: summary.ID, scope: globalScope}, err
+		return AuditEvent{Action: "profiles.pii.read", Kind: "user", Target: summary.ID, Scope: GlobalScope}, err
 	})
 	return &output[sqlc.IdentitySummaryRow]{summary}, err
 }
 
-func (a *API) profileRoutes() {
+func (a *routes) profileRoutes() {
 	read := RoutePolicy{Auth: Member, Cache: CachePrivateETag, Guard: None, Consent: Required}
 	write := RoutePolicy{Auth: Member, Cache: CacheNoStore, Guard: None, Consent: Required}
 	public := RoutePolicy{Auth: Public, Cache: CachePublicETag, Guard: None, Consent: Exempt}
-	Register(a, op("GET", "/api/v1/profile/me", "myProfile"), read, func(ctx context.Context, _ *struct{}) (*output[Profile], error) {
-		return profile(ctx, a.store.queries)
+	Register(a.API, op("GET", "/api/v1/profile/me", "myProfile"), read, func(ctx context.Context, _ *struct{}) (*output[Profile], error) {
+		return profile(ctx, a.Queries())
 	})
-	Register(a, op("PATCH", "/api/v1/profile/me", "updateProfile"), write, a.updateProfile)
-	Register(a, op("POST", "/api/v1/profile/closure", "requestClosure"), write, a.requestClosure)
-	Register(a, op("DELETE", "/api/v1/profile/closure", "cancelClosure"), write, a.cancelClosure)
-	Register(a, op("GET", "/api/v1/users/{username}", "publicProfile"), public, func(ctx context.Context, in *usernameInput) (*output[sqlc.PublicProfileRow], error) {
-		row, err := a.store.queries.PublicProfile(ctx, in.Username)
-		return &output[sqlc.PublicProfileRow]{row}, resourceError(err)
+	Register(a.API, op("PATCH", "/api/v1/profile/me", "updateProfile"), write, a.updateProfile)
+	Register(a.API, op("POST", "/api/v1/profile/closure", "requestClosure"), write, a.requestClosure)
+	Register(a.API, op("DELETE", "/api/v1/profile/closure", "cancelClosure"), write, a.cancelClosure)
+	Register(a.API, op("GET", "/api/v1/users/{username}", "publicProfile"), public, func(ctx context.Context, in *usernameInput) (*output[sqlc.PublicProfileRow], error) {
+		row, err := a.Queries().PublicProfile(ctx, in.Username)
+		return &output[sqlc.PublicProfileRow]{row}, ResourceError(err)
 	})
 }

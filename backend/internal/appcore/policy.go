@@ -1,4 +1,4 @@
-package app
+package appcore
 
 import (
 	"context"
@@ -43,14 +43,14 @@ func (s Spec[T]) Describe() Descriptor {
 func (s Spec[T]) decode(b []byte) (any, error) {
 	var v *T
 	if json.Unmarshal(b, &v) != nil || v == nil || !s.check(*v) {
-		return nil, invalid()
+		return nil, Invalid()
 	}
 	return *v, nil
 }
 
 func spec[T any](key, kind string, school bool, def T, check func(T) bool) Spec[T] {
 	if key == "" || !check(def) {
-		panic("invalid policy default")
+		panic("Invalid policy default")
 	}
 	return Spec[T]{Descriptor{Key: key, Kind: kind, School: school, Default: def, Title: "policy." + key + ".title", Description: "policy." + key + ".description"}, check}
 }
@@ -93,24 +93,24 @@ type Registry struct {
 }
 
 var (
-	reviewMode   = StringSpec("reviews.default_moderation_mode", true, "published", "published", "pending", "flagged")
-	minReviews   = IntSpec("reviews.min_reviews_for_rating", true, 3, 1, 50)
-	editMinutes  = IntSpec("reviews.edit_window_minutes", true, 30, 0, 1440)
-	registration = BoolSpec("site.registration_enabled", false, true)
-	closureDays  = IntSpec("account.closure_cooling_days", false, 15, 1, 90)
-	termsVersion = spec("legal.current_terms_version", "text", false, "2026-01", regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,39}$`).MatchString)
-	renameDays   = IntSpec("profile.username_change_cooldown_days", false, 30, 0, 365)
+	ReviewMode   = StringSpec("reviews.default_moderation_mode", true, "published", "published", "pending", "flagged")
+	MinReviews   = IntSpec("reviews.min_reviews_for_rating", true, 3, 1, 50)
+	EditMinutes  = IntSpec("reviews.edit_window_minutes", true, 30, 0, 1440)
+	Registration = BoolSpec("site.registration_enabled", false, true)
+	ClosureDays  = IntSpec("account.closure_cooling_days", false, 15, 1, 90)
+	TermsVersion = spec("legal.current_terms_version", "text", false, "2026-01", regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,39}$`).MatchString)
+	RenameDays   = IntSpec("profile.username_change_cooldown_days", false, 30, 0, 365)
 )
 
 func NewRegistry() *Registry {
 	r := &Registry{defs: map[string]Definition{}}
-	r.Add(registration)
-	r.Add(termsVersion)
-	r.Add(renameDays)
-	r.Add(reviewMode)
-	r.Add(minReviews)
-	r.Add(editMinutes)
-	r.Add(closureDays)
+	r.Add(Registration)
+	r.Add(TermsVersion)
+	r.Add(RenameDays)
+	r.Add(ReviewMode)
+	r.Add(MinReviews)
+	r.Add(EditMinutes)
+	r.Add(ClosureDays)
 	return r
 }
 
@@ -133,7 +133,7 @@ func (r *Registry) all() []Definition {
 	return defs
 }
 
-func globalPolicy[T any](ctx context.Context, store *Store, spec Spec[T]) (T, error) {
+func GlobalPolicy[T any](ctx context.Context, store *Store, spec Spec[T]) (T, error) {
 	snapshot, err := store.Snapshot(ctx, "", spec)
 	if err != nil {
 		var zero T
@@ -141,7 +141,7 @@ func globalPolicy[T any](ctx context.Context, store *Store, spec Spec[T]) (T, er
 	}
 	value, ok := PolicyValue(snapshot, spec)
 	if !ok {
-		return value, errors.New("invalid policy type")
+		return value, errors.New("Invalid policy type")
 	}
 	return value, nil
 }

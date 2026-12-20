@@ -7,17 +7,20 @@ import { stateColor } from '../../shared/ui/state-color'
 import type { AdminEntry, Schema } from './api'
 import { diffText } from './textDiff'
 
-const props = defineProps<{ entry?: AdminEntry; task?: Schema['TaskDetail'] }>()
+const props = defineProps<{
+  spec?: Schema['KindSpec']
+  entry?: AdminEntry
+  task?: Schema['TaskDetail']
+}>()
 const showDiff = defineModel<boolean>('showDiff', { required: true })
 const { t } = useI18n()
 const format = useFormat()
 const dimensions = ['recommendation', 'quality', 'difficulty', 'workload', 'grading'] as const
-const append = computed(() => props.task?.content_kind === 'review_append')
-const proposed = computed(() =>
-  append.value ? props.task?.preview.body : props.task?.preview.proposed_body,
-)
+const append = computed(() => props.spec?.proposal_mode === 'append')
+const proposed = computed(() => props.task?.preview.proposed_body)
 const proposedSegments = computed(() => {
-  const body = props.entry?.body ?? props.task?.preview.body ?? ''
+  const body =
+    props.entry?.body ?? props.task?.preview.original_body ?? props.task?.preview.body ?? ''
   if (!proposed.value) return []
   return diffText(body, append.value ? body + '\n' + proposed.value : proposed.value)
 })
@@ -75,9 +78,31 @@ const proposedSegments = computed(() => {
     <h3 v-if="task.preview.title" class="mb-2 text-base font-semibold">
       {{ task.preview.title }}
     </h3>
-    <p class="whitespace-pre-wrap break-words">{{ task.preview.body }}</p>
+    <p class="whitespace-pre-wrap break-words">
+      {{ task.preview.original_body ?? (proposed ? '' : task.preview.body) }}
+    </p>
   </section>
 
+  <template v-if="task">
+    <div v-for="field in task.preview.fields" :key="field.key" class="break-words">
+      <strong>{{ t(`resources.` + field.key) }}</strong> {{ field.value }}
+    </div>
+    <div
+      v-for="file in task.preview.attachments"
+      :key="file.preview_url ?? file.filename"
+      class="break-words"
+    >
+      <a
+        v-if="file.preview_url"
+        :href="file.preview_url"
+        target="_blank"
+        rel="noopener noreferrer"
+        >{{ file.filename }}</a
+      >
+      <span v-else>{{ file.filename }}</span> · {{ file.mime_type }} ·
+      {{ format.number(file.size_bytes) }} B
+    </div>
+  </template>
   <section v-if="proposed" class="rounded border border-border p-4">
     <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
       <h4 class="text-sm font-semibold">

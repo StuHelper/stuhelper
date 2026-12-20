@@ -1,7 +1,8 @@
-package app
+package appcore
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/url"
@@ -53,10 +54,10 @@ func ValidateConfig(c Config) error {
 	if c.DatabaseURL == "" || len(c.CursorKey) < 32 || c.RuntimeRole == "" {
 		return fmt.Errorf("database URL, runtime role and 32-byte cursor key required")
 	}
-	if _, err := c.origins(); err != nil {
+	if _, err := c.SecureOrigins(); err != nil {
 		return err
 	}
-	if err := c.validateOIDC(); err != nil {
+	if err := c.ValidateOIDC(); err != nil {
 		return err
 	}
 	_, err := pgxpool.ParseConfig(c.DatabaseURL)
@@ -68,13 +69,13 @@ func localHost(host string) bool {
 }
 
 // Only an entirely local HTTP setup may use non-Secure cookies.
-func (c Config) origins() (secure bool, err error) {
+func (c Config) SecureOrigins() (secure bool, err error) {
 	var plain, remote bool
 	for _, s := range strings.Split(c.Origins, ",") {
 		u, e := url.Parse(s)
 		if e != nil || u.Hostname() == "" || strings.Contains(u.Host, "*") ||
 			u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
-			return true, fmt.Errorf("invalid allowed origin")
+			return true, fmt.Errorf("Invalid allowed origin")
 		}
 		local := localHost(u.Hostname())
 		plain = plain || u.Scheme == "http"
@@ -111,7 +112,7 @@ func Open(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 
 type GrantSpec = db.GrantSpec
 
-func PrintGrants(c Config) string { return New().PrintGrants(c) }
+func PrintGrants(c Config) string { return New(nil).PrintGrants(c) }
 
 func (b *Builder) extraGrants() []GrantSpec {
 	var extra []GrantSpec
@@ -132,11 +133,11 @@ func (b *Builder) VerifyCatalogGrants(ctx context.Context, runtime *pgxpool.Pool
 	return db.VerifyCatalog(ctx, runtime, role, b.extraGrants()...)
 }
 
-func Migrate(ctx context.Context, c Config) error { return New().Migrate(ctx, c) }
+func Migrate(ctx context.Context, c Config) error { return New(nil).Migrate(ctx, c) }
 
 func (b *Builder) Migrate(ctx context.Context, c Config) error {
 	if c.DevSeed || c.Origins != "" {
-		if _, err := c.origins(); err != nil {
+		if _, err := c.SecureOrigins(); err != nil {
 			return err
 		}
 	}
@@ -186,14 +187,23 @@ func (b *Builder) Migrate(ctx context.Context, c Config) error {
 		return err
 	}
 	q := sqlc.New(p)
-	if err = q.SeedPermissions(ctx, api.permissions()); err != nil {
+	if err = q.SeedPermissions(ctx, api.Permissions()); err != nil {
 		return err
 	}
 	if c.DevSeed {
 		if err = (auth.Service{Q: q}).Seed(ctx); err != nil {
 			return err
 		}
-		return catalog.Seed(ctx, p)
+		if err = catalog.Seed(ctx, p); err != nil {
+			return err
+		}
+		for _, e := range b.extensions {
+			if seed, ok := e.(DevSeeder); ok {
+				if err = seed.Seed(ctx, p); err != nil {
+					return err
+				}
+			}
+		}
 	}
 	return nil
 }
@@ -229,4 +239,22 @@ func runtimePool(lc fx.Lifecycle, c Config) (*pgxpool.Pool, error) {
 		OnStop: func(context.Context) error { p.Close(); return nil },
 	})
 	return p, nil
+}
+func (c Config) ValidateOIDC() error {
+	if c.OIDCIssuer == "" && c.OIDCClientID == "" && c.OIDCClientSecret == "" && c.OIDCRedirectURL == "" {
+		return nil
+	}
+	if c.OIDCIssuer == "" || c.OIDCClientID == "" || c.OIDCRedirectURL == "" || len(c.CursorKey) < 32 {
+		return errors.New("OIDC requires issuer, client ID, redirect URL and 32-byte cursor key")
+	}
+	for _, rawURL := range []string{c.OIDCIssuer, c.OIDCRedirectURL} {
+		u, err := url.Parse(rawURL)
+		if err != nil || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
+			return errors.New("Invalid OIDC URL")
+		}
+		if u.Scheme != "https" && (!localHost(u.Hostname()) || u.Scheme != "http") {
+			return errors.New("non-local OIDC URLs require HTTPS")
+		}
+	}
+	return nil
 }

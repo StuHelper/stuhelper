@@ -174,6 +174,13 @@ watch(
           </button>
         </template>
       </PageHeader>
+      <RouterLink
+        v-if="course"
+        class="btn"
+        :to="{ path: '/resources', query: { course_id: course.id, school: entryData.school.slug } }"
+      >
+        {{ t('resources.title') }}
+      </RouterLink>
 
       <p v-if="entryData.redirected_from" class="notice notice-success" role="status">
         {{ t('catalog.redirect') }}

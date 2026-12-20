@@ -21,6 +21,16 @@ type GrantSpec struct{ Kind, Object, Rights string }
 const write = "SELECT, INSERT, UPDATE, DELETE"
 
 var Grants = []GrantSpec{
+	{"FUNCTION", "core.join_text(text[])", "EXECUTE"},
+	{"TABLE", "core.media_blobs", "SELECT, INSERT, UPDATE"},
+	{"TABLE", "core.media_assets", "SELECT, INSERT, UPDATE"},
+	{"TABLE", "core.media_uploads", "SELECT, INSERT, UPDATE"},
+	{"TABLE", "core.resource_categories", "SELECT, INSERT, UPDATE"},
+	{"TABLE", "core.resource_directories", write},
+	{"TABLE", "core.resource_versions", "SELECT, INSERT, UPDATE"},
+	{"TABLE", "core.resources", "SELECT, INSERT, UPDATE"},
+	{"TABLE", "core.resource_files", write},
+	{"TABLE", "core.resource_packages", "SELECT, INSERT, DELETE"},
 	{"TABLE", "core.schools", "SELECT, INSERT, UPDATE"},
 	{"TABLE", "core.campuses", "SELECT, INSERT, UPDATE"},
 	{"TABLE", "core.departments", "SELECT, INSERT, UPDATE"},
@@ -63,7 +73,12 @@ func PrintGrants(role string, extra ...GrantSpec) string {
 	var b strings.Builder
 	who := pgx.Identifier{role}.Sanitize()
 	b.WriteString("ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;\n")
-	for _, s := range Schemas {
+	fmt.Fprintf(&b, `REVOKE ALL ON SCHEMA extensions FROM PUBLIC, %[1]s;
+GRANT USAGE ON SCHEMA extensions TO %[1]s;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA extensions FROM PUBLIC, %[1]s;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA extensions TO %[1]s;
+`, who)
+    for _, s := range Schemas {
 		fmt.Fprintf(&b, "REVOKE ALL ON SCHEMA %s FROM PUBLIC, %s;\nGRANT USAGE ON SCHEMA %s TO %s;\n", s, who, s, who)
 		for _, kind := range []string{"TABLES", "SEQUENCES", "FUNCTIONS"} {
 			fmt.Fprintf(&b, "REVOKE ALL ON ALL %s IN SCHEMA %s FROM PUBLIC, %s;\n", kind, s, who)
@@ -111,7 +126,7 @@ func VerifyCatalog(ctx context.Context, runtime *pgxpool.Pool, role string, extr
 	if err != nil || !ok {
 		return fmt.Errorf("unexpected runtime role %q: %w", role, err)
 	}
-	for _, schema := range Schemas {
+	for _, schema := range slices.Concat(Schemas, []string{"extensions"}) {
 		err = runtime.QueryRow(ctx, `SELECT nspowner <> current_user::regrole
    AND has_schema_privilege(oid,'USAGE') AND NOT has_schema_privilege(oid,'CREATE')
    FROM pg_namespace WHERE nspname=$1`, schema).Scan(&ok)
@@ -133,7 +148,7 @@ func VerifyCatalog(ctx context.Context, runtime *pgxpool.Pool, role string, extr
  WHERE nspname=ANY($1) AND a.attnum>0 AND NOT a.attisdropped
  UNION ALL SELECT coalesce(proacl,acldefault('f',proowner))
  FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE nspname=ANY($1))
- SELECT count(*) FROM objects,LATERAL aclexplode(acl) x WHERE grantee=0`, Schemas).Scan(&publicCount)
+ SELECT count(*) FROM objects,LATERAL aclexplode(acl) x WHERE grantee=0`, slices.Concat(Schemas, []string{"extensions"})).Scan(&publicCount)
 	if err != nil || publicCount != 0 {
 		return fmt.Errorf("PUBLIC privileges remaining=%d: %w", publicCount, err)
 	}

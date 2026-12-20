@@ -11,7 +11,7 @@ import (
 )
 
 type catalogWrite struct {
-	api                                  *API
+	api                                  *routes
 	school, campus, kind, action, reason string
 	key                                  string
 	exclusive                            bool
@@ -27,7 +27,7 @@ type catalogTx struct {
 }
 
 func writeCatalog[T any](ctx context.Context, opt catalogWrite, change func(*catalogTx) (T, error)) (*output[T], error) {
-	s := currentSession(ctx)
+	s := CurrentSession(ctx)
 	if opt.school != "" && opt.kind != "school" {
 		allowed := slices.ContainsFunc(s.Grants, func(g Grant) bool {
 			return g.Permission == catalogManage &&
@@ -36,12 +36,12 @@ func writeCatalog[T any](ctx context.Context, opt catalogWrite, change func(*cat
 				g.GroupID == "*"
 		})
 		if !allowed {
-			return nil, forbidden()
+			return nil, Forbidden()
 		}
 	}
 	reason := strings.TrimSpace(opt.reason)
 	if !s.IsSuperAdmin && reason == "" {
-		return nil, invalid()
+		return nil, Invalid()
 	}
 	var state catalogTx
 	authorize := func(tx pgx.Tx) error {
@@ -54,10 +54,10 @@ func writeCatalog[T any](ctx context.Context, opt catalogWrite, change func(*cat
 			minimum = int64(settings.MinReviews)
 		}
 		w, err := catalog.NewWriter(ctx, tx, catalog.Options{
-			MinimumReviews: minimum,
-			School:         opt.school,
-			Exclusive:      opt.exclusive,
-			Allows:         func(campus string) bool { return s.allows(catalogManage, catalogScope(opt.school, campus)) },
+			MinimumReviews: minimum, Move: opt.api.MoveCatalog,
+			School:    opt.school,
+			Exclusive: opt.exclusive,
+			Allows:    func(campus string) bool { return s.Allows(catalogManage, catalogScope(opt.school, campus)) },
 		})
 		if err != nil {
 			return err
@@ -81,9 +81,9 @@ func writeCatalog[T any](ctx context.Context, opt catalogWrite, change func(*cat
 		if school == "" {
 			school = state.target
 		}
-		return result, insertAudit(ctx, tx, s.ID, auditEvent{
-			action: action, kind: opt.kind, target: state.target, scope: catalogScope(school, state.campus),
-			before: state.before, after: state.after, reason: reason,
+		return result, InsertAudit(ctx, tx, s.ID, AuditEvent{
+			Action: action, Kind: opt.kind, Target: state.target, Scope: catalogScope(school, state.campus),
+			Before: state.before, After: state.after, Reason: reason,
 		})
 	}
 	var result T
@@ -98,8 +98,8 @@ func writeCatalog[T any](ctx context.Context, opt catalogWrite, change func(*cat
 			return e
 		})
 	} else {
-		result, err = run(ctx, replayOptions{pool: opt.api.Pool(),
-			scope: action + ":" + s.ID + ":" + opt.school, key: opt.key, request: opt.request, authorize: authorize,
+		result, err = RunAuthorized(ctx, ReplayOptions{Pool: opt.api.Pool(),
+			Scope: action + ":" + s.ID + ":" + opt.school, Key: opt.key, Request: opt.request, Authorize: authorize,
 		}, apply)
 	}
 	return catalogOutput(result, err)

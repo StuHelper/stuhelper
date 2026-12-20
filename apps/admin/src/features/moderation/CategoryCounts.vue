@@ -11,7 +11,11 @@ const emit = defineEmits<{ pick: [category: '' | ViolationCategory] }>()
 const { t } = useI18n()
 const format = useFormat()
 const { data: summary, error, refetch } = useQueueSummary(() => props.scope)
-defineExpose({ reload: refetch, modules: computed(() => summary.value?.modules ?? []) })
+defineExpose({
+  reload: refetch,
+  kinds: computed(() => summary.value?.kinds ?? []),
+  modules: computed(() => summary.value?.modules ?? []),
+})
 const rows = computed(() => {
   const counts = summary.value?.by_category ?? {}
   return violationCategories

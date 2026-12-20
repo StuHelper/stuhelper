@@ -78,10 +78,10 @@ type patchTaxonomyInput struct {
 	}
 }
 
-func (a *API) structureRoutes() {
-	global := adminPolicy("catalog.schools.manage", ScopeGlobal)
-	scoped := adminPolicy(catalogManage, ScopeScoped)
-	Register(a, op("POST", adminSchoolsPath, "createSchool"), global, func(ctx context.Context, in *createSchoolInput) (*output[catalog.School], error) {
+func (a *routes) structureRoutes() {
+	global := AdminPolicy("catalog.schools.manage", ScopeGlobal)
+	scoped := AdminPolicy(catalogManage, ScopeScoped)
+	Register(a.API, op("POST", adminSchoolsPath, "createSchool"), global, func(ctx context.Context, in *createSchoolInput) (*output[catalog.School], error) {
 		b := in.Body
 		opt := catalogWrite{api: a, kind: "school", action: "create", reason: b.Reason, key: in.Key, request: in}
 		return writeCatalog(ctx, opt, func(tx *catalogTx) (catalog.School, error) {
@@ -89,13 +89,13 @@ func (a *API) structureRoutes() {
 			return tx.SaveSchool(ctx, catalog.School{Record: b.record(), Slug: b.Slug, Code: b.Code, ShortName: b.ShortName, EnglishName: b.EnglishName, Description: b.Description})
 		})
 	})
-	Register(a, op("PATCH", adminSchoolPath, "updateSchool"), global, func(ctx context.Context, in *patchSchoolInput) (*output[catalog.School], error) {
+	Register(a.API, op("PATCH", adminSchoolPath, "updateSchool"), global, func(ctx context.Context, in *patchSchoolInput) (*output[catalog.School], error) {
 		b := in.Body
 		opt := catalogWrite{api: a, kind: "school", action: "update", school: in.School, reason: b.Reason, exclusive: true}
 		return writeCatalog(ctx, opt, func(tx *catalogTx) (catalog.School, error) {
 			s := tx.School()
 			if s.Revision != b.Revision {
-				return s, conflict()
+				return s, Conflict()
 			}
 			tx.before, tx.target = s, s.Slug
 			b.apply(&s.Record)
@@ -106,7 +106,7 @@ func (a *API) structureRoutes() {
 			return tx.SaveSchool(ctx, s)
 		})
 	})
-	Register(a, op("POST", adminSchoolPath+"/campuses", "createCampus"), scoped, func(ctx context.Context, in *createCampusInput) (*output[catalog.Campus], error) {
+	Register(a.API, op("POST", adminSchoolPath+"/campuses", "createCampus"), scoped, func(ctx context.Context, in *createCampusInput) (*output[catalog.Campus], error) {
 		b := in.Body
 		opt := catalogWrite{api: a, kind: "campus", action: "create", school: in.School, campus: b.Slug, reason: b.Reason, key: in.Key, request: in}
 		return writeCatalog(ctx, opt, func(tx *catalogTx) (catalog.Campus, error) {
@@ -114,7 +114,7 @@ func (a *API) structureRoutes() {
 			return tx.SaveCampus(ctx, catalog.Campus{Record: b.record(), Slug: b.Slug, ShortName: b.ShortName})
 		})
 	})
-	Register(a, op("PATCH", adminSchoolPath+"/campuses/{campus}", "updateCampus"), scoped, func(ctx context.Context, in *patchCampusInput) (*output[catalog.Campus], error) {
+	Register(a.API, op("PATCH", adminSchoolPath+"/campuses/{campus}", "updateCampus"), scoped, func(ctx context.Context, in *patchCampusInput) (*output[catalog.Campus], error) {
 		b := in.Body
 		opt := catalogWrite{api: a, kind: "campus", action: "update", school: in.School, campus: in.Campus, reason: b.Reason}
 		return writeCatalog(ctx, opt, func(tx *catalogTx) (catalog.Campus, error) {
@@ -123,7 +123,7 @@ func (a *API) structureRoutes() {
 				return c, err
 			}
 			if c.Revision != b.Revision {
-				return c, conflict()
+				return c, Conflict()
 			}
 			tx.before, tx.target = c, c.Slug
 			b.apply(&c.Record)
@@ -131,7 +131,7 @@ func (a *API) structureRoutes() {
 			return tx.SaveCampus(ctx, c)
 		})
 	})
-	Register(a, op("POST", adminSchoolPath+"/departments", "createDepartment"), scoped, func(ctx context.Context, in *createInput[createDepartment]) (*output[catalog.Department], error) {
+	Register(a.API, op("POST", adminSchoolPath+"/departments", "createDepartment"), scoped, func(ctx context.Context, in *createInput[createDepartment]) (*output[catalog.Department], error) {
 		b := in.Body
 		opt := catalogWrite{api: a, kind: "department", action: "create", school: in.School, reason: b.Reason, key: in.Key, request: in}
 		return writeCatalog(ctx, opt, func(tx *catalogTx) (catalog.Department, error) {
@@ -140,7 +140,7 @@ func (a *API) structureRoutes() {
 			return d, err
 		})
 	})
-	Register(a, op("PATCH", adminSchoolPath+"/departments/{id}", "updateDepartment"), scoped, func(ctx context.Context, in *patchInput[patchDepartment]) (*output[catalog.Department], error) {
+	Register(a.API, op("PATCH", adminSchoolPath+"/departments/{id}", "updateDepartment"), scoped, func(ctx context.Context, in *patchInput[patchDepartment]) (*output[catalog.Department], error) {
 		b := in.Body
 		opt := catalogWrite{api: a, kind: "department", action: "update", school: in.School, reason: b.Reason}
 		return writeCatalog(ctx, opt, func(tx *catalogTx) (catalog.Department, error) {
@@ -149,7 +149,7 @@ func (a *API) structureRoutes() {
 				return d, err
 			}
 			if d.Revision != b.Revision {
-				return d, conflict()
+				return d, Conflict()
 			}
 			tx.before, tx.target = d, d.ID
 			b.apply(&d.Record)
@@ -157,7 +157,7 @@ func (a *API) structureRoutes() {
 			return tx.SaveDepartment(ctx, d)
 		})
 	})
-	Register(a, op("POST", adminSchoolPath+"/taxonomies", "createTaxonomy"), scoped, func(ctx context.Context, in *createInput[createTaxonomy]) (*output[catalog.Taxonomy], error) {
+	Register(a.API, op("POST", adminSchoolPath+"/taxonomies", "createTaxonomy"), scoped, func(ctx context.Context, in *createInput[createTaxonomy]) (*output[catalog.Taxonomy], error) {
 		b := in.Body
 		opt := catalogWrite{api: a, kind: b.Kind, action: "create", school: in.School, reason: b.Reason, key: in.Key, request: in}
 		return writeCatalog(ctx, opt, func(tx *catalogTx) (catalog.Taxonomy, error) {
@@ -166,7 +166,7 @@ func (a *API) structureRoutes() {
 			return t, err
 		})
 	})
-	Register(a, op("PATCH", adminSchoolPath+"/taxonomies/{kind}/{id}", "updateTaxonomy"), scoped, func(ctx context.Context, in *patchTaxonomyInput) (*output[catalog.Taxonomy], error) {
+	Register(a.API, op("PATCH", adminSchoolPath+"/taxonomies/{kind}/{id}", "updateTaxonomy"), scoped, func(ctx context.Context, in *patchTaxonomyInput) (*output[catalog.Taxonomy], error) {
 		b := in.Body
 		opt := catalogWrite{api: a, kind: in.Kind, action: "update", school: in.School, reason: b.Reason}
 		return writeCatalog(ctx, opt, func(tx *catalogTx) (catalog.Taxonomy, error) {
@@ -175,7 +175,7 @@ func (a *API) structureRoutes() {
 				return t, err
 			}
 			if t.Revision != in.Body.Revision {
-				return t, conflict()
+				return t, Conflict()
 			}
 			tx.before, tx.target = t, t.ID
 			b.apply(&t.Record)

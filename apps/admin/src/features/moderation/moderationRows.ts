@@ -4,15 +4,6 @@ import { useFilter } from '../../shared/scope'
 import { useModerationPages, type AdminEntry, type ModerationFilter, type Task } from './api'
 import { violationCategories } from './violationCategories'
 
-export const taskKinds = [
-  'review',
-  'review_reply',
-  'review_append',
-  'review_report',
-  'review_edit_request',
-  'review_delete_request',
-  'review_appeal',
-]
 export const entryKinds = ['course', 'mentor', 'reply']
 export const taskStates = ['waiting', 'decided', 'failed']
 export const entryStates = ['pending', 'published', 'flagged', 'hidden', 'removed', 'withdrawn']
@@ -35,7 +26,7 @@ export function useModerationRows(mode: 'queue' | 'content') {
   function parse(): ModerationFilter {
     const { module: mod, state, content_kind, category, q } = route.query
     const states = queue ? taskStates : entryStates
-    const kinds = queue ? taskKinds : entryKinds
+    const kinds = queue ? (typeof content_kind === 'string' ? [content_kind] : []) : entryKinds
     return {
       module: queue && typeof mod === 'string' ? mod.trim() : '',
       state: states.find((x) => x === state) ?? (queue && state !== 'all' ? 'waiting' : ''),

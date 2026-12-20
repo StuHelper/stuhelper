@@ -113,7 +113,7 @@ func TestExtensionHookSafetyAndStreaming(t *testing.T) {
 		t.Fatal("duplicate VerificationHook accepted")
 	}
 
-	// Multiple GuardHooks compose in registration order instead of overwriting earlier hooks.
+	// Multiple GuardHooks compose in Registration order instead of overwriting earlier hooks.
 	chained, err := New(c1, extraGuard{"second-guard"}).Build(cfg, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -142,7 +142,7 @@ func TestExtensionHookSafetyAndStreaming(t *testing.T) {
 	}
 
 	// CacheNoStore streams chunks directly and supports Flush() without buffering full body.
-	streamAPI := newAPI(cfg)
+	streamAPI := NewAPI(cfg)
 	flushed := false
 	Register(streamAPI, op("GET", "/api/stream", "stream"), RoutePolicy{Auth: Public, Cache: CacheNoStore, Guard: None, Consent: Exempt}, func(_ context.Context, _ *struct{}) (*huma.StreamResponse, error) {
 		return &huma.StreamResponse{
@@ -233,25 +233,25 @@ func (memberAuth) Authenticate(r *http.Request) (Principal, string, error) {
 
 type consentErrHook struct{ err error }
 
-func (*consentErrHook) Capability() string                          { return "consent-err" }
-func (*consentErrHook) Register(*API)                               {}
+func (*consentErrHook) Capability() string                              { return "consent-err" }
+func (*consentErrHook) Register(*API)                                   {}
 func (h *consentErrHook) CheckConsent(context.Context, Principal) error { return h.err }
 
 func TestAdminPolicy(t *testing.T) {
 	for _, policy := range []RoutePolicy{
-		adminPolicy("", ScopeGlobal), adminPolicy(" ", ScopeScoped),
-		adminPolicy("platform.roles.read", ScopeNone), adminPolicy("platform.roles.manage", 99),
+		AdminPolicy("", ScopeGlobal), AdminPolicy(" ", ScopeScoped),
+		AdminPolicy("platform.roles.read", ScopeNone), AdminPolicy("platform.roles.manage", 99),
 		{Auth: Public, Cache: CacheNoStore, Guard: None, Consent: Required},
 		{Auth: Public, Cache: CacheNoStore, Guard: None, Consent: Exempt, RequireVerification: true},
 	} {
-		a := newAPI(Config{})
+		a := NewAPI(Config{})
 		Register(a, op("GET", "/admin", "admin"), policy, echo)
 		if a.VerifyRoutes() == nil {
 			t.Fatal("invalid route accepted", policy)
 		}
 	}
-	scopedMissing := newAPI(Config{})
-	Register(scopedMissing, op("GET", "/scoped", "scoped"), adminPolicy("platform.policies.read", ScopeScoped), echo)
+	scopedMissing := NewAPI(Config{})
+	Register(scopedMissing, op("GET", "/scoped", "scoped"), AdminPolicy("platform.policies.read", ScopeScoped), echo)
 	if err := scopedMissing.VerifyRoutes(); err == nil || !strings.Contains(err.Error(), "ScopedInput") {
 		t.Fatalf("expected missing ScopedInput rejection, got %v", err)
 	}
@@ -263,7 +263,7 @@ func TestWritePolicy(t *testing.T) {
 			{Auth: Public, Cache: CachePublicETag, Guard: None, Consent: Exempt},
 			{Auth: Admin, Permission: "platform.roles.read", Scope: ScopeGlobal, Cache: CachePrivateETag, Guard: None, Consent: Exempt},
 		} {
-			a := newAPI(Config{Origins: localOrigin})
+			a := NewAPI(Config{Origins: localOrigin})
 			Register(a, op(method, "/api/check", "bad-cache"), p, echo)
 			if a.VerifyRoutes() == nil {
 				t.Fatal("cacheable write", method)
@@ -297,7 +297,7 @@ func TestConfigSecurity(t *testing.T) {
 		if err := ValidateConfig(cfg); err != nil {
 			t.Fatal(err)
 		}
-		for _, c := range newAPI(cfg).cookies("session", "csrf").SetCookie {
+		for _, c := range NewAPI(cfg).Cookies("session", "csrf").SetCookie {
 			if c.Secure != (origin != localOrigin) {
 				t.Fatal(origin, c.Name)
 			}
@@ -325,7 +325,7 @@ func TestServerProblem(t *testing.T) {
 	before := slog.Default()
 	defer slog.SetDefault(before)
 	ConfigureLogging(&logs)
-	a := newAPI(Config{})
+	a := NewAPI(Config{})
 	Register(a, op("GET", "/api/problem", "fail"), RoutePolicy{Auth: Public, Cache: CacheNoStore, Guard: None, Consent: Exempt}, func(context.Context, *struct{}) (*struct{}, error) { return nil, errors.New("sensitive-credential") })
 	w := httptest.NewRecorder()
 	a.ServeHTTP(w, httptest.NewRequest("GET", "/api/problem", nil))
@@ -334,7 +334,7 @@ func TestServerProblem(t *testing.T) {
 	}
 
 	logs.Reset()
-	cancelAPI := newAPI(Config{})
+	cancelAPI := NewAPI(Config{})
 	Register(cancelAPI, op("GET", "/api/cancel", "cancel"), RoutePolicy{Auth: Public, Cache: CacheNoStore, Guard: None, Consent: Exempt}, func(context.Context, *struct{}) (*struct{}, error) { return nil, context.Canceled })
 
 	canceledCtx, cancel := context.WithCancel(t.Context())

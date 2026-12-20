@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Building2, BookOpen, GraduationCap, History, Search } from 'lucide-vue-next'
+import { Building2, BookOpen, FileText, GraduationCap, History, Search } from 'lucide-vue-next'
 import { DialogContent, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -26,6 +26,7 @@ const icons: Record<SearchKind, Component> = {
   school: Building2,
   course: BookOpen,
   teacher: GraduationCap,
+  resource: FileText,
 }
 const allowed = computed(() => !!access.principal.value && !access.principal.value.consent_required)
 // Key names are not translated; they match the keyboard.

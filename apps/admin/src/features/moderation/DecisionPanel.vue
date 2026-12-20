@@ -12,7 +12,12 @@ import DecisionHistory from './DecisionHistory.vue'
 import { violationCategories } from './violationCategories'
 import { decide, revealAuthor, useDecisionDetail, type Decision, type Schema } from './api'
 
-const props = defineProps<{ id: string; queue: boolean; blocked: boolean }>()
+const props = defineProps<{
+  kinds: Schema['KindSpec'][]
+  id: string
+  queue: boolean
+  blocked: boolean
+}>()
 const emit = defineEmits<{ decided: [message: string]; pending: [busy: boolean, dirty: boolean] }>()
 const { t } = useI18n()
 const { principal, client } = useRuntime()
@@ -31,8 +36,7 @@ const previewTitle = computed(
   () => entry.value?.title || task.value?.preview.title || t('page.moderation.detailTitle'),
 )
 const previewBody = computed(
-  () =>
-    task.value?.preview.proposed_body || task.value?.preview.body || entry.value?.body || '',
+  () => task.value?.preview.proposed_body || task.value?.preview.body || entry.value?.body || '',
 )
 const action = ref<Decision['action']>()
 const reason = ref('')
@@ -81,18 +85,13 @@ function submitReveal() {
   reveal.mutate()
 }
 
+const spec = computed(() => props.kinds.find((k) => k.kind === task.value?.content_kind))
 const actions = computed<Decision['action'][]>(() => {
   const current = entry.value
   if (current?.state === 'withdrawn') return []
   if (task.value)
     return task.value.state === 'waiting'
-      ? [
-          'approve',
-          'reject',
-          ...(task.value.content_kind === 'review_append'
-            ? []
-            : ['hide' as const, 'remove' as const]),
-        ]
+      ? ((spec.value?.actions ?? []) as Decision['action'][])
       : []
   if (!current) return []
   const values: Decision['action'][] = []
@@ -181,9 +180,8 @@ function submit() {
   )
 }
 function quickApprove() {
-  if (busy.value || (!entry.value && !task.value) || task.value?.content_kind === 'review_delete_request') return
-  // On reports, the original quick approval dismisses the report and leaves the review visible.
-  const preferred = task.value?.content_kind === 'review_report' ? 'reject' : 'approve'
+  if (busy.value || (!entry.value && !task.value)) return
+  const preferred = (task.value ? spec.value?.quick_approve : 'approve') as Decision['action']
   if (!actions.value.includes(preferred)) return
   action.value = preferred
   if (!canSubmit.value)
@@ -192,10 +190,15 @@ function quickApprove() {
 }
 function focusReject(hide = false) {
   if (busy.value || (!entry.value && !task.value)) return
-  const preferred =
-    hide || task.value?.content_kind === 'review_report' || !actions.value.includes('reject')
-      ? 'hide'
-      : 'reject'
+  const preferred = (
+    task.value
+      ? hide
+        ? spec.value?.quick_hide
+        : spec.value?.quick_reject
+      : hide || !actions.value.includes('reject')
+        ? 'hide'
+        : 'reject'
+  ) as Decision['action']
   if (!actions.value.includes(preferred)) return
   action.value = preferred
   decisionForm.value?.querySelector<HTMLInputElement>('#decisionpanel-field-category')?.focus()
@@ -225,7 +228,7 @@ defineExpose({
       @retry="refetch()"
     >
       <template v-if="entry || task">
-        <DecisionSummary v-model:show-diff="showDiff" :entry="entry" :task="task" />
+        <DecisionSummary :spec="spec" v-model:show-diff="showDiff" :entry="entry" :task="task" />
         <Button v-if="canReveal" :disabled="busy" @click="revealOpen = true">{{
           t('page.moderation.reveal')
         }}</Button>
@@ -314,12 +317,7 @@ defineExpose({
         }}</Button>
       </form>
     </Modal>
-    <Modal
-      v-model:open="previewZoomOpen"
-      :footer="null"
-      :width="760"
-      :title="previewTitle"
-    >
+    <Modal v-model:open="previewZoomOpen" :footer="null" :width="760" :title="previewTitle">
       <div
         v-if="entry || task"
         class="max-h-[70vh] overflow-y-auto whitespace-pre-wrap break-words text-sm leading-relaxed"

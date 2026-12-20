@@ -1,4 +1,4 @@
-package app
+package appcore
 
 import (
 	"context"
@@ -25,7 +25,7 @@ func TestStore(t *testing.T) {
 	ctx := t.Context()
 	d := testpg.New(t)
 	cfg := Config{DatabaseURL: d.Owner, RuntimeRole: d.Role}
-	if err := Migrate(ctx, cfg); err != nil {
+	if err := New(nil).Migrate(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
 	owner, err := Open(ctx, d.Owner)

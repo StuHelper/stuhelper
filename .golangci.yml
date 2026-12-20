@@ -14,15 +14,18 @@ linters:
               desc: repositories cannot import services
             - pkg: github.com/StuHelper/stuhelper/backend/pkg/app
               desc: repositories cannot import handlers
-        service:
-          files: ["**/backend/internal/domains/**/*.go"]
+        domains:
+          files: ["**/backend/internal/domains/**/*.go", "**/backend/internal/appcore/**/*.go"]
           deny:
             - pkg: github.com/StuHelper/stuhelper/backend/pkg/app
-              desc: services cannot import handlers
+              desc: internal modules cannot import the public facade
+        service:
+          files: ["**/backend/internal/domains/**/*.go", "!**/backend/internal/domains/storage/**", "!**/backend/internal/domains/media/**", "!**/backend/internal/domains/resources/**"]
+          deny:
             - pkg: github.com/danielgtaylor/huma
               desc: keep HTTP in handlers
         handler:
-          files: ["**/backend/pkg/app/http.go", "**/backend/pkg/app/routes.go"]
+          files: ["**/backend/internal/appcore/routes.go"]
           deny:
             - pkg: github.com/StuHelper/stuhelper/backend/db
               desc: handlers call services

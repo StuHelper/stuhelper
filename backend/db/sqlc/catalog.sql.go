@@ -398,11 +398,11 @@ WITH hits AS (
       AND $10::text='' AND ($11::text='' OR EXISTS (
           SELECT FROM core.campuses p WHERE p.school_id=s.id AND p.slug = $11 AND p.status='active'
       ))
-      AND core.search_tokens(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name]) @> core.search_tokens($12::text[])
+      AND ((core.search_tokens(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name]) @> core.search_tokens($12::text[])
       AND NOT EXISTS (
           SELECT FROM unnest($12::text[]) AS term
           WHERE strpos(lower(array_to_string(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name], E'\n')), lower(term))=0
-      )
+      )) OR (length($6::text)>=3 AND $6::text OPERATOR(extensions.<%) core.join_text(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name]) AND extensions.word_similarity($6,core.join_text(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name]))>0.8))
     UNION ALL
     SELECT 'course'::text AS kind,s.slug AS school,c.id::text AS id,c.name,
            ''::text AS title,c.short_code AS short_code,c.course_code AS code,
@@ -418,11 +418,11 @@ WITH hits AS (
     WHERE $8::text IN ('all','course') AND s.status='active' AND ($9::text='' OR s.slug = $9)
       AND c.status='active' AND ($11='' OR (p.slug = $11 AND p.status='active'))
       AND ($10='' OR c.department_id=nullif($10,'')::uuid)
-      AND core.search_tokens(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names) @> core.search_tokens($12::text[])
+      AND ((core.search_tokens(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names) @> core.search_tokens($12::text[])
       AND NOT EXISTS (
           SELECT FROM unnest($12::text[]) AS term
           WHERE strpos(lower(array_to_string(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names, E'\n')), lower(term))=0
-      )
+      )) OR (length($6::text)>=3 AND $6::text OPERATOR(extensions.<%) core.join_text(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names) AND extensions.word_similarity($6,core.join_text(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names))>0.8))
     UNION ALL
     SELECT 'teacher'::text AS kind,s.slug AS school,t.id::text AS id,t.name,
            t.title AS title,t.short_code AS short_code,''::text AS code,
@@ -437,15 +437,15 @@ WITH hits AS (
     WHERE $8::text IN ('all','teacher') AND s.status='active' AND ($9::text='' OR s.slug = $9)
       AND t.status='active' AND ($11='' OR (p.slug = $11 AND p.status='active'))
       AND ($10='' OR t.department_id=nullif($10,'')::uuid)
-      AND core.search_tokens(ARRAY[t.short_code,t.name,t.title] || t.aliases) @> core.search_tokens($12::text[])
+      AND ((core.search_tokens(ARRAY[t.short_code,t.name,t.title] || t.aliases) @> core.search_tokens($12::text[])
       AND NOT EXISTS (
           SELECT FROM unnest($12::text[]) AS term
           WHERE strpos(lower(array_to_string(ARRAY[t.short_code,t.name,t.title] || t.aliases, E'\n')), lower(term))=0
-      )
+      )) OR (length($6::text)>=3 AND $6::text OPERATOR(extensions.<%) core.join_text(ARRAY[t.short_code,t.name,t.title] || t.aliases) AND extensions.word_similarity($6,core.join_text(ARRAY[t.short_code,t.name,t.title] || t.aliases))>0.8))
 )
 SELECT kind, school, id, name, title, short_code, code, credits, department, category_id, category, relevance FROM hits
-WHERE (relevance,name,id,kind) > ($1::int,$2::text,$3::text,$4::text)
-ORDER BY relevance,name,id,kind
+WHERE (relevance,name COLLATE "C",id,kind) > ($1::int,$2::text,$3::text,$4::text)
+ORDER BY relevance,name COLLATE "C",id,kind
 LIMIT $5
 `
 
@@ -501,6 +501,105 @@ func (q *Queries) SearchCatalog(ctx context.Context, arg SearchCatalogParams) ([
 	var items []SearchCatalogRow
 	for rows.Next() {
 		var i SearchCatalogRow
+		if err := rows.Scan(
+			&i.Kind,
+			&i.School,
+			&i.ID,
+			&i.Name,
+			&i.Title,
+			&i.ShortCode,
+			&i.Code,
+			&i.Credits,
+			&i.Department,
+			&i.CategoryID,
+			&i.Category,
+			&i.Relevance,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const searchResources = `-- name: SearchResources :many
+WITH hits AS (
+ SELECT 'resource'::text AS kind,s.slug AS school,r.id::text AS id,r.title AS name,
+ c.name AS title,r.short_code,c.course_code AS code,NULL::numeric AS credits,
+ coalesce(d.name,'')::text AS department,r.category_id::text AS category_id,coalesce(k.names->>'zh-CN','')::text AS category,
+ CASE WHEN lower($6::text) IN (lower(r.title),r.short_code) THEN 0
+ WHEN starts_with(lower(r.title),lower($6)) OR starts_with(r.short_code,$6) THEN 1
+ WHEN strpos(lower(r.title),lower($6))>0 THEN 2
+ ELSE 2000-least(1000,(1000*ts_rank_cd(r.search_tsv,plainto_tsquery('simple',$6)))::int)
+ - (500*extensions.word_similarity($6,core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags)))::int END::int AS relevance
+ FROM core.resources r JOIN core.schools s ON s.id=r.school_id JOIN core.courses c ON c.id=r.course_id
+ JOIN core.resource_categories k ON k.id=r.category_id
+ LEFT JOIN core.departments d ON d.id=c.department_id LEFT JOIN core.campuses p ON p.id=r.campus_id
+ WHERE $7::text IN ('all','resource') AND r.state='published' AND s.status='active' AND c.status='active'
+ AND ($8::text='' OR s.slug = $8) AND ($9::text='' OR (p.slug = $9 AND p.status='active'))
+ AND ($10::text='' OR c.department_id=nullif($10,'')::uuid)
+ AND ((core.search_tokens(ARRAY[r.short_code,r.title,r.description] || r.tags) @> core.search_tokens($11::text[])
+ AND NOT EXISTS (SELECT FROM unnest($11::text[]) AS term WHERE strpos(lower(core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags)),lower(term))=0))
+ OR (length($6)>=3 AND extensions.word_similarity($6,core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags))>=0.45)
+ OR r.search_tsv @@ plainto_tsquery('simple',$6))
+)
+SELECT kind, school, id, name, title, short_code, code, credits, department, category_id, category, relevance FROM hits WHERE (relevance,name COLLATE "C",id,kind) > ($1::int,$2::text,$3::text,$4::text)
+ORDER BY relevance,name COLLATE "C",id,kind LIMIT $5
+`
+
+type SearchResourcesParams struct {
+	LastRank   int32    `json:"last_rank"`
+	LastLabel  string   `json:"last_label"`
+	LastID     string   `json:"last_id"`
+	LastKind   string   `json:"last_kind"`
+	PageSize   int32    `json:"page_size"`
+	Query      string   `json:"query"`
+	Kind       string   `json:"kind"`
+	School     string   `json:"school"`
+	Campus     string   `json:"campus"`
+	Department string   `json:"department"`
+	Words      []string `json:"words"`
+}
+
+type SearchResourcesRow struct {
+	Kind       string         `json:"kind"`
+	School     string         `json:"school"`
+	ID         string         `json:"id"`
+	Name       string         `json:"name"`
+	Title      string         `json:"title"`
+	ShortCode  string         `json:"short_code"`
+	Code       string         `json:"code"`
+	Credits    pgtype.Numeric `json:"credits"`
+	Department string         `json:"department"`
+	CategoryID string         `json:"category_id"`
+	Category   string         `json:"category"`
+	Relevance  int32          `json:"relevance"`
+}
+
+func (q *Queries) SearchResources(ctx context.Context, arg SearchResourcesParams) ([]SearchResourcesRow, error) {
+	rows, err := q.db.Query(ctx, searchResources,
+		arg.LastRank,
+		arg.LastLabel,
+		arg.LastID,
+		arg.LastKind,
+		arg.PageSize,
+		arg.Query,
+		arg.Kind,
+		arg.School,
+		arg.Campus,
+		arg.Department,
+		arg.Words,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SearchResourcesRow
+	for rows.Next() {
+		var i SearchResourcesRow
 		if err := rows.Scan(
 			&i.Kind,
 			&i.School,

@@ -1,0 +1,176 @@
+package storage
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	cos "github.com/tencentyun/cos-go-sdk-v5"
+)
+
+type bucket struct {
+	bucket *string
+	s      *s3.Client
+	c      *cos.Client
+}
+
+func newS3() *bucket {
+	o := s3.Options{HTTPClient: client(), Region: env("REGION"), Credentials: credentials.NewStaticCredentialsProvider(env("ACCESS_KEY"), env("SECRET_KEY"), ""), UsePathStyle: env("PATH_STYLE") == "true", RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired}
+	if ep := env("ENDPOINT"); ep != "" {
+		o.BaseEndpoint = &ep
+	}
+	return &bucket{bucket: aws.String(env("BUCKET")), s: s3.New(o)}
+}
+func newCOS(u *url.URL, id, secret string) *bucket {
+	hc := client()
+	hc.Transport = &cos.AuthorizationTransport{SecretID: id, SecretKey: secret}
+	c := cos.NewClient(&cos.BaseURL{BucketURL: u}, hc)
+	c.Conf.EnableCRC = true
+	return &bucket{c: c}
+}
+func (b *bucket) Kind() string {
+	if b.c != nil {
+		return "cos"
+	}
+	return "s3"
+}
+func cloudError(err error) error {
+	var e interface{ HTTPStatusCode() int }
+	var ce *cos.ErrorResponse
+	if errors.As(err, &e) && e.HTTPStatusCode() == 404 || errors.As(err, &ce) && ce.Response != nil && ce.Response.StatusCode == 404 {
+		return ErrNotFound
+	}
+	if err != nil {
+		return ErrStorage
+	}
+	return nil
+}
+func (b *bucket) HealthCheck(ctx context.Context) error {
+	if b.c != nil {
+		_, err := b.c.Bucket.Head(ctx)
+		return cloudError(err)
+	}
+	_, err := b.s.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: b.bucket})
+	return cloudError(err)
+}
+func (b *bucket) Put(ctx context.Context, k string, f *os.File) error {
+	if !valid(k) {
+		return ErrKey
+	}
+	if b.c != nil {
+		_, _, err := b.c.Object.Upload(ctx, k, f.Name(), &cos.MultiUploadOptions{PartSize: 8, ThreadPoolSize: 2})
+		return cloudError(err)
+	}
+	if _, err := f.Seek(0, 0); err != nil {
+		return err
+	}
+	stat, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	const chunk = 8 << 20
+	if stat.Size() <= chunk {
+		_, err = b.s.PutObject(ctx, &s3.PutObjectInput{Bucket: b.bucket, Key: &k, Body: f})
+		return cloudError(err)
+	}
+	up, err := b.s.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{Bucket: b.bucket, Key: &k})
+	if err != nil {
+		return cloudError(err)
+	}
+	done := false
+	defer func() {
+		if !done {
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			defer cancel()
+			_, _ = b.s.AbortMultipartUpload(cleanup, &s3.AbortMultipartUploadInput{Bucket: b.bucket, Key: &k, UploadId: up.UploadId})
+		}
+	}()
+	parts := []types.CompletedPart{}
+	for start := int64(0); start < stat.Size(); start += chunk {
+		n := int32(len(parts) + 1)
+		part, err := b.s.UploadPart(ctx, &s3.UploadPartInput{Bucket: b.bucket, Key: &k, UploadId: up.UploadId, PartNumber: &n, Body: io.NewSectionReader(f, start, min(chunk, stat.Size()-start))})
+		if err != nil {
+			return cloudError(err)
+		}
+		parts = append(parts, types.CompletedPart{PartNumber: &n, ETag: part.ETag})
+	}
+	_, err = b.s.CompleteMultipartUpload(ctx, &s3.CompleteMultipartUploadInput{Bucket: b.bucket, Key: &k, UploadId: up.UploadId, MultipartUpload: &types.CompletedMultipartUpload{Parts: parts}})
+	done = err == nil
+	return cloudError(err)
+
+}
+func (b *bucket) Stat(ctx context.Context, k string) (int64, error) {
+	if !valid(k) {
+		return 0, ErrKey
+	}
+	if b.c != nil {
+		r, err := b.c.Object.Head(ctx, k, nil)
+		if err != nil {
+			return 0, cloudError(err)
+		}
+		return strconv.ParseInt(r.Header.Get("Content-Length"), 10, 64)
+	}
+	r, err := b.s.HeadObject(ctx, &s3.HeadObjectInput{Bucket: b.bucket, Key: &k})
+	if err != nil {
+		return 0, cloudError(err)
+	}
+	return aws.ToInt64(r.ContentLength), nil
+}
+func (b *bucket) Delete(ctx context.Context, k string) error {
+	if !valid(k) {
+		return ErrKey
+	}
+	if b.c != nil {
+		_, err := b.c.Object.Delete(ctx, k)
+		return cloudError(err)
+	}
+	_, err := b.s.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: b.bucket, Key: &k})
+	return cloudError(err)
+}
+func (b *bucket) Open(ctx context.Context, k string) (io.ReadCloser, error) {
+	return b.read(ctx, k, "")
+}
+func (b *bucket) OpenRange(ctx context.Context, k string, start, n int64) (io.ReadCloser, error) {
+	if start < 0 || n < 1 {
+		return nil, ErrKey
+	}
+	return b.read(ctx, k, fmt.Sprintf("bytes=%d-%d", start, start+n-1))
+}
+func checkRange(body io.ReadCloser, requested, received string) (io.ReadCloser, error) {
+	if requested != "" && !strings.HasPrefix(received, strings.Replace(requested, "=", " ", 1)+"/") {
+		_ = body.Close()
+		return nil, ErrStorage
+	}
+	return body, nil
+}
+func (b *bucket) read(ctx context.Context, k, span string) (io.ReadCloser, error) {
+	if !valid(k) {
+		return nil, ErrKey
+	}
+	if b.c != nil {
+		r, err := b.c.Object.Get(ctx, k, &cos.ObjectGetOptions{Range: span})
+		if err != nil {
+			return nil, cloudError(err)
+		}
+		return checkRange(r.Body, span, r.Header.Get("Content-Range"))
+	}
+	in := &s3.GetObjectInput{Bucket: b.bucket, Key: &k}
+	if span != "" {
+		in.Range = &span
+	}
+	r, err := b.s.GetObject(ctx, in)
+	if err != nil {
+		return nil, cloudError(err)
+	}
+	return checkRange(r.Body, span, aws.ToString(r.ContentRange))
+}

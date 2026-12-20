@@ -1,4 +1,4 @@
-package app
+package appcore
 
 import (
 	"context"
@@ -35,15 +35,16 @@ func (finalizeClosures) Kind() string { return "finalize_account_closures" }
 
 type closureFinalizer struct {
 	river.WorkerDefaults[finalizeClosures]
-	pool *pgxpool.Pool
+	extensions []Extension
+	pool       *pgxpool.Pool
 }
 
 func (w *closureFinalizer) Work(ctx context.Context, _ *river.Job[finalizeClosures]) error {
-	_, err := finalizeExpiredClosures(ctx, w.pool)
+	_, err := FinalizeExpiredClosures(ctx, w.pool, w.extensions...)
 	return err
 }
 
-func finalizeExpiredClosures(ctx context.Context, pool *pgxpool.Pool) (int, error) {
+func FinalizeExpiredClosures(ctx context.Context, pool *pgxpool.Pool, ext ...Extension) (int, error) {
 	total := 0
 	cursor := "00000000-0000-0000-0000-000000000000"
 	for {
@@ -55,7 +56,7 @@ func finalizeExpiredClosures(ctx context.Context, pool *pgxpool.Pool) (int, erro
 			cursor = uid
 			var finalized bool
 			err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-				if err := guardClosure(ctx, tx, uid); err != nil {
+				if err := GuardClosure(ctx, tx, uid); err != nil {
 					return err
 				}
 				q := sqlc.New(tx)
@@ -75,11 +76,18 @@ func finalizeExpiredClosures(ctx context.Context, pool *pgxpool.Pool) (int, erro
 				if _, err = tx.Exec(ctx, "DELETE FROM core.review_drafts WHERE author_id=$1", uid); err != nil {
 					return err
 				}
+				for _, e := range ext {
+					if c, ok := e.(ClosureCleaner); ok {
+						if err = c.CloseAccount(ctx, tx, uid); err != nil {
+							return err
+						}
+					}
+				}
 				finalized = true
-				return insertAudit(ctx, tx, uid, auditEvent{
-					action: "account.closure.finalized", kind: "user", target: uid,
-					reason: "cooling period elapsed", scope: globalScope,
-					after: map[string]any{"status": "disabled"},
+				return InsertAudit(ctx, tx, uid, AuditEvent{
+					Action: "account.closure.finalized", Kind: "user", Target: uid,
+					Reason: "cooling period elapsed", Scope: GlobalScope,
+					After: map[string]any{"status": "disabled"},
 				})
 			})
 			if err != nil {
@@ -94,6 +102,13 @@ func finalizeExpiredClosures(ctx context.Context, pool *pgxpool.Pool) (int, erro
 				slog.ErrorContext(ctx, "account closure finalization failed", "user_id", uid, "cause_type", fmt.Sprintf("%T", err), "sqlstate", state)
 			} else if finalized {
 				total++
+				for _, e := range ext {
+					if hook, ok := e.(ClosureFinalizer); ok {
+						if cleanupErr := hook.AfterClosure(ctx, pool, uid); cleanupErr != nil {
+							slog.ErrorContext(ctx, "deferred account cleanup failed", "module", e.Capability(), "cause_type", fmt.Sprintf("%T", cleanupErr))
+						}
+					}
+				}
 			}
 		}
 	}
@@ -109,8 +124,11 @@ type draftReaper struct {
 }
 
 func (w *draftReaper) Work(ctx context.Context, _ *river.Job[expireReviewDrafts]) error {
+	return ReapDrafts(ctx, w.pool)
+}
+func ReapDrafts(ctx context.Context, pool *pgxpool.Pool) error {
 	for {
-		tag, err := w.pool.Exec(ctx, `DELETE FROM core.review_drafts WHERE id IN (
+		tag, err := pool.Exec(ctx, `DELETE FROM core.review_drafts WHERE id IN (
  SELECT id FROM core.review_drafts WHERE expires_at<=now() ORDER BY expires_at LIMIT 200 FOR UPDATE SKIP LOCKED)`)
 		if err != nil || tag.RowsAffected() < 200 {
 			return err
@@ -122,7 +140,7 @@ func (b *Builder) jobs(p *pgxpool.Pool) (*river.Client[pgx.Tx], error) {
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &draftReaper{pool: p})
 	river.AddWorker(workers, &reaper{pool: p})
-	river.AddWorker(workers, &closureFinalizer{pool: p})
+	river.AddWorker(workers, &closureFinalizer{pool: p, extensions: b.extensions})
 	for _, e := range b.extensions {
 		if reg, ok := e.(WorkerRegistrar); ok {
 			if err := reg.RegisterWorkers(workers, p); err != nil {
@@ -130,14 +148,27 @@ func (b *Builder) jobs(p *pgxpool.Pool) (*river.Client[pgx.Tx], error) {
 			}
 		}
 	}
-	return river.NewClient(riverpgxv5.New(p), &river.Config{
+	cfg := &river.Config{
 		Schema: "platform", Workers: workers, Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 2}},
 		PeriodicJobs: []*river.PeriodicJob{
 			river.NewPeriodicJob(river.PeriodicInterval(time.Hour), func() (river.JobArgs, *river.InsertOpts) { return expireReviewDrafts{}, nil }, nil),
 			river.NewPeriodicJob(river.PeriodicInterval(time.Hour), func() (river.JobArgs, *river.InsertOpts) { return expireReplays{}, nil }, nil),
 			river.NewPeriodicJob(river.PeriodicInterval(time.Hour), func() (river.JobArgs, *river.InsertOpts) { return finalizeClosures{}, nil }, nil),
 		},
-	})
+	}
+	for _, e := range b.extensions {
+		if r, ok := e.(PeriodicJobRegistrar); ok {
+			jobs, queues := r.PeriodicJobs()
+			cfg.PeriodicJobs = append(cfg.PeriodicJobs, jobs...)
+			for name, q := range queues {
+				if _, dup := cfg.Queues[name]; dup {
+					return nil, fmt.Errorf("duplicate queue %s", name)
+				}
+				cfg.Queues[name] = q
+			}
+		}
+	}
+	return river.NewClient(riverpgxv5.New(p), cfg)
 }
 
 func startJobs(lc fx.Lifecycle, a *API) {

@@ -134,11 +134,11 @@ func (in mergeInput) merge() catalog.Merge {
 	return catalog.Merge{SourceID: in.ID, TargetID: in.Body.TargetID, SourceRevision: in.Body.SourceRevision, TargetRevision: in.Body.TargetRevision}
 }
 
-func (a *API) entryRoutes() {
-	policy := adminPolicy(catalogManage, ScopeResource)
+func (a *routes) entryRoutes() {
+	policy := AdminPolicy(catalogManage, ScopeResource)
 	const courses = adminSchoolPath + "/courses"
 	const teachers = adminSchoolPath + "/teachers"
-	Register(a, op("POST", courses, "createCourse"), policy, func(ctx context.Context, in *createInput[createCourse]) (*output[catalog.CourseItem], error) {
+	Register(a.API, op("POST", courses, "createCourse"), policy, func(ctx context.Context, in *createInput[createCourse]) (*output[catalog.CourseItem], error) {
 		b := in.Body
 		opt := catalogWrite{api: a, kind: "course", action: "create", school: in.School, reason: b.Reason, key: in.Key, request: in}
 		opt.authorize = func(w *catalog.Writer) error {
@@ -159,7 +159,7 @@ func (a *API) entryRoutes() {
 			return saved, nil
 		})
 	})
-	Register(a, op("PATCH", courses+"/{id}", "updateCourse"), policy, func(ctx context.Context, in *patchInput[patchCourse]) (*output[catalog.CourseItem], error) {
+	Register(a.API, op("PATCH", courses+"/{id}", "updateCourse"), policy, func(ctx context.Context, in *patchInput[patchCourse]) (*output[catalog.CourseItem], error) {
 		b := in.Body
 		opt := catalogWrite{api: a, kind: "course", action: "update", exclusive: b.CampusID.Sent, school: in.School, reason: b.Reason}
 		return writeCatalog(ctx, opt, func(tx *catalogTx) (catalog.CourseItem, error) {
@@ -168,7 +168,7 @@ func (a *API) entryRoutes() {
 				return c, err
 			}
 			if c.Revision != b.Revision {
-				return c, conflict()
+				return c, Conflict()
 			}
 			tx.before, tx.target = c, c.ID
 			oldCampus := tx.CampusSlug(c.CampusID)
@@ -186,7 +186,7 @@ func (a *API) entryRoutes() {
 			return saved, nil
 		})
 	})
-	Register(a, op("POST", courses+"/{id}/merge", "mergeCourse"), policy, func(ctx context.Context, in *mergeInput) (*output[catalog.CourseItem], error) {
+	Register(a.API, op("POST", courses+"/{id}/merge", "mergeCourse"), policy, func(ctx context.Context, in *mergeInput) (*output[catalog.CourseItem], error) {
 		m := in.merge()
 		var pair catalog.Pair[catalog.CourseItem]
 		opt := catalogWrite{api: a, kind: "course", action: "merge", school: in.School, reason: in.Body.Reason, key: in.Key, exclusive: true, request: in}
@@ -209,7 +209,7 @@ func (a *API) entryRoutes() {
 			return after.Target, nil
 		})
 	})
-	Register(a, op("POST", teachers, "createTeacher"), policy, func(ctx context.Context, in *createInput[createTeacher]) (*output[catalog.Teacher], error) {
+	Register(a.API, op("POST", teachers, "createTeacher"), policy, func(ctx context.Context, in *createInput[createTeacher]) (*output[catalog.Teacher], error) {
 		b := in.Body
 		opt := catalogWrite{api: a, kind: "teacher", action: "create", school: in.School, reason: b.Reason, key: in.Key, request: in}
 		opt.authorize = func(w *catalog.Writer) error {
@@ -228,7 +228,7 @@ func (a *API) entryRoutes() {
 			return saved, nil
 		})
 	})
-	Register(a, op("PATCH", teachers+"/{id}", "updateTeacher"), policy, func(ctx context.Context, in *patchInput[patchTeacher]) (*output[catalog.Teacher], error) {
+	Register(a.API, op("PATCH", teachers+"/{id}", "updateTeacher"), policy, func(ctx context.Context, in *patchInput[patchTeacher]) (*output[catalog.Teacher], error) {
 		b := in.Body
 		opt := catalogWrite{api: a, kind: "teacher", action: "update", exclusive: b.CampusID.Sent, school: in.School, reason: b.Reason}
 		return writeCatalog(ctx, opt, func(tx *catalogTx) (catalog.Teacher, error) {
@@ -237,7 +237,7 @@ func (a *API) entryRoutes() {
 				return t, err
 			}
 			if t.Revision != b.Revision {
-				return t, conflict()
+				return t, Conflict()
 			}
 			tx.before, tx.target = t, t.ID
 			oldCampus := tx.CampusSlug(t.CampusID)
@@ -255,7 +255,7 @@ func (a *API) entryRoutes() {
 			return saved, nil
 		})
 	})
-	Register(a, op("POST", teachers+"/{id}/merge", "mergeTeacher"), policy, func(ctx context.Context, in *mergeInput) (*output[catalog.Teacher], error) {
+	Register(a.API, op("POST", teachers+"/{id}/merge", "mergeTeacher"), policy, func(ctx context.Context, in *mergeInput) (*output[catalog.Teacher], error) {
 		m := in.merge()
 		var pair catalog.Pair[catalog.Teacher]
 		opt := catalogWrite{api: a, kind: "teacher", action: "merge", school: in.School, reason: in.Body.Reason, key: in.Key, exclusive: true, request: in}

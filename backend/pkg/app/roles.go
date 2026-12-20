@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"slices"
-	"strings"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/jackc/pgx/v5"
@@ -27,21 +26,6 @@ type deleteInput struct {
 	Body *ReasonInput
 }
 
-func (s session) canDelegate(role sqlc.RolesRow, scope Scope) bool {
-	if s.IsSuperAdmin {
-		return true
-	}
-	if role.IsSystem || role.Code == "super_admin" {
-		return false
-	}
-	for _, permission := range role.Permissions {
-		if strings.HasPrefix(permission, "platform.") || !s.allows(permission, scope) {
-			return false
-		}
-	}
-	return true
-}
-
 // Serialize permission replacement with binding changes for this role.
 func lockRole(ctx context.Context, tx pgx.Tx, id string) (sqlc.RolesRow, error) {
 	var r sqlc.RolesRow
@@ -53,46 +37,20 @@ func lockRole(ctx context.Context, tx pgx.Tx, id string) (sqlc.RolesRow, error) 
 	return r, err
 }
 
-// Serialize both closure and binding changes on the system role before locking a user.
-// Use a separate statement after the lock so READ COMMITTED sees the previous holder's commit.
-func guardClosure(ctx context.Context, tx pgx.Tx, uid string) error {
-	var roleID string
-	if err := tx.QueryRow(ctx, "SELECT id::text FROM platform.roles WHERE code='super_admin' AND is_system FOR UPDATE").Scan(&roleID); err != nil {
-		return err
-	}
-	return guardGlobalAdmin(ctx, tx, roleID, uid)
-}
-
-func guardGlobalAdmin(ctx context.Context, tx pgx.Tx, roleID, uid string) error {
-	var protected bool
-	err := tx.QueryRow(ctx, `WITH admins AS (
- SELECT u.id, (`+activeUserSQL+`) AS active FROM platform.role_bindings b JOIN identity.users u ON u.id=b.user_id
- WHERE b.role_id=$1 AND b.school='*' AND b.campus='*' AND b.module='*' AND b.group_id='*'
- )
- SELECT EXISTS(SELECT FROM admins WHERE id=$2) AND NOT EXISTS(SELECT FROM admins WHERE id<>$2 AND active)`, roleID, uid).Scan(&protected)
-	if err != nil {
-		return err
-	}
-	if protected {
-		return conflict()
-	}
-	return nil
-}
-
-func (a *API) saveRole(ctx context.Context, id string, in roleChange) (*output[sqlc.RolesRow], error) {
-	registered := a.permissions()
+func (a *routes) saveRole(ctx context.Context, id string, in roleChange) (*output[sqlc.RolesRow], error) {
+	registered := a.Permissions()
 	for _, p := range in.Permissions {
 		if !slices.Contains(registered, p) {
-			return nil, invalid()
+			return nil, Invalid()
 		}
 	}
 	role := sqlc.RolesRow{ID: id, Code: in.Code, Permissions: in.Permissions}
-	actor := currentSession(ctx)
-	if in.Code == "super_admin" || !actor.canDelegate(role, globalScope) {
-		return nil, forbidden()
+	actor := CurrentSession(ctx)
+	if in.Code == "super_admin" || !actor.CanDelegate(role, GlobalScope) {
+		return nil, Forbidden()
 	}
-	err := a.audited(ctx, in.Reason, func(tx pgx.Tx) (auditEvent, error) {
-		event := auditEvent{action: "role.create", kind: "role", scope: globalScope}
+	err := a.Audited(ctx, in.Reason, func(tx pgx.Tx) (AuditEvent, error) {
+		event := AuditEvent{Action: "role.create", Kind: "role", Scope: GlobalScope}
 		var old sqlc.RolesRow
 		var err error
 		if id != "" {
@@ -101,22 +59,22 @@ func (a *API) saveRole(ctx context.Context, id string, in roleChange) (*output[s
 				return event, err
 			}
 		}
-		actor, err := authorizeInTx(ctx, tx, "platform.roles.manage", globalScope, in.Reason)
+		actor, err := AuthorizeInTx(ctx, tx, "platform.roles.manage", GlobalScope, in.Reason)
 		if err != nil {
 			return event, err
 		}
-		if !actor.canDelegate(role, globalScope) {
-			return event, forbidden()
+		if !actor.CanDelegate(role, GlobalScope) {
+			return event, Forbidden()
 		}
 		if id == "" {
 			if err := tx.QueryRow(ctx, "INSERT INTO platform.roles(code) VALUES ($1) RETURNING id::text", in.Code).Scan(&role.ID); err != nil {
 				return event, err
 			}
 		} else {
-			if old.IsSystem || !actor.canDelegate(old, globalScope) {
-				return event, forbidden()
+			if old.IsSystem || !actor.CanDelegate(old, GlobalScope) {
+				return event, Forbidden()
 			}
-			event.action, event.before = "role.update", old
+			event.Action, event.Before = "role.update", old
 			if _, err = tx.Exec(ctx, "UPDATE platform.roles SET code=$2,updated_at=now() WHERE id=$1", id, in.Code); err != nil {
 				return event, err
 			}
@@ -124,28 +82,28 @@ func (a *API) saveRole(ctx context.Context, id string, in roleChange) (*output[s
 				return event, err
 			}
 		}
-		event.target, event.after = role.ID, role
+		event.Target, event.After = role.ID, role
 		_, err = tx.Exec(ctx, "INSERT INTO platform.role_permissions(role_id,permission) SELECT $1,unnest($2::text[])", role.ID, in.Permissions)
 		return event, err
 	})
 	return &output[sqlc.RolesRow]{role}, err
 }
 
-func (a *API) deleteRole(ctx context.Context, in *deleteInput) (*struct{}, error) {
-	err := a.audited(ctx, in.Body.value(), func(tx pgx.Tx) (auditEvent, error) {
-		event := auditEvent{action: "role.delete", kind: "role", target: in.ID, scope: globalScope}
+func (a *routes) deleteRole(ctx context.Context, in *deleteInput) (*struct{}, error) {
+	err := a.Audited(ctx, in.Body.Value(), func(tx pgx.Tx) (AuditEvent, error) {
+		event := AuditEvent{Action: "role.delete", Kind: "role", Target: in.ID, Scope: GlobalScope}
 		old, err := lockRole(ctx, tx, in.ID)
 		if err != nil {
 			return event, err
 		}
-		actor, err := authorizeInTx(ctx, tx, "platform.roles.manage", globalScope, in.Body.value())
+		actor, err := AuthorizeInTx(ctx, tx, "platform.roles.manage", GlobalScope, in.Body.Value())
 		if err != nil {
 			return event, err
 		}
-		if old.IsSystem || !actor.canDelegate(old, globalScope) {
-			return event, forbidden()
+		if old.IsSystem || !actor.CanDelegate(old, GlobalScope) {
+			return event, Forbidden()
 		}
-		event.before = old
+		event.Before = old
 		_, err = tx.Exec(ctx, "DELETE FROM platform.roles WHERE id=$1", in.ID)
 		return event, err
 	})
@@ -192,29 +150,29 @@ func bindingScope(b BindingRecord) Scope {
 	return Scope{School: b.School, Campus: b.Campus, Module: b.Module, GroupID: b.GroupID}
 }
 
-func (a *API) bind(ctx context.Context, in *bindingInput) (*output[BindingView], error) {
+func (a *routes) bind(ctx context.Context, in *bindingInput) (*output[BindingView], error) {
 	v := in.Body
 	var b BindingRecord
-	err := a.audited(ctx, v.Reason, func(tx pgx.Tx) (auditEvent, error) {
-		event := auditEvent{action: "binding.create", kind: "binding", scope: v.Scope}
+	err := a.Audited(ctx, v.Reason, func(tx pgx.Tx) (AuditEvent, error) {
+		event := AuditEvent{Action: "binding.create", Kind: "binding", Scope: v.Scope}
 		role, err := lockRole(ctx, tx, v.RoleID)
 		if err != nil {
 			return event, err
 		}
 		var userID string
 		var active bool
-		if err = tx.QueryRow(ctx, "SELECT id::text,"+activeUserSQL+" FROM identity.users WHERE username=$1 FOR UPDATE", v.Username).Scan(&userID, &active); err != nil {
+		if err = tx.QueryRow(ctx, "SELECT id::text,"+ActiveUserSQL+" FROM identity.users WHERE username=$1 FOR UPDATE", v.Username).Scan(&userID, &active); err != nil {
 			return event, err
 		}
-		actor, err := authorizeInTx(ctx, tx, "platform.bindings.manage", v.Scope, v.Reason)
+		actor, err := AuthorizeInTx(ctx, tx, "platform.bindings.manage", v.Scope, v.Reason)
 		if err != nil {
 			return event, err
 		}
-		if !actor.canDelegate(role, v.Scope) || (role.IsSystem && v.Scope != globalScope) {
-			return event, forbidden()
+		if !actor.CanDelegate(role, v.Scope) || (role.IsSystem && v.Scope != GlobalScope) {
+			return event, Forbidden()
 		}
 		if !active {
-			return event, conflict()
+			return event, Conflict()
 		}
 		err = tx.QueryRow(ctx, `WITH inserted AS (
             INSERT INTO platform.role_bindings(user_id,role_id,school,campus,module,group_id)
@@ -224,17 +182,17 @@ func (a *API) bind(ctx context.Context, in *bindingInput) (*output[BindingView],
         FROM inserted b JOIN identity.users u ON u.id=b.user_id JOIN platform.roles r ON r.id=b.role_id`,
 			userID, v.RoleID, v.School, v.Campus, v.Module, v.GroupID).Scan(
 			&b.ID, &b.UserID, &b.Username, &b.DisplayName, &b.RoleID, &b.RoleCode, &b.School, &b.Campus, &b.Module, &b.GroupID)
-		event.target, event.after = b.ID, b
+		event.Target, event.After = b.ID, b
 		return event, err
 	})
 	return &output[BindingView]{BindingView{BindingRecord: b, CanRevoke: true}}, err
 }
 
-func (a *API) unbind(ctx context.Context, in *unbindInput) (*struct{}, error) {
-	actor := currentSession(ctx)
-	err := a.audited(ctx, in.Body.value(), func(tx pgx.Tx) (auditEvent, error) {
+func (a *routes) unbind(ctx context.Context, in *unbindInput) (*struct{}, error) {
+	actor := CurrentSession(ctx)
+	err := a.Audited(ctx, in.Body.Value(), func(tx pgx.Tx) (AuditEvent, error) {
 		var b BindingRecord
-		event := auditEvent{action: "binding.delete", kind: "binding", target: in.ID}
+		event := AuditEvent{Action: "binding.delete", Kind: "binding", Target: in.ID}
 		err := tx.QueryRow(ctx, `SELECT b.id::text,b.user_id::text,u.username,u.display_name,b.role_id::text,r.code,b.school,b.campus,b.module,b.group_id
             FROM platform.role_bindings b
             JOIN identity.users u ON u.id=b.user_id
@@ -244,69 +202,69 @@ func (a *API) unbind(ctx context.Context, in *unbindInput) (*struct{}, error) {
 		if err != nil {
 			return event, err
 		}
-		event.scope = bindingScope(b)
-		event.before = b
-		if !actor.allows("platform.bindings.manage", event.scope) {
-			return event, forbidden()
+		event.Scope = bindingScope(b)
+		event.Before = b
+		if !actor.Allows("platform.bindings.manage", event.Scope) {
+			return event, Forbidden()
 		}
 		role, err := lockRole(ctx, tx, b.RoleID)
 		if err != nil {
 			return event, err
 		}
-		actor, err := authorizeInTx(ctx, tx, "platform.bindings.manage", event.scope, in.Body.value())
+		actor, err := AuthorizeInTx(ctx, tx, "platform.bindings.manage", event.Scope, in.Body.Value())
 		if err != nil {
 			return event, err
 		}
-		if !actor.canDelegate(role, event.scope) {
-			return event, forbidden()
+		if !actor.CanDelegate(role, event.Scope) {
+			return event, Forbidden()
 		}
-		if role.IsSystem && role.Code == "super_admin" && event.scope == globalScope {
-			if err = guardGlobalAdmin(ctx, tx, b.RoleID, b.UserID); err != nil {
+		if role.IsSystem && role.Code == "super_admin" && event.Scope == GlobalScope {
+			if err = GuardGlobalAdmin(ctx, tx, b.RoleID, b.UserID); err != nil {
 				return event, err
 			}
 		}
 		tag, err := tx.Exec(ctx, "DELETE FROM platform.role_bindings WHERE id=$1", b.ID)
 		if err == nil && tag.RowsAffected() == 0 {
-			return event, notFound()
+			return event, NotFound()
 		}
 		return event, err
 	})
 	return &struct{}{}, err
 }
 
-func (a *API) accessRoutes() {
+func (a *routes) accessRoutes() {
 	const base = "/api/v1/admin/"
-	Register(a, op("GET", base+"roles", "roles"), adminPolicy("platform.roles.read", ScopeGlobal), func(ctx context.Context, _ *struct{}) (*output[[]sqlc.RolesRow], error) {
-		roles, err := a.store.queries.Roles(ctx)
+	Register(a.API, op("GET", base+"roles", "roles"), AdminPolicy("platform.roles.read", ScopeGlobal), func(ctx context.Context, _ *struct{}) (*output[[]sqlc.RolesRow], error) {
+		roles, err := a.Queries().Roles(ctx)
 		return &output[[]sqlc.RolesRow]{roles}, err
 	})
-	Register(a, op("GET", base+"assignable-roles", "assignableRoles"), adminPolicy("platform.bindings.read", ScopeScoped), func(ctx context.Context, in *ScopeFilter) (*output[[]sqlc.RolesRow], error) {
-		scope := in.scope()
-		actor := currentSession(ctx)
-		roles, err := a.store.queries.Roles(ctx)
+	Register(a.API, op("GET", base+"assignable-roles", "assignableRoles"), AdminPolicy("platform.bindings.read", ScopeScoped), func(ctx context.Context, in *ScopeFilter) (*output[[]sqlc.RolesRow], error) {
+		scope := in.FilterScope()
+		actor := CurrentSession(ctx)
+		roles, err := a.Queries().Roles(ctx)
 		if err != nil {
 			return nil, err
 		}
 		allowed := make([]sqlc.RolesRow, 0, len(roles))
 		for _, role := range roles {
-			if actor.canDelegate(role, scope) && (!role.IsSystem || scope == globalScope) {
+			if actor.CanDelegate(role, scope) && (!role.IsSystem || scope == GlobalScope) {
 				allowed = append(allowed, role)
 			}
 		}
 		return &output[[]sqlc.RolesRow]{allowed}, nil
 	})
-	manage := adminPolicy("platform.roles.manage", ScopeGlobal)
-	Register(a, op("POST", base+"roles", "createRole"), manage, func(ctx context.Context, in *roleInput) (*output[sqlc.RolesRow], error) {
+	manage := AdminPolicy("platform.roles.manage", ScopeGlobal)
+	Register(a.API, op("POST", base+"roles", "createRole"), manage, func(ctx context.Context, in *roleInput) (*output[sqlc.RolesRow], error) {
 		return a.saveRole(ctx, "", in.Body)
 	})
-	Register(a, op("PUT", base+"roles/{id}", "replaceRole"), manage, func(ctx context.Context, in *replaceRoleInput) (*output[sqlc.RolesRow], error) {
+	Register(a.API, op("PUT", base+"roles/{id}", "replaceRole"), manage, func(ctx context.Context, in *replaceRoleInput) (*output[sqlc.RolesRow], error) {
 		return a.saveRole(ctx, in.ID, in.Body)
 	})
-	Register(a, op("DELETE", base+"roles/{id}", "deleteRole"), manage, a.deleteRole)
-	Register(a, op("GET", base+"bindings", "bindings"), adminPolicy("platform.bindings.read", ScopeScoped), func(ctx context.Context, in *ScopeFilter) (*output[[]BindingView], error) {
-		scope := in.scope()
-		actor := currentSession(ctx)
-		rows, err := a.store.queries.Bindings(ctx, sqlc.BindingsParams{School: scope.School, Campus: scope.Campus, Module: scope.Module, GroupID: scope.GroupID})
+	Register(a.API, op("DELETE", base+"roles/{id}", "deleteRole"), manage, a.deleteRole)
+	Register(a.API, op("GET", base+"bindings", "bindings"), AdminPolicy("platform.bindings.read", ScopeScoped), func(ctx context.Context, in *ScopeFilter) (*output[[]BindingView], error) {
+		scope := in.FilterScope()
+		actor := CurrentSession(ctx)
+		rows, err := a.Queries().Bindings(ctx, sqlc.BindingsParams{School: scope.School, Campus: scope.Campus, Module: scope.Module, GroupID: scope.GroupID})
 		if err != nil {
 			return nil, err
 		}
@@ -321,12 +279,12 @@ func (a *API) accessRoutes() {
 			rowScope := bindingScope(rec)
 			views = append(views, BindingView{
 				BindingRecord: rec,
-				CanRevoke:     actor.allows("platform.bindings.manage", rowScope) && actor.canDelegate(role, rowScope),
+				CanRevoke:     actor.Allows("platform.bindings.manage", rowScope) && actor.CanDelegate(role, rowScope),
 			})
 		}
 		return &output[[]BindingView]{views}, nil
 	})
-	Register(a, op("POST", base+"bindings", "createBinding"), adminPolicy("platform.bindings.manage", ScopeScoped), a.bind)
-	Register(a, op("DELETE", base+"bindings/{id}", "deleteBinding"), adminPolicy("platform.bindings.manage", ScopeResource), a.unbind)
-	Register(a, op("POST", base+"users/{username}/pii", "readPII"), adminPolicy("profiles.pii.read", ScopeGlobal), a.readPII)
+	Register(a.API, op("POST", base+"bindings", "createBinding"), AdminPolicy("platform.bindings.manage", ScopeScoped), a.bind)
+	Register(a.API, op("DELETE", base+"bindings/{id}", "deleteBinding"), AdminPolicy("platform.bindings.manage", ScopeResource), a.unbind)
+	Register(a.API, op("POST", base+"users/{username}/pii", "readPII"), AdminPolicy("profiles.pii.read", ScopeGlobal), a.readPII)
 }

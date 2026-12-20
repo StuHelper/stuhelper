@@ -1,4 +1,4 @@
-package app
+package appcore
 
 import (
 	"context"
@@ -17,7 +17,7 @@ type Terms struct {
 }
 
 func (a *API) terms(ctx context.Context, uid string) (Terms, error) {
-	version, err := globalPolicy(ctx, a.store, termsVersion)
+	version, err := GlobalPolicy(ctx, a.store, TermsVersion)
 	if err != nil {
 		return Terms{}, err
 	}
@@ -53,7 +53,7 @@ func (a *API) consentProblem(ctx context.Context, p Principal) *Problem {
 	if errors.Is(err, ErrConsentRequired) {
 		return NewError(403, "consent_required", "Consent required")
 	}
-	return serverError(503, "consent", err)
+	return ServerError(503, "consent", err)
 }
 
 type acceptInput struct {
@@ -77,7 +77,7 @@ func (a *API) consentRoutes() {
 			return nil, err
 		}
 		if in.Body.Version != terms.Version {
-			return nil, conflict()
+			return nil, Conflict()
 		}
 		if err = a.store.queries.Accept(ctx, sqlc.AcceptParams{Uid: uid, Version: terms.Version}); err != nil {
 			return nil, err

@@ -4,15 +4,24 @@ CREATE SCHEMA identity;
 CREATE SCHEMA billing;
 CREATE SCHEMA guard;
 CREATE SCHEMA platform;
+CREATE SCHEMA IF NOT EXISTS extensions;
+CREATE EXTENSION IF NOT EXISTS pg_trgm SCHEMA extensions;
+
+-- +goose StatementBegin
+CREATE FUNCTION core.join_text(texts text[]) RETURNS text
+LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+    SELECT COALESCE(string_agg(v, ' ' ORDER BY ord), '')
+    FROM unnest(COALESCE(texts, '{}'::text[])) WITH ORDINALITY AS u(v, ord)
+$$;
+-- +goose StatementEnd
 
 -- +goose StatementBegin
 CREATE FUNCTION core.search_tokens(texts text[]) RETURNS text[]
 LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
-    SELECT COALESCE(array_agg(DISTINCT substring(word FROM pos FOR len)), '{}'::text[])
+    SELECT COALESCE(array_agg(DISTINCT substring(word FROM pos FOR 2)), '{}'::text[])
     FROM unnest(COALESCE(texts, '{}'::text[])) AS raw
     CROSS JOIN LATERAL unnest(regexp_split_to_array(lower(trim(COALESCE(raw, ''))), '\s+')) AS word
-    CROSS JOIN generate_series(1, 2) AS len
-    CROSS JOIN LATERAL generate_series(1, length(word) - len + 1) AS pos
+    CROSS JOIN LATERAL generate_series(1, length(word) - 1) AS pos
     WHERE word <> ''
 $$;
 -- +goose StatementEnd
@@ -430,3 +439,174 @@ CREATE TABLE platform.moderation_decisions (
     actor_id uuid NOT NULL REFERENCES identity.users(id),
     created_at timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE TABLE core.media_blobs (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    storage_driver text NOT NULL,
+    object_key text NOT NULL UNIQUE,
+    sha256 text NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
+    size_bytes bigint NOT NULL CHECK (size_bytes>0),
+    mime_type text NOT NULL,
+    ref_count int NOT NULL DEFAULT 0 CHECK (ref_count>=0),
+    state text NOT NULL CHECK (state IN ('uploading','ready','deleting','deleted')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    CHECK (object_key='blobs/'||left(sha256,2)||'/'||id::text)
+);
+CREATE UNIQUE INDEX media_blobs_live ON core.media_blobs(storage_driver,sha256) WHERE state IN ('uploading','ready');
+CREATE INDEX media_blobs_gc ON core.media_blobs(state,updated_at) WHERE ref_count=0;
+
+CREATE TABLE core.media_assets (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    owner_id uuid NOT NULL REFERENCES identity.users(id),
+    blob_id uuid NOT NULL REFERENCES core.media_blobs(id),
+    purpose text NOT NULL CHECK (purpose IN ('resource_file','community_image','avatar')),
+    filename text NOT NULL,
+    mime_type text NOT NULL,
+    size_bytes bigint NOT NULL,
+    sha256 text NOT NULL,
+    state text NOT NULL CHECK (state IN ('staging','active','quarantined','deleted')),
+    module text,
+    target_id uuid,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX media_assets_owner ON core.media_assets(owner_id,sha256);
+CREATE INDEX media_assets_blob ON core.media_assets(blob_id) WHERE state <> 'deleted';
+
+CREATE TABLE core.media_uploads (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    owner_id uuid NOT NULL REFERENCES identity.users(id),
+    school_id uuid REFERENCES core.schools(id),
+    purpose text NOT NULL CHECK(purpose IN ('resource_file','community_image','avatar')),
+    filename text NOT NULL,
+    declared_size bigint NOT NULL CHECK(declared_size>0),
+    uploaded_bytes bigint NOT NULL DEFAULT 0 CHECK(uploaded_bytes BETWEEN 0 AND declared_size),
+    expected_sha256 text NOT NULL DEFAULT '',
+    detected_mime text,
+    staging_key text NOT NULL UNIQUE CHECK(staging_key=id::text),
+    cleaned boolean NOT NULL DEFAULT false,
+    blob_id uuid REFERENCES core.media_blobs(id),
+    asset_id uuid REFERENCES core.media_assets(id),
+    state text NOT NULL CHECK(state IN ('open','completing','ready','aborted','expired')),
+    expires_at timestamptz NOT NULL DEFAULT now()+interval '24 hours',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX media_uploads_expiry ON core.media_uploads(expires_at);
+CREATE INDEX media_uploads_owner ON core.media_uploads(owner_id,state);
+
+CREATE TABLE core.resource_categories (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    school_id uuid NOT NULL REFERENCES core.schools(id),
+    slug text NOT NULL,
+    names jsonb NOT NULL,
+    fields_schema jsonb NOT NULL DEFAULT '[]',
+    group_by_field text NOT NULL DEFAULT '',
+    sort_order int NOT NULL DEFAULT 0,
+    status text NOT NULL DEFAULT 'active' CHECK(status IN ('active','inactive')),
+    revision int NOT NULL DEFAULT 1,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE(school_id,slug), UNIQUE(school_id,id)
+);
+
+CREATE TABLE core.resource_directories (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    school_id uuid NOT NULL REFERENCES core.schools(id),
+    course_id uuid NOT NULL,
+    parent_id uuid CHECK (parent_id<>id),
+    names jsonb NOT NULL,
+    sort_order int NOT NULL DEFAULT 0,
+    status text NOT NULL DEFAULT 'active' CHECK(status IN ('active','inactive')),
+    revision int NOT NULL DEFAULT 1,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE(school_id,course_id,id),
+    FOREIGN KEY (school_id,course_id) REFERENCES core.courses(school_id,id),
+    FOREIGN KEY (school_id,course_id,parent_id) REFERENCES core.resource_directories(school_id,course_id,id)
+);
+
+CREATE TABLE core.resources (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    short_code text UNIQUE NOT NULL CHECK (short_code ~ '^[1-9][0-9]{9}$'),
+    school_id uuid NOT NULL REFERENCES core.schools(id),
+    campus_id uuid,
+    course_id uuid NOT NULL,
+    teacher_id uuid,
+    term_id uuid,
+    directory_id uuid,
+    uploader_id uuid NOT NULL REFERENCES identity.users(id),
+    state text NOT NULL DEFAULT 'draft' CHECK(state IN ('draft','pending','published','flagged','hidden','removed','withdrawn')),
+    category_id uuid NOT NULL REFERENCES core.resource_categories(id),
+    title text NOT NULL CHECK(btrim(title)<>''),
+    description text NOT NULL DEFAULT '',
+    tags text[] NOT NULL DEFAULT '{}',
+    attributes jsonb NOT NULL DEFAULT '{}',
+    origin_kind text NOT NULL CHECK(origin_kind IN ('original','known','unknown')),
+    origin_source text NOT NULL DEFAULT '',
+    origin_author text NOT NULL DEFAULT '',
+    origin_license text NOT NULL DEFAULT '',
+    active_version_id uuid,
+    pending_version_id uuid,
+    search_tsv tsvector GENERATED ALWAYS AS (to_tsvector('simple', coalesce(short_code,'') || ' ' || coalesce(title,'') || ' ' || coalesce(description,'') || ' ' || core.join_text(tags))) STORED,
+    revision int NOT NULL DEFAULT 1,
+    published_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    FOREIGN KEY (school_id,campus_id) REFERENCES core.campuses(school_id,id),
+    FOREIGN KEY (school_id,course_id) REFERENCES core.courses(school_id,id),
+    FOREIGN KEY (school_id,teacher_id) REFERENCES core.teachers(school_id,id),
+    FOREIGN KEY (school_id,category_id) REFERENCES core.resource_categories(school_id,id),
+    FOREIGN KEY (school_id,term_id) REFERENCES core.terms(school_id,id),
+    FOREIGN KEY (school_id,course_id,directory_id) REFERENCES core.resource_directories(school_id,course_id,id) DEFERRABLE INITIALLY DEFERRED
+);
+CREATE INDEX resources_browse ON core.resources(school_id,course_id,state,published_at);
+CREATE INDEX resources_owner ON core.resources(uploader_id,updated_at);
+CREATE INDEX resources_tsv ON core.resources USING gin(search_tsv);
+CREATE INDEX resources_search ON core.resources USING gin(core.search_tokens(ARRAY[short_code,title,description] || tags));
+CREATE INDEX resources_trgm ON core.resources USING gin(core.join_text(ARRAY[short_code,title,description] || tags) extensions.gin_trgm_ops);
+CREATE INDEX schools_trgm ON core.schools USING gin(core.join_text(ARRAY[slug,code,name,short_name,english_name]) extensions.gin_trgm_ops);
+CREATE INDEX courses_trgm ON core.courses USING gin(core.join_text(ARRAY[short_code,course_code,name,english_name] || aliases || former_codes || former_names) extensions.gin_trgm_ops);
+CREATE INDEX teachers_trgm ON core.teachers USING gin(core.join_text(ARRAY[short_code,name,title] || aliases) extensions.gin_trgm_ops);
+
+CREATE TABLE core.resource_versions (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    resource_id uuid NOT NULL REFERENCES core.resources(id),
+    version_no int NOT NULL,
+    state text NOT NULL DEFAULT 'draft' CHECK(state IN ('draft','pending','published','rejected','superseded','removed')),
+    category_id uuid NOT NULL REFERENCES core.resource_categories(id),
+    title text NOT NULL CHECK(btrim(title)<>''),
+    description text NOT NULL DEFAULT '',
+    tags text[] NOT NULL DEFAULT '{}',
+    attributes jsonb NOT NULL DEFAULT '{}',
+    origin_kind text NOT NULL CHECK(origin_kind IN ('original','known','unknown')),
+    origin_source text NOT NULL DEFAULT '',
+    origin_author text NOT NULL DEFAULT '',
+    origin_license text NOT NULL DEFAULT '',
+    decision_reason text NOT NULL DEFAULT '',
+    submitted_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE(resource_id,id), UNIQUE(resource_id,version_no)
+);
+CREATE UNIQUE INDEX resource_versions_inflight ON core.resource_versions(resource_id) WHERE state IN ('draft','pending');
+ALTER TABLE core.resources ADD FOREIGN KEY (id,active_version_id) REFERENCES core.resource_versions(resource_id,id),
+    ADD FOREIGN KEY (id,pending_version_id) REFERENCES core.resource_versions(resource_id,id);
+
+CREATE TABLE core.resource_files (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    version_id uuid NOT NULL REFERENCES core.resource_versions(id),
+    media_asset_id uuid NOT NULL REFERENCES core.media_assets(id),
+    sort_order int NOT NULL,
+    display_name text NOT NULL,
+    UNIQUE(version_id,media_asset_id), UNIQUE(version_id,sort_order)
+);
+CREATE INDEX resource_files_asset ON core.resource_files(media_asset_id);
+CREATE TABLE core.resource_packages (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    owner_id uuid NOT NULL REFERENCES identity.users(id),
+    school_id uuid NOT NULL REFERENCES core.schools(id),
+    file_ids uuid[] NOT NULL,
+    expires_at timestamptz NOT NULL DEFAULT now()+interval '10 minutes'
+);
+CREATE INDEX resource_packages_expiry ON core.resource_packages(expires_at);

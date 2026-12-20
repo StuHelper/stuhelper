@@ -53,6 +53,9 @@ func TestCatalogOpenAPI(t *testing.T) {
 	}
 	count := 0
 	for path, methods := range spec.Paths {
+		if strings.Contains(path, "/resource") {
+			continue
+		}
 		if !strings.HasPrefix(path, schoolsPath) && !strings.HasPrefix(path, adminSchoolsPath) && !strings.HasPrefix(path, "/api/v1/catalog/") && path != "/api/v1/search" {
 			continue
 		}
@@ -328,7 +331,7 @@ func TestCatalogPermissions(t *testing.T) {
 	root.grant("member", role, `,"school":"east","campus":"south","module":"catalog"`)
 	op.do("GET", prefix+"courses?campus=main", "", 403)
 	op.do("POST", prefix+"teachers", body, 403)
-	if !slices.Contains(root.api.permissions(), catalogManage) {
+	if !slices.Contains(root.api.Permissions(), catalogManage) {
 		t.Fatal("missing permission")
 	}
 }

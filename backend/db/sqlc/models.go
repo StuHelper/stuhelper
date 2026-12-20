@@ -83,6 +83,146 @@ type CoreDepartment struct {
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
 }
 
+type CoreMediaAsset struct {
+	ID        pgtype.UUID        `json:"id"`
+	OwnerID   pgtype.UUID        `json:"owner_id"`
+	BlobID    pgtype.UUID        `json:"blob_id"`
+	Purpose   string             `json:"purpose"`
+	Filename  string             `json:"filename"`
+	MimeType  string             `json:"mime_type"`
+	SizeBytes int64              `json:"size_bytes"`
+	Sha256    string             `json:"sha256"`
+	State     string             `json:"state"`
+	Module    pgtype.Text        `json:"module"`
+	TargetID  pgtype.UUID        `json:"target_id"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CoreMediaBlob struct {
+	ID            pgtype.UUID        `json:"id"`
+	StorageDriver string             `json:"storage_driver"`
+	ObjectKey     string             `json:"object_key"`
+	Sha256        string             `json:"sha256"`
+	SizeBytes     int64              `json:"size_bytes"`
+	MimeType      string             `json:"mime_type"`
+	RefCount      int32              `json:"ref_count"`
+	State         string             `json:"state"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CoreMediaUpload struct {
+	ID             pgtype.UUID        `json:"id"`
+	OwnerID        pgtype.UUID        `json:"owner_id"`
+	SchoolID       pgtype.UUID        `json:"school_id"`
+	Purpose        string             `json:"purpose"`
+	Filename       string             `json:"filename"`
+	DeclaredSize   int64              `json:"declared_size"`
+	UploadedBytes  int64              `json:"uploaded_bytes"`
+	ExpectedSha256 string             `json:"expected_sha256"`
+	DetectedMime   pgtype.Text        `json:"detected_mime"`
+	StagingKey     string             `json:"staging_key"`
+	Cleaned        bool               `json:"cleaned"`
+	BlobID         pgtype.UUID        `json:"blob_id"`
+	AssetID        pgtype.UUID        `json:"asset_id"`
+	State          string             `json:"state"`
+	ExpiresAt      pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CoreResource struct {
+	ID               pgtype.UUID        `json:"id"`
+	ShortCode        string             `json:"short_code"`
+	SchoolID         pgtype.UUID        `json:"school_id"`
+	CampusID         pgtype.UUID        `json:"campus_id"`
+	CourseID         pgtype.UUID        `json:"course_id"`
+	TeacherID        pgtype.UUID        `json:"teacher_id"`
+	TermID           pgtype.UUID        `json:"term_id"`
+	DirectoryID      pgtype.UUID        `json:"directory_id"`
+	UploaderID       pgtype.UUID        `json:"uploader_id"`
+	State            string             `json:"state"`
+	CategoryID       pgtype.UUID        `json:"category_id"`
+	Title            string             `json:"title"`
+	Description      string             `json:"description"`
+	Tags             []string           `json:"tags"`
+	Attributes       []byte             `json:"attributes"`
+	OriginKind       string             `json:"origin_kind"`
+	OriginSource     string             `json:"origin_source"`
+	OriginAuthor     string             `json:"origin_author"`
+	OriginLicense    string             `json:"origin_license"`
+	ActiveVersionID  pgtype.UUID        `json:"active_version_id"`
+	PendingVersionID pgtype.UUID        `json:"pending_version_id"`
+	SearchTsv        interface{}        `json:"search_tsv"`
+	Revision         int32              `json:"revision"`
+	PublishedAt      pgtype.Timestamptz `json:"published_at"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CoreResourceCategory struct {
+	ID           pgtype.UUID        `json:"id"`
+	SchoolID     pgtype.UUID        `json:"school_id"`
+	Slug         string             `json:"slug"`
+	Names        []byte             `json:"names"`
+	FieldsSchema []byte             `json:"fields_schema"`
+	GroupByField string             `json:"group_by_field"`
+	SortOrder    int32              `json:"sort_order"`
+	Status       string             `json:"status"`
+	Revision     int32              `json:"revision"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CoreResourceDirectory struct {
+	ID        pgtype.UUID        `json:"id"`
+	SchoolID  pgtype.UUID        `json:"school_id"`
+	CourseID  pgtype.UUID        `json:"course_id"`
+	ParentID  pgtype.UUID        `json:"parent_id"`
+	Names     []byte             `json:"names"`
+	SortOrder int32              `json:"sort_order"`
+	Status    string             `json:"status"`
+	Revision  int32              `json:"revision"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CoreResourceFile struct {
+	ID           pgtype.UUID `json:"id"`
+	VersionID    pgtype.UUID `json:"version_id"`
+	MediaAssetID pgtype.UUID `json:"media_asset_id"`
+	SortOrder    int32       `json:"sort_order"`
+	DisplayName  string      `json:"display_name"`
+}
+
+type CoreResourcePackage struct {
+	ID        pgtype.UUID        `json:"id"`
+	OwnerID   pgtype.UUID        `json:"owner_id"`
+	SchoolID  pgtype.UUID        `json:"school_id"`
+	FileIds   []pgtype.UUID      `json:"file_ids"`
+	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+}
+
+type CoreResourceVersion struct {
+	ID             pgtype.UUID        `json:"id"`
+	ResourceID     pgtype.UUID        `json:"resource_id"`
+	VersionNo      int32              `json:"version_no"`
+	State          string             `json:"state"`
+	CategoryID     pgtype.UUID        `json:"category_id"`
+	Title          string             `json:"title"`
+	Description    string             `json:"description"`
+	Tags           []string           `json:"tags"`
+	Attributes     []byte             `json:"attributes"`
+	OriginKind     string             `json:"origin_kind"`
+	OriginSource   string             `json:"origin_source"`
+	OriginAuthor   string             `json:"origin_author"`
+	OriginLicense  string             `json:"origin_license"`
+	DecisionReason string             `json:"decision_reason"`
+	SubmittedAt    pgtype.Timestamptz `json:"submitted_at"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
 type CoreReview struct {
 	ID                   pgtype.UUID        `json:"id"`
 	ShortCode            string             `json:"short_code"`

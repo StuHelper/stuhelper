@@ -17,7 +17,12 @@ import { useFormat, useRuntime, useScopedMutation, errorKey } from '@stuhelper/v
 import ReasonInput from '../../shared/ui/ReasonInput.vue'
 import { applyBatch, type Decision, type ModerationScope, type Schema, type Task } from './api'
 
-const props = defineProps<{ tasks: Task[]; scope: ModerationScope; blocked: boolean }>()
+const props = defineProps<{
+  kinds: Schema['KindSpec'][]
+  tasks: Task[]
+  scope: ModerationScope
+  blocked: boolean
+}>()
 const chosen = defineModel<string[]>('chosen', { required: true })
 const emit = defineEmits<{ changed: []; pending: [busy: boolean] }>()
 const { t } = useI18n()
@@ -26,11 +31,12 @@ const { principal } = useRuntime()
 const reason = ref('')
 const batchAction = ref<Decision['action']>('approve')
 const selected = computed(() => props.tasks.filter((task) => chosen.value.includes(task.id)))
-const actions = computed(() =>
-  selected.value.some((t) => t.content_kind === 'review_append')
-    ? ['approve', 'reject']
-    : ['approve', 'reject', 'hide', 'remove', 'restore'],
-)
+const actions = computed(() => {
+  const allowed = selected.value.map(
+    (task) => props.kinds.find((k) => k.kind === task.content_kind)?.batch_actions ?? [],
+  )
+  return (allowed[0] ?? []).filter((action) => allowed.every((group) => group.includes(action)))
+})
 type Outcome = {
   id: string
   ticket: string

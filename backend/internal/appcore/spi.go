@@ -1,4 +1,4 @@
-package app
+package appcore
 
 import (
 	"context"
@@ -79,6 +79,9 @@ type Extension interface {
 }
 
 // Optional contributions are collected from the same extensions for every CLI command.
+type DevSeeder interface {
+	Seed(context.Context, *pgxpool.Pool) error
+}
 type PolicyRegistrar interface{ RegisterPolicies(*Registry) }
 type MigrationProvider interface {
 	// Migrations returns a stable, distinct history table and a directory of Goose SQL files.

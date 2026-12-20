@@ -117,8 +117,111 @@ export class HttpClient {
     this.transport = options.transport ?? ((r) => fetch(r))
   }
   clear() {
+    this.binarySession.abort()
+    this.binarySession = new AbortController()
     this.epoch++
     this.cache.clear()
+  }
+  private binarySession = new AbortController()
+  get binarySignal() {
+    return this.binarySession.signal
+  }
+  async upload(options: {
+    id: string
+    file: Blob
+    offset: number
+    signal: AbortSignal
+    progress: (bytes: number) => void
+  }) {
+    const { id, file, progress } = options
+    const signal = AbortSignal.any([options.signal, this.binarySignal])
+    const token = this.boundToken
+    let offset = options.offset
+    const api = this.api()
+    for (;;) {
+      signal.throwIfAborted()
+      if (!token || token !== this.boundToken || token !== this.csrf()) {
+        this.clear()
+        this.onSessionMismatch?.()
+        throw new DOMException('Session changed', 'AbortError')
+      }
+      const body = file.slice(offset, offset + 4 * 1024 * 1024, 'application/octet-stream')
+      const { data } = await api.PATCH('/api/v1/media/uploads/{id}/content', {
+        params: {
+          path: { id },
+          header: { 'Upload-Offset': offset, 'Content-Type': 'application/octet-stream' },
+        },
+        body,
+        bodySerializer: () => body,
+        signal,
+      })
+      signal.throwIfAborted()
+      if (!data || !body.size || data.uploaded_bytes !== offset + body.size)
+        throw new HttpError(409, 'conflict')
+      offset = data.uploaded_bytes
+      progress(offset)
+      if (offset === file.size) return data
+    }
+  }
+  async preview(path: string, abort: AbortSignal) {
+    const signal = AbortSignal.any([abort, this.binarySignal])
+    const url = new URL(path, this.baseUrl)
+    if (
+      url.origin !== new URL(this.baseUrl).origin ||
+      !/^\/api\/v1\/(?:admin\/)?resources\/(?:versions\/)?[\da-f-]+\/files\/[\da-f-]+\/preview$/.test(
+        url.pathname,
+      )
+    )
+      throw new HttpError(400, 'invalid')
+    const response = await this.transport(
+      new Request(url, {
+        credentials: 'same-origin',
+        cache: 'no-store',
+        redirect: 'error',
+        signal,
+      }),
+    )
+    signal.throwIfAborted()
+    if (!response.ok) {
+      const status = response.status
+      if (status === 401 || status === 403) {
+        this.clear()
+        this.onAuthError(status)
+      }
+      throw new HttpError(
+        status,
+        status === 404
+          ? 'not_found'
+          : status === 403
+            ? 'forbidden'
+            : status === 401
+              ? 'unauthorized'
+              : 'invalid',
+      )
+    }
+    const max = 50 * 1024 * 1024
+    const mime = response.headers.get('Content-Type')?.split(';')[0] ?? ''
+    if (!/^(application\/pdf|image\/(png|gif|jpeg|webp)|text\/(plain|markdown))$/.test(mime))
+      throw new HttpError(415, 'unsupported_media_type')
+    if (!response.body || Number(response.headers.get('Content-Length')) > max) {
+      await response.body?.cancel()
+      throw new HttpError(413, 'payload_too_large')
+    }
+    const reader = response.body.getReader()
+    const chunks: BlobPart[] = []
+    let total = 0
+    for (;;) {
+      const { done, value } = await reader.read()
+      signal.throwIfAborted()
+      if (done) break
+      total += value.length
+      if (total > max) {
+        await reader.cancel()
+        throw new HttpError(413, 'payload_too_large')
+      }
+      chunks.push(value as Uint8Array<ArrayBuffer>)
+    }
+    return new Blob(chunks, { type: mime })
   }
   forQuery(ctx: QueryFunctionContext) {
     return <P extends object = paths>() => this.api<P>(ctx)
@@ -160,7 +263,10 @@ export class HttpClient {
             headers.set('X-CSRF-Token', token)
           }
           return this.transport(
-            new Request(request.clone(), { cache: 'no-store', signal: ctx?.signal }),
+            new Request(request.clone(), {
+              cache: 'no-store',
+              signal: ctx?.signal ?? request.signal,
+            }),
           )
         }
         let response = await send()

@@ -23,40 +23,40 @@ type patchTerm struct {
 	EndsOn   *string `json:"ends_on,omitempty" format:"date"`
 }
 
-func (a *API) termRoutes(read RoutePolicy) {
+func (a *routes) termRoutes(read RoutePolicy) {
 	const path = adminSchoolPath + "/terms"
-	admin := adminPolicy(catalogManage, ScopeScoped)
-	Register(a, op("GET", schoolPath+"/terms", "listTerms"), read, func(ctx context.Context, in *SchoolPathInput) (*output[[]reviews.Term], error) {
-		return contentOutput(reviewService(ctx, a.store.queries).Terms(ctx, in.School, false))
+	admin := AdminPolicy(catalogManage, ScopeScoped)
+	Register(a.API, op("GET", schoolPath+"/terms", "listTerms"), read, func(ctx context.Context, in *SchoolPathInput) (*output[[]reviews.Term], error) {
+		return contentOutput(reviewService(ctx, a.Queries()).Terms(ctx, in.School, false))
 	})
-	Register(a, op("GET", path, "listAdminTerms"), adminPolicy(catalogRead, ScopeScoped), func(ctx context.Context, in *SchoolPathInput) (*output[[]reviews.Term], error) {
-		return contentOutput(reviewService(ctx, a.store.queries).Terms(ctx, in.School, true))
+	Register(a.API, op("GET", path, "listAdminTerms"), AdminPolicy(catalogRead, ScopeScoped), func(ctx context.Context, in *SchoolPathInput) (*output[[]reviews.Term], error) {
+		return contentOutput(reviewService(ctx, a.Queries()).Terms(ctx, in.School, true))
 	})
-	Register(a, op("POST", path, "createTerm"), admin, func(ctx context.Context, in *createInput[createTerm]) (*output[reviews.Term], error) {
+	Register(a.API, op("POST", path, "createTerm"), admin, func(ctx context.Context, in *createInput[createTerm]) (*output[reviews.Term], error) {
 		b := in.Body
 		reason := strings.TrimSpace(b.Reason)
 		if reason == "" && !Current(ctx).IsSuperAdmin {
-			return nil, invalid()
+			return nil, Invalid()
 		}
 		return contentOutput(Run(ctx, a.Pool(), "term.create:"+Current(ctx).ID+":"+in.School, in.Key, b, func(tx pgx.Tx) (reviews.Term, error) {
 			t, err := reviewService(ctx, sqlc.New(tx)).CreateTerm(ctx, in.School, reviews.Term{Code: b.Code, Name: b.Name, Status: b.Status, StartsOn: b.StartsOn, EndsOn: b.EndsOn})
 			if err != nil {
 				return t, err
 			}
-			return t, insertAudit(ctx, tx, Current(ctx).ID, auditEvent{action: "catalog.term.create", kind: "term", target: t.ID, reason: reason, after: t, scope: in.AuthorizationScope()})
+			return t, InsertAudit(ctx, tx, Current(ctx).ID, AuditEvent{Action: "catalog.term.create", Kind: "term", Target: t.ID, Reason: reason, After: t, Scope: in.AuthorizationScope()})
 		}))
 	})
-	Register(a, op("PATCH", path+"/{id}", "updateTerm"), admin, func(ctx context.Context, in *patchInput[patchTerm]) (*output[reviews.Term], error) {
+	Register(a.API, op("PATCH", path+"/{id}", "updateTerm"), admin, func(ctx context.Context, in *patchInput[patchTerm]) (*output[reviews.Term], error) {
 		b := in.Body
 		var result reviews.Term
-		err := a.audited(ctx, b.Reason, func(tx pgx.Tx) (auditEvent, error) {
+		err := a.Audited(ctx, b.Reason, func(tx pgx.Tx) (AuditEvent, error) {
 			s := reviewService(ctx, sqlc.New(tx))
 			t, e := s.LockTerm(ctx, in.School, in.ID)
 			if e != nil {
-				return auditEvent{}, e
+				return AuditEvent{}, e
 			}
 			if b.Expected != t.Revision {
-				return auditEvent{}, conflict()
+				return AuditEvent{}, Conflict()
 			}
 			before := t
 			assign(&t.Name, b.Name)
@@ -65,7 +65,7 @@ func (a *API) termRoutes(read RoutePolicy) {
 			assign(&t.StartsOn, b.StartsOn)
 			assign(&t.EndsOn, b.EndsOn)
 			result, e = s.UpdateTerm(ctx, t)
-			return auditEvent{action: "catalog.term.update", kind: "term", target: t.ID, before: before, after: result, scope: in.AuthorizationScope()}, e
+			return AuditEvent{Action: "catalog.term.update", Kind: "term", Target: t.ID, Before: before, After: result, Scope: in.AuthorizationScope()}, e
 		})
 		return contentOutput(result, err)
 	})

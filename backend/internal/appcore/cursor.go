@@ -1,4 +1,4 @@
-package app
+package appcore
 
 import (
 	"crypto/hmac"
@@ -29,7 +29,7 @@ func (c Codec[T]) Encode(value T) (string, error) {
 		return "", err
 	}
 	if len(b) > c.MaxBytes || len(c.Key) < 32 || c.Scope == "" {
-		return "", invalid()
+		return "", Invalid()
 	}
 	return raw.EncodeToString(append(b, c.sign(b)...)), nil
 }
@@ -37,12 +37,12 @@ func (c Codec[T]) Encode(value T) (string, error) {
 func (c Codec[T]) Decode(s string) (T, error) {
 	var v T
 	if len(s) > raw.EncodedLen(c.MaxBytes+32) || strings.ContainsAny(s, "\r\n") || len(c.Key) < 32 || c.Scope == "" {
-		return v, invalid()
+		return v, Invalid()
 	}
 	b, err := raw.DecodeString(s)
 	n := len(b) - 32
 	if err != nil || n <= 0 || !hmac.Equal(c.sign(b[:n]), b[n:]) || json.Unmarshal(b[:n], &v) != nil {
-		return v, invalid()
+		return v, Invalid()
 	}
 	return v, nil
 }

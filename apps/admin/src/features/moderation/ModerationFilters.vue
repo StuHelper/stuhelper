@@ -3,13 +3,14 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Button, Card, Form, FormItem, Input, Select } from 'ant-design-vue'
 import { violationCategories } from './violationCategories'
-import { entryKinds, entryStates, taskKinds, taskStates } from './moderationRows'
-import type { ModerationFilter } from './api'
+import { entryKinds, entryStates, taskStates } from './moderationRows'
+import type { Schema, ModerationFilter } from './api'
 
 const props = defineProps<{
   mode: 'queue' | 'content'
   school: string
   locked: boolean
+  kinds: Schema['KindSpec'][]
   modules: string[]
 }>()
 const filters = defineModel<ModerationFilter>('filters', { required: true })
@@ -32,7 +33,12 @@ const stateOptions = computed(() =>
   })),
 )
 const contentKindOptions = computed(() =>
-  (props.mode === 'queue' ? taskKinds : entryKinds).map((value) => ({
+  (props.mode === 'queue'
+    ? props.kinds
+        .filter((k) => !filters.value.module || filters.value.module === k.module)
+        .map((k) => k.kind)
+    : entryKinds
+  ).map((value) => ({
     value,
     label: t(
       props.mode === 'queue'
@@ -58,7 +64,12 @@ const contentKindOptions = computed(() =>
         <Select
           id="moderationview-field-module"
           v-model:value="filters.module"
-          @change="emit('submit')"
+          @change="
+            () => {
+              filters.content_kind = ''
+              emit('submit')
+            }
+          "
           class="w-full md:w-40"
           :disabled="locked"
           :options="[{ value: '', label: t('page.common.all') }, ...moduleOptions]"
@@ -68,7 +79,12 @@ const contentKindOptions = computed(() =>
         <Select
           id="moderationview-field-1"
           v-model:value="filters.state"
-          @change="emit('submit')"
+          @change="
+            () => {
+              filters.content_kind = ''
+              emit('submit')
+            }
+          "
           class="w-full md:w-40"
           :disabled="locked"
           :options="[{ value: '', label: t('page.common.all') }, ...stateOptions]"
@@ -78,7 +94,12 @@ const contentKindOptions = computed(() =>
         <Select
           id="moderationview-field-2"
           v-model:value="filters.content_kind"
-          @change="emit('submit')"
+          @change="
+            () => {
+              filters.content_kind = ''
+              emit('submit')
+            }
+          "
           class="w-full md:w-36"
           :disabled="locked"
           :options="[{ value: '', label: t('page.common.all') }, ...contentKindOptions]"
@@ -92,7 +113,12 @@ const contentKindOptions = computed(() =>
         <Select
           id="moderationview-field-category"
           v-model:value="filters.category"
-          @change="emit('submit')"
+          @change="
+            () => {
+              filters.content_kind = ''
+              emit('submit')
+            }
+          "
           class="w-full md:w-44"
           show-search
           option-filter-prop="label"

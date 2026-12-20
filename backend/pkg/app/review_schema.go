@@ -8,8 +8,8 @@ import (
 )
 
 // Keep nullable signed authors and the four grading scales in both generated clients.
-func (a *API) reviewSchema() {
-	registry := a.huma.OpenAPI().Components.Schemas
+func (a *routes) reviewSchema() {
+	registry := a.Huma().OpenAPI().Components.Schemas
 	for _, typ := range []reflect.Type{reflect.TypeFor[reviews.Review](), reflect.TypeFor[reviews.ReviewDetail]()} {
 		schema := registry.Schema(typ, false, "")
 		schema.Properties["author"] = &huma.Schema{OneOf: []*huma.Schema{schema.Properties["author"], {Type: "null"}}}

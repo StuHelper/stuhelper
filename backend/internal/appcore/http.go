@@ -1,4 +1,4 @@
-package app
+package appcore
 
 import (
 	"bytes"
@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/StuHelper/stuhelper/backend/db/sqlc"
+
 	"github.com/StuHelper/stuhelper/backend/internal/domains/auth"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
@@ -21,6 +23,7 @@ import (
 )
 
 type API struct {
+	specs        map[string]ModerationKindSpec
 	handlers     map[string]ModerationHandler
 	river        *river.Client[pgx.Tx]
 	huma         huma.API
@@ -31,7 +34,7 @@ type API struct {
 	guards       []GuardHook
 	provider     AuthProvider
 	consent      ConsentHook
-	oidc         *oidcClient
+	extensions   []Extension
 	verification VerificationHook
 }
 
@@ -47,8 +50,8 @@ type policyAdapter struct {
 	routes  map[*huma.Operation]routeEntry
 }
 
-func newAPI(c Config) *API {
-	a := &API{cfg: c}
+func NewAPI(c Config) *API {
+	a := &API{cfg: c, specs: map[string]ModerationKindSpec{}, handlers: map[string]ModerationHandler{}}
 	a.adapter = &policyAdapter{Adapter: humachi.NewAdapter(chi.NewRouter()), api: a, routes: map[*huma.Operation]routeEntry{}}
 	cfg := huma.DefaultConfig("StuHelper", "1.0.0")
 	cfg.DocsPath, cfg.OpenAPIPath, cfg.SchemasPath = "", "", ""
@@ -57,8 +60,8 @@ func newAPI(c Config) *API {
 	return a
 }
 
-type scopedCollection interface {
-	restrict([]Grant, string) bool
+type ScopedCollection interface {
+	Restrict([]Grant, string) bool
 }
 
 func Register[I, O any](a *API, op huma.Operation, p RoutePolicy, fn func(context.Context, *I) (*O, error)) {
@@ -71,23 +74,23 @@ func Register[I, O any](a *API, op huma.Operation, p RoutePolicy, fn func(contex
 	}
 	var zero *I
 	_, hasScoped := any(zero).(ScopedInput)
-	_, collection := any(zero).(scopedCollection)
+	_, collection := any(zero).(ScopedCollection)
 	a.adapter.pending = &routeEntry{policy: p, scopedInput: hasScoped || collection}
 	defer func() { a.adapter.pending = nil }()
 	huma.Register(a.huma, op, func(ctx context.Context, input *I) (*O, error) {
 		if p.Scope == ScopeScoped {
-			s := currentSession(ctx)
+			s := CurrentSession(ctx)
 			switch scoped := any(input).(type) {
 			case ScopedInput:
-				if !s.allows(p.Permission, scoped.AuthorizationScope()) {
-					return nil, forbidden()
+				if !s.Allows(p.Permission, scoped.AuthorizationScope()) {
+					return nil, Forbidden()
 				}
-			case scopedCollection:
-				if !scoped.restrict(s.Grants, p.Permission) {
-					return nil, forbidden()
+			case ScopedCollection:
+				if !scoped.Restrict(s.Grants, p.Permission) {
+					return nil, Forbidden()
 				}
 			default:
-				return nil, serverError(500, op.OperationID, errors.New("missing ScopedInput"))
+				return nil, ServerError(500, op.OperationID, errors.New("missing ScopedInput"))
 			}
 		}
 		out, err := fn(ctx, input)
@@ -106,7 +109,7 @@ func handlerError(ctx context.Context, operation string, err error) error {
 	if errors.Is(ctx.Err(), context.Canceled) && errors.Is(err, context.Canceled) {
 		return canceled()
 	}
-	return serverError(500, operation, err)
+	return ServerError(500, operation, err)
 }
 
 func (d *policyAdapter) Handle(op *huma.Operation, next func(huma.Context)) {
@@ -172,12 +175,12 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) { a.adapter.Serv
 
 type requestKey struct{}
 
-type session struct {
+type Session struct {
 	Principal
 	token string
 }
 
-func Current(ctx context.Context) Principal { return ctx.Value(requestKey{}).(session).Principal }
+func Current(ctx context.Context) Principal { return ctx.Value(requestKey{}).(Session).Principal }
 
 func cookie(r *http.Request, name string) string {
 	c, _ := r.Cookie(name)
@@ -187,8 +190,8 @@ func cookie(r *http.Request, name string) string {
 	return c.Value
 }
 
-func (a *API) authorize(r *http.Request, p RoutePolicy) (session, *Problem) {
-	var s session
+func (a *API) authorize(r *http.Request, p RoutePolicy) (Session, *Problem) {
+	var s Session
 	unsafe := r.Method == "POST" || r.Method == "PUT" || r.Method == "PATCH" || r.Method == "DELETE"
 	if unsafe {
 		origins := r.Header.Values("Origin")
@@ -219,7 +222,7 @@ func (a *API) authorize(r *http.Request, p RoutePolicy) (session, *Problem) {
 			if errors.Is(r.Context().Err(), context.Canceled) && errors.Is(err, context.Canceled) {
 				return s, canceled()
 			}
-			return s, serverError(503, "session", err)
+			return s, ServerError(503, "session", err)
 		}
 		if err != nil || s.ID == "" {
 			return s, NewError(401, "unauthorized", "Sign in required")
@@ -229,10 +232,10 @@ func (a *API) authorize(r *http.Request, p RoutePolicy) (session, *Problem) {
 				if errors.Is(r.Context().Err(), context.Canceled) && errors.Is(err, context.Canceled) {
 					return s, canceled()
 				}
-				return s, serverError(503, "permissions", err)
+				return s, ServerError(503, "permissions", err)
 			}
-			if !slices.Contains(s.Permissions, p.Permission) || (p.Scope == ScopeGlobal && !s.allows(p.Permission, globalScope)) {
-				return s, forbidden()
+			if !slices.Contains(s.Permissions, p.Permission) || (p.Scope == ScopeGlobal && !s.Allows(p.Permission, GlobalScope)) {
+				return s, Forbidden()
 			}
 		}
 	}
@@ -248,7 +251,7 @@ func (a *API) authorize(r *http.Request, p RoutePolicy) (session, *Problem) {
 		for _, g := range a.guards {
 			if problem := g.Check(r.Context(), in); problem != nil {
 				if (problem.Status != 403 && problem.Status != 429) || !slices.Contains(RegisteredErrorCodes(), problem.Code) {
-					return s, serverError(500, "guard", problem)
+					return s, ServerError(500, "guard", problem)
 				}
 				return s, problem
 			}
@@ -309,10 +312,11 @@ func (b *response) WriteHeader(code int) { b.status = code }
 
 func (a *API) dispatch(w http.ResponseWriter, r *http.Request, op *huma.Operation, p RoutePolicy, next func(huma.Context)) {
 	w.Header().Set("Cache-Control", "no-store")
-	var s session
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	var s Session
 	var problem *Problem
 	if !p.valid() {
-		problem = serverError(500, op.OperationID, nil)
+		problem = ServerError(500, op.OperationID, nil)
 	} else {
 		s, problem = a.authorize(r, p)
 	}
@@ -370,3 +374,6 @@ func (a *API) dispatch(w http.ResponseWriter, r *http.Request, op *huma.Operatio
 		_, _ = w.Write(b.Bytes())
 	}
 }
+
+func (a *API) Queries() *sqlc.Queries { return a.store.queries }
+func (a *API) Huma() huma.API         { return a.huma }

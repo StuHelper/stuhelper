@@ -460,8 +460,8 @@ function mutationFingerprint(value: unknown): string | undefined {
   return JSON.stringify(normalized)
 }
 
-export function useScopedMutation<T>(
-  fn: (http: HttpClient, input: T, key: string) => Promise<void>,
+export function useScopedMutation<T, Result = void>(
+  fn: (http: HttpClient, input: T, key: string) => Promise<Result>,
 ) {
   const { http, sessionEpoch } = useRuntime()
   let pending: { fingerprint: string; key: string; epoch: number } | undefined
@@ -475,8 +475,9 @@ export function useScopedMutation<T>(
           : new Mutation(() => Promise.resolve()).key
       if (pending && pending.key !== key) pending = undefined
       try {
-        await fn(http, input, key)
+        const result = await fn(http, input, key)
         pending = undefined
+        return result
       } catch (err) {
         const uncertain =
           err instanceof HttpError

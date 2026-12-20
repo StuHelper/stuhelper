@@ -40,7 +40,7 @@ func (f reviewFixture) decision(id, action string) {
 	f.root.do("POST", decisionPath(id), fmt.Sprintf(`{"expected_revision":1,"action":%q}`, action), 200)
 }
 func (f reviewFixture) auditAccess(enabled bool) {
-	role := f.root.api.cfg.RuntimeRole
+	role := f.root.api.Config().RuntimeRole
 	if enabled {
 		f.exec("GRANT INSERT ON platform.audit_logs TO " + role)
 	} else {
@@ -109,7 +109,7 @@ func TestModerationModesAndAtomicity(t *testing.T) {
 		t.Fatal(tasks)
 	}
 	preview := decode[moderation.TaskDetail](t, root.do("GET", taskList+"/"+app.TaskID, "", 200))
-	if preview.Preview.Body != "held append" {
+	if preview.Preview.Body != published.Body || preview.Preview.OriginalBody != published.Body || preview.Preview.ProposedBody != "held append" {
 		t.Fatal(preview)
 	}
 	summary := decode[moderationSummary](t, root.do("GET", "admin/moderation/summary", "", 200))
@@ -303,6 +303,7 @@ func (h *notesHandler) ApplyDecision(_ context.Context, _ pgx.Tx, t moderation.T
 func TestModerationPluginIsolationAndBatch(t *testing.T) {
 	ctx := t.Context()
 	d := testpg.New(t)
+	t.Setenv("STUHELPER_STORAGE_ROOT", t.TempDir())
 	c := Config{DatabaseURL: d.Owner, RuntimeRole: d.Role, Origins: localOrigin, DevSeed: true, LocalAuth: true, CursorKey: rand.Text() + rand.Text()}
 	ext := &notesHandler{revs: map[string]int32{}}
 	b := New(ext)
@@ -378,7 +379,7 @@ func TestModerationPluginIsolationAndBatch(t *testing.T) {
 	if preview.Preview.Title != "Note preview" || preview.Preview.Body != "first note" {
 		t.Fatal(preview)
 	}
-	receipts := decode[[]decisionReceipt](t, mod.do("POST", taskList+"/batch?school=east&campus=main&module=notes", fmt.Sprintf(`{"items":[{"id":%q,"expected_revision":1},{"id":%q,"expected_revision":1}],"action":"approve","reason":"verified"}`, task1, task2), 200))
+	receipts := decode[[]DecisionReceipt](t, mod.do("POST", taskList+"/batch?school=east&campus=main&module=notes", fmt.Sprintf(`{"items":[{"id":%q,"expected_revision":1},{"id":%q,"expected_revision":1}],"action":"approve","reason":"verified"}`, task1, task2), 200))
 	if len(receipts) != 2 || len(ext.locked) != 2 || receipts[0].TargetRevision != 1 || receipts[0].TargetState != "published" {
 		t.Fatal("batch plugin dispatch failed", receipts, ext.locked)
 	}
@@ -390,10 +391,13 @@ func TestModerationPluginIsolationAndBatch(t *testing.T) {
 
 	// Super admin sees both registered modules and can filter by ?module=.
 	allSum := decode[moderationSummary](t, root.do("GET", "admin/moderation/summary?school=east&campus=main", "", 200))
-	if !slices.Equal(allSum.Modules, []string{"notes", "reviews"}) || allSum.Decided != 2 {
+	if !slices.Equal(allSum.Modules, []string{"notes", "resources", "reviews"}) || allSum.Decided != 2 {
 		t.Fatal(allSum)
 	}
 	if filtered := decode[taskPage](t, root.do("GET", taskList+"?school=east&campus=main&module=reviews", "", 200)); len(filtered.Items) != 0 {
 		t.Fatal(filtered)
 	}
+}
+func (*notesHandler) KindSpecs() []ModerationKindSpec {
+	return []ModerationKindSpec{{Kind: "note", Module: "notes", Actions: []string{"approve"}, BatchActions: []string{"approve"}}}
 }

@@ -26,6 +26,7 @@ type client struct {
 }
 
 func testAPI(t *testing.T, c Config) (*API, *pgxpool.Pool) {
+	t.Setenv("STUHELPER_STORAGE_ROOT", t.TempDir())
 	t.Helper()
 	ctx := t.Context()
 	d := testpg.New(t)
@@ -239,7 +240,7 @@ func TestFinalizeAccountClosures(t *testing.T) {
 	}
 
 	// Run through the restricted runtime pool to verify least-privilege DELETE on identity.user_identities.
-	n, err := finalizeExpiredClosures(ctx, api.Pool())
+	n, err := FinalizeExpiredClosures(ctx, api.Pool())
 	if err != nil || n != 1 {
 		t.Fatalf("finalized=%d err=%v", n, err)
 	}
@@ -283,7 +284,7 @@ func TestFinalizeAccountClosures(t *testing.T) {
 		}
 		return tx.QueryRow(ctx, `SELECT $1::uuid::text`, id).Scan(&newUID)
 	}); err != nil {
-		t.Fatal("re-registration failed", err)
+		t.Fatal("re-Registration failed", err)
 	}
 	if newUID == expiredUID {
 		t.Fatal("reused tombstoned user ID")

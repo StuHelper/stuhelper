@@ -1,0 +1,90 @@
+.resources {
+  display: grid;
+  gap: 1rem;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.resources :where(section, aside, article, form, header, div, label, fieldset) {
+  min-inline-size: 0;
+}
+.resources .card {
+  backdrop-filter: blur(24px) saturate(1.3);
+}
+.resources .columns {
+  display: grid;
+  grid-template-columns: minmax(13rem, 1fr) minmax(0, 3fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+.resources .line {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.resources .line > * {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.resources .split {
+  justify-content: space-between;
+}
+.resources .stack {
+  display: grid;
+  align-content: start;
+  gap: 0.875rem;
+}
+.resources :is(input:not([type='checkbox']), textarea, select) {
+  inline-size: 100%;
+  border: none;
+  background: var(--fill);
+  color: inherit;
+  font: inherit;
+  padding: 0.65rem 0.9rem;
+  border-radius: var(--radius-md);
+  min-inline-size: 0;
+}
+.resources option {
+  background: var(--bg);
+}
+.resources .drop {
+  border: 2px dashed var(--accent);
+  border-radius: var(--radius-md);
+  padding: 1.6rem;
+  background: var(--accent-soft);
+  cursor: pointer;
+}
+.resources .chosen {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.resources :is(pre, img, canvas, progress) {
+  max-inline-size: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.resources .file {
+  padding-block: 0.6rem;
+  border-block-start: 1px solid var(--separator);
+}
+.resources .preview {
+  overflow: auto;
+  max-block-size: 75vh;
+}
+.resources dialog {
+  margin: auto;
+  inline-size: min(90%, 32rem);
+  border: 0;
+  color: inherit;
+  background: var(--bg);
+  border-radius: var(--radius-lg);
+}
+.resources dialog::backdrop {
+  background: rgb(0 0 0/0.35);
+  backdrop-filter: blur(8px);
+}
+@media (max-width: 760px) {
+  .resources .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

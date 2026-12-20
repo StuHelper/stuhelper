@@ -6,7 +6,7 @@ COPY backend backend
 RUN CGO_ENABLED=0 go build -o /server ./backend/cmd/server
 
 FROM alpine:3.23 AS backend
-RUN apk add --no-cache ca-certificates && adduser -D -H -u 10001 stuhelper
+RUN apk add --no-cache ca-certificates && adduser -D -H -u 10001 stuhelper && mkdir -p /data/storage && chown stuhelper /data/storage
 COPY --from=compiler /server /usr/local/bin/server
 USER 10001:10001
 ENTRYPOINT ["server"]

@@ -32,7 +32,7 @@ func TestClosureBatchIsolation(t *testing.T) {
  INSERT INTO core.review_drafts(author_id,school_id,kind,target_kind,target_id,payload,expires_at)
  SELECT u.id,c.school_id,'course','course',c.id,'{}',now()+interval '1 day'
  FROM identity.users u,core.courses c WHERE u.username='candidate2' LIMIT 1`)
-	n, err := finalizeExpiredClosures(t.Context(), f.root.api.Pool())
+	n, err := FinalizeExpiredClosures(t.Context(), f.root.api.Pool())
 	if err != nil || n != 2 {
 		t.Fatal(n, err)
 	}
@@ -55,7 +55,7 @@ func TestDraftReapingAndReplay(t *testing.T) {
 	f.count(1, "SELECT count(*) FROM core.review_drafts")
 	f.exec(`INSERT INTO core.review_drafts(author_id,school_id,kind,target_kind,target_id,payload,expires_at)
  SELECT author_id,school_id,kind,target_kind,target_id,payload,now() FROM core.review_drafts,generate_series(1,201)`)
-	if err := (&draftReaper{pool: m.api.Pool()}).Work(t.Context(), nil); err != nil {
+	if err := ReapDrafts(t.Context(), m.api.Pool()); err != nil {
 		t.Fatal(err)
 	}
 	f.count(1, "SELECT count(*) FROM core.review_drafts")
@@ -155,7 +155,7 @@ func TestActiveAdminGuard(t *testing.T) {
 	}
 	f.count(1, "SELECT count(*) FROM platform.role_bindings b JOIN identity.users u ON b.user_id=u.id WHERE u.status='active'")
 	f.exec("UPDATE identity.users SET status='closing',closure_effective_at=now() WHERE status='active' AND id IN (SELECT user_id FROM platform.role_bindings)")
-	if n, err := finalizeExpiredClosures(ctx, root.api.Pool()); err != nil || n != 0 {
+	if n, err := FinalizeExpiredClosures(ctx, root.api.Pool()); err != nil || n != 0 {
 		t.Fatal(n, err)
 	}
 }
@@ -239,21 +239,21 @@ func (h *kindHandler) LockTargets(_ context.Context, _ pgx.Tx, ids []string) err
 }
 func TestModerationKindLocks(t *testing.T) {
 	var calls []string
-	a := API{handlers: map[string]ModerationHandler{}}
+	a := NewAPI(Config{})
 	for _, k := range []string{"beta", "alpha"} {
-		if err := a.registerModeration(&kindHandler{kind: k, calls: &calls}); err != nil {
+		if err := a.RegisterModeration(&kindHandler{kind: k, calls: &calls}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	tasks := []moderation.Task{{ContentKind: "beta", TargetID: "2"}, {ContentKind: "alpha", TargetID: "2"}, {ContentKind: "alpha", TargetID: "1"}, {ContentKind: "alpha", TargetID: "2"}}
-	if err := a.lockTargets(t.Context(), nil, tasks); err != nil || !slices.Equal(calls, []string{"alpha:1,2", "beta:2"}) {
+	if err := a.LockTargets(t.Context(), nil, tasks); err != nil || !slices.Equal(calls, []string{"alpha:1,2", "beta:2"}) {
 		t.Fatal(err, calls)
 	}
 }
 func TestModerationBoundary(t *testing.T) {
-	for file, forbidden := range map[string]string{"moderation.go": "internal/domains/reviews", "../../db/queries/moderation.sql": "core.reviews"} {
+	for file, Forbidden := range map[string]string{"../../internal/appcore/moderation.go": "internal/domains/reviews", "../../db/queries/moderation.sql": "core.reviews"} {
 		data, err := os.ReadFile(file)
-		if err != nil || strings.Contains(string(data), forbidden) {
+		if err != nil || strings.Contains(string(data), Forbidden) {
 			t.Fatal(file, err)
 		}
 	}
@@ -275,4 +275,7 @@ func TestModerationSearchTracksEdits(t *testing.T) {
 	if matches("synthetic") != 0 || matches("newbody") != 2 || matches("newtitle") != 2 {
 		t.Fatal("stale search text")
 	}
+}
+func (h *kindHandler) KindSpecs() []ModerationKindSpec {
+	return []ModerationKindSpec{{Kind: h.kind, Module: "notes", Actions: []string{"approve"}}}
 }

@@ -139,7 +139,7 @@ func TestCatalogMerge(t *testing.T) {
 	root.do("PATCH", courses+"/"+b.ID, `{"revision":2,"status":"active"}`, 200)
 
 	// A real audit privilege failure must roll back both links and canonical pointers.
-	role := pgx.Identifier{root.api.cfg.RuntimeRole}.Sanitize()
+	role := pgx.Identifier{root.api.Config().RuntimeRole}.Sanitize()
 	ctx := t.Context()
 	if _, err := owner.Exec(ctx, "REVOKE INSERT ON platform.audit_logs FROM "+role); err != nil {
 		t.Fatal(err)

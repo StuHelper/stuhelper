@@ -7,8 +7,8 @@ import type { Component } from 'vue'
  * same entries grouped like a settings menu. A page missing here is unreachable on phones.
  */
 export interface MeLink {
-  to: '/me' | '/me/profile' | '/me/privacy' | '/me/account' | '/me/reviews' | '/me/votes'
-  capability?: 'reviews'
+  to: '/me' | '/me/profile' | '/me/privacy' | '/me/account' | '/me/reviews' | '/me/votes' | '/me/resources'
+  capability?: 'reviews' | 'resources'
   label: string
   icon: Component
   tile: string
@@ -27,6 +27,14 @@ export const meLinks: MeLink[] = [
     tile: 'var(--c-blue)',
     group: 'content',
     capability: 'reviews',
+  },
+  {
+    to: '/me/resources',
+    label: 'resources.mine',
+    icon: FileText,
+    tile: 'var(--c-blue)',
+    group: 'content',
+    capability: 'resources',
   },
   {
     to: '/me/votes',

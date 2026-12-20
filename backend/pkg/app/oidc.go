@@ -41,31 +41,12 @@ type loginState struct {
 	Expires                          int64
 }
 
-func (c Config) validateOIDC() error {
-	if c.OIDCIssuer == "" && c.OIDCClientID == "" && c.OIDCClientSecret == "" && c.OIDCRedirectURL == "" {
-		return nil
-	}
-	if c.OIDCIssuer == "" || c.OIDCClientID == "" || c.OIDCRedirectURL == "" || len(c.CursorKey) < 32 {
-		return errors.New("OIDC requires issuer, client ID, redirect URL and 32-byte cursor key")
-	}
-	for _, rawURL := range []string{c.OIDCIssuer, c.OIDCRedirectURL} {
-		u, err := url.Parse(rawURL)
-		if err != nil || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
-			return errors.New("invalid OIDC URL")
-		}
-		if u.Scheme != "https" && (!localHost(u.Hostname()) || u.Scheme != "http") {
-			return errors.New("non-local OIDC URLs require HTTPS")
-		}
-	}
-	return nil
-}
-
-func (a *API) configureOIDC() error {
-	c := a.cfg
+func (a *routes) configureOIDC() error {
+	c := a.Config()
 	if c.OIDCIssuer == "" {
 		return nil
 	}
-	if err := c.validateOIDC(); err != nil {
+	if err := c.ValidateOIDC(); err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -98,14 +79,14 @@ type callbackInput struct {
 	Cookie string `cookie:"stuhelper_oidc"`
 }
 
-func (a *API) oidcRoutes() {
+func (a *routes) oidcRoutes() {
 	policy := RoutePolicy{Auth: Public, Cache: CacheNoStore, Guard: Protected, Consent: Exempt}
 	login := op("GET", "/api/v1/auth/oidc/login", "oidcLogin")
 	login.DefaultStatus = http.StatusFound
-	Register(a, login, policy, a.beginOIDC)
+	Register(a.API, login, policy, a.beginOIDC)
 	callback := op("GET", "/api/v1/auth/oidc/callback", "oidcCallback")
 	callback.DefaultStatus = http.StatusFound
-	Register(a, callback, policy, a.finishOIDC)
+	Register(a.API, callback, policy, a.finishOIDC)
 }
 
 func returnPath(path string) string {
@@ -117,8 +98,8 @@ func returnPath(path string) string {
 	return path
 }
 
-func (a *API) stateCookie(value string) http.Cookie {
-	secure, _ := a.cfg.origins()
+func (a *routes) stateCookie(value string) http.Cookie {
+	secure, _ := a.Config().SecureOrigins()
 	age := 300
 	if value == "" {
 		age = -1
@@ -126,9 +107,9 @@ func (a *API) stateCookie(value string) http.Cookie {
 	return http.Cookie{Name: "stuhelper_oidc", Path: "/api/v1/auth/oidc", Value: value, MaxAge: age, Secure: secure, HttpOnly: true, SameSite: http.SameSiteLaxMode}
 }
 
-func (a *API) beginOIDC(_ context.Context, in *oidcLoginInput) (*redirect, error) {
+func (a *routes) beginOIDC(_ context.Context, in *oidcLoginInput) (*redirect, error) {
 	if a.oidc == nil {
-		return nil, notFound()
+		return nil, NotFound()
 	}
 	flow := loginState{State: rand.Text(), Nonce: rand.Text(), Verifier: oauth2.GenerateVerifier(),
 		ReturnTo: returnPath(in.ReturnTo), Expires: time.Now().Add(5 * time.Minute).Unix()}
@@ -140,7 +121,7 @@ func (a *API) beginOIDC(_ context.Context, in *oidcLoginInput) (*redirect, error
 	return &redirect{Location: location, SetCookie: []http.Cookie{a.stateCookie(signed)}}, nil
 }
 
-func (a *API) clearOIDCCookie(err error) error {
+func (a *routes) clearOIDCCookie(err error) error {
 	cookie := a.stateCookie("")
 	return huma.ErrorWithHeaders(err, http.Header{"Set-Cookie": {cookie.String()}})
 }
@@ -216,16 +197,16 @@ func insertOIDCUser(ctx context.Context, tx pgx.Tx, q *sqlc.Queries, issuer, sub
 			return pgtype.UUID{}, relErr
 		}
 	}
-	return pgtype.UUID{}, conflict()
+	return pgtype.UUID{}, Conflict()
 }
 
-func (a *API) finishOIDC(ctx context.Context, in *callbackInput) (*redirect, error) {
+func (a *routes) finishOIDC(ctx context.Context, in *callbackInput) (*redirect, error) {
 	if a.oidc == nil {
-		return nil, notFound()
+		return nil, NotFound()
 	}
 	flow, err := a.oidc.codec.Decode(in.Cookie)
 	if err != nil || flow.Expires <= time.Now().Unix() || flow.State != in.State || in.Code == "" {
-		return nil, a.clearOIDCCookie(forbidden())
+		return nil, a.clearOIDCCookie(Forbidden())
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -233,24 +214,24 @@ func (a *API) finishOIDC(ctx context.Context, in *callbackInput) (*redirect, err
 	if err != nil {
 		var providerError *oauth2.RetrieveError
 		if errors.As(err, &providerError) && providerError.ErrorCode == "invalid_grant" {
-			return nil, a.clearOIDCCookie(forbidden())
+			return nil, a.clearOIDCCookie(Forbidden())
 		}
-		return nil, a.clearOIDCCookie(serverError(503, "OIDC exchange", err))
+		return nil, a.clearOIDCCookie(ServerError(503, "OIDC exchange", err))
 	}
 	rawID, _ := token.Extra("id_token").(string)
 	id, err := a.oidc.verifier.Verify(ctx, rawID)
 	if err != nil {
 		if isTransientOIDCError(err) {
-			return nil, a.clearOIDCCookie(serverError(503, "OIDC verify", err))
+			return nil, a.clearOIDCCookie(ServerError(503, "OIDC verify", err))
 		}
-		return nil, a.clearOIDCCookie(forbidden())
+		return nil, a.clearOIDCCookie(Forbidden())
 	}
 	if id.Nonce != flow.Nonce || id.Subject == "" {
-		return nil, a.clearOIDCCookie(forbidden())
+		return nil, a.clearOIDCCookie(Forbidden())
 	}
 	var claims oidcProfile
 	_ = id.Claims(&claims)
-	enabled, err := globalPolicy(ctx, a.store, registration)
+	enabled, err := GlobalPolicy(ctx, a.Store(), Registration)
 	if err != nil {
 		return nil, a.clearOIDCCookie(err)
 	}
@@ -261,7 +242,7 @@ func (a *API) finishOIDC(ctx context.Context, in *callbackInput) (*redirect, err
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			if !enabled {
-				return forbidden()
+				return Forbidden()
 			}
 			identity.ID, err = insertOIDCUser(ctx, tx, q, id.Issuer, id.Subject, claims)
 			if err != nil {
@@ -270,14 +251,14 @@ func (a *API) finishOIDC(ctx context.Context, in *callbackInput) (*redirect, err
 		case err != nil:
 			return err
 		case !identity.Enabled.Bool:
-			return forbidden()
+			return Forbidden()
 		}
 		sessionToken, csrf, err = (auth.Service{Q: q}).Start(ctx, identity.ID)
 		return err
 	})
 	if err != nil {
-		return nil, a.clearOIDCCookie(resourceError(err))
+		return nil, a.clearOIDCCookie(ResourceError(err))
 	}
-	cookies := a.cookies(sessionToken, csrf)
+	cookies := a.Cookies(sessionToken, csrf)
 	return &redirect{Location: flow.ReturnTo, SetCookie: append(cookies.SetCookie, a.stateCookie(""))}, nil
 }

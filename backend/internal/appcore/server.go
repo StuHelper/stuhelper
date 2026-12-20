@@ -1,4 +1,4 @@
-package app
+package appcore
 
 import (
 	"context"
@@ -10,22 +10,25 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/StuHelper/stuhelper/backend/internal/domains/admin"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/auth"
-	"github.com/StuHelper/stuhelper/backend/internal/domains/reviews"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/system"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/fx"
 )
 
 type Builder struct {
+	setup      func(*API) error
 	extensions []Extension
 	Registry   *Registry
 }
 
-func New(ext ...Extension) *Builder { return &Builder{ext, NewRegistry()} }
+func New(setup func(*API) error, ext ...Extension) *Builder {
+	return &Builder{setup, ext, NewRegistry()}
+}
 
 func (b *Builder) capabilities(c Config) []string {
 	names := []string{"auth", "policies", "audit", "catalog", "search", "reviews", "moderation"}
@@ -55,8 +58,16 @@ func (b *Builder) preparePolicies() {
 
 func (b *Builder) Build(c Config, p *pgxpool.Pool) (*API, error) {
 	b.preparePolicies()
-	a := newAPI(c)
+	a := NewAPI(c)
+	a.extensions = b.extensions
 	if p != nil {
+		for _, e := range b.extensions {
+			if v, ok := e.(ConfigValidator); ok {
+				if err := v.Validate(); err != nil {
+					return nil, err
+				}
+			}
+		}
 		client, err := b.jobs(p)
 		if err != nil {
 			return nil, err
@@ -65,20 +76,14 @@ func (b *Builder) Build(c Config, p *pgxpool.Pool) (*API, error) {
 	}
 	a.store = NewStore(p, b.Registry)
 	a.auth = auth.Service{Q: a.store.queries}
-	if err := a.configureOIDC(); err != nil {
-		return nil, err
-	}
+
 	a.authRoutes()
-	a.profileRoutes()
-	a.accessRoutes()
-	a.catalogRoutes()
-	a.handlers = make(map[string]ModerationHandler)
-	if err := a.registerModeration(reviews.Handler{}); err != nil {
-		return nil, err
+	if b.setup != nil {
+		if err := b.setup(a); err != nil {
+			return nil, err
+		}
 	}
-	a.reviewRoutes()
 	a.moderationRoutes()
-	a.adminReviewRoutes()
 	a.systemRoutes(system.Service{DB: p, Enabled: b.capabilities(c)})
 	a.adminRoutes(admin.Service{Q: a.store.queries})
 	seenCaps := map[string]bool{"auth": true, "auth.local": true, "auth.oidc": true, "policies": true, "audit": true, "catalog": true, "search": true, "reviews": true, "moderation": true}
@@ -110,7 +115,7 @@ func (b *Builder) Build(c Config, p *pgxpool.Pool) (*API, error) {
 			a.verification = hook
 		}
 		if h, ok := e.(ModerationHandler); ok {
-			if err := a.registerModeration(h); err != nil {
+			if err := a.RegisterModeration(h); err != nil {
 				return nil, err
 			}
 		}
@@ -133,7 +138,14 @@ func (b *Builder) ExportI18nKeys(w io.Writer) error {
 		return err
 	}
 	keys := map[string][]string{}
-	for _, permission := range a.permissions() {
+	for _, m := range a.moderationModules(true, nil) {
+		keys["moderation"] = append(keys["moderation"], "page.moderation.modules."+m)
+	}
+	for k := range a.specs {
+		keys["moderation"] = append(keys["moderation"], "page.moderation.taskKind."+k)
+	}
+	slices.Sort(keys["moderation"])
+	for _, permission := range a.Permissions() {
 		keys["permissions"] = append(keys["permissions"], "permission."+permission)
 	}
 	for _, def := range b.Registry.all() {
@@ -156,10 +168,10 @@ func (b *Builder) Serve(c Config) error {
 	if c.DevSeed {
 		return errors.New("serve forbids development seeds")
 	}
-	if err := ValidateConfig(c); err != nil {
+	if err := b.validate(c); err != nil {
 		return err
 	}
-	server := fx.New(fx.Supply(c), fx.Provide(runtimePool, b.Build), fx.Invoke(startJobs, startHTTP))
+	server := fx.New(fx.Supply(c), fx.Provide(runtimePool, b.Build), fx.Invoke(b.lifecycle, startJobs, startHTTP))
 	if err := server.Start(context.Background()); err != nil {
 		return err
 	}
@@ -218,7 +230,7 @@ func (b *Builder) CLI(args []string) error {
 		fmt.Print(b.PrintGrants(c))
 		return nil
 	case "validate-config":
-		return ValidateConfig(c)
+		return b.validate(c)
 	case "export-openapi":
 		return b.ExportOpenAPI(os.Stdout)
 	case "export-i18n-keys":
