@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/admin"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -93,7 +94,40 @@ func (a *API) permissions() []string {
 }
 
 func (s *session) loadGrants(ctx context.Context, a *API) error {
-	rows, err := a.store.queries.Grants(ctx, s.ID)
+	return s.readGrants(ctx, a.store.queries)
+}
+
+const activeUserSQL = "status='active' AND (closure_effective_at IS NULL OR closure_effective_at > now())"
+
+// Recheck after acquiring resource locks, including before returning an idempotent replay.
+func sessionInTx(ctx context.Context, tx pgx.Tx, reason string) (session, error) {
+	s := currentSession(ctx)
+	var active bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM identity.users WHERE id=$1 AND "+activeUserSQL+")", s.ID).Scan(&active); err != nil {
+		return session{}, err
+	}
+	if !active {
+		return session{}, forbidden()
+	}
+	if err := s.readGrants(ctx, sqlc.New(tx)); err != nil {
+		return session{}, err
+	}
+	if !s.IsSuperAdmin && strings.TrimSpace(reason) == "" {
+		return session{}, forbidden()
+	}
+	return s, nil
+}
+
+func authorizeInTx(ctx context.Context, tx pgx.Tx, permission string, scope Scope, reason string) (session, error) {
+	s, err := sessionInTx(ctx, tx, reason)
+	if err == nil && !s.allows(permission, scope) {
+		return session{}, forbidden()
+	}
+	return s, err
+}
+
+func (s *session) readGrants(ctx context.Context, q *sqlc.Queries) error {
+	rows, err := q.Grants(ctx, s.ID)
 	if err != nil {
 		return err
 	}

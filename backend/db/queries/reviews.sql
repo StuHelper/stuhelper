@@ -83,7 +83,7 @@ SELECT (to_jsonb(p)-'author_id'-'score' || jsonb_build_object(
     'my_vote',coalesce(v.vote,0),
     'teacher_names',ARRAY(SELECT t.name FROM core.review_teachers rt JOIN core.teachers t ON t.id=rt.teacher_id
                           WHERE rt.review_id=p.id ORDER BY rt.teacher_id),
-    'author',CASE WHEN p.signed THEN jsonb_build_object('username',u.username,'display_name',u.display_name,
+    'author',CASE WHEN p.signed AND u.id IS NOT NULL THEN jsonb_build_object('username',u.username,'display_name',u.display_name,
        'avatar_url',CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END,
     'teacher_ids',ARRAY(SELECT teacher_id FROM core.review_teachers WHERE review_id=p.id ORDER BY teacher_id),
     'appends',ARRAY(SELECT to_jsonb(a) FROM core.review_appends a WHERE a.review_id=p.id
@@ -95,7 +95,8 @@ LEFT JOIN core.courses course ON p.target_kind='course' AND course.id=p.target_i
 LEFT JOIN core.teachers teacher ON p.target_kind='teacher' AND teacher.id=p.target_id AND teacher.school_id=p.school_id
 LEFT JOIN core.terms term ON term.id=p.term_id
 LEFT JOIN core.review_votes v ON v.review_id=p.id AND v.user_id=nullif(sqlc.arg(uid)::text,'')::uuid AND sqlc.arg(audience)<>'admin'
-LEFT JOIN identity.users u ON p.signed AND u.id=p.author_id ORDER BY p.score DESC,p.id DESC;
+LEFT JOIN identity.users u ON p.signed AND u.id=p.author_id AND u.status <> 'disabled'
+ AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now()) ORDER BY p.score DESC,p.id DESC;
 
 -- name: ReviewStats :many
 SELECT r.target_id::text AS target_id,t.id::text AS term_id,t.name AS term_name,r.assessment_method,
@@ -169,7 +170,7 @@ WHERE id=sqlc.arg(id)::text::uuid RETURNING upvotes,downvotes;
 
 -- name: MyReviewVotes :many
 SELECT v.review_id::text AS review_id,r.short_code,v.vote FROM core.review_votes v JOIN core.reviews r ON r.id=v.review_id
-WHERE v.user_id = sqlc.arg(uid)::text::uuid ORDER BY v.updated_at DESC,v.review_id;
+WHERE v.user_id = sqlc.arg(uid)::text::uuid AND r.state='published' ORDER BY v.updated_at DESC,v.review_id;
 
 -- name: CreateDraft :one
 INSERT INTO core.review_drafts(author_id,school_id,kind,target_kind,target_id,root_id,parent_id,payload,expires_at)
@@ -196,10 +197,12 @@ DELETE FROM core.review_drafts WHERE id = sqlc.arg(id)::text::uuid AND author_id
 
 -- name: LockReviewRoots :exec
 -- Prelock all affected threads before applying any batch decision.
-SELECT root.id FROM core.reviews root
-WHERE root.id IN (SELECT coalesce(r.root_id,r.id) FROM core.reviews r
-                  WHERE r.id=ANY(sqlc.arg(ids)::text[]::uuid[]))
-ORDER BY root.id FOR UPDATE OF root;
+WITH targets AS (
+    SELECT id,root_id FROM core.reviews WHERE id=ANY(sqlc.arg(ids)::text[]::uuid[])
+)
+SELECT r.id FROM core.reviews r
+WHERE r.id IN (SELECT id FROM targets UNION SELECT root_id FROM targets)
+ORDER BY r.root_id IS NOT NULL,r.id FOR UPDATE OF r;
 
 -- name: ShareDraftSchool :exec
 SELECT s.id FROM core.schools s JOIN core.review_drafts d ON d.school_id=s.id
@@ -208,3 +211,24 @@ WHERE d.id=sqlc.arg(id)::text::uuid AND d.author_id=sqlc.arg(uid)::text::uuid FO
 -- name: ShareReviewSchool :exec
 SELECT s.id FROM core.schools s JOIN core.reviews r ON r.school_id=s.id
 WHERE r.short_code=sqlc.arg(code) FOR SHARE OF s;
+
+-- name: ReviewDecisions :many
+-- Keep the history scoped to the original task even if the review moves.
+SELECT d.id::text AS id, t.ticket_no, d.content_kind, d.target_revision, d.action,
+ d.category, d.reason, d.created_at
+FROM platform.moderation_tasks t JOIN platform.moderation_decisions d ON d.task_id=t.id
+WHERE t.module='reviews' AND t.target_id=sqlc.arg(target)::text::uuid
+ AND t.school_id=sqlc.arg(school)::text::uuid
+ AND t.campus_id IS NOT DISTINCT FROM nullif(sqlc.arg(campus)::text,'')::uuid
+ AND (sqlc.arg(before_id)::text='' OR d.id<nullif(sqlc.arg(before_id),'')::uuid)
+ORDER BY d.id DESC LIMIT sqlc.arg(page_size);
+
+-- name: RetireReviewTasks :exec
+UPDATE platform.moderation_tasks SET state='failed',updated_at=now(),revision=revision+1
+WHERE module='reviews' AND target_id=sqlc.arg(target)::text::uuid AND state='waiting'
+ AND content_kind<>'review_append' AND (sqlc.arg(keep_id)::text='' OR id<>nullif(sqlc.arg(keep_id),'')::uuid);
+
+-- name: RefreshReviewSearch :exec
+UPDATE platform.moderation_tasks t SET search_text=r.short_code || ' ' || r.title || ' ' || r.body
+FROM core.reviews r WHERE r.id=sqlc.arg(target)::text::uuid AND t.target_id=r.id
+ AND t.module='reviews' AND t.state='waiting';

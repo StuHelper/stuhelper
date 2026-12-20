@@ -78,6 +78,7 @@ func (b *Builder) Build(c Config, p *pgxpool.Pool) (*API, error) {
 	}
 	a.reviewRoutes()
 	a.moderationRoutes()
+	a.adminReviewRoutes()
 	a.systemRoutes(system.Service{DB: p, Enabled: b.capabilities(c)})
 	a.adminRoutes(admin.Service{Q: a.store.queries})
 	seenCaps := map[string]bool{"auth": true, "auth.local": true, "auth.oidc": true, "policies": true, "audit": true, "catalog": true, "search": true, "reviews": true, "moderation": true}

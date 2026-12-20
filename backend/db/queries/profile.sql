@@ -40,8 +40,7 @@ FROM identity.users u WHERE u.username=$1;
 -- name: ExpiredClosures :many
 SELECT id::text AS id FROM identity.users
 WHERE status='closing' AND closure_effective_at <= now()
-ORDER BY closure_effective_at, id LIMIT sqlc.arg(batch_size)::int
-FOR UPDATE SKIP LOCKED;
+AND id > sqlc.arg(cursor_id)::text::uuid ORDER BY id LIMIT 50;
 
 -- name: DeleteUserIdentities :exec
 DELETE FROM identity.user_identities WHERE user_id = sqlc.arg(uid)::text::uuid;
@@ -53,7 +52,7 @@ WHERE user_id = sqlc.arg(uid)::text::uuid AND revoked_at IS NULL;
 -- name: FinalizeClosure :execrows
 UPDATE identity.users
 SET status = 'disabled',
-    username = 'deleted_' || left(replace(id::text, '-', ''), 12),
+    username = 'deleted_' || replace(id::text, '-', ''),
     display_name = 'Deleted User',
     avatar_url = '',
     bio = '',

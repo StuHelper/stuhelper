@@ -177,6 +177,28 @@ type Review struct {
 	PublishedAt      *time.Time     `json:"published_at,omitempty"`
 }
 
+// Unsigned posts omit author. A signed post whose author is unavailable
+// carries explicit null, including when embedded in a thread.
+type reviewFields Review
+
+func (r Review) MarshalJSON() ([]byte, error) {
+	return r.marshal(nil)
+}
+
+func (r Review) marshal(replies *[]Review) ([]byte, error) {
+	var author **PublicAuthor
+	if r.Signed {
+		author = &r.Author
+	}
+	return json.Marshal(struct {
+		reviewFields
+		Author  **PublicAuthor `json:"author,omitempty"`
+		Replies *[]Review      `json:"replies,omitempty"`
+	}{reviewFields(r), author, replies})
+}
+
+func (r ReviewDetail) MarshalJSON() ([]byte, error) { return r.marshal(&r.Replies) }
+
 type ReviewDetail struct {
 	Review
 	Replies []Review `json:"replies" nullable:"false"`

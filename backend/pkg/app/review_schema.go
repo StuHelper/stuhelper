@@ -7,10 +7,14 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 )
 
-// The accepted value depends on the grading scale. Keep the union in Huma
-// so validation and both generated clients see the same four shapes.
-func (a *API) gradeSchema() {
+// Keep nullable signed authors and the four grading scales in both generated clients.
+func (a *API) reviewSchema() {
 	registry := a.huma.OpenAPI().Components.Schemas
+	for _, typ := range []reflect.Type{reflect.TypeFor[reviews.Review](), reflect.TypeFor[reviews.ReviewDetail]()} {
+		schema := registry.Schema(typ, false, "")
+		schema.Properties["author"] = &huma.Schema{OneOf: []*huma.Schema{schema.Properties["author"], {Type: "null"}}}
+		schema.PrecomputeMessages()
+	}
 	grade := registry.Schema(reflect.TypeFor[reviews.Grade](), false, "")
 	variant := func(scale string, value *huma.Schema) *huma.Schema {
 		s := &huma.Schema{Type: "object", AdditionalProperties: false, Required: []string{"scale"},

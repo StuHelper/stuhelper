@@ -399,6 +399,42 @@ async function acceptTermsIfRequired(page) {
   await expect(page.locator('li.line .name').first()).toBeVisible()
 }
 
+test('Web • stale profile edits cannot cross accounts in a shared context', async ({ page, context }) => {
+  // Exercise the send-time guard even on browsers without cross-tab notifications.
+  await page.addInitScript(() => { Reflect.deleteProperty(window, 'BroadcastChannel') })
+  await page.goto(web + '/courses')
+  await login(page, 'member')
+  await acceptTermsIfRequired(page)
+  await page.goto(web + '/me/profile')
+  await expect(field(page, 'username')).toHaveValue('member')
+  await field(page, 'display_name').fill('Unsaved first account')
+  await field(page, 'bio').fill('Private first account draft')
+  const writes = []
+  page.on('request', (r) => {
+    if (r.method() === 'PATCH' && r.url().endsWith('/profile/me')) writes.push(r.url())
+  })
+  const other = await context.newPage()
+  await other.goto(web + '/courses')
+  await other.getByTestId('account').click()
+  const logout = response(other, 'POST', 'auth/logout')
+  await other.getByRole('menuitem', { name: '退出登录' }).click()
+  expect((await logout).status()).toBe(204)
+  await login(other, 'admin')
+  await acceptTermsIfRequired(other)
+  const profile = async () => (await other.request.get(web + '/api/v1/profile/me')).json()
+  const before = await profile()
+  expect(before.username).toBe('admin')
+  const reconciled = response(page, 'GET', 'auth/session')
+  await page.locator('.form-actions.save button[type=submit]').evaluate((button) => button.click())
+  expect((await (await reconciled).json()).username).toBe('admin')
+  await expect(field(page, 'username')).toHaveValue('admin')
+  await expect(field(page, 'display_name')).toHaveValue(before.display_name)
+  await expect(field(page, 'bio')).toHaveValue(before.bio)
+  expect(writes).toEqual([])
+  expect(await profile()).toEqual(before)
+  await other.close()
+})
+
 test('Reviews • publishing, draft conflicts, private identity, interaction and RTL', async ({
   page,
   browser,

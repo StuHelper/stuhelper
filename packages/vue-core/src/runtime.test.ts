@@ -896,3 +896,101 @@ it('lets extension routes override matching base paths while preserving other ro
     app.unmount()
   }
 })
+
+describe('session confirmation boundaries', () => {
+  it('reconciles channel, focus and pageshow changes and disposes listeners', async () => {
+    let signal!: () => void
+    const close = vi.fn()
+    vi.stubGlobal(
+      'BroadcastChannel',
+      class {
+        constructor(name: string) {
+          expect(name).toBe('stuhelper:auth')
+        }
+        set onmessage(cb: () => void) {
+          signal = cb
+        }
+        postMessage = vi.fn()
+        close = close
+      },
+    )
+    let id = 'one'
+    document.cookie = 'stuhelper_csrf=one'
+    vi.stubGlobal('fetch', async () => Response.json({ id }))
+    let rt!: ReturnType<typeof useRuntime>
+    const root = defineComponent(() => {
+      rt = useRuntime()
+      useSession()
+      return () => h('div')
+    })
+    const app = createShell(
+      root,
+      [{ path: '/', component: root, meta: { title: 'common.home' } }],
+      { 'zh-CN': {} },
+      {},
+    )
+    try {
+      app.mount(document.createElement('div'))
+      await vi.waitFor(() => expect(rt.principal.value?.id).toBe(id))
+      for (const event of ['channel', 'focus', 'pageshow']) {
+        rt.client.setQueryData(['private'], id)
+        const epoch = rt.sessionEpoch.value
+        id = event
+        document.cookie = 'stuhelper_csrf=' + id
+        if (event === 'channel') signal()
+        else window.dispatchEvent(new Event(event))
+        expect(rt.client.getQueryData(['private'])).toBeUndefined()
+        expect(rt.sessionEpoch.value).toBeGreaterThan(epoch)
+        await vi.waitFor(() => expect(rt.principal.value?.id).toBe(id))
+      }
+    } finally {
+      app.unmount()
+      document.cookie = 'stuhelper_csrf=; Max-Age=0'
+      vi.unstubAllGlobals()
+    }
+    expect(close).toHaveBeenCalledOnce()
+  })
+
+  it.each(['switch', 'offline', 'server', 'lost'])(
+    'purges stale state on 403 recheck: %s',
+    async (mode) => {
+      let initial = true
+      vi.stubGlobal('fetch', async (request: Request) => {
+        if (!request.url.endsWith('/session')) return Response.json({}, { status: 403 })
+        if (initial) return Response.json({ id: 'one' })
+        if (mode === 'offline') throw new TypeError('network')
+        if (mode === 'server') return Response.json({}, { status: 503 })
+        if (mode === 'lost') return Response.json({}, { status: 401 })
+        return Response.json({ id: 'two' })
+      })
+      let rt!: ReturnType<typeof useRuntime>
+      const root = defineComponent(() => {
+        rt = useRuntime()
+        useSession()
+        return () => h('div')
+      })
+      const app = createShell(
+        root,
+        [{ path: '/', component: root, meta: { title: 'common.home' } }],
+        { 'zh-CN': {} },
+        {},
+      )
+      try {
+        app.mount(document.createElement('div'))
+        await vi.waitFor(() => expect(rt.principal.value?.id).toBe('one'))
+        initial = false
+        const epoch = rt.sessionEpoch.value
+        rt.client.setQueryData(['profile'], 'old')
+        rt.client.getMutationCache().build(rt.client, { mutationKey: ['private'] })
+        await expect(rt.http.api().GET('/api/v1/admin/policies')).rejects.toThrow()
+        await vi.waitFor(() => expect(rt.sessionEpoch.value).toBeGreaterThan(epoch))
+        expect(rt.principal.value?.id).toBe(mode === 'switch' ? 'two' : undefined)
+        expect(rt.client.getQueryData(['profile'])).toBeUndefined()
+        expect(rt.client.getMutationCache().getAll()).toHaveLength(0)
+      } finally {
+        app.unmount()
+        vi.unstubAllGlobals()
+      }
+    },
+  )
+})

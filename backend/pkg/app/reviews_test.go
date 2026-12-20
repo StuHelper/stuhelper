@@ -122,6 +122,9 @@ func TestReviewLifecycle(t *testing.T) {
 		t.Fatal(d)
 	}
 	m.do("POST", path+"/actions", `{"action":"withdraw"}`, 200)
+	if strings.Contains(other.do("GET", "me/review-votes", "", 200).Body.String(), created.ID) {
+		t.Fatal("vote for withdrawn review exposed")
+	}
 	m.do("GET", path, "", 404)
 	if d := decode[reviews.Review](t, m.do("GET", "me/reviews/"+created.ID, "", 200)); d.State != "withdrawn" {
 		t.Fatal(d)
@@ -355,6 +358,7 @@ func TestReviewCatalogMerge(t *testing.T) {
 		t.Fatalf("expected both merged drafts, got %d", len(drafts))
 	}
 	for _, d := range drafts {
+		f.member.do("PATCH", draftList+"/"+d.ID, `{"expected_revision":1,"withdrawn":true}`, 409)
 		if len(d.Payload.TeacherIDs) != 1 || d.Payload.TeacherIDs[0] != teacher.ID {
 			t.Fatal(d)
 		}

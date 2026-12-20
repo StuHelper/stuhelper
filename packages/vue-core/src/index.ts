@@ -168,6 +168,8 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
   const sessionEnabled = ref(true)
   const logoutUnconfirmed = ref(false)
   function clearSession(refresh: boolean) {
+    http.bindSession(undefined)
+    observedToken = csrf()
     principal.value = undefined
     http.clear()
     purgeQueryCache(client.getQueryCache())
@@ -175,13 +177,27 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
     sessionEnabled.value = refresh
     sessionEpoch.value++
   }
-  async function refreshSession() {
-    const { data, error } = await http.api().GET('/api/v1/auth/session')
-    if (error) throw error
-    if (data) {
-      principal.value = data
-      authSeq.value++
+  function confirmSession(user: User, token: string) {
+    if (!user?.id || token !== csrf()) {
+      clearSession(!!user?.id)
+      throw new DOMException('Session changed', 'AbortError')
     }
+    const firstConfirmation = !principal.value
+    const switched = !!principal.value && principal.value.id !== user.id
+    if (switched) clearSession(true)
+    observedToken = token
+    http.bindSession(token)
+    principal.value = user
+    authSeq.value++
+    // Initial confirmation also covers a return from the OIDC redirect.
+    if (firstConfirmation || switched) notifyTabs()
+  }
+  async function refreshSession() {
+    const token = csrf()
+    const epoch = sessionEpoch.value
+    const { data } = await http.api().GET('/api/v1/auth/session')
+    if (epoch !== sessionEpoch.value) throw new DOMException('Session changed', 'AbortError')
+    confirmSession(data!, token)
     return data
   }
   let recheckInFlight = false
@@ -190,23 +206,15 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
       clearSession(false)
       return
     }
-    // Purge L1 immediately on 403 without unmounting the page or looping on scoped/consent errors.
-    http.clear()
+    // A verified scoped denial keeps the mounted editor and its mutation error.
     purgeQueryCache(client.getQueryCache())
     if (!principal.value || recheckInFlight) return
     recheckInFlight = true
-    const beforeAuthSeq = authSeq.value
-    void http
-      .api()
-      .GET('/api/v1/auth/session')
-      .then(({ data }) => {
-        if (!data || authSeq.value !== beforeAuthSeq || !principal.value) return
-        if (JSON.stringify(principal.value) !== JSON.stringify(data)) {
-          principal.value = data
-        }
-      })
+    const seq = authSeq.value
+    const epoch = sessionEpoch.value
+    void refreshSession()
       .catch(() => {
-        // 401 is already handled by HttpClient.onAuthError; ignore transient or aborted rechecks.
+        if (seq === authSeq.value && epoch === sessionEpoch.value) clearSession(false)
       })
       .finally(() => {
         recheckInFlight = false
@@ -232,7 +240,30 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
     csrf,
     guard: new GuardChallengeCoordinator(handler),
     onAuthError: handleAuthError,
+    onSessionMismatch: () => clearSession(true),
   })
+  let observedToken = csrf()
+  function syncTabs() {
+    if (csrf() !== observedToken) clearSession(true)
+  }
+  let channel: BroadcastChannel | undefined
+  try {
+    channel = new window.BroadcastChannel('stuhelper:auth')
+    channel.onmessage = syncTabs
+  } catch {
+    // Some storage partitions disable BroadcastChannel. Cookie checks still apply.
+  }
+  function notifyTabs() {
+    observedToken = csrf()
+    channel?.postMessage('changed')
+  }
+  window.addEventListener('focus', syncTabs)
+  window.addEventListener('pageshow', syncTabs)
+  function disposeAuth() {
+    channel?.close()
+    window.removeEventListener('focus', syncTabs)
+    window.removeEventListener('pageshow', syncTabs)
+  }
   return {
     http,
     router,
@@ -242,6 +273,7 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
     themeChoice,
     setThemeChoice,
     disposeTheme,
+    disposeAuth,
     scope,
     locale,
     school,
@@ -251,6 +283,9 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
     sessionEnabled,
     logoutUnconfirmed,
     clearSession,
+    confirmSession,
+    csrf,
+    notifyTabs,
     refreshSession,
     client,
     extensions,
@@ -321,6 +356,7 @@ export function createShell(
     .use(rt.router)
     .use(VueQueryPlugin, { queryClient: rt.client })
   app.onUnmount(rt.disposeTheme)
+  app.onUnmount(rt.disposeAuth)
   return app
 }
 export function useTheme() {
@@ -434,9 +470,7 @@ export function useScopedMutation<T>(
       const epoch = sessionEpoch.value
       const fingerprint = mutationFingerprint(input)
       const key =
-        fingerprint !== undefined &&
-        pending?.fingerprint === fingerprint &&
-        pending.epoch === epoch
+        fingerprint !== undefined && pending?.fingerprint === fingerprint && pending.epoch === epoch
           ? pending.key
           : new Mutation(() => Promise.resolve()).key
       if (pending && pending.key !== key) pending = undefined
@@ -487,6 +521,9 @@ export function useSession() {
     sessionEnabled,
     logoutUnconfirmed,
     clearSession,
+    confirmSession,
+    csrf,
+    notifyTabs,
     refreshSession,
   } = useRuntime()
   const session = useQuery({
@@ -494,10 +531,10 @@ export function useSession() {
     enabled: sessionEnabled,
 
     queryFn: async (ctx) => {
+      const token = csrf()
       const user = (await http.forQuery(ctx)().GET('/api/v1/auth/session')).data!
       if (ctx.queryKey[1] === sessionEpoch.value && !ctx.signal.aborted) {
-        principal.value = user
-        authSeq.value++
+        confirmSession(user, token)
       }
       return user
     },
@@ -522,6 +559,7 @@ export function useSession() {
       logoutUnconfirmed.value = false
       rawLogout.reset()
       clearSession(true)
+      notifyTabs()
     },
   })
   function prepareLogin(body: components['schemas']['CredentialsBody']) {
@@ -560,7 +598,10 @@ export function useSession() {
     mutationFn: async (logoutSeq) => {
       try {
         await http.api().POST('/api/v1/auth/logout')
-        if (authSeq.value === logoutSeq) logoutUnconfirmed.value = false
+        if (authSeq.value === logoutSeq) {
+          logoutUnconfirmed.value = false
+          notifyTabs()
+        }
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') return
         if (authSeq.value !== logoutSeq) return

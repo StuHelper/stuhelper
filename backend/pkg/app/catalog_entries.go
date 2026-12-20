@@ -161,7 +161,7 @@ func (a *API) entryRoutes() {
 	})
 	Register(a, op("PATCH", courses+"/{id}", "updateCourse"), policy, func(ctx context.Context, in *patchInput[patchCourse]) (*output[catalog.CourseItem], error) {
 		b := in.Body
-		opt := catalogWrite{api: a, kind: "course", action: "update", school: in.School, reason: b.Reason}
+		opt := catalogWrite{api: a, kind: "course", action: "update", exclusive: b.CampusID.Sent, school: in.School, reason: b.Reason}
 		return writeCatalog(ctx, opt, func(tx *catalogTx) (catalog.CourseItem, error) {
 			c, err := tx.Course(ctx, in.ID)
 			if err != nil {
@@ -171,6 +171,7 @@ func (a *API) entryRoutes() {
 				return c, conflict()
 			}
 			tx.before, tx.target = c, c.ID
+			oldCampus := tx.CampusSlug(c.CampusID)
 			b.apply(&c.Record)
 			b.applyCourse(&c)
 			saved, err := tx.SaveCourse(ctx, c)
@@ -178,6 +179,10 @@ func (a *API) entryRoutes() {
 				return saved, err
 			}
 			tx.campus = tx.CampusSlug(saved.CampusID)
+			if tx.campus != oldCampus {
+				tx.campus = "*"
+				return saved, tx.MoveReviewCampus(ctx, "course", saved.ID, saved.CampusID)
+			}
 			return saved, nil
 		})
 	})
@@ -198,6 +203,9 @@ func (a *API) entryRoutes() {
 			}
 			tx.after = after
 			tx.campus = tx.CampusSlug(pair.Source.CampusID)
+			if tx.campus != tx.CampusSlug(pair.Target.CampusID) {
+				tx.campus = "*"
+			}
 			return after.Target, nil
 		})
 	})
@@ -222,7 +230,7 @@ func (a *API) entryRoutes() {
 	})
 	Register(a, op("PATCH", teachers+"/{id}", "updateTeacher"), policy, func(ctx context.Context, in *patchInput[patchTeacher]) (*output[catalog.Teacher], error) {
 		b := in.Body
-		opt := catalogWrite{api: a, kind: "teacher", action: "update", school: in.School, reason: b.Reason}
+		opt := catalogWrite{api: a, kind: "teacher", action: "update", exclusive: b.CampusID.Sent, school: in.School, reason: b.Reason}
 		return writeCatalog(ctx, opt, func(tx *catalogTx) (catalog.Teacher, error) {
 			t, err := tx.Teacher(ctx, in.ID)
 			if err != nil {
@@ -232,6 +240,7 @@ func (a *API) entryRoutes() {
 				return t, conflict()
 			}
 			tx.before, tx.target = t, t.ID
+			oldCampus := tx.CampusSlug(t.CampusID)
 			b.apply(&t.Record)
 			b.applyTeacher(&t)
 			saved, err := tx.SaveTeacher(ctx, t)
@@ -239,6 +248,10 @@ func (a *API) entryRoutes() {
 				return saved, err
 			}
 			tx.campus = tx.CampusSlug(saved.CampusID)
+			if tx.campus != oldCampus {
+				tx.campus = "*"
+				return saved, tx.MoveReviewCampus(ctx, "teacher", saved.ID, saved.CampusID)
+			}
 			return saved, nil
 		})
 	})
@@ -259,6 +272,9 @@ func (a *API) entryRoutes() {
 			}
 			tx.after = after
 			tx.campus = tx.CampusSlug(pair.Source.CampusID)
+			if tx.campus != tx.CampusSlug(pair.Target.CampusID) {
+				tx.campus = "*"
+			}
 			return after.Target, nil
 		})
 	})

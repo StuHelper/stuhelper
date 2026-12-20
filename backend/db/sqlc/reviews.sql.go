@@ -7,6 +7,8 @@ package sqlc
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const addAppend = `-- name: AddAppend :one
@@ -100,7 +102,7 @@ SELECT (to_jsonb(p)-'author_id'-'score' || jsonb_build_object(
     'my_vote',coalesce(v.vote,0),
     'teacher_names',ARRAY(SELECT t.name FROM core.review_teachers rt JOIN core.teachers t ON t.id=rt.teacher_id
                           WHERE rt.review_id=p.id ORDER BY rt.teacher_id),
-    'author',CASE WHEN p.signed THEN jsonb_build_object('username',u.username,'display_name',u.display_name,
+    'author',CASE WHEN p.signed AND u.id IS NOT NULL THEN jsonb_build_object('username',u.username,'display_name',u.display_name,
        'avatar_url',CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END,
     'teacher_ids',ARRAY(SELECT teacher_id FROM core.review_teachers WHERE review_id=p.id ORDER BY teacher_id),
     'appends',ARRAY(SELECT to_jsonb(a) FROM core.review_appends a WHERE a.review_id=p.id
@@ -112,7 +114,8 @@ LEFT JOIN core.courses course ON p.target_kind='course' AND course.id=p.target_i
 LEFT JOIN core.teachers teacher ON p.target_kind='teacher' AND teacher.id=p.target_id AND teacher.school_id=p.school_id
 LEFT JOIN core.terms term ON term.id=p.term_id
 LEFT JOIN core.review_votes v ON v.review_id=p.id AND v.user_id=nullif($2::text,'')::uuid AND $1<>'admin'
-LEFT JOIN identity.users u ON p.signed AND u.id=p.author_id ORDER BY p.score DESC,p.id DESC
+LEFT JOIN identity.users u ON p.signed AND u.id=p.author_id AND u.status <> 'disabled'
+ AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now()) ORDER BY p.score DESC,p.id DESC
 `
 
 type BrowseReviewsParams struct {
@@ -450,10 +453,12 @@ func (q *Queries) LockReview(ctx context.Context, arg LockReviewParams) ([]byte,
 }
 
 const lockReviewRoots = `-- name: LockReviewRoots :exec
-SELECT root.id FROM core.reviews root
-WHERE root.id IN (SELECT coalesce(r.root_id,r.id) FROM core.reviews r
-                  WHERE r.id=ANY($1::text[]::uuid[]))
-ORDER BY root.id FOR UPDATE OF root
+WITH targets AS (
+    SELECT id,root_id FROM core.reviews WHERE id=ANY($1::text[]::uuid[])
+)
+SELECT r.id FROM core.reviews r
+WHERE r.id IN (SELECT id FROM targets UNION SELECT root_id FROM targets)
+ORDER BY r.root_id IS NOT NULL,r.id FOR UPDATE OF r
 `
 
 // Prelock all affected threads before applying any batch decision.
@@ -507,7 +512,7 @@ func (q *Queries) MyDrafts(ctx context.Context, uid string) ([][]byte, error) {
 
 const myReviewVotes = `-- name: MyReviewVotes :many
 SELECT v.review_id::text AS review_id,r.short_code,v.vote FROM core.review_votes v JOIN core.reviews r ON r.id=v.review_id
-WHERE v.user_id = $1::text::uuid ORDER BY v.updated_at DESC,v.review_id
+WHERE v.user_id = $1::text::uuid AND r.state='published' ORDER BY v.updated_at DESC,v.review_id
 `
 
 type MyReviewVotesRow struct {
@@ -553,6 +558,33 @@ func (q *Queries) PreviousVote(ctx context.Context, arg PreviousVoteParams) (int
 	return vote, err
 }
 
+const refreshReviewSearch = `-- name: RefreshReviewSearch :exec
+UPDATE platform.moderation_tasks t SET search_text=r.short_code || ' ' || r.title || ' ' || r.body
+FROM core.reviews r WHERE r.id=$1::text::uuid AND t.target_id=r.id
+ AND t.module='reviews' AND t.state='waiting'
+`
+
+func (q *Queries) RefreshReviewSearch(ctx context.Context, target string) error {
+	_, err := q.db.Exec(ctx, refreshReviewSearch, target)
+	return err
+}
+
+const retireReviewTasks = `-- name: RetireReviewTasks :exec
+UPDATE platform.moderation_tasks SET state='failed',updated_at=now(),revision=revision+1
+WHERE module='reviews' AND target_id=$1::text::uuid AND state='waiting'
+ AND content_kind<>'review_append' AND ($2::text='' OR id<>nullif($2,'')::uuid)
+`
+
+type RetireReviewTasksParams struct {
+	Target string `json:"target"`
+	KeepID string `json:"keep_id"`
+}
+
+func (q *Queries) RetireReviewTasks(ctx context.Context, arg RetireReviewTasksParams) error {
+	_, err := q.db.Exec(ctx, retireReviewTasks, arg.Target, arg.KeepID)
+	return err
+}
+
 const revealReviewAuthor = `-- name: RevealReviewAuthor :one
 SELECT u.id::text AS user_id,u.username,u.display_name FROM identity.users u
 JOIN core.reviews r ON r.author_id=u.id WHERE r.id = $1::text::uuid
@@ -569,6 +601,72 @@ func (q *Queries) RevealReviewAuthor(ctx context.Context, id string) (RevealRevi
 	var i RevealReviewAuthorRow
 	err := row.Scan(&i.UserID, &i.Username, &i.DisplayName)
 	return i, err
+}
+
+const reviewDecisions = `-- name: ReviewDecisions :many
+SELECT d.id::text AS id, t.ticket_no, d.content_kind, d.target_revision, d.action,
+ d.category, d.reason, d.created_at
+FROM platform.moderation_tasks t JOIN platform.moderation_decisions d ON d.task_id=t.id
+WHERE t.module='reviews' AND t.target_id=$1::text::uuid
+ AND t.school_id=$2::text::uuid
+ AND t.campus_id IS NOT DISTINCT FROM nullif($3::text,'')::uuid
+ AND ($4::text='' OR d.id<nullif($4,'')::uuid)
+ORDER BY d.id DESC LIMIT $5
+`
+
+type ReviewDecisionsParams struct {
+	Target   string `json:"target"`
+	School   string `json:"school"`
+	Campus   string `json:"campus"`
+	BeforeID string `json:"before_id"`
+	PageSize int32  `json:"page_size"`
+}
+
+type ReviewDecisionsRow struct {
+	ID             string             `json:"id"`
+	TicketNo       string             `json:"ticket_no"`
+	ContentKind    string             `json:"content_kind"`
+	TargetRevision int32              `json:"target_revision"`
+	Action         string             `json:"action"`
+	Category       string             `json:"category"`
+	Reason         string             `json:"reason"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+// Keep the history scoped to the original task even if the review moves.
+func (q *Queries) ReviewDecisions(ctx context.Context, arg ReviewDecisionsParams) ([]ReviewDecisionsRow, error) {
+	rows, err := q.db.Query(ctx, reviewDecisions,
+		arg.Target,
+		arg.School,
+		arg.Campus,
+		arg.BeforeID,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReviewDecisionsRow
+	for rows.Next() {
+		var i ReviewDecisionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TicketNo,
+			&i.ContentKind,
+			&i.TargetRevision,
+			&i.Action,
+			&i.Category,
+			&i.Reason,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const reviewReferences = `-- name: ReviewReferences :one

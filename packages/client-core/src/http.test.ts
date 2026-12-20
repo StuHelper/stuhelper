@@ -202,3 +202,36 @@ it('preserves exact error code for non-query 403 responses', async () => {
     handled: true,
   })
 })
+
+it('refreshes LRU order on reads and replacements without losing an unrelated entry', () => {
+  const { cache } = setup(vi.fn()).http
+  for (let i = 0; i < 128; i++) cache.set(String(i), 'tag', 'value')
+  expect(cache.get('0')?.body).toBe('value')
+  cache.set('1', 'new', 'updated')
+  expect(cache.size).toBe(128)
+  cache.set('128', 'tag', 'value')
+  expect(cache.get('0')).toBeDefined()
+  expect(cache.get('1')?.body).toBe('updated')
+  expect(cache.get('2')).toBeUndefined()
+})
+
+it.each(['', 'second'])('aborts before transport if confirmed CSRF becomes "%s"', async (live) => {
+  const transport = vi.fn()
+  const mismatch = vi.fn()
+  const http = new HttpClient({
+    baseUrl: 'http://localhost',
+    scope: () => ({ principal: 'one', school: '', locale: 'en-US' }),
+    csrf: () => live,
+    onAuthError: vi.fn(),
+    onSessionMismatch: mismatch,
+    transport,
+  })
+  http.bindSession('first')
+  http.cache.set('private', 'etag', 'secret')
+  await expect(
+    http.api().PATCH('/api/v1/profile/me', { body: { bio: 'old' } }),
+  ).rejects.toMatchObject({ name: 'AbortError' })
+  expect(transport).not.toHaveBeenCalled()
+  expect(mismatch).toHaveBeenCalledOnce()
+  expect(http.cache.size).toBe(0)
+})

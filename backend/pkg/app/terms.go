@@ -27,10 +27,10 @@ func (a *API) termRoutes(read RoutePolicy) {
 	const path = adminSchoolPath + "/terms"
 	admin := adminPolicy(catalogManage, ScopeScoped)
 	Register(a, op("GET", schoolPath+"/terms", "listTerms"), read, func(ctx context.Context, in *SchoolPathInput) (*output[[]reviews.Term], error) {
-		return reviewOutput(reviewService(ctx, a.store.queries).Terms(ctx, in.School, false))
+		return contentOutput(reviewService(ctx, a.store.queries).Terms(ctx, in.School, false))
 	})
 	Register(a, op("GET", path, "listAdminTerms"), adminPolicy(catalogRead, ScopeScoped), func(ctx context.Context, in *SchoolPathInput) (*output[[]reviews.Term], error) {
-		return reviewOutput(reviewService(ctx, a.store.queries).Terms(ctx, in.School, true))
+		return contentOutput(reviewService(ctx, a.store.queries).Terms(ctx, in.School, true))
 	})
 	Register(a, op("POST", path, "createTerm"), admin, func(ctx context.Context, in *createInput[createTerm]) (*output[reviews.Term], error) {
 		b := in.Body
@@ -38,7 +38,7 @@ func (a *API) termRoutes(read RoutePolicy) {
 		if reason == "" && !Current(ctx).IsSuperAdmin {
 			return nil, invalid()
 		}
-		return reviewOutput(Run(ctx, a.Pool(), "term.create:"+Current(ctx).ID+":"+in.School, in.Key, b, func(tx pgx.Tx) (reviews.Term, error) {
+		return contentOutput(Run(ctx, a.Pool(), "term.create:"+Current(ctx).ID+":"+in.School, in.Key, b, func(tx pgx.Tx) (reviews.Term, error) {
 			t, err := reviewService(ctx, sqlc.New(tx)).CreateTerm(ctx, in.School, reviews.Term{Code: b.Code, Name: b.Name, Status: b.Status, StartsOn: b.StartsOn, EndsOn: b.EndsOn})
 			if err != nil {
 				return t, err
@@ -67,6 +67,6 @@ func (a *API) termRoutes(read RoutePolicy) {
 			result, e = s.UpdateTerm(ctx, t)
 			return auditEvent{action: "catalog.term.update", kind: "term", target: t.ID, before: before, after: result, scope: in.AuthorizationScope()}, e
 		})
-		return reviewOutput(result, err)
+		return contentOutput(result, err)
 	})
 }

@@ -61,7 +61,7 @@ export function useClosure() {
 }
 
 export function useProfileEditor() {
-  const { client, refreshSession } = useRuntime()
+  const { client, refreshSession, sessionEpoch, principal } = useRuntime()
   type ProfileData = components['schemas']['Profile']
   type Patch = components['schemas']['ProfileInputBody']
   const fields = [
@@ -85,9 +85,17 @@ export function useProfileEditor() {
   // Keep the last synced profile across locale refetches and 403 cache purges so drafts and errors remain visible.
   const synced = ref<ProfileData>()
   watch(
+    [sessionEpoch, () => principal.value?.id],
+    () => {
+      synced.value = undefined
+      for (const field of fields) draft[field] = ''
+    },
+    { flush: 'sync' },
+  )
+  watch(
     data,
     (user) => {
-      if (!user) return
+      if (!user || !principal.value) return
       const previous = synced.value
       for (const field of fields) {
         if (!previous || draft[field] === previous[field]) draft[field] = user[field]
@@ -96,7 +104,7 @@ export function useProfileEditor() {
     },
     { immediate: true },
   )
-  const activeProfile = computed(() => data.value ?? synced.value)
+  const activeProfile = computed(() => (principal.value ? synced.value : undefined))
   const changes = computed<Patch>(() =>
     Object.fromEntries(
       fields.filter((k) => draft[k] !== activeProfile.value?.[k]).map((k) => [k, draft[k]]),
@@ -116,7 +124,7 @@ export function useProfileEditor() {
     },
   )
   function submitProfile() {
-    if (busy.value || !Object.keys(changes.value).length) return
+    if (!activeProfile.value || busy.value || !Object.keys(changes.value).length) return
     save.mutate(changes.value)
   }
   const busy = computed(() => save.isPending.value || privacySave.isPending.value)

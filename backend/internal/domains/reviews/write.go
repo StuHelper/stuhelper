@@ -137,6 +137,7 @@ func (w Writer) insert(ctx context.Context, r Review, c ReviewContent) (Review, 
 	r.State = policy.Mode
 	r.Revision = 1
 	r.ID, err = number.Insert(ctx, w.Tx, "reviews_short_code_key", number.ShortCode, func(sp pgx.Tx, code string) (string, error) {
+		r.ShortCode, r.Title, r.Body = code, c.Title, c.Body
 		return sqlc.New(sp).CreateReview(ctx, sqlc.CreateReviewParams{Sid: r.SchoolID, Campus: r.CampusID, Code: code,
 			Kind: r.Kind, TargetKind: r.TargetKind, Target: r.TargetID, Root: r.RootID, Parent: r.ParentID, Term: r.TermID, Uid: w.UID,
 			Signed: c.Signed, Title: c.Title, Body: c.Body, Ratings: ratings, Grade: grade, Method: c.AssessmentMethod, Disclosures: c.Disclosures, State: r.State})
@@ -169,9 +170,11 @@ func (w Writer) queueContent(ctx context.Context, r Review) error {
 	return err
 }
 
+func (r Review) SearchText() string { return r.ShortCode + " " + r.Title + " " + r.Body }
+
 func (w Writer) queue(ctx context.Context, r Review, kind, reporter, category, reason string, payload []byte) (string, error) {
 	return moderation.Enqueue(ctx, w.Tx, sqlc.QueueTaskParams{Module: "reviews", Kind: kind, Sid: r.SchoolID, Campus: r.CampusID, Target: r.ID,
-		Revision: r.Revision, Reporter: reporter, Category: category, Reason: reason, Payload: payload})
+		SearchText: r.SearchText(), Revision: r.Revision, Reporter: reporter, Category: category, Reason: reason, Payload: payload})
 }
 
 // Counters never advance the content revision or invalidate a moderation preview.
@@ -198,7 +201,10 @@ func (w Writer) save(ctx context.Context, r Review, old, keepTask string) error 
 	if err = w.adjust(ctx, r, old); err != nil {
 		return err
 	}
-	return w.Q.RetireReviewTasks(ctx, sqlc.RetireReviewTasksParams{Target: r.ID, KeepID: keepTask})
+	if err = w.Q.RetireReviewTasks(ctx, sqlc.RetireReviewTasksParams{Target: r.ID, KeepID: keepTask}); err != nil {
+		return err
+	}
+	return w.Q.RefreshReviewSearch(ctx, r.ID)
 }
 
 func (w Writer) Edit(ctx context.Context, code string, expected int32, edit EditReview) (Review, error) {

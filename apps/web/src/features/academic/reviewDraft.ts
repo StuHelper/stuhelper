@@ -111,9 +111,20 @@ export function useReviewDraft(
   type Publish = (key: string) => Promise<Review>
   const pending = shallowRef<Publish>()
   const uncertain = computed(() => !!pending.value)
-  const write = useScopedMutation<(key: string) => Promise<void>>(async (_, request, key) =>
-    request(key),
-  )
+  function saved(draft: Draft, snapshot: string) {
+    draftId.value = draft.id
+    revision.value = draft.revision
+    expires.value = draft.expires_at
+    baseline.value = snapshot
+  }
+  // Pass plain creation data to useScopedMutation so uncertain retries reuse its key.
+  type Write = Schema['NewDraft'] | ((key: string) => Promise<void>)
+  const write = useScopedMutation<Write>(async (_, request, key) => {
+    if (typeof request === 'function') return request(key)
+    saved(await api.createDraft(request, key), JSON.stringify(request.payload))
+    success.value = t('academic.editor.draftSaved')
+    await api.invalidate()
+  })
   async function publish(request: Publish, key: string) {
     let result: Review
     try {
@@ -135,7 +146,9 @@ export function useReviewDraft(
   const error = computed(() => (write.error.value ? errorCode(write.error.value) : ''))
   const expired = computed(() => !!expires.value && Date.parse(expires.value) <= now.value)
   const locked = computed(() => write.isPending.value || uncertain.value || expired.value)
-  const ratingsMissing = computed(() => props.kind !== 'reply' && ratings.value.some((level) => !level))
+  const ratingsMissing = computed(
+    () => props.kind !== 'reply' && ratings.value.some((level) => !level),
+  )
   const missing = computed(() => {
     const items: string[] = []
     if (props.kind !== 'reply' && !term.value) items.push(t('academic.editor.term'))
@@ -179,25 +192,24 @@ export function useReviewDraft(
     const snapshot = JSON.stringify(payload)
     const target = { target_kind: kind, target_id: props.targetId }
     const parent_id = props.parentId
+    if (saveDraft && !draftId.value) {
+      write.mutate({
+        ...target,
+        kind: props.kind,
+        school: props.schoolId,
+        ...(props.kind === 'reply' && parent_id ? { parent_id } : {}),
+        payload: JSON.parse(snapshot) as Schema['DraftPayload'],
+      })
+      return
+    }
     write.mutate(async (key) => {
-      if (saveDraft || (draftId.value && (dirty.value || props.draft?.withdrawn))) {
-        const draft = draftId.value
-          ? await api.updateDraft(draftId.value, {
-              expected_revision: revision.value,
-              payload,
-              withdrawn: false,
-            })
-          : await api.createDraft({
-              ...target,
-              kind: props.kind,
-              school: props.schoolId,
-              ...(props.kind === 'reply' && parent_id ? { parent_id } : {}),
-              payload,
-            })
-        draftId.value = draft.id
-        revision.value = draft.revision
-        expires.value = draft.expires_at
-        baseline.value = snapshot
+      if (draftId.value && (saveDraft || dirty.value || props.draft?.withdrawn)) {
+        const draft = await api.updateDraft(draftId.value, {
+          expected_revision: revision.value,
+          payload,
+          withdrawn: false,
+        })
+        saved(draft, snapshot)
         if (saveDraft) {
           success.value = t('academic.editor.draftSaved')
           await api.invalidate()
@@ -211,7 +223,8 @@ export function useReviewDraft(
       } else if (props.kind === 'reply') {
         const code = props.rootCode!
         await publish(
-          (token) => api.reply(code, { body: payload.body!, signed: payload.signed, parent_id }, token),
+          (token) =>
+            api.reply(code, { body: payload.body!, signed: payload.signed, parent_id }, token),
           key,
         )
       } else {

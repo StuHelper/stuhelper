@@ -10,18 +10,24 @@
 ## 后端与数据规范
 - HTTP 层基于 `Huma v2 + Chi` 定义接口与 OpenAPI 契约；数据层使用 `pgx/v5 + sqlc + Goose`；依赖生命周期由 `Fx` 管理，异步任务统一走 `River`。
 - 所有路由必须通过 `app.Register` 注册。启动时自动校验每条路由的 `Auth`、`Cache`、`Guard` 与 `Consent` 声明（M1a 随细粒度 RBAC 补齐 `Permission` 与 `Scope`），缺项直接拒绝启动。
-- 私有强 `ETag` 绑定当前用户、学校范围、语言和响应内容；敏感接口强制 `Cache-Control: no-store`，前端遇到 `401`/`403` 立即清空本地会话与内存缓存。
+- 私有强 `ETag` 绑定当前用户、学校范围、语言和响应内容；敏感接口强制 `Cache-Control: no-store`，前端遇到 `401`/`403` 立即清空 L1。仅当 `403` 复核确认仍为同一主体时保留当前编辑。
 - PostgreSQL 18 按 `core`、`identity`、`billing`、`guard`、`platform` 五个 Schema 隔离信任域。
 - 迁移连接使用表所有者角色，配合原生 `ALTER DEFAULT PRIVILEGES` 与 `print-grants` 为受限运行角色授权，并在测试中直接查验数据库系统目录核对表、序列和函数权限。
+- 包括 `core` 在内的表逐项显式授权。运行角色在五个 Schema 上必须有 `USAGE`，不得有 `CREATE` 或所有权。
+- 保留不区分大小写的 `deleted_` 前缀。注销到期立即隐藏署名，River 逐人事务以 `'deleted_' || replace(id::text, '-', '')` 生成 40 字符 UUIDv7 墓碑，同时删除角色绑定和未发布草稿。每小时分批清理到期草稿。
+- 只给活跃且未到注销期限的用户绑定角色。申请注销、最终注销和撤销全局绑定时先锁系统角色行，至少保留一名四维全局的活跃 `super_admin`。读取隐私、反查作者、变更角色或绑定及审核决策在获得资源锁后、幂等回放前用相同事务复核账号和权限。
+- 课程或教师变更校区、合并时，评价和待审任务同事务跟随目标校区，已决任务和历史审计不动。跨校区快照仅记在 `(school, "*", "catalog", "*")`，同校区保留原范围。
 - 运行角色对审计日志表仅具备插入和查询权限；策略更新、审计记录、幂等回放与任务入队在同一数据库事务内提交。
 - 租户/学校上下文仅经 URI（Path `/api/v1/schools/{school}/...` 或 Query `?school=`）传递，禁止使用 `X-School-ID` 等自定义业务上下文请求头；私有响应统一 `Vary: Cookie, Accept-Language`。
 - 审核台遵循控制面与内容适配器分离：`backend/pkg/app/moderation.go` 不得直接查询具体业务内容表；通用审核队列统一使用 `moderation.decide` 权限配合四维 `(school, campus, module, *)` 作用域收敛。
+- `moderation.go` 不依赖评课域，`moderation.sql` 不访问 `core.reviews`。内容适配器在入队和编辑时维护 `platform.moderation_tasks.search_text`。批量加锁按 `ContentKind` 排序，各类目标 ID 去重排序。
 - M3 起新增的公开核心业务域以内部 `app.Extension` 模块放在 `backend/internal/domains/<domain>` 并自带路由（保持 `backend/pkg/app` 精简稳定，禁止业务域反向循环依赖）。
 - 运行时二进制统一通过 `app.ConfigureLogging(os.Stderr)` 输出结构化 JSON `slog` 日志至 `stderr`，客户端主动取消（`context.Canceled`）不记为 `500` 错误日志。
 
 ## 前端与多语言
 - 从后端导出的 OpenAPI 生成唯一 TypeScript 客户端，前端统一通过 `@stuhelper/client-core` 与 `@stuhelper/vue-core` 访问接口，ESLint 禁止业务组件直接调用裸 `fetch`、`axios` 或未封装的异步查询 Hook。
 - `@stuhelper/design-tokens` 是全端唯一主题与令牌真源，编译产出 Web CSS（`tokens.gen.css`）、桌面 Admin CSS（`admin.gen.css`）、小程序 WXSS（`miniprogram.gen.wxss`）与 TS/原生常量（`tokens.gen.ts`）；桌面 Admin 使用 `Vue 3 + Ant Design Vue + Tailwind CSS v4`（Tailwind 仅负责布局与间距，皮肤令牌经 `ConfigProvider` 与 `admin.gen.css` 注入，延续 `stuhelper-v0` 原文件移植 `.vue` + 薄 `api.ts`）。
+- 标签页绑定 `/api/v1/auth/session` 确认时的 CSRF Cookie 快照。写入和重试前若快照缺失或变化，立即中止并重新确认会话。通过 `BroadcastChannel('stuhelper:auth')`、`focus` 和 `pageshow` 同步。换号或失去确认后清空查询、变更、HTTP 缓存和旧表单。
 - 幂等写操作统一走 `@stuhelper/vue-core` 的 `useScopedMutation`，遇到网络故障或 `>=500` 响应且入参未变时自动复用同一个 `Idempotency-Key`。
 - 导航菜单、页面标题和前端路由权限统一由 `RouteMeta` 推导。
 - 后台策略中心长期控制在 30–40 项需要日常运营调整的业务开关；新增策略须先通过 `app.Spec[T]` 定义类型、作用域与校验规则。连接池、缓存容量、TTL 和超时等底层参数走代码默认值或环境变量，不放进管理台或语言包。

@@ -494,28 +494,35 @@ func (q *Queries) MoveDraftTeachers(ctx context.Context, arg MoveDraftTeachersPa
 
 const moveReviewTargets = `-- name: MoveReviewTargets :exec
 WITH moved AS (
-    UPDATE core.reviews SET target_id = $1::text::uuid
-    WHERE school_id = $2::text::uuid AND target_kind = $3
-      AND target_id = $4::text::uuid
+    UPDATE core.reviews SET target_id = $1::text::uuid,
+        campus_id = nullif($5::text,'')::uuid
+    WHERE school_id = $3::text::uuid AND target_kind = $4
+      AND target_id = $2::text::uuid
+    RETURNING id,campus_id
+), tasks AS (
+    UPDATE platform.moderation_tasks t SET campus_id=m.campus_id,updated_at=now()
+    FROM moved m WHERE t.module='reviews' AND t.target_id=m.id AND t.state='waiting'
 )
-UPDATE core.review_drafts AS d SET target_id = $1::text::uuid
-WHERE d.school_id = $2::text::uuid AND d.target_kind = $3
-  AND d.target_id = $4::text::uuid
+UPDATE core.review_drafts AS d SET target_id = $1::text::uuid, revision = revision + 1, updated_at = now()
+WHERE $2::text <> $1::text AND d.school_id = $3::text::uuid AND d.target_kind = $4
+  AND d.target_id = $2::text::uuid
 `
 
 type MoveReviewTargetsParams struct {
 	Target string `json:"target"`
+	Source string `json:"source"`
 	Sid    string `json:"sid"`
 	Kind   string `json:"kind"`
-	Source string `json:"source"`
+	Campus string `json:"campus"`
 }
 
 func (q *Queries) MoveReviewTargets(ctx context.Context, arg MoveReviewTargetsParams) error {
 	_, err := q.db.Exec(ctx, moveReviewTargets,
 		arg.Target,
+		arg.Source,
 		arg.Sid,
 		arg.Kind,
-		arg.Source,
+		arg.Campus,
 	)
 	return err
 }

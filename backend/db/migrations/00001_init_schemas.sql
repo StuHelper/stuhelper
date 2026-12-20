@@ -376,6 +376,7 @@ CREATE TABLE core.review_drafts (
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE INDEX review_drafts_expires ON core.review_drafts (expires_at);
 CREATE INDEX review_drafts_author ON core.review_drafts (author_id,school_id,target_id);
 
 CREATE TABLE core.review_votes (
@@ -390,6 +391,7 @@ CREATE INDEX review_votes_user ON core.review_votes (user_id,updated_at DESC);
 
 CREATE TABLE platform.moderation_tasks (
     id uuid PRIMARY KEY DEFAULT uuidv7(),
+    search_text text NOT NULL DEFAULT '',
     ticket_no text NOT NULL UNIQUE CHECK (ticket_no ~ '^RV[0-9]{12}$'),
     school_id uuid NOT NULL REFERENCES core.schools(id),
     campus_id uuid,

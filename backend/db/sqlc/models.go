@@ -285,6 +285,7 @@ type PlatformModerationDecision struct {
 
 type PlatformModerationTask struct {
 	ID             pgtype.UUID        `json:"id"`
+	SearchText     string             `json:"search_text"`
 	TicketNo       string             `json:"ticket_no"`
 	SchoolID       pgtype.UUID        `json:"school_id"`
 	CampusID       pgtype.UUID        `json:"campus_id"`

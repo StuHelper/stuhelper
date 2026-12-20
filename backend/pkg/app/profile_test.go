@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"regexp"
+
 	"strings"
 	"testing"
 	"time"
@@ -253,7 +253,7 @@ func TestFinalizeAccountClosures(t *testing.T) {
 		Scan(&username, &displayName, &avatar, &bio, &school, &status, &hasPassword); err != nil {
 		t.Fatal(err)
 	}
-	if status != "disabled" || !regexp.MustCompile(`^deleted_[0-9a-f]{12}$`).MatchString(username) || displayName != "Deleted User" || avatar != "" || bio != "" || school != "" || hasPassword {
+	if status != "disabled" || username != "deleted_"+strings.ReplaceAll(expiredUID, "-", "") || displayName != "Deleted User" || avatar != "" || bio != "" || school != "" || hasPassword {
 		t.Fatalf("bad tombstone: %q %q %q %q %q %q %t", username, displayName, avatar, bio, school, status, hasPassword)
 	}
 	var count int

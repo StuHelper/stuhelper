@@ -40,7 +40,7 @@ func TestCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 	var ok bool
-	if err = owner.QueryRow(ctx, `SELECT EXISTS(SELECT FROM pg_default_acl a JOIN pg_namespace n ON a.defaclnamespace=n.oid,
+	if err = owner.QueryRow(ctx, `SELECT NOT EXISTS(SELECT FROM pg_default_acl a JOIN pg_namespace n ON a.defaclnamespace=n.oid,
  LATERAL aclexplode(a.defaclacl) x WHERE n.nspname='core' AND x.grantee=$1::regrole AND x.privilege_type='SELECT')
  AND (SELECT count(*) FROM pg_namespace WHERE nspname=ANY($2))=5`, d.Role, db.Schemas).Scan(&ok); err != nil || !ok {
 		t.Fatal("defaults", err)
@@ -70,6 +70,15 @@ func TestCatalog(t *testing.T) {
 	}
 	// Column-level UPDATE grant must be caught read-only, and VerifyAuditImmutability must roll back any successful probe.
 	who := pgx.Identifier{d.Role}.Sanitize()
+	if _, err = owner.Exec(ctx, "GRANT CREATE ON SCHEMA core TO "+who); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.VerifyCatalog(ctx, runtime, d.Role); err == nil || !strings.Contains(err.Error(), "schema privilege mismatch") {
+		t.Fatalf("missed CREATE: %v", err)
+	}
+	if _, err = owner.Exec(ctx, "REVOKE CREATE ON SCHEMA core FROM "+who); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = owner.Exec(ctx, "GRANT UPDATE (reason) ON platform.audit_logs TO "+who); err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +149,7 @@ func checkDefaults(t *testing.T, owner *pgxpool.Pool, cfg app.Config) {
  has_table_privilege($1,$2,'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
  OR has_sequence_privilege($1,$3,'SELECT,USAGE,UPDATE') OR has_function_privilege($1,$4,'EXECUTE')`,
 				cfg.RuntimeRole, s+".grant_probe", s+".grant_serial", s+".grant_func()").Scan(&read, &other)
-			if err != nil || read != (s == "core") || other {
+			if err != nil || read || other {
 				t.Errorf("pass %d %s SELECT=%t other=%t %v", pass, s, read, other, err)
 			}
 		}

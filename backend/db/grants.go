@@ -70,8 +70,6 @@ func PrintGrants(role string, extra ...GrantSpec) string {
 			fmt.Fprintf(&b, "ALTER DEFAULT PRIVILEGES IN SCHEMA %s REVOKE ALL ON %s FROM PUBLIC, %s;\n", s, kind, who)
 		}
 	}
-	fmt.Fprintf(&b, "ALTER DEFAULT PRIVILEGES IN SCHEMA core GRANT SELECT ON TABLES TO %s;\n", who)
-	fmt.Fprintf(&b, "GRANT SELECT ON ALL TABLES IN SCHEMA core TO %s;\n", who)
 	seen := map[string]bool{}
 	for _, g := range slices.Concat(Grants, extra) {
 		k := g.Kind + "\x00" + g.Object
@@ -79,9 +77,6 @@ func PrintGrants(role string, extra ...GrantSpec) string {
 			panic("duplicate grant specification: " + g.Kind + " " + g.Object)
 		}
 		seen[k] = true
-		if g.Kind == "TABLE" && strings.HasPrefix(g.Object, "core.") {
-			fmt.Fprintf(&b, "REVOKE ALL ON TABLE %s FROM %s;\n", g.Object, who)
-		}
 		if g.Rights == "" {
 			continue
 		}
@@ -115,6 +110,17 @@ func VerifyCatalog(ctx context.Context, runtime *pgxpool.Pool, role string, extr
  FROM pg_roles WHERE rolname=current_user`, role, Schemas).Scan(&ok)
 	if err != nil || !ok {
 		return fmt.Errorf("unexpected runtime role %q: %w", role, err)
+	}
+	for _, schema := range Schemas {
+		err = runtime.QueryRow(ctx, `SELECT nspowner <> current_user::regrole
+   AND has_schema_privilege(oid,'USAGE') AND NOT has_schema_privilege(oid,'CREATE')
+   FROM pg_namespace WHERE nspname=$1`, schema).Scan(&ok)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return fmt.Errorf("schema privilege mismatch on %s", schema)
+		}
 	}
 	var publicCount int
 	err = runtime.QueryRow(ctx, `WITH objects AS (

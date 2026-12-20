@@ -19,7 +19,7 @@ const (
 	draftsPath    = "/api/v1/me/review-drafts"
 )
 
-func reviewError(err error) error {
+func contentError(err error) error {
 	var pg *pgconn.PgError
 	switch {
 	case errors.Is(err, reviews.ErrInvalid), errors.As(err, &pg) && (pg.Code == "22P02" || pg.Code == "23514"):
@@ -31,7 +31,9 @@ func reviewError(err error) error {
 	}
 	return resourceError(err)
 }
-func reviewOutput[T any](v T, err error) (*output[T], error) { return &output[T]{v}, reviewError(err) }
+func contentOutput[T any](v T, err error) (*output[T], error) {
+	return &output[T]{v}, contentError(err)
+}
 
 // Read through the caller's connection, including on publication from a draft.
 func reviewService(ctx context.Context, q *sqlc.Queries) reviews.Service {
@@ -56,7 +58,7 @@ func writeReview[T any](ctx context.Context, a *API, scope, key string, request 
 		return fn(reviews.Writer{Tx: tx, Service: reviewService(ctx, sqlc.New(tx))})
 	}
 	if scope != "" {
-		return reviewOutput(Run(ctx, a.Pool(), scope+":"+Current(ctx).ID, key, request, apply))
+		return contentOutput(Run(ctx, a.Pool(), scope+":"+Current(ctx).ID, key, request, apply))
 	}
 	var result T
 	err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
@@ -64,10 +66,10 @@ func writeReview[T any](ctx context.Context, a *API, scope, key string, request 
 		result, e = apply(tx)
 		return e
 	})
-	return reviewOutput(result, err)
+	return contentOutput(result, err)
 }
 
-type ReviewID struct {
+type ResourceID struct {
 	ID string `path:"id" format:"uuid"`
 }
 type ExpectedRevision struct {
@@ -136,11 +138,11 @@ func (a *API) reviewPage(ctx context.Context, p sqlc.BrowseReviewsParams, in Rev
 	if next != nil {
 		page.NextCursor, err = codec.Encode(*next)
 	}
-	return reviewOutput(page, err)
+	return contentOutput(page, err)
 }
 
 func (a *API) reviewRoutes() {
-	a.gradeSchema()
+	a.reviewSchema()
 	read := RoutePolicy{Auth: Member, Cache: CachePrivateETag, Guard: Protected, Consent: Required}
 	private := read
 	private.Cache = CacheNoStore
@@ -149,7 +151,7 @@ func (a *API) reviewRoutes() {
 		if in.TargetCode != "" {
 			target, err := reviewService(ctx, a.store.queries).Target(ctx, in.School, in.TargetKind, in.TargetID, in.TargetCode)
 			if err != nil {
-				return nil, reviewError(err)
+				return nil, contentError(err)
 			}
 			in.TargetID = target.ID
 		}
@@ -159,13 +161,13 @@ func (a *API) reviewRoutes() {
 		s := reviewService(ctx, a.store.queries)
 		target, err := s.Target(ctx, in.School, in.TargetKind, in.TargetID, in.TargetCode)
 		if err != nil {
-			return nil, reviewError(err)
+			return nil, contentError(err)
 		}
 		items, err := s.Summaries(ctx, sqlc.ReviewStatsParams{School: in.School, Kind: in.TargetKind, Ids: []string{target.ID}, Teacher: in.TeacherID, Term: in.TermID})
 		if err != nil {
-			return nil, reviewError(err)
+			return nil, contentError(err)
 		}
-		return reviewOutput(items[0], nil)
+		return contentOutput(items[0], nil)
 	})
 	Register(a, op("GET", schoolReviews+"/summaries", "getReviewSummaries"), read, func(ctx context.Context, in *batchSummaryInput) (*output[reviewSummaries], error) {
 		ids := strings.Split(strings.ToLower(in.IDs), ",")
@@ -173,10 +175,10 @@ func (a *API) reviewRoutes() {
 			return nil, invalid()
 		}
 		items, err := reviewService(ctx, a.store.queries).Summaries(ctx, sqlc.ReviewStatsParams{School: in.School, Kind: in.TargetKind, Ids: ids})
-		return reviewOutput(reviewSummaries{Items: items}, err)
+		return contentOutput(reviewSummaries{Items: items}, err)
 	})
 	Register(a, op("GET", schoolReviews+"/composer", "getReviewComposer"), private, func(ctx context.Context, in *ReviewTargetInput) (*output[reviews.Composer], error) {
-		return reviewOutput(reviewService(ctx, a.store.queries).Composer(ctx, in.School, in.TargetKind, in.TargetID, in.TargetCode))
+		return contentOutput(reviewService(ctx, a.store.queries).Composer(ctx, in.School, in.TargetKind, in.TargetID, in.TargetCode))
 	})
 	Register(a, op("GET", reviewPath, "getReview"), read, func(ctx context.Context, in *ShortCodeInput) (*output[reviews.ReviewDetail], error) {
 		var detail reviews.ReviewDetail
@@ -185,20 +187,20 @@ func (a *API) reviewRoutes() {
 			detail, e = reviewService(ctx, sqlc.New(tx)).Detail(ctx, in.Code)
 			return e
 		})
-		return reviewOutput(detail, err)
+		return contentOutput(detail, err)
 	})
 	Register(a, op("GET", "/api/v1/me/reviews", "listMyReviews"), private, func(ctx context.Context, in *ReviewPaging) (*output[reviews.ReviewPage], error) {
 		return a.reviewPage(ctx, sqlc.BrowseReviewsParams{Audience: "mine"}, *in)
 	})
-	Register(a, op("GET", "/api/v1/me/reviews/{id}", "getMyReview"), private, func(ctx context.Context, in *ReviewID) (*output[reviews.Review], error) {
-		return reviewOutput(reviewService(ctx, a.store.queries).One(ctx, "mine", in.ID, ""))
+	Register(a, op("GET", "/api/v1/me/reviews/{id}", "getMyReview"), private, func(ctx context.Context, in *ResourceID) (*output[reviews.Review], error) {
+		return contentOutput(reviewService(ctx, a.store.queries).One(ctx, "mine", in.ID, ""))
 	})
 	Register(a, op("GET", "/api/v1/me/review-votes", "listMyReviewVotes"), private, func(ctx context.Context, _ *struct{}) (*output[[]sqlc.MyReviewVotesRow], error) {
 		items, err := a.store.queries.MyReviewVotes(ctx, Current(ctx).ID)
 		if items == nil {
 			items = []sqlc.MyReviewVotesRow{}
 		}
-		return reviewOutput(items, err)
+		return contentOutput(items, err)
 	})
 	a.reviewWrites(private)
 	a.draftRoutes(private)
@@ -248,9 +250,12 @@ func (a *API) reviewWrites(p RoutePolicy) {
 	})
 }
 
-type newDraftInput struct{ Body reviews.NewDraft }
+type newDraftInput struct {
+	Key  string `header:"Idempotency-Key" required:"true"`
+	Body reviews.NewDraft
+}
 type editDraftInput struct {
-	ReviewID
+	ResourceID
 	Body struct {
 		ExpectedRevision
 		Payload   *reviews.DraftPayload `json:"payload,omitempty"`
@@ -258,28 +263,28 @@ type editDraftInput struct {
 	}
 }
 type publishDraftInput struct {
-	ReviewID
+	ResourceID
 	Key  string `header:"Idempotency-Key" required:"true"`
 	Body ExpectedRevision
 }
 
 func (a *API) draftRoutes(p RoutePolicy) {
 	Register(a, op("GET", draftsPath, "listReviewDrafts"), p, func(ctx context.Context, _ *struct{}) (*output[[]reviews.ReviewDraft], error) {
-		return reviewOutput(reviewService(ctx, a.store.queries).Drafts(ctx))
+		return contentOutput(reviewService(ctx, a.store.queries).Drafts(ctx))
 	})
 	Register(a, op("POST", draftsPath, "createReviewDraft"), p, func(ctx context.Context, in *newDraftInput) (*output[reviews.ReviewDraft], error) {
-		return writeReview(ctx, a, "", "", nil, func(w reviews.Writer) (reviews.ReviewDraft, error) { return w.CreateDraft(ctx, in.Body) })
+		return writeReview(ctx, a, "review.draft.create", in.Key, in.Body, func(w reviews.Writer) (reviews.ReviewDraft, error) { return w.CreateDraft(ctx, in.Body) })
 	})
 	Register(a, op("PATCH", draftsPath+"/{id}", "updateReviewDraft"), p, func(ctx context.Context, in *editDraftInput) (*output[reviews.ReviewDraft], error) {
 		return writeReview(ctx, a, "", "", nil, func(w reviews.Writer) (reviews.ReviewDraft, error) {
 			return w.EditDraft(ctx, in.ID, in.Body.Expected, in.Body.Payload, in.Body.Withdrawn)
 		})
 	})
-	Register(a, op("DELETE", draftsPath+"/{id}", "deleteReviewDraft"), p, func(ctx context.Context, in *ReviewID) (*struct{}, error) {
+	Register(a, op("DELETE", draftsPath+"/{id}", "deleteReviewDraft"), p, func(ctx context.Context, in *ResourceID) (*struct{}, error) {
 		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
 			return (reviews.Writer{Tx: tx, Service: reviewService(ctx, sqlc.New(tx))}).DeleteDraft(ctx, in.ID)
 		})
-		return &struct{}{}, reviewError(err)
+		return &struct{}{}, contentError(err)
 	})
 	Register(a, op("POST", draftsPath+"/{id}/publish", "publishReviewDraft"), p, func(ctx context.Context, in *publishDraftInput) (*output[reviews.Review], error) {
 		return writeReview(ctx, a, "review.publish:"+in.ID, in.Key, in.Body, func(w reviews.Writer) (reviews.Review, error) { return w.Publish(ctx, in.ID, in.Body.Expected) })

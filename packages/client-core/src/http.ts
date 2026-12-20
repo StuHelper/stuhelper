@@ -26,9 +26,15 @@ export class EtagMemoryCache {
     return JSON.stringify([scope.principal, scope.school, scope.locale, url])
   }
   get(k: string) {
-    return this.entries.get(k)
+    const entry = this.entries.get(k)
+    if (entry) {
+      this.entries.delete(k)
+      this.entries.set(k, entry)
+    }
+    return entry
   }
   set(k: string, tag: string, body: string) {
+    this.entries.delete(k)
     if (this.entries.size >= 128) this.entries.delete(this.entries.keys().next().value!)
     this.entries.set(k, { tag, body })
   }
@@ -82,6 +88,7 @@ export interface HttpClientOptions {
   baseUrl: string
   csrf: () => string
   onAuthError: (status: 401 | 403) => void
+  onSessionMismatch?: () => void
   guard?: GuardChallengeCoordinator
   transport?: (r: Request) => Promise<Response>
 }
@@ -94,11 +101,17 @@ export class HttpClient {
   private readonly guard: GuardChallengeCoordinator
   private readonly transport: (r: Request) => Promise<Response>
   private readonly onAuthError: (status: 401 | 403) => void
+  private boundToken?: string
+  private readonly onSessionMismatch?: () => void
+  bindSession(token: string | undefined) {
+    this.boundToken = token
+  }
   private epoch = 0
   constructor(options: HttpClientOptions) {
     this.scope = options.scope
     this.baseUrl = options.baseUrl
     this.csrf = options.csrf
+    this.onSessionMismatch = options.onSessionMismatch
     this.onAuthError = options.onAuthError
     this.guard = options.guard ?? new GuardChallengeCoordinator()
     this.transport = options.transport ?? ((r) => fetch(r))
@@ -124,13 +137,28 @@ export class HttpClient {
         const entry = read ? this.cache.get(key) : undefined
         const headers = request.headers
         headers.set('Accept-Language', scope.locale)
-        if (!read) headers.set('X-CSRF-Token', this.csrf())
+        const authFlow = ['/api/v1/auth/login', '/api/v1/auth/logout'].includes(
+          new URL(request.url).pathname,
+        )
         if (entry) headers.set('If-None-Match', entry.tag)
         const checkEpoch = (expected = epoch) => {
           if (expected !== this.epoch) throw new DOMException('Session changed', 'AbortError')
         }
         const send = () => {
           checkEpoch()
+          if (!read) {
+            const token = this.csrf()
+            if (
+              !authFlow &&
+              this.boundToken !== undefined &&
+              (!token || token !== this.boundToken)
+            ) {
+              this.clear()
+              this.onSessionMismatch?.()
+              throw new DOMException('Session changed', 'AbortError')
+            }
+            headers.set('X-CSRF-Token', token)
+          }
           return this.transport(
             new Request(request.clone(), { cache: 'no-store', signal: ctx?.signal }),
           )

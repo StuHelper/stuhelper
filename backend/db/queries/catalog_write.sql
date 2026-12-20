@@ -220,12 +220,17 @@ ON CONFLICT DO NOTHING;
 
 -- name: MoveReviewTargets :exec
 WITH moved AS (
-    UPDATE core.reviews SET target_id = sqlc.arg(target)::text::uuid
+    UPDATE core.reviews SET target_id = sqlc.arg(target)::text::uuid,
+        campus_id = nullif(sqlc.arg(campus)::text,'')::uuid
     WHERE school_id = sqlc.arg(sid)::text::uuid AND target_kind = sqlc.arg(kind)
       AND target_id = sqlc.arg(source)::text::uuid
+    RETURNING id,campus_id
+), tasks AS (
+    UPDATE platform.moderation_tasks t SET campus_id=m.campus_id,updated_at=now()
+    FROM moved m WHERE t.module='reviews' AND t.target_id=m.id AND t.state='waiting'
 )
-UPDATE core.review_drafts AS d SET target_id = sqlc.arg(target)::text::uuid
-WHERE d.school_id = sqlc.arg(sid)::text::uuid AND d.target_kind = sqlc.arg(kind)
+UPDATE core.review_drafts AS d SET target_id = sqlc.arg(target)::text::uuid, revision = revision + 1, updated_at = now()
+WHERE sqlc.arg(source)::text <> sqlc.arg(target)::text AND d.school_id = sqlc.arg(sid)::text::uuid AND d.target_kind = sqlc.arg(kind)
   AND d.target_id = sqlc.arg(source)::text::uuid;
 
 -- name: MoveReviewTeachers :exec

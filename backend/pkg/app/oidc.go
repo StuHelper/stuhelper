@@ -155,7 +155,7 @@ func isTransientOIDCError(err error) bool {
 
 func normalizeUsername(raw string) string {
 	name := strings.ToLower(strings.TrimSpace(raw))
-	if validUsername.MatchString(name) {
+	if !reservedUsername(name) && validUsername.MatchString(name) {
 		return name
 	}
 	return ""

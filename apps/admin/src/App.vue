@@ -29,7 +29,7 @@ import logo from '../../../assets/logo/mark.svg'
 import AdminShell from './shell/AdminShell.vue'
 
 const { t } = useI18n()
-const { locale, locales } = useRuntime()
+const { locale, locales, sessionEpoch } = useRuntime()
 const { principal, login, logout, logoutUnconfirmed, loading } = useSession()
 const { menus, current, localAuth, oidc, ready } = useNavigation()
 const { theme, toggle } = useTheme()
@@ -67,7 +67,7 @@ watchEffect(() => {
     :theme="tokenTheme"
     :auto-insert-space-in-button="false"
   >
-    <AdminShell :menus="menus" :current="current" :ready="ready">
+    <AdminShell :key="sessionEpoch" :menus="menus" :current="current" :ready="ready">
       <template #tools>
         <Button
           type="text"

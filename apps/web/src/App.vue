@@ -3,7 +3,7 @@ import { ConfigProvider, TooltipProvider } from 'reka-ui'
 import { useI18n } from 'vue-i18n'
 import { direction } from '@stuhelper/i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { ContentGuardSlot } from '@stuhelper/vue-core'
+import { ContentGuardSlot, useRuntime } from '@stuhelper/vue-core'
 import AppLayout from './app/layout/AppLayout.vue'
 import { installPageTransition } from './app/transition'
 import { provideAccess } from './features/account/access'
@@ -15,6 +15,7 @@ import ToastHost from './shared/ui/ToastHost.vue'
 
 const { locale } = useI18n()
 const route = useRoute()
+const { sessionEpoch } = useRuntime()
 const { principal, current, ready, loading, logout } = provideAccess()
 installPageTransition(useRouter())
 </script>
@@ -23,7 +24,7 @@ installPageTransition(useRouter())
   <ConfigProvider :dir="direction(locale)">
     <TooltipProvider :delay-duration="250">
       <AppLayout>
-        <ContentGuardSlot>
+        <ContentGuardSlot :key="sessionEpoch">
           <ConsentGate
             v-if="
               principal?.consent_required &&
@@ -35,7 +36,7 @@ installPageTransition(useRouter())
           <RequireSignIn v-else-if="route.meta.member && !principal" />
           <RouterView v-else-if="current && !loading" v-slot="{ Component, route: view }">
             <!-- Only list views are retained. Drop all of them on account changes. -->
-            <KeepAlive :key="principal?.id" :include="['DirectoryView', 'SearchView']" :max="8">
+            <KeepAlive :include="['DirectoryView', 'SearchView']" :max="8">
               <component :is="Component" :key="view.matched.at(-1)?.path" />
             </KeepAlive>
           </RouterView>

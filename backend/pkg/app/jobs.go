@@ -2,6 +2,9 @@ package app
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
@@ -42,53 +45,82 @@ func (w *closureFinalizer) Work(ctx context.Context, _ *river.Job[finalizeClosur
 
 func finalizeExpiredClosures(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 	total := 0
+	cursor := "00000000-0000-0000-0000-000000000000"
 	for {
-		processed := 0
-		err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-			q := sqlc.New(tx)
-			ids, err := q.ExpiredClosures(ctx, 50)
-			if err != nil || len(ids) == 0 {
-				return err
-			}
-			for _, uid := range ids {
+		ids, err := sqlc.New(pool).ExpiredClosures(ctx, cursor)
+		if err != nil || len(ids) == 0 {
+			return total, err
+		}
+		for _, uid := range ids {
+			cursor = uid
+			var finalized bool
+			err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+				if err := guardClosure(ctx, tx, uid); err != nil {
+					return err
+				}
+				q := sqlc.New(tx)
+				n, err := q.FinalizeClosure(ctx, uid)
+				if err != nil || n == 0 {
+					return err
+				}
 				if err = q.DeleteUserIdentities(ctx, uid); err != nil {
 					return err
 				}
 				if err = q.RevokeUserSessions(ctx, uid); err != nil {
 					return err
 				}
-				n, err := q.FinalizeClosure(ctx, uid)
-				if err != nil {
+				if _, err = tx.Exec(ctx, "DELETE FROM platform.role_bindings WHERE user_id=$1", uid); err != nil {
 					return err
 				}
-				if n == 1 {
-					if err = insertAudit(ctx, tx, uid, auditEvent{
-						action: "account.closure.finalized",
-						kind:   "user",
-						target: uid,
-						reason: "cooling period elapsed",
-						scope:  globalScope,
-						after:  map[string]any{"status": "disabled"},
-					}); err != nil {
-						return err
-					}
-					processed++
+				if _, err = tx.Exec(ctx, "DELETE FROM core.review_drafts WHERE author_id=$1", uid); err != nil {
+					return err
 				}
+				finalized = true
+				return insertAudit(ctx, tx, uid, auditEvent{
+					action: "account.closure.finalized", kind: "user", target: uid,
+					reason: "cooling period elapsed", scope: globalScope,
+					after: map[string]any{"status": "disabled"},
+				})
+			})
+			if err != nil {
+				if ctx.Err() != nil {
+					return total, ctx.Err()
+				}
+				var state string
+				var dbError interface{ SQLState() string }
+				if errors.As(err, &dbError) {
+					state = dbError.SQLState()
+				}
+				slog.ErrorContext(ctx, "account closure finalization failed", "user_id", uid, "cause_type", fmt.Sprintf("%T", err), "sqlstate", state)
+			} else if finalized {
+				total++
 			}
-			return nil
-		})
-		if err != nil {
-			return total, err
 		}
-		total += processed
-		if processed == 0 {
-			return total, nil
+	}
+}
+
+type expireReviewDrafts struct{}
+
+func (expireReviewDrafts) Kind() string { return "expire_review_drafts" }
+
+type draftReaper struct {
+	river.WorkerDefaults[expireReviewDrafts]
+	pool *pgxpool.Pool
+}
+
+func (w *draftReaper) Work(ctx context.Context, _ *river.Job[expireReviewDrafts]) error {
+	for {
+		tag, err := w.pool.Exec(ctx, `DELETE FROM core.review_drafts WHERE id IN (
+ SELECT id FROM core.review_drafts WHERE expires_at<=now() ORDER BY expires_at LIMIT 200 FOR UPDATE SKIP LOCKED)`)
+		if err != nil || tag.RowsAffected() < 200 {
+			return err
 		}
 	}
 }
 
 func (b *Builder) jobs(p *pgxpool.Pool) (*river.Client[pgx.Tx], error) {
 	workers := river.NewWorkers()
+	river.AddWorker(workers, &draftReaper{pool: p})
 	river.AddWorker(workers, &reaper{pool: p})
 	river.AddWorker(workers, &closureFinalizer{pool: p})
 	for _, e := range b.extensions {
@@ -101,6 +133,7 @@ func (b *Builder) jobs(p *pgxpool.Pool) (*river.Client[pgx.Tx], error) {
 	return river.NewClient(riverpgxv5.New(p), &river.Config{
 		Schema: "platform", Workers: workers, Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 2}},
 		PeriodicJobs: []*river.PeriodicJob{
+			river.NewPeriodicJob(river.PeriodicInterval(time.Hour), func() (river.JobArgs, *river.InsertOpts) { return expireReviewDrafts{}, nil }, nil),
 			river.NewPeriodicJob(river.PeriodicInterval(time.Hour), func() (river.JobArgs, *river.InsertOpts) { return expireReplays{}, nil }, nil),
 			river.NewPeriodicJob(river.PeriodicInterval(time.Hour), func() (river.JobArgs, *river.InsertOpts) { return finalizeClosures{}, nil }, nil),
 		},

@@ -36,12 +36,11 @@ func (q *Queries) DeleteUserIdentities(ctx context.Context, uid string) error {
 const expiredClosures = `-- name: ExpiredClosures :many
 SELECT id::text AS id FROM identity.users
 WHERE status='closing' AND closure_effective_at <= now()
-ORDER BY closure_effective_at, id LIMIT $1::int
-FOR UPDATE SKIP LOCKED
+AND id > $1::text::uuid ORDER BY id LIMIT 50
 `
 
-func (q *Queries) ExpiredClosures(ctx context.Context, batchSize int32) ([]string, error) {
-	rows, err := q.db.Query(ctx, expiredClosures, batchSize)
+func (q *Queries) ExpiredClosures(ctx context.Context, cursorID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, expiredClosures, cursorID)
 	if err != nil {
 		return nil, err
 	}
@@ -63,7 +62,7 @@ func (q *Queries) ExpiredClosures(ctx context.Context, batchSize int32) ([]strin
 const finalizeClosure = `-- name: FinalizeClosure :execrows
 UPDATE identity.users
 SET status = 'disabled',
-    username = 'deleted_' || left(replace(id::text, '-', ''), 12),
+    username = 'deleted_' || replace(id::text, '-', ''),
     display_name = 'Deleted User',
     avatar_url = '',
     bio = '',

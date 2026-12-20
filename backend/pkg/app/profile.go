@@ -81,8 +81,15 @@ func optionalText(v *string) pgtype.Text {
 	return pgtype.Text{String: *v, Valid: true}
 }
 
+func reservedUsername(name string) bool {
+	return strings.HasPrefix(strings.ToLower(name), "deleted_")
+}
+
 func (a *API) updateProfile(ctx context.Context, in *profileInput) (*output[Profile], error) {
 	v := in.Body
+	if v.Username != nil && reservedUsername(*v.Username) {
+		return nil, NewError(400, "invalid", "Reserved username")
+	}
 	if v.DisplayName != nil && strings.TrimSpace(*v.DisplayName) == "" {
 		return nil, invalid()
 	}
@@ -132,7 +139,16 @@ func (a *API) requestClosure(ctx context.Context, _ *struct{}) (*output[closure]
 	if err != nil {
 		return nil, err
 	}
-	at, err := a.store.queries.RequestClosure(ctx, sqlc.RequestClosureParams{Uid: Current(ctx).ID, Days: int32(days)})
+	uid := Current(ctx).ID
+	var at pgtype.Timestamptz
+	err = pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+		if err := guardClosure(ctx, tx, uid); err != nil {
+			return err
+		}
+		var e error
+		at, e = sqlc.New(tx).RequestClosure(ctx, sqlc.RequestClosureParams{Uid: uid, Days: int32(days)})
+		return e
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, conflict()
 	}
@@ -159,6 +175,12 @@ type piiInput struct {
 func (a *API) readPII(ctx context.Context, in *piiInput) (*output[sqlc.IdentitySummaryRow], error) {
 	var summary sqlc.IdentitySummaryRow
 	err := a.audited(ctx, in.Body.value(), func(tx pgx.Tx) (auditEvent, error) {
+		if _, err := tx.Exec(ctx, "SELECT id FROM identity.users WHERE username=$1 FOR SHARE", in.Username); err != nil {
+			return auditEvent{}, err
+		}
+		if _, err := authorizeInTx(ctx, tx, "profiles.pii.read", globalScope, in.Body.value()); err != nil {
+			return auditEvent{}, err
+		}
 		var err error
 		summary, err = sqlc.New(tx).IdentitySummary(ctx, in.Username)
 		return auditEvent{action: "profiles.pii.read", kind: "user", target: summary.ID, scope: globalScope}, err

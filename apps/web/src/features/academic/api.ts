@@ -331,8 +331,10 @@ export function useReviewAPI() {
     async listDrafts() {
       return (await http.api().GET('/api/v1/me/review-drafts')).data ?? []
     },
-    async createDraft(body: Schema['NewDraft']) {
-      return (await http.api().POST('/api/v1/me/review-drafts', { body })).data!
+    async createDraft(body: Schema['NewDraft'], key: string) {
+      return (
+        await http.api().POST('/api/v1/me/review-drafts', { params: { header: header(key) }, body })
+      ).data!
     },
     async updateDraft(id: string, body: Schema['EditDraftInputBody']) {
       return (

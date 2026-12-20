@@ -7,8 +7,6 @@ package sqlc
 
 import (
 	"context"
-
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const completeTask = `-- name: CompleteTask :execrows
@@ -16,7 +14,7 @@ WITH done AS (
     UPDATE platform.moderation_tasks SET state='decided',revision=revision+1,updated_at=now(),decided_at=now(),
         decision_action=$2,decision_reason=$3,decided_by=$4::text::uuid
     WHERE id=$5::text::uuid AND state='waiting' AND revision=$6
-    RETURNING id, ticket_no, school_id, campus_id, module, content_kind, target_id, target_revision, reporter_id, state, category, reason, payload, decision_action, decision_reason, decided_by, decided_at, revision, created_at, updated_at
+    RETURNING id, search_text, ticket_no, school_id, campus_id, module, content_kind, target_id, target_revision, reporter_id, state, category, reason, payload, decision_action, decision_reason, decided_by, decided_at, revision, created_at, updated_at
 )
 INSERT INTO platform.moderation_decisions(task_id,school_id,module,content_kind,target_id,target_revision,action,category,reason,actor_id)
 SELECT id,school_id,module,content_kind,target_id,target_revision,decision_action,
@@ -102,7 +100,7 @@ func (q *Queries) ModerationSummary(ctx context.Context, arg ModerationSummaryPa
 }
 
 const moderationTask = `-- name: ModerationTask :one
-SELECT (to_jsonb(t)-'reporter_id'-'decided_by'-'payload'||jsonb_build_object('school',s.slug,'campus',coalesce(c.slug,'')))::jsonb AS task,
+SELECT (to_jsonb(t)-'reporter_id'-'decided_by'-'payload'-'search_text'||jsonb_build_object('school',s.slug,'campus',coalesce(c.slug,'')))::jsonb AS task,
  t.payload FROM platform.moderation_tasks t JOIN core.schools s ON s.id=t.school_id
  LEFT JOIN core.campuses c ON c.id=t.campus_id WHERE t.id=$1::text::uuid
 `
@@ -120,7 +118,7 @@ func (q *Queries) ModerationTask(ctx context.Context, id string) (ModerationTask
 }
 
 const moderationTasks = `-- name: ModerationTasks :many
-SELECT (to_jsonb(t)-'reporter_id'-'decided_by'-'payload'||jsonb_build_object('school',s.slug,'campus',coalesce(c.slug,'')))::jsonb
+SELECT (to_jsonb(t)-'reporter_id'-'decided_by'-'payload'-'search_text'||jsonb_build_object('school',s.slug,'campus',coalesce(c.slug,'')))::jsonb
 FROM platform.moderation_tasks t JOIN core.schools s ON s.id=t.school_id LEFT JOIN core.campuses c ON c.id=t.campus_id
 WHERE ($1::bool OR t.module = ANY($2::text[]))
  AND ($3::text='' OR s.slug=$3)
@@ -129,9 +127,7 @@ WHERE ($1::bool OR t.module = ANY($2::text[]))
  AND ($6::text='' OR t.content_kind=$6)
  AND ($7::text='' OR t.category=$7)
  AND ($8::text='' OR strpos(lower(t.ticket_no || ' ' || t.reason),lower($8))>0
-      OR (t.module='reviews' AND EXISTS (SELECT FROM core.reviews r WHERE r.id=t.target_id AND r.school_id=t.school_id
-       AND r.campus_id IS NOT DISTINCT FROM t.campus_id
-       AND strpos(lower(r.short_code || ' ' || r.title || ' ' || r.body),lower($8))>0)))
+      OR strpos(lower(t.search_text),lower($8))>0)
  AND ($9::text='' OR t.id>nullif($9,'')::uuid)
 ORDER BY t.id LIMIT $10
 `
@@ -182,25 +178,26 @@ func (q *Queries) ModerationTasks(ctx context.Context, arg ModerationTasksParams
 
 const queueTask = `-- name: QueueTask :one
 INSERT INTO platform.moderation_tasks(ticket_no,school_id,campus_id,module,content_kind,target_id,target_revision,
- reporter_id,category,reason,payload)
+ reporter_id,category,reason,payload,search_text)
 VALUES ($1,$2::text::uuid,nullif($3::text,'')::uuid,$4,
  $5,$6::text::uuid,$7,nullif($8::text,'')::uuid,
- $9,$10,$11)
+ $9,$10,$11,$12)
 RETURNING id::text
 `
 
 type QueueTaskParams struct {
-	Ticket   string `json:"ticket"`
-	Sid      string `json:"sid"`
-	Campus   string `json:"campus"`
-	Module   string `json:"module"`
-	Kind     string `json:"kind"`
-	Target   string `json:"target"`
-	Revision int32  `json:"revision"`
-	Reporter string `json:"reporter"`
-	Category string `json:"category"`
-	Reason   string `json:"reason"`
-	Payload  []byte `json:"payload"`
+	Ticket     string `json:"ticket"`
+	Sid        string `json:"sid"`
+	Campus     string `json:"campus"`
+	Module     string `json:"module"`
+	Kind       string `json:"kind"`
+	Target     string `json:"target"`
+	Revision   int32  `json:"revision"`
+	Reporter   string `json:"reporter"`
+	Category   string `json:"category"`
+	Reason     string `json:"reason"`
+	Payload    []byte `json:"payload"`
+	SearchText string `json:"search_text"`
 }
 
 func (q *Queries) QueueTask(ctx context.Context, arg QueueTaskParams) (string, error) {
@@ -216,90 +213,9 @@ func (q *Queries) QueueTask(ctx context.Context, arg QueueTaskParams) (string, e
 		arg.Category,
 		arg.Reason,
 		arg.Payload,
+		arg.SearchText,
 	)
 	var id string
 	err := row.Scan(&id)
 	return id, err
-}
-
-const retireReviewTasks = `-- name: RetireReviewTasks :exec
-UPDATE platform.moderation_tasks SET state='failed',updated_at=now(),revision=revision+1
-WHERE module='reviews' AND target_id=$1::text::uuid AND state='waiting'
- AND content_kind<>'review_append' AND ($2::text='' OR id<>nullif($2,'')::uuid)
-`
-
-type RetireReviewTasksParams struct {
-	Target string `json:"target"`
-	KeepID string `json:"keep_id"`
-}
-
-func (q *Queries) RetireReviewTasks(ctx context.Context, arg RetireReviewTasksParams) error {
-	_, err := q.db.Exec(ctx, retireReviewTasks, arg.Target, arg.KeepID)
-	return err
-}
-
-const reviewDecisions = `-- name: ReviewDecisions :many
-SELECT d.id::text AS id, t.ticket_no, d.content_kind, d.target_revision, d.action,
- d.category, d.reason, d.created_at
-FROM platform.moderation_tasks t JOIN platform.moderation_decisions d ON d.task_id=t.id
-WHERE t.module='reviews' AND t.target_id=$1::text::uuid
- AND t.school_id=$2::text::uuid
- AND t.campus_id IS NOT DISTINCT FROM nullif($3::text,'')::uuid
- AND ($4::text='' OR d.id<nullif($4,'')::uuid)
-ORDER BY d.id DESC LIMIT $5
-`
-
-type ReviewDecisionsParams struct {
-	Target   string `json:"target"`
-	School   string `json:"school"`
-	Campus   string `json:"campus"`
-	BeforeID string `json:"before_id"`
-	PageSize int32  `json:"page_size"`
-}
-
-type ReviewDecisionsRow struct {
-	ID             string             `json:"id"`
-	TicketNo       string             `json:"ticket_no"`
-	ContentKind    string             `json:"content_kind"`
-	TargetRevision int32              `json:"target_revision"`
-	Action         string             `json:"action"`
-	Category       string             `json:"category"`
-	Reason         string             `json:"reason"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
-}
-
-// Keep the history scoped to the original task even if the review moves.
-func (q *Queries) ReviewDecisions(ctx context.Context, arg ReviewDecisionsParams) ([]ReviewDecisionsRow, error) {
-	rows, err := q.db.Query(ctx, reviewDecisions,
-		arg.Target,
-		arg.School,
-		arg.Campus,
-		arg.BeforeID,
-		arg.PageSize,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ReviewDecisionsRow
-	for rows.Next() {
-		var i ReviewDecisionsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.TicketNo,
-			&i.ContentKind,
-			&i.TargetRevision,
-			&i.Action,
-			&i.Category,
-			&i.Reason,
-			&i.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
