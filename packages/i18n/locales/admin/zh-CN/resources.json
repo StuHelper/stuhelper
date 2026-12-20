@@ -56,7 +56,6 @@
   "resources.field": "添加字段",
   "resources.files": "附件",
   "resources.filter": "允许筛选",
-  "resources.flagged": "已标记",
   "resources.group": "分组字段",
   "resources.healthy": "正常",
   "resources.hidden": "已隐藏",
@@ -85,11 +84,14 @@
   "resources.source": "出处",
   "resources.storage": "存储状态",
   "resources.superseded": "历史版本",
-  "resources.tags": "标签（用逗号分隔）",
+  "resources.tags": "标签",
   "resources.text": "文本",
   "resources.title": "课程资料",
   "resources.unknown": "来源不明",
   "resources.withdraw": "撤回",
   "resources.withdrawn": "已撤回",
-  "resources.zip": "打包下载"
+  "resources.zip": "打包下载",
+  "resources.addLanguage": "+ 添加语言",
+  "resources.preview": "预览",
+  "resources.confirmDelete": "确定删除此目录吗？"
 }

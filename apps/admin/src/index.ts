@@ -1,3 +1,4 @@
+import { reviewPermissions } from './features/academic/reviewPermissions'
 import { createShell, type AppOptions } from '@stuhelper/vue-core'
 import messages from '@stuhelper/i18n/admin'
 import App from './App.vue'
@@ -94,7 +95,7 @@ export function createAdminApp(options: AppOptions = {}) {
         component: () => import('./features/moderation/ModerationView.vue'),
         meta: {
           title: 'page.moderation.contentTitle',
-          permission: 'reviews.moderate',
+          permission: reviewPermissions.moderate,
           capability: 'moderation',
           menu: true,
         },

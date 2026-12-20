@@ -1,5 +1,6 @@
 .resources {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   min-inline-size: 0;
   overflow-wrap: anywhere;
@@ -34,19 +35,6 @@
   align-content: start;
   gap: 0.875rem;
 }
-.resources :is(input:not([type='checkbox']), textarea, select) {
-  inline-size: 100%;
-  border: none;
-  background: var(--fill);
-  color: inherit;
-  font: inherit;
-  padding: 0.65rem 0.9rem;
-  border-radius: var(--radius-md);
-  min-inline-size: 0;
-}
-.resources option {
-  background: var(--bg);
-}
 .resources .drop {
   border: 2px dashed var(--accent);
   border-radius: var(--radius-md);
@@ -70,18 +58,6 @@
 .resources .preview {
   overflow: auto;
   max-block-size: 75vh;
-}
-.resources dialog {
-  margin: auto;
-  inline-size: min(90%, 32rem);
-  border: 0;
-  color: inherit;
-  background: var(--bg);
-  border-radius: var(--radius-lg);
-}
-.resources dialog::backdrop {
-  background: rgb(0 0 0/0.35);
-  backdrop-filter: blur(8px);
 }
 @media (max-width: 760px) {
   .resources .columns {

@@ -16,7 +16,6 @@ watch(
   () => [props.url, sessionEpoch.value],
   async (_, prev, cleanup) => {
     const abort = new AbortController()
-    let destroy: (() => void) | undefined
     const clear = () => {
       abort.abort()
       if (image.value) URL.revokeObjectURL(image.value)
@@ -25,7 +24,6 @@ watch(
       pages.value = 0
       page.value = 1
       if (canvas.value) canvas.value.width = 0
-      destroy?.()
     }
     const session = http.binarySignal
     session.addEventListener('abort', clear, { once: true })
@@ -49,56 +47,17 @@ watch(
       abort.signal.throwIfAborted()
       if (blob.type.startsWith('image/')) image.value = URL.createObjectURL(blob)
       else if (blob.type === 'application/pdf') {
-        const [pdf, worker] = await Promise.all([
-          import('pdfjs-dist'),
-          import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
-        ])
-        pdf.GlobalWorkerOptions.workerSrc = worker.default
-        const options = {
-          data: await blob.arrayBuffer(),
-          isEvalSupported: false,
-          disableAutoFetch: true,
-          useWorkerFetch: false,
-          enableXfa: false,
-        }
+        const { renderPdf } = await import('@stuhelper/vue-core/pdf')
         abort.signal.throwIfAborted()
-        const loading = pdf.getDocument(options)
-        destroy = () => {
-          void loading.destroy()
-        }
-        const doc = await loading.promise
-        abort.signal.throwIfAborted()
-        pages.value = doc.numPages
-        const stop = watch(
+        const count = await renderPdf(
+          blob,
           page,
-          async (n, _, onCleanup) => {
-            let cancelled = false
-            onCleanup(() => {
-              cancelled = true
-            })
-            try {
-              const sheet = await doc.getPage(n)
-              if (cancelled || abort.signal.aborted || !canvas.value) return
-              const size = sheet.getViewport({ scale: 1 })
-              const viewport = sheet.getViewport({
-                scale: Math.min(2, 1600 / size.width, 2400 / size.height),
-              })
-              const target = canvas.value
-              target.width = viewport.width
-              target.height = viewport.height
-              const job = sheet.render({ canvas: target, viewport })
-              onCleanup(() => job.cancel())
-              await job.promise
-            } catch (e) {
-              if (!cancelled && !abort.signal.aborted) failure.value = errorKey(e)
-            }
-          },
-          { immediate: true },
+          canvas,
+          abort.signal,
+          (e) => (failure.value = errorKey(e)),
         )
-        destroy = () => {
-          stop()
-          void loading.destroy()
-        }
+        abort.signal.throwIfAborted()
+        pages.value = count
       } else {
         const content = await blob.text()
         abort.signal.throwIfAborted()
@@ -121,6 +80,6 @@ watch(
       {{ page }} / {{ pages }}
       <button class="btn" :disabled="page === pages" @click="page++">{{ t('common.next') }}</button>
     </div>
-    <canvas v-show="pages" ref="canvas" />
+    <canvas v-show="pages && !failure" ref="canvas" width="0" />
   </div>
 </template>

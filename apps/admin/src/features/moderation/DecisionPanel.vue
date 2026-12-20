@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { reviewPermissions } from '../academic/reviewPermissions'
 import { computed, onBeforeUnmount, ref, shallowRef, watch, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Alert, Button, Form, FormItem, Modal, Select, Space } from 'ant-design-vue'
@@ -57,7 +58,7 @@ const canReveal = computed(() => {
   const scope = { school: r.school, campus: r.campus || '*', module: 'reviews', group_id: '*' }
   return (
     principal.value?.is_super_admin ||
-    principal.value?.grants.some((g) => g.permission === 'reviews.author.read' && covers(g, scope))
+    principal.value?.grants.some((g) => g.permission === reviewPermissions.revealAuthor && covers(g, scope))
   )
 })
 // The result belongs only to the open dialog, never to the normal query or mutation cache.

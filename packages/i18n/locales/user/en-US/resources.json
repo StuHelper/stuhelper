@@ -19,7 +19,6 @@
   "resources.duplicate": "View matching file",
   "resources.edit": "Edit resource",
   "resources.files": "Attachments",
-  "resources.flagged": "Flagged",
   "resources.hidden": "Hidden",
   "resources.known": "Known source",
   "resources.license": "License",
@@ -37,11 +36,13 @@
   "resources.report": "Report",
   "resources.sent": "Sent for review",
   "resources.source": "Source",
-  "resources.tags": "Tags (comma-separated)",
+  "resources.tags": "Tags",
   "resources.title": "Course resources",
   "resources.unknown": "Unknown source",
   "resources.withdraw": "Withdraw",
   "resources.withdrawn": "Withdrawn",
   "resources.zip": "Download ZIP",
-  "search.kinds.resource": "Course resources"
+  "search.kinds.resource": "Course resources",
+  "resources.confirmDelete": "Delete this draft?",
+  "resources.confirmWithdraw": "Withdraw this resource?"
 }

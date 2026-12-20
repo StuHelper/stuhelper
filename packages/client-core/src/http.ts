@@ -182,7 +182,7 @@ export class HttpClient {
     const url = new URL(path, this.baseUrl)
     if (
       url.origin !== new URL(this.baseUrl).origin ||
-      !/^\/api\/v1\/(?:admin\/)?resources\/(?:versions\/)?[\da-f-]+\/files\/[\da-f-]+\/preview$/.test(
+      !/^\/api\/v1\/(?:resources\/[1-9]\d{9}|admin\/resources\/(?:[\da-f-]+\/)?versions\/[\da-f-]+)\/files\/[\da-f-]+\/preview$/.test(
         url.pathname,
       )
     )

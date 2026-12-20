@@ -2,19 +2,40 @@
 import { computed, reactive, ref, watch, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { useRuntime, useScopedMutation, errorKey } from '@stuhelper/vue-core'
-import { mine, useResourceOptions } from './api'
+import {
+  useRuntime,
+  useScopedMutation,
+  useScopedQuery,
+  useFormat,
+  errorCode,
+  errorKey,
+} from '@stuhelper/vue-core'
+import { useLeaveGuard } from '../../shared/composables/leave'
+import PageHeader from '../../shared/ui/PageHeader.vue'
+import AppSelect from '../../shared/ui/AppSelect.vue'
+import TagInput from '../../shared/ui/TagInput.vue'
+import AsyncState from '../../shared/ui/AsyncState.vue'
+import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
+import { useResourceOptions } from './api'
 import type { Schema } from '../academic/api'
 const { t } = useI18n()
 const { http, sessionEpoch } = useRuntime()
 const route = useRoute(),
   router = useRouter()
 const code = String(route.params.code || '')
-const { school, meta, courses, directories, label, error } = useResourceOptions()
-const initial = mine(() => code || undefined)
-const existing = computed(() => (code ? initial.data.value?.[0] : undefined))
+const format = useFormat()
+const initial = useScopedQuery(
+  'resource-edit',
+  async (api) =>
+    code
+      ? ((await api().GET('/api/v1/me/resources', { params: { query: { short_code: code } } }))
+          .data!.items[0] ?? null)
+      : null,
+  () => code,
+)
+const existing = initial.data
 const step = ref(1),
-  tags = ref('')
+  tags = ref<string[]>([])
 const form = reactive<Schema['Edit']>({
   title: '',
   description: '',
@@ -26,6 +47,26 @@ const form = reactive<Schema['Edit']>({
   media_asset_ids: [],
 })
 const attachments = ref<{ name: string; id: string; duplicate?: string }[]>([])
+const { school, meta, courses, selected, search, directories, label, error, retry } =
+  useResourceOptions(() => form.course_id)
+const terms = useScopedQuery(
+  'resource-terms',
+  async (api) =>
+    school.value
+      ? ((
+          await api().GET('/api/v1/schools/{school}/terms', {
+            params: { path: { school: school.value } },
+          })
+        ).data ?? [])
+      : [],
+  () => school.value,
+)
+function resetAssociations() {
+  form.directory_id = undefined
+  form.teacher_id = undefined
+}
+const snapshot = () => JSON.stringify([form, tags.value, attachments.value])
+let saved = snapshot()
 const category = computed(() => meta.value?.categories.find((c) => c.id === form.category_id))
 const initialized = ref(false)
 watch(
@@ -48,8 +89,9 @@ watch(
       teacher_id: r.teacher_id,
       term_id: r.term_id,
     })
-    tags.value = v.tags?.join(', ') ?? ''
+    tags.value = v.tags?.slice() ?? []
     attachments.value = v.files.map((f) => ({ id: f.media_asset_id!, name: f.display_name }))
+    saved = snapshot()
   },
   { immediate: true },
 )
@@ -77,7 +119,7 @@ function cancel() {
 watch(sessionEpoch, cancel)
 onBeforeUnmount(cancel)
 async function add(files: FileList | null | undefined) {
-  if (!files?.length || busy.value || !meta.value) return
+  if (!files?.length || busy.value || save.isPending.value || !meta.value) return
   if (attachments.value.length + files.length > meta.value.max_files) {
     failure.value = 'error.invalid'
     return
@@ -164,8 +206,13 @@ const save = useScopedMutation<{ body: Schema['Edit']; submit: boolean }>(
         params: { path: { id: data!.id }, header: { 'Idempotency-Key': key + '-submit' } },
         body: { expected_revision: data!.revision },
       })
+    saved = snapshot()
     await router.push('/me/resources')
   },
+)
+useLeaveGuard(
+  () => (busy.value || saved !== snapshot() ? t('common.leaveUnsaved') : ''),
+  { query: ['school', 'course_id', 'directory_id'] },
 )
 function finish(submit: boolean) {
   save.mutate({
@@ -176,10 +223,9 @@ function finish(submit: boolean) {
       attributes: Object.fromEntries(
         Object.entries(form.attributes ?? {}).filter(([, value]) => value != null && value !== ''),
       ),
-      tags: tags.value
-        .split(',')
-        .map((t) => t.trim())
-        .filter(Boolean),
+      tags: tags.value.slice(),
+      teacher_id: form.teacher_id || undefined,
+      term_id: form.term_id || undefined,
       media_asset_ids: attachments.value.map((f) => f.id),
     },
   })
@@ -187,131 +233,192 @@ function finish(submit: boolean) {
 </script>
 <template>
   <div class="resources appear">
-    <header class="line split">
-      <h1>{{ t(code ? 'resources.edit' : 'resources.new') }}</h1>
-      <span>{{ step }} / 2</span>
-    </header>
-    <p v-if="error || save.error.value || initial.error.value" role="alert">
-      {{ t(errorKey(error || save.error.value || initial.error.value)) }}
-    </p>
-    <form v-if="step === 1 && (!code || existing)" class="card stack" @submit.prevent="step = 2">
-      <label class="field"
-        >{{ t('resources.name')
-        }}<input v-model="form.title" required maxlength="200" name="resource-title"
-      /></label>
-      <div class="columns">
+    <PageHeader
+      :title="t(code ? 'resources.edit' : 'resources.new')"
+      back="/resources"
+      :back-label="t('resources.title')"
+    >
+      <template #actions>{{ step }} / 2</template>
+    </PageHeader>
+    <ErrorNotice v-if="error" :code="errorCode(error)" @retry="retry" />
+    <ErrorNotice
+      v-if="terms.error.value"
+      :code="errorCode(terms.error.value)"
+      @retry="terms.refetch()"
+    />
+    <ErrorNotice v-if="save.error.value" :code="errorCode(save.error.value)" :retryable="false" />
+    <AsyncState
+      :status="initial.error.value ? 'error' : initial.isPending.value ? 'loading' : 'ready'"
+      :error="errorCode(initial.error.value)"
+      :empty="!!code && !existing"
+      @retry="initial.refetch()"
+    >
+      <form v-if="step === 1 && (!code || existing)" class="card stack" @submit.prevent="step = 2">
         <label class="field"
-          >{{ t('academic.course')
-          }}<select
-            v-model="form.course_id"
-            name="resource-course"
+          >{{ t('resources.name')
+          }}<input
+            class="input"
+            v-model="form.title"
             required
-            :disabled="existing?.state === 'published'"
-            @change="form.directory_id = undefined"
+            maxlength="200"
+            name="resource-title"
+        /></label>
+        <div class="columns">
+          <label class="field"
+            >{{ t('academic.course')
+            }}<AppSelect
+              class="select"
+              v-model="form.course_id"
+              name="resource-course"
+              remote
+              :selected-label="selected?.name"
+              @search="search = $event"
+              required
+              :disabled="existing?.state === 'published'"
+              @change="resetAssociations"
+            >
+              <option value="" disabled>{{ t('common.choose') }}</option>
+              <option v-for="c in courses" :key="c.id" :value="c.id">{{ c.name }}</option>
+            </AppSelect></label
+          >
+          <label v-if="form.course_id" class="field"
+            >{{ t('resources.directory')
+            }}<AppSelect
+              class="select"
+              v-model="form.directory_id"
+              name="resource-directory"
+              :disabled="existing?.state === 'published'"
+            >
+              <option value="">{{ t('common.notSpecified') }}</option>
+              <option v-for="d in directories" :key="d.id" :value="d.id">
+                {{ d.label }}
+              </option>
+            </AppSelect></label
+          >
+          <label v-if="form.course_id" class="field"
+            >{{ t('academic.feed.teacher') }}
+            <AppSelect
+              v-model="form.teacher_id"
+              name="resource-teacher"
+              class="select"
+              :disabled="existing?.state === 'published'"
+            >
+              <option value="">{{ t('common.notSpecified') }}</option>
+              <option v-for="teacher in selected?.teachers" :key="teacher.id" :value="teacher.id">
+                {{ teacher.name }}
+              </option>
+            </AppSelect>
+          </label>
+          <label class="field"
+            >{{ t('academic.feed.term') }}
+            <AppSelect
+              v-model="form.term_id"
+              name="resource-term"
+              class="select"
+              :disabled="existing?.state === 'published'"
+            >
+              <option value="">{{ t('common.notSpecified') }}</option>
+              <option v-for="term in terms.data.value" :key="term.id" :value="term.id">
+                {{ term.name }}
+              </option>
+            </AppSelect>
+          </label>
+        </div>
+        <label class="field"
+          >{{ t('resources.category')
+          }}<AppSelect
+            class="select"
+            v-model="form.category_id"
+            name="resource-category"
+            required
+            @change="form.attributes = {}"
           >
             <option value="" disabled>{{ t('common.choose') }}</option>
-            <option v-for="c in courses" :key="c.id" :value="c.id">{{ c.name }}</option>
-          </select></label
-        >
-        <label class="field"
-          >{{ t('resources.directory')
-          }}<select
-            v-model="form.directory_id"
-            name="resource-directory"
-            :disabled="existing?.state === 'published'"
-          >
-            <option :value="undefined">{{ t('common.notSpecified') }}</option>
-            <option v-for="d in directories(form.course_id)" :key="d.id" :value="d.id">
-              {{ d.label }}
+            <option v-for="c in meta?.categories" :key="c.id" :value="c.id">
+              {{ label(c.names) }}
             </option>
-          </select></label
+          </AppSelect></label
         >
-      </div>
-      <label class="field"
-        >{{ t('resources.category')
-        }}<select
-          v-model="form.category_id"
-          name="resource-category"
-          required
-          @change="form.attributes = {}"
+        <label v-for="f in category?.fields_schema" :key="f.key" class="field"
+          >{{ label(f.names) }}
+          <AppSelect
+            class="select"
+            v-if="f.type === 'choice'"
+            :model-value="String(form.attributes![f.key] ?? '')"
+            @update:model-value="form.attributes![f.key] = $event"
+          >
+            <option value="">{{ t('common.choose') }}</option>
+            <option v-for="v in f.choices" :key="v" :value="v">{{ v }}</option>
+          </AppSelect>
+          <input
+            class="input"
+            v-else
+            v-model="form.attributes![f.key]"
+            :type="f.type === 'integer' ? 'number' : 'text'"
+          />
+        </label>
+        <label class="field"
+          >{{ t('resources.description')
+          }}<textarea class="textarea" v-model="form.description" rows="4" maxlength="5000" />
+        </label>
+        <TagInput v-model="tags" :label="t('resources.tags')" />
+        <label class="field"
+          >{{ t('resources.origin')
+          }}<AppSelect class="select" v-model="form.origin_kind">
+            <option v-for="v in ['original', 'known', 'unknown']" :key="v" :value="v">
+              {{ t('resources.' + v) }}
+            </option>
+          </AppSelect></label
         >
-          <option value="" disabled>{{ t('common.choose') }}</option>
-          <option v-for="c in meta?.categories" :key="c.id" :value="c.id">
-            {{ label(c.names) }}
-          </option>
-        </select></label
-      >
-      <label v-for="f in category?.fields_schema" :key="f.key" class="field"
-        >{{ label(f.names) }}
-        <select v-if="f.type === 'choice'" v-model="form.attributes![f.key]">
-          <option :value="undefined">{{ t('common.choose') }}</option>
-          <option v-for="v in f.choices" :key="v">{{ v }}</option>
-        </select>
-        <input
-          v-else
-          v-model="form.attributes![f.key]"
-          :type="f.type === 'integer' ? 'number' : 'text'"
-        />
-      </label>
-      <label class="field"
-        >{{ t('resources.description')
-        }}<textarea v-model="form.description" rows="4" maxlength="5000" />
-      </label>
-      <label class="field">{{ t('resources.tags') }}<input v-model="tags" /></label>
-      <label class="field"
-        >{{ t('resources.origin')
-        }}<select v-model="form.origin_kind">
-          <option v-for="v in ['original', 'known', 'unknown']" :key="v" :value="v">
-            {{ t('resources.' + v) }}
-          </option>
-        </select></label
-      >
-      <label v-if="form.origin_kind === 'known'" class="field"
-        >{{ t('resources.source') }}<input v-model="form.origin_source" required
-      /></label>
-      <label class="field">{{ t('resources.author') }}<input v-model="form.origin_author" /></label>
-      <label class="field"
-        >{{ t('resources.license') }}<input v-model="form.origin_license"
-      /></label>
-      <button class="btn btn-primary" :disabled="!meta?.upload_enabled">
-        {{ t('common.next') }}
-      </button>
-    </form>
-    <section v-if="step === 2" class="card stack">
-      <h2>{{ t('resources.files') }} · {{ attachments.length }} / {{ meta?.max_files }}</h2>
-      <label class="drop stack" @dragover.prevent @drop.prevent="add($event.dataTransfer?.files)"
-        >{{ t('resources.drop') }} · {{ (meta?.max_bytes ?? 0) / 1048576 }} MiB
-        <input
-          type="file"
-          multiple
-          :disabled="busy"
-          @change="add(($event.target as HTMLInputElement).files)"
-      /></label>
-      <progress v-if="busy" :value="progress" /><button v-if="busy" class="btn" @click="cancel">
-        {{ t('common.cancel') }}
-      </button>
-      <p v-if="failure" role="alert">{{ t(failure) }}</p>
-      <div v-for="(f, i) in attachments" :key="f.id" class="line split file">
-        {{ f.name }}
-        <RouterLink v-if="f.duplicate" :to="'/resources/' + f.duplicate" target="_blank">{{
-          t('resources.duplicate')
-        }}</RouterLink><button class="btn" @click="attachments.splice(i, 1)">
-          {{ t('resources.delete') }}
+        <label v-if="form.origin_kind === 'known'" class="field"
+          >{{ t('resources.source') }}<input class="input" v-model="form.origin_source" required
+        /></label>
+        <label class="field"
+          >{{ t('resources.author') }}<input class="input" v-model="form.origin_author"
+        /></label>
+        <label class="field"
+          >{{ t('resources.license') }}<input class="input" v-model="form.origin_license"
+        /></label>
+        <button class="btn btn-primary" :disabled="!meta?.upload_enabled">
+          {{ t('common.next') }}
         </button>
-      </div>
-      <div class="line">
-        <button class="btn" :disabled="busy" @click="step = 1">{{ t('common.back') }}</button>
-        <button
-          v-for="submit in [false, true]"
-          :key="String(submit)"
-          class="btn"
-          :class="{ 'btn-primary': submit }"
-          :disabled="busy || !attachments.length || save.isPending.value"
-          @click="finish(submit)"
-        >
-          {{ t(submit ? 'common.submit' : 'resources.draft') }}
+      </form>
+      <section v-if="step === 2" class="card stack">
+        <h2>{{ t('resources.files') }} · {{ attachments.length }} / {{ meta?.max_files }}</h2>
+        <label class="drop stack" @dragover.prevent @drop.prevent="add($event.dataTransfer?.files)"
+          >{{ t('resources.drop') }} · {{ format.bytes(meta?.max_bytes ?? 0) }}
+          <input
+            type="file"
+            multiple
+            :disabled="busy || save.isPending.value"
+            @change="add(($event.target as HTMLInputElement).files)"
+        /></label>
+        <progress v-if="busy" :value="progress" /><button v-if="busy" class="btn" @click="cancel">
+          {{ t('common.cancel') }}
         </button>
-      </div>
-    </section>
+        <p v-if="failure" role="alert">{{ t(failure) }}</p>
+        <div v-for="(f, i) in attachments" :key="f.id" class="line split file">
+          {{ f.name }}
+          <RouterLink v-if="f.duplicate" :to="'/resources/' + f.duplicate" target="_blank">{{
+            t('resources.duplicate')
+          }}</RouterLink><button class="btn" :disabled="busy || save.isPending.value" @click="attachments.splice(i, 1)">
+            {{ t('resources.delete') }}
+          </button>
+        </div>
+        <div class="line">
+          <button class="btn" :disabled="busy || save.isPending.value" @click="step = 1">{{ t('common.back') }}</button>
+          <button
+            v-for="submit in [false, true]"
+            :key="String(submit)"
+            class="btn"
+            :class="{ 'btn-primary': submit }"
+            :disabled="busy || !attachments.length || save.isPending.value"
+            @click="finish(submit)"
+          >
+            {{ t(submit ? 'common.submit' : 'resources.draft') }}
+          </button>
+        </div>
+      </section>
+    </AsyncState>
   </div>
 </template>

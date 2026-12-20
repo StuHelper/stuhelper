@@ -1,19 +1,35 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useScopedMutation, errorKey } from '@stuhelper/vue-core'
-import { mine } from './api'
+import { useScopedMutation, useScopedPages, errorCode } from '@stuhelper/vue-core'
 import type { Schema } from '../academic/api'
+import PageHeader from '../../shared/ui/PageHeader.vue'
+import PagedState from '../../shared/ui/PagedState.vue'
+import StatusTag from '../../shared/ui/StatusTag.vue'
+import ConfirmDialog from '../../shared/ui/ConfirmDialog.vue'
+import SheetDialog from '../../shared/ui/SheetDialog.vue'
+import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
+import './resources.css'
+
 const { t } = useI18n()
-const offset = ref(0)
-const { data, error, refetch } = mine(
-  () => undefined,
-  () => offset.value,
-)
-const dialog = ref<HTMLDialogElement>(),
-  appeal = ref<Schema['Resource']>(),
-  reason = ref('')
-const change = useScopedMutation<{ item: Schema['Resource']; action: string; reason?: string }>(
+const { data, error, refetch, isPending, isFetchingNextPage, fetchNextPage } = useScopedPages<
+  Schema['ResourcesPage']
+>({
+  name: 'my-resources',
+  args: () => null,
+  load: async (api, cursor) =>
+    (await api().GET('/api/v1/me/resources', { params: { query: { cursor } } })).data!,
+})
+const rows = computed(() => data.value?.pages.flatMap((p) => p.items) ?? [])
+type Action = { item: Schema['Resource']; action: 'appeal' | 'delete' | 'withdraw' }
+const target = ref<Action>()
+const reason = ref('')
+function open(item: Schema['Resource'], action: Action['action']) {
+  change.reset()
+  reason.value = ''
+  target.value = { item, action }
+}
+const change = useScopedMutation<Action & { reason?: string }>(
   async (http, { item, action, reason }, key) => {
     const params = { path: { id: item.id }, header: { 'Idempotency-Key': key } }
     const body = { expected_revision: item.revision }
@@ -25,98 +41,132 @@ const change = useScopedMutation<{ item: Schema['Resource']; action: string; rea
     else if (action === 'delete')
       await http.api().DELETE('/api/v1/resources/{id}', { params, body })
     else await http.api().POST('/api/v1/resources/{id}/withdraw', { params, body })
-    dialog.value?.close()
+    target.value = undefined
     await refetch()
   },
 )
+function confirm() {
+  if (target.value && !change.isPending.value)
+    change.mutate({ ...target.value, reason: reason.value.trim() || undefined })
+}
 </script>
 <template>
   <div class="resources">
-    <header class="line split">
-      <h1>{{ t('resources.mine') }}</h1>
-      <RouterLink class="btn btn-primary" to="/resources/new">{{ t('resources.new') }}</RouterLink>
-    </header>
-    <p v-if="error || change.error.value" role="alert">
-      {{ t(errorKey(error || change.error.value)) }}
-    </p>
-    <p v-if="data && !data.length">{{ t('common.empty') }}</p>
-    <article v-for="r in data" :key="r.id" class="card stack">
-      <h2>{{ r.version.title }}</h2>
-      <p>
-        {{ r.course_name }} ·
-        {{
-          t(
-            'resources.' +
-              (r.version.state === 'rejected' && r.state === 'draft' ? 'rejected' : r.state),
-          )
-        }}
-        · {{ r.version.version_no }}
-      </p>
-      <p v-if="r.version.decision_reason">{{ r.version.decision_reason }}</p>
-      <div class="line">
-        <RouterLink v-if="r.state === 'published'" class="btn" :to="'/resources/' + r.short_code">{{
-          t('resources.title')
-        }}</RouterLink>
-        <RouterLink
-          v-if="['draft', 'published'].includes(r.state) && r.version.state !== 'pending'"
-          class="btn"
-          :to="{ path: '/resources/' + r.short_code + '/edit', query: { school: r.school } }"
-          >{{ t('resources.edit') }}</RouterLink
-        >
-        <button
-          v-if="['pending', 'published', 'flagged'].includes(r.state)"
-          class="btn"
-          :disabled="change.isPending.value"
-          @click="change.mutate({ item: r, action: 'withdraw' })"
-        >
-          {{ t('resources.withdraw') }}
-        </button>
-        <button
-          v-if="r.state === 'draft'"
-          class="btn btn-danger"
-          :disabled="change.isPending.value"
-          @click="change.mutate({ item: r, action: 'delete' })"
-        >
-          {{ t('resources.delete') }}
-        </button>
-        <button
-          v-if="['hidden', 'removed'].includes(r.state)"
-          class="btn"
-          @click="
-            () => {
-              appeal = r
-              reason = ''
-              dialog?.showModal()
-            }
-          "
-        >
-          {{ t('resources.appeal') }}
-        </button>
-      </div>
-    </article>
-    <div class="line">
-      <button v-if="offset" class="btn" @click="offset -= 50">{{ t('common.back') }}</button><button
-        v-if="data?.length === 50"
-        class="btn"
-        @click="offset += 50"
+    <PageHeader :title="t('resources.mine')" back="/resources" :back-label="t('resources.title')">
+      <template #actions
+        ><RouterLink class="btn btn-primary" to="/resources/new">{{
+          t('resources.new')
+        }}</RouterLink></template
       >
-        {{ t('common.next') }}
-      </button>
-    </div>
-    <dialog ref="dialog">
-      <form
-        v-if="appeal"
-        class="stack"
-        @submit.prevent="change.mutate({ item: appeal, action: 'appeal', reason })"
-      >
-        <h2>{{ t('resources.appeal') }}</h2>
+    </PageHeader>
+    <PagedState
+      :status="error ? 'error' : isPending ? 'loading' : 'ready'"
+      :error="errorCode(error)"
+      :count="rows.length"
+      :next="data?.pages.at(-1)?.next_cursor ?? ''"
+      :appending="isFetchingNextPage"
+      @retry="refetch()"
+      @more="fetchNextPage()"
+    >
+      <article v-for="r in rows" :key="r.id" class="card stack">
+        <h2>{{ r.version.title }}</h2>
+        <div class="line">
+          {{ r.course_name }}
+          <StatusTag
+            :tone="
+              r.state === 'published' ? 'success' : r.state === 'pending' ? 'warning' : 'neutral'
+            "
+          >
+            {{
+              t(
+                'resources.' +
+                  (r.version.state === 'rejected' && r.state === 'draft' ? 'rejected' : r.state),
+              )
+            }}
+          </StatusTag>
+          · {{ r.version.version_no }}
+        </div>
+        <p v-if="r.version.decision_reason">{{ r.version.decision_reason }}</p>
+        <div class="line">
+          <RouterLink
+            v-if="r.state === 'published'"
+            class="btn"
+            :to="'/resources/' + r.short_code"
+            >{{ t('resources.title') }}</RouterLink
+          >
+          <RouterLink
+            v-if="['draft', 'published'].includes(r.state) && r.version.state !== 'pending'"
+            class="btn"
+            :to="{ path: '/resources/' + r.short_code + '/edit', query: { school: r.school } }"
+            >{{ t('resources.edit') }}</RouterLink
+          >
+          <button
+            v-if="['pending', 'published'].includes(r.state)"
+            class="btn"
+            :disabled="change.isPending.value"
+            @click="open(r, 'withdraw')"
+          >
+            {{ t('resources.withdraw') }}
+          </button>
+          <button
+            v-if="r.state === 'draft'"
+            class="btn btn-danger"
+            :disabled="change.isPending.value"
+            @click="open(r, 'delete')"
+          >
+            {{ t('resources.delete') }}
+          </button>
+          <button
+            v-if="['hidden', 'removed'].includes(r.state)"
+            class="btn"
+            @click="open(r, 'appeal')"
+          >
+            {{ t('resources.appeal') }}
+          </button>
+        </div>
+      </article>
+    </PagedState>
+    <ConfirmDialog
+      :open="!!target && target.action !== 'appeal'"
+      danger
+      :title="
+        t(target?.action === 'delete' ? 'resources.confirmDelete' : 'resources.confirmWithdraw')
+      "
+      :message="target?.item.version.title"
+      :busy="change.isPending.value"
+      :error="change.error.value ? errorCode(change.error.value) : ''"
+      @cancel="target = undefined"
+      @confirm="confirm"
+    />
+    <SheetDialog
+      :open="target?.action === 'appeal'"
+      :title="t('resources.appeal')"
+      @close="!change.isPending.value && (target = undefined)"
+    >
+      <form class="stack" @submit.prevent="confirm">
         <label class="field"
-          >{{ t('resources.reason') }}<textarea v-model="reason" required maxlength="500" /></label
-        ><button class="btn btn-primary">{{ t('common.submit') }}</button
-        ><button type="button" class="btn" @click="dialog?.close()">
-          {{ t('common.cancel') }}
-        </button>
+          >{{ t('resources.reason')
+          }}<textarea v-model="reason" class="textarea" required maxlength="500" />
+        </label>
+        <ErrorNotice
+          v-if="change.error.value"
+          :code="errorCode(change.error.value)"
+          :retryable="false"
+        />
+        <div class="form-actions">
+          <button class="btn btn-primary" :disabled="!reason.trim() || change.isPending.value">
+            {{ t('common.submit') }}
+          </button>
+          <button
+            type="button"
+            class="btn"
+            :disabled="change.isPending.value"
+            @click="target = undefined"
+          >
+            {{ t('common.cancel') }}
+          </button>
+        </div>
       </form>
-    </dialog>
+    </SheetDialog>
   </div>
 </template>

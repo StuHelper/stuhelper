@@ -26,6 +26,15 @@ export function createFormatters(locale: string, timeZone = 'Asia/Shanghai') {
         new Intl.NumberFormat(locale, options).format as (value: number | bigint | string) => string
       )(value)
     },
+    bytes(value: number) {
+      const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB', 'EiB']
+      let i = 0
+      while (value >= 1024 && i < units.length - 1) {
+        value /= 1024
+        i++
+      }
+      return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(value) + ' ' + units[i]
+    },
     percent: (value: number, options: Intl.NumberFormatOptions = {}) =>
       new Intl.NumberFormat(locale, { ...options, style: 'percent' }).format(value),
     currency(

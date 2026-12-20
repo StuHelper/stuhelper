@@ -19,7 +19,6 @@
   "resources.duplicate": "Ver archivo idéntico",
   "resources.edit": "Editar material",
   "resources.files": "Archivos adjuntos",
-  "resources.flagged": "Marcado",
   "resources.hidden": "Oculto",
   "resources.known": "Fuente conocida",
   "resources.license": "Licencia",
@@ -37,11 +36,13 @@
   "resources.report": "Denunciar",
   "resources.sent": "Enviado a revisión",
   "resources.source": "Fuente",
-  "resources.tags": "Etiquetas separadas por comas",
+  "resources.tags": "Etiquetas",
   "resources.title": "Material del curso",
   "resources.unknown": "Fuente desconocida",
   "resources.withdraw": "Retirar",
   "resources.withdrawn": "Retirado",
   "resources.zip": "Descargar ZIP",
-  "search.kinds.resource": "Material del curso"
+  "search.kinds.resource": "Material del curso",
+  "resources.confirmDelete": "¿Eliminar este borrador?",
+  "resources.confirmWithdraw": "¿Retirar este recurso?"
 }

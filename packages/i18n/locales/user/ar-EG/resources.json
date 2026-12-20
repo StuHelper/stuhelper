@@ -19,7 +19,6 @@
   "resources.duplicate": "عرض الملف المطابق",
   "resources.edit": "تعديل المادة",
   "resources.files": "المرفقات",
-  "resources.flagged": "يتطلب مراجعة",
   "resources.hidden": "مخفي",
   "resources.known": "مصدر معروف",
   "resources.license": "الترخيص",
@@ -37,11 +36,13 @@
   "resources.report": "إبلاغ",
   "resources.sent": "أُرسل للمراجعة",
   "resources.source": "المصدر",
-  "resources.tags": "وسوم مفصولة بفواصل",
+  "resources.tags": "الوسوم",
   "resources.title": "مواد المقرر",
   "resources.unknown": "مصدر مجهول",
   "resources.withdraw": "سحب",
   "resources.withdrawn": "مسحوب",
   "resources.zip": "تنزيل ملف ZIP",
-  "search.kinds.resource": "مواد المقرر"
+  "search.kinds.resource": "مواد المقرر",
+  "resources.confirmDelete": "هل تريد حذف هذه المسودة؟",
+  "resources.confirmWithdraw": "هل تريد سحب هذه المادة؟"
 }

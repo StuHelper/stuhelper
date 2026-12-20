@@ -151,5 +151,11 @@
   "page.common.status": "状态",
   "page.common.leaveUnsaved": "有尚未保存的内容，确定离开吗？",
   "page.common.loadMore": "加载更多",
-  "page.common.reloadCompare": "加载最新版本并核对"
+  "page.common.reloadCompare": "加载最新版本并核对",
+  "page.moderation.fields.resources.course": "课程",
+  "page.moderation.fields.resources.origin": "资料来源",
+  "page.moderation.fields.resources.source": "出处",
+  "page.moderation.fields.resources.author": "原作者",
+  "page.moderation.fields.resources.license": "许可协议",
+  "page.moderation.fields.resources.tags": "标签"
 }

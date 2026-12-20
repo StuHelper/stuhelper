@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import AttachmentPreviewModal from '../../shared/ui/AttachmentPreviewModal.vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Alert, Button, Descriptions, DescriptionsItem, Tag } from 'ant-design-vue'
 import { useFormat } from '@stuhelper/vue-core'
@@ -13,12 +14,18 @@ const props = defineProps<{
   task?: Schema['TaskDetail']
 }>()
 const showDiff = defineModel<boolean>('showDiff', { required: true })
-const { t } = useI18n()
+const { t, te } = useI18n()
+const attachment = ref<{ url: string; name: string }>()
+function fieldLabel(key: string) {
+  const path = `page.moderation.fields.${props.task?.module}.${key}`
+  return te(path) ? t(path) : key
+}
 const format = useFormat()
 const dimensions = ['recommendation', 'quality', 'difficulty', 'workload', 'grading'] as const
 const append = computed(() => props.spec?.proposal_mode === 'append')
-const proposed = computed(() =>
-  props.task?.preview.proposed_body ?? (props.task?.content_kind === 'resource_edit' ? '' : undefined),
+const proposed = computed(
+  () =>
+    props.task?.preview.proposed_body ?? (props.spec?.proposal_mode === 'replace' ? '' : undefined),
 )
 const proposedSegments = computed(() => {
   const body =
@@ -87,23 +94,23 @@ const proposedSegments = computed(() => {
 
   <template v-if="task">
     <div v-for="field in task.preview.fields" :key="field.key" class="break-words">
-      <strong>{{ t(`resources.` + field.key) }}</strong> {{ field.value }}
+      <strong>{{ fieldLabel(field.key) }}</strong> {{ field.value }}
     </div>
     <div
       v-for="file in task.preview.attachments"
       :key="file.preview_url ?? file.filename"
       class="break-words"
     >
-      <a
+      <Button
         v-if="file.preview_url"
-        :href="file.preview_url"
-        target="_blank"
-        rel="noopener noreferrer"
-        >{{ file.filename }}</a
+        type="link"
+        @click="attachment = { url: file.preview_url, name: file.filename }"
+        >{{ file.filename }}</Button
       >
       <span v-else>{{ file.filename }}</span> · {{ file.mime_type }} ·
-      {{ format.number(file.size_bytes) }} B
+      {{ format.bytes(file.size_bytes) }}
     </div>
+    <AttachmentPreviewModal v-if="attachment" v-bind="attachment" @close="attachment = undefined" />
   </template>
   <section v-if="proposed !== undefined" class="rounded border border-border p-4">
     <div class="mb-2 flex flex-wrap items-center justify-between gap-2">

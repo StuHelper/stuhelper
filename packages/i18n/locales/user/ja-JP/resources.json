@@ -19,7 +19,6 @@
   "resources.duplicate": "同じファイルを見る",
   "resources.edit": "資料を編集",
   "resources.files": "添付ファイル",
-  "resources.flagged": "要確認",
   "resources.hidden": "非表示",
   "resources.known": "出典あり",
   "resources.license": "ライセンス",
@@ -37,11 +36,13 @@
   "resources.report": "報告",
   "resources.sent": "審査に提出しました",
   "resources.source": "出典",
-  "resources.tags": "タグ（コンマ区切り）",
+  "resources.tags": "タグ",
   "resources.title": "授業資料",
   "resources.unknown": "出典不明",
   "resources.withdraw": "取り下げる",
   "resources.withdrawn": "取り下げ済み",
   "resources.zip": "ZIP でダウンロード",
-  "search.kinds.resource": "授業資料"
+  "search.kinds.resource": "授業資料",
+  "resources.confirmDelete": "この下書きを削除しますか？",
+  "resources.confirmWithdraw": "この資料を取り下げますか？"
 }

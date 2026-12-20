@@ -12,8 +12,8 @@ import { useI18n } from 'vue-i18n'
 defineOptions({ inheritAttrs: false })
 // Pages with a reserved scrollbar gutter and sticky navigation can keep scrolling
 // while the list is open; the default remains unchanged for other consumers.
-const props = withDefaults(defineProps<{ modelValue?: string | number | null; disabled?: boolean; required?: boolean; bodyLock?: boolean }>(), { modelValue: undefined, bodyLock: true })
-const emit = defineEmits<{ 'update:modelValue': [value: string]; change: [event: Event] }>()
+const props = withDefaults(defineProps<{ modelValue?: string | number | null; disabled?: boolean; required?: boolean; bodyLock?: boolean; remote?: boolean; selectedLabel?: string }>(), { modelValue: undefined, bodyLock: true })
+const emit = defineEmits<{ 'update:modelValue': [value: string]; change: [event: Event]; search: [query?: string] }>()
 const slots = defineSlots<{ default?: () => VNode[] }>()
 const attrs = useAttrs()
 const proxy = ref<HTMLInputElement>()
@@ -34,7 +34,7 @@ function collect(nodes: VNode[] = []): Option[] {
   })
 }
 const options = () => collect(slots.default?.())
-const shown = () => options().find((item) => item.value === text.value)?.label ?? ''
+const shown = () => options().find((item) => item.value === text.value)?.label ?? props.selectedLabel ?? ''
 
 // Long lists (more than ten choices) open with a search field so a choice can be typed
 // instead of scrolled to. Matching ignores case and spaces inside the label.
@@ -44,9 +44,17 @@ const listId = useId()
 const open = ref(false)
 const query = ref('')
 watch(open, (value) => { if (!value) query.value = '' })
+watch([open, query], ([visible, value], _, cleanup) => {
+  if (!props.remote) return
+  if (!visible) return emit('search', undefined)
+  if (!value) return emit('search', '')
+  const timer = setTimeout(() => emit('search', value.trim()), 250)
+  cleanup(() => clearTimeout(timer))
+})
 const normal = (value: string) => value.toLocaleLowerCase().replace(/\s+/gu, '')
 const matching = () => {
   const needle = normal(query.value)
+  if (props.remote && needle) return options().filter(item => item.value !== '')
   return needle ? options().filter((item) => normal(item.label).includes(needle)) : options()
 }
 function pick(value: unknown) {
@@ -72,7 +80,7 @@ function choose(value: unknown) {
     :data-disabled="disabled ? '' : undefined"
   >
     <PopoverRoot
-      v-if="options().length > searchLimit + 1"
+      v-if="remote || options().length > searchLimit + 1"
       v-model:open="open"
     >
       <PopoverTrigger

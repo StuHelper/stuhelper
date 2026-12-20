@@ -19,7 +19,6 @@
   "resources.duplicate": "Посмотреть совпадение",
   "resources.edit": "Изменить материал",
   "resources.files": "Вложения",
-  "resources.flagged": "Помечено",
   "resources.hidden": "Скрыто",
   "resources.known": "Известный источник",
   "resources.license": "Лицензия",
@@ -37,11 +36,13 @@
   "resources.report": "Пожаловаться",
   "resources.sent": "Отправлено на проверку",
   "resources.source": "Источник",
-  "resources.tags": "Метки через запятую",
+  "resources.tags": "Теги",
   "resources.title": "Материалы курса",
   "resources.unknown": "Неизвестный источник",
   "resources.withdraw": "Отозвать",
   "resources.withdrawn": "Отозвано",
   "resources.zip": "Скачать ZIP",
-  "search.kinds.resource": "Материалы курса"
+  "search.kinds.resource": "Материалы курса",
+  "resources.confirmDelete": "Удалить этот черновик?",
+  "resources.confirmWithdraw": "Отозвать этот материал?"
 }

@@ -1,3 +1,4 @@
+import { reviewPermissions } from '../academic/reviewPermissions'
 import type { HttpClient, components } from '@stuhelper/client-core'
 import { useRuntime, useScopedPages, useScopedQuery } from '@stuhelper/vue-core'
 import { covers } from '../../shared/scope'
@@ -98,7 +99,7 @@ export function useDecisionDetail(id: string, queue: boolean) {
         const canReadReview =
           principal.value?.is_super_admin ||
           principal.value?.grants.some(
-            (g) => g.permission === 'reviews.moderate' && covers(g, scope),
+            (g) => g.permission === reviewPermissions.moderate && covers(g, scope),
           )
         if (canReadReview) {
           entry = (

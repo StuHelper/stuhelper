@@ -338,3 +338,16 @@ it('cancels an unsupported preview stream without consuming it', async () => {
   ).rejects.toMatchObject({ status: 415 })
   expect(cancel).toHaveBeenCalledOnce()
 })
+
+it('allows queue and managed previews only on their scoped same-origin routes', async () => {
+  const { http } = setup(
+    async () => new Response('preview', { headers: { 'Content-Type': 'text/plain' } }),
+  )
+  const preview = (scope: string) =>
+    http.preview('/api/v1/' + scope + '/files/abc/preview', new AbortController().signal)
+  await expect(preview('admin/resources/versions/def')).resolves.toBeInstanceOf(Blob)
+  await expect(preview('admin/resources/123/versions/def')).resolves.toBeInstanceOf(Blob)
+  await expect(preview('resources/123/versions/def')).rejects.toMatchObject({ status: 400 })
+  await expect(preview('admin/resources/123')).rejects.toMatchObject({ status: 400 })
+  expect(http.cache.size).toBe(0)
+})

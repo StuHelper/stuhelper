@@ -1,10 +1,10 @@
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useScopedQuery } from '@stuhelper/vue-core'
 import { useActiveSchool, type Schema } from '../academic/api'
 import './resources.css'
-export function useResourceOptions() {
+export function useResourceOptions(course: () => string) {
   const route = useRoute()
   const active = useActiveSchool()
   const school = computed(() => String(route.query.school || active.school.value?.slug || ''))
@@ -23,54 +23,73 @@ export function useResourceOptions() {
         : null,
     () => school.value,
   )
+  const search = ref<string>()
+  const selected = useScopedQuery(
+    'resource-course',
+    async (api) => {
+      if (!school.value || !course()) return null
+      const { data } = await api().GET('/api/v1/schools/{school}/courses', {
+        params: { path: { school: school.value }, query: { id: course() } },
+      })
+      return data!.items[0] ?? null
+    },
+    () => [school.value, course()],
+  )
   const courses = useScopedQuery(
     'resource-courses',
     async (api) => {
-      if (!school.value) return []
-      const items: Schema['CoursesPage']['items'] = []
-      let cursor: string | undefined
-      do {
-        const { data } = await api().GET('/api/v1/schools/{school}/courses', {
-          params: { path: { school: school.value }, query: { cursor, limit: 50 } },
-        })
-        items.push(...data!.items)
-        cursor = data!.next_cursor
-      } while (cursor)
-      return items
+      if (!school.value || search.value === undefined) return []
+      const { data } = await api().GET('/api/v1/schools/{school}/courses', {
+        params: { path: { school: school.value }, query: { q: search.value, limit: 20 } },
+      })
+      return data!.items
     },
-    () => school.value,
+    () => [school.value, search.value],
   )
-  function directories(course: string) {
-    const rows = meta.data.value?.directories.filter((d) => d.course_id === course) ?? []
-    const visit = (id: string | undefined, depth: number): { id: string; label: string }[] =>
-      rows
-        .filter((d) => d.parent_id === id)
-        .flatMap((d) => [
-          { id: d.id!, label: '　'.repeat(depth) + label(d.names) },
-          ...visit(d.id, depth + 1),
-        ])
-    return visit(undefined, 0)
-  }
+  const folders = useScopedQuery(
+    'resource-directories',
+    async (api) => {
+      if (!school.value || !course()) return []
+      const { data } = await api().GET('/api/v1/schools/{school}/resources/directories', {
+        params: { path: { school: school.value }, query: { course_id: course() } },
+      })
+      return data ?? []
+    },
+    () => [school.value, course()],
+  )
+  const directories = computed(() => {
+    const children = new Map<string, Schema['TaxonomyItem'][]>()
+    for (const row of folders.data.value ?? []) {
+      const parent = row.parent_id ?? ''
+      if (!children.has(parent)) children.set(parent, [])
+      children.get(parent)!.push(row)
+    }
+    const result: { id: string; label: string }[] = []
+    function visit(id: string, depth: number) {
+      for (const row of children.get(id) ?? []) {
+        result.push({ id: row.id!, label: '　'.repeat(depth) + label(row.names) })
+        visit(row.id!, depth + 1)
+      }
+    }
+    visit('', 0)
+    return result
+  })
   return {
     school,
     meta: meta.data,
+    search,
     courses: courses.data,
+    selected: selected.data,
     label,
     directories,
-    error: computed(() => meta.error.value || courses.error.value),
+    error: computed(
+      () => meta.error.value || selected.error.value || courses.error.value || folders.error.value,
+    ),
+    retry: () => {
+      for (const query of [meta, selected, courses, folders])
+        if (query.error.value) void query.refetch()
+    },
   }
-}
-export function mine(code: () => string | undefined, offset: () => number = () => 0) {
-  return useScopedQuery(
-    'my-resources',
-    async (api) =>
-      (
-        await api().GET('/api/v1/me/resources', {
-          params: { query: { short_code: code(), offset: offset() } },
-        })
-      ).data ?? [],
-    () => [code(), offset()],
-  )
 }
 export function download(path: string) {
   const link = document.createElement('a')

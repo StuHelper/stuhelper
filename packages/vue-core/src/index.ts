@@ -402,7 +402,7 @@ export function useScopedQuery<T>(
   return { ...query, error: computed(() => query.error.value ?? authError.value) }
 }
 
-export function useScopedPages<T extends { next_cursor: string }>(options: {
+export function useScopedPages<T extends { next_cursor?: string }>(options: {
   name: string
   args: () => unknown
   enabled?: () => boolean

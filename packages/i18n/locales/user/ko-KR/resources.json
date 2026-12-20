@@ -19,7 +19,6 @@
   "resources.duplicate": "동일한 파일 보기",
   "resources.edit": "자료 수정",
   "resources.files": "첨부 파일",
-  "resources.flagged": "표시됨",
   "resources.hidden": "숨김",
   "resources.known": "출처 있음",
   "resources.license": "라이선스",
@@ -37,11 +36,13 @@
   "resources.report": "신고",
   "resources.sent": "검토를 요청했습니다",
   "resources.source": "출처",
-  "resources.tags": "태그(쉼표로 구분)",
+  "resources.tags": "태그",
   "resources.title": "강의 자료",
   "resources.unknown": "출처 불명",
   "resources.withdraw": "철회",
   "resources.withdrawn": "철회됨",
   "resources.zip": "ZIP 다운로드",
-  "search.kinds.resource": "강의 자료"
+  "search.kinds.resource": "강의 자료",
+  "resources.confirmDelete": "이 초안을 삭제할까요?",
+  "resources.confirmWithdraw": "이 자료를 철회할까요?"
 }

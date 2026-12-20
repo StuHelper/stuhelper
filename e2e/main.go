@@ -70,6 +70,17 @@ func run() error {
 	if err = p.QueryRow(ctx, "SELECT id::text FROM identity.users WHERE username='member'").Scan(&memberID); err != nil {
 		return err
 	}
+	// One full cursor page plus a trailing row for public, owner and admin views.
+	if _, err = p.Exec(ctx, `
+ INSERT INTO core.resources(short_code,school_id,campus_id,course_id,uploader_id,category_id,title,origin_kind,state,published_at)
+ SELECT (8100000000+i)::text,c.school_id,c.campus_id,c.id,u.id,k.id,'Pagination fixture '||i,'original','published',now()
+ FROM generate_series(1,31) i,core.courses c,identity.users u,core.resource_categories k
+ WHERE c.course_code='MATH101' AND u.username='member' AND k.school_id=c.school_id AND k.slug='slides';
+ WITH v AS (INSERT INTO core.resource_versions(resource_id,version_no,state,category_id,title,origin_kind)
+ SELECT id,1,state,category_id,title,origin_kind FROM core.resources WHERE title LIKE 'Pagination fixture %' RETURNING id,resource_id)
+ UPDATE core.resources r SET active_version_id=v.id FROM v WHERE r.id=v.resource_id`); err != nil {
+		return err
+	}
 	secret := rand.Text()
 	provider, err := startProvider(secret)
 	if err != nil {

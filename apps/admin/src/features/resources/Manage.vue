@@ -1,32 +1,63 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { useScopedQuery, useScopedMutation, errorKey } from '@stuhelper/vue-core'
+import { computed, ref, watch } from 'vue'
+import {
+  useScopedPages,
+  useScopedMutation,
+  useRuntime,
+  useFormat,
+  errorKey,
+  errorCode,
+} from '@stuhelper/vue-core'
 import { useI18n } from 'vue-i18n'
-import { Card, Button, Tag, Alert, Select, Input, Space, Drawer } from 'ant-design-vue'
+import { Card, Button, Tag, Alert, Select, Input, Space, Drawer, Table } from 'ant-design-vue'
 import AdminPage from '../../shared/ui/AdminPage.vue'
+import AttachmentPreviewModal from '../../shared/ui/AttachmentPreviewModal.vue'
+import LoadState from '../../shared/ui/LoadState.vue'
+import ReasonInput from '../../shared/ui/ReasonInput.vue'
+import { stateColor } from '../../shared/ui/state-color'
 import { useFilter } from '../../shared/scope'
 import type { Schema } from '../moderation/api'
+
 const { t } = useI18n()
+const { principal } = useRuntime()
+const format = useFormat()
 const selection = useFilter('resources')
 const state = ref(''),
   q = ref(''),
-  reason = ref(''),
-  offset = ref(0)
+  reason = ref('')
 const item = ref<Schema['Resource']>()
+const attachment = ref<{ url: string; name: string }>()
 const query = computed(() => ({
   school: selection.value.school === '*' ? undefined : selection.value.school,
   campus: selection.value.campus === '*' ? undefined : selection.value.campus,
-  state: state.value,
-  q: q.value,
-  offset: offset.value,
+  state: state.value || undefined,
+  q: q.value || undefined,
 }))
-const options = ['', 'published', 'pending', 'flagged', 'hidden', 'removed', 'withdrawn']
-const { data, error, refetch } = useScopedQuery(
-  'admin-resources',
-  async (api) =>
-    (await api().GET('/api/v1/admin/resources', { params: { query: query.value } })).data ?? [],
-  () => query.value,
-)
+const options = ['', 'published', 'pending', 'hidden', 'removed', 'withdrawn']
+const columns = computed(() => [
+  { key: 'title', title: t('resources.name') },
+  { dataIndex: 'course_name', title: t('resources.course') },
+  { key: 'state', title: t('page.common.status') },
+  { key: 'actions', title: t('page.common.operation') },
+])
+const { data, error, refetch, fetchNextPage, isFetchingNextPage, hasNextPage } = useScopedPages<
+  Schema['ResourcesPage']
+>({
+  name: 'admin-resources',
+  args: () => query.value,
+  load: async (api, cursor) =>
+    (await api().GET('/api/v1/admin/resources', { params: { query: { ...query.value, cursor } } }))
+      .data!,
+})
+const rows = computed(() => data.value?.pages.flatMap((p) => p.items) ?? [])
+watch(query, () => {
+  item.value = undefined
+})
+watch(item, () => {
+  attachment.value = undefined
+  reason.value = ''
+  moderate.reset()
+})
 const moderate = useScopedMutation<{ id: string; body: Schema['DecideInputBody'] }>(
   async (http, { id, body }, key) => {
     await http.api().POST('/api/v1/admin/resources/{id}/moderate', {
@@ -37,15 +68,19 @@ const moderate = useScopedMutation<{ id: string; body: Schema['DecideInputBody']
     await refetch()
   },
 )
+const actions = computed(() =>
+  item.value?.state === 'published'
+    ? (['hide', 'remove'] as const)
+    : ['hidden', 'removed'].includes(item.value?.state ?? '')
+      ? (['restore'] as const)
+      : [],
+)
 </script>
 <template>
   <AdminPage :title="t('resources.title')">
-    <Space class="mb-3"
-      ><Input
-        v-model:value="q"
-        allow-clear
-        :placeholder="t('resources.search')"
-        @change="offset = 0" /><Select
+    <Space class="mb-3">
+      <Input v-model:value="q" allow-clear :placeholder="t('resources.search')" />
+      <Select
         v-model:value="state"
         class="min-w-36"
         :options="
@@ -54,56 +89,78 @@ const moderate = useScopedMutation<{ id: string; body: Schema['DecideInputBody']
             label: value ? t('resources.' + value) : t('page.common.all'),
           }))
         "
-        @change="offset = 0"
-    /></Space>
-    <Alert v-if="error" type="error" :message="t(errorKey(error))" />
-    <div class="grid gap-3">
-      <Card v-for="r in data" :key="r.id" size="small">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <span
-            ><Tag>{{ t('resources.' + r.state) }}</Tag
-            >{{ r.version.title }} · {{ r.course_name }} · {{ r.short_code }}</span
+      />
+    </Space>
+    <LoadState
+      :status="error ? 'error' : data ? 'ready' : 'loading'"
+      :error="errorCode(error)"
+      :empty="!rows.length"
+      retain-rows
+      @retry="refetch()"
+    >
+      <Table
+        :columns="columns"
+        :data-source="rows"
+        :pagination="false"
+        row-key="id"
+        size="middle"
+        :scroll="{ x: 680 }"
+      >
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'title'"
+            >{{ record.version.title }} · <code>{{ record.short_code }}</code></template
           >
+          <Tag v-else-if="column.key === 'state'" :color="stateColor(record.state)">{{
+            t('resources.' + record.state)
+          }}</Tag>
           <Button
-            @click="
-              () => {
-                item = r
-                reason = ''
-              }
-            "
+            v-else-if="column.key === 'actions'"
+            type="link"
+            @click="item = record as Schema['Resource']"
             >{{ t('resources.history') }}</Button
           >
-        </div></Card
+        </template>
+      </Table>
+      <Button
+        v-if="hasNextPage"
+        class="mt-3"
+        :loading="isFetchingNextPage"
+        @click="fetchNextPage()"
+        >{{ t('page.common.loadMore') }}</Button
       >
-      <Space
-        ><Button v-if="offset" @click="offset -= 50">←</Button
-        ><Button v-if="data?.length === 50" @click="offset += 50">→</Button></Space
-      >
-    </div>
+    </LoadState>
     <Drawer :open="!!item" :title="item?.version.title" @close="item = undefined">
       <template v-if="item">
         <Card v-for="v in item.history" :key="v.id" class="mb-3" size="small">
           <strong>#{{ v.version_no }} · {{ t('resources.' + v.state) }} · {{ v.title }}</strong>
           <p>{{ v.description }}</p>
-          <p v-for="file in v.files" :key="file.id">
-            {{ file.display_name }} · {{ file.size_bytes }} B
+          <p v-for="file in v.files" :key="file.id" class="break-words">
+            {{ file.display_name }} · {{ format.bytes(file.size_bytes) }}
+            <Button
+              type="link"
+              size="small"
+              @click="
+                attachment = {
+                  name: file.display_name,
+                  url: `/api/v1/admin/resources/${item.id}/versions/${v.id}/files/${file.id}/preview`,
+                }
+              "
+              >{{ t('resources.preview') }}</Button
+            >
           </p>
           <p>{{ v.decision_reason }}</p>
         </Card>
-        <Input v-model:value="reason" :placeholder="t('resources.reason')" />
+        <ReasonInput v-if="actions.length" v-model="reason" />
         <Space class="mt-3">
           <Button
-            v-for="action in item.state === 'published'
-              ? (['hide', 'remove'] as const)
-              : ['hidden', 'removed'].includes(item.state)
-                ? (['restore'] as const)
-                : []"
+            v-for="action in actions"
             :key="action"
+            :disabled="!principal?.is_super_admin && !reason.trim()"
             :loading="moderate.isPending.value"
             @click="
               moderate.mutate({
                 id: item.id,
-                body: { action, expected_revision: item.revision, reason },
+                body: { action, expected_revision: item.revision, reason: reason.trim() },
               })
             "
             >{{ t('page.moderation.actions.' + action) }}</Button
@@ -113,7 +170,9 @@ const moderate = useScopedMutation<{ id: string; body: Schema['DecideInputBody']
           v-if="moderate.error.value"
           type="error"
           :message="t(errorKey(moderate.error.value))"
-        /> </template
-    ></Drawer>
+        />
+      </template>
+    </Drawer>
+    <AttachmentPreviewModal v-if="attachment" v-bind="attachment" @close="attachment = undefined" />
   </AdminPage>
 </template>

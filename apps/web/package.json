@@ -13,7 +13,6 @@
     "@stuhelper/i18n": "workspace:*",
     "@stuhelper/vue-core": "workspace:*",
     "lucide-vue-next": "^1.0.0",
-    "pdfjs-dist": "^6.5.438",
     "reka-ui": "2.12.0",
     "vue": "^3.5.0",
     "vue-i18n": "^11.0.0",

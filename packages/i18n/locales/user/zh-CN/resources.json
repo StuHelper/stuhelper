@@ -19,7 +19,6 @@
   "resources.duplicate": "查看相同文件",
   "resources.edit": "编辑资料",
   "resources.files": "附件",
-  "resources.flagged": "已标记",
   "resources.hidden": "已隐藏",
   "resources.known": "已知来源",
   "resources.license": "许可协议",
@@ -37,11 +36,13 @@
   "resources.report": "举报",
   "resources.sent": "已送交审核",
   "resources.source": "出处",
-  "resources.tags": "标签（用逗号分隔）",
+  "resources.tags": "标签",
   "resources.title": "课程资料",
   "resources.unknown": "来源不明",
   "resources.withdraw": "撤回",
   "resources.withdrawn": "已撤回",
   "resources.zip": "打包下载",
-  "search.kinds.resource": "课程资料"
+  "search.kinds.resource": "课程资料",
+  "resources.confirmDelete": "确定删除这份草稿吗？",
+  "resources.confirmWithdraw": "确定撤回这份资料吗？"
 }

@@ -56,7 +56,6 @@
   "resources.field": "Add field",
   "resources.files": "Attachments",
   "resources.filter": "Filterable",
-  "resources.flagged": "Flagged",
   "resources.group": "Group by",
   "resources.healthy": "Healthy",
   "resources.hidden": "Hidden",
@@ -85,11 +84,14 @@
   "resources.source": "Source",
   "resources.storage": "Storage status",
   "resources.superseded": "Superseded",
-  "resources.tags": "Tags (comma-separated)",
+  "resources.tags": "Tags",
   "resources.text": "Text",
   "resources.title": "Course resources",
   "resources.unknown": "Unknown source",
   "resources.withdraw": "Withdraw",
   "resources.withdrawn": "Withdrawn",
-  "resources.zip": "Download ZIP"
+  "resources.zip": "Download ZIP",
+  "resources.addLanguage": "+ Add language",
+  "resources.preview": "Preview",
+  "resources.confirmDelete": "Delete this directory?"
 }

@@ -151,5 +151,11 @@
   "page.common.status": "Status",
   "page.common.leaveUnsaved": "You have unsaved changes. Leave anyway?",
   "page.common.loadMore": "Load more",
-  "page.common.reloadCompare": "Load latest version to compare"
+  "page.common.reloadCompare": "Load latest version to compare",
+  "page.moderation.fields.resources.course": "Course",
+  "page.moderation.fields.resources.origin": "Origin",
+  "page.moderation.fields.resources.source": "Source",
+  "page.moderation.fields.resources.author": "Original author",
+  "page.moderation.fields.resources.license": "License",
+  "page.moderation.fields.resources.tags": "Tags"
 }

@@ -1,10 +1,18 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { useScopedQuery, useScopedMutation, useSchoolScope, errorKey } from '@stuhelper/vue-core'
+import {
+  useScopedQuery,
+  useScopedMutation,
+  useSchoolScope,
+  useRuntime,
+  errorCode,
+  errorKey,
+} from '@stuhelper/vue-core'
 import { useI18n } from 'vue-i18n'
 import {
   Card,
+  Popconfirm,
   Button,
   Tag,
   Alert,
@@ -15,6 +23,9 @@ import {
   InputNumber,
   Switch,
 } from 'ant-design-vue'
+import LoadState from '../../shared/ui/LoadState.vue'
+import ReasonInput from '../../shared/ui/ReasonInput.vue'
+import LocalizedNames from './LocalizedNames.vue'
 import AdminPage from '../../shared/ui/AdminPage.vue'
 import type { Schema } from '../moderation/api'
 type Item = Schema['TaxWriteBody']
@@ -24,43 +35,104 @@ const { t, locale } = useI18n(),
 const directory = computed(() => route.path.endsWith('directories'))
 const categories = '/api/v1/admin/schools/{school}/resource-categories'
 const directories = '/api/v1/admin/schools/{school}/resource-directories'
+const { principal } = useRuntime()
+const course = ref(String(route.query.course_id ?? ''))
+const keyword = ref(''),
+  search = ref('')
+watch(keyword, (value, _, cleanup) => {
+  const timer = setTimeout(() => {
+    search.value = value.trim()
+  }, 250)
+  cleanup(() => clearTimeout(timer))
+})
 const { data, error, refetch } = useScopedQuery(
   'resource-taxonomy',
   async (api) => {
-    if (!school.value) return []
-    const params = { path: { school: school.value } }
-    return (await api().GET(directory.value ? directories : categories, { params })).data ?? []
+    if (!school.value || (directory.value && !course.value)) return []
+    const path = { school: school.value }
+    return (
+      (directory.value
+        ? (await api().GET(directories, { params: { path, query: { course_id: course.value } } }))
+            .data
+        : (await api().GET(categories, { params: { path } })).data) ?? []
+    )
   },
-  () => [school.value, directory.value],
+  () => [school.value, directory.value, course.value],
 )
-const courses = useScopedQuery(
-  'resource-admin-courses',
-  async (api) => {
-    if (!directory.value || !school.value) return []
-    const { data } = await api().GET('/api/v1/admin/schools/{school}/resource-courses', {
-      params: { path: { school: school.value } },
-    })
-    return data ?? []
-  },
-  () => [school.value, directory.value],
-)
-const blank = (): Item => ({ names: {}, status: 'active', fields_schema: [] })
+function courseOptions(id: boolean) {
+  return useScopedQuery(
+    'resource-admin-courses',
+    async (api) => {
+      if (!directory.value || !school.value || (id && !course.value)) return []
+      const query = id ? { id: course.value } : { q: search.value, limit: 30 }
+      const { data } = await api().GET('/api/v1/admin/schools/{school}/resource-courses', {
+        params: { path: { school: school.value }, query },
+      })
+      return data ?? []
+    },
+    () => [school.value, directory.value, id, id ? course.value : search.value],
+  )
+}
+const courses = courseOptions(false)
+const selected = courseOptions(true)
+function retryCourses() {
+  if (courses.error.value) void courses.refetch()
+  if (selected.error.value) void selected.refetch()
+}
+const choices = computed(() => {
+  const rows = new Map(
+    [...(selected.data.value ?? []), ...(courses.data.value ?? [])].map((c) => [c.id, c]),
+  )
+  return Array.from(rows.values(), (c) => ({ value: c.id, label: c.name }))
+})
+const blank = (): Item => ({
+  names: {},
+  status: 'active',
+  fields_schema: [],
+  course_id: directory.value ? course.value : undefined,
+})
 const form = ref<Item>(blank())
+const disabled = computed(
+  () =>
+    mutation.isPending.value || (!principal.value?.is_super_admin && !form.value.reason?.trim()),
+)
 const label = (v: Item) => v.names[locale.value] || v.names['zh-CN']
 const tree = computed(() => {
-  const rows = data.value ?? []
-  function visit(parent: string | undefined, depth: number): { row: Item; depth: number }[] {
-    return rows
-      .filter((r) => r.parent_id === parent)
-      .flatMap((row) => [{ row, depth }, ...visit(row.id, depth + 1)])
+  const children = new Map<string, Item[]>()
+  for (const row of data.value ?? []) {
+    const parent = row.parent_id ?? ''
+    if (!children.has(parent)) children.set(parent, [])
+    children.get(parent)!.push(row)
   }
-  return visit(undefined, 0)
+  const result: { row: Item; depth: number }[] = []
+  function visit(parent: string, depth: number) {
+    for (const row of children.get(parent) ?? []) {
+      result.push({ row, depth })
+      visit(row.id!, depth + 1)
+    }
+  }
+  visit('', 0)
+  return result
 })
 function select(item: Item) {
   form.value = JSON.parse(JSON.stringify(item))
   form.value.fields_schema ??= []
 }
-watch([school, directory], () => select(blank()))
+watch([school, directory], () => {
+  course.value = ''
+  keyword.value = ''
+  select(blank())
+})
+watch(course, () => {
+  keyword.value = ''
+  select(blank())
+})
+watch(
+  () => route.query.course_id,
+  (id) => {
+    course.value = String(id ?? '')
+  },
+)
 const mutation = useScopedMutation<{ item: Item; remove: boolean }>(
   async (http, { item, remove }, key) => {
     const api = http.api(),
@@ -89,6 +161,7 @@ const mutation = useScopedMutation<{ item: Item; remove: boolean }>(
   },
 )
 function save(remove = false) {
+  if (disabled.value) return
   const item = JSON.parse(JSON.stringify(form.value)) as Item
   if (!item.parent_id) delete item.parent_id
   mutation.mutate({ item, remove })
@@ -99,56 +172,65 @@ function save(remove = false) {
     <Alert v-if="!school" type="info" :message="t('catalog.chooseSchool')" />
     <div v-else class="grid gap-4 lg:grid-cols-2">
       <Card>
-        <Alert
-          v-if="error || courses.error.value"
-          type="error"
-          :message="t(errorKey(error || courses.error.value))"
-        />
-        <Button class="mb-3" @click="select(blank())">{{ t('resources.new') }}</Button>
-        <div
-          v-for="{ row, depth } in tree"
-          :key="row.id"
-          :style="{ paddingInlineStart: depth + 'rem' }"
-          class="flex items-center gap-2"
-        >
-          <Button type="link" @click="select(row)">{{ label(row) }}</Button>
-          <Tag>{{ row.slug || courses.data.value?.find((c) => c.id === row.course_id)?.name }}</Tag>
-        </div>
+        <template v-if="directory">
+          <label
+            >{{ t('resources.course') }}
+            <Select
+              v-model:value="course"
+              class="mb-3 w-full"
+              show-search
+              :filter-option="false"
+              :options="choices"
+              :loading="courses.isFetching.value"
+              @search="keyword = $event"
+            />
+          </label>
+          <LoadState
+            v-if="courses.error.value || selected.error.value"
+            status="error"
+            :error="errorCode(courses.error.value || selected.error.value)"
+            @retry="retryCourses"
+          />
+        </template>
+        <template v-if="!directory || course">
+          <Button class="mb-3" @click="select(blank())">{{ t('resources.new') }}</Button>
+          <LoadState
+            :status="error ? 'error' : data ? 'ready' : 'loading'"
+            :empty="!tree.length"
+            :error="errorCode(error)"
+            @retry="refetch()"
+          >
+            <div
+              v-for="{ row, depth } in tree"
+              :key="row.id"
+              :style="{ paddingInlineStart: depth + 'rem' }"
+              class="flex items-center gap-2"
+            >
+              <Button type="link" @click="select(row)">{{ label(row) }}</Button>
+              <Tag v-if="row.slug">{{ row.slug }}</Tag>
+            </div>
+          </LoadState>
+        </template>
       </Card>
-      <Card :title="form.id ? t('resources.edit') : t('resources.new')">
+      <Card v-if="!directory || course" :title="form.id ? t('resources.edit') : t('resources.new')">
         <form class="grid gap-3" @submit.prevent="save()">
           <label v-if="!directory"
             >{{ t('resources.slug') }}<Input v-model:value="form.slug" name="slug" required
           /></label>
-          <template v-else>
-            <label
-              >{{ t('resources.course')
-              }}<Select
-                v-model:value="form.course_id"
-                class="w-full"
-                :disabled="!!form.id"
-                show-search
-                option-filter-prop="label"
-                :options="courses.data.value?.map((c) => ({ value: c.id, label: c.name }))"
-                @change="form.parent_id = undefined"
-            /></label>
-            <label
-              >{{ t('resources.parent')
-              }}<Select
-                v-model:value="form.parent_id"
-                allow-clear
-                class="w-full"
-                :options="
-                  tree
-                    .filter((x) => x.row.course_id === form.course_id && x.row.id !== form.id)
-                    .map((x) => ({ value: x.row.id, label: label(x.row) }))
-                "
-            /></label>
-          </template>
-          <label v-for="lang in ['zh-CN', 'en-US']" :key="lang"
-            >{{ lang
-            }}<Input v-model:value="form.names[lang]" :name="lang" :required="lang === 'zh-CN'"
-          /></label>
+          <label v-else
+            >{{ t('resources.parent') }}
+            <Select
+              v-model:value="form.parent_id"
+              allow-clear
+              class="w-full"
+              :options="
+                tree
+                  .filter((x) => x.row.id !== form.id)
+                  .map((x) => ({ value: x.row.id, label: label(x.row) }))
+              "
+            />
+          </label>
+          <LocalizedNames v-model="form.names" />
           <Space
             ><InputNumber
               v-model:value="form.sort_order"
@@ -163,13 +245,7 @@ function save(remove = false) {
             <Card v-for="(f, i) in form.fields_schema" :key="i" size="small">
               <div class="grid gap-2">
                 <Input v-model:value="f.key" required :placeholder="t('resources.slug')" />
-                <Input
-                  v-for="lang in ['zh-CN', 'en-US']"
-                  :key="lang"
-                  v-model:value="f.names[lang]"
-                  :placeholder="lang"
-                  :required="lang === 'zh-CN'"
-                />
+                <LocalizedNames v-model="f.names" />
                 <Select
                   v-model:value="f.type"
                   :options="
@@ -209,18 +285,27 @@ function save(remove = false) {
               "
             />
           </template>
-          <Input v-model:value="form.reason" :placeholder="t('resources.reason')" />
+          <ReasonInput v-model="form.reason" />
           <Alert
             v-if="mutation.error.value"
             type="error"
             :message="t(errorKey(mutation.error.value))"
           />
-          <Button type="primary" html-type="submit" :loading="mutation.isPending.value">{{
-            t('policies.save')
-          }}</Button>
-          <Button v-if="directory && form.id" danger @click="save(true)">{{
-            t('resources.delete')
-          }}</Button>
+          <Button
+            type="primary"
+            html-type="submit"
+            :disabled="disabled"
+            :loading="mutation.isPending.value"
+            >{{ t('policies.save') }}</Button
+          >
+          <Popconfirm
+            v-if="directory && form.id"
+            :disabled="disabled"
+            :title="t('resources.confirmDelete')"
+            @confirm="save(true)"
+          >
+            <Button danger :disabled="disabled">{{ t('resources.delete') }}</Button>
+          </Popconfirm>
         </form>
       </Card>
     </div>

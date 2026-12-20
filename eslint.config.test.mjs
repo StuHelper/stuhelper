@@ -20,3 +20,32 @@ test('rejects raw fetch, axios, openapi-fetch, and unwrapped vue-query hooks in 
   assert.ok(rules.has('no-restricted-imports'), 'expected no-restricted-imports on axios/useQuery')
   assert.equal(result.messages.filter((m) => m.ruleId === 'no-restricted-imports').length, 3)
 })
+
+test('web features must use shared selection and dialog components', async () => {
+  const [result] = await new ESLint().lintText('<template><dialog><select /></dialog></template>', {
+    filePath: 'apps/web/src/features/fixture/Bad.vue',
+  })
+  assert.equal(
+    result.messages.filter((m) => m.ruleId === 'vue/no-restricted-html-elements').length,
+    2,
+  )
+})
+
+test('moderation cannot hardcode domain prefixes or navigate to attachment tabs', async () => {
+  const eslint = new ESLint()
+  const code =
+    "const keys = ['review_new', 'resource_edit', 'reviews.read', 'resources.name', `community.${field}`]"
+  const dir = 'apps/admin/src/features/moderation/'
+  for (const ext of ['ts', 'vue']) {
+    const vue = ext === 'vue'
+    const [result] = await eslint.lintText(
+      vue
+        ? `<script setup lang="ts">${code}</script><template><a target="_blank">{{ 'resources.' + keys[0] }}</a></template>`
+        : code,
+      { filePath: dir + 'Bad.' + ext },
+    )
+    assert.equal(result.messages.filter((m) => m.ruleId === 'no-restricted-syntax').length, 5)
+    if (vue)
+      assert.equal(result.messages.filter((m) => m.ruleId === 'vue/no-restricted-syntax').length, 2)
+  }
+})

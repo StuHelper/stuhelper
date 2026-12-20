@@ -19,7 +19,6 @@
   "resources.duplicate": "Voir le fichier identique",
   "resources.edit": "Modifier la ressource",
   "resources.files": "Pièces jointes",
-  "resources.flagged": "Signalé",
   "resources.hidden": "Masqué",
   "resources.known": "Source connue",
   "resources.license": "Licence",
@@ -37,11 +36,13 @@
   "resources.report": "Signaler",
   "resources.sent": "Envoyé pour examen",
   "resources.source": "Source",
-  "resources.tags": "Étiquettes séparées par des virgules",
+  "resources.tags": "Étiquettes",
   "resources.title": "Ressources de cours",
   "resources.unknown": "Source inconnue",
   "resources.withdraw": "Retirer",
   "resources.withdrawn": "Retiré",
   "resources.zip": "Télécharger le ZIP",
-  "search.kinds.resource": "Ressources de cours"
+  "search.kinds.resource": "Ressources de cours",
+  "resources.confirmDelete": "Supprimer ce brouillon ?",
+  "resources.confirmWithdraw": "Retirer cette ressource ?"
 }

@@ -260,9 +260,6 @@ importers:
       lucide-vue-next:
         specifier: ^1.0.0
         version: 1.0.0(vue@3.5.48(typescript@5.9.3))
-      pdfjs-dist:
-        specifier: ^6.5.438
-        version: 6.5.438
       reka-ui:
         specifier: 2.12.0
         version: 2.12.0(vue@3.5.48(typescript@5.9.3))
@@ -307,6 +304,9 @@ importers:
       '@tanstack/vue-query':
         specifier: ^5.0.0
         version: 5.108.9(vue@3.5.48(typescript@5.9.3))
+      pdfjs-dist:
+        specifier: ^6.5.438
+        version: 6.5.438
       vue:
         specifier: ^3.5.0
         version: 3.5.48(typescript@5.9.3)

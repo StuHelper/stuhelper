@@ -1,150 +1,241 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Files, Download, Plus } from 'lucide-vue-next'
-import { useScopedMutation, useScopedQuery, errorKey } from '@stuhelper/vue-core'
+import { useFormat, useScopedMutation, useScopedPages, errorCode } from '@stuhelper/vue-core'
+import { usePageFilters } from '../../shared/pageFilters'
+import AppSelect from '../../shared/ui/AppSelect.vue'
+import PageHeader from '../../shared/ui/PageHeader.vue'
+import SearchField from '../../shared/ui/SearchField.vue'
+import FilterBar from '../../shared/ui/FilterBar.vue'
+import ChipScroller from '../../shared/ui/ChipScroller.vue'
+import PagedState from '../../shared/ui/PagedState.vue'
+import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
+import type { Schema } from '../academic/api'
 import { useResourceOptions, download } from './api'
+
 const { t } = useI18n()
-const route = useRoute()
-const { school, meta, courses, label, directories, error } = useResourceOptions()
-const course = ref(String(route.query.course_id ?? ''))
-const directory = ref('')
-const category = ref('')
-const field = ref('')
-const value = ref('')
-const sort = ref<'recent' | 'title'>('recent')
-const q = ref('')
-const offset = ref(0)
+const format = useFormat()
+const keys = ['course_id', 'directory_id', 'category_id', 'q', 'field', 'value', 'sort'] as const
+const {
+  values: filters,
+  replace,
+  signature,
+} = usePageFilters(keys, {
+  defaults: { sort: 'recent' },
+  aliases: { course_id: 'course_id' },
+})
+const { school, meta, courses, selected, search, label, directories, error, retry } =
+  useResourceOptions(() => filters.value.course_id)
 const chosen = ref<string[]>([])
-const current = computed(() => meta.value?.categories.find((c) => c.id === category.value))
+const current = computed(() =>
+  meta.value?.categories.find((c) => c.id === filters.value.category_id),
+)
 const fields = computed(() => current.value?.fields_schema?.filter((f) => f.filterable) ?? [])
-const choices = computed(() => fields.value.find((f) => f.key === field.value)?.choices)
-watch(course, () => (directory.value = ''))
-watch(category, () => (field.value = ''))
-watch(field, () => (value.value = ''))
-const filters = computed(() => ({
-  course_id: course.value || undefined,
-  directory_id: directory.value || undefined,
-  category_id: category.value || undefined,
-  q: q.value || undefined,
-  field: value.value ? field.value : undefined,
-  value: value.value || undefined,
-  sort: sort.value,
-}))
-watch([filters, school], () => {
-  offset.value = 0
+const field = computed(() => fields.value.find((f) => f.key === filters.value.field))
+const changeCourse = (course_id: string) => replace({ course_id, directory_id: '' })
+const changeCategory = (category_id: string) => replace({ category_id, field: '', value: '' })
+const active = computed(() => {
+  const { course_id, directory_id, category_id, q, value } = filters.value
+  const items = []
+  if (course_id)
+    items.push({
+      key: 'course',
+      label: selected.value?.name || course_id,
+      clear: () => changeCourse(''),
+    })
+  if (directory_id)
+    items.push({
+      key: 'directory',
+      label: directories.value.find((d) => d.id === directory_id)?.label || directory_id,
+      clear: () => replace({ directory_id: '' }),
+    })
+  if (category_id)
+    items.push({
+      key: 'category',
+      label: current.value ? label(current.value.names) : category_id,
+      clear: () => changeCategory(''),
+    })
+  if (q) items.push({ key: 'q', label: q, clear: () => replace({ q: '' }) })
+  if (field.value)
+    items.push({
+      key: 'field',
+      label: [label(field.value.names), value].filter(Boolean).join(' · '),
+      clear: () => replace({ field: '', value: '' }),
+    })
+  return items
+})
+watch([signature, school], () => {
   chosen.value = []
 })
-const list = useScopedQuery(
-  'resources',
-  async (api) =>
-    school.value
-      ? ((
-          await api().GET('/api/v1/schools/{school}/resources', {
-            params: {
-              path: { school: school.value },
-              query: { ...filters.value, offset: offset.value },
-            },
-          })
-        ).data ?? [])
-      : [],
-  () => [school.value, filters.value, offset.value],
-)
+const list = useScopedPages<Schema['ResourcesPage']>({
+  name: 'resources',
+  enabled: () => !!school.value,
+  args: () => [school.value, filters.value],
+  load: async (api, cursor) => {
+    const { course_id, directory_id, category_id, q, field, value, sort } = filters.value
+    const { data } = await api().GET('/api/v1/schools/{school}/resources', {
+      params: {
+        path: { school: school.value },
+        query: {
+          cursor,
+          course_id: course_id || undefined,
+          directory_id: directory_id || undefined,
+          category_id: category_id || undefined,
+          q: q || undefined,
+          field: value ? field : undefined,
+          value: value || undefined,
+          sort: sort === 'title' ? 'title' : 'recent',
+        },
+      },
+    })
+    return data!
+  },
+})
+const rows = computed(() => list.data.value?.pages.flatMap((p) => p.items) ?? [])
 const grouped = computed(() => {
   const key = current.value?.group_by_field
-  const rows = new Map<string, NonNullable<typeof list.data.value>>()
-  for (const r of list.data.value ?? []) {
+  const groups = new Map<string, Schema['Resource'][]>()
+  for (const r of rows.value) {
     const name = key ? String(r.version.attributes?.[key] ?? t('common.notProvided')) : ''
-    rows.set(name, [...(rows.get(name) ?? []), r])
+    if (!groups.has(name)) groups.set(name, [])
+    groups.get(name)!.push(r)
   }
-  return rows
+  return groups
 })
 const zip = useScopedMutation<string[]>(async (http, file_ids) => {
-  const { data } = await http
-    .api()
-    .POST('/api/v1/schools/{school}/resources/packages', {
-      params: { path: { school: school.value } },
-      body: { file_ids },
-    })
+  const { data } = await http.api().POST('/api/v1/schools/{school}/resources/packages', {
+    params: { path: { school: school.value } },
+    body: { file_ids },
+  })
   download(data!.download_path)
 })
 </script>
 <template>
   <div class="resources appear">
-    <header class="line split">
-      <h1>{{ t('resources.title') }}</h1>
-      <div class="line">
+    <PageHeader :title="t('resources.title')">
+      <template #actions>
         <RouterLink class="btn" to="/me/resources">{{ t('resources.mine') }}</RouterLink>
         <RouterLink
           v-if="meta?.upload_enabled"
           class="btn btn-primary"
           :to="{
             path: '/resources/new',
-            query: { school, course_id: course, directory_id: directory },
+            query: {
+              school,
+              course_id: filters.course_id || undefined,
+              directory_id: filters.directory_id || undefined,
+            },
           }"
           ><Plus />{{ t('resources.new') }}</RouterLink
         >
-      </div>
-    </header>
+      </template>
+    </PageHeader>
+    <ChipScroller :label="t('resources.category')" :active="filters.category_id">
+      <button class="d-chip" :aria-pressed="!filters.category_id" @click="changeCategory('')">
+        {{ t('common.all') }}
+      </button>
+      <button
+        v-for="c in meta?.categories"
+        :key="c.id"
+        class="d-chip"
+        :aria-pressed="c.id === filters.category_id"
+        @click="changeCategory(c.id!)"
+      >
+        {{ label(c.names) }}
+      </button>
+    </ChipScroller>
     <div class="columns">
       <aside class="card stack">
+        <SearchField
+          :model-value="filters.q"
+          :placeholder="t('common.search')"
+          :aria-label="t('common.search')"
+          maxlength="150"
+          @update:model-value="replace({ q: $event })"
+        />
         <label class="field"
-          >{{ t('common.search') }}<input v-model="q" type="search" maxlength="150"
-        /></label>
-        <label class="field"
-          >{{ t('academic.course')
-          }}<select v-model="course">
+          >{{ t('academic.course') }}
+          <AppSelect
+            remote
+            class="select"
+            :model-value="filters.course_id"
+            :selected-label="selected?.name"
+            @search="search = $event"
+            @update:model-value="changeCourse"
+          >
             <option value="">{{ t('common.all') }}</option>
             <option v-for="c in courses" :key="c.id" :value="c.id">{{ c.name }}</option>
-          </select></label
-        >
-        <label v-if="course" class="field"
-          >{{ t('resources.directory')
-          }}<select v-model="directory">
+          </AppSelect>
+        </label>
+        <label v-if="filters.course_id" class="field"
+          >{{ t('resources.directory') }}
+          <AppSelect
+            class="select"
+            :model-value="filters.directory_id"
+            @update:model-value="replace({ directory_id: $event })"
+          >
             <option value="">{{ t('common.all') }}</option>
-            <option v-for="d in directories(course)" :key="d.id" :value="d.id">
-              {{ d.label }}
-            </option>
-          </select></label
-        >
+            <option v-for="d in directories" :key="d.id" :value="d.id">{{ d.label }}</option>
+          </AppSelect>
+        </label>
         <label class="field"
-          >{{ t('browse.sort')
-          }}<select v-model="sort">
+          >{{ t('browse.sort') }}
+          <AppSelect
+            class="select"
+            :model-value="filters.sort"
+            @update:model-value="replace({ sort: $event })"
+          >
             <option value="recent">{{ t('resources.recent') }}</option>
             <option value="title">{{ t('resources.name') }}</option>
-          </select></label
-        >
+          </AppSelect>
+        </label>
         <template v-if="fields.length">
           <label class="field"
-            >{{ t('common.filters')
-            }}<select v-model="field">
+            >{{ t('common.filters') }}
+            <AppSelect
+              class="select"
+              :model-value="filters.field"
+              @update:model-value="replace({ field: $event, value: '' })"
+            >
               <option value="">{{ t('common.all') }}</option>
               <option v-for="f in fields" :key="f.key" :value="f.key">{{ label(f.names) }}</option>
-            </select></label
+            </AppSelect>
+          </label>
+          <AppSelect
+            v-if="field?.choices"
+            class="select"
+            :model-value="filters.value"
+            :aria-label="label(field.names)"
+            @update:model-value="replace({ value: $event })"
           >
-          <select v-if="field && choices" v-model="value" :aria-label="field">
             <option value="">{{ t('common.all') }}</option>
-            <option v-for="v in choices" :key="v">{{ v }}</option>
-          </select>
-          <input v-else-if="field" v-model="value" :aria-label="field" />
+            <option v-for="v in field.choices" :key="v" :value="v">{{ v }}</option>
+          </AppSelect>
+          <input
+            v-else-if="field"
+            class="input"
+            :value="filters.value"
+            :aria-label="label(field.names)"
+            @input="replace({ value: ($event.target as HTMLInputElement).value })"
+          />
         </template>
+        <ErrorNotice v-if="error" :code="errorCode(error)" @retry="retry" />
       </aside>
       <section class="stack">
-        <div class="line">
-          <button class="btn btn-sm" :class="{ chosen: !category }" @click="category = ''">
-            {{ t('common.all') }}
-          </button>
-          <button
-            v-for="c in meta?.categories"
-            :key="c.id"
-            class="btn btn-sm"
-            :class="{ chosen: c.id === category }"
-            @click="category = c.id!"
-          >
-            {{ label(c.names) }}
-          </button>
-        </div>
+        <FilterBar
+          :items="active"
+          @clear-all="
+            replace({
+              course_id: '',
+              directory_id: '',
+              category_id: '',
+              q: '',
+              field: '',
+              value: '',
+            })
+          "
+        />
         <button
           v-if="chosen.length"
           class="btn btn-primary"
@@ -153,36 +244,37 @@ const zip = useScopedMutation<string[]>(async (http, file_ids) => {
         >
           <Download />{{ t('resources.zip') }} ({{ chosen.length }}/50)
         </button>
-        <p v-if="error || list.error.value || zip.error.value" role="alert">
-          {{ t(errorKey(error || list.error.value || zip.error.value)) }}
-        </p>
-        <p v-else-if="list.isPending.value">{{ t('common.loading') }}</p>
-        <p v-else-if="!grouped.size">{{ t('common.empty') }}</p>
-        <template v-for="[group, items] in grouped" :key="group"
-          ><h2 v-if="group">{{ group }}</h2>
-          <article v-for="r in items" :key="r.id" class="card stack">
-            <RouterLink class="card-title line" :to="'/resources/' + r.short_code"
-              ><Files />{{ r.version.title }}</RouterLink
-            >
-            <small class="muted"
-              >{{ r.course_name }} · {{ r.uploader ?? t('common.unknown') }} ·
-              {{ r.version.tags?.join(' · ') }}</small
-            >
-            <p v-if="r.version.description">{{ r.version.description.slice(0, 200) }}</p>
-            <label v-for="f in r.version.files" :key="f.id" class="line file"
-              ><input v-model="chosen" type="checkbox" :value="f.id" /><bdi>{{
-                f.display_name
-              }}</bdi>
-              · {{ f.size_bytes }} B</label
-            >
-          </article></template
+        <ErrorNotice v-if="zip.error.value" :code="errorCode(zip.error.value)" :retryable="false" />
+        <PagedState
+          :status="list.error.value ? 'error' : list.isPending.value ? 'loading' : 'ready'"
+          :error="errorCode(list.error.value)"
+          :count="rows.length"
+          :filtered="!!active.length"
+          :next="list.data.value?.pages.at(-1)?.next_cursor ?? ''"
+          :appending="list.isFetchingNextPage.value"
+          @more="list.fetchNextPage()"
+          @retry="list.refetch()"
         >
-        <div class="line">
-          <button v-if="offset" class="btn" @click="offset -= 50">{{ t('common.back') }}</button
-          ><button v-if="list.data.value?.length === 50" class="btn" @click="offset += 50">
-            {{ t('common.next') }}
-          </button>
-        </div>
+          <template v-for="[group, items] in grouped" :key="group">
+            <h2 v-if="group">{{ group }}</h2>
+            <article v-for="r in items" :key="r.id" class="card stack">
+              <RouterLink class="card-title line" :to="'/resources/' + r.short_code"
+                ><Files />{{ r.version.title }}</RouterLink
+              >
+              <small class="muted"
+                >{{ r.course_name }} · {{ r.uploader ?? t('common.unknown') }} ·
+                {{ r.version.tags?.join(' · ') }}</small
+              >
+              <p v-if="r.version.description">{{ r.version.description.slice(0, 200) }}</p>
+              <label v-for="f in r.version.files" :key="f.id" class="line file"
+                ><input v-model="chosen" type="checkbox" :value="f.id" /><bdi>{{
+                  f.display_name
+                }}</bdi>
+                · {{ format.bytes(f.size_bytes) }}</label
+              >
+            </article>
+          </template>
+        </PagedState>
       </section>
     </div>
   </div>

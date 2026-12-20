@@ -37,5 +37,7 @@
   "page.common.save": "Save",
   "page.errors.unavailable": "The service or a required dependency is temporarily unavailable. Please try again later.",
   "capability.reviews": "Course and mentor reviews",
-  "capability.moderation": "Content moderation"
+  "capability.moderation": "Content moderation",
+  "page.common.prevPage": "Previous page",
+  "page.common.nextPage": "Next page"
 }
