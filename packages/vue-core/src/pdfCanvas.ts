@@ -22,7 +22,7 @@ export async function renderPdf(
     enableXfa: false,
   }
   const loading = pdf.getDocument(options)
-  signal.addEventListener('abort', () => void loading.destroy(), { once: true })
+  signal.addEventListener('abort', () => void loading.destroy().catch(() => {}), { once: true })
   const doc = await loading.promise
   signal.throwIfAborted()
   const stop = watch(

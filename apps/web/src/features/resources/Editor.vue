@@ -207,11 +207,17 @@ const save = useScopedMutation<{ body: Schema['Edit']; submit: boolean }>(
         body: { expected_revision: data!.revision },
       })
     saved = snapshot()
-    await router.push('/me/resources')
+    leaving = true
+    try {
+      await router.push('/me/resources')
+    } finally {
+      leaving = false
+    }
   },
 )
+let leaving = false
 useLeaveGuard(
-  () => (busy.value || saved !== snapshot() ? t('common.leaveUnsaved') : ''),
+  () => (!leaving && (busy.value || save.isPending.value || saved !== snapshot()) ? t('common.leaveUnsaved') : ''),
   { query: ['school', 'course_id', 'directory_id'] },
 )
 function finish(submit: boolean) {

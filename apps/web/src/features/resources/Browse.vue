@@ -203,7 +203,7 @@ const zip = useScopedMutation<string[]>(async (http, file_ids) => {
             </AppSelect>
           </label>
           <AppSelect
-            v-if="field?.choices"
+            v-if="field?.type === 'choice' && field.choices?.length"
             class="select"
             :model-value="filters.value"
             :aria-label="label(field.names)"

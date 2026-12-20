@@ -120,10 +120,12 @@ function select(item: Item) {
 }
 watch([school, directory], () => {
   course.value = ''
+  search.value = ''
   keyword.value = ''
   select(blank())
 })
 watch(course, () => {
+  search.value = ''
   keyword.value = ''
   select(blank())
 })

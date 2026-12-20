@@ -137,6 +137,7 @@ const actions = computed(() =>
           <p v-for="file in v.files" :key="file.id" class="break-words">
             {{ file.display_name }} · {{ format.bytes(file.size_bytes) }}
             <Button
+              v-if="/^(application\/pdf|image\/(png|gif|jpeg|webp)|text\/(plain|markdown))$/.test(file.mime_type)"
               type="link"
               size="small"
               @click="
