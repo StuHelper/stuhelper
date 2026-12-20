@@ -35,6 +35,9 @@ type ModerationHandler interface {
 	ApplyDecision(context.Context, pgx.Tx, ModerationTask, ModerationDecision) (targetRevision int32, targetState string, err error)
 }
 
+// Each registration has a stable identity, even for non-comparable handler values.
+type registeredHandler struct{ ModerationHandler }
+
 func (a *API) RegisterModeration(h ModerationHandler) error {
 	if strings.TrimSpace(h.Module()) == "" || len(h.ContentKinds()) == 0 {
 		return fmt.Errorf("Invalid moderation handler")
@@ -43,6 +46,7 @@ func (a *API) RegisterModeration(h ModerationHandler) error {
 	if len(specs) != len(h.ContentKinds()) {
 		return fmt.Errorf("missing moderation specs")
 	}
+	handler := &registeredHandler{h}
 	for _, spec := range specs {
 		kind := spec.Kind
 		if spec.Module != h.Module() || !slices.Contains(h.ContentKinds(), kind) || len(spec.Actions) == 0 {
@@ -56,7 +60,7 @@ func (a *API) RegisterModeration(h ModerationHandler) error {
 		if strings.TrimSpace(kind) == "" || a.handlers[kind] != nil {
 			return fmt.Errorf("duplicate or empty moderation content kind %q", kind)
 		}
-		a.handlers[kind] = h
+		a.handlers[kind] = handler
 		a.specs[kind] = spec
 	}
 	return nil
@@ -331,21 +335,25 @@ func (a *API) decide(ctx context.Context, key string, filter Scope, refs []taskR
 }
 
 func (a *API) LockTargets(ctx context.Context, tx pgx.Tx, tasks []moderation.Task) error {
-	byKind := map[string][]string{}
-	var kinds []string
-	for _, t := range tasks {
-		if _, ok := byKind[t.ContentKind]; !ok {
-			kinds = append(kinds, t.ContentKind)
-		}
-		byKind[t.ContentKind] = append(byKind[t.ContentKind], t.TargetID)
-	}
-	slices.Sort(kinds)
-	for _, kind := range kinds {
-		h := a.handlers[kind]
+	// Visit each handler once, ordered by its first content kind in this batch.
+	ordered := slices.Clone(tasks)
+	slices.SortFunc(ordered, func(x, y moderation.Task) int {
+		return strings.Compare(x.ContentKind, y.ContentKind)
+	})
+	byHandler := map[*registeredHandler][]string{}
+	var handlers []*registeredHandler
+	for _, t := range ordered {
+		h := a.handlers[t.ContentKind]
 		if h == nil {
 			return Forbidden()
 		}
-		ids := byKind[kind]
+		if _, ok := byHandler[h]; !ok {
+			handlers = append(handlers, h)
+		}
+		byHandler[h] = append(byHandler[h], t.TargetID)
+	}
+	for _, h := range handlers {
+		ids := byHandler[h]
 		slices.Sort(ids)
 		if err := h.LockTargets(ctx, tx, slices.Compact(ids)); err != nil {
 			return err

@@ -34,10 +34,18 @@ const zones = ['square', 'mutual_aid'] as const
 const channels = ['course', 'resource', 'campus', 'market', 'team', 'errand', 'agency'] as const
 const zone = ref<(typeof zones)[number]>(),
   channel = ref<(typeof channels)[number]>()
-const campus = ref(selection.value.campus === '*' ? '' : selection.value.campus)
+const campusLocked = computed(() => selection.value.campus !== '*')
+const campus = ref('')
+watch(
+  () => [selection.value.school, selection.value.campus],
+  ([, c]) => {
+    campus.value = c === '*' ? '' : c
+  },
+  { immediate: true, flush: 'sync' },
+)
 const query = computed(() => ({
   school: selection.value.school === '*' ? undefined : selection.value.school,
-  campus: campus.value.trim() || undefined,
+  campus: campusLocked.value ? selection.value.campus : campus.value.trim() || undefined,
   state: state.value || undefined,
   q: q.value || undefined,
   zone: zone.value,
@@ -136,7 +144,12 @@ const states = ['published', 'pending', 'hidden', 'removed', 'withdrawn']
         :maxlength="150"
         :placeholder="t('page.common.search')"
       />
-      <Input v-model:value="campus" allow-clear :placeholder="t('scope.campus')" />
+      <Input
+        v-model:value="campus"
+        :disabled="campusLocked"
+        :allow-clear="!campusLocked"
+        :placeholder="t('scope.campus')"
+      />
       <Select
         v-model:value="state"
         class="min-w-36"

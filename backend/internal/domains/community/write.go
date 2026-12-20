@@ -3,6 +3,7 @@ package community
 import (
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
@@ -48,7 +49,7 @@ type CommunityReceipt struct {
 type target struct {
 	CommunityReceipt
 	uid, sid, cid, school, campus, post, title, body, zone, linkedKind, linkedID string
-	anonymous, locked, live                                                      bool
+	anonymous, locked, live, schoolActive                                        bool
 	aid                                                                          *MutualAid
 }
 
@@ -76,8 +77,8 @@ func lock(ctx context.Context, tx pgx.Tx, id, code string, comment bool) (t targ
 		where = "p.id=(SELECT post_id FROM core.community_comments WHERE id=$1)"
 	}
 	err = tx.QueryRow(ctx, `SELECT p.id::text,p.short_code,p.state,p.revision,p.author_id::text,p.school_id::text,coalesce(p.campus_id::text,''),s.slug,coalesce(c.slug,''),
- p.title,p.body,p.anonymous,p.locked,p.zone,p.mutual_aid,p.linked_kind,coalesce(p.linked_id::text,''),(`+visible+`)
- FROM core.community_posts p JOIN core.schools s ON s.id=p.school_id LEFT JOIN core.campuses c ON c.id=p.campus_id WHERE `+where+" FOR UPDATE OF p", arg).Scan(&t.ID, &t.Code, &t.State, &t.Revision, &t.uid, &t.sid, &t.cid, &t.school, &t.campus, &t.title, &t.body, &t.anonymous, &t.locked, &t.zone, &t.aid, &t.linkedKind, &t.linkedID, &t.live)
+ p.title,p.body,p.anonymous,p.locked,p.zone,p.mutual_aid,p.linked_kind,coalesce(p.linked_id::text,''),(`+visible+`),s.status='active'
+ FROM core.community_posts p JOIN core.schools s ON s.id=p.school_id LEFT JOIN core.campuses c ON c.id=p.campus_id WHERE `+where+" FOR UPDATE OF p", arg).Scan(&t.ID, &t.Code, &t.State, &t.Revision, &t.uid, &t.sid, &t.cid, &t.school, &t.campus, &t.title, &t.body, &t.anonymous, &t.locked, &t.zone, &t.aid, &t.linkedKind, &t.linkedID, &t.live, &t.schoolActive)
 	if err == nil && comment {
 		t.post, t.ID, t.title = t.ID, id, ""
 		err = tx.QueryRow(ctx, "SELECT state,revision,author_id::text,body,anonymous FROM core.community_comments WHERE id=$1 AND post_id=$2 FOR UPDATE", id, t.post).Scan(&t.State, &t.Revision, &t.uid, &t.body, &t.anonymous)
@@ -111,13 +112,19 @@ func (t target) images(ctx context.Context, tx pgx.Tx, ids []string) error {
 	if len(ids) > 9 {
 		return app.Invalid()
 	}
-	if _, err := tx.Exec(ctx, "DELETE FROM core.community_post_images WHERE post_id=$1", t.ID); err != nil {
-		return err
-	}
-	for i, id := range ids {
+	// Lock shared staging assets in UUID order, independent of display order.
+	sorted := slices.Clone(ids)
+	for i, id := range sorted {
 		if !uuid.MatchString(id) {
 			return app.Invalid()
 		}
+		sorted[i] = strings.ToLower(id)
+	}
+	slices.Sort(sorted)
+	if len(slices.Compact(sorted)) != len(ids) {
+		return app.Invalid()
+	}
+	for _, id := range sorted {
 		var mime string
 		var size int64
 		err := tx.QueryRow(ctx, `SELECT mime_type,size_bytes FROM core.media_assets WHERE id=$1 AND owner_id=$2 AND purpose='community_image'
@@ -129,7 +136,12 @@ func (t target) images(ctx context.Context, tx pgx.Tx, ids []string) error {
 		if !media.RasterImage(mime) || size > media.CommunityImageMax {
 			return app.Invalid()
 		}
-		if _, err = tx.Exec(ctx, `WITH bound AS (UPDATE core.media_assets SET state='active',module='community',target_id=$1,updated_at=now() WHERE id=$2 RETURNING id)
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM core.community_post_images WHERE post_id=$1", t.ID); err != nil {
+		return err
+	}
+	for i, id := range ids {
+		if _, err := tx.Exec(ctx, `WITH bound AS (UPDATE core.media_assets SET state='active',module='community',target_id=$1,updated_at=now() WHERE id=$2 RETURNING id)
  INSERT INTO core.community_post_images(post_id,media_asset_id,sort_order) SELECT $1,id,$3 FROM bound`, t.ID, id, i); err != nil {
 			return err
 		}
@@ -141,6 +153,13 @@ func (t target) save(ctx context.Context, tx pgx.Tx, b CommunityFields, channel 
 	t.title, t.body = strings.TrimSpace(t.title), strings.TrimSpace(t.body)
 	if t.title == "" || t.body == "" {
 		return CommunityReceipt{}, app.Invalid()
+	}
+	for i, tag := range b.Tags {
+		tag = strings.TrimSpace(tag)
+		if tag == "" || len([]rune(tag)) > 64 || slices.Contains(b.Tags[:i], tag) {
+			return CommunityReceipt{}, app.Invalid()
+		}
+		b.Tags[i] = tag
 	}
 	if b.Anonymous != nil {
 		t.anonymous = *b.Anonymous

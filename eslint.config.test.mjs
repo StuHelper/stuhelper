@@ -34,7 +34,7 @@ test('web features must use shared selection and dialog components', async () =>
 test('moderation cannot hardcode domain prefixes or navigate to attachment tabs', async () => {
   const eslint = new ESLint()
   const code =
-    "const keys = ['review_new', 'resource_edit', 'community_post', 'reviews.read', 'resources.name', `community.${field}`]"
+    "const keys = ['review_new', 'resource_edit', 'community_post', 'group_invite', 'reviews.read', 'resources.name', `community.${field}`, `groups.${field}`]"
   const dir = 'apps/admin/src/features/moderation/'
   for (const ext of ['ts', 'vue']) {
     const vue = ext === 'vue'
@@ -44,7 +44,7 @@ test('moderation cannot hardcode domain prefixes or navigate to attachment tabs'
         : code,
       { filePath: dir + 'Bad.' + ext },
     )
-    assert.equal(result.messages.filter((m) => m.ruleId === 'no-restricted-syntax').length, 6)
+    assert.equal(result.messages.filter((m) => m.ruleId === 'no-restricted-syntax').length, 8)
     if (vue)
       assert.equal(result.messages.filter((m) => m.ruleId === 'vue/no-restricted-syntax').length, 2)
   }

@@ -26,7 +26,7 @@ type Operation = huma.Operation
 
 type API struct {
 	specs        map[string]ModerationKindSpec
-	handlers     map[string]ModerationHandler
+	handlers     map[string]*registeredHandler
 	river        *river.Client[pgx.Tx]
 	huma         huma.API
 	adapter      *policyAdapter
@@ -53,7 +53,7 @@ type policyAdapter struct {
 }
 
 func NewAPI(c Config) *API {
-	a := &API{cfg: c, specs: map[string]ModerationKindSpec{}, handlers: map[string]ModerationHandler{}}
+	a := &API{cfg: c, specs: map[string]ModerationKindSpec{}, handlers: map[string]*registeredHandler{}}
 	a.adapter = &policyAdapter{Adapter: humachi.NewAdapter(chi.NewRouter()), api: a, routes: map[*huma.Operation]routeEntry{}}
 	cfg := huma.DefaultConfig("StuHelper", "1.0.0")
 	cfg.DocsPath, cfg.OpenAPIPath, cfg.SchemasPath = "", "", ""

@@ -219,11 +219,13 @@ const selectComment = `SELECT to_jsonb(x)-'author_id'||jsonb_build_object(` + au
  FROM core.community_comments x JOIN core.community_posts p ON p.id=x.post_id ` + joins
 
 func posts(ctx context.Context, a *app.API, i adminList, view string) (*out[CommunityPage[CommunityPost]], error) {
-	where := map[string]string{"public": "s.status='active' AND p.state='published'", "mine": "p.author_id=$1", "admin": "true"}[view]
+	where := map[string]string{"public": visible, "mine": "p.author_id=$1", "admin": "true"}[view]
 	return page(ctx, a, i.Paging, view, []any{view == "admin", i.School, i.Campus, i.Zone, i.Channel, i.LinkedKind, i.LinkedID, i.State, i.Q, i.Post}, selectPost+where+`
- AND ($6='' OR s.slug=$6) AND ($7='' OR c.slug=$7) AND ($8='' OR p.zone=$8) AND ($9='' OR p.channel=$9)
+ AND ($6='' OR s.slug=$6)
+ AND (($7='' AND $8='' AND $9='' AND $10='' AND $11='' AND $13='') OR $5 OR `+available+`)
+ AND ($7='' OR c.slug=$7) AND ($8='' OR p.zone=$8) AND ($9='' OR p.channel=$9)
  AND ($10='' OR p.linked_kind=$10) AND ($11='' OR p.linked_id=nullif($11,'')::uuid) AND ($12='' OR p.state=$12)
- AND ($13='' OR (($5 OR `+available+`) AND strpos(lower(core.join_text(ARRAY[p.short_code,p.title,p.body] || p.tags)),lower($13))>0))
+ AND ($13='' OR strpos(lower(core.join_text(ARRAY[p.short_code,p.title,p.body] || p.tags)),lower($13))>0)
  AND ($14='' OR p.id=nullif($14,'')::uuid)
  AND ($2='' OR (p.pinned,p.id)<($4::bool,nullif($2,'')::uuid)) ORDER BY p.pinned DESC,p.id DESC LIMIT $3`,
 		func(p CommunityPost) position { return position{p.ID, p.Pinned} })

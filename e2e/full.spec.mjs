@@ -6,7 +6,7 @@ const webLanguage = (page) => page.locator('.locale:visible .app-select-trigger'
 async function changeLanguage(page, locale) {
   await webLanguage(page).click()
   const options = page.getByRole('option')
-  await expect(options).toHaveCount(9)
+  await expect(options).toHaveCount(8)
   await page.locator('[role=option][lang="' + locale + '"]').click()
   await expect(page.locator('html')).toHaveAttribute('lang', locale)
 }
@@ -303,7 +303,7 @@ test('Web • OIDC code flow, consent, private and public profile, closure', asy
   await expect(page.locator('html')).toHaveClass(/dark/)
   await page.getByTestId('account').click()
   await page.getByRole('menuitem', { name: 'Language' }).click()
-  await expect(page.getByRole('menuitemradio')).toHaveCount(9)
+  await expect(page.getByRole('menuitemradio')).toHaveCount(8)
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
   await field(page, 'bio').fill('Unsaved Arabic check')
@@ -2583,7 +2583,7 @@ test('M3b • anonymous community, audited queue, managed previews, comments, re
       value,
     })
   const title = 'M3b library courier'
-  let binding
+  let binding, scopedBinding
   try {
     await page.goto(admin + '/community?school=east')
     await login(page, 'admin')
@@ -2781,11 +2781,34 @@ test('M3b • anonymous community, audited queue, managed previews, comments, re
       module: 'community',
       group_id: '*',
     })
+    scopedBinding = await write('bindings', {
+      username: 'member',
+      role_id: role.id,
+      school: 'west',
+      campus: 'north',
+      module: 'community',
+      group_id: '*',
+    })
     await operator.goto(admin + '/community?school=east')
     await login(operator, 'member')
     expect((await (await operator.request.get(admin + session)).json()).permissions).toEqual([
       'community.moderate',
     ])
+    const campus = operator.getByPlaceholder('校区', { exact: true })
+    await campus.fill('main')
+    const scoped = operator.waitForResponse((r) => {
+      const url = new URL(r.url())
+      return url.pathname.endsWith('/admin/community/posts') && url.searchParams.get('school') === 'west'
+    })
+    await switchSchool(operator, 'west')
+    const west = await scoped
+    expect(west.status()).toBe(200)
+    expect(new URL(west.url()).searchParams.get('campus')).toBe('north')
+    await expect(campus).toBeDisabled()
+    await expect(campus).toHaveValue('north')
+    await switchSchool(operator, 'east')
+    await expect(campus).toBeEnabled()
+    await expect(campus).toHaveValue('')
     const row = operator.locator('tr[data-row-key="' + post.id + '"]')
     const drawer = operator.locator('.ant-drawer-content')
     async function manage(label) {
@@ -2874,7 +2897,9 @@ test('M3b • anonymous community, audited queue, managed previews, comments, re
     expect((await appealPost).status()).toBe(200)
     expect(errors).toEqual([])
   } finally {
-    if (binding) await writeFixture(page, admin, 'delete', 'admin/bindings/' + binding.id, {}, 204)
+    for (const grant of [scopedBinding, binding]) {
+      if (grant) await writeFixture(page, admin, 'delete', 'admin/bindings/' + grant.id, {}, 204)
+    }
     await Promise.all([member.close(), reader.close(), operator.close()])
   }
 })

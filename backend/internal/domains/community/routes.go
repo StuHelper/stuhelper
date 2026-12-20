@@ -85,6 +85,9 @@ func (*Extension) writes(a *app.API) {
 			if err != nil {
 				return CommunityReceipt{}, err
 			}
+			if !t.schoolActive {
+				return CommunityReceipt{}, app.NotFound()
+			}
 			if t.State != "published" && t.State != "pending" {
 				return CommunityReceipt{}, app.Conflict()
 			}
@@ -102,6 +105,9 @@ func (*Extension) writes(a *app.API) {
 			t, err := owner(ctx, tx, "", i.Code, i.Body.Expected)
 			if err != nil {
 				return CommunityReceipt{}, err
+			}
+			if !t.schoolActive {
+				return CommunityReceipt{}, app.NotFound()
 			}
 			if t.zone != "mutual_aid" || t.State != "published" && t.State != "pending" {
 				return CommunityReceipt{}, app.Conflict()

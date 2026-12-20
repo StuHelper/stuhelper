@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
@@ -86,6 +87,7 @@ func requestStatus(c client, method, path, body string) <-chan int {
 		r := httptest.NewRequest(method, "/api/v1/"+path, strings.NewReader(body))
 		r.Header.Set("Origin", localOrigin)
 		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Idempotency-Key", rand.Text())
 		for _, cookie := range c.cookies {
 			r.AddCookie(cookie)
 			if cookie.Name == "stuhelper_csrf" {

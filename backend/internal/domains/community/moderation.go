@@ -25,6 +25,8 @@ func (e *Extension) KindSpecs() []moderation.KindSpec {
 	}
 	return out
 }
+
+// The batch includes all community kinds. Lock every thread before any comment.
 func (*Extension) LockTargets(ctx context.Context, tx pgx.Tx, ids []string) error {
 	if _, err := tx.Exec(ctx, `SELECT id FROM core.community_posts WHERE id=ANY($1::uuid[]) OR id IN (SELECT post_id FROM core.community_comments WHERE id=ANY($1::uuid[])) ORDER BY id FOR UPDATE`, ids); err != nil {
 		return err
@@ -179,7 +181,11 @@ func (*Extension) admin(a *app.API) {
 		}) (*out[CommunityReceipt], error) {
 			var t target
 			uid := app.Current(ctx).ID
-			b := i.Body
+			b := &i.Body
+			b.Reason = strings.TrimSpace(b.Reason)
+			if b.Reason == "" && !app.Current(ctx).IsSuperAdmin {
+				return nil, app.Invalid()
+			}
 			return reply(app.RunAuthorized(ctx, app.ReplayOptions{Pool: a.Pool(), Scope: moderate + part + ":" + uid, Key: i.Key, Request: i, Authorize: func(tx pgx.Tx) error {
 				var err error
 				t, err = lock(ctx, tx, i.ID, "", comment)
