@@ -97,12 +97,13 @@ type CommunityPost struct {
 	LinkedKind  string           `json:"linked_kind,omitempty"`
 	LinkedID    string           `json:"linked_id,omitempty"`
 	LinkedCode  string           `json:"linked_short_code,omitempty"`
+	LinkedTitle string           `json:"linked_title,omitempty"`
 	Aid         *MutualAid       `json:"mutual_aid,omitempty"`
 	Images      []CommunityImage `json:"images" nullable:"false"`
 	Likes       int              `json:"like_count"`
 	Comments    int              `json:"comment_count"`
 	Liked       bool             `json:"liked"`
-	Unavailable string           `json:"unavailable_reason,omitempty"`
+	Unavailable string           `json:"unavailable_reason,omitempty" enum:"linked_target_unavailable"`
 }
 
 type UnavailablePost struct {
@@ -113,7 +114,7 @@ type UnavailablePost struct {
 
 func (p CommunityPost) MarshalJSON() ([]byte, error) {
 	type full CommunityPost
-	if p.Unavailable == "" {
+	if p.Unavailable == "" || p.Title != "" {
 		return json.Marshal(full(p))
 	}
 	return json.Marshal(UnavailablePost{p.ID, p.Code, p.Unavailable})
@@ -193,7 +194,8 @@ func page[T any](ctx context.Context, a *app.API, p Paging, view string, filters
 }
 
 const available = `core.community_link_available(p.school_id,p.linked_kind,p.linked_id)`
-const visible = `p.state='published' AND s.status='active' AND ` + available
+const published = `p.state='published' AND s.status='active'`
+const visible = published + ` AND ` + available
 
 // Labels depend on the entry alone. Never send author IDs to ordinary or moderation clients.
 const author = `'school',s.slug,'campus',coalesce(c.slug,''),'mine',x.author_id=$1::uuid,
@@ -202,10 +204,22 @@ const author = `'school',s.slug,'campus',coalesce(c.slug,''),'mine',x.author_id=
  THEN jsonb_build_object('username',u.username,'display_name',u.display_name,'avatar_url',
  CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END`
 const joins = ` JOIN core.schools s ON s.id=x.school_id LEFT JOIN core.campuses c ON c.id=x.campus_id JOIN identity.users u ON u.id=x.author_id WHERE `
-const selectPost = `SELECT CASE WHEN NOT $5::boolean AND NOT ` + available + ` THEN
- jsonb_build_object('id',p.id,'short_code',p.short_code,'unavailable_reason','linked_target_unavailable','pinned',p.pinned)
+
+// Both callers bind the viewer at $1 and the admin endpoint flag at $5.
+func selectPost(detail bool) string {
+	contact := `$5::boolean OR p.author_id=$1::uuid`
+	if detail {
+		contact += ` OR (p.state='published' AND coalesce(p.mutual_aid->>'status','open') IN ('open','in_progress'))`
+	}
+	return `SELECT CASE WHEN NOT $5::boolean AND p.author_id<>$1::uuid AND NOT ` + available + ` THEN
+ jsonb_build_object('id',p.id,'short_code',p.short_code,'unavailable_reason','linked_target_unavailable')
  ELSE to_jsonb(p)-'author_id'-'search_tsv'||jsonb_build_object(` + author + `,
- 'mutual_aid',CASE WHEN p.state='published' THEN p.mutual_aid ELSE p.mutual_aid-'contact_hint' END,
+ 'unavailable_reason',CASE WHEN NOT ` + available + ` THEN 'linked_target_unavailable' END,
+ 'mutual_aid',CASE WHEN ` + contact + ` THEN p.mutual_aid ELSE p.mutual_aid-'contact_hint' END,
+ 'linked_title',CASE p.linked_kind
+   WHEN 'course' THEN (SELECT name FROM core.courses WHERE id=p.linked_id)
+   WHEN 'teacher' THEN (SELECT name FROM core.teachers WHERE id=p.linked_id)
+   WHEN 'resource' THEN (SELECT title FROM core.resources WHERE id=p.linked_id) END,
  'linked_short_code',CASE p.linked_kind
    WHEN 'course' THEN (SELECT short_code FROM core.courses WHERE id=p.linked_id)
    WHEN 'teacher' THEN (SELECT short_code FROM core.teachers WHERE id=p.linked_id)
@@ -214,25 +228,26 @@ const selectPost = `SELECT CASE WHEN NOT $5::boolean AND NOT ` + available + ` T
  'images',ARRAY(SELECT jsonb_build_object('media_asset_id',m.id,'mime_type',m.mime_type,'size_bytes',m.size_bytes)
  FROM core.community_post_images i JOIN core.media_assets m ON m.id=i.media_asset_id WHERE i.post_id=p.id AND m.state='active' ORDER BY i.sort_order)) END
  FROM core.community_posts p CROSS JOIN LATERAL (SELECT p.*) x ` + joins
+}
+
 const selectComment = `SELECT to_jsonb(x)-'author_id'||jsonb_build_object(` + author + `,'short_code',p.short_code,
  'is_post_author',x.author_id=p.author_id AND x.anonymous=p.anonymous AND u.status='active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>now()))
  FROM core.community_comments x JOIN core.community_posts p ON p.id=x.post_id ` + joins
 
 func posts(ctx context.Context, a *app.API, i adminList, view string) (*out[CommunityPage[CommunityPost]], error) {
 	where := map[string]string{"public": visible, "mine": "p.author_id=$1", "admin": "true"}[view]
-	return page(ctx, a, i.Paging, view, []any{view == "admin", i.School, i.Campus, i.Zone, i.Channel, i.LinkedKind, i.LinkedID, i.State, i.Q, i.Post}, selectPost+where+`
+	return page(ctx, a, i.Paging, view, []any{view == "admin", i.School, i.Campus, i.Zone, i.Channel, i.LinkedKind, i.LinkedID, i.State, i.Q, i.Post}, selectPost(false)+where+`
  AND ($6='' OR s.slug=$6)
- AND (($7='' AND $8='' AND $9='' AND $10='' AND $11='' AND $13='') OR $5 OR `+available+`)
  AND ($7='' OR c.slug=$7) AND ($8='' OR p.zone=$8) AND ($9='' OR p.channel=$9)
  AND ($10='' OR p.linked_kind=$10) AND ($11='' OR p.linked_id=nullif($11,'')::uuid) AND ($12='' OR p.state=$12)
- AND ($13='' OR strpos(lower(core.join_text(ARRAY[p.short_code,p.title,p.body] || p.tags)),lower($13))>0)
+ AND ($13='' OR `+app.HybridSearchSQL("ARRAY[p.short_code,p.title,p.body] || p.tags", "p.search_tsv", "$13")+`)
  AND ($14='' OR p.id=nullif($14,'')::uuid)
  AND ($2='' OR (p.pinned,p.id)<($4::bool,nullif($2,'')::uuid)) ORDER BY p.pinned DESC,p.id DESC LIMIT $3`,
 		func(p CommunityPost) position { return position{p.ID, p.Pinned} })
 }
 func detail(ctx context.Context, a *app.API, code, id string) (*out[CommunityPost], error) {
 	var p CommunityPost
-	err := a.Pool().QueryRow(ctx, selectPost+`(($5 AND p.id=nullif($2,'')::uuid) OR (NOT $5 AND p.short_code=$3 AND p.state='published' AND s.status=$4))`, app.Current(ctx).ID, id, code, "active", id != "").Scan(&p)
+	err := a.Pool().QueryRow(ctx, selectPost(true)+`(($5 AND p.id=nullif($2,'')::uuid) OR (NOT $5 AND p.short_code=$3 AND p.state='published' AND s.status=$4))`, app.Current(ctx).ID, id, code, "active", id != "").Scan(&p)
 	if err == nil && id != "" && !app.CurrentSession(ctx).Allows(moderate, scope(p.School, p.Campus)) {
 		return nil, app.Forbidden()
 	}

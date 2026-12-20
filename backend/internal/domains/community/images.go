@@ -41,7 +41,8 @@ func (e *Extension) image(ctx context.Context, a *app.API, asset, code, id, perm
  FROM core.community_posts p JOIN core.schools s ON s.id=p.school_id LEFT JOIN core.campuses c ON c.id=p.campus_id
  JOIN core.community_post_images i ON i.post_id=p.id JOIN core.media_assets m ON m.id=i.media_asset_id JOIN core.media_blobs b ON b.id=m.blob_id
  WHERE m.id=$1 AND m.module='community' AND m.target_id=p.id AND m.state='active' AND m.purpose='community_image' AND b.state='ready' AND b.storage_driver=$4
- AND (p.id=nullif($2,'')::uuid OR ($2='' AND p.short_code=$3 AND `+visible+`))`, asset, id, code, e.Storage.Kind()).Scan(&school, &campus, &key, &typ, &size)
+ AND (p.id=nullif($2,'')::uuid OR ($2='' AND p.short_code=$3 AND `+published+` AND (p.author_id=$5::uuid OR `+available+`)))`,
+		asset, id, code, e.Storage.Kind(), app.Current(ctx).ID).Scan(&school, &campus, &key, &typ, &size)
 	if err != nil {
 		return nil, app.ResourceError(err)
 	}

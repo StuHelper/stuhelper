@@ -31,7 +31,7 @@
   "community.op": "Auteur",
   "community.like": "J’aime",
   "community.withdraw": "Retirer ce contenu ?",
-  "community.unavailable": "Cette publication est inaccessible car le contenu lié est indisponible.",
+  "community.unavailable": "Le contenu lié est indisponible. Cette publication n’est plus visible publiquement.",
   "community.pendingHint": "Les contributions sont vérifiées avant publication.",
   "search.kinds.post": "Publications",
   "capability.community": "Communauté du campus"

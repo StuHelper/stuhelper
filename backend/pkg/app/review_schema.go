@@ -17,7 +17,6 @@ func (a *routes) reviewSchema() {
 		if typ == reflect.TypeFor[community.CommunityPost]() {
 			// Redacted posts expose only stable identifiers and the unavailable reason.
 			full := *schema
-			delete(full.Properties, "unavailable_reason")
 			*schema = huma.Schema{OneOf: []*huma.Schema{&full, registry.Schema(reflect.TypeFor[community.UnavailablePost](), true, "")}}
 		}
 		schema.PrecomputeMessages()

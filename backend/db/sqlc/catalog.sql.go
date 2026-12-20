@@ -212,25 +212,26 @@ ratings AS (
     LEFT JOIN ratings r ON r.target_id=t.id
     LEFT JOIN core.campuses p ON p.id=t.campus_id
     WHERE ((NOT $2::bool AND t.status='active') OR ($2::bool AND ($5::text IN ('','all') OR t.status = $5)))
-      AND ($6::text='' OR (p.slug = $6 AND ($2::bool OR p.status='active')))
-      AND ($7::text='' OR t.department_id=nullif($7,'')::uuid)
-      AND (cardinality($8::text[])=0 OR (
-          core.search_tokens(ARRAY[t.short_code,t.name,t.title] || t.aliases) @> core.search_tokens($8::text[])
+      AND ($6::text='' OR t.id=nullif($6,'')::uuid)
+      AND ($7::text='' OR (p.slug = $7 AND ($2::bool OR p.status='active')))
+      AND ($8::text='' OR t.department_id=nullif($8,'')::uuid)
+      AND (cardinality($9::text[])=0 OR (
+          core.search_tokens(ARRAY[t.short_code,t.name,t.title] || t.aliases) @> core.search_tokens($9::text[])
           AND NOT EXISTS (
-              SELECT FROM unnest($8::text[]) AS term
+              SELECT FROM unnest($9::text[]) AS term
               WHERE strpos(lower(array_to_string(ARRAY[t.short_code,t.name,t.title] || t.aliases, E'\n')), lower(term))=0
           )
       ))
 ), page AS (
     SELECT m.id, m.campus_id, m.department_id, m.label, m.updated_at, m.review_count, m.score, m.metric FROM matches m
-    WHERE $9::text='' OR CASE WHEN $1::text='recent'
-        THEN (m.updated_at,m.id)<($10::timestamptz,nullif($9,'')::uuid)
+    WHERE $10::text='' OR CASE WHEN $1::text='recent'
+        THEN (m.updated_at,m.id)<($11::timestamptz,nullif($10,'')::uuid)
         WHEN $1::text IN ('reviews','recommend')
-        THEN (m.metric,m.id)<($11::float8,nullif($9,'')::uuid)
-        ELSE (m.label,m.id)>($12::text,nullif($9,'')::uuid) END
+        THEN (m.metric,m.id)<($12::float8,nullif($10,'')::uuid)
+        ELSE (m.label,m.id)>($13::text,nullif($10,'')::uuid) END
     ORDER BY m.metric DESC, CASE WHEN $1::text='recent' THEN m.updated_at END DESC,
         CASE WHEN $1::text IN ('recent','reviews','recommend') THEN m.id END DESC, m.label,m.id
-    LIMIT $13
+    LIMIT $14
 )
 SELECT jsonb_build_object(
     'scores', (SELECT jsonb_object_agg(id,score) FROM page),
@@ -268,6 +269,7 @@ type BrowseTeachersParams struct {
 	School         string             `json:"school"`
 	MinimumReviews int32              `json:"minimum_reviews"`
 	Status         string             `json:"status"`
+	TeacherID      string             `json:"teacher_id"`
 	Campus         string             `json:"campus"`
 	Department     string             `json:"department"`
 	Words          []string           `json:"words"`
@@ -285,6 +287,7 @@ func (q *Queries) BrowseTeachers(ctx context.Context, arg BrowseTeachersParams) 
 		arg.School,
 		arg.MinimumReviews,
 		arg.Status,
+		arg.TeacherID,
 		arg.Campus,
 		arg.Department,
 		arg.Words,

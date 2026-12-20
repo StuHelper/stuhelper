@@ -31,7 +31,7 @@
   "community.op": "صاحب المنشور",
   "community.like": "إعجاب",
   "community.withdraw": "هل تريد سحب هذا المحتوى؟",
-  "community.unavailable": "يتعذر عرض المنشور لأن المحتوى المرتبط به لم يعد متاحًا.",
+  "community.unavailable": "المحتوى المرتبط غير متاح. المنشور مخفي عن الجمهور مؤقتًا.",
   "community.pendingHint": "تخضع المشاركات للمراجعة قبل النشر.",
   "search.kinds.post": "المنشورات",
   "capability.community": "مجتمع الجامعة"

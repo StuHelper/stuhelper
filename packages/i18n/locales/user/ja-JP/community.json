@@ -31,7 +31,7 @@
   "community.op": "投稿者",
   "community.like": "いいね",
   "community.withdraw": "この内容を取り下げますか？",
-  "community.unavailable": "関連項目が利用できないため、この投稿は表示できません。",
+  "community.unavailable": "関連するコンテンツが利用できないため、投稿は一時的に非公開です。",
   "community.pendingHint": "送信後、審査を経て公開されます。",
   "search.kinds.post": "投稿",
   "capability.community": "学内コミュニティ"

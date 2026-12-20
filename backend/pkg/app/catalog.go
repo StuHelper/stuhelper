@@ -60,6 +60,7 @@ type coursesInput struct {
 
 type teachersInput struct {
 	BrowseInput
+	ID   string `query:"id" format:"uuid"`
 	Sort string `query:"sort" enum:"name,recent,reviews,recommend" default:"name"`
 }
 
@@ -174,14 +175,14 @@ func (a *routes) browseRoutes(r catalog.Reader, policy RoutePolicy, path string)
 	}
 	Register(a.API, op("GET", path+"/courses", "listSchoolCourses"), policy, func(ctx context.Context, in *coursesInput) (*output[catalog.CoursesPage], error) {
 		f := catalog.Filter{
-			CourseID: in.ID, School: in.School, Campus: in.Campus, Department: in.Department,
+			ID: in.ID, School: in.School, Campus: in.Campus, Department: in.Department,
 			Category: in.Category, Nature: in.Nature, TeacherCode: in.TeacherCode,
 			Query: in.Query, Limit: in.Limit, Sort: in.Sort,
 		}
 		return browseDirectory(ctx, a, paging{"listSchoolCourses", in.Cursor, f}, r.Courses)
 	})
 	Register(a.API, op("GET", path+"/teachers", "listSchoolTeachers"), policy, func(ctx context.Context, in *teachersInput) (*output[catalog.TeachersPage], error) {
-		f := catalog.Filter{School: in.School, Campus: in.Campus, Department: in.Department, Query: in.Query, Limit: in.Limit, Sort: in.Sort}
+		f := catalog.Filter{ID: in.ID, School: in.School, Campus: in.Campus, Department: in.Department, Query: in.Query, Limit: in.Limit, Sort: in.Sort}
 		return browseDirectory(ctx, a, paging{"listSchoolTeachers", in.Cursor, f}, r.Teachers)
 	})
 }

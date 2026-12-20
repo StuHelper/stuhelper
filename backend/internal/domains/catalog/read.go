@@ -59,7 +59,7 @@ func (r Reader) Teacher(ctx context.Context, school, code string) (TeacherDetail
 }
 
 type Filter struct {
-	CourseID                                                  string `json:",omitempty"`
+	ID                                                        string `json:",omitempty"`
 	MinimumReviews                                            int32
 	School, Campus, Department, Category, Nature, TeacherCode string
 	Query, Kind, Sort, Status                                 string
@@ -91,7 +91,7 @@ func (r Reader) Courses(ctx context.Context, f Filter, pos Position) (CoursesPag
 		CoursesPage
 		Scores map[string]float64 `json:"scores"`
 	}](r.Q.BrowseCourses(ctx, sqlc.BrowseCoursesParams{
-		CourseID: f.CourseID, MinimumReviews: f.MinimumReviews, LastMetric: pos.Metric,
+		CourseID: f.ID, MinimumReviews: f.MinimumReviews, LastMetric: pos.Metric,
 		School: f.School, Admin: f.Admin, Status: f.Status, Campus: f.Campus, Department: f.Department,
 		Category: f.Category, Nature: f.Nature, TeacherCode: f.TeacherCode, Words: strings.Fields(f.Query),
 		Ordering: f.Sort, PageSize: f.Limit + 1, LastID: pos.ID, LastLabel: pos.Label,
@@ -118,7 +118,7 @@ func (r Reader) Teachers(ctx context.Context, f Filter, pos Position) (TeachersP
 		TeachersPage
 		Scores map[string]float64 `json:"scores"`
 	}](r.Q.BrowseTeachers(ctx, sqlc.BrowseTeachersParams{
-		MinimumReviews: f.MinimumReviews, LastMetric: pos.Metric,
+		TeacherID: f.ID, MinimumReviews: f.MinimumReviews, LastMetric: pos.Metric,
 		School: f.School, Admin: f.Admin, Status: f.Status, Campus: f.Campus, Department: f.Department,
 		Words: strings.Fields(f.Query), Ordering: f.Sort, PageSize: f.Limit + 1, LastID: pos.ID, LastLabel: pos.Label,
 		LastTime: pgtype.Timestamptz{Time: pos.Updated, Valid: pos.ID != ""},

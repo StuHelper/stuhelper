@@ -160,5 +160,6 @@
   "page.moderation.fields.resources.tags": "Tags",
   "page.moderation.fields.community.tags": "Tags",
   "page.moderation.fields.community.location": "Location",
-  "page.moderation.fields.community.time_hint": "Time"
+  "page.moderation.fields.community.time_hint": "Time",
+  "page.moderation.fields.community.contact_hint": "Contact information"
 }

@@ -1462,7 +1462,7 @@ export interface components {
         CommunityModeration: { action: "hide" | "remove" | "restore" | "pin" | "unpin" | "lock" | "unlock"; expected_revision: number; reason?: string; };
         CommunityPageCommunityComment: { items: components["schemas"]["CommunityComment"][]; next_cursor?: string; };
         CommunityPageCommunityPost: { items: components["schemas"]["CommunityPost"][]; next_cursor?: string; };
-        CommunityPost: { anonymous: boolean; anonymous_label?: string; author: components["schemas"]["CommunityAuthor"] | null; body: string; campus: string; channel: string; comment_count: number; created_at: string; id: string; images: components["schemas"]["CommunityImage"][]; like_count: number; liked: boolean; linked_id?: string; linked_kind?: string; linked_short_code?: string; locked: boolean; mine: boolean; mutual_aid?: components["schemas"]["MutualAid"]; pinned: boolean; published_at?: string; revision: number; school: string; short_code: string; state: "published" | "pending" | "hidden" | "removed" | "withdrawn"; tags: string[]; title: string; updated_at: string; zone: "square" | "mutual_aid"; } | components["schemas"]["UnavailablePost"];
+        CommunityPost: { anonymous: boolean; anonymous_label?: string; author: components["schemas"]["CommunityAuthor"] | null; body: string; campus: string; channel: string; comment_count: number; created_at: string; id: string; images: components["schemas"]["CommunityImage"][]; like_count: number; liked: boolean; linked_id?: string; linked_kind?: string; linked_short_code?: string; linked_title?: string; locked: boolean; mine: boolean; mutual_aid?: components["schemas"]["MutualAid"]; pinned: boolean; published_at?: string; revision: number; school: string; short_code: string; state: "published" | "pending" | "hidden" | "removed" | "withdrawn"; tags: string[]; title: string; unavailable_reason?: "linked_target_unavailable"; updated_at: string; zone: "square" | "mutual_aid"; } | components["schemas"]["UnavailablePost"];
         CommunityReceipt: { id: string; revision: number; short_code: string; state: string; task_id?: string; };
         CommunityRequest: { category?: string; kind: "report" | "appeal"; reason: string; };
         Composer: { draft_ids: string[]; eligible: boolean; entry_ids: string[]; target_id: string; teachers: components["schemas"]["ReviewTeacher"][]; terms: components["schemas"]["Term"][]; };
@@ -4380,7 +4380,7 @@ export interface operations {
     };
     browseResources: {
         parameters: {
-            query?: { cursor?: string; limit?: number; course_id?: string; directory_id?: string; category_id?: string; q?: string; field?: string; value?: string; sort?: "recent" | "title"; };
+            query?: { cursor?: string; limit?: number; id?: string; course_id?: string; directory_id?: string; category_id?: string; q?: string; field?: string; value?: string; sort?: "recent" | "title"; };
             header?: never;
             path: { school: string; };
             cookie?: never;
@@ -4633,7 +4633,7 @@ export interface operations {
     };
     listSchoolTeachers: {
         parameters: {
-            query?: { campus?: string; department_id?: string; q?: string; limit?: number; cursor?: string; sort?: "name" | "recent" | "reviews" | "recommend"; };
+            query?: { campus?: string; department_id?: string; q?: string; limit?: number; cursor?: string; id?: string; sort?: "name" | "recent" | "reviews" | "recommend"; };
             header?: never;
             path: { school: string; };
             cookie?: never;

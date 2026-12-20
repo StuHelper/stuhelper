@@ -26,8 +26,6 @@ const format = useFormat()
 const { http, sessionEpoch } = useRuntime()
 const { data: meta, error, refetch } = useMeta(() => props.school)
 const post = props.post
-// Unpublished responses omit contact details. Preserve the stored aid object on a pending edit.
-const canEditAid = post?.state !== 'pending'
 const zone = post?.zone ?? (props.zone === 'mutual_aid' ? 'mutual_aid' : 'square')
 const form = reactive({
   title: post?.title ?? '',
@@ -212,9 +210,7 @@ function submit() {
       campus_id: campus_id || undefined,
       media_asset_ids: images.value.map((i) => i.id),
       mutual_aid:
-        zone === 'mutual_aid' && canEditAid
-          ? { location, time_hint: time, contact_hint: contact }
-          : undefined,
+        zone === 'mutual_aid' ? { location, time_hint: time, contact_hint: contact } : undefined,
     },
     {
       onSuccess: (r) => {
@@ -277,7 +273,7 @@ function submit() {
             ></label
           >
         </div>
-        <div v-if="canEditAid && form.zone === 'mutual_aid'" class="aid stack">
+        <div v-if="form.zone === 'mutual_aid'" class="aid stack">
           <label v-for="k in ['location', 'time', 'contact'] as const" :key="k" class="field"
             >{{ t('community.' + k)
             }}<input class="input" :name="'post-' + k" v-model="form[k]" maxlength="200"
@@ -288,7 +284,7 @@ function submit() {
           :school="school"
           :kind="form.linked_kind"
           :id="form.linked_id"
-          :label="post?.linked_short_code"
+          :label="form.linked_id === post?.linked_id ? post?.linked_title : undefined"
           @change="
             (k, id) => {
               form.linked_kind = k

@@ -71,9 +71,9 @@ const like = useScopedMutation<{ short_code: string; liked: boolean }>(
         :overflow="!detail && index === 2 ? post.images.length - 3 : 0"
       />
     </div>
-    <RouterLink v-if="linked" class="tools" :to="linked"
+    <RouterLink v-if="linked && !post.unavailable_reason" class="tools" :to="linked"
       ><Link2 :size="16" />{{ t('search.kinds.' + post.linked_kind) }} ·
-      {{ post.linked_short_code }}</RouterLink
+      {{ post.linked_title || post.linked_short_code }}</RouterLink
     >
     <div v-if="post.tags.length" class="tools">
       <span v-for="v in post.tags" :key="v" class="tag">#{{ v }}</span>
@@ -83,7 +83,7 @@ const like = useScopedMutation<{ short_code: string; liked: boolean }>(
         class="btn btn-sm"
         :aria-label="t('community.like')"
         :aria-pressed="post.liked"
-        :disabled="like.isPending.value"
+        :disabled="like.isPending.value || !!post.unavailable_reason"
         @click="
           like.mutate(
             { short_code: post.short_code, liked: post.liked },
@@ -93,8 +93,11 @@ const like = useScopedMutation<{ short_code: string; liked: boolean }>(
       >
         <Heart :fill="post.liked ? 'currentColor' : 'none'" />{{ format.number(post.like_count) }}
       </button>
-      <FavoriteButton kind="post" :id="post.id" />
-      <RouterLink class="btn btn-sm" :to="postPath(post.short_code) + '#comments'"
+      <FavoriteButton v-if="!post.unavailable_reason" kind="post" :id="post.id" />
+      <RouterLink
+        v-if="!post.unavailable_reason"
+        class="btn btn-sm"
+        :to="postPath(post.short_code) + '#comments'"
         ><MessageCircle />{{ format.number(post.comment_count) }}</RouterLink
       >
       <slot />

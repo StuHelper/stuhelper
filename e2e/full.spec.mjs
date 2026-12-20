@@ -2605,6 +2605,7 @@ test('M3b • anonymous community, audited queue, managed previews, comments, re
     await field(composer, 'post-body').fill('Please return this book')
     await field(composer, 'post-location').fill('Library')
     await field(composer, 'post-time').fill('Friday')
+    await field(composer, 'post-contact').fill('Desk A')
     await field(composer, 'post-anonymous').check()
     await chooseOption(member, field(composer, 'linked-kind'), '课程')
     await field(composer, 'linked-id').click()
@@ -2638,12 +2639,29 @@ test('M3b • anonymous community, audited queue, managed previews, comments, re
     const image = web + '/api/v1/' + endpoint + '/images/' + asset
     const queue = 'admin/community/posts/' + post.id
     const preview = queue + '/images/' + asset + '/preview'
+    const contact = 'Library desk B'
+    await button(member.locator('article').filter({ hasText: title }), '编辑帖子').click()
+    await expect(field(composer, 'linked-id')).toHaveText('高等数学')
+    await expect(field(composer, 'post-contact')).toHaveValue('Desk A')
+    await field(composer, 'post-contact').fill(contact)
+    const revised = response(member, 'PATCH', endpoint)
+    await button(composer, '提交').click()
+    const updated = await (await revised).json()
+    expect(updated.state).toBe('pending')
+    await expect(composer).not.toBeVisible()
+    await page.goto(admin + '/community?school=east')
+    await button(page.locator('tr[data-row-key="' + post.id + '"]'), '管理').click()
+    const managedPost = page.locator('.ant-drawer-content')
+    for (const text of ['待接单', 'Library', 'Friday', '联系方式', contact])
+      await expect(managedPost).toContainText(text)
     async function approve(receipt, reveal = false) {
       await page.goto(admin + '/moderation/queue?school=east&module=community')
       const row = page.locator('tr[data-row-key="' + receipt.task_id + '"]')
       await row.getByRole('button').last().click()
       const detail = page.getByTestId('moderation-split-detail')
       await expect(detail).toContainText(title)
+      await expect(detail).toContainText('联系方式')
+      await expect(detail).toContainText(contact)
       if (reveal) {
         await expect(detail.locator('a[target=_blank]')).toHaveCount(0)
         const request = response(page, 'GET', preview)
@@ -2672,11 +2690,12 @@ test('M3b • anonymous community, audited queue, managed previews, comments, re
       await page.keyboard.press('a')
       expect((await decision).status()).toBe(200)
     }
-    await approve(post, true)
+    await approve(updated, true)
     await reader.goto(web + '/search?kind=post&q=courier')
     await reader.getByText(title, { exact: true }).click()
     await expect(reader).toHaveURL(detailPath)
-    await expect(reader.locator('.community-post-card a[href^="/courses/"]')).toBeVisible()
+    await expect(reader.locator('.community-post-card a[href^="/courses/"]')).toContainText('高等数学')
+    await expect(reader.locator('.community-post-card')).toContainText(contact)
     await reader.locator('.community-post-card .favorite-button').click()
     await expect(reader.locator('.favorite-button')).toHaveAttribute('aria-pressed', 'true')
     const like = button(reader, '点赞')
@@ -2727,6 +2746,14 @@ test('M3b • anonymous community, audited queue, managed previews, comments, re
     await chooseOption(member, field(member, 'aid-status'), '进行中')
     expect(await (await status).json()).toMatchObject({ state: 'published' })
     await expect(field(member, 'aid-status')).toHaveText('进行中')
+    const completed = response(member, 'PATCH', endpoint + '/mutual-aid-status')
+    await chooseOption(member, field(member, 'aid-status'), '已完成')
+    expect((await completed).status()).toBe(200)
+    await expect(field(member, 'aid-status')).toHaveText('已完成')
+    await expect(member.locator('.community-post-card')).toContainText(contact)
+    await reader.reload()
+    await expect(reader.locator('.community-post-card')).toContainText('已完成')
+    await expect(reader.locator('.community-post-card')).not.toContainText(contact)
     await button(member, '编辑帖子').click()
     await field(composer, 'post-body').fill('Updated request')
     const edited = response(member, 'PATCH', endpoint)
@@ -2901,5 +2928,98 @@ test('M3b • anonymous community, audited queue, managed previews, comments, re
       if (grant) await writeFixture(page, admin, 'delete', 'admin/bindings/' + grant.id, {}, 204)
     }
     await Promise.all([member.close(), reader.close(), operator.close()])
+  }
+})
+
+test('M3b • linked filters survive reload and authors can rescue unavailable posts', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(50000)
+  const author = await browser.newPage()
+  const reader = await browser.newPage()
+  const courses = 'admin/schools/east/courses'
+  const title = 'Stargazing field notes'
+  const unavailable = '关联内容已不可用'
+  const uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
+  try {
+    await page.goto(admin + '/community?school=east')
+    await login(page, 'admin')
+    const course = await writeFixture(page, admin, 'post', courses, { name: 'Observational astronomy' })
+    for (const [tab, user] of [
+      [author, 'member'],
+      [reader, 'admin'],
+    ]) {
+      await tab.goto(web + '/courses?school=east')
+      await login(tab, user)
+      await acceptTermsIfRequired(tab)
+    }
+    const post = await writeFixture(author, web, 'post', 'schools/east/community/posts', {
+      zone: 'square',
+      channel: 'course',
+      title,
+      body: 'Bring a telescope',
+      linked_kind: 'course',
+      linked_id: course.id,
+    })
+    expect(post.state).toBe('published')
+    const endpoint = 'community/posts/' + post.short_code
+    const detail = web + '/' + endpoint
+    const cards = reader.locator('.community-post-card')
+    async function reloadFilter(kind, id, label) {
+      await reader.goto(web + '/community?linked_kind=' + kind + '&linked_id=' + id)
+      await reader.reload()
+      await expect(field(reader, 'linked-id')).toHaveText(label)
+      await expect(reader.locator('body')).not.toContainText(uuid)
+    }
+    for (const kind of ['teacher', 'resource']) {
+      const list = await reader.request.get(web + '/api/v1/schools/east/' + kind + 's?limit=1')
+      const [target] = (await list.json()).items
+      await reloadFilter(kind, target.id, target.name ?? target.version.title)
+    }
+    await reloadFilter('course', course.id, course.name)
+    await expect(cards.locator('a[href="/courses/' + course.short_code + '"]')).toContainText(course.name)
+    await writeFixture(page, admin, 'patch', courses + '/' + course.id, {
+      revision: course.revision,
+      status: 'inactive',
+    })
+    await reader.goto(detail)
+    await expect(reader.getByText(unavailable, { exact: false })).toBeVisible()
+    await expect(reader.locator('body')).not.toContainText(title)
+    await page.reload()
+    const adminRow = page.locator('tr[data-row-key="' + post.id + '"]')
+    await expect(adminRow).toContainText(title)
+    await expect(adminRow).toContainText(unavailable)
+    await author.goto(detail)
+    await expect(author.locator('.notice-warning')).toContainText(unavailable)
+    await expect(button(author, '编辑帖子')).toBeVisible()
+    await expect(button(author, '撤回')).toBeVisible()
+    await expect(button(author, '点赞')).toBeDisabled()
+    await expect(author.locator('#comments')).toHaveCount(0)
+    await author.goto(web + '/me/posts')
+    const row = author.locator('article').filter({ hasText: title })
+    await expect(row.locator('.tag-warning')).toContainText(unavailable)
+    await expect(button(row, '撤回')).toBeVisible()
+    await button(row, '编辑帖子').click()
+    const composer = author.locator('.d-drawer')
+    await expect(field(composer, 'linked-id')).toHaveText(course.name)
+    await chooseOption(author, field(composer, 'linked-kind'), '不指定')
+    const saved = response(author, 'PATCH', endpoint)
+    await button(composer, '提交').click()
+    const result = await saved
+    expect(result.status()).toBe(200)
+    expect((await result.json()).state).toBe('published')
+    await expect(row.locator('.tag-warning')).toHaveCount(0)
+    const recovered = response(reader, 'GET', endpoint)
+    await reader.reload()
+    const restored = await (await recovered).json()
+    expect(restored.title).toBe(title)
+    for (const key of ['unavailable_reason', 'linked_kind', 'linked_id', 'linked_title'])
+      expect(restored).not.toHaveProperty(key)
+    await expect(cards).toContainText('Bring a telescope')
+    await reader.goto(web + '/community?school=east&q=Stargazng')
+    await expect(cards.filter({ hasText: title })).toBeVisible()
+  } finally {
+    await Promise.all([author.close(), reader.close()])
   }
 })

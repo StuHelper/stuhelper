@@ -10,7 +10,7 @@ import AsyncState from '../../shared/ui/AsyncState.vue'
 import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
 import EmptyState from '../../shared/ui/EmptyState.vue'
 import type { Schema } from '../academic/api'
-import { useMeta, type Receipt } from './api'
+import { isStub, useMeta, type Receipt } from './api'
 import Composer from './Composer.vue'
 import EntryActions from './EntryActions.vue'
 import Comments from './Comments.vue'
@@ -31,20 +31,16 @@ const { data, error, refetch } = useScopedQuery(
     ).data!,
   () => code.value,
 )
-const post = computed(() =>
-  data.value && !('unavailable_reason' in data.value) ? data.value : undefined,
-)
+const post = computed(() => (data.value && !isStub(data.value) ? data.value : undefined))
 const meta = useMeta(() => post.value?.school ?? '')
 const editing = ref(false)
 const statuses = ['open', 'in_progress', 'completed', 'closed'] as const
 const status = useScopedMutation<{ short_code: string; body: Schema['StatusChangeBody'] }>(
   async (http, { short_code, body }, key) => {
-    await http
-      .api()
-      .PATCH('/api/v1/community/posts/{short_code}/mutual-aid-status', {
-        params: { path: { short_code }, header: { 'Idempotency-Key': key } },
-        body,
-      })
+    await http.api().PATCH('/api/v1/community/posts/{short_code}/mutual-aid-status', {
+      params: { path: { short_code }, header: { 'Idempotency-Key': key } },
+      body,
+    })
     await refetch()
   },
 )
@@ -86,6 +82,9 @@ function saved(r: Receipt) {
       @retry="refresh"
     >
       <template v-if="post">
+        <p v-if="post.unavailable_reason" class="notice notice-warning" role="alert">
+          {{ t('community.unavailable') }}
+        </p>
         <PostCard :key="post.id" :post="post" detail @changed="refresh">
           <template #status>
             <AppSelect
@@ -121,7 +120,13 @@ function saved(r: Receipt) {
           :code="errorCode(meta.error.value)"
           @retry="meta.refetch()"
         />
-        <Comments :key="post.id" :post="post" :meta="meta.data.value" @changed="refresh" />
+        <Comments
+          v-if="!post.unavailable_reason"
+          :key="post.id"
+          :post="post"
+          :meta="meta.data.value"
+          @changed="refresh"
+        />
         <Composer
           v-if="editing"
           :school="post.school"

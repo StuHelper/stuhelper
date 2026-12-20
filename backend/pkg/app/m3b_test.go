@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/catalog"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/community"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/favorites"
@@ -102,10 +103,13 @@ func TestCommunityModerationAndPrivacy(t *testing.T) {
 		t.Fatal(pending)
 	}
 	root.do("GET", url, "", 404)
-	if x := root.do("GET", manage, "", 200).Body.String(); strings.Contains(x, "private") {
+	if x := root.do("GET", manage, "", 200).Body.String(); !strings.Contains(x, `"contact_hint":"private"`) {
 		t.Fatal(x)
 	}
 	task := decode[ModerationTaskDetail](t, root.do("GET", taskList+"/"+pending.Task, "", 200))
+	if len(task.Preview.Fields) != 1 || task.Preview.Fields[0].Key != "contact_hint" || task.Preview.Fields[0].Value != "private" {
+		t.Fatal(task.Preview.Fields)
+	}
 	if task.Preview.AuthorRevealPermission != "community.author.read" || task.Preview.AuthorRevealPath != "/api/v1/"+manage+"/author-reveal" {
 		t.Fatal(task)
 	}
@@ -131,6 +135,58 @@ func TestCommunityModerationAndPrivacy(t *testing.T) {
 	if body := root.do("GET", url+"/comments", "", 200).Body.String(); !strings.Contains(body, `"author":null`) || strings.Contains(body, "Demo member") {
 		t.Fatal(body)
 	}
+}
+
+func TestCommunityContactVisibility(t *testing.T) {
+	f := reviewClients(t)
+	m, other := f.member, f.root
+	p := decode[community.CommunityReceipt](t, m.do("POST", posts, `{"zone":"mutual_aid","channel":"errand","title":"Pickup","body":"Book","mutual_aid":{"contact_hint":"desk"}}`, 200))
+	url := "community/posts/" + p.Code
+	type aidPost struct {
+		ID  string            `json:"id"`
+		Aid map[string]string `json:"mutual_aid"`
+	}
+	check := func(c client, path, status, contact string) {
+		t.Helper()
+		result := decode[struct {
+			aidPost
+			Items []aidPost `json:"items"`
+		}](t, c.do("GET", path, "", 200))
+		post := result.aidPost
+		for _, item := range result.Items {
+			if item.ID == p.ID {
+				post = item
+				break
+			}
+		}
+		hint, present := post.Aid["contact_hint"]
+		if post.ID != p.ID || post.Aid["status"] != status || present != (contact != "") || hint != contact {
+			t.Fatal(path, status, post)
+		}
+	}
+	for _, status := range []string{"open", "in_progress", "completed", "closed"} {
+		if status != "open" {
+			p = decode[community.CommunityReceipt](t, m.do("PATCH", url+"/mutual-aid-status", fmt.Sprintf(`{"expected_revision":%d,"status":%q}`, p.Revision, status), 200))
+		}
+		public := ""
+		if status == "open" || status == "in_progress" {
+			public = "desk"
+		}
+		check(other, posts, status, "")
+		check(other, url, status, public)
+		check(m, posts, status, "desk")
+		check(m, "me/posts", status, "desk")
+		check(m, url, status, "desk")
+		check(other, "admin/community/posts?school=east", status, "desk")
+		check(other, "admin/community/posts/"+p.ID, status, "desk")
+	}
+	other.do("PUT", "admin/policies/community.default_moderation_mode", `{"school":"east","value":"pending","expected_revision":0}`, 200)
+	p = decode[community.CommunityReceipt](t, m.do("PATCH", url, fmt.Sprintf(`{"expected_revision":%d,"body":"Changed"}`, p.Revision), 200))
+	check(m, "me/posts", "closed", "desk")
+	m.do("PATCH", url, fmt.Sprintf(`{"expected_revision":%d,"mutual_aid":{"contact_hint":"updated"}}`, p.Revision), 200)
+	check(m, "me/posts", "closed", "updated")
+	check(other, "admin/community/posts?school=east", "closed", "updated")
+	other.do("GET", url, "", 404)
 }
 
 func TestCommunityRevokeDuringReveal(t *testing.T) {
@@ -160,48 +216,121 @@ func TestCommunityRevokeDuringReveal(t *testing.T) {
 	f.count(1, "SELECT count(*) FROM platform.audit_logs WHERE action='community.author.read'")
 }
 
+func TestHybridSearchIndexes(t *testing.T) {
+	f := reviewClients(t)
+	ctx := t.Context()
+	err := pgx.BeginFunc(ctx, f.member.api.Pool(), func(tx pgx.Tx) error {
+		// The fixture is tiny. Check eligibility, not the cost model's preferred plan.
+		if _, err := tx.Exec(ctx, "SET LOCAL enable_seqscan=off"); err != nil {
+			return err
+		}
+		for _, tc := range []struct {
+			table, fields string
+			indexes       []string
+		}{
+			{"community_posts", "ARRAY[short_code,title,body] || tags", []string{"community_posts_tokens", "community_posts_trgm", "community_posts_fts"}},
+			{"resources", "ARRAY[short_code,title,description] || tags", []string{"resources_search", "resources_trgm", "resources_tsv"}},
+		} {
+			query := "EXPLAIN (FORMAT JSON, COSTS OFF) SELECT id FROM core." + tc.table + " WHERE " + appcore.HybridSearchSQL(tc.fields, "search_tsv", "$1")
+			var plan string
+			if err := tx.QueryRow(ctx, query, "Stargazng").Scan(&plan); err != nil {
+				return err
+			}
+			for _, index := range tc.indexes {
+				if !strings.Contains(plan, `"`+index+`"`) {
+					t.Errorf("missing %s in %s", index, plan)
+				}
+			}
+			t.Log(tc.table, tc.indexes)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCommunityLinkedSearch(t *testing.T) {
 	f := reviewClients(t)
 	m := f.member
-	body := fmt.Sprintf(`{"zone":"square","channel":"course","title":"Stargazing","body":"Bring a telescope","campus_id":%q,"linked_kind":"course","linked_id":%q}`, *f.course.CampusID, f.course.ID)
-	p := decode[community.CommunityReceipt](t, m.do("POST", posts, body, 200))
+	asset := communityImage(t, m, png, 200)
+	body := fmt.Sprintf(`{"zone":"square","channel":"course","title":"Stargazing","body":"Bring a telescope","campus_id":%q,"linked_kind":"course","linked_id":%q`, *f.course.CampusID, f.course.ID)
+	p := decode[community.CommunityReceipt](t, m.do("POST", posts, body+fmt.Sprintf(`,"tags":["sky"],"media_asset_ids":[%q]}`, asset), 200))
 	url := "community/posts/" + p.Code
-	if got := decode[community.CommunityPost](t, m.do("GET", url, "", 200)); got.LinkedCode != f.course.ShortCode {
+	if got := decode[community.CommunityPost](t, m.do("GET", url, "", 200)); got.LinkedCode != f.course.ShortCode || got.LinkedTitle != f.course.Name {
 		t.Fatal(got)
 	}
-	queries := []string{"search?kind=post&q=Stargazing", "schools/east/search?kind=post&q=Stargazing", posts}
-	for _, filter := range []string{"q=Stargazing", "zone=square", "channel=course", "campus=main", "linked_kind=course", "linked_id=" + f.course.ID, "linked_kind=course&linked_id=" + f.course.ID} {
-		queries = append(queries, posts+"?"+filter, "me/posts?"+filter)
+	public := []string{"search?kind=post&q=Stargazing", "schools/east/search?kind=post&q=Stargazing", posts}
+	mine := []string{"me/posts"}
+	for _, filter := range []string{"q=Stargazing", "q=Stargazng", "q=telescope+stargazing", "zone=square", "channel=course", "campus=main"} {
+		public = append(public, posts+"?"+filter)
+		mine = append(mine, "me/posts?"+filter)
 	}
-	for _, q := range queries {
-		if body := m.do("GET", q, "", 200).Body.String(); !strings.Contains(body, p.Code) {
-			t.Fatal(q, body)
-		}
+	var linked []string
+	for _, filter := range []string{"linked_kind=course", "linked_id=" + f.course.ID, "linked_kind=course&linked_id=" + f.course.ID} {
+		linked = append(linked, posts+"?"+filter)
+		mine = append(mine, "me/posts?"+filter)
 	}
-	f.exec("UPDATE core.courses SET status='inactive' WHERE id=$1", f.course.ID)
-	for _, q := range queries {
-		if body := m.do("GET", q, "", 200).Body.String(); strings.Contains(body, p.Code) {
-			t.Errorf("unavailable post in %s: %s", q, body)
-		}
-	}
-	checkStub := func(stub map[string]any) {
+	checkPublic := func(paths []string, want bool) {
 		t.Helper()
-		if len(stub) != 3 || stub["id"] != p.ID || stub["short_code"] != p.Code || stub["unavailable_reason"] != "linked_target_unavailable" {
-			t.Fatal(stub)
+		for _, path := range paths {
+			for _, viewer := range []client{f.root, m} {
+				if result := viewer.do("GET", path, "", 200).Body.String(); strings.Contains(result, p.Code) != want {
+					t.Errorf("%s: want visible=%t, got %s", path, want, result)
+				}
+			}
 		}
 	}
-	checkStub(decode[map[string]any](t, m.do("GET", url, "", 200)))
-	mine := decode[community.CommunityPage[map[string]any]](t, m.do("GET", "me/posts", "", 200))
-	i := slices.IndexFunc(mine.Items, func(item map[string]any) bool { return item["id"] == p.ID })
-	if i < 0 {
-		t.Fatal("missing author's stub")
+	checkPublic(public, true)
+	checkPublic(linked, true)
+	second := decode[community.CommunityReceipt](t, m.do("POST", posts, body+"}", 200))
+	f.exec("UPDATE core.courses SET status='inactive' WHERE id=$1", f.course.ID)
+	checkPublic(public, false)
+	checkPublic(linked, false)
+	stub := decode[map[string]any](t, f.root.do("GET", url, "", 200))
+	if len(stub) != 3 || stub["id"] != p.ID || stub["short_code"] != p.Code || stub["unavailable_reason"] != "linked_target_unavailable" {
+		t.Fatal(stub)
 	}
-	checkStub(mine.Items[i])
-	admin := f.root.do("GET", "admin/community/posts?school=east&linked_id="+f.course.ID, "", 200)
-	if !strings.Contains(admin.Body.String(), p.Code) || !strings.Contains(admin.Body.String(), "Stargazing") {
-		t.Fatal(admin.Body.String())
+	checkFull := func(post community.CommunityPost) {
+		t.Helper()
+		if post.ID != p.ID || post.Title != "Stargazing" || post.Body != "Bring a telescope" ||
+			post.State != "published" || post.Revision != p.Revision || post.Unavailable != "linked_target_unavailable" ||
+			post.LinkedTitle != f.course.Name || !slices.Equal(post.Tags, []string{"sky"}) ||
+			len(post.Images) != 1 || post.Images[0].ID != asset {
+			t.Fatal(post)
+		}
 	}
+	checkFull(decode[community.CommunityPost](t, m.do("GET", url, "", 200)))
+	checkFull(decode[community.CommunityPost](t, f.root.do("GET", "admin/community/posts/"+p.ID, "", 200)))
+	for _, path := range append(mine, "admin/community/posts?school=east&linked_id="+f.course.ID) {
+		c := m
+		if strings.HasPrefix(path, "admin/") {
+			c = f.root
+		}
+		r := c.do("GET", path, "", 200)
+		if !strings.Contains(r.Header().Get("Cache-Control"), "no-store") {
+			t.Fatal(path, r.Header())
+		}
+		items := decode[community.CommunityPage[community.CommunityPost]](t, r).Items
+		i := slices.IndexFunc(items, func(item community.CommunityPost) bool { return item.ID == p.ID })
+		if i < 0 {
+			t.Fatal(path, items)
+		}
+		checkFull(items[i])
+	}
+	image := url + "/images/" + asset
+	f.root.do("GET", image, "", 404)
+	m.do("GET", image, "", 200)
 	m.do("POST", url+"/comments", `{"body":"blocked"}`, 404)
+	m.do("PUT", url+"/like", "", 404)
+	m.do("DELETE", "community/posts/"+second.Code, rev1, 200)
+	m.do("PATCH", url, fmt.Sprintf(`{"expected_revision":%d,"linked_kind":""}`, p.Revision), 200)
+	checkPublic(public, true)
+	checkPublic(linked, false)
+	f.root.do("GET", image, "", 200)
+	if got := decode[community.CommunityPost](t, f.root.do("GET", url, "", 200)); got.Title != "Stargazing" || got.Unavailable != "" || got.LinkedID != "" || got.LinkedTitle != "" {
+		t.Fatal(got)
+	}
 }
 
 func TestCommunityModerationReason(t *testing.T) {

@@ -31,7 +31,7 @@
   "community.op": "楼主",
   "community.like": "点赞",
   "community.withdraw": "确定撤回这条内容吗？",
-  "community.unavailable": "关联内容已不可用，无法查看这篇帖子。",
+  "community.unavailable": "关联内容已不可用，帖子暂不公开。",
   "community.pendingHint": "提交后需审核，通过后才会公开。",
   "search.kinds.post": "帖子",
   "capability.community": "校园社区"

@@ -18,7 +18,7 @@ import SchoolPicker from '../academic/SchoolPicker.vue'
 import Composer from './Composer.vue'
 import LinkedTarget from './LinkedTarget.vue'
 import PostCard from './PostCard.vue'
-import { channels, zones, kinds, useMeta, postPath, type Receipt } from './api'
+import { channels, zones, kinds, useMeta, isStub, postPath, type Receipt } from './api'
 import './community.css'
 const { t } = useI18n()
 const router = useRouter(),
@@ -178,7 +178,7 @@ function retryOptions() {
       >
         <div class="feed">
           <template v-for="p in rows" :key="p.id">
-            <article v-if="'unavailable_reason' in p" class="card muted">
+            <article v-if="isStub(p)" class="card muted">
               {{ t('community.unavailable') }}
             </article>
             <PostCard v-else :post="p" @changed="refetch()" />

@@ -1,6 +1,8 @@
 import { useScopedQuery } from '@stuhelper/vue-core'
 import type { Schema } from '../academic/api'
 export type Post = Exclude<Schema['CommunityPost'], Schema['UnavailablePost']>
+export const isStub = (post: Schema['CommunityPost']): post is Schema['UnavailablePost'] =>
+  !('title' in post)
 export type Comment = Schema['CommunityComment']
 export type Meta = Schema['CommunityMeta']
 export type NewPost = Schema['NewPost']

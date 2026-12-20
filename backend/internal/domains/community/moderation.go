@@ -37,15 +37,15 @@ func (*Extension) LockTargets(ctx context.Context, tx pgx.Tx, ids []string) erro
 func (*Extension) LoadPreview(ctx context.Context, tx pgx.Tx, t moderation.Task) (moderation.Preview, error) {
 	var p moderation.Preview
 	var anon bool
-	var tags, location, timeHint string
+	var tags, location, timeHint, contactHint string
 	path := "/posts/"
 	query := `SELECT x.title,x.body,x.state,x.short_code,x.anonymous,core.join_text(x.tags),
- coalesce(x.mutual_aid->>'location',''),coalesce(x.mutual_aid->>'time_hint','') FROM core.community_posts x `
+ coalesce(x.mutual_aid->>'location',''),coalesce(x.mutual_aid->>'time_hint',''),coalesce(x.mutual_aid->>'contact_hint','') FROM core.community_posts x `
 	if strings.HasPrefix(t.ContentKind, "community_comment") {
 		path = "/comments/"
-		query = `SELECT '',x.body,x.state,p.short_code,x.anonymous,'','','' FROM core.community_comments x JOIN core.community_posts p ON p.id=x.post_id `
+		query = `SELECT '',x.body,x.state,p.short_code,x.anonymous,'','','','' FROM core.community_comments x JOIN core.community_posts p ON p.id=x.post_id `
 	}
-	err := tx.QueryRow(ctx, query+`JOIN core.schools s ON s.id=x.school_id LEFT JOIN core.campuses c ON c.id=x.campus_id WHERE x.id=$1 AND s.slug=$2 AND coalesce(c.slug,'')=$3`, t.TargetID, t.School, t.Campus).Scan(&p.Title, &p.Body, &p.State, &p.ShortCode, &anon, &tags, &location, &timeHint)
+	err := tx.QueryRow(ctx, query+`JOIN core.schools s ON s.id=x.school_id LEFT JOIN core.campuses c ON c.id=x.campus_id WHERE x.id=$1 AND s.slug=$2 AND coalesce(c.slug,'')=$3`, t.TargetID, t.School, t.Campus).Scan(&p.Title, &p.Body, &p.State, &p.ShortCode, &anon, &tags, &location, &timeHint, &contactHint)
 	if err != nil {
 		return p, app.ResourceError(err)
 	}
@@ -54,7 +54,12 @@ func (*Extension) LoadPreview(ctx context.Context, tx pgx.Tx, t moderation.Task)
 		p.AuthorRevealPermission = reveal
 	}
 	if path == "/posts/" {
-		for _, field := range []moderation.Field{{Key: "tags", Value: tags}, {Key: "location", Value: location}, {Key: "time_hint", Value: timeHint}} {
+		for _, field := range []moderation.Field{
+			{Key: "tags", Value: tags},
+			{Key: "location", Value: location},
+			{Key: "time_hint", Value: timeHint},
+			{Key: "contact_hint", Value: contactHint},
+		} {
 			if field.Value != "" {
 				p.Fields = append(p.Fields, field)
 			}

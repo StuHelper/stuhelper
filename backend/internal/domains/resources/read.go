@@ -112,6 +112,7 @@ type position struct {
 type browse struct {
 	SchoolPath
 	ResourcePaging
+	ID        string `query:"id" format:"uuid"`
 	Course    string `query:"course_id" format:"uuid"`
 	Directory string `query:"directory_id" format:"uuid"`
 	Category  string `query:"category_id" format:"uuid"`
@@ -240,10 +241,9 @@ func (e *Extension) Register(a *app.API) {
 	e.transfers(a)
 	app.Register(a, op("GET", schoolPath, "browseResources"), read, func(ctx context.Context, i *browse) (*out[ResourcesPage], error) {
 		return page(ctx, a, publicVersion, i.ResourcePaging, i.Sort, published+`AND s.slug=$6 AND ($7='' OR r.course_id=nullif($7,'')::uuid) AND ($8='' OR r.category_id=nullif($8,'')::uuid)
- AND ($9='' OR r.directory_id=nullif($9,'')::uuid) AND ($10='' OR (core.search_tokens(ARRAY[r.short_code,r.title,r.description] || r.tags) @> core.search_tokens(ARRAY[$10::text])
- AND strpos(lower(core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags)),lower($10))>0)
- OR (length($10)>=3 AND $10::text OPERATOR(extensions.<%) core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags)))
- AND ($11::text='' OR r.attributes->>$11::text=$12)`, i.School, i.Course, i.Category, i.Directory, i.Q, i.Field, i.Value)
+ AND ($9='' OR r.directory_id=nullif($9,'')::uuid) AND ($10='' OR `+app.HybridSearchSQL("ARRAY[r.short_code,r.title,r.description] || r.tags", "r.search_tsv", "$10")+`)
+ AND ($11::text='' OR r.attributes->>$11::text=$12) AND ($13='' OR r.id=nullif($13,'')::uuid)`,
+			i.School, i.Course, i.Category, i.Directory, i.Q, i.Field, i.Value, i.ID)
 	})
 	app.Register(a, op("GET", schoolPath+"/duplicates", "duplicateResources"), private, func(ctx context.Context, i *duplicates) (*out[[]resource], error) {
 		return reply(list(ctx, a.Pool(), publicVersion, published+`AND s.slug=$3 AND r.course_id=(SELECT coalesce(canonical_id,id) FROM core.courses WHERE school_id=s.id AND id=$4)

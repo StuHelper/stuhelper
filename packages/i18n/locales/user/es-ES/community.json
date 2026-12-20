@@ -31,7 +31,7 @@
   "community.op": "Autor",
   "community.like": "Me gusta",
   "community.withdraw": "¿Retirar este contenido?",
-  "community.unavailable": "No se puede ver esta publicación porque el contenido vinculado no está disponible.",
+  "community.unavailable": "El contenido vinculado no está disponible. La publicación está oculta al público.",
   "community.pendingHint": "Los envíos se revisan antes de publicarse.",
   "search.kinds.post": "Publicaciones",
   "capability.community": "Comunidad del campus"

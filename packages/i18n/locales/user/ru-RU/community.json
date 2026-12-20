@@ -31,7 +31,7 @@
   "community.op": "Автор",
   "community.like": "Нравится",
   "community.withdraw": "Отозвать запись?",
-  "community.unavailable": "Публикация недоступна, поскольку связанный объект скрыт.",
+  "community.unavailable": "Связанный материал недоступен. Публикация временно скрыта от других пользователей.",
   "community.pendingHint": "Материалы публикуются после проверки.",
   "search.kinds.post": "Публикации",
   "capability.community": "Сообщество кампуса"

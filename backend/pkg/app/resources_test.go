@@ -353,6 +353,11 @@ func TestResourcePagination(t *testing.T) {
  WITH v AS (INSERT INTO core.resource_versions(resource_id,version_no,state,category_id,title,origin_kind)
  SELECT id,1,state,category_id,title,origin_kind FROM core.resources WHERE title LIKE 'Cursor %' RETURNING id,resource_id)
  UPDATE core.resources r SET active_version_id=v.id FROM v WHERE r.id=v.resource_id`)
+	const byID = "schools/east/resources?id=00000000-0000-4000-8000-000000000004"
+	if result := decode[resources.ResourcesPage](t, f.member.do("GET", byID, "", 200)); len(result.Items) != 1 || result.Items[0].Code != "9000000004" {
+		t.Fatal(result)
+	}
+	f.member.do("GET", "schools/east/resources?id=bad", "", 422)
 	for _, tc := range []struct{ path, change, want string }{
 		{"schools/east/resources?q=Cursor&sort=recent", "&field=year", "7654321"},
 		{"schools/east/resources?q=Cursor&sort=title", "&course_id=" + f.course.ID, "2346157"},

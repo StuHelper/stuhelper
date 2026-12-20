@@ -31,7 +31,7 @@
   "community.op": "작성자",
   "community.like": "좋아요",
   "community.withdraw": "이 내용을 철회할까요?",
-  "community.unavailable": "연결된 항목을 사용할 수 없어 이 게시물을 볼 수 없습니다.",
+  "community.unavailable": "연결된 콘텐츠를 사용할 수 없어 게시물이 일시적으로 비공개 상태입니다.",
   "community.pendingHint": "제출 후 검토를 거쳐 공개됩니다.",
   "search.kinds.post": "게시물",
   "capability.community": "캠퍼스 커뮤니티"

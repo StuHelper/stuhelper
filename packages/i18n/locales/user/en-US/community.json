@@ -31,7 +31,7 @@
   "community.op": "Author",
   "community.like": "Like",
   "community.withdraw": "Withdraw this entry?",
-  "community.unavailable": "This post is unavailable because its linked content is no longer accessible.",
+  "community.unavailable": "The linked content is unavailable. This post is hidden from the public.",
   "community.pendingHint": "Submissions are reviewed before publication.",
   "search.kinds.post": "Posts",
   "capability.community": "Campus community"

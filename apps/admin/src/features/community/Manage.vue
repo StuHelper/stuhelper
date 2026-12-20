@@ -59,7 +59,7 @@ const rows = computed(
   () =>
     pages.data.value?.pages
       .flatMap((p) => p.items)
-      .filter((r): r is Entry => !('unavailable_reason' in r)) ?? [],
+      .filter((r): r is Entry => 'title' in r || 'post_id' in r) ?? [],
 )
 const item = ref<Entry>()
 const attachment = ref<{ name: string; url: string }>()
@@ -194,6 +194,9 @@ const states = ['published', 'pending', 'hidden', 'removed', 'withdrawn']
           <template v-if="column.key === 'title'"
             ><span class="break-words">{{ record.title || record.body.slice(0, 120) }}</span> ·
             <code>{{ record.short_code }}</code>
+            <Tag v-if="record.unavailable_reason" color="warning">{{
+              t('community.unavailable')
+            }}</Tag>
             <Tag v-if="record.pinned">{{ t('community.pinned') }}</Tag><Tag v-if="record.locked">{{
               t('community.locked')
             }}</Tag>
@@ -224,8 +227,21 @@ const states = ['published', 'pending', 'hidden', 'removed', 'withdrawn']
           <p>
             {{ t('community.' + item.zone) }} · {{ t('community.' + item.channel) }} ·
             {{ item.tags.join(' · ') }}
-          </p></template
-        >
+          </p>
+          <Tag v-if="item.unavailable_reason" color="warning">{{ t('community.unavailable') }}</Tag>
+          <dl v-if="item.mutual_aid" class="grid grid-cols-[auto_1fr] gap-2">
+            <template v-if="item.mutual_aid.status">
+              <dt>{{ t('community.mutual_aid') }}</dt>
+              <dd>{{ t('community.' + item.mutual_aid.status) }}</dd>
+            </template>
+            <template v-for="key in ['location', 'time_hint', 'contact_hint'] as const" :key="key">
+              <template v-if="item.mutual_aid[key]">
+                <dt>{{ t('page.moderation.fields.community.' + key) }}</dt>
+                <dd>{{ item.mutual_aid[key] }}</dd>
+              </template>
+            </template>
+          </dl>
+        </template>
         <p class="whitespace-pre-wrap">{{ item.body }}</p>
         <bdi>{{
           item.anonymous

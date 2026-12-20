@@ -9,7 +9,7 @@ import { useToast } from '../../shared/ui/toast'
 import type { Schema } from '../academic/api'
 import Composer from './Composer.vue'
 import EntryActions from './EntryActions.vue'
-import { postPath, type Post, type Receipt } from './api'
+import { isStub, postPath, type Post, type Receipt } from './api'
 import './community.css'
 const { t } = useI18n()
 const toast = useToast()
@@ -42,7 +42,7 @@ function saved(result: Receipt) {
       @retry="refetch()"
     >
       <article v-for="p in rows" :key="p.id" class="card stack">
-        <p v-if="'unavailable_reason' in p">{{ t('community.unavailable') }}</p>
+        <p v-if="isStub(p)">{{ t('community.unavailable') }}</p>
         <template v-else>
           <RouterLink
             v-if="p.state === 'published'"
@@ -54,6 +54,9 @@ function saved(result: Receipt) {
           <div class="tools">
             <StatusTag :tone="p.state === 'published' ? 'success' : 'warning'">{{
               t('resources.' + p.state)
+            }}</StatusTag>
+            <StatusTag v-if="p.unavailable_reason" tone="warning">{{
+              t('community.unavailable')
             }}</StatusTag>
             <button
               v-if="!p.locked && ['pending', 'published'].includes(p.state)"

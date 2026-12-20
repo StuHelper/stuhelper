@@ -39,7 +39,7 @@
   line-height: 1.65;
   overflow-wrap: anywhere;
 }
-.community .tag {
+.community .tag:where(:not(.tag-warning, .tag-success)) {
   color: var(--accent);
   background: var(--accent-soft);
   padding: 0.2rem 0.625rem;

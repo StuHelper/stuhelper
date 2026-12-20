@@ -133,6 +133,11 @@ func TestCatalogReads(t *testing.T) {
 		t.Fatal(detail)
 	}
 	teacher := detail.Teachers[0]
+	byID := decode[catalog.TeachersPage](t, member.do("GET", "schools/east/teachers?id="+teacher.ID, "", 200))
+	if len(byID.Items) != 1 || byID.Items[0].ID != teacher.ID || byID.Total != 1 {
+		t.Fatal(byID)
+	}
+	member.do("GET", "schools/east/teachers?id=bad", "", 422)
 	member.do("GET", "schools/west/courses/"+math.ShortCode, "", 404)
 	member.do("GET", "schools/west/teachers/"+teacher.ShortCode, "", 404)
 	member.do("GET", "catalog/courses/"+math.ShortCode, "", 200)
