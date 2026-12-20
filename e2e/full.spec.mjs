@@ -39,7 +39,7 @@ test('Web • all languages, RTL layout, strong validators and real 304', async 
   await expect(webTheme(page)).toHaveCSS('width', '36px')
   await expect(page.locator('.footer-settings .locale')).toHaveCSS('width', '36px')
   await expect(page.locator('form.login')).toHaveCount(0)
-  for (const lang of ['zh-CN', 'zh-TW', 'en-US', 'fr-FR', 'ru-RU', 'ja-JP', 'ko-KR', 'es-ES', 'ar-EG']) {
+  for (const lang of ['zh-CN', 'en-US', 'fr-FR', 'ru-RU', 'ja-JP', 'ko-KR', 'es-ES', 'ar-EG']) {
     await changeLanguage(page, lang)
     await expect(page.locator('html')).toHaveAttribute('lang', lang)
     await expect(page.locator('html')).toHaveAttribute('dir', lang === 'ar-EG' ? 'rtl' : 'ltr')

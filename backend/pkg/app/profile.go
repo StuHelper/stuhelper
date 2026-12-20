@@ -43,7 +43,7 @@ type profileInput struct {
 		AvatarURL       *string       `json:"avatar_url,omitempty" maxLength:"1024" pattern:"^(https://[^[:space:]]+)?$"`
 		Bio             *string       `json:"bio,omitempty" maxLength:"500"`
 		PreferredSchool *string       `json:"preferred_school,omitempty" maxLength:"100"`
-		PreferredLocale *string       `json:"preferred_locale,omitempty" enum:"zh-CN,zh-TW,en-US,fr-FR,ru-RU,ja-JP,ko-KR,es-ES,ar-EG"`
+		PreferredLocale *string       `json:"preferred_locale,omitempty" enum:"zh-CN,en-US,fr-FR,ru-RU,ja-JP,ko-KR,es-ES,ar-EG"`
 		Privacy         *PrivacyPatch `json:"privacy_settings,omitempty"`
 	}
 }

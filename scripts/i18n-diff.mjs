@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 export const tiers = {
   admin: ['zh-CN', 'en-US'],
-  user: ['zh-CN', 'zh-TW', 'en-US', 'fr-FR', 'ru-RU', 'ja-JP', 'ko-KR', 'es-ES', 'ar-EG'],
+  user: ['zh-CN', 'en-US', 'fr-FR', 'ru-RU', 'ja-JP', 'ko-KR', 'es-ES', 'ar-EG'],
 }
 export const root = 'packages/i18n/locales'
 export const read = (file) => JSON.parse(readFileSync(file, 'utf8'))

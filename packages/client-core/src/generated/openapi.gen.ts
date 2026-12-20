@@ -1575,7 +1575,7 @@ export interface components {
         PrivacyPatch: { show_avatar?: boolean; show_bio?: boolean; show_school?: boolean; };
         Problem: { code: string; detail: string; status: number; title: string; type: string; };
         Profile: { avatar_url: string; bio: string; closure_effective_at: string | null; display_name: string; preferred_locale: string; preferred_school: string; privacy_settings: components["schemas"]["Privacy"]; username: string; username_changed_at: string | null; };
-        ProfileInputBody: { avatar_url?: string; bio?: string; display_name?: string; preferred_locale?: "zh-CN" | "zh-TW" | "en-US" | "fr-FR" | "ru-RU" | "ja-JP" | "ko-KR" | "es-ES" | "ar-EG"; preferred_school?: string; privacy_settings?: components["schemas"]["PrivacyPatch"]; username?: string; };
+        ProfileInputBody: { avatar_url?: string; bio?: string; display_name?: string; preferred_locale?: "zh-CN" | "en-US" | "fr-FR" | "ru-RU" | "ja-JP" | "ko-KR" | "es-ES" | "ar-EG"; preferred_school?: string; privacy_settings?: components["schemas"]["PrivacyPatch"]; username?: string; };
         PublicAuthor: { avatar_url: string; display_name: string; username: string; };
         PublicProfileRow: { avatar_url: string; bio: string; display_name: string; preferred_school: string; username: string; };
         Ratings: { difficulty: number; grading: number; quality: number; recommendation: number; workload: number; };
