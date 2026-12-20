@@ -19,8 +19,17 @@ func (e *Extension) complete(ctx context.Context, p *pgxpool.Pool, u *Upload, f 
 	defer cancel()
 	driver := e.Storage.Kind()
 	var owned string
+	defer func() {
+		if owned != "" && u.State != "ready" {
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			_, _ = p.Exec(cleanup, "UPDATE core.media_blobs SET state='deleting',updated_at=now()-interval '11 minutes' WHERE id=$1 AND state='uploading'", owned)
+		}
+	}()
 	for {
 		var id, key string
+		// Publish the result only after both the asset and the upload commit.
+		next := *u
 		err := pgx.BeginFunc(ctx, p, func(tx pgx.Tx) error {
 			var state string
 			err := tx.QueryRow(ctx, `SELECT id::text,state FROM core.media_blobs WHERE storage_driver=$1 AND sha256=$2 AND state IN ('ready','uploading') FOR UPDATE`, driver, u.SHA).Scan(&id, &state)
@@ -34,23 +43,24 @@ func (e *Extension) complete(ctx context.Context, p *pgxpool.Pool, u *Upload, f 
 			if state == "uploading" && owned != id {
 				return nil
 			}
-			if err = attach(ctx, tx, u, uid, purpose, id); err != nil {
+			if err = attach(ctx, tx, &next, uid, purpose, id); err != nil {
 				return err
 			}
-			return tx.QueryRow(ctx, `UPDATE core.media_uploads SET state='ready',uploaded_bytes=declared_size,expected_sha256=$2,detected_mime=$3,blob_id=$4,asset_id=$5,updated_at=now() WHERE id=$1 AND state='completing' RETURNING id::text`, u.ID, u.SHA, u.MIME, id, u.Asset).Scan(&u.ID)
+			return tx.QueryRow(ctx, `UPDATE core.media_uploads SET state='ready',uploaded_bytes=declared_size,expected_sha256=$2,detected_mime=$3,blob_id=$4,asset_id=$5,updated_at=now() WHERE id=$1 AND state='completing' RETURNING id::text`, u.ID, u.SHA, u.MIME, id, next.Asset).Scan(&next.ID)
 		})
 		if errors.Is(err, pgx.ErrNoRows) && key == "" && id == "" {
 			continue
 		}
-		if err != nil || u.State == "ready" {
+		if err != nil {
 			return err
+		}
+		if next.State == "ready" {
+			*u = next
+			return nil
 		}
 		if key != "" {
 			owned = id
 			if err = e.Storage.Put(ctx, key, f); err != nil {
-				cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-				defer cancel()
-				_, _ = p.Exec(cleanup, "UPDATE core.media_blobs SET state='deleting',updated_at=now()-interval '11 minutes' WHERE id=$1 AND state='uploading'", id)
 				return err
 			}
 		} else {
@@ -94,12 +104,15 @@ func (e *Extension) AfterClosure(ctx context.Context, p *pgxpool.Pool, uid strin
 	}
 	return nil
 }
+
+const decrementRefs = `, counts AS (SELECT blob_id,count(*) n FROM released GROUP BY blob_id)
+ UPDATE core.media_blobs b SET ref_count=ref_count-counts.n,updated_at=now() FROM counts WHERE b.id=counts.blob_id`
+
 func Release(ctx context.Context, tx pgx.Tx, uid, target string) error {
 	_, err := tx.Exec(ctx, `WITH released AS (UPDATE core.media_assets a SET state='deleted',updated_at=now()
  WHERE a.owner_id=$1 AND ((a.state='staging' AND $2='') OR (a.state='active' AND a.module='resources' AND a.target_id=nullif($2,'')::uuid))
  AND NOT EXISTS (SELECT FROM core.resource_files f WHERE f.media_asset_id=a.id)
- RETURNING blob_id), counts AS (SELECT blob_id,count(*) n FROM released GROUP BY blob_id)
- UPDATE core.media_blobs b SET ref_count=ref_count-counts.n,updated_at=now() FROM counts WHERE b.id=counts.blob_id`, uid, target)
+ RETURNING blob_id)`+decrementRefs, uid, target)
 	return err
 }
 
@@ -147,7 +160,18 @@ func (e *Extension) expire(ctx context.Context, p *pgxpool.Pool) error {
 			}
 		}
 		if len(keys) < 200 {
-			return nil
+			break
+		}
+	}
+	for {
+		// The batch may contain many assets for one blob. Drain until no references changed.
+		tag, err := p.Exec(ctx, `WITH candidates AS (
+ SELECT id FROM core.media_assets a WHERE state='staging' AND created_at<now()-interval '24 hours'
+ AND NOT EXISTS (SELECT FROM core.resource_files f WHERE f.media_asset_id=a.id)
+ ORDER BY created_at,id LIMIT 200 FOR UPDATE SKIP LOCKED),
+ released AS (UPDATE core.media_assets SET state='deleted',updated_at=now() WHERE id IN (SELECT id FROM candidates) RETURNING blob_id)`+decrementRefs)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
 		}
 	}
 }

@@ -79,12 +79,7 @@ const contentKindOptions = computed(() =>
         <Select
           id="moderationview-field-1"
           v-model:value="filters.state"
-          @change="
-            () => {
-              filters.content_kind = ''
-              emit('submit')
-            }
-          "
+          @change="emit('submit')"
           class="w-full md:w-40"
           :disabled="locked"
           :options="[{ value: '', label: t('page.common.all') }, ...stateOptions]"
@@ -94,12 +89,7 @@ const contentKindOptions = computed(() =>
         <Select
           id="moderationview-field-2"
           v-model:value="filters.content_kind"
-          @change="
-            () => {
-              filters.content_kind = ''
-              emit('submit')
-            }
-          "
+          @change="emit('submit')"
           class="w-full md:w-36"
           :disabled="locked"
           :options="[{ value: '', label: t('page.common.all') }, ...contentKindOptions]"
@@ -113,12 +103,7 @@ const contentKindOptions = computed(() =>
         <Select
           id="moderationview-field-category"
           v-model:value="filters.category"
-          @change="
-            () => {
-              filters.content_kind = ''
-              emit('submit')
-            }
-          "
+          @change="emit('submit')"
           class="w-full md:w-44"
           show-search
           option-filter-prop="label"

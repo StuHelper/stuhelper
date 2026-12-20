@@ -173,7 +173,9 @@ function finish(submit: boolean) {
     body: {
       ...form,
       directory_id: form.directory_id || undefined,
-      attributes: { ...form.attributes },
+      attributes: Object.fromEntries(
+        Object.entries(form.attributes ?? {}).filter(([, value]) => value != null && value !== ''),
+      ),
       tags: tags.value
         .split(',')
         .map((t) => t.trim())

@@ -16,6 +16,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type Extension struct{ Storage *storage.Extension }
@@ -127,12 +128,12 @@ func (e *Extension) create(ctx context.Context, a *app.API, in *createUpload) (U
 		}
 		if b.Reuse && b.SHA != "" {
 			var blob string
-			err := tx.QueryRow(ctx, `SELECT b.id::text,b.mime_type FROM core.media_assets a JOIN core.media_blobs b ON b.id=a.blob_id WHERE a.owner_id=$1 AND a.purpose=$2 AND a.state IN ('staging','active') AND b.sha256=$3 AND b.size_bytes=$4 AND b.storage_driver=$5 AND b.state='ready' LIMIT 1 FOR UPDATE OF b`, uid, b.Purpose, b.SHA, b.Size, e.Storage.Kind()).Scan(&blob, &u.MIME)
+			err := tx.QueryRow(ctx, `SELECT b.id::text,a.mime_type FROM core.media_assets a JOIN core.media_blobs b ON b.id=a.blob_id WHERE a.owner_id=$1 AND a.purpose=$2 AND a.state IN ('staging','active') AND b.sha256=$3 AND b.size_bytes=$4 AND b.storage_driver=$5 AND b.state='ready' LIMIT 1 FOR UPDATE OF b`, uid, b.Purpose, b.SHA, b.Size, e.Storage.Kind()).Scan(&blob, &u.MIME)
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return u, err
 			}
 			if err == nil {
-				if !l.Allows(u.MIME, u.Filename) {
+				if !l.allowsUpload(u, b.Purpose) {
 					return u, unsupported()
 				}
 				if err = attach(ctx, tx, &u, uid, b.Purpose, blob); err != nil {
@@ -154,11 +155,15 @@ func (e *Extension) create(ctx context.Context, a *app.API, in *createUpload) (U
 		return u, err
 	})
 }
+func (l Limits) allowsUpload(u Upload, purpose string) bool {
+	return l.Allows(u.MIME, u.Filename) && (purpose == "resource_file" || group(u.MIME, u.Filename) == "image")
+}
+
 func attach(ctx context.Context, tx pgx.Tx, u *Upload, uid, purpose, blob string) error {
 	u.State = "ready"
 	u.Uploaded = u.Size
 	return tx.QueryRow(ctx, `WITH ref AS (UPDATE core.media_blobs SET ref_count=ref_count+1,state='ready',updated_at=now() WHERE id=$1 AND state IN ('ready','uploading') RETURNING *)
- INSERT INTO core.media_assets(owner_id,blob_id,purpose,filename,mime_type,size_bytes,sha256,state) SELECT $2,id,$3,$4,mime_type,size_bytes,sha256,'staging' FROM ref RETURNING id::text`, blob, uid, purpose, u.Filename).Scan(&u.Asset)
+ INSERT INTO core.media_assets(owner_id,blob_id,purpose,filename,mime_type,size_bytes,sha256,state) SELECT $2,id,$3,$4,$5,size_bytes,sha256,'staging' FROM ref RETURNING id::text`, blob, uid, purpose, u.Filename, u.MIME).Scan(&u.Asset)
 }
 
 type timedReader struct{ *chunk }
@@ -168,6 +173,22 @@ func (r timedReader) Read(b []byte) (int, error) {
 	_ = r.controller.SetWriteDeadline(time.Now().Add(30 * time.Second))
 	return r.reader.Read(b)
 }
+
+// Guard the file rollback with the original offset. A lost database reply
+// can mean the chunk already committed and a new writer took over.
+func restoreChunk(ctx context.Context, pool *pgxpool.Pool, id string, offset int64, dirty *os.File) error {
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, "UPDATE core.media_uploads SET state='open',uploaded_bytes=$2,updated_at=now() WHERE id=$1 AND state='completing' AND uploaded_bytes=$2", id, offset)
+		if err != nil || tag.RowsAffected() == 0 || dirty == nil {
+			return err
+		}
+		if err = dirty.Truncate(offset); err != nil {
+			return err
+		}
+		return dirty.Sync()
+	})
+}
+
 func (e *Extension) append(ctx context.Context, a *app.API, in *chunk) (u Upload, err error) {
 	uid := app.Current(ctx).ID
 	pool := a.Pool()
@@ -180,15 +201,29 @@ func (e *Extension) append(ctx context.Context, a *app.API, in *chunk) (u Upload
 	if err != nil {
 		return u, err
 	}
+	var f, dirty *os.File
+	var completing bool
 	defer func() {
-		if err != nil || u.State == "ready" {
-			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-			defer cancel()
-			if err != nil {
-				_, _ = pool.Exec(cleanup, "UPDATE core.media_uploads SET state='aborted',updated_at=now() WHERE id=$1 AND state='completing'", u.ID)
-			}
-			_ = e.clean(cleanup, pool, key)
+		if f != nil {
+			defer func() { _ = f.Close() }()
 		}
+		if err == nil && u.State != "ready" {
+			return
+		}
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if err != nil {
+			var problem *app.Problem
+			terminal := errors.As(err, &problem) && problem.Status < 500
+			if !completing && !terminal {
+				if restoreErr := restoreChunk(cleanup, pool, u.ID, in.Offset, dirty); restoreErr != nil {
+					err = errors.Join(err, restoreErr)
+				}
+				return
+			}
+			_, _ = pool.Exec(cleanup, "UPDATE core.media_uploads SET state='aborted',updated_at=now() WHERE id=$1 AND state='completing'", u.ID)
+		}
+		_ = e.clean(cleanup, pool, key)
 	}()
 	limits, err := Policy(ctx, a, school)
 	if err != nil {
@@ -203,11 +238,10 @@ func (e *Extension) append(ctx context.Context, a *app.API, in *chunk) (u Upload
 	if err = os.MkdirAll(e.Storage.Staging(), 0700); err != nil {
 		return u, err
 	}
-	f, err := os.OpenFile(filepath.Join(e.Storage.Staging(), key), os.O_CREATE|os.O_RDWR, 0600)
+	f, err = os.OpenFile(filepath.Join(e.Storage.Staging(), key), os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return u, err
 	}
-	defer func() { _ = f.Close() }()
 	offset, err := f.Seek(0, io.SeekEnd)
 	if err != nil {
 		return u, err
@@ -215,6 +249,7 @@ func (e *Extension) append(ctx context.Context, a *app.API, in *chunk) (u Upload
 	if offset != u.Uploaded {
 		return u, app.Conflict()
 	}
+	dirty = f
 	n, err := io.Copy(f, io.LimitReader(timedReader{in}, u.Size-offset+1))
 	if err != nil {
 		return u, err
@@ -247,9 +282,10 @@ func (e *Extension) append(ctx context.Context, a *app.API, in *chunk) (u Upload
 	if u.MIME, err = sniff(f, u.Filename); err != nil {
 		return u, err
 	}
-	if !limits.Allows(u.MIME, u.Filename) || purpose != "resource_file" && group(u.MIME, u.Filename) != "image" {
+	if !limits.allowsUpload(u, purpose) {
 		return u, unsupported()
 	}
+	completing = true
 	err = e.complete(ctx, pool, &u, f, uid, purpose)
 	return u, err
 }

@@ -298,3 +298,43 @@ it('rejects oversized and cross-origin previews before reading the body', async 
     http.preview('https://example.org' + path, new AbortController().signal),
   ).rejects.toMatchObject({ status: 400 })
 })
+it('retries guarded previews once and preserves problem codes', async () => {
+  const handler = vi.fn().mockResolvedValue('retry')
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json(
+        { code: 'guard_challenge' },
+        { status: 403, headers: { 'X-Guard-Challenge': 'required' } },
+      ),
+    )
+    .mockResolvedValueOnce(new Response('preview', { headers: { 'Content-Type': 'text/plain' } }))
+    .mockResolvedValueOnce(Response.json({ code: 'consent_required' }, { status: 403 }))
+  const { http } = setup(send, new GuardChallengeCoordinator(handler))
+  const session = http.binarySignal
+  const preview = () =>
+    http.preview('/api/v1/resources/1234567890/files/abc/preview', new AbortController().signal)
+  expect(await (await preview()).text()).toBe('preview')
+  expect(handler).toHaveBeenCalledOnce()
+  expect(session.aborted).toBe(false)
+  await expect(preview()).rejects.toMatchObject({
+    status: 403,
+    code: 'consent_required',
+    handled: true,
+  })
+  expect(session.aborted).toBe(true)
+  expect(send).toHaveBeenCalledTimes(3)
+})
+it('cancels an unsupported preview stream without consuming it', async () => {
+  const cancel = vi.fn()
+  const { http } = setup(
+    async () =>
+      new Response(new ReadableStream({ cancel }), {
+        headers: { 'Content-Type': 'image/svg+xml' },
+      }),
+  )
+  await expect(
+    http.preview('/api/v1/resources/1234567890/files/abc/preview', new AbortController().signal),
+  ).rejects.toMatchObject({ status: 415 })
+  expect(cancel).toHaveBeenCalledOnce()
+})

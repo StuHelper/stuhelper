@@ -91,11 +91,22 @@ func (c Config) SecureOrigins() (secure bool, err error) {
 	return !plain, nil
 }
 
+func newPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return nil, err
+	}
+	// Match the resource search cutoff with the indexable <% operator.
+	// Catalog queries additionally require word_similarity > 0.8.
+	cfg.ConnConfig.RuntimeParams["pg_trgm.word_similarity_threshold"] = "0.45"
+	return pgxpool.NewWithConfig(ctx, cfg)
+}
+
 func Open(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 	if dsn == "" {
 		return nil, fmt.Errorf("missing DATABASE_URL")
 	}
-	p, err := pgxpool.New(ctx, dsn)
+	p, err := newPool(ctx, dsn)
 	if err != nil {
 		return nil, err
 	}
@@ -209,7 +220,7 @@ func (b *Builder) Migrate(ctx context.Context, c Config) error {
 }
 
 func runtimePool(lc fx.Lifecycle, c Config) (*pgxpool.Pool, error) {
-	p, err := pgxpool.New(context.Background(), c.DatabaseURL)
+	p, err := newPool(context.Background(), c.DatabaseURL)
 	if err != nil {
 		return nil, err
 	}

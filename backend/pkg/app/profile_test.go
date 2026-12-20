@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 
@@ -57,7 +58,11 @@ func testAPI(t *testing.T, c Config) (*API, *pgxpool.Pool) {
 
 func (c client) do(method, path, body string, status int) *httptest.ResponseRecorder {
 	c.t.Helper()
-	r := httptest.NewRequest(method, "/api/v1/"+path, strings.NewReader(body))
+	return c.doReader(method, path, strings.NewReader(body), status)
+}
+func (c client) doReader(method, path string, body io.Reader, status int) *httptest.ResponseRecorder {
+	c.t.Helper()
+	r := httptest.NewRequest(method, "/api/v1/"+path, body)
 	r.Header.Set("Origin", localOrigin)
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Idempotency-Key", rand.Text())

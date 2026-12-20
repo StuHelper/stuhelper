@@ -16,7 +16,7 @@
 - **登录认证与外部身份**：
   - 公开核心以 `golang.org/x/oauth2` 与 `github.com/coreos/go-oidc/v3` 实现 BFF OIDC 授权码登录。登录态校验使用短时签名 Cookie、`state`、`nonce` 和 PKCE `S256`。服务端通过 Discovery 和 JWKS 验证 ID Token，浏览器只接收本地会话与 CSRF Cookie。
   - 扩展侧如需调用特定身份服务商的管理 API，直接引入对应官方 SDK，不手写 HTTP 请求拼接或自研上游缓存层。
-- **搜索**：PostgreSQL 18 的 `extensions` Schema 单独安装 `pg_trgm`，运行角色只可使用该 Schema 和执行扩展函数。业务对象白名单仍只覆盖五个业务 Schema。`core.search_tokens` 只生成相邻双字符，单字查询用 `strpos` 核对。三字符以上可做相似度检索。资料按短码、标题、前缀、正文匹配和 `ts_rank_cd` 排序。生成列和索引用不可变的 `core.join_text(text[])` 按原序连接文本，避免 `array_to_string` 的稳定性限制。
+- **搜索**：PostgreSQL 18 的 `extensions` Schema 单独安装 `pg_trgm`，运行角色只可使用该 Schema 和执行扩展函数。业务对象白名单仍只覆盖五个业务 Schema。`core.search_tokens` 只生成相邻双字符，单字查询用 `strpos` 核对。三字符以上可做相似度检索。应用连接将 `pg_trgm.word_similarity_threshold` 设为 `0.45`，资料搜索和浏览用 `<%` 匹配短码、标题、正文和标签的组合索引。学校、课程和教师仍要求词相似度大于 `0.8`。资料按短码、标题、前缀、正文匹配和 `ts_rank_cd` 排序。生成列和索引用不可变的 `core.join_text(text[])` 按原序连接文本，避免 `array_to_string` 的稳定性限制。
 - **前端与跨端样式**：
   - 从后端导出的 OpenAPI 生成唯一 TypeScript 客户端，业务页面统一通过 `@stuhelper/client-core` 与 `@stuhelper/vue-core`（封装 `@tanstack/vue-query`）发请求，并由 ESLint 拦截业务组件直接调用裸 `fetch`、`axios` 或未封装的查询 Hook。`useScopedMutation` 按 Stripe / IETF `Idempotency-Key` 语义在网络异常或 `>=500` 响应且入参快照未变、会话未切换时自动复用同一幂等键，在成功、`4xx`、`reset()` 或入参变化后自动轮换新键。
   - `packages/design-tokens`（遵循 W3C DTCG 规范）是全端唯一设计令牌真源，统一编译产出 Web CSS 变量（`tokens.gen.css`）、桌面 Admin CSS 变量（`admin.gen.css`）、小程序 WXSS 变量（`miniprogram.gen.wxss`）与强类型 TS/原生常量（`tokens.gen.ts`）。
@@ -42,7 +42,7 @@
 
 - **关系表 RBAC（M1a）**：在 `platform` Schema 下通过 `platform.roles`、`platform.role_permissions`、`platform.role_bindings` 三张标准关系表配合 `sqlc` 实时查库鉴权，不引入独立权限守护进程，也不维护多节点内存权限缓存或多余的 `*_revisions` 历史表。授权变更与只追加的 `platform.audit_logs` 在同一事务内提交，撤权立即生效。
 - **管理员资格与撤权**：只有 `status='active'` 且注销时间为空或晚于当前时间的账号可获新绑定。申请注销、最终注销及全局撤权先锁定系统 `super_admin` 角色行，再核对其他账号的全局绑定。四维均为 `*` 的活跃超级管理员至少保留一人。查询匿名作者、读取隐私信息、角色与绑定写入和审核决策取得资源锁后，在原事务重新查询主体状态、角色绑定和权限，幂等回放也必须通过复核。
-- **跨校区迁移**：课程、教师更新或合并时，评价、资料及对应的 `waiting` 审核任务与目标校区在同一事务同步，已有审核结论的任务与历史审计沿用原范围。合并会提升迁移草稿的修订号。含两个校区的快照按 `(school, "*", "catalog", "*")` 写审计，包括从指定校区改为全校或反向变更。同校区操作保留具体校区。
+- **跨校区迁移**：评价跟随评价对象的校区。资料校区由必填的课程决定，课程变更校区或合并时，资料及对应的 `waiting` 审核任务在同一事务同步校区。教师变更校区不影响资料，教师合并只更新资料的教师关联、修订号和待审任务的目标修订号。已有审核结论的任务与历史审计沿用原范围。合并会提升迁移草稿的修订号。含两个校区的快照按 `(school, "*", "catalog", "*")` 写审计，包括从指定校区改为全校或反向变更。同校区操作保留具体校区。
 - **会话隔离**：每个标签页在 `/api/v1/auth/session` 确认主体时绑定 CSRF Cookie 快照。写操作及挑战重试在发送前核对快照，缺失或变化就中止并重新查询会话。登录、退出与切号通过 `BroadcastChannel('stuhelper:auth')` 通知其他标签页，不传令牌。页面在 `focus` 和 `pageshow` 时也核对 Cookie。换号、会话失效或 403 复核失败时递增 `sessionEpoch`，清空 HTTP、查询、变更缓存和表单。403 复核确认主体未变时保留编辑和错误提示。
 - **多层级作用域**：角色绑定维度为 `(school, campus, module, group_id)`（`*` 表示通配），支持全站、全校、单校区及单校区单模块版主等精细授权。非超级管理员向下委派权限时，严格校验目标权限点与作用域均为自身子集，且不允许委派 `platform.*` 权限。
 - **启动期路由自检**：所有接口统一通过 `app.Register` 注册。启动时校验每条路由的 `Auth`、`Cache`、`Guard` 与 `Consent`。Admin 路由还必须声明 `Permission` 与 `Scope`，缺项即拒绝启动。核心和扩展路由共同决定权限种子、OpenAPI 元数据和动态多语言键。
@@ -63,9 +63,9 @@
 
 - **文件存储**：`STUHELPER_STORAGE_DRIVER` 默认使用 `local`。`STUHELPER_STORAGE_ROOT` 指定本地对象与暂存目录，默认 `data/storage`。迁移和服务进程共享可写目录。云端驱动仍在本地暂存分块，完成后由服务器上传。
 - **驱动配置**：以下变量均使用 `STUHELPER_STORAGE_` 前缀。S3 读取 `BUCKET`、`REGION`、`ACCESS_KEY`、`SECRET_KEY`，可选 `ENDPOINT` 和 `PATH_STYLE=true`。COS 读取桶的 HTTPS `ENDPOINT`、`ACCESS_KEY` 和 `SECRET_KEY`，校验 CRC64。BHpan 使用运营方专用资料库的 `ENDPOINT`、`ROOT_ID`、`TOKEN`，另可用 `DATA_ORIGINS` 指定空格分隔的 HTTPS 数据源。管理端仅显示驱动名称、健康状态、就绪对象数和字节总数。
-- **流式上传**：每个用户最多同时打开 20 个上传。客户端按 4 MiB 顺序提交，服务端逐块设置读写期限，在完整接收后核对 SHA-256、文件类型和学校策略。只有本人已有的可用附件可以免传。跨账号复用必须先收到完整字节，再锁定就绪对象并创建独立附件。
-- **版本与权限**：草稿和待审版本共用唯一约束。提交修改不影响已发布版本，审核通过才切换版本指针。资料分类和目录由 `resources.manage` 管理，内容直管使用 `resources.moderate`，通用队列按 `moderation.decide` 和学校、校区、模块过滤。队列从 `summary.kinds` 获取操作、快捷键和变更展示方式。账号到期立即隐藏署名，注销事务清理未发布内容并释放引用。
-- **下载与回收**：预览仅开放 PDF、PNG、JPEG、WebP、GIF、纯文本和 Markdown。ZIP 清单绑定账号与学校，10 分钟后过期，最多 50 个文件、合计 2 GiB。服务端在写响应前验证整份清单，逐项写入时重新核对发布状态。River 每小时清理过期上传和清单。零引用对象先在短事务中标记为 `deleting`，再在事务外删除，成功后标记为 `deleted`。物理键包含 UUIDv7，同一内容重新上传时不会与旧对象共用键。
+- **流式上传**：每个用户最多同时打开 20 个上传。客户端按 4 MiB 顺序提交，服务端逐块设置读写期限，在完整接收后核对 SHA-256、文件类型和学校策略。分块读取发生临时错误时，服务端将暂存文件截回已确认的偏移量，客户端可从该位置续传。只有本人已有的可用附件可以免传。跨账号复用必须先收到完整字节，再锁定就绪对象并创建独立附件。
+- **版本与权限**：草稿和待审版本共用唯一约束。未提交的版本仅作者可见，管理端历史和文件预览均排除草稿。提交修改不影响已发布版本，审核通过才切换版本指针。管理资料分类、目录和读取目录所需的在用课程选项只需 `resources.manage`，内容直管使用 `resources.moderate`，通用队列按 `moderation.decide` 和学校、校区、模块过滤。队列从 `summary.kinds` 获取操作、快捷键和变更展示方式。账号到期立即隐藏署名，注销事务清理未发布内容并释放引用。
+- **下载与回收**：预览仅开放 PDF、PNG、JPEG、WebP、GIF、纯文本和 Markdown。ZIP 清单绑定账号与学校，10 分钟后过期，最多 50 个文件、合计 2 GiB。服务端在写响应前验证整份清单，逐项写入时重新核对发布状态。River 每小时清理过期上传和清单，并按每批最多 200 条释放创建已超过 24 小时且未关联资料的暂存附件，同事务扣减对象引用计数。零引用对象先在短事务中标记为 `deleting`，再在事务外删除，成功后标记为 `deleted`。物理键包含 UUIDv7，同一内容重新上传时不会与旧对象共用键。
 
 ## 5. 业务策略中心与多语言维护
 

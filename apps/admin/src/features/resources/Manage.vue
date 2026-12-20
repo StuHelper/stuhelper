@@ -20,7 +20,7 @@ const query = computed(() => ({
   q: q.value,
   offset: offset.value,
 }))
-const options = ['', 'draft', 'published', 'pending', 'flagged', 'hidden', 'removed', 'withdrawn']
+const options = ['', 'published', 'pending', 'flagged', 'hidden', 'removed', 'withdrawn']
 const { data, error, refetch } = useScopedQuery(
   'admin-resources',
   async (api) =>

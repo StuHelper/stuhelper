@@ -84,18 +84,21 @@ const busy = computed(() => props.blocked || batch.isPending.value)
 const staleConflict = computed(() => errorKey(batch.error.value) === 'error.conflict')
 watch(batch.isPending, (value) => emit('pending', value))
 watch(
-  [chosen, batchAction, reason],
+  [chosen, batchAction, reason, actions],
   () => {
     preview.value = undefined
     if (chosen.value.length) completed.value = undefined
     if (!batch.isPending.value) batch.reset()
-    if (!actions.value.includes(batchAction.value)) batchAction.value = 'approve'
+    const [first] = actions.value
+    if (first && !actions.value.includes(batchAction.value))
+      batchAction.value = first as Decision['action']
   },
-  { flush: 'sync' },
+  { flush: 'sync', immediate: true },
 )
 function prepare() {
   if (
     busy.value ||
+    !actions.value.includes(batchAction.value) ||
     !chosen.value.length ||
     selected.value.length !== chosen.value.length ||
     selected.value.some((task) => task.state !== 'waiting') ||
@@ -135,14 +138,14 @@ function cancel() {
           <Select
             id="moderationview-field-5"
             v-model:value="batchAction"
-            :disabled="busy"
+            :disabled="busy || !actions.length"
             :options="
               actions.map((value) => ({ value, label: t(`page.moderation.actions.${value}`) }))
             "
           />
         </FormItem>
         <ReasonInput v-model="reason" />
-        <Button class="my-3" :disabled="busy" html-type="submit">{{
+        <Button class="my-3" :disabled="busy || !actions.length" html-type="submit">{{
           t('page.moderation.previewBatch')
         }}</Button>
       </Form>

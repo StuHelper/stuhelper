@@ -2,16 +2,20 @@ package media
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
-	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
-	"github.com/StuHelper/stuhelper/backend/internal/domains/storage"
-	"github.com/StuHelper/stuhelper/backend/pkg/testpg"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/storage"
+	"github.com/StuHelper/stuhelper/backend/pkg/testpg"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type deleting struct {
@@ -39,7 +43,8 @@ func (d *deleting) Delete(ctx context.Context, key string) error {
 	}
 	return storage.ErrNotFound
 }
-func TestTwoPhaseGCAndExpiry(t *testing.T) {
+func mediaFixture(t *testing.T) (*Extension, *pgxpool.Pool) {
+	t.Helper()
 	ctx := t.Context()
 	db := testpg.New(t)
 	t.Setenv("STUHELPER_STORAGE_ROOT", t.TempDir())
@@ -67,10 +72,16 @@ func TestTwoPhaseGCAndExpiry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer p.Close()
+	t.Cleanup(p.Close)
+	return m, p
+}
+func TestTwoPhaseGCAndExpiry(t *testing.T) {
+	ctx := t.Context()
+	m, p := mediaFixture(t)
+	s := m.Storage
 	d := &deleting{Driver: s.Driver, pool: p, t: t}
 	s.Driver = d
-	_, err = p.Exec(ctx, `WITH old AS (SELECT uuidv7() id,repeat('a',64) sha UNION ALL SELECT uuidv7(),repeat('b',64))
+	_, err := p.Exec(ctx, `WITH old AS (SELECT uuidv7() id,repeat('a',64) sha UNION ALL SELECT uuidv7(),repeat('b',64))
  INSERT INTO core.media_blobs(id,storage_driver,object_key,sha256,size_bytes,mime_type,state,updated_at)
  SELECT id,'local','blobs/'||left(sha,2)||'/'||id::text,sha,6,'text/plain',CASE WHEN left(sha,1)='a' THEN 'ready' ELSE 'deleting' END,now()-interval '11 minutes' FROM old`)
 	if err != nil {
@@ -104,7 +115,7 @@ func TestTwoPhaseGCAndExpiry(t *testing.T) {
 	}
 }
 func TestFileSafety(t *testing.T) {
-	for _, n := range []string{"", "/escape", "../etc", "x\\y", "x\x00.pdf", "NUL.txt", "aux", "bad.", strings.Repeat("a", 241)} {
+	for _, n := range []string{"", "/escape", "../etc", "x\\y", "x\x00.pdf", "NUL.txt", "aux", "bad.", "x.SvG", strings.Repeat("a", 241)} {
 		if ValidName(n) {
 			t.Fatal(n)
 		}
@@ -112,6 +123,101 @@ func TestFileSafety(t *testing.T) {
 	for _, m := range []string{"image/svg+xml", "image/tiff", "text/html", "application/zip"} {
 		if Safe(m) {
 			t.Fatal(m)
+		}
+	}
+}
+
+type abortAfterPut struct {
+	storage.Driver
+	pool    *pgxpool.Pool
+	id, key string
+}
+
+func (d *abortAfterPut) Put(ctx context.Context, key string, f *os.File) error {
+	if err := d.Driver.Put(ctx, key, f); err != nil {
+		return err
+	}
+	d.key = key
+	_, err := d.pool.Exec(ctx, "UPDATE core.media_uploads SET state='aborted' WHERE id=$1", d.id)
+	return err
+}
+
+func TestFailedAttachRetryAndStagingExpiry(t *testing.T) {
+	ctx := t.Context()
+	m, p := mediaFixture(t)
+	var uid string
+	if err := p.QueryRow(ctx, "INSERT INTO identity.users(username,display_name) VALUES('tester','Tester') RETURNING id::text").Scan(&uid); err != nil {
+		t.Fatal(err)
+	}
+	const data = "abcdef"
+	f, err := os.CreateTemp(t.TempDir(), "chunk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	if _, err = f.WriteString(data); err != nil {
+		t.Fatal(err)
+	}
+	newUpload := func() Upload {
+		t.Helper()
+		u := Upload{Filename: "notes.txt", Size: int64(len(data)), MIME: "text/plain", SHA: fmt.Sprintf("%x", sha256.Sum256([]byte(data)))}
+		if err := p.QueryRow(ctx, `WITH k AS(SELECT uuidv7() id) INSERT INTO core.media_uploads(id,owner_id,purpose,filename,declared_size,staging_key,state)
+ SELECT id,$1,'resource_file',$2,$3,id::text,'completing' FROM k RETURNING id::text`, uid, u.Filename, u.Size).Scan(&u.ID); err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	failed := newUpload()
+	d := &abortAfterPut{Driver: m.Storage.Driver, pool: p, id: failed.ID}
+	m.Storage.Driver = d
+	if err = m.complete(ctx, p, &failed, f, uid, "resource_file"); !errors.Is(err, pgx.ErrNoRows) || d.key == "" || failed.State == "ready" {
+		t.Fatal(failed, d.key, err)
+	}
+	m.Storage.Driver = d.Driver
+	retry, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	first, second := newUpload(), newUpload()
+	second.MIME = "text/markdown"
+	for _, u := range []*Upload{&first, &second} {
+		if err = m.complete(retry, p, u, f, uid, "resource_file"); err != nil || u.State != "ready" {
+			t.Fatal(u, err)
+		}
+	}
+	var mime string
+	if err = p.QueryRow(ctx, "SELECT mime_type FROM core.media_assets WHERE id=$1", second.Asset).Scan(&mime); err != nil || mime != second.MIME {
+		t.Fatal(mime, err)
+	}
+	var key string
+	if err = p.QueryRow(ctx, "SELECT object_key FROM core.media_blobs WHERE sha256=$1 AND state='ready' AND ref_count=2", first.SHA).Scan(&key); err != nil || key == d.key {
+		t.Fatal(key, err)
+	}
+	// Force a second expiry batch of references to the same blob.
+	if _, err = p.Exec(ctx, `WITH extra AS (INSERT INTO core.media_assets(owner_id,blob_id,purpose,filename,mime_type,size_bytes,sha256,state,created_at)
+ SELECT owner_id,blob_id,purpose,filename,mime_type,size_bytes,sha256,state,now()-interval '26 hours'
+ FROM core.media_assets CROSS JOIN generate_series(1,200) WHERE id=$1 RETURNING blob_id)
+ UPDATE core.media_blobs SET ref_count=ref_count+200 WHERE id IN (SELECT blob_id FROM extra)`, first.Asset); err != nil {
+		t.Fatal(err)
+	}
+	for i, u := range []Upload{first, second} {
+		if _, err = p.Exec(ctx, "UPDATE core.media_assets SET created_at=now()-interval '25 hours' WHERE id=$1", u.Asset); err != nil {
+			t.Fatal(err)
+		}
+		if err = m.expire(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+		var refs int
+		if err = p.QueryRow(ctx, "SELECT b.ref_count FROM core.media_assets a JOIN core.media_blobs b ON b.id=a.blob_id WHERE a.id=$1 AND a.state='deleted'", u.Asset).Scan(&refs); err != nil || refs != 1-i {
+			t.Fatal(refs, err)
+		}
+		if err = m.gc(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = m.Storage.Stat(ctx, d.key); !errors.Is(err, storage.ErrNotFound) {
+			t.Fatal("orphan not collected", err)
+		}
+		_, err = m.Storage.Stat(ctx, key)
+		if i == 0 && err != nil || i == 1 && !errors.Is(err, storage.ErrNotFound) {
+			t.Fatal(i, err)
 		}
 	}
 }

@@ -37,16 +37,10 @@ const courses = useScopedQuery(
   'resource-admin-courses',
   async (api) => {
     if (!directory.value || !school.value) return []
-    const rows: Schema['CourseItem'][] = []
-    let cursor: string | undefined
-    do {
-      const { data } = await api().GET('/api/v1/admin/schools/{school}/courses', {
-        params: { path: { school: school.value }, query: { cursor, status: 'active', limit: 50 } },
-      })
-      rows.push(...data!.items)
-      cursor = data!.next_cursor
-    } while (cursor)
-    return rows
+    const { data } = await api().GET('/api/v1/admin/schools/{school}/resource-courses', {
+      params: { path: { school: school.value } },
+    })
+    return data ?? []
   },
   () => [school.value, directory.value],
 )

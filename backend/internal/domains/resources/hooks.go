@@ -11,17 +11,27 @@ import (
 )
 
 func (*Extension) MoveCatalog(ctx context.Context, tx pgx.Tx, p sqlc.MoveReviewTargetsParams) error {
-	col := "teacher_id"
-	if p.Kind == "course" {
-		col = "course_id"
-		if p.Source != p.Target {
-			if _, err := tx.Exec(ctx, "UPDATE core.resource_directories SET course_id=$2,revision=revision+1,updated_at=now() WHERE course_id=$1", p.Source, p.Target); err != nil {
-				return err
-			}
+	// Only the mandatory course determines a resource's campus.
+	if p.Kind == "teacher" {
+		if p.Source == p.Target {
+			return nil
+		}
+		_, err := tx.Exec(ctx, `WITH moved AS (UPDATE core.resources SET teacher_id=$2,updated_at=now(),revision=revision+1
+ WHERE teacher_id=$1 AND school_id=$3 RETURNING id,revision)
+ UPDATE platform.moderation_tasks t SET revision=t.revision+1,target_revision=m.revision,updated_at=now()
+ FROM moved m WHERE t.module='resources' AND t.target_id=m.id AND t.state='waiting'`, p.Source, p.Target, p.Sid)
+		return err
+	}
+	if p.Kind != "course" {
+		return nil
+	}
+	if p.Source != p.Target {
+		if _, err := tx.Exec(ctx, "UPDATE core.resource_directories SET course_id=$2,revision=revision+1,updated_at=now() WHERE course_id=$1", p.Source, p.Target); err != nil {
+			return err
 		}
 	}
-	_, err := tx.Exec(ctx, `WITH moved AS (UPDATE core.resources SET `+col+`=$2,campus_id=nullif($3,'')::uuid,updated_at=now(),revision=revision+1
- WHERE `+col+`=$1 AND school_id=$4 RETURNING id,campus_id,revision)
+	_, err := tx.Exec(ctx, `WITH moved AS (UPDATE core.resources SET course_id=$2,campus_id=nullif($3,'')::uuid,updated_at=now(),revision=revision+1
+ WHERE course_id=$1 AND school_id=$4 RETURNING id,campus_id,revision)
  UPDATE platform.moderation_tasks t SET campus_id=m.campus_id,revision=t.revision+1,target_revision=m.revision,updated_at=now() FROM moved m WHERE t.module='resources' AND t.target_id=m.id AND t.state='waiting'`, p.Source, p.Target, p.Campus, p.Sid)
 	return err
 }

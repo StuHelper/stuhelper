@@ -45,6 +45,16 @@ type packageDownload struct {
 	SchoolPath
 	app.ResourceID
 }
+
+// Both package endpoints may stat up to 50 remote objects before sending headers.
+func extendPackageDeadline(ctx huma.Context) []error {
+	_, w := humachi.Unwrap(ctx)
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(5 * time.Minute))
+	return nil
+}
+func (*packageInput) Resolve(ctx huma.Context) []error    { return extendPackageDeadline(ctx) }
+func (*packageDownload) Resolve(ctx huma.Context) []error { return extendPackageDeadline(ctx) }
+
 type object struct {
 	key, name, mime string
 	size            int64
@@ -54,13 +64,13 @@ type lookup struct{ id, code, school, version string }
 func (e *Extension) resolve(ctx context.Context, a *app.API, i lookup) (object, error) {
 	var o object
 	var s, c, driver string
-	err := a.Pool().QueryRow(ctx, `SELECT b.object_key,f.display_name,b.mime_type,b.size_bytes,s.slug,coalesce(p.slug,''),b.storage_driver
+	err := a.Pool().QueryRow(ctx, `SELECT b.object_key,f.display_name,m.mime_type,b.size_bytes,s.slug,coalesce(p.slug,''),b.storage_driver
  FROM core.resource_files f JOIN core.resource_versions v ON v.id=f.version_id JOIN core.resources r ON r.id=v.resource_id JOIN core.courses c ON c.id=r.course_id
  JOIN core.schools s ON s.id=r.school_id LEFT JOIN core.campuses p ON p.id=r.campus_id
  JOIN core.media_assets m ON m.id=f.media_asset_id JOIN core.media_blobs b ON b.id=m.blob_id
- WHERE f.id::text=$1 AND m.state='active' AND m.target_id=r.id AND b.state='ready'
+ WHERE f.id=$1::uuid AND m.state='active' AND m.target_id=r.id AND b.state='ready'
  AND (($2='' AND (`+published+`) AND r.active_version_id=v.id AND v.state='published' AND ($3='' OR r.short_code=$3) AND ($4='' OR s.slug=$4))
- OR ($2<>'' AND v.id::text=$2))`, i.id, i.version, i.code, i.school).Scan(&o.key, &o.name, &o.mime, &o.size, &s, &c, &driver)
+ OR ($2<>'' AND v.id=nullif($2,'')::uuid AND v.state<>'draft'))`, i.id, i.version, i.code, i.school).Scan(&o.key, &o.name, &o.mime, &o.size, &s, &c, &driver)
 	if err != nil {
 		return o, app.ResourceError(err)
 	}
@@ -179,6 +189,9 @@ func (e *Extension) validatePackage(ctx context.Context, a *app.API, school stri
 	}
 	var size int64
 	for _, id := range ids {
+		if !uuidPattern.MatchString(id) {
+			return app.Invalid()
+		}
 		o, err := e.resolve(ctx, a, lookup{id: id, school: school})
 		if err != nil {
 			return err

@@ -78,7 +78,7 @@ GRANT USAGE ON SCHEMA extensions TO %[1]s;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA extensions FROM PUBLIC, %[1]s;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA extensions TO %[1]s;
 `, who)
-    for _, s := range Schemas {
+	for _, s := range Schemas {
 		fmt.Fprintf(&b, "REVOKE ALL ON SCHEMA %s FROM PUBLIC, %s;\nGRANT USAGE ON SCHEMA %s TO %s;\n", s, who, s, who)
 		for _, kind := range []string{"TABLES", "SEQUENCES", "FUNCTIONS"} {
 			fmt.Fprintf(&b, "REVOKE ALL ON ALL %s IN SCHEMA %s FROM PUBLIC, %s;\n", kind, s, who)

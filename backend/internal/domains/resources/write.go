@@ -2,6 +2,7 @@ package resources
 
 import (
 	"context"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -12,6 +13,8 @@ import (
 	"github.com/StuHelper/stuhelper/backend/internal/number"
 	"github.com/jackc/pgx/v5"
 )
+
+var uuidPattern = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 type Mutation struct {
 	Key string `header:"Idempotency-Key" required:"true"`
@@ -163,9 +166,12 @@ func save(ctx context.Context, tx pgx.Tx, r target, b Edit) (receipt, error) {
 	ids := slices.Clone(b.Assets)
 	slices.Sort(ids)
 	for _, id := range ids {
+		if !uuidPattern.MatchString(id) {
+			return receipt{}, app.Invalid()
+		}
 		var name, mime string
 		var size int64
-		err = tx.QueryRow(ctx, `SELECT filename,mime_type,size_bytes FROM core.media_assets WHERE id::text=$1 AND owner_id=$2 AND purpose='resource_file'
+		err = tx.QueryRow(ctx, `SELECT filename,mime_type,size_bytes FROM core.media_assets WHERE id=$1::uuid AND owner_id=$2 AND purpose='resource_file'
  AND (state='staging' OR (state='active' AND module='resources' AND target_id=$3)) FOR UPDATE`, id, r.uid, r.ID).Scan(&name, &mime, &size)
 		if err != nil {
 			return receipt{}, err

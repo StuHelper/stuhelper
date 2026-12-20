@@ -2,6 +2,7 @@ package resources
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 
@@ -40,7 +41,7 @@ func (*Extension) LockTargets(ctx context.Context, tx pgx.Tx, ids []string) erro
 }
 func (*Extension) LoadPreview(ctx context.Context, tx pgx.Tx, t moderation.Task) (moderation.Preview, error) {
 	var p moderation.Preview
-	rs, err := list(ctx, tx, true, "r.id=$3", t.TargetID)
+	rs, err := list(ctx, tx, submittedHistory, "r.id=$3 AND EXISTS (SELECT FROM core.resource_versions v WHERE v.resource_id=r.id AND v.state<>'draft')", t.TargetID)
 	if err != nil {
 		return p, err
 	}
@@ -48,31 +49,36 @@ func (*Extension) LoadPreview(ctx context.Context, tx pgx.Tx, t moderation.Task)
 		return p, app.Forbidden()
 	}
 	r := rs[0]
-	v := r.Version
-	if t.ContentKind == "resource_edit" || t.ContentKind == "resource" {
-		var vid string
-		if err = tx.QueryRow(ctx, "SELECT coalesce(payload->>'version','') FROM platform.moderation_tasks WHERE id=$1", t.ID).Scan(&vid); err != nil {
-			return p, err
+	var payload struct {
+		Version string `json:"version"`
+	}
+	if err = json.Unmarshal(t.Payload, &payload); err != nil {
+		return p, err
+	}
+	var v, orig version
+	for _, x := range r.History {
+		if x.ID == payload.Version {
+			v = x
 		}
-		for _, x := range r.History {
-			if x.ID == vid {
-				v = x
-			}
-			if x.State == "published" && t.ContentKind == "resource_edit" {
-				p.OriginalBody = x.Description
-				p.ProposedBody = v.Description
-			}
+		if x.State == "published" {
+			orig = x
 		}
-	} else {
-		for _, x := range r.History {
-			if x.State == "published" {
-				v = x
-				break
-			}
+	}
+	if payload.Version == "" {
+		v = orig
+		if v.ID == "" {
+			v = r.Version
 		}
+	} else if v.ID == "" {
+		return p, app.NotFound()
 	}
 	p.Title = v.Title
 	p.Body = v.Description
+	if t.ContentKind == "resource_edit" {
+		p.Body = orig.Description
+		p.OriginalBody = orig.Description
+		p.ProposedBody = v.Description
+	}
 	p.ShortCode = r.Code
 	p.State = r.State
 	p.Fields = []moderation.Field{{Key: "course", Value: r.CourseName}, {Key: "origin", Value: v.Origin}, {Key: "source", Value: v.Source}, {Key: "author", Value: v.Author}, {Key: "license", Value: v.License}, {Key: "tags", Value: strings.Join(v.Tags, ", ")}}
@@ -210,12 +216,18 @@ func (*Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, t moderation.Tas
 	default:
 		return 0, "", app.Invalid()
 	}
+	// A private edit can coexist with moderation of the published version.
+	// Only submitted proposals may become part of the rejection history.
 	if r.pending != "" {
-		if _, err = tx.Exec(ctx, "UPDATE core.resource_versions SET state='rejected',decision_reason=$2 WHERE id=$1", r.pending, d.Reason); err != nil {
+		tag, err := tx.Exec(ctx, "UPDATE core.resource_versions SET state='rejected',decision_reason=$2 WHERE id=$1 AND state='pending'", r.pending, d.Reason)
+		if err != nil {
 			return 0, "", err
 		}
+		if tag.RowsAffected() != 0 {
+			r.pending = ""
+		}
 	}
-	_, err = tx.Exec(ctx, "UPDATE core.resources SET state=$2,pending_version_id=NULL,updated_at=now(),revision=revision+1 WHERE id=$1", r.ID, r.State)
+	_, err = tx.Exec(ctx, "UPDATE core.resources SET state=$2,pending_version_id=nullif($3,'')::uuid,updated_at=now(),revision=revision+1 WHERE id=$1", r.ID, r.State, r.pending)
 	return r.Revision + 1, r.State, err
 }
 func (e *Extension) moderate(a *app.API) {

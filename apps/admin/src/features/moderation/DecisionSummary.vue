@@ -17,11 +17,13 @@ const { t } = useI18n()
 const format = useFormat()
 const dimensions = ['recommendation', 'quality', 'difficulty', 'workload', 'grading'] as const
 const append = computed(() => props.spec?.proposal_mode === 'append')
-const proposed = computed(() => props.task?.preview.proposed_body)
+const proposed = computed(() =>
+  props.task?.preview.proposed_body ?? (props.task?.content_kind === 'resource_edit' ? '' : undefined),
+)
 const proposedSegments = computed(() => {
   const body =
     props.entry?.body ?? props.task?.preview.original_body ?? props.task?.preview.body ?? ''
-  if (!proposed.value) return []
+  if (proposed.value === undefined) return []
   return diffText(body, append.value ? body + '\n' + proposed.value : proposed.value)
 })
 </script>
@@ -79,7 +81,7 @@ const proposedSegments = computed(() => {
       {{ task.preview.title }}
     </h3>
     <p class="whitespace-pre-wrap break-words">
-      {{ task.preview.original_body ?? (proposed ? '' : task.preview.body) }}
+      {{ task.preview.original_body ?? task.preview.body }}
     </p>
   </section>
 
@@ -103,7 +105,7 @@ const proposedSegments = computed(() => {
       {{ format.number(file.size_bytes) }} B
     </div>
   </template>
-  <section v-if="proposed" class="rounded border border-border p-4">
+  <section v-if="proposed !== undefined" class="rounded border border-border p-4">
     <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
       <h4 class="text-sm font-semibold">
         {{ t(append ? 'page.moderation.appendForReview' : 'page.moderation.proposedEdit') }}

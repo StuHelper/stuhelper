@@ -19,6 +19,14 @@ import (
 
 const key = "blobs/ab/01999999-9999-7000-8000-000000000001"
 
+func TestStreamTimeouts(t *testing.T) {
+	c := client()
+	transport := c.Transport.(*http.Transport)
+	if c.Timeout != 0 || transport.DialContext == nil || transport.TLSHandshakeTimeout <= 0 || transport.ResponseHeaderTimeout <= 0 {
+		t.Fatal("storage must bound connection setup and headers without timing out the stream")
+	}
+}
+
 func TestDrivers(t *testing.T) {
 	for _, kind := range []string{"local", "s3", "cos", "bhpan"} {
 		t.Run(kind, func(t *testing.T) {

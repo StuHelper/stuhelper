@@ -32,6 +32,12 @@ type TaxonomyItem struct {
 	Status   string            `json:"status" enum:"active,inactive"`
 	Revision int32             `json:"revision,omitempty"`
 }
+type resourceCourse struct {
+	ID         string `json:"id"`
+	ShortCode  string `json:"short_code"`
+	CourseCode string `json:"course_code"`
+	Name       string `json:"name"`
+}
 type meta struct {
 	Categories  []TaxonomyItem `json:"categories" nullable:"false"`
 	Directories []TaxonomyItem `json:"directories" nullable:"false"`
@@ -144,14 +150,23 @@ func (*Extension) taxonomy(a *app.API) {
 		m.MaxFiles, _ = app.PolicyValue(snapshot, files)
 		return reply(m, err)
 	})
+	options := app.AdminPolicy(manage, app.ScopeScoped)
+	options.Cache = app.CachePrivateETag
+	app.Register(a, op("GET", "/api/v1/admin/schools/{school}/resource-courses", "listResourceCourses"), options, func(ctx context.Context, i *SchoolPath) (*out[[]resourceCourse], error) {
+		rows, err := a.Pool().Query(ctx, `SELECT c.id::text,c.short_code,c.course_code,c.name FROM core.courses c
+ JOIN core.schools s ON s.id=c.school_id WHERE s.slug=$1 AND c.status='active' ORDER BY c.name,c.course_code,c.id`, i.School)
+		if err != nil {
+			return nil, err
+		}
+		return reply(pgx.CollectRows(rows, pgx.RowToStructByPos[resourceCourse]))
+	})
 	for _, table := range []string{cats, dirs} {
 		name := "Categories"
 		if table == dirs {
 			name = "Directories"
 		}
 		path := "/api/v1/admin/schools/{school}/resource-" + strings.ToLower(name)
-		p := app.AdminPolicy(manage, app.ScopeScoped)
-		p.Cache = app.CachePrivateETag
+		p := options
 		app.Register(a, op("GET", path, "listResource"+name), p, func(ctx context.Context, i *SchoolPath) (*out[[]TaxonomyItem], error) {
 			return reply(taxonomyList(ctx, a.Pool(), table, i.School, true))
 		})

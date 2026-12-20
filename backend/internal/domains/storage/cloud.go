@@ -33,7 +33,7 @@ func newS3() *bucket {
 }
 func newCOS(u *url.URL, id, secret string) *bucket {
 	hc := client()
-	hc.Transport = &cos.AuthorizationTransport{SecretID: id, SecretKey: secret}
+	hc.Transport = &cos.AuthorizationTransport{SecretID: id, SecretKey: secret, Transport: hc.Transport}
 	c := cos.NewClient(&cos.BaseURL{BucketURL: u}, hc)
 	c.Conf.EnableCRC = true
 	return &bucket{c: c}

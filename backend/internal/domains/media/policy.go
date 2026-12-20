@@ -41,7 +41,7 @@ func Policy(ctx context.Context, a *app.API, school string) (Limits, error) {
 var reserved = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)`)
 
 func ValidName(n string) bool {
-	return len(n) > 0 && len(n) <= 240 && !strings.ContainsAny(n, "/\\:*?\"<>|") && !strings.Contains(n, "..") && !strings.HasSuffix(n, ".") && strings.TrimSpace(n) == n && !reserved.MatchString(n) && strings.IndexFunc(n, unicode.IsControl) < 0
+	return !strings.EqualFold(filepath.Ext(n), ".svg") && len(n) > 0 && len(n) <= 240 && !strings.ContainsAny(n, "/\\:*?\"<>|") && !strings.Contains(n, "..") && !strings.HasSuffix(n, ".") && strings.TrimSpace(n) == n && !reserved.MatchString(n) && strings.IndexFunc(n, unicode.IsControl) < 0
 }
 func group(m, name string) string {
 	switch m {
@@ -71,7 +71,7 @@ func sniff(f *os.File, name string) (string, error) {
 		return "", err
 	}
 	m := strings.Split(mimetype.Detect(b).String(), ";")[0]
-	if m == "image/svg+xml" || strings.EqualFold(filepath.Ext(name), ".svg") || strings.Contains(strings.ToLower(string(b)), "<svg") {
+	if m == "image/svg+xml" || strings.Contains(strings.ToLower(string(b)), "<svg") {
 		return "", unsupported()
 	}
 	ext := strings.ToLower(filepath.Ext(name))

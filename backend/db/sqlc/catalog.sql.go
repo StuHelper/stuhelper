@@ -543,7 +543,7 @@ WITH hits AS (
  AND ($10::text='' OR c.department_id=nullif($10,'')::uuid)
  AND ((core.search_tokens(ARRAY[r.short_code,r.title,r.description] || r.tags) @> core.search_tokens($11::text[])
  AND NOT EXISTS (SELECT FROM unnest($11::text[]) AS term WHERE strpos(lower(core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags)),lower(term))=0))
- OR (length($6)>=3 AND extensions.word_similarity($6,core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags))>=0.45)
+ OR (length($6)>=3 AND $6::text OPERATOR(extensions.<%) core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags))
  OR r.search_tsv @@ plainto_tsquery('simple',$6))
 )
 SELECT kind, school, id, name, title, short_code, code, credits, department, category_id, category, relevance FROM hits WHERE (relevance,name COLLATE "C",id,kind) > ($1::int,$2::text,$3::text,$4::text)

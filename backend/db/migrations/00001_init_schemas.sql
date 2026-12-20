@@ -471,6 +471,7 @@ CREATE TABLE core.media_assets (
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE INDEX media_assets_staging ON core.media_assets(created_at,id) WHERE state='staging';
 CREATE INDEX media_assets_owner ON core.media_assets(owner_id,sha256);
 CREATE INDEX media_assets_blob ON core.media_assets(blob_id) WHERE state <> 'deleted';
 

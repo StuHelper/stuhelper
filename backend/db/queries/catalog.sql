@@ -313,7 +313,7 @@ WITH hits AS (
  AND (@department::text='' OR c.department_id=nullif(@department,'')::uuid)
  AND ((core.search_tokens(ARRAY[r.short_code,r.title,r.description] || r.tags) @> core.search_tokens(@words::text[])
  AND NOT EXISTS (SELECT FROM unnest(@words::text[]) AS term WHERE strpos(lower(core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags)),lower(term))=0))
- OR (length(@query)>=3 AND extensions.word_similarity(@query,core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags))>=0.45)
+ OR (length(@query)>=3 AND @query::text OPERATOR(extensions.<%) core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags))
  OR r.search_tsv @@ plainto_tsquery('simple',@query))
 )
 SELECT * FROM hits WHERE (relevance,name COLLATE "C",id,kind) > (@last_rank::int,@last_label::text,@last_id::text,@last_kind::text)

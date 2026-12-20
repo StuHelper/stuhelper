@@ -163,6 +163,20 @@ export class HttpClient {
       if (offset === file.size) return data
     }
   }
+  private async guarded(send: () => Promise<Response>, check: () => void) {
+    const response = await send()
+    check()
+    if (
+      response.status === 403 &&
+      response.headers.has('X-Guard-Challenge') &&
+      (await this.guard.resolve(response))
+    ) {
+      void response.body?.cancel().catch(() => {})
+      check()
+      return send()
+    }
+    return response
+  }
   async preview(path: string, abort: AbortSignal) {
     const signal = AbortSignal.any([abort, this.binarySignal])
     const url = new URL(path, this.baseUrl)
@@ -173,36 +187,47 @@ export class HttpClient {
       )
     )
       throw new HttpError(400, 'invalid')
-    const response = await this.transport(
-      new Request(url, {
-        credentials: 'same-origin',
-        cache: 'no-store',
-        redirect: 'error',
-        signal,
-      }),
+    const response = await this.guarded(
+      () =>
+        this.transport(
+          new Request(url, {
+            credentials: 'same-origin',
+            cache: 'no-store',
+            redirect: 'error',
+            signal,
+          }),
+        ),
+      () => signal.throwIfAborted(),
     )
     signal.throwIfAborted()
     if (!response.ok) {
       const status = response.status
-      if (status === 401 || status === 403) {
+      const auth = status === 401 || status === 403
+      if (status === 429) this.rate.record(response.headers.get('Retry-After'))
+      // Read the problem before clearing the session aborts this response's body.
+      if (auth) this.cache.clear()
+      const problem = await response.json().catch(() => null)
+      signal.throwIfAborted()
+      if (auth) {
         this.clear()
         this.onAuthError(status)
       }
-      throw new HttpError(
-        status,
+      const fallback =
         status === 404
           ? 'not_found'
           : status === 403
             ? 'forbidden'
             : status === 401
               ? 'unauthorized'
-              : 'invalid',
-      )
+              : 'invalid'
+      throw new HttpError(status, problem?.code ?? fallback, auth)
     }
     const max = 50 * 1024 * 1024
     const mime = response.headers.get('Content-Type')?.split(';')[0] ?? ''
-    if (!/^(application\/pdf|image\/(png|gif|jpeg|webp)|text\/(plain|markdown))$/.test(mime))
+    if (!/^(application\/pdf|image\/(png|gif|jpeg|webp)|text\/(plain|markdown))$/.test(mime)) {
+      await response.body?.cancel()
       throw new HttpError(415, 'unsupported_media_type')
+    }
     if (!response.body || Number(response.headers.get('Content-Length')) > max) {
       await response.body?.cancel()
       throw new HttpError(413, 'payload_too_large')
@@ -269,14 +294,7 @@ export class HttpClient {
             }),
           )
         }
-        let response = await send()
-        checkEpoch()
-        if (
-          response.status === 403 &&
-          response.headers.has('X-Guard-Challenge') &&
-          (await this.guard.resolve(response.clone()))
-        )
-          response = await send()
+        const response = await this.guarded(send, checkEpoch)
         checkEpoch()
         const sensitive = /\bno-store\b/i.test(response.headers.get('Cache-Control') ?? '')
         if (sensitive) {
