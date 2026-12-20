@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest'
+import { targetRoute, type Notification } from './api'
+
+describe('notification targets', () => {
+  const target = {
+    target_code: '1234567890',
+    target_id: '01999999-9999-7000-8000-000000000001',
+  }
+  const routes: [Notification['target_kind'], string, string][] = [
+    ['review', '/reviews/1234567890', '/me/reviews/' + target.target_id],
+    ['review_reply', '/reviews/1234567890', '/me/reviews/' + target.target_id],
+    ['resource', '/resources/1234567890', '/me/resources'],
+    ['community_post', '/community/posts/1234567890', '/me/posts'],
+    ['community_comment', '/community/posts/1234567890#comments', '/me/posts'],
+    ['role_binding', '/me', '/me'],
+    ['account', '/me/account', '/me/account'],
+  ]
+  it.each(routes)('respects the current visibility of %s', (target_kind, link, own) => {
+    const item = { ...target, target_kind }
+    expect(targetRoute({ ...item, target_status: 'unavailable' })).toBeNull()
+    expect(targetRoute({ ...item, target_status: 'accessible' })).toBe(link)
+    expect(targetRoute({ ...item, target_status: 'owner_only' })).toBe(own)
+    if (target_kind !== 'role_binding' && target_kind !== 'account')
+      expect(targetRoute({ ...item, target_status: 'accessible', target_code: '' })).toBeNull()
+  })
+  it('returns to the review list without a private entry id', () => {
+    expect(
+      targetRoute({
+        target_kind: 'review_reply',
+        target_status: 'owner_only',
+        target_id: null,
+        target_code: '',
+      }),
+    ).toBe('/me/reviews')
+  })
+})

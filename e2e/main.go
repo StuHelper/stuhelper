@@ -81,6 +81,19 @@ func run() error {
  UPDATE core.resources r SET active_version_id=v.id FROM v WHERE r.id=v.resource_id`); err != nil {
 		return err
 	}
+	// Separate inboxes keep the River assertions independent of previous moderation tests.
+	// Only the retention case needs historical rows. All other notifications use live jobs.
+	if _, err = p.Exec(ctx, `
+ INSERT INTO identity.users(username,display_name,password_hash)
+ SELECT name,name,u.password_hash FROM identity.users u,
+   unnest(ARRAY['notice_author','notice_peer','notice_owner','notice_reporter','notice_history','notice_empty']) name
+ WHERE u.username='member';
+ INSERT INTO core.notifications(owner_id,box,kind,source_module,target_kind,title_key,created_at,updated_at)
+ SELECT u.id,'system','account','identity','account','account.closure_cancelled',stamp,stamp
+ FROM identity.users u, (SELECT now()-i*interval '1 day' AS stamp FROM generate_series(0,100) i) history
+ WHERE u.username='notice_history'`); err != nil {
+		return err
+	}
 	secret := rand.Text()
 	provider, err := startProvider(secret)
 	if err != nil {

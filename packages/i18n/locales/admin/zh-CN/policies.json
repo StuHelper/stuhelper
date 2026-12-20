@@ -22,5 +22,11 @@
   "policy.reviews.min_reviews_for_rating.title": "推荐等级最低评价数",
   "policy.reviews.min_reviews_for_rating.description": "已发布评价达到该数量后才显示推荐等级（1 至 50 条）",
   "policy.reviews.edit_window_minutes.title": "评价直接编辑时限",
-  "policy.reviews.edit_window_minutes.description": "提交后允许作者直接编辑的分钟数，设为 0 时关闭直接编辑（0 至 1440 分钟）"
+  "policy.reviews.edit_window_minutes.description": "提交后允许作者直接编辑的分钟数，设为 0 时关闭直接编辑（0 至 1440 分钟）",
+  "policy.notifications.read_retention_days.title": "已读通知保留天数",
+  "policy.notifications.read_retention_days.description": "从标为已读时起算，保留 1 至 365 天。缩短期限后，超期通知立即不再显示。",
+  "policy.notifications.unread_retention_days.title": "未读通知保留天数",
+  "policy.notifications.unread_retention_days.description": "从最后一次更新起算，保留 1 至 730 天。超期通知不再显示，也不计入未读数。",
+  "policy.notifications.aggregation_seconds.title": "互动通知合并间隔（秒）",
+  "policy.notifications.aggregation_seconds.description": "在此间隔内，将同一内容的同类互动合并到未读通知中。设为 0 关闭合并，最长 86400 秒。"
 }

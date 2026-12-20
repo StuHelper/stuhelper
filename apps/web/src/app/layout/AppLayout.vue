@@ -24,6 +24,7 @@ import {
 } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute } from 'vue-router'
+import NotificationBell from '../../features/notifications/NotificationBell.vue'
 import SearchPalette from '../../features/search/SearchPalette.vue'
 import { products } from '../products'
 import AccountMenu from './AccountMenu.vue'
@@ -235,10 +236,14 @@ watch(
           <div class="nav-tools">
             <SearchPalette
               v-if="!promotional && capabilities.has('search') && !principal?.consent_required"
-              :key="accountScope"
+              :key="'search-' + accountScope"
             />
             <ThemeToggle class="bar-setting" />
             <LocaleSelect class="bar-setting" />
+            <NotificationBell
+              v-if="!promotional && principal && !principal.consent_required && capabilities.has('notifications')"
+              :key="accountScope"
+            />
             <AccountMenu />
           </div>
         </div>

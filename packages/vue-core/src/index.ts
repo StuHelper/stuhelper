@@ -393,9 +393,11 @@ export function useScopedQuery<T>(
   name: string,
   fetcher: (api: ReturnType<HttpClient['forQuery']>) => Promise<T>,
   args: () => unknown = () => null,
+  options: { staleTime?: number; refetchOnWindowFocus?: boolean; refetchInterval?: number } = {},
 ) {
   const { http, queryKey, authError, read } = useQueryScope(name, args)
   const query = useQuery({
+    ...options,
     queryKey,
     queryFn: (ctx) => read(() => fetcher(http.forQuery(ctx))),
   })

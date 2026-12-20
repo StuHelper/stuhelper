@@ -1,4 +1,5 @@
 import {
+  Bell,
   Bookmark,
   MessagesSquare,
   FileText,
@@ -18,6 +19,7 @@ import type { Component } from 'vue'
 export interface MeLink {
   to:
     | '/me'
+    | '/me/notifications'
     | '/me/profile'
     | '/me/privacy'
     | '/me/account'
@@ -26,7 +28,7 @@ export interface MeLink {
     | '/me/resources'
     | '/me/posts'
     | '/me/favorites'
-  capability?: 'reviews' | 'resources' | 'favorites' | 'community'
+  capability?: 'reviews' | 'resources' | 'favorites' | 'community' | 'notifications'
   label: string
   icon: Component
   tile: string
@@ -38,6 +40,14 @@ export interface MeLink {
 
 export const meLinks: MeLink[] = [
   { to: '/me', label: 'me.overview', icon: UserRound, tile: 'var(--c-gray)' },
+  {
+    to: '/me/notifications',
+    label: 'notifications.title',
+    icon: Bell,
+    tile: 'var(--c-indigo)',
+    group: 'content',
+    capability: 'notifications',
+  },
   {
     to: '/me/reviews',
     label: 'me.reviews',

@@ -39,5 +39,6 @@
   "capability.reviews": "Course and mentor reviews",
   "capability.moderation": "Content moderation",
   "page.common.prevPage": "Previous page",
-  "page.common.nextPage": "Next page"
+  "page.common.nextPage": "Next page",
+  "capability.notifications": "Notifications"
 }

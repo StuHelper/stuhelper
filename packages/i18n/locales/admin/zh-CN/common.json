@@ -39,5 +39,6 @@
   "capability.reviews": "课程与导师评价",
   "capability.moderation": "内容审核",
   "page.common.prevPage": "上一页",
-  "page.common.nextPage": "下一页"
+  "page.common.nextPage": "下一页",
+  "capability.notifications": "通知中心"
 }

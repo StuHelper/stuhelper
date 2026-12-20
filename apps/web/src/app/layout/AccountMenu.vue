@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { Check, Globe, LogOut, Monitor, Settings, UserRound } from 'lucide-vue-next'
-import { useTheme, type ThemeChoice } from '@stuhelper/vue-core'
+import { Bell, Check, Globe, LogOut, Monitor, Settings, UserRound } from 'lucide-vue-next'
+import { useCapabilities, useTheme, type ThemeChoice } from '@stuhelper/vue-core'
 import SheetDialog from '../../shared/ui/SheetDialog.vue'
 import SignIn from '../../features/account/SignIn.vue'
 import {
@@ -27,6 +27,7 @@ import { useLocaleChange } from './localeChange'
 const { t, locale } = useI18n()
 const { principal, logout, loading, localAuth, oidc, signInOpen, signInUrl, login, returnTo } =
   useAccess()
+const capabilities = useCapabilities()
 const { themeChoice, setThemeChoice } = useTheme()
 
 // On the narrowest phones the bar has no room for the appearance and language buttons, so the
@@ -78,6 +79,12 @@ const { change: chooseLocale, localeOptions } = useLocaleChange()
           <RouterLink class="menu-item" :to="'/me/account'">
             <Settings aria-hidden="true" />
             {{ t('account.menu.settings') }}
+          </RouterLink>
+        </DropdownMenuItem>
+        <DropdownMenuItem v-if="!principal.consent_required && capabilities.has('notifications')" as-child>
+          <RouterLink class="menu-item" to="/me/notifications">
+            <Bell aria-hidden="true" />
+            {{ t('notifications.title') }}
           </RouterLink>
         </DropdownMenuItem>
         <template v-if="narrow">

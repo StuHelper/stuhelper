@@ -15,9 +15,9 @@ async function chooseOption(page, trigger, label) {
   await page.getByRole('option', { name: label, exact: true }).click()
 }
 const session = '/api/v1/auth/session'
-async function login(page, user) {
+async function login(page, user, password = 'demo-' + user) {
   await page.locator('[name=username]').fill(user)
-  await page.locator('[name=password]').fill('demo-' + user)
+  await page.locator('[name=password]').fill(password)
   const response = page.waitForResponse((r) => r.url().endsWith(session) && r.status() === 200)
   await page.locator('button[type=submit]').click()
   expect((await response).headers()['cache-control']).toBe('no-store')
@@ -760,7 +760,7 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
     'href',
     '/moderation/content',
   )
-  await expect(page.locator('.policy-card')).toHaveCount(15)
+  await expect(page.locator('.policy-card')).toHaveCount(18)
   await expect(page.locator('.ant-layout-sider')).toHaveCSS('width', '240px')
   await expect(page.locator('.ant-layout-header')).toHaveCSS('height', '56px')
   await expect(page.locator('.ant-layout-header')).toHaveCSS('backdrop-filter', 'blur(12px)')
@@ -1086,7 +1086,7 @@ test('Admin • offline sign-out clears the workspace and supports retry', async
   await page.goto(admin)
   await adminLanguage(page, 'en-US')
   await login(page, 'admin')
-  await expect(page.locator('.policy-card')).toHaveCount(15)
+  await expect(page.locator('.policy-card')).toHaveCount(18)
   await page.getByTestId('account').click()
   try {
     await page.context().setOffline(true)
@@ -3033,5 +3033,341 @@ test('M3b • linked filters survive reload and authors can rescue unavailable p
     await expect(cards.filter({ hasText: title })).toBeVisible()
   } finally {
     await Promise.all([author.close(), reader.close()])
+  }
+})
+
+const inboxPath = '/me/notifications'
+const bell = (page) => page.locator('.nav-tools a[href="' + inboxPath + '"]')
+const badge = (page) => bell(page).locator('.d-unread')
+const notificationRows = (page) => page.locator('.notification-row')
+const notificationPoll = { intervals: [50, 100, 200, 400], timeout: 10000 }
+async function noticeLogin(page, user) {
+  await page.goto(web + '/courses')
+  await login(page, user, 'demo-member')
+  await expect(page.locator('.consent-gate')).toBeVisible()
+  await expect(bell(page)).toHaveCount(0)
+  const initial = response(page, 'GET', 'notifications/unread-count')
+  await acceptTermsIfRequired(page)
+  expect((await initial).status()).toBe(200)
+  await expect(bell(page)).toBeVisible()
+}
+async function noticePost(page, title) {
+  const post = await writeFixture(page, web, 'post', 'schools/east/community/posts', {
+    zone: 'square',
+    channel: 'campus',
+    title,
+    body: 'Synthetic campus post for notifications',
+  })
+  expect(post.state).toBe('published')
+  return 'community/posts/' + post.short_code
+}
+async function notices(page) {
+  const list = await page.request.get(web + '/api/v1/notifications')
+  expect(list.status()).toBe(200)
+  expect(list.headers()['cache-control']).toContain('no-store')
+  return (await list.json()).items
+}
+function trackUnreadRequests(page) {
+  const requests = []
+  page.on('request', (r) => {
+    if (r.url().endsWith('/notifications/unread-count')) requests.push(r.url())
+  })
+  return requests
+}
+
+test('M3c • River aggregation, deduplication, live bell and immediate read receipts', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(45000)
+  const peer = await browser.newPage()
+  try {
+    // Advance only the browser refresh interval. River and PostgreSQL run on real time.
+    await page.clock.install()
+    await Promise.all([noticeLogin(page, 'notice_author'), noticeLogin(peer, 'notice_peer')])
+    const title = 'Campus observatory trip'
+    const post = await noticePost(page, title)
+    await expect(badge(page)).toHaveCount(0)
+    for (const method of ['put', 'delete', 'put'])
+      await writeFixture(peer, web, method, post + '/like')
+    for (const body of ['Which evening?', 'Can I bring a friend?'])
+      await writeFixture(peer, web, 'post', post + '/comments', { body, anonymous: true })
+    await expect
+      .poll(
+        async () => (await notices(page)).map((item) => [item.title_key, item.actor_count]).sort(),
+        notificationPoll,
+      )
+      .toEqual([
+        ['interaction.like', 1],
+        ['interaction.reply', 2],
+      ])
+
+    const refreshed = response(page, 'GET', 'notifications/unread-count')
+    await page.clock.fastForward(61000)
+    expect(await (await refreshed).json()).toEqual({
+      count: 2,
+      by_box: { interaction: 2, review: 0, system: 0 },
+    })
+    await expect(badge(page)).toHaveText('2')
+    await expect(bell(page)).toHaveAccessibleName('通知中心，2 条未读')
+    await bell(page).click()
+    await expect(page).toHaveURL(web + inboxPath)
+    const rows = notificationRows(page)
+    await expect(rows).toHaveCount(2)
+    await expect(page.locator('.d-chip .num')).toHaveText(['2', '2'])
+    const reply = rows.filter({ hasText: '新评论或回复' })
+    await expect(reply).toContainText('共 2 次互动')
+    await expect(reply).toContainText(title)
+    await expect(reply).not.toContainText('notice_peer')
+    const requests = trackUnreadRequests(page)
+    const read = page.waitForResponse(
+      (r) => r.url().endsWith('/read') && r.request().method() === 'POST',
+    )
+    await reply.locator('.note').click()
+    const receipt = await read
+    expect(receipt.request().headers()['idempotency-key']).toBeTruthy()
+    expect((await receipt.json()).count).toBe(1)
+    await expect(page).toHaveURL(web + '/' + post)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(title)
+    await expect(badge(page)).toHaveText('1')
+    expect(requests).toEqual([])
+
+    await page.getByTestId('account').click()
+    await page.getByRole('menuitem', { name: '通知中心' }).click()
+    await page.locator('.d-chip').filter({ hasText: '互动' }).click()
+    await field(page, 'unread_only').check()
+    await expect(page).toHaveURL(web + inboxPath + '?box=interaction&unread_only=true')
+    await expect(rows).toHaveCount(1)
+    await expect(rows).toContainText('有人赞了你的内容')
+    await button(rows, '标为已读').click()
+    await expect(page.getByText('没有未读通知')).toBeVisible()
+    await expect(badge(page)).toHaveCount(0)
+    await expect(button(page, '全部标为已读')).toBeDisabled()
+    expect(requests).toEqual([])
+  } finally {
+    await peer.close()
+  }
+})
+
+test('M3c • preference conflicts, moderation privacy, role notices and author recovery', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(55000)
+  const owner = await browser.newPage()
+  const reporter = await browser.newPage()
+  let grant
+  try {
+    await page.goto(admin)
+    await login(page, 'admin')
+    await owner.clock.install()
+    await Promise.all([
+      noticeLogin(owner, 'notice_owner'),
+      noticeLogin(reporter, 'notice_reporter'),
+    ])
+    const title = 'Restricted night seminar'
+    const post = await noticePost(owner, title)
+    await bell(owner).click()
+    await button(owner, '通知设置').click()
+    const sheet = owner.getByRole('dialog')
+    const reply = field(sheet, 'reply_enabled')
+    const like = field(sheet, 'like_enabled')
+    await expect(reply).toBeChecked()
+    await expect(like).toBeChecked()
+    await reply.uncheck()
+    const preferences = 'notifications/preferences'
+    await writeFixture(owner, web, 'put', preferences, {
+      expected_revision: 0,
+      like_enabled: false,
+      reply_enabled: true,
+    })
+    const conflict = response(owner, 'PUT', preferences)
+    const latest = response(owner, 'GET', preferences)
+    await button(sheet, '保存设置').click()
+    expect((await conflict).status()).toBe(409)
+    expect((await (await latest).json()).revision).toBe(1)
+    await expect(sheet.getByRole('alert')).toContainText('已加载最新设置')
+    await expect(reply).toBeChecked()
+    await expect(like).not.toBeChecked()
+    await reply.uncheck()
+    await like.check()
+    const saved = response(owner, 'PUT', preferences)
+    await button(sheet, '保存设置').click()
+    expect(await (await saved).json()).toEqual({
+      revision: 2,
+      reply_enabled: false,
+      like_enabled: true,
+    })
+    await expect(sheet).not.toBeVisible()
+
+    await writeFixture(reporter, web, 'post', post + '/comments', { body: 'Muted comment' })
+    await writeFixture(reporter, web, 'put', post + '/like')
+    const report = await writeFixture(reporter, web, 'post', post + '/requests', {
+      kind: 'report',
+      category: 'spam',
+      reason: 'Check this post',
+    })
+    await writeFixture(
+      page,
+      admin,
+      'post',
+      'admin/moderation/tasks/' + report.task_id + '/decisions',
+      {
+        expected_revision: 1,
+        action: 'hide',
+      },
+    )
+    const role = await writeFixture(page, admin, 'post', 'admin/roles', {
+      code: 'notice_reader',
+      permissions: ['catalog.read'],
+    })
+    grant = await writeFixture(page, admin, 'post', 'admin/bindings', {
+      role_id: role.id,
+      username: 'notice_owner',
+      school: 'east',
+      campus: '*',
+      module: 'catalog',
+      group_id: '*',
+    })
+    await expect
+      .poll(async () => (await notices(owner)).map((n) => n.title_key).sort(), notificationPoll)
+      .toEqual(['content.hidden', 'interaction.like', 'system.role_granted'])
+    await expect
+      .poll(() => notices(reporter), notificationPoll)
+      .toMatchObject([
+        {
+          title_key: 'report.resolved',
+          target_status: 'unavailable',
+          target_title: '',
+          target_code: '',
+        },
+      ])
+    const hidden = (await notices(owner)).find((n) => n.title_key === 'content.hidden')
+    expect(hidden).toMatchObject({
+      target_status: 'owner_only',
+      target_title: title,
+      reason_code: 'spam',
+    })
+    await owner.clock.fastForward(61000)
+    await expect(badge(owner)).toHaveText('3')
+    const rows = notificationRows(owner)
+    const system = rows.filter({ hasText: '新角色' })
+    for (const code of ['notice_reader', 'east', 'catalog'])
+      await expect(system).toContainText(code)
+    const requests = trackUnreadRequests(owner)
+    await owner.locator('.d-chip').filter({ hasText: '系统' }).click()
+    await expect(rows).toHaveCount(1)
+    const readAll = response(owner, 'POST', 'notifications/read-all')
+    await button(owner, '全部标为已读').click()
+    const receipt = await readAll
+    expect(receipt.request().headers()['idempotency-key']).toBeTruthy()
+    expect(await receipt.json()).toEqual({
+      count: 2,
+      by_box: { interaction: 1, review: 1, system: 0 },
+    })
+    await expect(badge(owner)).toHaveText('2')
+    await expect(button(owner, '全部标为已读')).toBeDisabled()
+    await owner.locator('.d-chip').filter({ hasText: '互动' }).click()
+    await expect(rows).toHaveCount(1)
+    await expect(rows).toContainText('有人赞了你的内容')
+    await button(rows, '删除通知').click()
+    await expect(badge(owner)).toHaveText('1')
+    await expect(rows).toHaveCount(0)
+    await owner.locator('.d-chip').filter({ hasText: '审核' }).click()
+    await expect(rows).toContainText('仅作者可见')
+    await expect(rows).toContainText('广告垃圾')
+    await expect(rows).toContainText(title)
+    await rows.locator('.note').click()
+    await expect(owner).toHaveURL(web + '/me/posts')
+    await expect(button(owner.locator('article').filter({ hasText: title }), '申诉')).toBeVisible()
+    await expect(badge(owner)).toHaveCount(0)
+    expect(requests).toEqual([])
+    expect((await notices(owner)).map((n) => n.title_key).sort()).toEqual([
+      'content.hidden',
+      'system.role_granted',
+    ])
+
+    const inbox = response(reporter, 'GET', 'notifications')
+    await reporter.goto(web + inboxPath)
+    expect(await (await inbox).text()).not.toContain(title)
+    const resolved = notificationRows(reporter)
+    await expect(resolved).toContainText('你的举报已处理')
+    await expect(resolved).toContainText('相关内容已无法查看')
+    await expect(reporter.locator('body')).not.toContainText(title)
+    await expect(badge(reporter)).toHaveText('1')
+    await resolved.locator('.note').click()
+    await expect(resolved.locator('.dot')).toHaveCount(0)
+    await expect(badge(reporter)).toHaveCount(0)
+    await expect(reporter).toHaveURL(web + inboxPath)
+    await expect(resolved).toBeVisible()
+  } finally {
+    if (grant) await writeFixture(page, admin, 'delete', 'admin/bindings/' + grant.id, {}, 204)
+    await Promise.all([owner.close(), reporter.close()])
+  }
+})
+
+test('M3c • retention, signed cursor, Arabic mobile inbox and shared computer logout', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(45000)
+  const reader = await browser.newPage({ viewport: { width: 360, height: 780 } })
+  try {
+    await noticeLogin(reader, 'notice_history')
+    await expect(badge(reader)).toHaveText('99+')
+    await expect(bell(reader)).toHaveAccessibleName('通知中心，101 条未读')
+    await bell(reader).click()
+    const rows = notificationRows(reader)
+    await expect(rows).toHaveCount(20)
+    const more = response(reader, 'GET', 'notifications')
+    await button(reader, '加载更多').click()
+    const params = new URL((await more).url()).searchParams
+    expect(params.get('cursor')).toBeTruthy()
+    expect(params.get('limit')).toBe('20')
+    await expect(rows).toHaveCount(40)
+    await changeLanguage(reader, 'ar-EG')
+    await expect(reader.locator('html')).toHaveAttribute('dir', 'rtl')
+    await expect(rows.first()).toContainText('تم إلغاء طلب إغلاق حسابك')
+    await expect(reader.locator('.tabbar a')).toHaveCount(5)
+    await expect(reader.locator('.nav-tools .bar-setting')).toHaveCount(2)
+    await noOverflow(reader)
+    await button(reader, 'إعدادات الإشعارات').click()
+    await expect(reader.getByRole('dialog').getByRole('switch')).toHaveCount(2)
+    await noOverflow(reader)
+    await reader.keyboard.press('Escape')
+    await expect(reader.getByRole('dialog')).not.toBeVisible()
+    await changeLanguage(reader, 'zh-CN')
+
+    await page.goto(admin)
+    await login(page, 'admin')
+    await expect(page.locator('.policy-card')).toHaveCount(18)
+    const key = 'notifications.unread_retention_days'
+    const card = page.getByTestId(key)
+    await card.getByRole('spinbutton').fill('1')
+    await page.getByTestId('policy-save-' + key).click()
+    const modal = page.getByTestId('policy-diff-modal')
+    await field(modal, 'reason').fill('Expire historical inbox fixtures')
+    const saved = response(page, 'PUT', 'admin/policies/' + key)
+    await button(modal, '确认提交').click()
+    expect((await saved).status()).toBe(200)
+    await expect(card.getByText('已保存', { exact: true })).toBeVisible()
+    await reader.reload()
+    await expect(rows).toHaveCount(1)
+    await expect(badge(reader)).toHaveText('1')
+
+    await signOutWeb(reader)
+    await expect(bell(reader)).toHaveCount(0)
+    await expect(rows).toHaveCount(0)
+    expect(await reader.evaluate(() => window.sessionCached())).toBe(false)
+    await login(reader, 'notice_empty', 'demo-member')
+    await expect(reader.locator('.consent-gate')).toBeVisible()
+    await expect(bell(reader)).toHaveCount(0)
+    await reader.getByRole('checkbox').check()
+    await button(reader, '同意并继续').click()
+    await expect(bell(reader)).toHaveAccessibleName('通知中心')
+    await expect(badge(reader)).toHaveCount(0)
+    await expect(reader.getByText('暂无通知')).toBeVisible()
+  } finally {
+    await reader.close()
   }
 })

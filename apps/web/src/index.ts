@@ -21,6 +21,7 @@ import './styles/browse.css'
 const directory = () => import('./features/academic/DirectoryView.vue')
 const subject = () => import('./features/academic/SubjectView.vue')
 const personal = {
+  '/me/notifications': () => import('./features/notifications/NotificationsView.vue'),
   '/me/favorites': () => import('./features/favorites/FavoritesView.vue'),
   '/me/posts': () => import('./features/community/MyPostsView.vue'),
   '/me/resources': () => import('./features/resources/Mine.vue'),

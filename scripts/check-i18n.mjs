@@ -52,6 +52,7 @@ for (const [tier, locales] of Object.entries(tiers)) {
           'home',
           'me',
           'nav',
+          'notifications',
           'portal',
           'privacy',
           'profile',
@@ -76,6 +77,7 @@ for (const [tier, locales] of Object.entries(tiers)) {
     const required = [
       ...(tier === 'user'
         ? [
+            ...dynamic.notifications,
             'profile.show_avatar',
             'profile.show_bio',
             'profile.show_school',

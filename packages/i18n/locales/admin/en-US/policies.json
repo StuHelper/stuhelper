@@ -22,5 +22,11 @@
   "policy.reviews.min_reviews_for_rating.title": "Minimum reviews for a recommendation",
   "policy.reviews.min_reviews_for_rating.description": "Show a recommendation once this many reviews are published (1–50).",
   "policy.reviews.edit_window_minutes.title": "Review editing window",
-  "policy.reviews.edit_window_minutes.description": "Minutes after submission when authors can edit directly (0–1440). Set to 0 to disable direct edits."
+  "policy.reviews.edit_window_minutes.description": "Minutes after submission when authors can edit directly (0–1440). Set to 0 to disable direct edits.",
+  "policy.notifications.read_retention_days.title": "Read notification retention (days)",
+  "policy.notifications.read_retention_days.description": "Keep notifications for 1–365 days after they are read. Shortening this period immediately hides older notifications.",
+  "policy.notifications.unread_retention_days.title": "Unread notification retention (days)",
+  "policy.notifications.unread_retention_days.description": "Keep notifications for 1–730 days after their last update. Expired notifications disappear from the inbox and unread count.",
+  "policy.notifications.aggregation_seconds.title": "Interaction grouping window (seconds)",
+  "policy.notifications.aggregation_seconds.description": "Group similar interactions on the same content into one unread notification within this window. Set to 0 to disable grouping. Maximum 86,400 seconds."
 }
