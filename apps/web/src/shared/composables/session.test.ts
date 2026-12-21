@@ -307,3 +307,113 @@ it('handles overlapping revocations while a post-revocation refetch is still in 
   third.resolve('v3-fresh')
   await vi.waitFor(() => expect(result.value).toBe('v3-fresh'))
 })
+
+it('does not treat an unflushed pre-revocation refetch as post-revocation on revokeBinaries', async () => {
+  const second = deferred<string>()
+  const third = deferred<string>()
+  let calls = 0
+  const load = vi.fn(() => {
+    calls++
+    if (calls === 1) return Promise.resolve('v1-initial')
+    if (calls === 2) return second.promise
+    return third.promise
+  })
+  const observed: (string | undefined)[] = []
+  const { rt, result } = mount(() => {
+    const query = useScopedQuery('detail', load)
+    const visible = useVisibleContent(query)
+    watch(visible, (v) => observed.push(v), { flush: 'sync' })
+    return { query, visible }
+  })
+  await vi.waitFor(() => expect(result.visible.value).toBe('v1-initial'))
+  observed.length = 0
+  // Start a pre-revocation refetch and revoke synchronously before Vue flushes.
+  void result.query.refetch()
+  rt.http.revokeBinaries()
+  expect(result.visible.value).toBeUndefined()
+  await vi.waitFor(() => expect(calls).toBe(3))
+  second.resolve('v2-stale-private')
+  await nextTick()
+  expect(result.visible.value).toBeUndefined()
+  expect(observed.every((v) => v === undefined)).toBe(true)
+  third.resolve('v3-public')
+  await vi.waitFor(() => expect(result.visible.value).toBe('v3-public'))
+})
+
+it('recovers instead of hanging when confirmSession shrinks privileges in the same turn as refetch', async () => {
+  const second = deferred<string>()
+  const third = deferred<string>()
+  let calls = 0
+  const load = vi.fn(() => {
+    calls++
+    if (calls === 1) return Promise.resolve('v1-admin')
+    if (calls === 2) return second.promise
+    return third.promise
+  })
+  const user = {
+    id: 'u1',
+    username: 'demo',
+    display_name: 'Demo',
+    permissions: ['resources.moderate'],
+    grants: [],
+    is_super_admin: true,
+    consent_required: false,
+    closure_effective_at: null,
+  }
+  const { rt, result } = mount(() => {
+    const runtime = useRuntime()
+    runtime.confirmSession(user, runtime.csrf())
+    const query = useScopedQuery('detail', load)
+    return { query, visible: useVisibleContent(query) }
+  })
+  await vi.waitFor(() => expect(result.visible.value).toBe('v1-admin'))
+  void result.query.refetch()
+  rt.confirmSession({ ...user, is_super_admin: false, permissions: [] }, rt.csrf())
+  expect(result.visible.value).toBeUndefined()
+  await vi.waitFor(() => expect(calls).toBe(3))
+  second.resolve('v2-stale-admin')
+  await nextTick()
+  expect(result.visible.value).toBeUndefined()
+  third.resolve('v3-member')
+  await vi.waitFor(() => expect(result.visible.value).toBe('v3-member'))
+  expect(result.query.isFetching.value).toBe(false)
+})
+
+it('stays fail-closed when a dependent query disables and re-enables mid post-revocation refetch', async () => {
+  const second = deferred<{ items: string[]; next_cursor: string }>()
+  const third = deferred<{ items: string[]; next_cursor: string }>()
+  let calls = 0
+  const enabled = ref(true)
+  const observed: (string | undefined)[] = []
+  const { rt, result } = mount(() => {
+    const feed = useScopedPages({
+      name: 'feed',
+      enabled: () => enabled.value,
+      args: () => 'east',
+      load: async () => {
+        calls++
+        if (calls === 1) return { items: ['v1-private'], next_cursor: '' }
+        if (calls === 2) return second.promise
+        return third.promise
+      },
+    })
+    const visible = useVisibleContent(feed)
+    watch(visible, (v) => observed.push(v?.pages[0]?.items[0]), { flush: 'sync' })
+    return visible
+  })
+  await vi.waitFor(() => expect(result.value?.pages[0]?.items[0]).toBe('v1-private'))
+  observed.length = 0
+  rt.http.revokeBinaries()
+  await vi.waitFor(() => expect(calls).toBe(2))
+  // Disable mid post-revocation refetch, then re-enable before fetch #3 finishes.
+  enabled.value = false
+  await nextTick()
+  second.resolve({ items: ['v2-aborted'], next_cursor: '' })
+  await nextTick()
+  enabled.value = true
+  await vi.waitFor(() => expect(calls).toBe(3))
+  expect(result.value).toBeUndefined()
+  expect(observed.every((item) => item === undefined)).toBe(true)
+  third.resolve({ items: ['v3-public'], next_cursor: '' })
+  await vi.waitFor(() => expect(result.value?.pages[0]?.items[0]).toBe('v3-public'))
+})

@@ -17,7 +17,9 @@ export function useVisibleContent<T>(query: {
   let mounted = true
   let awaitingRefresh = false
   let sawFetching = false
+  let sawIdleAfterClear = false
   let fetchDispatched = false
+  let needsTrigger = false
   let refreshSeq = 0
 
   function arm() {
@@ -31,7 +33,11 @@ export function useVisibleContent<T>(query: {
 
   async function triggerRefetch(seq: number, epoch: number) {
     if (!mounted || seq !== refreshSeq || epoch !== sessionEpoch.value) return
-    if (!awaitingRefresh || isDisabled()) return
+    if (!awaitingRefresh) return
+    if (isDisabled()) {
+      needsTrigger = true
+      return
+    }
     // TanStack Query v5 ignores cancelRefetch when data is undefined and joins
     // the pre-revocation promise instead; cancel explicitly before refetching.
     if (query.queryKey)
@@ -40,18 +46,25 @@ export function useVisibleContent<T>(query: {
         { silent: true },
       )
     if (!mounted || seq !== refreshSeq || epoch !== sessionEpoch.value) return
-    if (!awaitingRefresh || isDisabled()) return
+    if (!awaitingRefresh) return
+    if (isDisabled()) {
+      needsTrigger = true
+      return
+    }
+    needsTrigger = false
     fetchDispatched = true
     sawFetching = true
     try {
       await query.refetch()
     } finally {
       if (mounted && seq === refreshSeq && epoch === sessionEpoch.value) {
-        if (awaitingRefresh && !query.isFetching?.value) {
+        if (awaitingRefresh && !isDisabled() && !query.isFetching?.value) {
           awaitingRefresh = false
           sawFetching = false
+          sawIdleAfterClear = false
           fetchDispatched = false
-          if (!isDisabled() && query.isSuccess.value && query.data.value !== undefined)
+          needsTrigger = false
+          if (query.isSuccess.value && query.data.value !== undefined)
             visible.value = query.data.value
         }
       }
@@ -64,7 +77,9 @@ export function useVisibleContent<T>(query: {
     visible.value = undefined
     awaitingRefresh = true
     sawFetching = false
+    sawIdleAfterClear = !query.isFetching?.value
     fetchDispatched = false
+    needsTrigger = false
     // Re-arm immediately so an overlapping revocation while the post-revocation
     // refetch is in flight resets the refresh cycle cleanly.
     arm()
@@ -82,7 +97,9 @@ export function useVisibleContent<T>(query: {
     () => {
       awaitingRefresh = false
       sawFetching = false
+      sawIdleAfterClear = false
       fetchDispatched = false
+      needsTrigger = false
       refreshSeq++
       visible.value = undefined
       arm()
@@ -92,14 +109,28 @@ export function useVisibleContent<T>(query: {
 
   watch(
     [query.data, query.isSuccess, () => query.isFetching?.value, () => query.isEnabled?.value],
-    ([data, success, fetching, enabled], prev) => {
+    ([data, success, fetching, enabled]) => {
       if (awaitingRefresh) {
+        if (enabled === false) {
+          refreshSeq++
+          sawFetching = false
+          fetchDispatched = false
+          sawIdleAfterClear = !fetching
+          needsTrigger = true
+          visible.value = undefined
+          return
+        }
         if (fetching) {
-          if (fetchDispatched || prev?.[2] === false) sawFetching = true
+          if (fetchDispatched || sawIdleAfterClear) {
+            sawFetching = true
+            needsTrigger = false
+          }
           return
         }
         if (!sawFetching) {
-          if (prev?.[3] === false && enabled !== false) {
+          sawIdleAfterClear = true
+          if (needsTrigger) {
+            needsTrigger = false
             const seq = refreshSeq
             const epoch = sessionEpoch.value
             queueMicrotask(() => {
@@ -110,7 +141,9 @@ export function useVisibleContent<T>(query: {
         }
         awaitingRefresh = false
         sawFetching = false
+        sawIdleAfterClear = false
         fetchDispatched = false
+        needsTrigger = false
       }
       if (success && data === undefined) return
       if (enabled === false) {
