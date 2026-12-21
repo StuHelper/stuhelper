@@ -8,8 +8,7 @@ SELECT id FROM core.resources WHERE teacher_id=sqlc.arg(source)::text::uuid AND 
 
 -- name: MoveCourseResources :exec
 WITH moved AS (
- UPDATE core.resources SET course_id=sqlc.arg(target)::text::uuid,campus_id=CASE
-    WHEN sqlc.arg(kind)::text='course' THEN nullif(sqlc.arg(campus)::text,'')::uuid ELSE campus_id END,
+ UPDATE core.resources SET course_id=sqlc.arg(target)::text::uuid,campus_id=nullif(sqlc.arg(campus)::text,'')::uuid,
  updated_at=now(),revision=revision+1 WHERE course_id=sqlc.arg(source)::text::uuid AND school_id=sqlc.arg(sid)::text::uuid
     RETURNING id,campus_id,revision)
  UPDATE platform.moderation_tasks t SET campus_id=m.campus_id,revision=t.revision+1,target_revision=m.revision,updated_at=now()
@@ -17,8 +16,7 @@ WITH moved AS (
 
 -- name: MoveTeacherResources :exec
 WITH moved AS (
- UPDATE core.resources SET teacher_id=sqlc.arg(target)::text::uuid,campus_id=CASE
-    WHEN sqlc.arg(kind)::text='course' THEN nullif(sqlc.arg(campus)::text,'')::uuid ELSE campus_id END,
+ UPDATE core.resources SET teacher_id=sqlc.arg(target)::text::uuid,
  updated_at=now(),revision=revision+1 WHERE teacher_id=sqlc.arg(source)::text::uuid AND school_id=sqlc.arg(sid)::text::uuid
     RETURNING id,campus_id,revision)
  UPDATE platform.moderation_tasks t SET campus_id=m.campus_id,revision=t.revision+1,target_revision=m.revision,updated_at=now()

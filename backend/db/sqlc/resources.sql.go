@@ -1331,9 +1331,8 @@ func (q *Queries) MarkSeedVersionPending(ctx context.Context, id string) error {
 
 const moveCourseResources = `-- name: MoveCourseResources :exec
 WITH moved AS (
- UPDATE core.resources SET course_id=$1::text::uuid,campus_id=CASE
-    WHEN $2::text='course' THEN nullif($3::text,'')::uuid ELSE campus_id END,
- updated_at=now(),revision=revision+1 WHERE course_id=$4::text::uuid AND school_id=$5::text::uuid
+ UPDATE core.resources SET course_id=$1::text::uuid,campus_id=nullif($2::text,'')::uuid,
+ updated_at=now(),revision=revision+1 WHERE course_id=$3::text::uuid AND school_id=$4::text::uuid
     RETURNING id,campus_id,revision)
  UPDATE platform.moderation_tasks t SET campus_id=m.campus_id,revision=t.revision+1,target_revision=m.revision,updated_at=now()
  FROM moved m WHERE t.module='resources' AND t.target_id=m.id AND t.state='waiting'
@@ -1341,7 +1340,6 @@ WITH moved AS (
 
 type MoveCourseResourcesParams struct {
 	Target string `json:"target"`
-	Kind   string `json:"kind"`
 	Campus string `json:"campus"`
 	Source string `json:"source"`
 	Sid    string `json:"sid"`
@@ -1350,7 +1348,6 @@ type MoveCourseResourcesParams struct {
 func (q *Queries) MoveCourseResources(ctx context.Context, arg MoveCourseResourcesParams) error {
 	_, err := q.db.Exec(ctx, moveCourseResources,
 		arg.Target,
-		arg.Kind,
 		arg.Campus,
 		arg.Source,
 		arg.Sid,
@@ -1375,9 +1372,8 @@ func (q *Queries) MoveResourceDirectories(ctx context.Context, arg MoveResourceD
 
 const moveTeacherResources = `-- name: MoveTeacherResources :exec
 WITH moved AS (
- UPDATE core.resources SET teacher_id=$1::text::uuid,campus_id=CASE
-    WHEN $2::text='course' THEN nullif($3::text,'')::uuid ELSE campus_id END,
- updated_at=now(),revision=revision+1 WHERE teacher_id=$4::text::uuid AND school_id=$5::text::uuid
+ UPDATE core.resources SET teacher_id=$1::text::uuid,
+ updated_at=now(),revision=revision+1 WHERE teacher_id=$2::text::uuid AND school_id=$3::text::uuid
     RETURNING id,campus_id,revision)
  UPDATE platform.moderation_tasks t SET campus_id=m.campus_id,revision=t.revision+1,target_revision=m.revision,updated_at=now()
  FROM moved m WHERE t.module='resources' AND t.target_id=m.id AND t.state='waiting'
@@ -1385,20 +1381,12 @@ WITH moved AS (
 
 type MoveTeacherResourcesParams struct {
 	Target string `json:"target"`
-	Kind   string `json:"kind"`
-	Campus string `json:"campus"`
 	Source string `json:"source"`
 	Sid    string `json:"sid"`
 }
 
 func (q *Queries) MoveTeacherResources(ctx context.Context, arg MoveTeacherResourcesParams) error {
-	_, err := q.db.Exec(ctx, moveTeacherResources,
-		arg.Target,
-		arg.Kind,
-		arg.Campus,
-		arg.Source,
-		arg.Sid,
-	)
+	_, err := q.db.Exec(ctx, moveTeacherResources, arg.Target, arg.Source, arg.Sid)
 	return err
 }
 

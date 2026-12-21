@@ -1180,7 +1180,7 @@ func TestNoInlineProductionSQL(t *testing.T) {
 	fs := token.NewFileSet()
 	// Use the build cache for dependencies, but parse the production tree
 	// ourselves so a build tag cannot silently remove a file from this check.
-	cmd := exec.CommandContext(t.Context(), "go", "list", "-deps", "-export", "-f", "{{.ImportPath}} {{.Export}}", "./internal/...", "./pkg/...", "os/exec")
+	cmd := exec.CommandContext(t.Context(), "go", "list", "-deps", "-export", "-f", "{{.ImportPath}} {{.Export}}", "./cmd/...", "./db", "./internal/...", "./pkg/...", "database/sql", "os/exec")
 	cmd.Dir = "../.."
 	out, err := cmd.Output()
 	if err != nil {
@@ -1196,16 +1196,41 @@ func TestNoInlineProductionSQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	sqlPkg, err := cfg.Importer.Import("database/sql")
+	if err != nil {
+		t.Fatal(err)
+	}
 	tx := pg.Scope().Lookup("Tx").Type().Underlying().(*types.Interface)
-	methods := map[string]types.Type{}
+	connPtr := types.NewPointer(pg.Scope().Lookup("Conn").Type())
+	txMethods := map[string]types.Type{}
 	for m := range tx.Methods() {
 		switch m.Name() {
-		case "Exec", "Query", "QueryRow", "SendBatch", "CopyFrom":
-			methods[m.Name()] = m.Type()
+		case "Exec", "Query", "QueryRow", "SendBatch", "CopyFrom", "Prepare":
+			txMethods[m.Name()] = m.Type()
 		}
 	}
-	if len(methods) != 5 {
+	if len(txMethods) != 6 {
 		t.Fatal("unexpected pgx.Tx method set")
+	}
+	pgxNames := map[string]bool{
+		"Exec": true, "Query": true, "QueryRow": true, "SendBatch": true, "CopyFrom": true,
+		"Prepare": true, "ExecParams": true, "ExecPrepared": true, "ExecStatement": true,
+		"ExecBatch": true, "CopyTo": true, "PgConn": true,
+	}
+	sqlNames := map[string]bool{
+		"Exec": true, "ExecContext": true, "Query": true, "QueryContext": true,
+		"QueryRow": true, "QueryRowContext": true, "Prepare": true, "PrepareContext": true,
+	}
+	sqlMethods := map[string]types.Type{}
+	dbSet := types.NewMethodSet(types.NewPointer(sqlPkg.Scope().Lookup("DB").Type()))
+	for i := range dbSet.Len() {
+		m := dbSet.At(i).Obj()
+		if sqlNames[m.Name()] {
+			sqlMethods[m.Name()] = m.Type()
+		}
+	}
+	if len(sqlMethods) != len(sqlNames) {
+		t.Fatal("unexpected database/sql.DB method set")
 	}
 	check := func(path string, files []*ast.File, report func(token.Position, string)) {
 		t.Helper()
@@ -1214,40 +1239,90 @@ func TestNoInlineProductionSQL(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, file := range files {
-			listener := fs.PositionFor(file.Pos(), false).Filename == "internal/appcore/store.go"
-			ast.Inspect(file, func(n ast.Node) bool {
-				if fn, ok := n.(*ast.FuncDecl); ok && listener && fn.Recv == nil && fn.Name.Name == "Listen" {
+			filename := fs.PositionFor(file.Pos(), false).Filename
+			listenExecs := 0
+			var walk func(ast.Node, bool, bool)
+			walk = func(n ast.Node, inListen, inVerifyCatalog bool) {
+				if n == nil {
+					return
+				}
+				switch node := n.(type) {
+				case *ast.FuncDecl:
+					nextListen := filename == "internal/appcore/store.go" && node.Recv == nil && node.Name.Name == "Listen"
+					nextVerify := filename == "db/grants.go" && node.Recv == nil && node.Name.Name == "VerifyCatalog"
+					if node.Body != nil {
+						walk(node.Body, nextListen, nextVerify)
+					}
+					return
+				case *ast.FuncLit:
+					// Closures do not inherit the enclosing function's narrow exemption.
+					walk(node.Body, false, false)
+					return
+				case *ast.SelectorExpr:
+					name := node.Sel.Name
+					method := info.Selections[node]
+					if method != nil && method.Kind() != types.FieldVal {
+						pkg := method.Obj().Pkg()
+						pkgPath := ""
+						if pkg != nil {
+							pkgPath = pkg.Path()
+						}
+						blocked := false
+						if sig := txMethods[name]; sig != nil && types.Identical(method.Obj().Type(), sig) {
+							blocked = true
+						} else if sig := sqlMethods[name]; sig != nil && types.Identical(method.Obj().Type(), sig) {
+							blocked = true
+						} else if pgxNames[name] && strings.HasPrefix(pkgPath, "github.com/jackc/pgx/v5") {
+							blocked = true
+						} else if sqlNames[name] && pkgPath == "database/sql" {
+							blocked = true
+						}
+						if blocked {
+							allowed := false
+							if inVerifyCatalog {
+								allowed = true
+							} else if inListen && name == "Exec" && types.Identical(method.Recv(), connPtr) {
+								listenExecs++
+								allowed = listenExecs == 1
+							}
+							if !allowed {
+								report(fs.PositionFor(node.Pos(), false), name)
+							}
+						}
+					}
+				}
+				ast.Inspect(n, func(child ast.Node) bool {
+					if child == n {
+						return true
+					}
+					if child != nil {
+						walk(child, inListen, inVerifyCatalog)
+					}
 					return false
-				}
-				sel, ok := n.(*ast.SelectorExpr)
-				if !ok {
-					return true
-				}
-				sig := methods[sel.Sel.Name]
-				method := info.Selections[sel]
-				if sig == nil || method == nil || method.Kind() == types.FieldVal {
-					return true
-				}
-				if types.Identical(method.Obj().Type(), sig) || strings.HasPrefix(method.Obj().Pkg().Path(), "github.com/jackc/pgx/v5") {
-					report(fs.PositionFor(sel.Pos(), false), sel.Sel.Name)
-				}
-				return true
-			})
+				})
+			}
+			walk(file, false, false)
 		}
 	}
-	// The exception covers only the top-level listener. Exercise a helper
-	// interface, a bound method, an expression and unrelated names in the same file.
+	// The Listen exception covers only one direct (*pgx.Conn).Exec, not closures
+	// or extra statements. Exercise helper interfaces, pgconn, Prepare, stdlib,
+	// bound methods, expressions and unrelated names in the same file.
 	probe, err := parser.ParseFile(fs, "internal/appcore/store.go", `package appcore
 import (
  "context"
+ "database/sql"
  "net/url"
  "os/exec"
  "github.com/jackc/pgx/v5"
  "github.com/StuHelper/stuhelper/backend/db/sqlc"
 )
 type reader interface { QueryRow(context.Context, string, ...any) pgx.Row }
-func Listen(ctx context.Context, c *pgx.Conn) { c.Exec(ctx, "LISTEN x") }
-func probe(ctx context.Context, db sqlc.DBTX, r reader, tx pgx.Tx, u *url.URL) {
+func Listen(ctx context.Context, c *pgx.Conn) {
+    c.Exec(ctx, "LISTEN x")
+    func() { c.QueryRow(ctx, "SELECT 1") }()
+    c.Exec(ctx, "LISTEN y")
+}
+func probe(ctx context.Context, db sqlc.DBTX, r reader, tx pgx.Tx, sdb *sql.DB, u *url.URL) {
     u.Query()
     exec.Command("true")
     db.Exec(ctx, "")
@@ -1255,22 +1330,26 @@ func probe(ctx context.Context, db sqlc.DBTX, r reader, tx pgx.Tx, u *url.URL) {
     r.QueryRow(ctx, "")
     _ = tx.SendBatch
     _ = pgx.Tx.CopyFrom
+    _, _ = tx.Prepare(ctx, "q", "SELECT 1")
+    _ = tx.Conn().PgConn().ExecParams(ctx, "SELECT 1", nil, nil, nil, nil)
+    _, _ = sdb.ExecContext(ctx, "SELECT 1")
 }`, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var got []string
 	check("probe", []*ast.File{probe}, func(_ token.Position, name string) { got = append(got, name) })
-	if !slices.Equal(got, []string{"Exec", "Query", "QueryRow", "SendBatch", "CopyFrom"}) {
-		t.Fatalf("gate probe: %v", got)
+	want := []string{"QueryRow", "Exec", "Exec", "Query", "QueryRow", "SendBatch", "CopyFrom", "Prepare", "ExecParams", "PgConn", "ExecContext"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("gate probe: got %v want %v", got, want)
 	}
 	packages := map[string][]*ast.File{}
-	for _, root := range []string{"internal", "pkg"} {
+	for _, root := range []string{"cmd", "db", "internal", "pkg"} {
 		err := fsys.WalkDir(os.DirFS("../.."), root, func(path string, d fsys.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
-			if path == "internal/testdb" || path == "pkg/testpg" {
+			if path == "db/sqlc" || path == "internal/testdb" || path == "pkg/testpg" {
 				return fsys.SkipDir
 			}
 			if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {

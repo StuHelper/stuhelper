@@ -48,15 +48,12 @@ func (*Extension) MoveCatalog(ctx context.Context, tx pgx.Tx, p sqlc.MoveReviewT
 		if p.Kind == "teacher" {
 			return q.MoveTeacherResources(ctx, sqlc.MoveTeacherResourcesParams{
 				Target: p.Target,
-				Kind:   p.Kind,
-				Campus: p.Campus,
 				Source: p.Source,
 				Sid:    p.Sid,
 			})
 		}
 		return q.MoveCourseResources(ctx, sqlc.MoveCourseResourcesParams{
 			Target: p.Target,
-			Kind:   p.Kind,
 			Campus: p.Campus,
 			Source: p.Source,
 			Sid:    p.Sid,
