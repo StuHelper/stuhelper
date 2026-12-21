@@ -221,6 +221,9 @@ func TestResourceScopeAndClosure(t *testing.T) {
 	if err := f.owner.QueryRow(t.Context(), "SELECT id::text FROM core.resource_categories WHERE school_id=(SELECT id FROM core.schools WHERE slug='east') AND slug='slides'").Scan(&category); err != nil {
 		t.Fatal(err)
 	}
+	for _, order := range []int64{-1000001, 1000001, 2147483648} {
+		root.do("POST", categories, fmt.Sprintf(`{"slug":"overflow","names":{"zh-CN":"Example"},"status":"active","sort_order":%d}`, order), 422)
+	}
 	root.do("POST", categories, `{"slug":"other","names":{"zh-CN":"Example"},"status":"active","group_by_field":"missing"}`, 422)
 	parent := ""
 	var first string
@@ -716,4 +719,148 @@ func TestMigrationReadRouting(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+func TestResourceAppealReasonPrivate(t *testing.T) {
+	t.Parallel()
+	f := reviewClients(t)
+	reader := f.reporter()
+	r, _ := f.resourceDraft(f.member)
+	path := "resources/" + r.ID
+	submission := decode[resourceResult](t, f.member.do("POST", path+"/submit", rev1, 200))
+	const reason = "PRIVATE-MODERATION-REASON"
+	f.root.do("POST", decisionPath(submission.Task), `{"action":"hide","reason":"`+reason+`","expected_revision":1}`, 200)
+	if !strings.Contains(f.member.do("GET", "me/resources?short_code="+r.Code, "", 200).Body.String(), reason) {
+		t.Fatal("missing rejection reason for author")
+	}
+	appeal := decode[resourceResult](t, f.member.do("POST", path+"/requests", `{"kind":"appeal","reason":"please review"}`, 200))
+	f.decision(appeal.Task, "approve")
+	f.count(1, "SELECT count(*) FROM platform.moderation_decisions WHERE task_id=$1 AND reason=$2", submission.Task, reason)
+	f.count(1, "SELECT count(*) FROM core.resource_versions WHERE resource_id=$1 AND state='published' AND decision_reason=''", r.ID)
+	var digest string
+	if err := f.owner.QueryRow(t.Context(), "SELECT sha256 FROM core.media_assets a JOIN core.resource_files f ON f.media_asset_id=a.id JOIN core.resources r ON f.version_id=r.active_version_id WHERE r.id=$1", r.ID).Scan(&digest); err != nil {
+		t.Fatal(err)
+	}
+	check := func() {
+		t.Helper()
+		for _, url := range []string{resourceList, resourceList + "?q=" + r.Code, resourceList + "?sort=title", resourceList + "?sort=title&q=" + r.Code, "resources/" + r.Code, resourceList + "/duplicates?course_id=" + f.course.ID + "&sha256=" + digest} {
+			body := reader.do("GET", url, "", 200).Body.String()
+			if !strings.Contains(body, r.Code) || strings.Contains(body, reason) || strings.Contains(body, "decision_reason") {
+				t.Fatal(url, body)
+			}
+		}
+	}
+	check()
+	// Independently exercise projections for rows published before the fix.
+	f.exec("UPDATE core.resource_versions SET decision_reason=$1 WHERE resource_id=$2", reason, r.ID)
+	check()
+}
+
+func TestResourceWithdrawalAndClosureReports(t *testing.T) {
+	for _, tc := range []struct {
+		name                 string
+		submit, closeAccount bool
+	}{
+		{"withdraw edit", true, false}, {"withdraw publication", false, false}, {"close with edit", true, true}, {"close with draft", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := reviewClients(t)
+			m, reader := f.member, f.reporter()
+			r, body := f.resourceDraft(m)
+			path := "resources/" + r.ID
+			submit := func(expected string) string {
+				return decode[resourceResult](t, m.do("POST", path+"/submit", expected, 200)).Task
+			}
+			f.decision(submit(rev1), "approve")
+			report := decode[resourceResult](t, reader.do("POST", path+"/requests", `{"kind":"report","category":"spam","reason":"inspect"}`, 200))
+			m.do("PUT", path, strings.Replace(strings.Replace(body, "Notes", "Private", 1), "{", `{"expected_revision":3,`, 1), 200)
+			rev := 4
+			if tc.submit {
+				submit(`{"expected_revision":4}`)
+				rev++
+			}
+			if tc.closeAccount {
+				f.exec("UPDATE identity.users SET status='closing',closure_effective_at=now() WHERE username='member'")
+				if n, err := f.root.api.FinalizeExpiredClosures(t.Context()); n != 1 || err != nil {
+					t.Fatal(n, err)
+				}
+				f.count(1, "SELECT count(*) FROM core.resource_versions WHERE resource_id=$1 AND version_no=2 AND state='removed'", r.ID)
+				f.count(1, "SELECT count(*) FROM core.resources WHERE id=$1 AND pending_version_id IS NULL", r.ID)
+			} else {
+				m.do("POST", path+"/withdraw", fmt.Sprintf(`{"expected_revision":%d}`, rev), 200)
+				f.count(1, "SELECT count(*) FROM core.resource_versions WHERE resource_id=$1 AND version_no=2 AND state='draft'", r.ID)
+				if !tc.submit {
+					f.count(1, "SELECT count(*) FROM core.resources WHERE id=$1 AND state='withdrawn'", r.ID)
+					f.count(1, "SELECT count(*) FROM platform.moderation_tasks WHERE id=$1 AND state='failed'", report.Task)
+					reader.do("GET", "resources/"+r.Code, "", 404)
+					return
+				}
+			}
+			if tc.submit {
+				f.count(1, "SELECT count(*) FROM platform.moderation_tasks WHERE target_id=$1 AND content_kind='resource_edit' AND state='failed'", r.ID)
+			}
+			if got := reader.do("GET", "resources/"+r.Code, "", 200).Body.String(); !strings.Contains(got, "Notes") || strings.Contains(got, "Private") {
+				t.Fatal(got)
+			}
+			f.count(1, "SELECT count(*) FROM platform.moderation_tasks WHERE id=$1 AND state='waiting'", report.Task)
+			f.decision(report.Task, "reject")
+			f.count(1, "SELECT count(*) FROM platform.moderation_tasks WHERE id=$1 AND state='decided'", report.Task)
+		})
+	}
+}
+
+func TestUploadCancelDuringRecovery(t *testing.T) {
+	t.Parallel()
+	f := reviewClients(t)
+	for _, during := range []bool{true, false} {
+		u := decode[media.Upload](t, f.member.do("POST", uploadPath, uploadText, 200))
+		path := "media/uploads/" + u.ID
+		staged := filepath.Join(f.member.api.Config().StorageRoot, "staging", u.ID)
+		patch := f.member
+		patch.headers = map[string]string{"Upload-Offset": "0", "Content-Type": "application/octet-stream"}
+		reader, writer := io.Pipe()
+		defer func() { _ = writer.Close() }()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			defer func() { _ = reader.Close() }()
+			patch.doReader("PATCH", path+"/content", reader, 500)
+		}()
+		if _, err := writer.Write([]byte("he")); err != nil {
+			t.Fatal(err)
+		}
+		f.count(1, "SELECT count(*) FROM core.media_uploads WHERE id=$1 AND state='completing'", u.ID)
+		if !during {
+			_ = writer.CloseWithError(io.ErrUnexpectedEOF)
+			<-done
+			f.count(1, "SELECT count(*) FROM core.media_uploads WHERE id=$1 AND state='open' AND uploaded_bytes=0", u.ID)
+		}
+		f.member.do("DELETE", path, "", 200)
+		if during {
+			if _, err := os.Stat(staged); err != nil {
+				t.Fatal(err)
+			}
+			_ = writer.CloseWithError(io.ErrUnexpectedEOF)
+			<-done
+		}
+		f.count(1, "SELECT count(*) FROM core.media_uploads WHERE id=$1 AND state='aborted' AND cleaned", u.ID)
+		f.count(0, "SELECT count(*) FROM core.media_uploads WHERE state IN ('open','completing')")
+		if _, err := os.Stat(staged); !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestWithdrawFirstResourceSubmission(t *testing.T) {
+	t.Parallel()
+	f := reviewClients(t)
+	r, _ := f.resourceDraft(f.member)
+	path := "resources/" + r.ID
+	submitted := decode[resourceResult](t, f.member.do("POST", path+"/submit", rev1, 200))
+	f.member.do("POST", path+"/withdraw", `{"expected_revision":2}`, 200)
+	f.count(1, `SELECT count(*) FROM core.resources r JOIN core.resource_versions v ON v.id=r.pending_version_id
+WHERE r.id=$1 AND r.state='draft' AND r.active_version_id IS NULL AND v.state='draft'`, r.ID)
+	f.count(1, "SELECT count(*) FROM platform.moderation_tasks WHERE id=$1 AND state='failed'", submitted.Task)
+	f.member.do("POST", path+"/submit", `{"expected_revision":3}`, 200)
 }

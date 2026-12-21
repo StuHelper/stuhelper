@@ -23,7 +23,11 @@ const { data: detail, error, refetch, isFetching } = useScopedQuery(
   async (api) =>
     (await api().GET('/api/v1/admin/resources/{id}', { params: { path: { id: props.id } } })).data!,
   () => props.id,
-  { staleTime: 0 },
+  {
+    staleTime: 0,
+    // A denied moderation action requires an explicit reload of sensitive history.
+    recoverAfterDenial: () => !moderate.isPending.value && errorCode(moderate.error.value) !== 'forbidden',
+  },
 )
 const moderate = useScopedMutation<{ id: string; body: Schema['DecideInputBody'] }>(
   async (http, { id, body }, key) => {

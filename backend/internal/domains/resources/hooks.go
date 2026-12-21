@@ -77,11 +77,6 @@ func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error
 		return err
 	}
 	return moderation.UpdateTasks(tx, func() error {
-		for _, id := range ids {
-			if err := failPending(ctx, tx, id, ""); err != nil {
-				return err
-			}
-		}
 		return q.CloseResourceTasks(ctx, uid)
 	})
 }

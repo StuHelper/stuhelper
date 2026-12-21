@@ -253,15 +253,22 @@ func (q *Queries) CommunityPostImages(ctx context.Context, postID string) ([]Com
 }
 
 const communityPostVisible = `-- name: CommunityPostVisible :one
-SELECT EXISTS(SELECT FROM core.visible_community_posts WHERE id=$1::text::uuid)
+SELECT EXISTS(SELECT FROM core.visible_community_posts WHERE id=$1::text::uuid) AS live,
+    EXISTS(SELECT FROM core.community_posts p JOIN core.schools s ON s.id=p.school_id
+           WHERE p.id=$1::text::uuid AND s.status='active') AS school_active
 `
 
+type CommunityPostVisibleRow struct {
+	Live         bool `json:"live"`
+	SchoolActive bool `json:"school_active"`
+}
+
 // Recheck visibility in a new snapshot after acquiring the thread lock.
-func (q *Queries) CommunityPostVisible(ctx context.Context, id string) (bool, error) {
+func (q *Queries) CommunityPostVisible(ctx context.Context, id string) (CommunityPostVisibleRow, error) {
 	row := q.db.QueryRow(ctx, communityPostVisible, id)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
+	var i CommunityPostVisibleRow
+	err := row.Scan(&i.Live, &i.SchoolActive)
+	return i, err
 }
 
 const communitySchoolActive = `-- name: CommunitySchoolActive :one
@@ -1167,30 +1174,29 @@ const lockCommunityPost = `-- name: LockCommunityPost :one
 SELECT p.id::text AS id,p.short_code,p.state,p.revision,p.author_id::text AS author_id,p.school_id::text AS school_id,
     coalesce(p.campus_id::text,'')::text AS campus_id,s.slug,coalesce(c.slug,'') AS campus,
  p.title,p.body,p.anonymous,p.locked,p.zone,p.mutual_aid,p.linked_kind,
-    coalesce(p.linked_id::text,'')::text AS linked_id,(s.status='active')::boolean AS school_active
+    coalesce(p.linked_id::text,'')::text AS linked_id
  FROM core.community_posts p JOIN core.schools s ON s.id=p.school_id LEFT JOIN core.campuses c ON c.id=p.campus_id
     WHERE p.id=$1::text::uuid FOR UPDATE OF p
 `
 
 type LockCommunityPostRow struct {
-	ID           string `json:"id"`
-	ShortCode    string `json:"short_code"`
-	State        string `json:"state"`
-	Revision     int32  `json:"revision"`
-	AuthorID     string `json:"author_id"`
-	SchoolID     string `json:"school_id"`
-	CampusID     string `json:"campus_id"`
-	Slug         string `json:"slug"`
-	Campus       string `json:"campus"`
-	Title        string `json:"title"`
-	Body         string `json:"body"`
-	Anonymous    bool   `json:"anonymous"`
-	Locked       bool   `json:"locked"`
-	Zone         string `json:"zone"`
-	MutualAid    []byte `json:"mutual_aid"`
-	LinkedKind   string `json:"linked_kind"`
-	LinkedID     string `json:"linked_id"`
-	SchoolActive bool   `json:"school_active"`
+	ID         string `json:"id"`
+	ShortCode  string `json:"short_code"`
+	State      string `json:"state"`
+	Revision   int32  `json:"revision"`
+	AuthorID   string `json:"author_id"`
+	SchoolID   string `json:"school_id"`
+	CampusID   string `json:"campus_id"`
+	Slug       string `json:"slug"`
+	Campus     string `json:"campus"`
+	Title      string `json:"title"`
+	Body       string `json:"body"`
+	Anonymous  bool   `json:"anonymous"`
+	Locked     bool   `json:"locked"`
+	Zone       string `json:"zone"`
+	MutualAid  []byte `json:"mutual_aid"`
+	LinkedKind string `json:"linked_kind"`
+	LinkedID   string `json:"linked_id"`
 }
 
 func (q *Queries) LockCommunityPost(ctx context.Context, id string) (LockCommunityPostRow, error) {
@@ -1214,7 +1220,6 @@ func (q *Queries) LockCommunityPost(ctx context.Context, id string) (LockCommuni
 		&i.MutualAid,
 		&i.LinkedKind,
 		&i.LinkedID,
-		&i.SchoolActive,
 	)
 	return i, err
 }
@@ -1223,30 +1228,29 @@ const lockCommunityPostByCode = `-- name: LockCommunityPostByCode :one
 SELECT p.id::text AS id,p.short_code,p.state,p.revision,p.author_id::text AS author_id,p.school_id::text AS school_id,
     coalesce(p.campus_id::text,'')::text AS campus_id,s.slug,coalesce(c.slug,'') AS campus,
  p.title,p.body,p.anonymous,p.locked,p.zone,p.mutual_aid,p.linked_kind,
-    coalesce(p.linked_id::text,'')::text AS linked_id,(s.status='active')::boolean AS school_active
+    coalesce(p.linked_id::text,'')::text AS linked_id
  FROM core.community_posts p JOIN core.schools s ON s.id=p.school_id LEFT JOIN core.campuses c ON c.id=p.campus_id
     WHERE p.short_code=$1::text FOR UPDATE OF p
 `
 
 type LockCommunityPostByCodeRow struct {
-	ID           string `json:"id"`
-	ShortCode    string `json:"short_code"`
-	State        string `json:"state"`
-	Revision     int32  `json:"revision"`
-	AuthorID     string `json:"author_id"`
-	SchoolID     string `json:"school_id"`
-	CampusID     string `json:"campus_id"`
-	Slug         string `json:"slug"`
-	Campus       string `json:"campus"`
-	Title        string `json:"title"`
-	Body         string `json:"body"`
-	Anonymous    bool   `json:"anonymous"`
-	Locked       bool   `json:"locked"`
-	Zone         string `json:"zone"`
-	MutualAid    []byte `json:"mutual_aid"`
-	LinkedKind   string `json:"linked_kind"`
-	LinkedID     string `json:"linked_id"`
-	SchoolActive bool   `json:"school_active"`
+	ID         string `json:"id"`
+	ShortCode  string `json:"short_code"`
+	State      string `json:"state"`
+	Revision   int32  `json:"revision"`
+	AuthorID   string `json:"author_id"`
+	SchoolID   string `json:"school_id"`
+	CampusID   string `json:"campus_id"`
+	Slug       string `json:"slug"`
+	Campus     string `json:"campus"`
+	Title      string `json:"title"`
+	Body       string `json:"body"`
+	Anonymous  bool   `json:"anonymous"`
+	Locked     bool   `json:"locked"`
+	Zone       string `json:"zone"`
+	MutualAid  []byte `json:"mutual_aid"`
+	LinkedKind string `json:"linked_kind"`
+	LinkedID   string `json:"linked_id"`
 }
 
 func (q *Queries) LockCommunityPostByCode(ctx context.Context, code string) (LockCommunityPostByCodeRow, error) {
@@ -1270,7 +1274,6 @@ func (q *Queries) LockCommunityPostByCode(ctx context.Context, code string) (Loc
 		&i.MutualAid,
 		&i.LinkedKind,
 		&i.LinkedID,
-		&i.SchoolActive,
 	)
 	return i, err
 }
@@ -1279,30 +1282,29 @@ const lockCommunityPostForComment = `-- name: LockCommunityPostForComment :one
 SELECT p.id::text AS id,p.short_code,p.state,p.revision,p.author_id::text AS author_id,p.school_id::text AS school_id,
     coalesce(p.campus_id::text,'')::text AS campus_id,s.slug,coalesce(c.slug,'') AS campus,
  p.title,p.body,p.anonymous,p.locked,p.zone,p.mutual_aid,p.linked_kind,
-    coalesce(p.linked_id::text,'')::text AS linked_id,(s.status='active')::boolean AS school_active
+    coalesce(p.linked_id::text,'')::text AS linked_id
  FROM core.community_posts p JOIN core.schools s ON s.id=p.school_id LEFT JOIN core.campuses c ON c.id=p.campus_id
     WHERE p.id=(SELECT post_id FROM core.community_comments WHERE id=$1::text::uuid) FOR UPDATE OF p
 `
 
 type LockCommunityPostForCommentRow struct {
-	ID           string `json:"id"`
-	ShortCode    string `json:"short_code"`
-	State        string `json:"state"`
-	Revision     int32  `json:"revision"`
-	AuthorID     string `json:"author_id"`
-	SchoolID     string `json:"school_id"`
-	CampusID     string `json:"campus_id"`
-	Slug         string `json:"slug"`
-	Campus       string `json:"campus"`
-	Title        string `json:"title"`
-	Body         string `json:"body"`
-	Anonymous    bool   `json:"anonymous"`
-	Locked       bool   `json:"locked"`
-	Zone         string `json:"zone"`
-	MutualAid    []byte `json:"mutual_aid"`
-	LinkedKind   string `json:"linked_kind"`
-	LinkedID     string `json:"linked_id"`
-	SchoolActive bool   `json:"school_active"`
+	ID         string `json:"id"`
+	ShortCode  string `json:"short_code"`
+	State      string `json:"state"`
+	Revision   int32  `json:"revision"`
+	AuthorID   string `json:"author_id"`
+	SchoolID   string `json:"school_id"`
+	CampusID   string `json:"campus_id"`
+	Slug       string `json:"slug"`
+	Campus     string `json:"campus"`
+	Title      string `json:"title"`
+	Body       string `json:"body"`
+	Anonymous  bool   `json:"anonymous"`
+	Locked     bool   `json:"locked"`
+	Zone       string `json:"zone"`
+	MutualAid  []byte `json:"mutual_aid"`
+	LinkedKind string `json:"linked_kind"`
+	LinkedID   string `json:"linked_id"`
 }
 
 func (q *Queries) LockCommunityPostForComment(ctx context.Context, id string) (LockCommunityPostForCommentRow, error) {
@@ -1326,7 +1328,6 @@ func (q *Queries) LockCommunityPostForComment(ctx context.Context, id string) (L
 		&i.MutualAid,
 		&i.LinkedKind,
 		&i.LinkedID,
-		&i.SchoolActive,
 	)
 	return i, err
 }

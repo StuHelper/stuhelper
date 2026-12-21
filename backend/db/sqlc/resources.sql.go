@@ -99,7 +99,7 @@ SELECT jsonb_build_object(
  'course_id',r.course_id,'course_name',c.name,'teacher_id',r.teacher_id,'term_id',r.term_id,'directory_id',r.directory_id,
  'state',r.state,'revision',r.revision,'mine',r.uploader_id=$1::text::uuid,'title',r.title,'ordered_at',r.published_at,
  'uploader',CASE WHEN u.status<>'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>now()) THEN u.username END,
- 'versions',(SELECT coalesce(jsonb_agg(to_jsonb(v)||jsonb_build_object('files',coalesce((
+ 'versions',(SELECT coalesce(jsonb_agg((to_jsonb(v)-'decision_reason')||jsonb_build_object('files',coalesce((
  SELECT jsonb_agg(jsonb_build_object('id',f.id,'display_name',f.display_name,'mime_type',a.mime_type,'size_bytes',
     a.size_bytes,'sha256',a.sha256,
  'media_asset_id',CASE WHEN r.uploader_id=$1::text::uuid THEN a.id END) ORDER BY f.sort_order)
@@ -173,7 +173,7 @@ SELECT jsonb_build_object(
  'course_id',r.course_id,'course_name',c.name,'teacher_id',r.teacher_id,'term_id',r.term_id,'directory_id',r.directory_id,
  'state',r.state,'revision',r.revision,'mine',r.uploader_id=$1::text::uuid,'title',r.title,'ordered_at',r.published_at,
  'uploader',CASE WHEN u.status<>'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>now()) THEN u.username END,
- 'versions',(SELECT coalesce(jsonb_agg(to_jsonb(v)||jsonb_build_object('files',coalesce((
+ 'versions',(SELECT coalesce(jsonb_agg((to_jsonb(v)-'decision_reason')||jsonb_build_object('files',coalesce((
  SELECT jsonb_agg(jsonb_build_object('id',f.id,'display_name',f.display_name,'mime_type',a.mime_type,'size_bytes',
     a.size_bytes,'sha256',a.sha256,
  'media_asset_id',CASE WHEN r.uploader_id=$1::text::uuid THEN a.id END) ORDER BY f.sort_order)
@@ -255,7 +255,7 @@ SELECT jsonb_build_object(
  'course_id',r.course_id,'course_name',c.name,'teacher_id',r.teacher_id,'term_id',r.term_id,'directory_id',r.directory_id,
  'state',r.state,'revision',r.revision,'mine',r.uploader_id=$1::text::uuid,'title',r.title,'ordered_at',r.published_at,
  'uploader',CASE WHEN u.status<>'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>now()) THEN u.username END,
- 'versions',(SELECT coalesce(jsonb_agg(to_jsonb(v)||jsonb_build_object('files',coalesce((
+ 'versions',(SELECT coalesce(jsonb_agg((to_jsonb(v)-'decision_reason')||jsonb_build_object('files',coalesce((
  SELECT jsonb_agg(jsonb_build_object('id',f.id,'display_name',f.display_name,'mime_type',a.mime_type,'size_bytes',
     a.size_bytes,'sha256',a.sha256,
  'media_asset_id',CASE WHEN r.uploader_id=$1::text::uuid THEN a.id END) ORDER BY f.sort_order)
@@ -327,7 +327,7 @@ SELECT jsonb_build_object(
  'course_id',r.course_id,'course_name',c.name,'teacher_id',r.teacher_id,'term_id',r.term_id,'directory_id',r.directory_id,
  'state',r.state,'revision',r.revision,'mine',r.uploader_id=$1::text::uuid,'title',r.title,'ordered_at',r.published_at,
  'uploader',CASE WHEN u.status<>'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>now()) THEN u.username END,
- 'versions',(SELECT coalesce(jsonb_agg(to_jsonb(v)||jsonb_build_object('files',coalesce((
+ 'versions',(SELECT coalesce(jsonb_agg((to_jsonb(v)-'decision_reason')||jsonb_build_object('files',coalesce((
  SELECT jsonb_agg(jsonb_build_object('id',f.id,'display_name',f.display_name,'mime_type',a.mime_type,'size_bytes',
     a.size_bytes,'sha256',a.sha256,
  'media_asset_id',CASE WHEN r.uploader_id=$1::text::uuid THEN a.id END) ORDER BY f.sort_order)
@@ -445,7 +445,7 @@ func (q *Queries) ClearResourceDraft(ctx context.Context, id string) error {
 const closeResourceTasks = `-- name: CloseResourceTasks :exec
 UPDATE platform.moderation_tasks t SET state='failed',revision=t.revision+1,updated_at=now() FROM core.resources r
     WHERE r.uploader_id=$1::text::uuid AND r.id=t.target_id AND t.module='resources' AND t.state='waiting'
-    AND t.content_kind IN ('resource_delete_request','resource_appeal')
+    AND (r.active_version_id IS NULL OR t.content_kind IN ('resource','resource_edit','resource_delete_request','resource_appeal'))
 `
 
 func (q *Queries) CloseResourceTasks(ctx context.Context, uid string) error {
@@ -736,7 +736,7 @@ SELECT jsonb_build_object(
  'course_id',r.course_id,'course_name',c.name,'teacher_id',r.teacher_id,'term_id',r.term_id,'directory_id',r.directory_id,
  'state',r.state,'revision',r.revision,'mine',r.uploader_id=$1::text::uuid,'title',r.title,'ordered_at',r.published_at,
  'uploader',CASE WHEN u.status<>'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>now()) THEN u.username END,
- 'versions',(SELECT coalesce(jsonb_agg(to_jsonb(v)||jsonb_build_object('files',coalesce((
+ 'versions',(SELECT coalesce(jsonb_agg((to_jsonb(v)-'decision_reason')||jsonb_build_object('files',coalesce((
  SELECT jsonb_agg(jsonb_build_object('id',f.id,'display_name',f.display_name,'mime_type',a.mime_type,'size_bytes',
     a.size_bytes,'sha256',a.sha256,
  'media_asset_id',CASE WHEN r.uploader_id=$1::text::uuid THEN a.id END) ORDER BY f.sort_order)
@@ -796,6 +796,16 @@ func (q *Queries) ExpireResourcePackages(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const failResourceEditTasks = `-- name: FailResourceEditTasks :exec
+UPDATE platform.moderation_tasks SET state='failed',revision=revision+1,updated_at=now()
+WHERE target_id=$1::text::uuid AND module='resources' AND content_kind='resource_edit' AND state='waiting'
+`
+
+func (q *Queries) FailResourceEditTasks(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, failResourceEditTasks, id)
+	return err
 }
 
 const failResourceTasks = `-- name: FailResourceTasks :exec
@@ -1441,7 +1451,7 @@ SELECT jsonb_build_object(
  'course_id',r.course_id,'course_name',c.name,'teacher_id',r.teacher_id,'term_id',r.term_id,'directory_id',r.directory_id,
  'state',r.state,'revision',r.revision,'mine',r.uploader_id=$1::text::uuid,'title',r.title,'ordered_at',r.published_at,
  'uploader',CASE WHEN u.status<>'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>now()) THEN u.username END,
- 'versions',(SELECT coalesce(jsonb_agg(to_jsonb(v)||jsonb_build_object('files',coalesce((
+ 'versions',(SELECT coalesce(jsonb_agg((to_jsonb(v)-'decision_reason')||jsonb_build_object('files',coalesce((
  SELECT jsonb_agg(jsonb_build_object('id',f.id,'display_name',f.display_name,'mime_type',a.mime_type,'size_bytes',
     a.size_bytes,'sha256',a.sha256,
  'media_asset_id',CASE WHEN r.uploader_id=$1::text::uuid THEN a.id END) ORDER BY f.sort_order)
@@ -1482,7 +1492,7 @@ func (q *Queries) PublicResource(ctx context.Context, arg PublicResourceParams) 
 }
 
 const publishResource = `-- name: PublishResource :execrows
-WITH v AS (UPDATE core.resource_versions SET state='published',submitted_at=coalesce(submitted_at,now())
+WITH v AS (UPDATE core.resource_versions SET state='published',decision_reason='',submitted_at=coalesce(submitted_at,now())
     WHERE id=$2::text::uuid AND state='pending' RETURNING id, resource_id, version_no, state, category_id, title, description, tags, attributes, origin_kind, origin_source, origin_author, origin_license, decision_reason, submitted_at, created_at)
  UPDATE core.resources r SET active_version_id=v.id,pending_version_id=NULL,title=v.title,description=v.description,tags=v.tags,
     category_id=v.category_id,attributes=v.attributes,origin_kind=v.origin_kind,origin_source=v.origin_source,
@@ -1532,7 +1542,7 @@ func (q *Queries) RemoveDraftVersions(ctx context.Context, id string) error {
 }
 
 const reopenResourceVersion = `-- name: ReopenResourceVersion :exec
-UPDATE core.resource_versions SET state='draft' WHERE id=$1::text::uuid
+UPDATE core.resource_versions SET state='draft' WHERE id=$1::text::uuid AND state='pending'
 `
 
 func (q *Queries) ReopenResourceVersion(ctx context.Context, id string) error {
@@ -1636,6 +1646,18 @@ func (q *Queries) ResourcePackageFiles(ctx context.Context, arg ResourcePackageF
 	return file_ids, err
 }
 
+const resourcePendingState = `-- name: ResourcePendingState :one
+SELECT state AS pending_state FROM core.resource_versions WHERE id=$1::text::uuid
+`
+
+// Read in a fresh snapshot after LockResource, even if the pointer did not change.
+func (q *Queries) ResourcePendingState(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRow(ctx, resourcePendingState, id)
+	var pending_state string
+	err := row.Scan(&pending_state)
+	return pending_state, err
+}
+
 const resourceSeedIDs = `-- name: ResourceSeedIDs :one
 SELECT s.id::text AS school_id,c.id::text AS course_id,u.id::text AS user_id,k.id::text AS category_id FROM core.schools s
     JOIN core.courses c ON c.school_id=s.id JOIN core.resource_categories k ON k.school_id=s.id
@@ -1699,7 +1721,7 @@ func (q *Queries) ResourceSubmissionFiles(ctx context.Context, version string) (
 }
 
 const resubmitResourceVersion = `-- name: ResubmitResourceVersion :one
-UPDATE core.resource_versions SET state='pending' WHERE id=(SELECT id FROM core.resource_versions
+UPDATE core.resource_versions SET state='pending',decision_reason='' WHERE id=(SELECT id FROM core.resource_versions
     WHERE resource_id=$1::text::uuid AND state='rejected' ORDER BY version_no DESC LIMIT 1) RETURNING id::text
 `
 

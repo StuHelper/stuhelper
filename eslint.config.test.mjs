@@ -68,3 +68,50 @@ test('moderation code cannot bypass the adapter with domain imports', async () =
     assert.equal(result.messages.filter((m) => m.ruleId === 'no-restricted-imports').length, 4)
   }
 })
+
+test('rejects browser global HTTP access, moderation popups and shared native controls', async () => {
+  const eslint = new ESLint()
+  const calls = ['window', 'globalThis', 'self']
+    .flatMap((object) => [
+      `${object}.fetch('/api')`,
+      `new ${object}.XMLHttpRequest()`,
+      `${object}.open('/file')`,
+    ])
+    .join('\n')
+  for (const [filePath, count] of [
+    ['apps/web/src/shared/Bad.ts', 6],
+    ['apps/admin/src/features/moderation/Bad.ts', 9],
+    ['apps/admin/src/features/moderation/Bad.vue', 9],
+  ]) {
+    const [result] = await eslint.lintText(
+      filePath.endsWith('.vue') ? `<script setup lang="ts">${calls}</script>` : calls,
+      { filePath },
+    )
+    assert.equal(
+      result.messages.filter((m) => m.ruleId === 'no-restricted-properties').length,
+      count,
+    )
+  }
+  const [result] = await eslint.lintText('<template><dialog><select /></dialog></template>', {
+    filePath: 'apps/web/src/shared/ui/Bad.vue',
+  })
+  assert.equal(
+    result.messages.filter((m) => m.ruleId === 'vue/no-restricted-html-elements').length,
+    2,
+  )
+})
+
+test('checks browser globals in Vue template expressions', async () => {
+  const eslint = new ESLint()
+  const template = `<template><button @click="window.open(url); globalThis.fetch(url); self['XMLHttpRequest']()">Go</button></template>`
+  for (const [filePath, count] of [
+    ['apps/web/src/shared/Bad.vue', 2],
+    ['apps/admin/src/features/moderation/Bad.vue', 3],
+  ]) {
+    const [result] = await eslint.lintText(template, { filePath })
+    assert.equal(
+      result.messages.filter((m) => m.ruleId === 'vue/no-restricted-syntax').length,
+      count,
+    )
+  }
+})

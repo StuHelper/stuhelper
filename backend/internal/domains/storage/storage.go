@@ -82,7 +82,7 @@ func (e *Extension) configured(kind string, cloudReaders int) Driver {
 			return v
 		}
 		// Only a sole cloud reader with local primary may inherit shared credentials.
-		if e.Driver != nil && (e.Kind() != "local" || cloudReaders > 1) && (key == "ENDPOINT" || key == "ACCESS_KEY" || key == "SECRET_KEY") {
+		if e.Driver != nil && (e.Kind() != "local" || cloudReaders > 1) && (key == "ENDPOINT" || key == "ACCESS_KEY" || key == "SECRET_KEY" || key == "TOKEN") {
 			return ""
 		}
 		return env(key)

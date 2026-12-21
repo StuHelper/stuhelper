@@ -288,6 +288,36 @@ func removeDraft(ctx context.Context, tx pgx.Tx, id string) error {
 	}
 	return q.ClearResourceDraft(ctx, id)
 }
+func withdraw(ctx context.Context, q *sqlc.Queries, r target) (receipt, error) {
+	var pendingState string
+	if r.pending != "" {
+		var err error
+		pendingState, err = q.ResourcePendingState(ctx, r.pending)
+		if err != nil {
+			return receipt{}, err
+		}
+	}
+	if pendingState == "pending" {
+		if err := q.ReopenResourceVersion(ctx, r.pending); err != nil {
+			return receipt{}, err
+		}
+		if r.active == "" {
+			r.State = "draft"
+		}
+	} else {
+		// An unsent draft does not supersede the public withdrawal.
+		r.State = "withdrawn"
+	}
+	if err := q.SetResourceState(ctx, sqlc.SetResourceStateParams{State: r.State, ID: r.ID}); err != nil {
+		return receipt{}, err
+	}
+	r.Revision++
+	if r.State == "published" {
+		return r.receipt, q.FailResourceEditTasks(ctx, r.ID)
+	}
+	return r.receipt, q.FailResourceTasks(ctx, sqlc.FailResourceTasksParams{ID: r.ID})
+}
+
 func (e *Extension) writes(a *app.API) {
 	app.Register(a, op("POST", schoolPath, "createResource"), write, func(ctx context.Context, i *createInput) (*out[receipt], error) {
 		uid := app.Current(ctx).ID
@@ -331,19 +361,7 @@ func (e *Extension) writes(a *app.API) {
 					if r.State != "pending" && r.State != "published" {
 						return receipt{}, app.Conflict()
 					}
-					if r.pending != "" {
-						if err := sqlc.New(tx).ReopenResourceVersion(ctx, r.pending); err != nil {
-							return receipt{}, err
-						}
-						if r.active == "" {
-							r.State = "draft"
-						}
-					} else {
-						r.State = "withdrawn"
-					}
-					if err := sqlc.New(tx).SetResourceState(ctx, sqlc.SetResourceStateParams{State: r.State, ID: r.ID}); err != nil {
-						return receipt{}, err
-					}
+					return withdraw(ctx, sqlc.New(tx), r)
 				}
 				r.Revision++
 				return r.receipt, failPending(ctx, tx, r.ID, "")

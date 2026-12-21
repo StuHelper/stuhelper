@@ -3,6 +3,7 @@ package reviews
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
@@ -70,6 +71,21 @@ func (w Writer) draft(ctx context.Context, id string) (ReviewDraft, error) {
 	return decode[ReviewDraft](w.Q.LockDraft(ctx, sqlc.LockDraftParams{ID: id, Uid: w.UID}))
 }
 
+func (w Writer) normalizeTeachers(ctx context.Context, schoolID string, payload *DraftPayload) error {
+	if len(payload.TeacherIDs) == 0 {
+		return nil
+	}
+	ids, err := w.Q.CanonicalDraftTeachers(ctx, sqlc.CanonicalDraftTeachersParams{SchoolID: schoolID, TeacherIds: payload.TeacherIDs})
+	if err != nil {
+		return err
+	}
+	if len(ids) == 0 || slices.Contains(ids, "") {
+		return ErrInvalid
+	}
+	payload.TeacherIDs = ids
+	return nil
+}
+
 func (w Writer) CreateDraft(ctx context.Context, in NewDraft) (ReviewDraft, error) {
 	if !validDisclosures(in.Payload.Disclosures) {
 		return ReviewDraft{}, ErrInvalid
@@ -79,6 +95,9 @@ func (w Writer) CreateDraft(ctx context.Context, in NewDraft) (ReviewDraft, erro
 	}
 	t, err := w.Target(ctx, in.School, in.TargetKind, in.TargetID, "")
 	if err != nil {
+		return ReviewDraft{}, err
+	}
+	if err := w.normalizeTeachers(ctx, t.SchoolID, &in.Payload); err != nil {
 		return ReviewDraft{}, err
 	}
 	if in.Kind == "reply" {
@@ -123,6 +142,10 @@ func (w Writer) CreateDraft(ctx context.Context, in NewDraft) (ReviewDraft, erro
 }
 
 func (w Writer) EditDraft(ctx context.Context, id string, expected int32, payload *DraftPayload, withdrawn *bool) (ReviewDraft, error) {
+	schoolID, err := w.Q.ShareDraftSchool(ctx, sqlc.ShareDraftSchoolParams{ID: id, Uid: w.UID})
+	if err != nil {
+		return ReviewDraft{}, err
+	}
 	d, err := w.draft(ctx, id)
 	if err != nil {
 		return d, err
@@ -138,6 +161,9 @@ func (w Writer) EditDraft(ctx context.Context, id string, expected int32, payloa
 			return d, ErrInvalid
 		}
 		d.Payload = *payload
+		if err := w.normalizeTeachers(ctx, schoolID, &d.Payload); err != nil {
+			return d, err
+		}
 	}
 	if withdrawn != nil {
 		d.Withdrawn = *withdrawn
@@ -161,7 +187,7 @@ func (w Writer) DeleteDraft(ctx context.Context, id string) error {
 }
 
 func (w Writer) Publish(ctx context.Context, id string, expected int32) (Review, error) {
-	if err := w.Q.ShareDraftSchool(ctx, sqlc.ShareDraftSchoolParams{ID: id, Uid: w.UID}); err != nil {
+	if _, err := w.Q.ShareDraftSchool(ctx, sqlc.ShareDraftSchoolParams{ID: id, Uid: w.UID}); err != nil {
 		return Review{}, err
 	}
 	d, err := w.draft(ctx, id)

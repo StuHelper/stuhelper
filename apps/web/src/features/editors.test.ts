@@ -159,7 +159,12 @@ it('keeps separate next-page cursors for personal votes and drafts', async () =>
     drafts = useDrafts()
     return () => h('div')
   })
-  const app = createShell(root, [{ path: '/', component: root, meta: { title: 'common.home' } }], { 'zh-CN': {} }, {})
+  const app = createShell(
+    root,
+    [{ path: '/', component: root, meta: { title: 'common.home' } }],
+    { 'zh-CN': {} },
+    {},
+  )
   try {
     app.mount(document.createElement('div'))
     await vi.waitFor(() => expect(votes.hasNextPage.value && drafts.hasNextPage.value).toBe(true))
@@ -167,6 +172,61 @@ it('keeps separate next-page cursors for personal votes and drafts', async () =>
     expect(votes.data.value?.pages[1].items[0].review_id).toBe('votes')
     expect(drafts.data.value?.pages[1].items[0].id).toBe('drafts')
     expect(votes.hasNextPage.value || drafts.hasNextPage.value).toBe(false)
+  } finally {
+    app.unmount()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('retains canonical teachers after saving and keeping local draft text on a conflict', async () => {
+  const requests: string[][] = []
+  let editor!: ReturnType<typeof useReviewDraft>
+  vi.stubGlobal('fetch', async (request: Request) => {
+    if (request.url.endsWith('/me/review-drafts/only') && request.method === 'GET') {
+      return Response.json({
+        id: 'only',
+        revision: 3,
+        payload: { body: 'remote', teacher_ids: ['third'] },
+      })
+    }
+    if (request.method === 'GET') return Response.json({ terms: [], teachers: [] })
+    const body = await request.json()
+    requests.push(body.payload.teacher_ids)
+    if (requests.length === 2) return new Response(null, { status: 409 })
+    return Response.json({
+      id: 'only',
+      revision: requests.length + 1,
+      payload: { ...body.payload, teacher_ids: [requests.length === 1 ? 'second' : 'third'] },
+    })
+  })
+  const page = defineComponent(() => {
+    editor = useReviewDraft(
+      { kind: 'course', targetId: 'course', schoolId: 'east', initialTeacherIds: ['first'] },
+      vi.fn(),
+      vi.fn(),
+    )
+    return () => h('div')
+  })
+  const app = createShell(
+    defineComponent(() => () => h(RouterView)),
+    [{ path: '/:pathMatch(.*)*', component: page, meta: { title: 'common.home' } }],
+    { 'zh-CN': {} },
+    {},
+  )
+  try {
+    app.mount(document.createElement('div'))
+    await vi.waitFor(() => expect(editor).toBeDefined())
+    editor.submit(true)
+    await vi.waitFor(() => expect(editor.teachers.value).toEqual(['second']))
+    editor.body.value = 'local'
+    editor.submit(true)
+    await vi.waitFor(() => expect(editor.error.value).toBe('conflict'))
+    await editor.loadLatest()
+    editor.keepMine()
+    expect(editor.teachers.value).toEqual(['third'])
+    expect(editor.body.value).toBe('local')
+    editor.submit(true)
+    await vi.waitFor(() => expect(requests).toEqual([['first'], ['second'], ['third']]))
   } finally {
     app.unmount()
     vi.unstubAllGlobals()

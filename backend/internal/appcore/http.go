@@ -417,7 +417,14 @@ func requestMiddleware(next http.Handler) http.Handler {
 				if v == http.ErrAbortHandler {
 					panic(v)
 				}
-				slog.ErrorContext(ctx, "request panic", "request_id", id, "method", r.Method, "path", r.URL.Path, "panic_type", fmt.Sprintf("%T", v))
+				var pattern string
+				if rc := chi.RouteContext(r.Context()); rc != nil {
+					pattern = rc.RoutePattern()
+				}
+				if pattern == "" {
+					pattern = "unmatched"
+				}
+				slog.ErrorContext(ctx, "request panic", "request_id", id, "method", r.Method, "path", pattern, "panic_type", fmt.Sprintf("%T", v))
 				if state.started {
 					panic(http.ErrAbortHandler)
 				}

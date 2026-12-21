@@ -418,34 +418,28 @@ FROM core.notifications n LEFT JOIN LATERAL (
     SELECT true AS visible,false AS own,''::text AS title,''::text AS code
     WHERE n.target_kind IN ('role_binding','account')
     UNION ALL
-    SELECT r.state='published' AND (r.kind<>'reply' OR root.state='published'), r.author_id=n.owner_id,
-        CASE WHEN r.kind='reply' AND root.state='published' THEN root.title ELSE r.title END, r.short_code
+    SELECT EXISTS(SELECT FROM core.visible_reviews v WHERE v.id=r.id), r.author_id=n.owner_id,
+        CASE WHEN r.kind='reply' AND root.id IS NOT NULL THEN root.title ELSE r.title END, r.short_code
     FROM core.reviews r JOIN core.schools s ON s.id=r.school_id AND s.status='active'
-    LEFT JOIN core.reviews root ON root.id=r.root_id
+    LEFT JOIN core.visible_reviews root ON root.id=r.root_id
     WHERE r.id=n.target_id AND ((n.target_kind='review' AND r.kind<>'reply') OR (n.target_kind='review_reply' AND r.kind='reply'))
     UNION ALL
-    SELECT r.state='published' AND v.state='published' AND c.status='active',
+    SELECT EXISTS(SELECT FROM core.visible_resources v WHERE v.id=r.id),
         r.uploader_id=n.owner_id AND (r.state<>'removed' OR r.active_version_id IS NOT NULL OR EXISTS(
             SELECT FROM core.resource_versions rv WHERE rv.resource_id=r.id AND rv.state='rejected'
         )),r.title,r.short_code
     FROM core.resources r JOIN core.schools s ON s.id=r.school_id AND s.status='active'
-    JOIN core.courses c ON c.id=r.course_id
-    LEFT JOIN core.resource_versions v ON v.id=r.active_version_id
     WHERE n.target_kind='resource' AND r.id=n.target_id
     UNION ALL
-    SELECT p.state='published' AND core.community_link_available(p.school_id,p.linked_kind,p.linked_id),
+    SELECT EXISTS(SELECT FROM core.visible_community_posts v WHERE v.id=p.id),
         p.author_id=n.owner_id,p.title,p.short_code
     FROM core.community_posts p JOIN core.schools s ON s.id=p.school_id AND s.status='active'
     WHERE n.target_kind='community_post' AND p.id=n.target_id
     UNION ALL
-    SELECT c.state='published' AND p.live,
-        c.author_id=n.owner_id AND p.live AND c.state IN ('hidden','removed'),p.title,p.short_code
-    FROM core.community_comments c JOIN core.schools s ON s.id=c.school_id AND s.status='active'
-    JOIN LATERAL (
-        SELECT x.title,x.short_code,
-            x.state='published' AND core.community_link_available(x.school_id,x.linked_kind,x.linked_id) AS live
-        FROM core.community_posts x WHERE x.id=c.post_id AND x.school_id=c.school_id
-    ) p ON true
+    SELECT c.state='published',
+        c.author_id=n.owner_id AND c.state IN ('hidden','removed'),p.title,p.short_code
+    FROM core.community_comments c
+    JOIN core.visible_community_posts p ON p.id=c.post_id AND p.school_id=c.school_id
     WHERE n.target_kind='community_comment' AND c.id=n.target_id
 ) t ON true
 WHERE n.owner_id=$1::text::uuid AND n.id=ANY($2::uuid[])

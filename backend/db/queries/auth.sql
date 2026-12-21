@@ -17,9 +17,15 @@ SELECT id, password_hash FROM identity.users
 WHERE username=$1 AND password_hash IS NOT NULL AND status <> 'disabled'
 AND (closure_effective_at IS NULL OR closure_effective_at > now());
 
--- name: Login :exec
+-- name: Login :execrows
+WITH locked AS MATERIALIZED (
+    SELECT u.id,u.status,u.closure_effective_at FROM identity.users u
+    WHERE u.id=sqlc.arg(user_id) FOR NO KEY UPDATE
+)
 INSERT INTO identity.sessions(user_id,token_hash,csrf_token,expires_at)
-VALUES ($1,$2,$3,now()+interval '12 hours');
+SELECT id,sqlc.arg(token_hash)::bytea,sqlc.arg(csrf_token)::text,now()+interval '12 hours'
+FROM locked WHERE status <> 'disabled'
+    AND (closure_effective_at IS NULL OR closure_effective_at > clock_timestamp());
 
 -- name: Lookup :one
 SELECT u.id::text AS uid, u.username, u.display_name, u.closure_effective_at, s.csrf_token

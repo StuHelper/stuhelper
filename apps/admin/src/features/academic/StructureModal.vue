@@ -46,7 +46,10 @@ function fill(row?: StructureRow) {
 fill(props.row)
 watch(
   () => props.formKey,
-  () => fill(props.row),
+  () => {
+    reset()
+    fill(props.row)
+  },
 )
 const payload = () => ({
   kind: props.kind,
@@ -54,7 +57,7 @@ const payload = () => ({
   row: props.row,
   form: { ...form },
 })
-const { mutate, isPending, error } = useScopedMutation<ReturnType<typeof payload>>(
+const { mutate, isPending, error, reset } = useScopedMutation<ReturnType<typeof payload>>(
   async (http, input, key) => {
     await saveStructure(http, input.kind, input.school, input.row, input.form, key)
     const queries = input.kind === 'term' ? ['admin-terms'] : ['admin-schools', 'admin-structure']

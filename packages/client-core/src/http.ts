@@ -114,7 +114,8 @@ export class HttpClient {
   bindSession(token: string | undefined) {
     this.boundToken = token
   }
-  private epoch = 0
+  private cacheEpoch = 0
+  private sessionEpoch = 0
   constructor(options: HttpClientOptions) {
     this.scope = options.scope
     this.baseUrl = options.baseUrl
@@ -125,6 +126,7 @@ export class HttpClient {
     this.transport = options.transport ?? ((r) => fetch(r))
   }
   clear() {
+    this.sessionEpoch++
     this.purgeCache()
     this.revokeBinaries()
   }
@@ -134,7 +136,7 @@ export class HttpClient {
     previous.abort()
   }
   purgeCache() {
-    this.epoch++
+    this.cacheEpoch++
     this.cache.clear()
   }
   private binarySession = new AbortController()
@@ -218,7 +220,7 @@ export class HttpClient {
       path,
       /^\/api\/v1\/admin\/(?:[a-z0-9_-]+\/)+[0-9a-f-]+\/author-reveal$/,
     )
-    const epoch = this.epoch
+    const epoch = this.sessionEpoch
     const signal = this.binarySignal
     const response = await this.fetcher()(
       new Request(url, {
@@ -232,7 +234,7 @@ export class HttpClient {
     )
     const data = await response.json()
     signal.throwIfAborted()
-    if (epoch !== this.epoch) throw new DOMException('Session changed', 'AbortError')
+    if (epoch !== this.sessionEpoch) throw new DOMException('Session changed', 'AbortError')
     return data
   }
   async preview(path: string, abort: AbortSignal) {
@@ -304,21 +306,24 @@ export class HttpClient {
   }
   private fetcher(ctx?: QueryFunctionContext) {
     const scope = { ...this.scope() }
-    const epoch = this.epoch
+    const session = this.sessionEpoch
+    const cache = this.cacheEpoch
     return async (request: Request) => {
       if (new URL(request.url).origin !== new URL(this.baseUrl).origin)
         throw new Error('Cross-origin API request')
       const key = this.cache.key(scope, request.url)
-      const read = request.method === 'GET'
-      const entry = read ? this.cache.get(key) : undefined
+      const get = request.method === 'GET'
+      const read = get || request.method === 'HEAD'
+      const entry = get ? this.cache.get(key) : undefined
       const headers = request.headers
       headers.set('Accept-Language', scope.locale)
       const authFlow = ['/api/v1/auth/login', '/api/v1/auth/logout'].includes(
         new URL(request.url).pathname,
       )
       if (entry) headers.set('If-None-Match', entry.tag)
-      const checkEpoch = (expected = epoch) => {
-        if (expected !== this.epoch) throw new DOMException('Session changed', 'AbortError')
+      const checkEpoch = (expectedSession = session, expectedCache = cache) => {
+        if (expectedSession !== this.sessionEpoch || (read && expectedCache !== this.cacheEpoch))
+          throw new DOMException('Session changed', 'AbortError')
       }
       const send = () => {
         checkEpoch()
@@ -348,14 +353,24 @@ export class HttpClient {
       if (response.status === 304 && entry && !sensitive)
         return new Response(entry.body, { headers: { 'Content-Type': 'application/json' } })
       if (!response.ok) {
+        // Mark the denied observer before a fast session recheck can select it for recovery.
+        const denied =
+          response.status === 403 && ctx
+            ? ctx.client.getQueryCache().find({ queryKey: ctx.queryKey })
+            : undefined
+        const denial = denied && new HttpError(403, 'forbidden', true)
+        if (denied && denial) denied.setState({ data: undefined, status: 'error', error: denial })
         const handled = this.handleErrorHeaders(response)
-        const errorEpoch = this.epoch
+        const errorSession = this.sessionEpoch
+        const errorCache = this.cacheEpoch
         const code = await problemCode(response)
-        checkEpoch(errorEpoch)
-        throw new HttpError(response.status, code, handled)
+        checkEpoch(errorSession, errorCache)
+        const error = new HttpError(response.status, code, handled)
+        if (denied && denied.state.error === denial) denied.setState({ error })
+        throw error
       }
       const tag = response.headers.get('ETag')
-      if (read && tag && !sensitive) {
+      if (get && tag && !sensitive) {
         const body = await response.clone().text()
         checkEpoch()
         this.cache.set(key, tag, body)

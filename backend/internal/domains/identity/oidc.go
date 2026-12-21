@@ -250,6 +250,9 @@ func (a *routes) finishOIDC(ctx context.Context, in *callbackInput) (*redirect, 
 			return appcore.Forbidden()
 		}
 		sessionToken, csrf, err = (auth.Service{Q: q}).Start(ctx, identity.ID)
+		if errors.Is(err, auth.ErrInvalidCredentials) {
+			return appcore.Forbidden()
+		}
 		return err
 	})
 	if err != nil {

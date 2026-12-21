@@ -15,6 +15,26 @@ const restrictedImports = [
     message: 'Use useScopedQuery / useScopedMutation from @stuhelper/vue-core.',
   },
 ]
+const browserGlobals = ['window', 'globalThis', 'self']
+const restrictedHTTP = browserGlobals.flatMap((object) =>
+  ['fetch', 'XMLHttpRequest'].map((property) => ({
+    object,
+    property,
+    message: 'Use the shared StuHelper HTTP client.',
+  })),
+)
+// Script rules do not inspect Vue template expressions.
+function templateProperty(properties, message) {
+  const member = `MemberExpression[object.name=/^(${browserGlobals.join('|')})$/]`
+  return {
+    selector: `${member}[computed=false][property.name=/^(${properties})$/], ${member}[computed=true][property.value=/^(${properties})$/]`,
+    message,
+  }
+}
+const templateHTTP = templateProperty(
+  'fetch|XMLHttpRequest',
+  'Use the shared StuHelper HTTP client.',
+)
 const prefix =
   '/^(review_|resource_|community_|group_|reviews[.]|resources[.]|community[.]|groups[.])/'
 const domain = {
@@ -23,12 +43,12 @@ const domain = {
 }
 export default [
   {
-    files: ['apps/web/src/features/**/*.vue'],
+    files: ['apps/web/src/{features,shared}/**/*.vue'],
     rules: { 'vue/no-restricted-html-elements': ['error', 'select', 'dialog'] },
   },
   {
-    files: ['apps/admin/src/features/moderation/**/*.{ts,vue}'],
-    rules: { 'no-restricted-syntax': ['error', domain] },
+    files: ['apps/**/*.vue', 'frontend/**/*.vue'],
+    rules: { 'vue/no-restricted-syntax': ['error', templateHTTP] },
   },
   {
     files: ['apps/admin/src/features/moderation/**/*.vue'],
@@ -36,6 +56,8 @@ export default [
       'vue/no-restricted-syntax': [
         'error',
         domain,
+        templateHTTP,
+        templateProperty('open', 'Open attachments in AttachmentPreviewModal.'),
         {
           selector:
             'VElement[name="a"] > VStartTag > VAttribute[key.name="target"][value.value="_blank"]',
@@ -52,6 +74,7 @@ export default [
   {
     files: ['apps/**/*.{ts,tsx,vue}', 'frontend/**/*.{ts,tsx,vue}'],
     rules: {
+      'no-restricted-properties': ['error', ...restrictedHTTP],
       'no-restricted-globals': [
         'error',
         {
@@ -72,8 +95,18 @@ export default [
     },
   },
   {
-    files: ['apps/admin/src/features/moderation/**/*.{ts,vue}'],
+    files: ['apps/admin/src/features/moderation/**/*.{ts,tsx,vue}'],
     rules: {
+      'no-restricted-syntax': ['error', domain],
+      'no-restricted-properties': [
+        'error',
+        ...restrictedHTTP,
+        ...browserGlobals.map((object) => ({
+          object,
+          property: 'open',
+          message: 'Open attachments in AttachmentPreviewModal.',
+        })),
+      ],
       'no-restricted-imports': [
         'error',
         {

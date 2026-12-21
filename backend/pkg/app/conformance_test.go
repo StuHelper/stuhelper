@@ -11,6 +11,7 @@ import (
 	"go/types"
 	"io"
 	fsys "io/fs"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -1380,4 +1381,99 @@ func probe(ctx context.Context, db sqlc.DBTX, r reader, tx pgx.Tx, sdb *sql.DB, 
 			t.Fatalf("%s: database method %s is reserved for sqlc. Define a query in backend/db/queries", pos, name)
 		})
 	}
+}
+
+func TestConformanceRevokeAfterDownstreamLock(t *testing.T) {
+	for _, action := range []string{"moderate", "move", "merge"} {
+		t.Run(action, func(t *testing.T) {
+			t.Parallel()
+			f := reviewClients(t)
+			ctx := t.Context()
+			review := f.post()
+			south := decode[catalog.CoursesPage](t, f.member.do("GET", "schools/east/courses?campus=south", "", 200)).Items[0]
+			role := f.root.createRole("operator", moderatePermission, catalogManage)
+			mainGrant := f.root.grant("member", role, `,"school":"east","campus":"main"`)
+			southGrant := f.root.grant("member", role, `,"school":"east","campus":"south"`)
+			revoke := mainGrant
+			lock := "SELECT 1 FROM core.reviews WHERE id=$1 FOR UPDATE"
+			method, path, body := "PATCH", "admin/schools/east/courses/"+f.course.ID, fmt.Sprintf(`{"revision":1,"campus_id":%q,"reason":"test"}`, *south.CampusID)
+			switch action {
+			case "moderate":
+				lock = "SELECT 1 FROM core.review_target_stats WHERE target_kind='course' AND target_id=(SELECT target_id FROM core.reviews WHERE id=$1) FOR UPDATE"
+				method, path, body = "POST", reviewAdmin+review.ID+"/moderate", `{"action":"hide","expected_revision":1,"reason":"test"}`
+			case "merge":
+				revoke = southGrant
+				method, path, body = "POST", path+"/merge", fmt.Sprintf(`{"source_revision":1,"target_revision":1,"target_id":%q,"reason":"test"}`, south.ID)
+			}
+			var status <-chan int
+			err := pgx.BeginFunc(ctx, f.owner, func(tx pgx.Tx) error {
+				if _, err := tx.Exec(ctx, lock, review.ID); err != nil {
+					return err
+				}
+				status = requestStatus(f.member, method, path, body)
+				f.waitBlocked(tx, 1)
+				_, err := tx.Exec(ctx, "DELETE FROM platform.role_bindings WHERE id=$1", revoke)
+				return err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := <-status; got != 403 {
+				t.Fatal(got)
+			}
+			f.count(1, "SELECT count(*) FROM core.reviews WHERE id=$1 AND revision=1 AND state='published' AND campus_id=$2 AND target_id=$3", review.ID, *f.course.CampusID, f.course.ID)
+			f.count(2, "SELECT count(*) FROM core.courses WHERE id IN ($1,$2) AND revision=1 AND canonical_id IS NULL", f.course.ID, south.ID)
+			f.count(1, "SELECT count(*) FROM core.courses WHERE id=$1 AND campus_id=$2", f.course.ID, *f.course.CampusID)
+			f.count(0, "SELECT count(*) FROM platform.moderation_tasks WHERE target_id=$1", review.ID)
+			f.count(0, "SELECT count(*) FROM platform.moderation_decisions")
+			f.count(0, "SELECT count(*) FROM platform.idempotency_replays WHERE scope LIKE 'reviews.moderate:%' OR scope LIKE 'catalog.course.merge:%'")
+			f.count(0, "SELECT count(*) FROM platform.audit_logs WHERE action IN ('catalog.course.update','catalog.course.merge','reviews.moderate')")
+			f.stats("course", f.course.ID, 1, 5)
+		})
+	}
+}
+
+func TestConformanceLoginDuringClosure(t *testing.T) {
+	t.Parallel()
+	issuer := provider(t)
+	api, owner := testAPI(t, Config{DevSeed: true, LocalAuth: true, OIDCIssuer: issuer, OIDCClientID: "client", OIDCClientSecret: "test-only", OIDCRedirectURL: redirectURL})
+	c := client{t: t, api: api}
+	f := reviewFixture{root: c, owner: owner}
+	f.exec("INSERT INTO identity.user_identities(user_id,issuer,subject) SELECT id,$1,'external' FROM identity.users WHERE username='member'", issuer)
+	start := c.do("GET", "auth/oidc/login", "", 302)
+	c.cookies = start.Result().Cookies()
+	browser := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	result, err := browser.Get(start.Header().Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = result.Body.Close() }()
+	callback := strings.TrimPrefix(result.Header.Get("Location"), localOrigin+"/api/v1/")
+	ctx := t.Context()
+	var uid string
+	var local, oidc <-chan int
+	err = pgx.BeginFunc(ctx, owner, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, "UPDATE identity.users SET status='closing',closure_effective_at=now() WHERE username='member' RETURNING id::text").Scan(&uid); err != nil {
+			return err
+		}
+		q := sqlc.New(tx)
+		if n, err := q.FinalizeClosure(ctx, uid); err != nil || n != 1 {
+			return fmt.Errorf("finalize %d: %w", n, err)
+		}
+		if err := q.RevokeUserSessions(ctx, uid); err != nil {
+			return err
+		}
+		local = requestStatus(f.root, "POST", "auth/login", `{"username":"member","password":"demo-member"}`)
+		oidc = requestStatus(c, "GET", callback, "")
+		f.waitBlocked(tx, 2)
+		f.count(2, "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND cardinality(pg_blocking_pids(pid))>0 AND query LIKE '%INSERT INTO identity.sessions%'")
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, b := <-local, <-oidc; a != 401 || b != 403 {
+		t.Fatalf("local %d oidc %d", a, b)
+	}
+	f.count(0, "SELECT count(*) FROM identity.sessions WHERE user_id=$1", uid)
 }

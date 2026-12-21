@@ -17,9 +17,12 @@ export function markNoStore(ctx: QueryFunctionContext) {
   }
 }
 export function purgeQueryCache(cache: QueryCache) {
-  // Removing a query alone leaves mounted observers holding their last result.
-  for (const q of cache.getAll()) q.setState({ data: undefined, dataUpdatedAt: 0 })
-  cache.clear()
+  // Keep mounted observers attached. A cancelled fetch must never restore pre-purge data.
+  for (const q of cache.getAll()) {
+    void q.cancel({ silent: true })
+    q.setState({ data: undefined, dataUpdatedAt: 0, fetchStatus: 'idle' })
+    if (!q.getObserversCount()) cache.remove(q)
+  }
 }
 export function createScopedQueryClient<T extends QueryClient = QueryClient>(
   factory?: (config: QueryClientConfig) => T,

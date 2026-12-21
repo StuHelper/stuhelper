@@ -93,20 +93,22 @@ func (e *Extension) Register(a *app.API) {
 		app.Register(a, huma.Operation{Method: method, Path: uploads + "/{id}", OperationID: "upload" + method}, p, func(ctx context.Context, in *app.ResourceID) (*response, error) {
 			uid := app.Current(ctx).ID
 			if method == "DELETE" {
-				var key string
+				var aborted sqlc.AbortMediaUploadRow
 				err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
 					if err := app.LockUserInTx(ctx, tx, uid, app.UserAllowClosing); err != nil {
 						return err
 					}
 					var err error
-					key, err = sqlc.New(tx).AbortMediaUpload(ctx, sqlc.AbortMediaUploadParams{ID: in.ID, Uid: uid})
+					aborted, err = sqlc.New(tx).AbortMediaUpload(ctx, sqlc.AbortMediaUploadParams{ID: in.ID, Uid: uid})
 					return err
 				})
 				if err != nil {
 					return nil, app.ResourceError(err)
 				}
-				if err = e.clean(ctx, a.Pool(), key); err != nil {
-					return nil, err
+				if aborted.OldState == "open" {
+					if err = e.clean(ctx, a.Pool(), aborted.StagingKey); err != nil {
+						return nil, err
+					}
 				}
 			}
 			var u Upload
@@ -223,10 +225,12 @@ func (r timedReader) Read(b []byte) (int, error) {
 
 // Guard the file rollback with the original offset. A lost database reply
 // can mean the chunk already committed and a new writer took over.
-func restoreChunk(ctx context.Context, pool *pgxpool.Pool, id string, offset int64, dirty *os.File) error {
-	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+func restoreChunk(ctx context.Context, pool *pgxpool.Pool, id string, offset int64, dirty *os.File) (bool, error) {
+	var restored bool
+	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		affected, err := sqlc.New(tx).ResetMediaUpload(ctx, sqlc.ResetMediaUploadParams{Uploaded: offset, ID: id})
-		if err != nil || affected == 0 || dirty == nil {
+		restored = affected != 0
+		if err != nil || !restored || dirty == nil {
 			return err
 		}
 		if err = dirty.Truncate(offset); err != nil {
@@ -234,6 +238,7 @@ func restoreChunk(ctx context.Context, pool *pgxpool.Pool, id string, offset int
 		}
 		return dirty.Sync()
 	})
+	return restored, err
 }
 
 func (e *Extension) append(ctx context.Context, a *app.API, in *chunk) (u Upload, err error) {
@@ -270,12 +275,26 @@ func (e *Extension) append(ctx context.Context, a *app.API, in *chunk) (u Upload
 			var problem *app.Problem
 			terminal := errors.As(err, &problem) && problem.Status < 500
 			if !completing && !terminal {
-				if restoreErr := restoreChunk(cleanup, pool, u.ID, in.Offset, dirty); restoreErr != nil {
+				restored, restoreErr := restoreChunk(cleanup, pool, u.ID, in.Offset, dirty)
+				if restoreErr != nil {
 					err = errors.Join(err, restoreErr)
+					return
 				}
-				return
+				if restored {
+					return
+				}
+				// A lost acknowledgement can also mean the next chunk already owns this file.
+				aborted, checkErr := sqlc.New(pool).MediaUploadAborted(cleanup, u.ID)
+				if checkErr != nil {
+					err = errors.Join(err, checkErr)
+					return
+				}
+				if !aborted {
+					return
+				}
+			} else {
+				_ = sqlc.New(pool).AbortCompletingUpload(cleanup, u.ID)
 			}
-			_ = sqlc.New(pool).AbortCompletingUpload(cleanup, u.ID)
 		}
 		_ = e.clean(cleanup, pool, key)
 	}()

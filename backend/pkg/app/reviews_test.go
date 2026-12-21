@@ -578,3 +578,35 @@ func TestReviewStatsIgnoreUnrelatedUpdates(t *testing.T) {
 	}
 	f.stats("course", f.course.ID, 1, 5)
 }
+
+func TestReviewDraftCanonicalTeachers(t *testing.T) {
+	t.Parallel()
+	f := reviewClients(t)
+	const teachers = "admin/schools/east/teachers"
+	old := f.course.TeacherIDs[0]
+	target := decode[catalog.Teacher](t, f.root.do("POST", teachers, `{"name":"Canonical"}`, 200))
+	payload := fmt.Sprintf(`{"teacher_ids":[%q],"term_id":%q,%s}`, old, f.terms[0].ID, sampleContent)
+	create := fmt.Sprintf(`{"school":"east","kind":"course","target_kind":"course","target_id":%q,"payload":%s}`, f.course.ID, payload)
+	d := decode[reviews.ReviewDraft](t, f.member.do("POST", draftList, create, 200))
+	f.root.do("POST", teachers+"/"+old+"/merge", mergeBody(target.ID, 1, 1), 200)
+	path := draftList + "/" + d.ID
+	update := `{"expected_revision":2,"payload":` + payload + "}"
+	f.member.do("PATCH", path, strings.Replace(update, old, f.course.ID, 1), 422)
+	d = decode[reviews.ReviewDraft](t, f.member.do("PATCH", path, update, 200))
+	if len(d.Payload.TeacherIDs) != 1 || d.Payload.TeacherIDs[0] != target.ID {
+		t.Fatal(d)
+	}
+	f.member.do("POST", path+"/publish", `{"expected_revision":3}`, 200)
+	other := decode[catalog.Teacher](t, f.root.do("POST", teachers, `{"name":"Other"}`, 200))
+	foreign := decode[catalog.Teacher](t, f.root.do("POST", "admin/schools/west/teachers", `{"name":"Foreign"}`, 200))
+	ids := fmt.Sprintf(`%q,%q,%q,%q`, other.ID, old, target.ID, other.ID)
+	d = decode[reviews.ReviewDraft](t, f.member.do("POST", draftList, strings.Replace(create, fmt.Sprintf("%q", old), ids, 1), 200))
+	if len(d.Payload.TeacherIDs) != 2 || d.Payload.TeacherIDs[0] != other.ID || d.Payload.TeacherIDs[1] != target.ID {
+		t.Fatal(d)
+	}
+	f.exec("UPDATE core.teachers SET status='inactive' WHERE id=$1", target.ID)
+	for _, invalid := range []string{f.course.ID, "malformed", foreign.ID, old, target.ID} {
+		mixed := fmt.Sprintf(`%q,%q`, other.ID, invalid)
+		f.member.do("POST", draftList, strings.Replace(create, fmt.Sprintf("%q", old), mixed, 1), 422)
+	}
+}

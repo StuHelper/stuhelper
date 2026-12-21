@@ -4756,11 +4756,7 @@ export interface operations {
         responses: {
             200: {
                 headers: { [name: string]: unknown; };
-                content: { "application/octet-stream": Blob; "application/zip": Blob; };
-            };
-            206: {
-                headers: { [name: string]: unknown; };
-                content: { "application/octet-stream": Blob; "application/zip": Blob; };
+                content: { "application/zip": Blob; };
             };
             default: {
                 headers: { [name: string]: unknown; };

@@ -2,6 +2,7 @@ import {
   computed,
   createApp,
   inject,
+  nextTick,
   ref,
   shallowRef,
   watch,
@@ -251,6 +252,7 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
     principal.value = undefined
     http.clear()
     purgeQueryCache(client.getQueryCache())
+    client.getQueryCache().clear()
     client.getMutationCache().clear()
     sessionEnabled.value = refresh
     sessionEpoch.value++
@@ -262,8 +264,9 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
     }
     const firstConfirmation = !principal.value
     const switched = !!principal.value && principal.value.id !== user.id
+    const shrank = principal.value && privilegesShrank(principal.value, user)
     if (switched) clearSession(true)
-    else if (principal.value && privilegesShrank(principal.value, user)) {
+    else if (shrank) {
       purgeQueryCache(client.getQueryCache())
       http.clear()
     }
@@ -273,6 +276,27 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
     authSeq.value++
     // Initial confirmation also covers a return from the OIDC redirect.
     if (firstConfirmation || switched) notifyTabs()
+    else if (shrank || recheck?.epoch === sessionEpoch.value) {
+      // Let route guards unmount newly forbidden pages before selecting active observers.
+      const seq = authSeq.value
+      const denial = denialSeq
+      void nextTick(() => {
+        if (seq !== authSeq.value || denial !== denialSeq || principal.value?.id !== user.id) return
+        void client.refetchQueries({
+          type: 'active',
+          predicate: (q) => {
+            const recover = q.meta?.recoverAfterDenial
+            return (
+              q.state.data === undefined &&
+              q.state.status !== 'error' &&
+              q.state.fetchStatus === 'idle' &&
+              typeof recover === 'function' &&
+              recover(q.state.dataUpdateCount > 0)
+            )
+          },
+        })
+      })
+    }
   }
   let denialSeq = 0
   async function refreshSession() {
@@ -307,7 +331,7 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
       throw error
     }
   }
-  let recheckEpoch: number | undefined
+  let recheck: { epoch: number; seq: number } | undefined
   function handleAuthError(status: 401 | 403) {
     if (status === 401) {
       clearSession(false)
@@ -317,12 +341,14 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
     purgeQueryCache(client.getQueryCache())
     denialSeq++
     const epoch = sessionEpoch.value
-    if (!principal.value || recheckEpoch === epoch) return
-    recheckEpoch = epoch
+    const seq = authSeq.value
+    if (!principal.value || (recheck?.epoch === epoch && recheck.seq === seq)) return
+    const current = { epoch, seq }
+    recheck = current
     void refreshSession()
       .catch(() => {})
       .finally(() => {
-        if (recheckEpoch === epoch) recheckEpoch = undefined
+        if (recheck === current) recheck = undefined
       })
   }
   const client = createScopedQueryClient((config) => new QueryClient(config), handleAuthError)
@@ -331,7 +357,7 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
       .split('; ')
       .find((c) => c.startsWith('stuhelper_csrf='))
       ?.split('=')[1] ?? ''
-  // A permissions-only session recheck must not recreate purged queries.
+  // Updating grants alone must keep the same observer keys.
   const principalId = computed(() => principal.value?.id ?? '')
   const scope = (includeFallback = true) => ({
     principal: principalId.value,
@@ -537,24 +563,7 @@ export function useSchoolScope() {
 function useQueryScope(name: string, args: () => unknown) {
   const { http, scope, sessionEpoch } = useRuntime()
   const queryKey = computed(() => [name, sessionEpoch.value, scope(false), args()])
-  const authError = shallowRef<unknown>()
-  let runSeq = 0
-  watch(queryKey, () => {
-    runSeq++
-    authError.value = undefined
-  })
-  async function read<T>(load: () => Promise<T>) {
-    const seq = ++runSeq
-    authError.value = undefined
-    try {
-      return await load()
-    } catch (err) {
-      // purgeQueryCache clears in-flight queries on 403. Keep the denial on this observer.
-      if (seq === runSeq && err instanceof HttpError && err.status === 403) authError.value = err
-      throw err
-    }
-  }
-  return { http, queryKey, authError, read }
+  return { http, queryKey }
 }
 
 export function useScopedQuery<T>(
@@ -565,15 +574,18 @@ export function useScopedQuery<T>(
     staleTime?: number
     refetchOnWindowFocus?: boolean
     refetchInterval?: number
+    recoverAfterDenial?: (previouslyLoaded: boolean) => boolean
   } = {},
 ) {
-  const { http, queryKey, authError, read } = useQueryScope(name, args)
+  const { http, queryKey } = useQueryScope(name, args)
+  const { recoverAfterDenial = () => true, ...queryOptions } = options
   const query = useQuery({
-    ...options,
+    ...queryOptions,
     queryKey,
-    queryFn: (ctx) => read(() => fetcher(http.forQuery(ctx))),
+    meta: { recoverAfterDenial },
+    queryFn: (ctx) => fetcher(http.forQuery(ctx)),
   })
-  return { ...query, queryKey, error: computed(() => query.error.value ?? authError.value) }
+  return { ...query, queryKey, error: computed(() => query.error.value ?? undefined) }
 }
 
 export function useScopedPages<T extends { next_cursor?: string }>(options: {
@@ -582,15 +594,16 @@ export function useScopedPages<T extends { next_cursor?: string }>(options: {
   enabled?: () => boolean
   load: (api: ReturnType<HttpClient['forQuery']>, cursor?: string) => Promise<T>
 }) {
-  const { http, queryKey, authError, read } = useQueryScope(options.name, options.args)
+  const { http, queryKey } = useQueryScope(options.name, options.args)
   const query = useInfiniteQuery({
     queryKey,
     enabled: computed(() => options.enabled?.() ?? true),
     initialPageParam: '',
-    queryFn: (ctx) => read(() => options.load(http.forQuery(ctx), ctx.pageParam || undefined)),
+    meta: { recoverAfterDenial: () => true },
+    queryFn: (ctx) => options.load(http.forQuery(ctx), ctx.pageParam || undefined),
     getNextPageParam: (page) => page.next_cursor || undefined,
   })
-  return { ...query, queryKey, error: computed(() => query.error.value ?? authError.value) }
+  return { ...query, queryKey, error: computed(() => query.error.value ?? undefined) }
 }
 export { useScopedPages as useScopedInfiniteQuery }
 export type JsonValue =
@@ -675,6 +688,8 @@ export function useCapabilities() {
   const query = useScopedQuery(
     'capabilities',
     async (api) => (await api().GET('/api/v1/system/capabilities')).data!,
+    undefined,
+    { recoverAfterDenial: (previouslyLoaded) => !previouslyLoaded },
   )
   // Retain the last confirmed public capability list across 403 purges and offline logout.
   const data = computed<components['schemas']['Capabilities'] | undefined>(

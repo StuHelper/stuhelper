@@ -228,8 +228,16 @@ WHERE (target_kind,target_id) IN (
 )
 ORDER BY target_kind,target_id FOR UPDATE;
 
--- name: ShareDraftSchool :exec
-SELECT s.id FROM core.schools s JOIN core.review_drafts d ON d.school_id=s.id
+-- name: CanonicalDraftTeachers :many
+-- Keep one empty sentinel for unknown, foreign or inactive references.
+SELECT coalesce(dest.id::text,'')::text AS teacher_id
+FROM unnest(sqlc.arg(teacher_ids)::text[]::uuid[]) WITH ORDINALITY AS req(id,pos)
+LEFT JOIN core.teachers src ON src.school_id=sqlc.arg(school_id)::text::uuid AND src.id=req.id
+LEFT JOIN core.teachers dest ON dest.school_id=src.school_id AND dest.id=coalesce(src.canonical_id,src.id) AND dest.status='active'
+GROUP BY dest.id ORDER BY min(req.pos);
+
+-- name: ShareDraftSchool :one
+SELECT s.id::text FROM core.schools s JOIN core.review_drafts d ON d.school_id=s.id
 WHERE d.id=sqlc.arg(id)::text::uuid AND d.author_id=sqlc.arg(uid)::text::uuid FOR SHARE OF s;
 
 -- name: ShareReviewSchool :exec

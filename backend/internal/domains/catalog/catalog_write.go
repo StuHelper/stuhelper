@@ -54,15 +54,16 @@ func writeCatalog[T any](ctx context.Context, opt catalogWrite, change func(*cat
 			}
 			minimum = int64(count)
 		}
-		// A merge may wait on the second row after resolving the first campus.
-		// Check all affected scopes again after the pair is locked, even on replay.
+		// Keep both scopes even when the audit event spans multiple campuses.
 		var campuses []string
 		w, err := NewWriter(ctx, tx, Options{
 			MinimumReviews: minimum, Move: opt.api.MoveCatalog,
 			School:    opt.school,
 			Exclusive: opt.exclusive,
 			Allows: func(campus string) error {
-				campuses = append(campuses, campus)
+				if !slices.Contains(campuses, campus) {
+					campuses = append(campuses, campus)
+				}
 				_, err := appcore.AuthorizeInTx(ctx, tx, catalogManage, catalogScope(opt.school, campus), reason)
 				return err
 			},
@@ -75,7 +76,23 @@ func writeCatalog[T any](ctx context.Context, opt catalogWrite, change func(*cat
 			_, err = appcore.AuthorizeInTx(ctx, tx, "catalog.schools.manage", appcore.GlobalScope, reason)
 			return err
 		}
-		if opt.kind != "course" && opt.kind != "teacher" {
+		if opt.kind == "course" || opt.kind == "teacher" {
+			state.recheck = func() error {
+				if len(campuses) == 0 {
+					return appcore.Forbidden()
+				}
+				actor, err := appcore.AuthorizeInTx(ctx, tx, catalogManage, catalogScope(opt.school, campuses[0]), reason)
+				if err != nil {
+					return err
+				}
+				for _, campus := range campuses[1:] {
+					if !actor.Allows(catalogManage, catalogScope(opt.school, campus)) {
+						return appcore.Forbidden()
+					}
+				}
+				return nil
+			}
+		} else {
 			state.recheck = func() error {
 				_, err := appcore.AuthorizeInTx(ctx, tx, catalogManage, catalogScope(opt.school, ""), reason)
 				return err
@@ -89,15 +106,8 @@ func writeCatalog[T any](ctx context.Context, opt catalogWrite, change func(*cat
 				return err
 			}
 			if opt.action == "merge" {
-				actor, err := appcore.SessionInTx(ctx, tx, reason)
-				if err != nil {
-					return err
-				}
-				for _, campus := range campuses {
-					if !actor.Allows(catalogManage, catalogScope(opt.school, campus)) {
-						return appcore.Forbidden()
-					}
-				}
+				// Replays also wait for the pair, but skip apply.
+				return state.recheck()
 			}
 		}
 		return nil
@@ -107,6 +117,12 @@ func writeCatalog[T any](ctx context.Context, opt catalogWrite, change func(*cat
 		result, err := change(&state)
 		if err != nil {
 			return result, err
+		}
+		// Cross-domain moves may have waited on content, stats or task locks.
+		if (opt.kind == "course" || opt.kind == "teacher") && opt.action != "create" {
+			if err := state.recheck(); err != nil {
+				return result, err
+			}
 		}
 		if state.after == nil {
 			state.after = result

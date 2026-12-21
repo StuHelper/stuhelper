@@ -30,7 +30,7 @@ type TaxonomyItem struct {
 	Group    string            `json:"group_by_field,omitempty"`
 	Course   string            `json:"course_id,omitempty" format:"uuid"`
 	Parent   string            `json:"parent_id,omitempty" format:"uuid"`
-	Sort     int               `json:"sort_order,omitempty"`
+	Sort     int32             `json:"sort_order,omitempty" minimum:"-1000000" maximum:"1000000"`
 	Status   string            `json:"status" enum:"active,inactive"`
 	Revision int32             `json:"revision,omitempty"`
 }

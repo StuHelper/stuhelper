@@ -316,8 +316,13 @@ it('loads submitted history on demand, retries and moderates the detail revision
       if (!request.url.endsWith('/admin/resources/item')) throw new Error(request.url)
       if (++reads === 1) return first.promise
       return Response.json({
-        id: 'item', revision: 7, state: 'published', version: { title: 'Fresh title' },
-        history: [{ id: 'one', version_no: 1, title: 'First version', state: 'published', files: [] }],
+        id: 'item',
+        revision: 7,
+        state: 'published',
+        version: { title: 'Fresh title' },
+        history: [
+          { id: 'one', version_no: 1, title: 'First version', state: 'published', files: [] },
+        ],
       })
     },
   )
@@ -352,7 +357,9 @@ it.each([
         revision: reads,
         state: 'published',
         version: { title },
-        history: [{ id: 'one', version_no: 1, title: 'History entry', state: 'published', files: [] }],
+        history: [
+          { id: 'one', version_no: 1, title: 'History entry', state: 'published', files: [] },
+        ],
       })
     }
     const { host, stop } = mount(
@@ -399,3 +406,76 @@ it.each([
     }
   },
 )
+
+it('removes a conflict alert on structure reload', async () => {
+  const revision = ref(1)
+  const { host, stop } = mount(
+    () =>
+      h(StructureModal, {
+        kind: 'campus',
+        formKey: revision.value,
+        school: 'east',
+        row: {
+          ...base,
+          slug: 'main',
+          short_name: 'Main',
+          revision: revision.value,
+          name: 'v' + revision.value,
+        },
+        onReload: () => revision.value++,
+      }),
+    async () => Response.json({ code: 'conflict' }, { status: 409 }),
+  )
+  try {
+    submit(host)
+    await vi.waitFor(() => expect(host.querySelector('.ant-alert-error button')).not.toBeNull())
+    host.querySelector<HTMLButtonElement>('.ant-alert-error button')!.click()
+    await vi.waitFor(() =>
+      expect(host.querySelector<HTMLInputElement>('[name=name]')!.value).toBe('v2'),
+    )
+    expect(host.querySelector('.ant-alert-error')).toBeNull()
+  } finally {
+    stop()
+  }
+})
+
+it('reloads mounted resource history after an unrelated preview denial', async () => {
+  const session = deferred<Response>()
+  let reads = 0
+  const { host, rt, stop } = mount(
+    () => h(ResourceDrawer, { id: 'item', title: 'List' }),
+    async (request) => {
+      if (request.url.endsWith('/session')) return session.promise
+      if (request.url.endsWith(preview)) return new Response(null, { status: 403 })
+      if (!request.url.endsWith('/admin/resources/item')) throw new Error(request.url)
+      return Response.json({
+        id: 'item',
+        revision: ++reads,
+        state: 'published',
+        version: { title: 'Title' },
+        history: [
+          {
+            id: 'one',
+            version_no: reads,
+            title: 'History ' + reads,
+            state: 'published',
+            files: [],
+          },
+        ],
+      })
+    },
+  )
+  try {
+    await vi.waitFor(() => expect(host.textContent).toContain('History 1'))
+    await expect(rt.http.preview(preview, new AbortController().signal)).rejects.toMatchObject({
+      status: 403,
+    })
+    expect(host.textContent).not.toContain('History 1')
+    expect(reads).toBe(1)
+    session.resolve(Response.json(user))
+    await vi.waitFor(() => expect(host.textContent).toContain('History 2'))
+    expect(reads).toBe(2)
+  } finally {
+    stop()
+  }
+})

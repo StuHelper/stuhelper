@@ -540,3 +540,28 @@ it.each([
     code,
   })
 })
+
+it('preserves a concurrent write across a preview denial but rejects it after session loss', async () => {
+  for (const status of [403, 401]) {
+    const write = deferred<Response>()
+    const http = new HttpClient({
+      baseUrl: 'http://localhost',
+      scope: () => ({ principal: 'one', school: 'east', locale: 'en-US' }),
+      csrf: () => 'same',
+      onAuthError: () => {},
+      transport: async (r) =>
+        r.method === 'POST' ? write.promise : new Response(null, { status }),
+    })
+    http.bindSession('same')
+    const result = http.api().POST('/api/v1/resources/{id}/submit', {
+      params: { path: { id: 'one' }, header: { 'Idempotency-Key': 'submit' } },
+      body: { expected_revision: 1 },
+    })
+    await expect(http.preview(previewPath, new AbortController().signal)).rejects.toMatchObject({
+      status,
+    })
+    write.resolve(Response.json({ revision: 2 }))
+    if (status === 403) await expect(result).resolves.toMatchObject({ data: { revision: 2 } })
+    else await expect(result).rejects.toMatchObject({ name: 'AbortError' })
+  }
+})

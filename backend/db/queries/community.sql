@@ -178,7 +178,7 @@ WITH changed AS (DELETE FROM core.community_post_likes WHERE post_id=sqlc.arg(po
 SELECT p.id::text AS id,p.short_code,p.state,p.revision,p.author_id::text AS author_id,p.school_id::text AS school_id,
     coalesce(p.campus_id::text,'')::text AS campus_id,s.slug,coalesce(c.slug,'') AS campus,
  p.title,p.body,p.anonymous,p.locked,p.zone,p.mutual_aid,p.linked_kind,
-    coalesce(p.linked_id::text,'')::text AS linked_id,(s.status='active')::boolean AS school_active
+    coalesce(p.linked_id::text,'')::text AS linked_id
  FROM core.community_posts p JOIN core.schools s ON s.id=p.school_id LEFT JOIN core.campuses c ON c.id=p.campus_id
     WHERE p.short_code=sqlc.arg(code)::text FOR UPDATE OF p;
 
@@ -186,7 +186,7 @@ SELECT p.id::text AS id,p.short_code,p.state,p.revision,p.author_id::text AS aut
 SELECT p.id::text AS id,p.short_code,p.state,p.revision,p.author_id::text AS author_id,p.school_id::text AS school_id,
     coalesce(p.campus_id::text,'')::text AS campus_id,s.slug,coalesce(c.slug,'') AS campus,
  p.title,p.body,p.anonymous,p.locked,p.zone,p.mutual_aid,p.linked_kind,
-    coalesce(p.linked_id::text,'')::text AS linked_id,(s.status='active')::boolean AS school_active
+    coalesce(p.linked_id::text,'')::text AS linked_id
  FROM core.community_posts p JOIN core.schools s ON s.id=p.school_id LEFT JOIN core.campuses c ON c.id=p.campus_id
     WHERE p.id=sqlc.arg(id)::text::uuid FOR UPDATE OF p;
 
@@ -194,7 +194,7 @@ SELECT p.id::text AS id,p.short_code,p.state,p.revision,p.author_id::text AS aut
 SELECT p.id::text AS id,p.short_code,p.state,p.revision,p.author_id::text AS author_id,p.school_id::text AS school_id,
     coalesce(p.campus_id::text,'')::text AS campus_id,s.slug,coalesce(c.slug,'') AS campus,
  p.title,p.body,p.anonymous,p.locked,p.zone,p.mutual_aid,p.linked_kind,
-    coalesce(p.linked_id::text,'')::text AS linked_id,(s.status='active')::boolean AS school_active
+    coalesce(p.linked_id::text,'')::text AS linked_id
  FROM core.community_posts p JOIN core.schools s ON s.id=p.school_id LEFT JOIN core.campuses c ON c.id=p.campus_id
     WHERE p.id=(SELECT post_id FROM core.community_comments WHERE id=sqlc.arg(id)::text::uuid) FOR UPDATE OF p;
 
@@ -208,7 +208,9 @@ SELECT id::text FROM core.teachers WHERE school_id=sqlc.arg(school_id)::text::uu
 
 -- Recheck visibility in a new snapshot after acquiring the thread lock.
 -- name: CommunityPostVisible :one
-SELECT EXISTS(SELECT FROM core.visible_community_posts WHERE id=sqlc.arg(id)::text::uuid);
+SELECT EXISTS(SELECT FROM core.visible_community_posts WHERE id=sqlc.arg(id)::text::uuid) AS live,
+    EXISTS(SELECT FROM core.community_posts p JOIN core.schools s ON s.id=p.school_id
+           WHERE p.id=sqlc.arg(id)::text::uuid AND s.status='active') AS school_active;
 
 -- name: LockCommunityComment :one
 SELECT state,revision,author_id::text,body,anonymous FROM core.community_comments WHERE id=sqlc.arg(id)::text::uuid

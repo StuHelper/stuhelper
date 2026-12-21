@@ -27,9 +27,14 @@ afterEach(() => {
   localStorage.clear()
   history.replaceState({}, '', '/')
 })
-async function editor(create = false) {
+async function editor(create = false, failure: number | 'network' = 503) {
   const host = document.createElement('div')
-  const writes: { method: string; path: string; body: Record<string, unknown> }[] = []
+  const writes: {
+    method: string
+    path: string
+    key: string | null
+    body: Record<string, unknown>
+  }[] = []
   const deletes: string[] = []
   let uploadSignal: AbortSignal | undefined
   let revision = 3
@@ -77,8 +82,16 @@ async function editor(create = false) {
           : { id: 'incomplete', uploaded_bytes: 0 },
       )
     if (r.method !== 'GET') {
-      writes.push({ method: r.method, path: pathname, body: await r.json() })
-      if (pathname.endsWith('/submit')) return new Response(null, { status: 503 })
+      writes.push({
+        key: r.headers.get('Idempotency-Key'),
+        method: r.method,
+        path: pathname,
+        body: await r.json(),
+      })
+      if (pathname.endsWith('/submit') && writes.length === 2) {
+        if (failure === 'network') throw new TypeError('lost receipt')
+        return new Response(null, { status: failure })
+      }
       return Response.json({ id: 'id-123', revision: ++revision })
     }
     return Response.json([])
@@ -132,35 +145,42 @@ async function editor(create = false) {
   }
 }
 
-it('retains the form revision after a locale refresh and uses the saved revision after a failed submit', async () => {
-  const { host, rt, getTitle, next, submit, writes, advance } = await editor()
-  const title = getTitle()!
-  title.value = 'local changes'
-  title.dispatchEvent(new Event('input'))
-  advance()
-  rt.locale.value = 'fr-FR'
-  await vi.waitFor(() => expect(rt.scope().locale).toBe('fr-FR'))
-  await vi.waitFor(() => expect(getTitle()?.value).toBe('local changes'))
-  await next()
-  submit().click()
-  await vi.waitFor(() => expect(host.querySelector('[role=alert]')).toBeTruthy())
-  expect(writes[0]).toMatchObject({
-    method: 'PUT',
-    path: '/api/v1/resources/id-123',
-    body: { expected_revision: 3, title: 'local changes' },
-  })
-  expect(writes[1]).toMatchObject({
-    method: 'POST',
-    path: '/api/v1/resources/id-123/submit',
-    body: { expected_revision: 5 },
-  })
-  submit().click()
-  await vi.waitFor(() => expect(writes.length).toBe(4))
-  expect(writes[2]).toMatchObject({ method: 'PUT', body: { expected_revision: 5 } })
-  expect(writes[3].body.expected_revision).toBe(6)
-})
+it.each([503, 'network'] as const)(
+  'replays only submit after a lost %s receipt despite a locale refresh',
+  async (failure) => {
+    const { host, rt, getTitle, next, submit, writes, advance } = await editor(false, failure)
+    const title = getTitle()!
+    title.value = 'local changes'
+    title.dispatchEvent(new Event('input'))
+    advance()
+    rt.locale.value = 'fr-FR'
+    await vi.waitFor(() => expect(rt.scope().locale).toBe('fr-FR'))
+    await vi.waitFor(() => expect(getTitle()?.value).toBe('local changes'))
+    await next()
+    submit().click()
+    await vi.waitFor(() => expect(host.querySelector('[role=alert]')).toBeTruthy())
+    expect(writes[0]).toMatchObject({
+      method: 'PUT',
+      path: '/api/v1/resources/id-123',
+      body: { expected_revision: 3, title: 'local changes' },
+    })
+    expect(writes[1]).toMatchObject({
+      method: 'POST',
+      path: '/api/v1/resources/id-123/submit',
+      body: { expected_revision: 5 },
+    })
+    expect(submit().disabled).toBe(true)
+    expect(host.querySelector<HTMLInputElement>('input[type=file]')!.disabled).toBe(true)
+    expect(writes[1].key).toBeTruthy()
+    expect(writes[1].key).not.toBe(writes[0].key)
+    host.querySelector<HTMLButtonElement>('[role=alert] button')!.click()
+    await vi.waitFor(() => expect(host.textContent).toBe('done'))
+    expect(writes).toHaveLength(3)
+    expect(writes[2]).toEqual(writes[1])
+  },
+)
 it('does not recreate a new resource or delete a completed upload after submit fails', async () => {
-  const { host, upload, submit, writes, deletes } = await editor(true)
+  const { host, upload, submit, writes, deletes } = await editor(true, 422)
   await upload()
   await vi.waitFor(() => expect(submit().disabled).toBe(false))
   submit().click()

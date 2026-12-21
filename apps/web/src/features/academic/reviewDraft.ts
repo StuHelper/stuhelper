@@ -116,11 +116,15 @@ export function useReviewDraft(
     | { action: 'update'; id: string; body: Schema['EditDraftInputBody']; publish: boolean }
   const pending = shallowRef<Publish>()
   const uncertain = computed(() => !!pending.value)
-  function saved(draft: Draft, snapshot: string) {
+  function saved(draft: Draft, snapshot: Schema['DraftPayload']) {
     draftId.value = draft.id
     revision.value = draft.revision
     expires.value = draft.expires_at
-    baseline.value = snapshot
+    if (snapshot.teacher_ids) {
+      teachers.value = draft.payload.teacher_ids?.slice() ?? []
+      snapshot = { ...snapshot, teacher_ids: teachers.value }
+    }
+    baseline.value = JSON.stringify(snapshot)
   }
   const write = useScopedMutation<Write>(async (_, request, key) => {
     if (request.action === 'create' || request.action === 'update') {
@@ -128,7 +132,7 @@ export function useReviewDraft(
         request.action === 'create'
           ? await api.createDraft(request.body, key)
           : await api.updateDraft(request.id, request.body)
-      saved(draft, JSON.stringify(request.body.payload))
+      saved(draft, request.body.payload!)
       if (request.action === 'update' && request.publish) {
         await publish.mutateAsync({ action: 'publish', id: draft.id, revision: draft.revision })
         return
@@ -285,6 +289,7 @@ export function useReviewDraft(
   /** Keep the text on screen and overwrite the saved copy on the next save. */
   function keepMine() {
     if (!latest.value) return
+    if (latest.value.payload.teacher_ids) teachers.value = latest.value.payload.teacher_ids.slice()
     baseline.value = JSON.stringify(latest.value.payload)
     revision.value = latest.value.revision
     expires.value = latest.value.expires_at

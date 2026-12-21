@@ -65,7 +65,14 @@ func (s Service) Login(ctx context.Context, user, pass string) (string, string, 
 
 func (s Service) Start(ctx context.Context, id pgtype.UUID) (string, string, error) {
 	token, csrf := rand.Text(), rand.Text()
-	return token, csrf, s.Q.Login(ctx, sqlc.LoginParams{UserID: id, TokenHash: digest(token), CsrfToken: csrf})
+	n, err := s.Q.Login(ctx, sqlc.LoginParams{UserID: id, TokenHash: digest(token), CsrfToken: csrf})
+	if err != nil {
+		return "", "", err
+	}
+	if n == 0 {
+		return "", "", ErrInvalidCredentials
+	}
+	return token, csrf, nil
 }
 
 func (s Service) Session(ctx context.Context, token string) (sqlc.LookupRow, error) {

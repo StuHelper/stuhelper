@@ -84,20 +84,29 @@ func (q *Queries) FindIdentity(ctx context.Context, arg FindIdentityParams) (Fin
 	return i, err
 }
 
-const login = `-- name: Login :exec
+const login = `-- name: Login :execrows
+WITH locked AS MATERIALIZED (
+    SELECT u.id,u.status,u.closure_effective_at FROM identity.users u
+    WHERE u.id=$3 FOR NO KEY UPDATE
+)
 INSERT INTO identity.sessions(user_id,token_hash,csrf_token,expires_at)
-VALUES ($1,$2,$3,now()+interval '12 hours')
+SELECT id,$1::bytea,$2::text,now()+interval '12 hours'
+FROM locked WHERE status <> 'disabled'
+    AND (closure_effective_at IS NULL OR closure_effective_at > clock_timestamp())
 `
 
 type LoginParams struct {
-	UserID    pgtype.UUID `json:"user_id"`
 	TokenHash []byte      `json:"token_hash"`
 	CsrfToken string      `json:"csrf_token"`
+	UserID    pgtype.UUID `json:"user_id"`
 }
 
-func (q *Queries) Login(ctx context.Context, arg LoginParams) error {
-	_, err := q.db.Exec(ctx, login, arg.UserID, arg.TokenHash, arg.CsrfToken)
-	return err
+func (q *Queries) Login(ctx context.Context, arg LoginParams) (int64, error) {
+	result, err := q.db.Exec(ctx, login, arg.TokenHash, arg.CsrfToken, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const logout = `-- name: Logout :exec

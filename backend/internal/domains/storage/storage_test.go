@@ -516,7 +516,8 @@ func TestReadDrivers(t *testing.T) {
 		}
 	}
 	set("READ_DRIVERS", "bhpan,cos")
-	for k, v := range map[string]string{"COS_ENDPOINT": "http://blocked.invalid", "BHPAN_DATA_ORIGINS": "http://blocked.invalid", "COS_ACCESS_KEY": "", "S3_PATH_STYLE": "invalid"} {
+	set("TOKEN", "unprefixed")
+	for k, v := range map[string]string{"BHPAN_TOKEN": "", "COS_ENDPOINT": "http://blocked.invalid", "BHPAN_DATA_ORIGINS": "http://blocked.invalid", "COS_ACCESS_KEY": "", "S3_PATH_STYLE": "invalid"} {
 		t.Run(k, func(t *testing.T) {
 			t.Setenv("STUHELPER_STORAGE_"+k, v)
 			if New().Validate() == nil {

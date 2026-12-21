@@ -181,12 +181,12 @@ function close(path: string) {
             }}</kbd>
           </Button>
 
-          <SchoolSwitcher v-if="!mobile" :key="principal.id" />
+          <SchoolSwitcher v-if="!mobile && menus.length" :key="principal.id" />
         </div>
         <div class="flex shrink-0 items-center gap-1.5"><slot name="tools" /></div>
       </LayoutHeader>
       <div
-        v-if="mobile"
+        v-if="mobile && menus.length"
         class="flex items-center gap-2 border-b border-border bg-header/80 px-3 py-1.5"
       >
         <SchoolSwitcher :key="principal.id" />

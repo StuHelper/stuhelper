@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import {
   useRuntime,
   useScopedMutation,
+  isUncertainMutation,
   useScopedQuery,
   useFormat,
   errorCode,
@@ -78,10 +79,12 @@ const initialized = ref(false)
 const baseId = ref('')
 const baseRevision = ref(0)
 watch(
-  code,
+  [code, sessionEpoch],
   () => {
     cancel()
     save.reset()
+    submitMutation.reset()
+    pendingSubmit.value = undefined
     initialized.value = false
     baseId.value = ''
     baseRevision.value = 0
@@ -129,7 +132,7 @@ const progress = ref(0),
   failure = ref('')
 const { start, cancel, upload } = useUploadSession()
 async function add(files: FileList | null | undefined) {
-  if (!files?.length || busy.value || save.isPending.value || !meta.value) return
+  if (!files?.length || locked.value || !meta.value) return
   if (attachments.value.length + files.length > meta.value.max_files) {
     failure.value = 'error.invalid'
     return
@@ -190,16 +193,15 @@ async function add(files: FileList | null | undefined) {
   }
 }
 type Edit = Omit<Schema['Edit'], 'attributes'> & { attributes: Record<string, JsonValue> }
+type Submission = { id: string; revision: number }
+const pendingSubmit = ref<Submission>()
 const save = useScopedMutation<{
   id: string
   revision: number
   school: string
   body: Edit
-  submit: boolean
-}>(async (http, input, key) => {
+}, Submission>(async (http, input, key) => {
   const api = http.api()
-  const epoch = sessionEpoch.value
-  const editing = code.value
   const header = { 'Idempotency-Key': key }
   const { data } = input.id
     ? await api.PUT('/api/v1/resources/{id}', {
@@ -210,23 +212,37 @@ const save = useScopedMutation<{
         params: { path: { school: input.school }, header },
         body: input.body,
       })
-  if (editing !== code.value || epoch !== sessionEpoch.value) return
-  baseId.value = data!.id
-  baseRevision.value = data!.revision
-  saved = snapshot()
-  try {
-    if (input.submit)
-      await api.POST('/api/v1/resources/{id}/submit', {
-        params: { path: { id: baseId.value }, header: { 'Idempotency-Key': key + '-submit' } },
-        body: { expected_revision: baseRevision.value },
-      })
-  } finally {
-    await Promise.all(
-      ['my-resources', 'resources', 'resource', 'resource-edit'].map((name) =>
-        client.invalidateQueries({ queryKey: [name] }),
-      ),
-    )
+  return { id: data!.id, revision: data!.revision }
+})
+const submitMutation = useScopedMutation<Submission>(async (http, { id, revision }, key) => {
+  await http.api().POST('/api/v1/resources/{id}/submit', {
+    params: { path: { id }, header: { 'Idempotency-Key': key } },
+    body: { expected_revision: revision },
+  })
+})
+const locked = computed(
+  () => busy.value || save.isPending.value || submitMutation.isPending.value || !!pendingSubmit.value,
+)
+async function complete(submission?: Submission) {
+  const epoch = sessionEpoch.value
+  const editing = code.value
+  if (submission) {
+    pendingSubmit.value = submission
+    try {
+      await submitMutation.mutateAsync(submission)
+    } catch (err) {
+      if (editing === code.value && epoch === sessionEpoch.value && !isUncertainMutation(err))
+        pendingSubmit.value = undefined
+      return
+    }
+    if (editing !== code.value || epoch !== sessionEpoch.value) return
+    pendingSubmit.value = undefined
   }
+  await Promise.all(
+    ['my-resources', 'resources', 'resource', 'resource-edit'].map((name) =>
+      client.invalidateQueries({ queryKey: [name] }),
+    ),
+  )
   if (editing !== code.value || epoch !== sessionEpoch.value) return
   leaving = true
   try {
@@ -234,21 +250,27 @@ const save = useScopedMutation<{
   } finally {
     leaving = false
   }
-})
+}
+function retrySubmit() {
+  if (pendingSubmit.value && !submitMutation.isPending.value) void complete(pendingSubmit.value)
+}
 let leaving = false
 useLeaveGuard(
   () =>
-    !leaving && (busy.value || save.isPending.value || saved !== snapshot())
+    !leaving && (locked.value || saved !== snapshot())
       ? t('common.leaveUnsaved')
       : '',
   { query: ['school', 'course_id', 'directory_id'] },
 )
-function finish(submit: boolean) {
-  save.mutate({
+async function finish(submit: boolean) {
+  if (locked.value) return
+  const epoch = sessionEpoch.value
+  const editing = code.value
+  submitMutation.reset()
+  const result = await save.mutateAsync({
     id: baseId.value,
     revision: baseRevision.value,
     school: school.value,
-    submit,
     body: {
       ...form,
       directory_id: form.directory_id || undefined,
@@ -262,7 +284,14 @@ function finish(submit: boolean) {
       term_id: form.term_id || undefined,
       media_asset_ids: attachments.value.map((f) => f.id),
     },
-  })
+  }).catch(() => undefined)
+  if (!result || editing !== code.value || epoch !== sessionEpoch.value) return
+  baseId.value = result.id
+  baseRevision.value = result.revision
+  // A saved draft is visible in the owner's list even if submission fails.
+  void client.invalidateQueries({ queryKey: ['my-resources'], refetchType: 'none' })
+  saved = snapshot()
+  await complete(submit ? result : undefined)
 }
 const errorText = useErrorText()
 </script>
@@ -282,6 +311,12 @@ const errorText = useErrorText()
       @retry="terms.refetch()"
     />
     <ErrorNotice v-if="save.error.value" :code="errorCode(save.error.value)" :retryable="false" />
+    <ErrorNotice
+      v-if="submitMutation.error.value"
+      :code="errorCode(submitMutation.error.value)"
+      :retryable="!!pendingSubmit"
+      @retry="retrySubmit"
+    />
     <AsyncState
       :status="initial.error.value ? 'error' : initial.isPending.value ? 'loading' : 'ready'"
       :error="errorCode(initial.error.value)"
@@ -425,7 +460,7 @@ const errorText = useErrorText()
           <input
             type="file"
             multiple
-            :disabled="busy || save.isPending.value"
+            :disabled="locked"
             @change="add(($event.target as HTMLInputElement).files)"
         /></label>
         <progress v-if="busy" :value="progress" /><button v-if="busy" class="btn" @click="cancel">
@@ -436,18 +471,18 @@ const errorText = useErrorText()
           {{ f.name }}
           <RouterLink v-if="f.duplicate" :to="'/resources/' + f.duplicate" target="_blank">{{
             t('resources.duplicate')
-          }}</RouterLink><button class="btn" :disabled="busy || save.isPending.value" @click="attachments.splice(i, 1)">
+          }}</RouterLink><button class="btn" :disabled="locked" @click="attachments.splice(i, 1)">
             {{ t('resources.delete') }}
           </button>
         </div>
         <div class="line">
-          <button class="btn" :disabled="busy || save.isPending.value" @click="step = 1">{{ t('common.back') }}</button>
+          <button class="btn" :disabled="locked" @click="step = 1">{{ t('common.back') }}</button>
           <button
             v-for="submit in [false, true]"
             :key="String(submit)"
             class="btn"
             :class="{ 'btn-primary': submit }"
-            :disabled="busy || !attachments.length || save.isPending.value"
+            :disabled="locked || !attachments.length"
             @click="finish(submit)"
           >
             {{ t(submit ? 'common.submit' : 'resources.draft') }}

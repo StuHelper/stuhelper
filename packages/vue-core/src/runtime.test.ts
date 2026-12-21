@@ -768,6 +768,59 @@ describe('useScopedMutation idempotency retry reuse', () => {
     return { runtime, mut, unmount: () => app.unmount() }
   }
 
+  it.each(['network', '503'])(
+    'reuses the write key after a concurrent preview denial and %s',
+    async (mode) => {
+      const keys: string[] = []
+      const response = deferred<Response>()
+      const ctx = mountMutation<{ id: string }>(async (http, { id }, key) => {
+        await http.api().POST('/api/v1/resources/{id}/submit', {
+          params: { path: { id }, header: { 'Idempotency-Key': key } },
+          body: { expected_revision: 1 },
+        })
+      })
+      const rt = ctx.runtime
+      const user = {
+        id: 'one',
+        username: 'one',
+        display_name: 'One',
+        permissions: [],
+        grants: [],
+        is_super_admin: false,
+        consent_required: false,
+        closure_effective_at: null,
+      }
+      document.cookie = 'stuhelper_csrf=stable; Path=/'
+      rt.confirmSession(user, rt.csrf())
+      vi.stubGlobal('fetch', async (r: Request) => {
+        if (r.url.endsWith('/session')) return Response.json(user)
+        if (r.method === 'GET') return new Response(null, { status: 403 })
+        keys.push(r.headers.get('Idempotency-Key')!)
+        return keys.length === 1 ? response.promise : Response.json({ revision: 2 })
+      })
+      try {
+        const first = ctx.mut.mutateAsync({ id: 'resource' })
+        await vi.waitFor(() => expect(keys).toHaveLength(1))
+        await expect(
+          rt.http.preview('/api/v1/groups/images/abc', new AbortController().signal),
+        ).rejects.toMatchObject({ status: 403 })
+        await vi.waitFor(() => expect(rt.authSeq.value).toBe(2))
+        if (mode === '503') response.resolve(new Response(null, { status: 503 }))
+        else response.reject(new TypeError('network'))
+        await expect(first).rejects.toMatchObject(
+          mode === '503' ? { status: 503 } : { name: 'TypeError' },
+        )
+        await ctx.mut.mutateAsync({ id: 'resource' })
+        expect(keys[0]).toBeTruthy()
+        expect(keys[1]).toBe(keys[0])
+      } finally {
+        ctx.unmount()
+        vi.unstubAllGlobals()
+        document.cookie = 'stuhelper_csrf=; Max-Age=0; Path=/'
+      }
+    },
+  )
+
   it('reuses key on network and 5xx retries with canonical key order, and rotates on success', async () => {
     const keys: string[] = []
     let outcome: 'network' | '503' | 'ok' = 'network'
@@ -1062,6 +1115,78 @@ describe('runtime boundaries', () => {
       vi.unstubAllGlobals()
     }
   })
+  it.each([false, true])(
+    'recovers mounted queries once without retrying the denied observer (demotion %s)',
+    async (demote) => {
+      const session = deferred<Response>()
+      let rt!: ReturnType<typeof useRuntime>
+      let denied!: ReturnType<typeof useScopedQuery>
+      const fixed = vi.fn(async () => 'fresh')
+      const pages = vi.fn(async () => ({ items: ['ok'], next_cursor: '' }))
+      const disabled = vi.fn(async () => ({ next_cursor: '' }))
+      let denials = 0
+      let checks = 0
+      vi.stubGlobal('fetch', async (request: Request) => {
+        if (request.url.endsWith('/session')) {
+          checks++
+          return session.promise
+        }
+        if (request.url.endsWith('/policies')) {
+          if (++denials === 1) return Response.json({})
+          return Response.json({ code: 'forbidden' }, { status: 403 })
+        }
+        throw new Error(request.url)
+      })
+      const root = defineComponent(() => {
+        rt = useRuntime()
+        rt.confirmSession(user, rt.csrf())
+        const detail = useScopedQuery('detail', fixed)
+        const votes = useScopedPages({ name: 'votes', args: () => '', load: pages })
+        useScopedPages({ name: 'disabled', args: () => '', enabled: () => false, load: disabled })
+        denied = useScopedQuery(
+          'denied',
+          async (api) => (await api().GET('/api/v1/admin/policies')).data!,
+        )
+        return () => h('div', [detail.data.value, votes.data.value?.pages[0].items[0]])
+      })
+      const app = createShell(
+        root,
+        [{ path: '/', component: root, meta: { title: 'common.home' } }],
+        { 'zh-CN': {} },
+        {},
+      )
+      const host = document.createElement('div')
+      try {
+        app.mount(host)
+        await vi.waitFor(() => expect(host.textContent).toBe('freshok'))
+        rt.http.cache.set('key', 'etag', 'old')
+        void denied.refetch()
+        await vi.waitFor(() => expect(checks).toBe(1))
+        expect(host.textContent).toBe('')
+        expect(rt.http.cache.size).toBe(0)
+        expect(
+          rt.client
+            .getQueryCache()
+            .getAll()
+            .every((q) => q.state.data === undefined),
+        ).toBe(true)
+        expect(fixed).toHaveBeenCalledOnce()
+        session.resolve(Response.json({ ...user, is_super_admin: !demote }))
+        await vi.waitFor(() => expect(host.textContent).toBe('freshok'))
+        expect(denied.error.value).toMatchObject({ status: 403 })
+        expect(denied.status.value).toBe('error')
+        expect(denials).toBe(2)
+        expect(checks).toBe(1)
+        expect(fixed).toHaveBeenCalledTimes(2)
+        expect(pages).toHaveBeenCalledTimes(2)
+        expect(disabled).not.toHaveBeenCalled()
+      } finally {
+        app.unmount()
+        vi.unstubAllGlobals()
+      }
+    },
+  )
+
   it('purges L1 caches and aborts in-flight reads when direct confirmSession shrinks privileges', async () => {
     const inFlight = deferred<Response>()
     const started = deferred<void>()

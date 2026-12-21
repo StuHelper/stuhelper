@@ -186,6 +186,40 @@ func (q *Queries) BrowseReviews(ctx context.Context, arg BrowseReviewsParams) ([
 	return items, nil
 }
 
+const canonicalDraftTeachers = `-- name: CanonicalDraftTeachers :many
+SELECT coalesce(dest.id::text,'')::text AS teacher_id
+FROM unnest($1::text[]::uuid[]) WITH ORDINALITY AS req(id,pos)
+LEFT JOIN core.teachers src ON src.school_id=$2::text::uuid AND src.id=req.id
+LEFT JOIN core.teachers dest ON dest.school_id=src.school_id AND dest.id=coalesce(src.canonical_id,src.id) AND dest.status='active'
+GROUP BY dest.id ORDER BY min(req.pos)
+`
+
+type CanonicalDraftTeachersParams struct {
+	TeacherIds []string `json:"teacher_ids"`
+	SchoolID   string   `json:"school_id"`
+}
+
+// Keep one empty sentinel for unknown, foreign or inactive references.
+func (q *Queries) CanonicalDraftTeachers(ctx context.Context, arg CanonicalDraftTeachersParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, canonicalDraftTeachers, arg.TeacherIds, arg.SchoolID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var teacher_id string
+		if err := rows.Scan(&teacher_id); err != nil {
+			return nil, err
+		}
+		items = append(items, teacher_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const closeReviewTasks = `-- name: CloseReviewTasks :exec
 UPDATE platform.moderation_tasks t SET state='failed',revision=t.revision+1,updated_at=now()
  FROM core.reviews r WHERE t.target_id=r.id AND r.author_id=$1::text::uuid AND t.module='reviews' AND t.state='waiting'
@@ -1021,8 +1055,8 @@ func (q *Queries) SaveVote(ctx context.Context, arg SaveVoteParams) error {
 	return err
 }
 
-const shareDraftSchool = `-- name: ShareDraftSchool :exec
-SELECT s.id FROM core.schools s JOIN core.review_drafts d ON d.school_id=s.id
+const shareDraftSchool = `-- name: ShareDraftSchool :one
+SELECT s.id::text FROM core.schools s JOIN core.review_drafts d ON d.school_id=s.id
 WHERE d.id=$1::text::uuid AND d.author_id=$2::text::uuid FOR SHARE OF s
 `
 
@@ -1031,9 +1065,11 @@ type ShareDraftSchoolParams struct {
 	Uid string `json:"uid"`
 }
 
-func (q *Queries) ShareDraftSchool(ctx context.Context, arg ShareDraftSchoolParams) error {
-	_, err := q.db.Exec(ctx, shareDraftSchool, arg.ID, arg.Uid)
-	return err
+func (q *Queries) ShareDraftSchool(ctx context.Context, arg ShareDraftSchoolParams) (string, error) {
+	row := q.db.QueryRow(ctx, shareDraftSchool, arg.ID, arg.Uid)
+	var s_id string
+	err := row.Scan(&s_id)
+	return s_id, err
 }
 
 const shareReviewSchool = `-- name: ShareReviewSchool :exec

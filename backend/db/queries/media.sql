@@ -85,7 +85,7 @@ UPDATE core.media_blobs SET state='deleted',updated_at=now() WHERE id=sqlc.arg(i
 
 -- name: AbortMediaUpload :one
 UPDATE core.media_uploads SET state='aborted',updated_at=now() WHERE id=sqlc.arg(id)::text::uuid
-    AND owner_id=sqlc.arg(uid)::text::uuid AND state='open' RETURNING staging_key;
+    AND owner_id=sqlc.arg(uid)::text::uuid AND state IN ('open','completing') RETURNING staging_key,old.state::text AS old_state;
 
 -- name: GetMediaUpload :one
 SELECT id::text,state,uploaded_bytes,declared_size,coalesce(asset_id::text,'')::text AS asset_id,
@@ -122,6 +122,9 @@ WITH ref AS (UPDATE core.media_blobs SET ref_count=ref_count+1,state='ready',upd
  INSERT INTO core.media_assets(owner_id,blob_id,purpose,filename,mime_type,size_bytes,sha256,state)
     SELECT sqlc.arg(uid)::text::uuid,id,sqlc.arg(purpose)::text,sqlc.arg(filename)::text,
     sqlc.arg(mime)::text,size_bytes,sha256,'staging' FROM ref RETURNING id::text;
+
+-- name: MediaUploadAborted :one
+SELECT state='aborted' AS aborted FROM core.media_uploads WHERE id=sqlc.arg(id)::text::uuid;
 
 -- name: ResetMediaUpload :execrows
 UPDATE core.media_uploads SET state='open',uploaded_bytes=sqlc.arg(uploaded)::bigint,updated_at=now()

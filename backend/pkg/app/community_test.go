@@ -589,4 +589,30 @@ func TestCommunityWritesRecheckVisibilityAfterLock(t *testing.T) {
 		f.count(0, "SELECT count(*) FROM core.community_post_likes WHERE post_id=$1", p.ID)
 		f.count(0, "SELECT count(*) FROM platform.moderation_tasks WHERE target_id IN ($1,$2)", p.ID, c.ID)
 	}
+
+	// Separate authors allow both writes to wait on their post locks concurrently.
+	aid := decode[community.CommunityReceipt](t, reporter.do("POST", posts, `{"zone":"mutual_aid","channel":"errand","title":"Pickup","body":"Book"}`, 200))
+	edit := decode[community.CommunityReceipt](t, f.member.do("POST", posts, square+"}", 200))
+	ctx := t.Context()
+	var editStatus, aidStatus <-chan int
+	err := pgx.BeginFunc(ctx, f.owner, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "UPDATE core.schools SET status='inactive' WHERE slug='east'"); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "SELECT id FROM core.community_posts WHERE id IN ($1,$2) FOR UPDATE", edit.ID, aid.ID); err != nil {
+			return err
+		}
+		editStatus = requestStatus(f.member, "PATCH", "community/posts/"+edit.Code, `{"expected_revision":1,"title":"late"}`)
+		aidStatus = requestStatus(reporter, "PATCH", "community/posts/"+aid.Code+"/mutual-aid-status", `{"expected_revision":1,"status":"completed"}`)
+		f.waitBlocked(tx, 2)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, b := <-editStatus, <-aidStatus; a != 404 || b != 404 {
+		t.Fatalf("edit %d aid %d", a, b)
+	}
+	f.count(1, "SELECT count(*) FROM core.community_posts WHERE id=$1 AND revision=1 AND title='Stargazing'", edit.ID)
+	f.count(1, "SELECT count(*) FROM core.community_posts WHERE id=$1 AND revision=1 AND mutual_aid->>'status'='open'", aid.ID)
 }

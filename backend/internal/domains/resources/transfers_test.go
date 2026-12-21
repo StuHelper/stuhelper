@@ -18,3 +18,18 @@ func TestParseRange(t *testing.T) {
 		}
 	}
 }
+
+func TestStreamResponses(t *testing.T) {
+	zip := streamOp("/", "downloadResourcePackage").Responses
+	if zip["206"] != nil || len(zip["200"].Content) != 1 || zip["200"].Content["application/zip"] == nil {
+		t.Fatal(zip)
+	}
+	for _, id := range []string{"downloadResourceFile", "previewResourceFile", "previewAdminResourceFile", "previewManagedResourceFile"} {
+		file := streamOp("/", id).Responses
+		for _, status := range []string{"200", "206"} {
+			if file[status] == nil || file[status].Content["application/octet-stream"] == nil {
+				t.Fatal(id, status)
+			}
+		}
+	}
+}

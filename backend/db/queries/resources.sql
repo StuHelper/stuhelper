@@ -42,7 +42,7 @@ DELETE FROM core.resource_packages WHERE owner_id=sqlc.arg(uid)::text::uuid;
 -- name: CloseResourceTasks :exec
 UPDATE platform.moderation_tasks t SET state='failed',revision=t.revision+1,updated_at=now() FROM core.resources r
     WHERE r.uploader_id=sqlc.arg(uid)::text::uuid AND r.id=t.target_id AND t.module='resources' AND t.state='waiting'
-    AND t.content_kind IN ('resource_delete_request','resource_appeal');
+    AND (r.active_version_id IS NULL OR t.content_kind IN ('resource','resource_edit','resource_delete_request','resource_appeal'));
 
 -- name: ExpireResourcePackages :execrows
 DELETE FROM core.resource_packages WHERE ctid=ANY(ARRAY(
@@ -59,7 +59,7 @@ UPDATE platform.moderation_tasks SET state='failed',revision=revision+1,updated_
 UPDATE core.resource_versions SET state='superseded' WHERE id=sqlc.arg(id)::text::uuid;
 
 -- name: PublishResource :execrows
-WITH v AS (UPDATE core.resource_versions SET state='published',submitted_at=coalesce(submitted_at,now())
+WITH v AS (UPDATE core.resource_versions SET state='published',decision_reason='',submitted_at=coalesce(submitted_at,now())
     WHERE id=sqlc.arg(version)::text::uuid AND state='pending' RETURNING *)
  UPDATE core.resources r SET active_version_id=v.id,pending_version_id=NULL,title=v.title,description=v.description,tags=v.tags,
     category_id=v.category_id,attributes=v.attributes,origin_kind=v.origin_kind,origin_source=v.origin_source,
@@ -81,7 +81,7 @@ UPDATE core.resources SET state=sqlc.arg(state)::text,updated_at=now(),revision=
 UPDATE platform.moderation_tasks SET payload=jsonb_build_object('version',sqlc.arg(version)::text) WHERE id=sqlc.arg(id)::text::uuid;
 
 -- name: ResubmitResourceVersion :one
-UPDATE core.resource_versions SET state='pending' WHERE id=(SELECT id FROM core.resource_versions
+UPDATE core.resource_versions SET state='pending',decision_reason='' WHERE id=(SELECT id FROM core.resource_versions
     WHERE resource_id=sqlc.arg(id)::text::uuid AND state='rejected' ORDER BY version_no DESC LIMIT 1) RETURNING id::text;
 
 -- name: RejectResourceVersion :execrows
@@ -283,8 +283,16 @@ UPDATE core.resources SET pending_version_id=NULL,revision=revision+1,updated_at
 -- name: LockActiveResourceSchool :one
 SELECT id::text FROM core.schools WHERE slug=sqlc.arg(school)::text AND status='active' FOR SHARE;
 
+-- Read in a fresh snapshot after LockResource, even if the pointer did not change.
+-- name: ResourcePendingState :one
+SELECT state AS pending_state FROM core.resource_versions WHERE id=sqlc.arg(id)::text::uuid;
+
 -- name: ReopenResourceVersion :exec
-UPDATE core.resource_versions SET state='draft' WHERE id=sqlc.arg(id)::text::uuid;
+UPDATE core.resource_versions SET state='draft' WHERE id=sqlc.arg(id)::text::uuid AND state='pending';
+
+-- name: FailResourceEditTasks :exec
+UPDATE platform.moderation_tasks SET state='failed',revision=revision+1,updated_at=now()
+WHERE target_id=sqlc.arg(id)::text::uuid AND module='resources' AND content_kind='resource_edit' AND state='waiting';
 
 -- name: CreateResourceCategory :one
 INSERT INTO core.resource_categories(school_id,slug,names,fields_schema,group_by_field,sort_order,status)
@@ -334,7 +342,7 @@ SELECT jsonb_build_object(
  'course_id',r.course_id,'course_name',c.name,'teacher_id',r.teacher_id,'term_id',r.term_id,'directory_id',r.directory_id,
  'state',r.state,'revision',r.revision,'mine',r.uploader_id=sqlc.arg(viewer)::text::uuid,'title',r.title,'ordered_at',r.published_at,
  'uploader',CASE WHEN u.status<>'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>now()) THEN u.username END,
- 'versions',(SELECT coalesce(jsonb_agg(to_jsonb(v)||jsonb_build_object('files',coalesce((
+ 'versions',(SELECT coalesce(jsonb_agg((to_jsonb(v)-'decision_reason')||jsonb_build_object('files',coalesce((
  SELECT jsonb_agg(jsonb_build_object('id',f.id,'display_name',f.display_name,'mime_type',a.mime_type,'size_bytes',
     a.size_bytes,'sha256',a.sha256,
  'media_asset_id',CASE WHEN r.uploader_id=sqlc.arg(viewer)::text::uuid THEN a.id END) ORDER BY f.sort_order)
@@ -360,7 +368,7 @@ SELECT jsonb_build_object(
  'course_id',r.course_id,'course_name',c.name,'teacher_id',r.teacher_id,'term_id',r.term_id,'directory_id',r.directory_id,
  'state',r.state,'revision',r.revision,'mine',r.uploader_id=sqlc.arg(viewer)::text::uuid,'title',r.title,'ordered_at',r.published_at,
  'uploader',CASE WHEN u.status<>'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>now()) THEN u.username END,
- 'versions',(SELECT coalesce(jsonb_agg(to_jsonb(v)||jsonb_build_object('files',coalesce((
+ 'versions',(SELECT coalesce(jsonb_agg((to_jsonb(v)-'decision_reason')||jsonb_build_object('files',coalesce((
  SELECT jsonb_agg(jsonb_build_object('id',f.id,'display_name',f.display_name,'mime_type',a.mime_type,'size_bytes',
     a.size_bytes,'sha256',a.sha256,
  'media_asset_id',CASE WHEN r.uploader_id=sqlc.arg(viewer)::text::uuid THEN a.id END) ORDER BY f.sort_order)
@@ -393,7 +401,7 @@ SELECT jsonb_build_object(
  'course_id',r.course_id,'course_name',c.name,'teacher_id',r.teacher_id,'term_id',r.term_id,'directory_id',r.directory_id,
  'state',r.state,'revision',r.revision,'mine',r.uploader_id=sqlc.arg(viewer)::text::uuid,'title',r.title,'ordered_at',r.published_at,
  'uploader',CASE WHEN u.status<>'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>now()) THEN u.username END,
- 'versions',(SELECT coalesce(jsonb_agg(to_jsonb(v)||jsonb_build_object('files',coalesce((
+ 'versions',(SELECT coalesce(jsonb_agg((to_jsonb(v)-'decision_reason')||jsonb_build_object('files',coalesce((
  SELECT jsonb_agg(jsonb_build_object('id',f.id,'display_name',f.display_name,'mime_type',a.mime_type,'size_bytes',
     a.size_bytes,'sha256',a.sha256,
  'media_asset_id',CASE WHEN r.uploader_id=sqlc.arg(viewer)::text::uuid THEN a.id END) ORDER BY f.sort_order)
@@ -418,7 +426,7 @@ SELECT jsonb_build_object(
  'course_id',r.course_id,'course_name',c.name,'teacher_id',r.teacher_id,'term_id',r.term_id,'directory_id',r.directory_id,
  'state',r.state,'revision',r.revision,'mine',r.uploader_id=sqlc.arg(viewer)::text::uuid,'title',r.title,'ordered_at',r.published_at,
  'uploader',CASE WHEN u.status<>'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>now()) THEN u.username END,
- 'versions',(SELECT coalesce(jsonb_agg(to_jsonb(v)||jsonb_build_object('files',coalesce((
+ 'versions',(SELECT coalesce(jsonb_agg((to_jsonb(v)-'decision_reason')||jsonb_build_object('files',coalesce((
  SELECT jsonb_agg(jsonb_build_object('id',f.id,'display_name',f.display_name,'mime_type',a.mime_type,'size_bytes',
     a.size_bytes,'sha256',a.sha256,
  'media_asset_id',CASE WHEN r.uploader_id=sqlc.arg(viewer)::text::uuid THEN a.id END) ORDER BY f.sort_order)
@@ -495,7 +503,7 @@ SELECT jsonb_build_object(
  'course_id',r.course_id,'course_name',c.name,'teacher_id',r.teacher_id,'term_id',r.term_id,'directory_id',r.directory_id,
  'state',r.state,'revision',r.revision,'mine',r.uploader_id=sqlc.arg(viewer)::text::uuid,'title',r.title,'ordered_at',r.published_at,
  'uploader',CASE WHEN u.status<>'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>now()) THEN u.username END,
- 'versions',(SELECT coalesce(jsonb_agg(to_jsonb(v)||jsonb_build_object('files',coalesce((
+ 'versions',(SELECT coalesce(jsonb_agg((to_jsonb(v)-'decision_reason')||jsonb_build_object('files',coalesce((
  SELECT jsonb_agg(jsonb_build_object('id',f.id,'display_name',f.display_name,'mime_type',a.mime_type,'size_bytes',
     a.size_bytes,'sha256',a.sha256,
  'media_asset_id',CASE WHEN r.uploader_id=sqlc.arg(viewer)::text::uuid THEN a.id END) ORDER BY f.sort_order)
@@ -517,7 +525,7 @@ SELECT jsonb_build_object(
  'course_id',r.course_id,'course_name',c.name,'teacher_id',r.teacher_id,'term_id',r.term_id,'directory_id',r.directory_id,
  'state',r.state,'revision',r.revision,'mine',r.uploader_id=sqlc.arg(viewer)::text::uuid,'title',r.title,'ordered_at',r.published_at,
  'uploader',CASE WHEN u.status<>'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>now()) THEN u.username END,
- 'versions',(SELECT coalesce(jsonb_agg(to_jsonb(v)||jsonb_build_object('files',coalesce((
+ 'versions',(SELECT coalesce(jsonb_agg((to_jsonb(v)-'decision_reason')||jsonb_build_object('files',coalesce((
  SELECT jsonb_agg(jsonb_build_object('id',f.id,'display_name',f.display_name,'mime_type',a.mime_type,'size_bytes',
     a.size_bytes,'sha256',a.sha256,
  'media_asset_id',CASE WHEN r.uploader_id=sqlc.arg(viewer)::text::uuid THEN a.id END) ORDER BY f.sort_order)

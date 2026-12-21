@@ -33,7 +33,7 @@ func (q *Queries) AbortCompletingUpload(ctx context.Context, id string) error {
 
 const abortMediaUpload = `-- name: AbortMediaUpload :one
 UPDATE core.media_uploads SET state='aborted',updated_at=now() WHERE id=$1::text::uuid
-    AND owner_id=$2::text::uuid AND state='open' RETURNING staging_key
+    AND owner_id=$2::text::uuid AND state IN ('open','completing') RETURNING staging_key,old.state::text AS old_state
 `
 
 type AbortMediaUploadParams struct {
@@ -41,11 +41,16 @@ type AbortMediaUploadParams struct {
 	Uid string `json:"uid"`
 }
 
-func (q *Queries) AbortMediaUpload(ctx context.Context, arg AbortMediaUploadParams) (string, error) {
+type AbortMediaUploadRow struct {
+	StagingKey string `json:"staging_key"`
+	OldState   string `json:"old_state"`
+}
+
+func (q *Queries) AbortMediaUpload(ctx context.Context, arg AbortMediaUploadParams) (AbortMediaUploadRow, error) {
 	row := q.db.QueryRow(ctx, abortMediaUpload, arg.ID, arg.Uid)
-	var staging_key string
-	err := row.Scan(&staging_key)
-	return staging_key, err
+	var i AbortMediaUploadRow
+	err := row.Scan(&i.StagingKey, &i.OldState)
+	return i, err
 }
 
 const abortUserUploads = `-- name: AbortUserUploads :exec
@@ -451,6 +456,17 @@ UPDATE core.media_uploads SET cleaned=true WHERE staging_key=$1::text AND state 
 func (q *Queries) MarkUploadCleaned(ctx context.Context, stagingKey string) error {
 	_, err := q.db.Exec(ctx, markUploadCleaned, stagingKey)
 	return err
+}
+
+const mediaUploadAborted = `-- name: MediaUploadAborted :one
+SELECT state='aborted' AS aborted FROM core.media_uploads WHERE id=$1::text::uuid
+`
+
+func (q *Queries) MediaUploadAborted(ctx context.Context, id string) (bool, error) {
+	row := q.db.QueryRow(ctx, mediaUploadAborted, id)
+	var aborted bool
+	err := row.Scan(&aborted)
+	return aborted, err
 }
 
 const newUploadID = `-- name: NewUploadID :one

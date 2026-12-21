@@ -88,7 +88,7 @@ func lock(ctx context.Context, tx pgx.Tx, id, code string, comment bool) (t targ
 	t.ID, t.Code, t.State, t.Revision = row.ID, row.ShortCode, row.State, row.Revision
 	t.uid, t.sid, t.cid, t.school, t.campus = row.AuthorID, row.SchoolID, row.CampusID, row.Slug, row.Campus
 	t.title, t.body, t.anonymous, t.locked, t.zone = row.Title, row.Body, row.Anonymous, row.Locked, row.Zone
-	t.linkedKind, t.linkedID, t.schoolActive = row.LinkedKind, row.LinkedID, row.SchoolActive
+	t.linkedKind, t.linkedID = row.LinkedKind, row.LinkedID
 	if row.MutualAid != nil {
 		if err = json.Unmarshal(row.MutualAid, &t.aid); err != nil {
 			return t, err
@@ -96,7 +96,8 @@ func lock(ctx context.Context, tx pgx.Tx, id, code string, comment bool) (t targ
 	}
 	// After a lock wait, the locking statement's snapshot can still show
 	// the old post and linked target. Recheck both in a fresh snapshot.
-	t.live, err = q.CommunityPostVisible(ctx, t.ID)
+	visibility, err := q.CommunityPostVisible(ctx, t.ID)
+	t.live, t.schoolActive = visibility.Live, visibility.SchoolActive
 	if err == nil && comment {
 		t.post, t.ID, t.title = t.ID, id, ""
 		commentRow, lockErr := q.LockCommunityComment(ctx, sqlc.LockCommunityCommentParams{ID: id, PostID: t.post})

@@ -171,15 +171,19 @@ func (e *Extension) serve(ctx context.Context, a *app.API, i lookup, span string
 	return attachment.Stream(o.name, o.mime, inline, start, n, o.size, span != "", func(w io.Writer) error { defer func() { _ = f.Close() }(); _, err := io.CopyN(w, f, n); return err }), nil
 }
 func streamOp(path, id string) huma.Operation {
-	content := map[string]*huma.MediaType{"application/octet-stream": {Schema: &huma.Schema{Type: "string", Format: "binary"}}}
+	mime := "application/octet-stream"
 	if id == "downloadResourcePackage" {
-		content["application/zip"] = content["application/octet-stream"]
+		mime = "application/zip"
 	}
-	return huma.Operation{Method: "GET", Path: path, OperationID: id, MaxBodyBytes: -1, BodyReadTimeout: -1, Responses: map[string]*huma.Response{
+	content := map[string]*huma.MediaType{mime: {Schema: &huma.Schema{Type: "string", Format: "binary"}}}
+	responses := map[string]*huma.Response{
 		"200":     {Description: "File", Content: content},
-		"206":     {Description: "Partial content", Content: content},
 		"default": {Description: "Error", Content: map[string]*huma.MediaType{"application/problem+json": {Schema: &huma.Schema{Ref: "#/components/schemas/Problem"}}}},
-	}}
+	}
+	if id != "downloadResourcePackage" {
+		responses["206"] = &huma.Response{Description: "Partial content", Content: content}
+	}
+	return huma.Operation{Method: "GET", Path: path, OperationID: id, MaxBodyBytes: -1, BodyReadTimeout: -1, Responses: responses}
 }
 func (e *Extension) validatePackage(ctx context.Context, q *sqlc.Queries, school string, ids []string) ([]object, error) {
 	objects := make([]object, 0, len(ids))
