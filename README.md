@@ -34,7 +34,7 @@ make check-security
 make test-e2e
 ```
 
-`make check-security` 需要联网。它用 gitleaks 扫描 Git 历史和工作目录，用 govulncheck 检查 Go 漏洞，并运行 `pnpm audit --audit-level=moderate`。CI 的 `security` 与 `verify`、`backend` 并行，`e2e` 复用 `verify` 的构建产物。详见[研发流程](docs/workflow.md)。
+`make check-security` 需要联网。它用 gitleaks 扫描 Git 历史和工作目录，用 govulncheck 检查 Go 漏洞，并运行 `pnpm audit --audit-level=moderate`。独立的 `Security` 工作流在所有推送与 PR 上运行安全扫描（不跳过文档改动）；`CI` 中 `verify` 与 `backend` 并行，`e2e` 复用 `verify` 的构建产物。详见[研发流程](docs/workflow.md)。
 
 Go 测试包通过 `TestMain` 调用 `testpg.Run(m)`，按进程共享本地 PG18 实例。使用外部实例时，测试只管理自己创建的库和角色。相同迁移和种子配置的测试可共用一个 `testpg.Template`，每个用例克隆独立数据库，单独创建受限角色并执行真实授权。样例文件复制到各用例的 `Config.StorageRoot`。修改环境变量或全局日志的测试串行运行。
 

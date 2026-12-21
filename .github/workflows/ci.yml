@@ -25,6 +25,8 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
@@ -39,8 +41,8 @@ jobs:
           key: actionlint-sqlc-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install-tools.sh') }}
       - name: Install actionlint and sqlc
         run: ./scripts/install-tools.sh actionlint sqlc
-      - name: Lint workflow
-        run: ~/.cache/stuhelper-tools/bin/actionlint .github/workflows/ci.yml
+      - name: Lint workflows
+        run: ~/.cache/stuhelper-tools/bin/actionlint
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
       - name: Build server and verify generated sqlc, OpenAPI, and i18n keys
@@ -99,6 +101,8 @@ jobs:
       TEST_DATABASE_URL: postgres://postgres:ci@127.0.0.1:5432/postgres?sslmode=disable
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
@@ -114,6 +118,8 @@ jobs:
     env: *test-db
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
@@ -149,29 +155,3 @@ jobs:
           name: playwright-failures
           path: test-results/
           retention-days: 7
-
-  security:
-    name: Secrets & Vulnerability Scan
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-          cache: pnpm
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-      - uses: actions/cache@v6
-        with:
-          path: ~/.cache/stuhelper-tools
-          key: gitleaks-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install-tools.sh') }}
-      - name: Install gitleaks
-        run: ./scripts/install-tools.sh gitleaks
-      - name: Scan history, working tree, Go and pnpm dependencies
-        run: make check-security

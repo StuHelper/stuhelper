@@ -16,7 +16,7 @@ generate: require-sqlc
 	bin/server export-i18n-keys > packages/i18n/dynamic-i18n-keys.gen.json
 
 check: require-actionlint test-go test-web
-	actionlint .github/workflows/ci.yml
+	actionlint
 
 check-security: require-gitleaks
 	gitleaks git --no-banner --redact
