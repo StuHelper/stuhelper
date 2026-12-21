@@ -210,7 +210,7 @@ func (*Extension) taxonomy(a *app.API) {
 			sc := i.AuthorizationScope()
 			var sid string
 			return reply(app.RunAuthorized(ctx, app.ReplayOptions{Pool: a.Pool(), Scope: table + ":" + uid + ":" + i.School, Key: i.Key, Request: []any{v, b.Reason, remove}, Authorize: func(tx pgx.Tx) error {
-				if err := tx.QueryRow(ctx, "SELECT id::text FROM core.schools WHERE slug=$1 FOR UPDATE", i.School).Scan(&sid); err != nil {
+				if err := tx.QueryRow(ctx, "SELECT id::text FROM core.schools WHERE slug=$1 FOR NO KEY UPDATE", i.School).Scan(&sid); err != nil {
 					return err
 				}
 				_, err := app.AuthorizeInTx(ctx, tx, manage, sc, b.Reason)

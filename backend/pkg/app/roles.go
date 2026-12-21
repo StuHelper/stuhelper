@@ -185,7 +185,8 @@ func (a *routes) bind(ctx context.Context, in *bindingInput) (*output[BindingVie
 		}
 		var userID string
 		var active bool
-		if err = tx.QueryRow(ctx, "SELECT id::text,"+ActiveUserSQL+" FROM identity.users WHERE username=$1 FOR UPDATE", v.Username).Scan(&userID, &active); err != nil {
+		// Reciprocal grants need KEY SHARE on each other's target for the audit actor FK.
+		if err = tx.QueryRow(ctx, "SELECT id::text,"+ActiveUserSQL+" FROM identity.users WHERE username=$1 FOR NO KEY UPDATE", v.Username).Scan(&userID, &active); err != nil {
 			return event, err
 		}
 		actor, err := AuthorizeInTx(ctx, tx, "platform.bindings.manage", v.Scope, v.Reason)

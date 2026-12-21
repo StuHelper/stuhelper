@@ -84,6 +84,13 @@ func (e *Extension) writes(a *app.API) {
 		// Empty arrays clear associations. Keep them distinct from omitted fields in replay hashes.
 		return mutate(ctx, a, i.Key, "edit", []any{i, i.Body.Tags, i.Body.Assets}, func(tx pgx.Tx, _ string) (CommunityReceipt, error) {
 			b := i.Body
+			if b.LinkedKind != nil {
+				// Serialize with catalog moves before locking the post and its new link.
+				if _, err := tx.Exec(ctx, `SELECT s.id FROM core.schools s JOIN core.community_posts p ON p.school_id=s.id
+ WHERE p.short_code=$1 FOR SHARE OF s`, i.Code); err != nil {
+					return CommunityReceipt{}, err
+				}
+			}
 			t, err := owner(ctx, tx, "", i.Code, b.Expected)
 			if err != nil {
 				return CommunityReceipt{}, err

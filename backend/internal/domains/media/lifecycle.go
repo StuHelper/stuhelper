@@ -119,8 +119,12 @@ func (e *Extension) AfterClosure(ctx context.Context, p *pgxpool.Pool, uid strin
 	return nil
 }
 
-const decrementRefs = `, counts AS (SELECT blob_id,count(*) n FROM released GROUP BY blob_id)
- UPDATE core.media_blobs b SET ref_count=ref_count-counts.n,updated_at=now() FROM counts WHERE b.id=counts.blob_id`
+// Different owners can release overlapping sets of blobs in the same batch.
+const decrementRefs = `, counts AS (SELECT blob_id,count(*) n FROM released GROUP BY blob_id),
+ locked AS MATERIALIZED (
+ SELECT c.blob_id,c.n FROM counts c JOIN core.media_blobs b ON b.id=c.blob_id
+ ORDER BY c.blob_id FOR UPDATE OF b)
+ UPDATE core.media_blobs b SET ref_count=ref_count-locked.n,updated_at=now() FROM locked WHERE b.id=locked.blob_id`
 
 // Release removes unreferenced assets for the supplied module targets.
 // At closure the content hooks have already detached images and draft files.

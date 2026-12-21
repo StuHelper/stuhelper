@@ -282,12 +282,13 @@ const (
 )
 
 // Take the user lock before any content locks, in the same order as finalization.
+// Leave KEY SHARE available for audit and moderation foreign keys.
 // Evaluate the deadline against the database clock after waiting for the row.
 func LockUserInTx(ctx context.Context, tx pgx.Tx, uid string, policy UserWritePolicy) error {
 	var status string
 	var future *bool
 	err := tx.QueryRow(ctx, `WITH locked AS MATERIALIZED (
- SELECT status,closure_effective_at FROM identity.users WHERE id=$1 FOR UPDATE
+ SELECT status,closure_effective_at FROM identity.users WHERE id=$1 FOR NO KEY UPDATE
  ) SELECT status,closure_effective_at>clock_timestamp() FROM locked`, uid).Scan(&status, &future)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Forbidden()

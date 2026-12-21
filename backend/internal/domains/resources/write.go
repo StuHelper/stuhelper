@@ -206,6 +206,13 @@ func modify(ctx context.Context, a *app.API, action, id, key string, expected in
 		if err := app.LockUserInTx(ctx, tx, uid, policy); err != nil {
 			return err
 		}
+		if action == "edit" {
+			// Catalog moves lock the school before the course and its resources.
+			if _, err := tx.Exec(ctx, `SELECT s.id FROM core.schools s JOIN core.resources r ON r.school_id=s.id
+ WHERE r.id=$1 FOR SHARE OF s`, id); err != nil {
+				return err
+			}
+		}
 		var err error
 		r, err = lock(ctx, tx, id)
 		if err != nil {

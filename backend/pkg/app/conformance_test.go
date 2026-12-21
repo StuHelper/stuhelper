@@ -28,8 +28,8 @@ const uploadText = `{"purpose":"resource_file","filename":"notes.txt","declared_
 const uploadPath = "media/uploads?school=east"
 const resourceList = "schools/east/resources"
 
-func (f reviewFixture) resourceDraft() (resourceResult, string) {
-	m, t := f.member, f.member.t
+func (f reviewFixture) resourceDraft(m client) (resourceResult, string) {
+	t := m.t
 	t.Helper()
 	u := decode[media.Upload](t, m.do("POST", uploadPath, uploadText, 200))
 	m.headers = map[string]string{"Upload-Offset": "0", "Content-Type": "application/octet-stream"}
@@ -53,7 +53,7 @@ func TestConformanceClosing(t *testing.T) {
 	p := decode[community.CommunityReceipt](t, m.do("POST", posts, postBody, 200))
 	post := "community/posts/" + p.Code
 	c := decode[community.CommunityReceipt](t, m.do("POST", post+"/comments", `{"body":"reply"}`, 200))
-	resource, body := f.resourceDraft()
+	resource, body := f.resourceDraft(f.member)
 	path := "resources/" + resource.ID
 	m.do("POST", path+"/submit", rev1, 200)
 	m.headers = map[string]string{"Idempotency-Key": "upload-replay"}
@@ -297,6 +297,196 @@ func TestConformanceBatchModerationDuringCourseMerge(t *testing.T) {
 	f.count(1, "SELECT count(*) FROM core.reviews WHERE id=$1 AND target_id=$2 AND state='published'", r.ID, dst.ID)
 }
 
+type concurrentWrite struct {
+	client             client
+	method, path, body string
+}
+
+// Stop the first request after it has acquired the contested row. Release it
+// only once the second request is waiting on the first, not on the test gate.
+func (f reviewFixture) blockedWrites(first, second concurrentWrite, gate string, args ...any) {
+	t := f.root.t
+	t.Helper()
+	ctx := t.Context()
+	var a, b <-chan int
+	err := pgx.BeginFunc(ctx, f.owner, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, gate, args...); err != nil {
+			return err
+		}
+		a = requestStatus(first.client, first.method, first.path, first.body)
+		f.waitBlocked(tx, 1)
+		b = requestStatus(second.client, second.method, second.path, second.body)
+		f.waitBlocked(tx, 2)
+		f.count(1, `SELECT count(*) FROM pg_stat_activity waiter
+ JOIN pg_stat_activity holder ON holder.pid=ANY(pg_blocking_pids(waiter.pid))
+ WHERE waiter.datname=current_database() AND $1=ANY(pg_blocking_pids(holder.pid))`, tx.Conn().PgConn().PID())
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x, y := <-a, <-b; x != 200 || y != 200 {
+		t.Fatalf("%s: %d, %s: %d", first.path, x, second.path, y)
+	}
+}
+
+func (f reviewFixture) courseMerge() (concurrentWrite, string) {
+	const courses = "admin/schools/east/courses"
+	dst := decode[catalog.CourseItem](f.root.t, f.root.do("POST", courses, `{"name":"Canonical"}`, 200))
+	return concurrentWrite{f.root, "POST", courses + "/" + f.course.ID + "/merge", mergeBody(dst.ID, 1, 1)}, dst.ID
+}
+
+func (f reviewFixture) publishedResource(author client) (string, string) {
+	r, body := f.resourceDraft(author)
+	path := "resources/" + r.ID
+	pending := decode[resourceResult](author.t, author.do("POST", path+"/submit", rev1, 200))
+	f.decision(pending.Task, "approve")
+	return path, strings.Replace(body, "{", `{"expected_revision":3,`, 1)
+}
+
+func TestConformanceSameAdminWrites(t *testing.T) {
+	t.Run("merge and create post", func(t *testing.T) {
+		f := reviewClients(t)
+		merge, dst := f.courseMerge()
+		// The merge holds the school and will need the actor FK for its audit.
+		f.blockedWrites(merge, concurrentWrite{f.root, "POST", posts, square + "}"},
+			"SELECT id FROM core.courses WHERE id=$1 FOR UPDATE", f.course.ID)
+		f.count(1, "SELECT count(*) FROM core.courses WHERE id=$1 AND canonical_id=$2", f.course.ID, dst)
+		f.count(1, "SELECT count(*) FROM core.community_posts p JOIN identity.users u ON u.id=p.author_id WHERE u.username='admin' AND p.title='Stargazing'")
+	})
+	t.Run("decide and edit resource", func(t *testing.T) {
+		f := reviewClients(t)
+		path, edit := f.publishedResource(f.root)
+		report := decode[resourceResult](t, f.member.do("POST", path+"/requests", `{"kind":"report","category":"spam","reason":"test"}`, 200))
+		// Rejecting the report keeps the resource revision valid for the edit.
+		f.blockedWrites(concurrentWrite{f.root, "POST", decisionPath(report.Task), `{"action":"reject","expected_revision":1}`},
+			concurrentWrite{f.root, "PUT", path, edit}, "SELECT id FROM platform.moderation_tasks WHERE id=$1 FOR UPDATE", report.Task)
+		f.count(1, "SELECT count(*) FROM platform.moderation_decisions WHERE task_id=$1 AND action='reject'", report.Task)
+		f.count(1, "SELECT count(*) FROM core.resources WHERE id=$1 AND revision=4 AND pending_version_id IS NOT NULL", report.ID)
+	})
+}
+
+func TestConformanceReciprocalBindings(t *testing.T) {
+	f := reviewClients(t)
+	manager := f.root.createRole("manager", "platform.bindings.manage", "profiles.pii.read")
+	f.root.grant("member", manager, "")
+	reader := f.root.createRole("reader", "profiles.pii.read")
+	reviewer := f.root.createRole("reviewer", "profiles.pii.read")
+	ctx := t.Context()
+	var a, b <-chan int
+	err := pgx.BeginFunc(ctx, f.owner, func(tx pgx.Tx) error {
+		// Both administrators hold their target user before the actor FK check.
+		if _, err := tx.Exec(ctx, "LOCK TABLE platform.audit_logs IN SHARE MODE"); err != nil {
+			return err
+		}
+		a = requestStatus(f.root, "POST", "admin/bindings", fmt.Sprintf(`{"username":"member","role_id":%q}`, reader))
+		b = requestStatus(f.member, "POST", "admin/bindings", fmt.Sprintf(`{"username":"admin","role_id":%q,"reason":"delegate"}`, reviewer))
+		f.waitBlocked(tx, 2)
+		f.count(2, `SELECT count(*) FROM pg_stat_activity WHERE datname=current_database()
+ AND $1=ANY(pg_blocking_pids(pid)) AND query LIKE '%INSERT INTO platform.audit_logs%'`, tx.Conn().PgConn().PID())
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x, y := <-a, <-b; x != 200 || y != 200 {
+		t.Fatalf("reciprocal bindings: %d and %d", x, y)
+	}
+	f.count(2, "SELECT count(*) FROM platform.role_bindings WHERE role_id IN ($1,$2)", reader, reviewer)
+}
+
+func TestConformanceResourceCategoryDuringApproval(t *testing.T) {
+	f := reviewClients(t)
+	const categories = "admin/schools/east/resource-categories"
+	cat := decode[resourceResult](t, f.root.do("POST", categories, `{"slug":"papers","names":{"zh-CN":"Papers"},"status":"active"}`, 200))
+	path, edit := f.publishedResource(f.member)
+	var old string
+	if err := f.owner.QueryRow(t.Context(), "SELECT category_id::text FROM core.resources WHERE id=$1", strings.TrimPrefix(path, "resources/")).Scan(&old); err != nil {
+		t.Fatal(err)
+	}
+	f.member.do("PUT", path, strings.Replace(edit, old, cat.ID, 1), 200)
+	pending := decode[resourceResult](t, f.member.do("POST", path+"/submit", `{"expected_revision":4}`, 200))
+	// Publication has taken KEY SHARE on the new category. Its decision
+	// must still be able to reference the school held by the category writer.
+	f.blockedWrites(concurrentWrite{f.root, "POST", decisionPath(pending.Task), approve},
+		concurrentWrite{f.root, "PUT", categories + "/" + cat.ID, `{"slug":"papers","names":{"zh-CN":"Updated"},"status":"active","revision":1}`},
+		"LOCK TABLE platform.moderation_decisions IN SHARE MODE")
+	f.count(1, "SELECT count(*) FROM platform.moderation_decisions WHERE task_id=$1 AND content_kind='resource_edit' AND action='approve'", pending.Task)
+	f.count(1, "SELECT count(*) FROM core.resources r JOIN core.resource_categories c ON c.id=r.category_id WHERE r.id=$1 AND c.id=$2 AND c.revision=2", pending.ID, cat.ID)
+}
+
+func TestConformanceEditDuringCourseMerge(t *testing.T) {
+	t.Run("resource", func(t *testing.T) {
+		f := reviewClients(t)
+		merge, dst := f.courseMerge()
+		r, body := f.resourceDraft(f.member)
+		edit := strings.Replace(body, "{", `{"expected_revision":1,`, 1)
+		f.blockedWrites(concurrentWrite{f.member, "PUT", "resources/" + r.ID, edit}, merge,
+			"SELECT id FROM core.resources WHERE id=$1 FOR UPDATE", r.ID)
+		f.count(1, "SELECT count(*) FROM core.resources WHERE id=$1 AND course_id=$2 AND revision=3", r.ID, dst)
+	})
+	t.Run("linked post", func(t *testing.T) {
+		f := reviewClients(t)
+		merge, dst := f.courseMerge()
+		post := decode[community.CommunityReceipt](t, f.member.do("POST", posts, square+fmt.Sprintf(`,"linked_kind":"course","linked_id":%q}`, f.course.ID), 200))
+		edit := fmt.Sprintf(`{"expected_revision":1,"linked_kind":"course","linked_id":%q}`, dst)
+		f.blockedWrites(concurrentWrite{f.member, "PATCH", "community/posts/" + post.Code, edit}, merge,
+			"SELECT id FROM core.community_posts WHERE id=$1 FOR UPDATE", post.ID)
+		f.count(1, "SELECT count(*) FROM core.community_posts WHERE id=$1 AND linked_id=$2 AND revision=2", post.ID, dst)
+	})
+}
+
+func TestConformanceBlobReleaseOrder(t *testing.T) {
+	f := reviewClients(t)
+	ctx := t.Context()
+	// Two owners share the same three blobs, inserted in reverse UUID order.
+	const prefix = "11111111-1111-7111-8111-11111111111"
+	f.exec(`WITH blobs AS (
+ INSERT INTO core.media_blobs(id,storage_driver,object_key,sha256,size_bytes,mime_type,ref_count,state)
+ SELECT ($1::text||i)::uuid,'local','blobs/00/'||$1||i,lpad(i::text,64,'0'),1,'text/plain',2,'ready'
+ FROM generate_series(3,1,-1) i ORDER BY i DESC RETURNING id,sha256)
+ INSERT INTO core.media_assets(owner_id,blob_id,purpose,filename,mime_type,size_bytes,sha256,state)
+ SELECT u.id,b.id,'resource_file','test.txt','text/plain',1,b.sha256,'staging'
+ FROM blobs b,identity.users u WHERE u.username IN ('admin','member')`, prefix)
+	done := make(chan error, 2)
+	err := pgx.BeginFunc(ctx, f.owner, func(tx pgx.Tx) error {
+		const lock = "SELECT id FROM core.media_blobs WHERE id=$1 FOR UPDATE"
+		if _, err := tx.Exec(ctx, lock, prefix+"2"); err != nil {
+			return err
+		}
+		for i, name := range []string{"admin", "member"} {
+			var uid string
+			if err := tx.QueryRow(ctx, "SELECT id::text FROM identity.users WHERE username=$1", name).Scan(&uid); err != nil {
+				return err
+			}
+			go func() {
+				done <- pgx.BeginFunc(ctx, f.root.api.Pool(), func(tx pgx.Tx) error {
+					return media.Release(ctx, tx, uid, "")
+				})
+			}()
+			f.waitBlocked(tx, i+1)
+		}
+		tag, err := tx.Exec(ctx, "SELECT id FROM core.media_blobs WHERE id=$1 FOR KEY SHARE SKIP LOCKED", prefix+"1")
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 0 {
+			return fmt.Errorf("first blob was not prelocked for update")
+		}
+		_, err = tx.Exec(ctx, lock+" NOWAIT", prefix+"3")
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.count(3, "SELECT count(*) FROM core.media_blobs WHERE ref_count=0 AND id::text LIKE $1", prefix+"%")
+}
+
 func TestConformanceCatalogCommentOrder(t *testing.T) {
 	f := reviewClients(t)
 	ctx := t.Context()
@@ -352,7 +542,7 @@ func TestConformanceTeacherMergeDuringClosure(t *testing.T) {
 	f.member.do("POST", draftList, fmt.Sprintf(`{"school":"east","kind":"course","target_kind":"course","target_id":%q,"payload":{"teacher_ids":[%q]}}`, f.course.ID, src), 200)
 	f.member.do("POST", draftList, fmt.Sprintf(`{"school":"east","kind":"mentor","target_kind":"teacher","target_id":%q,"payload":{}}`, src), 200)
 	post := decode[community.CommunityReceipt](t, f.member.do("POST", posts, square+fmt.Sprintf(`,"linked_kind":"teacher","linked_id":%q}`, src), 200))
-	resource, _ := f.resourceDraft()
+	resource, _ := f.resourceDraft(f.member)
 	f.exec("UPDATE core.resources SET teacher_id=$1 WHERE id=$2", src, resource.ID)
 	favorite(t, f.member, "teacher", src)
 
@@ -429,7 +619,7 @@ func TestConformanceClosureCleaner(t *testing.T) {
 	m.do("POST", path+"/replies", `{"body":"held reply"}`, 200)
 	hidden := f.post()
 	f.exec("UPDATE core.reviews SET state='hidden' WHERE id=$1", hidden.ID)
-	resource, _ := f.resourceDraft()
+	resource, _ := f.resourceDraft(f.member)
 	sub := decode[resourceResult](t, m.do("POST", "resources/"+resource.ID+"/submit", rev1, 200))
 	f.decision(sub.Task, "approve")
 	m.do("POST", "resources/"+resource.ID+"/requests", `{"kind":"delete_request","reason":"remove"}`, 200)
@@ -493,7 +683,7 @@ func TestConformanceModerationCategories(t *testing.T) {
 	r := f.post()
 	path := "reviews/" + r.ShortCode
 	p := decode[community.CommunityReceipt](t, m.do("POST", posts, square+"}", 200))
-	resource, _ := f.resourceDraft()
+	resource, _ := f.resourceDraft(f.member)
 	m.do("POST", "resources/"+resource.ID+"/submit", rev1, 200)
 	const bad = `{"kind":"report","category":"SECRET-CATEGORY","reason":"test"}`
 	root.do("POST", "resources/"+resource.ID+"/requests", bad, 422)
