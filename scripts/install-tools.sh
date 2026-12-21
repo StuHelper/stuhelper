@@ -23,12 +23,15 @@ install_tool() {
     sqlc) repo=sqlc-dev/sqlc; version=1.31.1 ;;
     actionlint) repo=rhysd/actionlint; version=1.7.12 ;;
     golangci-lint) repo=golangci/golangci-lint; version=2.16.0 ;;
-    *) echo "Usage: $0 [all | sqlc | actionlint | golangci-lint] ..." >&2; exit 2 ;;
+    gitleaks) repo=gitleaks/gitleaks; version=8.30.1 ;;
+    *) echo "Usage: $0 [all | sqlc | actionlint | golangci-lint | gitleaks] ..." >&2; exit 2 ;;
   esac
   archive=${tool}_${version}_linux_${arch}.tar.gz
   if [ "$tool" = golangci-lint ]; then
     archive=$tool-$version-linux-$arch.tar.gz
     member=${archive%.tar.gz}/$tool
+  elif [ "$tool" = gitleaks ] && [ "$arch" = amd64 ]; then
+    archive=gitleaks_${version}_linux_x64.tar.gz
   fi
 
   # GitHub release asset SHA256 and the SHA256 of its executable, respectively.
@@ -40,6 +43,12 @@ install_tool() {
     actionlint_1.7.12_linux_arm64.tar.gz)
       asset=325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6
       binary=ac0323433c2853ec3fb978c611430c5b3dc5d43c58d1a1ec031b00ab572beb60 ;;
+    gitleaks_8.30.1_linux_x64.tar.gz)
+      asset=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      binary=88f91962aa2f93ac6ab281d553b9e125f5197bbbce38f9f2437f7299c32e5509 ;;
+    gitleaks_8.30.1_linux_arm64.tar.gz)
+      asset=e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
+      binary=00e91bbe655bd7c47753e8cfe61cb76ea1a5d7e7702fe161ee40102b46b3823b ;;
     golangci-lint-2.16.0-linux-amd64.tar.gz)
       asset=9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758
       binary=604edcaed6c6bcd19557b8d438852be9193526e82aec13bcc27307db7f101aaa ;;
@@ -65,5 +74,5 @@ install_tool() {
   echo "Verified $bin/$tool v$version ($arch)"
 }
 
-if [ "$#" -eq 0 ] || [ "$*" = all ]; then set -- sqlc actionlint golangci-lint; fi
+if [ "$#" -eq 0 ] || [ "$*" = all ]; then set -- sqlc actionlint golangci-lint gitleaks; fi
 for name do install_tool "$name"; done

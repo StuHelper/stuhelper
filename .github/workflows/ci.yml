@@ -15,13 +15,14 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  GOWORK: "off"
+
 jobs:
   verify:
-    name: Lint, Typecheck & Unit
+    name: Lint, Codegen, Unit & Builds
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      GOWORK: "off"
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6
       - uses: pnpm/action-setup@v6
@@ -35,13 +36,18 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: ~/.cache/stuhelper-tools
-          key: actionlint-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install-tools.sh') }}
-      - name: Install actionlint
-        run: ./scripts/install-tools.sh actionlint
+          key: actionlint-sqlc-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install-tools.sh') }}
+      - name: Install actionlint and sqlc
+        run: ./scripts/install-tools.sh actionlint sqlc
       - name: Lint workflow
         run: ~/.cache/stuhelper-tools/bin/actionlint .github/workflows/ci.yml
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
+      - name: Build server and verify generated sqlc, OpenAPI, and i18n keys
+        run: |
+          make generate
+          git diff --exit-code
+          test -z "$(git ls-files --others --exclude-standard)"
       - name: Check i18n and untranslated source text
         run: |
           node --test scripts/check-i18n.test.mjs
@@ -64,12 +70,23 @@ jobs:
       - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.16.0
+      - name: Build Web and Admin for E2E
+        run: VITE_E2E=1 pnpm run build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: e2e-build
+          path: |
+            bin/server
+            apps/web/dist
+            apps/admin/dist
+          retention-days: 1
+          if-no-files-found: error
 
-  fullstack:
-    name: PG18 Race, Codegen & E2E
+  backend:
+    name: PG18 Race & Catalog Grants
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    services:
+    timeout-minutes: 10
+    services: &pg18
       postgres:
         image: postgres:18-alpine
         env:
@@ -78,9 +95,23 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 3s --health-timeout 5s --health-retries 20
-    env:
-      GOWORK: "off"
+    env: &test-db
       TEST_DATABASE_URL: postgres://postgres:ci@127.0.0.1:5432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Go race tests and PostgreSQL 18 catalog grants
+        run: go test -race -count=1 ./...
+
+  e2e:
+    name: Full-Stack E2E (PG18 + Chromium)
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services: *pg18
+    env: *test-db
     steps:
       - uses: actions/checkout@v6
       - uses: pnpm/action-setup@v6
@@ -91,14 +122,12 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+      - uses: actions/download-artifact@v7
+        with:
+          name: e2e-build
+      - run: chmod +x bin/server
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
-      - uses: actions/cache@v6
-        with:
-          path: ~/.cache/stuhelper-tools
-          key: sqlc-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install-tools.sh') }}
-      - name: Install sqlc
-        run: ./scripts/install-tools.sh sqlc
       - name: Read pinned Playwright version
         id: playwright
         run: echo "version=$(node -p 'require("./package.json").devDependencies["@playwright/test"]')" >> "$GITHUB_OUTPUT"
@@ -111,17 +140,8 @@ jobs:
       - name: Install Playwright Chromium shell
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: pnpm exec playwright install --only-shell chromium
-      - name: Build server and verify generated sqlc, OpenAPI, and i18n keys
-        run: |
-          make generate
-          git diff --exit-code
-          test -z "$(git ls-files --others --exclude-standard)"
-      - name: Go race tests and PostgreSQL 18 catalog grants
-        run: go test -race -count=1 ./...
-      - name: Full-stack E2E (PostgreSQL 18 + Go + Vite + Chromium)
-        run: |
-          VITE_E2E=1 pnpm run build
-          go run ./e2e
+      - name: Run full-stack E2E
+        run: go run ./e2e
       - name: Upload failed Playwright screenshots and traces
         if: failure()
         uses: actions/upload-artifact@v7
@@ -129,3 +149,29 @@ jobs:
           name: playwright-failures
           path: test-results/
           retention-days: 7
+
+  security:
+    name: Secrets & Vulnerability Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/stuhelper-tools
+          key: gitleaks-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install-tools.sh') }}
+      - name: Install gitleaks
+        run: ./scripts/install-tools.sh gitleaks
+      - name: Scan history, working tree, Go and pnpm dependencies
+        run: make check-security

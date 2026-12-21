@@ -1215,7 +1215,7 @@ func TestNoInlineProductionSQL(t *testing.T) {
 	pgxNames := map[string]bool{
 		"Exec": true, "Query": true, "QueryRow": true, "SendBatch": true, "CopyFrom": true,
 		"Prepare": true, "ExecParams": true, "ExecPrepared": true, "ExecStatement": true,
-		"ExecBatch": true, "CopyTo": true, "PgConn": true,
+		"ExecBatch": true, "CopyTo": true, "PgConn": true, "StartPipeline": true,
 	}
 	sqlNames := map[string]bool{
 		"Exec": true, "ExecContext": true, "Query": true, "QueryContext": true,
@@ -1318,8 +1318,10 @@ import (
 )
 type reader interface { QueryRow(context.Context, string, ...any) pgx.Row }
 func Listen(ctx context.Context, c *pgx.Conn) {
-    c.Exec(ctx, "LISTEN x")
+    func() { c.Exec(ctx, "LISTEN z") }()
+    // Keep a distinct selector between the two Exec calls to detect a misplaced exemption.
     func() { c.QueryRow(ctx, "SELECT 1") }()
+    c.Exec(ctx, "LISTEN x")
     c.Exec(ctx, "LISTEN y")
 }
 func probe(ctx context.Context, db sqlc.DBTX, r reader, tx pgx.Tx, sdb *sql.DB, u *url.URL) {
@@ -1331,7 +1333,9 @@ func probe(ctx context.Context, db sqlc.DBTX, r reader, tx pgx.Tx, sdb *sql.DB, 
     _ = tx.SendBatch
     _ = pgx.Tx.CopyFrom
     _, _ = tx.Prepare(ctx, "q", "SELECT 1")
-    _ = tx.Conn().PgConn().ExecParams(ctx, "SELECT 1", nil, nil, nil, nil)
+    conn := tx.Conn().PgConn()
+    _ = conn.ExecParams(ctx, "SELECT 1", nil, nil, nil, nil)
+    _ = conn.StartPipeline(ctx)
     _, _ = sdb.ExecContext(ctx, "SELECT 1")
 }`, 0)
 	if err != nil {
@@ -1339,7 +1343,7 @@ func probe(ctx context.Context, db sqlc.DBTX, r reader, tx pgx.Tx, sdb *sql.DB, 
 	}
 	var got []string
 	check("probe", []*ast.File{probe}, func(_ token.Position, name string) { got = append(got, name) })
-	want := []string{"QueryRow", "Exec", "Exec", "Query", "QueryRow", "SendBatch", "CopyFrom", "Prepare", "ExecParams", "PgConn", "ExecContext"}
+	want := []string{"Exec", "QueryRow", "Exec", "Exec", "Query", "QueryRow", "SendBatch", "CopyFrom", "Prepare", "PgConn", "ExecParams", "StartPipeline", "ExecContext"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("gate probe: got %v want %v", got, want)
 	}

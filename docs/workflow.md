@@ -12,9 +12,11 @@
 
 ## 2. 环境准备与单独复现
 
-首次开发先按 [README](../README.md) 配置隔离的 PostgreSQL 18，运行 `./scripts/install-tools.sh` 和 `make setup`。工具脚本会校验下载包和缓存的可执行文件。安装目录可由 `STUHELPER_TOOLS_DIR` 指定。
+首次开发先按 [README](../README.md) 配置隔离的 PostgreSQL 18，运行 `./scripts/install-tools.sh` 和 `make setup`。工具脚本默认安装 sqlc、actionlint、golangci-lint 和 gitleaks，按架构校验下载包与可执行文件的 SHA256，命中缓存时复核可执行文件。安装目录可由 `STUHELPER_TOOLS_DIR` 指定。
 
-`make test-e2e` 构建后端和测试版 Web、Admin，再运行 `go run ./e2e`。每个 `e2e/*.spec.mjs` 文件独享数据库、存储目录和 OIDC 提供方，共用的登录、导航、写入和策略恢复逻辑在 `e2e/helpers.mjs`。`sso.spec.mjs` 单独关闭密码登录。完整验收包含 PostgreSQL 中的资料、授权、审核策略、目录合并与审计记录核对。
+CI 同时启动三项检查。`verify` 离线生成契约并检查漂移，执行静态检查、前端单测和生产构建，再打包生成时编译的服务端与 E2E 版 Web、Admin。`backend` 只用 Go 和 PostgreSQL 18 验证竞态与目录授权。`security` 检出完整历史并执行 `make check-security`。`e2e` 只依赖 `verify`，下载保留 1 天的 `e2e-build`，恢复服务端执行权限后直接运行 `go run ./e2e`。
+
+本地 `make test-e2e` 构建后端和测试版 Web、Admin，再运行 `go run ./e2e`。每个 `e2e/*.spec.mjs` 文件独享数据库、存储目录和 OIDC 提供方，共用的登录、导航、写入和策略恢复逻辑在 `e2e/helpers.mjs`。`sso.spec.mjs` 单独关闭密码登录。完整验收包含 PostgreSQL 中的资料、授权、审核策略、目录合并与审计记录核对。
 
 复用上述构建产物单跑目录测试时，可执行 `go run ./e2e --spec catalog-search.spec.mjs`。追加 `--grep 'campus, directories'` 可复现单个场景。按标题筛选时跳过需要整份文件共同产生的数据库记录核对。失败截图和 trace 在 `test-results/`，CI 保留 7 天。
 
@@ -41,6 +43,7 @@
    - 在本地完整跑通全部检查命令：
      - `make generate`（核对生成差异，再次运行应无额外改动或未跟踪产物）；
      - `make check`（包含 `go test -race -count=1 ./...`、PostgreSQL 18 目录权限校验、`golangci-lint`、`check:i18n` 与 `scripts/check-i18n.test.mjs`、`vue-tsc`、`eslint --max-warnings 0` 及负例校验、Vitest（`packages`、`apps/web`、`apps/admin`）、Web 与 Admin 构建及 `/admin/` 子路径资源前缀检查、`actionlint`）；
+     - `make check-security`（在完整检出上用 gitleaks 扫描历史和工作目录，用 govulncheck 检查 Go 调用路径，用 `pnpm audit --audit-level=moderate` 检查前端依赖。联网检查独立于 `make check`）。
      - `make test-e2e`（连接真实后端与数据库的 Chromium E2E 测试）。
    - 如果同时在本地维护下游扩展仓，修改公开接口（`backend/pkg/app`、`@stuhelper/client-core`、`@stuhelper/vue-core`、`@stuhelper/admin`）后同步跑一遍下游仓的 `make generate check`，确保未破坏单向依赖。
 4. **独立交叉代码审查（分级收敛）**

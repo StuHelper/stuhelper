@@ -21,7 +21,7 @@ Docker Compose 配置仅供本地开发使用。运行 `docker compose down` 可
 
 ## 开发与测试
 
-准备 Go 1.27.5、Node 24、pnpm 12.6.0 和 PostgreSQL 18。Linux amd64 和 arm64 可用 `./scripts/install-tools.sh` 安装并校验固定版本的 sqlc、actionlint 和 golangci-lint，也可在命令后指定工具名。Make 自动从 `${STUHELPER_TOOLS_DIR:-$HOME/.cache/stuhelper-tools}/bin` 查找工具。
+准备 Go 1.27.5、Node 24、pnpm 12.6.0 和 PostgreSQL 18。Linux amd64 和 arm64 可用 `./scripts/install-tools.sh` 安装并校验固定版本的 sqlc、actionlint、golangci-lint 和 gitleaks，也可在命令后指定工具名。Make 自动从 `${STUHELPER_TOOLS_DIR:-$HOME/.cache/stuhelper-tools}/bin` 查找工具。
 
 运行测试前，需将 `STUHELPER_TEST_PG_BIN` 指向包含 `initdb` 和 `pg_ctl` 的目录，或将 `TEST_DATABASE_URL` 指向具备建库与建角色权限的隔离测试实例：
 
@@ -30,8 +30,11 @@ Docker Compose 配置仅供本地开发使用。运行 `docker compose down` 可
 make setup
 make generate
 make check
+make check-security
 make test-e2e
 ```
+
+`make check-security` 需要联网。它用 gitleaks 扫描 Git 历史和工作目录，用 govulncheck 检查 Go 漏洞，并运行 `pnpm audit --audit-level=moderate`。CI 的 `security` 与 `verify`、`backend` 并行，`e2e` 复用 `verify` 的构建产物。详见[研发流程](docs/workflow.md)。
 
 Go 测试包通过 `TestMain` 调用 `testpg.Run(m)`，按进程共享本地 PG18 实例。使用外部实例时，测试只管理自己创建的库和角色。相同迁移和种子配置的测试可共用一个 `testpg.Template`，每个用例克隆独立数据库，单独创建受限角色并执行真实授权。样例文件复制到各用例的 `Config.StorageRoot`。修改环境变量或全局日志的测试串行运行。
 

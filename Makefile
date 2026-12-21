@@ -1,7 +1,7 @@
 export GOWORK := off
 export PATH := $(or $(STUHELPER_TOOLS_DIR),$(HOME)/.cache/stuhelper-tools)/bin:$(PATH)
 
-.PHONY: setup generate check test-go test-web test-e2e
+.PHONY: setup generate check check-security test-go test-web test-e2e
 setup:
 	go mod download
 	pnpm install --frozen-lockfile
@@ -17,6 +17,12 @@ generate: require-sqlc
 
 check: require-actionlint test-go test-web
 	actionlint .github/workflows/ci.yml
+
+check-security: require-gitleaks
+	gitleaks git --no-banner --redact
+	gitleaks dir --no-banner --redact .
+	go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+	pnpm audit --audit-level=moderate
 
 test-go: require-golangci-lint
 	go test -race -count=1 ./...
@@ -37,6 +43,6 @@ test-web:
 test-e2e:
 	pnpm run test:e2e
 
-.PHONY: require-actionlint require-golangci-lint require-sqlc
-require-actionlint require-golangci-lint require-sqlc: require-%:
+.PHONY: require-actionlint require-gitleaks require-golangci-lint require-sqlc
+require-actionlint require-gitleaks require-golangci-lint require-sqlc: require-%:
 	@command -v $* >/dev/null || { echo "Missing $*. Run ./scripts/install-tools.sh $*" >&2; exit 1; }
