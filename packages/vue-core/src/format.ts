@@ -33,7 +33,9 @@ export function createFormatters(locale: string, timeZone = 'Asia/Shanghai') {
         value /= 1024
         i++
       }
-      return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(value) + ' ' + units[i]
+      return (
+        new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(value) + ' ' + units[i]
+      )
     },
     percent: (value: number, options: Intl.NumberFormatOptions = {}) =>
       new Intl.NumberFormat(locale, { ...options, style: 'percent' }).format(value),
@@ -107,7 +109,7 @@ export function createFormatters(locale: string, timeZone = 'Asia/Shanghai') {
       }
       return rtf.format(0, 'minute')
     },
-    list: (values: string[]) =>
+    list: (values: readonly string[]) =>
       new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' }).format(values),
     compare: new Intl.Collator(locale, { numeric: true, sensitivity: 'base' }).compare,
   }

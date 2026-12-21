@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch, onBeforeUnmount } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
@@ -8,8 +8,12 @@ import {
   useScopedQuery,
   useFormat,
   errorCode,
+  useErrorText,
   errorKey,
+  jsonValue,
+  type JsonValue,
 } from '@stuhelper/vue-core'
+import { useUploadSession } from '../../shared/composables/upload'
 import { useLeaveGuard } from '../../shared/composables/leave'
 import PageHeader from '../../shared/ui/PageHeader.vue'
 import AppSelect from '../../shared/ui/AppSelect.vue'
@@ -17,26 +21,27 @@ import TagInput from '../../shared/ui/TagInput.vue'
 import AsyncState from '../../shared/ui/AsyncState.vue'
 import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
 import { useResourceOptions } from './api'
-import type { Schema } from '../academic/api'
+import type { Schema } from '../../shared/school'
 const { t } = useI18n()
-const { http, sessionEpoch } = useRuntime()
+const { http, client, sessionEpoch } = useRuntime()
 const route = useRoute(),
   router = useRouter()
-const code = String(route.params.code || '')
+const code = computed(() => String(route.params.code || ''))
 const format = useFormat()
 const initial = useScopedQuery(
   'resource-edit',
   async (api) =>
-    code
-      ? ((await api().GET('/api/v1/me/resources', { params: { query: { short_code: code } } }))
-          .data!.items[0] ?? null)
+    code.value
+      ? ((
+          await api().GET('/api/v1/me/resources', { params: { query: { short_code: code.value } } })
+        ).data!.items[0] ?? null)
       : null,
-  () => code,
+  () => code.value,
 )
 const existing = initial.data
 const step = ref(1),
   tags = ref<string[]>([])
-const form = reactive<Schema['Edit']>({
+const emptyForm = (): Schema['Edit'] => ({
   title: '',
   description: '',
   category_id: '',
@@ -46,6 +51,7 @@ const form = reactive<Schema['Edit']>({
   attributes: {},
   media_asset_ids: [],
 })
+const form = reactive(emptyForm())
 const attachments = ref<{ name: string; id: string; duplicate?: string }[]>([])
 const { school, meta, courses, selected, search, directories, label, error, retry } =
   useResourceOptions(() => form.course_id)
@@ -69,11 +75,34 @@ const snapshot = () => JSON.stringify([form, tags.value, attachments.value])
 let saved = snapshot()
 const category = computed(() => meta.value?.categories.find((c) => c.id === form.category_id))
 const initialized = ref(false)
+const baseId = ref('')
+const baseRevision = ref(0)
+watch(
+  code,
+  () => {
+    cancel()
+    save.reset()
+    initialized.value = false
+    baseId.value = ''
+    baseRevision.value = 0
+    step.value = 1
+    for (const key of Object.keys(form)) Reflect.deleteProperty(form, key)
+    Object.assign(form, emptyForm())
+    tags.value = []
+    attachments.value = []
+    failure.value = ''
+    progress.value = 0
+    saved = snapshot()
+  },
+  { flush: 'sync' },
+)
 watch(
   existing,
   (r) => {
-    if (!r || initialized.value) return
+    if (!r || r.short_code !== code.value || initialized.value) return
     initialized.value = true
+    baseId.value = r.id
+    baseRevision.value = r.revision
     const v = r.version
     Object.assign(form, {
       title: v.title,
@@ -98,26 +127,7 @@ watch(
 const progress = ref(0),
   busy = ref(false),
   failure = ref('')
-let controller: AbortController | undefined
-const createUpload = useScopedMutation<
-  { school: string; body: Schema['CreateUploadBody'] },
-  Schema['Upload']
->(async (http, { school, body }, key) => {
-  const signal = controller!.signal
-  signal.throwIfAborted()
-  const { data } = await http.api().POST('/api/v1/media/uploads', {
-    params: { query: { school }, header: { 'Idempotency-Key': key } },
-    body,
-    signal,
-  })
-  signal.throwIfAborted()
-  return data!
-})
-function cancel() {
-  controller?.abort()
-}
-watch(sessionEpoch, cancel)
-onBeforeUnmount(cancel)
+const { start, cancel, upload } = useUploadSession()
 async function add(files: FileList | null | undefined) {
   if (!files?.length || busy.value || save.isPending.value || !meta.value) return
   if (attachments.value.length + files.length > meta.value.max_files) {
@@ -126,8 +136,7 @@ async function add(files: FileList | null | undefined) {
   }
   busy.value = true
   failure.value = ''
-  controller = new AbortController()
-  const { signal } = controller
+  const signal = start()
   try {
     const total = Array.from(files).reduce((sum, file) => sum + file.size, 0)
     let bytes = 0
@@ -145,36 +154,29 @@ async function add(files: FileList | null | undefined) {
             ).join('')
           : undefined
       signal.throwIfAborted()
-      const data = await createUpload.mutateAsync({
-        school: school.value,
-        body: {
+      const asset = await upload(
+        school.value,
+        file,
+        {
           filename: file.name,
           purpose: 'resource_file',
           declared_size: file.size,
           reuse_existing: !!digest,
           expected_sha256: digest,
         },
-      })
-      const upload = data.asset_id
-        ? data
-        : await http.upload({
-            id: data.id,
-            file,
-            offset: data.uploaded_bytes,
-            signal,
-            progress: (n) => (progress.value = (bytes + n) / total),
-          })
+        (n) => (progress.value = (bytes + n) / total),
+      )
       signal.throwIfAborted()
       const duplicates = await http.api().GET('/api/v1/schools/{school}/resources/duplicates', {
         params: {
           path: { school: school.value },
-          query: { course_id: form.course_id, sha256: upload.sha256! },
+          query: { course_id: form.course_id, sha256: asset.sha256! },
         },
         signal,
       })
       signal.throwIfAborted()
       attachments.value.push({
-        id: upload.asset_id!,
+        id: asset.asset_id!,
         name: file.name,
         duplicate: duplicates.data?.[0]?.short_code,
       })
@@ -187,47 +189,73 @@ async function add(files: FileList | null | undefined) {
     busy.value = false
   }
 }
-const save = useScopedMutation<{ body: Schema['Edit']; submit: boolean }>(
-  async (http, input, key) => {
-    const api = http.api()
-    const header = { 'Idempotency-Key': key }
-    const r = existing.value
-    const { data } = r
-      ? await api.PUT('/api/v1/resources/{id}', {
-          params: { path: { id: r.id }, header },
-          body: { ...input.body, expected_revision: r.revision },
-        })
-      : await api.POST('/api/v1/schools/{school}/resources', {
-          params: { path: { school: school.value }, header },
-          body: input.body,
-        })
+type Edit = Omit<Schema['Edit'], 'attributes'> & { attributes: Record<string, JsonValue> }
+const save = useScopedMutation<{
+  id: string
+  revision: number
+  school: string
+  body: Edit
+  submit: boolean
+}>(async (http, input, key) => {
+  const api = http.api()
+  const epoch = sessionEpoch.value
+  const editing = code.value
+  const header = { 'Idempotency-Key': key }
+  const { data } = input.id
+    ? await api.PUT('/api/v1/resources/{id}', {
+        params: { path: { id: input.id }, header },
+        body: { ...input.body, expected_revision: input.revision },
+      })
+    : await api.POST('/api/v1/schools/{school}/resources', {
+        params: { path: { school: input.school }, header },
+        body: input.body,
+      })
+  if (editing !== code.value || epoch !== sessionEpoch.value) return
+  baseId.value = data!.id
+  baseRevision.value = data!.revision
+  saved = snapshot()
+  try {
     if (input.submit)
       await api.POST('/api/v1/resources/{id}/submit', {
-        params: { path: { id: data!.id }, header: { 'Idempotency-Key': key + '-submit' } },
-        body: { expected_revision: data!.revision },
+        params: { path: { id: baseId.value }, header: { 'Idempotency-Key': key + '-submit' } },
+        body: { expected_revision: baseRevision.value },
       })
-    saved = snapshot()
-    leaving = true
-    try {
-      await router.push('/me/resources')
-    } finally {
-      leaving = false
-    }
-  },
-)
+  } finally {
+    await Promise.all(
+      ['my-resources', 'resources', 'resource', 'resource-edit'].map((name) =>
+        client.invalidateQueries({ queryKey: [name] }),
+      ),
+    )
+  }
+  if (editing !== code.value || epoch !== sessionEpoch.value) return
+  leaving = true
+  try {
+    await router.push('/me/resources')
+  } finally {
+    leaving = false
+  }
+})
 let leaving = false
 useLeaveGuard(
-  () => (!leaving && (busy.value || save.isPending.value || saved !== snapshot()) ? t('common.leaveUnsaved') : ''),
+  () =>
+    !leaving && (busy.value || save.isPending.value || saved !== snapshot())
+      ? t('common.leaveUnsaved')
+      : '',
   { query: ['school', 'course_id', 'directory_id'] },
 )
 function finish(submit: boolean) {
   save.mutate({
+    id: baseId.value,
+    revision: baseRevision.value,
+    school: school.value,
     submit,
     body: {
       ...form,
       directory_id: form.directory_id || undefined,
       attributes: Object.fromEntries(
-        Object.entries(form.attributes ?? {}).filter(([, value]) => value != null && value !== ''),
+        Object.entries(form.attributes ?? {})
+          .filter(([, value]) => value != null && value !== '')
+          .map(([key, value]) => [key, jsonValue(value)]),
       ),
       tags: tags.value.slice(),
       teacher_id: form.teacher_id || undefined,
@@ -236,6 +264,7 @@ function finish(submit: boolean) {
     },
   })
 }
+const errorText = useErrorText()
 </script>
 <template>
   <div class="resources appear">
@@ -402,7 +431,7 @@ function finish(submit: boolean) {
         <progress v-if="busy" :value="progress" /><button v-if="busy" class="btn" @click="cancel">
           {{ t('common.cancel') }}
         </button>
-        <p v-if="failure" role="alert">{{ t(failure) }}</p>
+        <p v-if="failure" role="alert">{{ errorText(failure) }}</p>
         <div v-for="(f, i) in attachments" :key="f.id" class="line split file">
           {{ f.name }}
           <RouterLink v-if="f.duplicate" :to="'/resources/' + f.duplicate" target="_blank">{{

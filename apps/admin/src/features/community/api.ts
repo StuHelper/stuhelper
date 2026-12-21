@@ -1,3 +1,4 @@
+import { useInvalidateModeration } from '../../shared/moderationCache'
 import { useScopedMutation, useScopedPages } from '@stuhelper/vue-core'
 import type { paths, components } from '@stuhelper/client-core'
 type Schema = components['schemas']
@@ -16,6 +17,7 @@ export function useEntries(comments: () => boolean, filters: () => Query) {
   })
 }
 export function useModerate() {
+  const invalidate = useInvalidateModeration()
   return useScopedMutation<{ id: string; comment: boolean; body: Schema['CommunityModeration'] }>(
     async (http, { id, comment, body }, key) => {
       await http
@@ -26,6 +28,7 @@ export function useModerate() {
             : '/api/v1/admin/community/posts/{id}/moderate',
           { params: { path: { id }, header: { 'Idempotency-Key': key } }, body },
         )
+      await invalidate()
     },
   )
 }

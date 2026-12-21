@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, toRaw, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   Button,
@@ -72,17 +72,24 @@ const validCredits = computed(
 )
 const baseline = snapshot()
 const dirty = computed(() => !entry || snapshot() !== baseline)
-const draftKey = ref(crypto.randomUUID())
-const { mutate, isPending, error } = useScopedMutation<void>(async (http) => {
-  await saveEntry(http, kind, structure.slug, entry, draft, unknown.value, draftKey.value)
-  draftKey.value = crypto.randomUUID()
-  emit('saved')
+const payload = () => ({
+  kind,
+  school: structure.slug,
+  entry,
+  draft: structuredClone(toRaw(draft)),
+  unknown: unknown.value,
 })
+const { mutate, isPending, error } = useScopedMutation<ReturnType<typeof payload>>(
+  async (http, input, key) => {
+    await saveEntry(http, input.kind, input.school, input.entry, input.draft, input.unknown, key)
+    emit('saved')
+  },
+)
 watch(isPending, (value) => emit('busy', value))
 function submit() {
   if (isPending.value) return
   if (!draft.name.trim() || !validCredits.value || !dirty.value) return
-  mutate()
+  mutate(payload())
 }
 </script>
 <template>

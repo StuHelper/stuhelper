@@ -1,19 +1,22 @@
-import { reviewPermissions } from '../academic/reviewPermissions'
 import { computed, reactive, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useFilter } from '../../shared/scope'
-import { useModerationPages, type AdminEntry, type ModerationFilter, type Task } from './api'
-import { violationCategories } from './violationCategories'
+import {
+  useDirectModeration,
+  useModerationPages,
+  type AdminEntry,
+  type ModerationFilter,
+  type Task,
+} from './api'
 
-export const entryKinds = ['course', 'mentor', 'reply']
 export const taskStates = ['waiting', 'decided', 'failed']
-export const entryStates = ['pending', 'published', 'flagged', 'hidden', 'removed', 'withdrawn']
 
 export function useModerationRows(mode: 'queue' | 'content') {
   const route = useRoute()
   const router = useRouter()
   const queue = mode === 'queue'
-  const selection = useFilter(queue ? undefined : reviewPermissions.module)
+  const adapter = useDirectModeration()
+  const selection = useFilter(queue ? undefined : adapter.module)
   const scope = computed(() => ({
     school: selection.value.school === '*' ? '' : selection.value.school,
     campus: selection.value.campus === '*' ? undefined : selection.value.campus,
@@ -26,13 +29,13 @@ export function useModerationRows(mode: 'queue' | 'content') {
   }))
   function parse(): ModerationFilter {
     const { module: mod, state, content_kind, category, q } = route.query
-    const states = queue ? taskStates : entryStates
-    const kinds = queue ? (typeof content_kind === 'string' ? [content_kind] : []) : entryKinds
+    const states = queue ? taskStates : adapter.states
+    const kinds = queue ? (typeof content_kind === 'string' ? [content_kind] : []) : adapter.kinds
     return {
       module: queue && typeof mod === 'string' ? mod.trim() : '',
       state: states.find((x) => x === state) ?? (queue && state !== 'all' ? 'waiting' : ''),
       content_kind: kinds.find((x) => x === content_kind) ?? '',
-      category: queue ? (violationCategories.find((x) => x === category) ?? '') : '',
+      category: queue && typeof category === 'string' ? category.trim() : '',
       q: typeof q === 'string' ? q.trim().slice(0, 160) : '',
     }
   }

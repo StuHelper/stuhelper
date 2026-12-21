@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
+import { useVisibleContent } from '../../shared/composables/visibleContent'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { useScopedQuery, useScopedMutation, errorCode } from '@stuhelper/vue-core'
@@ -9,7 +10,7 @@ import PageHeader from '../../shared/ui/PageHeader.vue'
 import AsyncState from '../../shared/ui/AsyncState.vue'
 import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
 import EmptyState from '../../shared/ui/EmptyState.vue'
-import type { Schema } from '../academic/api'
+import type { Schema } from '../../shared/school'
 import { isStub, useMeta, type Receipt } from './api'
 import Composer from './Composer.vue'
 import EntryActions from './EntryActions.vue'
@@ -21,7 +22,7 @@ const toast = useToast(),
   router = useRouter(),
   route = useRoute()
 const code = computed(() => String(route.params.code))
-const { data, error, refetch } = useScopedQuery(
+const detail = useScopedQuery(
   'community-detail',
   async (api) =>
     (
@@ -30,7 +31,10 @@ const { data, error, refetch } = useScopedQuery(
       })
     ).data!,
   () => code.value,
+  { refetchOnWindowFocus: true },
 )
+const { error, refetch } = detail
+const data = useVisibleContent(detail)
 const post = computed(() => (data.value && !isStub(data.value) ? data.value : undefined))
 const meta = useMeta(() => post.value?.school ?? '')
 const editing = ref(false)
@@ -59,8 +63,6 @@ watch(code, () => {
 function refresh() {
   void refetch()
 }
-onMounted(() => window.addEventListener('focus', refresh))
-onBeforeUnmount(() => window.removeEventListener('focus', refresh))
 function saved(r: Receipt) {
   editing.value = false
   toast(t('resources.' + r.state))

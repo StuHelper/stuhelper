@@ -2,7 +2,7 @@
 import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Alert, Button, Card, Input, Select } from 'ant-design-vue'
-import { errorKey } from '@stuhelper/vue-core'
+import { useErrorText } from '@stuhelper/vue-core'
 import { useBind, type Role } from './api'
 import type { Scope } from '../../shared/scope'
 import ReasonInput from '../../shared/ui/ReasonInput.vue'
@@ -43,6 +43,7 @@ function submit() {
     },
   )
 }
+const errorText = useErrorText()
 </script>
 <template>
   <Card data-testid="binding-form" :title="t('bindings.create')">
@@ -72,6 +73,6 @@ function submit() {
         {{ t('bindings.create') }}
       </Button>
     </form>
-    <Alert v-if="bind.error.value" type="error" :message="t(errorKey(bind.error.value))" />
+    <Alert v-if="bind.error.value" type="error" :message="errorText(bind.error.value)" />
   </Card>
 </template>

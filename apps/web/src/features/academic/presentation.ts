@@ -1,17 +1,15 @@
-import type { MaybeRefOrGetter } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { dimensions, type Review } from './api'
 import { dimensionLabelKeys, dimensionNames, levelKeys } from './ratings/levels'
 
-export function useRatingText(
-  _school?: MaybeRefOrGetter<string | undefined>,
-  style: 'academic' | 'browse' = 'academic',
-) {
+export function useRatingText(style: 'academic' | 'browse' = 'academic') {
   const { t } = useI18n()
   return (dimension: number, level: number) => {
     if (style === 'browse') {
       const name = dimensionNames[dimension] ?? 'recommendation'
-      return level === 0 ? t(dimensionLabelKeys[name]) : t(levelKeys[name][level] ?? 'browse.levelNone')
+      return level === 0
+        ? t(dimensionLabelKeys[name])
+        : t(levelKeys[name][level] ?? 'browse.levelNone')
     }
     const name = dimensions[dimension] ?? 'recommendation'
     return level === 0
@@ -39,7 +37,8 @@ export function safeAvatar(value: string | undefined) {
 
 /** Own entries that are not public open in the personal area; others open in the discussion. */
 export function reviewLink(review: Pick<Review, 'id' | 'short_code' | 'mine' | 'state'>) {
-  if (review.mine && review.state !== 'published') return `/me/reviews/${encodeURIComponent(review.id)}`
+  if (review.mine && review.state !== 'published')
+    return `/me/reviews/${encodeURIComponent(review.id)}`
   return `/reviews/${encodeURIComponent(review.short_code)}`
 }
 

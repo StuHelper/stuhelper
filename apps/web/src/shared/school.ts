@@ -1,0 +1,50 @@
+import { computed, watch, type Ref } from 'vue'
+import { useRuntime, useScopedQuery, readStorage, writeStorage } from '@stuhelper/vue-core'
+import type { components } from '@stuhelper/client-core'
+import { useVisibleContent } from './composables/visibleContent'
+import { useProfile } from '../features/account/api'
+
+export type Schema = components['schemas']
+export function useSchools() {
+  return useScopedQuery('schools', async (api) => (await api().GET('/api/v1/schools')).data!)
+}
+
+export function useActiveSchool() {
+  const { activeSchool, school: scope } = useRuntime()
+  const schools = useSchools()
+  const profile = useProfile()
+  const available = useVisibleContent(schools)
+  const storageKey = 'stuhelper.school'
+  const school = computed(() => {
+    const options = available.value ?? []
+    const find = (slug?: string | null) =>
+      options.find((s) => s.slug === slug?.trim().toLowerCase())
+    const requested = find(scope.value)
+    if (requested || profile.isPending.value) return requested
+    return find(profile.data.value?.preferred_school) ?? find(readStorage(storageKey)) ?? options[0]
+  })
+  watch(
+    school,
+    (value) => {
+      if (value) {
+        activeSchool.value = value.slug
+        writeStorage(storageKey, value.slug)
+      }
+    },
+    { immediate: true },
+  )
+  return { school, schools, profile }
+}
+
+export function useStructure(slug: Ref<string | undefined>) {
+  return useScopedQuery(
+    'structure',
+    async (api) => {
+      if (!slug.value) return null
+      return (
+        await api().GET('/api/v1/schools/{school}', { params: { path: { school: slug.value } } })
+      ).data!
+    },
+    () => slug.value,
+  )
+}

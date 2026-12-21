@@ -32,9 +32,11 @@ function measure() {
   fade.measure()
 }
 
+let slideTimer: number | undefined
 watch(model, () => {
   sliding.value = true
-  window.setTimeout(() => { sliding.value = false }, 450)
+  window.clearTimeout(slideTimer)
+  slideTimer = window.setTimeout(() => { sliding.value = false }, 450)
 })
 watch([model, () => props.tabs], () => void nextTick(measure))
 
@@ -49,7 +51,10 @@ onMounted(() => {
     }
   })
 })
-onBeforeUnmount(() => observer?.disconnect())
+onBeforeUnmount(() => {
+  window.clearTimeout(slideTimer)
+  observer?.disconnect()
+})
 </script>
 
 <template>

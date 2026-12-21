@@ -6,7 +6,7 @@ import { useToast } from '../../shared/ui/toast'
 import StatusTag from '../../shared/ui/StatusTag.vue'
 import PagedState from '../../shared/ui/PagedState.vue'
 import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
-import type { Schema } from '../academic/api'
+import type { Schema } from '../../shared/school'
 import EntryActions from './EntryActions.vue'
 import type { Post, Comment, Receipt, Meta } from './api'
 const props = defineProps<{ post: Post; meta?: Meta | null }>()
@@ -66,18 +66,16 @@ const sections = computed(() =>
 )
 function refresh() {
   target.value = undefined
-  void list.refetch()
+  void Promise.all([list.refetch(), mine.refetch()])
   emit('changed')
 }
 const send = useScopedMutation<Schema['NewComment'], Receipt>(
   async (http, body, key) =>
     (
-      await http
-        .api()
-        .POST('/api/v1/community/posts/{short_code}/comments', {
-          params: { path, header: { 'Idempotency-Key': key } },
-          body,
-        })
+      await http.api().POST('/api/v1/community/posts/{short_code}/comments', {
+        params: { path, header: { 'Idempotency-Key': key } },
+        body,
+      })
     ).data!,
 )
 function submit() {

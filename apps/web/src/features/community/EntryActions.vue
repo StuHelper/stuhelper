@@ -8,7 +8,7 @@ import SheetDialog from '../../shared/ui/SheetDialog.vue'
 import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
 import AppSelect from '../../shared/ui/AppSelect.vue'
 import { violationCategories } from '../moderation/categories'
-import type { Schema } from '../academic/api'
+import type { Schema } from '../../shared/school'
 import type { Post, Comment } from './api'
 const props = defineProps<{ entry: Post | Comment }>()
 const emit = defineEmits<{ withdrawn: [] }>()

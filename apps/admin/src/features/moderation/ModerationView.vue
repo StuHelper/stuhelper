@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
+import { nextTick, computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Alert, Button, Card, Checkbox, Drawer, Empty, Space, Table, Tag } from 'ant-design-vue'
 import { useFormat, errorCode } from '@stuhelper/vue-core'
 import AdminPage from '../../shared/ui/AdminPage.vue'
 import LoadState from '../../shared/ui/LoadState.vue'
-import { isReviewShortcut } from '../../shared/ui/reviewShortcuts'
+import { isModerationShortcut } from '../../shared/ui/moderationShortcuts'
 import { stateColor } from '../../shared/ui/state-color'
 import { useModerationRows } from './moderationRows'
 import type { Task } from './api'
@@ -33,6 +33,7 @@ const batchBusy = ref(false)
 const chosen = ref<string[]>([])
 const lastResult = ref('')
 const autoNext = ref(queue)
+const nextAfterDecision = ref<string>()
 const { scope, rows, items, tasks, entries, filters, applied, submit } = useModerationRows(
   props.mode,
 )
@@ -102,19 +103,25 @@ async function search() {
 }
 async function refreshQueue() {
   await Promise.all([rows.refetch(), categoryCounts.value?.reload()])
+  pruneSelection()
+}
+function pruneSelection() {
   chosen.value = chosen.value.filter((id) =>
     tasks.value.some((task) => task.id === id && task.state === 'waiting'),
   )
 }
 async function afterBatch() {
-  await refreshQueue()
+  await nextTick()
+  pruneSelection()
   close()
 }
 async function decided(message: string) {
   const current = selected.value
-  const following = neighbour(1)?.id
+  const following = nextAfterDecision.value ?? neighbour(1)?.id
   lastResult.value = message
-  await refreshQueue()
+  // The mutation observer publishes its idle state after the success callback.
+  await nextTick()
+  pruneSelection()
   if (current !== selected.value || !autoNext.value || rows.error.value) return
   const available = items.value.filter(
     (row) => row.id !== current && (!queue || row.state === 'waiting'),
@@ -129,7 +136,7 @@ function shortcut(event: KeyboardEvent) {
     return
   }
   if (
-    !isReviewShortcut(event) ||
+    !isModerationShortcut(event) ||
     panel?.revealOpen ||
     panel?.previewZoomOpen ||
     batchBusy.value ||
@@ -151,6 +158,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', shortcut)
 })
 function pending(busy: boolean, dirty: boolean) {
+  if (busy && !panelBusy.value) nextAfterDecision.value = neighbour(1)?.id
   panelBusy.value = busy
   panelDirty.value = dirty
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue'
+import { reactive, watch } from 'vue'
 import { Alert, Button, Input, InputNumber, Modal, Select, Textarea } from 'ant-design-vue'
 import { useI18n } from 'vue-i18n'
 import { useRuntime, useScopedMutation } from '@stuhelper/vue-core'
@@ -48,17 +48,23 @@ watch(
   () => props.formKey,
   () => fill(props.row),
 )
-const draftKey = ref(crypto.randomUUID())
-const { mutate, isPending, error } = useScopedMutation<void>(async (http) => {
-  await saveStructure(http, props.kind, props.school, props.row, form, draftKey.value)
-  draftKey.value = crypto.randomUUID()
-  const queries = props.kind === 'term' ? ['admin-terms'] : ['admin-schools', 'admin-structure']
-  await Promise.all(queries.map((name) => client.invalidateQueries({ queryKey: [name] })))
-  emit('close')
+const payload = () => ({
+  kind: props.kind,
+  school: props.school,
+  row: props.row,
+  form: { ...form },
 })
+const { mutate, isPending, error } = useScopedMutation<ReturnType<typeof payload>>(
+  async (http, input, key) => {
+    await saveStructure(http, input.kind, input.school, input.row, input.form, key)
+    const queries = props.kind === 'term' ? ['admin-terms'] : ['admin-schools', 'admin-structure']
+    await Promise.all(queries.map((name) => client.invalidateQueries({ queryKey: [name] })))
+    emit('close')
+  },
+)
 function submit() {
   if (isPending.value || !form.name.trim()) return
-  mutate()
+  mutate(payload())
 }
 </script>
 <template>

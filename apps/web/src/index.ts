@@ -9,8 +9,6 @@ import {
   UserRound,
 } from 'lucide-vue-next'
 import App from './App.vue'
-import PortalView from './features/portal/PortalView.vue'
-import ProductView from './features/portal/ProductView.vue'
 import HomeView from './features/home/HomeView.vue'
 import NotFoundView from './features/home/NotFoundView.vue'
 import { meLinks } from './features/account/links'
@@ -18,6 +16,8 @@ import './styles/base.css'
 import './styles/components.css'
 import './styles/browse.css'
 
+const PortalView = () => import('./features/portal/PortalView.vue')
+const ProductView = () => import('./features/portal/ProductView.vue')
 const directory = () => import('./features/academic/DirectoryView.vue')
 const subject = () => import('./features/academic/SubjectView.vue')
 const personal = {

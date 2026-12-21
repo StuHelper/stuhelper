@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { dimensions, type Band } from './api'
 import { useRatingText } from './presentation'
@@ -8,7 +7,7 @@ import RatingIcon from './RatingIcon.vue'
 // Five-level wording and drawn symbols only; exact averages are never shown.
 const props = withDefaults(defineProps<{ bands: Band[]; schoolId?: string; samples?: boolean; compact?: boolean; inline?: boolean; bars?: boolean; mini?: boolean; showCourses?: boolean }>(), { schoolId: undefined, samples: true, compact: false, bars: false, mini: false, showCourses: false })
 const { t, n } = useI18n()
-const text = useRatingText(toRef(props, 'schoolId'))
+const text = useRatingText()
 // The meter takes the colour of the verdict. Difficulty and workload are not good or bad,
 // so they share one neutral tone, as their icons do.
 const meterTones = ['var(--danger)', 'var(--warning)', 'var(--c-gray)', 'var(--success)', 'var(--success)']

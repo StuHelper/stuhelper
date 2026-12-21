@@ -8,7 +8,7 @@
     "i18n:diff": "node scripts/i18n-diff.mjs",
     "typecheck": "vue-tsc --noEmit",
     "lint": "eslint apps packages --max-warnings 0",
-    "test": "vitest run packages apps/web",
+    "test": "vitest run packages apps/web apps/admin",
     "build": "pnpm --filter @stuhelper/web build && pnpm --filter @stuhelper/admin build",
     "test:e2e": "node e2e/run.mjs"
   },

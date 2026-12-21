@@ -49,3 +49,22 @@ test('moderation cannot hardcode domain prefixes or navigate to attachment tabs'
       assert.equal(result.messages.filter((m) => m.ruleId === 'vue/no-restricted-syntax').length, 2)
   }
 })
+
+test('moderation code cannot bypass the adapter with domain imports', async () => {
+  const eslint = new ESLint()
+  for (const ext of ['ts', 'vue']) {
+    const imports = [
+      "import '../academic/api'",
+      "import '../resources/Manage.vue'",
+      "import '../community/api'",
+      "import 'axios'",
+    ].join('\n')
+    const [result] = await eslint.lintText(
+      ext === 'ts' ? imports : '<script setup lang="ts">' + imports + '</script>',
+      {
+        filePath: 'apps/admin/src/features/moderation/Bad.' + ext,
+      },
+    )
+    assert.equal(result.messages.filter((m) => m.ruleId === 'no-restricted-imports').length, 4)
+  }
+})

@@ -10,7 +10,7 @@ import { dimensionNames, type DimensionName } from './levels'
 const props = withDefaults(defineProps<{ weights: number[]; samples: number; level: number; dim?: DimensionName; schoolId?: string }>(), { dim: 'recommendation', schoolId: undefined })
 const { t } = useI18n()
 const format = useFormat()
-const ratingText = useRatingText(() => props.schoolId, 'browse')
+const ratingText = useRatingText('browse')
 const rows = computed(() => [5, 4, 3, 2, 1].map((lv) => ({ lv, w: Math.min(100, ((props.weights[lv - 1] ?? 0) / 20) * 100) })))
 const root = ref<HTMLElement>()
 const seen = useInView(root)

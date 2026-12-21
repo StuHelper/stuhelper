@@ -10,7 +10,7 @@ import RatingIcon from '../RatingIcon.vue'
 const props = defineProps<{ terms: { name: string; level: number; samples: number }[]; schoolId?: string }>()
 const { t } = useI18n()
 const format = useFormat()
-const ratingText = useRatingText(() => props.schoolId, 'browse')
+const ratingText = useRatingText('browse')
 const h = 132
 // Drawn at the container's real width so text does not shrink with scaling.
 const w = ref(320)

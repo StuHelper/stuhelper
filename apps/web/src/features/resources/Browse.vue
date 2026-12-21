@@ -3,7 +3,13 @@ import FavoriteButton from '../favorites/FavoriteButton.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Files, Download, Plus } from 'lucide-vue-next'
-import { useFormat, useScopedMutation, useScopedPages, errorCode } from '@stuhelper/vue-core'
+import {
+  useFormat,
+  useScopedMutation,
+  useScopedPages,
+  useDebouncedValue,
+  errorCode,
+} from '@stuhelper/vue-core'
 import { usePageFilters } from '../../shared/pageFilters'
 import AppSelect from '../../shared/ui/AppSelect.vue'
 import PageHeader from '../../shared/ui/PageHeader.vue'
@@ -12,7 +18,7 @@ import FilterBar from '../../shared/ui/FilterBar.vue'
 import ChipScroller from '../../shared/ui/ChipScroller.vue'
 import PagedState from '../../shared/ui/PagedState.vue'
 import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
-import type { Schema } from '../academic/api'
+import type { Schema } from '../../shared/school'
 import { useResourceOptions, download } from './api'
 
 const { t } = useI18n()
@@ -69,12 +75,25 @@ const active = computed(() => {
 watch([signature, school], () => {
   chosen.value = []
 })
+const searchQuery = useDebouncedValue(() => filters.value.q)
+const attribute = useDebouncedValue(() => ({
+  field: filters.value.field,
+  value: filters.value.value,
+}))
+const requestFilters = computed(() => ({
+  ...filters.value,
+  q: searchQuery.value,
+  value:
+    field.value?.type === 'choice' || attribute.value.field !== filters.value.field
+      ? filters.value.value
+      : attribute.value.value,
+}))
 const list = useScopedPages<Schema['ResourcesPage']>({
   name: 'resources',
   enabled: () => !!school.value,
-  args: () => [school.value, filters.value],
+  args: () => [school.value, requestFilters.value],
   load: async (api, cursor) => {
-    const { course_id, directory_id, category_id, q, field, value, sort } = filters.value
+    const { course_id, directory_id, category_id, q, field, value, sort } = requestFilters.value
     const { data } = await api().GET('/api/v1/schools/{school}/resources', {
       params: {
         path: { school: school.value },

@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useScopedMutation, useScopedPages, errorCode } from '@stuhelper/vue-core'
-import type { Schema } from '../academic/api'
+import type { Schema } from '../../shared/school'
 import PageHeader from '../../shared/ui/PageHeader.vue'
 import PagedState from '../../shared/ui/PagedState.vue'
 import StatusTag from '../../shared/ui/StatusTag.vue'
@@ -21,13 +21,13 @@ const { data, error, refetch, isPending, isFetchingNextPage, fetchNextPage } = u
     (await api().GET('/api/v1/me/resources', { params: { query: { cursor } } })).data!,
 })
 const rows = computed(() => data.value?.pages.flatMap((p) => p.items) ?? [])
-type Action = { item: Schema['Resource']; action: 'appeal' | 'delete' | 'withdraw' }
+type Action = { item: Pick<Schema['Resource'], 'id' | 'revision'>; title: string; action: 'appeal' | 'delete' | 'withdraw' }
 const target = ref<Action>()
 const reason = ref('')
 function open(item: Schema['Resource'], action: Action['action']) {
   change.reset()
   reason.value = ''
-  target.value = { item, action }
+  target.value = { item: { id: item.id, revision: item.revision }, title: item.version.title, action }
 }
 const change = useScopedMutation<Action & { reason?: string }>(
   async (http, { item, action, reason }, key) => {
@@ -132,7 +132,7 @@ function confirm() {
       :title="
         t(target?.action === 'delete' ? 'resources.confirmDelete' : 'resources.confirmWithdraw')
       "
-      :message="target?.item.version.title"
+      :message="target?.title"
       :busy="change.isPending.value"
       :error="change.error.value ? errorCode(change.error.value) : ''"
       @cancel="target = undefined"

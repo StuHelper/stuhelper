@@ -10,7 +10,7 @@ import PageHeader from '../../shared/ui/PageHeader.vue'
 import PagedState from '../../shared/ui/PagedState.vue'
 import TabBar from '../../shared/ui/TabBar.vue'
 import { searchText, targetRoute, useSearch, type SearchKind } from './api'
-import { useSchools } from '../academic/api'
+import { useSchools } from '../../shared/school'
 import CourseCardLine from '../academic/CourseCardLine.vue'
 
 const { t } = useI18n()

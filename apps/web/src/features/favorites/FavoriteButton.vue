@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { Bookmark, BookmarkCheck, RefreshCw } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import { useAccess } from '../account/access'
-import { useScopedQuery, errorKey } from '@stuhelper/vue-core'
+import { useScopedQuery, useErrorText } from '@stuhelper/vue-core'
 import { useFavorites, useFavoriteChange, type Kind } from './state'
 const props = defineProps<{ kind: Kind; id: string }>()
 const { t } = useI18n()
@@ -32,6 +32,7 @@ function toggle() {
   if (folder.value) move.value = { target, folder: folder.value }
   else change.mutate({ action: 'set', target })
 }
+const errorText = useErrorText()
 </script>
 <template>
   <button
@@ -46,7 +47,7 @@ function toggle() {
   >
     <RefreshCw v-if="error" /><BookmarkCheck v-else-if="folder" /><Bookmark v-else />
   </button>
-  <small v-if="change.error.value" role="alert">{{ t(errorKey(change.error.value)) }}</small>
+  <small v-if="change.error.value" role="alert">{{ errorText(change.error.value) }}</small>
 </template>
 <style scoped>
 .favorite-button {

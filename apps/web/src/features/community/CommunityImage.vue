@@ -1,7 +1,12 @@
+<script lang="ts">
+// A locale switch remounts the feed, sometimes with the picker scrolled into view.
+// Remember only which thumbnails were seen, never their content or object URLs.
+const viewed = new WeakMap<AbortSignal, Set<string>>()
+</script>
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { errorKey, useRuntime } from '@stuhelper/vue-core'
+import { useErrorText, errorKey, useRuntime } from '@stuhelper/vue-core'
 import SheetDialog from '../../shared/ui/SheetDialog.vue'
 const props = withDefaults(
   defineProps<{ code: string; asset: string; lazy?: boolean; overflow?: number }>(),
@@ -19,6 +24,9 @@ watch(
     if (!node || (previous && previous[4] !== epoch)) return
     const abort = new AbortController()
     const session = http.binarySignal
+    const seen = viewed.get(session) ?? new Set<string>()
+    viewed.set(session, seen)
+    const path = '/api/v1/community/posts/' + code + '/images/' + id
     let observer: IntersectionObserver | undefined
     function clear() {
       observer?.disconnect()
@@ -36,18 +44,18 @@ watch(
     async function load() {
       observer?.disconnect()
       try {
-        const blob = await http.preview(
-          '/api/v1/community/posts/' + code + '/images/' + id,
-          abort.signal,
-        )
+        const blob = await http.preview(path, abort.signal)
         if (abort.signal.aborted || epoch !== sessionEpoch.value) return
-        if (blob.type.startsWith('image/')) src.value = URL.createObjectURL(blob)
-        else failure.value = 'error.unsupported_media_type'
+        if (blob.type.startsWith('image/')) {
+          if (seen.size >= 100) seen.delete(seen.values().next().value!)
+          seen.add(path)
+          src.value = URL.createObjectURL(blob)
+        } else failure.value = 'error.unsupported_media_type'
       } catch (e) {
         if (!abort.signal.aborted) failure.value = errorKey(e)
       }
     }
-    if (lazy && typeof IntersectionObserver !== 'undefined') {
+    if (lazy && !seen.has(path) && typeof IntersectionObserver !== 'undefined') {
       observer = new IntersectionObserver((entries) => {
         if (entries.some((e) => e.isIntersecting)) void load()
       })
@@ -56,6 +64,7 @@ watch(
   },
   { flush: 'sync' },
 )
+const errorText = useErrorText()
 </script>
 <template>
   <button
@@ -67,7 +76,7 @@ watch(
     @click="open = true"
   >
     <img v-if="src" :src="src" :alt="t('community.image')" /><small v-else-if="failure">{{
-      t(failure)
+      errorText(failure)
     }}</small>
     <span v-if="overflow">+{{ overflow }}</span>
   </button>

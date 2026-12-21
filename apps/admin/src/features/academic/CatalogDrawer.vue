@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Alert, Descriptions, DescriptionsItem, Drawer, Tabs, TabPane, Tag } from 'ant-design-vue'
-import { useRuntime } from '@stuhelper/vue-core'
+import { useFormat, useRuntime } from '@stuhelper/vue-core'
 import { useCatalogAccess, type Schema, type Entry, type Kind } from './api'
 import CatalogEditForm from './CatalogEditForm.vue'
 import CatalogLifecyclePanel from './CatalogLifecyclePanel.vue'
@@ -17,7 +17,8 @@ const props = defineProps<{
   missing?: boolean
 }>()
 const emit = defineEmits<{ close: []; reload: [] }>()
-const { t, locale } = useI18n()
+const { t } = useI18n()
+const format = useFormat()
 const { client } = useRuntime()
 const { allows, manages } = useCatalogAccess()
 const active = ref('edit')
@@ -25,9 +26,6 @@ const busy = ref(false)
 const readCampus = computed(() => (allows('catalog.read') ? undefined : props.campus))
 const mergeCampus = computed(() =>
   !manages() && props.campuses.length === 1 ? props.campuses[0].slug : readCampus.value,
-)
-const date = computed(
-  () => new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }),
 )
 async function saved() {
   emit('close')
@@ -63,10 +61,10 @@ async function saved() {
         <DescriptionsItem :label="t('policies.revision')">{{ entry.revision }}</DescriptionsItem>
         <DescriptionsItem :label="t('catalog.school')">{{ structure.name }}</DescriptionsItem>
         <DescriptionsItem :label="t('catalog.updated')">{{
-          date.format(new Date(entry.updated_at))
+          format.dateTime(entry.updated_at)
         }}</DescriptionsItem>
         <DescriptionsItem v-if="entry.aliases?.length" :label="t('page.catalog.aliases')" :span="2">
-          {{ new Intl.ListFormat(locale).format(entry.aliases) }}
+          {{ format.list(entry.aliases) }}
         </DescriptionsItem>
       </Descriptions>
       <Tabs v-model:active-key="active">

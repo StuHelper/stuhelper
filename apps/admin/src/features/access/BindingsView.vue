@@ -5,7 +5,7 @@ import { Alert, Button, Card, Modal, Table, Tag } from 'ant-design-vue'
 import { useBindings, type Binding } from './api'
 import AdminPage from '../../shared/ui/AdminPage.vue'
 import LoadState from '../../shared/ui/LoadState.vue'
-import { errorKey, useRuntime, errorCode } from '@stuhelper/vue-core'
+import { useErrorText, useRuntime, errorCode } from '@stuhelper/vue-core'
 import { covers, useFilter } from '../../shared/scope'
 import ReasonInput from '../../shared/ui/ReasonInput.vue'
 import ScopeFilter from './ScopeFilter.vue'
@@ -55,6 +55,7 @@ function startRevoke(item: Binding) {
   reason.value = ''
   revoke.reset()
 }
+const errorText = useErrorText()
 </script>
 <template>
   <AdminPage :title="t('bindings.title')" :description="t('page.access.intro')">
@@ -69,7 +70,7 @@ function startRevoke(item: Binding) {
         :blocked="filterDirty"
         :reload="refetch"
       />
-      <Alert v-if="roleError && !error" type="error" :message="t(errorKey(roleError))" />
+      <Alert v-if="roleError && !error" type="error" :message="errorText(roleError)" />
       <Modal
         :open="!!removing"
         :title="
@@ -85,7 +86,7 @@ function startRevoke(item: Binding) {
           <Alert
             v-if="revoke.error.value"
             type="error"
-            :message="t(errorKey(revoke.error.value))"
+            :message="errorText(revoke.error.value)"
           />
           <div class="flex gap-2">
             <Button danger type="primary" html-type="submit" :loading="revoke.isPending.value">

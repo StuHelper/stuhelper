@@ -1,4 +1,5 @@
-import { reviewPermissions } from './features/academic/reviewPermissions'
+import { reviewModeration } from './features/academic/reviewModeration'
+import { directModeration } from './features/moderation/api'
 import { createShell, type AppOptions } from '@stuhelper/vue-core'
 import messages from '@stuhelper/i18n/admin'
 import App from './App.vue'
@@ -13,7 +14,12 @@ export function createAdminApp(options: AppOptions = {}) {
       {
         path: '/community',
         component: () => import('./features/community/Manage.vue'),
-        meta: { title: 'community.title', permission: 'community.moderate', menu: true, capability: 'community' },
+        meta: {
+          title: 'community.title',
+          permission: 'community.moderate',
+          menu: true,
+          capability: 'community',
+        },
       },
       {
         path: '/resources',
@@ -100,7 +106,7 @@ export function createAdminApp(options: AppOptions = {}) {
         component: () => import('./features/moderation/ModerationView.vue'),
         meta: {
           title: 'page.moderation.contentTitle',
-          permission: reviewPermissions.moderate,
+          permission: reviewModeration.permission,
           capability: 'moderation',
           menu: true,
         },
@@ -128,5 +134,5 @@ export function createAdminApp(options: AppOptions = {}) {
     ],
     messages,
     options,
-  )
+  ).provide(directModeration, reviewModeration)
 }

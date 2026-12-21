@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n'
 
 import { Alert, Button, Empty, Skeleton } from 'ant-design-vue'
 
-import { useErrorText } from './messages'
+import { useErrorText } from '@stuhelper/vue-core'
 
 // Loading, failure with retry, and empty states for one request.
 withDefaults(

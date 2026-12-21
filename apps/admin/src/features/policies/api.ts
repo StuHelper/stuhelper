@@ -1,8 +1,13 @@
 import type { components } from '@stuhelper/client-core'
-import { useSchoolScope, useScopedMutation, useScopedQuery } from '@stuhelper/vue-core'
+import {
+  type JsonValue,
+  useSchoolScope,
+  useScopedMutation,
+  useScopedQuery,
+} from '@stuhelper/vue-core'
 
 export type Policy = components['schemas']['Policy']
-type Update = { key: string; body: components['schemas']['Change'] }
+type Update = { key: string; body: components['schemas']['Change'] & { value: JsonValue } }
 
 export function usePolicies() {
   const school = useSchoolScope()

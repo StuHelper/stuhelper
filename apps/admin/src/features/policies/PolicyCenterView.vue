@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Button, Card, Input, Select, TabPane, Tabs, Tag } from 'ant-design-vue'
 import { Save } from 'lucide-vue-next'
-import { errorCode, errorKey, useSchoolScope, useRuntime } from '@stuhelper/vue-core'
+import { jsonValue, errorCode, useErrorText, useSchoolScope, useRuntime } from '@stuhelper/vue-core'
 import AdminPage from '../../shared/ui/AdminPage.vue'
 import LoadState from '../../shared/ui/LoadState.vue'
 import { covers, schoolScope } from '../../shared/scope'
@@ -75,7 +75,7 @@ function confirmSave() {
     {
       key,
       body: {
-        value: drafts[key],
+        value: jsonValue(drafts[key]),
         school: scope(desc),
         expected_revision: revision,
         reason: reason.value.trim() || undefined,
@@ -95,6 +95,7 @@ function confirmSave() {
 watch(error, (value) => {
   if (value) target.value = null
 })
+const errorText = useErrorText()
 </script>
 <template>
   <AdminPage :title="t('policyCenter.title')" :description="t('policyCenter.description')">
@@ -197,7 +198,7 @@ watch(error, (value) => {
         conflict
           ? t('policyCenter.errors.conflict')
           : save.error.value
-            ? t(errorKey(save.error.value))
+            ? errorText(save.error.value)
             : ''
       "
       @reload="reloadAfterConflict"

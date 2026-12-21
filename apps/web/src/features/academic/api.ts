@@ -1,61 +1,26 @@
-import { computed, watch, type Ref } from 'vue'
-import {
-  readStorage,
-  useRuntime,
-  useScopedQuery,
-  useSchoolScope,
-  writeStorage,
-  useScopedInfiniteQuery,
-} from '@stuhelper/vue-core'
-import type { components, paths } from '@stuhelper/client-core'
-import { useProfile } from '../account/api'
+import { computed, type Ref } from 'vue'
+import { useRuntime, useScopedQuery, useScopedInfiniteQuery } from '@stuhelper/vue-core'
+import { useStructure, type Schema } from '../../shared/school'
+import type { paths } from '@stuhelper/client-core'
 
-export const dimensions = ['recommendation', 'quality', 'difficulty', 'workload', 'grading'] as const
+export const dimensions = [
+  'recommendation',
+  'quality',
+  'difficulty',
+  'workload',
+  'grading',
+] as const
 export type Kind = 'course' | 'teacher'
-export type Schema = components['schemas']
-export function useSchools() {
-  return useScopedQuery('schools', async (api) => (await api().GET('/api/v1/schools')).data!)
-}
-
-export function useActiveSchool() {
-  const scope = useSchoolScope()
-  const schools = useSchools()
-  const profile = useProfile()
-  const storageKey = 'stuhelper.school'
-  const school = computed(() => {
-    const options = schools.data.value ?? []
-    const find = (slug?: string | null) => options.find((s) => s.slug === slug?.trim().toLowerCase())
-    const requested = find(scope.value)
-    if (requested || profile.isPending.value) return requested
-    return find(profile.data.value?.preferred_school) ?? find(readStorage(storageKey)) ?? options[0]
-  })
-  watch(
-    school,
-    (value) => {
-      if (value) writeStorage(storageKey, value.slug)
-    },
-    { immediate: true },
-  )
-  return { school, schools, profile }
-}
-
+export { useActiveSchool, useSchools, useStructure, type Schema } from '../../shared/school'
 export type CourseFilter = NonNullable<
   paths['/api/v1/schools/{school}/courses']['get']['parameters']['query']
 >
 
-export function useStructure(slug: Ref<string | undefined>) {
-  return useScopedQuery(
-    'structure',
-    async (api) => {
-      if (!slug.value) return null
-      return (await api().GET('/api/v1/schools/{school}', { params: { path: { school: slug.value } } }))
-        .data!
-    },
-    () => slug.value,
-  )
-}
-
-export function useDirectory(kind: Kind, slug: Ref<string | undefined>, filters: Ref<CourseFilter>) {
+export function useDirectory(
+  kind: Kind,
+  slug: Ref<string | undefined>,
+  filters: Ref<CourseFilter>,
+) {
   const structure = useStructure(slug)
   const query = useScopedInfiniteQuery<Schema['CoursesPage'] | Schema['TeachersPage']>({
     name: 'directory',
@@ -155,9 +120,14 @@ export function useDetail(kind: Kind, code: () => string | undefined) {
         : (await api().GET('/api/v1/catalog/teachers/{short_code}', { params })).data!
     },
     () => [kind, code()],
+    // A global short code already identifies the school. Resolving the launcher's
+    // preferred school must not repeat the request during a canonical redirect.
+    { useSchoolFallback: false },
   )
   const data = query.data
-  const course = computed(() => (data.value && 'course' in data.value ? data.value.course : undefined))
+  const course = computed(() =>
+    data.value && 'course' in data.value ? data.value.course : undefined,
+  )
   const teacher = computed(() =>
     data.value && 'teacher' in data.value ? data.value.teacher : undefined,
   )
@@ -282,7 +252,9 @@ export function useMyVotes() {
 }
 export function useFeed(
   school: () => string,
-  filters: () => NonNullable<paths['/api/v1/schools/{school}/reviews']['get']['parameters']['query']>,
+  filters: () => NonNullable<
+    paths['/api/v1/schools/{school}/reviews']['get']['parameters']['query']
+  >,
 ) {
   return useScopedInfiniteQuery({
     name: 'review-feed',
@@ -309,7 +281,13 @@ export function useReviewAPI() {
       'review-drafts',
     ]
     if (catalog)
-      names.push('review-summary', 'directory', 'department-courses', 'catalog-detail', 'recent-courses')
+      names.push(
+        'review-summary',
+        'directory',
+        'department-courses',
+        'catalog-detail',
+        'recent-courses',
+      )
     await Promise.all(names.map((name) => client.invalidateQueries({ queryKey: [name] })))
   }
   const header = (key: string) => ({ 'Idempotency-Key': key })
@@ -350,7 +328,10 @@ export function useReviewAPI() {
       return (
         await http
           .api()
-          .PUT('/api/v1/reviews/{short_code}/vote', { params: { path: { short_code } }, body: { vote } })
+          .PUT('/api/v1/reviews/{short_code}/vote', {
+            params: { path: { short_code } },
+            body: { vote },
+          })
       ).data!
     },
     async listDrafts() {

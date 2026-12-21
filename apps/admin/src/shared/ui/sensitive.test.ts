@@ -1,0 +1,250 @@
+// @vitest-environment jsdom
+import { defineComponent, h, nextTick, ref } from 'vue'
+import { expect, it, vi } from 'vitest'
+import { createShell, useRuntime } from '@stuhelper/vue-core'
+import admin from '@stuhelper/i18n/admin'
+import AuthorReveal from './AuthorReveal.vue'
+import AttachmentPreviewModal from './AttachmentPreviewModal.vue'
+import CatalogEditForm from '../../features/academic/CatalogEditForm.vue'
+import CatalogLifecyclePanel from '../../features/academic/CatalogLifecyclePanel.vue'
+import type { Schema } from '../../features/academic/api'
+import StructureModal from '../../features/academic/StructureModal.vue'
+
+// Use the real Alert, inputs and form actions. Portal transitions need a browser.
+vi.mock('ant-design-vue', async (original) => {
+  const ui = await original<typeof import('ant-design-vue')>()
+  return {
+    ...ui,
+    Popconfirm: defineComponent({
+      inheritAttrs: false,
+      emits: ['confirm'],
+      setup(_, { emit }) {
+        return () => h('button', { class: 'confirm', onClick: () => emit('confirm') }, 'Confirm')
+      },
+    }),
+    Modal: defineComponent({
+      inheritAttrs: false,
+      setup(_, { slots }) {
+        return () => h('section', slots.default?.())
+      },
+    }),
+  }
+})
+
+vi.mock('../../features/academic/CatalogObjectSelect.vue', () => ({
+  default: defineComponent({
+    inheritAttrs: false,
+    emits: ['select'],
+    setup(_, { emit }) {
+      return () =>
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'target',
+            onClick: () => emit('select', { ...teacher, id: 'other' }),
+          },
+          'Other',
+        )
+    },
+  }),
+}))
+const base = {
+  id: 'source',
+  name: 'Demo',
+  revision: 1,
+  status: 'active',
+  created_at: '',
+  updated_at: '',
+}
+const structure: Schema['Structure'] = {
+  ...base,
+  slug: 'east',
+  code: 'E',
+  campuses: [],
+  categories: [],
+  departments: [],
+  natures: [],
+  description: '',
+  english_name: '',
+  short_name: '',
+}
+const teacher: Schema['TeacherItem'] = {
+  ...base,
+  aliases: [],
+  avatar_url: '',
+  bio: '',
+  campus_id: null,
+  canonical_id: null,
+  course_count: 0,
+  department_id: null,
+  homepage_url: '',
+  recommendation: 'unrated',
+  review_count: 0,
+  short_code: '1234567890',
+  title: '',
+}
+const user = {
+  id: 'tester',
+  username: 'tester',
+  display_name: 'Tester',
+  is_super_admin: true,
+  grants: [],
+  permissions: [],
+  consent_required: false,
+  closure_effective_at: null,
+}
+const preview = '/api/v1/admin/groups/files/abc/preview'
+const reveal = '/api/v1/admin/groups/abc/author-reveal'
+function mount(
+  render: () => ReturnType<typeof h>,
+  transport: (request: Request) => Promise<Response>,
+) {
+  let rt!: ReturnType<typeof useRuntime>
+  const root = defineComponent(() => {
+    rt = useRuntime()
+    rt.confirmSession(user, rt.csrf())
+    return render
+  })
+  document.cookie = 'stuhelper_csrf=test; Path=/'
+  const host = document.createElement('div')
+  vi.stubGlobal('fetch', transport)
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  )
+  const app = createShell(
+    root,
+    [{ path: '/', component: root, meta: { title: 'common.home' } }],
+    admin,
+    {},
+  )
+  app.mount(host)
+  return {
+    host,
+    rt,
+    stop: () => {
+      app.unmount()
+      document.cookie = 'stuhelper_csrf=; Max-Age=0; Path=/'
+      vi.unstubAllGlobals()
+    },
+  }
+}
+function submit(host: HTMLElement) {
+  host.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+}
+it.each(['author', 'attachment'])(
+  'keeps the %s alert open on scoped 403 and dismisses it on demotion',
+  async (kind) => {
+    const onClose = vi.fn()
+    const { host, rt, stop } = mount(
+      () =>
+        kind === 'author'
+          ? h(AuthorReveal, { path: reveal, onClose })
+          : h(AttachmentPreviewModal, { url: preview, name: 'demo', onClose }),
+      async (req) =>
+        req.url.endsWith('/session') ? Response.json(user) : new Response(null, { status: 403 }),
+    )
+    try {
+      if (kind === 'author') submit(host)
+      await vi.waitFor(() =>
+        expect(host.querySelector('.ant-alert-error')?.textContent).toContain(
+          admin['zh-CN']['error.forbidden'],
+        ),
+      )
+      expect(onClose).not.toHaveBeenCalled()
+      rt.confirmSession({ ...user, is_super_admin: false }, rt.csrf())
+      expect(onClose).toHaveBeenCalledOnce()
+    } finally {
+      stop()
+    }
+  },
+)
+it.each(['author', 'attachment'])(
+  'closes %s on 401 before the response body settles',
+  async (kind) => {
+    const open = ref(true)
+    const onClose = vi.fn(() => {
+      open.value = false
+    })
+    const readBody = vi.fn()
+    const { host, stop } = mount(
+      () =>
+        !open.value
+          ? h('div')
+          : kind === 'author'
+            ? h(AuthorReveal, { path: reveal, onClose })
+            : h(AttachmentPreviewModal, { url: preview, name: 'demo', onClose }),
+      async () => {
+        const response = new Response(null, { status: 401 })
+        vi.spyOn(response, 'json').mockImplementation(async () => {
+          readBody(onClose.mock.calls.length)
+          return null
+        })
+        return response
+      },
+    )
+    try {
+      if (kind === 'author') submit(host)
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+      expect(readBody).toHaveBeenCalledWith(1)
+      expect(host.querySelector('section')).toBeNull()
+    } finally {
+      stop()
+    }
+  },
+)
+it.each(['structure', 'entry', 'merge'])(
+  'rotates the %s idempotency key after editing an uncertain write',
+  async (kind) => {
+    const keys: string[] = []
+    const { host, stop } = mount(
+      () => {
+        if (kind === 'entry')
+          return h(CatalogEditForm, { kind: 'teacher', structure, campuses: [], campus: '*' })
+        if (kind === 'merge')
+          return h(CatalogLifecyclePanel, { kind: 'teacher', structure, entry: teacher })
+        return h(StructureModal, { kind: 'campus', formKey: 1, school: 'east' })
+      },
+      async (request) => {
+        keys.push(request.headers.get('Idempotency-Key')!)
+        return new Response('unavailable', { status: 503 })
+      },
+    )
+    function fill(name: string, value: string) {
+      const el = host.querySelector<HTMLInputElement>('[name="' + name + '"]')!
+      el.value = value
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    async function send() {
+      const count = keys.length
+      await nextTick()
+      if (kind === 'merge') host.querySelector<HTMLButtonElement>('.confirm')!.click()
+      else submit(host)
+      await vi.waitFor(() => expect(keys).toHaveLength(count + 1))
+      await vi.waitFor(() => expect(host.querySelector('.ant-alert-error')).toBeTruthy())
+    }
+    try {
+      if (kind === 'structure') fill('slug', 'demo')
+      if (kind === 'merge') host.querySelector<HTMLButtonElement>('.target')!.click()
+      else fill('name', 'First')
+      await send()
+      await send()
+      expect(keys[0]).toBeTruthy()
+      expect(keys[1]).toBe(keys[0])
+      fill('reason', 'changed reason')
+      await send()
+      expect(keys[2]).not.toBe(keys[1])
+      if (kind === 'merge') return
+      fill('name', 'Second')
+      await send()
+      expect(keys[3]).not.toBe(keys[2])
+    } finally {
+      stop()
+    }
+  },
+)

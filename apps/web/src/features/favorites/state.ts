@@ -1,6 +1,6 @@
 import { computed, inject, provide, shallowRef, watch, type InjectionKey } from 'vue'
 import { useRuntime, useScopedMutation, useScopedPages } from '@stuhelper/vue-core'
-import type { Schema } from '../academic/api'
+import type { Schema } from '../../shared/school'
 
 export type Item = Schema['FavoriteItem']
 export type Kind = Item['target_kind']

@@ -1,14 +1,13 @@
 <script setup lang="ts">
-import { toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { dimensions } from './api'
 import { useRatingText } from './presentation'
 import RatingIcon from './RatingIcon.vue'
 
 // One radio group per dimension. Level 0 means not chosen yet; publishing needs all five.
-const props = defineProps<{ schoolId: string; disabled?: boolean }>()
+defineProps<{ schoolId: string; disabled?: boolean }>()
 const ratings = defineModel<number[]>({ required: true })
-const text = useRatingText(toRef(props, 'schoolId'))
+const text = useRatingText()
 const { t } = useI18n()
 
 function choose(index: number, level: number) {

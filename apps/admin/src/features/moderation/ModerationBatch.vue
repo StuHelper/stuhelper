@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useInvalidateModeration } from '../../shared/moderationCache'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -13,7 +14,13 @@ import {
   Space,
   Tag,
 } from 'ant-design-vue'
-import { useFormat, useRuntime, useScopedMutation, errorKey } from '@stuhelper/vue-core'
+import {
+  useFormat,
+  useRuntime,
+  useScopedMutation,
+  useErrorText,
+  errorKey,
+} from '@stuhelper/vue-core'
 import ReasonInput from '../../shared/ui/ReasonInput.vue'
 import { applyBatch, type Decision, type ModerationScope, type Schema, type Task } from './api'
 
@@ -28,6 +35,7 @@ const emit = defineEmits<{ changed: []; pending: [busy: boolean] }>()
 const { t } = useI18n()
 const format = useFormat()
 const { principal } = useRuntime()
+const invalidate = useInvalidateModeration()
 const reason = ref('')
 const batchAction = ref<Decision['action']>('approve')
 const selected = computed(() => props.tasks.filter((task) => chosen.value.includes(task.id)))
@@ -78,6 +86,7 @@ const batch = useScopedMutation<Schema['BatchInputBody']>(async (http, body, key
       target: receipt?.target_state,
     }
   })
+  await invalidate()
   emit('changed')
 })
 const busy = computed(() => props.blocked || batch.isPending.value)
@@ -111,9 +120,10 @@ function prepare() {
     items: selected.value.map(({ id, revision }) => ({ id, expected_revision: revision })),
   }
 }
-function reloadBatch() {
+async function reloadBatch() {
   preview.value = undefined
   batch.reset()
+  await invalidate()
   emit('changed')
 }
 function cancel() {
@@ -121,6 +131,7 @@ function cancel() {
   completed.value = undefined
   reason.value = ''
 }
+const errorText = useErrorText()
 </script>
 <template>
   <Card
@@ -154,7 +165,7 @@ function cancel() {
       v-if="batch.error.value"
       type="error"
       show-icon
-      :message="t(errorKey(batch.error.value))"
+      :message="errorText(batch.error.value)"
     />
     <List v-if="batchRows" size="small" bordered class="mb-4" :data-source="batchRows">
       <template #renderItem="{ item }">
@@ -173,7 +184,7 @@ function cancel() {
             >
               {{
                 batch.error.value
-                  ? t(errorKey(batch.error.value))
+                  ? errorText(batch.error.value)
                   : t(`page.moderation.batchState.${item.state}`)
               }}
             </Tag>

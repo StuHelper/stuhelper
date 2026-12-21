@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { deferred } from '../../test-utils/deferred'
+import { useI18n } from 'vue-i18n'
 import { defineComponent, h, ref } from 'vue'
 import { onlineManager } from '@tanstack/vue-query'
 import { describe, expect, it, vi } from 'vitest'
@@ -17,6 +19,9 @@ import {
   useScopedQuery,
   useScopedPages,
   useScopedMutation,
+  type MutationInput,
+  ContentGuardSlot,
+  useErrorText,
 } from './index'
 
 describe('shared authentication', () => {
@@ -234,7 +239,7 @@ describe('shared authentication', () => {
         expect(JSON.stringify(m.state.variables ?? {})).not.toContain('offline-secret')
       }
       onlineManager.setOnline(true)
-      await new Promise((r) => setTimeout(r, 20))
+      await runtime.client.resumePausedMutations()
       expect(loginCalls).toBe(1)
     } finally {
       onlineManager.setOnline(true)
@@ -742,7 +747,7 @@ it('clears stale 403 authError when queryKey changes to a disabled query', async
 })
 
 describe('useScopedMutation idempotency retry reuse', () => {
-  function mountMutation<T>(
+  function mountMutation<T extends MutationInput>(
     run: (http: ReturnType<typeof useRuntime>['http'], input: T, key: string) => Promise<void>,
   ) {
     let runtime!: ReturnType<typeof useRuntime>
@@ -833,19 +838,16 @@ describe('useScopedMutation idempotency retry reuse', () => {
     }
   })
 
-  it('handles non-serializable function inputs by generating a fresh key per call', async () => {
-    const keys: string[] = []
-    const ctx = mountMutation<() => void>(async (_http, input, key) => {
-      keys.push(key)
-      input()
-      throw new HttpError(503, 'internal')
-    })
+  it('rejects non-serializable values before performing a write', async () => {
+    const run = vi.fn()
+    const ctx = mountMutation<MutationInput>(run)
     try {
-      const fn = () => {}
-      await expect(ctx.mut.mutateAsync(fn)).rejects.toMatchObject({ status: 503 })
-      await expect(ctx.mut.mutateAsync(fn)).rejects.toMatchObject({ status: 503 })
-      expect(keys).toHaveLength(2)
-      expect(keys[1]).not.toBe(keys[0])
+      const cycle: Record<string, unknown> = {}
+      cycle.self = cycle
+      for (const input of [() => {}, Symbol(), new Date(), { fn: () => {} }, NaN, cycle]) {
+        await expect(ctx.mut.mutateAsync(input as MutationInput)).rejects.toThrow(TypeError)
+      }
+      expect(run).not.toHaveBeenCalled()
     } finally {
       ctx.unmount()
     }
@@ -990,6 +992,256 @@ describe('session confirmation boundaries', () => {
       } finally {
         app.unmount()
         vi.unstubAllGlobals()
+      }
+    },
+  )
+})
+
+describe('runtime boundaries', () => {
+  const grant = {
+    permission: 'items.read',
+    school: 'east',
+    campus: '*',
+    module: 'items',
+    group_id: '*',
+  }
+  const user = {
+    id: 'u',
+    username: 'user',
+    display_name: 'User',
+    permissions: ['items.read'],
+    grants: [grant],
+    is_super_admin: true,
+    consent_required: false,
+    closure_effective_at: null,
+  }
+  it.each([
+    ['unchanged', user, false],
+    ['wider', { ...user, grants: [{ ...grant, school: '*' }] }, false],
+    ['demoted', { ...user, is_super_admin: false }, true],
+    ['narrowed', { ...user, grants: [{ ...grant, campus: 'north' }] }, true],
+    ['permission removed', { ...user, permissions: [] }, true],
+    ['grant removed', { ...user, grants: [] }, true],
+    ['offline', null, true],
+  ] as const)('rechecks %s grants on scoped denial', async (_, refreshed, revoked) => {
+    let rt!: ReturnType<typeof useRuntime>
+    const root = defineComponent(() => {
+      rt = useRuntime()
+      return () => h('div')
+    })
+    const app = createShell(
+      root,
+      [{ path: '/', component: root, meta: { title: 'common.home' } }],
+      { 'zh-CN': {} },
+      {},
+    )
+    vi.stubGlobal('fetch', async (request: Request) => {
+      if (request.url.endsWith('/session')) {
+        if (!refreshed) throw new TypeError('offline')
+        return Response.json(refreshed)
+      }
+      return new Response(null, { status: 403 })
+    })
+    try {
+      app.mount(document.createElement('div'))
+      rt.confirmSession(user, rt.csrf())
+      const binary = rt.http.binarySignal
+      rt.client.setQueryData(['secret'], 'cached')
+      const seq = rt.authSeq.value
+      await rt.http
+        .api()
+        .GET('/api/v1/schools')
+        .catch(() => {})
+      expect(rt.client.getQueryData(['secret'])).toBeUndefined()
+      await vi.waitFor(() => expect(rt.authSeq.value > seq || !rt.principal.value).toBe(true))
+      expect(binary.aborted).toBe(revoked)
+      expect(rt.principal.value?.id).toBe(refreshed?.id)
+    } finally {
+      app.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
+  it('rechecks the same session when parallel preview denials supersede the first read', async () => {
+    const first = deferred<Response>()
+    const started = deferred<void>()
+    let checks = 0
+    let rt!: ReturnType<typeof useRuntime>
+    const root = defineComponent(() => {
+      rt = useRuntime()
+      return () => h('div')
+    })
+    const app = createShell(
+      root,
+      [{ path: '/', component: root, meta: { title: 'common.home' } }],
+      { 'zh-CN': {} },
+      {},
+    )
+    vi.stubGlobal('fetch', async (request: Request) => {
+      if (!request.url.endsWith('/session')) return new Response(null, { status: 403 })
+      if (++checks > 1) return Response.json(user)
+      started.resolve()
+      return first.promise
+    })
+    try {
+      app.mount(document.createElement('div'))
+      rt.confirmSession(user, rt.csrf())
+      const binary = rt.http.binarySignal
+      const deny = () => rt.http.preview('/api/v1/groups/images/abc', new AbortController().signal)
+      await expect(deny()).rejects.toMatchObject({ status: 403 })
+      await started.promise
+      await expect(deny()).rejects.toMatchObject({ status: 403 })
+      first.resolve(Response.json(user))
+      await vi.waitFor(() => expect(rt.authSeq.value).toBe(2))
+      expect(binary.aborted).toBe(false)
+      expect(checks).toBe(2)
+    } finally {
+      app.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
+  it('drops school fallback and local directory preferences on logout', () => {
+    let rt!: ReturnType<typeof useRuntime>
+    const root = defineComponent(() => {
+      rt = useRuntime()
+      return () => h('div')
+    })
+    const app = createShell(
+      root,
+      [{ path: '/', component: root, meta: { title: 'common.home' } }],
+      { 'zh-CN': {} },
+      {},
+    )
+    app.mount(document.createElement('div'))
+    try {
+      rt.activeSchool.value = 'west'
+      expect(rt.scope().school).toBe('west')
+      const keys = ['stuhelper.school', 'stuhelper.directory.grouped']
+      for (const key of keys) localStorage.setItem(key, 'previous')
+      rt.clearSession(false)
+      expect(rt.scope().school).toBe('')
+      for (const key of keys) expect(localStorage.getItem(key)).toBeNull()
+    } finally {
+      app.unmount()
+    }
+  })
+  it('deduplicates pending locale imports, ignores late switches and retries failed bundles', async () => {
+    const en = deferred<Record<string, string>>()
+    const ar = deferred<Record<string, string>>()
+    const load = vi.fn((locale: string) => (locale === 'ar-EG' ? ar.promise : en.promise))
+    let rt!: ReturnType<typeof useRuntime>
+    const root = defineComponent(() => {
+      rt = useRuntime()
+      const { t } = useI18n()
+      return () => h('span', t('common.home') + ' ' + t('common.language'))
+    })
+    localStorage.setItem('locale', 'en-US')
+    const app = createShell(
+      root,
+      [{ path: '/', component: root, meta: { title: 'common.home' } }],
+      {
+        initial: { 'zh-CN': { 'common.home': 'default', 'common.language': 'base' } },
+        locales: ['zh-CN', 'en-US', 'ar-EG', 'fr-FR'],
+        load,
+      },
+      { extensions: [{ id: 'test', i18nBundles: { 'ar-EG': { 'common.language': 'extended' } } }] },
+    )
+    const host = document.createElement('div')
+    try {
+      app.mount(host)
+      expect(host.textContent).toBe('default base')
+      rt.locale.value = 'ar-EG'
+      rt.locale.value = 'en-US'
+      rt.locale.value = 'ar-EG'
+      expect(load).toHaveBeenCalledTimes(2)
+      ar.resolve({ 'common.home': 'rtl' })
+      await vi.waitFor(() => expect(host.textContent).toBe('rtl extended'))
+      en.resolve({ 'common.home': 'English', 'common.language': 'en' })
+      await en.promise
+      expect(document.documentElement.dir).toBe('rtl')
+      expect(rt.scope().locale).toBe('ar-EG')
+      rt.locale.value = 'en-US'
+      await vi.waitFor(() => expect(host.textContent).toBe('English en'))
+      expect(load).toHaveBeenCalledTimes(2)
+      expect(document.documentElement.dir).toBe('ltr')
+      load.mockRejectedValueOnce(new Error('offline'))
+      rt.locale.value = 'fr-FR'
+      await vi.waitFor(() => expect(rt.locale.value).toBe('en-US'))
+      load.mockResolvedValueOnce({ 'common.home': 'French', 'common.language': 'fr' })
+      rt.locale.value = 'fr-FR'
+      await vi.waitFor(() => expect(host.textContent).toBe('French fr'))
+      expect(document.documentElement.lang).toBe('fr-FR')
+    } finally {
+      app.unmount()
+      localStorage.removeItem('locale')
+    }
+  })
+  it('mounts the overlay alongside content and delegates challenges to the extension', async () => {
+    let rt!: ReturnType<typeof useRuntime>
+    const handler = vi.fn(async () => 'retry' as const)
+    const root = defineComponent(() => {
+      rt = useRuntime()
+      return () => h(ContentGuardSlot, null, { default: () => 'content' })
+    })
+    const app = createShell(
+      root,
+      [{ path: '/', component: root, meta: { title: 'common.home' } }],
+      { 'zh-CN': {} },
+      {
+        extensions: [
+          {
+            id: 'guard',
+            contentOverlay: defineComponent(() => () => h('b', 'overlay')),
+            guardChallengeHandler: handler,
+          },
+        ],
+      },
+    )
+    const host = document.createElement('div')
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          new Response(null, { status: 403, headers: { 'X-Guard-Challenge': 'required' } }),
+        )
+        .mockResolvedValueOnce(Response.json([])),
+    )
+    try {
+      app.mount(host)
+      expect(host.textContent).toBe('contentoverlay')
+      expect((await rt.http.api().GET('/api/v1/schools')).data).toEqual([])
+      expect(handler).toHaveBeenCalledOnce()
+    } finally {
+      app.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
+  it.each([
+    [{ 'error.internal': 'fallback', 'page.errors.unavailable': 'unavailable' }, 'fallback'],
+    [{ 'page.errors.unavailable': 'unavailable' }, 'unavailable'],
+    [{}, 'unknown'],
+  ] as [Record<string, string>, string][])(
+    'translates codes and picks a safe fallback with %j',
+    (messages, expected) => {
+      let error!: ReturnType<typeof useErrorText>
+      const root = defineComponent(() => {
+        error = useErrorText()
+        return () => h('div')
+      })
+      const app = createShell(
+        root,
+        [{ path: '/', component: root, meta: { title: 'common.home' } }],
+        { 'zh-CN': { ...messages, 'error.forbidden': 'denied' } },
+        {},
+      )
+      app.mount(document.createElement('div'))
+      try {
+        expect(error('error.forbidden')).toBe('denied')
+        expect(error(new HttpError(403, 'forbidden'))).toBe('denied')
+        expect(error('unknown')).toBe(expected)
+        expect(error(new Error('secret'))).not.toContain('secret')
+      } finally {
+        app.unmount()
       }
     },
   )

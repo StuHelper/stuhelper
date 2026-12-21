@@ -1,11 +1,19 @@
 <script setup lang="ts">
-import { Building2, BookOpen, FileText, MessagesSquare, GraduationCap, History, Search } from 'lucide-vue-next'
+import {
+  Building2,
+  BookOpen,
+  FileText,
+  MessagesSquare,
+  GraduationCap,
+  History,
+  Search,
+} from 'lucide-vue-next'
 import { DialogContent, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter, type RouteLocationRaw } from 'vue-router'
 import { withFilters } from '../../shared/pageFilters'
-import { errorKey } from '@stuhelper/vue-core'
+import { useErrorText } from '@stuhelper/vue-core'
 import { useAccess } from '../account/access'
 import { searchText, targetRoute, usePalette, type SearchKind, type SearchItem } from './api'
 import CourseCardLine from '../academic/CourseCardLine.vue'
@@ -112,6 +120,7 @@ function hotkey(event: KeyboardEvent) {
 }
 onMounted(() => window.addEventListener('keydown', hotkey))
 onBeforeUnmount(() => window.removeEventListener('keydown', hotkey))
+const errorText = useErrorText()
 </script>
 
 <template>
@@ -156,7 +165,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', hotkey))
           {{ t('account.signInRequired') }}
         </p>
         <div v-else-if="results.error.value" class="hint row" role="alert">
-          <span>{{ t(errorKey(results.error.value)) }}</span>
+          <span>{{ errorText(results.error.value) }}</span>
           <button class="btn btn-sm" type="button" @click="results.refetch()">
             {{ t('common.retry') }}
           </button>

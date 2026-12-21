@@ -91,8 +91,8 @@ function prefixSuffixDiff(before: string[], after: string[]): DiffSegment[] {
 }
 
 /**
- * Compute inline diff segments between an existing review body and a proposed
- * or historical body. Token-level LCS is bounded so 16k-character reviews fall
+ * Compute inline diff segments between an existing body and a proposed
+ * or historical body. Token-level LCS is bounded so 16k-character texts fall
  * back to line or prefix/suffix comparison without blocking the main thread.
  */
 export function diffText(before: string, after: string): DiffSegment[] {

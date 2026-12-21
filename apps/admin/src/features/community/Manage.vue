@@ -13,7 +13,13 @@ import {
   TabPane,
   Tag,
 } from 'ant-design-vue'
-import { useRuntime, errorCode, errorKey, useFormat } from '@stuhelper/vue-core'
+import {
+  useRuntime,
+  useDebouncedValue,
+  errorCode,
+  useErrorText,
+  useFormat,
+} from '@stuhelper/vue-core'
 import { covers, useFilter } from '../../shared/scope'
 import AdminPage from '../../shared/ui/AdminPage.vue'
 import ReasonInput from '../../shared/ui/ReasonInput.vue'
@@ -37,17 +43,19 @@ const zone = ref<(typeof zones)[number]>(),
 const campusLocked = computed(() => selection.value.campus !== '*')
 const campus = ref('')
 watch(
-  () => [selection.value.school, selection.value.campus],
+  [() => selection.value.school, () => selection.value.campus],
   ([, c]) => {
     campus.value = c === '*' ? '' : c
   },
   { immediate: true, flush: 'sync' },
 )
+const searchQuery = useDebouncedValue(() => q.value)
+const searchCampus = useDebouncedValue(() => campus.value.trim())
 const query = computed(() => ({
   school: selection.value.school === '*' ? undefined : selection.value.school,
-  campus: campusLocked.value ? selection.value.campus : campus.value.trim() || undefined,
+  campus: campusLocked.value ? selection.value.campus : searchCampus.value || undefined,
   state: state.value || undefined,
-  q: q.value || undefined,
+  q: searchQuery.value || undefined,
   zone: zone.value,
   channel: channel.value,
 }))
@@ -85,7 +93,9 @@ const revealPath = computed(() => {
   return undefined
 })
 watch(revealPath, () => (revealing.value = false), { flush: 'sync' })
-watch([tab, query, sessionEpoch, principal], () => (item.value = undefined), { flush: 'sync' })
+watch([tab, () => JSON.stringify(query.value), sessionEpoch], () => (item.value = undefined), {
+  flush: 'sync',
+})
 watch(
   item,
   () => {
@@ -118,7 +128,6 @@ function submit(action: Action) {
     {
       onSuccess: () => {
         item.value = undefined
-        void pages.refetch()
       },
     },
   )
@@ -131,6 +140,7 @@ const columns = computed(() => [
   { key: 'actions', title: t('page.common.operation') },
 ])
 const states = ['published', 'pending', 'hidden', 'removed', 'withdrawn']
+const errorText = useErrorText()
 </script>
 <template>
   <AdminPage :title="t('community.title')">
@@ -283,7 +293,7 @@ const states = ['published', 'pending', 'hidden', 'removed', 'withdrawn']
         <Alert
           v-if="moderate.error.value"
           type="error"
-          :message="t(errorKey(moderate.error.value))"
+          :message="errorText(moderate.error.value)"
         />
       </div>
     </Drawer>

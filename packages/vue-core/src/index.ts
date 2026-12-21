@@ -11,26 +11,26 @@ import {
 } from 'vue'
 import {
   QueryClient,
+  focusManager,
   VueQueryPlugin,
   useInfiniteQuery,
   useMutation,
   useQuery,
 } from '@tanstack/vue-query'
-import { createI18n } from 'vue-i18n'
+import { createI18n, useI18n } from 'vue-i18n'
 import {
   createRouter,
   createWebHistory,
   useRoute,
   type RouteLocationNormalizedLoaded,
 } from 'vue-router'
-import { direction, type Bundles } from '@stuhelper/i18n'
+import { direction, type Bundles, type LocaleBundleSource } from '@stuhelper/i18n'
 import {
   createScopedQueryClient,
   purgeQueryCache,
   HttpClient,
   HttpError,
   GuardChallengeCoordinator,
-  Mutation,
   type ClientExtension,
   type ClientRoute,
   type RouteMeta,
@@ -59,6 +59,27 @@ export function errorCode(error: unknown) {
 }
 export function errorKey(error: unknown) {
   return 'error.' + errorCode(error)
+}
+export function useErrorText() {
+  const { t, te } = useI18n()
+  return (error: unknown) => {
+    const code = (typeof error === 'string' ? error : errorCode(error)).replace(/^error\./, '')
+    const key = 'error.' + code
+    if (te(key)) return t(key)
+    for (const fallback of ['error.internal', 'page.errors.unavailable'])
+      if (te(fallback)) return t(fallback)
+    return code
+  }
+}
+export function useDebouncedValue<T>(read: () => T, delay = 250) {
+  const value = shallowRef(read())
+  watch(read, (next, _, cleanup) => {
+    const timer = setTimeout(() => {
+      value.value = next
+    }, delay)
+    cleanup(() => clearTimeout(timer))
+  })
+  return value
 }
 export function matchedRoute(
   route: Pick<RouteLocationNormalizedLoaded, 'matched' | 'meta'>,
@@ -115,7 +136,22 @@ export function writeStorage(key: string, value: string) {
     // Ignore blocked storage or full quota in restricted browser contexts.
   }
 }
-function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages: Bundles) {
+function privilegesShrank(previous: User, next: User) {
+  const dimensions = ['school', 'campus', 'module', 'group_id'] as const
+  return (
+    (previous.is_super_admin && !next.is_super_admin) ||
+    previous.permissions?.some((p) => !next.permissions?.includes(p)) ||
+    previous.grants?.some(
+      (g) =>
+        !next.grants?.some(
+          (n) =>
+            n.permission === g.permission && dimensions.every((k) => n[k] === '*' || n[k] === g[k]),
+        ),
+    )
+  )
+}
+function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: readonly string[]) {
+  const activeSchool = ref('')
   const principal = shallowRef<User>()
   const router = createStuHelperRouter(routes)
   const school = computed({
@@ -161,13 +197,20 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
     media?.removeEventListener('change', syncTheme)
     stopThemeWatch()
   }
-  const locale = ref(readStorage('locale') ?? 'zh-CN')
-  if (!Object.hasOwn(messages, locale.value)) locale.value = 'zh-CN'
+  const locale = ref('zh-CN')
+  const loadedLocale = ref('zh-CN')
   const sessionEpoch = ref(0)
   const authSeq = ref(0)
   const sessionEnabled = ref(true)
   const logoutUnconfirmed = ref(false)
   function clearSession(refresh: boolean) {
+    activeSchool.value = ''
+    try {
+      localStorage.removeItem('stuhelper.school')
+      localStorage.removeItem('stuhelper.directory.grouped')
+    } catch {
+      /* Storage may be blocked. */
+    }
     http.bindSession(undefined)
     observedToken = csrf()
     principal.value = undefined
@@ -185,6 +228,7 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
     const firstConfirmation = !principal.value
     const switched = !!principal.value && principal.value.id !== user.id
     if (switched) clearSession(true)
+    else if (principal.value && privilegesShrank(principal.value, user)) http.revokeBinaries()
     observedToken = token
     http.bindSession(token)
     principal.value = user
@@ -192,15 +236,40 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
     // Initial confirmation also covers a return from the OIDC redirect.
     if (firstConfirmation || switched) notifyTabs()
   }
+  let denialSeq = 0
   async function refreshSession() {
     const token = csrf()
     const epoch = sessionEpoch.value
-    const { data } = await http.api().GET('/api/v1/auth/session')
-    if (epoch !== sessionEpoch.value) throw new DOMException('Session changed', 'AbortError')
-    confirmSession(data!, token)
-    return data
+    const seq = authSeq.value
+    try {
+      for (;;) {
+        const denial = denialSeq
+        try {
+          const { data } = await http.api().GET('/api/v1/auth/session')
+          if (epoch !== sessionEpoch.value || seq !== authSeq.value)
+            throw new DOMException('Session changed', 'AbortError')
+          confirmSession(data!, token)
+          return data
+        } catch (error) {
+          // Another scoped denial can invalidate this HTTP read while retaining
+          // the same login. Only repeat reads superseded by that cache purge.
+          if (
+            error instanceof DOMException &&
+            error.name === 'AbortError' &&
+            denial !== denialSeq &&
+            seq === authSeq.value &&
+            epoch === sessionEpoch.value
+          )
+            continue
+          throw error
+        }
+      }
+    } catch (error) {
+      if (seq === authSeq.value && epoch === sessionEpoch.value) clearSession(false)
+      throw error
+    }
   }
-  let recheckInFlight = false
+  let recheckEpoch: number | undefined
   function handleAuthError(status: 401 | 403) {
     if (status === 401) {
       clearSession(false)
@@ -208,16 +277,14 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
     }
     // A verified scoped denial keeps the mounted editor and its mutation error.
     purgeQueryCache(client.getQueryCache())
-    if (!principal.value || recheckInFlight) return
-    recheckInFlight = true
-    const seq = authSeq.value
+    denialSeq++
     const epoch = sessionEpoch.value
+    if (!principal.value || recheckEpoch === epoch) return
+    recheckEpoch = epoch
     void refreshSession()
-      .catch(() => {
-        if (seq === authSeq.value && epoch === sessionEpoch.value) clearSession(false)
-      })
+      .catch(() => {})
       .finally(() => {
-        recheckInFlight = false
+        if (recheckEpoch === epoch) recheckEpoch = undefined
       })
   }
   const client = createScopedQueryClient((config) => new QueryClient(config), handleAuthError)
@@ -228,10 +295,10 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
       ?.split('=')[1] ?? ''
   // A permissions-only session recheck must not recreate purged queries.
   const principalId = computed(() => principal.value?.id ?? '')
-  const scope = () => ({
+  const scope = (includeFallback = true) => ({
     principal: principalId.value,
-    school: school.value,
-    locale: locale.value,
+    school: school.value || (includeFallback ? activeSchool.value : ''),
+    locale: loadedLocale.value,
   })
   const handler = extensions.find((e) => e.guardChallengeHandler)?.guardChallengeHandler
   const http = new HttpClient({
@@ -257,11 +324,16 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
     observedToken = csrf()
     channel?.postMessage('changed')
   }
-  window.addEventListener('focus', syncTabs)
+  function onFocus() {
+    syncTabs()
+    // Returning from another window need not change document visibility.
+    focusManager.onFocus()
+  }
+  window.addEventListener('focus', onFocus)
   window.addEventListener('pageshow', syncTabs)
   function disposeAuth() {
     channel?.close()
-    window.removeEventListener('focus', syncTabs)
+    window.removeEventListener('focus', onFocus)
     window.removeEventListener('pageshow', syncTabs)
   }
   return {
@@ -290,7 +362,9 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], messages:
     client,
     extensions,
     routes,
-    locales: Object.keys(messages),
+    activeSchool,
+    loadedLocale,
+    locales,
   }
 }
 const key: InjectionKey<ReturnType<typeof runtime>> = Symbol('stuhelper')
@@ -300,7 +374,7 @@ export function useRuntime() {
 export function createShell(
   root: Component,
   base: ClientRoute[],
-  source: Bundles,
+  source: Bundles | LocaleBundleSource,
   { extensions = [] }: AppOptions,
 ) {
   const byPath = new Map<string, ClientRoute>()
@@ -318,24 +392,70 @@ export function createShell(
     catchAll === -1
       ? merged.concat(added)
       : [...merged.slice(0, catchAll), ...added, ...merged.slice(catchAll)]
-  const messages = structuredClone(source)
-  for (const e of extensions)
-    for (const locale in messages) Object.assign(messages[locale], e.i18nBundles?.[locale])
-  const rt = runtime(extensions, routes, messages)
+  const lazy = typeof source.load === 'function' ? (source as LocaleBundleSource) : undefined
+  const initial = lazy?.initial ?? (source as Bundles)
+  const rt = runtime(extensions, routes, lazy?.locales ?? Object.keys(initial))
+  const merge = (locale: string, base: Record<string, string>) => {
+    const merged = { ...base }
+    for (const extension of extensions) Object.assign(merged, extension.i18nBundles?.[locale])
+    return merged
+  }
+  const messages: Bundles = {}
+  for (const locale in initial) messages[locale] = merge(locale, initial[locale])
   const i18n = createI18n({
     legacy: false,
-    flatJson: true,
-    locale: rt.locale.value,
+    locale: 'zh-CN',
     fallbackLocale: 'zh-CN',
     messages,
+    // Dotted keys are literal. A leaf can also be a prefix (capability.auth.local).
+    messageResolver: (messages, path) =>
+      typeof messages === 'object' && messages !== null && Object.hasOwn(messages, path)
+        ? (messages as Record<string, string>)[path]
+        : null,
   })
-  watchEffect(() => {
-    const locale = rt.locale.value
+  const pending = new Map<string, Promise<void>>()
+  let localeSeq = 0
+  function activate(locale: string) {
+    rt.loadedLocale.value = locale
+    i18n.global.locale.value = locale
     document.documentElement.lang = locale
     document.documentElement.dir = direction(locale)
     writeStorage('locale', locale)
-    i18n.global.locale.value = locale
-  })
+  }
+  const savedLocale = readStorage('locale')
+  if (savedLocale && rt.locales.includes(savedLocale)) rt.locale.value = savedLocale
+  document.documentElement.lang = 'zh-CN'
+  document.documentElement.dir = direction('zh-CN')
+  const stopLocale = watch(
+    rt.locale,
+    async (locale) => {
+      const seq = ++localeSeq
+      if (!i18n.global.availableLocales.includes(locale)) {
+        if (!lazy || !rt.locales.includes(locale)) {
+          rt.locale.value = rt.loadedLocale.value
+          return
+        }
+        try {
+          let request = pending.get(locale)
+          if (!request) {
+            request = lazy
+              .load(locale)
+              .then((bundle) => {
+                i18n.global.setLocaleMessage(locale, merge(locale, bundle))
+              })
+              .finally(() => pending.delete(locale))
+            pending.set(locale, request)
+          }
+          await request
+        } catch {
+          if (seq === localeSeq) rt.locale.value = rt.loadedLocale.value
+          return
+        }
+      }
+      if (seq === localeSeq) activate(locale)
+    },
+    { immediate: true, flush: 'sync' },
+  )
   if (import.meta.env.VITE_E2E === '1') {
     Object.assign(window, {
       l1Empty: () =>
@@ -355,6 +475,10 @@ export function createShell(
     .use(i18n)
     .use(rt.router)
     .use(VueQueryPlugin, { queryClient: rt.client })
+  app.onUnmount(() => {
+    localeSeq++
+    stopLocale()
+  })
   app.onUnmount(rt.disposeTheme)
   app.onUnmount(rt.disposeAuth)
   return app
@@ -366,9 +490,9 @@ export function useTheme() {
 export function useSchoolScope() {
   return useRuntime().school
 }
-function useQueryScope(name: string, args: () => unknown) {
+function useQueryScope(name: string, args: () => unknown, includeFallback = true) {
   const { http, scope, sessionEpoch } = useRuntime()
-  const queryKey = computed(() => [name, sessionEpoch.value, scope(), args()])
+  const queryKey = computed(() => [name, sessionEpoch.value, scope(includeFallback), args()])
   const authError = shallowRef<unknown>()
   let runSeq = 0
   watch(queryKey, () => {
@@ -393,15 +517,21 @@ export function useScopedQuery<T>(
   name: string,
   fetcher: (api: ReturnType<HttpClient['forQuery']>) => Promise<T>,
   args: () => unknown = () => null,
-  options: { staleTime?: number; refetchOnWindowFocus?: boolean; refetchInterval?: number } = {},
+  options: {
+    staleTime?: number
+    refetchOnWindowFocus?: boolean
+    refetchInterval?: number
+    useSchoolFallback?: boolean
+  } = {},
 ) {
-  const { http, queryKey, authError, read } = useQueryScope(name, args)
+  const { useSchoolFallback, ...queryOptions } = options
+  const { http, queryKey, authError, read } = useQueryScope(name, args, useSchoolFallback)
   const query = useQuery({
-    ...options,
+    ...queryOptions,
     queryKey,
     queryFn: (ctx) => read(() => fetcher(http.forQuery(ctx))),
   })
-  return { ...query, error: computed(() => query.error.value ?? authError.value) }
+  return { ...query, queryKey, error: computed(() => query.error.value ?? authError.value) }
 }
 
 export function useScopedPages<T extends { next_cursor?: string }>(options: {
@@ -421,48 +551,43 @@ export function useScopedPages<T extends { next_cursor?: string }>(options: {
   return { ...query, error: computed(() => query.error.value ?? authError.value) }
 }
 export { useScopedPages as useScopedInfiniteQuery }
-function canonicalValue(value: unknown, seen: WeakSet<object>): unknown | symbol {
-  if (value === undefined) return { __stuhelper_undef: true }
-  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value
-  if (typeof value === 'number') return Number.isFinite(value) ? value : UNSERIALIZABLE
-  if (typeof value !== 'object') return UNSERIALIZABLE
-  if (seen.has(value)) return UNSERIALIZABLE
+export type JsonValue =
+  string | number | boolean | null | { [key: string]: JsonValue | undefined } | readonly JsonValue[]
+export type MutationInput = JsonValue | void | undefined
+
+function canonicalValue(value: unknown, seen: WeakSet<object>): unknown {
+  if (
+    value === null ||
+    typeof value === 'string' ||
+    typeof value === 'boolean' ||
+    (typeof value === 'number' && Number.isFinite(value))
+  )
+    return value
+  if (typeof value !== 'object' || seen.has(value) || Object.getOwnPropertySymbols(value).length)
+    throw new TypeError('Mutation input must be JSON serializable')
   seen.add(value)
   try {
-    if (Array.isArray(value)) {
-      const out: unknown[] = []
-      for (const item of value) {
-        const next = canonicalValue(item, seen)
-        if (next === UNSERIALIZABLE) return UNSERIALIZABLE
-        out.push(next)
-      }
-      return out
-    }
+    if (Array.isArray(value)) return Array.from(value, (item) => canonicalValue(item, seen))
     const proto = Object.getPrototypeOf(value)
-    if (proto !== Object.prototype && proto !== null) return UNSERIALIZABLE
-    const out: Record<string, unknown> = {}
-    for (const k of Object.keys(value).sort()) {
-      const v = (value as Record<string, unknown>)[k]
-      if (v === undefined) continue
-      const next = canonicalValue(v, seen)
-      if (next === UNSERIALIZABLE) return UNSERIALIZABLE
-      out[k] = next
+    if (proto !== Object.prototype && proto !== null)
+      throw new TypeError('Mutation input must be a plain object')
+    const out: Record<string, unknown> = Object.create(null)
+    for (const key of Object.keys(value).sort()) {
+      const item = (value as Record<string, unknown>)[key]
+      if (item !== undefined) out[key] = canonicalValue(item, seen)
     }
     return out
   } finally {
     seen.delete(value)
   }
 }
-
-const UNSERIALIZABLE = Symbol('unserializable')
-
-function mutationFingerprint(value: unknown): string | undefined {
-  const normalized = canonicalValue(value, new WeakSet<object>())
-  if (normalized === UNSERIALIZABLE) return undefined
-  return JSON.stringify(normalized)
+export function jsonValue(value: unknown): JsonValue {
+  return canonicalValue(value, new WeakSet()) as JsonValue
 }
-
-export function useScopedMutation<T, Result = void>(
+function mutationFingerprint(value: unknown): string {
+  return value === undefined ? '' : JSON.stringify(jsonValue(value))
+}
+export function useScopedMutation<T extends MutationInput = void, Result = void>(
   fn: (http: HttpClient, input: T, key: string) => Promise<Result>,
 ) {
   const { http, sessionEpoch } = useRuntime()
@@ -472,9 +597,9 @@ export function useScopedMutation<T, Result = void>(
       const epoch = sessionEpoch.value
       const fingerprint = mutationFingerprint(input)
       const key =
-        fingerprint !== undefined && pending?.fingerprint === fingerprint && pending.epoch === epoch
+        pending?.fingerprint === fingerprint && pending.epoch === epoch
           ? pending.key
-          : new Mutation(() => Promise.resolve()).key
+          : crypto.randomUUID()
       if (pending && pending.key !== key) pending = undefined
       try {
         const result = await fn(http, input, key)
@@ -485,7 +610,7 @@ export function useScopedMutation<T, Result = void>(
           err instanceof HttpError
             ? err.status >= 500
             : !(err instanceof DOMException && err.name === 'AbortError')
-        if (uncertain && fingerprint !== undefined && sessionEpoch.value === epoch) {
+        if (uncertain && sessionEpoch.value === epoch) {
           pending = { fingerprint, key, epoch }
         } else {
           pending = undefined
@@ -645,3 +770,4 @@ export function useSession() {
 }
 export { default as AccountForm } from './AccountForm.vue'
 export { default as ContentGuardSlot } from './ContentGuardSlot.vue'
+export { useBinaryPreview } from './binaryPreview'

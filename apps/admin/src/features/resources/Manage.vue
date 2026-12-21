@@ -1,11 +1,14 @@
 <script setup lang="ts">
+import { useInvalidateModeration } from '../../shared/moderationCache'
+import { PREVIEW_MAX_BYTES, isPreviewableMime } from '@stuhelper/client-core'
 import { computed, ref, watch } from 'vue'
 import {
   useScopedPages,
   useScopedMutation,
   useRuntime,
+  useDebouncedValue,
   useFormat,
-  errorKey,
+  useErrorText,
   errorCode,
 } from '@stuhelper/vue-core'
 import { useI18n } from 'vue-i18n'
@@ -20,6 +23,7 @@ import type { Schema } from '../moderation/api'
 
 const { t } = useI18n()
 const { principal } = useRuntime()
+const invalidate = useInvalidateModeration()
 const format = useFormat()
 const selection = useFilter('resources')
 const state = ref(''),
@@ -27,11 +31,12 @@ const state = ref(''),
   reason = ref('')
 const item = ref<Schema['Resource']>()
 const attachment = ref<{ url: string; name: string }>()
+const searchQuery = useDebouncedValue(() => q.value)
 const query = computed(() => ({
   school: selection.value.school === '*' ? undefined : selection.value.school,
   campus: selection.value.campus === '*' ? undefined : selection.value.campus,
   state: state.value || undefined,
-  q: q.value || undefined,
+  q: searchQuery.value || undefined,
 }))
 const options = ['', 'published', 'pending', 'hidden', 'removed', 'withdrawn']
 const columns = computed(() => [
@@ -50,9 +55,12 @@ const { data, error, refetch, fetchNextPage, isFetchingNextPage, hasNextPage } =
       .data!,
 })
 const rows = computed(() => data.value?.pages.flatMap((p) => p.items) ?? [])
-watch(query, () => {
-  item.value = undefined
-})
+watch(
+  () => JSON.stringify(query.value),
+  () => {
+    item.value = undefined
+  },
+)
 watch(item, () => {
   attachment.value = undefined
   reason.value = ''
@@ -65,7 +73,7 @@ const moderate = useScopedMutation<{ id: string; body: Schema['DecideInputBody']
       body,
     })
     item.value = undefined
-    await refetch()
+    await invalidate()
   },
 )
 const actions = computed(() =>
@@ -75,6 +83,7 @@ const actions = computed(() =>
       ? (['restore'] as const)
       : [],
 )
+const errorText = useErrorText()
 </script>
 <template>
   <AdminPage :title="t('resources.title')">
@@ -137,7 +146,7 @@ const actions = computed(() =>
           <p v-for="file in v.files" :key="file.id" class="break-words">
             {{ file.display_name }} · {{ format.bytes(file.size_bytes) }}
             <Button
-              v-if="/^(application\/pdf|image\/(png|gif|jpeg|webp)|text\/(plain|markdown))$/.test(file.mime_type)"
+              v-if="file.size_bytes <= PREVIEW_MAX_BYTES && isPreviewableMime(file.mime_type)"
               type="link"
               size="small"
               @click="
@@ -170,7 +179,7 @@ const actions = computed(() =>
         <Alert
           v-if="moderate.error.value"
           type="error"
-          :message="t(errorKey(moderate.error.value))"
+          :message="errorText(moderate.error.value)"
         />
       </template>
     </Drawer>

@@ -2,7 +2,7 @@ import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useScopedQuery } from '@stuhelper/vue-core'
-import { useActiveSchool, type Schema } from '../academic/api'
+import { useActiveSchool, type Schema } from '../../shared/school'
 import './resources.css'
 export function useResourceOptions(course: () => string) {
   const route = useRoute()

@@ -1,7 +1,14 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useFormat, useScopedMutation, useRuntime, errorKey, errorCode } from '@stuhelper/vue-core'
+import {
+  useFormat,
+  useScopedMutation,
+  useErrorText,
+  errorKey,
+  errorCode,
+} from '@stuhelper/vue-core'
+import { useUploadSession } from '../../shared/composables/upload'
 import { useLeaveGuard } from '../../shared/composables/leave'
 import { askConfirm } from '../../shared/ui/confirm'
 import SideDrawer from '../../shared/ui/SideDrawer.vue'
@@ -9,7 +16,7 @@ import AppSelect from '../../shared/ui/AppSelect.vue'
 import TagInput from '../../shared/ui/TagInput.vue'
 import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
 import LinkedTarget from './LinkedTarget.vue'
-import type { Schema } from '../academic/api'
+import type { Schema } from '../../shared/school'
 import { useMeta, channels, zones, type Post, type NewPost, type Receipt } from './api'
 import './community.css'
 const props = defineProps<{
@@ -23,7 +30,6 @@ const props = defineProps<{
 const emit = defineEmits<{ close: []; saved: [result: Receipt] }>()
 const { t } = useI18n()
 const format = useFormat()
-const { http, sessionEpoch } = useRuntime()
 const { data: meta, error, refetch } = useMeta(() => props.school)
 const post = props.post
 const zone = post?.zone ?? (props.zone === 'mutual_aid' ? 'mutual_aid' : 'square')
@@ -56,25 +62,7 @@ const limit = 10 * 1024 * 1024
 const busy = ref(false),
   progress = ref(0),
   failure = ref('')
-let upload: AbortController | undefined
-function cancel() {
-  upload?.abort()
-}
-onBeforeUnmount(cancel)
-watch(sessionEpoch, cancel, { flush: 'sync' })
-const create = useScopedMutation<Schema['CreateUploadBody'], Schema['Upload']>(
-  async (http, body, key) => {
-    const signal = upload!.signal
-    signal.throwIfAborted()
-    return (
-      await http.api().POST('/api/v1/media/uploads', {
-        params: { query: { school: props.school }, header: { 'Idempotency-Key': key } },
-        body,
-        signal,
-      })
-    ).data!
-  },
-)
+const { start, cancel, upload } = useUploadSession()
 async function add(input: HTMLInputElement) {
   const files = Array.from(input.files ?? [])
   input.value = ''
@@ -93,25 +81,21 @@ async function add(input: HTMLInputElement) {
     return
   }
   busy.value = true
-  upload = new AbortController()
-  const signal = AbortSignal.any([upload.signal, http.binarySignal])
+  const signal = start()
   try {
     for (const file of files) {
       progress.value = 0
       signal.throwIfAborted()
-      const info = await create.mutateAsync({
-        filename: file.name,
-        purpose: 'community_image',
-        declared_size: file.size,
-      })
-      signal.throwIfAborted()
-      const asset = await http.upload({
-        id: info.id,
+      const asset = await upload(
+        props.school,
         file,
-        offset: info.uploaded_bytes,
-        signal,
-        progress: (n) => (progress.value = n / file.size),
-      })
+        {
+          filename: file.name,
+          purpose: 'community_image',
+          declared_size: file.size,
+        },
+        (n) => (progress.value = n / file.size),
+      )
       signal.throwIfAborted()
       images.value.push({
         id: asset.asset_id!,
@@ -119,7 +103,7 @@ async function add(input: HTMLInputElement) {
       })
     }
   } catch (e) {
-    if (!signal.aborted || create.error.value) failure.value = errorKey(e)
+    if (!signal.aborted) failure.value = errorKey(e)
   } finally {
     busy.value = false
   }
@@ -220,6 +204,7 @@ function submit() {
     },
   )
 }
+const errorText = useErrorText()
 </script>
 <template>
   <SideDrawer
@@ -316,7 +301,7 @@ function submit() {
             {{ t('common.cancel') }}
           </button>
         </div>
-        <p v-if="failure" role="alert">{{ t(failure) }}</p>
+        <p v-if="failure" role="alert">{{ errorText(failure) }}</p>
         <div v-for="(image, i) in images" :key="image.id" class="tools">
           {{ image.name
           }}<button type="button" class="btn btn-sm" :disabled="busy" @click="images.splice(i, 1)">

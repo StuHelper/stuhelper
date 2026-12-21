@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { useVisibleContent } from '../../shared/composables/visibleContent'
 import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { PenSquare } from 'lucide-vue-next'
-import { useScopedPages, errorCode } from '@stuhelper/vue-core'
+import { useScopedPages, useDebouncedValue, errorCode } from '@stuhelper/vue-core'
 import { usePageFilters } from '../../shared/pageFilters'
 import { useToast } from '../../shared/ui/toast'
 import PageHeader from '../../shared/ui/PageHeader.vue'
@@ -13,7 +14,7 @@ import ChipScroller from '../../shared/ui/ChipScroller.vue'
 import FilterBar from '../../shared/ui/FilterBar.vue'
 import PagedState from '../../shared/ui/PagedState.vue'
 import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
-import { useActiveSchool, type Schema } from '../academic/api'
+import { useActiveSchool, type Schema } from '../../shared/school'
 import SchoolPicker from '../academic/SchoolPicker.vue'
 import Composer from './Composer.vue'
 import LinkedTarget from './LinkedTarget.vue'
@@ -56,14 +57,14 @@ const active = computed(() =>
         replace(key === 'linked_kind' ? { linked_kind: '', linked_id: '' } : { [key]: '' }),
     })),
 )
-const { data, isPending, error, refetch, isFetchingNextPage, fetchNextPage } = useScopedPages<
-  Schema['CommunityPageCommunityPost']
->({
+const searchQuery = useDebouncedValue(() => f.value.q)
+const requestFilters = computed(() => ({ ...f.value, q: searchQuery.value }))
+const feed = useScopedPages<Schema['CommunityPageCommunityPost']>({
   name: 'community-feed',
   enabled: () => !!slug.value,
-  args: () => [slug.value, f.value],
+  args: () => [slug.value, requestFilters.value],
   load: async (api, cursor) => {
-    const { zone, channel, campus, q, linked_id } = f.value
+    const { zone, channel, campus, q, linked_id } = requestFilters.value
     return (
       await api().GET('/api/v1/schools/{school}/community/posts', {
         params: {
@@ -82,6 +83,8 @@ const { data, isPending, error, refetch, isFetchingNextPage, fetchNextPage } = u
     ).data!
   },
 })
+const { isPending, error, refetch, isFetchingNextPage, fetchNextPage } = feed
+const data = useVisibleContent(feed)
 const rows = computed(() => data.value?.pages.flatMap((p) => p.items) ?? [])
 function saved(result: Receipt) {
   composing.value = false

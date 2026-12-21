@@ -1,10 +1,12 @@
 <script setup lang="ts" generic="T extends Entry | StructureRow">
+import { useFormat } from '@stuhelper/vue-core'
 import { computed } from 'vue'
 import { Table, Tag } from 'ant-design-vue'
 import { useI18n } from 'vue-i18n'
 import type { Entry, StructureRow } from './api'
 const props = defineProps<{ rows: T[]; fields: string[]; busy: boolean }>()
-const { t, locale } = useI18n()
+const { t } = useI18n()
+const format = useFormat()
 const columns = computed(() => [
   ...props.fields.map((key) => ({ key, title: t('catalog.' + key) })),
   { key: 'status', title: t('catalog.status') },
@@ -14,9 +16,6 @@ const columns = computed(() => [
     : [{ key: 'updated_at', title: t('catalog.updated') }]),
   { key: 'actions', title: t('common.actions') },
 ])
-const date = computed(
-  () => new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }),
-)
 </script>
 <template>
   <Table
@@ -37,7 +36,7 @@ const date = computed(
         >{{ t('catalog.' + record.status) }}</Tag
       >
       <template v-else-if="column.key === 'updated_at'">{{
-        date.format(new Date(record.updated_at))
+        format.dateTime(record.updated_at)
       }}</template>
       <code v-else-if="column.key === 'shortCode'">{{ record.short_code }}</code>
       <template v-else-if="column.key === 'courseCode'">{{ record.course_code || '—' }}</template>

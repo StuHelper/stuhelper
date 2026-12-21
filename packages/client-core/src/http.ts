@@ -1,5 +1,6 @@
 import createClient from 'openapi-fetch'
-import type { paths } from './generated/openapi.gen'
+import { PREVIEW_MAX_BYTES, isPreviewableMime } from './content'
+import type { paths, components } from './generated/openapi.gen'
 import type { QueryFunctionContext } from '@tanstack/query-core'
 import { markNoStore } from './query'
 
@@ -73,15 +74,22 @@ export class RateLimitTracker {
     return Math.max(0, Math.ceil((this.until - Date.now()) / 1000))
   }
 }
-export class Mutation<T> {
-  readonly #key = crypto.randomUUID()
-  get key() {
-    return this.#key
+function fallbackErrorCode(status: number) {
+  const codes: Record<number, string> = {
+    401: 'unauthorized',
+    403: 'forbidden',
+    404: 'not_found',
+    409: 'conflict',
+    413: 'payload_too_large',
+    415: 'unsupported_media_type',
+    422: 'invalid',
+    429: 'rate_limited',
   }
-  constructor(private run: (key: string) => Promise<T>) {}
-  replay() {
-    return this.run(this.key)
-  }
+  return codes[status] ?? 'internal'
+}
+async function problemCode(response: Response) {
+  const problem = await response.json().catch(() => null)
+  return typeof problem?.code === 'string' ? problem.code : fallbackErrorCode(response.status)
 }
 export interface HttpClientOptions {
   scope: () => Scope
@@ -117,8 +125,15 @@ export class HttpClient {
     this.transport = options.transport ?? ((r) => fetch(r))
   }
   clear() {
-    this.binarySession.abort()
+    this.revokeBinaries()
+    this.purgeCache()
+  }
+  revokeBinaries() {
+    const previous = this.binarySession
     this.binarySession = new AbortController()
+    previous.abort()
+  }
+  purgeCache() {
     this.epoch++
     this.cache.clear()
   }
@@ -165,51 +180,68 @@ export class HttpClient {
   }
   private async guarded(send: () => Promise<Response>, check: () => void) {
     const response = await send()
+    if (response.status !== 403 || !response.headers.has('X-Guard-Challenge')) return response
     check()
-    if (
-      response.status === 403 &&
-      response.headers.has('X-Guard-Challenge') &&
-      (await this.guard.resolve(response))
-    ) {
+    if (await this.guard.resolve(response)) {
       void response.body?.cancel().catch(() => {})
       check()
       return send()
     }
     return response
   }
-  async revealAuthor(path: string, reason: string) {
-    const url = new URL(path, this.baseUrl)
-    const match = /^\/api\/v1\/admin\/(?:[a-z]+\/)+([\da-f-]+)\/author-reveal$/.exec(url.pathname)
-    if (!match || url.origin !== new URL(this.baseUrl).origin || url.search || url.hash)
-      throw new HttpError(400, 'invalid')
-    type RevealPath = Extract<keyof paths, `${string}/author-reveal`>
-    const route = url.pathname.replace(
-      /\/[\da-f-]+\/author-reveal$/,
-      '/{id}/author-reveal',
-    ) as RevealPath
-    const epoch = this.epoch
-    const { data } = await this.api().POST(route, {
-      params: { path: { id: match[1] } },
-      body: { reason: reason.trim() || undefined },
-      redirect: 'error',
-    })
-    if (epoch !== this.epoch) throw new DOMException('Session changed', 'AbortError')
-    return data!
+  private handleErrorHeaders(response: Response) {
+    const { status } = response
+    if (status === 429) this.rate.record(response.headers.get('Retry-After'))
+    if (status !== 401 && status !== 403) return false
+    if (status === 401) this.clear()
+    else this.purgeCache()
+    this.onAuthError(status)
+    return true
   }
-  async preview(path: string, abort: AbortSignal) {
-    const signal = AbortSignal.any([abort, this.binarySignal])
+  private safeURL(path: string, pattern: RegExp) {
+    if (!path.startsWith('/api/v1/') || !pattern.test(path)) throw new HttpError(400, 'invalid')
     const url = new URL(path, this.baseUrl)
     if (
       url.origin !== new URL(this.baseUrl).origin ||
+      url.pathname !== path ||
       url.search ||
-      url.hash ||
-      ![
-        /^\/api\/v1\/(?:resources\/[1-9]\d{9}|admin\/resources\/(?:[\da-f-]+\/)?versions\/[\da-f-]+)\/files\/[\da-f-]+\/preview$/,
-        /^\/api\/v1\/community\/posts\/[1-9]\d{9}\/images\/[\da-f-]+$/,
-        /^\/api\/v1\/admin\/community\/(?:posts|managed)\/[\da-f-]+\/images\/[\da-f-]+\/preview$/,
-      ].some((pattern) => pattern.test(url.pathname))
+      url.hash
     )
       throw new HttpError(400, 'invalid')
+    return url
+  }
+  async revealAuthor(
+    path: string,
+    reason: string,
+  ): Promise<components['schemas']['RevealReviewAuthorRow']> {
+    const url = this.safeURL(
+      path,
+      /^\/api\/v1\/admin\/(?:[a-z0-9_-]+\/)+[0-9a-f-]+\/author-reveal$/,
+    )
+    const epoch = this.epoch
+    const signal = this.binarySignal
+    const response = await this.fetcher()(
+      new Request(url, {
+        method: 'POST',
+        credentials: 'same-origin',
+        redirect: 'error',
+        signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: reason.trim() || undefined }),
+      }),
+    )
+    const data = await response.json()
+    signal.throwIfAborted()
+    if (epoch !== this.epoch) throw new DOMException('Session changed', 'AbortError')
+    return data
+  }
+  async preview(path: string, abort: AbortSignal) {
+    const session = this.binarySignal
+    const signal = AbortSignal.any([abort, session])
+    const url = this.safeURL(
+      path,
+      /^\/api\/v1\/(?:[a-z0-9_-]+\/)+(?:files\/[0-9a-f-]+\/preview|images\/[0-9a-f-]+(?:\/preview)?)$/,
+    )
     const response = await this.guarded(
       () =>
         this.transport(
@@ -222,36 +254,25 @@ export class HttpClient {
         ),
       () => signal.throwIfAborted(),
     )
-    signal.throwIfAborted()
     if (!response.ok) {
-      const status = response.status
-      const auth = status === 401 || status === 403
-      if (status === 429) this.rate.record(response.headers.get('Retry-After'))
-      // Read the problem before clearing the session aborts this response's body.
-      if (auth) this.cache.clear()
-      const problem = await response.json().catch(() => null)
-      signal.throwIfAborted()
-      if (auth) {
-        this.clear()
-        this.onAuthError(status)
-      }
-      const fallback =
-        status === 404
-          ? 'not_found'
-          : status === 403
-            ? 'forbidden'
-            : status === 401
-              ? 'unauthorized'
-              : 'invalid'
-      throw new HttpError(status, problem?.code ?? fallback, auth)
+      // A response belonging to a previous session cannot invalidate its successor.
+      if (session.aborted) session.throwIfAborted()
+      const cancelled = abort.aborted
+      const handled = this.handleErrorHeaders(response)
+      // A synchronous consumer may abort its own controller in response to clear().
+      const cancelledByClear = !cancelled && abort.aborted
+      const code = await problemCode(response)
+      if (response.status !== 401) signal.throwIfAborted()
+      else if (!cancelledByClear) abort.throwIfAborted()
+      throw new HttpError(response.status, code, handled)
     }
-    const max = 50 * 1024 * 1024
+    signal.throwIfAborted()
     const mime = response.headers.get('Content-Type')?.split(';')[0] ?? ''
-    if (!/^(application\/pdf|image\/(png|gif|jpeg|webp)|text\/(plain|markdown))$/.test(mime)) {
+    if (!isPreviewableMime(mime)) {
       await response.body?.cancel()
       throw new HttpError(415, 'unsupported_media_type')
     }
-    if (!response.body || Number(response.headers.get('Content-Length')) > max) {
+    if (!response.body || Number(response.headers.get('Content-Length')) > PREVIEW_MAX_BYTES) {
       await response.body?.cancel()
       throw new HttpError(413, 'payload_too_large')
     }
@@ -263,7 +284,7 @@ export class HttpClient {
       signal.throwIfAborted()
       if (done) break
       total += value.length
-      if (total > max) {
+      if (total > PREVIEW_MAX_BYTES) {
         await reader.cancel()
         throw new HttpError(413, 'payload_too_large')
       }
@@ -275,84 +296,71 @@ export class HttpClient {
     return <P extends object = paths>() => this.api<P>(ctx)
   }
   api<P extends object = paths>(ctx?: QueryFunctionContext) {
-    const scope = { ...this.scope() }
-    const epoch = this.epoch
     return createClient<P>({
       baseUrl: this.baseUrl,
       credentials: 'same-origin',
-      fetch: async (request) => {
-        if (new URL(request.url).origin !== new URL(this.baseUrl).origin)
-          throw new Error('Cross-origin API request')
-        const key = this.cache.key(scope, request.url)
-        const read = request.method === 'GET'
-        const entry = read ? this.cache.get(key) : undefined
-        const headers = request.headers
-        headers.set('Accept-Language', scope.locale)
-        const authFlow = ['/api/v1/auth/login', '/api/v1/auth/logout'].includes(
-          new URL(request.url).pathname,
-        )
-        if (entry) headers.set('If-None-Match', entry.tag)
-        const checkEpoch = (expected = epoch) => {
-          if (expected !== this.epoch) throw new DOMException('Session changed', 'AbortError')
-        }
-        const send = () => {
-          checkEpoch()
-          if (!read) {
-            const token = this.csrf()
-            if (
-              !authFlow &&
-              this.boundToken !== undefined &&
-              (!token || token !== this.boundToken)
-            ) {
-              this.clear()
-              this.onSessionMismatch?.()
-              throw new DOMException('Session changed', 'AbortError')
-            }
-            headers.set('X-CSRF-Token', token)
-          }
-          return this.transport(
-            new Request(request.clone(), {
-              cache: 'no-store',
-              signal: ctx?.signal ?? request.signal,
-            }),
-          )
-        }
-        const response = await this.guarded(send, checkEpoch)
-        checkEpoch()
-        const sensitive = /\bno-store\b/i.test(response.headers.get('Cache-Control') ?? '')
-        if (sensitive) {
-          this.cache.delete(key)
-          if (ctx) markNoStore(ctx)
-        }
-        if (response.status === 304 && entry && !sensitive)
-          return new Response(entry.body, { headers: { 'Content-Type': 'application/json' } })
-        if (!response.ok) {
-          if (response.status === 429) this.rate.record(response.headers.get('Retry-After'))
-          let handled = false
-          if (response.status === 401 || response.status === 403) {
-            this.clear()
-            handled = true
-            this.onAuthError(response.status)
-          }
-          const errorEpoch = this.epoch
-          const problem = await response.json().catch(() => null)
-          checkEpoch(errorEpoch)
-          const fallback =
-            response.status === 401
-              ? 'unauthorized'
-              : response.status === 403
-                ? 'forbidden'
-                : 'internal'
-          throw new HttpError(response.status, problem?.code ?? fallback, handled)
-        }
-        const tag = response.headers.get('ETag')
-        if (read && tag && !sensitive) {
-          const body = await response.clone().text()
-          checkEpoch()
-          this.cache.set(key, tag, body)
-        }
-        return response
-      },
+      fetch: this.fetcher(ctx),
     })
+  }
+  private fetcher(ctx?: QueryFunctionContext) {
+    const scope = { ...this.scope() }
+    const epoch = this.epoch
+    return async (request: Request) => {
+      if (new URL(request.url).origin !== new URL(this.baseUrl).origin)
+        throw new Error('Cross-origin API request')
+      const key = this.cache.key(scope, request.url)
+      const read = request.method === 'GET'
+      const entry = read ? this.cache.get(key) : undefined
+      const headers = request.headers
+      headers.set('Accept-Language', scope.locale)
+      const authFlow = ['/api/v1/auth/login', '/api/v1/auth/logout'].includes(
+        new URL(request.url).pathname,
+      )
+      if (entry) headers.set('If-None-Match', entry.tag)
+      const checkEpoch = (expected = epoch) => {
+        if (expected !== this.epoch) throw new DOMException('Session changed', 'AbortError')
+      }
+      const send = () => {
+        checkEpoch()
+        if (!read) {
+          const token = this.csrf()
+          if (!authFlow && this.boundToken !== undefined && (!token || token !== this.boundToken)) {
+            this.clear()
+            this.onSessionMismatch?.()
+            throw new DOMException('Session changed', 'AbortError')
+          }
+          headers.set('X-CSRF-Token', token)
+        }
+        return this.transport(
+          new Request(request.clone(), {
+            cache: 'no-store',
+            signal: ctx?.signal ?? request.signal,
+          }),
+        )
+      }
+      const response = await this.guarded(send, checkEpoch)
+      checkEpoch()
+      const sensitive = /\bno-store\b/i.test(response.headers.get('Cache-Control') ?? '')
+      if (sensitive) {
+        this.cache.delete(key)
+        if (ctx) markNoStore(ctx)
+      }
+      if (response.status === 304 && entry && !sensitive)
+        return new Response(entry.body, { headers: { 'Content-Type': 'application/json' } })
+      if (!response.ok) {
+        const handled = this.handleErrorHeaders(response)
+        const errorEpoch = this.epoch
+        const code = await problemCode(response)
+        checkEpoch(errorEpoch)
+        throw new HttpError(response.status, code, handled)
+      }
+      const tag = response.headers.get('ETag')
+      if (read && tag && !sensitive) {
+        const body = await response.clone().text()
+        checkEpoch()
+        this.cache.set(key, tag, body)
+      }
+      return response
+    }
   }
 }

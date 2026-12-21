@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { errorKey, errorCode, useRuntime, useFormat } from '@stuhelper/vue-core'
+import { useErrorText, errorCode, useRuntime, useFormat } from '@stuhelper/vue-core'
 import { useLeaveGuard } from '../../shared/composables/leave'
 import ConfirmDialog from '../../shared/ui/ConfirmDialog.vue'
 import SheetDialog from '../../shared/ui/SheetDialog.vue'
@@ -31,7 +31,10 @@ function clearForm() {
   phrase.value = ''
 }
 function submit(cancel: boolean) {
-  if (working.value || (!cancel && (!acknowledged.value || phrase.value.trim() !== confirmPhrase.value)))
+  if (
+    working.value ||
+    (!cancel && (!acknowledged.value || phrase.value.trim() !== confirmPhrase.value))
+  )
     return
   closure.mutate(cancel, {
     onSuccess() {
@@ -40,6 +43,7 @@ function submit(cancel: boolean) {
     },
   })
 }
+const errorText = useErrorText()
 </script>
 
 <template>
@@ -79,7 +83,7 @@ function submit(cancel: boolean) {
     :description="t('profile.grace')"
     @close="close"
   >
-    <p v-if="closure.error.value" role="alert">{{ t(errorKey(closure.error.value)) }}</p>
+    <p v-if="closure.error.value" role="alert">{{ errorText(closure.error.value) }}</p>
     <label class="check">
       <input v-model="acknowledged" type="checkbox" />
       <span>{{ t('security.closure.scope') }}</span>

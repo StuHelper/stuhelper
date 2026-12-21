@@ -2,7 +2,7 @@
 import { onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { Alert, Button, Modal } from 'ant-design-vue'
 import { useI18n } from 'vue-i18n'
-import { errorKey, useRuntime, useScopedMutation } from '@stuhelper/vue-core'
+import { useErrorText, useRuntime, useScopedMutation } from '@stuhelper/vue-core'
 import type { HttpClient } from '@stuhelper/client-core'
 import ReasonInput from './ReasonInput.vue'
 const props = defineProps<{ path: string }>()
@@ -25,6 +25,7 @@ function clear() {
   reveal.reset()
 }
 function close() {
+  if (!active) return
   clear()
   emit('close')
 }
@@ -42,6 +43,7 @@ function submit() {
   if (!reveal.isPending.value && (principal.value?.is_super_admin || reason.value.trim()))
     reveal.mutate()
 }
+const errorText = useErrorText()
 </script>
 <template>
   <Modal
@@ -58,7 +60,7 @@ function submit() {
     <form v-else class="grid gap-4" @submit.prevent="submit">
       <Alert type="warning" show-icon :message="t('page.moderation.revealAudit')" />
       <ReasonInput v-model="reason" />
-      <Alert v-if="reveal.error.value" type="error" :message="t(errorKey(reveal.error.value))" />
+      <Alert v-if="reveal.error.value" type="error" :message="errorText(reveal.error.value)" />
       <Button type="primary" html-type="submit" :loading="reveal.isPending.value">{{
         t('page.moderation.confirmReveal')
       }}</Button>

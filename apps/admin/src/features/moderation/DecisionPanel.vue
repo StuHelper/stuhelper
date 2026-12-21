@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import AttachmentPreviewModal from '../../shared/ui/AttachmentPreviewModal.vue'
 import AuthorReveal from '../../shared/ui/AuthorReveal.vue'
-import { reviewPermissions, reviewRoutes } from '../academic/reviewPermissions'
-import { computed, onBeforeUnmount, ref, shallowRef, watch, useTemplateRef } from 'vue'
+import { useInvalidateModeration } from '../../shared/moderationCache'
+import { computed, onBeforeUnmount, ref, watch, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Alert, Button, Form, FormItem, Modal, Select, Space } from 'ant-design-vue'
-import { errorCode, errorKey, useRuntime, useScopedMutation } from '@stuhelper/vue-core'
+import { errorCode, useErrorText, useRuntime, useScopedMutation } from '@stuhelper/vue-core'
 import { covers } from '../../shared/scope'
 import LoadState from '../../shared/ui/LoadState.vue'
 import ReasonInput from '../../shared/ui/ReasonInput.vue'
@@ -12,7 +13,7 @@ import { stopExpandedSelectEscape } from '../../shared/ui/popupEscape'
 import DecisionSummary from './DecisionSummary.vue'
 import DecisionHistory from './DecisionHistory.vue'
 import { violationCategories } from './violationCategories'
-import { decide, useDecisionDetail, type Decision, type Schema } from './api'
+import { useDirectModeration, decide, useDecisionDetail, type Decision, type Schema } from './api'
 
 const props = defineProps<{
   kinds: Schema['KindSpec'][]
@@ -23,17 +24,11 @@ const props = defineProps<{
 const emit = defineEmits<{ decided: [message: string]; pending: [busy: boolean, dirty: boolean] }>()
 const { t } = useI18n()
 const { principal, client } = useRuntime()
-const { data, error, refetch } = useDecisionDetail(props.id, props.queue)
-const applied = shallowRef<typeof data.value>()
-watch(
-  data,
-  () => {
-    applied.value = undefined
-  },
-  { flush: 'sync' },
-)
-const entry = computed(() => data.value && (applied.value ?? data.value).entry)
-const task = computed(() => data.value && (applied.value ?? data.value).task)
+const adapter = useDirectModeration()
+const invalidate = useInvalidateModeration()
+const { data, error, refetch, queryKey } = useDecisionDetail(props.id, props.queue)
+const entry = computed(() => data.value?.entry)
+const task = computed(() => data.value?.task)
 const previewTitle = computed(
   () => entry.value?.title || task.value?.preview.title || t('page.moderation.detailTitle'),
 )
@@ -48,7 +43,9 @@ const categoryOptions = computed(() =>
 )
 const showDiff = ref(true)
 const previewZoomOpen = ref(false)
-const revealOpen = ref(false)
+const attachment = ref<{ url: string; name: string }>()
+const openedPath = ref('')
+const revealOpen = computed(() => !!openedPath.value)
 const revealBusy = ref(false)
 const revealDirty = ref(false)
 const decisionForm = useTemplateRef('decisionForm')
@@ -56,19 +53,14 @@ const required = computed(() => !principal.value?.is_super_admin)
 const revealPath = computed(() => {
   const item = props.queue ? task.value : entry.value
   if (!item || item.id !== props.id) return undefined
-  const path =
-    'preview' in item
-      ? item.preview.author_reveal_path
-      : !item.signed
-        ? reviewRoutes.reveal(item.id)
-        : undefined
+  const path = 'preview' in item ? item.preview.author_reveal_path : adapter.reveal(item)
   const permission =
-    'preview' in item ? item.preview.author_reveal_permission : reviewPermissions.revealAuthor
+    'preview' in item ? item.preview.author_reveal_permission : adapter.revealPermission
   if (!path || !permission) return undefined
   const scope = {
     school: item.school,
     campus: item.campus || '*',
-    module: 'module' in item ? item.module : reviewPermissions.module,
+    module: 'module' in item ? item.module : adapter.module,
     group_id: '*',
   }
   if (
@@ -79,29 +71,19 @@ const revealPath = computed(() => {
   return undefined
 })
 function closeReveal() {
-  revealOpen.value = false
+  openedPath.value = ''
   revealBusy.value = revealDirty.value = false
 }
-watch([revealPath, () => props.id], closeReveal, { flush: 'sync' })
+watch(() => props.id, closeReveal, { flush: 'sync' })
 
 const spec = computed(() => props.kinds.find((k) => k.kind === task.value?.content_kind))
 const actions = computed<Decision['action'][]>(() => {
   const current = entry.value
-  if (current?.state === 'withdrawn') return []
   if (task.value)
     return task.value.state === 'waiting'
       ? ((spec.value?.actions ?? []) as Decision['action'][])
       : []
-  if (!current) return []
-  const values: Decision['action'][] = []
-  if (current.state === 'pending' || current.state === 'flagged') values.push('approve', 'reject')
-  if (current.state === 'published') {
-    values.push('hide')
-    if (current.kind !== 'reply') values.push(current.featured ? 'unfeature' : 'feature')
-  }
-  if (current.state === 'hidden' || current.state === 'removed') values.push('restore')
-  if (current.state !== 'removed') values.push('remove')
-  return values
+  return current ? adapter.actions(current) : []
 })
 const initialCategory = computed(() => task.value?.category || undefined)
 watch(
@@ -119,34 +101,30 @@ const dirty = computed(
     revealDirty.value,
 )
 const deciding = useScopedMutation<Decision>(async (http, body, key) => {
-  const receipt = await decide(http, props.id, props.queue, body, key)
-  const expectedTarget = entry.value?.id ?? task.value?.target_id
-  if (!expectedTarget || expectedTarget !== receipt.target_id) return
-  const current = {
-    entry: entry.value && { ...entry.value },
-    task: task.value && { ...task.value },
+  const detailKey = queryKey.value
+  const receipt = await decide(adapter, http, props.id, props.queue, body, key)
+  // The direct endpoint returns the new target revision. Update the exact cached
+  // detail before unlocking the next action, without a second sensitive GET.
+  const direct = !props.queue && receipt.target_id === props.id
+  if (direct) {
+    await client.cancelQueries({ queryKey: detailKey, exact: true })
+    client.setQueryData<typeof data.value>(detailKey, (previous) => {
+      if (!previous?.entry || previous.entry.revision > receipt.target_revision) return previous
+      const entry = {
+        ...previous.entry,
+        revision: receipt.target_revision,
+        state: receipt.target_state,
+      }
+      if (body.action === 'feature' || body.action === 'unfeature')
+        entry.featured = body.action === 'feature'
+      return { ...previous, entry }
+    })
   }
-  // Task revisions and target revisions are independent. Chain direct actions on the target.
-  if (current.entry) {
-    current.entry.revision = receipt.target_revision
-    current.entry.state = receipt.target_state as Schema['Review']['state']
-    if (body.action === 'feature' || body.action === 'unfeature')
-      current.entry.featured = body.action === 'feature'
-  }
-  if (current.task) {
-    current.task.state = 'decided'
-    current.task.revision = receipt.revision
-    current.task.decision_action = body.action
-    current.task.decision_reason = body.reason ?? ''
-    if (body.action === 'approve' && current.task.preview.proposed_body && current.entry)
-      current.entry.body = current.task.preview.proposed_body
-  }
-  applied.value = current
   reason.value = ''
   action.value = undefined
   category.value = initialCategory.value
 
-  if (current.entry) await client.invalidateQueries({ queryKey: ['admin-decision-history'] })
+  await invalidate(direct)
 })
 const saving = computed(() => deciding.isPending.value || revealBusy.value)
 const busy = computed(() => saving.value || props.blocked)
@@ -217,6 +195,7 @@ defineExpose({
   revealOpen,
   previewZoomOpen,
 })
+const errorText = useErrorText()
 </script>
 
 <template>
@@ -227,8 +206,8 @@ defineExpose({
       @retry="refetch()"
     >
       <template v-if="entry || task">
-        <DecisionSummary :spec="spec" v-model:show-diff="showDiff" :entry="entry" :task="task" />
-        <Button v-if="revealPath" :disabled="busy" @click="revealOpen = true">{{
+        <DecisionSummary @preview="attachment = $event" :spec="spec" v-model:show-diff="showDiff" :entry="entry" :task="task" />
+        <Button v-if="revealPath" :disabled="busy" @click="openedPath = revealPath">{{
           t('page.moderation.reveal')
         }}</Button>
         <div ref="decisionForm">
@@ -273,7 +252,7 @@ defineExpose({
               v-if="deciding.error.value"
               type="error"
               show-icon
-              :message="t(errorKey(deciding.error.value))"
+              :message="errorText(deciding.error.value)"
             />
             <Space class="mt-4" wrap>
               <Button
@@ -293,9 +272,10 @@ defineExpose({
         <DecisionHistory v-if="entry" :id="entry.id" />
       </template>
     </LoadState>
+    <AttachmentPreviewModal v-if="attachment" v-bind="attachment" @close="attachment = undefined" />
     <AuthorReveal
-      v-if="revealPath && revealOpen"
-      :path="revealPath"
+      v-if="revealOpen"
+      :path="openedPath"
       @close="closeReveal"
       @pending="
         (busy, dirty) => {

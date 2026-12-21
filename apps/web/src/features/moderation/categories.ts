@@ -1,30 +1,5 @@
-/** Display order follows the moderation contract: unlawful, personal, rights, campus, quality. */
-export const violationCategories = [
-  'illegal_content',
-  'pornography',
-  'gambling_drugs',
-  'fraud',
-  'violence_threat',
-  'minors_harm',
-  'personal_attack',
-  'harassment_discrimination',
-  'defamation_rumor',
-  'privacy_leak',
-  'impersonation',
-  'copyright',
-  'other_ip',
-  'academic_integrity',
-  'leaked_exam',
-  'fake_review',
-  'wrong_teacher',
-  'wrong_info',
-  'spam',
-  'malware',
-  'duplicate',
-  'low_quality',
-  'author_update',
-  'other',
-] as const
+import { VIOLATION_CATEGORIES as violationCategories } from '@stuhelper/client-core'
+export { violationCategories }
 export type ViolationCategory = (typeof violationCategories)[number]
 
 /** The same categories in contract order, grouped for the picker. */

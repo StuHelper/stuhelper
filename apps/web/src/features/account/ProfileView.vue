@@ -3,29 +3,37 @@ import { computed, ref, watch } from 'vue'
 import { Eye } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import { languageName } from '@stuhelper/i18n'
-import { errorKey, errorCode, useRuntime } from '@stuhelper/vue-core'
+import { useFormat, useErrorText, errorKey, errorCode, useRuntime } from '@stuhelper/vue-core'
 import { useLeaveGuard } from '../../shared/composables/leave'
 import AppSelect from '../../shared/ui/AppSelect.vue'
-import { useSchools } from '../academic/api'
+import { useSchools } from '../../shared/school'
 import AsyncState from '../../shared/ui/AsyncState.vue'
 import SheetDialog from '../../shared/ui/SheetDialog.vue'
 import PublicProfileView from './PublicProfileView.vue'
 import MeLayout from './MeLayout.vue'
 import { useProfileEditor } from './api'
 
-const { t, locale } = useI18n()
+const { t } = useI18n()
+const format = useFormat()
 const { locales } = useRuntime()
 const { data: schools } = useSchools()
 const previewOpen = ref(false)
-const { activeProfile, draft, error, busy, dirty, submitProfile, save, privacySave, privacy, refetch } =
-  useProfileEditor()
+const {
+  activeProfile,
+  draft,
+  error,
+  busy,
+  dirty,
+  submitProfile,
+  save,
+  privacySave,
+  privacy,
+  refetch,
+} = useProfileEditor()
 const manualSchool = ref(false)
-watch(
-  [() => save.isSuccess.value, () => activeProfile.value?.preferred_school],
-  ([ok]) => {
-    if (ok) manualSchool.value = false
-  },
-)
+watch([() => save.isSuccess.value, () => activeProfile.value?.preferred_school], ([ok]) => {
+  if (ok) manualSchool.value = false
+})
 const selectedSchool = computed(() =>
   manualSchool.value
     ? ''
@@ -43,7 +51,7 @@ const message = computed(() => {
     if (key === 'error.rate_limited') return t('profile.cooldown')
     if (key === 'error.conflict') return t('profile.taken')
   }
-  return t(key)
+  return errorText(key)
 })
 function togglePrivacy(key: (typeof privacy)[number], event: Event) {
   const input = event.target as HTMLInputElement
@@ -52,6 +60,7 @@ function togglePrivacy(key: (typeof privacy)[number], event: Event) {
   input.checked = !checked
   privacySave.mutate({ [key]: checked })
 }
+const errorText = useErrorText()
 </script>
 
 <template>
@@ -90,7 +99,7 @@ function togglePrivacy(key: (typeof privacy)[number], event: Event) {
             <small v-if="activeProfile.username_changed_at">
               {{
                 t('profile.changed', {
-                  time: new Date(activeProfile.username_changed_at).toLocaleString(locale),
+                  time: format.dateTime(activeProfile.username_changed_at),
                 })
               }}
             </small>
@@ -184,7 +193,7 @@ function togglePrivacy(key: (typeof privacy)[number], event: Event) {
               </label>
               <p v-if="privacySave.isSuccess.value" role="status">{{ t('profile.saved') }}</p>
               <p v-if="privacySave.error.value" role="alert">
-                {{ t(errorKey(privacySave.error.value)) }}
+                {{ errorText(privacySave.error.value) }}
               </p>
             </div>
           </section>

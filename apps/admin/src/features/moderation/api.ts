@@ -1,10 +1,55 @@
-import { reviewPermissions, reviewRoutes } from '../academic/reviewPermissions'
+import { inject, type InjectionKey, type Component } from 'vue'
 import type { HttpClient, components } from '@stuhelper/client-core'
 import { useRuntime, useScopedPages, useScopedQuery } from '@stuhelper/vue-core'
 import { covers } from '../../shared/scope'
 
 export type Schema = components['schemas']
-export type AdminEntry = Schema['Review']
+export interface AdminEntry {
+  id: string
+  school: string
+  campus: string
+  short_code: string
+  revision: number
+  title: string
+  body: string
+  kind: string
+  state: string
+  signed: boolean
+  featured: boolean
+  published_at?: string
+}
+type QueryApi = ReturnType<HttpClient['forQuery']>
+export interface DirectModerationAdapter {
+  module: string
+  permission: string
+  revealPermission: string
+  reveal(entry: AdminEntry): string | undefined
+  summary: Component
+  kinds: string[]
+  states: string[]
+  actions(entry: AdminEntry): Decision['action'][]
+  list(
+    api: QueryApi,
+    scope: ModerationScope,
+    filters: ModerationFilter,
+    cursor?: string,
+  ): Promise<{ items: AdminEntry[]; next_cursor?: string }>
+  detail(api: QueryApi, id: string): Promise<AdminEntry>
+  history(api: QueryApi, id: string, before?: string): Promise<Schema['DecisionPage']>
+  decide(
+    http: HttpClient,
+    id: string,
+    body: Decision,
+    key: string,
+  ): Promise<Schema['DecisionReceipt']>
+}
+export const directModeration: InjectionKey<DirectModerationAdapter> = Symbol('directModeration')
+export function useDirectModeration() {
+  const adapter = inject(directModeration)
+  if (!adapter) throw new Error('Missing direct moderation adapter')
+  return adapter
+}
+
 export type Task = Schema['Task']
 export type Decision = Schema['DecideInputBody']
 export type ModerationScope = { school: string; campus?: string; module?: string }
@@ -21,7 +66,8 @@ export function useModerationPages(
   scope: () => ModerationScope,
   filters: () => ModerationFilter,
 ) {
-  return useScopedPages<{ items: (Task | AdminEntry)[]; next_cursor: string }>({
+  const adapter = useDirectModeration()
+  return useScopedPages<{ items: (Task | AdminEntry)[]; next_cursor?: string }>({
     name: 'admin-moderation',
     enabled: () => !!scope().school,
     args: () => [mode, scope(), filters()],
@@ -43,20 +89,7 @@ export function useModerationPages(
         })
         return { items: data!.items, next_cursor: data!.next_id ?? '' }
       }
-      return (
-        await api().GET(reviewRoutes.list, {
-          params: {
-            query: {
-              school: current.school,
-              campus: current.campus,
-              q: q || undefined,
-              state: (state || undefined) as AdminEntry['state'] | undefined,
-              kind: (content_kind || undefined) as AdminEntry['kind'] | undefined,
-              cursor,
-            },
-          },
-        })
-      ).data!
+      return adapter.list(api, current, filters(), cursor)
     },
   })
 }
@@ -72,6 +105,7 @@ export function useQueueSummary(scope: () => ModerationScope) {
 
 export function useDecisionDetail(id: string, queue: boolean) {
   const { principal } = useRuntime()
+  const adapter = useDirectModeration()
   return useScopedQuery(
     'admin-decision',
     async (api) => {
@@ -83,31 +117,21 @@ export function useDecisionDetail(id: string, queue: boolean) {
           ).data
         : undefined
       let entry: AdminEntry | undefined
-      if (!task) {
-        entry = (
-          await api().GET(reviewRoutes.detail, {
-            params: { path: { id } },
-          })
-        ).data!
-      } else if (task.module === reviewPermissions.module) {
+      if (!task) entry = await adapter.detail(api, id)
+      else if (task.module === adapter.module) {
         const scope = {
           school: task.school,
           campus: task.campus || '*',
-          module: reviewPermissions.module,
+          module: task.module,
           group_id: '*',
         }
-        const canReadReview =
+        if (
           principal.value?.is_super_admin ||
           principal.value?.grants.some(
-            (g) => g.permission === reviewPermissions.moderate && covers(g, scope),
+            (g) => g.permission === adapter.permission && covers(g, scope),
           )
-        if (canReadReview) {
-          entry = (
-            await api().GET(reviewRoutes.detail, {
-              params: { path: { id: task.target_id } },
-            })
-          ).data
-        }
+        )
+          entry = await adapter.detail(api, task.target_id)
       }
       return { entry, task }
     },
@@ -116,19 +140,19 @@ export function useDecisionDetail(id: string, queue: boolean) {
 }
 
 export function useDecisionHistory(id: string) {
+  const adapter = useDirectModeration()
   return useScopedPages({
     name: 'admin-decision-history',
     args: () => id,
     load: async (api, before_id) => {
-      const { data } = await api().GET(reviewRoutes.decisions, {
-        params: { path: { id }, query: { before_id } },
-      })
-      return { items: data!.items, next_cursor: data!.next_id ?? '' }
+      const data = await adapter.history(api, id, before_id)
+      return { items: data.items, next_cursor: data.next_id ?? '' }
     },
   })
 }
 
 export async function decide(
+  adapter: DirectModerationAdapter,
   http: HttpClient,
   id: string,
   queue: boolean,
@@ -139,7 +163,7 @@ export async function decide(
   const api = http.api()
   return queue
     ? (await api.POST('/api/v1/admin/moderation/tasks/{id}/decisions', { params, body })).data!
-    : (await api.POST(reviewRoutes.moderate, { params, body })).data!
+    : adapter.decide(http, id, body, key)
 }
 
 export async function applyBatch(

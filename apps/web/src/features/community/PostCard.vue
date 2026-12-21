@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Heart, MessageCircle, Link2 } from 'lucide-vue-next'
-import { useFormat, useScopedMutation, errorKey } from '@stuhelper/vue-core'
+import { useFormat, useScopedMutation, useErrorText } from '@stuhelper/vue-core'
 import StatusTag from '../../shared/ui/StatusTag.vue'
 import FavoriteButton from '../favorites/FavoriteButton.vue'
 import CommunityImage from './CommunityImage.vue'
@@ -29,6 +29,7 @@ const like = useScopedMutation<{ short_code: string; liked: boolean }>(
     else await http.api().PUT('/api/v1/community/posts/{short_code}/like', { params })
   },
 )
+const errorText = useErrorText()
 </script>
 <template>
   <article class="card stack community-post-card">
@@ -102,6 +103,6 @@ const like = useScopedMutation<{ short_code: string; liked: boolean }>(
       >
       <slot />
     </footer>
-    <small v-if="like.error.value" role="alert">{{ t(errorKey(like.error.value)) }}</small>
+    <small v-if="like.error.value" role="alert">{{ errorText(like.error.value) }}</small>
   </article>
 </template>

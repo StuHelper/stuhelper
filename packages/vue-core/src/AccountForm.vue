@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, type Component } from 'vue'
-import { errorKey } from './index'
+import { useErrorText } from './index'
 import { useI18n } from 'vue-i18n'
 const props = defineProps<{ busy: boolean; error: unknown; inputComponent?: Component }>()
 const emit = defineEmits<{ login: [{ username: string; password: string }]; clearError: [] }>()
@@ -18,6 +18,7 @@ function submit() {
   emit('login', { username: username.value, password: password.value })
   password.value = ''
 }
+const errorText = useErrorText()
 </script>
 <template>
   <form class="login stack" @submit.prevent="submit">
@@ -46,7 +47,7 @@ function submit() {
         @input="update('password', $event)"
       />
     </label>
-    <p v-if="error" role="alert">{{ t(errorKey(error)) }}</p>
+    <p v-if="error" role="alert">{{ errorText(error) }}</p>
     <slot name="submit">
       <button class="btn btn-primary" type="submit" :disabled="busy">{{ t('auth.login') }}</button>
     </slot>

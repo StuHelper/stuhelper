@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import AttachmentPreviewModal from '../../shared/ui/AttachmentPreviewModal.vue'
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Alert, Button, Descriptions, DescriptionsItem, Tag } from 'ant-design-vue'
+import { Alert, Button } from 'ant-design-vue'
 import { useFormat } from '@stuhelper/vue-core'
-import { stateColor } from '../../shared/ui/state-color'
+import { useDirectModeration } from './api'
 import type { AdminEntry, Schema } from './api'
 import { diffText } from './textDiff'
 
@@ -15,13 +14,13 @@ const props = defineProps<{
 }>()
 const showDiff = defineModel<boolean>('showDiff', { required: true })
 const { t, te } = useI18n()
-const attachment = ref<{ url: string; name: string }>()
+const emit = defineEmits<{ preview: [file: { url: string; name: string }] }>()
 function fieldLabel(key: string) {
   const path = `page.moderation.fields.${props.task?.module}.${key}`
   return te(path) ? t(path) : key
 }
 const format = useFormat()
-const dimensions = ['recommendation', 'quality', 'difficulty', 'workload', 'grading'] as const
+const adapter = useDirectModeration()
 const append = computed(() => props.spec?.proposal_mode === 'append')
 const proposed = computed(
   () =>
@@ -36,53 +35,7 @@ const proposedSegments = computed(() => {
 </script>
 
 <template>
-  <Descriptions v-if="entry" :column="{ xs: 1, sm: 2 }" size="small" bordered>
-    <DescriptionsItem :label="t('page.moderation.contentKind')">
-      {{ t(`page.moderation.kind.${entry.kind}`) }}
-    </DescriptionsItem>
-    <DescriptionsItem :label="t('page.moderation.target')">
-      <span class="break-words">{{ entry.target_name }}</span>
-    </DescriptionsItem>
-    <DescriptionsItem v-if="entry.term_name" :label="t('page.moderation.term')">
-      {{ entry.term_name }}
-    </DescriptionsItem>
-    <DescriptionsItem :label="t('page.common.status')">
-      <Tag :color="stateColor(entry.state)">{{ t(`page.moderation.state.${entry.state}`) }}</Tag>
-      <Tag v-if="entry.featured" color="green">
-        {{ t('page.moderation.featured') }}
-      </Tag>
-    </DescriptionsItem>
-    <DescriptionsItem :label="t('page.moderation.author')">
-      {{ !entry.signed ? t('page.moderation.anonymous') : t('page.moderation.signed') }}
-      <bdi v-if="entry.signed && entry.author"> · @{{ entry.author.username }}</bdi>
-    </DescriptionsItem>
-    <DescriptionsItem :label="t('page.common.revision')">
-      {{ format.number(entry.revision) }}
-    </DescriptionsItem>
-    <DescriptionsItem :label="t('page.moderation.publishedAt')">
-      {{ entry.published_at ? format.dateTime(entry.published_at) : t('page.common.notProvided') }}
-    </DescriptionsItem>
-    <DescriptionsItem v-if="entry.kind === 'course'" :label="t('page.moderation.teacher')">
-      {{ entry.teacher_names.join(', ') || t('page.moderation.noTeacher') }}
-    </DescriptionsItem>
-  </Descriptions>
-
-  <section v-if="entry" class="rounded border border-border p-4">
-    <h3 v-if="entry.title" class="mb-2 text-base font-semibold">
-      {{ entry.title }}
-    </h3>
-    <p class="whitespace-pre-wrap break-words">{{ entry.body }}</p>
-    <div v-if="entry.ratings" class="mt-3 flex flex-wrap gap-2">
-      <Tag v-for="name in dimensions" :key="name">
-        {{ t(`page.moderation.ratings.${name}.label`) }} ·
-        {{
-          entry.ratings[name]
-            ? t(`page.moderation.ratings.${name}.level${entry.ratings[name]}`)
-            : t('page.moderation.unrated')
-        }}
-      </Tag>
-    </div>
-  </section>
+  <component v-if="entry" :is="adapter.summary" :entry="entry" />
   <section v-else-if="task" class="rounded border border-border p-4">
     <h3 v-if="task.preview.title" class="mb-2 text-base font-semibold">
       {{ task.preview.title }}
@@ -104,13 +57,12 @@ const proposedSegments = computed(() => {
       <Button
         v-if="file.preview_url"
         type="link"
-        @click="attachment = { url: file.preview_url, name: file.filename }"
+        @click="emit('preview', { url: file.preview_url, name: file.filename })"
         >{{ file.filename }}</Button
       >
       <span v-else>{{ file.filename }}</span> · {{ file.mime_type }} ·
       {{ format.bytes(file.size_bytes) }}
     </div>
-    <AttachmentPreviewModal v-if="attachment" v-bind="attachment" @close="attachment = undefined" />
   </template>
   <section v-if="proposed !== undefined" class="rounded border border-border p-4">
     <div class="mb-2 flex flex-wrap items-center justify-between gap-2">

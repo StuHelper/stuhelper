@@ -1,5 +1,11 @@
 import { HttpError, type components, type HttpClient } from '@stuhelper/client-core'
-import { useRuntime, useScopedMutation, useScopedPages, useScopedQuery } from '@stuhelper/vue-core'
+import {
+  type MutationInput,
+  useRuntime,
+  useScopedMutation,
+  useScopedPages,
+  useScopedQuery,
+} from '@stuhelper/vue-core'
 
 type Schema = components['schemas']
 export type Notification = Schema['Notification']
@@ -37,7 +43,7 @@ export function useNotificationPreferences() {
   )
 }
 
-function useSummaryMutation<T>(
+function useSummaryMutation<T extends MutationInput>(
   write: (http: HttpClient, input: T, key: string) => Promise<Summary>,
 ) {
   const { client, sessionEpoch } = useRuntime()

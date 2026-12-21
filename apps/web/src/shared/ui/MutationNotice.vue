@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { useErrorText } from './messages'
+import { useErrorText } from '@stuhelper/vue-core'
 
 // Shows the outcome of a write. An unknown outcome offers only a retry of the
 // original request, never a fresh submission.
@@ -16,14 +16,14 @@ const errorText = useErrorText()
     class="notice notice-warning"
     role="alert"
   >
-    <span>{{ error === 'write_response_unrecognized' ? errorText(error) : t('common.uncertain') }}</span>
+    <span>{{ t('common.uncertain') }}</span>
     <button
       class="btn btn-sm"
       type="button"
       :disabled="busy"
       @click="emit('retry')"
     >
-      {{ t(error === 'write_response_unrecognized' ? 'common.refresh' : 'common.retryOriginal') }}
+      {{ t('common.retryOriginal') }}
     </button>
   </div>
   <p

@@ -10,3 +10,9 @@ export function combine(files: Bundles) {
   }
   return messages
 }
+
+export interface LocaleBundleSource {
+  locales: readonly string[]
+  initial: Bundles
+  load(locale: string): Promise<Record<string, string>>
+}

@@ -22,7 +22,7 @@ const props = defineProps<{
 }>()
 const { t } = useI18n()
 const format = useFormat()
-const ratingText = useRatingText(() => props.schoolId, 'browse')
+const ratingText = useRatingText('browse')
 const summary = useReviewSummary(
   () => props.schoolId,
   props.kind,

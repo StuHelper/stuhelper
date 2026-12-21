@@ -3,8 +3,9 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Button, Card, Form, FormItem, Input, Select } from 'ant-design-vue'
 import { violationCategories } from './violationCategories'
-import { entryKinds, entryStates, taskStates } from './moderationRows'
-import type { Schema, ModerationFilter } from './api'
+import { taskStates } from './moderationRows'
+import { useDirectModeration, type Schema, type ModerationFilter } from './api'
+const adapter = useDirectModeration()
 
 const props = defineProps<{
   mode: 'queue' | 'content'
@@ -23,7 +24,7 @@ const moduleOptions = computed(() =>
   }),
 )
 const stateOptions = computed(() =>
-  (props.mode === 'queue' ? taskStates : entryStates).map((value) => ({
+  (props.mode === 'queue' ? taskStates : adapter.states).map((value) => ({
     value,
     label: t(
       props.mode === 'queue'
@@ -37,7 +38,7 @@ const contentKindOptions = computed(() =>
     ? props.kinds
         .filter((k) => !filters.value.module || filters.value.module === k.module)
         .map((k) => k.kind)
-    : entryKinds
+    : adapter.kinds
   ).map((value) => ({
     value,
     label: t(

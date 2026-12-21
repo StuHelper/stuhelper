@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Button, Card, Table } from 'ant-design-vue'
-import { errorCode } from '@stuhelper/vue-core'
+import { useFormat, errorCode } from '@stuhelper/vue-core'
 import { useAudit } from './api'
 import AdminPage from '../../shared/ui/AdminPage.vue'
 import LoadState from '../../shared/ui/LoadState.vue'
@@ -10,7 +10,8 @@ import type { Scope } from '../../shared/scope'
 import { useFilter } from '../../shared/scope'
 import ScopeFilter from './ScopeFilter.vue'
 import ScopeTags from './ScopeTags.vue'
-const { t, locale } = useI18n()
+const { t } = useI18n()
+const format = useFormat()
 const filter = useFilter()
 const cursor = ref('')
 const history = ref<string[]>([])
@@ -59,7 +60,7 @@ const columns = computed(() => [
           >
             <template #bodyCell="{ column, record }">
               <template v-if="column.key === 'time'">{{
-                new Date(record.created_at).toLocaleString(locale)
+                format.dateTime(record.created_at)
               }}</template>
               <code v-else-if="column.key === 'action'" class="text-xs">{{ record.action }}</code>
               <bdi v-else-if="column.key === 'actor'" class="break-all">{{ record.actor_id }}</bdi>

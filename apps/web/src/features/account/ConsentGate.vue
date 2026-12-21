@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import { FileCheck2, LogOut } from 'lucide-vue-next'
-import { errorKey, errorCode, isolate } from '@stuhelper/vue-core'
+import { useErrorText, errorCode, isolate } from '@stuhelper/vue-core'
 import { useConsent } from './api'
 import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
 defineEmits<{ logout: [] }>()
@@ -9,6 +9,7 @@ defineProps<{ gate?: boolean }>()
 const { t } = useI18n()
 const { activeVersion, checked, accept, error, refetch, submit } = useConsent()
 const sending = accept.isPending
+const errorText = useErrorText()
 </script>
 
 <template>
@@ -35,7 +36,7 @@ const sending = accept.isPending
           </li>
         </ul>
         <p v-if="accept.error.value" class="notice notice-error" role="alert">
-          {{ t(errorKey(accept.error.value)) }}
+          {{ errorText(accept.error.value) }}
         </p>
         <div class="form-actions">
           <button class="btn btn-primary" type="submit" :disabled="!checked || sending">

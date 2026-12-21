@@ -22,25 +22,29 @@ const target = ref<Entry>()
 const reason = ref('')
 const valid = computed(() => principal.value?.is_super_admin || !!reason.value.trim())
 const status = entry.status === 'active' ? 'inactive' : 'active'
-const { mutate, error, isPending } = useScopedMutation<'merge' | 'state'>(
-  async (http, action, key) => {
-    if (action === 'merge' && !target.value) return
-    await updateLifecycle(
-      http,
-      structure.slug,
-      kind,
-      entry,
-      action === 'merge' ? target.value : undefined,
-      reason.value.trim() || undefined,
-      key,
-    )
-    emit('saved')
-  },
-)
+const { mutate, error, isPending } = useScopedMutation<{
+  action: 'merge' | 'state'
+  school: string
+  kind: Kind
+  entry: Entry
+  target?: Entry
+  reason?: string
+}>(async (http, { action, school, kind, entry, target, reason }, key) => {
+  if (action === 'merge' && !target) return
+  await updateLifecycle(http, school, kind, entry, target, reason, key)
+  emit('saved')
+})
 watch(isPending, (value) => emit('busy', value))
 function act(action: 'merge' | 'state') {
   if (isPending.value) return
-  mutate(action)
+  mutate({
+    action,
+    school: structure.slug,
+    kind,
+    entry,
+    target: action === 'merge' ? target.value : undefined,
+    reason: reason.value.trim() || undefined,
+  })
 }
 </script>
 <template>

@@ -1,5 +1,5 @@
 import { useScopedInfiniteQuery, useScopedQuery } from '@stuhelper/vue-core'
-import type { Schema } from '../academic/api'
+import type { Schema } from '../../shared/school'
 import { subjectPath } from '../academic/paths'
 import { withFilters } from '../../shared/pageFilters'
 

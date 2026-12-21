@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { errorKey } from '@stuhelper/vue-core'
+import { useErrorText, errorKey } from '@stuhelper/vue-core'
 import AsyncState from '../../shared/ui/AsyncState.vue'
 import ProfileAvatar from './ProfileAvatar.vue'
 import { usePublicProfile } from './api'
@@ -11,13 +11,14 @@ const { t } = useI18n()
 const { data, error, isPending, refetch } = usePublicProfile(
   () => props.username ?? String(route.params.username),
 )
+const errorText = useErrorText()
 </script>
 
 <template>
   <div :class="{ 'public-profile': !preview }">
     <p v-if="error" role="alert" class="notice notice-error">
       <strong v-if="errorKey(error) === 'error.not_found'">404 ·</strong>
-      {{ t(errorKey(error)) }}
+      {{ errorText(error) }}
       <button v-if="errorKey(error) !== 'error.not_found'" class="btn btn-sm" @click="refetch()">
         {{ t('common.retry') }}
       </button>

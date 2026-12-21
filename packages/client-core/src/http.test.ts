@@ -1,3 +1,4 @@
+import { deferred } from '../../test-utils/deferred'
 import { expect, it, vi } from 'vitest'
 import { QueryObserver } from '@tanstack/query-core'
 import {
@@ -6,7 +7,6 @@ import {
   HttpClient,
   HttpError,
   GuardChallengeCoordinator,
-  Mutation,
   RateLimitTracker,
 } from './index'
 function setup(send: (r: Request) => Promise<Response>, guard?: GuardChallengeCoordinator) {
@@ -64,16 +64,13 @@ it('waits through a pending challenge then replays the frozen mutation', async (
       ? new Response(null, { status: 403, headers: { 'X-Guard-Challenge': 'required' } })
       : Response.json({ revision: 1 })
   }, new GuardChallengeCoordinator(handler))
-  const m = new Mutation((key) =>
-    http.api().PUT('/api/v1/admin/policies/{key}', {
-      params: { path: { key: 'k' }, header: { 'Idempotency-Key': key } },
-      body: { expected_revision: 0, reason: 'x', value: true },
-    }),
-  )
-  await m.replay()
+  const key = crypto.randomUUID()
+  await http.api().PUT('/api/v1/admin/policies/{key}', {
+    params: { path: { key: 'k' }, header: { 'Idempotency-Key': key } },
+    body: { expected_revision: 0, reason: 'x', value: true },
+  })
   expect(handler).toHaveBeenCalledTimes(2)
-  await m.replay()
-  expect(keys).toEqual([m.key, m.key, m.key])
+  expect(keys).toEqual([key, key])
 })
 it('tracks 429 cooldown', async () => {
   vi.useFakeTimers()
@@ -279,8 +276,8 @@ it('never caches binary previews and revokes their lifetime on auth failure', as
     http.preview('/api/v1/resources/1234567890/files/abc/preview', new AbortController().signal)
   expect(await (await preview()).text()).toBe('binary')
   expect(http.cache.size).toBe(0)
-  status = 403
-  await expect(preview()).rejects.toMatchObject({ status: 403 })
+  status = 401
+  await expect(preview()).rejects.toMatchObject({ status: 401 })
   expect(session.aborted).toBe(true)
 })
 it('rejects oversized and cross-origin previews before reading the body', async () => {
@@ -322,7 +319,7 @@ it('retries guarded previews once and preserves problem codes', async () => {
     code: 'consent_required',
     handled: true,
   })
-  expect(session.aborted).toBe(true)
+  expect(session.aborted).toBe(false)
   expect(send).toHaveBeenCalledTimes(3)
 })
 it('cancels an unsupported preview stream without consuming it', async () => {
@@ -339,7 +336,7 @@ it('cancels an unsupported preview stream without consuming it', async () => {
   expect(cancel).toHaveBeenCalledOnce()
 })
 
-it('allows queue and managed previews only on their scoped same-origin routes', async () => {
+it('accepts queue and managed previews but rejects path normalization', async () => {
   const { http } = setup(
     async () => new Response('preview', { headers: { 'Content-Type': 'text/plain' } }),
   )
@@ -347,12 +344,12 @@ it('allows queue and managed previews only on their scoped same-origin routes', 
     http.preview('/api/v1/' + scope + '/files/abc/preview', new AbortController().signal)
   await expect(preview('admin/resources/versions/def')).resolves.toBeInstanceOf(Blob)
   await expect(preview('admin/resources/123/versions/def')).resolves.toBeInstanceOf(Blob)
-  await expect(preview('resources/123/versions/def')).rejects.toMatchObject({ status: 400 })
-  await expect(preview('admin/resources/123')).rejects.toMatchObject({ status: 400 })
+  await expect(preview('resources/123/../def')).rejects.toMatchObject({ status: 400 })
+  await expect(preview('admin/resources/123%2Fdef')).rejects.toMatchObject({ status: 400 })
   expect(http.cache.size).toBe(0)
 })
 
-it('only previews same-origin community images on the three image routes', async () => {
+it('previews same-origin community images and rejects non-image endpoints', async () => {
   const send = vi.fn(async (r: Request) => {
     expect([r.credentials, r.cache, r.redirect]).toEqual(['same-origin', 'no-store', 'error'])
     return new Response('image', { headers: { 'Content-Type': 'image/png' } })
@@ -366,10 +363,10 @@ it('only previews same-origin community images on the three image routes', async
   ])
     await expect(read(path)).resolves.toBeInstanceOf(Blob)
   for (const path of [
-    'community/posts/0234567890/images/abc',
+    'community/posts/123/images/not-an-id',
     'community/posts/1234567890/images/abc?download=1',
-    'admin/community/comments/abc/images/def/preview',
-    'community/managed/abc/images/def/preview',
+    'admin/community/comments/abc/images/def/download',
+    'community/managed/abc/images/def#',
   ])
     await expect(read(path)).rejects.toMatchObject({ status: 400 })
   await expect(
@@ -440,6 +437,106 @@ it('revalidates a challenged reveal and purges active work on a terminal denial'
   ).rejects.toMatchObject({ status: 403, handled: true })
   expect(send).toHaveBeenCalledTimes(2)
   expect(denied).toHaveBeenCalledWith(403)
-  expect(signal.aborted).toBe(true)
+  expect(signal.aborted).toBe(false)
   expect(http.cache.size).toBe(0)
+})
+
+const previewPath = '/api/v1/groups/team_1/files/abc-def/preview'
+it.each([401, 403] as const)(
+  'handles preview %s on headers before the problem body completes',
+  async (status) => {
+    const body = deferred<unknown>()
+    const started = deferred<void>()
+    const response = new Response(null, { status })
+    vi.spyOn(response, 'json').mockImplementation(() => {
+      started.resolve()
+      return body.promise
+    })
+    const denied = vi.fn()
+    const http = new HttpClient({
+      baseUrl: 'http://localhost',
+      scope: () => ({ principal: 'p', school: '', locale: 'en-US' }),
+      csrf: () => '',
+      onAuthError: denied,
+      transport: async () => response,
+    })
+    http.cache.set('cached', 'tag', 'data')
+    const old = http.api()
+    const binary = http.binarySignal
+    const result = http.preview(previewPath, new AbortController().signal)
+    await started.promise
+    expect(denied).toHaveBeenCalledWith(status)
+    expect(http.cache.size).toBe(0)
+    expect(binary.aborted).toBe(status === 401)
+    await expect(old.GET(path)).rejects.toMatchObject({ name: 'AbortError' })
+    body.reject(new DOMException('Aborted', 'AbortError'))
+    await expect(result).rejects.toMatchObject({
+      status,
+      handled: true,
+      code: status === 401 ? 'unauthorized' : 'forbidden',
+    })
+    http.clear()
+    expect(binary.aborted).toBe(true)
+    expect(http.binarySignal.aborted).toBe(false)
+  },
+)
+it('honours caller cancellation without skipping 401 header processing', async () => {
+  const caller = new AbortController()
+  const { http } = setup(async () => {
+    caller.abort()
+    return new Response(null, { status: 401 })
+  })
+  const signal = http.binarySignal
+  await expect(http.preview(previewPath, caller.signal)).rejects.toMatchObject({
+    name: 'AbortError',
+  })
+  expect(signal.aborted).toBe(true)
+})
+it('accepts scoped module paths and rejects normalized, encoded and non-preview routes', async () => {
+  const send = vi.fn(async (r: Request) => {
+    expect([r.redirect, r.cache, r.credentials]).toEqual(['error', 'no-store', 'same-origin'])
+    return r.method === 'POST'
+      ? Response.json({ username: 'demo' })
+      : new Response('ok', { headers: { 'Content-Type': 'text/plain' } })
+  })
+  const { http } = setup(send)
+  const reveal = '/api/v1/admin/ee_guard/items/abc/author-reveal'
+  const signal = new AbortController().signal
+  await expect(http.revealAuthor(reveal, '')).resolves.toMatchObject({ username: 'demo' })
+  await expect(http.preview('/api/v1/ee_assets/images/ab/preview', signal)).resolves.toBeInstanceOf(
+    Blob,
+  )
+  for (const part of ['.', '..', '%2e%2e', 'a%2Fb', 'a%5cb', 'a\\b', 'a?b', 'a#b']) {
+    await expect(http.revealAuthor(reveal.replace('items', part), '')).rejects.toMatchObject({
+      status: 400,
+    })
+    await expect(http.preview(previewPath.replace('team_1', part), signal)).rejects.toMatchObject({
+      status: 400,
+    })
+  }
+  for (const route of [
+    path,
+    reveal,
+    'http://localhost' + previewPath,
+    previewPath + '?',
+    previewPath + '#',
+  ])
+    await expect(http.preview(route, signal)).rejects.toMatchObject({ status: 400 })
+  expect(send).toHaveBeenCalledTimes(2)
+})
+it.each([
+  [404, 'not_found'],
+  [409, 'conflict'],
+  [413, 'payload_too_large'],
+  [415, 'unsupported_media_type'],
+  [422, 'invalid'],
+  [429, 'rate_limited'],
+  [503, 'internal'],
+] as const)('maps non-JSON %s on JSON and binary requests', async (status, code) => {
+  const { http } = setup(async () => new Response('proxy', { status }))
+  await expect(http.api().GET(path)).rejects.toMatchObject({ status, code })
+  await expect(http.preview(previewPath, new AbortController().signal)).rejects.toMatchObject({
+    status,
+    code,
+  })
 })

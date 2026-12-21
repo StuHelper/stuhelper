@@ -2,13 +2,14 @@
 import { Alert, Button } from 'ant-design-vue'
 import { useI18n } from 'vue-i18n'
 import { HttpError } from '@stuhelper/client-core'
-import { errorKey } from '@stuhelper/vue-core'
+import { useErrorText } from '@stuhelper/vue-core'
 defineProps<{ error: unknown; read?: boolean; canReload?: boolean }>()
 defineEmits<{ reload: [] }>()
 const { t } = useI18n()
+const errorText = useErrorText()
 </script>
 <template>
-  <Alert v-if="error" type="error" show-icon :message="t(errorKey(error))">
+  <Alert v-if="error" type="error" show-icon :message="errorText(error)">
     <template #action>
       <Button
         v-if="read || (canReload && error instanceof HttpError && error.status === 409)"

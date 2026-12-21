@@ -2,7 +2,12 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Folder, FolderPlus, Bookmark } from 'lucide-vue-next'
-import { useScopedPages, useScopedMutation, errorCode } from '@stuhelper/vue-core'
+import {
+  useScopedPages,
+  useDebouncedValue,
+  useScopedMutation,
+  errorCode,
+} from '@stuhelper/vue-core'
 import { usePageFilters } from '../../shared/pageFilters'
 import PageHeader from '../../shared/ui/PageHeader.vue'
 import ChipScroller from '../../shared/ui/ChipScroller.vue'
@@ -21,7 +26,7 @@ import {
   type Item,
   type Kind,
 } from './state'
-import type { Schema } from '../academic/api'
+import type { Schema } from '../../shared/school'
 const { t } = useI18n()
 const {
   values: f,
@@ -40,13 +45,15 @@ const paths = {
   post: '/community/posts/',
   review: '/reviews/',
 }
+const searchQuery = useDebouncedValue(() => f.value.q)
+const requestFilters = computed(() => ({ ...f.value, q: searchQuery.value }))
 const { data, error, isPending, refetch, isFetchingNextPage, fetchNextPage } = useScopedPages<
   Schema['FavoritePage']
 >({
   name: 'favorite-items',
-  args: () => f.value,
+  args: () => requestFilters.value,
   load: async (api, cursor) => {
-    const { folder_id, kind, sort, q } = f.value
+    const { folder_id, kind, sort, q } = requestFilters.value
     return (
       await api().GET('/api/v1/favorites/items', {
         params: {

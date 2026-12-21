@@ -9,7 +9,7 @@ import { dimensionNames } from './levels'
 // shape in right-to-left languages too; the label text itself keeps its own direction.
 const props = withDefaults(defineProps<{ series: { name: string; values: number[] }[]; size?: number; schoolId?: string }>(), { size: 340, schoolId: undefined })
 const { t } = useI18n()
-const ratingText = useRatingText(() => props.schoolId, 'browse')
+const ratingText = useRatingText('browse')
 const colors = ['var(--accent-fill)', 'var(--c-pink)', 'var(--c-green)', 'var(--c-orange)', 'var(--c-purple)']
 const c = 130
 const R = 84

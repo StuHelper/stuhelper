@@ -18,7 +18,7 @@ import { useRoles, type Role } from './api'
 import AdminPage from '../../shared/ui/AdminPage.vue'
 import LoadState from '../../shared/ui/LoadState.vue'
 import { stopExpandedSelectEscape } from '../../shared/ui/popupEscape'
-import { errorKey, useRuntime, errorCode } from '@stuhelper/vue-core'
+import { useErrorText, useRuntime, errorCode } from '@stuhelper/vue-core'
 import ReasonInput from '../../shared/ui/ReasonInput.vue'
 import { covers, schoolScope } from '../../shared/scope'
 const { t } = useI18n()
@@ -69,6 +69,7 @@ function submit() {
 function close() {
   if (!save.isPending.value) draft.value = undefined
 }
+const errorText = useErrorText()
 </script>
 <template>
   <AdminPage :title="t('roles.title')" :description="t('page.access.intro')">
@@ -159,7 +160,7 @@ function close() {
           />
         </FormItem>
         <ReasonInput v-model="reason" />
-        <Alert v-if="save.error.value" type="error" :message="t(errorKey(save.error.value))" />
+        <Alert v-if="save.error.value" type="error" :message="errorText(save.error.value)" />
         <Button
           class="mt-3"
           html-type="submit"
@@ -180,7 +181,7 @@ function close() {
       <form v-if="draft && deleting" class="flex flex-col gap-3" @submit.prevent="submit">
         <Alert type="warning" :message="t('roles.confirm', { code: draft.code })" />
         <ReasonInput v-model="reason" />
-        <Alert v-if="save.error.value" type="error" :message="t(errorKey(save.error.value))" />
+        <Alert v-if="save.error.value" type="error" :message="errorText(save.error.value)" />
         <div class="flex gap-2">
           <Button danger html-type="submit" type="primary" :loading="save.isPending.value">{{
             t('roles.delete')

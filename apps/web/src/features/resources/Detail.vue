@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { useVisibleContent } from '../../shared/composables/visibleContent'
 import FavoriteButton from '../favorites/FavoriteButton.vue'
-import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useScopedMutation, useScopedQuery, useFormat, errorCode } from '@stuhelper/vue-core'
-import type { Schema } from '../academic/api'
+import type { Schema } from '../../shared/school'
 import { violationCategories } from '../moderation/categories'
 import AsyncState from '../../shared/ui/AsyncState.vue'
 import PageHeader from '../../shared/ui/PageHeader.vue'
@@ -17,11 +18,7 @@ const route = useRoute(),
   { t } = useI18n()
 const format = useFormat()
 const code = computed(() => String(route.params.code))
-const {
-  data: r,
-  error,
-  refetch,
-} = useScopedQuery(
+const detail = useScopedQuery(
   'resource',
   async (api) =>
     (
@@ -30,13 +27,13 @@ const {
       })
     ).data!,
   () => code.value,
+  { refetchOnWindowFocus: true },
 )
-// Revalidate live visibility when the reader returns from another tab.
+const { error, refetch } = detail
+const r = useVisibleContent(detail)
 function refresh() {
   void refetch()
 }
-onMounted(() => window.addEventListener('focus', refresh))
-onBeforeUnmount(() => window.removeEventListener('focus', refresh))
 const index = ref(0)
 watch(code, () => (index.value = 0))
 const file = computed(() => r.value?.version.files[index.value])
@@ -111,7 +108,7 @@ const send = useScopedMutation<Schema['RequestBody']>(async (http, body, key) =>
             class="btn"
             @click="
               () => {
-                kind = r.mine ? 'delete_request' : 'report'
+                kind = r?.mine ? 'delete_request' : 'report'
                 send.reset()
                 dialog = true
               }

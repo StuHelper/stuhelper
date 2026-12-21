@@ -7,7 +7,7 @@ import {
   useSchoolScope,
   useRuntime,
   errorCode,
-  errorKey,
+  useErrorText,
 } from '@stuhelper/vue-core'
 import { useI18n } from 'vue-i18n'
 import {
@@ -168,6 +168,7 @@ function save(remove = false) {
   if (!item.parent_id) delete item.parent_id
   mutation.mutate({ item, remove })
 }
+const errorText = useErrorText()
 </script>
 <template>
   <AdminPage :title="t(directory ? 'resources.directories' : 'resources.categories')">
@@ -291,7 +292,7 @@ function save(remove = false) {
           <Alert
             v-if="mutation.error.value"
             type="error"
-            :message="t(errorKey(mutation.error.value))"
+            :message="errorText(mutation.error.value)"
           />
           <Button
             type="primary"
