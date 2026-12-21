@@ -372,6 +372,71 @@ CREATE INDEX reviews_author ON core.reviews (author_id,id DESC);
 CREATE INDEX reviews_root ON core.reviews (root_id,state,id);
 CREATE INDEX reviews_moderation ON core.reviews (school_id,campus_id,state,id DESC);
 
+CREATE TABLE core.review_target_stats (
+    school_id uuid NOT NULL REFERENCES core.schools(id),
+    target_kind text NOT NULL CHECK (target_kind IN ('course','teacher')),
+    target_id uuid NOT NULL,
+    review_count int NOT NULL DEFAULT 0 CHECK (review_count >= 0),
+    recommendation_sum int NOT NULL DEFAULT 0 CHECK (recommendation_sum >= 0),
+    PRIMARY KEY (target_kind,target_id)
+);
+CREATE INDEX review_target_stats_school ON core.review_target_stats (school_id,target_kind,target_id);
+
+-- +goose StatementBegin
+CREATE FUNCTION core.init_review_target_stats() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO core.review_target_stats(school_id,target_kind,target_id)
+    VALUES (NEW.school_id,TG_ARGV[0],NEW.id) ON CONFLICT DO NOTHING;
+    RETURN NULL;
+END
+$$;
+-- +goose StatementEnd
+CREATE TRIGGER course_stats AFTER INSERT ON core.courses
+    FOR EACH ROW EXECUTE FUNCTION core.init_review_target_stats('course');
+CREATE TRIGGER teacher_stats AFTER INSERT ON core.teachers
+    FOR EACH ROW EXECUTE FUNCTION core.init_review_target_stats('teacher');
+
+-- +goose StatementBegin
+CREATE FUNCTION core.sync_review_target_stats() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    delta record;
+    -- INSERT and DELETE each expose only one transition relation.
+    added constant text := 'SELECT school_id,target_kind,target_id,ratings,1 AS n FROM new_rows
+                            WHERE state=''published'' AND kind<>''reply''';
+    removed constant text := 'SELECT school_id,target_kind,target_id,ratings,-1 AS n FROM old_rows
+                              WHERE state=''published'' AND kind<>''reply''';
+    changes text := CASE TG_OP WHEN 'INSERT' THEN added WHEN 'DELETE' THEN removed
+                             ELSE removed || ' UNION ALL ' || added END;
+BEGIN
+    -- PG18 forbids UPDATE OF with transition tables. Discard zero deltas
+    -- before acquiring any stats locks, including votes and text-only edits.
+    FOR delta IN EXECUTE '
+        SELECT school_id,target_kind,target_id,sum(n) AS samples,
+               sum(n*(ratings->>''recommendation'')::int) AS points
+        FROM (' || changes || ') changes
+        GROUP BY school_id,target_kind,target_id
+        HAVING sum(n)<>0 OR sum(n*(ratings->>''recommendation'')::int)<>0
+        ORDER BY target_kind,target_id'
+    LOOP
+        UPDATE core.review_target_stats SET
+            review_count=review_count+delta.samples,
+            recommendation_sum=recommendation_sum+delta.points
+        WHERE target_kind=delta.target_kind AND target_id=delta.target_id AND school_id=delta.school_id;
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'missing review target stats';
+        END IF;
+    END LOOP;
+    RETURN NULL;
+END
+$$;
+-- +goose StatementEnd
+CREATE TRIGGER review_stats_insert AFTER INSERT ON core.reviews REFERENCING NEW TABLE AS new_rows
+    FOR EACH STATEMENT EXECUTE FUNCTION core.sync_review_target_stats();
+CREATE TRIGGER review_stats_update AFTER UPDATE ON core.reviews REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows
+    FOR EACH STATEMENT EXECUTE FUNCTION core.sync_review_target_stats();
+CREATE TRIGGER review_stats_delete AFTER DELETE ON core.reviews REFERENCING OLD TABLE AS old_rows
+    FOR EACH STATEMENT EXECUTE FUNCTION core.sync_review_target_stats();
+
 CREATE TABLE core.review_teachers (
     review_id uuid NOT NULL REFERENCES core.reviews(id) ON DELETE CASCADE,
     teacher_id uuid NOT NULL REFERENCES core.teachers(id),
@@ -406,6 +471,7 @@ CREATE TABLE core.review_drafts (
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE INDEX review_drafts_author_recent ON core.review_drafts (author_id,updated_at DESC,id DESC);
 CREATE INDEX review_drafts_expires ON core.review_drafts (expires_at);
 CREATE INDEX review_drafts_author ON core.review_drafts (author_id,school_id,target_id);
 
@@ -417,7 +483,7 @@ CREATE TABLE core.review_votes (
     updated_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (review_id,user_id)
 );
-CREATE INDEX review_votes_user ON core.review_votes (user_id,updated_at DESC);
+CREATE INDEX review_votes_user ON core.review_votes (user_id,updated_at DESC,review_id DESC);
 
 CREATE TABLE platform.moderation_tasks (
     id uuid PRIMARY KEY DEFAULT uuidv7(),
@@ -676,18 +742,46 @@ CREATE INDEX community_posts_fts ON core.community_posts USING gin(search_tsv);
 CREATE INDEX community_posts_trgm ON core.community_posts USING gin(core.join_text(ARRAY[short_code,title,body] || tags) extensions.gin_trgm_ops);
 CREATE INDEX community_posts_tokens ON core.community_posts USING gin(core.search_tokens(ARRAY[short_code,title,body] || tags));
 
+CREATE VIEW core.visible_courses AS
+SELECT c.*,s.slug AS school_slug FROM core.courses c JOIN core.schools s ON s.id=c.school_id
+WHERE c.status='active' AND s.status='active';
+
+CREATE VIEW core.visible_teachers AS
+SELECT t.*,s.slug AS school_slug FROM core.teachers t JOIN core.schools s ON s.id=t.school_id
+WHERE t.status='active' AND s.status='active';
+
+CREATE VIEW core.visible_resources AS
+SELECT r.*,s.slug AS school_slug FROM core.resources r JOIN core.schools s ON s.id=r.school_id
+JOIN core.courses c ON c.id=r.course_id
+WHERE r.state='published' AND r.active_version_id IS NOT NULL AND s.status='active' AND c.status='active';
+
 -- +goose StatementBegin
 CREATE FUNCTION core.community_link_available(sid uuid, kind text, target uuid) RETURNS boolean
 LANGUAGE sql STABLE AS $$
     SELECT CASE kind
       WHEN '' THEN target IS NULL
-      WHEN 'course' THEN EXISTS(SELECT FROM core.courses WHERE school_id=sid AND id=target AND status='active')
-      WHEN 'teacher' THEN EXISTS(SELECT FROM core.teachers WHERE school_id=sid AND id=target AND status='active')
-      WHEN 'resource' THEN EXISTS(SELECT FROM core.resources r JOIN core.courses c ON c.id=r.course_id
-        WHERE r.school_id=sid AND r.id=target AND r.state='published' AND r.active_version_id IS NOT NULL AND c.status='active')
+      WHEN 'course' THEN EXISTS(SELECT FROM core.visible_courses WHERE school_id=sid AND id=target)
+      WHEN 'teacher' THEN EXISTS(SELECT FROM core.visible_teachers WHERE school_id=sid AND id=target)
+      WHEN 'resource' THEN EXISTS(SELECT FROM core.visible_resources WHERE school_id=sid AND id=target)
       ELSE false END
 $$;
 -- +goose StatementEnd
+
+CREATE VIEW core.visible_community_posts AS
+SELECT p.*,s.slug AS school_slug FROM core.community_posts p JOIN core.schools s ON s.id=p.school_id
+WHERE p.state='published' AND s.status='active' AND core.community_link_available(p.school_id,p.linked_kind,p.linked_id);
+
+CREATE VIEW core.visible_reviews AS
+SELECT r.*,s.slug AS school_slug FROM core.reviews r JOIN core.schools s ON s.id=r.school_id
+WHERE r.state='published' AND s.status='active'
+  AND (r.root_id IS NULL OR EXISTS(SELECT FROM core.reviews root WHERE root.id=r.root_id AND root.state='published'));
+
+CREATE VIEW core.visible_targets AS
+SELECT 'course'::text AS target_kind,id AS target_id,school_id,school_slug,short_code,name AS title FROM core.visible_courses
+UNION ALL SELECT 'teacher',id,school_id,school_slug,short_code,name FROM core.visible_teachers
+UNION ALL SELECT 'resource',id,school_id,school_slug,short_code,title FROM core.visible_resources
+UNION ALL SELECT 'post',id,school_id,school_slug,short_code,title FROM core.visible_community_posts
+UNION ALL SELECT 'review',id,school_id,school_slug,short_code,coalesce(nullif(title,''),left(body,120)) FROM core.visible_reviews;
 
 CREATE TABLE core.community_post_images (
     post_id uuid NOT NULL REFERENCES core.community_posts(id),

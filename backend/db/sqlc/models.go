@@ -390,6 +390,14 @@ type CoreReviewDraft struct {
 	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
 }
 
+type CoreReviewTargetStat struct {
+	SchoolID          pgtype.UUID `json:"school_id"`
+	TargetKind        string      `json:"target_kind"`
+	TargetID          pgtype.UUID `json:"target_id"`
+	ReviewCount       int32       `json:"review_count"`
+	RecommendationSum int32       `json:"recommendation_sum"`
+}
+
 type CoreReviewTeacher struct {
 	ReviewID  pgtype.UUID `json:"review_id"`
 	TeacherID pgtype.UUID `json:"teacher_id"`
@@ -447,6 +455,150 @@ type CoreTerm struct {
 	Revision  int32              `json:"revision"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CoreVisibleCommunityPost struct {
+	ID           pgtype.UUID        `json:"id"`
+	ShortCode    string             `json:"short_code"`
+	SchoolID     pgtype.UUID        `json:"school_id"`
+	CampusID     pgtype.UUID        `json:"campus_id"`
+	Zone         string             `json:"zone"`
+	Channel      string             `json:"channel"`
+	AuthorID     pgtype.UUID        `json:"author_id"`
+	Anonymous    bool               `json:"anonymous"`
+	State        string             `json:"state"`
+	Pinned       bool               `json:"pinned"`
+	Locked       bool               `json:"locked"`
+	Title        string             `json:"title"`
+	Body         string             `json:"body"`
+	Tags         []string           `json:"tags"`
+	LinkedKind   string             `json:"linked_kind"`
+	LinkedID     pgtype.UUID        `json:"linked_id"`
+	MutualAid    []byte             `json:"mutual_aid"`
+	LikeCount    int32              `json:"like_count"`
+	CommentCount int32              `json:"comment_count"`
+	SearchTsv    interface{}        `json:"search_tsv"`
+	Revision     int32              `json:"revision"`
+	PublishedAt  pgtype.Timestamptz `json:"published_at"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	SchoolSlug   string             `json:"school_slug"`
+}
+
+type CoreVisibleCourse struct {
+	ID           pgtype.UUID        `json:"id"`
+	ShortCode    string             `json:"short_code"`
+	SchoolID     pgtype.UUID        `json:"school_id"`
+	CampusID     pgtype.UUID        `json:"campus_id"`
+	DepartmentID pgtype.UUID        `json:"department_id"`
+	CategoryID   pgtype.UUID        `json:"category_id"`
+	NatureID     pgtype.UUID        `json:"nature_id"`
+	CourseCode   string             `json:"course_code"`
+	Name         string             `json:"name"`
+	EnglishName  string             `json:"english_name"`
+	Credits      pgtype.Numeric     `json:"credits"`
+	Hours        pgtype.Numeric     `json:"hours"`
+	Description  string             `json:"description"`
+	Aliases      []string           `json:"aliases"`
+	FormerCodes  []string           `json:"former_codes"`
+	FormerNames  []string           `json:"former_names"`
+	Status       string             `json:"status"`
+	CanonicalID  pgtype.UUID        `json:"canonical_id"`
+	Revision     int64              `json:"revision"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	SchoolSlug   string             `json:"school_slug"`
+}
+
+type CoreVisibleResource struct {
+	ID               pgtype.UUID        `json:"id"`
+	ShortCode        string             `json:"short_code"`
+	SchoolID         pgtype.UUID        `json:"school_id"`
+	CampusID         pgtype.UUID        `json:"campus_id"`
+	CourseID         pgtype.UUID        `json:"course_id"`
+	TeacherID        pgtype.UUID        `json:"teacher_id"`
+	TermID           pgtype.UUID        `json:"term_id"`
+	DirectoryID      pgtype.UUID        `json:"directory_id"`
+	UploaderID       pgtype.UUID        `json:"uploader_id"`
+	State            string             `json:"state"`
+	CategoryID       pgtype.UUID        `json:"category_id"`
+	Title            string             `json:"title"`
+	Description      string             `json:"description"`
+	Tags             []string           `json:"tags"`
+	Attributes       []byte             `json:"attributes"`
+	OriginKind       string             `json:"origin_kind"`
+	OriginSource     string             `json:"origin_source"`
+	OriginAuthor     string             `json:"origin_author"`
+	OriginLicense    string             `json:"origin_license"`
+	ActiveVersionID  pgtype.UUID        `json:"active_version_id"`
+	PendingVersionID pgtype.UUID        `json:"pending_version_id"`
+	SearchTsv        interface{}        `json:"search_tsv"`
+	Revision         int32              `json:"revision"`
+	PublishedAt      pgtype.Timestamptz `json:"published_at"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+	SchoolSlug       string             `json:"school_slug"`
+}
+
+type CoreVisibleReview struct {
+	ID                   pgtype.UUID        `json:"id"`
+	ShortCode            string             `json:"short_code"`
+	SchoolID             pgtype.UUID        `json:"school_id"`
+	CampusID             pgtype.UUID        `json:"campus_id"`
+	Kind                 string             `json:"kind"`
+	TargetKind           string             `json:"target_kind"`
+	TargetID             pgtype.UUID        `json:"target_id"`
+	RootID               pgtype.UUID        `json:"root_id"`
+	ParentID             pgtype.UUID        `json:"parent_id"`
+	TermID               pgtype.UUID        `json:"term_id"`
+	AuthorID             pgtype.UUID        `json:"author_id"`
+	Signed               bool               `json:"signed"`
+	State                string             `json:"state"`
+	Title                string             `json:"title"`
+	Body                 string             `json:"body"`
+	Ratings              []byte             `json:"ratings"`
+	Grade                []byte             `json:"grade"`
+	AssessmentMethod     string             `json:"assessment_method"`
+	Disclosures          []string           `json:"disclosures"`
+	Featured             bool               `json:"featured"`
+	ModerationReasonCode string             `json:"moderation_reason_code"`
+	Upvotes              int32              `json:"upvotes"`
+	Downvotes            int32              `json:"downvotes"`
+	ReplyCount           int32              `json:"reply_count"`
+	Revision             int32              `json:"revision"`
+	PublishedAt          pgtype.Timestamptz `json:"published_at"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+	SchoolSlug           string             `json:"school_slug"`
+}
+
+type CoreVisibleTarget struct {
+	TargetKind string      `json:"target_kind"`
+	TargetID   pgtype.UUID `json:"target_id"`
+	SchoolID   pgtype.UUID `json:"school_id"`
+	SchoolSlug string      `json:"school_slug"`
+	ShortCode  string      `json:"short_code"`
+	Title      string      `json:"title"`
+}
+
+type CoreVisibleTeacher struct {
+	ID           pgtype.UUID        `json:"id"`
+	ShortCode    string             `json:"short_code"`
+	SchoolID     pgtype.UUID        `json:"school_id"`
+	CampusID     pgtype.UUID        `json:"campus_id"`
+	DepartmentID pgtype.UUID        `json:"department_id"`
+	Name         string             `json:"name"`
+	Title        string             `json:"title"`
+	Bio          string             `json:"bio"`
+	AvatarUrl    string             `json:"avatar_url"`
+	HomepageUrl  string             `json:"homepage_url"`
+	Aliases      []string           `json:"aliases"`
+	Status       string             `json:"status"`
+	CanonicalID  pgtype.UUID        `json:"canonical_id"`
+	Revision     int64              `json:"revision"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	SchoolSlug   string             `json:"school_slug"`
 }
 
 type IdentityLegalConsent struct {

@@ -116,6 +116,7 @@ if (import.meta.main) {
       ...(tier === 'user'
         ? [
             ...dynamic.notifications,
+            ...dynamic.violation,
             'profile.show_avatar',
             'profile.show_bio',
             'profile.show_school',

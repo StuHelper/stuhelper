@@ -126,7 +126,7 @@ func (w *Writer) Course(ctx context.Context, id string) (CourseItem, error) {
 	data, err := decode[struct {
 		CourseItem
 		Score float64 `json:"score"`
-	}](w.q.LockCourse(ctx, sqlc.LockCourseParams{SchoolID: w.school.ID, ID: id}))
+	}](w.q.LockCourse(ctx, sqlc.LockCourseParams{MinimumReviews: int32(w.minimumReviews), SchoolID: w.school.ID, ID: id}))
 	if err == nil {
 		_, err = w.CheckCampus(ctx, data.CampusID)
 	}

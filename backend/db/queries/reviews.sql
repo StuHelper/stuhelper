@@ -47,17 +47,18 @@ SELECT jsonb_build_object(
 )::jsonb;
 
 -- name: BrowseReviews :many
-WITH matches AS (
-    SELECT r.*,s.slug AS school,coalesce(c.slug,'') AS campus,
+WITH audience_reviews AS (
+    SELECT v.* FROM core.visible_reviews v WHERE sqlc.arg(audience)::text='member'
+    UNION ALL
+    SELECT r.*,s.slug AS school_slug FROM core.reviews r JOIN core.schools s ON s.id=r.school_id
+    WHERE sqlc.arg(audience)::text='admin'
+       OR (sqlc.arg(audience)::text='mine' AND r.author_id=nullif(sqlc.arg(uid)::text,'')::uuid)
+), matches AS (
+    SELECT r.*,r.school_slug AS school,coalesce(c.slug,'') AS campus,
       CASE sqlc.arg(ordering)::text WHEN 'votes' THEN r.upvotes-r.downvotes WHEN 'replies' THEN r.reply_count
       WHEN 'rating' THEN coalesce((r.ratings->>'recommendation')::int,0) ELSE 0 END AS score
-    FROM core.reviews r JOIN core.schools s ON s.id=r.school_id LEFT JOIN core.campuses c ON c.id=r.campus_id
-    WHERE (sqlc.arg(school)::text='' OR s.slug = sqlc.arg(school)) AND (sqlc.arg(campus)::text='' OR c.slug = sqlc.arg(campus))
-      AND CASE sqlc.arg(audience)::text
-        WHEN 'admin' THEN true WHEN 'mine' THEN r.author_id = nullif(sqlc.arg(uid)::text,'')::uuid
-        WHEN 'member' THEN s.status='active' AND r.state='published' AND (r.root_id IS NULL OR
-          EXISTS(SELECT FROM core.reviews root WHERE root.id=r.root_id AND root.state='published'))
-        ELSE false END
+    FROM audience_reviews r LEFT JOIN core.campuses c ON c.id=r.campus_id
+    WHERE (sqlc.arg(school)::text='' OR r.school_slug = sqlc.arg(school)) AND (sqlc.arg(campus)::text='' OR c.slug = sqlc.arg(campus))
       AND (sqlc.arg(id)::text='' OR r.id=nullif(sqlc.arg(id),'')::uuid)
       AND (sqlc.arg(code)::text='' OR r.short_code = sqlc.arg(code))
       AND (sqlc.arg(reply_ids)::text[] IS NULL OR r.id=ANY(sqlc.arg(reply_ids)::text[]::uuid[]))
@@ -101,9 +102,9 @@ LEFT JOIN identity.users u ON p.signed AND u.id=p.author_id AND u.status <> 'dis
 -- name: ReviewStats :many
 SELECT r.target_id::text AS target_id,t.id::text AS term_id,t.name AS term_name,r.assessment_method,
  r.ratings,count(*) AS samples
-FROM core.reviews r JOIN core.schools s ON s.id=r.school_id JOIN core.terms t ON t.id=r.term_id
-WHERE s.slug = sqlc.arg(school) AND s.status='active' AND r.target_kind = sqlc.arg(kind) AND r.target_id=ANY(sqlc.arg(ids)::text[]::uuid[])
- AND r.kind<>'reply' AND r.state='published' AND (sqlc.arg(term)::text='' OR t.id=nullif(sqlc.arg(term),'')::uuid)
+FROM core.visible_reviews r JOIN core.terms t ON t.id=r.term_id
+WHERE r.school_slug = sqlc.arg(school) AND r.target_kind = sqlc.arg(kind) AND r.target_id=ANY(sqlc.arg(ids)::text[]::uuid[])
+ AND r.kind<>'reply' AND (sqlc.arg(term)::text='' OR t.id=nullif(sqlc.arg(term),'')::uuid)
  AND (sqlc.arg(teacher)::text='' OR EXISTS (SELECT FROM core.review_teachers rt WHERE rt.review_id=r.id AND rt.teacher_id=nullif(sqlc.arg(teacher),'')::uuid))
 GROUP BY r.target_id,t.id,r.assessment_method,r.ratings ORDER BY t.starts_on,t.id;
 
@@ -169,11 +170,11 @@ UPDATE core.reviews SET upvotes=upvotes+sqlc.arg(up_delta)::int,downvotes=downvo
 WHERE id=sqlc.arg(id)::text::uuid RETURNING upvotes,downvotes;
 
 -- name: MyReviewVotes :many
-SELECT v.review_id::text AS review_id,r.short_code,v.vote FROM core.review_votes v JOIN core.reviews r ON r.id=v.review_id
-WHERE v.user_id = sqlc.arg(uid)::text::uuid AND r.state='published'
- AND EXISTS (SELECT FROM core.schools s WHERE s.id=r.school_id AND s.status='active')
- AND (r.root_id IS NULL OR EXISTS (SELECT FROM core.reviews root WHERE root.id=r.root_id AND root.state='published'))
- ORDER BY v.updated_at DESC,v.review_id;
+SELECT v.review_id::text AS review_id,r.short_code,v.vote,v.updated_at
+FROM core.review_votes v JOIN core.visible_reviews r ON r.id=v.review_id
+WHERE v.user_id=sqlc.arg(uid)::text::uuid
+ AND (sqlc.arg(last_id)::text='' OR (v.updated_at,v.review_id)<(sqlc.arg(last_updated)::timestamptz,nullif(sqlc.arg(last_id),'')::uuid))
+ORDER BY v.updated_at DESC,v.review_id DESC LIMIT sqlc.arg(page_size)::int;
 
 -- name: CreateDraft :one
 INSERT INTO core.review_drafts(author_id,school_id,kind,target_kind,target_id,root_id,parent_id,payload,expires_at)
@@ -184,7 +185,17 @@ RETURNING id::text;
 -- name: MyDrafts :many
 SELECT (to_jsonb(d)-'author_id'||jsonb_build_object('school',s.slug))::jsonb
 FROM core.review_drafts d JOIN core.schools s ON s.id=d.school_id
-WHERE d.author_id = sqlc.arg(uid)::text::uuid AND d.expires_at>now() ORDER BY d.updated_at DESC,d.id DESC;
+WHERE d.author_id = sqlc.arg(uid)::text::uuid AND d.expires_at>now()
+ AND (sqlc.arg(last_id)::text='' OR (d.updated_at,d.id)<(sqlc.arg(last_updated)::timestamptz,nullif(sqlc.arg(last_id),'')::uuid))
+ORDER BY d.updated_at DESC,d.id DESC LIMIT sqlc.arg(page_size)::int;
+
+-- name: CountActiveDrafts :one
+SELECT count(*) FROM core.review_drafts WHERE author_id=sqlc.arg(uid)::text::uuid AND expires_at>now();
+
+-- name: MyDraft :one
+SELECT (to_jsonb(d)-'author_id'||jsonb_build_object('school',s.slug))::jsonb
+FROM core.review_drafts d JOIN core.schools s ON s.id=d.school_id
+WHERE d.id=sqlc.arg(id)::text::uuid AND d.author_id=sqlc.arg(uid)::text::uuid AND d.expires_at>now();
 
 -- name: LockDraft :one
 SELECT (to_jsonb(d)-'author_id'||jsonb_build_object('school',s.slug))::jsonb
@@ -206,6 +217,14 @@ WITH targets AS (
 SELECT r.id FROM core.reviews r
 WHERE r.id IN (SELECT id FROM targets UNION SELECT root_id FROM targets)
 ORDER BY r.root_id IS NOT NULL,r.id FOR UPDATE OF r;
+
+-- name: LockReviewStats :exec
+-- Run after all thread locks, including when a merge just changed target_id.
+SELECT target_id FROM core.review_target_stats
+WHERE (target_kind,target_id) IN (
+    SELECT target_kind,target_id FROM core.reviews WHERE id=ANY(sqlc.arg(ids)::text[]::uuid[]) AND kind<>'reply'
+)
+ORDER BY target_kind,target_id FOR UPDATE;
 
 -- name: ShareDraftSchool :exec
 SELECT s.id FROM core.schools s JOIN core.review_drafts d ON d.school_id=s.id

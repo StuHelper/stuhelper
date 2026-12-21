@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/moderation"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
@@ -51,21 +52,21 @@ type CatalogListener interface {
 	MoveCatalog(context.Context, pgx.Tx, sqlc.MoveReviewTargetsParams) error
 }
 
-// Catalog moves and closure cleanup share the content lock order established
-// by the builder. Finish each domain before entering the next one.
-func runContentHooks[T any](extensions []Extension, run func(T) error) error {
+// Take content locks in builder order before any cross-domain task updates.
+func runContentHooks[T any](tx pgx.Tx, extensions []Extension, run func(T, pgx.Tx) error) error {
+	ordered := &moderation.ContentTx{Tx: tx}
 	for _, ext := range extensions {
 		if hook, ok := ext.(T); ok {
-			if err := run(hook); err != nil {
+			if err := run(hook, ordered); err != nil {
 				return err
 			}
 		}
 	}
-	return nil
+	return ordered.Finish()
 }
 
 func (a *API) MoveCatalog(ctx context.Context, tx pgx.Tx, p sqlc.MoveReviewTargetsParams) error {
-	return runContentHooks(a.extensions, func(h CatalogListener) error {
+	return runContentHooks(tx, a.extensions, func(h CatalogListener, tx pgx.Tx) error {
 		return h.MoveCatalog(ctx, tx, p)
 	})
 }

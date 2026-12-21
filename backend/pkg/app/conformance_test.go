@@ -299,6 +299,8 @@ func TestConformanceBatchModerationDuringCourseMerge(t *testing.T) {
 	if decision, merge := <-decided, <-merged; decision != 200 || merge != 200 {
 		t.Fatalf("batch: %d merge: %d", decision, merge)
 	}
+	f.stats("course", f.course.ID, 0, 0)
+	f.stats("course", dst.ID, 1, 5)
 	f.count(2, "SELECT count(*) FROM platform.moderation_decisions WHERE target_id IN ($1,$2)", post.ID, r.ID)
 	f.count(1, "SELECT count(*) FROM core.community_posts WHERE id=$1 AND linked_id=$2 AND state='published'", post.ID, dst.ID)
 	f.count(1, "SELECT count(*) FROM core.reviews WHERE id=$1 AND target_id=$2 AND state='published'", r.ID, dst.ID)
@@ -573,7 +575,8 @@ func TestConformanceTeacherMergeDuringClosure(t *testing.T) {
 		}
 		_, err = tx.Exec(t.Context(), `SELECT id FROM core.reviews FOR UPDATE NOWAIT;
  SELECT id FROM core.review_drafts FOR UPDATE NOWAIT;
- SELECT id FROM core.favorite_items FOR UPDATE NOWAIT`)
+ SELECT id FROM core.favorite_items FOR UPDATE NOWAIT;
+ SELECT id FROM platform.moderation_tasks FOR UPDATE NOWAIT`)
 		return err
 	})
 	f.count(1, "SELECT count(*) FROM core.community_posts WHERE id=$1 AND linked_id=$2", post.ID, dst.ID)
@@ -647,6 +650,7 @@ func TestConformanceClosureCleaner(t *testing.T) {
 		t.Fatal(n, err)
 	}
 	f.count(0, "SELECT count(*) FROM core.review_drafts")
+	f.stats("course", f.course.ID, 1, 5)
 	f.count(3, "SELECT count(*) FROM core.reviews WHERE state='withdrawn'")
 	f.count(1, "SELECT count(*) FROM core.review_appends WHERE state='removed'")
 	f.count(6, "SELECT count(*) FROM platform.moderation_tasks WHERE state='failed'")
@@ -742,7 +746,8 @@ func TestConformanceVotes(t *testing.T) {
 	reply := decode[reviews.Review](t, f.root.do("POST", "reviews/"+r.ShortCode+"/replies", `{"body":"response"}`, 200))
 	f.member.do("PUT", "reviews/"+reply.ShortCode+"/vote", `{"vote":1}`, 200)
 	check := func(visible bool) {
-		if got := f.member.do("GET", "me/review-votes", "", 200).Body.String(); strings.Contains(got, reply.ID) != visible {
+		got := decode[reviews.ReviewVotesPage](t, f.member.do("GET", "me/review-votes", "", 200))
+		if got.Items == nil || slices.ContainsFunc(got.Items, func(v reviews.MyReviewVote) bool { return v.ReviewID == reply.ID }) != visible {
 			t.Fatal(got)
 		}
 	}
@@ -788,8 +793,11 @@ func TestConformanceGenericPlans(t *testing.T) {
 	// sequential scans available so that an unselective plan will fail here.
 	f.exec(`INSERT INTO core.courses(short_code,school_id,course_code,name)
  SELECT (8000000000+i)::text,id,'TEST'||i,'Catalog '||i FROM core.schools CROSS JOIN generate_series(1,3500) i WHERE slug='east';
+ INSERT INTO core.teachers(short_code,school_id,name)
+ SELECT (8000000000+i)::text,id,'Faculty '||i FROM core.schools CROSS JOIN generate_series(1,1500) i WHERE slug='east';
  INSERT INTO core.reviews(short_code,school_id,kind,target_kind,target_id,author_id,term_id,body,state,ratings)
- SELECT (8000000000+i)::text,school_id,kind,target_kind,uuidv7(),author_id,term_id,'Review','published',ratings FROM core.reviews CROSS JOIN generate_series(1,3500) i;
+ SELECT c.short_code,r.school_id,r.kind,r.target_kind,c.id,r.author_id,r.term_id,'Review','published',r.ratings
+ FROM core.reviews r JOIN core.courses c ON c.school_id=r.school_id AND c.course_code LIKE 'TEST%';
  INSERT INTO core.schools(slug,name) SELECT 'school-'||i,'School '||i FROM generate_series(1,32)i;
  INSERT INTO core.courses(short_code,school_id,name)
  SELECT (9000000000+row_number() OVER ())::text,id,'Course' FROM core.schools WHERE slug LIKE 'school-%';
@@ -812,7 +820,7 @@ func TestConformanceGenericPlans(t *testing.T) {
  INSERT INTO platform.idempotency_replays(scope,idempotency_key,request_hash,status_code,response_body,expires_at)
  SELECT 'test',i::text,''::bytea,200,'{}',now()+i*interval '1 hour' FROM generate_series(1,4000)i;
  UPDATE core.community_posts SET title='张伟 Calculus 观星 望远镜' WHERE short_code='8111111111'`)
-	f.exec("VACUUM ANALYZE core.schools,core.notifications,core.courses,core.reviews,core.resources,core.community_posts,identity.sessions,platform.idempotency_replays")
+	f.exec("VACUUM ANALYZE core.schools,core.notifications,core.courses,core.teachers,core.review_target_stats,core.reviews,core.resources,core.community_posts,identity.sessions,platform.idempotency_replays")
 
 	// Inspect the statements prepared by real route requests on a single session.
 	ctx := t.Context()
@@ -831,6 +839,9 @@ func TestConformanceGenericPlans(t *testing.T) {
 	}
 	m.do("GET", unread, "", 200)
 	m.do("GET", inbox+"?unread_only=true", "", 200)
+	m.do("GET", "favorites/items", "", 200)
+	m.do("GET", "schools/east/courses?sort=recommend", "", 200)
+	m.do("GET", "schools/east/teachers?sort=recommend", "", 200)
 	m.do("GET", reviewList+"/summary?target_kind=course&target_id="+f.course.ID, "", 200)
 	m.do("GET", resourceList, "", 200)
 	m.do("GET", posts, "", 200)
@@ -860,6 +871,9 @@ func TestConformanceGenericPlans(t *testing.T) {
 		{"NotificationUnreadCount", "notifications", "notifications_owner_unread", ""},
 		{"ListUnreadNotificationIDs", "notifications", "notifications_owner_unread", ""},
 		{"ReviewStats", "reviews", "reviews_target", ""},
+		{"BrowseCourses", "reviews", "", ""},
+		{"BrowseTeachers", "reviews", "", ""},
+		{"favorites", "", "", "FROM core.visible_targets"},
 		{"SearchCatalog", "courses", "courses_search", ""},
 		{"SearchResources", "resources", "resources_search", ""},
 		{"SearchPosts", "community_posts", "community_posts_tokens", ""},
@@ -890,12 +904,20 @@ func TestConformanceGenericPlans(t *testing.T) {
 				t.Fatal(err)
 			}
 			indexed := false
+			seen := map[string]bool{}
 			var visit func(planNode)
 			visit = func(n planNode) {
-				if n.Relation == tc.table && n.Type == "Seq Scan" {
+				seen[n.Relation] = true
+				if tc.index == "" && tc.table == "reviews" && n.Relation == "reviews" {
+					t.Error("catalog read queried reviews")
+				}
+				if n.Relation == tc.table && tc.table != "" && n.Type == "Seq Scan" {
 					t.Errorf("sequential scan on %s", n.Relation)
 				}
-				if n.Index == tc.index {
+				if tc.name == "favorites" && n.Type == "Seq Scan" && slices.Contains([]string{"courses", "teachers", "resources", "community_posts", "reviews"}, n.Relation) {
+					t.Errorf("favorites scanned %s", n.Relation)
+				}
+				if n.Index == tc.index && tc.index != "" {
 					indexed = true
 					t.Log(n.Index)
 				}
@@ -904,7 +926,16 @@ func TestConformanceGenericPlans(t *testing.T) {
 				}
 			}
 			visit(result[0].Plan)
-			if !indexed {
+			if tc.name == "favorites" {
+				for _, table := range []string{"courses", "teachers", "resources", "community_posts", "reviews"} {
+					if !seen[table] {
+						t.Errorf("missing target %s", table)
+					}
+				}
+			} else if tc.index == "" && !seen["review_target_stats"] {
+				t.Error("missing materialized stats")
+			}
+			if tc.index != "" && !indexed {
 				t.Errorf("missing %s: %+v", tc.index, result)
 			}
 		})
@@ -1000,5 +1031,40 @@ func TestConformanceFavoriteReadDoesNotLock(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Review IDs on the two batches sort in opposite target order. Pause the first
+// batch on the last stats row and prove the second queues behind it.
+func TestConcurrentReviewStatsBatches(t *testing.T) {
+	t.Parallel()
+	f := reviewClients(t)
+	f.policy(modePolicy, `"pending"`, 0)
+	course := decode[catalog.CourseItem](t, f.root.do("POST", "admin/schools/east/courses", `{"name":"Other"}`, 200))
+	teacher := decode[catalog.Teacher](t, f.root.do("POST", "admin/schools/east/teachers", `{"name":"Other"}`, 200))
+	type target struct{ kind, id string }
+	targets := []target{{"course", f.course.ID}, {"course", course.ID}, {"teacher", f.course.TeacherIDs[0]}, {"teacher", teacher.ID}}
+	batch := func() concurrentWrite {
+		items := make([]string, 0, len(targets))
+		for _, v := range targets {
+			kind := "course"
+			if v.kind == "teacher" {
+				kind = "mentor"
+			}
+			body := fmt.Sprintf(`{"kind":%q,"target_kind":%q,"target_id":%q,"term_id":%q,%s}`, kind, v.kind, v.id, f.terms[0].ID, sampleContent)
+			r := decode[reviews.Review](t, f.member.do("POST", reviewList, body, 200))
+			var task string
+			if err := f.owner.QueryRow(t.Context(), "SELECT id::text FROM platform.moderation_tasks WHERE target_id=$1", r.ID).Scan(&task); err != nil {
+				t.Fatal(err)
+			}
+			items = append(items, fmt.Sprintf(`{"id":%q,"expected_revision":1}`, task))
+		}
+		return concurrentWrite{f.root, "POST", taskList + "/batch", `{"items":[` + strings.Join(items, ",") + `],"action":"approve"}`}
+	}
+	first := batch()
+	slices.Reverse(targets)
+	f.blockedWrites(first, batch(), "SELECT target_id FROM core.review_target_stats WHERE target_kind='teacher' AND target_id=$1 FOR UPDATE", max(teacher.ID, f.course.TeacherIDs[0]))
+	for _, v := range targets {
+		f.stats(v.kind, v.id, 2, 10)
 	}
 }

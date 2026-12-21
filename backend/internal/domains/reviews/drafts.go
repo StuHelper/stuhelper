@@ -50,8 +50,10 @@ type ReviewDraft struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-func (s Service) Drafts(ctx context.Context) ([]ReviewDraft, error) {
-	data, err := s.Q.MyDrafts(ctx, s.UID)
+const MaxDraftsPerUser = 50
+
+func (s Service) Drafts(ctx context.Context, pos recentPosition, limit int32) ([]ReviewDraft, error) {
+	data, err := s.Q.MyDrafts(ctx, sqlc.MyDraftsParams{Uid: s.UID, LastID: pos.ID, LastUpdated: pos.Updated, PageSize: limit})
 	if err != nil {
 		return nil, err
 	}
@@ -100,6 +102,14 @@ func (w Writer) CreateDraft(ctx context.Context, in NewDraft) (ReviewDraft, erro
 		in.RootID = root
 	} else if in.RootID != "" || in.ParentID != "" || (in.Kind == "course") != (in.TargetKind == "course") {
 		return ReviewDraft{}, ErrInvalid
+	}
+	// writeReview holds the author's row lock, including across schools.
+	count, err := w.Q.CountActiveDrafts(ctx, w.UID)
+	if err != nil {
+		return ReviewDraft{}, err
+	}
+	if count >= MaxDraftsPerUser {
+		return ReviewDraft{}, ErrConflict
 	}
 	data, err := json.Marshal(in.Payload)
 	if err != nil {

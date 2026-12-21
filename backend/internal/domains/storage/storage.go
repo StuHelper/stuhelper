@@ -4,6 +4,7 @@ package storage
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/url"
@@ -12,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/objectstore"
@@ -33,8 +35,9 @@ func valid(key string) bool { return pattern.MatchString(key) }
 
 type Extension struct {
 	Driver
-	Root string
-	err  error
+	Root    string
+	readers map[string]Driver
+	err     error
 }
 
 func env(k string) string { return os.Getenv("STUHELPER_STORAGE_" + k) }
@@ -47,41 +50,111 @@ func NewAt(root string) *Extension {
 	if root == "" {
 		root = "data/storage"
 	}
-	e := &Extension{Root: root}
 	kind := env("DRIVER")
-	if kind == "" || kind == "local" {
-		e.Driver = local{root}
+	if kind == "" {
+		kind = "local"
+	}
+	if kind == "local" && env("LOCAL_ROOT") != "" {
+		root = env("LOCAL_ROOT")
+	}
+	e := &Extension{Root: root}
+	e.Driver = e.configured(kind)
+	if e.Driver == nil {
+		e.err = errors.New("invalid primary storage configuration")
 		return e
 	}
-	e.err = errors.New("invalid storage configuration")
-	raw := env("ENDPOINT")
-	u, err := url.Parse(raw)
-	if err != nil || raw != "" && (u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Scheme != "https" && (kind != "s3" || u.Scheme != "http")) {
-		return e
+	for _, read := range strings.FieldsFunc(env("READ_DRIVERS"), func(r rune) bool { return r == ',' || unicode.IsSpace(r) }) {
+		e.WithReadDrivers(e.configured(read))
 	}
-	id, secret := env("ACCESS_KEY"), env("SECRET_KEY")
-	switch kind {
-	case "s3":
-		if env("BUCKET") == "" || env("REGION") == "" || id == "" || secret == "" {
-			return e
-		}
-		e.Driver = newS3()
-	case "cos":
-		if raw == "" || id == "" || secret == "" {
-			return e
-		}
-		e.Driver = newCOS(u, id, secret)
-	case "bhpan":
-		if raw == "" || env("TOKEN") == "" || env("ROOT_ID") == "" {
-			return e
-		}
-		e.Driver = &bhpan{cloud: strings.TrimRight(raw, "/"), root: env("ROOT_ID"), token: env("TOKEN"), origins: strings.Fields(env("DATA_ORIGINS")), http: client()}
-	default:
-		return e
-	}
-	e.err = nil
 	return e
 }
+
+func (e *Extension) configured(kind string) Driver {
+	get := func(key string) string {
+		if v, ok := os.LookupEnv("STUHELPER_STORAGE_" + strings.ToUpper(kind) + "_" + key); ok {
+			return v
+		}
+		// Never forward primary cloud credentials to a different provider.
+		if e.Driver != nil && e.Kind() != "local" && (key == "ENDPOINT" || key == "ACCESS_KEY" || key == "SECRET_KEY") {
+			return ""
+		}
+		return env(key)
+	}
+	if kind == "local" {
+		root := get("ROOT")
+		if root == "" {
+			root = e.Root
+		}
+		return local{root}
+	}
+	raw := get("ENDPOINT")
+	u, err := url.Parse(raw)
+	if err != nil || raw != "" && (u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Scheme != "https" && (kind != "s3" || u.Scheme != "http")) {
+		return nil
+	}
+	id, secret := get("ACCESS_KEY"), get("SECRET_KEY")
+	switch kind {
+	case "s3":
+		style := get("PATH_STYLE")
+		if get("BUCKET") == "" || get("REGION") == "" || id == "" || secret == "" || style != "" && style != "true" && style != "false" {
+			return nil
+		}
+		return newS3(get)
+	case "cos":
+		if raw == "" || id == "" || secret == "" {
+			return nil
+		}
+		return newCOS(u, id, secret)
+	case "bhpan":
+		if raw == "" || get("TOKEN") == "" || get("ROOT_ID") == "" {
+			return nil
+		}
+		origins := strings.Fields(get("DATA_ORIGINS"))
+		for i, origin := range origins {
+			v, err := url.Parse(origin)
+			if err != nil || v.Scheme != "https" || v.Hostname() == "" || v.User != nil || v.RawQuery != "" || v.Fragment != "" || v.Path != "" && v.Path != "/" {
+				return nil
+			}
+			origins[i] = strings.TrimSuffix(origin, "/")
+		}
+		return &bhpan{cloud: strings.TrimRight(raw, "/"), root: get("ROOT_ID"), token: get("TOKEN"), origins: origins, http: client()}
+	default:
+		return nil
+	}
+}
+
+// WithReadDrivers configures migration sources before the extension is built.
+func (e *Extension) WithReadDrivers(drivers ...Driver) *Extension {
+	if e.readers == nil {
+		e.readers = make(map[string]Driver)
+	}
+	for _, d := range drivers {
+		if d == nil || e.Driver == nil {
+			e.err = errors.New("invalid storage read driver")
+			break
+		}
+		if _, ok := e.ForDriver(d.Kind()); ok {
+			e.err = fmt.Errorf("duplicate storage driver %q", d.Kind())
+			break
+		}
+		e.readers[d.Kind()] = readOnly{d}
+	}
+	return e
+}
+
+func (e *Extension) ForDriver(kind string) (Driver, bool) {
+	if e.Driver != nil && kind == e.Kind() {
+		return e.Driver, true
+	}
+	d, ok := e.readers[kind]
+	return d, ok
+}
+
+type readOnly struct{ Driver }
+
+func (readOnly) Put(context.Context, string, *os.File) error { return ErrStorage }
+func (readOnly) Delete(context.Context, string) error        { return ErrStorage }
+
 func client() *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.DialContext = (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext

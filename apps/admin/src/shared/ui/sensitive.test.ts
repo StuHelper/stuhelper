@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest'
 import { deferred } from '../../../../../packages/test-utils/deferred'
 import { createShell, useRuntime } from '@stuhelper/vue-core'
 import admin from '@stuhelper/i18n/admin'
+import ResourceDrawer from '../../features/resources/ResourceDrawer.vue'
 import AuthorReveal from './AuthorReveal.vue'
 import AttachmentPreviewModal from './AttachmentPreviewModal.vue'
 import CatalogEditForm from '../../features/academic/CatalogEditForm.vue'
@@ -21,6 +22,12 @@ vi.mock('ant-design-vue', async (original) => {
       emits: ['confirm'],
       setup(_, { emit }) {
         return () => h('button', { class: 'confirm', onClick: () => emit('confirm') }, 'Confirm')
+      },
+    }),
+    Drawer: defineComponent({
+      inheritAttrs: false,
+      setup(_, { slots, attrs }) {
+        return () => h('aside', [String(attrs.title), slots.default?.()])
       },
     }),
     Modal: defineComponent({
@@ -290,6 +297,41 @@ it('invalidates the submitted structure kind even if the modal has switched to a
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['admin-schools'] })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['admin-structure'] })
     expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ['admin-terms'] })
+  } finally {
+    stop()
+  }
+})
+
+it('loads submitted history on demand, retries and moderates the detail revision', async () => {
+  const first = deferred<Response>()
+  let reads = 0
+  let revision = 0
+  const { host, stop } = mount(
+    () => h(ResourceDrawer, { id: 'item', title: 'List title' }),
+    async (request) => {
+      if (request.url.endsWith('/admin/resources/item/moderate')) {
+        revision = (await request.json()).expected_revision
+        return Response.json({})
+      }
+      if (!request.url.endsWith('/admin/resources/item')) throw new Error(request.url)
+      if (++reads === 1) return first.promise
+      return Response.json({
+        id: 'item', revision: 7, state: 'published', version: { title: 'Fresh title' },
+        history: [{ id: 'one', version_no: 1, title: 'First version', state: 'published', files: [] }],
+      })
+    },
+  )
+  try {
+    await vi.waitFor(() => expect(reads).toBe(1))
+    expect(host.textContent).toContain('List title')
+    expect(host.querySelector('.ant-skeleton')).not.toBeNull()
+    first.resolve(Response.json({ code: 'not_found' }, { status: 404 }))
+    await vi.waitFor(() => expect(host.querySelector('[role="alert"] button')).not.toBeNull())
+    host.querySelector<HTMLButtonElement>('[role="alert"] button')!.click()
+    await vi.waitFor(() => expect(host.textContent).toContain('First version'))
+    expect(host.textContent).toContain('Fresh title')
+    host.querySelector<HTMLButtonElement>('aside button')!.click()
+    await vi.waitFor(() => expect(revision).toBe(7))
   } finally {
     stop()
   }

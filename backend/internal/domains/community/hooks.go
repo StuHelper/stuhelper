@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/moderation"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -47,7 +48,8 @@ func (*Extension) MoveCatalog(ctx context.Context, tx pgx.Tx, p sqlc.MoveReviewT
 		return err
 	}
 	// Catalog redirection runs after these listeners. Only follow a matching original campus.
-	_, err = tx.Exec(ctx, `WITH moved AS (
+	return moderation.UpdateTasks(tx, func() error {
+		_, err := tx.Exec(ctx, `WITH moved AS (
  UPDATE core.community_posts p SET linked_id=$5,revision=p.revision+1,updated_at=now(),campus_id=`+campus+`
  FROM `+table+` src WHERE `+linked+` AND src.id=$2
  RETURNING p.id,p.revision,p.campus_id), comments AS (
@@ -55,7 +57,8 @@ func (*Extension) MoveCatalog(ctx context.Context, tx pgx.Tx, p sqlc.MoveReviewT
  FROM moved m WHERE c.post_id=m.id AND c.campus_id IS DISTINCT FROM m.campus_id RETURNING c.id,c.revision,c.campus_id)
  UPDATE platform.moderation_tasks t SET campus_id=x.campus_id,target_revision=x.revision,revision=t.revision+1,updated_at=now()
  FROM (SELECT * FROM moved UNION ALL SELECT * FROM comments) x WHERE t.target_id=x.id AND t.module='community' AND t.state='waiting'`, p.Kind, p.Source, p.Sid, p.Campus, p.Target)
-	return err
+		return err
+	})
 }
 func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error {
 	// Include liked threads and parents of affected comments in the same
@@ -73,18 +76,20 @@ func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error
  UPDATE core.community_posts SET like_count=like_count-1 FROM removed WHERE id=post_id`,
 		`UPDATE core.community_posts SET state=CASE WHEN zone='mutual_aid' OR channel='market' OR state<>'published' THEN 'withdrawn' ELSE state END,
  mutual_aid=mutual_aid-'contact_hint',revision=revision+1,updated_at=now() WHERE author_id=$1`,
-		`WITH comments AS (UPDATE core.community_comments SET state='withdrawn',revision=revision+1,updated_at=now()
- WHERE author_id=$1 AND state<>'published' RETURNING id,state,revision)
- UPDATE platform.moderation_tasks t SET state=CASE WHEN x.state='withdrawn' THEN 'failed' ELSE t.state END,
- target_revision=x.revision,revision=t.revision+1,updated_at=now()
- FROM (SELECT id,state,revision FROM core.community_posts WHERE author_id=$1 UNION ALL SELECT * FROM comments) x
- WHERE t.module='community' AND t.target_id=x.id AND t.state='waiting'`,
 	} {
 		if _, err := tx.Exec(ctx, query, uid); err != nil {
 			return err
 		}
 	}
-	return nil
+	return moderation.UpdateTasks(tx, func() error {
+		_, err := tx.Exec(ctx, `WITH comments AS (UPDATE core.community_comments SET state='withdrawn',revision=revision+1,updated_at=now()
+ WHERE author_id=$1 AND state<>'published' RETURNING id,state,revision)
+ UPDATE platform.moderation_tasks t SET state=CASE WHEN x.state='withdrawn' THEN 'failed' ELSE t.state END,
+ target_revision=x.revision,revision=t.revision+1,updated_at=now()
+ FROM (SELECT id,state,revision FROM core.community_posts WHERE author_id=$1 UNION ALL SELECT * FROM comments) x
+ WHERE t.module='community' AND t.target_id=x.id AND t.state='waiting'`, uid)
+		return err
+	})
 }
 func (*Extension) Seed(ctx context.Context, p *pgxpool.Pool) error {
 	_, err := p.Exec(ctx, `WITH posts AS (

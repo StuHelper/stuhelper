@@ -24,7 +24,7 @@ type bucket struct {
 	c      *cos.Client
 }
 
-func newS3() *bucket {
+func newS3(env func(string) string) *bucket {
 	o := s3.Options{HTTPClient: client(), Region: env("REGION"), Credentials: credentials.NewStaticCredentialsProvider(env("ACCESS_KEY"), env("SECRET_KEY"), ""), UsePathStyle: env("PATH_STYLE") == "true", RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired}
 	if ep := env("ENDPOINT"); ep != "" {
 		o.BaseEndpoint = &ep

@@ -15,7 +15,9 @@ import (
 	"time"
 
 	"github.com/StuHelper/stuhelper/backend/internal/domains/auth"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/moderation"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/system"
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/fx"
 )
@@ -109,7 +111,19 @@ func (b *Builder) ExportOpenAPI(w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return json.NewEncoder(w).Encode(api.huma.OpenAPI())
+	// Keep optional empty categories valid at the route boundary.
+	schema := &huma.Schema{Type: "string"}
+	for _, category := range moderation.ViolationCategories {
+		schema.Enum = append(schema.Enum, category)
+	}
+	doc := api.huma.OpenAPI()
+	doc.Components.Schemas.Map()["ViolationCategory"] = schema
+	// Huma prunes schemas that have no reference from outside components.
+	if doc.Extensions == nil {
+		doc.Extensions = map[string]any{}
+	}
+	doc.Extensions["x-violation-category"] = &huma.Schema{Ref: "#/components/schemas/ViolationCategory"}
+	return json.NewEncoder(w).Encode(doc)
 }
 
 func (b *Builder) ExportI18nKeys(w io.Writer) error {
@@ -127,6 +141,11 @@ func (b *Builder) ExportI18nKeys(w io.Writer) error {
 	}
 	for k := range a.specs {
 		keys["moderation"] = append(keys["moderation"], "page.moderation.taskKind."+k)
+	}
+	for _, category := range moderation.ViolationCategories {
+		keys["moderation"] = append(keys["moderation"], "page.moderation.categories."+category)
+		prefix := "violation.categories." + category
+		keys["violation"] = append(keys["violation"], prefix+".name", prefix+".hint")
 	}
 	slices.Sort(keys["moderation"])
 	for _, permission := range a.Permissions() {

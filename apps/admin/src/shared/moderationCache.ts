@@ -11,6 +11,7 @@ export function useInvalidateModeration() {
         'admin-moderation-summary',
         'admin-community',
         'admin-resources',
+        'admin-resource-detail',
       ].map((name) =>
         client.invalidateQueries({
           queryKey: [name],

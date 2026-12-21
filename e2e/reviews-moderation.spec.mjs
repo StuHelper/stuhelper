@@ -137,7 +137,7 @@ test('Reviews • publishing, draft conflicts, private identity, interaction and
       body: 'Preserve my text',
       author: { username: author.username },
     })
-    expect(await (await page.request.get(api + 'me/review-drafts')).json()).toEqual([])
+    expect((await (await page.request.get(api + 'me/review-drafts')).json()).items).toEqual([])
     await expect(page.locator('.stats .radar .shape')).toHaveCount(1)
     await expect(page.locator('.stats .dist li')).toHaveCount(5)
     await expect(page.locator('.stats .trend')).toBeVisible()

@@ -1,0 +1,27 @@
+// Generated from OpenAPI. Do not edit.
+export const VIOLATION_CATEGORIES = [
+  "illegal_content",
+  "pornography",
+  "gambling_drugs",
+  "fraud",
+  "violence_threat",
+  "minors_harm",
+  "personal_attack",
+  "harassment_discrimination",
+  "defamation_rumor",
+  "privacy_leak",
+  "impersonation",
+  "copyright",
+  "other_ip",
+  "academic_integrity",
+  "leaked_exam",
+  "fake_review",
+  "wrong_teacher",
+  "wrong_info",
+  "spam",
+  "malware",
+  "duplicate",
+  "low_quality",
+  "author_update",
+  "other"
+] as const

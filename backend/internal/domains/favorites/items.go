@@ -45,19 +45,8 @@ var uuid = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 // One live member projection shared by add, refresh and the bounded page join.
 // A missing row carries no title. Only the user's previous snapshot may be shown.
 const live = `LATERAL (
- SELECT x.id,x.short_code,x.title,s.slug FROM (
- SELECT c.id,c.short_code,c.name AS title,c.school_id FROM core.courses c
- WHERE f.target_kind='course' AND c.id=f.target_id AND c.status='active'
- UNION ALL SELECT t.id,t.short_code,t.name,t.school_id FROM core.teachers t
- WHERE f.target_kind='teacher' AND t.id=f.target_id AND t.status='active'
- UNION ALL SELECT r.id,r.short_code,r.title,r.school_id FROM core.resources r JOIN core.courses c ON c.id=r.course_id
- WHERE f.target_kind='resource' AND r.id=f.target_id AND r.state='published' AND r.active_version_id IS NOT NULL AND c.status='active'
- UNION ALL SELECT p.id,p.short_code,p.title,p.school_id FROM core.community_posts p
- WHERE f.target_kind='post' AND p.id=f.target_id AND p.state='published' AND core.community_link_available(p.school_id,p.linked_kind,p.linked_id)
- UNION ALL SELECT r.id,r.short_code,coalesce(nullif(r.title,''),left(r.body,120)),r.school_id FROM core.reviews r
- WHERE f.target_kind='review' AND r.id=f.target_id AND r.state='published'
- AND (r.root_id IS NULL OR EXISTS(SELECT FROM core.reviews root WHERE root.id=r.root_id AND root.state='published'))
- ) x JOIN core.schools s ON s.id=x.school_id AND s.status='active'
+ SELECT target_id AS id,short_code,title,school_slug AS slug FROM core.visible_targets
+ WHERE target_kind=f.target_kind AND target_id=f.target_id LIMIT 1
 ) v`
 
 func list(ctx context.Context, a *app.API, i *itemList) (*out[FavoritePage], error) {

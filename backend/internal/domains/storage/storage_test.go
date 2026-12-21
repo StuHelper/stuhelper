@@ -157,7 +157,7 @@ func TestDrivers(t *testing.T) {
 				for k, v := range map[string]string{"BUCKET": "bucket", "REGION": "us-east-1", "ENDPOINT": host, "PATH_STYLE": "true", "ACCESS_KEY": "test", "SECRET_KEY": "secret"} {
 					t.Setenv("STUHELPER_STORAGE_"+k, v)
 				}
-				d = newS3()
+				d = newS3(env)
 			case "bhpan":
 				d = &bhpan{cloud: host, root: "root", token: "test", http: client()}
 			}
@@ -473,5 +473,55 @@ func TestS3MultipartAbortAndStatus(t *testing.T) {
 	requireFailure(t, s.Put(t.Context(), key, f), "s3", "auth_failed", 403)
 	if aborted.Load() != 1 {
 		t.Fatal("expected abort")
+	}
+}
+
+func TestReadDrivers(t *testing.T) {
+	set := func(k, v string) { t.Setenv("STUHELPER_STORAGE_"+k, v) }
+	root := t.TempDir()
+	set("ROOT", root)
+	set("DRIVER", "s3")
+	for k, v := range map[string]string{"S3_BUCKET": "test", "S3_REGION": "test", "S3_ENDPOINT": "https://objects.invalid", "S3_ACCESS_KEY": "a", "S3_SECRET_KEY": "b", "S3_PATH_STYLE": "true", "COS_ENDPOINT": "https://cos.invalid", "COS_ACCESS_KEY": "a", "COS_SECRET_KEY": "b", "BHPAN_TOKEN": "token", "BHPAN_ENDPOINT": "https://pan.invalid", "BHPAN_ROOT_ID": "root", "BHPAN_DATA_ORIGINS": "https://data.invalid"} {
+		set(k, v)
+	}
+	set("READ_DRIVERS", "local, cos\tbhpan")
+	e := New()
+	if err := e.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if d, ok := e.ForDriver("s3"); !ok || d != e.Driver {
+		t.Fatal("primary")
+	}
+	if d, ok := e.ForDriver("missing"); ok || d != nil {
+		t.Fatal("missing")
+	}
+	for _, kind := range []string{"local", "bhpan", "cos"} {
+		d, ok := e.ForDriver(kind)
+		if !ok || d.Kind() != kind || !errors.Is(d.Delete(t.Context(), key), ErrStorage) || !errors.Is(d.Put(t.Context(), key, nil), ErrStorage) {
+			t.Fatal(kind)
+		}
+	}
+	if e.readers["local"].(readOnly).Driver.(local).root != root {
+		t.Fatal("root fallback")
+	}
+	override := t.TempDir()
+	set("LOCAL_ROOT", override)
+	if New().readers["local"].(readOnly).Driver.(local).root != override {
+		t.Fatal("local override")
+	}
+	for _, bad := range []string{"unknown", "s3", "local,local", "cos bhpan cos"} {
+		set("READ_DRIVERS", bad)
+		if New().Validate() == nil {
+			t.Fatal(bad)
+		}
+	}
+	set("READ_DRIVERS", "bhpan,cos")
+	for k, v := range map[string]string{"COS_ENDPOINT": "http://blocked.invalid", "BHPAN_DATA_ORIGINS": "http://blocked.invalid", "COS_ACCESS_KEY": "", "S3_PATH_STYLE": "invalid"} {
+		t.Run(k, func(t *testing.T) {
+			t.Setenv("STUHELPER_STORAGE_"+k, v)
+			if New().Validate() == nil {
+				t.Fatal(k)
+			}
+		})
 	}
 }

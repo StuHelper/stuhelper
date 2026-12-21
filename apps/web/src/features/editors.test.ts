@@ -4,12 +4,16 @@ import { RouterView } from 'vue-router'
 import { expect, it, vi } from 'vitest'
 import { createShell, useRuntime, useSession } from '@stuhelper/vue-core'
 import { useProfileEditor } from './account/api'
+import { useDrafts, useMyVotes } from './academic/api'
 import { useReviewDraft } from './academic/reviewDraft'
 
 it('reuses a lost draft creation receipt without duplicating the draft', async () => {
   const drafts = new Set<string>()
   let attempt = 0
   vi.stubGlobal('fetch', async (r: Request) => {
+    if (r.url.endsWith('/me/review-drafts/only')) {
+      return Response.json({ id: 'only', revision: 2, payload: { body: 'new version' } })
+    }
     if (r.method === 'GET') return Response.json({ terms: [], teachers: [] })
     const key = r.headers.get('Idempotency-Key')
     if (!key) throw new Error('missing key')
@@ -46,6 +50,8 @@ it('reuses a lost draft creation receipt without duplicating the draft', async (
     }
     expect(editor.draftId.value).toBe('only')
     expect(drafts.size).toBe(1)
+    await editor.loadLatest()
+    expect(editor.latest.value?.payload.body).toBe('new version')
   } finally {
     app.unmount()
     vi.unstubAllGlobals()
@@ -131,6 +137,36 @@ it('unlocks a canceled publication but keeps a lost receipt available for retry'
     expect(keys[0]).toBeTruthy()
     expect(keys[1]).not.toBe(keys[0])
     expect(editor.locked.value).toBe(true)
+  } finally {
+    app.unmount()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('keeps separate next-page cursors for personal votes and drafts', async () => {
+  let votes!: ReturnType<typeof useMyVotes>
+  let drafts!: ReturnType<typeof useDrafts>
+  vi.stubGlobal('fetch', async (request: Request) => {
+    const url = new URL(request.url)
+    const kind = url.pathname.split('-').at(-1)
+    const cursor = url.searchParams.get('cursor')
+    if (!cursor) return Response.json({ items: [], next_cursor: kind })
+    if (kind !== cursor) throw new Error('crossed cursor')
+    return Response.json({ items: [{ id: kind, review_id: kind }] })
+  })
+  const root = defineComponent(() => {
+    votes = useMyVotes()
+    drafts = useDrafts()
+    return () => h('div')
+  })
+  const app = createShell(root, [{ path: '/', component: root, meta: { title: 'common.home' } }], { 'zh-CN': {} }, {})
+  try {
+    app.mount(document.createElement('div'))
+    await vi.waitFor(() => expect(votes.hasNextPage.value && drafts.hasNextPage.value).toBe(true))
+    await Promise.all([votes.fetchNextPage(), drafts.fetchNextPage()])
+    expect(votes.data.value?.pages[1].items[0].review_id).toBe('votes')
+    expect(drafts.data.value?.pages[1].items[0].id).toBe('drafts')
+    expect(votes.hasNextPage.value || drafts.hasNextPage.value).toBe(false)
   } finally {
     app.unmount()
     vi.unstubAllGlobals()

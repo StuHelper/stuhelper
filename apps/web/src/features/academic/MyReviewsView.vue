@@ -40,7 +40,7 @@ const tabs = computed(() => [
 ])
 const shownRows = computed(() =>
   tab.value === 'drafts'
-    ? (drafts.data.value ?? []).map((draft) => ({ kind: 'draft' as const, draft }))
+    ? (drafts.data.value?.pages.flatMap((page) => page.items) ?? []).map((draft) => ({ kind: 'draft' as const, draft }))
     : (entries.data.value?.pages.flatMap((page) => page.items) ?? []).map((review) => ({
         kind: 'review' as const,
         review,
@@ -93,11 +93,11 @@ function edited(review: Review) {
             :status="rows.isError.value ? 'error' : rows.isPending.value ? 'loading' : 'ready'"
             :error="errorCode(rows.error.value)"
             :count="shownRows.length"
-            :next="tab === 'entries' ? (entries.data.value?.pages.at(-1)?.next_cursor ?? '') : ''"
-            :appending="entries.isFetchingNextPage.value"
+            :next="rows.data.value?.pages.at(-1)?.next_cursor ?? ''"
+            :appending="rows.isFetchingNextPage.value"
             :empty-text="t(`me.reviewEmpty.${tab}`)"
             @retry="rows.refetch()"
-            @more="entries.fetchNextPage()"
+            @more="rows.fetchNextPage()"
           >
             <ul class="rows own-rows">
               <li v-for="row in shownRows" :key="row.kind === 'review' ? row.review.id : row.draft.id">

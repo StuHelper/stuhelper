@@ -66,17 +66,18 @@ func (q *Queries) AdjustVotes(ctx context.Context, arg AdjustVotesParams) (Adjus
 }
 
 const browseReviews = `-- name: BrowseReviews :many
-WITH matches AS (
-    SELECT r.id, r.short_code, r.school_id, r.campus_id, r.kind, r.target_kind, r.target_id, r.root_id, r.parent_id, r.term_id, r.author_id, r.signed, r.state, r.title, r.body, r.ratings, r.grade, r.assessment_method, r.disclosures, r.featured, r.moderation_reason_code, r.upvotes, r.downvotes, r.reply_count, r.revision, r.published_at, r.created_at, r.updated_at,s.slug AS school,coalesce(c.slug,'') AS campus,
+WITH audience_reviews AS (
+    SELECT v.id, v.short_code, v.school_id, v.campus_id, v.kind, v.target_kind, v.target_id, v.root_id, v.parent_id, v.term_id, v.author_id, v.signed, v.state, v.title, v.body, v.ratings, v.grade, v.assessment_method, v.disclosures, v.featured, v.moderation_reason_code, v.upvotes, v.downvotes, v.reply_count, v.revision, v.published_at, v.created_at, v.updated_at, v.school_slug FROM core.visible_reviews v WHERE $1::text='member'
+    UNION ALL
+    SELECT r.id, r.short_code, r.school_id, r.campus_id, r.kind, r.target_kind, r.target_id, r.root_id, r.parent_id, r.term_id, r.author_id, r.signed, r.state, r.title, r.body, r.ratings, r.grade, r.assessment_method, r.disclosures, r.featured, r.moderation_reason_code, r.upvotes, r.downvotes, r.reply_count, r.revision, r.published_at, r.created_at, r.updated_at,s.slug AS school_slug FROM core.reviews r JOIN core.schools s ON s.id=r.school_id
+    WHERE $1::text='admin'
+       OR ($1::text='mine' AND r.author_id=nullif($2::text,'')::uuid)
+), matches AS (
+    SELECT r.id, r.short_code, r.school_id, r.campus_id, r.kind, r.target_kind, r.target_id, r.root_id, r.parent_id, r.term_id, r.author_id, r.signed, r.state, r.title, r.body, r.ratings, r.grade, r.assessment_method, r.disclosures, r.featured, r.moderation_reason_code, r.upvotes, r.downvotes, r.reply_count, r.revision, r.published_at, r.created_at, r.updated_at, r.school_slug,r.school_slug AS school,coalesce(c.slug,'') AS campus,
       CASE $4::text WHEN 'votes' THEN r.upvotes-r.downvotes WHEN 'replies' THEN r.reply_count
       WHEN 'rating' THEN coalesce((r.ratings->>'recommendation')::int,0) ELSE 0 END AS score
-    FROM core.reviews r JOIN core.schools s ON s.id=r.school_id LEFT JOIN core.campuses c ON c.id=r.campus_id
-    WHERE ($5::text='' OR s.slug = $5) AND ($6::text='' OR c.slug = $6)
-      AND CASE $1::text
-        WHEN 'admin' THEN true WHEN 'mine' THEN r.author_id = nullif($2::text,'')::uuid
-        WHEN 'member' THEN s.status='active' AND r.state='published' AND (r.root_id IS NULL OR
-          EXISTS(SELECT FROM core.reviews root WHERE root.id=r.root_id AND root.state='published'))
-        ELSE false END
+    FROM audience_reviews r LEFT JOIN core.campuses c ON c.id=r.campus_id
+    WHERE ($5::text='' OR r.school_slug = $5) AND ($6::text='' OR c.slug = $6)
       AND ($7::text='' OR r.id=nullif($7,'')::uuid)
       AND ($8::text='' OR r.short_code = $8)
       AND ($3::text[] IS NULL OR r.id=ANY($3::text[]::uuid[]))
@@ -89,7 +90,7 @@ WITH matches AS (
       AND ($15::text='' OR EXISTS (SELECT FROM core.review_teachers rt
            WHERE rt.review_id=r.id AND rt.teacher_id=nullif($15,'')::uuid))
 ), page AS (
-    SELECT m.id, m.short_code, m.school_id, m.campus_id, m.kind, m.target_kind, m.target_id, m.root_id, m.parent_id, m.term_id, m.author_id, m.signed, m.state, m.title, m.body, m.ratings, m.grade, m.assessment_method, m.disclosures, m.featured, m.moderation_reason_code, m.upvotes, m.downvotes, m.reply_count, m.revision, m.published_at, m.created_at, m.updated_at, m.school, m.campus, m.score FROM matches m
+    SELECT m.id, m.short_code, m.school_id, m.campus_id, m.kind, m.target_kind, m.target_id, m.root_id, m.parent_id, m.term_id, m.author_id, m.signed, m.state, m.title, m.body, m.ratings, m.grade, m.assessment_method, m.disclosures, m.featured, m.moderation_reason_code, m.upvotes, m.downvotes, m.reply_count, m.revision, m.published_at, m.created_at, m.updated_at, m.school_slug, m.school, m.campus, m.score FROM matches m
     WHERE $16::text='' OR (m.score,m.id)<($17::int,nullif($16,'')::uuid)
     ORDER BY m.score DESC,m.id DESC LIMIT $18::int
 )
@@ -213,6 +214,17 @@ func (q *Queries) ComposerInfo(ctx context.Context, arg ComposerInfoParams) ([]b
 	var column_1 []byte
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const countActiveDrafts = `-- name: CountActiveDrafts :one
+SELECT count(*) FROM core.review_drafts WHERE author_id=$1::text::uuid AND expires_at>now()
+`
+
+func (q *Queries) CountActiveDrafts(ctx context.Context, uid string) (int64, error) {
+	row := q.db.QueryRow(ctx, countActiveDrafts, uid)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const createDraft = `-- name: CreateDraft :one
@@ -505,6 +517,20 @@ func (q *Queries) LockReviewRoots(ctx context.Context, ids []string) error {
 	return err
 }
 
+const lockReviewStats = `-- name: LockReviewStats :exec
+SELECT target_id FROM core.review_target_stats
+WHERE (target_kind,target_id) IN (
+    SELECT target_kind,target_id FROM core.reviews WHERE id=ANY($1::text[]::uuid[]) AND kind<>'reply'
+)
+ORDER BY target_kind,target_id FOR UPDATE
+`
+
+// Run after all thread locks, including when a merge just changed target_id.
+func (q *Queries) LockReviewStats(ctx context.Context, ids []string) error {
+	_, err := q.db.Exec(ctx, lockReviewStats, ids)
+	return err
+}
+
 const lockTerm = `-- name: LockTerm :one
 SELECT to_jsonb(t)::jsonb FROM core.terms t JOIN core.schools s ON s.id=t.school_id
 WHERE s.slug = $1 AND t.id = $2::text::uuid FOR UPDATE OF t
@@ -522,14 +548,46 @@ func (q *Queries) LockTerm(ctx context.Context, arg LockTermParams) ([]byte, err
 	return column_1, err
 }
 
+const myDraft = `-- name: MyDraft :one
+SELECT (to_jsonb(d)-'author_id'||jsonb_build_object('school',s.slug))::jsonb
+FROM core.review_drafts d JOIN core.schools s ON s.id=d.school_id
+WHERE d.id=$1::text::uuid AND d.author_id=$2::text::uuid AND d.expires_at>now()
+`
+
+type MyDraftParams struct {
+	ID  string `json:"id"`
+	Uid string `json:"uid"`
+}
+
+func (q *Queries) MyDraft(ctx context.Context, arg MyDraftParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, myDraft, arg.ID, arg.Uid)
+	var column_1 []byte
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const myDrafts = `-- name: MyDrafts :many
 SELECT (to_jsonb(d)-'author_id'||jsonb_build_object('school',s.slug))::jsonb
 FROM core.review_drafts d JOIN core.schools s ON s.id=d.school_id
-WHERE d.author_id = $1::text::uuid AND d.expires_at>now() ORDER BY d.updated_at DESC,d.id DESC
+WHERE d.author_id = $1::text::uuid AND d.expires_at>now()
+ AND ($2::text='' OR (d.updated_at,d.id)<($3::timestamptz,nullif($2,'')::uuid))
+ORDER BY d.updated_at DESC,d.id DESC LIMIT $4::int
 `
 
-func (q *Queries) MyDrafts(ctx context.Context, uid string) ([][]byte, error) {
-	rows, err := q.db.Query(ctx, myDrafts, uid)
+type MyDraftsParams struct {
+	Uid         string             `json:"uid"`
+	LastID      string             `json:"last_id"`
+	LastUpdated pgtype.Timestamptz `json:"last_updated"`
+	PageSize    int32              `json:"page_size"`
+}
+
+func (q *Queries) MyDrafts(ctx context.Context, arg MyDraftsParams) ([][]byte, error) {
+	rows, err := q.db.Query(ctx, myDrafts,
+		arg.Uid,
+		arg.LastID,
+		arg.LastUpdated,
+		arg.PageSize,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -549,21 +607,34 @@ func (q *Queries) MyDrafts(ctx context.Context, uid string) ([][]byte, error) {
 }
 
 const myReviewVotes = `-- name: MyReviewVotes :many
-SELECT v.review_id::text AS review_id,r.short_code,v.vote FROM core.review_votes v JOIN core.reviews r ON r.id=v.review_id
-WHERE v.user_id = $1::text::uuid AND r.state='published'
- AND EXISTS (SELECT FROM core.schools s WHERE s.id=r.school_id AND s.status='active')
- AND (r.root_id IS NULL OR EXISTS (SELECT FROM core.reviews root WHERE root.id=r.root_id AND root.state='published'))
- ORDER BY v.updated_at DESC,v.review_id
+SELECT v.review_id::text AS review_id,r.short_code,v.vote,v.updated_at
+FROM core.review_votes v JOIN core.visible_reviews r ON r.id=v.review_id
+WHERE v.user_id=$1::text::uuid
+ AND ($2::text='' OR (v.updated_at,v.review_id)<($3::timestamptz,nullif($2,'')::uuid))
+ORDER BY v.updated_at DESC,v.review_id DESC LIMIT $4::int
 `
 
-type MyReviewVotesRow struct {
-	ReviewID  string `json:"review_id"`
-	ShortCode string `json:"short_code"`
-	Vote      int16  `json:"vote"`
+type MyReviewVotesParams struct {
+	Uid         string             `json:"uid"`
+	LastID      string             `json:"last_id"`
+	LastUpdated pgtype.Timestamptz `json:"last_updated"`
+	PageSize    int32              `json:"page_size"`
 }
 
-func (q *Queries) MyReviewVotes(ctx context.Context, uid string) ([]MyReviewVotesRow, error) {
-	rows, err := q.db.Query(ctx, myReviewVotes, uid)
+type MyReviewVotesRow struct {
+	ReviewID  string             `json:"review_id"`
+	ShortCode string             `json:"short_code"`
+	Vote      int16              `json:"vote"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) MyReviewVotes(ctx context.Context, arg MyReviewVotesParams) ([]MyReviewVotesRow, error) {
+	rows, err := q.db.Query(ctx, myReviewVotes,
+		arg.Uid,
+		arg.LastID,
+		arg.LastUpdated,
+		arg.PageSize,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -571,7 +642,12 @@ func (q *Queries) MyReviewVotes(ctx context.Context, uid string) ([]MyReviewVote
 	var items []MyReviewVotesRow
 	for rows.Next() {
 		var i MyReviewVotesRow
-		if err := rows.Scan(&i.ReviewID, &i.ShortCode, &i.Vote); err != nil {
+		if err := rows.Scan(
+			&i.ReviewID,
+			&i.ShortCode,
+			&i.Vote,
+			&i.UpdatedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -765,9 +841,9 @@ func (q *Queries) ReviewReferences(ctx context.Context, arg ReviewReferencesPara
 const reviewStats = `-- name: ReviewStats :many
 SELECT r.target_id::text AS target_id,t.id::text AS term_id,t.name AS term_name,r.assessment_method,
  r.ratings,count(*) AS samples
-FROM core.reviews r JOIN core.schools s ON s.id=r.school_id JOIN core.terms t ON t.id=r.term_id
-WHERE s.slug = $1 AND s.status='active' AND r.target_kind = $2 AND r.target_id=ANY($3::text[]::uuid[])
- AND r.kind<>'reply' AND r.state='published' AND ($4::text='' OR t.id=nullif($4,'')::uuid)
+FROM core.visible_reviews r JOIN core.terms t ON t.id=r.term_id
+WHERE r.school_slug = $1 AND r.target_kind = $2 AND r.target_id=ANY($3::text[]::uuid[])
+ AND r.kind<>'reply' AND ($4::text='' OR t.id=nullif($4,'')::uuid)
  AND ($5::text='' OR EXISTS (SELECT FROM core.review_teachers rt WHERE rt.review_id=r.id AND rt.teacher_id=nullif($5,'')::uuid))
 GROUP BY r.target_id,t.id,r.assessment_method,r.ratings ORDER BY t.starts_on,t.id
 `

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { ThumbsDown, ThumbsUp } from 'lucide-vue-next'
 import { errorCode } from '@stuhelper/vue-core'
 import { useI18n } from 'vue-i18n'
@@ -9,6 +10,7 @@ import MeLayout from '../account/MeLayout.vue'
 import { useMyVotes } from '../academic/api'
 const { t } = useI18n()
 const list = useMyVotes()
+const votes = computed(() => list.data.value?.pages.flatMap((page) => page.items) ?? [])
 </script>
 
 <template>
@@ -16,14 +18,15 @@ const list = useMyVotes()
     <PagedState
       :status="list.isError.value ? 'error' : list.isPending.value ? 'loading' : 'ready'"
       :error="errorCode(list.error.value)"
-      :count="list.data.value?.length ?? 0"
-      next=""
-      :appending="false"
+      :count="votes.length"
+      :next="list.data.value?.pages.at(-1)?.next_cursor ?? ''"
+      :appending="list.isFetchingNextPage.value"
+      @more="list.fetchNextPage()"
       :empty-text="t('search.votes.empty')"
       @retry="list.refetch()"
     >
       <ul class="group">
-        <li v-for="vote in list.data.value" :key="vote.short_code">
+        <li v-for="vote in votes" :key="vote.short_code">
           <RouterLink class="group-row has-icon" :to="`/reviews/${encodeURIComponent(vote.short_code)}`">
             <span class="icon-tile">
               <component :is="vote.vote === 1 ? ThumbsUp : ThumbsDown" aria-hidden="true" />

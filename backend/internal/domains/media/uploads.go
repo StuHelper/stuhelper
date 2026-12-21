@@ -20,7 +20,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type Extension struct{ Storage objectstore.Store }
+type Extension struct {
+	Storage objectstore.Store
+	hub     blobHub
+}
 
 func (*Extension) Capability() string { return "media" }
 func (*Extension) RegisterPolicies(r *app.Registry) {
@@ -173,7 +176,8 @@ func allowsUpload(l attachment.Limits, u Upload, purpose string) bool {
 func attach(ctx context.Context, tx pgx.Tx, u *Upload, uid, purpose, blob string) error {
 	u.State = "ready"
 	u.Uploaded = u.Size
-	return tx.QueryRow(ctx, `WITH ref AS (UPDATE core.media_blobs SET ref_count=ref_count+1,state='ready',updated_at=now() WHERE id=$1 AND state IN ('ready','uploading') RETURNING *)
+	return tx.QueryRow(ctx, `WITH ref AS (UPDATE core.media_blobs SET ref_count=ref_count+1,state='ready',updated_at=now() WHERE id=$1 AND state IN ('ready','uploading')
+ RETURNING *,CASE WHEN old.state='uploading' THEN pg_notify('stuhelper_media_blob',storage_driver||':'||sha256) END)
  INSERT INTO core.media_assets(owner_id,blob_id,purpose,filename,mime_type,size_bytes,sha256,state) SELECT $2,id,$3,$4,$5,size_bytes,sha256,'staging' FROM ref RETURNING id::text`, blob, uid, purpose, u.Filename, u.MIME).Scan(&u.Asset)
 }
 

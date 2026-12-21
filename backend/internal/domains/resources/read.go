@@ -153,7 +153,8 @@ type versionView string
 
 const (
 	publicVersion    versionView = "published"
-	ownerHistory     versionView = "owner"
+	ownerLatest      versionView = "owner"
+	submittedLatest  versionView = "latest"
 	submittedHistory versionView = "submitted"
 )
 
@@ -161,15 +162,22 @@ const versions = `SELECT coalesce(jsonb_agg(to_jsonb(v)||jsonb_build_object('fil
  SELECT jsonb_agg(jsonb_build_object('id',f.id,'display_name',f.display_name,'mime_type',a.mime_type,'size_bytes',a.size_bytes,'sha256',a.sha256,
  'media_asset_id',CASE WHEN r.uploader_id=$1::uuid THEN a.id END) ORDER BY f.sort_order)
  FROM core.resource_files f JOIN core.media_assets a ON a.id=f.media_asset_id WHERE f.version_id=v.id),'[]')) ORDER BY v.version_no DESC),'[]')
- FROM core.resource_versions v WHERE v.resource_id=r.id AND ($2='owner' OR ($2='submitted' AND v.state<>'draft') OR ($2='published' AND v.id=r.active_version_id))`
+ FROM (SELECT v.* FROM core.resource_versions v WHERE v.resource_id=r.id
+ AND ($2='owner' OR ($2 IN ('latest','submitted') AND v.state<>'draft') OR ($2='published' AND v.id=r.active_version_id))
+ ORDER BY v.version_no DESC LIMIT CASE WHEN $2='submitted' THEN NULL ELSE 1 END) v`
 const selectResources = `SELECT r.id::text,r.short_code,s.slug,coalesce(p.slug,''),r.course_id::text,c.name,coalesce(r.teacher_id::text,''),coalesce(r.term_id::text,''),coalesce(r.directory_id::text,''),
  r.state,r.revision,CASE WHEN u.status<>'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>now()) THEN u.username END,
- r.uploader_id=$1::uuid,r.title,CASE WHEN $2='published' THEN r.published_at ELSE r.updated_at END,(` + versions + `) FROM core.resources r JOIN identity.users u ON u.id=r.uploader_id JOIN core.schools s ON s.id=r.school_id
+ r.uploader_id=$1::uuid,r.title,CASE WHEN $2='published' THEN r.published_at ELSE r.updated_at END,(` + versions + `) FROM `
+const resourceJoins = ` r JOIN identity.users u ON u.id=r.uploader_id JOIN core.schools s ON s.id=r.school_id
  JOIN core.courses c ON c.id=r.course_id LEFT JOIN core.campuses p ON p.id=r.campus_id WHERE `
-const published = `r.state='published' AND s.status='active' AND c.status='active' AND r.active_version_id IS NOT NULL `
+const published = `core.visible_resources`
 
 func list(ctx context.Context, q queryer, view versionView, where string, args ...any) ([]resource, error) {
-	rows, err := q.Query(ctx, selectResources+where, append([]any{app.Current(ctx).ID, view}, args...)...)
+	source := "core.resources"
+	if view == publicVersion {
+		source = published
+	}
+	rows, err := q.Query(ctx, selectResources+source+resourceJoins+where, append([]any{app.Current(ctx).ID, view}, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -182,7 +190,7 @@ func list(ctx context.Context, q queryer, view versionView, where string, args .
 		}
 		if err == nil {
 			r.Version = vs[0]
-			if view != publicVersion {
+			if view == submittedHistory {
 				r.History = vs
 			}
 		}
@@ -248,7 +256,7 @@ func (e *Extension) Register(a *app.API) {
 	app.Register(a, op("GET", schoolPath, "browseResources"), read, func(ctx context.Context, i *browse) (*out[ResourcesPage], error) {
 		i.Q = strings.TrimSpace(i.Q)
 		filters := []any{i.School, i.Course, i.Category, i.Directory, i.Field, i.Value, i.ID}
-		where := published + `AND s.slug=$6 AND ($7='' OR r.course_id=nullif($7,'')::uuid) AND ($8='' OR r.category_id=nullif($8,'')::uuid)
+		where := `s.slug=$6 AND ($7='' OR r.course_id=nullif($7,'')::uuid) AND ($8='' OR r.category_id=nullif($8,'')::uuid)
  AND ($9='' OR r.directory_id=nullif($9,'')::uuid)
  AND ($10::text='' OR r.attributes->>$10::text=$11) AND ($12='' OR r.id=nullif($12,'')::uuid)`
 		if i.Q != "" {
@@ -258,20 +266,20 @@ func (e *Extension) Register(a *app.API) {
 		return page(ctx, a, publicVersion, i.ResourcePaging, i.Sort, where, filters...)
 	})
 	app.Register(a, op("GET", schoolPath+"/duplicates", "duplicateResources"), private, func(ctx context.Context, i *duplicates) (*out[[]resource], error) {
-		return reply(list(ctx, a.Pool(), publicVersion, published+`AND s.slug=$3 AND r.course_id=(SELECT coalesce(canonical_id,id) FROM core.courses WHERE school_id=s.id AND id=$4)
+		return reply(list(ctx, a.Pool(), publicVersion, `s.slug=$3 AND r.course_id=(SELECT coalesce(canonical_id,id) FROM core.courses WHERE school_id=s.id AND id=$4)
  AND EXISTS(SELECT FROM core.resource_files f JOIN core.media_assets a ON a.id=f.media_asset_id WHERE f.version_id=r.active_version_id AND a.sha256=$5) LIMIT 50`, i.School, i.Course, i.SHA))
 	})
 	app.Register(a, op("GET", base+"/{short_code}", "resourceDetail"), read, func(ctx context.Context, i *Detail) (*out[resource], error) {
-		return one(list(ctx, a.Pool(), publicVersion, published+"AND r.short_code=$3 AND ($4='' OR s.slug=$4)", i.Code, i.School))
+		return one(list(ctx, a.Pool(), publicVersion, "r.short_code=$3 AND ($4='' OR s.slug=$4)", i.Code, i.School))
 	})
 	app.Register(a, op("GET", "/api/v1/me/resources", "myResources"), private, func(ctx context.Context, i *struct {
 		ResourcePaging
 		Code string `query:"short_code"`
 	}) (*out[ResourcesPage], error) {
-		return page(ctx, a, ownerHistory, i.ResourcePaging, "", "r.uploader_id=$1 AND (r.state<>'removed' OR r.active_version_id IS NOT NULL OR EXISTS(SELECT FROM core.resource_versions v WHERE v.resource_id=r.id AND v.state='rejected')) AND ($6='' OR r.short_code=$6)", i.Code)
+		return page(ctx, a, ownerLatest, i.ResourcePaging, "", "r.uploader_id=$1 AND (r.state<>'removed' OR r.active_version_id IS NOT NULL OR EXISTS(SELECT FROM core.resource_versions v WHERE v.resource_id=r.id AND v.state='rejected')) AND ($6='' OR r.short_code=$6)", i.Code)
 	})
 	app.Register(a, op("GET", adminPath, "adminResources"), app.AdminPolicy(moderate, app.ScopeScoped), func(ctx context.Context, i *adminList) (*out[ResourcesPage], error) {
-		return page(ctx, a, submittedHistory, i.ResourcePaging, "", `r.state<>'draft' AND ($6='' OR s.slug=$6) AND ($7='' OR p.slug=$7) AND ($8='' OR r.state=$8) AND ($9='' OR strpos(lower(r.title||' '||r.short_code),lower($9))>0)`, i.School, i.Campus, i.State, i.Q)
+		return page(ctx, a, submittedLatest, i.ResourcePaging, "", `r.state<>'draft' AND ($6='' OR s.slug=$6) AND ($7='' OR p.slug=$7) AND ($8='' OR r.state=$8) AND ($9='' OR strpos(lower(r.title||' '||r.short_code),lower($9))>0)`, i.School, i.Campus, i.State, i.Q)
 	})
 	app.Register(a, op("GET", adminPath+"/{id}", "adminResource"), app.AdminPolicy(moderate, app.ScopeResource), func(ctx context.Context, i *app.ResourceID) (*out[resource], error) {
 		r, err := one(list(ctx, a.Pool(), submittedHistory, "r.state<>'draft' AND r.id=$3", i.ID))

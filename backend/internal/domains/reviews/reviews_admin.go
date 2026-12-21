@@ -146,6 +146,10 @@ func (a *routes) moderateReview(ctx context.Context, in *appcore.DecideInput) (*
 		kind := "review"
 		if review.Kind == "reply" {
 			kind = "review_reply"
+		} else if d.Action != "feature" && d.Action != "unfeature" {
+			if err := sqlc.New(tx).LockReviewStats(ctx, []string{review.ID}); err != nil {
+				return appcore.DecisionReceipt{}, err
+			}
 		}
 		id, err := moderation.Enqueue(ctx, tx, sqlc.QueueTaskParams{Module: "reviews", Sid: review.SchoolID, Campus: review.CampusID, Kind: kind, Target: review.ID, Revision: review.Revision, SearchText: review.SearchText()})
 		if err != nil {

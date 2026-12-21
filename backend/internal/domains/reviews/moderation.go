@@ -55,7 +55,11 @@ func (Handler) LockTargets(ctx context.Context, tx pgx.Tx, targetIDs []string) e
 	if len(targetIDs) == 0 {
 		return nil
 	}
-	return sqlc.New(tx).LockReviewRoots(ctx, targetIDs)
+	q := sqlc.New(tx)
+	if err := q.LockReviewRoots(ctx, targetIDs); err != nil {
+		return err
+	}
+	return q.LockReviewStats(ctx, targetIDs)
 }
 
 func (Handler) ApplyDecision(ctx context.Context, tx pgx.Tx, t moderation.Task, d moderation.Decision) (int32, string, error) {
@@ -170,9 +174,9 @@ func (h Handler) KindSpecs() []moderation.KindSpec {
 func (Handler) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error {
 	for _, query := range []string{
 		`SELECT id FROM core.reviews WHERE author_id=$1 ORDER BY root_id IS NOT NULL,id FOR UPDATE`,
-		`UPDATE platform.moderation_tasks t SET state='failed',revision=t.revision+1,updated_at=now()
- FROM core.reviews r WHERE t.target_id=r.id AND r.author_id=$1 AND t.module='reviews' AND t.state='waiting'
- AND (r.state<>'published' OR t.content_kind IN ('review_append','review_edit_request','review_delete_request','review_appeal'))`,
+		`SELECT target_id FROM core.review_target_stats WHERE (target_kind,target_id) IN (
+ SELECT target_kind,target_id FROM core.reviews WHERE author_id=$1 AND kind<>'reply'
+) ORDER BY target_kind,target_id FOR UPDATE`,
 		`UPDATE core.review_appends a SET state='removed' FROM core.reviews r WHERE a.review_id=r.id AND r.author_id=$1 AND a.state='pending'`,
 		`UPDATE core.reviews SET state='withdrawn',revision=revision+1,updated_at=now() WHERE author_id=$1 AND state IN ('pending','flagged','hidden')`,
 		`WITH locked AS MATERIALIZED (
@@ -183,5 +187,10 @@ func (Handler) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error {
 			return err
 		}
 	}
-	return nil
+	return moderation.UpdateTasks(tx, func() error {
+		_, err := tx.Exec(ctx, `UPDATE platform.moderation_tasks t SET state='failed',revision=t.revision+1,updated_at=now()
+ FROM core.reviews r WHERE t.target_id=r.id AND r.author_id=$1 AND t.module='reviews' AND t.state='waiting'
+ AND (r.state<>'published' OR t.content_kind IN ('review_append','review_edit_request','review_delete_request','review_appeal'))`, uid)
+		return err
+	})
 }

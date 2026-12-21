@@ -122,14 +122,21 @@ type Attachment struct {
 	URL      string `json:"preview_url,omitempty"`
 }
 
-// CategoryCode excludes free text from report categories and decision notices.
-func CategoryCode(v string) string {
-	switch v {
-	case "illegal_content", "pornography", "gambling_drugs", "fraud", "violence_threat", "minors_harm",
-		"personal_attack", "harassment_discrimination", "defamation_rumor", "privacy_leak", "impersonation",
-		"copyright", "other_ip", "academic_integrity", "leaked_exam", "fake_review", "wrong_teacher",
-		"wrong_info", "spam", "malware", "duplicate", "low_quality", "author_update", "other":
-		return v
-	}
-	return ""
+// ViolationCategories defines the public contract order.
+var ViolationCategories = []string{
+	"illegal_content", "pornography", "gambling_drugs", "fraud", "violence_threat", "minors_harm",
+	"personal_attack", "harassment_discrimination", "defamation_rumor", "privacy_leak", "impersonation",
+	"copyright", "other_ip", "academic_integrity", "leaked_exam", "fake_review", "wrong_teacher",
+	"wrong_info", "spam", "malware", "duplicate", "low_quality", "author_update", "other",
 }
+
+var categoryCodes = func() map[string]string {
+	codes := make(map[string]string, len(ViolationCategories))
+	for _, code := range ViolationCategories {
+		codes[code] = code
+	}
+	return codes
+}()
+
+// CategoryCode excludes free text from report categories and decision notices.
+func CategoryCode(v string) string { return categoryCodes[v] }

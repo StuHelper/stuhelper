@@ -35,14 +35,14 @@ func (e *Extension) images(a *app.API) {
 	}
 }
 func (e *Extension) image(ctx context.Context, a *app.API, asset, code, id, permission string) (*attachment.StreamResponse, error) {
-	var school, campus, key, typ string
+	var school, campus, key, typ, driver string
 	var size int64
-	err := a.Pool().QueryRow(ctx, `SELECT s.slug,coalesce(c.slug,''),b.object_key,m.mime_type,b.size_bytes
+	err := a.Pool().QueryRow(ctx, `SELECT s.slug,coalesce(c.slug,''),b.object_key,m.mime_type,b.size_bytes,b.storage_driver
  FROM core.community_posts p JOIN core.schools s ON s.id=p.school_id LEFT JOIN core.campuses c ON c.id=p.campus_id
  JOIN core.community_post_images i ON i.post_id=p.id JOIN core.media_assets m ON m.id=i.media_asset_id JOIN core.media_blobs b ON b.id=m.blob_id
- WHERE m.id=$1 AND m.module='community' AND m.target_id=p.id AND m.state='active' AND m.purpose='community_image' AND b.state='ready' AND b.storage_driver=$4
- AND (p.id=nullif($2,'')::uuid OR ($2='' AND p.short_code=$3 AND `+published+` AND (p.author_id=$5::uuid OR `+available+`)))`,
-		asset, id, code, e.Storage.Kind(), app.Current(ctx).ID).Scan(&school, &campus, &key, &typ, &size)
+ WHERE m.id=$1 AND m.module='community' AND m.target_id=p.id AND m.state='active' AND m.purpose='community_image' AND b.state='ready'
+ AND (p.id=nullif($2,'')::uuid OR ($2='' AND p.short_code=$3 AND ((p.author_id=$4::uuid AND `+published+`) OR `+visible+`)))`,
+		asset, id, code, app.Current(ctx).ID).Scan(&school, &campus, &key, &typ, &size, &driver)
 	if err != nil {
 		return nil, app.ResourceError(err)
 	}
@@ -52,7 +52,11 @@ func (e *Extension) image(ctx context.Context, a *app.API, asset, code, id, perm
 	if !attachment.RasterImage(typ) || size > attachment.CommunityImageMax {
 		return nil, app.NotFound()
 	}
-	f, err := e.Storage.Open(ctx, key)
+	drv, ok := e.Storage.ForDriver(driver)
+	if !ok {
+		return nil, app.ResourceError(objectstore.MissingDriver(driver))
+	}
+	f, err := drv.Open(ctx, key)
 	if errors.Is(err, objectstore.ErrNotFound) {
 		return nil, app.NotFound()
 	}

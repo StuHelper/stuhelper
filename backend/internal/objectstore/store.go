@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 )
 
@@ -25,7 +26,23 @@ type Driver interface {
 
 type Store interface {
 	Driver
+	ForDriver(kind string) (Driver, bool)
 	Staging() string
 	CleanTemps(context.Context) error
 	Validate() error
+}
+
+// MissingDriver reports configuration drift without exposing blob keys.
+type MissingDriver string
+
+func (MissingDriver) Error() string { return ErrStorage.Error() }
+func (MissingDriver) Unwrap() error { return ErrStorage }
+func (e MissingDriver) LogAttrs() []slog.Attr {
+	kind := string(e)
+	switch kind {
+	case "local", "s3", "cos", "bhpan":
+	default:
+		kind = "unknown"
+	}
+	return []slog.Attr{slog.String("driver", kind), slog.String("reason", "unconfigured")}
 }

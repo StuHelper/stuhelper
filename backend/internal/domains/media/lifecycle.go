@@ -21,21 +21,32 @@ func (e *Extension) complete(ctx context.Context, p *pgxpool.Pool, u *Upload, f 
 	defer cancel()
 	driver := e.Storage.Kind()
 	var owned string
-	delays := [...]time.Duration{100 * time.Millisecond, 200 * time.Millisecond, 500 * time.Millisecond, time.Second, 2 * time.Second}
-	attempt := 0
-	var waitingSince time.Time
+	var wait *blobWait
+	defer func() {
+		if wait != nil {
+			wait.close()
+		}
+	}()
 	defer func() {
 		if owned != "" && u.State != "ready" {
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 			defer cancel()
-			_, _ = p.Exec(cleanup, "UPDATE core.media_blobs SET state='deleting',updated_at=now()-interval '11 minutes' WHERE id=$1 AND state='uploading'", owned)
+			_, _ = p.Exec(cleanup, `WITH abandoned AS (
+ UPDATE core.media_blobs SET state='deleting',updated_at=now()-interval '11 minutes' WHERE id=$1 AND state='uploading'
+ RETURNING storage_driver,sha256)
+ SELECT pg_notify('stuhelper_media_blob',storage_driver||':'||sha256) FROM abandoned`, owned)
 		}
 	}()
 	for {
 		var id, key string
 		// Publish the result only after both the asset and the upload commit.
 		next := *u
-		err := pgx.BeginFunc(ctx, p, func(tx pgx.Tx) error {
+		attemptCtx := ctx
+		if wait != nil {
+			attemptCtx = wait.ctx
+		}
+		err := pgx.BeginFunc(attemptCtx, p, func(tx pgx.Tx) error {
+			ctx := attemptCtx
 			if err := app.LockUserInTx(ctx, tx, uid, app.UserActiveOnly); err != nil {
 				return err
 			}
@@ -67,22 +78,29 @@ func (e *Extension) complete(ctx context.Context, p *pgxpool.Pool, u *Upload, f 
 			return nil
 		}
 		if key != "" {
+			if wait != nil {
+				wait.close()
+				wait = nil
+			}
 			owned = id
 			if err = e.Storage.Put(ctx, key, f); err != nil {
 				return err
 			}
 		} else {
-			if waitingSince.IsZero() {
-				waitingSince = time.Now()
+			if wait == nil {
+				wait, err = e.hub.subscribe(ctx, p, driver+":"+u.SHA)
+				if err != nil {
+					return err
+				}
 			}
-			if time.Since(waitingSince) >= time.Minute {
-				return context.DeadlineExceeded
-			}
+			// The readiness signal forces an immediate recheck after LISTEN
+			// commits, closing the gap since our first SELECT.
 			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(delays[attempt]):
-				attempt = min(attempt+1, len(delays)-1)
+			case <-wait.ctx.Done():
+				return wait.ctx.Err()
+			case <-wait.done:
+				return context.Canceled
+			case <-wait.wake:
 			}
 		}
 	}
@@ -183,7 +201,8 @@ func (e *Extension) gc(ctx context.Context, p *pgxpool.Pool) error {
 		err := p.QueryRow(ctx, `UPDATE core.media_blobs SET state='deleting',updated_at=now() WHERE id=(
  SELECT b.id FROM core.media_blobs b WHERE b.storage_driver=$1 AND b.ref_count=0 AND
  (b.state='ready' OR (b.state='deleting' AND b.updated_at<now()-interval '10 minutes') OR (b.state='uploading' AND b.updated_at<now()-interval '2 hours'))
- AND NOT EXISTS (SELECT FROM core.media_assets a WHERE a.blob_id=b.id AND a.state<>'deleted') LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id::text,object_key`, e.Storage.Kind()).Scan(&id, &key)
+ AND NOT EXISTS (SELECT FROM core.media_assets a WHERE a.blob_id=b.id AND a.state<>'deleted') LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id::text,object_key,
+ CASE WHEN old.state='uploading' THEN pg_notify('stuhelper_media_blob',storage_driver||':'||sha256) END`, e.Storage.Kind()).Scan(&id, &key, nil)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}

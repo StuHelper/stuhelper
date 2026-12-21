@@ -51,21 +51,16 @@ func (q *Queries) AdminSchools(ctx context.Context, slugs []string) ([][]byte, e
 const browseCourses = `-- name: BrowseCourses :one
 WITH school AS (
     SELECT sc.id FROM core.schools sc WHERE sc.slug = $3 AND ($1::bool OR sc.status='active')
-),
-ratings AS (
-    SELECT r.target_id,count(*) AS review_count,
-        CASE WHEN count(*)>= $4::int THEN avg((r.ratings->>'recommendation')::int)::float8 ELSE 0 END AS score
-    FROM core.reviews r JOIN school s ON s.id=r.school_id
-    WHERE r.state='published' AND r.kind<>'reply' AND r.target_kind='course'
-    GROUP BY r.target_id
 ), matches AS (
     SELECT c.id,c.campus_id,c.department_id,c.category_id,c.nature_id,
            CASE WHEN $2::text='code' THEN c.course_code ELSE c.name END AS label,c.updated_at,
-           coalesce(r.review_count,0) AS review_count,coalesce(r.score,0) AS score,
-           CASE $2::text WHEN 'reviews' THEN coalesce(r.review_count,0)::float8
-               WHEN 'recommend' THEN coalesce(r.score,0) ELSE 0 END AS metric
+           coalesce(stats.review_count,0) AS review_count,score,
+           CASE $2::text WHEN 'reviews' THEN coalesce(stats.review_count,0)::float8
+               WHEN 'recommend' THEN score ELSE 0 END AS metric
     FROM core.courses c JOIN school s ON s.id=c.school_id
-    LEFT JOIN ratings r ON r.target_id=c.id
+    LEFT JOIN core.review_target_stats stats ON stats.target_kind='course' AND stats.target_id=c.id
+    CROSS JOIN LATERAL (SELECT CASE WHEN coalesce(stats.review_count,0) >= $4::int
+                THEN stats.recommendation_sum::float8/nullif(stats.review_count,0) ELSE 0 END AS score) rating
     LEFT JOIN core.campuses p ON p.id=c.campus_id
     WHERE ((NOT $1::bool AND c.status='active') OR ($1::bool AND ($5::text IN ('','all') OR c.status = $5)))
       AND ($6::text='' OR c.id=nullif($6,'')::uuid)
@@ -195,21 +190,16 @@ func (q *Queries) BrowseCourses(ctx context.Context, arg BrowseCoursesParams) ([
 const browseTeachers = `-- name: BrowseTeachers :one
 WITH school AS (
     SELECT sc.id FROM core.schools sc WHERE sc.slug = $3 AND ($2::bool OR sc.status='active')
-),
-ratings AS (
-    SELECT r.target_id,count(*) AS review_count,
-        CASE WHEN count(*)>= $4::int THEN avg((r.ratings->>'recommendation')::int)::float8 ELSE 0 END AS score
-    FROM core.reviews r JOIN school s ON s.id=r.school_id
-    WHERE r.state='published' AND r.kind<>'reply' AND r.target_kind='teacher'
-    GROUP BY r.target_id
 ), matches AS (
     SELECT t.id,t.campus_id,t.department_id,
            t.name AS label,t.updated_at,
-           coalesce(r.review_count,0) AS review_count,coalesce(r.score,0) AS score,
-           CASE $1::text WHEN 'reviews' THEN coalesce(r.review_count,0)::float8
-               WHEN 'recommend' THEN coalesce(r.score,0) ELSE 0 END AS metric
+           coalesce(stats.review_count,0) AS review_count,score,
+           CASE $1::text WHEN 'reviews' THEN coalesce(stats.review_count,0)::float8
+               WHEN 'recommend' THEN score ELSE 0 END AS metric
     FROM core.teachers t JOIN school s ON s.id=t.school_id
-    LEFT JOIN ratings r ON r.target_id=t.id
+    LEFT JOIN core.review_target_stats stats ON stats.target_kind='teacher' AND stats.target_id=t.id
+    CROSS JOIN LATERAL (SELECT CASE WHEN coalesce(stats.review_count,0) >= $4::int
+                THEN stats.recommendation_sum::float8/nullif(stats.review_count,0) ELSE 0 END AS score) rating
     LEFT JOIN core.campuses p ON p.id=t.campus_id
     WHERE ((NOT $2::bool AND t.status='active') OR ($2::bool AND ($5::text IN ('','all') OR t.status = $5)))
       AND ($6::text='' OR t.id=nullif($6,'')::uuid)
@@ -533,7 +523,7 @@ func (q *Queries) SearchCatalog(ctx context.Context, arg SearchCatalogParams) ([
 
 const searchPosts = `-- name: SearchPosts :many
 WITH hits AS (
- SELECT 'post'::text AS kind,s.slug AS school,r.id::text AS id,r.title AS name,
+ SELECT 'post'::text AS kind,r.school_slug AS school,r.id::text AS id,r.title AS name,
  r.channel AS title,r.short_code,''::text AS code,NULL::numeric AS credits,
  ''::text AS department,''::text AS category_id,''::text AS category,
  CASE WHEN lower($6::text) IN (lower(r.title),r.short_code) THEN 0
@@ -541,10 +531,9 @@ WITH hits AS (
  WHEN strpos(lower(r.title),lower($6))>0 THEN 2
  ELSE 2000-least(1000,(1000*ts_rank_cd(r.search_tsv,plainto_tsquery('simple',$6)))::int)
  - (500*extensions.word_similarity($6,core.join_text(ARRAY[r.short_code,r.title,r.body] || r.tags)))::int END::int AS relevance
- FROM core.community_posts r JOIN core.schools s ON s.id=r.school_id LEFT JOIN core.campuses p ON p.id=r.campus_id
- WHERE $7::text IN ('all','post') AND r.state='published' AND s.status='active'
- AND core.community_link_available(r.school_id,r.linked_kind,r.linked_id)
- AND ($8::text='' OR s.slug = $8) AND ($9::text='' OR (p.slug = $9 AND p.status='active'))
+ FROM core.visible_community_posts r LEFT JOIN core.campuses p ON p.id=r.campus_id
+ WHERE $7::text IN ('all','post')
+ AND ($8::text='' OR r.school_slug = $8) AND ($9::text='' OR (p.slug = $9 AND p.status='active'))
  AND $10::text=''
  AND ((core.search_tokens(ARRAY[r.short_code,r.title,r.body] || r.tags) @> core.search_query_tokens($11::text[])
  AND NOT EXISTS (SELECT FROM unnest($11::text[]) AS term WHERE strpos(lower(core.join_text(ARRAY[r.short_code,r.title,r.body] || r.tags)),lower(term))=0))
@@ -631,7 +620,7 @@ func (q *Queries) SearchPosts(ctx context.Context, arg SearchPostsParams) ([]Sea
 
 const searchResources = `-- name: SearchResources :many
 WITH hits AS (
- SELECT 'resource'::text AS kind,s.slug AS school,r.id::text AS id,r.title AS name,
+ SELECT 'resource'::text AS kind,r.school_slug AS school,r.id::text AS id,r.title AS name,
  c.name AS title,r.short_code,c.course_code AS code,NULL::numeric AS credits,
  coalesce(d.name,'')::text AS department,r.category_id::text AS category_id,coalesce(k.names->>($6::text),k.names->>'zh-CN',k.names->>'en-US','')::text AS category,
  CASE WHEN lower($7::text) IN (lower(r.title),r.short_code) THEN 0
@@ -639,11 +628,11 @@ WITH hits AS (
  WHEN strpos(lower(r.title),lower($7))>0 THEN 2
  ELSE 2000-least(1000,(1000*ts_rank_cd(r.search_tsv,plainto_tsquery('simple',$7)))::int)
  - (500*extensions.word_similarity($7,core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags)))::int END::int AS relevance
- FROM core.resources r JOIN core.schools s ON s.id=r.school_id JOIN core.courses c ON c.id=r.course_id
+ FROM core.visible_resources r JOIN core.courses c ON c.id=r.course_id
  JOIN core.resource_categories k ON k.id=r.category_id
  LEFT JOIN core.departments d ON d.id=c.department_id LEFT JOIN core.campuses p ON p.id=r.campus_id
- WHERE $8::text IN ('all','resource') AND r.state='published' AND r.active_version_id IS NOT NULL AND s.status='active' AND c.status='active'
- AND ($9::text='' OR s.slug = $9) AND ($10::text='' OR (p.slug = $10 AND p.status='active'))
+ WHERE $8::text IN ('all','resource')
+ AND ($9::text='' OR r.school_slug = $9) AND ($10::text='' OR (p.slug = $10 AND p.status='active'))
  AND ($11::text='' OR c.department_id=nullif($11,'')::uuid)
  AND ((core.search_tokens(ARRAY[r.short_code,r.title,r.description] || r.tags) @> core.search_query_tokens($12::text[])
  AND NOT EXISTS (SELECT FROM unnest($12::text[]) AS term WHERE strpos(lower(core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags)),lower(term))=0))

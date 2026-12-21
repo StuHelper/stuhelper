@@ -44,8 +44,8 @@ func TestHybridSearchIndexes(t *testing.T) {
 		path, table string
 		indexes     []string
 	}{
-		{posts, "community_posts p", []string{"community_posts_tokens", "community_posts_trgm", "community_posts_fts"}},
-		{"schools/east/resources", "resources r", []string{"resources_search", "resources_trgm", "resources_tsv"}},
+		{posts, "visible_community_posts p", []string{"community_posts_tokens", "community_posts_trgm", "community_posts_fts"}},
+		{"schools/east/resources", "visible_resources r", []string{"resources_search", "resources_trgm", "resources_tsv"}},
 	} {
 		m.do("GET", tc.path+"?q=%20%20%20", "", 200)
 		const prepared = `SELECT name, cardinality(parameter_types) FROM pg_prepared_statements

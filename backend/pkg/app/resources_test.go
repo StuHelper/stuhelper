@@ -18,6 +18,7 @@ import (
 
 	"github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/catalog"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/community"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/media"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/resources"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/storage"
@@ -97,7 +98,7 @@ func TestResourceFlow(t *testing.T) {
 	checkPrivateDraft := func(first bool) {
 		t.Helper()
 		mine := decode[resources.ResourcesPage](t, m.do("GET", "me/resources?short_code="+r.Code, "", 200)).Items
-		if len(mine) != 1 || mine[0].Version.State != "draft" || len(mine[0].History) == 0 || mine[0].History[0].State != "draft" || len(mine[0].Version.Files) != 1 {
+		if len(mine) != 1 || mine[0].Version.State != "draft" || mine[0].History != nil || len(mine[0].Version.Files) != 1 {
 			t.Fatal(mine)
 		}
 		draft := mine[0].Version
@@ -169,6 +170,18 @@ func TestResourceFlow(t *testing.T) {
 	root.do("POST", "admin/resources/"+r.ID+"/moderate", `{"expected_revision":5,"action":"restore"}`, 200)
 	checkPrivateDraft(false)
 	pending := decode[resourceResult](t, m.do("POST", "resources/"+r.ID+"/submit", `{"expected_revision":6}`, 200))
+	for _, result := range []string{
+		m.do("GET", "me/resources?short_code="+r.Code, "", 200).Body.String(),
+		root.do("GET", "admin/resources?q="+r.Code, "", 200).Body.String(),
+	} {
+		if strings.Contains(result, `"history"`) || !strings.Contains(result, "Updated calculus") {
+			t.Fatal(result)
+		}
+	}
+	versions := decode[struct{ History []struct{ Title string } }](t, root.do("GET", "admin/resources/"+r.ID, "", 200)).History
+	if len(versions) != 2 || versions[0].Title != "Updated calculus" || versions[1].Title != "Integral calculus" {
+		t.Fatal(versions)
+	}
 	proposal := decode[ModerationTaskDetail](t, root.do("GET", "admin/moderation/tasks/"+pending.Task, "", 200)).Preview
 	if proposal.Body != "" || proposal.ProposedBody != "Proposed text" {
 		t.Fatal(proposal)
@@ -617,5 +630,84 @@ func TestResourceSearchLocaleAndAvailability(t *testing.T) {
 	f.exec("UPDATE core.resources SET active_version_id=NULL WHERE title='Limits and continuity'")
 	if s := m.do("GET", query, "", 200).Body.String(); strings.Contains(s, "Limits and continuity") {
 		t.Fatal(s)
+	}
+}
+
+// Use an empty, separate object directory as the new primary.
+type migrationDriver struct{ storage.Driver }
+
+func (migrationDriver) Kind() string { return "s3" }
+
+func TestMigrationReadRouting(t *testing.T) {
+	t.Parallel()
+	f := reviewClients(t)
+	m := f.member
+	r, _ := f.resourceDraft(m)
+	pending := decode[resourceResult](t, m.do("POST", "resources/"+r.ID+"/submit", rev1, 200))
+	f.decision(pending.Task, "approve")
+	asset := communityImage(t, m, png, 200)
+	post := decode[community.CommunityReceipt](t, m.do("POST", posts, square+fmt.Sprintf(`,"media_asset_ids":[%q]}`, asset), 200))
+	image := "community/posts/" + post.Code + "/images/" + asset
+	var file string
+	if err := f.owner.QueryRow(t.Context(), `SELECT f.id::text FROM core.resource_files f JOIN core.resources r ON r.active_version_id=f.version_id WHERE r.id=$1`, r.ID).Scan(&file); err != nil {
+		t.Fatal(err)
+	}
+	base := "resources/" + r.Code + "/files/" + file + "/"
+	config, pool := m.api.Config(), m.api.Pool()
+	for _, enabled := range []bool{false, true} {
+		extensions := builtins(config)
+		for _, ext := range extensions {
+			if s, ok := ext.(*storage.Extension); ok {
+				old := s.Driver
+				s.Driver = migrationDriver{storage.NewAt(t.TempDir()).Driver}
+				if enabled {
+					s.WithReadDrivers(old)
+				}
+			}
+		}
+		var err error
+		m.api, err = appcore.New(nil, extensions...).Build(config, pool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !enabled {
+			for _, path := range []string{base + "download", image} {
+				resp := decode[Problem](t, m.do("GET", path, "", 500))
+				if resp.Code != "internal" || strings.Contains(resp.Detail, "local") {
+					t.Fatal(resp)
+				}
+			}
+			continue
+		}
+		for _, action := range []string{"download", "preview"} {
+			if got := m.do("GET", base+action, "", 200).Body.String(); got != "hello" {
+				t.Fatal(got)
+			}
+		}
+		if got := m.do("GET", image, "", 200).Body.String(); got != png {
+			t.Fatal("incorrect image")
+		}
+		m.headers = map[string]string{"Range": "bytes=1-3"}
+		if got := m.do("GET", base+"download", "", 206).Body.String(); got != "ell" {
+			t.Fatal(got)
+		}
+		m.headers = nil
+		pkg := decode[struct {
+			Path string `json:"download_path"`
+		}](t, m.do("POST", resourceList+"/packages", fmt.Sprintf(`{"file_ids":[%q]}`, file), 200))
+		data := m.do("GET", strings.TrimPrefix(pkg.Path, "/api/v1/"), "", 200).Body.Bytes()
+		z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+		if err != nil || len(z.File) != 1 {
+			t.Fatal(err)
+		}
+		entry, err := z.File[0].Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		contents, err := io.ReadAll(entry)
+		_ = entry.Close()
+		if err != nil || string(contents) != "hello" {
+			t.Fatal(err)
+		}
 	}
 }

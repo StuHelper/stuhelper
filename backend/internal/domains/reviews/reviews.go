@@ -205,13 +205,7 @@ func (a *routes) reviewRoutes() {
 	appcore.Register(a.API, op("GET", "/api/v1/me/reviews/{id}", "getMyReview"), private, func(ctx context.Context, in *appcore.ResourceID) (*output[Review], error) {
 		return contentOutput(reviewService(ctx, a.Queries()).One(ctx, "mine", in.ID, ""))
 	})
-	appcore.Register(a.API, op("GET", "/api/v1/me/review-votes", "listMyReviewVotes"), private, func(ctx context.Context, _ *struct{}) (*output[[]sqlc.MyReviewVotesRow], error) {
-		items, err := a.Queries().MyReviewVotes(ctx, appcore.Current(ctx).ID)
-		if items == nil {
-			items = []sqlc.MyReviewVotesRow{}
-		}
-		return contentOutput(items, err)
-	})
+	appcore.Register(a.API, op("GET", "/api/v1/me/review-votes", "listMyReviewVotes"), private, a.myVotes)
 	a.reviewWrites(private)
 	a.draftRoutes(private)
 }
@@ -279,8 +273,9 @@ type publishDraftInput struct {
 }
 
 func (a *routes) draftRoutes(p appcore.RoutePolicy) {
-	appcore.Register(a.API, op("GET", draftsPath, "listReviewDrafts"), p, func(ctx context.Context, _ *struct{}) (*output[[]ReviewDraft], error) {
-		return contentOutput(reviewService(ctx, a.Queries()).Drafts(ctx))
+	appcore.Register(a.API, op("GET", draftsPath, "listReviewDrafts"), p, a.myDrafts)
+	appcore.Register(a.API, op("GET", draftsPath+"/{id}", "getReviewDraft"), p, func(ctx context.Context, in *appcore.ResourceID) (*output[ReviewDraft], error) {
+		return contentOutput(decode[ReviewDraft](a.Queries().MyDraft(ctx, sqlc.MyDraftParams{ID: in.ID, Uid: appcore.Current(ctx).ID})))
 	})
 	appcore.Register(a.API, op("POST", draftsPath, "createReviewDraft"), p, func(ctx context.Context, in *newDraftInput) (*output[ReviewDraft], error) {
 		return writeReview(ctx, a, "review.draft.create", in.Key, in.Body, func(w Writer) (ReviewDraft, error) { return w.CreateDraft(ctx, in.Body) })

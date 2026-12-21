@@ -6,30 +6,30 @@ import (
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/moderation"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 )
 
 func (*Extension) MoveCatalog(ctx context.Context, tx pgx.Tx, p sqlc.MoveReviewTargetsParams) error {
-	// Only the mandatory course determines a resource's campus.
-	if p.Kind == "teacher" {
+	// Lock the entire move before entering the reviews domain. The school
+	// lock prevents new references until the move and task phase finish.
+	column := "course_id"
+	switch p.Kind {
+	case "teacher":
 		if p.Source == p.Target {
 			return nil
 		}
-		_, err := tx.Exec(ctx, `WITH locked AS MATERIALIZED (
- SELECT id FROM core.resources WHERE teacher_id=$1 AND school_id=$3 ORDER BY id FOR UPDATE
-), moved AS (
- UPDATE core.resources r SET teacher_id=$2,updated_at=now(),revision=r.revision+1
- WHERE r.id=ANY(ARRAY(SELECT id FROM locked)) RETURNING r.id,r.revision)
- UPDATE platform.moderation_tasks t SET revision=t.revision+1,target_revision=m.revision,updated_at=now()
- FROM moved m WHERE t.module='resources' AND t.target_id=m.id AND t.state='waiting'`, p.Source, p.Target, p.Sid)
-		return err
-	}
-	if p.Kind != "course" {
+		column = "teacher_id"
+	case "course":
+	default:
 		return nil
 	}
-	if p.Source != p.Target {
+	if _, err := tx.Exec(ctx, "SELECT id FROM core.resources WHERE "+column+"=$1 AND school_id=$2 ORDER BY id FOR UPDATE", p.Source, p.Sid); err != nil {
+		return err
+	}
+	if p.Kind == "course" && p.Source != p.Target {
 		var total int
 		if err := tx.QueryRow(ctx, "SELECT count(*) FROM core.resource_directories WHERE course_id IN ($1,$2)", p.Source, p.Target).Scan(&total); err != nil {
 			return err
@@ -41,13 +41,15 @@ func (*Extension) MoveCatalog(ctx context.Context, tx pgx.Tx, p sqlc.MoveReviewT
 			return err
 		}
 	}
-	_, err := tx.Exec(ctx, `WITH locked AS MATERIALIZED (
- SELECT id FROM core.resources WHERE course_id=$1 AND school_id=$4 ORDER BY id FOR UPDATE
-), moved AS (
- UPDATE core.resources r SET course_id=$2,campus_id=nullif($3,'')::uuid,updated_at=now(),revision=r.revision+1
- WHERE r.id=ANY(ARRAY(SELECT id FROM locked)) RETURNING r.id,r.campus_id,r.revision)
- UPDATE platform.moderation_tasks t SET campus_id=m.campus_id,revision=t.revision+1,target_revision=m.revision,updated_at=now() FROM moved m WHERE t.module='resources' AND t.target_id=m.id AND t.state='waiting'`, p.Source, p.Target, p.Campus, p.Sid)
-	return err
+	return moderation.UpdateTasks(tx, func() error {
+		// Only the mandatory course determines a resource's campus.
+		_, err := tx.Exec(ctx, `WITH moved AS (
+ UPDATE core.resources SET `+column+`=$2,campus_id=CASE WHEN $5='course' THEN nullif($3,'')::uuid ELSE campus_id END,
+ updated_at=now(),revision=revision+1 WHERE `+column+`=$1 AND school_id=$4 RETURNING id,campus_id,revision)
+ UPDATE platform.moderation_tasks t SET campus_id=m.campus_id,revision=t.revision+1,target_revision=m.revision,updated_at=now()
+ FROM moved m WHERE t.module='resources' AND t.target_id=m.id AND t.state='waiting'`, p.Source, p.Target, p.Campus, p.Sid, p.Kind)
+		return err
+	})
 }
 func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error {
 	// Published resources may also have a waiting deletion request or appeal.
@@ -68,15 +70,19 @@ func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error
 		if err = removeDraft(ctx, tx, id); err != nil {
 			return err
 		}
-		if err = failPending(ctx, tx, id, ""); err != nil {
-			return err
-		}
 	}
-	if _, err = tx.Exec(ctx, `UPDATE platform.moderation_tasks t SET state='failed',revision=t.revision+1,updated_at=now() FROM core.resources r WHERE r.uploader_id=$1 AND r.id=t.target_id AND t.module='resources' AND t.state='waiting' AND t.content_kind IN ('resource_delete_request','resource_appeal')`, uid); err != nil {
+	if _, err = tx.Exec(ctx, "DELETE FROM core.resource_packages WHERE owner_id=$1", uid); err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, "DELETE FROM core.resource_packages WHERE owner_id=$1", uid)
-	return err
+	return moderation.UpdateTasks(tx, func() error {
+		for _, id := range ids {
+			if err := failPending(ctx, tx, id, ""); err != nil {
+				return err
+			}
+		}
+		_, err := tx.Exec(ctx, `UPDATE platform.moderation_tasks t SET state='failed',revision=t.revision+1,updated_at=now() FROM core.resources r WHERE r.uploader_id=$1 AND r.id=t.target_id AND t.module='resources' AND t.state='waiting' AND t.content_kind IN ('resource_delete_request','resource_appeal')`, uid)
+		return err
+	})
 }
 
 type expire struct{}

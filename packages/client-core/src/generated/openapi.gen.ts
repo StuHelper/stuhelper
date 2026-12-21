@@ -926,7 +926,7 @@ export interface paths {
     };
     "/api/v1/me/review-drafts/{id}": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
-        get?: never;
+        get: operations["getReviewDraft"];
         put?: never;
         post?: never;
         delete: operations["deleteReviewDraft"];
@@ -1617,7 +1617,7 @@ export interface components {
             waiting: number;
         };
         MutualAid: { contact_hint?: string; location?: string; status?: "open" | "in_progress" | "completed" | "closed"; time_hint?: string; };
-        MyReviewVotesRow: { review_id: string; short_code: string; vote: number; };
+        MyReviewVote: { review_id: string; short_code: string; vote: number; };
         NamedRef: { id: string; name: string; };
         NewComment: { anonymous?: boolean; body: string; parent_id?: string; };
         NewDraft: { kind: "course" | "mentor" | "reply"; parent_id?: string; payload: components["schemas"]["DraftPayload"]; root_id?: string; school: string; target_id: string; target_kind: "course" | "teacher"; };
@@ -1665,6 +1665,7 @@ export interface components {
         ReviewDecision: { action: string; category: string; content_kind: string; created_at: string; id: string; reason: string; target_revision: number; ticket_no: string; };
         ReviewDetail: { appends: components["schemas"]["ReviewAppend"][]; assessment_method: string; author?: components["schemas"]["PublicAuthor"] | null; body: string; campus: string; campus_id?: string; created_at: string; disclosures: string[]; downvotes: number; edit_until?: string; featured: boolean; grade?: components["schemas"]["Grade"]; id: string; kind: "course" | "mentor" | "reply"; mine: boolean; moderation_reason_code: string; my_vote: number; parent_id?: string; published_at?: string; ratings?: components["schemas"]["Ratings"]; replies: components["schemas"]["Review"][]; replies_next_cursor?: string; reply_count: number; revision: number; root_id?: string; root_short_code?: string; school: string; school_id: string; short_code: string; signed: boolean; state: "published" | "pending" | "flagged" | "hidden" | "removed" | "withdrawn"; target_id: string; target_kind: "course" | "teacher"; target_name: string; target_short_code: string; teacher_ids: string[]; teacher_names: string[]; term_id?: string; term_name: string; title: string; updated_at: string; upvotes: number; };
         ReviewDraft: { created_at: string; expires_at: string; id: string; kind: "course" | "mentor" | "reply"; parent_id?: string; payload: components["schemas"]["DraftPayload"]; revision: number; root_id?: string; school: string; target_id: string; target_kind: "course" | "teacher"; updated_at: string; withdrawn: boolean; };
+        ReviewDraftPage: { items: components["schemas"]["ReviewDraft"][]; next_cursor?: string; };
         ReviewPage: { items: components["schemas"]["Review"][]; next_cursor: string; };
         ReviewReply: { body: string; parent_id?: string; signed?: boolean; };
         ReviewReplyPage: { focused_chain?: components["schemas"]["Review"][] | null; items: components["schemas"]["Review"][]; next_cursor: string; };
@@ -1681,6 +1682,7 @@ export interface components {
         };
         ReviewTeacher: { id: string; name: string; short_code: string; };
         ReviewTrend: { averages: components["schemas"]["DimensionsFloat64"]; review_count: number; term_id: string; term_name: string; };
+        ReviewVotesPage: { items: components["schemas"]["MyReviewVote"][]; next_cursor?: string; };
         Revision: { revision: number; };
         RoleChange: { code: string; permissions: string[]; reason?: string; };
         RolesRow: { code: string; id: string; is_system: boolean; permissions: string[] | null; };
@@ -1764,6 +1766,7 @@ export interface components {
             title: string;
             version_no: number;
         };
+        ViolationCategory: "illegal_content" | "pornography" | "gambling_drugs" | "fraud" | "violence_threat" | "minors_harm" | "personal_attack" | "harassment_discrimination" | "defamation_rumor" | "privacy_leak" | "impersonation" | "copyright" | "other_ip" | "academic_integrity" | "leaked_exam" | "fake_review" | "wrong_teacher" | "wrong_info" | "spam" | "malware" | "duplicate" | "low_quality" | "author_update" | "other";
         VoteInputBody: { vote: -1 | 0 | 1; };
         VoteResult: { downvotes: number; upvotes: number; vote: number; };
     };
@@ -3740,12 +3743,17 @@ export interface operations {
         };
     };
     listReviewDrafts: {
-        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        parameters: {
+            query?: { cursor?: string; limit?: number; };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
         requestBody?: never;
         responses: {
             200: {
                 headers: { [name: string]: unknown; };
-                content: { "application/json": components["schemas"]["ReviewDraft"][] | null; };
+                content: { "application/json": components["schemas"]["ReviewDraftPage"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };
@@ -3763,6 +3771,25 @@ export interface operations {
         requestBody: {
             content: { "application/json": components["schemas"]["NewDraft"]; };
         };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["ReviewDraft"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    getReviewDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             200: {
                 headers: { [name: string]: unknown; };
@@ -3836,12 +3863,17 @@ export interface operations {
         };
     };
     listMyReviewVotes: {
-        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        parameters: {
+            query?: { cursor?: string; limit?: number; };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
         requestBody?: never;
         responses: {
             200: {
                 headers: { [name: string]: unknown; };
-                content: { "application/json": components["schemas"]["MyReviewVotesRow"][] | null; };
+                content: { "application/json": components["schemas"]["ReviewVotesPage"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };

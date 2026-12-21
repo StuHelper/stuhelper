@@ -4,17 +4,21 @@ import (
 	"context"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/moderation"
 	"github.com/jackc/pgx/v5"
 )
 
 // MoveCatalog runs between resources and favorites. The catalog writer holds
-// the school lock while we lock reviews, update waiting tasks and move drafts.
+// the school lock while we lock reviews and stats, then move drafts.
 func (Handler) MoveCatalog(ctx context.Context, tx pgx.Tx, p sqlc.MoveReviewTargetsParams) error {
 	q := sqlc.New(tx)
 	if err := q.LockCatalogReviews(ctx, sqlc.LockCatalogReviewsParams{Sid: p.Sid, Kind: p.Kind, Source: p.Source, Target: p.Target}); err != nil {
 		return err
 	}
-	if err := q.MoveReviewTargets(ctx, p); err != nil || p.Source == p.Target {
+	if err := q.LockCatalogStats(ctx, sqlc.LockCatalogStatsParams{Kind: p.Kind, Source: p.Source, Target: p.Target}); err != nil {
+		return err
+	}
+	if err := moderation.UpdateTasks(tx, func() error { return q.MoveReviewTargets(ctx, p) }); err != nil || p.Source == p.Target {
 		return err
 	}
 	if p.Kind == "teacher" {

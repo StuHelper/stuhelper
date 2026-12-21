@@ -1,6 +1,6 @@
 import openapiTS, { astToString } from 'openapi-typescript'
 import ts from 'typescript'
-import { writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 
 import { pathToFileURL } from 'node:url'
 
@@ -28,8 +28,15 @@ export async function generateClient(document) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const document = JSON.parse(readFileSync(new URL('../bin/openapi.json', import.meta.url), 'utf8'))
+  const categories = document.components.schemas.ViolationCategory.enum
+  writeFileSync(
+    'packages/client-core/src/generated/moderation.gen.ts',
+    '// Generated from OpenAPI. Do not edit.\n' +
+      'export const VIOLATION_CATEGORIES = ' + JSON.stringify(categories, null, 2) + ' as const\n',
+  )
   writeFileSync(
     'packages/client-core/src/generated/openapi.gen.ts',
-    await generateClient(new URL('../bin/openapi.json', import.meta.url)),
+    await generateClient(document),
   )
 }

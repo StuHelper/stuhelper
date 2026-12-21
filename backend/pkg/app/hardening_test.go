@@ -406,3 +406,41 @@ func TestModerationSearchTracksEdits(t *testing.T) {
 func (h *kindHandler) KindSpecs() []ModerationKindSpec {
 	return []ModerationKindSpec{{Kind: h.kind, Module: "notes", Actions: []string{"approve"}}}
 }
+
+func TestViolationCategoryExports(t *testing.T) {
+	t.Parallel()
+	var spec struct {
+		Components struct {
+			Schemas map[string]struct{ Enum []string }
+		}
+	}
+	var doc, keys bytes.Buffer
+	builder := New()
+	if err := builder.ExportOpenAPI(&doc); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(doc.Bytes(), &spec); err != nil {
+		t.Fatal(err)
+	}
+	codes := spec.Components.Schemas["ViolationCategory"].Enum
+	if len(codes) != 24 || !slices.Equal(codes, moderation.ViolationCategories) {
+		t.Fatal(codes)
+	}
+	if err := builder.ExportI18nKeys(&keys); err != nil {
+		t.Fatal(err)
+	}
+	var dynamic map[string][]string
+	if err := json.Unmarshal(keys.Bytes(), &dynamic); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, code := range codes {
+		if code == "" || seen[code] || moderation.CategoryCode(code) != code ||
+			!slices.Contains(dynamic["moderation"], "page.moderation.categories."+code) ||
+			!slices.Contains(dynamic["violation"], "violation.categories."+code+".name") ||
+			!slices.Contains(dynamic["violation"], "violation.categories."+code+".hint") {
+			t.Fatal(code)
+		}
+		seen[code] = true
+	}
+}

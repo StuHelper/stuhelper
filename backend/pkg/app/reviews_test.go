@@ -166,11 +166,11 @@ func TestReviewDraftsAndTerms(t *testing.T) {
 	m.do("POST", path+"/publish", `{"expected_revision":2}`, 500)
 	f.count(0, "SELECT count(*) FROM core.reviews")
 	f.exec("GRANT DELETE ON core.review_drafts TO " + m.api.Config().RuntimeRole)
-	if drafts := decode[[]reviews.ReviewDraft](t, m.do("GET", draftList, "", 200)); len(drafts) != 1 || drafts[0].Revision != 2 {
+	if drafts := decode[reviews.ReviewDraftPage](t, m.do("GET", draftList, "", 200)).Items; len(drafts) != 1 || drafts[0].Revision != 2 {
 		t.Fatal(drafts)
 	}
 	r := decode[reviews.Review](t, m.do("POST", path+"/publish", `{"expected_revision":2}`, 200))
-	if drafts := decode[[]reviews.ReviewDraft](t, m.do("GET", draftList, "", 200)); len(drafts) != 0 {
+	if drafts := decode[reviews.ReviewDraftPage](t, m.do("GET", draftList, "", 200)).Items; len(drafts) != 0 {
 		t.Fatal(drafts)
 	}
 	c = decode[reviews.Composer](t, m.do("GET", composerPath, "", 200))
@@ -348,6 +348,8 @@ func TestReviewCatalogMerge(t *testing.T) {
 		if summary := decode[reviews.ReviewSummary](t, f.member.do("GET", url, "", 200)); summary.ReviewCount != 1 || summary.Recommendation != "strongly_recommended" {
 			t.Fatal(summary)
 		}
+		f.stats(tc.kind, tc.source, 0, 0)
+		f.stats(tc.kind, tc.target, 1, 5)
 		f.count(0, "SELECT count(*) FROM core.reviews WHERE target_id=$1", tc.source)
 		f.count(1, "SELECT count(*) FROM core.review_drafts WHERE target_id=$1", tc.target)
 	}
@@ -361,7 +363,7 @@ func TestReviewCatalogMerge(t *testing.T) {
 	if gotTeacher.ID != teacher.ID || gotTeacher.ReviewCount != 1 || gotTeacher.Recommendation != "strongly_recommended" {
 		t.Fatal(gotTeacher)
 	}
-	drafts := decode[[]reviews.ReviewDraft](t, f.member.do("GET", draftList, "", 200))
+	drafts := decode[reviews.ReviewDraftPage](t, f.member.do("GET", draftList, "", 200)).Items
 	if len(drafts) != 2 {
 		t.Fatalf("expected both merged drafts, got %d", len(drafts))
 	}
@@ -442,4 +444,137 @@ func TestReviewReplyPage(t *testing.T) {
 	m.do("GET", url+"?focus_id="+ids[22], "", 404)
 	f.exec("UPDATE core.reviews SET state='hidden' WHERE id=$1", ids[22])
 	m.do("GET", url+"?focus_id="+ids[22], "", 404)
+}
+
+func TestReviewPrivatePages(t *testing.T) {
+	t.Parallel()
+	f := reviewClients(t)
+	m := f.member
+	const votes = "me/review-votes"
+	for _, path := range []string{votes, draftList} {
+		if !strings.Contains(m.do("GET", path, "", 200).Body.String(), `"items":[]`) {
+			t.Fatal(path)
+		}
+		for _, q := range []string{"?limit=101", "?limit=0", "?cursor=broken"} {
+			m.do("GET", path+q, "", 422)
+		}
+	}
+	var ids []string
+	for range 3 {
+		r := f.post()
+		f.root.do("PUT", "reviews/"+r.ShortCode+"/vote", `{"vote":1}`, 200)
+		ids = append(ids, r.ID)
+	}
+	f.exec("UPDATE core.review_votes SET updated_at=now()")
+	cursor := ""
+	for i := range ids {
+		got := decode[reviews.ReviewVotesPage](t, f.root.do("GET", votes+"?limit=1&cursor="+cursor, "", 200))
+		if len(got.Items) != 1 || got.Items[0].ReviewID != ids[2-i] || (got.NextCursor == "") != (i == 2) {
+			t.Fatal(got)
+		}
+		cursor = got.NextCursor
+		if i == 0 {
+			m.do("GET", votes+"?cursor="+cursor, "", 422)
+			f.root.do("GET", draftList+"?cursor="+cursor, "", 422)
+		}
+	}
+	first := decode[reviews.ReviewDraft](t, m.do("POST", draftList, f.newDraftBody(), 200))
+	f.exec(`INSERT INTO core.review_drafts(author_id,school_id,kind,target_kind,target_id,payload,expires_at)
+ SELECT author_id,school_id,kind,target_kind,target_id,payload,expires_at FROM core.review_drafts CROSS JOIN generate_series(1,48)`)
+	// Two concurrent creates must compete for the last slot.
+	a, b := requestStatus(m, "POST", draftList, f.newDraftBody()), requestStatus(m, "POST", draftList, f.newDraftBody())
+	if x, y := <-a, <-b; min(x, y) != 200 || max(x, y) != 409 {
+		t.Fatal(x, y)
+	}
+	if err := decode[Problem](t, m.do("POST", draftList, f.newDraftBody(), 409)); err.Code != "conflict" {
+		t.Fatal(err)
+	}
+	f.exec("UPDATE core.review_drafts SET updated_at=now()")
+	page := decode[reviews.ReviewDraftPage](t, m.do("GET", draftList, "", 200))
+	if len(page.Items) != 30 || page.NextCursor == "" {
+		t.Fatal(len(page.Items))
+	}
+	next := draftList + "?cursor=" + page.NextCursor
+	f.root.do("GET", next, "", 422)
+	m.do("GET", next+"x", "", 422)
+	last := decode[reviews.ReviewDraftPage](t, m.do("GET", next, "", 200))
+	if len(last.Items) != 20 || last.NextCursor != "" || last.Items[19].ID != first.ID {
+		t.Fatal(last)
+	}
+	all := append(page.Items, last.Items...)
+	for i := 1; i < len(all); i++ {
+		if all[i-1].ID <= all[i].ID {
+			t.Fatal("draft order", i)
+		}
+	}
+	path := draftList + "/" + first.ID
+	if d := decode[reviews.ReviewDraft](t, m.do("GET", path, "", 200)); d.ID != first.ID || d.Payload.Body != "draft" {
+		t.Fatal(d)
+	}
+	f.root.do("GET", path, "", 404)
+	m.do("GET", draftList+"/"+f.course.ID, "", 404)
+	f.exec("UPDATE core.review_drafts SET expires_at=now() WHERE id=$1", first.ID)
+	m.do("GET", path, "", 404)
+	m.do("POST", draftList, f.newDraftBody(), 200)
+}
+
+func (f reviewFixture) stats(kind, id string, count, points int) {
+	f.root.t.Helper()
+	f.count(1, `SELECT count(*) FROM core.review_target_stats WHERE target_kind=$1 AND target_id=$2 AND review_count=$3 AND recommendation_sum=$4`, kind, id, count, points)
+}
+
+func TestMaterializedReviewStats(t *testing.T) {
+	t.Parallel()
+	f := reviewClients(t)
+	f.policy("min_reviews_for_rating", "1", 0)
+	check := func(count, points int, band string) {
+		t.Helper()
+		f.stats("course", f.course.ID, count, points)
+		item := decode[catalog.CoursesPage](t, f.member.do("GET", "schools/east/courses?id="+f.course.ID, "", 200)).Items[0]
+		summary := decode[reviews.ReviewSummary](t, f.member.do("GET", reviewList+"/summary?target_kind=course&target_id="+f.course.ID, "", 200))
+		if item.ReviewCount != int64(count) || item.Recommendation != band || summary.Recommendation != band || count > 0 && summary.Averages.Recommendation != float64(points)/float64(count) {
+			t.Fatal(item, summary)
+		}
+	}
+	check(0, 0, "unrated")
+	a, b := f.post(), f.post()
+	check(2, 10, "strongly_recommended")
+	f.member.do("PATCH", "reviews/"+a.ShortCode, `{"expected_revision":1,"ratings":{"recommendation":1,"quality":2,"difficulty":3,"workload":4,"grading":5}}`, 200)
+	check(2, 6, "average")
+	path := reviewAdmin + b.ID + "/moderate"
+	f.root.do("POST", path, `{"action":"hide","expected_revision":1,"category":""}`, 200)
+	check(1, 1, "not_recommended")
+	f.root.do("POST", path, `{"action":"restore","expected_revision":2}`, 200)
+	check(2, 6, "average")
+	f.member.do("POST", "reviews/"+a.ShortCode+"/actions", `{"action":"withdraw"}`, 200)
+	check(1, 5, "strongly_recommended")
+	f.exec("DELETE FROM core.reviews WHERE id IN ($1,$2)", a.ID, b.ID)
+	check(0, 0, "unrated")
+}
+
+func TestReviewStatsIgnoreUnrelatedUpdates(t *testing.T) {
+	t.Parallel()
+	f := reviewClients(t)
+	r := f.post()
+	reply := decode[reviews.Review](t, f.root.do("POST", "reviews/"+r.ShortCode+"/replies", `{"body":"response"}`, 200))
+	ctx := t.Context()
+	err := pgx.BeginFunc(ctx, f.owner, func(lock pgx.Tx) error {
+		if _, err := lock.Exec(ctx, "SELECT target_id FROM core.review_target_stats FOR UPDATE"); err != nil {
+			return err
+		}
+		return pgx.BeginFunc(ctx, f.member.api.Pool(), func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, "SET LOCAL lock_timeout='250ms'"); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE core.reviews SET upvotes=upvotes+1,downvotes=downvotes+1,reply_count=reply_count+1,featured=true,title='edited',body='changed' WHERE id=$1`, r.ID); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, "UPDATE core.reviews SET state='hidden' WHERE id=$1", reply.ID)
+			return err
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.stats("course", f.course.ID, 1, 5)
 }

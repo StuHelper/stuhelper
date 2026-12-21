@@ -220,10 +220,12 @@ export function useReviewReplies(
   })
 }
 export function useDrafts() {
-  return useScopedQuery(
-    'review-drafts',
-    async (api) => (await api().GET('/api/v1/me/review-drafts')).data ?? [],
-  )
+  return useScopedInfiniteQuery({
+    name: 'review-drafts',
+    args: () => null,
+    load: async (api, cursor) =>
+      (await api().GET('/api/v1/me/review-drafts', { params: { query: { cursor } } })).data!,
+  })
 }
 export function useMyReviews() {
   return useScopedInfiniteQuery({
@@ -242,10 +244,12 @@ export function useMyReview(id: () => string) {
   )
 }
 export function useMyVotes() {
-  return useScopedQuery(
-    'review-votes',
-    async (api) => (await api().GET('/api/v1/me/review-votes')).data ?? [],
-  )
+  return useScopedInfiniteQuery({
+    name: 'review-votes',
+    args: () => null,
+    load: async (api, cursor) =>
+      (await api().GET('/api/v1/me/review-votes', { params: { query: { cursor } } })).data!,
+  })
 }
 export function useFeed(
   school: () => string,
@@ -331,8 +335,8 @@ export function useReviewAPI() {
           })
       ).data!
     },
-    async listDrafts() {
-      return (await http.api().GET('/api/v1/me/review-drafts')).data ?? []
+    async getDraft(id: string) {
+      return (await http.api().GET('/api/v1/me/review-drafts/{id}', { params: { path: { id } } })).data!
     },
     async createDraft(body: Schema['NewDraft'], key: string) {
       return (

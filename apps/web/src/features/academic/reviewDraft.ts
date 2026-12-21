@@ -252,9 +252,9 @@ export function useReviewDraft(
 
   async function loadLatest() {
     latestError.value = ''
+    latest.value = undefined
     try {
-      latest.value = (await api.listDrafts()).find((draft) => draft.id === draftId.value)
-      if (!latest.value) latestError.value = 'not_found'
+      latest.value = await api.getDraft(draftId.value)
     } catch (err) {
       latestError.value = errorCode(err)
     }

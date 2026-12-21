@@ -58,6 +58,7 @@ func (*packageDownload) Resolve(ctx huma.Context) []error { return extendPackage
 
 type object struct {
 	key, name, mime string
+	driver          objectstore.Driver
 	size            int64
 }
 type lookup struct{ id, code, school, version, resource string }
@@ -67,18 +68,18 @@ type transferQuery interface {
 }
 
 const fileTables = `
- FROM core.resource_files f JOIN core.resource_versions v ON v.id=f.version_id JOIN core.resources r ON r.id=v.resource_id JOIN core.courses c ON c.id=r.course_id
+ FROM core.resource_files f JOIN core.resource_versions v ON v.id=f.version_id JOIN core.resources r ON r.id=v.resource_id
  JOIN core.schools s ON s.id=r.school_id LEFT JOIN core.campuses p ON p.id=r.campus_id
  JOIN core.media_assets m ON m.id=f.media_asset_id JOIN core.media_blobs b ON b.id=m.blob_id`
 const availableFile = `m.state='active' AND m.target_id=r.id AND b.state='ready'`
 const fileSource = fileTables + ` WHERE f.id=$1::uuid AND ` + availableFile
-const publicFile = published + ` AND r.active_version_id=v.id AND v.state='published'`
+const publicFile = `EXISTS(SELECT FROM core.visible_resources vr WHERE vr.id=r.id AND vr.active_version_id=v.id) AND v.state='published'`
 
 // A version may be withdrawn while earlier ZIP entries are being sent.
 // Check the current grant against the exact immutable object from preflight.
-func checkPackageFile(ctx context.Context, q transferQuery, id, school, key string) error {
+func checkPackageFile(ctx context.Context, q transferQuery, id, school string, o object) error {
 	var ok bool
-	if err := q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 `+fileSource+` AND `+publicFile+` AND s.slug=$2 AND b.object_key=$3)`, id, school, key).Scan(&ok); err != nil {
+	if err := q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 `+fileSource+` AND `+publicFile+` AND s.slug=$2 AND b.object_key=$3 AND b.storage_driver=$4)`, id, school, o.key, o.driver.Kind()).Scan(&ok); err != nil {
 		return err
 	}
 	if !ok {
@@ -109,10 +110,12 @@ func (e *Extension) resolve(ctx context.Context, q transferQuery, i lookup) (obj
 	if !attachment.ValidName(o.name) {
 		return o, app.NotFound()
 	}
-	if driver != e.Storage.Kind() {
-		return o, app.NotFound()
+	var ok bool
+	o.driver, ok = e.Storage.ForDriver(driver)
+	if !ok {
+		return o, app.ResourceError(objectstore.MissingDriver(driver))
 	}
-	n, err := e.Storage.Stat(ctx, o.key)
+	n, err := o.driver.Stat(ctx, o.key)
 	if errors.Is(err, objectstore.ErrNotFound) {
 		return o, app.NotFound()
 	}
@@ -162,9 +165,9 @@ func (e *Extension) serve(ctx context.Context, a *app.API, i lookup, span string
 	}
 	var f io.ReadCloser
 	if span != "" {
-		f, err = e.Storage.OpenRange(ctx, o.key, start, n)
+		f, err = o.driver.OpenRange(ctx, o.key, start, n)
 	} else {
-		f, err = e.Storage.Open(ctx, o.key)
+		f, err = o.driver.Open(ctx, o.key)
 	}
 	if errors.Is(err, objectstore.ErrNotFound) {
 		return nil, app.NotFound()
@@ -238,8 +241,10 @@ func (e *Extension) createPackage(ctx context.Context, a *app.API, i *packageInp
 		return packageResult{}, err
 	}
 	keys := make([]string, len(objects))
+	drivers := make([]string, len(objects))
 	for j, o := range objects {
 		keys[j] = o.key
+		drivers[j] = o.driver.Kind()
 	}
 
 	// Another request may have committed a replay, consumed the quota or
@@ -252,10 +257,10 @@ func (e *Extension) createPackage(ctx context.Context, a *app.API, i *packageInp
 		err := tx.QueryRow(ctx, `INSERT INTO core.resource_packages(owner_id,school_id,file_ids)
  SELECT $1,school.id,$2 FROM core.schools school WHERE school.slug=$3
  AND NOT EXISTS (
-   SELECT FROM unnest($2::uuid[],$4::text[]) AS wanted(id,key)
+   SELECT FROM unnest($2::uuid[],$4::text[],$5::text[]) AS wanted(id,key,driver)
    WHERE NOT EXISTS (SELECT 1 `+fileTables+` WHERE `+availableFile+` AND `+publicFile+`
-     AND s.id=school.id AND f.id=wanted.id AND b.object_key=wanted.key))
- RETURNING id::text`, uid, i.Body.IDs, i.School, keys).Scan(&p.ID)
+     AND s.id=school.id AND f.id=wanted.id AND b.object_key=wanted.key AND b.storage_driver=wanted.driver))
+ RETURNING id::text`, uid, i.Body.IDs, i.School, keys, drivers).Scan(&p.ID)
 		p.Path = "/api/v1/schools/" + i.School + "/resources/packages/" + p.ID + "/download"
 		return p, err
 	})
@@ -292,14 +297,14 @@ func (e *Extension) transfers(a *app.API) {
 		return attachment.Stream("StuHelper.zip", "application/zip", false, 0, -1, 0, false, func(w io.Writer) error {
 			z := zip.NewWriter(w)
 			for j, o := range objects {
-				if err := checkPackageFile(ctx, a.Pool(), ids[j], i.School, o.key); err != nil {
+				if err := checkPackageFile(ctx, a.Pool(), ids[j], i.School, o); err != nil {
 					return err
 				}
 				dst, err := z.CreateHeader(&zip.FileHeader{Name: fmt.Sprintf("%02d-%s", j+1, o.name), Method: zip.Store})
 				if err != nil {
 					return err
 				}
-				f, err := e.Storage.Open(ctx, o.key)
+				f, err := o.driver.Open(ctx, o.key)
 				if err != nil {
 					return err
 				}

@@ -373,6 +373,23 @@ func (q *Queries) LockCatalogReviews(ctx context.Context, arg LockCatalogReviews
 	return err
 }
 
+const lockCatalogStats = `-- name: LockCatalogStats :exec
+SELECT target_id FROM core.review_target_stats
+WHERE target_kind=$1::text AND target_id IN ($2::text::uuid,$3::text::uuid)
+ORDER BY target_kind,target_id FOR UPDATE
+`
+
+type LockCatalogStatsParams struct {
+	Kind   string `json:"kind"`
+	Source string `json:"source"`
+	Target string `json:"target"`
+}
+
+func (q *Queries) LockCatalogStats(ctx context.Context, arg LockCatalogStatsParams) error {
+	_, err := q.db.Exec(ctx, lockCatalogStats, arg.Kind, arg.Source, arg.Target)
+	return err
+}
+
 const lockCategory = `-- name: LockCategory :one
 SELECT (to_jsonb(r))::jsonb AS data
 FROM core.course_categories r WHERE r.school_id = $1::text::uuid AND r.id = $2::text::uuid FOR UPDATE
@@ -392,7 +409,8 @@ func (q *Queries) LockCategory(ctx context.Context, arg LockCategoryParams) ([]b
 
 const lockCourse = `-- name: LockCourse :one
 SELECT (to_jsonb(r) || jsonb_build_object(
-    'review_count',stats.samples,'score',stats.score,
+    'review_count',coalesce(stats.review_count,0),'score',CASE WHEN coalesce(stats.review_count,0) >= $1::int
+                THEN stats.recommendation_sum::float8/nullif(stats.review_count,0) ELSE 0 END,
     'teacher_ids', ARRAY(
         SELECT teacher_id FROM core.course_teachers WHERE course_id=r.id ORDER BY teacher_id
     ),
@@ -404,21 +422,18 @@ SELECT (to_jsonb(r) || jsonb_build_object(
     )
 ))::jsonb AS data
 FROM core.courses r
-CROSS JOIN LATERAL (
-    SELECT count(*) AS samples,avg((v.ratings->>'recommendation')::int)::float8 AS score
-    FROM core.reviews v WHERE v.school_id=r.school_id AND v.target_kind='course' AND v.target_id=r.id
-        AND v.kind<>'reply' AND v.state='published'
-) stats
-WHERE r.school_id = $1::text::uuid AND r.id = $2::text::uuid FOR UPDATE OF r
+LEFT JOIN core.review_target_stats stats ON stats.target_kind='course' AND stats.target_id=r.id
+WHERE r.school_id = $2::text::uuid AND r.id = $3::text::uuid FOR UPDATE OF r
 `
 
 type LockCourseParams struct {
-	SchoolID string `json:"school_id"`
-	ID       string `json:"id"`
+	MinimumReviews int32  `json:"minimum_reviews"`
+	SchoolID       string `json:"school_id"`
+	ID             string `json:"id"`
 }
 
 func (q *Queries) LockCourse(ctx context.Context, arg LockCourseParams) ([]byte, error) {
-	row := q.db.QueryRow(ctx, lockCourse, arg.SchoolID, arg.ID)
+	row := q.db.QueryRow(ctx, lockCourse, arg.MinimumReviews, arg.SchoolID, arg.ID)
 	var data []byte
 	err := row.Scan(&data)
 	return data, err

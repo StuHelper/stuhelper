@@ -95,7 +95,8 @@ RETURNING to_jsonb(r)::jsonb AS data;
 
 -- name: LockCourse :one
 SELECT (to_jsonb(r) || jsonb_build_object(
-    'review_count',stats.samples,'score',stats.score,
+    'review_count',coalesce(stats.review_count,0),'score',CASE WHEN coalesce(stats.review_count,0) >= @minimum_reviews::int
+                THEN stats.recommendation_sum::float8/nullif(stats.review_count,0) ELSE 0 END,
     'teacher_ids', ARRAY(
         SELECT teacher_id FROM core.course_teachers WHERE course_id=r.id ORDER BY teacher_id
     ),
@@ -107,11 +108,7 @@ SELECT (to_jsonb(r) || jsonb_build_object(
     )
 ))::jsonb AS data
 FROM core.courses r
-CROSS JOIN LATERAL (
-    SELECT count(*) AS samples,avg((v.ratings->>'recommendation')::int)::float8 AS score
-    FROM core.reviews v WHERE v.school_id=r.school_id AND v.target_kind='course' AND v.target_id=r.id
-        AND v.kind<>'reply' AND v.state='published'
-) stats
+LEFT JOIN core.review_target_stats stats ON stats.target_kind='course' AND stats.target_id=r.id
 WHERE r.school_id = sqlc.arg(school_id)::text::uuid AND r.id = sqlc.arg(id)::text::uuid FOR UPDATE OF r;
 
 -- name: CreateCourse :one
@@ -231,6 +228,11 @@ WHERE r.school_id = sqlc.arg(sid)::text::uuid AND (
                     WHERE rt.review_id = r.id AND rt.teacher_id = sqlc.arg(source)::text::uuid))
 )
 ORDER BY r.root_id IS NOT NULL,r.id FOR UPDATE OF r;
+
+-- name: LockCatalogStats :exec
+SELECT target_id FROM core.review_target_stats
+WHERE target_kind=sqlc.arg(kind)::text AND target_id IN (sqlc.arg(source)::text::uuid,sqlc.arg(target)::text::uuid)
+ORDER BY target_kind,target_id FOR UPDATE;
 
 -- name: MoveReviewTargets :exec
 WITH moved AS (
