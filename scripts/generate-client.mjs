@@ -27,7 +27,7 @@ export async function generateClient(document) {
   )
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   writeFileSync(
     'packages/client-core/src/generated/openapi.gen.ts',
     await generateClient(new URL('../bin/openapi.json', import.meta.url)),

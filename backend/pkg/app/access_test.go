@@ -189,7 +189,7 @@ func TestSchoolPolicies(t *testing.T) {
 	root, operator := client{t: t, api: api}, client{t: t, api: api}
 	root.login("admin")
 	operator.login("member")
-	role := root.createRole("school", "platform.policies.read", "platform.policies.write", "platform.audit.read")
+	role := root.createRole("school", "platform.policies.read", "platform.policies.manage", "platform.audit.read")
 	root.grant("member", role, `,"school":"east"`)
 	const path = "admin/policies"
 	const key = path + "/reviews.default_moderation_mode"

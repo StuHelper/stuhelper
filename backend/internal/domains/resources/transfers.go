@@ -66,11 +66,12 @@ type transferQuery interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
-const fileSource = `
+const fileTables = `
  FROM core.resource_files f JOIN core.resource_versions v ON v.id=f.version_id JOIN core.resources r ON r.id=v.resource_id JOIN core.courses c ON c.id=r.course_id
  JOIN core.schools s ON s.id=r.school_id LEFT JOIN core.campuses p ON p.id=r.campus_id
- JOIN core.media_assets m ON m.id=f.media_asset_id JOIN core.media_blobs b ON b.id=m.blob_id
- WHERE f.id=$1::uuid AND m.state='active' AND m.target_id=r.id AND b.state='ready'`
+ JOIN core.media_assets m ON m.id=f.media_asset_id JOIN core.media_blobs b ON b.id=m.blob_id`
+const availableFile = `m.state='active' AND m.target_id=r.id AND b.state='ready'`
+const fileSource = fileTables + ` WHERE f.id=$1::uuid AND ` + availableFile
 const publicFile = published + ` AND r.active_version_id=v.id AND v.state='published'`
 
 // A version may be withdrawn while earlier ZIP entries are being sent.
@@ -206,6 +207,60 @@ func (e *Extension) validatePackage(ctx context.Context, q transferQuery, school
 	}
 	return objects, nil
 }
+func (e *Extension) createPackage(ctx context.Context, a *app.API, i *packageInput) (packageResult, error) {
+	uid := app.Current(ctx).ID
+	opts := app.UserReplay(ctx, app.ReplayOptions{Pool: a.Pool(), Scope: "resources.package:" + uid, Key: i.Key, Request: i, TTL: 10 * time.Minute}, app.UserActiveOnly)
+	checkQuota := func(tx pgx.Tx) error {
+		var count int
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM core.resource_packages WHERE owner_id=$1 AND expires_at>now()", uid).Scan(&count); err != nil {
+			return err
+		}
+		if count >= 20 {
+			return app.NewError(429, "rate_limited", "Package limit reached")
+		}
+		return nil
+	}
+
+	// A miss rolls back without saving a receipt. Release the user lock and
+	// connection before the first remote Stat, even for a 50-file manifest.
+	needStat := errors.New("package requires storage preflight")
+	result, err := app.RunAuthorized(ctx, opts, func(tx pgx.Tx) (packageResult, error) {
+		if err := checkQuota(tx); err != nil {
+			return packageResult{}, err
+		}
+		return packageResult{}, needStat
+	})
+	if !errors.Is(err, needStat) {
+		return result, err
+	}
+	objects, err := e.validatePackage(ctx, a.Pool(), i.School, i.Body.IDs)
+	if err != nil {
+		return packageResult{}, err
+	}
+	keys := make([]string, len(objects))
+	for j, o := range objects {
+		keys[j] = o.key
+	}
+
+	// Another request may have committed a replay, consumed the quota or
+	// withdrawn a version during preflight. Recheck all files at insert time.
+	return app.RunAuthorized(ctx, opts, func(tx pgx.Tx) (packageResult, error) {
+		var p packageResult
+		if err := checkQuota(tx); err != nil {
+			return p, err
+		}
+		err := tx.QueryRow(ctx, `INSERT INTO core.resource_packages(owner_id,school_id,file_ids)
+ SELECT $1,school.id,$2 FROM core.schools school WHERE school.slug=$3
+ AND NOT EXISTS (
+   SELECT FROM unnest($2::uuid[],$4::text[]) AS wanted(id,key)
+   WHERE NOT EXISTS (SELECT 1 `+fileTables+` WHERE `+availableFile+` AND `+publicFile+`
+     AND s.id=school.id AND f.id=wanted.id AND b.object_key=wanted.key))
+ RETURNING id::text`, uid, i.Body.IDs, i.School, keys).Scan(&p.ID)
+		p.Path = "/api/v1/schools/" + i.School + "/resources/packages/" + p.ID + "/download"
+		return p, err
+	})
+}
+
 func (e *Extension) transfers(a *app.API) {
 	for _, action := range []string{"download", "preview"} {
 		app.Register(a, streamOp(base+"/{short_code}/files/{file_id}/"+action, action+"ResourceFile"), write, func(ctx context.Context, i *memberFile) (*huma.StreamResponse, error) {
@@ -222,24 +277,7 @@ func (e *Extension) transfers(a *app.API) {
 		return e.serve(ctx, a, lookup{id: i.ID, version: i.Version, resource: i.Resource}, i.Range, true)
 	})
 	app.Register(a, op("POST", schoolPath+"/packages", "packageResources"), write, func(ctx context.Context, i *packageInput) (*out[packageResult], error) {
-		uid := app.Current(ctx).ID
-		opts := app.UserReplay(ctx, app.ReplayOptions{Pool: a.Pool(), Scope: "resources.package:" + uid, Key: i.Key, Request: i, TTL: 10 * time.Minute}, app.UserActiveOnly)
-		return reply(app.RunAuthorized(ctx, opts, func(tx pgx.Tx) (packageResult, error) {
-			var p packageResult
-			var count int
-			if err := tx.QueryRow(ctx, "SELECT count(*) FROM core.resource_packages WHERE owner_id=$1 AND expires_at>now()", uid).Scan(&count); err != nil {
-				return p, err
-			}
-			if count >= 20 {
-				return p, app.NewError(429, "rate_limited", "Package limit reached")
-			}
-			if _, err := e.validatePackage(ctx, tx, i.School, i.Body.IDs); err != nil {
-				return p, err
-			}
-			err := tx.QueryRow(ctx, "INSERT INTO core.resource_packages(owner_id,school_id,file_ids) SELECT $1,id,$2 FROM core.schools WHERE slug=$3 RETURNING id::text", uid, i.Body.IDs, i.School).Scan(&p.ID)
-			p.Path = "/api/v1/schools/" + i.School + "/resources/packages/" + p.ID + "/download"
-			return p, err
-		}))
+		return reply(e.createPackage(ctx, a, i))
 	})
 	app.Register(a, streamOp(schoolPath+"/packages/{id}/download", "downloadResourcePackage"), write, func(ctx context.Context, i *packageDownload) (*huma.StreamResponse, error) {
 		var ids []string

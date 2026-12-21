@@ -433,7 +433,9 @@ func requestMiddleware(next http.Handler) http.Handler {
 				if state.started {
 					panic(http.ErrAbortHandler)
 				}
-				w.Header().Del("Content-Length")
+				clear(w.Header())
+				w.Header().Set("X-Request-Id", id)
+				w.Header().Set("X-Content-Type-Options", "nosniff")
 				w.Header().Set("Cache-Control", "no-store")
 				w.Header().Set("Content-Type", "application/problem+json")
 				w.WriteHeader(500)

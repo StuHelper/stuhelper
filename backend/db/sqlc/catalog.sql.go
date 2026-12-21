@@ -79,7 +79,7 @@ ratings AS (
             AND ($1::bool OR t.status='active')
       ))
       AND (cardinality($12::text[])=0 OR (
-          core.search_tokens(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names) @> core.search_tokens($12::text[])
+          core.search_tokens(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names) @> core.search_query_tokens($12::text[])
           AND NOT EXISTS (
               SELECT FROM unnest($12::text[]) AS term
               WHERE strpos(lower(array_to_string(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names, E'\n')), lower(term))=0
@@ -216,7 +216,7 @@ ratings AS (
       AND ($7::text='' OR (p.slug = $7 AND ($2::bool OR p.status='active')))
       AND ($8::text='' OR t.department_id=nullif($8,'')::uuid)
       AND (cardinality($9::text[])=0 OR (
-          core.search_tokens(ARRAY[t.short_code,t.name,t.title] || t.aliases) @> core.search_tokens($9::text[])
+          core.search_tokens(ARRAY[t.short_code,t.name,t.title] || t.aliases) @> core.search_query_tokens($9::text[])
           AND NOT EXISTS (
               SELECT FROM unnest($9::text[]) AS term
               WHERE strpos(lower(array_to_string(ARRAY[t.short_code,t.name,t.title] || t.aliases, E'\n')), lower(term))=0
@@ -404,7 +404,7 @@ WITH hits AS (
       AND $10::text='' AND ($11::text='' OR EXISTS (
           SELECT FROM core.campuses p WHERE p.school_id=s.id AND p.slug = $11 AND p.status='active'
       ))
-      AND ((core.search_tokens(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name]) @> core.search_tokens($12::text[])
+      AND ((core.search_tokens(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name]) @> core.search_query_tokens($12::text[])
       AND NOT EXISTS (
           SELECT FROM unnest($12::text[]) AS term
           WHERE strpos(lower(array_to_string(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name], E'\n')), lower(term))=0
@@ -424,7 +424,7 @@ WITH hits AS (
     WHERE $8::text IN ('all','course') AND s.status='active' AND ($9::text='' OR s.slug = $9)
       AND c.status='active' AND ($11='' OR (p.slug = $11 AND p.status='active'))
       AND ($10='' OR c.department_id=nullif($10,'')::uuid)
-      AND ((core.search_tokens(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names) @> core.search_tokens($12::text[])
+      AND ((core.search_tokens(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names) @> core.search_query_tokens($12::text[])
       AND NOT EXISTS (
           SELECT FROM unnest($12::text[]) AS term
           WHERE strpos(lower(array_to_string(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names, E'\n')), lower(term))=0
@@ -443,7 +443,7 @@ WITH hits AS (
     WHERE $8::text IN ('all','teacher') AND s.status='active' AND ($9::text='' OR s.slug = $9)
       AND t.status='active' AND ($11='' OR (p.slug = $11 AND p.status='active'))
       AND ($10='' OR t.department_id=nullif($10,'')::uuid)
-      AND ((core.search_tokens(ARRAY[t.short_code,t.name,t.title] || t.aliases) @> core.search_tokens($12::text[])
+      AND ((core.search_tokens(ARRAY[t.short_code,t.name,t.title] || t.aliases) @> core.search_query_tokens($12::text[])
       AND NOT EXISTS (
           SELECT FROM unnest($12::text[]) AS term
           WHERE strpos(lower(array_to_string(ARRAY[t.short_code,t.name,t.title] || t.aliases, E'\n')), lower(term))=0
@@ -546,7 +546,7 @@ WITH hits AS (
  AND core.community_link_available(r.school_id,r.linked_kind,r.linked_id)
  AND ($8::text='' OR s.slug = $8) AND ($9::text='' OR (p.slug = $9 AND p.status='active'))
  AND $10::text=''
- AND ((core.search_tokens(ARRAY[r.short_code,r.title,r.body] || r.tags) @> core.search_tokens($11::text[])
+ AND ((core.search_tokens(ARRAY[r.short_code,r.title,r.body] || r.tags) @> core.search_query_tokens($11::text[])
  AND NOT EXISTS (SELECT FROM unnest($11::text[]) AS term WHERE strpos(lower(core.join_text(ARRAY[r.short_code,r.title,r.body] || r.tags)),lower(term))=0))
  OR (length($6)>=3 AND $6::text OPERATOR(extensions.<%) core.join_text(ARRAY[r.short_code,r.title,r.body] || r.tags))
  OR r.search_tsv @@ plainto_tsquery('simple',$6))
@@ -645,7 +645,7 @@ WITH hits AS (
  WHERE $8::text IN ('all','resource') AND r.state='published' AND r.active_version_id IS NOT NULL AND s.status='active' AND c.status='active'
  AND ($9::text='' OR s.slug = $9) AND ($10::text='' OR (p.slug = $10 AND p.status='active'))
  AND ($11::text='' OR c.department_id=nullif($11,'')::uuid)
- AND ((core.search_tokens(ARRAY[r.short_code,r.title,r.description] || r.tags) @> core.search_tokens($12::text[])
+ AND ((core.search_tokens(ARRAY[r.short_code,r.title,r.description] || r.tags) @> core.search_query_tokens($12::text[])
  AND NOT EXISTS (SELECT FROM unnest($12::text[]) AS term WHERE strpos(lower(core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags)),lower(term))=0))
  OR (length($7)>=3 AND $7::text OPERATOR(extensions.<%) core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags))
  OR r.search_tsv @@ plainto_tsquery('simple',$7))

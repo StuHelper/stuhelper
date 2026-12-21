@@ -492,36 +492,60 @@ func (q *Queries) MoveDraftTeachers(ctx context.Context, arg MoveDraftTeachersPa
 	return err
 }
 
-const moveReviewTargets = `-- name: MoveReviewTargets :exec
-WITH moved AS (
-    UPDATE core.reviews SET target_id = $1::text::uuid,
-        campus_id = nullif($5::text,'')::uuid
-    WHERE school_id = $3::text::uuid AND target_kind = $4
-      AND target_id = $2::text::uuid
-    RETURNING id,campus_id
-), tasks AS (
-    UPDATE platform.moderation_tasks t SET campus_id=m.campus_id,updated_at=now()
-    FROM moved m WHERE t.module='reviews' AND t.target_id=m.id AND t.state='waiting'
-)
+const moveReviewDrafts = `-- name: MoveReviewDrafts :exec
 UPDATE core.review_drafts AS d SET target_id = $1::text::uuid, revision = revision + 1, updated_at = now()
-WHERE $2::text <> $1::text AND d.school_id = $3::text::uuid AND d.target_kind = $4
-  AND d.target_id = $2::text::uuid
+WHERE d.school_id = $2::text::uuid AND d.target_kind = $3
+  AND d.target_id = $4::text::uuid
+`
+
+type MoveReviewDraftsParams struct {
+	Target string `json:"target"`
+	Sid    string `json:"sid"`
+	Kind   string `json:"kind"`
+	Source string `json:"source"`
+}
+
+func (q *Queries) MoveReviewDrafts(ctx context.Context, arg MoveReviewDraftsParams) error {
+	_, err := q.db.Exec(ctx, moveReviewDrafts,
+		arg.Target,
+		arg.Sid,
+		arg.Kind,
+		arg.Source,
+	)
+	return err
+}
+
+const moveReviewTargets = `-- name: MoveReviewTargets :exec
+WITH locked AS MATERIALIZED (
+    SELECT src.id FROM core.reviews src
+    WHERE src.school_id = $1::text::uuid AND src.target_kind = $2
+      AND src.target_id = $3::text::uuid
+    ORDER BY src.root_id IS NOT NULL,src.id FOR UPDATE
+), moved AS (
+    UPDATE core.reviews r SET target_id = $4::text::uuid,
+        campus_id = nullif($5::text,'')::uuid
+    FROM locked WHERE r.id=locked.id
+    RETURNING r.id,r.campus_id
+)
+UPDATE platform.moderation_tasks t SET campus_id=m.campus_id,updated_at=now()
+FROM moved m WHERE t.module='reviews' AND t.target_id=m.id AND t.state='waiting'
 `
 
 type MoveReviewTargetsParams struct {
-	Target string `json:"target"`
-	Source string `json:"source"`
 	Sid    string `json:"sid"`
 	Kind   string `json:"kind"`
+	Source string `json:"source"`
+	Target string `json:"target"`
 	Campus string `json:"campus"`
 }
 
+// Lock roots before replies, in the same order as account closure.
 func (q *Queries) MoveReviewTargets(ctx context.Context, arg MoveReviewTargetsParams) error {
 	_, err := q.db.Exec(ctx, moveReviewTargets,
-		arg.Target,
-		arg.Source,
 		arg.Sid,
 		arg.Kind,
+		arg.Source,
+		arg.Target,
 		arg.Campus,
 	)
 	return err

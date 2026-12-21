@@ -11,54 +11,59 @@ import (
 type bucket struct {
 	tokens float64
 	last   time.Time
-	busy   int
 }
 
-// Bound memory even when callers vary usernames. Limit concurrent work from
-// one peer or for one account to half of the password hashing slots.
+type loginKey struct{ peer, username string }
+
 type LoginLimits struct {
-	mu              sync.Mutex
-	active          int
-	peers, accounts *lru.Cache[string, *bucket]
+	mu       sync.Mutex
+	active   int
+	busy     map[string]int
+	peers    *lru.Cache[string, bucket]
+	accounts *lru.Cache[loginKey, bucket]
+}
+
+// Compute available tokens on a copy. Rejections must not change LRU order,
+// create keys, or consume tokens from the other bucket.
+func available[K comparable](cache *lru.Cache[K, bucket], key K, now time.Time, burst float64, interval time.Duration) float64 {
+	b, ok := cache.Peek(key)
+	if !ok {
+		return burst
+	}
+	return min(burst, b.tokens+float64(now.Sub(b.last))/float64(interval))
 }
 
 func (l *LoginLimits) Acquire(ip, user string) (func(), bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	// Leave a password slot available even if clients rotate both keys.
-	if l.active >= cap(passwordSlots)-1 {
+	// The peer cap also bounds every (peer, username) pair. Keep live
+	// counters outside both caches so that eviction cannot free a slot.
+	if l.active >= cap(passwordSlots)-1 || l.busy[ip] >= 2 {
 		return nil, false
 	}
 	if l.peers == nil {
-		l.peers, _ = lru.New[string, *bucket](16384)
-		l.accounts, _ = lru.New[string, *bucket](16384)
+		l.peers, _ = lru.New[string, bucket](16384)
+		l.accounts, _ = lru.New[loginKey, bucket](16384)
+		l.busy = make(map[string]int)
 	}
 	now := time.Now()
-	get := func(cache *lru.Cache[string, *bucket], key string, burst float64, interval time.Duration) *bucket {
-		b, ok := cache.Get(key)
-		if !ok {
-			b = &bucket{tokens: burst, last: now}
-			cache.Add(key, b)
-		}
-		b.tokens = min(burst, b.tokens+float64(now.Sub(b.last))/float64(interval))
-		b.last = now
-		return b
-	}
-	peer := get(l.peers, ip, 60, time.Second)
-	account := get(l.accounts, strings.ToLower(strings.TrimSpace(user)), 12, 5*time.Second)
-	if peer.tokens < 1 || account.tokens < 1 || peer.busy >= 2 || account.busy >= 2 {
+	key := loginKey{ip, strings.ToLower(strings.TrimSpace(user))}
+	peer := available(l.peers, ip, now, 60, time.Second)
+	account := available(l.accounts, key, now, 12, 5*time.Second)
+	if peer < 1 || account < 1 {
 		return nil, false
 	}
-	peer.tokens--
-	account.tokens--
+	l.peers.Add(ip, bucket{peer - 1, now})
+	l.accounts.Add(key, bucket{account - 1, now})
 	l.active++
-	peer.busy++
-	account.busy++
+	l.busy[ip]++
 	return func() {
 		l.mu.Lock()
 		defer l.mu.Unlock()
 		l.active--
-		peer.busy--
-		account.busy--
+		l.busy[ip]--
+		if l.busy[ip] == 0 {
+			delete(l.busy, ip)
+		}
 	}, true
 }

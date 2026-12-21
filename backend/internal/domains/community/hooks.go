@@ -41,6 +41,14 @@ func (*Extension) MoveCatalog(ctx context.Context, tx pgx.Tx, p sqlc.MoveReviewT
 	return err
 }
 func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error {
+	// Include liked threads and parents of affected comments in the same
+	// ordered lock set as LockTargets, before touching images or replies.
+	if _, err := tx.Exec(ctx, `SELECT id FROM core.community_posts WHERE author_id=$1
+ OR id IN (SELECT post_id FROM core.community_post_likes WHERE user_id=$1)
+ OR id IN (SELECT post_id FROM core.community_comments WHERE author_id=$1 AND state<>'published')
+ ORDER BY id FOR UPDATE`, uid); err != nil {
+		return err
+	}
 	rows, err := tx.Query(ctx, `DELETE FROM core.community_post_images i USING core.community_posts p
  WHERE p.author_id=$1 AND i.post_id=p.id RETURNING i.post_id::text`, uid)
 	if err != nil {
@@ -53,19 +61,23 @@ func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error
 	if err = media.Release(ctx, tx, uid, "community", ids...); err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `WITH posts AS (
- UPDATE core.community_posts SET state=CASE WHEN zone='mutual_aid' OR channel='market' OR state<>'published' THEN 'withdrawn' ELSE state END,
- mutual_aid=mutual_aid-'contact_hint',revision=revision+1,updated_at=now() WHERE author_id=$1 RETURNING id,state,revision),
- comments AS (UPDATE core.community_comments SET state='withdrawn',revision=revision+1,updated_at=now() WHERE author_id=$1 AND state<>'published' RETURNING id,state,revision)
+	for _, query := range []string{
+		`WITH removed AS (DELETE FROM core.community_post_likes WHERE user_id=$1 RETURNING post_id)
+ UPDATE core.community_posts SET like_count=like_count-1 FROM removed WHERE id=post_id`,
+		`UPDATE core.community_posts SET state=CASE WHEN zone='mutual_aid' OR channel='market' OR state<>'published' THEN 'withdrawn' ELSE state END,
+ mutual_aid=mutual_aid-'contact_hint',revision=revision+1,updated_at=now() WHERE author_id=$1`,
+		`WITH comments AS (UPDATE core.community_comments SET state='withdrawn',revision=revision+1,updated_at=now()
+ WHERE author_id=$1 AND state<>'published' RETURNING id,state,revision)
  UPDATE platform.moderation_tasks t SET state=CASE WHEN x.state='withdrawn' THEN 'failed' ELSE t.state END,
- target_revision=x.revision,revision=t.revision+1,updated_at=now() FROM (SELECT * FROM posts UNION ALL SELECT * FROM comments) x
- WHERE t.module='community' AND t.target_id=x.id AND t.state='waiting'`, uid)
-	if err != nil {
-		return err
+ target_revision=x.revision,revision=t.revision+1,updated_at=now()
+ FROM (SELECT id,state,revision FROM core.community_posts WHERE author_id=$1 UNION ALL SELECT * FROM comments) x
+ WHERE t.module='community' AND t.target_id=x.id AND t.state='waiting'`,
+	} {
+		if _, err := tx.Exec(ctx, query, uid); err != nil {
+			return err
+		}
 	}
-	_, err = tx.Exec(ctx, `WITH removed AS (DELETE FROM core.community_post_likes WHERE user_id=$1 RETURNING post_id)
- UPDATE core.community_posts SET like_count=like_count-1 FROM removed WHERE id=post_id`, uid)
-	return err
+	return nil
 }
 func (*Extension) Seed(ctx context.Context, p *pgxpool.Pool) error {
 	_, err := p.Exec(ctx, `WITH posts AS (

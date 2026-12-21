@@ -1,11 +1,14 @@
 package media
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
 	"net/http"
 	"strconv"
+	"syscall"
 	"time"
 
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
@@ -54,7 +57,11 @@ func Stream(name, typ string, inline bool, start, n, total int64, partial bool, 
 			w.WriteHeader(206)
 		}
 		if err := send(timedWriter{w, http.NewResponseController(w)}); err != nil {
-			app.LogFailure(c.Context(), c.Operation().OperationID, 500, err)
+			disconnected := errors.Is(c.Context().Err(), context.Canceled) &&
+				(errors.Is(err, context.Canceled) || errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET))
+			if !disconnected {
+				app.LogFailure(c.Context(), c.Operation().OperationID, 500, err)
+			}
 			panic(http.ErrAbortHandler)
 		}
 	}}

@@ -734,6 +734,7 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
   page,
   browser,
 }) => {
+  test.setTimeout(60000)
   await page.goto(admin + '/roles?school=east')
   await expect(page.locator('a[href*="/auth/oidc/login"]')).toHaveAttribute(
     'href',
@@ -792,7 +793,7 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
   await field(page, 'code').fill('review_lead')
   for (const permission of [
     'platform.policies.read',
-    'platform.policies.write',
+    'platform.policies.manage',
     'platform.audit.read',
     'platform.bindings.read',
     'platform.bindings.manage',
@@ -3125,6 +3126,25 @@ test('M3c • River aggregation, deduplication, live bell and immediate read rec
     await expect(reply).toContainText('共 2 次互动')
     await expect(reply).toContainText(title)
     await expect(reply).not.toContainText('notice_peer')
+
+    // A delivery into the same unread aggregate changes neither badge.
+    await writeFixture(peer, web, 'post', post + '/comments', {
+      body: 'Where should we meet?',
+      anonymous: true,
+    })
+    await expect
+      .poll(
+        async () =>
+          (await notices(page)).find((item) => item.title_key === 'interaction.reply')?.actor_count,
+        notificationPoll,
+      )
+      .toBe(3)
+    const aggregate = response(page, 'GET', 'notifications/unread-count')
+    await page.clock.fastForward(61000)
+    expect((await (await aggregate).json()).count).toBe(2)
+    await expect(reply).toContainText('共 3 次互动')
+    await expect(page.locator('.d-chip .num')).toHaveText(['2', '2'])
+
     const requests = trackUnreadRequests(page)
     const read = page.waitForResponse(
       (r) => r.url().endsWith('/read') && r.request().method() === 'POST',

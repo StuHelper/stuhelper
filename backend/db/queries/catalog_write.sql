@@ -219,18 +219,24 @@ SELECT sqlc.arg(course_id)::text::uuid,unnest(sqlc.arg(teachers)::text[]::uuid[]
 ON CONFLICT DO NOTHING;
 
 -- name: MoveReviewTargets :exec
-WITH moved AS (
-    UPDATE core.reviews SET target_id = sqlc.arg(target)::text::uuid,
+-- Lock roots before replies, in the same order as account closure.
+WITH locked AS MATERIALIZED (
+    SELECT src.id FROM core.reviews src
+    WHERE src.school_id = sqlc.arg(sid)::text::uuid AND src.target_kind = sqlc.arg(kind)
+      AND src.target_id = sqlc.arg(source)::text::uuid
+    ORDER BY src.root_id IS NOT NULL,src.id FOR UPDATE
+), moved AS (
+    UPDATE core.reviews r SET target_id = sqlc.arg(target)::text::uuid,
         campus_id = nullif(sqlc.arg(campus)::text,'')::uuid
-    WHERE school_id = sqlc.arg(sid)::text::uuid AND target_kind = sqlc.arg(kind)
-      AND target_id = sqlc.arg(source)::text::uuid
-    RETURNING id,campus_id
-), tasks AS (
-    UPDATE platform.moderation_tasks t SET campus_id=m.campus_id,updated_at=now()
-    FROM moved m WHERE t.module='reviews' AND t.target_id=m.id AND t.state='waiting'
+    FROM locked WHERE r.id=locked.id
+    RETURNING r.id,r.campus_id
 )
+UPDATE platform.moderation_tasks t SET campus_id=m.campus_id,updated_at=now()
+FROM moved m WHERE t.module='reviews' AND t.target_id=m.id AND t.state='waiting';
+
+-- name: MoveReviewDrafts :exec
 UPDATE core.review_drafts AS d SET target_id = sqlc.arg(target)::text::uuid, revision = revision + 1, updated_at = now()
-WHERE sqlc.arg(source)::text <> sqlc.arg(target)::text AND d.school_id = sqlc.arg(sid)::text::uuid AND d.target_kind = sqlc.arg(kind)
+WHERE d.school_id = sqlc.arg(sid)::text::uuid AND d.target_kind = sqlc.arg(kind)
   AND d.target_id = sqlc.arg(source)::text::uuid;
 
 -- name: MoveReviewTeachers :exec

@@ -167,7 +167,7 @@ func (s *Store) Update(ctx context.Context, opts UpdateOptions) (Revision, error
 		if e != nil && !errors.Is(e, pgx.ErrNoRows) {
 			return e
 		}
-		_, e = AuthorizeInTx(ctx, tx, "platform.policies.write", SchoolScope(in.School), in.Reason)
+		_, e = AuthorizeInTx(ctx, tx, "platform.policies.manage", SchoolScope(in.School), in.Reason)
 		return e
 	}}
 	out, err := RunAuthorized(ctx, optsReplay, func(tx pgx.Tx) (Revision, error) {

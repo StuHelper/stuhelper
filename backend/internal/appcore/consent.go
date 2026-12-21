@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
+	"github.com/jackc/pgx/v5"
 )
 
 // ErrConsentRequired signals that the authenticated user must accept current terms.
@@ -72,17 +73,27 @@ func (a *API) consentRoutes() {
 	})
 	Register(a, op("POST", path, "acceptTerms"), member, func(ctx context.Context, in *acceptInput) (*output[Terms], error) {
 		uid := Current(ctx).ID
-		terms, err := a.terms(ctx, uid)
+		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+			if err := LockUserInTx(ctx, tx, uid, UserAllowClosing); err != nil {
+				return err
+			}
+			q := sqlc.New(tx)
+			rows, err := q.Settings(ctx, "")
+			if err != nil {
+				return err
+			}
+			policies, err := ResolvePolicies(rows, "", []Definition{TermsVersion})
+			if err != nil {
+				return err
+			}
+			if version, ok := PolicyValue(policies, TermsVersion); !ok || version != in.Body.Version {
+				return Conflict()
+			}
+			return q.Accept(ctx, sqlc.AcceptParams{Uid: uid, Version: in.Body.Version})
+		})
 		if err != nil {
 			return nil, err
 		}
-		if in.Body.Version != terms.Version {
-			return nil, Conflict()
-		}
-		if err = a.store.queries.Accept(ctx, sqlc.AcceptParams{Uid: uid, Version: terms.Version}); err != nil {
-			return nil, err
-		}
-		terms.Accepted = true
-		return &output[Terms]{terms}, nil
+		return &output[Terms]{Terms{DocumentKey: "terms", Version: in.Body.Version, Accepted: true}}, nil
 	})
 }

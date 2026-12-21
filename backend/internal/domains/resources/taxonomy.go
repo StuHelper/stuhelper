@@ -182,7 +182,7 @@ func (*Extension) taxonomy(a *app.API) {
  JOIN core.schools s ON s.id=c.school_id
  CROSS JOIN LATERAL (SELECT ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names AS terms) search
  WHERE s.slug=$1 AND c.status='active' AND ($2='' OR c.id=nullif($2,'')::uuid)
- AND (cardinality($3::text[])=0 OR (core.search_tokens(terms) @> core.search_tokens($3)
+ AND (cardinality($3::text[])=0 OR (core.search_tokens(terms) @> core.search_query_tokens($3)
  AND NOT EXISTS(SELECT FROM unnest($3) term WHERE strpos(lower(core.join_text(terms)),lower(term))=0))
  OR (length($4::text)>=3 AND $4 OPERATOR(extensions.<%) core.join_text(terms) AND extensions.word_similarity($4,core.join_text(terms))>0.8))
  ORDER BY c.name,c.course_code,c.id LIMIT $5`, i.School, i.ID, words, strings.Join(words, " "), i.Limit)

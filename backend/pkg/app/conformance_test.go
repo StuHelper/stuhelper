@@ -3,17 +3,21 @@ package app
 import (
 	"context"
 	"fmt"
+	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/StuHelper/stuhelper/backend/internal/appcore"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/catalog"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/community"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/media"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/notifications"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/reviews"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func (f reviewFixture) newDraftBody() string {
@@ -84,6 +88,13 @@ func TestConformanceClosing(t *testing.T) {
 	if got := f.root.do("GET", post+"/comments", "", 200).Body.String(); strings.Contains(got, `"is_post_author":true`) {
 		t.Fatal(got)
 	}
+	if u := decode[media.Upload](t, m.do("DELETE", "media/uploads/"+u.ID, "", 200)); u.State != "aborted" {
+		t.Fatal(u)
+	}
+	f.root.do("PUT", "admin/policies/legal.current_terms_version", `{"value":"v2","expected_revision":0}`, 200)
+	if !decode[Terms](t, m.do("POST", "auth/consents", `{"version":"v2"}`, 200)).Accepted {
+		t.Fatal("closing user could not accept the new terms")
+	}
 	m.do("GET", inbox, "", 200)
 	m.do("POST", inbox+"/read-all", "", 200)
 	m.do("DELETE", "community/comments/"+c.ID, rev1, 200)
@@ -126,6 +137,111 @@ func TestConformanceLateWrites(t *testing.T) {
 	f.count(0, "SELECT count(*) FROM core.review_drafts")
 }
 
+func TestConformanceLateConsent(t *testing.T) {
+	for _, status := range []string{"closing", "disabled"} {
+		t.Run(status, func(t *testing.T) {
+			f := reviewClients(t)
+			f.root.do("PUT", "admin/policies/legal.current_terms_version", `{"value":"v2","expected_revision":0}`, 200)
+			ctx := t.Context()
+			var response <-chan int
+			err := pgx.BeginFunc(ctx, f.owner, func(tx pgx.Tx) error {
+				// Session lookup still sees an active account until this transaction commits.
+				if _, err := tx.Exec(ctx, `UPDATE identity.users SET status=$1,closure_effective_at=CASE WHEN $1='closing' THEN now() END WHERE username='member'`, status); err != nil {
+					return err
+				}
+				response = requestStatus(f.member, "POST", "auth/consents", `{"version":"v2"}`)
+				f.waitBlocked(tx, 1)
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := <-response; got != 403 {
+				t.Fatal(got)
+			}
+			f.count(0, `SELECT count(*) FROM identity.legal_consents WHERE version='v2'`)
+		})
+	}
+}
+
+func (f reviewFixture) startClosure() <-chan error {
+	ctx := f.member.t.Context()
+	done := make(chan error, 1)
+	go func() {
+		n, err := FinalizeExpiredClosures(ctx, f.member.api.Pool())
+		if err == nil && n != 1 {
+			err = fmt.Errorf("finalized %d accounts", n)
+		}
+		done <- err
+	}()
+	return done
+}
+
+func TestConformanceCommunityClosureOrder(t *testing.T) {
+	f := reviewClients(t)
+	ctx := t.Context()
+	// The post belongs to another user. Only the like and comment belong to the closing account.
+	const post = "community/posts/8111111111"
+	f.member.do("PUT", post+"/like", "", 200)
+	f.root.do("PUT", "admin/policies/community.default_moderation_mode", `{"school":"east","value":"pending","expected_revision":0}`, 200)
+	c := decode[community.CommunityReceipt](t, f.member.do("POST", post+"/comments", `{"body":"pending"}`, 200))
+	f.exec("UPDATE identity.users SET status='closing',closure_effective_at=now() WHERE username='member'")
+	var closed <-chan error
+	err := pgx.BeginFunc(ctx, f.owner, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT id FROM core.community_posts WHERE short_code='8111111111' FOR UPDATE"); err != nil {
+			return err
+		}
+		closed = f.startClosure()
+		f.waitBlocked(tx, 1)
+		_, err := tx.Exec(ctx, "SELECT id FROM core.community_comments WHERE id=$1 FOR UPDATE NOWAIT", c.ID)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := <-closed; err != nil {
+		t.Fatal(err)
+	}
+	f.count(1, "SELECT count(*) FROM core.community_posts WHERE short_code='8111111111' AND like_count=0")
+	f.count(1, "SELECT count(*) FROM core.community_comments WHERE id=$1 AND state='withdrawn'", c.ID)
+	f.count(1, "SELECT count(*) FROM platform.moderation_tasks WHERE target_id=$1 AND state='failed'", c.ID)
+}
+
+func TestConformanceMergeDuringClosure(t *testing.T) {
+	f := reviewClients(t)
+	ctx := t.Context()
+	r := f.post()
+	f.member.do("POST", draftList, f.newDraftBody(), 200)
+	var target string
+	if err := f.owner.QueryRow(ctx, `SELECT id::text FROM core.courses WHERE id<>$1 AND school_id=(SELECT school_id FROM core.courses WHERE id=$1) AND status='active' LIMIT 1`, f.course.ID).Scan(&target); err != nil {
+		t.Fatal(err)
+	}
+	f.exec("UPDATE identity.users SET status='closing',closure_effective_at=now() WHERE username='member'")
+	var closed <-chan error
+	var merged <-chan int
+	err := pgx.BeginFunc(ctx, f.owner, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT id FROM core.reviews WHERE id=$1 FOR UPDATE", r.ID); err != nil {
+			return err
+		}
+		merged = requestStatus(f.root, "POST", "admin/schools/east/courses/"+f.course.ID+"/merge",
+			fmt.Sprintf(`{"source_revision":1,"target_revision":1,"target_id":%q,"reason":"test"}`, target))
+		f.waitBlocked(tx, 1)
+		closed = f.startClosure()
+		f.waitBlocked(tx, 2)
+		// Both operations must be waiting on reviews without owning the draft.
+		_, err := tx.Exec(ctx, "SELECT id FROM core.review_drafts FOR UPDATE NOWAIT")
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status, closeErr := <-merged, <-closed; status != 200 || closeErr != nil {
+		t.Fatalf("merge: %d closure: %v", status, closeErr)
+	}
+	f.count(1, "SELECT count(*) FROM core.reviews WHERE id=$1 AND target_id=$2", r.ID, target)
+	f.count(0, "SELECT count(*) FROM core.review_drafts")
+}
+
 func TestConformanceClosureCleaner(t *testing.T) {
 	f := reviewClients(t)
 	m := f.member
@@ -163,7 +279,7 @@ func TestConformanceRevokeDuringWrite(t *testing.T) {
 	f := reviewClients(t)
 	ctx := t.Context()
 	f.policy(modePolicy, `"published"`, 0)
-	role := f.root.createRole("operator", "platform.policies.write", catalogManage)
+	role := f.root.createRole("operator", "platform.policies.manage", catalogManage)
 	var target string
 	if err := f.owner.QueryRow(ctx, `SELECT id::text FROM core.courses WHERE id<>$1 AND school_id=(SELECT school_id FROM core.courses WHERE id=$1) LIMIT 1`, f.course.ID).Scan(&target); err != nil {
 		t.Fatal(err)
@@ -283,49 +399,107 @@ type planNode struct {
 func TestConformanceGenericPlans(t *testing.T) {
 	f := reviewClients(t)
 	f.post()
-	// Give the planner meaningful statistics and skew, without disabling scans.
+	// School-scoped browse indexes need a multi-school population. Keep
+	// sequential scans available so that an unselective plan will fail here.
 	f.exec(`INSERT INTO core.courses(short_code,school_id,course_code,name)
  SELECT (8000000000+i)::text,id,'TEST'||i,'Catalog '||i FROM core.schools CROSS JOIN generate_series(1,3500) i WHERE slug='east';
  INSERT INTO core.reviews(short_code,school_id,kind,target_kind,target_id,author_id,term_id,body,state,ratings)
  SELECT (8000000000+i)::text,school_id,kind,target_kind,uuidv7(),author_id,term_id,'Review','published',ratings FROM core.reviews CROSS JOIN generate_series(1,3500) i;
+ INSERT INTO core.schools(slug,name) SELECT 'school-'||i,'School '||i FROM generate_series(1,32)i;
+ INSERT INTO core.courses(short_code,school_id,name)
+ SELECT (9000000000+row_number() OVER ())::text,id,'Course' FROM core.schools WHERE slug LIKE 'school-%';
+ INSERT INTO core.resource_categories(school_id,slug,names)
+ SELECT id,'notes','{}' FROM core.schools WHERE slug LIKE 'school-%';
  INSERT INTO core.community_posts(short_code,school_id,zone,channel,author_id,state,title,body)
- SELECT (8000000000+i)::text,s.id,'square','campus',u.id,'published','Title','Body' FROM core.schools s,identity.users u,generate_series(1,3500)i WHERE s.slug='east' AND u.username='member';
+ SELECT (8000000000+row_number() OVER ())::text,s.id,'square','campus',u.id,'published','Title','Body'
+ FROM core.schools s,identity.users u,generate_series(1,120)i WHERE s.slug LIKE 'school-%' AND u.username='member';
  INSERT INTO core.resources(short_code,school_id,course_id,uploader_id,category_id,title,origin_kind,state,published_at)
- SELECT (8000000000+i)::text,school_id,course_id,uploader_id,category_id,'File','original','published',now()-i*interval '1 minute' FROM core.resources CROSS JOIN generate_series(1,3500)i;
+ SELECT (8000000000+row_number() OVER ())::text,k.school_id,c.id,u.id,k.id,'File','original','published',now()-i*interval '1 minute'
+ FROM core.resource_categories k JOIN core.courses c USING(school_id),identity.users u,generate_series(1,120)i
+ WHERE k.slug='notes' AND u.username='member';
+ WITH versions AS (INSERT INTO core.resource_versions(resource_id,version_no,state,category_id,title,origin_kind)
+ SELECT id,1,state,category_id,title,origin_kind FROM core.resources WHERE title='File' RETURNING id,resource_id)
+ UPDATE core.resources r SET active_version_id=v.id FROM versions v WHERE r.id=v.resource_id;
  INSERT INTO core.notifications(owner_id,box,kind,source_module,target_kind,title_key,updated_at)
  SELECT id,'system','account','identity','account','account.closure_requested',now()-i*interval '1 hour' FROM identity.users CROSS JOIN generate_series(1,3500)i;
  INSERT INTO identity.sessions(user_id,token_hash,csrf_token,expires_at)
  SELECT id,i::text::bytea,'test',now()+i*interval '1 hour' FROM identity.users CROSS JOIN generate_series(1,4000)i WHERE username='member';
  INSERT INTO platform.idempotency_replays(scope,idempotency_key,request_hash,status_code,response_body,expires_at)
  SELECT 'test',i::text,''::bytea,200,'{}',now()+i*interval '1 hour' FROM generate_series(1,4000)i;
- ANALYZE core.notifications,core.courses,core.reviews,core.resources,core.community_posts,identity.sessions,platform.idempotency_replays`)
-	f.count(1, `SELECT count(*) FROM core.search_tokens(ARRAY['高']) t WHERE t=ARRAY['高'] AND core.search_tokens(ARRAY['高等数学']) @> t`)
+ UPDATE core.community_posts SET title='张伟 Calculus 观星 望远镜' WHERE short_code='8111111111'`)
+	f.exec("VACUUM ANALYZE core.schools,core.notifications,core.courses,core.reviews,core.resources,core.community_posts,identity.sessions,platform.idempotency_replays")
+
+	// Inspect the statements prepared by real route requests on a single session.
 	ctx := t.Context()
-	tx, err := f.member.api.Pool().Begin(ctx)
+	m := f.member
+	cfg := m.api.Pool().Config()
+	cfg.MaxConns = 1
+	cfg.ConnConfig.RuntimeParams["plan_cache_mode"] = "force_generic_plan"
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	m.api, err = New().Build(m.api.Config(), pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.do("GET", unread, "", 200)
+	m.do("GET", inbox+"?unread_only=true", "", 200)
+	m.do("GET", reviewList+"/summary?target_kind=course&target_id="+f.course.ID, "", 200)
+	m.do("GET", resourceList, "", 200)
+	m.do("GET", posts, "", 200)
+	m.do("GET", "schools/east/search?q=calculus", "", 200)
+	for _, tc := range []struct {
+		query string
+		want  []string
+	}{
+		{"张", []string{"张"}},
+		{"C", []string{"c"}},
+		{"calculus", []string{"ca", "al", "lc", "cu", "ul", "lu", "us"}},
+		{"观星 望远镜", []string{"观星", "望远", "远镜"}},
+	} {
+		f.count(1, `SELECT count(*) FROM core.search_query_tokens(ARRAY[$1::text]) t
+ WHERE t @> $2::text[] AND cardinality(t)=cardinality($2) AND core.search_tokens(ARRAY['张伟 Calculus 观星 望远镜']) @> t`, tc.query, tc.want)
+		hits := decode[catalog.SearchPage](t, m.do("GET", "schools/east/search?kind=post&q="+url.QueryEscape(tc.query), "", 200))
+		if !slices.ContainsFunc(hits.Items, func(hit catalog.SearchHit) bool { return hit.ShortCode == "8111111111" }) {
+			t.Fatalf("%q: %+v", tc.query, hits)
+		}
+	}
+	tx, err := pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err = tx.Exec(ctx, "SET LOCAL plan_cache_mode=force_generic_plan"); err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct{ table, sql string }{
-		{"notifications", `SELECT updated_at,id FROM core.notifications WHERE owner_id=$1 AND read_at IS NULL AND updated_at>=now()-make_interval(days=>$2) ORDER BY updated_at DESC,id DESC LIMIT 30`},
-		{"reviews", `SELECT id FROM core.reviews WHERE school_id=$1 AND target_kind=$2 AND target_id=$3`},
-		{"resources", `SELECT id FROM core.resources WHERE school_id=$1 AND state='published' ORDER BY published_at DESC,id DESC LIMIT 30`},
-		{"community_posts", `SELECT id FROM core.community_posts WHERE school_id=$1 AND state='published' ORDER BY pinned DESC,id DESC LIMIT 30`},
-		{"courses", `SELECT id FROM core.courses WHERE school_id=$1 AND status='active' ORDER BY name,id LIMIT 30`},
-		{"sessions", appcore.ExpireSessionsSQL}, {"idempotency_replays", appcore.ExpireReplaysSQL},
+	for _, tc := range []struct{ name, table, index, sql string }{
+		{"NotificationUnreadCount", "notifications", "notifications_owner_unread", ""},
+		{"ListUnreadNotificationIDs", "notifications", "notifications_owner_unread", ""},
+		{"ReviewStats", "reviews", "reviews_target", ""},
+		{"SearchCatalog", "courses", "courses_search", ""},
+		{"SearchResources", "resources", "resources_search", ""},
+		{"SearchPosts", "community_posts", "community_posts_tokens", ""},
+		{"browseResources", "resources", "resources_school_browse", "ORDER BY r.published_at DESC,r.id DESC LIMIT"},
+		{"browsePosts", "community_posts", "community_school_browse", "ORDER BY p.pinned DESC,p.id DESC LIMIT"},
+		{"expireSessions", "sessions", "sessions_expiry", appcore.ExpireSessionsSQL},
+		{"expireReplays", "idempotency_replays", "replays_expiry", appcore.ExpireReplaysSQL},
 	} {
-		t.Run(tc.table, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			var result []struct{ Plan planNode }
-			name := pgx.Identifier{"plan_" + tc.table}.Sanitize()
-			if _, err := tx.Exec(ctx, "PREPARE "+name+" AS "+tc.sql); err != nil {
-				t.Fatal(err)
-			}
-			explain := "EXPLAIN (FORMAT JSON) EXECUTE " + name
-			if count := strings.Count(tc.sql, "$"); count > 0 {
-				explain += "(" + strings.Repeat("NULL,", count-1) + "NULL)"
+			explain := "EXPLAIN (FORMAT JSON) "
+			if strings.HasPrefix(tc.sql, "DELETE") {
+				explain += tc.sql
+			} else {
+				match := tc.sql
+				if match == "" {
+					match = "-- name: " + tc.name + " "
+				}
+				var name string
+				var count int
+				if err := tx.QueryRow(ctx, `SELECT name,cardinality(parameter_types) FROM pg_prepared_statements
+ WHERE strpos(statement,$1)>0 AND generic_plans>0`, match).Scan(&name, &count); err != nil {
+					t.Fatal(err)
+				}
+				explain += "EXECUTE " + pgx.Identifier{name}.Sanitize() + "(" + strings.Repeat("NULL,", count-1) + "NULL)"
 			}
 			if err := tx.QueryRow(ctx, explain).Scan(&result); err != nil {
 				t.Fatal(err)
@@ -336,7 +510,7 @@ func TestConformanceGenericPlans(t *testing.T) {
 				if n.Relation == tc.table && n.Type == "Seq Scan" {
 					t.Errorf("sequential scan on %s", n.Relation)
 				}
-				if n.Index != "" {
+				if n.Index == tc.index {
 					indexed = true
 					t.Log(n.Index)
 				}
@@ -346,7 +520,7 @@ func TestConformanceGenericPlans(t *testing.T) {
 			}
 			visit(result[0].Plan)
 			if !indexed {
-				t.Errorf("missing index: %+v", result)
+				t.Errorf("missing %s: %+v", tc.index, result)
 			}
 		})
 	}

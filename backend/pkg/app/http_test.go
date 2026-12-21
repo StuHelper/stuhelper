@@ -197,3 +197,29 @@ func TestAdmin(t *testing.T) {
 		}
 	}
 }
+
+func TestLoginThrottlingIsPeerScoped(t *testing.T) {
+	api, _ := testAPI(t, Config{LocalAuth: true, DevSeed: true})
+	login := func(peer, password string) int {
+		req := httptest.NewRequest("POST", "/api/v1/auth/login", strings.NewReader(fmt.Sprintf(`{"username":"member","password":%q}`, password)))
+		req.RemoteAddr = peer
+		req.Header.Set("Origin", localOrigin)
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, req)
+		return w.Code
+	}
+	for i := range 20 {
+		status := login("192.0.2.1:1234", "wrong")
+		if status == 429 && i >= 12 {
+			if got := login("192.0.2.2:5678", "demo-member"); got != 204 {
+				t.Fatalf("victim login: %d", got)
+			}
+			return
+		}
+		if status != 401 {
+			t.Fatal(i, status)
+		}
+	}
+	t.Fatal("attacker never throttled")
+}

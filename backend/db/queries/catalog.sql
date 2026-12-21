@@ -97,7 +97,7 @@ ratings AS (
             AND (@admin::bool OR t.status='active')
       ))
       AND (cardinality(@words::text[])=0 OR (
-          core.search_tokens(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names) @> core.search_tokens(@words::text[])
+          core.search_tokens(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names) @> core.search_query_tokens(@words::text[])
           AND NOT EXISTS (
               SELECT FROM unnest(@words::text[]) AS term
               WHERE strpos(lower(array_to_string(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names, E'\n')), lower(term))=0
@@ -188,7 +188,7 @@ ratings AS (
       AND (@campus::text='' OR (p.slug = @campus AND (@admin::bool OR p.status='active')))
       AND (@department::text='' OR t.department_id=nullif(@department,'')::uuid)
       AND (cardinality(@words::text[])=0 OR (
-          core.search_tokens(ARRAY[t.short_code,t.name,t.title] || t.aliases) @> core.search_tokens(@words::text[])
+          core.search_tokens(ARRAY[t.short_code,t.name,t.title] || t.aliases) @> core.search_query_tokens(@words::text[])
           AND NOT EXISTS (
               SELECT FROM unnest(@words::text[]) AS term
               WHERE strpos(lower(array_to_string(ARRAY[t.short_code,t.name,t.title] || t.aliases, E'\n')), lower(term))=0
@@ -247,7 +247,7 @@ WITH hits AS (
       AND @department::text='' AND (@campus::text='' OR EXISTS (
           SELECT FROM core.campuses p WHERE p.school_id=s.id AND p.slug = @campus AND p.status='active'
       ))
-      AND ((core.search_tokens(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name]) @> core.search_tokens(@words::text[])
+      AND ((core.search_tokens(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name]) @> core.search_query_tokens(@words::text[])
       AND NOT EXISTS (
           SELECT FROM unnest(@words::text[]) AS term
           WHERE strpos(lower(array_to_string(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name], E'\n')), lower(term))=0
@@ -267,7 +267,7 @@ WITH hits AS (
     WHERE @kind::text IN ('all','course') AND s.status='active' AND (@school::text='' OR s.slug = @school)
       AND c.status='active' AND (@campus='' OR (p.slug = @campus AND p.status='active'))
       AND (@department='' OR c.department_id=nullif(@department,'')::uuid)
-      AND ((core.search_tokens(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names) @> core.search_tokens(@words::text[])
+      AND ((core.search_tokens(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names) @> core.search_query_tokens(@words::text[])
       AND NOT EXISTS (
           SELECT FROM unnest(@words::text[]) AS term
           WHERE strpos(lower(array_to_string(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names, E'\n')), lower(term))=0
@@ -286,7 +286,7 @@ WITH hits AS (
     WHERE @kind::text IN ('all','teacher') AND s.status='active' AND (@school::text='' OR s.slug = @school)
       AND t.status='active' AND (@campus='' OR (p.slug = @campus AND p.status='active'))
       AND (@department='' OR t.department_id=nullif(@department,'')::uuid)
-      AND ((core.search_tokens(ARRAY[t.short_code,t.name,t.title] || t.aliases) @> core.search_tokens(@words::text[])
+      AND ((core.search_tokens(ARRAY[t.short_code,t.name,t.title] || t.aliases) @> core.search_query_tokens(@words::text[])
       AND NOT EXISTS (
           SELECT FROM unnest(@words::text[]) AS term
           WHERE strpos(lower(array_to_string(ARRAY[t.short_code,t.name,t.title] || t.aliases, E'\n')), lower(term))=0
@@ -313,7 +313,7 @@ WITH hits AS (
  WHERE @kind::text IN ('all','resource') AND r.state='published' AND r.active_version_id IS NOT NULL AND s.status='active' AND c.status='active'
  AND (@school::text='' OR s.slug = @school) AND (@campus::text='' OR (p.slug = @campus AND p.status='active'))
  AND (@department::text='' OR c.department_id=nullif(@department,'')::uuid)
- AND ((core.search_tokens(ARRAY[r.short_code,r.title,r.description] || r.tags) @> core.search_tokens(@words::text[])
+ AND ((core.search_tokens(ARRAY[r.short_code,r.title,r.description] || r.tags) @> core.search_query_tokens(@words::text[])
  AND NOT EXISTS (SELECT FROM unnest(@words::text[]) AS term WHERE strpos(lower(core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags)),lower(term))=0))
  OR (length(@query)>=3 AND @query::text OPERATOR(extensions.<%) core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags))
  OR r.search_tsv @@ plainto_tsquery('simple',@query))
@@ -336,7 +336,7 @@ WITH hits AS (
  AND core.community_link_available(r.school_id,r.linked_kind,r.linked_id)
  AND (@school::text='' OR s.slug = @school) AND (@campus::text='' OR (p.slug = @campus AND p.status='active'))
  AND @department::text=''
- AND ((core.search_tokens(ARRAY[r.short_code,r.title,r.body] || r.tags) @> core.search_tokens(@words::text[])
+ AND ((core.search_tokens(ARRAY[r.short_code,r.title,r.body] || r.tags) @> core.search_query_tokens(@words::text[])
  AND NOT EXISTS (SELECT FROM unnest(@words::text[]) AS term WHERE strpos(lower(core.join_text(ARRAY[r.short_code,r.title,r.body] || r.tags)),lower(term))=0))
  OR (length(@query)>=3 AND @query::text OPERATOR(extensions.<%) core.join_text(ARRAY[r.short_code,r.title,r.body] || r.tags))
  OR r.search_tsv @@ plainto_tsquery('simple',@query))

@@ -55,6 +55,11 @@ func TestRecovererAndDiagnostics(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, path+"?password=PRIVATE", nil)
 		req.Header.Set("X-Request-Id", "PRIVATE")
 		w := httptest.NewRecorder()
+		if path == "/panic" {
+			w.Header().Set("Set-Cookie", "session=PRIVATE")
+			w.Header().Set("ETag", "stale")
+			w.Header().Set("Content-Length", "1")
+		}
 		a.ServeHTTP(w, req)
 		var fields map[string]any
 		var body Problem
@@ -67,6 +72,9 @@ func TestRecovererAndDiagnostics(t *testing.T) {
 		}
 		previousID = id
 		if path == "/panic" {
+			if h := w.Header(); len(h) != 4 || h.Get("Cache-Control") != "no-store" || h.Get("X-Content-Type-Options") != "nosniff" || h.Get("Set-Cookie") != "" || h.Get("ETag") != "" {
+				t.Fatal(h)
+			}
 			if fields["method"] != "GET" || fields["path"] != path || fields["panic_type"] != "string" {
 				t.Fatal(fields)
 			}

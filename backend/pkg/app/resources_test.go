@@ -14,12 +14,14 @@ import (
 	"strings"
 	"testing"
 	"testing/iotest"
+	"time"
 
 	"github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/catalog"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/media"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/resources"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/storage"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type resourceResult struct {
@@ -458,6 +460,52 @@ func (d *packageDriver) Open(ctx context.Context, k string) (io.ReadCloser, erro
 	}
 	return d.Driver.Open(ctx, k)
 }
+func TestPackageStatReleasesConnectionAndRechecksPublication(t *testing.T) {
+	f := reviewClients(t)
+	m := f.member
+	ctx := t.Context()
+	cfg := m.api.Pool().Config()
+	cfg.MaxConns = 1
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	extensions := builtins(nil)
+	s := extensions[0].(*storage.Extension)
+	driver := &packageDriver{Driver: s.Driver}
+	s.Driver = driver
+	m.api, err = appcore.New(setup, extensions...).Build(m.api.Config(), pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file string
+	if err := f.owner.QueryRow(ctx, `SELECT f.id::text FROM core.resource_files f JOIN core.resources r ON r.active_version_id=f.version_id WHERE r.state='published' LIMIT 1`).Scan(&file); err != nil {
+		t.Fatal(err)
+	}
+	driver.afterStat = func() {
+		// A writer using this same single-connection pool must finish before Stat returns.
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		tag, err := pool.Exec(ctx, "UPDATE identity.users SET bio='concurrent' WHERE username='member'")
+		if err != nil || tag.RowsAffected() != 1 {
+			t.Fatalf("user write blocked during Stat: %v", err)
+		}
+		switch driver.stats {
+		case 2:
+			f.exec("UPDATE identity.users SET status='closing',closure_effective_at=now()+interval '1 hour' WHERE username='member'")
+		case 3:
+			f.exec("UPDATE core.resources SET state='hidden'")
+		}
+	}
+	body := fmt.Sprintf(`{"file_ids":[%q]}`, file)
+	m.do("POST", resourceList+"/packages", body, 200)
+	m.do("POST", resourceList+"/packages", body, 403)
+	f.exec("UPDATE identity.users SET status='active',closure_effective_at=NULL WHERE username='member'")
+	m.do("POST", resourceList+"/packages", body, 404)
+	f.count(1, "SELECT count(*) FROM core.resource_packages")
+}
+
 func TestPackageReplayQuotaAndDisconnect(t *testing.T) {
 	f := reviewClients(t)
 	m := f.member

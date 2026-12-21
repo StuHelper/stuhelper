@@ -72,12 +72,10 @@ const writing = computed(
 watch(summary.data, (next, previous) => {
   if (!next || !previous || !data.value || writing.value) return
   const selected = activeBox.value
-  if (
-    selected
-      ? next.by_box[selected] !== previous.by_box[selected]
-      : boxes.some((name) => name !== 'all' && next.by_box[name] !== previous.by_box[name])
-  )
-    void refetch()
+  const countChanged = selected
+    ? next.by_box[selected] !== previous.by_box[selected]
+    : boxes.some((name) => name !== 'all' && next.by_box[name] !== previous.by_box[name])
+  if (countChanged || next.latest_updated_at !== previous.latest_updated_at) void refetch()
 })
 // A newer list can reveal deliveries or reads from another tab before the next poll.
 let lastReconciledListAt = 0

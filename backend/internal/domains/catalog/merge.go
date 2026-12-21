@@ -133,6 +133,12 @@ func (w *Writer) moveTargets(ctx context.Context, p sqlc.MoveReviewTargetsParams
 	if err := w.q.MoveReviewTargets(ctx, p); err != nil {
 		return err
 	}
+	// A separate statement keeps draft writes after review and task locks.
+	if p.Source != p.Target {
+		if err := w.q.MoveReviewDrafts(ctx, sqlc.MoveReviewDraftsParams{Source: p.Source, Target: p.Target, Sid: p.Sid, Kind: p.Kind}); err != nil {
+			return err
+		}
+	}
 	if w.move != nil {
 		return w.move(ctx, w.tx, p)
 	}

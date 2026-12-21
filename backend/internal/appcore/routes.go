@@ -128,7 +128,7 @@ func (a *API) adminRoutes(s admin.Service) {
 		}
 		return &output[[]Policy]{items}, err
 	})
-	Register(a, op("PUT", "/api/v1/admin/policies/{key}", "updatePolicy"), AdminPolicy("platform.policies.write", ScopeScoped), func(ctx context.Context, in *updateInput) (*output[Revision], error) {
+	Register(a, op("PUT", "/api/v1/admin/policies/{key}", "updatePolicy"), AdminPolicy("platform.policies.manage", ScopeScoped), func(ctx context.Context, in *updateInput) (*output[Revision], error) {
 		rev, err := a.store.Update(ctx, UpdateOptions{
 			Actor:         Current(ctx).ID,
 			Key:           in.Key,

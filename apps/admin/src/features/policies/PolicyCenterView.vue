@@ -43,7 +43,7 @@ const scope = (desc: Policy) => (desc.school ? school.value : '')
 const writable = (desc: Policy) =>
   !!principal.value?.is_super_admin ||
   !!principal.value?.grants.some(
-    (g) => g.permission === 'platform.policies.write' && covers(g, schoolScope(scope(desc))),
+    (g) => g.permission === 'platform.policies.manage' && covers(g, schoolScope(scope(desc))),
   )
 const target = ref<Policy | null>(null)
 const reason = ref('')

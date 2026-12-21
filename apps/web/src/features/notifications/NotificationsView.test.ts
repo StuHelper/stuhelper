@@ -11,15 +11,21 @@ vi.mock('./api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./api')>()),
   useNotifications: () => list,
   useUnreadCount: () => summary,
+  useMarkRead: () => ({ isPending: marking }),
 }))
 
-function counts(interaction: number, review = 0, system = 0) {
-  return { count: interaction + review + system, by_box: { interaction, review, system } }
+function counts(interaction: number, review = 0, system = 0, updated?: string) {
+  return {
+    count: interaction + review + system,
+    by_box: { interaction, review, system },
+    latest_updated_at: updated,
+  }
 }
 type InboxRow = Pick<Notification, 'box' | 'read_at'>
 function page(...boxes: InboxRow['box'][]): { items: InboxRow[] } {
   return { items: boxes.map((box) => ({ box, read_at: null })) }
 }
+const marking = ref(false)
 const filters = ref({ box: 'all' })
 const summary = {
   data: ref(counts(0)),
@@ -133,3 +139,38 @@ it.each([
     }
   },
 )
+
+it('refreshes an aggregate on a newer timestamp without polling again or echoing a receipt', async () => {
+  filters.value = { box: 'interaction' }
+  list.data.value = { pages: [page('interaction')] }
+  list.isFetching.value = false
+  list.refetch.mockClear()
+  summary.refetch.mockClear()
+  summary.dataUpdatedAt.value = 3
+  summary.data.value = counts(1, 0, 0, '2026-01-01T00:00:00Z')
+  const app = createShell(
+    NotificationsView,
+    [{ path: '/', component: NotificationsView, meta: { title: 'common.home' } }],
+    { 'zh-CN': { 'notifications.title': 'Notifications' } },
+    {},
+  )
+  try {
+    app.mount(document.createElement('div'))
+    await nextTick()
+    expect(list.refetch).not.toHaveBeenCalled()
+    summary.data.value = counts(1, 0, 0, '2026-01-01T00:01:00Z')
+    await nextTick()
+    expect(list.refetch).toHaveBeenCalledTimes(1)
+    summary.data.value = { ...summary.data.value }
+    await nextTick()
+    marking.value = true
+    summary.data.value = counts(0)
+    await nextTick()
+    marking.value = false
+    await nextTick()
+    expect(list.refetch).toHaveBeenCalledTimes(1)
+    expect(summary.refetch).not.toHaveBeenCalled()
+  } finally {
+    app.unmount()
+  }
+})
