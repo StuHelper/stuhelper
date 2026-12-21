@@ -2,13 +2,25 @@
 
 本文说明公开核心仓的整体架构、技术选型和长期设计约定。具体的 HTTP 接口参数与数据库表结构直接以代码、`sqlc` 查询和自动生成的 OpenAPI 文件为准，文档中不再重复维护。
 
-## 1. Open-Core 边界与扩展方式
+## 1. 公开核心与扩展边界
 
-- **单向依赖**：采用双仓 Open-Core 结构，只有外部扩展仓依赖本公开仓。本仓可独立完成启动、代码生成、构建、测试与发布，不包含任何私有扩展代码、特定高校数据或生产部署配置。
-- **公开核心范围**：包含 `platform` 基础底座，以及 `catalog`、`reviews`、`resources`、`community`、`profiles`、`moderation`、`favorites`、`notifications`、`search`、`open-platform`、`storage`、`media` 等通用校园业务模块和全部存储驱动适配器（`local`、`s3`、`cos`、`bhpan` 等）。站内校园群组（`groups`）按需后置，QQ群管理（`qq_groups`、Koishi、NapCat）仅在私有扩展实现，复用 `platform.role_bindings.group_id`。
-- **编译期扩展接入（按需引入 SPI）**：风控策略、实名学籍核验、计费账务、校务同步及生产运维能力由扩展侧按需实现。后端通过 `backend/pkg/app` 的 `Extension` 接口组装路由、数据库迁移、最小权限授权、业务策略与后台任务（会话认证与协议同意由核心执行，风控 `GuardHook` 按注册顺序链式执行）；Web、Admin、小程序及后续原生客户端共用同一套 OpenAPI 契约，通过 `@stuhelper/client-core` 的 `ClientExtension` 在构建期注册扩展路由、菜单与语言包（`createShell` 支持扩展路由按同 `path` 覆盖核心默认路由；公开核心默认保留 StuHelper 品牌与 API/Store 门户展示，私有仓同时维护 `prod-builds/admin` 与 `prod-builds/web` 发行装配）。严格遵循 **Just-in-Time SPI** 原则，不提前多个里程碑预埋没有真实调用方的空接口。
-- **核心模块与公开接口**：`backend/pkg/app` 通过类型别名和薄封装公开稳定接口。HTTP 注册、策略读取、事务授权、幂等、审计、审核调度和 River 任务注册集中在 `backend/internal/appcore`。账号、目录、搜索、学期和评课路由在 `backend/internal/domains` 中按域注册。每次构建 API 时，组合根创建一组内建扩展。路由、审核、作业和清理共用同一组实例，通知统一通过当前 API 在业务事务内入队。目录和评课共用 `internal/academic` 中的学期与评分定义，目录通过组合根注入的函数读取评课阈值。媒体、社区和资料通过 `internal/attachment` 与 `internal/objectstore` 共用附件规则及存储能力。内部扩展依赖 `appcore`，不反向导入 `pkg/app`。契约导出和权限初始化均可在没有数据库连接或 River 客户端的情况下注册路由。
-- **M4 扩展接口复核**：前端保留 `packages/client-core/src/extensions.ts` / `packages/vue-core/src/ContentGuardSlot.vue` 中的 `contentOverlay` 与 `guardChallengeHandler`。M3 期间不再新增任何无真实调用方的空钩子；M4 验收时逐项确认调用方，删除未使用的接口。
+扩展在编译期单向依赖公开核心。核心可以独立启动、生成、构建、测试和发布，保留全部存储驱动。校级定制、专属数据和生产配置留在扩展侧。后端使用 `backend/pkg/app` 的 `Extension` 接口，前端通过 `ClientExtension` 注册路由和语言包。`createShell` 允许外部路由按相同路径覆盖默认页面。只为真实调用方增加扩展接口。
+
+### 后端分层
+
+- 领域实现统一放在 `backend/internal/domains/`。12 个领域为 `admin`、`auth`、`identity`、`catalog`、`moderation`、`reviews`、`storage`、`media`、`resources`、`community`、`favorites` 和 `notifications`。同级 `system` 服务提供能力列表和就绪检查。搜索由目录域的 `SearchExtension` 汇集各域结果。
+- `pkg/app` 只负责组装和公开 SDK。`app.New` 传入的 `builtins` 工厂为每次构建创建 15 个内建扩展实例，其中 6 个实现 `CloseAccount`。同一次构建的路由、审核、任务和清理共用这些实例。目录通过注入函数取得评课阈值。存储实例由媒体、资料和社区共用。
+- `internal/appcore` 处理注册、会话、协议、授权、策略、审核调度、幂等、审计与 River 任务。`GuardHook` 按注册顺序执行。学期、评分、附件规则和对象接口等共享代码放在独立的内部包。
+- `.golangci.yml` 的 6 条 depguard 规则约束依赖方向。数据层不能依赖上层，内部包不能反向导入 SDK，内核只可引用指定的平台域，SDK 不写业务查询，共享包不引用领域，业务域之间通过组合根注入依赖。精确例外以配置为准。
+- `testpg.Run` 在每个 Go 测试进程内管理 PostgreSQL 18 实例。相同迁移与种子共用模板，支持并行克隆。每个用例独享数据库、运行角色和存储目录，验证真实迁移对象与受限权限。
+
+### 新增领域扩展（Extension）开发闭环
+
+1. 在领域包定义能力和 `Register`，声明路由元数据、权限、作用域和强类型策略。确保离线导出不访问数据库或 River。
+2. 编写迁移、sqlc 查询和最小授权。涉及账号、审核或目录迁移时，接入相应钩子，核对全局锁序和幂等回放时的授权。
+3. 在组合根注入依赖并注册实例。写操作、审计、幂等结果和通知入队在同一事务提交。
+4. 执行 `make generate`，用生成契约接入前端。补齐路由、词典和动态键，检查匿名信息、敏感缓存与撤权。
+5. 用真实迁移表验证权限，补充领域测试和浏览器场景，按[研发流程](workflow.md)执行生成漂移检查、`make check` 和 `make test-e2e`。
 
 ## 2. 技术栈选型
 
@@ -17,30 +29,35 @@
   - 公开核心以 `golang.org/x/oauth2` 与 `github.com/coreos/go-oidc/v3` 实现 BFF OIDC 授权码登录。登录态校验使用短时签名 Cookie、`state`、`nonce` 和 PKCE `S256`。服务端通过 Discovery 和 JWKS 验证 ID Token，浏览器只接收本地会话与 CSRF Cookie。
   - 扩展侧如需调用特定身份服务商的管理 API，直接引入对应官方 SDK，不手写 HTTP 请求拼接或自研上游缓存层。
 - **搜索**：PostgreSQL 18 的 `extensions` Schema 单独安装 `pg_trgm`，运行角色只可使用该 Schema 和执行扩展函数。业务对象白名单仍只覆盖五个业务 Schema。`core.search_tokens` 为文档索引保留词内单字和相邻双字。查询时，单字词由 `core.search_query_tokens` 保留，多字词只生成相邻双字。经 GIN 索引筛选后，用 `strpos` 核对。三字符以上可做相似度检索。应用连接将 `pg_trgm.word_similarity_threshold` 设为 `0.45`，资料搜索和浏览用 `<%` 匹配短码、标题、正文和标签的组合索引。学校、课程和教师仍要求词相似度大于 `0.8`。资料按短码、标题、前缀、正文匹配和 `ts_rank_cd` 排序。生成列和索引用不可变的 `core.join_text(text[])` 按原序连接文本，避免 `array_to_string` 的稳定性限制。
-- **前端与跨端样式**：
-  - 从后端导出的 OpenAPI 生成唯一 TypeScript 客户端，业务页面统一通过 `@stuhelper/client-core` 与 `@stuhelper/vue-core`（封装 `@tanstack/vue-query`）发请求，并由 ESLint 拦截业务组件直接调用裸 `fetch`、`axios` 或未封装的查询 Hook。`useScopedMutation` 按 Stripe / IETF `Idempotency-Key` 语义在网络异常或 `>=500` 响应且入参快照未变、会话未切换时自动复用同一幂等键，在成功、`4xx`、`reset()` 或入参变化后自动轮换新键。
-  - `packages/design-tokens`（遵循 W3C DTCG 规范）是全端唯一设计令牌真源，统一编译产出 Web CSS 变量（`tokens.gen.css`）、桌面 Admin CSS 变量（`admin.gen.css`）、小程序 WXSS 变量（`miniprogram.gen.wxss`）与强类型 TS/原生常量（`tokens.gen.ts`）。
-  - Web 端采用 Liquid Glass 视觉风格，搭配 `reka-ui` 与 `lucide-vue-next`，支持 8 种语言与阿拉伯语 RTL 布局；公开核心默认门户（`/`、`/newapi`、`/store` 及品牌联系入口）保留官方品牌及 API/Store 推广展示，同时下游发行层可通过 `ClientExtension.routes` 按同 `path` 覆盖。
-  - 桌面端 Admin 采用轻量单包 `Vue 3 + Ant Design Vue + Tailwind CSS v4` 管理壳（菜单与权限由声明式 `RouteMeta` 推导，含多标签页栏、命令面板与浅/深色切换）：Tailwind CSS v4 仅承担布局与间距工具类，皮肤与色板统一引自 `@stuhelper/design-tokens/admin.css` 与 `tokens.gen.ts`（经 `ConfigProvider` 注入 Ant Design Vue），下游私有扩展仓通过 `@stuhelper/admin/tokens.css` 以 `reference` 方式复用。
-  - **移动端与小程序管理端分工**：采用「桌面完整 Admin Web + 用户端/小程序内联快捷管理操作 + M5 竖屏轻审核收件箱分包」——共用 `/api/v1/auth/session` 的 `permissions` 与四维 `grants`，小程序竖屏分包直接使用 `miniprogram.gen.wxss`（不依赖 Ant Design Vue）；硬红线：用户端为管理员额外展示的未发布内容或隐私信息必须走 `Cache-Control: no-store` 的独立 `/api/v1/admin/...` 接口，绝不混入普通读接口的 `CachePrivateETag` 缓存。
-  - 前端 UI 统一延续 `stuhelper-v0` 既有视觉与交互：直接原文件移植 `.vue` 视图与基础样式，仅重写薄 `api.ts` 接入唯一 OpenAPI 客户端与 `@stuhelper/vue-core`，不再从零重画界面。
+### 前端、请求与多语言
+
+- 业务页面只通过 `@stuhelper/client-core` 和 `@stuhelper/vue-core` 使用生成的 OpenAPI 契约。ESLint 拦截裸 `fetch`、`axios` 和绕过封装的查询。菜单、标题和权限从 `RouteMeta` 推导。
+- `HttpClient` 统一处理 JSON 和二进制请求。收到终止性 401 或 403 响应头就清空 L1，401 同时中止二进制操作。403 重新确认主体，只有同一主体仍获确认时才保留编辑。换号或会话失效会中止上传、下载和预览。组件清理时释放预览资源。
+- `useScopedMutation` 以会话和规范化的 JSON 入参识别重试。对象键排序，拒绝循环引用、非有限数字和非普通对象。网络异常或 5xx 后，同一会话重试相同输入复用 `Idempotency-Key`。成功、4xx、重置或更换输入后换键。
+- Web 使用 Vue 3、Reka UI 和 Lucide，支持 `zh-CN`、`en-US`、`fr-FR`、`ru-RU`、`ja-JP`、`ko-KR`、`es-ES`、`ar-EG`。中文随首屏加载，另外 7 种按语言懒加载，阿拉伯语启用 RTL。Admin 一次加载中英文，使用 Ant Design Vue，Tailwind CSS v4 只负责布局和间距。按路由、语言和依赖拆包，生产构建的 JS 分块目标为 < 500 kB。
+- 主题统一来自 `@stuhelper/design-tokens`。Web 和管理端分别使用 `tokens.gen.css` 和 `admin.gen.css`，管理端还通过 `ConfigProvider` 注入令牌。生成的 `miniprogram.gen.wxss` 和 `tokens.gen.ts` 供后续客户端使用。
+- 管理员在用户端读取未发布内容或隐私信息时，必须走独立的 `/api/v1/admin/...` 接口并强制 `no-store`，禁止混入普通读接口的私有缓存。
 
 ## 3. 数据库隔离、主键与对外标识
 
-- **Schema 隔离与最小权限**：PostgreSQL 18 按 `core`、`identity`、`billing`、`guard`、`platform` 五个 Schema 划分信任域。包括 `core` 在内的表逐项授权，未分类表默认无权限。运行角色须在五个 Schema 上具有 `USAGE`，不得具有 `CREATE` 或拥有 Schema。角色授权统一通过原生 `ALTER DEFAULT PRIVILEGES` 与 `print-grants` 生成（重复 `GrantSpec` 直接报错），并通过 `Builder.VerifyCatalogGrants` 对迁移后的系统目录执行 **100% 纯只读**核对（覆盖表、列级 `SELECT/INSERT/UPDATE/REFERENCES`、序列与函数实际权限）；带 `UPDATE/DELETE/TRUNCATE` 试探的不可变审计负例探针物理隔离在测试包 `backend/pkg/testpg` 的回滚事务中。`print-grants` 自带 `BEGIN` 和 `COMMIT`，通过迁移所有者连接直接执行。使用 `psql -v ON_ERROR_STOP=1` 时省去 `-1`，避免嵌套事务。
-- **内部主键**：业务表的 UUID 主键统一采用 PostgreSQL 18 原生 `uuidv7()`（按时间有序、B-Tree 索引友好，同时避免雪花 ID 的机器号分配、时钟回拨与前端大整数精度问题）。
-- **对外标识与内部外键分离**：
-  - **用户**：对外界面与个人主页仅展示 `@username`（如 `/@example`），内部外键统一关联不可变的 `identity.users.id`；外部登录身份通过 `identity.user_identities(issuer, subject) -> user_id` 绑定（遵循 OIDC `(issuer, sub)` 规范，支持本地账号、多种第三方登录与账号合并）。账号注销冷静期到期后由 River 周期任务 `finalize_account_closures` 执行**墓碑匿名化（Tombstone Anonymization）**：在同一事务内删除 `identity.user_identities`、`platform.role_bindings` 和 `core.review_drafts`、吊销全部 `identity.sessions`、清空昵称/头像/简介/密码哈希/偏好学校、将 `username` 改写为 `'deleted_' || replace(id::text, '-', '')` 生成的 40 字符用户名，并设置 `status='disabled'`，保留内部 `uuidv7` 主键以维系历史内容与审计外键完整性，并写入不含 PII 的 `account.closure.finalized` 审计记录，原用户名与外部 OIDC 身份随即释放可重新注册。
-  - **注销与草稿清理**：用户改名和 OIDC 注册均不得使用 `deleted_` 前缀，不区分大小写。UUIDv7 前 12 位十六进制数仅表示毫秒时间，同毫秒账号必须保留完整 UUID。到期时即使 River 尚未执行，已署名评价也返回 `author: null`。注销作业逐人提交，单行失败记录结构化错误并继续处理下一人。每小时执行 `expire_review_drafts`，每批最多清理 200 条过期草稿。创建草稿与发布分别使用独立幂等键，网络故障或服务端错误后同一请求复用原键。
-  - **学校与校区**：使用简短可读的 `slug`（如 `/example-u/north`）。
-  - **公开可分享内容**（课程、帖子、评课）：使用等长 **10 位非零开头随机纯数字短码**（基于纯数字字符表配合唯一索引冲突重试生成），便于手动输入，也不暴露全站数据总量。
-  - **业务单据**（订单、退款单、审核单）：使用 **两位大写业务前缀 + `YYMMDD` + 随机纯数字**（如 `OR261219847291`、`RV261219552817`）。
-  - **会话与内部私密记录**：直接使用内部 UUID。
-- **开发期迁移策略**：在正式迁入线上存量数据（M6）之前，开发阶段的表结构调整直接合并进干净的初始迁移文件，不层层堆叠历史兼容 `ALTER TABLE` 补丁；存量旧数据届时通过独立的一次性离线 ETL 工具导入并完成全量对账。
+### 授权与迁移
+
+PostgreSQL 18 的 `core`、`identity`、`billing`、`guard`、`platform` 五个 Schema 隔离信任域。运行角色在这些 Schema 上须有 `USAGE`，不得拥有 Schema 或具有 `CREATE`。表、序列和函数逐项授权，未分类对象默认无权限。重复声明 `GrantSpec` 会报错。
+
+迁移所有者执行 `print-grants` 生成的 SQL，其中包含原生 `ALTER DEFAULT PRIVILEGES`。`PrintGrants` 自带 `BEGIN` 和 `COMMIT`，使用 `psql -v ON_ERROR_STOP=1` 时不要再加 `-1`。`Builder.VerifyCatalogGrants` 只读核对迁移后的系统目录，覆盖表、列级 `SELECT/INSERT/UPDATE/REFERENCES`、序列和函数权限。审计表的 `UPDATE/DELETE/TRUNCATE` 拒绝测试只在 `backend/pkg/testpg` 的回滚事务中执行。
+
+M6 正式迁入存量数据前，开发期结构调整合并到初始迁移。旧数据通过一次性离线 ETL 导入并全量对账。
+
+### 标识与匿名化
+
+- 业务主键使用原生 `uuidv7()`。用户主页使用 `/@username`，内部外键关联不可变的 `identity.users.id`。外部身份按 OIDC 的签发者和主体绑定到 `identity.user_identities`。
+- 学校和校区使用可读的 `slug`。课程、教师、评价、帖子和资料使用首位非零的 10 位随机数字短码。只在对应唯一约束冲突时重试。业务单号由两位大写前缀、`YYMMDD` 和随机数字组成。会话和内部私密记录使用 UUID。
+- 改名和 OIDC 注册禁用 `deleted_` 前缀，不区分大小写。注销到期立即隐藏署名，评价返回 `author: null`。River 的 `finalize_account_closures` 逐人提交，删除外部身份和角色绑定，吊销会话，清除个人字段、密码哈希和偏好学校，保留原主键。账号状态改为 `disabled`，用户名改为 `'deleted_' || replace(id::text, '-', '')`，完整保留 UUID 以避免同毫秒冲突。事务写入不含个人信息的 `account.closure.finalized` 审计，释放原用户名与 OIDC 身份。
+- `expire_review_drafts` 每小时清理过期评课草稿，每批最多 200 条。创建和发布分别使用独立幂等键。
 
 ## 4. 权限模型、路由校验与隐私保护
 
-- **关系表 RBAC（M1a）**：在 `platform` Schema 下通过 `platform.roles`、`platform.role_permissions`、`platform.role_bindings` 三张标准关系表配合 `sqlc` 实时查库鉴权，不引入独立权限守护进程，也不维护多节点内存权限缓存或多余的 `*_revisions` 历史表。授权变更与只追加的 `platform.audit_logs` 在同一事务内提交，撤权立即生效。
+- **关系表 RBAC**：在 `platform` Schema 下通过 `platform.roles`、`platform.role_permissions`、`platform.role_bindings` 三张标准关系表配合 `sqlc` 实时查库鉴权，不引入独立权限守护进程，也不维护多节点内存权限缓存或多余的 `*_revisions` 历史表。授权变更与只追加的 `platform.audit_logs` 在同一事务内提交，撤权立即生效。
 - **管理员资格与撤权**：只有 `status='active'` 且注销时间为空或晚于当前时间的账号可获新绑定。申请注销、最终注销及全局撤权先锁定系统 `super_admin` 角色行，再核对其他账号的全局绑定。四维均为 `*` 的活跃超级管理员至少保留一人。查询匿名作者、读取隐私信息、角色与绑定写入、审核决策、策略更新（`platform.policies.manage`）、目录和学期写入取得资源锁后，在原事务重新查询主体状态、角色绑定和权限，幂等回放也必须通过复核。
 - **跨校区迁移**：评价跟随评价对象的校区。资料校区由必填的课程决定，课程变更校区或合并时，资料及对应的 `waiting` 审核任务在同一事务同步校区。教师变更校区不影响资料，教师合并只更新资料的教师关联、修订号和待审任务的目标修订号。已有审核结论的任务与历史审计沿用原范围。合并会提升迁移草稿的修订号。含两个校区的快照按 `(school, "*", "catalog", "*")` 写审计，包括从指定校区改为全校或反向变更。同校区操作保留具体校区。
 - **会话隔离**：每个标签页在 `/api/v1/auth/session` 确认主体时绑定 CSRF Cookie 快照。写操作及挑战重试在发送前核对快照，缺失或变化就中止并重新查询会话。登录、退出与切号通过 `BroadcastChannel('stuhelper:auth')` 通知其他标签页，不传令牌。页面在 `focus` 和 `pageshow` 时也核对 Cookie。换号、会话失效或 403 复核失败时递增 `sessionEpoch`，清空 HTTP、查询、变更缓存和表单。403 复核确认主体未变时保留编辑和错误提示。
@@ -54,7 +71,7 @@
 
 ### 写入与账号生命周期
 
-- 用户写入在事务内先锁账号，再锁内容。`UserActiveOnly` 拒绝冷静期写入并返回 `403 forbidden`。`UserAllowClosing` 允许未到期账号取消注销、管理收件箱、撤回本人内容和删除自己的草稿或未完成上传。幂等回放同样复核，账号到期后两种策略都拒绝写入。
+- `UserWritePolicy` 约束用户写入。事务内先锁账号，再锁内容。`UserActiveOnly` 拒绝冷静期写入并返回 `403 forbidden`。`UserAllowClosing` 允许未到期账号取消注销、管理收件箱、撤回本人内容和删除自己的草稿或未完成上传。幂等回放同样复核，账号到期后两种策略都拒绝写入。
 - 最终注销时，评课模块清理草稿、撤回未公开的评课和回复、终止待审追评与对应工单。资料模块同时关闭待审删除和申诉。每个账号单独提交，失败汇总交由 River 重试。会话过期或吊销满 7 天后清理，已完成暂存清理的上传记录保留 1 天。清理作业每小时运行，每批最多删除 1,000 条。
 - 本地密码登录按直接连接的来源 IP 以及该 IP 与归一化用户名的组合分别使用进程内令牌桶，单个来源最多占两个并发名额，总共最多占用三个。超限返回 `429 rate_limited` 和 `Retry-After`。各进程计数独立。
 - 审核举报和裁决的非空分类统一经 `moderation.CategoryCode` 校验，公开评课不携带裁决原因。收件箱未读摘要的 `latest_updated_at` 是未过期未读记录中最近一次更新时间，无未读记录时省略。
@@ -65,39 +82,50 @@
 2. **跨站请求与敏感缓存**：所有写请求强制校验来源（`Origin`），依赖已登录会话的写请求同时校验 CSRF 令牌；敏感响应强制 `Cache-Control: no-store`，私有 `ETag` 绑定主体、学校、语言与响应体。
 3. **数据库运行角色越权与审计篡改**：受限运行角色仅拥有被显式分类的信任域对象权限，无超级权限、无 Schema、表、列、序列和函数级 `PUBLIC` 残留、无审计表表级或列级改写/删除/截断权限。
 4. **开发与测试能力外泄**：演示种子仅限本地源隔离库迁移时显式开启，服务运行期拒绝开启 `DevSeed`。本地密码登录由独立的 `STUHELPER_LOCAL_AUTH` 开关控制，默认关闭。
-5. **契约漂移与扩展冲突**：单实例扩展 Hook 重复注册在启动期直接报错，私有扩展契约合并阶段校验核心路径、参数、组件与安全方案不被静默覆盖。
+5. **契约漂移与扩展冲突**：单实例扩展 Hook 重复注册在启动期直接报错，合并扩展契约时校验核心路径、参数、组件与安全方案不被静默覆盖。
 
-### M3a 资料与媒体
+### 存储、媒体与资料
 
 - **文件存储**：`STUHELPER_STORAGE_DRIVER` 默认使用 `local`。`STUHELPER_STORAGE_ROOT` 指定本地对象与暂存目录，默认 `data/storage`。迁移和服务进程共享可写目录。云端驱动仍在本地暂存分块，完成后由服务器上传。
 - **驱动配置**：以下变量均使用 `STUHELPER_STORAGE_` 前缀。S3 读取 `BUCKET`、`REGION`、`ACCESS_KEY`、`SECRET_KEY`，可选 `ENDPOINT` 和 `PATH_STYLE=true`。COS 读取桶的 HTTPS `ENDPOINT`、`ACCESS_KEY` 和 `SECRET_KEY`，校验 CRC64。BHpan 使用运营方专用资料库的 `ENDPOINT`、`ROOT_ID`、`TOKEN`，另可用 `DATA_ORIGINS` 指定空格分隔的 HTTPS 数据源。管理端仅显示驱动名称、健康状态、就绪对象数和字节总数。
 - **流式上传**：每个用户最多同时打开 20 个上传。客户端按 4 MiB 顺序提交，服务端逐块设置读写期限，在完整接收后核对 SHA-256、文件类型和学校策略。分块读取发生临时错误时，服务端将暂存文件截回已确认的偏移量，客户端可从该位置续传。只有本人已有的可用附件可以免传。跨账号复用必须先收到完整字节，再锁定就绪对象并创建独立附件。
 - **版本与权限**：草稿和待审版本共用唯一约束。未提交的版本仅作者可见，管理端历史和文件预览均排除草稿。提交修改不影响已发布版本，审核通过才切换版本指针。管理资料分类、目录和读取目录所需的在用课程选项只需 `resources.manage`，内容直管使用 `resources.moderate`，通用队列按 `moderation.decide` 和学校、校区、模块过滤。队列从 `summary.kinds` 获取操作、快捷键和变更展示方式。账号到期立即隐藏署名，注销事务清理未发布内容并释放引用。
-- **下载与回收**：预览仅开放 PDF、PNG、JPEG、WebP、GIF、纯文本和 Markdown。每门课程最多 500 个资料目录。创建 ZIP 清单必须带 `Idempotency-Key`，清单绑定账号与学校，清单和回放均在 10 分钟后过期。每个账号最多 20 个有效清单，每个清单最多 50 个文件、合计 2 GiB。下载前每个文件只调用一次 `Stat`，逐项写入时复核数据库中的发布状态与对象键，打开失败立即中止流。River 每小时清理过期上传和清单，并按每批最多 200 条释放创建已超过 24 小时且未关联资料的暂存附件，同事务扣减对象引用计数。零引用对象先在短事务中标记为 `deleting`，再在事务外删除，成功后标记为 `deleted`。物理键包含 UUIDv7，同一内容重新上传时不会与旧对象共用键。本地驱动每小时清理对象目录中超过 2 小时的孤立临时文件。
+- **下载与回收**：上传、预览、下载和 ZIP 强制 `no-store`。预览仅开放 PDF、PNG、JPEG、WebP、GIF、纯文本和 Markdown（`text/markdown`）。每门课程最多 500 个资料目录。创建 ZIP 清单必须带 `Idempotency-Key`，清单绑定账号与学校，清单和回放均在 10 分钟后过期。每个账号最多 20 个有效清单，每个清单最多 50 个文件、合计 2 GiB。下载前每个文件只调用一次 `Stat`，逐项写入时复核数据库中的发布状态与对象键，打开失败立即中止流。River 每小时清理过期上传和清单，并按每批最多 200 条释放创建已超过 24 小时且未关联资料的暂存附件，同事务扣减对象引用计数。零引用对象先在短事务中标记为 `deleting`，再在事务外删除，成功后标记为 `deleted`。物理键包含 UUIDv7，同一内容重新上传时不会与旧对象共用键。本地驱动每小时清理对象目录中超过 2 小时的孤立临时文件。
+
+### 社区与收藏
+
+社区支持帖子、评论、匿名互动、图片、举报和申诉。帖子可关联课程、教师或资料。关联目标失效后，公开页面隐藏受限内容，作者可在自己的列表里修改关联。审核预览与作者反查分别鉴权，反查写入审计。
+
+收藏覆盖课程、教师、资料、帖子和评价。列表可按同一类型批量查询收藏状态，收藏夹支持批量移动和移除。课程或教师合并时迁移收藏。失效条目保留标题快照并标记不可用，读取详情仍需通过当前权限检查。
+
+### 通知
+
+业务事务向 River 提交通知事件。投递任务锁定接收账号，复核账号状态和互动偏好，再按事件键去重，按策略窗口聚合互动。通知写入与任务完成同事务提交。收件箱使用签名游标，已读和未读记录分别按策略过期。未读角标随回执更新，通知中的关联内容仍受可见性限制。
 
 ## 5. 业务策略中心与多语言维护
 
 - **业务策略范围**：管理端策略中心长期控制在 30–40 项需要日常运营调整的业务规则，通过强类型 `app.Spec[T]` 声明，并在事务开始前读取快照传入数据层。LRU 容量、缓存 TTL、连接池大小与超时时间等技术运行参数一律采用代码默认值或环境变量，不进入管理界面或翻译词典。
 - **分层多语言**：Admin 仅维护 `zh-CN` 与 `en-US`；Web、小程序及后续原生端维护 8 种语言并支持阿拉伯语 RTL 布局。开发时只需编辑分域 `zh-CN` 源词典，运行 `pnpm run i18n:diff` 导出差异词条后再同步翻译其他语言。CI 与 E2E 自动检查静态词条、后端导出动态键（策略/能力/错误码）、占位符一致性、源码裸中文以及小屏 RTL 横向溢出；正式法律正文须经人工审定。
 
-## 6. 日志、监控与统计接入点
+## 6. 日志与异常处理
 
-公开核心默认不启用外部追踪或统计依赖，仅保留标准接入接口：
+`Builder.CLI` 通过 `app.ConfigureLogging(os.Stderr)` 将结构化 JSON 日志写到标准错误，标准输出留给契约、词条和授权 SQL。使用 `X-Request-Id` 关联请求，禁止记录密钥、令牌和隐私原文。客户端主动取消请求按 499 处理，不记为 500。业务审计随事务写入 `platform.audit_logs`。
 
-- **结构化日志与业务审计**：公开与扩展运行时二进制在 `Builder.CLI` 启动时调用 `app.ConfigureLogging(os.Stderr)`，使用 Go 标准库 `log/slog` 输出结构化 JSON 日志到 `stderr`（保持 `stdout` 供 `export-openapi`、`export-i18n-keys`、`print-grants` 纯净输出，严禁记录凭据、令牌或原始隐私字段）；客户端主动取消请求（`ctx.Err()` 与错误均为 `context.Canceled`）返回 `499` 且不记为 `500` 错误日志。每个请求的 `X-Request-Id` 可关联服务端错误日志。排错字段包括操作、状态、异常类型和数据库或存储的安全诊断信息。业务审计记录保存在同事务的 `platform.audit_logs` 中，不引入 ClickHouse 等重型日志库。
-- **指标与报错上报预留**：暴露标准 OpenTelemetry / Prometheus `/metrics` 端点；前后端预留可选 `SENTRY_DSN` 环境变量以接入标准 Sentry SDK，前端预留可选 `UMAMI` 配置（未配置时均默认关闭）。
-- **后台看板边界**：核心业务指标由 Admin 直查 PostgreSQL 18 展示；基础设施监控、错误堆栈与访问统计在运维层通过独立工具接入，Admin 仅做概览聚合与外链跳转，不在后台内重复开发监控图表或报错排查工具。
+请求中间件内置异常恢复（Recoverer）。发生 panic 时只记录异常类型及请求上下文。响应尚未开始时清除残留响应头，返回带 `no-store` 的 500 问题详情。流式响应已经开始时直接中止，避免把错误正文拼进文件。
 
-## 7. 里程碑规划（M0–M6）
+## 7. 里程碑与后续计划
 
-| 里程碑 | 核心范围 | 验收标准 |
+| 里程碑 | 状态 | 范围与验收重点 |
 | --- | --- | --- |
-| **M0**（已完成） | 双仓单向扩展骨架、Huma + 5 Schema + River、统一 TS 客户端、分层多语言与并行 CI | 真实 PG18 + Go + Web/Admin 构建校验与全栈 E2E 跑通 |
-| **M1a**（已完成） | `packages/design-tokens`、Web Liquid Glass、Admin 多标签/暗色壳、标准 OIDC（及独立本地密码登录开关）、多层级 RBAC、用户协议与个人资料 | 真实登录、协议签署、细粒度授权、资料修改与会话缓存清理全栈 E2E |
-| **M1b**（已完成） | `catalog` 多校多校区目录、PG18 原生全文/模糊检索、10 位纯数字短码 | 目录浏览筛选、搜索及主体绑定 `ETag` / `304` 协商缓存全栈 E2E |
-| **M2**（已完成） | `reviews` 评课、插件注册式 `moderation` 审核台（支持快捷键操作） | 发评课、草稿、投票、回复与审核联动、撤权即时生效全栈 E2E |
-| **M3a**（本分支） | 存储驱动、媒体上传、课程资料、通用审核台和 PG18 检索 | 分类目录、分块上传、版本审核、搜索、预览、Range、ZIP 和撤销访问的全栈测试 |
-| **M3b–M3d** | 社区、收藏、通知及开放平台，站内校园群组按需后置 | 社区互动与 River 异步通知全栈测试 |
-| **M4**（扩展侧） | 风控防刷、水印、实名核验、强关系账务、社交绑定、存储贡献、隐私排查、校务同步与生产监控部署（验收时复核扩展接口） | 生产装配全栈冒烟测试及监控告警、统计面板联调 |
-| **M5** | 小程序公开核心（8 语种 + RTL）、扩展分包、竖屏轻审核收件箱分包（复用 `miniprogram.gen.wxss`）与原生客户端接入基线（消费 `tokens.gen.ts`） | 开发者工具与真机连接真实后端完成全流程验证 |
-| **M6** | 一次性离线迁移工具与全量数据对账 | 基于脱敏副本反复演练核对无误后，在预定维护窗口完成正式切流 |
+| M0 | 已完成 | 单向扩展、Huma、五个业务 Schema、River、TS 客户端与全栈 CI |
+| M1a | 已完成 | Web 与 Admin、设计令牌、OIDC、本地认证、四维 RBAC、协议和个人资料 |
+| M1b | 已完成 | 多校目录、短码、检索和私有 ETag 协商缓存 |
+| M2 | 已完成 | 评课、草稿、投票、回复、审核台和即时撤权 |
+| M3a | 已完成 | 存储、媒体、资料版本、预览、Range 和 ZIP |
+| M3b | 已完成 | 社区互动、内容审核、收藏夹和批量操作 |
+| M3c | 已完成 | River 通知、偏好、去重聚合、未读与过期处理 |
+| Hardening | 已完成 | 依赖约束、并发锁序、权限复核、会话隔离、分包、生成与测试门禁 |
+| M3d | 计划 | 校园群组（`groups`）和开放平台（`open-platform`） |
+| M4 | 计划 | 扩展接入与运维验收。复核 `contentOverlay` 和 `guardChallengeHandler` 的实际调用，拟接入 `/metrics`、`SENTRY_DSN` 和 `UMAMI`。这些端点和配置当前未实现。 |
+| M5 | 计划 | 小程序、竖屏轻审核和原生端接入，在真实设备验证会话、权限与多语言 |
+| M6 | 计划 | 一次性离线迁移、脱敏演练、全量对账与切流 |

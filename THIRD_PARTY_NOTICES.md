@@ -1,18 +1,24 @@
-# Third-party notices
+# 第三方组件
 
-StuHelper uses these public dependencies under their respective upstream licenses.
-Exact dependency graphs and versions are recorded in go.mod, go.sum and pnpm-lock.yaml.
+下表列出 StuHelper 直接使用的组件及其许可证。具体版本与传递依赖见 `go.mod`、`go.sum`、各工作区的 `package.json` 和 `pnpm-lock.yaml`。命令行工具的版本和校验值见 `scripts/install-tools.sh`。
 
-| Components | License |
-| --- | --- |
-| Huma, Chi, pgx, Goose, Fx | MIT |
-| River, HashiCorp golang-lru | MPL-2.0 |
-| Go and golang.org/x/crypto | BSD-3-Clause |
-| PostgreSQL | PostgreSQL License |
-| Vue, Vue Router, Vue I18n, Reka UI, Ant Design Vue, Tailwind CSS | MIT |
-| TanStack Query, openapi-fetch, openapi-typescript | MIT |
-| pnpm, Vite, Vitest, jsdom, ESLint, Prettier, sqlc, actionlint | MIT |
-| TypeScript, Playwright | Apache-2.0 |
+| 用途 | 组件 | 许可证 |
+| --- | --- | --- |
+| Go 与标准扩展 | Go、`golang.org/x/crypto`、`golang.org/x/oauth2` | BSD-3-Clause |
+| HTTP、数据库、依赖注入 | `huma/v2`、`chi/v5`、`pgx/v5`、`goose/v3`、`go.uber.org/fx` | MIT |
+| 身份认证 | `go-oidc/v3`、`go-jose/v4` | Apache-2.0 |
+| 对象存储 | `aws-sdk-go-v2`、`aws-sdk-go-v2/credentials`、`aws-sdk-go-v2/service/s3` | Apache-2.0 |
+| 对象存储与类型识别 | `cos-go-sdk-v5`、`mimetype` | MIT |
+| 任务队列与缓存 | `river`、`river/riverdriver/riverpgxv5`、`river/rivertype`、`golang-lru/v2` | MPL-2.0 |
+| 数据库 | PostgreSQL | PostgreSQL License |
+| 界面与路由 | `vue`、`vue-router`、`vue-i18n`、`reka-ui`、`ant-design-vue`、`vue-sonner` | MIT |
+| 图标 | `lucide-vue-next` | ISC，源自 Feather 的部分适用 MIT |
+| 预览 | `pdfjs-dist` | Apache-2.0 |
+| 客户端与查询 | `openapi-fetch`、`openapi-typescript`、`@tanstack/query-core`、`@tanstack/vue-query` | MIT |
+| 构建与样式 | Node.js、pnpm、`vite`、`@vitejs/plugin-vue`、`tailwindcss`、`@tailwindcss/vite` | MIT |
+| 类型与测试 | `typescript`、`@playwright/test` | Apache-2.0 |
+| 前端检查 | `vue-tsc`、`@types/node`、`eslint`、`eslint-plugin-vue`、`vue-eslint-parser`、`typescript-eslint`、`vitest`、`jsdom` | MIT |
+| 生成与工作流检查 | `sqlc`、`actionlint` | MIT |
+| Go 静态检查 | `golangci-lint` | GPL-3.0 |
 
-Preserve copyright notices and license texts when redistributing dependencies.
-Refer to the license files included with the corresponding upstream releases.
+再分发时请保留相应的版权声明与许可文本。各组件附带的第三方代码及资源以对应版本随附的许可证和声明为准。

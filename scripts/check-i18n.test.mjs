@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { checkBareHan, checkStaticKeys, extractStaticKeys, stripComments } from './check-i18n.mjs'
+
+test('ignore comments in scripts, templates and styles', () => {
+  for (const [path, code] of [
+    ['app.js', '// 注释\nconst url = "https://example.org" /* 说明 */'],
+    ['page.ts', 'const x: number = 1 /* 说明 */ // 注释'],
+    ['theme.css', '.icon { /* 注释 */ color: red }'],
+    ['index.html', '<!-- 注释 --><div>OK</div>'],
+    ['nested.html', '<html><head><style>/* 注释 */</style></head><body><script>// 注释\n</script></body></html>'],
+    ['page.vue', `<script setup lang="ts">// 注释
+      const x = 1 /* 说明 */
+    </script><template><!-- 说明 -->{{ x /* 注释 */ }}</template>
+    <style scoped>/* 注释 */ .icon { color: red }</style>`],
+  ]) assert.doesNotThrow(() => checkBareHan(code, path))
+})
+
+test('comment markers inside literals and visible text do not hide Han characters', () => {
+  for (const [path, code] of [
+    ['page.js', "const title = '中文'"],
+    ['page.ts', 'const text = "https://example.org/中文"'],
+    ['page.ts', 'const text = `/* 中文 */ ${name}`'],
+    ['page.tsx', 'const app = <div>中文</div>'],
+    ['index.html', '<script type="application/json">{"text":"// 中文"}</script>'],
+    ['theme.css', '.icon::before { content: "/* 中文 */" }'],
+    ['page.vue', '<template><span>中文</span></template>'],
+    ['page.vue', '<template><span>// 中文</span></template>'],
+  ]) assert.throws(() => checkBareHan(code, path), /contains untranslated text/)
+  const literal = 'const text = `https://example.org/${name}/* keep */`'
+  assert.equal(stripComments(literal), literal)
+})
+
+test('check calls and route metadata against the dictionary, including multiline keys', () => {
+  for (const code of [
+    "$t('missing.key')",
+    "t(\n  'missing.key', params)",
+    "tr('missing.key')",
+    ...['label', 'title', 'tab', 'shortcut'].map((field) => "({ " + field + ": 'missing.key' })"),
+  ]) {
+    const keys = extractStaticKeys(stripComments(code + " // t('ignored.key')"))
+    const sources = [{ path: 'page.ts', keys }]
+    assert.throws(() => checkStaticKeys(sources, new Set(), 'en-US'), /missing missing.key/)
+    checkStaticKeys(sources, new Set(['missing.key']), 'en-US')
+  }
+})

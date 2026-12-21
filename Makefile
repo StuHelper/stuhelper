@@ -1,11 +1,13 @@
 export GOWORK := off
+export PATH := $(or $(STUHELPER_TOOLS_DIR),$(HOME)/.cache/stuhelper-tools)/bin:$(PATH)
+
 .PHONY: setup generate check test-go test-web test-e2e
 setup:
 	go mod download
 	pnpm install --frozen-lockfile
 	pnpm exec playwright install --only-shell chromium
 
-generate:
+generate: require-sqlc
 	node packages/design-tokens/generate.mjs
 	sqlc generate
 	go build -o bin/server ./backend/cmd/server
@@ -13,23 +15,28 @@ generate:
 	node scripts/generate-client.mjs
 	bin/server export-i18n-keys > packages/i18n/dynamic-i18n-keys.gen.json
 
-check: test-go test-web
+check: require-actionlint test-go test-web
 	actionlint .github/workflows/ci.yml
 
-test-go:
+test-go: require-golangci-lint
 	go test -race -count=1 ./...
 	golangci-lint run ./...
 
 test-web:
+	node --test scripts/check-i18n.test.mjs
 	pnpm run check:i18n
 	pnpm run typecheck
 	pnpm run lint
 	node --test eslint.config.test.mjs
 	pnpm run test
+	pnpm --filter @stuhelper/web build
 	VITE_BASE=/admin/ pnpm --filter @stuhelper/admin build
 	grep -F 'src="/admin/assets/' apps/admin/dist/index.html
 	grep -F 'href="/admin/assets/' apps/admin/dist/index.html
-	pnpm run build
 
 test-e2e:
 	pnpm run test:e2e
+
+.PHONY: require-actionlint require-golangci-lint require-sqlc
+require-actionlint require-golangci-lint require-sqlc: require-%:
+	@command -v $* >/dev/null || { echo "Missing $*. Run ./scripts/install-tools.sh $*" >&2; exit 1; }

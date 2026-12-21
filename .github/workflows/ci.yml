@@ -2,8 +2,10 @@ name: CI
 on:
   push:
     branches: [develop, main]
+    paths-ignore: ['**/*.md', 'LICENSE']
   pull_request:
     branches: [develop, main]
+    paths-ignore: ['**/*.md', 'LICENSE']
   workflow_dispatch:
 
 concurrency:
@@ -30,23 +32,20 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - name: Cache actionlint
-        id: actionlint-cache
-        uses: actions/cache@v6
+      - uses: actions/cache@v6
         with:
-          path: ~/.cache/stuhelper-tools/actionlint
-          key: actionlint-${{ runner.os }}-v1.7.12
+          path: ~/.cache/stuhelper-tools
+          key: actionlint-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install-tools.sh') }}
       - name: Install actionlint
-        if: steps.actionlint-cache.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p ~/.cache/stuhelper-tools/actionlint
-          curl -fsSL https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz | tar -xz -C ~/.cache/stuhelper-tools/actionlint actionlint
+        run: ./scripts/install-tools.sh actionlint
       - name: Lint workflow
-        run: ~/.cache/stuhelper-tools/actionlint/actionlint .github/workflows/ci.yml
+        run: ~/.cache/stuhelper-tools/bin/actionlint .github/workflows/ci.yml
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
       - name: Check i18n and untranslated source text
-        run: pnpm run check:i18n
+        run: |
+          node --test scripts/check-i18n.test.mjs
+          pnpm run check:i18n
       - name: TypeScript and Vue typecheck
         run: pnpm run typecheck
       - name: ESLint and bypass negative tests
@@ -55,6 +54,8 @@ jobs:
           node --test eslint.config.test.mjs
       - name: Frontend unit tests
         run: pnpm run test
+      - name: Verify Web production build
+        run: pnpm --filter @stuhelper/web build
       - name: Verify Admin /admin/ subpath build
         run: |
           VITE_BASE=/admin/ pnpm --filter @stuhelper/admin build
@@ -92,29 +93,27 @@ jobs:
           go-version-file: go.mod
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
-      - name: Cache sqlc
-        id: sqlc-cache
-        uses: actions/cache@v6
+      - uses: actions/cache@v6
         with:
-          path: ~/.cache/stuhelper-tools/sqlc
-          key: sqlc-${{ runner.os }}-v1.31.1
+          path: ~/.cache/stuhelper-tools
+          key: sqlc-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install-tools.sh') }}
       - name: Install sqlc
-        if: steps.sqlc-cache.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p ~/.cache/stuhelper-tools/sqlc
-          curl -fsSL https://github.com/sqlc-dev/sqlc/releases/download/v1.31.1/sqlc_1.31.1_linux_amd64.tar.gz | tar -xz -C ~/.cache/stuhelper-tools/sqlc sqlc
+        run: ./scripts/install-tools.sh sqlc
+      - name: Read pinned Playwright version
+        id: playwright
+        run: echo "version=$(node -p 'require("./package.json").devDependencies["@playwright/test"]')" >> "$GITHUB_OUTPUT"
       - name: Cache Playwright Chromium shell
         id: playwright-cache
         uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-shell-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          key: playwright-shell-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
       - name: Install Playwright Chromium shell
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: pnpm exec playwright install --only-shell chromium
       - name: Build server and verify generated sqlc, OpenAPI, and i18n keys
         run: |
-          PATH="$HOME/.cache/stuhelper-tools/sqlc:$PATH" make generate
+          make generate
           git diff --exit-code
           test -z "$(git ls-files --others --exclude-standard)"
       - name: Go race tests and PostgreSQL 18 catalog grants
@@ -123,3 +122,10 @@ jobs:
         run: |
           VITE_E2E=1 pnpm run build
           go run ./e2e
+      - name: Upload failed Playwright screenshots and traces
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-failures
+          path: test-results/
+          retention-days: 7

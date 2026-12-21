@@ -1,79 +1,117 @@
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
+import ts from 'typescript-eslint'
+import { parseForESLint } from 'vue-eslint-parser'
 import { diff, read, root, tiers } from './i18n-diff.mjs'
-const dynamic = read('packages/i18n/dynamic-i18n-keys.gen.json')
-const sources = []
-function walk(dir) {
-  for (const f of readdirSync(dir, { withFileTypes: true })) {
-    if (['node_modules', 'dist'].includes(f.name)) continue
-    const path = dir + '/' + f.name
-    if (f.isDirectory()) walk(path)
-    else if (/\.(vue|ts|css)$/.test(path)) {
-      const text = readFileSync(path, 'utf8')
-      assert(!/\p{Script=Han}/u.test(text), path)
-      if (!path.endsWith('.css')) sources.push({ path, text })
+
+// Preserve quoted CSS content, including escaped quotes and comment markers.
+function stripCSS(text) {
+  return text.replace(
+    /"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\/\*[\s\S]*?\*\//g,
+    (part) => (part.startsWith('/*') ? ' ' : part),
+  )
+}
+
+export function stripComments(text, filePath = 'source.ts') {
+  if (filePath.endsWith('.css')) return stripCSS(text)
+  const options = { filePath, sourceType: 'module', comment: true, range: true }
+  // Use the same parsers as ESLint. Regexes cannot distinguish JS comments
+  // from regular expressions, template interpolations or URLs in strings.
+  const edits = []
+  if (/\.(vue|html)$/.test(filePath)) {
+    const html = filePath.endsWith('.html')
+    const { ast, services } = parseForESLint(text, { ...options, parser: html ? false : ts.parser })
+    const fragment = services.getDocumentFragment()
+    edits.push(...ast.comments, ...fragment.comments)
+    // In HTML, scripts and styles can be nested under head or body. Vue's
+    // top-level scripts are already covered by the script AST above.
+    function visit(node) {
+      if (!node.endTag) return
+      if (html && node.name === 'script') {
+        const type = node.startTag.attributes.find((a) => a.key.name === 'type')?.value?.value
+        if (type && !/^(?:module|(?:text|application)\/(?:java|ecma)script)$/i.test(type)) return
+      }
+      if (node.name === 'style' || (html && node.name === 'script')) {
+        const range = [node.startTag.range[1], node.endTag.range[0]]
+        const body = text.slice(...range)
+        const replacement = node.name === 'style' ? stripCSS(body) : stripComments(body, 'inline.js')
+        edits.push({ range, replacement })
+      } else {
+        node.children.forEach(visit)
+      }
+    }
+    fragment.children.forEach(visit)
+  } else {
+    edits.push(...ts.parser.parseForESLint(text, options).ast.comments)
+  }
+  let result = ''
+  let offset = 0
+  edits.sort((a, b) => a.range[0] - b.range[0])
+  for (const { range: [start, end], replacement = ' ' } of edits) {
+    if (start < offset) continue
+    result += text.slice(offset, start) + replacement
+    offset = end
+  }
+  return result + text.slice(offset)
+}
+
+export function extractStaticKeys(source) {
+  const keys = new Set()
+  const pattern = /(?:\b(?:t|tr)\s*\(|\$t\s*\(|\b(?:title|tab|shortcut|label)\s*:)\s*(['"`])([\w.-]+)\1/g
+  for (const [, , key] of source.matchAll(pattern)) {
+    if (!key.endsWith('.')) keys.add(key)
+  }
+  return keys
+}
+
+export function checkBareHan(text, path) {
+  const source = stripComments(text, path)
+  assert(!/\p{Script=Han}/u.test(source), path + ' contains untranslated text')
+  return source
+}
+
+export function* scanSources(dir) {
+  for (const file of readdirSync(dir, { withFileTypes: true })) {
+    if (['node_modules', 'dist', 'generated'].includes(file.name)) continue
+    const path = dir + '/' + file.name
+    if (file.isDirectory()) yield* scanSources(path)
+    else if (/\.(?:vue|[mc]?[jt]sx?|html|css)$/.test(file.name) && !file.name.includes('.test.')) {
+      const source = checkBareHan(readFileSync(path, 'utf8'), path)
+      if (!path.endsWith('.css')) yield { path, keys: extractStaticKeys(source) }
     }
   }
 }
-walk('apps')
-walk('packages')
-for (const [tier, locales] of Object.entries(tiers)) {
-  const dir = root + '/' + tier
-  assert.deepEqual(readdirSync(dir).sort(), [...locales].sort())
-  const domains =
-    tier === 'admin'
-      ? [
-          'access',
-          'audit',
-          'catalog',
-          'common',
-          'community',
-          'errors',
-          'moderation',
-          'permissions',
-          'policies',
-          'policyCenter',
-          'preferences',
-          'rbac',
-          'resources',
-          'shell',
-        ]
-      : [
-          'academic',
-          'account',
-          'auth',
-          'browse',
-          'catalog',
-          'common',
-          'community',
-          'consent',
-          'errors',
-          'favorites',
-          'home',
-          'me',
-          'nav',
-          'notifications',
-          'portal',
-          'privacy',
-          'profile',
-          'resources',
-          'search',
-          'security',
-          'violation',
-        ]
-  for (const locale of locales) {
-    const path = dir + '/' + locale
-    assert.deepEqual(
-      readdirSync(path).sort(),
-      domains.map((d) => d + '.json'),
-    )
-    const keys = new Set()
-    for (const domain of domains) {
-      for (const [k, v] of Object.entries(read(path + '/' + domain + '.json'))) {
-        assert(typeof v === 'string' && v.trim() && !keys.has(k), path + ' ' + k)
-        keys.add(k)
-      }
+
+const dictionaries = (path) => readdirSync(path).filter((f) => f.endsWith('.json')).sort()
+
+export function localeKeys(path, domains = dictionaries(path)) {
+  assert(domains.length, 'No dictionaries in ' + path)
+  assert.deepEqual(readdirSync(path).sort(), domains, path)
+  const keys = new Set()
+  for (const file of domains) {
+    for (const [key, value] of Object.entries(read(path + '/' + file))) {
+      assert(typeof value === 'string' && value.trim() && !keys.has(key), path + ' ' + key)
+      keys.add(key)
     }
+  }
+  return keys
+}
+
+export function checkStaticKeys(sources, keys, locale) {
+  for (const source of sources) {
+    for (const key of source.keys) assert(keys.has(key), source.path + ': ' + locale + ' missing ' + key)
+  }
+}
+
+if (import.meta.main) {
+  const dynamic = read('packages/i18n/dynamic-i18n-keys.gen.json')
+  const sources = [...scanSources('apps'), ...scanSources('packages')]
+  for (const [tier, locales] of Object.entries(tiers)) {
+    const dir = root + '/' + tier
+    assert.deepEqual(readdirSync(dir).sort(), [...locales].sort())
+    const domains = dictionaries(dir + '/zh-CN')
+    const excluded = tier === 'admin' ? 'apps/web/' : 'apps/admin/'
+    const relevant = sources.filter(({ path }) => !path.startsWith(excluded))
     const required = [
       ...(tier === 'user'
         ? [
@@ -94,16 +132,14 @@ for (const [tier, locales] of Object.entries(tiers)) {
         ? [...dynamic.moderation, ...dynamic.policies, ...dynamic.permissions]
         : []),
     ]
-    for (const src of sources) {
-      if (src.path.startsWith(tier === 'admin' ? 'apps/web/' : 'apps/admin/')) continue
-      for (const [, key] of src.text.matchAll(
-        /(?:\b(?:t|tr)\(|\b(?:title|tab|shortcut):\s*)['"]([\w.]+)['"]/g,
-      ))
-        if (!key.endsWith('.')) required.push(key)
+    for (const locale of locales) {
+      const path = dir + '/' + locale
+      const keys = localeKeys(path, domains)
+      checkStaticKeys(relevant, keys, path)
+      for (const k of required) assert(keys.has(k), path + ' missing ' + k)
     }
-    for (const k of required) assert(keys.has(k), path + ' missing ' + k)
+    console.log(tier, locales.length, 'locales OK')
   }
-  console.log(tier, locales.length, 'locales OK')
+  assert.deepEqual(diff(), [])
+  console.log('Static, dynamic, placeholder and Han checks passed')
 }
-assert.deepEqual(diff(), [])
-console.log('Static, dynamic, placeholder and Han checks passed')

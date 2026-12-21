@@ -10,9 +10,16 @@
 - **端到端测试跑真实全栈**：除最外层第三方服务（如外部 OIDC 提供方、云对象存储）外，集成验收一律运行在真实 PostgreSQL 18 + Go 后端 + Vite 真实构建产物 + Chromium 之上；不允许通过 `page.route` 拦截 `/api/*` 伪造接口返回，也不允许用假表代替迁移表验证数据库权限。
 - **开发与代码审查分离**：使用 AI 辅助编码时，编写代码与代码审查应在不同上下文中独立进行（优先采用不同模型交叉审查），并配合全套自动化测试把关。
 
-## 2. 功能切片推进步骤（M1a 起执行）
+## 2. 环境准备与单独复现
 
-- M3a 分两阶段交付，Stage 1 固定后端分页、课程查询和预览权限契约，Stage 2 对齐双端界面并验证全栈流程。
+首次开发先按 [README](../README.md) 配置隔离的 PostgreSQL 18，运行 `./scripts/install-tools.sh` 和 `make setup`。工具脚本会校验下载包和缓存的可执行文件。安装目录可由 `STUHELPER_TOOLS_DIR` 指定。
+
+`make test-e2e` 构建后端和测试版 Web、Admin，再运行 `go run ./e2e`。每个 `e2e/*.spec.mjs` 文件独享数据库、存储目录和 OIDC 提供方，共用的登录、导航、写入和策略恢复逻辑在 `e2e/helpers.mjs`。`sso.spec.mjs` 单独关闭密码登录。完整验收包含 PostgreSQL 中的资料、授权、审核策略、目录合并与审计记录核对。
+
+复用上述构建产物单跑目录测试时，可执行 `go run ./e2e --spec catalog-search.spec.mjs`。追加 `--grep 'campus, directories'` 可复现单个场景。按标题筛选时跳过需要整份文件共同产生的数据库记录核对。失败截图和 trace 在 `test-results/`，CI 保留 7 天。
+
+## 3. 功能切片推进步骤
+
 - OpenAPI 生成物必须通过漂移检查。ESLint 及负例测试拦截 Web 原生选择框和对话框、审核模块业务前缀与新窗口附件链接。
 
 每个功能切片按以下 6 个步骤推进：
@@ -32,8 +39,8 @@
 3. **多语言同步与全套本地检查**
    - 运行 `pnpm run i18n:diff` 导出新增或变更词条，同步翻译并校对其他语言（Admin 同步 `en-US`，用户端同步其余 7 种语言）。
    - 在本地完整跑通全部检查命令：
-     - `make generate`（确认工作区无未提交 diff、无多余未跟踪生成物）；
-     - `make check`（包含 `go test -race -count=1 ./...`、PostgreSQL 18 目录权限校验、`golangci-lint`、`check:i18n`、`vue-tsc`、`eslint --max-warnings 0` 及负例校验、`vitest`、Web 与 Admin 构建及 `/admin/` 子路径资源前缀检查、`actionlint`）；
+     - `make generate`（核对生成差异，再次运行应无额外改动或未跟踪产物）；
+     - `make check`（包含 `go test -race -count=1 ./...`、PostgreSQL 18 目录权限校验、`golangci-lint`、`check:i18n` 与 `scripts/check-i18n.test.mjs`、`vue-tsc`、`eslint --max-warnings 0` 及负例校验、Vitest（`packages`、`apps/web`、`apps/admin`）、Web 与 Admin 构建及 `/admin/` 子路径资源前缀检查、`actionlint`）；
      - `make test-e2e`（连接真实后端与数据库的 Chromium E2E 测试）。
    - 如果同时在本地维护下游扩展仓，修改公开接口（`backend/pkg/app`、`@stuhelper/client-core`、`@stuhelper/vue-core`、`@stuhelper/admin`）后同步跑一遍下游仓的 `make generate check`，确保未破坏单向依赖。
 4. **独立交叉代码审查（分级收敛）**

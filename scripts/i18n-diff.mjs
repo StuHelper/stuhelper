@@ -1,6 +1,5 @@
 import { readFileSync, readdirSync, existsSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
-import { pathToFileURL } from 'node:url'
 export const tiers = {
   admin: ['zh-CN', 'en-US'],
   user: ['zh-CN', 'en-US', 'fr-FR', 'ru-RU', 'ja-JP', 'ko-KR', 'es-ES', 'ar-EG'],
@@ -46,5 +45,4 @@ export function diff(compare = false) {
   }
   return changes
 }
-if (import.meta.url === pathToFileURL(process.argv[1]).href)
-  console.log(JSON.stringify(diff(true), null, 2))
+if (import.meta.main) console.log(JSON.stringify(diff(true), null, 2))

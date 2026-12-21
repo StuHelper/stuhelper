@@ -2,7 +2,9 @@
 
 StuHelper 是一个开源校园服务基础平台（AGPL-3.0），采用单向 Open-Core 架构：公开仓提供通用校园业务底座与多端基础框架，校级定制、风控和生产运维能力在扩展仓中通过编译期接口单向接入。
 
-当前后端支持标准 OIDC 登录、四维角色授权、条款同意、个人资料、业务策略和只追加的操作审计。Web 和 Admin 保留现有页面。
+M0 至 M3c 和本轮加固已完成。用户可在 Web 上登录、签署协议、管理资料，检索多校课程和教师，发布评价、分享资料、参与社区讨论、整理收藏并接收站内通知。Admin 提供四维授权、策略中心、内容审核和审计查询。Web 支持 8 种语言，按需加载非中文词典，阿拉伯语使用 RTL 布局。Admin 提供中英文。
+
+后端在 `internal/domains` 下组织 12 个领域和独立的 `system` 服务。`app.New` 组装的内建扩展中，社区、资料、评课、收藏、媒体、通知 6 个参与账号注销清理。存储支持本地目录、S3、COS 和 BHpan。详见[架构说明](docs/architecture.md)。
 
 ## 本地体验
 
@@ -19,11 +21,12 @@ Docker Compose 配置仅供本地开发使用。运行 `docker compose down` 可
 
 ## 开发与测试
 
-本地开发依赖 `Go 1.27.5`、`Node 24`、`pnpm 12.6`、`PostgreSQL 18`、`sqlc 1.31.1`、`golangci-lint 2.16` 与 `actionlint 1.7`。
+准备 Go 1.27.5、Node 24、pnpm 12.6.0 和 PostgreSQL 18。Linux amd64 和 arm64 可用 `./scripts/install-tools.sh` 安装并校验固定版本的 sqlc、actionlint 和 golangci-lint，也可在命令后指定工具名。Make 自动从 `${STUHELPER_TOOLS_DIR:-$HOME/.cache/stuhelper-tools}/bin` 查找工具。
 
 运行测试前，需将 `STUHELPER_TEST_PG_BIN` 指向包含 `initdb` 和 `pg_ctl` 的目录，或将 `TEST_DATABASE_URL` 指向具备建库与建角色权限的隔离测试实例：
 
 ```sh
+./scripts/install-tools.sh
 make setup
 make generate
 make check
@@ -38,9 +41,16 @@ Go 测试包通过 `TestMain` 调用 `testpg.Run(m)`，按进程共享本地 PG1
 
 编译后的 `bin/server` 提供以下子命令：`migrate`、`print-grants`、`validate-config`、`serve`、`export-openapi`、`export-i18n-keys`。
 
-直接启动服务时需配置 `DATABASE_URL`、`STUHELPER_RUNTIME_ROLE`、`STUHELPER_CURSOR_KEY` 与 `STUHELPER_ORIGINS`。数据库迁移使用表所有者连接执行，日常服务进程使用受限运行角色连接。演示账号仅限本地开发与隔离测试库使用：仅在 `migrate` 阶段同时配置本地 `STUHELPER_ORIGINS` 与 `STUHELPER_DEV_SEED=1` 时才会写入，`serve` 阶段不允许开启 `STUHELPER_DEV_SEED`。
+| 环境变量 | 用途与默认值 |
+| --- | --- |
+| `DATABASE_URL` | 必填。迁移和执行授权 SQL 用所有者连接，服务用受限角色连接。 |
+| `STUHELPER_ORIGINS` | 必填。用逗号分隔完整来源，不带路径。非本机来源必须使用 HTTPS。 |
+| `STUHELPER_CURSOR_KEY` | 服务必填。用于签名分页游标，至少 32 字节，同一服务的实例共用。 |
+| `STUHELPER_ADDR` | HTTP 监听地址，默认 `:8080`。 |
+| `STUHELPER_RUNTIME_ROLE` | 已创建的受限运行角色，默认 `stuhelper_runtime`。 |
+| `STUHELPER_STORAGE_DRIVER`、`STUHELPER_STORAGE_ROOT` | 默认 `local` 和 `data/storage`。迁移与服务进程共用可写目录，远端驱动也需本地暂存。其他 `STUHELPER_STORAGE_*` 变量见[存储配置](docs/architecture.md#存储媒体与资料)。 |
 
-本地密码登录默认关闭。仅在隔离环境的服务进程设置 `STUHELPER_LOCAL_AUTH=1` 才会开放登录入口。演示账号种子与登录开关独立。此阶段直接更新初始迁移，请使用新的 PostgreSQL 18 数据库，已有的 M0 开发库不会自动升级。
+演示数据仅供隔离环境使用。只有在 `migrate` 时指定本机来源并显式设置 `STUHELPER_DEV_SEED=1` 才写入种子。运行 `serve` 前关闭它。密码登录默认关闭，在隔离环境设置 `STUHELPER_LOCAL_AUTH=1` 可独立开启。
 
 启用 OIDC 时配置 `STUHELPER_OIDC_ISSUER`、`STUHELPER_OIDC_CLIENT_ID`、`STUHELPER_OIDC_CLIENT_SECRET` 与 `STUHELPER_OIDC_REDIRECT_URL`。回调地址使用浏览器访问的同源 `/api/v1/auth/oidc/callback`，在服务商处登记完整 URL。首次登录按签发者和主体创建账号，关闭注册后已绑定的账号仍可登录。
 

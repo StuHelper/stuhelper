@@ -285,14 +285,20 @@ func moderationTable(sql string) string {
 func TestModerationBoundary(t *testing.T) {
 	t.Parallel()
 	files := token.NewFileSet()
-	domain, err := filepath.Glob("../../internal/domains/moderation/*.go")
+	var domain []string
+	err := filepath.WalkDir("../../internal/domains/moderation", func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.Type().IsRegular() && strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
+			domain = append(domain, path)
+		}
+		return nil
+	})
 	if err != nil || len(domain) == 0 {
 		t.Fatalf("enumerating moderation sources: %v", err)
 	}
 	for _, name := range append(domain, "../../internal/appcore/moderation.go") {
-		if strings.HasSuffix(name, "_test.go") {
-			continue
-		}
 		file, err := parser.ParseFile(files, name, nil, 0)
 		if err != nil {
 			t.Fatal(err)

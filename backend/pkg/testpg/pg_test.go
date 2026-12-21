@@ -2,11 +2,13 @@ package testpg
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func TestMain(m *testing.M) { Run(m) }
@@ -107,5 +109,35 @@ func TestCleanupAfterMaintenanceDisconnect(t *testing.T) {
 	}
 	if databaseExists || roleExists {
 		t.Fatalf("cleanup left database=%t role=%t", databaseExists, roleExists)
+	}
+}
+
+func TestCreatePreservesExistingRoleOnRollback(t *testing.T) {
+	base, name, observer := maintenance(t)
+	role := name + "_runtime"
+	if _, err := observer.Exec(t.Context(), "CREATE ROLE "+role+" NOLOGIN"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := observer.Exec(context.Background(), "DROP ROLE IF EXISTS "+role); err != nil {
+			t.Error(err)
+		}
+	})
+	_, drop, err := create(t.Context(), base, name, "", true)
+	if drop != nil {
+		t.Cleanup(drop)
+	}
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "42710" {
+		t.Fatalf("expected duplicate_object from CREATE ROLE, got %v", err)
+	}
+	var databaseExists, rolePreserved bool
+	if err := observer.QueryRow(t.Context(), `SELECT
+ EXISTS (SELECT FROM pg_database WHERE datname = $1),
+ EXISTS (SELECT FROM pg_roles WHERE rolname = $2 AND NOT rolcanlogin)`, name, role).Scan(&databaseExists, &rolePreserved); err != nil {
+		t.Fatal(err)
+	}
+	if databaseExists || !rolePreserved {
+		t.Fatalf("after rollback database=%t original role=%t", databaseExists, rolePreserved)
 	}
 }

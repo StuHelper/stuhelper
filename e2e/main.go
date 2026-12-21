@@ -1,13 +1,17 @@
-// Command e2e provisions a disposable PG18 database for the browser suite.
+// Command e2e provisions a disposable PG18 database per browser spec.
 package main
 
 import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"flag"
+	"fmt"
 	"log"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 
 	"github.com/StuHelper/stuhelper/backend/pkg/app"
 	"github.com/StuHelper/stuhelper/backend/pkg/testpg"
@@ -21,14 +25,44 @@ func main() {
 }
 
 func run() error {
+	spec := flag.String("spec", "", "run a single spec (e.g. catalog-search.spec.mjs)")
+	grep := flag.String("grep", "", "filter test titles within -spec")
+	flag.Parse()
+	files, err := filepath.Glob("e2e/*.spec.mjs")
+	if err != nil {
+		return err
+	}
+	if flag.NArg() != 0 || (*grep != "" && *spec == "") {
+		return errors.New("usage: go run ./e2e [-spec file.spec.mjs [-grep pattern]]")
+	}
+	if *spec != "" {
+		if !slices.Contains(files, "e2e/"+*spec) {
+			return fmt.Errorf("unknown spec %q", *spec)
+		}
+		return runSpec(*spec, *grep)
+	}
+	for _, required := range []string{"auth-profile.spec.mjs", "catalog-search.spec.mjs", "sso.spec.mjs"} {
+		if !slices.Contains(files, "e2e/"+required) {
+			return fmt.Errorf("missing %s", required)
+		}
+	}
+	for _, file := range files {
+		if err := runSpec(filepath.Base(file), ""); err != nil {
+			return fmt.Errorf("%s: %w", file, err)
+		}
+	}
+	return nil
+}
+
+// Every spec owns its database, OIDC issuer, storage and server processes.
+// No consent, policies or pagination fixtures can leak between domains.
+func runSpec(spec, grep string) error {
 	root, err := os.MkdirTemp("", "stuhelper-e2e-")
 	if err != nil {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(root) }()
-	if err = os.Setenv("STUHELPER_STORAGE_ROOT", root); err != nil {
-		return err
-	}
+	env := append(os.Environ(), "STUHELPER_STORAGE_ROOT="+root)
 	ctx := context.Background()
 	d, stop, err := testpg.Start(ctx)
 	if err != nil {
@@ -37,7 +71,7 @@ func run() error {
 	defer stop()
 	cmd := func(sub string) *exec.Cmd {
 		c := exec.Command("bin/server", sub)
-		c.Env = append(os.Environ(), "DATABASE_URL="+d.Owner, "STUHELPER_DEV_SEED=1", "STUHELPER_ORIGINS=http://127.0.0.1:4311,http://127.0.0.1:4312", "STUHELPER_RUNTIME_ROLE="+d.Role)
+		c.Env = append(env, "DATABASE_URL="+d.Owner, "STUHELPER_DEV_SEED=1", "STUHELPER_ORIGINS=http://127.0.0.1:4311,http://127.0.0.1:4312", "STUHELPER_RUNTIME_ROLE="+d.Role)
 		c.Stderr = os.Stderr
 		return c
 	}
@@ -60,8 +94,9 @@ func run() error {
 	if err = p.QueryRow(ctx, "SELECT id::text FROM identity.users WHERE username='member'").Scan(&memberID); err != nil {
 		return err
 	}
-	// One full cursor page plus a trailing row for public, owner and admin views.
-	if _, err = p.Exec(ctx, `
+	if spec == "resources.spec.mjs" || spec == "community-favorites.spec.mjs" {
+		// One full cursor page plus a trailing row for public, owner and admin views.
+		if _, err = p.Exec(ctx, `
  INSERT INTO core.resources(short_code,school_id,campus_id,course_id,uploader_id,category_id,title,origin_kind,state,published_at)
  SELECT (8100000000+i)::text,c.school_id,c.campus_id,c.id,u.id,k.id,'Pagination fixture '||i,'original','published',now()
  FROM generate_series(1,31) i,core.courses c,identity.users u,core.resource_categories k
@@ -69,11 +104,12 @@ func run() error {
  WITH v AS (INSERT INTO core.resource_versions(resource_id,version_no,state,category_id,title,origin_kind)
  SELECT id,1,state,category_id,title,origin_kind FROM core.resources WHERE title LIKE 'Pagination fixture %' RETURNING id,resource_id)
  UPDATE core.resources r SET active_version_id=v.id FROM v WHERE r.id=v.resource_id`); err != nil {
-		return err
+			return err
+		}
 	}
-	// Separate inboxes keep the River assertions independent of previous moderation tests.
-	// Only the retention case needs historical rows. All other notifications use live jobs.
-	if _, err = p.Exec(ctx, `
+	if spec == "notifications.spec.mjs" {
+		// Only the retention case needs historical rows. All other notifications use live jobs.
+		if _, err = p.Exec(ctx, `
  INSERT INTO identity.users(username,display_name,password_hash)
  SELECT name,name,u.password_hash FROM identity.users u,
    unnest(ARRAY['notice_author','notice_peer','notice_owner','notice_reporter','notice_history','notice_empty','notice_comment']) name
@@ -82,7 +118,8 @@ func run() error {
  SELECT u.id,'system','account','identity','account','account.closure_cancelled',stamp,stamp
  FROM identity.users u, (SELECT now()-i*interval '1 day' AS stamp FROM generate_series(0,100) i) history
  WHERE u.username='notice_history'`); err != nil {
-		return err
+			return err
+		}
 	}
 	secret := rand.Text()
 	provider, err := testoidc.Start(testoidc.Config{ClientID: "browser", Secret: secret, RedirectURL: callback, Subject: "student"})
@@ -90,7 +127,7 @@ func run() error {
 		return err
 	}
 	defer provider.Close()
-	browserEnv := append(os.Environ(), "DATABASE_URL="+d.Runtime,
+	browserEnv := append(env, "DATABASE_URL="+d.Runtime,
 		"STUHELPER_OIDC_ISSUER="+provider.URL,
 		"STUHELPER_OIDC_CLIENT_ID=browser",
 		"STUHELPER_OIDC_CLIENT_SECRET="+secret,
@@ -100,16 +137,36 @@ func run() error {
 		"STUHELPER_CURSOR_KEY="+rand.Text()+rand.Text(),
 		"STUHELPER_ORIGINS=http://127.0.0.1:4311,http://127.0.0.1:4312",
 		"STUHELPER_ADDR=127.0.0.1:4310", "API_TARGET=http://127.0.0.1:4310")
-	for _, local := range []string{"1", "0"} {
-		test := exec.Command("pnpm", "exec", "playwright", "test", "--config", "e2e/playwright.config.mjs")
-		test.Env = append(browserEnv, "STUHELPER_LOCAL_AUTH="+local)
-		test.Stdout, test.Stderr = os.Stdout, os.Stderr
-		if err = test.Run(); err != nil {
-			return err
-		}
+	local := "1"
+	if spec == "sso.spec.mjs" {
+		local = "0"
 	}
-	var profile, policy, access, revoked bool
-	err = p.QueryRow(ctx, `SELECT
+	args := []string{"exec", "playwright", "test", "--config", "e2e/playwright.config.mjs", spec}
+	if grep != "" {
+		args = append(args, "--grep", grep)
+	}
+	test := exec.Command("pnpm", args...)
+	test.Env = append(browserEnv, "STUHELPER_LOCAL_AUTH="+local)
+	test.Stdout, test.Stderr = os.Stdout, os.Stderr
+	if err = test.Run(); err != nil {
+		return err
+	}
+	// Check revoked grants in every database, including specs that create temporary operators.
+	var bound bool
+	if err = p.QueryRow(ctx, "SELECT EXISTS(SELECT FROM platform.role_bindings WHERE user_id=$1)", memberID).Scan(&bound); err != nil {
+		return err
+	}
+	if bound {
+		return errors.New("member retained a role binding")
+	}
+	// Filtered runs do not produce the complete spec's audit trail.
+	if grep != "" {
+		return nil
+	}
+	switch spec {
+	case "auth-profile.spec.mjs":
+		var profile, policy, access, revoked bool
+		err = p.QueryRow(ctx, `SELECT
  EXISTS(SELECT FROM identity.users u
    JOIN identity.user_identities i ON i.user_id=u.id
    JOIN identity.legal_consents c ON c.user_id=u.id
@@ -140,16 +197,18 @@ func run() error {
      AND revoke_log.action='binding.delete' AND revoke_log.actor_id=$2::uuid AND revoke_log.reason='Revoke reader'
      AND grant_log.school='east' AND grant_log.campus='north' AND grant_log.module='reviews' AND grant_log.group_id='g2')),
  EXISTS(SELECT FROM identity.sessions WHERE user_id=$2::uuid AND revoked_at IS NOT NULL)`,
-		provider.URL, memberID).Scan(&profile, &policy, &access, &revoked)
-	if err != nil {
-		return err
-	}
-	if !profile || !policy || !access || !revoked {
-		log.Printf("profile=%t policy=%t access=%t revoked=%t", profile, policy, access, revoked)
-		return errors.New("incomplete browser test records")
-	}
-	var catalog bool
-	err = p.QueryRow(ctx, `SELECT EXISTS (
+			provider.URL, memberID).Scan(&profile, &policy, &access, &revoked)
+		if err != nil {
+			return err
+		}
+		if !profile || !policy || !access || !revoked {
+			log.Printf("profile=%t policy=%t access=%t revoked=%t", profile, policy, access, revoked)
+			return errors.New("incomplete browser test records")
+		}
+		log.Print("PG18 confirmed OIDC identity, consent, profile, closure cancellation, policy, role, bindings, audit and revocation")
+	case "catalog-search.spec.mjs":
+		var catalog bool
+		err = p.QueryRow(ctx, `SELECT EXISTS (
    SELECT FROM core.schools s
    JOIN core.campuses p ON p.school_id=s.id AND p.slug='harbor'
    JOIN core.departments d ON d.school_id=s.id AND d.name='Navigation'
@@ -168,14 +227,14 @@ func run() error {
      AND target.course_code='SEA102' AND target.status='active' AND target.revision=2
      AND 'SEA101'=ANY(target.former_codes) AND 'Sailing Fundamentals'=ANY(target.former_names)
  )`).Scan(&catalog)
-	if err != nil {
-		return err
+		if err != nil {
+			return err
+		}
+		if !catalog {
+			return errors.New("missing catalog merge, structure or audit records")
+		}
+		log.Print("PG18 confirmed catalog revisions, canonical reference, former codes and audit records")
 	}
-	if !catalog {
-		return errors.New("missing catalog merge, structure or audit records")
-	}
-	log.Print("PG18 confirmed catalog revisions, canonical reference, former codes and audit records")
-	log.Print("PG18 confirmed OIDC identity, consent, profile, closure cancellation, policy, role, bindings, audit and revocation")
 	return nil
 }
 

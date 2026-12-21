@@ -11,7 +11,7 @@ export default defineConfig({
   workers: 1,
   reporter: 'list',
   outputDir: '../test-results',
-  use: { screenshot: 'only-on-failure' },
+  use: { screenshot: 'only-on-failure', trace: 'retain-on-failure' },
   webServer: [
     {
       command: 'exec ../bin/server serve',
