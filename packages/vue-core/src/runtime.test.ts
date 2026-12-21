@@ -1062,6 +1062,46 @@ describe('runtime boundaries', () => {
       vi.unstubAllGlobals()
     }
   })
+  it('purges L1 caches and aborts in-flight reads when direct confirmSession shrinks privileges', async () => {
+    const inFlight = deferred<Response>()
+    const started = deferred<void>()
+    let rt!: ReturnType<typeof useRuntime>
+    const root = defineComponent(() => {
+      rt = useRuntime()
+      return () => h('div')
+    })
+    const app = createShell(
+      root,
+      [{ path: '/', component: root, meta: { title: 'common.home' } }],
+      { 'zh-CN': {} },
+      {},
+    )
+    vi.stubGlobal('fetch', async () => {
+      started.resolve()
+      return inFlight.promise
+    })
+    try {
+      app.mount(document.createElement('div'))
+      rt.confirmSession(user, rt.csrf())
+      const epoch = rt.sessionEpoch.value
+      const binary = rt.http.binarySignal
+      rt.client.setQueryData(['secret'], 'cached')
+      rt.http.cache.set('etag-key', '"v1"', '{"secret":true}')
+      const pendingRead = rt.http.api().GET('/api/v1/schools')
+      await started.promise
+      rt.confirmSession({ ...user, is_super_admin: false, grants: [] }, rt.csrf())
+      expect(rt.sessionEpoch.value).toBe(epoch)
+      expect(rt.client.getQueryData(['secret'])).toBeUndefined()
+      expect(rt.http.cache.size).toBe(0)
+      expect(binary.aborted).toBe(true)
+      inFlight.resolve(Response.json([{ slug: 'east' }], { headers: { ETag: '"v2"' } }))
+      await expect(pendingRead).rejects.toMatchObject({ name: 'AbortError' })
+      expect(rt.http.cache.size).toBe(0)
+    } finally {
+      app.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
   it('rechecks the same session when parallel preview denials supersede the first read', async () => {
     const first = deferred<Response>()
     const started = deferred<void>()

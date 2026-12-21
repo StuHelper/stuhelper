@@ -263,7 +263,10 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
     const firstConfirmation = !principal.value
     const switched = !!principal.value && principal.value.id !== user.id
     if (switched) clearSession(true)
-    else if (principal.value && privilegesShrank(principal.value, user)) http.revokeBinaries()
+    else if (principal.value && privilegesShrank(principal.value, user)) {
+      purgeQueryCache(client.getQueryCache())
+      http.clear()
+    }
     observedToken = token
     http.bindSession(token)
     principal.value = user
@@ -531,9 +534,9 @@ export function useSchoolScope() {
 }
 // School-specific queries carry the school in their arguments. Resolving the
 // account preference must not invalidate the queries used to resolve it.
-function useQueryScope(name: string, args: () => unknown, includeFallback = false) {
+function useQueryScope(name: string, args: () => unknown) {
   const { http, scope, sessionEpoch } = useRuntime()
-  const queryKey = computed(() => [name, sessionEpoch.value, scope(includeFallback), args()])
+  const queryKey = computed(() => [name, sessionEpoch.value, scope(false), args()])
   const authError = shallowRef<unknown>()
   let runSeq = 0
   watch(queryKey, () => {
@@ -562,13 +565,11 @@ export function useScopedQuery<T>(
     staleTime?: number
     refetchOnWindowFocus?: boolean
     refetchInterval?: number
-    useSchoolFallback?: boolean
   } = {},
 ) {
-  const { useSchoolFallback, ...queryOptions } = options
-  const { http, queryKey, authError, read } = useQueryScope(name, args, useSchoolFallback)
+  const { http, queryKey, authError, read } = useQueryScope(name, args)
   const query = useQuery({
-    ...queryOptions,
+    ...options,
     queryKey,
     queryFn: (ctx) => read(() => fetcher(http.forQuery(ctx))),
   })
@@ -589,7 +590,7 @@ export function useScopedPages<T extends { next_cursor?: string }>(options: {
     queryFn: (ctx) => read(() => options.load(http.forQuery(ctx), ctx.pageParam || undefined)),
     getNextPageParam: (page) => page.next_cursor || undefined,
   })
-  return { ...query, error: computed(() => query.error.value ?? authError.value) }
+  return { ...query, queryKey, error: computed(() => query.error.value ?? authError.value) }
 }
 export { useScopedPages as useScopedInfiniteQuery }
 export type JsonValue =

@@ -125,8 +125,8 @@ export class HttpClient {
     this.transport = options.transport ?? ((r) => fetch(r))
   }
   clear() {
-    this.revokeBinaries()
     this.purgeCache()
+    this.revokeBinaries()
   }
   revokeBinaries() {
     const previous = this.binarySession

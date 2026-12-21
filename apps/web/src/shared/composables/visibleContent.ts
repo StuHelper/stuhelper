@@ -8,37 +8,121 @@ export function useVisibleContent<T>(query: {
   isSuccess: Ref<boolean>
   isFetching?: Ref<boolean>
   isEnabled?: Ref<boolean>
+  queryKey?: Ref<readonly unknown[]>
   refetch: () => unknown
 }) {
-  const { http, sessionEpoch } = useRuntime()
+  const { http, client, sessionEpoch } = useRuntime()
   const visible = shallowRef<T>()
   let signal: AbortSignal | undefined
   let mounted = true
+  let awaitingRefresh = false
+  let sawFetching = false
+  let fetchDispatched = false
+  let refreshSeq = 0
+
+  function arm() {
+    if (signal === http.binarySignal) return
+    signal?.removeEventListener('abort', clear)
+    signal = http.binarySignal
+    signal.addEventListener('abort', clear, { once: true })
+  }
+
+  const isDisabled = () => query.isEnabled?.value === false
+
+  async function triggerRefetch(seq: number, epoch: number) {
+    if (!mounted || seq !== refreshSeq || epoch !== sessionEpoch.value) return
+    if (!awaitingRefresh || isDisabled()) return
+    // TanStack Query v5 ignores cancelRefetch when data is undefined and joins
+    // the pre-revocation promise instead; cancel explicitly before refetching.
+    if (query.queryKey)
+      await client.cancelQueries(
+        { queryKey: query.queryKey.value, exact: true },
+        { silent: true },
+      )
+    if (!mounted || seq !== refreshSeq || epoch !== sessionEpoch.value) return
+    if (!awaitingRefresh || isDisabled()) return
+    fetchDispatched = true
+    sawFetching = true
+    try {
+      await query.refetch()
+    } finally {
+      if (mounted && seq === refreshSeq && epoch === sessionEpoch.value) {
+        if (awaitingRefresh && !query.isFetching?.value) {
+          awaitingRefresh = false
+          sawFetching = false
+          fetchDispatched = false
+          if (!isDisabled() && query.isSuccess.value && query.data.value !== undefined)
+            visible.value = query.data.value
+        }
+      }
+    }
+  }
+
   function clear() {
     const epoch = sessionEpoch.value
+    const seq = ++refreshSeq
     visible.value = undefined
+    awaitingRefresh = true
+    sawFetching = false
+    fetchDispatched = false
+    // Re-arm immediately so an overlapping revocation while the post-revocation
+    // refetch is in flight resets the refresh cycle cleanly.
+    arm()
     // clearSession advances the epoch synchronously after aborting binaries.
     // Only a same-session privilege change needs a fresh read here.
     queueMicrotask(() => {
-      // A dependent feed is disabled while its school list is being refreshed.
-      if (!mounted || epoch !== sessionEpoch.value || query.isEnabled?.value === false) return
-      if (visible.value === undefined) void query.refetch()
+      if (!sawFetching) void triggerRefetch(seq, epoch)
     })
   }
+
+  arm()
+
   watch(
-    [query.data, query.isSuccess, () => query.isFetching?.value],
-    ([data, success, fetching]) => {
-      // An unchanged response can reuse the old object. Observe completion,
-      // but never restore the pre-revocation copy while the request is pending.
-      if (signal?.aborted && fetching) return
+    sessionEpoch,
+    () => {
+      awaitingRefresh = false
+      sawFetching = false
+      fetchDispatched = false
+      refreshSeq++
+      visible.value = undefined
+      arm()
+    },
+    { flush: 'sync' },
+  )
+
+  watch(
+    [query.data, query.isSuccess, () => query.isFetching?.value, () => query.isEnabled?.value],
+    ([data, success, fetching, enabled], prev) => {
+      if (awaitingRefresh) {
+        if (fetching) {
+          if (fetchDispatched || prev?.[2] === false) sawFetching = true
+          return
+        }
+        if (!sawFetching) {
+          if (prev?.[3] === false && enabled !== false) {
+            const seq = refreshSeq
+            const epoch = sessionEpoch.value
+            queueMicrotask(() => {
+              if (!sawFetching) void triggerRefetch(seq, epoch)
+            })
+          }
+          return
+        }
+        awaitingRefresh = false
+        sawFetching = false
+        fetchDispatched = false
+      }
       if (success && data === undefined) return
-      signal?.removeEventListener('abort', clear)
-      signal = http.binarySignal
-      signal.addEventListener('abort', clear, { once: true })
+      if (enabled === false) {
+        visible.value = undefined
+        return
+      }
+      arm()
       visible.value = success ? data : undefined
     },
     { immediate: true },
   )
+
   onBeforeUnmount(() => {
     mounted = false
     signal?.removeEventListener('abort', clear)

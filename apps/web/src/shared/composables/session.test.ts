@@ -220,3 +220,90 @@ it.each([403, 404])(
     expect(fetch).toHaveBeenCalledTimes(2)
   },
 )
+
+it('stays fail-closed when a query settles right before revokeBinaries in the same turn', async () => {
+  const first = deferred<string>()
+  const second = deferred<string>()
+  let calls = 0
+  const load = vi.fn(() => (++calls === 1 ? first.promise : second.promise))
+  const { rt, result } = mount(() => useVisibleContent(useScopedQuery('detail', load)))
+  await vi.waitFor(() => expect(calls).toBe(1))
+  first.resolve('stale')
+  await Promise.resolve()
+  rt.http.revokeBinaries()
+  expect(result.value).toBeUndefined()
+  await vi.waitFor(() => expect(calls).toBe(2))
+  expect(result.value).toBeUndefined()
+  second.resolve('fresh')
+  await vi.waitFor(() => expect(result.value).toBe('fresh'))
+})
+
+it('never flashes cached dependent feed items on direct revocation while post-revocation fetch is pending 403', async () => {
+  const schoolsSecond = deferred<Response>()
+  const feedSecond = deferred<Response>()
+  let schoolReads = 0
+  let feedReads = 0
+  vi.stubGlobal('fetch', async (req: Request) => {
+    if (req.url.endsWith('/profile/me')) return Response.json({ preferred_school: 'east' })
+    if (req.url.endsWith('/schools'))
+      return ++schoolReads === 1 ? Response.json([{ slug: 'east' }]) : schoolsSecond.promise
+    return ++feedReads === 1
+      ? Response.json({ items: [{ id: 'old-post' }], next_cursor: '' })
+      : feedSecond.promise
+  })
+  const observed: (string | undefined)[] = []
+  const { rt, result } = mount(() => {
+    const { school } = useActiveSchool()
+    const feed = useScopedPages({
+      name: 'feed',
+      enabled: () => !!school.value,
+      args: () => school.value?.slug,
+      load: async (api) =>
+        (await api().GET('/api/v1/schools/{school}/community/posts', {
+          params: { path: { school: school.value!.slug } },
+        })).data!,
+    })
+    const visible = useVisibleContent(feed)
+    watch(
+      visible,
+      (v) => observed.push((v?.pages[0]?.items[0] as { id?: string } | undefined)?.id),
+      { flush: 'sync' },
+    )
+    return { visible, error: feed.error }
+  })
+  await vi.waitFor(() => expect(result.visible.value).toBeDefined())
+  observed.length = 0
+  rt.http.revokeBinaries()
+  expect(result.visible.value).toBeUndefined()
+  await vi.waitFor(() => expect(schoolReads).toBe(2))
+  schoolsSecond.resolve(Response.json([{ slug: 'east' }]))
+  await vi.waitFor(() => expect(feedReads).toBe(2))
+  expect(result.visible.value).toBeUndefined()
+  expect(observed.every((id) => id === undefined)).toBe(true)
+  feedSecond.resolve(Response.json({ code: 'forbidden' }, { status: 403 }))
+  await vi.waitFor(() => expect(result.error.value).toMatchObject({ status: 403 }))
+  expect(result.visible.value).toBeUndefined()
+  expect(observed.every((id) => id === undefined)).toBe(true)
+})
+
+it('handles overlapping revocations while a post-revocation refetch is still in flight', async () => {
+  const second = deferred<string>()
+  const third = deferred<string>()
+  let calls = 0
+  const load = vi.fn(() => {
+    calls++
+    if (calls === 1) return Promise.resolve('v1')
+    if (calls === 2) return second.promise
+    return third.promise
+  })
+  const { rt, result } = mount(() => useVisibleContent(useScopedQuery('detail', load)))
+  await vi.waitFor(() => expect(result.value).toBe('v1'))
+  rt.http.revokeBinaries()
+  await vi.waitFor(() => expect(calls).toBe(2))
+  rt.http.revokeBinaries()
+  second.resolve('v2-stale')
+  await vi.waitFor(() => expect(calls).toBe(3))
+  expect(result.value).toBeUndefined()
+  third.resolve('v3-fresh')
+  await vi.waitFor(() => expect(result.value).toBe('v3-fresh'))
+})
