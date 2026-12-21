@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -198,3 +199,11 @@ func TestStore(t *testing.T) {
 }
 
 func TestMain(m *testing.M) { testpg.Run(m) }
+
+func TestListenRejectsInvalidChannel(t *testing.T) {
+	for _, channel := range []string{"", "1bad", "a.b", "a b", "a; SELECT 1", "a\x00b", "a\nb", `a"b`, strings.Repeat("a", 64)} {
+		if err := Listen(t.Context(), nil, channel); err == nil {
+			t.Fatalf("accepted channel %q", channel)
+		}
+	}
+}

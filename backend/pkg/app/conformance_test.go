@@ -4,7 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"go/ast"
+	"go/importer"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"io"
+	fsys "io/fs"
 	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -19,6 +29,7 @@ import (
 	"github.com/StuHelper/stuhelper/backend/internal/domains/notifications"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/reviews"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -827,6 +838,18 @@ type planNode struct {
 	Children      []planNode `json:"Plans"`
 }
 
+// pgx uses the simple protocol for statements without arguments. Capture the
+// generated purge statements for EXPLAIN without executing a deletion.
+type purgePlan struct {
+	sqlc.DBTX
+	statement string
+}
+
+func (p *purgePlan) Exec(_ context.Context, sql string, _ ...any) (pgconn.CommandTag, error) {
+	p.statement = sql
+	return pgconn.CommandTag{}, nil
+}
+
 func TestConformanceGenericPlans(t *testing.T) {
 	t.Parallel()
 	f := reviewClients(t)
@@ -864,8 +887,15 @@ func TestConformanceGenericPlans(t *testing.T) {
  SELECT id,i::text::bytea,'test',now()+i*interval '1 hour' FROM identity.users CROSS JOIN generate_series(1,4000)i WHERE username='member';
  INSERT INTO platform.idempotency_replays(scope,idempotency_key,request_hash,status_code,response_body,expires_at)
  SELECT 'test',i::text,''::bytea,200,'{}',now()+i*interval '1 hour' FROM generate_series(1,4000)i;
+ INSERT INTO core.community_posts(short_code,school_id,zone,channel,author_id,state,title,body)
+ SELECT (8300000000+row_number() OVER ())::text,s.id,'square','campus',u.id,'published','Title','Body'
+ FROM core.schools s,identity.users u WHERE s.slug='school-1' AND u.username LIKE 'reviewer%';
+ INSERT INTO core.favorite_folders(owner_id,is_default) SELECT id,true FROM identity.users WHERE username LIKE 'reviewer%';
+ INSERT INTO core.favorite_items(owner_id,folder_id,target_kind,target_id,target_code,school_slug,title_snapshot)
+ SELECT f.owner_id,f.id,'course',c.id,c.short_code,'east',c.name FROM core.favorite_folders f
+ CROSS JOIN (SELECT id,short_code,name FROM core.courses WHERE course_code LIKE 'TEST%' LIMIT 50) c;
  UPDATE core.community_posts SET title='张伟 Calculus 观星 望远镜' WHERE short_code='8111111111'`)
-	f.exec("VACUUM ANALYZE core.schools,core.notifications,core.courses,core.teachers,core.review_target_stats,core.reviews,core.resources,core.community_posts,identity.sessions,platform.idempotency_replays")
+	f.exec("VACUUM ANALYZE core.favorite_items,core.schools,core.notifications,core.courses,core.teachers,core.review_target_stats,core.reviews,core.resources,core.community_posts,identity.sessions,platform.idempotency_replays")
 
 	// Inspect the statements prepared by real route requests on a single session.
 	ctx := t.Context()
@@ -885,12 +915,18 @@ func TestConformanceGenericPlans(t *testing.T) {
 	m.do("GET", unread, "", 200)
 	m.do("GET", inbox+"?unread_only=true", "", 200)
 	m.do("GET", "favorites/items", "", 200)
+	m.do("GET", "favorites/items?sort=name", "", 200)
 	m.do("GET", "schools/east/courses?sort=recommend", "", 200)
 	m.do("GET", "schools/east/teachers?sort=recommend", "", 200)
 	m.do("GET", reviewList+"/summary?target_kind=course&target_id="+f.course.ID, "", 200)
 	m.do("GET", reviewList, "", 200)
 	m.do("GET", resourceList, "", 200)
+	m.do("GET", resourceList+"?sort=title", "", 200)
 	m.do("GET", posts, "", 200)
+	m.do("GET", "me/posts", "", 200)
+	admin := f.root
+	admin.api = m.api
+	admin.do("GET", "admin/community/posts?q=calculus", "", 200)
 	m.do("GET", "schools/east/search?q=calculus", "", 200)
 	for _, tc := range []struct {
 		query string
@@ -913,6 +949,15 @@ func TestConformanceGenericPlans(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	var capture purgePlan
+	purge := sqlc.New(&capture)
+	if _, err := purge.ExpireSessions(ctx); err != nil {
+		t.Fatal(err)
+	}
+	sessions := capture.statement
+	if _, err := purge.ExpireReplays(ctx); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct{ name, table, index, sql string }{
 		{"NotificationUnreadCount", "notifications", "notifications_owner_unread", ""},
 		{"ListUnreadNotificationIDs", "notifications", "notifications_owner_unread", ""},
@@ -920,25 +965,26 @@ func TestConformanceGenericPlans(t *testing.T) {
 		{"BrowseReviews", "", "reviews_author", ""},
 		{"BrowseCourses", "reviews", "", ""},
 		{"BrowseTeachers", "reviews", "", ""},
-		{"favorites", "", "", "FROM core.visible_targets"},
+		{"ListFavoriteItemsNewest", "favorite_items", "favorite_items_owner", ""},
+		{"ListFavoriteItemsName", "favorite_items", "favorite_items_owner", ""},
 		{"SearchCatalog", "courses", "courses_search", ""},
 		{"SearchResources", "resources", "resources_search", ""},
 		{"SearchPosts", "community_posts", "community_posts_tokens", ""},
-		{"browseResources", "resources", "resources_school_browse", "ORDER BY r.published_at DESC,r.id DESC LIMIT"},
-		{"browsePosts", "community_posts", "community_school_browse", "ORDER BY p.pinned DESC,p.id DESC LIMIT"},
-		{"expireSessions", "sessions", "sessions_expiry", appcore.ExpireSessionsSQL},
-		{"expireReplays", "idempotency_replays", "replays_expiry", appcore.ExpireReplaysSQL},
+		{"BrowseResourcesRecent", "resources", "resources_school_browse", ""},
+		{"BrowseResourcesTitle", "resources", "resources_school_browse", ""},
+		{"ListCommunityPostsPublic", "community_posts", "community_school_browse", ""},
+		{"ListCommunityPostsMine", "community_posts", "community_posts_author", ""},
+		{"ListCommunityPostsAdminSearch", "community_posts", "community_posts_tokens", ""},
+		{"expireSessions", "sessions", "sessions_expiry", sessions},
+		{"expireReplays", "idempotency_replays", "replays_expiry", capture.statement},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var result []struct{ Plan planNode }
 			explain := "EXPLAIN (FORMAT JSON) "
-			if strings.HasPrefix(tc.sql, "DELETE") {
+			if tc.sql != "" {
 				explain += tc.sql
 			} else {
-				match := tc.sql
-				if match == "" {
-					match = "-- name: " + tc.name + " "
-				}
+				match := "-- name: " + tc.name + " "
 				var name string
 				var count int
 				if err := tx.QueryRow(ctx, `SELECT name,cardinality(parameter_types) FROM pg_prepared_statements
@@ -965,7 +1011,7 @@ func TestConformanceGenericPlans(t *testing.T) {
 				if n.Relation == tc.table && tc.table != "" && n.Type == "Seq Scan" {
 					t.Errorf("sequential scan on %s", n.Relation)
 				}
-				if tc.name == "favorites" && n.Type == "Seq Scan" && slices.Contains([]string{"courses", "teachers", "resources", "community_posts", "reviews"}, n.Relation) {
+				if strings.HasPrefix(tc.name, "ListFavoriteItems") && n.Type == "Seq Scan" && slices.Contains([]string{"courses", "teachers", "resources", "community_posts", "reviews"}, n.Relation) {
 					t.Errorf("favorites scanned %s", n.Relation)
 				}
 				if n.Index == tc.index && tc.index != "" {
@@ -984,7 +1030,7 @@ func TestConformanceGenericPlans(t *testing.T) {
 					}
 				}
 			}
-			if tc.name == "favorites" {
+			if strings.HasPrefix(tc.name, "ListFavoriteItems") {
 				for _, table := range []string{"courses", "teachers", "resources", "community_posts", "reviews"} {
 					if !seen[table] {
 						t.Errorf("missing target %s", table)
@@ -1124,5 +1170,131 @@ func TestConcurrentReviewStatsBatches(t *testing.T) {
 	f.blockedWrites(first, batch(), "SELECT target_id FROM core.review_target_stats WHERE target_kind='teacher' AND target_id=$1 FOR UPDATE", max(teacher.ID, f.course.TeacherIDs[0]))
 	for _, v := range targets {
 		f.stats(v.kind, v.id, 2, 10)
+	}
+}
+
+// Check method selections (including method values), not just direct calls.
+// Identical signatures ignore the receiver, so a narrow local interface or
+// an embedded DBTX cannot hide a database operation.
+func TestNoInlineProductionSQL(t *testing.T) {
+	fs := token.NewFileSet()
+	// Use the build cache for dependencies, but parse the production tree
+	// ourselves so a build tag cannot silently remove a file from this check.
+	cmd := exec.CommandContext(t.Context(), "go", "list", "-deps", "-export", "-f", "{{.ImportPath}} {{.Export}}", "./internal/...", "./pkg/...", "os/exec")
+	cmd.Dir = "../.."
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	exports := map[string]string{}
+	for line := range strings.Lines(string(out)) {
+		path, file, _ := strings.Cut(strings.TrimSpace(line), " ")
+		exports[path] = file
+	}
+	cfg := types.Config{Importer: importer.ForCompiler(fs, "gc", func(path string) (io.ReadCloser, error) { return os.Open(exports[path]) })}
+	pg, err := cfg.Importer.Import("github.com/jackc/pgx/v5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx := pg.Scope().Lookup("Tx").Type().Underlying().(*types.Interface)
+	methods := map[string]types.Type{}
+	for m := range tx.Methods() {
+		switch m.Name() {
+		case "Exec", "Query", "QueryRow", "SendBatch", "CopyFrom":
+			methods[m.Name()] = m.Type()
+		}
+	}
+	if len(methods) != 5 {
+		t.Fatal("unexpected pgx.Tx method set")
+	}
+	check := func(path string, files []*ast.File, report func(token.Position, string)) {
+		t.Helper()
+		info := types.Info{Selections: map[*ast.SelectorExpr]*types.Selection{}}
+		if _, err := cfg.Check(path, fs, files, &info); err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range files {
+			listener := fs.PositionFor(file.Pos(), false).Filename == "internal/appcore/store.go"
+			ast.Inspect(file, func(n ast.Node) bool {
+				if fn, ok := n.(*ast.FuncDecl); ok && listener && fn.Recv == nil && fn.Name.Name == "Listen" {
+					return false
+				}
+				sel, ok := n.(*ast.SelectorExpr)
+				if !ok {
+					return true
+				}
+				sig := methods[sel.Sel.Name]
+				method := info.Selections[sel]
+				if sig == nil || method == nil || method.Kind() == types.FieldVal {
+					return true
+				}
+				if types.Identical(method.Obj().Type(), sig) || strings.HasPrefix(method.Obj().Pkg().Path(), "github.com/jackc/pgx/v5") {
+					report(fs.PositionFor(sel.Pos(), false), sel.Sel.Name)
+				}
+				return true
+			})
+		}
+	}
+	// The exception covers only the top-level listener. Exercise a helper
+	// interface, a bound method, an expression and unrelated names in the same file.
+	probe, err := parser.ParseFile(fs, "internal/appcore/store.go", `package appcore
+import (
+ "context"
+ "net/url"
+ "os/exec"
+ "github.com/jackc/pgx/v5"
+ "github.com/StuHelper/stuhelper/backend/db/sqlc"
+)
+type reader interface { QueryRow(context.Context, string, ...any) pgx.Row }
+func Listen(ctx context.Context, c *pgx.Conn) { c.Exec(ctx, "LISTEN x") }
+func probe(ctx context.Context, db sqlc.DBTX, r reader, tx pgx.Tx, u *url.URL) {
+    u.Query()
+    exec.Command("true")
+    db.Exec(ctx, "")
+    tx.Query(ctx, "")
+    r.QueryRow(ctx, "")
+    _ = tx.SendBatch
+    _ = pgx.Tx.CopyFrom
+}`, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	check("probe", []*ast.File{probe}, func(_ token.Position, name string) { got = append(got, name) })
+	if !slices.Equal(got, []string{"Exec", "Query", "QueryRow", "SendBatch", "CopyFrom"}) {
+		t.Fatalf("gate probe: %v", got)
+	}
+	packages := map[string][]*ast.File{}
+	for _, root := range []string{"internal", "pkg"} {
+		err := fsys.WalkDir(os.DirFS("../.."), root, func(path string, d fsys.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if path == "internal/testdb" || path == "pkg/testpg" {
+				return fsys.SkipDir
+			}
+			if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return nil
+			}
+			src, err := os.ReadFile(filepath.Join("../..", path))
+			if err != nil {
+				return err
+			}
+			f, err := parser.ParseFile(fs, path, src, 0)
+			if err != nil {
+				return err
+			}
+			dir := filepath.Dir(path)
+			packages[dir] = append(packages[dir], f)
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for dir, files := range packages {
+		check("github.com/StuHelper/stuhelper/backend/"+filepath.ToSlash(dir), files, func(pos token.Position, name string) {
+			t.Fatalf("%s: database method %s is reserved for sqlc. Define a query in backend/db/queries", pos, name)
+		})
 	}
 }

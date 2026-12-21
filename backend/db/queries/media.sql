@@ -1,0 +1,141 @@
+-- name: ReleaseMediaAssets :exec
+WITH released AS (UPDATE core.media_assets a SET state='deleted',updated_at=now()
+ WHERE a.owner_id=sqlc.arg(uid)::text::uuid AND (
+   (sqlc.arg(module)::text='' AND (a.state='staging' OR (a.state='active' AND a.module IN ('community','resources'))))
+   OR (a.state='active' AND a.module=sqlc.arg(module)::text AND a.target_id=ANY(sqlc.arg(targets)::text[]::uuid[])))
+ AND NOT EXISTS (SELECT FROM core.resource_files f WHERE f.media_asset_id=a.id)
+ AND NOT EXISTS (SELECT FROM core.community_post_images i WHERE i.media_asset_id=a.id)
+ RETURNING blob_id),
+-- Different owners may release overlapping sets of blobs.
+counts AS (SELECT blob_id,count(*) n FROM released GROUP BY blob_id),
+ locked AS MATERIALIZED (
+ SELECT c.blob_id,c.n FROM counts c JOIN core.media_blobs b ON b.id=c.blob_id
+ ORDER BY c.blob_id FOR UPDATE OF b)
+ UPDATE core.media_blobs b SET ref_count=ref_count-locked.n,updated_at=now() FROM locked WHERE b.id=locked.blob_id;
+
+-- name: ExpireStagingAssets :execrows
+WITH candidates AS (
+ SELECT id FROM core.media_assets a WHERE state='staging' AND created_at<now()-interval '24 hours'
+ AND NOT EXISTS (SELECT FROM core.resource_files f WHERE f.media_asset_id=a.id)
+ AND NOT EXISTS (SELECT FROM core.community_post_images i WHERE i.media_asset_id=a.id)
+ ORDER BY created_at,id LIMIT 200 FOR UPDATE SKIP LOCKED),
+ released AS (UPDATE core.media_assets SET state='deleted',updated_at=now() WHERE id IN (SELECT id FROM candidates)
+    RETURNING blob_id),
+-- Different owners may release overlapping sets of blobs.
+counts AS (SELECT blob_id,count(*) n FROM released GROUP BY blob_id),
+ locked AS MATERIALIZED (
+ SELECT c.blob_id,c.n FROM counts c JOIN core.media_blobs b ON b.id=c.blob_id
+ ORDER BY c.blob_id FOR UPDATE OF b)
+ UPDATE core.media_blobs b SET ref_count=ref_count-locked.n,updated_at=now() FROM locked WHERE b.id=locked.blob_id;
+
+-- name: AbandonMediaBlob :exec
+WITH abandoned AS (
+ UPDATE core.media_blobs SET state='deleting',updated_at=now()-interval '11 minutes' WHERE id=sqlc.arg(id)::text::uuid
+    AND state='uploading'
+ RETURNING storage_driver,sha256)
+ SELECT pg_notify('stuhelper_media_blob',storage_driver||':'||sha256) FROM abandoned;
+
+-- name: LockMediaBlob :one
+SELECT id::text,state FROM core.media_blobs WHERE storage_driver=sqlc.arg(driver)::text AND sha256=sqlc.arg(sha)::text
+    AND state IN ('ready','uploading') FOR UPDATE;
+
+-- name: CreateMediaBlob :one
+WITH b AS (SELECT uuidv7() AS id) INSERT INTO core.media_blobs(id,storage_driver,object_key,sha256,size_bytes,mime_type,state)
+ SELECT id,sqlc.arg(driver)::text,'blobs/'||left(sqlc.arg(sha)::text,2)||'/'||id::text,sqlc.arg(sha)::text,sqlc.arg(size)::bigint,
+    sqlc.arg(mime)::text,'uploading' FROM b ON CONFLICT DO NOTHING RETURNING id::text,object_key;
+
+-- name: CompleteMediaUpload :one
+UPDATE core.media_uploads SET state='ready',uploaded_bytes=declared_size,expected_sha256=sqlc.arg(sha)::text,
+    detected_mime=sqlc.arg(mime)::text,blob_id=sqlc.arg(blob)::text::uuid,asset_id=sqlc.arg(asset)::text::uuid,updated_at=now()
+    WHERE id=sqlc.arg(id)::text::uuid AND state='completing' RETURNING id::text;
+
+-- name: MarkUploadCleaned :exec
+UPDATE core.media_uploads SET cleaned=true WHERE staging_key=sqlc.arg(staging_key)::text AND state IN ('aborted','expired','ready');
+
+-- name: AbortUserUploads :exec
+UPDATE core.media_uploads SET state='aborted',updated_at=now() WHERE owner_id=sqlc.arg(uid)::text::uuid
+    AND state IN ('open','completing');
+
+-- name: UserStagingKeys :many
+SELECT staging_key FROM core.media_uploads WHERE owner_id=sqlc.arg(uid)::text::uuid AND state='aborted' AND NOT cleaned;
+
+-- name: ExpireMediaUploads :execrows
+DELETE FROM core.media_uploads WHERE ctid=ANY(ARRAY(
+ SELECT ctid FROM core.media_uploads WHERE cleaned AND updated_at<now()-interval '1 day' ORDER BY updated_at LIMIT 1000
+    FOR UPDATE SKIP LOCKED));
+
+-- name: ClaimStaleUploads :many
+WITH candidates AS (SELECT id FROM core.media_uploads WHERE NOT cleaned AND
+ (state IN ('expired','aborted','ready') OR (state='open' AND expires_at<=now()) OR (state='completing'
+    AND updated_at<now()-interval '2 hours')) LIMIT 200 FOR UPDATE SKIP LOCKED)
+ UPDATE core.media_uploads SET state=CASE WHEN state IN ('open','completing') THEN 'expired' ELSE state END,updated_at=now()
+    WHERE id IN (SELECT id FROM candidates) RETURNING staging_key;
+
+-- name: ClaimUnusedBlob :one
+UPDATE core.media_blobs SET state='deleting',updated_at=now() WHERE id=(
+ SELECT b.id FROM core.media_blobs b WHERE b.storage_driver=sqlc.arg(driver)::text AND b.ref_count=0 AND
+ (b.state='ready' OR (b.state='deleting' AND b.updated_at<now()-interval '10 minutes') OR (b.state='uploading'
+    AND b.updated_at<now()-interval '2 hours'))
+ AND NOT EXISTS (SELECT FROM core.media_assets a WHERE a.blob_id=b.id AND a.state<>'deleted') LIMIT 1 FOR UPDATE SKIP LOCKED)
+    RETURNING id::text,object_key,
+ coalesce(CASE WHEN old.state='uploading' THEN pg_notify('stuhelper_media_blob',storage_driver||':'||sha256) END::text, '')::text AS notified;
+
+-- name: MarkBlobDeleted :exec
+UPDATE core.media_blobs SET state='deleted',updated_at=now() WHERE id=sqlc.arg(id)::text::uuid AND state='deleting';
+
+-- name: AbortMediaUpload :one
+UPDATE core.media_uploads SET state='aborted',updated_at=now() WHERE id=sqlc.arg(id)::text::uuid
+    AND owner_id=sqlc.arg(uid)::text::uuid AND state='open' RETURNING staging_key;
+
+-- name: GetMediaUpload :one
+SELECT id::text,state,uploaded_bytes,declared_size,coalesce(asset_id::text,'')::text AS asset_id,
+    coalesce(detected_mime,'')::text AS detected_mime,filename,expected_sha256 FROM core.media_uploads
+    WHERE id=sqlc.arg(id)::text::uuid AND owner_id=sqlc.arg(uid)::text::uuid;
+
+-- name: UploadSchoolID :one
+SELECT id::text FROM core.schools WHERE slug=sqlc.arg(school)::text AND status='active';
+
+-- name: NewUploadID :one
+SELECT uuidv7()::text;
+
+-- name: LockReusableBlob :one
+SELECT b.id::text AS id,a.mime_type FROM core.media_assets a JOIN core.media_blobs b ON b.id=a.blob_id
+    WHERE a.owner_id=sqlc.arg(uid)::text::uuid AND a.purpose=sqlc.arg(purpose)::text AND a.state IN ('staging','active')
+    AND b.sha256=sqlc.arg(sha)::text AND b.size_bytes=sqlc.arg(size)::bigint AND b.storage_driver=sqlc.arg(driver)::text
+    AND b.state='ready' LIMIT 1 FOR UPDATE OF b;
+
+-- name: CountOpenUploads :one
+SELECT count(*) FROM core.media_uploads WHERE owner_id=sqlc.arg(uid)::text::uuid AND state IN ('open','completing')
+    AND expires_at>now();
+
+-- name: CreateMediaUpload :exec
+INSERT INTO core.media_uploads(id,owner_id,school_id,purpose,filename,declared_size,expected_sha256,state,staging_key,uploaded_bytes,detected_mime,asset_id,blob_id)
+ VALUES(sqlc.arg(id)::text::uuid,sqlc.arg(uid)::text::uuid,nullif(sqlc.arg(school)::text,'')::uuid,sqlc.arg(purpose)::text,
+    sqlc.arg(filename)::text,sqlc.arg(size)::bigint,sqlc.arg(sha)::text,sqlc.arg(state)::text,sqlc.arg(id)::text,
+    sqlc.arg(uploaded)::bigint,sqlc.arg(mime)::text,nullif(sqlc.arg(asset)::text,'')::uuid,(SELECT blob_id FROM core.media_assets
+    WHERE id=nullif(sqlc.arg(asset)::text,'')::uuid));
+
+-- name: CreateMediaAsset :one
+WITH ref AS (UPDATE core.media_blobs SET ref_count=ref_count+1,state='ready',updated_at=now() WHERE id=sqlc.arg(blob)::text::uuid
+    AND state IN ('ready','uploading')
+ RETURNING *,CASE WHEN old.state='uploading' THEN pg_notify('stuhelper_media_blob',storage_driver||':'||sha256) END)
+ INSERT INTO core.media_assets(owner_id,blob_id,purpose,filename,mime_type,size_bytes,sha256,state)
+    SELECT sqlc.arg(uid)::text::uuid,id,sqlc.arg(purpose)::text,sqlc.arg(filename)::text,
+    sqlc.arg(mime)::text,size_bytes,sha256,'staging' FROM ref RETURNING id::text;
+
+-- name: ResetMediaUpload :execrows
+UPDATE core.media_uploads SET state='open',uploaded_bytes=sqlc.arg(uploaded)::bigint,updated_at=now()
+    WHERE id=sqlc.arg(id)::text::uuid AND state='completing' AND uploaded_bytes=sqlc.arg(uploaded)::bigint;
+
+-- name: ClaimMediaUpload :one
+UPDATE core.media_uploads SET state='completing',updated_at=now() WHERE id=sqlc.arg(id)::text::uuid
+    AND owner_id=sqlc.arg(uid)::text::uuid AND state='open' AND uploaded_bytes=sqlc.arg(uploaded)::bigint AND expires_at>now()
+ RETURNING id::text,filename,declared_size,uploaded_bytes,expected_sha256,purpose,staging_key,coalesce((SELECT slug
+    FROM core.schools WHERE id=school_id),'')::text AS school;
+
+-- name: AbortCompletingUpload :exec
+UPDATE core.media_uploads SET state='aborted',updated_at=now() WHERE id=sqlc.arg(id)::text::uuid AND state='completing';
+
+-- name: AdvanceMediaUpload :one
+UPDATE core.media_uploads SET state='open',uploaded_bytes=sqlc.arg(uploaded)::bigint,updated_at=now()
+    WHERE id=sqlc.arg(id)::text::uuid AND state='completing' RETURNING id::text;

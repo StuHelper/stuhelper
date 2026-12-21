@@ -177,25 +177,20 @@ func InsertOIDCUser(ctx context.Context, tx pgx.Tx, q *sqlc.Queries, issuer, sub
 	avatar := safeAvatarURL(claims.Picture)
 	for i, candidate := range candidates {
 		display := normalizeDisplayName(claims, candidate)
-		if _, err := tx.Exec(ctx, "SAVEPOINT oidc_register"); err != nil {
+		sp, err := tx.Begin(ctx)
+		if err != nil {
 			return pgtype.UUID{}, err
 		}
-		id, err := q.RegisterIdentity(ctx, sqlc.RegisterIdentityParams{
-			Username: candidate, DisplayName: display, AvatarUrl: avatar, Issuer: issuer, Subject: subject,
-		})
+		id, err := q.WithTx(sp).RegisterIdentity(ctx, sqlc.RegisterIdentityParams{Username: candidate, DisplayName: display, AvatarUrl: avatar, Issuer: issuer, Subject: subject})
 		if err == nil {
-			_, err = tx.Exec(ctx, "RELEASE SAVEPOINT oidc_register")
-			return id, err
+			return id, sp.Commit(ctx)
+		}
+		if rbErr := sp.Rollback(ctx); rbErr != nil {
+			return pgtype.UUID{}, errors.Join(err, rbErr)
 		}
 		var pgErr *pgconn.PgError
 		if !errors.As(err, &pgErr) || pgErr.Code != "23505" || pgErr.ConstraintName != "users_username_key" || i == len(candidates)-1 {
 			return pgtype.UUID{}, err
-		}
-		if _, rbErr := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT oidc_register"); rbErr != nil {
-			return pgtype.UUID{}, rbErr
-		}
-		if _, relErr := tx.Exec(ctx, "RELEASE SAVEPOINT oidc_register"); relErr != nil {
-			return pgtype.UUID{}, relErr
 		}
 	}
 	return pgtype.UUID{}, appcore.Conflict()

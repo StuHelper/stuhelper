@@ -193,7 +193,8 @@ func (e *Extension) Register(a *app.API) {
 			return nil, e.err
 		}
 		s.Driver = e.Kind()
-		err := a.Pool().QueryRow(ctx, "SELECT count(*),coalesce(sum(size_bytes),0)::bigint FROM core.media_blobs WHERE storage_driver=$1 AND state='ready'", s.Driver).Scan(&s.Blobs, &s.Bytes)
+		row, err := a.Queries().StorageUsage(ctx, s.Driver)
+		s.Blobs, s.Bytes = row.Blobs, row.Bytes
 		s.Healthy = e.HealthCheck(ctx) == nil
 		return out, err
 	})

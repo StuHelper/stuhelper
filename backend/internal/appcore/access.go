@@ -97,13 +97,11 @@ func (s *Session) loadGrants(ctx context.Context, a *API) error {
 	return s.readGrants(ctx, a.store.queries)
 }
 
-const ActiveUserSQL = "status='active' AND (closure_effective_at IS NULL OR closure_effective_at > now())"
-
 // Recheck after acquiring resource locks, including before returning an idempotent replay.
 func SessionInTx(ctx context.Context, tx pgx.Tx, reason string) (Session, error) {
 	s := CurrentSession(ctx)
-	var active bool
-	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM identity.users WHERE id=$1 AND "+ActiveUserSQL+")", s.ID).Scan(&active); err != nil {
+	active, err := sqlc.New(tx).SessionUserActive(ctx, s.ID)
+	if err != nil {
 		return Session{}, err
 	}
 	if !active {
@@ -186,7 +184,7 @@ type AuditEvent struct {
 	Scope                        Scope
 }
 
-func marshalAuditValue(v any) (any, error) {
+func marshalAuditValue(v any) ([]byte, error) {
 	if v == nil {
 		return nil, nil
 	}
@@ -211,10 +209,19 @@ func InsertAudit(ctx context.Context, tx pgx.Tx, actorID string, e AuditEvent) e
 	if after == nil {
 		after = []byte("null")
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO platform.audit_logs
-        (actor_id,action,target_type,target_id,before_value,after_value,reason,school,campus,module,group_id)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, actorID, e.Action, e.Kind, e.Target, before, after, e.Reason,
-		e.Scope.School, e.Scope.Campus, e.Scope.Module, e.Scope.GroupID)
+	err = sqlc.New(tx).InsertAuditLog(ctx, sqlc.InsertAuditLogParams{
+		ActorID:     actorID,
+		Action:      e.Action,
+		TargetType:  e.Kind,
+		TargetID:    e.Target,
+		BeforeValue: before,
+		AfterValue:  after,
+		Reason:      e.Reason,
+		School:      e.Scope.School,
+		Campus:      e.Scope.Campus,
+		Module:      e.Scope.Module,
+		GroupID:     e.Scope.GroupID,
+	})
 	return err
 }
 
@@ -251,20 +258,15 @@ func (s Session) CanDelegate(role sqlc.RolesRow, scope Scope) bool {
 // Serialize both closure and binding changes on the system role before locking a user.
 // Use a separate statement after the lock so READ COMMITTED sees the previous holder's commit.
 func GuardClosure(ctx context.Context, tx pgx.Tx, uid string) error {
-	var roleID string
-	if err := tx.QueryRow(ctx, "SELECT id::text FROM platform.roles WHERE code='super_admin' AND is_system FOR UPDATE").Scan(&roleID); err != nil {
+	roleID, err := sqlc.New(tx).LockSuperAdminRole(ctx)
+	if err != nil {
 		return err
 	}
 	return GuardGlobalAdmin(ctx, tx, roleID, uid)
 }
 
 func GuardGlobalAdmin(ctx context.Context, tx pgx.Tx, roleID, uid string) error {
-	var protected bool
-	err := tx.QueryRow(ctx, `WITH admins AS (
- SELECT u.id, (`+ActiveUserSQL+`) AS active FROM platform.role_bindings b JOIN identity.users u ON u.id=b.user_id
- WHERE b.role_id=$1 AND b.school='*' AND b.campus='*' AND b.module='*' AND b.group_id='*'
- )
- SELECT EXISTS(SELECT FROM admins WHERE id=$2) AND NOT EXISTS(SELECT FROM admins WHERE id<>$2 AND active)`, roleID, uid).Scan(&protected)
+	protected, err := sqlc.New(tx).LastGlobalAdmin(ctx, sqlc.LastGlobalAdminParams{Uid: uid, RoleID: roleID})
 	if err != nil {
 		return err
 	}
@@ -285,21 +287,17 @@ const (
 // Leave KEY SHARE available for audit and moderation foreign keys.
 // Evaluate the deadline against the database clock after waiting for the row.
 func LockUserInTx(ctx context.Context, tx pgx.Tx, uid string, policy UserWritePolicy) error {
-	var status string
-	var future *bool
-	err := tx.QueryRow(ctx, `WITH locked AS MATERIALIZED (
- SELECT status,closure_effective_at FROM identity.users WHERE id=$1 FOR NO KEY UPDATE
- ) SELECT status,closure_effective_at>clock_timestamp() FROM locked`, uid).Scan(&status, &future)
+	user, err := sqlc.New(tx).LockUserForWrite(ctx, uid)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Forbidden()
 	}
 	if err != nil {
 		return err
 	}
-	if status == "active" && (future == nil || *future) {
+	if user.Status == "active" && (!user.Closing || user.Future) {
 		return nil
 	}
-	if policy == UserAllowClosing && status == "closing" && future != nil && *future {
+	if policy == UserAllowClosing && user.Status == "closing" && user.Closing && user.Future {
 		return nil
 	}
 	return Forbidden()

@@ -285,3 +285,8 @@ SET payload = jsonb_set(d.payload,'{teacher_ids}',(
 WHERE d.school_id = sqlc.arg(sid)::text::uuid AND EXISTS (
     SELECT FROM jsonb_array_elements_text(d.payload->'teacher_ids') AS v(id) WHERE lower(v.id) = sqlc.arg(source)::text
 );
+
+-- name: SeedCatalogTerms :exec
+INSERT INTO core.terms(school_id,code,name,starts_on,ends_on)
+ VALUES (sqlc.arg(school_id)::text::uuid,'2025-fall','Fall 2025','2025-09-01','2026-01-31'),
+(sqlc.arg(school_id)::text::uuid,'2026-spring','Spring 2026','2026-02-01','2026-07-31');

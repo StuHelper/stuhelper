@@ -29,12 +29,14 @@ type deleteInput struct {
 
 // Serialize permission replacement with binding changes for this role.
 func lockRole(ctx context.Context, tx pgx.Tx, id string) (sqlc.RolesRow, error) {
+	q := sqlc.New(tx)
 	var r sqlc.RolesRow
-	err := tx.QueryRow(ctx, `SELECT id::text,code,is_system FROM platform.roles WHERE id=$1 FOR UPDATE`, id).Scan(&r.ID, &r.Code, &r.IsSystem)
+	row, err := q.LockRole(ctx, id)
+	r.ID, r.Code, r.IsSystem = row.ID, row.Code, row.IsSystem
 	if err != nil {
 		return r, err
 	}
-	err = tx.QueryRow(ctx, `SELECT ARRAY(SELECT permission FROM platform.role_permissions WHERE role_id=$1 ORDER BY permission)`, id).Scan(&r.Permissions)
+	r.Permissions, err = q.RolePermissions(ctx, id)
 	return r, err
 }
 
@@ -68,7 +70,8 @@ func (a *routes) saveRole(ctx context.Context, id string, in roleChange) (*outpu
 			return event, appcore.Forbidden()
 		}
 		if id == "" {
-			if err := tx.QueryRow(ctx, "INSERT INTO platform.roles(code) VALUES ($1) RETURNING id::text", in.Code).Scan(&role.ID); err != nil {
+			role.ID, err = sqlc.New(tx).CreateRole(ctx, in.Code)
+			if err != nil {
 				return event, err
 			}
 		} else {
@@ -76,15 +79,15 @@ func (a *routes) saveRole(ctx context.Context, id string, in roleChange) (*outpu
 				return event, appcore.Forbidden()
 			}
 			event.Action, event.Before = "role.update", old
-			if _, err = tx.Exec(ctx, "UPDATE platform.roles SET code=$2,updated_at=now() WHERE id=$1", id, in.Code); err != nil {
+			if err = sqlc.New(tx).RenameRole(ctx, sqlc.RenameRoleParams{Code: in.Code, ID: id}); err != nil {
 				return event, err
 			}
-			if _, err = tx.Exec(ctx, "DELETE FROM platform.role_permissions WHERE role_id=$1", id); err != nil {
+			if err = sqlc.New(tx).DeleteRolePermissions(ctx, id); err != nil {
 				return event, err
 			}
 		}
 		event.Target, event.After = role.ID, role
-		_, err = tx.Exec(ctx, "INSERT INTO platform.role_permissions(role_id,permission) SELECT $1,unnest($2::text[])", role.ID, in.Permissions)
+		err = sqlc.New(tx).AddRolePermissions(ctx, sqlc.AddRolePermissionsParams{RoleID: role.ID, Permissions: in.Permissions})
 		return event, err
 	})
 	return &output[sqlc.RolesRow]{role}, err
@@ -105,25 +108,17 @@ func (a *routes) deleteRole(ctx context.Context, in *deleteInput) (*struct{}, er
 			return event, appcore.Forbidden()
 		}
 		event.Before = old
-		rows, err := tx.Query(ctx, `DELETE FROM platform.role_bindings WHERE role_id=$1
-			RETURNING id::text, user_id::text, school, module`, in.ID)
+		rows, err := sqlc.New(tx).DeleteRoleBindings(ctx, in.ID)
 		if err != nil {
 			return event, err
 		}
-		bindings, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (BindingRecord, error) {
-			b := BindingRecord{RoleCode: old.Code}
-			err := row.Scan(&b.ID, &b.UserID, &b.School, &b.Module)
-			return b, err
-		})
-		if err != nil {
-			return event, err
-		}
-		for _, b := range bindings {
+		for _, row := range rows {
+			b := BindingRecord{RoleCode: old.Code, ID: row.ID, UserID: row.UserID, School: row.School, Module: row.Module}
 			if err = a.notifyBinding(ctx, tx, b, "system.role_revoked"); err != nil {
 				return event, err
 			}
 		}
-		_, err = tx.Exec(ctx, "DELETE FROM platform.roles WHERE id=$1", in.ID)
+		err = sqlc.New(tx).DeleteRole(ctx, in.ID)
 		return event, err
 	})
 	return &struct{}{}, err
@@ -184,10 +179,10 @@ func (a *routes) bind(ctx context.Context, in *bindingInput) (*output[BindingVie
 		if err != nil {
 			return event, err
 		}
-		var userID string
-		var active bool
+
 		// Reciprocal grants need KEY SHARE on each other's target for the audit actor FK.
-		if err = tx.QueryRow(ctx, "SELECT id::text,"+appcore.ActiveUserSQL+" FROM identity.users WHERE username=$1 FOR NO KEY UPDATE", v.Username).Scan(&userID, &active); err != nil {
+		user, err := sqlc.New(tx).LockBindingUser(ctx, v.Username)
+		if err != nil {
 			return event, err
 		}
 		actor, err := appcore.AuthorizeInTx(ctx, tx, "platform.bindings.manage", v.Scope, v.Reason)
@@ -197,17 +192,18 @@ func (a *routes) bind(ctx context.Context, in *bindingInput) (*output[BindingVie
 		if !actor.CanDelegate(role, v.Scope) || (role.IsSystem && v.Scope != appcore.GlobalScope) {
 			return event, appcore.Forbidden()
 		}
-		if !active {
+		if !user.Active {
 			return event, appcore.Conflict()
 		}
-		err = tx.QueryRow(ctx, `WITH inserted AS (
-            INSERT INTO platform.role_bindings(user_id,role_id,school,campus,module,group_id)
-            VALUES ($1,$2,$3,$4,$5,$6) RETURNING id,user_id,role_id,school,campus,module,group_id
-        )
-        SELECT b.id::text,b.user_id::text,u.username,u.display_name,b.role_id::text,r.code,b.school,b.campus,b.module,b.group_id
-        FROM inserted b JOIN identity.users u ON u.id=b.user_id JOIN platform.roles r ON r.id=b.role_id`,
-			userID, v.RoleID, v.School, v.Campus, v.Module, v.GroupID).Scan(
-			&b.ID, &b.UserID, &b.Username, &b.DisplayName, &b.RoleID, &b.RoleCode, &b.School, &b.Campus, &b.Module, &b.GroupID)
+		row, err := sqlc.New(tx).CreateBinding(ctx, sqlc.CreateBindingParams{
+			Uid:     user.ID,
+			RoleID:  v.RoleID,
+			School:  v.School,
+			Campus:  v.Campus,
+			Module:  v.Module,
+			GroupID: v.GroupID,
+		})
+		b = BindingRecord(row)
 		event.Target, event.After = b.ID, b
 		if err == nil {
 			err = a.notifyBinding(ctx, tx, b, "system.role_granted")
@@ -220,14 +216,9 @@ func (a *routes) bind(ctx context.Context, in *bindingInput) (*output[BindingVie
 func (a *routes) unbind(ctx context.Context, in *unbindInput) (*struct{}, error) {
 	actor := appcore.CurrentSession(ctx)
 	err := a.Audited(ctx, in.Body.Value(), func(tx pgx.Tx) (appcore.AuditEvent, error) {
-		var b BindingRecord
 		event := appcore.AuditEvent{Action: "binding.delete", Kind: "binding", Target: in.ID}
-		err := tx.QueryRow(ctx, `SELECT b.id::text,b.user_id::text,u.username,u.display_name,b.role_id::text,r.code,b.school,b.campus,b.module,b.group_id
-            FROM platform.role_bindings b
-            JOIN identity.users u ON u.id=b.user_id
-            JOIN platform.roles r ON r.id=b.role_id
-            WHERE b.id=$1`, in.ID).Scan(
-			&b.ID, &b.UserID, &b.Username, &b.DisplayName, &b.RoleID, &b.RoleCode, &b.School, &b.Campus, &b.Module, &b.GroupID)
+		row, err := sqlc.New(tx).FindBinding(ctx, in.ID)
+		b := BindingRecord(row)
 		if err != nil {
 			return event, err
 		}
@@ -252,8 +243,8 @@ func (a *routes) unbind(ctx context.Context, in *unbindInput) (*struct{}, error)
 				return event, err
 			}
 		}
-		tag, err := tx.Exec(ctx, "DELETE FROM platform.role_bindings WHERE id=$1", b.ID)
-		if err == nil && tag.RowsAffected() == 0 {
+		affected, err := sqlc.New(tx).DeleteBinding(ctx, b.ID)
+		if err == nil && affected == 0 {
 			return event, appcore.NotFound()
 		}
 		if err == nil {

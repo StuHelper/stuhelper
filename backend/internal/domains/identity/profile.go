@@ -114,11 +114,11 @@ func (a *routes) updateProfile(ctx context.Context, in *profileInput) (*output[P
 			return err
 		}
 		if v.Username != nil {
-			var old string
-			var changedAt pgtype.Timestamptz
-			if err := tx.QueryRow(ctx, "SELECT username,username_changed_at FROM identity.users WHERE id=$1 FOR UPDATE", args.Uid).Scan(&old, &changedAt); err != nil {
+			history, err := sqlc.New(tx).UsernameHistory(ctx, args.Uid)
+			if err != nil {
 				return err
 			}
+			old, changedAt := history.Username, history.UsernameChangedAt
 			if old != *v.Username && days > 0 && changedAt.Valid && time.Since(changedAt.Time) < time.Duration(days)*24*time.Hour {
 				return appcore.NewError(429, "rate_limited", "Username change cooldown active")
 			}
@@ -197,7 +197,7 @@ type piiInput struct {
 func (a *routes) readPII(ctx context.Context, in *piiInput) (*output[sqlc.IdentitySummaryRow], error) {
 	var summary sqlc.IdentitySummaryRow
 	err := a.Audited(ctx, in.Body.Value(), func(tx pgx.Tx) (appcore.AuditEvent, error) {
-		if _, err := tx.Exec(ctx, "SELECT id FROM identity.users WHERE username=$1 FOR SHARE", in.Username); err != nil {
+		if err := sqlc.New(tx).LockProfileByUsername(ctx, in.Username); err != nil {
 			return appcore.AuditEvent{}, err
 		}
 		if _, err := appcore.AuthorizeInTx(ctx, tx, "profiles.pii.read", appcore.GlobalScope, in.Body.Value()); err != nil {

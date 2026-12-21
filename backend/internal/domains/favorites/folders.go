@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type Extension struct{}
@@ -52,10 +54,11 @@ type owner struct{ uid, folder string }
 // Serialize per-owner caps, first use and folder deletion with account closure.
 func prepare(ctx context.Context, tx pgx.Tx) (owner, error) {
 	o := owner{uid: app.Current(ctx).ID}
-	if _, err := tx.Exec(ctx, "INSERT INTO core.favorite_folders(owner_id,is_default) VALUES($1,true) ON CONFLICT DO NOTHING", o.uid); err != nil {
+	if err := sqlc.New(tx).EnsureDefaultFolder(ctx, o.uid); err != nil {
 		return o, err
 	}
-	err := tx.QueryRow(ctx, "SELECT id::text FROM core.favorite_folders WHERE owner_id=$1 AND is_default", o.uid).Scan(&o.folder)
+	var err error
+	o.folder, err = sqlc.New(tx).DefaultFolderID(ctx, o.uid)
 	return o, err
 }
 func run[T any](ctx context.Context, a *app.API, action, key string, request any, fn func(pgx.Tx, owner) (T, error)) (*out[T], error) {
@@ -70,8 +73,7 @@ func run[T any](ctx context.Context, a *app.API, action, key string, request any
 	}))
 }
 func folderName(ctx context.Context, tx pgx.Tx, in string) (string, error) {
-	var name string
-	err := tx.QueryRow(ctx, "SELECT normalize($1::text)", strings.TrimSpace(in)).Scan(&name)
+	name, err := sqlc.New(tx).NormalizeFolderName(ctx, strings.TrimSpace(in))
 	if err == nil && (name == "" || len([]rune(name)) > 20) {
 		return "", app.Invalid()
 	}
@@ -98,16 +100,15 @@ func (e *Extension) Register(a *app.API) {
 		}
 		var result FavoriteFolders
 		uid := app.Current(ctx).ID
-		readPage := func(q interface {
-			Query(context.Context, string, ...any) (pgx.Rows, error)
-		}) error {
-			rows, err := q.Query(ctx, `SELECT to_jsonb(f)-'owner_id' FROM core.favorite_folders f WHERE owner_id=$1
- AND ($2='' OR (NOT is_default,sort_order,id)>($3::bool,$4::int,nullif($2,'')::uuid))
- ORDER BY is_default DESC,sort_order,id LIMIT $5`, uid, pos.ID, !pos.Default, pos.Order, i.Limit+1)
-			if err != nil {
-				return err
-			}
-			result.Items, err = pgx.CollectRows(rows, pgx.RowTo[FavoriteFolder])
+		readPage := func(q *sqlc.Queries) error {
+			rows, err := q.ListFavoriteFolders(ctx, sqlc.ListFavoriteFoldersParams{
+				Uid:        uid,
+				LastID:     pos.ID,
+				NonDefault: !pos.Default,
+				LastOrder:  pos.Order,
+				PageSize:   int32(i.Limit + 1),
+			})
+			result.Items, err = app.DecodeRows[FavoriteFolder](rows, err)
 			if err == nil && len(result.Items) > i.Limit {
 				last := result.Items[i.Limit-1]
 				result.Items = result.Items[:i.Limit]
@@ -115,20 +116,20 @@ func (e *Extension) Register(a *app.API) {
 			}
 			return err
 		}
-		err := readPage(a.Pool())
+		err := readPage(a.Queries())
 		if err == nil && len(result.Items) == 0 && i.Cursor == "" {
 			err = pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
 				if err := app.LockUserInTx(ctx, tx, uid, app.UserAllowClosing); err != nil {
 					return err
 				}
-				var closing bool
-				if err := tx.QueryRow(ctx, "SELECT status='closing' FROM identity.users WHERE id=$1", uid).Scan(&closing); err != nil || closing {
+				closing, err := sqlc.New(tx).FavoriteOwnerClosing(ctx, uid)
+				if err != nil || closing {
 					return err
 				}
 				if _, err := prepare(ctx, tx); err != nil {
 					return err
 				}
-				return readPage(tx)
+				return readPage(sqlc.New(tx))
 			})
 		}
 		return reply(result, err)
@@ -143,8 +144,7 @@ func (e *Extension) Register(a *app.API) {
 			if err != nil {
 				return f, err
 			}
-			err = tx.QueryRow(ctx, `INSERT INTO core.favorite_folders AS f(owner_id,name,sort_order)
- SELECT $1,$2,$3 WHERE (SELECT count(*) FROM core.favorite_folders WHERE owner_id=$1)<200 RETURNING to_jsonb(f)-'owner_id'`, o.uid, name, i.Body.Order).Scan(&f)
+			f, err = app.DecodeRow[FavoriteFolder](sqlc.New(tx).CreateFavoriteFolder(ctx, sqlc.CreateFavoriteFolderParams{Uid: o.uid, Name: name, SortOrder: i.Body.Order}))
 			if err == pgx.ErrNoRows {
 				return f, app.Conflict()
 			}
@@ -165,16 +165,25 @@ func (e *Extension) Register(a *app.API) {
 			if strings.EqualFold(i.ID, o.folder) {
 				return f, app.Forbidden()
 			}
-			var name *string
+			var name pgtype.Text
+			var order pgtype.Int4
+			if i.Body.Order != nil {
+				order = pgtype.Int4{Int32: *i.Body.Order, Valid: true}
+			}
 			if i.Body.Name != nil {
 				n, err := folderName(ctx, tx, *i.Body.Name)
 				if err != nil {
 					return f, err
 				}
-				name = &n
+				name = pgtype.Text{String: n, Valid: true}
 			}
-			err := tx.QueryRow(ctx, `UPDATE core.favorite_folders f SET name=coalesce($3,name),sort_order=coalesce($4,sort_order),revision=revision+1,updated_at=now()
- WHERE owner_id=$1 AND id=$2 AND NOT is_default AND revision=$5 RETURNING to_jsonb(f)-'owner_id'`, o.uid, i.ID, name, i.Body.Order, i.Body.Expected).Scan(&f)
+			f, err := app.DecodeRow[FavoriteFolder](sqlc.New(tx).UpdateFavoriteFolder(ctx, sqlc.UpdateFavoriteFolderParams{
+				Name:      name,
+				SortOrder: order,
+				Uid:       o.uid,
+				ID:        i.ID,
+				Expected:  i.Body.Expected,
+			}))
 			if err == pgx.ErrNoRows {
 				return f, app.Conflict()
 			}
@@ -190,21 +199,19 @@ func (e *Extension) Register(a *app.API) {
 			if strings.EqualFold(i.ID, o.folder) {
 				return FavoriteChange{}, app.Forbidden()
 			}
-			var revision int32
-			if err := tx.QueryRow(ctx, "SELECT revision FROM core.favorite_folders WHERE owner_id=$1 AND id=$2 FOR UPDATE", o.uid, i.ID).Scan(&revision); err != nil {
+			revision, err := sqlc.New(tx).LockFavoriteFolder(ctx, sqlc.LockFavoriteFolderParams{Uid: o.uid, ID: i.ID})
+			if err != nil {
 				return FavoriteChange{}, err
 			}
 			if i.Body != nil && revision != i.Body.Expected {
 				return FavoriteChange{}, app.Conflict()
 			}
-			tag, err := tx.Exec(ctx, `WITH locked AS MATERIALIZED (
- SELECT id FROM core.favorite_items WHERE owner_id=$1 AND folder_id=$2 ORDER BY id FOR UPDATE
-) UPDATE core.favorite_items f SET folder_id=$3,revision=f.revision+1,updated_at=now() FROM locked l WHERE f.id=l.id`, o.uid, i.ID, o.folder)
+			affected, err := sqlc.New(tx).MoveFolderItems(ctx, sqlc.MoveFolderItemsParams{Destination: o.folder, Uid: o.uid, Folder: i.ID})
 			if err != nil {
 				return FavoriteChange{}, err
 			}
-			_, err = tx.Exec(ctx, "DELETE FROM core.favorite_folders WHERE owner_id=$1 AND id=$2 AND NOT is_default", o.uid, i.ID)
-			return FavoriteChange{tag.RowsAffected()}, err
+			err = sqlc.New(tx).DeleteFavoriteFolder(ctx, sqlc.DeleteFavoriteFolderParams{Uid: o.uid, ID: i.ID})
+			return FavoriteChange{affected}, err
 		})
 	})
 }

@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/fx"
@@ -126,7 +127,7 @@ func (s *blobSession) listen(ctx context.Context, cfg *pgx.ConnConfig) {
 	for ctx.Err() == nil {
 		conn, err := pgx.ConnectConfig(ctx, cfg)
 		if err == nil {
-			if _, err = conn.Exec(ctx, "LISTEN stuhelper_media_blob"); err == nil {
+			if err = app.Listen(ctx, conn, "stuhelper_media_blob"); err == nil {
 				s.wake("")
 				delay = 50 * time.Millisecond
 				for {

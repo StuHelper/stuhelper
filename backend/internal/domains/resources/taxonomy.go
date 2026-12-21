@@ -2,11 +2,13 @@ package resources
 
 import (
 	"context"
+	"encoding/json"
 	"math"
 	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/attachment"
 	"github.com/jackc/pgx/v5"
@@ -106,23 +108,15 @@ func validAttributes(schema []attributeField, attrs map[string]any) bool {
 	return n == len(attrs)
 }
 
+// These values also namespace the persisted idempotency keys.
 const cats = "core.resource_categories"
 const dirs = "core.resource_directories"
 
-func taxonomyList(ctx context.Context, q queryer, table, school, course string, all bool) ([]TaxonomyItem, error) {
-	query := "SELECT to_jsonb(t) FROM " + table + " t JOIN core.schools s ON s.id=t.school_id WHERE s.slug=$1 AND ($2 OR (s.status='active' AND t.status='active'))"
-	args := []any{school, all}
+func taxonomyList(ctx context.Context, q *sqlc.Queries, table, school, course string, all bool) ([]TaxonomyItem, error) {
 	if table == dirs {
-		query += " AND t.course_id=$3 AND ($2 OR EXISTS (SELECT FROM core.courses c WHERE c.id=t.course_id AND c.status='active')) ORDER BY t.sort_order,t.id LIMIT 500"
-		args = append(args, course)
-	} else {
-		query += " ORDER BY t.sort_order,t.id"
+		return app.DecodeRows[TaxonomyItem](q.ListResourceDirectories(ctx, sqlc.ListResourceDirectoriesParams{School: school, IncludeInactive: all, Course: course}))
 	}
-	rows, err := q.Query(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, pgx.RowTo[TaxonomyItem])
+	return app.DecodeRows[TaxonomyItem](q.ListResourceCategories(ctx, sqlc.ListResourceCategoriesParams{School: school, IncludeInactive: all}))
 }
 
 type TaxWrite struct {
@@ -151,7 +145,7 @@ func (*Extension) taxonomy(a *app.API) {
 	app.Register(a, op("GET", schoolPath+"/meta", "resourceMeta"), read, func(ctx context.Context, i *SchoolPath) (*out[meta], error) {
 		var m meta
 		var err error
-		if m.Categories, err = taxonomyList(ctx, a.Pool(), cats, i.School, "", false); err != nil {
+		if m.Categories, err = taxonomyList(ctx, a.Queries(), cats, i.School, "", false); err != nil {
 			return nil, err
 		}
 		limits, err := attachment.Policy(ctx, a, i.School, "resource_file")
@@ -165,31 +159,34 @@ func (*Extension) taxonomy(a *app.API) {
 		return reply(m, err)
 	})
 	app.Register(a, op("GET", schoolPath+"/directories", "listPublicResourceDirectories"), read, func(ctx context.Context, i *directoryOptions) (*out[[]TaxonomyItem], error) {
-		return reply(taxonomyList(ctx, a.Pool(), dirs, i.School, i.Course, false))
+		return reply(taxonomyList(ctx, a.Queries(), dirs, i.School, i.Course, false))
 	})
 	const adminTaxonomy = "/api/v1/admin/schools/{school}/resource-"
 	options := app.AdminPolicy(manage, app.ScopeScoped)
 	options.Cache = app.CachePrivateETag
 	app.Register(a, op("GET", adminTaxonomy+"directories", "listResourceDirectories"), options, func(ctx context.Context, i *directoryOptions) (*out[[]TaxonomyItem], error) {
-		return reply(taxonomyList(ctx, a.Pool(), dirs, i.School, i.Course, true))
+		return reply(taxonomyList(ctx, a.Queries(), dirs, i.School, i.Course, true))
 	})
 	app.Register(a, op("GET", adminTaxonomy+"categories", "listResourceCategories"), options, func(ctx context.Context, i *SchoolPath) (*out[[]TaxonomyItem], error) {
-		return reply(taxonomyList(ctx, a.Pool(), cats, i.School, "", true))
+		return reply(taxonomyList(ctx, a.Queries(), cats, i.School, "", true))
 	})
 	app.Register(a, op("GET", adminTaxonomy+"courses", "listResourceCourses"), options, func(ctx context.Context, i *courseOptions) (*out[[]resourceCourse], error) {
 		words := strings.Fields(i.Q)
-		rows, err := a.Pool().Query(ctx, `SELECT c.id::text,c.short_code,c.course_code,c.name FROM core.courses c
- JOIN core.schools s ON s.id=c.school_id
- CROSS JOIN LATERAL (SELECT ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names AS terms) search
- WHERE s.slug=$1 AND c.status='active' AND ($2='' OR c.id=nullif($2,'')::uuid)
- AND (cardinality($3::text[])=0 OR (core.search_tokens(terms) @> core.search_query_tokens($3)
- AND NOT EXISTS(SELECT FROM unnest($3) term WHERE strpos(lower(core.join_text(terms)),lower(term))=0))
- OR (length($4::text)>=3 AND $4 OPERATOR(extensions.<%) core.join_text(terms) AND extensions.word_similarity($4,core.join_text(terms))>0.8))
- ORDER BY c.name,c.course_code,c.id LIMIT $5`, i.School, i.ID, words, strings.Join(words, " "), i.Limit)
+		rows, err := a.Queries().ListResourceCourses(ctx, sqlc.ListResourceCoursesParams{
+			School:   i.School,
+			ID:       i.ID,
+			Words:    words,
+			Phrase:   strings.Join(words, " "),
+			PageSize: int32(i.Limit),
+		})
 		if err != nil {
 			return nil, err
 		}
-		return reply(pgx.CollectRows(rows, pgx.RowToStructByPos[resourceCourse]))
+		items := make([]resourceCourse, len(rows))
+		for j, row := range rows {
+			items[j] = resourceCourse(row)
+		}
+		return reply(items, nil)
 	})
 	for _, table := range []string{cats, dirs} {
 		name := "Categories"
@@ -210,10 +207,12 @@ func (*Extension) taxonomy(a *app.API) {
 			sc := i.AuthorizationScope()
 			var sid string
 			return reply(app.RunAuthorized(ctx, app.ReplayOptions{Pool: a.Pool(), Scope: table + ":" + uid + ":" + i.School, Key: i.Key, Request: []any{v, b.Reason, remove}, Authorize: func(tx pgx.Tx) error {
-				if err := tx.QueryRow(ctx, "SELECT id::text FROM core.schools WHERE slug=$1 FOR NO KEY UPDATE", i.School).Scan(&sid); err != nil {
+				var err error
+				sid, err = sqlc.New(tx).LockTaxonomySchool(ctx, i.School)
+				if err != nil {
 					return err
 				}
-				_, err := app.AuthorizeInTx(ctx, tx, manage, sc, b.Reason)
+				_, err = app.AuthorizeInTx(ctx, tx, manage, sc, b.Reason)
 				return err
 			}}, func(tx pgx.Tx) (TaxonomyItem, error) {
 				action := "create"
@@ -221,8 +220,17 @@ func (*Extension) taxonomy(a *app.API) {
 				var err error
 				if id != "" {
 					action = "update"
+					var data []byte
+					if table == cats {
+						data, err = sqlc.New(tx).LockResourceCategory(ctx, sqlc.LockResourceCategoryParams{Sid: sid, ID: id})
+					} else {
+						data, err = sqlc.New(tx).LockResourceDirectory(ctx, sqlc.LockResourceDirectoryParams{Sid: sid, ID: id})
+					}
+					if err != nil {
+						return v, err
+					}
 					before = &TaxonomyItem{}
-					if err = tx.QueryRow(ctx, "SELECT to_jsonb(t) FROM "+table+" t WHERE school_id=$1 AND id=$2 FOR UPDATE", sid, id).Scan(before); err != nil {
+					if err = json.Unmarshal(data, before); err != nil {
 						return v, err
 					}
 					if before.Revision != v.Revision {
@@ -233,30 +241,54 @@ func (*Extension) taxonomy(a *app.API) {
 				case remove:
 					action = "delete"
 					v = *before
-					var used bool
-					err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM core.resources WHERE directory_id=$1 UNION ALL SELECT FROM core.resource_directories WHERE parent_id=$1)", id).Scan(&used)
-					if err != nil {
-						return v, err
+					used, checkErr := sqlc.New(tx).ResourceDirectoryUsed(ctx, id)
+					if checkErr != nil {
+						return v, checkErr
 					}
 					if used {
 						return v, app.Conflict()
 					}
-					_, err = tx.Exec(ctx, "DELETE FROM core.resource_directories WHERE id=$1", id)
+					err = sqlc.New(tx).DeleteResourceDirectory(ctx, id)
 				case table == cats:
 					if v.Fields == nil {
 						v.Fields = []attributeField{}
 					}
-					args := []any{sid, v.Slug, v.Names, v.Fields, v.Group, v.Sort, v.Status}
-					sql := "INSERT INTO core.resource_categories(school_id,slug,names,fields_schema,group_by_field,sort_order,status) VALUES($1,$2,$3,$4,$5,$6,$7)"
-					if id != "" {
-						sql = "UPDATE core.resource_categories SET slug=$2,names=$3,fields_schema=$4,group_by_field=$5,sort_order=$6,status=$7,revision=revision+1,updated_at=now() WHERE school_id=$1 AND id=$8"
-						args = append(args, id)
+					names, e := json.Marshal(v.Names)
+					if e != nil {
+						return v, e
 					}
-					err = tx.QueryRow(ctx, sql+" RETURNING id::text,revision", args...).Scan(&v.ID, &v.Revision)
+					fields, e := json.Marshal(v.Fields)
+					if e != nil {
+						return v, e
+					}
+					if id == "" {
+						row, e := sqlc.New(tx).CreateResourceCategory(ctx, sqlc.CreateResourceCategoryParams{
+							Sid:        sid,
+							Slug:       v.Slug,
+							Names:      names,
+							Fields:     fields,
+							GroupField: v.Group,
+							SortOrder:  int64(v.Sort),
+							Status:     v.Status,
+						})
+						v.ID, v.Revision, err = row.ID, row.Revision, e
+					} else {
+						row, e := sqlc.New(tx).UpdateResourceCategory(ctx, sqlc.UpdateResourceCategoryParams{
+							Slug:       v.Slug,
+							Names:      names,
+							Fields:     fields,
+							GroupField: v.Group,
+							SortOrder:  int64(v.Sort),
+							Status:     v.Status,
+							Sid:        sid,
+							ID:         id,
+						})
+						v.ID, v.Revision, err = row.ID, row.Revision, e
+					}
 				default:
 					if before == nil {
-						var count int
-						if err = tx.QueryRow(ctx, "SELECT count(*) FROM core.resource_directories WHERE course_id=$1", v.Course).Scan(&count); err != nil {
+						count, err := sqlc.New(tx).CountResourceDirectories(ctx, v.Course)
+						if err != nil {
 							return v, err
 						}
 						if count >= 500 {
@@ -266,19 +298,35 @@ func (*Extension) taxonomy(a *app.API) {
 					if before != nil && (before.Course != v.Course || v.Parent == id) {
 						return v, app.Invalid()
 					}
-					args := []any{sid, v.Course, v.Parent, v.Names, v.Sort, v.Status}
-					sql := "INSERT INTO core.resource_directories(school_id,course_id,parent_id,names,sort_order,status) VALUES($1,$2,nullif($3,'')::uuid,$4,$5,$6)"
-					if id != "" {
-						sql = "UPDATE core.resource_directories SET parent_id=nullif($3,'')::uuid,names=$4,sort_order=$5,status=$6,revision=revision+1,updated_at=now() WHERE school_id=$1 AND course_id=$2 AND id=$7"
-						args = append(args, id)
+					names, e := json.Marshal(v.Names)
+					if e != nil {
+						return v, e
 					}
-					err = tx.QueryRow(ctx, sql+" RETURNING id::text,revision", args...).Scan(&v.ID, &v.Revision)
+					if id == "" {
+						row, e := sqlc.New(tx).CreateResourceDirectory(ctx, sqlc.CreateResourceDirectoryParams{
+							Sid:       sid,
+							Course:    v.Course,
+							Parent:    v.Parent,
+							Names:     names,
+							SortOrder: int64(v.Sort),
+							Status:    v.Status,
+						})
+						v.ID, v.Revision, err = row.ID, row.Revision, e
+					} else {
+						row, e := sqlc.New(tx).UpdateResourceDirectory(ctx, sqlc.UpdateResourceDirectoryParams{
+							Parent:    v.Parent,
+							Names:     names,
+							SortOrder: int64(v.Sort),
+							Status:    v.Status,
+							Sid:       sid,
+							Course:    v.Course,
+							ID:        id,
+						})
+						v.ID, v.Revision, err = row.ID, row.Revision, e
+					}
 					if err == nil {
 						var invalid bool
-						err = tx.QueryRow(ctx, `WITH RECURSIVE depth(id,parent_id,n) AS (
- SELECT id,parent_id,1 FROM core.resource_directories WHERE course_id=$1 UNION ALL
- SELECT d.id,d.parent_id,x.n+1 FROM depth x JOIN core.resource_directories d ON d.id=x.parent_id WHERE x.n<=16)
- SELECT EXISTS(SELECT FROM depth WHERE n>16)`, v.Course).Scan(&invalid)
+						invalid, err = sqlc.New(tx).ResourceDirectoryTooDeep(ctx, v.Course)
 						if invalid {
 							return v, app.Invalid()
 						}

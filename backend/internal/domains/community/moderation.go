@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/moderation"
 	"github.com/jackc/pgx/v5"
@@ -28,24 +29,30 @@ func (e *Extension) KindSpecs() []moderation.KindSpec {
 
 // The batch includes all community kinds. Lock every thread before any comment.
 func (*Extension) LockTargets(ctx context.Context, tx pgx.Tx, ids []string) error {
-	if _, err := tx.Exec(ctx, `SELECT id FROM core.community_posts WHERE id=ANY($1::uuid[]) OR id IN (SELECT post_id FROM core.community_comments WHERE id=ANY($1::uuid[])) ORDER BY id FOR UPDATE`, ids); err != nil {
+	q := sqlc.New(tx)
+	if err := q.LockCommunityPosts(ctx, ids); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, "SELECT id FROM core.community_comments WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE", ids)
-	return err
+	return q.LockCommunityComments(ctx, ids)
 }
 func (*Extension) LoadPreview(ctx context.Context, tx pgx.Tx, t moderation.Task) (moderation.Preview, error) {
 	var p moderation.Preview
 	var anon bool
 	var tags, location, timeHint, contactHint string
 	path := "/posts/"
-	query := `SELECT x.title,x.body,x.state,x.short_code,x.anonymous,core.join_text(x.tags),
- coalesce(x.mutual_aid->>'location',''),coalesce(x.mutual_aid->>'time_hint',''),coalesce(x.mutual_aid->>'contact_hint','') FROM core.community_posts x `
+	q := sqlc.New(tx)
+	var err error
 	if strings.HasPrefix(t.ContentKind, "community_comment") {
 		path = "/comments/"
-		query = `SELECT '',x.body,x.state,p.short_code,x.anonymous,'','','','' FROM core.community_comments x JOIN core.community_posts p ON p.id=x.post_id `
+		var x sqlc.PreviewCommunityCommentRow
+		x, err = q.PreviewCommunityComment(ctx, sqlc.PreviewCommunityCommentParams{ID: t.TargetID, School: t.School, Campus: t.Campus})
+		p.Title, p.Body, p.State, p.ShortCode, anon = x.Title, x.Body, x.State, x.ShortCode, x.Anonymous
+	} else {
+		var x sqlc.PreviewCommunityPostRow
+		x, err = q.PreviewCommunityPost(ctx, sqlc.PreviewCommunityPostParams{ID: t.TargetID, School: t.School, Campus: t.Campus})
+		p.Title, p.Body, p.State, p.ShortCode, anon = x.Title, x.Body, x.State, x.ShortCode, x.Anonymous
+		tags, location, timeHint, contactHint = x.Tags, x.Location, x.TimeHint, x.ContactHint
 	}
-	err := tx.QueryRow(ctx, query+`JOIN core.schools s ON s.id=x.school_id LEFT JOIN core.campuses c ON c.id=x.campus_id WHERE x.id=$1 AND s.slug=$2 AND coalesce(c.slug,'')=$3`, t.TargetID, t.School, t.Campus).Scan(&p.Title, &p.Body, &p.State, &p.ShortCode, &anon, &tags, &location, &timeHint, &contactHint)
 	if err != nil {
 		return p, app.ResourceError(err)
 	}
@@ -64,32 +71,28 @@ func (*Extension) LoadPreview(ctx context.Context, tx pgx.Tx, t moderation.Task)
 				p.Fields = append(p.Fields, field)
 			}
 		}
-		rows, err := tx.Query(ctx, `SELECT m.id::text,m.mime_type,m.size_bytes FROM core.community_post_images i JOIN core.media_assets m ON m.id=i.media_asset_id WHERE post_id=$1 AND m.state='active' ORDER BY sort_order`, t.TargetID)
+		rows, err := q.CommunityPostImages(ctx, t.TargetID)
 		if err != nil {
 			return p, err
 		}
-		defer rows.Close()
-		for rows.Next() {
-			var f moderation.Attachment
-			var asset string
-			if err = rows.Scan(&asset, &f.MIME, &f.Size); err != nil {
-				return p, err
-			}
+		for _, image := range rows {
+			asset := image.ID
+			f := moderation.Attachment{MIME: image.MimeType, Size: image.SizeBytes}
 			f.Filename = asset
 			f.URL = admin + path + t.TargetID + "/images/" + asset + "/preview"
 			p.Attachments = append(p.Attachments, f)
 		}
-		return p, rows.Err()
+		return p, nil
 	}
 	return p, nil
 }
 func (t target) transition(ctx context.Context, tx pgx.Tx, state, except string) (CommunityReceipt, error) {
+	q := sqlc.New(tx)
 	if t.State == "withdrawn" {
 		return CommunityReceipt{}, app.Conflict()
 	}
-	table := "core.community_posts"
+	var err error
 	if t.post != "" {
-		table = "core.community_comments"
 		delta := 0
 		if t.State == "published" {
 			delta--
@@ -98,16 +101,18 @@ func (t target) transition(ctx context.Context, tx pgx.Tx, state, except string)
 			delta++
 		}
 		if delta != 0 {
-			if _, err := tx.Exec(ctx, "UPDATE core.community_posts SET comment_count=comment_count+$2 WHERE id=$1", t.post, delta); err != nil {
+			if err := q.AdjustCommentCount(ctx, sqlc.AdjustCommentCountParams{Delta: int32(delta), PostID: t.post}); err != nil {
 				return CommunityReceipt{}, err
 			}
 		}
+		err = q.TransitionCommunityComment(ctx, sqlc.TransitionCommunityCommentParams{State: state, ID: t.ID})
+	} else {
+		err = q.TransitionCommunityPost(ctx, sqlc.TransitionCommunityPostParams{State: state, ID: t.ID})
 	}
-	_, err := tx.Exec(ctx, "UPDATE "+table+` SET state=$2,revision=revision+1,updated_at=now(),published_at=CASE WHEN $2='published' THEN coalesce(published_at,now()) ELSE published_at END WHERE id=$1`, t.ID, state)
 	if err != nil {
 		return CommunityReceipt{}, err
 	}
-	_, err = tx.Exec(ctx, `UPDATE platform.moderation_tasks SET state='failed',revision=revision+1,updated_at=now() WHERE module='community' AND target_id=$1 AND state='waiting' AND id::text<>$2`, t.ID, except)
+	err = q.FailCommunityTasks(ctx, sqlc.FailCommunityTasksParams{TargetID: t.ID, ExceptID: except})
 	t.State = state
 	t.Revision++
 	return t.CommunityReceipt, err
@@ -187,7 +192,8 @@ func (e *Extension) admin(a *app.API) {
 				if !t.anonymous {
 					return app.AuditEvent{}, app.Invalid()
 				}
-				err = tx.QueryRow(ctx, "SELECT id::text,username,display_name FROM identity.users WHERE id=$1", t.uid).Scan(&who.ID, &who.Username, &who.Name)
+				row, err := sqlc.New(tx).CommunityAuthor(ctx, t.uid)
+				who.ID, who.Username, who.Name = row.ID, row.Username, row.DisplayName
 				return app.AuditEvent{Action: reveal, Kind: t.kind(), Target: t.ID, Scope: t.scope()}, err
 			})
 			return reply(who, err)
@@ -232,8 +238,7 @@ func (e *Extension) admin(a *app.API) {
 					if comment {
 						return CommunityReceipt{}, app.Invalid()
 					}
-					_, err = tx.Exec(ctx, `UPDATE core.community_posts SET pinned=CASE $2 WHEN 'pin' THEN true WHEN 'unpin' THEN false ELSE pinned END,
- locked=CASE $2 WHEN 'lock' THEN true WHEN 'unlock' THEN false ELSE locked END,revision=revision+1,updated_at=now() WHERE id=$1`, i.ID, b.Action)
+					err = sqlc.New(tx).SetCommunityPostFlags(ctx, sqlc.SetCommunityPostFlagsParams{Action: b.Action, ID: i.ID})
 					t.Revision++
 					if err == nil {
 						err = t.syncTasks(ctx, tx)

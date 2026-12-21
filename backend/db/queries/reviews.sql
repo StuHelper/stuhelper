@@ -274,3 +274,33 @@ WITH RECURSIVE chain AS (
 SELECT chain.id::text FROM chain
 WHERE EXISTS (SELECT FROM chain ancestor WHERE ancestor.parent_id=sqlc.arg(root)::text::uuid)
 ORDER BY depth DESC;
+
+-- name: LockUserReviews :exec
+SELECT id FROM core.reviews WHERE author_id=sqlc.arg(uid)::text::uuid ORDER BY root_id IS NOT NULL,id FOR UPDATE;
+
+-- name: LockUserReviewStats :exec
+SELECT target_id FROM core.review_target_stats WHERE (target_kind,target_id) IN (
+ SELECT target_kind,target_id FROM core.reviews WHERE author_id=sqlc.arg(uid)::text::uuid AND kind<>'reply'
+) ORDER BY target_kind,target_id FOR UPDATE;
+
+-- name: RemoveUserReviewAppends :exec
+UPDATE core.review_appends a SET state='removed' FROM core.reviews r WHERE a.review_id=r.id
+    AND r.author_id=sqlc.arg(uid)::text::uuid AND a.state='pending';
+
+-- name: WithdrawUserReviews :exec
+UPDATE core.reviews SET state='withdrawn',revision=revision+1,updated_at=now() WHERE author_id=sqlc.arg(uid)::text::uuid
+    AND state IN ('pending','flagged','hidden');
+
+-- name: DeleteUserReviewDrafts :exec
+WITH locked AS MATERIALIZED (
+ SELECT id FROM core.review_drafts WHERE author_id=sqlc.arg(uid)::text::uuid ORDER BY id FOR UPDATE
+) DELETE FROM core.review_drafts d USING locked l WHERE d.id=l.id;
+
+-- name: ExpireReviewDrafts :execrows
+DELETE FROM core.review_drafts WHERE id IN (
+ SELECT id FROM core.review_drafts WHERE expires_at<=now() ORDER BY expires_at LIMIT 200 FOR UPDATE SKIP LOCKED);
+
+-- name: CloseReviewTasks :exec
+UPDATE platform.moderation_tasks t SET state='failed',revision=t.revision+1,updated_at=now()
+ FROM core.reviews r WHERE t.target_id=r.id AND r.author_id=sqlc.arg(uid)::text::uuid AND t.module='reviews' AND t.state='waiting'
+ AND (r.state<>'published' OR t.content_kind IN ('review_append','review_edit_request','review_delete_request','review_appeal'));

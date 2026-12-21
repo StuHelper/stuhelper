@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 )
@@ -22,9 +23,8 @@ func (w *draftReaper) Work(ctx context.Context, _ *river.Job[expireReviewDrafts]
 }
 func ReapDrafts(ctx context.Context, pool *pgxpool.Pool) error {
 	for {
-		tag, err := pool.Exec(ctx, `DELETE FROM core.review_drafts WHERE id IN (
- SELECT id FROM core.review_drafts WHERE expires_at<=now() ORDER BY expires_at LIMIT 200 FOR UPDATE SKIP LOCKED)`)
-		if err != nil || tag.RowsAffected() < 200 {
+		affected, err := sqlc.New(pool).ExpireReviewDrafts(ctx)
+		if err != nil || affected < 200 {
 			return err
 		}
 	}

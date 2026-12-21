@@ -26,20 +26,13 @@ type reaper struct {
 }
 
 func (w *reaper) Work(ctx context.Context, _ *river.Job[expireReplays]) error {
-	return PurgeBatches(ctx, w.pool, ExpireReplaysSQL)
+	return PurgeBatches(ctx, sqlc.New(w.pool).ExpireReplays)
 }
 
-const ExpireReplaysSQL = `DELETE FROM platform.idempotency_replays WHERE ctid=ANY(ARRAY(
- SELECT ctid FROM platform.idempotency_replays WHERE expires_at<=now() ORDER BY expires_at LIMIT 1000 FOR UPDATE SKIP LOCKED))`
-const ExpireSessionsSQL = `DELETE FROM identity.sessions WHERE ctid=ANY(ARRAY(
- SELECT ctid FROM identity.sessions WHERE expires_at<=now()-interval '7 days' ORDER BY expires_at LIMIT 1000 FOR UPDATE SKIP LOCKED))`
-const expireRevokedSQL = `DELETE FROM identity.sessions WHERE ctid=ANY(ARRAY(
- SELECT ctid FROM identity.sessions WHERE revoked_at<=now()-interval '7 days' ORDER BY revoked_at LIMIT 1000 FOR UPDATE SKIP LOCKED))`
-
-func PurgeBatches(ctx context.Context, p *pgxpool.Pool, query string) error {
+func PurgeBatches(ctx context.Context, purge func(context.Context) (int64, error)) error {
 	for {
-		tag, err := p.Exec(ctx, query)
-		if err != nil || tag.RowsAffected() < 1000 {
+		n, err := purge(ctx)
+		if err != nil || n < 1000 {
 			return err
 		}
 	}
@@ -55,10 +48,10 @@ type sessionReaper struct {
 }
 
 func (w *sessionReaper) Work(ctx context.Context, _ *river.Job[expireSessions]) error {
-	if err := PurgeBatches(ctx, w.pool, ExpireSessionsSQL); err != nil {
+	if err := PurgeBatches(ctx, sqlc.New(w.pool).ExpireSessions); err != nil {
 		return err
 	}
-	return PurgeBatches(ctx, w.pool, expireRevokedSQL)
+	return PurgeBatches(ctx, sqlc.New(w.pool).ExpireRevoked)
 }
 
 type jobErrors struct{}
@@ -119,7 +112,7 @@ func FinalizeExpiredClosures(ctx context.Context, pool *pgxpool.Pool, ext ...Ext
 				if err = q.RevokeUserSessions(ctx, uid); err != nil {
 					return err
 				}
-				if _, err = tx.Exec(ctx, "DELETE FROM platform.role_bindings WHERE user_id=$1", uid); err != nil {
+				if err = q.DeleteUserBindings(ctx, uid); err != nil {
 					return err
 				}
 				if err = runContentHooks(tx, ext, func(c ClosureCleaner, tx pgx.Tx) error {

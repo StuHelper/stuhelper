@@ -65,7 +65,9 @@ func TestHybridSearchIndexes(t *testing.T) {
 			if err := tx.QueryRow(ctx, prepared, from).Scan(&name, &n); err != nil {
 				return err
 			}
-			query := fmt.Sprintf("EXPLAIN (FORMAT JSON, COSTS OFF) EXECUTE %s(%s'Stargazng')",
+			// The real request above binds the term. The generic plan must be
+			// independent of both its value and its position in sqlc parameters.
+			query := fmt.Sprintf("EXPLAIN (FORMAT JSON, COSTS OFF) EXECUTE %s(%sNULL)",
 				pgx.Identifier{name}.Sanitize(), strings.Repeat("NULL,", n-1))
 			var plan string
 			if err := tx.QueryRow(ctx, query).Scan(&plan); err != nil {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/moderation"
 	"github.com/jackc/pgx/v5"
@@ -69,8 +70,8 @@ func (e *Extension) writes(a *app.API) {
 		return mutate(ctx, a, i.Key, "create", i, func(tx pgx.Tx, uid string) (CommunityReceipt, error) {
 			b := i.Body
 			t := target{uid: uid, school: i.School, cid: b.CampusID, title: b.Title, body: b.Body, zone: b.Zone}
-			err := tx.QueryRow(ctx, `SELECT s.id::text,coalesce(c.slug,'') FROM core.schools s LEFT JOIN core.campuses c ON c.school_id=s.id AND c.id=nullif($2,'')::uuid AND c.status='active'
- WHERE s.slug=$1 AND s.status='active' AND ($2='' OR c.id IS NOT NULL) FOR SHARE OF s`, t.school, t.cid).Scan(&t.sid, &t.campus)
+			row, err := sqlc.New(tx).LockCommunitySchool(ctx, sqlc.LockCommunitySchoolParams{Campus: t.cid, School: t.school})
+			t.sid, t.campus = row.SID, row.Campus
 			if err != nil {
 				return CommunityReceipt{}, err
 			}
@@ -86,8 +87,7 @@ func (e *Extension) writes(a *app.API) {
 			b := i.Body
 			if b.LinkedKind != nil {
 				// Serialize with catalog moves before locking the post and its new link.
-				if _, err := tx.Exec(ctx, `SELECT s.id FROM core.schools s JOIN core.community_posts p ON p.school_id=s.id
- WHERE p.short_code=$1 FOR SHARE OF s`, i.Code); err != nil {
+				if err := sqlc.New(tx).LockCommunityPostSchool(ctx, i.Code); err != nil {
 					return CommunityReceipt{}, err
 				}
 			}
@@ -125,7 +125,7 @@ func (e *Extension) writes(a *app.API) {
 			if _, err = t.policy(ctx, tx, false); err != nil {
 				return CommunityReceipt{}, err
 			}
-			_, err = tx.Exec(ctx, `UPDATE core.community_posts SET mutual_aid=jsonb_set(coalesce(mutual_aid,'{}'),'{status}',to_jsonb($2::text)),revision=revision+1,updated_at=now() WHERE id=$1`, t.ID, i.Body.Status)
+			err = sqlc.New(tx).SetMutualAidStatus(ctx, sqlc.SetMutualAidStatusParams{Status: i.Body.Status, ID: t.ID})
 			if err != nil {
 				return CommunityReceipt{}, err
 			}
@@ -181,14 +181,13 @@ func (e *Extension) writes(a *app.API) {
 				if !t.live {
 					return CommunityReceipt{}, app.NotFound()
 				}
-				query := `WITH changed AS (INSERT INTO core.community_post_likes(post_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING post_id)
- UPDATE core.community_posts SET like_count=like_count+1 FROM changed WHERE id=post_id`
+				var affected int64
 				if method == "DELETE" {
-					query = `WITH changed AS (DELETE FROM core.community_post_likes WHERE post_id=$1 AND user_id=$2 RETURNING post_id)
- UPDATE core.community_posts SET like_count=like_count-1 FROM changed WHERE id=post_id`
+					affected, err = sqlc.New(tx).UnlikeCommunityPost(ctx, sqlc.UnlikeCommunityPostParams{PostID: t.ID, Uid: uid})
+				} else {
+					affected, err = sqlc.New(tx).LikeCommunityPost(ctx, sqlc.LikeCommunityPostParams{PostID: t.ID, Uid: uid})
 				}
-				tag, err := tx.Exec(ctx, query, t.ID, uid)
-				if err == nil && method == "PUT" && tag.RowsAffected() == 1 {
+				if err == nil && method == "PUT" && affected == 1 {
 					hash := sha256.Sum256([]byte(uid))
 					err = e.api.NotifyTx(ctx, tx, app.NotificationEvent{OwnerID: t.uid, ActorID: uid, SourceModule: e.Module(), TargetKind: t.kind(),
 						TargetID: t.ID, TitleKey: "interaction.like", DedupKey: fmt.Sprintf("like:%x:%s:%s", hash[:8], t.kind(), t.ID)})

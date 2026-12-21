@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/attachment"
 	"github.com/StuHelper/stuhelper/backend/internal/objectstore"
@@ -31,10 +32,7 @@ func (e *Extension) complete(ctx context.Context, p *pgxpool.Pool, u *Upload, f 
 		if owned != "" && u.State != "ready" {
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 			defer cancel()
-			_, _ = p.Exec(cleanup, `WITH abandoned AS (
- UPDATE core.media_blobs SET state='deleting',updated_at=now()-interval '11 minutes' WHERE id=$1 AND state='uploading'
- RETURNING storage_driver,sha256)
- SELECT pg_notify('stuhelper_media_blob',storage_driver||':'||sha256) FROM abandoned`, owned)
+			_ = sqlc.New(p).AbandonMediaBlob(cleanup, owned)
 		}
 	}()
 	for {
@@ -51,10 +49,12 @@ func (e *Extension) complete(ctx context.Context, p *pgxpool.Pool, u *Upload, f 
 				return err
 			}
 			var state string
-			err := tx.QueryRow(ctx, `SELECT id::text,state FROM core.media_blobs WHERE storage_driver=$1 AND sha256=$2 AND state IN ('ready','uploading') FOR UPDATE`, driver, u.SHA).Scan(&id, &state)
+			existing, err := sqlc.New(tx).LockMediaBlob(ctx, sqlc.LockMediaBlobParams{Driver: driver, Sha: u.SHA})
+			id, state = existing.ID, existing.State
 			if errors.Is(err, pgx.ErrNoRows) {
-				return tx.QueryRow(ctx, `WITH b AS (SELECT uuidv7() AS id) INSERT INTO core.media_blobs(id,storage_driver,object_key,sha256,size_bytes,mime_type,state)
- SELECT id,$1,'blobs/'||left($2,2)||'/'||id::text,$2,$3,$4,'uploading' FROM b ON CONFLICT DO NOTHING RETURNING id::text,object_key`, driver, u.SHA, u.Size, u.MIME).Scan(&id, &key)
+				created, err := sqlc.New(tx).CreateMediaBlob(ctx, sqlc.CreateMediaBlobParams{Driver: driver, Sha: u.SHA, Size: u.Size, Mime: u.MIME})
+				id, key = created.ID, created.ObjectKey
+				return err
 			}
 			if err != nil {
 				return err
@@ -65,7 +65,14 @@ func (e *Extension) complete(ctx context.Context, p *pgxpool.Pool, u *Upload, f 
 			if err = attach(ctx, tx, &next, uid, purpose, id); err != nil {
 				return err
 			}
-			return tx.QueryRow(ctx, `UPDATE core.media_uploads SET state='ready',uploaded_bytes=declared_size,expected_sha256=$2,detected_mime=$3,blob_id=$4,asset_id=$5,updated_at=now() WHERE id=$1 AND state='completing' RETURNING id::text`, u.ID, u.SHA, u.MIME, id, next.Asset).Scan(&next.ID)
+			next.ID, err = sqlc.New(tx).CompleteMediaUpload(ctx, sqlc.CompleteMediaUploadParams{
+				Sha:   u.SHA,
+				Mime:  u.MIME,
+				Blob:  id,
+				Asset: next.Asset,
+				ID:    u.ID,
+			})
+			return err
 		})
 		if errors.Is(err, pgx.ErrNoRows) && key == "" && id == "" {
 			continue
@@ -107,14 +114,13 @@ func (e *Extension) complete(ctx context.Context, p *pgxpool.Pool, u *Upload, f 
 }
 func (e *Extension) clean(ctx context.Context, p *pgxpool.Pool, key string) error {
 	if err := os.Remove(filepath.Join(e.Storage.Staging(), key)); err == nil || errors.Is(err, os.ErrNotExist) {
-		_, err = p.Exec(ctx, "UPDATE core.media_uploads SET cleaned=true WHERE staging_key=$1 AND state IN ('aborted','expired','ready')", key)
-		return err
+		return sqlc.New(p).MarkUploadCleaned(ctx, key)
 	} else {
 		return err
 	}
 }
 func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error {
-	if _, err := tx.Exec(ctx, "UPDATE core.media_uploads SET state='aborted',updated_at=now() WHERE owner_id=$1 AND state IN ('open','completing')", uid); err != nil {
+	if err := sqlc.New(tx).AbortUserUploads(ctx, uid); err != nil {
 		return err
 	}
 	return attachment.Release(ctx, tx, uid, "")
@@ -122,11 +128,7 @@ func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error
 
 // The hourly expiry job also picks up aborted uploads if the process stops after commit.
 func (e *Extension) AfterClosure(ctx context.Context, p *pgxpool.Pool, uid string) error {
-	rows, err := p.Query(ctx, "SELECT staging_key FROM core.media_uploads WHERE owner_id=$1 AND state='aborted' AND NOT cleaned", uid)
-	if err != nil {
-		return err
-	}
-	keys, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	keys, err := sqlc.New(p).UserStagingKeys(ctx, uid)
 	if err != nil {
 		return err
 	}
@@ -168,18 +170,11 @@ func (e *Extension) expire(ctx context.Context, p *pgxpool.Pool) error {
 	if err := e.Storage.CleanTemps(ctx); err != nil {
 		return err
 	}
-	if err := app.PurgeBatches(ctx, p, `DELETE FROM core.media_uploads WHERE ctid=ANY(ARRAY(
- SELECT ctid FROM core.media_uploads WHERE cleaned AND updated_at<now()-interval '1 day' ORDER BY updated_at LIMIT 1000 FOR UPDATE SKIP LOCKED))`); err != nil {
+	if err := app.PurgeBatches(ctx, sqlc.New(p).ExpireMediaUploads); err != nil {
 		return err
 	}
 	for {
-		rows, err := p.Query(ctx, `WITH candidates AS (SELECT id FROM core.media_uploads WHERE NOT cleaned AND
- (state IN ('expired','aborted','ready') OR (state='open' AND expires_at<=now()) OR (state='completing' AND updated_at<now()-interval '2 hours')) LIMIT 200 FOR UPDATE SKIP LOCKED)
- UPDATE core.media_uploads SET state=CASE WHEN state IN ('open','completing') THEN 'expired' ELSE state END,updated_at=now() WHERE id IN (SELECT id FROM candidates) RETURNING staging_key`)
-		if err != nil {
-			return err
-		}
-		keys, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		keys, err := sqlc.New(p).ClaimStaleUploads(ctx)
 		if err != nil {
 			return err
 		}
@@ -198,11 +193,8 @@ func (e *Extension) gc(ctx context.Context, p *pgxpool.Pool) error {
 	for {
 		var id, key string
 		// One autocommitted claim per object. Scan releases the connection before remote I/O.
-		err := p.QueryRow(ctx, `UPDATE core.media_blobs SET state='deleting',updated_at=now() WHERE id=(
- SELECT b.id FROM core.media_blobs b WHERE b.storage_driver=$1 AND b.ref_count=0 AND
- (b.state='ready' OR (b.state='deleting' AND b.updated_at<now()-interval '10 minutes') OR (b.state='uploading' AND b.updated_at<now()-interval '2 hours'))
- AND NOT EXISTS (SELECT FROM core.media_assets a WHERE a.blob_id=b.id AND a.state<>'deleted') LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id::text,object_key,
- CASE WHEN old.state='uploading' THEN pg_notify('stuhelper_media_blob',storage_driver||':'||sha256) END`, e.Storage.Kind()).Scan(&id, &key, nil)
+		claim, err := sqlc.New(p).ClaimUnusedBlob(ctx, e.Storage.Kind())
+		id, key = claim.ID, claim.ObjectKey
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -212,7 +204,7 @@ func (e *Extension) gc(ctx context.Context, p *pgxpool.Pool) error {
 		if err = e.Storage.Delete(ctx, key); err != nil && !errors.Is(err, objectstore.ErrNotFound) {
 			return err
 		}
-		if _, err = p.Exec(ctx, "UPDATE core.media_blobs SET state='deleted',updated_at=now() WHERE id=$1 AND state='deleting'", id); err != nil {
+		if err = sqlc.New(p).MarkBlobDeleted(ctx, id); err != nil {
 			return err
 		}
 	}

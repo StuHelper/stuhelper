@@ -61,3 +61,9 @@ SET status = 'disabled',
     privacy_settings = '{"show_avatar":false,"show_bio":false,"show_school":false}'::jsonb,
     updated_at = now()
 WHERE id = sqlc.arg(uid)::text::uuid AND status = 'closing' AND closure_effective_at <= now();
+
+-- name: UsernameHistory :one
+SELECT username,username_changed_at FROM identity.users WHERE id=sqlc.arg(uid)::text::uuid FOR UPDATE;
+
+-- name: LockProfileByUsername :exec
+SELECT id FROM identity.users WHERE username=sqlc.arg(username)::text FOR SHARE;

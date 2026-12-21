@@ -186,6 +186,17 @@ func (q *Queries) BrowseReviews(ctx context.Context, arg BrowseReviewsParams) ([
 	return items, nil
 }
 
+const closeReviewTasks = `-- name: CloseReviewTasks :exec
+UPDATE platform.moderation_tasks t SET state='failed',revision=t.revision+1,updated_at=now()
+ FROM core.reviews r WHERE t.target_id=r.id AND r.author_id=$1::text::uuid AND t.module='reviews' AND t.state='waiting'
+ AND (r.state<>'published' OR t.content_kind IN ('review_append','review_edit_request','review_delete_request','review_appeal'))
+`
+
+func (q *Queries) CloseReviewTasks(ctx context.Context, uid string) error {
+	_, err := q.db.Exec(ctx, closeReviewTasks, uid)
+	return err
+}
+
 const composerInfo = `-- name: ComposerInfo :one
 SELECT jsonb_build_object(
     'teachers',ARRAY(SELECT jsonb_build_object('id',t.id,'name',t.name,'short_code',t.short_code)
@@ -383,6 +394,17 @@ func (q *Queries) DeleteDraft(ctx context.Context, arg DeleteDraftParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const deleteUserReviewDrafts = `-- name: DeleteUserReviewDrafts :exec
+WITH locked AS MATERIALIZED (
+ SELECT id FROM core.review_drafts WHERE author_id=$1::text::uuid ORDER BY id FOR UPDATE
+) DELETE FROM core.review_drafts d USING locked l WHERE d.id=l.id
+`
+
+func (q *Queries) DeleteUserReviewDrafts(ctx context.Context, uid string) error {
+	_, err := q.db.Exec(ctx, deleteUserReviewDrafts, uid)
+	return err
+}
+
 const deleteVote = `-- name: DeleteVote :exec
 DELETE FROM core.review_votes WHERE review_id = $1::text::uuid AND user_id = $2::text::uuid
 `
@@ -395,6 +417,19 @@ type DeleteVoteParams struct {
 func (q *Queries) DeleteVote(ctx context.Context, arg DeleteVoteParams) error {
 	_, err := q.db.Exec(ctx, deleteVote, arg.ID, arg.Uid)
 	return err
+}
+
+const expireReviewDrafts = `-- name: ExpireReviewDrafts :execrows
+DELETE FROM core.review_drafts WHERE id IN (
+ SELECT id FROM core.review_drafts WHERE expires_at<=now() ORDER BY expires_at LIMIT 200 FOR UPDATE SKIP LOCKED)
+`
+
+func (q *Queries) ExpireReviewDrafts(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, expireReviewDrafts)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const focusedReplyIDs = `-- name: FocusedReplyIDs :many
@@ -550,6 +585,26 @@ func (q *Queries) LockTerm(ctx context.Context, arg LockTermParams) ([]byte, err
 	return column_1, err
 }
 
+const lockUserReviewStats = `-- name: LockUserReviewStats :exec
+SELECT target_id FROM core.review_target_stats WHERE (target_kind,target_id) IN (
+ SELECT target_kind,target_id FROM core.reviews WHERE author_id=$1::text::uuid AND kind<>'reply'
+) ORDER BY target_kind,target_id FOR UPDATE
+`
+
+func (q *Queries) LockUserReviewStats(ctx context.Context, uid string) error {
+	_, err := q.db.Exec(ctx, lockUserReviewStats, uid)
+	return err
+}
+
+const lockUserReviews = `-- name: LockUserReviews :exec
+SELECT id FROM core.reviews WHERE author_id=$1::text::uuid ORDER BY root_id IS NOT NULL,id FOR UPDATE
+`
+
+func (q *Queries) LockUserReviews(ctx context.Context, uid string) error {
+	_, err := q.db.Exec(ctx, lockUserReviews, uid)
+	return err
+}
+
 const myDraft = `-- name: MyDraft :one
 SELECT (to_jsonb(d)-'author_id'||jsonb_build_object('school',s.slug))::jsonb
 FROM core.review_drafts d JOIN core.schools s ON s.id=d.school_id
@@ -685,6 +740,16 @@ FROM core.reviews r WHERE r.id=$1::text::uuid AND t.target_id=r.id
 
 func (q *Queries) RefreshReviewSearch(ctx context.Context, target string) error {
 	_, err := q.db.Exec(ctx, refreshReviewSearch, target)
+	return err
+}
+
+const removeUserReviewAppends = `-- name: RemoveUserReviewAppends :exec
+UPDATE core.review_appends a SET state='removed' FROM core.reviews r WHERE a.review_id=r.id
+    AND r.author_id=$1::text::uuid AND a.state='pending'
+`
+
+func (q *Queries) RemoveUserReviewAppends(ctx context.Context, uid string) error {
+	_, err := q.db.Exec(ctx, removeUserReviewAppends, uid)
 	return err
 }
 
@@ -1085,4 +1150,14 @@ func (q *Queries) UpdateTerm(ctx context.Context, arg UpdateTermParams) ([]byte,
 	var column_1 []byte
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const withdrawUserReviews = `-- name: WithdrawUserReviews :exec
+UPDATE core.reviews SET state='withdrawn',revision=revision+1,updated_at=now() WHERE author_id=$1::text::uuid
+    AND state IN ('pending','flagged','hidden')
+`
+
+func (q *Queries) WithdrawUserReviews(ctx context.Context, uid string) error {
+	_, err := q.db.Exec(ctx, withdrawUserReviews, uid)
+	return err
 }

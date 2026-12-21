@@ -11,6 +11,20 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const addRolePermissions = `-- name: AddRolePermissions :exec
+INSERT INTO platform.role_permissions(role_id,permission) SELECT $1::text::uuid,unnest($2::text[])
+`
+
+type AddRolePermissionsParams struct {
+	RoleID      string   `json:"role_id"`
+	Permissions []string `json:"permissions"`
+}
+
+func (q *Queries) AddRolePermissions(ctx context.Context, arg AddRolePermissionsParams) error {
+	_, err := q.db.Exec(ctx, addRolePermissions, arg.RoleID, arg.Permissions)
+	return err
+}
+
 const audit = `-- name: Audit :many
 SELECT id, actor_id, action, target_type, target_id, before_value, after_value, reason, school, campus, module, group_id, created_at FROM platform.audit_logs
 WHERE ($2::timestamptz IS NULL OR
@@ -149,6 +163,182 @@ func (q *Queries) Bindings(ctx context.Context, arg BindingsParams) ([]BindingsR
 	return items, nil
 }
 
+const createBinding = `-- name: CreateBinding :one
+WITH inserted AS (
+    INSERT INTO platform.role_bindings(user_id,role_id,school,campus,module,group_id)
+    VALUES ($1::text::uuid,$2::text::uuid,$3::text,$4::text,
+    $5::text,$6::text) RETURNING id,user_id,role_id,school,campus,module,group_id
+)
+SELECT b.id::text AS id,b.user_id::text AS user_id,u.username,u.display_name,b.role_id::text AS role_id,r.code AS role_code,b.school,
+    b.campus,b.module,b.group_id
+FROM inserted b JOIN identity.users u ON u.id=b.user_id JOIN platform.roles r ON r.id=b.role_id
+`
+
+type CreateBindingParams struct {
+	Uid     string `json:"uid"`
+	RoleID  string `json:"role_id"`
+	School  string `json:"school"`
+	Campus  string `json:"campus"`
+	Module  string `json:"module"`
+	GroupID string `json:"group_id"`
+}
+
+type CreateBindingRow struct {
+	ID          string `json:"id"`
+	UserID      string `json:"user_id"`
+	Username    string `json:"username"`
+	DisplayName string `json:"display_name"`
+	RoleID      string `json:"role_id"`
+	RoleCode    string `json:"role_code"`
+	School      string `json:"school"`
+	Campus      string `json:"campus"`
+	Module      string `json:"module"`
+	GroupID     string `json:"group_id"`
+}
+
+func (q *Queries) CreateBinding(ctx context.Context, arg CreateBindingParams) (CreateBindingRow, error) {
+	row := q.db.QueryRow(ctx, createBinding,
+		arg.Uid,
+		arg.RoleID,
+		arg.School,
+		arg.Campus,
+		arg.Module,
+		arg.GroupID,
+	)
+	var i CreateBindingRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Username,
+		&i.DisplayName,
+		&i.RoleID,
+		&i.RoleCode,
+		&i.School,
+		&i.Campus,
+		&i.Module,
+		&i.GroupID,
+	)
+	return i, err
+}
+
+const createRole = `-- name: CreateRole :one
+INSERT INTO platform.roles(code) VALUES ($1::text) RETURNING id::text
+`
+
+func (q *Queries) CreateRole(ctx context.Context, code string) (string, error) {
+	row := q.db.QueryRow(ctx, createRole, code)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const deleteBinding = `-- name: DeleteBinding :execrows
+DELETE FROM platform.role_bindings WHERE id=$1::text::uuid
+`
+
+func (q *Queries) DeleteBinding(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteBinding, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteRole = `-- name: DeleteRole :exec
+DELETE FROM platform.roles WHERE id=$1::text::uuid
+`
+
+func (q *Queries) DeleteRole(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, deleteRole, id)
+	return err
+}
+
+const deleteRoleBindings = `-- name: DeleteRoleBindings :many
+DELETE FROM platform.role_bindings WHERE role_id=$1::text::uuid
+    RETURNING id::text, user_id::text, school, module
+`
+
+type DeleteRoleBindingsRow struct {
+	ID     string `json:"id"`
+	UserID string `json:"user_id"`
+	School string `json:"school"`
+	Module string `json:"module"`
+}
+
+func (q *Queries) DeleteRoleBindings(ctx context.Context, roleID string) ([]DeleteRoleBindingsRow, error) {
+	rows, err := q.db.Query(ctx, deleteRoleBindings, roleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DeleteRoleBindingsRow
+	for rows.Next() {
+		var i DeleteRoleBindingsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.School,
+			&i.Module,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deleteRolePermissions = `-- name: DeleteRolePermissions :exec
+DELETE FROM platform.role_permissions WHERE role_id=$1::text::uuid
+`
+
+func (q *Queries) DeleteRolePermissions(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, deleteRolePermissions, id)
+	return err
+}
+
+const findBinding = `-- name: FindBinding :one
+SELECT b.id::text AS id,b.user_id::text AS user_id,u.username,u.display_name,b.role_id::text AS role_id,r.code AS role_code,b.school,
+    b.campus,b.module,b.group_id
+    FROM platform.role_bindings b
+    JOIN identity.users u ON u.id=b.user_id
+    JOIN platform.roles r ON r.id=b.role_id
+    WHERE b.id=$1::text::uuid
+`
+
+type FindBindingRow struct {
+	ID          string `json:"id"`
+	UserID      string `json:"user_id"`
+	Username    string `json:"username"`
+	DisplayName string `json:"display_name"`
+	RoleID      string `json:"role_id"`
+	RoleCode    string `json:"role_code"`
+	School      string `json:"school"`
+	Campus      string `json:"campus"`
+	Module      string `json:"module"`
+	GroupID     string `json:"group_id"`
+}
+
+func (q *Queries) FindBinding(ctx context.Context, id string) (FindBindingRow, error) {
+	row := q.db.QueryRow(ctx, findBinding, id)
+	var i FindBindingRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Username,
+		&i.DisplayName,
+		&i.RoleID,
+		&i.RoleCode,
+		&i.School,
+		&i.Campus,
+		&i.Module,
+		&i.GroupID,
+	)
+	return i, err
+}
+
 const grants = `-- name: Grants :many
 SELECT r.code, r.is_system, p.permission, b.school, b.campus, b.module, b.group_id
 FROM platform.role_bindings b JOIN platform.roles r ON r.id=b.role_id
@@ -193,6 +383,65 @@ func (q *Queries) Grants(ctx context.Context, uid string) ([]GrantsRow, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockBindingUser = `-- name: LockBindingUser :one
+SELECT id::text,(status='active' AND (closure_effective_at IS NULL OR closure_effective_at > now()))::boolean AS active
+    FROM identity.users WHERE username=$1::text FOR NO KEY UPDATE
+`
+
+type LockBindingUserRow struct {
+	ID     string `json:"id"`
+	Active bool   `json:"active"`
+}
+
+func (q *Queries) LockBindingUser(ctx context.Context, username string) (LockBindingUserRow, error) {
+	row := q.db.QueryRow(ctx, lockBindingUser, username)
+	var i LockBindingUserRow
+	err := row.Scan(&i.ID, &i.Active)
+	return i, err
+}
+
+const lockRole = `-- name: LockRole :one
+SELECT id::text,code,is_system FROM platform.roles WHERE id=$1::text::uuid FOR UPDATE
+`
+
+type LockRoleRow struct {
+	ID       string `json:"id"`
+	Code     string `json:"code"`
+	IsSystem bool   `json:"is_system"`
+}
+
+func (q *Queries) LockRole(ctx context.Context, id string) (LockRoleRow, error) {
+	row := q.db.QueryRow(ctx, lockRole, id)
+	var i LockRoleRow
+	err := row.Scan(&i.ID, &i.Code, &i.IsSystem)
+	return i, err
+}
+
+const renameRole = `-- name: RenameRole :exec
+UPDATE platform.roles SET code=$1::text,updated_at=now() WHERE id=$2::text::uuid
+`
+
+type RenameRoleParams struct {
+	Code string `json:"code"`
+	ID   string `json:"id"`
+}
+
+func (q *Queries) RenameRole(ctx context.Context, arg RenameRoleParams) error {
+	_, err := q.db.Exec(ctx, renameRole, arg.Code, arg.ID)
+	return err
+}
+
+const rolePermissions = `-- name: RolePermissions :one
+SELECT ARRAY(SELECT permission FROM platform.role_permissions WHERE role_id=$1::text::uuid ORDER BY permission)::text[]
+`
+
+func (q *Queries) RolePermissions(ctx context.Context, id string) ([]string, error) {
+	row := q.db.QueryRow(ctx, rolePermissions, id)
+	var column_1 []string
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const roles = `-- name: Roles :many

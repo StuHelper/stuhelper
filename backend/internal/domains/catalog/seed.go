@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -71,9 +72,7 @@ func (s demoSchool) seed(ctx context.Context, tx pgx.Tx) error {
 	if err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO core.terms(school_id,code,name,starts_on,ends_on)
- VALUES ($1,'2025-fall','Fall 2025','2025-09-01','2026-01-31'),
-        ($1,'2026-spring','Spring 2026','2026-02-01','2026-07-31')`, w.school.ID); err != nil {
+	if err = sqlc.New(tx).SeedCatalogTerms(ctx, w.school.ID); err != nil {
 		return err
 	}
 	for i, site := range s.campuses {

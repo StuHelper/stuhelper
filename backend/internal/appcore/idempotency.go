@@ -8,7 +8,9 @@ import (
 	"errors"
 	"time"
 
+	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -49,7 +51,7 @@ func RunAuthorized[T any](ctx context.Context, opt ReplayOptions, fn func(pgx.Tx
 	}
 	digest := sha256.Sum256(input)
 	err = pgx.BeginFunc(ctx, opt.Pool, func(tx pgx.Tx) error {
-		if _, e := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", scope+":"+key); e != nil {
+		if e := sqlc.New(tx).LockReplayKey(ctx, scope+":"+key); e != nil {
 			return e
 		}
 		// Resource permissions must also be checked before returning a stored response.
@@ -58,14 +60,12 @@ func RunAuthorized[T any](ctx context.Context, opt ReplayOptions, fn func(pgx.Tx
 				return err
 			}
 		}
-		var hash, body []byte
-		e := tx.QueryRow(ctx, `SELECT request_hash,response_body FROM platform.idempotency_replays
- WHERE scope=$1 AND idempotency_key=$2 AND expires_at>now()`, scope, key).Scan(&hash, &body)
+		replay, e := sqlc.New(tx).FindReplay(ctx, sqlc.FindReplayParams{Scope: scope, IdempotencyKey: key})
 		if e == nil {
-			if !bytes.Equal(hash, digest[:]) {
+			if !bytes.Equal(replay.RequestHash, digest[:]) {
 				return Conflict()
 			}
-			return json.Unmarshal(body, &result)
+			return json.Unmarshal(replay.ResponseBody, &result)
 		}
 		if !errors.Is(e, pgx.ErrNoRows) {
 			return e
@@ -74,18 +74,18 @@ func RunAuthorized[T any](ctx context.Context, opt ReplayOptions, fn func(pgx.Tx
 		if e != nil {
 			return e
 		}
-		body, e = json.Marshal(result)
+		body, e := json.Marshal(result)
 		if e != nil {
 			return e
 		}
 		if opt.TTL == 0 {
 			opt.TTL = 24 * time.Hour
 		}
-		_, e = tx.Exec(ctx, `INSERT INTO platform.idempotency_replays
- (scope,idempotency_key,request_hash,status_code,response_body,expires_at)
- VALUES ($1,$2,$3,200,$4,now()+$5::interval)
- ON CONFLICT (scope,idempotency_key) DO UPDATE SET request_hash=$3,response_body=$4,
- expires_at=excluded.expires_at,created_at=now()`, scope, key, digest[:], body, opt.TTL)
+		e = sqlc.New(tx).StoreReplay(ctx, sqlc.StoreReplayParams{Scope: scope,
+			IdempotencyKey: key,
+			RequestHash:    digest[:],
+			ResponseBody:   body,
+			Ttl:            pgtype.Interval{Microseconds: opt.TTL.Microseconds(), Valid: true}})
 		return e
 	})
 	return result, err

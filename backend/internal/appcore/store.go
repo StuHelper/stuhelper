@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -50,11 +51,23 @@ func (s *Store) invalidate(online bool) {
 	s.cache.Purge()
 }
 
+var channelName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z_0-9]{0,62}$`)
+
+// Listen subscribes a dedicated session. PostgreSQL does not accept a bind
+// parameter in place of the channel identifier.
+func Listen(ctx context.Context, conn *pgx.Conn, channel string) error {
+	if !channelName.MatchString(channel) {
+		return errors.New("invalid LISTEN channel")
+	}
+	_, err := conn.Exec(ctx, "LISTEN "+pgx.Identifier{channel}.Sanitize())
+	return err
+}
+
 func (s *Store) listen(ctx context.Context) {
 	for ctx.Err() == nil {
 		c, err := pgx.ConnectConfig(ctx, s.pool.Config().ConnConfig.Copy())
 		if err == nil {
-			_, err = c.Exec(ctx, "LISTEN stuhelper_policy_changed")
+			err = Listen(ctx, c, "stuhelper_policy_changed")
 			for err == nil {
 				s.invalidate(true)
 				_, err = c.WaitForNotification(ctx)
@@ -160,10 +173,11 @@ func (s *Store) Update(ctx context.Context, opts UpdateOptions) (Revision, error
 	var rev int64
 	optsReplay := ReplayOptions{Pool: s.pool, Scope: opts.Actor + ":policy:" + opts.Key, Key: opts.Idempotency, Request: in, Authorize: func(tx pgx.Tx) error {
 		// Serialize first insertion too, when there is no policy row to lock yet.
-		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,1))", in.School+":"+opts.Key); err != nil {
+		if err := sqlc.New(tx).LockPolicyKey(ctx, in.School+":"+opts.Key); err != nil {
 			return err
 		}
-		e := tx.QueryRow(ctx, `SELECT value,revision FROM platform.policies WHERE scope_school=$1 AND key=$2 FOR UPDATE`, in.School, opts.Key).Scan(&before, &rev)
+		current, e := sqlc.New(tx).LockPolicy(ctx, sqlc.LockPolicyParams{School: in.School, Key: opts.Key})
+		before, rev = current.Value, current.Revision
 		if e != nil && !errors.Is(e, pgx.ErrNoRows) {
 			return e
 		}
@@ -174,14 +188,17 @@ func (s *Store) Update(ctx context.Context, opts UpdateOptions) (Revision, error
 		if rev != in.Expected {
 			return Revision{}, Conflict()
 		}
-		tag, e := tx.Exec(ctx, `INSERT INTO platform.policies(scope_school,key,value,revision,updated_by)
- VALUES($1,$2,$3,1,$4) ON CONFLICT(scope_school,key) DO UPDATE
- SET value=$3,revision=platform.policies.revision+1,updated_by=$4,updated_at=now()
- WHERE platform.policies.revision=$5`, in.School, opts.Key, b, opts.Actor, in.Expected)
+		affected, e := sqlc.New(tx).WritePolicy(ctx, sqlc.WritePolicyParams{
+			School:   in.School,
+			Key:      opts.Key,
+			Value:    b,
+			Actor:    opts.Actor,
+			Expected: in.Expected,
+		})
 		if e != nil {
 			return Revision{}, e
 		}
-		if tag.RowsAffected() != 1 {
+		if affected != 1 {
 			return Revision{}, Conflict()
 		}
 		target := opts.Key
@@ -200,7 +217,7 @@ func (s *Store) Update(ctx context.Context, opts UpdateOptions) (Revision, error
 		if e != nil {
 			return Revision{}, e
 		}
-		_, e = tx.Exec(ctx, "SELECT pg_notify('stuhelper_policy_changed',$1)", opts.Key)
+		e = sqlc.New(tx).NotifyPolicyChange(ctx, opts.Key)
 		return Revision{rev + 1}, e
 	})
 	if err == nil {

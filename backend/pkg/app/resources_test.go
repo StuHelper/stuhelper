@@ -60,6 +60,12 @@ func TestResourceFlow(t *testing.T) {
 	u := create(m, "")
 	send(m, u.ID, 1, "x", 409)
 	send(m, u.ID, 0, "abc", 200)
+	// Reject the database advance after the staged write. Recovery needs the
+	// claimed upload ID even though UPDATE RETURNING supplied no row.
+	f.exec("ALTER TABLE core.media_uploads ADD CONSTRAINT reject_four_bytes CHECK (uploaded_bytes <> 4)")
+	send(m, u.ID, 3, "x", 500)
+	f.exec("ALTER TABLE core.media_uploads DROP CONSTRAINT reject_four_bytes")
+	f.count(1, "SELECT count(*) FROM core.media_uploads WHERE id=$1 AND state='open' AND uploaded_bytes=3", u.ID)
 	interrupted := m
 	interrupted.headers = map[string]string{"Upload-Offset": "3", "Content-Type": "application/octet-stream"}
 	interrupted.doReader("PATCH", "media/uploads/"+u.ID+"/content", io.MultiReader(strings.NewReader("xx"), iotest.ErrReader(io.ErrUnexpectedEOF)), 500)

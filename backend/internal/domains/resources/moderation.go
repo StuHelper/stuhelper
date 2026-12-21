@@ -36,12 +36,12 @@ func (e *Extension) KindSpecs() []moderation.KindSpec {
 	return out
 }
 func (*Extension) LockTargets(ctx context.Context, tx pgx.Tx, ids []string) error {
-	_, err := tx.Exec(ctx, "SELECT id FROM core.resources WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE", ids)
-	return err
+	return sqlc.New(tx).LockResources(ctx, ids)
 }
 func (*Extension) LoadPreview(ctx context.Context, tx pgx.Tx, t moderation.Task) (moderation.Preview, error) {
 	var p moderation.Preview
-	rs, err := list(ctx, tx, submittedHistory, "r.id=$3 AND EXISTS (SELECT FROM core.resource_versions v WHERE v.resource_id=r.id AND v.state<>'draft')", t.TargetID)
+	rows, err := sqlc.New(tx).PreviewResource(ctx, sqlc.PreviewResourceParams{Viewer: app.Current(ctx).ID, ID: t.TargetID})
+	rs, err := decodeResources(true, rows, err)
 	if err != nil {
 		return p, err
 	}
@@ -92,56 +92,47 @@ func (*Extension) LoadPreview(ctx context.Context, tx pgx.Tx, t moderation.Task)
 	return p, nil
 }
 func failPending(ctx context.Context, tx pgx.Tx, id, except string) error {
-	_, err := tx.Exec(ctx, `UPDATE platform.moderation_tasks SET state='failed',revision=revision+1,updated_at=now() WHERE target_id=$1 AND module='resources' AND state='waiting' AND id::text<>$2`, id, except)
-	return err
+	return sqlc.New(tx).FailResourceTasks(ctx, sqlc.FailResourceTasksParams{ID: id, ExceptID: except})
 }
 func publish(ctx context.Context, tx pgx.Tx, r target) error {
+	q := sqlc.New(tx)
 	if r.active != "" {
-		if _, err := tx.Exec(ctx, "UPDATE core.resource_versions SET state='superseded' WHERE id=$1", r.active); err != nil {
+		if err := q.SupersedeResourceVersion(ctx, r.active); err != nil {
 			return err
 		}
 	}
-	tag, err := tx.Exec(ctx, `WITH v AS (UPDATE core.resource_versions SET state='published',submitted_at=coalesce(submitted_at,now()) WHERE id=$2 AND state='pending' RETURNING *)
- UPDATE core.resources r SET active_version_id=v.id,pending_version_id=NULL,title=v.title,description=v.description,tags=v.tags,category_id=v.category_id,attributes=v.attributes,origin_kind=v.origin_kind,origin_source=v.origin_source,origin_author=v.origin_author,origin_license=v.origin_license,state='published',published_at=now(),revision=revision+1,updated_at=now() FROM v WHERE r.id=$1`, r.ID, r.pending)
-	if err == nil && tag.RowsAffected() != 1 {
+	affected, err := q.PublishResource(ctx, sqlc.PublishResourceParams{ID: r.ID, Version: r.pending})
+	if err == nil && affected != 1 {
 		return app.Conflict()
 	}
 	return err
 }
 func submit(ctx context.Context, tx pgx.Tx, r target) (receipt, error) {
+	q := sqlc.New(tx)
 	if r.pending == "" || r.State != "published" && r.State != "draft" {
 		return receipt{}, app.Conflict()
 	}
-	p, err := settings(ctx, sqlc.New(tx), r.school)
+	p, err := settings(ctx, q, r.school)
 	if err != nil {
 		return receipt{}, err
 	}
-	rows, err := tx.Query(ctx, `SELECT a.mime_type,a.filename,a.size_bytes,a.state FROM core.resource_files f JOIN core.media_assets a ON a.id=f.media_asset_id WHERE f.version_id=$1`, r.pending)
+	rows, err := q.ResourceSubmissionFiles(ctx, r.pending)
 	if err != nil {
 		return receipt{}, err
 	}
-	defer rows.Close()
-	count := 0
-	for rows.Next() {
-		var mime, name, state string
-		var size int64
-		if err = rows.Scan(&mime, &name, &size, &state); err != nil {
-			return receipt{}, err
-		}
-		count++
-		if !p.Allows(mime, name) || size > p.Max || state != "active" {
+	if len(rows) == 0 || len(rows) > p.count {
+		return receipt{}, app.Invalid()
+	}
+	for _, file := range rows {
+		if !p.Allows(file.MimeType, file.Filename) || file.SizeBytes > p.Max || file.State != "active" {
 			return receipt{}, app.Invalid()
 		}
 	}
-	if err = rows.Err(); err != nil {
+	submitted, err := q.SubmitResourceVersion(ctx, r.pending)
+	if err != nil {
 		return receipt{}, err
 	}
-	if count == 0 || count > p.count {
-		return receipt{}, app.Invalid()
-	}
-	if err = tx.QueryRow(ctx, `UPDATE core.resource_versions SET state='pending',submitted_at=now() WHERE id=$1 AND state='draft' RETURNING title,description`, r.pending).Scan(&r.title, &r.description); err != nil {
-		return receipt{}, err
-	}
+	r.title, r.description = submitted.Title, submitted.Description
 	r.Revision++
 	if p.mode == "published" {
 		r.State = "published"
@@ -152,12 +143,12 @@ func submit(ctx context.Context, tx pgx.Tx, r target) (receipt, error) {
 		r.State = p.mode
 		kind = "resource"
 	}
-	if _, err = tx.Exec(ctx, "UPDATE core.resources SET state=$2,updated_at=now(),revision=revision+1 WHERE id=$1", r.ID, r.State); err != nil {
+	if err = q.SetResourceState(ctx, sqlc.SetResourceStateParams{State: r.State, ID: r.ID}); err != nil {
 		return receipt{}, err
 	}
 	out, err := r.queue(ctx, tx, kind, r.uid, "", "")
 	if err == nil {
-		_, err = tx.Exec(ctx, "UPDATE platform.moderation_tasks SET payload=jsonb_build_object('version',$2::text) WHERE id=$1", out.Task, r.pending)
+		err = q.SetResourceTaskVersion(ctx, sqlc.SetResourceTaskVersionParams{Version: r.pending, ID: out.Task})
 	}
 	return out, err
 }
@@ -193,7 +184,8 @@ func applyDecision(ctx context.Context, tx pgx.Tx, r target, t moderation.Task, 
 	}
 	if t.ContentKind == "resource_appeal" && action == "restore" && r.active == "" {
 		// A rejected first submission has no previous public version.
-		if err = tx.QueryRow(ctx, "UPDATE core.resource_versions SET state='pending' WHERE id=(SELECT id FROM core.resource_versions WHERE resource_id=$1 AND state='rejected' ORDER BY version_no DESC LIMIT 1) RETURNING id::text", r.ID).Scan(&r.pending); err != nil {
+		r.pending, err = sqlc.New(tx).ResubmitResourceVersion(ctx, r.ID)
+		if err != nil {
 			return 0, "", err
 		}
 		action = "approve"
@@ -227,15 +219,15 @@ func applyDecision(ctx context.Context, tx pgx.Tx, r target, t moderation.Task, 
 	// A private edit can coexist with moderation of the published version.
 	// Only submitted proposals may become part of the rejection history.
 	if r.pending != "" {
-		tag, err := tx.Exec(ctx, "UPDATE core.resource_versions SET state='rejected',decision_reason=$2 WHERE id=$1 AND state='pending'", r.pending, d.Reason)
+		affected, err := sqlc.New(tx).RejectResourceVersion(ctx, sqlc.RejectResourceVersionParams{Reason: d.Reason, ID: r.pending})
 		if err != nil {
 			return 0, "", err
 		}
-		if tag.RowsAffected() != 0 {
+		if affected != 0 {
 			r.pending = ""
 		}
 	}
-	_, err = tx.Exec(ctx, "UPDATE core.resources SET state=$2,pending_version_id=nullif($3,'')::uuid,updated_at=now(),revision=revision+1 WHERE id=$1", r.ID, r.State, r.pending)
+	err = sqlc.New(tx).DecideResource(ctx, sqlc.DecideResourceParams{State: r.State, Pending: r.pending, ID: r.ID})
 	return r.Revision + 1, r.State, err
 }
 func (e *Extension) moderate(a *app.API) {

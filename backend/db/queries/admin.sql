@@ -49,3 +49,53 @@ ORDER BY b.id;
 SELECT r.id::text AS id, r.code, r.is_system, array_agg(p.permission ORDER BY p.permission)::text[] AS permissions
 FROM platform.roles r JOIN platform.role_permissions p ON p.role_id=r.id
 GROUP BY r.id ORDER BY r.code;
+
+-- name: LockRole :one
+SELECT id::text,code,is_system FROM platform.roles WHERE id=sqlc.arg(id)::text::uuid FOR UPDATE;
+
+-- name: RolePermissions :one
+SELECT ARRAY(SELECT permission FROM platform.role_permissions WHERE role_id=sqlc.arg(id)::text::uuid ORDER BY permission)::text[];
+
+-- name: CreateRole :one
+INSERT INTO platform.roles(code) VALUES (sqlc.arg(code)::text) RETURNING id::text;
+
+-- name: RenameRole :exec
+UPDATE platform.roles SET code=sqlc.arg(code)::text,updated_at=now() WHERE id=sqlc.arg(id)::text::uuid;
+
+-- name: DeleteRolePermissions :exec
+DELETE FROM platform.role_permissions WHERE role_id=sqlc.arg(id)::text::uuid;
+
+-- name: AddRolePermissions :exec
+INSERT INTO platform.role_permissions(role_id,permission) SELECT sqlc.arg(role_id)::text::uuid,unnest(sqlc.arg(permissions)::text[]);
+
+-- name: DeleteRoleBindings :many
+DELETE FROM platform.role_bindings WHERE role_id=sqlc.arg(role_id)::text::uuid
+    RETURNING id::text, user_id::text, school, module;
+
+-- name: DeleteRole :exec
+DELETE FROM platform.roles WHERE id=sqlc.arg(id)::text::uuid;
+
+-- name: LockBindingUser :one
+SELECT id::text,(status='active' AND (closure_effective_at IS NULL OR closure_effective_at > now()))::boolean AS active
+    FROM identity.users WHERE username=sqlc.arg(username)::text FOR NO KEY UPDATE;
+
+-- name: CreateBinding :one
+WITH inserted AS (
+    INSERT INTO platform.role_bindings(user_id,role_id,school,campus,module,group_id)
+    VALUES (sqlc.arg(uid)::text::uuid,sqlc.arg(role_id)::text::uuid,sqlc.arg(school)::text,sqlc.arg(campus)::text,
+    sqlc.arg(module)::text,sqlc.arg(group_id)::text) RETURNING id,user_id,role_id,school,campus,module,group_id
+)
+SELECT b.id::text AS id,b.user_id::text AS user_id,u.username,u.display_name,b.role_id::text AS role_id,r.code AS role_code,b.school,
+    b.campus,b.module,b.group_id
+FROM inserted b JOIN identity.users u ON u.id=b.user_id JOIN platform.roles r ON r.id=b.role_id;
+
+-- name: FindBinding :one
+SELECT b.id::text AS id,b.user_id::text AS user_id,u.username,u.display_name,b.role_id::text AS role_id,r.code AS role_code,b.school,
+    b.campus,b.module,b.group_id
+    FROM platform.role_bindings b
+    JOIN identity.users u ON u.id=b.user_id
+    JOIN platform.roles r ON r.id=b.role_id
+    WHERE b.id=sqlc.arg(id)::text::uuid;
+
+-- name: DeleteBinding :execrows
+DELETE FROM platform.role_bindings WHERE id=sqlc.arg(id)::text::uuid;

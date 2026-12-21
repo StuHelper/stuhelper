@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/attachment"
 	"github.com/StuHelper/stuhelper/backend/internal/objectstore"
@@ -63,23 +64,11 @@ type object struct {
 }
 type lookup struct{ id, code, school, version, resource string }
 
-type transferQuery interface {
-	QueryRow(context.Context, string, ...any) pgx.Row
-}
-
-const fileTables = `
- FROM core.resource_files f JOIN core.resource_versions v ON v.id=f.version_id JOIN core.resources r ON r.id=v.resource_id
- JOIN core.schools s ON s.id=r.school_id LEFT JOIN core.campuses p ON p.id=r.campus_id
- JOIN core.media_assets m ON m.id=f.media_asset_id JOIN core.media_blobs b ON b.id=m.blob_id`
-const availableFile = `m.state='active' AND m.target_id=r.id AND b.state='ready'`
-const fileSource = fileTables + ` WHERE f.id=$1::uuid AND ` + availableFile
-const publicFile = `EXISTS(SELECT FROM core.visible_resources vr WHERE vr.id=r.id AND vr.active_version_id=v.id) AND v.state='published'`
-
 // A version may be withdrawn while earlier ZIP entries are being sent.
 // Check the current grant against the exact immutable object from preflight.
-func checkPackageFile(ctx context.Context, q transferQuery, id, school string, o object) error {
-	var ok bool
-	if err := q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 `+fileSource+` AND `+publicFile+` AND s.slug=$2 AND b.object_key=$3 AND b.storage_driver=$4)`, id, school, o.key, o.driver.Kind()).Scan(&ok); err != nil {
+func checkPackageFile(ctx context.Context, q *sqlc.Queries, id, school string, o object) error {
+	ok, err := q.CheckPackageFile(ctx, sqlc.CheckPackageFileParams{ID: id, School: school, ObjectKey: o.key, Driver: o.driver.Kind()})
+	if err != nil {
 		return err
 	}
 	if !ok {
@@ -88,13 +77,17 @@ func checkPackageFile(ctx context.Context, q transferQuery, id, school string, o
 	return nil
 }
 
-func (e *Extension) resolve(ctx context.Context, q transferQuery, i lookup) (object, error) {
+func (e *Extension) resolve(ctx context.Context, q *sqlc.Queries, i lookup) (object, error) {
 	var o object
-	var s, c, driver string
-	err := q.QueryRow(ctx, `SELECT b.object_key,f.display_name,m.mime_type,b.size_bytes,s.slug,coalesce(p.slug,''),b.storage_driver`+fileSource+`
- AND (($2='' AND (`+publicFile+`) AND ($3='' OR r.short_code=$3) AND ($4='' OR s.slug=$4))
- OR ($2<>'' AND v.id=nullif($2,'')::uuid AND v.state<>'draft'
- AND ($5='' OR (r.id=nullif($5,'')::uuid AND r.state<>'draft'))))`, i.id, i.version, i.code, i.school, i.resource).Scan(&o.key, &o.name, &o.mime, &o.size, &s, &c, &driver)
+	row, err := q.ResolveResourceFile(ctx, sqlc.ResolveResourceFileParams{
+		ID:       i.id,
+		Version:  i.version,
+		Code:     i.code,
+		School:   i.school,
+		Resource: i.resource,
+	})
+	o.key, o.name, o.mime, o.size = row.ObjectKey, row.DisplayName, row.MimeType, row.SizeBytes
+	s, c, driver := row.Slug, row.Campus, row.StorageDriver
 	if err != nil {
 		return o, app.ResourceError(err)
 	}
@@ -152,7 +145,7 @@ func parseRange(s string, n int64) (int64, int64, error) {
 }
 
 func (e *Extension) serve(ctx context.Context, a *app.API, i lookup, span string, inline bool) (*huma.StreamResponse, error) {
-	o, err := e.resolve(ctx, a.Pool(), i)
+	o, err := e.resolve(ctx, a.Queries(), i)
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +181,7 @@ func streamOp(path, id string) huma.Operation {
 		"default": {Description: "Error", Content: map[string]*huma.MediaType{"application/problem+json": {Schema: &huma.Schema{Ref: "#/components/schemas/Problem"}}}},
 	}}
 }
-func (e *Extension) validatePackage(ctx context.Context, q transferQuery, school string, ids []string) ([]object, error) {
+func (e *Extension) validatePackage(ctx context.Context, q *sqlc.Queries, school string, ids []string) ([]object, error) {
 	objects := make([]object, 0, len(ids))
 	if len(ids) < 1 || len(ids) > 50 {
 		return nil, app.Invalid()
@@ -214,8 +207,8 @@ func (e *Extension) createPackage(ctx context.Context, a *app.API, i *packageInp
 	uid := app.Current(ctx).ID
 	opts := app.UserReplay(ctx, app.ReplayOptions{Pool: a.Pool(), Scope: "resources.package:" + uid, Key: i.Key, Request: i, TTL: 10 * time.Minute}, app.UserActiveOnly)
 	checkQuota := func(tx pgx.Tx) error {
-		var count int
-		if err := tx.QueryRow(ctx, "SELECT count(*) FROM core.resource_packages WHERE owner_id=$1 AND expires_at>now()", uid).Scan(&count); err != nil {
+		count, err := sqlc.New(tx).CountResourcePackages(ctx, uid)
+		if err != nil {
 			return err
 		}
 		if count >= 20 {
@@ -236,7 +229,7 @@ func (e *Extension) createPackage(ctx context.Context, a *app.API, i *packageInp
 	if !errors.Is(err, needStat) {
 		return result, err
 	}
-	objects, err := e.validatePackage(ctx, a.Pool(), i.School, i.Body.IDs)
+	objects, err := e.validatePackage(ctx, a.Queries(), i.School, i.Body.IDs)
 	if err != nil {
 		return packageResult{}, err
 	}
@@ -254,13 +247,14 @@ func (e *Extension) createPackage(ctx context.Context, a *app.API, i *packageInp
 		if err := checkQuota(tx); err != nil {
 			return p, err
 		}
-		err := tx.QueryRow(ctx, `INSERT INTO core.resource_packages(owner_id,school_id,file_ids)
- SELECT $1,school.id,$2 FROM core.schools school WHERE school.slug=$3
- AND NOT EXISTS (
-   SELECT FROM unnest($2::uuid[],$4::text[],$5::text[]) AS wanted(id,key,driver)
-   WHERE NOT EXISTS (SELECT 1 `+fileTables+` WHERE `+availableFile+` AND `+publicFile+`
-     AND s.id=school.id AND f.id=wanted.id AND b.object_key=wanted.key AND b.storage_driver=wanted.driver))
- RETURNING id::text`, uid, i.Body.IDs, i.School, keys, drivers).Scan(&p.ID)
+		var err error
+		p.ID, err = sqlc.New(tx).CreateResourcePackage(ctx, sqlc.CreateResourcePackageParams{
+			Uid:     uid,
+			Ids:     i.Body.IDs,
+			School:  i.School,
+			Keys:    keys,
+			Drivers: drivers,
+		})
 		p.Path = "/api/v1/schools/" + i.School + "/resources/packages/" + p.ID + "/download"
 		return p, err
 	})
@@ -285,19 +279,18 @@ func (e *Extension) transfers(a *app.API) {
 		return reply(e.createPackage(ctx, a, i))
 	})
 	app.Register(a, streamOp(schoolPath+"/packages/{id}/download", "downloadResourcePackage"), write, func(ctx context.Context, i *packageDownload) (*huma.StreamResponse, error) {
-		var ids []string
-		err := a.Pool().QueryRow(ctx, `SELECT file_ids::text[] FROM core.resource_packages p JOIN core.schools s ON s.id=p.school_id WHERE p.id=$1 AND p.owner_id=$2 AND s.slug=$3 AND expires_at>now()`, i.ID, app.Current(ctx).ID, i.School).Scan(&ids)
+		ids, err := a.Queries().ResourcePackageFiles(ctx, sqlc.ResourcePackageFilesParams{ID: i.ID, Uid: app.Current(ctx).ID, School: i.School})
 		if err != nil {
 			return nil, app.ResourceError(err)
 		}
-		objects, err := e.validatePackage(ctx, a.Pool(), i.School, ids)
+		objects, err := e.validatePackage(ctx, a.Queries(), i.School, ids)
 		if err != nil {
 			return nil, err
 		}
 		return attachment.Stream("StuHelper.zip", "application/zip", false, 0, -1, 0, false, func(w io.Writer) error {
 			z := zip.NewWriter(w)
 			for j, o := range objects {
-				if err := checkPackageFile(ctx, a.Pool(), ids[j], i.School, o); err != nil {
+				if err := checkPackageFile(ctx, a.Queries(), ids[j], i.School, o); err != nil {
 					return err
 				}
 				dst, err := z.CreateHeader(&zip.FileHeader{Name: fmt.Sprintf("%02d-%s", j+1, o.name), Method: zip.Store})

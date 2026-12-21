@@ -2,6 +2,7 @@ package community
 
 import (
 	"context"
+	"encoding/json"
 	"regexp"
 	"slices"
 	"strings"
@@ -67,27 +68,41 @@ func (t target) queue(ctx context.Context, tx pgx.Tx, suffix, actor, category, r
 }
 func lock(ctx context.Context, tx pgx.Tx, id, code string, comment bool) (t target, err error) {
 	// Always lock the thread first, including for comment decisions and withdrawals.
-	where := `p.short_code=$1`
-	arg := code
-	if id != "" {
-		where = "p.id=$1"
-		arg = id
+	q := sqlc.New(tx)
+	var row sqlc.LockCommunityPostRow
+	switch {
+	case comment:
+		var parent sqlc.LockCommunityPostForCommentRow
+		parent, err = q.LockCommunityPostForComment(ctx, id)
+		row = sqlc.LockCommunityPostRow(parent)
+	case id != "":
+		row, err = q.LockCommunityPost(ctx, id)
+	default:
+		var post sqlc.LockCommunityPostByCodeRow
+		post, err = q.LockCommunityPostByCode(ctx, code)
+		row = sqlc.LockCommunityPostRow(post)
 	}
-	if comment {
-		where = "p.id=(SELECT post_id FROM core.community_comments WHERE id=$1)"
-	}
-	err = tx.QueryRow(ctx, `SELECT p.id::text,p.short_code,p.state,p.revision,p.author_id::text,p.school_id::text,coalesce(p.campus_id::text,''),s.slug,coalesce(c.slug,''),
- p.title,p.body,p.anonymous,p.locked,p.zone,p.mutual_aid,p.linked_kind,coalesce(p.linked_id::text,''),s.status='active'
- FROM core.community_posts p JOIN core.schools s ON s.id=p.school_id LEFT JOIN core.campuses c ON c.id=p.campus_id WHERE `+where+" FOR UPDATE OF p", arg).Scan(&t.ID, &t.Code, &t.State, &t.Revision, &t.uid, &t.sid, &t.cid, &t.school, &t.campus, &t.title, &t.body, &t.anonymous, &t.locked, &t.zone, &t.aid, &t.linkedKind, &t.linkedID, &t.schoolActive)
 	if err != nil {
 		return t, err
 	}
+	t.ID, t.Code, t.State, t.Revision = row.ID, row.ShortCode, row.State, row.Revision
+	t.uid, t.sid, t.cid, t.school, t.campus = row.AuthorID, row.SchoolID, row.CampusID, row.Slug, row.Campus
+	t.title, t.body, t.anonymous, t.locked, t.zone = row.Title, row.Body, row.Anonymous, row.Locked, row.Zone
+	t.linkedKind, t.linkedID, t.schoolActive = row.LinkedKind, row.LinkedID, row.SchoolActive
+	if row.MutualAid != nil {
+		if err = json.Unmarshal(row.MutualAid, &t.aid); err != nil {
+			return t, err
+		}
+	}
 	// After a lock wait, the locking statement's snapshot can still show
 	// the old post and linked target. Recheck both in a fresh snapshot.
-	err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM core.visible_community_posts WHERE id=$1)", t.ID).Scan(&t.live)
+	t.live, err = q.CommunityPostVisible(ctx, t.ID)
 	if err == nil && comment {
 		t.post, t.ID, t.title = t.ID, id, ""
-		err = tx.QueryRow(ctx, "SELECT state,revision,author_id::text,body,anonymous FROM core.community_comments WHERE id=$1 AND post_id=$2 FOR UPDATE", id, t.post).Scan(&t.State, &t.Revision, &t.uid, &t.body, &t.anonymous)
+		commentRow, lockErr := q.LockCommunityComment(ctx, sqlc.LockCommunityCommentParams{ID: id, PostID: t.post})
+		t.State, t.Revision, t.uid, t.body = commentRow.State, commentRow.Revision, commentRow.AuthorID, commentRow.Body
+		t.anonymous = commentRow.Anonymous
+		err = lockErr
 	}
 	return
 }
@@ -115,6 +130,7 @@ func (t target) policy(ctx context.Context, tx pgx.Tx, anon bool) (string, error
 var uuid = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 func (t target) images(ctx context.Context, tx pgx.Tx, ids []string) error {
+	q := sqlc.New(tx)
 	if len(ids) > 9 {
 		return app.Invalid()
 	}
@@ -131,11 +147,8 @@ func (t target) images(ctx context.Context, tx pgx.Tx, ids []string) error {
 		return app.Invalid()
 	}
 	for _, id := range sorted {
-		var mime string
-		var size int64
-		err := tx.QueryRow(ctx, `SELECT mime_type,size_bytes FROM core.media_assets WHERE id=$1 AND owner_id=$2 AND purpose='community_image'
- AND (state='staging' OR (state='active' AND module='community' AND target_id=$3))
- FOR UPDATE`, id, t.uid, t.ID).Scan(&mime, &size)
+		row, err := q.LockCommunityImage(ctx, sqlc.LockCommunityImageParams{ID: id, Uid: t.uid, PostID: t.ID})
+		mime, size := row.MimeType, row.SizeBytes
 		if err != nil {
 			return err
 		}
@@ -143,18 +156,18 @@ func (t target) images(ctx context.Context, tx pgx.Tx, ids []string) error {
 			return app.Invalid()
 		}
 	}
-	if _, err := tx.Exec(ctx, "DELETE FROM core.community_post_images WHERE post_id=$1", t.ID); err != nil {
+	if err := q.DeleteCommunityImages(ctx, t.ID); err != nil {
 		return err
 	}
 	for i, id := range ids {
-		if _, err := tx.Exec(ctx, `WITH bound AS (UPDATE core.media_assets SET state='active',module='community',target_id=$1,updated_at=now() WHERE id=$2 RETURNING id)
- INSERT INTO core.community_post_images(post_id,media_asset_id,sort_order) SELECT $1,id,$3 FROM bound`, t.ID, id, i); err != nil {
+		if err := q.BindCommunityImage(ctx, sqlc.BindCommunityImageParams{PostID: t.ID, SortOrder: int32(i), Asset: id}); err != nil {
 			return err
 		}
 	}
 	return attachment.Release(ctx, tx, t.uid, "community", t.ID)
 }
 func (t target) save(ctx context.Context, tx pgx.Tx, b CommunityFields, channel string) (CommunityReceipt, error) {
+	q := sqlc.New(tx)
 	create := t.ID == ""
 	t.title, t.body = strings.TrimSpace(t.title), strings.TrimSpace(t.body)
 	if t.title == "" || t.body == "" {
@@ -189,17 +202,17 @@ func (t target) save(ctx context.Context, tx pgx.Tx, b CommunityFields, channel 
 	if t.linkedKind != "" {
 		// A new reference must either precede the merge listener or see the redirected source.
 		if newLink && (t.linkedKind == "course" || t.linkedKind == "teacher") {
-			table := "core.courses"
 			if t.linkedKind == "teacher" {
-				table = "core.teachers"
+				_, err = q.LockCommunityTeacherLink(ctx, sqlc.LockCommunityTeacherLinkParams{SchoolID: t.sid, ID: t.linkedID})
+			} else {
+				_, err = q.LockCommunityCourseLink(ctx, sqlc.LockCommunityCourseLinkParams{SchoolID: t.sid, ID: t.linkedID})
 			}
-			var id string
-			if err = tx.QueryRow(ctx, "SELECT id::text FROM "+table+" WHERE school_id=$1 AND id=$2 AND status='active' FOR SHARE", t.sid, t.linkedID).Scan(&id); err != nil {
+			if err != nil {
 				return CommunityReceipt{}, err
 			}
 		}
-		var valid bool
-		if err = tx.QueryRow(ctx, "SELECT core.community_link_available($1,$2,$3)", t.sid, t.linkedKind, t.linkedID).Scan(&valid); err != nil {
+		valid, err := q.CommunityLinkAvailable(ctx, sqlc.CommunityLinkAvailableParams{SchoolID: t.sid, Kind: t.linkedKind, ID: t.linkedID})
+		if err != nil {
 			return CommunityReceipt{}, err
 		}
 		if !valid {
@@ -220,21 +233,48 @@ func (t target) save(ctx context.Context, tx pgx.Tx, b CommunityFields, channel 
 	} else if b.Aid != nil {
 		return CommunityReceipt{}, app.Invalid()
 	}
+	var aid []byte
+	if t.aid != nil {
+		aid, err = json.Marshal(t.aid)
+		if err != nil {
+			return CommunityReceipt{}, err
+		}
+	}
 	if create {
 		if (t.zone == "mutual_aid") != (channel == "errand" || channel == "agency") {
 			return CommunityReceipt{}, app.Invalid()
 		}
 		t.ID, err = number.Insert(ctx, tx, "community_posts_short_code_key", number.ShortCode, func(sp pgx.Tx, code string) (string, error) {
-			var id string
 			t.Code = code
-			e := sp.QueryRow(ctx, `INSERT INTO core.community_posts(short_code,school_id,campus_id,zone,channel,author_id,anonymous,state,title,body,tags,linked_kind,linked_id,mutual_aid,published_at)
- VALUES($1,$2,nullif($3,'')::uuid,$4,$5,$6,$7,$8,$9,$10,coalesce($11::text[],'{}'),$12,nullif($13,'')::uuid,$14,CASE WHEN $8='published' THEN now() END) RETURNING id::text`,
-				code, t.sid, t.cid, t.zone, channel, t.uid, t.anonymous, state, t.title, t.body, b.Tags, t.linkedKind, t.linkedID, t.aid).Scan(&id)
-			return id, e
+			return sqlc.New(sp).CreateCommunityPost(ctx, sqlc.CreateCommunityPostParams{
+				Code:       code,
+				SchoolID:   t.sid,
+				Campus:     t.cid,
+				Zone:       t.zone,
+				Channel:    channel,
+				Uid:        t.uid,
+				Anonymous:  t.anonymous,
+				State:      state,
+				Title:      t.title,
+				Body:       t.body,
+				Tags:       b.Tags,
+				LinkedKind: t.linkedKind,
+				LinkedID:   t.linkedID,
+				MutualAid:  aid,
+			})
 		})
 	} else {
-		_, err = tx.Exec(ctx, `UPDATE core.community_posts SET title=$2,body=$3,tags=coalesce($4::text[],tags),anonymous=$5,linked_kind=$6,linked_id=nullif($7,'')::uuid,mutual_aid=$8,state=$9,
- revision=revision+1,updated_at=now() WHERE id=$1`, t.ID, t.title, t.body, b.Tags, t.anonymous, t.linkedKind, t.linkedID, t.aid, state)
+		err = q.UpdateCommunityPost(ctx, sqlc.UpdateCommunityPostParams{
+			Title:      t.title,
+			Body:       t.body,
+			Tags:       b.Tags,
+			Anonymous:  t.anonymous,
+			LinkedKind: t.linkedKind,
+			LinkedID:   t.linkedID,
+			MutualAid:  aid,
+			State:      state,
+			ID:         t.ID,
+		})
 	}
 	if err != nil {
 		return CommunityReceipt{}, err
@@ -251,7 +291,7 @@ func (t target) save(ctx context.Context, tx pgx.Tx, b CommunityFields, channel 
 			return CommunityReceipt{}, err
 		}
 		if state == "pending" {
-			if _, err = tx.Exec(ctx, `UPDATE platform.moderation_tasks SET state='failed',revision=revision+1,updated_at=now() WHERE target_id=$1 AND content_kind='community_post' AND state='waiting'`, t.ID); err != nil {
+			if err = q.FailCommunityPostTasks(ctx, t.ID); err != nil {
 				return CommunityReceipt{}, err
 			}
 		}
@@ -265,8 +305,7 @@ func (t target) submitted(ctx context.Context, tx pgx.Tx) (CommunityReceipt, err
 	return t.CommunityReceipt, nil
 }
 func (t target) syncTasks(ctx context.Context, tx pgx.Tx) error {
-	_, err := tx.Exec(ctx, `UPDATE platform.moderation_tasks SET target_revision=$2,search_text=$3,updated_at=now(),revision=revision+1 WHERE module='community' AND target_id=$1 AND state='waiting'`, t.ID, t.Revision, t.Code+" "+t.title+" "+t.body)
-	return err
+	return sqlc.New(tx).RefreshCommunityTasks(ctx, sqlc.RefreshCommunityTasksParams{Revision: t.Revision, SearchText: t.Code + " " + t.title + " " + t.body, TargetID: t.ID})
 }
 
 type NewComment struct {
@@ -302,15 +341,21 @@ func (t target) comment(ctx context.Context, tx pgx.Tx, b NewComment, api *app.A
 		return CommunityReceipt{}, app.Invalid()
 	}
 	t.uid, t.post, t.title, t.State, t.Revision = app.Current(ctx).ID, t.ID, "", state, 1
-	err = tx.QueryRow(ctx, `INSERT INTO core.community_comments(post_id,parent_id,school_id,campus_id,author_id,anonymous,state,body,published_at)
- SELECT $1,nullif($2,'')::uuid,$3,nullif($4,'')::uuid,$5,$6,$7,$8,CASE WHEN $7='published' THEN now() END
- WHERE $2='' OR EXISTS(SELECT FROM core.community_comments WHERE id=nullif($2,'')::uuid AND post_id=$1 AND state='published') RETURNING id::text`,
-		t.post, b.Parent, t.sid, t.cid, t.uid, b.Anonymous, state, t.body).Scan(&t.ID)
+	t.ID, err = sqlc.New(tx).CreateCommunityComment(ctx, sqlc.CreateCommunityCommentParams{
+		PostID:    t.post,
+		Parent:    b.Parent,
+		SchoolID:  t.sid,
+		Campus:    t.cid,
+		Uid:       t.uid,
+		Anonymous: b.Anonymous,
+		State:     state,
+		Body:      t.body,
+	})
 	if err != nil {
 		return CommunityReceipt{}, err
 	}
 	if state == "published" {
-		if _, err = tx.Exec(ctx, "UPDATE core.community_posts SET comment_count=comment_count+1 WHERE id=$1", t.post); err != nil {
+		if err = sqlc.New(tx).AdjustCommentCount(ctx, sqlc.AdjustCommentCountParams{PostID: t.post, Delta: 1}); err != nil {
 			return CommunityReceipt{}, err
 		}
 		if err = notifyComment(ctx, tx, api, t); err != nil {

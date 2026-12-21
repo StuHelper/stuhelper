@@ -107,6 +107,15 @@ func (q *Queries) IdentitySummary(ctx context.Context, username string) (Identit
 	return i, err
 }
 
+const lockProfileByUsername = `-- name: LockProfileByUsername :exec
+SELECT id FROM identity.users WHERE username=$1::text FOR SHARE
+`
+
+func (q *Queries) LockProfileByUsername(ctx context.Context, username string) error {
+	_, err := q.db.Exec(ctx, lockProfileByUsername, username)
+	return err
+}
+
 const profile = `-- name: Profile :one
 SELECT username,display_name,avatar_url,bio,preferred_school,preferred_locale,privacy_settings,username_changed_at,closure_effective_at
 FROM identity.users WHERE id=$1::text::uuid
@@ -241,4 +250,20 @@ func (q *Queries) UpdateProfile(ctx context.Context, arg UpdateProfileParams) er
 		arg.Uid,
 	)
 	return err
+}
+
+const usernameHistory = `-- name: UsernameHistory :one
+SELECT username,username_changed_at FROM identity.users WHERE id=$1::text::uuid FOR UPDATE
+`
+
+type UsernameHistoryRow struct {
+	Username          string             `json:"username"`
+	UsernameChangedAt pgtype.Timestamptz `json:"username_changed_at"`
+}
+
+func (q *Queries) UsernameHistory(ctx context.Context, uid string) (UsernameHistoryRow, error) {
+	row := q.db.QueryRow(ctx, usernameHistory, uid)
+	var i UsernameHistoryRow
+	err := row.Scan(&i.Username, &i.UsernameChangedAt)
+	return i, err
 }

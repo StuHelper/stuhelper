@@ -42,13 +42,6 @@ type position struct{ Title, ID string }
 
 var uuid = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
-// One live member projection shared by add, refresh and the bounded page join.
-// A missing row carries no title. Only the user's previous snapshot may be shown.
-const live = `LATERAL (
- SELECT target_id AS id,short_code,title,school_slug AS slug FROM core.visible_targets
- WHERE target_kind=f.target_kind AND target_id=f.target_id LIMIT 1
-) v`
-
 func list(ctx context.Context, a *app.API, i *itemList) (*out[FavoritePage], error) {
 	var ids []string
 	if i.Targets != "" {
@@ -75,22 +68,29 @@ func list(ctx context.Context, a *app.API, i *itemList) (*out[FavoritePage], err
 			return nil, err
 		}
 	}
-	order := "f.id DESC"
+	var items []FavoriteItem
 	if i.Sort == "name" {
-		order = `f.title_snapshot COLLATE "C",f.id`
+		items, err = app.DecodeRows[FavoriteItem](a.Queries().ListFavoriteItemsName(ctx, sqlc.ListFavoriteItemsNameParams{
+			Uid:       uid,
+			Folder:    i.Folder,
+			Kind:      i.Kind,
+			Query:     i.Q,
+			Ids:       ids,
+			LastID:    pos.ID,
+			LastTitle: pos.Title,
+			PageSize:  int32(i.Limit + 1),
+		}))
+	} else {
+		items, err = app.DecodeRows[FavoriteItem](a.Queries().ListFavoriteItemsNewest(ctx, sqlc.ListFavoriteItemsNewestParams{
+			Uid:      uid,
+			Folder:   i.Folder,
+			Kind:     i.Kind,
+			Query:    i.Q,
+			Ids:      ids,
+			LastID:   pos.ID,
+			PageSize: int32(i.Limit + 1),
+		}))
 	}
-	rows, err := a.Pool().Query(ctx, `WITH page AS MATERIALIZED (
- SELECT * FROM core.favorite_items f WHERE owner_id=$1 AND ($2='' OR folder_id=nullif($2,'')::uuid)
- AND ($3='' OR target_kind=$3) AND ($4='' OR strpos(lower(title_snapshot),lower($4))>0)
- AND ($5::uuid[] IS NULL OR target_id=ANY($5)) AND ($6='' OR CASE WHEN $7='name'
- THEN (title_snapshot COLLATE "C",id)>($8::text,nullif($6,'')::uuid) ELSE id<nullif($6,'')::uuid END)
- ORDER BY `+order+` LIMIT $9)
- SELECT to_jsonb(f)-'owner_id'||jsonb_build_object('available',v.id IS NOT NULL)
- FROM page f LEFT JOIN `+live+` ON true ORDER BY `+order, uid, i.Folder, i.Kind, i.Q, ids, pos.ID, i.Sort, pos.Title, i.Limit+1)
-	if err != nil {
-		return nil, err
-	}
-	items, err := pgx.CollectRows(rows, pgx.RowTo[FavoriteItem])
 	if err != nil {
 		return nil, err
 	}
@@ -102,27 +102,25 @@ func list(ctx context.Context, a *app.API, i *itemList) (*out[FavoritePage], err
 	}
 	return reply(page, err)
 }
-func catalogTable(kind string) string {
-	switch kind {
-	case "course":
-		return "core.courses"
-	case "teacher":
-		return "core.teachers"
-	}
-	return ""
-}
 func (t *FavoriteTarget) canonical(ctx context.Context, tx pgx.Tx) error {
-	table := catalogTable(t.Kind)
-	if table == "" {
+	q := sqlc.New(tx)
+	// Serialize bookmarks with catalog redirection, including a concurrent merge of the canonical entry.
+	var lock, active func(context.Context, string) (string, error)
+	switch t.Kind {
+	case "course":
+		lock, active = q.LockFavoriteCourse, q.LockActiveFavoriteCourse
+	case "teacher":
+		lock, active = q.LockFavoriteTeacher, q.LockActiveFavoriteTeacher
+	default:
 		return nil
 	}
-	// Serialize bookmarks with catalog redirection, including a concurrent merge of the canonical entry.
-	var id string
-	if err := tx.QueryRow(ctx, "SELECT coalesce(canonical_id,id)::text FROM "+table+" WHERE id=$1 FOR SHARE", t.Target).Scan(&id); err != nil {
+	id, err := lock(ctx, t.Target)
+	if err != nil {
 		return err
 	}
 	if !strings.EqualFold(t.Target, id) {
-		if err := tx.QueryRow(ctx, "SELECT id::text FROM "+table+" WHERE id=$1 AND status='active' FOR SHARE", id).Scan(&id); err != nil {
+		id, err = active(ctx, id)
+		if err != nil {
 			return err
 		}
 	}
@@ -148,17 +146,20 @@ func set(ctx context.Context, a *app.API, i *setFavoriteInput) (*out[FavoriteIte
 		if b.Folder == "" {
 			b.Folder = o.folder
 		}
-		err := tx.QueryRow(ctx, `WITH input AS (SELECT $1::text target_kind,$2::uuid target_id)
- SELECT v.short_code,v.slug,v.title FROM input f CROSS JOIN `+live, b.Kind, b.Target).Scan(&item.Code, &item.School, &item.Title)
+		row, err := sqlc.New(tx).VisibleFavoriteTarget(ctx, sqlc.VisibleFavoriteTargetParams{Kind: b.Kind, Target: b.Target})
+		item.Code, item.School, item.Title = row.ShortCode, row.Slug, row.Title
 		if err != nil {
 			return item, err
 		}
-		err = tx.QueryRow(ctx, `INSERT INTO core.favorite_items AS f(owner_id,folder_id,target_kind,target_id,target_code,school_slug,title_snapshot)
- SELECT $1,$2,$3,$4,$5,$6,$7 WHERE (SELECT count(*) FROM core.favorite_items WHERE owner_id=$1)<10000
- OR EXISTS(SELECT FROM core.favorite_items WHERE owner_id=$1 AND target_kind=$3 AND target_id=$4)
- ON CONFLICT(owner_id,target_kind,target_id) DO UPDATE SET folder_id=excluded.folder_id,target_code=excluded.target_code,
- school_slug=excluded.school_slug,title_snapshot=excluded.title_snapshot,revision=f.revision+1,updated_at=now()
- RETURNING to_jsonb(f)-'owner_id'`, o.uid, b.Folder, b.Kind, b.Target, item.Code, item.School, item.Title).Scan(&item)
+		item, err = app.DecodeRow[FavoriteItem](sqlc.New(tx).SetFavoriteItem(ctx, sqlc.SetFavoriteItemParams{
+			Uid:    o.uid,
+			Folder: b.Folder,
+			Kind:   b.Kind,
+			Target: b.Target,
+			Code:   item.Code,
+			School: item.School,
+			Title:  item.Title,
+		}))
 		if err == pgx.ErrNoRows {
 			return item, app.Conflict()
 		}
@@ -182,19 +183,17 @@ func batch(ctx context.Context, a *app.API, key string, ids []string, folder str
 				return FavoriteChange{}, app.Invalid()
 			}
 		}
-		args := []any{o.uid, ids}
-		query := "DELETE FROM core.favorite_items"
-		if folder != "" {
-			query = "UPDATE core.favorite_items SET folder_id=$3,revision=revision+1,updated_at=now()"
-			args = append(args, folder)
+		var affected int64
+		var err error
+		if folder == "" {
+			affected, err = sqlc.New(tx).DeleteFavoriteItems(ctx, sqlc.DeleteFavoriteItemsParams{Uid: o.uid, Ids: ids})
+		} else {
+			affected, err = sqlc.New(tx).MoveFavoriteItems(ctx, sqlc.MoveFavoriteItemsParams{Folder: folder, Uid: o.uid, Ids: ids})
 		}
-		tag, err := tx.Exec(ctx, `WITH locked AS MATERIALIZED (
- SELECT id FROM core.favorite_items WHERE owner_id=$1 AND id=ANY($2::uuid[]) ORDER BY id FOR UPDATE
-) `+query+" WHERE id IN (SELECT id FROM locked)", args...)
-		if err == nil && tag.RowsAffected() != int64(len(ids)) {
+		if err == nil && affected != int64(len(ids)) {
 			return FavoriteChange{}, app.NotFound()
 		}
-		return FavoriteChange{tag.RowsAffected()}, err
+		return FavoriteChange{affected}, err
 	})
 }
 
@@ -210,8 +209,8 @@ func (*Extension) items(a *app.API) {
 			if err := b.canonical(ctx, tx); err != nil {
 				return FavoriteChange{}, err
 			}
-			tag, err := tx.Exec(ctx, "DELETE FROM core.favorite_items WHERE owner_id=$1 AND target_kind=$2 AND target_id=$3", o.uid, b.Kind, b.Target)
-			return FavoriteChange{tag.RowsAffected()}, err
+			affected, err := sqlc.New(tx).RemoveFavoriteTarget(ctx, sqlc.RemoveFavoriteTargetParams{Uid: o.uid, Kind: b.Kind, Target: b.Target})
+			return FavoriteChange{affected}, err
 		})
 	})
 	app.Register(a, op("POST", "/items/{id}/refresh", "refreshFavoriteItem"), write, func(ctx context.Context, i *struct {
@@ -219,15 +218,7 @@ func (*Extension) items(a *app.API) {
 		app.ResourceID
 	}) (*out[FavoriteItem], error) {
 		return run(ctx, a, "refresh", i.Key, i, func(tx pgx.Tx, o owner) (FavoriteItem, error) {
-			var item FavoriteItem
-			err := tx.QueryRow(ctx, `WITH current AS (
- SELECT f.*,v.short_code,v.title,v.slug FROM core.favorite_items f LEFT JOIN `+live+` ON true
- WHERE f.owner_id=$1 AND f.id=$2 FOR UPDATE OF f),
- refreshed AS (UPDATE core.favorite_items f SET target_code=c.short_code,title_snapshot=c.title,school_slug=c.slug,revision=f.revision+1,updated_at=now()
- FROM current c WHERE f.id=c.id AND c.short_code IS NOT NULL RETURNING f.*)
- SELECT to_jsonb(r)-'owner_id'||'{"available":true}'::jsonb FROM refreshed r
- UNION ALL SELECT to_jsonb(c)-'owner_id'||'{"available":false}'::jsonb FROM current c WHERE c.short_code IS NULL`, o.uid, i.ID).Scan(&item)
-			return item, err
+			return app.DecodeRow[FavoriteItem](sqlc.New(tx).RefreshFavoriteItem(ctx, sqlc.RefreshFavoriteItemParams{Uid: o.uid, ID: i.ID}))
 		})
 	})
 	app.Register(a, op("POST", "/items/batch-move", "batchMoveFavoriteItems"), write, func(ctx context.Context, i *struct {
@@ -248,29 +239,22 @@ func (*Extension) items(a *app.API) {
 }
 
 func (*Extension) MoveCatalog(ctx context.Context, tx pgx.Tx, p sqlc.MoveReviewTargetsParams) error {
-	table := catalogTable(p.Kind)
-	if table == "" || p.Source == p.Target {
+	if p.Kind != "course" && p.Kind != "teacher" || p.Source == p.Target {
 		return nil
 	}
 	// Lock both sides together before deleting duplicates and moving the rest.
-	_, err := tx.Exec(ctx, `WITH locked AS MATERIALIZED (
- SELECT id,owner_id,target_id FROM core.favorite_items
- WHERE target_kind=$1 AND target_id IN ($2,$3) ORDER BY id FOR UPDATE
-)
- DELETE FROM core.favorite_items f USING locked src JOIN locked dst ON dst.owner_id=src.owner_id
- WHERE f.id=src.id AND src.target_id=$2 AND dst.target_id=$3`, p.Kind, p.Source, p.Target)
+	err := sqlc.New(tx).DeleteDuplicateFavorites(ctx, sqlc.DeleteDuplicateFavoritesParams{Source: p.Source, Target: p.Target, Kind: p.Kind})
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, "UPDATE core.favorite_items f SET target_id=t.id,target_code=t.short_code,revision=f.revision+1,updated_at=now() FROM "+table+" t WHERE f.target_kind=$1 AND f.target_id=$2 AND t.id=$3 AND t.school_id=$4", p.Kind, p.Source, p.Target, p.Sid)
-	return err
+	if p.Kind == "teacher" {
+		return sqlc.New(tx).MoveTeacherFavorites(ctx, sqlc.MoveTeacherFavoritesParams{Kind: p.Kind, Source: p.Source, Target: p.Target, Sid: p.Sid})
+	}
+	return sqlc.New(tx).MoveCourseFavorites(ctx, sqlc.MoveCourseFavoritesParams{Kind: p.Kind, Source: p.Source, Target: p.Target, Sid: p.Sid})
 }
 func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error {
-	if _, err := tx.Exec(ctx, `WITH locked AS MATERIALIZED (
- SELECT id FROM core.favorite_items WHERE owner_id=$1 ORDER BY id FOR UPDATE
-) DELETE FROM core.favorite_items f USING locked l WHERE f.id=l.id`, uid); err != nil {
+	if err := sqlc.New(tx).DeleteUserFavorites(ctx, uid); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, "DELETE FROM core.favorite_folders WHERE owner_id=$1", uid)
-	return err
+	return sqlc.New(tx).DeleteUserFolders(ctx, uid)
 }

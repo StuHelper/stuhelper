@@ -111,8 +111,7 @@ func Open(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 	if err != nil {
 		return nil, err
 	}
-	var ok bool
-	if err = p.QueryRow(ctx, "SELECT current_setting('server_version_num')::int / 10000 = 18").Scan(&ok); err != nil || !ok {
+	if ok, err := sqlc.New(p).IsPostgres18(ctx); err != nil || !ok {
 		p.Close()
 		if err != nil {
 			return nil, err
@@ -221,18 +220,7 @@ func runtimePool(lc fx.Lifecycle, c Config) (*pgxpool.Pool, error) {
 	}
 	lc.Append(fx.Hook{
 		OnStart: func(ctx context.Context) error {
-			var valid bool
-			err := p.QueryRow(ctx, `SELECT current_setting('server_version_num')::int/10000=18
- AND NOT rolsuper AND NOT rolcreaterole AND NOT rolcreatedb AND rolname=$1
- AND has_table_privilege('platform.audit_logs','SELECT')
- AND has_table_privilege('platform.audit_logs','INSERT')
- AND NOT has_table_privilege('platform.audit_logs','UPDATE,DELETE,TRUNCATE')
- AND NOT has_any_column_privilege('platform.audit_logs','UPDATE')
- AND has_table_privilege('platform.moderation_decisions','SELECT')
- AND has_table_privilege('platform.moderation_decisions','INSERT')
- AND NOT has_table_privilege('platform.moderation_decisions','UPDATE,DELETE,TRUNCATE')
- AND NOT has_any_column_privilege('platform.moderation_decisions','UPDATE')
- FROM pg_roles WHERE rolname=current_user`, c.RuntimeRole).Scan(&valid)
+			valid, err := sqlc.New(p).CheckRuntimeRole(ctx, c.RuntimeRole)
 			if err != nil || !valid {
 				p.Close()
 				if err != nil {

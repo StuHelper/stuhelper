@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/attachment"
 	"github.com/StuHelper/stuhelper/backend/internal/objectstore"
@@ -97,7 +98,9 @@ func (e *Extension) Register(a *app.API) {
 					if err := app.LockUserInTx(ctx, tx, uid, app.UserAllowClosing); err != nil {
 						return err
 					}
-					return tx.QueryRow(ctx, "UPDATE core.media_uploads SET state='aborted',updated_at=now() WHERE id=$1 AND owner_id=$2 AND state='open' RETURNING staging_key", in.ID, uid).Scan(&key)
+					var err error
+					key, err = sqlc.New(tx).AbortMediaUpload(ctx, sqlc.AbortMediaUploadParams{ID: in.ID, Uid: uid})
+					return err
 				})
 				if err != nil {
 					return nil, app.ResourceError(err)
@@ -107,7 +110,9 @@ func (e *Extension) Register(a *app.API) {
 				}
 			}
 			var u Upload
-			err := a.Pool().QueryRow(ctx, `SELECT id::text,state,uploaded_bytes,declared_size,coalesce(asset_id::text,''),coalesce(detected_mime,''),filename,expected_sha256 FROM core.media_uploads WHERE id=$1 AND owner_id=$2`, in.ID, uid).Scan(&u.ID, &u.State, &u.Uploaded, &u.Size, &u.Asset, &u.MIME, &u.Filename, &u.SHA)
+			row, err := a.Queries().GetMediaUpload(ctx, sqlc.GetMediaUploadParams{ID: in.ID, Uid: uid})
+			u.ID, u.State, u.Uploaded, u.Size = row.ID, row.State, row.UploadedBytes, row.DeclaredSize
+			u.Asset, u.MIME, u.Filename, u.SHA = row.AssetID, row.DetectedMime, row.Filename, row.ExpectedSha256
 			return &response{u}, app.ResourceError(err)
 		})
 	}
@@ -132,17 +137,27 @@ func (e *Extension) create(ctx context.Context, a *app.API, in *createUpload) (U
 	return app.RunAuthorized(ctx, opts, func(tx pgx.Tx) (Upload, error) {
 		u := Upload{State: "open", Size: b.Size, Filename: b.Filename, SHA: b.SHA}
 		var sid string
+		var err error
 		if in.School != "" {
-			if err := tx.QueryRow(ctx, "SELECT id::text FROM core.schools WHERE slug=$1 AND status='active'", in.School).Scan(&sid); err != nil {
+			sid, err = sqlc.New(tx).UploadSchoolID(ctx, in.School)
+			if err != nil {
 				return u, err
 			}
 		}
-		if err := tx.QueryRow(ctx, "SELECT uuidv7()::text").Scan(&u.ID); err != nil {
+		u.ID, err = sqlc.New(tx).NewUploadID(ctx)
+		if err != nil {
 			return u, err
 		}
 		if b.Reuse && b.SHA != "" {
 			var blob string
-			err := tx.QueryRow(ctx, `SELECT b.id::text,a.mime_type FROM core.media_assets a JOIN core.media_blobs b ON b.id=a.blob_id WHERE a.owner_id=$1 AND a.purpose=$2 AND a.state IN ('staging','active') AND b.sha256=$3 AND b.size_bytes=$4 AND b.storage_driver=$5 AND b.state='ready' LIMIT 1 FOR UPDATE OF b`, uid, b.Purpose, b.SHA, b.Size, e.Storage.Kind()).Scan(&blob, &u.MIME)
+			row, err := sqlc.New(tx).LockReusableBlob(ctx, sqlc.LockReusableBlobParams{
+				Uid:     uid,
+				Purpose: b.Purpose,
+				Sha:     b.SHA,
+				Size:    b.Size,
+				Driver:  e.Storage.Kind(),
+			})
+			blob, u.MIME = row.ID, row.MimeType
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return u, err
 			}
@@ -156,16 +171,27 @@ func (e *Extension) create(ctx context.Context, a *app.API, in *createUpload) (U
 			}
 		}
 		if u.State == "open" {
-			var count int
-			if err := tx.QueryRow(ctx, "SELECT count(*) FROM core.media_uploads WHERE owner_id=$1 AND state IN ('open','completing') AND expires_at>now()", uid).Scan(&count); err != nil {
+			count, err := sqlc.New(tx).CountOpenUploads(ctx, uid)
+			if err != nil {
 				return u, err
 			}
 			if count >= 20 {
 				return u, app.NewError(429, "rate_limited", "Too many uploads")
 			}
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO core.media_uploads(id,owner_id,school_id,purpose,filename,declared_size,expected_sha256,state,staging_key,uploaded_bytes,detected_mime,asset_id,blob_id)
- VALUES($1::text::uuid,$2,nullif($3,'')::uuid,$4,$5,$6,$7,$8,$1,$9,$10,nullif($11,'')::uuid,(SELECT blob_id FROM core.media_assets WHERE id=nullif($11,'')::uuid))`, u.ID, uid, sid, b.Purpose, b.Filename, b.Size, b.SHA, u.State, u.Uploaded, u.MIME, u.Asset)
+		err = sqlc.New(tx).CreateMediaUpload(ctx, sqlc.CreateMediaUploadParams{
+			ID:       u.ID,
+			Uid:      uid,
+			School:   sid,
+			Purpose:  b.Purpose,
+			Filename: b.Filename,
+			Size:     b.Size,
+			Sha:      b.SHA,
+			State:    u.State,
+			Uploaded: u.Uploaded,
+			Mime:     u.MIME,
+			Asset:    u.Asset,
+		})
 		return u, err
 	})
 }
@@ -176,9 +202,15 @@ func allowsUpload(l attachment.Limits, u Upload, purpose string) bool {
 func attach(ctx context.Context, tx pgx.Tx, u *Upload, uid, purpose, blob string) error {
 	u.State = "ready"
 	u.Uploaded = u.Size
-	return tx.QueryRow(ctx, `WITH ref AS (UPDATE core.media_blobs SET ref_count=ref_count+1,state='ready',updated_at=now() WHERE id=$1 AND state IN ('ready','uploading')
- RETURNING *,CASE WHEN old.state='uploading' THEN pg_notify('stuhelper_media_blob',storage_driver||':'||sha256) END)
- INSERT INTO core.media_assets(owner_id,blob_id,purpose,filename,mime_type,size_bytes,sha256,state) SELECT $2,id,$3,$4,$5,size_bytes,sha256,'staging' FROM ref RETURNING id::text`, blob, uid, purpose, u.Filename, u.MIME).Scan(&u.Asset)
+	var err error
+	u.Asset, err = sqlc.New(tx).CreateMediaAsset(ctx, sqlc.CreateMediaAssetParams{
+		Uid:      uid,
+		Purpose:  purpose,
+		Filename: u.Filename,
+		Mime:     u.MIME,
+		Blob:     blob,
+	})
+	return err
 }
 
 type timedReader struct{ *chunk }
@@ -193,8 +225,8 @@ func (r timedReader) Read(b []byte) (int, error) {
 // can mean the chunk already committed and a new writer took over.
 func restoreChunk(ctx context.Context, pool *pgxpool.Pool, id string, offset int64, dirty *os.File) error {
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, "UPDATE core.media_uploads SET state='open',uploaded_bytes=$2,updated_at=now() WHERE id=$1 AND state='completing' AND uploaded_bytes=$2", id, offset)
-		if err != nil || tag.RowsAffected() == 0 || dirty == nil {
+		affected, err := sqlc.New(tx).ResetMediaUpload(ctx, sqlc.ResetMediaUploadParams{Uploaded: offset, ID: id})
+		if err != nil || affected == 0 || dirty == nil {
 			return err
 		}
 		if err = dirty.Truncate(offset); err != nil {
@@ -212,8 +244,10 @@ func (e *Extension) append(ctx context.Context, a *app.API, in *chunk) (u Upload
 		if err := app.LockUserInTx(ctx, tx, uid, app.UserActiveOnly); err != nil {
 			return err
 		}
-		return tx.QueryRow(ctx, `UPDATE core.media_uploads SET state='completing',updated_at=now() WHERE id=$1 AND owner_id=$2 AND state='open' AND uploaded_bytes=$3 AND expires_at>now()
- RETURNING id::text,filename,declared_size,uploaded_bytes,expected_sha256,purpose,staging_key,coalesce((SELECT slug FROM core.schools WHERE id=school_id),'')`, in.ID, uid, in.Offset).Scan(&u.ID, &u.Filename, &u.Size, &u.Uploaded, &u.SHA, &purpose, &key, &school)
+		row, err := sqlc.New(tx).ClaimMediaUpload(ctx, sqlc.ClaimMediaUploadParams{ID: in.ID, Uid: uid, Uploaded: in.Offset})
+		u.ID, u.Filename, u.Size, u.Uploaded = row.ID, row.Filename, row.DeclaredSize, row.UploadedBytes
+		u.SHA, purpose, key, school = row.ExpectedSha256, row.Purpose, row.StagingKey, row.School
+		return err
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return u, app.Conflict()
@@ -241,7 +275,7 @@ func (e *Extension) append(ctx context.Context, a *app.API, in *chunk) (u Upload
 				}
 				return
 			}
-			_, _ = pool.Exec(cleanup, "UPDATE core.media_uploads SET state='aborted',updated_at=now() WHERE id=$1 AND state='completing'", u.ID)
+			_ = sqlc.New(pool).AbortCompletingUpload(cleanup, u.ID)
 		}
 		_ = e.clean(cleanup, pool, key)
 	}()
@@ -290,7 +324,9 @@ func (e *Extension) append(ctx context.Context, a *app.API, in *chunk) (u Upload
 			if err := app.LockUserInTx(ctx, tx, uid, app.UserActiveOnly); err != nil {
 				return err
 			}
-			return tx.QueryRow(ctx, "UPDATE core.media_uploads SET state='open',uploaded_bytes=$2,updated_at=now() WHERE id=$1 AND state='completing' RETURNING id::text", u.ID, u.Uploaded).Scan(&u.ID)
+			// Recovery must retain the claimed ID when no row is returned.
+			_, err := sqlc.New(tx).AdvanceMediaUpload(ctx, sqlc.AdvanceMediaUploadParams{Uploaded: u.Uploaded, ID: u.ID})
+			return err
 		})
 		return u, err
 	}

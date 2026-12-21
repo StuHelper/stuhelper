@@ -713,6 +713,17 @@ func (q *Queries) ReplaceCourseTeachers(ctx context.Context, arg ReplaceCourseTe
 	return err
 }
 
+const seedCatalogTerms = `-- name: SeedCatalogTerms :exec
+INSERT INTO core.terms(school_id,code,name,starts_on,ends_on)
+ VALUES ($1::text::uuid,'2025-fall','Fall 2025','2025-09-01','2026-01-31'),
+($1::text::uuid,'2026-spring','Spring 2026','2026-02-01','2026-07-31')
+`
+
+func (q *Queries) SeedCatalogTerms(ctx context.Context, schoolID string) error {
+	_, err := q.db.Exec(ctx, seedCatalogTerms, schoolID)
+	return err
+}
+
 const updateCampus = `-- name: UpdateCampus :one
 UPDATE core.campuses AS r SET
     name = $1, short_name = $2, status = $3, revision = revision+1,
