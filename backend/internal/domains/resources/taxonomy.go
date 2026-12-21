@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
-	"github.com/StuHelper/stuhelper/backend/internal/domains/media"
+	"github.com/StuHelper/stuhelper/backend/internal/attachment"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -154,7 +154,7 @@ func (*Extension) taxonomy(a *app.API) {
 		if m.Categories, err = taxonomyList(ctx, a.Pool(), cats, i.School, "", false); err != nil {
 			return nil, err
 		}
-		limits, err := media.Policy(ctx, a, i.School, "resource_file")
+		limits, err := attachment.Policy(ctx, a, i.School, "resource_file")
 		if err != nil {
 			return nil, err
 		}

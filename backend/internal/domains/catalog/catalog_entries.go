@@ -1,11 +1,11 @@
-package app
+package catalog
 
 import (
 	"context"
 	"encoding/json"
 	"reflect"
 
-	"github.com/StuHelper/stuhelper/backend/internal/domains/catalog"
+	"github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/danielgtaylor/huma/v2"
 )
 
@@ -38,7 +38,7 @@ type EntryFields struct {
 	Aliases      []string              `json:"aliases,omitempty" nullable:"false" maxItems:"100"`
 }
 
-func (in EntryFields) applyEntry(e *catalog.Entry) {
+func (in EntryFields) applyEntry(e *Entry) {
 	in.CampusID.set(&e.CampusID)
 	in.DepartmentID.set(&e.DepartmentID)
 	if in.Aliases != nil {
@@ -60,7 +60,7 @@ type CourseFields struct {
 	TeacherIDs  []string               `json:"teacher_ids,omitempty" nullable:"false" maxItems:"200"`
 }
 
-func (in CourseFields) applyCourse(c *catalog.CourseItem) {
+func (in CourseFields) applyCourse(c *CourseItem) {
 	in.applyEntry(&c.Entry)
 	in.CategoryID.set(&c.CategoryID)
 	in.NatureID.set(&c.NatureID)
@@ -88,7 +88,7 @@ type TeacherFields struct {
 	HomepageURL *string `json:"homepage_url,omitempty" maxLength:"2048" pattern:"^(https?://\\S+)?$"`
 }
 
-func (in TeacherFields) applyTeacher(t *catalog.Teacher) {
+func (in TeacherFields) applyTeacher(t *Teacher) {
 	in.applyEntry(&t.Entry)
 	assign(&t.Title, in.Title)
 	assign(&t.Bio, in.Bio)
@@ -123,31 +123,31 @@ type mergeInput struct {
 	ID   string `path:"id" format:"uuid"`
 	Key  string `header:"Idempotency-Key" required:"true"`
 	Body struct {
-		ReasonInput
+		appcore.ReasonInput
 		TargetID       string `json:"target_id" format:"uuid"`
 		SourceRevision int64  `json:"source_revision" minimum:"1"`
 		TargetRevision int64  `json:"target_revision" minimum:"1"`
 	}
 }
 
-func (in mergeInput) merge() catalog.Merge {
-	return catalog.Merge{SourceID: in.ID, TargetID: in.Body.TargetID, SourceRevision: in.Body.SourceRevision, TargetRevision: in.Body.TargetRevision}
+func (in mergeInput) merge() Merge {
+	return Merge{SourceID: in.ID, TargetID: in.Body.TargetID, SourceRevision: in.Body.SourceRevision, TargetRevision: in.Body.TargetRevision}
 }
 
 func (a *routes) entryRoutes() {
-	policy := AdminPolicy(catalogManage, ScopeResource)
+	policy := appcore.AdminPolicy(catalogManage, appcore.ScopeResource)
 	const courses = adminSchoolPath + "/courses"
 	const teachers = adminSchoolPath + "/teachers"
-	Register(a.API, op("POST", courses, "createCourse"), policy, func(ctx context.Context, in *createInput[createCourse]) (*output[catalog.CourseItem], error) {
+	appcore.Register(a.API, op("POST", courses, "createCourse"), policy, func(ctx context.Context, in *createInput[createCourse]) (*output[CourseItem], error) {
 		b := in.Body
 		opt := catalogWrite{api: a, kind: "course", action: "create", school: in.School, reason: b.Reason, key: in.Key, request: in}
-		opt.authorize = func(w *catalog.Writer) error {
+		opt.authorize = func(w *Writer) error {
 			_, err := w.CheckCampus(ctx, b.CampusID.Value)
 			return err
 		}
-		return writeCatalog(ctx, opt, func(tx *catalogTx) (catalog.CourseItem, error) {
-			c := catalog.CourseItem{TeacherIDs: []string{}}
-			c.Entry = catalog.Entry{Record: b.record(), Aliases: []string{}}
+		return writeCatalog(ctx, opt, func(tx *catalogTx) (CourseItem, error) {
+			c := CourseItem{TeacherIDs: []string{}}
+			c.Entry = Entry{Record: b.record(), Aliases: []string{}}
 			c.FormerCodes, c.FormerNames = []string{}, []string{}
 			b.applyCourse(&c)
 			saved, err := tx.SaveCourse(ctx, c)
@@ -159,16 +159,16 @@ func (a *routes) entryRoutes() {
 			return saved, nil
 		})
 	})
-	Register(a.API, op("PATCH", courses+"/{id}", "updateCourse"), policy, func(ctx context.Context, in *patchInput[patchCourse]) (*output[catalog.CourseItem], error) {
+	appcore.Register(a.API, op("PATCH", courses+"/{id}", "updateCourse"), policy, func(ctx context.Context, in *patchInput[patchCourse]) (*output[CourseItem], error) {
 		b := in.Body
 		opt := catalogWrite{api: a, kind: "course", action: "update", exclusive: b.CampusID.Sent, school: in.School, reason: b.Reason}
-		return writeCatalog(ctx, opt, func(tx *catalogTx) (catalog.CourseItem, error) {
+		return writeCatalog(ctx, opt, func(tx *catalogTx) (CourseItem, error) {
 			c, err := tx.Course(ctx, in.ID)
 			if err != nil {
 				return c, err
 			}
 			if c.Revision != b.Revision {
-				return c, Conflict()
+				return c, appcore.Conflict()
 			}
 			tx.before, tx.target = c, c.ID
 			oldCampus := tx.CampusSlug(c.CampusID)
@@ -186,16 +186,16 @@ func (a *routes) entryRoutes() {
 			return saved, nil
 		})
 	})
-	Register(a.API, op("POST", courses+"/{id}/merge", "mergeCourse"), policy, func(ctx context.Context, in *mergeInput) (*output[catalog.CourseItem], error) {
+	appcore.Register(a.API, op("POST", courses+"/{id}/merge", "mergeCourse"), policy, func(ctx context.Context, in *mergeInput) (*output[CourseItem], error) {
 		m := in.merge()
-		var pair catalog.Pair[catalog.CourseItem]
+		var pair Pair[CourseItem]
 		opt := catalogWrite{api: a, kind: "course", action: "merge", school: in.School, reason: in.Body.Reason, key: in.Key, exclusive: true, request: in}
-		opt.authorize = func(w *catalog.Writer) error {
+		opt.authorize = func(w *Writer) error {
 			var err error
 			pair, err = w.CoursePair(ctx, m)
 			return err
 		}
-		return writeCatalog(ctx, opt, func(tx *catalogTx) (catalog.CourseItem, error) {
+		return writeCatalog(ctx, opt, func(tx *catalogTx) (CourseItem, error) {
 			tx.before, tx.target = pair, pair.Source.ID
 			after, err := tx.MergeCourses(ctx, m, pair)
 			if err != nil {
@@ -209,15 +209,15 @@ func (a *routes) entryRoutes() {
 			return after.Target, nil
 		})
 	})
-	Register(a.API, op("POST", teachers, "createTeacher"), policy, func(ctx context.Context, in *createInput[createTeacher]) (*output[catalog.Teacher], error) {
+	appcore.Register(a.API, op("POST", teachers, "createTeacher"), policy, func(ctx context.Context, in *createInput[createTeacher]) (*output[Teacher], error) {
 		b := in.Body
 		opt := catalogWrite{api: a, kind: "teacher", action: "create", school: in.School, reason: b.Reason, key: in.Key, request: in}
-		opt.authorize = func(w *catalog.Writer) error {
+		opt.authorize = func(w *Writer) error {
 			_, err := w.CheckCampus(ctx, b.CampusID.Value)
 			return err
 		}
-		return writeCatalog(ctx, opt, func(tx *catalogTx) (catalog.Teacher, error) {
-			t := catalog.Teacher{Entry: catalog.Entry{Record: b.record(), Aliases: []string{}}}
+		return writeCatalog(ctx, opt, func(tx *catalogTx) (Teacher, error) {
+			t := Teacher{Entry: Entry{Record: b.record(), Aliases: []string{}}}
 			b.applyTeacher(&t)
 			saved, err := tx.SaveTeacher(ctx, t)
 			if err != nil {
@@ -228,16 +228,16 @@ func (a *routes) entryRoutes() {
 			return saved, nil
 		})
 	})
-	Register(a.API, op("PATCH", teachers+"/{id}", "updateTeacher"), policy, func(ctx context.Context, in *patchInput[patchTeacher]) (*output[catalog.Teacher], error) {
+	appcore.Register(a.API, op("PATCH", teachers+"/{id}", "updateTeacher"), policy, func(ctx context.Context, in *patchInput[patchTeacher]) (*output[Teacher], error) {
 		b := in.Body
 		opt := catalogWrite{api: a, kind: "teacher", action: "update", exclusive: b.CampusID.Sent, school: in.School, reason: b.Reason}
-		return writeCatalog(ctx, opt, func(tx *catalogTx) (catalog.Teacher, error) {
+		return writeCatalog(ctx, opt, func(tx *catalogTx) (Teacher, error) {
 			t, err := tx.Teacher(ctx, in.ID)
 			if err != nil {
 				return t, err
 			}
 			if t.Revision != b.Revision {
-				return t, Conflict()
+				return t, appcore.Conflict()
 			}
 			tx.before, tx.target = t, t.ID
 			oldCampus := tx.CampusSlug(t.CampusID)
@@ -255,16 +255,16 @@ func (a *routes) entryRoutes() {
 			return saved, nil
 		})
 	})
-	Register(a.API, op("POST", teachers+"/{id}/merge", "mergeTeacher"), policy, func(ctx context.Context, in *mergeInput) (*output[catalog.Teacher], error) {
+	appcore.Register(a.API, op("POST", teachers+"/{id}/merge", "mergeTeacher"), policy, func(ctx context.Context, in *mergeInput) (*output[Teacher], error) {
 		m := in.merge()
-		var pair catalog.Pair[catalog.Teacher]
+		var pair Pair[Teacher]
 		opt := catalogWrite{api: a, kind: "teacher", action: "merge", school: in.School, reason: in.Body.Reason, key: in.Key, exclusive: true, request: in}
-		opt.authorize = func(w *catalog.Writer) error {
+		opt.authorize = func(w *Writer) error {
 			var err error
 			pair, err = w.TeacherPair(ctx, m)
 			return err
 		}
-		return writeCatalog(ctx, opt, func(tx *catalogTx) (catalog.Teacher, error) {
+		return writeCatalog(ctx, opt, func(tx *catalogTx) (Teacher, error) {
 			tx.before, tx.target = pair, pair.Source.ID
 			after, err := tx.MergeTeachers(ctx, m, pair)
 			if err != nil {

@@ -8,7 +8,7 @@ import (
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
-	"github.com/StuHelper/stuhelper/backend/internal/domains/media"
+	"github.com/StuHelper/stuhelper/backend/internal/attachment"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/moderation"
 	"github.com/StuHelper/stuhelper/backend/internal/number"
 	"github.com/jackc/pgx/v5"
@@ -77,7 +77,7 @@ func (r target) queue(ctx context.Context, tx pgx.Tx, kind, actor, category, rea
 }
 
 type rules struct {
-	media.Limits
+	attachment.Limits
 	count int
 	mode  string
 }
@@ -87,16 +87,16 @@ func settings(ctx context.Context, q *sqlc.Queries, school string) (rules, error
 	if err != nil {
 		return rules{}, err
 	}
-	s, err := app.ResolvePolicies(rows, school, []app.Definition{files, mode, media.Enabled, media.Groups, media.Size})
+	s, err := app.ResolvePolicies(rows, school, []app.Definition{files, mode, attachment.Enabled, attachment.Groups, attachment.Size})
 	if err != nil {
 		return rules{}, err
 	}
 	var r rules
 	r.count, _ = app.PolicyValue(s, files)
 	r.mode, _ = app.PolicyValue(s, mode)
-	r.Enabled, _ = app.PolicyValue(s, media.Enabled)
-	r.Groups, _ = app.PolicyValue(s, media.Groups)
-	n, _ := app.PolicyValue(s, media.Size)
+	r.Enabled, _ = app.PolicyValue(s, attachment.Enabled)
+	r.Groups, _ = app.PolicyValue(s, attachment.Groups)
+	n, _ := app.PolicyValue(s, attachment.Size)
 	r.Max = int64(n) << 20
 	if !r.Enabled {
 		return r, app.Forbidden()
@@ -186,7 +186,7 @@ func save(ctx context.Context, tx pgx.Tx, r target, b Edit) (receipt, error) {
 			return receipt{}, err
 		}
 	}
-	if err = media.Release(ctx, tx, r.uid, "resources", r.ID); err != nil {
+	if err = attachment.Release(ctx, tx, r.uid, "resources", r.ID); err != nil {
 		return receipt{}, err
 	}
 	err = tx.QueryRow(ctx, `UPDATE core.resources SET pending_version_id=$2,revision=$3,updated_at=now(),course_id=$4,teacher_id=nullif($5,'')::uuid,term_id=nullif($6,'')::uuid,directory_id=nullif($7,'')::uuid,
@@ -273,7 +273,7 @@ func (e *Extension) writes(a *app.API) {
 					if err := removeDraft(ctx, tx, r.ID); err != nil {
 						return receipt{}, err
 					}
-					if err := media.Release(ctx, tx, r.uid, "resources", r.ID); err != nil {
+					if err := attachment.Release(ctx, tx, r.uid, "resources", r.ID); err != nil {
 						return receipt{}, err
 					}
 					r.State = "removed"

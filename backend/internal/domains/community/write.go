@@ -8,7 +8,7 @@ import (
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
-	"github.com/StuHelper/stuhelper/backend/internal/domains/media"
+	"github.com/StuHelper/stuhelper/backend/internal/attachment"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/moderation"
 	"github.com/StuHelper/stuhelper/backend/internal/number"
 	"github.com/jackc/pgx/v5"
@@ -93,11 +93,11 @@ func (t target) policy(ctx context.Context, tx pgx.Tx, anon bool) (string, error
 	if err != nil {
 		return "", err
 	}
-	values, err := app.ResolvePolicies(rows, t.school, []app.Definition{mode, anonymous, media.PostsEnabled})
+	values, err := app.ResolvePolicies(rows, t.school, []app.Definition{mode, anonymous, attachment.PostsEnabled})
 	if err != nil {
 		return "", err
 	}
-	enabled, _ := app.PolicyValue(values, media.PostsEnabled)
+	enabled, _ := app.PolicyValue(values, attachment.PostsEnabled)
 	allow, _ := app.PolicyValue(values, anonymous)
 	if !enabled || anon && !allow {
 		return "", app.Forbidden()
@@ -133,7 +133,7 @@ func (t target) images(ctx context.Context, tx pgx.Tx, ids []string) error {
 		if err != nil {
 			return err
 		}
-		if !media.RasterImage(mime) || size > media.CommunityImageMax {
+		if !attachment.RasterImage(mime) || size > attachment.CommunityImageMax {
 			return app.Invalid()
 		}
 	}
@@ -146,7 +146,7 @@ func (t target) images(ctx context.Context, tx pgx.Tx, ids []string) error {
 			return err
 		}
 	}
-	return media.Release(ctx, tx, t.uid, "community", t.ID)
+	return attachment.Release(ctx, tx, t.uid, "community", t.ID)
 }
 func (t target) save(ctx context.Context, tx pgx.Tx, b CommunityFields, channel string) (CommunityReceipt, error) {
 	create := t.ID == ""
@@ -269,13 +269,13 @@ type NewComment struct {
 	Body      string `json:"body" minLength:"1" maxLength:"4000"`
 }
 
-func notifyComment(ctx context.Context, tx pgx.Tx, notify app.NotifyFunc, t target) error {
+func notifyComment(ctx context.Context, tx pgx.Tx, api *app.API, t target) error {
 	recipients, err := sqlc.New(tx).CommunityCommentRecipients(ctx, t.ID)
 	if err != nil {
 		return err
 	}
 	for _, r := range recipients {
-		if err = notify(ctx, tx, app.NotificationEvent{OwnerID: r.Uid, ActorID: t.uid, SourceModule: "community", TargetKind: r.TargetKind,
+		if err = api.NotifyTx(ctx, tx, app.NotificationEvent{OwnerID: r.Uid, ActorID: t.uid, SourceModule: "community", TargetKind: r.TargetKind,
 			TargetID: r.Target, TitleKey: "interaction.reply", DedupKey: "reply:" + t.ID + ":" + r.Uid}); err != nil {
 			return err
 		}
@@ -283,7 +283,7 @@ func notifyComment(ctx context.Context, tx pgx.Tx, notify app.NotifyFunc, t targ
 	return nil
 }
 
-func (t target) comment(ctx context.Context, tx pgx.Tx, b NewComment, notify app.NotifyFunc) (CommunityReceipt, error) {
+func (t target) comment(ctx context.Context, tx pgx.Tx, b NewComment, api *app.API) (CommunityReceipt, error) {
 	if !t.live {
 		return CommunityReceipt{}, app.NotFound()
 	}
@@ -307,7 +307,7 @@ func (t target) comment(ctx context.Context, tx pgx.Tx, b NewComment, notify app
 		if _, err = tx.Exec(ctx, "UPDATE core.community_posts SET comment_count=comment_count+1 WHERE id=$1", t.post); err != nil {
 			return CommunityReceipt{}, err
 		}
-		if err = notifyComment(ctx, tx, notify, t); err != nil {
+		if err = notifyComment(ctx, tx, api, t); err != nil {
 			return CommunityReceipt{}, err
 		}
 	}

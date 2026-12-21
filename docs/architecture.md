@@ -6,9 +6,9 @@
 
 - **单向依赖**：采用双仓 Open-Core 结构，只有外部扩展仓依赖本公开仓。本仓可独立完成启动、代码生成、构建、测试与发布，不包含任何私有扩展代码、特定高校数据或生产部署配置。
 - **公开核心范围**：包含 `platform` 基础底座，以及 `catalog`、`reviews`、`resources`、`community`、`profiles`、`moderation`、`favorites`、`notifications`、`search`、`open-platform`、`storage`、`media` 等通用校园业务模块和全部存储驱动适配器（`local`、`s3`、`cos`、`bhpan` 等）。站内校园群组（`groups`）按需后置，QQ群管理（`qq_groups`、Koishi、NapCat）仅在私有扩展实现，复用 `platform.role_bindings.group_id`。
-- **编译期扩展接入（按需引入 SPI）**：风控策略、实名学籍核验、计费账务、校务同步及生产运维能力由扩展侧按需实现。后端通过 `backend/pkg/app` 的 `Extension` 接口组装路由、数据库迁移、最小权限授权、业务策略与后台任务（单实例认证/合规钩子重复注册在启动期直接拒绝，风控 `GuardHook` 按注册顺序链式执行）；Web、Admin、小程序及后续原生客户端共用同一套 OpenAPI 契约，通过 `@stuhelper/client-core` 的 `ClientExtension` 在构建期注册扩展路由、菜单与语言包（`createShell` 支持扩展路由按同 `path` 覆盖核心默认路由；公开核心默认保留 StuHelper 品牌与 API/Store 门户展示，私有仓同时维护 `prod-builds/admin` 与 `prod-builds/web` 发行装配）。严格遵循 **Just-in-Time SPI** 原则，不提前多个里程碑预埋没有真实调用方的空接口。
-- **核心模块与公开接口**：`backend/pkg/app` 通过类型别名和薄封装公开稳定接口。HTTP 注册、策略读取、事务授权、幂等、审计、审核调度和 River 任务注册集中在 `backend/internal/appcore`。目录、评课、账号等既有路由保留原位置。`app.New` 创建存储、媒体和资料扩展，共用同一套驱动。内部扩展依赖 `appcore`，不反向导入 `pkg/app`。契约导出和权限初始化均可在没有数据库连接或 River 客户端的情况下注册路由。
-- **M4 扩展接口复核**：以下为 M0/M1a 提前预埋且已有单测的扩展钩子——`backend/internal/appcore/spi.go` 中的 `AuthProvider`、`ConsentHook`、`VerificationHook`，以及 `packages/client-core/src/extensions.ts` / `packages/vue-core/src/ContentGuardSlot.vue` 中的 `contentOverlay` 与 `guardChallengeHandler`。M3 期间不再新增任何无真实调用方的空钩子；M4 验收时逐项确认调用方，删除未使用的接口。
+- **编译期扩展接入（按需引入 SPI）**：风控策略、实名学籍核验、计费账务、校务同步及生产运维能力由扩展侧按需实现。后端通过 `backend/pkg/app` 的 `Extension` 接口组装路由、数据库迁移、最小权限授权、业务策略与后台任务（会话认证与协议同意由核心执行，风控 `GuardHook` 按注册顺序链式执行）；Web、Admin、小程序及后续原生客户端共用同一套 OpenAPI 契约，通过 `@stuhelper/client-core` 的 `ClientExtension` 在构建期注册扩展路由、菜单与语言包（`createShell` 支持扩展路由按同 `path` 覆盖核心默认路由；公开核心默认保留 StuHelper 品牌与 API/Store 门户展示，私有仓同时维护 `prod-builds/admin` 与 `prod-builds/web` 发行装配）。严格遵循 **Just-in-Time SPI** 原则，不提前多个里程碑预埋没有真实调用方的空接口。
+- **核心模块与公开接口**：`backend/pkg/app` 通过类型别名和薄封装公开稳定接口。HTTP 注册、策略读取、事务授权、幂等、审计、审核调度和 River 任务注册集中在 `backend/internal/appcore`。账号、目录、搜索、学期和评课路由在 `backend/internal/domains` 中按域注册。每次构建 API 时，组合根创建一组内建扩展。路由、审核、作业和清理共用同一组实例，通知统一通过当前 API 在业务事务内入队。目录和评课共用 `internal/academic` 中的学期与评分定义，目录通过组合根注入的函数读取评课阈值。媒体、社区和资料通过 `internal/attachment` 与 `internal/objectstore` 共用附件规则及存储能力。内部扩展依赖 `appcore`，不反向导入 `pkg/app`。契约导出和权限初始化均可在没有数据库连接或 River 客户端的情况下注册路由。
+- **M4 扩展接口复核**：前端保留 `packages/client-core/src/extensions.ts` / `packages/vue-core/src/ContentGuardSlot.vue` 中的 `contentOverlay` 与 `guardChallengeHandler`。M3 期间不再新增任何无真实调用方的空钩子；M4 验收时逐项确认调用方，删除未使用的接口。
 
 ## 2. 技术栈选型
 

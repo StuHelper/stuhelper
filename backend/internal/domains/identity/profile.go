@@ -1,4 +1,4 @@
-package app
+package identity
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
+	"github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -49,9 +50,9 @@ type profileInput struct {
 }
 
 func profile(ctx context.Context, q *sqlc.Queries) (*output[Profile], error) {
-	row, err := q.Profile(ctx, Current(ctx).ID)
+	row, err := q.Profile(ctx, appcore.Current(ctx).ID)
 	if err != nil {
-		return nil, ResourceError(err)
+		return nil, appcore.ResourceError(err)
 	}
 	p := Profile{
 		Username:        row.Username,
@@ -88,12 +89,12 @@ func reservedUsername(name string) bool {
 func (a *routes) updateProfile(ctx context.Context, in *profileInput) (*output[Profile], error) {
 	v := in.Body
 	if v.Username != nil && reservedUsername(*v.Username) {
-		return nil, NewError(400, "invalid", "Reserved username")
+		return nil, appcore.NewError(400, "invalid", "Reserved username")
 	}
 	if v.DisplayName != nil && strings.TrimSpace(*v.DisplayName) == "" {
-		return nil, Invalid()
+		return nil, appcore.Invalid()
 	}
-	args := sqlc.UpdateProfileParams{Uid: Current(ctx).ID, Username: optionalText(v.Username),
+	args := sqlc.UpdateProfileParams{Uid: appcore.Current(ctx).ID, Username: optionalText(v.Username),
 		DisplayName: optionalText(v.DisplayName), Bio: optionalText(v.Bio), AvatarUrl: optionalText(v.AvatarURL),
 		PreferredSchool: optionalText(v.PreferredSchool), PreferredLocale: optionalText(v.PreferredLocale)}
 	if v.Privacy != nil {
@@ -103,13 +104,13 @@ func (a *routes) updateProfile(ctx context.Context, in *profileInput) (*output[P
 		}
 		args.PrivacySettings = data
 	}
-	days, err := GlobalPolicy(ctx, a.Store(), RenameDays)
+	days, err := appcore.GlobalPolicy(ctx, a.Store(), appcore.RenameDays)
 	if err != nil {
 		return nil, err
 	}
 	var result *output[Profile]
 	err = pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
-		if err := LockUserInTx(ctx, tx, args.Uid, UserActiveOnly); err != nil {
+		if err := appcore.LockUserInTx(ctx, tx, args.Uid, appcore.UserActiveOnly); err != nil {
 			return err
 		}
 		if v.Username != nil {
@@ -119,7 +120,7 @@ func (a *routes) updateProfile(ctx context.Context, in *profileInput) (*output[P
 				return err
 			}
 			if old != *v.Username && days > 0 && changedAt.Valid && time.Since(changedAt.Time) < time.Duration(days)*24*time.Hour {
-				return NewError(429, "rate_limited", "Username change cooldown active")
+				return appcore.NewError(429, "rate_limited", "Username change cooldown active")
 			}
 		}
 		q := sqlc.New(tx)
@@ -130,7 +131,7 @@ func (a *routes) updateProfile(ctx context.Context, in *profileInput) (*output[P
 		result, err = profile(ctx, q)
 		return err
 	})
-	return result, ResourceError(err)
+	return result, appcore.ResourceError(err)
 }
 
 type closure struct {
@@ -138,19 +139,19 @@ type closure struct {
 }
 
 func (a *routes) notifyClosure(ctx context.Context, tx pgx.Tx, uid, key, token string) error {
-	return a.NotifyTx(ctx, tx, NotificationEvent{OwnerID: uid, SourceModule: "identity", TargetKind: "account",
+	return a.NotifyTx(ctx, tx, appcore.NotificationEvent{OwnerID: uid, SourceModule: "identity", TargetKind: "account",
 		TitleKey: key, DedupKey: "closure:" + uid + ":" + key + ":" + token})
 }
 
 func (a *routes) requestClosure(ctx context.Context, _ *struct{}) (*output[closure], error) {
-	days, err := GlobalPolicy(ctx, a.Store(), ClosureDays)
+	days, err := appcore.GlobalPolicy(ctx, a.Store(), appcore.ClosureDays)
 	if err != nil {
 		return nil, err
 	}
-	uid := Current(ctx).ID
+	uid := appcore.Current(ctx).ID
 	var request sqlc.RequestClosureRow
 	err = pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
-		if err := GuardClosure(ctx, tx, uid); err != nil {
+		if err := appcore.GuardClosure(ctx, tx, uid); err != nil {
 			return err
 		}
 		var e error
@@ -161,20 +162,20 @@ func (a *routes) requestClosure(ctx context.Context, _ *struct{}) (*output[closu
 		return a.notifyClosure(ctx, tx, uid, "account.closure_requested", request.Token)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, Conflict()
+		return nil, appcore.Conflict()
 	}
 	return &output[closure]{closure{request.ClosureEffectiveAt.Time}}, err
 }
 
 func (a *routes) cancelClosure(ctx context.Context, _ *struct{}) (*struct{}, error) {
-	uid := Current(ctx).ID
+	uid := appcore.Current(ctx).ID
 	err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
-		if err := LockUserInTx(ctx, tx, uid, UserAllowClosing); err != nil {
+		if err := appcore.LockUserInTx(ctx, tx, uid, appcore.UserAllowClosing); err != nil {
 			return err
 		}
 		token, err := sqlc.New(tx).CancelClosure(ctx, uid)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return Conflict()
+			return appcore.Conflict()
 		}
 		if err != nil {
 			return err
@@ -190,37 +191,37 @@ type usernameInput struct {
 
 type piiInput struct {
 	Username string `path:"username"`
-	Body     *ReasonInput
+	Body     *appcore.ReasonInput
 }
 
 func (a *routes) readPII(ctx context.Context, in *piiInput) (*output[sqlc.IdentitySummaryRow], error) {
 	var summary sqlc.IdentitySummaryRow
-	err := a.Audited(ctx, in.Body.Value(), func(tx pgx.Tx) (AuditEvent, error) {
+	err := a.Audited(ctx, in.Body.Value(), func(tx pgx.Tx) (appcore.AuditEvent, error) {
 		if _, err := tx.Exec(ctx, "SELECT id FROM identity.users WHERE username=$1 FOR SHARE", in.Username); err != nil {
-			return AuditEvent{}, err
+			return appcore.AuditEvent{}, err
 		}
-		if _, err := AuthorizeInTx(ctx, tx, "profiles.pii.read", GlobalScope, in.Body.Value()); err != nil {
-			return AuditEvent{}, err
+		if _, err := appcore.AuthorizeInTx(ctx, tx, "profiles.pii.read", appcore.GlobalScope, in.Body.Value()); err != nil {
+			return appcore.AuditEvent{}, err
 		}
 		var err error
 		summary, err = sqlc.New(tx).IdentitySummary(ctx, in.Username)
-		return AuditEvent{Action: "profiles.pii.read", Kind: "user", Target: summary.ID, Scope: GlobalScope}, err
+		return appcore.AuditEvent{Action: "profiles.pii.read", Kind: "user", Target: summary.ID, Scope: appcore.GlobalScope}, err
 	})
 	return &output[sqlc.IdentitySummaryRow]{summary}, err
 }
 
 func (a *routes) profileRoutes() {
-	read := RoutePolicy{Auth: Member, Cache: CachePrivateETag, Guard: None, Consent: Required}
-	write := RoutePolicy{Auth: Member, Cache: CacheNoStore, Guard: None, Consent: Required}
-	public := RoutePolicy{Auth: Public, Cache: CachePublicETag, Guard: None, Consent: Exempt}
-	Register(a.API, op("GET", "/api/v1/profile/me", "myProfile"), read, func(ctx context.Context, _ *struct{}) (*output[Profile], error) {
+	read := appcore.RoutePolicy{Auth: appcore.Member, Cache: appcore.CachePrivateETag, Guard: appcore.None, Consent: appcore.Required}
+	write := appcore.RoutePolicy{Auth: appcore.Member, Cache: appcore.CacheNoStore, Guard: appcore.None, Consent: appcore.Required}
+	public := appcore.RoutePolicy{Auth: appcore.Public, Cache: appcore.CachePublicETag, Guard: appcore.None, Consent: appcore.Exempt}
+	appcore.Register(a.API, op("GET", "/api/v1/profile/me", "myProfile"), read, func(ctx context.Context, _ *struct{}) (*output[Profile], error) {
 		return profile(ctx, a.Queries())
 	})
-	Register(a.API, op("PATCH", "/api/v1/profile/me", "updateProfile"), write, a.updateProfile)
-	Register(a.API, op("POST", "/api/v1/profile/closure", "requestClosure"), write, a.requestClosure)
-	Register(a.API, op("DELETE", "/api/v1/profile/closure", "cancelClosure"), write, a.cancelClosure)
-	Register(a.API, op("GET", "/api/v1/users/{username}", "publicProfile"), public, func(ctx context.Context, in *usernameInput) (*output[sqlc.PublicProfileRow], error) {
+	appcore.Register(a.API, op("PATCH", "/api/v1/profile/me", "updateProfile"), write, a.updateProfile)
+	appcore.Register(a.API, op("POST", "/api/v1/profile/closure", "requestClosure"), write, a.requestClosure)
+	appcore.Register(a.API, op("DELETE", "/api/v1/profile/closure", "cancelClosure"), write, a.cancelClosure)
+	appcore.Register(a.API, op("GET", "/api/v1/users/{username}", "publicProfile"), public, func(ctx context.Context, in *usernameInput) (*output[sqlc.PublicProfileRow], error) {
 		row, err := a.Queries().PublicProfile(ctx, in.Username)
-		return &output[sqlc.PublicProfileRow]{row}, ResourceError(err)
+		return &output[sqlc.PublicProfileRow]{row}, appcore.ResourceError(err)
 	})
 }

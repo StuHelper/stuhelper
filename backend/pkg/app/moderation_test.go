@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"crypto/rand"
 	"fmt"
 	"regexp"
 	"slices"
@@ -10,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
+	"github.com/StuHelper/stuhelper/backend/internal/academic"
+	"github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/catalog"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/moderation"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/reviews"
@@ -27,12 +28,13 @@ type duplicateHandler struct{ reviews.Handler }
 func (duplicateHandler) Capability() string { return "duplicate" }
 func (duplicateHandler) Register(*API)      {}
 func TestModerationDuplicateHandler(t *testing.T) {
+	t.Parallel()
 	if _, err := New(duplicateHandler{}).Build(Config{}, nil); err == nil || !strings.Contains(err.Error(), "duplicate or empty moderation content kind") {
 		t.Fatal(err)
 	}
 }
 func (f reviewFixture) waiting() []moderation.Task {
-	return decode[taskPage](f.root.t, f.root.do("GET", taskList+"?state=waiting", "", 200)).Items
+	return decode[appcore.TaskPage](f.root.t, f.root.do("GET", taskList+"?state=waiting", "", 200)).Items
 }
 func decisionPath(id string) string { return taskList + "/" + id + "/decisions" }
 func (f reviewFixture) decision(id, action string) {
@@ -49,6 +51,7 @@ func (f reviewFixture) auditAccess(enabled bool) {
 }
 
 func TestModerationModesAndAtomicity(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	m, root := f.member, f.root
 	published := f.post()
@@ -116,7 +119,7 @@ func TestModerationModesAndAtomicity(t *testing.T) {
 	if preview.Preview.Body != published.Body || preview.Preview.OriginalBody != published.Body || preview.Preview.ProposedBody != "held append" {
 		t.Fatal(preview)
 	}
-	summary := decode[moderationSummary](t, root.do("GET", "admin/moderation/summary", "", 200))
+	summary := decode[appcore.ModerationSummary](t, root.do("GET", "admin/moderation/summary", "", 200))
 	if summary.Waiting != 3 || summary.Decided != 1 {
 		t.Fatal(summary)
 	}
@@ -142,6 +145,7 @@ func TestModerationModesAndAtomicity(t *testing.T) {
 }
 
 func TestModerationRequestsAndReports(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	r := f.post()
 	path := "reviews/" + r.ShortCode
@@ -151,12 +155,12 @@ func TestModerationRequestsAndReports(t *testing.T) {
 	}
 	f.root.do("POST", path+"/actions", `{"action":"report","reason":"why"}`, 422)
 	id := action(f.root, `{"action":"report","category":"spam","reason":"rule"}`)
-	summary := decode[moderationSummary](t, f.root.do("GET", "admin/moderation/summary?school=east&campus=main", "", 200))
+	summary := decode[appcore.ModerationSummary](t, f.root.do("GET", "admin/moderation/summary?school=east&campus=main", "", 200))
 	if summary.ByCategory["spam"] != 1 {
 		t.Fatal(summary)
 	}
 	for query, want := range map[string]int{"category=spam&q=RULE": 1, "category=other": 0, "q=unknown": 0, "q=" + r.ShortCode: 1} {
-		if page := decode[taskPage](t, f.root.do("GET", taskList+"?"+query, "", 200)); len(page.Items) != want {
+		if page := decode[appcore.TaskPage](t, f.root.do("GET", taskList+"?"+query, "", 200)); len(page.Items) != want {
 			t.Fatal(query, page)
 		}
 	}
@@ -183,20 +187,21 @@ func TestModerationRequestsAndReports(t *testing.T) {
 	f.member.do("GET", path, "", 404)
 	f.count(6, "SELECT count(*) FROM platform.moderation_decisions WHERE target_id=$1", r.ID)
 	history := reviewAdmin + r.ID + "/decisions?limit=3"
-	first := decode[decisionPage](t, f.root.do("GET", history, "", 200))
+	first := decode[reviews.DecisionPage](t, f.root.do("GET", history, "", 200))
 	if len(first.Items) != 3 || first.Items[0].Action != "remove" || first.NextID == "" {
 		t.Fatal(first)
 	}
-	second := decode[decisionPage](t, f.root.do("GET", history+"&before_id="+first.NextID, "", 200))
+	second := decode[reviews.DecisionPage](t, f.root.do("GET", history+"&before_id="+first.NextID, "", 200))
 	if len(second.Items) != 3 || second.Items[2].Category != "spam" || second.NextID != "" || second.Items[0].ID >= first.NextID {
 		t.Fatal(second)
 	}
 }
 
 func TestModerationPrivacyAndRevocation(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	root, operator := f.root, f.member
-	identity := decode[Principal](t, operator.do("GET", "auth/session", "", 200))
+	identity := decode[appcore.Principal](t, operator.do("GET", "auth/session", "", 200))
 	r := f.post()
 	path := "reviews/" + r.ShortCode
 	report := decode[reviews.ActionResult](t, root.do("POST", path+"/actions", `{"action":"report","category":"spam","reason":"test"}`, 200))
@@ -253,7 +258,7 @@ func TestModerationPrivacyAndRevocation(t *testing.T) {
 	f.count(2, "SELECT count(*) FROM platform.audit_logs WHERE action='reviews.author.read' AND school='east' AND campus='main' AND module='reviews' AND group_id='*' AND target_id=$1", r.ID)
 	for _, location := range []struct{ school, campus string }{{"east", "south"}, {"west", "north"}} {
 		page := decode[catalog.CoursesPage](t, root.do("GET", "schools/"+location.school+"/courses?campus="+location.campus, "", 200))
-		terms := decode[[]reviews.Term](t, root.do("GET", "schools/"+location.school+"/terms", "", 200))
+		terms := decode[[]academic.Term](t, root.do("GET", "schools/"+location.school+"/terms", "", 200))
 		other := reviewFixture{root: root, member: operator, course: page.Items[0], terms: terms}
 		target := decode[reviews.Review](t, operator.do("POST", "schools/"+location.school+"/reviews", other.body(), 200))
 		bad := reviewAdmin + target.ID
@@ -305,33 +310,12 @@ func (h *notesHandler) ApplyDecision(_ context.Context, _ pgx.Tx, t moderation.T
 }
 
 func TestModerationPluginIsolationAndBatch(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
-	d := testpg.New(t)
-	t.Setenv("STUHELPER_STORAGE_ROOT", t.TempDir())
-	c := Config{DatabaseURL: d.Owner, RuntimeRole: d.Role, Origins: localOrigin, DevSeed: true, LocalAuth: true, CursorKey: rand.Text() + rand.Text()}
 	ext := &notesHandler{revs: map[string]int32{}}
-	b := New(ext)
-	if err := b.Migrate(ctx, c); err != nil {
-		t.Fatal(err)
-	}
-	owner, err := Open(ctx, d.Owner)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(owner.Close)
-	if _, err = owner.Exec(ctx, b.PrintGrants(c)); err != nil {
-		t.Fatal(err)
-	}
-	runtime, err := Open(ctx, d.Runtime)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(runtime.Close)
-	c.DatabaseURL, c.DevSeed = d.Runtime, false
-	api, err := b.Build(c, runtime)
-	if err != nil {
-		t.Fatal(err)
-	}
+	api, owner := testAPI(t, Config{DevSeed: true, LocalAuth: true}, ext)
+	runtime := api.Pool()
+	var err error
 	root, mod := client{t: t, api: api}, client{t: t, api: api}
 	root.login("admin")
 	mod.login("member")
@@ -359,10 +343,10 @@ func TestModerationPluginIsolationAndBatch(t *testing.T) {
 	// Queue-only review moderator cannot see or touch notes tasks.
 	revRole := root.createRole("rev_mod", moderationPermission)
 	revBind := root.grant("member", revRole, `,"school":"east","campus":"main","module":"reviews"`)
-	if sum := decode[moderationSummary](t, mod.do("GET", "admin/moderation/summary?school=east&campus=main", "", 200)); sum.Waiting != 0 || !slices.Equal(sum.Modules, []string{"reviews"}) {
+	if sum := decode[appcore.ModerationSummary](t, mod.do("GET", "admin/moderation/summary?school=east&campus=main", "", 200)); sum.Waiting != 0 || !slices.Equal(sum.Modules, []string{"reviews"}) {
 		t.Fatal("review moderator saw notes summary", sum)
 	}
-	if page := decode[taskPage](t, mod.do("GET", taskList+"?school=east&campus=main", "", 200)); len(page.Items) != 0 {
+	if page := decode[appcore.TaskPage](t, mod.do("GET", taskList+"?school=east&campus=main", "", 200)); len(page.Items) != 0 {
 		t.Fatal("review moderator saw notes tasks", page)
 	}
 	mod.do("GET", taskList+"/"+task1, "", 403)
@@ -373,17 +357,17 @@ func TestModerationPluginIsolationAndBatch(t *testing.T) {
 	// Notes moderator sees, previews, searches, single-decides and batch-decides only notes tasks.
 	notesRole := root.createRole("notes_mod", moderationPermission)
 	root.grant("member", notesRole, `,"school":"east","campus":"main","module":"notes"`)
-	if sum := decode[moderationSummary](t, mod.do("GET", "admin/moderation/summary?school=east&campus=main", "", 200)); sum.Waiting != 2 || !slices.Equal(sum.Modules, []string{"notes"}) {
+	if sum := decode[appcore.ModerationSummary](t, mod.do("GET", "admin/moderation/summary?school=east&campus=main", "", 200)); sum.Waiting != 2 || !slices.Equal(sum.Modules, []string{"notes"}) {
 		t.Fatal("notes moderator summary mismatch", sum)
 	}
-	if page := decode[taskPage](t, mod.do("GET", taskList+"?school=east&campus=main&q=FIRST", "", 200)); len(page.Items) != 1 || page.Items[0].ID != task1 {
+	if page := decode[appcore.TaskPage](t, mod.do("GET", taskList+"?school=east&campus=main&q=FIRST", "", 200)); len(page.Items) != 1 || page.Items[0].ID != task1 {
 		t.Fatal("notes keyword search failed", page)
 	}
 	preview := decode[moderation.TaskDetail](t, mod.do("GET", taskList+"/"+task1, "", 200))
 	if preview.Preview.Title != "Note preview" || preview.Preview.Body != "first note" {
 		t.Fatal(preview)
 	}
-	receipts := decode[[]DecisionReceipt](t, mod.do("POST", taskList+"/batch?school=east&campus=main&module=notes", fmt.Sprintf(`{"items":[{"id":%q,"expected_revision":1},{"id":%q,"expected_revision":1}],"action":"approve","reason":"verified"}`, task1, task2), 200))
+	receipts := decode[[]appcore.DecisionReceipt](t, mod.do("POST", taskList+"/batch?school=east&campus=main&module=notes", fmt.Sprintf(`{"items":[{"id":%q,"expected_revision":1},{"id":%q,"expected_revision":1}],"action":"approve","reason":"verified"}`, task1, task2), 200))
 	if len(receipts) != 2 || len(ext.locked) != 2 || receipts[0].TargetRevision != 1 || receipts[0].TargetState != "published" {
 		t.Fatal("batch plugin dispatch failed", receipts, ext.locked)
 	}
@@ -394,11 +378,11 @@ func TestModerationPluginIsolationAndBatch(t *testing.T) {
 	}
 
 	// Super admin sees both registered modules and can filter by ?module=.
-	allSum := decode[moderationSummary](t, root.do("GET", "admin/moderation/summary?school=east&campus=main", "", 200))
+	allSum := decode[appcore.ModerationSummary](t, root.do("GET", "admin/moderation/summary?school=east&campus=main", "", 200))
 	if !slices.Equal(allSum.Modules, []string{"community", "notes", "resources", "reviews"}) || allSum.Decided != 2 {
 		t.Fatal(allSum)
 	}
-	if filtered := decode[taskPage](t, root.do("GET", taskList+"?school=east&campus=main&module=reviews", "", 200)); len(filtered.Items) != 0 {
+	if filtered := decode[appcore.TaskPage](t, root.do("GET", taskList+"?school=east&campus=main&module=reviews", "", 200)); len(filtered.Items) != 0 {
 		t.Fatal(filtered)
 	}
 }

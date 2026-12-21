@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
-	"github.com/StuHelper/stuhelper/backend/internal/domains/reviews"
+	"github.com/StuHelper/stuhelper/backend/internal/academic"
 	codes "github.com/StuHelper/stuhelper/backend/internal/number"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -132,7 +132,7 @@ func (w *Writer) Course(ctx context.Context, id string) (CourseItem, error) {
 	}
 	data.Recommendation = "unrated"
 	if data.ReviewCount >= w.minimumReviews {
-		data.Recommendation = reviews.Band(data.Score)
+		data.Recommendation = academic.Band(data.Score)
 	}
 	return data.CourseItem, err
 }

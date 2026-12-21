@@ -1,6 +1,7 @@
 package notifications
 
 import (
+	"github.com/StuHelper/stuhelper/backend/internal/testdb"
 	"strings"
 	"testing"
 
@@ -15,27 +16,9 @@ import (
 func notificationDB(t *testing.T) (*pgxpool.Pool, string) {
 	t.Helper()
 	ctx := t.Context()
-	db := testpg.New(t)
-	b := app.New(nil, &Extension{})
-	cfg := app.Config{DatabaseURL: db.Owner, RuntimeRole: db.Role}
-	if err := b.Migrate(ctx, cfg); err != nil {
-		t.Fatal(err)
-	}
-	owner, err := app.Open(ctx, db.Owner)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer owner.Close()
-	if _, err = owner.Exec(ctx, b.PrintGrants(cfg)); err != nil {
-		t.Fatal(err)
-	}
-	p, err := app.Open(ctx, db.Runtime)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(p.Close)
+	p := testdb.Open(t, app.New(nil, &Extension{}), app.Config{}, &notificationTemplate).Runtime
 	var uid string
-	if err = p.QueryRow(ctx, "INSERT INTO identity.users(username,display_name) VALUES ('recipient','Recipient') RETURNING id::text").Scan(&uid); err != nil {
+	if err := p.QueryRow(ctx, "INSERT INTO identity.users(username,display_name) VALUES ('recipient','Recipient') RETURNING id::text").Scan(&uid); err != nil {
 		t.Fatal(err)
 	}
 	return p, uid
@@ -127,3 +110,7 @@ func TestNotificationCatalog(t *testing.T) {
 		t.Fatal("open title catalog")
 	}
 }
+
+var notificationTemplate testpg.Template
+
+func TestMain(m *testing.M) { testpg.Run(m) }

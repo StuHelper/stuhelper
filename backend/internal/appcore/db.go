@@ -12,7 +12,6 @@ import (
 	"github.com/StuHelper/stuhelper/backend/db"
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/auth"
-	"github.com/StuHelper/stuhelper/backend/internal/domains/catalog"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
@@ -22,6 +21,8 @@ import (
 )
 
 type Config struct {
+	// StorageRoot selects an isolated local store. Empty uses the configured driver.
+	StorageRoot                                                 string
 	DatabaseURL, RuntimeRole, Addr, Origins, CursorKey          string
 	DevSeed, LocalAuth                                          bool
 	OIDCIssuer, OIDCClientID, OIDCClientSecret, OIDCRedirectURL string
@@ -123,11 +124,9 @@ func Open(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 
 type GrantSpec = db.GrantSpec
 
-func PrintGrants(c Config) string { return New(nil).PrintGrants(c) }
-
 func (b *Builder) extraGrants() []GrantSpec {
 	var extra []GrantSpec
-	for _, e := range b.extensions {
+	for _, e := range b.compose(Config{}) {
 		if provider, ok := e.(GrantProvider); ok {
 			extra = append(extra, provider.Grants()...)
 		}
@@ -143,8 +142,6 @@ func (b *Builder) PrintGrants(c Config) string {
 func (b *Builder) VerifyCatalogGrants(ctx context.Context, runtime *pgxpool.Pool, role string) error {
 	return db.VerifyCatalog(ctx, runtime, role, b.extraGrants()...)
 }
-
-func Migrate(ctx context.Context, c Config) error { return New(nil).Migrate(ctx, c) }
 
 func (b *Builder) Migrate(ctx context.Context, c Config) error {
 	if c.DevSeed || c.Origins != "" {
@@ -186,14 +183,15 @@ func (b *Builder) Migrate(ctx context.Context, c Config) error {
 	if _, err = m.Migrate(ctx, rivermigrate.DirectionUp, nil); err != nil {
 		return err
 	}
-	for _, e := range b.extensions {
+	extensions := b.compose(c)
+	for _, e := range extensions {
 		if provider, ok := e.(MigrationProvider); ok {
 			if err = apply(provider.Migrations()); err != nil {
 				return fmt.Errorf("%s migrations: %w", e.Capability(), err)
 			}
 		}
 	}
-	api, err := b.Build(Config{}, nil)
+	api, err := b.build(Config{}, nil, extensions)
 	if err != nil {
 		return err
 	}
@@ -205,10 +203,7 @@ func (b *Builder) Migrate(ctx context.Context, c Config) error {
 		if err = (auth.Service{Q: q}).Seed(ctx); err != nil {
 			return err
 		}
-		if err = catalog.Seed(ctx, p); err != nil {
-			return err
-		}
-		for _, e := range b.extensions {
+		for _, e := range extensions {
 			if seed, ok := e.(DevSeeder); ok {
 				if err = seed.Seed(ctx, p); err != nil {
 					return err

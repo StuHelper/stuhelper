@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/StuHelper/stuhelper/backend/internal/academic"
 )
 
 var (
@@ -14,17 +16,6 @@ var (
 	ErrConflict  = errors.New("stale review")
 	ErrForbidden = errors.New("review access denied")
 )
-
-type Term struct {
-	ID       string `json:"id" format:"uuid"`
-	SchoolID string `json:"school_id" format:"uuid"`
-	Code     string `json:"code"`
-	Name     string `json:"name"`
-	StartsOn string `json:"starts_on" format:"date"`
-	EndsOn   string `json:"ends_on" format:"date"`
-	Status   string `json:"status" enum:"active,inactive"`
-	Revision int32  `json:"revision"`
-}
 
 type Ratings struct {
 	Recommendation int `json:"recommendation" minimum:"1" maximum:"5"`
@@ -219,7 +210,7 @@ type ReviewTeacher struct {
 type Composer struct {
 	Eligible bool            `json:"eligible"`
 	TargetID string          `json:"target_id" format:"uuid"`
-	Terms    []Term          `json:"terms" nullable:"false"`
+	Terms    []academic.Term `json:"terms" nullable:"false"`
 	Teachers []ReviewTeacher `json:"teachers" nullable:"false"`
 	DraftIDs []string        `json:"draft_ids" nullable:"false"`
 	EntryIDs []string        `json:"entry_ids" nullable:"false"`

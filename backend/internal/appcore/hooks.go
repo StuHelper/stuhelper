@@ -26,11 +26,11 @@ type ClosureFinalizer interface {
 type ConfigValidator interface{ Validate() error }
 type LifecycleRegistrar interface{ Lifecycle(fx.Lifecycle) }
 
-func (b *Builder) validate(c Config) error {
+func (b *Builder) ValidateConfig(c Config) error {
 	if err := ValidateConfig(c); err != nil {
 		return err
 	}
-	for _, ext := range b.extensions {
+	for _, ext := range b.compose(c) {
 		if v, ok := ext.(ConfigValidator); ok {
 			if err := v.Validate(); err != nil {
 				return err
@@ -39,8 +39,8 @@ func (b *Builder) validate(c Config) error {
 	}
 	return nil
 }
-func (b *Builder) lifecycle(lc fx.Lifecycle) {
-	for _, ext := range b.extensions {
+func registerLifecycle(lc fx.Lifecycle, a *API) {
+	for _, ext := range a.extensions {
 		if v, ok := ext.(LifecycleRegistrar); ok {
 			v.Lifecycle(lc)
 		}
@@ -75,10 +75,7 @@ type SearchProvider interface {
 }
 
 func (a *API) Search(ctx context.Context, q *sqlc.Queries, p sqlc.SearchCatalogParams) ([]sqlc.SearchCatalogRow, error) {
-	hits, err := q.SearchCatalog(ctx, p)
-	if err != nil {
-		return nil, err
-	}
+	var hits []sqlc.SearchCatalogRow
 	for _, e := range a.extensions {
 		if v, ok := e.(SearchProvider); ok {
 			rows, err := v.Search(ctx, q, p)

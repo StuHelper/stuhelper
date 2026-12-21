@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
+	"github.com/StuHelper/stuhelper/backend/internal/academic"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -18,10 +19,6 @@ type Service struct {
 	Q      *sqlc.Queries
 	UID    string
 	Policy func(context.Context, string) (Settings, error)
-}
-
-func (s Service) Terms(ctx context.Context, school string, admin bool) ([]Term, error) {
-	return decode[[]Term](s.Q.Terms(ctx, sqlc.TermsParams{School: school, Admin: admin}))
 }
 
 func (s Service) Target(ctx context.Context, school, kind, id, code string) (sqlc.ReviewTargetRow, error) {
@@ -41,7 +38,7 @@ func (s Service) Composer(ctx context.Context, school, kind, id, code string) (C
 		return c, err
 	}
 	c.TargetID = target.ID
-	c.Terms, err = s.Terms(ctx, school, false)
+	c.Terms, err = academic.Terms(ctx, s.Q, school, false)
 	c.Eligible = len(c.Terms) > 0
 	return c, err
 }
@@ -203,21 +200,6 @@ type ReviewSummary struct {
 	AssessmentMethods map[string]int64     `json:"assessment_methods"`
 }
 
-func Band(avg float64) string {
-	switch {
-	case avg >= 4.5:
-		return "strongly_recommended"
-	case avg >= 3.5:
-		return "recommended"
-	case avg >= 2.5:
-		return "average"
-	case avg > 0:
-		return "not_recommended"
-	default:
-		return "unrated"
-	}
-}
-
 func (s Service) Summaries(ctx context.Context, p sqlc.ReviewStatsParams) ([]ReviewSummary, error) {
 	policy, err := s.Policy(ctx, p.School)
 	if err != nil {
@@ -274,7 +256,7 @@ func (s Service) Summaries(ctx context.Context, p sqlc.ReviewStatsParams) ([]Rev
 			average(&item.Terms[i].Averages, item.Terms[i].ReviewCount)
 		}
 		if item.ReviewCount >= int64(policy.MinReviews) {
-			item.Recommendation = Band(item.Averages.Recommendation)
+			item.Recommendation = academic.Band(item.Averages.Recommendation)
 		}
 	}
 	return out, nil

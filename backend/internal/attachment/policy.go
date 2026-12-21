@@ -1,10 +1,7 @@
-package media
+package attachment
 
 import (
 	"context"
-	"io"
-	"net/http"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -12,7 +9,6 @@ import (
 	"unicode"
 
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
-	"github.com/gabriel-vasile/mimetype"
 )
 
 const CommunityImageMax = 10 << 20
@@ -59,7 +55,7 @@ var reserved = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$
 func ValidName(n string) bool {
 	return !strings.EqualFold(filepath.Ext(n), ".svg") && len(n) > 0 && len(n) <= 240 && !strings.ContainsAny(n, "/\\:*?\"<>|") && !strings.Contains(n, "..") && !strings.HasSuffix(n, ".") && strings.TrimSpace(n) == n && !reserved.MatchString(n) && strings.IndexFunc(n, unicode.IsControl) < 0
 }
-func group(m, name string) string {
+func Group(m, name string) string {
 	if RasterImage(m) {
 		return "image"
 	}
@@ -82,21 +78,4 @@ func RasterImage(m string) bool { return slices.Contains(rasterTypes, m) }
 func Safe(m string) bool {
 	return RasterImage(m) || m == "application/pdf" || m == "text/plain" || m == "text/markdown"
 }
-func (l Limits) Allows(m, name string) bool { return slices.Contains(l.Groups, group(m, name)) }
-func sniff(f *os.File, name string) (string, error) {
-	b, err := io.ReadAll(io.NewSectionReader(f, 0, 64<<10))
-	if err != nil {
-		return "", err
-	}
-	m := strings.Split(mimetype.Detect(b).String(), ";")[0]
-	if m == "image/svg+xml" || strings.Contains(strings.ToLower(string(b)), "<svg") {
-		return "", unsupported()
-	}
-	ext := strings.ToLower(filepath.Ext(name))
-	if (ext == ".md" || ext == ".tex" || ext == ".txt" || group("text/plain", name) == "code") && strings.HasPrefix(http.DetectContentType(b), "text/plain") {
-		m = "text/plain"
-	}
-	return m, nil
-}
-func unsupported() error { return app.NewError(415, "unsupported_media_type", "Unsupported file type") }
-func tooLarge() error    { return app.NewError(413, "payload_too_large", "File exceeds upload limit") }
+func (l Limits) Allows(m, name string) bool { return slices.Contains(l.Groups, Group(m, name)) }

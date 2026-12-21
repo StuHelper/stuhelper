@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
+	"github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/moderation"
 	"github.com/StuHelper/stuhelper/backend/internal/number"
 	"github.com/jackc/pgx/v5"
@@ -15,8 +16,8 @@ import (
 
 type Writer struct {
 	Service
-	Tx          pgx.Tx
-	NotifyReply func(context.Context, pgx.Tx, string, string) error
+	Tx  pgx.Tx
+	api *appcore.API
 }
 
 func (w Writer) Lock(ctx context.Context, id, code string, admin bool) (Review, error) {
@@ -153,8 +154,8 @@ func (w Writer) insert(ctx context.Context, r Review, c ReviewContent) (Review, 
 	}
 	if r.State == "published" {
 		err = w.adjust(ctx, r, "")
-		if err == nil && r.Kind == "reply" && w.NotifyReply != nil {
-			err = w.NotifyReply(ctx, w.Tx, r.ID, w.UID)
+		if err == nil && r.Kind == "reply" {
+			err = notifyReply(w.api, ctx, w.Tx, r.ID, w.UID)
 		}
 	} else {
 		err = w.queueContent(ctx, r)

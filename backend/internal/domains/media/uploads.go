@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"github.com/StuHelper/stuhelper/backend/internal/attachment"
 	"io"
 	"net/http"
 	"os"
@@ -12,17 +13,21 @@ import (
 	"time"
 
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
-	"github.com/StuHelper/stuhelper/backend/internal/domains/storage"
+	"github.com/StuHelper/stuhelper/backend/internal/objectstore"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type Extension struct{ Storage *storage.Extension }
+type Extension struct{ Storage objectstore.Store }
 
-func (*Extension) Capability() string               { return "media" }
-func (*Extension) RegisterPolicies(r *app.Registry) { r.Add(Enabled); r.Add(Size); r.Add(Groups) }
+func (*Extension) Capability() string { return "media" }
+func (*Extension) RegisterPolicies(r *app.Registry) {
+	r.Add(attachment.Enabled)
+	r.Add(attachment.Size)
+	r.Add(attachment.Groups)
+}
 
 type Upload struct {
 	ID       string `json:"id"`
@@ -107,10 +112,10 @@ func (e *Extension) Register(a *app.API) {
 func (e *Extension) create(ctx context.Context, a *app.API, in *createUpload) (Upload, error) {
 	b := in.Body
 	uid := app.Current(ctx).ID
-	if !ValidName(b.Filename) {
+	if !attachment.ValidName(b.Filename) {
 		return Upload{}, app.Invalid()
 	}
-	l, err := Policy(ctx, a, in.School, b.Purpose)
+	l, err := attachment.Policy(ctx, a, in.School, b.Purpose)
 	if err != nil {
 		return Upload{}, err
 	}
@@ -139,7 +144,7 @@ func (e *Extension) create(ctx context.Context, a *app.API, in *createUpload) (U
 				return u, err
 			}
 			if err == nil {
-				if !l.allowsUpload(u, b.Purpose) {
+				if !allowsUpload(l, u, b.Purpose) {
 					return u, unsupported()
 				}
 				if err = attach(ctx, tx, &u, uid, b.Purpose, blob); err != nil {
@@ -161,8 +166,8 @@ func (e *Extension) create(ctx context.Context, a *app.API, in *createUpload) (U
 		return u, err
 	})
 }
-func (l Limits) allowsUpload(u Upload, purpose string) bool {
-	return l.Allows(u.MIME, u.Filename) && (purpose == "resource_file" || group(u.MIME, u.Filename) == "image")
+func allowsUpload(l attachment.Limits, u Upload, purpose string) bool {
+	return l.Allows(u.MIME, u.Filename) && (purpose == "resource_file" || attachment.RasterImage(u.MIME))
 }
 
 func attach(ctx context.Context, tx pgx.Tx, u *Upload, uid, purpose, blob string) error {
@@ -236,7 +241,7 @@ func (e *Extension) append(ctx context.Context, a *app.API, in *chunk) (u Upload
 		}
 		_ = e.clean(cleanup, pool, key)
 	}()
-	limits, err := Policy(ctx, a, school, purpose)
+	limits, err := attachment.Policy(ctx, a, school, purpose)
 	if err != nil {
 		return u, err
 	}
@@ -298,7 +303,7 @@ func (e *Extension) append(ctx context.Context, a *app.API, in *chunk) (u Upload
 	if u.MIME, err = sniff(f, u.Filename); err != nil {
 		return u, err
 	}
-	if !limits.allowsUpload(u, purpose) {
+	if !allowsUpload(limits, u, purpose) {
 		return u, unsupported()
 	}
 	completing = true

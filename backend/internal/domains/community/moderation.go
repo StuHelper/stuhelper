@@ -115,7 +115,7 @@ func (t target) transition(ctx context.Context, tx pgx.Tx, state, except string)
 func (e *Extension) moderateTarget(ctx context.Context, tx pgx.Tx, t target, state, except string) (CommunityReceipt, error) {
 	r, err := t.transition(ctx, tx, state, except)
 	if err == nil && t.post != "" && t.State != "published" && r.State == "published" {
-		err = notifyComment(ctx, tx, e.notify, t)
+		err = notifyComment(ctx, tx, e.api, t)
 	}
 	return r, err
 }
@@ -140,7 +140,7 @@ func (e *Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, task moderatio
 		}
 	case "reject":
 		if task.ContentKind != t.kind() {
-			return t.Revision, t.State, app.NotifyDecision(ctx, tx, e.notify, notice)
+			return t.Revision, t.State, e.api.NotifyDecision(ctx, tx, notice)
 		}
 	case "remove":
 		state = "removed"
@@ -153,7 +153,7 @@ func (e *Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, task moderatio
 		return 0, "", err
 	}
 	notice.Revision = r.Revision
-	return r.Revision, r.State, app.NotifyDecision(ctx, tx, e.notify, notice)
+	return r.Revision, r.State, e.api.NotifyDecision(ctx, tx, notice)
 }
 
 type CommunityModeration struct {
@@ -224,7 +224,7 @@ func (e *Extension) admin(a *app.API) {
 					}
 					result, err = e.moderateTarget(ctx, tx, t, state, "")
 					if err == nil {
-						err = app.NotifyDecision(ctx, tx, e.notify, app.DecisionNotice{
+						err = e.api.NotifyDecision(ctx, tx, app.DecisionNotice{
 							Task:     moderation.Task{Direct: true, Module: e.Module(), TargetID: t.ID},
 							Decision: moderation.Decision{Action: b.Action}, OwnerID: t.uid, TargetKind: t.kind(), Revision: result.Revision})
 					}

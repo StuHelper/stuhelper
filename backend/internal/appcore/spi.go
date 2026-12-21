@@ -53,13 +53,12 @@ const (
 )
 
 type RoutePolicy struct {
-	Permission          string
-	Scope               ScopeMode
-	Auth                AuthMode
-	Cache               CacheMode
-	Guard               GuardClass
-	Consent             ConsentMode
-	RequireVerification bool
+	Permission string
+	Scope      ScopeMode
+	Auth       AuthMode
+	Cache      CacheMode
+	Guard      GuardClass
+	Consent    ConsentMode
 }
 
 type Principal struct {
@@ -98,11 +97,6 @@ func (a *API) Store() *Store                { return a.store }
 func (a *API) River() *river.Client[pgx.Tx] { return a.river }
 func (a *API) Config() Config               { return a.cfg }
 
-// AuthProvider authenticates external identities, e.g. verified OIDC sessions.
-type AuthProvider interface {
-	Authenticate(*http.Request) (Principal, string, error)
-}
-
 type GuardInput struct {
 	Request   *http.Request
 	Principal Principal
@@ -113,10 +107,6 @@ type GuardHook interface {
 	Check(context.Context, GuardInput) *Problem
 }
 
-type ConsentHook interface {
-	CheckConsent(context.Context, Principal) error
-}
-
-type VerificationHook interface {
-	Verify(context.Context, Principal) error
-}
+// ConditionalCapability reserves its name even when disabled. Routes are
+// registered for all configurations so offline contracts stay identical.
+type ConditionalCapability interface{ Enabled(Config) bool }

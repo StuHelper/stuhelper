@@ -2,32 +2,63 @@ version: "2"
 linters:
   default: none
   enable: [errcheck, govet, staticcheck, depguard, ineffassign, unused]
+  exclusions:
+    generated: disable
+    rules:
+      # sqlc emits an unchecked deferred Close in generated batch adapters.
+      - path: ^backend/db/sqlc/batch\.go$
+        linters: [errcheck]
+        source: 'defer b\.br\.Close\(\)'
   settings:
     govet:
       enable: [copylocks]
     depguard:
       rules:
         repo:
-          files: ["**/backend/db/**/*.go", "**/backend/db/*.go", "!$test"]
+          files: ["${config-path}/backend/db/*.go", "${config-path}/backend/db/**/*.go", "!$test"]
           deny:
             - pkg: github.com/StuHelper/stuhelper/backend/internal/domains
-              desc: repositories cannot import services
+              desc: repositories cannot import domains
+            - pkg: github.com/StuHelper/stuhelper/backend/internal/appcore
+              desc: repositories cannot import the kernel
             - pkg: github.com/StuHelper/stuhelper/backend/pkg/app
-              desc: repositories cannot import handlers
-        domains:
-          files: ["**/backend/internal/domains/**/*.go", "**/backend/internal/appcore/**/*.go"]
+              desc: repositories cannot import the SDK
+        internal_isolation:
+          files: ["${config-path}/backend/internal/*.go", "${config-path}/backend/internal/**/*.go", "!$test"]
           deny:
             - pkg: github.com/StuHelper/stuhelper/backend/pkg/app
-              desc: internal modules cannot import the public facade
-        service:
-          files: ["**/backend/internal/domains/**/*.go", "!**/backend/internal/domains/storage/**", "!**/backend/internal/domains/media/**", "!**/backend/internal/domains/resources/**"]
+              desc: internal packages cannot import the composition root
+        # Only the shared platform services are accessible. A new domain is
+        # isolated by default, including its subpackages.
+        kernel_agnostic:
+          files: ["${config-path}/backend/internal/appcore/*.go", "${config-path}/backend/internal/appcore/**/*.go", "!$test"]
+          list-mode: lax
+          allow:
+            - github.com/StuHelper/stuhelper/backend/internal/domains/admin$
+            - github.com/StuHelper/stuhelper/backend/internal/domains/auth$
+            - github.com/StuHelper/stuhelper/backend/internal/domains/moderation$
+            - github.com/StuHelper/stuhelper/backend/internal/domains/system$
           deny:
-            - pkg: github.com/danielgtaylor/huma
-              desc: keep HTTP in handlers
-        handler:
-          files: ["**/backend/internal/appcore/routes.go"]
+            - pkg: github.com/StuHelper/stuhelper/backend/internal/domains
+              desc: business extensions are assembled by the SDK
+        sdk_thin:
+          files: ["${config-path}/backend/pkg/app/*.go", "${config-path}/backend/pkg/app/**/*.go", "!$test"]
+          list-mode: lax
+          allow:
+            - github.com/jackc/pgx/v5/pgxpool$
           deny:
             - pkg: github.com/StuHelper/stuhelper/backend/db
-              desc: handlers call services
+              desc: the SDK does not own database queries
+            - pkg: github.com/jackc/pgx/v5
+              desc: only the Open pool signature belongs in the SDK
+        domain_decoupling:
+          files: ["${config-path}/backend/internal/domains/*.go", "${config-path}/backend/internal/domains/**/*.go", "!$test"]
+          list-mode: lax
+          allow:
+            - github.com/StuHelper/stuhelper/backend/internal/domains/auth$
+            - github.com/StuHelper/stuhelper/backend/internal/domains/moderation$
+          deny:
+            - pkg: github.com/StuHelper/stuhelper/backend/internal/domains
+              desc: inject business dependencies at the composition root
 run:
   timeout: 5m

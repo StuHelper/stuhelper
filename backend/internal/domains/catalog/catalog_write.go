@@ -1,4 +1,4 @@
-package app
+package catalog
 
 import (
 	"context"
@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
-	"github.com/StuHelper/stuhelper/backend/internal/domains/catalog"
+	"github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -16,11 +16,11 @@ type catalogWrite struct {
 	key                                  string
 	exclusive                            bool
 	request                              any
-	authorize                            func(*catalog.Writer) error
+	authorize                            func(*Writer) error
 }
 
 type catalogTx struct {
-	*catalog.Writer
+	*Writer
 	before, after any
 	recheck       func() error
 	target        string
@@ -28,42 +28,42 @@ type catalogTx struct {
 }
 
 func writeCatalog[T any](ctx context.Context, opt catalogWrite, change func(*catalogTx) (T, error)) (*output[T], error) {
-	s := CurrentSession(ctx)
+	s := appcore.CurrentSession(ctx)
 	if opt.school != "" && opt.kind != "school" {
-		allowed := slices.ContainsFunc(s.Grants, func(g Grant) bool {
+		allowed := slices.ContainsFunc(s.Grants, func(g appcore.Grant) bool {
 			return g.Permission == catalogManage &&
 				(g.School == "*" || g.School == opt.school) &&
 				(g.Module == "*" || g.Module == "catalog") &&
 				g.GroupID == "*"
 		})
 		if !allowed {
-			return nil, Forbidden()
+			return nil, appcore.Forbidden()
 		}
 	}
 	reason := strings.TrimSpace(opt.reason)
 	if !s.IsSuperAdmin && reason == "" {
-		return nil, Invalid()
+		return nil, appcore.Invalid()
 	}
 	var state catalogTx
 	authorize := func(tx pgx.Tx) error {
 		var minimum int64
 		if opt.kind == "course" {
-			settings, e := reviewService(ctx, sqlc.New(tx)).Policy(ctx, opt.school)
+			count, e := opt.api.MinimumReviews(ctx, sqlc.New(tx), opt.school)
 			if e != nil {
 				return e
 			}
-			minimum = int64(settings.MinReviews)
+			minimum = int64(count)
 		}
 		// A merge may wait on the second row after resolving the first campus.
 		// Check all affected scopes again after the pair is locked, even on replay.
 		var campuses []string
-		w, err := catalog.NewWriter(ctx, tx, catalog.Options{
+		w, err := NewWriter(ctx, tx, Options{
 			MinimumReviews: minimum, Move: opt.api.MoveCatalog,
 			School:    opt.school,
 			Exclusive: opt.exclusive,
 			Allows: func(campus string) error {
 				campuses = append(campuses, campus)
-				_, err := AuthorizeInTx(ctx, tx, catalogManage, catalogScope(opt.school, campus), reason)
+				_, err := appcore.AuthorizeInTx(ctx, tx, catalogManage, catalogScope(opt.school, campus), reason)
 				return err
 			},
 		})
@@ -72,12 +72,12 @@ func writeCatalog[T any](ctx context.Context, opt catalogWrite, change func(*cat
 		}
 		state = catalogTx{Writer: w, campus: opt.campus}
 		if opt.kind == "school" {
-			_, err = AuthorizeInTx(ctx, tx, "catalog.schools.manage", GlobalScope, reason)
+			_, err = appcore.AuthorizeInTx(ctx, tx, "catalog.schools.manage", appcore.GlobalScope, reason)
 			return err
 		}
 		if opt.kind != "course" && opt.kind != "teacher" {
 			state.recheck = func() error {
-				_, err := AuthorizeInTx(ctx, tx, catalogManage, catalogScope(opt.school, ""), reason)
+				_, err := appcore.AuthorizeInTx(ctx, tx, catalogManage, catalogScope(opt.school, ""), reason)
 				return err
 			}
 			if opt.action == "create" {
@@ -89,13 +89,13 @@ func writeCatalog[T any](ctx context.Context, opt catalogWrite, change func(*cat
 				return err
 			}
 			if opt.action == "merge" {
-				actor, err := SessionInTx(ctx, tx, reason)
+				actor, err := appcore.SessionInTx(ctx, tx, reason)
 				if err != nil {
 					return err
 				}
 				for _, campus := range campuses {
 					if !actor.Allows(catalogManage, catalogScope(opt.school, campus)) {
-						return Forbidden()
+						return appcore.Forbidden()
 					}
 				}
 			}
@@ -115,7 +115,7 @@ func writeCatalog[T any](ctx context.Context, opt catalogWrite, change func(*cat
 		if school == "" {
 			school = state.target
 		}
-		return result, InsertAudit(ctx, tx, s.ID, AuditEvent{
+		return result, appcore.InsertAudit(ctx, tx, s.ID, appcore.AuditEvent{
 			Action: action, Kind: opt.kind, Target: state.target, Scope: catalogScope(school, state.campus),
 			Before: state.before, After: state.after, Reason: reason,
 		})
@@ -132,7 +132,7 @@ func writeCatalog[T any](ctx context.Context, opt catalogWrite, change func(*cat
 			return e
 		})
 	} else {
-		result, err = RunAuthorized(ctx, ReplayOptions{Pool: opt.api.Pool(),
+		result, err = appcore.RunAuthorized(ctx, appcore.ReplayOptions{Pool: opt.api.Pool(),
 			Scope: action + ":" + s.ID + ":" + opt.school, Key: opt.key, Request: opt.request, Authorize: authorize,
 		}, apply)
 	}
@@ -152,17 +152,17 @@ type patchInput[T any] struct {
 }
 
 type CreateRecord struct {
-	ReasonInput
+	appcore.ReasonInput
 	Name   string `json:"name" minLength:"1" maxLength:"200"`
 	Status string `json:"status,omitempty" enum:"active,inactive" default:"active"`
 }
 
-func (in CreateRecord) record() catalog.Record {
-	return catalog.Record{Name: in.Name, Status: in.Status}
+func (in CreateRecord) record() Record {
+	return Record{Name: in.Name, Status: in.Status}
 }
 
 type EditRecord struct {
-	ReasonInput
+	appcore.ReasonInput
 	Name   *string `json:"name,omitempty" minLength:"1" maxLength:"200"`
 	Status *string `json:"status,omitempty" enum:"active,inactive"`
 }
@@ -173,7 +173,7 @@ func assign[T any](dest *T, src *T) {
 	}
 }
 
-func (in EditRecord) apply(r *catalog.Record) {
+func (in EditRecord) apply(r *Record) {
 	assign(&r.Name, in.Name)
 	assign(&r.Status, in.Status)
 }

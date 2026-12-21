@@ -10,12 +10,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/admin"
-	"github.com/StuHelper/stuhelper/backend/pkg/testpg"
 	"github.com/danielgtaylor/huma/v2"
 )
 
 func TestRouteFitness(t *testing.T) {
+	t.Parallel()
 	a, err := New().Build(Config{}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -25,8 +26,8 @@ func TestRouteFitness(t *testing.T) {
 	if a.VerifyRoutes() == nil {
 		t.Fatal("raw Huma Registration passed")
 	}
-	for _, p := range []RoutePolicy{{Auth: 0, Cache: CacheNoStore, Guard: None, Consent: Exempt}, {Auth: Public, Cache: 0, Guard: None, Consent: Exempt}, {Auth: Public, Cache: CacheNoStore, Guard: 0, Consent: Exempt}, {Auth: Public, Cache: CacheNoStore, Guard: None, Consent: 0}, {Auth: Public, Cache: CachePrivateETag, Guard: None, Consent: Exempt}} {
-		b := NewAPI(Config{})
+	for _, p := range []RoutePolicy{{Auth: 0, Cache: CacheNoStore, Guard: None, Consent: Exempt}, {Auth: Public, Cache: 0, Guard: None, Consent: Exempt}, {Auth: Public, Cache: CacheNoStore, Guard: 0, Consent: Exempt}, {Auth: Public, Cache: CacheNoStore, Guard: None, Consent: 0}, {Auth: Public, Cache: appcore.CachePrivateETag, Guard: None, Consent: Exempt}} {
+		b := appcore.NewAPI(Config{})
 		Register(b, op("GET", "/api/incomplete", "bad"), p, fn)
 		if b.VerifyRoutes() == nil {
 			t.Fatal(p)
@@ -35,7 +36,8 @@ func TestRouteFitness(t *testing.T) {
 }
 
 func TestPrimitives(t *testing.T) {
-	codec := Codec[int]{Key: []byte(strings.Repeat("x", 32)), Scope: "one", MaxBytes: 8}
+	t.Parallel()
+	codec := appcore.Codec[int]{Key: []byte(strings.Repeat("x", 32)), Scope: "one", MaxBytes: 8}
 	token, err := codec.Encode(17)
 	if err != nil {
 		t.Fatal(err)
@@ -49,10 +51,10 @@ func TestPrimitives(t *testing.T) {
 			t.Fatal("cursor accepted")
 		}
 	}
-	if !ValidKey("1234567~") || ValidKey("1234567 ") || ValidKey("short") || ValidKey(strings.Repeat("a", 129)) {
+	if !appcore.ValidKey("1234567~") || appcore.ValidKey("1234567 ") || appcore.ValidKey("short") || appcore.ValidKey(strings.Repeat("a", 129)) {
 		t.Fatal("key")
 	}
-	r := NewRegistry()
+	r := appcore.NewRegistry()
 	r.Freeze()
 	defer func() {
 		if recover() == nil {
@@ -63,30 +65,11 @@ func TestPrimitives(t *testing.T) {
 }
 
 func TestAdmin(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
-	d := testpg.New(t)
-	t.Setenv("STUHELPER_STORAGE_ROOT", t.TempDir())
-	c := Config{DatabaseURL: d.Owner, RuntimeRole: d.Role, Origins: "http://localhost", DevSeed: true, LocalAuth: true, CursorKey: strings.Repeat("x", 32)}
-	if err := Migrate(ctx, c); err != nil {
-		t.Fatal(err)
-	}
-	owner, err := Open(ctx, d.Owner)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer owner.Close()
-	if _, err = owner.Exec(ctx, PrintGrants(c)); err != nil {
-		t.Fatal(err)
-	}
-	pool, err := Open(ctx, d.Runtime)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pool.Close()
-	a, err := New().Build(c, pool)
-	if err != nil {
-		t.Fatal(err)
-	}
+	a, owner := testAPI(t, Config{Origins: "http://localhost", DevSeed: true, LocalAuth: true})
+	c, pool := a.Config(), a.Pool()
+	var err error
 	var cookies []*http.Cookie
 	locale := "en-US"
 	req := func(method, path, body, origin, key, tag string, want int) *httptest.ResponseRecorder {
@@ -199,6 +182,7 @@ func TestAdmin(t *testing.T) {
 }
 
 func TestLoginThrottlingIsPeerScoped(t *testing.T) {
+	t.Parallel()
 	api, _ := testAPI(t, Config{LocalAuth: true, DevSeed: true})
 	login := func(peer, password string) int {
 		req := httptest.NewRequest("POST", "/api/v1/auth/login", strings.NewReader(fmt.Sprintf(`{"username":"member","password":%q}`, password)))

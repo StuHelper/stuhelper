@@ -32,6 +32,7 @@ type resourceResult struct {
 }
 
 func TestResourceFlow(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	m, root := f.member, f.root
 	const path = "schools/east/resources"
@@ -64,7 +65,7 @@ func TestResourceFlow(t *testing.T) {
 	if got := decode[media.Upload](t, m.do("GET", "media/uploads/"+u.ID, "", 200)); got.State != "open" || got.Uploaded != 3 {
 		t.Fatal(got)
 	}
-	if data, err := os.ReadFile(filepath.Join(os.Getenv("STUHELPER_STORAGE_ROOT"), "staging", u.ID)); err != nil || string(data) != "abc" {
+	if data, err := os.ReadFile(filepath.Join(m.api.Config().StorageRoot, "staging", u.ID)); err != nil || string(data) != "abc" {
 		t.Fatal(string(data), err)
 	}
 	u = send(m, u.ID, 3, "def", 200)
@@ -189,6 +190,7 @@ type ModerationTaskDetail struct {
 }
 
 func TestResourceScopeAndClosure(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	m, root := f.member, f.root
 	const path = "schools/east/resources"
@@ -271,17 +273,18 @@ func TestResourceScopeAndClosure(t *testing.T) {
 	if !strings.Contains(root.do("GET", "resources/"+r.Code, "", 200).Body.String(), `"uploader":null`) {
 		t.Fatal("expired uploader visible")
 	}
-	if n, err := FinalizeExpiredClosures(t.Context(), root.api.Pool()); n != 1 || err != nil {
+	if n, err := root.api.FinalizeExpiredClosures(t.Context()); n != 1 || err != nil {
 		t.Fatal(n, err)
 	}
 	f.count(0, "SELECT count(*) FROM core.media_uploads WHERE state='open' OR (state='aborted' AND NOT cleaned)")
-	if _, err := os.Stat(filepath.Join(os.Getenv("STUHELPER_STORAGE_ROOT"), "staging", partial.ID)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(m.api.Config().StorageRoot, "staging", partial.ID)); !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
 	f.count(1, "SELECT count(*) FROM core.media_blobs WHERE sha256=$1 AND ref_count=1", u.SHA)
 }
 
 func TestResourceCourseOptions(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	const options = "admin/schools/east/resource-courses"
 	f.root.grant("member", f.root.createRole("directory_manager", "resources.manage"), `,"school":"east","module":"resources"`)
@@ -314,6 +317,7 @@ func TestResourceCourseOptions(t *testing.T) {
 }
 
 func TestResourceDirectories(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	f.exec(`INSERT INTO core.resource_directories(school_id,course_id,names,status)
  SELECT school_id,id,'{}',CASE WHEN id=$1 THEN 'inactive' ELSE 'active' END FROM core.courses`, f.course.ID)
@@ -350,6 +354,7 @@ func TestResourceDirectories(t *testing.T) {
 }
 
 func TestResourcePagination(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	f.root.grant("member", f.root.createRole("resource_moderator", "resources.moderate"), `,"school":"east","campus":"main","module":"resources"`)
 	f.exec(`INSERT INTO core.resources(id,short_code,school_id,campus_id,course_id,uploader_id,category_id,title,origin_kind,state,published_at,updated_at)
@@ -409,11 +414,13 @@ func TestResourcePagination(t *testing.T) {
 }
 
 func TestResourceModerationMode(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	f.root.do("PUT", "admin/policies/resources.default_moderation_mode", `{"school":"east","value":"flagged","expected_revision":0}`, 422)
 }
 
 func TestUploadAbortAndDigestMismatch(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	m := f.member
 	m.do("POST", uploadPath, strings.Replace(uploadText, "resource_file", "avatar", 1), 422)
@@ -428,6 +435,7 @@ func TestUploadAbortAndDigestMismatch(t *testing.T) {
 }
 
 func TestResourceDirectoryLimit(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	f.exec(`INSERT INTO core.resource_directories(school_id,course_id,names)
  SELECT school_id,id,jsonb_build_object('zh-CN','Directory '||i) FROM core.courses,
@@ -461,6 +469,7 @@ func (d *packageDriver) Open(ctx context.Context, k string) (io.ReadCloser, erro
 	return d.Driver.Open(ctx, k)
 }
 func TestPackageStatReleasesConnectionAndRechecksPublication(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	m := f.member
 	ctx := t.Context()
@@ -471,11 +480,17 @@ func TestPackageStatReleasesConnectionAndRechecksPublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	extensions := builtins(nil)
-	s := extensions[0].(*storage.Extension)
+	extensions := builtins(m.api.Config())
+	var s *storage.Extension
+	for _, e := range extensions {
+		if v, ok := e.(*storage.Extension); ok {
+			s = v
+			break
+		}
+	}
 	driver := &packageDriver{Driver: s.Driver}
 	s.Driver = driver
-	m.api, err = appcore.New(setup, extensions...).Build(m.api.Config(), pool)
+	m.api, err = appcore.New(nil, extensions...).Build(m.api.Config(), pool)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -509,12 +524,18 @@ func TestPackageStatReleasesConnectionAndRechecksPublication(t *testing.T) {
 func TestPackageReplayQuotaAndDisconnect(t *testing.T) {
 	f := reviewClients(t)
 	m := f.member
-	extensions := builtins(nil)
-	s := extensions[0].(*storage.Extension)
+	extensions := builtins(m.api.Config())
+	var s *storage.Extension
+	for _, e := range extensions {
+		if v, ok := e.(*storage.Extension); ok {
+			s = v
+			break
+		}
+	}
 	driver := &packageDriver{Driver: s.Driver}
 	s.Driver = driver
 	var err error
-	m.api, err = appcore.New(setup, extensions...).Build(m.api.Config(), m.api.Pool())
+	m.api, err = appcore.New(nil, extensions...).Build(m.api.Config(), m.api.Pool())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -582,6 +603,7 @@ func TestPackageReplayQuotaAndDisconnect(t *testing.T) {
 }
 
 func TestResourceSearchLocaleAndAvailability(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	f.exec(`UPDATE core.resource_categories SET names='{"zh-CN":"Base","fr-FR":"Cours"}' WHERE slug='slides'`)
 	m := f.member

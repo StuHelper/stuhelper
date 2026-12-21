@@ -12,6 +12,7 @@ import (
 )
 
 func TestNotificationIndexes(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	ctx := t.Context()
 	// Mix read and unread rows in each box across multiple accounts.

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/StuHelper/stuhelper/backend/internal/academic"
+	"github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/catalog"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/reviews"
 	"github.com/StuHelper/stuhelper/backend/internal/number"
@@ -21,14 +23,14 @@ type reviewFixture struct {
 	root, member client
 	owner        *pgxpool.Pool
 	course       catalog.CourseItem
-	terms        []reviews.Term
+	terms        []academic.Term
 }
 
 func reviewClients(t *testing.T) reviewFixture {
 	t.Helper()
 	root, member, owner := catalogClients(t)
 	courses := decode[catalog.CoursesPage](t, member.do("GET", "schools/east/courses?campus=main&sort=code", "", 200))
-	terms := decode[[]reviews.Term](t, member.do("GET", "schools/east/terms", "", 200))
+	terms := decode[[]academic.Term](t, member.do("GET", "schools/east/terms", "", 200))
 	if len(terms) != 2 || terms[0].Code != "2026-spring" || terms[1].Code != "2025-fall" {
 		t.Fatal(terms)
 	}
@@ -60,6 +62,7 @@ func (f reviewFixture) count(expected int, query string, args ...any) {
 }
 
 func TestReviewLifecycle(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	m, other := f.member, f.root
 	m.headers = map[string]string{"Idempotency-Key": "create-once"}
@@ -132,14 +135,15 @@ func TestReviewLifecycle(t *testing.T) {
 }
 
 func TestReviewDraftsAndTerms(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	m, root := f.member, f.root
 	const adminTerms = "admin/schools/east/terms"
 	root.do("GET", adminTerms, "", 200)
-	term := decode[reviews.Term](t, root.do("POST", adminTerms, `{"code":"summer","name":"Summer","starts_on":"2026-07-01","ends_on":"2026-08-31"}`, 200))
+	term := decode[academic.Term](t, root.do("POST", adminTerms, `{"code":"summer","name":"Summer","starts_on":"2026-07-01","ends_on":"2026-08-31"}`, 200))
 	root.do("PATCH", adminTerms+"/"+term.ID, `{"expected_revision":1,"status":"inactive"}`, 200)
 	root.do("PATCH", adminTerms+"/"+term.ID, `{"expected_revision":1,"name":"old"}`, 409)
-	if len(decode[[]reviews.Term](t, m.do("GET", "schools/east/terms", "", 200))) != 2 {
+	if len(decode[[]academic.Term](t, m.do("GET", "schools/east/terms", "", 200))) != 2 {
 		t.Fatal("inactive term")
 	}
 	f.count(2, "SELECT count(*) FROM platform.audit_logs WHERE target_id=$1", term.ID)
@@ -178,10 +182,11 @@ func TestReviewDraftsAndTerms(t *testing.T) {
 }
 
 func TestReviewSummaryAndCatalog(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	m := f.member
 	west := decode[catalog.CoursesPage](t, m.do("GET", "schools/west/courses", "", 200)).Items[0]
-	westTerm := decode[[]reviews.Term](t, m.do("GET", "schools/west/terms", "", 200))[0]
+	westTerm := decode[[]academic.Term](t, m.do("GET", "schools/west/terms", "", 200))[0]
 	for _, bad := range [][2]string{{f.course.ID, west.ID}, {f.course.TeacherIDs[0], west.TeacherIDs[0]}, {f.terms[0].ID, westTerm.ID}, {`"value":90`, `"value":101`}, {`"difficulty":3`, `"difficulty":0`}} {
 		m.do("POST", reviewList, strings.Replace(f.body(), bad[0], bad[1], 1), 422)
 	}
@@ -206,7 +211,7 @@ func TestReviewSummaryAndCatalog(t *testing.T) {
 		s.Distribution != (reviews.Dimensions[[5]int64]{Recommendation: [5]int64{4: 2}, Quality: [5]int64{3: 2}, Difficulty: [5]int64{2: 2}, Workload: [5]int64{1: 2}, Grading: [5]int64{0: 2}}) {
 		t.Fatal(s)
 	}
-	batch := decode[reviewSummaries](t, m.do("GET", reviewList+"/summaries?target_kind=course&ids="+f.course.ID+","+west.ID, "", 200))
+	batch := decode[reviews.ReviewSummaries](t, m.do("GET", reviewList+"/summaries?target_kind=course&ids="+f.course.ID+","+west.ID, "", 200))
 	if len(batch.Items) != 2 || batch.Items[0].ReviewCount != 2 || batch.Items[1].ReviewCount != 0 {
 		t.Fatal(batch)
 	}
@@ -245,6 +250,7 @@ func TestReviewSummaryAndCatalog(t *testing.T) {
 }
 
 func TestReviewCodeAndTicketSavepoints(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	f.policy(modePolicy, `"pending"`, 0)
 	// The moderation insert is part of creating content, even if an INSERT grant is lost.
@@ -293,6 +299,7 @@ func TestReviewCodeAndTicketSavepoints(t *testing.T) {
 }
 
 func TestReviewReplyDraftAndIdempotency(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	r := f.post()
 	m := f.member
@@ -320,6 +327,7 @@ func TestReviewReplyDraftAndIdempotency(t *testing.T) {
 }
 
 func TestReviewCatalogMerge(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	f.policy("min_reviews_for_rating", "1", 0)
 	const admin = "admin/schools/east/"
@@ -367,6 +375,7 @@ func TestReviewCatalogMerge(t *testing.T) {
 }
 
 func TestReviewInputAndDecisionReceipt(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	r := f.post()
 	other := f.post()
@@ -376,12 +385,61 @@ func TestReviewInputAndDecisionReceipt(t *testing.T) {
 	f.member.do("PATCH", "reviews/"+reply.ShortCode, `{"title":"not allowed","expected_revision":1}`, 422)
 	f.member.do("PATCH", path, fmt.Sprintf(`{"disclosures":[%q],"expected_revision":1}`, strings.Repeat("x", 81)), 422)
 	f.member.do("GET", reviewList+"/summaries?target_kind=course&ids="+strings.ReplaceAll(r.ID, "-", ""), "", 422)
-	a := decode[DecisionReceipt](t, f.root.do("POST", reviewAdmin+r.ID+"/moderate", `{"action":"hide","expected_revision":1}`, 200))
+	a := decode[appcore.DecisionReceipt](t, f.root.do("POST", reviewAdmin+r.ID+"/moderate", `{"action":"hide","expected_revision":1}`, 200))
 	if a.TargetID != r.ID || a.TargetRevision != 2 || a.TargetState != "hidden" {
 		t.Fatal(a)
 	}
-	b := decode[DecisionReceipt](t, f.root.do("POST", reviewAdmin+r.ID+"/moderate", fmt.Sprintf(`{"action":"restore","expected_revision":%d}`, a.TargetRevision), 200))
+	b := decode[appcore.DecisionReceipt](t, f.root.do("POST", reviewAdmin+r.ID+"/moderate", fmt.Sprintf(`{"action":"restore","expected_revision":%d}`, a.TargetRevision), 200))
 	if b.TargetRevision != 3 || b.TargetState != "published" {
 		t.Fatal(b)
 	}
+}
+
+func TestReviewReplyPage(t *testing.T) {
+	t.Parallel()
+	f := reviewClients(t)
+	r := f.post()
+	root := "reviews/" + r.ShortCode
+	url := root + "/replies"
+	var ids []string
+	for i := range 23 {
+		parent := r.ID
+		if i >= 21 {
+			parent = ids[i-1]
+		}
+		reply := decode[reviews.Review](t, f.member.do("POST", url, fmt.Sprintf(`{"parent_id":%q,"body":"response %d"}`, parent, i), 200))
+		ids = append(ids, reply.ID)
+	}
+	d := decode[reviews.ReviewDetail](t, f.member.do("GET", root, "", 200))
+	if len(d.Replies) != 20 || d.RepliesNextCursor == "" {
+		t.Fatal(len(d.Replies), d.RepliesNextCursor)
+	}
+	for i, r := range d.Replies {
+		if r.ID != ids[i] {
+			t.Fatal(i, r.ID)
+		}
+	}
+	m := f.member
+	var err error
+	m.api, err = New(extraGuard{"guard-test"}).Build(m.api.Config(), m.api.Pool())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.headers = map[string]string{"X-Second-Guard": "block"}
+	m.do("GET", root, "", 429)
+	page := decode[reviews.ReviewReplyPage](t, m.do("GET", url+"?focus_id="+ids[22], "", 200))
+	if page.NextCursor != d.RepliesNextCursor || len(page.FocusedChain) != 3 || page.FocusedChain[0].ID != ids[20] || page.FocusedChain[2].ID != ids[22] {
+		t.Fatal(page.FocusedChain)
+	}
+	next := url + "?cursor=" + d.RepliesNextCursor
+	last := decode[reviews.ReviewReplyPage](t, m.do("GET", next, "", 200))
+	if len(last.Items) != 3 || last.Items[0].ID != ids[20] || last.NextCursor != "" {
+		t.Fatal(last)
+	}
+	m.do("GET", next+"&limit=21", "", 422)
+	f.root.do("GET", next, "", 422)
+	f.exec("UPDATE core.reviews SET state='hidden' WHERE id=$1", ids[21])
+	m.do("GET", url+"?focus_id="+ids[22], "", 404)
+	f.exec("UPDATE core.reviews SET state='hidden' WHERE id=$1", ids[22])
+	m.do("GET", url+"?focus_id="+ids[22], "", 404)
 }

@@ -12,8 +12,8 @@ import (
 	"time"
 
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
-	"github.com/StuHelper/stuhelper/backend/internal/domains/media"
-	"github.com/StuHelper/stuhelper/backend/internal/domains/storage"
+	"github.com/StuHelper/stuhelper/backend/internal/attachment"
+	"github.com/StuHelper/stuhelper/backend/internal/objectstore"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/jackc/pgx/v5"
@@ -106,21 +106,21 @@ func (e *Extension) resolve(ctx context.Context, q transferQuery, i lookup) (obj
 			return o, app.Forbidden()
 		}
 	}
-	if !media.ValidName(o.name) {
+	if !attachment.ValidName(o.name) {
 		return o, app.NotFound()
 	}
 	if driver != e.Storage.Kind() {
 		return o, app.NotFound()
 	}
 	n, err := e.Storage.Stat(ctx, o.key)
-	if errors.Is(err, storage.ErrNotFound) {
+	if errors.Is(err, objectstore.ErrNotFound) {
 		return o, app.NotFound()
 	}
 	if err != nil {
 		return o, err
 	}
 	if n != o.size {
-		return o, storage.ErrStorage
+		return o, objectstore.ErrStorage
 	}
 	return o, nil
 }
@@ -153,7 +153,7 @@ func (e *Extension) serve(ctx context.Context, a *app.API, i lookup, span string
 	if err != nil {
 		return nil, err
 	}
-	if inline && !media.Safe(o.mime) {
+	if inline && !attachment.Safe(o.mime) {
 		return nil, app.NewError(415, "unsupported_media_type", "Preview unavailable")
 	}
 	start, n, err := parseRange(span, o.size)
@@ -166,13 +166,13 @@ func (e *Extension) serve(ctx context.Context, a *app.API, i lookup, span string
 	} else {
 		f, err = e.Storage.Open(ctx, o.key)
 	}
-	if errors.Is(err, storage.ErrNotFound) {
+	if errors.Is(err, objectstore.ErrNotFound) {
 		return nil, app.NotFound()
 	}
 	if err != nil {
 		return nil, err
 	}
-	return media.Stream(o.name, o.mime, inline, start, n, o.size, span != "", func(w io.Writer) error { defer func() { _ = f.Close() }(); _, err := io.CopyN(w, f, n); return err }), nil
+	return attachment.Stream(o.name, o.mime, inline, start, n, o.size, span != "", func(w io.Writer) error { defer func() { _ = f.Close() }(); _, err := io.CopyN(w, f, n); return err }), nil
 }
 func streamOp(path, id string) huma.Operation {
 	content := map[string]*huma.MediaType{"application/octet-stream": {Schema: &huma.Schema{Type: "string", Format: "binary"}}}
@@ -289,7 +289,7 @@ func (e *Extension) transfers(a *app.API) {
 		if err != nil {
 			return nil, err
 		}
-		return media.Stream("StuHelper.zip", "application/zip", false, 0, -1, 0, false, func(w io.Writer) error {
+		return attachment.Stream("StuHelper.zip", "application/zip", false, 0, -1, 0, false, func(w io.Writer) error {
 			z := zip.NewWriter(w)
 			for j, o := range objects {
 				if err := checkPackageFile(ctx, a.Pool(), ids[j], i.School, o.key); err != nil {

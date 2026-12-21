@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/community"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/media"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/notifications"
@@ -103,13 +105,14 @@ func (f reviewFixture) reporter() client {
 }
 
 func TestNotificationDelivery(t *testing.T) {
+	t.Parallel()
 	f := notificationClients(t)
 	m, root := f.member, f.root
 	ctx := t.Context()
-	uid := decode[Principal](t, m.do("GET", "auth/session", "", 200)).ID
-	ev := NotificationEvent{OwnerID: uid, TitleKey: "account.closure_cancelled", TargetKind: "account", SourceModule: "identity", DedupKey: "closure:test"}
+	uid := decode[appcore.Principal](t, m.do("GET", "auth/session", "", 200)).ID
+	ev := appcore.NotificationEvent{OwnerID: uid, TitleKey: "account.closure_cancelled", TargetKind: "account", SourceModule: "identity", DedupKey: "closure:test"}
 	rollback := errors.New("rollback")
-	enqueue := func(e NotificationEvent, after error) error {
+	enqueue := func(e appcore.NotificationEvent, after error) error {
 		return pgx.BeginFunc(ctx, m.api.Pool(), func(tx pgx.Tx) error {
 			if err := m.api.NotifyTx(ctx, tx, e); err != nil {
 				return err
@@ -208,7 +211,7 @@ func TestNotificationDelivery(t *testing.T) {
 	}
 	f.drainNotifications()
 	f.count(0, "SELECT count(*) FROM core.notification_dedup WHERE dedup_key='closure:after'")
-	if total, err := FinalizeExpiredClosures(ctx, m.api.Pool()); err != nil || total != 1 {
+	if total, err := m.api.FinalizeExpiredClosures(ctx); err != nil || total != 1 {
 		t.Fatal(total, err)
 	}
 	f.count(0, `SELECT (SELECT count(*) FROM core.notifications WHERE owner_id=$1)
@@ -217,6 +220,7 @@ func TestNotificationDelivery(t *testing.T) {
 }
 
 func TestNotificationReviews(t *testing.T) {
+	t.Parallel()
 	f := notificationClients(t)
 	m, root, other := f.member, f.root, f.reporter()
 	r := decode[reviews.Review](t, m.do("POST", reviewList, strings.Replace(f.body(), "{", `{"title":"Astronomy",`, 1), 200))
@@ -268,7 +272,20 @@ func TestNotificationReviews(t *testing.T) {
 }
 
 func TestNotificationCommunity(t *testing.T) {
-	f := notificationClients(t)
+	t.Parallel()
+	f := reviewClients(t)
+	// Exporting on the same builder must not redirect live moderation
+	// notifications to the offline API, which has no River client.
+	b := New()
+	api, err := b.Build(f.root.api.Config(), f.root.api.Pool())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.root.api, f.member.api = api, api
+	f.startNotifications()
+	if err = b.ExportOpenAPI(io.Discard); err != nil {
+		t.Fatal(err)
+	}
 	m, root, other := f.member, f.root, f.reporter()
 	p := decode[community.CommunityReceipt](t, m.do("POST", posts, square+"}", 200))
 	path := "community/posts/" + p.Code
@@ -342,6 +359,7 @@ func TestNotificationCommunity(t *testing.T) {
 }
 
 func TestNotificationResources(t *testing.T) {
+	t.Parallel()
 	f := notificationClients(t)
 	m, root, other := f.member, f.root, f.reporter()
 	category := decode[resourceResult](t, root.do("POST", "admin/schools/east/resource-categories", `{"slug":"papers","names":{"zh-CN":"Papers"},"status":"active"}`, 200))
@@ -395,6 +413,7 @@ func TestNotificationResources(t *testing.T) {
 }
 
 func TestNotificationBindingsAndPagination(t *testing.T) {
+	t.Parallel()
 	f := notificationClients(t)
 	m, root := f.member, f.root
 	role := root.createRole("moderator", moderatePermission)
@@ -407,7 +426,7 @@ func TestNotificationBindingsAndPagination(t *testing.T) {
 	items := f.notices(m, "")
 	findNotice(t, items, "system.role_granted", 2)
 	revoked := findNotice(t, items, "system.role_revoked", 1)
-	if *revoked.TargetID != id || revoked.Params != (NotificationParams{RoleCode: "moderator", School: "east", Module: "reviews"}) {
+	if *revoked.TargetID != id || revoked.Params != (appcore.NotificationParams{RoleCode: "moderator", School: "east", Module: "reviews"}) {
 		t.Fatal(revoked)
 	}
 	for _, n := range items {
@@ -460,6 +479,7 @@ func TestNotificationBindingsAndPagination(t *testing.T) {
 }
 
 func TestNotificationClosingWrites(t *testing.T) {
+	t.Parallel()
 	f := notificationClients(t)
 	m := f.member
 	p := f.post()
@@ -484,6 +504,7 @@ func TestNotificationClosingWrites(t *testing.T) {
 }
 
 func TestNotificationLikeBurst(t *testing.T) {
+	t.Parallel()
 	// Leave workers stopped to exercise River uniqueness before any claim is committed.
 	f := reviewClients(t)
 	p := decode[community.CommunityReceipt](t, f.member.do("POST", posts, square+"}", 200))
@@ -509,6 +530,7 @@ func (f reviewFixture) toggleLikes(path string) {
 }
 
 func TestNotificationLikeReenabled(t *testing.T) {
+	t.Parallel()
 	f := notificationClients(t)
 	p := decode[community.CommunityReceipt](t, f.member.do("POST", posts, square+"}", 200))
 	path := "community/posts/" + p.Code + "/like"
@@ -527,6 +549,7 @@ func TestNotificationLikeReenabled(t *testing.T) {
 }
 
 func TestNotificationLikesDuringClosure(t *testing.T) {
+	t.Parallel()
 	f := notificationClients(t)
 	m := f.member
 	p := decode[community.CommunityReceipt](t, m.do("POST", posts, square+"}", 200))
@@ -545,7 +568,7 @@ func TestNotificationLikesDuringClosure(t *testing.T) {
 	m.do("POST", "profile/closure", "", 200)
 	findNotice(t, f.notices(m, ""), "account.closure_requested", 2)
 	f.exec("UPDATE identity.users SET closure_effective_at=now() WHERE username='member'")
-	if total, err := FinalizeExpiredClosures(t.Context(), m.api.Pool()); err != nil || total != 1 {
+	if total, err := m.api.FinalizeExpiredClosures(t.Context()); err != nil || total != 1 {
 		t.Fatal(total, err)
 	}
 	f.count(1, `SELECT count(*) FROM core.community_posts p JOIN identity.users u ON u.id=p.author_id
@@ -556,6 +579,7 @@ func TestNotificationLikesDuringClosure(t *testing.T) {
 }
 
 func TestNotificationRoleDeletion(t *testing.T) {
+	t.Parallel()
 	f := notificationClients(t)
 	other := f.reporter()
 	role := f.root.createRole("reviewer", moderatePermission)
@@ -568,13 +592,14 @@ func TestNotificationRoleDeletion(t *testing.T) {
 		id  string
 	}{{f.member, memberID}, {other, otherID}} {
 		n := findNotice(t, f.notices(tc.who, ""), "system.role_revoked", 1)
-		if n.TargetID == nil || *n.TargetID != tc.id || n.Params != (NotificationParams{RoleCode: "reviewer", School: "east", Module: "reviews"}) {
+		if n.TargetID == nil || *n.TargetID != tc.id || n.Params != (appcore.NotificationParams{RoleCode: "reviewer", School: "east", Module: "reviews"}) {
 			t.Fatal(n)
 		}
 	}
 }
 
 func TestNotificationReviewDecisions(t *testing.T) {
+	t.Parallel()
 	f := notificationClients(t)
 	path := "reviews/" + f.post().ShortCode
 	f.policy(modePolicy, `"pending"`, 0)
@@ -597,6 +622,7 @@ func TestNotificationReviewDecisions(t *testing.T) {
 }
 
 func TestNotificationFirstPublication(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"comment", "reply"} {
 		for _, via := range []string{"appeal", "restore"} {
 			t.Run(kind+"/"+via, func(t *testing.T) {

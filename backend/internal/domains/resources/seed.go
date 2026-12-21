@@ -4,9 +4,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"os"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"os"
 )
 
 func (e *Extension) Seed(ctx context.Context, p *pgxpool.Pool) error {
@@ -35,7 +36,7 @@ func (e *Extension) Seed(ctx context.Context, p *pgxpool.Pool) error {
 		if err != nil {
 			return err
 		}
-		if e.Storage.Driver == nil || e.Storage.Kind() != "local" {
+		if e.Storage.Validate() != nil || e.Storage.Kind() != "local" {
 			return nil
 		}
 		data := []byte("Limits and continuity\n\nLecture 1: an introduction to calculus.\n")

@@ -7,19 +7,14 @@ import (
 	"time"
 
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
-	"github.com/StuHelper/stuhelper/backend/internal/domains/media"
-	"github.com/StuHelper/stuhelper/backend/internal/domains/storage"
+	"github.com/StuHelper/stuhelper/backend/internal/attachment"
+	"github.com/StuHelper/stuhelper/backend/internal/objectstore"
 	"github.com/jackc/pgx/v5"
 )
 
 type Extension struct {
-	Storage *storage.Extension
-	notify  app.NotifyFunc
-}
-
-func (e Extension) WithNotifier(notify app.NotifyFunc) app.Extension {
-	e.notify = notify
-	return &e
+	Storage objectstore.Store
+	api     *app.API
 }
 
 func (*Extension) Capability() string { return "community" }
@@ -28,7 +23,7 @@ var mode = app.StringSpec("community.default_moderation_mode", true, "published"
 var anonymous = app.BoolSpec("community.allow_anonymous", true, true)
 
 func (*Extension) RegisterPolicies(r *app.Registry) {
-	r.Add(media.PostsEnabled)
+	r.Add(attachment.PostsEnabled)
 	r.Add(mode)
 	r.Add(anonymous)
 }
@@ -281,6 +276,7 @@ func comments(ctx context.Context, a *app.API, i adminList, code string, moderat
 		func(c CommunityComment) position { return position{ID: c.ID} })
 }
 func (e *Extension) Register(a *app.API) {
+	e.api = a
 	e.writes(a)
 	e.admin(a)
 	e.images(a)
@@ -307,12 +303,12 @@ func (e *Extension) Register(a *app.API) {
 		if !active {
 			return nil, app.NotFound()
 		}
-		values, err := a.Store().Snapshot(ctx, i.School, media.PostsEnabled, anonymous, mode)
+		values, err := a.Store().Snapshot(ctx, i.School, attachment.PostsEnabled, anonymous, mode)
 		if err != nil {
 			return nil, err
 		}
 		var m CommunityMeta
-		m.Enabled, _ = app.PolicyValue(values, media.PostsEnabled)
+		m.Enabled, _ = app.PolicyValue(values, attachment.PostsEnabled)
 		m.Anonymous, _ = app.PolicyValue(values, anonymous)
 		m.Mode, _ = app.PolicyValue(values, mode)
 		return reply(m, nil)
@@ -337,4 +333,5 @@ func (e *Extension) Register(a *app.API) {
 	app.Register(a, op("GET", admin+"/comments", "adminCommunityComments"), list, func(ctx context.Context, i *adminList) (*out[CommunityPage[CommunityComment]], error) {
 		return comments(ctx, a, *i, "", false)
 	})
+	communitySchema(a)
 }

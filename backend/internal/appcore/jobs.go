@@ -88,6 +88,10 @@ func (w *closureFinalizer) Work(ctx context.Context, _ *river.Job[finalizeClosur
 	return err
 }
 
+func (a *API) FinalizeExpiredClosures(ctx context.Context) (int, error) {
+	return FinalizeExpiredClosures(ctx, a.Pool(), a.extensions...)
+}
+
 func FinalizeExpiredClosures(ctx context.Context, pool *pgxpool.Pool, ext ...Extension) (int, error) {
 	var failures []error
 	total := 0
@@ -151,35 +155,12 @@ func FinalizeExpiredClosures(ctx context.Context, pool *pgxpool.Pool, ext ...Ext
 	}
 }
 
-type expireReviewDrafts struct{}
-
-func (expireReviewDrafts) Kind() string { return "expire_review_drafts" }
-
-type draftReaper struct {
-	river.WorkerDefaults[expireReviewDrafts]
-	pool *pgxpool.Pool
-}
-
-func (w *draftReaper) Work(ctx context.Context, _ *river.Job[expireReviewDrafts]) error {
-	return ReapDrafts(ctx, w.pool)
-}
-func ReapDrafts(ctx context.Context, pool *pgxpool.Pool) error {
-	for {
-		tag, err := pool.Exec(ctx, `DELETE FROM core.review_drafts WHERE id IN (
- SELECT id FROM core.review_drafts WHERE expires_at<=now() ORDER BY expires_at LIMIT 200 FOR UPDATE SKIP LOCKED)`)
-		if err != nil || tag.RowsAffected() < 200 {
-			return err
-		}
-	}
-}
-
-func (b *Builder) jobs(p *pgxpool.Pool) (*river.Client[pgx.Tx], error) {
+func (a *API) jobs(p *pgxpool.Pool) (*river.Client[pgx.Tx], error) {
 	workers := river.NewWorkers()
-	river.AddWorker(workers, &draftReaper{pool: p})
 	river.AddWorker(workers, &sessionReaper{pool: p})
 	river.AddWorker(workers, &reaper{pool: p})
-	river.AddWorker(workers, &closureFinalizer{pool: p, extensions: b.extensions})
-	for _, e := range b.extensions {
+	river.AddWorker(workers, &closureFinalizer{pool: p, extensions: a.extensions})
+	for _, e := range a.extensions {
 		if reg, ok := e.(WorkerRegistrar); ok {
 			if err := reg.RegisterWorkers(workers, p); err != nil {
 				return nil, err
@@ -190,12 +171,11 @@ func (b *Builder) jobs(p *pgxpool.Pool) (*river.Client[pgx.Tx], error) {
 		ErrorHandler: jobErrors{}, Schema: "platform", Workers: workers, Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 2}},
 		PeriodicJobs: []*river.PeriodicJob{
 			river.NewPeriodicJob(river.PeriodicInterval(time.Hour), func() (river.JobArgs, *river.InsertOpts) { return expireSessions{}, nil }, nil),
-			river.NewPeriodicJob(river.PeriodicInterval(time.Hour), func() (river.JobArgs, *river.InsertOpts) { return expireReviewDrafts{}, nil }, nil),
 			river.NewPeriodicJob(river.PeriodicInterval(time.Hour), func() (river.JobArgs, *river.InsertOpts) { return expireReplays{}, nil }, nil),
 			river.NewPeriodicJob(river.PeriodicInterval(time.Hour), func() (river.JobArgs, *river.InsertOpts) { return finalizeClosures{}, nil }, nil),
 		},
 	}
-	for _, e := range b.extensions {
+	for _, e := range a.extensions {
 		if r, ok := e.(PeriodicJobRegistrar); ok {
 			jobs, queues := r.PeriodicJobs()
 			cfg.PeriodicJobs = append(cfg.PeriodicJobs, jobs...)

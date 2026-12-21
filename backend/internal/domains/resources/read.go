@@ -10,19 +10,14 @@ import (
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
-	"github.com/StuHelper/stuhelper/backend/internal/domains/storage"
+	"github.com/StuHelper/stuhelper/backend/internal/objectstore"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/jackc/pgx/v5"
 )
 
 type Extension struct {
-	Storage *storage.Extension
-	notify  app.NotifyFunc
-}
-
-func (e Extension) WithNotifier(notify app.NotifyFunc) app.Extension {
-	e.notify = notify
-	return &e
+	Storage objectstore.Store
+	api     *app.API
 }
 
 func (*Extension) Capability() string { return "resources" }
@@ -246,6 +241,7 @@ func one(rs []resource, err error) (*out[resource], error) {
 	return reply(rs[0], nil)
 }
 func (e *Extension) Register(a *app.API) {
+	e.api = a
 	e.taxonomy(a)
 	e.writes(a)
 	e.transfers(a)

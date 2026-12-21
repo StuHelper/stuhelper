@@ -38,12 +38,7 @@ func (a *API) checkTerms(ctx context.Context, uid string) error {
 }
 
 func (a *API) consentProblem(ctx context.Context, p Principal) *Problem {
-	var err error
-	if a.consent != nil {
-		err = a.consent.CheckConsent(ctx, p)
-	} else {
-		err = a.checkTerms(ctx, p.ID)
-	}
+	err := a.checkTerms(ctx, p.ID)
 	if err == nil {
 		return nil
 	}

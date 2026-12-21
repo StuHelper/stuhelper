@@ -8,8 +8,8 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/StuHelper/stuhelper/backend/internal/testdb"
 	"github.com/StuHelper/stuhelper/backend/pkg/app"
-	"github.com/StuHelper/stuhelper/backend/pkg/testpg"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
@@ -56,9 +56,8 @@ func (e *sample) Work(ctx context.Context, _ *river.Job[record]) error {
 }
 
 func TestExtension(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
-	d := testpg.New(t)
-	c := app.Config{DatabaseURL: d.Owner, RuntimeRole: d.Role}
 	e := &sample{done: make(chan error, 1)}
 	b := app.New(e)
 	var buf bytes.Buffer
@@ -69,25 +68,17 @@ func TestExtension(t *testing.T) {
 	if err := b.ExportOpenAPI(&buf); err != nil || e.api.River() != nil || e.api.Pool() != nil {
 		t.Fatal("offline registration", err)
 	}
-	owner, err := app.Open(ctx, d.Owner)
-	if err != nil {
+	fixture := testdb.Open(t, b, app.Config{}, nil)
+	c, owner, pool := fixture.Config, fixture.Owner, fixture.Runtime
+	// Reapplying migrations and grants must also work on the existing schema.
+	migration := c
+	migration.DatabaseURL = owner.Config().ConnString()
+	if err := b.Migrate(ctx, migration); err != nil {
 		t.Fatal(err)
 	}
-	defer owner.Close()
-	for range 2 {
-		if err = b.Migrate(ctx, c); err != nil {
-			t.Fatal(err)
-		}
-		if _, err = owner.Exec(ctx, b.PrintGrants(c)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	c.DatabaseURL = d.Runtime
-	pool, err := app.Open(ctx, d.Runtime)
-	if err != nil {
+	if _, err := owner.Exec(ctx, b.PrintGrants(c)); err != nil {
 		t.Fatal(err)
 	}
-	defer pool.Close()
 	api, err := b.Build(c, pool)
 	if err != nil || api != e.api || api.Pool() != pool || api.Config() != c || api.River() == nil || api.Store() == nil {
 		t.Fatal("runtime registration", err)

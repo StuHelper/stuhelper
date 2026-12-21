@@ -47,7 +47,11 @@ func op(method, path, id string) huma.Operation {
 	return huma.Operation{Method: method, Path: path, OperationID: id}
 }
 
-func (a *API) authRoutes() {
+type LocalAuthExtension struct{}
+
+func (*LocalAuthExtension) Capability() string    { return "auth.local" }
+func (*LocalAuthExtension) Enabled(c Config) bool { return c.LocalAuth }
+func (*LocalAuthExtension) Register(a *API) {
 	Register(a, op("POST", "/api/v1/auth/login", "login"), RoutePolicy{Auth: Public, Cache: CacheNoStore, Guard: Protected, Consent: Exempt}, func(ctx context.Context, in *credentials) (*Cookies, error) {
 		if !a.cfg.LocalAuth {
 			return nil, NotFound()
@@ -66,6 +70,9 @@ func (a *API) authRoutes() {
 		}
 		return a.Cookies(token, csrf), nil
 	})
+}
+
+func (a *API) authRoutes() {
 	a.consentRoutes()
 	member := RoutePolicy{Auth: Member, Cache: CacheNoStore, Guard: None, Consent: Exempt}
 	Register(a, op("GET", "/api/v1/auth/session", "session"), member, func(ctx context.Context, _ *struct{}) (*output[Principal], error) {
@@ -118,7 +125,10 @@ type auditInput struct {
 	Cursor string `query:"cursor"`
 }
 
-func (a *API) adminRoutes(s admin.Service) {
+type PolicyExtension struct{}
+
+func (*PolicyExtension) Capability() string { return "policies" }
+func (*PolicyExtension) Register(a *API) {
 	read := AdminPolicy("platform.policies.read", ScopeScoped)
 	read.Cache = CachePrivateETag
 	Register(a, op("GET", "/api/v1/admin/policies", "policies"), read, func(ctx context.Context, in *policiesInput) (*output[[]Policy], error) {
@@ -138,6 +148,13 @@ func (a *API) adminRoutes(s admin.Service) {
 		})
 		return &output[Revision]{rev}, err
 	})
+}
+
+type AuditExtension struct{}
+
+func (*AuditExtension) Capability() string { return "audit" }
+func (*AuditExtension) Register(a *API) {
+	s := admin.Service{Q: a.Queries()}
 	Register(a, op("GET", "/api/v1/admin/audit-logs", "auditLogs"), AdminPolicy("platform.audit.read", ScopeScoped), func(ctx context.Context, in *auditInput) (*output[admin.Page], error) {
 		scope := in.FilterScope()
 		codec := Codec[admin.Position]{[]byte(a.cfg.CursorKey), "audit:" + Current(ctx).ID + ScopeKey(scope), 512}

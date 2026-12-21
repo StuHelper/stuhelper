@@ -1,9 +1,9 @@
-package app
+package catalog
 
 import (
 	"context"
 
-	"github.com/StuHelper/stuhelper/backend/internal/domains/catalog"
+	"github.com/StuHelper/stuhelper/backend/internal/appcore"
 )
 
 type createSchoolInput struct {
@@ -79,23 +79,23 @@ type patchTaxonomyInput struct {
 }
 
 func (a *routes) structureRoutes() {
-	global := AdminPolicy("catalog.schools.manage", ScopeGlobal)
-	scoped := AdminPolicy(catalogManage, ScopeScoped)
-	Register(a.API, op("POST", adminSchoolsPath, "createSchool"), global, func(ctx context.Context, in *createSchoolInput) (*output[catalog.School], error) {
+	global := appcore.AdminPolicy("catalog.schools.manage", appcore.ScopeGlobal)
+	scoped := appcore.AdminPolicy(catalogManage, appcore.ScopeScoped)
+	appcore.Register(a.API, op("POST", adminSchoolsPath, "createSchool"), global, func(ctx context.Context, in *createSchoolInput) (*output[School], error) {
 		b := in.Body
 		opt := catalogWrite{api: a, kind: "school", action: "create", reason: b.Reason, key: in.Key, request: in}
-		return writeCatalog(ctx, opt, func(tx *catalogTx) (catalog.School, error) {
+		return writeCatalog(ctx, opt, func(tx *catalogTx) (School, error) {
 			tx.target = b.Slug
-			return tx.SaveSchool(ctx, catalog.School{Record: b.record(), Slug: b.Slug, Code: b.Code, ShortName: b.ShortName, EnglishName: b.EnglishName, Description: b.Description})
+			return tx.SaveSchool(ctx, School{Record: b.record(), Slug: b.Slug, Code: b.Code, ShortName: b.ShortName, EnglishName: b.EnglishName, Description: b.Description})
 		})
 	})
-	Register(a.API, op("PATCH", adminSchoolPath, "updateSchool"), global, func(ctx context.Context, in *patchSchoolInput) (*output[catalog.School], error) {
+	appcore.Register(a.API, op("PATCH", adminSchoolPath, "updateSchool"), global, func(ctx context.Context, in *patchSchoolInput) (*output[School], error) {
 		b := in.Body
 		opt := catalogWrite{api: a, kind: "school", action: "update", school: in.School, reason: b.Reason, exclusive: true}
-		return writeCatalog(ctx, opt, func(tx *catalogTx) (catalog.School, error) {
+		return writeCatalog(ctx, opt, func(tx *catalogTx) (School, error) {
 			s := tx.School()
 			if s.Revision != b.Revision {
-				return s, Conflict()
+				return s, appcore.Conflict()
 			}
 			tx.before, tx.target = s, s.Slug
 			b.apply(&s.Record)
@@ -106,18 +106,18 @@ func (a *routes) structureRoutes() {
 			return tx.SaveSchool(ctx, s)
 		})
 	})
-	Register(a.API, op("POST", adminSchoolPath+"/campuses", "createCampus"), scoped, func(ctx context.Context, in *createCampusInput) (*output[catalog.Campus], error) {
+	appcore.Register(a.API, op("POST", adminSchoolPath+"/campuses", "createCampus"), scoped, func(ctx context.Context, in *createCampusInput) (*output[Campus], error) {
 		b := in.Body
 		opt := catalogWrite{api: a, kind: "campus", action: "create", school: in.School, campus: b.Slug, reason: b.Reason, key: in.Key, request: in}
-		return writeCatalog(ctx, opt, func(tx *catalogTx) (catalog.Campus, error) {
+		return writeCatalog(ctx, opt, func(tx *catalogTx) (Campus, error) {
 			tx.target = b.Slug
-			return tx.SaveCampus(ctx, catalog.Campus{Record: b.record(), Slug: b.Slug, ShortName: b.ShortName})
+			return tx.SaveCampus(ctx, Campus{Record: b.record(), Slug: b.Slug, ShortName: b.ShortName})
 		})
 	})
-	Register(a.API, op("PATCH", adminSchoolPath+"/campuses/{campus}", "updateCampus"), scoped, func(ctx context.Context, in *patchCampusInput) (*output[catalog.Campus], error) {
+	appcore.Register(a.API, op("PATCH", adminSchoolPath+"/campuses/{campus}", "updateCampus"), scoped, func(ctx context.Context, in *patchCampusInput) (*output[Campus], error) {
 		b := in.Body
 		opt := catalogWrite{api: a, kind: "campus", action: "update", school: in.School, campus: in.Campus, reason: b.Reason}
-		return writeCatalog(ctx, opt, func(tx *catalogTx) (catalog.Campus, error) {
+		return writeCatalog(ctx, opt, func(tx *catalogTx) (Campus, error) {
 			c, err := tx.Campus(ctx, in.Campus)
 			if err != nil {
 				return c, err
@@ -126,7 +126,7 @@ func (a *routes) structureRoutes() {
 				return c, err
 			}
 			if c.Revision != b.Revision {
-				return c, Conflict()
+				return c, appcore.Conflict()
 			}
 			tx.before, tx.target = c, c.Slug
 			b.apply(&c.Record)
@@ -134,19 +134,19 @@ func (a *routes) structureRoutes() {
 			return tx.SaveCampus(ctx, c)
 		})
 	})
-	Register(a.API, op("POST", adminSchoolPath+"/departments", "createDepartment"), scoped, func(ctx context.Context, in *createInput[createDepartment]) (*output[catalog.Department], error) {
+	appcore.Register(a.API, op("POST", adminSchoolPath+"/departments", "createDepartment"), scoped, func(ctx context.Context, in *createInput[createDepartment]) (*output[Department], error) {
 		b := in.Body
 		opt := catalogWrite{api: a, kind: "department", action: "create", school: in.School, reason: b.Reason, key: in.Key, request: in}
-		return writeCatalog(ctx, opt, func(tx *catalogTx) (catalog.Department, error) {
-			d, err := tx.SaveDepartment(ctx, catalog.Department{Record: b.record(), Code: b.Code})
+		return writeCatalog(ctx, opt, func(tx *catalogTx) (Department, error) {
+			d, err := tx.SaveDepartment(ctx, Department{Record: b.record(), Code: b.Code})
 			tx.target = d.ID
 			return d, err
 		})
 	})
-	Register(a.API, op("PATCH", adminSchoolPath+"/departments/{id}", "updateDepartment"), scoped, func(ctx context.Context, in *patchInput[patchDepartment]) (*output[catalog.Department], error) {
+	appcore.Register(a.API, op("PATCH", adminSchoolPath+"/departments/{id}", "updateDepartment"), scoped, func(ctx context.Context, in *patchInput[patchDepartment]) (*output[Department], error) {
 		b := in.Body
 		opt := catalogWrite{api: a, kind: "department", action: "update", school: in.School, reason: b.Reason}
-		return writeCatalog(ctx, opt, func(tx *catalogTx) (catalog.Department, error) {
+		return writeCatalog(ctx, opt, func(tx *catalogTx) (Department, error) {
 			d, err := tx.Department(ctx, in.ID)
 			if err != nil {
 				return d, err
@@ -155,7 +155,7 @@ func (a *routes) structureRoutes() {
 				return d, err
 			}
 			if d.Revision != b.Revision {
-				return d, Conflict()
+				return d, appcore.Conflict()
 			}
 			tx.before, tx.target = d, d.ID
 			b.apply(&d.Record)
@@ -163,19 +163,19 @@ func (a *routes) structureRoutes() {
 			return tx.SaveDepartment(ctx, d)
 		})
 	})
-	Register(a.API, op("POST", adminSchoolPath+"/taxonomies", "createTaxonomy"), scoped, func(ctx context.Context, in *createInput[createTaxonomy]) (*output[catalog.Taxonomy], error) {
+	appcore.Register(a.API, op("POST", adminSchoolPath+"/taxonomies", "createTaxonomy"), scoped, func(ctx context.Context, in *createInput[createTaxonomy]) (*output[Taxonomy], error) {
 		b := in.Body
 		opt := catalogWrite{api: a, kind: b.Kind, action: "create", school: in.School, reason: b.Reason, key: in.Key, request: in}
-		return writeCatalog(ctx, opt, func(tx *catalogTx) (catalog.Taxonomy, error) {
-			t, err := tx.SaveTaxonomy(ctx, b.Kind, catalog.Taxonomy{Record: b.record(), SortOrder: b.SortOrder})
+		return writeCatalog(ctx, opt, func(tx *catalogTx) (Taxonomy, error) {
+			t, err := tx.SaveTaxonomy(ctx, b.Kind, Taxonomy{Record: b.record(), SortOrder: b.SortOrder})
 			tx.target = t.ID
 			return t, err
 		})
 	})
-	Register(a.API, op("PATCH", adminSchoolPath+"/taxonomies/{kind}/{id}", "updateTaxonomy"), scoped, func(ctx context.Context, in *patchTaxonomyInput) (*output[catalog.Taxonomy], error) {
+	appcore.Register(a.API, op("PATCH", adminSchoolPath+"/taxonomies/{kind}/{id}", "updateTaxonomy"), scoped, func(ctx context.Context, in *patchTaxonomyInput) (*output[Taxonomy], error) {
 		b := in.Body
 		opt := catalogWrite{api: a, kind: in.Kind, action: "update", school: in.School, reason: b.Reason}
-		return writeCatalog(ctx, opt, func(tx *catalogTx) (catalog.Taxonomy, error) {
+		return writeCatalog(ctx, opt, func(tx *catalogTx) (Taxonomy, error) {
 			t, err := tx.Taxonomy(ctx, in.Kind, in.ID)
 			if err != nil {
 				return t, err
@@ -184,7 +184,7 @@ func (a *routes) structureRoutes() {
 				return t, err
 			}
 			if t.Revision != in.Body.Revision {
-				return t, Conflict()
+				return t, appcore.Conflict()
 			}
 			tx.before, tx.target = t, t.ID
 			b.apply(&t.Record)

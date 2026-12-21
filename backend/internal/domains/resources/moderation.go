@@ -8,7 +8,7 @@ import (
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
-	"github.com/StuHelper/stuhelper/backend/internal/domains/media"
+	"github.com/StuHelper/stuhelper/backend/internal/attachment"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/moderation"
 	"github.com/jackc/pgx/v5"
 )
@@ -84,7 +84,7 @@ func (*Extension) LoadPreview(ctx context.Context, tx pgx.Tx, t moderation.Task)
 	p.Fields = []moderation.Field{{Key: "course", Value: r.CourseName}, {Key: "origin", Value: v.Origin}, {Key: "source", Value: v.Source}, {Key: "author", Value: v.Author}, {Key: "license", Value: v.License}, {Key: "tags", Value: strings.Join(v.Tags, ", ")}}
 	for _, f := range v.Files {
 		url := ""
-		if media.Safe(f.MIME) {
+		if attachment.Safe(f.MIME) {
 			url = adminPath + "/versions/" + v.ID + "/files/" + f.ID + "/preview"
 		}
 		p.Attachments = append(p.Attachments, moderation.Attachment{Filename: f.Name, MIME: f.MIME, Size: f.Size, URL: url})
@@ -174,7 +174,7 @@ func (e *Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, t moderation.T
 	}
 	rev, state, err := applyDecision(ctx, tx, r, t, d)
 	if err == nil {
-		err = app.NotifyDecision(ctx, tx, e.notify, app.DecisionNotice{Task: t, Decision: d, OwnerID: r.uid, TargetKind: "resource", Revision: rev})
+		err = e.api.NotifyDecision(ctx, tx, app.DecisionNotice{Task: t, Decision: d, OwnerID: r.uid, TargetKind: "resource", Revision: rev})
 	}
 	return rev, state, err
 }

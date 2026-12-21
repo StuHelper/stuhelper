@@ -87,3 +87,5 @@ func TestShortCodeRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestMain(m *testing.M) { testpg.Run(m) }

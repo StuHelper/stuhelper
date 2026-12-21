@@ -93,9 +93,6 @@ type Registry struct {
 }
 
 var (
-	ReviewMode   = StringSpec("reviews.default_moderation_mode", true, "published", "published", "pending", "flagged")
-	MinReviews   = IntSpec("reviews.min_reviews_for_rating", true, 3, 1, 50)
-	EditMinutes  = IntSpec("reviews.edit_window_minutes", true, 30, 0, 1440)
 	Registration = BoolSpec("site.registration_enabled", false, true)
 	ClosureDays  = IntSpec("account.closure_cooling_days", false, 15, 1, 90)
 	TermsVersion = spec("legal.current_terms_version", "text", false, "2026-01", regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,39}$`).MatchString)
@@ -107,9 +104,6 @@ func NewRegistry() *Registry {
 	r.Add(Registration)
 	r.Add(TermsVersion)
 	r.Add(RenameDays)
-	r.Add(ReviewMode)
-	r.Add(MinReviews)
-	r.Add(EditMinutes)
 	r.Add(ClosureDays)
 	return r
 }

@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -20,9 +21,54 @@ import (
 
 type Database struct{ Owner, Runtime, Role string }
 
+// Run owns the cluster and templates for a package's TestMain. Startup is
+// lazy so unit-only runs do not require PostgreSQL binaries.
+func Run(m *testing.M) {
+	suite.managed = true
+	defer func() {
+		for i := len(suite.cleanups) - 1; i >= 0; i-- {
+			suite.cleanups[i]()
+		}
+	}()
+	m.Run()
+}
+
+var suite struct {
+	sync.Mutex
+	managed  bool
+	base     string
+	cleanups []func()
+}
+
+func baseURL(t *testing.T) string {
+	t.Helper()
+	suite.Lock()
+	defer suite.Unlock()
+	if suite.base != "" {
+		return suite.base
+	}
+	base, stop, err := cluster(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if suite.managed {
+		suite.base = base
+		suite.cleanups = append(suite.cleanups, stop)
+	} else {
+		// Standalone consumers without TestMain own their own cluster.
+		t.Cleanup(stop)
+	}
+	return base
+}
+
 func New(t *testing.T) Database {
 	t.Helper()
-	db, closeDB, err := Start(context.Background())
+	return clone(t, baseURL(t), "")
+}
+
+func clone(t *testing.T, base, template string) Database {
+	t.Helper()
+	db, closeDB, err := create(t.Context(), base, databaseName(), template, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,17 +76,76 @@ func New(t *testing.T) Database {
 	return db
 }
 
+// Template is a process-local, immutable migrated database. The preparation
+// callback must close all its connections before returning.
+type Template struct {
+	mu         sync.Mutex
+	name, root string
+}
+
+func (tpl *Template) Clone(t *testing.T, root string, prepare func(ctx context.Context, dsn, root string) error) Database {
+	t.Helper()
+	if !suite.managed {
+		t.Fatal("testpg.Template requires testpg.Run in TestMain")
+	}
+	base := baseURL(t)
+	tpl.mu.Lock()
+	defer tpl.mu.Unlock()
+	if tpl.name == "" {
+		dir, err := os.MkdirTemp("", "stuhelper-template-*")
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := databaseName()
+		db, drop, err := create(t.Context(), base, name, "", false)
+		if err != nil {
+			_ = os.RemoveAll(dir)
+			t.Fatal(err)
+		}
+		cleanup := func() { drop(); _ = os.RemoveAll(dir) }
+		if err = prepare(t.Context(), db.Owner, dir); err != nil {
+			cleanup()
+			t.Fatal(err)
+		}
+		suite.Lock()
+		suite.cleanups = append(suite.cleanups, cleanup)
+		suite.Unlock()
+		tpl.name = name
+		tpl.root = dir
+	}
+	db := clone(t, base, tpl.name)
+	if root != "" {
+		if err := os.CopyFS(root, os.DirFS(tpl.root)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return db
+}
+
+// Start is the standalone variant used by the browser runner.
 func Start(ctx context.Context) (Database, func(), error) {
-	var db Database
+	base, stop, err := cluster(ctx)
+	if err != nil {
+		return Database{}, nil, err
+	}
+	db, drop, err := create(ctx, base, databaseName(), "", true)
+	if err != nil {
+		stop()
+		return Database{}, nil, err
+	}
+	return db, func() { drop(); stop() }, nil
+}
+
+func cluster(ctx context.Context) (string, func(), error) {
 	base := os.Getenv("TEST_DATABASE_URL")
 	stop := func() {}
 	if base == "" {
 		bin := os.Getenv("STUHELPER_TEST_PG_BIN")
 		dir, err := os.MkdirTemp("", "m0pg")
 		if err != nil {
-			return db, nil, err
+			return "", nil, err
 		}
-		run := func(tool string, args ...string) error {
+		run := func(ctx context.Context, tool string, args ...string) error {
 			out, e := exec.CommandContext(ctx, filepath.Join(bin, tool), args...).CombinedOutput()
 			if e != nil {
 				return fmt.Errorf("%s: %w %s", tool, e, out)
@@ -48,47 +153,63 @@ func Start(ctx context.Context) (Database, func(), error) {
 			return nil
 		}
 		data := filepath.Join(dir, "data")
-		if err = run("initdb", "-D", data, "-A", "trust", "-U", "postgres", "--locale=C", "-E", "UTF8"); err == nil {
-			err = run("pg_ctl", "-D", data, "-l", filepath.Join(dir, "log"), "-o", "-F -h '' -k "+dir, "-w", "start")
+		if err = run(ctx, "initdb", "-D", data, "-A", "trust", "-U", "postgres", "--locale=C", "-E", "UTF8"); err == nil {
+			err = run(ctx, "pg_ctl", "-D", data, "-l", filepath.Join(dir, "log"), "-o", "-F -N 300 -h '' -k "+dir, "-w", "start")
 		}
 		if err != nil {
 			_ = os.RemoveAll(dir)
-			return db, nil, err
+			return "", nil, err
 		}
 		stop = func() {
-			if e := run("pg_ctl", "-D", data, "-m", "immediate", "-w", "stop"); e == nil {
+			if e := run(context.Background(), "pg_ctl", "-D", data, "-m", "immediate", "-w", "stop"); e == nil {
 				_ = os.RemoveAll(dir)
 			}
 		}
 		base = "postgres://postgres@localhost/postgres?sslmode=disable&host=" + url.QueryEscape(dir)
 	}
+	return base, stop, nil
+}
+
+func databaseName() string { return "stu_" + strings.ToLower(rand.Text()) }
+
+func create(ctx context.Context, base, name, template string, runtime bool) (Database, func(), error) {
+	var db Database
 	u, err := url.Parse(base)
 	if err != nil {
-		stop()
 		return db, nil, err
 	}
 	c, err := pgx.Connect(ctx, base)
 	if err != nil {
-		stop()
 		return db, nil, err
 	}
-	name := "m0_" + strings.ToLower(rand.Text())
-	db.Role = name + "_runtime"
-	pass := rand.Text()
-	cleanup := func() {
-		_, _ = c.Exec(ctx, "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)")
-		_, _ = c.Exec(ctx, "DROP ROLE IF EXISTS "+db.Role)
-		_ = c.Close(ctx)
-		stop()
+	sql := "CREATE DATABASE " + name
+	if template != "" {
+		sql += " TEMPLATE " + template
 	}
-	for _, s := range []string{"CREATE DATABASE " + name, "CREATE ROLE " + db.Role + " LOGIN NOSUPERUSER PASSWORD '" + pass + "'"} {
-		if _, err = c.Exec(ctx, s); err != nil {
-			cleanup()
-			return db, nil, err
+	if _, err = c.Exec(ctx, sql); err != nil {
+		_ = c.Close(context.Background())
+		return db, nil, err
+	}
+	cleanup := func() {
+		ctx := context.Background()
+		_, _ = c.Exec(ctx, "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)")
+		if db.Role != "" {
+			_, _ = c.Exec(ctx, "DROP ROLE IF EXISTS "+db.Role)
 		}
+		_ = c.Close(ctx)
 	}
 	u.Path = "/" + name
 	db.Owner = u.String()
+	if !runtime {
+		return db, cleanup, nil
+	}
+	role := name + "_runtime"
+	pass := rand.Text()
+	if _, err = c.Exec(ctx, "CREATE ROLE "+role+" LOGIN NOSUPERUSER PASSWORD '"+pass+"'"); err != nil {
+		cleanup()
+		return db, nil, err
+	}
+	db.Role = role
 	u.User = url.UserPassword(db.Role, pass)
 	db.Runtime = u.String()
 	return db, cleanup, nil

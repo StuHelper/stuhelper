@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"github.com/StuHelper/stuhelper/backend/internal/attachment"
 	"net/url"
 	"slices"
 	"strings"
@@ -44,6 +45,7 @@ func (f reviewFixture) resourceDraft(m client) (resourceResult, string) {
 }
 
 func TestConformanceClosing(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	m := f.member
 	r := f.post()
@@ -92,7 +94,7 @@ func TestConformanceClosing(t *testing.T) {
 		t.Fatal(u)
 	}
 	f.root.do("PUT", "admin/policies/legal.current_terms_version", `{"value":"v2","expected_revision":0}`, 200)
-	if !decode[Terms](t, m.do("POST", "auth/consents", `{"version":"v2"}`, 200)).Accepted {
+	if !decode[appcore.Terms](t, m.do("POST", "auth/consents", `{"version":"v2"}`, 200)).Accepted {
 		t.Fatal("closing user could not accept the new terms")
 	}
 	m.do("GET", inbox, "", 200)
@@ -109,6 +111,7 @@ func TestConformanceClosing(t *testing.T) {
 }
 
 func TestConformanceLateWrites(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	ctx := t.Context()
 	var profile, draft <-chan int
@@ -138,6 +141,7 @@ func TestConformanceLateWrites(t *testing.T) {
 }
 
 func TestConformanceLateConsent(t *testing.T) {
+	t.Parallel()
 	for _, status := range []string{"closing", "disabled"} {
 		t.Run(status, func(t *testing.T) {
 			f := reviewClients(t)
@@ -168,7 +172,7 @@ func (f reviewFixture) startClosure() <-chan error {
 	ctx := f.member.t.Context()
 	done := make(chan error, 1)
 	go func() {
-		n, err := FinalizeExpiredClosures(ctx, f.member.api.Pool())
+		n, err := f.member.api.FinalizeExpiredClosures(ctx)
 		if err == nil && n != 1 {
 			err = fmt.Errorf("finalized %d accounts", n)
 		}
@@ -178,6 +182,7 @@ func (f reviewFixture) startClosure() <-chan error {
 }
 
 func TestConformanceCommunityClosureOrder(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	ctx := t.Context()
 	// The post belongs to another user. Only the like and comment belong to the closing account.
@@ -256,6 +261,7 @@ func (f reviewFixture) pendingBatch() (reviews.Review, community.CommunityReceip
 }
 
 func TestConformanceBatchModerationDuringClosure(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	r, post, body := f.pendingBatch()
 	f.writeDuringClosure(r.ID, taskList+"/batch", body, func(tx pgx.Tx) error {
@@ -270,6 +276,7 @@ func TestConformanceBatchModerationDuringClosure(t *testing.T) {
 // Completing a task inserts a decision referencing the school. That FK must
 // not wait on a merge that is itself waiting on the moderated post.
 func TestConformanceBatchModerationDuringCourseMerge(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	const courses = "admin/schools/east/courses"
 	dst := decode[catalog.CourseItem](t, f.root.do("POST", courses, `{"name":"Canonical"}`, 200))
@@ -345,6 +352,7 @@ func (f reviewFixture) publishedResource(author client) (string, string) {
 }
 
 func TestConformanceSameAdminWrites(t *testing.T) {
+	t.Parallel()
 	t.Run("merge and create post", func(t *testing.T) {
 		f := reviewClients(t)
 		merge, dst := f.courseMerge()
@@ -367,6 +375,7 @@ func TestConformanceSameAdminWrites(t *testing.T) {
 }
 
 func TestConformanceReciprocalBindings(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	manager := f.root.createRole("manager", "platform.bindings.manage", "profiles.pii.read")
 	f.root.grant("member", manager, "")
@@ -396,6 +405,7 @@ func TestConformanceReciprocalBindings(t *testing.T) {
 }
 
 func TestConformanceResourceCategoryDuringApproval(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	const categories = "admin/schools/east/resource-categories"
 	cat := decode[resourceResult](t, f.root.do("POST", categories, `{"slug":"papers","names":{"zh-CN":"Papers"},"status":"active"}`, 200))
@@ -416,6 +426,7 @@ func TestConformanceResourceCategoryDuringApproval(t *testing.T) {
 }
 
 func TestConformanceEditDuringCourseMerge(t *testing.T) {
+	t.Parallel()
 	t.Run("resource", func(t *testing.T) {
 		f := reviewClients(t)
 		merge, dst := f.courseMerge()
@@ -437,6 +448,7 @@ func TestConformanceEditDuringCourseMerge(t *testing.T) {
 }
 
 func TestConformanceBlobReleaseOrder(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	ctx := t.Context()
 	// Two owners share the same three blobs, inserted in reverse UUID order.
@@ -461,7 +473,7 @@ func TestConformanceBlobReleaseOrder(t *testing.T) {
 			}
 			go func() {
 				done <- pgx.BeginFunc(ctx, f.root.api.Pool(), func(tx pgx.Tx) error {
-					return media.Release(ctx, tx, uid, "")
+					return attachment.Release(ctx, tx, uid, "")
 				})
 			}()
 			f.waitBlocked(tx, i+1)
@@ -488,6 +500,7 @@ func TestConformanceBlobReleaseOrder(t *testing.T) {
 }
 
 func TestConformanceCatalogCommentOrder(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	ctx := t.Context()
 	const courses = "admin/schools/east/courses"
@@ -533,6 +546,7 @@ func TestConformanceCatalogCommentOrder(t *testing.T) {
 }
 
 func TestConformanceTeacherMergeDuringClosure(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	const teachers = "admin/schools/east/teachers"
 	src := f.course.TeacherIDs[0]
@@ -572,6 +586,7 @@ func TestConformanceTeacherMergeDuringClosure(t *testing.T) {
 }
 
 func TestConformanceMergeDuringClosure(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	ctx := t.Context()
 	r := f.post()
@@ -607,6 +622,7 @@ func TestConformanceMergeDuringClosure(t *testing.T) {
 }
 
 func TestConformanceClosureCleaner(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	m := f.member
 	published := f.post()
@@ -627,7 +643,7 @@ func TestConformanceClosureCleaner(t *testing.T) {
  SELECT 'RV900000000001',school_id,'resources','resource_appeal',id,uploader_id FROM core.resources WHERE id=$1`, resource.ID)
 	f.count(6, "SELECT count(*) FROM platform.moderation_tasks WHERE state='waiting' AND module IN ('reviews','resources')")
 	f.exec("UPDATE identity.users SET status='closing',closure_effective_at=now() WHERE username='member'")
-	if n, err := FinalizeExpiredClosures(t.Context(), m.api.Pool()); err != nil || n != 1 {
+	if n, err := m.api.FinalizeExpiredClosures(t.Context()); err != nil || n != 1 {
 		t.Fatal(n, err)
 	}
 	f.count(0, "SELECT count(*) FROM core.review_drafts")
@@ -640,6 +656,7 @@ func TestConformanceClosureCleaner(t *testing.T) {
 }
 
 func TestConformanceRevokeDuringWrite(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	ctx := t.Context()
 	f.policy(modePolicy, `"published"`, 0)
@@ -678,6 +695,7 @@ func TestConformanceRevokeDuringWrite(t *testing.T) {
 }
 
 func TestConformanceModerationCategories(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	root, m := f.root, f.member
 	r := f.post()
@@ -689,7 +707,7 @@ func TestConformanceModerationCategories(t *testing.T) {
 	root.do("POST", "resources/"+resource.ID+"/requests", bad, 422)
 	root.do("POST", "community/posts/"+p.Code+"/requests", bad, 422)
 	root.do("POST", path+"/actions", strings.Replace(bad, "kind", "action", 1), 422)
-	summary := decode[moderationSummary](t, root.do("GET", "admin/moderation/summary", "", 200))
+	summary := decode[appcore.ModerationSummary](t, root.do("GET", "admin/moderation/summary", "", 200))
 	if len(summary.Kinds) == 0 {
 		t.Fatal("missing moderation registry")
 	}
@@ -718,6 +736,7 @@ func TestConformanceModerationCategories(t *testing.T) {
 }
 
 func TestConformanceVotes(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	r := f.post()
 	reply := decode[reviews.Review](t, f.root.do("POST", "reviews/"+r.ShortCode+"/replies", `{"body":"response"}`, 200))
@@ -736,6 +755,7 @@ func TestConformanceVotes(t *testing.T) {
 }
 
 func TestConformanceUnreadTimestamp(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	get := func() notifications.UnreadSummary {
 		return decode[notifications.UnreadSummary](t, f.member.do("GET", unread, "", 200))
@@ -761,6 +781,7 @@ type planNode struct {
 }
 
 func TestConformanceGenericPlans(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	f.post()
 	// School-scoped browse indexes need a multi-school population. Keep
@@ -895,6 +916,7 @@ type cleanupJob struct{ kind string }
 func (j cleanupJob) Kind() string { return j.kind }
 
 func TestConformanceRiver(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	f.exec(`INSERT INTO identity.sessions(user_id,token_hash,csrf_token,expires_at,revoked_at)
  SELECT id,i::text::bytea,'fixture',CASE WHEN i>1001 THEN now()+interval '1 day' ELSE now()-interval '8 days' END,
@@ -922,7 +944,7 @@ func TestConformanceRiver(t *testing.T) {
 	if err := f.owner.QueryRow(ctx, "SELECT id::text FROM identity.users WHERE username='member'").Scan(&uid); err != nil {
 		t.Fatal(err)
 	}
-	ev := NotificationEvent{OwnerID: uid, SourceModule: "identity", TargetKind: "account", TitleKey: "account.closure_requested", DedupKey: "test-dedup"}
+	ev := appcore.NotificationEvent{OwnerID: uid, SourceModule: "identity", TargetKind: "account", TitleKey: "account.closure_requested", DedupKey: "test-dedup"}
 	if err := pgx.BeginFunc(ctx, f.root.api.Pool(), func(tx pgx.Tx) error { return f.root.api.NotifyTx(ctx, tx, ev) }); err != nil {
 		t.Fatal(err)
 	}
@@ -953,6 +975,7 @@ func TestConformanceRiver(t *testing.T) {
 }
 
 func TestConformanceFavoriteReadDoesNotLock(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	f.member.do("GET", "favorites/folders", "", 200)
 	ctx := t.Context()

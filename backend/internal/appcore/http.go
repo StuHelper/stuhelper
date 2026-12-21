@@ -16,7 +16,6 @@ import (
 	"strings"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
-
 	"github.com/StuHelper/stuhelper/backend/internal/domains/auth"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
@@ -28,20 +27,18 @@ import (
 type Operation = huma.Operation
 
 type API struct {
-	specs        map[string]ModerationKindSpec
-	handlers     map[string]*registeredHandler
-	river        *river.Client[pgx.Tx]
-	huma         huma.API
-	adapter      *policyAdapter
-	cfg          Config
-	auth         auth.Service
-	loginLimits  auth.LoginLimits
-	store        *Store
-	guards       []GuardHook
-	provider     AuthProvider
-	consent      ConsentHook
-	extensions   []Extension
-	verification VerificationHook
+	registrationErr error
+	specs           map[string]ModerationKindSpec
+	handlers        map[string]*registeredHandler
+	river           *river.Client[pgx.Tx]
+	huma            huma.API
+	adapter         *policyAdapter
+	cfg             Config
+	auth            auth.Service
+	loginLimits     auth.LoginLimits
+	store           *Store
+	guards          []GuardHook
+	extensions      []Extension
 }
 
 type routeEntry struct {
@@ -133,7 +130,7 @@ func (d *policyAdapter) Handle(op *huma.Operation, next func(huma.Context)) {
 }
 
 func (p RoutePolicy) valid() bool {
-	if p.Auth == Public && (p.Consent == Required || p.RequireVerification) {
+	if p.Auth == Public && p.Consent == Required {
 		return false
 	}
 	if p.Auth == Admin {
@@ -150,16 +147,19 @@ func (p RoutePolicy) valid() bool {
 
 func cacheable(method string) bool { return method == http.MethodGet || method == http.MethodHead }
 
+// FailRegistration reports an initialization error from Extension.Register.
+func (a *API) FailRegistration(err error) { a.registrationErr = errors.Join(a.registrationErr, err) }
+
 func (a *API) VerifyRoutes() error {
+	if a.registrationErr != nil {
+		return a.registrationErr
+	}
 	seen := map[string]bool{}
 	for op, entry := range a.adapter.routes {
 		p := entry.policy
 		k := op.Method + " " + op.Path
 		if !cacheable(op.Method) && p.Cache != CacheNoStore {
 			return fmt.Errorf("%s must be no-store", k)
-		}
-		if p.RequireVerification && a.verification == nil {
-			return fmt.Errorf("%s requires identity verification", k)
 		}
 		if p.Scope == ScopeScoped && !entry.scopedInput {
 			return fmt.Errorf("scoped route %s requires ScopedInput", k)
@@ -211,21 +211,11 @@ func (a *API) authorize(r *http.Request, p RoutePolicy) (Session, *Problem) {
 	if p.Auth != Public {
 		s.token = cookie(r, "stuhelper_session")
 		u, err := a.auth.Session(r.Context(), s.token)
-		if errors.Is(err, pgx.ErrNoRows) && a.provider != nil {
-			s.Principal, csrf, err = a.provider.Authenticate(r)
-		} else {
-			s.Principal = Principal{ID: u.Uid, Username: u.Username, DisplayName: u.DisplayName, Permissions: []string{}, Grants: []Grant{}}
-			if u.ClosureEffectiveAt.Valid {
-				s.ClosureEffectiveAt = &u.ClosureEffectiveAt.Time
-			}
-			csrf = u.CsrfToken
+		s.Principal = Principal{ID: u.Uid, Username: u.Username, DisplayName: u.DisplayName, Permissions: []string{}, Grants: []Grant{}}
+		if u.ClosureEffectiveAt.Valid {
+			s.ClosureEffectiveAt = &u.ClosureEffectiveAt.Time
 		}
-		if s.Permissions == nil {
-			s.Permissions = []string{}
-		}
-		if s.Grants == nil {
-			s.Grants = []Grant{}
-		}
+		csrf = u.CsrfToken
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			if errors.Is(r.Context().Err(), context.Canceled) && errors.Is(err, context.Canceled) {
 				return s, canceled()
@@ -269,9 +259,6 @@ func (a *API) authorize(r *http.Request, p RoutePolicy) (Session, *Problem) {
 		if problem := a.consentProblem(r.Context(), s.Principal); problem != nil {
 			return s, problem
 		}
-	}
-	if p.RequireVerification && (a.verification == nil || a.verification.Verify(r.Context(), s.Principal) != nil) {
-		return s, NewError(403, "forbidden", "Verification required")
 	}
 	return s, nil
 }

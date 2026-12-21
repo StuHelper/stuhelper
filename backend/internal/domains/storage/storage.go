@@ -4,7 +4,6 @@ package storage
 import (
 	"context"
 	"errors"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -15,25 +14,18 @@ import (
 	"time"
 
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
+	"github.com/StuHelper/stuhelper/backend/internal/objectstore"
 	"github.com/danielgtaylor/huma/v2"
 	"go.uber.org/fx"
 )
 
 var (
-	ErrNotFound = errors.New("object not found")
+	ErrNotFound = objectstore.ErrNotFound
 	ErrKey      = errors.New("invalid object key")
-	ErrStorage  = errors.New("storage unavailable")
+	ErrStorage  = objectstore.ErrStorage
 )
 
-type Driver interface {
-	Kind() string
-	Put(context.Context, string, *os.File) error
-	Open(context.Context, string) (io.ReadCloser, error)
-	OpenRange(context.Context, string, int64, int64) (io.ReadCloser, error)
-	Stat(context.Context, string) (int64, error)
-	Delete(context.Context, string) error
-	HealthCheck(context.Context) error
-}
+type Driver = objectstore.Driver
 
 var pattern = regexp.MustCompile(`^blobs/[0-9a-f]{2}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
@@ -46,8 +38,12 @@ type Extension struct {
 }
 
 func env(k string) string { return os.Getenv("STUHELPER_STORAGE_" + k) }
-func New() *Extension {
-	root := env("ROOT")
+func New() *Extension     { return NewAt("") }
+func NewAt(root string) *Extension {
+	if root != "" {
+		return &Extension{Root: root, Driver: local{root}}
+	}
+	root = env("ROOT")
 	if root == "" {
 		root = "data/storage"
 	}

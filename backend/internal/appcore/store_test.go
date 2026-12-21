@@ -29,7 +29,8 @@ func TestStore(t *testing.T) {
 	ctx := t.Context()
 	d := testpg.New(t)
 	cfg := Config{DatabaseURL: d.Owner, RuntimeRole: d.Role}
-	if err := New(nil).Migrate(ctx, cfg); err != nil {
+	builder := New(nil)
+	if err := builder.Migrate(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
 	owner, err := Open(ctx, d.Owner)
@@ -49,7 +50,7 @@ func TestStore(t *testing.T) {
  INSERT INTO platform.role_bindings(role_id,user_id) SELECT id,$1 FROM r`, actor); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = owner.Exec(ctx, PrintGrants(cfg)); err != nil {
+	if _, err = owner.Exec(ctx, builder.PrintGrants(cfg)); err != nil {
 		t.Fatal(err)
 	}
 	pool, err := Open(ctx, d.Runtime)
@@ -60,6 +61,8 @@ func TestStore(t *testing.T) {
 	reg := NewRegistry()
 	list := StringListSpec("test.categories", true, []string{}, "a", "b")
 	reg.Add(list)
+	const key = "test.mode"
+	reg.Add(StringSpec(key, true, "published", "published", "pending", "flagged"))
 	reg.Freeze()
 	writer, reader := NewStore(pool, reg), NewStore(pool, reg)
 	reader.Resize(4)
@@ -68,7 +71,7 @@ func TestStore(t *testing.T) {
 	go func() { defer close(done); reader.listen(listenCtx) }()
 	defer func() { cancel(); <-done }()
 	eventually(t, func() bool { reader.mu.RLock(); defer reader.mu.RUnlock(); return reader.listening })
-	const key = "reviews.default_moderation_mode"
+
 	read := func(school string) Policy {
 		items, e := reader.Snapshot(ctx, school, reg.defs[key])
 		if e != nil {
@@ -92,7 +95,7 @@ func TestStore(t *testing.T) {
  AND NOT EXISTS(SELECT FROM platform.idempotency_replays)`).Scan(&clean); err != nil || !clean {
 		t.Fatal("partial commit", err)
 	}
-	if _, err = owner.Exec(ctx, PrintGrants(cfg)); err != nil {
+	if _, err = owner.Exec(ctx, builder.PrintGrants(cfg)); err != nil {
 		t.Fatal(err)
 	}
 	results := make(chan error, 8)
@@ -193,3 +196,5 @@ func TestStore(t *testing.T) {
 		t.Fatal("stale refill", err)
 	}
 }
+
+func TestMain(m *testing.M) { testpg.Run(m) }

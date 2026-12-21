@@ -7,15 +7,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
-	"github.com/StuHelper/stuhelper/backend/pkg/testpg"
+	"github.com/StuHelper/stuhelper/backend/internal/appcore"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/identity"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type client struct {
@@ -24,36 +23,6 @@ type client struct {
 	cookies []*http.Cookie
 	school  string
 	headers map[string]string
-}
-
-func testAPI(t *testing.T, c Config) (*API, *pgxpool.Pool) {
-	t.Setenv("STUHELPER_STORAGE_ROOT", t.TempDir())
-	t.Helper()
-	ctx := t.Context()
-	d := testpg.New(t)
-	c.DatabaseURL, c.RuntimeRole, c.Origins, c.CursorKey = d.Owner, d.Role, localOrigin, rand.Text()+rand.Text()
-	if err := Migrate(ctx, c); err != nil {
-		t.Fatal(err)
-	}
-	owner, err := Open(ctx, d.Owner)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(owner.Close)
-	if _, err = owner.Exec(ctx, PrintGrants(c)); err != nil {
-		t.Fatal(err)
-	}
-	runtime, err := Open(ctx, d.Runtime)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(runtime.Close)
-	c.DatabaseURL, c.DevSeed = d.Runtime, false
-	api, err := New().Build(c, runtime)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return api, owner
 }
 
 func (c client) do(method, path, body string, status int) *httptest.ResponseRecorder {
@@ -95,20 +64,20 @@ func decode[T any](t *testing.T, w *httptest.ResponseRecorder) T {
 	return v
 }
 
-func (c *client) login(username string) Principal {
+func (c *client) login(username string) appcore.Principal {
 	c.t.Helper()
 	w := c.do("POST", "auth/login", fmt.Sprintf(`{"username":"%[1]s","password":"demo-%[1]s"}`, username), 204)
 	c.cookies = w.Result().Cookies()
-	return decode[Principal](c.t, c.do("GET", "auth/session", "", 200))
+	return decode[appcore.Principal](c.t, c.do("GET", "auth/session", "", 200))
 }
 
 func TestLocalAuth(t *testing.T) {
 	t.Setenv("STUHELPER_LOCAL_AUTH", "")
-	if Env().LocalAuth {
+	if appcore.Env().LocalAuth {
 		t.Fatal("enabled by default")
 	}
 	t.Setenv("STUHELPER_LOCAL_AUTH", "1")
-	if !Env().LocalAuth {
+	if !appcore.Env().LocalAuth {
 		t.Fatal("explicit opt-in ignored")
 	}
 	api, _ := testAPI(t, Config{DevSeed: true})
@@ -122,6 +91,7 @@ func TestLocalAuth(t *testing.T) {
 }
 
 func TestConsentAndProfile(t *testing.T) {
+	t.Parallel()
 	api, owner := testAPI(t, Config{DevSeed: true, LocalAuth: true})
 	member := client{t: t, api: api}
 	p := member.login("member")
@@ -133,14 +103,14 @@ func TestConsentAndProfile(t *testing.T) {
 		t.Fatal(w.Body)
 	}
 	member.do("POST", "auth/consents", `{"version":"old"}`, 409)
-	terms := decode[Terms](t, member.do("GET", "auth/consents", "", 200))
+	terms := decode[appcore.Terms](t, member.do("GET", "auth/consents", "", 200))
 	if terms.Version != "2026-01" || terms.Accepted {
 		t.Fatal(terms)
 	}
 	for range 2 {
 		member.do("POST", "auth/consents", `{"document_key":"terms","version":"2026-01"}`, 200)
 	}
-	if decode[Principal](t, member.do("GET", "auth/session", "", 200)).ConsentRequired {
+	if decode[appcore.Principal](t, member.do("GET", "auth/session", "", 200)).ConsentRequired {
 		t.Fatal("consent not recorded")
 	}
 	if member.do("GET", "profile/me", "", 200).Header().Get("ETag") == "" {
@@ -148,7 +118,7 @@ func TestConsentAndProfile(t *testing.T) {
 	}
 	member.do("PATCH", "profile/me", `{"username":"bad name"}`, 422)
 	member.do("PATCH", "profile/me", `{"username":"admin"}`, 409)
-	profile := decode[Profile](t, member.do("PATCH", "profile/me", `{"username":"reader","display_name":"Reader","avatar_url":"https://example.org/avatar","bio":"About","preferred_school":"east","preferred_locale":"fr-FR"}`, 200))
+	profile := decode[identity.Profile](t, member.do("PATCH", "profile/me", `{"username":"reader","display_name":"Reader","avatar_url":"https://example.org/avatar","bio":"About","preferred_school":"east","preferred_locale":"fr-FR"}`, 200))
 	if profile.Username != "reader" || profile.PreferredLocale != "fr-FR" || profile.UsernameChangedAt == nil || !profile.Privacy.ShowAvatar || !profile.Privacy.ShowBio || !profile.Privacy.ShowSchool {
 		t.Fatal(profile)
 	}
@@ -183,12 +153,12 @@ func TestConsentAndProfile(t *testing.T) {
 	admin.do("PUT", "admin/policies/account.closure_cooling_days", `{"value":3,"expected_revision":0}`, 200)
 	member.do("POST", "profile/closure", "", 200)
 	member.do("POST", "profile/closure", "", 409)
-	p = decode[Principal](t, member.do("GET", "auth/session", "", 200))
+	p = decode[appcore.Principal](t, member.do("GET", "auth/session", "", 200))
 	if p.ClosureEffectiveAt == nil || time.Until(*p.ClosureEffectiveAt).Round(time.Hour) != 72*time.Hour {
 		t.Fatal(p)
 	}
 	member.do("DELETE", "profile/closure", "", 204)
-	if decode[Principal](t, member.do("GET", "auth/session", "", 200)).ClosureEffectiveAt != nil {
+	if decode[appcore.Principal](t, member.do("GET", "auth/session", "", 200)).ClosureEffectiveAt != nil {
 		t.Fatal("closure still scheduled")
 	}
 	admin.do("PUT", "admin/policies/legal.current_terms_version", `{"value":"bad version","expected_revision":0}`, 422)
@@ -209,6 +179,7 @@ func TestConsentAndProfile(t *testing.T) {
 }
 
 func TestFinalizeAccountClosures(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	api, owner := testAPI(t, Config{DevSeed: true, LocalAuth: true})
 	var activeUID, expiredUID string
@@ -217,7 +188,7 @@ func TestFinalizeAccountClosures(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := pgx.BeginFunc(ctx, owner, func(tx pgx.Tx) error {
-		id, err := insertOIDCUser(ctx, tx, sqlc.New(tx), "https://idp.example.org", "sub-expire", oidcProfile{
+		id, err := identity.InsertOIDCUser(ctx, tx, sqlc.New(tx), "https://idp.example.org", "sub-expire", identity.OIDCProfile{
 			PreferredUsername: "bye_stu",
 			Name:              "Bye Student",
 			Picture:           "https://example.org/bye.png",
@@ -245,7 +216,7 @@ func TestFinalizeAccountClosures(t *testing.T) {
 	}
 
 	// Run through the restricted runtime pool to verify least-privilege DELETE on identity.user_identities.
-	n, err := FinalizeExpiredClosures(ctx, api.Pool())
+	n, err := api.FinalizeExpiredClosures(ctx)
 	if err != nil || n != 1 {
 		t.Fatalf("finalized=%d err=%v", n, err)
 	}
@@ -280,7 +251,7 @@ func TestFinalizeAccountClosures(t *testing.T) {
 	// Re-registering with the original username and exact same OIDC (issuer, sub) must succeed as a new user.
 	var newUID string
 	if err = pgx.BeginFunc(ctx, api.Pool(), func(tx pgx.Tx) error {
-		id, e := insertOIDCUser(ctx, tx, sqlc.New(tx), "https://idp.example.org", "sub-expire", oidcProfile{
+		id, e := identity.InsertOIDCUser(ctx, tx, sqlc.New(tx), "https://idp.example.org", "sub-expire", identity.OIDCProfile{
 			PreferredUsername: "bye_stu",
 			Name:              "Returned Student",
 		})

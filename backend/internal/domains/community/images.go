@@ -6,8 +6,8 @@ import (
 	"io"
 
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
-	"github.com/StuHelper/stuhelper/backend/internal/domains/media"
-	"github.com/StuHelper/stuhelper/backend/internal/domains/storage"
+	"github.com/StuHelper/stuhelper/backend/internal/attachment"
+	"github.com/StuHelper/stuhelper/backend/internal/objectstore"
 )
 
 type Asset struct {
@@ -16,25 +16,25 @@ type Asset struct {
 
 func (e *Extension) images(a *app.API) {
 	const suffix = "/images/{asset_id}"
-	app.Register(a, media.ImageOperation(postPath+suffix, "getCommunityImage"), write, func(ctx context.Context, i *struct {
+	app.Register(a, attachment.ImageOperation(postPath+suffix, "getCommunityImage"), write, func(ctx context.Context, i *struct {
 		PostPath
 		Asset
-	}) (*media.StreamResponse, error) {
+	}) (*attachment.StreamResponse, error) {
 		return e.image(ctx, a, i.AssetID, i.Code, "", "")
 	})
 	for _, r := range []struct{ path, permission, id string }{
 		{"/posts/", "moderation.decide", "previewCommunityImage"},
 		{"/managed/", moderate, "previewManagedCommunityImage"},
 	} {
-		app.Register(a, media.ImageOperation(admin+r.path+"{id}"+suffix+"/preview", r.id), app.AdminPolicy(r.permission, app.ScopeResource), func(ctx context.Context, i *struct {
+		app.Register(a, attachment.ImageOperation(admin+r.path+"{id}"+suffix+"/preview", r.id), app.AdminPolicy(r.permission, app.ScopeResource), func(ctx context.Context, i *struct {
 			app.ResourceID
 			Asset
-		}) (*media.StreamResponse, error) {
+		}) (*attachment.StreamResponse, error) {
 			return e.image(ctx, a, i.AssetID, "", i.ID, r.permission)
 		})
 	}
 }
-func (e *Extension) image(ctx context.Context, a *app.API, asset, code, id, permission string) (*media.StreamResponse, error) {
+func (e *Extension) image(ctx context.Context, a *app.API, asset, code, id, permission string) (*attachment.StreamResponse, error) {
 	var school, campus, key, typ string
 	var size int64
 	err := a.Pool().QueryRow(ctx, `SELECT s.slug,coalesce(c.slug,''),b.object_key,m.mime_type,b.size_bytes
@@ -49,17 +49,17 @@ func (e *Extension) image(ctx context.Context, a *app.API, asset, code, id, perm
 	if permission != "" && !app.CurrentSession(ctx).Allows(permission, scope(school, campus)) {
 		return nil, app.Forbidden()
 	}
-	if !media.RasterImage(typ) || size > media.CommunityImageMax {
+	if !attachment.RasterImage(typ) || size > attachment.CommunityImageMax {
 		return nil, app.NotFound()
 	}
 	f, err := e.Storage.Open(ctx, key)
-	if errors.Is(err, storage.ErrNotFound) {
+	if errors.Is(err, objectstore.ErrNotFound) {
 		return nil, app.NotFound()
 	}
 	if err != nil {
 		return nil, err
 	}
-	return media.Stream(asset, typ, true, 0, size, size, false, func(w io.Writer) error {
+	return attachment.Stream(asset, typ, true, 0, size, size, false, func(w io.Writer) error {
 		defer func() { _ = f.Close() }()
 		_, err := io.CopyN(w, f, size)
 		return err

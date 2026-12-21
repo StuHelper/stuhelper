@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
-	"github.com/StuHelper/stuhelper/backend/internal/domains/reviews"
+	"github.com/StuHelper/stuhelper/backend/internal/academic"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -99,7 +99,7 @@ func (r Reader) Courses(ctx context.Context, f Filter, pos Position) (CoursesPag
 	}))
 	page := result.CoursesPage
 	for i, item := range page.Items {
-		page.Items[i].Recommendation = reviews.Band(result.Scores[item.ID])
+		page.Items[i].Recommendation = academic.Band(result.Scores[item.ID])
 	}
 	if err != nil || len(page.Items) <= int(f.Limit) {
 		return page, nil, err
@@ -125,7 +125,7 @@ func (r Reader) Teachers(ctx context.Context, f Filter, pos Position) (TeachersP
 	}))
 	page := result.TeachersPage
 	for i, item := range page.Items {
-		page.Items[i].Recommendation = reviews.Band(result.Scores[item.ID])
+		page.Items[i].Recommendation = academic.Band(result.Scores[item.ID])
 	}
 	if err != nil || len(page.Items) <= int(f.Limit) {
 		return page, nil, err

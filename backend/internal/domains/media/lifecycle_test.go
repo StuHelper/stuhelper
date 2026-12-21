@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"github.com/StuHelper/stuhelper/backend/internal/attachment"
+	"github.com/StuHelper/stuhelper/backend/internal/testdb"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,27 +48,10 @@ func (d *deleting) Delete(ctx context.Context, key string) error {
 func mediaFixture(t *testing.T) (*Extension, *pgxpool.Pool) {
 	t.Helper()
 	ctx := t.Context()
-	db := testpg.New(t)
-	t.Setenv("STUHELPER_STORAGE_ROOT", t.TempDir())
-	s := storage.New()
+	s := storage.NewAt(t.TempDir())
 	m := &Extension{Storage: s}
-	builder := app.New(nil, s, m)
-	c := app.Config{DatabaseURL: db.Owner, RuntimeRole: db.Role}
-	if err := builder.Migrate(ctx, c); err != nil {
-		t.Fatal(err)
-	}
-	owner, err := app.Open(ctx, db.Owner)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer owner.Close()
-	if _, err = owner.Exec(ctx, builder.PrintGrants(c)); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := pgxpool.ParseConfig(db.Runtime)
-	if err != nil {
-		t.Fatal(err)
-	}
+	fixture := testdb.Open(t, app.New(nil, s, m), app.Config{}, &mediaTemplate)
+	cfg := fixture.Runtime.Config()
 	cfg.MaxConns = 1
 	p, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
@@ -78,7 +63,7 @@ func mediaFixture(t *testing.T) (*Extension, *pgxpool.Pool) {
 func TestTwoPhaseGCAndExpiry(t *testing.T) {
 	ctx := t.Context()
 	m, p := mediaFixture(t)
-	s := m.Storage
+	s := m.Storage.(*storage.Extension)
 	d := &deleting{Driver: s.Driver, pool: p, t: t}
 	s.Driver = d
 	_, err := p.Exec(ctx, `WITH old AS (SELECT uuidv7() id,repeat('a',64) sha UNION ALL SELECT uuidv7(),repeat('b',64))
@@ -116,12 +101,12 @@ func TestTwoPhaseGCAndExpiry(t *testing.T) {
 }
 func TestFileSafety(t *testing.T) {
 	for _, n := range []string{"", "/escape", "../etc", "x\\y", "x\x00.pdf", "NUL.txt", "aux", "bad.", "x.SvG", strings.Repeat("a", 241)} {
-		if ValidName(n) {
+		if attachment.ValidName(n) {
 			t.Fatal(n)
 		}
 	}
 	for _, m := range []string{"image/svg+xml", "image/tiff", "text/html", "application/zip"} {
-		if Safe(m) {
+		if attachment.Safe(m) {
 			t.Fatal(m)
 		}
 	}
@@ -168,12 +153,12 @@ func TestFailedAttachRetryAndStagingExpiry(t *testing.T) {
 		return u
 	}
 	failed := newUpload()
-	d := &abortAfterPut{Driver: m.Storage.Driver, pool: p, id: failed.ID}
-	m.Storage.Driver = d
+	d := &abortAfterPut{Driver: m.Storage.(*storage.Extension).Driver, pool: p, id: failed.ID}
+	m.Storage.(*storage.Extension).Driver = d
 	if err = m.complete(ctx, p, &failed, f, uid, "resource_file"); !errors.Is(err, pgx.ErrNoRows) || d.key == "" || failed.State == "ready" {
 		t.Fatal(failed, d.key, err)
 	}
-	m.Storage.Driver = d.Driver
+	m.Storage.(*storage.Extension).Driver = d.Driver
 	retry, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	first, second := newUpload(), newUpload()
@@ -257,7 +242,7 @@ func TestCommunityImageReferences(t *testing.T) {
 	}
 	release := func(module string) {
 		t.Helper()
-		if err := pgx.BeginFunc(ctx, p, func(tx pgx.Tx) error { return Release(ctx, tx, uid, module, post) }); err != nil {
+		if err := pgx.BeginFunc(ctx, p, func(tx pgx.Tx) error { return attachment.Release(ctx, tx, uid, module, post) }); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -317,8 +302,8 @@ func TestConcurrentUploadAndFailedPut(t *testing.T) {
 		}
 		return u
 	}
-	d := &controlledPut{Driver: m.Storage.Driver, fail: true, started: make(chan struct{}), release: make(chan struct{})}
-	m.Storage.Driver = d
+	d := &controlledPut{Driver: m.Storage.(*storage.Extension).Driver, fail: true, started: make(chan struct{}), release: make(chan struct{})}
+	m.Storage.(*storage.Extension).Driver = d
 	failed := upload()
 	if err := m.complete(ctx, p, &failed, file, uid, "resource_file"); !errors.Is(err, storage.ErrStorage) {
 		t.Fatal(err)
@@ -363,3 +348,7 @@ func TestConcurrentUploadAndFailedPut(t *testing.T) {
 		t.Fatal(refs, err)
 	}
 }
+
+var mediaTemplate testpg.Template
+
+func TestMain(m *testing.M) { testpg.Run(m) }

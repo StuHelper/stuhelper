@@ -11,6 +11,7 @@ import (
 )
 
 func TestCatalogStructure(t *testing.T) {
+	t.Parallel()
 	root, member, owner := catalogClients(t)
 	const path = "admin/schools/demo"
 	root.headers = map[string]string{"Idempotency-Key": ""}
@@ -72,6 +73,7 @@ func TestCatalogStructure(t *testing.T) {
 }
 
 func TestCatalogReferencesAndPatch(t *testing.T) {
+	t.Parallel()
 	root, member, _ := catalogClients(t)
 	const east = "admin/schools/east/"
 	const west = "admin/schools/west/"
@@ -125,6 +127,7 @@ func mergeBody(id string, source, target int64) string {
 }
 
 func TestCatalogMerge(t *testing.T) {
+	t.Parallel()
 	root, member, owner := catalogClients(t)
 	const courses = "admin/schools/east/courses"
 	const teachers = "admin/schools/east/teachers"

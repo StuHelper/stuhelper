@@ -2,111 +2,24 @@ package app
 
 import (
 	"crypto/rand"
-	"crypto/rsa"
-	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 
-	"github.com/go-jose/go-jose/v4"
-	"github.com/go-jose/go-jose/v4/jwt"
-	"golang.org/x/oauth2"
+	"github.com/StuHelper/stuhelper/backend/internal/appcore"
+	"github.com/StuHelper/stuhelper/internal/testoidc"
 )
 
 const redirectURL = localOrigin + "/api/v1/auth/oidc/callback"
 
 func providerWithOptions(t *testing.T, jwksStatus int) string {
 	t.Helper()
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	srv, err := testoidc.Start(testoidc.Config{ClientID: "client", Secret: "test-only", RedirectURL: redirectURL, Subject: "external", JWKSStatus: jwksStatus, Report: t.Error})
 	if err != nil {
 		t.Fatal(err)
 	}
-	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var codes sync.Map
-	mux := http.NewServeMux()
-	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	send := func(w http.ResponseWriter, data any) {
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(data); err != nil {
-			t.Error(err)
-		}
-	}
-	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
-		send(w, map[string]any{"issuer": srv.URL, "authorization_endpoint": srv.URL + "/authorize",
-			"token_endpoint": srv.URL + "/token", "jwks_uri": srv.URL + "/keys", "id_token_signing_alg_values_supported": []string{"RS256"}})
-	})
-	mux.HandleFunc("GET /keys", func(w http.ResponseWriter, _ *http.Request) {
-		if jwksStatus != 200 {
-			w.WriteHeader(jwksStatus)
-			return
-		}
-		send(w, jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, Algorithm: "RS256", Use: "sig"}}})
-	})
-	mux.HandleFunc("GET /authorize", func(w http.ResponseWriter, r *http.Request) {
-		q := r.URL.Query()
-		if q.Get("client_id") != "client" || q.Get("scope") != "openid profile" || q.Get("redirect_uri") != redirectURL ||
-			q.Get("response_type") != "code" || q.Get("code_challenge_method") != "S256" || q.Get("code_challenge") == "" ||
-			q.Get("nonce") == "" || q.Get("state") == "" {
-			t.Error("invalid authorization request")
-			w.WriteHeader(400)
-			return
-		}
-		code := rand.Text()
-		codes.Store(code, q)
-		http.Redirect(w, r, redirectURL+"?code="+code+"&state="+q.Get("state"), http.StatusFound)
-	})
-	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
-		id, secret, ok := r.BasicAuth()
-		value, found := codes.LoadAndDelete(r.FormValue("code"))
-		if !ok || id != "client" || secret != "test-only" || !found || r.FormValue("grant_type") != "authorization_code" ||
-			r.FormValue("redirect_uri") != redirectURL {
-			t.Error("invalid exchange")
-			w.WriteHeader(400)
-			return
-		}
-		q := value.(url.Values)
-		verifier := r.FormValue("code_verifier")
-		if verifier == "" || oauth2.S256ChallengeFromVerifier(verifier) != q.Get("code_challenge") {
-			t.Error("bad PKCE")
-			w.WriteHeader(400)
-			return
-		}
-		claims := map[string]any{
-			"iss": srv.URL, "sub": "external", "aud": id,
-			"exp": time.Now().Add(time.Minute).Unix(), "iat": time.Now().Unix(), "nonce": q.Get("nonce"),
-			"preferred_username": "alice_stu", "name": "Alice Student", "picture": "https://example.org/alice.png",
-		}
-		switch q.Get("test") {
-		case "nonce":
-			claims["nonce"] = "bad"
-		case "audience":
-			claims["aud"] = "other"
-		case "new":
-			claims["sub"] = "another"
-		case "collision":
-			claims["sub"] = "colliding"
-			claims["preferred_username"] = "alice_stu"
-			claims["name"] = "Alice Two"
-		}
-		raw, err := jwt.Signed(signer).Claims(claims).Serialize()
-		if err != nil {
-			t.Error(err)
-			w.WriteHeader(500)
-			return
-		}
-		if q.Get("test") == "signature" {
-			raw = raw[:strings.LastIndex(raw, ".")+1] + "AAAA"
-		}
-		send(w, map[string]string{"token_type": "Bearer", "access_token": "temporary", "id_token": raw})
-	})
 	return srv.URL
 }
 
@@ -119,7 +32,7 @@ func TestOIDCConfig(t *testing.T) {
 	t.Setenv("STUHELPER_OIDC_CLIENT_ID", "client")
 	t.Setenv("STUHELPER_OIDC_CLIENT_SECRET", "test-only")
 	t.Setenv("STUHELPER_OIDC_REDIRECT_URL", redirectURL)
-	c := Env()
+	c := appcore.Env()
 	c.CursorKey = rand.Text() + rand.Text()
 	if err := c.ValidateOIDC(); err != nil || c.OIDCClientSecret != "test-only" || c.OIDCIssuer == "" {
 		t.Fatal("OIDC configuration", err)
@@ -136,6 +49,7 @@ func TestOIDCConfig(t *testing.T) {
 }
 
 func TestOIDC(t *testing.T) {
+	t.Parallel()
 	issuer := provider(t)
 	api, owner := testAPI(t, Config{OIDCIssuer: issuer, OIDCClientID: "client", OIDCClientSecret: "test-only", OIDCRedirectURL: redirectURL})
 	c := client{t: t, api: api}
@@ -175,7 +89,7 @@ func TestOIDC(t *testing.T) {
 	for _, mode := range []string{"nonce", "signature", "audience"} {
 		c.do("GET", start(mode, "/"), "", 403)
 	}
-	login := func(mode, path, want string) Principal {
+	login := func(mode, path, want string) appcore.Principal {
 		t.Helper()
 		w := c.do("GET", start(mode, path), "", 302)
 		if w.Header().Get("Location") != want || w.Header().Get("Cache-Control") != "no-store" {
@@ -185,7 +99,7 @@ func TestOIDC(t *testing.T) {
 		if len(c.cookies) != 3 || c.cookies[2].MaxAge != -1 {
 			t.Fatal("cookie rotation")
 		}
-		return decode[Principal](t, c.do("GET", "auth/session", "", 200))
+		return decode[appcore.Principal](t, c.do("GET", "auth/session", "", 200))
 	}
 	p := login("", "/account?tab=me", "/account?tab=me")
 	if p.ID == "" || !p.ConsentRequired || p.IsSuperAdmin || p.Username != "alice_stu" || p.DisplayName != "Alice Student" {
@@ -213,12 +127,6 @@ func TestOIDC(t *testing.T) {
 	if err != nil || !valid {
 		t.Fatal("JIT invariant", err)
 	}
-	for _, bad := range []string{"https://other.example", "///host", "/\\other", "/%2fother", "/a\r\nb"} {
-		if returnPath(bad) != "/" {
-			t.Fatal("unsafe redirect", bad)
-		}
-	}
-
 	// Upstream JWKS outage must return 503 (not 403) and clear stuhelper_oidc cookie.
 	brokenIssuer := providerWithOptions(t, http.StatusInternalServerError)
 	brokenAPI, _ := testAPI(t, Config{OIDCIssuer: brokenIssuer, OIDCClientID: "client", OIDCClientSecret: "test-only", OIDCRedirectURL: redirectURL})

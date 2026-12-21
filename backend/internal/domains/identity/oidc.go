@@ -1,4 +1,4 @@
-package app
+package identity
 
 import (
 	"context"
@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
+	"github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/auth"
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/danielgtaylor/huma/v2"
@@ -23,7 +24,7 @@ import (
 
 var validUsername = regexp.MustCompile(`^[a-z][a-z0-9_]{2,31}$`)
 
-type oidcProfile struct {
+type OIDCProfile struct {
 	PreferredUsername string `json:"preferred_username"`
 	Name              string `json:"name"`
 	Nickname          string `json:"nickname"`
@@ -33,7 +34,7 @@ type oidcProfile struct {
 type oidcClient struct {
 	oauth    oauth2.Config
 	verifier *oidc.IDTokenVerifier
-	codec    Codec[loginState]
+	codec    appcore.Codec[loginState]
 }
 
 type loginState struct {
@@ -59,7 +60,7 @@ func (a *routes) configureOIDC() error {
 		oauth: oauth2.Config{ClientID: c.OIDCClientID, ClientSecret: c.OIDCClientSecret, RedirectURL: c.OIDCRedirectURL,
 			Endpoint: provider.Endpoint(), Scopes: []string{oidc.ScopeOpenID, "profile"}},
 		verifier: provider.Verifier(&oidc.Config{ClientID: c.OIDCClientID}),
-		codec:    Codec[loginState]{Key: []byte(c.CursorKey), Scope: "oidc-login", MaxBytes: 2500},
+		codec:    appcore.Codec[loginState]{Key: []byte(c.CursorKey), Scope: "oidc-login", MaxBytes: 2500},
 	}
 	return nil
 }
@@ -80,13 +81,13 @@ type callbackInput struct {
 }
 
 func (a *routes) oidcRoutes() {
-	policy := RoutePolicy{Auth: Public, Cache: CacheNoStore, Guard: Protected, Consent: Exempt}
+	policy := appcore.RoutePolicy{Auth: appcore.Public, Cache: appcore.CacheNoStore, Guard: appcore.Protected, Consent: appcore.Exempt}
 	login := op("GET", "/api/v1/auth/oidc/login", "oidcLogin")
 	login.DefaultStatus = http.StatusFound
-	Register(a.API, login, policy, a.beginOIDC)
+	appcore.Register(a.API, login, policy, a.beginOIDC)
 	callback := op("GET", "/api/v1/auth/oidc/callback", "oidcCallback")
 	callback.DefaultStatus = http.StatusFound
-	Register(a.API, callback, policy, a.finishOIDC)
+	appcore.Register(a.API, callback, policy, a.finishOIDC)
 }
 
 func returnPath(path string) string {
@@ -109,7 +110,7 @@ func (a *routes) stateCookie(value string) http.Cookie {
 
 func (a *routes) beginOIDC(_ context.Context, in *oidcLoginInput) (*redirect, error) {
 	if a.oidc == nil {
-		return nil, NotFound()
+		return nil, appcore.NotFound()
 	}
 	flow := loginState{State: rand.Text(), Nonce: rand.Text(), Verifier: oauth2.GenerateVerifier(),
 		ReturnTo: returnPath(in.ReturnTo), Expires: time.Now().Add(5 * time.Minute).Unix()}
@@ -142,7 +143,7 @@ func normalizeUsername(raw string) string {
 	return ""
 }
 
-func normalizeDisplayName(claims oidcProfile, fallback string) string {
+func normalizeDisplayName(claims OIDCProfile, fallback string) string {
 	for _, raw := range []string{claims.Name, claims.Nickname, claims.PreferredUsername, fallback} {
 		name := strings.TrimSpace(raw)
 		if name == "" {
@@ -165,7 +166,7 @@ func safeAvatarURL(raw string) string {
 	return ""
 }
 
-func insertOIDCUser(ctx context.Context, tx pgx.Tx, q *sqlc.Queries, issuer, subject string, claims oidcProfile) (pgtype.UUID, error) {
+func InsertOIDCUser(ctx context.Context, tx pgx.Tx, q *sqlc.Queries, issuer, subject string, claims OIDCProfile) (pgtype.UUID, error) {
 	candidates := make([]string, 0, 4)
 	if preferred := normalizeUsername(claims.PreferredUsername); preferred != "" {
 		candidates = append(candidates, preferred)
@@ -197,16 +198,16 @@ func insertOIDCUser(ctx context.Context, tx pgx.Tx, q *sqlc.Queries, issuer, sub
 			return pgtype.UUID{}, relErr
 		}
 	}
-	return pgtype.UUID{}, Conflict()
+	return pgtype.UUID{}, appcore.Conflict()
 }
 
 func (a *routes) finishOIDC(ctx context.Context, in *callbackInput) (*redirect, error) {
 	if a.oidc == nil {
-		return nil, NotFound()
+		return nil, appcore.NotFound()
 	}
 	flow, err := a.oidc.codec.Decode(in.Cookie)
 	if err != nil || flow.Expires <= time.Now().Unix() || flow.State != in.State || in.Code == "" {
-		return nil, a.clearOIDCCookie(Forbidden())
+		return nil, a.clearOIDCCookie(appcore.Forbidden())
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -214,24 +215,24 @@ func (a *routes) finishOIDC(ctx context.Context, in *callbackInput) (*redirect, 
 	if err != nil {
 		var providerError *oauth2.RetrieveError
 		if errors.As(err, &providerError) && providerError.ErrorCode == "invalid_grant" {
-			return nil, a.clearOIDCCookie(Forbidden())
+			return nil, a.clearOIDCCookie(appcore.Forbidden())
 		}
-		return nil, a.clearOIDCCookie(ServerError(ctx, 503, "OIDC exchange", err))
+		return nil, a.clearOIDCCookie(appcore.ServerError(ctx, 503, "OIDC exchange", err))
 	}
 	rawID, _ := token.Extra("id_token").(string)
 	id, err := a.oidc.verifier.Verify(ctx, rawID)
 	if err != nil {
 		if isTransientOIDCError(err) {
-			return nil, a.clearOIDCCookie(ServerError(ctx, 503, "OIDC verify", err))
+			return nil, a.clearOIDCCookie(appcore.ServerError(ctx, 503, "OIDC verify", err))
 		}
-		return nil, a.clearOIDCCookie(Forbidden())
+		return nil, a.clearOIDCCookie(appcore.Forbidden())
 	}
 	if id.Nonce != flow.Nonce || id.Subject == "" {
-		return nil, a.clearOIDCCookie(Forbidden())
+		return nil, a.clearOIDCCookie(appcore.Forbidden())
 	}
-	var claims oidcProfile
+	var claims OIDCProfile
 	_ = id.Claims(&claims)
-	enabled, err := GlobalPolicy(ctx, a.Store(), Registration)
+	enabled, err := appcore.GlobalPolicy(ctx, a.Store(), appcore.Registration)
 	if err != nil {
 		return nil, a.clearOIDCCookie(err)
 	}
@@ -242,22 +243,22 @@ func (a *routes) finishOIDC(ctx context.Context, in *callbackInput) (*redirect, 
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			if !enabled {
-				return Forbidden()
+				return appcore.Forbidden()
 			}
-			identity.ID, err = insertOIDCUser(ctx, tx, q, id.Issuer, id.Subject, claims)
+			identity.ID, err = InsertOIDCUser(ctx, tx, q, id.Issuer, id.Subject, claims)
 			if err != nil {
 				return err
 			}
 		case err != nil:
 			return err
 		case !identity.Enabled.Bool:
-			return Forbidden()
+			return appcore.Forbidden()
 		}
 		sessionToken, csrf, err = (auth.Service{Q: q}).Start(ctx, identity.ID)
 		return err
 	})
 	if err != nil {
-		return nil, a.clearOIDCCookie(ResourceError(err))
+		return nil, a.clearOIDCCookie(appcore.ResourceError(err))
 	}
 	cookies := a.Cookies(sessionToken, csrf)
 	return &redirect{Location: flow.ReturnTo, SetCookie: append(cookies.SetCookie, a.stateCookie(""))}, nil

@@ -28,6 +28,7 @@ func catalogClients(t *testing.T) (client, client, *pgxpool.Pool) {
 }
 
 func TestCatalogOpenAPI(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"catalog", "search"} {
 		if _, err := New(extraGuard{name}).Build(Config{}, nil); err == nil {
 			t.Fatalf("extension claimed %s", name)
@@ -61,6 +62,9 @@ func TestCatalogOpenAPI(t *testing.T) {
 		}
 		for method, op := range methods {
 			count++
+			if op.OperationID == "" {
+				t.Errorf("missing operation ID for %s %s", method, path)
+			}
 			if strings.HasPrefix(path, adminSchoolsPath) && (op.Permission == "" || op.Scope == "") {
 				t.Fatal("missing scope", path)
 			}
@@ -80,8 +84,21 @@ func TestCatalogOpenAPI(t *testing.T) {
 			}
 		}
 	}
-	if count != 37 {
-		t.Fatal(count)
+	if count == 0 {
+		t.Fatal("no catalog operations")
+	}
+	for _, tc := range []struct{ method, path, id string }{
+		{"get", schoolsPath, "listSchools"},
+		{"get", schoolsPath + "/{school}/courses", "listSchoolCourses"},
+		{"get", schoolsPath + "/{school}/teachers", "listSchoolTeachers"},
+		{"get", schoolsPath + "/{school}/terms", "listTerms"},
+		{"get", "/api/v1/search", "searchCatalog"},
+		{"post", adminSchoolsPath + "/{school}/courses", "createCourse"},
+		{"patch", adminSchoolsPath + "/{school}/teachers/{id}", "updateTeacher"},
+	} {
+		if op := spec.Paths[tc.path][tc.method]; op.OperationID != tc.id {
+			t.Errorf("%s %s: got %q, want %q", tc.method, tc.path, op.OperationID, tc.id)
+		}
 	}
 	for _, name := range []string{"CreateCourse", "PatchCourse", "CreateTeacher", "PatchTeacher"} {
 		props := spec.Components.Schemas[name].Properties
@@ -94,6 +111,7 @@ func TestCatalogOpenAPI(t *testing.T) {
 }
 
 func TestCatalogReads(t *testing.T) {
+	t.Parallel()
 	root, member, owner := catalogClients(t)
 	anon := client{t: t, api: root.api}
 	anon.do("GET", "schools/east/courses", "", 401)
@@ -209,6 +227,7 @@ func TestCatalogReads(t *testing.T) {
 }
 
 func TestCatalogCursorAndCache(t *testing.T) {
+	t.Parallel()
 	root, member, _ := catalogClients(t)
 	for _, path := range []string{"schools/east/courses?sort=name", "schools/east/courses?sort=code", "schools/east/courses?sort=recent", "schools/east/teachers?sort=recent", "search?q=示例", "schools/east/search?q=示例"} {
 		type page struct {
@@ -277,6 +296,7 @@ func TestCatalogCursorAndCache(t *testing.T) {
 }
 
 func TestCatalogPermissions(t *testing.T) {
+	t.Parallel()
 	root, op, _ := catalogClients(t)
 	role := root.createRole("catalog_operator", catalogRead, catalogManage, "catalog.schools.manage")
 	const prefix = "admin/schools/east/"

@@ -16,7 +16,7 @@ import (
 
 func TestLoginRateLimited(t *testing.T) {
 	a := NewAPI(Config{LocalAuth: true, Origins: "https://example.test"})
-	a.authRoutes()
+	(&LocalAuthExtension{}).Register(a)
 	for range 2 {
 		release, ok := a.loginLimits.Acquire("192.0.2.1", "another")
 		if !ok {

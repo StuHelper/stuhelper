@@ -7,7 +7,9 @@ import (
 	"testing"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
+	"github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/admin"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/identity"
 )
 
 func (c client) createRole(code string, permissions ...string) string {
@@ -19,10 +21,11 @@ func (c client) createRole(code string, permissions ...string) string {
 func (c client) grant(username, role, scope string) string {
 	c.t.Helper()
 	body := fmt.Sprintf(`{"username":%q,"role_id":%q%s}`, username, role, scope)
-	return decode[BindingView](c.t, c.do("POST", "admin/bindings", body, 200)).ID
+	return decode[identity.BindingView](c.t, c.do("POST", "admin/bindings", body, 200)).ID
 }
 
 func TestDelegation(t *testing.T) {
+	t.Parallel()
 	api, owner := testAPI(t, Config{DevSeed: true, LocalAuth: true})
 	root, operator := client{t: t, api: api}, client{t: t, api: api}
 	super := root.login("admin")
@@ -49,7 +52,7 @@ func TestDelegation(t *testing.T) {
 		t.Fatal(refreshed)
 	}
 	// Deleting the last super_admin binding must fail with 409 Conflict to prevent lockout.
-	superBindings := decode[[]BindingView](t, root.do("GET", "admin/bindings", "", 200))
+	superBindings := decode[[]identity.BindingView](t, root.do("GET", "admin/bindings", "", 200))
 	if len(superBindings) != 1 || superBindings[0].Username != "admin" || superBindings[0].RoleCode != "super_admin" || !superBindings[0].CanRevoke {
 		t.Fatal(superBindings)
 	}
@@ -67,7 +70,7 @@ func TestDelegation(t *testing.T) {
 	reviewer := root.createRole("reviewer", "profiles.pii.read")
 	platform := root.createRole("observer", "platform.audit.read")
 	binding := root.grant("member", manager, scope)
-	user = decode[Principal](t, operator.do("GET", "auth/session", "", 200))
+	user = decode[appcore.Principal](t, operator.do("GET", "auth/session", "", 200))
 	if len(user.Grants) != 3 || user.Grants[0].Module != "reviews" {
 		t.Fatal(user.Grants)
 	}
@@ -86,7 +89,7 @@ func TestDelegation(t *testing.T) {
 	if assignable := decode[[]sqlc.RolesRow](t, operator.do("GET", "admin/assignable-roles"+query, "", 200)); len(assignable) != 0 {
 		t.Fatal("expected no assignable roles before reviewer grant", assignable)
 	}
-	bindings := decode[[]BindingView](t, operator.do("GET", "admin/bindings"+query, "", 200))
+	bindings := decode[[]identity.BindingView](t, operator.do("GET", "admin/bindings"+query, "", 200))
 	if len(bindings) != 1 || bindings[0].ID != binding || bindings[0].Username != "member" || bindings[0].RoleCode != "manager" || bindings[0].CanRevoke {
 		t.Fatal(bindings)
 	}
@@ -114,7 +117,7 @@ func TestDelegation(t *testing.T) {
 	operator.do("POST", "admin/bindings", body, 422)
 	delegated := operator.grant("admin", reviewer, scope+`,"reason":"valid"`)
 	operator.do("POST", "admin/bindings", fmt.Sprintf(`{"username":"missing_user","role_id":%q,"reason":"valid"%s}`, reviewer, scope), 404)
-	withDelegated := decode[[]BindingView](t, operator.do("GET", "admin/bindings"+query, "", 200))
+	withDelegated := decode[[]identity.BindingView](t, operator.do("GET", "admin/bindings"+query, "", 200))
 	var sawRevokable, sawPlatform bool
 	for _, item := range withDelegated {
 		if item.ID == delegated {
@@ -139,7 +142,7 @@ func TestDelegation(t *testing.T) {
 	bRead := root.grant("member", readerRole, `,"school":"east"`)
 	bMgr := root.grant("member", narrowManager, `,"school":"east","campus":"north"`)
 	bNarrow := root.grant("admin", reviewer, `,"school":"east","campus":"north"`)
-	broadList := decode[[]BindingView](t, operator.do("GET", "admin/bindings?school=east", "", 200))
+	broadList := decode[[]identity.BindingView](t, operator.do("GET", "admin/bindings?school=east", "", 200))
 	var narrowCanRevoke bool
 	for _, item := range broadList {
 		if item.ID == bNarrow {
@@ -185,6 +188,7 @@ func TestDelegation(t *testing.T) {
 }
 
 func TestSchoolPolicies(t *testing.T) {
+	t.Parallel()
 	api, _ := testAPI(t, Config{DevSeed: true, LocalAuth: true})
 	root, operator := client{t: t, api: api}, client{t: t, api: api}
 	root.login("admin")

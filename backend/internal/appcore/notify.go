@@ -39,7 +39,6 @@ type NotificationParams struct {
 	Module   string `json:"module,omitempty"`
 }
 
-type NotifyFunc = func(context.Context, pgx.Tx, NotificationEvent) error
 type NotificationJobArgs struct{ NotificationEvent }
 
 func (NotificationJobArgs) Kind() string { return "deliver_notification" }
@@ -150,7 +149,7 @@ type DecisionNotice struct {
 
 // NotifyDecision is called by the content adapter after a successful transition.
 // Reports have two independent audiences; a dismissal only concerns the reporter.
-func NotifyDecision(ctx context.Context, tx pgx.Tx, notify NotifyFunc, n DecisionNotice) error {
+func (a *API) NotifyDecision(ctx context.Context, tx pgx.Tx, n DecisionNotice) error {
 	t, d := n.Task, n.Decision
 	category := d.Category
 	if category == "" {
@@ -161,7 +160,7 @@ func NotifyDecision(ctx context.Context, tx pgx.Tx, notify NotifyFunc, n Decisio
 		if t.Direct {
 			dedup = fmt.Sprintf("direct:%s:%s:r%d:%s", n.TargetKind, t.TargetID, n.Revision, key)
 		}
-		return notify(ctx, tx, NotificationEvent{OwnerID: owner, ActorID: Current(ctx).ID, SourceModule: t.Module,
+		return a.NotifyTx(ctx, tx, NotificationEvent{OwnerID: owner, ActorID: Current(ctx).ID, SourceModule: t.Module,
 			TargetKind: n.TargetKind, TargetID: t.TargetID, TitleKey: key, ReasonCode: category, DedupKey: dedup})
 	}
 	if strings.HasSuffix(t.ContentKind, "_report") {

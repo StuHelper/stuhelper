@@ -6,26 +6,31 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"net/http/httptest"
 	"os"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/admin"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/catalog"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/identity"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/moderation"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/reviews"
 	"github.com/jackc/pgx/v5"
 )
 
 func TestClosureBatchIsolation(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	f.member.do("PATCH", "profile/me", `{"username":"deleted_name"}`, 400)
-	if normalizeUsername(" DeLeTeD_name ") != "" {
-		t.Fatal("reserved OIDC username")
-	}
 	f.exec(`INSERT INTO identity.users(id,username,display_name,status,closure_effective_at)
  SELECT ('01999999-9999-7000-8000-00000000000'||i)::uuid,'candidate'||i,'Example','closing',now()
  FROM generate_series(1,3) i;
@@ -35,7 +40,7 @@ func TestClosureBatchIsolation(t *testing.T) {
  INSERT INTO core.review_drafts(author_id,school_id,kind,target_kind,target_id,payload,expires_at)
  SELECT u.id,c.school_id,'course','course',c.id,'{}',now()+interval '1 day'
  FROM identity.users u,core.courses c WHERE u.username='candidate2' LIMIT 1`)
-	n, err := FinalizeExpiredClosures(t.Context(), f.root.api.Pool())
+	n, err := f.root.api.FinalizeExpiredClosures(t.Context())
 	if err == nil || n != 2 {
 		t.Fatal(n, err)
 	}
@@ -46,6 +51,7 @@ func TestClosureBatchIsolation(t *testing.T) {
 }
 
 func TestDraftReapingAndReplay(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	m := f.member
 	m.headers = map[string]string{"Idempotency-Key": "create-draft-once"}
@@ -58,7 +64,7 @@ func TestDraftReapingAndReplay(t *testing.T) {
 	f.count(1, "SELECT count(*) FROM core.review_drafts")
 	f.exec(`INSERT INTO core.review_drafts(author_id,school_id,kind,target_kind,target_id,payload,expires_at)
  SELECT author_id,school_id,kind,target_kind,target_id,payload,now() FROM core.review_drafts,generate_series(1,201)`)
-	if err := ReapDrafts(t.Context(), m.api.Pool()); err != nil {
+	if err := reviews.ReapDrafts(t.Context(), m.api.Pool()); err != nil {
 		t.Fatal(err)
 	}
 	f.count(1, "SELECT count(*) FROM core.review_drafts")
@@ -66,6 +72,7 @@ func TestDraftReapingAndReplay(t *testing.T) {
 }
 
 func TestExpiredSignedAuthor(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	r := decode[reviews.Review](t, f.member.do("POST", reviewList, strings.Replace(f.body(), "{", `{"signed":true,`, 1), 200))
 	if r.Author == nil {
@@ -129,10 +136,11 @@ func (f reviewFixture) waitBlocked(tx pgx.Tx, n int) {
 }
 
 func TestActiveAdminGuard(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	ctx := t.Context()
 	root := f.root
-	b := decode[[]BindingView](t, root.do("GET", "admin/bindings", "", 200))[0]
+	b := decode[[]identity.BindingView](t, root.do("GET", "admin/bindings", "", 200))[0]
 	root.do("POST", "profile/closure", "", 409)
 	for _, state := range []string{"closing", "disabled", "active"} {
 		f.exec("UPDATE identity.users SET status=$1,closure_effective_at=now() WHERE username='member'", state)
@@ -165,12 +173,13 @@ func TestActiveAdminGuard(t *testing.T) {
 	}
 	f.count(1, "SELECT count(*) FROM platform.role_bindings b JOIN identity.users u ON b.user_id=u.id WHERE u.status='active'")
 	f.exec("UPDATE identity.users SET status='closing',closure_effective_at=now() WHERE status='active' AND id IN (SELECT user_id FROM platform.role_bindings)")
-	if n, err := FinalizeExpiredClosures(ctx, root.api.Pool()); err == nil || n != 0 {
+	if n, err := root.api.FinalizeExpiredClosures(ctx); err == nil || n != 0 {
 		t.Fatal(n, err)
 	}
 }
 
 func TestRevokeDuringReveal(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	ctx := t.Context()
 	r := f.post()
@@ -195,6 +204,7 @@ func TestRevokeDuringReveal(t *testing.T) {
 }
 
 func TestReviewCampusMigration(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	south := decode[catalog.CoursesPage](t, f.member.do("GET", "schools/east/courses?campus=south", "", 200)).Items[0]
 	f.root.grant("member", f.root.createRole("single_auditor", "platform.audit.read"), `,"school":"east","campus":"south","module":"catalog"`)
@@ -248,8 +258,9 @@ func (h *kindHandler) LockTargets(_ context.Context, _ pgx.Tx, ids []string) err
 	return nil
 }
 func TestModerationKindLocks(t *testing.T) {
+	t.Parallel()
 	var calls []string
-	a := NewAPI(Config{})
+	a := appcore.NewAPI(Config{})
 	for _, k := range []string{"beta", "alpha"} {
 		if err := a.RegisterModeration(&kindHandler{kind: k, calls: &calls}); err != nil {
 			t.Fatal(err)
@@ -260,21 +271,77 @@ func TestModerationKindLocks(t *testing.T) {
 		t.Fatal(err, calls)
 	}
 }
+
+// Inspect SQL tokens rather than Go comments, documentation or SQL examples
+// in comments. Quoted identifiers and whitespace around the dot are valid.
+var sqlTrivia = regexp.MustCompile(`(?s)'(?:''|[^'])*'|--[^\n]*|/\*.*?\*/`)
+var contentTable = regexp.MustCompile(`(?i)\bcore"?\s*\.\s*"?(reviews|resources|community_posts|community_comments)\b`)
+
+func moderationTable(sql string) string {
+	return contentTable.FindString(sqlTrivia.ReplaceAllString(sql, " "))
+}
+
 func TestModerationBoundary(t *testing.T) {
-	for _, file := range []string{"../../internal/appcore/moderation.go", "../../db/queries/moderation.sql"} {
-		data, err := os.ReadFile(file)
+	t.Parallel()
+	files := token.NewFileSet()
+	for _, name := range []string{"../../internal/appcore/moderation.go", "../../internal/domains/moderation/service.go"} {
+		file, err := parser.ParseFile(files, name, nil, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, forbidden := range []string{"internal/domains/reviews", "internal/domains/resources", "core.reviews", "core.resources", "internal/domains/community", "core.community_posts", "core.community_comments"} {
-			if strings.Contains(string(data), forbidden) {
-				t.Errorf("%s depends on %s", file, forbidden)
+		for _, item := range file.Imports {
+			path, err := strconv.Unquote(item.Path.Value)
+			if err != nil {
+				t.Fatal(err)
 			}
+			for _, domain := range []string{"reviews", "community", "resources"} {
+				forbidden := "github.com/StuHelper/stuhelper/backend/internal/domains/" + domain
+				if path == forbidden || strings.HasPrefix(path, forbidden+"/") {
+					t.Errorf("%s imports %s", name, path)
+				}
+			}
+		}
+		ast.Inspect(file, func(node ast.Node) bool {
+			lit, ok := node.(*ast.BasicLit)
+			if !ok || lit.Kind != token.STRING {
+				return true
+			}
+			sql, err := strconv.Unquote(lit.Value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if table := moderationTable(sql); table != "" {
+				t.Errorf("%s references %s", files.Position(lit.Pos()), table)
+			}
+			return true
+		})
+	}
+	sql, err := os.ReadFile("../../db/queries/moderation.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if table := moderationTable(string(sql)); table != "" {
+		t.Errorf("moderation.sql references %s", table)
+	}
+}
+
+func TestModerationSQLReferences(t *testing.T) {
+	t.Parallel()
+	for sql, want := range map[string]bool{
+		"-- core.reviews\nSELECT 1 /* core.resources */":    false,
+		"SELECT 'core.community_posts'":                     false,
+		"SELECT * FROM core.reviews_archive":                false,
+		"SELECT * FROM core /* note */ .community_comments": true,
+		`SELECT * FROM "CORE"."reviews"`:                    true,
+	} {
+		if got := moderationTable(sql) != ""; got != want {
+			t.Errorf("%s: got %t", sql, got)
 		}
 	}
 }
 
 func TestPaginationOpenAPI(t *testing.T) {
+	t.Parallel()
 	var buf bytes.Buffer
 	if err := New().ExportOpenAPI(&buf); err != nil {
 		t.Fatal(err)
@@ -302,13 +369,14 @@ func TestPaginationOpenAPI(t *testing.T) {
 }
 
 func TestModerationSearchTracksEdits(t *testing.T) {
+	t.Parallel()
 	f := reviewClients(t)
 	r := f.post()
 	f.policy(modePolicy, `"pending"`, 0)
 	path := "reviews/" + r.ShortCode
 	f.member.do("POST", path+"/actions", `{"action":"append","body":"held append"}`, 200)
 	matches := func(q string) int {
-		return len(decode[taskPage](t, f.root.do("GET", taskList+"?state=waiting&q="+q, "", 200)).Items)
+		return len(decode[appcore.TaskPage](t, f.root.do("GET", taskList+"?state=waiting&q="+q, "", 200)).Items)
 	}
 	if matches("synthetic") != 1 || matches(r.ShortCode) != 1 {
 		t.Fatal("missing search text")

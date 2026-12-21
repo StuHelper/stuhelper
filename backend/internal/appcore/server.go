@@ -11,9 +11,9 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"sync"
 	"time"
 
-	"github.com/StuHelper/stuhelper/backend/internal/domains/admin"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/auth"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/system"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -21,54 +21,65 @@ import (
 )
 
 type Builder struct {
-	setup      func(*API) error
-	extensions []Extension
-	Registry   *Registry
+	compose  func(Config) []Extension
+	policies sync.Once
+	Registry *Registry
 }
 
-func New(setup func(*API) error, ext ...Extension) *Builder {
-	return &Builder{setup, ext, NewRegistry()}
+// New constructs the built-ins per API. A subsequent offline export must
+// never rebind a live handler or worker to an API without a database.
+func New(builtins func(Config) []Extension, ext ...Extension) *Builder {
+	return &Builder{Registry: NewRegistry(), compose: func(c Config) []Extension {
+		if builtins == nil {
+			return ext
+		}
+		return append(builtins(c), ext...)
+	}}
 }
 
-func (b *Builder) capabilities(c Config) []string {
-	names := []string{"auth", "policies", "audit", "catalog", "search", "moderation"}
-	if c.LocalAuth {
-		names = append(names, "auth.local")
-	}
-	if c.OIDCIssuer != "" {
-		names = append(names, "auth.oidc")
-	}
-	for _, e := range b.extensions {
+func capabilities(extensions []Extension, c Config) []string {
+	names := make([]string, 0, len(extensions))
+	for _, e := range extensions {
+		if v, ok := e.(ConditionalCapability); ok && !v.Enabled(c) {
+			continue
+		}
 		names = append(names, e.Capability())
 	}
 	return names
 }
 
-func (b *Builder) preparePolicies() {
-	if b.Registry.frozen {
-		return
-	}
-	for _, ext := range b.extensions {
-		if registrar, ok := ext.(PolicyRegistrar); ok {
-			registrar.RegisterPolicies(b.Registry)
-		}
-	}
-	b.Registry.Freeze()
+func (b *Builder) Build(c Config, p *pgxpool.Pool) (*API, error) {
+	return b.build(c, p, b.compose(c))
 }
 
-func (b *Builder) Build(c Config, p *pgxpool.Pool) (*API, error) {
-	b.preparePolicies()
+func (b *Builder) build(c Config, p *pgxpool.Pool, extensions []Extension) (*API, error) {
 	a := NewAPI(c)
-	a.extensions = b.extensions
+	a.extensions = extensions
+	seen := make(map[string]bool)
+	for _, e := range a.extensions {
+		name := e.Capability()
+		if name == "" || seen[name] {
+			return nil, fmt.Errorf("duplicate or empty extension capability %q", name)
+		}
+		seen[name] = true
+	}
+	b.policies.Do(func() {
+		for _, e := range a.extensions {
+			if reg, ok := e.(PolicyRegistrar); ok {
+				reg.RegisterPolicies(b.Registry)
+			}
+		}
+		b.Registry.Freeze()
+	})
 	if p != nil {
-		for _, e := range b.extensions {
+		for _, e := range a.extensions {
 			if v, ok := e.(ConfigValidator); ok {
 				if err := v.Validate(); err != nil {
 					return nil, err
 				}
 			}
 		}
-		client, err := b.jobs(p)
+		client, err := a.jobs(p)
 		if err != nil {
 			return nil, err
 		}
@@ -78,45 +89,10 @@ func (b *Builder) Build(c Config, p *pgxpool.Pool) (*API, error) {
 	a.auth = auth.Service{Q: a.store.queries}
 
 	a.authRoutes()
-	if b.setup != nil {
-		if err := b.setup(a); err != nil {
-			return nil, err
-		}
-	}
-	a.moderationRoutes()
-	a.systemRoutes(system.Service{DB: p, Enabled: b.capabilities(c)})
-	a.adminRoutes(admin.Service{Q: a.store.queries})
-	seenCaps := map[string]bool{"auth": true, "auth.local": true, "auth.oidc": true, "policies": true, "audit": true, "catalog": true, "search": true, "moderation": true}
-	for _, e := range b.extensions {
-		capName := e.Capability()
-		if capName == "" || seenCaps[capName] {
-			return nil, fmt.Errorf("duplicate or empty extension capability %q", capName)
-		}
-		seenCaps[capName] = true
+	a.systemRoutes(system.Service{DB: p, Enabled: capabilities(a.extensions, c)})
+	for _, e := range a.extensions {
 		if hook, ok := e.(GuardHook); ok {
 			a.guards = append(a.guards, hook)
-		}
-		if hook, ok := e.(AuthProvider); ok {
-			if a.provider != nil {
-				return nil, fmt.Errorf("duplicate AuthProvider from %q", capName)
-			}
-			a.provider = hook
-		}
-		if hook, ok := e.(ConsentHook); ok {
-			if a.consent != nil {
-				return nil, fmt.Errorf("duplicate ConsentHook from %q", capName)
-			}
-			a.consent = hook
-		}
-		if hook, ok := e.(VerificationHook); ok {
-			if a.verification != nil {
-				return nil, fmt.Errorf("duplicate VerificationHook from %q", capName)
-			}
-			a.verification = hook
-		}
-		// Bind to this API only: a later offline export may reuse the builder.
-		if binder, ok := e.(interface{ WithNotifier(NotifyFunc) Extension }); ok {
-			e = binder.WithNotifier(a.NotifyTx)
 		}
 		if h, ok := e.(ModerationHandler); ok {
 			if err := a.RegisterModeration(h); err != nil {
@@ -166,7 +142,7 @@ func (b *Builder) ExportI18nKeys(w io.Writer) error {
 	for _, code := range RegisteredErrorCodes() {
 		keys["errors"] = append(keys["errors"], "error."+code)
 	}
-	for _, name := range b.capabilities(Config{LocalAuth: true, OIDCIssuer: "enabled"}) {
+	for _, name := range capabilities(a.extensions, Config{LocalAuth: true, OIDCIssuer: "enabled"}) {
 		keys["capabilities"] = append(keys["capabilities"], "capability."+name)
 	}
 	return json.NewEncoder(w).Encode(keys)
@@ -176,10 +152,10 @@ func (b *Builder) Serve(c Config) error {
 	if c.DevSeed {
 		return errors.New("serve forbids development seeds")
 	}
-	if err := b.validate(c); err != nil {
+	if err := b.ValidateConfig(c); err != nil {
 		return err
 	}
-	server := fx.New(fx.Supply(c), fx.Provide(runtimePool, b.Build), fx.Invoke(b.lifecycle, startJobs, startHTTP))
+	server := fx.New(fx.Supply(c), fx.Provide(runtimePool, b.Build), fx.Invoke(registerLifecycle, startJobs, startHTTP))
 	if err := server.Start(context.Background()); err != nil {
 		return err
 	}
@@ -238,7 +214,7 @@ func (b *Builder) CLI(args []string) error {
 		fmt.Print(b.PrintGrants(c))
 		return nil
 	case "validate-config":
-		return b.validate(c)
+		return b.ValidateConfig(c)
 	case "export-openapi":
 		return b.ExportOpenAPI(os.Stdout)
 	case "export-i18n-keys":

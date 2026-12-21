@@ -16,9 +16,9 @@ import (
 func TestCatalog(t *testing.T) {
 	ctx := t.Context()
 	d := testpg.New(t)
-	t.Setenv("STUHELPER_STORAGE_ROOT", t.TempDir())
-	cfg := app.Config{DatabaseURL: d.Owner, RuntimeRole: d.Role, DevSeed: true, Origins: "http://localhost"}
-	if err := app.Migrate(ctx, cfg); err != nil {
+	builder := app.New()
+	cfg := app.Config{StorageRoot: t.TempDir(), DatabaseURL: d.Owner, RuntimeRole: d.Role, DevSeed: true, Origins: "http://localhost"}
+	if err := builder.Migrate(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
 	conf, err := pgxpool.ParseConfig(d.Owner)
@@ -30,7 +30,7 @@ func TestCatalog(t *testing.T) {
 			t.Errorf("grants warning %s: %s", n.Code, n.Message)
 		}
 	}
-	sql := app.PrintGrants(cfg)
+	sql := builder.PrintGrants(cfg)
 	if !strings.HasPrefix(sql, "BEGIN;\n") || !strings.HasSuffix(sql, "COMMIT;\n") {
 		t.Fatal("grant transaction missing")
 	}
@@ -139,7 +139,7 @@ func checkDefaults(t *testing.T, owner *pgxpool.Pool, cfg app.Config) {
 	}
 	for pass := 1; pass <= 2; pass++ {
 		if pass == 2 {
-			exec(app.PrintGrants(cfg))
+			exec(app.New().PrintGrants(cfg))
 		}
 		var public int
 		if err := owner.QueryRow(ctx, `WITH objects AS (
@@ -163,3 +163,5 @@ func checkDefaults(t *testing.T, owner *pgxpool.Pool, cfg app.Config) {
 		}
 	}
 }
+
+func TestMain(m *testing.M) { testpg.Run(m) }

@@ -196,7 +196,10 @@ func (a *API) authorizedTask(ctx context.Context, tx pgx.Tx, id string, filter S
 	return task, nil
 }
 
-func (a *API) moderationRoutes() {
+type ModerationExtension struct{}
+
+func (*ModerationExtension) Capability() string { return "moderation" }
+func (*ModerationExtension) Register(a *API) {
 	const tasks = moderationPath + "/tasks"
 	queueList := AdminPolicy(moderationPermission, ScopeScoped)
 	queueOne := AdminPolicy(moderationPermission, ScopeResource)
