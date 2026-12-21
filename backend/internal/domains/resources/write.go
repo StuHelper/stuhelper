@@ -222,17 +222,14 @@ func modify(ctx context.Context, a *app.API, action, id, key string, expected in
 		return fn(tx, r)
 	}))
 }
-func removeDraft(ctx context.Context, tx pgx.Tx, r target) error {
-	if _, err := tx.Exec(ctx, `DELETE FROM core.resource_files f USING core.resource_versions v WHERE f.version_id=v.id AND v.resource_id=$1 AND v.state IN ('draft','pending','rejected')`, r.ID); err != nil {
+func removeDraft(ctx context.Context, tx pgx.Tx, id string) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM core.resource_files f USING core.resource_versions v WHERE f.version_id=v.id AND v.resource_id=$1 AND v.state IN ('draft','pending','rejected')`, id); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE core.resource_versions SET state='removed',title='-',description='',tags='{}',attributes='{}',origin_author='',origin_license='',origin_source='' WHERE resource_id=$1 AND state IN ('draft','pending','rejected')`, r.ID); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE core.resource_versions SET state='removed',title='-',description='',tags='{}',attributes='{}',origin_author='',origin_license='',origin_source='' WHERE resource_id=$1 AND state IN ('draft','pending','rejected')`, id); err != nil {
 		return err
 	}
-	if err := media.Release(ctx, tx, r.uid, "resources", r.ID); err != nil {
-		return err
-	}
-	_, err := tx.Exec(ctx, `UPDATE core.resources SET pending_version_id=NULL,revision=revision+1,updated_at=now(),title=CASE WHEN active_version_id IS NULL THEN '-' ELSE title END,state=CASE WHEN active_version_id IS NULL THEN 'removed' ELSE state END WHERE id=$1`, r.ID)
+	_, err := tx.Exec(ctx, `UPDATE core.resources SET pending_version_id=NULL,revision=revision+1,updated_at=now(),title=CASE WHEN active_version_id IS NULL THEN '-' ELSE title END,state=CASE WHEN active_version_id IS NULL THEN 'removed' ELSE state END WHERE id=$1`, id)
 	return err
 }
 func (e *Extension) writes(a *app.API) {
@@ -266,7 +263,10 @@ func (e *Extension) writes(a *app.API) {
 					if r.State != "draft" || r.active != "" {
 						return receipt{}, app.Conflict()
 					}
-					if err := removeDraft(ctx, tx, r); err != nil {
+					if err := removeDraft(ctx, tx, r.ID); err != nil {
+						return receipt{}, err
+					}
+					if err := media.Release(ctx, tx, r.uid, "resources", r.ID); err != nil {
 						return receipt{}, err
 					}
 					r.State = "removed"

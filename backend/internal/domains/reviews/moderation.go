@@ -175,7 +175,9 @@ func (Handler) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error {
  AND (r.state<>'published' OR t.content_kind IN ('review_append','review_edit_request','review_delete_request','review_appeal'))`,
 		`UPDATE core.review_appends a SET state='removed' FROM core.reviews r WHERE a.review_id=r.id AND r.author_id=$1 AND a.state='pending'`,
 		`UPDATE core.reviews SET state='withdrawn',revision=revision+1,updated_at=now() WHERE author_id=$1 AND state IN ('pending','flagged','hidden')`,
-		`DELETE FROM core.review_drafts WHERE author_id=$1`,
+		`WITH locked AS MATERIALIZED (
+ SELECT id FROM core.review_drafts WHERE author_id=$1 ORDER BY id FOR UPDATE
+) DELETE FROM core.review_drafts d USING locked l WHERE d.id=l.id`,
 	} {
 		if _, err := tx.Exec(ctx, query, uid); err != nil {
 			return err

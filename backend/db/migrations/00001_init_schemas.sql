@@ -28,6 +28,18 @@ LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
 $$;
 -- +goose StatementEnd
 
+-- +goose StatementBegin
+CREATE FUNCTION core.search_query_tokens(texts text[]) RETURNS text[]
+LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+    -- Bigrams already imply every character of a multi-character term.
+    SELECT COALESCE(array_agg(DISTINCT substring(word FROM pos FOR 2)), '{}'::text[])
+    FROM unnest(texts) AS raw
+    CROSS JOIN LATERAL unnest(regexp_split_to_array(lower(trim(raw)), '\s+')) AS word
+    CROSS JOIN LATERAL generate_series(1, greatest(1, length(word) - 1)) AS pos
+    WHERE word <> ''
+$$;
+-- +goose StatementEnd
+
 CREATE TABLE core.schools (
     id uuid PRIMARY KEY DEFAULT uuidv7(),
     slug text UNIQUE NOT NULL CHECK (slug ~ '^[a-z0-9][a-z0-9-]{1,47}$'),

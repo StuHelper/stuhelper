@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
-	"github.com/StuHelper/stuhelper/backend/internal/domains/media"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -28,16 +27,34 @@ func (*Extension) MoveCatalog(ctx context.Context, tx pgx.Tx, p sqlc.MoveReviewT
 	if p.Kind == "teacher" {
 		table = "core.teachers"
 	}
+	// Complete both lock sets before updating any tasks. A data-modifying
+	// CTE can otherwise start returning posts before it has read the comments.
+	const linked = "p.linked_kind=$1 AND p.linked_id=$2 AND p.school_id=$3"
+	const campus = "CASE WHEN p.campus_id IS NOT DISTINCT FROM src.campus_id THEN nullif($4,'')::uuid ELSE p.campus_id END"
+	var posts int
+	err := tx.QueryRow(ctx, `WITH locked AS MATERIALIZED (
+ SELECT p.id FROM core.community_posts p WHERE `+linked+` ORDER BY p.id FOR UPDATE
+) SELECT count(*) FROM locked`, p.Kind, p.Source, p.Sid).Scan(&posts)
+	if err != nil || posts == 0 {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `WITH locked AS MATERIALIZED (
+ SELECT c.id FROM core.community_comments c
+ JOIN core.community_posts p ON p.id=c.post_id JOIN `+table+` src ON src.id=p.linked_id
+ WHERE `+linked+` AND c.campus_id IS DISTINCT FROM `+campus+`
+ ORDER BY c.id FOR UPDATE OF c
+) SELECT count(*) FROM locked`, p.Kind, p.Source, p.Sid, p.Campus); err != nil {
+		return err
+	}
 	// Catalog redirection runs after these listeners. Only follow a matching original campus.
-	_, err := tx.Exec(ctx, `WITH moved AS (
- UPDATE core.community_posts p SET linked_id=$2,revision=p.revision+1,updated_at=now(),
- campus_id=CASE WHEN p.campus_id IS NOT DISTINCT FROM src.campus_id THEN nullif($3,'')::uuid ELSE p.campus_id END
- FROM `+table+` src WHERE p.linked_kind=$4 AND p.linked_id=$1 AND p.school_id=$5 AND src.id=$1
+	_, err = tx.Exec(ctx, `WITH moved AS (
+ UPDATE core.community_posts p SET linked_id=$5,revision=p.revision+1,updated_at=now(),campus_id=`+campus+`
+ FROM `+table+` src WHERE `+linked+` AND src.id=$2
  RETURNING p.id,p.revision,p.campus_id), comments AS (
  UPDATE core.community_comments c SET campus_id=m.campus_id,revision=c.revision+1,updated_at=now()
  FROM moved m WHERE c.post_id=m.id AND c.campus_id IS DISTINCT FROM m.campus_id RETURNING c.id,c.revision,c.campus_id)
  UPDATE platform.moderation_tasks t SET campus_id=x.campus_id,target_revision=x.revision,revision=t.revision+1,updated_at=now()
- FROM (SELECT * FROM moved UNION ALL SELECT * FROM comments) x WHERE t.target_id=x.id AND t.module='community' AND t.state='waiting'`, p.Source, p.Target, p.Campus, p.Kind, p.Sid)
+ FROM (SELECT * FROM moved UNION ALL SELECT * FROM comments) x WHERE t.target_id=x.id AND t.module='community' AND t.state='waiting'`, p.Kind, p.Source, p.Sid, p.Campus, p.Target)
 	return err
 }
 func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error {
@@ -49,19 +66,9 @@ func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error
  ORDER BY id FOR UPDATE`, uid); err != nil {
 		return err
 	}
-	rows, err := tx.Query(ctx, `DELETE FROM core.community_post_images i USING core.community_posts p
- WHERE p.author_id=$1 AND i.post_id=p.id RETURNING i.post_id::text`, uid)
-	if err != nil {
-		return err
-	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return err
-	}
-	if err = media.Release(ctx, tx, uid, "community", ids...); err != nil {
-		return err
-	}
 	for _, query := range []string{
+		`SELECT id FROM core.community_comments WHERE author_id=$1 AND state<>'published' ORDER BY id FOR UPDATE`,
+		`DELETE FROM core.community_post_images i USING core.community_posts p WHERE p.author_id=$1 AND i.post_id=p.id`,
 		`WITH removed AS (DELETE FROM core.community_post_likes WHERE user_id=$1 RETURNING post_id)
  UPDATE core.community_posts SET like_count=like_count-1 FROM removed WHERE id=post_id`,
 		`UPDATE core.community_posts SET state=CASE WHEN zone='mutual_aid' OR channel='market' OR state<>'published' THEN 'withdrawn' ELSE state END,

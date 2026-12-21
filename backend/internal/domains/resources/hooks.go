@@ -17,8 +17,11 @@ func (*Extension) MoveCatalog(ctx context.Context, tx pgx.Tx, p sqlc.MoveReviewT
 		if p.Source == p.Target {
 			return nil
 		}
-		_, err := tx.Exec(ctx, `WITH moved AS (UPDATE core.resources SET teacher_id=$2,updated_at=now(),revision=revision+1
- WHERE teacher_id=$1 AND school_id=$3 RETURNING id,revision)
+		_, err := tx.Exec(ctx, `WITH locked AS MATERIALIZED (
+ SELECT id FROM core.resources WHERE teacher_id=$1 AND school_id=$3 ORDER BY id FOR UPDATE
+), moved AS (
+ UPDATE core.resources r SET teacher_id=$2,updated_at=now(),revision=r.revision+1
+ WHERE r.id=ANY(ARRAY(SELECT id FROM locked)) RETURNING r.id,r.revision)
  UPDATE platform.moderation_tasks t SET revision=t.revision+1,target_revision=m.revision,updated_at=now()
  FROM moved m WHERE t.module='resources' AND t.target_id=m.id AND t.state='waiting'`, p.Source, p.Target, p.Sid)
 		return err
@@ -38,13 +41,22 @@ func (*Extension) MoveCatalog(ctx context.Context, tx pgx.Tx, p sqlc.MoveReviewT
 			return err
 		}
 	}
-	_, err := tx.Exec(ctx, `WITH moved AS (UPDATE core.resources SET course_id=$2,campus_id=nullif($3,'')::uuid,updated_at=now(),revision=revision+1
- WHERE course_id=$1 AND school_id=$4 RETURNING id,campus_id,revision)
+	_, err := tx.Exec(ctx, `WITH locked AS MATERIALIZED (
+ SELECT id FROM core.resources WHERE course_id=$1 AND school_id=$4 ORDER BY id FOR UPDATE
+), moved AS (
+ UPDATE core.resources r SET course_id=$2,campus_id=nullif($3,'')::uuid,updated_at=now(),revision=r.revision+1
+ WHERE r.id=ANY(ARRAY(SELECT id FROM locked)) RETURNING r.id,r.campus_id,r.revision)
  UPDATE platform.moderation_tasks t SET campus_id=m.campus_id,revision=t.revision+1,target_revision=m.revision,updated_at=now() FROM moved m WHERE t.module='resources' AND t.target_id=m.id AND t.state='waiting'`, p.Source, p.Target, p.Campus, p.Sid)
 	return err
 }
 func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error {
-	rows, err := tx.Query(ctx, "SELECT id::text FROM core.resources WHERE uploader_id=$1 AND (pending_version_id IS NOT NULL OR active_version_id IS NULL OR EXISTS(SELECT FROM core.resource_versions v WHERE v.resource_id=core.resources.id AND v.state='rejected')) ORDER BY id FOR UPDATE", uid)
+	// Published resources may also have a waiting deletion request or appeal.
+	// Lock their targets too, but only remove unpublished versions.
+	rows, err := tx.Query(ctx, `WITH locked AS MATERIALIZED (
+ SELECT id,pending_version_id,active_version_id FROM core.resources WHERE uploader_id=$1 ORDER BY id FOR UPDATE
+)
+ SELECT r.id::text FROM locked r WHERE r.pending_version_id IS NOT NULL OR r.active_version_id IS NULL
+ OR EXISTS (SELECT FROM core.resource_versions v WHERE v.resource_id=r.id AND v.state='rejected')`, uid)
 	if err != nil {
 		return err
 	}
@@ -53,7 +65,7 @@ func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error
 		return err
 	}
 	for _, id := range ids {
-		if err = removeDraft(ctx, tx, target{receipt: receipt{ID: id}, uid: uid}); err != nil {
+		if err = removeDraft(ctx, tx, id); err != nil {
 			return err
 		}
 		if err = failPending(ctx, tx, id, ""); err != nil {

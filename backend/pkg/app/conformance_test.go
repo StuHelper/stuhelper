@@ -207,6 +207,180 @@ func TestConformanceCommunityClosureOrder(t *testing.T) {
 	f.count(1, "SELECT count(*) FROM platform.moderation_tasks WHERE target_id=$1 AND state='failed'", c.ID)
 }
 
+// Hold the first review so the writer has to stop between community and
+// reviews. The closer must queue behind the writer on the post, not on us.
+func (f reviewFixture) writeDuringClosure(reviewID, path, body string, check func(pgx.Tx) error) {
+	t := f.root.t
+	t.Helper()
+	ctx := t.Context()
+	f.exec("UPDATE identity.users SET status='closing',closure_effective_at=now() WHERE username='member'")
+	var closed <-chan error
+	var written <-chan int
+	err := pgx.BeginFunc(ctx, f.owner, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT id FROM core.reviews WHERE id=$1 FOR UPDATE", reviewID); err != nil {
+			return err
+		}
+		written = requestStatus(f.root, "POST", path, body)
+		f.waitBlocked(tx, 1)
+		closed = f.startClosure()
+		f.waitBlocked(tx, 2)
+		f.count(1, `SELECT count(*) FROM pg_stat_activity closer
+ JOIN pg_stat_activity writer ON writer.pid=ANY(pg_blocking_pids(closer.pid))
+ WHERE closer.datname=current_database() AND closer.query LIKE '%core.community_posts%'
+ AND $1=ANY(pg_blocking_pids(writer.pid))`, tx.Conn().PgConn().PID())
+		return check(tx)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status, closeErr := <-written, <-closed; status != 200 || closeErr != nil {
+		t.Fatalf("%s: %d closure: %v", path, status, closeErr)
+	}
+	f.count(1, "SELECT count(*) FROM identity.users WHERE status='disabled' AND username='deleted_'||replace(id::text,'-','')")
+}
+
+func (f reviewFixture) pendingBatch() (reviews.Review, community.CommunityReceipt, string) {
+	t := f.root.t
+	t.Helper()
+	f.policy(modePolicy, `"pending"`, 0)
+	f.root.do("PUT", "admin/policies/community.default_moderation_mode", `{"school":"east","value":"pending","expected_revision":0}`, 200)
+	r := f.post()
+	tasks := f.waiting()
+	if len(tasks) != 1 || tasks[0].ContentKind != "review" {
+		t.Fatal(tasks)
+	}
+	post := decode[community.CommunityReceipt](t, f.member.do("POST", posts, square+fmt.Sprintf(`,"linked_kind":"course","linked_id":%q}`, f.course.ID), 200))
+	// Reverse the request order so only LockTargets can put the post first.
+	body := fmt.Sprintf(`{"items":[{"id":%q,"expected_revision":1},{"id":%q,"expected_revision":1}],"action":"approve"}`, tasks[0].ID, post.Task)
+	return r, post, body
+}
+
+func TestConformanceBatchModerationDuringClosure(t *testing.T) {
+	f := reviewClients(t)
+	r, post, body := f.pendingBatch()
+	f.writeDuringClosure(r.ID, taskList+"/batch", body, func(tx pgx.Tx) error {
+		_, err := tx.Exec(t.Context(), "SELECT id FROM platform.moderation_tasks FOR UPDATE NOWAIT")
+		return err
+	})
+	f.count(2, "SELECT count(*) FROM platform.moderation_tasks WHERE target_id IN ($1,$2) AND state='decided'", post.ID, r.ID)
+	f.count(1, "SELECT count(*) FROM core.community_posts WHERE id=$1 AND state='published'", post.ID)
+	f.count(1, "SELECT count(*) FROM core.reviews WHERE id=$1 AND state='published'", r.ID)
+}
+
+// Completing a task inserts a decision referencing the school. That FK must
+// not wait on a merge that is itself waiting on the moderated post.
+func TestConformanceBatchModerationDuringCourseMerge(t *testing.T) {
+	f := reviewClients(t)
+	const courses = "admin/schools/east/courses"
+	dst := decode[catalog.CourseItem](t, f.root.do("POST", courses, `{"name":"Canonical"}`, 200))
+	r, post, body := f.pendingBatch()
+	var decided, merged <-chan int
+	ctx := t.Context()
+	err := pgx.BeginFunc(ctx, f.owner, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT id FROM core.reviews WHERE id=$1 FOR UPDATE", r.ID); err != nil {
+			return err
+		}
+		decided = requestStatus(f.root, "POST", taskList+"/batch", body)
+		f.waitBlocked(tx, 1)
+		merged = requestStatus(f.root, "POST", courses+"/"+f.course.ID+"/merge", mergeBody(dst.ID, 1, 1))
+		f.waitBlocked(tx, 2)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if decision, merge := <-decided, <-merged; decision != 200 || merge != 200 {
+		t.Fatalf("batch: %d merge: %d", decision, merge)
+	}
+	f.count(2, "SELECT count(*) FROM platform.moderation_decisions WHERE target_id IN ($1,$2)", post.ID, r.ID)
+	f.count(1, "SELECT count(*) FROM core.community_posts WHERE id=$1 AND linked_id=$2 AND state='published'", post.ID, dst.ID)
+	f.count(1, "SELECT count(*) FROM core.reviews WHERE id=$1 AND target_id=$2 AND state='published'", r.ID, dst.ID)
+}
+
+func TestConformanceCatalogCommentOrder(t *testing.T) {
+	f := reviewClients(t)
+	ctx := t.Context()
+	const courses = "admin/schools/east/courses"
+	dst := decode[catalog.CourseItem](t, f.root.do("POST", courses, `{"name":"Canonical"}`, 200))
+	body := square + fmt.Sprintf(`,"linked_kind":"course","linked_id":%q,"campus_id":%q}`, f.course.ID, *f.course.CampusID)
+	post := decode[community.CommunityReceipt](t, f.member.do("POST", posts, body, 200))
+	f.root.do("POST", "community/posts/"+post.Code+"/requests", `{"kind":"report","reason":"review"}`, 200)
+	// Put the largest ID first on disk. Block the middle comment while the
+	// post has a waiting task that must remain untouched until all are locked.
+	const prefix = "11111111-1111-7111-8111-11111111111"
+	f.exec(`INSERT INTO core.community_comments(id,post_id,school_id,campus_id,author_id,state,body)
+ SELECT ($1::text||i)::uuid,id,school_id,campus_id,author_id,'pending','Comment'
+ FROM core.community_posts,generate_series(3,1,-1)i WHERE id=$2 ORDER BY i DESC`, prefix, post.ID)
+	var merged <-chan int
+	err := pgx.BeginFunc(ctx, f.owner, func(tx pgx.Tx) error {
+		const lock = "SELECT id FROM core.community_comments WHERE id=$1 FOR UPDATE"
+		if _, err := tx.Exec(ctx, lock, prefix+"2"); err != nil {
+			return err
+		}
+		merged = requestStatus(f.root, "POST", courses+"/"+f.course.ID+"/merge", mergeBody(dst.ID, 1, 1))
+		f.waitBlocked(tx, 1)
+		tag, err := tx.Exec(ctx, lock+" SKIP LOCKED", prefix+"1")
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 0 {
+			return fmt.Errorf("first comment was not locked")
+		}
+		if _, err = tx.Exec(ctx, lock+" NOWAIT", prefix+"3"); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, "SELECT id FROM platform.moderation_tasks WHERE target_id=$1 FOR UPDATE NOWAIT", post.ID)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status := <-merged; status != 200 {
+		t.Fatal(status)
+	}
+	f.count(3, "SELECT count(*) FROM core.community_comments WHERE post_id=$1 AND campus_id IS NULL AND revision=2", post.ID)
+	f.count(1, "SELECT count(*) FROM platform.moderation_tasks WHERE target_id=$1 AND campus_id IS NULL AND target_revision=2", post.ID)
+}
+
+func TestConformanceTeacherMergeDuringClosure(t *testing.T) {
+	f := reviewClients(t)
+	const teachers = "admin/schools/east/teachers"
+	src := f.course.TeacherIDs[0]
+	dst := decode[catalog.Teacher](t, f.root.do("POST", teachers, `{"name":"Canonical"}`, 200))
+	course := f.post()
+	mentor := decode[reviews.Review](t, f.member.do("POST", reviewList, fmt.Sprintf(`{"kind":"mentor","target_kind":"teacher","target_id":%q,"term_id":%q,%s}`, src, f.terms[0].ID, sampleContent), 200))
+	f.member.do("POST", draftList, fmt.Sprintf(`{"school":"east","kind":"course","target_kind":"course","target_id":%q,"payload":{"teacher_ids":[%q]}}`, f.course.ID, src), 200)
+	f.member.do("POST", draftList, fmt.Sprintf(`{"school":"east","kind":"mentor","target_kind":"teacher","target_id":%q,"payload":{}}`, src), 200)
+	post := decode[community.CommunityReceipt](t, f.member.do("POST", posts, square+fmt.Sprintf(`,"linked_kind":"teacher","linked_id":%q}`, src), 200))
+	resource, _ := f.resourceDraft()
+	f.exec("UPDATE core.resources SET teacher_id=$1 WHERE id=$2", src, resource.ID)
+	favorite(t, f.member, "teacher", src)
+
+	f.writeDuringClosure(course.ID, teachers+"/"+src+"/merge", mergeBody(dst.ID, 1, 1), func(tx pgx.Tx) error {
+		// The earlier course review is linked only via review_teachers. At its
+		// lock barrier resources must be held, but the later mentor review,
+		// both kinds of draft and favorites must still be free.
+		tag, err := tx.Exec(t.Context(), "SELECT id FROM core.resources WHERE id=$1 FOR UPDATE SKIP LOCKED", resource.ID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 0 {
+			return fmt.Errorf("teacher merge reached reviews before resources")
+		}
+		_, err = tx.Exec(t.Context(), `SELECT id FROM core.reviews FOR UPDATE NOWAIT;
+ SELECT id FROM core.review_drafts FOR UPDATE NOWAIT;
+ SELECT id FROM core.favorite_items FOR UPDATE NOWAIT`)
+		return err
+	})
+	f.count(1, "SELECT count(*) FROM core.community_posts WHERE id=$1 AND linked_id=$2", post.ID, dst.ID)
+	f.count(1, "SELECT count(*) FROM core.resources WHERE id=$1 AND teacher_id=$2 AND state='removed'", resource.ID, dst.ID)
+	f.count(1, "SELECT count(*) FROM core.media_assets a JOIN core.media_blobs b ON b.id=a.blob_id WHERE a.target_id=$1 AND a.state='deleted' AND b.ref_count=0", resource.ID)
+	f.count(1, "SELECT count(*) FROM core.review_teachers WHERE review_id=$1 AND teacher_id=$2", course.ID, dst.ID)
+	f.count(1, "SELECT count(*) FROM core.reviews WHERE id=$1 AND target_id=$2", mentor.ID, dst.ID)
+	f.count(0, "SELECT count(*) FROM core.review_drafts")
+	f.count(0, "SELECT count(*) FROM core.favorite_items")
+}
+
 func TestConformanceMergeDuringClosure(t *testing.T) {
 	f := reviewClients(t)
 	ctx := t.Context()

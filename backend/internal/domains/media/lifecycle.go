@@ -123,10 +123,13 @@ const decrementRefs = `, counts AS (SELECT blob_id,count(*) n FROM released GROU
  UPDATE core.media_blobs b SET ref_count=ref_count-counts.n,updated_at=now() FROM counts WHERE b.id=counts.blob_id`
 
 // Release removes unreferenced assets for the supplied module targets.
-// Account closure uses an empty module to release only unbound staging assets.
+// At closure the content hooks have already detached images and draft files.
+// Release those assets and staging uploads together, preserving all live references.
 func Release(ctx context.Context, tx pgx.Tx, uid, module string, targets ...string) error {
 	_, err := tx.Exec(ctx, `WITH released AS (UPDATE core.media_assets a SET state='deleted',updated_at=now()
- WHERE a.owner_id=$1 AND ((a.state='staging' AND $2='') OR (a.state='active' AND a.module=$2 AND a.target_id=ANY($3::uuid[])))
+ WHERE a.owner_id=$1 AND (
+   ($2='' AND (a.state='staging' OR (a.state='active' AND a.module IN ('community','resources'))))
+   OR (a.state='active' AND a.module=$2 AND a.target_id=ANY($3::uuid[])))
  AND NOT EXISTS (SELECT FROM core.resource_files f WHERE f.media_asset_id=a.id)
  AND NOT EXISTS (SELECT FROM core.community_post_images i WHERE i.media_asset_id=a.id)
  RETURNING blob_id)`+decrementRefs, uid, module, targets)

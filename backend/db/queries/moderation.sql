@@ -34,6 +34,11 @@ WHERE (sqlc.arg(all_modules)::bool OR t.module = ANY(sqlc.arg(modules)::text[]))
  AND (sqlc.arg(campus)::text='' OR c.slug=sqlc.arg(campus))
 GROUP BY t.category;
 
+-- name: LockModerationTasks :exec
+SELECT id FROM platform.moderation_tasks
+WHERE id=ANY(sqlc.arg(ids)::text[]::uuid[]) AND state='waiting'
+ORDER BY module,target_id,id FOR UPDATE;
+
 -- name: CompleteTask :execrows
 WITH done AS (
     UPDATE platform.moderation_tasks SET state='decided',revision=revision+1,updated_at=now(),decided_at=now(),

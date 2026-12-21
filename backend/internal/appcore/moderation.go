@@ -276,6 +276,7 @@ func (a *API) decide(ctx context.Context, key string, filter Scope, refs []taskR
 	}{filter, refs, d}}
 	// Re-resolve every resource even on replay. The idempotency table grants no access.
 	opts.Authorize = func(tx pgx.Tx) error {
+		ids := make([]string, len(refs))
 		for i, ref := range refs {
 			t, e := a.authorizedTask(ctx, tx, ref.ID, filter, s)
 			if e != nil {
@@ -290,8 +291,13 @@ func (a *API) decide(ctx context.Context, key string, filter Scope, refs []taskR
 				return Invalid()
 			}
 			tasks[i] = t
+			ids[i] = t.ID
 		}
 		if err := a.LockTargets(ctx, tx, tasks); err != nil {
+			return err
+		}
+		// Lock the whole batch before any adapter changes a dependent row.
+		if err := sqlc.New(tx).LockModerationTasks(ctx, ids); err != nil {
 			return err
 		}
 		actor, err := SessionInTx(ctx, tx, d.Reason)

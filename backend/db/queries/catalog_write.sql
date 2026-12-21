@@ -1,6 +1,8 @@
 -- name: LockSchool :one
+-- Serialize catalog writers and block FOR SHARE without blocking the KEY SHARE
+-- taken by moderation_decisions.school_id after its content has been locked.
 SELECT (to_jsonb(r))::jsonb AS data
-FROM core.schools r WHERE r.slug = sqlc.arg(slug) FOR UPDATE;
+FROM core.schools r WHERE r.slug = sqlc.arg(slug) FOR NO KEY UPDATE;
 
 -- name: LockSchoolShare :one
 SELECT (to_jsonb(r))::jsonb AS data
@@ -218,21 +220,40 @@ INSERT INTO core.course_teachers (course_id,teacher_id)
 SELECT sqlc.arg(course_id)::text::uuid,unnest(sqlc.arg(teachers)::text[]::uuid[])
 ON CONFLICT DO NOTHING;
 
+-- name: LockCatalogReviews :exec
+-- A teacher merge also inserts review_teachers links, whose FK checks lock
+-- course reviews. Lock both sets together before any review or task changes.
+SELECT r.id FROM core.reviews r
+WHERE r.school_id = sqlc.arg(sid)::text::uuid AND (
+    (r.target_kind = sqlc.arg(kind)::text AND r.target_id = sqlc.arg(source)::text::uuid)
+    OR (sqlc.arg(kind)::text = 'teacher' AND sqlc.arg(source)::text <> sqlc.arg(target)::text
+        AND EXISTS (SELECT FROM core.review_teachers rt
+                    WHERE rt.review_id = r.id AND rt.teacher_id = sqlc.arg(source)::text::uuid))
+)
+ORDER BY r.root_id IS NOT NULL,r.id FOR UPDATE OF r;
+
 -- name: MoveReviewTargets :exec
--- Lock roots before replies, in the same order as account closure.
-WITH locked AS MATERIALIZED (
-    SELECT src.id FROM core.reviews src
-    WHERE src.school_id = sqlc.arg(sid)::text::uuid AND src.target_kind = sqlc.arg(kind)
-      AND src.target_id = sqlc.arg(source)::text::uuid
-    ORDER BY src.root_id IS NOT NULL,src.id FOR UPDATE
-), moved AS (
+WITH moved AS (
     UPDATE core.reviews r SET target_id = sqlc.arg(target)::text::uuid,
         campus_id = nullif(sqlc.arg(campus)::text,'')::uuid
-    FROM locked WHERE r.id=locked.id
+    WHERE r.school_id = sqlc.arg(sid)::text::uuid AND r.target_kind = sqlc.arg(kind)
+      AND r.target_id = sqlc.arg(source)::text::uuid
     RETURNING r.id,r.campus_id
 )
 UPDATE platform.moderation_tasks t SET campus_id=m.campus_id,updated_at=now()
 FROM moved m WHERE t.module='reviews' AND t.target_id=m.id AND t.state='waiting';
+
+-- name: LockCatalogDrafts :exec
+-- Target and payload updates can touch different drafts of the same author.
+SELECT d.id FROM core.review_drafts d
+WHERE d.school_id = sqlc.arg(sid)::text::uuid AND (
+    (d.target_kind = sqlc.arg(kind)::text AND d.target_id = sqlc.arg(source)::text::uuid)
+    OR (sqlc.arg(kind)::text = 'teacher' AND EXISTS (
+        SELECT FROM jsonb_array_elements_text(d.payload->'teacher_ids') AS v(id)
+        WHERE lower(v.id) = sqlc.arg(source)::text
+    ))
+)
+ORDER BY d.id FOR UPDATE;
 
 -- name: MoveReviewDrafts :exec
 UPDATE core.review_drafts AS d SET target_id = sqlc.arg(target)::text::uuid, revision = revision + 1, updated_at = now()

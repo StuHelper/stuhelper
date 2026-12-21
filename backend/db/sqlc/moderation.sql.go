@@ -45,6 +45,17 @@ func (q *Queries) CompleteTask(ctx context.Context, arg CompleteTaskParams) (int
 	return result.RowsAffected(), nil
 }
 
+const lockModerationTasks = `-- name: LockModerationTasks :exec
+SELECT id FROM platform.moderation_tasks
+WHERE id=ANY($1::text[]::uuid[]) AND state='waiting'
+ORDER BY module,target_id,id FOR UPDATE
+`
+
+func (q *Queries) LockModerationTasks(ctx context.Context, ids []string) error {
+	_, err := q.db.Exec(ctx, lockModerationTasks, ids)
+	return err
+}
+
 const moderationSummary = `-- name: ModerationSummary :many
 SELECT t.category,count(*) FILTER(WHERE t.state='waiting') AS waiting,count(*) FILTER(WHERE t.state='decided') AS decided,
  count(*) FILTER(WHERE t.state='failed') AS failed

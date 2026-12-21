@@ -140,9 +140,13 @@ it.each([
   },
 )
 
-it('refreshes an aggregate on a newer timestamp without polling again or echoing a receipt', async () => {
-  filters.value = { box: 'interaction' }
-  list.data.value = { pages: [page('interaction')] }
+it.each([
+  { box: 'interaction', calls: 1 },
+  { box: 'system', calls: 0 },
+  { box: 'all', calls: 1 },
+])('refreshes $box on a newer timestamp only with unread items in view', async ({ box, calls }) => {
+  filters.value = { box }
+  list.data.value = { pages: [box === 'system' ? page() : page('interaction')] }
   list.isFetching.value = false
   list.refetch.mockClear()
   summary.refetch.mockClear()
@@ -160,7 +164,7 @@ it('refreshes an aggregate on a newer timestamp without polling again or echoing
     expect(list.refetch).not.toHaveBeenCalled()
     summary.data.value = counts(1, 0, 0, '2026-01-01T00:01:00Z')
     await nextTick()
-    expect(list.refetch).toHaveBeenCalledTimes(1)
+    expect(list.refetch).toHaveBeenCalledTimes(calls)
     summary.data.value = { ...summary.data.value }
     await nextTick()
     marking.value = true
@@ -168,7 +172,7 @@ it('refreshes an aggregate on a newer timestamp without polling again or echoing
     await nextTick()
     marking.value = false
     await nextTick()
-    expect(list.refetch).toHaveBeenCalledTimes(1)
+    expect(list.refetch).toHaveBeenCalledTimes(calls)
     expect(summary.refetch).not.toHaveBeenCalled()
   } finally {
     app.unmount()

@@ -49,6 +49,7 @@
 - **多校上下文传参（RFC 9110 / AIP-122）**：所有接口统一经 URI 传递学校标识——归属学校的业务接口走 URL 路径（`/api/v1/schools/{school}/...`），后台策略、绑定、审计与审核查询统一走可选查询参数 `?school=`（配合 `campus`、`module`、`group_id`），策略写入按请求体中的学校鉴权；全仓禁用 `X-School-ID` 等隐式自定义业务上下文请求头，私有响应 `Vary` 收敛为 `Cookie, Accept-Language`。
 - **审核台控制面与内容适配器分离**：平台审核调度层（`backend/internal/appcore/moderation.go`）只管理统一工单状态机、单号、审计、幂等与多模块权限收敛（统一权限 `moderation.decide` + 四维 `module` 作用域），不得直接查询或锁定任何具体业务内容表；各内容模块实现 `ModerationHandler`（`LockTargets`、`LoadPreview`、`ApplyDecision` 返回更新后的 `(targetRevision, targetState)`），评课专属直管接口保留 `/api/v1/admin/reviews*` 与 `reviews.moderate` 权限。
 - **审核检索与加锁顺序**：`reviews_admin.go` 承担评课管理路由。通用 `moderation.go` 不依赖评课域，`moderation.sql` 不访问 `core.reviews`。内容方在入队时提供 `platform.moderation_tasks.search_text`，评课使用短码、标题和正文，编辑同步刷新待审任务。批量审核按本批次中各适配器最小的 `ContentKind` 排序，每个适配器接收一次去重、升序排列的目标 ID。社区先按 ID 升序锁定所有目标帖子和评论所属帖子，再按 ID 升序锁定评论。
+- 批量审核、最终注销和目录变更遵循同一套**跨模块写入锁序**，依次处理社区、资料、评课、收藏、媒体、通知中涉及的模块。注销和目录变更共用内置扩展的注册顺序。各模块先锁内容，再更新本模块的审核任务。资料和收藏项按 ID 升序锁定。评课先锁根评价，再锁回复，各自按 ID 升序。教师合并一次锁定直接评价该教师的记录和通过 `review_teachers` 关联的课程评价。评课关联和待审任务先于追评、草稿处理。目录合并持有学校行的 `FOR NO KEY UPDATE` 锁，与目录写入及 `FOR SHARE` 互斥，同时允许审核决策插入时的学校外键检查。
 - **匿名与隐私字段隔离**：普通读接口的响应 DTO 结构体不包含匿名内容的真实作者或个人敏感信息（PII）。反查匿名作者或读取敏感隐私必须走单独的强审计接口，并按权限分级要求填写操作原因：**超级管理员 `reason` 选填，分派出去的普通管理员 `reason` 必填**，两类操作均在同一事务内写入只追加审计日志。
 
 ### 写入与账号生命周期

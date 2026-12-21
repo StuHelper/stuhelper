@@ -319,6 +319,60 @@ func (q *Queries) LockCampus(ctx context.Context, arg LockCampusParams) ([]byte,
 	return data, err
 }
 
+const lockCatalogDrafts = `-- name: LockCatalogDrafts :exec
+SELECT d.id FROM core.review_drafts d
+WHERE d.school_id = $1::text::uuid AND (
+    (d.target_kind = $2::text AND d.target_id = $3::text::uuid)
+    OR ($2::text = 'teacher' AND EXISTS (
+        SELECT FROM jsonb_array_elements_text(d.payload->'teacher_ids') AS v(id)
+        WHERE lower(v.id) = $3::text
+    ))
+)
+ORDER BY d.id FOR UPDATE
+`
+
+type LockCatalogDraftsParams struct {
+	Sid    string `json:"sid"`
+	Kind   string `json:"kind"`
+	Source string `json:"source"`
+}
+
+// Target and payload updates can touch different drafts of the same author.
+func (q *Queries) LockCatalogDrafts(ctx context.Context, arg LockCatalogDraftsParams) error {
+	_, err := q.db.Exec(ctx, lockCatalogDrafts, arg.Sid, arg.Kind, arg.Source)
+	return err
+}
+
+const lockCatalogReviews = `-- name: LockCatalogReviews :exec
+SELECT r.id FROM core.reviews r
+WHERE r.school_id = $1::text::uuid AND (
+    (r.target_kind = $2::text AND r.target_id = $3::text::uuid)
+    OR ($2::text = 'teacher' AND $3::text <> $4::text
+        AND EXISTS (SELECT FROM core.review_teachers rt
+                    WHERE rt.review_id = r.id AND rt.teacher_id = $3::text::uuid))
+)
+ORDER BY r.root_id IS NOT NULL,r.id FOR UPDATE OF r
+`
+
+type LockCatalogReviewsParams struct {
+	Sid    string `json:"sid"`
+	Kind   string `json:"kind"`
+	Source string `json:"source"`
+	Target string `json:"target"`
+}
+
+// A teacher merge also inserts review_teachers links, whose FK checks lock
+// course reviews. Lock both sets together before any review or task changes.
+func (q *Queries) LockCatalogReviews(ctx context.Context, arg LockCatalogReviewsParams) error {
+	_, err := q.db.Exec(ctx, lockCatalogReviews,
+		arg.Sid,
+		arg.Kind,
+		arg.Source,
+		arg.Target,
+	)
+	return err
+}
+
 const lockCategory = `-- name: LockCategory :one
 SELECT (to_jsonb(r))::jsonb AS data
 FROM core.course_categories r WHERE r.school_id = $1::text::uuid AND r.id = $2::text::uuid FOR UPDATE
@@ -406,9 +460,11 @@ func (q *Queries) LockNature(ctx context.Context, arg LockNatureParams) ([]byte,
 
 const lockSchool = `-- name: LockSchool :one
 SELECT (to_jsonb(r))::jsonb AS data
-FROM core.schools r WHERE r.slug = $1 FOR UPDATE
+FROM core.schools r WHERE r.slug = $1 FOR NO KEY UPDATE
 `
 
+// Serialize catalog writers and block FOR SHARE without blocking the KEY SHARE
+// taken by moderation_decisions.school_id after its content has been locked.
 func (q *Queries) LockSchool(ctx context.Context, slug string) ([]byte, error) {
 	row := q.db.QueryRow(ctx, lockSchool, slug)
 	var data []byte
@@ -516,15 +572,11 @@ func (q *Queries) MoveReviewDrafts(ctx context.Context, arg MoveReviewDraftsPara
 }
 
 const moveReviewTargets = `-- name: MoveReviewTargets :exec
-WITH locked AS MATERIALIZED (
-    SELECT src.id FROM core.reviews src
-    WHERE src.school_id = $1::text::uuid AND src.target_kind = $2
-      AND src.target_id = $3::text::uuid
-    ORDER BY src.root_id IS NOT NULL,src.id FOR UPDATE
-), moved AS (
-    UPDATE core.reviews r SET target_id = $4::text::uuid,
-        campus_id = nullif($5::text,'')::uuid
-    FROM locked WHERE r.id=locked.id
+WITH moved AS (
+    UPDATE core.reviews r SET target_id = $1::text::uuid,
+        campus_id = nullif($2::text,'')::uuid
+    WHERE r.school_id = $3::text::uuid AND r.target_kind = $4
+      AND r.target_id = $5::text::uuid
     RETURNING r.id,r.campus_id
 )
 UPDATE platform.moderation_tasks t SET campus_id=m.campus_id,updated_at=now()
@@ -532,21 +584,20 @@ FROM moved m WHERE t.module='reviews' AND t.target_id=m.id AND t.state='waiting'
 `
 
 type MoveReviewTargetsParams struct {
+	Target string `json:"target"`
+	Campus string `json:"campus"`
 	Sid    string `json:"sid"`
 	Kind   string `json:"kind"`
 	Source string `json:"source"`
-	Target string `json:"target"`
-	Campus string `json:"campus"`
 }
 
-// Lock roots before replies, in the same order as account closure.
 func (q *Queries) MoveReviewTargets(ctx context.Context, arg MoveReviewTargetsParams) error {
 	_, err := q.db.Exec(ctx, moveReviewTargets,
+		arg.Target,
+		arg.Campus,
 		arg.Sid,
 		arg.Kind,
 		arg.Source,
-		arg.Target,
-		arg.Campus,
 	)
 	return err
 }

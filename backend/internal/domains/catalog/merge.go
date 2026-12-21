@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"context"
+	"errors"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 )
@@ -114,12 +115,6 @@ func (w *Writer) MergeTeachers(ctx context.Context, m Merge, before Pair[Teacher
 	if err := w.moveTargets(ctx, sqlc.MoveReviewTargetsParams{Sid: w.school.ID, Kind: "teacher", Source: s.ID, Target: t.ID, Campus: value(t.CampusID)}); err != nil {
 		return Pair[Teacher]{}, err
 	}
-	if err := w.q.MoveReviewTeachers(ctx, sqlc.MoveReviewTeachersParams{Source: s.ID, Target: t.ID}); err != nil {
-		return Pair[Teacher]{}, err
-	}
-	if err := w.q.MoveDraftTeachers(ctx, sqlc.MoveDraftTeachersParams{Sid: w.school.ID, Source: s.ID, Target: t.ID}); err != nil {
-		return Pair[Teacher]{}, err
-	}
 	if err := w.q.RedirectTeacher(ctx, sqlc.RedirectTeacherParams{SchoolID: w.school.ID, Source: s.ID, Target: t.ID}); err != nil {
 		return Pair[Teacher]{}, err
 	}
@@ -130,17 +125,8 @@ func (w *Writer) MoveReviewCampus(ctx context.Context, kind, id string, campus *
 	return w.moveTargets(ctx, sqlc.MoveReviewTargetsParams{Sid: w.school.ID, Kind: kind, Source: id, Target: id, Campus: value(campus)})
 }
 func (w *Writer) moveTargets(ctx context.Context, p sqlc.MoveReviewTargetsParams) error {
-	if err := w.q.MoveReviewTargets(ctx, p); err != nil {
-		return err
+	if w.move == nil {
+		return errors.New("catalog moves require registered content listeners")
 	}
-	// A separate statement keeps draft writes after review and task locks.
-	if p.Source != p.Target {
-		if err := w.q.MoveReviewDrafts(ctx, sqlc.MoveReviewDraftsParams{Source: p.Source, Target: p.Target, Sid: p.Sid, Kind: p.Kind}); err != nil {
-			return err
-		}
-	}
-	if w.move != nil {
-		return w.move(ctx, w.tx, p)
-	}
-	return nil
+	return w.move(ctx, w.tx, p)
 }

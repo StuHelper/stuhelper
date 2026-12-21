@@ -49,8 +49,17 @@ func (reviewHandler) Register(api *API) {
 }
 func builtins(ext []Extension) []Extension {
 	s := storage.New()
-	m := &media.Extension{Storage: s}
-	return append([]Extension{s, m, reviewHandler{}, &resources.Extension{Storage: s}, &community.Extension{Storage: s}, &favorites.Extension{}, &notifications.Extension{}}, ext...)
+	// Closure and catalog hooks take row locks in registration order. Keep
+	// moderated domains in the same ContentKind order as API.LockTargets.
+	return append([]Extension{
+		s,
+		&community.Extension{Storage: s},
+		&resources.Extension{Storage: s},
+		reviewHandler{},
+		&favorites.Extension{},
+		&media.Extension{Storage: s},
+		&notifications.Extension{},
+	}, ext...)
 }
 func Migrate(ctx context.Context, c Config) error { return New().Migrate(ctx, c) }
 func PrintGrants(c Config) string                 { return New().PrintGrants(c) }

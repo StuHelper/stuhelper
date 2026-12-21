@@ -197,7 +197,9 @@ func (e *Extension) Register(a *app.API) {
 			if i.Body != nil && revision != i.Body.Expected {
 				return FavoriteChange{}, app.Conflict()
 			}
-			tag, err := tx.Exec(ctx, "UPDATE core.favorite_items SET folder_id=$3,revision=revision+1,updated_at=now() WHERE owner_id=$1 AND folder_id=$2", o.uid, i.ID, o.folder)
+			tag, err := tx.Exec(ctx, `WITH locked AS MATERIALIZED (
+ SELECT id FROM core.favorite_items WHERE owner_id=$1 AND folder_id=$2 ORDER BY id FOR UPDATE
+) UPDATE core.favorite_items f SET folder_id=$3,revision=f.revision+1,updated_at=now() FROM locked l WHERE f.id=l.id`, o.uid, i.ID, o.folder)
 			if err != nil {
 				return FavoriteChange{}, err
 			}

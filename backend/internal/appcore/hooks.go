@@ -51,15 +51,23 @@ type CatalogListener interface {
 	MoveCatalog(context.Context, pgx.Tx, sqlc.MoveReviewTargetsParams) error
 }
 
-func (a *API) MoveCatalog(ctx context.Context, tx pgx.Tx, p sqlc.MoveReviewTargetsParams) error {
-	for _, ext := range a.extensions {
-		if v, ok := ext.(CatalogListener); ok {
-			if err := v.MoveCatalog(ctx, tx, p); err != nil {
+// Catalog moves and closure cleanup share the content lock order established
+// by the builder. Finish each domain before entering the next one.
+func runContentHooks[T any](extensions []Extension, run func(T) error) error {
+	for _, ext := range extensions {
+		if hook, ok := ext.(T); ok {
+			if err := run(hook); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+func (a *API) MoveCatalog(ctx context.Context, tx pgx.Tx, p sqlc.MoveReviewTargetsParams) error {
+	return runContentHooks(a.extensions, func(h CatalogListener) error {
+		return h.MoveCatalog(ctx, tx, p)
+	})
 }
 
 type SearchProvider interface {

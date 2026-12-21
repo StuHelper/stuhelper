@@ -199,7 +199,9 @@ func batch(ctx context.Context, a *app.API, key string, ids []string, folder str
 			query = "UPDATE core.favorite_items SET folder_id=$3,revision=revision+1,updated_at=now()"
 			args = append(args, folder)
 		}
-		tag, err := tx.Exec(ctx, query+" WHERE owner_id=$1 AND id=ANY($2::uuid[])", args...)
+		tag, err := tx.Exec(ctx, `WITH locked AS MATERIALIZED (
+ SELECT id FROM core.favorite_items WHERE owner_id=$1 AND id=ANY($2::uuid[]) ORDER BY id FOR UPDATE
+) `+query+" WHERE id IN (SELECT id FROM locked)", args...)
 		if err == nil && tag.RowsAffected() != int64(len(ids)) {
 			return FavoriteChange{}, app.NotFound()
 		}
@@ -261,8 +263,13 @@ func (*Extension) MoveCatalog(ctx context.Context, tx pgx.Tx, p sqlc.MoveReviewT
 	if table == "" || p.Source == p.Target {
 		return nil
 	}
-	_, err := tx.Exec(ctx, `DELETE FROM core.favorite_items src USING core.favorite_items dst WHERE src.target_kind=$1 AND src.target_id=$2
- AND dst.target_kind=$1 AND dst.target_id=$3 AND src.owner_id=dst.owner_id`, p.Kind, p.Source, p.Target)
+	// Lock both sides together before deleting duplicates and moving the rest.
+	_, err := tx.Exec(ctx, `WITH locked AS MATERIALIZED (
+ SELECT id,owner_id,target_id FROM core.favorite_items
+ WHERE target_kind=$1 AND target_id IN ($2,$3) ORDER BY id FOR UPDATE
+)
+ DELETE FROM core.favorite_items f USING locked src JOIN locked dst ON dst.owner_id=src.owner_id
+ WHERE f.id=src.id AND src.target_id=$2 AND dst.target_id=$3`, p.Kind, p.Source, p.Target)
 	if err != nil {
 		return err
 	}
@@ -270,7 +277,9 @@ func (*Extension) MoveCatalog(ctx context.Context, tx pgx.Tx, p sqlc.MoveReviewT
 	return err
 }
 func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error {
-	if _, err := tx.Exec(ctx, "DELETE FROM core.favorite_items WHERE owner_id=$1", uid); err != nil {
+	if _, err := tx.Exec(ctx, `WITH locked AS MATERIALIZED (
+ SELECT id FROM core.favorite_items WHERE owner_id=$1 ORDER BY id FOR UPDATE
+) DELETE FROM core.favorite_items f USING locked l WHERE f.id=l.id`, uid); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, "DELETE FROM core.favorite_folders WHERE owner_id=$1", uid)

@@ -75,7 +75,10 @@ watch(summary.data, (next, previous) => {
   const countChanged = selected
     ? next.by_box[selected] !== previous.by_box[selected]
     : boxes.some((name) => name !== 'all' && next.by_box[name] !== previous.by_box[name])
-  if (countChanged || next.latest_updated_at !== previous.latest_updated_at) void refetch()
+  const hasUnreadInView = selected ? next.by_box[selected] > 0 : next.count > 0
+  if (countChanged || (hasUnreadInView && next.latest_updated_at !== previous.latest_updated_at)) {
+    void refetch()
+  }
 })
 // A newer list can reveal deliveries or reads from another tab before the next poll.
 let lastReconciledListAt = 0

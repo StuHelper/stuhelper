@@ -118,12 +118,10 @@ func FinalizeExpiredClosures(ctx context.Context, pool *pgxpool.Pool, ext ...Ext
 				if _, err = tx.Exec(ctx, "DELETE FROM platform.role_bindings WHERE user_id=$1", uid); err != nil {
 					return err
 				}
-				for _, e := range ext {
-					if c, ok := e.(ClosureCleaner); ok {
-						if err = c.CloseAccount(ctx, tx, uid); err != nil {
-							return err
-						}
-					}
+				if err = runContentHooks(ext, func(c ClosureCleaner) error {
+					return c.CloseAccount(ctx, tx, uid)
+				}); err != nil {
+					return err
 				}
 				finalized = true
 				return InsertAudit(ctx, tx, uid, AuditEvent{
