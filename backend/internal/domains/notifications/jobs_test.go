@@ -1,12 +1,12 @@
 package notifications
 
 import (
-	"github.com/StuHelper/stuhelper/backend/internal/testdb"
 	"strings"
 	"testing"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
+	"github.com/StuHelper/stuhelper/backend/internal/testdb"
 	"github.com/StuHelper/stuhelper/backend/pkg/testpg"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"

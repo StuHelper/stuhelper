@@ -5,8 +5,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"github.com/StuHelper/stuhelper/backend/internal/attachment"
-	"github.com/StuHelper/stuhelper/backend/internal/testdb"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,7 +12,9 @@ import (
 	"time"
 
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
+	"github.com/StuHelper/stuhelper/backend/internal/attachment"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/storage"
+	"github.com/StuHelper/stuhelper/backend/internal/testdb"
 	"github.com/StuHelper/stuhelper/backend/pkg/testpg"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"

@@ -51,6 +51,14 @@ linters:
               desc: the SDK does not own database queries
             - pkg: github.com/jackc/pgx/v5
               desc: only the Open pool signature belongs in the SDK
+        shared_helpers:
+          files:
+            - "${config-path}/backend/internal/{academic,attachment,objectstore,number}/*.go"
+            - "${config-path}/backend/internal/{academic,attachment,objectstore,number}/**/*.go"
+            - "!$test"
+          deny:
+            - pkg: github.com/StuHelper/stuhelper/backend/internal/domains
+              desc: shared helpers cannot import domains
         domain_decoupling:
           files: ["${config-path}/backend/internal/domains/*.go", "${config-path}/backend/internal/domains/**/*.go", "!$test"]
           list-mode: lax

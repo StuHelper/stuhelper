@@ -11,6 +11,7 @@ import (
 	"go/token"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -275,7 +276,7 @@ func TestModerationKindLocks(t *testing.T) {
 // Inspect SQL tokens rather than Go comments, documentation or SQL examples
 // in comments. Quoted identifiers and whitespace around the dot are valid.
 var sqlTrivia = regexp.MustCompile(`(?s)'(?:''|[^'])*'|--[^\n]*|/\*.*?\*/`)
-var contentTable = regexp.MustCompile(`(?i)\bcore"?\s*\.\s*"?(reviews|resources|community_posts|community_comments)\b`)
+var contentTable = regexp.MustCompile(`(?i)\bcore"?\s*\.\s*"?(reviews|resources|(?:review|resource|community)_\w+)\b`)
 
 func moderationTable(sql string) string {
 	return contentTable.FindString(sqlTrivia.ReplaceAllString(sql, " "))
@@ -284,7 +285,14 @@ func moderationTable(sql string) string {
 func TestModerationBoundary(t *testing.T) {
 	t.Parallel()
 	files := token.NewFileSet()
-	for _, name := range []string{"../../internal/appcore/moderation.go", "../../internal/domains/moderation/service.go"} {
+	domain, err := filepath.Glob("../../internal/domains/moderation/*.go")
+	if err != nil || len(domain) == 0 {
+		t.Fatalf("enumerating moderation sources: %v", err)
+	}
+	for _, name := range append(domain, "../../internal/appcore/moderation.go") {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
 		file, err := parser.ParseFile(files, name, nil, 0)
 		if err != nil {
 			t.Fatal(err)
@@ -330,6 +338,9 @@ func TestModerationSQLReferences(t *testing.T) {
 	for sql, want := range map[string]bool{
 		"-- core.reviews\nSELECT 1 /* core.resources */":    false,
 		"SELECT 'core.community_posts'":                     false,
+		"SELECT * FROM core.review_drafts":                  true,
+		`SELECT * FROM "core" . "resource_versions"`:        true,
+		"SELECT * FROM core.community_post_images":          true,
 		"SELECT * FROM core.reviews_archive":                false,
 		"SELECT * FROM core /* note */ .community_comments": true,
 		`SELECT * FROM "CORE"."reviews"`:                    true,

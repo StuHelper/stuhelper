@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -47,7 +48,13 @@ func baseURL(t *testing.T) string {
 	if suite.base != "" {
 		return suite.base
 	}
-	base, stop, err := cluster(t.Context())
+	ctx := t.Context()
+	if suite.managed {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+	}
+	base, stop, err := cluster(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,15 +160,22 @@ func cluster(ctx context.Context) (string, func(), error) {
 			return nil
 		}
 		data := filepath.Join(dir, "data")
+		shutdown := func() error {
+			return run(context.Background(), "pg_ctl", "-D", data, "-m", "immediate", "-w", "stop")
+		}
 		if err = run(ctx, "initdb", "-D", data, "-A", "trust", "-U", "postgres", "--locale=C", "-E", "UTF8"); err == nil {
 			err = run(ctx, "pg_ctl", "-D", data, "-l", filepath.Join(dir, "log"), "-o", "-F -N 300 -h '' -k "+dir, "-w", "start")
+			if err != nil {
+				// pg_ctl may have launched postgres before timing out.
+				_ = shutdown()
+			}
 		}
 		if err != nil {
 			_ = os.RemoveAll(dir)
 			return "", nil, err
 		}
 		stop = func() {
-			if e := run(context.Background(), "pg_ctl", "-D", data, "-m", "immediate", "-w", "stop"); e == nil {
+			if shutdown() == nil {
 				_ = os.RemoveAll(dir)
 			}
 		}
@@ -182,21 +196,31 @@ func create(ctx context.Context, base, name, template string, runtime bool) (Dat
 	if err != nil {
 		return db, nil, err
 	}
+	defer func() { _ = c.Close(context.Background()) }()
 	sql := "CREATE DATABASE " + name
 	if template != "" {
 		sql += " TEMPLATE " + template
 	}
 	if _, err = c.Exec(ctx, sql); err != nil {
-		_ = c.Close(context.Background())
 		return db, nil, err
 	}
 	cleanup := func() {
-		ctx := context.Background()
-		_, _ = c.Exec(ctx, "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)")
-		if db.Role != "" {
-			_, _ = c.Exec(ctx, "DROP ROLE IF EXISTS "+db.Role)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		conn, err := pgx.Connect(ctx, base)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "testpg: reconnect to drop %s: %v\n", name, err)
+			return
 		}
-		_ = c.Close(ctx)
+		defer func() { _ = conn.Close(context.Background()) }()
+		if _, err := conn.Exec(ctx, "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)"); err != nil {
+			fmt.Fprintf(os.Stderr, "testpg: drop database %s: %v\n", name, err)
+		}
+		if db.Role != "" {
+			if _, err := conn.Exec(ctx, "DROP ROLE IF EXISTS "+db.Role); err != nil {
+				fmt.Fprintf(os.Stderr, "testpg: drop role %s: %v\n", db.Role, err)
+			}
+		}
 	}
 	u.Path = "/" + name
 	db.Owner = u.String()
@@ -206,6 +230,7 @@ func create(ctx context.Context, base, name, template string, runtime bool) (Dat
 	role := name + "_runtime"
 	pass := rand.Text()
 	if _, err = c.Exec(ctx, "CREATE ROLE "+role+" LOGIN NOSUPERUSER PASSWORD '"+pass+"'"); err != nil {
+		_ = c.Close(context.Background())
 		cleanup()
 		return db, nil, err
 	}

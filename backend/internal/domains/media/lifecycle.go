@@ -3,12 +3,12 @@ package media
 import (
 	"context"
 	"errors"
-	"github.com/StuHelper/stuhelper/backend/internal/attachment"
 	"os"
 	"path/filepath"
 	"time"
 
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
+	"github.com/StuHelper/stuhelper/backend/internal/attachment"
 	"github.com/StuHelper/stuhelper/backend/internal/objectstore"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
