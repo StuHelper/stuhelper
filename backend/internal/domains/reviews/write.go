@@ -308,7 +308,9 @@ func (w Writer) Act(ctx context.Context, code string, in ReviewAction) (ActionRe
 		return out, ErrConflict
 	}
 	in.Reason = strings.TrimSpace(in.Reason)
-	in.Category = strings.TrimSpace(in.Category)
+	if in.Category != "" && moderation.CategoryCode(in.Category) == "" {
+		return out, ErrInvalid
+	}
 	out.State = r.State
 	var kind string
 	var p proposal

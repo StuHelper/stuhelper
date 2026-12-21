@@ -122,6 +122,9 @@ func (a *routes) revealAuthor(ctx context.Context, in *revealAuthorInput) (*outp
 func (a *routes) moderateReview(ctx context.Context, in *DecideInput) (*output[DecisionReceipt], error) {
 	d := in.Body.Decision
 	d.Reason = strings.TrimSpace(d.Reason)
+	if d.Category != "" && moderation.CategoryCode(d.Category) == "" {
+		return nil, Invalid()
+	}
 	if d.Reason == "" && !Current(ctx).IsSuperAdmin {
 		return nil, Invalid()
 	}

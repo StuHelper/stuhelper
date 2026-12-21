@@ -31,7 +31,7 @@ func New(setup func(*API) error, ext ...Extension) *Builder {
 }
 
 func (b *Builder) capabilities(c Config) []string {
-	names := []string{"auth", "policies", "audit", "catalog", "search", "reviews", "moderation"}
+	names := []string{"auth", "policies", "audit", "catalog", "search", "moderation"}
 	if c.LocalAuth {
 		names = append(names, "auth.local")
 	}
@@ -86,7 +86,7 @@ func (b *Builder) Build(c Config, p *pgxpool.Pool) (*API, error) {
 	a.moderationRoutes()
 	a.systemRoutes(system.Service{DB: p, Enabled: b.capabilities(c)})
 	a.adminRoutes(admin.Service{Q: a.store.queries})
-	seenCaps := map[string]bool{"auth": true, "auth.local": true, "auth.oidc": true, "policies": true, "audit": true, "catalog": true, "search": true, "reviews": true, "moderation": true}
+	seenCaps := map[string]bool{"auth": true, "auth.local": true, "auth.oidc": true, "policies": true, "audit": true, "catalog": true, "search": true, "moderation": true}
 	for _, e := range b.extensions {
 		capName := e.Capability()
 		if capName == "" || seenCaps[capName] {

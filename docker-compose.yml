@@ -31,7 +31,7 @@ services:
         SELECT 'CREATE ROLE stuhelper_runtime LOGIN PASSWORD ''local-app'''
         WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname='stuhelper_runtime') \gexec
         SQL
-        server print-grants | psql "$$DATABASE_URL" -v ON_ERROR_STOP=1 -1
+        server print-grants | psql "$$DATABASE_URL" -v ON_ERROR_STOP=1
   backend:
     volumes: ["storage:/data/storage"]
     build:

@@ -36,7 +36,7 @@ func TestClosureBatchIsolation(t *testing.T) {
  SELECT u.id,c.school_id,'course','course',c.id,'{}',now()+interval '1 day'
  FROM identity.users u,core.courses c WHERE u.username='candidate2' LIMIT 1`)
 	n, err := FinalizeExpiredClosures(t.Context(), f.root.api.Pool())
-	if err != nil || n != 2 {
+	if err == nil || n != 2 {
 		t.Fatal(n, err)
 	}
 	f.count(2, "SELECT count(*) FROM identity.users WHERE status='disabled' AND username='deleted_'||replace(id::text,'-','')")
@@ -165,7 +165,7 @@ func TestActiveAdminGuard(t *testing.T) {
 	}
 	f.count(1, "SELECT count(*) FROM platform.role_bindings b JOIN identity.users u ON b.user_id=u.id WHERE u.status='active'")
 	f.exec("UPDATE identity.users SET status='closing',closure_effective_at=now() WHERE status='active' AND id IN (SELECT user_id FROM platform.role_bindings)")
-	if n, err := FinalizeExpiredClosures(ctx, root.api.Pool()); err != nil || n != 0 {
+	if n, err := FinalizeExpiredClosures(ctx, root.api.Pool()); err == nil || n != 0 {
 		t.Fatal(n, err)
 	}
 }

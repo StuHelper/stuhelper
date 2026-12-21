@@ -272,3 +272,94 @@ func TestCommunityImageReferences(t *testing.T) {
 	release("community")
 	check("deleted", 0)
 }
+
+type controlledPut struct {
+	storage.Driver
+	started, release chan struct{}
+	fail             bool
+}
+
+func (d *controlledPut) Put(ctx context.Context, key string, f *os.File) error {
+	if d.fail {
+		return storage.ErrStorage
+	}
+	close(d.started)
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-d.release:
+	}
+	return d.Driver.Put(ctx, key, f)
+}
+
+func TestConcurrentUploadAndFailedPut(t *testing.T) {
+	m, p := mediaFixture(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	var uid string
+	if err := p.QueryRow(ctx, "INSERT INTO identity.users(username,display_name) VALUES('tester','Tester') RETURNING id::text").Scan(&uid); err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.CreateTemp(t.TempDir(), "blob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = file.Close() }()
+	if _, err = file.WriteString("hello"); err != nil {
+		t.Fatal(err)
+	}
+	upload := func() Upload {
+		u := Upload{Filename: "test.txt", Size: 5, MIME: "text/plain", SHA: fmt.Sprintf("%x", sha256.Sum256([]byte("hello")))}
+		if err := p.QueryRow(ctx, `WITH k AS (SELECT uuidv7() id)
+ INSERT INTO core.media_uploads(id,owner_id,purpose,filename,declared_size,staging_key,state)
+ SELECT id,$1,'resource_file',$2,5,id::text,'completing' FROM k RETURNING id::text`, uid, u.Filename).Scan(&u.ID); err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	d := &controlledPut{Driver: m.Storage.Driver, fail: true, started: make(chan struct{}), release: make(chan struct{})}
+	m.Storage.Driver = d
+	failed := upload()
+	if err := m.complete(ctx, p, &failed, file, uid, "resource_file"); !errors.Is(err, storage.ErrStorage) {
+		t.Fatal(err)
+	}
+	var state string
+	if err := p.QueryRow(ctx, "SELECT state FROM core.media_blobs WHERE sha256=$1", failed.SHA).Scan(&state); err != nil || state != "deleting" {
+		t.Fatal(state, err)
+	}
+	d.fail = false
+	a, b := upload(), upload()
+	done := make(chan error, 2)
+	go func() { done <- m.complete(ctx, p, &a, file, uid, "resource_file") }()
+	select {
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	case <-d.started:
+	}
+	// The fixture has one connection. Wait for a competing resolution transaction
+	// to finish while Put is held, so the second uploader must observe uploading.
+	acquired := p.Stat().AcquireCount()
+	go func() { done <- m.complete(ctx, p, &b, file, uid, "resource_file") }()
+	tick := time.NewTicker(5 * time.Millisecond)
+	defer tick.Stop()
+	for p.Stat().AcquireCount() == acquired || p.Stat().AcquiredConns() != 0 {
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-tick.C:
+		}
+	}
+	close(d.release)
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if a.State != "ready" || b.State != "ready" || a.Asset == b.Asset {
+		t.Fatal(a, b)
+	}
+	var refs int
+	if err := p.QueryRow(ctx, "SELECT ref_count FROM core.media_blobs WHERE sha256=$1 AND state='ready'", a.SHA).Scan(&refs); err != nil || refs != 2 {
+		t.Fatal(refs, err)
+	}
+}

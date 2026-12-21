@@ -301,7 +301,7 @@ LIMIT @page_size;
 WITH hits AS (
  SELECT 'resource'::text AS kind,s.slug AS school,r.id::text AS id,r.title AS name,
  c.name AS title,r.short_code,c.course_code AS code,NULL::numeric AS credits,
- coalesce(d.name,'')::text AS department,r.category_id::text AS category_id,coalesce(k.names->>'zh-CN','')::text AS category,
+ coalesce(d.name,'')::text AS department,r.category_id::text AS category_id,coalesce(k.names->>(@locale::text),k.names->>'zh-CN',k.names->>'en-US','')::text AS category,
  CASE WHEN lower(@query::text) IN (lower(r.title),r.short_code) THEN 0
  WHEN starts_with(lower(r.title),lower(@query)) OR starts_with(r.short_code,@query) THEN 1
  WHEN strpos(lower(r.title),lower(@query))>0 THEN 2
@@ -310,7 +310,7 @@ WITH hits AS (
  FROM core.resources r JOIN core.schools s ON s.id=r.school_id JOIN core.courses c ON c.id=r.course_id
  JOIN core.resource_categories k ON k.id=r.category_id
  LEFT JOIN core.departments d ON d.id=c.department_id LEFT JOIN core.campuses p ON p.id=r.campus_id
- WHERE @kind::text IN ('all','resource') AND r.state='published' AND s.status='active' AND c.status='active'
+ WHERE @kind::text IN ('all','resource') AND r.state='published' AND r.active_version_id IS NOT NULL AND s.status='active' AND c.status='active'
  AND (@school::text='' OR s.slug = @school) AND (@campus::text='' OR (p.slug = @campus AND p.status='active'))
  AND (@department::text='' OR c.department_id=nullif(@department,'')::uuid)
  AND ((core.search_tokens(ARRAY[r.short_code,r.title,r.description] || r.tags) @> core.search_tokens(@words::text[])

@@ -52,9 +52,14 @@ func (a *API) authRoutes() {
 		if !a.cfg.LocalAuth {
 			return nil, NotFound()
 		}
+		release, ok := a.loginLimits.Acquire(requestInfo(ctx).ip, in.Body.Username)
+		if !ok {
+			return nil, huma.ErrorWithHeaders(NewError(429, "rate_limited", "Too many login attempts"), http.Header{"Retry-After": {"5"}})
+		}
+		defer release()
 		token, csrf, err := a.auth.Login(ctx, in.Body.Username, in.Body.Password)
 		if err != nil && !errors.Is(err, auth.ErrInvalidCredentials) {
-			return nil, ServerError(503, "login", err)
+			return nil, ServerError(ctx, 503, "login", err)
 		}
 		if err != nil {
 			return nil, NewError(401, "unauthorized", "Invalid credentials")
@@ -66,7 +71,7 @@ func (a *API) authRoutes() {
 	Register(a, op("GET", "/api/v1/auth/session", "session"), member, func(ctx context.Context, _ *struct{}) (*output[Principal], error) {
 		s := CurrentSession(ctx)
 		if err := s.loadGrants(ctx, a); err != nil {
-			return nil, ServerError(503, "permissions", err)
+			return nil, ServerError(ctx, 503, "permissions", err)
 		}
 		p := s.Principal
 		problem := a.consentProblem(ctx, p)
@@ -89,7 +94,7 @@ func (a *API) systemRoutes(s system.Service) {
 	Register(a, op("GET", "/healthz", "health"), probe, func(context.Context, *struct{}) (*struct{}, error) { return &struct{}{}, nil })
 	Register(a, op("GET", "/readyz", "ready"), probe, func(ctx context.Context, _ *struct{}) (*struct{}, error) {
 		if err := s.Ready(ctx); err != nil {
-			return nil, ServerError(503, "readiness", err)
+			return nil, ServerError(ctx, 503, "readiness", err)
 		}
 		return &struct{}{}, nil
 	})
@@ -123,7 +128,7 @@ func (a *API) adminRoutes(s admin.Service) {
 		}
 		return &output[[]Policy]{items}, err
 	})
-	Register(a, op("PUT", "/api/v1/admin/policies/{key}", "updatePolicy"), AdminPolicy("platform.policies.manage", ScopeScoped), func(ctx context.Context, in *updateInput) (*output[Revision], error) {
+	Register(a, op("PUT", "/api/v1/admin/policies/{key}", "updatePolicy"), AdminPolicy("platform.policies.write", ScopeScoped), func(ctx context.Context, in *updateInput) (*output[Revision], error) {
 		rev, err := a.store.Update(ctx, UpdateOptions{
 			Actor:         Current(ctx).ID,
 			Key:           in.Key,

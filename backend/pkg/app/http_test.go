@@ -162,16 +162,7 @@ func TestAdmin(t *testing.T) {
 		t.Fatal(count, err)
 	}
 	for i := 1; i <= 20; i++ {
-		_, err = a.Store().Update(ctx, UpdateOptions{
-			Actor:         id,
-			Key:           "account.closure_cooling_days",
-			Idempotency:   fmt.Sprintf("cursor-%02d", i),
-			Change:        Change{Value: i, Expected: int64(i), Reason: "page"},
-			RequireReason: true,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		req("PUT", edit, fmt.Sprintf(`{"value":%d,"expected_revision":%d,"reason":"page"}`, i, i), c.Origins, fmt.Sprintf("cursor-%02d", i), "", 200)
 	}
 	page := func(cursor string) admin.Page {
 		w := req("GET", "admin/audit-logs?cursor="+cursor, "", "", "", "", 200)

@@ -48,7 +48,8 @@ VALUES (sqlc.arg(uid)::text::uuid,sqlc.arg(box),sqlc.arg(kind),sqlc.arg(source_m
 
 -- name: NotificationUnreadCount :one
 SELECT count(*) AS total, count(*) FILTER (WHERE box='interaction') AS interaction,
-    count(*) FILTER (WHERE box='review') AS review, count(*) FILTER (WHERE box='system') AS system
+    count(*) FILTER (WHERE box='review') AS review, count(*) FILTER (WHERE box='system') AS system,
+    max(updated_at)::timestamptz AS latest_updated_at
 FROM core.notifications
 WHERE owner_id=sqlc.arg(uid)::text::uuid AND read_at IS NULL AND updated_at >= now()-make_interval(days => sqlc.arg(unread_days)::int);
 

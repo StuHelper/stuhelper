@@ -9,6 +9,7 @@ import (
 	"github.com/StuHelper/stuhelper/backend/pkg/app"
 	"github.com/StuHelper/stuhelper/backend/pkg/testpg"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -20,12 +21,25 @@ func TestCatalog(t *testing.T) {
 	if err := app.Migrate(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
-	owner, err := app.Open(ctx, d.Owner)
+	conf, err := pgxpool.ParseConfig(d.Owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conf.ConnConfig.OnNotice = func(_ *pgconn.PgConn, n *pgconn.Notice) {
+		if n.Severity == "WARNING" {
+			t.Errorf("grants warning %s: %s", n.Code, n.Message)
+		}
+	}
+	sql := app.PrintGrants(cfg)
+	if !strings.HasPrefix(sql, "BEGIN;\n") || !strings.HasSuffix(sql, "COMMIT;\n") {
+		t.Fatal("grant transaction missing")
+	}
+	owner, err := pgxpool.NewWithConfig(ctx, conf)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer owner.Close()
-	if _, err = owner.Exec(ctx, app.PrintGrants(cfg)); err != nil {
+	if _, err = owner.Exec(ctx, sql); err != nil {
 		t.Fatal(err)
 	}
 	runtime, err := app.Open(ctx, d.Runtime)
@@ -110,18 +124,11 @@ func TestCatalog(t *testing.T) {
 // is tested separately against every relation produced by actual migrations.
 func checkDefaults(t *testing.T, owner *pgxpool.Pool, cfg app.Config) {
 	ctx := t.Context()
-	tx, err := owner.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := tx.Rollback(ctx); err != nil {
-			t.Error(err)
-		}
-	}()
+	// PrintGrants manages its own transaction. The disposable database owns
+	// these probes and is dropped by testpg after the test.
 	exec := func(q string) {
 		t.Helper()
-		if _, err := tx.Exec(ctx, q); err != nil {
+		if _, err := owner.Exec(ctx, q); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -135,7 +142,7 @@ func checkDefaults(t *testing.T, owner *pgxpool.Pool, cfg app.Config) {
 			exec(app.PrintGrants(cfg))
 		}
 		var public int
-		if err := tx.QueryRow(ctx, `WITH objects AS (
+		if err := owner.QueryRow(ctx, `WITH objects AS (
  SELECT coalesce(relacl,acldefault(CASE WHEN relkind='S' THEN 's' ELSE 'r' END::"char",relowner)) acl
  FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
  WHERE nspname=ANY($1) AND relkind IN ('r','p','v','m','f','S')
@@ -146,7 +153,7 @@ func checkDefaults(t *testing.T, owner *pgxpool.Pool, cfg app.Config) {
 		}
 		for _, s := range db.Schemas {
 			var read, other bool
-			err := tx.QueryRow(ctx, `SELECT has_table_privilege($1,$2,'SELECT'),
+			err := owner.QueryRow(ctx, `SELECT has_table_privilege($1,$2,'SELECT'),
  has_table_privilege($1,$2,'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
  OR has_sequence_privilege($1,$3,'SELECT,USAGE,UPDATE') OR has_function_privilege($1,$4,'EXECUTE')`,
 				cfg.RuntimeRole, s+".grant_probe", s+".grant_serial", s+".grant_func()").Scan(&read, &other)

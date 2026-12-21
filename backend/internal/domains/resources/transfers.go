@@ -16,6 +16,7 @@ import (
 	"github.com/StuHelper/stuhelper/backend/internal/domains/storage"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
+	"github.com/jackc/pgx/v5"
 )
 
 type FileInput struct {
@@ -31,6 +32,7 @@ type AdminFile struct {
 	Version string `path:"version_id" format:"uuid"`
 }
 type packageInput struct {
+	Key string `header:"Idempotency-Key" required:"true"`
 	SchoolPath
 	Body struct {
 		IDs []string `json:"file_ids" minItems:"1" maxItems:"50" uniqueItems:"true"`
@@ -60,15 +62,35 @@ type object struct {
 }
 type lookup struct{ id, code, school, version, resource string }
 
-func (e *Extension) resolve(ctx context.Context, a *app.API, i lookup) (object, error) {
-	var o object
-	var s, c, driver string
-	err := a.Pool().QueryRow(ctx, `SELECT b.object_key,f.display_name,m.mime_type,b.size_bytes,s.slug,coalesce(p.slug,''),b.storage_driver
+type transferQuery interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+const fileSource = `
  FROM core.resource_files f JOIN core.resource_versions v ON v.id=f.version_id JOIN core.resources r ON r.id=v.resource_id JOIN core.courses c ON c.id=r.course_id
  JOIN core.schools s ON s.id=r.school_id LEFT JOIN core.campuses p ON p.id=r.campus_id
  JOIN core.media_assets m ON m.id=f.media_asset_id JOIN core.media_blobs b ON b.id=m.blob_id
- WHERE f.id=$1::uuid AND m.state='active' AND m.target_id=r.id AND b.state='ready'
- AND (($2='' AND (`+published+`) AND r.active_version_id=v.id AND v.state='published' AND ($3='' OR r.short_code=$3) AND ($4='' OR s.slug=$4))
+ WHERE f.id=$1::uuid AND m.state='active' AND m.target_id=r.id AND b.state='ready'`
+const publicFile = published + ` AND r.active_version_id=v.id AND v.state='published'`
+
+// A version may be withdrawn while earlier ZIP entries are being sent.
+// Check the current grant against the exact immutable object from preflight.
+func checkPackageFile(ctx context.Context, q transferQuery, id, school, key string) error {
+	var ok bool
+	if err := q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 `+fileSource+` AND `+publicFile+` AND s.slug=$2 AND b.object_key=$3)`, id, school, key).Scan(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return app.NotFound()
+	}
+	return nil
+}
+
+func (e *Extension) resolve(ctx context.Context, q transferQuery, i lookup) (object, error) {
+	var o object
+	var s, c, driver string
+	err := q.QueryRow(ctx, `SELECT b.object_key,f.display_name,m.mime_type,b.size_bytes,s.slug,coalesce(p.slug,''),b.storage_driver`+fileSource+`
+ AND (($2='' AND (`+publicFile+`) AND ($3='' OR r.short_code=$3) AND ($4='' OR s.slug=$4))
  OR ($2<>'' AND v.id=nullif($2,'')::uuid AND v.state<>'draft'
  AND ($5='' OR (r.id=nullif($5,'')::uuid AND r.state<>'draft'))))`, i.id, i.version, i.code, i.school, i.resource).Scan(&o.key, &o.name, &o.mime, &o.size, &s, &c, &driver)
 	if err != nil {
@@ -107,7 +129,7 @@ func parseRange(s string, n int64) (int64, int64, error) {
 	}
 	left, right, ok := strings.Cut(strings.TrimPrefix(s, "bytes="), "-")
 	num := func(s string) (int64, bool) { v, err := strconv.ParseUint(s, 10, 63); return int64(v), err == nil }
-	if ok && strings.HasPrefix(s, "bytes=") {
+	if ok && n > 0 && strings.HasPrefix(s, "bytes=") {
 		if left == "" {
 			if v, ok := num(right); ok && v > 0 {
 				return n - min(n, v), min(n, v), nil
@@ -126,7 +148,7 @@ func parseRange(s string, n int64) (int64, int64, error) {
 }
 
 func (e *Extension) serve(ctx context.Context, a *app.API, i lookup, span string, inline bool) (*huma.StreamResponse, error) {
-	o, err := e.resolve(ctx, a, i)
+	o, err := e.resolve(ctx, a.Pool(), i)
 	if err != nil {
 		return nil, err
 	}
@@ -152,27 +174,37 @@ func (e *Extension) serve(ctx context.Context, a *app.API, i lookup, span string
 	return media.Stream(o.name, o.mime, inline, start, n, o.size, span != "", func(w io.Writer) error { defer func() { _ = f.Close() }(); _, err := io.CopyN(w, f, n); return err }), nil
 }
 func streamOp(path, id string) huma.Operation {
-	return huma.Operation{Method: "GET", Path: path, OperationID: id, MaxBodyBytes: -1, BodyReadTimeout: -1}
+	content := map[string]*huma.MediaType{"application/octet-stream": {Schema: &huma.Schema{Type: "string", Format: "binary"}}}
+	if id == "downloadResourcePackage" {
+		content["application/zip"] = content["application/octet-stream"]
+	}
+	return huma.Operation{Method: "GET", Path: path, OperationID: id, MaxBodyBytes: -1, BodyReadTimeout: -1, Responses: map[string]*huma.Response{
+		"200":     {Description: "File", Content: content},
+		"206":     {Description: "Partial content", Content: content},
+		"default": {Description: "Error", Content: map[string]*huma.MediaType{"application/problem+json": {Schema: &huma.Schema{Ref: "#/components/schemas/Problem"}}}},
+	}}
 }
-func (e *Extension) validatePackage(ctx context.Context, a *app.API, school string, ids []string) error {
+func (e *Extension) validatePackage(ctx context.Context, q transferQuery, school string, ids []string) ([]object, error) {
+	objects := make([]object, 0, len(ids))
 	if len(ids) < 1 || len(ids) > 50 {
-		return app.Invalid()
+		return nil, app.Invalid()
 	}
 	var size int64
 	for _, id := range ids {
 		if !uuidPattern.MatchString(id) {
-			return app.Invalid()
+			return nil, app.Invalid()
 		}
-		o, err := e.resolve(ctx, a, lookup{id: id, school: school})
+		o, err := e.resolve(ctx, q, lookup{id: id, school: school})
 		if err != nil {
-			return err
+			return nil, err
 		}
+		objects = append(objects, o)
 		size += o.size
 		if size > 2<<30 {
-			return app.NewError(413, "payload_too_large", "Package exceeds limit")
+			return nil, app.NewError(413, "payload_too_large", "Package exceeds limit")
 		}
 	}
-	return nil
+	return objects, nil
 }
 func (e *Extension) transfers(a *app.API) {
 	for _, action := range []string{"download", "preview"} {
@@ -190,13 +222,24 @@ func (e *Extension) transfers(a *app.API) {
 		return e.serve(ctx, a, lookup{id: i.ID, version: i.Version, resource: i.Resource}, i.Range, true)
 	})
 	app.Register(a, op("POST", schoolPath+"/packages", "packageResources"), write, func(ctx context.Context, i *packageInput) (*out[packageResult], error) {
-		if err := e.validatePackage(ctx, a, i.School, i.Body.IDs); err != nil {
-			return nil, err
-		}
-		var p packageResult
-		err := a.Pool().QueryRow(ctx, "INSERT INTO core.resource_packages(owner_id,school_id,file_ids) SELECT $1,id,$2 FROM core.schools WHERE slug=$3 RETURNING id::text", app.Current(ctx).ID, i.Body.IDs, i.School).Scan(&p.ID)
-		p.Path = "/api/v1/schools/" + i.School + "/resources/packages/" + p.ID + "/download"
-		return reply(p, err)
+		uid := app.Current(ctx).ID
+		opts := app.UserReplay(ctx, app.ReplayOptions{Pool: a.Pool(), Scope: "resources.package:" + uid, Key: i.Key, Request: i, TTL: 10 * time.Minute}, app.UserActiveOnly)
+		return reply(app.RunAuthorized(ctx, opts, func(tx pgx.Tx) (packageResult, error) {
+			var p packageResult
+			var count int
+			if err := tx.QueryRow(ctx, "SELECT count(*) FROM core.resource_packages WHERE owner_id=$1 AND expires_at>now()", uid).Scan(&count); err != nil {
+				return p, err
+			}
+			if count >= 20 {
+				return p, app.NewError(429, "rate_limited", "Package limit reached")
+			}
+			if _, err := e.validatePackage(ctx, tx, i.School, i.Body.IDs); err != nil {
+				return p, err
+			}
+			err := tx.QueryRow(ctx, "INSERT INTO core.resource_packages(owner_id,school_id,file_ids) SELECT $1,id,$2 FROM core.schools WHERE slug=$3 RETURNING id::text", uid, i.Body.IDs, i.School).Scan(&p.ID)
+			p.Path = "/api/v1/schools/" + i.School + "/resources/packages/" + p.ID + "/download"
+			return p, err
+		}))
 	})
 	app.Register(a, streamOp(schoolPath+"/packages/{id}/download", "downloadResourcePackage"), write, func(ctx context.Context, i *packageDownload) (*huma.StreamResponse, error) {
 		var ids []string
@@ -204,14 +247,14 @@ func (e *Extension) transfers(a *app.API) {
 		if err != nil {
 			return nil, app.ResourceError(err)
 		}
-		if err = e.validatePackage(ctx, a, i.School, ids); err != nil {
+		objects, err := e.validatePackage(ctx, a.Pool(), i.School, ids)
+		if err != nil {
 			return nil, err
 		}
 		return media.Stream("StuHelper.zip", "application/zip", false, 0, -1, 0, false, func(w io.Writer) error {
 			z := zip.NewWriter(w)
-			for j, id := range ids {
-				o, err := e.resolve(ctx, a, lookup{id: id, school: i.School})
-				if err != nil {
+			for j, o := range objects {
+				if err := checkPackageFile(ctx, a.Pool(), ids[j], i.School, o.key); err != nil {
 					return err
 				}
 				dst, err := z.CreateHeader(&zip.FileHeader{Name: fmt.Sprintf("%02d-%s", j+1, o.name), Method: zip.Store})

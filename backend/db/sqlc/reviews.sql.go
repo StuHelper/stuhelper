@@ -550,7 +550,10 @@ func (q *Queries) MyDrafts(ctx context.Context, uid string) ([][]byte, error) {
 
 const myReviewVotes = `-- name: MyReviewVotes :many
 SELECT v.review_id::text AS review_id,r.short_code,v.vote FROM core.review_votes v JOIN core.reviews r ON r.id=v.review_id
-WHERE v.user_id = $1::text::uuid AND r.state='published' ORDER BY v.updated_at DESC,v.review_id
+WHERE v.user_id = $1::text::uuid AND r.state='published'
+ AND EXISTS (SELECT FROM core.schools s WHERE s.id=r.school_id AND s.status='active')
+ AND (r.root_id IS NULL OR EXISTS (SELECT FROM core.reviews root WHERE root.id=r.root_id AND root.state='published'))
+ ORDER BY v.updated_at DESC,v.review_id
 `
 
 type MyReviewVotesRow struct {

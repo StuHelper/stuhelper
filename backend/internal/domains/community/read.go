@@ -206,7 +206,7 @@ const available = `core.community_link_available(p.school_id,p.linked_kind,p.lin
 const published = `p.state='published' AND s.status='active'`
 const visible = published + ` AND ` + available
 
-const activeAuthor = `u.status<>'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>now())`
+const activeAuthor = `u.status='active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>now())`
 
 // Labels depend on the entry alone. Never send author IDs to ordinary or moderation clients.
 const author = `'school',s.slug,'campus',coalesce(c.slug,''),'mine',x.author_id=$1::uuid,
@@ -242,7 +242,7 @@ func selectPost(detail bool) string {
 }
 
 const selectComment = `SELECT to_jsonb(x)-'author_id'||jsonb_build_object(` + author + `,'short_code',p.short_code,
- 'is_post_author',x.author_id=p.author_id AND x.anonymous=p.anonymous AND u.status='active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>now()))
+ 'is_post_author',x.author_id=p.author_id AND x.anonymous=p.anonymous AND ` + activeAuthor + `)
  FROM core.community_comments x JOIN core.community_posts p ON p.id=x.post_id ` + joins
 
 func posts(ctx context.Context, a *app.API, i adminList, view string) (*out[CommunityPage[CommunityPost]], error) {

@@ -130,9 +130,12 @@ func (Handler) ApplyDecision(ctx context.Context, tx pgx.Tx, t moderation.Task, 
 	default:
 		return 0, "", ErrInvalid
 	}
-	r.ReasonCode = d.Category
-	if r.ReasonCode == "" && r.State != "published" {
-		r.ReasonCode = t.Category
+	r.ReasonCode = ""
+	if r.State != "published" {
+		r.ReasonCode = moderation.CategoryCode(d.Category)
+		if r.ReasonCode == "" {
+			r.ReasonCode = moderation.CategoryCode(t.Category)
+		}
 	}
 	if err = w.save(ctx, r, old, t.ID); err != nil {
 		return 0, "", err
@@ -160,4 +163,23 @@ func (h Handler) KindSpecs() []moderation.KindSpec {
 		out = append(out, s)
 	}
 	return out
+}
+
+// CloseAccount takes the same root-before-reply locks as batch moderation.
+// Preserve published contributions and reports from other members.
+func (Handler) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error {
+	for _, query := range []string{
+		`DELETE FROM core.review_drafts WHERE author_id=$1`,
+		`SELECT id FROM core.reviews WHERE author_id=$1 ORDER BY root_id IS NOT NULL,id FOR UPDATE`,
+		`UPDATE platform.moderation_tasks t SET state='failed',revision=t.revision+1,updated_at=now()
+ FROM core.reviews r WHERE t.target_id=r.id AND r.author_id=$1 AND t.module='reviews' AND t.state='waiting'
+ AND (r.state<>'published' OR t.content_kind IN ('review_append','review_edit_request','review_delete_request','review_appeal'))`,
+		`UPDATE core.review_appends a SET state='removed' FROM core.reviews r WHERE a.review_id=r.id AND r.author_id=$1 AND a.state='pending'`,
+		`UPDATE core.reviews SET state='withdrawn',revision=revision+1,updated_at=now() WHERE author_id=$1 AND state IN ('pending','flagged','hidden')`,
+	} {
+		if _, err := tx.Exec(ctx, query, uid); err != nil {
+			return err
+		}
+	}
+	return nil
 }

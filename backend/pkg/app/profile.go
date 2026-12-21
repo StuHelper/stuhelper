@@ -109,6 +109,9 @@ func (a *routes) updateProfile(ctx context.Context, in *profileInput) (*output[P
 	}
 	var result *output[Profile]
 	err = pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+		if err := LockUserInTx(ctx, tx, args.Uid, UserActiveOnly); err != nil {
+			return err
+		}
 		if v.Username != nil {
 			var old string
 			var changedAt pgtype.Timestamptz
@@ -166,6 +169,9 @@ func (a *routes) requestClosure(ctx context.Context, _ *struct{}) (*output[closu
 func (a *routes) cancelClosure(ctx context.Context, _ *struct{}) (*struct{}, error) {
 	uid := Current(ctx).ID
 	err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+		if err := LockUserInTx(ctx, tx, uid, UserAllowClosing); err != nil {
+			return err
+		}
 		token, err := sqlc.New(tx).CancelClosure(ctx, uid)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Conflict()

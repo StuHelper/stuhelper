@@ -4,15 +4,27 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 )
 
 type local struct{ root string }
 
-func (local) Kind() string                        { return "local" }
-func (l local) HealthCheck(context.Context) error { _, err := os.Stat(l.root); return err }
-func (l local) Put(ctx context.Context, k string, src *os.File) error {
+func (local) Kind() string { return "local" }
+func (l local) HealthCheck(ctx context.Context) (err error) {
+	defer wrap(ctx, l.Kind(), "healthcheck", &err)
+	_, err = os.Stat(l.root)
+	return err
+}
+func (l local) Put(ctx context.Context, k string, src *os.File) (err error) {
+	defer wrap(ctx, l.Kind(), "put", &err)
+
+	if err = ctx.Err(); err != nil {
+		return err
+	}
 	if !valid(k) {
 		return ErrKey
 	}
@@ -72,8 +84,18 @@ func (l local) file(k string) (*os.File, error) {
 	f, err := os.OpenInRoot(l.root, k)
 	return f, missing(err)
 }
-func (l local) Open(_ context.Context, k string) (io.ReadCloser, error) { return l.file(k) }
-func (l local) Stat(_ context.Context, k string) (int64, error) {
+func (l local) Open(ctx context.Context, k string) (reader io.ReadCloser, err error) {
+	defer wrap(ctx, l.Kind(), "open", &err)
+	if err = ctx.Err(); err != nil {
+		return nil, err
+	}
+	return l.file(k)
+}
+func (l local) Stat(ctx context.Context, k string) (size int64, err error) {
+	defer wrap(ctx, l.Kind(), "stat", &err)
+	if err = ctx.Err(); err != nil {
+		return 0, err
+	}
 	f, err := l.file(k)
 	if err != nil {
 		return 0, err
@@ -85,13 +107,22 @@ func (l local) Stat(_ context.Context, k string) (int64, error) {
 	}
 	return s.Size(), nil
 }
-func (l local) OpenRange(_ context.Context, k string, start, n int64) (io.ReadCloser, error) {
+func (l local) OpenRange(ctx context.Context, k string, start, n int64) (reader io.ReadCloser, err error) {
+	defer wrap(ctx, l.Kind(), "openrange", &err)
+
+	if err = ctx.Err(); err != nil {
+		return nil, err
+	}
 	f, err := l.file(k)
 	if err != nil {
 		return nil, err
 	}
 	s, err := f.Stat()
-	if err != nil || start < 0 || n <= 0 || start > s.Size()-n {
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	if start < 0 || n <= 0 || start > s.Size()-n {
 		_ = f.Close()
 		return nil, ErrKey
 	}
@@ -100,7 +131,12 @@ func (l local) OpenRange(_ context.Context, k string, start, n int64) (io.ReadCl
 		io.Closer
 	}{io.NewSectionReader(f, start, n), f}, nil
 }
-func (l local) Delete(_ context.Context, k string) error {
+func (l local) Delete(ctx context.Context, k string) (err error) {
+	defer wrap(ctx, l.Kind(), "delete", &err)
+
+	if err = ctx.Err(); err != nil {
+		return err
+	}
 	if !valid(k) {
 		return ErrKey
 	}
@@ -110,4 +146,44 @@ func (l local) Delete(_ context.Context, k string) error {
 	}
 	defer func() { _ = r.Close() }()
 	return missing(r.Remove(k))
+}
+
+// Only reap driver-owned temporaries. Root confines traversal and deletion even
+// if a shard is replaced by a symlink during the scan.
+func (e *Extension) CleanTemps(ctx context.Context) error {
+	if e.Kind() != "local" {
+		return nil
+	}
+	root, err := os.OpenRoot(e.Root)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	cutoff := time.Now().Add(-2 * time.Hour)
+	return fs.WalkDir(root.FS(), "blobs", func(path string, d fs.DirEntry, err error) error {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		key, ok := strings.CutSuffix(path, ".tmp")
+		if !ok || !valid(key) || !d.Type().IsRegular() {
+			return nil
+		}
+		info, err := d.Info()
+		if err == nil && info.ModTime().Before(cutoff) {
+			err = root.Remove(path)
+		}
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	})
 }

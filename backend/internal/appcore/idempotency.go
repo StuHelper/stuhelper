@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -32,6 +33,7 @@ type ReplayOptions struct {
 	Pool       *pgxpool.Pool
 	Scope, Key string
 	Request    any
+	TTL        time.Duration
 	Authorize  func(pgx.Tx) error
 }
 
@@ -76,11 +78,14 @@ func RunAuthorized[T any](ctx context.Context, opt ReplayOptions, fn func(pgx.Tx
 		if e != nil {
 			return e
 		}
+		if opt.TTL == 0 {
+			opt.TTL = 24 * time.Hour
+		}
 		_, e = tx.Exec(ctx, `INSERT INTO platform.idempotency_replays
  (scope,idempotency_key,request_hash,status_code,response_body,expires_at)
- VALUES ($1,$2,$3,200,$4,now()+interval '1 day')
+ VALUES ($1,$2,$3,200,$4,now()+$5::interval)
  ON CONFLICT (scope,idempotency_key) DO UPDATE SET request_hash=$3,response_body=$4,
- expires_at=excluded.expires_at,created_at=now()`, scope, key, digest[:], body)
+ expires_at=excluded.expires_at,created_at=now()`, scope, key, digest[:], body, opt.TTL)
 		return e
 	})
 	return result, err

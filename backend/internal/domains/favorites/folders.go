@@ -51,10 +51,7 @@ type owner struct{ uid, folder string }
 
 // Serialize per-owner caps, first use and folder deletion with account closure.
 func prepare(ctx context.Context, tx pgx.Tx) (owner, error) {
-	var o owner
-	if err := tx.QueryRow(ctx, "SELECT id::text FROM identity.users WHERE id=$1 AND "+app.ActiveUserSQL+" FOR UPDATE", app.Current(ctx).ID).Scan(&o.uid); err != nil {
-		return o, err
-	}
+	o := owner{uid: app.Current(ctx).ID}
 	if _, err := tx.Exec(ctx, "INSERT INTO core.favorite_folders(owner_id,is_default) VALUES($1,true) ON CONFLICT DO NOTHING", o.uid); err != nil {
 		return o, err
 	}
@@ -62,7 +59,8 @@ func prepare(ctx context.Context, tx pgx.Tx) (owner, error) {
 	return o, err
 }
 func run[T any](ctx context.Context, a *app.API, action, key string, request any, fn func(pgx.Tx, owner) (T, error)) (*out[T], error) {
-	return reply(app.Run(ctx, a.Pool(), "favorites."+action+":"+app.Current(ctx).ID, key, request, func(tx pgx.Tx) (T, error) {
+	opts := app.UserReplay(ctx, app.ReplayOptions{Pool: a.Pool(), Scope: "favorites." + action + ":" + app.Current(ctx).ID, Key: key, Request: request}, app.UserActiveOnly)
+	return reply(app.RunAuthorized(ctx, opts, func(tx pgx.Tx) (T, error) {
 		o, err := prepare(ctx, tx)
 		if err != nil {
 			var zero T
@@ -99,14 +97,13 @@ func (e *Extension) Register(a *app.API) {
 			}
 		}
 		var result FavoriteFolders
-		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
-			o, err := prepare(ctx, tx)
-			if err != nil {
-				return err
-			}
-			rows, err := tx.Query(ctx, `SELECT to_jsonb(f)-'owner_id' FROM core.favorite_folders f WHERE owner_id=$1
+		uid := app.Current(ctx).ID
+		readPage := func(q interface {
+			Query(context.Context, string, ...any) (pgx.Rows, error)
+		}) error {
+			rows, err := q.Query(ctx, `SELECT to_jsonb(f)-'owner_id' FROM core.favorite_folders f WHERE owner_id=$1
  AND ($2='' OR (NOT is_default,sort_order,id)>($3::bool,$4::int,nullif($2,'')::uuid))
- ORDER BY is_default DESC,sort_order,id LIMIT $5`, o.uid, pos.ID, !pos.Default, pos.Order, i.Limit+1)
+ ORDER BY is_default DESC,sort_order,id LIMIT $5`, uid, pos.ID, !pos.Default, pos.Order, i.Limit+1)
 			if err != nil {
 				return err
 			}
@@ -117,7 +114,23 @@ func (e *Extension) Register(a *app.API) {
 				result.Next, err = codec.Encode(position{last.ID, last.Default, last.Order})
 			}
 			return err
-		})
+		}
+		err := readPage(a.Pool())
+		if err == nil && len(result.Items) == 0 && i.Cursor == "" {
+			err = pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+				if err := app.LockUserInTx(ctx, tx, uid, app.UserAllowClosing); err != nil {
+					return err
+				}
+				var closing bool
+				if err := tx.QueryRow(ctx, "SELECT status='closing' FROM identity.users WHERE id=$1", uid).Scan(&closing); err != nil || closing {
+					return err
+				}
+				if _, err := prepare(ctx, tx); err != nil {
+					return err
+				}
+				return readPage(tx)
+			})
+		}
 		return reply(result, err)
 	})
 	app.Register(a, op("POST", "/folders", "createFavoriteFolder"), write, func(ctx context.Context, i *struct {

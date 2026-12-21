@@ -2,6 +2,7 @@ package storage
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,9 +13,12 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 const key = "blobs/ab/01999999-9999-7000-8000-000000000001"
@@ -214,5 +218,260 @@ func TestDrivers(t *testing.T) {
 				t.Fatal(parts, purged)
 			}
 		})
+	}
+}
+
+func requireFailure(t *testing.T, err error, driver, reason string, status int) {
+	t.Helper()
+	var d *failure
+	if !errors.Is(err, ErrStorage) || !errors.As(err, &d) || d.driver != driver || d.reason != reason || d.status != status || d.op == "" || len(d.LogAttrs()) != 4 {
+		t.Fatalf("unexpected storage failure: %#v", err)
+	}
+}
+
+func TestStorageConfig(t *testing.T) {
+	for _, k := range []string{"TOKEN", "ROOT_ID", "BUCKET", "REGION", "ACCESS_KEY", "SECRET_KEY", "ENDPOINT", "DATA_ORIGINS"} {
+		t.Setenv("STUHELPER_STORAGE_"+k, "")
+	}
+	for _, kind := range []string{"unknown", "s3", "cos", "bhpan"} {
+		t.Setenv("STUHELPER_STORAGE_DRIVER", kind)
+		if New().Validate() == nil {
+			t.Fatal(kind)
+		}
+	}
+	t.Setenv("STUHELPER_STORAGE_TOKEN", "fixture")
+	t.Setenv("STUHELPER_STORAGE_ROOT_ID", "root")
+	for _, endpoint := range []string{"http://blocked.invalid", "https://user@blocked.invalid", "https://blocked.invalid?secret=x", "https://blocked.invalid/#fragment"} {
+		t.Setenv("STUHELPER_STORAGE_ENDPOINT", endpoint)
+		if New().Validate() == nil {
+			t.Fatal(endpoint)
+		}
+	}
+	t.Setenv("STUHELPER_STORAGE_ENDPOINT", "https://storage.invalid")
+	if e := New(); e.Validate() != nil || e.Kind() != "bhpan" {
+		t.Fatal(e.Validate())
+	}
+}
+
+func TestLocalConfinementAndExpiry(t *testing.T) {
+	ctx := t.Context()
+	base, outside := t.TempDir(), t.TempDir()
+	t.Setenv("STUHELPER_STORAGE_DRIVER", "local")
+	t.Setenv("STUHELPER_STORAGE_ROOT", base)
+	e := New()
+	if err := os.MkdirAll(filepath.Join(base, "blobs/ab"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(outside, "private")
+	if err := os.WriteFile(target, []byte("private"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(base, key)); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := e.Open(ctx, key); err == nil {
+		_ = r.Close()
+		t.Fatal("symlink escaped root")
+	} else {
+		requireFailure(t, err, "local", "io_failed", 0)
+	}
+	tmp := filepath.Join(base, key+".tmp")
+	fresh := filepath.Join(base, strings.Replace(key, "001", "002", 1)+".tmp")
+	for _, path := range []string{tmp, fresh} {
+		if err := os.WriteFile(path, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Now().Add(-3 * time.Hour)
+	if err := os.Chtimes(tmp, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.CleanTemps(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(tmp); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	for _, path := range []string{fresh, target} {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestBHpanTrustBoundary(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Header.Get("Authorization") != "" {
+			t.Error("control credential propagated")
+		}
+		if r.URL.Path == "/redirect" {
+			http.Redirect(w, r, "/secret", http.StatusTemporaryRedirect)
+			return
+		}
+		if r.URL.Path == "/secret" {
+			t.Error("followed redirect")
+		}
+		w.WriteHeader(200)
+	}))
+	defer server.Close()
+	hc := client()
+	hc.Transport = server.Client().Transport
+	b := &bhpan{cloud: "https://control.invalid", root: "root", token: "secret", origins: []string{server.URL}, http: hc}
+	ctx := t.Context()
+	for _, grant := range [][]string{
+		{"GET", "http://127.0.0.1/private"}, {"GET", "https://untrusted.invalid/data"},
+		{"GET", strings.Replace(server.URL, "https://", "https://user@", 1)},
+		{"GET", server.URL + "#fragment"}, {"GET", server.URL, "Authorization: secret"},
+		{"PUT", server.URL, "Cookie: value"}, {"PUT", server.URL, "Host: secret"}, {"PUT", server.URL, "X-Forwarded-For: address"},
+	} {
+		_, err := b.data(ctx, grant[0], grant, nil, 0, "")
+		requireFailure(t, err, "bhpan", "invalid_grant", 0)
+	}
+	if calls.Load() != 0 {
+		t.Fatal("unexpected data request")
+	}
+	resp, err := b.data(ctx, "GET", []string{"GET", server.URL + "/data"}, nil, 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	_, err = b.data(ctx, "GET", []string{"GET", server.URL + "/redirect"}, nil, 0, "")
+	requireFailure(t, err, "bhpan", "upstream_error", 307)
+	_, err = b.data(ctx, "GET", []string{"GET", server.URL + "/data"}, nil, 0, "bytes=1-2")
+	requireFailure(t, err, "bhpan", "range_mismatch", 200)
+	if calls.Load() != 3 {
+		t.Fatal(calls.Load())
+	}
+}
+
+func TestBHpanPagingAndCache(t *testing.T) {
+	var roots, files atomic.Int32
+	var stale atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			DocID        string
+			Start, Limit int
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Limit != 100 {
+			t.Error(req, err)
+		}
+		d := directory{Dirs: []entry{}, Files: []entry{}}
+		switch req.DocID {
+		case "root":
+			roots.Add(1)
+			d.Dirs = []entry{{ID: "shard", Name: "ab"}}
+		case "shard":
+			files.Add(1)
+			if stale.Swap(false) {
+				http.Error(w, "sensitive", http.StatusForbidden)
+				return
+			}
+			switch req.Start {
+			case 0:
+				for i := range req.Limit {
+					d.Files = append(d.Files, entry{ID: fmt.Sprint(i), Name: "not-target"})
+				}
+			case req.Limit:
+				d.Files = []entry{{ID: "object", Name: key[9:], Size: 42}}
+			default:
+				t.Error(req)
+			}
+		default:
+			t.Error(req)
+		}
+		_ = json.NewEncoder(w).Encode(d)
+	}))
+	defer server.Close()
+	b := &bhpan{cloud: server.URL, root: "root", http: client()}
+	check := func() {
+		if size, err := b.Stat(t.Context(), key); size != 42 || err != nil {
+			t.Fatal(size, err)
+		}
+	}
+	check()
+	check()
+	if roots.Load() != 1 || files.Load() != 4 {
+		t.Fatal(roots.Load(), files.Load())
+	}
+	stale.Store(true)
+	_, err := b.Stat(t.Context(), key)
+	requireFailure(t, err, "bhpan", "auth_failed", 403)
+	check()
+	if roots.Load() != 2 {
+		t.Fatal("stale shard retained")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err = b.Stat(ctx, key)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	requireFailure(t, err, "bhpan", "canceled", 0)
+	timeout, stop := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer stop()
+	_, err = b.Stat(timeout, key)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal(err)
+	}
+	requireFailure(t, err, "bhpan", "timeout", 0)
+}
+
+func TestBHpanMalformedCompletion(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/data" {
+			_, _ = io.WriteString(w, "<CompleteMultipartUploadResult>")
+			return
+		}
+		m := multipart.NewWriter(w)
+		w.Header().Set("Content-Type", m.FormDataContentType())
+		_ = m.WriteField("xml", "<x/>")
+		_ = m.WriteField("grant", fmt.Sprintf(`{"authrequest":["POST","http://%s/data"]}`, r.Host))
+		_ = m.Close()
+	}))
+	defer server.Close()
+	b := &bhpan{cloud: server.URL, root: "root", http: client()}
+	requireFailure(t, b.complete(t.Context(), params{}), "bhpan", "malformed_response", 0)
+}
+
+func TestS3MultipartAbortAndStatus(t *testing.T) {
+	var aborted atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case "POST":
+			_, _ = io.WriteString(w, "<InitiateMultipartUploadResult><UploadId>fixture</UploadId></InitiateMultipartUploadResult>")
+		case "DELETE":
+			if r.URL.Query().Get("uploadId") != "fixture" {
+				t.Error("wrong upload")
+			}
+			aborted.Add(1)
+			w.WriteHeader(204)
+		default:
+			_, _ = io.Copy(io.Discard, r.Body)
+			http.Error(w, "secret", http.StatusForbidden)
+		}
+	}))
+	defer server.Close()
+	for k, v := range map[string]string{"DRIVER": "s3", "BUCKET": "bucket", "REGION": "us-east-1", "ENDPOINT": server.URL, "PATH_STYLE": "true", "ACCESS_KEY": "test", "SECRET_KEY": "secret"} {
+		t.Setenv("STUHELPER_STORAGE_"+k, v)
+	}
+	s := New()
+	if err := s.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.Stat(t.Context(), key)
+	requireFailure(t, err, "s3", "auth_failed", 403)
+	f, err := os.CreateTemp(t.TempDir(), "upload")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	if err = f.Truncate((8 << 20) + 1); err != nil {
+		t.Fatal(err)
+	}
+	requireFailure(t, s.Put(t.Context(), key, f), "s3", "auth_failed", 403)
+	if aborted.Load() != 1 {
+		t.Fatal("expected abort")
 	}
 }

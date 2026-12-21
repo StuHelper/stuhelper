@@ -153,13 +153,24 @@ func (s *Store) Update(ctx context.Context, opts UpdateOptions) (Revision, error
 	if _, err = def.decode(b); err != nil {
 		return Revision{}, err
 	}
-	out, err := Run(ctx, s.pool, opts.Actor+":policy:"+opts.Key, opts.Idempotency, in, func(tx pgx.Tx) (Revision, error) {
-		var before []byte
-		var rev int64
+	if CurrentSession(ctx).ID != opts.Actor {
+		return Revision{}, Forbidden()
+	}
+	var before []byte
+	var rev int64
+	optsReplay := ReplayOptions{Pool: s.pool, Scope: opts.Actor + ":policy:" + opts.Key, Key: opts.Idempotency, Request: in, Authorize: func(tx pgx.Tx) error {
+		// Serialize first insertion too, when there is no policy row to lock yet.
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,1))", in.School+":"+opts.Key); err != nil {
+			return err
+		}
 		e := tx.QueryRow(ctx, `SELECT value,revision FROM platform.policies WHERE scope_school=$1 AND key=$2 FOR UPDATE`, in.School, opts.Key).Scan(&before, &rev)
 		if e != nil && !errors.Is(e, pgx.ErrNoRows) {
-			return Revision{}, e
+			return e
 		}
+		_, e = AuthorizeInTx(ctx, tx, "platform.policies.write", SchoolScope(in.School), in.Reason)
+		return e
+	}}
+	out, err := RunAuthorized(ctx, optsReplay, func(tx pgx.Tx) (Revision, error) {
 		if rev != in.Expected {
 			return Revision{}, Conflict()
 		}

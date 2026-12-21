@@ -807,7 +807,8 @@ func (q *Queries) NotificationReviewSubject(ctx context.Context, target string) 
 
 const notificationUnreadCount = `-- name: NotificationUnreadCount :one
 SELECT count(*) AS total, count(*) FILTER (WHERE box='interaction') AS interaction,
-    count(*) FILTER (WHERE box='review') AS review, count(*) FILTER (WHERE box='system') AS system
+    count(*) FILTER (WHERE box='review') AS review, count(*) FILTER (WHERE box='system') AS system,
+    max(updated_at)::timestamptz AS latest_updated_at
 FROM core.notifications
 WHERE owner_id=$1::text::uuid AND read_at IS NULL AND updated_at >= now()-make_interval(days => $2::int)
 `
@@ -818,10 +819,11 @@ type NotificationUnreadCountParams struct {
 }
 
 type NotificationUnreadCountRow struct {
-	Total       int64 `json:"total"`
-	Interaction int64 `json:"interaction"`
-	Review      int64 `json:"review"`
-	System      int64 `json:"system"`
+	Total           int64              `json:"total"`
+	Interaction     int64              `json:"interaction"`
+	Review          int64              `json:"review"`
+	System          int64              `json:"system"`
+	LatestUpdatedAt pgtype.Timestamptz `json:"latest_updated_at"`
 }
 
 func (q *Queries) NotificationUnreadCount(ctx context.Context, arg NotificationUnreadCountParams) (NotificationUnreadCountRow, error) {
@@ -832,6 +834,7 @@ func (q *Queries) NotificationUnreadCount(ctx context.Context, arg NotificationU
 		&i.Interaction,
 		&i.Review,
 		&i.System,
+		&i.LatestUpdatedAt,
 	)
 	return i, err
 }

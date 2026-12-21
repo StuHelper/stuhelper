@@ -792,7 +792,7 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
   await field(page, 'code').fill('review_lead')
   for (const permission of [
     'platform.policies.read',
-    'platform.policies.manage',
+    'platform.policies.write',
     'platform.audit.read',
     'platform.bindings.read',
     'platform.bindings.manage',
@@ -3111,6 +3111,7 @@ test('M3c • River aggregation, deduplication, live bell and immediate read rec
     await page.clock.fastForward(61000)
     expect(await (await refreshed).json()).toEqual({
       count: 2,
+      latest_updated_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
       by_box: { interaction: 2, review: 0, system: 0 },
     })
     await expect(badge(page)).toHaveText('2')
@@ -3269,6 +3270,7 @@ test('M3c • preference conflicts, moderation privacy, role notices and author 
     expect(receipt.request().headers()['idempotency-key']).toBeTruthy()
     expect(await receipt.json()).toEqual({
       count: 2,
+      latest_updated_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
       by_box: { interaction: 1, review: 1, system: 0 },
     })
     await expect(badge(owner)).toHaveText('2')

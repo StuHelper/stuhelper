@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 )
@@ -52,7 +53,8 @@ func Stream(name, typ string, inline bool, start, n, total int64, partial bool, 
 			h.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, start+n-1, total))
 			w.WriteHeader(206)
 		}
-		if send(timedWriter{w, http.NewResponseController(w)}) != nil {
+		if err := send(timedWriter{w, http.NewResponseController(w)}); err != nil {
+			app.LogFailure(c.Context(), c.Operation().OperationID, 500, err)
 			panic(http.ErrAbortHandler)
 		}
 	}}

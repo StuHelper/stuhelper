@@ -170,7 +170,10 @@ WHERE id=sqlc.arg(id)::text::uuid RETURNING upvotes,downvotes;
 
 -- name: MyReviewVotes :many
 SELECT v.review_id::text AS review_id,r.short_code,v.vote FROM core.review_votes v JOIN core.reviews r ON r.id=v.review_id
-WHERE v.user_id = sqlc.arg(uid)::text::uuid AND r.state='published' ORDER BY v.updated_at DESC,v.review_id;
+WHERE v.user_id = sqlc.arg(uid)::text::uuid AND r.state='published'
+ AND EXISTS (SELECT FROM core.schools s WHERE s.id=r.school_id AND s.status='active')
+ AND (r.root_id IS NULL OR EXISTS (SELECT FROM core.reviews root WHERE root.id=r.root_id AND root.state='published'))
+ ORDER BY v.updated_at DESC,v.review_id;
 
 -- name: CreateDraft :one
 INSERT INTO core.review_drafts(author_id,school_id,kind,target_kind,target_id,root_id,parent_id,payload,expires_at)

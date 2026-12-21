@@ -1,6 +1,7 @@
 package appcore
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -35,19 +36,35 @@ func NewError(status int, code, detail string) *Problem {
 		panic("unregistered error code: " + code)
 	}
 	if status >= 500 {
-		return ServerError(status, "handler", nil)
+		return ServerError(context.Background(), status, "handler", nil)
 	}
 	return &Problem{Type: "urn:stuhelper:error:" + code, Title: http.StatusText(status), Status: status, Code: code, Detail: detail}
 }
 
-// Keep input values, SQL, connection strings and credentials out of logs.
-func ServerError(status int, operation string, cause error) *Problem {
-	var state string
+type SafeDiagnostic interface{ LogAttrs() []slog.Attr }
+
+// Never format the error, SQL text, request values, or connection strings.
+func diagnosticAttrs(cause error) []slog.Attr {
+	attrs := []slog.Attr{slog.String("cause_type", fmt.Sprintf("%T", cause))}
 	var pg *pgconn.PgError
 	if errors.As(cause, &pg) {
-		state = pg.Code
+		attrs = append(attrs, slog.String("sqlstate", pg.Code), slog.String("pg_table", pg.TableName), slog.String("pg_constraint", pg.ConstraintName))
 	}
-	slog.Error("request failed", "operation", operation, "status", status, "cause_type", fmt.Sprintf("%T", cause), "sqlstate", state)
+	var safe SafeDiagnostic
+	if errors.As(cause, &safe) {
+		attrs = append(attrs, safe.LogAttrs()...)
+	}
+	return attrs
+}
+func LogFailure(ctx context.Context, operation string, status int, cause error) {
+	attrs := append(diagnosticAttrs(cause), slog.String("request_id", requestInfo(ctx).id), slog.String("operation", operation), slog.Int("status", status))
+	slog.LogAttrs(ctx, slog.LevelError, "request failed", attrs...)
+}
+func ServerError(ctx context.Context, status int, operation string, cause error) *Problem {
+	LogFailure(ctx, operation, status, cause)
+	return serverProblem(status)
+}
+func serverProblem(status int) *Problem {
 	title := http.StatusText(status)
 	return &Problem{Type: "urn:stuhelper:error:internal", Title: title, Detail: title, Status: status, Code: "internal"}
 }
@@ -71,7 +88,7 @@ func init() {
 			if len(causes) > 0 {
 				err = causes[0]
 			}
-			return ServerError(status, "huma", err)
+			return ServerError(context.Background(), status, "huma", err)
 		case status == 401:
 			code = "unauthorized"
 		case status == 403:

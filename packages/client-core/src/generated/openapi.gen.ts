@@ -1544,7 +1544,7 @@ export interface components {
         CreateTaxonomy: { kind: "category" | "nature"; name: string; reason?: string; sort_order?: number; status: "active" | "inactive"; };
         CreateTeacher: { aliases?: string[]; avatar_url?: string; bio?: string; campus_id?: string | null; department_id?: string | null; homepage_url?: string; name: string; reason?: string; status: "active" | "inactive"; title?: string; };
         CreateTerm: { code: string; ends_on: string; name: string; reason?: string; starts_on: string; status: "active" | "inactive"; };
-        CreateUploadBody: { declared_size: number; expected_sha256?: string; filename: string; purpose: "resource_file" | "avatar" | "community_image"; reuse_existing?: boolean; };
+        CreateUploadBody: { declared_size: number; expected_sha256?: string; filename: string; purpose: "resource_file" | "community_image"; reuse_existing?: boolean; };
         CredentialsBody: { password: string; username: string; };
         DecideInputBody: { action: "approve" | "reject" | "hide" | "remove" | "restore" | "feature" | "unfeature"; category?: string; expected_revision: number; reason?: string; };
         DecisionPage: { items: components["schemas"]["ReviewDecision"][]; next_id?: string; };
@@ -1746,7 +1746,7 @@ export interface components {
         Terms: { accepted: boolean; document_key: string; version: string; };
         UnavailablePost: { id: string; short_code: string; unavailable_reason: "linked_target_unavailable"; };
         UnreadByBox: { interaction: number; review: number; system: number; };
-        UnreadSummary: { by_box: components["schemas"]["UnreadByBox"]; count: number; };
+        UnreadSummary: { by_box: components["schemas"]["UnreadByBox"]; count: number; latest_updated_at?: string; };
         Upload: { asset_id?: string; declared_size: number; detected_mime?: string; filename: string; id: string; sha256?: string; state: string; uploaded_bytes: number; };
         Version: {
             attributes?: { [key: string]: unknown; };
@@ -2217,7 +2217,11 @@ export interface operations {
         responses: {
             200: {
                 headers: { [name: string]: unknown; };
-                content?: never;
+                content: { "application/octet-stream": Blob; };
+            };
+            206: {
+                headers: { [name: string]: unknown; };
+                content: { "application/octet-stream": Blob; };
             };
             default: {
                 headers: { [name: string]: unknown; };
@@ -2276,7 +2280,11 @@ export interface operations {
         responses: {
             200: {
                 headers: { [name: string]: unknown; };
-                content?: never;
+                content: { "application/octet-stream": Blob; };
+            };
+            206: {
+                headers: { [name: string]: unknown; };
+                content: { "application/octet-stream": Blob; };
             };
             default: {
                 headers: { [name: string]: unknown; };
@@ -4300,7 +4308,11 @@ export interface operations {
         responses: {
             200: {
                 headers: { [name: string]: unknown; };
-                content?: never;
+                content: { "application/octet-stream": Blob; };
+            };
+            206: {
+                headers: { [name: string]: unknown; };
+                content: { "application/octet-stream": Blob; };
             };
             default: {
                 headers: { [name: string]: unknown; };
@@ -4319,7 +4331,11 @@ export interface operations {
         responses: {
             200: {
                 headers: { [name: string]: unknown; };
-                content?: never;
+                content: { "application/octet-stream": Blob; };
+            };
+            206: {
+                headers: { [name: string]: unknown; };
+                content: { "application/octet-stream": Blob; };
             };
             default: {
                 headers: { [name: string]: unknown; };
@@ -4679,7 +4695,7 @@ export interface operations {
     packageResources: {
         parameters: {
             query?: never;
-            header?: never;
+            header: { "Idempotency-Key": string; };
             path: { school: string; };
             cookie?: never;
         };
@@ -4708,7 +4724,11 @@ export interface operations {
         responses: {
             200: {
                 headers: { [name: string]: unknown; };
-                content?: never;
+                content: { "application/octet-stream": Blob; "application/zip": Blob; };
+            };
+            206: {
+                headers: { [name: string]: unknown; };
+                content: { "application/octet-stream": Blob; "application/zip": Blob; };
             };
             default: {
                 headers: { [name: string]: unknown; };

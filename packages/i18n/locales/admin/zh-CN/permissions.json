@@ -7,7 +7,7 @@
   "permission.platform.bindings.read": "查看角色绑定",
   "permission.platform.bindings.manage": "管理角色绑定",
   "permission.platform.policies.read": "查看策略",
-  "permission.platform.policies.manage": "管理策略",
+  "permission.platform.policies.write": "管理策略",
   "permission.platform.audit.read": "查看审计记录",
   "permission.profiles.pii.read": "查看敏感身份信息",
   "permission.reviews.moderate": "审核评价",

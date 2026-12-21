@@ -3,11 +3,14 @@ package appcore
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -32,6 +35,7 @@ type API struct {
 	adapter      *policyAdapter
 	cfg          Config
 	auth         auth.Service
+	loginLimits  auth.LoginLimits
 	store        *Store
 	guards       []GuardHook
 	provider     AuthProvider
@@ -54,7 +58,9 @@ type policyAdapter struct {
 
 func NewAPI(c Config) *API {
 	a := &API{cfg: c, specs: map[string]ModerationKindSpec{}, handlers: map[string]*registeredHandler{}}
-	a.adapter = &policyAdapter{Adapter: humachi.NewAdapter(chi.NewRouter()), api: a, routes: map[*huma.Operation]routeEntry{}}
+	router := chi.NewRouter()
+	router.Use(requestMiddleware)
+	a.adapter = &policyAdapter{Adapter: humachi.NewAdapter(router), api: a, routes: map[*huma.Operation]routeEntry{}}
 	cfg := huma.DefaultConfig("StuHelper", "1.0.0")
 	cfg.DocsPath, cfg.OpenAPIPath, cfg.SchemasPath = "", "", ""
 	cfg.CreateHooks = nil
@@ -92,7 +98,7 @@ func Register[I, O any](a *API, op huma.Operation, p RoutePolicy, fn func(contex
 					return nil, Forbidden()
 				}
 			default:
-				return nil, ServerError(500, op.OperationID, errors.New("missing ScopedInput"))
+				return nil, ServerError(ctx, 500, op.OperationID, errors.New("missing ScopedInput"))
 			}
 		}
 		out, err := fn(ctx, input)
@@ -111,7 +117,7 @@ func handlerError(ctx context.Context, operation string, err error) error {
 	if errors.Is(ctx.Err(), context.Canceled) && errors.Is(err, context.Canceled) {
 		return canceled()
 	}
-	return ServerError(500, operation, err)
+	return ServerError(ctx, 500, operation, err)
 }
 
 func (d *policyAdapter) Handle(op *huma.Operation, next func(huma.Context)) {
@@ -224,7 +230,7 @@ func (a *API) authorize(r *http.Request, p RoutePolicy) (Session, *Problem) {
 			if errors.Is(r.Context().Err(), context.Canceled) && errors.Is(err, context.Canceled) {
 				return s, canceled()
 			}
-			return s, ServerError(503, "session", err)
+			return s, ServerError(r.Context(), 503, "session", err)
 		}
 		if err != nil || s.ID == "" {
 			return s, NewError(401, "unauthorized", "Sign in required")
@@ -234,7 +240,7 @@ func (a *API) authorize(r *http.Request, p RoutePolicy) (Session, *Problem) {
 				if errors.Is(r.Context().Err(), context.Canceled) && errors.Is(err, context.Canceled) {
 					return s, canceled()
 				}
-				return s, ServerError(503, "permissions", err)
+				return s, ServerError(r.Context(), 503, "permissions", err)
 			}
 			if !slices.Contains(s.Permissions, p.Permission) || (p.Scope == ScopeGlobal && !s.Allows(p.Permission, GlobalScope)) {
 				return s, Forbidden()
@@ -253,7 +259,7 @@ func (a *API) authorize(r *http.Request, p RoutePolicy) (Session, *Problem) {
 		for _, g := range a.guards {
 			if problem := g.Check(r.Context(), in); problem != nil {
 				if (problem.Status != 403 && problem.Status != 429) || !slices.Contains(RegisteredErrorCodes(), problem.Code) {
-					return s, ServerError(500, "guard", problem)
+					return s, ServerError(r.Context(), 500, "guard", problem)
 				}
 				return s, problem
 			}
@@ -318,7 +324,7 @@ func (a *API) dispatch(w http.ResponseWriter, r *http.Request, op *huma.Operatio
 	var s Session
 	var problem *Problem
 	if !p.valid() {
-		problem = ServerError(500, op.OperationID, nil)
+		problem = ServerError(r.Context(), 500, op.OperationID, nil)
 	} else {
 		s, problem = a.authorize(r, p)
 	}
@@ -379,3 +385,61 @@ func (a *API) dispatch(w http.ResponseWriter, r *http.Request, op *huma.Operatio
 
 func (a *API) Queries() *sqlc.Queries { return a.store.queries }
 func (a *API) Huma() huma.API         { return a.huma }
+
+type requestInfoKey struct{}
+type requestMetadata struct{ id, ip, locale string }
+
+func requestInfo(ctx context.Context) requestMetadata {
+	m, _ := ctx.Value(requestInfoKey{}).(requestMetadata)
+	return m
+}
+func RequestLocale(ctx context.Context) string { return requestInfo(ctx).locale }
+
+// A stream cannot be replaced by a problem document after its first byte.
+type responseState struct {
+	http.ResponseWriter
+	started bool
+}
+
+func (w *responseState) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+func (w *responseState) WriteHeader(code int)        { w.started = true; w.ResponseWriter.WriteHeader(code) }
+func (w *responseState) Write(data []byte) (int, error) {
+	w.started = true
+	return w.ResponseWriter.Write(data)
+}
+func (w *responseState) Flush() {
+	w.started = true
+	_ = http.NewResponseController(w.ResponseWriter).Flush()
+}
+
+func requestMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ip, _, err := net.SplitHostPort(r.RemoteAddr)
+		if err != nil {
+			ip = r.RemoteAddr
+		}
+		locale, _, _ := strings.Cut(r.Header.Get("Accept-Language"), ",")
+		locale, _, _ = strings.Cut(locale, ";")
+		id := rand.Text()[:16]
+		ctx := context.WithValue(r.Context(), requestInfoKey{}, requestMetadata{id, ip, strings.TrimSpace(locale)})
+		w.Header().Set("X-Request-Id", id)
+		state := &responseState{ResponseWriter: w}
+		defer func() {
+			if v := recover(); v != nil {
+				if v == http.ErrAbortHandler {
+					panic(v)
+				}
+				slog.ErrorContext(ctx, "request panic", "request_id", id, "method", r.Method, "path", r.URL.Path, "panic_type", fmt.Sprintf("%T", v))
+				if state.started {
+					panic(http.ErrAbortHandler)
+				}
+				w.Header().Del("Content-Length")
+				w.Header().Set("Cache-Control", "no-store")
+				w.Header().Set("Content-Type", "application/problem+json")
+				w.WriteHeader(500)
+				_ = json.NewEncoder(w).Encode(serverProblem(500))
+			}
+		}()
+		next.ServeHTTP(state, r.WithContext(ctx))
+	})
+}

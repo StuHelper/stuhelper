@@ -289,7 +289,7 @@ func (*Extension) Search(ctx context.Context, q *sqlc.Queries, p sqlc.SearchCata
 	if p.Kind != "all" && p.Kind != "resource" {
 		return nil, nil
 	}
-	rows, err := q.SearchResources(ctx, sqlc.SearchResourcesParams{LastRank: p.LastRank, LastLabel: p.LastLabel, LastID: p.LastID, LastKind: p.LastKind, PageSize: p.PageSize, Query: p.Query, Kind: p.Kind, School: p.School, Campus: p.Campus, Department: p.Department, Words: p.Words})
+	rows, err := q.SearchResources(ctx, sqlc.SearchResourcesParams{Locale: app.RequestLocale(ctx), LastRank: p.LastRank, LastLabel: p.LastLabel, LastID: p.LastID, LastKind: p.LastKind, PageSize: p.PageSize, Query: p.Query, Kind: p.Kind, School: p.School, Campus: p.Campus, Department: p.Department, Words: p.Words})
 	hits := make([]sqlc.SearchCatalogRow, len(rows))
 	for i, row := range rows {
 		hits[i] = sqlc.SearchCatalogRow(row)

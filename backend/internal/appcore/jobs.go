@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+	"github.com/riverqueue/river/rivertype"
 	"go.uber.org/fx"
 )
 
@@ -25,8 +26,51 @@ type reaper struct {
 }
 
 func (w *reaper) Work(ctx context.Context, _ *river.Job[expireReplays]) error {
-	_, err := w.pool.Exec(ctx, "DELETE FROM platform.idempotency_replays WHERE expires_at <= now()")
-	return err
+	return PurgeBatches(ctx, w.pool, ExpireReplaysSQL)
+}
+
+const ExpireReplaysSQL = `DELETE FROM platform.idempotency_replays WHERE ctid=ANY(ARRAY(
+ SELECT ctid FROM platform.idempotency_replays WHERE expires_at<=now() ORDER BY expires_at LIMIT 1000 FOR UPDATE SKIP LOCKED))`
+const ExpireSessionsSQL = `DELETE FROM identity.sessions WHERE ctid=ANY(ARRAY(
+ SELECT ctid FROM identity.sessions WHERE expires_at<=now()-interval '7 days' ORDER BY expires_at LIMIT 1000 FOR UPDATE SKIP LOCKED))`
+const expireRevokedSQL = `DELETE FROM identity.sessions WHERE ctid=ANY(ARRAY(
+ SELECT ctid FROM identity.sessions WHERE revoked_at<=now()-interval '7 days' ORDER BY revoked_at LIMIT 1000 FOR UPDATE SKIP LOCKED))`
+
+func PurgeBatches(ctx context.Context, p *pgxpool.Pool, query string) error {
+	for {
+		tag, err := p.Exec(ctx, query)
+		if err != nil || tag.RowsAffected() < 1000 {
+			return err
+		}
+	}
+}
+
+type expireSessions struct{}
+
+func (expireSessions) Kind() string { return "expire_sessions" }
+
+type sessionReaper struct {
+	river.WorkerDefaults[expireSessions]
+	pool *pgxpool.Pool
+}
+
+func (w *sessionReaper) Work(ctx context.Context, _ *river.Job[expireSessions]) error {
+	if err := PurgeBatches(ctx, w.pool, ExpireSessionsSQL); err != nil {
+		return err
+	}
+	return PurgeBatches(ctx, w.pool, expireRevokedSQL)
+}
+
+type jobErrors struct{}
+
+func (jobErrors) HandleError(ctx context.Context, j *rivertype.JobRow, err error) *river.ErrorHandlerResult {
+	attrs := append(diagnosticAttrs(err), slog.String("kind", j.Kind), slog.Int("attempt", j.Attempt))
+	slog.LogAttrs(ctx, slog.LevelError, "job failed", attrs...)
+	return nil
+}
+func (jobErrors) HandlePanic(ctx context.Context, j *rivertype.JobRow, v any, _ string) *river.ErrorHandlerResult {
+	slog.ErrorContext(ctx, "job panic", "kind", j.Kind, "attempt", j.Attempt, "cause_type", fmt.Sprintf("%T", v))
+	return nil
 }
 
 type finalizeClosures struct{}
@@ -45,12 +89,13 @@ func (w *closureFinalizer) Work(ctx context.Context, _ *river.Job[finalizeClosur
 }
 
 func FinalizeExpiredClosures(ctx context.Context, pool *pgxpool.Pool, ext ...Extension) (int, error) {
+	var failures []error
 	total := 0
 	cursor := "00000000-0000-0000-0000-000000000000"
 	for {
 		ids, err := sqlc.New(pool).ExpiredClosures(ctx, cursor)
 		if err != nil || len(ids) == 0 {
-			return total, err
+			return total, errors.Join(append(failures, err)...)
 		}
 		for _, uid := range ids {
 			cursor = uid
@@ -73,9 +118,6 @@ func FinalizeExpiredClosures(ctx context.Context, pool *pgxpool.Pool, ext ...Ext
 				if _, err = tx.Exec(ctx, "DELETE FROM platform.role_bindings WHERE user_id=$1", uid); err != nil {
 					return err
 				}
-				if _, err = tx.Exec(ctx, "DELETE FROM core.review_drafts WHERE author_id=$1", uid); err != nil {
-					return err
-				}
 				for _, e := range ext {
 					if c, ok := e.(ClosureCleaner); ok {
 						if err = c.CloseAccount(ctx, tx, uid); err != nil {
@@ -94,12 +136,9 @@ func FinalizeExpiredClosures(ctx context.Context, pool *pgxpool.Pool, ext ...Ext
 				if ctx.Err() != nil {
 					return total, ctx.Err()
 				}
-				var state string
-				var dbError interface{ SQLState() string }
-				if errors.As(err, &dbError) {
-					state = dbError.SQLState()
-				}
-				slog.ErrorContext(ctx, "account closure finalization failed", "user_id", uid, "cause_type", fmt.Sprintf("%T", err), "sqlstate", state)
+				failures = append(failures, err)
+				attrs := append(diagnosticAttrs(err), slog.String("user_id", uid))
+				slog.LogAttrs(ctx, slog.LevelError, "account closure finalization failed", attrs...)
 			} else if finalized {
 				total++
 				for _, e := range ext {
@@ -139,6 +178,7 @@ func ReapDrafts(ctx context.Context, pool *pgxpool.Pool) error {
 func (b *Builder) jobs(p *pgxpool.Pool) (*river.Client[pgx.Tx], error) {
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &draftReaper{pool: p})
+	river.AddWorker(workers, &sessionReaper{pool: p})
 	river.AddWorker(workers, &reaper{pool: p})
 	river.AddWorker(workers, &closureFinalizer{pool: p, extensions: b.extensions})
 	for _, e := range b.extensions {
@@ -149,8 +189,9 @@ func (b *Builder) jobs(p *pgxpool.Pool) (*river.Client[pgx.Tx], error) {
 		}
 	}
 	cfg := &river.Config{
-		Schema: "platform", Workers: workers, Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 2}},
+		ErrorHandler: jobErrors{}, Schema: "platform", Workers: workers, Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 2}},
 		PeriodicJobs: []*river.PeriodicJob{
+			river.NewPeriodicJob(river.PeriodicInterval(time.Hour), func() (river.JobArgs, *river.InsertOpts) { return expireSessions{}, nil }, nil),
 			river.NewPeriodicJob(river.PeriodicInterval(time.Hour), func() (river.JobArgs, *river.InsertOpts) { return expireReviewDrafts{}, nil }, nil),
 			river.NewPeriodicJob(river.PeriodicInterval(time.Hour), func() (river.JobArgs, *river.InsertOpts) { return expireReplays{}, nil }, nil),
 			river.NewPeriodicJob(river.PeriodicInterval(time.Hour), func() (river.JobArgs, *river.InsertOpts) { return finalizeClosures{}, nil }, nil),

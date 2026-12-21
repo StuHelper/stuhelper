@@ -3,17 +3,23 @@ package app
 import (
 	"archive/zip"
 	"bytes"
+	"context"
+	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"testing/iotest"
 
+	"github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/catalog"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/media"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/resources"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/storage"
 )
 
 type resourceResult struct {
@@ -403,4 +409,143 @@ func TestResourcePagination(t *testing.T) {
 func TestResourceModerationMode(t *testing.T) {
 	f := reviewClients(t)
 	f.root.do("PUT", "admin/policies/resources.default_moderation_mode", `{"school":"east","value":"flagged","expected_revision":0}`, 422)
+}
+
+func TestUploadAbortAndDigestMismatch(t *testing.T) {
+	f := reviewClients(t)
+	m := f.member
+	m.do("POST", uploadPath, strings.Replace(uploadText, "resource_file", "avatar", 1), 422)
+	u := decode[media.Upload](t, m.do("POST", uploadPath, uploadText, 200))
+	f.root.do("DELETE", "media/uploads/"+u.ID, "", 404)
+	m.do("DELETE", "media/uploads/"+u.ID, "", 200)
+	body := strings.Replace(uploadText, "}", `,"expected_sha256":"`+strings.Repeat("0", 64)+`"}`, 1)
+	bad := decode[media.Upload](t, m.do("POST", uploadPath, body, 200))
+	m.headers = map[string]string{"Upload-Offset": "0", "Content-Type": "application/octet-stream"}
+	m.do("PATCH", "media/uploads/"+bad.ID+"/content", "hello", 422)
+	f.count(2, "SELECT count(*) FROM core.media_uploads WHERE id IN ($1,$2) AND cleaned AND state='aborted' AND asset_id IS NULL", u.ID, bad.ID)
+}
+
+func TestResourceDirectoryLimit(t *testing.T) {
+	f := reviewClients(t)
+	f.exec(`INSERT INTO core.resource_directories(school_id,course_id,names)
+ SELECT school_id,id,jsonb_build_object('zh-CN','Directory '||i) FROM core.courses,
+ generate_series(1,499-(SELECT count(*) FROM core.resource_directories WHERE course_id=$1))i WHERE id=$1`, f.course.ID)
+	const path = "admin/schools/east/resource-directories"
+	body := fmt.Sprintf(`{"course_id":%q,"names":{"zh-CN":"Last"},"status":"active"}`, f.course.ID)
+	f.root.do("POST", path, body, 200)
+	f.root.do("POST", path, strings.Replace(body, "Last", "Overflow", 1), 422)
+	f.count(500, "SELECT count(*) FROM core.resource_directories WHERE course_id=$1", f.course.ID)
+}
+
+type packageDriver struct {
+	storage.Driver
+	stats, opens, failAt int
+	afterStat            func()
+}
+
+func (d *packageDriver) Stat(ctx context.Context, k string) (int64, error) {
+	d.stats++
+	size, err := d.Driver.Stat(ctx, k)
+	if d.afterStat != nil {
+		d.afterStat()
+	}
+	return size, err
+}
+func (d *packageDriver) Open(ctx context.Context, k string) (io.ReadCloser, error) {
+	d.opens++
+	if d.opens == d.failAt {
+		return nil, storage.ErrNotFound
+	}
+	return d.Driver.Open(ctx, k)
+}
+func TestPackageReplayQuotaAndDisconnect(t *testing.T) {
+	f := reviewClients(t)
+	m := f.member
+	extensions := builtins(nil)
+	s := extensions[0].(*storage.Extension)
+	driver := &packageDriver{Driver: s.Driver}
+	s.Driver = driver
+	var err error
+	m.api, err = appcore.New(setup, extensions...).Build(m.api.Config(), m.api.Pool())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file string
+	if err = f.owner.QueryRow(t.Context(), `SELECT f.id::text FROM core.resource_files f JOIN core.resources r ON r.active_version_id=f.version_id WHERE r.state='published' LIMIT 1`).Scan(&file); err != nil {
+		t.Fatal(err)
+	}
+	const path = resourceList + "/packages"
+	body := fmt.Sprintf(`{"file_ids":[%q]}`, file)
+	m.headers = map[string]string{"Idempotency-Key": ""}
+	m.do("POST", path, body, 422)
+	m.headers["Idempotency-Key"] = "package-once"
+	type receipt struct {
+		ID   string
+		Path string `json:"download_path"`
+	}
+	first := decode[receipt](t, m.do("POST", path, body, 200))
+	if got := decode[receipt](t, m.do("POST", path, body, 200)); got != first || driver.stats != 1 {
+		t.Fatal(got, driver.stats)
+	}
+	m.do("POST", path, fmt.Sprintf(`{"file_ids":[%q]}`, f.course.ID), 409)
+	f.exec(`INSERT INTO core.resource_packages(owner_id,school_id,file_ids)
+ SELECT owner_id,school_id,file_ids FROM core.resource_packages,generate_series(1,19) WHERE id=$1`, first.ID)
+	m.do("POST", path, body, 200)
+	m.headers = nil
+	m.do("POST", path, body, 429)
+	f.count(20, "SELECT count(*) FROM core.resource_packages")
+	download := strings.TrimPrefix(first.Path, "/api/v1/")
+	driver.stats = 0
+	m.do("GET", download, "", 200)
+	if driver.stats != 1 || driver.opens != 1 {
+		t.Fatal(driver.stats, driver.opens)
+	}
+	var logs bytes.Buffer
+	previous := slog.Default()
+	defer slog.SetDefault(previous)
+	ConfigureLogging(&logs)
+	abort := func(stats, opens int) {
+		t.Helper()
+		logs.Reset()
+		driver.stats, driver.opens = 0, 0
+		defer func() {
+			if v := recover(); v != http.ErrAbortHandler || driver.stats != stats || driver.opens != opens {
+				t.Fatalf("abort=%v stats=%d opens=%d", v, driver.stats, driver.opens)
+			}
+			var event map[string]any
+			if err := json.Unmarshal(logs.Bytes(), &event); err != nil || event["operation"] != "downloadResourcePackage" || event["request_id"] == "" {
+				t.Fatal(logs.String(), err)
+			}
+		}()
+		m.do("GET", download, "", 200)
+	}
+	// A second object disappears after the complete manifest was validated.
+	f.exec("UPDATE core.resource_packages SET file_ids=file_ids||file_ids WHERE id=$1", first.ID)
+	driver.failAt = 2
+	abort(2, 2)
+	// No bytes may be read after authorization is revoked during preflight.
+	driver.failAt = 0
+	driver.afterStat = func() {
+		if driver.stats == 2 {
+			f.exec("UPDATE core.resources SET state='hidden'")
+		}
+	}
+	abort(2, 0)
+}
+
+func TestResourceSearchLocaleAndAvailability(t *testing.T) {
+	f := reviewClients(t)
+	f.exec(`UPDATE core.resource_categories SET names='{"zh-CN":"Base","fr-FR":"Cours"}' WHERE slug='slides'`)
+	m := f.member
+	const query = "search?school=east&kind=resource&q=Limits"
+	for locale, want := range map[string]string{"fr-FR": "Cours", "ru-RU": "Base"} {
+		m.headers = map[string]string{"Accept-Language": locale}
+		if s := m.do("GET", query, "", 200).Body.String(); !strings.Contains(s, want) {
+			t.Fatal(locale, s)
+		}
+	}
+	f.exec("UPDATE core.resources SET active_version_id=NULL WHERE title='Limits and continuity'")
+	if s := m.do("GET", query, "", 200).Body.String(); strings.Contains(s, "Limits and continuity") {
+		t.Fatal(s)
+	}
 }

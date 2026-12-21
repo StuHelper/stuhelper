@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
+	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/storage"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -19,6 +20,9 @@ func (e *Extension) complete(ctx context.Context, p *pgxpool.Pool, u *Upload, f 
 	defer cancel()
 	driver := e.Storage.Kind()
 	var owned string
+	delays := [...]time.Duration{100 * time.Millisecond, 200 * time.Millisecond, 500 * time.Millisecond, time.Second, 2 * time.Second}
+	attempt := 0
+	var waitingSince time.Time
 	defer func() {
 		if owned != "" && u.State != "ready" {
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -31,6 +35,9 @@ func (e *Extension) complete(ctx context.Context, p *pgxpool.Pool, u *Upload, f 
 		// Publish the result only after both the asset and the upload commit.
 		next := *u
 		err := pgx.BeginFunc(ctx, p, func(tx pgx.Tx) error {
+			if err := app.LockUserInTx(ctx, tx, uid, app.UserActiveOnly); err != nil {
+				return err
+			}
 			var state string
 			err := tx.QueryRow(ctx, `SELECT id::text,state FROM core.media_blobs WHERE storage_driver=$1 AND sha256=$2 AND state IN ('ready','uploading') FOR UPDATE`, driver, u.SHA).Scan(&id, &state)
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -64,10 +71,17 @@ func (e *Extension) complete(ctx context.Context, p *pgxpool.Pool, u *Upload, f 
 				return err
 			}
 		} else {
+			if waitingSince.IsZero() {
+				waitingSince = time.Now()
+			}
+			if time.Since(waitingSince) >= time.Minute {
+				return context.DeadlineExceeded
+			}
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
-			case <-time.After(100 * time.Millisecond):
+			case <-time.After(delays[attempt]):
+				attempt = min(attempt+1, len(delays)-1)
 			}
 		}
 	}
@@ -146,6 +160,13 @@ func (*Extension) PeriodicJobs() ([]*river.PeriodicJob, map[string]river.QueueCo
 	return jobs, map[string]river.QueueConfig{"media": {MaxWorkers: 2}}
 }
 func (e *Extension) expire(ctx context.Context, p *pgxpool.Pool) error {
+	if err := e.Storage.CleanTemps(ctx); err != nil {
+		return err
+	}
+	if err := app.PurgeBatches(ctx, p, `DELETE FROM core.media_uploads WHERE ctid=ANY(ARRAY(
+ SELECT ctid FROM core.media_uploads WHERE cleaned AND updated_at<now()-interval '1 day' ORDER BY updated_at LIMIT 1000 FOR UPDATE SKIP LOCKED))`); err != nil {
+		return err
+	}
 	for {
 		rows, err := p.Query(ctx, `WITH candidates AS (SELECT id FROM core.media_uploads WHERE NOT cleaned AND
  (state IN ('expired','aborted','ready') OR (state='open' AND expires_at<=now()) OR (state='completing' AND updated_at<now()-interval '2 hours')) LIMIT 200 FOR UPDATE SKIP LOCKED)

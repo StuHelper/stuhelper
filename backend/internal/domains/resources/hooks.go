@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
+	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
@@ -26,6 +27,13 @@ func (*Extension) MoveCatalog(ctx context.Context, tx pgx.Tx, p sqlc.MoveReviewT
 		return nil
 	}
 	if p.Source != p.Target {
+		var total int
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM core.resource_directories WHERE course_id IN ($1,$2)", p.Source, p.Target).Scan(&total); err != nil {
+			return err
+		}
+		if total > 500 {
+			return app.Invalid()
+		}
 		if _, err := tx.Exec(ctx, "UPDATE core.resource_directories SET course_id=$2,revision=revision+1,updated_at=now() WHERE course_id=$1", p.Source, p.Target); err != nil {
 			return err
 		}
@@ -52,6 +60,9 @@ func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error
 			return err
 		}
 	}
+	if _, err = tx.Exec(ctx, `UPDATE platform.moderation_tasks t SET state='failed',revision=t.revision+1,updated_at=now() FROM core.resources r WHERE r.uploader_id=$1 AND r.id=t.target_id AND t.module='resources' AND t.state='waiting' AND t.content_kind IN ('resource_delete_request','resource_appeal')`, uid); err != nil {
+		return err
+	}
 	_, err = tx.Exec(ctx, "DELETE FROM core.resource_packages WHERE owner_id=$1", uid)
 	return err
 }
@@ -66,8 +77,8 @@ type reaper struct {
 }
 
 func (w *reaper) Work(ctx context.Context, _ *river.Job[expire]) error {
-	_, err := w.p.Exec(ctx, "DELETE FROM core.resource_packages WHERE expires_at<=now()")
-	return err
+	return app.PurgeBatches(ctx, w.p, `DELETE FROM core.resource_packages WHERE ctid=ANY(ARRAY(
+ SELECT ctid FROM core.resource_packages WHERE expires_at<=now() ORDER BY expires_at LIMIT 1000))`)
 }
 func (*Extension) RegisterWorkers(w *river.Workers, p *pgxpool.Pool) error {
 	river.AddWorker(w, &reaper{p: p})

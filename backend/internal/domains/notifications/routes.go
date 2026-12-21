@@ -41,8 +41,9 @@ type UnreadByBox struct {
 	System      int64 `json:"system"`
 }
 type UnreadSummary struct {
-	Count int64       `json:"count"`
-	ByBox UnreadByBox `json:"by_box"`
+	LatestUpdatedAt *time.Time  `json:"latest_updated_at,omitempty"`
+	Count           int64       `json:"count"`
+	ByBox           UnreadByBox `json:"by_box"`
 }
 type NotificationPreferences struct {
 	ReplyEnabled bool  `json:"reply_enabled"`
@@ -147,7 +148,11 @@ func list(ctx context.Context, a *app.API, i *listInput) (NotificationPage, erro
 }
 func summary(ctx context.Context, q *sqlc.Queries, uid string, days int32) (UnreadSummary, error) {
 	r, err := q.NotificationUnreadCount(ctx, sqlc.NotificationUnreadCountParams{Uid: uid, UnreadDays: days})
-	return UnreadSummary{Count: r.Total, ByBox: UnreadByBox{Interaction: r.Interaction, Review: r.Review, System: r.System}}, err
+	var latest *time.Time
+	if r.LatestUpdatedAt.Valid {
+		latest = &r.LatestUpdatedAt.Time
+	}
+	return UnreadSummary{LatestUpdatedAt: latest, Count: r.Total, ByBox: UnreadByBox{Interaction: r.Interaction, Review: r.Review, System: r.System}}, err
 }
 func preferences(ctx context.Context, q *sqlc.Queries, uid string) (NotificationPreferences, error) {
 	r, err := q.NotificationPreferences(ctx, uid)
@@ -181,16 +186,7 @@ type notificationPreferencesInput struct {
 
 func mutate[T any](ctx context.Context, a *app.API, action, key string, in any, fn func(*sqlc.Queries, string) (T, error)) (*out[T], error) {
 	uid := app.Current(ctx).ID
-	opts := app.ReplayOptions{Pool: a.Pool(), Scope: "notifications." + action + ":" + uid, Key: key, Request: in, Authorize: func(tx pgx.Tx) error {
-		status, err := lockOwner(ctx, sqlc.New(tx), uid)
-		if err != nil {
-			return err
-		}
-		if status == "" {
-			return app.NotFound()
-		}
-		return nil
-	}}
+	opts := app.UserReplay(ctx, app.ReplayOptions{Pool: a.Pool(), Scope: "notifications." + action + ":" + uid, Key: key, Request: in}, app.UserAllowClosing)
 	return reply(app.RunAuthorized(ctx, opts, func(tx pgx.Tx) (T, error) { return fn(sqlc.New(tx), uid) }))
 }
 

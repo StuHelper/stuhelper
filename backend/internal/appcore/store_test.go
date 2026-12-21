@@ -43,6 +43,12 @@ func TestStore(t *testing.T) {
  RETURNING id::text`).Scan(&actor); err != nil {
 		t.Fatal("expected no default seeds", err)
 	}
+	ctx = context.WithValue(ctx, requestKey{}, Session{Principal: Principal{ID: actor}})
+	if _, err = owner.Exec(ctx, `WITH r AS (INSERT INTO platform.roles(code) VALUES('writer') RETURNING id),
+ perm AS (INSERT INTO platform.role_permissions(role_id,permission) SELECT id,'platform.policies.write' FROM r)
+ INSERT INTO platform.role_bindings(role_id,user_id) SELECT id,$1 FROM r`, actor); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = owner.Exec(ctx, PrintGrants(cfg)); err != nil {
 		t.Fatal(err)
 	}

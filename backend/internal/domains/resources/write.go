@@ -199,6 +199,13 @@ func modify(ctx context.Context, a *app.API, action, id, key string, expected in
 	uid := app.Current(ctx).ID
 	var r target
 	return reply(app.RunAuthorized(ctx, app.ReplayOptions{Pool: a.Pool(), Scope: "resources." + action + ":" + uid, Key: key, Request: body, Authorize: func(tx pgx.Tx) error {
+		policy := app.UserActiveOnly
+		if action == "withdraw" || action == "delete" {
+			policy = app.UserAllowClosing
+		}
+		if err := app.LockUserInTx(ctx, tx, uid, policy); err != nil {
+			return err
+		}
 		var err error
 		r, err = lock(ctx, tx, id)
 		if err != nil {
@@ -231,11 +238,8 @@ func removeDraft(ctx context.Context, tx pgx.Tx, r target) error {
 func (e *Extension) writes(a *app.API) {
 	app.Register(a, op("POST", schoolPath, "createResource"), write, func(ctx context.Context, i *createInput) (*out[receipt], error) {
 		uid := app.Current(ctx).ID
-		return reply(app.Run(ctx, a.Pool(), "resources.create:"+uid, i.Key, i, func(tx pgx.Tx) (receipt, error) {
-			var user string
-			if err := tx.QueryRow(ctx, "SELECT id::text FROM identity.users WHERE id=$1 AND "+app.ActiveUserSQL+" FOR SHARE", uid).Scan(&user); err != nil {
-				return receipt{}, err
-			}
+		opts := app.UserReplay(ctx, app.ReplayOptions{Pool: a.Pool(), Scope: "resources.create:" + uid, Key: i.Key, Request: i}, app.UserActiveOnly)
+		return reply(app.RunAuthorized(ctx, opts, func(tx pgx.Tx) (receipt, error) {
 			r := target{uid: uid, school: i.School}
 			err := tx.QueryRow(ctx, "SELECT id::text FROM core.schools WHERE slug=$1 AND status='active' FOR SHARE", i.School).Scan(&r.sid)
 			if err != nil {
@@ -293,7 +297,7 @@ func (e *Extension) writes(a *app.API) {
 		return modify(ctx, a, "request", i.ID, i.Key, 0, i, func(tx pgx.Tx, r target) (receipt, error) {
 			b := i.Body
 			uid := app.Current(ctx).ID
-			if strings.TrimSpace(b.Reason) == "" {
+			if b.Category != "" && moderation.CategoryCode(b.Category) == "" || strings.TrimSpace(b.Reason) == "" {
 				return receipt{}, app.Invalid()
 			}
 			if b.Kind == "report" {

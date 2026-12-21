@@ -22,6 +22,7 @@ type catalogWrite struct {
 type catalogTx struct {
 	*catalog.Writer
 	before, after any
+	recheck       func() error
 	target        string
 	campus        string
 }
@@ -53,18 +54,51 @@ func writeCatalog[T any](ctx context.Context, opt catalogWrite, change func(*cat
 			}
 			minimum = int64(settings.MinReviews)
 		}
+		// A merge may wait on the second row after resolving the first campus.
+		// Check all affected scopes again after the pair is locked, even on replay.
+		var campuses []string
 		w, err := catalog.NewWriter(ctx, tx, catalog.Options{
 			MinimumReviews: minimum, Move: opt.api.MoveCatalog,
 			School:    opt.school,
 			Exclusive: opt.exclusive,
-			Allows:    func(campus string) bool { return s.Allows(catalogManage, catalogScope(opt.school, campus)) },
+			Allows: func(campus string) error {
+				campuses = append(campuses, campus)
+				_, err := AuthorizeInTx(ctx, tx, catalogManage, catalogScope(opt.school, campus), reason)
+				return err
+			},
 		})
 		if err != nil {
 			return err
 		}
 		state = catalogTx{Writer: w, campus: opt.campus}
+		if opt.kind == "school" {
+			_, err = AuthorizeInTx(ctx, tx, "catalog.schools.manage", GlobalScope, reason)
+			return err
+		}
+		if opt.kind != "course" && opt.kind != "teacher" {
+			state.recheck = func() error {
+				_, err := AuthorizeInTx(ctx, tx, catalogManage, catalogScope(opt.school, ""), reason)
+				return err
+			}
+			if opt.action == "create" {
+				return state.recheck()
+			}
+		}
 		if opt.authorize != nil {
-			return opt.authorize(w)
+			if err := opt.authorize(w); err != nil {
+				return err
+			}
+			if opt.action == "merge" {
+				actor, err := SessionInTx(ctx, tx, reason)
+				if err != nil {
+					return err
+				}
+				for _, campus := range campuses {
+					if !actor.Allows(catalogManage, catalogScope(opt.school, campus)) {
+						return Forbidden()
+					}
+				}
+			}
 		}
 		return nil
 	}

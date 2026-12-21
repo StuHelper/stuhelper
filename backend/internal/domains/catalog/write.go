@@ -25,7 +25,7 @@ type Writer struct {
 	tx             pgx.Tx
 	q              *sqlc.Queries
 	school         School
-	allows         func(string) bool
+	allows         func(string) error
 	campuses       map[string]string
 }
 
@@ -35,7 +35,7 @@ type Options struct {
 	MinimumReviews int64
 	School         string
 	Exclusive      bool
-	Allows         func(campus string) bool
+	Allows         func(campus string) error
 }
 
 func NewWriter(ctx context.Context, tx pgx.Tx, opt Options) (*Writer, error) {
@@ -100,8 +100,11 @@ func (w *Writer) references(ctx context.Context, refs sqlc.CatalogReferencesPara
 	if !r.Valid || refs.Campus != "" && r.CampusSlug == "" {
 		return "", ErrInvalid
 	}
-	if w.allows == nil || !w.allows(r.CampusSlug) {
+	if w.allows == nil {
 		return "", ErrDenied
+	}
+	if err := w.allows(r.CampusSlug); err != nil {
+		return "", err
 	}
 	w.campuses[refs.Campus] = r.CampusSlug
 	return r.CampusSlug, nil

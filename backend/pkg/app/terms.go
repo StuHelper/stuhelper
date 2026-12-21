@@ -38,7 +38,13 @@ func (a *routes) termRoutes(read RoutePolicy) {
 		if reason == "" && !Current(ctx).IsSuperAdmin {
 			return nil, Invalid()
 		}
-		return contentOutput(Run(ctx, a.Pool(), "term.create:"+Current(ctx).ID+":"+in.School, in.Key, b, func(tx pgx.Tx) (reviews.Term, error) {
+		return contentOutput(RunAuthorized(ctx, ReplayOptions{Pool: a.Pool(), Scope: "term.create:" + Current(ctx).ID + ":" + in.School, Key: in.Key, Request: b, Authorize: func(tx pgx.Tx) error {
+			if _, err := sqlc.New(tx).LockSchoolShare(ctx, in.School); err != nil {
+				return err
+			}
+			_, err := AuthorizeInTx(ctx, tx, catalogManage, in.AuthorizationScope(), reason)
+			return err
+		}}, func(tx pgx.Tx) (reviews.Term, error) {
 			t, err := reviewService(ctx, sqlc.New(tx)).CreateTerm(ctx, in.School, reviews.Term{Code: b.Code, Name: b.Name, Status: b.Status, StartsOn: b.StartsOn, EndsOn: b.EndsOn})
 			if err != nil {
 				return t, err
@@ -53,6 +59,9 @@ func (a *routes) termRoutes(read RoutePolicy) {
 			s := reviewService(ctx, sqlc.New(tx))
 			t, e := s.LockTerm(ctx, in.School, in.ID)
 			if e != nil {
+				return AuditEvent{}, e
+			}
+			if _, e = AuthorizeInTx(ctx, tx, catalogManage, in.AuthorizationScope(), b.Reason); e != nil {
 				return AuditEvent{}, e
 			}
 			if b.Expected != t.Revision {

@@ -111,7 +111,7 @@ func TestNotificationCatalog(t *testing.T) {
 		t.Fatalf("unexpected catalog: %v", titles)
 	}
 	for _, title := range titles {
-		ev := app.NotificationEvent{ActorID: "anonymous", TitleKey: title.(string), TargetKind: "community_post", TargetID: "01999999-9999-7000-8000-000000000001", SourceModule: "community", ReasonCode: "free text", Params: app.NotificationParams{School: "private text"}}
+		ev := app.NotificationEvent{ActorID: "anonymous", TitleKey: title.(string), TargetKind: "community_post", TargetID: "01999999-9999-7000-8000-000000000001", SourceModule: "community", ReasonCode: "SECRET-CATEGORY", Params: app.NotificationParams{School: "private text"}}
 		switch {
 		case strings.HasPrefix(ev.TitleKey, "account."):
 			ev.TargetKind, ev.TargetID, ev.SourceModule = "account", "", "identity"

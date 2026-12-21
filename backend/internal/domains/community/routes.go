@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/moderation"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -33,7 +34,7 @@ func request(ctx context.Context, a *app.API, key, id, code string, b CommunityR
 		if err != nil {
 			return CommunityReceipt{}, err
 		}
-		if strings.TrimSpace(b.Reason) == "" {
+		if b.Category != "" && moderation.CategoryCode(b.Category) == "" || strings.TrimSpace(b.Reason) == "" {
 			return CommunityReceipt{}, app.Invalid()
 		}
 		if b.Kind == "report" && (!t.live || t.State != "published") {

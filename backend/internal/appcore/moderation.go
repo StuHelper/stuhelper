@@ -261,6 +261,9 @@ func (a *API) decideOne(ctx context.Context, in *DecideInput) (*output[DecisionR
 func (a *API) decide(ctx context.Context, key string, filter Scope, refs []taskRef, d moderation.Decision, batch bool) ([]DecisionReceipt, error) {
 	s := CurrentSession(ctx)
 	d.Reason = strings.TrimSpace(d.Reason)
+	if d.Category != "" && moderation.CategoryCode(d.Category) == "" {
+		return nil, Invalid()
+	}
 	if d.Reason == "" && !s.IsSuperAdmin {
 		return nil, Invalid()
 	}
@@ -363,6 +366,9 @@ func (a *API) LockTargets(ctx context.Context, tx pgx.Tx, tasks []moderation.Tas
 }
 
 func (a *API) CompleteDecision(ctx context.Context, tx pgx.Tx, t moderation.Task, d moderation.Decision, action string) (DecisionReceipt, error) {
+	if d.Category != "" && moderation.CategoryCode(d.Category) == "" {
+		return DecisionReceipt{}, Invalid()
+	}
 	s := Current(ctx)
 	targetRev, targetState, err := a.handlers[t.ContentKind].ApplyDecision(ctx, tx, t, d)
 	if err != nil {

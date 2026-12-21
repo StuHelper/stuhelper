@@ -122,6 +122,9 @@ func (a *routes) structureRoutes() {
 			if err != nil {
 				return c, err
 			}
+			if err = tx.recheck(); err != nil {
+				return c, err
+			}
 			if c.Revision != b.Revision {
 				return c, Conflict()
 			}
@@ -148,6 +151,9 @@ func (a *routes) structureRoutes() {
 			if err != nil {
 				return d, err
 			}
+			if err = tx.recheck(); err != nil {
+				return d, err
+			}
 			if d.Revision != b.Revision {
 				return d, Conflict()
 			}
@@ -172,6 +178,9 @@ func (a *routes) structureRoutes() {
 		return writeCatalog(ctx, opt, func(tx *catalogTx) (catalog.Taxonomy, error) {
 			t, err := tx.Taxonomy(ctx, in.Kind, in.ID)
 			if err != nil {
+				return t, err
+			}
+			if err = tx.recheck(); err != nil {
 				return t, err
 			}
 			if t.Revision != in.Body.Revision {

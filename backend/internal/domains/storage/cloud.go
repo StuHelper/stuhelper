@@ -44,32 +44,42 @@ func (b *bucket) Kind() string {
 	}
 	return "s3"
 }
-func cloudError(err error) error {
+func (b *bucket) cloudError(op string, err error) error {
+	if err == nil {
+		return nil
+	}
 	var e interface{ HTTPStatusCode() int }
 	var ce *cos.ErrorResponse
-	if errors.As(err, &e) && e.HTTPStatusCode() == 404 || errors.As(err, &ce) && ce.Response != nil && ce.Response.StatusCode == 404 {
+	status := 0
+	if errors.As(err, &e) {
+		status = e.HTTPStatusCode()
+	} else if errors.As(err, &ce) && ce.Response != nil {
+		status = ce.Response.StatusCode
+	}
+	if status == 404 {
 		return ErrNotFound
 	}
-	if err != nil {
-		return ErrStorage
-	}
-	return nil
+	return diagnose(b.Kind(), op, "upstream_error", status, err)
 }
-func (b *bucket) HealthCheck(ctx context.Context) error {
+func (b *bucket) HealthCheck(ctx context.Context) (err error) {
+	defer wrap(ctx, b.Kind(), "healthcheck", &err)
+
 	if b.c != nil {
 		_, err := b.c.Bucket.Head(ctx)
-		return cloudError(err)
+		return b.cloudError("healthcheck", err)
 	}
-	_, err := b.s.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: b.bucket})
-	return cloudError(err)
+	_, err = b.s.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: b.bucket})
+	return b.cloudError("healthcheck", err)
 }
-func (b *bucket) Put(ctx context.Context, k string, f *os.File) error {
+func (b *bucket) Put(ctx context.Context, k string, f *os.File) (err error) {
+	defer wrap(ctx, b.Kind(), "put", &err)
+
 	if !valid(k) {
 		return ErrKey
 	}
 	if b.c != nil {
 		_, _, err := b.c.Object.Upload(ctx, k, f.Name(), &cos.MultiUploadOptions{PartSize: 8, ThreadPoolSize: 2})
-		return cloudError(err)
+		return b.cloudError("put", err)
 	}
 	if _, err := f.Seek(0, 0); err != nil {
 		return err
@@ -81,11 +91,11 @@ func (b *bucket) Put(ctx context.Context, k string, f *os.File) error {
 	const chunk = 8 << 20
 	if stat.Size() <= chunk {
 		_, err = b.s.PutObject(ctx, &s3.PutObjectInput{Bucket: b.bucket, Key: &k, Body: f})
-		return cloudError(err)
+		return b.cloudError("put", err)
 	}
 	up, err := b.s.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{Bucket: b.bucket, Key: &k})
 	if err != nil {
-		return cloudError(err)
+		return b.cloudError("put", err)
 	}
 	done := false
 	defer func() {
@@ -100,56 +110,64 @@ func (b *bucket) Put(ctx context.Context, k string, f *os.File) error {
 		n := int32(len(parts) + 1)
 		part, err := b.s.UploadPart(ctx, &s3.UploadPartInput{Bucket: b.bucket, Key: &k, UploadId: up.UploadId, PartNumber: &n, Body: io.NewSectionReader(f, start, min(chunk, stat.Size()-start))})
 		if err != nil {
-			return cloudError(err)
+			return b.cloudError("put", err)
 		}
 		parts = append(parts, types.CompletedPart{PartNumber: &n, ETag: part.ETag})
 	}
 	_, err = b.s.CompleteMultipartUpload(ctx, &s3.CompleteMultipartUploadInput{Bucket: b.bucket, Key: &k, UploadId: up.UploadId, MultipartUpload: &types.CompletedMultipartUpload{Parts: parts}})
 	done = err == nil
-	return cloudError(err)
+	return b.cloudError("put", err)
 
 }
-func (b *bucket) Stat(ctx context.Context, k string) (int64, error) {
+func (b *bucket) Stat(ctx context.Context, k string) (size int64, err error) {
+	defer wrap(ctx, b.Kind(), "stat", &err)
+
 	if !valid(k) {
 		return 0, ErrKey
 	}
 	if b.c != nil {
 		r, err := b.c.Object.Head(ctx, k, nil)
 		if err != nil {
-			return 0, cloudError(err)
+			return 0, b.cloudError("stat", err)
 		}
 		return strconv.ParseInt(r.Header.Get("Content-Length"), 10, 64)
 	}
 	r, err := b.s.HeadObject(ctx, &s3.HeadObjectInput{Bucket: b.bucket, Key: &k})
 	if err != nil {
-		return 0, cloudError(err)
+		return 0, b.cloudError("stat", err)
 	}
 	return aws.ToInt64(r.ContentLength), nil
 }
-func (b *bucket) Delete(ctx context.Context, k string) error {
+func (b *bucket) Delete(ctx context.Context, k string) (err error) {
+	defer wrap(ctx, b.Kind(), "delete", &err)
+
 	if !valid(k) {
 		return ErrKey
 	}
 	if b.c != nil {
 		_, err := b.c.Object.Delete(ctx, k)
-		return cloudError(err)
+		return b.cloudError("delete", err)
 	}
-	_, err := b.s.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: b.bucket, Key: &k})
-	return cloudError(err)
+	_, err = b.s.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: b.bucket, Key: &k})
+	return b.cloudError("delete", err)
 }
-func (b *bucket) Open(ctx context.Context, k string) (io.ReadCloser, error) {
+func (b *bucket) Open(ctx context.Context, k string) (reader io.ReadCloser, err error) {
+	defer wrap(ctx, b.Kind(), "open", &err)
+
 	return b.read(ctx, k, "")
 }
-func (b *bucket) OpenRange(ctx context.Context, k string, start, n int64) (io.ReadCloser, error) {
+func (b *bucket) OpenRange(ctx context.Context, k string, start, n int64) (reader io.ReadCloser, err error) {
+	defer wrap(ctx, b.Kind(), "openrange", &err)
+
 	if start < 0 || n < 1 {
 		return nil, ErrKey
 	}
 	return b.read(ctx, k, fmt.Sprintf("bytes=%d-%d", start, start+n-1))
 }
-func checkRange(body io.ReadCloser, requested, received string) (io.ReadCloser, error) {
+func checkRange(driver string, body io.ReadCloser, requested, received string) (io.ReadCloser, error) {
 	if requested != "" && !strings.HasPrefix(received, strings.Replace(requested, "=", " ", 1)+"/") {
 		_ = body.Close()
-		return nil, ErrStorage
+		return nil, diagnose(driver, "open_range", "range_mismatch", 0, ErrStorage)
 	}
 	return body, nil
 }
@@ -160,9 +178,9 @@ func (b *bucket) read(ctx context.Context, k, span string) (io.ReadCloser, error
 	if b.c != nil {
 		r, err := b.c.Object.Get(ctx, k, &cos.ObjectGetOptions{Range: span})
 		if err != nil {
-			return nil, cloudError(err)
+			return nil, b.cloudError("read", err)
 		}
-		return checkRange(r.Body, span, r.Header.Get("Content-Range"))
+		return checkRange(b.Kind(), r.Body, span, r.Header.Get("Content-Range"))
 	}
 	in := &s3.GetObjectInput{Bucket: b.bucket, Key: &k}
 	if span != "" {
@@ -170,7 +188,7 @@ func (b *bucket) read(ctx context.Context, k, span string) (io.ReadCloser, error
 	}
 	r, err := b.s.GetObject(ctx, in)
 	if err != nil {
-		return nil, cloudError(err)
+		return nil, b.cloudError("read", err)
 	}
-	return checkRange(r.Body, span, aws.ToString(r.ContentRange))
+	return checkRange(b.Kind(), r.Body, span, aws.ToString(r.ContentRange))
 }

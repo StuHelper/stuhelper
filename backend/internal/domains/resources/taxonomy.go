@@ -254,6 +254,15 @@ func (*Extension) taxonomy(a *app.API) {
 					}
 					err = tx.QueryRow(ctx, sql+" RETURNING id::text,revision", args...).Scan(&v.ID, &v.Revision)
 				default:
+					if before == nil {
+						var count int
+						if err = tx.QueryRow(ctx, "SELECT count(*) FROM core.resource_directories WHERE course_id=$1", v.Course).Scan(&count); err != nil {
+							return v, err
+						}
+						if count >= 500 {
+							return v, app.Invalid()
+						}
+					}
 					if before != nil && (before.Course != v.Course || v.Parent == id) {
 						return v, app.Invalid()
 					}

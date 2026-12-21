@@ -1,0 +1,443 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/StuHelper/stuhelper/backend/db/sqlc"
+	"github.com/StuHelper/stuhelper/backend/internal/appcore"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/community"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/media"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/notifications"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/reviews"
+	"github.com/jackc/pgx/v5"
+)
+
+func (f reviewFixture) newDraftBody() string {
+	return fmt.Sprintf(`{"school":"east","kind":"course","target_kind":"course","target_id":%q,"payload":{"body":"draft"}}`, f.course.ID)
+}
+
+const uploadText = `{"purpose":"resource_file","filename":"notes.txt","declared_size":5}`
+const uploadPath = "media/uploads?school=east"
+const resourceList = "schools/east/resources"
+
+func (f reviewFixture) resourceDraft() (resourceResult, string) {
+	m, t := f.member, f.member.t
+	t.Helper()
+	u := decode[media.Upload](t, m.do("POST", uploadPath, uploadText, 200))
+	m.headers = map[string]string{"Upload-Offset": "0", "Content-Type": "application/octet-stream"}
+	u = decode[media.Upload](t, m.do("PATCH", "media/uploads/"+u.ID+"/content", "hello", 200))
+	m.headers = nil
+	var cat string
+	if err := f.owner.QueryRow(t.Context(), `SELECT k.id::text FROM core.resource_categories k JOIN core.schools s ON k.school_id=s.id WHERE s.slug='east' AND k.slug='slides'`).Scan(&cat); err != nil {
+		t.Fatal(err)
+	}
+	body := fmt.Sprintf(`{"title":"Notes","origin_kind":"original","category_id":%q,"course_id":%q,"media_asset_ids":[%q]}`, cat, f.course.ID, u.Asset)
+	return decode[resourceResult](t, m.do("POST", resourceList, body, 200)), body
+}
+
+func TestConformanceClosing(t *testing.T) {
+	f := reviewClients(t)
+	m := f.member
+	r := f.post()
+	review := "reviews/" + r.ShortCode
+	draft := decode[reviews.ReviewDraft](t, m.do("POST", draftList, f.newDraftBody(), 200))
+	postBody := `{"zone":"mutual_aid","channel":"errand","title":"Pickup","body":"Book","mutual_aid":{"contact_hint":"private"}}`
+	p := decode[community.CommunityReceipt](t, m.do("POST", posts, postBody, 200))
+	post := "community/posts/" + p.Code
+	c := decode[community.CommunityReceipt](t, m.do("POST", post+"/comments", `{"body":"reply"}`, 200))
+	resource, body := f.resourceDraft()
+	path := "resources/" + resource.ID
+	m.do("POST", path+"/submit", rev1, 200)
+	m.headers = map[string]string{"Idempotency-Key": "upload-replay"}
+	u := decode[media.Upload](t, m.do("POST", uploadPath, uploadText, 200))
+	m.headers = nil
+	m.do("POST", "profile/closure", "", 200)
+	for _, tc := range []struct{ method, path, body string }{
+		{"PATCH", "profile/me", `{"bio":"late"}`}, {"POST", "favorites/folders", `{"name":"new"}`},
+		{"POST", posts, square + "}"}, {"POST", post + "/comments", `{"body":"late"}`}, {"PUT", post + "/like", ""},
+		{"POST", draftList, f.newDraftBody()}, {"POST", reviewList, f.body()}, {"POST", review + "/replies", `{"body":"late"}`},
+		{"POST", review + "/actions", `{"action":"append","body":"late"}`}, {"PUT", review + "/vote", `{"vote":1}`},
+		{"PATCH", review, `{"expected_revision":1,"body":"late"}`}, {"POST", draftList + "/" + draft.ID + "/publish", rev1},
+		{"POST", resourceList, body}, {"PUT", path, strings.Replace(body, "{", `{"expected_revision":2,`, 1)}, {"POST", path + "/submit", rev1},
+		{"POST", uploadPath, uploadText},
+	} {
+		if err := decode[Problem](t, m.do(tc.method, tc.path, tc.body, 403)); err.Code != "forbidden" {
+			t.Fatalf("%s: %v", tc.path, err)
+		}
+	}
+	m.headers = map[string]string{"Idempotency-Key": "upload-replay"}
+	m.do("POST", uploadPath, uploadText, 403)
+	m.headers = map[string]string{"Upload-Offset": "0", "Content-Type": "application/octet-stream"}
+	m.do("PATCH", "media/uploads/"+u.ID+"/content", "hello", 403)
+	m.headers = nil
+	if got := m.do("GET", "favorites/folders", "", 200).Body.String(); !strings.Contains(got, `"items":[]`) {
+		t.Fatal(got)
+	}
+	f.count(0, "SELECT count(*) FROM core.favorite_folders")
+	if got := f.root.do("GET", post, "", 200).Body.String(); strings.Contains(got, "contact_hint") {
+		t.Fatal(got)
+	}
+	if got := f.root.do("GET", post+"/comments", "", 200).Body.String(); strings.Contains(got, `"is_post_author":true`) {
+		t.Fatal(got)
+	}
+	m.do("GET", inbox, "", 200)
+	m.do("POST", inbox+"/read-all", "", 200)
+	m.do("DELETE", "community/comments/"+c.ID, rev1, 200)
+	m.do("DELETE", post, rev1, 200)
+	m.do("DELETE", draftList+"/"+draft.ID, "", 204)
+	m.do("POST", review+"/actions", `{"action":"withdraw"}`, 200)
+	m.do("POST", path+"/withdraw", `{"expected_revision":2}`, 200)
+	m.do("DELETE", path, `{"expected_revision":3}`, 200)
+	m.do("DELETE", "profile/closure", "", 204)
+	m.do("GET", "favorites/folders", "", 200)
+	f.count(1, "SELECT count(*) FROM core.favorite_folders")
+}
+
+func TestConformanceLateWrites(t *testing.T) {
+	f := reviewClients(t)
+	ctx := t.Context()
+	var profile, draft <-chan int
+	err := pgx.BeginFunc(ctx, f.owner, func(tx pgx.Tx) error {
+		// An uncommitted tombstone is invisible to the request's session lookup.
+		var uid string
+		if err := tx.QueryRow(ctx, `UPDATE identity.users SET status='closing',closure_effective_at=now() WHERE username='member' RETURNING id::text`).Scan(&uid); err != nil {
+			return err
+		}
+		n, err := sqlc.New(tx).FinalizeClosure(ctx, uid)
+		if err != nil || n != 1 {
+			return fmt.Errorf("finalize %d: %w", n, err)
+		}
+		profile = requestStatus(f.member, "PATCH", "profile/me", `{"display_name":"late","bio":"late"}`)
+		draft = requestStatus(f.member, "POST", draftList, f.newDraftBody())
+		f.waitBlocked(tx, 2)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, b := <-profile, <-draft; a != 403 || b != 403 {
+		t.Fatalf("profile %d draft %d", a, b)
+	}
+	f.count(1, `SELECT count(*) FROM identity.users WHERE status='disabled' AND display_name='Deleted User' AND bio=''`)
+	f.count(0, "SELECT count(*) FROM core.review_drafts")
+}
+
+func TestConformanceClosureCleaner(t *testing.T) {
+	f := reviewClients(t)
+	m := f.member
+	published := f.post()
+	path := "reviews/" + published.ShortCode
+	m.do("POST", draftList, f.newDraftBody(), 200)
+	f.policy(modePolicy, `"pending"`, 0)
+	pending := f.post()
+	m.do("POST", path+"/actions", `{"action":"append","body":"held"}`, 200)
+	f.policy(modePolicy, `"flagged"`, 1)
+	m.do("POST", path+"/replies", `{"body":"held reply"}`, 200)
+	hidden := f.post()
+	f.exec("UPDATE core.reviews SET state='hidden' WHERE id=$1", hidden.ID)
+	resource, _ := f.resourceDraft()
+	sub := decode[resourceResult](t, m.do("POST", "resources/"+resource.ID+"/submit", rev1, 200))
+	f.decision(sub.Task, "approve")
+	m.do("POST", "resources/"+resource.ID+"/requests", `{"kind":"delete_request","reason":"remove"}`, 200)
+	f.exec(`INSERT INTO platform.moderation_tasks(ticket_no,school_id,module,content_kind,target_id,reporter_id)
+ SELECT 'RV900000000001',school_id,'resources','resource_appeal',id,uploader_id FROM core.resources WHERE id=$1`, resource.ID)
+	f.count(6, "SELECT count(*) FROM platform.moderation_tasks WHERE state='waiting' AND module IN ('reviews','resources')")
+	f.exec("UPDATE identity.users SET status='closing',closure_effective_at=now() WHERE username='member'")
+	if n, err := FinalizeExpiredClosures(t.Context(), m.api.Pool()); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+	f.count(0, "SELECT count(*) FROM core.review_drafts")
+	f.count(3, "SELECT count(*) FROM core.reviews WHERE state='withdrawn'")
+	f.count(1, "SELECT count(*) FROM core.review_appends WHERE state='removed'")
+	f.count(6, "SELECT count(*) FROM platform.moderation_tasks WHERE state='failed'")
+	f.count(1, "SELECT count(*) FROM core.resources WHERE id=$1 AND state='published'", resource.ID)
+	f.root.do("GET", path, "", 200)
+	f.root.do("GET", "reviews/"+pending.ShortCode, "", 404)
+}
+
+func TestConformanceRevokeDuringWrite(t *testing.T) {
+	f := reviewClients(t)
+	ctx := t.Context()
+	f.policy(modePolicy, `"published"`, 0)
+	role := f.root.createRole("operator", "platform.policies.write", catalogManage)
+	var target string
+	if err := f.owner.QueryRow(ctx, `SELECT id::text FROM core.courses WHERE id<>$1 AND school_id=(SELECT school_id FROM core.courses WHERE id=$1) LIMIT 1`, f.course.ID).Scan(&target); err != nil {
+		t.Fatal(err)
+	}
+	const prefix = "admin/schools/east/"
+	for _, tc := range []struct{ name, lock, arg, method, path, body string }{
+		{"policy", "SELECT 1 FROM platform.policies WHERE key=$1 FOR UPDATE", "reviews." + modePolicy, "PUT", "admin/policies/reviews." + modePolicy, `{"value":"pending","school":"east","reason":"test","expected_revision":1}`},
+		{"term", "SELECT 1 FROM core.terms WHERE id=$1 FOR UPDATE", f.terms[0].ID, "PATCH", prefix + "terms/" + f.terms[0].ID, `{"expected_revision":1,"name":"new","reason":"test"}`},
+		{"course", "SELECT 1 FROM core.courses WHERE id=$1 FOR UPDATE", f.course.ID, "PATCH", prefix + "courses/" + f.course.ID, `{"revision":1,"name":"new","reason":"test"}`},
+		{"merge", "SELECT 1 FROM core.schools WHERE slug=$1 FOR UPDATE", "east", "POST", prefix + "courses/" + f.course.ID + "/merge", fmt.Sprintf(`{"source_revision":1,"target_revision":1,"target_id":%q,"reason":"test"}`, target)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			binding := f.root.grant("member", role, "")
+			var status <-chan int
+			err := pgx.BeginFunc(ctx, f.owner, func(tx pgx.Tx) error {
+				if _, err := tx.Exec(ctx, tc.lock, tc.arg); err != nil {
+					return err
+				}
+				status = requestStatus(f.member, tc.method, tc.path, tc.body)
+				f.waitBlocked(tx, 1)
+				_, err := tx.Exec(ctx, "DELETE FROM platform.role_bindings WHERE id=$1", binding)
+				return err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := <-status; got != 403 {
+				t.Fatal(got)
+			}
+		})
+	}
+}
+
+func TestConformanceModerationCategories(t *testing.T) {
+	f := reviewClients(t)
+	root, m := f.root, f.member
+	r := f.post()
+	path := "reviews/" + r.ShortCode
+	p := decode[community.CommunityReceipt](t, m.do("POST", posts, square+"}", 200))
+	resource, _ := f.resourceDraft()
+	m.do("POST", "resources/"+resource.ID+"/submit", rev1, 200)
+	const bad = `{"kind":"report","category":"SECRET-CATEGORY","reason":"test"}`
+	root.do("POST", "resources/"+resource.ID+"/requests", bad, 422)
+	root.do("POST", "community/posts/"+p.Code+"/requests", bad, 422)
+	root.do("POST", path+"/actions", strings.Replace(bad, "kind", "action", 1), 422)
+	summary := decode[moderationSummary](t, root.do("GET", "admin/moderation/summary", "", 200))
+	if len(summary.Kinds) == 0 {
+		t.Fatal("missing moderation registry")
+	}
+	const invalid = `{"action":"approve","expected_revision":1,"category":"SECRET-CATEGORY"}`
+	for i, spec := range summary.Kinds {
+		var id string
+		err := f.owner.QueryRow(t.Context(), `INSERT INTO platform.moderation_tasks(ticket_no,school_id,module,content_kind,target_id)
+ SELECT $1,school_id,$2,$3,uuidv7() FROM core.reviews WHERE id=$4 RETURNING id::text`, fmt.Sprintf("RV%012d", i+1), spec.Module, spec.Kind, r.ID).Scan(&id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := decode[Problem](t, root.do("POST", decisionPath(id), invalid, 422)); got.Code != "invalid" {
+			t.Fatal(spec.Kind, got)
+		}
+	}
+	root.do("POST", reviewAdmin+r.ID+"/moderate", invalid, 422)
+	root.do("POST", reviewAdmin+r.ID+"/moderate", `{"action":"hide","expected_revision":1,"category":"spam"}`, 200)
+	root.do("POST", reviewAdmin+r.ID+"/moderate", `{"action":"restore","expected_revision":2,"category":"spam"}`, 200)
+	for _, url := range []string{path, reviewList} {
+		got := m.do("GET", url, "", 200).Body.String()
+		if strings.Contains(got, "SECRET-CATEGORY") || strings.Contains(got, `"moderation_reason_code":"spam"`) {
+			t.Fatal(got)
+		}
+	}
+	f.count(0, "SELECT count(*) FROM platform.moderation_tasks WHERE category='SECRET-CATEGORY'")
+}
+
+func TestConformanceVotes(t *testing.T) {
+	f := reviewClients(t)
+	r := f.post()
+	reply := decode[reviews.Review](t, f.root.do("POST", "reviews/"+r.ShortCode+"/replies", `{"body":"response"}`, 200))
+	f.member.do("PUT", "reviews/"+reply.ShortCode+"/vote", `{"vote":1}`, 200)
+	check := func(visible bool) {
+		if got := f.member.do("GET", "me/review-votes", "", 200).Body.String(); strings.Contains(got, reply.ID) != visible {
+			t.Fatal(got)
+		}
+	}
+	check(true)
+	f.exec("UPDATE core.reviews SET state='hidden' WHERE id=$1", r.ID)
+	check(false)
+	f.exec("UPDATE core.reviews SET state='published' WHERE id=$1", r.ID)
+	f.exec("UPDATE core.schools SET status='inactive' WHERE slug='east'")
+	check(false)
+}
+
+func TestConformanceUnreadTimestamp(t *testing.T) {
+	f := reviewClients(t)
+	get := func() notifications.UnreadSummary {
+		return decode[notifications.UnreadSummary](t, f.member.do("GET", unread, "", 200))
+	}
+	if get().LatestUpdatedAt != nil {
+		t.Fatal("empty inbox")
+	}
+	f.exec(`INSERT INTO core.notifications(owner_id,box,kind,source_module,target_kind,title_key,updated_at)
+ SELECT id,'interaction','interaction','community','community_post','interaction.like',now()-interval '1 hour' FROM identity.users WHERE username='member'`)
+	first := get()
+	f.exec("UPDATE core.notifications SET updated_at=now(),actor_count=actor_count+1")
+	second := get()
+	if first.Count != 1 || second.Count != first.Count || first.LatestUpdatedAt == nil || second.LatestUpdatedAt == nil || !second.LatestUpdatedAt.After(*first.LatestUpdatedAt) {
+		t.Fatal(first, second)
+	}
+}
+
+type planNode struct {
+	Type     string     `json:"Node Type"`
+	Relation string     `json:"Relation Name"`
+	Index    string     `json:"Index Name"`
+	Children []planNode `json:"Plans"`
+}
+
+func TestConformanceGenericPlans(t *testing.T) {
+	f := reviewClients(t)
+	f.post()
+	// Give the planner meaningful statistics and skew, without disabling scans.
+	f.exec(`INSERT INTO core.courses(short_code,school_id,course_code,name)
+ SELECT (8000000000+i)::text,id,'TEST'||i,'Catalog '||i FROM core.schools CROSS JOIN generate_series(1,3500) i WHERE slug='east';
+ INSERT INTO core.reviews(short_code,school_id,kind,target_kind,target_id,author_id,term_id,body,state,ratings)
+ SELECT (8000000000+i)::text,school_id,kind,target_kind,uuidv7(),author_id,term_id,'Review','published',ratings FROM core.reviews CROSS JOIN generate_series(1,3500) i;
+ INSERT INTO core.community_posts(short_code,school_id,zone,channel,author_id,state,title,body)
+ SELECT (8000000000+i)::text,s.id,'square','campus',u.id,'published','Title','Body' FROM core.schools s,identity.users u,generate_series(1,3500)i WHERE s.slug='east' AND u.username='member';
+ INSERT INTO core.resources(short_code,school_id,course_id,uploader_id,category_id,title,origin_kind,state,published_at)
+ SELECT (8000000000+i)::text,school_id,course_id,uploader_id,category_id,'File','original','published',now()-i*interval '1 minute' FROM core.resources CROSS JOIN generate_series(1,3500)i;
+ INSERT INTO core.notifications(owner_id,box,kind,source_module,target_kind,title_key,updated_at)
+ SELECT id,'system','account','identity','account','account.closure_requested',now()-i*interval '1 hour' FROM identity.users CROSS JOIN generate_series(1,3500)i;
+ INSERT INTO identity.sessions(user_id,token_hash,csrf_token,expires_at)
+ SELECT id,i::text::bytea,'test',now()+i*interval '1 hour' FROM identity.users CROSS JOIN generate_series(1,4000)i WHERE username='member';
+ INSERT INTO platform.idempotency_replays(scope,idempotency_key,request_hash,status_code,response_body,expires_at)
+ SELECT 'test',i::text,''::bytea,200,'{}',now()+i*interval '1 hour' FROM generate_series(1,4000)i;
+ ANALYZE core.notifications,core.courses,core.reviews,core.resources,core.community_posts,identity.sessions,platform.idempotency_replays`)
+	f.count(1, `SELECT count(*) FROM core.search_tokens(ARRAY['高']) t WHERE t=ARRAY['高'] AND core.search_tokens(ARRAY['高等数学']) @> t`)
+	ctx := t.Context()
+	tx, err := f.member.api.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err = tx.Exec(ctx, "SET LOCAL plan_cache_mode=force_generic_plan"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ table, sql string }{
+		{"notifications", `SELECT updated_at,id FROM core.notifications WHERE owner_id=$1 AND read_at IS NULL AND updated_at>=now()-make_interval(days=>$2) ORDER BY updated_at DESC,id DESC LIMIT 30`},
+		{"reviews", `SELECT id FROM core.reviews WHERE school_id=$1 AND target_kind=$2 AND target_id=$3`},
+		{"resources", `SELECT id FROM core.resources WHERE school_id=$1 AND state='published' ORDER BY published_at DESC,id DESC LIMIT 30`},
+		{"community_posts", `SELECT id FROM core.community_posts WHERE school_id=$1 AND state='published' ORDER BY pinned DESC,id DESC LIMIT 30`},
+		{"courses", `SELECT id FROM core.courses WHERE school_id=$1 AND status='active' ORDER BY name,id LIMIT 30`},
+		{"sessions", appcore.ExpireSessionsSQL}, {"idempotency_replays", appcore.ExpireReplaysSQL},
+	} {
+		t.Run(tc.table, func(t *testing.T) {
+			var result []struct{ Plan planNode }
+			name := pgx.Identifier{"plan_" + tc.table}.Sanitize()
+			if _, err := tx.Exec(ctx, "PREPARE "+name+" AS "+tc.sql); err != nil {
+				t.Fatal(err)
+			}
+			explain := "EXPLAIN (FORMAT JSON) EXECUTE " + name
+			if count := strings.Count(tc.sql, "$"); count > 0 {
+				explain += "(" + strings.Repeat("NULL,", count-1) + "NULL)"
+			}
+			if err := tx.QueryRow(ctx, explain).Scan(&result); err != nil {
+				t.Fatal(err)
+			}
+			indexed := false
+			var visit func(planNode)
+			visit = func(n planNode) {
+				if n.Relation == tc.table && n.Type == "Seq Scan" {
+					t.Errorf("sequential scan on %s", n.Relation)
+				}
+				if n.Index != "" {
+					indexed = true
+					t.Log(n.Index)
+				}
+				for _, child := range n.Children {
+					visit(child)
+				}
+			}
+			visit(result[0].Plan)
+			if !indexed {
+				t.Errorf("missing index: %+v", result)
+			}
+		})
+	}
+}
+
+type cleanupJob struct{ kind string }
+
+func (j cleanupJob) Kind() string { return j.kind }
+
+func TestConformanceRiver(t *testing.T) {
+	f := reviewClients(t)
+	f.exec(`INSERT INTO identity.sessions(user_id,token_hash,csrf_token,expires_at,revoked_at)
+ SELECT id,i::text::bytea,'fixture',CASE WHEN i>1001 THEN now()+interval '1 day' ELSE now()-interval '8 days' END,
+ CASE WHEN i=1002 THEN now()-interval '8 days' END FROM identity.users,generate_series(1,1003)i WHERE username='member';
+ INSERT INTO platform.idempotency_replays(scope,idempotency_key,request_hash,status_code,response_body,expires_at)
+ SELECT 'fixture',i::text,''::bytea,200,'{}',now()-interval '1 day' FROM generate_series(1,1001)i;
+ INSERT INTO core.resource_packages(owner_id,school_id,file_ids,expires_at)
+ SELECT u.id,s.id,'{}',now()+i*interval '1 day' FROM identity.users u,core.schools s,generate_series(-1,1)i WHERE username='member' AND slug='east';
+ INSERT INTO core.media_uploads(id,owner_id,filename,purpose,declared_size,staging_key,cleaned,state,updated_at)
+ SELECT x.id,u.id,'a.txt','resource_file',1,x.id::text,true,'aborted',now()-interval '2 days'
+ FROM identity.users u CROSS JOIN (SELECT uuidv7() id)x WHERE username='member';
+ CREATE SEQUENCE core.delivery_attempt;
+ CREATE FUNCTION core.fail_once() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+ BEGIN IF nextval('core.delivery_attempt')=1 THEN RAISE EXCEPTION 'test transient' USING ERRCODE='40001';END IF;RETURN NEW;END $$;
+ CREATE TRIGGER transient BEFORE INSERT ON core.notifications FOR EACH ROW EXECUTE FUNCTION core.fail_once()`)
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+	defer cancel()
+	jobs := f.root.api.River()
+	for _, kind := range []string{"expire_replays", "expire_sessions", "expire_resource_packages", "expire_media_uploads"} {
+		if _, err := jobs.Insert(ctx, cleanupJob{kind}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var uid string
+	if err := f.owner.QueryRow(ctx, "SELECT id::text FROM identity.users WHERE username='member'").Scan(&uid); err != nil {
+		t.Fatal(err)
+	}
+	ev := NotificationEvent{OwnerID: uid, SourceModule: "identity", TargetKind: "account", TitleKey: "account.closure_requested", DedupKey: "test-dedup"}
+	if err := pgx.BeginFunc(ctx, f.root.api.Pool(), func(tx pgx.Tx) error { return f.root.api.NotifyTx(ctx, tx, ev) }); err != nil {
+		t.Fatal(err)
+	}
+	f.startNotifications()
+	tick := time.NewTicker(25 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		var n int
+		if err := f.owner.QueryRow(ctx, `SELECT count(*) FROM platform.river_job WHERE state='completed' AND kind IN ('expire_replays','expire_sessions','expire_resource_packages','expire_media_uploads','deliver_notification')`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n == 5 {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-tick.C:
+		}
+	}
+	f.count(1, "SELECT count(*) FROM platform.river_job WHERE kind='deliver_notification' AND attempt=2 AND state='completed'")
+	f.count(1, "SELECT count(*) FROM core.notifications")
+	f.count(1, "SELECT count(*) FROM core.notification_dedup WHERE dedup_key='test-dedup'")
+	f.count(1, "SELECT count(*) FROM identity.sessions WHERE csrf_token='fixture'")
+	f.count(0, "SELECT count(*) FROM platform.idempotency_replays WHERE scope='fixture'")
+	f.count(1, "SELECT count(*) FROM core.resource_packages")
+	f.count(0, "SELECT count(*) FROM core.media_uploads")
+}
+
+func TestConformanceFavoriteReadDoesNotLock(t *testing.T) {
+	f := reviewClients(t)
+	f.member.do("GET", "favorites/folders", "", 200)
+	ctx := t.Context()
+	// With a default folder in place, the list must finish before the account
+	// lock is released. Deny INSERT as an independent check for hidden writes.
+	role := pgx.Identifier{f.member.api.Config().RuntimeRole}.Sanitize()
+	f.exec("REVOKE INSERT ON core.favorite_folders FROM " + role)
+	err := pgx.BeginFunc(ctx, f.owner, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT id FROM identity.users WHERE username='member' FOR UPDATE"); err != nil {
+			return err
+		}
+		response := requestStatus(f.member, "GET", "favorites/folders", "")
+		select {
+		case status := <-response:
+			if status != 200 {
+				return fmt.Errorf("favorite read status %d", status)
+			}
+		case <-time.After(3 * time.Second):
+			return fmt.Errorf("favorite read waited for user lock")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

@@ -273,3 +273,47 @@ func GuardGlobalAdmin(ctx context.Context, tx pgx.Tx, roleID, uid string) error 
 	}
 	return nil
 }
+
+type UserWritePolicy uint8
+
+const (
+	UserActiveOnly UserWritePolicy = iota
+	UserAllowClosing
+)
+
+// Take the user lock before any content locks, in the same order as finalization.
+// Evaluate the deadline against the database clock after waiting for the row.
+func LockUserInTx(ctx context.Context, tx pgx.Tx, uid string, policy UserWritePolicy) error {
+	var status string
+	var future *bool
+	err := tx.QueryRow(ctx, `WITH locked AS MATERIALIZED (
+ SELECT status,closure_effective_at FROM identity.users WHERE id=$1 FOR UPDATE
+ ) SELECT status,closure_effective_at>clock_timestamp() FROM locked`, uid).Scan(&status, &future)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Forbidden()
+	}
+	if err != nil {
+		return err
+	}
+	if status == "active" && (future == nil || *future) {
+		return nil
+	}
+	if policy == UserAllowClosing && status == "closing" && future != nil && *future {
+		return nil
+	}
+	return Forbidden()
+}
+
+func UserReplay(ctx context.Context, opt ReplayOptions, policy UserWritePolicy) ReplayOptions {
+	authorize := opt.Authorize
+	opt.Authorize = func(tx pgx.Tx) error {
+		if err := LockUserInTx(ctx, tx, Current(ctx).ID, policy); err != nil {
+			return err
+		}
+		if authorize != nil {
+			return authorize(tx)
+		}
+		return nil
+	}
+	return opt
+}

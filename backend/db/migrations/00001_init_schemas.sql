@@ -18,10 +18,12 @@ $$;
 -- +goose StatementBegin
 CREATE FUNCTION core.search_tokens(texts text[]) RETURNS text[]
 LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
-    SELECT COALESCE(array_agg(DISTINCT substring(word FROM pos FOR 2)), '{}'::text[])
+    -- Index single characters inside longer words as well as bigrams.
+    SELECT COALESCE(array_agg(DISTINCT substring(word FROM pos FOR width)), '{}'::text[])
     FROM unnest(COALESCE(texts, '{}'::text[])) AS raw
     CROSS JOIN LATERAL unnest(regexp_split_to_array(lower(trim(COALESCE(raw, ''))), '\s+')) AS word
-    CROSS JOIN LATERAL generate_series(1, length(word) - 1) AS pos
+    CROSS JOIN (VALUES (1),(2)) AS sizes(width)
+    CROSS JOIN LATERAL generate_series(1, length(word) - width + 1) AS pos
     WHERE word <> ''
 $$;
 -- +goose StatementEnd
@@ -211,6 +213,11 @@ CREATE TABLE identity.sessions (
     created_at timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE INDEX sessions_user ON identity.sessions(user_id);
+CREATE INDEX sessions_expiry ON identity.sessions(expires_at);
+CREATE INDEX sessions_revoked ON identity.sessions(revoked_at) WHERE revoked_at IS NOT NULL;
+CREATE INDEX user_identities_user ON identity.user_identities(user_id);
+
 CREATE TABLE identity.legal_consents (
     id uuid PRIMARY KEY DEFAULT uuidv7(),
     user_id uuid NOT NULL REFERENCES identity.users(id),
@@ -283,6 +290,7 @@ CREATE TABLE platform.idempotency_replays (
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (scope, idempotency_key)
 );
+CREATE INDEX replays_expiry ON platform.idempotency_replays(expires_at);
 
 CREATE TABLE core.terms (
     id uuid PRIMARY KEY DEFAULT uuidv7(),
@@ -347,6 +355,7 @@ CREATE TABLE core.reviews (
             AND ratings->'grading' IN ('1','2','3','4','5')))
 );
 CREATE INDEX reviews_browse ON core.reviews (school_id,target_kind,target_id,term_id,id DESC) WHERE state='published' AND kind<>'reply';
+CREATE INDEX reviews_target ON core.reviews(school_id,target_kind,target_id);
 CREATE INDEX reviews_author ON core.reviews (author_id,id DESC);
 CREATE INDEX reviews_root ON core.reviews (root_id,state,id);
 CREATE INDEX reviews_moderation ON core.reviews (school_id,campus_id,state,id DESC);
@@ -460,7 +469,7 @@ CREATE TABLE core.media_assets (
     id uuid PRIMARY KEY DEFAULT uuidv7(),
     owner_id uuid NOT NULL REFERENCES identity.users(id),
     blob_id uuid NOT NULL REFERENCES core.media_blobs(id),
-    purpose text NOT NULL CHECK (purpose IN ('resource_file','community_image','avatar')),
+    purpose text NOT NULL CHECK (purpose IN ('resource_file','community_image')),
     filename text NOT NULL,
     mime_type text NOT NULL,
     size_bytes bigint NOT NULL,
@@ -479,7 +488,7 @@ CREATE TABLE core.media_uploads (
     id uuid PRIMARY KEY DEFAULT uuidv7(),
     owner_id uuid NOT NULL REFERENCES identity.users(id),
     school_id uuid REFERENCES core.schools(id),
-    purpose text NOT NULL CHECK(purpose IN ('resource_file','community_image','avatar')),
+    purpose text NOT NULL CHECK(purpose IN ('resource_file','community_image')),
     filename text NOT NULL,
     declared_size bigint NOT NULL CHECK(declared_size>0),
     uploaded_bytes bigint NOT NULL DEFAULT 0 CHECK(uploaded_bytes BETWEEN 0 AND declared_size),
@@ -494,6 +503,7 @@ CREATE TABLE core.media_uploads (
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE INDEX media_uploads_cleaned ON core.media_uploads(updated_at) WHERE cleaned;
 CREATE INDEX media_uploads_expiry ON core.media_uploads(expires_at);
 CREATE INDEX media_uploads_owner ON core.media_uploads(owner_id,state);
 
@@ -565,6 +575,7 @@ CREATE TABLE core.resources (
 CREATE INDEX resources_browse ON core.resources(school_id,course_id,state,published_at);
 CREATE INDEX resources_owner ON core.resources(uploader_id,updated_at);
 CREATE INDEX resources_tsv ON core.resources USING gin(search_tsv);
+CREATE INDEX resources_school_browse ON core.resources(school_id,published_at DESC,id DESC) WHERE state='published';
 CREATE INDEX resources_search ON core.resources USING gin(core.search_tokens(ARRAY[short_code,title,description] || tags));
 CREATE INDEX resources_trgm ON core.resources USING gin(core.join_text(ARRAY[short_code,title,description] || tags) extensions.gin_trgm_ops);
 CREATE INDEX schools_trgm ON core.schools USING gin(core.join_text(ARRAY[slug,code,name,short_name,english_name]) extensions.gin_trgm_ops);
@@ -610,6 +621,7 @@ CREATE TABLE core.resource_packages (
     file_ids uuid[] NOT NULL,
     expires_at timestamptz NOT NULL DEFAULT now()+interval '10 minutes'
 );
+CREATE INDEX resource_packages_owner ON core.resource_packages(owner_id,expires_at);
 CREATE INDEX resource_packages_expiry ON core.resource_packages(expires_at);
 
 CREATE INDEX media_assets_target ON core.media_assets (module, target_id) WHERE target_id IS NOT NULL;
@@ -645,6 +657,7 @@ CREATE TABLE core.community_posts (
     CHECK ((linked_kind = '' AND linked_id IS NULL) OR (linked_kind IN ('course','teacher','resource') AND linked_id IS NOT NULL))
 );
 CREATE INDEX community_posts_browse ON core.community_posts (school_id,state,zone,channel,pinned,id);
+CREATE INDEX community_school_browse ON core.community_posts(school_id,pinned DESC,id DESC) WHERE state='published';
 CREATE INDEX community_posts_author ON core.community_posts (author_id,updated_at,id);
 CREATE INDEX community_posts_linked ON core.community_posts (linked_kind, linked_id) WHERE linked_id IS NOT NULL;
 CREATE INDEX community_posts_fts ON core.community_posts USING gin(search_tsv);

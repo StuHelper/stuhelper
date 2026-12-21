@@ -241,6 +241,9 @@ func applyDecision(ctx context.Context, tx pgx.Tx, r target, t moderation.Task, 
 func (e *Extension) moderate(a *app.API) {
 	app.Register(a, op("POST", adminPath+"/{id}/moderate", "moderateResource"), app.AdminPolicy(moderate, app.ScopeResource), func(ctx context.Context, i *app.DecideInput) (*out[app.DecisionReceipt], error) {
 		d := i.Body.Decision
+		if d.Category != "" && moderation.CategoryCode(d.Category) == "" {
+			return nil, app.Invalid()
+		}
 		d.Reason = strings.TrimSpace(d.Reason)
 		if !slices.Contains([]string{"hide", "remove", "restore"}, d.Action) {
 			return nil, app.Invalid()

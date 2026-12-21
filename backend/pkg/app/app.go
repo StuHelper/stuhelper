@@ -33,18 +33,24 @@ func setup(api *API) error {
 	a.profileRoutes()
 	a.accessRoutes()
 	a.catalogRoutes()
-	if err := a.RegisterModeration(reviewHandler{notify: a.NotifyTx}); err != nil {
-		return err
-	}
-	a.reviewRoutes()
-	a.adminReviewRoutes()
 	return nil
 }
 func New(ext ...Extension) *Builder { return appcore.New(setup, builtins(ext)...) }
+
+func (reviewHandler) Capability() string { return "reviews" }
+func (h reviewHandler) WithNotifier(notify NotifyFunc) Extension {
+	h.notify = notify
+	return h
+}
+func (reviewHandler) Register(api *API) {
+	a := &routes{API: api}
+	a.reviewRoutes()
+	a.adminReviewRoutes()
+}
 func builtins(ext []Extension) []Extension {
 	s := storage.New()
 	m := &media.Extension{Storage: s}
-	return append([]Extension{s, m, &resources.Extension{Storage: s}, &community.Extension{Storage: s}, &favorites.Extension{}, &notifications.Extension{}}, ext...)
+	return append([]Extension{s, m, reviewHandler{}, &resources.Extension{Storage: s}, &community.Extension{Storage: s}, &favorites.Extension{}, &notifications.Extension{}}, ext...)
 }
 func Migrate(ctx context.Context, c Config) error { return New().Migrate(ctx, c) }
 func PrintGrants(c Config) string                 { return New().PrintGrants(c) }
@@ -71,6 +77,16 @@ const ScopeNone = appcore.ScopeNone
 const ScopeGlobal = appcore.ScopeGlobal
 const ScopeScoped = appcore.ScopeScoped
 const ScopeResource = appcore.ScopeResource
+
+type UserWritePolicy = appcore.UserWritePolicy
+
+const UserActiveOnly = appcore.UserActiveOnly
+const UserAllowClosing = appcore.UserAllowClosing
+
+func LockUserInTx(ctx context.Context, tx pgx.Tx, uid string, policy UserWritePolicy) error {
+	return appcore.LockUserInTx(ctx, tx, uid, policy)
+}
+
 const ActiveUserSQL = appcore.ActiveUserSQL
 
 type Session = appcore.Session
@@ -128,8 +144,8 @@ func RegisteredErrorCodes() []string { return appcore.RegisteredErrorCodes() }
 func NewError(status int, code, detail string) *Problem {
 	return appcore.NewError(status, code, detail)
 }
-func ServerError(status int, operation string, cause error) *Problem {
-	return appcore.ServerError(status, operation, cause)
+func ServerError(ctx context.Context, status int, operation string, cause error) *Problem {
+	return appcore.ServerError(ctx, status, operation, cause)
 }
 func Invalid() *Problem  { return appcore.Invalid() }
 func Conflict() *Problem { return appcore.Conflict() }

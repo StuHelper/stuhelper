@@ -55,7 +55,7 @@ func Seed(ctx context.Context, p *pgxpool.Pool) error {
 func demoRecord(name string) Record { return Record{Name: name, Status: "active"} }
 
 func (s demoSchool) seed(ctx context.Context, tx pgx.Tx) error {
-	w, err := NewWriter(ctx, tx, Options{Allows: func(string) bool { return true }})
+	w, err := NewWriter(ctx, tx, Options{Allows: func(string) error { return nil }})
 	if err != nil {
 		return err
 	}

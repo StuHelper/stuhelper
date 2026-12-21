@@ -633,22 +633,22 @@ const searchResources = `-- name: SearchResources :many
 WITH hits AS (
  SELECT 'resource'::text AS kind,s.slug AS school,r.id::text AS id,r.title AS name,
  c.name AS title,r.short_code,c.course_code AS code,NULL::numeric AS credits,
- coalesce(d.name,'')::text AS department,r.category_id::text AS category_id,coalesce(k.names->>'zh-CN','')::text AS category,
- CASE WHEN lower($6::text) IN (lower(r.title),r.short_code) THEN 0
- WHEN starts_with(lower(r.title),lower($6)) OR starts_with(r.short_code,$6) THEN 1
- WHEN strpos(lower(r.title),lower($6))>0 THEN 2
- ELSE 2000-least(1000,(1000*ts_rank_cd(r.search_tsv,plainto_tsquery('simple',$6)))::int)
- - (500*extensions.word_similarity($6,core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags)))::int END::int AS relevance
+ coalesce(d.name,'')::text AS department,r.category_id::text AS category_id,coalesce(k.names->>($6::text),k.names->>'zh-CN',k.names->>'en-US','')::text AS category,
+ CASE WHEN lower($7::text) IN (lower(r.title),r.short_code) THEN 0
+ WHEN starts_with(lower(r.title),lower($7)) OR starts_with(r.short_code,$7) THEN 1
+ WHEN strpos(lower(r.title),lower($7))>0 THEN 2
+ ELSE 2000-least(1000,(1000*ts_rank_cd(r.search_tsv,plainto_tsquery('simple',$7)))::int)
+ - (500*extensions.word_similarity($7,core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags)))::int END::int AS relevance
  FROM core.resources r JOIN core.schools s ON s.id=r.school_id JOIN core.courses c ON c.id=r.course_id
  JOIN core.resource_categories k ON k.id=r.category_id
  LEFT JOIN core.departments d ON d.id=c.department_id LEFT JOIN core.campuses p ON p.id=r.campus_id
- WHERE $7::text IN ('all','resource') AND r.state='published' AND s.status='active' AND c.status='active'
- AND ($8::text='' OR s.slug = $8) AND ($9::text='' OR (p.slug = $9 AND p.status='active'))
- AND ($10::text='' OR c.department_id=nullif($10,'')::uuid)
- AND ((core.search_tokens(ARRAY[r.short_code,r.title,r.description] || r.tags) @> core.search_tokens($11::text[])
- AND NOT EXISTS (SELECT FROM unnest($11::text[]) AS term WHERE strpos(lower(core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags)),lower(term))=0))
- OR (length($6)>=3 AND $6::text OPERATOR(extensions.<%) core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags))
- OR r.search_tsv @@ plainto_tsquery('simple',$6))
+ WHERE $8::text IN ('all','resource') AND r.state='published' AND r.active_version_id IS NOT NULL AND s.status='active' AND c.status='active'
+ AND ($9::text='' OR s.slug = $9) AND ($10::text='' OR (p.slug = $10 AND p.status='active'))
+ AND ($11::text='' OR c.department_id=nullif($11,'')::uuid)
+ AND ((core.search_tokens(ARRAY[r.short_code,r.title,r.description] || r.tags) @> core.search_tokens($12::text[])
+ AND NOT EXISTS (SELECT FROM unnest($12::text[]) AS term WHERE strpos(lower(core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags)),lower(term))=0))
+ OR (length($7)>=3 AND $7::text OPERATOR(extensions.<%) core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags))
+ OR r.search_tsv @@ plainto_tsquery('simple',$7))
 )
 SELECT kind, school, id, name, title, short_code, code, credits, department, category_id, category, relevance FROM hits WHERE (relevance,name COLLATE "C",id,kind) > ($1::int,$2::text,$3::text,$4::text)
 ORDER BY relevance,name COLLATE "C",id,kind LIMIT $5
@@ -660,6 +660,7 @@ type SearchResourcesParams struct {
 	LastID     string   `json:"last_id"`
 	LastKind   string   `json:"last_kind"`
 	PageSize   int32    `json:"page_size"`
+	Locale     string   `json:"locale"`
 	Query      string   `json:"query"`
 	Kind       string   `json:"kind"`
 	School     string   `json:"school"`
@@ -690,6 +691,7 @@ func (q *Queries) SearchResources(ctx context.Context, arg SearchResourcesParams
 		arg.LastID,
 		arg.LastKind,
 		arg.PageSize,
+		arg.Locale,
 		arg.Query,
 		arg.Kind,
 		arg.School,

@@ -55,14 +55,22 @@ func reviewService(ctx context.Context, q *sqlc.Queries) reviews.Service {
 }
 
 func writeReview[T any](ctx context.Context, a *routes, scope, key string, request any, fn func(reviews.Writer) (T, error)) (*output[T], error) {
+	policy := UserActiveOnly
+	if action, ok := request.(reviews.ReviewAction); ok && action.Action == "withdraw" {
+		policy = UserAllowClosing
+	}
+	authorize := func(tx pgx.Tx) error { return LockUserInTx(ctx, tx, Current(ctx).ID, policy) }
 	apply := func(tx pgx.Tx) (T, error) {
 		return fn(reviews.Writer{Tx: tx, Service: reviewService(ctx, sqlc.New(tx)), NotifyReply: reviewHandler{notify: a.NotifyTx}.notifyReply})
 	}
 	if scope != "" {
-		return contentOutput(Run(ctx, a.Pool(), scope+":"+Current(ctx).ID, key, request, apply))
+		return contentOutput(RunAuthorized(ctx, ReplayOptions{Pool: a.Pool(), Scope: scope + ":" + Current(ctx).ID, Key: key, Request: request, Authorize: authorize}, apply))
 	}
 	var result T
 	err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+		if err := authorize(tx); err != nil {
+			return err
+		}
 		var e error
 		result, e = apply(tx)
 		return e
@@ -295,6 +303,9 @@ func (a *routes) draftRoutes(p RoutePolicy) {
 	})
 	Register(a.API, op("DELETE", draftsPath+"/{id}", "deleteReviewDraft"), p, func(ctx context.Context, in *ResourceID) (*struct{}, error) {
 		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+			if err := LockUserInTx(ctx, tx, Current(ctx).ID, UserAllowClosing); err != nil {
+				return err
+			}
 			return (reviews.Writer{Tx: tx, Service: reviewService(ctx, sqlc.New(tx))}).DeleteDraft(ctx, in.ID)
 		})
 		return &struct{}{}, contentError(err)

@@ -34,7 +34,7 @@ var Grants = []GrantSpec{
 	{"FUNCTION", "core.join_text(text[])", "EXECUTE"},
 	{"TABLE", "core.media_blobs", "SELECT, INSERT, UPDATE"},
 	{"TABLE", "core.media_assets", "SELECT, INSERT, UPDATE"},
-	{"TABLE", "core.media_uploads", "SELECT, INSERT, UPDATE"},
+	{"TABLE", "core.media_uploads", write},
 	{"TABLE", "core.resource_categories", "SELECT, INSERT, UPDATE"},
 	{"TABLE", "core.resource_directories", write},
 	{"TABLE", "core.resource_versions", "SELECT, INSERT, UPDATE"},
@@ -64,7 +64,7 @@ var Grants = []GrantSpec{
 	{"TABLE", "platform.roles", write},
 	{"TABLE", "platform.role_permissions", "SELECT, INSERT, DELETE"},
 	{"TABLE", "platform.role_bindings", "SELECT, INSERT, DELETE"},
-	{"TABLE", "identity.sessions", "SELECT, INSERT, UPDATE"},
+	{"TABLE", "identity.sessions", write},
 	{"TABLE", "platform.policies", "SELECT, INSERT, UPDATE"},
 	{"TABLE", "platform.audit_logs", "SELECT, INSERT"},
 	{"TABLE", "platform.idempotency_replays", write},
@@ -81,6 +81,7 @@ var Grants = []GrantSpec{
 // Run as the migration owner. New sensitive relations require explicit classification.
 func PrintGrants(role string, extra ...GrantSpec) string {
 	var b strings.Builder
+	b.WriteString("BEGIN;\n")
 	who := pgx.Identifier{role}.Sanitize()
 	b.WriteString("ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;\n")
 	fmt.Fprintf(&b, `REVOKE ALL ON SCHEMA extensions FROM PUBLIC, %[1]s;
@@ -107,6 +108,7 @@ GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA extensions TO %[1]s;
 		}
 		fmt.Fprintf(&b, "GRANT %s ON %s %s TO %s;\n", g.Rights, g.Kind, g.Object, who)
 	}
+	b.WriteString("COMMIT;\n")
 	return b.String()
 }
 

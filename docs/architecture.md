@@ -16,7 +16,7 @@
 - **登录认证与外部身份**：
   - 公开核心以 `golang.org/x/oauth2` 与 `github.com/coreos/go-oidc/v3` 实现 BFF OIDC 授权码登录。登录态校验使用短时签名 Cookie、`state`、`nonce` 和 PKCE `S256`。服务端通过 Discovery 和 JWKS 验证 ID Token，浏览器只接收本地会话与 CSRF Cookie。
   - 扩展侧如需调用特定身份服务商的管理 API，直接引入对应官方 SDK，不手写 HTTP 请求拼接或自研上游缓存层。
-- **搜索**：PostgreSQL 18 的 `extensions` Schema 单独安装 `pg_trgm`，运行角色只可使用该 Schema 和执行扩展函数。业务对象白名单仍只覆盖五个业务 Schema。`core.search_tokens` 只生成相邻双字符，单字查询用 `strpos` 核对。三字符以上可做相似度检索。应用连接将 `pg_trgm.word_similarity_threshold` 设为 `0.45`，资料搜索和浏览用 `<%` 匹配短码、标题、正文和标签的组合索引。学校、课程和教师仍要求词相似度大于 `0.8`。资料按短码、标题、前缀、正文匹配和 `ts_rank_cd` 排序。生成列和索引用不可变的 `core.join_text(text[])` 按原序连接文本，避免 `array_to_string` 的稳定性限制。
+- **搜索**：PostgreSQL 18 的 `extensions` Schema 单独安装 `pg_trgm`，运行角色只可使用该 Schema 和执行扩展函数。业务对象白名单仍只覆盖五个业务 Schema。`core.search_tokens` 对每个词生成单字和相邻双字，单字检索也能用 GIN 索引筛选，再用 `strpos` 核对。三字符以上可做相似度检索。应用连接将 `pg_trgm.word_similarity_threshold` 设为 `0.45`，资料搜索和浏览用 `<%` 匹配短码、标题、正文和标签的组合索引。学校、课程和教师仍要求词相似度大于 `0.8`。资料按短码、标题、前缀、正文匹配和 `ts_rank_cd` 排序。生成列和索引用不可变的 `core.join_text(text[])` 按原序连接文本，避免 `array_to_string` 的稳定性限制。
 - **前端与跨端样式**：
   - 从后端导出的 OpenAPI 生成唯一 TypeScript 客户端，业务页面统一通过 `@stuhelper/client-core` 与 `@stuhelper/vue-core`（封装 `@tanstack/vue-query`）发请求，并由 ESLint 拦截业务组件直接调用裸 `fetch`、`axios` 或未封装的查询 Hook。`useScopedMutation` 按 Stripe / IETF `Idempotency-Key` 语义在网络异常或 `>=500` 响应且入参快照未变、会话未切换时自动复用同一幂等键，在成功、`4xx`、`reset()` 或入参变化后自动轮换新键。
   - `packages/design-tokens`（遵循 W3C DTCG 规范）是全端唯一设计令牌真源，统一编译产出 Web CSS 变量（`tokens.gen.css`）、桌面 Admin CSS 变量（`admin.gen.css`）、小程序 WXSS 变量（`miniprogram.gen.wxss`）与强类型 TS/原生常量（`tokens.gen.ts`）。
@@ -27,7 +27,7 @@
 
 ## 3. 数据库隔离、主键与对外标识
 
-- **Schema 隔离与最小权限**：PostgreSQL 18 按 `core`、`identity`、`billing`、`guard`、`platform` 五个 Schema 划分信任域。包括 `core` 在内的表逐项授权，未分类表默认无权限。运行角色须在五个 Schema 上具有 `USAGE`，不得具有 `CREATE` 或拥有 Schema。角色授权统一通过原生 `ALTER DEFAULT PRIVILEGES` 与 `print-grants` 生成（重复 `GrantSpec` 直接报错），并通过 `Builder.VerifyCatalogGrants` 对迁移后的系统目录执行 **100% 纯只读**核对（覆盖表、列级 `SELECT/INSERT/UPDATE/REFERENCES`、序列与函数实际权限）；带 `UPDATE/DELETE/TRUNCATE` 试探的不可变审计负例探针物理隔离在测试包 `backend/pkg/testpg` 的回滚事务中。
+- **Schema 隔离与最小权限**：PostgreSQL 18 按 `core`、`identity`、`billing`、`guard`、`platform` 五个 Schema 划分信任域。包括 `core` 在内的表逐项授权，未分类表默认无权限。运行角色须在五个 Schema 上具有 `USAGE`，不得具有 `CREATE` 或拥有 Schema。角色授权统一通过原生 `ALTER DEFAULT PRIVILEGES` 与 `print-grants` 生成（重复 `GrantSpec` 直接报错），并通过 `Builder.VerifyCatalogGrants` 对迁移后的系统目录执行 **100% 纯只读**核对（覆盖表、列级 `SELECT/INSERT/UPDATE/REFERENCES`、序列与函数实际权限）；带 `UPDATE/DELETE/TRUNCATE` 试探的不可变审计负例探针物理隔离在测试包 `backend/pkg/testpg` 的回滚事务中。`print-grants` 自带 `BEGIN` 和 `COMMIT`，通过迁移所有者连接直接执行。使用 `psql -v ON_ERROR_STOP=1` 时省去 `-1`，避免嵌套事务。
 - **内部主键**：业务表的 UUID 主键统一采用 PostgreSQL 18 原生 `uuidv7()`（按时间有序、B-Tree 索引友好，同时避免雪花 ID 的机器号分配、时钟回拨与前端大整数精度问题）。
 - **对外标识与内部外键分离**：
   - **用户**：对外界面与个人主页仅展示 `@username`（如 `/@example`），内部外键统一关联不可变的 `identity.users.id`；外部登录身份通过 `identity.user_identities(issuer, subject) -> user_id` 绑定（遵循 OIDC `(issuer, sub)` 规范，支持本地账号、多种第三方登录与账号合并）。账号注销冷静期到期后由 River 周期任务 `finalize_account_closures` 执行**墓碑匿名化（Tombstone Anonymization）**：在同一事务内删除 `identity.user_identities`、`platform.role_bindings` 和 `core.review_drafts`、吊销全部 `identity.sessions`、清空昵称/头像/简介/密码哈希/偏好学校、将 `username` 改写为 `'deleted_' || replace(id::text, '-', '')` 生成的 40 字符用户名，并设置 `status='disabled'`，保留内部 `uuidv7` 主键以维系历史内容与审计外键完整性，并写入不含 PII 的 `account.closure.finalized` 审计记录，原用户名与外部 OIDC 身份随即释放可重新注册。
@@ -41,7 +41,7 @@
 ## 4. 权限模型、路由校验与隐私保护
 
 - **关系表 RBAC（M1a）**：在 `platform` Schema 下通过 `platform.roles`、`platform.role_permissions`、`platform.role_bindings` 三张标准关系表配合 `sqlc` 实时查库鉴权，不引入独立权限守护进程，也不维护多节点内存权限缓存或多余的 `*_revisions` 历史表。授权变更与只追加的 `platform.audit_logs` 在同一事务内提交，撤权立即生效。
-- **管理员资格与撤权**：只有 `status='active'` 且注销时间为空或晚于当前时间的账号可获新绑定。申请注销、最终注销及全局撤权先锁定系统 `super_admin` 角色行，再核对其他账号的全局绑定。四维均为 `*` 的活跃超级管理员至少保留一人。查询匿名作者、读取隐私信息、角色与绑定写入和审核决策取得资源锁后，在原事务重新查询主体状态、角色绑定和权限，幂等回放也必须通过复核。
+- **管理员资格与撤权**：只有 `status='active'` 且注销时间为空或晚于当前时间的账号可获新绑定。申请注销、最终注销及全局撤权先锁定系统 `super_admin` 角色行，再核对其他账号的全局绑定。四维均为 `*` 的活跃超级管理员至少保留一人。查询匿名作者、读取隐私信息、角色与绑定写入、审核决策、策略更新（`platform.policies.write`）、目录和学期写入取得资源锁后，在原事务重新查询主体状态、角色绑定和权限，幂等回放也必须通过复核。
 - **跨校区迁移**：评价跟随评价对象的校区。资料校区由必填的课程决定，课程变更校区或合并时，资料及对应的 `waiting` 审核任务在同一事务同步校区。教师变更校区不影响资料，教师合并只更新资料的教师关联、修订号和待审任务的目标修订号。已有审核结论的任务与历史审计沿用原范围。合并会提升迁移草稿的修订号。含两个校区的快照按 `(school, "*", "catalog", "*")` 写审计，包括从指定校区改为全校或反向变更。同校区操作保留具体校区。
 - **会话隔离**：每个标签页在 `/api/v1/auth/session` 确认主体时绑定 CSRF Cookie 快照。写操作及挑战重试在发送前核对快照，缺失或变化就中止并重新查询会话。登录、退出与切号通过 `BroadcastChannel('stuhelper:auth')` 通知其他标签页，不传令牌。页面在 `focus` 和 `pageshow` 时也核对 Cookie。换号、会话失效或 403 复核失败时递增 `sessionEpoch`，清空 HTTP、查询、变更缓存和表单。403 复核确认主体未变时保留编辑和错误提示。
 - **多层级作用域**：角色绑定维度为 `(school, campus, module, group_id)`（`*` 表示通配），支持全站、全校、单校区及单校区单模块版主等精细授权。非超级管理员向下委派权限时，严格校验目标权限点与作用域均为自身子集，且不允许委派 `platform.*` 权限。
@@ -50,6 +50,13 @@
 - **审核台控制面与内容适配器分离**：平台审核调度层（`backend/internal/appcore/moderation.go`）只管理统一工单状态机、单号、审计、幂等与多模块权限收敛（统一权限 `moderation.decide` + 四维 `module` 作用域），不得直接查询或锁定任何具体业务内容表；各内容模块实现 `ModerationHandler`（`LockTargets`、`LoadPreview`、`ApplyDecision` 返回更新后的 `(targetRevision, targetState)`），评课专属直管接口保留 `/api/v1/admin/reviews*` 与 `reviews.moderate` 权限。
 - **审核检索与加锁顺序**：`reviews_admin.go` 承担评课管理路由。通用 `moderation.go` 不依赖评课域，`moderation.sql` 不访问 `core.reviews`。内容方在入队时提供 `platform.moderation_tasks.search_text`，评课使用短码、标题和正文，编辑同步刷新待审任务。批量审核按本批次中各适配器最小的 `ContentKind` 排序，每个适配器接收一次去重、升序排列的目标 ID。社区先按 ID 升序锁定所有目标帖子和评论所属帖子，再按 ID 升序锁定评论。
 - **匿名与隐私字段隔离**：普通读接口的响应 DTO 结构体不包含匿名内容的真实作者或个人敏感信息（PII）。反查匿名作者或读取敏感隐私必须走单独的强审计接口，并按权限分级要求填写操作原因：**超级管理员 `reason` 选填，分派出去的普通管理员 `reason` 必填**，两类操作均在同一事务内写入只追加审计日志。
+
+### 写入与账号生命周期
+
+- 用户写入在事务内先锁账号，再锁内容。`UserActiveOnly` 拒绝冷静期写入并返回 `403 forbidden`。`UserAllowClosing` 允许未到期账号取消注销、管理收件箱、撤回本人内容和删除自己的草稿或未完成上传。幂等回放同样复核，账号到期后两种策略都拒绝写入。
+- 最终注销时，评课模块清理草稿、撤回未公开的评课和回复、终止待审追评与对应工单。资料模块同时关闭待审删除和申诉。每个账号单独提交，失败汇总交由 River 重试。会话过期或吊销满 7 天后清理，已完成暂存清理的上传记录保留 1 天。清理作业每小时运行，每批最多删除 1,000 条。
+- 本地密码登录按直接连接的来源 IP 和归一化用户名分别使用进程内令牌桶，单个来源或账号最多占两个并发名额，总共最多占用三个。超限返回 `429 rate_limited` 和 `Retry-After`。各进程计数独立。
+- 审核举报和裁决的非空分类统一经 `moderation.CategoryCode` 校验，公开评课不携带裁决原因。收件箱未读摘要的 `latest_updated_at` 是未过期未读记录中最近一次更新时间，无未读记录时省略。
 
 ### 安全威胁模型（核心防御标尺）
 
@@ -65,7 +72,7 @@
 - **驱动配置**：以下变量均使用 `STUHELPER_STORAGE_` 前缀。S3 读取 `BUCKET`、`REGION`、`ACCESS_KEY`、`SECRET_KEY`，可选 `ENDPOINT` 和 `PATH_STYLE=true`。COS 读取桶的 HTTPS `ENDPOINT`、`ACCESS_KEY` 和 `SECRET_KEY`，校验 CRC64。BHpan 使用运营方专用资料库的 `ENDPOINT`、`ROOT_ID`、`TOKEN`，另可用 `DATA_ORIGINS` 指定空格分隔的 HTTPS 数据源。管理端仅显示驱动名称、健康状态、就绪对象数和字节总数。
 - **流式上传**：每个用户最多同时打开 20 个上传。客户端按 4 MiB 顺序提交，服务端逐块设置读写期限，在完整接收后核对 SHA-256、文件类型和学校策略。分块读取发生临时错误时，服务端将暂存文件截回已确认的偏移量，客户端可从该位置续传。只有本人已有的可用附件可以免传。跨账号复用必须先收到完整字节，再锁定就绪对象并创建独立附件。
 - **版本与权限**：草稿和待审版本共用唯一约束。未提交的版本仅作者可见，管理端历史和文件预览均排除草稿。提交修改不影响已发布版本，审核通过才切换版本指针。管理资料分类、目录和读取目录所需的在用课程选项只需 `resources.manage`，内容直管使用 `resources.moderate`，通用队列按 `moderation.decide` 和学校、校区、模块过滤。队列从 `summary.kinds` 获取操作、快捷键和变更展示方式。账号到期立即隐藏署名，注销事务清理未发布内容并释放引用。
-- **下载与回收**：预览仅开放 PDF、PNG、JPEG、WebP、GIF、纯文本和 Markdown。ZIP 清单绑定账号与学校，10 分钟后过期，最多 50 个文件、合计 2 GiB。服务端在写响应前验证整份清单，逐项写入时重新核对发布状态。River 每小时清理过期上传和清单，并按每批最多 200 条释放创建已超过 24 小时且未关联资料的暂存附件，同事务扣减对象引用计数。零引用对象先在短事务中标记为 `deleting`，再在事务外删除，成功后标记为 `deleted`。物理键包含 UUIDv7，同一内容重新上传时不会与旧对象共用键。
+- **下载与回收**：预览仅开放 PDF、PNG、JPEG、WebP、GIF、纯文本和 Markdown。每门课程最多 500 个资料目录。创建 ZIP 清单必须带 `Idempotency-Key`，清单绑定账号与学校，清单和回放均在 10 分钟后过期。每个账号最多 20 个有效清单，每个清单最多 50 个文件、合计 2 GiB。下载前每个文件只调用一次 `Stat`，逐项写入时复核数据库中的发布状态与对象键，打开失败立即中止流。River 每小时清理过期上传和清单，并按每批最多 200 条释放创建已超过 24 小时且未关联资料的暂存附件，同事务扣减对象引用计数。零引用对象先在短事务中标记为 `deleting`，再在事务外删除，成功后标记为 `deleted`。物理键包含 UUIDv7，同一内容重新上传时不会与旧对象共用键。本地驱动每小时清理对象目录中超过 2 小时的孤立临时文件。
 
 ## 5. 业务策略中心与多语言维护
 
@@ -76,7 +83,7 @@
 
 公开核心默认不启用外部追踪或统计依赖，仅保留标准接入接口：
 
-- **结构化日志与业务审计**：公开与扩展运行时二进制在 `Builder.CLI` 启动时调用 `app.ConfigureLogging(os.Stderr)`，使用 Go 标准库 `log/slog` 输出结构化 JSON 日志到 `stderr`（保持 `stdout` 供 `export-openapi`、`export-i18n-keys`、`print-grants` 纯净输出，严禁记录凭据、令牌或原始隐私字段）；客户端主动取消请求（`ctx.Err()` 与错误均为 `context.Canceled`）返回 `499` 且不记为 `500` 错误日志。业务审计记录保存在同事务的 `platform.audit_logs` 中，不引入 ClickHouse 等重型日志库。
+- **结构化日志与业务审计**：公开与扩展运行时二进制在 `Builder.CLI` 启动时调用 `app.ConfigureLogging(os.Stderr)`，使用 Go 标准库 `log/slog` 输出结构化 JSON 日志到 `stderr`（保持 `stdout` 供 `export-openapi`、`export-i18n-keys`、`print-grants` 纯净输出，严禁记录凭据、令牌或原始隐私字段）；客户端主动取消请求（`ctx.Err()` 与错误均为 `context.Canceled`）返回 `499` 且不记为 `500` 错误日志。每个请求的 `X-Request-Id` 可关联服务端错误日志。排错字段包括操作、状态、异常类型和数据库或存储的安全诊断信息。业务审计记录保存在同事务的 `platform.audit_logs` 中，不引入 ClickHouse 等重型日志库。
 - **指标与报错上报预留**：暴露标准 OpenTelemetry / Prometheus `/metrics` 端点；前后端预留可选 `SENTRY_DSN` 环境变量以接入标准 Sentry SDK，前端预留可选 `UMAMI` 配置（未配置时均默认关闭）。
 - **后台看板边界**：核心业务指标由 Admin 直查 PostgreSQL 18 展示；基础设施监控、错误堆栈与访问统计在运维层通过独立工具接入，Admin 仅做概览聚合与外链跳转，不在后台内重复开发监控图表或报错排查工具。
 

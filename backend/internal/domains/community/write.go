@@ -315,11 +315,12 @@ func (t target) comment(ctx context.Context, tx pgx.Tx, b NewComment, notify app
 }
 func mutate(ctx context.Context, a *app.API, key, action string, in any, fn func(pgx.Tx, string) (CommunityReceipt, error)) (*out[CommunityReceipt], error) {
 	uid := app.Current(ctx).ID
-	return reply(app.Run(ctx, a.Pool(), "community."+action+":"+uid, key, in, func(tx pgx.Tx) (CommunityReceipt, error) {
-		var active string
-		if err := tx.QueryRow(ctx, "SELECT id::text FROM identity.users WHERE id=$1 AND "+app.ActiveUserSQL+" FOR SHARE", uid).Scan(&active); err != nil {
-			return CommunityReceipt{}, err
-		}
+	policy := app.UserActiveOnly
+	if strings.HasPrefix(action, "withdraw:") {
+		policy = app.UserAllowClosing
+	}
+	opts := app.UserReplay(ctx, app.ReplayOptions{Pool: a.Pool(), Scope: "community." + action + ":" + uid, Key: key, Request: in}, policy)
+	return reply(app.RunAuthorized(ctx, opts, func(tx pgx.Tx) (CommunityReceipt, error) {
 		return fn(tx, uid)
 	}))
 }

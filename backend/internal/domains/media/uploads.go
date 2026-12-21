@@ -39,7 +39,7 @@ type createUpload struct {
 	School string `query:"school" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
 	Key    string `header:"Idempotency-Key" required:"true"`
 	Body   struct {
-		Purpose  string `json:"purpose" enum:"resource_file,avatar,community_image"`
+		Purpose  string `json:"purpose" enum:"resource_file,community_image"`
 		Filename string `json:"filename"`
 		Size     int64  `json:"declared_size" minimum:"1"`
 		SHA      string `json:"expected_sha256,omitempty" pattern:"^[0-9a-f]{64}$"`
@@ -85,7 +85,12 @@ func (e *Extension) Register(a *app.API) {
 			uid := app.Current(ctx).ID
 			if method == "DELETE" {
 				var key string
-				err := a.Pool().QueryRow(ctx, "UPDATE core.media_uploads SET state='aborted',updated_at=now() WHERE id=$1 AND owner_id=$2 AND state='open' RETURNING staging_key", in.ID, uid).Scan(&key)
+				err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+					if err := app.LockUserInTx(ctx, tx, uid, app.UserAllowClosing); err != nil {
+						return err
+					}
+					return tx.QueryRow(ctx, "UPDATE core.media_uploads SET state='aborted',updated_at=now() WHERE id=$1 AND owner_id=$2 AND state='open' RETURNING staging_key", in.ID, uid).Scan(&key)
+				})
 				if err != nil {
 					return nil, app.ResourceError(err)
 				}
@@ -115,7 +120,8 @@ func (e *Extension) create(ctx context.Context, a *app.API, in *createUpload) (U
 	if b.Size > l.Max {
 		return Upload{}, tooLarge()
 	}
-	return app.Run(ctx, a.Pool(), "media.create:"+uid, in.Key, in, func(tx pgx.Tx) (Upload, error) {
+	opts := app.UserReplay(ctx, app.ReplayOptions{Pool: a.Pool(), Scope: "media.create:" + uid, Key: in.Key, Request: in}, app.UserActiveOnly)
+	return app.RunAuthorized(ctx, opts, func(tx pgx.Tx) (Upload, error) {
 		u := Upload{State: "open", Size: b.Size, Filename: b.Filename, SHA: b.SHA}
 		var sid string
 		if in.School != "" {
@@ -123,7 +129,7 @@ func (e *Extension) create(ctx context.Context, a *app.API, in *createUpload) (U
 				return u, err
 			}
 		}
-		if err := tx.QueryRow(ctx, "SELECT uuidv7()::text FROM identity.users WHERE id=$1 AND "+app.ActiveUserSQL+" FOR UPDATE", uid).Scan(&u.ID); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT uuidv7()::text").Scan(&u.ID); err != nil {
 			return u, err
 		}
 		if b.Reuse && b.SHA != "" {
@@ -193,8 +199,13 @@ func (e *Extension) append(ctx context.Context, a *app.API, in *chunk) (u Upload
 	uid := app.Current(ctx).ID
 	pool := a.Pool()
 	var purpose, school, key string
-	err = pool.QueryRow(ctx, `UPDATE core.media_uploads SET state='completing',updated_at=now() WHERE id=$1 AND owner_id=$2 AND state='open' AND uploaded_bytes=$3 AND expires_at>now()
+	err = pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+		if err := app.LockUserInTx(ctx, tx, uid, app.UserActiveOnly); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `UPDATE core.media_uploads SET state='completing',updated_at=now() WHERE id=$1 AND owner_id=$2 AND state='open' AND uploaded_bytes=$3 AND expires_at>now()
  RETURNING id::text,filename,declared_size,uploaded_bytes,expected_sha256,purpose,staging_key,coalesce((SELECT slug FROM core.schools WHERE id=school_id),'')`, in.ID, uid, in.Offset).Scan(&u.ID, &u.Filename, &u.Size, &u.Uploaded, &u.SHA, &purpose, &key, &school)
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return u, app.Conflict()
 	}
@@ -266,7 +277,12 @@ func (e *Extension) append(ctx context.Context, a *app.API, in *chunk) (u Upload
 	}
 	if u.Uploaded < u.Size {
 		u.State = "open"
-		err = pool.QueryRow(ctx, "UPDATE core.media_uploads SET state='open',uploaded_bytes=$2,updated_at=now() WHERE id=$1 AND state='completing' RETURNING id::text", u.ID, u.Uploaded).Scan(&u.ID)
+		err = pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+			if err := app.LockUserInTx(ctx, tx, uid, app.UserActiveOnly); err != nil {
+				return err
+			}
+			return tx.QueryRow(ctx, "UPDATE core.media_uploads SET state='open',uploaded_bytes=$2,updated_at=now() WHERE id=$1 AND state='completing' RETURNING id::text", u.ID, u.Uploaded).Scan(&u.ID)
+		})
 		return u, err
 	}
 	_ = in.controller.SetWriteDeadline(time.Time{})

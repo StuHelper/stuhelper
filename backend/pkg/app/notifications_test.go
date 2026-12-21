@@ -257,7 +257,8 @@ func TestNotificationReviews(t *testing.T) {
 	if report.TargetStatus != "unavailable" || report.TargetTitle != "" || report.TargetCode != "" {
 		t.Fatal(report)
 	}
-	root.do("POST", reviewAdmin+r.ID+"/moderate", `{"expected_revision":2,"action":"restore","category":"SECRET-CATEGORY"}`, 200)
+	root.do("POST", reviewAdmin+r.ID+"/moderate", `{"expected_revision":2,"action":"restore","category":"SECRET-CATEGORY"}`, 422)
+	root.do("POST", reviewAdmin+r.ID+"/moderate", `{"expected_revision":2,"action":"restore","category":"spam"}`, 200)
 	findNotice(t, f.notices(m, ""), "content.restored", 1)
 	if findNotice(t, f.notices(other, ""), "report.resolved", 1).TargetStatus != "accessible" {
 		t.Fatal("stale projection")
