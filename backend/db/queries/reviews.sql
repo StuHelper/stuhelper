@@ -52,7 +52,9 @@ WITH audience_reviews AS (
     UNION ALL
     SELECT r.*,s.slug AS school_slug FROM core.reviews r JOIN core.schools s ON s.id=r.school_id
     WHERE sqlc.arg(audience)::text='admin'
-       OR (sqlc.arg(audience)::text='mine' AND r.author_id=nullif(sqlc.arg(uid)::text,'')::uuid)
+    UNION ALL
+    SELECT r.*,s.slug AS school_slug FROM core.reviews r JOIN core.schools s ON s.id=r.school_id
+    WHERE sqlc.arg(audience)::text='mine' AND r.author_id=nullif(sqlc.arg(uid)::text,'')::uuid
 ), matches AS (
     SELECT r.*,r.school_slug AS school,coalesce(c.slug,'') AS campus,
       CASE sqlc.arg(ordering)::text WHEN 'votes' THEN r.upvotes-r.downvotes WHEN 'replies' THEN r.reply_count
@@ -75,7 +77,7 @@ WITH audience_reviews AS (
     WHERE sqlc.arg(last_id)::text='' OR (m.score,m.id)<(sqlc.arg(last_score)::int,nullif(sqlc.arg(last_id),'')::uuid)
     ORDER BY m.score DESC,m.id DESC LIMIT sqlc.arg(page_size)::int
 )
-SELECT (to_jsonb(p)-'author_id'-'score' || jsonb_build_object(
+SELECT (to_jsonb(p)-'school_slug'-'author_id'-'score' || jsonb_build_object(
     'mine',sqlc.arg(audience)::text<>'admin' AND p.author_id = nullif(sqlc.arg(uid)::text,'')::uuid,
     'target_short_code',coalesce(course.short_code,teacher.short_code),
     'target_name',coalesce(course.name,teacher.name),

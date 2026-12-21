@@ -336,3 +336,66 @@ it('loads submitted history on demand, retries and moderates the detail revision
     stop()
   }
 })
+
+it.each([
+  [403, 'forbidden'],
+  [409, 'conflict'],
+] as const)(
+  'reloads resource details after moderation returns %i without losing the draft',
+  async (status, code) => {
+    const reload = deferred<Response>()
+    let reads = 0
+    let writes = 0
+    function detail(title: string) {
+      return Response.json({
+        id: 'item',
+        revision: reads,
+        state: 'published',
+        version: { title },
+        history: [{ id: 'one', version_no: 1, title: 'History entry', state: 'published', files: [] }],
+      })
+    }
+    const { host, stop } = mount(
+      () => h(ResourceDrawer, { id: 'item', title: 'List title' }),
+      async (request) => {
+        if (request.url.endsWith('/session')) return Response.json(user)
+        if (request.url.endsWith('/admin/resources/item/moderate')) {
+          writes++
+          return Response.json({ code }, { status })
+        }
+        if (request.url.endsWith('/admin/resources/item'))
+          return ++reads === 1 ? detail('Initial title') : reload.promise
+        throw new Error(request.url)
+      },
+    )
+    const reason = () => host.querySelector<HTMLInputElement>('[name=reason]')!
+    try {
+      await vi.waitFor(() => expect(host.textContent).toContain('History entry'))
+      reason().value = 'Draft reason'
+      reason().dispatchEvent(new Event('input', { bubbles: true }))
+      await nextTick()
+      host.querySelector<HTMLButtonElement>('aside button')!.click()
+      await vi.waitFor(() =>
+        expect(host.querySelector('.ant-alert-error')?.textContent).toContain(
+          admin['zh-CN'][`error.${code}`],
+        ),
+      )
+      expect(host.querySelector('.ant-skeleton')).toBeNull()
+      if (status === 403) {
+        expect(host.textContent).not.toContain('History entry')
+        expect(host.textContent).not.toContain('Initial title')
+      }
+      expect(reason().value).toBe('Draft reason')
+      host.querySelector<HTMLButtonElement>('.ant-alert-error button')!.click()
+      await vi.waitFor(() => expect(reads).toBe(2))
+      expect(host.querySelector('.ant-skeleton')).not.toBeNull()
+      expect(host.querySelector('.ant-alert-error')).toBeNull()
+      reload.resolve(detail('Updated title'))
+      await vi.waitFor(() => expect(host.textContent).toContain('Updated title'))
+      expect(reason().value).toBe('Draft reason')
+      expect(writes).toBe(1)
+    } finally {
+      stop()
+    }
+  },
+)

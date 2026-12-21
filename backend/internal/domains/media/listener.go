@@ -10,7 +10,7 @@ import (
 	"go.uber.org/fx"
 )
 
-// One connection per extension, independent of pool capacity. A session lives
+// One active listener per extension, independent of pool capacity. A session lives
 // from the first subscription through the last unsubscribe, even without Fx.
 type blobHub struct {
 	mu      sync.Mutex
@@ -52,6 +52,7 @@ type blobWait struct {
 	cancel context.CancelFunc
 	wake   chan struct{}
 	done   <-chan struct{}
+	closed bool // guarded by hub.mu
 }
 
 func (h *blobHub) subscribe(parent context.Context, p *pgxpool.Pool, key string) (*blobWait, error) {
@@ -81,17 +82,24 @@ func (w *blobWait) close() {
 	w.cancel()
 	h := w.hub
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	s := h.session
+	if w.closed || s == nil {
+		h.mu.Unlock()
+		return
+	}
+	w.closed = true
 	s.mu.Lock()
 	delete(s.waiters, w.wake)
 	empty := len(s.waiters) == 0
 	s.mu.Unlock()
 	if empty {
-		s.cancel()
-		// Serialize teardown with the next first subscriber.
-		<-s.done
+		// Detach before waiting so subscribe and stop never wait on socket I/O.
 		h.session = nil
+		s.cancel()
+	}
+	h.mu.Unlock()
+	if empty {
+		<-s.done
 	}
 }
 
@@ -132,7 +140,9 @@ func (s *blobSession) listen(ctx context.Context, cfg *pgx.ConnConfig) {
 			s.mu.Lock()
 			s.listening = false
 			s.mu.Unlock()
-			_ = conn.Close(context.Background())
+			closeCtx, closeCancel := context.WithTimeout(context.Background(), 2*time.Second)
+			_ = conn.Close(closeCtx)
+			closeCancel()
 		}
 		select {
 		case <-ctx.Done():

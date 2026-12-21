@@ -525,3 +525,32 @@ func TestReadDrivers(t *testing.T) {
 		})
 	}
 }
+
+func TestLocalPrimaryCloudReaderIsolation(t *testing.T) {
+	set := func(k, v string) { t.Setenv("STUHELPER_STORAGE_"+k, v) }
+	set("DRIVER", "local")
+	set("S3_BUCKET", "test")
+	set("S3_REGION", "test")
+	set("ENDPOINT", "https://cos.invalid")
+	set("ACCESS_KEY", "cos-id")
+	set("SECRET_KEY", "cos-secret")
+	set("READ_DRIVERS", "cos")
+	if err := New().Validate(); err != nil {
+		t.Fatal(err)
+	}
+	set("READ_DRIVERS", "s3,cos")
+	if New().Validate() == nil {
+		t.Fatal("two cloud readers inherited shared credentials")
+	}
+	set("S3_ACCESS_KEY", "s3-id")
+	set("S3_SECRET_KEY", "s3-secret")
+	set("COS_ACCESS_KEY", "cos-id")
+	set("COS_SECRET_KEY", "cos-secret")
+	if New().Validate() == nil {
+		t.Fatal("COS inherited the shared endpoint")
+	}
+	set("COS_ENDPOINT", "https://cos.invalid")
+	if err := New().Validate(); err != nil {
+		t.Fatal(err)
+	}
+}

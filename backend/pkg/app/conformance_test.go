@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"slices"
@@ -778,26 +779,64 @@ func TestConformanceUnreadTimestamp(t *testing.T) {
 	}
 }
 
+func TestConformanceZeroRatingThreshold(t *testing.T) {
+	t.Parallel()
+	f := reviewClients(t)
+	ctx := t.Context()
+	q := sqlc.New(f.owner)
+	// JSON null decodes to the zero value of a float64. Check the raw queries
+	// with pointers so an unrated target must actually return a numeric zero.
+	check := func(id string, data []byte, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var result struct {
+			Score  *float64
+			Scores map[string]*float64
+		}
+		if err := json.Unmarshal(data, &result); err != nil {
+			t.Fatal(err)
+		}
+		score := result.Score
+		if id != "" {
+			score = result.Scores[id]
+		}
+		if score == nil || *score != 0 {
+			t.Errorf("expected numeric zero for %q, got %s", id, data)
+		}
+	}
+	course, teacher := f.course.ID, f.course.TeacherIDs[0]
+	data, err := q.BrowseCourses(ctx, sqlc.BrowseCoursesParams{School: "east", CourseID: course, Ordering: "recommend", PageSize: 1})
+	check(course, data, err)
+	data, err = q.BrowseTeachers(ctx, sqlc.BrowseTeachersParams{School: "east", TeacherID: teacher, Ordering: "recommend", PageSize: 1})
+	check(teacher, data, err)
+	var sid string
+	if err := f.owner.QueryRow(ctx, "SELECT id::text FROM core.schools WHERE slug='east'").Scan(&sid); err != nil {
+		t.Fatal(err)
+	}
+	data, err = q.LockCourse(ctx, sqlc.LockCourseParams{SchoolID: sid, ID: course})
+	check("", data, err)
+}
+
 type planNode struct {
-	Type     string     `json:"Node Type"`
-	Relation string     `json:"Relation Name"`
-	Index    string     `json:"Index Name"`
-	Children []planNode `json:"Plans"`
+	Type          string     `json:"Node Type"`
+	Relation      string     `json:"Relation Name"`
+	Index         string     `json:"Index Name"`
+	OneTimeFilter string     `json:"One-Time Filter"`
+	Children      []planNode `json:"Plans"`
 }
 
 func TestConformanceGenericPlans(t *testing.T) {
 	t.Parallel()
 	f := reviewClients(t)
 	f.post()
-	// School-scoped browse indexes need a multi-school population. Keep
-	// sequential scans available so that an unselective plan will fail here.
+	// Use multiple schools and authors to exercise both scope and author
+	// indexes with sequential scans available to the planner.
 	f.exec(`INSERT INTO core.courses(short_code,school_id,course_code,name)
  SELECT (8000000000+i)::text,id,'TEST'||i,'Catalog '||i FROM core.schools CROSS JOIN generate_series(1,3500) i WHERE slug='east';
  INSERT INTO core.teachers(short_code,school_id,name)
  SELECT (8000000000+i)::text,id,'Faculty '||i FROM core.schools CROSS JOIN generate_series(1,1500) i WHERE slug='east';
- INSERT INTO core.reviews(short_code,school_id,kind,target_kind,target_id,author_id,term_id,body,state,ratings)
- SELECT c.short_code,r.school_id,r.kind,r.target_kind,c.id,r.author_id,r.term_id,'Review','published',r.ratings
- FROM core.reviews r JOIN core.courses c ON c.school_id=r.school_id AND c.course_code LIKE 'TEST%';
  INSERT INTO core.schools(slug,name) SELECT 'school-'||i,'School '||i FROM generate_series(1,32)i;
  INSERT INTO core.courses(short_code,school_id,name)
  SELECT (9000000000+row_number() OVER ())::text,id,'Course' FROM core.schools WHERE slug LIKE 'school-%';
@@ -815,6 +854,12 @@ func TestConformanceGenericPlans(t *testing.T) {
  UPDATE core.resources r SET active_version_id=v.id FROM versions v WHERE r.id=v.resource_id;
  INSERT INTO core.notifications(owner_id,box,kind,source_module,target_kind,title_key,updated_at)
  SELECT id,'system','account','identity','account','account.closure_requested',now()-i*interval '1 hour' FROM identity.users CROSS JOIN generate_series(1,3500)i;
+ WITH authors AS (INSERT INTO identity.users(username,display_name)
+ SELECT 'reviewer'||i,'Reviewer' FROM generate_series(0,99)i RETURNING id,username)
+ INSERT INTO core.reviews(short_code,school_id,kind,target_kind,target_id,author_id,term_id,body,state,ratings)
+ SELECT c.short_code,r.school_id,r.kind,r.target_kind,c.id,u.id,r.term_id,'Review','published',r.ratings
+ FROM core.reviews r JOIN core.courses c ON c.school_id=r.school_id AND c.course_code LIKE 'TEST%'
+ JOIN authors u ON u.username='reviewer'||(c.short_code::bigint % 100);
  INSERT INTO identity.sessions(user_id,token_hash,csrf_token,expires_at)
  SELECT id,i::text::bytea,'test',now()+i*interval '1 hour' FROM identity.users CROSS JOIN generate_series(1,4000)i WHERE username='member';
  INSERT INTO platform.idempotency_replays(scope,idempotency_key,request_hash,status_code,response_body,expires_at)
@@ -843,6 +888,7 @@ func TestConformanceGenericPlans(t *testing.T) {
 	m.do("GET", "schools/east/courses?sort=recommend", "", 200)
 	m.do("GET", "schools/east/teachers?sort=recommend", "", 200)
 	m.do("GET", reviewList+"/summary?target_kind=course&target_id="+f.course.ID, "", 200)
+	m.do("GET", reviewList, "", 200)
 	m.do("GET", resourceList, "", 200)
 	m.do("GET", posts, "", 200)
 	m.do("GET", "schools/east/search?q=calculus", "", 200)
@@ -871,6 +917,7 @@ func TestConformanceGenericPlans(t *testing.T) {
 		{"NotificationUnreadCount", "notifications", "notifications_owner_unread", ""},
 		{"ListUnreadNotificationIDs", "notifications", "notifications_owner_unread", ""},
 		{"ReviewStats", "reviews", "reviews_target", ""},
+		{"BrowseReviews", "", "reviews_author", ""},
 		{"BrowseCourses", "reviews", "", ""},
 		{"BrowseTeachers", "reviews", "", ""},
 		{"favorites", "", "", "FROM core.visible_targets"},
@@ -905,9 +952,13 @@ func TestConformanceGenericPlans(t *testing.T) {
 			}
 			indexed := false
 			seen := map[string]bool{}
+			var gates []string
 			var visit func(planNode)
 			visit = func(n planNode) {
 				seen[n.Relation] = true
+				if n.Type == "Result" && n.OneTimeFilter != "" {
+					gates = append(gates, n.OneTimeFilter)
+				}
 				if tc.index == "" && tc.table == "reviews" && n.Relation == "reviews" {
 					t.Error("catalog read queried reviews")
 				}
@@ -926,6 +977,13 @@ func TestConformanceGenericPlans(t *testing.T) {
 				}
 			}
 			visit(result[0].Plan)
+			if tc.name == "BrowseReviews" {
+				for _, audience := range []string{"member", "admin", "mine"} {
+					if !slices.Contains(gates, "($1 = '"+audience+"'::text)") {
+						t.Errorf("missing one-time filter for %s: %v", audience, gates)
+					}
+				}
+			}
 			if tc.name == "favorites" {
 				for _, table := range []string{"courses", "teachers", "resources", "community_posts", "reviews"} {
 					if !seen[table] {

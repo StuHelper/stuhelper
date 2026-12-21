@@ -548,3 +548,45 @@ func TestCommunityRequestsAndPagination(t *testing.T) {
 	m.do("POST", posts, square+"}", 403)
 	m.do("POST", "media/uploads?school=east", `{"purpose":"community_image","filename":"image.jpg","declared_size":10}`, 403)
 }
+
+func TestCommunityWritesRecheckVisibilityAfterLock(t *testing.T) {
+	t.Parallel()
+	f := reviewClients(t)
+	reporter := f.reporter()
+	body := square + fmt.Sprintf(`,"linked_kind":"course","linked_id":%q}`, f.course.ID)
+	for _, state := range []string{"hidden", "withdrawn", "published"} {
+		p := decode[community.CommunityReceipt](t, f.member.do("POST", posts, body, 200))
+		path := "community/posts/" + p.Code
+		c := decode[community.CommunityReceipt](t, f.member.do("POST", path+"/comments", `{"body":"existing"}`, 200))
+		ctx := t.Context()
+		var comment, like, report <-chan int
+		err := pgx.BeginFunc(ctx, f.owner, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, "UPDATE core.community_posts SET state=$1,revision=revision+1 WHERE id=$2", state, p.ID); err != nil {
+				return err
+			}
+			if state == "published" {
+				// The post itself stays published, but its linked course disappears.
+				if _, err := tx.Exec(ctx, "UPDATE core.courses SET status='inactive' WHERE id=$1", f.course.ID); err != nil {
+					return err
+				}
+			}
+			// Distinct actors let all three requests get past their account locks.
+			comment = requestStatus(f.member, "POST", path+"/comments", `{"body":"late"}`)
+			like = requestStatus(f.root, "PUT", path+"/like", "")
+			report = requestStatus(reporter, "POST", "community/comments/"+c.ID+"/requests", `{"kind":"report","reason":"spam"}`)
+			f.waitBlocked(tx, 3)
+			f.count(3, `SELECT count(*) FROM pg_stat_activity WHERE datname=current_database()
+ AND cardinality(pg_blocking_pids(pid))>0 AND query LIKE '%FOR UPDATE OF p%'`)
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if commentStatus, likeStatus, reportStatus := <-comment, <-like, <-report; commentStatus != 404 || likeStatus != 404 || reportStatus != 404 {
+			t.Fatalf("%s: comment %d, like %d, report %d", state, commentStatus, likeStatus, reportStatus)
+		}
+		f.count(0, "SELECT count(*) FROM core.community_comments WHERE post_id=$1 AND id<>$2", p.ID, c.ID)
+		f.count(0, "SELECT count(*) FROM core.community_post_likes WHERE post_id=$1", p.ID)
+		f.count(0, "SELECT count(*) FROM platform.moderation_tasks WHERE target_id IN ($1,$2)", p.ID, c.ID)
+	}
+}

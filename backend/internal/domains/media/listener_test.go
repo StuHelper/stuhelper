@@ -219,3 +219,54 @@ func TestBlobExpiryWakesOnlyPrimaryWaiters(t *testing.T) {
 		t.Fatal(n, err)
 	}
 }
+
+func TestBlobWaitDoubleClose(t *testing.T) {
+	m, p := mediaFixture(t)
+	w, err := m.hub.subscribe(t.Context(), p, "local:a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := make(chan struct{})
+	go func() {
+		w.close()
+		close(closed)
+	}()
+	w.close()
+	<-closed
+	w.close()
+	listenerCount(t, p, 0)
+}
+
+func TestBlobStopDuringListenerTeardown(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	// Hold the listener between cancellation and completion of socket close.
+	listener, detach := context.WithCancel(ctx)
+	defer detach()
+	done := make(chan struct{})
+	h := blobHub{session: &blobSession{waiters: make(map[chan struct{}]string), cancel: detach, done: done}}
+	w, err := h.subscribe(ctx, nil, "local:a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := make(chan struct{})
+	go func() {
+		w.close()
+		close(closed)
+	}()
+	defer func() {
+		close(done)
+		<-closed
+	}()
+	<-listener.Done()
+	stopped := make(chan error, 1)
+	go func() { stopped <- h.stop(ctx) }()
+	select {
+	case err := <-stopped:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("stop blocked behind listener teardown")
+	}
+}

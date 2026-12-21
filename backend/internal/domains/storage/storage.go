@@ -57,25 +57,32 @@ func NewAt(root string) *Extension {
 	if kind == "local" && env("LOCAL_ROOT") != "" {
 		root = env("LOCAL_ROOT")
 	}
+	reads := strings.FieldsFunc(env("READ_DRIVERS"), func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
+	cloudReaders := 0
+	for _, read := range reads {
+		if read != "local" {
+			cloudReaders++
+		}
+	}
 	e := &Extension{Root: root}
-	e.Driver = e.configured(kind)
+	e.Driver = e.configured(kind, cloudReaders)
 	if e.Driver == nil {
 		e.err = errors.New("invalid primary storage configuration")
 		return e
 	}
-	for _, read := range strings.FieldsFunc(env("READ_DRIVERS"), func(r rune) bool { return r == ',' || unicode.IsSpace(r) }) {
-		e.WithReadDrivers(e.configured(read))
+	for _, read := range reads {
+		e.WithReadDrivers(e.configured(read, cloudReaders))
 	}
 	return e
 }
 
-func (e *Extension) configured(kind string) Driver {
+func (e *Extension) configured(kind string, cloudReaders int) Driver {
 	get := func(key string) string {
 		if v, ok := os.LookupEnv("STUHELPER_STORAGE_" + strings.ToUpper(kind) + "_" + key); ok {
 			return v
 		}
-		// Never forward primary cloud credentials to a different provider.
-		if e.Driver != nil && e.Kind() != "local" && (key == "ENDPOINT" || key == "ACCESS_KEY" || key == "SECRET_KEY") {
+		// Only a sole cloud reader with local primary may inherit shared credentials.
+		if e.Driver != nil && (e.Kind() != "local" || cloudReaders > 1) && (key == "ENDPOINT" || key == "ACCESS_KEY" || key == "SECRET_KEY") {
 			return ""
 		}
 		return env(key)

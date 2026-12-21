@@ -409,8 +409,9 @@ func (q *Queries) LockCategory(ctx context.Context, arg LockCategoryParams) ([]b
 
 const lockCourse = `-- name: LockCourse :one
 SELECT (to_jsonb(r) || jsonb_build_object(
-    'review_count',coalesce(stats.review_count,0),'score',CASE WHEN coalesce(stats.review_count,0) >= $1::int
-                THEN stats.recommendation_sum::float8/nullif(stats.review_count,0) ELSE 0 END,
+    'review_count',coalesce(stats.review_count,0),
+    'score',CASE WHEN stats.review_count > 0 AND stats.review_count >= $1::int
+                THEN stats.recommendation_sum::float8/stats.review_count ELSE 0 END,
     'teacher_ids', ARRAY(
         SELECT teacher_id FROM core.course_teachers WHERE course_id=r.id ORDER BY teacher_id
     ),

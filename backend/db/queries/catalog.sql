@@ -77,8 +77,8 @@ WITH school AS (
                WHEN 'recommend' THEN score ELSE 0 END AS metric
     FROM core.courses c JOIN school s ON s.id=c.school_id
     LEFT JOIN core.review_target_stats stats ON stats.target_kind='course' AND stats.target_id=c.id
-    CROSS JOIN LATERAL (SELECT CASE WHEN coalesce(stats.review_count,0) >= @minimum_reviews::int
-                THEN stats.recommendation_sum::float8/nullif(stats.review_count,0) ELSE 0 END AS score) rating
+    CROSS JOIN LATERAL (SELECT CASE WHEN stats.review_count > 0 AND stats.review_count >= @minimum_reviews::int
+                THEN stats.recommendation_sum::float8/stats.review_count ELSE 0 END AS score) rating
     LEFT JOIN core.campuses p ON p.id=c.campus_id
     WHERE ((NOT @admin::bool AND c.status='active') OR (@admin::bool AND (@status::text IN ('','all') OR c.status = @status)))
       AND (@course_id::text='' OR c.id=nullif(@course_id,'')::uuid)
@@ -170,8 +170,8 @@ WITH school AS (
                WHEN 'recommend' THEN score ELSE 0 END AS metric
     FROM core.teachers t JOIN school s ON s.id=t.school_id
     LEFT JOIN core.review_target_stats stats ON stats.target_kind='teacher' AND stats.target_id=t.id
-    CROSS JOIN LATERAL (SELECT CASE WHEN coalesce(stats.review_count,0) >= @minimum_reviews::int
-                THEN stats.recommendation_sum::float8/nullif(stats.review_count,0) ELSE 0 END AS score) rating
+    CROSS JOIN LATERAL (SELECT CASE WHEN stats.review_count > 0 AND stats.review_count >= @minimum_reviews::int
+                THEN stats.recommendation_sum::float8/stats.review_count ELSE 0 END AS score) rating
     LEFT JOIN core.campuses p ON p.id=t.campus_id
     WHERE ((NOT @admin::bool AND t.status='active') OR (@admin::bool AND (@status::text IN ('','all') OR t.status = @status)))
       AND (@teacher_id::text='' OR t.id=nullif(@teacher_id,'')::uuid)

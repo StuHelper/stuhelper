@@ -77,8 +77,14 @@ func lock(ctx context.Context, tx pgx.Tx, id, code string, comment bool) (t targ
 		where = "p.id=(SELECT post_id FROM core.community_comments WHERE id=$1)"
 	}
 	err = tx.QueryRow(ctx, `SELECT p.id::text,p.short_code,p.state,p.revision,p.author_id::text,p.school_id::text,coalesce(p.campus_id::text,''),s.slug,coalesce(c.slug,''),
- p.title,p.body,p.anonymous,p.locked,p.zone,p.mutual_aid,p.linked_kind,coalesce(p.linked_id::text,''),(`+visible+`),s.status='active'
- FROM core.community_posts p JOIN core.schools s ON s.id=p.school_id LEFT JOIN core.campuses c ON c.id=p.campus_id WHERE `+where+" FOR UPDATE OF p", arg).Scan(&t.ID, &t.Code, &t.State, &t.Revision, &t.uid, &t.sid, &t.cid, &t.school, &t.campus, &t.title, &t.body, &t.anonymous, &t.locked, &t.zone, &t.aid, &t.linkedKind, &t.linkedID, &t.live, &t.schoolActive)
+ p.title,p.body,p.anonymous,p.locked,p.zone,p.mutual_aid,p.linked_kind,coalesce(p.linked_id::text,''),s.status='active'
+ FROM core.community_posts p JOIN core.schools s ON s.id=p.school_id LEFT JOIN core.campuses c ON c.id=p.campus_id WHERE `+where+" FOR UPDATE OF p", arg).Scan(&t.ID, &t.Code, &t.State, &t.Revision, &t.uid, &t.sid, &t.cid, &t.school, &t.campus, &t.title, &t.body, &t.anonymous, &t.locked, &t.zone, &t.aid, &t.linkedKind, &t.linkedID, &t.schoolActive)
+	if err != nil {
+		return t, err
+	}
+	// After a lock wait, the locking statement's snapshot can still show
+	// the old post and linked target. Recheck both in a fresh snapshot.
+	err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM core.visible_community_posts WHERE id=$1)", t.ID).Scan(&t.live)
 	if err == nil && comment {
 		t.post, t.ID, t.title = t.ID, id, ""
 		err = tx.QueryRow(ctx, "SELECT state,revision,author_id::text,body,anonymous FROM core.community_comments WHERE id=$1 AND post_id=$2 FOR UPDATE", id, t.post).Scan(&t.State, &t.Revision, &t.uid, &t.body, &t.anonymous)

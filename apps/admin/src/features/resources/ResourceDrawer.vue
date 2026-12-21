@@ -35,6 +35,13 @@ const moderate = useScopedMutation<{ id: string; body: Schema['DecideInputBody']
     await invalidate()
   },
 )
+const status = computed(() =>
+  isFetching.value ? 'loading' : error.value ? 'error' : detail.value ? 'ready' : 'idle',
+)
+function reload() {
+  moderate.reset()
+  void refetch()
+}
 const actions = computed(() =>
   detail.value?.state === 'published'
     ? (['hide', 'remove'] as const)
@@ -47,11 +54,7 @@ const errorText = useErrorText()
 
 <template>
   <Drawer open :title="detail?.version.title ?? title" @close="emit('close')">
-    <LoadState
-      :status="error ? 'error' : isFetching || !detail ? 'loading' : 'ready'"
-      :error="errorCode(error)"
-      @retry="refetch()"
-    >
+    <LoadState :status="status" :error="errorCode(error)" @retry="reload">
       <template v-if="detail">
         <Card v-for="v in detail.history" :key="v.id" class="mb-3" size="small">
           <strong>#{{ v.version_no }} · {{ t('resources.' + v.state) }} · {{ v.title }}</strong>
@@ -73,29 +76,36 @@ const errorText = useErrorText()
           </p>
           <p>{{ v.decision_reason }}</p>
         </Card>
-        <ReasonInput v-if="actions.length" v-model="reason" />
-        <Space class="mt-3">
-          <Button
-            v-for="action in actions"
-            :key="action"
-            :disabled="!principal?.is_super_admin && !reason.trim()"
-            :loading="moderate.isPending.value"
-            @click="
-              moderate.mutate({
-                id: detail.id,
-                body: { action, expected_revision: detail.revision, reason: reason.trim() },
-              })
-            "
-            >{{ t('page.moderation.actions.' + action) }}</Button
-          >
-        </Space>
-        <Alert
-          v-if="moderate.error.value"
-          type="error"
-          :message="errorText(moderate.error.value)"
-        />
       </template>
     </LoadState>
+    <ReasonInput v-if="actions.length || moderate.error.value" v-model="reason" />
+    <Space v-if="status === 'ready' && detail" class="mt-3">
+      <Button
+        v-for="action in actions"
+        :key="action"
+        :disabled="!principal?.is_super_admin && !reason.trim()"
+        :loading="moderate.isPending.value"
+        @click="
+          moderate.mutate({
+            id: detail.id,
+            body: { action, expected_revision: detail.revision, reason: reason.trim() },
+          })
+        "
+        >{{ t('page.moderation.actions.' + action) }}</Button
+      >
+    </Space>
+    <Alert
+      v-if="moderate.error.value"
+      type="error"
+      role="alert"
+      :message="errorText(moderate.error.value)"
+    >
+      <template #action>
+        <Button size="small" :disabled="isFetching" @click="reload">
+          {{ t('page.common.retry') }}
+        </Button>
+      </template>
+    </Alert>
   </Drawer>
   <AttachmentPreviewModal v-if="attachment" v-bind="attachment" @close="attachment = undefined" />
 </template>

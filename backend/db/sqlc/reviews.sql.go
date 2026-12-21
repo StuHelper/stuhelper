@@ -71,7 +71,9 @@ WITH audience_reviews AS (
     UNION ALL
     SELECT r.id, r.short_code, r.school_id, r.campus_id, r.kind, r.target_kind, r.target_id, r.root_id, r.parent_id, r.term_id, r.author_id, r.signed, r.state, r.title, r.body, r.ratings, r.grade, r.assessment_method, r.disclosures, r.featured, r.moderation_reason_code, r.upvotes, r.downvotes, r.reply_count, r.revision, r.published_at, r.created_at, r.updated_at,s.slug AS school_slug FROM core.reviews r JOIN core.schools s ON s.id=r.school_id
     WHERE $1::text='admin'
-       OR ($1::text='mine' AND r.author_id=nullif($2::text,'')::uuid)
+    UNION ALL
+    SELECT r.id, r.short_code, r.school_id, r.campus_id, r.kind, r.target_kind, r.target_id, r.root_id, r.parent_id, r.term_id, r.author_id, r.signed, r.state, r.title, r.body, r.ratings, r.grade, r.assessment_method, r.disclosures, r.featured, r.moderation_reason_code, r.upvotes, r.downvotes, r.reply_count, r.revision, r.published_at, r.created_at, r.updated_at,s.slug AS school_slug FROM core.reviews r JOIN core.schools s ON s.id=r.school_id
+    WHERE $1::text='mine' AND r.author_id=nullif($2::text,'')::uuid
 ), matches AS (
     SELECT r.id, r.short_code, r.school_id, r.campus_id, r.kind, r.target_kind, r.target_id, r.root_id, r.parent_id, r.term_id, r.author_id, r.signed, r.state, r.title, r.body, r.ratings, r.grade, r.assessment_method, r.disclosures, r.featured, r.moderation_reason_code, r.upvotes, r.downvotes, r.reply_count, r.revision, r.published_at, r.created_at, r.updated_at, r.school_slug,r.school_slug AS school,coalesce(c.slug,'') AS campus,
       CASE $4::text WHEN 'votes' THEN r.upvotes-r.downvotes WHEN 'replies' THEN r.reply_count
@@ -94,7 +96,7 @@ WITH audience_reviews AS (
     WHERE $16::text='' OR (m.score,m.id)<($17::int,nullif($16,'')::uuid)
     ORDER BY m.score DESC,m.id DESC LIMIT $18::int
 )
-SELECT (to_jsonb(p)-'author_id'-'score' || jsonb_build_object(
+SELECT (to_jsonb(p)-'school_slug'-'author_id'-'score' || jsonb_build_object(
     'mine',$1::text<>'admin' AND p.author_id = nullif($2::text,'')::uuid,
     'target_short_code',coalesce(course.short_code,teacher.short_code),
     'target_name',coalesce(course.name,teacher.name),

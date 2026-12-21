@@ -380,7 +380,6 @@ CREATE TABLE core.review_target_stats (
     recommendation_sum int NOT NULL DEFAULT 0 CHECK (recommendation_sum >= 0),
     PRIMARY KEY (target_kind,target_id)
 );
-CREATE INDEX review_target_stats_school ON core.review_target_stats (school_id,target_kind,target_id);
 
 -- +goose StatementBegin
 CREATE FUNCTION core.init_review_target_stats() RETURNS trigger LANGUAGE plpgsql AS $$
