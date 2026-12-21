@@ -10,6 +10,7 @@ const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 const open = ref(true)
 function close() {
+  if (!open.value) return
   open.value = false
   clear()
   emit('close')

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useCategoryLabel } from './violationCategories'
 import { Button, Collapse, CollapsePanel, Tag, Timeline, TimelineItem } from 'ant-design-vue'
 import { useFormat, errorCode } from '@stuhelper/vue-core'
 import LoadState from '../../shared/ui/LoadState.vue'
@@ -8,6 +9,7 @@ import { useDecisionHistory } from './api'
 
 const props = defineProps<{ id: string }>()
 const { t } = useI18n()
+const categoryLabel = useCategoryLabel()
 const format = useFormat()
 const { data, error, refetch, hasNextPage, isFetchingNextPage, fetchNextPage } = useDecisionHistory(
   props.id,
@@ -35,7 +37,7 @@ const items = computed(() => data.value?.pages.flatMap((page) => page.items) ?? 
               {{ format.dateTime(item.created_at) }}
             </p>
             <p class="text-muted-foreground break-words text-sm">
-              <Tag v-if="item.category">{{ t(`page.moderation.categories.${item.category}`) }}</Tag>
+              <Tag v-if="item.category">{{ categoryLabel(item.category) }}</Tag>
               {{ item.reason }}
             </p>
           </TimelineItem>

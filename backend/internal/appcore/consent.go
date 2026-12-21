@@ -49,7 +49,7 @@ func (a *API) consentProblem(ctx context.Context, p Principal) *Problem {
 	if errors.Is(err, ErrConsentRequired) {
 		return NewError(403, "consent_required", "Consent required")
 	}
-	return ServerError(ctx, 503, "consent", err)
+	return authReadError(ctx, "consent", err)
 }
 
 type acceptInput struct {

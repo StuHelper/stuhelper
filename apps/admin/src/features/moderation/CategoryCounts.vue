@@ -4,11 +4,12 @@ import { useI18n } from 'vue-i18n'
 import { Button, Card, Space, Tag } from 'ant-design-vue'
 import { useFormat, useErrorText } from '@stuhelper/vue-core'
 import { useQueueSummary, type ModerationScope } from './api'
-import { violationCategories } from './violationCategories'
+import { useCategoryLabel, violationCategories } from './violationCategories'
 
 const props = defineProps<{ active: string; scope: ModerationScope; locked: boolean }>()
 const emit = defineEmits<{ pick: [category: string] }>()
-const { t, te } = useI18n()
+const { t } = useI18n()
+const categoryLabel = useCategoryLabel()
 const format = useFormat()
 const { data: summary, error, refetch } = useQueueSummary(() => props.scope)
 defineExpose({
@@ -53,7 +54,7 @@ const errorText = useErrorText()
           :disabled="locked"
           @click="emit('pick', active === row.code ? '' : row.code)"
         >
-          {{ te('page.moderation.categories.' + row.code) ? t('page.moderation.categories.' + row.code) : row.code }}
+          {{ categoryLabel(row.code) }}
           <Tag class="ms-1" :bordered="false">{{ format.number(row.count) }}</Tag>
         </Button>
       </Space>

@@ -1,0 +1,222 @@
+// @vitest-environment jsdom
+import { defineComponent, h, nextTick, ref, watch } from 'vue'
+import { afterEach, expect, it, vi } from 'vitest'
+import { purgeQueryCache } from '@stuhelper/client-core'
+import {
+  createShell,
+  useCapabilities,
+  useRuntime,
+  useScopedPages,
+  useScopedQuery,
+} from '@stuhelper/vue-core'
+import { deferred } from '../../../../../packages/test-utils/deferred'
+import { useActiveSchool } from '../school'
+import { useVisibleContent } from './visibleContent'
+import { useUploadSession } from './upload'
+
+let unmount: (() => void) | undefined
+afterEach(() => {
+  unmount?.()
+  unmount = undefined
+  vi.unstubAllGlobals()
+  localStorage.clear()
+  history.replaceState({}, '', '/')
+})
+
+function mount<T>(setup: () => T) {
+  let rt!: ReturnType<typeof useRuntime>
+  let result!: T
+  const root = defineComponent(() => {
+    rt = useRuntime()
+    result = setup()
+    return () => h('div')
+  })
+  const app = createShell(
+    root,
+    [{ path: '/', component: root, meta: { title: 'common.home' } }],
+    { 'zh-CN': {} },
+    {},
+  )
+  app.mount(document.createElement('div'))
+  unmount = () => app.unmount()
+  return { rt, result }
+}
+
+it('resolves the preferred school once without re-keying startup queries or losing the selection', async () => {
+  const requests: Request[] = []
+  const capabilities = deferred<Response>()
+  vi.stubGlobal('fetch', async (req: Request) => {
+    requests.push(req)
+    if (req.url.endsWith('/capabilities')) return capabilities.promise
+    if (req.url.endsWith('/profile/me')) return Response.json({ preferred_school: 'west' })
+    return Response.json([{ slug: 'east' }, { slug: 'west' }])
+  })
+  const seen: (string | undefined)[] = []
+  const { rt, result } = mount(() => {
+    const { school, schools, profile } = useActiveSchool()
+    const caps = useCapabilities()
+    watch(school, (s) => seen.push(s?.slug), { flush: 'sync' })
+    return [schools, profile, caps]
+  })
+  const keys = result.map((q) => q.queryKey.value)
+  await vi.waitFor(() => expect(rt.activeSchool.value).toBe('west'))
+  expect(rt.school.value).toBe('')
+  expect(rt.scope().school).toBe('west')
+  capabilities.resolve(Response.json({ enabled: [] }))
+  await vi.waitFor(() => expect(rt.client.isFetching()).toBe(0))
+  expect(seen).toEqual(['west'])
+  expect(result.map((q) => q.queryKey.value)).toEqual(keys)
+  expect(requests.map((r) => new URL(r.url).pathname).sort()).toEqual([
+    '/api/v1/profile/me',
+    '/api/v1/schools',
+    '/api/v1/system/capabilities',
+  ])
+  expect(requests.some((r) => r.signal.aborted)).toBe(false)
+})
+
+it('hides purged content on revocation and reloads it in the same session', async () => {
+  const load = vi.fn().mockResolvedValueOnce('private').mockResolvedValueOnce('public')
+  const { rt, result } = mount(() => useVisibleContent(useScopedQuery('detail', load)))
+  await vi.waitFor(() => expect(result.value).toBe('private'))
+  purgeQueryCache(rt.client.getQueryCache())
+  await nextTick()
+  expect(result.value).toBe('private')
+  rt.http.revokeBinaries()
+  expect(result.value).toBeUndefined()
+  await vi.waitFor(() => expect(result.value).toBe('public'))
+  expect(load).toHaveBeenCalledTimes(2)
+})
+
+it.each(['logout', 'unmount'])('skips the queued content reload on %s', async (action) => {
+  const refetch = vi.fn()
+  const { rt, result } = mount(() =>
+    useVisibleContent({
+      data: ref('private'),
+      isSuccess: ref(true),
+      refetch,
+    }),
+  )
+  if (action === 'logout') rt.clearSession(false)
+  else {
+    rt.http.revokeBinaries()
+    unmount?.()
+    unmount = undefined
+  }
+  expect(result.value).toBeUndefined()
+  await nextTick()
+  expect(refetch).not.toHaveBeenCalled()
+})
+
+it.each(['cancel', 'unmount', 'finalized', 'logout'])(
+  'cleans up a late upload receipt exactly once when appropriate on %s',
+  async (action) => {
+    const started = deferred<void>()
+    const response = deferred<Response>()
+    const deletes: string[] = []
+    vi.stubGlobal('fetch', async (req: Request) => {
+      if (req.method === 'POST') {
+        started.resolve()
+        return response.promise
+      }
+      if (req.method === 'DELETE') deletes.push(new URL(req.url).pathname)
+      return new Response(null, { status: 204 })
+    })
+    const { rt, result } = mount(useUploadSession)
+    result.start()
+    const upload = result.upload(
+      'east',
+      new File(['x'], 'test.txt'),
+      { purpose: 'resource_file', filename: 'test.txt', declared_size: 1 },
+      vi.fn(),
+    )
+    await started.promise
+    if (action === 'logout') rt.clearSession(false)
+    else if (action === 'unmount') {
+      unmount?.()
+      unmount = undefined
+    } else result.cancel()
+    response.resolve(
+      Response.json({
+        id: 'late',
+        uploaded_bytes: 0,
+        asset_id: action === 'finalized' ? 'done' : undefined,
+      }),
+    )
+    await expect(upload).rejects.toMatchObject({ name: 'AbortError' })
+    result.cancel()
+    expect(deletes).toEqual(
+      action === 'cancel' || action === 'unmount' ? ['/api/v1/media/uploads/late'] : [],
+    )
+  },
+)
+
+it('restores and re-arms unchanged public content after a direct privileges refresh', async () => {
+  const load = vi.fn(async () => ({ body: 'same' }))
+  const { rt, result } = mount(() => useVisibleContent(useScopedQuery('detail', load)))
+  await vi.waitFor(() => expect(result.value?.body).toBe('same'))
+  rt.http.revokeBinaries()
+  expect(result.value).toBeUndefined()
+  await vi.waitFor(() => expect(result.value?.body).toBe('same'))
+  expect(load).toHaveBeenCalledTimes(2)
+  rt.clearSession(false)
+  expect(result.value).toBeUndefined()
+})
+
+it('waits for a school before reloading a dependent feed on revocation', async () => {
+  const schools = deferred<Response>()
+  let reads = 0
+  vi.stubGlobal('fetch', async (req: Request) => {
+    if (req.url.endsWith('/profile/me')) return Response.json({ preferred_school: 'east' })
+    return ++reads === 1 ? Response.json([{ slug: 'east' }]) : schools.promise
+  })
+  const slugs: (string | undefined)[] = []
+  const { rt, result } = mount(() => {
+    const { school } = useActiveSchool()
+    const feed = useScopedPages({
+      name: 'feed',
+      enabled: () => !!school.value,
+      args: () => school.value?.slug,
+      load: async () => {
+        slugs.push(school.value?.slug)
+        return { items: ['post'], next_cursor: '' }
+      },
+    })
+    return useVisibleContent(feed)
+  })
+  await vi.waitFor(() => expect(result.value).toBeDefined())
+  purgeQueryCache(rt.client.getQueryCache())
+  await nextTick()
+  rt.http.revokeBinaries()
+  expect(result.value).toBeUndefined()
+  await vi.waitFor(() => expect(reads).toBe(2))
+  schools.resolve(Response.json([{ slug: 'east' }]))
+  await vi.waitFor(() => expect(result.value).toBeDefined())
+  expect(slugs).toEqual(['east', 'east'])
+})
+
+it.each([403, 404])(
+  'surfaces %i instead of restoring restricted content after revocation',
+  async (status) => {
+    const denied = deferred<Response>()
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json([{ slug: 'restricted' }]))
+      .mockReturnValueOnce(denied.promise)
+    vi.stubGlobal('fetch', fetch)
+    const { rt, result } = mount(() => {
+      const query = useScopedQuery(
+        'detail',
+        async (api) => (await api().GET('/api/v1/schools')).data!,
+      )
+      return { visible: useVisibleContent(query), error: query.error }
+    })
+    await vi.waitFor(() => expect(result.visible.value).toBeDefined())
+    rt.http.revokeBinaries()
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+    expect(result.visible.value).toBeUndefined()
+    denied.resolve(Response.json({ code: status === 403 ? 'forbidden' : 'not_found' }, { status }))
+    await vi.waitFor(() => expect(result.error.value).toMatchObject({ status }))
+    expect(result.visible.value).toBeUndefined()
+    expect(fetch).toHaveBeenCalledTimes(2)
+  },
+)

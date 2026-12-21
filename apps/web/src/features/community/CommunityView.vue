@@ -57,7 +57,12 @@ const active = computed(() =>
         replace(key === 'linked_kind' ? { linked_kind: '', linked_id: '' } : { [key]: '' }),
     })),
 )
-const searchQuery = useDebouncedValue(() => f.value.q)
+const searchQuery = useDebouncedValue(() => f.value.q, {
+  resetOn: () => {
+    const { campus, zone, channel, linked_kind, linked_id } = f.value
+    return [slug.value, campus, zone, channel, linked_kind, linked_id]
+  },
+})
 const requestFilters = computed(() => ({ ...f.value, q: searchQuery.value }))
 const feed = useScopedPages<Schema['CommunityPageCommunityPost']>({
   name: 'community-feed',

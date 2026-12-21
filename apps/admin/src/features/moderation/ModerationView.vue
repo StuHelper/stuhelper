@@ -2,6 +2,7 @@
 import { nextTick, computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { useCategoryLabel } from './violationCategories'
 import { Alert, Button, Card, Checkbox, Drawer, Empty, Space, Table, Tag } from 'ant-design-vue'
 import { useFormat, errorCode } from '@stuhelper/vue-core'
 import AdminPage from '../../shared/ui/AdminPage.vue'
@@ -19,6 +20,7 @@ const props = withDefaults(defineProps<{ embedded?: boolean; mode?: 'content' | 
   mode: 'content',
 })
 const { t } = useI18n()
+const categoryLabel = useCategoryLabel()
 const format = useFormat()
 const queue = props.mode === 'queue'
 const route = useRoute()
@@ -269,7 +271,7 @@ const entryColumns = computed(() => [
                   <template v-else-if="column.key === 'category'">
                     {{
                       record.category
-                        ? t(`page.moderation.categories.${record.category}`)
+                        ? categoryLabel(record.category)
                         : t('page.moderation.uncategorized')
                     }}
                   </template>

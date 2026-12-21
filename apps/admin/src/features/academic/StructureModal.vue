@@ -57,7 +57,7 @@ const payload = () => ({
 const { mutate, isPending, error } = useScopedMutation<ReturnType<typeof payload>>(
   async (http, input, key) => {
     await saveStructure(http, input.kind, input.school, input.row, input.form, key)
-    const queries = props.kind === 'term' ? ['admin-terms'] : ['admin-schools', 'admin-structure']
+    const queries = input.kind === 'term' ? ['admin-terms'] : ['admin-schools', 'admin-structure']
     await Promise.all(queries.map((name) => client.invalidateQueries({ queryKey: [name] })))
     emit('close')
   },

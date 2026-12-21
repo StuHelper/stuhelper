@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useCategoryLabel } from './violationCategories'
 import { Alert, Button } from 'ant-design-vue'
 import { useFormat } from '@stuhelper/vue-core'
 import { useDirectModeration } from './api'
@@ -19,6 +20,7 @@ function fieldLabel(key: string) {
   const path = `page.moderation.fields.${props.task?.module}.${key}`
   return te(path) ? t(path) : key
 }
+const categoryLabel = useCategoryLabel()
 const format = useFormat()
 const adapter = useDirectModeration()
 const append = computed(() => props.spec?.proposal_mode === 'append')
@@ -102,7 +104,7 @@ const proposedSegments = computed(() => {
         {{ t('page.moderation.category') }}:
         {{
           task.category
-            ? t(`page.moderation.categories.${task.category}`)
+            ? categoryLabel(task.category)
             : t('page.moderation.uncategorized')
         }}
       </p>

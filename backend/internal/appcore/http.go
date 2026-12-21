@@ -198,6 +198,13 @@ func cookie(r *http.Request, name string) string {
 	return c.Value
 }
 
+func authReadError(ctx context.Context, operation string, err error) *Problem {
+	if errors.Is(ctx.Err(), context.Canceled) && errors.Is(err, context.Canceled) {
+		return canceled()
+	}
+	return ServerError(ctx, 503, operation, err)
+}
+
 func (a *API) authorize(r *http.Request, p RoutePolicy) (Session, *Problem) {
 	var s Session
 	unsafe := r.Method == "POST" || r.Method == "PUT" || r.Method == "PATCH" || r.Method == "DELETE"
@@ -217,20 +224,14 @@ func (a *API) authorize(r *http.Request, p RoutePolicy) (Session, *Problem) {
 		}
 		csrf = u.CsrfToken
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			if errors.Is(r.Context().Err(), context.Canceled) && errors.Is(err, context.Canceled) {
-				return s, canceled()
-			}
-			return s, ServerError(r.Context(), 503, "session", err)
+			return s, authReadError(r.Context(), "session", err)
 		}
 		if err != nil || s.ID == "" {
 			return s, NewError(401, "unauthorized", "Sign in required")
 		}
 		if p.Auth == Admin {
 			if err = s.loadGrants(r.Context(), a); err != nil {
-				if errors.Is(r.Context().Err(), context.Canceled) && errors.Is(err, context.Canceled) {
-					return s, canceled()
-				}
-				return s, ServerError(r.Context(), 503, "permissions", err)
+				return s, authReadError(r.Context(), "permissions", err)
 			}
 			if !slices.Contains(s.Permissions, p.Permission) || (p.Scope == ScopeGlobal && !s.Allows(p.Permission, GlobalScope)) {
 				return s, Forbidden()

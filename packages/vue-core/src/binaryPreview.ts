@@ -3,7 +3,7 @@ import { useRuntime, errorCode } from './index'
 
 export function useBinaryPreview(url: () => string | undefined, onRevoke?: () => void) {
   const { http } = useRuntime()
-  const session = http.binarySignal
+  let session: AbortSignal | undefined
   const text = ref(''),
     image = ref(''),
     failure = ref('')
@@ -13,7 +13,9 @@ export function useBinaryPreview(url: () => string | undefined, onRevoke?: () =>
     loading = ref(true)
   let controller: AbortController | undefined
   function clear() {
+    session?.removeEventListener('abort', revoke)
     controller?.abort()
+    loading.value = false
     if (image.value) URL.revokeObjectURL(image.value)
     image.value = text.value = failure.value = ''
     if (canvas.value) canvas.value.width = 0
@@ -22,8 +24,10 @@ export function useBinaryPreview(url: () => string | undefined, onRevoke?: () =>
   }
   async function load() {
     const path = url()
-    if (session.aborted || !path) return
     clear()
+    if (!path) return
+    session = http.binarySignal
+    session.addEventListener('abort', revoke, { once: true })
     loading.value = true
     controller = new AbortController()
     const { signal } = controller
@@ -59,18 +63,7 @@ export function useBinaryPreview(url: () => string | undefined, onRevoke?: () =>
     clear()
     onRevoke?.()
   }
-  session.addEventListener('abort', revoke, { once: true })
-  watch(
-    url,
-    (path) => {
-      if (path) void load()
-      else clear()
-    },
-    { immediate: true },
-  )
-  onBeforeUnmount(() => {
-    session.removeEventListener('abort', revoke)
-    clear()
-  })
+  watch(url, load, { immediate: true })
+  onBeforeUnmount(clear)
   return { text, image, failure, canvas, page, pages, loading, load, clear }
 }

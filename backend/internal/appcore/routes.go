@@ -78,11 +78,11 @@ func (a *API) authRoutes() {
 	Register(a, op("GET", "/api/v1/auth/session", "session"), member, func(ctx context.Context, _ *struct{}) (*output[Principal], error) {
 		s := CurrentSession(ctx)
 		if err := s.loadGrants(ctx, a); err != nil {
-			return nil, ServerError(ctx, 503, "permissions", err)
+			return nil, authReadError(ctx, "permissions", err)
 		}
 		p := s.Principal
 		problem := a.consentProblem(ctx, p)
-		if problem != nil && problem.Status >= 500 {
+		if problem != nil && problem.Code != "consent_required" {
 			return nil, problem
 		}
 		p.ConsentRequired = problem != nil

@@ -10,14 +10,14 @@ export function useUploadSession() {
     current = undefined
     if (!active) return
     active.controller.abort()
-    if (active.id && active.epoch === sessionEpoch.value) {
-      void http
-        .api()
-        .DELETE('/api/v1/media/uploads/{id}', {
-          params: { path: { id: active.id } },
-        })
-        .catch(() => {})
-    }
+    cleanup(active.id, active.epoch)
+  }
+  function cleanup(id: string | undefined, epoch: number) {
+    if (!id || epoch !== sessionEpoch.value) return
+    void http
+      .api()
+      .DELETE('/api/v1/media/uploads/{id}', { params: { path: { id } } })
+      .catch(() => {})
   }
   function start() {
     cancel()
@@ -36,8 +36,10 @@ export function useUploadSession() {
       body,
       signal: active.controller.signal,
     })
+    const id = data?.asset_id ? undefined : data?.id
+    if (active.controller.signal.aborted) cleanup(id, active.epoch)
     active.controller.signal.throwIfAborted()
-    active.id = data!.asset_id ? undefined : data!.id
+    active.id = id
     return data!
   })
   async function upload(

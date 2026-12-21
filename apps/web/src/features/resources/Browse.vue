@@ -75,18 +75,18 @@ const active = computed(() => {
 watch([signature, school], () => {
   chosen.value = []
 })
-const searchQuery = useDebouncedValue(() => filters.value.q)
-const attribute = useDebouncedValue(() => ({
-  field: filters.value.field,
-  value: filters.value.value,
-}))
+const filterScope = () => {
+  const { course_id, directory_id, category_id, field, sort } = filters.value
+  return [school.value, course_id, directory_id, category_id, field, sort]
+}
+const searchQuery = useDebouncedValue(() => filters.value.q, {
+  resetOn: () => [...filterScope(), filters.value.value],
+})
+const attribute = useDebouncedValue(() => filters.value.value, { resetOn: filterScope })
 const requestFilters = computed(() => ({
   ...filters.value,
   q: searchQuery.value,
-  value:
-    field.value?.type === 'choice' || attribute.value.field !== filters.value.field
-      ? filters.value.value
-      : attribute.value.value,
+  value: field.value?.type === 'choice' ? filters.value.value : attribute.value,
 }))
 const list = useScopedPages<Schema['ResourcesPage']>({
   name: 'resources',

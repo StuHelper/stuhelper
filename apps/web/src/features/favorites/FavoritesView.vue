@@ -45,7 +45,9 @@ const paths = {
   post: '/community/posts/',
   review: '/reviews/',
 }
-const searchQuery = useDebouncedValue(() => f.value.q)
+const searchQuery = useDebouncedValue(() => f.value.q, {
+  resetOn: () => [f.value.folder_id, f.value.kind, f.value.sort],
+})
 const requestFilters = computed(() => ({ ...f.value, q: searchQuery.value }))
 const { data, error, isPending, refetch, isFetchingNextPage, fetchNextPage } = useScopedPages<
   Schema['FavoritePage']

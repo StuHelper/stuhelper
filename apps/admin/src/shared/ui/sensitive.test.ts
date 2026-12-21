@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { defineComponent, h, nextTick, ref } from 'vue'
 import { expect, it, vi } from 'vitest'
+import { deferred } from '../../../../../packages/test-utils/deferred'
 import { createShell, useRuntime } from '@stuhelper/vue-core'
 import admin from '@stuhelper/i18n/admin'
 import AuthorReveal from './AuthorReveal.vue'
@@ -24,8 +25,8 @@ vi.mock('ant-design-vue', async (original) => {
     }),
     Modal: defineComponent({
       inheritAttrs: false,
-      setup(_, { slots }) {
-        return () => h('section', slots.default?.())
+      setup(_, { slots, attrs }) {
+        return () => h('section', { onCancel: attrs.onCancel }, slots.default?.())
       },
     }),
   }
@@ -248,3 +249,48 @@ it.each(['structure', 'entry', 'merge'])(
     }
   },
 )
+
+it('emits only one close when attachment revocation and modal cancellation coincide', () => {
+  const onClose = vi.fn()
+  const { host, rt, stop } = mount(
+    () => h(AttachmentPreviewModal, { url: preview, name: 'demo', onClose }),
+    async () => new Response('preview'),
+  )
+  try {
+    rt.http.revokeBinaries()
+    host.querySelector('section')!.dispatchEvent(new Event('cancel'))
+    expect(onClose).toHaveBeenCalledOnce()
+  } finally {
+    stop()
+  }
+})
+
+it('invalidates the submitted structure kind even if the modal has switched to another kind', async () => {
+  const kind = ref<'term' | 'campus'>('campus')
+  const sent = deferred<void>()
+  const response = deferred<Response>()
+  const { host, rt, stop } = mount(
+    () => h(StructureModal, { kind: kind.value, formKey: 1, school: 'east' }),
+    () => {
+      sent.resolve()
+      return response.promise
+    },
+  )
+  const invalidate = vi.spyOn(rt.client, 'invalidateQueries')
+  try {
+    const name = host.querySelector<HTMLInputElement>('[name=name]')!
+    name.value = 'Campus'
+    name.dispatchEvent(new Event('input', { bubbles: true }))
+    submit(host)
+    await sent.promise
+    kind.value = 'term'
+    await nextTick()
+    response.resolve(Response.json({}))
+    await vi.waitFor(() => expect(invalidate).toHaveBeenCalled())
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['admin-schools'] })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['admin-structure'] })
+    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ['admin-terms'] })
+  } finally {
+    stop()
+  }
+})

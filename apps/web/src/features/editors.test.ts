@@ -94,3 +94,45 @@ it('keeps same-principal edits but erases the profile if a subsequent recheck fa
     vi.unstubAllGlobals()
   }
 })
+
+it('unlocks a canceled publication but keeps a lost receipt available for retry', async () => {
+  const keys: string[] = []
+  vi.stubGlobal('fetch', async (req: Request) => {
+    if (req.method === 'GET') return Response.json({ terms: [], teachers: [] })
+    keys.push(req.headers.get('Idempotency-Key')!)
+    if (keys.length === 1) throw new DOMException('Canceled', 'AbortError')
+    throw new TypeError('response lost')
+  })
+  let editor!: ReturnType<typeof useReviewDraft>
+  const page = defineComponent(() => {
+    editor = useReviewDraft(
+      { kind: 'reply', targetId: 'course', schoolId: 'east', rootCode: '1234567890' },
+      vi.fn(),
+      vi.fn(),
+    )
+    return () => h('div')
+  })
+  const app = createShell(
+    defineComponent(() => () => h(RouterView)),
+    [{ path: '/', component: page, meta: { title: 'common.home' } }],
+    { 'zh-CN': {} },
+    {},
+  )
+  try {
+    app.mount(document.createElement('div'))
+    await vi.waitFor(() => expect(editor).toBeDefined())
+    editor.body.value = 'Reply'
+    editor.submit(false)
+    await vi.waitFor(() => expect(editor.write.error.value).toMatchObject({ name: 'AbortError' }))
+    expect(editor.uncertain.value).toBe(false)
+    expect(editor.locked.value).toBe(false)
+    editor.submit(false)
+    await vi.waitFor(() => expect(editor.uncertain.value).toBe(true))
+    expect(keys[0]).toBeTruthy()
+    expect(keys[1]).not.toBe(keys[0])
+    expect(editor.locked.value).toBe(true)
+  } finally {
+    app.unmount()
+    vi.unstubAllGlobals()
+  }
+})

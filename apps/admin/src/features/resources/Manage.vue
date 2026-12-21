@@ -31,7 +31,9 @@ const state = ref(''),
   reason = ref('')
 const item = ref<Schema['Resource']>()
 const attachment = ref<{ url: string; name: string }>()
-const searchQuery = useDebouncedValue(() => q.value)
+const searchQuery = useDebouncedValue(() => q.value, {
+  resetOn: () => [selection.value.school, selection.value.campus, state.value],
+})
 const query = computed(() => ({
   school: selection.value.school === '*' ? undefined : selection.value.school,
   campus: selection.value.campus === '*' ? undefined : selection.value.campus,

@@ -13,6 +13,7 @@ import {
   errorKey,
   useSession,
   useTheme,
+  useBinaryPreview,
   useSchoolScope,
   useNavigation,
   useRuntime,
@@ -1245,4 +1246,122 @@ describe('runtime boundaries', () => {
       }
     },
   )
+})
+
+it('uses the saved RTL locale for the first render and request while its bundle is pending', async () => {
+  const bundle = deferred<Record<string, string>>()
+  const response = deferred<Response>()
+  const requests: Request[] = []
+  vi.stubGlobal('fetch', (request: Request) => {
+    requests.push(request)
+    return response.promise
+  })
+  let rt!: ReturnType<typeof useRuntime>
+  const root = defineComponent(() => {
+    rt = useRuntime()
+    useScopedQuery('schools', async (api) => (await api().GET('/api/v1/schools')).data!)
+    return () => h('div')
+  })
+  localStorage.setItem('locale', 'ar-EG')
+  const app = createShell(
+    root,
+    [{ path: '/', component: root, meta: { title: 'common.home' } }],
+    {
+      initial: { 'zh-CN': {} },
+      locales: ['zh-CN', 'ar-EG'],
+      load: () => bundle.promise,
+    },
+    {},
+  )
+  try {
+    app.mount(document.createElement('div'))
+    expect(document.documentElement.lang).toBe('ar-EG')
+    expect(document.documentElement.dir).toBe('rtl')
+    expect(rt.scope().locale).toBe('ar-EG')
+    await vi.waitFor(() => expect(requests).toHaveLength(1))
+    expect(requests[0].headers.get('Accept-Language')).toBe('ar-EG')
+    bundle.resolve({})
+    await vi.waitFor(() => expect(rt.loadedLocale.value).toBe('ar-EG'))
+    response.resolve(Response.json([]))
+    await vi.waitFor(() => expect(rt.client.isFetching()).toBe(0))
+    expect(requests).toHaveLength(1)
+    expect(requests[0].signal.aborted).toBe(false)
+  } finally {
+    app.unmount()
+    vi.unstubAllGlobals()
+    localStorage.removeItem('locale')
+  }
+})
+
+it('preserves a saved locale on transient failure, restores direction and allows retry', async () => {
+  const load = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({})
+  let rt!: ReturnType<typeof useRuntime>
+  const root = defineComponent(() => {
+    rt = useRuntime()
+    return () => h('div')
+  })
+  localStorage.setItem('locale', 'ar-EG')
+  const app = createShell(
+    root,
+    [{ path: '/', component: root, meta: { title: 'common.home' } }],
+    { initial: { 'zh-CN': {} }, locales: ['zh-CN', 'ar-EG'], load },
+    {},
+  )
+  try {
+    app.mount(document.createElement('div'))
+    await vi.waitFor(() => expect(rt.locale.value).toBe('zh-CN'))
+    expect(rt.scope().locale).toBe('zh-CN')
+    expect(document.documentElement.lang).toBe('zh-CN')
+    expect(document.documentElement.dir).toBe('ltr')
+    expect(localStorage.getItem('locale')).toBe('ar-EG')
+    rt.locale.value = 'ar-EG'
+    await vi.waitFor(() => expect(rt.loadedLocale.value).toBe('ar-EG'))
+    expect(document.documentElement.dir).toBe('rtl')
+    expect(load).toHaveBeenCalledTimes(2)
+  } finally {
+    app.unmount()
+    localStorage.removeItem('locale')
+  }
+})
+
+it('rebinds a mounted binary preview after revocation, retry and URL changes', async () => {
+  const url = ref('/api/v1/resources/1234567890/files/abc/preview')
+  const first = deferred<Blob>()
+  let rt!: ReturnType<typeof useRuntime>
+  let preview!: ReturnType<typeof useBinaryPreview>
+  const root = defineComponent(() => {
+    rt = useRuntime()
+    vi.spyOn(rt.http, 'preview')
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce(new Blob(['retry']))
+      .mockResolvedValueOnce(new Blob(['changed']))
+    preview = useBinaryPreview(() => url.value)
+    return () => h('div')
+  })
+  const app = createShell(
+    root,
+    [{ path: '/', component: root, meta: { title: 'common.home' } }],
+    { 'zh-CN': {} },
+    {},
+  )
+  try {
+    app.mount(document.createElement('div'))
+    expect(preview.loading.value).toBe(true)
+    rt.http.revokeBinaries()
+    expect(preview.loading.value).toBe(false)
+    await preview.load()
+    first.resolve(new Blob(['stale']))
+    await first.promise
+    expect(preview.text.value).toBe('retry')
+    rt.http.clear()
+    expect(preview.text.value).toBe('')
+    url.value = '/api/v1/resources/1234567890/files/def/preview'
+    await vi.waitFor(() => expect(preview.text.value).toBe('changed'))
+    url.value = ''
+    await preview.load()
+    expect(preview.loading.value).toBe(false)
+    expect(preview.text.value).toBe('')
+  } finally {
+    app.unmount()
+  }
 })

@@ -120,9 +120,6 @@ export function useDetail(kind: Kind, code: () => string | undefined) {
         : (await api().GET('/api/v1/catalog/teachers/{short_code}', { params })).data!
     },
     () => [kind, code()],
-    // A global short code already identifies the school. Resolving the launcher's
-    // preferred school must not repeat the request during a canonical redirect.
-    { useSchoolFallback: false },
   )
   const data = query.data
   const course = computed(() =>

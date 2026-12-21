@@ -49,8 +49,16 @@ watch(
   },
   { immediate: true, flush: 'sync' },
 )
-const searchQuery = useDebouncedValue(() => q.value)
-const searchCampus = useDebouncedValue(() => campus.value.trim())
+const resetOn = () => [
+  selection.value.school,
+  selection.value.campus,
+  tab.value,
+  state.value,
+  zone.value,
+  channel.value,
+]
+const searchQuery = useDebouncedValue(() => q.value, { resetOn })
+const searchCampus = useDebouncedValue(() => campus.value.trim(), { resetOn })
 const query = computed(() => ({
   school: selection.value.school === '*' ? undefined : selection.value.school,
   campus: campusLocked.value ? selection.value.campus : searchCampus.value || undefined,

@@ -71,14 +71,49 @@ export function useErrorText() {
     return code
   }
 }
-export function useDebouncedValue<T>(read: () => T, delay = 250) {
+export function useDebouncedValue<T>(
+  read: () => T,
+  options:
+    | number
+    | {
+        delay?: number
+        immediate?: (next: T, prev: T) => boolean
+        resetOn?: () => unknown
+      } = {},
+) {
+  const {
+    delay = 250,
+    immediate,
+    resetOn = () => undefined,
+  } = typeof options === 'number' ? { delay: options } : options
   const value = shallowRef(read())
-  watch(read, (next, _, cleanup) => {
-    const timer = setTimeout(() => {
-      value.value = next
-    }, delay)
-    cleanup(() => clearTimeout(timer))
+  // Route filters often rebuild a tuple on each keystroke. Compare its parts
+  // so only changes to the actual scope bypass the debounce.
+  const resetKey = computed<unknown>((previous) => {
+    const next = resetOn()
+    if (
+      Array.isArray(next) &&
+      Array.isArray(previous) &&
+      next.length === previous.length &&
+      next.every((part, i) => Object.is(part, previous[i]))
+    )
+      return previous
+    return next
   })
+  watch(
+    [read, resetKey] as const,
+    ([next, key], [, previousKey], cleanup) => {
+      if (!Object.is(key, previousKey) || (immediate?.(next, value.value) ?? next === '')) {
+        value.value = next
+        return
+      }
+      const timer = setTimeout(() => {
+        value.value = next
+      }, delay)
+      cleanup(() => clearTimeout(timer))
+    },
+    { flush: 'sync' },
+  )
   return value
 }
 export function matchedRoute(
@@ -298,7 +333,7 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
   const scope = (includeFallback = true) => ({
     principal: principalId.value,
     school: school.value || (includeFallback ? activeSchool.value : ''),
-    locale: loadedLocale.value,
+    locale: locale.value,
   })
   const handler = extensions.find((e) => e.guardChallengeHandler)?.guardChallengeHandler
   const http = new HttpClient({
@@ -415,26 +450,30 @@ export function createShell(
   })
   const pending = new Map<string, Promise<void>>()
   let localeSeq = 0
+  let reverting = false
+  function revertLocale() {
+    // The synchronous watcher restores the document without persisting a failed switch.
+    reverting = true
+    rt.locale.value = rt.loadedLocale.value
+    reverting = false
+  }
   function activate(locale: string) {
     rt.loadedLocale.value = locale
     i18n.global.locale.value = locale
-    document.documentElement.lang = locale
-    document.documentElement.dir = direction(locale)
     writeStorage('locale', locale)
   }
   const savedLocale = readStorage('locale')
   if (savedLocale && rt.locales.includes(savedLocale)) rt.locale.value = savedLocale
-  document.documentElement.lang = 'zh-CN'
-  document.documentElement.dir = direction('zh-CN')
   const stopLocale = watch(
     rt.locale,
     async (locale) => {
       const seq = ++localeSeq
+      if (!rt.locales.includes(locale)) return revertLocale()
+      document.documentElement.lang = locale
+      document.documentElement.dir = direction(locale)
+      if (reverting) return
       if (!i18n.global.availableLocales.includes(locale)) {
-        if (!lazy || !rt.locales.includes(locale)) {
-          rt.locale.value = rt.loadedLocale.value
-          return
-        }
+        if (!lazy) return revertLocale()
         try {
           let request = pending.get(locale)
           if (!request) {
@@ -448,7 +487,7 @@ export function createShell(
           }
           await request
         } catch {
-          if (seq === localeSeq) rt.locale.value = rt.loadedLocale.value
+          if (seq === localeSeq) revertLocale()
           return
         }
       }
@@ -490,7 +529,9 @@ export function useTheme() {
 export function useSchoolScope() {
   return useRuntime().school
 }
-function useQueryScope(name: string, args: () => unknown, includeFallback = true) {
+// School-specific queries carry the school in their arguments. Resolving the
+// account preference must not invalidate the queries used to resolve it.
+function useQueryScope(name: string, args: () => unknown, includeFallback = false) {
   const { http, scope, sessionEpoch } = useRuntime()
   const queryKey = computed(() => [name, sessionEpoch.value, scope(includeFallback), args()])
   const authError = shallowRef<unknown>()
@@ -587,6 +628,11 @@ export function jsonValue(value: unknown): JsonValue {
 function mutationFingerprint(value: unknown): string {
   return value === undefined ? '' : JSON.stringify(jsonValue(value))
 }
+export function isUncertainMutation(err: unknown) {
+  return err instanceof HttpError
+    ? err.status >= 500
+    : !(err instanceof DOMException && err.name === 'AbortError')
+}
 export function useScopedMutation<T extends MutationInput = void, Result = void>(
   fn: (http: HttpClient, input: T, key: string) => Promise<Result>,
 ) {
@@ -606,11 +652,7 @@ export function useScopedMutation<T extends MutationInput = void, Result = void>
         pending = undefined
         return result
       } catch (err) {
-        const uncertain =
-          err instanceof HttpError
-            ? err.status >= 500
-            : !(err instanceof DOMException && err.name === 'AbortError')
-        if (uncertain && sessionEpoch.value === epoch) {
+        if (isUncertainMutation(err) && sessionEpoch.value === epoch) {
           pending = { fingerprint, key, epoch }
         } else {
           pending = undefined

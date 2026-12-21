@@ -1,9 +1,7 @@
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
-import { useScopedMutation, errorCode } from '@stuhelper/vue-core'
-import { HttpError } from '@stuhelper/client-core'
+import { useScopedMutation, errorCode, isUncertainMutation, useFormat } from '@stuhelper/vue-core'
 import { useDraftExpiry } from './draftExpiry'
 import { useI18n } from 'vue-i18n'
-import { useFormat } from '@stuhelper/vue-core'
 import { useLeaveGuard } from '../../shared/composables/leave'
 import {
   dimensions,
@@ -150,7 +148,7 @@ export function useReviewDraft(
       else if (request.action === 'reply') result = await api.reply(request.code, request.body, key)
       else result = await api.create(request.school, request.body, key)
     } catch (err) {
-      pending.value = !(err instanceof HttpError) || err.status >= 500 ? request : undefined
+      pending.value = isUncertainMutation(err) ? request : undefined
       throw err
     }
     pending.value = undefined
