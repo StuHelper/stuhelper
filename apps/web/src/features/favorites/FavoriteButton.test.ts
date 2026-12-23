@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
-import { computed, defineComponent, h } from 'vue'
+import { computed, defineComponent, h, nextTick, ref } from 'vue'
 import { RouterView } from 'vue-router'
 import { createShell, useRuntime, useScopedPages } from '@stuhelper/vue-core'
 import messages from '@stuhelper/i18n/user'
@@ -228,4 +228,138 @@ it('does not loop when a paged parent list purges, unmounts and remounts Favorit
     ).toBe('true'),
   )
   expect(favoritesCalls).toBe(2)
+})
+
+it('ignores a late 403 body after retry/locale switch and clears latches across consecutive privilege shrinks', async () => {
+  let favoritesCalls = 0
+  let denyFavorites = true
+  let permissions = ['a', 'b']
+  let finishStale403Body!: () => void
+  vi.stubGlobal('fetch', async (r: Request) => {
+    const url = new URL(r.url)
+    if (url.pathname.endsWith('/auth/session')) {
+      return Response.json(
+        {
+          id: 'u1',
+          username: 'member',
+          display_name: 'Member',
+          is_super_admin: false,
+          permissions,
+          grants: [],
+          consent_required: false,
+          closure_effective_at: null,
+        },
+        { headers: { 'Cache-Control': 'no-store' } },
+      )
+    }
+    if (url.pathname.endsWith('/system/capabilities')) {
+      return Response.json({ enabled: ['favorites'] })
+    }
+    if (url.pathname.endsWith('/favorites/items')) {
+      favoritesCalls++
+      if (favoritesCalls === 1) {
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              let closed = false
+              finishStale403Body = () => {
+                if (!closed) {
+                  closed = true
+                  controller.enqueue(new TextEncoder().encode('{"code":"consent_required"}'))
+                  controller.close()
+                }
+              }
+            },
+          }),
+          {
+            status: 403,
+            headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+          },
+        )
+      }
+      if (denyFavorites) {
+        return Response.json(
+          { code: 'forbidden' },
+          { status: 403, headers: { 'Cache-Control': 'no-store' } },
+        )
+      }
+      return Response.json({
+        items: [{ id: 'i1', target_kind: 'resource', target_id: 'r1', folder_id: 'f1' }],
+      })
+    }
+    return Response.json({})
+  })
+  let rt!: ReturnType<typeof useRuntime>
+  const mounted = ref(true)
+  const Shell = defineComponent(() => {
+    rt = useRuntime()
+    provideAccess()
+    provideFavorites()
+    return () => (mounted.value ? h(RouterView) : null)
+  })
+  const Page = defineComponent(() => () => h(FavoriteButton, { kind: 'resource', id: 'r1' }))
+  const host = document.createElement('div')
+  document.body.append(host)
+  const zh = messages.initial['zh-CN']
+  const app = createShell(
+    Shell,
+    [{ path: '/', component: Page, meta: { title: 'common.home' } }],
+    { 'zh-CN': zh, 'en-US': zh },
+    {},
+  )
+  stop = () => {
+    finishStale403Body?.()
+    app.unmount()
+    host.remove()
+  }
+  app.mount(host)
+
+  // Initial 403 headers latch r1 while body hangs; manual retry succeeds; late 403 body must NOT re-latch r1.
+  await vi.waitFor(() =>
+    expect(host.querySelector<HTMLButtonElement>('button.favorite-button')?.getAttribute('aria-label')).toBe(
+      zh['common.retry'],
+    ),
+  )
+  denyFavorites = false
+  host.querySelector<HTMLButtonElement>('button.favorite-button')!.click()
+  await vi.waitFor(() =>
+    expect(host.querySelector<HTMLButtonElement>('button.favorite-button')?.getAttribute('aria-pressed')).toBe(
+      'true',
+    ),
+  )
+  finishStale403Body()
+  await new Promise((r) => setTimeout(r, 20))
+  // Switching locale and back (fresh mount/query) must not resurrect the stale 403 latch.
+  rt.locale.value = 'en-US'
+  await vi.waitFor(() => expect(favoritesCalls).toBe(3))
+  rt.locale.value = 'zh-CN'
+  await vi.waitFor(() =>
+    expect(host.querySelector<HTMLButtonElement>('button.favorite-button')?.getAttribute('aria-pressed')).toBe(
+      'true',
+    ),
+  )
+
+  // Two consecutive same-principal privilege shrinks must clear latches both times (rebound binarySignal).
+  denyFavorites = true
+  permissions = ['a']
+  await rt.refreshSession()
+  await vi.waitFor(() =>
+    expect(host.querySelector<HTMLButtonElement>('button.favorite-button')?.getAttribute('aria-label')).toBe(
+      zh['common.retry'],
+    ),
+  )
+  const afterFirstShrink = favoritesCalls
+  denyFavorites = false
+  permissions = []
+  await rt.refreshSession()
+  // Simulate parent list remounting FavoriteButton after the second consecutive privilege shrink.
+  mounted.value = false
+  await nextTick()
+  mounted.value = true
+  await vi.waitFor(() => expect(favoritesCalls).toBe(afterFirstShrink + 1))
+  await vi.waitFor(() =>
+    expect(host.querySelector<HTMLButtonElement>('button.favorite-button')?.getAttribute('aria-pressed')).toBe(
+      'true',
+    ),
+  )
 })

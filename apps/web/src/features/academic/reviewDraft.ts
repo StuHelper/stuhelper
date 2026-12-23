@@ -130,12 +130,14 @@ export function useReviewDraft(
     baselineTeachers = teachers.value.slice()
     baseline.value = JSON.stringify(snapshot)
   }
-  const write = useScopedMutation<Write>(async (_, request, key) => {
+  const write = useScopedMutation<Write>(async (http, request, key) => {
+    const signal = http.binarySignal
     if (request.action === 'create' || request.action === 'update') {
       const draft =
         request.action === 'create'
           ? await api.createDraft(request.body, key)
           : await api.updateDraft(request.id, request.body)
+      signal.throwIfAborted()
       saved(draft, request.body.payload!)
       if (request.action === 'update' && request.publish) {
         await publish.mutateAsync({ action: 'publish', id: draft.id, revision: draft.revision })
@@ -148,7 +150,8 @@ export function useReviewDraft(
     await publish.mutateAsync(request)
   })
   // Publication has its own key so a retry never repeats a successful draft update.
-  const publish = useScopedMutation<Publish>(async (_, request, key) => {
+  const publish = useScopedMutation<Publish>(async (http, request, key) => {
+    const signal = http.binarySignal
     let result: Review
     try {
       if (request.action === 'publish')
@@ -159,6 +162,7 @@ export function useReviewDraft(
       pending.value = isUncertainMutation(err) ? request : undefined
       throw err
     }
+    signal.throwIfAborted()
     pending.value = undefined
     baselineTeachers = teachers.value.slice()
     baseline.value = JSON.stringify(input())

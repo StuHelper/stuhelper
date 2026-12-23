@@ -84,6 +84,7 @@ const confirmMessage = computed(() => {
 })
 const change = useScopedMutation<Action & { reason?: string }>(
   async (http, { item, action, reason }, key) => {
+    const signal = http.binarySignal
     const params = { path: { id: item.id }, header: { 'Idempotency-Key': key } }
     const body = { expected_revision: item.revision }
     if (action === 'appeal')
@@ -94,6 +95,7 @@ const change = useScopedMutation<Action & { reason?: string }>(
     else if (action === 'delete')
       await http.api().DELETE('/api/v1/resources/{id}', { params, body })
     else await http.api().POST('/api/v1/resources/{id}/withdraw', { params, body })
+    signal.throwIfAborted()
     target.value = undefined
     await refetch()
   },

@@ -43,10 +43,12 @@ const dialog = ref(false),
   category = ref('spam'),
   kind = ref<Schema['RequestBody']['kind']>('report')
 const send = useScopedMutation<Schema['RequestBody']>(async (http, body, key) => {
+  const signal = http.binarySignal
   await http.api().POST('/api/v1/resources/{id}/requests', {
     params: { path: { id: r.value!.id }, header: { 'Idempotency-Key': key } },
     body,
   })
+  signal.throwIfAborted()
   dialog.value = false
   reason.value = ''
   await refetch()

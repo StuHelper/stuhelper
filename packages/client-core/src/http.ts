@@ -520,7 +520,7 @@ export class HttpClient {
           for (const q of denied) {
             q.setState({ data: undefined, status: 'error', error: denial })
             const onDenied = q.meta?.onDenied
-            if (typeof onDenied === 'function') onDenied(denial)
+            if (typeof onDenied === 'function') onDenied(denial, q.queryKey)
           }
         const handled = this.handleErrorHeaders(response)
         const errorSession = this.sessionEpoch
@@ -534,7 +534,7 @@ export class HttpClient {
               if (q.state.error === denial) {
                 q.setState({ error })
                 const onDenied = q.meta?.onDenied
-                if (typeof onDenied === 'function') onDenied(error)
+                if (typeof onDenied === 'function') onDenied(error, q.queryKey, denial)
               }
           throw error
         } finally {

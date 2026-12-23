@@ -124,10 +124,12 @@ const grouped = computed(() => {
   return groups
 })
 const zip = useScopedMutation<string[]>(async (http, file_ids, key) => {
+  const signal = http.binarySignal
   const { data } = await http.api().POST('/api/v1/schools/{school}/resources/packages', {
     params: { path: { school: school.value }, header: { 'Idempotency-Key': key } },
     body: { file_ids },
   })
+  signal.throwIfAborted()
   download(data!.download_path)
 })
 </script>

@@ -1772,100 +1772,105 @@ it('clears loading immediately on 403 headers when startup recheck or explicit r
   }
 })
 
-it('rejects a POST receipt when 401 lands right after the final stream chunk closes before parse settles', async () => {
-  for (const status of [401, 403] as const) {
-    const callbacks: [string, number][] = []
-    let pushAndClose!: () => void
-    const getPending = deferred<Response>()
-    const postStarted = deferred<void>()
-    const payload = '{"revision":2}'
-    const stream = new ReadableStream({
-      start(controller) {
-        pushAndClose = () => {
-          controller.enqueue(new TextEncoder().encode(payload))
-          controller.close()
-        }
-      },
-    })
-    const user = {
-      id: 'a',
-      username: 'alice',
-      display_name: 'Alice',
-      is_super_admin: false,
-      permissions: [],
-      grants: [],
-      consent_required: false,
-      closure_effective_at: null,
-    }
-    vi.stubGlobal('fetch', (r: Request) => {
-      const path = new URL(r.url).pathname
-      if (path.endsWith('/auth/session')) {
-        return Promise.resolve(
-          Response.json(user, { headers: { 'Cache-Control': 'no-store' } }),
-        )
-      }
-      if (r.method === 'POST') {
-        postStarted.resolve()
-        return Promise.resolve(
-          new Response(stream, {
-            status: 200,
-            headers: {
-              'Content-Type': 'application/json',
-              'Content-Length': String(payload.length),
-            },
-          }),
-        )
-      }
-      return getPending.promise
-    })
-    let rt!: ReturnType<typeof useRuntime>
-    let mut!: ReturnType<typeof useScopedMutation<void, number>>
-    const Page = defineComponent(() => {
-      rt = useRuntime()
-      useSession()
-      mut = useScopedMutation<void, number>(async (http, _, key) => {
-        const { data } = await http.api().POST('/api/v1/resources/{id}/submit', {
-          params: { path: { id: 'one' }, header: { 'Idempotency-Key': key } },
-          body: { expected_revision: 1 },
-        })
-        callbacks.push([rt.principal.value?.id ?? 'guest', data!.revision])
-        return data!.revision
+it('rejects a POST receipt when 401 lands across post-stream microtask offsets while keeping scoped 403 writes', async () => {
+  for (const offset of [2, 5]) {
+    for (const status of [401, 403] as const) {
+      const callbacks: [string, number][] = []
+      const bodyReading = deferred<void>()
+      let pushAndClose!: () => void
+      const getPending = deferred<Response>()
+      const payload = '{"revision":2}'
+      const stream = new ReadableStream({
+        start(controller) {
+          pushAndClose = () => {
+            controller.enqueue(new TextEncoder().encode(payload))
+            controller.close()
+          }
+        },
+        pull() {
+          bodyReading.resolve()
+        },
       })
-      return () => h('div')
-    })
-    const app = createShell(
-      Page,
-      [{ path: '/', component: Page, meta: { title: 'common.home' } }],
-      { 'zh-CN': {} },
-      {},
-    )
-    try {
-      document.cookie = 'stuhelper_csrf=same; Path=/'
-      app.mount(document.createElement('div'))
-      await vi.waitFor(() => expect(rt.principal.value?.id).toBe('a'))
-      const read = rt.http.api().GET('/api/v1/schools').catch(() => {})
-      const write = mut.mutateAsync()
-      await postStarted.promise
-      // Close the POST body stream, yield 2 microtasks, then land 401/403 before caller resumes.
-      pushAndClose()
-      await Promise.resolve()
-      await Promise.resolve()
-      getPending.resolve(new Response(null, { status }))
-      await read
-      if (status === 401) {
-        await expect(write).rejects.toMatchObject({ name: 'AbortError' })
-        expect(callbacks).toEqual([])
-        expect(mut.isError.value).toBe(true)
-        expect(mut.isSuccess.value).toBe(false)
-      } else {
-        await expect(write).resolves.toBe(2)
-        expect(callbacks).toEqual([['a', 2]])
-        expect(mut.isSuccess.value).toBe(true)
+      const user = {
+        id: 'a',
+        username: 'alice',
+        display_name: 'Alice',
+        is_super_admin: false,
+        permissions: [],
+        grants: [],
+        consent_required: false,
+        closure_effective_at: null,
       }
-    } finally {
-      app.unmount()
-      vi.unstubAllGlobals()
-      document.cookie = 'stuhelper_csrf=; Max-Age=0; Path=/'
+      vi.stubGlobal('fetch', (r: Request) => {
+        const path = new URL(r.url).pathname
+        if (path.endsWith('/auth/session')) {
+          return Promise.resolve(
+            Response.json(user, { headers: { 'Cache-Control': 'no-store' } }),
+          )
+        }
+        if (r.method === 'POST') {
+          return Promise.resolve(
+            new Response(stream, {
+              status: 200,
+              headers: {
+                'Content-Type': 'application/json',
+                'Content-Length': String(payload.length),
+              },
+            }),
+          )
+        }
+        return getPending.promise
+      })
+      let rt!: ReturnType<typeof useRuntime>
+      let mut!: ReturnType<typeof useScopedMutation<void, number>>
+      const Page = defineComponent(() => {
+        rt = useRuntime()
+        useSession()
+        mut = useScopedMutation<void, number>(async (http, _, key) => {
+          const signal = http.binarySignal
+          const { data } = await http.api().POST('/api/v1/resources/{id}/submit', {
+            params: { path: { id: 'one' }, header: { 'Idempotency-Key': key } },
+            body: { expected_revision: 1 },
+          })
+          signal.throwIfAborted()
+          callbacks.push([rt.principal.value?.id ?? 'guest', data!.revision])
+          return data!.revision
+        })
+        return () => h('div')
+      })
+      const app = createShell(
+        Page,
+        [{ path: '/', component: Page, meta: { title: 'common.home' } }],
+        { 'zh-CN': {} },
+        {},
+      )
+      try {
+        document.cookie = 'stuhelper_csrf=same; Path=/'
+        app.mount(document.createElement('div'))
+        await vi.waitFor(() => expect(rt.principal.value?.id).toBe('a'))
+        const read = rt.http.api().GET('/api/v1/schools').catch(() => {})
+        const write = mut.mutateAsync()
+        // Wait until openapi-fetch actually pulls from the wrapped response stream.
+        await bodyReading.promise
+        pushAndClose()
+        for (let i = 0; i < offset; i++) await Promise.resolve()
+        getPending.resolve(new Response(null, { status }))
+        await read
+        if (status === 401) {
+          await expect(write).rejects.toMatchObject({ name: 'AbortError' })
+          expect(callbacks).toEqual([])
+          expect(mut.isError.value).toBe(true)
+          expect(mut.isSuccess.value).toBe(false)
+        } else {
+          await expect(write).resolves.toBe(2)
+          expect(callbacks).toEqual([['a', 2]])
+          expect(mut.isSuccess.value).toBe(true)
+        }
+      } finally {
+        app.unmount()
+        vi.unstubAllGlobals()
+        document.cookie = 'stuhelper_csrf=; Max-Age=0; Path=/'
+      }
     }
   }
 })

@@ -17,11 +17,12 @@ const {
   error,
   refetch,
   isFetching,
+  queryKey,
 } = useScopedQuery(
   'favorite-status',
   async (_, ctx) => (enabled.value ? lookup(props.kind, props.id, ctx) : null),
   () => [enabled.value, props.kind, props.id],
-  { onDenied: (err) => markDenied(props.kind, props.id, err) },
+  { onDenied: (err, key, previous) => markDenied(key, err, previous) },
 )
 const change = useFavoriteChange()
 const label = computed(() =>
@@ -29,7 +30,7 @@ const label = computed(() =>
 )
 function toggle() {
   if (error.value) {
-    clearDenied(props.kind, props.id)
+    clearDenied(queryKey.value)
     return void refetch()
   }
   const target = { target_kind: props.kind, target_id: props.id }

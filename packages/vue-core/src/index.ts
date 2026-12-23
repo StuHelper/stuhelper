@@ -598,7 +598,7 @@ export function useScopedQuery<T>(
     refetchOnWindowFocus?: boolean
     refetchInterval?: number
     recoverAfterDenial?: (previouslyLoaded: boolean) => boolean
-    onDenied?: (error: HttpError) => void
+    onDenied?: (error: HttpError, queryKey: readonly unknown[], previous?: HttpError) => void
   } = {},
 ) {
   const { http, queryKey } = useQueryScope(name, args)

@@ -1,4 +1,12 @@
-import { computed, inject, provide, shallowRef, watch, type InjectionKey } from 'vue'
+import {
+  computed,
+  inject,
+  onScopeDispose,
+  provide,
+  shallowRef,
+  watch,
+  type InjectionKey,
+} from 'vue'
 import {
   useRuntime,
   useScopedMutation,
@@ -19,33 +27,47 @@ type Request = {
 }
 const key: InjectionKey<ReturnType<typeof provideFavorites>> = Symbol('favorites')
 export function provideFavorites() {
-  const { http, sessionEpoch, client, scope } = useRuntime()
+  const { http, sessionEpoch, authSeq, client } = useRuntime()
   const move = shallowRef<Move>()
   const pending = new Map<Kind, Map<string, Request[]>>()
   const denied = new Map<string, unknown>()
-  const denialKey = (kind: Kind, id: string) =>
-    JSON.stringify([sessionEpoch.value, scope(false), kind, id])
-  // The dialog, queued reads, and per-target denial latches never outlive their session.
-  watch(
-    [sessionEpoch, move],
-    (_, __, cleanup) => {
-      const signal = http.binarySignal
-      const clear = () => {
-        move.value = undefined
-        pending.clear()
-        denied.clear()
-      }
-      signal.addEventListener('abort', clear, { once: true })
-      cleanup(() => signal.removeEventListener('abort', clear))
-    },
-    { immediate: true, flush: 'sync' },
-  )
-  watch(sessionEpoch, () => denied.clear(), { flush: 'sync' })
-  function markDenied(kind: Kind, id: string, error: unknown) {
-    denied.set(denialKey(kind, id), error)
+  let activeSignal: AbortSignal | undefined
+  function clearTransient() {
+    move.value = undefined
+    pending.clear()
+    denied.clear()
+    bindSignal()
   }
-  function clearDenied(kind: Kind, id: string) {
-    denied.delete(denialKey(kind, id))
+  // Rebind after each clear() so consecutive privilege shrinks within one session still clear latches.
+  function bindSignal() {
+    if (activeSignal === http.binarySignal) return
+    activeSignal?.removeEventListener('abort', clearTransient)
+    activeSignal = http.binarySignal
+    if (activeSignal.aborted) {
+      move.value = undefined
+      pending.clear()
+      denied.clear()
+      return
+    }
+    activeSignal.addEventListener('abort', clearTransient, { once: true })
+  }
+  watch([sessionEpoch, authSeq, move], bindSignal, { immediate: true, flush: 'sync' })
+  watch(sessionEpoch, () => denied.clear(), { flush: 'sync' })
+  onScopeDispose(() => {
+    activeSignal?.removeEventListener('abort', clearTransient)
+    activeSignal = undefined
+  })
+  function markDenied(queryKey: readonly unknown[], error: unknown, previous?: unknown) {
+    const key = JSON.stringify(queryKey)
+    if (previous !== undefined) {
+      // Drop late 403 body updates if manual retry, invalidation, or session clear removed the latch.
+      if (denied.get(key) === previous) denied.set(key, error)
+      return
+    }
+    denied.set(key, error)
+  }
+  function clearDenied(queryKey: readonly unknown[]) {
+    denied.delete(JSON.stringify(queryKey))
   }
   async function flush(kind: Kind, batch: Map<string, Request[]>, signal: AbortSignal) {
     if (pending.get(kind) === batch) pending.delete(kind)
@@ -65,7 +87,7 @@ export function provideFavorites() {
     }
   }
   function lookup(kind: Kind, id: string, ctx: QueryFunctionContext) {
-    const existing = denied.get(denialKey(kind, id))
+    const existing = denied.get(JSON.stringify(ctx.queryKey))
     if (existing) return Promise.reject(existing)
     let batch = pending.get(kind)
     if (!batch || (!batch.has(id) && batch.size >= 100)) {
