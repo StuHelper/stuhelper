@@ -14,7 +14,7 @@
 
 首次开发先按 [README](../README.md) 配置隔离的 PostgreSQL 18，运行 `./scripts/install-tools.sh` 和 `make setup`。工具脚本默认安装 sqlc、actionlint、golangci-lint 和 gitleaks，按架构校验下载包与可执行文件的 SHA256，命中缓存时复核可执行文件。安装目录可由 `STUHELPER_TOOLS_DIR` 指定。
 
-GitHub Actions 拆分两个工作流：`CI`（`.github/workflows/ci.yml`）与 `Security`（`.github/workflows/security.yml`）。`Security` 不忽略任何路径，由推送到 `develop` 或 `main`、以任一分支为目标的 PR 或手动操作（`workflow_dispatch`）触发，检出完整历史并执行 `make check-security`。`CI` 同时启动 `verify` 与 `backend`：`verify` 离线生成契约并检查漂移，执行静态检查、前端单测和生产构建，再打包生成时编译的服务端与 E2E 版 Web、Admin；`backend` 只用 Go 和 PostgreSQL 18 验证竞态与目录授权；`e2e` 只依赖 `verify`，下载保留 1 天的 `e2e-build`，恢复服务端执行权限后直接运行 `go run ./e2e`。
+GitHub Actions 拆分两个工作流：`CI`（`.github/workflows/ci.yml`）与 `Security`（`.github/workflows/security.yml`）。`Security` 不忽略任何路径，由推送到 `develop` 或 `main`、以这两个分支之一为目标的 PR 或手动操作（`workflow_dispatch`）触发，检出完整历史并执行 `make check-security`。`CI` 同时启动 `verify` 与 `backend`：`verify` 离线生成契约并检查漂移，执行静态检查、前端单测和生产构建，再打包生成时编译的服务端与 E2E 版 Web、Admin；`backend` 只用 Go 和 PostgreSQL 18 验证竞态与目录授权；`e2e` 只依赖 `verify`，下载保留 1 天的 `e2e-build`，恢复服务端执行权限后直接运行 `go run ./e2e`。
 
 本地 `make test-e2e` 构建后端和测试版 Web、Admin，再运行 `go run ./e2e`。每个 `e2e/*.spec.mjs` 文件独享数据库、存储目录和 OIDC 提供方，共用的登录、导航、写入和策略恢复逻辑在 `e2e/helpers.mjs`。`sso.spec.mjs` 单独关闭密码登录。完整验收包含 PostgreSQL 中的资料、授权、审核策略、目录合并与审计记录核对。
 

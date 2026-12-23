@@ -774,7 +774,13 @@ func TestResourceWithdrawalAndClosureReports(t *testing.T) {
 			}
 			f.decision(submit(rev1), "approve")
 			report := decode[resourceResult](t, reader.do("POST", path+"/requests", `{"kind":"report","category":"spam","reason":"inspect"}`, 200))
-			m.do("PUT", path, strings.Replace(strings.Replace(body, "Notes", "Private", 1), "{", `{"expected_revision":3,`, 1), 200)
+			u2 := decode[media.Upload](t, m.do("POST", uploadPath, `{"purpose":"resource_file","filename":"draft-only.txt","declared_size":6}`, 200))
+			m.headers = map[string]string{"Upload-Offset": "0", "Content-Type": "application/octet-stream"}
+			u2 = decode[media.Upload](t, m.do("PATCH", "media/uploads/"+u2.ID+"/content", "draft2", 200))
+			m.headers = nil
+			v2Body := strings.Replace(strings.Replace(body, "Notes", "Private", 1), "{", `{"expected_revision":3,`, 1)
+			v2Body = strings.Replace(v2Body, `"]}`, `","`+u2.Asset+`"]}`, 1)
+			m.do("PUT", path, v2Body, 200)
 			rev := 4
 			if tc.submit {
 				submit(`{"expected_revision":4}`)
@@ -789,13 +795,19 @@ func TestResourceWithdrawalAndClosureReports(t *testing.T) {
 				f.count(1, "SELECT count(*) FROM core.resources WHERE id=$1 AND pending_version_id IS NULL", r.ID)
 			} else {
 				m.do("POST", path+"/withdraw", fmt.Sprintf(`{"expected_revision":%d}`, rev), 200)
-				f.count(1, "SELECT count(*) FROM core.resource_versions WHERE resource_id=$1 AND version_no=2 AND state='draft'", r.ID)
 				if !tc.submit {
-					f.count(1, "SELECT count(*) FROM core.resources WHERE id=$1 AND state='withdrawn'", r.ID)
+					f.count(1, "SELECT count(*) FROM core.resources WHERE id=$1 AND state='withdrawn' AND pending_version_id IS NULL", r.ID)
+					f.count(1, "SELECT count(*) FROM core.resource_versions WHERE resource_id=$1 AND version_no=2 AND state='removed'", r.ID)
+					f.count(1, "SELECT count(*) FROM core.media_assets WHERE id=$1 AND state='deleted'", u2.Asset)
+					f.count(1, "SELECT count(*) FROM core.media_assets WHERE target_id=$1 AND state='active'", r.ID)
 					f.count(1, "SELECT count(*) FROM platform.moderation_tasks WHERE id=$1 AND state='failed'", report.Task)
 					reader.do("GET", "resources/"+r.Code, "", 404)
+					if mine := m.do("GET", "me/resources?short_code="+r.Code, "", 200).Body.String(); !strings.Contains(mine, `"title":"Notes"`) || strings.Contains(mine, `"title":"-"`) || strings.Contains(mine, "Private") {
+						t.Fatal(mine)
+					}
 					return
 				}
+				f.count(1, "SELECT count(*) FROM core.resource_versions WHERE resource_id=$1 AND version_no=2 AND state='draft'", r.ID)
 			}
 			if tc.submit {
 				f.count(1, "SELECT count(*) FROM platform.moderation_tasks WHERE target_id=$1 AND content_kind='resource_edit' AND state='failed'", r.ID)

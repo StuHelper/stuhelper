@@ -85,6 +85,7 @@ watch(
     save.reset()
     submitMutation.reset()
     pendingSubmit.value = undefined
+    completing.value = false
     initialized.value = false
     baseId.value = ''
     baseRevision.value = 0
@@ -220,35 +221,46 @@ const submitMutation = useScopedMutation<Submission>(async (http, { id, revision
     body: { expected_revision: revision },
   })
 })
+const completing = ref(false)
 const locked = computed(
-  () => busy.value || save.isPending.value || submitMutation.isPending.value || !!pendingSubmit.value,
+  () =>
+    busy.value ||
+    completing.value ||
+    save.isPending.value ||
+    submitMutation.isPending.value ||
+    !!pendingSubmit.value,
 )
 async function complete(submission?: Submission) {
   const epoch = sessionEpoch.value
   const editing = code.value
-  if (submission) {
-    pendingSubmit.value = submission
-    try {
-      await submitMutation.mutateAsync(submission)
-    } catch (err) {
-      if (editing === code.value && epoch === sessionEpoch.value && !isUncertainMutation(err))
-        pendingSubmit.value = undefined
-      return
-    }
-    if (editing !== code.value || epoch !== sessionEpoch.value) return
-    pendingSubmit.value = undefined
-  }
-  await Promise.all(
-    ['my-resources', 'resources', 'resource', 'resource-edit'].map((name) =>
-      client.invalidateQueries({ queryKey: [name] }),
-    ),
-  )
-  if (editing !== code.value || epoch !== sessionEpoch.value) return
-  leaving = true
+  completing.value = true
   try {
-    await router.push('/me/resources')
+    if (submission) {
+      pendingSubmit.value = submission
+      try {
+        await submitMutation.mutateAsync(submission)
+      } catch (err) {
+        if (editing === code.value && epoch === sessionEpoch.value && !isUncertainMutation(err))
+          pendingSubmit.value = undefined
+        return
+      }
+      if (editing !== code.value || epoch !== sessionEpoch.value) return
+      pendingSubmit.value = undefined
+    }
+    await Promise.all(
+      ['my-resources', 'resources', 'resource', 'resource-edit'].map((name) =>
+        client.invalidateQueries({ queryKey: [name] }),
+      ),
+    )
+    if (editing !== code.value || epoch !== sessionEpoch.value) return
+    leaving = true
+    try {
+      await router.push('/me/resources')
+    } finally {
+      leaving = false
+    }
   } finally {
-    leaving = false
+    if (editing === code.value && epoch === sessionEpoch.value) completing.value = false
   }
 }
 function retrySubmit() {

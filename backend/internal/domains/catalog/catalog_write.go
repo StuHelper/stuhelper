@@ -118,8 +118,8 @@ func writeCatalog[T any](ctx context.Context, opt catalogWrite, change func(*cat
 		if err != nil {
 			return result, err
 		}
-		// Cross-domain moves may have waited on content, stats or task locks.
-		if (opt.kind == "course" || opt.kind == "teacher") && opt.action != "create" {
+		// Cross-domain moves or FK checks may have waited on content, stats, taxonomy or task locks.
+		if opt.kind == "course" || opt.kind == "teacher" {
 			if err := state.recheck(); err != nil {
 				return result, err
 			}

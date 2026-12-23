@@ -1530,3 +1530,157 @@ it('rebinds a mounted binary preview after revocation, retry and URL changes', a
     app.unmount()
   }
 })
+
+it('restarts initial session loading on startup-race 403 and stops cleanly if /session itself returns 403', async () => {
+  const firstSession = deferred<Response>()
+  let sessionCalls = 0
+  let deniedCalls = 0
+  let blockSession = false
+  vi.stubGlobal('fetch', (r: Request) => {
+    const path = new URL(r.url).pathname
+    if (path.endsWith('/session')) {
+      sessionCalls++
+      if (blockSession) return Promise.resolve(Response.json({ code: 'forbidden' }, { status: 403 }))
+      if (sessionCalls === 1) return firstSession.promise
+      return Promise.resolve(
+        Response.json(
+          {
+            id: 'u1',
+            username: 'member',
+            display_name: 'Member',
+            is_super_admin: false,
+            permissions: [],
+            grants: [],
+            consent_required: false,
+            closure_effective_at: null,
+          },
+          { headers: { 'Cache-Control': 'no-store' } },
+        ),
+      )
+    }
+    if (path.endsWith('/search')) {
+      deniedCalls++
+      if (deniedCalls === 1)
+        return Promise.resolve(Response.json({ code: 'forbidden' }, { status: 403 }))
+      return Promise.resolve(Response.json({ items: [] }))
+    }
+    return Promise.resolve(Response.json([]))
+  })
+  let session!: ReturnType<typeof useSession>
+  let rt!: ReturnType<typeof useRuntime>
+  const Page = defineComponent(() => {
+    rt = useRuntime()
+    session = useSession()
+    useScopedQuery(
+      'startup-search',
+      async (api) => (await api().GET('/api/v1/search', { params: { query: { q: 'test' } } })).data!,
+    )
+    return () => h('span', session.loading.value ? 'loading' : (session.principal.value?.username ?? 'guest'))
+  })
+  const host = document.createElement('div')
+  const app = createShell(
+    Page,
+    [{ path: '/', component: Page, meta: { title: 'common.home' } }],
+    { 'zh-CN': {} },
+    {},
+  )
+  try {
+    app.mount(host)
+    // Concurrent 403 on /search during initial /session fetch must restart session cleanly without deadlocking loading.
+    await vi.waitFor(() => expect(host.textContent).toBe('member'))
+    expect(session.loading.value).toBe(false)
+    expect(rt.client.getQueryData(['session', rt.sessionEpoch.value])).toBeUndefined()
+    expect(sessionCalls).toBe(2)
+    expect(deniedCalls).toBeGreaterThanOrEqual(1)
+  } finally {
+    firstSession.resolve(Response.json({ code: 'unauthorized' }, { status: 401 }))
+    app.unmount()
+  }
+
+  // If /session itself returns 403, clearSession(false) stops immediately without looping.
+  sessionCalls = 0
+  blockSession = true
+  let blockedSession!: ReturnType<typeof useSession>
+  const Blocked = defineComponent(() => {
+    blockedSession = useSession()
+    return () => h('span', blockedSession.loading.value ? 'loading' : 'guest')
+  })
+  const host2 = document.createElement('div')
+  const app2 = createShell(
+    Blocked,
+    [{ path: '/', component: Blocked, meta: { title: 'common.home' } }],
+    { 'zh-CN': {} },
+    {},
+  )
+  try {
+    app2.mount(host2)
+    await vi.waitFor(() => expect(host2.textContent).toBe('guest'))
+    expect(blockedSession.loading.value).toBe(false)
+    await new Promise((r) => setTimeout(r, 20))
+    expect(sessionCalls).toBe(1)
+  } finally {
+    app2.unmount()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('recovers mounted public queries for guests after a 403 without looping denied queries', async () => {
+  let schoolCalls = 0
+  let deniedCalls = 0
+  const triggerDenied = ref(false)
+  vi.stubGlobal('fetch', (r: Request) => {
+    const path = new URL(r.url).pathname
+    if (path.endsWith('/session')) {
+      return Promise.resolve(Response.json({ code: 'unauthorized' }, { status: 401 }))
+    }
+    if (path.endsWith('/schools')) {
+      schoolCalls++
+      return Promise.resolve(Response.json([{ id: 's1', slug: 'east', name: 'East' }]))
+    }
+    if (path.endsWith('/search')) {
+      deniedCalls++
+      if (deniedCalls === 1)
+        return Promise.resolve(Response.json({ code: 'forbidden' }, { status: 403 }))
+      return Promise.resolve(Response.json({ items: [] }))
+    }
+    return Promise.resolve(Response.json({ enabled: [] }))
+  })
+  let schools!: ReturnType<typeof useScopedQuery<{ slug: string }[]>>
+  let denied!: ReturnType<typeof useScopedQuery<unknown>>
+  let session!: ReturnType<typeof useSession>
+  const Page = defineComponent(() => {
+    session = useSession()
+    schools = useScopedQuery('guest-schools', async (api) => (await api().GET('/api/v1/schools')).data!)
+    denied = useScopedQuery(
+      'guest-denied',
+      async (api) => {
+        if (!triggerDenied.value) return null
+        return (await api().GET('/api/v1/search', { params: { query: { q: 'test' } } })).data!
+      },
+      () => triggerDenied.value,
+    )
+    return () => h('span', schools.data.value?.[0]?.slug ?? 'empty')
+  })
+  const host = document.createElement('div')
+  const app = createShell(
+    Page,
+    [{ path: '/', component: Page, meta: { title: 'common.home' } }],
+    { 'zh-CN': {} },
+    {},
+  )
+  try {
+    app.mount(host)
+    await vi.waitFor(() => expect(session.loading.value).toBe(false))
+    await vi.waitFor(() => expect(host.textContent).toBe('east'))
+    const before = schoolCalls
+    triggerDenied.value = true
+    await vi.waitFor(() => expect(denied.error.value).toMatchObject({ status: 403 }))
+    await vi.waitFor(() => expect(schoolCalls).toBe(before + 1))
+    await vi.waitFor(() => expect(host.textContent).toBe('east'))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(deniedCalls).toBe(1)
+  } finally {
+    app.unmount()
+    vi.unstubAllGlobals()
+  }
+})

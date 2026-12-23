@@ -288,7 +288,8 @@ func removeDraft(ctx context.Context, tx pgx.Tx, id string) error {
 	}
 	return q.ClearResourceDraft(ctx, id)
 }
-func withdraw(ctx context.Context, q *sqlc.Queries, r target) (receipt, error) {
+func withdraw(ctx context.Context, tx pgx.Tx, r target) (receipt, error) {
+	q := sqlc.New(tx)
 	var pendingState string
 	if r.pending != "" {
 		var err error
@@ -304,12 +305,29 @@ func withdraw(ctx context.Context, q *sqlc.Queries, r target) (receipt, error) {
 		if r.active == "" {
 			r.State = "draft"
 		}
+		if err := q.SetResourceState(ctx, sqlc.SetResourceStateParams{State: r.State, ID: r.ID}); err != nil {
+			return receipt{}, err
+		}
 	} else {
-		// An unsent draft does not supersede the public withdrawal.
+		// An unsent draft does not supersede the public withdrawal; discard it so
+		// pending_version_id and draft-only assets are not permanently orphaned.
 		r.State = "withdrawn"
-	}
-	if err := q.SetResourceState(ctx, sqlc.SetResourceStateParams{State: r.State, ID: r.ID}); err != nil {
-		return receipt{}, err
+		if r.pending != "" {
+			if err := q.DeleteResourceVersionFiles(ctx, r.pending); err != nil {
+				return receipt{}, err
+			}
+			if err := q.RemoveDraftVersion(ctx, r.pending); err != nil {
+				return receipt{}, err
+			}
+			if err := q.WithdrawResourceWithDraft(ctx, r.ID); err != nil {
+				return receipt{}, err
+			}
+			if err := attachment.Release(ctx, tx, r.uid, "resources", r.ID); err != nil {
+				return receipt{}, err
+			}
+		} else if err := q.SetResourceState(ctx, sqlc.SetResourceStateParams{State: r.State, ID: r.ID}); err != nil {
+			return receipt{}, err
+		}
 	}
 	r.Revision++
 	if r.State == "published" {
@@ -361,7 +379,7 @@ func (e *Extension) writes(a *app.API) {
 					if r.State != "pending" && r.State != "published" {
 						return receipt{}, app.Conflict()
 					}
-					return withdraw(ctx, sqlc.New(tx), r)
+					return withdraw(ctx, tx, r)
 				}
 				r.Revision++
 				return r.receipt, failPending(ctx, tx, r.ID, "")

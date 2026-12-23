@@ -721,6 +721,16 @@ func (q *Queries) DeleteResourceFiles(ctx context.Context, version string) error
 	return err
 }
 
+const deleteResourceVersionFiles = `-- name: DeleteResourceVersionFiles :exec
+DELETE FROM core.resource_files f USING core.resource_versions v WHERE f.version_id=v.id AND v.id=$1::text::uuid
+    AND v.state='draft'
+`
+
+func (q *Queries) DeleteResourceVersionFiles(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, deleteResourceVersionFiles, id)
+	return err
+}
+
 const deleteUserPackages = `-- name: DeleteUserPackages :exec
 DELETE FROM core.resource_packages WHERE owner_id=$1::text::uuid
 `
@@ -899,7 +909,7 @@ SELECT jsonb_build_object(
  'media_asset_id',CASE WHEN r.uploader_id=$1::text::uuid THEN a.id END) ORDER BY f.sort_order)
  FROM core.resource_files f JOIN core.media_assets a ON a.id=f.media_asset_id WHERE f.version_id=v.id),'[]'))
     ORDER BY v.version_no DESC),'[]')
- FROM (SELECT v.id, v.resource_id, v.version_no, v.state, v.category_id, v.title, v.description, v.tags, v.attributes, v.origin_kind, v.origin_source, v.origin_author, v.origin_license, v.decision_reason, v.submitted_at, v.created_at FROM core.resource_versions v WHERE v.resource_id=r.id
+ FROM (SELECT v.id, v.resource_id, v.version_no, v.state, v.category_id, v.title, v.description, v.tags, v.attributes, v.origin_kind, v.origin_source, v.origin_author, v.origin_license, v.decision_reason, v.submitted_at, v.created_at FROM core.resource_versions v WHERE v.resource_id=r.id AND v.state<>'removed'
  ORDER BY v.version_no DESC LIMIT 1) v)
 )::jsonb
 FROM core.resources r JOIN identity.users u ON u.id=r.uploader_id JOIN core.schools s ON s.id=r.school_id
@@ -1531,6 +1541,16 @@ func (q *Queries) RejectResourceVersion(ctx context.Context, arg RejectResourceV
 	return result.RowsAffected(), nil
 }
 
+const removeDraftVersion = `-- name: RemoveDraftVersion :exec
+UPDATE core.resource_versions SET state='removed',title='-',description='',tags='{}',attributes='{}',origin_author='',
+    origin_license='',origin_source='' WHERE id=$1::text::uuid AND state='draft'
+`
+
+func (q *Queries) RemoveDraftVersion(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, removeDraftVersion, id)
+	return err
+}
+
 const removeDraftVersions = `-- name: RemoveDraftVersions :exec
 UPDATE core.resource_versions SET state='removed',title='-',description='',tags='{}',attributes='{}',origin_author='',
     origin_license='',origin_source='' WHERE resource_id=$1::text::uuid AND state IN ('draft','pending','rejected')
@@ -2028,4 +2048,14 @@ func (q *Queries) UpdateResourceVersion(ctx context.Context, arg UpdateResourceV
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const withdrawResourceWithDraft = `-- name: WithdrawResourceWithDraft :exec
+UPDATE core.resources SET state='withdrawn',pending_version_id=NULL,revision=revision+1,updated_at=now()
+    WHERE id=$1::text::uuid
+`
+
+func (q *Queries) WithdrawResourceWithDraft(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, withdrawResourceWithDraft, id)
+	return err
 }

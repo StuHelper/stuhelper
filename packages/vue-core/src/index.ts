@@ -257,6 +257,34 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
     sessionEnabled.value = refresh
     sessionEpoch.value++
   }
+  function recoverMountedQueries(expectedPrincipalId: string | undefined) {
+    // Let route guards unmount newly forbidden pages before selecting active observers.
+    const seq = authSeq.value
+    const denial = denialSeq
+    const epoch = sessionEpoch.value
+    void nextTick(() => {
+      if (
+        seq !== authSeq.value ||
+        denial !== denialSeq ||
+        epoch !== sessionEpoch.value ||
+        principal.value?.id !== expectedPrincipalId
+      )
+        return
+      void client.refetchQueries({
+        type: 'active',
+        predicate: (q) => {
+          const recover = q.meta?.recoverAfterDenial
+          return (
+            q.state.data === undefined &&
+            q.state.status !== 'error' &&
+            q.state.fetchStatus === 'idle' &&
+            typeof recover === 'function' &&
+            recover(q.state.dataUpdateCount > 0)
+          )
+        },
+      })
+    })
+  }
   function confirmSession(user: User, token: string) {
     if (!user?.id || token !== csrf()) {
       clearSession(!!user?.id)
@@ -276,27 +304,7 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
     authSeq.value++
     // Initial confirmation also covers a return from the OIDC redirect.
     if (firstConfirmation || switched) notifyTabs()
-    else if (shrank || recheck?.epoch === sessionEpoch.value) {
-      // Let route guards unmount newly forbidden pages before selecting active observers.
-      const seq = authSeq.value
-      const denial = denialSeq
-      void nextTick(() => {
-        if (seq !== authSeq.value || denial !== denialSeq || principal.value?.id !== user.id) return
-        void client.refetchQueries({
-          type: 'active',
-          predicate: (q) => {
-            const recover = q.meta?.recoverAfterDenial
-            return (
-              q.state.data === undefined &&
-              q.state.status !== 'error' &&
-              q.state.fetchStatus === 'idle' &&
-              typeof recover === 'function' &&
-              recover(q.state.dataUpdateCount > 0)
-            )
-          },
-        })
-      })
-    }
+    if (shrank || recheck?.epoch === sessionEpoch.value) recoverMountedQueries(user.id)
   }
   let denialSeq = 0
   async function refreshSession() {
@@ -342,7 +350,19 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
     denialSeq++
     const epoch = sessionEpoch.value
     const seq = authSeq.value
-    if (!principal.value || (recheck?.epoch === epoch && recheck.seq === seq)) return
+    if (!principal.value) {
+      if (!sessionEnabled.value) {
+        recoverMountedQueries(undefined)
+        return
+      }
+      const sessionQuery = client.getQueryCache().find({ queryKey: ['session', epoch] })
+      if (!sessionQuery) return
+      if (sessionQuery.state.status === 'error') {
+        clearSession(false)
+        return
+      }
+    }
+    if (recheck?.epoch === epoch && recheck.seq === seq) return
     const current = { epoch, seq }
     recheck = current
     void refreshSession()
@@ -823,7 +843,7 @@ export function useSession() {
     logout,
     logoutUnconfirmed,
     refresh: refreshSession,
-    loading: computed(() => sessionEnabled.value && session.isPending.value),
+    loading: computed(() => !principal.value && sessionEnabled.value && session.isPending.value),
   }
 }
 export { default as AccountForm } from './AccountForm.vue'

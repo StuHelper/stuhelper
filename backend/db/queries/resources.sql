@@ -280,6 +280,18 @@ UPDATE core.resources SET pending_version_id=NULL,revision=revision+1,updated_at
     WHEN active_version_id IS NULL THEN '-' ELSE title END,state=CASE WHEN active_version_id IS NULL THEN 'removed' ELSE state END
     WHERE id=sqlc.arg(id)::text::uuid;
 
+-- name: DeleteResourceVersionFiles :exec
+DELETE FROM core.resource_files f USING core.resource_versions v WHERE f.version_id=v.id AND v.id=sqlc.arg(id)::text::uuid
+    AND v.state='draft';
+
+-- name: RemoveDraftVersion :exec
+UPDATE core.resource_versions SET state='removed',title='-',description='',tags='{}',attributes='{}',origin_author='',
+    origin_license='',origin_source='' WHERE id=sqlc.arg(id)::text::uuid AND state='draft';
+
+-- name: WithdrawResourceWithDraft :exec
+UPDATE core.resources SET state='withdrawn',pending_version_id=NULL,revision=revision+1,updated_at=now()
+    WHERE id=sqlc.arg(id)::text::uuid;
+
 -- name: LockActiveResourceSchool :one
 SELECT id::text FROM core.schools WHERE slug=sqlc.arg(school)::text AND status='active' FOR SHARE;
 
@@ -464,7 +476,7 @@ SELECT jsonb_build_object(
  'media_asset_id',CASE WHEN r.uploader_id=sqlc.arg(viewer)::text::uuid THEN a.id END) ORDER BY f.sort_order)
  FROM core.resource_files f JOIN core.media_assets a ON a.id=f.media_asset_id WHERE f.version_id=v.id),'[]'))
     ORDER BY v.version_no DESC),'[]')
- FROM (SELECT v.* FROM core.resource_versions v WHERE v.resource_id=r.id
+ FROM (SELECT v.* FROM core.resource_versions v WHERE v.resource_id=r.id AND v.state<>'removed'
  ORDER BY v.version_no DESC LIMIT 1) v)
 )::jsonb
 FROM core.resources r JOIN identity.users u ON u.id=r.uploader_id JOIN core.schools s ON s.id=r.school_id
