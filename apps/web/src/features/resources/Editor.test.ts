@@ -99,6 +99,7 @@ async function editor(create = false, failure: number | 'network' = 503) {
   vi.stubGlobal('crypto', webcrypto)
   vi.stubGlobal('fetch', transport)
   history.replaceState({}, '', create ? '/resources/new' : '/resources/123/edit')
+  document.cookie = 'stuhelper_csrf=test; Path=/'
   const app = createShell(
     root,
     [
@@ -113,7 +114,6 @@ async function editor(create = false, failure: number | 'network' = 503) {
     messages,
     {},
   )
-  document.cookie = 'stuhelper_csrf=test; Path=/'
   app.mount(host)
   rt.http.bindSession(rt.csrf())
   stop = () => app.unmount()

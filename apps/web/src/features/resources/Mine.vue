@@ -27,6 +27,7 @@ type Action = {
   title: string
   action: 'appeal' | 'delete' | 'withdraw'
   withdrawMode?: WithdrawMode
+  rejectedEdit?: boolean
 }
 function withdrawModeOf(r: Schema['Resource']): WithdrawMode {
   if (r.state === 'pending') return 'submission'
@@ -38,6 +39,7 @@ function withdrawButtonLabel(r: Schema['Resource']) {
   const mode = withdrawModeOf(r)
   if (mode === 'edit') return t('resources.withdrawEdit')
   if (mode === 'publicationWithDraft') return t('resources.withdrawWithDraft')
+  if (mode === 'publication') return t('resources.withdrawPublication')
   return t('resources.withdraw')
 }
 const target = ref<Action>()
@@ -49,7 +51,12 @@ function open(item: Schema['Resource'], action: Action['action']) {
     item: { id: item.id, revision: item.revision },
     title: item.version.title,
     action,
-    ...(action === 'withdraw' ? { withdrawMode: withdrawModeOf(item) } : {}),
+    ...(action === 'withdraw'
+      ? {
+          withdrawMode: withdrawModeOf(item),
+          rejectedEdit: item.state === 'published' && item.version.state === 'rejected',
+        }
+      : {}),
   }
 }
 const confirmTitle = computed(() => {
@@ -72,6 +79,7 @@ const confirmMessage = computed(() => {
     return t('resources.confirmWithdrawEditDetail', { title: current.title })
   if (current.withdrawMode === 'publicationWithDraft')
     return t('resources.confirmWithdrawWithDraftDetail', { title: current.title })
+  if (current.rejectedEdit) return t('resources.confirmWithdrawRejectedEditDetail')
   return t('resources.confirmWithdrawDetail', { title: current.title })
 })
 const change = useScopedMutation<Action & { reason?: string }>(

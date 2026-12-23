@@ -19,10 +19,13 @@ type Request = {
 }
 const key: InjectionKey<ReturnType<typeof provideFavorites>> = Symbol('favorites')
 export function provideFavorites() {
-  const { http, sessionEpoch, client } = useRuntime()
+  const { http, sessionEpoch, client, scope } = useRuntime()
   const move = shallowRef<Move>()
   const pending = new Map<Kind, Map<string, Request[]>>()
-  // The dialog and queued reads have no lifetime beyond their original session.
+  const denied = new Map<string, unknown>()
+  const denialKey = (kind: Kind, id: string) =>
+    JSON.stringify([sessionEpoch.value, scope(false), kind, id])
+  // The dialog, queued reads, and per-target denial latches never outlive their session.
   watch(
     [sessionEpoch, move],
     (_, __, cleanup) => {
@@ -30,12 +33,20 @@ export function provideFavorites() {
       const clear = () => {
         move.value = undefined
         pending.clear()
+        denied.clear()
       }
       signal.addEventListener('abort', clear, { once: true })
       cleanup(() => signal.removeEventListener('abort', clear))
     },
     { immediate: true, flush: 'sync' },
   )
+  watch(sessionEpoch, () => denied.clear(), { flush: 'sync' })
+  function markDenied(kind: Kind, id: string, error: unknown) {
+    denied.set(denialKey(kind, id), error)
+  }
+  function clearDenied(kind: Kind, id: string) {
+    denied.delete(denialKey(kind, id))
+  }
   async function flush(kind: Kind, batch: Map<string, Request[]>, signal: AbortSignal) {
     if (pending.get(kind) === batch) pending.delete(kind)
     try {
@@ -54,6 +65,8 @@ export function provideFavorites() {
     }
   }
   function lookup(kind: Kind, id: string, ctx: QueryFunctionContext) {
+    const existing = denied.get(denialKey(kind, id))
+    if (existing) return Promise.reject(existing)
     let batch = pending.get(kind)
     if (!batch || (!batch.has(id) && batch.size >= 100)) {
       const next = new Map<string, Request[]>()
@@ -66,13 +79,15 @@ export function provideFavorites() {
     batch.set(id, requests)
     return new Promise<string | null>((resolve, reject) => requests.push({ ctx, resolve, reject }))
   }
-  const invalidate = () =>
-    Promise.all(
+  const invalidate = () => {
+    denied.clear()
+    return Promise.all(
       ['favorite-status', 'favorite-items', 'favorite-folders'].map((name) =>
         client.invalidateQueries({ queryKey: [name] }),
       ),
     )
-  const state = { lookup, move, invalidate }
+  }
+  const state = { lookup, move, invalidate, markDenied, clearDenied }
   provide(key, state)
   return state
 }

@@ -598,14 +598,15 @@ export function useScopedQuery<T>(
     refetchOnWindowFocus?: boolean
     refetchInterval?: number
     recoverAfterDenial?: (previouslyLoaded: boolean) => boolean
+    onDenied?: (error: HttpError) => void
   } = {},
 ) {
   const { http, queryKey } = useQueryScope(name, args)
-  const { recoverAfterDenial = () => true, ...queryOptions } = options
+  const { recoverAfterDenial = () => true, onDenied, ...queryOptions } = options
   const query = useQuery({
     ...queryOptions,
     queryKey,
-    meta: { recoverAfterDenial },
+    meta: { recoverAfterDenial, onDenied },
     queryFn: (ctx) => fetcher(http.forQuery(ctx), ctx),
   })
   return { ...query, queryKey, error: computed(() => query.error.value ?? undefined) }
@@ -686,6 +687,8 @@ export function useScopedMutation<T extends MutationInput = void, Result = void>
       if (pending && pending.key !== key) pending = undefined
       try {
         const result = await fn(http, input, key)
+        if (sessionEpoch.value !== epoch)
+          throw new DOMException('Session changed', 'AbortError')
         pending = undefined
         return result
       } catch (err) {

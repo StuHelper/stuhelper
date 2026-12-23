@@ -370,10 +370,36 @@ export class HttpClient {
     return <P extends object = paths>() => this.api<P>(ctx)
   }
   api<P extends object = paths>(ctx?: QueryFunctionContext | readonly QueryFunctionContext[]) {
-    return createClient<P>({
+    const client = createClient<P>({
       baseUrl: this.baseUrl,
       credentials: 'same-origin',
       fetch: this.fetcher(ctx),
+    })
+    const currentSession = () => this.sessionEpoch
+    const methods = new Set([
+      'GET',
+      'PUT',
+      'POST',
+      'DELETE',
+      'OPTIONS',
+      'HEAD',
+      'PATCH',
+      'TRACE',
+      'request',
+    ])
+    return new Proxy(client, {
+      get(target, prop, receiver) {
+        const value = Reflect.get(target, prop, receiver)
+        if (typeof prop !== 'string' || !methods.has(prop) || typeof value !== 'function')
+          return value
+        return async (...args: unknown[]) => {
+          const startedSession = currentSession()
+          const result = await value.apply(target, args)
+          if (startedSession !== currentSession())
+            throw new DOMException('Session changed', 'AbortError')
+          return result
+        }
+      },
     })
   }
   private fetcher(ctx?: QueryFunctionContext | readonly QueryFunctionContext[]) {
@@ -491,7 +517,11 @@ export class HttpClient {
             : []
         const denial = denied.length ? new HttpError(403, 'forbidden', true) : undefined
         if (denial)
-          for (const q of denied) q.setState({ data: undefined, status: 'error', error: denial })
+          for (const q of denied) {
+            q.setState({ data: undefined, status: 'error', error: denial })
+            const onDenied = q.meta?.onDenied
+            if (typeof onDenied === 'function') onDenied(denial)
+          }
         const handled = this.handleErrorHeaders(response)
         const errorSession = this.sessionEpoch
         const errorCache = this.cacheEpoch
@@ -500,7 +530,12 @@ export class HttpClient {
           checkEpoch(errorSession, errorCache)
           const error = new HttpError(response.status, code, handled)
           if (denial)
-            for (const q of denied) if (q.state.error === denial) q.setState({ error })
+            for (const q of denied)
+              if (q.state.error === denial) {
+                q.setState({ error })
+                const onDenied = q.meta?.onDenied
+                if (typeof onDenied === 'function') onDenied(error)
+              }
           throw error
         } finally {
           detachSession()

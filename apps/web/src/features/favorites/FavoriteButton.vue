@@ -11,7 +11,7 @@ const { principal, data: capabilities } = useAccess()
 const enabled = computed(
   () => !!principal.value && !!capabilities.value?.enabled?.includes('favorites'),
 )
-const { lookup, move } = useFavorites()
+const { lookup, move, markDenied, clearDenied } = useFavorites()
 const {
   data: folder,
   error,
@@ -21,13 +21,17 @@ const {
   'favorite-status',
   async (_, ctx) => (enabled.value ? lookup(props.kind, props.id, ctx) : null),
   () => [enabled.value, props.kind, props.id],
+  { onDenied: (err) => markDenied(props.kind, props.id, err) },
 )
 const change = useFavoriteChange()
 const label = computed(() =>
   error.value ? t('common.retry') : t(folder.value ? 'favorites.saved' : 'favorites.add'),
 )
 function toggle() {
-  if (error.value) return void refetch()
+  if (error.value) {
+    clearDenied(props.kind, props.id)
+    return void refetch()
+  }
   const target = { target_kind: props.kind, target_id: props.id }
   if (folder.value) move.value = { target, folder: folder.value }
   else change.mutate({ action: 'set', target })

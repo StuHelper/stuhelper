@@ -48,10 +48,12 @@
   "resources.confirmWithdrawDetail": "لن تعود «{title}» متاحة للآخرين بعد السحب.",
   "resources.confirmWithdrawEdit": "هل تريد إلغاء إرسال هذا التعديل للمراجعة؟",
   "resources.confirmWithdrawEditDetail": "سيعود تعديل «{title}» إلى المسودة بينما تبقى النسخة المنشورة متاحة للعامة.",
+  "resources.confirmWithdrawRejectedEditDetail": "لن تعود النسخة المنشورة حاليًا متاحة للعامة، ولم يُنشر التعديل المرفوض الأخير قط.",
   "resources.confirmWithdrawSubmission": "هل تريد سحب هذا الطلب قيد المراجعة؟",
   "resources.confirmWithdrawSubmissionDetail": "ستعود «{title}» إلى المسودة حتى تتمكن من تعديلها أو حذفها.",
   "resources.confirmWithdrawWithDraft": "هل تريد سحب المادة المنشورة وحذف المسودة غير المرسلة؟",
   "resources.confirmWithdrawWithDraftDetail": "سيؤدي سحب المادة المنشورة أيضًا إلى حذف المسودة غير المرسلة لـ «{title}» وملفاتها الخاصة نهائيًا.",
   "resources.withdrawEdit": "إلغاء إرسال التعديل",
+  "resources.withdrawPublication": "سحب النشر",
   "resources.withdrawWithDraft": "سحب وحذف المسودة"
 }

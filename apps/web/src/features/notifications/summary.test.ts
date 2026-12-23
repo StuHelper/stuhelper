@@ -34,7 +34,7 @@ it.each([200, 404])('does not apply a late %s to another notification session', 
     rt.client.setQueryData(key, { count: 9 })
     const invalidations = vi.spyOn(rt.client, 'invalidateQueries')
     body.resolve(Response.json({ count: 0 }, { status }))
-    if (status === 200) await update
+    if (status === 200) await expect(update).rejects.toMatchObject({ name: 'AbortError' })
     else await expect(update).rejects.toMatchObject({ status })
     expect(rt.client.getQueryData(key)).toEqual({ count: 9 })
     expect(invalidations).not.toHaveBeenCalled()

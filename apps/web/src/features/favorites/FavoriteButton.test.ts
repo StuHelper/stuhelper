@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
-import { defineComponent, h } from 'vue'
+import { computed, defineComponent, h } from 'vue'
 import { RouterView } from 'vue-router'
-import { createShell, useRuntime } from '@stuhelper/vue-core'
+import { createShell, useRuntime, useScopedPages } from '@stuhelper/vue-core'
 import messages from '@stuhelper/i18n/user'
 import { provideAccess } from '../account/access'
+import PagedState from '../../shared/ui/PagedState.vue'
 import { provideFavorites } from './state'
 import FavoriteButton from './FavoriteButton.vue'
 
@@ -111,4 +112,120 @@ it('does not loop batched FavoriteButton queries on persistent 403 and supports 
       host.querySelectorAll<HTMLButtonElement>('button.favorite-button')[0]!.getAttribute('aria-pressed'),
     ).toBe('true'),
   )
+})
+
+it('does not loop when a paged parent list purges, unmounts and remounts FavoriteButtons after a no-store 403', async () => {
+  let favoritesCalls = 0
+  let listCalls = 0
+  let sessionCalls = 0
+  let denyFavorites = true
+  const user = {
+    id: 'u1',
+    username: 'member',
+    display_name: 'Member',
+    is_super_admin: false,
+    permissions: [],
+    grants: [],
+    consent_required: false,
+    closure_effective_at: null,
+  }
+  vi.stubGlobal('fetch', async (r: Request) => {
+    const url = new URL(r.url)
+    if (url.pathname.endsWith('/auth/session')) {
+      sessionCalls++
+      return Response.json(user, { headers: { 'Cache-Control': 'no-store' } })
+    }
+    if (url.pathname.endsWith('/system/capabilities')) {
+      return Response.json({ enabled: ['favorites'] })
+    }
+    if (url.pathname.endsWith('/schools/east/resources')) {
+      listCalls++
+      return Response.json(
+        { items: [{ id: 'r1' }, { id: 'r2' }], next_cursor: '' },
+        { headers: { ETag: '"list-v1"', 'Cache-Control': 'private, no-cache' } },
+      )
+    }
+    if (url.pathname.endsWith('/favorites/items')) {
+      favoritesCalls++
+      if (denyFavorites) {
+        return Response.json(
+          { code: 'forbidden' },
+          { status: 403, headers: { 'Cache-Control': 'no-store' } },
+        )
+      }
+      return Response.json({
+        items: [{ id: 'i1', target_kind: 'resource', target_id: 'r1', folder_id: 'f1' }],
+      })
+    }
+    return Response.json({})
+  })
+  const Shell = defineComponent(() => {
+    provideAccess()
+    provideFavorites()
+    return () => h(RouterView)
+  })
+  const ListPage = defineComponent(() => {
+    const list = useScopedPages<{ items: { id: string }[]; next_cursor?: string }>({
+      name: 'browse-resources-test',
+      args: () => 'east',
+      load: async (api) =>
+        (await api().GET('/api/v1/schools/{school}/resources', {
+          params: { path: { school: 'east' } },
+        })).data as unknown as { items: { id: string }[]; next_cursor?: string },
+    })
+    const rows = computed(() => list.data.value?.pages.flatMap((p) => p.items) ?? [])
+    return () =>
+      h(
+        PagedState,
+        {
+          status: list.error.value ? 'error' : list.isPending.value ? 'loading' : 'ready',
+          error: '',
+          count: rows.value.length,
+          next: '',
+          appending: false,
+        },
+        {
+          default: () =>
+            rows.value.map((row) =>
+              h('article', { key: row.id }, [h(FavoriteButton, { kind: 'resource', id: row.id })]),
+            ),
+        },
+      )
+  })
+  const host = document.createElement('div')
+  document.body.append(host)
+  const zh = messages.initial['zh-CN']
+  const app = createShell(
+    Shell,
+    [{ path: '/', component: ListPage, meta: { title: 'common.home' } }],
+    { 'zh-CN': zh },
+    {},
+  )
+  stop = () => {
+    app.unmount()
+    host.remove()
+  }
+  app.mount(host)
+
+  // Parent list loads -> mounts 2 buttons -> 403 purges list -> list recovers & remounts 2 buttons -> stays stable!
+  await vi.waitFor(() => expect(listCalls).toBe(2))
+  await vi.waitFor(() => {
+    const buttons = [...host.querySelectorAll<HTMLButtonElement>('button.favorite-button')]
+    expect(buttons).toHaveLength(2)
+    expect(buttons.every((b) => b.getAttribute('aria-label') === zh['common.retry'])).toBe(true)
+  })
+  await new Promise((r) => setTimeout(r, 50))
+  expect(favoritesCalls).toBe(1)
+  expect(sessionCalls).toBe(2)
+  expect(listCalls).toBe(2)
+
+  // Lifting 403 and clicking retry on the first button recovers cleanly.
+  denyFavorites = false
+  host.querySelectorAll<HTMLButtonElement>('button.favorite-button')[0]!.click()
+  await vi.waitFor(() =>
+    expect(
+      host.querySelectorAll<HTMLButtonElement>('button.favorite-button')[0]!.getAttribute('aria-pressed'),
+    ).toBe('true'),
+  )
+  expect(favoritesCalls).toBe(2)
 })

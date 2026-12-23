@@ -48,10 +48,12 @@
   "resources.confirmWithdrawDetail": "\"{title}\" will no longer be visible to others.",
   "resources.confirmWithdrawEdit": "Cancel this pending edit submission?",
   "resources.confirmWithdrawEditDetail": "The edit for \"{title}\" will return to draft while the published version stays public.",
+  "resources.confirmWithdrawRejectedEditDetail": "The currently published version will no longer be public. Your latest rejected edit was never published.",
   "resources.confirmWithdrawSubmission": "Withdraw this pending submission?",
   "resources.confirmWithdrawSubmissionDetail": "\"{title}\" will return to draft so you can edit or delete it.",
   "resources.confirmWithdrawWithDraft": "Withdraw the published resource and discard the unsent draft?",
   "resources.confirmWithdrawWithDraftDetail": "Withdrawing the published resource will also permanently delete the unsent draft of \"{title}\" and its draft-only files.",
   "resources.withdrawEdit": "Cancel edit submission",
+  "resources.withdrawPublication": "Withdraw publication",
   "resources.withdrawWithDraft": "Withdraw & discard draft"
 }

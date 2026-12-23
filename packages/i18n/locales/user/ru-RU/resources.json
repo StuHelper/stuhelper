@@ -48,10 +48,12 @@
   "resources.confirmWithdrawDetail": "Материал «{title}» больше не будет виден другим пользователям.",
   "resources.confirmWithdrawEdit": "Отменить отправку этой правки на проверку?",
   "resources.confirmWithdrawEditDetail": "Правка для «{title}» вернётся в черновики, а текущая опубликованная версия останется открытой.",
+  "resources.confirmWithdrawRejectedEditDetail": "Текущая опубликованная версия больше не будет общедоступной. Последняя отклонённая правка не публиковалась.",
   "resources.confirmWithdrawSubmission": "Отозвать эту заявку с проверки?",
   "resources.confirmWithdrawSubmissionDetail": "Материал «{title}» вернётся в черновики, где его можно изменить или удалить.",
   "resources.confirmWithdrawWithDraft": "Отозвать опубликованный материал и удалить неотправленный черновик?",
   "resources.confirmWithdrawWithDraftDetail": "Вместе с отзывом опубликованного материала будут безвозвратно удалены неотправленный черновик «{title}» и его отдельные файлы.",
   "resources.withdrawEdit": "Отменить отправку правки",
+  "resources.withdrawPublication": "Отозвать публикацию",
   "resources.withdrawWithDraft": "Отозвать и удалить черновик"
 }

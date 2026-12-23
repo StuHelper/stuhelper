@@ -50,8 +50,16 @@ it('distinguishes edit withdrawal from destructive published+draft withdrawal ac
         course_name: 'MATH101',
         state: 'published',
         revision: 3,
-        title: 'Plain Published',
         version: { version_no: 1, state: 'published', title: 'Plain Published', files: [] },
+      },
+      {
+        id: 'r-rej',
+        short_code: 'REJ001',
+        school: 'east',
+        course_name: 'MATH101',
+        state: 'published',
+        revision: 4,
+        version: { version_no: 2, state: 'rejected', title: 'Rejected Edit V2', files: [] },
       },
     ],
     // Phase 1: after cancelling pending edit V2, r-edit is published with an unsent draft V2.
@@ -110,20 +118,40 @@ it('distinguishes edit withdrawal from destructive published+draft withdrawal ac
   }
   app.mount(host)
 
-  await vi.waitFor(() => expect(host.querySelectorAll('article')).toHaveLength(3))
-  const [editCard, firstCard, pubCard] = [...host.querySelectorAll('article')]
+  await vi.waitFor(() => expect(host.querySelectorAll('article')).toHaveLength(4))
+  const [editCard, firstCard, pubCard, rejCard] = [...host.querySelectorAll('article')]
   const findButton = (el: Element, text: string) =>
     [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === text)
 
-  // Check distinct labels & confirmation copy for first-submission pending and plain published.
+  // All 4 withdraw modes have pairwise distinct button labels.
+  expect(
+    new Set([
+      zh['resources.withdraw'],
+      zh['resources.withdrawEdit'],
+      zh['resources.withdrawPublication'],
+      zh['resources.withdrawWithDraft'],
+    ]).size,
+  ).toBe(4)
+
+  // Check distinct labels & confirmation copy for first-submission pending, plain published, and published+rejected edit.
   const dialog = () => document.body.querySelector('[role="alertdialog"], [role="dialog"]')
   findButton(firstCard!, zh['resources.withdraw'])!.click()
   await vi.waitFor(() => expect(dialog()?.textContent).toContain(zh['resources.confirmWithdrawSubmission']))
   findButton(document.body, zh['common.cancel'])!.click()
   await vi.waitFor(() => expect(dialog()).toBeNull())
 
-  findButton(pubCard!, zh['resources.withdraw'])!.click()
+  findButton(pubCard!, zh['resources.withdrawPublication'])!.click()
   await vi.waitFor(() => expect(dialog()?.textContent).toContain(zh['resources.confirmWithdraw']))
+  findButton(document.body, zh['common.cancel'])!.click()
+  await vi.waitFor(() => expect(dialog()).toBeNull())
+
+  findButton(rejCard!, zh['resources.withdrawPublication'])!.click()
+  await vi.waitFor(() => {
+    const text = dialog()?.textContent ?? ''
+    expect(text).toContain(zh['resources.confirmWithdraw'])
+    expect(text).toContain(zh['resources.confirmWithdrawRejectedEditDetail'])
+    expect(text).not.toContain('Rejected Edit V2')
+  })
   findButton(document.body, zh['common.cancel'])!.click()
   await vi.waitFor(() => expect(dialog()).toBeNull())
 
