@@ -21,7 +21,7 @@ Docker Compose 配置仅供本地开发使用。运行 `docker compose down` 可
 
 ## 开发与测试
 
-准备 Go 1.27.5、Node 24、pnpm 12.6.0 和 PostgreSQL 18。Linux amd64 和 arm64 可用 `./scripts/install-tools.sh` 安装并校验固定版本的 sqlc、actionlint、golangci-lint 和 gitleaks，也可在命令后指定工具名。Make 自动从 `${STUHELPER_TOOLS_DIR:-$HOME/.cache/stuhelper-tools}/bin` 查找工具。
+准备 Go 1.27.5、Node 24、pnpm 12.30.1 和 PostgreSQL 18。Linux amd64 和 arm64 可用 `./scripts/install-tools.sh` 安装并校验固定版本的 sqlc、actionlint、golangci-lint 和 gitleaks，也可在命令后指定工具名。Make 自动从 `${STUHELPER_TOOLS_DIR:-$HOME/.cache/stuhelper-tools}/bin` 查找工具。
 
 运行测试前，需将 `STUHELPER_TEST_PG_BIN` 指向包含 `initdb` 和 `pg_ctl` 的目录，或将 `TEST_DATABASE_URL` 指向具备建库与建角色权限的隔离测试实例：
 

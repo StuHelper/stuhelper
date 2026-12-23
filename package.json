@@ -2,7 +2,7 @@
   "name": "stuhelper",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.6.0",
+  "packageManager": "pnpm@12.30.1",
   "scripts": {
     "check:i18n": "node scripts/check-i18n.mjs",
     "i18n:diff": "node scripts/i18n-diff.mjs",

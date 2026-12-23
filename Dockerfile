@@ -18,7 +18,7 @@ RUN apk add --no-cache postgresql18-client
 USER 10001:10001
 
 FROM node:24-alpine AS ui
-RUN npm install -g pnpm@12.6.0
+RUN npm install -g pnpm@12.30.1
 WORKDIR /src
 RUN chown node:node /src
 USER node
