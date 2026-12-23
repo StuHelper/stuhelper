@@ -107,6 +107,33 @@ type GuardHook interface {
 	Check(context.Context, GuardInput) *Problem
 }
 
+type RequestObservation struct {
+	Operation string
+	Method    string
+	Status    int
+	Duration  time.Duration
+}
+
+type RequestObserver interface {
+	ObserveRequest(context.Context, RequestObservation)
+}
+
+type ErrorObservation struct {
+	RequestID  string
+	Operation  string
+	Method     string
+	Status     int
+	CauseType  string
+	SQLState   string
+	Table      string
+	Constraint string
+	Panic      bool
+}
+
+type ErrorObserver interface {
+	ObserveError(context.Context, ErrorObservation)
+}
+
 // ConditionalCapability reserves its name even when disabled. Routes are
 // registered for all configurations so offline contracts stay identical.
 type ConditionalCapability interface{ Enabled(Config) bool }

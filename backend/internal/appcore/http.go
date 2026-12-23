@@ -14,6 +14,8 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/auth"
@@ -37,8 +39,10 @@ type API struct {
 	auth            auth.Service
 	loginLimits     auth.LoginLimits
 	store           *Store
-	guards          []GuardHook
-	extensions      []Extension
+	guards           []GuardHook
+	requestObservers []RequestObserver
+	errorObservers   []ErrorObserver
+	extensions       []Extension
 }
 
 type routeEntry struct {
@@ -56,7 +60,7 @@ type policyAdapter struct {
 func NewAPI(c Config) *API {
 	a := &API{cfg: c, specs: map[string]ModerationKindSpec{}, handlers: map[string]*registeredHandler{}}
 	router := chi.NewRouter()
-	router.Use(requestMiddleware)
+	router.Use(a.requestMiddleware)
 	a.adapter = &policyAdapter{Adapter: humachi.NewAdapter(router), api: a, routes: map[*huma.Operation]routeEntry{}}
 	cfg := huma.DefaultConfig("StuHelper", "1.0.0")
 	cfg.DocsPath, cfg.OpenAPIPath, cfg.SchemasPath = "", "", ""
@@ -307,6 +311,9 @@ func (b *response) Header() http.Header { return b.header }
 func (b *response) WriteHeader(code int) { b.status = code }
 
 func (a *API) dispatch(w http.ResponseWriter, r *http.Request, op *huma.Operation, p RoutePolicy, next func(huma.Context)) {
+	if tracker := requestTracker(r.Context()); tracker != nil {
+		tracker.setOperation(op.OperationID)
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	var s Session
@@ -375,33 +382,128 @@ func (a *API) Queries() *sqlc.Queries { return a.store.queries }
 func (a *API) Huma() huma.API         { return a.huma }
 
 type requestInfoKey struct{}
-type requestMetadata struct{ id, ip, locale string }
+type requestMetadata struct {
+	id, ip, locale, method string
+	reportError            func(context.Context, ErrorObservation)
+	tracker                *requestStateTracker
+}
+
+type requestStateTracker struct {
+	mu            sync.Mutex
+	operation     string
+	errorReported bool
+}
+
+func (t *requestStateTracker) setOperation(operation string) {
+	t.mu.Lock()
+	t.operation = operation
+	t.mu.Unlock()
+}
+
+func (t *requestStateTracker) operationOr(fallback string) string {
+	t.mu.Lock()
+	op := t.operation
+	t.mu.Unlock()
+	if op != "" {
+		return op
+	}
+	return fallback
+}
+
+func (t *requestStateTracker) markErrorReported() {
+	t.mu.Lock()
+	t.errorReported = true
+	t.mu.Unlock()
+}
+
+func (t *requestStateTracker) errorAlreadyReported() bool {
+	t.mu.Lock()
+	reported := t.errorReported
+	t.mu.Unlock()
+	return reported
+}
 
 func requestInfo(ctx context.Context) requestMetadata {
 	m, _ := ctx.Value(requestInfoKey{}).(requestMetadata)
 	return m
 }
-func RequestLocale(ctx context.Context) string { return requestInfo(ctx).locale }
+func requestTracker(ctx context.Context) *requestStateTracker { return requestInfo(ctx).tracker }
+func RequestLocale(ctx context.Context) string                { return requestInfo(ctx).locale }
 
 // A stream cannot be replaced by a problem document after its first byte.
 type responseState struct {
 	http.ResponseWriter
 	started bool
+	status  int
 }
 
 func (w *responseState) Unwrap() http.ResponseWriter { return w.ResponseWriter }
-func (w *responseState) WriteHeader(code int)        { w.started = true; w.ResponseWriter.WriteHeader(code) }
+func (w *responseState) WriteHeader(code int) {
+	if !w.started && (code < 100 || code >= 200 || code == http.StatusSwitchingProtocols) {
+		w.started = true
+		w.status = code
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
 func (w *responseState) Write(data []byte) (int, error) {
-	w.started = true
+	if !w.started {
+		w.started = true
+		w.status = http.StatusOK
+	}
 	return w.ResponseWriter.Write(data)
 }
 func (w *responseState) Flush() {
-	w.started = true
+	if !w.started {
+		w.started = true
+		w.status = http.StatusOK
+	}
 	_ = http.NewResponseController(w.ResponseWriter).Flush()
 }
 
+func (a *API) observeRequest(ctx context.Context, obs RequestObservation) {
+	for _, observer := range a.requestObservers {
+		func() {
+			defer func() {
+				if v := recover(); v != nil {
+					slog.ErrorContext(ctx, "request observer panic", "observer_type", fmt.Sprintf("%T", observer), "panic_type", fmt.Sprintf("%T", v))
+				}
+			}()
+			observer.ObserveRequest(ctx, obs)
+		}()
+	}
+}
+
+func (a *API) observeError(ctx context.Context, obs ErrorObservation) {
+	for _, observer := range a.errorObservers {
+		func() {
+			defer func() {
+				if v := recover(); v != nil {
+					slog.ErrorContext(ctx, "error observer panic", "observer_type", fmt.Sprintf("%T", observer), "panic_type", fmt.Sprintf("%T", v))
+				}
+			}()
+			observer.ObserveError(ctx, obs)
+		}()
+	}
+}
+
+func statusOr(status, fallback int) int {
+	if status == 0 {
+		return fallback
+	}
+	return status
+}
+
+func (a *API) requestMiddleware(next http.Handler) http.Handler {
+	return observeRequests(a, next)
+}
+
 func requestMiddleware(next http.Handler) http.Handler {
+	return observeRequests(nil, next)
+}
+
+func observeRequests(a *API, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
 		ip, _, err := net.SplitHostPort(r.RemoteAddr)
 		if err != nil {
 			ip = r.RemoteAddr
@@ -409,14 +511,38 @@ func requestMiddleware(next http.Handler) http.Handler {
 		locale, _, _ := strings.Cut(r.Header.Get("Accept-Language"), ",")
 		locale, _, _ = strings.Cut(locale, ";")
 		id := rand.Text()[:16]
-		ctx := context.WithValue(r.Context(), requestInfoKey{}, requestMetadata{id, ip, strings.TrimSpace(locale)})
+		tracker := &requestStateTracker{}
+		meta := requestMetadata{
+			id:      id,
+			ip:      ip,
+			locale:  strings.TrimSpace(locale),
+			method:  r.Method,
+			tracker: tracker,
+		}
+		if a != nil && len(a.errorObservers) > 0 {
+			meta.reportError = func(ctx context.Context, obs ErrorObservation) {
+				tracker.markErrorReported()
+				a.observeError(ctx, obs)
+			}
+		}
+		ctx := context.WithValue(r.Context(), requestInfoKey{}, meta)
 		w.Header().Set("X-Request-Id", id)
 		state := &responseState{ResponseWriter: w}
 		defer func() {
+			panicked := false
 			if v := recover(); v != nil {
 				if v == http.ErrAbortHandler {
+					if a != nil {
+						a.observeRequest(ctx, RequestObservation{
+							Operation: tracker.operationOr("unmatched"),
+							Method:    r.Method,
+							Status:    statusOr(state.status, http.StatusInternalServerError),
+							Duration:  time.Since(start),
+						})
+					}
 					panic(v)
 				}
+				panicked = true
 				var pattern string
 				if rc := chi.RouteContext(r.Context()); rc != nil {
 					pattern = rc.RoutePattern()
@@ -425,7 +551,27 @@ func requestMiddleware(next http.Handler) http.Handler {
 					pattern = "unmatched"
 				}
 				slog.ErrorContext(ctx, "request panic", "request_id", id, "method", r.Method, "path", pattern, "panic_type", fmt.Sprintf("%T", v))
+				opName := tracker.operationOr(pattern)
+				if a != nil {
+					tracker.markErrorReported()
+					a.observeError(ctx, ErrorObservation{
+						RequestID: id,
+						Operation: opName,
+						Method:    r.Method,
+						Status:    http.StatusInternalServerError,
+						CauseType: fmt.Sprintf("%T", v),
+						Panic:     true,
+					})
+				}
 				if state.started {
+					if a != nil {
+						a.observeRequest(ctx, RequestObservation{
+							Operation: opName,
+							Method:    r.Method,
+							Status:    http.StatusInternalServerError,
+							Duration:  time.Since(start),
+						})
+					}
 					panic(http.ErrAbortHandler)
 				}
 				clear(w.Header())
@@ -433,9 +579,32 @@ func requestMiddleware(next http.Handler) http.Handler {
 				w.Header().Set("X-Content-Type-Options", "nosniff")
 				w.Header().Set("Cache-Control", "no-store")
 				w.Header().Set("Content-Type", "application/problem+json")
-				w.WriteHeader(500)
-				_ = json.NewEncoder(w).Encode(serverProblem(500))
+				state.WriteHeader(http.StatusInternalServerError)
+				_ = json.NewEncoder(state).Encode(serverProblem(http.StatusInternalServerError))
 			}
+			if a == nil {
+				return
+			}
+			status := statusOr(state.status, http.StatusOK)
+			if panicked {
+				status = http.StatusInternalServerError
+			}
+			opName := tracker.operationOr("unmatched")
+			if status >= 500 && !tracker.errorAlreadyReported() {
+				a.observeError(ctx, ErrorObservation{
+					RequestID: id,
+					Operation: opName,
+					Method:    r.Method,
+					Status:    status,
+					CauseType: "http_5xx",
+				})
+			}
+			a.observeRequest(ctx, RequestObservation{
+				Operation: opName,
+				Method:    r.Method,
+				Status:    status,
+				Duration:  time.Since(start),
+			})
 		}()
 		next.ServeHTTP(state, r.WithContext(ctx))
 	})

@@ -96,6 +96,12 @@ func (b *Builder) build(c Config, p *pgxpool.Pool, extensions []Extension) (*API
 		if hook, ok := e.(GuardHook); ok {
 			a.guards = append(a.guards, hook)
 		}
+		if obs, ok := e.(RequestObserver); ok {
+			a.requestObservers = append(a.requestObservers, obs)
+		}
+		if obs, ok := e.(ErrorObserver); ok {
+			a.errorObservers = append(a.errorObservers, obs)
+		}
 		if h, ok := e.(ModerationHandler); ok {
 			if err := a.RegisterModeration(h); err != nil {
 				return nil, err

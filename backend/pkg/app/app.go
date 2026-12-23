@@ -49,24 +49,28 @@ func Register[I, O any](a *API, op huma.Operation, p RoutePolicy, fn func(contex
 }
 
 const (
-	Public       = appcore.Public
-	Member       = appcore.Member
-	Admin        = appcore.Admin
-	CacheNoStore = appcore.CacheNoStore
-	None         = appcore.None
-	Protected    = appcore.Protected
-	Exempt       = appcore.Exempt
-	Required     = appcore.Required
-	ScopeGlobal  = appcore.ScopeGlobal
+	Public           = appcore.Public
+	Member           = appcore.Member
+	Admin            = appcore.Admin
+	CacheNoStore     = appcore.CacheNoStore
+	CachePrivateETag = appcore.CachePrivateETag
+	CachePublicETag  = appcore.CachePublicETag
+	None             = appcore.None
+	Protected        = appcore.Protected
+	Exempt           = appcore.Exempt
+	Required         = appcore.Required
+	ScopeGlobal      = appcore.ScopeGlobal
 )
 
 type (
-	API         = appcore.API
-	Builder     = appcore.Builder
-	Config      = appcore.Config
-	RoutePolicy = appcore.RoutePolicy
-	Problem     = appcore.Problem
-	GuardInput  = appcore.GuardInput
+	API                = appcore.API
+	Builder            = appcore.Builder
+	Config             = appcore.Config
+	RoutePolicy        = appcore.RoutePolicy
+	Problem            = appcore.Problem
+	GuardInput         = appcore.GuardInput
+	RequestObservation = appcore.RequestObservation
+	ErrorObservation   = appcore.ErrorObservation
 )
 
 type (
@@ -86,6 +90,8 @@ type (
 type (
 	Extension            = appcore.Extension
 	GuardHook            = appcore.GuardHook
+	RequestObserver      = appcore.RequestObserver
+	ErrorObserver        = appcore.ErrorObserver
 	PolicyRegistrar      = appcore.PolicyRegistrar
 	MigrationProvider    = appcore.MigrationProvider
 	GrantProvider        = appcore.GrantProvider

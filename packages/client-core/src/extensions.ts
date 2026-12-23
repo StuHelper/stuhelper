@@ -1,4 +1,4 @@
-import type { ChallengeHandler } from './http'
+import type { ChallengeHandler, HttpClient } from './http'
 export interface RouteMeta extends Record<PropertyKey, unknown> {
   title: string
   menu?: boolean
@@ -12,10 +12,15 @@ export interface ClientRoute {
   component: object
   meta: RouteMeta
 }
+export interface ExtensionContext {
+  http: HttpClient
+  onUnmount: (cleanup: () => void) => void
+}
 export interface ClientExtension {
   id: string
   routes?: ClientRoute[]
   contentOverlay?: object
   guardChallengeHandler?: ChallengeHandler
   i18nBundles?: Record<string, Record<string, string>>
+  setup?: (ctx: ExtensionContext) => void | (() => void)
 }

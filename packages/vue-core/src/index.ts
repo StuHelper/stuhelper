@@ -566,6 +566,13 @@ export function createShell(
     .use(i18n)
     .use(rt.router)
     .use(VueQueryPlugin, { queryClient: rt.client })
+  for (const extension of extensions) {
+    const cleanup = extension.setup?.({
+      http: rt.http,
+      onUnmount: (fn) => app.onUnmount(fn),
+    })
+    if (typeof cleanup === 'function') app.onUnmount(cleanup)
+  }
   app.onUnmount(() => {
     localeSeq++
     stopLocale()

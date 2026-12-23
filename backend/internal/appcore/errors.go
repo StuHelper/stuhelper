@@ -56,9 +56,35 @@ func diagnosticAttrs(cause error) []slog.Attr {
 	}
 	return attrs
 }
+func errorObservation(ctx context.Context, operation string, status int, cause error) ErrorObservation {
+	info := requestInfo(ctx)
+	obs := ErrorObservation{
+		RequestID: info.id,
+		Operation: operation,
+		Method:    info.method,
+		Status:    status,
+		CauseType: "unknown",
+	}
+	if cause != nil {
+		obs.CauseType = fmt.Sprintf("%T", cause)
+		var pg *pgconn.PgError
+		if errors.As(cause, &pg) {
+			obs.SQLState = pg.Code
+			obs.Table = pg.TableName
+			obs.Constraint = pg.ConstraintName
+		}
+	}
+	return obs
+}
+
 func LogFailure(ctx context.Context, operation string, status int, cause error) {
 	attrs := append(diagnosticAttrs(cause), slog.String("request_id", requestInfo(ctx).id), slog.String("operation", operation), slog.Int("status", status))
 	slog.LogAttrs(ctx, slog.LevelError, "request failed", attrs...)
+	if status >= 500 {
+		if info := requestInfo(ctx); info.reportError != nil {
+			info.reportError(ctx, errorObservation(ctx, operation, status, cause))
+		}
+	}
 }
 func ServerError(ctx context.Context, status int, operation string, cause error) *Problem {
 	LogFailure(ctx, operation, status, cause)

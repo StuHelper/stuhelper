@@ -1972,3 +1972,33 @@ it('aborts a nested useScopedMutation when the session clears during TanStack pe
     }
   }
 })
+
+it('runs extension setup with shared http client and disposes cleanups on unmount', async () => {
+  const events: string[] = []
+  let sawHttp = false
+  const Page = defineComponent(() => () => h('div', 'ok'))
+  const app = createShell(
+    Page,
+    [{ path: '/', component: Page, meta: { title: 'common.home' } }],
+    { 'zh-CN': {} },
+    {
+      extensions: [
+        {
+          id: 'test.setup',
+          setup({ http, onUnmount }) {
+            sawHttp = typeof http.api === 'function'
+            events.push('setup')
+            onUnmount(() => events.push('onUnmount'))
+            return () => events.push('returnCleanup')
+          },
+        },
+      ],
+    },
+  )
+  const host = document.createElement('div')
+  app.mount(host)
+  expect(sawHttp).toBe(true)
+  expect(events).toEqual(['setup'])
+  app.unmount()
+  expect(events).toEqual(['setup', 'onUnmount', 'returnCleanup'])
+})
