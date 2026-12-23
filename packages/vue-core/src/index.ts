@@ -399,7 +399,11 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
     school: school.value || (includeFallback ? activeSchool.value : ''),
     locale: locale.value,
   })
-  const handler = extensions.find((e) => e.guardChallengeHandler)?.guardChallengeHandler
+  const challengeHandlers = extensions.filter((e) => e.guardChallengeHandler)
+  if (challengeHandlers.length > 1) {
+    throw new Error('Duplicate guardChallengeHandler extension registration')
+  }
+  const handler = challengeHandlers[0]?.guardChallengeHandler
   const http = new HttpClient({
     scope,
     baseUrl: location.origin,

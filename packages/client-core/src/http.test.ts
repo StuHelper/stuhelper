@@ -670,3 +670,44 @@ it('passes null-body 204 responses through even when the browser exposes a non-n
     http.api().POST('/api/v1/auth/login', { body: { username: 'admin', password: 'ok' } }),
   ).resolves.toMatchObject({ response: { status: 204 } })
 })
+
+it('aborts an in-flight guard challenge on session clear and isolates the successor session', async () => {
+  let firstSignal!: AbortSignal
+  let finishFirst!: (decision: 'retry' | 'cancel') => void
+  let call = 0
+  const handler = vi.fn(async (_resp: Response, ctx?: { signal: AbortSignal; http: HttpClient }) => {
+    call++
+    expect(ctx?.http).toBeDefined()
+    if (call === 1) {
+      firstSignal = ctx!.signal
+      return await new Promise<'retry' | 'cancel'>((resolve) => {
+        finishFirst = resolve
+      })
+    }
+    expect(ctx!.signal.aborted).toBe(false)
+    return 'retry' as const
+  })
+  let requests = 0
+  const { http } = setup(async () => {
+    requests++
+    if (requests === 1 || requests === 2) {
+      return new Response(null, { status: 403, headers: { 'X-Guard-Challenge': `c-${requests}` } })
+    }
+    return Response.json({ display_name: 'next-user' })
+  }, new GuardChallengeCoordinator(handler))
+
+  const first = http.api().GET(path)
+  await vi.waitFor(() => expect(handler).toHaveBeenCalledTimes(1))
+  expect(firstSignal.aborted).toBe(false)
+
+  // Session clear (logout / cross-tab switch / 401) immediately aborts the pending challenge.
+  http.clear()
+  expect(firstSignal.aborted).toBe(true)
+  await expect(first).rejects.toMatchObject({ name: 'AbortError' })
+
+  // A new session starts a fresh challenge cleanly even before the stale handler settles.
+  const second = http.api().GET(path)
+  await vi.waitFor(() => expect(handler).toHaveBeenCalledTimes(2))
+  finishFirst('retry')
+  await expect(second).resolves.toMatchObject({ data: { display_name: 'next-user' } })
+})

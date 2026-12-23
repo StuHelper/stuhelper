@@ -358,3 +358,102 @@ func TestRequestAndErrorObservers(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+type guardSpyExt struct {
+	mu     sync.Mutex
+	inputs []GuardInput
+}
+
+func (*guardSpyExt) Capability() string { return "test.guard.spy" }
+func (*guardSpyExt) Register(a *API) {
+	Register(a, op("GET", "/guard/probe", "guardProbeOp"), RoutePolicy{
+		Auth: Public, Cache: CacheNoStore, Guard: Protected, Consent: Exempt,
+	}, func(ctx context.Context, _ *struct{}) (*output[string], error) {
+		return &output[string]{Body: ClientIP(ctx)}, nil
+	})
+}
+func (g *guardSpyExt) Check(_ context.Context, in GuardInput) *Problem {
+	g.mu.Lock()
+	g.inputs = append(g.inputs, in)
+	g.mu.Unlock()
+	return nil
+}
+
+func TestTrustedProxyClientIPAndGuardInput(t *testing.T) {
+	if _, err := (Config{TrustedProxies: "not-a-cidr"}).ParseTrustedProxies(); err == nil {
+		t.Fatal("expected invalid CIDR error")
+	}
+	if _, err := (Config{TrustedProxies: "127.0.0.1/32, "}).ParseTrustedProxies(); err == nil {
+		t.Fatal("expected trailing comma empty entry error")
+	}
+
+	spy := &guardSpyExt{}
+	a, err := New(nil, spy).Build(Config{TrustedProxies: "172.18.0.0/16,10.0.0.1"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name       string
+		remoteAddr string
+		xff        string
+		xRealIP    string
+		wantIP     string
+	}{
+		{
+			name:       "untrusted peer cannot spoof xff",
+			remoteAddr: "198.51.100.7:44321",
+			xff:        "203.0.113.99",
+			xRealIP:    "203.0.113.88",
+			wantIP:     "198.51.100.7",
+		},
+		{
+			name:       "trusted proxy peels right-to-left ignoring attacker prefix",
+			remoteAddr: "172.18.0.5:51234",
+			xff:        "spoofed.invalid, 1.1.1.1, 203.0.113.42, 10.0.0.1",
+			wantIP:     "203.0.113.42",
+		},
+		{
+			name:       "trusted proxy ipv4-mapped ipv6 normalized",
+			remoteAddr: "[::ffff:172.18.0.6]:51234",
+			xff:        "::ffff:203.0.113.10",
+			wantIP:     "203.0.113.10",
+		},
+		{
+			name:       "trusted proxy falls back to X-Real-IP when XFF empty",
+			remoteAddr: "10.0.0.1:12345",
+			xRealIP:    "2001:db8::5",
+			wantIP:     "2001:db8::5",
+		},
+		{
+			name:       "trusted proxy rejects malformed right hop and falls back",
+			remoteAddr: "172.18.0.5:12345",
+			xff:        "203.0.113.7, garbage",
+			wantIP:     "172.18.0.5",
+		},
+	}
+
+	for _, tc := range cases {
+		req := httptest.NewRequest(http.MethodGet, "/guard/probe", nil)
+		req.RemoteAddr = tc.remoteAddr
+		if tc.xff != "" {
+			req.Header.Set("X-Forwarded-For", tc.xff)
+		}
+		if tc.xRealIP != "" {
+			req.Header.Set("X-Real-IP", tc.xRealIP)
+		}
+		w := httptest.NewRecorder()
+		a.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: expected 200, got %d %s", tc.name, w.Code, w.Body.String())
+		}
+		var got string
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got != tc.wantIP {
+			t.Fatalf("%s: handler ClientIP=%q want=%q (err=%v)", tc.name, got, tc.wantIP, err)
+		}
+		last := spy.inputs[len(spy.inputs)-1]
+		if last.Operation != "guardProbeOp" || last.ClientIP != tc.wantIP {
+			t.Fatalf("%s: guard input=%+v want op=guardProbeOp ip=%q", tc.name, last, tc.wantIP)
+		}
+	}
+}

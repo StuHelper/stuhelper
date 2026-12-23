@@ -46,19 +46,72 @@ export class EtagMemoryCache {
     this.entries.clear()
   }
 }
-export type ChallengeHandler = (response: Response) => Promise<'retry' | 'cancel' | 'pending'>
+export interface ChallengeContext {
+  signal: AbortSignal
+  http: HttpClient
+}
+export type ChallengeHandler = (
+  response: Response,
+  ctx?: ChallengeContext,
+) => Promise<'retry' | 'cancel' | 'pending'>
 export class GuardChallengeCoordinator {
   private active?: Promise<boolean>
+  private controller?: AbortController
   constructor(private handler?: ChallengeHandler) {}
-  async resolve(response: Response) {
-    if (!this.handler) return false
-    return (this.active ??= this.wait(response, this.handler).finally(() => {
-      this.active = undefined
-    }))
+  reset() {
+    const previous = this.controller
+    this.controller = undefined
+    this.active = undefined
+    previous?.abort(new DOMException('Session changed', 'AbortError'))
   }
-  private async wait(response: Response, handler: ChallengeHandler) {
+  async resolve(response: Response, ctx?: { signal?: AbortSignal; http?: HttpClient }) {
+    if (!this.handler) return false
+    if (ctx?.signal?.aborted) throw new DOMException('Session changed', 'AbortError')
+    if (!this.active) {
+      const controller = new AbortController()
+      this.controller = controller
+      const promise = this.wait(response, this.handler, controller.signal, ctx?.http).finally(() => {
+        if (this.active === promise) this.active = undefined
+        if (this.controller === controller) this.controller = undefined
+      })
+      // Avoid unhandledRejection when all callers abort via session switch before handler settles.
+      promise.catch(() => {})
+      this.active = promise
+    }
+    const active = this.active
+    const signal = ctx?.signal
+    if (!signal) return active
+    return await new Promise<boolean>((resolve, reject) => {
+      const onAbort = () => reject(new DOMException('Session changed', 'AbortError'))
+      if (signal.aborted) {
+        onAbort()
+        return
+      }
+      signal.addEventListener('abort', onAbort, { once: true })
+      active.then(
+        (value) => {
+          signal.removeEventListener('abort', onAbort)
+          resolve(value)
+        },
+        (err) => {
+          signal.removeEventListener('abort', onAbort)
+          reject(err)
+        },
+      )
+    })
+  }
+  private async wait(
+    response: Response,
+    handler: ChallengeHandler,
+    signal: AbortSignal,
+    http?: HttpClient,
+  ) {
     for (;;) {
-      const decision = await handler(response.clone())
+      if (signal.aborted) throw new DOMException('Session changed', 'AbortError')
+      const decision = http
+        ? await handler(response.clone(), { signal, http })
+        : await handler(response.clone())
+      if (signal.aborted) throw new DOMException('Session changed', 'AbortError')
       if (decision !== 'pending') return decision === 'retry'
     }
   }
@@ -131,6 +184,7 @@ export class HttpClient {
   }
   clear() {
     this.sessionEpoch++
+    this.guard.reset()
     const previous = this.sessionController
     this.sessionController = new AbortController()
     previous.abort(new DOMException('Session changed', 'AbortError'))
@@ -187,11 +241,15 @@ export class HttpClient {
       if (offset === file.size) return data
     }
   }
-  private async guarded(send: () => Promise<Response>, check: () => void) {
+  private async guarded(
+    send: () => Promise<Response>,
+    check: () => void,
+    signal?: AbortSignal,
+  ) {
     const response = await send()
     if (response.status !== 403 || !response.headers.has('X-Guard-Challenge')) return response
     check()
-    if (await this.guard.resolve(response)) {
+    if (await this.guard.resolve(response, { signal, http: this })) {
       void response.body?.cancel().catch(() => {})
       check()
       return send()
@@ -327,6 +385,7 @@ export class HttpClient {
           }),
         ),
       () => signal.throwIfAborted(),
+      signal,
     )
     if (!response.ok) {
       // A response belonging to a previous session cannot invalidate its successor.
@@ -465,7 +524,7 @@ export class HttpClient {
       }
       let response: Response
       try {
-        response = await this.guarded(send, checkEpoch)
+        response = await this.guarded(send, checkEpoch, signal)
       } catch (err) {
         detachSession()
         throw err

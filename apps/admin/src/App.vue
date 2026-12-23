@@ -23,6 +23,7 @@ import {
   useTheme,
   useRuntime,
   AccountForm,
+  ContentGuardSlot,
   oidcLoginUrl,
 } from '@stuhelper/vue-core'
 import logo from '../../../assets/logo/mark.svg'
@@ -67,7 +68,8 @@ watchEffect(() => {
     :theme="tokenTheme"
     :auto-insert-space-in-button="false"
   >
-    <AdminShell :key="sessionEpoch" :menus="menus" :current="current" :ready="ready">
+    <ContentGuardSlot :key="sessionEpoch">
+      <AdminShell :key="sessionEpoch" :menus="menus" :current="current" :ready="ready">
       <template #tools>
         <Button
           type="text"
@@ -162,6 +164,7 @@ watchEffect(() => {
           </template>
         </AccountForm>
       </Card>
-    </AdminShell>
+      </AdminShell>
+    </ContentGuardSlot>
   </ConfigProvider>
 </template>

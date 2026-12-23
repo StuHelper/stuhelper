@@ -60,7 +60,11 @@ const (
 	Exempt           = appcore.Exempt
 	Required         = appcore.Required
 	ScopeGlobal      = appcore.ScopeGlobal
+	ScopeScoped      = appcore.ScopeScoped
+	ScopeResource    = appcore.ScopeResource
 )
+
+var GlobalScope = appcore.GlobalScope
 
 type (
 	API                = appcore.API
@@ -68,7 +72,18 @@ type (
 	Config             = appcore.Config
 	RoutePolicy        = appcore.RoutePolicy
 	Problem            = appcore.Problem
+	Principal          = appcore.Principal
+	Session            = appcore.Session
+	Scope              = appcore.Scope
+	AuditEvent         = appcore.AuditEvent
+	ReasonInput        = appcore.ReasonInput
+	ReplayOptions      = appcore.ReplayOptions
+	Codec[T any]       = appcore.Codec[T]
+	Tx                 = appcore.Tx
+	Conn               = appcore.Conn
 	GuardInput         = appcore.GuardInput
+	FileTransferInput  = appcore.FileTransferInput
+	FileTransferResult = appcore.FileTransferResult
 	RequestObservation = appcore.RequestObservation
 	ErrorObservation   = appcore.ErrorObservation
 )
@@ -90,6 +105,7 @@ type (
 type (
 	Extension            = appcore.Extension
 	GuardHook            = appcore.GuardHook
+	FileTransferHook     = appcore.FileTransferHook
 	RequestObserver      = appcore.RequestObserver
 	ErrorObserver        = appcore.ErrorObserver
 	PolicyRegistrar      = appcore.PolicyRegistrar
@@ -115,8 +131,56 @@ func IntSpec(key string, school bool, def, min, max int) Spec[int] {
 	return appcore.IntSpec(key, school, def, min, max)
 }
 
+func StringSpec(key string, school bool, def string, choices ...string) Spec[string] {
+	return appcore.StringSpec(key, school, def, choices...)
+}
+
 func ConfigureLogging(w io.Writer) { appcore.ConfigureLogging(w) }
 
 func PolicyValue[T any](snapshot []Policy, spec Spec[T]) (T, bool) {
 	return appcore.PolicyValue(snapshot, spec)
+}
+
+func GlobalPolicy[T any](ctx context.Context, store *appcore.Store, spec Spec[T]) (T, error) {
+	return appcore.GlobalPolicy(ctx, store, spec)
+}
+
+func AdminPolicy(permission string, scope appcore.ScopeMode) RoutePolicy {
+	return appcore.AdminPolicy(permission, scope)
+}
+
+func SchoolScope(school string) Scope { return appcore.SchoolScope(school) }
+
+func Current(ctx context.Context) Principal        { return appcore.Current(ctx) }
+func CurrentSession(ctx context.Context) Session   { return appcore.CurrentSession(ctx) }
+func ClientIP(ctx context.Context) string          { return appcore.ClientIP(ctx) }
+func NewError(status int, code, detail string) *Problem {
+	return appcore.NewError(status, code, detail)
+}
+func Invalid() *Problem                                  { return appcore.Invalid() }
+func Conflict() *Problem                                 { return appcore.Conflict() }
+func Forbidden() *Problem                                { return appcore.Forbidden() }
+func NotFound() *Problem                                 { return appcore.NotFound() }
+func ResourceError(err error) error                      { return appcore.ResourceError(err) }
+func ServerError(ctx context.Context, status int, op string, cause error) *Problem {
+	return appcore.ServerError(ctx, status, op, cause)
+}
+func TransientError(ctx context.Context, op string, err error) *Problem {
+	return appcore.TransientError(ctx, op, err)
+}
+
+func AuthorizeInTx(ctx context.Context, tx Tx, permission string, scope Scope, reason string) (Session, error) {
+	return appcore.AuthorizeInTx(ctx, tx, permission, scope, reason)
+}
+
+func InsertAudit(ctx context.Context, tx Tx, actorID string, event AuditEvent) error {
+	return appcore.InsertAudit(ctx, tx, actorID, event)
+}
+
+func RunAuthorized[T any](ctx context.Context, opt ReplayOptions, fn func(Tx) (T, error)) (T, error) {
+	return appcore.RunAuthorized(ctx, opt, fn)
+}
+
+func Listen(ctx context.Context, conn *Conn, channel string) error {
+	return appcore.Listen(ctx, conn, channel)
 }

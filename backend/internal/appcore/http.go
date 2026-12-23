@@ -9,9 +9,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -40,8 +42,10 @@ type API struct {
 	loginLimits      auth.LoginLimits
 	store            *Store
 	guards           []GuardHook
+	fileTransformers []FileTransferHook
 	requestObservers []RequestObserver
 	errorObservers   []ErrorObserver
+	trustedProxies   []netip.Prefix
 	extensions       []Extension
 }
 
@@ -59,6 +63,11 @@ type policyAdapter struct {
 
 func NewAPI(c Config) *API {
 	a := &API{cfg: c, specs: map[string]ModerationKindSpec{}, handlers: map[string]*registeredHandler{}}
+	if proxies, err := c.ParseTrustedProxies(); err == nil {
+		a.trustedProxies = proxies
+	} else {
+		a.FailRegistration(err)
+	}
 	router := chi.NewRouter()
 	router.Use(a.requestMiddleware)
 	a.adapter = &policyAdapter{Adapter: humachi.NewAdapter(router), api: a, routes: map[*huma.Operation]routeEntry{}}
@@ -216,7 +225,7 @@ func authReadError(ctx context.Context, operation string, err error) *Problem {
 	return TransientError(ctx, operation, err)
 }
 
-func (a *API) authorize(r *http.Request, p RoutePolicy) (Session, *Problem) {
+func (a *API) authorize(r *http.Request, operation string, p RoutePolicy) (Session, *Problem) {
 	var s Session
 	unsafe := r.Method == "POST" || r.Method == "PUT" || r.Method == "PATCH" || r.Method == "DELETE"
 	if unsafe {
@@ -257,7 +266,13 @@ func (a *API) authorize(r *http.Request, p RoutePolicy) (Session, *Problem) {
 		}
 	}
 	if p.Guard == Protected {
-		in := GuardInput{Request: r, Principal: s.Principal, Class: p.Guard}
+		in := GuardInput{
+			Request:   r,
+			Principal: s.Principal,
+			Class:     p.Guard,
+			Operation: operation,
+			ClientIP:  ClientIP(r.Context()),
+		}
 		for _, g := range a.guards {
 			if problem := g.Check(r.Context(), in); problem != nil {
 				if (problem.Status != 403 && problem.Status != 429) || !slices.Contains(RegisteredErrorCodes(), problem.Code) {
@@ -328,7 +343,7 @@ func (a *API) dispatch(w http.ResponseWriter, r *http.Request, op *huma.Operatio
 	if !p.valid() {
 		problem = ServerError(r.Context(), 500, op.OperationID, nil)
 	} else {
-		s, problem = a.authorize(r, p)
+		s, problem = a.authorize(r, op.OperationID, p)
 	}
 	if problem != nil {
 		for _, name := range []string{"X-Guard-Challenge", "Retry-After"} {
@@ -458,6 +473,110 @@ func requestInfo(ctx context.Context) requestMetadata {
 }
 func requestTracker(ctx context.Context) *requestStateTracker { return requestInfo(ctx).tracker }
 func RequestLocale(ctx context.Context) string                { return requestInfo(ctx).locale }
+func ClientIP(ctx context.Context) string                     { return requestInfo(ctx).ip }
+
+// TransformFile runs registered FileTransferHooks in order. If no hook transforms
+// the file, returns (nil, false, nil) so callers keep their zero-copy fast path.
+func (a *API) TransformFile(ctx context.Context, in FileTransferInput, open func() (io.ReadCloser, error)) (*FileTransferResult, bool, error) {
+	if len(a.fileTransformers) == 0 {
+		return nil, false, nil
+	}
+	var current *FileTransferResult
+	curIn := in
+	for _, h := range a.fileTransformers {
+		nextOpen := open
+		if current != nil {
+			prev := current
+			nextOpen = func() (io.ReadCloser, error) {
+				if _, err := prev.Body.Seek(0, io.SeekStart); err != nil {
+					return nil, err
+				}
+				return io.NopCloser(prev.Body), nil
+			}
+		}
+		res, transformed, err := h.TransformFile(ctx, curIn, nextOpen)
+		if err != nil {
+			if current != nil {
+				_ = current.Body.Close()
+			}
+			return nil, false, err
+		}
+		if !transformed {
+			continue
+		}
+		if res == nil || res.Body == nil || res.Size < 0 {
+			if res != nil && res.Body != nil {
+				_ = res.Body.Close()
+			}
+			if current != nil {
+				_ = current.Body.Close()
+			}
+			return nil, false, errors.New("invalid file transfer result")
+		}
+		if current != nil {
+			_ = current.Body.Close()
+		}
+		current = res
+		curIn.Size = res.Size
+	}
+	return current, current != nil, nil
+}
+
+func isTrustedProxy(addr netip.Addr, trusted []netip.Prefix) bool {
+	for _, prefix := range trusted {
+		if prefix.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+func parseNormalizedIP(raw string) (netip.Addr, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return netip.Addr{}, false
+	}
+	addr, err := netip.ParseAddr(trimmed)
+	if err != nil {
+		return netip.Addr{}, false
+	}
+	return addr.Unmap(), true
+}
+
+func resolveClientIP(r *http.Request, trusted []netip.Prefix) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	peer, ok := parseNormalizedIP(host)
+	if !ok {
+		return strings.TrimSpace(host)
+	}
+	if len(trusted) == 0 || !isTrustedProxy(peer, trusted) {
+		return peer.String()
+	}
+	if xffValues := r.Header.Values("X-Forwarded-For"); len(xffValues) > 0 {
+		var hops []string
+		for _, header := range xffValues {
+			for _, part := range strings.Split(header, ",") {
+				hops = append(hops, strings.TrimSpace(part))
+			}
+		}
+		for i := len(hops) - 1; i >= 0; i-- {
+			hop, valid := parseNormalizedIP(hops[i])
+			if !valid {
+				break
+			}
+			if !isTrustedProxy(hop, trusted) {
+				return hop.String()
+			}
+		}
+	}
+	if realIP, valid := parseNormalizedIP(r.Header.Get("X-Real-IP")); valid && !isTrustedProxy(realIP, trusted) {
+		return realIP.String()
+	}
+	return peer.String()
+}
 
 // RecordStreamAbort records the logical outcome status (e.g. 499 on client
 // disconnect) before panicking with http.ErrAbortHandler on a started stream.
@@ -550,10 +669,11 @@ func requestMiddleware(next http.Handler) http.Handler {
 func observeRequests(a *API, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		ip, _, err := net.SplitHostPort(r.RemoteAddr)
-		if err != nil {
-			ip = r.RemoteAddr
+		var trusted []netip.Prefix
+		if a != nil {
+			trusted = a.trustedProxies
 		}
+		ip := resolveClientIP(r, trusted)
 		locale, _, _ := strings.Cut(r.Header.Get("Accept-Language"), ",")
 		locale, _, _ = strings.Cut(locale, ";")
 		id := rand.Text()[:16]

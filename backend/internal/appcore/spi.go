@@ -2,6 +2,7 @@ package appcore
 
 import (
 	"context"
+	"io"
 	"io/fs"
 	"net/http"
 	"time"
@@ -10,6 +11,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 )
+
+type Tx = pgx.Tx
+type Conn = pgx.Conn
 
 type AuthMode uint8
 
@@ -101,10 +105,36 @@ type GuardInput struct {
 	Request   *http.Request
 	Principal Principal
 	Class     GuardClass
+	Operation string
+	ClientIP  string
 }
 
 type GuardHook interface {
 	Check(context.Context, GuardInput) *Problem
+}
+
+type FileTransferInput struct {
+	School       string
+	ResourceCode string
+	FileID       string
+	FileName     string
+	MimeType     string
+	Size         int64
+	Inline       bool
+	InPackage    bool
+	Principal    Principal
+}
+
+type FileTransferResult struct {
+	Body io.ReadSeekCloser
+	Size int64
+}
+
+// FileTransferHook optionally transforms a member file stream before delivery
+// (for example, stamping downloads or previews). Admin moderation previews
+// bypass this hook so reviewers always inspect the unmodified upload.
+type FileTransferHook interface {
+	TransformFile(ctx context.Context, in FileTransferInput, open func() (io.ReadCloser, error)) (*FileTransferResult, bool, error)
 }
 
 type RequestObservation struct {

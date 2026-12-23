@@ -96,6 +96,9 @@ func (b *Builder) build(c Config, p *pgxpool.Pool, extensions []Extension) (*API
 		if hook, ok := e.(GuardHook); ok {
 			a.guards = append(a.guards, hook)
 		}
+		if hook, ok := e.(FileTransferHook); ok {
+			a.fileTransformers = append(a.fileTransformers, hook)
+		}
 		if obs, ok := e.(RequestObserver); ok {
 			a.requestObservers = append(a.requestObservers, obs)
 		}

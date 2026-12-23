@@ -16,6 +16,7 @@ import (
 	"testing/iotest"
 	"time"
 
+	"github.com/StuHelper/stuhelper/backend/internal/academic"
 	"github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/catalog"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/community"
@@ -975,4 +976,109 @@ func TestWithdrawFirstResourceSubmission(t *testing.T) {
 WHERE r.id=$1 AND r.state='draft' AND r.active_version_id IS NULL AND v.state='draft'`, r.ID)
 	f.count(1, "SELECT count(*) FROM platform.moderation_tasks WHERE id=$1 AND state='failed'", submitted.Task)
 	f.member.do("POST", path+"/submit", `{"expected_revision":3}`, 200)
+}
+
+type stampTransferExt struct {
+	suffix string
+	calls  int
+}
+
+type bytesReadSeekCloser struct {
+	*bytes.Reader
+}
+
+func (bytesReadSeekCloser) Close() error { return nil }
+
+func (*stampTransferExt) Capability() string { return "test.transfer.stamp" }
+func (*stampTransferExt) Register(*API)      {}
+func (s *stampTransferExt) TransformFile(_ context.Context, in FileTransferInput, open func() (io.ReadCloser, error)) (*FileTransferResult, bool, error) {
+	s.calls++
+	if in.MimeType != "text/plain" || in.Principal.ID == "" {
+		return nil, false, nil
+	}
+	rc, err := open()
+	if err != nil {
+		return nil, false, err
+	}
+	raw, err := io.ReadAll(rc)
+	_ = rc.Close()
+	if err != nil {
+		return nil, false, err
+	}
+	stamped := append(raw, []byte(s.suffix+":"+in.School)...)
+	return &FileTransferResult{
+		Body: bytesReadSeekCloser{bytes.NewReader(stamped)},
+		Size: int64(len(stamped)),
+	}, true, nil
+}
+
+func TestFileTransferHookIntegration(t *testing.T) {
+	t.Parallel()
+	hook := &stampTransferExt{suffix: "|STAMP"}
+	api, owner := testAPI(t, Config{DevSeed: true, LocalAuth: true}, hook)
+	root := client{t: t, api: api}
+	root.login("admin")
+	root.do("POST", "auth/consents", `{"version":"2026-01"}`, 200)
+	member := client{t: t, api: api}
+	member.login("member")
+	member.do("POST", "auth/consents", `{"version":"2026-01"}`, 200)
+	courses := decode[catalog.CoursesPage](t, member.do("GET", "schools/east/courses?campus=main&sort=code", "", 200))
+	terms := decode[[]academic.Term](t, member.do("GET", "schools/east/terms", "", 200))
+	f := reviewFixture{root, member, owner, courses.Items[0], terms}
+
+	r, _ := f.resourceDraft(f.member)
+	submitted := decode[resourceResult](t, f.member.do("POST", "resources/"+r.ID+"/submit", rev1, 200))
+	f.root.do("POST", decisionPath(submitted.Task), `{"action":"approve","expected_revision":1}`, 200)
+	detail := decode[struct {
+		Version struct {
+			ID    string `json:"id"`
+			Files []struct {
+				ID string `json:"id"`
+			} `json:"files"`
+		} `json:"version"`
+	}](t, f.member.do("GET", "resources/"+r.Code, "", 200))
+	fileID := detail.Version.Files[0].ID
+	versionID := detail.Version.ID
+
+	// 1. Member download & preview are stamped.
+	dl := f.member.do("GET", "resources/"+r.Code+"/files/"+fileID+"/download", "", 200)
+	if dl.Body.String() != "hello|STAMP:east" {
+		t.Fatalf("download body=%q", dl.Body.String())
+	}
+	pv := f.member.do("GET", "resources/"+r.Code+"/files/"+fileID+"/preview", "", 200)
+	if pv.Body.String() != "hello|STAMP:east" {
+		t.Fatalf("preview body=%q", pv.Body.String())
+	}
+	// 2. Member Range request operates cleanly over the stamped seekable stream.
+	ranged := f.member
+	ranged.headers = map[string]string{"Range": "bytes=5-10"}
+	part := ranged.do("GET", "resources/"+r.Code+"/files/"+fileID+"/download", "", 206)
+	if part.Body.String() != "|STAMP" {
+		t.Fatalf("range body=%q", part.Body.String())
+	}
+	// 3. ZIP package download also stamps each member entry.
+	pkg := decode[struct {
+		ID   string `json:"id"`
+		Path string `json:"download_path"`
+	}](t, f.member.do("POST", "schools/east/resources/packages", fmt.Sprintf(`{"file_ids":[%q]}`, fileID), 200))
+	zipResp := f.member.do("GET", strings.TrimPrefix(pkg.Path, "/api/v1/"), "", 200)
+	zr, err := zip.NewReader(bytes.NewReader(zipResp.Body.Bytes()), int64(zipResp.Body.Len()))
+	if err != nil || len(zr.File) != 1 {
+		t.Fatalf("zip err=%v len=%d", err, len(zr.File))
+	}
+	rc, err := zr.File[0].Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	entryBytes, _ := io.ReadAll(rc)
+	_ = rc.Close()
+	if string(entryBytes) != "hello|STAMP:east" {
+		t.Fatalf("zip entry=%q", string(entryBytes))
+	}
+	// 4. Admin moderation preview bypasses the member transform hook and sees the unmodified upload.
+	callsBeforeAdmin := hook.calls
+	adminPv := f.root.do("GET", "admin/resources/versions/"+versionID+"/files/"+fileID+"/preview", "", 200)
+	if adminPv.Body.String() != "hello" || hook.calls != callsBeforeAdmin {
+		t.Fatalf("admin preview modified or invoked hook: body=%q calls=%d->%d", adminPv.Body.String(), callsBeforeAdmin, hook.calls)
+	}
 }

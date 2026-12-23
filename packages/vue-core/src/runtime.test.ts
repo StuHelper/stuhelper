@@ -2099,3 +2099,20 @@ it('enforces globalScope on routeAllowed for 4D wildcard grants only', () => {
   ).toBe(true)
   expect(routeAllowed(meta, { ...baseUser, is_super_admin: true }, ['test.reports'])).toBe(true)
 })
+
+it('rejects duplicate guardChallengeHandler extension registrations', () => {
+  const root = defineComponent(() => () => h('div'))
+  expect(() =>
+    createShell(
+      root,
+      [{ path: '/', component: root, meta: { title: 'common.home' } }],
+      { 'zh-CN': {} },
+      {
+        extensions: [
+          { id: 'guard-a', guardChallengeHandler: async () => 'cancel' },
+          { id: 'guard-b', guardChallengeHandler: async () => 'retry' },
+        ],
+      },
+    ),
+  ).toThrow('Duplicate guardChallengeHandler extension registration')
+})

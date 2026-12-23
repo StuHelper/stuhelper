@@ -58,9 +58,9 @@ func (*packageInput) Resolve(ctx huma.Context) []error    { return extendPackage
 func (*packageDownload) Resolve(ctx huma.Context) []error { return extendPackageDeadline(ctx) }
 
 type object struct {
-	key, name, mime string
-	driver          objectstore.Driver
-	size            int64
+	key, name, mime, school string
+	driver                  objectstore.Driver
+	size                    int64
 }
 type lookup struct{ id, code, school, version, resource string }
 
@@ -88,6 +88,7 @@ func (e *Extension) resolve(ctx context.Context, q *sqlc.Queries, i lookup) (obj
 	})
 	o.key, o.name, o.mime, o.size = row.ObjectKey, row.DisplayName, row.MimeType, row.SizeBytes
 	s, c, driver := row.Slug, row.Campus, row.StorageDriver
+	o.school = s
 	if err != nil {
 		return o, app.ResourceError(err)
 	}
@@ -151,6 +152,41 @@ func (e *Extension) serve(ctx context.Context, a *app.API, i lookup, span string
 	}
 	if inline && !attachment.Safe(o.mime) {
 		return nil, app.NewError(415, "unsupported_media_type", "Preview unavailable")
+	}
+	if i.version == "" {
+		res, transformed, err := a.TransformFile(ctx, app.FileTransferInput{
+			School:       o.school,
+			ResourceCode: i.code,
+			FileID:       i.id,
+			FileName:     o.name,
+			MimeType:     o.mime,
+			Size:         o.size,
+			Inline:       inline,
+			Principal:    app.Current(ctx),
+		}, func() (io.ReadCloser, error) {
+			return o.driver.Open(ctx, o.key)
+		})
+		if err != nil {
+			return nil, err
+		}
+		if transformed {
+			start, n, rerr := parseRange(span, res.Size)
+			if rerr != nil {
+				_ = res.Body.Close()
+				return nil, rerr
+			}
+			if span != "" {
+				if _, serr := res.Body.Seek(start, io.SeekStart); serr != nil {
+					_ = res.Body.Close()
+					return nil, serr
+				}
+			}
+			return attachment.Stream(o.name, o.mime, inline, start, n, res.Size, span != "", func(w io.Writer) error {
+				defer func() { _ = res.Body.Close() }()
+				_, err := io.CopyN(w, res.Body, n)
+				return err
+			}), nil
+		}
 	}
 	start, n, err := parseRange(span, o.size)
 	if err != nil {
@@ -293,20 +329,45 @@ func (e *Extension) transfers(a *app.API) {
 		}
 		return attachment.Stream("StuHelper.zip", "application/zip", false, 0, -1, 0, false, func(w io.Writer) error {
 			z := zip.NewWriter(w)
+			principal := app.Current(ctx)
 			for j, o := range objects {
 				if err := checkPackageFile(ctx, a.Queries(), ids[j], i.School, o); err != nil {
 					return err
 				}
+				var src io.ReadCloser
+				var entrySize int64
+				res, transformed, err := a.TransformFile(ctx, app.FileTransferInput{
+					School:    o.school,
+					FileID:    ids[j],
+					FileName:  o.name,
+					MimeType:  o.mime,
+					Size:      o.size,
+					Inline:    false,
+					InPackage: true,
+					Principal: principal,
+				}, func() (io.ReadCloser, error) {
+					return o.driver.Open(ctx, o.key)
+				})
+				if err != nil {
+					return err
+				}
+				if transformed {
+					src = res.Body
+					entrySize = res.Size
+				} else {
+					src, err = o.driver.Open(ctx, o.key)
+					if err != nil {
+						return err
+					}
+					entrySize = o.size
+				}
 				dst, err := z.CreateHeader(&zip.FileHeader{Name: fmt.Sprintf("%02d-%s", j+1, o.name), Method: zip.Store})
 				if err != nil {
+					_ = src.Close()
 					return err
 				}
-				f, err := o.driver.Open(ctx, o.key)
-				if err != nil {
-					return err
-				}
-				_, err = io.CopyN(dst, f, o.size)
-				_ = f.Close()
+				_, err = io.CopyN(dst, src, entrySize)
+				_ = src.Close()
 				if err != nil {
 					return err
 				}

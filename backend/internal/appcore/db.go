@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/netip"
 	"net/url"
 	"os"
 	"strings"
@@ -24,6 +25,7 @@ type Config struct {
 	// StorageRoot selects an isolated local store. Empty uses the configured driver.
 	StorageRoot                                                 string
 	DatabaseURL, RuntimeRole, Addr, Origins, CursorKey          string
+	TrustedProxies                                              string
 	DevSeed, LocalAuth                                          bool
 	OIDCIssuer, OIDCClientID, OIDCClientSecret, OIDCRedirectURL string
 }
@@ -35,6 +37,7 @@ func Env() Config {
 		Addr:             os.Getenv("STUHELPER_ADDR"),
 		Origins:          os.Getenv("STUHELPER_ORIGINS"),
 		CursorKey:        os.Getenv("STUHELPER_CURSOR_KEY"),
+		TrustedProxies:   strings.TrimSpace(os.Getenv("STUHELPER_TRUSTED_PROXIES")),
 		LocalAuth:        os.Getenv("STUHELPER_LOCAL_AUTH") == "1",
 		OIDCIssuer:       os.Getenv("STUHELPER_OIDC_ISSUER"),
 		OIDCClientID:     os.Getenv("STUHELPER_OIDC_CLIENT_ID"),
@@ -51,11 +54,54 @@ func Env() Config {
 	return c
 }
 
+// ParseTrustedProxies parses comma-separated CIDR prefixes (or single IPs)
+// allowed to supply X-Forwarded-For / X-Real-IP headers.
+func (c Config) ParseTrustedProxies() ([]netip.Prefix, error) {
+	raw := strings.TrimSpace(c.TrustedProxies)
+	if raw == "" {
+		return nil, nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]netip.Prefix, 0, len(parts))
+	for _, part := range parts {
+		token := strings.TrimSpace(part)
+		if token == "" {
+			return nil, fmt.Errorf("invalid STUHELPER_TRUSTED_PROXIES entry")
+		}
+		if strings.Contains(token, "/") {
+			p, err := netip.ParsePrefix(token)
+			if err != nil {
+				return nil, fmt.Errorf("invalid STUHELPER_TRUSTED_PROXIES CIDR: %w", err)
+			}
+			addr := p.Addr().Unmap()
+			bits := p.Bits()
+			if p.Addr().Is4In6() {
+				bits -= 96
+				if bits < 0 {
+					return nil, fmt.Errorf("invalid STUHELPER_TRUSTED_PROXIES IPv4-mapped CIDR")
+				}
+			}
+			out = append(out, netip.PrefixFrom(addr, bits).Masked())
+			continue
+		}
+		addr, err := netip.ParseAddr(token)
+		if err != nil {
+			return nil, fmt.Errorf("invalid STUHELPER_TRUSTED_PROXIES address: %w", err)
+		}
+		addr = addr.Unmap()
+		out = append(out, netip.PrefixFrom(addr, addr.BitLen()))
+	}
+	return out, nil
+}
+
 func ValidateConfig(c Config) error {
 	if c.DatabaseURL == "" || len(c.CursorKey) < 32 || c.RuntimeRole == "" {
 		return fmt.Errorf("database URL, runtime role and 32-byte cursor key required")
 	}
 	if _, err := c.SecureOrigins(); err != nil {
+		return err
+	}
+	if _, err := c.ParseTrustedProxies(); err != nil {
 		return err
 	}
 	if err := c.ValidateOIDC(); err != nil {
