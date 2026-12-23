@@ -1973,7 +1973,7 @@ it('aborts a nested useScopedMutation when the session clears during TanStack pe
   }
 })
 
-it('runs extension setup with shared http client, route templates and disposes cleanups on unmount', async () => {
+it('runs extension setup with shared http client, route templates, ignores failed/duplicate navigations, and disposes cleanups on unmount', async () => {
   const events: string[] = []
   const routesSeen: string[] = []
   let sawHttp = false
@@ -1987,6 +1987,7 @@ it('runs extension setup with shared http client, route templates and disposes c
     [
       { path: '/', component: Page, meta: { title: 'common.home' } },
       { path: '/@:username', component: Page, meta: { title: 'common.profile' } },
+      { path: '/blocked', component: Page, meta: { title: 'common.blocked' } },
     ],
     { 'zh-CN': {} },
     {
@@ -2006,10 +2007,18 @@ it('runs extension setup with shared http client, route templates and disposes c
   )
   const host = document.createElement('div')
   app.mount(host)
+  const removeGuard = rt.router.beforeEach((to) => (to.path === '/blocked' ? false : true))
   await rt.router.push('/@alice?q=secret')
+  const countAfterFirst = routesSeen.length
+  // Duplicate navigation and guard-rejected navigation must NOT emit onRoute
+  await rt.router.push('/@alice?q=secret').catch(() => {})
+  await rt.router.push('/blocked').catch(() => {})
+  removeGuard()
   expect(sawHttp).toBe(true)
   expect(events).toEqual(['setup'])
+  expect(routesSeen).toHaveLength(countAfterFirst)
   expect(routesSeen).toContain('/@:username')
+  expect(routesSeen).not.toContain('/blocked')
   expect(routesSeen.join(' ')).not.toContain('alice')
   expect(routesSeen.join(' ')).not.toContain('secret')
   app.unmount()
@@ -2018,10 +2027,10 @@ it('runs extension setup with shared http client, route templates and disposes c
 
 it('enforces globalScope on routeAllowed for 4D wildcard grants only', () => {
   const meta = {
-    title: 'ops.title',
-    permission: 'ee.ops.read',
+    title: 'test.reports.title',
+    permission: 'test.reports.read',
     globalScope: true,
-    capability: 'ee.ops',
+    capability: 'test.reports',
   }
   const baseUser = {
     id: 'u1',
@@ -2030,18 +2039,26 @@ it('enforces globalScope on routeAllowed for 4D wildcard grants only', () => {
     is_super_admin: false,
     consent_required: false,
     closure_effective_at: null,
-    permissions: ['ee.ops.read'],
+    permissions: ['test.reports.read'],
     grants: [],
   }
-  expect(routeAllowed(meta, baseUser, ['ee.ops'])).toBe(false)
+  expect(routeAllowed(meta, baseUser, ['test.reports'])).toBe(false)
   expect(
     routeAllowed(
       meta,
       {
         ...baseUser,
-        grants: [{ permission: 'ee.ops.read', school: 'buaa', campus: '*', module: '*', group_id: '*' }],
+        grants: [
+          {
+            permission: 'test.reports.read',
+            school: 'school-a',
+            campus: '*',
+            module: '*',
+            group_id: '*',
+          },
+        ],
       },
-      ['ee.ops'],
+      ['test.reports'],
     ),
   ).toBe(false)
   expect(
@@ -2049,9 +2066,17 @@ it('enforces globalScope on routeAllowed for 4D wildcard grants only', () => {
       meta,
       {
         ...baseUser,
-        grants: [{ permission: 'ee.ops.read', school: '*', campus: 'shahe', module: '*', group_id: '*' }],
+        grants: [
+          {
+            permission: 'test.reports.read',
+            school: '*',
+            campus: 'campus-a',
+            module: '*',
+            group_id: '*',
+          },
+        ],
       },
-      ['ee.ops'],
+      ['test.reports'],
     ),
   ).toBe(false)
   expect(
@@ -2059,10 +2084,18 @@ it('enforces globalScope on routeAllowed for 4D wildcard grants only', () => {
       meta,
       {
         ...baseUser,
-        grants: [{ permission: 'ee.ops.read', school: '*', campus: '*', module: '*', group_id: '*' }],
+        grants: [
+          {
+            permission: 'test.reports.read',
+            school: '*',
+            campus: '*',
+            module: '*',
+            group_id: '*',
+          },
+        ],
       },
-      ['ee.ops'],
+      ['test.reports'],
     ),
   ).toBe(true)
-  expect(routeAllowed(meta, { ...baseUser, is_super_admin: true }, ['ee.ops'])).toBe(true)
+  expect(routeAllowed(meta, { ...baseUser, is_super_admin: true }, ['test.reports'])).toBe(true)
 })

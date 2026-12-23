@@ -212,13 +212,13 @@ func (a *routes) finishOIDC(ctx context.Context, in *callbackInput) (*redirect, 
 		if errors.As(err, &providerError) && providerError.ErrorCode == "invalid_grant" {
 			return nil, a.clearOIDCCookie(appcore.Forbidden())
 		}
-		return nil, a.clearOIDCCookie(appcore.ServerError(ctx, 503, "OIDC exchange", err))
+		return nil, a.clearOIDCCookie(appcore.TransientError(ctx, "OIDC exchange", err))
 	}
 	rawID, _ := token.Extra("id_token").(string)
 	id, err := a.oidc.verifier.Verify(ctx, rawID)
 	if err != nil {
-		if isTransientOIDCError(err) {
-			return nil, a.clearOIDCCookie(appcore.ServerError(ctx, 503, "OIDC verify", err))
+		if isTransientOIDCError(err) || ctx.Err() != nil {
+			return nil, a.clearOIDCCookie(appcore.TransientError(ctx, "OIDC verify", err))
 		}
 		return nil, a.clearOIDCCookie(appcore.Forbidden())
 	}

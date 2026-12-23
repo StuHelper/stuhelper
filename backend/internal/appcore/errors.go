@@ -83,9 +83,7 @@ func LogFailure(ctx context.Context, operation string, status int, cause error) 
 	if status >= 500 {
 		if tracker := requestTracker(ctx); tracker != nil {
 			tracker.recordOutcome(status)
-		}
-		if info := requestInfo(ctx); info.reportError != nil {
-			info.reportError(ctx, errorObservation(ctx, operation, status, cause))
+			tracker.recordError(errorObservation(ctx, operation, status, cause))
 		}
 	}
 }

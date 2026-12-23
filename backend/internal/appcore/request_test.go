@@ -123,7 +123,10 @@ func (*testObserverExt) Register(a *API) {
 		return nil, ctx.Err()
 	})
 	Register(a, op("GET", "/obs/ready-cancel", "obsReadyCancel"), policy, func(ctx context.Context, _ *struct{}) (*struct{}, error) {
-		return nil, authReadError(ctx, "readiness", ctx.Err())
+		return nil, TransientError(ctx, "readiness", errors.New("failed to verify signature: fetching keys context canceled"))
+	})
+	Register(a, op("GET", "/obs/ready-timeout", "obsReadyTimeout"), policy, func(ctx context.Context, _ *struct{}) (*struct{}, error) {
+		return nil, TransientError(ctx, "readiness", context.DeadlineExceeded)
 	})
 	Register(a, op("GET", "/obs/double-error", "obsDoubleError"), policy, func(ctx context.Context, _ *struct{}) (*struct{}, error) {
 		LogFailure(ctx, "obsDoubleError", 500, errors.New("first-boom"))
@@ -265,11 +268,18 @@ func TestRequestAndErrorObservers(t *testing.T) {
 		a.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/obs/stream-disconnect", nil))
 	}()
 
-	// 9. Direct 503 path with canceled context -> 499, 0 error observations
+	// 9. Direct 503 path with canceled context (even flattened without %w) -> 499, 0 error observations
 	w = httptest.NewRecorder()
 	a.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/obs/ready-cancel", nil).WithContext(cancelCtx))
 	if w.Code != 499 {
 		t.Fatalf("expected 499 on ready-cancel, got %d", w.Code)
+	}
+
+	// 9b. Upstream deadline exceeded while client is still connected -> 503, 1 error observation
+	w = httptest.NewRecorder()
+	a.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/obs/ready-timeout", nil))
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 on ready-timeout, got %d", w.Code)
 	}
 
 	// 10. LogFailure followed by panic -> at most 1 error observation per request
@@ -283,8 +293,8 @@ func TestRequestAndErrorObservers(t *testing.T) {
 	w = httptest.NewRecorder()
 	a.ServeHTTP(w, httptest.NewRequest("BREW", "/unknown-custom-verb", nil))
 
-	if len(obs.requests) != 11 {
-		t.Fatalf("expected 11 request observations, got %d: %+v", len(obs.requests), obs.requests)
+	if len(obs.requests) != 12 {
+		t.Fatalf("expected 12 request observations, got %d: %+v", len(obs.requests), obs.requests)
 	}
 	wantReq := []struct {
 		op     string
@@ -300,6 +310,7 @@ func TestRequestAndErrorObservers(t *testing.T) {
 		{"obsStreamFail", http.MethodGet, http.StatusInternalServerError},
 		{"obsStreamDisconnect", http.MethodGet, 499},
 		{"obsReadyCancel", http.MethodGet, 499},
+		{"obsReadyTimeout", http.MethodGet, http.StatusServiceUnavailable},
 		{"obsDoubleError", http.MethodGet, http.StatusInternalServerError},
 		{"unmatched", "OTHER", http.StatusMethodNotAllowed},
 	}
@@ -310,8 +321,8 @@ func TestRequestAndErrorObservers(t *testing.T) {
 		}
 	}
 
-	if len(obs.errors) != 5 {
-		t.Fatalf("expected 5 error observations, got %d: %+v", len(obs.errors), obs.errors)
+	if len(obs.errors) != 6 {
+		t.Fatalf("expected 6 error observations, got %d: %+v", len(obs.errors), obs.errors)
 	}
 	if got := obs.errors[0]; got.RequestID != failID || got.Operation != "obsFail" || got.Status != 500 || got.SQLState != "23505" || got.Table != "users" || got.Constraint != "users_pkey" || got.Panic {
 		t.Fatalf("unexpected db error observation: %+v", got)
@@ -325,8 +336,11 @@ func TestRequestAndErrorObservers(t *testing.T) {
 	if got := obs.errors[3]; got.Operation != "obsStreamFail" || got.Status != 500 || got.Panic {
 		t.Fatalf("unexpected stream fail observation: %+v", got)
 	}
-	if got := obs.errors[4]; got.Operation != "obsDoubleError" || got.Status != 500 || got.Panic {
-		t.Fatalf("unexpected double-error observation: %+v", got)
+	if got := obs.errors[4]; got.Operation != "readiness" || got.Status != 503 || got.Panic {
+		t.Fatalf("unexpected ready-timeout error observation: %+v", got)
+	}
+	if got := obs.errors[5]; got.Operation != "obsDoubleError" || got.Status != 500 || !got.Panic || got.CauseType != "string" {
+		t.Fatalf("expected panic to take precedence over earlier LogFailure, got: %+v", got)
 	}
 	if strings.Contains(fmt.Sprintf("%+v", obs.errors)+fmt.Sprintf("%+v", obs.requests)+logs.String(), "PRIVATE") {
 		t.Fatalf("sensitive payload leaked into observations or logs")

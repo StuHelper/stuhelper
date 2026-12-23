@@ -1,8 +1,10 @@
 package app
 
 import (
+	"context"
 	"crypto/rand"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -142,5 +144,18 @@ func TestOIDC(t *testing.T) {
 	errResp := bc.do("GET", cb, "", 503)
 	if !strings.Contains(errResp.Header().Get("Set-Cookie"), "Max-Age=0") && !strings.Contains(errResp.Header().Get("Set-Cookie"), "Max-Age=-1") {
 		t.Fatal("expected cookie clear on 503", errResp.Header())
+	}
+	// Client-canceled OIDC callback must map to 499 (not 503) so disconnects do not pollute 5xx SLOs.
+	cbCancel := start("", "/")
+	cancelCtx, cancel := context.WithCancel(t.Context())
+	cancel()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/"+cbCancel, nil).WithContext(cancelCtx)
+	for _, ck := range c.cookies {
+		req.AddCookie(ck)
+	}
+	w := httptest.NewRecorder()
+	api.ServeHTTP(w, req)
+	if w.Code != 499 {
+		t.Fatalf("expected 499 on canceled OIDC callback, got %d: %s", w.Code, w.Body.String())
 	}
 }

@@ -583,7 +583,8 @@ export function createShell(
     const cleanup = extension.setup?.({
       http: rt.http,
       onRoute: (listener) => {
-        const stop = rt.router.afterEach((to) => {
+        const stop = rt.router.afterEach((to, _from, failure) => {
+          if (failure) return
           listener({ matchedPath: to.matched.at(-1)?.path ?? '' })
         })
         app.onUnmount(stop)

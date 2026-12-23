@@ -29,16 +29,16 @@ import (
 type Operation = huma.Operation
 
 type API struct {
-	registrationErr error
-	specs           map[string]ModerationKindSpec
-	handlers        map[string]*registeredHandler
-	river           *river.Client[pgx.Tx]
-	huma            huma.API
-	adapter         *policyAdapter
-	cfg             Config
-	auth            auth.Service
-	loginLimits     auth.LoginLimits
-	store           *Store
+	registrationErr  error
+	specs            map[string]ModerationKindSpec
+	handlers         map[string]*registeredHandler
+	river            *river.Client[pgx.Tx]
+	huma             huma.API
+	adapter          *policyAdapter
+	cfg              Config
+	auth             auth.Service
+	loginLimits      auth.LoginLimits
+	store            *Store
 	guards           []GuardHook
 	requestObservers []RequestObserver
 	errorObservers   []ErrorObserver
@@ -202,11 +202,18 @@ func cookie(r *http.Request, name string) string {
 	return c.Value
 }
 
-func authReadError(ctx context.Context, operation string, err error) *Problem {
-	if errors.Is(ctx.Err(), context.Canceled) && errors.Is(err, context.Canceled) {
+// TransientError maps a client-canceled operation to 499 instead of 503 so
+// aborted requests do not pollute 5xx metrics or error tracking, including
+// upstream libraries that format context.Canceled without %w wrapping.
+func TransientError(ctx context.Context, operation string, err error) *Problem {
+	if errors.Is(ctx.Err(), context.Canceled) {
 		return canceled()
 	}
 	return ServerError(ctx, 503, operation, err)
+}
+
+func authReadError(ctx context.Context, operation string, err error) *Problem {
+	return TransientError(ctx, operation, err)
 }
 
 func (a *API) authorize(r *http.Request, p RoutePolicy) (Session, *Problem) {
@@ -384,7 +391,6 @@ func (a *API) Huma() huma.API         { return a.huma }
 type requestInfoKey struct{}
 type requestMetadata struct {
 	id, ip, locale, method string
-	reportError            func(context.Context, ErrorObservation)
 	tracker                *requestStateTracker
 }
 
@@ -392,7 +398,7 @@ type requestStateTracker struct {
 	mu            sync.Mutex
 	operation     string
 	outcomeStatus int
-	errorReported bool
+	pendingErr    *ErrorObservation
 }
 
 func (t *requestStateTracker) setOperation(operation string) {
@@ -427,14 +433,23 @@ func (t *requestStateTracker) outcomeOr(fallback int) int {
 	return fallback
 }
 
-func (t *requestStateTracker) tryClaimErrorReport() bool {
+// recordError retains at most one error observation per request, giving a real
+// panic precedence over an earlier non-panic failure in the same request.
+func (t *requestStateTracker) recordError(obs ErrorObservation) {
 	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.errorReported {
-		return false
+	if t.pendingErr == nil || (obs.Panic && !t.pendingErr.Panic) {
+		copied := obs
+		t.pendingErr = &copied
 	}
-	t.errorReported = true
-	return true
+	t.mu.Unlock()
+}
+
+func (t *requestStateTracker) takeError() *ErrorObservation {
+	t.mu.Lock()
+	obs := t.pendingErr
+	t.pendingErr = nil
+	t.mu.Unlock()
+	return obs
 }
 
 func requestInfo(ctx context.Context) requestMetadata {
@@ -551,13 +566,6 @@ func observeRequests(a *API, next http.Handler) http.Handler {
 			method:  normMethod,
 			tracker: tracker,
 		}
-		if a != nil && len(a.errorObservers) > 0 {
-			meta.reportError = func(ctx context.Context, obs ErrorObservation) {
-				if tracker.tryClaimErrorReport() {
-					a.observeError(ctx, obs)
-				}
-			}
-		}
 		ctx := context.WithValue(r.Context(), requestInfoKey{}, meta)
 		w.Header().Set("X-Request-Id", id)
 		state := &responseState{ResponseWriter: w}
@@ -566,6 +574,9 @@ func observeRequests(a *API, next http.Handler) http.Handler {
 			if v := recover(); v != nil {
 				if v == http.ErrAbortHandler {
 					if a != nil {
+						if obs := tracker.takeError(); obs != nil {
+							a.observeError(ctx, *obs)
+						}
 						fallback := statusOr(state.status, http.StatusInternalServerError)
 						if errors.Is(r.Context().Err(), context.Canceled) {
 							fallback = 499
@@ -589,18 +600,19 @@ func observeRequests(a *API, next http.Handler) http.Handler {
 				}
 				slog.ErrorContext(ctx, "request panic", "request_id", id, "method", normMethod, "path", pattern, "panic_type", fmt.Sprintf("%T", v))
 				opName := tracker.operationOr(pattern)
-				if a != nil && tracker.tryClaimErrorReport() {
-					a.observeError(ctx, ErrorObservation{
-						RequestID: id,
-						Operation: opName,
-						Method:    normMethod,
-						Status:    http.StatusInternalServerError,
-						CauseType: fmt.Sprintf("%T", v),
-						Panic:     true,
-					})
-				}
+				tracker.recordError(ErrorObservation{
+					RequestID: id,
+					Operation: opName,
+					Method:    normMethod,
+					Status:    http.StatusInternalServerError,
+					CauseType: fmt.Sprintf("%T", v),
+					Panic:     true,
+				})
 				if state.started {
 					if a != nil {
+						if obs := tracker.takeError(); obs != nil {
+							a.observeError(ctx, *obs)
+						}
 						a.observeRequest(ctx, RequestObservation{
 							Operation: opName,
 							Method:    normMethod,
@@ -626,7 +638,9 @@ func observeRequests(a *API, next http.Handler) http.Handler {
 				status = http.StatusInternalServerError
 			}
 			opName := tracker.operationOr("unmatched")
-			if status >= 500 && tracker.tryClaimErrorReport() {
+			if obs := tracker.takeError(); obs != nil {
+				a.observeError(ctx, *obs)
+			} else if status >= 500 {
 				a.observeError(ctx, ErrorObservation{
 					RequestID: id,
 					Operation: opName,
