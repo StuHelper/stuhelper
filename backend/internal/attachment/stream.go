@@ -61,6 +61,8 @@ func Stream(name, typ string, inline bool, start, n, total int64, partial bool, 
 				(errors.Is(err, context.Canceled) || errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET))
 			if !disconnected {
 				app.LogFailure(c.Context(), c.Operation().OperationID, 500, err)
+			} else {
+				app.RecordStreamAbort(c.Context(), 499)
 			}
 			panic(http.ErrAbortHandler)
 		}

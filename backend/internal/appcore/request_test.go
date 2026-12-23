@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -102,6 +104,7 @@ func TestPanicOutsideRouterOmitsPath(t *testing.T) {
 }
 
 type testObserverExt struct {
+	mu       sync.Mutex
 	requests []RequestObservation
 	errors   []ErrorObservation
 }
@@ -119,6 +122,13 @@ func (*testObserverExt) Register(a *API) {
 	Register(a, op("GET", "/obs/cancel", "obsCancel"), policy, func(ctx context.Context, _ *struct{}) (*struct{}, error) {
 		return nil, ctx.Err()
 	})
+	Register(a, op("GET", "/obs/ready-cancel", "obsReadyCancel"), policy, func(ctx context.Context, _ *struct{}) (*struct{}, error) {
+		return nil, authReadError(ctx, "readiness", ctx.Err())
+	})
+	Register(a, op("GET", "/obs/double-error", "obsDoubleError"), policy, func(ctx context.Context, _ *struct{}) (*struct{}, error) {
+		LogFailure(ctx, "obsDoubleError", 500, errors.New("first-boom"))
+		panic("second-boom")
+	})
 	Register(a, op("GET", "/obs/panic", "obsPanic"), policy, func(context.Context, *struct{}) (*struct{}, error) {
 		panic("PRIVATE-PANIC")
 	})
@@ -129,14 +139,34 @@ func (*testObserverExt) Register(a *API) {
 			panic("PRIVATE-STREAM")
 		}}, nil
 	})
+	Register(a, op("GET", "/obs/stream-fail", "obsStreamFail"), policy, func(context.Context, *struct{}) (*huma.StreamResponse, error) {
+		return &huma.StreamResponse{Body: func(ctx huma.Context) {
+			ctx.SetStatus(http.StatusPartialContent)
+			_, _ = ctx.BodyWriter().Write([]byte("chunk"))
+			LogFailure(ctx.Context(), "obsStreamFail", 500, errors.New("storage-read-err"))
+			panic(http.ErrAbortHandler)
+		}}, nil
+	})
+	Register(a, op("GET", "/obs/stream-disconnect", "obsStreamDisconnect"), policy, func(context.Context, *struct{}) (*huma.StreamResponse, error) {
+		return &huma.StreamResponse{Body: func(ctx huma.Context) {
+			ctx.SetStatus(http.StatusOK)
+			_, _ = ctx.BodyWriter().Write([]byte("chunk"))
+			RecordStreamAbort(ctx.Context(), 499)
+			panic(http.ErrAbortHandler)
+		}}, nil
+	})
 }
 
 func (e *testObserverExt) ObserveRequest(_ context.Context, obs RequestObservation) {
+	e.mu.Lock()
 	e.requests = append(e.requests, obs)
+	e.mu.Unlock()
 }
 
 func (e *testObserverExt) ObserveError(_ context.Context, obs ErrorObservation) {
+	e.mu.Lock()
 	e.errors = append(e.errors, obs)
+	e.mu.Unlock()
 }
 
 type panickingObserverExt struct{}
@@ -213,29 +243,75 @@ func TestRequestAndErrorObservers(t *testing.T) {
 		a.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/obs/stream-panic", nil))
 	}()
 
-	if len(obs.requests) != 6 {
-		t.Fatalf("expected 6 request observations, got %d: %+v", len(obs.requests), obs.requests)
+	// 7. Real attachment stream server failure (206 wire -> logical 500, 1 error observation)
+	func() {
+		defer func() {
+			if v := recover(); v != http.ErrAbortHandler {
+				t.Fatalf("expected ErrAbortHandler, got %v", v)
+			}
+		}()
+		w = httptest.NewRecorder()
+		a.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/obs/stream-fail", nil))
+	}()
+
+	// 8. Real attachment stream client disconnect (200 wire -> logical 499, 0 error observations)
+	func() {
+		defer func() {
+			if v := recover(); v != http.ErrAbortHandler {
+				t.Fatalf("expected ErrAbortHandler, got %v", v)
+			}
+		}()
+		w = httptest.NewRecorder()
+		a.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/obs/stream-disconnect", nil))
+	}()
+
+	// 9. Direct 503 path with canceled context -> 499, 0 error observations
+	w = httptest.NewRecorder()
+	a.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/obs/ready-cancel", nil).WithContext(cancelCtx))
+	if w.Code != 499 {
+		t.Fatalf("expected 499 on ready-cancel, got %d", w.Code)
+	}
+
+	// 10. LogFailure followed by panic -> at most 1 error observation per request
+	w = httptest.NewRecorder()
+	a.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/obs/double-error", nil))
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500 on double-error, got %d", w.Code)
+	}
+
+	// 11. Custom arbitrary HTTP method normalized to OTHER at SPI boundary
+	w = httptest.NewRecorder()
+	a.ServeHTTP(w, httptest.NewRequest("BREW", "/unknown-custom-verb", nil))
+
+	if len(obs.requests) != 11 {
+		t.Fatalf("expected 11 request observations, got %d: %+v", len(obs.requests), obs.requests)
 	}
 	wantReq := []struct {
 		op     string
+		method string
 		status int
 	}{
-		{"obsOK", http.StatusNoContent},
-		{"unmatched", http.StatusNotFound},
-		{"obsFail", http.StatusInternalServerError},
-		{"obsCancel", 499},
-		{"obsPanic", http.StatusInternalServerError},
-		{"obsStreamPanic", http.StatusInternalServerError},
+		{"obsOK", http.MethodGet, http.StatusNoContent},
+		{"unmatched", http.MethodGet, http.StatusNotFound},
+		{"obsFail", http.MethodGet, http.StatusInternalServerError},
+		{"obsCancel", http.MethodGet, 499},
+		{"obsPanic", http.MethodGet, http.StatusInternalServerError},
+		{"obsStreamPanic", http.MethodGet, http.StatusInternalServerError},
+		{"obsStreamFail", http.MethodGet, http.StatusInternalServerError},
+		{"obsStreamDisconnect", http.MethodGet, 499},
+		{"obsReadyCancel", http.MethodGet, 499},
+		{"obsDoubleError", http.MethodGet, http.StatusInternalServerError},
+		{"unmatched", "OTHER", http.StatusMethodNotAllowed},
 	}
 	for i, want := range wantReq {
 		got := obs.requests[i]
-		if got.Operation != want.op || got.Method != http.MethodGet || got.Status != want.status || got.Duration < 0 {
-			t.Fatalf("req[%d] = %+v, want op=%q status=%d", i, got, want.op, want.status)
+		if got.Operation != want.op || got.Method != want.method || got.Status != want.status || got.Duration < 0 {
+			t.Fatalf("req[%d] = %+v, want op=%q method=%q status=%d", i, got, want.op, want.method, want.status)
 		}
 	}
 
-	if len(obs.errors) != 3 {
-		t.Fatalf("expected 3 error observations, got %d: %+v", len(obs.errors), obs.errors)
+	if len(obs.errors) != 5 {
+		t.Fatalf("expected 5 error observations, got %d: %+v", len(obs.errors), obs.errors)
 	}
 	if got := obs.errors[0]; got.RequestID != failID || got.Operation != "obsFail" || got.Status != 500 || got.SQLState != "23505" || got.Table != "users" || got.Constraint != "users_pkey" || got.Panic {
 		t.Fatalf("unexpected db error observation: %+v", got)
@@ -246,7 +322,25 @@ func TestRequestAndErrorObservers(t *testing.T) {
 	if got := obs.errors[2]; got.Operation != "obsStreamPanic" || got.Status != 500 || got.CauseType != "string" || !got.Panic {
 		t.Fatalf("unexpected stream panic observation: %+v", got)
 	}
+	if got := obs.errors[3]; got.Operation != "obsStreamFail" || got.Status != 500 || got.Panic {
+		t.Fatalf("unexpected stream fail observation: %+v", got)
+	}
+	if got := obs.errors[4]; got.Operation != "obsDoubleError" || got.Status != 500 || got.Panic {
+		t.Fatalf("unexpected double-error observation: %+v", got)
+	}
 	if strings.Contains(fmt.Sprintf("%+v", obs.errors)+fmt.Sprintf("%+v", obs.requests)+logs.String(), "PRIVATE") {
 		t.Fatalf("sensitive payload leaked into observations or logs")
 	}
+
+	// Concurrent race verification
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			rw := httptest.NewRecorder()
+			a.ServeHTTP(rw, httptest.NewRequest(http.MethodGet, "/obs/ok", nil))
+		}()
+	}
+	wg.Wait()
 }

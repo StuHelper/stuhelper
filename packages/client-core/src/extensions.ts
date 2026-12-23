@@ -5,6 +5,7 @@ export interface RouteMeta extends Record<PropertyKey, unknown> {
   desktopOnly?: boolean
   member?: boolean
   permission?: string
+  globalScope?: boolean
   capability?: string
 }
 export interface ClientRoute {
@@ -12,8 +13,12 @@ export interface ClientRoute {
   component: object
   meta: RouteMeta
 }
+export interface RouteView {
+  matchedPath: string
+}
 export interface ExtensionContext {
   http: HttpClient
+  onRoute: (listener: (route: RouteView) => void) => () => void
   onUnmount: (cleanup: () => void) => void
 }
 export interface ClientExtension {

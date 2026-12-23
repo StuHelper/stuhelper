@@ -1973,21 +1973,30 @@ it('aborts a nested useScopedMutation when the session clears during TanStack pe
   }
 })
 
-it('runs extension setup with shared http client and disposes cleanups on unmount', async () => {
+it('runs extension setup with shared http client, route templates and disposes cleanups on unmount', async () => {
   const events: string[] = []
+  const routesSeen: string[] = []
   let sawHttp = false
-  const Page = defineComponent(() => () => h('div', 'ok'))
+  let rt!: ReturnType<typeof useRuntime>
+  const Page = defineComponent(() => {
+    rt = useRuntime()
+    return () => h('div', 'ok')
+  })
   const app = createShell(
     Page,
-    [{ path: '/', component: Page, meta: { title: 'common.home' } }],
+    [
+      { path: '/', component: Page, meta: { title: 'common.home' } },
+      { path: '/@:username', component: Page, meta: { title: 'common.profile' } },
+    ],
     { 'zh-CN': {} },
     {
       extensions: [
         {
           id: 'test.setup',
-          setup({ http, onUnmount }) {
+          setup({ http, onRoute, onUnmount }) {
             sawHttp = typeof http.api === 'function'
             events.push('setup')
+            onRoute((view) => routesSeen.push(view.matchedPath))
             onUnmount(() => events.push('onUnmount'))
             return () => events.push('returnCleanup')
           },
@@ -1997,8 +2006,63 @@ it('runs extension setup with shared http client and disposes cleanups on unmoun
   )
   const host = document.createElement('div')
   app.mount(host)
+  await rt.router.push('/@alice?q=secret')
   expect(sawHttp).toBe(true)
   expect(events).toEqual(['setup'])
+  expect(routesSeen).toContain('/@:username')
+  expect(routesSeen.join(' ')).not.toContain('alice')
+  expect(routesSeen.join(' ')).not.toContain('secret')
   app.unmount()
   expect(events).toEqual(['setup', 'onUnmount', 'returnCleanup'])
+})
+
+it('enforces globalScope on routeAllowed for 4D wildcard grants only', () => {
+  const meta = {
+    title: 'ops.title',
+    permission: 'ee.ops.read',
+    globalScope: true,
+    capability: 'ee.ops',
+  }
+  const baseUser = {
+    id: 'u1',
+    username: 'u1',
+    display_name: 'U1',
+    is_super_admin: false,
+    consent_required: false,
+    closure_effective_at: null,
+    permissions: ['ee.ops.read'],
+    grants: [],
+  }
+  expect(routeAllowed(meta, baseUser, ['ee.ops'])).toBe(false)
+  expect(
+    routeAllowed(
+      meta,
+      {
+        ...baseUser,
+        grants: [{ permission: 'ee.ops.read', school: 'buaa', campus: '*', module: '*', group_id: '*' }],
+      },
+      ['ee.ops'],
+    ),
+  ).toBe(false)
+  expect(
+    routeAllowed(
+      meta,
+      {
+        ...baseUser,
+        grants: [{ permission: 'ee.ops.read', school: '*', campus: 'shahe', module: '*', group_id: '*' }],
+      },
+      ['ee.ops'],
+    ),
+  ).toBe(false)
+  expect(
+    routeAllowed(
+      meta,
+      {
+        ...baseUser,
+        grants: [{ permission: 'ee.ops.read', school: '*', campus: '*', module: '*', group_id: '*' }],
+      },
+      ['ee.ops'],
+    ),
+  ).toBe(true)
+  expect(routeAllowed(meta, { ...baseUser, is_super_admin: true }, ['ee.ops'])).toBe(true)
 })

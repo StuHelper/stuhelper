@@ -47,10 +47,23 @@ type User = components['schemas']['Principal']
 export interface AppOptions {
   extensions?: ClientExtension[]
 }
+function hasPermission(user: User | undefined, permission: string, globalOnly?: boolean) {
+  if (!user) return false
+  if (user.is_super_admin) return true
+  if (!globalOnly) return user.permissions.includes(permission)
+  return user.grants.some(
+    (g) =>
+      g.permission === permission &&
+      g.school === '*' &&
+      g.campus === '*' &&
+      g.module === '*' &&
+      g.group_id === '*',
+  )
+}
 export function routeAllowed(meta: RouteMeta, user?: User, capabilities: string[] = []) {
   return (
     (!meta.member || !!user) &&
-    (!meta.permission || user?.is_super_admin || user?.permissions.includes(meta.permission)) &&
+    (!meta.permission || hasPermission(user, meta.permission, meta.globalScope)) &&
     (!meta.capability || capabilities.includes(meta.capability))
   )
 }
@@ -569,6 +582,13 @@ export function createShell(
   for (const extension of extensions) {
     const cleanup = extension.setup?.({
       http: rt.http,
+      onRoute: (listener) => {
+        const stop = rt.router.afterEach((to) => {
+          listener({ matchedPath: to.matched.at(-1)?.path ?? '' })
+        })
+        app.onUnmount(stop)
+        return stop
+      },
       onUnmount: (fn) => app.onUnmount(fn),
     })
     if (typeof cleanup === 'function') app.onUnmount(cleanup)

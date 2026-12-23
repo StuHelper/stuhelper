@@ -391,6 +391,7 @@ type requestMetadata struct {
 type requestStateTracker struct {
 	mu            sync.Mutex
 	operation     string
+	outcomeStatus int
 	errorReported bool
 }
 
@@ -410,17 +411,30 @@ func (t *requestStateTracker) operationOr(fallback string) string {
 	return fallback
 }
 
-func (t *requestStateTracker) markErrorReported() {
+func (t *requestStateTracker) recordOutcome(status int) {
 	t.mu.Lock()
-	t.errorReported = true
+	t.outcomeStatus = status
 	t.mu.Unlock()
 }
 
-func (t *requestStateTracker) errorAlreadyReported() bool {
+func (t *requestStateTracker) outcomeOr(fallback int) int {
 	t.mu.Lock()
-	reported := t.errorReported
+	status := t.outcomeStatus
 	t.mu.Unlock()
-	return reported
+	if status != 0 {
+		return status
+	}
+	return fallback
+}
+
+func (t *requestStateTracker) tryClaimErrorReport() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.errorReported {
+		return false
+	}
+	t.errorReported = true
+	return true
 }
 
 func requestInfo(ctx context.Context) requestMetadata {
@@ -429,6 +443,23 @@ func requestInfo(ctx context.Context) requestMetadata {
 }
 func requestTracker(ctx context.Context) *requestStateTracker { return requestInfo(ctx).tracker }
 func RequestLocale(ctx context.Context) string                { return requestInfo(ctx).locale }
+
+// RecordStreamAbort records the logical outcome status (e.g. 499 on client
+// disconnect) before panicking with http.ErrAbortHandler on a started stream.
+func RecordStreamAbort(ctx context.Context, status int) {
+	if tracker := requestTracker(ctx); tracker != nil {
+		tracker.recordOutcome(status)
+	}
+}
+
+func normalizeMethod(method string) string {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions:
+		return method
+	default:
+		return "OTHER"
+	}
+}
 
 // A stream cannot be replaced by a problem document after its first byte.
 type responseState struct {
@@ -511,18 +542,20 @@ func observeRequests(a *API, next http.Handler) http.Handler {
 		locale, _, _ := strings.Cut(r.Header.Get("Accept-Language"), ",")
 		locale, _, _ = strings.Cut(locale, ";")
 		id := rand.Text()[:16]
+		normMethod := normalizeMethod(r.Method)
 		tracker := &requestStateTracker{}
 		meta := requestMetadata{
 			id:      id,
 			ip:      ip,
 			locale:  strings.TrimSpace(locale),
-			method:  r.Method,
+			method:  normMethod,
 			tracker: tracker,
 		}
 		if a != nil && len(a.errorObservers) > 0 {
 			meta.reportError = func(ctx context.Context, obs ErrorObservation) {
-				tracker.markErrorReported()
-				a.observeError(ctx, obs)
+				if tracker.tryClaimErrorReport() {
+					a.observeError(ctx, obs)
+				}
 			}
 		}
 		ctx := context.WithValue(r.Context(), requestInfoKey{}, meta)
@@ -533,10 +566,14 @@ func observeRequests(a *API, next http.Handler) http.Handler {
 			if v := recover(); v != nil {
 				if v == http.ErrAbortHandler {
 					if a != nil {
+						fallback := statusOr(state.status, http.StatusInternalServerError)
+						if errors.Is(r.Context().Err(), context.Canceled) {
+							fallback = 499
+						}
 						a.observeRequest(ctx, RequestObservation{
 							Operation: tracker.operationOr("unmatched"),
-							Method:    r.Method,
-							Status:    statusOr(state.status, http.StatusInternalServerError),
+							Method:    normMethod,
+							Status:    tracker.outcomeOr(fallback),
 							Duration:  time.Since(start),
 						})
 					}
@@ -550,14 +587,13 @@ func observeRequests(a *API, next http.Handler) http.Handler {
 				if pattern == "" {
 					pattern = "unmatched"
 				}
-				slog.ErrorContext(ctx, "request panic", "request_id", id, "method", r.Method, "path", pattern, "panic_type", fmt.Sprintf("%T", v))
+				slog.ErrorContext(ctx, "request panic", "request_id", id, "method", normMethod, "path", pattern, "panic_type", fmt.Sprintf("%T", v))
 				opName := tracker.operationOr(pattern)
-				if a != nil {
-					tracker.markErrorReported()
+				if a != nil && tracker.tryClaimErrorReport() {
 					a.observeError(ctx, ErrorObservation{
 						RequestID: id,
 						Operation: opName,
-						Method:    r.Method,
+						Method:    normMethod,
 						Status:    http.StatusInternalServerError,
 						CauseType: fmt.Sprintf("%T", v),
 						Panic:     true,
@@ -567,7 +603,7 @@ func observeRequests(a *API, next http.Handler) http.Handler {
 					if a != nil {
 						a.observeRequest(ctx, RequestObservation{
 							Operation: opName,
-							Method:    r.Method,
+							Method:    normMethod,
 							Status:    http.StatusInternalServerError,
 							Duration:  time.Since(start),
 						})
@@ -585,23 +621,23 @@ func observeRequests(a *API, next http.Handler) http.Handler {
 			if a == nil {
 				return
 			}
-			status := statusOr(state.status, http.StatusOK)
+			status := tracker.outcomeOr(statusOr(state.status, http.StatusOK))
 			if panicked {
 				status = http.StatusInternalServerError
 			}
 			opName := tracker.operationOr("unmatched")
-			if status >= 500 && !tracker.errorAlreadyReported() {
+			if status >= 500 && tracker.tryClaimErrorReport() {
 				a.observeError(ctx, ErrorObservation{
 					RequestID: id,
 					Operation: opName,
-					Method:    r.Method,
+					Method:    normMethod,
 					Status:    status,
 					CauseType: "http_5xx",
 				})
 			}
 			a.observeRequest(ctx, RequestObservation{
 				Operation: opName,
-				Method:    r.Method,
+				Method:    normMethod,
 				Status:    status,
 				Duration:  time.Since(start),
 			})

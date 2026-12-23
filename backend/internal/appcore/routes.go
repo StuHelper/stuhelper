@@ -63,7 +63,7 @@ func (*LocalAuthExtension) Register(a *API) {
 		defer release()
 		token, csrf, err := a.auth.Login(ctx, in.Body.Username, in.Body.Password)
 		if err != nil && !errors.Is(err, auth.ErrInvalidCredentials) {
-			return nil, ServerError(ctx, 503, "login", err)
+			return nil, authReadError(ctx, "login", err)
 		}
 		if err != nil {
 			return nil, NewError(401, "unauthorized", "Invalid credentials")
@@ -101,7 +101,7 @@ func (a *API) systemRoutes(s system.Service) {
 	Register(a, op("GET", "/healthz", "health"), probe, func(context.Context, *struct{}) (*struct{}, error) { return &struct{}{}, nil })
 	Register(a, op("GET", "/readyz", "ready"), probe, func(ctx context.Context, _ *struct{}) (*struct{}, error) {
 		if err := s.Ready(ctx); err != nil {
-			return nil, ServerError(ctx, 503, "readiness", err)
+			return nil, authReadError(ctx, "readiness", err)
 		}
 		return &struct{}{}, nil
 	})

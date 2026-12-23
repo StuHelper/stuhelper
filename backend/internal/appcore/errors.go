@@ -61,7 +61,7 @@ func errorObservation(ctx context.Context, operation string, status int, cause e
 	obs := ErrorObservation{
 		RequestID: info.id,
 		Operation: operation,
-		Method:    info.method,
+		Method:    normalizeMethod(info.method),
 		Status:    status,
 		CauseType: "unknown",
 	}
@@ -81,6 +81,9 @@ func LogFailure(ctx context.Context, operation string, status int, cause error) 
 	attrs := append(diagnosticAttrs(cause), slog.String("request_id", requestInfo(ctx).id), slog.String("operation", operation), slog.Int("status", status))
 	slog.LogAttrs(ctx, slog.LevelError, "request failed", attrs...)
 	if status >= 500 {
+		if tracker := requestTracker(ctx); tracker != nil {
+			tracker.recordOutcome(status)
+		}
 		if info := requestInfo(ctx); info.reportError != nil {
 			info.reportError(ctx, errorObservation(ctx, operation, status, cause))
 		}
