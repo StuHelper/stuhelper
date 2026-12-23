@@ -17,7 +17,9 @@ import {
   useInfiniteQuery,
   useMutation,
   useQuery,
+  type QueryFunctionContext,
 } from '@tanstack/vue-query'
+export type { QueryFunctionContext } from '@tanstack/vue-query'
 import { createI18n, useI18n } from 'vue-i18n'
 import {
   createRouter,
@@ -391,6 +393,7 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
     csrf,
     guard: new GuardChallengeCoordinator(handler),
     onAuthError: handleAuthError,
+    onSessionDenied: () => clearSession(false),
     onSessionMismatch: () => clearSession(true),
   })
   let observedToken = csrf()
@@ -588,7 +591,7 @@ function useQueryScope(name: string, args: () => unknown) {
 
 export function useScopedQuery<T>(
   name: string,
-  fetcher: (api: ReturnType<HttpClient['forQuery']>) => Promise<T>,
+  fetcher: (api: ReturnType<HttpClient['forQuery']>, ctx: QueryFunctionContext) => Promise<T>,
   args: () => unknown = () => null,
   options: {
     staleTime?: number
@@ -603,7 +606,7 @@ export function useScopedQuery<T>(
     ...queryOptions,
     queryKey,
     meta: { recoverAfterDenial },
-    queryFn: (ctx) => fetcher(http.forQuery(ctx)),
+    queryFn: (ctx) => fetcher(http.forQuery(ctx), ctx),
   })
   return { ...query, queryKey, error: computed(() => query.error.value ?? undefined) }
 }

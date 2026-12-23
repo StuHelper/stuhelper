@@ -96,6 +96,7 @@ export interface HttpClientOptions {
   baseUrl: string
   csrf: () => string
   onAuthError: (status: 401 | 403) => void
+  onSessionDenied?: () => void
   onSessionMismatch?: () => void
   guard?: GuardChallengeCoordinator
   transport?: (r: Request) => Promise<Response>
@@ -109,6 +110,7 @@ export class HttpClient {
   private readonly guard: GuardChallengeCoordinator
   private readonly transport: (r: Request) => Promise<Response>
   private readonly onAuthError: (status: 401 | 403) => void
+  private readonly onSessionDenied?: () => void
   private boundToken?: string
   private readonly onSessionMismatch?: () => void
   bindSession(token: string | undefined) {
@@ -116,17 +118,22 @@ export class HttpClient {
   }
   private cacheEpoch = 0
   private sessionEpoch = 0
+  private sessionController = new AbortController()
   constructor(options: HttpClientOptions) {
     this.scope = options.scope
     this.baseUrl = options.baseUrl
     this.csrf = options.csrf
     this.onSessionMismatch = options.onSessionMismatch
     this.onAuthError = options.onAuthError
+    this.onSessionDenied = options.onSessionDenied
     this.guard = options.guard ?? new GuardChallengeCoordinator()
     this.transport = options.transport ?? ((r) => fetch(r))
   }
   clear() {
     this.sessionEpoch++
+    const previous = this.sessionController
+    this.sessionController = new AbortController()
+    previous.abort(new DOMException('Session changed', 'AbortError'))
     this.purgeCache()
     this.revokeBinaries()
   }
@@ -191,14 +198,79 @@ export class HttpClient {
     }
     return response
   }
-  private handleErrorHeaders(response: Response) {
+  private handleErrorHeaders(response: Response, sessionCheck = false) {
     const { status } = response
     if (status === 429) this.rate.record(response.headers.get('Retry-After'))
     if (status !== 401 && status !== 403) return false
-    if (status === 401) this.clear()
+    if (status === 401 || sessionCheck) this.clear()
     else this.purgeCache()
-    this.onAuthError(status)
+    if (status === 403 && sessionCheck && this.onSessionDenied) this.onSessionDenied()
+    else this.onAuthError(status)
     return true
+  }
+  private guardResponse(response: Response, expectedSession: number, signal: AbortSignal) {
+    if (signal.aborted || expectedSession !== this.sessionEpoch)
+      throw new DOMException('Session changed', 'AbortError')
+    if (!response.body || [101, 204, 205, 304].includes(response.status)) return response
+    const reader = response.body.getReader()
+    let onAbort: (() => void) | undefined
+    const cleanup = () => {
+      if (onAbort) signal.removeEventListener('abort', onAbort)
+      onAbort = undefined
+    }
+    const stream = new ReadableStream({
+      start: (controller) => {
+        const abort = () => {
+          cleanup()
+          void reader.cancel().catch(() => {})
+          try {
+            controller.error(new DOMException('Session changed', 'AbortError'))
+          } catch {
+            /* Stream already settled. */
+          }
+        }
+        if (signal.aborted || expectedSession !== this.sessionEpoch) return abort()
+        onAbort = abort
+        signal.addEventListener('abort', abort, { once: true })
+      },
+      pull: async (controller) => {
+        try {
+          const { done, value } = await reader.read()
+          if (signal.aborted || expectedSession !== this.sessionEpoch) {
+            cleanup()
+            void reader.cancel().catch(() => {})
+            try {
+              controller.error(new DOMException('Session changed', 'AbortError'))
+            } catch {
+              /* Stream already settled. */
+            }
+            return
+          }
+          if (done) {
+            cleanup()
+            controller.close()
+          } else {
+            controller.enqueue(value)
+          }
+        } catch (err) {
+          cleanup()
+          try {
+            controller.error(err)
+          } catch {
+            /* Stream already settled. */
+          }
+        }
+      },
+      cancel: (reason) => {
+        cleanup()
+        return reader.cancel(reason)
+      },
+    })
+    return new Response(stream, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    })
   }
   private safeURL(path: string, pattern: RegExp) {
     if (!path.startsWith('/api/v1/') || !pattern.test(path)) throw new HttpError(400, 'invalid')
@@ -297,19 +369,27 @@ export class HttpClient {
   forQuery(ctx: QueryFunctionContext) {
     return <P extends object = paths>() => this.api<P>(ctx)
   }
-  api<P extends object = paths>(ctx?: QueryFunctionContext) {
+  api<P extends object = paths>(ctx?: QueryFunctionContext | readonly QueryFunctionContext[]) {
     return createClient<P>({
       baseUrl: this.baseUrl,
       credentials: 'same-origin',
       fetch: this.fetcher(ctx),
     })
   }
-  private fetcher(ctx?: QueryFunctionContext) {
+  private fetcher(ctx?: QueryFunctionContext | readonly QueryFunctionContext[]) {
     const scope = { ...this.scope() }
     const session = this.sessionEpoch
     const cache = this.cacheEpoch
+    const sessionSignal = this.sessionController.signal
+    const contexts: readonly QueryFunctionContext[] = !ctx
+      ? []
+      : 'signal' in ctx
+        ? [ctx]
+        : ctx
+    const querySignal = ctx && 'signal' in ctx ? ctx.signal : undefined
     return async (request: Request) => {
-      if (new URL(request.url).origin !== new URL(this.baseUrl).origin)
+      const parsed = new URL(request.url)
+      if (parsed.origin !== new URL(this.baseUrl).origin)
         throw new Error('Cross-origin API request')
       const key = this.cache.key(scope, request.url)
       const get = request.method === 'GET'
@@ -317,14 +397,28 @@ export class HttpClient {
       const entry = get ? this.cache.get(key) : undefined
       const headers = request.headers
       headers.set('Accept-Language', scope.locale)
-      const authFlow = ['/api/v1/auth/login', '/api/v1/auth/logout'].includes(
-        new URL(request.url).pathname,
-      )
+      const authFlow = ['/api/v1/auth/login', '/api/v1/auth/logout'].includes(parsed.pathname)
+      const sessionCheck = parsed.pathname === '/api/v1/auth/session'
       if (entry) headers.set('If-None-Match', entry.tag)
-      const checkEpoch = (expectedSession = session, expectedCache = cache) => {
-        if (expectedSession !== this.sessionEpoch || (read && expectedCache !== this.cacheEpoch))
+      const checkSession = (expectedSession = session) => {
+        if (expectedSession !== this.sessionEpoch)
           throw new DOMException('Session changed', 'AbortError')
       }
+      const checkEpoch = (expectedSession = session, expectedCache = cache) => {
+        checkSession(expectedSession)
+        if (read && expectedCache !== this.cacheEpoch)
+          throw new DOMException('Session changed', 'AbortError')
+      }
+      const baseSignal = querySignal ?? request.signal
+      const requestAbort = new AbortController()
+      const abortRequest = () =>
+        requestAbort.abort(new DOMException('Session changed', 'AbortError'))
+      if (sessionSignal.aborted) abortRequest()
+      else sessionSignal.addEventListener('abort', abortRequest, { once: true })
+      const detachSession = () => sessionSignal.removeEventListener('abort', abortRequest)
+      const signal = baseSignal
+        ? AbortSignal.any([requestAbort.signal, baseSignal])
+        : requestAbort.signal
       const send = () => {
         checkEpoch()
         if (!read) {
@@ -339,43 +433,96 @@ export class HttpClient {
         return this.transport(
           new Request(request.clone(), {
             cache: 'no-store',
-            signal: ctx?.signal ?? request.signal,
+            signal,
           }),
         )
       }
-      const response = await this.guarded(send, checkEpoch)
-      checkEpoch()
+      let response: Response
+      try {
+        response = await this.guarded(send, checkEpoch)
+      } catch (err) {
+        detachSession()
+        throw err
+      }
+      try {
+        checkSession()
+      } catch (err) {
+        detachSession()
+        throw err
+      }
+      // A 401 (or 403 on /auth/session itself) belongs to the live session even if
+      // an earlier scoped 403 already advanced cacheEpoch.
+      if (response.status === 401 || (response.status === 403 && sessionCheck)) {
+        // Keep this response's own error body readable (e.g. login invalid_credentials)
+        // while clear() aborts all other requests in the ended session.
+        detachSession()
+        const handled = this.handleErrorHeaders(response, sessionCheck)
+        const errorSession = this.sessionEpoch
+        const code = await problemCode(response)
+        checkSession(errorSession)
+        throw new HttpError(response.status, code, handled)
+      }
+      try {
+        checkEpoch()
+      } catch (err) {
+        detachSession()
+        throw err
+      }
       const sensitive = /\bno-store\b/i.test(response.headers.get('Cache-Control') ?? '')
       if (sensitive) {
         this.cache.delete(key)
-        if (ctx) markNoStore(ctx)
+        for (const c of contexts) markNoStore(c)
       }
-      if (response.status === 304 && entry && !sensitive)
-        return new Response(entry.body, { headers: { 'Content-Type': 'application/json' } })
+      if (response.status === 304 && entry && !sensitive) {
+        detachSession()
+        return this.guardResponse(
+          new Response(entry.body, { headers: { 'Content-Type': 'application/json' } }),
+          session,
+          sessionSignal,
+        )
+      }
       if (!response.ok) {
-        // Mark the denied observer before a fast session recheck can select it for recovery.
+        // Mark denied observers before a fast session recheck can select them for recovery.
         const denied =
-          response.status === 403 && ctx
-            ? ctx.client.getQueryCache().find({ queryKey: ctx.queryKey })
-            : undefined
-        const denial = denied && new HttpError(403, 'forbidden', true)
-        if (denied && denial) denied.setState({ data: undefined, status: 'error', error: denial })
+          response.status === 403
+            ? contexts
+                .map((c) => c.client.getQueryCache().find({ queryKey: c.queryKey }))
+                .filter((q): q is NonNullable<typeof q> => !!q)
+            : []
+        const denial = denied.length ? new HttpError(403, 'forbidden', true) : undefined
+        if (denial)
+          for (const q of denied) q.setState({ data: undefined, status: 'error', error: denial })
         const handled = this.handleErrorHeaders(response)
         const errorSession = this.sessionEpoch
         const errorCache = this.cacheEpoch
-        const code = await problemCode(response)
-        checkEpoch(errorSession, errorCache)
-        const error = new HttpError(response.status, code, handled)
-        if (denied && denied.state.error === denial) denied.setState({ error })
-        throw error
+        try {
+          const code = await problemCode(response)
+          checkEpoch(errorSession, errorCache)
+          const error = new HttpError(response.status, code, handled)
+          if (denial)
+            for (const q of denied) if (q.state.error === denial) q.setState({ error })
+          throw error
+        } finally {
+          detachSession()
+        }
       }
       const tag = response.headers.get('ETag')
       if (get && tag && !sensitive) {
-        const body = await response.clone().text()
-        checkEpoch()
-        this.cache.set(key, tag, body)
+        try {
+          const body = await this.guardResponse(response, session, sessionSignal).text()
+          checkEpoch()
+          this.cache.set(key, tag, body)
+          return new Response(body, {
+            status: response.status,
+            statusText: response.statusText,
+            headers: response.headers,
+          })
+        } finally {
+          detachSession()
+        }
       }
-      return response
+      detachSession()
+      return this.guardResponse(response, session, sessionSignal)
     }
   }
 }

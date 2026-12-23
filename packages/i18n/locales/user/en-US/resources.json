@@ -44,5 +44,14 @@
   "resources.zip": "Download ZIP",
   "search.kinds.resource": "Course resources",
   "resources.confirmDelete": "Delete this draft?",
-  "resources.confirmWithdraw": "Withdraw this resource?"
+  "resources.confirmWithdraw": "Withdraw this published resource?",
+  "resources.confirmWithdrawDetail": "\"{title}\" will no longer be visible to others.",
+  "resources.confirmWithdrawEdit": "Cancel this pending edit submission?",
+  "resources.confirmWithdrawEditDetail": "The edit for \"{title}\" will return to draft while the published version stays public.",
+  "resources.confirmWithdrawSubmission": "Withdraw this pending submission?",
+  "resources.confirmWithdrawSubmissionDetail": "\"{title}\" will return to draft so you can edit or delete it.",
+  "resources.confirmWithdrawWithDraft": "Withdraw the published resource and discard the unsent draft?",
+  "resources.confirmWithdrawWithDraftDetail": "Withdrawing the published resource will also permanently delete the unsent draft of \"{title}\" and its draft-only files.",
+  "resources.withdrawEdit": "Cancel edit submission",
+  "resources.withdrawWithDraft": "Withdraw & discard draft"
 }

@@ -1,0 +1,152 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from 'vitest'
+import { defineComponent, h } from 'vue'
+import { RouterView } from 'vue-router'
+import { createShell } from '@stuhelper/vue-core'
+import messages from '@stuhelper/i18n/user'
+import Mine from './Mine.vue'
+
+let stop: (() => void) | undefined
+afterEach(() => {
+  stop?.()
+  stop = undefined
+  vi.unstubAllGlobals()
+  document.cookie = 'stuhelper_csrf=; Max-Age=0; Path=/'
+  localStorage.clear()
+  history.replaceState({}, '', '/')
+})
+
+it('distinguishes edit withdrawal from destructive published+draft withdrawal across consecutive actions', async () => {
+  const zh = messages.initial['zh-CN']
+  const withdrawnRevisions: number[] = []
+  let phase = 0
+  const pages = [
+    // Phase 0: published V1 with pending edit V2, plus first-submission pending and plain published.
+    [
+      {
+        id: 'r-edit',
+        short_code: 'EDIT01',
+        school: 'east',
+        course_name: 'MATH101',
+        state: 'published',
+        revision: 5,
+        title: 'Published V1',
+        version: { version_no: 2, state: 'pending', title: 'Pending Edit V2', files: [] },
+      },
+      {
+        id: 'r-first',
+        short_code: 'FIRST1',
+        school: 'east',
+        course_name: 'MATH101',
+        state: 'pending',
+        revision: 2,
+        title: 'First Submission',
+        version: { version_no: 1, state: 'pending', title: 'First Submission', files: [] },
+      },
+      {
+        id: 'r-pub',
+        short_code: 'PUB001',
+        school: 'east',
+        course_name: 'MATH101',
+        state: 'published',
+        revision: 3,
+        title: 'Plain Published',
+        version: { version_no: 1, state: 'published', title: 'Plain Published', files: [] },
+      },
+    ],
+    // Phase 1: after cancelling pending edit V2, r-edit is published with an unsent draft V2.
+    [
+      {
+        id: 'r-edit',
+        short_code: 'EDIT01',
+        school: 'east',
+        course_name: 'MATH101',
+        state: 'published',
+        revision: 6,
+        title: 'Published V1',
+        version: { version_no: 2, state: 'draft', title: 'Unsent Draft V2', files: [] },
+      },
+    ],
+    // Phase 2: after withdrawing publication + discarding draft V2.
+    [
+      {
+        id: 'r-edit',
+        short_code: 'EDIT01',
+        school: 'east',
+        course_name: 'MATH101',
+        state: 'withdrawn',
+        revision: 7,
+        title: 'Published V1',
+        version: { version_no: 1, state: 'published', title: 'Published V1', files: [] },
+      },
+    ],
+  ]
+
+  vi.stubGlobal('fetch', async (r: Request) => {
+    const url = new URL(r.url)
+    if (url.pathname.endsWith('/me/resources')) {
+      return Response.json({ items: pages[phase], next_cursor: '' })
+    }
+    if (url.pathname.endsWith('/withdraw') && r.method === 'POST') {
+      const body = await r.json()
+      withdrawnRevisions.push(body.expected_revision)
+      phase++
+      return Response.json({ id: 'r-edit', revision: body.expected_revision + 1 })
+    }
+    return Response.json({})
+  })
+
+  const host = document.createElement('div')
+  document.body.append(host)
+  const app = createShell(
+    defineComponent(() => () => h(RouterView)),
+    [{ path: '/:pathMatch(.*)*', component: Mine, meta: { title: 'resources.mine' } }],
+    { 'zh-CN': zh },
+    {},
+  )
+  stop = () => {
+    app.unmount()
+    host.remove()
+  }
+  app.mount(host)
+
+  await vi.waitFor(() => expect(host.querySelectorAll('article')).toHaveLength(3))
+  const [editCard, firstCard, pubCard] = [...host.querySelectorAll('article')]
+  const findButton = (el: Element, text: string) =>
+    [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === text)
+
+  // Check distinct labels & confirmation copy for first-submission pending and plain published.
+  const dialog = () => document.body.querySelector('[role="alertdialog"], [role="dialog"]')
+  findButton(firstCard!, zh['resources.withdraw'])!.click()
+  await vi.waitFor(() => expect(dialog()?.textContent).toContain(zh['resources.confirmWithdrawSubmission']))
+  findButton(document.body, zh['common.cancel'])!.click()
+  await vi.waitFor(() => expect(dialog()).toBeNull())
+
+  findButton(pubCard!, zh['resources.withdraw'])!.click()
+  await vi.waitFor(() => expect(dialog()?.textContent).toContain(zh['resources.confirmWithdraw']))
+  findButton(document.body, zh['common.cancel'])!.click()
+  await vi.waitFor(() => expect(dialog()).toBeNull())
+
+  // Consecutive step 1: cancel pending edit V2 (keeps V1 published).
+  const cancelEditBtn = findButton(editCard!, zh['resources.withdrawEdit'])
+  expect(cancelEditBtn).toBeDefined()
+  cancelEditBtn!.click()
+  await vi.waitFor(() => {
+    expect(dialog()?.textContent).toContain(zh['resources.confirmWithdrawEdit'])
+    expect(dialog()?.textContent).toContain('Pending Edit V2')
+  })
+  findButton(document.body, zh['common.confirm'])!.click()
+  await vi.waitFor(() => expect(withdrawnRevisions).toEqual([5]))
+
+  // Consecutive step 2: button changes to explicit destructive warning for published + unsent draft V2.
+  await vi.waitFor(() =>
+    expect(findButton(host.querySelector('article')!, zh['resources.withdrawWithDraft'])).toBeDefined(),
+  )
+  findButton(host.querySelector('article')!, zh['resources.withdrawWithDraft'])!.click()
+  await vi.waitFor(() => {
+    expect(dialog()?.textContent).toContain(zh['resources.confirmWithdrawWithDraft'])
+    expect(dialog()?.textContent).toContain('Unsent Draft V2')
+  })
+  findButton(document.body, zh['common.confirm'])!.click()
+  await vi.waitFor(() => expect(withdrawnRevisions).toEqual([5, 6]))
+})

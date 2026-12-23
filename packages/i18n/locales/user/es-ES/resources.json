@@ -44,5 +44,14 @@
   "resources.zip": "Descargar ZIP",
   "search.kinds.resource": "Material del curso",
   "resources.confirmDelete": "¿Eliminar este borrador?",
-  "resources.confirmWithdraw": "¿Retirar este recurso?"
+  "resources.confirmWithdraw": "¿Retirar este recurso publicado?",
+  "resources.confirmWithdrawDetail": "\"{title}\" dejará de ser visible públicamente.",
+  "resources.confirmWithdrawEdit": "¿Cancelar el envío de esta edición?",
+  "resources.confirmWithdrawEditDetail": "La edición de \"{title}\" volverá a borrador mientras la versión publicada sigue siendo pública.",
+  "resources.confirmWithdrawSubmission": "¿Retirar este envío pendiente?",
+  "resources.confirmWithdrawSubmissionDetail": "\"{title}\" volverá a borrador para que puedas editarlo o eliminarlo.",
+  "resources.confirmWithdrawWithDraft": "¿Retirar el recurso publicado y descartar el borrador sin enviar?",
+  "resources.confirmWithdrawWithDraftDetail": "Al retirar el recurso publicado también se eliminarán permanentemente el borrador sin enviar de \"{title}\" y sus archivos exclusivos.",
+  "resources.withdrawEdit": "Cancelar envío de edición",
+  "resources.withdrawWithDraft": "Retirar y descartar borrador"
 }

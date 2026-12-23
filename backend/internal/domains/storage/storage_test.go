@@ -517,6 +517,15 @@ func TestReadDrivers(t *testing.T) {
 	}
 	set("READ_DRIVERS", "bhpan,cos")
 	set("TOKEN", "unprefixed")
+	t.Run("BHPAN_TOKEN_unset", func(t *testing.T) {
+		t.Setenv("STUHELPER_STORAGE_BHPAN_TOKEN", "")
+		if err := os.Unsetenv("STUHELPER_STORAGE_BHPAN_TOKEN"); err != nil {
+			t.Fatal(err)
+		}
+		if New().Validate() == nil {
+			t.Fatal("unset BHPAN_TOKEN fell back to shared TOKEN")
+		}
+	})
 	for k, v := range map[string]string{"BHPAN_TOKEN": "", "COS_ENDPOINT": "http://blocked.invalid", "BHPAN_DATA_ORIGINS": "http://blocked.invalid", "COS_ACCESS_KEY": "", "S3_PATH_STYLE": "invalid"} {
 		t.Run(k, func(t *testing.T) {
 			t.Setenv("STUHELPER_STORAGE_"+k, v)

@@ -19,7 +19,7 @@ const {
   isFetching,
 } = useScopedQuery(
   'favorite-status',
-  async () => (enabled.value ? lookup(props.kind, props.id) : null),
+  async (_, ctx) => (enabled.value ? lookup(props.kind, props.id, ctx) : null),
   () => [enabled.value, props.kind, props.id],
 )
 const change = useFavoriteChange()

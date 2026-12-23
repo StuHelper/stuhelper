@@ -39,11 +39,12 @@ SELECT jsonb_build_object(
  FROM core.resource_files f JOIN core.media_assets a ON a.id=f.media_asset_id WHERE f.version_id=v.id),'[]'))
     ORDER BY v.version_no DESC),'[]')
  FROM (SELECT v.id, v.resource_id, v.version_no, v.state, v.category_id, v.title, v.description, v.tags, v.attributes, v.origin_kind, v.origin_source, v.origin_author, v.origin_license, v.decision_reason, v.submitted_at, v.created_at FROM core.resource_versions v WHERE v.resource_id=r.id
- AND v.state<>'draft' ORDER BY v.version_no DESC) v)
+ AND v.state NOT IN ('draft','removed') ORDER BY v.version_no DESC) v)
 )::jsonb
 FROM core.resources r JOIN identity.users u ON u.id=r.uploader_id JOIN core.schools s ON s.id=r.school_id
 JOIN core.courses c ON c.id=r.course_id LEFT JOIN core.campuses p ON p.id=r.campus_id
-WHERE r.state<>'draft' AND r.id=$2::text::uuid
+WHERE r.state<>'draft' AND r.id=$2::text::uuid AND EXISTS (SELECT FROM core.resource_versions v
+    WHERE v.resource_id=r.id AND v.state NOT IN ('draft','removed'))
 `
 
 type AdminResourceParams struct {
@@ -811,10 +812,16 @@ func (q *Queries) ExpireResourcePackages(ctx context.Context) (int64, error) {
 const failResourceEditTasks = `-- name: FailResourceEditTasks :exec
 UPDATE platform.moderation_tasks SET state='failed',revision=revision+1,updated_at=now()
 WHERE target_id=$1::text::uuid AND module='resources' AND content_kind='resource_edit' AND state='waiting'
+    AND id::text<>$2::text
 `
 
-func (q *Queries) FailResourceEditTasks(ctx context.Context, id string) error {
-	_, err := q.db.Exec(ctx, failResourceEditTasks, id)
+type FailResourceEditTasksParams struct {
+	ID       string `json:"id"`
+	ExceptID string `json:"except_id"`
+}
+
+func (q *Queries) FailResourceEditTasks(ctx context.Context, arg FailResourceEditTasksParams) error {
+	_, err := q.db.Exec(ctx, failResourceEditTasks, arg.ID, arg.ExceptID)
 	return err
 }
 
@@ -846,11 +853,12 @@ SELECT jsonb_build_object(
  FROM core.resource_files f JOIN core.media_assets a ON a.id=f.media_asset_id WHERE f.version_id=v.id),'[]'))
     ORDER BY v.version_no DESC),'[]')
  FROM (SELECT v.id, v.resource_id, v.version_no, v.state, v.category_id, v.title, v.description, v.tags, v.attributes, v.origin_kind, v.origin_source, v.origin_author, v.origin_license, v.decision_reason, v.submitted_at, v.created_at FROM core.resource_versions v WHERE v.resource_id=r.id
- AND v.state<>'draft' ORDER BY v.version_no DESC LIMIT 1) v)
+ AND v.state NOT IN ('draft','removed') ORDER BY v.version_no DESC LIMIT 1) v)
 )::jsonb
 FROM core.resources r JOIN identity.users u ON u.id=r.uploader_id JOIN core.schools s ON s.id=r.school_id
 JOIN core.courses c ON c.id=r.course_id LEFT JOIN core.campuses p ON p.id=r.campus_id
-WHERE r.state<>'draft' AND ($2::text='' OR s.slug=$2::text) AND ($3::text=''
+WHERE r.state<>'draft' AND EXISTS (SELECT FROM core.resource_versions v WHERE v.resource_id=r.id
+    AND v.state NOT IN ('draft','removed')) AND ($2::text='' OR s.slug=$2::text) AND ($3::text=''
     OR p.slug=$3::text) AND ($4::text='' OR r.state=$4::text) AND ($5::text=''
     OR strpos(lower(r.title||' '||r.short_code),lower($5::text))>0) AND ($6::text='' OR (r.updated_at,
     r.id)<($7::timestamptz,nullif($6::text,'')::uuid)) ORDER BY r.updated_at DESC,r.id DESC
@@ -1312,32 +1320,13 @@ func (q *Queries) LockTeacherResources(ctx context.Context, arg LockTeacherResou
 	return err
 }
 
-const lockUserResources = `-- name: LockUserResources :many
-WITH locked AS MATERIALIZED (
- SELECT id,pending_version_id,active_version_id FROM core.resources WHERE uploader_id=$1::text::uuid ORDER BY id FOR UPDATE
-)
- SELECT r.id::text FROM locked r WHERE r.pending_version_id IS NOT NULL OR r.active_version_id IS NULL
- OR EXISTS (SELECT FROM core.resource_versions v WHERE v.resource_id=r.id AND v.state='rejected')
+const lockUserResources = `-- name: LockUserResources :exec
+SELECT id FROM core.resources WHERE uploader_id=$1::text::uuid ORDER BY id FOR UPDATE
 `
 
-func (q *Queries) LockUserResources(ctx context.Context, uid string) ([]string, error) {
-	rows, err := q.db.Query(ctx, lockUserResources, uid)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []string
-	for rows.Next() {
-		var r_id string
-		if err := rows.Scan(&r_id); err != nil {
-			return nil, err
-		}
-		items = append(items, r_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+func (q *Queries) LockUserResources(ctx context.Context, uid string) error {
+	_, err := q.db.Exec(ctx, lockUserResources, uid)
+	return err
 }
 
 const markSeedVersionPending = `-- name: MarkSeedVersionPending :exec
@@ -2048,6 +2037,34 @@ func (q *Queries) UpdateResourceVersion(ctx context.Context, arg UpdateResourceV
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const userUnpublishedResources = `-- name: UserUnpublishedResources :many
+SELECT r.id::text FROM core.resources r WHERE r.uploader_id=$1::text::uuid AND (
+ r.pending_version_id IS NOT NULL OR r.active_version_id IS NULL
+ OR EXISTS (SELECT FROM core.resource_versions v WHERE v.resource_id=r.id AND v.state IN ('draft','pending','rejected'))
+) ORDER BY r.id
+`
+
+// Read unpublished versions in a fresh snapshot after locking all user resources.
+func (q *Queries) UserUnpublishedResources(ctx context.Context, uid string) ([]string, error) {
+	rows, err := q.db.Query(ctx, userUnpublishedResources, uid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var r_id string
+		if err := rows.Scan(&r_id); err != nil {
+			return nil, err
+		}
+		items = append(items, r_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const withdrawResourceWithDraft = `-- name: WithdrawResourceWithDraft :exec

@@ -21,14 +21,59 @@ const { data, error, refetch, isPending, isFetchingNextPage, fetchNextPage } = u
     (await api().GET('/api/v1/me/resources', { params: { query: { cursor } } })).data!,
 })
 const rows = computed(() => data.value?.pages.flatMap((p) => p.items) ?? [])
-type Action = { item: Pick<Schema['Resource'], 'id' | 'revision'>; title: string; action: 'appeal' | 'delete' | 'withdraw' }
+type WithdrawMode = 'submission' | 'edit' | 'publication' | 'publicationWithDraft'
+type Action = {
+  item: Pick<Schema['Resource'], 'id' | 'revision'>
+  title: string
+  action: 'appeal' | 'delete' | 'withdraw'
+  withdrawMode?: WithdrawMode
+}
+function withdrawModeOf(r: Schema['Resource']): WithdrawMode {
+  if (r.state === 'pending') return 'submission'
+  if (r.version.state === 'pending') return 'edit'
+  if (r.version.state === 'draft') return 'publicationWithDraft'
+  return 'publication'
+}
+function withdrawButtonLabel(r: Schema['Resource']) {
+  const mode = withdrawModeOf(r)
+  if (mode === 'edit') return t('resources.withdrawEdit')
+  if (mode === 'publicationWithDraft') return t('resources.withdrawWithDraft')
+  return t('resources.withdraw')
+}
 const target = ref<Action>()
 const reason = ref('')
 function open(item: Schema['Resource'], action: Action['action']) {
   change.reset()
   reason.value = ''
-  target.value = { item: { id: item.id, revision: item.revision }, title: item.version.title, action }
+  target.value = {
+    item: { id: item.id, revision: item.revision },
+    title: item.version.title,
+    action,
+    ...(action === 'withdraw' ? { withdrawMode: withdrawModeOf(item) } : {}),
+  }
 }
+const confirmTitle = computed(() => {
+  const current = target.value
+  if (!current) return ''
+  if (current.action === 'delete') return t('resources.confirmDelete')
+  if (current.withdrawMode === 'submission') return t('resources.confirmWithdrawSubmission')
+  if (current.withdrawMode === 'edit') return t('resources.confirmWithdrawEdit')
+  if (current.withdrawMode === 'publicationWithDraft')
+    return t('resources.confirmWithdrawWithDraft')
+  return t('resources.confirmWithdraw')
+})
+const confirmMessage = computed(() => {
+  const current = target.value
+  if (!current) return ''
+  if (current.action === 'delete') return current.title
+  if (current.withdrawMode === 'submission')
+    return t('resources.confirmWithdrawSubmissionDetail', { title: current.title })
+  if (current.withdrawMode === 'edit')
+    return t('resources.confirmWithdrawEditDetail', { title: current.title })
+  if (current.withdrawMode === 'publicationWithDraft')
+    return t('resources.confirmWithdrawWithDraftDetail', { title: current.title })
+  return t('resources.confirmWithdrawDetail', { title: current.title })
+})
 const change = useScopedMutation<Action & { reason?: string }>(
   async (http, { item, action, reason }, key) => {
     const params = { path: { id: item.id }, header: { 'Idempotency-Key': key } }
@@ -106,7 +151,7 @@ function confirm() {
             :disabled="change.isPending.value"
             @click="open(r, 'withdraw')"
           >
-            {{ t('resources.withdraw') }}
+            {{ withdrawButtonLabel(r) }}
           </button>
           <button
             v-if="r.state === 'draft'"
@@ -128,11 +173,9 @@ function confirm() {
     </PagedState>
     <ConfirmDialog
       :open="!!target && target.action !== 'appeal'"
-      danger
-      :title="
-        t(target?.action === 'delete' ? 'resources.confirmDelete' : 'resources.confirmWithdraw')
-      "
-      :message="target?.title"
+      :danger="target?.withdrawMode !== 'edit'"
+      :title="confirmTitle"
+      :message="confirmMessage"
       :busy="change.isPending.value"
       :error="change.error.value ? errorCode(change.error.value) : ''"
       @cancel="target = undefined"

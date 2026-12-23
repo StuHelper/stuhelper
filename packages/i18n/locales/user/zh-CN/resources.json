@@ -44,5 +44,14 @@
   "resources.zip": "打包下载",
   "search.kinds.resource": "课程资料",
   "resources.confirmDelete": "确定删除这份草稿吗？",
-  "resources.confirmWithdraw": "确定撤回这份资料吗？"
+  "resources.confirmWithdraw": "确定撤回这份已发布资料吗？",
+  "resources.confirmWithdrawDetail": "撤回后，「{title}」将不再公开。",
+  "resources.confirmWithdrawEdit": "确定撤销这次修改送审吗？",
+  "resources.confirmWithdrawEditDetail": "「{title}」的修改将退回为草稿，当前已发布版本继续保持公开。",
+  "resources.confirmWithdrawSubmission": "确定撤回这份待审资料吗？",
+  "resources.confirmWithdrawSubmissionDetail": "「{title}」将退回为草稿，您可以继续编辑或删除。",
+  "resources.confirmWithdrawWithDraft": "确定撤回已发布资料并删除未提交草稿吗？",
+  "resources.confirmWithdrawWithDraftDetail": "撤回已发布资料的同时，将永久删除「{title}」的未提交草稿及其独占附件。",
+  "resources.withdrawEdit": "撤销送审",
+  "resources.withdrawWithDraft": "撤回并丢弃草稿"
 }

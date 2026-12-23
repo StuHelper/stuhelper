@@ -44,5 +44,14 @@
   "resources.zip": "ZIP でダウンロード",
   "search.kinds.resource": "授業資料",
   "resources.confirmDelete": "この下書きを削除しますか？",
-  "resources.confirmWithdraw": "この資料を取り下げますか？"
+  "resources.confirmWithdraw": "この公開済み資料を取り下げますか？",
+  "resources.confirmWithdrawDetail": "「{title}」は公開されなくなります。",
+  "resources.confirmWithdrawEdit": "この編集の審査提出を取り消しますか？",
+  "resources.confirmWithdrawEditDetail": "「{title}」の編集は下書きに戻り、現在公開中のバージョンは引き続き公開されます。",
+  "resources.confirmWithdrawSubmission": "この審査待ち資料を取り下げますか？",
+  "resources.confirmWithdrawSubmissionDetail": "「{title}」は下書きに戻り、編集または削除できます。",
+  "resources.confirmWithdrawWithDraft": "公開済み資料を取り下げて未提出の下書きも削除しますか？",
+  "resources.confirmWithdrawWithDraftDetail": "公開済み資料を取り下げると同時に、「{title}」の未提出下書きとその専用ファイルも完全に削除されます。",
+  "resources.withdrawEdit": "提出を取り消す",
+  "resources.withdrawWithDraft": "取り下げて下書きを破棄"
 }

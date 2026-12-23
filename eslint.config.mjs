@@ -43,7 +43,11 @@ const domain = {
 }
 export default [
   {
-    files: ['apps/web/src/{features,shared}/**/*.vue'],
+    files: [
+      'apps/web/src/{features,shared}/**/*.vue',
+      'frontend/*web*/**/*.vue',
+      'frontend/**/web/**/*.vue',
+    ],
     rules: { 'vue/no-restricted-html-elements': ['error', 'select', 'dialog'] },
   },
   {

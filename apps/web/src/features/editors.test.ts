@@ -232,3 +232,85 @@ it('retains canonical teachers after saving and keeping local draft text on a co
     vi.unstubAllGlobals()
   }
 })
+
+it('preserves intentional local teacher changes and clears across 409 conflicts on keepMine', async () => {
+  const requests: string[][] = []
+  let editor!: ReturnType<typeof useReviewDraft>
+  vi.stubGlobal('fetch', async (request: Request) => {
+    if (request.url.endsWith('/me/review-drafts/only') && request.method === 'GET') {
+      return Response.json({
+        id: 'only',
+        revision: 3,
+        payload: { body: 'remote text', teacher_ids: ['teacher-A'] },
+      })
+    }
+    if (request.method === 'GET') return Response.json({ terms: [], teachers: [] })
+    const body = await request.json()
+    requests.push(body.payload.teacher_ids)
+    if (requests.length === 1 || requests.length === 3) return new Response(null, { status: 409 })
+    return Response.json({
+      id: 'only',
+      revision: requests.length + 3,
+      payload: { ...body.payload, teacher_ids: body.payload.teacher_ids },
+    })
+  })
+  const page = defineComponent(() => {
+    editor = useReviewDraft(
+      {
+        kind: 'course',
+        targetId: 'course',
+        schoolId: 'east',
+        draft: {
+          id: 'only',
+          kind: 'course',
+          target_kind: 'course',
+          target_id: 'course',
+          school: 'east',
+          revision: 2,
+          withdrawn: false,
+          payload: { body: 'initial', teacher_ids: ['teacher-A'] },
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+          expires_at: '2099-01-01T00:00:00Z',
+        },
+      },
+      vi.fn(),
+      vi.fn(),
+    )
+    return () => h('div')
+  })
+  const app = createShell(
+    defineComponent(() => () => h(RouterView)),
+    [{ path: '/:pathMatch(.*)*', component: page, meta: { title: 'common.home' } }],
+    { 'zh-CN': {} },
+    {},
+  )
+  try {
+    app.mount(document.createElement('div'))
+    await vi.waitFor(() => expect(editor).toBeDefined())
+    // User intentionally switches teacher A -> B while another tab edits text.
+    editor.teachers.value = ['teacher-B']
+    editor.body.value = 'my local text'
+    editor.submit(true)
+    await vi.waitFor(() => expect(editor.error.value).toBe('conflict'))
+    await editor.loadLatest()
+    editor.keepMine()
+    expect(editor.teachers.value).toEqual(['teacher-B'])
+    expect(editor.body.value).toBe('my local text')
+    editor.submit(true)
+    await vi.waitFor(() => expect(requests).toEqual([['teacher-B'], ['teacher-B']]))
+
+    // User intentionally clears teachers -> [] and hits another 409.
+    editor.teachers.value = []
+    editor.submit(true)
+    await vi.waitFor(() => expect(editor.error.value).toBe('conflict'))
+    await editor.loadLatest()
+    editor.keepMine()
+    expect(editor.teachers.value).toEqual([])
+    editor.submit(true)
+    await vi.waitFor(() => expect(requests).toEqual([['teacher-B'], ['teacher-B'], [], []]))
+  } finally {
+    app.unmount()
+    vi.unstubAllGlobals()
+  }
+})

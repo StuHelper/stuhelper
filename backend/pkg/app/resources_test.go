@@ -22,6 +22,7 @@ import (
 	"github.com/StuHelper/stuhelper/backend/internal/domains/media"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/resources"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/storage"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -793,6 +794,13 @@ func TestResourceWithdrawalAndClosureReports(t *testing.T) {
 				}
 				f.count(1, "SELECT count(*) FROM core.resource_versions WHERE resource_id=$1 AND version_no=2 AND state='removed'", r.ID)
 				f.count(1, "SELECT count(*) FROM core.resources WHERE id=$1 AND pending_version_id IS NULL", r.ID)
+				if !tc.submit {
+					for _, adminPath := range []string{"admin/resources?school=east&q=" + r.Code, "admin/resources/" + r.ID} {
+						if got := f.root.do("GET", adminPath, "", 200).Body.String(); !strings.Contains(got, `"title":"Notes"`) || strings.Contains(got, `"title":"-"`) || strings.Contains(got, "Private") {
+							t.Fatal(adminPath, got)
+						}
+					}
+				}
 			} else {
 				m.do("POST", path+"/withdraw", fmt.Sprintf(`{"expected_revision":%d}`, rev), 200)
 				if !tc.submit {
@@ -804,6 +812,11 @@ func TestResourceWithdrawalAndClosureReports(t *testing.T) {
 					reader.do("GET", "resources/"+r.Code, "", 404)
 					if mine := m.do("GET", "me/resources?short_code="+r.Code, "", 200).Body.String(); !strings.Contains(mine, `"title":"Notes"`) || strings.Contains(mine, `"title":"-"`) || strings.Contains(mine, "Private") {
 						t.Fatal(mine)
+					}
+					for _, adminPath := range []string{"admin/resources?school=east&q=" + r.Code, "admin/resources/" + r.ID} {
+						if got := f.root.do("GET", adminPath, "", 200).Body.String(); !strings.Contains(got, `"title":"Notes"`) || strings.Contains(got, `"title":"-"`) || strings.Contains(got, "Private") {
+							t.Fatal(adminPath, got)
+						}
 					}
 					return
 				}
@@ -819,6 +832,93 @@ func TestResourceWithdrawalAndClosureReports(t *testing.T) {
 			f.decision(report.Task, "reject")
 			f.count(1, "SELECT count(*) FROM platform.moderation_tasks WHERE id=$1 AND state='decided'", report.Task)
 		})
+	}
+}
+
+func TestResourceEditRejectionKeepsReport(t *testing.T) {
+	t.Parallel()
+	f := notificationClients(t)
+	m, reader := f.member, f.reporter()
+	r, body := f.resourceDraft(m)
+	path := "resources/" + r.ID
+	submit := func(expected string) string {
+		return decode[resourceResult](t, m.do("POST", path+"/submit", expected, 200)).Task
+	}
+	f.decision(submit(rev1), "approve")
+	report := decode[resourceResult](t, reader.do("POST", path+"/requests", `{"kind":"report","category":"spam","reason":"inspect"}`, 200))
+	m.do("PUT", path, strings.Replace(strings.Replace(body, "Notes", "Edited", 1), "{", `{"expected_revision":3,`, 1), 200)
+	editTask := submit(`{"expected_revision":4}`)
+	f.decision(editTask, "reject")
+	f.count(1, "SELECT count(*) FROM core.resource_versions WHERE resource_id=$1 AND version_no=2 AND state='rejected'", r.ID)
+	f.count(1, "SELECT count(*) FROM core.resources WHERE id=$1 AND state='published' AND pending_version_id IS NULL", r.ID)
+	f.count(1, "SELECT count(*) FROM platform.moderation_tasks WHERE id=$1 AND state='waiting'", report.Task)
+	f.decision(report.Task, "approve")
+	f.count(1, "SELECT count(*) FROM platform.moderation_tasks WHERE id=$1 AND state='decided'", report.Task)
+	f.count(1, "SELECT count(*) FROM core.resources WHERE id=$1 AND state='hidden'", r.ID)
+	findNotice(t, f.notices(reader, ""), "report.resolved", 1)
+}
+
+func TestResourceClosureRechecksRejectedEditAfterLock(t *testing.T) {
+	t.Parallel()
+	f := reviewClients(t)
+	ctx := t.Context()
+	m := f.member
+	r, body := f.resourceDraft(m)
+	draftOnly, _ := f.resourceDraft(m)
+	path := "resources/" + r.ID
+	submit := func(expected string) string {
+		return decode[resourceResult](t, m.do("POST", path+"/submit", expected, 200)).Task
+	}
+	f.decision(submit(rev1), "approve")
+	u2 := decode[media.Upload](t, m.do("POST", uploadPath, `{"purpose":"resource_file","filename":"edit-only.txt","declared_size":6}`, 200))
+	m.headers = map[string]string{"Upload-Offset": "0", "Content-Type": "application/octet-stream"}
+	u2 = decode[media.Upload](t, m.do("PATCH", "media/uploads/"+u2.ID+"/content", "edit02", 200))
+	m.headers = nil
+	v2Body := strings.Replace(strings.Replace(body, "Notes", "EditOnly", 1), "{", `{"expected_revision":3,`, 1)
+	v2Body = strings.Replace(v2Body, `"]}`, `","`+u2.Asset+`"]}`, 1)
+	m.do("PUT", path, v2Body, 200)
+	submit(`{"expected_revision":4}`)
+	f.exec("UPDATE identity.users SET status='closing',closure_effective_at=now() WHERE username='member'")
+
+	done := make(chan error, 1)
+	err := pgx.BeginFunc(ctx, f.owner, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT 1 FROM core.resources WHERE id=$1 FOR UPDATE", r.ID); err != nil {
+			return err
+		}
+		go func() {
+			n, err := f.root.api.FinalizeExpiredClosures(ctx)
+			if err == nil && n != 1 {
+				err = fmt.Errorf("closed %d accounts", n)
+			}
+			done <- err
+		}()
+		f.waitBlocked(tx, 1)
+		if _, err := tx.Exec(ctx, "UPDATE core.resource_versions SET state='rejected',decision_reason='nope' WHERE resource_id=$1 AND version_no=2 AND state='pending'", r.ID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, "UPDATE core.resources SET pending_version_id=NULL,revision=revision+1,updated_at=now() WHERE id=$1", r.ID)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	f.count(1, "SELECT count(*) FROM core.resource_versions WHERE resource_id=$1 AND version_no=2 AND state='removed'", r.ID)
+	f.count(0, "SELECT count(*) FROM core.resource_files f JOIN core.resource_versions v ON v.id=f.version_id WHERE v.resource_id=$1 AND v.version_no=2", r.ID)
+	f.count(1, "SELECT count(*) FROM core.media_assets WHERE id=$1 AND state='deleted'", u2.Asset)
+	f.count(1, "SELECT count(*) FROM core.media_assets WHERE target_id=$1 AND state='active'", r.ID)
+	f.count(1, "SELECT count(*) FROM core.resources WHERE id=$1 AND state='published' AND pending_version_id IS NULL", r.ID)
+	// Admin queries exclude scrubbed drafts/tombstones and return 404 (not 500) for closed never-published drafts.
+	f.root.do("GET", "admin/resources/"+draftOnly.ID, "", 404)
+	if list := f.root.do("GET", "admin/resources?school=east&q="+draftOnly.Code, "", 200).Body.String(); strings.Contains(list, draftOnly.ID) {
+		t.Fatal(list)
+	}
+	for _, adminPath := range []string{"admin/resources?school=east&q=" + r.Code, "admin/resources/" + r.ID} {
+		if got := f.root.do("GET", adminPath, "", 200).Body.String(); !strings.Contains(got, `"title":"Notes"`) || strings.Contains(got, `"title":"-"`) || strings.Contains(got, "EditOnly") {
+			t.Fatal(adminPath, got)
+		}
 	}
 }
 

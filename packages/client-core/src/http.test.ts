@@ -565,3 +565,108 @@ it('preserves a concurrent write across a preview denial but rejects it after se
     else await expect(result).rejects.toMatchObject({ name: 'AbortError' })
   }
 })
+
+it('still handles a 401 on an older GET after a scoped 403 bumped cacheEpoch, and preserves custom 401 codes', async () => {
+  const authErrors: number[] = []
+  const oldGet = deferred<Response>()
+  const write = deferred<Response>()
+  const http = new HttpClient({
+    baseUrl: 'http://localhost',
+    scope: () => ({ principal: 'one', school: 'east', locale: 'en-US' }),
+    csrf: () => 'same',
+    onAuthError: (status) => authErrors.push(status),
+    transport: async (r) => {
+      const path = new URL(r.url).pathname
+      if (path.endsWith('/schools')) return oldGet.promise
+      if (r.method === 'POST' && path.endsWith('/login'))
+        return Response.json({ code: 'invalid_credentials' }, { status: 401 })
+      if (r.method === 'POST') return write.promise
+      return new Response(null, { status: 403 })
+    },
+  })
+  http.bindSession('same')
+  const read = http.api().GET('/api/v1/schools')
+  const submit = http.api().POST('/api/v1/resources/{id}/submit', {
+    params: { path: { id: 'one' }, header: { 'Idempotency-Key': 'k1' } },
+    body: { expected_revision: 1 },
+  })
+  await expect(http.preview(previewPath, new AbortController().signal)).rejects.toMatchObject({
+    status: 403,
+  })
+  // Older GET returns 401 after scoped 403 advanced cacheEpoch -> must clear session and reject write.
+  oldGet.resolve(Response.json({ code: 'unauthorized' }, { status: 401 }))
+  await expect(read).rejects.toMatchObject({ status: 401, code: 'unauthorized' })
+  write.resolve(Response.json({ revision: 2 }))
+  await expect(submit).rejects.toMatchObject({ name: 'AbortError' })
+  expect(authErrors).toEqual([403, 401])
+
+  // Login 401 must still read its own custom error code body.
+  await expect(
+    http.api().POST('/api/v1/auth/login', { body: { username: 'u', password: 'wrong' } }),
+  ).rejects.toMatchObject({ status: 401, code: 'invalid_credentials' })
+})
+
+it('aborts an in-flight POST response body stream on 401 while keeping it alive across scoped 403', async () => {
+  for (const status of [401, 403] as const) {
+    let pushChunk!: (chunk: string) => void
+    let closeStream!: () => void
+    const stream = new ReadableStream({
+      start(controller) {
+        pushChunk = (chunk) => controller.enqueue(new TextEncoder().encode(chunk))
+        closeStream = () => controller.close()
+      },
+    })
+    const headersSent = deferred<void>()
+    const http = new HttpClient({
+      baseUrl: 'http://localhost',
+      scope: () => ({ principal: 'one', school: 'east', locale: 'en-US' }),
+      csrf: () => 'same',
+      onAuthError: () => {},
+      transport: async (r) => {
+        if (r.method === 'POST') {
+          headersSent.resolve()
+          return new Response(stream, {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        }
+        return new Response(null, { status })
+      },
+    })
+    http.bindSession('same')
+    const write = http.api().POST('/api/v1/resources/{id}/submit', {
+      params: { path: { id: 'one' }, header: { 'Idempotency-Key': 'k-body' } },
+      body: { expected_revision: 1 },
+    })
+    await headersSent.promise
+    await expect(http.preview(previewPath, new AbortController().signal)).rejects.toMatchObject({
+      status,
+    })
+    if (status === 401) {
+      await expect(write).rejects.toMatchObject({ name: 'AbortError' })
+    } else {
+      pushChunk('{"revision":2}')
+      closeStream()
+      await expect(write).resolves.toMatchObject({ data: { revision: 2 } })
+    }
+  }
+})
+
+it('passes null-body 204 responses through even when the browser exposes a non-null empty stream', async () => {
+  const http = new HttpClient({
+    baseUrl: 'http://localhost',
+    scope: () => ({ principal: '', school: '', locale: 'en-US' }),
+    csrf: () => '',
+    onAuthError: () => {},
+    transport: async () => {
+      const res = new Response(null, { status: 204 })
+      Object.defineProperty(res, 'body', {
+        value: new ReadableStream({ start: (c) => c.close() }),
+      })
+      return res
+    },
+  })
+  await expect(
+    http.api().POST('/api/v1/auth/login', { body: { username: 'admin', password: 'ok' } }),
+  ).resolves.toMatchObject({ response: { status: 204 } })
+})

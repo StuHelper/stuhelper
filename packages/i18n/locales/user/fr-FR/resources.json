@@ -44,5 +44,14 @@
   "resources.zip": "Télécharger le ZIP",
   "search.kinds.resource": "Ressources de cours",
   "resources.confirmDelete": "Supprimer ce brouillon ?",
-  "resources.confirmWithdraw": "Retirer cette ressource ?"
+  "resources.confirmWithdraw": "Retirer cette ressource publiée ?",
+  "resources.confirmWithdrawDetail": "« {title} » ne sera plus visible publiquement.",
+  "resources.confirmWithdrawEdit": "Annuler la soumission de cette modification ?",
+  "resources.confirmWithdrawEditDetail": "La modification de « {title} » redeviendra un brouillon tandis que la version publiée restera publique.",
+  "resources.confirmWithdrawSubmission": "Retirer cette soumission en attente ?",
+  "resources.confirmWithdrawSubmissionDetail": "« {title} » redeviendra un brouillon que vous pourrez modifier ou supprimer.",
+  "resources.confirmWithdrawWithDraft": "Retirer la ressource publiée et supprimer le brouillon non soumis ?",
+  "resources.confirmWithdrawWithDraftDetail": "Le retrait de la ressource publiée supprimera aussi définitivement le brouillon non soumis de « {title} » et ses fichiers exclusifs.",
+  "resources.withdrawEdit": "Annuler l'envoi",
+  "resources.withdrawWithDraft": "Retirer et supprimer le brouillon"
 }

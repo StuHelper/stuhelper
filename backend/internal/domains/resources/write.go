@@ -331,7 +331,7 @@ func withdraw(ctx context.Context, tx pgx.Tx, r target) (receipt, error) {
 	}
 	r.Revision++
 	if r.State == "published" {
-		return r.receipt, q.FailResourceEditTasks(ctx, r.ID)
+		return r.receipt, q.FailResourceEditTasks(ctx, sqlc.FailResourceEditTasksParams{ID: r.ID})
 	}
 	return r.receipt, q.FailResourceTasks(ctx, sqlc.FailResourceTasksParams{ID: r.ID})
 }

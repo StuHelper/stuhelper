@@ -104,6 +104,9 @@ export function useReviewDraft(
     }
   }
   const baseline = ref(JSON.stringify(input()))
+  let baselineTeachers = teachers.value.slice()
+  const sameTeachers = (a: readonly string[], b: readonly string[]) =>
+    a.length === b.length && a.every((id, i) => id === b[i])
   const dirty = computed(() => JSON.stringify(input()) !== baseline.value)
   // Only replay a frozen publication. Saving and publishing a draft have separate concurrency checks.
   type Publish =
@@ -124,6 +127,7 @@ export function useReviewDraft(
       teachers.value = draft.payload.teacher_ids?.slice() ?? []
       snapshot = { ...snapshot, teacher_ids: teachers.value }
     }
+    baselineTeachers = teachers.value.slice()
     baseline.value = JSON.stringify(snapshot)
   }
   const write = useScopedMutation<Write>(async (_, request, key) => {
@@ -156,6 +160,7 @@ export function useReviewDraft(
       throw err
     }
     pending.value = undefined
+    baselineTeachers = teachers.value.slice()
     baseline.value = JSON.stringify(input())
     submitted(result)
     await api.invalidate(props.kind !== 'reply')
@@ -279,6 +284,7 @@ export function useReviewDraft(
     disclosures.value = data.payload.disclosures
     revision.value = data.revision
     expires.value = data.expires_at
+    baselineTeachers = teachers.value.slice()
     baseline.value = JSON.stringify(input())
     latest.value = undefined
     write.reset()
@@ -289,7 +295,11 @@ export function useReviewDraft(
   /** Keep the text on screen and overwrite the saved copy on the next save. */
   function keepMine() {
     if (!latest.value) return
-    if (latest.value.payload.teacher_ids) teachers.value = latest.value.payload.teacher_ids.slice()
+    const remoteTeachers = latest.value.payload.teacher_ids
+    if (remoteTeachers && sameTeachers(teachers.value, baselineTeachers)) {
+      teachers.value = remoteTeachers.slice()
+    }
+    baselineTeachers = remoteTeachers?.slice() ?? []
     baseline.value = JSON.stringify(latest.value.payload)
     revision.value = latest.value.revision
     expires.value = latest.value.expires_at

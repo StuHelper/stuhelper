@@ -1684,3 +1684,90 @@ it('recovers mounted public queries for guests after a 403 without looping denie
     vi.unstubAllGlobals()
   }
 })
+
+it('clears loading immediately on 403 headers when startup recheck or explicit refreshSession fails', async () => {
+  const firstSession = deferred<Response>()
+  const closeBodies: (() => void)[] = []
+  const hanging403 = () =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          let closed = false
+          closeBodies.push(() => {
+            if (!closed) {
+              closed = true
+              controller.close()
+            }
+          })
+        },
+      }),
+      { status: 403, headers: { 'Content-Type': 'application/json' } },
+    )
+  let sessionCalls = 0
+  vi.stubGlobal('fetch', (r: Request) => {
+    const path = new URL(r.url).pathname
+    if (path.endsWith('/session')) {
+      sessionCalls++
+      if (sessionCalls === 1) return firstSession.promise
+      return Promise.resolve(hanging403())
+    }
+    if (path.endsWith('/search')) {
+      return Promise.resolve(Response.json({ code: 'forbidden' }, { status: 403 }))
+    }
+    return Promise.resolve(Response.json([]))
+  })
+  let session!: ReturnType<typeof useSession>
+  let rt!: ReturnType<typeof useRuntime>
+  const Page = defineComponent(() => {
+    rt = useRuntime()
+    session = useSession()
+    useScopedQuery(
+      'startup-recheck-403',
+      async (api) => (await api().GET('/api/v1/search', { params: { query: { q: 'x' } } })).data!,
+    )
+    return () => h('span', session.loading.value ? 'loading' : (session.principal.value?.username ?? 'guest'))
+  })
+  const host = document.createElement('div')
+  const app = createShell(
+    Page,
+    [{ path: '/', component: Page, meta: { title: 'common.home' } }],
+    { 'zh-CN': {} },
+    {},
+  )
+  try {
+    app.mount(host)
+    // Even while the recheck /session 403 body hangs, loading clears immediately and late initial 200 is ignored.
+    await vi.waitFor(() => expect(session.loading.value).toBe(false))
+    expect(host.textContent).toBe('guest')
+    expect(rt.sessionEnabled.value).toBe(false)
+    firstSession.resolve(
+      Response.json({
+        id: 'stale',
+        username: 'stale',
+        display_name: 'Stale',
+        is_super_admin: false,
+        permissions: [],
+        grants: [],
+        consent_required: false,
+        closure_effective_at: null,
+      }),
+    )
+    await new Promise((r) => setTimeout(r, 20))
+    expect(rt.principal.value).toBeUndefined()
+    expect(sessionCalls).toBe(2)
+
+    // Explicit refreshSession() receiving 403 must clear cleanly without spawning a recursive /session probe.
+    const before = sessionCalls
+    const explicit = rt.refreshSession()
+    await vi.waitFor(() => expect(sessionCalls).toBe(before + 1))
+    expect(rt.principal.value).toBeUndefined()
+    for (const close of closeBodies) close()
+    await expect(explicit).rejects.toMatchObject({ status: 403 })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(sessionCalls).toBe(before + 1)
+  } finally {
+    for (const close of closeBodies) close()
+    app.unmount()
+    vi.unstubAllGlobals()
+  }
+})

@@ -92,12 +92,26 @@ test('rejects browser global HTTP access, moderation popups and shared native co
       count,
     )
   }
-  const [result] = await eslint.lintText('<template><dialog><select /></dialog></template>', {
-    filePath: 'apps/web/src/shared/ui/Bad.vue',
+  for (const filePath of [
+    'apps/web/src/shared/ui/Bad.vue',
+    'frontend/web-ext/src/Bad.vue',
+    'frontend/prod-builds/web/src/Bad.vue',
+  ]) {
+    const [result] = await eslint.lintText('<template><dialog><select /></dialog></template>', {
+      filePath,
+    })
+    assert.equal(
+      result.messages.filter((m) => m.ruleId === 'vue/no-restricted-html-elements').length,
+      2,
+      filePath,
+    )
+  }
+  const [adminResult] = await eslint.lintText('<template><dialog><select /></dialog></template>', {
+    filePath: 'frontend/admin-ext/src/Ok.vue',
   })
   assert.equal(
-    result.messages.filter((m) => m.ruleId === 'vue/no-restricted-html-elements').length,
-    2,
+    adminResult.messages.filter((m) => m.ruleId === 'vue/no-restricted-html-elements').length,
+    0,
   )
 })
 

@@ -1,5 +1,10 @@
 import { computed, inject, provide, shallowRef, watch, type InjectionKey } from 'vue'
-import { useRuntime, useScopedMutation, useScopedPages } from '@stuhelper/vue-core'
+import {
+  useRuntime,
+  useScopedMutation,
+  useScopedPages,
+  type QueryFunctionContext,
+} from '@stuhelper/vue-core'
 import type { Schema } from '../../shared/school'
 
 export type Item = Schema['FavoriteItem']
@@ -7,7 +12,11 @@ export type Kind = Item['target_kind']
 export type Folder = Schema['FavoriteFolder']
 type Target = Schema['FavoriteTarget']
 type Move = { target: Target; folder: string } | { ids: string[] }
-type Request = { resolve: (folder: string | null) => void; reject: (error: unknown) => void }
+type Request = {
+  ctx: QueryFunctionContext
+  resolve: (folder: string | null) => void
+  reject: (error: unknown) => void
+}
 const key: InjectionKey<ReturnType<typeof provideFavorites>> = Symbol('favorites')
 export function provideFavorites() {
   const { http, sessionEpoch, client } = useRuntime()
@@ -31,7 +40,8 @@ export function provideFavorites() {
     if (pending.get(kind) === batch) pending.delete(kind)
     try {
       signal.throwIfAborted()
-      const { data } = await http.api().GET('/api/v1/favorites/items', {
+      const contexts = [...batch.values()].flatMap((list) => list.map((r) => r.ctx))
+      const { data } = await http.api(contexts).GET('/api/v1/favorites/items', {
         params: { query: { kind, target_ids: [...batch.keys()].join(','), limit: 100 } },
         signal,
       })
@@ -43,7 +53,7 @@ export function provideFavorites() {
       for (const requests of batch.values()) for (const r of requests) r.reject(e)
     }
   }
-  function lookup(kind: Kind, id: string) {
+  function lookup(kind: Kind, id: string, ctx: QueryFunctionContext) {
     let batch = pending.get(kind)
     if (!batch || (!batch.has(id) && batch.size >= 100)) {
       const next = new Map<string, Request[]>()
@@ -54,7 +64,7 @@ export function provideFavorites() {
     }
     const requests = batch.get(id) ?? []
     batch.set(id, requests)
-    return new Promise<string | null>((resolve, reject) => requests.push({ resolve, reject }))
+    return new Promise<string | null>((resolve, reject) => requests.push({ ctx, resolve, reject }))
   }
   const invalidate = () =>
     Promise.all(

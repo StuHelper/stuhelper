@@ -193,7 +193,12 @@ func applyDecision(ctx context.Context, tx pgx.Tx, r target, t moderation.Task, 
 	if action == "reject" && t.ContentKind != "resource" && t.ContentKind != "resource_edit" {
 		return r.Revision, r.State, nil
 	}
-	if err = failPending(ctx, tx, r.ID, t.ID); err != nil {
+	if action == "reject" && t.ContentKind == "resource_edit" && r.active != "" {
+		err = sqlc.New(tx).FailResourceEditTasks(ctx, sqlc.FailResourceEditTasksParams{ID: r.ID, ExceptID: t.ID})
+	} else {
+		err = failPending(ctx, tx, r.ID, t.ID)
+	}
+	if err != nil {
 		return 0, "", err
 	}
 	if action == "approve" {

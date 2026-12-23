@@ -62,9 +62,12 @@ func (*Extension) MoveCatalog(ctx context.Context, tx pgx.Tx, p sqlc.MoveReviewT
 }
 func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error {
 	q := sqlc.New(tx)
-	// Published resources may also have a waiting deletion request or appeal.
-	// Lock their targets too, but only remove unpublished versions.
-	ids, err := q.LockUserResources(ctx, uid)
+	// Lock all user resources first so unpublished-version selection sees a fresh
+	// snapshot after any concurrent moderation decision commits.
+	if err := q.LockUserResources(ctx, uid); err != nil {
+		return err
+	}
+	ids, err := q.UserUnpublishedResources(ctx, uid)
 	if err != nil {
 		return err
 	}
