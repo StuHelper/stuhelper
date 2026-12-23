@@ -676,9 +676,15 @@ export function useScopedMutation<T extends MutationInput = void, Result = void>
 ) {
   const { http, sessionEpoch } = useRuntime()
   let pending: { fingerprint: string; key: string; epoch: number } | undefined
+  const calls: { epoch: number; signal: AbortSignal }[] = []
   const mutation = useMutation({
     mutationFn: async (input: T) => {
-      const epoch = sessionEpoch.value
+      const { epoch, signal } = calls.shift() ?? {
+        epoch: sessionEpoch.value,
+        signal: http.binarySignal,
+      }
+      if (signal.aborted || sessionEpoch.value !== epoch)
+        throw new DOMException('Session changed', 'AbortError')
       const fingerprint = mutationFingerprint(input)
       const key =
         pending?.fingerprint === fingerprint && pending.epoch === epoch
@@ -687,12 +693,12 @@ export function useScopedMutation<T extends MutationInput = void, Result = void>
       if (pending && pending.key !== key) pending = undefined
       try {
         const result = await fn(http, input, key)
-        if (sessionEpoch.value !== epoch)
+        if (signal.aborted || sessionEpoch.value !== epoch)
           throw new DOMException('Session changed', 'AbortError')
         pending = undefined
         return result
       } catch (err) {
-        if (isUncertainMutation(err) && sessionEpoch.value === epoch) {
+        if (isUncertainMutation(err) && !signal.aborted && sessionEpoch.value === epoch) {
           pending = { fingerprint, key, epoch }
         } else {
           pending = undefined
@@ -702,8 +708,18 @@ export function useScopedMutation<T extends MutationInput = void, Result = void>
     },
   })
   const rawReset = mutation.reset
+  const rawMutate = mutation.mutate
+  const rawMutateAsync = mutation.mutateAsync
   return {
     ...mutation,
+    mutate(variables: T, options?: Parameters<typeof rawMutate>[1]) {
+      calls.push({ epoch: sessionEpoch.value, signal: http.binarySignal })
+      return rawMutate(variables, options)
+    },
+    mutateAsync(variables: T, options?: Parameters<typeof rawMutateAsync>[1]) {
+      calls.push({ epoch: sessionEpoch.value, signal: http.binarySignal })
+      return rawMutateAsync(variables, options)
+    },
     reset() {
       pending = undefined
       rawReset()

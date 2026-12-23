@@ -1780,17 +1780,20 @@ it('rejects a POST receipt when 401 lands across post-stream microtask offsets w
       let pushAndClose!: () => void
       const getPending = deferred<Response>()
       const payload = '{"revision":2}'
-      const stream = new ReadableStream({
-        start(controller) {
-          pushAndClose = () => {
-            controller.enqueue(new TextEncoder().encode(payload))
-            controller.close()
-          }
+      const stream = new ReadableStream(
+        {
+          start(controller) {
+            pushAndClose = () => {
+              controller.enqueue(new TextEncoder().encode(payload))
+              controller.close()
+            }
+          },
+          pull() {
+            bodyReading.resolve()
+          },
         },
-        pull() {
-          bodyReading.resolve()
-        },
-      })
+        { highWaterMark: 0 },
+      )
       const user = {
         id: 'a',
         username: 'alice',
@@ -1871,6 +1874,101 @@ it('rejects a POST receipt when 401 lands across post-stream microtask offsets w
         vi.unstubAllGlobals()
         document.cookie = 'stuhelper_csrf=; Max-Age=0; Path=/'
       }
+    }
+  }
+})
+
+it('aborts a nested useScopedMutation when the session clears during TanStack pending scheduling', async () => {
+  for (const mode of ['clear', 'scoped403'] as const) {
+    let innerPosts = 0
+    const user = {
+      id: 'a',
+      username: 'alice',
+      display_name: 'Alice',
+      is_super_admin: false,
+      permissions: [],
+      grants: [],
+      consent_required: false,
+      closure_effective_at: null,
+    }
+    vi.stubGlobal('fetch', (r: Request) => {
+      const path = new URL(r.url).pathname
+      if (path.endsWith('/auth/session')) {
+        return Promise.resolve(Response.json(user, { headers: { 'Cache-Control': 'no-store' } }))
+      }
+      if (path.endsWith('/publish')) {
+        innerPosts++
+        return Promise.resolve(Response.json({ id: 'rev-1', state: 'published' }))
+      }
+      if (path.endsWith('/schools')) {
+        return Promise.resolve(new Response(null, { status: 403 }))
+      }
+      return Promise.resolve(Response.json({ id: 'draft-1', revision: 2 }))
+    })
+    let rt!: ReturnType<typeof useRuntime>
+    let outer!: ReturnType<typeof useScopedMutation<void, string>>
+    let inner!: ReturnType<typeof useScopedMutation<void, string>>
+    const Page = defineComponent(() => {
+      rt = useRuntime()
+      useSession()
+      inner = useScopedMutation<void, string>(async (http, _, key) => {
+        const signal = http.binarySignal
+        const { data } = await http.api().POST('/api/v1/me/review-drafts/{id}/publish', {
+          params: { path: { id: 'draft-1' }, header: { 'Idempotency-Key': key } },
+          body: { expected_revision: 2 },
+        })
+        signal.throwIfAborted()
+        return data!.id
+      })
+      outer = useScopedMutation<void, string>(async (http) => {
+        const signal = http.binarySignal
+        await http.api().PATCH('/api/v1/me/review-drafts/{id}', {
+          params: { path: { id: 'draft-1' } },
+          body: { expected_revision: 1, payload: { body: 'hello' } },
+        })
+        signal.throwIfAborted()
+        return inner.mutateAsync()
+      })
+      return () => h('div')
+    })
+    const app = createShell(
+      Page,
+      [{ path: '/', component: Page, meta: { title: 'common.home' } }],
+      { 'zh-CN': {} },
+      {},
+    )
+    try {
+      document.cookie = 'stuhelper_csrf=same; Path=/'
+      app.mount(document.createElement('div'))
+      await vi.waitFor(() => expect(rt.principal.value?.id).toBe('a'))
+      let pendingCount = 0
+      const unsub = rt.client.getMutationCache().subscribe((event) => {
+        if (event.type === 'added') {
+          pendingCount++
+          // Second mutation is inner publish entering pending before mutationFn executes.
+          if (pendingCount === 2) {
+            if (mode === 'clear') rt.clearSession(false)
+            else void rt.http.api().GET('/api/v1/schools').catch(() => {})
+          }
+        }
+      })
+      try {
+        if (mode === 'clear') {
+          await expect(outer.mutateAsync()).rejects.toMatchObject({ name: 'AbortError' })
+          expect(innerPosts).toBe(0)
+          expect(rt.sessionEpoch.value).toBe(1)
+        } else {
+          await expect(outer.mutateAsync()).resolves.toBe('rev-1')
+          expect(innerPosts).toBe(1)
+          expect(rt.sessionEpoch.value).toBe(0)
+        }
+      } finally {
+        unsub()
+      }
+    } finally {
+      app.unmount()
+      vi.unstubAllGlobals()
+      document.cookie = 'stuhelper_csrf=; Max-Age=0; Path=/'
     }
   }
 })
