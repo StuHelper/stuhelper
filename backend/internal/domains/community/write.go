@@ -390,9 +390,8 @@ func mutateScoped(ctx context.Context, a *app.API, opID, key, action, postCode, 
 					Code:      postCode,
 				})
 				if errors.Is(err, pgx.ErrNoRows) {
-					return nil
-				}
-				if err != nil {
+					school = ""
+				} else if err != nil {
 					return err
 				}
 				if prob := a.CheckGuardScopeTx(ctx, tx, opID, school); prob != nil {

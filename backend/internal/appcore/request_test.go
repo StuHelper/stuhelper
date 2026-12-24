@@ -621,4 +621,41 @@ func TestSchoolPathNormalizationAndPerAPIHooks(t *testing.T) {
 	if len(seenA) != 2 || len(seenB) != 1 || seenB[0] != "B:east" {
 		t.Fatalf("cross-API hook bleed: seenA=%v seenB=%v", seenA, seenB)
 	}
+
+	// 4. DeferredSchoolScope requires Guard == Protected.
+	badDeferred := RoutePolicy{Auth: Member, Cache: CacheNoStore, Guard: None, Consent: Required, DeferredSchoolScope: true}
+	if badDeferred.valid() {
+		t.Fatal("DeferredSchoolScope with Guard=None must be invalid")
+	}
+	goodDeferred := badDeferred
+	goodDeferred.Guard = Protected
+	if !goodDeferred.valid() {
+		t.Fatal("DeferredSchoolScope with Guard=Protected must be valid")
+	}
+
+	// 5. GuardHook 503 and 499 problems pass through unchanged; unexpected statuses map to 500.
+	for _, tc := range []struct {
+		name   string
+		prob   *Problem
+		expect int
+	}{
+		{"unavailable", ServerError(t.Context(), http.StatusServiceUnavailable, "guard.rules", errors.New("db down")), http.StatusServiceUnavailable},
+		{"canceled", canceled(), 499},
+		{"unregistered_status", NewError(http.StatusTeapot, "invalid", "teapot"), http.StatusInternalServerError},
+	} {
+		a := NewAPI(Config{CursorKey: strings.Repeat("k", 32)})
+		a.RegisterGuardHook(schoolGuardFunc(func(_ context.Context, _ GuardInput) *Problem {
+			return tc.prob
+		}))
+		Register(a, op("GET", "/api/v1/schools/{school}/probe", "probeSchool"), RoutePolicy{
+			Auth: Public, Cache: CacheNoStore, Guard: Protected, Consent: Exempt,
+		}, func(_ context.Context, in *schoolProbeInput) (*output[string], error) {
+			return &output[string]{Body: in.School}, nil
+		})
+		w := httptest.NewRecorder()
+		a.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/schools/east/probe", nil))
+		if w.Code != tc.expect {
+			t.Fatalf("%s: expected %d, got %d %s", tc.name, tc.expect, w.Code, w.Body.String())
+		}
+	}
 }

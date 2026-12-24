@@ -39,17 +39,25 @@ type ReplayOptions struct {
 	Authorize  func(pgx.Tx) error
 }
 
+func ReplayRequestHash(request any) ([]byte, error) {
+	input, err := json.Marshal(request)
+	if err != nil {
+		return nil, err
+	}
+	digest := sha256.Sum256(input)
+	return digest[:], nil
+}
+
 func RunAuthorized[T any](ctx context.Context, opt ReplayOptions, fn func(pgx.Tx) (T, error)) (T, error) {
 	scope, key, request := opt.Scope, opt.Key, opt.Request
 	var result T
 	if !ValidKey(key) || scope == "" {
 		return result, Invalid()
 	}
-	input, err := json.Marshal(request)
+	digest, err := ReplayRequestHash(request)
 	if err != nil {
 		return result, err
 	}
-	digest := sha256.Sum256(input)
 	err = pgx.BeginFunc(ctx, opt.Pool, func(tx pgx.Tx) error {
 		if e := sqlc.New(tx).LockReplayKey(ctx, scope+":"+key); e != nil {
 			return e
@@ -62,7 +70,7 @@ func RunAuthorized[T any](ctx context.Context, opt ReplayOptions, fn func(pgx.Tx
 		}
 		replay, e := sqlc.New(tx).FindReplay(ctx, sqlc.FindReplayParams{Scope: scope, IdempotencyKey: key})
 		if e == nil {
-			if !bytes.Equal(replay.RequestHash, digest[:]) {
+			if !bytes.Equal(replay.RequestHash, digest) {
 				return Conflict()
 			}
 			return json.Unmarshal(replay.ResponseBody, &result)
@@ -83,7 +91,7 @@ func RunAuthorized[T any](ctx context.Context, opt ReplayOptions, fn func(pgx.Tx
 		}
 		e = sqlc.New(tx).StoreReplay(ctx, sqlc.StoreReplayParams{Scope: scope,
 			IdempotencyKey: key,
-			RequestHash:    digest[:],
+			RequestHash:    digest,
 			ResponseBody:   body,
 			Ttl:            pgtype.Interval{Microseconds: opt.TTL.Microseconds(), Valid: true}})
 		return e

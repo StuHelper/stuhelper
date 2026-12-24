@@ -344,7 +344,7 @@ func (a *API) authorize(r *http.Request, hctx huma.Context, op *huma.Operation, 
 		}
 		for _, g := range a.guards {
 			if problem := g.Check(r.Context(), in); problem != nil {
-				if (problem.Status != 403 && problem.Status != 429) || !slices.Contains(RegisteredErrorCodes(), problem.Code) {
+				if !validGuardProblem(problem) {
 					return s, school, ServerError(r.Context(), 500, "guard", problem)
 				}
 				return s, school, problem
@@ -520,6 +520,13 @@ func (a *API) verifyDownloadTicket(r *http.Request, userID string) bool {
 	return tok.UserID == userID && tok.Path == r.URL.Path && time.Now().Unix() <= tok.Exp
 }
 
+func validGuardProblem(problem *Problem) bool {
+	if problem == nil || !slices.Contains(RegisteredErrorCodes(), problem.Code) {
+		return false
+	}
+	return problem.Status == 403 || problem.Status == 429 || problem.Status == 499 || problem.Status == 503
+}
+
 // CheckGuardScope evaluates registered guard hooks against a database-verified
 // authoritative school scope after route dispatch without double-charging rate limits.
 func (a *API) CheckGuardScope(ctx context.Context, operation, school string) *Problem {
@@ -562,7 +569,7 @@ func (a *API) checkGuardScope(ctx context.Context, tx Tx, operation, school stri
 	}
 	for _, g := range a.guards {
 		if problem := g.Check(ctx, in); problem != nil {
-			if (problem.Status != 403 && problem.Status != 429) || !slices.Contains(RegisteredErrorCodes(), problem.Code) {
+			if !validGuardProblem(problem) {
 				return ServerError(ctx, 500, "guard", problem)
 			}
 			return problem
@@ -591,7 +598,7 @@ func (a *API) finalizeDeferredGuard(ctx context.Context, operation string) *Prob
 	}
 	for _, g := range a.guards {
 		if problem := g.Check(ctx, in); problem != nil {
-			if (problem.Status != 403 && problem.Status != 429) || !slices.Contains(RegisteredErrorCodes(), problem.Code) {
+			if !validGuardProblem(problem) {
 				return ServerError(ctx, 500, "guard", problem)
 			}
 			return problem

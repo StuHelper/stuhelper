@@ -256,23 +256,25 @@ func (*Extension) items(a *app.API) {
 			q := sqlc.New(tx)
 			school, err := q.FavoriteItemSchool(ctx, sqlc.FavoriteItemSchoolParams{Uid: uid, ID: i.ID})
 			if errors.Is(err, pgx.ErrNoRows) {
-				replay, rerr := q.FindReplay(ctx, sqlc.FindReplayParams{
+				digest, herr := app.ReplayRequestHash(i)
+				if herr != nil {
+					return herr
+				}
+				meta, rerr := q.FindReplayAuthMeta(ctx, sqlc.FindReplayAuthMetaParams{
 					Scope:          "favorites.refresh:" + uid,
 					IdempotencyKey: i.Key,
+					RequestHash:    digest,
 				})
-				if rerr != nil {
-					if errors.Is(rerr, pgx.ErrNoRows) {
-						return nil
-					}
+				if rerr != nil && !errors.Is(rerr, pgx.ErrNoRows) {
 					return rerr
 				}
-				var saved struct {
-					School string `json:"school_slug"`
-				}
-				if json.Unmarshal(replay.ResponseBody, &saved) == nil && saved.School != "" {
-					school = saved.School
+				if rerr == nil {
+					if meta.EntityID != i.ID || meta.School == "" {
+						return app.Forbidden()
+					}
+					school = meta.School
 				} else {
-					return nil
+					school = ""
 				}
 			} else if err != nil {
 				return err

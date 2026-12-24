@@ -276,6 +276,8 @@ func (*SearchExtension) Register(api *appcore.API) {
 	a := &routes{API: api}
 	r := Reader{Q: a.Queries()}
 	member := appcore.RoutePolicy{Auth: appcore.Member, Cache: appcore.CachePrivateETag, Guard: appcore.Protected, Consent: appcore.Required}
+	memberDeferred := member
+	memberDeferred.DeferredSchoolScope = true
 	search := func(ctx context.Context, p paging) (*output[SearchPage], error) {
 		codec, pos, err := a.catalogCursor(ctx, p)
 		if err != nil {
@@ -290,7 +292,20 @@ func (*SearchExtension) Register(api *appcore.API) {
 	appcore.Register(a.API, op("GET", schoolPath+"/search", "searchSchoolCatalog"), member, func(ctx context.Context, in *schoolSearchInput) (*output[SearchPage], error) {
 		return search(ctx, paging{"school", in.Cursor, Filter{School: in.School, Campus: in.Campus, Department: in.Department, Query: in.Query, Kind: in.Kind, Limit: in.Limit}})
 	})
-	appcore.Register(a.API, op("GET", "/api/v1/search", "searchCatalog"), member, func(ctx context.Context, in *globalSearchInput) (*output[SearchPage], error) {
+	appcore.Register(a.API, op("GET", "/api/v1/search", "searchCatalog"), memberDeferred, func(ctx context.Context, in *globalSearchInput) (*output[SearchPage], error) {
+		school := ""
+		if in.School != "" {
+			exists, err := a.Queries().ActiveSchoolExists(ctx, in.School)
+			if err != nil {
+				return catalogOutput(SearchPage{}, err)
+			}
+			if exists {
+				school = in.School
+			}
+		}
+		if prob := a.CheckGuardScope(ctx, "searchCatalog", school); prob != nil {
+			return nil, prob
+		}
 		return search(ctx, paging{"global", in.Cursor, Filter{IncludeSchools: true, School: in.School, Campus: in.Campus, Query: in.Query, Kind: in.Kind, Limit: in.Limit}})
 	})
 }

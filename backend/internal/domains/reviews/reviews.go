@@ -79,9 +79,8 @@ func checkReviewCodeScope(ctx context.Context, a *appcore.API, opID, code string
 	return func(tx pgx.Tx) error {
 		school, err := sqlc.New(tx).ReviewSchoolByCode(ctx, code)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
+			school = ""
+		} else if err != nil {
 			return err
 		}
 		if prob := a.CheckGuardScopeTx(ctx, tx, opID, school); prob != nil {
@@ -354,25 +353,25 @@ func (a *routes) draftRoutes(p, pDeferred appcore.RoutePolicy) {
 			q := sqlc.New(tx)
 			school, err := q.DraftSchoolByID(ctx, sqlc.DraftSchoolByIDParams{ID: in.ID, Uid: uid})
 			if errors.Is(err, pgx.ErrNoRows) {
-				// On idempotent replay after a draft was published and deleted, resolve
-				// the authoritative school from the persisted replay receipt.
-				replay, rerr := q.FindReplay(ctx, sqlc.FindReplayParams{
+				digest, herr := appcore.ReplayRequestHash(in.Body)
+				if herr != nil {
+					return herr
+				}
+				meta, rerr := q.FindReplayAuthMeta(ctx, sqlc.FindReplayAuthMetaParams{
 					Scope:          "review.publish:" + in.ID + ":" + uid,
 					IdempotencyKey: in.Key,
+					RequestHash:    digest,
 				})
-				if rerr != nil {
-					if errors.Is(rerr, pgx.ErrNoRows) {
-						return nil
-					}
+				if rerr != nil && !errors.Is(rerr, pgx.ErrNoRows) {
 					return rerr
 				}
-				var saved struct {
-					School string `json:"school"`
-				}
-				if json.Unmarshal(replay.ResponseBody, &saved) == nil && saved.School != "" {
-					school = saved.School
+				if rerr == nil {
+					if meta.School == "" {
+						return appcore.Forbidden()
+					}
+					school = meta.School
 				} else {
-					return nil
+					school = ""
 				}
 			} else if err != nil {
 				return err

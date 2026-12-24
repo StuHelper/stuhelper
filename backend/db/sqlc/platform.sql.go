@@ -102,6 +102,33 @@ func (q *Queries) FindReplay(ctx context.Context, arg FindReplayParams) (FindRep
 	return i, err
 }
 
+const findReplayAuthMeta = `-- name: FindReplayAuthMeta :one
+SELECT
+ coalesce(response_body->>'school_slug',response_body->>'school','')::text AS school,
+ coalesce(response_body->>'id','')::text AS entity_id
+FROM platform.idempotency_replays
+WHERE scope=$1::text AND idempotency_key=$2::text
+ AND request_hash=$3::bytea AND expires_at>now()
+`
+
+type FindReplayAuthMetaParams struct {
+	Scope          string `json:"scope"`
+	IdempotencyKey string `json:"idempotency_key"`
+	RequestHash    []byte `json:"request_hash"`
+}
+
+type FindReplayAuthMetaRow struct {
+	School   string `json:"school"`
+	EntityID string `json:"entity_id"`
+}
+
+func (q *Queries) FindReplayAuthMeta(ctx context.Context, arg FindReplayAuthMetaParams) (FindReplayAuthMetaRow, error) {
+	row := q.db.QueryRow(ctx, findReplayAuthMeta, arg.Scope, arg.IdempotencyKey, arg.RequestHash)
+	var i FindReplayAuthMetaRow
+	err := row.Scan(&i.School, &i.EntityID)
+	return i, err
+}
+
 const insertAuditLog = `-- name: InsertAuditLog :exec
 INSERT INTO platform.audit_logs
 (actor_id,action,target_type,target_id,before_value,after_value,reason,school,campus,module,group_id)
