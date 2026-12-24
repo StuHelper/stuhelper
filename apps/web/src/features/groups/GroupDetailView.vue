@@ -64,6 +64,12 @@ const isManager = computed(
   () => group.value?.my_role === 'owner' || group.value?.my_role === 'admin',
 )
 const isActiveMember = computed(() => Boolean(group.value?.my_role))
+// Tri-state authoritative membership: null while loading or on 403/404/network error so temporary errors
+// never clear in-flight or uncertain join/leave mutations.
+const authoritativeMember = computed<boolean | null>(() => {
+  if (groupQuery.error.value || !group.value) return null
+  return Boolean(group.value.my_role)
+})
 
 const tab = ref<'announcements' | 'members' | 'requests' | 'invites'>('announcements')
 const tabs = computed(() => {
@@ -201,6 +207,7 @@ const uncertainOf = (err: unknown) => Boolean(err) && isUncertainMutation(err)
 const joinUncertain = computed(() => uncertainOf(joinMut.error.value))
 const joinLocked = computed(() => joinMut.isPending.value || joinUncertain.value)
 const leaveUncertain = computed(() => uncertainOf(leaveMut.error.value))
+const leaveLocked = computed(() => leaveMut.isPending.value || leaveUncertain.value)
 const editUncertain = computed(() => uncertainOf(updateMut.error.value))
 const editLocked = computed(() => updateMut.isPending.value || editUncertain.value)
 const annUncertain = computed(() => uncertainOf(announceMut.error.value))
@@ -276,15 +283,17 @@ watch(tab, (nextTab) => {
 })
 
 watch(
-  isActiveMember,
-  (member) => {
-    if (member) {
+  [authoritativeMember, () => joinMut.isPending.value, () => leaveMut.isPending.value],
+  ([member, joinPending, leavePending]) => {
+    if (member === null) return
+    if (member && !joinPending && joinMut.error.value) {
       frozenDirectJoinTarget.value = null
       frozenJoinPayload.value = null
       joinTarget.value = null
       joinOpen.value = false
       joinMut.reset()
-    } else {
+    }
+    if (!member && !leavePending && leaveMut.error.value) {
       frozenLeaveTarget.value = null
       leaveMut.reset()
     }
@@ -309,9 +318,11 @@ function runDirectJoin(target: FrozenTarget) {
 }
 function startJoin() {
   const g = group.value
-  if (!g) return
-  leaveMut.reset()
-  frozenLeaveTarget.value = null
+  if (!g || joinLocked.value) return
+  if (!leaveMut.isPending.value) {
+    leaveMut.reset()
+    frozenLeaveTarget.value = null
+  }
   joinMut.reset()
   frozenJoinPayload.value = null
   frozenDirectJoinTarget.value = null
@@ -367,10 +378,12 @@ function runLeave(target: FrozenTarget) {
 }
 function doLeave() {
   const g = group.value
-  if (!g || leaveMut.isPending.value) return
-  joinMut.reset()
-  frozenDirectJoinTarget.value = null
-  frozenJoinPayload.value = null
+  if (!g || leaveLocked.value) return
+  if (!joinMut.isPending.value) {
+    joinMut.reset()
+    frozenDirectJoinTarget.value = null
+    frozenJoinPayload.value = null
+  }
   const target = freezeGroup(g)
   frozenLeaveTarget.value = target
   runLeave(target)
@@ -711,7 +724,7 @@ function stateTone(state: Group['state']) {
               "
               class="btn btn-primary"
               type="button"
-              :disabled="joinMut.isPending.value"
+              :disabled="joinLocked"
               @click="startJoin"
             >
               {{ group.join_mode === 'approval' ? t('groups.applyJoin') : t('groups.joinAction') }}
@@ -739,7 +752,7 @@ function stateTone(state: Group['state']) {
               v-if="isActiveMember"
               class="btn"
               type="button"
-              :disabled="leaveMut.isPending.value"
+              :disabled="leaveLocked"
               @click="doLeave"
             >
               {{ t('groups.leave') }}

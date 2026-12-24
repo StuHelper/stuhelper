@@ -749,22 +749,49 @@ export function useScopedMutation<T extends MutationInput = void, Result = void>
   const { http, sessionEpoch } = useRuntime()
   let pending: { fingerprint: string; key: string; epoch: number } | undefined
   let generation = 0
-  const calls: { epoch: number; signal: AbortSignal; seq: number }[] = []
+  type QueuedCall =
+    | {
+        ok: true
+        epoch: number
+        signal: AbortSignal
+        seq: number
+        fingerprint: string
+        key: string
+      }
+    | {
+        ok: false
+        epoch: number
+        signal: AbortSignal
+        seq: number
+        invalidError: unknown
+      }
+  const calls: QueuedCall[] = []
+  function enqueueCall(variables: T): QueuedCall {
+    const epoch = sessionEpoch.value
+    const signal = http.binarySignal
+    const seq = ++generation
+    let fingerprint: string
+    try {
+      fingerprint = mutationFingerprint(variables)
+    } catch (invalidError) {
+      pending = undefined
+      return { ok: false, epoch, signal, seq, invalidError }
+    }
+    const key =
+      pending?.fingerprint === fingerprint && pending.epoch === epoch
+        ? pending.key
+        : crypto.randomUUID()
+    pending = undefined
+    return { ok: true, epoch, signal, seq, fingerprint, key }
+  }
   const mutation = useMutation({
     mutationFn: async (input: T) => {
-      const { epoch, signal, seq } = calls.shift() ?? {
-        epoch: sessionEpoch.value,
-        signal: http.binarySignal,
-        seq: ++generation,
-      }
+      const call = calls.shift() ?? enqueueCall(input)
+      const { epoch, signal, seq } = call
       if (signal.aborted || sessionEpoch.value !== epoch)
         throw new DOMException('Session changed', 'AbortError')
-      const fingerprint = mutationFingerprint(input)
-      const key =
-        pending?.fingerprint === fingerprint && pending.epoch === epoch
-          ? pending.key
-          : crypto.randomUUID()
-      if (seq === generation && pending && pending.key !== key) pending = undefined
+      if (!call.ok) throw call.invalidError
+      const { fingerprint, key } = call
       try {
         const result = await fn(http, input, key)
         if (signal.aborted || sessionEpoch.value !== epoch)
@@ -789,11 +816,11 @@ export function useScopedMutation<T extends MutationInput = void, Result = void>
   return {
     ...mutation,
     mutate(variables: T, options?: Parameters<typeof rawMutate>[1]) {
-      calls.push({ epoch: sessionEpoch.value, signal: http.binarySignal, seq: ++generation })
+      calls.push(enqueueCall(variables))
       return rawMutate(variables, options)
     },
     mutateAsync(variables: T, options?: Parameters<typeof rawMutateAsync>[1]) {
-      calls.push({ epoch: sessionEpoch.value, signal: http.binarySignal, seq: ++generation })
+      calls.push(enqueueCall(variables))
       return rawMutateAsync(variables, options)
     },
     reset() {

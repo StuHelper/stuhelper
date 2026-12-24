@@ -2,6 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { RouterView } from 'vue-router'
+import { Toaster, toast as sonnerToast } from 'vue-sonner'
 import { createShell } from '@stuhelper/vue-core'
 import messages from '@stuhelper/i18n/user'
 import GroupDetailView from './GroupDetailView.vue'
@@ -10,6 +11,7 @@ let stop: (() => void) | undefined
 afterEach(() => {
   stop?.()
   stop = undefined
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
   document.cookie = 'stuhelper_csrf=; Max-Age=0; Path=/'
   localStorage.clear()
@@ -782,4 +784,212 @@ it('F04: isolates join and leave notices and clears stale join error once member
   await vi.waitFor(() => expect(actions).toEqual(['join', 'leave']))
   expect(host.querySelector('[data-testid="group-join-notice"]')?.textContent?.trim()).toBe('')
   expect(host.querySelector('[data-testid="group-leave-notice"]')?.textContent?.trim()).toBe('')
+})
+
+it('N01: keeps in-flight and uncertain leave mutation locked across transient 404 to 200 recovery', async () => {
+  for (const mode of ['inflight', 'uncertain'] as const) {
+    let group404 = false
+    let resolveLeave: ((res: Response) => void) | undefined
+    const leaveKeys: (string | null)[] = []
+    vi.stubGlobal('fetch', async (r: Request) => {
+      const url = new URL(r.url)
+      if (url.pathname.endsWith('/auth/session')) {
+        return Response.json({ id: 'u2', username: 'bob', display_name: 'Bob', grants: [], permissions: [] })
+      }
+      if (url.pathname.endsWith('/groups/8511111111')) {
+        if (group404) {
+          return Response.json({ code: 'not_found', message: 'not found' }, { status: 404 })
+        }
+        return Response.json({ ...sampleGroup, my_role: 'member', mine: false })
+      }
+      if (url.pathname.endsWith('/announcements')) {
+        return Response.json({ items: [], next_cursor: '' })
+      }
+      if (url.pathname.endsWith('/leave') && r.method === 'POST') {
+        leaveKeys.push(r.headers.get('Idempotency-Key'))
+        if (mode === 'inflight') {
+          return new Promise<Response>((resolve) => {
+            resolveLeave = resolve
+          })
+        }
+        if (leaveKeys.length === 1) {
+          throw new TypeError('Failed to fetch')
+        }
+        return Response.json({
+          id: sampleGroup.id,
+          short_code: sampleGroup.short_code,
+          state: 'published',
+          revision: 3,
+        })
+      }
+      return Response.json({})
+    })
+
+    const { host, zh } = await mountDetail()
+    const findLeaveBtn = () =>
+      Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find(
+        (b) => b.textContent?.trim() === zh['groups.leave'],
+      )
+    findLeaveBtn()!.click()
+
+    if (mode === 'inflight') {
+      await vi.waitFor(() => expect(resolveLeave).toBeTruthy())
+    } else {
+      await vi.waitFor(() =>
+        expect(host.querySelector('[data-testid="group-leave-notice"]')?.textContent).toContain(
+          zh['common.retryOriginal'],
+        ),
+      )
+    }
+
+    // Group temporarily returns 404, then recovers 200 with user still a member.
+    group404 = true
+    window.dispatchEvent(new Event('offline'))
+    window.dispatchEvent(new Event('online'))
+    await vi.waitFor(() => expect(findLeaveBtn()).toBeUndefined())
+
+    group404 = false
+    window.dispatchEvent(new Event('offline'))
+    window.dispatchEvent(new Event('online'))
+    await vi.waitFor(() => expect(findLeaveBtn()).toBeTruthy())
+
+    // Leave button MUST remain disabled!
+    expect(findLeaveBtn()!.disabled).toBe(true)
+    findLeaveBtn()!.click()
+    expect(leaveKeys).toHaveLength(1)
+
+    if (mode === 'inflight') {
+      resolveLeave!(
+        Response.json({
+          id: sampleGroup.id,
+          short_code: sampleGroup.short_code,
+          state: 'published',
+          revision: 3,
+        }),
+      )
+      await new Promise((r) => setTimeout(r, 20))
+      expect(leaveKeys).toHaveLength(1)
+    } else {
+      // Retry original button MUST still be visible and reuse the exact original Idempotency-Key!
+      const retryBtn = Array.from(
+        host.querySelectorAll<HTMLButtonElement>('[data-testid="group-leave-notice"] button'),
+      ).find((b) => b.textContent?.trim() === zh['common.retryOriginal'])!
+      expect(retryBtn).toBeTruthy()
+      retryBtn.click()
+      await vi.waitFor(() => expect(leaveKeys).toHaveLength(2))
+      expect(leaveKeys[1]).toBe(leaveKeys[0])
+    }
+
+    stop?.()
+    stop = undefined
+  }
+})
+
+it('N03: preserves join and leave success toasts when invalidation updates membership mid-flight', async () => {
+  let isMember = false
+  vi.stubGlobal('fetch', async (r: Request) => {
+    const url = new URL(r.url)
+    if (url.pathname.endsWith('/auth/session')) {
+      return Response.json({ id: 'u2', username: 'bob', display_name: 'Bob', grants: [], permissions: [] })
+    }
+    if (url.pathname.endsWith('/groups/8511111111')) {
+      return Response.json({ ...sampleGroup, my_role: isMember ? 'member' : '', mine: false })
+    }
+    if (url.pathname.endsWith('/announcements')) {
+      return Response.json({ items: [], next_cursor: '' })
+    }
+    if (url.pathname.endsWith('/join') && r.method === 'POST') {
+      isMember = true
+      return Response.json({ status: 'joined', group_id: sampleGroup.id, short_code: sampleGroup.short_code })
+    }
+    if (url.pathname.endsWith('/leave') && r.method === 'POST') {
+      isMember = false
+      return Response.json({
+        id: sampleGroup.id,
+        short_code: sampleGroup.short_code,
+        state: 'published',
+        revision: 3,
+      })
+    }
+    return Response.json({})
+  })
+  document.cookie = 'stuhelper_csrf=test-csrf; Path=/'
+  history.replaceState({}, '', '/groups/8511111111')
+  const zh = messages.initial['zh-CN']
+  const host = document.createElement('div')
+  document.body.append(host)
+  const app = createShell(
+    defineComponent(() => () => h('div', [h(RouterView), h(Toaster)])),
+    [{ path: '/groups/:code', component: GroupDetailView, meta: { title: 'groups.title' } }],
+    { 'zh-CN': zh },
+    {},
+  )
+  stop = () => {
+    sonnerToast.dismiss()
+    app.unmount()
+    host.remove()
+  }
+  app.mount(host)
+  await vi.waitFor(() => expect(host.textContent).toContain('Algorithms Study Circle'))
+
+  // Join -> success toast MUST render!
+  const joinBtn = Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find(
+    (b) => b.textContent?.trim() === zh['groups.joinAction'],
+  )!
+  joinBtn.click()
+  await vi.waitFor(() => expect(host.textContent).toContain(zh['groups.joined']))
+
+  // Leave -> success toast MUST render!
+  const leaveBtn = Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find(
+    (b) => b.textContent?.trim() === zh['groups.leave'],
+  )!
+  leaveBtn.click()
+  await vi.waitFor(() => expect(host.textContent).toContain(zh['groups.left']))
+})
+
+it('N04: disables top Join button during uncertain error so user retries with original Idempotency-Key', async () => {
+  const joinKeys: (string | null)[] = []
+  vi.stubGlobal('fetch', async (r: Request) => {
+    const url = new URL(r.url)
+    if (url.pathname.endsWith('/auth/session')) {
+      return Response.json({ id: 'u2', username: 'bob', display_name: 'Bob', grants: [], permissions: [] })
+    }
+    if (url.pathname.endsWith('/groups/8511111111')) {
+      return Response.json({ ...sampleGroup, my_role: '', mine: false })
+    }
+    if (url.pathname.endsWith('/announcements')) {
+      return Response.json({ items: [], next_cursor: '' })
+    }
+    if (url.pathname.endsWith('/join') && r.method === 'POST') {
+      joinKeys.push(r.headers.get('Idempotency-Key'))
+      if (joinKeys.length === 1) {
+        throw new TypeError('Failed to fetch')
+      }
+      return Response.json({ status: 'joined', group_id: sampleGroup.id, short_code: sampleGroup.short_code })
+    }
+    return Response.json({})
+  })
+
+  const { host, zh } = await mountDetail()
+  const joinBtn = Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find(
+    (b) => b.textContent?.trim() === zh['groups.joinAction'],
+  )!
+  joinBtn.click()
+  await vi.waitFor(() =>
+    expect(host.querySelector('[data-testid="group-join-notice"]')?.textContent).toContain(
+      zh['common.retryOriginal'],
+    ),
+  )
+  // Primary Join button MUST be disabled while uncertain!
+  expect(joinBtn.disabled).toBe(true)
+  joinBtn.click()
+  expect(joinKeys).toHaveLength(1)
+
+  // Clicking Retry original reuses the exact original Idempotency-Key!
+  const retryBtn = Array.from(
+    host.querySelectorAll<HTMLButtonElement>('[data-testid="group-join-notice"] button'),
+  ).find((b) => b.textContent?.trim() === zh['common.retryOriginal'])!
+  retryBtn.click()
+  await vi.waitFor(() => expect(joinKeys).toHaveLength(2))
+  expect(joinKeys[1]).toBe(joinKeys[0])
 })

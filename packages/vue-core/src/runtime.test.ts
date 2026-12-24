@@ -2169,3 +2169,63 @@ it('preserves newer uncertain Idempotency-Key when an older pre-reset mutation s
     }
   }
 })
+
+it('rotates Idempotency-Key on synchronous B-then-A submission after A fails uncertainly, and keeps B retry key without reset', async () => {
+  history.replaceState({}, '', '/')
+  let settleOldA!: () => void
+  const keys: { input: string; key: string }[] = []
+  let mode: 'sync-rotate' | 'no-reset-interleave' = 'sync-rotate'
+  let mut!: ReturnType<typeof useScopedMutation<string, string>>
+  const Page = defineComponent(() => {
+    mut = useScopedMutation(async (_http, input, key) => {
+      keys.push({ input, key })
+      if (mode === 'sync-rotate') {
+        if (keys.length === 1) throw new TypeError('first a uncertain')
+        return input + '-ok'
+      }
+      if (input === 'a') {
+        return new Promise<string>((_res, rej) => {
+          settleOldA = () => rej(new TypeError('late a uncertain'))
+        })
+      }
+      if (keys.filter((k) => k.input === 'b').length === 1) {
+        throw new TypeError('b uncertain')
+      }
+      return 'b-ok'
+    })
+    return () => h('div', 'ok')
+  })
+  const app = createShell(
+    Page,
+    [{ path: '/', component: Page, meta: { title: 'common.home' } }],
+    { 'zh-CN': {} },
+    {},
+  )
+  const host = document.createElement('div')
+  app.mount(host)
+  try {
+    // 1) A fails uncertainly -> synchronously fire B then A -> second A MUST rotate to a new key!
+    await expect(mut.mutateAsync('a')).rejects.toBeInstanceOf(TypeError)
+    const pB = mut.mutateAsync('b')
+    const pA2 = mut.mutateAsync('a')
+    await expect(Promise.all([pB, pA2])).resolves.toEqual(['b-ok', 'a-ok'])
+    expect(keys.map((k) => k.input)).toEqual(['a', 'b', 'a'])
+    expect(keys[2].key).not.toBe(keys[0].key)
+
+    // 2) Without reset(), A stays in-flight while B fails uncertainly, then late A fails uncertainly ->
+    // retrying B MUST still reuse B's original key!
+    mode = 'no-reset-interleave'
+    keys.length = 0
+    const oldA = mut.mutateAsync('a').catch(() => {})
+    await vi.waitFor(() => expect(settleOldA).toBeTruthy())
+    await expect(mut.mutateAsync('b')).rejects.toBeInstanceOf(TypeError)
+    settleOldA()
+    await oldA
+    await expect(mut.mutateAsync('b')).resolves.toBe('b-ok')
+    const bKeys = keys.filter((k) => k.input === 'b').map((k) => k.key)
+    expect(bKeys).toHaveLength(2)
+    expect(bKeys[1]).toBe(bKeys[0])
+  } finally {
+    app.unmount()
+  }
+})
