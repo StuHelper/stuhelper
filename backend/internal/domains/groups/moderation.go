@@ -2,6 +2,7 @@ package groups
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -68,15 +69,22 @@ func (e *Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, t moderation.T
 	if g.School != t.School || g.Campus != t.Campus {
 		return 0, "", app.Forbidden()
 	}
-	if g.Revision != t.TargetRevision || g.State == "archived" {
+	if g.Revision != t.TargetRevision {
 		return 0, "", app.Conflict()
 	}
-	notice := app.DecisionNotice{Task: t, Decision: d, OwnerID: g.OwnerID, TargetKind: "group", Revision: g.Revision}
+	ownerTarget := ""
+	if m, merr := q.GetGroupMember(ctx, sqlc.GetGroupMemberParams{GroupID: g.ID, UserID: g.OwnerID}); merr == nil && m.Status == "active" && m.Role == "owner" {
+		ownerTarget = g.OwnerID
+	}
+	notice := app.DecisionNotice{Task: t, Decision: d, OwnerID: ownerTarget, TargetKind: "group", Revision: g.Revision}
 	nextState := "hidden"
 	reason := strings.TrimSpace(d.Reason)
 	switch d.Action {
 	case "approve":
 		if t.ContentKind != "group_report" {
+			if g.State == "archived" {
+				return 0, "", app.Conflict()
+			}
 			nextState = "published"
 			reason = ""
 		}
@@ -121,7 +129,7 @@ func (in *adminListInput) Restrict(grants []app.Grant, permission string) bool {
 	filter := groupScope(in.School, in.Campus, in.GroupID)
 	overlap := func(a, b string) bool { return a == "*" || b == "*" || a == b }
 	for _, g := range grants {
-		if g.Permission != permission {
+		if g.Permission != permission || !g.Valid() {
 			continue
 		}
 		if overlap(g.School, filter.School) && overlap(g.Campus, filter.Campus) &&
@@ -130,6 +138,12 @@ func (in *adminListInput) Restrict(grants []app.Grant, permission string) bool {
 		}
 	}
 	return len(in.grants) > 0
+}
+
+type grantScopeJSON struct {
+	School  string `json:"school"`
+	Campus  string `json:"campus"`
+	GroupID string `json:"group_id"`
 }
 
 type adminModerateBody struct {
@@ -145,7 +159,7 @@ func (e *Extension) registerAdmin(a *app.API) {
 		codec := app.Codec[timeCursor]{
 			Key:      []byte(a.Config().CursorKey),
 			MaxBytes: 256,
-			Scope:    fmt.Sprintf("groups.admin:%s:%s:%s:%s:%s:%d", in.School, in.Campus, in.GroupID, in.State, q, in.Limit),
+			Scope:    fmt.Sprintf("groups.admin:%s:%s:%s:%s:%s:%s:%d", app.Current(ctx).ID, in.School, in.Campus, in.GroupID, in.State, q, in.Limit),
 		}
 		var pos timeCursor
 		var err error
@@ -154,9 +168,17 @@ func (e *Extension) registerAdmin(a *app.API) {
 				return nil, err
 			}
 		}
-		grantScopes := make([]string, len(in.grants))
+		tuples := make([]grantScopeJSON, len(in.grants))
 		for i, g := range in.grants {
-			grantScopes[i] = g.School + "\x1f" + g.Campus + "\x1f" + g.GroupID
+			tuples[i] = grantScopeJSON{
+				School:  g.School,
+				Campus:  g.Campus,
+				GroupID: g.GroupID,
+			}
+		}
+		grantsJSON, err := json.Marshal(tuples)
+		if err != nil {
+			return nil, app.ServerError(ctx, 500, "listAdminGroups", err)
 		}
 		rows, err := a.Queries().ListAdminGroups(ctx, sqlc.ListAdminGroupsParams{
 			School:      in.School,
@@ -164,7 +186,7 @@ func (e *Extension) registerAdmin(a *app.API) {
 			GroupID:     in.GroupID,
 			State:       in.State,
 			Query:       q,
-			GrantScopes: grantScopes,
+			GrantScopes: grantsJSON,
 			LastID:      pos.ID,
 			LastTime:    pgtype.Timestamptz{Time: pos.At, Valid: pos.ID != ""},
 			PageSize:    in.Limit + 1,
@@ -183,6 +205,38 @@ func (e *Extension) registerAdmin(a *app.API) {
 				break
 			}
 			page.Items = append(page.Items, Group{
+				ID:          r.ID,
+				ShortCode:   r.ShortCode,
+				School:      r.School,
+				Campus:      r.Campus,
+				Kind:        r.Kind,
+				Name:        r.Name,
+				Description: r.Description,
+				Tags:        nonNilTags(r.Tags),
+				JoinMode:    r.JoinMode,
+				Visibility:  r.Visibility,
+				MemberLimit: r.MemberLimit,
+				MemberCount: r.MemberCount,
+				State:       r.State,
+				Revision:    r.Revision,
+				CreatedAt:   r.CreatedAt.Time,
+				UpdatedAt:   r.UpdatedAt.Time,
+			})
+		}
+		return reply(page, nil)
+	})
+
+	app.Register(a, op("GET", adminPath+"/{id}", "getAdminGroup"), app.AdminPolicy(moderate, app.ScopeResource), func(ctx context.Context, in *app.ResourceID) (*out[Group], error) {
+		var item Group
+		err := pgx.BeginTxFunc(ctx, a.Pool(), readOnlySnapshot, func(tx pgx.Tx) error {
+			r, err := sqlc.New(tx).GetAdminGroup(ctx, in.ID)
+			if err != nil {
+				return err
+			}
+			if !app.CurrentSession(ctx).Allows(moderate, groupScope(r.School, r.Campus, r.ID)) {
+				return app.Forbidden()
+			}
+			item = Group{
 				ID:             r.ID,
 				ShortCode:      r.ShortCode,
 				School:         r.School,
@@ -200,9 +254,10 @@ func (e *Extension) registerAdmin(a *app.API) {
 				Revision:       r.Revision,
 				CreatedAt:      r.CreatedAt.Time,
 				UpdatedAt:      r.UpdatedAt.Time,
-			})
-		}
-		return reply(page, nil)
+			}
+			return nil
+		})
+		return reply(item, err)
 	})
 
 	app.Register(a, op("POST", adminPath+"/{id}/moderate", "moderateGroup"), app.AdminPolicy(moderate, app.ScopeResource), func(ctx context.Context, in *struct {
@@ -253,12 +308,12 @@ func (e *Extension) registerAdmin(a *app.API) {
 				}
 				nextState, storedReason = "published", ""
 			case "hide":
-				if g.State == "removed" || g.State == "archived" {
+				if g.State == "removed" || g.State == "hidden" {
 					return GroupReceipt{}, app.Conflict()
 				}
 				nextState = "hidden"
 			case "archive":
-				if g.State == "removed" || g.State == "archived" {
+				if g.State != "published" {
 					return GroupReceipt{}, app.Conflict()
 				}
 				nextState, storedReason = "archived", ""
@@ -298,10 +353,14 @@ func (e *Extension) registerAdmin(a *app.API) {
 			}); err != nil {
 				return GroupReceipt{}, err
 			}
+			ownerTarget := ""
+			if m, merr := q.GetGroupMember(ctx, sqlc.GetGroupMemberParams{GroupID: g.ID, UserID: g.OwnerID}); merr == nil && m.Status == "active" && m.Role == "owner" {
+				ownerTarget = g.OwnerID
+			}
 			if err := e.api.NotifyDecision(ctx, tx, app.DecisionNotice{
 				Task:       moderation.Task{Direct: true, Module: "groups", TargetID: g.ID},
 				Decision:   moderation.Decision{Action: in.Body.Action, Category: in.Body.Category},
-				OwnerID:    g.OwnerID,
+				OwnerID:    ownerTarget,
 				TargetKind: "group",
 				Revision:   tr.Revision,
 			}); err != nil {

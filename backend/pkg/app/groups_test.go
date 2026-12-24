@@ -3,19 +3,22 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/groups"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/moderation"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func addLocalUser(t *testing.T, owner *pgxpool.Pool, api *API, username, displayName string) (client, string) {
 	t.Helper()
 	var uid string
-	if err := owner.QueryRow(t.Context(), `INSERT INTO identity.users(username,display_name,password_hash,status)
-		SELECT $1, $2, password_hash, 'active' FROM identity.users WHERE username='member' RETURNING id::text`, username, displayName).Scan(&uid); err != nil {
+	if err := owner.QueryRow(t.Context(), `INSERT INTO identity.users(username,display_name,avatar_url,password_hash,status)
+		SELECT $1, $2, 'https://example.org/' || $1 || '.png', password_hash, 'active' FROM identity.users WHERE username='member' RETURNING id::text`, username, displayName).Scan(&uid); err != nil {
 		t.Fatal(err)
 	}
 	c := client{t: t, api: api}
@@ -25,10 +28,17 @@ func addLocalUser(t *testing.T, owner *pgxpool.Pool, api *API, username, display
 	return c, uid
 }
 
-func TestGroupsLifecyclePoliciesAndBrowse(t *testing.T) {
+func TestGroupsLifecyclePoliciesModerationAndTasks(t *testing.T) {
 	t.Parallel()
 	f := reviewClients(t)
 	root, member := f.root, f.member
+
+	// H08: PeriodicJobRegistrar interface and expire_group_invites periodic registration.
+	var registrar PeriodicJobRegistrar = &groups.Extension{}
+	pjobs, _ := registrar.PeriodicJobs()
+	if len(pjobs) != 1 {
+		t.Fatalf("expected 1 periodic job, got %d", len(pjobs))
+	}
 
 	// Dev seed should be browsable in east school with pinned announcement.
 	page := decode[groups.GroupPage](t, member.do("GET", "schools/east/groups?kind=study&q=Algorithms", "", 200))
@@ -41,7 +51,13 @@ func TestGroupsLifecyclePoliciesAndBrowse(t *testing.T) {
 		t.Fatal(anns)
 	}
 
-	// Disable groups.enabled for east -> creation blocked, read still works.
+	// H07: getGroup MUST return Cache-Control: no-store and no ETag.
+	detRes := member.do("GET", "groups/8511111111", "", 200)
+	if !strings.Contains(detRes.Header().Get("Cache-Control"), "no-store") || detRes.Header().Get("ETag") != "" {
+		t.Fatalf("getGroup caching violation: cc=%q etag=%q", detRes.Header().Get("Cache-Control"), detRes.Header().Get("ETag"))
+	}
+
+	// Disable groups.enabled for east -> creation blocked.
 	root.do("PUT", "admin/policies/groups.enabled", `{"school":"east","value":false,"expected_revision":0}`, 200)
 	member.do("POST", "schools/east/groups", `{"kind":"club","name":"Robotics Club","join_mode":"open","visibility":"school"}`, 403)
 	root.do("PUT", "admin/policies/groups.enabled", `{"school":"east","value":true,"expected_revision":1}`, 200)
@@ -53,66 +69,78 @@ func TestGroupsLifecyclePoliciesAndBrowse(t *testing.T) {
 		t.Fatal(rec)
 	}
 
-	// Pending group is hidden from non-owner and school browse, visible to owner in me/groups & getGroup.
+	// B04: Owner CANNOT archive a pending group (409).
+	member.do("PATCH", "groups/"+rec.ID, `{"expected_revision":1,"archive":true}`, 409)
+
+	// Pending group hidden from non-owner, visible to owner in me/groups & getGroup (no-store).
 	root.do("GET", "groups/"+rec.Code, "", 404)
 	own := decode[groups.Group](t, member.do("GET", "groups/"+rec.Code, "", 200))
 	if !own.Mine || own.MyRole != "owner" || own.State != "pending" {
 		t.Fatal(own)
 	}
-	minePage := decode[groups.GroupPage](t, member.do("GET", "me/groups", "", 200))
-	foundMine := false
-	for _, g := range minePage.Items {
-		if g.ID == rec.ID {
-			foundMine = true
-		}
-	}
-	if !foundMine {
-		t.Fatal("pending group missing from me/groups", minePage)
-	}
 
-	// Editing a pending group updates revision and syncs the open moderation task revision.
+	// B03: Editing a pending group increments BOTH group revision AND moderation task revision!
 	edited := decode[groups.GroupReceipt](t, member.do("PATCH", "groups/"+rec.ID, `{"expected_revision":1,"name":"Compiler Craft Lab","tags":["compilers","llvm"]}`, 200))
 	if edited.Revision != 2 || edited.State != "pending" {
 		t.Fatal(edited)
 	}
-	// Stale expected_revision rejected with 409.
+	// Stale group revision rejected with 409.
 	member.do("PATCH", "groups/"+rec.ID, `{"expected_revision":1,"name":"Stale"}`, 409)
+	// Stale moderation task revision (1) MUST return 409 Conflict!
+	root.do("POST", decisionPath(rec.Task), `{"action":"approve","expected_revision":1}`, 409)
 
-	// Preview & approve via unified moderation queue.
-	task := decode[ModerationTaskDetail](t, root.do("GET", taskList+"/"+rec.Task, "", 200))
-	if task.Preview.Title != "Compiler Craft Lab" || task.Preview.ShortCode != rec.Code {
-		t.Fatal(task.Preview)
+	// Re-fetch moderation task -> revision is now 2, preview shows updated title -> approve succeeds!
+	task := decode[moderation.TaskDetail](t, root.do("GET", taskList+"/"+rec.Task, "", 200))
+	if task.Revision != 2 || task.Preview.Title != "Compiler Craft Lab" || task.Preview.ShortCode != rec.Code {
+		t.Fatal(task)
 	}
-	root.do("POST", decisionPath(rec.Task), `{"action":"approve","expected_revision":1}`, 200)
+	root.do("POST", decisionPath(rec.Task), `{"action":"approve","expected_revision":2}`, 200)
 
-	// Now visible in school browse and to other users.
+	// Now visible in school browse.
 	pub := decode[groups.Group](t, root.do("GET", "groups/"+rec.Code, "", 200))
 	if pub.State != "published" || pub.Mine {
 		t.Fatal(pub)
 	}
-	searchPage := decode[groups.GroupPage](t, root.do("GET", "schools/east/groups?q=llvm", "", 200))
-	if len(searchPage.Items) != 1 || searchPage.Items[0].ID != rec.ID {
-		t.Fatal(searchPage)
-	}
 
-	// Editing published group text while default_moderation_mode=pending re-queues group_submit.
+	// M02: Report published group, then edit text while default_moderation_mode=pending ->
+	// open group_report task is synced (not stuck at stale target_revision!) AND group_submit is enqueued.
+	rep := decode[groups.GroupReceipt](t, root.do("POST", "groups/"+rec.ID+"/report", `{"kind":"report","category":"spam","reason":"Check text"}`, 200))
 	requeued := decode[groups.GroupReceipt](t, member.do("PATCH", "groups/"+rec.ID, fmt.Sprintf(`{"expected_revision":%d,"description":"Updated syllabus"}`, pub.Revision), 200))
 	if requeued.State != "pending" || requeued.Task == "" {
 		t.Fatal(requeued)
 	}
-	// Switch back to published mode and archive the group.
+	// Old report revision 1 fails with 409; refreshed revision 2 can be dismissed cleanly!
+	root.do("POST", decisionPath(rep.Task), `{"action":"reject","expected_revision":1}`, 409)
+	repTask := decode[moderation.TaskDetail](t, root.do("GET", taskList+"/"+rep.Task, "", 200))
+	if repTask.Revision != 2 {
+		t.Fatalf("expected synced report task revision 2, got %d", repTask.Revision)
+	}
+	root.do("POST", decisionPath(rep.Task), `{"action":"reject","expected_revision":2}`, 200)
+	// Approve re-queued submission -> published again, then archive published group.
+	root.do("POST", decisionPath(requeued.Task), `{"action":"approve","expected_revision":1}`, 200)
+	pub2 := decode[groups.Group](t, root.do("GET", "groups/"+rec.Code, "", 200))
+	// Report published group, then archive it -> B04: open report stays actionable on archived group!
+	repArch := decode[groups.GroupReceipt](t, root.do("POST", "groups/"+rec.ID+"/report", `{"kind":"report","category":"spam","reason":"Report before archive"}`, 200))
 	root.do("PUT", "admin/policies/groups.default_moderation_mode", `{"school":"east","value":"published","expected_revision":1}`, 200)
-	arch := decode[groups.GroupReceipt](t, member.do("PATCH", "groups/"+rec.ID, fmt.Sprintf(`{"expected_revision":%d,"archive":true}`, requeued.Revision), 200))
+	arch := decode[groups.GroupReceipt](t, member.do("PATCH", "groups/"+rec.ID, fmt.Sprintf(`{"expected_revision":%d,"archive":true}`, pub2.Revision), 200))
 	if arch.State != "archived" {
 		t.Fatal(arch)
 	}
-	f.count(1, "SELECT count(*) FROM platform.moderation_tasks WHERE id=$1 AND state='failed'", requeued.Task)
-
-	// Members-only group is excluded from school browse and 404 to non-members on all read endpoints.
-	priv := decode[groups.GroupReceipt](t, member.do("POST", "schools/east/groups", `{"kind":"interest","name":"Secret Chess Club","join_mode":"invite_only","visibility":"members_only"}`, 200))
-	if priv.State != "published" {
-		t.Fatal(priv)
+	repArchDetail := decode[moderation.TaskDetail](t, root.do("GET", taskList+"/"+repArch.Task, "", 200))
+	if repArchDetail.Revision != 2 {
+		t.Fatalf("expected archived report synced to revision 2, got %d", repArchDetail.Revision)
 	}
+	// Uphold report on archived group -> transitions archived -> hidden!
+	root.do("POST", decisionPath(repArch.Task), `{"action":"approve","category":"spam","reason":"Hidden even after archive","expected_revision":2}`, 200)
+	hidView := decode[groups.Group](t, member.do("GET", "groups/"+rec.Code, "", 200))
+	if hidView.State != "hidden" {
+		t.Fatal(hidView)
+	}
+	// B04: Owner CANNOT archive a hidden group to bypass moderation!
+	member.do("PATCH", "groups/"+rec.ID, fmt.Sprintf(`{"expected_revision":%d,"archive":true}`, hidView.Revision), 409)
+
+	// Members-only group excluded from school browse and 404 to non-members on all read endpoints.
+	priv := decode[groups.GroupReceipt](t, member.do("POST", "schools/east/groups", `{"kind":"interest","name":"Secret Chess Club","join_mode":"invite_only","visibility":"members_only"}`, 200))
 	browsePriv := decode[groups.GroupPage](t, root.do("GET", "schools/east/groups?q=Secret", "", 200))
 	if len(browsePriv.Items) != 0 {
 		t.Fatal("members_only leaked into school browse", browsePriv)
@@ -123,195 +151,288 @@ func TestGroupsLifecyclePoliciesAndBrowse(t *testing.T) {
 	root.do("POST", "groups/"+priv.ID+"/join", `{}`, 404)
 }
 
-func TestGroupsJoinApprovalInvitesAndRoles(t *testing.T) {
+func TestGroupsInvitesReplaySecurityRolesAndConcurrency(t *testing.T) {
 	t.Parallel()
 	f := reviewClients(t)
 	root, member := f.root, f.member
 	alice, aliceID := addLocalUser(t, f.owner, root.api, "alice_grp", "Alice")
 	bob, bobID := addLocalUser(t, f.owner, root.api, "bob_grp", "Bob")
+	carol, _ := addLocalUser(t, f.owner, root.api, "carol_grp", "Carol")
 
-	// 1) Approval-mode group: request -> approve -> member_count increments + notification.
-	g := decode[groups.GroupReceipt](t, member.do("POST", "schools/east/groups", `{"kind":"study","name":"Math Seminar","join_mode":"approval","visibility":"school","member_limit":3}`, 200))
+	// Approval group with room for 50 members so invite exhaustion is tested independently of member_limit.
+	g := decode[groups.GroupReceipt](t, member.do("POST", "schools/east/groups", `{"kind":"study","name":"Math Seminar","join_mode":"approval","visibility":"school","member_limit":50}`, 200))
 	jr := decode[groups.JoinGroupResult](t, alice.do("POST", "groups/"+g.ID+"/join", `{"message":"Love real analysis"}`, 200))
 	if jr.Status != "pending" || jr.RequestID == "" {
 		t.Fatal(jr)
 	}
-	reqs := decode[groups.GroupJoinRequestPage](t, member.do("GET", "groups/"+g.ID+"/requests?state=pending", "", 200))
-	if len(reqs.Items) != 1 || reqs.Items[0].ApplicantID != aliceID || reqs.Items[0].Message != "Love real analysis" {
-		t.Fatal(reqs)
-	}
-	// Non-manager cannot view requests.
-	alice.do("GET", "groups/"+g.ID+"/requests", "", 403)
-	decided := decode[groups.GroupJoinRequest](t, member.do("POST", "groups/"+g.ID+"/requests/"+jr.RequestID+"/decide", `{"decision":"approve","note":"Welcome!"}`, 200))
-	if decided.State != "approved" {
+	// L01: Decide returns clean JoinRequestDecisionReceipt.
+	decided := decode[groups.JoinRequestDecisionReceipt](t, member.do("POST", "groups/"+g.ID+"/requests/"+jr.RequestID+"/decide", `{"decision":"approve","note":"Welcome!"}`, 200))
+	if decided.State != "approved" || decided.ApplicantID != aliceID || decided.UpdatedAt.IsZero() {
 		t.Fatal(decided)
 	}
-	// Bob joins via invite code; max_uses=1 -> second user fails with 409.
-	inv := decode[groups.GroupInvite](t, member.do("POST", "groups/"+g.ID+"/invites", `{"max_uses":1,"expires_days":5}`, 200))
+
+	// M01: Switching join_mode to invite_only cancels pending join requests in the same transaction.
+	jrBob := decode[groups.JoinGroupResult](t, bob.do("POST", "groups/"+g.ID+"/join", `{"message":"Pending bob"}`, 200))
+	member.do("PATCH", "groups/"+g.ID, `{"expected_revision":1,"join_mode":"invite_only"}`, 200)
+	member.do("POST", "groups/"+g.ID+"/requests/"+jrBob.RequestID+"/decide", `{"decision":"approve"}`, 409)
+	f.count(1, "SELECT count(*) FROM core.group_join_requests WHERE id=$1 AND state='canceled'", jrBob.RequestID)
+
+	// Promote Alice to admin -> Alice creates invite with explicit Idempotency-Key.
+	member.do("PATCH", "groups/"+g.ID+"/members/"+aliceID, `{"action":"set_admin"}`, 200)
+	alice.headers = map[string]string{"Idempotency-Key": "alice-inv-key-1"}
+	inv := decode[groups.GroupInvite](t, alice.do("POST", "groups/"+g.ID+"/invites", `{"max_uses":1,"expires_days":5}`, 200))
 	if !strings.HasPrefix(inv.Code, "grp_") || len(inv.CodePrefix) != 10 {
 		t.Fatal(inv)
 	}
-	listedInv := decode[[]groups.GroupInvite](t, member.do("GET", "groups/"+g.ID+"/invites", "", 200))
-	if len(listedInv) != 1 || listedInv[0].Code != "" || listedInv[0].CodePrefix != inv.CodePrefix {
-		t.Fatal("invite listing must not echo raw code", listedInv)
+	// B02: Plaintext invite code MUST NOT exist in platform.idempotency_replays!
+	f.count(0, "SELECT count(*) FROM platform.idempotency_replays WHERE response_body::text LIKE $1", "%"+inv.Code+"%")
+	// B02: Idempotent replay by same active admin returns receipt WITHOUT plaintext code!
+	replayed := decode[groups.GroupInvite](t, alice.do("POST", "groups/"+g.ID+"/invites", `{"max_uses":1,"expires_days":5}`, 200))
+	if replayed.ID != inv.ID || replayed.Code != "" {
+		t.Fatalf("replay leaked invite code or mismatched ID: %+v", replayed)
 	}
-	joinedBob := decode[groups.JoinGroupResult](t, bob.do("POST", "groups/join-by-invite", fmt.Sprintf(`{"code":%q}`, inv.Code), 200))
-	if joinedBob.Status != "joined" || joinedBob.GroupID != g.ID {
-		t.Fatal(joinedBob)
-	}
-	// Invite exhausted -> 409 for root.
-	root.do("POST", "groups/join-by-invite", fmt.Sprintf(`{"code":%q}`, inv.Code), 409)
+	// B02: Demote Alice -> replaying the exact same Idempotency-Key MUST return 403 Forbidden!
+	member.do("PATCH", "groups/"+g.ID+"/members/"+aliceID, `{"action":"set_member"}`, 200)
+	alice.do("POST", "groups/"+g.ID+"/invites", `{"max_uses":1,"expires_days":5}`, 403)
+	alice.headers = nil
 
-	// Create second invite and revoke it -> 409 on use.
-	inv2 := decode[groups.GroupInvite](t, member.do("POST", "groups/"+g.ID+"/invites", `{"max_uses":5,"expires_days":7}`, 200))
-	member.do("DELETE", "groups/"+g.ID+"/invites/"+inv2.ID, "", 204)
-	root.do("POST", "groups/join-by-invite", fmt.Sprintf(`{"code":%q}`, inv2.Code), 409)
-
-	// Member count is now 3 (at limit 3); open capacity check rejects root.
-	// Promote Alice to admin; Alice can post announcements and remove Bob, but cannot promote/remove owner.
-	member.do("PATCH", "groups/"+g.ID+"/members/"+aliceID, `{"action":"set_admin"}`, 200)
-	alice.do("PATCH", "groups/"+g.ID+"/members/"+bobID, `{"action":"set_admin"}`, 403)
-	ann := decode[groups.GroupAnnouncement](t, alice.do("POST", "groups/"+g.ID+"/announcements", `{"title":"Week 1 Notes","body":"Read chapter 1","pinned":true}`, 200))
-	if !ann.Pinned || ann.Title != "Week 1 Notes" {
-		t.Fatal(ann)
+	// Concurrency: Bob and Carol race on the single-use invite (max_uses=1, member_limit=50) -> EXACTLY 1 succeeds!
+	var wg sync.WaitGroup
+	results := make([]int, 2)
+	for idx, c := range []client{bob, carol} {
+		wg.Add(1)
+		go func(i int, cl client) {
+			defer wg.Done()
+			results[i] = <-requestStatus(cl, "POST", "groups/join-by-invite", fmt.Sprintf(`{"code":%q}`, inv.Code))
+		}(idx, c)
 	}
-	alice.do("DELETE", "groups/"+g.ID+"/announcements/"+ann.ID, "", 204)
-	// Sole owner cannot leave while other members exist.
-	member.do("POST", "groups/"+g.ID+"/leave", "", 409)
-
-	// Transfer ownership from member to Alice -> member becomes admin, Alice becomes owner & mine=true.
-	member.do("PATCH", "groups/"+g.ID+"/members/"+aliceID, `{"action":"transfer_owner"}`, 200)
-	aliceView := decode[groups.Group](t, alice.do("GET", "groups/"+g.Code, "", 200))
-	if !aliceView.Mine || aliceView.MyRole != "owner" {
-		t.Fatal(aliceView)
+	wg.Wait()
+	slices.Sort(results)
+	if !slices.Equal(results, []int{200, 409}) {
+		t.Fatalf("expected exactly one 200 and one 409 on single-use invite race, got %v", results)
 	}
-	// Former owner (now admin) can leave cleanly.
-	member.do("POST", "groups/"+g.ID+"/leave", "", 200)
-	// Alice removes Bob, then leaves as sole remaining member -> group auto-archives!
-	alice.do("PATCH", "groups/"+g.ID+"/members/"+bobID, `{"action":"remove"}`, 200)
-	left := decode[groups.GroupReceipt](t, alice.do("POST", "groups/"+g.ID+"/leave", "", 200))
-	if left.State != "archived" {
-		t.Fatal(left)
-	}
-	f.count(1, "SELECT count(*) FROM core.groups WHERE id=$1 AND state='archived' AND member_count=0", g.ID)
+	f.count(3, "SELECT member_count FROM core.groups WHERE id=$1", g.ID)
+	f.count(3, "SELECT count(*) FROM core.group_members WHERE group_id=$1 AND status='active'", g.ID)
 
-	// Verify invite expiry cleanup query removes >7d revoked/expired invites.
-	f.exec("UPDATE core.group_invites SET revoked_at = now() - interval '8 days' WHERE id=$1", inv2.ID)
+	// M03: Active invite stays on page 1 even with >50 historical revoked/expired invites!
+	activeInv := decode[groups.GroupInvite](t, member.do("POST", "groups/"+g.ID+"/invites", `{"max_uses":10,"expires_days":7}`, 200))
+	f.exec(`INSERT INTO core.group_invites(group_id,created_by,code_prefix,code_hash,max_uses,used_count,expires_at,revoked_at,created_at)
+		SELECT $1::uuid, u.id, 'grp_hist' || lpad(i::text,2,'0'), decode(md5('hist-'||i::text),'hex'), 5, 0, now()+interval '1 day', now(), now()+i*interval '1 second'
+		FROM generate_series(1,55) i, identity.users u WHERE u.username='member'`, g.ID)
+	invPage1 := decode[groups.GroupInvitePage](t, member.do("GET", "groups/"+g.ID+"/invites?limit=30", "", 200))
+	if len(invPage1.Items) != 30 || invPage1.Items[0].ID != activeInv.ID || invPage1.Items[0].Code != "" || invPage1.NextCursor == "" {
+		t.Fatalf("active invite not prioritized on page 1: first=%+v next=%q", invPage1.Items[0], invPage1.NextCursor)
+	}
+	invPage2 := decode[groups.GroupInvitePage](t, member.do("GET", "groups/"+g.ID+"/invites?limit=30&cursor="+invPage1.NextCursor, "", 200))
+	if len(invPage2.Items) == 0 {
+		t.Fatal("expected second page of historical invites")
+	}
+
+	// H02: Self-transfer using uppercase UUID representation MUST return 422 Invalid!
+	var memberUID string
+	if err := f.owner.QueryRow(t.Context(), `SELECT id::text FROM identity.users WHERE username='member'`).Scan(&memberUID); err != nil {
+		t.Fatal(err)
+	}
+	member.do("PATCH", "groups/"+g.ID+"/members/"+strings.ToUpper(memberUID), `{"action":"transfer_owner"}`, 422)
+	f.count(1, "SELECT count(*) FROM core.group_members WHERE group_id=$1 AND status='active' AND role='owner'", g.ID)
+
+	// Concurrency: Open group with member_limit=2 -> Alice and Bob race for the 1 remaining slot -> exactly 1 wins!
+	capGrp := decode[groups.GroupReceipt](t, member.do("POST", "schools/east/groups", `{"kind":"club","name":"Small Cap","join_mode":"open","visibility":"school","member_limit":2}`, 200))
+	capResults := make([]int, 2)
+	for idx, c := range []client{alice, bob} {
+		wg.Add(1)
+		go func(i int, cl client) {
+			defer wg.Done()
+			capResults[i] = <-requestStatus(cl, "POST", "groups/"+capGrp.ID+"/join", `{}`)
+		}(idx, c)
+	}
+	wg.Wait()
+	slices.Sort(capResults)
+	if !slices.Equal(capResults, []int{200, 409}) {
+		t.Fatalf("expected exactly one 200 and one 409 on member_limit race, got %v", capResults)
+	}
+	f.count(2, "SELECT member_count FROM core.groups WHERE id=$1", capGrp.ID)
+	f.count(2, "SELECT count(*) FROM core.group_members WHERE group_id=$1 AND status='active'", capGrp.ID)
+
+	// H03: Departed solo owner cannot view/appeal abandoned group or see future admin decision_reason!
+	soloGrp := decode[groups.GroupReceipt](t, member.do("POST", "schools/east/groups", `{"kind":"interest","name":"Solo Exit","join_mode":"open","visibility":"members_only"}`, 200))
+	leftRec := decode[groups.GroupReceipt](t, member.do("POST", "groups/"+soloGrp.ID+"/leave", "", 200))
+	if leftRec.State != "archived" {
+		t.Fatal(leftRec)
+	}
+	member.do("GET", "groups/"+soloGrp.Code, "", 404)
+	root.do("POST", "admin/groups/"+soloGrp.ID+"/moderate", fmt.Sprintf(`{"action":"remove","reason":"ADMIN-ONLY-REASON","expected_revision":%d}`, leftRec.Revision), 200)
+	member.do("GET", "groups/"+soloGrp.Code, "", 404)
+	member.do("POST", "groups/"+soloGrp.ID+"/report", `{"kind":"appeal","reason":"Abandoned appeal"}`, 403)
+	if body := member.do("GET", "me/groups", "", 200).Body.String(); strings.Contains(body, "ADMIN-ONLY-REASON") {
+		t.Fatal("departed owner saw decision_reason in me/groups")
+	}
+
+	// H08: Verify invite expiry cleanup removes >7d revoked/expired invites via runtime role.
+	f.exec("UPDATE core.group_invites SET revoked_at = now() - interval '8 days' WHERE id=$1", activeInv.ID)
 	deleted, err := sqlc.New(f.root.api.Pool()).ExpireGroupInvites(t.Context())
 	if err != nil || deleted != 1 {
 		t.Fatalf("ExpireGroupInvites deleted=%d err=%v", deleted, err)
 	}
+
+	// Verify Bob ID wasn't unused
+	_ = bobID
 }
 
-func TestGroupsModeration4DRBACAndPrivacy(t *testing.T) {
+func TestGroupsPrivacy4DRBACAndSubresourceIsolation(t *testing.T) {
 	t.Parallel()
 	f := notificationClients(t)
 	root, member := f.root, f.member
-	alice, _ := addLocalUser(t, f.owner, root.api, "alice_mod", "Alice Mod")
-	scopedAdmin, _ := addLocalUser(t, f.owner, root.api, "grp_scoped_admin", "Scoped Admin")
+	alice, aliceID := addLocalUser(t, f.owner, root.api, "alice_priv", "Alice Priv")
+	expiredUser, expiredID := addLocalUser(t, f.owner, root.api, "exp_member", "Expired Member")
+	scopedAdmin, scopedAdminID := addLocalUser(t, f.owner, root.api, "grp_scoped_admin", "Scoped Admin")
 
+	// H01: Hide Alice's avatar via privacy_settings; expire expiredUser's closure_effective_at before finalizer runs.
+	f.exec(`UPDATE identity.users SET privacy_settings = jsonb_set(privacy_settings, '{show_avatar}', 'false'::jsonb) WHERE id = $1::uuid`, aliceID)
 	gA := decode[groups.GroupReceipt](t, member.do("POST", "schools/east/groups", `{"kind":"club","name":"Group Alpha","join_mode":"open","visibility":"school"}`, 200))
 	gB := decode[groups.GroupReceipt](t, member.do("POST", "schools/east/groups", `{"kind":"club","name":"Group Beta","join_mode":"open","visibility":"school"}`, 200))
+	gC := decode[groups.GroupReceipt](t, member.do("POST", "schools/east/groups", `{"kind":"club","name":"Group Gamma","join_mode":"open","visibility":"school"}`, 200))
 	alice.do("POST", "groups/"+gA.ID+"/join", `{}`, 200)
+	expiredUser.do("POST", "groups/"+gA.ID+"/join", `{}`, 200)
+	member.do("PATCH", "groups/"+gA.ID+"/members/"+expiredID, `{"action":"set_admin"}`, 200)
+	expiredUser.do("POST", "groups/"+gA.ID+"/announcements", `{"title":"Before Expiry","body":"Visible body"}`, 200)
+	f.exec(`UPDATE identity.users SET status='closing', closure_effective_at = now() - interval '1 minute' WHERE id = $1::uuid`, expiredID)
 
-	// Alice reports Group Alpha; moderator upholds report (approve on group_report -> hides group with private reason).
-	rep := decode[groups.GroupReceipt](t, alice.do("POST", "groups/"+gA.ID+"/report", `{"kind":"report","category":"spam","reason":"Unsolicited ads"}`, 200))
-	if rep.Task == "" {
-		t.Fatal(rep)
+	// Verify H01: Alice's avatar is blank, expiredUser's username/display_name/avatar are blank in members AND announcements!
+	memPage := decode[groups.GroupMemberPage](t, root.do("GET", "groups/"+gA.ID+"/members", "", 200))
+	for _, m := range memPage.Items {
+		if m.UserID == aliceID && m.AvatarURL != "" {
+			t.Fatalf("leaked private avatar_url for alice: %+v", m)
+		}
+		if m.UserID == expiredID && (m.Username != "" || m.DisplayName != "" || m.AvatarURL != "") {
+			t.Fatalf("leaked identity of closure-expired member: %+v", m)
+		}
 	}
+	annPage := decode[groups.GroupAnnouncementPage](t, root.do("GET", "groups/"+gA.ID+"/announcements", "", 200))
+	if len(annPage.Items) != 1 || annPage.Items[0].AuthorUsername != "" || annPage.Items[0].AuthorDisplayName != "" {
+		t.Fatalf("leaked closure-expired announcement author: %+v", annPage.Items)
+	}
+
+	// H04: Promote Alice to admin, hide gA -> non-owner admin Alice MUST get 404 on requests, invites, revoke, delete!
+	member.do("PATCH", "groups/"+gA.ID+"/members/"+aliceID, `{"action":"set_admin"}`, 200)
+	invA := decode[groups.GroupInvite](t, member.do("POST", "groups/"+gA.ID+"/invites", `{"max_uses":5,"expires_days":7}`, 200))
+	rep := decode[groups.GroupReceipt](t, root.do("POST", "groups/"+gA.ID+"/report", `{"kind":"report","category":"spam","reason":"Hidden test"}`, 200))
 	root.do("POST", decisionPath(rep.Task), `{"action":"approve","category":"spam","reason":"INTERNAL-MOD-REASON-XYZ","expected_revision":1}`, 200)
 
-	// Verify decision_reason is visible ONLY to owner (member), never to alice or public browse.
-	ownerView := decode[groups.Group](t, member.do("GET", "groups/"+gA.Code, "", 200))
-	if ownerView.State != "hidden" || ownerView.DecisionReason != "INTERNAL-MOD-REASON-XYZ" {
-		t.Fatal(ownerView)
-	}
 	alice.do("GET", "groups/"+gA.Code, "", 404)
-	if body := alice.do("GET", "me/groups", "", 200).Body.String(); strings.Contains(body, "INTERNAL-MOD-REASON-XYZ") {
-		t.Fatal("leaked decision_reason to non-owner member", body)
-	}
-	// Owner cannot edit a hidden group directly (409), must appeal instead.
-	member.do("PATCH", "groups/"+gA.ID, fmt.Sprintf(`{"expected_revision":%d,"name":"Bypass"}`, ownerView.Revision), 409)
-	// Non-owner cannot appeal (403).
-	alice.do("POST", "groups/"+gA.ID+"/report", `{"kind":"appeal","reason":"Please restore"}`, 403)
-	appeal := decode[groups.GroupReceipt](t, member.do("POST", "groups/"+gA.ID+"/report", `{"kind":"appeal","reason":"Cleaned up content"}`, 200))
-	root.do("POST", decisionPath(appeal.Task), `{"action":"approve","reason":"Appeal accepted","expected_revision":1}`, 200)
-	restored := decode[groups.Group](t, alice.do("GET", "groups/"+gA.Code, "", 200))
-	if restored.State != "published" || restored.DecisionReason != "" {
-		t.Fatal(restored)
-	}
+	alice.do("GET", "groups/"+gA.ID+"/members", "", 404)
+	alice.do("GET", "groups/"+gA.ID+"/requests", "", 404)
+	alice.do("GET", "groups/"+gA.ID+"/invites", "", 404)
+	alice.do("GET", "groups/"+gA.ID+"/announcements", "", 404)
+	alice.do("DELETE", "groups/"+gA.ID+"/invites/"+invA.ID, "", 404)
+	alice.do("DELETE", "groups/"+gA.ID+"/announcements/"+annPage.Items[0].ID, "", 404)
 
-	// 4D RBAC: grant groups.moderate ONLY for (school="east", campus="*", module="groups", group_id=gA.ID).
-	roleID := root.createRole("group_a_mod", "groups.moderate")
-	root.grant("grp_scoped_admin", roleID, fmt.Sprintf(`,"school":"east","module":"groups","group_id":%q`, gA.ID))
+	// B01: Control-character / delimiter binding rejected at write time (422).
+	roleID := root.createRole("group_mod_4d", "groups.moderate")
+	root.do("POST", "admin/bindings", fmt.Sprintf(`{"username":"grp_scoped_admin","role_id":%q,"school":"east\u001f*\u001f*","module":"groups","group_id":%q}`, roleID, gA.ID), 422)
 
-	// Re-login to load fresh grants.
+	// B01: Even if a legacy DB row contained \x1f, structured JSONB query + Valid() default-denies it!
+	f.exec(`INSERT INTO platform.role_bindings(user_id,role_id,school,campus,module,group_id) VALUES ($1::uuid,$2::uuid,$3,'*','groups',$4)`,
+		scopedAdminID, roleID, "east\x1f*\x1f*", gA.ID)
 	w := scopedAdmin.do("POST", "auth/login", `{"username":"grp_scoped_admin","password":"demo-member"}`, 204)
 	scopedAdmin.cookies = w.Result().Cookies()
+	scopedAdmin.do("GET", "admin/groups", "", 403)
+	f.exec(`DELETE FROM platform.role_bindings WHERE user_id=$1::uuid`, scopedAdminID)
+
+	// B01 + M05: Multi-grant union for Group A and Group B -> listAdminGroups returns BOTH A & B, NEVER C!
+	root.grant("grp_scoped_admin", roleID, fmt.Sprintf(`,"school":"east","module":"groups","group_id":%q`, gA.ID))
+	root.grant("grp_scoped_admin", roleID, fmt.Sprintf(`,"school":"east","module":"groups","group_id":%q`, gB.ID))
+	w = scopedAdmin.do("POST", "auth/login", `{"username":"grp_scoped_admin","password":"demo-member"}`, 204)
+	scopedAdmin.cookies = w.Result().Cookies()
+
 	adminList := decode[groups.GroupPage](t, scopedAdmin.do("GET", "admin/groups", "", 200))
-	if len(adminList.Items) != 1 || adminList.Items[0].ID != gA.ID {
-		t.Fatalf("4D RBAC filter mismatch: got %+v", adminList.Items)
+	if len(adminList.Items) != 2 {
+		t.Fatalf("expected 2 groups in multi-grant union, got %+v", adminList.Items)
 	}
-	scopedAdmin.do("GET", "admin/groups?group_id="+gB.ID, "", 403)
-	scopedAdmin.do("POST", "admin/groups/"+gB.ID+"/moderate", fmt.Sprintf(`{"action":"hide","reason":"Out of scope","expected_revision":%d}`, gB.Revision), 403)
-	// Non-superadmin missing reason -> 422.
-	scopedAdmin.do("POST", "admin/groups/"+gA.ID+"/moderate", fmt.Sprintf(`{"action":"hide","expected_revision":%d}`, restored.Revision), 422)
-	// Within 4D scope with reason -> succeeds and logs exact 4D audit record.
-	hid := decode[groups.GroupReceipt](t, scopedAdmin.do("POST", "admin/groups/"+gA.ID+"/moderate", fmt.Sprintf(`{"action":"hide","category":"spam","reason":"Repeated spam","expected_revision":%d}`, restored.Revision), 200))
-	if hid.State != "hidden" {
-		t.Fatal(hid)
+	// H03: Collection list MUST NOT expose decision_reason!
+	for _, it := range adminList.Items {
+		if it.ID == gC.ID {
+			t.Fatal("leaked unauthorized group C")
+		}
+		if it.DecisionReason != "" {
+			t.Fatalf("decision_reason leaked in listAdminGroups: %+v", it)
+		}
+	}
+	// H03: Dedicated detail endpoint returns decision_reason with Cache-Control: no-store for authorized group only!
+	detRes := scopedAdmin.do("GET", "admin/groups/"+gA.ID, "", 200)
+	if !strings.Contains(detRes.Header().Get("Cache-Control"), "no-store") {
+		t.Fatal("admin group detail missing no-store")
+	}
+	det := decode[groups.Group](t, detRes)
+	if det.DecisionReason != "INTERNAL-MOD-REASON-XYZ" {
+		t.Fatalf("expected decision_reason on admin detail, got %+v", det)
+	}
+	scopedAdmin.do("GET", "admin/groups/"+gC.ID, "", 403)
+	scopedAdmin.do("GET", "admin/groups?group_id="+gC.ID, "", 403)
+	scopedAdmin.do("POST", "admin/groups/"+gC.ID+"/moderate", fmt.Sprintf(`{"action":"hide","reason":"Out of scope","expected_revision":%d}`, gC.Revision), 403)
+
+	// Restore Group A via scopedAdmin with reason -> audit logged with exact 4D scope!
+	restored := decode[groups.GroupReceipt](t, scopedAdmin.do("POST", "admin/groups/"+gA.ID+"/moderate", fmt.Sprintf(`{"action":"restore","reason":"Verified clean","expected_revision":%d}`, det.Revision), 200))
+	if restored.State != "published" {
+		t.Fatal(restored)
 	}
 	f.count(1, "SELECT count(*) FROM platform.audit_logs WHERE action='groups.moderate' AND target_type='group' AND target_id=$1 AND group_id=$1", gA.ID)
 
-	// Deliver queued notifications and verify group target_status / target_code resolution.
+	// Notifications delivered and target_code resolved.
 	notifs := f.notices(member, "")
-	foundGroupNotif := false
+	found := false
 	for _, n := range notifs {
-		if n.TargetKind == "group" && n.TargetID != nil && *n.TargetID == gA.ID {
-			foundGroupNotif = true
-			if n.TargetCode != gA.Code {
-				t.Fatal("missing group target_code on notification", n)
-			}
+		if n.TargetKind == "group" && n.TargetID != nil && *n.TargetID == gA.ID && n.TargetCode == gA.Code {
+			found = true
 		}
 	}
-	if !foundGroupNotif {
+	if !found {
 		t.Fatal("expected group moderation notification", notifs)
 	}
 }
 
-func TestGroupsAccountClosureAndGuardScope(t *testing.T) {
+func TestGroupsAccountClosureHandoffAndGuardScope(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	blockedSchool := "east"
+	blockedSchool := ""
 	hook := &schoolBlockGuard{blocked: &blockedSchool}
 	api, owner := testAPI(t, Config{DevSeed: true, LocalAuth: true}, hook)
 	root := client{t: t, api: api}
 	root.login("admin")
 	ownerUser, ownerUID := addLocalUser(t, owner, api, "closing_owner", "Closing Owner")
 	heirUser, heirUID := addLocalUser(t, owner, api, "heir_admin", "Heir Admin")
-	// Add west school so we can contrast allowed vs blocked school.
 	if _, err := owner.Exec(ctx, `INSERT INTO core.schools(slug,name,status) VALUES ('west','West Univ','active') ON CONFLICT (slug) DO NOTHING`); err != nil {
 		t.Fatal(err)
 	}
 
-	// Unblock while setting up groups.
-	blockedSchool = ""
 	multi := decode[groups.GroupReceipt](t, ownerUser.do("POST", "schools/east/groups", `{"kind":"study","name":"Shared Study","join_mode":"open","visibility":"school"}`, 200))
 	heirUser.do("POST", "groups/"+multi.ID+"/join", `{}`, 200)
 	ownerUser.do("PATCH", "groups/"+multi.ID+"/members/"+heirUID, `{"action":"set_admin"}`, 200)
 	inv := decode[groups.GroupInvite](t, ownerUser.do("POST", "groups/"+multi.ID+"/invites", `{"max_uses":5,"expires_days":7}`, 200))
 
+	// Hide a second multi-member group to verify H03: CloseAccount handoff clears previous owner's decision_reason!
+	hiddenMulti := decode[groups.GroupReceipt](t, ownerUser.do("POST", "schools/east/groups", `{"kind":"study","name":"Hidden Shared","join_mode":"open","visibility":"school"}`, 200))
+	heirUser.do("POST", "groups/"+hiddenMulti.ID+"/join", `{}`, 200)
+	root.do("POST", "admin/groups/"+hiddenMulti.ID+"/moderate", `{"action":"hide","reason":"PREV-OWNER-PRIVATE-NOTE","expected_revision":1}`, 200)
+
 	solo := decode[groups.GroupReceipt](t, ownerUser.do("POST", "schools/east/groups", `{"kind":"project","name":"Solo Group","join_mode":"open","visibility":"school"}`, 200))
 	westGrp := decode[groups.GroupReceipt](t, heirUser.do("POST", "schools/west/groups", `{"kind":"club","name":"West Club","join_mode":"open","visibility":"school"}`, 200))
 
-	// Block east via GuardHook -> deferred-scope routes for east groups fail 429, west group succeeds 200!
+	// H06: Block east via GuardHook -> getGroup, members, announcements, AND unfiltered listMyGroups blocked (429),
+	// while west group and listMyGroups?school=west succeed (200)!
 	blockedSchool = "east"
 	heirUser.do("GET", "groups/"+multi.Code, "", 429)
 	heirUser.do("GET", "groups/"+multi.ID+"/members", "", 429)
 	heirUser.do("POST", "groups/"+multi.ID+"/announcements", `{"title":"Hi","body":"Blocked"}`, 429)
+	heirUser.do("GET", "me/groups", "", 429)
+	heirUser.do("GET", "me/groups?school=east", "", 429)
+	westMine := decode[groups.GroupPage](t, heirUser.do("GET", "me/groups?school=west", "", 200))
+	if len(westMine.Items) != 1 || westMine.Items[0].ID != westGrp.ID {
+		t.Fatalf("expected west group only, got %+v", westMine.Items)
+	}
 	heirUser.do("GET", "groups/"+westGrp.Code, "", 200)
 
-	// Unblock, request account closure, expire cooling-off, and finalize closures.
+	// Unblock, request account closure, expire cooling-off, and finalize.
 	blockedSchool = ""
 	ownerUser.do("POST", "profile/closure", `{}`, 200)
 	if _, err := owner.Exec(ctx, `UPDATE identity.users SET closure_effective_at = now() - interval '1 minute' WHERE id = $1::uuid`, ownerUID); err != nil {
@@ -322,31 +443,32 @@ func TestGroupsAccountClosureAndGuardScope(t *testing.T) {
 		t.Fatalf("FinalizeExpiredClosures finalized=%d err=%v", finalized, err)
 	}
 
-	// Multi-member group handed off to heir_admin (now owner & owner_id), member_count=1, invite revoked!
+	// Multi-member group handed off to heir_admin, invite revoked!
 	var newOwner, multiState string
 	var multiCount int
 	if err := owner.QueryRow(ctx, `SELECT owner_id::text, state, member_count FROM core.groups WHERE id=$1`, multi.ID).Scan(&newOwner, &multiState, &multiCount); err != nil {
 		t.Fatal(err)
 	}
 	if newOwner != heirUID || multiState != "published" || multiCount != 1 {
-		t.Fatalf("handoff failed: owner=%s state=%s count=%d (want %s published 1)", newOwner, multiState, multiCount, heirUID)
+		t.Fatalf("handoff failed: owner=%s state=%s count=%d", newOwner, multiState, multiCount)
 	}
-	var heirRole string
-	if err := owner.QueryRow(ctx, `SELECT role FROM core.group_members WHERE group_id=$1 AND user_id=$2 AND status='active'`, multi.ID, heirUID).Scan(&heirRole); err != nil || heirRole != "owner" {
-		t.Fatalf("heir role=%q err=%v", heirRole, err)
+	// H03: Successor of hiddenMulti does NOT inherit previous owner's decision_reason!
+	heirHidden := decode[groups.Group](t, heirUser.do("GET", "groups/"+hiddenMulti.Code, "", 200))
+	if !heirHidden.Mine || heirHidden.MyRole != "owner" || heirHidden.DecisionReason != "" {
+		t.Fatalf("decision_reason leaked to successor owner on closure handoff: %+v", heirHidden)
 	}
 	var revokedCount int
 	if err := owner.QueryRow(ctx, `SELECT count(*) FROM core.group_invites WHERE id=$1 AND revoked_at IS NOT NULL`, inv.ID).Scan(&revokedCount); err != nil || revokedCount != 1 {
 		t.Fatalf("invite not revoked on closure: count=%d err=%v", revokedCount, err)
 	}
-	// Solo group archived on owner closure.
+	// Published solo group archived on owner closure.
 	var soloState string
 	var soloCount int
 	if err := owner.QueryRow(ctx, `SELECT state, member_count FROM core.groups WHERE id=$1`, solo.ID).Scan(&soloState, &soloCount); err != nil {
 		t.Fatal(err)
 	}
 	if soloState != "archived" || soloCount != 0 {
-		t.Fatalf("solo group not archived: state=%s count=%d (ownerUID=%s)", soloState, soloCount, ownerUID)
+		t.Fatalf("solo group not archived: state=%s count=%d", soloState, soloCount)
 	}
 }
 

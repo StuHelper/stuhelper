@@ -2,17 +2,28 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Alert, Button, Drawer, Input, Select, Space, Table, Tag } from 'ant-design-vue'
-import { errorCode, useDebouncedValue, useErrorText, useRuntime } from '@stuhelper/vue-core'
-import { useFilter } from '../../shared/scope'
+import {
+  errorCode,
+  useDebouncedValue,
+  useErrorText,
+  useRuntime,
+  useSchoolScope,
+} from '@stuhelper/vue-core'
 import AdminPage from '../../shared/ui/AdminPage.vue'
 import ReasonInput from '../../shared/ui/ReasonInput.vue'
 import LoadState from '../../shared/ui/LoadState.vue'
 import { stateColor } from '../../shared/ui/state-color'
-import { useAdminGroups, useModerateGroup, type AdminGroup, type GroupAction } from './api'
+import {
+  useAdminGroupDetail,
+  useAdminGroups,
+  useModerateGroup,
+  type AdminGroup,
+  type GroupAction,
+} from './api'
 
 const { t } = useI18n()
 const { principal, sessionEpoch } = useRuntime()
-const selection = useFilter()
+const selectedSchool = useSchoolScope()
 const errorText = useErrorText()
 
 const state = ref<'' | AdminGroup['state']>('')
@@ -21,46 +32,69 @@ const campus = ref('')
 const groupId = ref('')
 const reason = ref('')
 
-const campusLocked = computed(() => selection.value.campus !== '*')
-const groupLocked = computed(() => selection.value.group_id !== '*')
+// Derive fine-grained 4D grants for groups.moderate without locking multi-group admins to grants[0].
+const groupGrants = computed(() => {
+  const school = selectedSchool.value || '*'
+  return (principal.value?.grants ?? []).filter(
+    (g) =>
+      g.permission === 'groups.moderate' &&
+      (g.module === '*' || g.module === 'groups') &&
+      (g.school === '*' || school === '*' || g.school === school),
+  )
+})
+
+const fixedCampus = computed(() => {
+  const grants = groupGrants.value
+  if (!grants.length || grants.some((g) => g.campus === '*')) return ''
+  const distinct = [...new Set(grants.map((g) => g.campus))]
+  return distinct.length === 1 ? distinct[0] : ''
+})
+
+const specificGroupIds = computed(() => {
+  const grants = groupGrants.value
+  if (!grants.length || grants.some((g) => g.group_id === '*')) return []
+  return [...new Set(grants.map((g) => g.group_id))]
+})
+
+const fixedGroupId = computed(() =>
+  specificGroupIds.value.length === 1 ? specificGroupIds.value[0] : '',
+)
+
+const campusLocked = computed(() => !!fixedCampus.value)
 
 watch(
-  [() => selection.value.school, () => selection.value.campus, () => selection.value.group_id],
-  ([, c, g]) => {
-    campus.value = c === '*' ? '' : c
-    groupId.value = g === '*' ? '' : g
+  [selectedSchool, fixedCampus, fixedGroupId],
+  ([, fc, fg]) => {
+    campus.value = fc
+    groupId.value = fg
   },
   { immediate: true, flush: 'sync' },
 )
 
-const resetOn = () => [
-  selection.value.school,
-  selection.value.campus,
-  selection.value.group_id,
-  state.value,
-]
+const resetOn = () => [selectedSchool.value, fixedCampus.value, fixedGroupId.value, state.value]
 const searchQuery = useDebouncedValue(() => q.value, { resetOn })
 const searchCampus = useDebouncedValue(() => campus.value.trim(), { resetOn })
-const searchGroupId = useDebouncedValue(() => groupId.value.trim(), { resetOn })
 
 const query = computed(() => ({
-  school: selection.value.school === '*' ? undefined : selection.value.school,
-  campus: campusLocked.value ? selection.value.campus : searchCampus.value || undefined,
-  group_id: groupLocked.value ? selection.value.group_id : searchGroupId.value || undefined,
+  school: selectedSchool.value || undefined,
+  campus: campusLocked.value ? fixedCampus.value : searchCampus.value || undefined,
+  group_id: fixedGroupId.value || groupId.value || undefined,
   state: state.value || undefined,
   q: searchQuery.value || undefined,
 }))
 
 const pages = useAdminGroups(() => query.value)
 const rows = computed(() => pages.data.value?.pages.flatMap((p) => p.items) ?? [])
-const item = ref<AdminGroup>()
+const selectedRow = ref<AdminGroup>()
+const detailQuery = useAdminGroupDetail(() => selectedRow.value?.id ?? '')
+const item = computed(() => detailQuery.data.value ?? selectedRow.value)
 const moderate = useModerateGroup()
 
-watch([() => JSON.stringify(query.value), sessionEpoch], () => (item.value = undefined), {
+watch([() => JSON.stringify(query.value), sessionEpoch], () => (selectedRow.value = undefined), {
   flush: 'sync',
 })
 watch(
-  item,
+  () => selectedRow.value?.id,
   () => {
     reason.value = ''
     moderate.reset()
@@ -74,7 +108,8 @@ const actions = computed<GroupAction[]>(() => {
   const out: GroupAction[] = []
   if (r.state === 'pending') out.push('approve')
   if (r.state === 'hidden' || r.state === 'removed') out.push('restore')
-  if (r.state !== 'removed' && r.state !== 'archived') out.push('hide', 'archive')
+  if (r.state !== 'removed' && r.state !== 'hidden') out.push('hide')
+  if (r.state === 'published') out.push('archive')
   if (r.state !== 'removed') out.push('remove')
   return out
 })
@@ -93,7 +128,7 @@ function submit(action: GroupAction) {
     },
     {
       onSuccess: () => {
-        item.value = undefined
+        selectedRow.value = undefined
         void pages.refetch()
       },
     },
@@ -118,17 +153,30 @@ const states: AdminGroup['state'][] = ['pending', 'published', 'hidden', 'archiv
         v-model:value="q"
         allow-clear
         :maxlength="128"
+        :aria-label="t('page.common.search')"
         :placeholder="t('page.common.search')"
       />
       <Input
         v-model:value="campus"
         :disabled="campusLocked"
         :allow-clear="!campusLocked"
+        :aria-label="t('scope.campus')"
         :placeholder="t('scope.campus')"
+      />
+      <Select
+        v-if="specificGroupIds.length > 1"
+        v-model:value="groupId"
+        class="min-w-44"
+        :aria-label="t('scope.group_id')"
+        :options="[
+          { value: '', label: t('page.common.all') },
+          ...specificGroupIds.map((gid) => ({ value: gid, label: gid })),
+        ]"
       />
       <Select
         v-model:value="state"
         class="min-w-36"
+        :aria-label="t('page.common.status')"
         :options="
           ['', ...states].map((value) => ({
             value,
@@ -140,7 +188,7 @@ const states: AdminGroup['state'][] = ['pending', 'published', 'hidden', 'archiv
 
     <LoadState
       :status="pages.error.value ? 'error' : pages.data.value ? 'ready' : 'loading'"
-      :error="errorCode(pages.error.value)"
+      :error="pages.error.value ? errorCode(pages.error.value) : ''"
       :empty="!rows.length"
       retain-rows
       @retry="pages.refetch()"
@@ -155,7 +203,8 @@ const states: AdminGroup['state'][] = ['pending', 'published', 'hidden', 'archiv
       >
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'name'">
-            <span class="break-words">{{ record.name }}</span> · <code>{{ record.short_code }}</code>
+            <span class="break-words">{{ record.name }}</span> ·
+            <code>{{ record.short_code }}</code>
           </template>
           <template v-else-if="column.key === 'members'">
             {{ record.member_count }} / {{ record.member_limit }}
@@ -166,7 +215,7 @@ const states: AdminGroup['state'][] = ['pending', 'published', 'hidden', 'archiv
           <Button
             v-else-if="column.key === 'actions'"
             type="link"
-            @click="item = record as AdminGroup"
+            @click="selectedRow = record as AdminGroup"
           >
             {{ t('groups.manage') }}
           </Button>
@@ -182,7 +231,12 @@ const states: AdminGroup['state'][] = ['pending', 'published', 'hidden', 'archiv
       </Button>
     </LoadState>
 
-    <Drawer :open="!!item" :title="item?.short_code" :width="480" @close="item = undefined">
+    <Drawer
+      :open="!!selectedRow"
+      :title="item?.short_code"
+      :width="480"
+      @close="selectedRow = undefined"
+    >
       <div v-if="item" class="grid gap-4 break-words">
         <strong>{{ item.name }}</strong>
         <p class="m-0">
@@ -192,6 +246,11 @@ const states: AdminGroup['state'][] = ['pending', 'published', 'hidden', 'archiv
         </p>
         <p v-if="item.tags.length" class="m-0">{{ item.tags.join(' · ') }}</p>
         <p v-if="item.description" class="whitespace-pre-wrap">{{ item.description }}</p>
+        <Alert
+          v-if="detailQuery.error.value"
+          type="error"
+          :message="errorText(detailQuery.error.value)"
+        />
         <Alert v-if="item.decision_reason" type="warning" :message="item.decision_reason" />
         <ReasonInput v-if="actions.length" v-model="reason" />
         <Space wrap>

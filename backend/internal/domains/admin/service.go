@@ -3,17 +3,31 @@ package admin
 import (
 	"context"
 	"encoding/json"
+	"regexp"
 	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+var validScopeDimensionRe = regexp.MustCompile(`^(\*|[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99})$`)
+
+func ValidScopeDimension(v string) bool {
+	return validScopeDimensionRe.MatchString(v)
+}
+
+func (s Scope) Valid() bool {
+	return ValidScopeDimension(s.School) &&
+		ValidScopeDimension(s.Campus) &&
+		ValidScopeDimension(s.Module) &&
+		ValidScopeDimension(s.GroupID)
+}
+
 type Scope struct {
-	School  string `json:"school,omitempty" default:"*" minLength:"1" maxLength:"100"`
-	Campus  string `json:"campus,omitempty" default:"*" minLength:"1" maxLength:"100"`
-	Module  string `json:"module,omitempty" default:"*" minLength:"1" maxLength:"100"`
-	GroupID string `json:"group_id,omitempty" default:"*" minLength:"1" maxLength:"100"`
+	School  string `json:"school,omitempty" default:"*" minLength:"1" maxLength:"100" pattern:"^(\\*|[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99})$"`
+	Campus  string `json:"campus,omitempty" default:"*" minLength:"1" maxLength:"100" pattern:"^(\\*|[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99})$"`
+	Module  string `json:"module,omitempty" default:"*" minLength:"1" maxLength:"100" pattern:"^(\\*|[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99})$"`
+	GroupID string `json:"group_id,omitempty" default:"*" minLength:"1" maxLength:"100" pattern:"^(\\*|[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99})$"`
 }
 
 type Position struct {
@@ -22,16 +36,16 @@ type Position struct {
 }
 
 type AuditEntry struct {
-	ID         string    `json:"id"`
-	Actor      string    `json:"actor_id"`
-	Action     string    `json:"action"`
-	TargetType string    `json:"target_type"`
-	Target     string    `json:"target_id"`
-	Before     any       `json:"before_value"`
-	After      any       `json:"after_value"`
-	Reason     string    `json:"reason"`
+	ID         string `json:"id"`
+	Actor      string `json:"actor_id"`
+	Action     string `json:"action"`
+	TargetType string `json:"target_type"`
+	Target     string `json:"target_id"`
+	Before     any    `json:"before_value"`
+	After      any    `json:"after_value"`
+	Reason     string `json:"reason"`
 	Scope
-	At         time.Time `json:"created_at"`
+	At time.Time `json:"created_at"`
 }
 
 type Page struct {

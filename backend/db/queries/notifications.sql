@@ -224,7 +224,11 @@ FROM core.notifications n LEFT JOIN LATERAL (
         OR (g.state IN ('published','archived') AND EXISTS(
             SELECT FROM core.group_members gm WHERE gm.group_id=g.id AND gm.user_id=n.owner_id AND gm.status='active'
         ))
-    ), g.owner_id=n.owner_id, g.name, g.short_code
+    ), (
+        g.owner_id=n.owner_id AND EXISTS(
+            SELECT FROM core.group_members gm WHERE gm.group_id=g.id AND gm.user_id=n.owner_id AND gm.status='active' AND gm.role='owner'
+        )
+    ), g.name, g.short_code
     FROM core.groups g JOIN core.schools s ON s.id=g.school_id AND s.status='active'
     WHERE n.target_kind='group' AND g.id=n.target_id
 ) t ON true

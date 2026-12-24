@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { KeyRound, Plus, Users } from 'lucide-vue-next'
-import { errorCode, useDebouncedValue } from '@stuhelper/vue-core'
+import { errorCode, isUncertainMutation, useDebouncedValue } from '@stuhelper/vue-core'
 import { useActiveSchool } from '../../shared/school'
 import { usePageFilters } from '../../shared/pageFilters'
 import { useToast } from '../../shared/ui/toast'
@@ -94,6 +94,10 @@ const inviteCode = ref('')
 
 const createGroup = useCreateGroup()
 const joinByInvite = useJoinByInvite()
+
+const uncertainOf = (err: unknown) => Boolean(err) && isUncertainMutation(err)
+const createUncertain = computed(() => uncertainOf(createGroup.error.value))
+const inviteUncertain = computed(() => uncertainOf(joinByInvite.error.value))
 
 function openCreate() {
   createGroup.reset()
@@ -197,79 +201,86 @@ function stateTone(state: Group['state']) {
 
     <TabBar v-model="viewTab" :tabs="tabs" :label="t('groups.title')" id-prefix="groups-view" />
 
-    <div v-if="viewTab === 'school' && school" class="tools">
-      <ChipScroller :label="t('groups.kind')" :active="f.kind">
-        <button
-          v-for="k in ['', ...groupKinds]"
-          :key="k"
-          class="d-chip"
-          type="button"
-          :aria-pressed="f.kind === k"
-          @click="replace({ kind: k })"
-        >
-          {{ k ? t('groups.kinds.' + k) : t('common.all') }}
-        </button>
-      </ChipScroller>
-      <SearchField
-        :model-value="f.q"
-        :aria-label="t('common.search')"
-        :placeholder="t('groups.searchPlaceholder')"
-        maxlength="128"
-        @update:model-value="replace({ q: $event })"
-      />
-      <AppSelect
-        class="select"
-        :aria-label="t('catalog.campus')"
-        :model-value="f.campus"
-        @update:model-value="replace({ campus: $event })"
-      >
-        <option value="">{{ t('catalog.campus') }} · {{ t('common.all') }}</option>
-        <option v-for="c in school.campuses" :key="c.id" :value="c.slug">{{ c.name }}</option>
-      </AppSelect>
-    </div>
-
-    <PagedState
-      :status="listStatus"
-      :error="errorCode(activeFeed.error.value)"
-      :count="rows.length"
-      :next="nextCursor"
-      :appending="activeFeed.isFetchingNextPage.value"
-      :empty-text="viewTab === 'mine' ? t('groups.emptyMine') : t('groups.empty')"
-      :filtered="viewTab === 'school' && Boolean(f.q || f.kind || f.campus)"
-      @retry="activeFeed.refetch()"
-      @more="activeFeed.fetchNextPage()"
+    <div
+      id="groups-view-panel"
+      role="tabpanel"
+      :aria-labelledby="'groups-view-tab-' + viewTab"
+      class="list-stack"
     >
-      <div class="grid-cards">
-        <article v-for="g in rows" :key="g.id" class="card group-card">
-          <div class="group-card-head">
-            <h2 class="group-title">
-              <RouterLink :to="groupPath(g.short_code)">{{ g.name }}</RouterLink>
-            </h2>
-            <StatusTag v-if="g.state !== 'published'" :tone="stateTone(g.state)">
-              {{ t('groups.states.' + g.state) }}
-            </StatusTag>
-          </div>
-          <div class="group-meta small muted">
-            <StatusTag tone="info">{{ t('groups.kinds.' + g.kind) }}</StatusTag>
-            <StatusTag>{{ t('groups.joinModes.' + g.join_mode) }}</StatusTag>
-            <span v-if="g.my_role" class="tag tag-success">{{
-              t('groups.roles.' + g.my_role)
-            }}</span>
-            <span v-else-if="g.my_request_state === 'pending'" class="tag tag-warning">{{
-              t('groups.requestPending')
-            }}</span>
-          </div>
-          <p v-if="g.description" class="excerpt muted">{{ g.description }}</p>
-          <div v-if="g.tags.length" class="group-meta">
-            <span v-for="tag in g.tags" :key="tag" class="tag">#{{ tag }}</span>
-          </div>
-          <div class="group-meta small muted">
-            <span><Users aria-hidden="true" /> {{ g.member_count }} / {{ g.member_limit }}</span>
-            <span>#{{ g.short_code }}</span>
-          </div>
-        </article>
+      <div v-if="viewTab === 'school' && school" class="tools">
+        <ChipScroller :label="t('groups.kind')" :active="f.kind">
+          <button
+            v-for="k in ['', ...groupKinds]"
+            :key="k"
+            class="d-chip"
+            type="button"
+            :aria-pressed="f.kind === k"
+            @click="replace({ kind: k })"
+          >
+            {{ k ? t('groups.kinds.' + k) : t('common.all') }}
+          </button>
+        </ChipScroller>
+        <SearchField
+          :model-value="f.q"
+          :aria-label="t('common.search')"
+          :placeholder="t('groups.searchPlaceholder')"
+          maxlength="128"
+          @update:model-value="replace({ q: $event })"
+        />
+        <AppSelect
+          class="select"
+          :aria-label="t('catalog.campus')"
+          :model-value="f.campus"
+          @update:model-value="replace({ campus: $event })"
+        >
+          <option value="">{{ t('catalog.campus') }} · {{ t('common.all') }}</option>
+          <option v-for="c in school.campuses" :key="c.id" :value="c.slug">{{ c.name }}</option>
+        </AppSelect>
       </div>
-    </PagedState>
+
+      <PagedState
+        :status="listStatus"
+        :error="activeFeed.error.value ? errorCode(activeFeed.error.value) : ''"
+        :count="rows.length"
+        :next="nextCursor"
+        :appending="activeFeed.isFetchingNextPage.value"
+        :empty-text="viewTab === 'mine' ? t('groups.emptyMine') : t('groups.empty')"
+        :filtered="viewTab === 'school' && Boolean(f.q || f.kind || f.campus)"
+        @retry="activeFeed.refetch()"
+        @more="activeFeed.fetchNextPage()"
+      >
+        <div class="grid-cards">
+          <article v-for="g in rows" :key="g.id" class="card group-card">
+            <div class="group-card-head">
+              <h2 class="group-title">
+                <RouterLink :to="groupPath(g.short_code)">{{ g.name }}</RouterLink>
+              </h2>
+              <StatusTag v-if="g.state !== 'published'" :tone="stateTone(g.state)">
+                {{ t('groups.states.' + g.state) }}
+              </StatusTag>
+            </div>
+            <div class="group-meta small muted">
+              <StatusTag tone="info">{{ t('groups.kinds.' + g.kind) }}</StatusTag>
+              <StatusTag>{{ t('groups.joinModes.' + g.join_mode) }}</StatusTag>
+              <span v-if="g.my_role" class="tag tag-success">{{
+                t('groups.roles.' + g.my_role)
+              }}</span>
+              <span v-else-if="g.my_request_state === 'pending'" class="tag tag-warning">{{
+                t('groups.requestPending')
+              }}</span>
+            </div>
+            <p v-if="g.description" class="excerpt muted">{{ g.description }}</p>
+            <div v-if="g.tags.length" class="group-meta">
+              <span v-for="tag in g.tags" :key="tag" class="tag">#{{ tag }}</span>
+            </div>
+            <div class="group-meta small muted">
+              <span><Users aria-hidden="true" /> {{ g.member_count }} / {{ g.member_limit }}</span>
+              <span>#{{ g.short_code }}</span>
+            </div>
+          </article>
+        </div>
+      </PagedState>
+    </div>
 
     <SheetDialog
       :open="createOpen"
@@ -277,11 +288,11 @@ function stateTone(state: Group['state']) {
       wide
       @close="
         () => {
-          if (!createGroup.isPending.value) createOpen = false
+          if (!createGroup.isPending.value && !createUncertain) createOpen = false
         }
       "
     >
-      <form class="form-stack" @submit.prevent="submitCreate">
+      <form class="group-form-stack" @submit.prevent="submitCreate">
         <label class="field">
           <span class="field-label">{{ t('groups.fields.name') }}</span>
           <input
@@ -291,12 +302,13 @@ function stateTone(state: Group['state']) {
             required
             minlength="2"
             maxlength="80"
+            :disabled="createUncertain"
           />
         </label>
-        <div class="form-row">
+        <div class="group-form-row">
           <label class="field">
             <span class="field-label">{{ t('groups.kind') }}</span>
-            <AppSelect v-model="form.kind">
+            <AppSelect v-model="form.kind" :disabled="createUncertain">
               <option v-for="k in groupKinds" :key="k" :value="k">
                 {{ t('groups.kinds.' + k) }}
               </option>
@@ -304,16 +316,16 @@ function stateTone(state: Group['state']) {
           </label>
           <label v-if="school?.campuses.length" class="field">
             <span class="field-label">{{ t('catalog.campus') }}</span>
-            <AppSelect v-model="form.campus_id">
+            <AppSelect v-model="form.campus_id" :disabled="createUncertain">
               <option value="">{{ t('common.all') }}</option>
               <option v-for="c in school.campuses" :key="c.id" :value="c.id">{{ c.name }}</option>
             </AppSelect>
           </label>
         </div>
-        <div class="form-row">
+        <div class="group-form-row">
           <label class="field">
             <span class="field-label">{{ t('groups.fields.joinMode') }}</span>
-            <AppSelect v-model="form.join_mode">
+            <AppSelect v-model="form.join_mode" :disabled="createUncertain">
               <option v-for="m in joinModes" :key="m" :value="m">
                 {{ t('groups.joinModes.' + m) }}
               </option>
@@ -321,7 +333,7 @@ function stateTone(state: Group['state']) {
           </label>
           <label class="field">
             <span class="field-label">{{ t('groups.fields.visibility') }}</span>
-            <AppSelect v-model="form.visibility">
+            <AppSelect v-model="form.visibility" :disabled="createUncertain">
               <option v-for="v in visibilities" :key="v" :value="v">
                 {{ t('groups.visibilities.' + v) }}
               </option>
@@ -335,6 +347,7 @@ function stateTone(state: Group['state']) {
               type="number"
               min="2"
               max="2000"
+              :disabled="createUncertain"
             />
           </label>
         </div>
@@ -346,20 +359,27 @@ function stateTone(state: Group['state']) {
             name="group-description"
             rows="3"
             maxlength="2000"
+            :disabled="createUncertain"
           />
         </label>
-        <TagInput v-model="form.tags" :label="t('groups.fields.tags')" :max="6" :max-length="32" />
+        <TagInput
+          v-model="form.tags"
+          :label="t('groups.fields.tags')"
+          :max="6"
+          :max-length="32"
+          :disabled="createUncertain"
+        />
         <MutationNotice
           :busy="createGroup.isPending.value"
-          :error="errorCode(createGroup.error.value)"
-          :uncertain="false"
+          :error="createGroup.error.value ? errorCode(createGroup.error.value) : ''"
+          :uncertain="createUncertain"
           @retry="submitCreate"
         />
         <div class="tools">
           <button
             class="btn btn-primary"
             type="submit"
-            :disabled="createGroup.isPending.value || form.name.trim().length < 2"
+            :disabled="createGroup.isPending.value || createUncertain || form.name.trim().length < 2"
           >
             {{ t('groups.createAction') }}
           </button>
@@ -372,11 +392,11 @@ function stateTone(state: Group['state']) {
       :title="t('groups.joinByInvite')"
       @close="
         () => {
-          if (!joinByInvite.isPending.value) inviteOpen = false
+          if (!joinByInvite.isPending.value && !inviteUncertain) inviteOpen = false
         }
       "
     >
-      <form class="form-stack" @submit.prevent="submitInvite">
+      <form class="group-form-stack" @submit.prevent="submitInvite">
         <label class="field">
           <span class="field-label">{{ t('groups.fields.inviteCode') }}</span>
           <input
@@ -386,19 +406,20 @@ function stateTone(state: Group['state']) {
             required
             minlength="12"
             maxlength="128"
+            :disabled="inviteUncertain"
           />
         </label>
         <MutationNotice
           :busy="joinByInvite.isPending.value"
-          :error="errorCode(joinByInvite.error.value)"
-          :uncertain="false"
+          :error="joinByInvite.error.value ? errorCode(joinByInvite.error.value) : ''"
+          :uncertain="inviteUncertain"
           @retry="submitInvite"
         />
         <div class="tools">
           <button
             class="btn btn-primary"
             type="submit"
-            :disabled="joinByInvite.isPending.value || inviteCode.trim().length < 12"
+            :disabled="joinByInvite.isPending.value || inviteUncertain || inviteCode.trim().length < 12"
           >
             {{ t('groups.joinAction') }}
           </button>

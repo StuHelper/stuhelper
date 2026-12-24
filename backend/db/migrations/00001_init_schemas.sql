@@ -943,6 +943,8 @@ CREATE INDEX group_members_user_active ON core.group_members (user_id, updated_a
     WHERE status = 'active';
 CREATE INDEX group_members_group_active ON core.group_members (group_id, role, joined_at ASC, user_id ASC)
     WHERE status = 'active';
+CREATE UNIQUE INDEX group_members_single_owner ON core.group_members (group_id)
+    WHERE status = 'active' AND role = 'owner';
 
 CREATE TABLE core.group_join_requests (
     id uuid PRIMARY KEY DEFAULT uuidv7(),

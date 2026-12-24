@@ -10,7 +10,8 @@
   min-inline-size: 0;
 }
 
-.groups-page .tools {
+.groups-page .tools,
+.group-form-stack .tools {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -74,15 +75,22 @@
   overflow-wrap: anywhere;
 }
 
-.groups-page .form-stack {
+/* Top-level form classes so Reka DialogPortal sheet content receives identical layout styling. */
+.group-form-stack {
   display: grid;
   gap: 0.875rem;
+  min-inline-size: 0;
 }
 
-.groups-page .form-row {
+.group-form-stack :where(label, div, input, textarea) {
+  min-inline-size: 0;
+}
+
+.group-form-row {
   display: grid;
   gap: 0.75rem;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  min-inline-size: 0;
 }
 
 .groups-page .list-stack {

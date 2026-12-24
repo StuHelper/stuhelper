@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,6 +24,7 @@ type browseInput struct {
 }
 
 type myGroupsInput struct {
+	School string `query:"school" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
 	Cursor string `query:"cursor" maxLength:"4096"`
 	Limit  int32  `query:"limit" default:"20" minimum:"1" maximum:"100"`
 }
@@ -36,6 +38,12 @@ type memberListInput struct {
 type requestListInput struct {
 	app.ResourceID
 	State  string `query:"state" enum:"pending,approved,rejected,canceled"`
+	Cursor string `query:"cursor" maxLength:"4096"`
+	Limit  int32  `query:"limit" default:"30" minimum:"1" maximum:"100"`
+}
+
+type inviteListInput struct {
+	app.ResourceID
 	Cursor string `query:"cursor" maxLength:"4096"`
 	Limit  int32  `query:"limit" default:"30" minimum:"1" maximum:"100"`
 }
@@ -57,6 +65,17 @@ type announcementCursor struct {
 	ID     string
 }
 
+type inviteCursor struct {
+	Active bool
+	At     time.Time
+	ID     string
+}
+
+var readOnlySnapshot = pgx.TxOptions{
+	IsoLevel:   pgx.RepeatableRead,
+	AccessMode: pgx.ReadOnly,
+}
+
 func nonNilTags(tags []string) []string {
 	if tags == nil {
 		return []string{}
@@ -64,8 +83,8 @@ func nonNilTags(tags []string) []string {
 	return tags
 }
 
-func canReadGroup(g sqlc.GetGroupAccessInfoRow, isActiveMember bool, uid string) bool {
-	if g.OwnerID == uid {
+func canReadGroup(g sqlc.GetGroupAccessInfoRow, member sqlc.GetGroupMemberRow, isActiveMember bool, uid string) bool {
+	if isActiveMember && member.Role == "owner" && g.OwnerID == uid {
 		return true
 	}
 	if g.State == "published" && g.Visibility == "school" {
@@ -117,7 +136,7 @@ func (e *Extension) registerReads(a *app.API) {
 		codec := app.Codec[timeCursor]{
 			Key:      []byte(a.Config().CursorKey),
 			MaxBytes: 256,
-			Scope:    fmt.Sprintf("groups.browse:%s:%s:%s:%s:%d", in.School, in.Campus, in.Kind, q, in.Limit),
+			Scope:    fmt.Sprintf("groups.browse:%s:%s:%s:%s:%s:%d", app.Current(ctx).ID, in.School, in.Campus, in.Kind, q, in.Limit),
 		}
 		var pos timeCursor
 		if in.Cursor != "" {
@@ -173,12 +192,12 @@ func (e *Extension) registerReads(a *app.API) {
 		return reply(page, nil)
 	})
 
-	app.Register(a, op("GET", "/api/v1/me/groups", "listMyGroups"), privatePolicy, func(ctx context.Context, in *myGroupsInput) (*out[GroupPage], error) {
+	app.Register(a, op("GET", "/api/v1/me/groups", "listMyGroups"), privateDeferred, func(ctx context.Context, in *myGroupsInput) (*out[GroupPage], error) {
 		uid := app.Current(ctx).ID
 		codec := app.Codec[timeCursor]{
 			Key:      []byte(a.Config().CursorKey),
 			MaxBytes: 256,
-			Scope:    fmt.Sprintf("groups.mine:%s:%d", uid, in.Limit),
+			Scope:    fmt.Sprintf("groups.mine:%s:%s:%d", uid, in.School, in.Limit),
 		}
 		var pos timeCursor
 		var err error
@@ -187,26 +206,94 @@ func (e *Extension) registerReads(a *app.API) {
 				return nil, err
 			}
 		}
-		rows, err := a.Queries().ListMyGroups(ctx, sqlc.ListMyGroupsParams{
-			Viewer:   uid,
-			LastID:   pos.ID,
-			LastTime: pgtype.Timestamptz{Time: pos.At, Valid: pos.ID != ""},
-			PageSize: in.Limit + 1,
-		})
-		if err != nil {
-			return nil, app.ResourceError(err)
-		}
-		page := GroupPage{Items: make([]Group, 0, min(len(rows), int(in.Limit)))}
-		for i, r := range rows {
-			if i == int(in.Limit) {
-				prev := rows[i-1]
-				page.NextCursor, err = codec.Encode(timeCursor{At: prev.SortTime.Time, ID: prev.ID})
-				if err != nil {
-					return nil, err
-				}
-				break
+		var page GroupPage
+		err = pgx.BeginTxFunc(ctx, a.Pool(), readOnlySnapshot, func(tx pgx.Tx) error {
+			if prob := a.CheckGuardScopeTx(ctx, tx, "listMyGroups", in.School); prob != nil {
+				return prob
 			}
-			page.Items = append(page.Items, Group{
+			rows, err := sqlc.New(tx).ListMyGroups(ctx, sqlc.ListMyGroupsParams{
+				Viewer:   uid,
+				School:   in.School,
+				LastID:   pos.ID,
+				LastTime: pgtype.Timestamptz{Time: pos.At, Valid: pos.ID != ""},
+				PageSize: in.Limit + 1,
+			})
+			if err != nil {
+				return err
+			}
+			if in.School == "" && len(rows) > 0 {
+				var schools []string
+				for _, r := range rows {
+					if !slices.Contains(schools, r.School) {
+						schools = append(schools, r.School)
+					}
+				}
+				slices.Sort(schools)
+				for _, s := range schools {
+					if prob := a.CheckGuardScopeTx(ctx, tx, "listMyGroups", s); prob != nil {
+						return prob
+					}
+				}
+			}
+			page.Items = make([]Group, 0, min(len(rows), int(in.Limit)))
+			for i, r := range rows {
+				if i == int(in.Limit) {
+					prev := rows[i-1]
+					page.NextCursor, err = codec.Encode(timeCursor{At: prev.SortTime.Time, ID: prev.ID})
+					return err
+				}
+				page.Items = append(page.Items, Group{
+					ID:             r.ID,
+					ShortCode:      r.ShortCode,
+					School:         r.School,
+					Campus:         r.Campus,
+					Kind:           r.Kind,
+					Name:           r.Name,
+					Description:    r.Description,
+					Tags:           nonNilTags(r.Tags),
+					JoinMode:       r.JoinMode,
+					Visibility:     r.Visibility,
+					MemberLimit:    r.MemberLimit,
+					MemberCount:    r.MemberCount,
+					State:          r.State,
+					DecisionReason: r.DecisionReason,
+					Revision:       r.Revision,
+					MyRole:         r.MyRole,
+					Mine:           r.Mine,
+					CreatedAt:      r.CreatedAt.Time,
+					UpdatedAt:      r.UpdatedAt.Time,
+				})
+			}
+			return nil
+		})
+		return reply(page, err)
+	})
+
+	app.Register(a, op("GET", basePath+"/{short_code}", "getGroup"), privateDeferred, func(ctx context.Context, in *ShortCodePath) (*out[Group], error) {
+		var item Group
+		err := pgx.BeginTxFunc(ctx, a.Pool(), readOnlySnapshot, func(tx pgx.Tx) error {
+			q := sqlc.New(tx)
+			school, serr := q.GroupSchoolByCode(ctx, in.Code)
+			if errors.Is(serr, pgx.ErrNoRows) {
+				if prob := a.CheckGuardScopeTx(ctx, tx, "getGroup", ""); prob != nil {
+					return prob
+				}
+				return pgx.ErrNoRows
+			}
+			if serr != nil {
+				return serr
+			}
+			if prob := a.CheckGuardScopeTx(ctx, tx, "getGroup", school); prob != nil {
+				return prob
+			}
+			r, err := q.GetGroupByCode(ctx, sqlc.GetGroupByCodeParams{
+				Viewer: app.Current(ctx).ID,
+				Code:   in.Code,
+			})
+			if err != nil {
+				return err
+			}
+			item = Group{
 				ID:             r.ID,
 				ShortCode:      r.ShortCode,
 				School:         r.School,
@@ -224,56 +311,13 @@ func (e *Extension) registerReads(a *app.API) {
 				Revision:       r.Revision,
 				MyRole:         r.MyRole,
 				Mine:           r.Mine,
+				MyRequestState: r.MyRequestState,
 				CreatedAt:      r.CreatedAt.Time,
 				UpdatedAt:      r.UpdatedAt.Time,
-			})
-		}
-		return reply(page, nil)
-	})
-
-	app.Register(a, op("GET", basePath+"/{short_code}", "getGroup"), readDeferred, func(ctx context.Context, in *ShortCodePath) (*out[Group], error) {
-		school, serr := a.Queries().GroupSchoolByCode(ctx, in.Code)
-		if errors.Is(serr, pgx.ErrNoRows) {
-			if prob := a.CheckGuardScope(ctx, "getGroup", ""); prob != nil {
-				return nil, prob
 			}
-			return nil, app.NotFound()
-		}
-		if serr != nil {
-			return nil, app.ResourceError(serr)
-		}
-		if prob := a.CheckGuardScope(ctx, "getGroup", school); prob != nil {
-			return nil, prob
-		}
-		r, err := a.Queries().GetGroupByCode(ctx, sqlc.GetGroupByCodeParams{
-			Viewer: app.Current(ctx).ID,
-			Code:   in.Code,
+			return nil
 		})
-		if err != nil {
-			return nil, app.ResourceError(err)
-		}
-		return reply(Group{
-			ID:             r.ID,
-			ShortCode:      r.ShortCode,
-			School:         r.School,
-			Campus:         r.Campus,
-			Kind:           r.Kind,
-			Name:           r.Name,
-			Description:    r.Description,
-			Tags:           nonNilTags(r.Tags),
-			JoinMode:       r.JoinMode,
-			Visibility:     r.Visibility,
-			MemberLimit:    r.MemberLimit,
-			MemberCount:    r.MemberCount,
-			State:          r.State,
-			DecisionReason: r.DecisionReason,
-			Revision:       r.Revision,
-			MyRole:         r.MyRole,
-			Mine:           r.Mine,
-			MyRequestState: r.MyRequestState,
-			CreatedAt:      r.CreatedAt.Time,
-			UpdatedAt:      r.UpdatedAt.Time,
-		}, nil)
+		return reply(item, err)
 	})
 
 	app.Register(a, op("GET", basePath+"/{id}/members", "listGroupMembers"), privateDeferred, func(ctx context.Context, in *memberListInput) (*out[GroupMemberPage], error) {
@@ -291,12 +335,12 @@ func (e *Extension) registerReads(a *app.API) {
 			}
 		}
 		var page GroupMemberPage
-		err = pgx.BeginTxFunc(ctx, a.Pool(), pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-			g, _, isActiveMember, err := loadReadableGroupTx(ctx, tx, a, "listGroupMembers", in.ID, uid)
+		err = pgx.BeginTxFunc(ctx, a.Pool(), readOnlySnapshot, func(tx pgx.Tx) error {
+			g, member, isActiveMember, err := loadReadableGroupTx(ctx, tx, a, "listGroupMembers", in.ID, uid)
 			if err != nil {
 				return err
 			}
-			if !canReadGroup(g, isActiveMember, uid) {
+			if !canReadGroup(g, member, isActiveMember, uid) {
 				return pgx.ErrNoRows
 			}
 			rows, err := sqlc.New(tx).ListGroupMembers(ctx, sqlc.ListGroupMembersParams{
@@ -344,12 +388,12 @@ func (e *Extension) registerReads(a *app.API) {
 			}
 		}
 		var page GroupJoinRequestPage
-		err = pgx.BeginTxFunc(ctx, a.Pool(), pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		err = pgx.BeginTxFunc(ctx, a.Pool(), readOnlySnapshot, func(tx pgx.Tx) error {
 			g, member, isActiveMember, err := loadReadableGroupTx(ctx, tx, a, "listGroupJoinRequests", in.ID, uid)
 			if err != nil {
 				return err
 			}
-			if g.State == "removed" {
+			if g.State == "removed" || !canReadGroup(g, member, isActiveMember, uid) {
 				return pgx.ErrNoRows
 			}
 			if !isActiveMember || (member.Role != "owner" && member.Role != "admin") {
@@ -390,26 +434,49 @@ func (e *Extension) registerReads(a *app.API) {
 		return reply(page, err)
 	})
 
-	app.Register(a, op("GET", basePath+"/{id}/invites", "listGroupInvites"), privateDeferred, func(ctx context.Context, in *app.ResourceID) (*out[[]GroupInvite], error) {
+	app.Register(a, op("GET", basePath+"/{id}/invites", "listGroupInvites"), privateDeferred, func(ctx context.Context, in *inviteListInput) (*out[GroupInvitePage], error) {
 		uid := app.Current(ctx).ID
-		var items []GroupInvite
-		err := pgx.BeginTxFunc(ctx, a.Pool(), pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		codec := app.Codec[inviteCursor]{
+			Key:      []byte(a.Config().CursorKey),
+			MaxBytes: 256,
+			Scope:    fmt.Sprintf("groups.invites:%s:%s:%d", uid, in.ID, in.Limit),
+		}
+		var pos inviteCursor
+		var err error
+		if in.Cursor != "" {
+			if pos, err = codec.Decode(in.Cursor); err != nil {
+				return nil, err
+			}
+		}
+		var page GroupInvitePage
+		err = pgx.BeginTxFunc(ctx, a.Pool(), readOnlySnapshot, func(tx pgx.Tx) error {
 			g, member, isActiveMember, err := loadReadableGroupTx(ctx, tx, a, "listGroupInvites", in.ID, uid)
 			if err != nil {
 				return err
 			}
-			if g.State == "removed" {
+			if g.State == "removed" || !canReadGroup(g, member, isActiveMember, uid) {
 				return pgx.ErrNoRows
 			}
 			if !isActiveMember || (member.Role != "owner" && member.Role != "admin") {
 				return app.Forbidden()
 			}
-			rows, err := sqlc.New(tx).ListGroupInvites(ctx, in.ID)
+			rows, err := sqlc.New(tx).ListGroupInvites(ctx, sqlc.ListGroupInvitesParams{
+				GroupID:    in.ID,
+				LastID:     pos.ID,
+				LastActive: pos.Active,
+				LastTime:   pgtype.Timestamptz{Time: pos.At, Valid: pos.ID != ""},
+				PageSize:   in.Limit + 1,
+			})
 			if err != nil {
 				return err
 			}
-			items = make([]GroupInvite, 0, len(rows))
-			for _, r := range rows {
+			page.Items = make([]GroupInvite, 0, min(len(rows), int(in.Limit)))
+			for i, r := range rows {
+				if i == int(in.Limit) {
+					prev := rows[i-1]
+					page.NextCursor, err = codec.Encode(inviteCursor{Active: prev.IsActive, At: prev.CreatedAt.Time, ID: prev.ID})
+					return err
+				}
 				inv := GroupInvite{
 					ID:         r.ID,
 					CodePrefix: r.CodePrefix,
@@ -422,11 +489,11 @@ func (e *Extension) registerReads(a *app.API) {
 					t := r.RevokedAt.Time
 					inv.RevokedAt = &t
 				}
-				items = append(items, inv)
+				page.Items = append(page.Items, inv)
 			}
 			return nil
 		})
-		return reply(items, err)
+		return reply(page, err)
 	})
 
 	app.Register(a, op("GET", basePath+"/{id}/announcements", "listGroupAnnouncements"), privateDeferred, func(ctx context.Context, in *announcementListInput) (*out[GroupAnnouncementPage], error) {
@@ -444,12 +511,12 @@ func (e *Extension) registerReads(a *app.API) {
 			}
 		}
 		var page GroupAnnouncementPage
-		err = pgx.BeginTxFunc(ctx, a.Pool(), pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-			g, _, isActiveMember, err := loadReadableGroupTx(ctx, tx, a, "listGroupAnnouncements", in.ID, uid)
+		err = pgx.BeginTxFunc(ctx, a.Pool(), readOnlySnapshot, func(tx pgx.Tx) error {
+			g, member, isActiveMember, err := loadReadableGroupTx(ctx, tx, a, "listGroupAnnouncements", in.ID, uid)
 			if err != nil {
 				return err
 			}
-			if !canReadGroup(g, isActiveMember, uid) {
+			if !canReadGroup(g, member, isActiveMember, uid) {
 				return pgx.ErrNoRows
 			}
 			rows, err := sqlc.New(tx).ListGroupAnnouncements(ctx, sqlc.ListGroupAnnouncementsParams{

@@ -1,5 +1,5 @@
 import { useInvalidateModeration } from '../../shared/moderationCache'
-import { useScopedMutation, useScopedPages } from '@stuhelper/vue-core'
+import { useScopedMutation, useScopedPages, useScopedQuery } from '@stuhelper/vue-core'
 import type { components, paths } from '@stuhelper/client-core'
 
 type Schema = components['schemas']
@@ -19,6 +19,21 @@ export function useAdminGroups(filters: () => Query) {
         })
       ).data!,
   })
+}
+
+export function useAdminGroupDetail(id: () => string) {
+  return useScopedQuery(
+    'admin-group-detail',
+    async (api) => {
+      if (!id()) return null
+      return (
+        await api().GET('/api/v1/admin/groups/{id}', {
+          params: { path: { id: id() } },
+        })
+      ).data!
+    },
+    () => id() || null,
+  )
 }
 
 export function useModerateGroup() {

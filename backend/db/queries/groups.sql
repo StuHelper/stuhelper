@@ -71,8 +71,10 @@ FOR UPDATE OF g;
 SELECT id FROM core.groups WHERE id = ANY(sqlc.arg(ids)::text[]::uuid[]) ORDER BY id FOR UPDATE;
 
 -- name: CountUserOwnedGroups :one
-SELECT count(*) FROM core.groups
-WHERE owner_id = sqlc.arg(uid)::text::uuid AND state IN ('pending','published','hidden');
+SELECT count(*)
+FROM core.groups g
+JOIN core.group_members gm ON gm.group_id = g.id AND gm.user_id = g.owner_id AND gm.status = 'active' AND gm.role = 'owner'
+WHERE g.owner_id = sqlc.arg(uid)::text::uuid AND g.state IN ('pending','published','hidden');
 
 -- name: CreateGroup :one
 INSERT INTO core.groups (
@@ -114,7 +116,7 @@ RETURNING state, revision, updated_at;
 
 -- name: SetGroupOwner :exec
 UPDATE core.groups
-SET owner_id = sqlc.arg(owner_id)::text::uuid, updated_at = now()
+SET owner_id = sqlc.arg(owner_id)::text::uuid, decision_reason = '', updated_at = now()
 WHERE id = sqlc.arg(id)::text::uuid;
 
 -- name: TransitionGroupState :one
@@ -190,26 +192,27 @@ SELECT
     g.member_limit,
     g.member_count,
     g.state,
-    CASE WHEN g.owner_id = sqlc.arg(viewer)::text::uuid THEN g.decision_reason ELSE '' END::text AS decision_reason,
+    CASE WHEN g.owner_id = sqlc.arg(viewer)::text::uuid AND gm.role = 'owner' THEN g.decision_reason ELSE '' END::text AS decision_reason,
     g.revision,
     g.created_at,
     g.updated_at,
-    coalesce(gm.role, '')::text AS my_role,
-    (g.owner_id = sqlc.arg(viewer)::text::uuid)::boolean AS mine,
-    coalesce(gm.updated_at, g.updated_at)::timestamptz AS sort_time
+    gm.role AS my_role,
+    (g.owner_id = sqlc.arg(viewer)::text::uuid AND gm.role = 'owner')::boolean AS mine,
+    gm.updated_at AS sort_time
 FROM core.groups g
 JOIN core.schools s ON s.id = g.school_id AND s.status = 'active'
 LEFT JOIN core.campuses c ON c.id = g.campus_id AND c.status = 'active'
-LEFT JOIN core.group_members gm ON gm.group_id = g.id AND gm.user_id = sqlc.arg(viewer)::text::uuid AND gm.status = 'active'
-WHERE (
-    (gm.user_id IS NOT NULL AND g.state IN ('published','archived'))
-    OR (g.owner_id = sqlc.arg(viewer)::text::uuid AND g.state IN ('pending','published','hidden','removed'))
-)
+JOIN core.group_members gm ON gm.group_id = g.id AND gm.user_id = sqlc.arg(viewer)::text::uuid AND gm.status = 'active'
+WHERE (sqlc.arg(school)::text = '' OR s.slug = sqlc.arg(school)::text)
+  AND (
+      g.state IN ('published','archived')
+      OR (g.owner_id = sqlc.arg(viewer)::text::uuid AND gm.role = 'owner' AND g.state IN ('pending','hidden','removed'))
+  )
   AND (
       sqlc.arg(last_id)::text = ''
-      OR (coalesce(gm.updated_at, g.updated_at), g.id) < (sqlc.arg(last_time)::timestamptz, sqlc.arg(last_id)::text::uuid)
+      OR (gm.updated_at, g.id) < (sqlc.arg(last_time)::timestamptz, sqlc.arg(last_id)::text::uuid)
   )
-ORDER BY coalesce(gm.updated_at, g.updated_at) DESC, g.id DESC
+ORDER BY gm.updated_at DESC, g.id DESC
 LIMIT sqlc.arg(page_size)::int;
 
 -- name: GetGroupByCode :one
@@ -227,12 +230,12 @@ SELECT
     g.member_limit,
     g.member_count,
     g.state,
-    CASE WHEN g.owner_id = sqlc.arg(viewer)::text::uuid THEN g.decision_reason ELSE '' END::text AS decision_reason,
+    CASE WHEN g.owner_id = sqlc.arg(viewer)::text::uuid AND gm.role = 'owner' THEN g.decision_reason ELSE '' END::text AS decision_reason,
     g.revision,
     g.created_at,
     g.updated_at,
     coalesce(gm.role, '')::text AS my_role,
-    (g.owner_id = sqlc.arg(viewer)::text::uuid)::boolean AS mine,
+    (g.owner_id = sqlc.arg(viewer)::text::uuid AND gm.role = 'owner')::boolean AS mine,
     coalesce(jr.state, '')::text AS my_request_state
 FROM core.groups g
 JOIN core.schools s ON s.id = g.school_id AND s.status = 'active'
@@ -243,10 +246,54 @@ WHERE g.short_code = sqlc.arg(code)::text
   AND (
       (g.state = 'published' AND g.visibility = 'school')
       OR (gm.user_id IS NOT NULL AND g.state IN ('published','archived'))
-      OR g.owner_id = sqlc.arg(viewer)::text::uuid
+      OR (g.owner_id = sqlc.arg(viewer)::text::uuid AND gm.role = 'owner')
   );
 
 -- name: ListAdminGroups :many
+SELECT
+    g.id::text AS id,
+    g.short_code,
+    s.slug AS school,
+    coalesce(c.slug, '')::text AS campus,
+    g.kind,
+    g.name,
+    g.description,
+    g.tags,
+    g.join_mode,
+    g.visibility,
+    g.member_limit,
+    g.member_count,
+    g.state,
+    g.revision,
+    g.created_at,
+    g.updated_at
+FROM core.groups g
+JOIN core.schools s ON s.id = g.school_id
+LEFT JOIN core.campuses c ON c.id = g.campus_id
+WHERE (sqlc.arg(school)::text = '' OR s.slug = sqlc.arg(school)::text)
+  AND (sqlc.arg(campus)::text = '' OR coalesce(c.slug, '') = sqlc.arg(campus)::text)
+  AND (sqlc.arg(group_id)::text = '' OR g.id::text = sqlc.arg(group_id)::text)
+  AND (sqlc.arg(state)::text = '' OR g.state = sqlc.arg(state)::text)
+  AND (
+      sqlc.arg(query)::text = ''
+      OR g.short_code = sqlc.arg(query)::text
+      OR strpos(lower(g.name || ' ' || g.description), lower(sqlc.arg(query)::text)) > 0
+  )
+  AND EXISTS (
+      SELECT 1
+      FROM jsonb_to_recordset(sqlc.arg(grant_scopes)::jsonb) AS gr(school text, campus text, group_id text)
+      WHERE (gr.school = '*' OR gr.school = s.slug)
+        AND (gr.campus = '*' OR (c.slug IS NOT NULL AND gr.campus = c.slug))
+        AND (gr.group_id = '*' OR gr.group_id = g.id::text)
+  )
+  AND (
+      sqlc.arg(last_id)::text = ''
+      OR (g.updated_at, g.id) < (sqlc.arg(last_time)::timestamptz, sqlc.arg(last_id)::text::uuid)
+  )
+ORDER BY g.updated_at DESC, g.id DESC
+LIMIT sqlc.arg(page_size)::int;
+
+-- name: GetAdminGroup :one
 SELECT
     g.id::text AS id,
     g.short_code,
@@ -268,28 +315,7 @@ SELECT
 FROM core.groups g
 JOIN core.schools s ON s.id = g.school_id
 LEFT JOIN core.campuses c ON c.id = g.campus_id
-WHERE (sqlc.arg(school)::text = '' OR s.slug = sqlc.arg(school)::text)
-  AND (sqlc.arg(campus)::text = '' OR coalesce(c.slug, '') = sqlc.arg(campus)::text)
-  AND (sqlc.arg(group_id)::text = '' OR g.id::text = sqlc.arg(group_id)::text)
-  AND (sqlc.arg(state)::text = '' OR g.state = sqlc.arg(state)::text)
-  AND (
-      sqlc.arg(query)::text = ''
-      OR g.short_code = sqlc.arg(query)::text
-      OR strpos(lower(g.name || ' ' || g.description), lower(sqlc.arg(query)::text)) > 0
-  )
-  AND EXISTS (
-      SELECT 1
-      FROM unnest(sqlc.arg(grant_scopes)::text[]) AS gs
-      WHERE (split_part(gs, chr(31), 1) = '*' OR split_part(gs, chr(31), 1) = s.slug)
-        AND (split_part(gs, chr(31), 2) = '*' OR (c.slug IS NOT NULL AND split_part(gs, chr(31), 2) = c.slug))
-        AND (split_part(gs, chr(31), 3) = '*' OR split_part(gs, chr(31), 3) = g.id::text)
-  )
-  AND (
-      sqlc.arg(last_id)::text = ''
-      OR (g.updated_at, g.id) < (sqlc.arg(last_time)::timestamptz, sqlc.arg(last_id)::text::uuid)
-  )
-ORDER BY g.updated_at DESC, g.id DESC
-LIMIT sqlc.arg(page_size)::int;
+WHERE g.id = sqlc.arg(id)::text::uuid;
 
 -- name: PreviewGroup :one
 SELECT
@@ -315,7 +341,8 @@ ON CONFLICT (group_id, user_id) DO UPDATE
 SET role = excluded.role, status = 'active', joined_at = CASE WHEN core.group_members.status <> 'active' THEN now() ELSE core.group_members.joined_at END, updated_at = now();
 
 -- name: GetGroupMember :one
-SELECT gm.role, gm.status, gm.joined_at, gm.updated_at, (u.status = 'active')::boolean AS user_active
+SELECT gm.role, gm.status, gm.joined_at, gm.updated_at,
+    (u.status = 'active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now()))::boolean AS user_active
 FROM core.group_members gm
 JOIN identity.users u ON u.id = gm.user_id
 WHERE gm.group_id = sqlc.arg(group_id)::text::uuid AND gm.user_id = sqlc.arg(user_id)::text::uuid;
@@ -323,9 +350,13 @@ WHERE gm.group_id = sqlc.arg(group_id)::text::uuid AND gm.user_id = sqlc.arg(use
 -- name: ListGroupMembers :many
 SELECT
     gm.user_id::text AS user_id,
-    u.username,
-    u.display_name,
-    u.avatar_url,
+    CASE WHEN u.status = 'active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
+         THEN u.username ELSE '' END::text AS username,
+    CASE WHEN u.status = 'active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
+         THEN u.display_name ELSE '' END::text AS display_name,
+    CASE WHEN u.status = 'active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
+          AND coalesce(u.privacy_settings->>'show_avatar', 'true') = 'true'
+         THEN u.avatar_url ELSE '' END::text AS avatar_url,
     gm.role,
     gm.joined_at
 FROM core.group_members gm
@@ -368,7 +399,7 @@ WHERE group_id = sqlc.arg(group_id)::text::uuid
 -- name: NextGroupOwnerCandidate :one
 SELECT gm.user_id::text AS user_id
 FROM core.group_members gm
-JOIN identity.users u ON u.id = gm.user_id AND u.status = 'active'
+JOIN identity.users u ON u.id = gm.user_id AND u.status = 'active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
 WHERE gm.group_id = sqlc.arg(group_id)::text::uuid
   AND gm.status = 'active'
   AND gm.user_id <> sqlc.arg(exclude_uid)::text::uuid
@@ -386,9 +417,13 @@ RETURNING id::text AS id, state, created_at, updated_at;
 SELECT
     jr.id::text AS id,
     jr.applicant_id::text AS applicant_id,
-    u.username,
-    u.display_name,
-    u.avatar_url,
+    CASE WHEN u.status = 'active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
+         THEN u.username ELSE '' END::text AS username,
+    CASE WHEN u.status = 'active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
+         THEN u.display_name ELSE '' END::text AS display_name,
+    CASE WHEN u.status = 'active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
+          AND coalesce(u.privacy_settings->>'show_avatar', 'true') = 'true'
+         THEN u.avatar_url ELSE '' END::text AS avatar_url,
     jr.message,
     jr.state,
     jr.review_note,
@@ -411,7 +446,7 @@ SELECT
     jr.group_id::text AS group_id,
     jr.applicant_id::text AS applicant_id,
     jr.state,
-    (u.status = 'active')::boolean AS applicant_active
+    (u.status = 'active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now()))::boolean AS applicant_active
 FROM core.group_join_requests jr
 JOIN identity.users u ON u.id = jr.applicant_id
 WHERE jr.id = sqlc.arg(id)::text::uuid AND jr.group_id = sqlc.arg(group_id)::text::uuid
@@ -427,6 +462,11 @@ RETURNING id::text AS id, applicant_id::text AS applicant_id, state, review_note
 UPDATE core.group_join_requests
 SET state = 'canceled', updated_at = now()
 WHERE group_id = sqlc.arg(group_id)::text::uuid AND applicant_id = sqlc.arg(applicant_id)::text::uuid AND state = 'pending';
+
+-- name: CancelAllPendingGroupRequests :exec
+UPDATE core.group_join_requests
+SET state = 'canceled', updated_at = now()
+WHERE group_id = sqlc.arg(group_id)::text::uuid AND state = 'pending';
 
 -- name: CountActiveGroupInvites :one
 SELECT count(*) FROM core.group_invites
@@ -445,11 +485,24 @@ VALUES (
 RETURNING id::text AS id, code_prefix, max_uses, used_count, expires_at, created_at;
 
 -- name: ListGroupInvites :many
-SELECT id::text AS id, code_prefix, max_uses, used_count, expires_at, revoked_at, created_at
+SELECT
+    id::text AS id,
+    code_prefix,
+    max_uses,
+    used_count,
+    expires_at,
+    revoked_at,
+    created_at,
+    (revoked_at IS NULL AND expires_at > now() AND used_count < max_uses)::boolean AS is_active
 FROM core.group_invites
 WHERE group_id = sqlc.arg(group_id)::text::uuid
-ORDER BY created_at DESC, id DESC
-LIMIT 50;
+  AND (
+      sqlc.arg(last_id)::text = ''
+      OR ((revoked_at IS NULL AND expires_at > now() AND used_count < max_uses), created_at, id)
+         < (sqlc.arg(last_active)::boolean, sqlc.arg(last_time)::timestamptz, sqlc.arg(last_id)::text::uuid)
+  )
+ORDER BY (revoked_at IS NULL AND expires_at > now() AND used_count < max_uses) DESC, created_at DESC, id DESC
+LIMIT sqlc.arg(page_size)::int;
 
 -- name: LockGroupInviteByHash :one
 SELECT id::text AS id, group_id::text AS group_id, max_uses, used_count, expires_at, revoked_at
@@ -479,8 +532,10 @@ DELETE FROM core.group_invites i WHERE i.ctid = ANY(ARRAY(
 SELECT
     a.id::text AS id,
     a.author_id::text AS author_id,
-    u.username AS author_username,
-    u.display_name AS author_display_name,
+    CASE WHEN u.status = 'active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
+         THEN u.username ELSE '' END::text AS author_username,
+    CASE WHEN u.status = 'active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
+         THEN u.display_name ELSE '' END::text AS author_display_name,
     a.title,
     a.body,
     a.pinned,
@@ -523,24 +578,43 @@ LIMIT 2000;
 
 -- name: SyncGroupTasks :exec
 UPDATE platform.moderation_tasks
-SET target_revision = sqlc.arg(revision)::int, search_text = sqlc.arg(search_text)::text, updated_at = now()
+SET target_revision = sqlc.arg(revision)::int,
+    search_text = sqlc.arg(search_text)::text,
+    revision = revision + 1,
+    updated_at = now()
 WHERE module = 'groups' AND target_id = sqlc.arg(target_id)::text::uuid
   AND state IN ('waiting','claimed');
 
 -- name: FailGroupTasks :exec
 UPDATE platform.moderation_tasks
-SET state = 'failed', updated_at = now()
+SET state = 'failed', revision = revision + 1, updated_at = now()
 WHERE module = 'groups' AND target_id = sqlc.arg(target_id)::text::uuid
   AND state IN ('waiting','claimed')
   AND (sqlc.arg(except_id)::text = '' OR id <> sqlc.arg(except_id)::text::uuid);
 
 -- name: LockUserGroupsForClosure :many
-SELECT g.id::text AS id, coalesce(gm.role, '')::text AS role
+SELECT g.id::text AS id
 FROM core.groups g
-LEFT JOIN core.group_members gm ON gm.group_id = g.id AND gm.user_id = sqlc.arg(uid)::text::uuid AND gm.status = 'active'
-WHERE gm.user_id IS NOT NULL OR g.owner_id = sqlc.arg(uid)::text::uuid
+WHERE g.owner_id = sqlc.arg(uid)::text::uuid
+   OR EXISTS (
+       SELECT 1 FROM core.group_members gm
+       WHERE gm.group_id = g.id AND gm.user_id = sqlc.arg(uid)::text::uuid AND gm.status = 'active'
+   )
 ORDER BY g.id ASC
 FOR UPDATE OF g;
+
+-- name: GetGroupClosureState :one
+SELECT
+    g.id::text AS id,
+    g.state,
+    g.owner_id::text AS owner_id,
+    g.short_code,
+    g.name,
+    g.description,
+    coalesce(gm.role, '')::text AS member_role
+FROM core.groups g
+LEFT JOIN core.group_members gm ON gm.group_id = g.id AND gm.user_id = sqlc.arg(uid)::text::uuid AND gm.status = 'active'
+WHERE g.id = sqlc.arg(group_id)::text::uuid;
 
 -- name: CancelUserGroupJoinRequests :exec
 UPDATE core.group_join_requests
@@ -554,9 +628,9 @@ WHERE created_by = sqlc.arg(uid)::text::uuid AND revoked_at IS NULL;
 
 -- name: CloseGroupTasksForUser :exec
 UPDATE platform.moderation_tasks
-SET state = 'failed', updated_at = now()
+SET state = 'failed', revision = revision + 1, updated_at = now()
 WHERE module = 'groups' AND state IN ('waiting','claimed')
-  AND target_id IN (SELECT id FROM core.groups WHERE owner_id = sqlc.arg(uid)::text::uuid AND state IN ('pending','archived'));
+  AND target_id IN (SELECT id FROM core.groups WHERE owner_id = sqlc.arg(uid)::text::uuid AND state IN ('pending','removed'));
 
 -- name: SeedGroups :exec
 INSERT INTO core.groups (id, short_code, school_id, campus_id, creator_id, owner_id, kind, name, description, tags, join_mode, visibility, member_limit, member_count, state)

@@ -153,6 +153,17 @@ func (q *Queries) BrowseSchoolGroups(ctx context.Context, arg BrowseSchoolGroups
 	return items, nil
 }
 
+const cancelAllPendingGroupRequests = `-- name: CancelAllPendingGroupRequests :exec
+UPDATE core.group_join_requests
+SET state = 'canceled', updated_at = now()
+WHERE group_id = $1::text::uuid AND state = 'pending'
+`
+
+func (q *Queries) CancelAllPendingGroupRequests(ctx context.Context, groupID string) error {
+	_, err := q.db.Exec(ctx, cancelAllPendingGroupRequests, groupID)
+	return err
+}
+
 const cancelPendingGroupRequest = `-- name: CancelPendingGroupRequest :exec
 UPDATE core.group_join_requests
 SET state = 'canceled', updated_at = now()
@@ -182,9 +193,9 @@ func (q *Queries) CancelUserGroupJoinRequests(ctx context.Context, uid string) e
 
 const closeGroupTasksForUser = `-- name: CloseGroupTasksForUser :exec
 UPDATE platform.moderation_tasks
-SET state = 'failed', updated_at = now()
+SET state = 'failed', revision = revision + 1, updated_at = now()
 WHERE module = 'groups' AND state IN ('waiting','claimed')
-  AND target_id IN (SELECT id FROM core.groups WHERE owner_id = $1::text::uuid AND state IN ('pending','archived'))
+  AND target_id IN (SELECT id FROM core.groups WHERE owner_id = $1::text::uuid AND state IN ('pending','removed'))
 `
 
 func (q *Queries) CloseGroupTasksForUser(ctx context.Context, uid string) error {
@@ -217,8 +228,10 @@ func (q *Queries) CountGroupOwners(ctx context.Context, groupID string) (int64, 
 }
 
 const countUserOwnedGroups = `-- name: CountUserOwnedGroups :one
-SELECT count(*) FROM core.groups
-WHERE owner_id = $1::text::uuid AND state IN ('pending','published','hidden')
+SELECT count(*)
+FROM core.groups g
+JOIN core.group_members gm ON gm.group_id = g.id AND gm.user_id = g.owner_id AND gm.status = 'active' AND gm.role = 'owner'
+WHERE g.owner_id = $1::text::uuid AND g.state IN ('pending','published','hidden')
 `
 
 func (q *Queries) CountUserOwnedGroups(ctx context.Context, uid string) (int64, error) {
@@ -516,7 +529,7 @@ func (q *Queries) ExpireGroupInvites(ctx context.Context) (int64, error) {
 
 const failGroupTasks = `-- name: FailGroupTasks :exec
 UPDATE platform.moderation_tasks
-SET state = 'failed', updated_at = now()
+SET state = 'failed', revision = revision + 1, updated_at = now()
 WHERE module = 'groups' AND target_id = $1::text::uuid
   AND state IN ('waiting','claimed')
   AND ($2::text = '' OR id <> $2::text::uuid)
@@ -530,6 +543,76 @@ type FailGroupTasksParams struct {
 func (q *Queries) FailGroupTasks(ctx context.Context, arg FailGroupTasksParams) error {
 	_, err := q.db.Exec(ctx, failGroupTasks, arg.TargetID, arg.ExceptID)
 	return err
+}
+
+const getAdminGroup = `-- name: GetAdminGroup :one
+SELECT
+    g.id::text AS id,
+    g.short_code,
+    s.slug AS school,
+    coalesce(c.slug, '')::text AS campus,
+    g.kind,
+    g.name,
+    g.description,
+    g.tags,
+    g.join_mode,
+    g.visibility,
+    g.member_limit,
+    g.member_count,
+    g.state,
+    g.decision_reason,
+    g.revision,
+    g.created_at,
+    g.updated_at
+FROM core.groups g
+JOIN core.schools s ON s.id = g.school_id
+LEFT JOIN core.campuses c ON c.id = g.campus_id
+WHERE g.id = $1::text::uuid
+`
+
+type GetAdminGroupRow struct {
+	ID             string             `json:"id"`
+	ShortCode      string             `json:"short_code"`
+	School         string             `json:"school"`
+	Campus         string             `json:"campus"`
+	Kind           string             `json:"kind"`
+	Name           string             `json:"name"`
+	Description    string             `json:"description"`
+	Tags           []string           `json:"tags"`
+	JoinMode       string             `json:"join_mode"`
+	Visibility     string             `json:"visibility"`
+	MemberLimit    int32              `json:"member_limit"`
+	MemberCount    int32              `json:"member_count"`
+	State          string             `json:"state"`
+	DecisionReason string             `json:"decision_reason"`
+	Revision       int32              `json:"revision"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) GetAdminGroup(ctx context.Context, id string) (GetAdminGroupRow, error) {
+	row := q.db.QueryRow(ctx, getAdminGroup, id)
+	var i GetAdminGroupRow
+	err := row.Scan(
+		&i.ID,
+		&i.ShortCode,
+		&i.School,
+		&i.Campus,
+		&i.Kind,
+		&i.Name,
+		&i.Description,
+		&i.Tags,
+		&i.JoinMode,
+		&i.Visibility,
+		&i.MemberLimit,
+		&i.MemberCount,
+		&i.State,
+		&i.DecisionReason,
+		&i.Revision,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const getGroupAccessInfo = `-- name: GetGroupAccessInfo :one
@@ -583,12 +666,12 @@ SELECT
     g.member_limit,
     g.member_count,
     g.state,
-    CASE WHEN g.owner_id = $1::text::uuid THEN g.decision_reason ELSE '' END::text AS decision_reason,
+    CASE WHEN g.owner_id = $1::text::uuid AND gm.role = 'owner' THEN g.decision_reason ELSE '' END::text AS decision_reason,
     g.revision,
     g.created_at,
     g.updated_at,
     coalesce(gm.role, '')::text AS my_role,
-    (g.owner_id = $1::text::uuid)::boolean AS mine,
+    (g.owner_id = $1::text::uuid AND gm.role = 'owner')::boolean AS mine,
     coalesce(jr.state, '')::text AS my_request_state
 FROM core.groups g
 JOIN core.schools s ON s.id = g.school_id AND s.status = 'active'
@@ -599,7 +682,7 @@ WHERE g.short_code = $2::text
   AND (
       (g.state = 'published' AND g.visibility = 'school')
       OR (gm.user_id IS NOT NULL AND g.state IN ('published','archived'))
-      OR g.owner_id = $1::text::uuid
+      OR (g.owner_id = $1::text::uuid AND gm.role = 'owner')
   )
 `
 
@@ -659,8 +742,53 @@ func (q *Queries) GetGroupByCode(ctx context.Context, arg GetGroupByCodeParams) 
 	return i, err
 }
 
+const getGroupClosureState = `-- name: GetGroupClosureState :one
+SELECT
+    g.id::text AS id,
+    g.state,
+    g.owner_id::text AS owner_id,
+    g.short_code,
+    g.name,
+    g.description,
+    coalesce(gm.role, '')::text AS member_role
+FROM core.groups g
+LEFT JOIN core.group_members gm ON gm.group_id = g.id AND gm.user_id = $1::text::uuid AND gm.status = 'active'
+WHERE g.id = $2::text::uuid
+`
+
+type GetGroupClosureStateParams struct {
+	Uid     string `json:"uid"`
+	GroupID string `json:"group_id"`
+}
+
+type GetGroupClosureStateRow struct {
+	ID          string `json:"id"`
+	State       string `json:"state"`
+	OwnerID     string `json:"owner_id"`
+	ShortCode   string `json:"short_code"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	MemberRole  string `json:"member_role"`
+}
+
+func (q *Queries) GetGroupClosureState(ctx context.Context, arg GetGroupClosureStateParams) (GetGroupClosureStateRow, error) {
+	row := q.db.QueryRow(ctx, getGroupClosureState, arg.Uid, arg.GroupID)
+	var i GetGroupClosureStateRow
+	err := row.Scan(
+		&i.ID,
+		&i.State,
+		&i.OwnerID,
+		&i.ShortCode,
+		&i.Name,
+		&i.Description,
+		&i.MemberRole,
+	)
+	return i, err
+}
+
 const getGroupMember = `-- name: GetGroupMember :one
-SELECT gm.role, gm.status, gm.joined_at, gm.updated_at, (u.status = 'active')::boolean AS user_active
+SELECT gm.role, gm.status, gm.joined_at, gm.updated_at,
+    (u.status = 'active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now()))::boolean AS user_active
 FROM core.group_members gm
 JOIN identity.users u ON u.id = gm.user_id
 WHERE gm.group_id = $1::text::uuid AND gm.user_id = $2::text::uuid
@@ -797,7 +925,6 @@ SELECT
     g.member_limit,
     g.member_count,
     g.state,
-    g.decision_reason,
     g.revision,
     g.created_at,
     g.updated_at
@@ -815,10 +942,10 @@ WHERE ($1::text = '' OR s.slug = $1::text)
   )
   AND EXISTS (
       SELECT 1
-      FROM unnest($6::text[]) AS gs
-      WHERE (split_part(gs, chr(31), 1) = '*' OR split_part(gs, chr(31), 1) = s.slug)
-        AND (split_part(gs, chr(31), 2) = '*' OR (c.slug IS NOT NULL AND split_part(gs, chr(31), 2) = c.slug))
-        AND (split_part(gs, chr(31), 3) = '*' OR split_part(gs, chr(31), 3) = g.id::text)
+      FROM jsonb_to_recordset($6::jsonb) AS gr(school text, campus text, group_id text)
+      WHERE (gr.school = '*' OR gr.school = s.slug)
+        AND (gr.campus = '*' OR (c.slug IS NOT NULL AND gr.campus = c.slug))
+        AND (gr.group_id = '*' OR gr.group_id = g.id::text)
   )
   AND (
       $7::text = ''
@@ -834,30 +961,29 @@ type ListAdminGroupsParams struct {
 	GroupID     string             `json:"group_id"`
 	State       string             `json:"state"`
 	Query       string             `json:"query"`
-	GrantScopes []string           `json:"grant_scopes"`
+	GrantScopes []byte             `json:"grant_scopes"`
 	LastID      string             `json:"last_id"`
 	LastTime    pgtype.Timestamptz `json:"last_time"`
 	PageSize    int32              `json:"page_size"`
 }
 
 type ListAdminGroupsRow struct {
-	ID             string             `json:"id"`
-	ShortCode      string             `json:"short_code"`
-	School         string             `json:"school"`
-	Campus         string             `json:"campus"`
-	Kind           string             `json:"kind"`
-	Name           string             `json:"name"`
-	Description    string             `json:"description"`
-	Tags           []string           `json:"tags"`
-	JoinMode       string             `json:"join_mode"`
-	Visibility     string             `json:"visibility"`
-	MemberLimit    int32              `json:"member_limit"`
-	MemberCount    int32              `json:"member_count"`
-	State          string             `json:"state"`
-	DecisionReason string             `json:"decision_reason"`
-	Revision       int32              `json:"revision"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	ID          string             `json:"id"`
+	ShortCode   string             `json:"short_code"`
+	School      string             `json:"school"`
+	Campus      string             `json:"campus"`
+	Kind        string             `json:"kind"`
+	Name        string             `json:"name"`
+	Description string             `json:"description"`
+	Tags        []string           `json:"tags"`
+	JoinMode    string             `json:"join_mode"`
+	Visibility  string             `json:"visibility"`
+	MemberLimit int32              `json:"member_limit"`
+	MemberCount int32              `json:"member_count"`
+	State       string             `json:"state"`
+	Revision    int32              `json:"revision"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
 func (q *Queries) ListAdminGroups(ctx context.Context, arg ListAdminGroupsParams) ([]ListAdminGroupsRow, error) {
@@ -893,7 +1019,6 @@ func (q *Queries) ListAdminGroups(ctx context.Context, arg ListAdminGroupsParams
 			&i.MemberLimit,
 			&i.MemberCount,
 			&i.State,
-			&i.DecisionReason,
 			&i.Revision,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -912,8 +1037,10 @@ const listGroupAnnouncements = `-- name: ListGroupAnnouncements :many
 SELECT
     a.id::text AS id,
     a.author_id::text AS author_id,
-    u.username AS author_username,
-    u.display_name AS author_display_name,
+    CASE WHEN u.status = 'active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
+         THEN u.username ELSE '' END::text AS author_username,
+    CASE WHEN u.status = 'active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
+         THEN u.display_name ELSE '' END::text AS author_display_name,
     a.title,
     a.body,
     a.pinned,
@@ -991,12 +1118,33 @@ func (q *Queries) ListGroupAnnouncements(ctx context.Context, arg ListGroupAnnou
 }
 
 const listGroupInvites = `-- name: ListGroupInvites :many
-SELECT id::text AS id, code_prefix, max_uses, used_count, expires_at, revoked_at, created_at
+SELECT
+    id::text AS id,
+    code_prefix,
+    max_uses,
+    used_count,
+    expires_at,
+    revoked_at,
+    created_at,
+    (revoked_at IS NULL AND expires_at > now() AND used_count < max_uses)::boolean AS is_active
 FROM core.group_invites
 WHERE group_id = $1::text::uuid
-ORDER BY created_at DESC, id DESC
-LIMIT 50
+  AND (
+      $2::text = ''
+      OR ((revoked_at IS NULL AND expires_at > now() AND used_count < max_uses), created_at, id)
+         < ($3::boolean, $4::timestamptz, $2::text::uuid)
+  )
+ORDER BY (revoked_at IS NULL AND expires_at > now() AND used_count < max_uses) DESC, created_at DESC, id DESC
+LIMIT $5::int
 `
+
+type ListGroupInvitesParams struct {
+	GroupID    string             `json:"group_id"`
+	LastID     string             `json:"last_id"`
+	LastActive bool               `json:"last_active"`
+	LastTime   pgtype.Timestamptz `json:"last_time"`
+	PageSize   int32              `json:"page_size"`
+}
 
 type ListGroupInvitesRow struct {
 	ID         string             `json:"id"`
@@ -1006,10 +1154,17 @@ type ListGroupInvitesRow struct {
 	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
 	RevokedAt  pgtype.Timestamptz `json:"revoked_at"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	IsActive   bool               `json:"is_active"`
 }
 
-func (q *Queries) ListGroupInvites(ctx context.Context, groupID string) ([]ListGroupInvitesRow, error) {
-	rows, err := q.db.Query(ctx, listGroupInvites, groupID)
+func (q *Queries) ListGroupInvites(ctx context.Context, arg ListGroupInvitesParams) ([]ListGroupInvitesRow, error) {
+	rows, err := q.db.Query(ctx, listGroupInvites,
+		arg.GroupID,
+		arg.LastID,
+		arg.LastActive,
+		arg.LastTime,
+		arg.PageSize,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -1025,6 +1180,7 @@ func (q *Queries) ListGroupInvites(ctx context.Context, groupID string) ([]ListG
 			&i.ExpiresAt,
 			&i.RevokedAt,
 			&i.CreatedAt,
+			&i.IsActive,
 		); err != nil {
 			return nil, err
 		}
@@ -1040,9 +1196,13 @@ const listGroupJoinRequests = `-- name: ListGroupJoinRequests :many
 SELECT
     jr.id::text AS id,
     jr.applicant_id::text AS applicant_id,
-    u.username,
-    u.display_name,
-    u.avatar_url,
+    CASE WHEN u.status = 'active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
+         THEN u.username ELSE '' END::text AS username,
+    CASE WHEN u.status = 'active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
+         THEN u.display_name ELSE '' END::text AS display_name,
+    CASE WHEN u.status = 'active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
+          AND coalesce(u.privacy_settings->>'show_avatar', 'true') = 'true'
+         THEN u.avatar_url ELSE '' END::text AS avatar_url,
     jr.message,
     jr.state,
     jr.review_note,
@@ -1150,9 +1310,13 @@ func (q *Queries) ListGroupManagers(ctx context.Context, groupID string) ([]stri
 const listGroupMembers = `-- name: ListGroupMembers :many
 SELECT
     gm.user_id::text AS user_id,
-    u.username,
-    u.display_name,
-    u.avatar_url,
+    CASE WHEN u.status = 'active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
+         THEN u.username ELSE '' END::text AS username,
+    CASE WHEN u.status = 'active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
+         THEN u.display_name ELSE '' END::text AS display_name,
+    CASE WHEN u.status = 'active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
+          AND coalesce(u.privacy_settings->>'show_avatar', 'true') = 'true'
+         THEN u.avatar_url ELSE '' END::text AS avatar_url,
     gm.role,
     gm.joined_at
 FROM core.group_members gm
@@ -1230,31 +1394,33 @@ SELECT
     g.member_limit,
     g.member_count,
     g.state,
-    CASE WHEN g.owner_id = $1::text::uuid THEN g.decision_reason ELSE '' END::text AS decision_reason,
+    CASE WHEN g.owner_id = $1::text::uuid AND gm.role = 'owner' THEN g.decision_reason ELSE '' END::text AS decision_reason,
     g.revision,
     g.created_at,
     g.updated_at,
-    coalesce(gm.role, '')::text AS my_role,
-    (g.owner_id = $1::text::uuid)::boolean AS mine,
-    coalesce(gm.updated_at, g.updated_at)::timestamptz AS sort_time
+    gm.role AS my_role,
+    (g.owner_id = $1::text::uuid AND gm.role = 'owner')::boolean AS mine,
+    gm.updated_at AS sort_time
 FROM core.groups g
 JOIN core.schools s ON s.id = g.school_id AND s.status = 'active'
 LEFT JOIN core.campuses c ON c.id = g.campus_id AND c.status = 'active'
-LEFT JOIN core.group_members gm ON gm.group_id = g.id AND gm.user_id = $1::text::uuid AND gm.status = 'active'
-WHERE (
-    (gm.user_id IS NOT NULL AND g.state IN ('published','archived'))
-    OR (g.owner_id = $1::text::uuid AND g.state IN ('pending','published','hidden','removed'))
-)
+JOIN core.group_members gm ON gm.group_id = g.id AND gm.user_id = $1::text::uuid AND gm.status = 'active'
+WHERE ($2::text = '' OR s.slug = $2::text)
   AND (
-      $2::text = ''
-      OR (coalesce(gm.updated_at, g.updated_at), g.id) < ($3::timestamptz, $2::text::uuid)
+      g.state IN ('published','archived')
+      OR (g.owner_id = $1::text::uuid AND gm.role = 'owner' AND g.state IN ('pending','hidden','removed'))
   )
-ORDER BY coalesce(gm.updated_at, g.updated_at) DESC, g.id DESC
-LIMIT $4::int
+  AND (
+      $3::text = ''
+      OR (gm.updated_at, g.id) < ($4::timestamptz, $3::text::uuid)
+  )
+ORDER BY gm.updated_at DESC, g.id DESC
+LIMIT $5::int
 `
 
 type ListMyGroupsParams struct {
 	Viewer   string             `json:"viewer"`
+	School   string             `json:"school"`
 	LastID   string             `json:"last_id"`
 	LastTime pgtype.Timestamptz `json:"last_time"`
 	PageSize int32              `json:"page_size"`
@@ -1286,6 +1452,7 @@ type ListMyGroupsRow struct {
 func (q *Queries) ListMyGroups(ctx context.Context, arg ListMyGroupsParams) ([]ListMyGroupsRow, error) {
 	rows, err := q.db.Query(ctx, listMyGroups,
 		arg.Viewer,
+		arg.School,
 		arg.LastID,
 		arg.LastTime,
 		arg.PageSize,
@@ -1451,7 +1618,7 @@ SELECT
     jr.group_id::text AS group_id,
     jr.applicant_id::text AS applicant_id,
     jr.state,
-    (u.status = 'active')::boolean AS applicant_active
+    (u.status = 'active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now()))::boolean AS applicant_active
 FROM core.group_join_requests jr
 JOIN identity.users u ON u.id = jr.applicant_id
 WHERE jr.id = $1::text::uuid AND jr.group_id = $2::text::uuid
@@ -1520,32 +1687,30 @@ func (q *Queries) LockGroups(ctx context.Context, ids []string) error {
 }
 
 const lockUserGroupsForClosure = `-- name: LockUserGroupsForClosure :many
-SELECT g.id::text AS id, coalesce(gm.role, '')::text AS role
+SELECT g.id::text AS id
 FROM core.groups g
-LEFT JOIN core.group_members gm ON gm.group_id = g.id AND gm.user_id = $1::text::uuid AND gm.status = 'active'
-WHERE gm.user_id IS NOT NULL OR g.owner_id = $1::text::uuid
+WHERE g.owner_id = $1::text::uuid
+   OR EXISTS (
+       SELECT 1 FROM core.group_members gm
+       WHERE gm.group_id = g.id AND gm.user_id = $1::text::uuid AND gm.status = 'active'
+   )
 ORDER BY g.id ASC
 FOR UPDATE OF g
 `
 
-type LockUserGroupsForClosureRow struct {
-	ID   string `json:"id"`
-	Role string `json:"role"`
-}
-
-func (q *Queries) LockUserGroupsForClosure(ctx context.Context, uid string) ([]LockUserGroupsForClosureRow, error) {
+func (q *Queries) LockUserGroupsForClosure(ctx context.Context, uid string) ([]string, error) {
 	rows, err := q.db.Query(ctx, lockUserGroupsForClosure, uid)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []LockUserGroupsForClosureRow
+	var items []string
 	for rows.Next() {
-		var i LockUserGroupsForClosureRow
-		if err := rows.Scan(&i.ID, &i.Role); err != nil {
+		var id string
+		if err := rows.Scan(&id); err != nil {
 			return nil, err
 		}
-		items = append(items, i)
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -1556,7 +1721,7 @@ func (q *Queries) LockUserGroupsForClosure(ctx context.Context, uid string) ([]L
 const nextGroupOwnerCandidate = `-- name: NextGroupOwnerCandidate :one
 SELECT gm.user_id::text AS user_id
 FROM core.group_members gm
-JOIN identity.users u ON u.id = gm.user_id AND u.status = 'active'
+JOIN identity.users u ON u.id = gm.user_id AND u.status = 'active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
 WHERE gm.group_id = $1::text::uuid
   AND gm.status = 'active'
   AND gm.user_id <> $2::text::uuid
@@ -1739,7 +1904,7 @@ func (q *Queries) SeedGroups(ctx context.Context) error {
 
 const setGroupOwner = `-- name: SetGroupOwner :exec
 UPDATE core.groups
-SET owner_id = $1::text::uuid, updated_at = now()
+SET owner_id = $1::text::uuid, decision_reason = '', updated_at = now()
 WHERE id = $2::text::uuid
 `
 
@@ -1755,7 +1920,10 @@ func (q *Queries) SetGroupOwner(ctx context.Context, arg SetGroupOwnerParams) er
 
 const syncGroupTasks = `-- name: SyncGroupTasks :exec
 UPDATE platform.moderation_tasks
-SET target_revision = $1::int, search_text = $2::text, updated_at = now()
+SET target_revision = $1::int,
+    search_text = $2::text,
+    revision = revision + 1,
+    updated_at = now()
 WHERE module = 'groups' AND target_id = $3::text::uuid
   AND state IN ('waiting','claimed')
 `

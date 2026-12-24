@@ -172,6 +172,9 @@ func (a *routes) notifyBinding(ctx context.Context, tx pgx.Tx, b BindingRecord, 
 
 func (a *routes) bind(ctx context.Context, in *bindingInput) (*output[BindingView], error) {
 	v := in.Body
+	if !v.Valid() {
+		return nil, appcore.Invalid()
+	}
 	var b BindingRecord
 	err := a.Audited(ctx, v.Reason, func(tx pgx.Tx) (appcore.AuditEvent, error) {
 		event := appcore.AuditEvent{Action: "binding.create", Kind: "binding", Scope: v.Scope}

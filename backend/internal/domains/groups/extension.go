@@ -2,6 +2,7 @@ package groups
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
@@ -28,12 +29,20 @@ var (
 )
 
 var (
-	readPolicy         = app.RoutePolicy{Auth: app.Member, Cache: app.CachePrivateETag, Guard: app.Protected, Consent: app.Required}
-	readDeferred       = app.RoutePolicy{Auth: app.Member, Cache: app.CachePrivateETag, Guard: app.Protected, Consent: app.Required, DeferredSchoolScope: true}
-	privatePolicy      = app.RoutePolicy{Auth: app.Member, Cache: app.CacheNoStore, Guard: app.None, Consent: app.Required}
-	privateDeferred    = app.RoutePolicy{Auth: app.Member, Cache: app.CacheNoStore, Guard: app.Protected, Consent: app.Required, DeferredSchoolScope: true}
-	writePolicy        = app.RoutePolicy{Auth: app.Member, Cache: app.CacheNoStore, Guard: app.Protected, Consent: app.Required}
-	writeDeferred      = app.RoutePolicy{Auth: app.Member, Cache: app.CacheNoStore, Guard: app.Protected, Consent: app.Required, DeferredSchoolScope: true}
+	readPolicy      = app.RoutePolicy{Auth: app.Member, Cache: app.CachePrivateETag, Guard: app.Protected, Consent: app.Required}
+	privateDeferred = app.RoutePolicy{Auth: app.Member, Cache: app.CacheNoStore, Guard: app.Protected, Consent: app.Required, DeferredSchoolScope: true}
+	writePolicy     = app.RoutePolicy{Auth: app.Member, Cache: app.CacheNoStore, Guard: app.Protected, Consent: app.Required}
+	writeDeferred   = app.RoutePolicy{Auth: app.Member, Cache: app.CacheNoStore, Guard: app.Protected, Consent: app.Required, DeferredSchoolScope: true}
+)
+
+var (
+	_ app.Extension            = (*Extension)(nil)
+	_ app.PolicyRegistrar      = (*Extension)(nil)
+	_ app.WorkerRegistrar      = (*Extension)(nil)
+	_ app.PeriodicJobRegistrar = (*Extension)(nil)
+	_ app.DevSeeder            = (*Extension)(nil)
+	_ app.ClosureCleaner       = (*Extension)(nil)
+	_ app.ModerationHandler    = (*Extension)(nil)
 )
 
 type Extension struct {
@@ -151,6 +160,14 @@ type GroupJoinRequestPage struct {
 	NextCursor string             `json:"next_cursor,omitempty"`
 }
 
+type JoinRequestDecisionReceipt struct {
+	ID          string    `json:"id" format:"uuid"`
+	ApplicantID string    `json:"applicant_id" format:"uuid"`
+	State       string    `json:"state" enum:"approved,rejected"`
+	ReviewNote  string    `json:"review_note,omitempty"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
 type GroupInvite struct {
 	ID         string     `json:"id" format:"uuid"`
 	CodePrefix string     `json:"code_prefix"`
@@ -160,6 +177,11 @@ type GroupInvite struct {
 	ExpiresAt  time.Time  `json:"expires_at"`
 	RevokedAt  *time.Time `json:"revoked_at,omitempty"`
 	CreatedAt  time.Time  `json:"created_at"`
+}
+
+type GroupInvitePage struct {
+	Items      []GroupInvite `json:"items" nullable:"false"`
+	NextCursor string        `json:"next_cursor,omitempty"`
 }
 
 type GroupAnnouncement struct {
@@ -205,14 +227,14 @@ func (*Extension) RegisterWorkers(w *river.Workers, pool *pgxpool.Pool) error {
 	return river.AddWorkerSafely(w, &expireInvitesWorker{pool: pool})
 }
 
-func (*Extension) PeriodicJobs() []*river.PeriodicJob {
+func (*Extension) PeriodicJobs() ([]*river.PeriodicJob, map[string]river.QueueConfig) {
 	return []*river.PeriodicJob{
 		river.NewPeriodicJob(
 			river.PeriodicInterval(time.Hour),
 			func() (river.JobArgs, *river.InsertOpts) { return expireInvitesArgs{}, nil },
 			&river.PeriodicJobOpts{ID: "expire_group_invites"},
 		),
-	}
+	}, nil
 }
 
 func (*Extension) Seed(ctx context.Context, pool *pgxpool.Pool) error {
@@ -228,7 +250,7 @@ func (*Extension) Seed(ctx context.Context, pool *pgxpool.Pool) error {
 
 func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error {
 	q := sqlc.New(tx)
-	rows, err := q.LockUserGroupsForClosure(ctx, uid)
+	groupIDs, err := q.LockUserGroupsForClosure(ctx, uid)
 	if err != nil {
 		return err
 	}
@@ -238,49 +260,25 @@ func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error
 	if err := q.RevokeUserGroupInvites(ctx, uid); err != nil {
 		return err
 	}
-	for _, row := range rows {
-		if row.Role == "" {
+	var synced []sqlc.SyncGroupTasksParams
+	for _, gid := range groupIDs {
+		// Re-read fresh snapshot AFTER acquiring FOR UPDATE OF g to avoid READ COMMITTED join staleness.
+		stateRow, err := q.GetGroupClosureState(ctx, sqlc.GetGroupClosureStateParams{
+			GroupID: gid,
+			Uid:     uid,
+		})
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				continue
+			}
+			return err
+		}
+		if stateRow.MemberRole == "" {
 			continue
 		}
-		if row.Role == "owner" {
-			owners, err := q.CountGroupOwners(ctx, row.ID)
-			if err != nil {
-				return err
-			}
-			if owners <= 1 {
-				nextOwner, err := q.NextGroupOwnerCandidate(ctx, sqlc.NextGroupOwnerCandidateParams{
-					GroupID:    row.ID,
-					ExcludeUid: uid,
-				})
-				if err == nil && nextOwner != "" {
-					if _, err := q.UpdateGroupMemberRole(ctx, sqlc.UpdateGroupMemberRoleParams{
-						GroupID: row.ID,
-						UserID:  nextOwner,
-						Role:    "owner",
-					}); err != nil {
-						return err
-					}
-					if err := q.SetGroupOwner(ctx, sqlc.SetGroupOwnerParams{
-						ID:      row.ID,
-						OwnerID: nextOwner,
-					}); err != nil {
-						return err
-					}
-				} else if err != nil && err != pgx.ErrNoRows {
-					return err
-				} else {
-					if _, err := q.TransitionGroupState(ctx, sqlc.TransitionGroupStateParams{
-						ID:             row.ID,
-						State:          "archived",
-						DecisionReason: "",
-					}); err != nil {
-						return err
-					}
-				}
-			}
-		}
+		// Remove closing user FIRST so group_members_single_owner partial unique index allows promoting successor.
 		affected, err := q.RemoveGroupMember(ctx, sqlc.RemoveGroupMemberParams{
-			GroupID: row.ID,
+			GroupID: gid,
 			UserID:  uid,
 			Status:  "left",
 		})
@@ -289,14 +287,75 @@ func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error
 		}
 		if affected > 0 {
 			if err := q.AdjustGroupMemberCount(ctx, sqlc.AdjustGroupMemberCountParams{
-				ID:    row.ID,
+				ID:    gid,
 				Delta: -1,
 			}); err != nil {
 				return err
 			}
 		}
+		if stateRow.MemberRole == "owner" {
+			owners, err := q.CountGroupOwners(ctx, gid)
+			if err != nil {
+				return err
+			}
+			if owners == 0 {
+				nextOwner, err := q.NextGroupOwnerCandidate(ctx, sqlc.NextGroupOwnerCandidateParams{
+					GroupID:    gid,
+					ExcludeUid: uid,
+				})
+				if err == nil && nextOwner != "" {
+					if _, err := q.UpdateGroupMemberRole(ctx, sqlc.UpdateGroupMemberRoleParams{
+						GroupID: gid,
+						UserID:  nextOwner,
+						Role:    "owner",
+					}); err != nil {
+						return err
+					}
+					if err := q.SetGroupOwner(ctx, sqlc.SetGroupOwnerParams{
+						ID:      gid,
+						OwnerID: nextOwner,
+					}); err != nil {
+						return err
+					}
+				} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+					return err
+				} else {
+					// Solo group: only previously-published groups transition to member-readable 'archived';
+					// pending/hidden/removed groups transition to 'removed' to prevent widening visibility.
+					nextState := "removed"
+					if stateRow.State == "published" {
+						nextState = "archived"
+					}
+					if stateRow.State != nextState {
+						tr, err := q.TransitionGroupState(ctx, sqlc.TransitionGroupStateParams{
+							ID:             gid,
+							State:          nextState,
+							DecisionReason: "",
+						})
+						if err != nil {
+							return err
+						}
+						if nextState == "archived" {
+							synced = append(synced, sqlc.SyncGroupTasksParams{
+								TargetID:   gid,
+								Revision:   tr.Revision,
+								SearchText: stateRow.ShortCode + " " + stateRow.Name + " " + stateRow.Description,
+							})
+						}
+					}
+					if err := q.CancelAllPendingGroupRequests(ctx, gid); err != nil {
+						return err
+					}
+				}
+			}
+		}
 	}
 	return moderation.UpdateTasks(tx, func() error {
+		for _, item := range synced {
+			if err := q.SyncGroupTasks(ctx, item); err != nil {
+				return err
+			}
+		}
 		return q.CloseGroupTasksForUser(ctx, uid)
 	})
 }

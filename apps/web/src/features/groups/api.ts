@@ -13,7 +13,9 @@ export type GroupMember = Schema['GroupMember']
 export type GroupMemberPage = Schema['GroupMemberPage']
 export type GroupJoinRequest = Schema['GroupJoinRequest']
 export type GroupJoinRequestPage = Schema['GroupJoinRequestPage']
+export type JoinRequestDecisionReceipt = Schema['JoinRequestDecisionReceipt']
 export type GroupInvite = Schema['GroupInvite']
+export type GroupInvitePage = Schema['GroupInvitePage']
 export type GroupAnnouncement = Schema['GroupAnnouncement']
 export type GroupAnnouncementPage = Schema['GroupAnnouncementPage']
 export type CreateGroupBody = Schema['CreateGroupBody']
@@ -70,15 +72,15 @@ export function useSchoolGroups(
   })
 }
 
-export function useMyGroups(enabled: () => boolean = () => true) {
+export function useMyGroups(enabled: () => boolean = () => true, school: () => string = () => '') {
   return useScopedPages<GroupPage>({
     name: 'groups-mine',
     enabled,
-    args: () => [],
+    args: () => [school()],
     load: async (api, cursor) =>
       (
         await api().GET('/api/v1/me/groups', {
-          params: { query: { cursor, limit: 20 } },
+          params: { query: { school: school() || undefined, cursor, limit: 20 } },
         })
       ).data!,
   })
@@ -136,18 +138,17 @@ export function useGroupJoinRequests(
 }
 
 export function useGroupInvites(groupId: () => string, enabled: () => boolean) {
-  return useScopedQuery(
-    'group-invites',
-    async (api) => {
-      if (!groupId() || !enabled()) return [] as GroupInvite[]
-      return (
+  return useScopedPages<GroupInvitePage>({
+    name: 'group-invites',
+    enabled: () => !!groupId() && enabled(),
+    args: groupId,
+    load: async (api, cursor) =>
+      (
         await api().GET('/api/v1/groups/{id}/invites', {
-          params: { path: { id: groupId() } },
+          params: { path: { id: groupId() }, query: { cursor, limit: 30 } },
         })
-      ).data!
-    },
-    () => (groupId() && enabled() ? groupId() : null),
-  )
+      ).data!,
+  })
 }
 
 export function useGroupAnnouncements(groupId: () => string, enabled: () => boolean) {
@@ -248,7 +249,7 @@ export function useDecideJoinRequest() {
   const invalidate = useInvalidateGroups()
   return useScopedMutation<
     { id: string; requestId: string; decision: 'approve' | 'reject'; note?: string },
-    GroupJoinRequest
+    JoinRequestDecisionReceipt
   >(async (http, { id, requestId, decision, note }, key) => {
     const { data } = await http.api().POST('/api/v1/groups/{id}/requests/{request_id}/decide', {
       params: { path: { id, request_id: requestId }, header: { 'Idempotency-Key': key } },

@@ -154,6 +154,17 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/groups/{id}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["getAdminGroup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/groups/{id}/moderate": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get?: never;
@@ -1834,6 +1845,7 @@ export interface components {
         GroupAnnouncement: { author_display_name: string; author_id: string; author_username: string; body: string; created_at: string; id: string; pinned: boolean; revision: number; title: string; updated_at: string; };
         GroupAnnouncementPage: { items: components["schemas"]["GroupAnnouncement"][]; next_cursor?: string; };
         GroupInvite: { code?: string; code_prefix: string; created_at: string; expires_at: string; id: string; max_uses: number; revoked_at?: string; used_count: number; };
+        GroupInvitePage: { items: components["schemas"]["GroupInvite"][]; next_cursor?: string; };
         GroupJoinRequest: { applicant_id: string; avatar_url: string; created_at: string; display_name: string; id: string; message: string; review_note?: string; state: "pending" | "approved" | "rejected" | "canceled"; updated_at: string; username: string; };
         GroupJoinRequestPage: { items: components["schemas"]["GroupJoinRequest"][]; next_cursor?: string; };
         GroupMember: { avatar_url: string; display_name: string; joined_at: string; role: "owner" | "admin" | "member"; user_id: string; username: string; };
@@ -1844,6 +1856,7 @@ export interface components {
         JoinByInviteBody: { code: string; };
         JoinGroupBody: { message?: string; };
         JoinGroupResult: { group_id: string; request_id?: string; short_code: string; status: "joined" | "pending"; };
+        JoinRequestDecisionReceipt: { applicant_id: string; id: string; review_note?: string; state: "approved" | "rejected"; updated_at: string; };
         KindSpec: { actions: string[]; batch_actions: string[]; kind: string; module: string; proposal_mode: "none" | "append" | "replace"; quick_approve: string; quick_hide: string; quick_reject: string; };
         MergeInputBody: { reason?: string; source_revision: number; target_id: string; target_revision: number; };
         Meta: { categories: components["schemas"]["TaxonomyItem"][]; max_bytes: number; max_files: number; upload_enabled: boolean; };
@@ -2307,6 +2320,25 @@ export interface operations {
             200: {
                 headers: { [name: string]: unknown; };
                 content: { "application/json": components["schemas"]["GroupPage"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    getAdminGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["Group"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };
@@ -4088,7 +4120,7 @@ export interface operations {
     };
     listGroupInvites: {
         parameters: {
-            query?: never;
+            query?: { cursor?: string; limit?: number; };
             header?: never;
             path: { id: string; };
             cookie?: never;
@@ -4097,7 +4129,7 @@ export interface operations {
         responses: {
             200: {
                 headers: { [name: string]: unknown; };
-                content: { "application/json": components["schemas"]["GroupInvite"][] | null; };
+                content: { "application/json": components["schemas"]["GroupInvitePage"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };
@@ -4278,7 +4310,7 @@ export interface operations {
         responses: {
             200: {
                 headers: { [name: string]: unknown; };
-                content: { "application/json": components["schemas"]["GroupJoinRequest"]; };
+                content: { "application/json": components["schemas"]["JoinRequestDecisionReceipt"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };
@@ -4307,7 +4339,7 @@ export interface operations {
     };
     listMyGroups: {
         parameters: {
-            query?: { cursor?: string; limit?: number; };
+            query?: { school?: string; cursor?: string; limit?: number; };
             header?: never;
             path?: never;
             cookie?: never;
