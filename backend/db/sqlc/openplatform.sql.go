@@ -497,16 +497,22 @@ func (q *Queries) DeleteOAuthPKCEForUser(ctx context.Context, userID string) err
 
 const deleteOAuthUserGrant = `-- name: DeleteOAuthUserGrant :execrows
 DELETE FROM platform.oauth_user_grants
-WHERE app_id = $1::text::uuid AND user_id = $2::text::uuid
+WHERE app_id = $1::text::uuid
+  AND user_id = $2::text::uuid
+  AND (
+      NULLIF($3::text, '') IS NULL
+      OR grant_id = NULLIF($3::text, '')::uuid
+  )
 `
 
 type DeleteOAuthUserGrantParams struct {
-	AppID  string `json:"app_id"`
-	UserID string `json:"user_id"`
+	AppID           string `json:"app_id"`
+	UserID          string `json:"user_id"`
+	ExpectedGrantID string `json:"expected_grant_id"`
 }
 
 func (q *Queries) DeleteOAuthUserGrant(ctx context.Context, arg DeleteOAuthUserGrantParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteOAuthUserGrant, arg.AppID, arg.UserID)
+	result, err := q.db.Exec(ctx, deleteOAuthUserGrant, arg.AppID, arg.UserID, arg.ExpectedGrantID)
 	if err != nil {
 		return 0, err
 	}
@@ -872,7 +878,7 @@ func (q *Queries) GetOAuthToken(ctx context.Context, arg GetOAuthTokenParams) (G
 }
 
 const getOAuthUserGrant = `-- name: GetOAuthUserGrant :one
-SELECT scopes, created_at, updated_at
+SELECT grant_id::text AS grant_id, scopes, created_at, updated_at
 FROM platform.oauth_user_grants
 WHERE app_id = $1::text::uuid AND user_id = $2::text::uuid
 `
@@ -883,6 +889,7 @@ type GetOAuthUserGrantParams struct {
 }
 
 type GetOAuthUserGrantRow struct {
+	GrantID   string             `json:"grant_id"`
 	Scopes    []string           `json:"scopes"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
@@ -891,7 +898,12 @@ type GetOAuthUserGrantRow struct {
 func (q *Queries) GetOAuthUserGrant(ctx context.Context, arg GetOAuthUserGrantParams) (GetOAuthUserGrantRow, error) {
 	row := q.db.QueryRow(ctx, getOAuthUserGrant, arg.AppID, arg.UserID)
 	var i GetOAuthUserGrantRow
-	err := row.Scan(&i.Scopes, &i.CreatedAt, &i.UpdatedAt)
+	err := row.Scan(
+		&i.GrantID,
+		&i.Scopes,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
 	return i, err
 }
 
@@ -1142,6 +1154,7 @@ func (q *Queries) ListMyOAuthApps(ctx context.Context, arg ListMyOAuthAppsParams
 
 const listMyOAuthGrants = `-- name: ListMyOAuthGrants :many
 SELECT
+    g.grant_id::text AS grant_id,
     g.app_id::text AS app_id,
     a.client_id,
     a.name,
@@ -1159,6 +1172,7 @@ ORDER BY g.updated_at DESC, g.app_id DESC
 `
 
 type ListMyOAuthGrantsRow struct {
+	GrantID     string             `json:"grant_id"`
 	AppID       string             `json:"app_id"`
 	ClientID    string             `json:"client_id"`
 	Name        string             `json:"name"`
@@ -1180,6 +1194,7 @@ func (q *Queries) ListMyOAuthGrants(ctx context.Context, userID string) ([]ListM
 	for rows.Next() {
 		var i ListMyOAuthGrantsRow
 		if err := rows.Scan(
+			&i.GrantID,
 			&i.AppID,
 			&i.ClientID,
 			&i.Name,

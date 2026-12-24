@@ -63,6 +63,7 @@ type UpdateOAuthAppBody struct {
 }
 
 type AuthorizedGrant struct {
+	GrantID     string    `json:"grant_id" format:"uuid"`
 	AppID       string    `json:"app_id" format:"uuid"`
 	ClientID    string    `json:"client_id"`
 	Name        string    `json:"name"`
@@ -72,6 +73,12 @@ type AuthorizedGrant struct {
 	Scopes      []string  `json:"scopes" nullable:"false"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+type revokeMyGrantInput struct {
+	app.ResourceID
+	GrantID string `query:"grant_id" format:"uuid"`
+	Key     string `header:"Idempotency-Key" maxLength:"128"`
 }
 
 type AdminAppStateBody struct {
@@ -553,7 +560,7 @@ func (e *Extension) registerApps(a *app.API) {
 		items := make([]AuthorizedGrant, 0, len(rows))
 		for _, r := range rows {
 			items = append(items, AuthorizedGrant{
-				AppID: r.AppID, ClientID: r.ClientID, Name: r.Name, Description: r.Description,
+				GrantID: r.GrantID, AppID: r.AppID, ClientID: r.ClientID, Name: r.Name, Description: r.Description,
 				HomepageURL: r.HomepageUrl, AppState: r.AppState, Scopes: nonNilSlice(r.Scopes),
 				CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time,
 			})
@@ -561,44 +568,73 @@ func (e *Extension) registerApps(a *app.API) {
 		return reply(items, nil)
 	})
 
-	app.Register(a, op("DELETE", "/api/v1/me/oauth-grants/{id}", "revokeMyOAuthGrant"), memberWrite, func(ctx context.Context, in *app.ResourceID) (*struct{}, error) {
+	app.Register(a, op("DELETE", "/api/v1/me/oauth-grants/{id}", "revokeMyOAuthGrant"), memberWrite, func(ctx context.Context, in *revokeMyGrantInput) (*struct{}, error) {
 		uid := app.Current(ctx).ID
-		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
-			if err := app.LockUserInTx(ctx, tx, uid, app.UserAllowClosing); err != nil {
-				return err
-			}
+		execRevoke := func(tx pgx.Tx) (struct{}, error) {
 			q := sqlc.New(tx)
 			// Canonical lock order: acquire FOR KEY SHARE on platform.oauth_apps BEFORE mutating grants/codes/tokens/deliveries.
 			if _, err := q.LockOAuthAppShare(ctx, in.ID); err != nil {
 				if errors.Is(err, pgx.ErrNoRows) {
-					return app.NotFound()
+					return struct{}{}, app.NotFound()
 				}
-				return err
+				return struct{}{}, err
 			}
 			affected, err := q.DeleteOAuthUserGrant(ctx, sqlc.DeleteOAuthUserGrantParams{
-				AppID:  in.ID,
-				UserID: uid,
+				AppID:           in.ID,
+				UserID:          uid,
+				ExpectedGrantID: in.GrantID,
 			})
 			if err != nil {
-				return err
+				return struct{}{}, err
 			}
 			if affected == 0 {
-				return app.NotFound()
+				if in.GrantID != "" {
+					if _, gerr := q.GetOAuthUserGrant(ctx, sqlc.GetOAuthUserGrantParams{AppID: in.ID, UserID: uid}); gerr == nil {
+						return struct{}{}, app.Conflict()
+					} else if !errors.Is(gerr, pgx.ErrNoRows) {
+						return struct{}{}, gerr
+					}
+				}
+				return struct{}{}, app.NotFound()
 			}
 			if err := q.DeleteOAuthCodesForAppUser(ctx, sqlc.DeleteOAuthCodesForAppUserParams{AppID: in.ID, UserID: uid}); err != nil {
-				return err
+				return struct{}{}, err
 			}
 			if err := q.DeleteOAuthPKCEForAppUser(ctx, sqlc.DeleteOAuthPKCEForAppUserParams{AppID: in.ID, UserID: uid}); err != nil {
-				return err
+				return struct{}{}, err
 			}
 			if err := q.RevokeOAuthTokensForAppUser(ctx, sqlc.RevokeOAuthTokensForAppUserParams{AppID: in.ID, UserID: uid}); err != nil {
-				return err
+				return struct{}{}, err
 			}
-			return e.enqueueAppWebhookEventTx(ctx, tx, in.ID, 0, "oauth.grant.revoked", map[string]any{
+			if err := e.enqueueAppWebhookEventTx(ctx, tx, in.ID, 0, "oauth.grant.revoked", map[string]any{
 				"app_id":  in.ID,
 				"user_id": uid,
+			}); err != nil {
+				return struct{}{}, err
+			}
+			return struct{}{}, nil
+		}
+
+		var err error
+		if in.Key != "" {
+			_, err = app.RunAuthorized(ctx, app.ReplayOptions{
+				Pool:    a.Pool(),
+				Scope:   "openplatform.grant.revoke:" + uid + ":" + in.ID,
+				Key:     in.Key,
+				Request: struct{ AppID, GrantID string }{in.ID, in.GrantID},
+				Authorize: func(tx pgx.Tx) error {
+					return app.LockUserInTx(ctx, tx, uid, app.UserAllowClosing)
+				},
+			}, execRevoke)
+		} else {
+			err = pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+				if err := app.LockUserInTx(ctx, tx, uid, app.UserAllowClosing); err != nil {
+					return err
+				}
+				_, err := execRevoke(tx)
+				return err
 			})
-		})
+		}
 		return &struct{}{}, app.ResourceError(err)
 	})
 

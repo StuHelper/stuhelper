@@ -379,6 +379,7 @@ it('lists and revokes authorized apps in AuthorizedAppsView', async () => {
           ? []
           : [
               {
+                grant_id: '01944000-0000-7000-8000-00000000a101',
                 app_id: '01944000-0000-7000-8000-00000000b101',
                 client_id: 'shc_testclient123456',
                 name: 'Campus Reader',
@@ -585,4 +586,230 @@ it('blocks concurrent sibling app and webhook secret rotations while an uncertai
   expect(whRotateCalls[1]!.path).toContain(whA.id)
   expect(whRotateCalls[1]!.key).toBe(whRotateCalls[0]!.key)
   await vi.waitFor(() => expect(whRotateButtons().every((b) => !b.disabled)).toBe(true))
+})
+
+it('sends grant_id and Idempotency-Key on grant revoke and retires stale uncertain retry after re-authorization (R4-01)', async () => {
+  document.cookie = 'stuhelper_csrf=test-csrf; Path=/'
+  history.replaceState({}, '', '/me/apps')
+
+  const appId = '01944000-0000-7000-8000-00000000b901'
+  const grant1 = '01944000-0000-7000-8000-00000000a901'
+  const grant2 = '01944000-0000-7000-8000-00000000a902'
+  let currentGrants = [
+    {
+      grant_id: grant1,
+      app_id: appId,
+      client_id: 'shc_reauthapp1234567',
+      name: 'Reauth App',
+      description: '',
+      homepage_url: 'https://reauth.example.org',
+      app_state: 'active',
+      scopes: ['profile:read'],
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+    },
+  ]
+  const deleteCalls: { grantId: string | null; key: string | null }[] = []
+  let failGetAfterDelete = true
+
+  vi.stubGlobal('fetch', async (r: Request) => {
+    const url = new URL(r.url)
+    if (url.pathname.endsWith('/auth/session')) {
+      return Response.json({ id: 'u1', username: 'alice', display_name: 'Alice', grants: [], permissions: [] })
+    }
+    if (url.pathname.endsWith('/me/oauth-grants') && r.method === 'GET') {
+      if (deleteCalls.length > 0 && failGetAfterDelete) {
+        return Response.json({ code: 'internal' }, { status: 503 })
+      }
+      return Response.json(currentGrants)
+    }
+    if (r.method === 'DELETE' && url.pathname.includes('/me/oauth-grants/')) {
+      deleteCalls.push({
+        grantId: url.searchParams.get('grant_id'),
+        key: r.headers.get('Idempotency-Key'),
+      })
+      if (deleteCalls.length === 1) {
+        // Server commits revocation of grant1, then user re-authorizes with grant2, while client got 503.
+        currentGrants = [{ ...currentGrants[0]!, grant_id: grant2, scopes: ['profile:read', 'catalog:read'] }]
+        return Response.json({ code: 'internal' }, { status: 503 })
+      }
+      if (deleteCalls.length === 2) {
+        // Part 2: first attempt to revoke grant2 returns 503 uncertain.
+        return Response.json({ code: 'internal' }, { status: 503 })
+      }
+      // Part 2 retry with original Idempotency-Key + grant_id=grant2 -> succeeds.
+      currentGrants = []
+      return new Response(null, { status: 204 })
+    }
+    return Response.json({})
+  })
+
+  const zh = messages.initial['zh-CN']
+  const host = document.createElement('div')
+  document.body.append(host)
+  const app = createShell(
+    defineComponent(() => {
+      provideAccess()
+      return () => h(RouterView)
+    }),
+    [{ path: '/me/apps', component: AuthorizedAppsView, meta: { title: 'openPlatform.authorizedApps.title' } }],
+    { 'zh-CN': zh },
+    {},
+  )
+  stop = () => {
+    app.unmount()
+    host.remove()
+  }
+  app.mount(host)
+
+  await vi.waitFor(() => expect(host.textContent).toContain('Reauth App'))
+  const revokeBtn = Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+    b.textContent?.includes(zh['openPlatform.authorizedApps.revoke']),
+  )
+  revokeBtn!.click()
+  await vi.waitFor(() => expect(deleteCalls).toHaveLength(1))
+  expect(deleteCalls[0]!.grantId).toBe(grant1)
+  expect(deleteCalls[0]!.key).toBeTruthy()
+
+  // While post-delete GET failed, uncertain notice shows frozen target + action context.
+  await vi.waitFor(() => expect(host.textContent).toContain(zh['common.retryOriginal']))
+  const uncertainAlert = host.querySelector<HTMLElement>('.notice-warning[role="alert"]')
+  expect(uncertainAlert?.textContent).toContain('Reauth App')
+  expect(uncertainAlert?.textContent).toContain(zh['openPlatform.authorizedApps.revoke'])
+
+  // Part 1: When refreshed list arrives containing brand-new grant2 (grant1 gone), stale retry banner is retired automatically!
+  failGetAfterDelete = false
+  const refetchErrBtn = Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+    b.textContent?.includes(zh['common.retry']),
+  )
+  refetchErrBtn!.click()
+  await vi.waitFor(() => expect(host.textContent).toContain(zh['openPlatform.scopes.catalog:read']))
+  await vi.waitFor(() => expect(host.textContent).not.toContain(zh['common.retryOriginal']))
+  expect(deleteCalls).toHaveLength(1)
+
+  // Part 2: Trigger revoke on grant2 -> 503 (list stays offline) -> explicit retry sends SAME Idempotency-Key & grant_id=grant2!
+  failGetAfterDelete = true
+  const revokeBtn2 = Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+    b.textContent?.includes(zh['openPlatform.authorizedApps.revoke']),
+  )
+  revokeBtn2!.click()
+  await vi.waitFor(() => expect(deleteCalls).toHaveLength(2))
+  expect(deleteCalls[1]!.grantId).toBe(grant2)
+  await vi.waitFor(() => expect(host.textContent).toContain(zh['common.retryOriginal']))
+  const retryOrig = Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+    b.textContent?.includes(zh['common.retryOriginal']),
+  )
+  retryOrig!.click()
+  await vi.waitFor(() => expect(deleteCalls).toHaveLength(3))
+  expect(deleteCalls[2]!.grantId).toBe(grant2)
+  expect(deleteCalls[2]!.key).toBe(deleteCalls[1]!.key)
+})
+
+it('renders distinct frozen target and action context when concurrent different mutations are uncertain (R4-02)', async () => {
+  document.cookie = 'stuhelper_csrf=test-csrf; Path=/'
+  history.replaceState({}, '', '/developers')
+
+  const appA = {
+    id: '01944000-0000-7000-8000-00000000e201',
+    owner_id: 'u1',
+    client_id: 'shc_appa222222222222',
+    name: 'App Alpha',
+    description: '',
+    homepage_url: '',
+    client_type: 'confidential',
+    secret_prefix: 'shs_aaaaaaaa',
+    redirect_uris: ['https://alpha.example.org/cb'],
+    allowed_scopes: ['profile:read'],
+    grant_types: ['authorization_code'],
+    state: 'active',
+    decision_reason: '',
+    revision: 1,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+  }
+  const appB = {
+    ...appA,
+    id: '01944000-0000-7000-8000-00000000e202',
+    client_id: 'shc_appb222222222222',
+    name: 'App Beta',
+  }
+
+  const calls: string[] = []
+  vi.stubGlobal('fetch', async (r: Request) => {
+    const url = new URL(r.url)
+    if (url.pathname.endsWith('/auth/session')) {
+      return Response.json({ id: 'u1', username: 'alice', display_name: 'Alice', grants: [], permissions: [] })
+    }
+    if (url.pathname.endsWith('/me/developer-apps') && r.method === 'GET') {
+      return Response.json({ items: [appA, appB], next_cursor: '' })
+    }
+    if (r.method === 'DELETE' && url.pathname.includes('/me/developer-apps/')) {
+      calls.push(`DELETE:${url.pathname}`)
+      if (calls.filter((c) => c.startsWith('DELETE:')).length === 1) {
+        return Response.json({ code: 'internal' }, { status: 503 })
+      }
+      return new Response(null, { status: 204 })
+    }
+    if (r.method === 'POST' && url.pathname.endsWith('/rotate-secret')) {
+      calls.push(`ROTATE:${url.pathname}`)
+      if (calls.filter((c) => c.startsWith('ROTATE:')).length === 1) {
+        return Response.json({ code: 'internal' }, { status: 503 })
+      }
+      return Response.json({ ...appA, revision: 2, client_secret: 'shs_alpha_retried_secret' })
+    }
+    return Response.json({})
+  })
+
+  const zh = messages.initial['zh-CN']
+  const host = document.createElement('div')
+  document.body.append(host)
+  const app = createShell(
+    defineComponent(() => {
+      provideAccess()
+      return () => h(RouterView)
+    }),
+    [{ path: '/developers', component: DeveloperAppsView, meta: { title: 'openPlatform.developers.title' } }],
+    { 'zh-CN': zh },
+    {},
+  )
+  stop = () => {
+    app.unmount()
+    host.remove()
+  }
+  app.mount(host)
+
+  await vi.waitFor(() => expect(host.textContent).toContain('App Beta'))
+
+  // 1) Revoke App B -> 503 (submitted FIRST, rendered SECOND in template).
+  const revokeButtons = Array.from(host.querySelectorAll<HTMLButtonElement>('button')).filter((b) =>
+    b.textContent?.includes(zh['openPlatform.developers.revokeApp']),
+  )
+  revokeButtons[1]!.click()
+  await vi.waitFor(() => expect(calls).toHaveLength(1))
+
+  // 2) Rotate App A secret -> 503 (submitted SECOND, rendered FIRST in template).
+  const rotateButtons = Array.from(host.querySelectorAll<HTMLButtonElement>('button')).filter((b) =>
+    b.textContent?.includes(zh['openPlatform.developers.rotateSecret']),
+  )
+  rotateButtons[0]!.click()
+  await vi.waitFor(() => expect(calls).toHaveLength(2))
+
+  // Both uncertain alerts must be distinguishable by frozen target name + action!
+  const alerts = Array.from(host.querySelectorAll<HTMLElement>('[role="alert"]'))
+  expect(alerts).toHaveLength(2)
+  expect(alerts[0]!.isEqualNode(alerts[1]!)).toBe(false)
+
+  const alphaAlert = alerts.find((el) => el.textContent?.includes('App Alpha'))
+  const betaAlert = alerts.find((el) => el.textContent?.includes('App Beta'))
+  expect(alphaAlert?.textContent).toContain(zh['openPlatform.developers.rotateSecret'])
+  expect(betaAlert?.textContent).toContain(zh['openPlatform.developers.revokeApp'])
+
+  // Clicking Beta's specific retry button retries DELETE on App B, and Alpha's retries ROTATE on App A.
+  betaAlert!.querySelector<HTMLButtonElement>('button')!.click()
+  await vi.waitFor(() => expect(calls).toHaveLength(3))
+  expect(calls[2]).toContain(`DELETE:/api/v1/me/developer-apps/${appB.id}`)
+
+  alphaAlert!.querySelector<HTMLButtonElement>('button')!.click()
+  await vi.waitFor(() => expect(calls).toHaveLength(4))
+  expect(calls[3]).toContain(`ROTATE:/api/v1/me/developer-apps/${appA.id}/rotate-secret`)
 })

@@ -866,6 +866,7 @@ type PlatformOauthToken struct {
 }
 
 type PlatformOauthUserGrant struct {
+	GrantID   pgtype.UUID        `json:"grant_id"`
 	AppID     pgtype.UUID        `json:"app_id"`
 	UserID    pgtype.UUID        `json:"user_id"`
 	Scopes    []string           `json:"scopes"`

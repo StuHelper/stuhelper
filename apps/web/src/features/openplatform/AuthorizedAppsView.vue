@@ -19,41 +19,71 @@ const { sessionEpoch } = useRuntime()
 
 const grants = useMyOAuthGrants()
 const revoke = useRevokeMyOAuthGrant()
-const frozenRevokeAppId = ref<string | null>(null)
+const frozenRevoke = ref<{
+  appId: string
+  grantId: string
+  label: string
+  baselineData: AuthorizedGrant[] | undefined
+} | null>(null)
 const revokeUncertain = computed(
   () => Boolean(revoke.error.value) && isUncertainMutation(revoke.error.value),
+)
+const revokeContext = computed(() =>
+  frozenRevoke.value
+    ? `${frozenRevoke.value.label} · ${t('openPlatform.authorizedApps.revoke')}`
+    : '',
 )
 
 watch(
   sessionEpoch,
   () => {
-    frozenRevokeAppId.value = null
+    frozenRevoke.value = null
     revoke.reset()
   },
   { flush: 'sync' },
 )
 
-function runRevoke(appId: string) {
-  revoke.mutate(appId, {
+// Reconcile uncertain revoke against a confirmed post-mutation grant list:
+// if the exact grant_id is already gone or replaced by a fresh re-authorization,
+// immediately retire the stale retry banner so the new grant cannot be targeted.
+watch(
+  [() => grants.data.value, revokeUncertain, () => revoke.isPending.value],
+  ([list, uncertain, pending]) => {
+    const target = frozenRevoke.value
+    if (!target || !uncertain || pending || !list || list === target.baselineData) return
+    const stillPresent = list.some(
+      (g) => g.app_id === target.appId && g.grant_id === target.grantId,
+    )
+    if (!stillPresent) {
+      frozenRevoke.value = null
+      revoke.reset()
+    }
+  },
+)
+
+function runRevoke(payload: { appId: string; grantId: string }) {
+  revoke.mutate(payload, {
     onSuccess: () => {
-      frozenRevokeAppId.value = null
+      frozenRevoke.value = null
       toast(t('openPlatform.authorizedApps.revoked'))
-    },
-    onError: (err) => {
-      if (!isUncertainMutation(err)) frozenRevokeAppId.value = null
     },
   })
 }
 
 function onRevoke(grant: AuthorizedGrant) {
   if (revoke.isPending.value || revokeUncertain.value) return
-  frozenRevokeAppId.value = grant.app_id
-  runRevoke(grant.app_id)
+  frozenRevoke.value = {
+    appId: grant.app_id,
+    grantId: grant.grant_id,
+    label: grant.name,
+    baselineData: grants.data.value,
+  }
+  runRevoke({ appId: grant.app_id, grantId: grant.grant_id })
 }
 
 function retryRevoke() {
-  if (revoke.isPending.value || !frozenRevokeAppId.value) return
-  runRevoke(frozenRevokeAppId.value)
+  if (revoke.isPending.value || !revokeUncertain.value || !frozenRevoke.value) return
+  runRevoke({ appId: frozenRevoke.value.appId, grantId: frozenRevoke.value.grantId })
 }
 </script>
 
@@ -70,6 +100,7 @@ function retryRevoke() {
         :busy="revoke.isPending.value"
         :error="revoke.error.value ? errorCode(revoke.error.value) : ''"
         :uncertain="revokeUncertain"
+        :context="revokeContext"
         @retry="retryRevoke"
       />
 

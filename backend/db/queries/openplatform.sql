@@ -206,7 +206,7 @@ ORDER BY id ASC
 FOR UPDATE;
 
 -- name: GetOAuthUserGrant :one
-SELECT scopes, created_at, updated_at
+SELECT grant_id::text AS grant_id, scopes, created_at, updated_at
 FROM platform.oauth_user_grants
 WHERE app_id = sqlc.arg(app_id)::text::uuid AND user_id = sqlc.arg(user_id)::text::uuid;
 
@@ -218,6 +218,7 @@ SET scopes = excluded.scopes, updated_at = now();
 
 -- name: ListMyOAuthGrants :many
 SELECT
+    g.grant_id::text AS grant_id,
     g.app_id::text AS app_id,
     a.client_id,
     a.name,
@@ -235,7 +236,12 @@ ORDER BY g.updated_at DESC, g.app_id DESC;
 
 -- name: DeleteOAuthUserGrant :execrows
 DELETE FROM platform.oauth_user_grants
-WHERE app_id = sqlc.arg(app_id)::text::uuid AND user_id = sqlc.arg(user_id)::text::uuid;
+WHERE app_id = sqlc.arg(app_id)::text::uuid
+  AND user_id = sqlc.arg(user_id)::text::uuid
+  AND (
+      NULLIF(sqlc.arg(expected_grant_id)::text, '') IS NULL
+      OR grant_id = NULLIF(sqlc.arg(expected_grant_id)::text, '')::uuid
+  );
 
 -- name: DeleteAllOAuthGrantsForApp :exec
 DELETE FROM platform.oauth_user_grants WHERE app_id = sqlc.arg(app_id)::text::uuid;

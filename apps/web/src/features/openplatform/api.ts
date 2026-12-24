@@ -188,17 +188,23 @@ export function useMyOAuthGrants() {
 
 export function useRevokeMyOAuthGrant() {
   const invalidate = useInvalidateOpenPlatform()
-  return useScopedMutation<string, void>(async (http, id) => {
-    try {
-      await http.api().DELETE('/api/v1/me/oauth-grants/{id}', {
-        params: { path: { id } },
-      })
-    } catch (error) {
-      if (!(error instanceof HttpError && error.status === 404)) throw error
-    } finally {
-      await invalidate()
-    }
-  })
+  return useScopedMutation<{ appId: string; grantId: string }, void>(
+    async (http, { appId, grantId }, key) => {
+      try {
+        await http.api().DELETE('/api/v1/me/oauth-grants/{id}', {
+          params: {
+            path: { id: appId },
+            query: { grant_id: grantId },
+            header: { 'Idempotency-Key': key },
+          },
+        })
+      } catch (error) {
+        if (!(error instanceof HttpError && error.status === 404)) throw error
+      } finally {
+        await invalidate()
+      }
+    },
+  )
 }
 
 export function useAppWebhooks(appId: () => string) {

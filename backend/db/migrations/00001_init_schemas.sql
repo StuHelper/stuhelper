@@ -1015,6 +1015,7 @@ CREATE INDEX oauth_apps_owner ON platform.oauth_apps (owner_id, updated_at DESC,
 CREATE INDEX oauth_apps_state ON platform.oauth_apps (state, updated_at DESC, id DESC);
 
 CREATE TABLE platform.oauth_user_grants (
+    grant_id uuid UNIQUE NOT NULL DEFAULT uuidv7(),
     app_id uuid NOT NULL REFERENCES platform.oauth_apps(id),
     user_id uuid NOT NULL REFERENCES identity.users(id),
     scopes text[] NOT NULL CHECK (cardinality(scopes) >= 1),

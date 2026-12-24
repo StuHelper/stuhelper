@@ -1968,7 +1968,7 @@ export interface components {
         AuthorizeDecisionBody: { client_id: string; code_challenge: string; code_challenge_method: "S256"; decision: "approve" | "deny"; granted_scopes?: string[] | null; redirect_uri: string; response_type: "code"; scope: string; state: string; };
         AuthorizeDecisionResult: { redirect_to: string; };
         AuthorizePreview: { already_granted_scopes: string[]; app_id: string; client_id: string; description: string; homepage_url: string; name: string; redirect_uri: string; requested_scopes: string[]; state: string; };
-        AuthorizedGrant: { app_id: string; app_state: "pending" | "active" | "suspended" | "revoked"; client_id: string; created_at: string; description: string; homepage_url: string; name: string; scopes: string[]; updated_at: string; };
+        AuthorizedGrant: { app_id: string; app_state: "pending" | "active" | "suspended" | "revoked"; client_id: string; created_at: string; description: string; grant_id: string; homepage_url: string; name: string; scopes: string[]; updated_at: string; };
         BatchInputBody: { action: "approve" | "reject" | "hide" | "remove" | "restore" | "feature" | "unfeature"; category?: string; items: components["schemas"]["TaskRef"][]; reason?: string; };
         BindingInputBody: { campus: string; group_id: string; module: string; reason?: string; role_id: string; school: string; username: string; };
         BindingView: { campus: string; can_revoke: boolean; display_name: string; group_id: string; id: string; module: string; role_code: string; role_id: string; school: string; user_id: string; username: string; };
@@ -4887,8 +4887,8 @@ export interface operations {
     };
     revokeMyOAuthGrant: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: { grant_id?: string; };
+            header?: { "Idempotency-Key"?: string; };
             path: { id: string; };
             cookie?: never;
         };

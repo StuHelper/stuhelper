@@ -67,19 +67,21 @@ const webhookSecretReplayNotice = ref(false)
 
 const frozenCreatePayload = ref<CreateOAuthAppBody | null>(null)
 const frozenUpdatePayload = ref<{ id: string; body: UpdateOAuthAppBody } | null>(null)
-const frozenRotateAppId = ref<string | null>(null)
-const frozenRevokeAppId = ref<string | null>(null)
+const frozenRotateApp = ref<{ id: string; label: string } | null>(null)
+const frozenRevokeApp = ref<{ id: string; label: string } | null>(null)
 const frozenWebhookPayload = ref<{ appId: string; body: CreateWebhookBody } | null>(null)
 const frozenUpdateWebhook = ref<{
   appId: string
   webhookId: string
+  label: string
   body: { expected_revision: number; enabled: boolean }
 } | null>(null)
-const frozenRotateWebhook = ref<{ appId: string; webhookId: string } | null>(null)
-const frozenDeleteWebhook = ref<{ appId: string; webhookId: string } | null>(null)
+const frozenRotateWebhook = ref<{ appId: string; webhookId: string; label: string } | null>(null)
+const frozenDeleteWebhook = ref<{ appId: string; webhookId: string; label: string } | null>(null)
 const frozenTestWebhook = ref<{
   appId: string
   webhookId: string
+  label: string
   target: OAuthWebhook
 } | null>(null)
 
@@ -171,8 +173,8 @@ watch(
     webhookSecretReplayNotice.value = false
     frozenCreatePayload.value = null
     frozenUpdatePayload.value = null
-    frozenRotateAppId.value = null
-    frozenRevokeAppId.value = null
+    frozenRotateApp.value = null
+    frozenRevokeApp.value = null
     frozenWebhookPayload.value = null
     frozenUpdateWebhook.value = null
     frozenRotateWebhook.value = null
@@ -246,6 +248,54 @@ const webhookDeleteUncertain = computed(
 )
 const webhookTestUncertain = computed(
   () => Boolean(testWebhook.error.value) && isUncertainMutation(testWebhook.error.value),
+)
+const appFormContext = computed(() => {
+  if (editTarget.value && frozenUpdatePayload.value) {
+    return `${frozenUpdatePayload.value.body.name || editTarget.value.name} · ${t('openPlatform.developers.editApp')}`
+  }
+  if (!editTarget.value && frozenCreatePayload.value) {
+    return `${frozenCreatePayload.value.name} · ${t('openPlatform.developers.createApp')}`
+  }
+  return ''
+})
+const appRotateContext = computed(() =>
+  frozenRotateApp.value
+    ? `${frozenRotateApp.value.label} · ${t('openPlatform.developers.rotateSecret')}`
+    : '',
+)
+const appRevokeContext = computed(() =>
+  frozenRevokeApp.value
+    ? `${frozenRevokeApp.value.label} · ${t('openPlatform.developers.revokeApp')}`
+    : '',
+)
+const webhookCreateContext = computed(() =>
+  frozenWebhookPayload.value
+    ? `${frozenWebhookPayload.value.body.url} · ${t('openPlatform.webhooks.add')}`
+    : '',
+)
+const webhookRotateContext = computed(() =>
+  frozenRotateWebhook.value
+    ? `${frozenRotateWebhook.value.label} · ${t('openPlatform.developers.rotateSecret')}`
+    : '',
+)
+const webhookTestContext = computed(() =>
+  frozenTestWebhook.value
+    ? `${frozenTestWebhook.value.label} · ${t('openPlatform.webhooks.sendTest')}`
+    : '',
+)
+const webhookUpdateContext = computed(() =>
+  frozenUpdateWebhook.value
+    ? `${frozenUpdateWebhook.value.label} · ${t(
+        frozenUpdateWebhook.value.body.enabled
+          ? 'openPlatform.webhooks.enable'
+          : 'openPlatform.webhooks.disable',
+      )}`
+    : '',
+)
+const webhookDeleteContext = computed(() =>
+  frozenDeleteWebhook.value
+    ? `${frozenDeleteWebhook.value.label} · ${t('openPlatform.webhooks.delete')}`
+    : '',
 )
 const hooksUncertain = computed(() =>
   [
@@ -435,7 +485,7 @@ function retryAppForm() {
 function runRotateAppSecret(appId: string) {
   rotateSecret.mutate(appId, {
     onSuccess: (updated) => {
-      frozenRotateAppId.value = null
+      frozenRotateApp.value = null
       toast(t('openPlatform.developers.secretRotated'))
       if (updated.client_secret) {
         appSecretReplayNotice.value = false
@@ -449,45 +499,43 @@ function runRotateAppSecret(appId: string) {
         toast(t('openPlatform.developers.secretReplayHint'))
       }
     },
-    onError: (err) => {
-      if (!isUncertainMutation(err)) frozenRotateAppId.value = null
-    },
   })
 }
 
 function onRotateSecret(item: OAuthApp) {
   if (rotateSecret.isPending.value || appRotateUncertain.value) return
-  frozenRotateAppId.value = item.id
+  frozenRotateApp.value = { id: item.id, label: item.name }
   runRotateAppSecret(item.id)
 }
 
 function retryRotateAppSecret() {
-  if (rotateSecret.isPending.value || !frozenRotateAppId.value) return
-  runRotateAppSecret(frozenRotateAppId.value)
+  if (rotateSecret.isPending.value || !appRotateUncertain.value || !frozenRotateApp.value) return
+  runRotateAppSecret(frozenRotateApp.value.id)
 }
 
 function runRevokeApp(appId: string) {
   revokeApp.mutate(appId, {
     onSuccess: () => {
-      frozenRevokeAppId.value = null
+      frozenRevokeApp.value = null
+      if (frozenRotateApp.value?.id === appId) {
+        frozenRotateApp.value = null
+        rotateSecret.reset()
+      }
       if (selectedAppForHooks.value?.id === appId) selectedAppForHooks.value = null
       toast(t('openPlatform.developers.revoked'))
-    },
-    onError: (err) => {
-      if (!isUncertainMutation(err)) frozenRevokeAppId.value = null
     },
   })
 }
 
 function onRevokeApp(item: OAuthApp) {
   if (revokeApp.isPending.value || appRevokeUncertain.value) return
-  frozenRevokeAppId.value = item.id
+  frozenRevokeApp.value = { id: item.id, label: item.name }
   runRevokeApp(item.id)
 }
 
 function retryRevokeApp() {
-  if (revokeApp.isPending.value || !frozenRevokeAppId.value) return
-  runRevokeApp(frozenRevokeAppId.value)
+  if (revokeApp.isPending.value || !appRevokeUncertain.value || !frozenRevokeApp.value) return
+  runRevokeApp(frozenRevokeApp.value.id)
 }
 
 function runCreateWebhook(payload: { appId: string; body: CreateWebhookBody }) {
@@ -546,9 +594,6 @@ function runUpdateWebhook(payload: {
       frozenUpdateWebhook.value = null
       toast(t('openPlatform.webhooks.saved'))
     },
-    onError: (err) => {
-      if (!isUncertainMutation(err)) frozenUpdateWebhook.value = null
-    },
   })
 }
 
@@ -558,18 +603,25 @@ function onToggleWebhook(wh: OAuthWebhook) {
   const payload = {
     appId: target.id,
     webhookId: wh.id,
+    label: wh.url,
     body: {
       expected_revision: wh.revision,
       enabled: !wh.enabled,
     },
   }
   frozenUpdateWebhook.value = payload
-  runUpdateWebhook(payload)
+  runUpdateWebhook({ appId: payload.appId, webhookId: payload.webhookId, body: payload.body })
 }
 
 function retryUpdateWebhook() {
-  if (updateWebhook.isPending.value || !frozenUpdateWebhook.value) return
-  runUpdateWebhook(frozenUpdateWebhook.value)
+  if (updateWebhook.isPending.value || !webhookUpdateUncertain.value || !frozenUpdateWebhook.value) {
+    return
+  }
+  runUpdateWebhook({
+    appId: frozenUpdateWebhook.value.appId,
+    webhookId: frozenUpdateWebhook.value.webhookId,
+    body: frozenUpdateWebhook.value.body,
+  })
 }
 
 function runRotateWebhookSecret(payload: { appId: string; webhookId: string }) {
@@ -589,23 +641,29 @@ function runRotateWebhookSecret(payload: { appId: string; webhookId: string }) {
         toast(t('openPlatform.webhooks.secretReplayHint'))
       }
     },
-    onError: (err) => {
-      if (!isUncertainMutation(err)) frozenRotateWebhook.value = null
-    },
   })
 }
 
 function onRotateWebhookSecret(wh: OAuthWebhook) {
   const target = selectedAppForHooks.value
   if (!target || rotateWebhookSecret.isPending.value || webhookRotateUncertain.value) return
-  const payload = { appId: target.id, webhookId: wh.id }
+  const payload = { appId: target.id, webhookId: wh.id, label: wh.url }
   frozenRotateWebhook.value = payload
-  runRotateWebhookSecret(payload)
+  runRotateWebhookSecret({ appId: payload.appId, webhookId: payload.webhookId })
 }
 
 function retryRotateWebhookSecret() {
-  if (rotateWebhookSecret.isPending.value || !frozenRotateWebhook.value) return
-  runRotateWebhookSecret(frozenRotateWebhook.value)
+  if (
+    rotateWebhookSecret.isPending.value ||
+    !webhookRotateUncertain.value ||
+    !frozenRotateWebhook.value
+  ) {
+    return
+  }
+  runRotateWebhookSecret({
+    appId: frozenRotateWebhook.value.appId,
+    webhookId: frozenRotateWebhook.value.webhookId,
+  })
 }
 
 function runTestWebhook(payload: { appId: string; webhookId: string; target: OAuthWebhook }) {
@@ -617,9 +675,6 @@ function runTestWebhook(payload: { appId: string; webhookId: string; target: OAu
         selectedWebhookForDeliveries.value = payload.target
         toast(t('openPlatform.webhooks.testQueued'))
       },
-      onError: (err) => {
-        if (!isUncertainMutation(err)) frozenTestWebhook.value = null
-      },
     },
   )
 }
@@ -627,27 +682,40 @@ function runTestWebhook(payload: { appId: string; webhookId: string; target: OAu
 function onTestWebhook(wh: OAuthWebhook) {
   const target = selectedAppForHooks.value
   if (!target || testWebhook.isPending.value || webhookTestUncertain.value) return
-  const payload = { appId: target.id, webhookId: wh.id, target: wh }
+  const payload = { appId: target.id, webhookId: wh.id, label: wh.url, target: wh }
   frozenTestWebhook.value = payload
-  runTestWebhook(payload)
+  runTestWebhook({ appId: payload.appId, webhookId: payload.webhookId, target: payload.target })
 }
 
 function retryTestWebhook() {
-  if (testWebhook.isPending.value || !frozenTestWebhook.value) return
-  runTestWebhook(frozenTestWebhook.value)
+  if (testWebhook.isPending.value || !webhookTestUncertain.value || !frozenTestWebhook.value) return
+  runTestWebhook({
+    appId: frozenTestWebhook.value.appId,
+    webhookId: frozenTestWebhook.value.webhookId,
+    target: frozenTestWebhook.value.target,
+  })
 }
 
 function runDeleteWebhook(payload: { appId: string; webhookId: string }) {
   deleteWebhook.mutate(payload, {
     onSuccess: () => {
       frozenDeleteWebhook.value = null
+      if (frozenUpdateWebhook.value?.webhookId === payload.webhookId) {
+        frozenUpdateWebhook.value = null
+        updateWebhook.reset()
+      }
+      if (frozenRotateWebhook.value?.webhookId === payload.webhookId) {
+        frozenRotateWebhook.value = null
+        rotateWebhookSecret.reset()
+      }
+      if (frozenTestWebhook.value?.webhookId === payload.webhookId) {
+        frozenTestWebhook.value = null
+        testWebhook.reset()
+      }
       if (selectedWebhookForDeliveries.value?.id === payload.webhookId) {
         selectedWebhookForDeliveries.value = null
       }
       toast(t('openPlatform.webhooks.deleted'))
-    },
-    onError: (err) => {
-      if (!isUncertainMutation(err)) frozenDeleteWebhook.value = null
     },
   })
 }
@@ -655,14 +723,19 @@ function runDeleteWebhook(payload: { appId: string; webhookId: string }) {
 function onDeleteWebhook(wh: OAuthWebhook) {
   const target = selectedAppForHooks.value
   if (!target || deleteWebhook.isPending.value || webhookDeleteUncertain.value) return
-  const payload = { appId: target.id, webhookId: wh.id }
+  const payload = { appId: target.id, webhookId: wh.id, label: wh.url }
   frozenDeleteWebhook.value = payload
-  runDeleteWebhook(payload)
+  runDeleteWebhook({ appId: payload.appId, webhookId: payload.webhookId })
 }
 
 function retryDeleteWebhook() {
-  if (deleteWebhook.isPending.value || !frozenDeleteWebhook.value) return
-  runDeleteWebhook(frozenDeleteWebhook.value)
+  if (deleteWebhook.isPending.value || !webhookDeleteUncertain.value || !frozenDeleteWebhook.value) {
+    return
+  }
+  runDeleteWebhook({
+    appId: frozenDeleteWebhook.value.appId,
+    webhookId: frozenDeleteWebhook.value.webhookId,
+  })
 }
 
 async function copyText(text: string) {
@@ -717,12 +790,14 @@ async function copyText(text: string) {
         :busy="rotateSecret.isPending.value"
         :error="rotateSecret.error.value ? errorCode(rotateSecret.error.value) : ''"
         :uncertain="appRotateUncertain"
+        :context="appRotateContext"
         @retry="retryRotateAppSecret"
       />
       <MutationNotice
         :busy="revokeApp.isPending.value"
         :error="revokeApp.error.value ? errorCode(revokeApp.error.value) : ''"
         :uncertain="appRevokeUncertain"
+        :context="appRevokeContext"
         @retry="retryRevokeApp"
       />
 
@@ -820,6 +895,7 @@ async function copyText(text: string) {
           :busy="formMutation.isPending.value"
           :error="formMutation.error.value ? errorCode(formMutation.error.value) : ''"
           :uncertain="formUncertain"
+          :context="appFormContext"
           @retry="retryAppForm"
         />
         <label class="field">
@@ -963,6 +1039,7 @@ async function copyText(text: string) {
             :busy="createWebhook.isPending.value"
             :error="createWebhook.error.value ? errorCode(createWebhook.error.value) : ''"
             :uncertain="webhookCreateUncertain"
+            :context="webhookCreateContext"
             @retry="retryCreateWebhook"
           />
           <label class="field">
@@ -1022,24 +1099,28 @@ async function copyText(text: string) {
             rotateWebhookSecret.error.value ? errorCode(rotateWebhookSecret.error.value) : ''
           "
           :uncertain="webhookRotateUncertain"
+          :context="webhookRotateContext"
           @retry="retryRotateWebhookSecret"
         />
         <MutationNotice
           :busy="testWebhook.isPending.value"
           :error="testWebhook.error.value ? errorCode(testWebhook.error.value) : ''"
           :uncertain="webhookTestUncertain"
+          :context="webhookTestContext"
           @retry="retryTestWebhook"
         />
         <MutationNotice
           :busy="updateWebhook.isPending.value"
           :error="updateWebhook.error.value ? errorCode(updateWebhook.error.value) : ''"
           :uncertain="webhookUpdateUncertain"
+          :context="webhookUpdateContext"
           @retry="retryUpdateWebhook"
         />
         <MutationNotice
           :busy="deleteWebhook.isPending.value"
           :error="deleteWebhook.error.value ? errorCode(deleteWebhook.error.value) : ''"
           :uncertain="webhookDeleteUncertain"
+          :context="webhookDeleteContext"
           @retry="retryDeleteWebhook"
         />
 
