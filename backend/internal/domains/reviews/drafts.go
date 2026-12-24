@@ -92,11 +92,6 @@ func (w Writer) CreateDraft(ctx context.Context, in NewDraft) (ReviewDraft, erro
 	if _, err := w.Q.LockSchoolShare(ctx, in.School); err != nil {
 		return ReviewDraft{}, err
 	}
-	if w.api != nil {
-		if prob := w.api.CheckGuardScopeTx(ctx, w.Tx, "createReviewDraft", in.School); prob != nil {
-			return ReviewDraft{}, prob
-		}
-	}
 	t, err := w.Target(ctx, in.School, in.TargetKind, in.TargetID, "")
 	if err != nil {
 		return ReviewDraft{}, err
@@ -207,11 +202,6 @@ func (w Writer) Publish(ctx context.Context, id string, expected int32) (Review,
 	d, err := w.draft(ctx, id)
 	if err != nil {
 		return Review{}, err
-	}
-	if w.api != nil {
-		if prob := w.api.CheckGuardScopeTx(ctx, w.Tx, "publishReviewDraft", d.School); prob != nil {
-			return Review{}, prob
-		}
 	}
 	if d.Withdrawn || expected != d.Revision {
 		return Review{}, ErrConflict

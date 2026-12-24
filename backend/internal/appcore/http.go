@@ -138,6 +138,11 @@ func Register[I, O any](a *API, op huma.Operation, p RoutePolicy, fn func(contex
 			}
 		}
 		out, err := fn(ctx, input)
+		if p.DeferredSchoolScope {
+			if prob := a.finalizeDeferredGuard(ctx, op.OperationID); prob != nil {
+				return nil, prob
+			}
+		}
 		if err != nil {
 			return nil, handlerError(ctx, op.OperationID, err)
 		}
@@ -177,6 +182,9 @@ func (p RoutePolicy) valid() bool {
 			return false
 		}
 	} else if p.Permission != "" || p.Scope != ScopeNone {
+		return false
+	}
+	if p.DeferredSchoolScope && p.Guard != Protected {
 		return false
 	}
 	return p.Auth >= Public && p.Auth <= Admin && p.Cache >= CacheNoStore && p.Cache <= CachePublicETag &&
@@ -325,13 +333,14 @@ func (a *API) authorize(r *http.Request, hctx huma.Context, op *huma.Operation, 
 	}
 	if p.Guard == Protected {
 		in := GuardInput{
-			Request:       r,
-			Principal:     s.Principal,
-			Class:         p.Guard,
-			Operation:     op.OperationID,
-			ClientIP:      ClientIP(r.Context()),
-			School:        school,
-			Preauthorized: r.Method == http.MethodGet && p.Auth == Member && a.verifyDownloadTicket(r, s.ID),
+			Request:             r,
+			Principal:           s.Principal,
+			Class:               p.Guard,
+			Operation:           op.OperationID,
+			ClientIP:            ClientIP(r.Context()),
+			School:              school,
+			Preauthorized:       r.Method == http.MethodGet && p.Auth == Member && a.verifyDownloadTicket(r, s.ID),
+			DeferredSchoolScope: p.DeferredSchoolScope,
 		}
 		for _, g := range a.guards {
 			if problem := g.Check(r.Context(), in); problem != nil {
@@ -395,6 +404,7 @@ func (b *response) WriteHeader(code int) { b.status = code }
 func (a *API) dispatch(w http.ResponseWriter, r *http.Request, hctx huma.Context, op *huma.Operation, p RoutePolicy, next func(huma.Context)) {
 	if tracker := requestTracker(r.Context()); tracker != nil {
 		tracker.setOperation(op.OperationID)
+		tracker.setDeferredSchool(p.DeferredSchoolScope)
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -524,25 +534,60 @@ func (a *API) CheckGuardScopeTx(ctx context.Context, tx Tx, operation, school st
 }
 
 func (a *API) checkGuardScope(ctx context.Context, tx Tx, operation, school string) *Problem {
-	if len(a.guards) == 0 || school == "" {
+	if len(a.guards) == 0 {
 		return nil
 	}
-	if !schoolSlugPattern.MatchString(school) {
+	tracker := requestTracker(ctx)
+	deferred := tracker != nil && tracker.isDeferredSchool()
+	if school == "" && !deferred {
+		return nil
+	}
+	if school != "" && !schoolSlugPattern.MatchString(school) {
 		return Invalid()
 	}
 	info := requestInfo(ctx)
 	principal := Current(ctx)
 	preauth := info.req != nil && info.req.Method == http.MethodGet && principal.ID != "" && a.verifyDownloadTicket(info.req, principal.ID)
 	in := GuardInput{
-		Request:       info.req,
-		Principal:     principal,
-		Class:         Protected,
-		Operation:     operation,
-		ClientIP:      info.ip,
-		School:        school,
-		ScopeOnly:     true,
-		Preauthorized: preauth,
-		Tx:            tx,
+		Request:             info.req,
+		Principal:           principal,
+		Class:               Protected,
+		Operation:           operation,
+		ClientIP:            info.ip,
+		School:              school,
+		ScopeOnly:           true,
+		Preauthorized:       preauth,
+		DeferredSchoolScope: deferred,
+		Tx:                  tx,
+	}
+	for _, g := range a.guards {
+		if problem := g.Check(ctx, in); problem != nil {
+			if (problem.Status != 403 && problem.Status != 429) || !slices.Contains(RegisteredErrorCodes(), problem.Code) {
+				return ServerError(ctx, 500, "guard", problem)
+			}
+			return problem
+		}
+	}
+	return nil
+}
+
+func (a *API) finalizeDeferredGuard(ctx context.Context, operation string) *Problem {
+	if len(a.guards) == 0 {
+		return nil
+	}
+	info := requestInfo(ctx)
+	principal := Current(ctx)
+	preauth := info.req != nil && info.req.Method == http.MethodGet && principal.ID != "" && a.verifyDownloadTicket(info.req, principal.ID)
+	in := GuardInput{
+		Request:             info.req,
+		Principal:           principal,
+		Class:               Protected,
+		Operation:           operation,
+		ClientIP:            info.ip,
+		ScopeOnly:           true,
+		Preauthorized:       preauth,
+		DeferredSchoolScope: true,
+		DeferredFinalize:    true,
 	}
 	for _, g := range a.guards {
 		if problem := g.Check(ctx, in); problem != nil {
@@ -556,10 +601,24 @@ func (a *API) checkGuardScope(ctx context.Context, tx Tx, operation, school stri
 }
 
 type requestStateTracker struct {
-	mu            sync.Mutex
-	operation     string
-	outcomeStatus int
-	pendingErr    *ErrorObservation
+	mu             sync.Mutex
+	operation      string
+	deferredSchool bool
+	outcomeStatus  int
+	pendingErr     *ErrorObservation
+}
+
+func (t *requestStateTracker) setDeferredSchool(v bool) {
+	t.mu.Lock()
+	t.deferredSchool = v
+	t.mu.Unlock()
+}
+
+func (t *requestStateTracker) isDeferredSchool() bool {
+	t.mu.Lock()
+	v := t.deferredSchool
+	t.mu.Unlock()
+	return v
 }
 
 func (t *requestStateTracker) setOperation(operation string) {

@@ -213,7 +213,6 @@ type CommunityPostDetailParams struct {
 	Code   string `json:"code"`
 }
 
-// Anonymous labels depend only on the entry. Keep real author IDs out of every response.
 func (q *Queries) CommunityPostDetail(ctx context.Context, arg CommunityPostDetailParams) ([]byte, error) {
 	row := q.db.QueryRow(ctx, communityPostDetail, arg.Viewer, arg.Code)
 	var column_1 []byte
@@ -280,6 +279,28 @@ func (q *Queries) CommunitySchoolActive(ctx context.Context, school string) (boo
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const communityTargetSchool = `-- name: CommunityTargetSchool :one
+SELECT s.slug
+FROM core.schools s
+WHERE s.id = CASE
+    WHEN $1::text <> '' THEN (SELECT school_id FROM core.community_comments WHERE id = $1::text::uuid)
+    ELSE (SELECT school_id FROM core.community_posts WHERE short_code = $2::text)
+END
+`
+
+type CommunityTargetSchoolParams struct {
+	CommentID string `json:"comment_id"`
+	Code      string `json:"code"`
+}
+
+// Anonymous labels depend only on the entry. Keep real author IDs out of every response.
+func (q *Queries) CommunityTargetSchool(ctx context.Context, arg CommunityTargetSchoolParams) (string, error) {
+	row := q.db.QueryRow(ctx, communityTargetSchool, arg.CommentID, arg.Code)
+	var slug string
+	err := row.Scan(&slug)
+	return slug, err
 }
 
 const createCommunityComment = `-- name: CreateCommunityComment :one

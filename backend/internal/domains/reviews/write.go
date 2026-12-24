@@ -80,11 +80,6 @@ func (w Writer) Reply(ctx context.Context, code string, in ReviewReply) (Review,
 	if err != nil {
 		return Review{}, err
 	}
-	if w.api != nil {
-		if prob := w.api.CheckGuardScopeTx(ctx, w.Tx, "replyToReview", parent.School); prob != nil {
-			return Review{}, prob
-		}
-	}
 	if in.ParentID != "" && parent.ID != in.ParentID {
 		if parent.Kind == "reply" || parent.State != "published" {
 			return Review{}, ErrInvalid
@@ -307,11 +302,6 @@ func (w Writer) Act(ctx context.Context, code string, in ReviewAction) (ActionRe
 	r, err := w.Lock(ctx, "", code, false)
 	if err != nil {
 		return out, err
-	}
-	if w.api != nil {
-		if prob := w.api.CheckGuardScopeTx(ctx, w.Tx, "actOnReview", r.School); prob != nil {
-			return out, prob
-		}
 	}
 	if in.Action == "report" {
 		if err = w.visible(ctx, r); err != nil {

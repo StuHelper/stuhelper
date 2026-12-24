@@ -125,6 +125,24 @@ func (q *Queries) EnsureDefaultFolder(ctx context.Context, uid string) error {
 	return err
 }
 
+const favoriteItemSchool = `-- name: FavoriteItemSchool :one
+SELECT school_slug
+FROM core.favorite_items
+WHERE owner_id = $1::text::uuid AND id = $2::text::uuid
+`
+
+type FavoriteItemSchoolParams struct {
+	Uid string `json:"uid"`
+	ID  string `json:"id"`
+}
+
+func (q *Queries) FavoriteItemSchool(ctx context.Context, arg FavoriteItemSchoolParams) (string, error) {
+	row := q.db.QueryRow(ctx, favoriteItemSchool, arg.Uid, arg.ID)
+	var school_slug string
+	err := row.Scan(&school_slug)
+	return school_slug, err
+}
+
 const favoriteOwnerClosing = `-- name: FavoriteOwnerClosing :one
 SELECT (status='closing')::boolean FROM identity.users WHERE id=$1::text::uuid
 `
@@ -134,6 +152,34 @@ func (q *Queries) FavoriteOwnerClosing(ctx context.Context, uid string) (bool, e
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const favoriteTargetSchool = `-- name: FavoriteTargetSchool :one
+SELECT coalesce(
+    (SELECT fi.school_slug FROM core.favorite_items fi
+     WHERE fi.owner_id = $1::text::uuid AND fi.target_kind = $2::text AND fi.target_id = $3::text::uuid),
+    CASE $2::text
+        WHEN 'course' THEN (SELECT s.slug FROM core.courses c JOIN core.schools s ON s.id = c.school_id WHERE c.id = $3::text::uuid)
+        WHEN 'teacher' THEN (SELECT s.slug FROM core.teachers t JOIN core.schools s ON s.id = t.school_id WHERE t.id = $3::text::uuid)
+        WHEN 'resource' THEN (SELECT s.slug FROM core.resources r JOIN core.schools s ON s.id = r.school_id WHERE r.id = $3::text::uuid)
+        WHEN 'post' THEN (SELECT s.slug FROM core.community_posts p JOIN core.schools s ON s.id = p.school_id WHERE p.id = $3::text::uuid)
+        WHEN 'review' THEN (SELECT s.slug FROM core.reviews r JOIN core.schools s ON s.id = r.school_id WHERE r.id = $3::text::uuid)
+    END,
+    ''
+)::text AS school
+`
+
+type FavoriteTargetSchoolParams struct {
+	Uid    string `json:"uid"`
+	Kind   string `json:"kind"`
+	Target string `json:"target"`
+}
+
+func (q *Queries) FavoriteTargetSchool(ctx context.Context, arg FavoriteTargetSchoolParams) (string, error) {
+	row := q.db.QueryRow(ctx, favoriteTargetSchool, arg.Uid, arg.Kind, arg.Target)
+	var school string
+	err := row.Scan(&school)
+	return school, err
 }
 
 const listFavoriteFolders = `-- name: ListFavoriteFolders :many

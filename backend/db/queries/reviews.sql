@@ -199,6 +199,18 @@ SELECT (to_jsonb(d)-'author_id'||jsonb_build_object('school',s.slug))::jsonb
 FROM core.review_drafts d JOIN core.schools s ON s.id=d.school_id
 WHERE d.id=sqlc.arg(id)::text::uuid AND d.author_id=sqlc.arg(uid)::text::uuid AND d.expires_at>now();
 
+-- name: ReviewSchoolByCode :one
+SELECT s.slug
+FROM core.reviews r
+JOIN core.schools s ON s.id = r.school_id
+WHERE r.short_code = sqlc.arg(code)::text;
+
+-- name: DraftSchoolByID :one
+SELECT s.slug
+FROM core.review_drafts d
+JOIN core.schools s ON s.id = d.school_id
+WHERE d.id = sqlc.arg(id)::text::uuid AND d.author_id = sqlc.arg(uid)::text::uuid;
+
 -- name: LockDraft :one
 SELECT (to_jsonb(d)-'author_id'||jsonb_build_object('school',s.slug))::jsonb
 FROM core.review_drafts d JOIN core.schools s ON s.id=d.school_id

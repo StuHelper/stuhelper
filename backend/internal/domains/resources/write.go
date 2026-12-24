@@ -353,7 +353,7 @@ func (e *Extension) writes(a *app.API) {
 			return save(ctx, tx, r, i.Body)
 		}))
 	})
-	app.Register(a, op("PUT", base+"/{id}", "editResource"), write, func(ctx context.Context, i *editInput) (*out[receipt], error) {
+	app.Register(a, op("PUT", base+"/{id}", "editResource"), writeDeferred, func(ctx context.Context, i *editInput) (*out[receipt], error) {
 		return modify(ctx, a, "edit", i.ID, i.Key, i.Body.Expected, i, func(tx pgx.Tx, r target) (receipt, error) { return save(ctx, tx, r, i.Body.Edit) })
 	})
 	for _, action := range []string{"submit", "withdraw", "delete"} {
@@ -362,7 +362,7 @@ func (e *Extension) writes(a *app.API) {
 			method = "DELETE"
 			path = base + "/{id}"
 		}
-		app.Register(a, op(method, path, action+"Resource"), write, func(ctx context.Context, i *change) (*out[receipt], error) {
+		app.Register(a, op(method, path, action+"Resource"), writeDeferred, func(ctx context.Context, i *change) (*out[receipt], error) {
 			return modify(ctx, a, action, i.ID, i.Key, i.Body.Expected, i, func(tx pgx.Tx, r target) (receipt, error) {
 				if action == "submit" {
 					return submit(ctx, tx, r)
@@ -389,7 +389,7 @@ func (e *Extension) writes(a *app.API) {
 			})
 		})
 	}
-	app.Register(a, op("POST", base+"/{id}/requests", "requestResource"), write, func(ctx context.Context, i *request) (*out[receipt], error) {
+	app.Register(a, op("POST", base+"/{id}/requests", "requestResource"), writeDeferred, func(ctx context.Context, i *request) (*out[receipt], error) {
 		return modify(ctx, a, "request", i.ID, i.Key, 0, i, func(tx pgx.Tx, r target) (receipt, error) {
 			b := i.Body
 			uid := app.Current(ctx).ID

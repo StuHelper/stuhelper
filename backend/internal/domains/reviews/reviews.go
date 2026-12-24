@@ -43,12 +43,20 @@ func reviewService(ctx context.Context, q *sqlc.Queries) Service {
 	}}
 }
 
-func writeReview[T any](ctx context.Context, a *routes, scope, key string, request any, fn func(Writer) (T, error)) (*output[T], error) {
+func writeReview[T any](ctx context.Context, a *routes, scope, key string, request any, checkScope func(pgx.Tx) error, fn func(Writer) (T, error)) (*output[T], error) {
 	policy := appcore.UserActiveOnly
 	if action, ok := request.(ReviewAction); ok && action.Action == "withdraw" {
 		policy = appcore.UserAllowClosing
 	}
-	authorize := func(tx pgx.Tx) error { return appcore.LockUserInTx(ctx, tx, appcore.Current(ctx).ID, policy) }
+	authorize := func(tx pgx.Tx) error {
+		if err := appcore.LockUserInTx(ctx, tx, appcore.Current(ctx).ID, policy); err != nil {
+			return err
+		}
+		if checkScope != nil {
+			return checkScope(tx)
+		}
+		return nil
+	}
 	apply := func(tx pgx.Tx) (T, error) {
 		return fn(Writer{Tx: tx, Service: reviewService(ctx, sqlc.New(tx)), api: a.API})
 	}
@@ -65,6 +73,22 @@ func writeReview[T any](ctx context.Context, a *routes, scope, key string, reque
 		return e
 	})
 	return contentOutput(result, err)
+}
+
+func checkReviewCodeScope(ctx context.Context, a *appcore.API, opID, code string) func(pgx.Tx) error {
+	return func(tx pgx.Tx) error {
+		school, err := sqlc.New(tx).ReviewSchoolByCode(ctx, code)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if prob := a.CheckGuardScopeTx(ctx, tx, opID, school); prob != nil {
+			return prob
+		}
+		return nil
+	}
 }
 
 type ReviewFilter struct {
@@ -136,8 +160,12 @@ func (a *routes) reviewPage(ctx context.Context, p sqlc.BrowseReviewsParams, in 
 func (a *routes) reviewRoutes() {
 	a.reviewSchema()
 	read := appcore.RoutePolicy{Auth: appcore.Member, Cache: appcore.CachePrivateETag, Guard: appcore.Protected, Consent: appcore.Required}
+	readDeferred := read
+	readDeferred.DeferredSchoolScope = true
 	private := read
 	private.Cache = appcore.CacheNoStore
+	privateDeferred := private
+	privateDeferred.DeferredSchoolScope = true
 
 	appcore.Register(a.API, op("GET", schoolReviews, "listReviews"), read, func(ctx context.Context, in *listReviewsInput) (*output[ReviewPage], error) {
 		if in.TargetCode != "" {
@@ -172,7 +200,7 @@ func (a *routes) reviewRoutes() {
 	appcore.Register(a.API, op("GET", schoolReviews+"/composer", "getReviewComposer"), private, func(ctx context.Context, in *ReviewTargetInput) (*output[Composer], error) {
 		return contentOutput(reviewService(ctx, a.Queries()).Composer(ctx, in.School, in.TargetKind, in.TargetID, in.TargetCode))
 	})
-	appcore.Register(a.API, op("GET", reviewPath, "getReview"), read, func(ctx context.Context, in *ShortCodeInput) (*output[ReviewDetail], error) {
+	appcore.Register(a.API, op("GET", reviewPath, "getReview"), readDeferred, func(ctx context.Context, in *ShortCodeInput) (*output[ReviewDetail], error) {
 		var detail ReviewDetail
 		err := pgx.BeginTxFunc(ctx, a.Pool(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 			var e error
@@ -207,7 +235,7 @@ func (a *routes) reviewRoutes() {
 	appcore.Register(a.API, op("GET", "/api/v1/me/reviews", "listMyReviews"), private, func(ctx context.Context, in *ReviewPaging) (*output[ReviewPage], error) {
 		return a.reviewPage(ctx, sqlc.BrowseReviewsParams{Audience: "mine"}, *in)
 	})
-	appcore.Register(a.API, op("GET", "/api/v1/me/reviews/{id}", "getMyReview"), private, func(ctx context.Context, in *appcore.ResourceID) (*output[Review], error) {
+	appcore.Register(a.API, op("GET", "/api/v1/me/reviews/{id}", "getMyReview"), privateDeferred, func(ctx context.Context, in *appcore.ResourceID) (*output[Review], error) {
 		rev, err := reviewService(ctx, a.Queries()).One(ctx, "mine", in.ID, "")
 		if err == nil {
 			if prob := a.CheckGuardScope(ctx, "getMyReview", rev.School); prob != nil {
@@ -217,8 +245,8 @@ func (a *routes) reviewRoutes() {
 		return contentOutput(rev, err)
 	})
 	appcore.Register(a.API, op("GET", "/api/v1/me/review-votes", "listMyReviewVotes"), private, a.myVotes)
-	a.reviewWrites(private)
-	a.draftRoutes(private)
+	a.reviewWrites(private, privateDeferred)
+	a.draftRoutes(private, privateDeferred)
 }
 
 type replyInput struct {
@@ -245,23 +273,23 @@ type voteInput struct {
 	}
 }
 
-func (a *routes) reviewWrites(p appcore.RoutePolicy) {
+func (a *routes) reviewWrites(p, pDeferred appcore.RoutePolicy) {
 	appcore.Register(a.API, op("POST", schoolReviews, "createReview"), p, func(ctx context.Context, in *createInput[NewReview]) (*output[Review], error) {
-		return writeReview(ctx, a, "review.create:"+in.School, in.Key, in.Body, func(w Writer) (Review, error) { return w.Create(ctx, in.School, in.Body) })
+		return writeReview(ctx, a, "review.create:"+in.School, in.Key, in.Body, nil, func(w Writer) (Review, error) { return w.Create(ctx, in.School, in.Body) })
 	})
-	appcore.Register(a.API, op("POST", reviewPath+"/replies", "replyToReview"), p, func(ctx context.Context, in *replyInput) (*output[Review], error) {
-		return writeReview(ctx, a, "review.reply:"+in.Code, in.Key, in.Body, func(w Writer) (Review, error) { return w.Reply(ctx, in.Code, in.Body) })
+	appcore.Register(a.API, op("POST", reviewPath+"/replies", "replyToReview"), pDeferred, func(ctx context.Context, in *replyInput) (*output[Review], error) {
+		return writeReview(ctx, a, "review.reply:"+in.Code, in.Key, in.Body, checkReviewCodeScope(ctx, a.API, "replyToReview", in.Code), func(w Writer) (Review, error) { return w.Reply(ctx, in.Code, in.Body) })
 	})
-	appcore.Register(a.API, op("PATCH", reviewPath, "editReview"), p, func(ctx context.Context, in *patchReviewInput) (*output[Review], error) {
-		return writeReview(ctx, a, "", "", nil, func(w Writer) (Review, error) {
+	appcore.Register(a.API, op("PATCH", reviewPath, "editReview"), pDeferred, func(ctx context.Context, in *patchReviewInput) (*output[Review], error) {
+		return writeReview(ctx, a, "", "", nil, nil, func(w Writer) (Review, error) {
 			return w.Edit(ctx, in.Code, in.Body.Expected, in.Body.EditReview)
 		})
 	})
-	appcore.Register(a.API, op("POST", reviewPath+"/actions", "actOnReview"), p, func(ctx context.Context, in *reviewActionInput) (*output[ActionResult], error) {
-		return writeReview(ctx, a, "review.action:"+in.Code, in.Key, in.Body, func(w Writer) (ActionResult, error) { return w.Act(ctx, in.Code, in.Body) })
+	appcore.Register(a.API, op("POST", reviewPath+"/actions", "actOnReview"), pDeferred, func(ctx context.Context, in *reviewActionInput) (*output[ActionResult], error) {
+		return writeReview(ctx, a, "review.action:"+in.Code, in.Key, in.Body, checkReviewCodeScope(ctx, a.API, "actOnReview", in.Code), func(w Writer) (ActionResult, error) { return w.Act(ctx, in.Code, in.Body) })
 	})
-	appcore.Register(a.API, op("PUT", reviewPath+"/vote", "voteReview"), p, func(ctx context.Context, in *voteInput) (*output[VoteResult], error) {
-		return writeReview(ctx, a, "", "", nil, func(w Writer) (VoteResult, error) { return w.Vote(ctx, in.Code, in.Body.Vote) })
+	appcore.Register(a.API, op("PUT", reviewPath+"/vote", "voteReview"), pDeferred, func(ctx context.Context, in *voteInput) (*output[VoteResult], error) {
+		return writeReview(ctx, a, "", "", nil, nil, func(w Writer) (VoteResult, error) { return w.Vote(ctx, in.Code, in.Body.Vote) })
 	})
 }
 
@@ -283,9 +311,9 @@ type publishDraftInput struct {
 	Body appcore.ExpectedRevision
 }
 
-func (a *routes) draftRoutes(p appcore.RoutePolicy) {
+func (a *routes) draftRoutes(p, pDeferred appcore.RoutePolicy) {
 	appcore.Register(a.API, op("GET", draftsPath, "listReviewDrafts"), p, a.myDrafts)
-	appcore.Register(a.API, op("GET", draftsPath+"/{id}", "getReviewDraft"), p, func(ctx context.Context, in *appcore.ResourceID) (*output[ReviewDraft], error) {
+	appcore.Register(a.API, op("GET", draftsPath+"/{id}", "getReviewDraft"), pDeferred, func(ctx context.Context, in *appcore.ResourceID) (*output[ReviewDraft], error) {
 		draft, err := decode[ReviewDraft](a.Queries().MyDraft(ctx, sqlc.MyDraftParams{ID: in.ID, Uid: appcore.Current(ctx).ID}))
 		if err == nil {
 			if prob := a.CheckGuardScope(ctx, "getReviewDraft", draft.School); prob != nil {
@@ -294,15 +322,24 @@ func (a *routes) draftRoutes(p appcore.RoutePolicy) {
 		}
 		return contentOutput(draft, err)
 	})
-	appcore.Register(a.API, op("POST", draftsPath, "createReviewDraft"), p, func(ctx context.Context, in *newDraftInput) (*output[ReviewDraft], error) {
-		return writeReview(ctx, a, "review.draft.create", in.Key, in.Body, func(w Writer) (ReviewDraft, error) { return w.CreateDraft(ctx, in.Body) })
+	appcore.Register(a.API, op("POST", draftsPath, "createReviewDraft"), pDeferred, func(ctx context.Context, in *newDraftInput) (*output[ReviewDraft], error) {
+		check := func(tx pgx.Tx) error {
+			if _, err := sqlc.New(tx).LockSchoolShare(ctx, in.Body.School); err != nil {
+				return err
+			}
+			if prob := a.CheckGuardScopeTx(ctx, tx, "createReviewDraft", in.Body.School); prob != nil {
+				return prob
+			}
+			return nil
+		}
+		return writeReview(ctx, a, "review.draft.create", in.Key, in.Body, check, func(w Writer) (ReviewDraft, error) { return w.CreateDraft(ctx, in.Body) })
 	})
-	appcore.Register(a.API, op("PATCH", draftsPath+"/{id}", "updateReviewDraft"), p, func(ctx context.Context, in *editDraftInput) (*output[ReviewDraft], error) {
-		return writeReview(ctx, a, "", "", nil, func(w Writer) (ReviewDraft, error) {
+	appcore.Register(a.API, op("PATCH", draftsPath+"/{id}", "updateReviewDraft"), pDeferred, func(ctx context.Context, in *editDraftInput) (*output[ReviewDraft], error) {
+		return writeReview(ctx, a, "", "", nil, nil, func(w Writer) (ReviewDraft, error) {
 			return w.EditDraft(ctx, in.ID, in.Body.Expected, in.Body.Payload, in.Body.Withdrawn)
 		})
 	})
-	appcore.Register(a.API, op("DELETE", draftsPath+"/{id}", "deleteReviewDraft"), p, func(ctx context.Context, in *appcore.ResourceID) (*struct{}, error) {
+	appcore.Register(a.API, op("DELETE", draftsPath+"/{id}", "deleteReviewDraft"), pDeferred, func(ctx context.Context, in *appcore.ResourceID) (*struct{}, error) {
 		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
 			if err := appcore.LockUserInTx(ctx, tx, appcore.Current(ctx).ID, appcore.UserAllowClosing); err != nil {
 				return err
@@ -311,8 +348,41 @@ func (a *routes) draftRoutes(p appcore.RoutePolicy) {
 		})
 		return &struct{}{}, contentError(err)
 	})
-	appcore.Register(a.API, op("POST", draftsPath+"/{id}/publish", "publishReviewDraft"), p, func(ctx context.Context, in *publishDraftInput) (*output[Review], error) {
-		return writeReview(ctx, a, "review.publish:"+in.ID, in.Key, in.Body, func(w Writer) (Review, error) { return w.Publish(ctx, in.ID, in.Body.Expected) })
+	appcore.Register(a.API, op("POST", draftsPath+"/{id}/publish", "publishReviewDraft"), pDeferred, func(ctx context.Context, in *publishDraftInput) (*output[Review], error) {
+		uid := appcore.Current(ctx).ID
+		check := func(tx pgx.Tx) error {
+			q := sqlc.New(tx)
+			school, err := q.DraftSchoolByID(ctx, sqlc.DraftSchoolByIDParams{ID: in.ID, Uid: uid})
+			if errors.Is(err, pgx.ErrNoRows) {
+				// On idempotent replay after a draft was published and deleted, resolve
+				// the authoritative school from the persisted replay receipt.
+				replay, rerr := q.FindReplay(ctx, sqlc.FindReplayParams{
+					Scope:          "review.publish:" + in.ID + ":" + uid,
+					IdempotencyKey: in.Key,
+				})
+				if rerr != nil {
+					if errors.Is(rerr, pgx.ErrNoRows) {
+						return nil
+					}
+					return rerr
+				}
+				var saved struct {
+					School string `json:"school"`
+				}
+				if json.Unmarshal(replay.ResponseBody, &saved) == nil && saved.School != "" {
+					school = saved.School
+				} else {
+					return nil
+				}
+			} else if err != nil {
+				return err
+			}
+			if prob := a.CheckGuardScopeTx(ctx, tx, "publishReviewDraft", school); prob != nil {
+				return prob
+			}
+			return nil
+		}
+		return writeReview(ctx, a, "review.publish:"+in.ID, in.Key, in.Body, check, func(w Writer) (Review, error) { return w.Publish(ctx, in.ID, in.Body.Expected) })
 	})
 }
 

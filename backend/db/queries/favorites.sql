@@ -105,6 +105,25 @@ WITH locked AS MATERIALIZED (
 ) UPDATE core.favorite_items SET folder_id=sqlc.arg(folder)::text::uuid,revision=revision+1,updated_at=now() WHERE id IN (SELECT id
     FROM locked);
 
+-- name: FavoriteItemSchool :one
+SELECT school_slug
+FROM core.favorite_items
+WHERE owner_id = sqlc.arg(uid)::text::uuid AND id = sqlc.arg(id)::text::uuid;
+
+-- name: FavoriteTargetSchool :one
+SELECT coalesce(
+    (SELECT fi.school_slug FROM core.favorite_items fi
+     WHERE fi.owner_id = sqlc.arg(uid)::text::uuid AND fi.target_kind = sqlc.arg(kind)::text AND fi.target_id = sqlc.arg(target)::text::uuid),
+    CASE sqlc.arg(kind)::text
+        WHEN 'course' THEN (SELECT s.slug FROM core.courses c JOIN core.schools s ON s.id = c.school_id WHERE c.id = sqlc.arg(target)::text::uuid)
+        WHEN 'teacher' THEN (SELECT s.slug FROM core.teachers t JOIN core.schools s ON s.id = t.school_id WHERE t.id = sqlc.arg(target)::text::uuid)
+        WHEN 'resource' THEN (SELECT s.slug FROM core.resources r JOIN core.schools s ON s.id = r.school_id WHERE r.id = sqlc.arg(target)::text::uuid)
+        WHEN 'post' THEN (SELECT s.slug FROM core.community_posts p JOIN core.schools s ON s.id = p.school_id WHERE p.id = sqlc.arg(target)::text::uuid)
+        WHEN 'review' THEN (SELECT s.slug FROM core.reviews r JOIN core.schools s ON s.id = r.school_id WHERE r.id = sqlc.arg(target)::text::uuid)
+    END,
+    ''
+)::text AS school;
+
 -- name: VisibleFavoriteTarget :one
 WITH input AS (SELECT sqlc.arg(kind)::text target_kind,sqlc.arg(target)::text::uuid target_id)
  SELECT v.short_code,v.slug,v.title FROM input f CROSS JOIN LATERAL (

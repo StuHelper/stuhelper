@@ -30,13 +30,10 @@ type CommunityRequest struct {
 }
 
 func request(ctx context.Context, a *app.API, opID, key, id, code string, b CommunityRequest) (*out[CommunityReceipt], error) {
-	return mutate(ctx, a, key, "request:"+id+code, b, func(tx pgx.Tx, uid string) (CommunityReceipt, error) {
+	return mutateScoped(ctx, a, opID, key, "request:"+id+code, code, id, b, func(tx pgx.Tx, uid string) (CommunityReceipt, error) {
 		t, err := lock(ctx, tx, id, code, id != "")
 		if err != nil {
 			return CommunityReceipt{}, err
-		}
-		if prob := a.CheckGuardScopeTx(ctx, tx, opID, t.school); prob != nil {
-			return CommunityReceipt{}, prob
 		}
 		if b.Category != "" && moderation.CategoryCode(b.Category) == "" || strings.TrimSpace(b.Reason) == "" {
 			return CommunityReceipt{}, app.Invalid()
@@ -51,13 +48,10 @@ func request(ctx context.Context, a *app.API, opID, key, id, code string, b Comm
 	})
 }
 func withdraw(ctx context.Context, a *app.API, opID, key, id, code string, revision int32) (*out[CommunityReceipt], error) {
-	return mutate(ctx, a, key, "withdraw:"+id+code, revision, func(tx pgx.Tx, _ string) (CommunityReceipt, error) {
+	return mutateScoped(ctx, a, opID, key, "withdraw:"+id+code, code, id, revision, func(tx pgx.Tx, _ string) (CommunityReceipt, error) {
 		t, err := owner(ctx, tx, id, code, revision)
 		if err != nil {
 			return CommunityReceipt{}, err
-		}
-		if prob := a.CheckGuardScopeTx(ctx, tx, opID, t.school); prob != nil {
-			return CommunityReceipt{}, prob
 		}
 		if id == "" {
 			if err = t.images(ctx, tx, nil); err != nil {
@@ -84,12 +78,12 @@ func (e *Extension) writes(a *app.API) {
 			return t.save(ctx, tx, b.CommunityFields, b.Channel)
 		})
 	})
-	app.Register(a, op("PATCH", postPath, "editCommunityPost"), write, func(ctx context.Context, i *struct {
+	app.Register(a, op("PATCH", postPath, "editCommunityPost"), writeDeferred, func(ctx context.Context, i *struct {
 		PostMutation
 		Body EditPost
 	}) (*out[CommunityReceipt], error) {
 		// Empty arrays clear associations. Keep them distinct from omitted fields in replay hashes.
-		return mutate(ctx, a, i.Key, "edit", []any{i, i.Body.Tags, i.Body.Assets}, func(tx pgx.Tx, _ string) (CommunityReceipt, error) {
+		return mutateScoped(ctx, a, "editCommunityPost", i.Key, "edit", i.Code, "", []any{i, i.Body.Tags, i.Body.Assets}, func(tx pgx.Tx, _ string) (CommunityReceipt, error) {
 			b := i.Body
 			if b.LinkedKind != nil {
 				// Serialize with catalog moves before locking the post and its new link.
@@ -100,9 +94,6 @@ func (e *Extension) writes(a *app.API) {
 			t, err := owner(ctx, tx, "", i.Code, b.Expected)
 			if err != nil {
 				return CommunityReceipt{}, err
-			}
-			if prob := a.CheckGuardScopeTx(ctx, tx, "editCommunityPost", t.school); prob != nil {
-				return CommunityReceipt{}, prob
 			}
 			if !t.schoolActive {
 				return CommunityReceipt{}, app.NotFound()
@@ -119,14 +110,11 @@ func (e *Extension) writes(a *app.API) {
 			return t.save(ctx, tx, b.CommunityFields, "")
 		})
 	})
-	app.Register(a, op("PATCH", postPath+"/mutual-aid-status", "setMutualAidStatus"), write, func(ctx context.Context, i *statusChange) (*out[CommunityReceipt], error) {
-		return mutate(ctx, a, i.Key, "status", i, func(tx pgx.Tx, _ string) (CommunityReceipt, error) {
+	app.Register(a, op("PATCH", postPath+"/mutual-aid-status", "setMutualAidStatus"), writeDeferred, func(ctx context.Context, i *statusChange) (*out[CommunityReceipt], error) {
+		return mutateScoped(ctx, a, "setMutualAidStatus", i.Key, "status", i.Code, "", i, func(tx pgx.Tx, _ string) (CommunityReceipt, error) {
 			t, err := owner(ctx, tx, "", i.Code, i.Body.Expected)
 			if err != nil {
 				return CommunityReceipt{}, err
-			}
-			if prob := a.CheckGuardScopeTx(ctx, tx, "setMutualAidStatus", t.school); prob != nil {
-				return CommunityReceipt{}, prob
 			}
 			if !t.schoolActive {
 				return CommunityReceipt{}, app.NotFound()
@@ -145,41 +133,38 @@ func (e *Extension) writes(a *app.API) {
 			return t.CommunityReceipt, t.syncTasks(ctx, tx)
 		})
 	})
-	app.Register(a, op("DELETE", postPath, "withdrawCommunityPost"), write, func(ctx context.Context, i *struct {
+	app.Register(a, op("DELETE", postPath, "withdrawCommunityPost"), writeDeferred, func(ctx context.Context, i *struct {
 		PostMutation
 		Body app.ExpectedRevision
 	}) (*out[CommunityReceipt], error) {
 		return withdraw(ctx, a, "withdrawCommunityPost", i.Key, "", i.Code, i.Body.Expected)
 	})
-	app.Register(a, op("POST", postPath+"/comments", "createCommunityComment"), write, func(ctx context.Context, i *struct {
+	app.Register(a, op("POST", postPath+"/comments", "createCommunityComment"), writeDeferred, func(ctx context.Context, i *struct {
 		PostMutation
 		Body NewComment
 	}) (*out[CommunityReceipt], error) {
-		return mutate(ctx, a, i.Key, "comment", i, func(tx pgx.Tx, _ string) (CommunityReceipt, error) {
+		return mutateScoped(ctx, a, "createCommunityComment", i.Key, "comment", i.Code, "", i, func(tx pgx.Tx, _ string) (CommunityReceipt, error) {
 			t, err := lock(ctx, tx, "", i.Code, false)
 			if err != nil {
 				return CommunityReceipt{}, err
 			}
-			if prob := a.CheckGuardScopeTx(ctx, tx, "createCommunityComment", t.school); prob != nil {
-				return CommunityReceipt{}, prob
-			}
 			return t.comment(ctx, tx, i.Body, e.api)
 		})
 	})
-	app.Register(a, op("DELETE", commentPath, "withdrawCommunityComment"), write, func(ctx context.Context, i *struct {
+	app.Register(a, op("DELETE", commentPath, "withdrawCommunityComment"), writeDeferred, func(ctx context.Context, i *struct {
 		app.ResourceID
 		Mutation
 		Body app.ExpectedRevision
 	}) (*out[CommunityReceipt], error) {
 		return withdraw(ctx, a, "withdrawCommunityComment", i.Key, i.ID, "", i.Body.Expected)
 	})
-	app.Register(a, op("POST", postPath+"/requests", "requestCommunityPost"), write, func(ctx context.Context, i *struct {
+	app.Register(a, op("POST", postPath+"/requests", "requestCommunityPost"), writeDeferred, func(ctx context.Context, i *struct {
 		PostMutation
 		Body CommunityRequest
 	}) (*out[CommunityReceipt], error) {
 		return request(ctx, a, "requestCommunityPost", i.Key, "", i.Code, i.Body)
 	})
-	app.Register(a, op("POST", commentPath+"/requests", "requestCommunityComment"), write, func(ctx context.Context, i *struct {
+	app.Register(a, op("POST", commentPath+"/requests", "requestCommunityComment"), writeDeferred, func(ctx context.Context, i *struct {
 		app.ResourceID
 		Mutation
 		Body CommunityRequest
@@ -187,14 +172,11 @@ func (e *Extension) writes(a *app.API) {
 		return request(ctx, a, "requestCommunityComment", i.Key, i.ID, "", i.Body)
 	})
 	for method, action := range map[string]string{"PUT": "likeCommunityPost", "DELETE": "unlikeCommunityPost"} {
-		app.Register(a, op(method, postPath+"/like", action), write, func(ctx context.Context, i *PostMutation) (*out[CommunityReceipt], error) {
-			return mutate(ctx, a, i.Key, action, i, func(tx pgx.Tx, uid string) (CommunityReceipt, error) {
+		app.Register(a, op(method, postPath+"/like", action), writeDeferred, func(ctx context.Context, i *PostMutation) (*out[CommunityReceipt], error) {
+			return mutateScoped(ctx, a, action, i.Key, action, i.Code, "", i, func(tx pgx.Tx, uid string) (CommunityReceipt, error) {
 				t, err := lock(ctx, tx, "", i.Code, false)
 				if err != nil {
 					return CommunityReceipt{}, err
-				}
-				if prob := a.CheckGuardScopeTx(ctx, tx, action, t.school); prob != nil {
-					return CommunityReceipt{}, prob
 				}
 				if !t.live {
 					return CommunityReceipt{}, app.NotFound()

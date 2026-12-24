@@ -3,6 +3,7 @@ package favorites
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"regexp"
 	"strings"
 
@@ -137,28 +138,42 @@ type setFavoriteInput struct {
 }
 
 func set(ctx context.Context, a *app.API, i *setFavoriteInput) (*out[FavoriteItem], error) {
-	return run(ctx, a, "set", i.Key, i, func(tx pgx.Tx, o owner) (FavoriteItem, error) {
+	uid := app.Current(ctx).ID
+	var canonicalTarget FavoriteTarget
+	check := func(tx pgx.Tx) error {
+		canonicalTarget = i.Body.FavoriteTarget
+		if err := canonicalTarget.canonical(ctx, tx); err != nil {
+			return err
+		}
+		school, err := sqlc.New(tx).FavoriteTargetSchool(ctx, sqlc.FavoriteTargetSchoolParams{
+			Uid:    uid,
+			Kind:   canonicalTarget.Kind,
+			Target: canonicalTarget.Target,
+		})
+		if err != nil {
+			return err
+		}
+		if prob := a.CheckGuardScopeTx(ctx, tx, "setFavoriteTarget", school); prob != nil {
+			return prob
+		}
+		return nil
+	}
+	return runScoped(ctx, a, "set", i.Key, i, check, func(tx pgx.Tx, o owner) (FavoriteItem, error) {
 		var item FavoriteItem
-		b := i.Body
-		if err := b.canonical(ctx, tx); err != nil {
-			return item, err
+		folder := i.Body.Folder
+		if folder == "" {
+			folder = o.folder
 		}
-		if b.Folder == "" {
-			b.Folder = o.folder
-		}
-		row, err := sqlc.New(tx).VisibleFavoriteTarget(ctx, sqlc.VisibleFavoriteTargetParams{Kind: b.Kind, Target: b.Target})
+		row, err := sqlc.New(tx).VisibleFavoriteTarget(ctx, sqlc.VisibleFavoriteTargetParams{Kind: canonicalTarget.Kind, Target: canonicalTarget.Target})
 		item.Code, item.School, item.Title = row.ShortCode, row.Slug, row.Title
 		if err != nil {
 			return item, err
 		}
-		if prob := a.CheckGuardScopeTx(ctx, tx, "setFavoriteTarget", item.School); prob != nil {
-			return item, prob
-		}
 		item, err = app.DecodeRow[FavoriteItem](sqlc.New(tx).SetFavoriteItem(ctx, sqlc.SetFavoriteItemParams{
 			Uid:    o.uid,
-			Folder: b.Folder,
-			Kind:   b.Kind,
-			Target: b.Target,
+			Folder: folder,
+			Kind:   canonicalTarget.Kind,
+			Target: canonicalTarget.Target,
 			Code:   item.Code,
 			School: item.School,
 			Title:  item.Title,
@@ -202,33 +217,73 @@ func batch(ctx context.Context, a *app.API, key string, ids []string, folder str
 
 func (*Extension) items(a *app.API) {
 	app.Register(a, op("GET", "/items", "listFavoriteItems"), read, func(ctx context.Context, i *itemList) (*out[FavoritePage], error) { return list(ctx, a, i) })
-	app.Register(a, op("POST", "/targets/set", "setFavoriteTarget"), write, func(ctx context.Context, i *setFavoriteInput) (*out[FavoriteItem], error) { return set(ctx, a, i) })
-	app.Register(a, op("POST", "/targets/remove", "removeFavoriteTarget"), write, func(ctx context.Context, i *struct {
+	app.Register(a, op("POST", "/targets/set", "setFavoriteTarget"), writeDeferred, func(ctx context.Context, i *setFavoriteInput) (*out[FavoriteItem], error) { return set(ctx, a, i) })
+	app.Register(a, op("POST", "/targets/remove", "removeFavoriteTarget"), writeDeferred, func(ctx context.Context, i *struct {
 		Mutation
 		Body FavoriteTarget
 	}) (*out[FavoriteChange], error) {
-		return run(ctx, a, "remove", i.Key, i, func(tx pgx.Tx, o owner) (FavoriteChange, error) {
-			b := i.Body
-			if err := b.canonical(ctx, tx); err != nil {
-				return FavoriteChange{}, err
+		uid := app.Current(ctx).ID
+		var canonicalTarget FavoriteTarget
+		check := func(tx pgx.Tx) error {
+			canonicalTarget = i.Body
+			if err := canonicalTarget.canonical(ctx, tx); err != nil {
+				return err
 			}
-			affected, err := sqlc.New(tx).RemoveFavoriteTarget(ctx, sqlc.RemoveFavoriteTargetParams{Uid: o.uid, Kind: b.Kind, Target: b.Target})
+			school, err := sqlc.New(tx).FavoriteTargetSchool(ctx, sqlc.FavoriteTargetSchoolParams{
+				Uid:    uid,
+				Kind:   canonicalTarget.Kind,
+				Target: canonicalTarget.Target,
+			})
+			if err != nil {
+				return err
+			}
+			if prob := a.CheckGuardScopeTx(ctx, tx, "removeFavoriteTarget", school); prob != nil {
+				return prob
+			}
+			return nil
+		}
+		return runScoped(ctx, a, "remove", i.Key, i, check, func(tx pgx.Tx, o owner) (FavoriteChange, error) {
+			affected, err := sqlc.New(tx).RemoveFavoriteTarget(ctx, sqlc.RemoveFavoriteTargetParams{Uid: o.uid, Kind: canonicalTarget.Kind, Target: canonicalTarget.Target})
 			return FavoriteChange{affected}, err
 		})
 	})
-	app.Register(a, op("POST", "/items/{id}/refresh", "refreshFavoriteItem"), write, func(ctx context.Context, i *struct {
+	app.Register(a, op("POST", "/items/{id}/refresh", "refreshFavoriteItem"), writeDeferred, func(ctx context.Context, i *struct {
 		Mutation
 		app.ResourceID
 	}) (*out[FavoriteItem], error) {
-		return run(ctx, a, "refresh", i.Key, i, func(tx pgx.Tx, o owner) (FavoriteItem, error) {
-			item, err := app.DecodeRow[FavoriteItem](sqlc.New(tx).RefreshFavoriteItem(ctx, sqlc.RefreshFavoriteItemParams{Uid: o.uid, ID: i.ID}))
-			if err != nil {
-				return item, err
+		uid := app.Current(ctx).ID
+		check := func(tx pgx.Tx) error {
+			q := sqlc.New(tx)
+			school, err := q.FavoriteItemSchool(ctx, sqlc.FavoriteItemSchoolParams{Uid: uid, ID: i.ID})
+			if errors.Is(err, pgx.ErrNoRows) {
+				replay, rerr := q.FindReplay(ctx, sqlc.FindReplayParams{
+					Scope:          "favorites.refresh:" + uid,
+					IdempotencyKey: i.Key,
+				})
+				if rerr != nil {
+					if errors.Is(rerr, pgx.ErrNoRows) {
+						return nil
+					}
+					return rerr
+				}
+				var saved struct {
+					School string `json:"school_slug"`
+				}
+				if json.Unmarshal(replay.ResponseBody, &saved) == nil && saved.School != "" {
+					school = saved.School
+				} else {
+					return nil
+				}
+			} else if err != nil {
+				return err
 			}
-			if prob := a.CheckGuardScopeTx(ctx, tx, "refreshFavoriteItem", item.School); prob != nil {
-				return FavoriteItem{}, prob
+			if prob := a.CheckGuardScopeTx(ctx, tx, "refreshFavoriteItem", school); prob != nil {
+				return prob
 			}
-			return item, nil
+			return nil
+		}
+		return runScoped(ctx, a, "refresh", i.Key, i, check, func(tx pgx.Tx, o owner) (FavoriteItem, error) {
+			return app.DecodeRow[FavoriteItem](sqlc.New(tx).RefreshFavoriteItem(ctx, sqlc.RefreshFavoriteItemParams{Uid: o.uid, ID: i.ID}))
 		})
 	})
 	app.Register(a, op("POST", "/items/batch-move", "batchMoveFavoriteItems"), write, func(ctx context.Context, i *struct {

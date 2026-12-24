@@ -3,6 +3,7 @@ package community
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"regexp"
 	"slices"
 	"strings"
@@ -366,12 +367,41 @@ func (t target) comment(ctx context.Context, tx pgx.Tx, b NewComment, api *app.A
 	return t.submitted(ctx, tx)
 }
 func mutate(ctx context.Context, a *app.API, key, action string, in any, fn func(pgx.Tx, string) (CommunityReceipt, error)) (*out[CommunityReceipt], error) {
+	return mutateScoped(ctx, a, "", key, action, "", "", in, fn)
+}
+func mutateScoped(ctx context.Context, a *app.API, opID, key, action, postCode, commentID string, in any, fn func(pgx.Tx, string) (CommunityReceipt, error)) (*out[CommunityReceipt], error) {
 	uid := app.Current(ctx).ID
 	policy := app.UserActiveOnly
 	if strings.HasPrefix(action, "withdraw:") {
 		policy = app.UserAllowClosing
 	}
-	opts := app.UserReplay(ctx, app.ReplayOptions{Pool: a.Pool(), Scope: "community." + action + ":" + uid, Key: key, Request: in}, policy)
+	opts := app.ReplayOptions{
+		Pool:    a.Pool(),
+		Scope:   "community." + action + ":" + uid,
+		Key:     key,
+		Request: in,
+		Authorize: func(tx pgx.Tx) error {
+			if err := app.LockUserInTx(ctx, tx, uid, policy); err != nil {
+				return err
+			}
+			if opID != "" {
+				school, err := sqlc.New(tx).CommunityTargetSchool(ctx, sqlc.CommunityTargetSchoolParams{
+					CommentID: commentID,
+					Code:      postCode,
+				})
+				if errors.Is(err, pgx.ErrNoRows) {
+					return nil
+				}
+				if err != nil {
+					return err
+				}
+				if prob := a.CheckGuardScopeTx(ctx, tx, opID, school); prob != nil {
+					return prob
+				}
+			}
+			return nil
+		},
+	}
 	return reply(app.RunAuthorized(ctx, opts, func(tx pgx.Tx) (CommunityReceipt, error) {
 		return fn(tx, uid)
 	}))

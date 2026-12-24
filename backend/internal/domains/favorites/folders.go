@@ -19,6 +19,7 @@ const base = "/api/v1/favorites"
 
 var read = app.RoutePolicy{Auth: app.Member, Cache: app.CachePrivateETag, Guard: app.None, Consent: app.Required}
 var write = app.RoutePolicy{Auth: app.Member, Cache: app.CacheNoStore, Guard: app.Protected, Consent: app.Required}
+var writeDeferred = app.RoutePolicy{Auth: app.Member, Cache: app.CacheNoStore, Guard: app.Protected, Consent: app.Required, DeferredSchoolScope: true}
 
 func op(m, path, id string) app.Operation {
 	return app.Operation{Method: m, Path: base + path, OperationID: id}
@@ -62,7 +63,25 @@ func prepare(ctx context.Context, tx pgx.Tx) (owner, error) {
 	return o, err
 }
 func run[T any](ctx context.Context, a *app.API, action, key string, request any, fn func(pgx.Tx, owner) (T, error)) (*out[T], error) {
-	opts := app.UserReplay(ctx, app.ReplayOptions{Pool: a.Pool(), Scope: "favorites." + action + ":" + app.Current(ctx).ID, Key: key, Request: request}, app.UserActiveOnly)
+	return runScoped(ctx, a, action, key, request, nil, fn)
+}
+func runScoped[T any](ctx context.Context, a *app.API, action, key string, request any, authorize func(pgx.Tx) error, fn func(pgx.Tx, owner) (T, error)) (*out[T], error) {
+	uid := app.Current(ctx).ID
+	opts := app.ReplayOptions{
+		Pool:    a.Pool(),
+		Scope:   "favorites." + action + ":" + uid,
+		Key:     key,
+		Request: request,
+		Authorize: func(tx pgx.Tx) error {
+			if err := app.LockUserInTx(ctx, tx, uid, app.UserActiveOnly); err != nil {
+				return err
+			}
+			if authorize != nil {
+				return authorize(tx)
+			}
+			return nil
+		},
+	}
 	return reply(app.RunAuthorized(ctx, opts, func(tx pgx.Tx) (T, error) {
 		o, err := prepare(ctx, tx)
 		if err != nil {

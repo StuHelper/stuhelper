@@ -204,7 +204,9 @@ func (a *routes) catalogRoutes() {
 	appcore.Register(a.API, op("GET", schoolPath+"/teachers/{short_code}", "getSchoolTeacher"), member, func(ctx context.Context, in *schoolCodeInput) (*output[TeacherDetail], error) {
 		return catalogOutput(r.Teacher(ctx, in.School, in.Code))
 	})
-	appcore.Register(a.API, op("GET", "/api/v1/catalog/courses/{short_code}", "getCourseByShortCode"), member, func(ctx context.Context, in *ShortCodeInput) (*output[CourseDetail], error) {
+	memberDeferred := member
+	memberDeferred.DeferredSchoolScope = true
+	appcore.Register(a.API, op("GET", "/api/v1/catalog/courses/{short_code}", "getCourseByShortCode"), memberDeferred, func(ctx context.Context, in *ShortCodeInput) (*output[CourseDetail], error) {
 		course, err := r.Course(ctx, "", in.Code)
 		if err == nil {
 			if prob := a.CheckGuardScope(ctx, "getCourseByShortCode", course.School.Slug); prob != nil {
@@ -213,7 +215,7 @@ func (a *routes) catalogRoutes() {
 		}
 		return catalogOutput(course, err)
 	})
-	appcore.Register(a.API, op("GET", "/api/v1/catalog/teachers/{short_code}", "getTeacherByShortCode"), member, func(ctx context.Context, in *ShortCodeInput) (*output[TeacherDetail], error) {
+	appcore.Register(a.API, op("GET", "/api/v1/catalog/teachers/{short_code}", "getTeacherByShortCode"), memberDeferred, func(ctx context.Context, in *ShortCodeInput) (*output[TeacherDetail], error) {
 		teacher, err := r.Teacher(ctx, "", in.Code)
 		if err == nil {
 			if prob := a.CheckGuardScope(ctx, "getTeacherByShortCode", teacher.School.Slug); prob != nil {

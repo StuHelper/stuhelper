@@ -265,6 +265,14 @@ INSERT INTO core.community_comments(post_id,parent_id,school_id,campus_id,author
     AND post_id=sqlc.arg(post_id)::text::uuid AND state='published') RETURNING id::text;
 
 -- Anonymous labels depend only on the entry. Keep real author IDs out of every response.
+-- name: CommunityTargetSchool :one
+SELECT s.slug
+FROM core.schools s
+WHERE s.id = CASE
+    WHEN sqlc.arg(comment_id)::text <> '' THEN (SELECT school_id FROM core.community_comments WHERE id = sqlc.arg(comment_id)::text::uuid)
+    ELSE (SELECT school_id FROM core.community_posts WHERE short_code = sqlc.arg(code)::text)
+END;
+
 -- name: CommunityPostDetail :one
 SELECT (CASE WHEN p.author_id<>sqlc.arg(viewer)::text::uuid AND NOT core.community_link_available(p.school_id,p.linked_kind,
     p.linked_id) THEN

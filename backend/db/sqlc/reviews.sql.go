@@ -459,6 +459,25 @@ func (q *Queries) DeleteVote(ctx context.Context, arg DeleteVoteParams) error {
 	return err
 }
 
+const draftSchoolByID = `-- name: DraftSchoolByID :one
+SELECT s.slug
+FROM core.review_drafts d
+JOIN core.schools s ON s.id = d.school_id
+WHERE d.id = $1::text::uuid AND d.author_id = $2::text::uuid
+`
+
+type DraftSchoolByIDParams struct {
+	ID  string `json:"id"`
+	Uid string `json:"uid"`
+}
+
+func (q *Queries) DraftSchoolByID(ctx context.Context, arg DraftSchoolByIDParams) (string, error) {
+	row := q.db.QueryRow(ctx, draftSchoolByID, arg.ID, arg.Uid)
+	var slug string
+	err := row.Scan(&slug)
+	return slug, err
+}
+
 const expireReviewDrafts = `-- name: ExpireReviewDrafts :execrows
 DELETE FROM core.review_drafts WHERE id IN (
  SELECT id FROM core.review_drafts WHERE expires_at<=now() ORDER BY expires_at LIMIT 200 FOR UPDATE SKIP LOCKED)
@@ -943,6 +962,20 @@ func (q *Queries) ReviewReferences(ctx context.Context, arg ReviewReferencesPara
 	var valid bool
 	err := row.Scan(&valid)
 	return valid, err
+}
+
+const reviewSchoolByCode = `-- name: ReviewSchoolByCode :one
+SELECT s.slug
+FROM core.reviews r
+JOIN core.schools s ON s.id = r.school_id
+WHERE r.short_code = $1::text
+`
+
+func (q *Queries) ReviewSchoolByCode(ctx context.Context, code string) (string, error) {
+	row := q.db.QueryRow(ctx, reviewSchoolByCode, code)
+	var slug string
+	err := row.Scan(&slug)
+	return slug, err
 }
 
 const reviewStats = `-- name: ReviewStats :many

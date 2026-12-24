@@ -360,13 +360,13 @@ type packageEntryFinish struct {
 }
 
 func (e *Extension) transfers(a *app.API) {
-	app.Register(a, streamOp(base+"/{short_code}/files/{file_id}/download", "downloadResourceFile"), write, func(ctx context.Context, i *memberDownloadFile) (*huma.StreamResponse, error) {
+	app.Register(a, streamOp(base+"/{short_code}/files/{file_id}/download", "downloadResourceFile"), writeDeferred, func(ctx context.Context, i *memberDownloadFile) (*huma.StreamResponse, error) {
 		return e.serve(ctx, a, "downloadResourceFile", lookup{id: i.ID, code: i.Code, school: i.School}, i.Range, false)
 	})
-	app.Register(a, streamOp(base+"/{short_code}/files/{file_id}/preview", "previewResourceFile"), write, func(ctx context.Context, i *memberFile) (*huma.StreamResponse, error) {
+	app.Register(a, streamOp(base+"/{short_code}/files/{file_id}/preview", "previewResourceFile"), writeDeferred, func(ctx context.Context, i *memberFile) (*huma.StreamResponse, error) {
 		return e.serve(ctx, a, "previewResourceFile", lookup{id: i.ID, code: i.Code, school: i.School}, i.Range, true)
 	})
-	app.Register(a, op("POST", base+"/{short_code}/files/{file_id}/download-ticket", "createResourceFileDownloadTicket"), write, func(ctx context.Context, i *downloadTicketInput) (*out[downloadTicketResult], error) {
+	app.Register(a, op("POST", base+"/{short_code}/files/{file_id}/download-ticket", "createResourceFileDownloadTicket"), writeDeferred, func(ctx context.Context, i *downloadTicketInput) (*out[downloadTicketResult], error) {
 		o, err := e.resolve(ctx, a.Queries(), lookup{id: i.ID, code: i.Code, school: i.School})
 		if err != nil {
 			return nil, err
