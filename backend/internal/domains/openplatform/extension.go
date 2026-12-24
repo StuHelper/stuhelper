@@ -361,11 +361,11 @@ func decryptWebhookSecretWithKeys(keys []string, ciphertext []byte) (string, err
 	return "", errors.New("unable to decrypt webhook secret with configured keys")
 }
 
-func isValidPort(port string) bool {
-	if port == "" {
+func isValidPort(port string, hasPort bool) bool {
+	if !hasPort {
 		return true
 	}
-	if port[0] == '0' {
+	if port == "" || port[0] == '0' {
 		return false
 	}
 	n, err := strconv.Atoi(port)
@@ -391,9 +391,20 @@ func validateRedirectURI(raw string, allowLoopbackHTTP bool) (string, error) {
 	if err != nil || !u.IsAbs() || u.Host == "" || u.User != nil || u.Fragment != "" {
 		return "", app.Invalid()
 	}
-	host := u.Hostname()
-	if host == "" || !isValidPort(u.Port()) {
+	// Reject explicit empty ports (e.g. "http://localhost:/cb", "http://[::1]:/cb", "https://app.example.org:/cb").
+	if strings.HasSuffix(u.Host, ":") {
 		return "", app.Invalid()
+	}
+	port := u.Port()
+	host := u.Hostname()
+	if host == "" || !isValidPort(port, port != "") {
+		return "", app.Invalid()
+	}
+	// Reject non-IPv6 literals wrapped in brackets (e.g. "http://[127.0.0.1]:8080/cb" or "http://[localhost]:8080/cb").
+	if strings.HasPrefix(u.Host, "[") {
+		if addr, addrErr := netip.ParseAddr(host); addrErr != nil || !addr.Is6() {
+			return "", app.Invalid()
+		}
 	}
 	switch u.Scheme {
 	case "https":

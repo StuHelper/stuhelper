@@ -44,27 +44,29 @@ export interface AuthorizeQueryParams {
 const ipv4LoopbackPattern = /^127\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/
 const rawAuthorityPattern = /^([a-z][a-z0-9+.-]*):\/\/([^/?#]+)/i
 
-function isValidPort(port: string): boolean {
-  if (!port) return true
+function isValidPort(port: string, hasPort: boolean): boolean {
+  if (!hasPort) return true
   if (!/^[1-9]\d{0,4}$/.test(port)) return false
   const n = Number(port)
   return n >= 1 && n <= 65535
 }
 
-function splitRawAuthority(authority: string): { host: string; port: string } | null {
+function splitRawAuthority(
+  authority: string,
+): { host: string; port: string; hasPort: boolean } | null {
   if (!authority || authority.includes('@')) return null
   if (authority.startsWith('[')) {
     const end = authority.indexOf(']')
     if (end < 0) return null
     const host = authority.slice(0, end + 1)
     const rest = authority.slice(end + 1)
-    if (rest === '') return { host, port: '' }
+    if (rest === '') return { host, port: '', hasPort: false }
     if (!rest.startsWith(':')) return null
-    return { host, port: rest.slice(1) }
+    return { host, port: rest.slice(1), hasPort: true }
   }
   const colon = authority.lastIndexOf(':')
-  if (colon < 0) return { host: authority, port: '' }
-  return { host: authority.slice(0, colon), port: authority.slice(colon + 1) }
+  if (colon < 0) return { host: authority, port: '', hasPort: false }
+  return { host: authority.slice(0, colon), port: authority.slice(colon + 1), hasPort: true }
 }
 
 function isLoopbackHostname(host: string): boolean {
@@ -84,7 +86,7 @@ export function isSafeOAuthRedirect(raw: string): boolean {
   if (!match) return false
   const scheme = match[1].toLowerCase()
   const rawAuth = splitRawAuthority(match[2])
-  if (!rawAuth || !rawAuth.host || !isValidPort(rawAuth.port)) return false
+  if (!rawAuth || !rawAuth.host || !isValidPort(rawAuth.port, rawAuth.hasPort)) return false
   try {
     const u = new URL(raw)
     if (!u.hostname || u.username || u.password || u.hash) return false

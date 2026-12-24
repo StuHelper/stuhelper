@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Unlink } from 'lucide-vue-next'
-import { errorCode, useFormat } from '@stuhelper/vue-core'
+import { errorCode, isUncertainMutation, useFormat, useRuntime } from '@stuhelper/vue-core'
 import MeLayout from '../account/MeLayout.vue'
 import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
 import EmptyState from '../../shared/ui/EmptyState.vue'
+import MutationNotice from '../../shared/ui/MutationNotice.vue'
 import StatusTag from '../../shared/ui/StatusTag.vue'
 import { useToast } from '../../shared/ui/toast'
 import { useMyOAuthGrants, useRevokeMyOAuthGrant, type AuthorizedGrant } from './api'
@@ -13,15 +15,45 @@ import './openplatform.css'
 const { t } = useI18n()
 const toast = useToast()
 const format = useFormat()
+const { sessionEpoch } = useRuntime()
 
 const grants = useMyOAuthGrants()
 const revoke = useRevokeMyOAuthGrant()
+const frozenRevokeAppId = ref<string | null>(null)
+const revokeUncertain = computed(
+  () => Boolean(revoke.error.value) && isUncertainMutation(revoke.error.value),
+)
+
+watch(
+  sessionEpoch,
+  () => {
+    frozenRevokeAppId.value = null
+    revoke.reset()
+  },
+  { flush: 'sync' },
+)
+
+function runRevoke(appId: string) {
+  revoke.mutate(appId, {
+    onSuccess: () => {
+      frozenRevokeAppId.value = null
+      toast(t('openPlatform.authorizedApps.revoked'))
+    },
+    onError: (err) => {
+      if (!isUncertainMutation(err)) frozenRevokeAppId.value = null
+    },
+  })
+}
 
 function onRevoke(grant: AuthorizedGrant) {
-  if (revoke.isPending.value) return
-  revoke.mutate(grant.app_id, {
-    onSuccess: () => toast(t('openPlatform.authorizedApps.revoked')),
-  })
+  if (revoke.isPending.value || revokeUncertain.value) return
+  frozenRevokeAppId.value = grant.app_id
+  runRevoke(grant.app_id)
+}
+
+function retryRevoke() {
+  if (revoke.isPending.value || !frozenRevokeAppId.value) return
+  runRevoke(frozenRevokeAppId.value)
 }
 </script>
 
@@ -34,10 +66,11 @@ function onRevoke(grant: AuthorizedGrant) {
         :code="errorCode(grants.error.value)"
         @retry="grants.refetch()"
       />
-      <ErrorNotice
-        v-if="revoke.error.value"
-        :code="errorCode(revoke.error.value)"
-        :retryable="false"
+      <MutationNotice
+        :busy="revoke.isPending.value"
+        :error="revoke.error.value ? errorCode(revoke.error.value) : ''"
+        :uncertain="revokeUncertain"
+        @retry="retryRevoke"
       />
 
       <p v-if="grants.isPending.value" class="m-0 muted">{{ t('common.loading') }}</p>
@@ -61,7 +94,7 @@ function onRevoke(grant: AuthorizedGrant) {
             <button
               class="btn btn-sm btn-danger"
               type="button"
-              :disabled="revoke.isPending.value"
+              :disabled="revoke.isPending.value || revokeUncertain"
               @click="onRevoke(g)"
             >
               <Unlink aria-hidden="true" :size="14" />

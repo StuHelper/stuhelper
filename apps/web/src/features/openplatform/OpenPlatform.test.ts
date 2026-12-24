@@ -24,14 +24,25 @@ afterEach(() => {
 it('validates safe OAuth redirect URIs matching backend loopback & RFC 8252 contract (M3D-14)', () => {
   const valid = [
     'https://app.example.org/cb?code=1',
+    'https://app.example.org:443/cb?code=1',
+    'http://127.0.0.1/cb?code=1',
     'http://127.0.0.1:8787/cb?code=1',
     'http://127.0.0.2:8080/cb?code=1',
     'http://127.255.255.254:9000/cb',
+    'http://localhost/cb',
     'http://localhost:3000/cb',
     'http://LOCALHOST:3000/cb',
+    'http://[::1]/cb',
     'http://[::1]:8080/cb',
   ]
   const invalid = [
+    'http://localhost:/cb',
+    'http://127.0.0.1:/cb',
+    'http://[::1]:/cb',
+    'https://app.example.org:/cb',
+    'https://[::1]:/cb',
+    'http://[127.0.0.1]:8080/cb',
+    'http://[localhost]:8080/cb',
     'http://128.0.0.1:8080/cb',
     'http://127.0.0.256/cb',
     'http://[::ffff:127.0.0.1]:8080/cb',
@@ -413,4 +424,165 @@ it('lists and revokes authorized apps in AuthorizedAppsView', async () => {
   expect(revokeBtn).toBeTruthy()
   revokeBtn!.click()
   await vi.waitFor(() => expect(host.textContent).toContain(zh['openPlatform.authorizedApps.empty']))
+})
+
+it('blocks concurrent sibling app and webhook secret rotations while an uncertain write is unresolved (R3-01)', async () => {
+  document.cookie = 'stuhelper_csrf=test-csrf; Path=/'
+  history.replaceState({}, '', '/developers')
+
+  const appA = {
+    id: '01944000-0000-7000-8000-00000000e101',
+    owner_id: 'u1',
+    client_id: 'shc_appa123456789012',
+    name: 'App Alpha',
+    description: '',
+    homepage_url: '',
+    client_type: 'confidential',
+    secret_prefix: 'shs_aaaaaaaa',
+    redirect_uris: ['https://alpha.example.org/cb'],
+    allowed_scopes: ['profile:read'],
+    grant_types: ['authorization_code'],
+    state: 'active',
+    decision_reason: '',
+    revision: 1,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+  }
+  const appB = {
+    ...appA,
+    id: '01944000-0000-7000-8000-00000000e102',
+    client_id: 'shc_appb123456789012',
+    name: 'App Beta',
+    secret_prefix: 'shs_bbbbbbbb',
+  }
+  const whA = {
+    id: '01944000-0000-7000-8000-00000000f101',
+    app_id: appA.id,
+    url: 'https://hooks.example.org/alpha',
+    description: '',
+    events: ['webhook.test'],
+    secret_prefix: 'whsec_000000',
+    enabled: true,
+    revision: 1,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+  }
+  const whB = {
+    ...whA,
+    id: '01944000-0000-7000-8000-00000000f102',
+    url: 'https://hooks.example.org/beta',
+  }
+
+  const appRotateCalls: { path: string; key: string }[] = []
+  const whRotateCalls: { path: string; key: string }[] = []
+
+  vi.stubGlobal('fetch', async (r: Request) => {
+    const url = new URL(r.url)
+    if (url.pathname.endsWith('/auth/session')) {
+      return Response.json({ id: 'u1', username: 'alice', display_name: 'Alice', grants: [], permissions: [] })
+    }
+    if (url.pathname.endsWith('/me/developer-apps') && r.method === 'GET') {
+      return Response.json({ items: [appA, appB], next_cursor: '' })
+    }
+    if (url.pathname.endsWith('/webhooks') && r.method === 'GET') {
+      return Response.json([whA, whB])
+    }
+    if (url.pathname.includes('/webhooks/') && url.pathname.endsWith('/rotate-secret') && r.method === 'POST') {
+      whRotateCalls.push({ path: url.pathname, key: r.headers.get('Idempotency-Key') ?? '' })
+      if (whRotateCalls.length === 1) {
+        return Response.json({ code: 'internal', detail: 'transient' }, { status: 503 })
+      }
+      return Response.json({ ...whA, revision: 2, signing_secret: 'whsec_000000_retried' })
+    }
+    if (url.pathname.endsWith('/rotate-secret') && r.method === 'POST') {
+      appRotateCalls.push({ path: url.pathname, key: r.headers.get('Idempotency-Key') ?? '' })
+      if (appRotateCalls.length === 1) {
+        return Response.json({ code: 'internal', detail: 'transient' }, { status: 503 })
+      }
+      return Response.json({ ...appA, revision: 2, client_secret: 'shs_retried_secret_alpha' })
+    }
+    return Response.json({})
+  })
+
+  const zh = messages.initial['zh-CN']
+  const host = document.createElement('div')
+  document.body.append(host)
+  const app = createShell(
+    defineComponent(() => {
+      provideAccess()
+      return () => h(RouterView)
+    }),
+    [{ path: '/developers', component: DeveloperAppsView, meta: { title: 'openPlatform.developers.title' } }],
+    { 'zh-CN': zh },
+    {},
+  )
+  stop = () => {
+    app.unmount()
+    host.remove()
+  }
+  app.mount(host)
+
+  await vi.waitFor(() => expect(host.textContent).toContain('App Beta'))
+  const appRotateButtons = () =>
+    Array.from(host.querySelectorAll<HTMLButtonElement>('button')).filter((b) =>
+      b.textContent?.includes(zh['openPlatform.developers.rotateSecret']),
+    )
+  expect(appRotateButtons()).toHaveLength(2)
+
+  // Rotate App A -> 503 uncertain: BOTH App A and App B rotate buttons must be disabled!
+  appRotateButtons()[0]!.click()
+  await vi.waitFor(() => expect(appRotateCalls).toHaveLength(1))
+  await vi.waitFor(() => expect(appRotateButtons().every((b) => b.disabled)).toBe(true))
+  // Attempting to click App B must NOT dispatch a new request or wipe App A's key.
+  appRotateButtons()[1]!.click()
+  await new Promise((r) => setTimeout(r, 20))
+  expect(appRotateCalls).toHaveLength(1)
+
+  // Retry via MutationNotice -> sends 2nd POST to App A with the EXACT SAME Idempotency-Key!
+  const retryAppBtn = Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+    b.textContent?.includes(zh['common.retryOriginal']),
+  )
+  expect(retryAppBtn).toBeTruthy()
+  retryAppBtn!.click()
+  await vi.waitFor(() => expect(appRotateCalls).toHaveLength(2))
+  expect(appRotateCalls[1]!.path).toContain(appA.id)
+  expect(appRotateCalls[1]!.key).toBe(appRotateCalls[0]!.key)
+  await vi.waitFor(() => expect(appRotateButtons().every((b) => !b.disabled)).toBe(true))
+
+  // Now open App A webhooks sheet and repeat the same multi-object test for Webhooks A & B.
+  const hooksBtns = Array.from(host.querySelectorAll<HTMLButtonElement>('button')).filter((b) =>
+    b.textContent?.includes(zh['openPlatform.webhooks.title']),
+  )
+  hooksBtns[0]!.click()
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeTruthy())
+  const whDialog = document.querySelector<HTMLElement>('[role="dialog"]')!
+  await vi.waitFor(() => expect(whDialog.textContent).toContain('https://hooks.example.org/beta'))
+  const whRotateButtons = () =>
+    Array.from(whDialog.querySelectorAll<HTMLButtonElement>('button')).filter((b) =>
+      b.textContent?.includes(zh['openPlatform.developers.rotateSecret']),
+    )
+  expect(whRotateButtons()).toHaveLength(2)
+
+  // Rotate Webhook A -> 503 uncertain: BOTH Webhook A and Webhook B rotate buttons disabled, close prompts confirm!
+  const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  whRotateButtons()[0]!.click()
+  await vi.waitFor(() => expect(whRotateCalls).toHaveLength(1))
+  await vi.waitFor(() => expect(whRotateButtons().every((b) => b.disabled)).toBe(true))
+  whRotateButtons()[1]!.click()
+  await new Promise((r) => setTimeout(r, 20))
+  expect(whRotateCalls).toHaveLength(1)
+
+  whDialog.querySelector<HTMLButtonElement>('.sheet-close')!.click()
+  expect(confirmSpy).toHaveBeenCalledTimes(1)
+  expect(document.querySelector('[role="dialog"]')).toBeTruthy()
+
+  const retryWhBtn = Array.from(whDialog.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+    b.textContent?.includes(zh['common.retryOriginal']),
+  )
+  expect(retryWhBtn).toBeTruthy()
+  retryWhBtn!.click()
+  await vi.waitFor(() => expect(whRotateCalls).toHaveLength(2))
+  expect(whRotateCalls[1]!.path).toContain(whA.id)
+  expect(whRotateCalls[1]!.key).toBe(whRotateCalls[0]!.key)
+  await vi.waitFor(() => expect(whRotateButtons().every((b) => !b.disabled)).toBe(true))
 })
