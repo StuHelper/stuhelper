@@ -1,4 +1,4 @@
-import { bufferedResponse } from './http'
+import { bufferedResponse, HttpError } from './http'
 
 export interface WechatRequestOptions {
   url: string
@@ -78,9 +78,9 @@ export function createWechatTransport(
             reject(error)
           }
         },
-        fail({ errMsg }) {
+        fail() {
           cleanup()
-          reject(new Error(errMsg))
+          reject(new HttpError(0, 'network'))
         },
       })
       signal.addEventListener('abort', abort, { once: true })

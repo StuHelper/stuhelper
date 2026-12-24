@@ -1,7 +1,8 @@
 import './platform'
 import { HttpClient } from '@stuhelper/client-core'
 import { createWechatTransport } from '@stuhelper/client-core/miniprogram'
-import { clearSession, onClear, rotate, session, type Schema } from './session'
+import { clearSession, clearViews, onClear, rotate, session, type Schema } from './session'
+import { go } from './routes'
 import { ui } from './i18n'
 
 export const origin = (import.meta.env.VITE_API_ORIGIN || 'http://127.0.0.1:4310').replace(
@@ -18,7 +19,8 @@ export const http: HttpClient = new HttpClient({
     locale: ui.loadedLocale,
   }),
   getAccessToken: () => session.access || undefined,
-  onAuthError: () => clearSession(true),
+  onSessionDenied: () => clearSession(true),
+  onAuthError,
   async refreshAccessToken(signal) {
     if (!session.refresh) return null
     const result = await http.api().POST('/api/v1/auth/tokens/refresh', {
@@ -31,7 +33,14 @@ export const http: HttpClient = new HttpClient({
     return session.access
   },
 })
-onClear(() => http.clear())
+onClear((reason) => {
+  if (reason !== 'background' && reason !== 'forbidden') http.clear()
+})
+export function onAuthError(status: 401 | 403) {
+  if (status === 401) return clearSession(true)
+  clearViews('forbidden')
+  if (session.principal) void recheck().catch(() => {})
+}
 export const api = () => http.api()
 export const mutation = () => ({
   header: {
@@ -49,13 +58,17 @@ export async function recheck() {
   if (!data || epoch !== session.sessionEpoch) return
   const previous = session.principal
   if (previous && previous.id !== data.id) return clearSession(true)
-  if (
-    previous &&
-    (JSON.stringify(previous.grants) !== JSON.stringify(data.grants) ||
-      previous.is_super_admin !== data.is_super_admin)
-  )
-    return clearSession(true)
   session.principal = data
+  if (!previous) return
+  if (data.consent_required && !previous.consent_required) {
+    clearViews('access')
+    return go('consent', {}, true)
+  }
+  if (
+    JSON.stringify(previous.grants) !== JSON.stringify(data.grants) ||
+    previous.is_super_admin !== data.is_super_admin
+  )
+    clearViews('access')
 }
 
 export async function login(issue: () => Promise<{ data?: Schema['TokenPair'] }>) {

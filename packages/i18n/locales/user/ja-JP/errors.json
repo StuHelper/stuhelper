@@ -6,6 +6,7 @@
   "error.guard_challenge": "セキュリティ確認を完了してください",
   "error.internal": "サービスを利用できません",
   "error.invalid": "入力内容を確認してください",
+  "error.network": "接続に失敗しました。ネットワークを確認してもう一度お試しください。",
   "error.not_found": "指定した情報が見つかりません",
   "error.rate_limited": "リクエストが多すぎます。しばらくしてから再試行してください。",
   "error.unauthorized": "認証情報を確認するか再ログインしてください"

@@ -10,20 +10,24 @@ export const session = {
   denialEpoch: 0,
   capabilities: [] as string[],
 }
-const cleanup = new Set<() => void>()
-export function onClear(callback: () => void) {
+type ClearReason = 'session' | 'denied' | 'access' | 'forbidden' | 'background'
+const cleanup = new Set<(reason: ClearReason) => void>()
+export function onClear(callback: (reason: ClearReason) => void) {
   cleanup.add(callback)
   return () => cleanup.delete(callback)
 }
+export function clearViews(reason: ClearReason) {
+  if (reason === 'denied' || reason === 'forbidden') session.denialEpoch++
+  cleanup.forEach((fn) => fn(reason))
+}
 export function clearSession(denied = false) {
   session.sessionEpoch++
-  if (denied) session.denialEpoch++
   session.principal = undefined
   session.access = session.refresh = ''
   try {
     wx.removeStorageSync('refresh')
   } finally {
-    cleanup.forEach((fn) => fn())
+    clearViews(denied ? 'denied' : 'session')
   }
 }
 export function rotate(pair: Schema['TokenPair']) {
@@ -36,5 +40,5 @@ export function selectSchool(school: string) {
   session.school = school
   wx.setStorageSync('school', school)
   session.sessionEpoch++
-  cleanup.forEach((fn) => fn())
+  clearViews('session')
 }

@@ -6,6 +6,7 @@
   "error.guard_challenge": "Completa la verificación de seguridad",
   "error.internal": "Servicio no disponible",
   "error.invalid": "Revisa los datos",
+  "error.network": "Error de conexión. Comprueba tu red y vuelve a intentarlo.",
   "error.not_found": "No se encontró el recurso solicitado",
   "error.rate_limited": "Demasiadas solicitudes. Inténtalo más tarde.",
   "error.unauthorized": "Comprueba tus datos o vuelve a iniciar sesión"

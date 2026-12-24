@@ -325,12 +325,21 @@ export class HttpClient {
       return response
     check()
     session.throwIfAborted()
+    void response.body?.cancel().catch(() => {})
+    const fresh = await this.refreshBearer(token)
+    session.throwIfAborted()
+    return send(fresh)
+  }
+  // Native downloads share the same rotation as JSON and binary requests.
+  async refreshBearer(token: string | undefined) {
+    const session = this.sessionController.signal
     const latest = this.getAccessToken?.()
     // A late 401 may arrive after another request has already finished rotating.
     let fresh: string | null | undefined = latest !== token ? latest : null
     if (!fresh) {
       if (!this.refreshPromise) {
         const refresh = this.refreshAccessToken
+        if (!refresh) throw new HttpError(401, 'unauthorized')
         const pending = Promise.resolve()
           .then(() => {
             session.throwIfAborted()
@@ -351,10 +360,9 @@ export class HttpClient {
       }
       fresh = await this.refreshPromise
     }
-    void response.body?.cancel().catch(() => {})
     if (!fresh) throw new HttpError(401, 'unauthorized', true)
     session.throwIfAborted()
-    return send(fresh)
+    return fresh
   }
   private async guarded(send: () => Promise<Response>, check: () => void, signal?: AbortSignal) {
     const response = await send()

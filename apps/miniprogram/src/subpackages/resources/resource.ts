@@ -24,7 +24,7 @@ Page(
             params: { path: { short_code, file_id: id }, query: { school: resource.school } },
           },
         )
-        await v.preview(data!.download_path, file.mime_type, file.size_bytes)
+        await v.preview(data!.download_path, file.mime_type, file.size_bytes, file.display_name)
       },
     }
   }),

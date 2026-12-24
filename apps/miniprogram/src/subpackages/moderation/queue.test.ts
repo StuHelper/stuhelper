@@ -77,13 +77,20 @@ it('uses the kind quick action and requires real categories and nonblank reasons
   expect(needsCategory('reject', { ...spec, quick_approve: 'approve' })).toBe(true)
 })
 
-async function mount() {
+it('only exempts direct community actions from a violation category', () => {
+  const form = { decision: 'hide', reason: 'audit' }
+  expect(validDecision(principal(), ['hide'], form, undefined, 'community')).toBe(true)
+  expect(validDecision(principal(), ['hide'], form, undefined, 'reviews')).toBe(false)
+  expect(validDecision(principal(), ['hide'], form, spec, 'community')).toBe(false)
+})
+
+async function mount(triage = false, mime = 'application/pdf') {
   const unlink = vi.fn(),
     remove = vi.fn(),
     save = vi.fn()
   const file = {
     filename: 'test.pdf',
-    mime_type: 'application/pdf',
+    mime_type: mime,
     size_bytes: 12,
     preview_url: '/api/v1/admin/resources/versions/' + id + '/files/' + id + '/preview',
   }
@@ -103,6 +110,7 @@ async function mount() {
       attachments: [file],
     },
   }
+  let confirmed: Schema['Principal'] | undefined
   let denial = 0,
     details = 0
   const queries: string[] = []
@@ -111,11 +119,13 @@ async function mount() {
     removeStorageSync: remove,
     setStorageSync: save,
     reLaunch: vi.fn(),
-    openDocument: vi.fn(),
+    switchTab: vi.fn(),
+    openDocument: vi.fn(() => page.onHide()),
+    previewImage: vi.fn(() => page.onHide()),
     downloadFile(o: WechatMiniprogram.DownloadFileOption) {
       queueMicrotask(() =>
         o.success?.({
-          tempFilePath: 'temp',
+          tempFilePath: o.url.endsWith('/images/other') ? 'other' : 'temp',
           statusCode: 200,
         } as WechatMiniprogram.DownloadFileSuccessCallbackResult),
       )
@@ -127,17 +137,18 @@ async function mount() {
       const body = path.endsWith('/summary')
         ? { kinds: [spec], modules: ['community'] }
         : path.endsWith('/tasks')
-          ? { items: [task] }
+          ? { items: [task, { ...task, id: 'second' }] }
           : path.endsWith('/author-reveal')
             ? { username: 'hidden' }
             : path.endsWith('/decisions')
               ? { code: 'conflict' }
               : { ...task, revision: ++details }
+      const check = path.endsWith('/auth/session') && confirmed
       queueMicrotask(() =>
         o.success({
-          statusCode: denial || (path.endsWith('/decisions') ? 409 : 200),
+          statusCode: check ? 200 : denial || (path.endsWith('/decisions') ? 409 : 200),
           header: { 'Cache-Control': 'no-store', 'Content-Type': 'application/json' },
-          data: new TextEncoder().encode(JSON.stringify(body)).buffer,
+          data: new TextEncoder().encode(JSON.stringify(check || body)).buffer,
         }),
       )
       return { abort: vi.fn() }
@@ -152,7 +163,7 @@ async function mount() {
   session.access = 'access'
   const state: Record<string, unknown> = {}
   const page = Object.assign(
-    screen('quick', (v) => queue(v, true)),
+    screen(triage ? 'triage' : 'quick', (v) => queue(v, !triage)),
     {
       query: {},
       busy: false,
@@ -169,9 +180,11 @@ async function mount() {
   })
   page.onShow()
   await vi.waitFor(() => expect(JSON.stringify(state)).toContain('sensitive'))
-  expect(
-    queries.some((url) => url.includes('target_id=' + id) && url.includes('state=waiting')),
-  ).toBe(true)
+  if (triage) await page.perform('skip')
+  else
+    expect(
+      queries.some((url) => url.includes('target_id=' + id) && url.includes('state=waiting')),
+    ).toBe(true)
   await page.perform('select', { value: 'reject' })
   Object.assign(state.form as object, { reason: 'audit' })
   await page.perform('reveal')
@@ -186,18 +199,93 @@ async function mount() {
     unlink,
     remove,
     save,
-    deny: (status: number) => {
+    deny: (status: number, user?: Schema['Principal']) => {
       denial = status
+      confirmed = user
     },
     details: () => details,
   }
 }
+it.each([false, true])('rechecks a business 403 with consent_required=%s', async (consent_required) => {
+  const { page, state, session, http, unlink, remove, deny } = await mount()
+  session.refresh = 'keep'
+  http.cache.set('one', 'tag', 'data')
+  deny(403, { ...principal(), display_name: 'checked', consent_required })
+  await expect(http.api().GET('/api/v1/profile/me')).rejects.toMatchObject({ status: 403 })
+  expect(http.cache.size).toBe(0)
+  expect(state.model).toEqual({})
+  expect(state.form).toEqual({})
+  expect(unlink).toHaveBeenCalledOnce()
+  expect(session.denialEpoch).toBe(1)
+  await vi.waitFor(() => expect(session.principal?.display_name).toBe('checked'))
+  expect(session.refresh).toBe('keep')
+  expect(remove).not.toHaveBeenCalled()
+  if (consent_required)
+    expect(wx.reLaunch).toHaveBeenCalledWith({ url: expect.stringContaining('/pages/consent?') })
+  else expect(wx.reLaunch).not.toHaveBeenCalled()
+  page.onUnload()
+})
+it('updates grants in both directions and leaves triage on revocation without signing out', async () => {
+  const { page, state, session, http, remove, deny } = await mount(true)
+  const { recheck } = await import('../../runtime/http')
+  session.refresh = 'keep'
+  for (const user of [
+    { ...principal(), grants: [] },
+    principal(),
+    { ...principal(), is_super_admin: true },
+  ]) {
+    http.cache.set('one', 'tag', 'data')
+    deny(0, user)
+    await recheck()
+    expect(session.principal).toEqual(user)
+    expect(http.cache.size).toBe(0)
+    expect(session.refresh).toBe('keep')
+    expect(remove).not.toHaveBeenCalled()
+    if (!user.grants.length) {
+      expect(state.model).toEqual({})
+      expect(wx.switchTab).toHaveBeenCalledWith({ url: '/pages/me' })
+      page.onUnload()
+    }
+  }
+})
+it.each(['application/pdf', 'image/png'])('keeps the triage position across %s', async (mime) => {
+  const { page, state, unlink, details } = await mount(true, mime)
+  expect(mime === 'image/png' ? wx.previewImage : wx.openDocument).toHaveBeenCalledOnce()
+  expect(unlink).not.toHaveBeenCalled()
+  page.onShow()
+  expect(unlink).toHaveBeenCalledWith({ filePath: 'temp' })
+  expect(state.model).toMatchObject({ first: false, author: { username: 'hidden' } })
+  expect(state.form).toMatchObject({ decision: 'reject', reason: 'audit' })
+  expect(details()).toBe(2)
+  page.onHide()
+  expect(state.model).toEqual({})
+  page.onUnload()
+})
+it('clears the viewer and moderation state when the app backgrounds', async () => {
+  const app = vi.fn()
+  vi.stubGlobal('App', app)
+  const { page, state, unlink, session } = await mount(true)
+  await import('../../app')
+  const { PreviewFiles } = await import('../../runtime/files')
+  await new PreviewFiles().open('/api/v1/community/posts/a/images/other', 'image/png', 1, {
+    inline: true,
+  })
+  app.mock.calls[0][0].onHide()
+  expect(unlink).toHaveBeenCalledWith({ filePath: 'temp' })
+  expect(unlink).toHaveBeenCalledWith({ filePath: 'other' })
+  expect(state.model).toEqual({})
+  expect(state.form).toEqual({})
+  expect(session.principal).toBeDefined()
+  page.onUnload()
+})
 it.each(['hide', 'unload', 'switch', '401', '403'])(
   'drops author, form, files and late data on %s',
   async (event) => {
     const { page, state, session, http, clearSession, unlink, remove, save, deny } = await mount()
-    if (event === 'hide') page.onHide()
-    else if (event === 'unload') page.onUnload()
+    if (event === 'hide') {
+      page.onShow()
+      page.onHide()
+    } else if (event === 'unload') page.onUnload()
     else {
       http.cache.set('one', 'tag', 'data')
       if (event === 'switch') clearSession()

@@ -6,6 +6,7 @@
   "error.guard_challenge": "Effectuez le contrôle de sécurité",
   "error.internal": "Service indisponible",
   "error.invalid": "Vérifiez votre saisie",
+  "error.network": "Échec de la connexion. Vérifiez votre réseau et réessayez.",
   "error.not_found": "Ressource introuvable",
   "error.rate_limited": "Trop de requêtes. Réessayez plus tard.",
   "error.unauthorized": "Vérifiez vos identifiants ou reconnectez-vous"

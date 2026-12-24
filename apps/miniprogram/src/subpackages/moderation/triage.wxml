@@ -7,13 +7,18 @@
       <t-button data-action="drawer" bind:tap="act" size="small">{{msg['common.filters']}}</t-button>
       <text class="muted">{{model.waiting}} · {{model.scope}}</text>
     </view>
-    <t-drawer placement="{{dir==='rtl'?'right':'left'}}" visible="{{model.drawer}}" title="{{msg['common.filters']}}" bind:close="act" data-action="dismiss">
-      <t-input label="{{msg['catalog.school']}}" value="{{form.filterSchool}}" data-field="filterSchool" bind:change="change"/>
-      <t-input label="{{msg['catalog.campus']}}" value="{{form.filterCampus}}" data-field="filterCampus" bind:change="change"/>
-      <t-input label="{{msg['common.search']}}" value="{{form.keyword}}" data-field="keyword" bind:change="change"/>
-      <t-radio-group value="{{form.module}}" options="{{model.modules}}" data-field="module" bind:change="change"/>
-      <t-button data-action="apply" bind:tap="act" size="small" theme="primary">{{msg['common.confirm']}}</t-button>
-    </t-drawer>
+    <t-popup placement="bottom" visible="{{model.drawer}}" using-custom-navbar close-btn bind:visible-change="act" data-action="dismiss">
+      <scroll-view scroll-y class="filters">
+        <view class="card">
+          <text class="title">{{msg['common.filters']}}</text>
+          <t-input label="{{msg['catalog.school']}}" value="{{form.filterSchool}}" data-field="filterSchool" bind:change="change"/>
+          <t-input label="{{msg['catalog.campus']}}" value="{{form.filterCampus}}" data-field="filterCampus" bind:change="change"/>
+          <t-input label="{{msg['common.search']}}" value="{{form.keyword}}" data-field="keyword" bind:change="change"/>
+          <t-radio-group value="{{form.module}}" options="{{model.modules}}" data-field="module" bind:change="change"/>
+          <t-button data-action="apply" bind:tap="act" size="small" theme="primary">{{msg['common.confirm']}}</t-button>
+        </view>
+      </scroll-view>
+    </t-popup>
     <text wx:if="{{model.empty}}">{{msg['quick.none']}}</text>
     <include src="./decision.wxml"/>
     <include src="../../components/feedback.wxml"/>

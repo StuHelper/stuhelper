@@ -13,13 +13,29 @@ function send(o: WechatRequestOptions, statusCode: number, value: object) {
     }),
   )
 }
-it('shares a rotation across parallel 401s, sends PATCH as POST and aborts RequestTask', async () => {
+it('shares rotation across downloads and JSON, tunnels PATCH and aborts RequestTask', async () => {
   let rotations = 0
   const abort = vi.fn()
   const calls: WechatRequestOptions[] = []
+  const headers: string[] = []
+  const unlink = vi.fn()
   vi.stubGlobal('wx', {
     setStorageSync: vi.fn(),
     removeStorageSync: vi.fn(),
+    getFileSystemManager: () => ({ unlink }),
+    openDocument: vi.fn(),
+    downloadFile(o: WechatMiniprogram.DownloadFileOption) {
+      const token = o.header!.Authorization
+      headers.push(token)
+      const statusCode = token === 'Bearer rotated' ? 200 : 401
+      queueMicrotask(() =>
+        o.success?.({
+          statusCode,
+          tempFilePath: 'temp-' + statusCode,
+        } as WechatMiniprogram.DownloadFileSuccessCallbackResult),
+      )
+      return { abort: vi.fn() }
+    },
     request(o: WechatRequestOptions) {
       calls.push(o)
       if (o.url.endsWith('/refresh')) {
@@ -32,8 +48,22 @@ it('shares a rotation across parallel 401s, sends PATCH as POST and aborts Reque
   })
   const { api } = await import('./http')
   const { session } = await import('./session')
+  const { PreviewFiles } = await import('./files')
+  const files = new PreviewFiles()
   session.refresh = 'initial'
-  await Promise.all([1, 2, 3].map(() => api().GET('/api/v1/profile/me')))
+  session.access = 'expired'
+  await Promise.all([
+    ...[1, 2, 3].map(() => api().GET('/api/v1/profile/me')),
+    files.open('/api/v1/admin/resources/versions/a/files/b/preview', 'application/pdf', 1),
+  ])
+  expect(headers).toEqual(['Bearer expired', 'Bearer rotated'])
+  expect(unlink).toHaveBeenCalledWith({ filePath: 'temp-401' })
+  expect(wx.openDocument).toHaveBeenCalledWith({
+    filePath: 'temp-200',
+    fileType: 'pdf',
+    showMenu: false,
+  })
+  files.clear()
   expect(rotations).toBe(1)
   expect(session.refresh).toBe('rotated-refresh')
   await api().PATCH('/api/v1/profile/me', { body: { display_name: 'ok' } })
@@ -45,6 +75,34 @@ it('shares a rotation across parallel 401s, sends PATCH as POST and aborts Reque
   controller.abort()
   await expect(request).rejects.toMatchObject({ name: 'AbortError' })
   expect(abort).toHaveBeenCalledOnce()
+})
+it.each([401, 403])('stops after one download retry ending in %i', async (status) => {
+  const unlink = vi.fn()
+  const downloadFile = vi.fn((o: WechatMiniprogram.DownloadFileOption) => {
+    const statusCode = o.header!.Authorization === 'Bearer new' ? status : 401
+    queueMicrotask(() =>
+      o.success?.({ statusCode, tempFilePath: 'tmp' } as WechatMiniprogram.DownloadFileSuccessCallbackResult),
+    )
+    return { abort: vi.fn() }
+  })
+  vi.stubGlobal('wx', {
+    setStorageSync: vi.fn(),
+    removeStorageSync: vi.fn(),
+    getFileSystemManager: () => ({ unlink }),
+    downloadFile,
+    request(o: WechatRequestOptions) {
+      send(o, 200, { access_token: 'new', refresh_token: 'keep' })
+      return { abort: vi.fn() }
+    },
+  })
+  const { PreviewFiles } = await import('./files')
+  const { session } = await import('./session')
+  session.refresh = 'initial'
+  const path = '/api/v1/admin/resources/versions/a/files/b/preview'
+  await expect(new PreviewFiles().open(path, 'application/pdf', 1)).rejects.toMatchObject({ status })
+  expect(downloadFile).toHaveBeenCalledTimes(2)
+  expect(unlink).toHaveBeenCalledTimes(2)
+  expect(session.refresh).toBe(status === 401 ? '' : 'keep')
 })
 it('reads exactly 4 MiB then only the tail from the native filesystem', async () => {
   const size = 4 << 20,

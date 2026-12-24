@@ -1,1 +1,8 @@
 :host {display: block;}
+.sh-tabbar {
+  --td-tab-bar-bg-color: var(--surface);
+  --td-tab-bar-border-color: var(--separator);
+  --td-tab-bar-color: var(--label-2);
+  --td-tab-bar-active-color: var(--accent);
+  --td-tab-bar-active-bg: var(--accent-soft);
+}

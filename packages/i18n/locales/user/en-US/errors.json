@@ -6,6 +6,7 @@
   "error.guard_challenge": "Complete the security check",
   "error.internal": "Service unavailable",
   "error.invalid": "Check your input",
+  "error.network": "Connection failed. Check your network and try again.",
   "error.not_found": "Requested resource not found",
   "error.rate_limited": "Too many requests. Try again later.",
   "error.unauthorized": "Check your credentials or sign in again"

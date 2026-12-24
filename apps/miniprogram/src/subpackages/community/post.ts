@@ -29,7 +29,7 @@ Page(
           '/api/v1/community/posts/' + path.short_code + '/images/' + image.media_asset_id,
           image.mime_type,
           image.size_bytes,
-          true,
+          { inline: true },
         )
         if (file.image) images.push(file.image)
       }

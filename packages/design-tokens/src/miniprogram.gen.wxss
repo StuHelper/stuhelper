@@ -27,7 +27,7 @@ page {
   --tracking-body: -.01em;
   --glass-filter: saturate(190%) blur(28px);
 }
-page, page.light, .sh-page.light {
+page, page.light, .sh-page.light, .sh-tabbar.light {
   color-scheme: light;
   --bg: rgba(245, 245, 247, 1);
   --surface: rgba(255, 255, 255, 1);
@@ -131,7 +131,7 @@ page {
   --success-soft: rgba(48, 209, 88, 0.17);
 }
 }
-page.dark, .sh-page.dark {
+page.dark, .sh-page.dark, .sh-tabbar.dark {
   color-scheme: dark;
   --bg: rgba(0, 0, 0, 1);
   --surface: rgba(22, 22, 23, 1);

@@ -1,7 +1,7 @@
 import { HttpError, isPreviewableMime, PREVIEW_MAX_BYTES } from '@stuhelper/client-core'
 import { ui } from './i18n'
-import { api, http, mutation, origin } from './http'
-import { clearSession, onClear, session, type Schema } from './session'
+import { api, http, mutation, onAuthError, origin } from './http'
+import { onClear, session, type Schema } from './session'
 
 export type LocalFile = { path: string; name: string; size: number }
 export async function choose(image = false): Promise<LocalFile> {
@@ -43,12 +43,24 @@ function unlink(filePath: string) {
 const active = new Set<PreviewFiles>()
 onClear(() => active.forEach((files) => files.clear()))
 
+const documents = new Map<string, NonNullable<WechatMiniprogram.OpenDocumentOption['fileType']>>([
+  ['application/pdf', 'pdf'],
+  ['application/msword', 'doc'],
+  ['application/vnd.ms-excel', 'xls'],
+  ['application/vnd.ms-powerpoint', 'ppt'],
+  ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'docx'],
+  ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx'],
+  ['application/vnd.openxmlformats-officedocument.presentationml.presentation', 'pptx'],
+])
+
 // Never accept absolute/redirect URLs from a ticket or the moderation API.
 export class PreviewFiles {
+  viewing = false
   private paths = new Set<string>()
   private downloads = new Set<WechatMiniprogram.DownloadTask>()
   private generation = 0
   clear() {
+    this.viewing = false
     this.generation++
     active.delete(this)
     this.downloads.forEach((task) => task.abort())
@@ -56,10 +68,44 @@ export class PreviewFiles {
     this.paths.forEach(unlink)
     this.paths.clear()
   }
-  async open(path: string, mime: string, size: number, inline = false) {
-    if (!isPreviewableMime(mime)) throw new HttpError(415, 'unsupported_media_type')
-    if (size > PREVIEW_MAX_BYTES) throw new HttpError(413, 'payload_too_large')
+  private async download(url: string, generation: number) {
+    for (let attempt = 0; ; attempt++) {
+      if (generation !== this.generation) throw new DOMException('Expired', 'AbortError')
+      const token = session.access
+      const { tempFilePath, statusCode } =
+        await new Promise<WechatMiniprogram.DownloadFileSuccessCallbackResult>((resolve, reject) => {
+          const task = wx.downloadFile({
+            url,
+            header: { Authorization: 'Bearer ' + token, 'Accept-Language': ui.loadedLocale },
+            success: resolve,
+            fail: reject,
+            complete: () => this.downloads.delete(task),
+          })
+          this.downloads.add(task)
+        })
+      if (generation === this.generation && statusCode === 200) {
+        this.paths.add(tempFilePath)
+        return tempFilePath
+      }
+      unlink(tempFilePath)
+      if (generation !== this.generation) throw new DOMException('Expired', 'AbortError')
+      if (statusCode === 401 && !attempt && session.refresh) {
+        await http.refreshBearer(token)
+        continue
+      }
+      if (statusCode === 403) http.purgeCache()
+      if (statusCode === 401 || statusCode === 403) onAuthError(statusCode)
+      throw new HttpError(statusCode, statusCode === 401 ? 'unauthorized' : 'forbidden')
+    }
+  }
+  async open(
+    path: string,
+    mime: string,
+    size: number,
+    { inline, resourceName }: { inline?: boolean; resourceName?: string } = {},
+  ) {
     const url = new URL(path, origin)
+    const download = /^\/api\/v1\/resources\/[\w-]+\/files\/[\w-]+\/download$/.test(url.pathname)
     if (
       url.origin !== new URL(origin).origin ||
       !path.startsWith('/api/v1/') ||
@@ -69,37 +115,23 @@ export class PreviewFiles {
       url.pathname + url.search !== path ||
       url.hash ||
       (url.search &&
-        !(
-          /^\/api\/v1\/resources\/[\w-]+\/files\/[\w-]+\/download$/.test(url.pathname) &&
-          url.searchParams.has('ticket') &&
-          [...url.searchParams].length === 1
-        ))
+        !(download && url.searchParams.has('ticket') && [...url.searchParams].length === 1))
     )
       throw new HttpError(400, 'invalid')
+    const resource = download && resourceName !== undefined
+    const preview = isPreviewableMime(mime)
+    const fileType =
+      resource && !preview
+        ? documents.get(mime) ??
+          [...documents.values()].find((ext) => resourceName.toLowerCase().endsWith('.' + ext))
+        : undefined
+    if (!preview && !fileType) throw new HttpError(415, 'unsupported_media_type')
+    if (size > PREVIEW_MAX_BYTES) throw new HttpError(413, 'payload_too_large')
     const generation = this.generation
     active.add(this)
-    const filePath = await new Promise<string>((resolve, reject) => {
-      const task = wx.downloadFile({
-        url: url.href,
-        header: { Authorization: 'Bearer ' + session.access, 'Accept-Language': ui.loadedLocale },
-        success: ({ tempFilePath, statusCode }) => {
-          if (generation !== this.generation || statusCode !== 200) {
-            unlink(tempFilePath)
-            if (generation === this.generation && (statusCode === 401 || statusCode === 403))
-              clearSession(true)
-            reject(new HttpError(statusCode, 'forbidden'))
-          } else {
-            this.paths.add(tempFilePath)
-            resolve(tempFilePath)
-          }
-        },
-        fail: reject,
-        complete: () => this.downloads.delete(task),
-      })
-      this.downloads.add(task)
-    })
+    const filePath = await this.download(url.href, generation)
     if (generation !== this.generation) throw new DOMException('Expired', 'AbortError')
-    if (mime.startsWith('text/')) {
+    if (mime.startsWith('text/') && !fileType) {
       // Bound setData payloads on JSCore. The document itself stays temporary.
       return {
         text: String(
@@ -107,10 +139,16 @@ export class PreviewFiles {
         ),
       }
     }
-    if (mime.startsWith('image/')) {
-      if (inline) return { image: filePath }
-      await wx.previewImage({ urls: [filePath] })
-    } else await wx.openDocument({ filePath, fileType: 'pdf', showMenu: false })
+    const image = mime.startsWith('image/') && !fileType
+    if (inline && image) return { image: filePath }
+    this.viewing = true
+    try {
+      if (image) await wx.previewImage({ urls: [filePath] })
+      else await wx.openDocument({ filePath, fileType: fileType ?? 'pdf', showMenu: resource })
+    } catch (error) {
+      this.clear()
+      throw error
+    }
     return {}
   }
 }

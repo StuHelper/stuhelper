@@ -6,6 +6,7 @@
   "error.guard_challenge": "请完成安全验证",
   "error.internal": "服务暂时不可用",
   "error.invalid": "请检查输入内容",
+  "error.network": "网络连接失败，请检查网络后重试",
   "error.not_found": "未找到请求的内容",
   "error.rate_limited": "请求过于频繁，请稍后重试",
   "error.unauthorized": "请检查登录信息或重新登录"

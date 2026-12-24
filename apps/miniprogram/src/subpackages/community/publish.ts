@@ -36,6 +36,8 @@ Page(
             },
             { anonymous: p.anonymous },
           )
+          ids.length = 0
+          images.length = 0
           ids.push(...p.images.map((i) => i.media_asset_id))
           images.push(...p.images.map((i) => i.mime_type))
           v.set({ images })

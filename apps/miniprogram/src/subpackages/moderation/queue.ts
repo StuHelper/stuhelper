@@ -196,7 +196,7 @@ export function queue(v: View, quick = false) {
     select({ value }: Record<string, string>) {
       if (!actions.includes(value)) return
       v.fill({ decision: value, category: '' })
-      v.set({ destructive: needsCategory(value, spec) })
+      v.set({ destructive: needsCategory(value, spec, source?.module) })
     },
     async preview({ index }: Record<string, string>) {
       const file = task?.preview.attachments?.[Number(index)]
@@ -217,7 +217,8 @@ export function queue(v: View, quick = false) {
       await tasks()
     },
     async submit() {
-      if (!validDecision(user, actions, v.form, spec)) throw new HttpError(422, 'invalid')
+      if (!validDecision(user, actions, v.form, spec, source?.module))
+        throw new HttpError(422, 'invalid')
       const item = task ?? source!.target
       const action = v.form.decision as Action
       await moderate(
@@ -230,7 +231,7 @@ export function queue(v: View, quick = false) {
           task: !!task,
           action,
           reason: v.form.reason?.trim() || undefined,
-          category: needsCategory(action, spec) ? v.form.category : undefined,
+          category: needsCategory(action, spec, source?.module) ? v.form.category : undefined,
         },
         mutation().header['Idempotency-Key'],
       )

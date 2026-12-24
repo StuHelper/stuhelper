@@ -16,7 +16,7 @@ function safeDecode(value: string) {
 type Params = Record<string, string>
 type Fields = Record<string, string>
 type Data = Record<string, unknown>
-type Event = WechatMiniprogram.CustomEvent<{ value: string | boolean; checked?: boolean }>
+type Event = WechatMiniprogram.CustomEvent<{ value: string | boolean | null; checked?: boolean }>
 type Handler = (dataset: Params) => void | Promise<unknown>
 export type View = ReturnType<typeof view>
 export const violations = () =>
@@ -52,6 +52,9 @@ function view(query: Params, render: (data: Data) => void) {
     signal,
     school: query.school || session.school,
     picking: false,
+    get viewing() {
+      return files.viewing
+    },
     async pick(image = false) {
       this.picking = true
       try {
@@ -66,9 +69,9 @@ function view(query: Params, render: (data: Data) => void) {
       for (const key of Object.keys(form)) delete form[key]
       for (const key of Object.keys(flags)) delete flags[key]
     },
-    async preview(path: string, mime: string, size: number) {
+    async preview(path: string, mime: string, size: number, resourceName?: string) {
       signal.throwIfAborted()
-      set({ preview: await files.open(path, mime, size) })
+      set({ preview: await files.open(path, mime, size, { resourceName }) })
     },
     done(key = 'quick.saved') {
       signal.throwIfAborted()
@@ -127,40 +130,52 @@ const blank = () => ({
   busy: false,
   active: false,
 })
-// Each visible page owns a disposable controller and view model. No response,
-// handler closure or temporary file survives a hide, unload or identity change.
+// Native viewers and pickers temporarily obscure the page without navigating away.
 export function screen(name: Route, setup: (v: View) => Handlers) {
   const route = meta(name)
+  function detach(page: Binding) {
+    page.unsubscribe?.()
+    page.unobserve?.()
+    page.unsubscribe = undefined
+    page.reset()
+  }
   return {
     data: { ...blank(), ...ui, heading: t(route.title), home: !!route.menu },
     onLoad(this: Binding, query: Params) {
       this.query = Object.fromEntries(Object.entries(query).map(([k, v]) => [k, safeDecode(v)]))
     },
     onShow(this: Binding) {
-      // Native file pickers temporarily obscure the editor. Keep only that
-      // editor alive while the picker owns the screen, never a moderation page.
-      if (this.context && this.unsubscribe) return
-      const denial = session.denialEpoch
-      this.unsubscribe = onClear(() => {
+      if (this.context?.viewing) this.context.files.clear()
+      if (this.unsubscribe) return
+      this.unsubscribe = onClear((reason) => {
+        if (name === 'auth') return
+        if (reason === 'background' || reason === 'forbidden') {
+          if (route.root !== 'moderation') {
+            if (name === 'resource' || name === 'post')
+              this.context?.set({ preview: null, images: [] })
+            return
+          }
+          if (reason === 'background') return detach(this)
+          this.reset()
+          this.setData({ active: true, error: t('error.forbidden') })
+          return
+        }
+        if (reason === 'access' && (name === 'consent' || !session.principal?.consent_required))
+          return this.start()
         this.reset()
-        if (session.denialEpoch !== denial && name !== 'auth') go('auth', {}, true)
+        if (reason === 'denied') go('auth', {}, true)
       })
       this.unobserve = observeUI(() => this.start())
       this.start()
     },
     onHide(this: Binding) {
+      if (this.context?.viewing) return
       if ((name === 'upload' || name === 'publish') && this.context?.picking) return
-      this.unsubscribe?.()
-      this.unobserve?.()
-      this.unsubscribe = undefined
-      this.reset()
+      detach(this)
     },
     onUnload(this: Binding) {
       this.query = {}
-      this.unsubscribe?.()
-      this.unobserve?.()
-      this.unsubscribe = undefined
-      this.reset()
+      detach(this)
     },
     reset(this: Binding) {
       this.context?.clear()
@@ -222,9 +237,10 @@ export function screen(name: Route, setup: (v: View) => Handlers) {
       if (!v || this.busy) return
       const { field, action } = e.currentTarget.dataset
       const value = e.detail.checked ?? e.detail.value
+      const text = value == null ? '' : String(value)
       if (typeof value === 'boolean') v.fill({}, { [field]: value })
-      else v.fill({ [field]: String(value) })
-      if (action) void this.perform(action, { field, value: String(value) })
+      else v.fill({ [field]: text })
+      if (action) void this.perform(action, { field, value: text })
     },
     act(this: Binding, e: Event) {
       const data = e.currentTarget.dataset
@@ -245,6 +261,7 @@ export function screen(name: Route, setup: (v: View) => Handlers) {
       this.setData({ confirm: '' })
     },
     retry(this: Binding) {
+      if (!this.context) return this.start()
       void this.perform('load')
     },
     link(this: Binding, e: Event) {

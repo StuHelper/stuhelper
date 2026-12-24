@@ -1,1 +1,4 @@
 @import "./decision.wxss";
+.filters {
+  height: 70vh;
+}
