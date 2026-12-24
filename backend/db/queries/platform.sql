@@ -53,7 +53,12 @@ SELECT request_hash,response_body FROM platform.idempotency_replays
 -- name: FindFavoriteReplayAuthMeta :one
 SELECT
  CASE WHEN jsonb_typeof(response_body->'school_slug')='string' THEN response_body->>'school_slug' ELSE '' END::text AS school_slug,
- CASE WHEN jsonb_typeof(response_body->'id')='string' THEN response_body->>'id' ELSE '' END::text AS entity_id,
+ CASE
+  WHEN jsonb_typeof(response_body->'id')='string'
+   AND (response_body->>'id') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+  THEN (response_body->>'id')::uuid = sqlc.arg(expected_id)::text::uuid
+  ELSE false
+ END::boolean AS entity_matches,
  (jsonb_typeof(response_body)='object' AND response_body ? 'school')::boolean AS has_conflicting_school
 FROM platform.idempotency_replays
 WHERE scope=sqlc.arg(scope)::text AND idempotency_key=sqlc.arg(idempotency_key)::text

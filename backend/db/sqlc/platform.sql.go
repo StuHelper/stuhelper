@@ -83,14 +83,20 @@ func (q *Queries) ExpireSessions(ctx context.Context) (int64, error) {
 const findFavoriteReplayAuthMeta = `-- name: FindFavoriteReplayAuthMeta :one
 SELECT
  CASE WHEN jsonb_typeof(response_body->'school_slug')='string' THEN response_body->>'school_slug' ELSE '' END::text AS school_slug,
- CASE WHEN jsonb_typeof(response_body->'id')='string' THEN response_body->>'id' ELSE '' END::text AS entity_id,
+ CASE
+  WHEN jsonb_typeof(response_body->'id')='string'
+   AND (response_body->>'id') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+  THEN (response_body->>'id')::uuid = $1::text::uuid
+  ELSE false
+ END::boolean AS entity_matches,
  (jsonb_typeof(response_body)='object' AND response_body ? 'school')::boolean AS has_conflicting_school
 FROM platform.idempotency_replays
-WHERE scope=$1::text AND idempotency_key=$2::text
- AND request_hash=$3::bytea AND expires_at>now()
+WHERE scope=$2::text AND idempotency_key=$3::text
+ AND request_hash=$4::bytea AND expires_at>now()
 `
 
 type FindFavoriteReplayAuthMetaParams struct {
+	ExpectedID     string `json:"expected_id"`
 	Scope          string `json:"scope"`
 	IdempotencyKey string `json:"idempotency_key"`
 	RequestHash    []byte `json:"request_hash"`
@@ -98,14 +104,19 @@ type FindFavoriteReplayAuthMetaParams struct {
 
 type FindFavoriteReplayAuthMetaRow struct {
 	SchoolSlug           string `json:"school_slug"`
-	EntityID             string `json:"entity_id"`
+	EntityMatches        bool   `json:"entity_matches"`
 	HasConflictingSchool bool   `json:"has_conflicting_school"`
 }
 
 func (q *Queries) FindFavoriteReplayAuthMeta(ctx context.Context, arg FindFavoriteReplayAuthMetaParams) (FindFavoriteReplayAuthMetaRow, error) {
-	row := q.db.QueryRow(ctx, findFavoriteReplayAuthMeta, arg.Scope, arg.IdempotencyKey, arg.RequestHash)
+	row := q.db.QueryRow(ctx, findFavoriteReplayAuthMeta,
+		arg.ExpectedID,
+		arg.Scope,
+		arg.IdempotencyKey,
+		arg.RequestHash,
+	)
 	var i FindFavoriteReplayAuthMetaRow
-	err := row.Scan(&i.SchoolSlug, &i.EntityID, &i.HasConflictingSchool)
+	err := row.Scan(&i.SchoolSlug, &i.EntityMatches, &i.HasConflictingSchool)
 	return i, err
 }
 
