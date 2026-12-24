@@ -124,12 +124,15 @@ class SessionController extends Notifier<Principal?>
   }
 
   Future<String?> _refresh(int epoch) async {
+    final seq = _authSeq;
     final refresh = await _serial(vault.read);
-    if (refresh == null || sessionEpoch != epoch) return null;
+    if (refresh == null || sessionEpoch != epoch || seq != _authSeq) {
+      return null;
+    }
     final pair = await api.refreshTokenSession(
       body: RefreshInputBody(refreshToken: refresh),
     );
-    if (sessionEpoch != epoch) return null;
+    if (sessionEpoch != epoch || seq != _authSeq) return null;
     await _serial(() => vault.write(pair.refreshToken));
     return sessionEpoch == epoch ? pair.accessToken : null;
   }
@@ -156,6 +159,10 @@ class SessionController extends Notifier<Principal?>
     state = null;
     loginError.value = null;
     navigation.value++;
+    await _clearVault(revoke: revoke);
+  }
+
+  Future<void> _clearVault({required bool revoke}) async {
     final old = await _serial(() async {
       String? previous;
       try {
@@ -178,7 +185,15 @@ class SessionController extends Notifier<Principal?>
 
   Future<void> _login(Future<TokenPair> Function() issue) async {
     final seq = _authSeq + 1;
-    await _reset(revoke: true);
+    if (state != null || http.access != null || http.cacheSize > 0) {
+      await _reset(revoke: true);
+    } else {
+      _authSeq++;
+      _flow = null;
+      _checkSeq++;
+      loginError.value = null;
+      await _clearVault(revoke: true);
+    }
     if (seq != _authSeq) return;
     final TokenPair pair;
     try {
@@ -272,6 +287,7 @@ class SessionController extends Notifier<Principal?>
       clearSensitive();
     }
     http.principal = next.id;
+    loginError.value = null;
     state = next;
     navigation.value++;
   }

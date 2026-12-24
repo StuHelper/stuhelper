@@ -168,6 +168,7 @@ final routes = <String, AppRouteMeta>{
   'triage': AppRouteMeta(
     titleKey: 'capability.moderation',
     menu: true,
+    capability: 'moderation',
     permission: 'moderation.decide',
     view: (_) => const ModerationTriageScreen(),
   ),

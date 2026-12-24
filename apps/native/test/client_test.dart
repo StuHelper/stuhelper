@@ -114,10 +114,13 @@ void main() {
       vault: vault,
     );
     await s.local('one', 'example');
+    final before = s.denialEpoch, sensitive = s.sensitive.value;
     await Future.wait(List.generate(8, (_) => s.api.listSchools()));
     expect(refreshes, 1);
+    expect(s.denialEpoch, before);
+    expect(s.sensitive.value, sensitive);
     expect(s.http.cacheSize, 1);
-    final epoch = s.sessionEpoch, before = s.denialEpoch;
+    final epoch = s.sessionEpoch;
     forbidden = true;
     await expectLater(s.api.listSchools(), throwsA(isA<DioException>()));
     expect(s.http.cacheSize, 0);
@@ -132,6 +135,119 @@ void main() {
     expect(s.http.access, isNull);
     expect(vault.value, isNull);
     expect(s.sessionEpoch, greaterThan(epoch));
+  });
+
+  test(
+    'a stale 401 during the first retry does not invalidate either response',
+    () async {
+      final firstRetry = Completer<void>(), secondRetry = Completer<void>();
+      var initial = 0, refreshes = 0;
+      final s = controller(
+        Transport((o) async {
+          if (o.path.endsWith('/refresh')) {
+            refreshes++;
+            return response(tokens('new'));
+          }
+          if (o.headers['Authorization'] == 'Bearer old') {
+            if (++initial == 2) await firstRetry.future;
+            return response({}, status: 401);
+          }
+          expect(o.headers['Authorization'], 'Bearer new');
+          if (!firstRetry.isCompleted) {
+            firstRetry.complete();
+            await secondRetry.future;
+          } else {
+            secondRetry.complete();
+          }
+          return response([]);
+        }),
+        vault: MemoryVault()..value = 'refresh-old',
+      );
+      s.http.access = 'old';
+      final results = await Future.wait([
+        s.api.listSchools(),
+        s.api.listSchools(),
+      ]);
+      expect(results, [isEmpty, isEmpty]);
+      expect(initial, 2);
+      expect(refreshes, 1);
+    },
+  );
+
+  for (final (status, code) in [
+    (429, 'rate_limited'),
+    (403, 'consent_required'),
+  ]) {
+    test('retry preserves the $status problem code', () async {
+      final s = controller(
+        Transport((o) {
+          if (o.path.endsWith('/refresh')) return response(tokens('new'));
+          if (o.headers['Authorization'] == 'Bearer old') {
+            return response({}, status: 401);
+          }
+          expect(o.headers['Authorization'], 'Bearer new');
+          return response({'code': code}, status: status);
+        }),
+        vault: MemoryVault()..value = 'refresh-old',
+      );
+      s.http.access = 'old';
+      await expectLater(
+        s.api.listSchools(),
+        throwsA(
+          isA<DioException>().having(problemKey, 'problemKey', 'error.$code'),
+        ),
+      );
+    });
+  }
+
+  test(
+    'login supersedes a pending startup refresh without resetting the form',
+    () async {
+      final started = Completer<void>(), finish = Completer<void>();
+      final vault = MemoryVault()..value = 'refresh-old';
+      String? revoked;
+      final s = controller(
+        Transport((o) async {
+          if (o.path.endsWith('/capabilities')) {
+            return response({
+              'enabled': ['auth.local'],
+              'version': 'test',
+            });
+          }
+          if (o.path.endsWith('/refresh')) {
+            started.complete();
+            await finish.future;
+            return response(tokens('stale'));
+          }
+          if (o.path.endsWith('/revoke')) {
+            revoked = (o.data as Map)['refresh_token'] as String;
+            return response(null, status: 204);
+          }
+          if (o.path.endsWith('/tokens')) return response(tokens('new'));
+          return response(principal());
+        }),
+        vault: vault,
+      );
+      final startup = s.start();
+      await started.future;
+      final epoch = s.sessionEpoch;
+      await s.local('one', 'example');
+      finish.complete();
+      await startup;
+      expect(revoked, 'refresh-old');
+      expect(s.sessionEpoch, epoch);
+      expect(s.http.access, 'new');
+      expect(vault.value, 'refresh-new');
+    },
+  );
+
+  test('successful session recheck clears a stale login error', () async {
+    final s = controller(Transport((o) => response(principal())));
+    s.http.access = 'access';
+    s.loginError.value = 'error.network';
+    await s.recheck();
+    expect(s.user?.id, 'one');
+    expect(s.loginError.value, isNull);
   });
 
   test('logout cancels the old account and fences a late refresh', () async {

@@ -65,6 +65,12 @@ test('native markup and styles ignore only comments and verify static keys', () 
   }
 })
 
+test('Dart raw strings ending in a backslash do not swallow the following comment', () => {
+  const code = String.raw`const slash = r'\'; // tr('ignore') 中文
+    context.tr('common.retry');`
+  assert.deepEqual([...extractStaticKeys(checkBareHan(code, 'view.dart'))], ['common.retry'])
+})
+
 test('Dart strings, route metadata and static calls are checked for every user locale', () => {
   const path = 'apps/native/lib/view.dart'
   for (const string of ["'https://s/中文'", "r'// 中文'", '"""/* 中文 */"""']) {

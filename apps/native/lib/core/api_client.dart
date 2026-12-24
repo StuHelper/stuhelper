@@ -339,14 +339,21 @@ class _SessionDio extends DioForNative {
     final cacheable =
         request.method == 'GET' &&
         request.responseType == ResponseType.json &&
+        // The public startup response must not populate the session cache.
+        uri.path != '/api/v1/system/capabilities' &&
         !uri.path.startsWith('/api/v1/admin/') &&
         !uri.path.startsWith('/api/v1/auth/');
     // validateStatus runs as soon as headers arrive, before JSON decoding.
     final validate = request.validateStatus;
+    final initialReceiveOnError = request.receiveDataWhenStatusError;
+    var canRotate = false;
     request.validateStatus = (status) {
-      if (epoch == c.sessionEpoch && (status == 401 || status == 403)) {
+      if (epoch == c.sessionEpoch &&
+          (status == 403 || (status == 401 && !canRotate))) {
         c._denyResponse();
-        request.receiveDataWhenStatusError = false;
+        if (request.responseType == ResponseType.stream) {
+          request.receiveDataWhenStatusError = false;
+        }
       }
       return validate(status);
     };
@@ -355,6 +362,8 @@ class _SessionDio extends DioForNative {
     for (var attempt = 0; ; attempt++) {
       c._check(epoch);
       final token = c.access;
+      canRotate = !auth && attempt == 0 && token != null;
+      request.receiveDataWhenStatusError = initialReceiveOnError;
       final generation = c.denialEpoch;
       if (token != null) request.headers['Authorization'] = 'Bearer $token';
       final entry = cacheable ? c._cache[key] : null;
@@ -411,7 +420,7 @@ class _SessionDio extends DioForNative {
           }
           rethrow;
         }
-        if (status == 401 && attempt == 0 && token != null) {
+        if (status == 401 && canRotate) {
           if (token != c.access && c.access != null) continue;
           try {
             final rotated = await (c._refreshing ??= c._rotate(epoch));

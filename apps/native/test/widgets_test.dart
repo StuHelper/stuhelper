@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:stuhelper_native/core/router.dart';
 import 'package:stuhelper_native/core/ui.dart';
 import 'package:stuhelper_native/features/moderation/rules.dart';
 import 'package:stuhelper_native/features/moderation/triage.dart';
@@ -202,6 +204,60 @@ void main() {
     },
   );
 
+  testWidgets(
+    'failed login preserves the form and disables resubmission while busy',
+    (tester) async {
+      final finish = Completer<void>();
+      final browser = TestBrowser();
+      final s = SessionController(
+        vault: MemoryVault(),
+        browser: browser,
+        receiver: browser,
+        adapter: Transport((o) async {
+          if (o.path.endsWith('capabilities')) {
+            return response(
+              {
+                'enabled': ['auth.local'],
+                'version': 'test',
+              },
+              tag: '"caps"',
+              cache: 'public, max-age=0, must-revalidate',
+            );
+          }
+          expect(o.path, endsWith('/tokens'));
+          await finish.future;
+          return response({'code': 'unauthorized'}, status: 401);
+        }),
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [sessionProvider.overrideWith(() => s)],
+          child: const StuHelperApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final epoch = s.sessionEpoch;
+      final button = find.byType(FilledButton);
+      await tester.enterText(find.byType(TextFormField).first, 'demo');
+      await tester.enterText(find.byType(TextFormField).last, 'wrong');
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(s.sessionEpoch, epoch);
+      expect(find.text('demo'), findsOneWidget);
+      expect(tester.widget<FilledButton>(button).onPressed, isNull);
+      finish.complete();
+      await tester.pumpAndSettle();
+      expect(s.sessionEpoch, epoch);
+      expect(find.text('demo'), findsOneWidget);
+      expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
+      expect(s.loginError.value, 'error.unauthorized');
+      expect(
+        find.text(tester.element(button).tr('error.unauthorized')),
+        findsWidgets,
+      );
+    },
+  );
+
   for (final quick in [false, true]) {
     testWidgets(
       '${quick ? 'QuickModerationSheet' : 'ModerationTriageScreen'}: conflict reload, audited reveal, pause and large text',
@@ -280,6 +336,9 @@ void main() {
         s.http.access = 'test';
         s.http.school = 'east';
         await tester.runAsync(s.recheck);
+        expect(routes['triage']!.allows(s), isFalse);
+        s.capabilities = ['moderation'];
+        expect(routes['triage']!.allows(s), isTrue);
         await tester.pumpWidget(
           AppScope(
             session: s,

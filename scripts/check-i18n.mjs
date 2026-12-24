@@ -15,7 +15,7 @@ function stripCSS(text) {
 export function stripComments(text, filePath = 'source.ts') {
   if (filePath.endsWith('.dart')) {
     // Keep raw/multiline strings and URL or comment markers inside literals.
-    return text.replace(/("""|'{3})[\s\S]*?\1|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
+    return text.replace(/r"""[\s\S]*?"""|r'''[\s\S]*?'''|r"[^"\n]*"|r'[^'\n]*'|("""|'{3})[\s\S]*?\1|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
       part => part.startsWith('/') ? ' ' : part)
   }
   if (filePath.endsWith('.wxml')) return text.replace(/<!--[\s\S]*?-->/g, ' ')
