@@ -14,6 +14,8 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -43,10 +45,34 @@ type API struct {
 	store            *Store
 	guards           []GuardHook
 	fileTransformers []FileTransferHook
+	lifecycleHooks   []LifecycleRegistrar
 	requestObservers []RequestObserver
 	errorObservers   []ErrorObserver
 	trustedProxies   []netip.Prefix
 	extensions       []Extension
+}
+
+var schoolSlugPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,47}$`)
+
+// RegisterGuardHook attaches a GuardHook scoped exclusively to this API instance.
+func (a *API) RegisterGuardHook(h GuardHook) {
+	if h != nil {
+		a.guards = append(a.guards, h)
+	}
+}
+
+// RegisterFileTransferHook attaches a FileTransferHook scoped exclusively to this API instance.
+func (a *API) RegisterFileTransferHook(h FileTransferHook) {
+	if h != nil {
+		a.fileTransformers = append(a.fileTransformers, h)
+	}
+}
+
+// RegisterLifecycle attaches a LifecycleRegistrar scoped exclusively to this API instance.
+func (a *API) RegisterLifecycle(r LifecycleRegistrar) {
+	if r != nil {
+		a.lifecycleHooks = append(a.lifecycleHooks, r)
+	}
 }
 
 type routeEntry struct {
@@ -138,7 +164,7 @@ func (d *policyAdapter) Handle(op *huma.Operation, next func(huma.Context)) {
 	d.routes[op] = entry
 	d.Adapter.Handle(op, func(ctx huma.Context) {
 		r, w := humachi.Unwrap(ctx)
-		d.api.dispatch(w, r, op, entry.policy, next)
+		d.api.dispatch(w, r, ctx, op, entry.policy, next)
 	})
 }
 
@@ -225,13 +251,41 @@ func authReadError(ctx context.Context, operation string, err error) *Problem {
 	return TransientError(ctx, operation, err)
 }
 
-func (a *API) authorize(r *http.Request, operation string, p RoutePolicy) (Session, *Problem) {
+func resolveSchoolPath(r *http.Request, hctx huma.Context, op *huma.Operation) (string, *Problem) {
+	if op == nil || !strings.Contains(op.Path, "{school}") {
+		return "", nil
+	}
+	raw := r.PathValue("school")
+	if raw == "" {
+		raw = chi.URLParam(r, "school")
+	}
+	if r.URL.RawPath != "" {
+		if _, err := url.PathUnescape(raw); err != nil {
+			return "", Invalid()
+		}
+	}
+	var school string
+	if hctx != nil {
+		school = hctx.Param("school")
+	} else {
+		school = raw
+		if r.URL.RawPath != "" {
+			school, _ = url.PathUnescape(raw)
+		}
+	}
+	if !schoolSlugPattern.MatchString(school) {
+		return "", Invalid()
+	}
+	return school, nil
+}
+
+func (a *API) authorize(r *http.Request, hctx huma.Context, op *huma.Operation, p RoutePolicy) (Session, string, *Problem) {
 	var s Session
 	unsafe := r.Method == "POST" || r.Method == "PUT" || r.Method == "PATCH" || r.Method == "DELETE"
 	if unsafe {
 		origins := r.Header.Values("Origin")
 		if len(origins) != 1 || origins[0] == "" || !slices.Contains(strings.Split(a.cfg.Origins, ","), origins[0]) {
-			return s, NewError(403, "csrf", "Origin rejected")
+			return s, "", NewError(403, "csrf", "Origin rejected")
 		}
 	}
 	var csrf string
@@ -244,17 +298,17 @@ func (a *API) authorize(r *http.Request, operation string, p RoutePolicy) (Sessi
 		}
 		csrf = u.CsrfToken
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return s, authReadError(r.Context(), "session", err)
+			return s, "", authReadError(r.Context(), "session", err)
 		}
 		if err != nil || s.ID == "" {
-			return s, NewError(401, "unauthorized", "Sign in required")
+			return s, "", NewError(401, "unauthorized", "Sign in required")
 		}
 		if p.Auth == Admin {
 			if err = s.loadGrants(r.Context(), a); err != nil {
-				return s, authReadError(r.Context(), "permissions", err)
+				return s, "", authReadError(r.Context(), "permissions", err)
 			}
 			if !slices.Contains(s.Permissions, p.Permission) || (p.Scope == ScopeGlobal && !s.Allows(p.Permission, GlobalScope)) {
-				return s, Forbidden()
+				return s, "", Forbidden()
 			}
 		}
 	}
@@ -262,34 +316,38 @@ func (a *API) authorize(r *http.Request, operation string, p RoutePolicy) (Sessi
 		token := []byte(csrf)
 		match := subtle.ConstantTimeCompare(token, []byte(cookie(r, "stuhelper_csrf"))) & subtle.ConstantTimeCompare(token, []byte(r.Header.Get("X-CSRF-Token")))
 		if csrf == "" || match != 1 {
-			return s, NewError(403, "csrf", "Request verification failed")
+			return s, "", NewError(403, "csrf", "Request verification failed")
 		}
+	}
+	school, schoolProb := resolveSchoolPath(r, hctx, op)
+	if schoolProb != nil {
+		return s, "", schoolProb
 	}
 	if p.Guard == Protected {
 		in := GuardInput{
 			Request:       r,
 			Principal:     s.Principal,
 			Class:         p.Guard,
-			Operation:     operation,
+			Operation:     op.OperationID,
 			ClientIP:      ClientIP(r.Context()),
-			School:        chi.URLParam(r, "school"),
+			School:        school,
 			Preauthorized: r.Method == http.MethodGet && p.Auth == Member && a.verifyDownloadTicket(r, s.ID),
 		}
 		for _, g := range a.guards {
 			if problem := g.Check(r.Context(), in); problem != nil {
 				if (problem.Status != 403 && problem.Status != 429) || !slices.Contains(RegisteredErrorCodes(), problem.Code) {
-					return s, ServerError(r.Context(), 500, "guard", problem)
+					return s, school, ServerError(r.Context(), 500, "guard", problem)
 				}
-				return s, problem
+				return s, school, problem
 			}
 		}
 	}
 	if p.Consent == Required {
 		if problem := a.consentProblem(r.Context(), s.Principal); problem != nil {
-			return s, problem
+			return s, school, problem
 		}
 	}
-	return s, nil
+	return s, school, nil
 }
 
 type noStoreWriter struct {
@@ -334,18 +392,19 @@ func (b *response) Header() http.Header { return b.header }
 
 func (b *response) WriteHeader(code int) { b.status = code }
 
-func (a *API) dispatch(w http.ResponseWriter, r *http.Request, op *huma.Operation, p RoutePolicy, next func(huma.Context)) {
+func (a *API) dispatch(w http.ResponseWriter, r *http.Request, hctx huma.Context, op *huma.Operation, p RoutePolicy, next func(huma.Context)) {
 	if tracker := requestTracker(r.Context()); tracker != nil {
 		tracker.setOperation(op.OperationID)
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	var s Session
+	var resolvedSchool string
 	var problem *Problem
 	if !p.valid() {
 		problem = ServerError(r.Context(), 500, op.OperationID, nil)
 	} else {
-		s, problem = a.authorize(r, op.OperationID, p)
+		s, resolvedSchool, problem = a.authorize(r, hctx, op, p)
 	}
 	if problem != nil {
 		for _, name := range []string{"X-Guard-Challenge", "Retry-After"} {
@@ -375,7 +434,7 @@ func (a *API) dispatch(w http.ResponseWriter, r *http.Request, op *huma.Operatio
 	if b.status == 200 {
 		hash := sha256.New()
 		if p.Cache == CachePrivateETag {
-			school := chi.URLParam(r, "school")
+			school := resolvedSchool
 			if school == "" {
 				school = r.URL.Query().Get("school")
 			}
@@ -410,6 +469,7 @@ type requestMetadata struct {
 	id, ip, locale, method string
 	req                    *http.Request
 	tracker                *requestStateTracker
+	memo                   *sync.Map
 }
 
 type downloadTicket struct {
@@ -453,8 +513,22 @@ func (a *API) verifyDownloadTicket(r *http.Request, userID string) bool {
 // CheckGuardScope evaluates registered guard hooks against a database-verified
 // authoritative school scope after route dispatch without double-charging rate limits.
 func (a *API) CheckGuardScope(ctx context.Context, operation, school string) *Problem {
+	return a.checkGuardScope(ctx, nil, operation, school)
+}
+
+// CheckGuardScopeTx evaluates registered guard hooks against a database-verified
+// authoritative school scope while inside an active transaction, passing tx so
+// guard hooks never acquire a second pool connection while locks are held.
+func (a *API) CheckGuardScopeTx(ctx context.Context, tx Tx, operation, school string) *Problem {
+	return a.checkGuardScope(ctx, tx, operation, school)
+}
+
+func (a *API) checkGuardScope(ctx context.Context, tx Tx, operation, school string) *Problem {
 	if len(a.guards) == 0 || school == "" {
 		return nil
+	}
+	if !schoolSlugPattern.MatchString(school) {
+		return Invalid()
 	}
 	info := requestInfo(ctx)
 	principal := Current(ctx)
@@ -468,6 +542,7 @@ func (a *API) CheckGuardScope(ctx context.Context, operation, school string) *Pr
 		School:        school,
 		ScopeOnly:     true,
 		Preauthorized: preauth,
+		Tx:            tx,
 	}
 	for _, g := range a.guards {
 		if problem := g.Check(ctx, in); problem != nil {
@@ -543,6 +618,7 @@ func requestInfo(ctx context.Context) requestMetadata {
 	return m
 }
 func requestTracker(ctx context.Context) *requestStateTracker { return requestInfo(ctx).tracker }
+func RequestMemo(ctx context.Context) *sync.Map               { return requestInfo(ctx).memo }
 func RequestLocale(ctx context.Context) string                { return requestInfo(ctx).locale }
 func ClientIP(ctx context.Context) string                     { return requestInfo(ctx).ip }
 
@@ -783,6 +859,7 @@ func observeRequests(a *API, next http.Handler) http.Handler {
 			method:  normMethod,
 			req:     r,
 			tracker: tracker,
+			memo:    &sync.Map{},
 		}
 		ctx := context.WithValue(r.Context(), requestInfoKey{}, meta)
 		w.Header().Set("X-Request-Id", id)

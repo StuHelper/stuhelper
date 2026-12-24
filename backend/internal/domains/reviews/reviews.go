@@ -179,6 +179,11 @@ func (a *routes) reviewRoutes() {
 			detail, e = reviewService(ctx, sqlc.New(tx)).Detail(ctx, in.Code, a.replyCodec(ctx, in.Code, 20))
 			return e
 		})
+		if err == nil {
+			if prob := a.CheckGuardScope(ctx, "getReview", detail.School); prob != nil {
+				return nil, prob
+			}
+		}
 		return contentOutput(detail, err)
 	})
 	appcore.Register(a.API, op("GET", reviewPath+"/replies", "listReviewReplies"), appcore.RoutePolicy{Auth: appcore.Member, Cache: appcore.CachePrivateETag, Guard: appcore.None, Consent: appcore.Required}, func(ctx context.Context, in *struct {
@@ -203,7 +208,13 @@ func (a *routes) reviewRoutes() {
 		return a.reviewPage(ctx, sqlc.BrowseReviewsParams{Audience: "mine"}, *in)
 	})
 	appcore.Register(a.API, op("GET", "/api/v1/me/reviews/{id}", "getMyReview"), private, func(ctx context.Context, in *appcore.ResourceID) (*output[Review], error) {
-		return contentOutput(reviewService(ctx, a.Queries()).One(ctx, "mine", in.ID, ""))
+		rev, err := reviewService(ctx, a.Queries()).One(ctx, "mine", in.ID, "")
+		if err == nil {
+			if prob := a.CheckGuardScope(ctx, "getMyReview", rev.School); prob != nil {
+				return nil, prob
+			}
+		}
+		return contentOutput(rev, err)
 	})
 	appcore.Register(a.API, op("GET", "/api/v1/me/review-votes", "listMyReviewVotes"), private, a.myVotes)
 	a.reviewWrites(private)
@@ -275,7 +286,13 @@ type publishDraftInput struct {
 func (a *routes) draftRoutes(p appcore.RoutePolicy) {
 	appcore.Register(a.API, op("GET", draftsPath, "listReviewDrafts"), p, a.myDrafts)
 	appcore.Register(a.API, op("GET", draftsPath+"/{id}", "getReviewDraft"), p, func(ctx context.Context, in *appcore.ResourceID) (*output[ReviewDraft], error) {
-		return contentOutput(decode[ReviewDraft](a.Queries().MyDraft(ctx, sqlc.MyDraftParams{ID: in.ID, Uid: appcore.Current(ctx).ID})))
+		draft, err := decode[ReviewDraft](a.Queries().MyDraft(ctx, sqlc.MyDraftParams{ID: in.ID, Uid: appcore.Current(ctx).ID}))
+		if err == nil {
+			if prob := a.CheckGuardScope(ctx, "getReviewDraft", draft.School); prob != nil {
+				return nil, prob
+			}
+		}
+		return contentOutput(draft, err)
 	})
 	appcore.Register(a.API, op("POST", draftsPath, "createReviewDraft"), p, func(ctx context.Context, in *newDraftInput) (*output[ReviewDraft], error) {
 		return writeReview(ctx, a, "review.draft.create", in.Key, in.Body, func(w Writer) (ReviewDraft, error) { return w.CreateDraft(ctx, in.Body) })
@@ -290,7 +307,7 @@ func (a *routes) draftRoutes(p appcore.RoutePolicy) {
 			if err := appcore.LockUserInTx(ctx, tx, appcore.Current(ctx).ID, appcore.UserAllowClosing); err != nil {
 				return err
 			}
-			return (Writer{Tx: tx, Service: reviewService(ctx, sqlc.New(tx))}).DeleteDraft(ctx, in.ID)
+			return (Writer{Tx: tx, Service: reviewService(ctx, sqlc.New(tx)), api: a.API}).DeleteDraft(ctx, in.ID)
 		})
 		return &struct{}{}, contentError(err)
 	})

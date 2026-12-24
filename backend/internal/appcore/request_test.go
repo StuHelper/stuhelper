@@ -545,3 +545,80 @@ func TestProblemHeadersPropagatedByHumaHandlerAndDownloadTickets(t *testing.T) {
 		t.Fatal("ticket must not validate for different path")
 	}
 }
+
+type schoolGuardFunc func(context.Context, GuardInput) *Problem
+
+func (f schoolGuardFunc) Check(ctx context.Context, in GuardInput) *Problem { return f(ctx, in) }
+
+func TestSchoolPathNormalizationAndPerAPIHooks(t *testing.T) {
+	type schoolProbeInput struct {
+		School string `path:"school" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
+	}
+
+	buildAPI := func(tag string, seen *[]string) *API {
+		a := NewAPI(Config{CursorKey: strings.Repeat("k", 32)})
+		a.RegisterGuardHook(schoolGuardFunc(func(_ context.Context, in GuardInput) *Problem {
+			*seen = append(*seen, tag+":"+in.School)
+			return nil
+		}))
+		Register(a, op("GET", "/api/v1/schools/{school}/probe", "probeSchool"), RoutePolicy{
+			Auth: Public, Cache: CacheNoStore, Guard: Protected, Consent: Exempt,
+		}, func(_ context.Context, in *schoolProbeInput) (*output[string], error) {
+			return &output[string]{Body: in.School}, nil
+		})
+		return a
+	}
+
+	var seenA, seenB []string
+	apiA := buildAPI("A", &seenA)
+	apiB := buildAPI("B", &seenB)
+
+	// 1. Plain and percent-encoded equivalents MUST normalize identically for GuardHook and Huma.
+	for _, rawURL := range []string{"/api/v1/schools/buaa/probe", "/api/v1/schools/%62uaa/probe"} {
+		w := httptest.NewRecorder()
+		apiA.ServeHTTP(w, httptest.NewRequest(http.MethodGet, rawURL, nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: expected 200, got %d %s", rawURL, w.Code, w.Body.String())
+		}
+		var body string
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || body != "buaa" {
+			t.Fatalf("%s: handler school=%q err=%v", rawURL, body, err)
+		}
+	}
+	if len(seenA) != 2 || seenA[0] != "A:buaa" || seenA[1] != "A:buaa" {
+		t.Fatalf("expected identical normalized guard school 'A:buaa', got %v", seenA)
+	}
+
+	// 2. Double-encoded, invalid slug, and malformed escape MUST be rejected with 422 BEFORE GuardHook.
+	for _, bad := range []struct {
+		path    string
+		rawPath string
+	}{
+		{"/api/v1/schools/%62uaa/probe", "/api/v1/schools/%2562uaa/probe"},
+		{"/api/v1/schools/BUAA/probe", ""},
+		{"/api/v1/schools/a/probe", ""},
+		{"/api/v1/schools/%ZZ/probe", "/api/v1/schools/%ZZ/probe"},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/schools/placeholder/probe", nil)
+		req.URL.Path = bad.path
+		req.URL.RawPath = bad.rawPath
+		w := httptest.NewRecorder()
+		apiA.ServeHTTP(w, req)
+		if w.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("bad school path %q (raw=%q): expected 422, got %d %s", bad.path, bad.rawPath, w.Code, w.Body.String())
+		}
+	}
+	if len(seenA) != 2 {
+		t.Fatalf("invalid school paths must be rejected before GuardHook; got %v", seenA)
+	}
+
+	// 3. Per-API hooks remain completely isolated between two API instances.
+	wB := httptest.NewRecorder()
+	apiB.ServeHTTP(wB, httptest.NewRequest(http.MethodGet, "/api/v1/schools/east/probe", nil))
+	if wB.Code != http.StatusOK {
+		t.Fatalf("apiB expected 200, got %d", wB.Code)
+	}
+	if len(seenA) != 2 || len(seenB) != 1 || seenB[0] != "B:east" {
+		t.Fatalf("cross-API hook bleed: seenA=%v seenB=%v", seenA, seenB)
+	}
+}

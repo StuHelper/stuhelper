@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
-	"github.com/jackc/pgx/v5"
 )
 
 // Unset dimensions are only valid in a draft. Publish requires all five.
@@ -93,6 +92,11 @@ func (w Writer) CreateDraft(ctx context.Context, in NewDraft) (ReviewDraft, erro
 	if _, err := w.Q.LockSchoolShare(ctx, in.School); err != nil {
 		return ReviewDraft{}, err
 	}
+	if w.api != nil {
+		if prob := w.api.CheckGuardScopeTx(ctx, w.Tx, "createReviewDraft", in.School); prob != nil {
+			return ReviewDraft{}, prob
+		}
+	}
 	t, err := w.Target(ctx, in.School, in.TargetKind, in.TargetID, "")
 	if err != nil {
 		return ReviewDraft{}, err
@@ -150,6 +154,11 @@ func (w Writer) EditDraft(ctx context.Context, id string, expected int32, payloa
 	if err != nil {
 		return d, err
 	}
+	if w.api != nil {
+		if prob := w.api.CheckGuardScopeTx(ctx, w.Tx, "updateReviewDraft", d.School); prob != nil {
+			return d, prob
+		}
+	}
 	if d.Revision != expected {
 		return d, ErrConflict
 	}
@@ -179,11 +188,16 @@ func (w Writer) EditDraft(ctx context.Context, id string, expected int32, payloa
 }
 
 func (w Writer) DeleteDraft(ctx context.Context, id string) error {
-	n, err := w.Q.DeleteDraft(ctx, sqlc.DeleteDraftParams{ID: id, Uid: w.UID})
-	if err == nil && n == 0 {
-		return pgx.ErrNoRows
+	school, err := w.Q.DeleteDraft(ctx, sqlc.DeleteDraftParams{ID: id, Uid: w.UID})
+	if err != nil {
+		return err
 	}
-	return err
+	if w.api != nil {
+		if prob := w.api.CheckGuardScopeTx(ctx, w.Tx, "deleteReviewDraft", school); prob != nil {
+			return prob
+		}
+	}
+	return nil
 }
 
 func (w Writer) Publish(ctx context.Context, id string, expected int32) (Review, error) {
@@ -193,6 +207,11 @@ func (w Writer) Publish(ctx context.Context, id string, expected int32) (Review,
 	d, err := w.draft(ctx, id)
 	if err != nil {
 		return Review{}, err
+	}
+	if w.api != nil {
+		if prob := w.api.CheckGuardScopeTx(ctx, w.Tx, "publishReviewDraft", d.School); prob != nil {
+			return Review{}, prob
+		}
 	}
 	if d.Withdrawn || expected != d.Revision {
 		return Review{}, ErrConflict
@@ -212,5 +231,6 @@ func (w Writer) Publish(ctx context.Context, id string, expected int32) (Review,
 	if err != nil {
 		return r, err
 	}
-	return r, w.DeleteDraft(ctx, id)
+	_, err = w.Q.DeleteDraft(ctx, sqlc.DeleteDraftParams{ID: id, Uid: w.UID})
+	return r, err
 }

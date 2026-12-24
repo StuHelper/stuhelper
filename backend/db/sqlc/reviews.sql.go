@@ -411,8 +411,15 @@ func (q *Queries) DecideAppend(ctx context.Context, arg DecideAppendParams) (int
 	return result.RowsAffected(), nil
 }
 
-const deleteDraft = `-- name: DeleteDraft :execrows
-DELETE FROM core.review_drafts WHERE id = $1::text::uuid AND author_id = $2::text::uuid
+const deleteDraft = `-- name: DeleteDraft :one
+WITH deleted AS (
+    DELETE FROM core.review_drafts
+    WHERE id = $1::text::uuid AND author_id = $2::text::uuid
+    RETURNING school_id
+)
+SELECT s.slug
+FROM deleted d
+JOIN core.schools s ON s.id = d.school_id
 `
 
 type DeleteDraftParams struct {
@@ -420,12 +427,11 @@ type DeleteDraftParams struct {
 	Uid string `json:"uid"`
 }
 
-func (q *Queries) DeleteDraft(ctx context.Context, arg DeleteDraftParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteDraft, arg.ID, arg.Uid)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) DeleteDraft(ctx context.Context, arg DeleteDraftParams) (string, error) {
+	row := q.db.QueryRow(ctx, deleteDraft, arg.ID, arg.Uid)
+	var slug string
+	err := row.Scan(&slug)
+	return slug, err
 }
 
 const deleteUserReviewDrafts = `-- name: DeleteUserReviewDrafts :exec

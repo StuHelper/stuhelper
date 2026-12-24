@@ -79,12 +79,13 @@ func (e *Extension) Register(a *app.API) {
 		return &response{u}, app.ResourceError(err)
 	})
 	for _, method := range []string{"PUT", "PATCH"} {
-		op := huma.Operation{Method: method, Path: uploads + "/{id}/content", OperationID: "upload" + method, MaxBodyBytes: -1, BodyReadTimeout: -1, RequestBody: &huma.RequestBody{Required: true, Content: map[string]*huma.MediaType{"application/octet-stream": {Schema: &huma.Schema{Type: "string", Format: "binary"}}}}}
+		opID := "upload" + method
+		op := huma.Operation{Method: method, Path: uploads + "/{id}/content", OperationID: opID, MaxBodyBytes: -1, BodyReadTimeout: -1, RequestBody: &huma.RequestBody{Required: true, Content: map[string]*huma.MediaType{"application/octet-stream": {Schema: &huma.Schema{Type: "string", Format: "binary"}}}}}
 		app.Register(a, op, p, func(ctx context.Context, in *chunk) (*response, error) {
 			if in.Type != "application/octet-stream" {
 				return nil, unsupported()
 			}
-			u, err := e.append(ctx, a, in)
+			u, err := e.append(ctx, a, opID, in)
 			return &response{u}, app.ResourceError(err)
 		})
 	}
@@ -144,6 +145,9 @@ func (e *Extension) create(ctx context.Context, a *app.API, in *createUpload) (U
 			sid, err = sqlc.New(tx).UploadSchoolID(ctx, in.School)
 			if err != nil {
 				return u, err
+			}
+			if prob := a.CheckGuardScopeTx(ctx, tx, "createUpload", in.School); prob != nil {
+				return u, prob
 			}
 		}
 		u.ID, err = sqlc.New(tx).NewUploadID(ctx)
@@ -241,7 +245,7 @@ func restoreChunk(ctx context.Context, pool *pgxpool.Pool, id string, offset int
 	return restored, err
 }
 
-func (e *Extension) append(ctx context.Context, a *app.API, in *chunk) (u Upload, err error) {
+func (e *Extension) append(ctx context.Context, a *app.API, opID string, in *chunk) (u Upload, err error) {
 	uid := app.Current(ctx).ID
 	pool := a.Pool()
 	var purpose, school, key string
@@ -252,7 +256,15 @@ func (e *Extension) append(ctx context.Context, a *app.API, in *chunk) (u Upload
 		row, err := sqlc.New(tx).ClaimMediaUpload(ctx, sqlc.ClaimMediaUploadParams{ID: in.ID, Uid: uid, Uploaded: in.Offset})
 		u.ID, u.Filename, u.Size, u.Uploaded = row.ID, row.Filename, row.DeclaredSize, row.UploadedBytes
 		u.SHA, purpose, key, school = row.ExpectedSha256, row.Purpose, row.StagingKey, row.School
-		return err
+		if err != nil {
+			return err
+		}
+		if school != "" {
+			if prob := a.CheckGuardScopeTx(ctx, tx, opID, school); prob != nil {
+				return prob
+			}
+		}
+		return nil
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return u, app.Conflict()

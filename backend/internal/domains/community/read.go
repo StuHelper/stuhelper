@@ -339,7 +339,15 @@ func (e *Extension) Register(a *app.API) {
 	}) (*out[CommunityPage[CommunityPost]], error) {
 		return posts(ctx, a, adminList{Filters: i.Filters, School: i.School}, "public")
 	})
-	app.Register(a, op("GET", postPath, "getCommunityPost"), write, func(ctx context.Context, i *PostPath) (*out[CommunityPost], error) { return detail(ctx, a, i.Code, "") })
+	app.Register(a, op("GET", postPath, "getCommunityPost"), write, func(ctx context.Context, i *PostPath) (*out[CommunityPost], error) {
+		res, err := detail(ctx, a, i.Code, "")
+		if err == nil {
+			if prob := a.CheckGuardScope(ctx, "getCommunityPost", res.Body.School); prob != nil {
+				return nil, prob
+			}
+		}
+		return res, err
+	})
 	app.Register(a, op("GET", postPath+"/comments", "listCommunityComments"), read, func(ctx context.Context, i *struct {
 		PostPath
 		Paging

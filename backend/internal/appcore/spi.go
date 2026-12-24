@@ -110,6 +110,7 @@ type GuardInput struct {
 	School        string
 	ScopeOnly     bool
 	Preauthorized bool
+	Tx            Tx
 }
 
 type GuardHook interface {

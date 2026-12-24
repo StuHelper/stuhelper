@@ -80,6 +80,11 @@ func (w Writer) Reply(ctx context.Context, code string, in ReviewReply) (Review,
 	if err != nil {
 		return Review{}, err
 	}
+	if w.api != nil {
+		if prob := w.api.CheckGuardScopeTx(ctx, w.Tx, "replyToReview", parent.School); prob != nil {
+			return Review{}, prob
+		}
+	}
 	if in.ParentID != "" && parent.ID != in.ParentID {
 		if parent.Kind == "reply" || parent.State != "published" {
 			return Review{}, ErrInvalid
@@ -217,6 +222,11 @@ func (w Writer) Edit(ctx context.Context, code string, expected int32, edit Edit
 	if err != nil {
 		return Review{}, err
 	}
+	if w.api != nil {
+		if prob := w.api.CheckGuardScopeTx(ctx, w.Tx, "editReview", r.School); prob != nil {
+			return Review{}, prob
+		}
+	}
 	if !r.Mine {
 		return Review{}, ErrForbidden
 	}
@@ -297,6 +307,11 @@ func (w Writer) Act(ctx context.Context, code string, in ReviewAction) (ActionRe
 	r, err := w.Lock(ctx, "", code, false)
 	if err != nil {
 		return out, err
+	}
+	if w.api != nil {
+		if prob := w.api.CheckGuardScopeTx(ctx, w.Tx, "actOnReview", r.School); prob != nil {
+			return out, prob
+		}
 	}
 	if in.Action == "report" {
 		if err = w.visible(ctx, r); err != nil {
@@ -384,6 +399,11 @@ func (w Writer) Vote(ctx context.Context, code string, vote int16) (VoteResult, 
 	r, err := w.Lock(ctx, "", code, false)
 	if err != nil {
 		return VoteResult{}, err
+	}
+	if w.api != nil {
+		if prob := w.api.CheckGuardScopeTx(ctx, w.Tx, "voteReview", r.School); prob != nil {
+			return VoteResult{}, prob
+		}
 	}
 	if err = w.visible(ctx, r); err != nil {
 		return VoteResult{}, err

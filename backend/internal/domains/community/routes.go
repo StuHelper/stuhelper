@@ -29,11 +29,14 @@ type CommunityRequest struct {
 	Reason   string `json:"reason" minLength:"1" maxLength:"500"`
 }
 
-func request(ctx context.Context, a *app.API, key, id, code string, b CommunityRequest) (*out[CommunityReceipt], error) {
+func request(ctx context.Context, a *app.API, opID, key, id, code string, b CommunityRequest) (*out[CommunityReceipt], error) {
 	return mutate(ctx, a, key, "request:"+id+code, b, func(tx pgx.Tx, uid string) (CommunityReceipt, error) {
 		t, err := lock(ctx, tx, id, code, id != "")
 		if err != nil {
 			return CommunityReceipt{}, err
+		}
+		if prob := a.CheckGuardScopeTx(ctx, tx, opID, t.school); prob != nil {
+			return CommunityReceipt{}, prob
 		}
 		if b.Category != "" && moderation.CategoryCode(b.Category) == "" || strings.TrimSpace(b.Reason) == "" {
 			return CommunityReceipt{}, app.Invalid()
@@ -47,11 +50,14 @@ func request(ctx context.Context, a *app.API, key, id, code string, b CommunityR
 		return t.queue(ctx, tx, "_"+b.Kind, uid, b.Category, b.Reason)
 	})
 }
-func withdraw(ctx context.Context, a *app.API, key, id, code string, revision int32) (*out[CommunityReceipt], error) {
+func withdraw(ctx context.Context, a *app.API, opID, key, id, code string, revision int32) (*out[CommunityReceipt], error) {
 	return mutate(ctx, a, key, "withdraw:"+id+code, revision, func(tx pgx.Tx, _ string) (CommunityReceipt, error) {
 		t, err := owner(ctx, tx, id, code, revision)
 		if err != nil {
 			return CommunityReceipt{}, err
+		}
+		if prob := a.CheckGuardScopeTx(ctx, tx, opID, t.school); prob != nil {
+			return CommunityReceipt{}, prob
 		}
 		if id == "" {
 			if err = t.images(ctx, tx, nil); err != nil {
@@ -95,6 +101,9 @@ func (e *Extension) writes(a *app.API) {
 			if err != nil {
 				return CommunityReceipt{}, err
 			}
+			if prob := a.CheckGuardScopeTx(ctx, tx, "editCommunityPost", t.school); prob != nil {
+				return CommunityReceipt{}, prob
+			}
 			if !t.schoolActive {
 				return CommunityReceipt{}, app.NotFound()
 			}
@@ -115,6 +124,9 @@ func (e *Extension) writes(a *app.API) {
 			t, err := owner(ctx, tx, "", i.Code, i.Body.Expected)
 			if err != nil {
 				return CommunityReceipt{}, err
+			}
+			if prob := a.CheckGuardScopeTx(ctx, tx, "setMutualAidStatus", t.school); prob != nil {
+				return CommunityReceipt{}, prob
 			}
 			if !t.schoolActive {
 				return CommunityReceipt{}, app.NotFound()
@@ -137,7 +149,7 @@ func (e *Extension) writes(a *app.API) {
 		PostMutation
 		Body app.ExpectedRevision
 	}) (*out[CommunityReceipt], error) {
-		return withdraw(ctx, a, i.Key, "", i.Code, i.Body.Expected)
+		return withdraw(ctx, a, "withdrawCommunityPost", i.Key, "", i.Code, i.Body.Expected)
 	})
 	app.Register(a, op("POST", postPath+"/comments", "createCommunityComment"), write, func(ctx context.Context, i *struct {
 		PostMutation
@@ -148,6 +160,9 @@ func (e *Extension) writes(a *app.API) {
 			if err != nil {
 				return CommunityReceipt{}, err
 			}
+			if prob := a.CheckGuardScopeTx(ctx, tx, "createCommunityComment", t.school); prob != nil {
+				return CommunityReceipt{}, prob
+			}
 			return t.comment(ctx, tx, i.Body, e.api)
 		})
 	})
@@ -156,20 +171,20 @@ func (e *Extension) writes(a *app.API) {
 		Mutation
 		Body app.ExpectedRevision
 	}) (*out[CommunityReceipt], error) {
-		return withdraw(ctx, a, i.Key, i.ID, "", i.Body.Expected)
+		return withdraw(ctx, a, "withdrawCommunityComment", i.Key, i.ID, "", i.Body.Expected)
 	})
 	app.Register(a, op("POST", postPath+"/requests", "requestCommunityPost"), write, func(ctx context.Context, i *struct {
 		PostMutation
 		Body CommunityRequest
 	}) (*out[CommunityReceipt], error) {
-		return request(ctx, a, i.Key, "", i.Code, i.Body)
+		return request(ctx, a, "requestCommunityPost", i.Key, "", i.Code, i.Body)
 	})
 	app.Register(a, op("POST", commentPath+"/requests", "requestCommunityComment"), write, func(ctx context.Context, i *struct {
 		app.ResourceID
 		Mutation
 		Body CommunityRequest
 	}) (*out[CommunityReceipt], error) {
-		return request(ctx, a, i.Key, i.ID, "", i.Body)
+		return request(ctx, a, "requestCommunityComment", i.Key, i.ID, "", i.Body)
 	})
 	for method, action := range map[string]string{"PUT": "likeCommunityPost", "DELETE": "unlikeCommunityPost"} {
 		app.Register(a, op(method, postPath+"/like", action), write, func(ctx context.Context, i *PostMutation) (*out[CommunityReceipt], error) {
@@ -177,6 +192,9 @@ func (e *Extension) writes(a *app.API) {
 				t, err := lock(ctx, tx, "", i.Code, false)
 				if err != nil {
 					return CommunityReceipt{}, err
+				}
+				if prob := a.CheckGuardScopeTx(ctx, tx, action, t.school); prob != nil {
+					return CommunityReceipt{}, prob
 				}
 				if !t.live {
 					return CommunityReceipt{}, app.NotFound()

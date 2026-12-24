@@ -5,13 +5,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"testing/iotest"
 	"time"
@@ -1106,5 +1109,195 @@ func TestFileTransferHookIntegration(t *testing.T) {
 	adminPv := f.root.do("GET", "admin/resources/versions/"+versionID+"/files/"+fileID+"/preview", "", 200)
 	if adminPv.Body.String() != "hello" || hook.calls != callsBeforeAdmin {
 		t.Fatalf("admin preview modified or invoked hook: body=%q calls=%d->%d", adminPv.Body.String(), callsBeforeAdmin, hook.calls)
+	}
+}
+
+type failingResponseWriter struct {
+	header    http.Header
+	status    int
+	failAfter int64
+	written   int64
+}
+
+func (f *failingResponseWriter) Header() http.Header {
+	if f.header == nil {
+		f.header = make(http.Header)
+	}
+	return f.header
+}
+func (f *failingResponseWriter) WriteHeader(code int) { f.status = code }
+func (f *failingResponseWriter) Write(p []byte) (int, error) {
+	if f.written >= f.failAfter {
+		return 0, errors.New("simulated write failure")
+	}
+	remain := f.failAfter - f.written
+	if int64(len(p)) <= remain {
+		f.written += int64(len(p))
+		return len(p), nil
+	}
+	f.written += remain
+	return int(remain), errors.New("simulated mid-write failure")
+}
+
+type scopeRecordingExt struct {
+	mu      sync.Mutex
+	records []GuardInput
+}
+
+func (*scopeRecordingExt) Capability() string { return "test.scope.recorder" }
+func (s *scopeRecordingExt) Register(a *API)  { a.RegisterGuardHook(s) }
+func (s *scopeRecordingExt) Check(_ context.Context, in GuardInput) *Problem {
+	s.mu.Lock()
+	s.records = append(s.records, in)
+	s.mu.Unlock()
+	return nil
+}
+
+func TestZIPFailureDeliveryAccountingTicketReplayAndScopeChecks(t *testing.T) {
+	t.Parallel()
+	hook := &stampTransferExt{suffix: "|STAMP"}
+	scopeRec := &scopeRecordingExt{}
+	api, owner := testAPI(t, Config{DevSeed: true, LocalAuth: true}, hook, scopeRec)
+	root := client{t: t, api: api}
+	root.login("admin")
+	root.do("POST", "auth/consents", `{"version":"2026-01"}`, 200)
+	member := client{t: t, api: api}
+	member.login("member")
+	member.do("POST", "auth/consents", `{"version":"2026-01"}`, 200)
+	courses := decode[catalog.CoursesPage](t, member.do("GET", "schools/east/courses?campus=main&sort=code", "", 200))
+	terms := decode[[]academic.Term](t, member.do("GET", "schools/east/terms", "", 200))
+	f := reviewFixture{root, member, owner, courses.Items[0], terms}
+
+	// Publish two resources with files so we can test 1-file and 2-file ZIP failure scenarios.
+	r1, _ := f.resourceDraft(f.member)
+	sub1 := decode[resourceResult](t, f.member.do("POST", "resources/"+r1.ID+"/submit", rev1, 200))
+	f.root.do("POST", decisionPath(sub1.Task), `{"action":"approve","expected_revision":1}`, 200)
+	d1 := decode[struct {
+		Version struct {
+			Files []struct{ ID string `json:"id"` } `json:"files"`
+		} `json:"version"`
+	}](t, f.member.do("GET", "resources/"+r1.Code, "", 200))
+	file1 := d1.Version.Files[0].ID
+
+	r2, _ := f.resourceDraft(f.member)
+	sub2 := decode[resourceResult](t, f.member.do("POST", "resources/"+r2.ID+"/submit", rev1, 200))
+	f.root.do("POST", decisionPath(sub2.Task), `{"action":"approve","expected_revision":1}`, 200)
+	d2 := decode[struct {
+		Version struct {
+			Files []struct{ ID string `json:"id"` } `json:"files"`
+		} `json:"version"`
+	}](t, f.member.do("GET", "resources/"+r2.Code, "", 200))
+	file2 := d2.Version.Files[0].ID
+
+	// R2-07: ZIP idempotent replay mints a fresh short-lived download ticket every time.
+	idemKey := "zip-replay-ticket-key-1"
+	cWithKey := f.member
+	cWithKey.headers = map[string]string{"Idempotency-Key": idemKey}
+	pkg1 := decode[struct {
+		ID   string `json:"id"`
+		Path string `json:"download_path"`
+	}](t, cWithKey.do("POST", "schools/east/resources/packages", fmt.Sprintf(`{"file_ids":[%q]}`, file1), 200))
+	time.Sleep(1100 * time.Millisecond)
+	pkg1Replay := decode[struct {
+		ID   string `json:"id"`
+		Path string `json:"download_path"`
+	}](t, cWithKey.do("POST", "schools/east/resources/packages", fmt.Sprintf(`{"file_ids":[%q]}`, file1), 200))
+	if pkg1.ID != pkg1Replay.ID {
+		t.Fatalf("expected idempotent replay same package id, got %q vs %q", pkg1.ID, pkg1Replay.ID)
+	}
+	if pkg1.Path == pkg1Replay.Path || !strings.Contains(pkg1Replay.Path, "?ticket=") {
+		t.Fatalf("expected freshly minted ticket on replay, got first=%q replay=%q", pkg1.Path, pkg1Replay.Path)
+	}
+
+	// Helper to invoke ZIP download with a controlled failing ResponseWriter.
+	runFailingZIP := func(dlPath string, failAfter int64) {
+		req := httptest.NewRequest(http.MethodGet, dlPath, nil)
+		for _, ck := range f.member.cookies {
+			req.AddCookie(ck)
+		}
+		fw := &failingResponseWriter{failAfter: failAfter}
+		defer func() {
+			if rec := recover(); rec != nil && rec != http.ErrAbortHandler {
+				t.Fatalf("unexpected panic: %v", rec)
+			}
+		}()
+		api.ServeHTTP(fw, req)
+	}
+
+	// Measure exact header + payload offsets for a 1-file ZIP.
+	const entryLen = int64(len("hello|STAMP:east"))
+	headerLen := int64(30 + len("01-notes.txt"))
+
+	// R2-05 Scenario 1: First write failure (0 bytes sent) -> BytesWritten=0, Completed=false.
+	hook.outcomes = nil
+	runFailingZIP(pkg1Replay.Path, 0)
+	if len(hook.outcomes) != 1 || hook.outcomes[0].BytesWritten != 0 || hook.outcomes[0].Completed || hook.outcomes[0].Status != 500 {
+		t.Fatalf("scenario 1 (0 bytes): outcomes=%+v", hook.outcomes)
+	}
+
+	// R2-05 Scenario 2: Mid-entry write failure (local header + 5 bytes of payload).
+	hook.outcomes = nil
+	runFailingZIP(pkg1Replay.Path, headerLen+5)
+	if len(hook.outcomes) != 1 || hook.outcomes[0].BytesWritten != 5 || hook.outcomes[0].Completed {
+		t.Fatalf("scenario 2 (mid-entry 5 bytes): outcomes=%+v (headerLen=%d)", hook.outcomes, headerLen)
+	}
+
+	// R2-05 Scenario 3: Final z.Close() failure (all payload bytes flushed, central directory fails).
+	hook.outcomes = nil
+	runFailingZIP(pkg1Replay.Path, headerLen+entryLen)
+	if len(hook.outcomes) != 1 || hook.outcomes[0].BytesWritten != entryLen || hook.outcomes[0].Completed {
+		t.Fatalf("scenario 3 (z.Close fail): outcomes=%+v", hook.outcomes)
+	}
+
+	// R2-05 Scenario 4: Two-file ZIP where entry 1 finishes and entry 2 fails before its payload.
+	pkg2 := decode[struct {
+		ID   string `json:"id"`
+		Path string `json:"download_path"`
+	}](t, f.member.do("POST", "schools/east/resources/packages", fmt.Sprintf(`{"file_ids":[%q,%q]}`, file1, file2), 200))
+	hook.outcomes = nil
+	// Allow entry 1 header + payload + data descriptor (16B) + partial entry 2 header, fail before entry 2 payload.
+	runFailingZIP(pkg2.Path, headerLen+entryLen+16+10)
+	if len(hook.outcomes) != 2 {
+		t.Fatalf("scenario 4 (2-file partial): expected 2 OnFinish callbacks, got %+v", hook.outcomes)
+	}
+	if hook.outcomes[0].BytesWritten != entryLen || hook.outcomes[0].Completed {
+		t.Fatalf("scenario 4 entry 0: expected BytesWritten=%d Completed=false, got %+v", entryLen, hook.outcomes[0])
+	}
+	if hook.outcomes[1].BytesWritten != 0 || hook.outcomes[1].Completed {
+		t.Fatalf("scenario 4 entry 1: expected BytesWritten=0 Completed=false, got %+v", hook.outcomes[1])
+	}
+
+	// R2-02: Verify non-school-path Protected operations emit authoritative CheckGuardScope calls.
+	scopeRec.mu.Lock()
+	scopeRec.records = nil
+	scopeRec.mu.Unlock()
+
+	f.member.do("GET", "catalog/courses/"+f.course.ShortCode, "", 200)
+	post := decode[struct {
+		Code string `json:"short_code"`
+	}](t, f.member.do("POST", "schools/east/community/posts", `{"zone":"square","channel":"campus","title":"Scope check","body":"Checking guard scope"}`, 200))
+	f.member.do("GET", "community/posts/"+post.Code, "", 200)
+	f.member.do("PUT", "community/posts/"+post.Code+"/like", "", 200)
+
+	scopeRec.mu.Lock()
+	records := append([]GuardInput(nil), scopeRec.records...)
+	scopeRec.mu.Unlock()
+
+	wantOps := map[string]bool{
+		"getCourseByShortCode": false,
+		"getCommunityPost":     false,
+		"likeCommunityPost":    false,
+	}
+	for _, rec := range records {
+		if rec.ScopeOnly && rec.School == "east" {
+			if _, ok := wantOps[rec.Operation]; ok {
+				wantOps[rec.Operation] = true
+			}
+		}
+	}
+	for opName, seen := range wantOps {
+		if !seen {
+			t.Fatalf("expected ScopeOnly guard check with school=east for %s; records=%+v", opName, records)
+		}
 	}
 }

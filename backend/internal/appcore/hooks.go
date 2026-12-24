@@ -46,6 +46,9 @@ func registerLifecycle(lc fx.Lifecycle, a *API) {
 			v.Lifecycle(lc)
 		}
 	}
+	for _, v := range a.lifecycleHooks {
+		v.Lifecycle(lc)
+	}
 }
 
 type CatalogListener interface {

@@ -179,7 +179,7 @@ func (q *Queries) CommunityLinkAvailable(ctx context.Context, arg CommunityLinkA
 const communityPostDetail = `-- name: CommunityPostDetail :one
 SELECT (CASE WHEN p.author_id<>$1::text::uuid AND NOT core.community_link_available(p.school_id,p.linked_kind,
     p.linked_id) THEN
- jsonb_build_object('id',p.id,'short_code',p.short_code,'unavailable_reason','linked_target_unavailable')
+ jsonb_build_object('id',p.id,'short_code',p.short_code,'school',s.slug,'unavailable_reason','linked_target_unavailable')
  ELSE to_jsonb(p)-'school_slug'-'author_id'-'search_tsv'||jsonb_build_object('school',s.slug,'campus',coalesce(c.slug,''),'mine',
     p.author_id=$1::text::uuid,
  'anonymous_label',CASE WHEN p.anonymous THEN right(p.id::text,8) END,

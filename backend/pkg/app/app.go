@@ -4,6 +4,7 @@ package app
 import (
 	"context"
 	"io"
+	"sync"
 
 	"github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/catalog"
@@ -155,6 +156,7 @@ func SchoolScope(school string) Scope { return appcore.SchoolScope(school) }
 func Current(ctx context.Context) Principal        { return appcore.Current(ctx) }
 func CurrentSession(ctx context.Context) Session   { return appcore.CurrentSession(ctx) }
 func ClientIP(ctx context.Context) string          { return appcore.ClientIP(ctx) }
+func RequestMemo(ctx context.Context) *sync.Map    { return appcore.RequestMemo(ctx) }
 func NewError(status int, code, detail string) *Problem {
 	return appcore.NewError(status, code, detail)
 }

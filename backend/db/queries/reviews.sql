@@ -208,8 +208,15 @@ WHERE d.id = sqlc.arg(id)::text::uuid AND d.author_id = sqlc.arg(uid)::text::uui
 UPDATE core.review_drafts SET payload = sqlc.arg(payload),withdrawn = sqlc.arg(withdrawn),revision=revision+1,
  expires_at=now()+interval '30 days',updated_at=now() WHERE id = sqlc.arg(id)::text::uuid AND author_id = sqlc.arg(uid)::text::uuid;
 
--- name: DeleteDraft :execrows
-DELETE FROM core.review_drafts WHERE id = sqlc.arg(id)::text::uuid AND author_id = sqlc.arg(uid)::text::uuid;
+-- name: DeleteDraft :one
+WITH deleted AS (
+    DELETE FROM core.review_drafts
+    WHERE id = sqlc.arg(id)::text::uuid AND author_id = sqlc.arg(uid)::text::uuid
+    RETURNING school_id
+)
+SELECT s.slug
+FROM deleted d
+JOIN core.schools s ON s.id = d.school_id;
 
 -- name: LockReviewRoots :exec
 -- Prelock all affected threads before applying any batch decision.

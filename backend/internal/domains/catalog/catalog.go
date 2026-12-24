@@ -205,10 +205,22 @@ func (a *routes) catalogRoutes() {
 		return catalogOutput(r.Teacher(ctx, in.School, in.Code))
 	})
 	appcore.Register(a.API, op("GET", "/api/v1/catalog/courses/{short_code}", "getCourseByShortCode"), member, func(ctx context.Context, in *ShortCodeInput) (*output[CourseDetail], error) {
-		return catalogOutput(r.Course(ctx, "", in.Code))
+		course, err := r.Course(ctx, "", in.Code)
+		if err == nil {
+			if prob := a.CheckGuardScope(ctx, "getCourseByShortCode", course.School.Slug); prob != nil {
+				return nil, prob
+			}
+		}
+		return catalogOutput(course, err)
 	})
 	appcore.Register(a.API, op("GET", "/api/v1/catalog/teachers/{short_code}", "getTeacherByShortCode"), member, func(ctx context.Context, in *ShortCodeInput) (*output[TeacherDetail], error) {
-		return catalogOutput(r.Teacher(ctx, "", in.Code))
+		teacher, err := r.Teacher(ctx, "", in.Code)
+		if err == nil {
+			if prob := a.CheckGuardScope(ctx, "getTeacherByShortCode", teacher.School.Slug); prob != nil {
+				return nil, prob
+			}
+		}
+		return catalogOutput(teacher, err)
 	})
 	a.termRoutes(member)
 	read := appcore.AdminPolicy(catalogRead, appcore.ScopeScoped)

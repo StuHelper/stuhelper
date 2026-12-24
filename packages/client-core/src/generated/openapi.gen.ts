@@ -4372,7 +4372,7 @@ export interface operations {
     };
     downloadResourceFile: {
         parameters: {
-            query?: { school?: string; };
+            query?: { school?: string; ticket?: string; };
             header?: { Range?: string; };
             path: { file_id: string; short_code: string; };
             cookie?: never;
@@ -4807,7 +4807,7 @@ export interface operations {
     };
     downloadResourcePackage: {
         parameters: {
-            query?: never;
+            query?: { ticket?: string; };
             header?: never;
             path: { school: string; id: string; };
             cookie?: never;

@@ -151,6 +151,9 @@ func set(ctx context.Context, a *app.API, i *setFavoriteInput) (*out[FavoriteIte
 		if err != nil {
 			return item, err
 		}
+		if prob := a.CheckGuardScopeTx(ctx, tx, "setFavoriteTarget", item.School); prob != nil {
+			return item, prob
+		}
 		item, err = app.DecodeRow[FavoriteItem](sqlc.New(tx).SetFavoriteItem(ctx, sqlc.SetFavoriteItemParams{
 			Uid:    o.uid,
 			Folder: b.Folder,
@@ -218,7 +221,14 @@ func (*Extension) items(a *app.API) {
 		app.ResourceID
 	}) (*out[FavoriteItem], error) {
 		return run(ctx, a, "refresh", i.Key, i, func(tx pgx.Tx, o owner) (FavoriteItem, error) {
-			return app.DecodeRow[FavoriteItem](sqlc.New(tx).RefreshFavoriteItem(ctx, sqlc.RefreshFavoriteItemParams{Uid: o.uid, ID: i.ID}))
+			item, err := app.DecodeRow[FavoriteItem](sqlc.New(tx).RefreshFavoriteItem(ctx, sqlc.RefreshFavoriteItemParams{Uid: o.uid, ID: i.ID}))
+			if err != nil {
+				return item, err
+			}
+			if prob := a.CheckGuardScopeTx(ctx, tx, "refreshFavoriteItem", item.School); prob != nil {
+				return FavoriteItem{}, prob
+			}
+			return item, nil
 		})
 	})
 	app.Register(a, op("POST", "/items/batch-move", "batchMoveFavoriteItems"), write, func(ctx context.Context, i *struct {
