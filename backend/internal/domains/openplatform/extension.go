@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	fosite "authelia.com/provider/oauth2"
@@ -87,6 +88,9 @@ type Extension struct {
 	// protected HTTPS-only client with redirect following disabled. Tests may
 	// inject a custom *http.Client for local httptest.Server verification.
 	WebhookHTTPClient *http.Client
+
+	defaultClientOnce sync.Once
+	defaultClient     *http.Client
 
 	api      *app.API
 	store    *pgStore
@@ -162,6 +166,27 @@ func newOAuthProvider(cfg app.Config, store *pgStore) fosite.Provider {
 	)
 }
 
+func revokeAppArtifacts(ctx context.Context, q *sqlc.Queries, appID string, fullRevoke bool) error {
+	if err := q.DeleteOAuthCodesForApp(ctx, appID); err != nil {
+		return err
+	}
+	if err := q.DeleteOAuthPKCEForApp(ctx, appID); err != nil {
+		return err
+	}
+	if err := q.RevokeOAuthTokensForApp(ctx, appID); err != nil {
+		return err
+	}
+	if fullRevoke {
+		if err := q.DisableOAuthWebhooksForApp(ctx, appID); err != nil {
+			return err
+		}
+		if err := q.DeleteAllOAuthGrantsForApp(ctx, appID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // CloseAccount revokes all OAuth grants/codes/tokens for the closing user AND
 // revokes every developer application owned by that user in deterministic lock order.
 func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error {
@@ -178,19 +203,7 @@ func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error
 		}); err != nil {
 			return err
 		}
-		if err := q.DisableOAuthWebhooksForApp(ctx, appID); err != nil {
-			return err
-		}
-		if err := q.DeleteAllOAuthGrantsForApp(ctx, appID); err != nil {
-			return err
-		}
-		if err := q.DeleteOAuthCodesForApp(ctx, appID); err != nil {
-			return err
-		}
-		if err := q.DeleteOAuthPKCEForApp(ctx, appID); err != nil {
-			return err
-		}
-		if err := q.RevokeOAuthTokensForApp(ctx, appID); err != nil {
+		if err := revokeAppArtifacts(ctx, q, appID, true); err != nil {
 			return err
 		}
 	}
@@ -361,11 +374,11 @@ func decryptWebhookSecretWithKeys(keys []string, ciphertext []byte) (string, err
 	return "", errors.New("unable to decrypt webhook secret with configured keys")
 }
 
-func isValidPort(port string, hasPort bool) bool {
-	if !hasPort {
+func isValidPort(port string) bool {
+	if port == "" {
 		return true
 	}
-	if port == "" || port[0] == '0' {
+	if port[0] == '0' {
 		return false
 	}
 	n, err := strconv.Atoi(port)
@@ -397,7 +410,7 @@ func validateRedirectURI(raw string, allowLoopbackHTTP bool) (string, error) {
 	}
 	port := u.Port()
 	host := u.Hostname()
-	if host == "" || !isValidPort(port, port != "") {
+	if host == "" || !isValidPort(port) {
 		return "", app.Invalid()
 	}
 	// Reject non-IPv6 literals wrapped in brackets (e.g. "http://[127.0.0.1]:8080/cb" or "http://[localhost]:8080/cb").
@@ -592,7 +605,10 @@ func (e *Extension) webhookClient() *http.Client {
 	if e.WebhookHTTPClient != nil {
 		return e.WebhookHTTPClient
 	}
-	return defaultSafeWebhookClient()
+	e.defaultClientOnce.Do(func() {
+		e.defaultClient = defaultSafeWebhookClient()
+	})
+	return e.defaultClient
 }
 
 func (e *Extension) primaryWebhookKey() string {

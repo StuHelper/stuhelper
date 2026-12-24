@@ -153,12 +153,12 @@ func set(ctx context.Context, a *app.API, i *setFavoriteInput) (*out[FavoriteIte
 		if err != nil {
 			return err
 		}
-		if prob := a.CheckGuardScopeTx(ctx, tx, "setFavoriteTarget", school); prob != nil {
+		if prob := a.CheckGuardScope(ctx, "setFavoriteTarget", school); prob != nil {
 			return prob
 		}
 		return nil
 	}
-	return runScoped(ctx, a, "set", i.Key, i, check, func(tx pgx.Tx, o owner) (FavoriteItem, error) {
+	return runScoped(ctx, a, "set", i.Key, i, check, nil, func(tx pgx.Tx, o owner) (FavoriteItem, error) {
 		var item FavoriteItem
 		folder := i.Body.Folder
 		if folder == "" {
@@ -217,8 +217,8 @@ func batch(ctx context.Context, a *app.API, key string, ids []string, folder str
 
 func (*Extension) items(a *app.API) {
 	app.Register(a, op("GET", "/items", "listFavoriteItems"), read, func(ctx context.Context, i *itemList) (*out[FavoritePage], error) { return list(ctx, a, i) })
-	app.Register(a, op("POST", "/targets/set", "setFavoriteTarget"), writeDeferred, func(ctx context.Context, i *setFavoriteInput) (*out[FavoriteItem], error) { return set(ctx, a, i) })
-	app.Register(a, op("POST", "/targets/remove", "removeFavoriteTarget"), writeDeferred, func(ctx context.Context, i *struct {
+	app.Register(a, op("POST", "/targets/set", "setFavoriteTarget"), write, func(ctx context.Context, i *setFavoriteInput) (*out[FavoriteItem], error) { return set(ctx, a, i) })
+	app.Register(a, op("POST", "/targets/remove", "removeFavoriteTarget"), write, func(ctx context.Context, i *struct {
 		Mutation
 		Body FavoriteTarget
 	}) (*out[FavoriteChange], error) {
@@ -237,60 +237,45 @@ func (*Extension) items(a *app.API) {
 			if err != nil {
 				return err
 			}
-			if prob := a.CheckGuardScopeTx(ctx, tx, "removeFavoriteTarget", school); prob != nil {
+			if prob := a.CheckGuardScope(ctx, "removeFavoriteTarget", school); prob != nil {
 				return prob
 			}
 			return nil
 		}
-		return runScoped(ctx, a, "remove", i.Key, i, check, func(tx pgx.Tx, o owner) (FavoriteChange, error) {
+		return runScoped(ctx, a, "remove", i.Key, i, check, nil, func(tx pgx.Tx, o owner) (FavoriteChange, error) {
 			affected, err := sqlc.New(tx).RemoveFavoriteTarget(ctx, sqlc.RemoveFavoriteTargetParams{Uid: o.uid, Kind: canonicalTarget.Kind, Target: canonicalTarget.Target})
 			return FavoriteChange{affected}, err
 		})
 	})
-	app.Register(a, op("POST", "/items/{id}/refresh", "refreshFavoriteItem"), writeDeferred, func(ctx context.Context, i *struct {
+	app.Register(a, op("POST", "/items/{id}/refresh", "refreshFavoriteItem"), write, func(ctx context.Context, i *struct {
 		Mutation
 		app.ResourceID
 	}) (*out[FavoriteItem], error) {
 		uid := app.Current(ctx).ID
 		check := func(tx pgx.Tx) error {
-			q := sqlc.New(tx)
-			liveSchool, err := q.FavoriteItemSchool(ctx, sqlc.FavoriteItemSchoolParams{Uid: uid, ID: i.ID})
-			hasLive := true
+			school, err := sqlc.New(tx).FavoriteItemSchool(ctx, sqlc.FavoriteItemSchoolParams{Uid: uid, ID: i.ID})
 			if errors.Is(err, pgx.ErrNoRows) {
-				hasLive = false
-				liveSchool = ""
-			} else if err != nil {
+				return nil
+			}
+			if err != nil {
 				return err
 			}
-			digest, herr := app.ReplayRequestHash(i)
-			if herr != nil {
-				return herr
-			}
-			meta, rerr := q.FindFavoriteReplayAuthMeta(ctx, sqlc.FindFavoriteReplayAuthMetaParams{
-				ExpectedID:     i.ID,
-				Scope:          "favorites.refresh:" + uid,
-				IdempotencyKey: i.Key,
-				RequestHash:    digest,
-			})
-			if rerr != nil && !errors.Is(rerr, pgx.ErrNoRows) {
-				return rerr
-			}
-			school := liveSchool
-			if rerr == nil {
-				if meta.HasConflictingSchool || !meta.EntityMatches || !app.ValidSchoolSlug(meta.SchoolSlug) {
-					return app.Forbidden()
-				}
-				if hasLive && meta.SchoolSlug != liveSchool {
-					return app.Forbidden()
-				}
-				school = meta.SchoolSlug
-			}
-			if prob := a.CheckGuardScopeTx(ctx, tx, "refreshFavoriteItem", school); prob != nil {
+			if prob := a.CheckGuardScope(ctx, "refreshFavoriteItem", school); prob != nil {
 				return prob
 			}
 			return nil
 		}
-		return runScoped(ctx, a, "refresh", i.Key, i, check, func(tx pgx.Tx, o owner) (FavoriteItem, error) {
+		checkReplay := func(_ pgx.Tx, body []byte) error {
+			var cached FavoriteItem
+			if err := json.Unmarshal(body, &cached); err != nil {
+				return err
+			}
+			if prob := a.CheckGuardScope(ctx, "refreshFavoriteItem", cached.School); prob != nil {
+				return prob
+			}
+			return nil
+		}
+		return runScoped(ctx, a, "refresh", i.Key, i, check, checkReplay, func(tx pgx.Tx, o owner) (FavoriteItem, error) {
 			return app.DecodeRow[FavoriteItem](sqlc.New(tx).RefreshFavoriteItem(ctx, sqlc.RefreshFavoriteItemParams{Uid: o.uid, ID: i.ID}))
 		})
 	})

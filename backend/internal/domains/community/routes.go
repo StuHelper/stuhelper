@@ -78,7 +78,7 @@ func (e *Extension) writes(a *app.API) {
 			return t.save(ctx, tx, b.CommunityFields, b.Channel)
 		})
 	})
-	app.Register(a, op("PATCH", postPath, "editCommunityPost"), writeDeferred, func(ctx context.Context, i *struct {
+	app.Register(a, op("PATCH", postPath, "editCommunityPost"), write, func(ctx context.Context, i *struct {
 		PostMutation
 		Body EditPost
 	}) (*out[CommunityReceipt], error) {
@@ -110,7 +110,7 @@ func (e *Extension) writes(a *app.API) {
 			return t.save(ctx, tx, b.CommunityFields, "")
 		})
 	})
-	app.Register(a, op("PATCH", postPath+"/mutual-aid-status", "setMutualAidStatus"), writeDeferred, func(ctx context.Context, i *statusChange) (*out[CommunityReceipt], error) {
+	app.Register(a, op("PATCH", postPath+"/mutual-aid-status", "setMutualAidStatus"), write, func(ctx context.Context, i *statusChange) (*out[CommunityReceipt], error) {
 		return mutateScoped(ctx, a, "setMutualAidStatus", i.Key, "status", i.Code, "", i, func(tx pgx.Tx, _ string) (CommunityReceipt, error) {
 			t, err := owner(ctx, tx, "", i.Code, i.Body.Expected)
 			if err != nil {
@@ -133,13 +133,13 @@ func (e *Extension) writes(a *app.API) {
 			return t.CommunityReceipt, t.syncTasks(ctx, tx)
 		})
 	})
-	app.Register(a, op("DELETE", postPath, "withdrawCommunityPost"), writeDeferred, func(ctx context.Context, i *struct {
+	app.Register(a, op("DELETE", postPath, "withdrawCommunityPost"), write, func(ctx context.Context, i *struct {
 		PostMutation
 		Body app.ExpectedRevision
 	}) (*out[CommunityReceipt], error) {
 		return withdraw(ctx, a, "withdrawCommunityPost", i.Key, "", i.Code, i.Body.Expected)
 	})
-	app.Register(a, op("POST", postPath+"/comments", "createCommunityComment"), writeDeferred, func(ctx context.Context, i *struct {
+	app.Register(a, op("POST", postPath+"/comments", "createCommunityComment"), write, func(ctx context.Context, i *struct {
 		PostMutation
 		Body NewComment
 	}) (*out[CommunityReceipt], error) {
@@ -151,20 +151,20 @@ func (e *Extension) writes(a *app.API) {
 			return t.comment(ctx, tx, i.Body, e.api)
 		})
 	})
-	app.Register(a, op("DELETE", commentPath, "withdrawCommunityComment"), writeDeferred, func(ctx context.Context, i *struct {
+	app.Register(a, op("DELETE", commentPath, "withdrawCommunityComment"), write, func(ctx context.Context, i *struct {
 		app.ResourceID
 		Mutation
 		Body app.ExpectedRevision
 	}) (*out[CommunityReceipt], error) {
 		return withdraw(ctx, a, "withdrawCommunityComment", i.Key, i.ID, "", i.Body.Expected)
 	})
-	app.Register(a, op("POST", postPath+"/requests", "requestCommunityPost"), writeDeferred, func(ctx context.Context, i *struct {
+	app.Register(a, op("POST", postPath+"/requests", "requestCommunityPost"), write, func(ctx context.Context, i *struct {
 		PostMutation
 		Body CommunityRequest
 	}) (*out[CommunityReceipt], error) {
 		return request(ctx, a, "requestCommunityPost", i.Key, "", i.Code, i.Body)
 	})
-	app.Register(a, op("POST", commentPath+"/requests", "requestCommunityComment"), writeDeferred, func(ctx context.Context, i *struct {
+	app.Register(a, op("POST", commentPath+"/requests", "requestCommunityComment"), write, func(ctx context.Context, i *struct {
 		app.ResourceID
 		Mutation
 		Body CommunityRequest
@@ -172,7 +172,7 @@ func (e *Extension) writes(a *app.API) {
 		return request(ctx, a, "requestCommunityComment", i.Key, i.ID, "", i.Body)
 	})
 	for method, action := range map[string]string{"PUT": "likeCommunityPost", "DELETE": "unlikeCommunityPost"} {
-		app.Register(a, op(method, postPath+"/like", action), writeDeferred, func(ctx context.Context, i *PostMutation) (*out[CommunityReceipt], error) {
+		app.Register(a, op(method, postPath+"/like", action), write, func(ctx context.Context, i *PostMutation) (*out[CommunityReceipt], error) {
 			return mutateScoped(ctx, a, action, i.Key, action, i.Code, "", i, func(tx pgx.Tx, uid string) (CommunityReceipt, error) {
 				t, err := lock(ctx, tx, "", i.Code, false)
 				if err != nil {

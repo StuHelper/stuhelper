@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Unlink } from 'lucide-vue-next'
-import { errorCode, isUncertainMutation, useFormat, useRuntime } from '@stuhelper/vue-core'
+import { errorCode, isUncertainMutation, useFormat } from '@stuhelper/vue-core'
 import MeLayout from '../account/MeLayout.vue'
 import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
 import EmptyState from '../../shared/ui/EmptyState.vue'
@@ -15,75 +15,23 @@ import './openplatform.css'
 const { t } = useI18n()
 const toast = useToast()
 const format = useFormat()
-const { sessionEpoch } = useRuntime()
 
 const grants = useMyOAuthGrants()
 const revoke = useRevokeMyOAuthGrant()
-const frozenRevoke = ref<{
-  appId: string
-  grantId: string
-  label: string
-  baselineData: AuthorizedGrant[] | undefined
-} | null>(null)
 const revokeUncertain = computed(
   () => Boolean(revoke.error.value) && isUncertainMutation(revoke.error.value),
 )
-const revokeContext = computed(() =>
-  frozenRevoke.value
-    ? `${frozenRevoke.value.label} · ${t('openPlatform.authorizedApps.revoke')}`
-    : '',
-)
 
-watch(
-  sessionEpoch,
-  () => {
-    frozenRevoke.value = null
-    revoke.reset()
-  },
-  { flush: 'sync' },
-)
-
-// Reconcile uncertain revoke against a confirmed post-mutation grant list:
-// if the exact grant_id is already gone or replaced by a fresh re-authorization,
-// immediately retire the stale retry banner so the new grant cannot be targeted.
-watch(
-  [() => grants.data.value, revokeUncertain, () => revoke.isPending.value],
-  ([list, uncertain, pending]) => {
-    const target = frozenRevoke.value
-    if (!target || !uncertain || pending || !list || list === target.baselineData) return
-    const stillPresent = list.some(
-      (g) => g.app_id === target.appId && g.grant_id === target.grantId,
-    )
-    if (!stillPresent) {
-      frozenRevoke.value = null
-      revoke.reset()
-    }
-  },
-)
-
-function runRevoke(payload: { appId: string; grantId: string }) {
-  revoke.mutate(payload, {
-    onSuccess: () => {
-      frozenRevoke.value = null
-      toast(t('openPlatform.authorizedApps.revoked'))
-    },
-  })
-}
+const onRevoked = () => toast(t('openPlatform.authorizedApps.revoked'))
 
 function onRevoke(grant: AuthorizedGrant) {
   if (revoke.isPending.value || revokeUncertain.value) return
-  frozenRevoke.value = {
-    appId: grant.app_id,
-    grantId: grant.grant_id,
-    label: grant.name,
-    baselineData: grants.data.value,
-  }
-  runRevoke({ appId: grant.app_id, grantId: grant.grant_id })
+  revoke.mutate({ appId: grant.app_id, grantId: grant.grant_id }, { onSuccess: onRevoked })
 }
 
 function retryRevoke() {
-  if (revoke.isPending.value || !revokeUncertain.value || !frozenRevoke.value) return
-  runRevoke({ appId: frozenRevoke.value.appId, grantId: frozenRevoke.value.grantId })
+  const vars = revoke.variables.value
+  if (vars && !revoke.isPending.value) revoke.mutate(vars, { onSuccess: onRevoked })
 }
 </script>
 
@@ -100,7 +48,6 @@ function retryRevoke() {
         :busy="revoke.isPending.value"
         :error="revoke.error.value ? errorCode(revoke.error.value) : ''"
         :uncertain="revokeUncertain"
-        :context="revokeContext"
         @retry="retryRevoke"
       />
 

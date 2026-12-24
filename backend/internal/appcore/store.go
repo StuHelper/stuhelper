@@ -113,25 +113,6 @@ func (s *Store) Snapshot(ctx context.Context, school string, specs ...Definition
 	return ResolvePolicies(rows, school, specs)
 }
 
-// SnapshotTx resolves policies using the in-memory cache when warm or the
-// caller's active transaction, avoiding extra pool acquisitions while holding locks.
-func (s *Store) SnapshotTx(ctx context.Context, tx pgx.Tx, school string, specs ...Definition) ([]Policy, error) {
-	s.mu.RLock()
-	rows, hit := s.cache.Get(school)
-	s.mu.RUnlock()
-	if !hit {
-		var err error
-		rows, err = sqlc.New(tx).Settings(ctx, school)
-		if err != nil {
-			return nil, err
-		}
-	}
-	if len(specs) == 0 {
-		specs = s.registry.all()
-	}
-	return ResolvePolicies(rows, school, specs)
-}
-
 func ResolvePolicies(rows []sqlc.SettingsRow, school string, specs []Definition) ([]Policy, error) {
 	var err error
 	out := make([]Policy, 0, len(specs))

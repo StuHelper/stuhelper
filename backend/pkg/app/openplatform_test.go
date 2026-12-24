@@ -607,16 +607,13 @@ func TestOpenPlatformOAuth21PKCEReplayRefreshRotationAndOpenAPIs(t *testing.T) {
 		t.Fatalf("unexpected user grants: %+v", grants)
 	}
 	grant1 := grants[0].GrantID
-	alice.headers = map[string]string{"Idempotency-Key": "revoke-grant-r401-key"}
 	alice.do("DELETE", "me/oauth-grants/"+appRes.ID+"?grant_id="+grant1, "", 204)
-	alice.headers = nil
 	if w := bearerRequest(t, root.api, "open/me", pair5.AccessToken); w.Code != 401 {
 		t.Fatalf("token survived user grant revocation: %d", w.Code)
 	}
 
-	// R4-01 regression: re-authorize the SAME app -> brand-new grant_id G2;
-	// (a) retrying the original DELETE with same Idempotency-Key + grant_id=G1 MUST replay 204 and preserve G2 & its token;
-	// (b) a fresh DELETE with a new key targeting stale grant_id=G1 MUST return 409 Conflict and preserve G2 & its token!
+	// Re-authorize the same app -> brand-new grant_id G2;
+	// stale DELETE targeting G1 returns 409 Conflict and preserves G2 & its token.
 	v5b, _ := pkcePair("verifier-five-b-000000000000000000000000000000000005b")
 	code5b := authorize(alice, "profile:read", v5b, "state-ok-05b")
 	wEx5b := oauthFormRequest(t, root.api, "oauth/token", url.Values{
@@ -626,27 +623,14 @@ func TestOpenPlatformOAuth21PKCEReplayRefreshRotationAndOpenAPIs(t *testing.T) {
 	_ = json.Unmarshal(wEx5b.Body.Bytes(), &pair5b)
 	grants2 := decode[[]openplatform.AuthorizedGrant](t, alice.do("GET", "me/oauth-grants", "", 200))
 	if len(grants2) != 1 || grants2[0].GrantID == "" || grants2[0].GrantID == grant1 {
-		t.Fatalf("R4-01 expected new distinct grant_id after re-auth, got %+v (old=%s)", grants2, grant1)
+		t.Fatalf("expected new distinct grant_id after re-auth, got %+v (old=%s)", grants2, grant1)
 	}
 	grant2 := grants2[0].GrantID
-	// (a) Replay of original revoke key must NOT revoke G2.
-	alice.headers = map[string]string{"Idempotency-Key": "revoke-grant-r401-key"}
-	alice.do("DELETE", "me/oauth-grants/"+appRes.ID+"?grant_id="+grant1, "", 204)
-	alice.headers = nil
-	if w := bearerRequest(t, root.api, "open/me", pair5b.AccessToken); w.Code != 200 {
-		t.Fatalf("R4-01 regression: replayed revoke killed re-authorized token: HTTP %d", w.Code)
-	}
-	// (b) Stale grant_id without prior replay key must return 409 and NOT revoke G2.
-	alice.headers = map[string]string{"Idempotency-Key": "revoke-grant-r401-stale"}
 	alice.do("DELETE", "me/oauth-grants/"+appRes.ID+"?grant_id="+grant1, "", 409)
-	alice.headers = nil
 	if w := bearerRequest(t, root.api, "open/me", pair5b.AccessToken); w.Code != 200 {
-		t.Fatalf("R4-01 regression: stale grant_id revoke killed re-authorized token: HTTP %d", w.Code)
+		t.Fatalf("stale grant_id revoke killed re-authorized token: HTTP %d", w.Code)
 	}
-	// Cleanly revoke G2 using its actual grant_id.
-	alice.headers = map[string]string{"Idempotency-Key": "revoke-grant-r401-g2"}
 	alice.do("DELETE", "me/oauth-grants/"+appRes.ID+"?grant_id="+grant2, "", 204)
-	alice.headers = nil
 	if w := bearerRequest(t, root.api, "open/me", pair5b.AccessToken); w.Code != 401 {
 		t.Fatalf("expected G2 token revoked, got %d", w.Code)
 	}
@@ -867,36 +851,5 @@ func TestOpenPlatformRealHTTPLockHolding(t *testing.T) {
 	}
 	if err := json.Unmarshal(ccW.Body.Bytes(), &ccTok); err != nil || ccTok.AccessToken == "" {
 		t.Fatalf("bad cc token: %s %v", ccW.Body.String(), err)
-	}
-
-	// 3) POST /api/v1/oauth/revoke MUST hold FOR KEY SHARE on platform.oauth_apps across oauth_tokens UPDATE!
-	//    Lock the token row FOR UPDATE in another tx so RevokeAccessToken blocks on UPDATE AFTER acquiring FOR KEY SHARE on oauth_apps.
-	holdRevTx, err := f.owner.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := holdRevTx.Exec(ctx, `SELECT 1 FROM platform.oauth_tokens WHERE app_id=$1::uuid FOR UPDATE`, pendingApp.ID); err != nil {
-		_ = holdRevTx.Rollback(ctx)
-		t.Fatal(err)
-	}
-	revResCh := make(chan *httptest.ResponseRecorder, 1)
-	go func() {
-		revResCh <- oauthFormRequest(t, root.api, "oauth/revoke", url.Values{"token": {ccTok.AccessToken}}, pendingApp.ClientID, pendingApp.ClientSecret)
-	}()
-	f.waitBlocked(holdRevTx, 1)
-
-	probeTx3, err := f.owner.Begin(ctx)
-	if err != nil {
-		_ = holdRevTx.Rollback(ctx)
-		t.Fatal(err)
-	}
-	_, probeErr = probeTx3.Exec(ctx, `SELECT 1 FROM platform.oauth_apps WHERE id=$1::uuid FOR UPDATE NOWAIT`, pendingApp.ID)
-	_ = probeTx3.Rollback(ctx)
-	_ = holdRevTx.Rollback(ctx)
-	if probeErr == nil || !strings.Contains(probeErr.Error(), "55P03") {
-		t.Fatalf("M3D-02 regression: POST /oauth/revoke did NOT hold FOR KEY SHARE on oauth_apps during oauth_tokens UPDATE: err=%v", probeErr)
-	}
-	if revW := <-revResCh; revW.Code != 200 {
-		t.Fatalf("revoke failed after unblock: %d %s", revW.Code, revW.Body.String())
 	}
 }

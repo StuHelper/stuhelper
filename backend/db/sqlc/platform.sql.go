@@ -80,46 +80,6 @@ func (q *Queries) ExpireSessions(ctx context.Context) (int64, error) {
 	return result.RowsAffected(), nil
 }
 
-const findFavoriteReplayAuthMeta = `-- name: FindFavoriteReplayAuthMeta :one
-SELECT
- CASE WHEN jsonb_typeof(response_body->'school_slug')='string' THEN response_body->>'school_slug' ELSE '' END::text AS school_slug,
- CASE
-  WHEN jsonb_typeof(response_body->'id')='string'
-   AND (response_body->>'id') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-  THEN (response_body->>'id')::uuid = $1::text::uuid
-  ELSE false
- END::boolean AS entity_matches,
- (jsonb_typeof(response_body)='object' AND response_body ? 'school')::boolean AS has_conflicting_school
-FROM platform.idempotency_replays
-WHERE scope=$2::text AND idempotency_key=$3::text
- AND request_hash=$4::bytea AND expires_at>now()
-`
-
-type FindFavoriteReplayAuthMetaParams struct {
-	ExpectedID     string `json:"expected_id"`
-	Scope          string `json:"scope"`
-	IdempotencyKey string `json:"idempotency_key"`
-	RequestHash    []byte `json:"request_hash"`
-}
-
-type FindFavoriteReplayAuthMetaRow struct {
-	SchoolSlug           string `json:"school_slug"`
-	EntityMatches        bool   `json:"entity_matches"`
-	HasConflictingSchool bool   `json:"has_conflicting_school"`
-}
-
-func (q *Queries) FindFavoriteReplayAuthMeta(ctx context.Context, arg FindFavoriteReplayAuthMetaParams) (FindFavoriteReplayAuthMetaRow, error) {
-	row := q.db.QueryRow(ctx, findFavoriteReplayAuthMeta,
-		arg.ExpectedID,
-		arg.Scope,
-		arg.IdempotencyKey,
-		arg.RequestHash,
-	)
-	var i FindFavoriteReplayAuthMetaRow
-	err := row.Scan(&i.SchoolSlug, &i.EntityMatches, &i.HasConflictingSchool)
-	return i, err
-}
-
 const findReplay = `-- name: FindReplay :one
 SELECT request_hash,response_body FROM platform.idempotency_replays
  WHERE scope=$1::text AND idempotency_key=$2::text AND expires_at>now()
@@ -139,33 +99,6 @@ func (q *Queries) FindReplay(ctx context.Context, arg FindReplayParams) (FindRep
 	row := q.db.QueryRow(ctx, findReplay, arg.Scope, arg.IdempotencyKey)
 	var i FindReplayRow
 	err := row.Scan(&i.RequestHash, &i.ResponseBody)
-	return i, err
-}
-
-const findReviewReplayAuthMeta = `-- name: FindReviewReplayAuthMeta :one
-SELECT
- CASE WHEN jsonb_typeof(response_body->'school')='string' THEN response_body->>'school' ELSE '' END::text AS school,
- (jsonb_typeof(response_body)='object' AND response_body ? 'school_slug')::boolean AS has_conflicting_school_slug
-FROM platform.idempotency_replays
-WHERE scope=$1::text AND idempotency_key=$2::text
- AND request_hash=$3::bytea AND expires_at>now()
-`
-
-type FindReviewReplayAuthMetaParams struct {
-	Scope          string `json:"scope"`
-	IdempotencyKey string `json:"idempotency_key"`
-	RequestHash    []byte `json:"request_hash"`
-}
-
-type FindReviewReplayAuthMetaRow struct {
-	School                   string `json:"school"`
-	HasConflictingSchoolSlug bool   `json:"has_conflicting_school_slug"`
-}
-
-func (q *Queries) FindReviewReplayAuthMeta(ctx context.Context, arg FindReviewReplayAuthMetaParams) (FindReviewReplayAuthMetaRow, error) {
-	row := q.db.QueryRow(ctx, findReviewReplayAuthMeta, arg.Scope, arg.IdempotencyKey, arg.RequestHash)
-	var i FindReviewReplayAuthMetaRow
-	err := row.Scan(&i.School, &i.HasConflictingSchoolSlug)
 	return i, err
 }
 

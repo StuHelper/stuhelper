@@ -97,9 +97,8 @@ func (s *Session) loadGrants(ctx context.Context, a *API) error {
 	return s.readGrants(ctx, a.store.queries)
 }
 
-// ReadSessionInTx rechecks account activity and fresh grants inside the caller's transaction snapshot
-// without requiring a mutation audit reason.
-func ReadSessionInTx(ctx context.Context, tx pgx.Tx) (Session, error) {
+// Recheck after acquiring resource locks, including before returning an idempotent replay.
+func SessionInTx(ctx context.Context, tx pgx.Tx, reason string) (Session, error) {
 	s := CurrentSession(ctx)
 	active, err := sqlc.New(tx).SessionUserActive(ctx, s.ID)
 	if err != nil {
@@ -109,24 +108,6 @@ func ReadSessionInTx(ctx context.Context, tx pgx.Tx) (Session, error) {
 		return Session{}, Forbidden()
 	}
 	if err := s.readGrants(ctx, sqlc.New(tx)); err != nil {
-		return Session{}, err
-	}
-	return s, nil
-}
-
-// ReadAuthorizeInTx verifies an admin permission and scope within the caller's transaction snapshot.
-func ReadAuthorizeInTx(ctx context.Context, tx pgx.Tx, permission string, scope Scope) (Session, error) {
-	s, err := ReadSessionInTx(ctx, tx)
-	if err == nil && !s.Allows(permission, scope) {
-		return Session{}, Forbidden()
-	}
-	return s, err
-}
-
-// Recheck after acquiring resource locks, including before returning an idempotent replay.
-func SessionInTx(ctx context.Context, tx pgx.Tx, reason string) (Session, error) {
-	s, err := ReadSessionInTx(ctx, tx)
-	if err != nil {
 		return Session{}, err
 	}
 	if !s.IsSuperAdmin && strings.TrimSpace(reason) == "" {

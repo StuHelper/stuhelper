@@ -73,7 +73,7 @@ func (in *chunk) Resolve(ctx huma.Context) []error {
 const uploads = "/api/v1/media/uploads"
 
 func (e *Extension) Register(a *app.API) {
-	p := app.RoutePolicy{Auth: app.Member, Cache: app.CacheNoStore, Guard: app.Protected, Consent: app.Required, DeferredSchoolScope: true}
+	p := app.RoutePolicy{Auth: app.Member, Cache: app.CacheNoStore, Guard: app.Protected, Consent: app.Required}
 	app.Register(a, huma.Operation{Method: "POST", Path: uploads, OperationID: "createUpload"}, p, func(ctx context.Context, in *createUpload) (*response, error) {
 		u, err := e.create(ctx, a, in)
 		return &response{u}, app.ResourceError(err)
@@ -90,7 +90,6 @@ func (e *Extension) Register(a *app.API) {
 		})
 	}
 	p.Guard = app.None
-	p.DeferredSchoolScope = false
 	for _, method := range []string{"GET", "DELETE"} {
 		app.Register(a, huma.Operation{Method: method, Path: uploads + "/{id}", OperationID: "upload" + method}, p, func(ctx context.Context, in *app.ResourceID) (*response, error) {
 			uid := app.Current(ctx).ID
@@ -154,7 +153,7 @@ func (e *Extension) create(ctx context.Context, a *app.API, in *createUpload) (U
 					return err
 				}
 			}
-			if prob := a.CheckGuardScopeTx(ctx, tx, "createUpload", in.School); prob != nil {
+			if prob := a.CheckGuardScope(ctx, "createUpload", in.School); prob != nil {
 				return prob
 			}
 			return nil
@@ -272,7 +271,7 @@ func (e *Extension) append(ctx context.Context, a *app.API, opID string, in *chu
 		if err != nil {
 			return err
 		}
-		if prob := a.CheckGuardScopeTx(ctx, tx, opID, school); prob != nil {
+		if prob := a.CheckGuardScope(ctx, opID, school); prob != nil {
 			return prob
 		}
 		return nil

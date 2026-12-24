@@ -32,14 +32,15 @@ func Run[T any](ctx context.Context, p *pgxpool.Pool, scope, key string, request
 }
 
 type ReplayOptions struct {
-	Pool       *pgxpool.Pool
-	Scope, Key string
-	Request    any
-	TTL        time.Duration
-	Authorize  func(pgx.Tx) error
+	Pool            *pgxpool.Pool
+	Scope, Key      string
+	Request         any
+	TTL             time.Duration
+	Authorize       func(pgx.Tx) error
+	AuthorizeReplay func(pgx.Tx, []byte) error
 }
 
-func ReplayRequestHash(request any) ([]byte, error) {
+func replayRequestHash(request any) ([]byte, error) {
 	input, err := json.Marshal(request)
 	if err != nil {
 		return nil, err
@@ -54,7 +55,7 @@ func RunAuthorized[T any](ctx context.Context, opt ReplayOptions, fn func(pgx.Tx
 	if !ValidKey(key) || scope == "" {
 		return result, Invalid()
 	}
-	digest, err := ReplayRequestHash(request)
+	digest, err := replayRequestHash(request)
 	if err != nil {
 		return result, err
 	}
@@ -72,6 +73,11 @@ func RunAuthorized[T any](ctx context.Context, opt ReplayOptions, fn func(pgx.Tx
 		if e == nil {
 			if !bytes.Equal(replay.RequestHash, digest) {
 				return Conflict()
+			}
+			if opt.AuthorizeReplay != nil {
+				if err := opt.AuthorizeReplay(tx, replay.ResponseBody); err != nil {
+					return err
+				}
 			}
 			return json.Unmarshal(replay.ResponseBody, &result)
 		}

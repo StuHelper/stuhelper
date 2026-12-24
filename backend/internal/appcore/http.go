@@ -143,11 +143,6 @@ func Register[I, O any](a *API, op huma.Operation, p RoutePolicy, fn func(contex
 			}
 		}
 		out, err := fn(ctx, input)
-		if p.DeferredSchoolScope {
-			if prob := a.finalizeDeferredGuard(ctx, op.OperationID); prob != nil {
-				return nil, prob
-			}
-		}
 		if err != nil {
 			return nil, handlerError(ctx, op.OperationID, err)
 		}
@@ -196,9 +191,6 @@ func (p RoutePolicy) valid() bool {
 			return false
 		}
 	} else if p.Permission != "" || p.Scope != ScopeNone {
-		return false
-	}
-	if p.DeferredSchoolScope && p.Guard != Protected {
 		return false
 	}
 	if p.AllowNoOrigin && p.Auth != Public {
@@ -349,25 +341,14 @@ func (a *API) authorize(r *http.Request, hctx huma.Context, op *huma.Operation, 
 		return s, "", schoolProb
 	}
 	if p.Guard == Protected {
-		guardSchool := school
-		if guardSchool != "" && a.Pool() != nil {
-			exists, err := a.Queries().ActiveSchoolExists(r.Context(), guardSchool)
-			if err != nil {
-				return s, "", authReadError(r.Context(), "school", err)
-			}
-			if !exists {
-				guardSchool = ""
-			}
-		}
 		in := GuardInput{
-			Request:             r,
-			Principal:           s.Principal,
-			Class:               p.Guard,
-			Operation:           op.OperationID,
-			ClientIP:            ClientIP(r.Context()),
-			School:              guardSchool,
-			Preauthorized:       r.Method == http.MethodGet && p.Auth == Member && a.verifyDownloadTicket(r, s.ID),
-			DeferredSchoolScope: p.DeferredSchoolScope,
+			Request:       r,
+			Principal:     s.Principal,
+			Class:         p.Guard,
+			Operation:     op.OperationID,
+			ClientIP:      ClientIP(r.Context()),
+			School:        school,
+			Preauthorized: r.Method == http.MethodGet && p.Auth == Member && a.verifyDownloadTicket(r, s.ID),
 		}
 		for _, g := range a.guards {
 			if problem := g.Check(r.Context(), in); problem != nil {
@@ -431,7 +412,6 @@ func (b *response) WriteHeader(code int) { b.status = code }
 func (a *API) dispatch(w http.ResponseWriter, r *http.Request, hctx huma.Context, op *huma.Operation, p RoutePolicy, next func(huma.Context)) {
 	if tracker := requestTracker(r.Context()); tracker != nil {
 		tracker.setOperation(op.OperationID)
-		tracker.setDeferredSchool(p.DeferredSchoolScope)
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -557,71 +537,24 @@ func validGuardProblem(problem *Problem) bool {
 // CheckGuardScope evaluates registered guard hooks against a database-verified
 // authoritative school scope after route dispatch without double-charging rate limits.
 func (a *API) CheckGuardScope(ctx context.Context, operation, school string) *Problem {
-	return a.checkGuardScope(ctx, nil, operation, school)
-}
-
-// CheckGuardScopeTx evaluates registered guard hooks against a database-verified
-// authoritative school scope while inside an active transaction, passing tx so
-// guard hooks never acquire a second pool connection while locks are held.
-func (a *API) CheckGuardScopeTx(ctx context.Context, tx Tx, operation, school string) *Problem {
-	return a.checkGuardScope(ctx, tx, operation, school)
-}
-
-func (a *API) checkGuardScope(ctx context.Context, tx Tx, operation, school string) *Problem {
-	if len(a.guards) == 0 {
+	if len(a.guards) == 0 || school == "" {
 		return nil
 	}
-	tracker := requestTracker(ctx)
-	deferred := tracker != nil && tracker.isDeferredSchool()
-	if school == "" && !deferred {
-		return nil
-	}
-	if school != "" && !schoolSlugPattern.MatchString(school) {
+	if !schoolSlugPattern.MatchString(school) {
 		return Invalid()
 	}
 	info := requestInfo(ctx)
 	principal := Current(ctx)
 	preauth := info.req != nil && info.req.Method == http.MethodGet && principal.ID != "" && a.verifyDownloadTicket(info.req, principal.ID)
 	in := GuardInput{
-		Request:             info.req,
-		Principal:           principal,
-		Class:               Protected,
-		Operation:           operation,
-		ClientIP:            info.ip,
-		School:              school,
-		ScopeOnly:           true,
-		Preauthorized:       preauth,
-		DeferredSchoolScope: deferred,
-		Tx:                  tx,
-	}
-	for _, g := range a.guards {
-		if problem := g.Check(ctx, in); problem != nil {
-			if !validGuardProblem(problem) {
-				return ServerError(ctx, 500, "guard", problem)
-			}
-			return problem
-		}
-	}
-	return nil
-}
-
-func (a *API) finalizeDeferredGuard(ctx context.Context, operation string) *Problem {
-	if len(a.guards) == 0 {
-		return nil
-	}
-	info := requestInfo(ctx)
-	principal := Current(ctx)
-	preauth := info.req != nil && info.req.Method == http.MethodGet && principal.ID != "" && a.verifyDownloadTicket(info.req, principal.ID)
-	in := GuardInput{
-		Request:             info.req,
-		Principal:           principal,
-		Class:               Protected,
-		Operation:           operation,
-		ClientIP:            info.ip,
-		ScopeOnly:           true,
-		Preauthorized:       preauth,
-		DeferredSchoolScope: true,
-		DeferredFinalize:    true,
+		Request:       info.req,
+		Principal:     principal,
+		Class:         Protected,
+		Operation:     operation,
+		ClientIP:      info.ip,
+		School:        school,
+		ScopeOnly:     true,
+		Preauthorized: preauth,
 	}
 	for _, g := range a.guards {
 		if problem := g.Check(ctx, in); problem != nil {
@@ -635,24 +568,10 @@ func (a *API) finalizeDeferredGuard(ctx context.Context, operation string) *Prob
 }
 
 type requestStateTracker struct {
-	mu             sync.Mutex
-	operation      string
-	deferredSchool bool
-	outcomeStatus  int
-	pendingErr     *ErrorObservation
-}
-
-func (t *requestStateTracker) setDeferredSchool(v bool) {
-	t.mu.Lock()
-	t.deferredSchool = v
-	t.mu.Unlock()
-}
-
-func (t *requestStateTracker) isDeferredSchool() bool {
-	t.mu.Lock()
-	v := t.deferredSchool
-	t.mu.Unlock()
-	return v
+	mu            sync.Mutex
+	operation     string
+	outcomeStatus int
+	pendingErr    *ErrorObservation
 }
 
 func (t *requestStateTracker) setOperation(operation string) {

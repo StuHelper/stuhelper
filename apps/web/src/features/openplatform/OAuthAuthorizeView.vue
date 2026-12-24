@@ -19,13 +19,8 @@ const { t } = useI18n()
 const route = useRoute()
 const { sessionEpoch } = useRuntime()
 
-function trimmedParam(val: unknown): string {
-  return typeof val === 'string' ? val.trim() : ''
-}
-
-function rawParam(val: unknown): string {
-  return typeof val === 'string' ? val : ''
-}
+const trimmedParam = (val: unknown) => (typeof val === 'string' ? val.trim() : '')
+const rawParam = (val: unknown) => (typeof val === 'string' ? val : '')
 
 const queryParams = computed<AuthorizeQueryParams | null>(() => {
   const q = route.query
@@ -60,41 +55,31 @@ const queryParams = computed<AuthorizeQueryParams | null>(() => {
   }
 })
 
-const requestIdentity = computed(
-  () => `${sessionEpoch.value}:${queryParams.value ? JSON.stringify(queryParams.value) : ''}`,
-)
-
 const preview = useOAuthAuthorizePreview(() => queryParams.value)
 const decide = useDecideOAuthAuthorize()
 const selectedScopes = ref<string[]>([])
 const redirectError = ref(false)
 const uncertainSubmit = ref(false)
-const submittedIdentity = ref('')
+let submitSeq = 0
 
 watch(
-  requestIdentity,
+  () => [sessionEpoch.value, queryParams.value] as const,
   () => {
+    submitSeq++
     decide.reset()
     selectedScopes.value = []
     redirectError.value = false
     uncertainSubmit.value = false
-    submittedIdentity.value = ''
   },
   { flush: 'sync' },
 )
 
 watch(
-  () => [requestIdentity.value, preview.data.value] as const,
-  ([, next]) => {
+  () => preview.data.value,
+  (next) => {
     selectedScopes.value = next ? [...next.requested_scopes] : []
   },
   { immediate: true },
-)
-
-const activeDecideError = computed(() =>
-  submittedIdentity.value === requestIdentity.value && !uncertainSubmit.value
-    ? decide.error.value
-    : null,
 )
 
 function toggleScope(sc: string) {
@@ -107,8 +92,7 @@ function submitDecision(decision: 'approve' | 'deny') {
   const q = queryParams.value
   if (!q || decide.isPending.value || uncertainSubmit.value) return
   if (decision === 'approve' && !selectedScopes.value.length) return
-  const idAtSubmit = requestIdentity.value
-  submittedIdentity.value = idAtSubmit
+  const seq = submitSeq
   redirectError.value = false
   uncertainSubmit.value = false
   decide.mutate(
@@ -119,7 +103,7 @@ function submitDecision(decision: 'approve' | 'deny') {
     },
     {
       onSuccess: (res) => {
-        if (requestIdentity.value !== idAtSubmit) return
+        if (seq !== submitSeq) return
         if (!isSafeOAuthRedirect(res.redirect_to)) {
           redirectError.value = true
           return
@@ -127,10 +111,8 @@ function submitDecision(decision: 'approve' | 'deny') {
         window.location.assign(res.redirect_to)
       },
       onError: (err) => {
-        if (requestIdentity.value !== idAtSubmit) return
-        if (isUncertainMutation(err)) {
-          uncertainSubmit.value = true
-        }
+        if (seq !== submitSeq) return
+        if (isUncertainMutation(err)) uncertainSubmit.value = true
       },
     },
   )
@@ -156,8 +138,8 @@ function submitDecision(decision: 'approve' | 'deny') {
 
         <template v-else-if="preview.data.value">
           <MutationNotice
-            :busy="decide.isPending.value && submittedIdentity === requestIdentity"
-            :error="activeDecideError ? errorCode(activeDecideError) : ''"
+            :busy="decide.isPending.value"
+            :error="!uncertainSubmit && decide.error.value ? errorCode(decide.error.value) : ''"
             :uncertain="false"
           />
           <p v-if="uncertainSubmit" class="m-0 muted" role="alert">

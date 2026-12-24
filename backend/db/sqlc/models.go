@@ -892,7 +892,6 @@ type PlatformOauthWebhookDelivery struct {
 	ID           pgtype.UUID        `json:"id"`
 	WebhookID    pgtype.UUID        `json:"webhook_id"`
 	AppID        pgtype.UUID        `json:"app_id"`
-	AppRevision  int32              `json:"app_revision"`
 	EventType    string             `json:"event_type"`
 	Payload      []byte             `json:"payload"`
 	Status       string             `json:"status"`

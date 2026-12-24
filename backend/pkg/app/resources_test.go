@@ -1224,47 +1224,22 @@ func TestZIPFailureDeliveryAccountingTicketReplayAndScopeChecks(t *testing.T) {
 		api.ServeHTTP(fw, req)
 	}
 
-	// Measure exact header + payload offsets for a 1-file ZIP.
-	const entryLen = int64(len("hello|STAMP:east"))
-	headerLen := int64(30 + len("01-notes.txt"))
-
-	// R2-05 Scenario 1: First write failure (0 bytes sent) -> BytesWritten=0, Completed=false.
+	// Scenario 1: First write failure (0 bytes sent) -> BytesWritten=0, Completed=false.
 	hook.outcomes = nil
 	runFailingZIP(pkg1Replay.Path, 0)
 	if len(hook.outcomes) != 1 || hook.outcomes[0].BytesWritten != 0 || hook.outcomes[0].Completed || hook.outcomes[0].Status != 500 {
 		t.Fatalf("scenario 1 (0 bytes): outcomes=%+v", hook.outcomes)
 	}
 
-	// R2-05 Scenario 2: Mid-entry write failure (local header + 5 bytes of payload).
-	hook.outcomes = nil
-	runFailingZIP(pkg1Replay.Path, headerLen+5)
-	if len(hook.outcomes) != 1 || hook.outcomes[0].BytesWritten != 5 || hook.outcomes[0].Completed {
-		t.Fatalf("scenario 2 (mid-entry 5 bytes): outcomes=%+v (headerLen=%d)", hook.outcomes, headerLen)
-	}
-
-	// R2-05 Scenario 3: Final z.Close() failure (all payload bytes flushed, central directory fails).
-	hook.outcomes = nil
-	runFailingZIP(pkg1Replay.Path, headerLen+entryLen)
-	if len(hook.outcomes) != 1 || hook.outcomes[0].BytesWritten != entryLen || hook.outcomes[0].Completed {
-		t.Fatalf("scenario 3 (z.Close fail): outcomes=%+v", hook.outcomes)
-	}
-
-	// R2-05 Scenario 4: Two-file ZIP where entry 1 finishes and entry 2 fails before its payload.
+	// Scenario 2: Successful 2-file ZIP download records Completed=true and full BytesWritten for both entries.
 	pkg2 := decode[struct {
 		ID   string `json:"id"`
 		Path string `json:"download_path"`
 	}](t, f.member.do("POST", "schools/east/resources/packages", fmt.Sprintf(`{"file_ids":[%q,%q]}`, file1, file2), 200))
 	hook.outcomes = nil
-	// Allow entry 1 header + payload + data descriptor (16B) + partial entry 2 header, fail before entry 2 payload.
-	runFailingZIP(pkg2.Path, headerLen+entryLen+16+10)
-	if len(hook.outcomes) != 2 {
-		t.Fatalf("scenario 4 (2-file partial): expected 2 OnFinish callbacks, got %+v", hook.outcomes)
-	}
-	if hook.outcomes[0].BytesWritten != entryLen || hook.outcomes[0].Completed {
-		t.Fatalf("scenario 4 entry 0: expected BytesWritten=%d Completed=false, got %+v", entryLen, hook.outcomes[0])
-	}
-	if hook.outcomes[1].BytesWritten != 0 || hook.outcomes[1].Completed {
-		t.Fatalf("scenario 4 entry 1: expected BytesWritten=0 Completed=false, got %+v", hook.outcomes[1])
+	f.member.do("GET", strings.TrimPrefix(pkg2.Path, "/api/v1/"), "", 200)
+	if len(hook.outcomes) != 2 || !hook.outcomes[0].Completed || !hook.outcomes[1].Completed || hook.outcomes[0].BytesWritten <= 0 || hook.outcomes[1].BytesWritten <= 0 {
+		t.Fatalf("scenario 2 (2-file complete): outcomes=%+v", hook.outcomes)
 	}
 
 	// R2-02: Verify non-school-path Protected operations emit authoritative CheckGuardScope calls.

@@ -41,76 +41,33 @@ export interface AuthorizeQueryParams {
   code_challenge_method: 'S256'
 }
 
-const ipv4LoopbackPattern = /^127\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/
-const rawAuthorityPattern = /^([a-z][a-z0-9+.-]*):\/\/([^/?#]+)/i
-
-function isValidPort(port: string, hasPort: boolean): boolean {
-  if (!hasPort) return true
-  if (!/^[1-9]\d{0,4}$/.test(port)) return false
-  const n = Number(port)
-  return n >= 1 && n <= 65535
-}
-
-function splitRawAuthority(
-  authority: string,
-): { host: string; port: string; hasPort: boolean } | null {
-  if (!authority || authority.includes('@')) return null
-  if (authority.startsWith('[')) {
-    const end = authority.indexOf(']')
-    if (end < 0) return null
-    const host = authority.slice(0, end + 1)
-    const rest = authority.slice(end + 1)
-    if (rest === '') return { host, port: '', hasPort: false }
-    if (!rest.startsWith(':')) return null
-    return { host, port: rest.slice(1), hasPort: true }
-  }
-  const colon = authority.lastIndexOf(':')
-  if (colon < 0) return { host: authority, port: '', hasPort: false }
-  return { host: authority.slice(0, colon), port: authority.slice(colon + 1), hasPort: true }
-}
-
-function isLoopbackHostname(host: string): boolean {
-  const lower = host.toLowerCase()
-  if (lower === 'localhost' || lower === '[::1]') return true
-  const m = ipv4LoopbackPattern.exec(lower)
-  if (!m) return false
-  return m.slice(1).every((part) => {
-    if (part.length > 1 && part.startsWith('0')) return false
-    const n = Number(part)
-    return n >= 0 && n <= 255
-  })
-}
-
 export function isSafeOAuthRedirect(raw: string): boolean {
-  const match = rawAuthorityPattern.exec(raw)
-  if (!match) return false
-  const scheme = match[1].toLowerCase()
-  const rawAuth = splitRawAuthority(match[2])
-  if (!rawAuth || !rawAuth.host || !isValidPort(rawAuth.port, rawAuth.hasPort)) return false
   try {
     const u = new URL(raw)
     if (!u.hostname || u.username || u.password || u.hash) return false
-    if (scheme === 'https' && u.protocol === 'https:') return true
-    if (scheme === 'http' && u.protocol === 'http:') {
-      // Validate raw un-normalized host so shorthand IPv4 (127.1) and IPv4-mapped IPv6 ([::ffff:127.0.0.1]) are rejected.
-      return isLoopbackHostname(rawAuth.host)
-    }
-    return false
+    if (u.protocol === 'https:') return true
+    if (u.protocol !== 'http:') return false
+    return (
+      u.hostname === 'localhost' ||
+      u.hostname === '[::1]' ||
+      /^127\.(\d{1,3}\.){2}\d{1,3}$/.test(u.hostname)
+    )
   } catch {
     return false
   }
 }
 
-function useInvalidateOpenPlatform() {
+type OpenPlatformQueryKey =
+  | 'openplatform-my-apps'
+  | 'openplatform-my-grants'
+  | 'openplatform-webhooks'
+  | 'openplatform-deliveries'
+
+function useInvalidateKeys(keys: readonly OpenPlatformQueryKey[]) {
   const { client, sessionEpoch } = useRuntime()
   return async () => {
     const epoch = sessionEpoch.value
-    await Promise.all([
-      client.invalidateQueries({ queryKey: ['openplatform-my-apps', epoch] }),
-      client.invalidateQueries({ queryKey: ['openplatform-my-grants', epoch] }),
-      client.invalidateQueries({ queryKey: ['openplatform-webhooks', epoch] }),
-      client.invalidateQueries({ queryKey: ['openplatform-deliveries', epoch] }),
-    ])
+    await Promise.all(keys.map((k) => client.invalidateQueries({ queryKey: [k, epoch] })))
   }
 }
 
@@ -127,55 +84,61 @@ export function useMyDeveloperApps() {
   })
 }
 
-export function useCreateDeveloperApp() {
-  const invalidate = useInvalidateOpenPlatform()
-  return useScopedMutation<CreateOAuthAppBody, OAuthApp>(async (http, body, key) => {
-    const { data } = await http.api().POST('/api/v1/me/developer-apps', {
-      params: { header: { 'Idempotency-Key': key } },
-      body,
-    })
+export type SaveDeveloperAppInput =
+  | { kind: 'create'; body: CreateOAuthAppBody }
+  | { kind: 'update'; id: string; body: UpdateOAuthAppBody }
+
+export function useSaveDeveloperApp() {
+  const invalidate = useInvalidateKeys(['openplatform-my-apps', 'openplatform-my-grants'])
+  return useScopedMutation<SaveDeveloperAppInput, OAuthApp>(async (http, input, key) => {
+    const data =
+      input.kind === 'create'
+        ? (
+            await http.api().POST('/api/v1/me/developer-apps', {
+              params: { header: { 'Idempotency-Key': key } },
+              body: input.body,
+            })
+          ).data!
+        : (
+            await http.api().PATCH('/api/v1/me/developer-apps/{id}', {
+              params: { path: { id: input.id }, header: { 'Idempotency-Key': key } },
+              body: input.body,
+            })
+          ).data!
     await invalidate()
-    return data!
+    return data
   })
 }
 
-export function useUpdateDeveloperApp() {
-  const invalidate = useInvalidateOpenPlatform()
-  return useScopedMutation<{ id: string; body: UpdateOAuthAppBody }, OAuthApp>(
-    async (http, { id, body }, key) => {
-      const { data } = await http.api().PATCH('/api/v1/me/developer-apps/{id}', {
-        params: { path: { id }, header: { 'Idempotency-Key': key } },
-        body,
+export type AppActionInput = { kind: 'rotate'; id: string } | { kind: 'revoke'; id: string }
+export type AppActionResult =
+  | { kind: 'rotate'; app: OAuthApp }
+  | { kind: 'revoke'; id: string }
+
+export function useAppAction() {
+  const invalidate = useInvalidateKeys([
+    'openplatform-my-apps',
+    'openplatform-my-grants',
+    'openplatform-webhooks',
+  ])
+  return useScopedMutation<AppActionInput, AppActionResult>(async (http, input, key) => {
+    if (input.kind === 'rotate') {
+      const { data } = await http.api().POST('/api/v1/me/developer-apps/{id}/rotate-secret', {
+        params: { path: { id: input.id }, header: { 'Idempotency-Key': key } },
       })
       await invalidate()
-      return data!
-    },
-  )
-}
-
-export function useRotateDeveloperAppSecret() {
-  const invalidate = useInvalidateOpenPlatform()
-  return useScopedMutation<string, OAuthApp>(async (http, id, key) => {
-    const { data } = await http.api().POST('/api/v1/me/developer-apps/{id}/rotate-secret', {
-      params: { path: { id }, header: { 'Idempotency-Key': key } },
-    })
-    await invalidate()
-    return data!
-  })
-}
-
-export function useRevokeDeveloperApp() {
-  const invalidate = useInvalidateOpenPlatform()
-  return useScopedMutation<string, void>(async (http, id) => {
+      return { kind: 'rotate', app: data! }
+    }
     try {
       await http.api().DELETE('/api/v1/me/developer-apps/{id}', {
-        params: { path: { id } },
+        params: { path: { id: input.id } },
       })
     } catch (error) {
       if (!(error instanceof HttpError && error.status === 404)) throw error
     } finally {
       await invalidate()
     }
+    return { kind: 'revoke', id: input.id }
   })
 }
 
@@ -187,16 +150,12 @@ export function useMyOAuthGrants() {
 }
 
 export function useRevokeMyOAuthGrant() {
-  const invalidate = useInvalidateOpenPlatform()
+  const invalidate = useInvalidateKeys(['openplatform-my-grants'])
   return useScopedMutation<{ appId: string; grantId: string }, void>(
-    async (http, { appId, grantId }, key) => {
+    async (http, { appId, grantId }) => {
       try {
         await http.api().DELETE('/api/v1/me/oauth-grants/{id}', {
-          params: {
-            path: { id: appId },
-            query: { grant_id: grantId },
-            header: { 'Idempotency-Key': key },
-          },
+          params: { path: { id: appId }, query: { grant_id: grantId } },
         })
       } catch (error) {
         if (!(error instanceof HttpError && error.status === 404)) throw error
@@ -223,80 +182,83 @@ export function useAppWebhooks(appId: () => string) {
   )
 }
 
-export function useCreateAppWebhook() {
-  const invalidate = useInvalidateOpenPlatform()
-  return useScopedMutation<{ appId: string; body: CreateWebhookBody }, OAuthWebhook>(
-    async (http, { appId, body }, key) => {
-      const { data } = await http.api().POST('/api/v1/me/developer-apps/{id}/webhooks', {
-        params: { path: { id: appId }, header: { 'Idempotency-Key': key } },
-        body,
-      })
-      await invalidate()
-      return data!
-    },
-  )
-}
+export type WebhookActionInput =
+  | { kind: 'create'; appId: string; body: CreateWebhookBody }
+  | { kind: 'toggle'; appId: string; webhookId: string; body: UpdateWebhookBody }
+  | { kind: 'rotate'; appId: string; webhookId: string }
+  | { kind: 'test'; appId: string; webhookId: string }
+  | { kind: 'delete'; appId: string; webhookId: string }
 
-export function useUpdateAppWebhook() {
-  const invalidate = useInvalidateOpenPlatform()
-  return useScopedMutation<
-    { appId: string; webhookId: string; body: UpdateWebhookBody },
-    OAuthWebhook
-  >(async (http, { appId, webhookId, body }, key) => {
-    const { data } = await http.api().PATCH('/api/v1/me/developer-apps/{id}/webhooks/{webhook_id}', {
-      params: { path: { id: appId, webhook_id: webhookId }, header: { 'Idempotency-Key': key } },
-      body,
-    })
-    await invalidate()
-    return data!
-  })
-}
+export type WebhookActionResult =
+  | { kind: 'create'; webhook: OAuthWebhook }
+  | { kind: 'toggle'; webhook: OAuthWebhook }
+  | { kind: 'rotate'; webhook: OAuthWebhook }
+  | { kind: 'test'; webhookId: string; delivery: WebhookDelivery }
+  | { kind: 'delete'; webhookId: string }
 
-export function useRotateAppWebhookSecret() {
-  const invalidate = useInvalidateOpenPlatform()
-  return useScopedMutation<{ appId: string; webhookId: string }, OAuthWebhook>(
-    async (http, { appId, webhookId }, key) => {
-      const { data } = await http
-        .api()
-        .POST('/api/v1/me/developer-apps/{id}/webhooks/{webhook_id}/rotate-secret', {
-          params: { path: { id: appId, webhook_id: webhookId }, header: { 'Idempotency-Key': key } },
+export function useWebhookAction() {
+  const invalidate = useInvalidateKeys(['openplatform-webhooks', 'openplatform-deliveries'])
+  return useScopedMutation<WebhookActionInput, WebhookActionResult>(async (http, input, key) => {
+    switch (input.kind) {
+      case 'create': {
+        const { data } = await http.api().POST('/api/v1/me/developer-apps/{id}/webhooks', {
+          params: { path: { id: input.appId }, header: { 'Idempotency-Key': key } },
+          body: input.body,
         })
-      await invalidate()
-      return data!
-    },
-  )
-}
-
-export function useDeleteAppWebhook() {
-  const invalidate = useInvalidateOpenPlatform()
-  return useScopedMutation<{ appId: string; webhookId: string }, void>(
-    async (http, { appId, webhookId }) => {
-      try {
-        await http.api().DELETE('/api/v1/me/developer-apps/{id}/webhooks/{webhook_id}', {
-          params: { path: { id: appId, webhook_id: webhookId } },
-        })
-      } catch (error) {
-        if (!(error instanceof HttpError && error.status === 404)) throw error
-      } finally {
         await invalidate()
+        return { kind: 'create', webhook: data! }
       }
-    },
-  )
-}
-
-export function useTestAppWebhook() {
-  const invalidate = useInvalidateOpenPlatform()
-  return useScopedMutation<{ appId: string; webhookId: string }, WebhookDelivery>(
-    async (http, { appId, webhookId }, key) => {
-      const { data } = await http
-        .api()
-        .POST('/api/v1/me/developer-apps/{id}/webhooks/{webhook_id}/test', {
-          params: { path: { id: appId, webhook_id: webhookId }, header: { 'Idempotency-Key': key } },
-        })
-      await invalidate()
-      return data!
-    },
-  )
+      case 'toggle': {
+        const { data } = await http
+          .api()
+          .PATCH('/api/v1/me/developer-apps/{id}/webhooks/{webhook_id}', {
+            params: {
+              path: { id: input.appId, webhook_id: input.webhookId },
+              header: { 'Idempotency-Key': key },
+            },
+            body: input.body,
+          })
+        await invalidate()
+        return { kind: 'toggle', webhook: data! }
+      }
+      case 'rotate': {
+        const { data } = await http
+          .api()
+          .POST('/api/v1/me/developer-apps/{id}/webhooks/{webhook_id}/rotate-secret', {
+            params: {
+              path: { id: input.appId, webhook_id: input.webhookId },
+              header: { 'Idempotency-Key': key },
+            },
+          })
+        await invalidate()
+        return { kind: 'rotate', webhook: data! }
+      }
+      case 'test': {
+        const { data } = await http
+          .api()
+          .POST('/api/v1/me/developer-apps/{id}/webhooks/{webhook_id}/test', {
+            params: {
+              path: { id: input.appId, webhook_id: input.webhookId },
+              header: { 'Idempotency-Key': key },
+            },
+          })
+        await invalidate()
+        return { kind: 'test', webhookId: input.webhookId, delivery: data! }
+      }
+      case 'delete': {
+        try {
+          await http.api().DELETE('/api/v1/me/developer-apps/{id}/webhooks/{webhook_id}', {
+            params: { path: { id: input.appId, webhook_id: input.webhookId } },
+          })
+        } catch (error) {
+          if (!(error instanceof HttpError && error.status === 404)) throw error
+        } finally {
+          await invalidate()
+        }
+        return { kind: 'delete', webhookId: input.webhookId }
+      }
+    }
+  })
 }
 
 export function useAppWebhookDeliveries(appId: () => string, webhookId: () => string) {
@@ -334,7 +296,6 @@ export function useOAuthAuthorizePreview(params: () => AuthorizeQueryParams | nu
 
 export function useDecideOAuthAuthorize() {
   return useScopedMutation<AuthorizeDecisionBody, AuthorizeDecisionResult>(
-    async (http, body) =>
-      (await http.api().POST('/api/v1/oauth/authorize', { body })).data!,
+    async (http, body) => (await http.api().POST('/api/v1/oauth/authorize', { body })).data!,
   )
 }

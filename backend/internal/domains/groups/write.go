@@ -97,18 +97,20 @@ func sanitizeTags(in []string) ([]string, error) {
 	return out, nil
 }
 
-func readGroupPolicy(ctx context.Context, tx pgx.Tx, school string) (bool, string, error) {
+func requireGroupsEnabled(ctx context.Context, tx pgx.Tx, school string) (string, error) {
 	rows, err := sqlc.New(tx).Settings(ctx, school)
 	if err != nil {
-		return false, "", err
+		return "", err
 	}
 	values, err := app.ResolvePolicies(rows, school, []app.Definition{enabledSpec, modeSpec})
 	if err != nil {
-		return false, "", err
+		return "", err
 	}
-	en, _ := app.PolicyValue(values, enabledSpec)
+	if en, _ := app.PolicyValue(values, enabledSpec); !en {
+		return "", app.Forbidden()
+	}
 	md, _ := app.PolicyValue(values, modeSpec)
-	return en, md, nil
+	return md, nil
 }
 
 func requireActiveRole(ctx context.Context, q *sqlc.Queries, groupID, uid string, roles ...string) (sqlc.GetGroupMemberRow, error) {
@@ -123,6 +125,46 @@ func requireActiveRole(ctx context.Context, q *sqlc.Queries, groupID, uid string
 		return m, app.Forbidden()
 	}
 	return m, nil
+}
+
+func requireOwner(ctx context.Context, q *sqlc.Queries, g sqlc.LockGroupRow, uid string) error {
+	if g.OwnerID != uid {
+		return app.Forbidden()
+	}
+	_, err := requireActiveRole(ctx, q, g.ID, uid, "owner")
+	return err
+}
+
+func addActiveMember(ctx context.Context, q *sqlc.Queries, groupID, uid string, cancelPending bool) error {
+	if err := q.UpsertGroupMember(ctx, sqlc.UpsertGroupMemberParams{
+		GroupID: groupID,
+		UserID:  uid,
+		Role:    "member",
+	}); err != nil {
+		return err
+	}
+	if err := q.AdjustGroupMemberCount(ctx, sqlc.AdjustGroupMemberCountParams{ID: groupID, Delta: 1}); err != nil {
+		return err
+	}
+	if cancelPending {
+		return q.CancelPendingGroupRequest(ctx, sqlc.CancelPendingGroupRequestParams{GroupID: groupID, ApplicantID: uid})
+	}
+	return nil
+}
+
+func lockGroupInTx(ctx context.Context, tx pgx.Tx, a *app.API, opID, groupID, uid string, policy app.UserWritePolicy) (sqlc.LockGroupRow, error) {
+	if err := app.LockUserInTx(ctx, tx, uid, policy); err != nil {
+		return sqlc.LockGroupRow{}, err
+	}
+	q := sqlc.New(tx)
+	school, err := q.GroupSchoolByID(ctx, groupID)
+	if err != nil {
+		return sqlc.LockGroupRow{}, err
+	}
+	if prob := a.CheckGuardScope(ctx, opID, school); prob != nil {
+		return sqlc.LockGroupRow{}, prob
+	}
+	return q.LockGroup(ctx, groupID)
 }
 
 func mutateGroup[T any](
@@ -144,24 +186,8 @@ func mutateGroup[T any](
 		Request: req,
 		TTL:     ttl,
 		Authorize: func(tx pgx.Tx) error {
-			if err := app.LockUserInTx(ctx, tx, uid, policy); err != nil {
-				return err
-			}
-			q := sqlc.New(tx)
-			school, err := q.GroupSchoolByID(ctx, groupID)
-			if errors.Is(err, pgx.ErrNoRows) {
-				if prob := a.CheckGuardScopeTx(ctx, tx, opID, ""); prob != nil {
-					return prob
-				}
-				return pgx.ErrNoRows
-			}
-			if err != nil {
-				return err
-			}
-			if prob := a.CheckGuardScopeTx(ctx, tx, opID, school); prob != nil {
-				return prob
-			}
-			locked, err = q.LockGroup(ctx, groupID)
+			var err error
+			locked, err = lockGroupInTx(ctx, tx, a, opID, groupID, uid, policy)
 			if err != nil {
 				return err
 			}
@@ -200,12 +226,9 @@ func (e *Extension) registerWrites(a *app.API) {
 			if err != nil {
 				return GroupReceipt{}, err
 			}
-			en, mode, err := readGroupPolicy(ctx, tx, in.School)
+			mode, err := requireGroupsEnabled(ctx, tx, in.School)
 			if err != nil {
 				return GroupReceipt{}, err
-			}
-			if !en {
-				return GroupReceipt{}, app.Forbidden()
 			}
 			schoolRow, err := q.LockGroupSchool(ctx, sqlc.LockGroupSchoolParams{
 				School: in.School,
@@ -275,7 +298,7 @@ func (e *Extension) registerWrites(a *app.API) {
 		}))
 	})
 
-	app.Register(a, op("PATCH", basePath+"/{id}", "updateGroup"), writeDeferred, func(ctx context.Context, in *struct {
+	app.Register(a, op("PATCH", basePath+"/{id}", "updateGroup"), writePolicy, func(ctx context.Context, in *struct {
 		app.ResourceID
 		Mutation
 		Body UpdateGroupBody
@@ -285,10 +308,7 @@ func (e *Extension) registerWrites(a *app.API) {
 				if !g.SchoolActive {
 					return app.NotFound()
 				}
-				if g.OwnerID != uid {
-					return app.Forbidden()
-				}
-				if _, err := requireActiveRole(ctx, sqlc.New(tx), g.ID, uid, "owner"); err != nil {
+				if err := requireOwner(ctx, sqlc.New(tx), g, uid); err != nil {
 					return err
 				}
 				if in.Body.Archive {
@@ -314,15 +334,9 @@ func (e *Extension) registerWrites(a *app.API) {
 					}
 					return GroupReceipt{ID: g.ID, Code: g.ShortCode, State: tr.State, Revision: tr.Revision}, nil
 				}
-				if g.State != "published" && g.State != "pending" {
-					return GroupReceipt{}, app.Conflict()
-				}
-				en, mode, err := readGroupPolicy(ctx, tx, g.School)
+				mode, err := requireGroupsEnabled(ctx, tx, g.School)
 				if err != nil {
 					return GroupReceipt{}, err
-				}
-				if !en {
-					return GroupReceipt{}, app.Forbidden()
 				}
 				name := g.Name
 				if in.Body.Name != "" {
@@ -390,8 +404,6 @@ func (e *Extension) registerWrites(a *app.API) {
 				}
 				rec := GroupReceipt{ID: g.ID, Code: g.ShortCode, State: upd.State, Revision: upd.Revision}
 				searchText := g.ShortCode + " " + name + " " + desc
-				// Always sync open moderation tasks (incrementing task revision & target_revision)
-				// before optionally enqueueing a new group_submit task.
 				if err := q.SyncGroupTasks(ctx, sqlc.SyncGroupTasksParams{
 					TargetID:   g.ID,
 					Revision:   upd.Revision,
@@ -418,7 +430,7 @@ func (e *Extension) registerWrites(a *app.API) {
 			})
 	})
 
-	app.Register(a, op("POST", basePath+"/{id}/join", "joinGroup"), writeDeferred, func(ctx context.Context, in *struct {
+	app.Register(a, op("POST", basePath+"/{id}/join", "joinGroup"), writePolicy, func(ctx context.Context, in *struct {
 		app.ResourceID
 		Mutation
 		Body JoinGroupBody
@@ -435,15 +447,8 @@ func (e *Extension) registerWrites(a *app.API) {
 			},
 			func(tx pgx.Tx, uid string, g sqlc.LockGroupRow) (JoinGroupResult, error) {
 				q := sqlc.New(tx)
-				if g.State != "published" || g.Visibility != "school" {
-					return JoinGroupResult{}, app.NotFound()
-				}
-				en, _, err := readGroupPolicy(ctx, tx, g.School)
-				if err != nil {
+				if _, err := requireGroupsEnabled(ctx, tx, g.School); err != nil {
 					return JoinGroupResult{}, err
-				}
-				if !en {
-					return JoinGroupResult{}, app.Forbidden()
 				}
 				member, merr := q.GetGroupMember(ctx, sqlc.GetGroupMemberParams{GroupID: g.ID, UserID: uid})
 				if merr == nil && member.Status == "active" {
@@ -452,24 +457,11 @@ func (e *Extension) registerWrites(a *app.API) {
 				if merr != nil && !errors.Is(merr, pgx.ErrNoRows) {
 					return JoinGroupResult{}, merr
 				}
-				if g.JoinMode == "invite_only" {
-					return JoinGroupResult{}, app.Forbidden()
-				}
 				if g.MemberCount >= g.MemberLimit {
 					return JoinGroupResult{}, app.Conflict()
 				}
 				if g.JoinMode == "open" {
-					if err := q.UpsertGroupMember(ctx, sqlc.UpsertGroupMemberParams{
-						GroupID: g.ID,
-						UserID:  uid,
-						Role:    "member",
-					}); err != nil {
-						return JoinGroupResult{}, err
-					}
-					if err := q.AdjustGroupMemberCount(ctx, sqlc.AdjustGroupMemberCountParams{ID: g.ID, Delta: 1}); err != nil {
-						return JoinGroupResult{}, err
-					}
-					if err := q.CancelPendingGroupRequest(ctx, sqlc.CancelPendingGroupRequestParams{GroupID: g.ID, ApplicantID: uid}); err != nil {
+					if err := addActiveMember(ctx, q, g.ID, uid, true); err != nil {
 						return JoinGroupResult{}, err
 					}
 					return JoinGroupResult{Status: "joined", GroupID: g.ID, ShortCode: g.ShortCode}, nil
@@ -503,7 +495,7 @@ func (e *Extension) registerWrites(a *app.API) {
 			})
 	})
 
-	app.Register(a, op("POST", basePath+"/join-by-invite", "joinGroupByInvite"), writeDeferred, func(ctx context.Context, in *struct {
+	app.Register(a, op("POST", basePath+"/join-by-invite", "joinGroupByInvite"), writePolicy, func(ctx context.Context, in *struct {
 		Mutation
 		Body JoinByInviteBody
 	}) (*out[JoinGroupResult], error) {
@@ -527,19 +519,15 @@ func (e *Extension) registerWrites(a *app.API) {
 				q := sqlc.New(tx)
 				row, err := q.GroupSchoolByInviteHash(ctx, codeHash)
 				if errors.Is(err, pgx.ErrNoRows) {
-					if prob := a.CheckGuardScopeTx(ctx, tx, "joinGroupByInvite", ""); prob != nil {
-						return prob
-					}
 					return app.NotFound()
 				}
 				if err != nil {
 					return err
 				}
-				if prob := a.CheckGuardScopeTx(ctx, tx, "joinGroupByInvite", row.School); prob != nil {
+				if prob := a.CheckGuardScope(ctx, "joinGroupByInvite", row.School); prob != nil {
 					return prob
 				}
-				// Lock core.groups BEFORE core.group_invites to match global lock order
-				// and re-verify group publication state before idempotent replay lookup.
+				// Lock core.groups BEFORE core.group_invites to match global lock order.
 				lockedGroup, err = q.LockGroup(ctx, row.GroupID)
 				if err != nil {
 					return err
@@ -553,12 +541,8 @@ func (e *Extension) registerWrites(a *app.API) {
 		return reply(app.RunAuthorized(ctx, opts, func(tx pgx.Tx) (JoinGroupResult, error) {
 			g := lockedGroup
 			q := sqlc.New(tx)
-			en, _, err := readGroupPolicy(ctx, tx, g.School)
-			if err != nil {
+			if _, err := requireGroupsEnabled(ctx, tx, g.School); err != nil {
 				return JoinGroupResult{}, err
-			}
-			if !en {
-				return JoinGroupResult{}, app.Forbidden()
 			}
 			inv, err := q.LockGroupInviteByHash(ctx, codeHash)
 			if err != nil {
@@ -584,24 +568,14 @@ func (e *Extension) registerWrites(a *app.API) {
 			if inc != 1 {
 				return JoinGroupResult{}, app.Conflict()
 			}
-			if err := q.UpsertGroupMember(ctx, sqlc.UpsertGroupMemberParams{
-				GroupID: g.ID,
-				UserID:  uid,
-				Role:    "member",
-			}); err != nil {
-				return JoinGroupResult{}, err
-			}
-			if err := q.AdjustGroupMemberCount(ctx, sqlc.AdjustGroupMemberCountParams{ID: g.ID, Delta: 1}); err != nil {
-				return JoinGroupResult{}, err
-			}
-			if err := q.CancelPendingGroupRequest(ctx, sqlc.CancelPendingGroupRequestParams{GroupID: g.ID, ApplicantID: uid}); err != nil {
+			if err := addActiveMember(ctx, q, g.ID, uid, true); err != nil {
 				return JoinGroupResult{}, err
 			}
 			return JoinGroupResult{Status: "joined", GroupID: g.ID, ShortCode: g.ShortCode}, nil
 		}))
 	})
 
-	app.Register(a, op("POST", basePath+"/{id}/leave", "leaveGroup"), writeDeferred, func(ctx context.Context, in *struct {
+	app.Register(a, op("POST", basePath+"/{id}/leave", "leaveGroup"), writePolicy, func(ctx context.Context, in *struct {
 		app.ResourceID
 		Mutation
 	}) (*out[GroupReceipt], error) {
@@ -615,8 +589,7 @@ func (e *Extension) registerWrites(a *app.API) {
 				if merr != nil {
 					return GroupReceipt{}, merr
 				}
-				state := g.State
-				rev := g.Revision
+				state, rev := g.State, g.Revision
 				if member.Role == "owner" {
 					owners, err := q.CountGroupOwners(ctx, g.ID)
 					if err != nil {
@@ -626,8 +599,6 @@ func (e *Extension) registerWrites(a *app.API) {
 						if g.MemberCount > 1 {
 							return GroupReceipt{}, app.Conflict()
 						}
-						// Only previously-published solo groups become 'archived'; pending/hidden/removed become 'removed'
-						// and always fail open moderation tasks (including appeals) so ownerless groups cannot be re-published.
 						if g.State == "published" {
 							tr, err := archivePublishedGroup(ctx, q, g)
 							if err != nil {
@@ -637,9 +608,7 @@ func (e *Extension) registerWrites(a *app.API) {
 						} else {
 							if g.State != "removed" {
 								tr, err := q.TransitionGroupState(ctx, sqlc.TransitionGroupStateParams{
-									ID:             g.ID,
-									State:          "removed",
-									DecisionReason: "",
+									ID: g.ID, State: "removed", DecisionReason: "",
 								})
 								if err != nil {
 									return GroupReceipt{}, err
@@ -656,9 +625,7 @@ func (e *Extension) registerWrites(a *app.API) {
 					}
 				}
 				affected, err := q.RemoveGroupMember(ctx, sqlc.RemoveGroupMemberParams{
-					GroupID: g.ID,
-					UserID:  uid,
-					Status:  "left",
+					GroupID: g.ID, UserID: uid, Status: "left",
 				})
 				if err != nil {
 					return GroupReceipt{}, err
@@ -672,20 +639,17 @@ func (e *Extension) registerWrites(a *app.API) {
 			})
 	})
 
-	app.Register(a, op("PATCH", basePath+"/{id}/members/{user_id}", "updateGroupMember"), writeDeferred, func(ctx context.Context, in *struct {
+	app.Register(a, op("PATCH", basePath+"/{id}/members/{user_id}", "updateGroupMember"), writePolicy, func(ctx context.Context, in *struct {
 		app.ResourceID
 		TargetUser string `path:"user_id" format:"uuid"`
 		Mutation
 		Body UpdateMemberBody
 	}) (*out[GroupReceipt], error) {
-		var actorUUID, targetUUID pgtype.UUID
-		if err := actorUUID.Scan(app.Current(ctx).ID); err != nil || !actorUUID.Valid {
+		targetCanonical := strings.ToLower(strings.TrimSpace(in.TargetUser))
+		if strings.EqualFold(targetCanonical, app.Current(ctx).ID) {
 			return nil, app.Invalid()
 		}
-		if err := targetUUID.Scan(in.TargetUser); err != nil || !targetUUID.Valid || targetUUID.Bytes == actorUUID.Bytes {
-			return nil, app.Invalid()
-		}
-		targetCanonical := targetUUID.String()
+		var actor sqlc.GetGroupMemberRow
 		return mutateGroup(ctx, a, "updateGroupMember", "member:"+in.ID, in.ID, in.Key, app.UserActiveOnly, 0, []any{in.ID, targetCanonical, in.Body},
 			func(tx pgx.Tx, uid string, g sqlc.LockGroupRow) error {
 				if !g.SchoolActive {
@@ -695,18 +659,16 @@ func (e *Extension) registerWrites(a *app.API) {
 					return app.Conflict()
 				}
 				q := sqlc.New(tx)
+				var err error
 				switch in.Body.Action {
 				case "set_admin", "set_member":
 					if g.OwnerID != uid {
 						return app.Forbidden()
 					}
-					_, err := requireActiveRole(ctx, q, g.ID, uid, "owner")
+					actor, err = requireActiveRole(ctx, q, g.ID, uid, "owner")
 					return err
 				case "transfer_owner", "remove":
-					// transfer_owner turns the caller from owner into admin upon first commit,
-					// so Authorize allows active owner/admin (preventing demoted/removed replay)
-					// while fn enforces strict current owner on first execution.
-					_, err := requireActiveRole(ctx, q, g.ID, uid, "owner", "admin")
+					actor, err = requireActiveRole(ctx, q, g.ID, uid, "owner", "admin")
 					return err
 				default:
 					return app.Invalid()
@@ -714,13 +676,6 @@ func (e *Extension) registerWrites(a *app.API) {
 			},
 			func(tx pgx.Tx, uid string, g sqlc.LockGroupRow) (GroupReceipt, error) {
 				q := sqlc.New(tx)
-				if g.State != "published" {
-					return GroupReceipt{}, app.Conflict()
-				}
-				actor, err := requireActiveRole(ctx, q, g.ID, uid, "owner", "admin")
-				if err != nil {
-					return GroupReceipt{}, err
-				}
 				target, terr := q.GetGroupMember(ctx, sqlc.GetGroupMemberParams{GroupID: g.ID, UserID: targetCanonical})
 				if errors.Is(terr, pgx.ErrNoRows) || (terr == nil && target.Status != "active") {
 					return GroupReceipt{}, app.NotFound()
@@ -730,14 +685,14 @@ func (e *Extension) registerWrites(a *app.API) {
 				}
 				switch in.Body.Action {
 				case "set_admin":
-					if actor.Role != "owner" || target.Role == "owner" {
+					if target.Role == "owner" {
 						return GroupReceipt{}, app.Forbidden()
 					}
 					if _, err := q.UpdateGroupMemberRole(ctx, sqlc.UpdateGroupMemberRoleParams{GroupID: g.ID, UserID: targetCanonical, Role: "admin"}); err != nil {
 						return GroupReceipt{}, err
 					}
 				case "set_member":
-					if actor.Role != "owner" || target.Role == "owner" {
+					if target.Role == "owner" {
 						return GroupReceipt{}, app.Forbidden()
 					}
 					if _, err := q.UpdateGroupMemberRole(ctx, sqlc.UpdateGroupMemberRoleParams{GroupID: g.ID, UserID: targetCanonical, Role: "member"}); err != nil {
@@ -781,8 +736,6 @@ func (e *Extension) registerWrites(a *app.API) {
 							return GroupReceipt{}, err
 						}
 					}
-				default:
-					return GroupReceipt{}, app.Invalid()
 				}
 				if err := a.NotifyTx(ctx, tx, app.NotificationEvent{
 					OwnerID:      targetCanonical,
@@ -799,7 +752,7 @@ func (e *Extension) registerWrites(a *app.API) {
 			})
 	})
 
-	app.Register(a, op("POST", basePath+"/{id}/requests/{request_id}/decide", "decideGroupJoinRequest"), writeDeferred, func(ctx context.Context, in *struct {
+	app.Register(a, op("POST", basePath+"/{id}/requests/{request_id}/decide", "decideGroupJoinRequest"), writePolicy, func(ctx context.Context, in *struct {
 		app.ResourceID
 		RequestID string `path:"request_id" format:"uuid"`
 		Mutation
@@ -818,9 +771,6 @@ func (e *Extension) registerWrites(a *app.API) {
 			},
 			func(tx pgx.Tx, uid string, g sqlc.LockGroupRow) (JoinRequestDecisionReceipt, error) {
 				q := sqlc.New(tx)
-				if g.State != "published" {
-					return JoinRequestDecisionReceipt{}, app.Conflict()
-				}
 				reqRow, err := q.LockGroupJoinRequest(ctx, sqlc.LockGroupJoinRequestParams{ID: in.RequestID, GroupID: g.ID})
 				if err != nil {
 					return JoinRequestDecisionReceipt{}, err
@@ -834,12 +784,8 @@ func (e *Extension) registerWrites(a *app.API) {
 					if g.JoinMode != "approval" || g.Visibility != "school" {
 						return JoinRequestDecisionReceipt{}, app.Conflict()
 					}
-					en, _, err := readGroupPolicy(ctx, tx, g.School)
-					if err != nil {
+					if _, err := requireGroupsEnabled(ctx, tx, g.School); err != nil {
 						return JoinRequestDecisionReceipt{}, err
-					}
-					if !en {
-						return JoinRequestDecisionReceipt{}, app.Forbidden()
 					}
 					if !reqRow.ApplicantActive {
 						return JoinRequestDecisionReceipt{}, app.Conflict()
@@ -855,14 +801,7 @@ func (e *Extension) registerWrites(a *app.API) {
 						if g.MemberCount >= g.MemberLimit {
 							return JoinRequestDecisionReceipt{}, app.Conflict()
 						}
-						if err := q.UpsertGroupMember(ctx, sqlc.UpsertGroupMemberParams{
-							GroupID: g.ID,
-							UserID:  reqRow.ApplicantID,
-							Role:    "member",
-						}); err != nil {
-							return JoinRequestDecisionReceipt{}, err
-						}
-						if err := q.AdjustGroupMemberCount(ctx, sqlc.AdjustGroupMemberCountParams{ID: g.ID, Delta: 1}); err != nil {
+						if err := addActiveMember(ctx, q, g.ID, reqRow.ApplicantID, false); err != nil {
 							return JoinRequestDecisionReceipt{}, err
 						}
 					}
@@ -897,13 +836,11 @@ func (e *Extension) registerWrites(a *app.API) {
 			})
 	})
 
-	app.Register(a, op("POST", basePath+"/{id}/invites", "createGroupInvite"), writeDeferred, func(ctx context.Context, in *struct {
+	app.Register(a, op("POST", basePath+"/{id}/invites", "createGroupInvite"), writePolicy, func(ctx context.Context, in *struct {
 		app.ResourceID
 		Mutation
 		Body CreateInviteBody
 	}) (*out[GroupInvite], error) {
-		// Hold raw plaintext invite code ONLY in request memory for the initial commit;
-		// never persist it into platform.idempotency_replays.response_body.
 		var plainCode string
 		res, err := mutateGroup(ctx, a, "createGroupInvite", "invite:"+in.ID, in.ID, in.Key, app.UserActiveOnly, 10*time.Minute, in,
 			func(tx pgx.Tx, uid string, g sqlc.LockGroupRow) error {
@@ -918,12 +855,8 @@ func (e *Extension) registerWrites(a *app.API) {
 			},
 			func(tx pgx.Tx, uid string, g sqlc.LockGroupRow) (GroupInvite, error) {
 				q := sqlc.New(tx)
-				en, _, err := readGroupPolicy(ctx, tx, g.School)
-				if err != nil {
+				if _, err := requireGroupsEnabled(ctx, tx, g.School); err != nil {
 					return GroupInvite{}, err
-				}
-				if !en {
-					return GroupInvite{}, app.Forbidden()
 				}
 				activeCount, err := q.CountActiveGroupInvites(ctx, g.ID)
 				if err != nil {
@@ -974,41 +907,24 @@ func (e *Extension) registerWrites(a *app.API) {
 		return res, err
 	})
 
-	app.Register(a, op("DELETE", basePath+"/{id}/invites/{invite_id}", "revokeGroupInvite"), writeDeferred, func(ctx context.Context, in *struct {
+	app.Register(a, op("DELETE", basePath+"/{id}/invites/{invite_id}", "revokeGroupInvite"), writePolicy, func(ctx context.Context, in *struct {
 		app.ResourceID
 		InviteID string `path:"invite_id" format:"uuid"`
 	}) (*struct{}, error) {
 		uid := app.Current(ctx).ID
 		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
-			if err := app.LockUserInTx(ctx, tx, uid, app.UserActiveOnly); err != nil {
-				return err
-			}
-			q := sqlc.New(tx)
-			school, serr := q.GroupSchoolByID(ctx, in.ID)
-			if errors.Is(serr, pgx.ErrNoRows) {
-				if prob := a.CheckGuardScopeTx(ctx, tx, "revokeGroupInvite", ""); prob != nil {
-					return prob
-				}
-				return pgx.ErrNoRows
-			}
-			if serr != nil {
-				return serr
-			}
-			if prob := a.CheckGuardScopeTx(ctx, tx, "revokeGroupInvite", school); prob != nil {
-				return prob
-			}
-			g, err := q.LockGroup(ctx, in.ID)
+			g, err := lockGroupInTx(ctx, tx, a, "revokeGroupInvite", in.ID, uid, app.UserActiveOnly)
 			if err != nil {
 				return err
 			}
 			if !g.SchoolActive || g.State == "removed" {
 				return app.NotFound()
 			}
+			q := sqlc.New(tx)
 			actor, err := requireActiveRole(ctx, q, g.ID, uid, "owner", "admin")
 			if err != nil {
 				return err
 			}
-			// Non-owner admins cannot inspect or mutate pending/hidden groups; active owner may revoke invites for safety.
 			if g.State != "published" && (actor.Role != "owner" || g.OwnerID != uid) {
 				return app.NotFound()
 			}
@@ -1024,7 +940,7 @@ func (e *Extension) registerWrites(a *app.API) {
 		return &struct{}{}, app.ResourceError(err)
 	})
 
-	app.Register(a, op("POST", basePath+"/{id}/announcements", "createGroupAnnouncement"), writeDeferred, func(ctx context.Context, in *struct {
+	app.Register(a, op("POST", basePath+"/{id}/announcements", "createGroupAnnouncement"), writePolicy, func(ctx context.Context, in *struct {
 		app.ResourceID
 		Mutation
 		Body CreateAnnouncementBody
@@ -1046,14 +962,10 @@ func (e *Extension) registerWrites(a *app.API) {
 				if title == "" || body == "" {
 					return GroupAnnouncement{}, app.Invalid()
 				}
-				q := sqlc.New(tx)
-				en, _, err := readGroupPolicy(ctx, tx, g.School)
-				if err != nil {
+				if _, err := requireGroupsEnabled(ctx, tx, g.School); err != nil {
 					return GroupAnnouncement{}, err
 				}
-				if !en {
-					return GroupAnnouncement{}, app.Forbidden()
-				}
+				q := sqlc.New(tx)
 				row, err := q.CreateGroupAnnouncement(ctx, sqlc.CreateGroupAnnouncementParams{
 					GroupID:  g.ID,
 					AuthorID: uid,
@@ -1097,36 +1009,20 @@ func (e *Extension) registerWrites(a *app.API) {
 			})
 	})
 
-	app.Register(a, op("DELETE", basePath+"/{id}/announcements/{announcement_id}", "deleteGroupAnnouncement"), writeDeferred, func(ctx context.Context, in *struct {
+	app.Register(a, op("DELETE", basePath+"/{id}/announcements/{announcement_id}", "deleteGroupAnnouncement"), writePolicy, func(ctx context.Context, in *struct {
 		app.ResourceID
 		AnnouncementID string `path:"announcement_id" format:"uuid"`
 	}) (*struct{}, error) {
 		uid := app.Current(ctx).ID
 		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
-			if err := app.LockUserInTx(ctx, tx, uid, app.UserActiveOnly); err != nil {
-				return err
-			}
-			q := sqlc.New(tx)
-			school, serr := q.GroupSchoolByID(ctx, in.ID)
-			if errors.Is(serr, pgx.ErrNoRows) {
-				if prob := a.CheckGuardScopeTx(ctx, tx, "deleteGroupAnnouncement", ""); prob != nil {
-					return prob
-				}
-				return pgx.ErrNoRows
-			}
-			if serr != nil {
-				return serr
-			}
-			if prob := a.CheckGuardScopeTx(ctx, tx, "deleteGroupAnnouncement", school); prob != nil {
-				return prob
-			}
-			g, err := q.LockGroup(ctx, in.ID)
+			g, err := lockGroupInTx(ctx, tx, a, "deleteGroupAnnouncement", in.ID, uid, app.UserActiveOnly)
 			if err != nil {
 				return err
 			}
 			if !g.SchoolActive || g.State != "published" {
 				return app.NotFound()
 			}
+			q := sqlc.New(tx)
 			if _, err := requireActiveRole(ctx, q, g.ID, uid, "owner", "admin"); err != nil {
 				return err
 			}
@@ -1145,7 +1041,7 @@ func (e *Extension) registerWrites(a *app.API) {
 		return &struct{}{}, app.ResourceError(err)
 	})
 
-	app.Register(a, op("POST", basePath+"/{id}/report", "reportGroup"), writeDeferred, func(ctx context.Context, in *struct {
+	app.Register(a, op("POST", basePath+"/{id}/report", "reportGroup"), writePolicy, func(ctx context.Context, in *struct {
 		app.ResourceID
 		Mutation
 		Body ReportGroupBody
@@ -1157,10 +1053,7 @@ func (e *Extension) registerWrites(a *app.API) {
 				}
 				q := sqlc.New(tx)
 				if in.Body.Kind == "appeal" {
-					if g.OwnerID != uid {
-						return app.Forbidden()
-					}
-					if _, err := requireActiveRole(ctx, q, g.ID, uid, "owner"); err != nil {
+					if err := requireOwner(ctx, q, g, uid); err != nil {
 						return err
 					}
 					if g.State != "hidden" && g.State != "removed" {
@@ -1187,26 +1080,12 @@ func (e *Extension) registerWrites(a *app.API) {
 				if in.Body.Category != "" && moderation.CategoryCode(in.Body.Category) == "" {
 					return GroupReceipt{}, app.Invalid()
 				}
-				q := sqlc.New(tx)
-				kind := "group_report"
+				kind := "group_appeal"
 				if in.Body.Kind == "report" {
 					if moderation.CategoryCode(in.Body.Category) == "" {
 						return GroupReceipt{}, app.Invalid()
 					}
-					if g.State != "published" {
-						return GroupReceipt{}, app.NotFound()
-					}
-					if g.Visibility != "school" {
-						m, merr := q.GetGroupMember(ctx, sqlc.GetGroupMemberParams{GroupID: g.ID, UserID: uid})
-						if merr != nil || m.Status != "active" {
-							return GroupReceipt{}, app.NotFound()
-						}
-					}
-				} else {
-					kind = "group_appeal"
-					if g.State != "hidden" && g.State != "removed" {
-						return GroupReceipt{}, app.Forbidden()
-					}
+					kind = "group_report"
 				}
 				taskID, err := moderation.Enqueue(ctx, tx, sqlc.QueueTaskParams{
 					Module:     "groups",

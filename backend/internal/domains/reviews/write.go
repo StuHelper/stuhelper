@@ -218,7 +218,7 @@ func (w Writer) Edit(ctx context.Context, code string, expected int32, edit Edit
 		return Review{}, err
 	}
 	if w.api != nil {
-		if prob := w.api.CheckGuardScopeTx(ctx, w.Tx, "editReview", r.School); prob != nil {
+		if prob := w.api.CheckGuardScope(ctx, "editReview", r.School); prob != nil {
 			return Review{}, prob
 		}
 	}
@@ -391,7 +391,7 @@ func (w Writer) Vote(ctx context.Context, code string, vote int16) (VoteResult, 
 		return VoteResult{}, err
 	}
 	if w.api != nil {
-		if prob := w.api.CheckGuardScopeTx(ctx, w.Tx, "voteReview", r.School); prob != nil {
+		if prob := w.api.CheckGuardScope(ctx, "voteReview", r.School); prob != nil {
 			return VoteResult{}, prob
 		}
 	}

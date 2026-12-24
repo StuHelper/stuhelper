@@ -2242,7 +2242,7 @@ export interface components {
         UpdateGroupBody: { archive?: boolean; description?: string; expected_revision: number; join_mode?: "open" | "approval" | "invite_only"; kind?: "study" | "club" | "course" | "project" | "interest"; member_limit?: number; name?: string; tags?: string[] | null; visibility?: "school" | "members_only"; };
         UpdateMemberBody: { action: "set_admin" | "set_member" | "transfer_owner" | "remove"; };
         UpdateOAuthAppBody: { allowed_scopes?: string[]; description?: string; expected_revision: number; grant_types?: string[]; homepage_url?: string; name?: string; redirect_uris?: string[]; };
-        UpdateWebhookBody: { description?: string; enabled?: boolean; events?: string[] | null; expected_revision: number; };
+        UpdateWebhookBody: { description?: string; enabled?: boolean; events?: string[]; expected_revision: number; };
         Upload: { asset_id?: string; declared_size: number; detected_mime?: string; filename: string; id: string; sha256?: string; state: string; uploaded_bytes: number; };
         Version: {
             attributes?: { [key: string]: unknown; };
@@ -4888,7 +4888,7 @@ export interface operations {
     revokeMyOAuthGrant: {
         parameters: {
             query?: { grant_id?: string; };
-            header?: { "Idempotency-Key"?: string; };
+            header?: never;
             path: { id: string; };
             cookie?: never;
         };

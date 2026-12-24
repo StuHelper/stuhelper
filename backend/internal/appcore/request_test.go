@@ -622,18 +622,7 @@ func TestSchoolPathNormalizationAndPerAPIHooks(t *testing.T) {
 		t.Fatalf("cross-API hook bleed: seenA=%v seenB=%v", seenA, seenB)
 	}
 
-	// 4. DeferredSchoolScope requires Guard == Protected.
-	badDeferred := RoutePolicy{Auth: Member, Cache: CacheNoStore, Guard: None, Consent: Required, DeferredSchoolScope: true}
-	if badDeferred.valid() {
-		t.Fatal("DeferredSchoolScope with Guard=None must be invalid")
-	}
-	goodDeferred := badDeferred
-	goodDeferred.Guard = Protected
-	if !goodDeferred.valid() {
-		t.Fatal("DeferredSchoolScope with Guard=Protected must be valid")
-	}
-
-	// 5. GuardHook 503 and 499 problems pass through unchanged; unexpected statuses map to 500.
+	// 4. GuardHook 503 and 499 problems pass through unchanged; unexpected statuses map to 500.
 	for _, tc := range []struct {
 		name   string
 		prob   *Problem

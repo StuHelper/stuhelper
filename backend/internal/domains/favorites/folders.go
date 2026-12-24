@@ -19,7 +19,6 @@ const base = "/api/v1/favorites"
 
 var read = app.RoutePolicy{Auth: app.Member, Cache: app.CachePrivateETag, Guard: app.None, Consent: app.Required}
 var write = app.RoutePolicy{Auth: app.Member, Cache: app.CacheNoStore, Guard: app.Protected, Consent: app.Required}
-var writeDeferred = app.RoutePolicy{Auth: app.Member, Cache: app.CacheNoStore, Guard: app.Protected, Consent: app.Required, DeferredSchoolScope: true}
 
 func op(m, path, id string) app.Operation {
 	return app.Operation{Method: m, Path: base + path, OperationID: id}
@@ -63,9 +62,9 @@ func prepare(ctx context.Context, tx pgx.Tx) (owner, error) {
 	return o, err
 }
 func run[T any](ctx context.Context, a *app.API, action, key string, request any, fn func(pgx.Tx, owner) (T, error)) (*out[T], error) {
-	return runScoped(ctx, a, action, key, request, nil, fn)
+	return runScoped(ctx, a, action, key, request, nil, nil, fn)
 }
-func runScoped[T any](ctx context.Context, a *app.API, action, key string, request any, authorize func(pgx.Tx) error, fn func(pgx.Tx, owner) (T, error)) (*out[T], error) {
+func runScoped[T any](ctx context.Context, a *app.API, action, key string, request any, authorize func(pgx.Tx) error, authorizeReplay func(pgx.Tx, []byte) error, fn func(pgx.Tx, owner) (T, error)) (*out[T], error) {
 	uid := app.Current(ctx).ID
 	opts := app.ReplayOptions{
 		Pool:    a.Pool(),
@@ -81,6 +80,7 @@ func runScoped[T any](ctx context.Context, a *app.API, action, key string, reque
 			}
 			return nil
 		},
+		AuthorizeReplay: authorizeReplay,
 	}
 	return reply(app.RunAuthorized(ctx, opts, func(tx pgx.Tx) (T, error) {
 		o, err := prepare(ctx, tx)

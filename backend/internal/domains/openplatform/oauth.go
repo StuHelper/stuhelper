@@ -511,15 +511,6 @@ func (e *Extension) registerOAuth(a *app.API) {
 				e.provider.WriteAccessError(r.Context(), w, nil, fosite.ErrInvalidRequest)
 				return
 			}
-			// Reject user-only scopes on client_credentials grant before provider issues tokens.
-			if r.PostForm.Get("grant_type") == "client_credentials" {
-				for _, sc := range strings.Fields(r.PostForm.Get("scope")) {
-					if !slices.Contains(clientCredentialsScopes, sc) {
-						e.provider.WriteAccessError(r.Context(), w, nil, fosite.ErrInvalidScope)
-						return
-					}
-				}
-			}
 			sess := &fosite.DefaultSession{}
 			ar, err := e.provider.NewAccessRequest(r.Context(), r, sess)
 			if err != nil {

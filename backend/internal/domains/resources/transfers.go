@@ -354,19 +354,19 @@ func (c *countingWriter) Write(p []byte) (int, error) {
 }
 
 type packageEntryFinish struct {
-	onFinish  func(context.Context, app.FileTransferOutcome)
-	dataStart int64
-	dataEnd   int64
+	onFinish func(context.Context, app.FileTransferOutcome)
+	size     int64
+	flushed  bool
 }
 
 func (e *Extension) transfers(a *app.API) {
-	app.Register(a, streamOp(base+"/{short_code}/files/{file_id}/download", "downloadResourceFile"), writeDeferred, func(ctx context.Context, i *memberDownloadFile) (*huma.StreamResponse, error) {
+	app.Register(a, streamOp(base+"/{short_code}/files/{file_id}/download", "downloadResourceFile"), write, func(ctx context.Context, i *memberDownloadFile) (*huma.StreamResponse, error) {
 		return e.serve(ctx, a, "downloadResourceFile", lookup{id: i.ID, code: i.Code, school: i.School}, i.Range, false)
 	})
-	app.Register(a, streamOp(base+"/{short_code}/files/{file_id}/preview", "previewResourceFile"), writeDeferred, func(ctx context.Context, i *memberFile) (*huma.StreamResponse, error) {
+	app.Register(a, streamOp(base+"/{short_code}/files/{file_id}/preview", "previewResourceFile"), write, func(ctx context.Context, i *memberFile) (*huma.StreamResponse, error) {
 		return e.serve(ctx, a, "previewResourceFile", lookup{id: i.ID, code: i.Code, school: i.School}, i.Range, true)
 	})
-	app.Register(a, op("POST", base+"/{short_code}/files/{file_id}/download-ticket", "createResourceFileDownloadTicket"), writeDeferred, func(ctx context.Context, i *downloadTicketInput) (*out[downloadTicketResult], error) {
+	app.Register(a, op("POST", base+"/{short_code}/files/{file_id}/download-ticket", "createResourceFileDownloadTicket"), write, func(ctx context.Context, i *downloadTicketInput) (*out[downloadTicketResult], error) {
 		o, err := e.resolve(ctx, a.Queries(), lookup{id: i.ID, code: i.Code, school: i.School})
 		if err != nil {
 			return nil, err
@@ -410,8 +410,8 @@ func (e *Extension) transfers(a *app.API) {
 			defer func() {
 				for _, entry := range finishes {
 					var delivered int64
-					if entry.dataEnd > entry.dataStart && cw.written > entry.dataStart {
-						delivered = min(cw.written, entry.dataEnd) - entry.dataStart
+					if entry.flushed && cw.written > 0 {
+						delivered = entry.size
 					}
 					outcome := app.FileTransferOutcome{
 						BytesWritten: delivered,
@@ -466,32 +466,26 @@ func (e *Extension) transfers(a *app.API) {
 				if err != nil {
 					_ = src.Close()
 					if onFinish != nil {
-						finishes = append(finishes, packageEntryFinish{onFinish: onFinish})
+						finishes = append(finishes, packageEntryFinish{onFinish: onFinish, size: entrySize})
 					}
 					return err
-				}
-				if err := z.Flush(); err != nil {
-					_ = src.Close()
-					if onFinish != nil {
-						finishes = append(finishes, packageEntryFinish{onFinish: onFinish})
-					}
-					return err
-				}
-				dataStart := cw.written
-				if onFinish != nil {
-					finishes = append(finishes, packageEntryFinish{
-						onFinish:  onFinish,
-						dataStart: dataStart,
-						dataEnd:   dataStart + entrySize,
-					})
 				}
 				_, copyErr := io.CopyN(dst, src, entrySize)
 				_ = src.Close()
 				if copyErr != nil {
+					if onFinish != nil {
+						finishes = append(finishes, packageEntryFinish{onFinish: onFinish, size: entrySize})
+					}
 					return copyErr
 				}
 				if err := z.Flush(); err != nil {
+					if onFinish != nil {
+						finishes = append(finishes, packageEntryFinish{onFinish: onFinish, size: entrySize})
+					}
 					return err
+				}
+				if onFinish != nil {
+					finishes = append(finishes, packageEntryFinish{onFinish: onFinish, size: entrySize, flushed: true})
 				}
 			}
 			return z.Close()

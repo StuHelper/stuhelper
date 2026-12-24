@@ -99,17 +99,6 @@ WHERE t.signature_hash = sqlc.arg(signature_hash)::bytea
   AND t.token_type = sqlc.arg(token_type)::text
 FOR KEY SHARE OF a;
 
--- name: LockOAuthAppShareByRequest :one
-SELECT
-    a.id::text AS id,
-    a.state
-FROM platform.oauth_tokens t
-JOIN platform.oauth_apps a ON a.id = t.app_id
-WHERE t.request_id = sqlc.arg(request_id)::text
-ORDER BY a.id ASC
-LIMIT 1
-FOR KEY SHARE OF a;
-
 -- name: ListMyOAuthApps :many
 SELECT
     id::text AS id,
@@ -565,11 +554,10 @@ WHERE app_id = sqlc.arg(app_id)::text::uuid
   AND sqlc.arg(event_type)::text = ANY(events);
 
 -- name: CreateOAuthWebhookDelivery :one
-INSERT INTO platform.oauth_webhook_deliveries (webhook_id, app_id, app_revision, event_type, payload, status)
+INSERT INTO platform.oauth_webhook_deliveries (webhook_id, app_id, event_type, payload, status)
 VALUES (
     sqlc.arg(webhook_id)::text::uuid,
     sqlc.arg(app_id)::text::uuid,
-    sqlc.arg(app_revision)::int,
     sqlc.arg(event_type)::text,
     sqlc.arg(payload)::jsonb,
     'pending'
@@ -582,7 +570,6 @@ SELECT
     d.id::text AS id,
     d.webhook_id::text AS webhook_id,
     d.app_id::text AS app_id,
-    d.app_revision,
     d.event_type,
     d.payload,
     d.status,
@@ -591,7 +578,6 @@ SELECT
     w.secret_ciphertext,
     w.enabled AS webhook_enabled,
     a.state AS app_state,
-    a.revision AS current_app_revision,
     (u.status <> 'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now()))::boolean AS owner_enabled
 FROM platform.oauth_webhook_deliveries d
 JOIN platform.oauth_webhooks w ON w.id = d.webhook_id

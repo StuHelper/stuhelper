@@ -150,7 +150,7 @@ func (w Writer) EditDraft(ctx context.Context, id string, expected int32, payloa
 		return d, err
 	}
 	if w.api != nil {
-		if prob := w.api.CheckGuardScopeTx(ctx, w.Tx, "updateReviewDraft", d.School); prob != nil {
+		if prob := w.api.CheckGuardScope(ctx, "updateReviewDraft", d.School); prob != nil {
 			return d, prob
 		}
 	}
@@ -188,7 +188,7 @@ func (w Writer) DeleteDraft(ctx context.Context, id string) error {
 		return err
 	}
 	if w.api != nil {
-		if prob := w.api.CheckGuardScopeTx(ctx, w.Tx, "deleteReviewDraft", school); prob != nil {
+		if prob := w.api.CheckGuardScope(ctx, "deleteReviewDraft", school); prob != nil {
 			return prob
 		}
 	}

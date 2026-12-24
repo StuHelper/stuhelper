@@ -43,9 +43,9 @@ type CreateWebhookBody struct {
 
 type UpdateWebhookBody struct {
 	app.ExpectedRevision
-	Description *string  `json:"description,omitempty" maxLength:"200"`
-	Events      []string `json:"events,omitempty" minItems:"1" maxItems:"16"`
-	Enabled     *bool    `json:"enabled,omitempty"`
+	Description *string   `json:"description,omitempty" maxLength:"200"`
+	Events      *[]string `json:"events,omitempty" minItems:"1" maxItems:"16"`
+	Enabled     *bool     `json:"enabled,omitempty"`
 }
 
 type WebhookDelivery struct {
@@ -91,7 +91,7 @@ func webhookFromRow(id, appID, rawURL, desc string, events []string, prefix stri
 	}
 }
 
-func (e *Extension) enqueueDeliveryTx(ctx context.Context, tx pgx.Tx, webhookID, appID string, appRevision int32, eventType string, data map[string]any) (WebhookDelivery, error) {
+func (e *Extension) enqueueDeliveryTx(ctx context.Context, tx pgx.Tx, webhookID, appID, eventType string, data map[string]any) (WebhookDelivery, error) {
 	envelope := map[string]any{
 		"type":      eventType,
 		"timestamp": time.Now().UTC().Format(time.RFC3339),
@@ -102,11 +102,10 @@ func (e *Extension) enqueueDeliveryTx(ctx context.Context, tx pgx.Tx, webhookID,
 		return WebhookDelivery{}, err
 	}
 	row, err := sqlc.New(tx).CreateOAuthWebhookDelivery(ctx, sqlc.CreateOAuthWebhookDeliveryParams{
-		WebhookID:   webhookID,
-		AppID:       appID,
-		AppRevision: appRevision,
-		EventType:   eventType,
-		Payload:     payloadBytes,
+		WebhookID: webhookID,
+		AppID:     appID,
+		EventType: eventType,
+		Payload:   payloadBytes,
 	})
 	if err != nil {
 		return WebhookDelivery{}, err
@@ -126,7 +125,7 @@ func (e *Extension) enqueueDeliveryTx(ctx context.Context, tx pgx.Tx, webhookID,
 	return out, nil
 }
 
-func (e *Extension) enqueueAppWebhookEventTx(ctx context.Context, tx pgx.Tx, appID string, appRevision int32, eventType string, data map[string]any) error {
+func (e *Extension) enqueueAppWebhookEventTx(ctx context.Context, tx pgx.Tx, appID, eventType string, data map[string]any) error {
 	if e.api == nil || e.api.River() == nil {
 		return nil
 	}
@@ -138,7 +137,7 @@ func (e *Extension) enqueueAppWebhookEventTx(ctx context.Context, tx pgx.Tx, app
 		return err
 	}
 	for _, whID := range hooks {
-		if _, err := e.enqueueDeliveryTx(ctx, tx, whID, appID, appRevision, eventType, data); err != nil {
+		if _, err := e.enqueueDeliveryTx(ctx, tx, whID, appID, eventType, data); err != nil {
 			return err
 		}
 	}
@@ -192,19 +191,10 @@ func (e *Extension) registerWebhooks(a *app.API) {
 			Request: in,
 			TTL:     10 * time.Minute,
 			Authorize: func(tx pgx.Tx) error {
-				if err := app.LockUserInTx(ctx, tx, uid, app.UserActiveOnly); err != nil {
-					return err
-				}
 				var err error
-				lockedApp, err = sqlc.New(tx).LockOAuthApp(ctx, in.ID)
-				if errors.Is(err, pgx.ErrNoRows) {
-					return app.NotFound()
-				}
+				lockedApp, err = lockOwnedApp(ctx, tx, uid, in.ID, app.UserActiveOnly)
 				if err != nil {
 					return err
-				}
-				if lockedApp.OwnerID != uid {
-					return app.Forbidden()
 				}
 				if lockedApp.State == "revoked" {
 					return app.Conflict()
@@ -276,21 +266,12 @@ func (e *Extension) registerWebhooks(a *app.API) {
 			Pool:    a.Pool(),
 			Scope:   "openplatform.webhook.update:" + in.WebhookID + ":" + uid,
 			Key:     in.Key,
-			Request: []any{in, in.Body.Events != nil},
+			Request: in,
 			Authorize: func(tx pgx.Tx) error {
-				if err := app.LockUserInTx(ctx, tx, uid, app.UserActiveOnly); err != nil {
-					return err
-				}
 				var err error
-				lockedApp, err = sqlc.New(tx).LockOAuthApp(ctx, in.ID)
-				if errors.Is(err, pgx.ErrNoRows) {
-					return app.NotFound()
-				}
+				lockedApp, err = lockOwnedApp(ctx, tx, uid, in.ID, app.UserActiveOnly)
 				if err != nil {
 					return err
-				}
-				if lockedApp.OwnerID != uid {
-					return app.Forbidden()
 				}
 				if lockedApp.State == "revoked" {
 					return app.Conflict()
@@ -316,7 +297,7 @@ func (e *Extension) registerWebhooks(a *app.API) {
 			}
 			events := wh.Events
 			if in.Body.Events != nil {
-				events, err = validateWebhookEvents(in.Body.Events)
+				events, err = validateWebhookEvents(*in.Body.Events)
 				if err != nil {
 					return OAuthWebhook{}, err
 				}
@@ -355,19 +336,10 @@ func (e *Extension) registerWebhooks(a *app.API) {
 			Request: in,
 			TTL:     10 * time.Minute,
 			Authorize: func(tx pgx.Tx) error {
-				if err := app.LockUserInTx(ctx, tx, uid, app.UserActiveOnly); err != nil {
-					return err
-				}
 				var err error
-				lockedApp, err = sqlc.New(tx).LockOAuthApp(ctx, in.ID)
-				if errors.Is(err, pgx.ErrNoRows) {
-					return app.NotFound()
-				}
+				lockedApp, err = lockOwnedApp(ctx, tx, uid, in.ID, app.UserActiveOnly)
 				if err != nil {
 					return err
-				}
-				if lockedApp.OwnerID != uid {
-					return app.Forbidden()
 				}
 				if lockedApp.State == "revoked" {
 					return app.Conflict()
@@ -415,21 +387,11 @@ func (e *Extension) registerWebhooks(a *app.API) {
 	}) (*struct{}, error) {
 		uid := app.Current(ctx).ID
 		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
-			if err := app.LockUserInTx(ctx, tx, uid, app.UserAllowClosing); err != nil {
-				return err
-			}
-			q := sqlc.New(tx)
-			lockedApp, err := q.LockOAuthApp(ctx, in.ID)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return app.NotFound()
-			}
+			lockedApp, err := lockOwnedApp(ctx, tx, uid, in.ID, app.UserAllowClosing)
 			if err != nil {
 				return err
 			}
-			if lockedApp.OwnerID != uid {
-				return app.Forbidden()
-			}
-			affected, err := q.DeleteOAuthWebhook(ctx, sqlc.DeleteOAuthWebhookParams{ID: in.WebhookID, AppID: lockedApp.ID})
+			affected, err := sqlc.New(tx).DeleteOAuthWebhook(ctx, sqlc.DeleteOAuthWebhookParams{ID: in.WebhookID, AppID: lockedApp.ID})
 			if err != nil {
 				return err
 			}
@@ -454,19 +416,10 @@ func (e *Extension) registerWebhooks(a *app.API) {
 			Key:     in.Key,
 			Request: in,
 			Authorize: func(tx pgx.Tx) error {
-				if err := app.LockUserInTx(ctx, tx, uid, app.UserActiveOnly); err != nil {
-					return err
-				}
 				var err error
-				lockedApp, err = sqlc.New(tx).LockOAuthApp(ctx, in.ID)
-				if errors.Is(err, pgx.ErrNoRows) {
-					return app.NotFound()
-				}
+				lockedApp, err = lockOwnedApp(ctx, tx, uid, in.ID, app.UserActiveOnly)
 				if err != nil {
 					return err
-				}
-				if lockedApp.OwnerID != uid {
-					return app.Forbidden()
 				}
 				if lockedApp.State != "active" {
 					return app.Conflict()
@@ -493,7 +446,7 @@ func (e *Extension) registerWebhooks(a *app.API) {
 			if !wh.Enabled {
 				return WebhookDelivery{}, app.Conflict()
 			}
-			return e.enqueueDeliveryTx(ctx, tx, wh.ID, lockedApp.ID, 0, "webhook.test", map[string]any{
+			return e.enqueueDeliveryTx(ctx, tx, wh.ID, lockedApp.ID, "webhook.test", map[string]any{
 				"app_id":     lockedApp.ID,
 				"client_id":  lockedApp.ClientID,
 				"webhook_id": wh.ID,
@@ -586,29 +539,16 @@ func webhookDeliveryBlockReason(en bool, target sqlc.LoadOAuthWebhookDeliveryTar
 	if !en || !target.OwnerEnabled || !target.WebhookEnabled || target.AppState == "revoked" {
 		return "disabled"
 	}
-	switch target.EventType {
-	case "open_platform.app.suspended":
+	if target.EventType == "open_platform.app.suspended" {
 		if target.AppState != "suspended" {
-			return "superseded"
-		}
-		if target.AppRevision > 0 && target.CurrentAppRevision != target.AppRevision {
-			return "superseded"
-		}
-		return ""
-	case "open_platform.app.approved":
-		if target.AppState != "active" {
-			return "superseded"
-		}
-		if target.AppRevision > 0 && target.CurrentAppRevision != target.AppRevision {
-			return "superseded"
-		}
-		return ""
-	default:
-		if target.AppState != "active" {
 			return "disabled"
 		}
 		return ""
 	}
+	if target.AppState != "active" {
+		return "disabled"
+	}
+	return ""
 }
 
 func recordTerminalWebhookFailure(ctx context.Context, q *sqlc.Queries, id string, httpStatus int32, errCode string, cancelCause error) error {

@@ -57,14 +57,13 @@ const (
 )
 
 type RoutePolicy struct {
-	Permission          string
-	Scope               ScopeMode
-	Auth                AuthMode
-	Cache               CacheMode
-	Guard               GuardClass
-	Consent             ConsentMode
-	DeferredSchoolScope bool
-	AllowNoOrigin       bool
+	Permission    string
+	Scope         ScopeMode
+	Auth          AuthMode
+	Cache         CacheMode
+	Guard         GuardClass
+	Consent       ConsentMode
+	AllowNoOrigin bool
 }
 
 type Principal struct {
@@ -109,17 +108,14 @@ func (a *API) River() *river.Client[pgx.Tx] { return a.river }
 func (a *API) Config() Config               { return a.cfg }
 
 type GuardInput struct {
-	Request             *http.Request
-	Principal           Principal
-	Class               GuardClass
-	Operation           string
-	ClientIP            string
-	School              string
-	ScopeOnly           bool
-	Preauthorized       bool
-	DeferredSchoolScope bool
-	DeferredFinalize    bool
-	Tx                  Tx
+	Request       *http.Request
+	Principal     Principal
+	Class         GuardClass
+	Operation     string
+	ClientIP      string
+	School        string
+	ScopeOnly     bool
+	Preauthorized bool
 }
 
 type GuardHook interface {

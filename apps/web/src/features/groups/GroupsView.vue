@@ -28,7 +28,6 @@ import {
   useMyGroups,
   useSchoolGroups,
   visibilities,
-  type CreateGroupBody,
   type Group,
 } from './api'
 import './groups.css'
@@ -77,9 +76,6 @@ const listStatus = computed(() => {
 
 const createOpen = ref(false)
 const inviteOpen = ref(false)
-const frozenCreatePayload = ref<{ school: string; body: CreateGroupBody } | null>(null)
-const frozenInvitePayload = ref<{ code: string } | null>(null)
-
 const form = ref({
   campus_id: '',
   kind: 'study' as Group['kind'],
@@ -95,25 +91,13 @@ const inviteCode = ref('')
 const createGroup = useCreateGroup()
 const joinByInvite = useJoinByInvite()
 
-const uncertainOf = (err: unknown) => Boolean(err) && isUncertainMutation(err)
-const createUncertain = computed(() => uncertainOf(createGroup.error.value))
-const inviteUncertain = computed(() => uncertainOf(joinByInvite.error.value))
-const createLocked = computed(() => createGroup.isPending.value || createUncertain.value)
-const inviteLocked = computed(() => joinByInvite.isPending.value || inviteUncertain.value)
-
-watch(
-  slug,
-  () => {
-    createOpen.value = false
-    frozenCreatePayload.value = null
-    createGroup.reset()
-  },
-  { flush: 'sync' },
-)
+watch(slug, () => {
+  createOpen.value = false
+  createGroup.reset()
+})
 
 function openCreate() {
   createGroup.reset()
-  frozenCreatePayload.value = null
   form.value = {
     campus_id: '',
     kind: 'study',
@@ -129,71 +113,57 @@ function openCreate() {
 
 function openInvite() {
   joinByInvite.reset()
-  frozenInvitePayload.value = null
   inviteCode.value = ''
   inviteOpen.value = true
 }
 
-function runCreate(payload: { school: string; body: CreateGroupBody }) {
-  createGroup.mutate(payload, {
-    onSuccess: (rec) => {
-      createOpen.value = false
-      frozenCreatePayload.value = null
-      toast(t('groups.created'))
-      void router.push(groupPath(rec.short_code))
-    },
-  })
+const onCreated = (rec: { short_code: string }) => {
+  createOpen.value = false
+  toast(t('groups.created'))
+  void router.push(groupPath(rec.short_code))
 }
 
 function submitCreate() {
-  if (!slug.value || createLocked.value) return
-  const payload: { school: string; body: CreateGroupBody } = {
-    school: slug.value,
-    body: {
-      campus_id: form.value.campus_id || undefined,
-      kind: form.value.kind,
-      name: form.value.name.trim(),
-      description: form.value.description.trim() || undefined,
-      tags: [...form.value.tags],
-      join_mode: form.value.join_mode,
-      visibility: form.value.visibility,
-      member_limit: Number(form.value.member_limit) || 200,
+  if (!slug.value || createGroup.isPending.value) return
+  createGroup.mutate(
+    {
+      school: slug.value,
+      body: {
+        campus_id: form.value.campus_id || undefined,
+        kind: form.value.kind,
+        name: form.value.name.trim(),
+        description: form.value.description.trim() || undefined,
+        tags: [...form.value.tags],
+        join_mode: form.value.join_mode,
+        visibility: form.value.visibility,
+        member_limit: Number(form.value.member_limit) || 200,
+      },
     },
-  }
-  frozenCreatePayload.value = payload
-  runCreate(payload)
+    { onSuccess: onCreated },
+  )
 }
 
 function retryCreate() {
-  const payload = frozenCreatePayload.value
-  if (!payload || createGroup.isPending.value) return
-  runCreate(payload)
+  const vars = createGroup.variables.value
+  if (vars && !createGroup.isPending.value) createGroup.mutate(vars, { onSuccess: onCreated })
 }
 
-function runInvite(payload: { code: string }) {
-  joinByInvite.mutate(payload, {
-    onSuccess: (res) => {
-      inviteOpen.value = false
-      frozenInvitePayload.value = null
-      inviteCode.value = ''
-      toast(t('groups.joined'))
-      void router.push(groupPath(res.short_code))
-    },
-  })
+const onJoined = (res: { short_code: string }) => {
+  inviteOpen.value = false
+  inviteCode.value = ''
+  toast(t('groups.joined'))
+  void router.push(groupPath(res.short_code))
 }
 
 function submitInvite() {
   const code = inviteCode.value.trim()
-  if (!code || inviteLocked.value) return
-  const payload = { code }
-  frozenInvitePayload.value = payload
-  runInvite(payload)
+  if (!code || joinByInvite.isPending.value) return
+  joinByInvite.mutate({ code }, { onSuccess: onJoined })
 }
 
 function retryInvite() {
-  const payload = frozenInvitePayload.value
-  if (!payload || joinByInvite.isPending.value) return
-  runInvite(payload)
+  const vars = joinByInvite.variables.value
+  if (vars && !joinByInvite.isPending.value) joinByInvite.mutate(vars, { onSuccess: onJoined })
 }
 
 function stateTone(state: Group['state']) {
@@ -318,103 +288,95 @@ function stateTone(state: Group['state']) {
       :open="createOpen"
       :title="t('groups.new')"
       wide
-      @close="
-        () => {
-          if (!createLocked) {
-            createOpen = false
-            frozenCreatePayload = null
-          }
-        }
-      "
+      @close="!createGroup.isPending.value && (createOpen = false)"
     >
       <form class="group-form-stack" @submit.prevent="submitCreate">
-        <label class="field">
-          <span class="field-label">{{ t('groups.fields.name') }}</span>
-          <input
-            v-model="form.name"
-            class="input"
-            name="group-name"
-            required
-            minlength="2"
-            maxlength="80"
-            :disabled="createLocked"
-          />
-        </label>
-        <div class="group-form-row">
+        <fieldset class="group-form-stack" :disabled="createGroup.isPending.value">
           <label class="field">
-            <span class="field-label">{{ t('groups.kind') }}</span>
-            <AppSelect v-model="form.kind" :disabled="createLocked">
-              <option v-for="k in groupKinds" :key="k" :value="k">
-                {{ t('groups.kinds.' + k) }}
-              </option>
-            </AppSelect>
-          </label>
-          <label v-if="school?.campuses.length" class="field">
-            <span class="field-label">{{ t('catalog.campus') }}</span>
-            <AppSelect v-model="form.campus_id" :disabled="createLocked">
-              <option value="">{{ t('common.all') }}</option>
-              <option v-for="c in school.campuses" :key="c.id" :value="c.id">{{ c.name }}</option>
-            </AppSelect>
-          </label>
-        </div>
-        <div class="group-form-row">
-          <label class="field">
-            <span class="field-label">{{ t('groups.fields.joinMode') }}</span>
-            <AppSelect v-model="form.join_mode" :disabled="createLocked">
-              <option v-for="m in joinModes" :key="m" :value="m">
-                {{ t('groups.joinModes.' + m) }}
-              </option>
-            </AppSelect>
-          </label>
-          <label class="field">
-            <span class="field-label">{{ t('groups.fields.visibility') }}</span>
-            <AppSelect v-model="form.visibility" :disabled="createLocked">
-              <option v-for="v in visibilities" :key="v" :value="v">
-                {{ t('groups.visibilities.' + v) }}
-              </option>
-            </AppSelect>
-          </label>
-          <label class="field">
-            <span class="field-label">{{ t('groups.fields.memberLimit') }}</span>
+            <span class="field-label">{{ t('groups.fields.name') }}</span>
             <input
-              v-model.number="form.member_limit"
+              v-model="form.name"
               class="input"
-              type="number"
-              min="2"
-              max="2000"
-              :disabled="createLocked"
+              name="group-name"
+              required
+              minlength="2"
+              maxlength="80"
             />
           </label>
-        </div>
-        <label class="field">
-          <span class="field-label">{{ t('groups.fields.description') }}</span>
-          <textarea
-            v-model="form.description"
-            class="input"
-            name="group-description"
-            rows="3"
-            maxlength="2000"
-            :disabled="createLocked"
+          <div class="group-form-row">
+            <label class="field">
+              <span class="field-label">{{ t('groups.kind') }}</span>
+              <AppSelect v-model="form.kind" :disabled="createGroup.isPending.value">
+                <option v-for="k in groupKinds" :key="k" :value="k">
+                  {{ t('groups.kinds.' + k) }}
+                </option>
+              </AppSelect>
+            </label>
+            <label v-if="school?.campuses.length" class="field">
+              <span class="field-label">{{ t('catalog.campus') }}</span>
+              <AppSelect v-model="form.campus_id" :disabled="createGroup.isPending.value">
+                <option value="">{{ t('common.all') }}</option>
+                <option v-for="c in school.campuses" :key="c.id" :value="c.id">{{ c.name }}</option>
+              </AppSelect>
+            </label>
+          </div>
+          <div class="group-form-row">
+            <label class="field">
+              <span class="field-label">{{ t('groups.fields.joinMode') }}</span>
+              <AppSelect v-model="form.join_mode" :disabled="createGroup.isPending.value">
+                <option v-for="m in joinModes" :key="m" :value="m">
+                  {{ t('groups.joinModes.' + m) }}
+                </option>
+              </AppSelect>
+            </label>
+            <label class="field">
+              <span class="field-label">{{ t('groups.fields.visibility') }}</span>
+              <AppSelect v-model="form.visibility" :disabled="createGroup.isPending.value">
+                <option v-for="v in visibilities" :key="v" :value="v">
+                  {{ t('groups.visibilities.' + v) }}
+                </option>
+              </AppSelect>
+            </label>
+            <label class="field">
+              <span class="field-label">{{ t('groups.fields.memberLimit') }}</span>
+              <input
+                v-model.number="form.member_limit"
+                class="input"
+                type="number"
+                min="2"
+                max="2000"
+              />
+            </label>
+          </div>
+          <label class="field">
+            <span class="field-label">{{ t('groups.fields.description') }}</span>
+            <textarea
+              v-model="form.description"
+              class="input"
+              name="group-description"
+              rows="3"
+              maxlength="2000"
+            />
+          </label>
+          <TagInput
+            v-model="form.tags"
+            :label="t('groups.fields.tags')"
+            :max="6"
+            :max-length="32"
+            :disabled="createGroup.isPending.value"
           />
-        </label>
-        <TagInput
-          v-model="form.tags"
-          :label="t('groups.fields.tags')"
-          :max="6"
-          :max-length="32"
-          :disabled="createLocked"
-        />
+        </fieldset>
         <MutationNotice
           :busy="createGroup.isPending.value"
           :error="createGroup.error.value ? errorCode(createGroup.error.value) : ''"
-          :uncertain="createUncertain"
+          :uncertain="Boolean(createGroup.error.value) && isUncertainMutation(createGroup.error.value)"
           @retry="retryCreate"
         />
         <div class="tools">
           <button
             class="btn btn-primary"
             type="submit"
-            :disabled="createLocked || form.name.trim().length < 2"
+            :disabled="createGroup.isPending.value || form.name.trim().length < 2"
           >
             {{ t('groups.createAction') }}
           </button>
@@ -425,39 +387,33 @@ function stateTone(state: Group['state']) {
     <SheetDialog
       :open="inviteOpen"
       :title="t('groups.joinByInvite')"
-      @close="
-        () => {
-          if (!inviteLocked) {
-            inviteOpen = false
-            frozenInvitePayload = null
-          }
-        }
-      "
+      @close="!joinByInvite.isPending.value && (inviteOpen = false)"
     >
       <form class="group-form-stack" @submit.prevent="submitInvite">
-        <label class="field">
-          <span class="field-label">{{ t('groups.fields.inviteCode') }}</span>
-          <input
-            v-model="inviteCode"
-            class="input"
-            name="invite-code"
-            required
-            minlength="12"
-            maxlength="128"
-            :disabled="inviteLocked"
-          />
-        </label>
+        <fieldset class="group-form-stack" :disabled="joinByInvite.isPending.value">
+          <label class="field">
+            <span class="field-label">{{ t('groups.fields.inviteCode') }}</span>
+            <input
+              v-model="inviteCode"
+              class="input"
+              name="invite-code"
+              required
+              minlength="12"
+              maxlength="128"
+            />
+          </label>
+        </fieldset>
         <MutationNotice
           :busy="joinByInvite.isPending.value"
           :error="joinByInvite.error.value ? errorCode(joinByInvite.error.value) : ''"
-          :uncertain="inviteUncertain"
+          :uncertain="Boolean(joinByInvite.error.value) && isUncertainMutation(joinByInvite.error.value)"
           @retry="retryInvite"
         />
         <div class="tools">
           <button
             class="btn btn-primary"
             type="submit"
-            :disabled="inviteLocked || inviteCode.trim().length < 12"
+            :disabled="joinByInvite.isPending.value || inviteCode.trim().length < 12"
           >
             {{ t('groups.joinAction') }}
           </button>

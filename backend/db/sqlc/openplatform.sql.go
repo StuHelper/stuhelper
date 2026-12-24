@@ -328,13 +328,12 @@ func (q *Queries) CreateOAuthWebhook(ctx context.Context, arg CreateOAuthWebhook
 }
 
 const createOAuthWebhookDelivery = `-- name: CreateOAuthWebhookDelivery :one
-INSERT INTO platform.oauth_webhook_deliveries (webhook_id, app_id, app_revision, event_type, payload, status)
+INSERT INTO platform.oauth_webhook_deliveries (webhook_id, app_id, event_type, payload, status)
 VALUES (
     $1::text::uuid,
     $2::text::uuid,
-    $3::int,
-    $4::text,
-    $5::jsonb,
+    $3::text,
+    $4::jsonb,
     'pending'
 )
 RETURNING id::text AS id, webhook_id::text AS webhook_id, app_id::text AS app_id,
@@ -342,11 +341,10 @@ RETURNING id::text AS id, webhook_id::text AS webhook_id, app_id::text AS app_id
 `
 
 type CreateOAuthWebhookDeliveryParams struct {
-	WebhookID   string `json:"webhook_id"`
-	AppID       string `json:"app_id"`
-	AppRevision int32  `json:"app_revision"`
-	EventType   string `json:"event_type"`
-	Payload     []byte `json:"payload"`
+	WebhookID string `json:"webhook_id"`
+	AppID     string `json:"app_id"`
+	EventType string `json:"event_type"`
+	Payload   []byte `json:"payload"`
 }
 
 type CreateOAuthWebhookDeliveryRow struct {
@@ -366,7 +364,6 @@ func (q *Queries) CreateOAuthWebhookDelivery(ctx context.Context, arg CreateOAut
 	row := q.db.QueryRow(ctx, createOAuthWebhookDelivery,
 		arg.WebhookID,
 		arg.AppID,
-		arg.AppRevision,
 		arg.EventType,
 		arg.Payload,
 	)
@@ -1524,7 +1521,6 @@ SELECT
     d.id::text AS id,
     d.webhook_id::text AS webhook_id,
     d.app_id::text AS app_id,
-    d.app_revision,
     d.event_type,
     d.payload,
     d.status,
@@ -1533,7 +1529,6 @@ SELECT
     w.secret_ciphertext,
     w.enabled AS webhook_enabled,
     a.state AS app_state,
-    a.revision AS current_app_revision,
     (u.status <> 'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now()))::boolean AS owner_enabled
 FROM platform.oauth_webhook_deliveries d
 JOIN platform.oauth_webhooks w ON w.id = d.webhook_id
@@ -1543,20 +1538,18 @@ WHERE d.id = $1::text::uuid
 `
 
 type LoadOAuthWebhookDeliveryTargetRow struct {
-	ID                 string `json:"id"`
-	WebhookID          string `json:"webhook_id"`
-	AppID              string `json:"app_id"`
-	AppRevision        int32  `json:"app_revision"`
-	EventType          string `json:"event_type"`
-	Payload            []byte `json:"payload"`
-	Status             string `json:"status"`
-	AttemptCount       int32  `json:"attempt_count"`
-	Url                string `json:"url"`
-	SecretCiphertext   []byte `json:"secret_ciphertext"`
-	WebhookEnabled     bool   `json:"webhook_enabled"`
-	AppState           string `json:"app_state"`
-	CurrentAppRevision int32  `json:"current_app_revision"`
-	OwnerEnabled       bool   `json:"owner_enabled"`
+	ID               string `json:"id"`
+	WebhookID        string `json:"webhook_id"`
+	AppID            string `json:"app_id"`
+	EventType        string `json:"event_type"`
+	Payload          []byte `json:"payload"`
+	Status           string `json:"status"`
+	AttemptCount     int32  `json:"attempt_count"`
+	Url              string `json:"url"`
+	SecretCiphertext []byte `json:"secret_ciphertext"`
+	WebhookEnabled   bool   `json:"webhook_enabled"`
+	AppState         string `json:"app_state"`
+	OwnerEnabled     bool   `json:"owner_enabled"`
 }
 
 func (q *Queries) LoadOAuthWebhookDeliveryTarget(ctx context.Context, id string) (LoadOAuthWebhookDeliveryTargetRow, error) {
@@ -1566,7 +1559,6 @@ func (q *Queries) LoadOAuthWebhookDeliveryTarget(ctx context.Context, id string)
 		&i.ID,
 		&i.WebhookID,
 		&i.AppID,
-		&i.AppRevision,
 		&i.EventType,
 		&i.Payload,
 		&i.Status,
@@ -1575,7 +1567,6 @@ func (q *Queries) LoadOAuthWebhookDeliveryTarget(ctx context.Context, id string)
 		&i.SecretCiphertext,
 		&i.WebhookEnabled,
 		&i.AppState,
-		&i.CurrentAppRevision,
 		&i.OwnerEnabled,
 	)
 	return i, err
@@ -1689,30 +1680,6 @@ func (q *Queries) LockOAuthAppShareByCode(ctx context.Context, codeHash []byte) 
 	row := q.db.QueryRow(ctx, lockOAuthAppShareByCode, codeHash)
 	var i LockOAuthAppShareByCodeRow
 	err := row.Scan(&i.ID, &i.State, &i.OwnerEnabled)
-	return i, err
-}
-
-const lockOAuthAppShareByRequest = `-- name: LockOAuthAppShareByRequest :one
-SELECT
-    a.id::text AS id,
-    a.state
-FROM platform.oauth_tokens t
-JOIN platform.oauth_apps a ON a.id = t.app_id
-WHERE t.request_id = $1::text
-ORDER BY a.id ASC
-LIMIT 1
-FOR KEY SHARE OF a
-`
-
-type LockOAuthAppShareByRequestRow struct {
-	ID    string `json:"id"`
-	State string `json:"state"`
-}
-
-func (q *Queries) LockOAuthAppShareByRequest(ctx context.Context, requestID string) (LockOAuthAppShareByRequestRow, error) {
-	row := q.db.QueryRow(ctx, lockOAuthAppShareByRequest, requestID)
-	var i LockOAuthAppShareByRequestRow
-	err := row.Scan(&i.ID, &i.State)
 	return i, err
 }
 

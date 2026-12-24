@@ -82,6 +82,12 @@
   min-inline-size: 0;
 }
 
+fieldset.group-form-stack {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
 .group-form-stack :where(label, div, input, textarea) {
   min-inline-size: 0;
 }

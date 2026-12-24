@@ -1,9 +1,10 @@
-import { HttpError } from '@stuhelper/client-core'
+import { HttpError, type HttpClient } from '@stuhelper/client-core'
 import {
   useRuntime,
   useScopedMutation,
   useScopedPages,
   useScopedQuery,
+  type MutationInput,
 } from '@stuhelper/vue-core'
 import type { Schema } from '../../shared/school'
 
@@ -29,20 +30,37 @@ export const visibilities = ['school', 'members_only'] as const
 
 export const groupPath = (code: string) => '/groups/' + code
 
-function useInvalidateGroups() {
+type GroupQueryKey =
+  | 'groups-browse'
+  | 'groups-mine'
+  | 'group-detail'
+  | 'group-members'
+  | 'group-requests'
+  | 'group-invites'
+  | 'group-announcements'
+
+function useGroupMutation<T extends MutationInput, R>(
+  keys: readonly GroupQueryKey[],
+  fn: (http: HttpClient, input: T, key: string) => Promise<R>,
+  opts?: { invalidateOn404?: boolean },
+) {
   const { client, sessionEpoch } = useRuntime()
-  return async () => {
+  const invalidate = async () => {
     const epoch = sessionEpoch.value
-    await Promise.all([
-      client.invalidateQueries({ queryKey: ['groups-browse', epoch] }),
-      client.invalidateQueries({ queryKey: ['groups-mine', epoch] }),
-      client.invalidateQueries({ queryKey: ['group-detail', epoch] }),
-      client.invalidateQueries({ queryKey: ['group-members', epoch] }),
-      client.invalidateQueries({ queryKey: ['group-requests', epoch] }),
-      client.invalidateQueries({ queryKey: ['group-invites', epoch] }),
-      client.invalidateQueries({ queryKey: ['group-announcements', epoch] }),
-    ])
+    await Promise.all(keys.map((k) => client.invalidateQueries({ queryKey: [k, epoch] })))
   }
+  return useScopedMutation<T, R>(async (http, input, key) => {
+    try {
+      const res = await fn(http, input, key)
+      await invalidate()
+      return res
+    } catch (error) {
+      if (opts?.invalidateOn404 && error instanceof HttpError && error.status === 404) {
+        await invalidate()
+      }
+      throw error
+    }
+  })
 }
 
 export function useSchoolGroups(
@@ -167,178 +185,160 @@ export function useGroupAnnouncements(groupId: () => string, enabled: () => bool
 }
 
 export function useCreateGroup() {
-  const invalidate = useInvalidateGroups()
-  return useScopedMutation<{ school: string; body: CreateGroupBody }, GroupReceipt>(
-    async (http, { school, body }, key) => {
-      const { data } = await http.api().POST('/api/v1/schools/{school}/groups', {
-        params: { path: { school }, header: { 'Idempotency-Key': key } },
-        body,
-      })
-      await invalidate()
-      return data!
-    },
+  return useGroupMutation<{ school: string; body: CreateGroupBody }, GroupReceipt>(
+    ['groups-browse', 'groups-mine'],
+    async (http, { school, body }, key) =>
+      (
+        await http.api().POST('/api/v1/schools/{school}/groups', {
+          params: { path: { school }, header: { 'Idempotency-Key': key } },
+          body,
+        })
+      ).data!,
   )
 }
 
 export function useUpdateGroup() {
-  const invalidate = useInvalidateGroups()
-  return useScopedMutation<{ id: string; body: UpdateGroupBody }, GroupReceipt>(
-    async (http, { id, body }, key) => {
-      const { data } = await http.api().PATCH('/api/v1/groups/{id}', {
-        params: { path: { id }, header: { 'Idempotency-Key': key } },
-        body,
-      })
-      await invalidate()
-      return data!
-    },
+  return useGroupMutation<{ id: string; body: UpdateGroupBody }, GroupReceipt>(
+    ['groups-browse', 'groups-mine', 'group-detail'],
+    async (http, { id, body }, key) =>
+      (
+        await http.api().PATCH('/api/v1/groups/{id}', {
+          params: { path: { id }, header: { 'Idempotency-Key': key } },
+          body,
+        })
+      ).data!,
   )
 }
 
 export function useJoinGroup() {
-  const invalidate = useInvalidateGroups()
-  return useScopedMutation<{ id: string; message?: string }, JoinGroupResult>(
-    async (http, { id, message }, key) => {
-      const { data } = await http.api().POST('/api/v1/groups/{id}/join', {
-        params: { path: { id }, header: { 'Idempotency-Key': key } },
-        body: { message: message || undefined },
-      })
-      await invalidate()
-      return data!
-    },
+  return useGroupMutation<{ id: string; message?: string }, JoinGroupResult>(
+    ['groups-browse', 'groups-mine', 'group-detail', 'group-members', 'group-requests'],
+    async (http, { id, message }, key) =>
+      (
+        await http.api().POST('/api/v1/groups/{id}/join', {
+          params: { path: { id }, header: { 'Idempotency-Key': key } },
+          body: { message: message || undefined },
+        })
+      ).data!,
   )
 }
 
 export function useJoinByInvite() {
-  const invalidate = useInvalidateGroups()
-  return useScopedMutation<{ code: string }, JoinGroupResult>(async (http, { code }, key) => {
-    const { data } = await http.api().POST('/api/v1/groups/join-by-invite', {
-      params: { header: { 'Idempotency-Key': key } },
-      body: { code },
-    })
-    await invalidate()
-    return data!
-  })
+  return useGroupMutation<{ code: string }, JoinGroupResult>(
+    ['groups-browse', 'groups-mine', 'group-detail', 'group-members'],
+    async (http, { code }, key) =>
+      (
+        await http.api().POST('/api/v1/groups/join-by-invite', {
+          params: { header: { 'Idempotency-Key': key } },
+          body: { code },
+        })
+      ).data!,
+  )
 }
 
 export function useLeaveGroup() {
-  const invalidate = useInvalidateGroups()
-  return useScopedMutation<string, GroupReceipt>(async (http, id, key) => {
-    const { data } = await http.api().POST('/api/v1/groups/{id}/leave', {
-      params: { path: { id }, header: { 'Idempotency-Key': key } },
-    })
-    await invalidate()
-    return data!
-  })
+  return useGroupMutation<string, GroupReceipt>(
+    ['groups-browse', 'groups-mine', 'group-detail', 'group-members'],
+    async (http, id, key) =>
+      (
+        await http.api().POST('/api/v1/groups/{id}/leave', {
+          params: { path: { id }, header: { 'Idempotency-Key': key } },
+        })
+      ).data!,
+  )
 }
 
 export function useUpdateGroupMember() {
-  const invalidate = useInvalidateGroups()
-  return useScopedMutation<
+  return useGroupMutation<
     { id: string; userId: string; action: Schema['UpdateMemberBody']['action'] },
     GroupReceipt
-  >(async (http, { id, userId, action }, key) => {
-    const { data } = await http.api().PATCH('/api/v1/groups/{id}/members/{user_id}', {
-      params: { path: { id, user_id: userId }, header: { 'Idempotency-Key': key } },
-      body: { action },
-    })
-    await invalidate()
-    return data!
-  })
+  >(['groups-mine', 'group-detail', 'group-members'], async (http, { id, userId, action }, key) =>
+    (
+      await http.api().PATCH('/api/v1/groups/{id}/members/{user_id}', {
+        params: { path: { id, user_id: userId }, header: { 'Idempotency-Key': key } },
+        body: { action },
+      })
+    ).data!,
+  )
 }
 
 export function useDecideJoinRequest() {
-  const invalidate = useInvalidateGroups()
-  return useScopedMutation<
+  return useGroupMutation<
     { id: string; requestId: string; decision: 'approve' | 'reject'; note?: string },
     JoinRequestDecisionReceipt
-  >(async (http, { id, requestId, decision, note }, key) => {
-    const { data } = await http.api().POST('/api/v1/groups/{id}/requests/{request_id}/decide', {
-      params: { path: { id, request_id: requestId }, header: { 'Idempotency-Key': key } },
-      body: { decision, note: note || undefined },
-    })
-    await invalidate()
-    return data!
-  })
+  >(
+    ['group-detail', 'group-members', 'group-requests'],
+    async (http, { id, requestId, decision, note }, key) =>
+      (
+        await http.api().POST('/api/v1/groups/{id}/requests/{request_id}/decide', {
+          params: { path: { id, request_id: requestId }, header: { 'Idempotency-Key': key } },
+          body: { decision, note: note || undefined },
+        })
+      ).data!,
+  )
 }
 
 export function useCreateGroupInvite() {
-  const invalidate = useInvalidateGroups()
-  return useScopedMutation<{ id: string; maxUses?: number; expiresDays?: number }, GroupInvite>(
-    async (http, { id, maxUses, expiresDays }, key) => {
-      const { data } = await http.api().POST('/api/v1/groups/{id}/invites', {
-        params: { path: { id }, header: { 'Idempotency-Key': key } },
-        body: { max_uses: maxUses, expires_days: expiresDays },
-      })
-      await invalidate()
-      return data!
-    },
+  return useGroupMutation<{ id: string; maxUses?: number; expiresDays?: number }, GroupInvite>(
+    ['group-invites'],
+    async (http, { id, maxUses, expiresDays }, key) =>
+      (
+        await http.api().POST('/api/v1/groups/{id}/invites', {
+          params: { path: { id }, header: { 'Idempotency-Key': key } },
+          body: { max_uses: maxUses, expires_days: expiresDays },
+        })
+      ).data!,
   )
 }
 
 export function useRevokeGroupInvite() {
-  const invalidate = useInvalidateGroups()
-  return useScopedMutation<{ id: string; inviteId: string }, void>(
+  return useGroupMutation<{ id: string; inviteId: string }, void>(
+    ['group-invites'],
     async (http, { id, inviteId }) => {
-      try {
-        await http.api().DELETE('/api/v1/groups/{id}/invites/{invite_id}', {
-          params: { path: { id, invite_id: inviteId } },
-        })
-        await invalidate()
-      } catch (error) {
-        if (error instanceof HttpError && error.status === 404) {
-          await invalidate()
-        }
-        throw error
-      }
+      await http.api().DELETE('/api/v1/groups/{id}/invites/{invite_id}', {
+        params: { path: { id, invite_id: inviteId } },
+      })
     },
+    { invalidateOn404: true },
   )
 }
 
 export function useCreateAnnouncement() {
-  const invalidate = useInvalidateGroups()
-  return useScopedMutation<
+  return useGroupMutation<
     { id: string; title: string; body: string; pinned?: boolean },
     GroupAnnouncement
-  >(async (http, { id, title, body, pinned }, key) => {
-    const { data } = await http.api().POST('/api/v1/groups/{id}/announcements', {
-      params: { path: { id }, header: { 'Idempotency-Key': key } },
-      body: { title, body, pinned },
-    })
-    await invalidate()
-    return data!
-  })
+  >(['group-announcements'], async (http, { id, title, body, pinned }, key) =>
+    (
+      await http.api().POST('/api/v1/groups/{id}/announcements', {
+        params: { path: { id }, header: { 'Idempotency-Key': key } },
+        body: { title, body, pinned },
+      })
+    ).data!,
+  )
 }
 
 export function useDeleteAnnouncement() {
-  const invalidate = useInvalidateGroups()
-  return useScopedMutation<{ id: string; announcementId: string }, void>(
+  return useGroupMutation<{ id: string; announcementId: string }, void>(
+    ['group-announcements'],
     async (http, { id, announcementId }) => {
-      try {
-        await http.api().DELETE('/api/v1/groups/{id}/announcements/{announcement_id}', {
-          params: { path: { id, announcement_id: announcementId } },
-        })
-        await invalidate()
-      } catch (error) {
-        if (error instanceof HttpError && error.status === 404) {
-          await invalidate()
-        }
-        throw error
-      }
+      await http.api().DELETE('/api/v1/groups/{id}/announcements/{announcement_id}', {
+        params: { path: { id, announcement_id: announcementId } },
+      })
     },
+    { invalidateOn404: true },
   )
 }
 
 export function useReportGroup() {
-  const invalidate = useInvalidateGroups()
-  return useScopedMutation<
+  return useGroupMutation<
     { id: string; kind: 'report' | 'appeal'; category?: string; reason: string },
     GroupReceipt
-  >(async (http, { id, kind, category, reason }, key) => {
-    const { data } = await http.api().POST('/api/v1/groups/{id}/report', {
-      params: { path: { id }, header: { 'Idempotency-Key': key } },
-      body: { kind, category: category || undefined, reason },
-    })
-    await invalidate()
-    return data!
-  })
+  >(['group-detail'], async (http, { id, kind, category, reason }, key) =>
+    (
+      await http.api().POST('/api/v1/groups/{id}/report', {
+        params: { path: { id }, header: { 'Idempotency-Key': key } },
+        body: { kind, category: category || undefined, reason },
+      })
+    ).data!,
+  )
 }

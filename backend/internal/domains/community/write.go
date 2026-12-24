@@ -394,7 +394,7 @@ func mutateScoped(ctx context.Context, a *app.API, opID, key, action, postCode, 
 				} else if err != nil {
 					return err
 				}
-				if prob := a.CheckGuardScopeTx(ctx, tx, opID, school); prob != nil {
+				if prob := a.CheckGuardScope(ctx, opID, school); prob != nil {
 					return prob
 				}
 			}

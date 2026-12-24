@@ -1096,7 +1096,6 @@ CREATE TABLE platform.oauth_webhook_deliveries (
     id uuid PRIMARY KEY DEFAULT uuidv7(),
     webhook_id uuid NOT NULL REFERENCES platform.oauth_webhooks(id) ON DELETE CASCADE,
     app_id uuid NOT NULL REFERENCES platform.oauth_apps(id),
-    app_revision int NOT NULL DEFAULT 0 CHECK (app_revision >= 0),
     event_type text NOT NULL CHECK (btrim(event_type) <> ''),
     payload jsonb NOT NULL,
     status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','retrying','delivered','failed')),

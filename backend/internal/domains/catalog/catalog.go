@@ -204,9 +204,7 @@ func (a *routes) catalogRoutes() {
 	appcore.Register(a.API, op("GET", schoolPath+"/teachers/{short_code}", "getSchoolTeacher"), member, func(ctx context.Context, in *schoolCodeInput) (*output[TeacherDetail], error) {
 		return catalogOutput(r.Teacher(ctx, in.School, in.Code))
 	})
-	memberDeferred := member
-	memberDeferred.DeferredSchoolScope = true
-	appcore.Register(a.API, op("GET", "/api/v1/catalog/courses/{short_code}", "getCourseByShortCode"), memberDeferred, func(ctx context.Context, in *ShortCodeInput) (*output[CourseDetail], error) {
+	appcore.Register(a.API, op("GET", "/api/v1/catalog/courses/{short_code}", "getCourseByShortCode"), member, func(ctx context.Context, in *ShortCodeInput) (*output[CourseDetail], error) {
 		course, err := r.Course(ctx, "", in.Code)
 		if err == nil {
 			if prob := a.CheckGuardScope(ctx, "getCourseByShortCode", course.School.Slug); prob != nil {
@@ -215,7 +213,7 @@ func (a *routes) catalogRoutes() {
 		}
 		return catalogOutput(course, err)
 	})
-	appcore.Register(a.API, op("GET", "/api/v1/catalog/teachers/{short_code}", "getTeacherByShortCode"), memberDeferred, func(ctx context.Context, in *ShortCodeInput) (*output[TeacherDetail], error) {
+	appcore.Register(a.API, op("GET", "/api/v1/catalog/teachers/{short_code}", "getTeacherByShortCode"), member, func(ctx context.Context, in *ShortCodeInput) (*output[TeacherDetail], error) {
 		teacher, err := r.Teacher(ctx, "", in.Code)
 		if err == nil {
 			if prob := a.CheckGuardScope(ctx, "getTeacherByShortCode", teacher.School.Slug); prob != nil {
@@ -276,8 +274,6 @@ func (*SearchExtension) Register(api *appcore.API) {
 	a := &routes{API: api}
 	r := Reader{Q: a.Queries()}
 	member := appcore.RoutePolicy{Auth: appcore.Member, Cache: appcore.CachePrivateETag, Guard: appcore.Protected, Consent: appcore.Required}
-	memberDeferred := member
-	memberDeferred.DeferredSchoolScope = true
 	search := func(ctx context.Context, p paging) (*output[SearchPage], error) {
 		codec, pos, err := a.catalogCursor(ctx, p)
 		if err != nil {
@@ -292,7 +288,7 @@ func (*SearchExtension) Register(api *appcore.API) {
 	appcore.Register(a.API, op("GET", schoolPath+"/search", "searchSchoolCatalog"), member, func(ctx context.Context, in *schoolSearchInput) (*output[SearchPage], error) {
 		return search(ctx, paging{"school", in.Cursor, Filter{School: in.School, Campus: in.Campus, Department: in.Department, Query: in.Query, Kind: in.Kind, Limit: in.Limit}})
 	})
-	appcore.Register(a.API, op("GET", "/api/v1/search", "searchCatalog"), memberDeferred, func(ctx context.Context, in *globalSearchInput) (*output[SearchPage], error) {
+	appcore.Register(a.API, op("GET", "/api/v1/search", "searchCatalog"), member, func(ctx context.Context, in *globalSearchInput) (*output[SearchPage], error) {
 		school := ""
 		if in.School != "" {
 			exists, err := a.Queries().ActiveSchoolExists(ctx, in.School)

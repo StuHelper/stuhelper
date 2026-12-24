@@ -8,17 +8,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
-	fosite "authelia.com/provider/oauth2"
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/testdb"
 	"github.com/StuHelper/stuhelper/backend/pkg/testpg"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
@@ -56,7 +52,7 @@ func openPlatformTestDB(t *testing.T, httpClient *http.Client, cfgOverrides ...f
 	return f.Runtime, ext, uid
 }
 
-func seedWebhookDelivery(t *testing.T, pool *pgxpool.Pool, primaryKey, uid, targetURL, appState, eventType string, appRev int32) (appID, deliveryID, plainSecret string) {
+func seedWebhookDelivery(t *testing.T, pool *pgxpool.Pool, primaryKey, uid, targetURL, appState, eventType string) (appID, deliveryID, plainSecret string) {
 	t.Helper()
 	ctx := t.Context()
 	q := sqlc.New(pool)
@@ -97,13 +93,12 @@ func seedWebhookDelivery(t *testing.T, pool *pgxpool.Pool, primaryKey, uid, targ
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload, _ := json.Marshal(map[string]any{"type": eventType, "data": map[string]any{"app_id": appRow.ID, "revision": appRev}})
+	payload, _ := json.Marshal(map[string]any{"type": eventType, "data": map[string]any{"app_id": appRow.ID}})
 	deliv, err := q.CreateOAuthWebhookDelivery(ctx, sqlc.CreateOAuthWebhookDeliveryParams{
-		WebhookID:   wh.ID,
-		AppID:       appRow.ID,
-		AppRevision: appRev,
-		EventType:   eventType,
-		Payload:     payload,
+		WebhookID: wh.ID,
+		AppID:     appRow.ID,
+		EventType: eventType,
+		Payload:   payload,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -134,7 +129,7 @@ func TestWebhookWorkerStandardWebhooksSigningRedirectSSRFAndLifecycle(t *testing
 	defer okSrv.Close()
 
 	pool, ext, uid := openPlatformTestDB(t, okSrv.Client())
-	_, deliveryID, sec := seedWebhookDelivery(t, pool, ext.primaryWebhookKey(), uid, okSrv.URL+"/hook", "active", "webhook.test", 0)
+	_, deliveryID, sec := seedWebhookDelivery(t, pool, ext.primaryWebhookKey(), uid, okSrv.URL+"/hook", "active", "webhook.test")
 	expectedSecret.Store(sec)
 
 	worker := &deliverWebhookWorker{ext: ext, pool: pool}
@@ -154,9 +149,9 @@ func TestWebhookWorkerStandardWebhooksSigningRedirectSSRFAndLifecycle(t *testing
 		t.Fatalf("unexpected delivery row: status=%q http=%d code=%q err=%v", status, httpStatus, errCode, err)
 	}
 
-	// 2) M3D-03: open_platform.app.suspended IS delivered while app is suspended at matching revision,
-	//    and stale suspend event after app restore is marked failed/superseded with 0 requests!
-	_, suspDeliveryID, suspSec := seedWebhookDelivery(t, pool, ext.primaryWebhookKey(), uid, okSrv.URL+"/susp", "suspended", "open_platform.app.suspended", 1)
+	// 2) open_platform.app.suspended IS delivered while app is suspended,
+	//    and stale suspend event after app restore is marked failed/disabled with 0 requests!
+	_, suspDeliveryID, suspSec := seedWebhookDelivery(t, pool, ext.primaryWebhookKey(), uid, okSrv.URL+"/susp", "suspended", "open_platform.app.suspended")
 	expectedSecret.Store(suspSec)
 	if err := worker.Work(t.Context(), &river.Job[DeliverWebhookArgs]{
 		JobRow: &rivertype.JobRow{Attempt: 1, MaxAttempts: 5},
@@ -171,8 +166,8 @@ func TestWebhookWorkerStandardWebhooksSigningRedirectSSRFAndLifecycle(t *testing
 		t.Fatalf("unexpected suspend delivery row: status=%q http=%d code=%q err=%v", status, httpStatus, errCode, err)
 	}
 
-	// Stale suspend event after app was already restored to active (revision 2) -> superseded, 0 HTTP calls!
-	staleAppID, staleSuspID, staleSec := seedWebhookDelivery(t, pool, ext.primaryWebhookKey(), uid, okSrv.URL+"/stale", "suspended", "open_platform.app.suspended", 1)
+	// Stale suspend event after app was already restored to active -> disabled, 0 HTTP calls.
+	staleAppID, staleSuspID, staleSec := seedWebhookDelivery(t, pool, ext.primaryWebhookKey(), uid, okSrv.URL+"/stale", "suspended", "open_platform.app.suspended")
 	expectedSecret.Store(staleSec)
 	if _, err := sqlc.New(pool).TransitionOAuthAppState(t.Context(), sqlc.TransitionOAuthAppStateParams{ID: staleAppID, State: "active"}); err != nil {
 		t.Fatal(err)
@@ -187,40 +182,17 @@ func TestWebhookWorkerStandardWebhooksSigningRedirectSSRFAndLifecycle(t *testing
 	if verified.Load() != beforeCount {
 		t.Fatal("stale suspend webhook was sent after app restore!")
 	}
-	if err := pool.QueryRow(t.Context(), `SELECT status, error_code FROM platform.oauth_webhook_deliveries WHERE id=$1::uuid`, staleSuspID).Scan(&status, &errCode); err != nil || status != "failed" || errCode != "superseded" {
-		t.Fatalf("expected failed/superseded, got status=%q code=%q err=%v", status, errCode, err)
+	if err := pool.QueryRow(t.Context(), `SELECT status, error_code FROM platform.oauth_webhook_deliveries WHERE id=$1::uuid`, staleSuspID).Scan(&status, &errCode); err != nil || status != "failed" || errCode != "disabled" {
+		t.Fatalf("expected failed/disabled, got status=%q code=%q err=%v", status, errCode, err)
 	}
 
-	// M3D-03: Stale open_platform.app.approved (r2) after suspend (r3) and restore (r4, back to active!) MUST be superseded with 0 HTTP requests!
-	cycAppID, staleApprID, staleApprSec := seedWebhookDelivery(t, pool, ext.primaryWebhookKey(), uid, okSrv.URL+"/stale-approved", "active", "open_platform.app.approved", 2)
-	expectedSecret.Store(staleApprSec)
-	// Advance app revision: r1->r2 (approved), r2->r3 (suspended), r3->r4 (restored active).
-	for _, st := range []string{"active", "suspended", "active"} {
-		if _, err := sqlc.New(pool).TransitionOAuthAppState(t.Context(), sqlc.TransitionOAuthAppStateParams{ID: cycAppID, State: st}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	beforeApprCount := verified.Load()
-	if err := worker.Work(t.Context(), &river.Job[DeliverWebhookArgs]{
-		JobRow: &rivertype.JobRow{Attempt: 1, MaxAttempts: 5},
-		Args:   DeliverWebhookArgs{DeliveryID: staleApprID},
-	}); err != nil {
-		t.Fatalf("stale approved worker err: %v", err)
-	}
-	if verified.Load() != beforeApprCount {
-		t.Fatal("M3D-03 regression: stale r2 approved webhook was delivered after suspend+restore to r4!")
-	}
-	if err := pool.QueryRow(t.Context(), `SELECT status, error_code FROM platform.oauth_webhook_deliveries WHERE id=$1::uuid`, staleApprID).Scan(&status, &errCode); err != nil || status != "failed" || errCode != "superseded" {
-		t.Fatalf("expected failed/superseded for stale approved event, got status=%q code=%q err=%v", status, errCode, err)
-	}
-
-	// 3) M3D-04: DB write failure (deterministic server-side lock_timeout) after HTTP 400 MUST NOT return river.JobCancelError!
+	// 3) DB write failure (deterministic server-side lock_timeout) after HTTP 400 MUST NOT return river.JobCancelError!
 	badSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 	}))
 	defer badSrv.Close()
 	ext.WebhookHTTPClient = badSrv.Client()
-	_, lockDelivID, _ := seedWebhookDelivery(t, pool, ext.primaryWebhookKey(), uid, badSrv.URL+"/400", "active", "webhook.test", 0)
+	_, lockDelivID, _ := seedWebhookDelivery(t, pool, ext.primaryWebhookKey(), uid, badSrv.URL+"/400", "active", "webhook.test")
 	// Use a separate pool with PostgreSQL server-side lock_timeout=50ms so UPDATE fails deterministically with 55P03.
 	ltCfg := pool.Config().Copy()
 	ltCfg.ConnConfig.RuntimeParams["lock_timeout"] = "50ms"
@@ -281,7 +253,7 @@ func TestWebhookWorkerStandardWebhooksSigningRedirectSSRFAndLifecycle(t *testing
 	redirClient := redirSrv.Client()
 	redirClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	ext.WebhookHTTPClient = redirClient
-	_, redirID, _ := seedWebhookDelivery(t, pool, ext.primaryWebhookKey(), uid, redirSrv.URL+"/start", "active", "webhook.test", 0)
+	_, redirID, _ := seedWebhookDelivery(t, pool, ext.primaryWebhookKey(), uid, redirSrv.URL+"/start", "active", "webhook.test")
 	if err := worker.Work(t.Context(), &river.Job[DeliverWebhookArgs]{
 		JobRow: &rivertype.JobRow{Attempt: 1, MaxAttempts: 5},
 		Args:   DeliverWebhookArgs{DeliveryID: redirID},
@@ -297,7 +269,7 @@ func TestWebhookWorkerStandardWebhooksSigningRedirectSSRFAndLifecycle(t *testing
 
 	// 5) REAL defaultSafeWebhookClient (code.dny.dev/ssrf) blocks loopback TCP dial with ssrf_blocked!
 	ext.WebhookHTTPClient = nil
-	_, ssrfID, _ := seedWebhookDelivery(t, pool, ext.primaryWebhookKey(), uid, okSrv.URL+"/ssrf", "active", "webhook.test", 0)
+	_, ssrfID, _ := seedWebhookDelivery(t, pool, ext.primaryWebhookKey(), uid, okSrv.URL+"/ssrf", "active", "webhook.test")
 	if err := worker.Work(t.Context(), &river.Job[DeliverWebhookArgs]{
 		JobRow: &rivertype.JobRow{Attempt: 1, MaxAttempts: 5},
 		Args:   DeliverWebhookArgs{DeliveryID: ssrfID},
@@ -400,177 +372,6 @@ func TestWebhookSecretKeyRotationAndIsolation(t *testing.T) {
 		dec, derr := decryptWebhookSecretWithKeys(rotatedKeys, ct)
 		if derr != nil || dec != plain {
 			t.Fatalf("decrypt %s failed during key rotation: err=%v", label, derr)
-		}
-	}
-}
-
-func TestCanonicalLockOrderNoDeadlocks(t *testing.T) {
-	t.Parallel()
-	pool, _, uid := openPlatformTestDB(t, nil)
-	ctx := t.Context()
-	q := sqlc.New(pool)
-
-	var user2 string
-	if err := pool.QueryRow(ctx, `INSERT INTO identity.users(username,display_name) VALUES ('lock_user','Lock User') RETURNING id::text`).Scan(&user2); err != nil {
-		t.Fatal(err)
-	}
-	cid, _ := generateRandomToken(clientIDPrefix, 18)
-	appRow, err := q.CreateOAuthApp(ctx, sqlc.CreateOAuthAppParams{
-		OwnerID: uid, ClientID: cid, Name: "Lock Order App", ClientType: "confidential",
-		SecretPrefix: "shs_lock1234", SecretHash: []byte("hash"),
-		RedirectUris: []string{"https://example.org/cb"}, AllowedScopes: []string{"profile:read"},
-		GrantTypes: []string{"authorization_code", "refresh_token"}, State: "active",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	wh, err := q.CreateOAuthWebhook(ctx, sqlc.CreateOAuthWebhookParams{
-		AppID: appRow.ID, Url: "https://hooks.example.org/lock", Description: "",
-		Events: []string{"oauth.grant.revoked"}, SecretPrefix: "whsec_000000", SecretCiphertext: []byte("ct"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Path 1 (M3D-02): revokeMyOAuthGrant vs revokeDeveloperApp concurrent interleaving -> ZERO deadlock!
-	for range 8 {
-		if err := q.UpsertOAuthUserGrant(ctx, sqlc.UpsertOAuthUserGrantParams{AppID: appRow.ID, UserID: user2, Scopes: []string{"profile:read"}}); err != nil {
-			t.Fatal(err)
-		}
-		var wg sync.WaitGroup
-		errs := make([]error, 2)
-		start := make(chan struct{})
-		wg.Add(2)
-		go func() {
-			defer wg.Done()
-			<-start
-			tx, err := pool.Begin(ctx)
-			if err != nil {
-				errs[0] = err
-				return
-			}
-			defer func() { _ = tx.Rollback(ctx) }()
-			tq := sqlc.New(tx)
-			if _, err := tq.LockOAuthAppShare(ctx, appRow.ID); err != nil {
-				errs[0] = err
-				return
-			}
-			if _, err := tq.DeleteOAuthUserGrant(ctx, sqlc.DeleteOAuthUserGrantParams{AppID: appRow.ID, UserID: user2}); err != nil {
-				errs[0] = err
-				return
-			}
-			if _, err := tq.CreateOAuthWebhookDelivery(ctx, sqlc.CreateOAuthWebhookDeliveryParams{
-				WebhookID: wh.ID, AppID: appRow.ID, AppRevision: 0, EventType: "oauth.grant.revoked", Payload: []byte(`{}`),
-			}); err != nil {
-				errs[0] = err
-				return
-			}
-			errs[0] = tx.Commit(ctx)
-		}()
-		go func() {
-			defer wg.Done()
-			<-start
-			tx, err := pool.Begin(ctx)
-			if err != nil {
-				errs[1] = err
-				return
-			}
-			defer func() { _ = tx.Rollback(ctx) }()
-			tq := sqlc.New(tx)
-			if _, err := tq.LockOAuthApp(ctx, appRow.ID); err != nil {
-				errs[1] = err
-				return
-			}
-			if err := tq.DisableOAuthWebhooksForApp(ctx, appRow.ID); err != nil {
-				errs[1] = err
-				return
-			}
-			if err := tq.DeleteAllOAuthGrantsForApp(ctx, appRow.ID); err != nil {
-				errs[1] = err
-				return
-			}
-			errs[1] = tx.Commit(ctx)
-		}()
-		close(start)
-		wg.Wait()
-		for i, e := range errs {
-			if e != nil {
-				t.Fatalf("Path 1 goroutine %d failed (deadlock check): %v", i, e)
-			}
-		}
-	}
-
-	// Path 2 (M3D-02): auth code invalidation+token insert vs admin suspend -> ZERO deadlock!
-	store := &pgStore{pool: pool}
-	for i := range 8 {
-		code := "code-lock-" + string(rune('a'+i))
-		if err := q.CreateOAuthCode(ctx, sqlc.CreateOAuthCodeParams{
-			CodeHash: sha256Bytes(code), RequestID: "req-" + code, AppID: appRow.ID,
-			SubjectUserID: user2, SessionData: []byte(`{}`),
-			ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(time.Minute), Valid: true},
-		}); err != nil {
-			t.Fatal(err)
-		}
-		var wg sync.WaitGroup
-		errs := make([]error, 2)
-		start := make(chan struct{})
-		wg.Add(2)
-		go func() {
-			defer wg.Done()
-			<-start
-			txCtx, err := store.BeginTX(ctx)
-			if err != nil {
-				errs[0] = err
-				return
-			}
-			defer func() { _ = store.Rollback(txCtx) }()
-			if err := store.InvalidateAuthorizeCodeSession(txCtx, code); err != nil {
-				// Only fosite.ErrNotFound is valid if suspend deleted the code first; ANY other error (including deadlock) fails!
-				if !errors.Is(err, fosite.ErrNotFound) {
-					errs[0] = err
-				}
-				return
-			}
-			if err := store.queries(txCtx).CreateOAuthToken(txCtx, sqlc.CreateOAuthTokenParams{
-				SignatureHash: sha256Bytes("tok-" + code), TokenType: "access", RequestID: "req-" + code,
-				AppID: appRow.ID, SubjectUserID: user2, Scopes: []string{"profile:read"},
-				SessionData: []byte(`{}`), ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true},
-			}); err != nil {
-				errs[0] = err
-				return
-			}
-			errs[0] = store.Commit(txCtx)
-		}()
-		go func() {
-			defer wg.Done()
-			<-start
-			tx, err := pool.Begin(ctx)
-			if err != nil {
-				errs[1] = err
-				return
-			}
-			defer func() { _ = tx.Rollback(ctx) }()
-			tq := sqlc.New(tx)
-			if _, err := tq.LockOAuthApp(ctx, appRow.ID); err != nil {
-				errs[1] = err
-				return
-			}
-			if err := tq.DeleteOAuthCodesForApp(ctx, appRow.ID); err != nil {
-				errs[1] = err
-				return
-			}
-			if err := tq.RevokeOAuthTokensForApp(ctx, appRow.ID); err != nil {
-				errs[1] = err
-				return
-			}
-			errs[1] = tx.Commit(ctx)
-		}()
-		close(start)
-		wg.Wait()
-		for idx, e := range errs {
-			if e != nil {
-				t.Fatalf("Path 2 goroutine %d failed (deadlock check): %v", idx, e)
-			}
 		}
 	}
 }

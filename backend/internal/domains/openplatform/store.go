@@ -569,25 +569,15 @@ func (s *pgStore) RotateRefreshToken(ctx context.Context, requestID, refreshToke
 }
 
 func (s *pgStore) RevokeRefreshToken(ctx context.Context, requestID string) error {
-	return s.runInTx(ctx, func(txCtx context.Context, q *sqlc.Queries) error {
-		if _, err := q.LockOAuthAppShareByRequest(txCtx, requestID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-		return q.RevokeOAuthTokensByRequest(txCtx, sqlc.RevokeOAuthTokensByRequestParams{
-			RequestID: requestID,
-			TokenType: "",
-		})
+	return s.queries(ctx).RevokeOAuthTokensByRequest(ctx, sqlc.RevokeOAuthTokensByRequestParams{
+		RequestID: requestID,
+		TokenType: "",
 	})
 }
 
 func (s *pgStore) RevokeAccessToken(ctx context.Context, requestID string) error {
-	return s.runInTx(ctx, func(txCtx context.Context, q *sqlc.Queries) error {
-		if _, err := q.LockOAuthAppShareByRequest(txCtx, requestID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-		return q.RevokeOAuthTokensByRequest(txCtx, sqlc.RevokeOAuthTokensByRequestParams{
-			RequestID: requestID,
-			TokenType: "access",
-		})
+	return s.queries(ctx).RevokeOAuthTokensByRequest(ctx, sqlc.RevokeOAuthTokensByRequestParams{
+		RequestID: requestID,
+		TokenType: "access",
 	})
 }
