@@ -735,9 +735,6 @@ function canonicalValue(value: unknown, seen: WeakSet<object>): unknown {
 export function jsonValue(value: unknown): JsonValue {
   return canonicalValue(value, new WeakSet()) as JsonValue
 }
-function mutationFingerprint(value: unknown): string {
-  return value === undefined ? '' : JSON.stringify(jsonValue(value))
-}
 export function isUncertainMutation(err: unknown) {
   return err instanceof HttpError
     ? err.status >= 500
@@ -755,6 +752,7 @@ export function useScopedMutation<T extends MutationInput = void, Result = void>
         epoch: number
         signal: AbortSignal
         seq: number
+        snapshot: T
         fingerprint: string
         key: string
       }
@@ -770,9 +768,16 @@ export function useScopedMutation<T extends MutationInput = void, Result = void>
     const epoch = sessionEpoch.value
     const signal = http.binarySignal
     const seq = ++generation
+    let snapshot: T
     let fingerprint: string
     try {
-      fingerprint = mutationFingerprint(variables)
+      if (variables === undefined) {
+        snapshot = undefined as T
+        fingerprint = ''
+      } else {
+        fingerprint = JSON.stringify(jsonValue(variables))
+        snapshot = JSON.parse(fingerprint) as T
+      }
     } catch (invalidError) {
       pending = undefined
       return { ok: false, epoch, signal, seq, invalidError }
@@ -782,7 +787,7 @@ export function useScopedMutation<T extends MutationInput = void, Result = void>
         ? pending.key
         : crypto.randomUUID()
     pending = undefined
-    return { ok: true, epoch, signal, seq, fingerprint, key }
+    return { ok: true, epoch, signal, seq, snapshot, fingerprint, key }
   }
   const mutation = useMutation({
     mutationFn: async (input: T) => {
@@ -791,9 +796,9 @@ export function useScopedMutation<T extends MutationInput = void, Result = void>
       if (signal.aborted || sessionEpoch.value !== epoch)
         throw new DOMException('Session changed', 'AbortError')
       if (!call.ok) throw call.invalidError
-      const { fingerprint, key } = call
+      const { snapshot, fingerprint, key } = call
       try {
-        const result = await fn(http, input, key)
+        const result = await fn(http, snapshot, key)
         if (signal.aborted || sessionEpoch.value !== epoch)
           throw new DOMException('Session changed', 'AbortError')
         if (seq === generation) pending = undefined
@@ -816,12 +821,14 @@ export function useScopedMutation<T extends MutationInput = void, Result = void>
   return {
     ...mutation,
     mutate(variables: T, options?: Parameters<typeof rawMutate>[1]) {
-      calls.push(enqueueCall(variables))
-      return rawMutate(variables, options)
+      const call = enqueueCall(variables)
+      calls.push(call)
+      return rawMutate(call.ok ? call.snapshot : variables, options)
     },
     mutateAsync(variables: T, options?: Parameters<typeof rawMutateAsync>[1]) {
-      calls.push(enqueueCall(variables))
-      return rawMutateAsync(variables, options)
+      const call = enqueueCall(variables)
+      calls.push(call)
+      return rawMutateAsync(call.ok ? call.snapshot : variables, options)
     },
     reset() {
       generation++

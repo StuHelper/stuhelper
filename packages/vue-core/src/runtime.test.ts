@@ -2229,3 +2229,75 @@ it('rotates Idempotency-Key on synchronous B-then-A submission after A fails unc
     app.unmount()
   }
 })
+
+it('snapshots mutable nested payloads at entry so post-submit mutations never mismatch Idempotency-Key', async () => {
+  history.replaceState({}, '', '/')
+  for (const entry of ['mutate', 'mutateAsync'] as const) {
+    type Payload = { id: string; nested: { message: string; tags: string[] } }
+    const sent: { payload: Payload; key: string }[] = []
+    let failNext = false
+    let mut!: ReturnType<typeof useScopedMutation<Payload, string>>
+    const Page = defineComponent(() => {
+      mut = useScopedMutation(async (_http, input, key) => {
+        sent.push({ payload: JSON.parse(JSON.stringify(input)) as Payload, key })
+        if (failNext) {
+          failNext = false
+          throw new TypeError('network drop')
+        }
+        return input.nested.message
+      })
+      return () => h('div', 'ok')
+    })
+    const app = createShell(
+      Page,
+      [{ path: '/', component: Page, meta: { title: 'common.home' } }],
+      { 'zh-CN': {} },
+      {},
+    )
+    const host = document.createElement('div')
+    app.mount(host)
+    const invoke = (payload: Payload) =>
+      entry === 'mutateAsync'
+        ? mut.mutateAsync(payload)
+        : new Promise<string>((resolve, reject) => {
+            mut.mutate(payload, { onSuccess: resolve, onError: reject })
+          })
+    try {
+      // Scenario A: first call fails uncertainly for 'A'; retry starts with 'A' then caller mutates object to 'B'.
+      // Snapshot MUST keep submitted payload 'A' matching the reused Idempotency-Key!
+      failNext = true
+      await expect(
+        invoke({ id: 'g1', nested: { message: 'A', tags: ['t1'] } }),
+      ).rejects.toBeInstanceOf(TypeError)
+      const retryObj: Payload = { id: 'g1', nested: { message: 'A', tags: ['t1'] } }
+      const pRetry = invoke(retryObj)
+      retryObj.nested.message = 'B'
+      retryObj.nested.tags.push('t2')
+      await expect(pRetry).resolves.toBe('A')
+      expect(sent[0].key).toBeTruthy()
+      expect(sent[1].key).toBe(sent[0].key)
+      expect(sent[1].payload).toEqual({ id: 'g1', nested: { message: 'A', tags: ['t1'] } })
+
+      // Scenario B: initial call starts with 'A', caller mutates object to 'B' before async fn runs, fails uncertainly.
+      // Retrying with 'A' MUST reuse key; submitting 'B' MUST rotate key!
+      sent.length = 0
+      failNext = true
+      const initObj: Payload = { id: 'g2', nested: { message: 'A', tags: ['x'] } }
+      const pInit = invoke(initObj)
+      initObj.nested.message = 'B'
+      initObj.nested.tags.push('y')
+      await expect(pInit).rejects.toBeInstanceOf(TypeError)
+      expect(sent[0].payload).toEqual({ id: 'g2', nested: { message: 'A', tags: ['x'] } })
+
+      await expect(invoke({ id: 'g2', nested: { message: 'A', tags: ['x'] } })).resolves.toBe('A')
+      expect(sent[1].key).toBe(sent[0].key)
+
+      await expect(
+        invoke({ id: 'g2', nested: { message: 'B', tags: ['x', 'y'] } }),
+      ).resolves.toBe('B')
+      expect(sent[2].key).not.toBe(sent[0].key)
+    } finally {
+      app.unmount()
+    }
+  }
+})

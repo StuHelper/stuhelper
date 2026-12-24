@@ -877,6 +877,7 @@ it('N01: keeps in-flight and uncertain leave mutation locked across transient 40
       expect(retryBtn).toBeTruthy()
       retryBtn.click()
       await vi.waitFor(() => expect(leaveKeys).toHaveLength(2))
+      expect(leaveKeys[0]).toBeTruthy()
       expect(leaveKeys[1]).toBe(leaveKeys[0])
     }
 
@@ -991,5 +992,52 @@ it('N04: disables top Join button during uncertain error so user retries with or
   ).find((b) => b.textContent?.trim() === zh['common.retryOriginal'])!
   retryBtn.click()
   await vi.waitFor(() => expect(joinKeys).toHaveLength(2))
+  expect(joinKeys[0]).toBeTruthy()
   expect(joinKeys[1]).toBe(joinKeys[0])
+})
+
+it('R6-02: closes idle approval join dialog once authoritative detail confirms user is already a member', async () => {
+  let isMember = false
+  let joinPostCount = 0
+  vi.stubGlobal('fetch', async (r: Request) => {
+    const url = new URL(r.url)
+    if (url.pathname.endsWith('/auth/session')) {
+      return Response.json({ id: 'u2', username: 'bob', display_name: 'Bob', grants: [], permissions: [] })
+    }
+    if (url.pathname.endsWith('/groups/8511111111')) {
+      return Response.json({
+        ...sampleGroup,
+        join_mode: 'approval',
+        my_role: isMember ? 'member' : '',
+        mine: false,
+      })
+    }
+    if (url.pathname.endsWith('/announcements')) {
+      return Response.json({ items: [], next_cursor: '' })
+    }
+    if (url.pathname.endsWith('/join') && r.method === 'POST') {
+      joinPostCount++
+      return Response.json({ status: 'pending', group_id: sampleGroup.id, short_code: sampleGroup.short_code })
+    }
+    return Response.json({})
+  })
+
+  const { host, zh } = await mountDetail()
+  const applyBtn = Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find(
+    (b) => b.textContent?.trim() === zh['groups.applyJoin'],
+  )!
+  applyBtn.click()
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeTruthy())
+
+  // Another tab adds the user to the group; detail refetches with my_role = member.
+  isMember = true
+  window.dispatchEvent(new Event('offline'))
+  window.dispatchEvent(new Event('online'))
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull())
+  expect(
+    Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find(
+      (b) => b.textContent?.trim() === zh['groups.leave'],
+    ),
+  ).toBeTruthy()
+  expect(joinPostCount).toBe(0)
 })

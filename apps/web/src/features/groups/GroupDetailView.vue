@@ -286,12 +286,18 @@ watch(
   [authoritativeMember, () => joinMut.isPending.value, () => leaveMut.isPending.value],
   ([member, joinPending, leavePending]) => {
     if (member === null) return
-    if (member && !joinPending && joinMut.error.value) {
-      frozenDirectJoinTarget.value = null
-      frozenJoinPayload.value = null
-      joinTarget.value = null
-      joinOpen.value = false
-      joinMut.reset()
+    if (member && !joinPending) {
+      if (joinOpen.value) {
+        joinOpen.value = false
+        joinTarget.value = null
+        frozenJoinPayload.value = null
+      }
+      if (joinMut.error.value) {
+        frozenDirectJoinTarget.value = null
+        frozenJoinPayload.value = null
+        joinTarget.value = null
+        joinMut.reset()
+      }
     }
     if (!member && !leavePending && leaveMut.error.value) {
       frozenLeaveTarget.value = null
@@ -357,7 +363,7 @@ function runJoinRequest(payload: { target: FrozenTarget; message: string }) {
 }
 function submitJoinRequest() {
   const target = joinTarget.value
-  if (!target || joinLocked.value) return
+  if (!target || joinLocked.value || isActiveMember.value) return
   const payload = { target, message: joinMessage.value.trim() }
   frozenJoinPayload.value = payload
   runJoinRequest(payload)
