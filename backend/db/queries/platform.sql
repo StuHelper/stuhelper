@@ -50,10 +50,17 @@ SELECT pg_advisory_xact_lock(hashtextextended(sqlc.arg(lock_key)::text,0));
 SELECT request_hash,response_body FROM platform.idempotency_replays
  WHERE scope=sqlc.arg(scope)::text AND idempotency_key=sqlc.arg(idempotency_key)::text AND expires_at>now();
 
--- name: FindReplayAuthMeta :one
+-- name: FindFavoriteReplayAuthMeta :one
 SELECT
- coalesce(response_body->>'school_slug',response_body->>'school','')::text AS school,
- coalesce(response_body->>'id','')::text AS entity_id
+ CASE WHEN jsonb_typeof(response_body->'school_slug')='string' THEN response_body->>'school_slug' ELSE '' END::text AS school_slug,
+ CASE WHEN jsonb_typeof(response_body->'id')='string' THEN response_body->>'id' ELSE '' END::text AS entity_id
+FROM platform.idempotency_replays
+WHERE scope=sqlc.arg(scope)::text AND idempotency_key=sqlc.arg(idempotency_key)::text
+ AND request_hash=sqlc.arg(request_hash)::bytea AND expires_at>now();
+
+-- name: FindReviewReplayAuthMeta :one
+SELECT
+ CASE WHEN jsonb_typeof(response_body->'school')='string' THEN response_body->>'school' ELSE '' END::text AS school
 FROM platform.idempotency_replays
 WHERE scope=sqlc.arg(scope)::text AND idempotency_key=sqlc.arg(idempotency_key)::text
  AND request_hash=sqlc.arg(request_hash)::bytea AND expires_at>now();

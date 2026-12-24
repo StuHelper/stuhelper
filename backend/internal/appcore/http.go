@@ -54,6 +54,9 @@ type API struct {
 
 var schoolSlugPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,47}$`)
 
+// ValidSchoolSlug reports whether school matches the canonical school slug syntax.
+func ValidSchoolSlug(school string) bool { return schoolSlugPattern.MatchString(school) }
+
 // RegisterGuardHook attaches a GuardHook scoped exclusively to this API instance.
 func (a *API) RegisterGuardHook(h GuardHook) {
 	if h != nil {
@@ -332,13 +335,23 @@ func (a *API) authorize(r *http.Request, hctx huma.Context, op *huma.Operation, 
 		return s, "", schoolProb
 	}
 	if p.Guard == Protected {
+		guardSchool := school
+		if guardSchool != "" && a.Pool() != nil {
+			exists, err := a.Queries().ActiveSchoolExists(r.Context(), guardSchool)
+			if err != nil {
+				return s, "", authReadError(r.Context(), "school", err)
+			}
+			if !exists {
+				guardSchool = ""
+			}
+		}
 		in := GuardInput{
 			Request:             r,
 			Principal:           s.Principal,
 			Class:               p.Guard,
 			Operation:           op.OperationID,
 			ClientIP:            ClientIP(r.Context()),
-			School:              school,
+			School:              guardSchool,
 			Preauthorized:       r.Method == http.MethodGet && p.Auth == Member && a.verifyDownloadTicket(r, s.ID),
 			DeferredSchoolScope: p.DeferredSchoolScope,
 		}

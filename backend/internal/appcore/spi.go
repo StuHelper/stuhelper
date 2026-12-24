@@ -96,8 +96,13 @@ type WorkerRegistrar interface {
 	RegisterWorkers(*river.Workers, *pgxpool.Pool) error
 }
 
-// Pool and River are nil during offline OpenAPI export.
-func (a *API) Pool() *pgxpool.Pool          { return a.store.pool }
+// Pool and River are nil during offline OpenAPI export or storeless unit tests.
+func (a *API) Pool() *pgxpool.Pool {
+	if a == nil || a.store == nil {
+		return nil
+	}
+	return a.store.pool
+}
 func (a *API) Store() *Store                { return a.store }
 func (a *API) River() *river.Client[pgx.Tx] { return a.river }
 func (a *API) Config() Config               { return a.cfg }

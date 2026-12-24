@@ -357,7 +357,7 @@ func (a *routes) draftRoutes(p, pDeferred appcore.RoutePolicy) {
 				if herr != nil {
 					return herr
 				}
-				meta, rerr := q.FindReplayAuthMeta(ctx, sqlc.FindReplayAuthMetaParams{
+				metaSchool, rerr := q.FindReviewReplayAuthMeta(ctx, sqlc.FindReviewReplayAuthMetaParams{
 					Scope:          "review.publish:" + in.ID + ":" + uid,
 					IdempotencyKey: in.Key,
 					RequestHash:    digest,
@@ -366,10 +366,10 @@ func (a *routes) draftRoutes(p, pDeferred appcore.RoutePolicy) {
 					return rerr
 				}
 				if rerr == nil {
-					if meta.School == "" {
+					if !appcore.ValidSchoolSlug(metaSchool) {
 						return appcore.Forbidden()
 					}
-					school = meta.School
+					school = metaSchool
 				} else {
 					school = ""
 				}

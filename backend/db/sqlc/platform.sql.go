@@ -80,6 +80,33 @@ func (q *Queries) ExpireSessions(ctx context.Context) (int64, error) {
 	return result.RowsAffected(), nil
 }
 
+const findFavoriteReplayAuthMeta = `-- name: FindFavoriteReplayAuthMeta :one
+SELECT
+ CASE WHEN jsonb_typeof(response_body->'school_slug')='string' THEN response_body->>'school_slug' ELSE '' END::text AS school_slug,
+ CASE WHEN jsonb_typeof(response_body->'id')='string' THEN response_body->>'id' ELSE '' END::text AS entity_id
+FROM platform.idempotency_replays
+WHERE scope=$1::text AND idempotency_key=$2::text
+ AND request_hash=$3::bytea AND expires_at>now()
+`
+
+type FindFavoriteReplayAuthMetaParams struct {
+	Scope          string `json:"scope"`
+	IdempotencyKey string `json:"idempotency_key"`
+	RequestHash    []byte `json:"request_hash"`
+}
+
+type FindFavoriteReplayAuthMetaRow struct {
+	SchoolSlug string `json:"school_slug"`
+	EntityID   string `json:"entity_id"`
+}
+
+func (q *Queries) FindFavoriteReplayAuthMeta(ctx context.Context, arg FindFavoriteReplayAuthMetaParams) (FindFavoriteReplayAuthMetaRow, error) {
+	row := q.db.QueryRow(ctx, findFavoriteReplayAuthMeta, arg.Scope, arg.IdempotencyKey, arg.RequestHash)
+	var i FindFavoriteReplayAuthMetaRow
+	err := row.Scan(&i.SchoolSlug, &i.EntityID)
+	return i, err
+}
+
 const findReplay = `-- name: FindReplay :one
 SELECT request_hash,response_body FROM platform.idempotency_replays
  WHERE scope=$1::text AND idempotency_key=$2::text AND expires_at>now()
@@ -102,31 +129,25 @@ func (q *Queries) FindReplay(ctx context.Context, arg FindReplayParams) (FindRep
 	return i, err
 }
 
-const findReplayAuthMeta = `-- name: FindReplayAuthMeta :one
+const findReviewReplayAuthMeta = `-- name: FindReviewReplayAuthMeta :one
 SELECT
- coalesce(response_body->>'school_slug',response_body->>'school','')::text AS school,
- coalesce(response_body->>'id','')::text AS entity_id
+ CASE WHEN jsonb_typeof(response_body->'school')='string' THEN response_body->>'school' ELSE '' END::text AS school
 FROM platform.idempotency_replays
 WHERE scope=$1::text AND idempotency_key=$2::text
  AND request_hash=$3::bytea AND expires_at>now()
 `
 
-type FindReplayAuthMetaParams struct {
+type FindReviewReplayAuthMetaParams struct {
 	Scope          string `json:"scope"`
 	IdempotencyKey string `json:"idempotency_key"`
 	RequestHash    []byte `json:"request_hash"`
 }
 
-type FindReplayAuthMetaRow struct {
-	School   string `json:"school"`
-	EntityID string `json:"entity_id"`
-}
-
-func (q *Queries) FindReplayAuthMeta(ctx context.Context, arg FindReplayAuthMetaParams) (FindReplayAuthMetaRow, error) {
-	row := q.db.QueryRow(ctx, findReplayAuthMeta, arg.Scope, arg.IdempotencyKey, arg.RequestHash)
-	var i FindReplayAuthMetaRow
-	err := row.Scan(&i.School, &i.EntityID)
-	return i, err
+func (q *Queries) FindReviewReplayAuthMeta(ctx context.Context, arg FindReviewReplayAuthMetaParams) (string, error) {
+	row := q.db.QueryRow(ctx, findReviewReplayAuthMeta, arg.Scope, arg.IdempotencyKey, arg.RequestHash)
+	var school string
+	err := row.Scan(&school)
+	return school, err
 }
 
 const insertAuditLog = `-- name: InsertAuditLog :exec

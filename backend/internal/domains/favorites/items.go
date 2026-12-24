@@ -260,7 +260,7 @@ func (*Extension) items(a *app.API) {
 				if herr != nil {
 					return herr
 				}
-				meta, rerr := q.FindReplayAuthMeta(ctx, sqlc.FindReplayAuthMetaParams{
+				meta, rerr := q.FindFavoriteReplayAuthMeta(ctx, sqlc.FindFavoriteReplayAuthMetaParams{
 					Scope:          "favorites.refresh:" + uid,
 					IdempotencyKey: i.Key,
 					RequestHash:    digest,
@@ -269,10 +269,10 @@ func (*Extension) items(a *app.API) {
 					return rerr
 				}
 				if rerr == nil {
-					if meta.EntityID != i.ID || meta.School == "" {
+					if meta.EntityID != i.ID || !app.ValidSchoolSlug(meta.SchoolSlug) {
 						return app.Forbidden()
 					}
-					school = meta.School
+					school = meta.SchoolSlug
 				} else {
 					school = ""
 				}
