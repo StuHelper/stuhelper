@@ -890,3 +890,102 @@ CREATE TABLE core.notification_dedup (
     PRIMARY KEY (owner_id, dedup_key)
 );
 CREATE INDEX notification_dedup_created ON core.notification_dedup (created_at);
+
+CREATE TABLE core.groups (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    short_code text NOT NULL UNIQUE CHECK (short_code ~ '^[1-9][0-9]{9}$'),
+    school_id uuid NOT NULL REFERENCES core.schools(id),
+    campus_id uuid REFERENCES core.campuses(id),
+    creator_id uuid NOT NULL REFERENCES identity.users(id),
+    owner_id uuid NOT NULL REFERENCES identity.users(id),
+    kind text NOT NULL CHECK (kind IN ('study','club','course','project','interest')),
+    name text NOT NULL CHECK (btrim(name) <> ''),
+    description text NOT NULL DEFAULT '',
+    tags text[] NOT NULL DEFAULT '{}',
+    join_mode text NOT NULL DEFAULT 'approval' CHECK (join_mode IN ('open','approval','invite_only')),
+    visibility text NOT NULL DEFAULT 'school' CHECK (visibility IN ('school','members_only')),
+    member_limit int NOT NULL DEFAULT 200 CHECK (member_limit BETWEEN 2 AND 2000),
+    member_count int NOT NULL DEFAULT 1 CHECK (member_count >= 0),
+    state text NOT NULL DEFAULT 'published' CHECK (state IN ('pending','published','hidden','archived','removed')),
+    decision_reason text NOT NULL DEFAULT '',
+    revision int NOT NULL DEFAULT 1 CHECK (revision >= 1),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    search_tsv tsvector GENERATED ALWAYS AS (
+        setweight(to_tsvector('simple', coalesce(short_code,'') || ' ' || coalesce(name,'')), 'A') ||
+        setweight(to_tsvector('simple', coalesce(description,'') || ' ' || core.join_text(tags)), 'B')
+    ) STORED
+);
+CREATE INDEX groups_school_browse ON core.groups (school_id, updated_at DESC, id DESC)
+    WHERE state = 'published' AND visibility = 'school';
+CREATE INDEX groups_owner ON core.groups (owner_id, updated_at DESC, id DESC);
+CREATE INDEX groups_search_tsv ON core.groups USING gin (search_tsv);
+CREATE INDEX groups_search_tokens ON core.groups USING gin (core.search_tokens(ARRAY[short_code, name, description] || tags));
+CREATE INDEX groups_search_trgm ON core.groups USING gin (core.join_text(ARRAY[short_code, name, description] || tags) extensions.gin_trgm_ops);
+
+CREATE VIEW core.visible_groups AS
+SELECT g.*, s.slug AS school_slug, coalesce(c.slug, '') AS campus_slug
+FROM core.groups g
+JOIN core.schools s ON s.id = g.school_id AND s.status = 'active'
+LEFT JOIN core.campuses c ON c.id = g.campus_id AND c.status = 'active'
+WHERE g.state = 'published' AND g.visibility = 'school';
+
+CREATE TABLE core.group_members (
+    group_id uuid NOT NULL REFERENCES core.groups(id),
+    user_id uuid NOT NULL REFERENCES identity.users(id),
+    role text NOT NULL CHECK (role IN ('owner','admin','member')),
+    status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','left','removed')),
+    joined_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (group_id, user_id)
+);
+CREATE INDEX group_members_user_active ON core.group_members (user_id, updated_at DESC, group_id DESC)
+    WHERE status = 'active';
+CREATE INDEX group_members_group_active ON core.group_members (group_id, role, joined_at ASC, user_id ASC)
+    WHERE status = 'active';
+
+CREATE TABLE core.group_join_requests (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    group_id uuid NOT NULL REFERENCES core.groups(id),
+    applicant_id uuid NOT NULL REFERENCES identity.users(id),
+    message text NOT NULL DEFAULT '',
+    state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','approved','rejected','canceled')),
+    reviewer_id uuid REFERENCES identity.users(id),
+    review_note text NOT NULL DEFAULT '',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX group_join_requests_pending ON core.group_join_requests (group_id, applicant_id)
+    WHERE state = 'pending';
+CREATE INDEX group_join_requests_group ON core.group_join_requests (group_id, state, created_at DESC, id DESC);
+CREATE INDEX group_join_requests_applicant ON core.group_join_requests (applicant_id, state);
+
+CREATE TABLE core.group_invites (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    group_id uuid NOT NULL REFERENCES core.groups(id),
+    created_by uuid NOT NULL REFERENCES identity.users(id),
+    code_prefix text NOT NULL CHECK (btrim(code_prefix) <> ''),
+    code_hash bytea NOT NULL UNIQUE,
+    max_uses int NOT NULL DEFAULT 20 CHECK (max_uses BETWEEN 1 AND 500),
+    used_count int NOT NULL DEFAULT 0 CHECK (used_count >= 0 AND used_count <= max_uses),
+    expires_at timestamptz NOT NULL,
+    revoked_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX group_invites_group ON core.group_invites (group_id, created_at DESC, id DESC);
+CREATE INDEX group_invites_expire ON core.group_invites (expires_at) WHERE revoked_at IS NULL;
+
+CREATE TABLE core.group_announcements (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    group_id uuid NOT NULL REFERENCES core.groups(id),
+    author_id uuid NOT NULL REFERENCES identity.users(id),
+    title text NOT NULL CHECK (btrim(title) <> ''),
+    body text NOT NULL CHECK (btrim(body) <> ''),
+    pinned boolean NOT NULL DEFAULT false,
+    revision int NOT NULL DEFAULT 1 CHECK (revision >= 1),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    deleted_at timestamptz
+);
+CREATE INDEX group_announcements_group ON core.group_announcements (group_id, pinned DESC, created_at DESC, id DESC)
+    WHERE deleted_at IS NULL;

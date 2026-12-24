@@ -10,6 +10,7 @@ import (
 	"github.com/StuHelper/stuhelper/backend/internal/domains/catalog"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/community"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/favorites"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/groups"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/identity"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/media"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/notifications"
@@ -37,6 +38,7 @@ func builtins(c Config) []Extension {
 		&identity.OIDC{},
 		s,
 		&community.Extension{Storage: s},
+		&groups.Extension{},
 		&resources.Extension{Storage: s},
 		&reviews.Extension{},
 		&favorites.Extension{},

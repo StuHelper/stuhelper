@@ -61,6 +61,11 @@ var notificationTitles = map[string]classification{
 	"system.role_revoked":       {"system", "security"},
 	"account.closure_requested": {"system", "account"},
 	"account.closure_cancelled": {"system", "account"},
+	"groups.join_request":       {"interaction", "business"},
+	"groups.join_approved":      {"system", "business"},
+	"groups.join_rejected":      {"system", "business"},
+	"groups.role_changed":       {"system", "business"},
+	"groups.announcement":       {"interaction", "business"},
 }
 
 func (NotificationTitle) Schema(huma.Registry) *huma.Schema {
@@ -96,7 +101,7 @@ func (ev *NotificationEvent) Normalize() error {
 		if c.kind != "security" {
 			return errors.New("invalid role notice")
 		}
-	case "review", "review_reply", "resource", "community_post", "community_comment":
+	case "review", "review_reply", "resource", "community_post", "community_comment", "group":
 		if c.kind != "business" && c.kind != "interaction" {
 			return errors.New("invalid content notice")
 		}

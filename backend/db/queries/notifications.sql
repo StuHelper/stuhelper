@@ -218,6 +218,15 @@ FROM core.notifications n LEFT JOIN LATERAL (
     FROM core.community_comments c
     JOIN core.visible_community_posts p ON p.id=c.post_id AND p.school_id=c.school_id
     WHERE n.target_kind='community_comment' AND c.id=n.target_id
+    UNION ALL
+    SELECT (
+        EXISTS(SELECT FROM core.visible_groups vg WHERE vg.id=g.id)
+        OR (g.state IN ('published','archived') AND EXISTS(
+            SELECT FROM core.group_members gm WHERE gm.group_id=g.id AND gm.user_id=n.owner_id AND gm.status='active'
+        ))
+    ), g.owner_id=n.owner_id, g.name, g.short_code
+    FROM core.groups g JOIN core.schools s ON s.id=g.school_id AND s.status='active'
+    WHERE n.target_kind='group' AND g.id=n.target_id
 ) t ON true
 WHERE n.owner_id=sqlc.arg(uid)::text::uuid AND n.id=ANY(sqlc.arg(ids)::uuid[])
 ORDER BY n.updated_at DESC,n.id DESC;

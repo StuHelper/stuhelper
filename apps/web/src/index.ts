@@ -7,6 +7,7 @@ import {
   GraduationCap,
   Search,
   UserRound,
+  Users,
 } from 'lucide-vue-next'
 import App from './App.vue'
 import HomeView from './features/home/HomeView.vue'
@@ -183,6 +184,31 @@ export function createWebApp(options: AppOptions = {}) {
           section: 'community',
           member: true,
           capability: 'community',
+        },
+      },
+      {
+        path: '/groups',
+        component: () => import('./features/groups/GroupsView.vue'),
+        meta: {
+          title: 'groups.title',
+          tab: 'groups.title',
+          shortcut: 'groups.title',
+          section: 'groups',
+          member: true,
+          menu: true,
+          desktopOnly: true,
+          capability: 'groups',
+          icon: Users,
+        },
+      },
+      {
+        path: '/groups/:code([1-9]\\d{9})',
+        component: () => import('./features/groups/GroupDetailView.vue'),
+        meta: {
+          title: 'groups.title',
+          section: 'groups',
+          member: true,
+          capability: 'groups',
         },
       },
       {

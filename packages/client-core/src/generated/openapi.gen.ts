@@ -143,6 +143,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/groups": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listAdminGroups"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/groups/{id}/moderate": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["moderateGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/moderation/summary": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get: operations["moderationSummary"];
@@ -891,6 +913,171 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/groups/join-by-invite": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["joinGroupByInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{id}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["updateGroup"];
+        trace?: never;
+    };
+    "/api/v1/groups/{id}/announcements": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listGroupAnnouncements"];
+        put?: never;
+        post: operations["createGroupAnnouncement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{id}/announcements/{announcement_id}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["deleteGroupAnnouncement"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{id}/invites": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listGroupInvites"];
+        put?: never;
+        post: operations["createGroupInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{id}/invites/{invite_id}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["revokeGroupInvite"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{id}/join": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["joinGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{id}/leave": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["leaveGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{id}/members": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listGroupMembers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{id}/members/{user_id}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["updateGroupMember"];
+        trace?: never;
+    };
+    "/api/v1/groups/{id}/report": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["reportGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{id}/requests": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listGroupJoinRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{id}/requests/{request_id}/decide": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["decideGroupJoinRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{short_code}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["getGroup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/groups": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listMyGroups"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/posts": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get: operations["listMyPosts"];
@@ -1309,6 +1496,17 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/schools/{school}/groups": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listSchoolGroups"];
+        put?: never;
+        post: operations["createGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/schools/{school}/resources": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get: operations["browseResources"];
@@ -1524,6 +1722,7 @@ export interface components {
     schemas: {
         AcceptInputBody: { document_key?: "terms"; version: string; };
         ActionResult: { append_id?: string; state: string; task_id?: string; };
+        AdminModerateBody: { action: "approve" | "hide" | "restore" | "archive" | "remove"; category?: string; expected_revision: number; reason?: string; };
         Attachment: { filename: string; mime_type: string; preview_url?: string; size_bytes: number; };
         AttributeField: {
             choices?: string[];
@@ -1559,9 +1758,12 @@ export interface components {
         CourseFacets: { campuses: components["schemas"]["Facet"][]; categories: components["schemas"]["Facet"][]; departments: components["schemas"]["Facet"][]; natures: components["schemas"]["Facet"][]; };
         CourseItem: { aliases: string[]; campus_id: string | null; canonical_id: string | null; category_id: string | null; course_code: string; created_at: string; credits: number | null; department_id: string | null; description: string; english_name: string; former_codes: string[]; former_names: string[]; hours: number | null; id: string; name: string; nature_id: string | null; recommendation: "unrated" | "not_recommended" | "average" | "recommended" | "strongly_recommended"; review_count: number; revision: number; short_code: string; status: string; teacher_ids: string[]; teachers: components["schemas"]["TeacherRef"][]; updated_at: string; };
         CoursesPage: { facets: components["schemas"]["CourseFacets"]; items: components["schemas"]["CourseItem"][]; next_cursor: string; total: number; };
+        CreateAnnouncementBody: { body: string; pinned?: boolean; title: string; };
         CreateCampusInputBody: { name: string; reason?: string; short_name?: string; slug: string; status: "active" | "inactive"; };
         CreateCourse: { aliases?: string[]; campus_id?: string | null; category_id?: string | null; course_code?: string; credits?: number | null; department_id?: string | null; description?: string; english_name?: string; former_codes?: string[]; former_names?: string[]; hours?: number | null; name: string; nature_id?: string | null; reason?: string; status: "active" | "inactive"; teacher_ids?: string[]; };
         CreateDepartment: { code?: string; name: string; reason?: string; status: "active" | "inactive"; };
+        CreateGroupBody: { campus_id?: string; description?: string; join_mode: "open" | "approval" | "invite_only"; kind: "study" | "club" | "course" | "project" | "interest"; member_limit?: number; name: string; tags?: string[] | null; visibility: "school" | "members_only"; };
+        CreateInviteBody: { expires_days?: number; max_uses?: number; };
         CreateSchoolInputBody: { code?: string; description?: string; english_name?: string; name: string; reason?: string; short_name?: string; slug: string; status: "active" | "inactive"; };
         CreateTaxonomy: { kind: "category" | "nature"; name: string; reason?: string; sort_order?: number; status: "active" | "inactive"; };
         CreateTeacher: { aliases?: string[]; avatar_url?: string; bio?: string; campus_id?: string | null; department_id?: string | null; homepage_url?: string; name: string; reason?: string; status: "active" | "inactive"; title?: string; };
@@ -1569,6 +1771,7 @@ export interface components {
         CreateUploadBody: { declared_size: number; expected_sha256?: string; filename: string; purpose: "resource_file" | "community_image"; reuse_existing?: boolean; };
         CredentialsBody: { password: string; username: string; };
         DecideInputBody: { action: "approve" | "reject" | "hide" | "remove" | "restore" | "feature" | "unfeature"; category?: string; expected_revision: number; reason?: string; };
+        DecideRequestBody: { decision: "approve" | "reject"; note?: string; };
         DecisionPage: { items: components["schemas"]["ReviewDecision"][]; next_id?: string; };
         DecisionReceipt: { id: string; revision: number; state: string; target_id: string; target_revision: number; target_state: string; };
         Department: { code: string; created_at: string; id: string; name: string; revision: number; status: string; updated_at: string; };
@@ -1627,7 +1830,20 @@ export interface components {
         Field: { key: string; value: string; };
         Grade: { scale: "percent"; value: number; } | { scale: "five_level"; value: "excellent" | "good" | "medium" | "pass" | "fail"; } | { scale: "two_level"; value: "pass" | "fail"; } | { scale: "withdrawn"; };
         Grant: { campus: string; group_id: string; module: string; permission: string; school: string; };
+        Group: { campus?: string; created_at: string; decision_reason?: string; description: string; id: string; join_mode: "open" | "approval" | "invite_only"; kind: "study" | "club" | "course" | "project" | "interest"; member_count: number; member_limit: number; mine?: boolean; my_request_state?: "pending" | ""; my_role?: "owner" | "admin" | "member" | ""; name: string; revision: number; school: string; short_code: string; state: "pending" | "published" | "hidden" | "archived" | "removed"; tags: string[]; updated_at: string; visibility: "school" | "members_only"; };
+        GroupAnnouncement: { author_display_name: string; author_id: string; author_username: string; body: string; created_at: string; id: string; pinned: boolean; revision: number; title: string; updated_at: string; };
+        GroupAnnouncementPage: { items: components["schemas"]["GroupAnnouncement"][]; next_cursor?: string; };
+        GroupInvite: { code?: string; code_prefix: string; created_at: string; expires_at: string; id: string; max_uses: number; revoked_at?: string; used_count: number; };
+        GroupJoinRequest: { applicant_id: string; avatar_url: string; created_at: string; display_name: string; id: string; message: string; review_note?: string; state: "pending" | "approved" | "rejected" | "canceled"; updated_at: string; username: string; };
+        GroupJoinRequestPage: { items: components["schemas"]["GroupJoinRequest"][]; next_cursor?: string; };
+        GroupMember: { avatar_url: string; display_name: string; joined_at: string; role: "owner" | "admin" | "member"; user_id: string; username: string; };
+        GroupMemberPage: { items: components["schemas"]["GroupMember"][]; next_cursor?: string; };
+        GroupPage: { items: components["schemas"]["Group"][]; next_cursor?: string; };
+        GroupReceipt: { id: string; revision: number; short_code: string; state: string; task_id?: string; };
         IdentitySummaryRow: { display_name: string; id: string; issuers: string[] | null; status: string; username: string; };
+        JoinByInviteBody: { code: string; };
+        JoinGroupBody: { message?: string; };
+        JoinGroupResult: { group_id: string; request_id?: string; short_code: string; status: "joined" | "pending"; };
         KindSpec: { actions: string[]; batch_actions: string[]; kind: string; module: string; proposal_mode: "none" | "append" | "replace"; quick_approve: string; quick_hide: string; quick_reject: string; };
         MergeInputBody: { reason?: string; source_revision: number; target_id: string; target_revision: number; };
         Meta: { categories: components["schemas"]["TaxonomyItem"][]; max_bytes: number; max_files: number; upload_enabled: boolean; };
@@ -1646,7 +1862,7 @@ export interface components {
         NewDraft: { kind: "course" | "mentor" | "reply"; parent_id?: string; payload: components["schemas"]["DraftPayload"]; root_id?: string; school: string; target_id: string; target_kind: "course" | "teacher"; };
         NewPost: { anonymous?: boolean; body: string; campus_id?: string; channel: "course" | "resource" | "campus" | "market" | "team" | "errand" | "agency"; linked_id?: string; linked_kind?: string; media_asset_ids?: string[] | null; mutual_aid?: components["schemas"]["MutualAid"]; tags?: string[] | null; title: string; zone: "square" | "mutual_aid"; };
         NewReview: { assessment_method?: string; body: string; disclosures?: string[]; grade?: components["schemas"]["Grade"]; kind: "course" | "mentor"; ratings: components["schemas"]["Ratings"]; signed?: boolean; target_id: string; target_kind: "course" | "teacher"; teacher_ids?: string[]; term_id: string; title?: string; };
-        Notification: { actor_count: number; box: "interaction" | "review" | "system"; created_at: string; id: string; kind: "interaction" | "business" | "security" | "account"; params: components["schemas"]["NotificationParams"]; read_at: string | null; reason_code: string; source_module: string; target_code: string; target_id: string | null; target_kind: "review" | "review_reply" | "resource" | "community_post" | "community_comment" | "role_binding" | "account"; target_status: "accessible" | "owner_only" | "unavailable"; target_title: string; title_key: "account.closure_cancelled" | "account.closure_requested" | "appeal.approved" | "appeal.rejected" | "content.approved" | "content.hidden" | "content.rejected" | "content.removed" | "content.restored" | "interaction.like" | "interaction.reply" | "report.resolved" | "system.role_granted" | "system.role_revoked"; updated_at: string; };
+        Notification: { actor_count: number; box: "interaction" | "review" | "system"; created_at: string; id: string; kind: "interaction" | "business" | "security" | "account"; params: components["schemas"]["NotificationParams"]; read_at: string | null; reason_code: string; source_module: string; target_code: string; target_id: string | null; target_kind: "review" | "review_reply" | "resource" | "community_post" | "community_comment" | "group" | "role_binding" | "account"; target_status: "accessible" | "owner_only" | "unavailable"; target_title: string; title_key: "account.closure_cancelled" | "account.closure_requested" | "appeal.approved" | "appeal.rejected" | "content.approved" | "content.hidden" | "content.rejected" | "content.removed" | "content.restored" | "groups.announcement" | "groups.join_approved" | "groups.join_rejected" | "groups.join_request" | "groups.role_changed" | "interaction.like" | "interaction.reply" | "report.resolved" | "system.role_granted" | "system.role_revoked"; updated_at: string; };
         NotificationPage: { items: components["schemas"]["Notification"][]; next_cursor?: string; };
         NotificationParams: { module?: string; role_code?: string; school?: string; };
         NotificationPreferences: { like_enabled: boolean; reply_enabled: boolean; revision: number; };
@@ -1678,6 +1894,7 @@ export interface components {
         Ratings: { difficulty: number; grading: number; quality: number; recommendation: number; workload: number; };
         ReasonInput: { reason?: string; };
         Receipt: { id: string; revision: number; short_code: string; state: string; task_id?: string; };
+        ReportGroupBody: { category?: string; kind: "report" | "appeal"; reason: string; };
         RequestBody: { category?: string; kind: "report" | "delete_request" | "appeal"; reason: string; };
         Resource: { campus: string; course_id: string; course_name: string; directory_id?: string; history?: components["schemas"]["Version"][] | null; id: string; mine: boolean; revision: number; school: string; short_code: string; state: string; teacher_id?: string; term_id?: string; uploader: string | null; version: components["schemas"]["Version"]; };
         ResourceCourse: { course_code: string; id: string; name: string; short_code: string; };
@@ -1774,6 +1991,8 @@ export interface components {
         UnavailablePost: { id: string; short_code: string; unavailable_reason: "linked_target_unavailable"; };
         UnreadByBox: { interaction: number; review: number; system: number; };
         UnreadSummary: { by_box: components["schemas"]["UnreadByBox"]; count: number; latest_updated_at?: string; };
+        UpdateGroupBody: { archive?: boolean; description?: string; expected_revision: number; join_mode?: "open" | "approval" | "invite_only"; kind?: "study" | "club" | "course" | "project" | "interest"; member_limit?: number; name?: string; tags?: string[] | null; visibility?: "school" | "members_only"; };
+        UpdateMemberBody: { action: "set_admin" | "set_member" | "transfer_owner" | "remove"; };
         Upload: { asset_id?: string; declared_size: number; detected_mime?: string; filename: string; id: string; sha256?: string; state: string; uploaded_bytes: number; };
         Version: {
             attributes?: { [key: string]: unknown; };
@@ -2069,6 +2288,46 @@ export interface operations {
             200: {
                 headers: { [name: string]: unknown; };
                 content: { "application/json": components["schemas"]["CommunityReceipt"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listAdminGroups: {
+        parameters: {
+            query?: { school?: string; campus?: string; group_id?: string; state?: "pending" | "published" | "hidden" | "archived" | "removed"; q?: string; cursor?: string; limit?: number; };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["GroupPage"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    moderateGroup: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["AdminModerateBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["GroupReceipt"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };
@@ -3726,6 +3985,345 @@ export interface operations {
             };
         };
     };
+    joinGroupByInvite: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["JoinByInviteBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["JoinGroupResult"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    updateGroup: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["UpdateGroupBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["GroupReceipt"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listGroupAnnouncements: {
+        parameters: {
+            query?: { cursor?: string; limit?: number; };
+            header?: never;
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["GroupAnnouncementPage"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    createGroupAnnouncement: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["CreateAnnouncementBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["GroupAnnouncement"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    deleteGroupAnnouncement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { id: string; announcement_id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: { [name: string]: unknown; };
+                content?: never;
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listGroupInvites: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["GroupInvite"][] | null; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    createGroupInvite: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["CreateInviteBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["GroupInvite"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    revokeGroupInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { id: string; invite_id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: { [name: string]: unknown; };
+                content?: never;
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    joinGroup: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["JoinGroupBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["JoinGroupResult"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    leaveGroup: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["GroupReceipt"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listGroupMembers: {
+        parameters: {
+            query?: { cursor?: string; limit?: number; };
+            header?: never;
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["GroupMemberPage"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    updateGroupMember: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { id: string; user_id: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["UpdateMemberBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["GroupReceipt"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    reportGroup: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["ReportGroupBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["GroupReceipt"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listGroupJoinRequests: {
+        parameters: {
+            query?: { state?: "pending" | "approved" | "rejected" | "canceled"; cursor?: string; limit?: number; };
+            header?: never;
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["GroupJoinRequestPage"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    decideGroupJoinRequest: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { id: string; request_id: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["DecideRequestBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["GroupJoinRequest"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    getGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { short_code: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["Group"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listMyGroups: {
+        parameters: {
+            query?: { cursor?: string; limit?: number; };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["GroupPage"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
     listMyPosts: {
         parameters: {
             query?: { limit?: number; cursor?: string; campus?: string; q?: string; zone?: "square" | "mutual_aid"; channel?: "course" | "resource" | "campus" | "market" | "team" | "errand" | "agency"; linked_kind?: "course" | "teacher" | "resource"; linked_id?: string; };
@@ -4680,6 +5278,46 @@ export interface operations {
             200: {
                 headers: { [name: string]: unknown; };
                 content: { "application/json": components["schemas"]["CourseDetail"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listSchoolGroups: {
+        parameters: {
+            query?: { campus?: string; kind?: "study" | "club" | "course" | "project" | "interest"; q?: string; cursor?: string; limit?: number; };
+            header?: never;
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["GroupPage"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    createGroup: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["CreateGroupBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["GroupReceipt"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };

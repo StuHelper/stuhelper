@@ -16,6 +16,7 @@ describe('notification targets', () => {
       '/community/posts/1234567890#comments',
       '/community/posts/1234567890#comments',
     ],
+    ['group', '/groups/1234567890', '/groups/1234567890'],
     ['role_binding', '/me', '/me'],
     ['account', '/me/account', '/me/account'],
   ]
@@ -24,7 +25,7 @@ describe('notification targets', () => {
     expect(targetRoute({ ...item, target_status: 'unavailable' })).toBeNull()
     expect(targetRoute({ ...item, target_status: 'accessible' })).toBe(link)
     expect(targetRoute({ ...item, target_status: 'owner_only' })).toBe(own)
-    if (target_kind === 'community_comment')
+    if (target_kind === 'community_comment' || target_kind === 'group')
       expect(targetRoute({ ...item, target_status: 'owner_only', target_code: '' })).toBeNull()
     if (target_kind !== 'role_binding' && target_kind !== 'account')
       expect(targetRoute({ ...item, target_status: 'accessible', target_code: '' })).toBeNull()

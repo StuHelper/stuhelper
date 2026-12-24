@@ -163,6 +163,76 @@ type CoreFavoriteItem struct {
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
 }
 
+type CoreGroup struct {
+	ID             pgtype.UUID        `json:"id"`
+	ShortCode      string             `json:"short_code"`
+	SchoolID       pgtype.UUID        `json:"school_id"`
+	CampusID       pgtype.UUID        `json:"campus_id"`
+	CreatorID      pgtype.UUID        `json:"creator_id"`
+	OwnerID        pgtype.UUID        `json:"owner_id"`
+	Kind           string             `json:"kind"`
+	Name           string             `json:"name"`
+	Description    string             `json:"description"`
+	Tags           []string           `json:"tags"`
+	JoinMode       string             `json:"join_mode"`
+	Visibility     string             `json:"visibility"`
+	MemberLimit    int32              `json:"member_limit"`
+	MemberCount    int32              `json:"member_count"`
+	State          string             `json:"state"`
+	DecisionReason string             `json:"decision_reason"`
+	Revision       int32              `json:"revision"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	SearchTsv      interface{}        `json:"search_tsv"`
+}
+
+type CoreGroupAnnouncement struct {
+	ID        pgtype.UUID        `json:"id"`
+	GroupID   pgtype.UUID        `json:"group_id"`
+	AuthorID  pgtype.UUID        `json:"author_id"`
+	Title     string             `json:"title"`
+	Body      string             `json:"body"`
+	Pinned    bool               `json:"pinned"`
+	Revision  int32              `json:"revision"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	DeletedAt pgtype.Timestamptz `json:"deleted_at"`
+}
+
+type CoreGroupInvite struct {
+	ID         pgtype.UUID        `json:"id"`
+	GroupID    pgtype.UUID        `json:"group_id"`
+	CreatedBy  pgtype.UUID        `json:"created_by"`
+	CodePrefix string             `json:"code_prefix"`
+	CodeHash   []byte             `json:"code_hash"`
+	MaxUses    int32              `json:"max_uses"`
+	UsedCount  int32              `json:"used_count"`
+	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
+	RevokedAt  pgtype.Timestamptz `json:"revoked_at"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type CoreGroupJoinRequest struct {
+	ID          pgtype.UUID        `json:"id"`
+	GroupID     pgtype.UUID        `json:"group_id"`
+	ApplicantID pgtype.UUID        `json:"applicant_id"`
+	Message     string             `json:"message"`
+	State       string             `json:"state"`
+	ReviewerID  pgtype.UUID        `json:"reviewer_id"`
+	ReviewNote  string             `json:"review_note"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CoreGroupMember struct {
+	GroupID   pgtype.UUID        `json:"group_id"`
+	UserID    pgtype.UUID        `json:"user_id"`
+	Role      string             `json:"role"`
+	Status    string             `json:"status"`
+	JoinedAt  pgtype.Timestamptz `json:"joined_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
 type CoreMediaAsset struct {
 	ID        pgtype.UUID        `json:"id"`
 	OwnerID   pgtype.UUID        `json:"owner_id"`
@@ -508,6 +578,31 @@ type CoreVisibleCourse struct {
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 	SchoolSlug   string             `json:"school_slug"`
+}
+
+type CoreVisibleGroup struct {
+	ID             pgtype.UUID        `json:"id"`
+	ShortCode      string             `json:"short_code"`
+	SchoolID       pgtype.UUID        `json:"school_id"`
+	CampusID       pgtype.UUID        `json:"campus_id"`
+	CreatorID      pgtype.UUID        `json:"creator_id"`
+	OwnerID        pgtype.UUID        `json:"owner_id"`
+	Kind           string             `json:"kind"`
+	Name           string             `json:"name"`
+	Description    string             `json:"description"`
+	Tags           []string           `json:"tags"`
+	JoinMode       string             `json:"join_mode"`
+	Visibility     string             `json:"visibility"`
+	MemberLimit    int32              `json:"member_limit"`
+	MemberCount    int32              `json:"member_count"`
+	State          string             `json:"state"`
+	DecisionReason string             `json:"decision_reason"`
+	Revision       int32              `json:"revision"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	SearchTsv      interface{}        `json:"search_tsv"`
+	SchoolSlug     string             `json:"school_slug"`
+	CampusSlug     string             `json:"campus_slug"`
 }
 
 type CoreVisibleResource struct {

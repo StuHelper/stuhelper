@@ -234,6 +234,22 @@ func runSpec(spec, grep string) error {
 			return errors.New("missing catalog merge, structure or audit records")
 		}
 		log.Print("PG18 confirmed catalog revisions, canonical reference, former codes and audit records")
+	case "groups.spec.mjs":
+		var ok bool
+		err = p.QueryRow(ctx, `SELECT EXISTS (
+   SELECT FROM core.groups g
+   JOIN core.group_announcements a ON a.group_id=g.id AND a.title='Kickoff Meeting' AND a.pinned=true
+   JOIN core.group_invites i ON i.group_id=g.id AND i.used_count=1
+   JOIN platform.audit_logs l ON l.action='groups.moderate' AND l.target_type='group' AND l.target_id=g.id::text AND l.group_id=g.id::text
+   WHERE g.name='Distributed Systems Lab' AND g.state='hidden' AND g.member_count=2
+ )`).Scan(&ok)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errors.New("missing group E2E database or audit records")
+		}
+		log.Print("PG18 confirmed group creation, pinned announcement, invite join, and 4D-scoped moderation audit")
 	}
 	return nil
 }

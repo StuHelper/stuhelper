@@ -1,0 +1,114 @@
+.groups-page {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.groups-page :where(article, section, form, label, div, aside) {
+  min-inline-size: 0;
+}
+
+.groups-page .tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.groups-page .tools > * {
+  max-inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.groups-page .tools .select {
+  inline-size: auto;
+}
+
+.groups-page .grid-cards {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr));
+  align-items: start;
+}
+
+.groups-page .group-card {
+  display: grid;
+  gap: 0.625rem;
+}
+
+.groups-page .group-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.groups-page .group-title {
+  margin: 0;
+  font-size: 1.0625rem;
+  line-height: 1.35;
+}
+
+.groups-page .group-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.625rem;
+}
+
+.groups-page .excerpt {
+  margin: 0;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  line-height: 1.55;
+}
+
+.groups-page .body {
+  margin: 0;
+  white-space: pre-wrap;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.groups-page .form-stack {
+  display: grid;
+  gap: 0.875rem;
+}
+
+.groups-page .form-row {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+}
+
+.groups-page .list-stack {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.groups-page .item-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.groups-page .code-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border-radius: var(--radius);
+  background: var(--fill);
+}
+
+.groups-page .code-box code {
+  word-break: break-all;
+}

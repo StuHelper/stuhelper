@@ -149,5 +149,7 @@ export function targetRoute(
       return code ? '/community/posts/' + code : null
     case 'community_comment':
       return code ? '/community/posts/' + code + '#comments' : null
+    case 'group':
+      return code ? '/groups/' + code : null
   }
 }

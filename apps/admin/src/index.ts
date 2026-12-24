@@ -22,6 +22,16 @@ export function createAdminApp(options: AppOptions = {}) {
         },
       },
       {
+        path: '/groups',
+        component: () => import('./features/groups/Manage.vue'),
+        meta: {
+          title: 'groups.title',
+          permission: 'groups.moderate',
+          menu: true,
+          capability: 'groups',
+        },
+      },
+      {
         path: '/resources',
         component: () => import('./features/resources/Manage.vue'),
         meta: {
