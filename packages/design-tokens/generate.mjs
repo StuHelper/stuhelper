@@ -126,3 +126,52 @@ writeFileSync(
       2,
     )} as const\n`,
 )
+
+// Flutter uses logical pixels. CSS rem values are relative to a 16px root.
+const pixels = ({value, unit}) => value * (unit === 'rem' ? 16 : 1)
+const dartColor = ({components, alpha = 1}) =>
+  'Color(0x' + [alpha, ...components].map(n => Math.round(n * 255).toString(16).padStart(2, '0')).join('') + ')'
+const dartFormats = {
+  color: dartColor,
+  number: String,
+  fontFamily: JSON.stringify,
+  cubicBezier: values => 'Cubic(' + values.join(', ') + ')',
+  shadow: layers => '<BoxShadow>[' + layers.map(v =>
+    'BoxShadow(color: ' + dartColor(v.color) + ', offset: Offset(' + pixels(v.offsetX) + ', ' +
+    pixels(v.offsetY) + '), blurRadius: ' + pixels(v.blur) + ', spreadRadius: ' + pixels(v.spread) + ')',
+  ).join(', ') + ']',
+}
+function dartTokens(name, tokens) {
+  const lines = Object.entries(tokens).map(([key, {$type, $value}]) => {
+    const id = key.replace(/-(\w)/g, (_, c) => c.toUpperCase())
+    const dimension = $type === 'dimension'
+    return '  static const ' + (dimension ? 'double ' : '') + id + ' = ' +
+      (dimension ? pixels($value) : dartFormats[$type]($value)) + ';'
+  })
+  return 'abstract final class Sh' + name + 'Tokens {\n' + lines.join('\n') + '\n}\n\n'
+}
+writeFileSync(file('../../apps/native/lib/theme/tokens.gen.dart'), tsHeader +
+  "import 'package:material_ui/material_ui.dart';\n\n" +
+  dartTokens('Shared', shared) + dartTokens('Light', light) + dartTokens('Dark', dark) +
+  `ThemeData buildTheme(Brightness brightness) {
+  final dark = brightness == Brightness.dark;
+  final accent = dark ? ShDarkTokens.accent : ShLightTokens.accent;
+  return ThemeData(
+    brightness: brightness,
+    fontFamilyFallback: ShSharedTokens.font,
+    scaffoldBackgroundColor: dark ? ShDarkTokens.bg : ShLightTokens.bg,
+    colorScheme: ColorScheme.fromSeed(
+      brightness: brightness, seedColor: accent,
+      surface: dark ? ShDarkTokens.surface : ShLightTokens.surface,
+      onSurface: dark ? ShDarkTokens.label : ShLightTokens.label,
+      primary: dark ? ShDarkTokens.buttonFill : ShLightTokens.buttonFill,
+      onPrimary: dark ? ShDarkTokens.onAccent : ShLightTokens.onAccent,
+      error: dark ? ShDarkTokens.danger : ShLightTokens.danger,
+    ),
+    cardTheme: CardThemeData(
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ShSharedTokens.radius)),
+    ),
+  );
+}
+`)

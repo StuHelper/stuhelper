@@ -1,5 +1,52 @@
-# 原生客户端（M5 规划）
+# StuHelper 原生端
 
-公开核心已完成 M3c 和本轮加固。本目录记录原生客户端的接入约定，客户端开发计划在 M5 启动。
+Flutter 应用使用公开核心的 OpenAPI 3.1、用户端八语种词典和设计令牌。Android、iOS 工程在本目录。鸿蒙 NEXT 的 SDK、依赖和 Want 设置见 [OpenHarmony 构建说明](docs/openharmony.md)。
 
-原生端与 Web、小程序共用同一套公开 OpenAPI 契约、8 语种词典及后端动态词条（阿拉伯语启用 RTL 布局并适配系统动态字号）。登录凭据统一存入系统级安全存储（Keychain / Keystore）；账号切换或会话撤销时立即清空用户维度缓存，离线缓存功能不落盘保存敏感接口响应，并在真实设备上覆盖前后台切换与远端踢下线恢复测试。
+## 开发与验证
+
+使用仓库根目录 `.flutter-version` 中的官方稳定版 Flutter 和随附 Dart。版本文件使用 `environment.flutter`，供 CI 的 flutter-action 读取。Go、PostgreSQL 18、Node、pnpm 和 sqlc 的准备步骤见[根目录说明](../../README.md)。在根目录运行以下命令。
+
+```sh
+make setup
+make generate
+make test-native
+```
+
+`flutter test` 包含真实数据库联调。指定的 `TEST_DATABASE_URL` 必须指向允许创建一次性库和角色的隔离 PG18 实例。测试通过 `go run ./e2e/miniprogram` 启动使用受限角色的 Go 服务和本地 testoidc，在进程退出时清理。浏览器重定向用测试进程的 HTTP 客户端跟随，设备存储用内存实现。业务请求使用应用的实际客户端。
+
+开发服务需使用手机信任的 HTTPS 证书。在 `apps/native` 运行以下命令，替换示例域名。应用不内置线上地址或账号。开发密码登录仅在后端声明 `auth.local` 时显示，使用隔离开发库。
+
+```sh
+flutter run --dart-define=API_ORIGIN=https://campus.example.org
+```
+
+## 登录与数据生命周期
+
+- 在后端 `STUHELPER_MOBILE_REDIRECT_URIS` 中精确登记 `org.stuhelper.app://auth/callback`。应用经系统浏览器发起 S256 PKCE，回调只接受单值的 code 与 state。校验回调、状态和本次登录序号后兑换令牌。验证器仅驻内存，授权途中进程被系统回收时需重新发起登录。
+- Android 禁用备份和明文流量，iOS 开启 ATS，两个工程均把回调交给 app_links。发布者须配置自己的应用标识、签名和已验证域名。Android App Links 与 iOS Universal Links 见下方示例。
+- Access Token 只驻内存。刷新令牌由 Android Keystore 包装的 AES-GCM 或 iOS 本机 Keychain 保存。登录后按当前协议版本取得同意。回前台立即复核会话。刷新令牌失效或会话拒绝会清空凭据、取消传输并替换整棵用户界面。业务 403 清缓存、清审核状态并重新查询主体。
+- 登录后选择学校。学校使用 URI 传递，侧栏从路由元数据推导。课程和教师详情进入评课，内容卡右上角按实际作用域显示审核入口。轻扫只选择操作，提交还需显式确认。后台、离页和撤权释放审核内容、反查结果和预览。
+- 文件按 4 MiB 顺序发送。审核附件限制为 PDF、PNG、JPEG、GIF、WebP、纯文本、Markdown，最大 50 MiB。文本视图展示前 256 KiB，Markdown 按纯文本展示。PDF 使用 MIT 许可的 [pdfrx](https://pub.dev/packages/pdfrx) 从内存渲染。普通资料的下载凭据由后端签发，用户主动打开文件时才创建受控临时文件，Office 文档交给系统查看器。系统查看器接收的副本由该应用管理。
+
+## 契约和生成
+
+`make generate` 先导出 `bin/openapi.json`，再由 `scripts/prepare-flutter-api.mjs` 为 Dart 生成临时视图。Huma 对群组和资料的同形路径分别使用读短码与写 UUID 参数，swagger_parser 校验时要求同形路径共享参数名。临时视图仅合并这两对路径，保留操作、参数约束和响应，GET 的 `id` 仍传短码。原契约和 TS 输入不变。10 个二进制操作生成单独的路径表，由同一个 Dio 处理上传和受限字节流。
+
+`swagger_parser.yaml` 使用源契约路径。运行时由 Make 显式传入规范化后的 `.dart_tool/native.json`。JSON DTO 和 Retrofit 接口位于 `lib/api/generated`。设计令牌和消息表来自仓内生成脚本。修改源文件后在仓库根目录重新运行生成并核对漂移。禁止手改生成结果。
+
+## 已验证 HTTPS 回调示例
+
+使用自有域名时，同时改服务端允许列表和构建参数，例如 `--dart-define=AUTH_CALLBACK=https://campus.example.org/app/callback`。确保回调不会进入日志、分析 SDK 或第三方跳转。
+
+Android 在 MainActivity 中增加独立的过滤器，在域名的 `/.well-known/assetlinks.json` 发布包名和发布证书摘要。
+
+```xml
+<intent-filter android:autoVerify="true">
+  <action android:name="android.intent.action.VIEW" />
+  <category android:name="android.intent.category.DEFAULT" />
+  <category android:name="android.intent.category.BROWSABLE" />
+  <data android:scheme="https" android:host="campus.example.org" android:path="/app/callback" />
+</intent-filter>
+```
+
+iOS 在 Runner 的 Associated Domains 添加 `applinks:campus.example.org`，并发布匹配 Team ID、Bundle ID 和回调路径的 `/.well-known/apple-app-site-association`。保留 `FlutterDeepLinkingEnabled=false`。打包前用已签名客户端验证冷启动、热回调、撤销会话和重启恢复。

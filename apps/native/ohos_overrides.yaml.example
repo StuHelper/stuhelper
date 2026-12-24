@@ -1,0 +1,66 @@
+# OpenHarmony only. See docs/openharmony.md for the federated storage plugin.
+# OpenHarmony TPC Flutter packages are now maintained under CPF-Flutter.
+dependency_overrides:
+  flutter_secure_storage:
+    git:
+      url: https://gitcode.com/CPF-Flutter/fluttertpc_flutter_secure_storage.git
+      ref: 79fefc87cdd24da6a2e109857c6910782d192b9b
+      path: flutter_secure_storage
+  flutter_secure_storage_ohos:
+    git:
+      url: https://gitcode.com/CPF-Flutter/fluttertpc_flutter_secure_storage.git
+      ref: 79fefc87cdd24da6a2e109857c6910782d192b9b
+      path: flutter_secure_storage_ohos
+  url_launcher:
+    git:
+      url: https://gitcode.com/CPF-Flutter/flutter_packages.git
+      ref: b58c8cb43d003de3895bc2b26b8e639c984d7faa
+      path: packages/url_launcher/url_launcher
+  url_launcher_ohos:
+    git:
+      url: https://gitcode.com/CPF-Flutter/flutter_packages.git
+      ref: b58c8cb43d003de3895bc2b26b8e639c984d7faa
+      path: packages/url_launcher/url_launcher_ohos
+  path_provider:
+    git:
+      url: https://gitcode.com/CPF-Flutter/flutter_packages.git
+      ref: b58c8cb43d003de3895bc2b26b8e639c984d7faa
+      path: packages/path_provider/path_provider
+  path_provider_ohos:
+    git:
+      url: https://gitcode.com/CPF-Flutter/flutter_packages.git
+      ref: b58c8cb43d003de3895bc2b26b8e639c984d7faa
+      path: packages/path_provider/path_provider_ohos
+  app_links:
+    git:
+      url: https://gitcode.com/CPF-Flutter/fluttertpc_app_links.git
+      ref: 02762b7906e31502ecb1a08d9f78e95b044ea5d5
+      path: app_links
+  file_picker:
+    git:
+      url: https://gitcode.com/oh-flutter/file_picker.git
+      ref: ade207ffee75a7bb6867f8ef2aa6ae44d532a57d
+  open_filex:
+    git:
+      url: https://gitcode.com/CPF-Flutter/fluttertpc_open_filex.git
+      ref: 63830409bc2aa4e86e1ebec30bb25c4e813a307c
+  pdfrx:
+    git:
+      url: https://gitcode.com/oh-flutter/pdfrx.git
+      ref: 997ee71faf1355eec2dadd6435d620f638291035
+      path: packages/pdfrx
+  pdfrx_engine:
+    git:
+      url: https://gitcode.com/oh-flutter/pdfrx.git
+      ref: 997ee71faf1355eec2dadd6435d620f638291035
+      path: packages/pdfrx_engine
+  pdfium_dart:
+    git:
+      url: https://gitcode.com/oh-flutter/pdfrx.git
+      ref: 997ee71faf1355eec2dadd6435d620f638291035
+      path: packages/pdfium_dart
+  pdfium_flutter:
+    git:
+      url: https://gitcode.com/oh-flutter/pdfrx.git
+      ref: 997ee71faf1355eec2dadd6435d620f638291035
+      path: packages/pdfium_flutter

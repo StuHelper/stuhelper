@@ -1,0 +1,36 @@
+// Generated from packages/i18n/locales/user. Do not edit.
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+
+import 'messages_zh_CN.gen.dart';
+import 'messages_en_US.gen.dart';
+import 'messages_fr_FR.gen.dart';
+import 'messages_ru_RU.gen.dart';
+import 'messages_ja_JP.gen.dart';
+import 'messages_ko_KR.gen.dart';
+import 'messages_es_ES.gen.dart';
+import 'messages_ar_EG.gen.dart';
+
+final dictionaries = <Locale, Map<String, String>>{
+  const Locale('zh', 'CN'): messageszhCN,
+  const Locale('en', 'US'): messagesenUS,
+  const Locale('fr', 'FR'): messagesfrFR,
+  const Locale('ru', 'RU'): messagesruRU,
+  const Locale('ja', 'JP'): messagesjaJP,
+  const Locale('ko', 'KR'): messageskoKR,
+  const Locale('es', 'ES'): messagesesES,
+  const Locale('ar', 'EG'): messagesarEG,
+};
+
+class StuHelperLocalizationsDelegate extends LocalizationsDelegate<Map<String, String>> {
+  const StuHelperLocalizationsDelegate();
+
+  @override
+  bool isSupported(Locale locale) => dictionaries.containsKey(locale);
+
+  @override
+  Future<Map<String, String>> load(Locale locale) => SynchronousFuture(dictionaries[locale]!);
+
+  @override
+  bool shouldReload(StuHelperLocalizationsDelegate old) => false;
+}

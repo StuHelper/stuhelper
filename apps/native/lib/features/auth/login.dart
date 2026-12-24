@@ -1,0 +1,93 @@
+import '../../core/ui.dart';
+
+class LoginScreen extends StatefulWidget {
+  const LoginScreen({super.key});
+  @override
+  State<LoginScreen> createState() => _LoginState();
+}
+
+class _LoginState extends State<LoginScreen> {
+  String name = '', password = '';
+  @override
+  Widget build(BuildContext context) {
+    final session = context.session;
+    return StackList([
+      const Icon(Icons.school_outlined, size: 72),
+      Text(
+        context.tr('brand.name'),
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.headlineLarge,
+      ),
+      ValueListenableBuilder(
+        valueListenable: session.loginError,
+        builder: (c, key, _) =>
+            key == null ? const SizedBox.shrink() : Text(c.tr(key)),
+      ),
+      if (session.capabilities.contains('auth.oidc'))
+        Run(
+          context.tr('capability.auth.oidc'),
+          session.beginOidc,
+          filled: true,
+        ),
+      if (session.capabilities.contains('auth.local')) ...[
+        Input(context.tr('auth.username'), (v) => name = v),
+        Input(context.tr('auth.password'), (v) => password = v, secret: true),
+        Run(
+          context.tr('auth.login'),
+          () => session.local(name.trim(), password),
+          filled: true,
+        ),
+      ],
+      if (session.capabilities.isEmpty)
+        Run(context.tr('common.retry'), session.start),
+      TextButton(
+        onPressed: () => context.visit('settings'),
+        child: Text(context.tr('common.language')),
+      ),
+    ]);
+  }
+}
+
+Widget consent(BuildContext c) {
+  final s = c.session;
+  return Load(s.api.consents, (terms, refresh) {
+    var agree = false;
+    return StatefulBuilder(
+      builder: (context, set) => StackList([
+        Text(
+          c.tr('consent.documents.terms'),
+          style: Theme.of(c).textTheme.titleLarge,
+        ),
+        Text(c.tr('consent.version', {'version': terms.version})),
+        if (terms.accepted)
+          Text(c.tr('consent.allAccepted'))
+        else ...[
+          CheckboxListTile(
+            value: agree,
+            onChanged: (v) => set(() => agree = v!),
+            title: Text(
+              c.tr('consent.agree', {'name': c.tr('consent.documents.terms')}),
+            ),
+          ),
+          Run(
+            c.tr('consent.submit'),
+            !agree
+                ? null
+                : () async {
+                    await s.api.acceptTerms(
+                      body: AcceptInputBody(
+                        version: terms.version,
+                        documentKey: AcceptInputBodyDocumentKey.terms,
+                      ),
+                    );
+                    await s.recheck();
+                  },
+            filled: true,
+          ),
+          Text(c.tr('consent.decline')),
+        ],
+        Run(c.tr('auth.logout'), s.logout),
+      ]),
+    );
+  });
+}

@@ -64,3 +64,15 @@ test('native markup and styles ignore only comments and verify static keys', () 
     assert.deepEqual([...extractStaticKeys(source)], ['quick.title', 'common.retry'])
   }
 })
+
+test('Dart strings, route metadata and static calls are checked for every user locale', () => {
+  const path = 'apps/native/lib/view.dart'
+  for (const string of ["'https://s/中文'", "r'// 中文'", '"""/* 中文 */"""']) {
+    assert.throws(() => checkBareHan('Text(' + string + ')', path), /untranslated/)
+  }
+  const source = checkBareHan(`// tr('ignore') 中文
+    /* 中文 */ AppRouteMeta(titleKey: 'nav.me'); context.tr(
+      'common.retry');`, path)
+  assert.deepEqual([...extractStaticKeys(source)], ['nav.me', 'common.retry'])
+  assert.throws(() => checkStaticKeys([{ path, keys: extractStaticKeys(source) }], new Set(['nav.me']), 'ar-EG'), /missing common.retry/)
+})

@@ -36,11 +36,13 @@
 - **搜索**：PostgreSQL 18 的 `extensions` Schema 单独安装 `pg_trgm`，运行角色只可使用该 Schema 和执行扩展函数。业务对象白名单仍只覆盖五个业务 Schema。`core.search_tokens` 为文档索引保留词内单字和相邻双字。查询时，单字词由 `core.search_query_tokens` 保留，多字词只生成相邻双字。经 GIN 索引筛选后，用 `strpos` 核对。三字符以上可做相似度检索。应用连接将 `pg_trgm.word_similarity_threshold` 设为 `0.45`，资料搜索和浏览用 `<%` 匹配短码、标题、正文和标签的组合索引。学校、课程和教师仍要求词相似度大于 `0.8`。资料按短码、标题、前缀、正文匹配和 `ts_rank_cd` 排序。生成列和索引用不可变的 `core.join_text(text[])` 按原序连接文本，避免 `array_to_string` 的稳定性限制。
 ### 前端、请求与多语言
 
-- 业务页面只通过 `@stuhelper/client-core` 和 `@stuhelper/vue-core` 使用生成的 OpenAPI 契约。ESLint 拦截裸 `fetch`、`axios` 和绕过封装的查询。菜单、标题和权限从 `RouteMeta` 推导。
+- Huma 导出一份 OpenAPI 3.1。Web、Admin 和小程序共用唯一的 TS 客户端。Flutter 用 swagger_parser、Retrofit 和 json_serializable 生成唯一的 Dart 客户端。Dart 生成视图归并群组和资料的同形路径，二进制路径从同一契约提取，见[原生端说明](../apps/native/README.md)。
+- Web 业务页面只通过 `@stuhelper/client-core` 和 `@stuhelper/vue-core` 使用生成的 OpenAPI 契约。ESLint 拦截裸 `fetch`、`axios` 和绕过封装的查询。菜单、标题和权限从 `RouteMeta` 推导。
 - `HttpClient` 统一处理 JSON 和二进制请求。收到终止性 401 或 403 响应头就清空 L1，401 同时中止二进制操作。403 重新确认主体，只有同一主体仍获确认时才保留编辑。换号或会话失效会中止上传、下载和预览。组件清理时释放预览资源。
 - `useScopedMutation` 以会话和规范化的 JSON 入参识别重试。对象键排序，拒绝循环引用、非有限数字和非普通对象。网络异常或 5xx 后，同一会话重试相同输入复用 `Idempotency-Key`。成功、4xx、重置或更换输入后换键。
 - Web 使用 Vue 3、Reka UI 和 Lucide，支持 `zh-CN`、`en-US`、`fr-FR`、`ru-RU`、`ja-JP`、`ko-KR`、`es-ES`、`ar-EG`。中文随首屏加载，另外 7 种按语言懒加载，阿拉伯语启用 RTL。Admin 一次加载中英文，使用 Ant Design Vue，Tailwind CSS v4 只负责布局和间距。按路由、语言和依赖拆包，生产构建的 JS 分块目标为 < 500 kB。
-- 主题统一来自 `@stuhelper/design-tokens`。Web 和管理端分别使用 `tokens.gen.css` 和 `admin.gen.css`，管理端还通过 `ConfigProvider` 注入令牌。微信小程序导入生成的 `miniprogram.gen.wxss`，在页面根节点将主题变量映射到 TDesign。
+- 主题统一来自 `@stuhelper/design-tokens`。Web 和管理端分别使用 `tokens.gen.css` 和 `admin.gen.css`，管理端还通过 `ConfigProvider` 注入令牌。微信小程序导入生成的 `miniprogram.gen.wxss`，在页面根节点将主题变量映射到 TDesign。Flutter 从相同的 tokens.json 生成明暗主题，八语种词典保留点号键和插值，官方本地化委托处理 RTL 与日期格式。
+- 原生应用由 Riverpod 管理主体和凭据生命周期，GoRouter 按 AppRouteMeta 控制菜单及访问。系统浏览器使用 PKCE S256。刷新令牌存入平台安全存储，访问令牌驻内存。单一 Dio 处理 JSON 与文件流，使用按主体、学校、语言和 URI 隔离的 128 项 ETag 缓存。401 触发单次并发共享刷新，业务 403 清理视图并复核主体，注销或撤销会话会取消在途传输。审核数据、匿名反查与原始预览只驻内存。
 - 管理员在用户端读取未发布内容或隐私信息时，必须走独立的 `/api/v1/admin/...` 接口并强制 `no-store`，禁止混入普通读接口的私有缓存。
 
 ## 3. 数据库隔离、主键与对外标识
@@ -119,7 +121,7 @@ PostgreSQL 18 的 `core.visible_*` 视图统一定义公开可见性，收藏通
 ## 5. 业务策略中心与多语言维护
 
 - **业务策略范围**：管理端策略中心长期控制在 30–40 项需要日常运营调整的业务规则，通过强类型 `app.Spec[T]` 声明，并在事务开始前读取快照传入数据层。LRU 容量、缓存 TTL、连接池大小与超时时间等技术运行参数一律采用代码默认值或环境变量，不进入管理界面或翻译词典。
-- **分层多语言**：Admin 仅维护 `zh-CN` 与 `en-US`；Web、小程序及后续原生端维护 8 种语言并支持阿拉伯语 RTL 布局。开发时只需编辑分域 `zh-CN` 源词典，运行 `pnpm run i18n:diff` 导出差异词条后再同步翻译其他语言。CI 与 E2E 自动检查静态词条、后端导出动态键（策略/能力/错误码）、占位符一致性、源码裸中文以及小屏 RTL 横向溢出；正式法律正文须经人工审定。
+- **分层多语言**：Admin 仅维护 `zh-CN` 与 `en-US`；Web、小程序及原生端维护 8 种语言并支持阿拉伯语 RTL 布局。开发时只需编辑分域 `zh-CN` 源词典，运行 `pnpm run i18n:diff` 导出差异词条后再同步翻译其他语言。CI 与 E2E 自动检查静态词条、后端导出动态键（策略/能力/错误码）、占位符一致性、源码裸中文以及小屏 RTL 横向溢出；正式法律正文须经人工审定。
 
 ## 6. 日志与异常处理
 
@@ -141,5 +143,5 @@ PostgreSQL 18 的 `core.visible_*` 视图统一定义公开可见性，收藏通
 | Hardening | 已完成 | 依赖约束、并发锁序、权限复核、会话隔离、分包、生成与测试门禁 |
 | M3d | 已完成 | 校园群组（`groups`）和开放平台（`open_platform`） |
 | M4 | 计划 | 扩展接入与运维验收。复核 `contentOverlay` 和 `guardChallengeHandler` 的实际调用，拟接入 `/metrics`、`SENTRY_DSN` 和 `UMAMI`。这些端点和配置当前未实现。 |
-| M5 | 进行中 | M5a 提供跨端认证、Web 上下文审核和管理端竖屏轻审核。M5b 提供原生微信小程序和自动化验收，真机验证与 M5c 原生应用待完成 |
+| M5 | 代码与本地自动化已完成 | M5a 跨端认证与审核，M5b 原生微信小程序，M5c Flutter 原生应用、统一生成与 PG18 联调。小程序和移动端仍需真机验收，鸿蒙 NEXT 另需使用独立 SDK 构建 HAP |
 | M6 | 计划 | 一次性离线迁移、脱敏演练、全量对账与切流 |

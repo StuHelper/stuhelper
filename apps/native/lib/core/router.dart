@@ -1,0 +1,277 @@
+import '../features/account/account.dart';
+import '../features/auth/login.dart';
+import '../features/campus/home.dart';
+import '../features/catalog/catalog.dart';
+import '../features/community/posts.dart';
+import '../features/favorites/favorites.dart';
+import '../features/groups/groups.dart';
+import '../features/moderation/triage.dart';
+import '../features/notifications/inbox.dart';
+import '../features/resources/resources.dart';
+import '../features/reviews/editor.dart';
+import '../features/reviews/reviews.dart';
+import 'ui.dart';
+
+class AppRouteMeta {
+  const AppRouteMeta({
+    required this.titleKey,
+    required this.view,
+    this.menu = false,
+    this.member = true,
+    this.permission,
+    this.globalScope = false,
+    this.capability,
+    this.school = false,
+  });
+  final String titleKey;
+  final WidgetBuilder view;
+  final bool menu, member, globalScope, school;
+  final String? permission, capability;
+  bool allows(SessionController s) {
+    final p = s.user;
+    if (member && p == null ||
+        capability != null && !s.capabilities.contains(capability)) {
+      return false;
+    }
+    if (permission == null || p?.isSuperAdmin == true) return true;
+    return p?.grants.any(
+          (g) =>
+              g.permission == permission &&
+              g.groupId == '*' &&
+              (!globalScope ||
+                  g.school == '*' && g.campus == '*' && g.module == '*'),
+        ) ??
+        false;
+  }
+}
+
+final routes = <String, AppRouteMeta>{
+  'auth': AppRouteMeta(
+    titleKey: 'auth.login',
+    member: false,
+    view: (c) => ListenableBuilder(
+      listenable: c.session.navigation,
+      builder: (_, _) => LoginScreen(key: ValueKey(c.session.capabilities)),
+    ),
+  ),
+  'consent': const AppRouteMeta(titleKey: 'consent.title', view: consent),
+  'campus': const AppRouteMeta(titleKey: 'nav.campus', menu: true, view: home),
+  'search': const AppRouteMeta(
+    titleKey: 'search.title',
+    menu: true,
+    view: search,
+    capability: 'search',
+  ),
+  'courses': AppRouteMeta(
+    titleKey: 'nav.courses',
+    menu: true,
+    school: true,
+    capability: 'catalog',
+    view: (c) => catalog(c),
+  ),
+  'teachers': AppRouteMeta(
+    titleKey: 'nav.teachers',
+    menu: true,
+    school: true,
+    capability: 'catalog',
+    view: (c) => catalog(c, teachers: true),
+  ),
+  'subject': const AppRouteMeta(
+    titleKey: 'academic.subject.facts',
+    capability: 'catalog',
+    view: subject,
+  ),
+  'reviews': AppRouteMeta(
+    titleKey: 'browse.reviews',
+    menu: true,
+    school: true,
+    capability: 'reviews',
+    view: (c) => reviewList(c, school: c.school),
+  ),
+  'review': const AppRouteMeta(
+    titleKey: 'browse.reviews',
+    capability: 'reviews',
+    view: review,
+  ),
+  'drafts': const AppRouteMeta(
+    titleKey: 'me.reviews',
+    menu: true,
+    capability: 'reviews',
+    view: drafts,
+  ),
+  'editor': const AppRouteMeta(
+    titleKey: 'academic.launcher.write',
+    school: true,
+    capability: 'reviews',
+    view: editor,
+  ),
+  'resources': const AppRouteMeta(
+    titleKey: 'resources.title',
+    menu: true,
+    school: true,
+    capability: 'resources',
+    view: resources,
+  ),
+  'resource': AppRouteMeta(
+    titleKey: 'search.kinds.resource',
+    capability: 'resources',
+    view: (_) => const ResourceScreen(),
+  ),
+  'upload': const AppRouteMeta(
+    titleKey: 'resources.new',
+    capability: 'resources',
+    school: true,
+    view: upload,
+  ),
+  'community': const AppRouteMeta(
+    titleKey: 'community.title',
+    capability: 'community',
+    menu: true,
+    school: true,
+    view: feed,
+  ),
+  'post': const AppRouteMeta(
+    titleKey: 'search.kinds.post',
+    capability: 'community',
+    view: post,
+  ),
+  'publish': const AppRouteMeta(
+    titleKey: 'community.new',
+    capability: 'community',
+    school: true,
+    view: publish,
+  ),
+  'groups': const AppRouteMeta(
+    titleKey: 'groups.title',
+    capability: 'groups',
+    menu: true,
+    school: true,
+    view: groups,
+  ),
+  'group': const AppRouteMeta(
+    titleKey: 'groups.title',
+    capability: 'groups',
+    view: group,
+  ),
+  'favorites': const AppRouteMeta(
+    titleKey: 'favorites.title',
+    menu: true,
+    capability: 'favorites',
+    view: favorites,
+  ),
+  'notifications': const AppRouteMeta(
+    titleKey: 'notifications.title',
+    menu: true,
+    capability: 'notifications',
+    view: inbox,
+  ),
+  'triage': AppRouteMeta(
+    titleKey: 'capability.moderation',
+    menu: true,
+    permission: 'moderation.decide',
+    view: (_) => const ModerationTriageScreen(),
+  ),
+  'profile': const AppRouteMeta(
+    titleKey: 'profile.title',
+    menu: true,
+    view: profile,
+  ),
+  'devices': const AppRouteMeta(
+    titleKey: 'devices.title',
+    menu: true,
+    view: devices,
+  ),
+  'settings': const AppRouteMeta(
+    titleKey: 'account.menu.settings',
+    menu: true,
+    member: false,
+    view: settings,
+  ),
+};
+
+GoRouter createRouter(SessionController s) => GoRouter(
+  initialLocation: '/campus',
+  overridePlatformDefaultLocation: true,
+  refreshListenable: s.navigation,
+  redirect: (context, state) {
+    final name = state.uri.pathSegments.firstOrNull;
+    final meta = routes[name];
+    if (s.user == null && meta?.member != false) return '/auth';
+    if (s.user?.consentRequired == true) {
+      return name == 'consent' ? null : '/consent';
+    }
+    if (s.user != null && (name == 'auth' || name == 'consent')) {
+      return '/campus';
+    }
+    final school = state.uri.queryParameters['school'] ?? '';
+    if (meta == null || !meta.allows(s) || meta.school && school.isEmpty) {
+      return '/campus';
+    }
+    s.http.school = school;
+    return null;
+  },
+  routes: [
+    for (final entry in routes.entries)
+      GoRoute(
+        path: '/${entry.key}',
+        builder: (c, state) {
+          final meta = entry.value;
+          if (entry.key == 'triage') return meta.view(c);
+          final menu = s.user != null && !s.user!.consentRequired;
+          return Scaffold(
+            key: ValueKey((s.sessionEpoch, state.uri)),
+            appBar: AppBar(
+              title: Text(c.tr(meta.titleKey)),
+              actions: [
+                if (menu && entry.key != 'campus')
+                  IconButton(
+                    icon: const Icon(Icons.home_outlined),
+                    tooltip: c.tr('common.goHome'),
+                    onPressed: () => c.go(c.route('campus')),
+                  ),
+              ],
+            ),
+            drawer: !menu
+                ? null
+                : Drawer(
+                    child: SafeArea(
+                      child: ListView(
+                        children: [
+                          ListTile(
+                            leading: const Icon(Icons.school_outlined),
+                            title: Text(c.tr('brand.name')),
+                            subtitle: Text(c.school),
+                          ),
+                          const Divider(),
+                          for (final item in routes.entries)
+                            if (item.value.menu &&
+                                item.value.allows(s) &&
+                                (!item.value.school || c.school.isNotEmpty))
+                              ListTile(
+                                selected: item.key == entry.key,
+                                title: Text(c.tr(item.value.titleKey)),
+                                onTap: () {
+                                  Navigator.of(c).pop();
+                                  if (item.key == 'triage') {
+                                    c.visit(item.key);
+                                  } else {
+                                    c.go(c.route(item.key));
+                                  }
+                                },
+                              ),
+                          Run(c.tr('auth.logout'), s.logout),
+                        ],
+                      ),
+                    ),
+                  ),
+            body: SafeArea(
+              child: ListView(
+                padding: const EdgeInsetsDirectional.all(16),
+                children: [meta.view(c)],
+              ),
+            ),
+          );
+        },
+      ),
+  ],
+);

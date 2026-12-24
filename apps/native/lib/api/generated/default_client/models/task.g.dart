@@ -1,0 +1,108 @@
+// GENERATED CODE - DO NOT MODIFY BY HAND
+
+part of 'task.dart';
+
+// **************************************************************************
+// JsonSerializableGenerator
+// **************************************************************************
+
+Task _$TaskFromJson(Map<String, dynamic> json) {
+  $checkKeys(
+    json,
+    allowedKeys: const [
+      'campus',
+      'category',
+      'content_kind',
+      'created_at',
+      'decided_at',
+      'decision_action',
+      'decision_reason',
+      'id',
+      'module',
+      'reason',
+      'revision',
+      'school',
+      'state',
+      'target_id',
+      'target_revision',
+      'ticket_no',
+      'updated_at',
+    ],
+    requiredKeys: const [
+      'campus',
+      'category',
+      'content_kind',
+      'created_at',
+      'decision_action',
+      'decision_reason',
+      'id',
+      'module',
+      'reason',
+      'revision',
+      'school',
+      'state',
+      'target_id',
+      'target_revision',
+      'ticket_no',
+      'updated_at',
+    ],
+    disallowNullValues: const [
+      'campus',
+      'category',
+      'content_kind',
+      'created_at',
+      'decided_at',
+      'decision_action',
+      'decision_reason',
+      'id',
+      'module',
+      'reason',
+      'revision',
+      'school',
+      'state',
+      'target_id',
+      'target_revision',
+      'ticket_no',
+      'updated_at',
+    ],
+  );
+  return Task(
+    campus: json['campus'] as String,
+    category: json['category'] as String,
+    contentKind: json['content_kind'] as String,
+    createdAt: Task._read_createdAt(json['created_at']),
+    decidedAt: Task._read_decidedAt(json['decided_at']),
+    decisionAction: json['decision_action'] as String,
+    decisionReason: json['decision_reason'] as String,
+    id: json['id'] as String,
+    module: json['module'] as String,
+    reason: json['reason'] as String,
+    revision: Task._read_revision(json['revision']),
+    school: json['school'] as String,
+    state: Task._read_state(json['state']),
+    targetId: json['target_id'] as String,
+    targetRevision: Task._read_targetRevision(json['target_revision']),
+    ticketNo: json['ticket_no'] as String,
+    updatedAt: Task._read_updatedAt(json['updated_at']),
+  );
+}
+
+Map<String, dynamic> _$TaskToJson(Task instance) => <String, dynamic>{
+  'campus': instance.campus,
+  'category': instance.category,
+  'content_kind': instance.contentKind,
+  'created_at': ?Task._write_createdAt(instance.createdAt),
+  'decided_at': ?Task._write_decidedAt(instance.decidedAt),
+  'decision_action': instance.decisionAction,
+  'decision_reason': instance.decisionReason,
+  'id': instance.id,
+  'module': instance.module,
+  'reason': instance.reason,
+  'revision': ?Task._write_revision(instance.revision),
+  'school': instance.school,
+  'state': ?Task._write_state(instance.state),
+  'target_id': instance.targetId,
+  'target_revision': ?Task._write_targetRevision(instance.targetRevision),
+  'ticket_no': instance.ticketNo,
+  'updated_at': ?Task._write_updatedAt(instance.updatedAt),
+};

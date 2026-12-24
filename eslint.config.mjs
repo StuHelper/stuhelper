@@ -70,7 +70,7 @@ export default [
       ],
     },
   },
-  { ignores: ['**/dist/**', '**/generated/**'] },
+  { ignores: ['**/dist/**', '**/generated/**', 'apps/native/.dart_tool/**', 'apps/native/build/**'] },
   ...ts.configs.recommended,
   ...vue.configs['flat/essential'],
   { files: ['**/*.vue'], languageOptions: { parserOptions: { parser: ts.parser } } },

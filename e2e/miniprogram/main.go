@@ -13,6 +13,7 @@ import (
 
 	"github.com/StuHelper/stuhelper/backend/pkg/app"
 	"github.com/StuHelper/stuhelper/backend/pkg/testpg"
+	"github.com/StuHelper/stuhelper/internal/testoidc"
 )
 
 func main() {
@@ -61,12 +62,23 @@ func serve() error {
 		return err
 	}
 	defer runtime.Close()
+	server := httptest.NewUnstartedServer(nil)
+	defer server.Close()
+	c.OIDCRedirectURL = "http://" + server.Listener.Addr().String() + "/api/v1/auth/oidc/callback"
+	c.OIDCClientID, c.OIDCClientSecret = "mobile", rand.Text()
+	issuer, err := testoidc.Start(testoidc.Config{ClientID: c.OIDCClientID, Secret: c.OIDCClientSecret, RedirectURL: c.OIDCRedirectURL, Subject: "student"})
+	if err != nil {
+		return err
+	}
+	defer issuer.Close()
+	c.OIDCIssuer = issuer.URL
+	c.MobileRedirectURIs = "org.stuhelper.app://auth/callback"
 	handler, err := b.Build(c, runtime)
 	if err != nil {
 		return err
 	}
-	server := httptest.NewServer(handler)
-	defer server.Close()
+	server.Config.Handler = handler
+	server.Start()
 	fmt.Println(server.URL)
 	_, err = io.Copy(io.Discard, os.Stdin)
 	return err

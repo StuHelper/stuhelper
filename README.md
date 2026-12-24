@@ -21,7 +21,7 @@ Docker Compose 配置仅供本地开发使用。运行 `docker compose down` 可
 
 ## 开发与测试
 
-准备 Go 1.27.5、Node 24、pnpm 12.30.1 和 PostgreSQL 18。Linux amd64 和 arm64 可用 `./scripts/install-tools.sh` 安装并校验固定版本的 sqlc、actionlint、golangci-lint 和 gitleaks，也可在命令后指定工具名。Make 自动从 `${STUHELPER_TOOLS_DIR:-$HOME/.cache/stuhelper-tools}/bin` 查找工具。
+准备 Go 1.27.5、Node 24、pnpm 12.30.1、PostgreSQL 18 和 [.flutter-version](.flutter-version) 指定的 Flutter Stable。参见[原生端开发说明](apps/native/README.md)。Linux amd64 和 arm64 可用 `./scripts/install-tools.sh` 安装并校验固定版本的 sqlc、actionlint、golangci-lint 和 gitleaks，也可在命令后指定工具名。Make 自动从 `${STUHELPER_TOOLS_DIR:-$HOME/.cache/stuhelper-tools}/bin` 查找工具。
 
 运行测试前，需将 `STUHELPER_TEST_PG_BIN` 指向包含 `initdb` 和 `pg_ctl` 的目录，或将 `TEST_DATABASE_URL` 指向具备建库与建角色权限的隔离测试实例：
 
@@ -63,7 +63,7 @@ Go 测试包通过 `TestMain` 调用 `testpg.Run(m)`，按进程共享本地 PG1
 ```text
 backend/   服务端入口、公开扩展接口（pkg/app）、领域模块、迁移与 sqlc 查询
 packages/  OpenAPI 生成的 TypeScript 客户端、Vue 运行时封装与多语言词典
-apps/      用户端 Web、管理台 Admin、微信小程序和原生端设计说明
+apps/      用户端 Web、管理台 Admin、微信小程序和 Flutter 原生端
 assets/    品牌图标与字标资源
 docs/      架构设计与研发测试规范
 scripts/   OpenAPI 客户端生成、多语言完整性校验与词条差异导出脚本

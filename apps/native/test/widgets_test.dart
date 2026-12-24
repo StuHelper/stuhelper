@@ -1,0 +1,349 @@
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:stuhelper_native/core/ui.dart';
+import 'package:stuhelper_native/features/moderation/rules.dart';
+import 'package:stuhelper_native/features/moderation/triage.dart';
+import 'package:stuhelper_native/main.dart';
+
+import 'fixture.dart';
+import 'transport.dart';
+
+const spec = KindSpec(
+  actions: ['reject', 'hide', 'remove'],
+  batchActions: [],
+  kind: 'community_post_report',
+  module: 'community',
+  proposalMode: KindSpecProposalMode.none,
+  quickApprove: 'reject',
+  quickHide: 'hide',
+  quickReject: 'hide',
+);
+const community = (school: 'east', campus: 'north', module: 'community');
+const CardTarget card = (
+  scope: community,
+  id: 'target',
+  revision: 1,
+  state: 'published',
+  reveal: 'community/posts',
+  extra: ['pin', 'lock'],
+);
+Principal reviewer([String id = '*']) => principal(
+  grants: [
+    for (final permission in [
+      'moderation.decide',
+      'groups.moderate',
+      'community.author.read',
+    ])
+      Grant(
+        permission: permission,
+        campus: 'north',
+        school: 'east',
+        groupId: id,
+      ),
+  ],
+);
+
+void mobile(WidgetTester tester) {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = const Size(375, 812);
+  tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+  addTearDown(() {
+    tester.view.resetDevicePixelRatio();
+    tester.view.resetPhysicalSize();
+    tester.platformDispatcher.clearTextScaleFactorTestValue();
+  });
+}
+
+void main() {
+  test('school, campus, module, group id and quick-approve semantics', () {
+    const CardTarget group = (
+      scope: (module: 'groups', school: 'east', campus: 'north'),
+      id: 'target',
+      revision: 1,
+      state: 'published',
+      reveal: null,
+      extra: ['archive'],
+    );
+    final scoped = reviewer('target');
+    expect(group.direct(scoped), isTrue);
+    expect(group.direct(reviewer('other')), isFalse);
+    expect(group.decide(scoped), isFalse);
+    expect(card.canReveal(scoped), isFalse);
+    expect(card.canReveal(reviewer()), isTrue);
+    expect(card.decide(reviewer()), isTrue);
+    for (final scope in [
+      (school: 'west', campus: 'north', module: 'groups'),
+      (school: 'east', campus: 'south', module: 'groups'),
+    ]) {
+      expect(
+        allows(scoped, 'groups.moderate', scope, groupId: 'target'),
+        isFalse,
+      );
+    }
+    expect(
+      card.decide(
+        principal(
+          grants: [
+            const Grant(permission: 'moderation.decide', module: 'reviews'),
+          ],
+        ),
+      ),
+      isFalse,
+    );
+    bool valid(
+      String action,
+      String reason, {
+      ViolationCategory? category,
+      bool admin = false,
+    }) => validDecision(
+      user: admin ? principal(admin: true) : scoped,
+      actions: spec.actions,
+      action: action,
+      module: 'community',
+      reason: reason,
+      kind: spec,
+      category: category,
+    );
+    expect(valid('reject', 'reason'), isTrue);
+    expect(valid('reject', ' '), isFalse);
+    expect(valid('hide', 'reason'), isFalse);
+    expect(valid('hide', '', admin: true), isFalse);
+    expect(valid('reject', '', admin: true), isTrue);
+    expect(ViolationCategory.values, hasLength(24));
+    for (final category in ViolationCategory.values) {
+      expect(valid('hide', 'reason', category: category), isTrue);
+    }
+    expect(needsCategory('hide', null, 'community'), isFalse);
+    expect(needsCategory('hide', null, 'reviews'), isTrue);
+  });
+
+  testWidgets(
+    'real router, eight locales, interpolation, RTL and 150% text scale',
+    (tester) async {
+      mobile(tester);
+      final browser = TestBrowser();
+      final vault = MemoryVault();
+      final adapter = Transport((o) {
+        if (o.path.endsWith('capabilities')) {
+          return response({
+            'enabled': ['auth.local', 'auth.oidc', 'catalog'],
+            'version': 'test',
+          });
+        }
+        if (o.path.endsWith('/tokens')) return response(tokens('test'));
+        if (o.path.endsWith('/session')) return response(principal());
+        return response([]);
+      });
+      final container = ProviderContainer(
+        overrides: [
+          sessionProvider.overrideWith(
+            () => SessionController(
+              adapter: adapter,
+              vault: vault,
+              browser: browser,
+              receiver: browser,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const StuHelperApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final s = container.read(sessionProvider.notifier);
+      await tester.pump(const Duration(seconds: 1));
+      expect(
+        s.capabilities,
+        contains('auth.local'),
+        reason: s.loginError.value,
+      );
+      expect(dictionaries, hasLength(8));
+      for (final entry in dictionaries.entries) {
+        s.language(entry.key);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        final context = tester.element(find.byType(Scaffold).first);
+        expect(context.tr('error.not_found'), entry.value['error.not_found']);
+        expect(
+          context.tr('notifications.unreadCount', {'count': 37}),
+          contains('37'),
+        );
+        expect(MediaQuery.textScalerOf(context).scale(20), 30);
+        expect(
+          Directionality.of(context),
+          entry.key.languageCode == 'ar'
+              ? TextDirection.rtl
+              : TextDirection.ltr,
+        );
+        expect(
+          find.text(entry.value['auth.username']!),
+          findsOneWidget,
+          reason: tester
+              .widgetList<Text>(find.byType(Text))
+              .map((t) => t.data)
+              .join('|'),
+        );
+      }
+      await tester.runAsync(() => s.local('demo', 'example'));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.menu), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.menu));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.runAsync(s.logout);
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.menu), findsNothing);
+    },
+  );
+
+  for (final quick in [false, true]) {
+    testWidgets(
+      '${quick ? 'QuickModerationSheet' : 'ModerationTriageScreen'}: conflict reload, audited reveal, pause and large text',
+      (tester) async {
+        mobile(tester);
+        var details = 0, decisions = 0, reveals = 0;
+        final queries = <Map<String, String>>[];
+        final s = controller(
+          Transport((o) {
+            final path = o.uri.path;
+            if (path.endsWith('/session')) return response(reviewer());
+            if (path.endsWith('/summary')) {
+              return response({
+                'waiting': 1,
+                'decided': 0,
+                'failed': 0,
+                'by_category': <String, int>{},
+                'kinds': [spec],
+                'modules': ['community'],
+              });
+            }
+            if (path.endsWith('/author-reveal')) {
+              reveals++;
+              expect((jsonDecode(o.data as String) as Map)['reason'], 'audit');
+              return response({
+                'username': 'hidden',
+                'user_id': 'u',
+                'display_name': 'Private',
+              });
+            }
+            if (path.endsWith('/decisions')) {
+              decisions++;
+              expect((o.data as Map)['action'], 'reject');
+              expect(o.headers['Idempotency-Key'], isNotEmpty);
+              return response({'code': 'conflict'}, status: 409);
+            }
+            final task = <String, Object?>{
+              'id': 'task',
+              'target_id': 'target',
+              'revision': details + 1,
+              'target_revision': 1,
+              'school': 'east',
+              'campus': 'north',
+              'module': 'community',
+              'state': 'waiting',
+              'content_kind': spec.kind,
+              'ticket_no': 'test',
+              'reason': 'test',
+              'decision_action': '',
+              'decision_reason': '',
+              'category': 'spam',
+              'created_at': '2026-01-01T00:00:00Z',
+              'updated_at': '2026-01-01T00:00:00Z',
+            };
+            if (path.endsWith('/tasks')) {
+              queries.add(o.uri.queryParameters);
+              return response({
+                'items': [task],
+              });
+            }
+            details++;
+            return response({
+              ...task,
+              'preview': {
+                'state': 'published',
+                'title': 'Task $details',
+                'short_code': '1',
+                'body': 'Sensitive',
+                'author_reveal_permission': 'community.author.read',
+                'author_reveal_path':
+                    '/api/v1/admin/community/posts/target/author-reveal',
+              },
+            });
+          }),
+        );
+        s.http.access = 'test';
+        s.http.school = 'east';
+        await tester.runAsync(s.recheck);
+        await tester.pumpWidget(
+          AppScope(
+            session: s,
+            child: MaterialApp(
+              locale: const Locale('en', 'US'),
+              supportedLocales: dictionaries.keys,
+              localizationsDelegates: const [
+                StuHelperLocalizationsDelegate(),
+                ...GlobalMaterialLocalizations.delegates,
+              ],
+              home: quick
+                  ? const QuickModerationSheet(target: card)
+                  : const ModerationTriageScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(queries.single['target_id'], quick ? 'target' : null);
+        expect(find.text('Task 1'), findsOneWidget);
+        Future<void> tap(Finder finder) async {
+          await tester.ensureVisible(finder);
+          await tester.pumpAndSettle();
+          await tester.tap(finder);
+          await tester.pumpAndSettle();
+        }
+
+        await tap(find.text('Approve'));
+        expect(decisions, 0);
+        expect(
+          tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+          isNull,
+        );
+        await tester.enterText(find.byType(TextFormField).last, 'audit');
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+          isNotNull,
+        );
+        await tap(find.byType(FilledButton));
+        await tap(find.byType(FilledButton).last);
+        expect(decisions, 1);
+        expect(details, 2);
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+        expect(find.text('Task 2'), findsOneWidget);
+        await tap(find.text('Hide').first);
+        expect(find.byType(Choice<ViolationCategory>), findsOneWidget);
+        await tester.enterText(find.byType(TextFormField).last, 'audit');
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+          isNull,
+        );
+        await tap(find.text('Reveal author'));
+        await tap(find.byType(FilledButton).last);
+        expect(reveals, 1);
+        expect(find.text('Private @hidden'), findsOneWidget);
+        s.didChangeAppLifecycleState(AppLifecycleState.paused);
+        await tester.pumpAndSettle();
+        expect(find.text('Private @hidden'), findsNothing);
+        expect(find.text('Task 2'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+}

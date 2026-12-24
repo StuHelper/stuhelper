@@ -1,0 +1,139 @@
+import '../../core/ui.dart';
+
+Widget settings(BuildContext c) {
+  final s = c.session;
+  return StackList([
+    Choice(c.tr('common.language'), s.locale.value, {
+      for (final l in dictionaries.keys) l: l.toLanguageTag(),
+    }, s.language),
+    Choice(c.tr('account.menu.appearance'), s.theme.value, {
+      ThemeMode.light: c.tr('account.menu.themeLight'),
+      ThemeMode.dark: c.tr('account.menu.themeDark'),
+      ThemeMode.system: c.tr('account.menu.themeSystem'),
+    }, (v) => s.theme.value = v),
+  ]);
+}
+
+Widget profile(BuildContext c) {
+  final s = c.session;
+  return Load(s.api.myProfile, (p, reload) {
+    var name = p.displayName,
+        bio = p.bio,
+        username = p.username,
+        avatar = p.avatarUrl;
+    var showAvatar = p.privacySettings.showAvatar,
+        showSchool = p.privacySettings.showSchool,
+        showBio = p.privacySettings.showBio;
+    return StatefulBuilder(
+      builder: (context, set) => StackList([
+        Input(c.tr('auth.username'), (v) => username = v, initial: username),
+        Input(c.tr('profile.name'), (v) => name = v, initial: name),
+        Input(c.tr('profile.avatar'), (v) => avatar = v, initial: avatar),
+        Input(
+          c.tr('profile.bio'),
+          (v) => bio = v,
+          multiline: true,
+          initial: bio,
+        ),
+        Text(c.tr('privacy.title'), style: Theme.of(c).textTheme.titleLarge),
+        SwitchListTile(
+          value: showAvatar,
+          onChanged: (v) => set(() => showAvatar = v),
+          title: Text(c.tr('profile.show_avatar')),
+        ),
+        SwitchListTile(
+          value: showSchool,
+          onChanged: (v) => set(() => showSchool = v),
+          title: Text(c.tr('profile.show_school')),
+        ),
+        SwitchListTile(
+          value: showBio,
+          onChanged: (v) => set(() => showBio = v),
+          title: Text(c.tr('profile.show_bio')),
+        ),
+        Run(c.tr('profile.save'), () async {
+          await s.api.updateProfile(
+            body: ProfileInputBody(
+              username: username != p.username ? username : null,
+              displayName: name,
+              bio: bio,
+              avatarUrl: avatar,
+              preferredLocale: ProfileInputBodyPreferredLocale.fromJson(
+                s.http.locale,
+              ),
+              preferredSchool: c.school.isEmpty ? null : c.school,
+              privacySettings: PrivacyPatch(
+                showAvatar: showAvatar,
+                showSchool: showSchool,
+                showBio: showBio,
+              ),
+            ),
+          );
+          await s.recheck();
+          if (c.mounted) c.toast('profile.saved');
+          reload();
+        }, filled: true),
+        const Divider(),
+        Text(c.tr('security.closure.hint')),
+        if (p.closureEffectiveAt case final time?) ...[
+          Text(c.date(time)),
+          Run(c.tr('security.closure.cancel'), () async {
+            await s.api.cancelClosure();
+            await s.recheck();
+            reload();
+          }),
+        ] else
+          Run(c.tr('security.closure.request'), () async {
+            final phrase = c.tr('security.closure.phrase');
+            if (await prompt(
+                      c,
+                      c.tr('security.closure.typeToConfirm', {
+                        'phrase': phrase,
+                      }),
+                    ) !=
+                    phrase ||
+                !c.mounted) {
+              return;
+            }
+            await s.api.requestClosure();
+            await s.recheck();
+            reload();
+          }),
+        Run(c.tr('auth.logout'), s.logout),
+      ]),
+    );
+  });
+}
+
+Widget devices(BuildContext c) {
+  final s = c.session;
+  return Load(
+    s.api.listMySessions,
+    (rows, reload) => StackList([
+      for (final device in rows ?? <DeviceSession>[])
+        Tile(
+          device.deviceLabel.isEmpty
+              ? c.tr('devices.${device.clientKind.value}')
+              : device.deviceLabel,
+          caption: c.date(device.createdAt),
+          actions: [
+            if (device.current)
+              Text(c.tr('devices.current'))
+            else
+              Run(c.tr('devices.revoke'), () async {
+                if (await confirm(c, 'devices.confirmOne') && c.mounted) {
+                  await s.api.revokeMySession(id: device.id);
+                  reload();
+                }
+              }),
+          ],
+        ),
+      Run(c.tr('devices.others'), () async {
+        if (await confirm(c, 'devices.confirmOthers') && c.mounted) {
+          await s.api.revokeOtherSessions();
+          reload();
+        }
+      }),
+    ]),
+  );
+}

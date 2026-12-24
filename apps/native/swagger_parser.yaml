@@ -1,0 +1,18 @@
+swagger_parser:
+  schema_path: ../../bin/openapi.json
+  output_directory: lib/api/generated
+  generation:
+    http_client: retrofit
+    serializer: json_serializable
+    generate_docs: false
+    page_width: 100
+    operation_filters:
+      # Binary transfer stays on the same Dio, with streaming byte limits.
+      exclude_paths:
+        - /api/v1/media/uploads/*/content
+        - /api/v1/community/posts/*/images/*
+        - /api/v1/admin/community/*/*/images/*/preview
+        - /api/v1/admin/resources/**/versions/*/files/*/preview
+        - /api/v1/resources/*/files/*/preview
+        - /api/v1/resources/*/files/*/download
+        - /api/v1/schools/*/resources/packages/*/download

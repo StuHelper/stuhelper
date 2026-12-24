@@ -1,0 +1,374 @@
+import 'dart:async';
+
+import '../../core/ui.dart';
+import '../../platform/memory_preview.dart';
+import '../favorites/favorites.dart';
+import '../moderation/report.dart';
+import '../moderation/triage.dart';
+
+Map<String, String> categories(BuildContext c, Meta meta) => {
+  for (final category in meta.categories)
+    if (category.id != null && category.status == TaxonomyItemStatus.active)
+      category.id!:
+          category.names[c.session.http.locale] ??
+          category.names['zh-CN'] ??
+          category.slug ??
+          '',
+};
+
+Widget resources(BuildContext c) {
+  final api = c.session.api, school = c.school;
+  return Load(() => api.resourceMeta(school: school), (meta, reload) {
+    String? category;
+    var mine = false;
+    return StatefulBuilder(
+      builder: (context, set) => StackList([
+        if (meta.uploadEnabled)
+          FilledButton(
+            onPressed: () => c.visit('upload'),
+            child: Text(c.tr('resources.new')),
+          ),
+        SwitchListTile(
+          value: mine,
+          onChanged: (v) => set(() => mine = v),
+          title: Text(c.tr('resources.mine')),
+        ),
+        if (!mine)
+          Choice(c.tr('resources.category'), category, {
+            '': c.tr('common.all'),
+            ...categories(c, meta),
+          }, (v) => set(() => category = v)),
+        Filtered(
+          (q) => Pages<Resource>(
+            (cursor) async {
+              final page = mine
+                  ? await api.myResources(cursor: cursor)
+                  : await api.browseResources(
+                      school: school,
+                      cursor: cursor,
+                      categoryId: category == '' ? null : category,
+                      q: q == '' ? null : q,
+                    );
+              return (items: page.items, next: page.nextCursor);
+            },
+            (r, refresh) => Tile(
+              r.version.title,
+              caption: '${r.courseName} · ${r.shortCode}',
+              menu: moderationMenu(c, r, refresh),
+              onTap: () => c.visit('resource', {
+                'code': r.shortCode,
+                'school': r.school,
+                if (mine) 'mine': '1',
+              }),
+            ),
+            key: ValueKey((mine, category)),
+          ),
+          key: ValueKey(mine),
+        ),
+      ]),
+    );
+  });
+}
+
+class ResourceScreen extends StatefulWidget {
+  const ResourceScreen({super.key});
+  @override
+  State<ResourceScreen> createState() => _ResourceState();
+}
+
+class _ResourceState extends State<ResourceScreen> {
+  late final session = context.session;
+  @override
+  void initState() {
+    super.initState();
+    session.sensitive.addListener(clear);
+  }
+
+  @override
+  void dispose() {
+    session.sensitive.removeListener(clear);
+    session.http.closePreviews();
+    unawaited(session.files.clear());
+    super.dispose();
+  }
+
+  int generation = 0;
+  void clear() {
+    if (mounted) setState(() => generation++);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context,
+        api = session.api,
+        code = c.param('code'),
+        mine = c.param('mine') == '1';
+    return Load(
+      () async => mine
+          ? (await api.myResources(shortCode: code)).items.first
+          : await api.resourceDetail(id: code),
+      (r, refresh) {
+        final version = r.version;
+        return StackList([
+          Tile(
+            version.title,
+            caption: [
+              r.courseName,
+              version.description,
+              version.originAuthor,
+              version.originSource,
+              version.originLicense,
+            ].whereType<String>().join('\n'),
+            menu: moderationMenu(c, r, refresh),
+            actions: [
+              favorite(c, 'resource', r.id),
+              if (!r.mine)
+                report(c, (category, reason) async {
+                  await api.requestResource(
+                    id: r.id,
+                    idempotencyKey: nonce(),
+                    body: RequestBody(
+                      kind: RequestBodyKind.report,
+                      reason: reason,
+                      category: category,
+                    ),
+                  );
+                }),
+              if (r.mine) ...[
+                TextButton(
+                  onPressed: () => c.visit('upload', {'code': code}),
+                  child: Text(c.tr('resources.edit')),
+                ),
+                Run(c.tr('resources.withdraw'), () async {
+                  if (!await confirm(c, 'resources.confirmWithdraw') ||
+                      !mounted) {
+                    return;
+                  }
+                  await api.withdrawResource(
+                    id: r.id,
+                    idempotencyKey: nonce(),
+                    body: ExpectedRevision(expectedRevision: r.revision),
+                  );
+                  refresh();
+                }),
+              ],
+            ],
+          ),
+          for (final file in version.files)
+            Tile(
+              file.displayName,
+              caption: '${file.mimeType} · ${file.sizeBytes} B',
+              actions: [
+                if (isPreviewableMime(file.mimeType) &&
+                    file.sizeBytes <= previewLimit)
+                  ExpansionTile(
+                    key: ValueKey((file.id, generation)),
+                    title: Text(c.tr('resources.files')),
+                    children: [
+                      Load(
+                        () => session.http.preview(
+                          '/api/v1/resources/$code/files/${file.id}/preview',
+                          file.mimeType,
+                        ),
+                        (bytes, _) => MemoryPreview(bytes, file.mimeType),
+                      ),
+                    ],
+                  ),
+                Run(c.tr('resources.download'), () async {
+                  final epoch = session.sessionEpoch, active = generation;
+                  final ticket = await api.createResourceFileDownloadTicket(
+                    shortCode: code,
+                    fileId: file.id,
+                    school: r.school,
+                  );
+                  if (!mounted ||
+                      active != generation ||
+                      session.sessionEpoch != epoch) {
+                    return;
+                  }
+                  await session.http.download(
+                    ticket.downloadPath,
+                    file.mimeType,
+                    session.files,
+                  );
+                }),
+              ],
+            ),
+          if (version.files.length > 1)
+            Run(c.tr('resources.zip'), () async {
+              final active = generation;
+              final package = await api.packageResources(
+                school: r.school,
+                idempotencyKey: nonce(),
+                body: PackageInputBody(
+                  fileIds: version.files.map((f) => f.id).toList(),
+                ),
+              );
+              if (mounted && active == generation) {
+                await session.http.download(
+                  package.downloadPath,
+                  'application/zip',
+                  session.files,
+                );
+              }
+            }),
+        ]);
+      },
+    );
+  }
+}
+
+Widget assetPicker(
+  BuildContext c,
+  Map<String, String> files, {
+  bool image = false,
+}) {
+  final s = c.session;
+  double? progress;
+  return StatefulBuilder(
+    builder: (context, set) => StackList([
+      for (final entry in files.entries)
+        ListTile(
+          title: Text(entry.value),
+          trailing: IconButton(
+            onPressed: () => set(() => files.remove(entry.key)),
+            icon: const Icon(Icons.close),
+          ),
+        ),
+      if (progress != null) LinearProgressIndicator(value: progress),
+      Run(image ? c.tr('community.image') : c.tr('resources.files'), () async {
+        final epoch = s.sessionEpoch;
+        final file = await s.picker.pick(image: image);
+        if (file == null || !context.mounted || epoch != s.sessionEpoch) return;
+        try {
+          final id = await s.http.upload(
+            file,
+            image
+                ? CreateUploadBodyPurpose.communityImage
+                : CreateUploadBodyPurpose.resourceFile,
+            progress: (n) {
+              if (context.mounted) set(() => progress = n / file.size);
+            },
+          );
+          if (context.mounted) set(() => files[id] = file.name);
+        } finally {
+          if (context.mounted) set(() => progress = null);
+        }
+      }),
+    ]),
+  );
+}
+
+Widget upload(BuildContext c) {
+  final api = c.session.api, school = c.school, code = c.param('code');
+  return Load(
+    () async {
+      final meta = await api.resourceMeta(school: school);
+      final existing = code.isEmpty
+          ? null
+          : (await api.myResources(shortCode: code)).items.first;
+      return (meta: meta, existing: existing);
+    },
+    (data, reload) {
+      final r = data.existing, version = r?.version;
+      final files = {
+        for (final f in version?.files ?? <ResourceFile>[])
+          if (f.mediaAssetId != null) f.mediaAssetId!: f.displayName,
+      };
+      String? category = version?.categoryId, course = r?.courseId;
+      var title = version?.title ?? '',
+          description = version?.description ?? '',
+          origin = version?.originKind.value ?? 'original';
+      var author = version?.originAuthor ?? '',
+          source = version?.originSource ?? '',
+          license = version?.originLicense ?? '';
+      Receipt? saved;
+      final submitKey = nonce();
+      return StatefulBuilder(
+        builder: (context, set) => StackList([
+          Input(c.tr('resources.name'), (v) => title = v, initial: title),
+          Input(
+            c.tr('resources.description'),
+            (v) => description = v,
+            initial: description,
+            multiline: true,
+          ),
+          Choice(
+            c.tr('resources.category'),
+            category,
+            categories(c, data.meta),
+            (v) => set(() => category = v),
+          ),
+          Filtered(
+            (q) => Load(
+              () => api.listSchoolCourses(
+                school: school,
+                q: q.isEmpty ? null : q,
+                id: q.isEmpty ? course : null,
+              ),
+              (page, _) => Choice(c.tr('nav.courses'), course, {
+                for (final item in page.items) item.id: item.name,
+              }, (v) => set(() => course = v)),
+            ),
+          ),
+          Choice(c.tr('resources.origin'), origin, {
+            for (final kind in EditOriginKind.values)
+              kind.value: c.tr('resources.${kind.value}'),
+          }, (v) => set(() => origin = v)),
+          if (origin == 'known') ...[
+            Input(c.tr('resources.author'), (v) => author = v, initial: author),
+            Input(c.tr('resources.source'), (v) => source = v, initial: source),
+            Input(
+              c.tr('resources.license'),
+              (v) => license = v,
+              initial: license,
+            ),
+          ],
+          assetPicker(c, files),
+          Run(c.tr('common.submit'), () async {
+            if (course == null || category == null || files.isEmpty) {
+              throw const FormatException();
+            }
+            final body = Edit(
+              courseId: course!,
+              categoryId: category!,
+              title: title,
+              description: description,
+              originKind: EditOriginKind.fromJson(origin),
+              originAuthor: origin == 'known' ? author : null,
+              originLicense: origin == 'known' ? license : null,
+              originSource: origin == 'known' ? source : null,
+              mediaAssetIds: files.keys.toList(),
+              teacherId: r?.teacherId,
+              termId: r?.termId,
+              directoryId: r?.directoryId,
+              tags: version?.tags,
+              attributes: version?.attributes,
+            );
+            saved ??= r == null
+                ? await api.createResource(
+                    school: school,
+                    idempotencyKey: nonce(),
+                    body: body,
+                  )
+                : await api.editResource(
+                    id: r.id,
+                    idempotencyKey: nonce(),
+                    body: EditInputBody.fromJson({
+                      ...body.toJson(),
+                      'expected_revision': r.revision,
+                    }),
+                  );
+            if (!context.mounted) return;
+            await api.submitResource(
+              id: saved!.id,
+              idempotencyKey: submitKey,
+              body: ExpectedRevision(expectedRevision: saved!.revision),
+            );
+            if (context.mounted) context.pop();
+          }, filled: true),
+        ]),
+      );
+    },
+  );
+}

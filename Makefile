@@ -1,8 +1,9 @@
 export GOWORK := off
 export PATH := $(or $(STUHELPER_TOOLS_DIR),$(HOME)/.cache/stuhelper-tools)/bin:$(PATH)
 
-.PHONY: setup generate check check-security test-go test-web test-e2e
+.PHONY: setup generate check check-security test-go test-web test-native test-e2e
 setup:
+	cd apps/native && flutter pub get --enforce-lockfile
 	go mod download
 	pnpm install --frozen-lockfile
 	pnpm exec playwright install --only-shell chromium
@@ -14,8 +15,12 @@ generate: require-sqlc
 	bin/server export-openapi > bin/openapi.json
 	node scripts/generate-client.mjs
 	bin/server export-i18n-keys > packages/i18n/dynamic-i18n-keys.gen.json
+	cd apps/native && flutter pub get --enforce-lockfile
+	node scripts/sync-flutter-l10n.mjs
+	node scripts/prepare-flutter-api.mjs
+	cd apps/native && dart run swagger_parser .dart_tool/native.json && dart run build_runner build --delete-conflicting-outputs
 
-check: require-actionlint test-go test-web
+check: require-actionlint test-go test-web test-native
 	actionlint
 
 check-security: require-gitleaks
@@ -40,6 +45,9 @@ test-web:
 	VITE_BASE=/admin/ pnpm --filter @stuhelper/admin build
 	grep -F 'src="/admin/assets/' apps/admin/dist/index.html
 	grep -F 'href="/admin/assets/' apps/admin/dist/index.html
+
+test-native:
+	cd apps/native && flutter analyze --fatal-infos && flutter test
 
 test-e2e:
 	pnpm run test:e2e

@@ -1,0 +1,276 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:stuhelper_native/api/generated/api.dart';
+import 'package:stuhelper_native/core/api_client.dart';
+import 'package:stuhelper_native/core/session_controller.dart';
+
+import 'fixture.dart';
+
+// Simulate only the system browser. Follow real redirects from the local
+// issuer and carry its state cookie back to Go, never to the other origin.
+Future<Uri> authorize(Uri login) async {
+  final browser = HttpClient();
+  final cookies = <Cookie>[];
+  try {
+    var url = login;
+    for (var i = 0; i < 3; i++) {
+      expect(url.host, '127.0.0.1');
+      final request = await browser.getUrl(url);
+      request.followRedirects = false;
+      if (url.origin == login.origin) request.cookies.addAll(cookies);
+      final response = await request.close();
+      await response.drain<void>();
+      expect(response.statusCode, inInclusiveRange(300, 399));
+      if (url.origin == login.origin) cookies.addAll(response.cookies);
+      url = Uri.parse(response.headers.value('location')!);
+    }
+    expect(url.queryParameters.keys, unorderedEquals(['code', 'state']));
+    return url;
+  } finally {
+    browser.close(force: true);
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  HttpOverrides.global =
+      null; // Allow real sockets only in this isolated test process.
+  test('PG18 + Go + testoidc: browser, rotation, upload, moderation, remote logout', () async {
+    final child = await Process.start('go', [
+      'run',
+      './e2e/miniprogram',
+    ], workingDirectory: '../..');
+    final log = child.stderr.transform(utf8.decoder).join();
+    addTearDown(() async {
+      await child.stdin.close();
+      expect(await child.exitCode, 0, reason: await log);
+    });
+    final origin = await child.stdout
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .firstWhere((line) => line.startsWith('http://127.0.0.1:'));
+    final browser = TestBrowser();
+    SessionController device(MemoryVault vault) {
+      final container = ProviderContainer(
+        overrides: [
+          sessionProvider.overrideWith(
+            () => SessionController(
+              origin: origin,
+              vault: vault,
+              browser: browser,
+              receiver: browser,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      return container.read(sessionProvider.notifier);
+    }
+
+    Future<void> signIn(SessionController client) async {
+      await client.beginOidc();
+      expect(browser.opened.queryParameters['code_challenge_method'], 'S256');
+      final callback = await authorize(browser.opened);
+      await client.finishOidc(callback);
+      expect(client.user, isNotNull);
+      if (client.user!.consentRequired) {
+        await client.api.acceptTerms(
+          body: AcceptInputBody(version: (await client.api.consents()).version),
+        );
+        await client.recheck();
+      }
+    }
+
+    final vault = MemoryVault();
+    final phone = device(vault);
+    final admin = device(MemoryVault());
+    await signIn(phone);
+    final first = RefreshInputBody(refreshToken: vault.value!);
+    final rotated = await phone.api.refreshTokenSession(body: first);
+    expect(rotated.refreshToken, isNot(first.refreshToken));
+    phone.http.access = rotated.accessToken;
+    expect((await phone.api.session()).id, phone.user!.id);
+    final unauthorized = throwsA(predicate<Object>((e) => statusOf(e) == 401));
+    await expectLater(phone.api.refreshTokenSession(body: first), unauthorized);
+    await expectLater(
+      phone.api.refreshTokenSession(
+        body: RefreshInputBody(refreshToken: rotated.refreshToken),
+      ),
+      unauthorized,
+    );
+    await expectLater(phone.api.session(), unauthorized);
+    expect(phone.user, isNull);
+    expect(vault.value, isNull);
+    await signIn(phone);
+    await admin.local('admin', 'demo-admin');
+    if (admin.user!.consentRequired) {
+      await admin.api.acceptTerms(
+        body: AcceptInputBody(version: (await admin.api.consents()).version),
+      );
+      await admin.recheck();
+    }
+    await admin.api.updatePolicy(
+      key: 'community.default_moderation_mode',
+      idempotencyKey: nonce(),
+      body: const Change(school: 'east', expectedRevision: 0, value: 'pending'),
+    );
+    phone.http.school = 'east';
+    final data = Uint8List(chunkBytes + 7)..fillRange(0, chunkBytes + 7, 97);
+    final offsets = <int>[];
+    final asset = await phone.http.upload(
+      (name: 'notes.txt', size: data.length, bytes: Stream.value(data)),
+      CreateUploadBodyPurpose.resourceFile,
+      progress: offsets.add,
+    );
+    expect(asset, isNotEmpty);
+    expect(offsets, [chunkBytes, chunkBytes + 7]);
+    final post = await phone.api.createCommunityPost(
+      school: 'east',
+      idempotencyKey: nonce(),
+      body: const NewPost(
+        zone: NewPostZone.square,
+        channel: NewPostChannel.campus,
+        title: 'Native',
+        body: 'Synthetic post',
+        anonymous: true,
+      ),
+    );
+    expect(post.state, 'pending');
+    final tasks = await admin.api.listModerationTasks(
+      school: 'east',
+      targetId: post.id,
+      state: ListModerationTasksState.waiting,
+    );
+    final task = await admin.api.getModerationTask(id: tasks.items.single.id);
+    final receipt = await admin.api.decideModerationTask(
+      id: task.id,
+      idempotencyKey: nonce(),
+      body: DecideInputBody(
+        action: DecideInputBodyAction.approve,
+        expectedRevision: task.revision,
+      ),
+    );
+    expect(receipt.targetState, 'published');
+    final direct = await admin.api.moderateCommunityPost(
+      id: post.id,
+      idempotencyKey: nonce(),
+      body: CommunityModeration(
+        action: CommunityModerationAction.fromJson('pin'),
+        expectedRevision: receipt.targetRevision,
+      ),
+    );
+    expect(direct.revision, greaterThan(receipt.targetRevision));
+    final author = await admin.api.revealCommunityPostAuthor(
+      id: post.id,
+      body: const ReasonInput(reason: 'test'),
+    );
+    expect(author.userId, phone.user!.id);
+    final published = await phone.api.getCommunityPost(
+      shortCode: post.shortCode,
+    ) as CommunityPostObject;
+    expect(published.pinned, isTrue);
+    expect(published.author, isNull);
+    expect(
+      (await phone.api.listSchools())!.any((s) => s.slug == 'east'),
+      isTrue,
+    );
+    final course = (await phone.api.listSchoolCourses(school: 'east'))
+        .items
+        .first;
+    expect(
+      (await phone.api.getCourseByShortCode(shortCode: course.shortCode))
+          .course
+          .id,
+      course.id,
+    );
+    final composer = await phone.api.getReviewComposer(
+      school: 'east',
+      targetKind: GetReviewComposerTargetKind.course,
+      targetId: course.id,
+    );
+    expect(composer.targetId, course.id);
+    await phone.api.listSchoolTeachers(school: 'east');
+    await phone.api.listReviews(school: 'east');
+    await phone.api.listReviewDrafts();
+    await phone.api.listFavoriteFolders();
+    await phone.api.listNotifications();
+    await phone.api.getNotificationPreferences();
+    final created = await phone.api.createGroup(
+      school: 'east',
+      idempotencyKey: nonce(),
+      body: const CreateGroupBody(
+        kind: CreateGroupBodyKind.study,
+        name: 'Native test group',
+        joinMode: CreateGroupBodyJoinMode.approval,
+        visibility: CreateGroupBodyVisibility.school,
+      ),
+    );
+    expect((await phone.api.getGroup(id: created.shortCode)).id, created.id);
+    final meta = await phone.api.resourceMeta(school: 'east');
+    final resource = await phone.api.createResource(
+      school: 'east',
+      idempotencyKey: nonce(),
+      body: Edit(
+        categoryId: meta.categories.firstWhere((e) => e.slug == 'slides').id!,
+        courseId: course.id,
+        title: 'Native notes',
+        mediaAssetIds: [asset],
+        originKind: EditOriginKind.original,
+      ),
+    );
+    await phone.api.submitResource(
+      id: resource.id,
+      idempotencyKey: nonce(),
+      body: ExpectedRevision(expectedRevision: resource.revision),
+    );
+    final mine = (await phone.api.myResources(shortCode: resource.shortCode))
+        .items
+        .first;
+    if (mine.state != 'published') {
+      final queue = await admin.api.listModerationTasks(
+        targetId: resource.id,
+        state: ListModerationTasksState.waiting,
+      );
+      final item = queue.items.single;
+      await admin.api.decideModerationTask(
+        id: item.id,
+        idempotencyKey: nonce(),
+        body: DecideInputBody(
+          action: DecideInputBodyAction.approve,
+          expectedRevision: item.revision,
+        ),
+      );
+    }
+    final detail = await phone.api.resourceDetail(id: resource.shortCode);
+    final file = detail.version.files.single;
+    final bytes = await phone.http.preview(
+      '/api/v1/resources/${resource.shortCode}/files/${file.id}/preview',
+      file.mimeType,
+    );
+    expect(bytes.length, data.length);
+    final other = device(MemoryVault());
+    await signIn(other);
+    expect(other.user!.id, phone.user!.id);
+    final session = (await phone.api.listMySessions())!.singleWhere(
+      (s) => s.current,
+    );
+    await phone.api.myProfile();
+    expect(phone.http.cacheSize, greaterThan(0));
+    await other.api.revokeMySession(id: session.id);
+    final before = phone.sessionEpoch;
+    final cleared = phone.navigation.value;
+    phone.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    for (var i = 0; i < 100 && phone.navigation.value == cleared; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    expect(phone.user, isNull);
+    expect(phone.sessionEpoch, greaterThan(before));
+    expect(phone.http.cacheSize, 0);
+    expect(vault.value, isNull);
+  }, timeout: const Timeout(Duration(minutes: 2)));
+}

@@ -13,6 +13,11 @@ function stripCSS(text) {
 }
 
 export function stripComments(text, filePath = 'source.ts') {
+  if (filePath.endsWith('.dart')) {
+    // Keep raw/multiline strings and URL or comment markers inside literals.
+    return text.replace(/("""|'{3})[\s\S]*?\1|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
+      part => part.startsWith('/') ? ' ' : part)
+  }
   if (filePath.endsWith('.wxml')) return text.replace(/<!--[\s\S]*?-->/g, ' ')
   if (/\.(?:wxss|css)$/.test(filePath)) return stripCSS(text)
   const options = { filePath, sourceType: 'module', comment: true, range: true }
@@ -58,7 +63,7 @@ export function stripComments(text, filePath = 'source.ts') {
 
 export function extractStaticKeys(source) {
   const keys = new Set()
-  const pattern = /(?:\b(?:msg|i18n)\s*\[|\b(?:t|tr)\s*\(|\$t\s*\(|\b(?:title|tab|shortcut|label)\s*:)\s*(['"`])([\w.-]+)\1/g
+  const pattern = /(?:\b(?:msg|i18n)\s*\[|\b(?:t|tr)\s*\(|\$t\s*\(|\b(?:titleKey|title|tab|shortcut|label)\s*:)\s*(['"`])([\w.-]+)\1/g
   for (const [, , key] of source.matchAll(pattern)) {
     if (!key.endsWith('.')) keys.add(key)
   }
@@ -75,7 +80,12 @@ export function* scanSources(dir) {
   for (const file of readdirSync(dir, { withFileTypes: true })) {
     if (['node_modules', 'dist', 'generated'].includes(file.name)) continue
     const path = dir + '/' + file.name
+    if (dir === 'apps/native' && file.name !== 'lib') continue
     if (file.isDirectory()) yield* scanSources(path)
+    else if (path.startsWith('apps/native/lib/') && path.endsWith('.dart') && !/\.(?:g|gen)\.dart$/.test(path)) {
+      const source = checkBareHan(readFileSync(path, 'utf8'), path)
+      yield { path, keys: extractStaticKeys(source) }
+    }
     else if (/\.(?:vue|[mc]?[jt]sx?|html|css|wxml|wxss)$/.test(file.name) && !file.name.includes('.test.')) {
       const source = checkBareHan(readFileSync(path, 'utf8'), path)
       if (!path.endsWith('.css')) yield { path, keys: extractStaticKeys(source) }

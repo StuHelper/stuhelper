@@ -1,0 +1,281 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io' show Directory, File;
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:stuhelper_native/api/generated/api.dart';
+import 'package:stuhelper_native/core/api_client.dart';
+import 'package:stuhelper_native/core/session_controller.dart';
+
+import 'fixture.dart';
+import 'transport.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const path = '/api/v1/admin/resources/versions/v/files/f/preview';
+  test('private validators, LRU eviction, school + locale + principal, no-store and binary', () async {
+    final seen = <String?>[];
+    var cache = 'private';
+    final s = controller(
+      Transport((o) {
+        expect(o.headers['Authorization'], 'Bearer access');
+        expect(o.headers['Accept-Language'], isIn(['en-US', 'ar-EG']));
+        expect(o.followRedirects, isFalse);
+        if (o.uri.path == path) return ResponseBody.fromBytes([3, 4], 200);
+        if (o.uri.path.endsWith('author-reveal')) {
+          return response({
+            'display_name': 'x',
+            'user_id': 'x',
+            'username': 'x',
+          }, tag: 'sensitive');
+        }
+        final tag = o.headers['If-None-Match'] as String?;
+        seen.add(tag);
+        if (tag != null && cache == 'private') {
+          return response(null, status: 304);
+        }
+        return response(
+          {'items': <Object>[], 'next_cursor': ''},
+          cache: cache,
+          tag: '"v1"',
+        );
+      }),
+    );
+    final h = s.http
+      ..access = 'access'
+      ..principal = 'one'
+      ..locale = 'en-US';
+    Future<SearchPage> get([String q = 'test']) => s.api.searchCatalog(q: q);
+    await get();
+    expect((await get()).items, isEmpty);
+    h.school = 'east';
+    await get();
+    h.principal = 'two';
+    await get();
+    h.locale = 'ar-EG';
+    await get();
+    expect(seen, [null, '"v1"', null, null, null]);
+    cache = 'private, NO-STORE';
+    await get();
+    await get();
+    expect(seen.last, isNull);
+    cache = 'private';
+    for (var i = 0; i < 128; i++) {
+      await get('item-$i');
+    }
+    expect(h.cacheSize, 128);
+    await get('item-0');
+    expect(seen.last, '"v1"');
+    await get('item-new');
+    await get('item-1');
+    expect(seen.last, isNull);
+    await s.api.revealReviewAuthor(
+      id: 'x',
+      body: const ReasonInput(reason: 'audit'),
+    );
+    expect(await h.preview(path, 'application/pdf'), [3, 4]);
+    for (final bad in [
+      'https://invalid.example$path',
+      '//invalid.example$path',
+      '/api/v1/auth/session',
+      '$path?x=1',
+    ]) {
+      await expectLater(h.preview(bad, 'image/png'), throwsFormatException);
+    }
+    await expectLater(h.preview(path, 'text/html'), throwsFormatException);
+  });
+
+  test('concurrent 401s rotate once, retry with new access and preserve valid refresh after business 403', () async {
+    var refreshes = 0, checks = 0, forbidden = false, denied = false;
+    final vault = MemoryVault();
+    final s = controller(
+      Transport((o) async {
+        if (o.path.endsWith('/tokens')) return response(tokens('before'));
+        if (o.path.endsWith('/refresh')) {
+          refreshes++;
+          await Future<void>.delayed(const Duration(milliseconds: 15));
+          return response(tokens('new'));
+        }
+        if (o.path.endsWith('/session')) {
+          checks++;
+          return denied ? response({}, status: 403) : response(principal());
+        }
+        if (forbidden) return response({}, status: 403);
+        if (o.headers['Authorization'] == 'Bearer before') {
+          return response({}, status: 401);
+        }
+        expect(o.headers['Authorization'], 'Bearer new');
+        return response([], tag: '"schools"');
+      }),
+      vault: vault,
+    );
+    await s.local('one', 'example');
+    await Future.wait(List.generate(8, (_) => s.api.listSchools()));
+    expect(refreshes, 1);
+    expect(s.http.cacheSize, 1);
+    final epoch = s.sessionEpoch, before = s.denialEpoch;
+    forbidden = true;
+    await expectLater(s.api.listSchools(), throwsA(isA<DioException>()));
+    expect(s.http.cacheSize, 0);
+    expect(s.denialEpoch, greaterThan(before));
+    expect(checks, 2);
+    expect(s.sessionEpoch, epoch);
+    expect(vault.value, 'refresh-new');
+    expect(s.user?.id, 'one');
+    denied = true;
+    await expectLater(s.recheck(), throwsA(isA<DioException>()));
+    expect(s.user, isNull);
+    expect(s.http.access, isNull);
+    expect(vault.value, isNull);
+    expect(s.sessionEpoch, greaterThan(epoch));
+  });
+
+  test('logout cancels the old account and fences a late refresh', () async {
+    final started = Completer<RequestOptions>(),
+        late = Completer<ResponseBody>();
+    String id = 'first';
+    final vault = MemoryVault();
+    final s = controller(
+      Transport((o) async {
+        if (o.path.endsWith('/tokens')) return response(tokens(id));
+        if (o.path.endsWith('/session')) return response(principal(id: id));
+        if (o.path.endsWith('/refresh')) {
+          started.complete(o);
+          return late.future;
+        }
+        if (o.path.endsWith('/revoke')) return response(null, status: 204);
+        return response({}, status: 401);
+      }),
+      vault: vault,
+    );
+    await s.local('one', 'example');
+    final request = expectLater(s.api.listSchools(), throwsA(anything));
+    final options = await started.future;
+    id = 'second';
+    await s.local('two', 'example');
+    expect(options.cancelToken!.isCancelled, isTrue);
+    late.complete(response(tokens('stale')));
+    await request;
+    expect(s.user?.id, 'second');
+    expect(s.http.access, 'second');
+    expect(vault.value, 'refresh-second');
+    final out = s.logout();
+    expect(s.user, isNull);
+    expect(s.http.access, isNull);
+    await out;
+    expect(vault.value, isNull);
+  });
+
+  test('PKCE enforces exact callback, single use and S256, foreground rejects revoked tokens', () async {
+    var exchanges = 0, revoked = false;
+    final vault = MemoryVault(), browser = TestBrowser();
+    final s = controller(
+      Transport((o) {
+        if (o.path.endsWith('/exchange')) {
+          exchanges++;
+          final verifier = (o.data as Map)['code_verifier'] as String;
+          expect(verifier.length, 43);
+          expect(
+            base64Url
+                .encode(sha256.convert(ascii.encode(verifier)).bytes)
+                .replaceAll('=', ''),
+            browser.opened.queryParameters['code_challenge'],
+          );
+          return response(tokens('pkce'));
+        }
+        if (revoked) return response({}, status: 401);
+        if (o.path.endsWith('/session')) return response(principal());
+        return response([], tag: '"cached"');
+      }),
+      vault: vault,
+      browser: browser,
+    );
+    await s.beginOidc();
+    final link = Uri.parse(defaultCallback).replace(
+      queryParameters: {
+        'code': 'synthetic',
+        'state': browser.opened.queryParameters['state'],
+      },
+    );
+    for (final invalid in [
+      link.replace(host: 'other'),
+      link.replace(path: '/other'),
+      link.replace(fragment: 'x'),
+      Uri.parse('$link&state=other'),
+      link.replace(queryParameters: {'code': 'x', 'state': 'bad'}),
+    ]) {
+      await s.finishOidc(invalid);
+    }
+    expect(exchanges, 0);
+    await s.finishOidc(link);
+    await s.finishOidc(link);
+    expect(exchanges, 1);
+    await s.api.listSchools();
+    expect(s.http.cacheSize, 1);
+    for (final state in [AppLifecycleState.paused, AppLifecycleState.hidden]) {
+      final file = File('${Directory.systemTemp.path}/${nonce()}');
+      await file.writeAsString('test');
+      s.files.track(file);
+      final before = s.sensitive.value;
+      s.didChangeAppLifecycleState(state);
+      expect(s.sensitive.value, greaterThan(before));
+      await s.cleanup;
+      expect(await file.exists(), isFalse);
+    }
+    revoked = true;
+    final changed = Completer<void>();
+    s.navigation.addListener(() => changed.complete());
+    s.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await changed.future;
+    await Future<void>.delayed(Duration.zero);
+    expect(s.user, isNull);
+    expect(vault.value, isNull);
+    expect(s.http.cacheSize, 0);
+  });
+
+  test(
+    'sequential chunks preserve offsets across arbitrary source blocks',
+    () async {
+      const size = chunkBytes + 27;
+      final parts = <int>[];
+      var offset = 0;
+      final s = controller(
+        Transport((o) async {
+          if (o.method == 'PATCH') {
+            expect(o.headers['Upload-Offset'], offset);
+            expect(o.contentType, 'application/octet-stream');
+            final chunk = o.data as Uint8List;
+            parts.add(chunk.length);
+            await Future<void>.delayed(Duration.zero);
+            offset += chunk.length;
+          }
+          return response(
+            Upload(
+              id: 'upload',
+              declaredSize: size,
+              filename: 'a.txt',
+              uploadedBytes: offset,
+              state: 'active',
+              assetId: offset == size ? 'ready' : null,
+            ),
+          );
+        }),
+      );
+      final result = await s.http.upload((
+        size: size,
+        name: 'a.txt',
+        bytes: Stream.fromIterable([
+          Uint8List(17),
+          Uint8List(chunkBytes),
+          Uint8List(10),
+        ]),
+      ), CreateUploadBodyPurpose.resourceFile);
+      expect(result, 'ready');
+      expect(parts, [chunkBytes, 27]);
+    },
+  );
+}

@@ -1,0 +1,126 @@
+import '../../api/generated/api.dart';
+
+typedef Scope = ({String school, String campus, String module});
+
+bool allows(
+  Principal? user,
+  String permission,
+  Scope scope, {
+  String groupId = '*',
+}) {
+  if (user == null) return false;
+  bool matches(String grant, String value) => grant == '*' || grant == value;
+  return user.isSuperAdmin ||
+      user.grants.any(
+        (g) =>
+            g.permission == permission &&
+            matches(g.school, scope.school) &&
+            matches(g.campus, scope.campus.isEmpty ? '*' : scope.campus) &&
+            matches(g.module, scope.module) &&
+            matches(g.groupId, groupId),
+      );
+}
+
+// A card describes only presentation and access. All wire data comes from the generated models.
+typedef CardTarget = ({
+  Scope scope,
+  String id,
+  int revision,
+  String state,
+  String? reveal,
+  List<String> extra,
+});
+
+CardTarget targetOf(Object model) => switch (model) {
+  Group g => (
+    scope: (school: g.school, campus: g.campus ?? '', module: 'groups'),
+    id: g.id,
+    revision: g.revision,
+    state: g.state.value,
+    reveal: null,
+    extra: const ['archive'],
+  ),
+  Review r => (
+    scope: (school: r.school, campus: r.campus, module: 'reviews'),
+    id: r.id,
+    revision: r.revision,
+    state: r.state.value,
+    reveal: r.signed ? null : 'reviews',
+    extra: [
+      if (r.kind != ReviewKind.reply) r.featured ? 'unfeature' : 'feature',
+    ],
+  ),
+  Resource r => (
+    scope: (school: r.school, campus: r.campus, module: 'resources'),
+    id: r.id,
+    revision: r.revision,
+    state: r.state,
+    reveal: null,
+    extra: const <String>[],
+  ),
+  CommunityPostObject p => (
+    scope: (school: p.school, campus: p.campus, module: 'community'),
+    id: p.id,
+    revision: p.revision,
+    state: p.state.value,
+    reveal: p.anonymous ? 'community/posts' : null,
+    extra: [p.pinned ? 'unpin' : 'pin', p.locked ? 'unlock' : 'lock'],
+  ),
+  CommunityComment r => (
+    scope: (school: r.school, campus: r.campus, module: 'community'),
+    id: r.id,
+    revision: r.revision,
+    state: r.state.value,
+    reveal: r.anonymous ? 'community/comments' : null,
+    extra: const <String>[],
+  ),
+  _ => throw ArgumentError('Unsupported moderation target'),
+};
+
+extension Rights on CardTarget {
+  bool direct(Principal? p) => allows(
+    p,
+    '${scope.module}.moderate',
+    scope,
+    groupId: scope.module == 'groups' ? id : '*',
+  );
+  bool decide(Principal? p) => allows(p, 'moderation.decide', scope);
+  bool canReveal(Principal? p) =>
+      reveal != null && allows(p, '${scope.module}.author.read', scope);
+  List<String> get actions => switch (state) {
+    'withdrawn' || 'archived' => [],
+    'removed' => ['restore'],
+    'hidden' => ['restore', 'remove'],
+    'published' => ['hide', 'remove', ...extra],
+    _ => [
+      if (scope.module == 'reviews' || scope.module == 'groups') 'approve',
+      if (scope.module == 'reviews') 'reject',
+      'remove',
+    ],
+  };
+}
+
+bool needsCategory(String action, KindSpec? kind, String module) {
+  if (kind == null && module == 'community') return false;
+  if (kind != null &&
+      kind.quickApprove.isNotEmpty &&
+      kind.quickApprove == action) {
+    return false;
+  }
+  return const {'hide', 'reject', 'remove', 'archive'}.contains(action) ||
+      kind != null && action == 'approve';
+}
+
+bool validDecision({
+  required Principal? user,
+  required List<String> actions,
+  required String action,
+  required String module,
+  required String reason,
+  KindSpec? kind,
+  ViolationCategory? category,
+}) =>
+    user != null &&
+    (user.isSuperAdmin || reason.trim().isNotEmpty) &&
+    actions.contains(action) &&
+    (!needsCategory(action, kind, module) || category != null);
