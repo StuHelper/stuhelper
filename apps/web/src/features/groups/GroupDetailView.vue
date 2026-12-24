@@ -124,6 +124,24 @@ const joinTarget = ref<FrozenTarget | null>(null)
 
 const editOpen = ref(false)
 const editTarget = ref<FrozenTarget | null>(null)
+const lastUpdateAction = ref<'edit' | 'archive'>('edit')
+const lastJoinLeaveAction = ref<{ kind: 'join' | 'leave'; target: FrozenTarget } | null>(null)
+const lastMemberAction = ref<{
+  id: string
+  userId: string
+  action: 'set_admin' | 'set_member' | 'transfer_owner' | 'remove'
+} | null>(null)
+const lastDecideAction = ref<{
+  id: string
+  requestId: string
+  decision: 'approve' | 'reject'
+} | null>(null)
+const lastDeleteAnnAction = ref<{ id: string; announcementId: string } | null>(null)
+const lastInviteAction = ref<
+  | { kind: 'create'; target: FrozenTarget; maxUses: number; expiresDays: number }
+  | { kind: 'revoke'; id: string; inviteId: string }
+  | null
+>(null)
 const editForm = ref({
   name: '',
   description: '',
@@ -159,6 +177,12 @@ watch(
     joinMessage.value = ''
     editOpen.value = false
     editTarget.value = null
+    lastUpdateAction.value = 'edit'
+    lastJoinLeaveAction.value = null
+    lastMemberAction.value = null
+    lastDecideAction.value = null
+    lastDeleteAnnAction.value = null
+    lastInviteAction.value = null
     annOpen.value = false
     annTarget.value = null
     annForm.value = { title: '', body: '', pinned: false }
@@ -213,6 +237,7 @@ function startJoin() {
     joinOpen.value = true
     return
   }
+  lastJoinLeaveAction.value = { kind: 'join', target }
   joinMut.mutate(
     { id: target.id },
     {
@@ -242,6 +267,7 @@ function doLeave() {
   const g = group.value
   if (!g || leaveMut.isPending.value) return
   const target = freezeGroup(g)
+  lastJoinLeaveAction.value = { kind: 'leave', target }
   leaveMut.mutate(target.id, {
     onSuccess: () => {
       if (target.shortCode === code.value) toast(t('groups.left'))
@@ -249,10 +275,37 @@ function doLeave() {
   })
 }
 
+function retryJoinOrLeave() {
+  const last = lastJoinLeaveAction.value
+  if (!last || last.target.shortCode !== code.value) {
+    void groupQuery.refetch()
+    return
+  }
+  if (last.kind === 'leave') {
+    if (leaveMut.isPending.value) return
+    leaveMut.mutate(last.target.id, {
+      onSuccess: () => {
+        if (last.target.shortCode === code.value) toast(t('groups.left'))
+      },
+    })
+    return
+  }
+  if (joinMut.isPending.value) return
+  joinMut.mutate(
+    { id: last.target.id },
+    {
+      onSuccess: () => {
+        if (last.target.shortCode === code.value) toast(t('groups.joined'))
+      },
+    },
+  )
+}
+
 function openEdit() {
   const g = group.value
   if (!g) return
   updateMut.reset()
+  lastUpdateAction.value = 'edit'
   editTarget.value = freezeGroup(g)
   editForm.value = {
     name: g.name,
@@ -268,6 +321,7 @@ function openEdit() {
 function submitEdit() {
   const target = editTarget.value
   if (!target || updateMut.isPending.value) return
+  lastUpdateAction.value = 'edit'
   updateMut.mutate(
     {
       id: target.id,
@@ -295,6 +349,7 @@ function submitEdit() {
 function doArchive() {
   const target = editTarget.value
   if (!target || target.state !== 'published' || updateMut.isPending.value) return
+  lastUpdateAction.value = 'archive'
   updateMut.mutate(
     {
       id: target.id,
@@ -309,6 +364,13 @@ function doArchive() {
       },
     },
   )
+}
+function retryUpdate() {
+  if (lastUpdateAction.value === 'archive') {
+    doArchive()
+  } else {
+    submitEdit()
+  }
 }
 
 function openAnnouncement() {
@@ -345,15 +407,15 @@ function submitCreateInvite() {
   const g = group.value
   if (!g || inviteCreateMut.isPending.value) return
   const target = freezeGroup(g)
+  const maxUses = Number(invMaxUses.value) || 20
+  const expiresDays = Number(invExpiresDays.value) || 7
+  lastInviteAction.value = { kind: 'create', target, maxUses, expiresDays }
   inviteCreateMut.mutate(
-    {
-      id: target.id,
-      maxUses: Number(invMaxUses.value) || 20,
-      expiresDays: Number(invExpiresDays.value) || 7,
-    },
+    { id: target.id, maxUses, expiresDays },
     {
       onSuccess: (inv) => {
-        if (target.shortCode !== code.value) return
+        // Guard against late responses arriving after navigating away, switching tabs, or losing manager role.
+        if (target.shortCode !== code.value || tab.value !== 'invites' || !isManager.value) return
         if (inv.code) {
           freshInvite.value = { groupId: target.id, invite: inv }
           toast(t('groups.inviteCreated'))
@@ -365,6 +427,7 @@ function submitCreateInvite() {
   )
 }
 function revokeInvite(id: string, inviteId: string) {
+  lastInviteAction.value = { kind: 'revoke', id, inviteId }
   inviteRevokeMut.mutate(
     { id, inviteId },
     {
@@ -375,6 +438,63 @@ function revokeInvite(id: string, inviteId: string) {
       },
     },
   )
+}
+function retryInviteAction() {
+  const last = lastInviteAction.value
+  if (!last) {
+    void invites.refetch()
+    return
+  }
+  if (last.kind === 'revoke') {
+    if (!inviteRevokeMut.isPending.value) revokeInvite(last.id, last.inviteId)
+    return
+  }
+  if (inviteCreateMut.isPending.value || last.target.shortCode !== code.value) return
+  inviteCreateMut.mutate(
+    { id: last.target.id, maxUses: last.maxUses, expiresDays: last.expiresDays },
+    {
+      onSuccess: (inv) => {
+        if (last.target.shortCode !== code.value || tab.value !== 'invites' || !isManager.value) return
+        if (inv.code) {
+          freshInvite.value = { groupId: last.target.id, invite: inv }
+          toast(t('groups.inviteCreated'))
+        } else {
+          freshInvite.value = null
+        }
+      },
+    },
+  )
+}
+function runMemberAction(
+  id: string,
+  userId: string,
+  action: 'set_admin' | 'set_member' | 'transfer_owner' | 'remove',
+) {
+  lastMemberAction.value = { id, userId, action }
+  memberMut.mutate({ id, userId, action })
+}
+function retryMemberAction() {
+  const last = lastMemberAction.value
+  if (!last || memberMut.isPending.value) return
+  memberMut.mutate(last)
+}
+function runDecide(id: string, requestId: string, decision: 'approve' | 'reject') {
+  lastDecideAction.value = { id, requestId, decision }
+  decideMut.mutate({ id, requestId, decision })
+}
+function retryDecide() {
+  const last = lastDecideAction.value
+  if (!last || decideMut.isPending.value) return
+  decideMut.mutate(last)
+}
+function runDeleteAnnouncement(id: string, announcementId: string) {
+  lastDeleteAnnAction.value = { id, announcementId }
+  deleteAnnMut.mutate({ id, announcementId })
+}
+function retryDeleteAnnouncement() {
+  const last = lastDeleteAnnAction.value
+  if (!last || deleteAnnMut.isPending.value) return
+  deleteAnnMut.mutate(last)
 }
 async function copyText(text: string) {
   try {
@@ -529,7 +649,7 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
             :busy="joinMut.isPending.value || leaveMut.isPending.value"
             :error="joinError ? errorCode(joinError) : ''"
             :uncertain="uncertainOf(joinError)"
-            @retry="groupQuery.refetch()"
+            @retry="retryJoinOrLeave"
           />
         </section>
 
@@ -552,7 +672,7 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
               :busy="deleteAnnMut.isPending.value"
               :error="deleteAnnMut.error.value ? errorCode(deleteAnnMut.error.value) : ''"
               :uncertain="uncertainOf(deleteAnnMut.error.value)"
-              @retry="announcements.refetch()"
+              @retry="retryDeleteAnnouncement"
             />
             <PagedState
               :status="
@@ -585,7 +705,7 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
                       class="btn btn-sm"
                       type="button"
                       :disabled="deleteAnnMut.isPending.value"
-                      @click="deleteAnnMut.mutate({ id: group.id, announcementId: a.id })"
+                      @click="runDeleteAnnouncement(group.id, a.id)"
                     >
                       <Trash2 aria-hidden="true" />{{ t('groups.deleteAction') }}
                     </button>
@@ -606,7 +726,7 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
               :busy="memberMut.isPending.value"
               :error="memberMut.error.value ? errorCode(memberMut.error.value) : ''"
               :uncertain="uncertainOf(memberMut.error.value)"
-              @retry="members.refetch()"
+              @retry="retryMemberAction"
             />
             <PagedState
               :status="
@@ -649,9 +769,7 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
                       class="btn btn-sm"
                       type="button"
                       :disabled="memberMut.isPending.value"
-                      @click="
-                        memberMut.mutate({ id: group.id, userId: m.user_id, action: 'set_admin' })
-                      "
+                      @click="runMemberAction(group.id, m.user_id, 'set_admin')"
                     >
                       {{ t('groups.memberActions.setAdmin') }}
                     </button>
@@ -660,9 +778,7 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
                       class="btn btn-sm"
                       type="button"
                       :disabled="memberMut.isPending.value"
-                      @click="
-                        memberMut.mutate({ id: group.id, userId: m.user_id, action: 'set_member' })
-                      "
+                      @click="runMemberAction(group.id, m.user_id, 'set_member')"
                     >
                       {{ t('groups.memberActions.setMember') }}
                     </button>
@@ -671,13 +787,7 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
                       class="btn btn-sm"
                       type="button"
                       :disabled="memberMut.isPending.value"
-                      @click="
-                        memberMut.mutate({
-                          id: group.id,
-                          userId: m.user_id,
-                          action: 'transfer_owner',
-                        })
-                      "
+                      @click="runMemberAction(group.id, m.user_id, 'transfer_owner')"
                     >
                       {{ t('groups.memberActions.transferOwner') }}
                     </button>
@@ -686,9 +796,7 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
                       class="btn btn-sm"
                       type="button"
                       :disabled="memberMut.isPending.value"
-                      @click="
-                        memberMut.mutate({ id: group.id, userId: m.user_id, action: 'remove' })
-                      "
+                      @click="runMemberAction(group.id, m.user_id, 'remove')"
                     >
                       {{ t('groups.memberActions.remove') }}
                     </button>
@@ -712,7 +820,7 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
               :busy="decideMut.isPending.value"
               :error="decideMut.error.value ? errorCode(decideMut.error.value) : ''"
               :uncertain="uncertainOf(decideMut.error.value)"
-              @retry="requests.refetch()"
+              @retry="retryDecide"
             />
             <PagedState
               :status="
@@ -741,9 +849,7 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
                         class="btn btn-sm btn-primary"
                         type="button"
                         :disabled="decideMut.isPending.value"
-                        @click="
-                          decideMut.mutate({ id: group.id, requestId: r.id, decision: 'approve' })
-                        "
+                        @click="runDecide(group.id, r.id, 'approve')"
                       >
                         {{ t('groups.approve') }}
                       </button>
@@ -751,9 +857,7 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
                         class="btn btn-sm"
                         type="button"
                         :disabled="decideMut.isPending.value"
-                        @click="
-                          decideMut.mutate({ id: group.id, requestId: r.id, decision: 'reject' })
-                        "
+                        @click="runDecide(group.id, r.id, 'reject')"
                       >
                         {{ t('groups.reject') }}
                       </button>
@@ -823,7 +927,7 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
               :busy="inviteCreateMut.isPending.value || inviteRevokeMut.isPending.value"
               :error="inviteError ? errorCode(inviteError) : ''"
               :uncertain="uncertainOf(inviteError)"
-              @retry="invites.refetch()"
+              @retry="retryInviteAction"
             />
 
             <PagedState
@@ -983,7 +1087,7 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
               :busy="updateMut.isPending.value"
               :error="updateMut.error.value ? errorCode(updateMut.error.value) : ''"
               :uncertain="editUncertain"
-              @retry="submitEdit"
+              @retry="retryUpdate"
             />
             <div class="tools">
               <button

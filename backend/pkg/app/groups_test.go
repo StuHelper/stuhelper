@@ -378,6 +378,13 @@ func TestGroupsPrivacy4DRBACAndSubresourceIsolation(t *testing.T) {
 	}
 	f.count(1, "SELECT count(*) FROM platform.audit_logs WHERE action='groups.moderate' AND target_type='group' AND target_id=$1 AND group_id=$1", gA.ID)
 
+	// Revocation snapshot consistency: revoking scopedAdmin's bindings immediately blocks BOTH getAdminGroup and listAdminGroups (403)
+	// even if a subsequent moderation sets a new private decision_reason!
+	f.exec(`DELETE FROM platform.role_bindings WHERE user_id=$1::uuid`, scopedAdminID)
+	root.do("POST", "admin/groups/"+gA.ID+"/moderate", fmt.Sprintf(`{"action":"hide","reason":"POST-REVOKE-SECRET","expected_revision":%d}`, restored.Revision), 200)
+	scopedAdmin.do("GET", "admin/groups/"+gA.ID, "", 403)
+	scopedAdmin.do("GET", "admin/groups", "", 403)
+
 	// Notifications delivered and target_code resolved.
 	notifs := f.notices(member, "")
 	found := false

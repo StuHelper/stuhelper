@@ -168,62 +168,71 @@ func (e *Extension) registerAdmin(a *app.API) {
 				return nil, err
 			}
 		}
-		tuples := make([]grantScopeJSON, len(in.grants))
-		for i, g := range in.grants {
-			tuples[i] = grantScopeJSON{
-				School:  g.School,
-				Campus:  g.Campus,
-				GroupID: g.GroupID,
+		var page GroupPage
+		err = pgx.BeginTxFunc(ctx, a.Pool(), readOnlySnapshot, func(tx pgx.Tx) error {
+			// Re-evaluate grants inside the same REPEATABLE READ snapshot as ListAdminGroups.
+			session, err := app.ReadSessionInTx(ctx, tx)
+			if err != nil {
+				return err
 			}
-		}
-		grantsJSON, err := json.Marshal(tuples)
-		if err != nil {
-			return nil, app.ServerError(ctx, 500, "listAdminGroups", err)
-		}
-		rows, err := a.Queries().ListAdminGroups(ctx, sqlc.ListAdminGroupsParams{
-			School:      in.School,
-			Campus:      in.Campus,
-			GroupID:     in.GroupID,
-			State:       in.State,
-			Query:       q,
-			GrantScopes: grantsJSON,
-			LastID:      pos.ID,
-			LastTime:    pgtype.Timestamptz{Time: pos.At, Valid: pos.ID != ""},
-			PageSize:    in.Limit + 1,
-		})
-		if err != nil {
-			return nil, app.ResourceError(err)
-		}
-		page := GroupPage{Items: make([]Group, 0, min(len(rows), int(in.Limit)))}
-		for i, r := range rows {
-			if i == int(in.Limit) {
-				prev := rows[i-1]
-				page.NextCursor, err = codec.Encode(timeCursor{At: prev.UpdatedAt.Time, ID: prev.ID})
-				if err != nil {
-					return nil, err
+			if !in.Restrict(session.Grants, moderate) {
+				return app.Forbidden()
+			}
+			tuples := make([]grantScopeJSON, len(in.grants))
+			for i, g := range in.grants {
+				tuples[i] = grantScopeJSON{
+					School:  g.School,
+					Campus:  g.Campus,
+					GroupID: g.GroupID,
 				}
-				break
 			}
-			page.Items = append(page.Items, Group{
-				ID:          r.ID,
-				ShortCode:   r.ShortCode,
-				School:      r.School,
-				Campus:      r.Campus,
-				Kind:        r.Kind,
-				Name:        r.Name,
-				Description: r.Description,
-				Tags:        nonNilTags(r.Tags),
-				JoinMode:    r.JoinMode,
-				Visibility:  r.Visibility,
-				MemberLimit: r.MemberLimit,
-				MemberCount: r.MemberCount,
-				State:       r.State,
-				Revision:    r.Revision,
-				CreatedAt:   r.CreatedAt.Time,
-				UpdatedAt:   r.UpdatedAt.Time,
+			grantsJSON, err := json.Marshal(tuples)
+			if err != nil {
+				return app.ServerError(ctx, 500, "listAdminGroups", err)
+			}
+			rows, err := sqlc.New(tx).ListAdminGroups(ctx, sqlc.ListAdminGroupsParams{
+				School:      in.School,
+				Campus:      in.Campus,
+				GroupID:     in.GroupID,
+				State:       in.State,
+				Query:       q,
+				GrantScopes: grantsJSON,
+				LastID:      pos.ID,
+				LastTime:    pgtype.Timestamptz{Time: pos.At, Valid: pos.ID != ""},
+				PageSize:    in.Limit + 1,
 			})
-		}
-		return reply(page, nil)
+			if err != nil {
+				return err
+			}
+			page.Items = make([]Group, 0, min(len(rows), int(in.Limit)))
+			for i, r := range rows {
+				if i == int(in.Limit) {
+					prev := rows[i-1]
+					page.NextCursor, err = codec.Encode(timeCursor{At: prev.UpdatedAt.Time, ID: prev.ID})
+					return err
+				}
+				page.Items = append(page.Items, Group{
+					ID:          r.ID,
+					ShortCode:   r.ShortCode,
+					School:      r.School,
+					Campus:      r.Campus,
+					Kind:        r.Kind,
+					Name:        r.Name,
+					Description: r.Description,
+					Tags:        nonNilTags(r.Tags),
+					JoinMode:    r.JoinMode,
+					Visibility:  r.Visibility,
+					MemberLimit: r.MemberLimit,
+					MemberCount: r.MemberCount,
+					State:       r.State,
+					Revision:    r.Revision,
+					CreatedAt:   r.CreatedAt.Time,
+					UpdatedAt:   r.UpdatedAt.Time,
+				})
+			}
+			return nil
+		})
+		return reply(page, err)
 	})
 
 	app.Register(a, op("GET", adminPath+"/{id}", "getAdminGroup"), app.AdminPolicy(moderate, app.ScopeResource), func(ctx context.Context, in *app.ResourceID) (*out[Group], error) {
@@ -233,8 +242,9 @@ func (e *Extension) registerAdmin(a *app.API) {
 			if err != nil {
 				return err
 			}
-			if !app.CurrentSession(ctx).Allows(moderate, groupScope(r.School, r.Campus, r.ID)) {
-				return app.Forbidden()
+			// Re-verify active session and grants inside the EXACT same REPEATABLE READ snapshot.
+			if _, err := app.ReadAuthorizeInTx(ctx, tx, moderate, groupScope(r.School, r.Campus, r.ID)); err != nil {
+				return err
 			}
 			item = Group{
 				ID:             r.ID,
