@@ -2000,7 +2000,7 @@ export interface components {
         CreateDepartment: { code?: string; name: string; reason?: string; status: "active" | "inactive"; };
         CreateGroupBody: { campus_id?: string; description?: string; join_mode: "open" | "approval" | "invite_only"; kind: "study" | "club" | "course" | "project" | "interest"; member_limit?: number; name: string; tags?: string[] | null; visibility: "school" | "members_only"; };
         CreateInviteBody: { expires_days?: number; max_uses?: number; };
-        CreateOAuthAppBody: { allowed_scopes: string[] | null; client_type: "confidential" | "public"; description?: string; grant_types?: string[] | null; homepage_url?: string; name: string; redirect_uris?: string[] | null; };
+        CreateOAuthAppBody: { allowed_scopes: string[] | null; client_type: "confidential" | "public"; description?: string; grant_types?: string[]; homepage_url?: string; name: string; redirect_uris?: string[] | null; };
         CreateSchoolInputBody: { code?: string; description?: string; english_name?: string; name: string; reason?: string; short_name?: string; slug: string; status: "active" | "inactive"; };
         CreateTaxonomy: { kind: "category" | "nature"; name: string; reason?: string; sort_order?: number; status: "active" | "inactive"; };
         CreateTeacher: { aliases?: string[]; avatar_url?: string; bio?: string; campus_id?: string | null; department_id?: string | null; homepage_url?: string; name: string; reason?: string; status: "active" | "inactive"; title?: string; };
@@ -2241,7 +2241,7 @@ export interface components {
         UnreadSummary: { by_box: components["schemas"]["UnreadByBox"]; count: number; latest_updated_at?: string; };
         UpdateGroupBody: { archive?: boolean; description?: string; expected_revision: number; join_mode?: "open" | "approval" | "invite_only"; kind?: "study" | "club" | "course" | "project" | "interest"; member_limit?: number; name?: string; tags?: string[] | null; visibility?: "school" | "members_only"; };
         UpdateMemberBody: { action: "set_admin" | "set_member" | "transfer_owner" | "remove"; };
-        UpdateOAuthAppBody: { allowed_scopes?: string[] | null; description?: string; expected_revision: number; grant_types?: string[] | null; homepage_url?: string; name?: string; redirect_uris?: string[] | null; };
+        UpdateOAuthAppBody: { allowed_scopes?: string[]; description?: string; expected_revision: number; grant_types?: string[]; homepage_url?: string; name?: string; redirect_uris?: string[]; };
         UpdateWebhookBody: { description?: string; enabled?: boolean; events?: string[] | null; expected_revision: number; };
         Upload: { asset_id?: string; declared_size: number; detected_mime?: string; filename: string; id: string; sha256?: string; state: string; uploaded_bytes: number; };
         Version: {
@@ -5404,48 +5404,118 @@ export interface operations {
     oauthIntrospect: {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         requestBody: {
-            content: { "application/octet-stream": Blob; "application/x-www-form-urlencoded": string; };
+            content: {
+                "application/x-www-form-urlencoded": { client_id?: string; client_secret?: string; token: string; token_type_hint?: "access_token" | "refresh_token"; };
+            };
         };
         responses: {
             200: {
                 headers: { [name: string]: unknown; };
-                content?: never;
+                content: {
+                    "application/json": { active: boolean; aud?: string[]; client_id?: string; exp?: number; iat?: number; iss?: string; jti?: string; nbf?: number; scope?: string; sub?: string; token_type?: string; username?: string; };
+                };
             };
-            default: {
+            400: {
                 headers: { [name: string]: unknown; };
-                content: { "application/problem+json": components["schemas"]["Problem"]; };
+                content: {
+                    "application/json": { error: string; error_description?: string; };
+                };
+            };
+            401: {
+                headers: { [name: string]: unknown; };
+                content: {
+                    "application/json": { error: string; error_description?: string; };
+                };
+            };
+            403: {
+                headers: { [name: string]: unknown; };
+                content: {
+                    "application/json": { error: string; error_description?: string; };
+                };
+            };
+            503: {
+                headers: { [name: string]: unknown; };
+                content: {
+                    "application/json": { error: string; error_description?: string; };
+                };
             };
         };
     };
     oauthRevoke: {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         requestBody: {
-            content: { "application/octet-stream": Blob; "application/x-www-form-urlencoded": string; };
+            content: {
+                "application/x-www-form-urlencoded": { client_id?: string; client_secret?: string; token: string; token_type_hint?: "access_token" | "refresh_token"; };
+            };
         };
         responses: {
             200: {
                 headers: { [name: string]: unknown; };
                 content?: never;
             };
-            default: {
+            400: {
                 headers: { [name: string]: unknown; };
-                content: { "application/problem+json": components["schemas"]["Problem"]; };
+                content: {
+                    "application/json": { error: string; error_description?: string; };
+                };
+            };
+            401: {
+                headers: { [name: string]: unknown; };
+                content: {
+                    "application/json": { error: string; error_description?: string; };
+                };
+            };
+            403: {
+                headers: { [name: string]: unknown; };
+                content: {
+                    "application/json": { error: string; error_description?: string; };
+                };
+            };
+            503: {
+                headers: { [name: string]: unknown; };
+                content: {
+                    "application/json": { error: string; error_description?: string; };
+                };
             };
         };
     };
     oauthToken: {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         requestBody: {
-            content: { "application/octet-stream": Blob; "application/x-www-form-urlencoded": string; };
+            content: {
+                "application/x-www-form-urlencoded": { client_id?: string; client_secret?: string; code?: string; code_verifier?: string; grant_type: "authorization_code" | "refresh_token" | "client_credentials"; redirect_uri?: string; refresh_token?: string; scope?: string; };
+            };
         };
         responses: {
             200: {
                 headers: { [name: string]: unknown; };
-                content?: never;
+                content: {
+                    "application/json": { access_token: string; expires_in?: number; refresh_token?: string; scope?: string; token_type: string; };
+                };
             };
-            default: {
+            400: {
                 headers: { [name: string]: unknown; };
-                content: { "application/problem+json": components["schemas"]["Problem"]; };
+                content: {
+                    "application/json": { error: string; error_description?: string; };
+                };
+            };
+            401: {
+                headers: { [name: string]: unknown; };
+                content: {
+                    "application/json": { error: string; error_description?: string; };
+                };
+            };
+            403: {
+                headers: { [name: string]: unknown; };
+                content: {
+                    "application/json": { error: string; error_description?: string; };
+                };
+            };
+            503: {
+                headers: { [name: string]: unknown; };
+                content: {
+                    "application/json": { error: string; error_description?: string; };
+                };
             };
         };
     };

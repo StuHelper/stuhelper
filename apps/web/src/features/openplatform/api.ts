@@ -41,13 +41,26 @@ export interface AuthorizeQueryParams {
   code_challenge_method: 'S256'
 }
 
+const ipv4LoopbackPattern = /^127\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/
+
+function isLoopbackHostname(host: string): boolean {
+  const lower = host.toLowerCase()
+  if (lower === 'localhost' || lower === '[::1]' || lower === '::1') return true
+  const m = ipv4LoopbackPattern.exec(lower)
+  if (!m) return false
+  return m.slice(1).every((part) => {
+    if (part.length > 1 && part.startsWith('0')) return false
+    const n = Number(part)
+    return n >= 0 && n <= 255
+  })
+}
+
 export function isSafeOAuthRedirect(raw: string): boolean {
   try {
     const u = new URL(raw)
+    if (!u.hostname || u.username || u.password || u.hash) return false
     if (u.protocol === 'https:') return true
-    if (u.protocol === 'http:') {
-      return u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]'
-    }
+    if (u.protocol === 'http:') return isLoopbackHostname(u.hostname)
     return false
   } catch {
     return false

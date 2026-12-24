@@ -95,21 +95,126 @@ type OpenGroupPage struct {
 	NextCursor string      `json:"next_cursor,omitempty"`
 }
 
-func oauthFormOp(path, id string) huma.Operation {
+func oauthErrorSchema() *huma.Schema {
+	return &huma.Schema{
+		Type: huma.TypeObject,
+		Properties: map[string]*huma.Schema{
+			"error":             {Type: huma.TypeString},
+			"error_description": {Type: huma.TypeString},
+		},
+		Required: []string{"error"},
+	}
+}
+
+func oauthErrorResponses() map[string]*huma.Response {
+	errMedia := map[string]*huma.MediaType{
+		"application/json": {Schema: oauthErrorSchema()},
+	}
+	return map[string]*huma.Response{
+		"400": {Description: "OAuth 2.0 Invalid Request / Grant / Scope", Content: errMedia},
+		"401": {Description: "OAuth 2.0 Client Authentication Failed", Content: errMedia},
+		"403": {Description: "Open Platform Disabled or Access Denied", Content: errMedia},
+		"503": {Description: "Temporarily Unavailable", Content: errMedia},
+	}
+}
+
+func oauthFormOp(path, id string, formProps map[string]*huma.Schema, required []string, okResp *huma.Response) huma.Operation {
+	responses := oauthErrorResponses()
+	responses["200"] = okResp
 	return huma.Operation{
-		Method:       "POST",
-		Path:         path,
-		OperationID:  id,
-		MaxBodyBytes: 64 * 1024,
+		Method:           "POST",
+		Path:             path,
+		OperationID:      id,
+		MaxBodyBytes:     64 * 1024,
+		SkipValidateBody: true,
 		RequestBody: &huma.RequestBody{
 			Required: true,
 			Content: map[string]*huma.MediaType{
 				"application/x-www-form-urlencoded": {
-					Schema: &huma.Schema{Type: huma.TypeString},
+					Schema: &huma.Schema{
+						Type:       huma.TypeObject,
+						Properties: formProps,
+						Required:   required,
+					},
 				},
 			},
 		},
+		Responses: responses,
 	}
+}
+
+func oauthTokenOp() huma.Operation {
+	return oauthFormOp("/api/v1/oauth/token", "oauthToken", map[string]*huma.Schema{
+		"grant_type":    {Type: huma.TypeString, Enum: []any{"authorization_code", "refresh_token", "client_credentials"}},
+		"code":          {Type: huma.TypeString},
+		"redirect_uri":  {Type: huma.TypeString},
+		"code_verifier": {Type: huma.TypeString},
+		"refresh_token": {Type: huma.TypeString},
+		"scope":         {Type: huma.TypeString},
+		"client_id":     {Type: huma.TypeString},
+		"client_secret": {Type: huma.TypeString},
+	}, []string{"grant_type"}, &huma.Response{
+		Description: "OAuth 2.0 Token Response",
+		Content: map[string]*huma.MediaType{
+			"application/json": {
+				Schema: &huma.Schema{
+					Type: huma.TypeObject,
+					Properties: map[string]*huma.Schema{
+						"access_token":  {Type: huma.TypeString},
+						"token_type":    {Type: huma.TypeString},
+						"expires_in":    {Type: huma.TypeInteger},
+						"refresh_token": {Type: huma.TypeString},
+						"scope":         {Type: huma.TypeString},
+					},
+					Required: []string{"access_token", "token_type"},
+				},
+			},
+		},
+	})
+}
+
+func oauthRevokeOp() huma.Operation {
+	return oauthFormOp("/api/v1/oauth/revoke", "oauthRevoke", map[string]*huma.Schema{
+		"token":           {Type: huma.TypeString},
+		"token_type_hint": {Type: huma.TypeString, Enum: []any{"access_token", "refresh_token"}},
+		"client_id":       {Type: huma.TypeString},
+		"client_secret":   {Type: huma.TypeString},
+	}, []string{"token"}, &huma.Response{
+		Description: "RFC 7009 Token Revoked",
+	})
+}
+
+func oauthIntrospectOp() huma.Operation {
+	return oauthFormOp("/api/v1/oauth/introspect", "oauthIntrospect", map[string]*huma.Schema{
+		"token":           {Type: huma.TypeString},
+		"token_type_hint": {Type: huma.TypeString, Enum: []any{"access_token", "refresh_token"}},
+		"client_id":       {Type: huma.TypeString},
+		"client_secret":   {Type: huma.TypeString},
+	}, []string{"token"}, &huma.Response{
+		Description: "RFC 7662 Token Introspection Response",
+		Content: map[string]*huma.MediaType{
+			"application/json": {
+				Schema: &huma.Schema{
+					Type: huma.TypeObject,
+					Properties: map[string]*huma.Schema{
+						"active":     {Type: huma.TypeBoolean},
+						"scope":      {Type: huma.TypeString},
+						"client_id":  {Type: huma.TypeString},
+						"sub":        {Type: huma.TypeString},
+						"username":   {Type: huma.TypeString},
+						"token_type": {Type: huma.TypeString},
+						"exp":        {Type: huma.TypeInteger},
+						"iat":        {Type: huma.TypeInteger},
+						"nbf":        {Type: huma.TypeInteger},
+						"aud":        {Type: huma.TypeArray, Items: &huma.Schema{Type: huma.TypeString}},
+						"iss":        {Type: huma.TypeString},
+						"jti":        {Type: huma.TypeString},
+					},
+					Required: []string{"active"},
+				},
+			},
+		},
+	})
 }
 
 func syntheticAuthorizeHTTPRequest(ctx context.Context, clientID, redirectURI, responseType, scope, state, challenge, method string) *http.Request {
@@ -123,20 +228,6 @@ func syntheticAuthorizeHTTPRequest(ctx context.Context, clientID, redirectURI, r
 	q.Set("code_challenge_method", method)
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/oauth/authorize?"+q.Encode(), nil)
 	return req
-}
-
-func buildDenyRedirect(redirectURI, state string) (string, error) {
-	u, err := url.Parse(redirectURI)
-	if err != nil {
-		return "", app.Invalid()
-	}
-	q := u.Query()
-	q.Set("error", "access_denied")
-	if state != "" {
-		q.Set("state", state)
-	}
-	u.RawQuery = q.Encode()
-	return u.String(), nil
 }
 
 func writeOAuthDisabledError(w http.ResponseWriter) {
@@ -230,6 +321,16 @@ func (e *Extension) registerOAuth(a *app.API) {
 			if !en {
 				return app.Forbidden()
 			}
+			appRow, err := q.GetOAuthAppByClientID(ctx, in.ClientID)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return app.Invalid()
+			}
+			if err != nil {
+				return err
+			}
+			if appRow.State != "active" || !appRow.OwnerEnabled || !slices.Contains(appRow.GrantTypes, "authorization_code") {
+				return app.Invalid()
+			}
 			txCtx := withTx(ctx, tx)
 			req := syntheticAuthorizeHTTPRequest(txCtx, in.ClientID, in.RedirectURI, in.ResponseType, in.Scope, in.State, in.CodeChallenge, in.CodeChallengeMethod)
 			ar, err := e.provider.NewAuthorizeRequest(txCtx, req)
@@ -239,10 +340,6 @@ func (e *Extension) registerOAuth(a *app.API) {
 			requested := []string(ar.GetRequestedScopes())
 			if len(requested) == 0 {
 				return app.Invalid()
-			}
-			appRow, err := q.GetOAuthAppByClientID(ctx, in.ClientID)
-			if err != nil {
-				return err
 			}
 			var already []string
 			grantRow, gerr := q.GetOAuthUserGrant(ctx, sqlc.GetOAuthUserGrantParams{
@@ -303,6 +400,9 @@ func (e *Extension) registerOAuth(a *app.API) {
 			if lockedApp.State != "active" || !lockedApp.OwnerEnabled {
 				return app.Forbidden()
 			}
+			if !slices.Contains(lockedApp.GrantTypes, "authorization_code") {
+				return app.Invalid()
+			}
 			txCtx := withTx(ctx, tx)
 			req := syntheticAuthorizeHTTPRequest(
 				txCtx,
@@ -319,8 +419,14 @@ func (e *Extension) registerOAuth(a *app.API) {
 				return mapOAuthError(err)
 			}
 			if in.Body.Decision == "deny" {
-				redirectTo, err = buildDenyRedirect(ar.GetRedirectURI().String(), ar.GetState())
-				return err
+				rec := httptest.NewRecorder()
+				e.provider.WriteAuthorizeError(txCtx, rec, ar, fosite.ErrAccessDenied)
+				loc := rec.Header().Get("Location")
+				if loc == "" {
+					return app.Invalid()
+				}
+				redirectTo = loc
+				return nil
 			}
 			requested := []string(ar.GetRequestedScopes())
 			if len(requested) == 0 {
@@ -384,7 +490,7 @@ func (e *Extension) registerOAuth(a *app.API) {
 	})
 
 	// RFC 6749 Token Endpoint (authorization_code + PKCE S256, refresh_token, client_credentials).
-	app.Register(a, oauthFormOp("/api/v1/oauth/token", "oauthToken"), oauthPublic, func(ctx context.Context, in *struct {
+	app.Register(a, oauthTokenOp(), oauthPublic, func(ctx context.Context, in *struct {
 		RawBody []byte
 	}) (*huma.StreamResponse, error) {
 		return &huma.StreamResponse{Body: func(hctx huma.Context) {
@@ -405,7 +511,7 @@ func (e *Extension) registerOAuth(a *app.API) {
 				e.provider.WriteAccessError(r.Context(), w, nil, fosite.ErrInvalidRequest)
 				return
 			}
-			// Reject user-only scopes on client_credentials grant before Fosite issues tokens.
+			// Reject user-only scopes on client_credentials grant before provider issues tokens.
 			if r.PostForm.Get("grant_type") == "client_credentials" {
 				for _, sc := range strings.Fields(r.PostForm.Get("scope")) {
 					if !slices.Contains(clientCredentialsScopes, sc) {
@@ -444,7 +550,7 @@ func (e *Extension) registerOAuth(a *app.API) {
 	})
 
 	// RFC 7009 Token Revocation Endpoint.
-	app.Register(a, oauthFormOp("/api/v1/oauth/revoke", "oauthRevoke"), oauthPublic, func(ctx context.Context, in *struct {
+	app.Register(a, oauthRevokeOp(), oauthPublic, func(ctx context.Context, in *struct {
 		RawBody []byte
 	}) (*huma.StreamResponse, error) {
 		return &huma.StreamResponse{Body: func(hctx huma.Context) {
@@ -456,7 +562,7 @@ func (e *Extension) registerOAuth(a *app.API) {
 	})
 
 	// RFC 7662 Token Introspection Endpoint (authenticated confidential clients).
-	app.Register(a, oauthFormOp("/api/v1/oauth/introspect", "oauthIntrospect"), oauthPublic, func(ctx context.Context, in *struct {
+	app.Register(a, oauthIntrospectOp(), oauthPublic, func(ctx context.Context, in *struct {
 		RawBody []byte
 	}) (*huma.StreamResponse, error) {
 		return &huma.StreamResponse{Body: func(hctx huma.Context) {

@@ -119,6 +119,8 @@ func Register[I, O any](a *API, op huma.Operation, p RoutePolicy, fn func(contex
 		op.Extensions["x-permission"] = p.Permission
 		op.Extensions["x-scope"] = map[ScopeMode]string{ScopeScoped: "scoped", ScopeGlobal: "global", ScopeResource: "resource"}[p.Scope]
 	}
+	callerDeclaredContent := op.RequestBody != nil && len(op.RequestBody.Content) > 0
+	callerHadOctetStream := callerDeclaredContent && op.RequestBody.Content["application/octet-stream"] != nil
 	var zero *I
 	_, hasScoped := any(zero).(ScopedInput)
 	_, collection := any(zero).(ScopedCollection)
@@ -151,6 +153,15 @@ func Register[I, O any](a *API, op huma.Operation, p RoutePolicy, fn func(contex
 		}
 		return out, err
 	})
+	if callerDeclaredContent && !callerHadOctetStream {
+		if pathItem := a.huma.OpenAPI().Paths[op.Path]; pathItem != nil {
+			for _, regOp := range []*huma.Operation{pathItem.Post, pathItem.Put, pathItem.Patch, pathItem.Delete} {
+				if regOp != nil && regOp.OperationID == op.OperationID && regOp.RequestBody != nil {
+					delete(regOp.RequestBody.Content, "application/octet-stream")
+				}
+			}
+		}
+	}
 }
 
 func handlerError(ctx context.Context, operation string, err error) error {

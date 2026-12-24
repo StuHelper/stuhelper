@@ -72,9 +72,12 @@ func TestOpenPlatformAppLifecyclePoliciesAndGovernance(t *testing.T) {
 	// Invalid redirect URIs and invalid client_type/grant combinations rejected.
 	dev.do("POST", "me/developer-apps", `{"name":"Bad HTTP","client_type":"public","redirect_uris":["http://evil.example.org/cb"],"allowed_scopes":["profile:read"]}`, 422)
 	dev.do("POST", "me/developer-apps", `{"name":"Bad Conf Loopback","client_type":"confidential","redirect_uris":["http://127.0.0.1:8787/cb"],"allowed_scopes":["profile:read"]}`, 422)
+	dev.do("POST", "me/developer-apps", `{"name":"Bad NonLoopback","client_type":"public","redirect_uris":["http://128.0.0.1:8787/cb"],"allowed_scopes":["profile:read"]}`, 422)
 	dev.do("POST", "me/developer-apps", `{"name":"Bad Frag","client_type":"public","redirect_uris":["https://ok.example.org/cb#frag"],"allowed_scopes":["profile:read"]}`, 422)
 	dev.do("POST", "me/developer-apps", `{"name":"Bad Public CC","client_type":"public","redirect_uris":["https://ok.example.org/cb"],"allowed_scopes":["catalog:read"],"grant_types":["client_credentials"]}`, 422)
 	dev.do("POST", "me/developer-apps", `{"name":"Bad Offline","client_type":"confidential","redirect_uris":["https://ok.example.org/cb"],"allowed_scopes":["profile:read","offline_access"],"grant_types":["authorization_code"]}`, 422)
+	// M3D-07: explicit empty grant_types array MUST return 422 (never fall back to defaults).
+	dev.do("POST", "me/developer-apps", `{"name":"Empty Grants","client_type":"confidential","redirect_uris":["https://ok.example.org/cb"],"allowed_scopes":["catalog:read"],"grant_types":[]}`, 422)
 
 	// Create confidential app with idempotency key -> starts pending, returns one-time client_secret.
 	dev.headers = map[string]string{"Idempotency-Key": "op-app-create-1"}
@@ -116,11 +119,17 @@ func TestOpenPlatformAppLifecyclePoliciesAndGovernance(t *testing.T) {
 		t.Fatalf("underscore wildcard was not escaped: %+v", notFoundWildcard)
 	}
 
+	// M3D-09: two distinct admins approve then suspend using the SAME Idempotency-Key -> both notifications delivered!
+	opsUser2, _ := addLocalUser(t, f.owner, root.api, "op_governor_2", "Open Platform Governor 2")
+	root.grant("op_governor_2", roleID, "")
+
 	// Non-superadmin MUST provide reason when transitioning app state.
 	opsUser.do("POST", "admin/open-platform/apps/"+created.ID+"/state", `{"action":"approve","expected_revision":1}`, 422)
 	// Stale revision rejected with 409.
 	opsUser.do("POST", "admin/open-platform/apps/"+created.ID+"/state", `{"action":"approve","reason":"Looks good","expected_revision":99}`, 409)
+	opsUser.headers = map[string]string{"Idempotency-Key": "op-shared-admin-key"}
 	approved := decode[openplatform.OAuthApp](t, opsUser.do("POST", "admin/open-platform/apps/"+created.ID+"/state", `{"action":"approve","reason":"Verified student project","expected_revision":1}`, 200))
+	opsUser.headers = nil
 	if approved.State != "active" || approved.Revision != 2 {
 		t.Fatalf("unexpected approved app: %+v", approved)
 	}
@@ -167,10 +176,23 @@ func TestOpenPlatformAppLifecyclePoliciesAndGovernance(t *testing.T) {
 		t.Fatalf("expected 200 on open courses, got %d %s", w.Code, w.Body.String())
 	}
 
-	// Suspend app -> active token IMMEDIATELY stops working with 401!
-	suspended := decode[openplatform.OAuthApp](t, opsUser.do("POST", "admin/open-platform/apps/"+created.ID+"/state", fmt.Sprintf(`{"action":"suspend","reason":"Rate spike","expected_revision":%d}`, rotated.Revision), 200))
+	// Suspend app with SECOND admin reusing the exact same Idempotency-Key -> BOTH notifications delivered (M3D-09) and token immediately 401!
+	opsUser2.headers = map[string]string{"Idempotency-Key": "op-shared-admin-key"}
+	suspended := decode[openplatform.OAuthApp](t, opsUser2.do("POST", "admin/open-platform/apps/"+created.ID+"/state", fmt.Sprintf(`{"action":"suspend","reason":"Rate spike","expected_revision":%d}`, rotated.Revision), 200))
+	opsUser2.headers = nil
 	if suspended.State != "suspended" || suspended.DecisionReason != "Rate spike" {
 		t.Fatalf("unexpected suspend state: %+v", suspended)
+	}
+	f.drainNotifications()
+	inboxAfterSuspend := decode[notifications.NotificationPage](t, dev.do("GET", "notifications?box=system", "", 200))
+	foundSuspendedNotif := false
+	for _, n := range inboxAfterSuspend.Items {
+		if string(n.TitleKey) == "open_platform.app_suspended" {
+			foundSuspendedNotif = true
+		}
+	}
+	if !foundSuspendedNotif {
+		t.Fatalf("M3D-09 regression: second admin's suspend notification dropped due to dedup collision: %+v", inboxAfterSuspend.Items)
 	}
 	if w := bearerRequest(t, root.api, "open/schools/east/courses", tokResp.AccessToken); w.Code != 401 {
 		t.Fatalf("token remained valid after suspend: %d %s", w.Code, w.Body.String())
@@ -237,22 +259,24 @@ func TestOpenPlatformOAuth21PKCEReplayRefreshRotationAndOpenAPIs(t *testing.T) {
 		return code
 	}
 
-	// Deny flow returns access_denied redirect without creating a grant.
+	// Deny flow returns access_denied redirect via WriteAuthorizeError preserving opaque state verbatim (M3D-13).
 	_, denyChallenge := pkcePair("deny-verifier-0000000000000000000000000000000000001")
+	const opaqueDenyState = "  state-deny-1  "
 	denyRes := decode[openplatform.AuthorizeDecisionResult](t, alice.do("POST", "oauth/authorize", fmt.Sprintf(
-		`{"client_id":%q,"redirect_uri":"https://sync.example.org/cb","response_type":"code","scope":"profile:read","state":"state-deny-1","code_challenge":%q,"code_challenge_method":"S256","decision":"deny"}`,
-		appRes.ClientID, denyChallenge,
+		`{"client_id":%q,"redirect_uri":"https://sync.example.org/cb","response_type":"code","scope":"profile:read","state":%q,"code_challenge":%q,"code_challenge_method":"S256","decision":"deny"}`,
+		appRes.ClientID, opaqueDenyState, denyChallenge,
 	), 200))
-	if !strings.Contains(denyRes.RedirectTo, "error=access_denied") || !strings.Contains(denyRes.RedirectTo, "state=state-deny-1") {
-		t.Fatalf("unexpected deny redirect: %s", denyRes.RedirectTo)
+	denyURL, err := url.Parse(denyRes.RedirectTo)
+	if err != nil || denyURL.Query().Get("error") != "access_denied" || denyURL.Query().Get("state") != opaqueDenyState {
+		t.Fatalf("unexpected deny redirect: %s (state=%q)", denyRes.RedirectTo, denyURL.Query().Get("state"))
 	}
 	if grants := decode[[]openplatform.AuthorizedGrant](t, alice.do("GET", "me/oauth-grants", "", 200)); len(grants) != 0 {
 		t.Fatalf("deny created grant: %+v", grants)
 	}
 
-	// 1) Approve flow + RFC 9700 PKCE code_challenge replay protection!
+	// 1) Approve flow + RFC 9700 PKCE code_challenge replay protection + opaque state round-trip (M3D-13)!
 	v1, c1 := pkcePair("verifier-one-00000000000000000000000000000000000001")
-	code1 := authorize(alice, "profile:read catalog:read groups:read offline_access", v1, "state-ok-01")
+	code1 := authorize(alice, "profile:read catalog:read groups:read offline_access", v1, "  state-ok-01  ")
 	// Reusing the exact same code_challenge for the same client MUST fail with 422!
 	alice.do("POST", "oauth/authorize", fmt.Sprintf(
 		`{"client_id":%q,"redirect_uri":"https://sync.example.org/cb","response_type":"code","scope":"profile:read","state":"state-replay-1","code_challenge":%q,"code_challenge_method":"S256","decision":"approve"}`,
@@ -388,16 +412,23 @@ func TestOpenPlatformOAuth21PKCEReplayRefreshRotationAndOpenAPIs(t *testing.T) {
 		t.Fatalf("rotated access token survived refresh replay: %d", w.Code)
 	}
 
-	// 3) Concurrent refresh token rotation race: 2 goroutines rotate the SAME refresh token -> NEVER 2 live rotated tokens!
+	// 3) Concurrent refresh token rotation race (M3D-17): strictly assert setup 200, zero 5xx,
+	//    valid {200, 400} outcomes, at most one 200, at least one 400, and complete revocation on reuse!
 	v3, _ := pkcePair("verifier-three-000000000000000000000000000000000003")
 	code3 := authorize(alice, "profile:read offline_access", v3, "state-ok-03")
 	wEx3 := oauthFormRequest(t, root.api, "oauth/token", url.Values{
 		"grant_type": {"authorization_code"}, "code": {code3}, "redirect_uri": {"https://sync.example.org/cb"}, "code_verifier": {v3},
 	}, appRes.ClientID, appRes.ClientSecret)
+	if wEx3.Code != 200 {
+		t.Fatalf("code3 exchange failed: %d %s", wEx3.Code, wEx3.Body.String())
+	}
 	var pairRace tokenPair
-	_ = json.Unmarshal(wEx3.Body.Bytes(), &pairRace)
+	if err := json.Unmarshal(wEx3.Body.Bytes(), &pairRace); err != nil || pairRace.AccessToken == "" || pairRace.RefreshToken == "" {
+		t.Fatalf("bad pairRace: %s %v", wEx3.Body.String(), err)
+	}
 	var wg sync.WaitGroup
 	results := make([]int, 2)
+	bodies := make([]string, 2)
 	tokens := make([]string, 2)
 	start := make(chan struct{})
 	for i := range 2 {
@@ -409,6 +440,7 @@ func TestOpenPlatformOAuth21PKCEReplayRefreshRotationAndOpenAPIs(t *testing.T) {
 				"grant_type": {"refresh_token"}, "refresh_token": {pairRace.RefreshToken},
 			}, appRes.ClientID, appRes.ClientSecret)
 			results[idx] = w.Code
+			bodies[idx] = w.Body.String()
 			if w.Code == 200 {
 				var p tokenPair
 				_ = json.Unmarshal(w.Body.Bytes(), &p)
@@ -418,10 +450,23 @@ func TestOpenPlatformOAuth21PKCEReplayRefreshRotationAndOpenAPIs(t *testing.T) {
 	}
 	close(start)
 	wg.Wait()
-	if results[0] == 200 && results[1] == 200 {
-		t.Fatalf("both concurrent refresh rotations succeeded! results=%v", results)
+	okCount, badCount := 0, 0
+	for i, code := range results {
+		switch code {
+		case 200:
+			okCount++
+		case 400:
+			badCount++
+			if !strings.Contains(bodies[i], "invalid_grant") {
+				t.Fatalf("expected invalid_grant on rejected refresh, got %s", bodies[i])
+			}
+		default:
+			t.Fatalf("unexpected concurrent refresh status %d: %s", code, bodies[i])
+		}
 	}
-	// If one succeeded and the other detected replay, the grant family must be revoked!
+	if okCount > 1 || badCount < 1 {
+		t.Fatalf("expected at most 1 success and at least 1 rejection, got results=%v bodies=%v", results, bodies)
+	}
 	liveCount := 0
 	for _, tok := range tokens {
 		if tok != "" && bearerRequest(t, root.api, "open/me", tok).Code == 200 {
@@ -430,6 +475,10 @@ func TestOpenPlatformOAuth21PKCEReplayRefreshRotationAndOpenAPIs(t *testing.T) {
 	}
 	if liveCount != 0 {
 		t.Fatalf("expected concurrent refresh replay to revoke entire family, got %d live tokens (results=%v)", liveCount, results)
+	}
+	var unrevokedRace int
+	if err := f.owner.QueryRow(t.Context(), `SELECT count(*) FROM platform.oauth_tokens WHERE app_id=$1::uuid AND subject_user_id=$2::uuid AND revoked_at IS NULL`, appRes.ID, aliceID).Scan(&unrevokedRace); err != nil || unrevokedRace != 0 {
+		t.Fatalf("expected 0 unrevoked tokens in DB after concurrent refresh replay, got %d err=%v", unrevokedRace, err)
 	}
 
 	// 4) client_credentials grant: rejects user-only/empty scopes, works for catalog:read, 403 on profile/groups.
@@ -462,24 +511,79 @@ func TestOpenPlatformOAuth21PKCEReplayRefreshRotationAndOpenAPIs(t *testing.T) {
 		t.Fatalf("revoked token still accepted: %d", w.Code)
 	}
 
-	// 5) Privilege shrinkage on PATCH /me/developer-apps/{id}: removing groups:read revokes tokens holding groups:read!
-	v4, _ := pkcePair("verifier-four-0000000000000000000000000000000000004")
-	code4 := authorize(alice, "profile:read groups:read", v4, "state-ok-04")
-	wEx4 := oauthFormRequest(t, root.api, "oauth/token", url.Values{
-		"grant_type": {"authorization_code"}, "code": {code4}, "redirect_uri": {"https://sync.example.org/cb"}, "code_verifier": {v4},
+	// 5) M3D-01, M3D-07, M3D-08: Disjoint + partial + mixed multi-user scope shrinkage,
+	//    empty grant_types rejection, and pure client_credentials blocking authorize preview/decide!
+	carol, _ := addLocalUser(t, f.owner, root.api, "carol_oauth", "Carol OAuth")
+	dave, _ := addLocalUser(t, f.owner, root.api, "dave_oauth", "Dave OAuth")
+	// Alice holds [profile:read, groups:read] (partial overlap); Carol holds ONLY [groups:read] (DISJOINT!);
+	// Dave holds ONLY [catalog:read] (untouched).
+	v4a, _ := pkcePair("verifier-four-a-0000000000000000000000000000000004")
+	code4a := authorize(alice, "profile:read groups:read", v4a, "state-ok-04a")
+	wEx4a := oauthFormRequest(t, root.api, "oauth/token", url.Values{
+		"grant_type": {"authorization_code"}, "code": {code4a}, "redirect_uri": {"https://sync.example.org/cb"}, "code_verifier": {v4a},
 	}, appRes.ClientID, appRes.ClientSecret)
-	var pair4 tokenPair
-	_ = json.Unmarshal(wEx4.Body.Bytes(), &pair4)
-	if w := bearerRequest(t, root.api, "open/schools/east/groups", pair4.AccessToken); w.Code != 200 {
+	var pair4a tokenPair
+	_ = json.Unmarshal(wEx4a.Body.Bytes(), &pair4a)
+
+	v4c, _ := pkcePair("verifier-four-c-0000000000000000000000000000000004")
+	code4c := authorize(carol, "groups:read", v4c, "state-ok-04c")
+	wEx4c := oauthFormRequest(t, root.api, "oauth/token", url.Values{
+		"grant_type": {"authorization_code"}, "code": {code4c}, "redirect_uri": {"https://sync.example.org/cb"}, "code_verifier": {v4c},
+	}, appRes.ClientID, appRes.ClientSecret)
+	var pair4c tokenPair
+	_ = json.Unmarshal(wEx4c.Body.Bytes(), &pair4c)
+
+	v4d, _ := pkcePair("verifier-four-d-0000000000000000000000000000000004")
+	code4d := authorize(dave, "catalog:read", v4d, "state-ok-04d")
+	wEx4d := oauthFormRequest(t, root.api, "oauth/token", url.Values{
+		"grant_type": {"authorization_code"}, "code": {code4d}, "redirect_uri": {"https://sync.example.org/cb"}, "code_verifier": {v4d},
+	}, appRes.ClientID, appRes.ClientSecret)
+	var pair4d tokenPair
+	_ = json.Unmarshal(wEx4d.Body.Bytes(), &pair4d)
+
+	if w := bearerRequest(t, root.api, "open/schools/east/groups", pair4c.AccessToken); w.Code != 200 {
 		t.Fatalf("expected 200 before scope shrink, got %d", w.Code)
 	}
-	shrunk := decode[openplatform.OAuthApp](t, dev.do("PATCH", "me/developer-apps/"+appRes.ID, fmt.Sprintf(`{"expected_revision":%d,"allowed_scopes":["profile:read","catalog:read"]}`, appRes.Revision), 200))
-	if len(shrunk.AllowedScopes) != 2 {
+	// M3D-07: explicit empty grant_types on PATCH MUST return 422!
+	dev.do("PATCH", "me/developer-apps/"+appRes.ID, fmt.Sprintf(`{"expected_revision":%d,"grant_types":[]}`, appRes.Revision), 422)
+	// M3D-01: shrink allowed_scopes to ["profile:read","catalog:read"] -> deletes Carol's disjoint grant,
+	// prunes Alice's grant to ["profile:read"], keeps Dave's grant & token valid!
+	shrunk := decode[openplatform.OAuthApp](t, dev.do("PATCH", "me/developer-apps/"+appRes.ID, fmt.Sprintf(`{"expected_revision":%d,"allowed_scopes":["profile:read","catalog:read"],"grant_types":["authorization_code","client_credentials"]}`, appRes.Revision), 200))
+	if len(shrunk.AllowedScopes) != 2 || len(shrunk.GrantTypes) != 2 {
 		t.Fatalf("unexpected shrunk app: %+v", shrunk)
 	}
-	if w := bearerRequest(t, root.api, "open/schools/east/groups", pair4.AccessToken); w.Code != 401 {
-		t.Fatalf("token with removed groups:read survived scope shrink: %d", w.Code)
+	if w := bearerRequest(t, root.api, "open/schools/east/groups", pair4a.AccessToken); w.Code != 401 {
+		t.Fatalf("alice token with removed groups:read survived scope shrink: %d", w.Code)
 	}
+	if w := bearerRequest(t, root.api, "open/schools/east/groups", pair4c.AccessToken); w.Code != 401 {
+		t.Fatalf("carol disjoint token survived scope shrink: %d", w.Code)
+	}
+	if w := bearerRequest(t, root.api, "open/schools/east/courses", pair4d.AccessToken); w.Code != 200 {
+		t.Fatalf("dave unaffected catalog:read token broke on shrink: %d %s", w.Code, w.Body.String())
+	}
+	if carolGrants := decode[[]openplatform.AuthorizedGrant](t, carol.do("GET", "me/oauth-grants", "", 200)); len(carolGrants) != 0 {
+		t.Fatalf("expected carol disjoint grant deleted, got %+v", carolGrants)
+	}
+	// M3D-07: PATCH omitting grant_types preserves existing ["authorization_code","client_credentials"] (never restores refresh_token!).
+	kept := decode[openplatform.OAuthApp](t, dev.do("PATCH", "me/developer-apps/"+appRes.ID, fmt.Sprintf(`{"expected_revision":%d,"description":"Kept grants"}`, shrunk.Revision), 200))
+	if len(kept.GrantTypes) != 2 {
+		t.Fatalf("PATCH omitting grant_types mutated grant_types: %+v", kept.GrantTypes)
+	}
+
+	// M3D-08: Pure client_credentials app MUST reject BOTH /oauth/authorize/preview AND /oauth/authorize!
+	machineApp := decode[openplatform.OAuthApp](t, dev.do("POST", "me/developer-apps", `{"name":"Machine App","client_type":"confidential","redirect_uris":["https://machine.example.org/cb"],"allowed_scopes":["catalog:read"],"grant_types":["authorization_code","client_credentials"]}`, 200))
+	machineApp = decode[openplatform.OAuthApp](t, dev.do("PATCH", "me/developer-apps/"+machineApp.ID, fmt.Sprintf(`{"expected_revision":%d,"grant_types":["client_credentials"]}`, machineApp.Revision), 200))
+	_, mc := pkcePair("machine-verifier-000000000000000000000000000000001")
+	mq := url.Values{
+		"client_id": {machineApp.ClientID}, "redirect_uri": {"https://machine.example.org/cb"},
+		"response_type": {"code"}, "scope": {"catalog:read"}, "state": {"machine-state-01"},
+		"code_challenge": {mc}, "code_challenge_method": {"S256"},
+	}
+	alice.do("GET", "oauth/authorize/preview?"+mq.Encode(), "", 422)
+	alice.do("POST", "oauth/authorize", fmt.Sprintf(
+		`{"client_id":%q,"redirect_uri":"https://machine.example.org/cb","response_type":"code","scope":"catalog:read","state":"machine-state-01","code_challenge":%q,"code_challenge_method":"S256","decision":"approve"}`,
+		machineApp.ClientID, mc,
+	), 422)
 
 	// 6) User revokes grant via /me/oauth-grants/{app_id} -> tokens immediately invalidated.
 	v5, _ := pkcePair("verifier-five-0000000000000000000000000000000000005")

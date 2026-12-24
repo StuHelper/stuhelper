@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Copy, Plus, RefreshCw, Send, Trash2, Webhook } from 'lucide-vue-next'
 import { errorCode, isUncertainMutation, useFormat, useRuntime } from '@stuhelper/vue-core'
@@ -29,8 +29,10 @@ import {
   useUpdateDeveloperApp,
   webhookEvents,
   type CreateOAuthAppBody,
+  type CreateWebhookBody,
   type OAuthApp,
   type OAuthWebhook,
+  type UpdateOAuthAppBody,
 } from './api'
 import './openplatform.css'
 
@@ -58,7 +60,14 @@ const revokeApp = useRevokeDeveloperApp()
 
 const createOpen = ref(false)
 const editTarget = ref<OAuthApp | null>(null)
-const revealedSecret = ref<{ label: string; value: string } | null>(null)
+const revealedAppSecret = ref<{ label: string; value: string } | null>(null)
+const revealedWebhookSecret = ref<{ label: string; value: string } | null>(null)
+const appSecretReplayNotice = ref(false)
+const webhookSecretReplayNotice = ref(false)
+
+const frozenCreatePayload = ref<CreateOAuthAppBody | null>(null)
+const frozenUpdatePayload = ref<{ id: string; body: UpdateOAuthAppBody } | null>(null)
+const frozenWebhookPayload = ref<{ appId: string; body: CreateWebhookBody } | null>(null)
 
 const appForm = ref({
   name: '',
@@ -89,15 +98,66 @@ const deliveriesQuery = useAppWebhookDeliveries(
   () => selectedWebhookForDeliveries.value?.id ?? '',
 )
 const deliveries = computed(() => deliveriesQuery.data.value?.pages.flatMap((p) => p.items) ?? [])
+const deliveriesNext = computed(() => {
+  const pages = deliveriesQuery.data.value?.pages
+  return pages?.[pages.length - 1]?.next_cursor ?? ''
+})
+const deliveriesStatus = computed(() => {
+  if (deliveriesQuery.error.value) return 'error' as const
+  if (deliveriesQuery.isPending.value) return 'loading' as const
+  return 'ready' as const
+})
+
+const hasInFlightDeliveries = computed(() =>
+  deliveries.value.some((d) => d.status === 'pending' || d.status === 'retrying'),
+)
+
+let deliveryPollTimer: ReturnType<typeof setInterval> | undefined
+let deliveryPollCount = 0
+const maxDeliveryPolls = 10
+
+function stopDeliveryPoll() {
+  if (deliveryPollTimer !== undefined) {
+    clearInterval(deliveryPollTimer)
+    deliveryPollTimer = undefined
+  }
+  deliveryPollCount = 0
+}
+
+watch(
+  [() => selectedAppForHooks.value?.id, () => selectedWebhookForDeliveries.value?.id, hasInFlightDeliveries],
+  ([appId, whId, pending]) => {
+    stopDeliveryPoll()
+    if (!appId || !whId || !pending) return
+    deliveryPollTimer = setInterval(() => {
+      deliveryPollCount += 1
+      if (deliveryPollCount > maxDeliveryPolls) {
+        stopDeliveryPoll()
+        return
+      }
+      void deliveriesQuery.refetch()
+    }, 3000)
+  },
+  { flush: 'post' },
+)
+
+onBeforeUnmount(stopDeliveryPoll)
 
 watch(
   sessionEpoch,
   () => {
+    stopDeliveryPoll()
     createOpen.value = false
     editTarget.value = null
     selectedAppForHooks.value = null
     selectedWebhookForDeliveries.value = null
-    revealedSecret.value = null
+    revealedAppSecret.value = null
+    revealedWebhookSecret.value = null
+    appSecretReplayNotice.value = false
+    webhookSecretReplayNotice.value = false
+    frozenCreatePayload.value = null
+    frozenUpdatePayload.value = null
+    frozenWebhookPayload.value = null
     createApp.reset()
     updateApp.reset()
     rotateSecret.reset()
@@ -114,7 +174,11 @@ watch(
 watch(
   () => selectedAppForHooks.value?.id,
   () => {
+    stopDeliveryPoll()
     selectedWebhookForDeliveries.value = null
+    revealedWebhookSecret.value = null
+    webhookSecretReplayNotice.value = false
+    frozenWebhookPayload.value = null
     createWebhook.reset()
     updateWebhook.reset()
     rotateWebhookSecret.reset()
@@ -122,6 +186,31 @@ watch(
     testWebhook.reset()
   },
   { flush: 'sync' },
+)
+
+watch(
+  () => appForm.value.client_type,
+  (next) => {
+    if (next === 'public') {
+      appForm.value.grant_types = appForm.value.grant_types.filter((g) => g !== 'client_credentials')
+    }
+  },
+)
+
+const formMutation = computed(() => (editTarget.value ? updateApp : createApp))
+const formUncertain = computed(
+  () => Boolean(formMutation.value.error.value) && isUncertainMutation(formMutation.value.error.value),
+)
+const webhookCreateUncertain = computed(
+  () => Boolean(createWebhook.error.value) && isUncertainMutation(createWebhook.error.value),
+)
+const hooksBusy = computed(
+  () =>
+    createWebhook.isPending.value ||
+    updateWebhook.isPending.value ||
+    rotateWebhookSecret.isPending.value ||
+    deleteWebhook.isPending.value ||
+    testWebhook.isPending.value,
 )
 
 function stateTone(state: OAuthApp['state']) {
@@ -137,17 +226,10 @@ function deliveryTone(status: string) {
   return 'warning' as const
 }
 
-watch(
-  () => appForm.value.client_type,
-  (next) => {
-    if (next === 'public') {
-      appForm.value.grant_types = appForm.value.grant_types.filter((g) => g !== 'client_credentials')
-    }
-  },
-)
-
 function openCreate() {
   editTarget.value = null
+  frozenCreatePayload.value = null
+  frozenUpdatePayload.value = null
   createApp.reset()
   updateApp.reset()
   appForm.value = {
@@ -164,6 +246,8 @@ function openCreate() {
 
 function openEdit(item: OAuthApp) {
   editTarget.value = item
+  frozenCreatePayload.value = null
+  frozenUpdatePayload.value = null
   createApp.reset()
   updateApp.reset()
   appForm.value = {
@@ -176,6 +260,23 @@ function openEdit(item: OAuthApp) {
     grant_types: [...item.grant_types],
   }
   createOpen.value = true
+}
+
+function closeAppSheet() {
+  if (formMutation.value.isPending.value) return
+  if (formUncertain.value && !window.confirm(t('common.leaveUncertain'))) return
+  createOpen.value = false
+  editTarget.value = null
+  frozenCreatePayload.value = null
+  frozenUpdatePayload.value = null
+  createApp.reset()
+  updateApp.reset()
+}
+
+function closeHooksSheet() {
+  if (hooksBusy.value) return
+  if (webhookCreateUncertain.value && !window.confirm(t('common.leaveUncertain'))) return
+  selectedAppForHooks.value = null
 }
 
 function toggleList(list: string[], value: string) {
@@ -191,35 +292,58 @@ function parseRedirectURIs(text: string): string[] {
     .filter(Boolean)
 }
 
+function runCreateApp(payload: CreateOAuthAppBody) {
+  createApp.mutate(payload, {
+    onSuccess: (created) => {
+      createOpen.value = false
+      frozenCreatePayload.value = null
+      toast(t('openPlatform.developers.created'))
+      if (created.client_secret) {
+        appSecretReplayNotice.value = false
+        revealedAppSecret.value = {
+          label: `${created.name} (${created.client_id})`,
+          value: created.client_secret,
+        }
+      } else if (created.client_type === 'confidential') {
+        appSecretReplayNotice.value = true
+        toast(t('openPlatform.developers.secretReplayHint'))
+      }
+    },
+  })
+}
+
+function runUpdateApp(payload: { id: string; body: UpdateOAuthAppBody }) {
+  updateApp.mutate(payload, {
+    onSuccess: () => {
+      createOpen.value = false
+      editTarget.value = null
+      frozenUpdatePayload.value = null
+      toast(t('openPlatform.developers.saved'))
+    },
+  })
+}
+
 function submitAppForm() {
+  if (formMutation.value.isPending.value || formUncertain.value) return
+  if (!appForm.value.allowed_scopes.length || !appForm.value.grant_types.length) return
   const redirects = parseRedirectURIs(appForm.value.redirect_uris_text)
   if (editTarget.value) {
-    if (updateApp.isPending.value) return
-    const target = editTarget.value
-    updateApp.mutate(
-      {
-        id: target.id,
-        body: {
-          expected_revision: target.revision,
-          name: appForm.value.name.trim(),
-          description: appForm.value.description.trim(),
-          homepage_url: appForm.value.homepage_url.trim(),
-          redirect_uris: redirects,
-          allowed_scopes: [...appForm.value.allowed_scopes],
-          grant_types: [...appForm.value.grant_types],
-        },
+    const payload = {
+      id: editTarget.value.id,
+      body: {
+        expected_revision: editTarget.value.revision,
+        name: appForm.value.name.trim(),
+        description: appForm.value.description.trim(),
+        homepage_url: appForm.value.homepage_url.trim(),
+        redirect_uris: redirects,
+        allowed_scopes: [...appForm.value.allowed_scopes],
+        grant_types: [...appForm.value.grant_types],
       },
-      {
-        onSuccess: () => {
-          createOpen.value = false
-          editTarget.value = null
-          toast(t('openPlatform.developers.saved'))
-        },
-      },
-    )
+    }
+    frozenUpdatePayload.value = payload
+    runUpdateApp(payload)
     return
   }
-  if (createApp.isPending.value) return
   const payload: CreateOAuthAppBody = {
     name: appForm.value.name.trim(),
     description: appForm.value.description.trim() || undefined,
@@ -229,18 +353,17 @@ function submitAppForm() {
     allowed_scopes: [...appForm.value.allowed_scopes],
     grant_types: [...appForm.value.grant_types],
   }
-  createApp.mutate(payload, {
-    onSuccess: (created) => {
-      createOpen.value = false
-      toast(t('openPlatform.developers.created'))
-      if (created.client_secret) {
-        revealedSecret.value = {
-          label: `${created.name} (${created.client_id})`,
-          value: created.client_secret,
-        }
-      }
-    },
-  })
+  frozenCreatePayload.value = payload
+  runCreateApp(payload)
+}
+
+function retryAppForm() {
+  if (formMutation.value.isPending.value) return
+  if (editTarget.value && frozenUpdatePayload.value) {
+    runUpdateApp(frozenUpdatePayload.value)
+  } else if (!editTarget.value && frozenCreatePayload.value) {
+    runCreateApp(frozenCreatePayload.value)
+  }
 }
 
 function onRotateSecret(item: OAuthApp) {
@@ -249,10 +372,14 @@ function onRotateSecret(item: OAuthApp) {
     onSuccess: (updated) => {
       toast(t('openPlatform.developers.secretRotated'))
       if (updated.client_secret) {
-        revealedSecret.value = {
+        appSecretReplayNotice.value = false
+        revealedAppSecret.value = {
           label: `${updated.name} (${updated.client_id})`,
           value: updated.client_secret,
         }
+      } else {
+        appSecretReplayNotice.value = true
+        toast(t('openPlatform.developers.secretReplayHint'))
       }
     },
   })
@@ -268,35 +395,49 @@ function onRevokeApp(item: OAuthApp) {
   })
 }
 
+function runCreateWebhook(payload: { appId: string; body: CreateWebhookBody }) {
+  createWebhook.mutate(payload, {
+    onSuccess: (created) => {
+      frozenWebhookPayload.value = null
+      webhookForm.value = {
+        url: '',
+        description: '',
+        events: ['webhook.test', 'oauth.grant.revoked'],
+      }
+      toast(t('openPlatform.webhooks.created'))
+      if (created.signing_secret) {
+        webhookSecretReplayNotice.value = false
+        revealedWebhookSecret.value = {
+          label: created.url,
+          value: created.signing_secret,
+        }
+      } else {
+        webhookSecretReplayNotice.value = true
+        toast(t('openPlatform.webhooks.secretReplayHint'))
+      }
+    },
+  })
+}
+
 function submitWebhook() {
   const target = selectedAppForHooks.value
-  if (!target || createWebhook.isPending.value) return
-  createWebhook.mutate(
-    {
-      appId: target.id,
-      body: {
-        url: webhookForm.value.url.trim(),
-        description: webhookForm.value.description.trim() || undefined,
-        events: [...webhookForm.value.events],
-      },
+  if (!target || createWebhook.isPending.value || webhookCreateUncertain.value) return
+  if (!webhookForm.value.events.length) return
+  const payload = {
+    appId: target.id,
+    body: {
+      url: webhookForm.value.url.trim(),
+      description: webhookForm.value.description.trim() || undefined,
+      events: [...webhookForm.value.events],
     },
-    {
-      onSuccess: (created) => {
-        webhookForm.value = {
-          url: '',
-          description: '',
-          events: ['webhook.test', 'oauth.grant.revoked'],
-        }
-        toast(t('openPlatform.webhooks.created'))
-        if (created.signing_secret) {
-          revealedSecret.value = {
-            label: created.url,
-            value: created.signing_secret,
-          }
-        }
-      },
-    },
-  )
+  }
+  frozenWebhookPayload.value = payload
+  runCreateWebhook(payload)
+}
+
+function retryCreateWebhook() {
+  if (createWebhook.isPending.value || !frozenWebhookPayload.value) return
+  runCreateWebhook(frozenWebhookPayload.value)
 }
 
 function onToggleWebhook(wh: OAuthWebhook) {
@@ -326,10 +467,14 @@ function onRotateWebhookSecret(wh: OAuthWebhook) {
       onSuccess: (updated) => {
         toast(t('openPlatform.webhooks.secretRotated'))
         if (updated.signing_secret) {
-          revealedSecret.value = {
+          webhookSecretReplayNotice.value = false
+          revealedWebhookSecret.value = {
             label: updated.url,
             value: updated.signing_secret,
           }
+        } else {
+          webhookSecretReplayNotice.value = true
+          toast(t('openPlatform.webhooks.secretReplayHint'))
         }
       },
     },
@@ -374,11 +519,6 @@ async function copyText(text: string) {
     toast(t('openPlatform.common.copyFailed'))
   }
 }
-
-const formMutation = computed(() => (editTarget.value ? updateApp : createApp))
-const formUncertain = computed(
-  () => Boolean(formMutation.value.error.value) && isUncertainMutation(formMutation.value.error.value),
-)
 </script>
 
 <template>
@@ -392,20 +532,29 @@ const formUncertain = computed(
         </button>
       </div>
 
-      <section v-if="revealedSecret" class="op-secret-box" aria-live="polite">
+      <section v-if="revealedAppSecret" class="op-secret-box" aria-live="polite">
         <div class="op-card-head">
           <strong>{{ t('openPlatform.developers.oneTimeSecretTitle') }}</strong>
-          <button class="btn btn-sm" type="button" @click="revealedSecret = null">
+          <button class="btn btn-sm" type="button" @click="revealedAppSecret = null">
             {{ t('common.close') }}
           </button>
         </div>
-        <p class="m-0 muted">{{ revealedSecret.label }}</p>
-        <code class="op-secret-code" data-testid="one-time-secret" dir="ltr">{{ revealedSecret.value }}</code>
+        <p class="m-0 muted">{{ revealedAppSecret.label }}</p>
+        <code class="op-secret-code" data-testid="one-time-secret" dir="ltr">{{ revealedAppSecret.value }}</code>
         <p class="m-0 muted">{{ t('openPlatform.developers.oneTimeSecretHint') }}</p>
         <div class="op-actions">
-          <button class="btn btn-sm" type="button" @click="copyText(revealedSecret.value)">
+          <button class="btn btn-sm" type="button" @click="copyText(revealedAppSecret.value)">
             <Copy aria-hidden="true" :size="14" />
             {{ t('openPlatform.common.copy') }}
+          </button>
+        </div>
+      </section>
+
+      <section v-if="appSecretReplayNotice" class="op-secret-box" role="status">
+        <div class="op-card-head">
+          <p class="m-0">{{ t('openPlatform.developers.secretReplayHint') }}</p>
+          <button class="btn btn-sm" type="button" @click="appSecretReplayNotice = false">
+            {{ t('common.close') }}
           </button>
         </div>
       </section>
@@ -496,16 +645,18 @@ const formUncertain = computed(
     </div>
 
     <SheetDialog
-      v-model:open="createOpen"
+      :open="createOpen"
       :title="
         editTarget ? t('openPlatform.developers.editApp') : t('openPlatform.developers.createApp')
       "
+      @close="closeAppSheet"
     >
       <form class="op-form-stack" @submit.prevent="submitAppForm">
         <MutationNotice
           :busy="formMutation.isPending.value"
           :error="formMutation.error.value ? errorCode(formMutation.error.value) : ''"
           :uncertain="formUncertain"
+          @retry="retryAppForm"
         />
         <label class="field">
           <span>{{ t('openPlatform.fields.name') }}</span>
@@ -592,7 +743,12 @@ const formUncertain = computed(
           <button
             class="btn btn-primary"
             type="submit"
-            :disabled="formMutation.isPending.value || !appForm.allowed_scopes.length"
+            :disabled="
+              formMutation.isPending.value ||
+              formUncertain ||
+              !appForm.allowed_scopes.length ||
+              !appForm.grant_types.length
+            "
           >
             {{ editTarget ? t('common.submit') : t('openPlatform.developers.createApp') }}
           </button>
@@ -607,20 +763,43 @@ const formUncertain = computed(
           ? `${t('openPlatform.webhooks.title')} · ${selectedAppForHooks.name}`
           : t('openPlatform.webhooks.title')
       "
-      @update:open="
-        (open: boolean) => {
-          if (!open) selectedAppForHooks = null
-        }
-      "
+      wide
+      @close="closeHooksSheet"
     >
       <div v-if="selectedAppForHooks" class="op-stack">
+        <section v-if="revealedWebhookSecret" class="op-secret-box" aria-live="polite">
+          <div class="op-card-head">
+            <strong>{{ t('openPlatform.developers.oneTimeSecretTitle') }}</strong>
+            <button class="btn btn-sm" type="button" @click="revealedWebhookSecret = null">
+              {{ t('common.close') }}
+            </button>
+          </div>
+          <p class="m-0 muted">{{ revealedWebhookSecret.label }}</p>
+          <code class="op-secret-code" data-testid="one-time-webhook-secret" dir="ltr">{{ revealedWebhookSecret.value }}</code>
+          <p class="m-0 muted">{{ t('openPlatform.developers.oneTimeSecretHint') }}</p>
+          <div class="op-actions">
+            <button class="btn btn-sm" type="button" @click="copyText(revealedWebhookSecret.value)">
+              <Copy aria-hidden="true" :size="14" />
+              {{ t('openPlatform.common.copy') }}
+            </button>
+          </div>
+        </section>
+
+        <section v-if="webhookSecretReplayNotice" class="op-secret-box" role="status">
+          <div class="op-card-head">
+            <p class="m-0">{{ t('openPlatform.webhooks.secretReplayHint') }}</p>
+            <button class="btn btn-sm" type="button" @click="webhookSecretReplayNotice = false">
+              {{ t('common.close') }}
+            </button>
+          </div>
+        </section>
+
         <form class="op-form-stack" @submit.prevent="submitWebhook">
           <MutationNotice
             :busy="createWebhook.isPending.value"
             :error="createWebhook.error.value ? errorCode(createWebhook.error.value) : ''"
-            :uncertain="
-              Boolean(createWebhook.error.value) && isUncertainMutation(createWebhook.error.value)
-            "
+            :uncertain="webhookCreateUncertain"
+            @retry="retryCreateWebhook"
           />
           <label class="field">
             <span>{{ t('openPlatform.webhooks.url') }}</span>
@@ -630,11 +809,18 @@ const formUncertain = computed(
               type="url"
               required
               placeholder="https://hooks.example.org/stuhelper"
+              :disabled="webhookCreateUncertain"
             />
           </label>
           <label class="field">
             <span>{{ t('openPlatform.fields.description') }}</span>
-            <input v-model="webhookForm.description" class="input" type="text" maxlength="200" />
+            <input
+              v-model="webhookForm.description"
+              class="input"
+              type="text"
+              maxlength="200"
+              :disabled="webhookCreateUncertain"
+            />
           </label>
           <fieldset class="field">
             <legend>{{ t('openPlatform.webhooks.events') }}</legend>
@@ -643,6 +829,7 @@ const formUncertain = computed(
                 <input
                   type="checkbox"
                   :checked="webhookForm.events.includes(ev)"
+                  :disabled="webhookCreateUncertain"
                   @change="toggleList(webhookForm.events, ev)"
                 />
                 <span>{{ t('openPlatform.webhookEvents.' + ev) }}</span>
@@ -652,7 +839,9 @@ const formUncertain = computed(
           <button
             class="btn btn-primary"
             type="submit"
-            :disabled="createWebhook.isPending.value || !webhookForm.events.length"
+            :disabled="
+              createWebhook.isPending.value || webhookCreateUncertain || !webhookForm.events.length
+            "
           >
             {{ t('openPlatform.webhooks.add') }}
           </button>
@@ -661,6 +850,7 @@ const formUncertain = computed(
         <ErrorNotice v-if="webhooksQuery.error.value" :code="errorCode(webhooksQuery.error.value)" />
         <ErrorNotice v-if="testWebhook.error.value" :code="errorCode(testWebhook.error.value)" />
         <ErrorNotice v-if="updateWebhook.error.value" :code="errorCode(updateWebhook.error.value)" />
+        <ErrorNotice v-if="rotateWebhookSecret.error.value" :code="errorCode(rotateWebhookSecret.error.value)" />
         <ErrorNotice v-if="deleteWebhook.error.value" :code="errorCode(deleteWebhook.error.value)" />
 
         <div v-if="webhooksQuery.data.value?.length" class="op-stack">
@@ -735,27 +925,44 @@ const formUncertain = computed(
         <EmptyState v-else-if="!webhooksQuery.isPending.value" :text="t('openPlatform.webhooks.empty')" />
 
         <section v-if="selectedWebhookForDeliveries" class="op-stack">
-          <h3 class="m-0">{{ t('openPlatform.webhooks.deliveries') }}</h3>
-          <ErrorNotice v-if="deliveriesQuery.error.value" :code="errorCode(deliveriesQuery.error.value)" />
-          <div v-if="deliveries.length" class="op-stack">
-            <div v-for="d in deliveries" :key="d.id" class="card op-card">
-              <div class="op-card-head">
-                <span>{{ d.event_type }}</span>
-                <StatusTag :tone="deliveryTone(d.status)">
-                  {{ t('openPlatform.deliveryStates.' + d.status) }}
-                </StatusTag>
-              </div>
-              <div class="op-meta muted">
-                <span v-if="d.http_status">HTTP {{ d.http_status }}</span>
-                <span v-if="d.error_code">{{ d.error_code }}</span>
-                <span>{{ format.dateTime(d.created_at) }}</span>
+          <div class="op-card-head">
+            <h3 class="m-0">{{ t('openPlatform.webhooks.deliveries') }}</h3>
+            <button
+              class="btn btn-sm"
+              type="button"
+              :disabled="deliveriesQuery.isFetching.value"
+              @click="deliveriesQuery.refetch()"
+            >
+              <RefreshCw aria-hidden="true" :size="14" />
+              {{ t('common.refresh') }}
+            </button>
+          </div>
+          <PagedState
+            :status="deliveriesStatus"
+            :error="deliveriesQuery.error.value ? errorCode(deliveriesQuery.error.value) : ''"
+            :count="deliveries.length"
+            :next="deliveriesNext"
+            :appending="deliveriesQuery.isFetchingNextPage.value"
+            :empty-text="t('openPlatform.webhooks.emptyDeliveries')"
+            @retry="deliveriesQuery.refetch()"
+            @more="deliveriesQuery.fetchNextPage()"
+          >
+            <div class="op-stack">
+              <div v-for="d in deliveries" :key="d.id" class="card op-card">
+                <div class="op-card-head">
+                  <span>{{ d.event_type }}</span>
+                  <StatusTag :tone="deliveryTone(d.status)">
+                    {{ t('openPlatform.deliveryStates.' + d.status) }}
+                  </StatusTag>
+                </div>
+                <div class="op-meta muted">
+                  <span v-if="d.http_status">HTTP {{ d.http_status }}</span>
+                  <span v-if="d.error_code">{{ d.error_code }}</span>
+                  <span>{{ format.dateTime(d.created_at) }}</span>
+                </div>
               </div>
             </div>
-          </div>
-          <EmptyState
-            v-else-if="!deliveriesQuery.isPending.value"
-            :text="t('openPlatform.webhooks.emptyDeliveries')"
-          />
+          </PagedState>
         </section>
       </div>
     </SheetDialog>

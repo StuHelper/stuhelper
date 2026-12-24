@@ -21,24 +21,30 @@ test('M3d-2 • open platform developer portal, admin approval, OAuth 2.1 PKCE c
 }) => {
   test.setTimeout(60000)
 
-  // Spin up a real local loopback OAuth callback receiver (zero page.route interception).
+  // Spin up a real local loopback OAuth callback receiver on 127.0.0.2 (M3D-14 loopback parity, zero page.route).
   let capturedRedirect = ''
   const cbServer = http.createServer((req, res) => {
     capturedRedirect = req.url ?? ''
     res.writeHead(200, { 'Content-Type': 'text/plain' })
     res.end('oauth-callback-ok')
   })
-  await new Promise((resolve) => cbServer.listen(0, '127.0.0.1', resolve))
+  await new Promise((resolve) => cbServer.listen(0, '127.0.0.2', resolve))
   const cbAddr = cbServer.address()
-  const redirectURI = `http://127.0.0.1:${cbAddr.port}/cb`
+  const redirectURI = `http://127.0.0.2:${cbAddr.port}/cb`
   try {
-    // 1) Member opens /developers and creates a confidential app (verifies one-time secret banner)
-    //    and a public native app with RFC 8252 loopback redirect URI.
+    // 1) Member opens /developers, verifies create sheet opens & closes cleanly (M3D-10),
+    //    creates a confidential app (one-time secret banner) and a public native app on 127.0.0.2.
     await page.goto(web + '/developers')
     await login(page, 'member')
     await acceptTermsIfRequired(page)
     await page.goto(web + '/developers')
     await expect(page.getByRole('heading', { name: '开发者应用' })).toBeVisible()
+
+    // M3D-10: verify Create App sheet closes via close button.
+    await button(page, '创建应用').click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await page.locator('[role="dialog"] .sheet-close').click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
 
     await button(page, '创建应用').click()
     let dialog = page.getByRole('dialog')
@@ -99,12 +105,14 @@ test('M3d-2 • open platform developer portal, admin approval, OAuth 2.1 PKCE c
 
     const verifier = 'e2e-pkce-verifier-000000000000000000000000000000001'
     const challenge = createHash('sha256').update(verifier).digest('base64url')
+    // M3D-13: opaque state with leading/trailing spaces must round-trip verbatim!
+    const rawState = ' e2e-oauth-state-01 '
     const authQuery = new URLSearchParams({
       client_id: appData.client_id,
       redirect_uri: redirectURI,
       response_type: 'code',
       scope: 'profile:read catalog:read',
-      state: 'e2e-oauth-state-01',
+      state: rawState,
       code_challenge: challenge,
       code_challenge_method: 'S256',
     })
@@ -121,7 +129,7 @@ test('M3d-2 • open platform developer portal, admin approval, OAuth 2.1 PKCE c
     const cbUrl = new URL(capturedRedirect, redirectURI)
     const code = cbUrl.searchParams.get('code') ?? ''
     expect(code.length).toBeGreaterThan(10)
-    expect(cbUrl.searchParams.get('state')).toBe('e2e-oauth-state-01')
+    expect(cbUrl.searchParams.get('state')).toBe(rawState)
 
     // 4) Real OAuth 2.1 Token Exchange (public client + PKCE verifier) + Bearer Open API /api/v1/open/me.
     const apiBase = web + '/api/v1'

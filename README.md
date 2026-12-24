@@ -49,6 +49,7 @@ Go 测试包通过 `TestMain` 调用 `testpg.Run(m)`，按进程共享本地 PG1
 | `DATABASE_URL` | 必填。迁移和执行授权 SQL 用所有者连接，服务用受限角色连接。 |
 | `STUHELPER_ORIGINS` | 必填。用逗号分隔完整来源，不带路径。非本机来源必须使用 HTTPS。 |
 | `STUHELPER_CURSOR_KEY` | 服务必填。用于签名分页游标，至少 32 字节，同一服务的实例共用。 |
+| `STUHELPER_WEBHOOK_SECRET_KEY`、`STUHELPER_WEBHOOK_SECRET_KEYS_PREV` | 可选，生产推荐配置。用于加密开放平台 Webhook 签名密钥（至少 32 字节，未配置时回退至 `STUHELPER_CURSOR_KEY`）。轮换时先将旧密钥移入逗号分隔的 `STUHELPER_WEBHOOK_SECRET_KEYS_PREV`，启用新 `STUHELPER_WEBHOOK_SECRET_KEY` 发布，待旧记录完成重加密或过期后再移除旧密钥。 |
 | `STUHELPER_ADDR` | HTTP 监听地址，默认 `:8080`。 |
 | `STUHELPER_RUNTIME_ROLE` | 已创建的受限运行角色，默认 `stuhelper_runtime`。 |
 | `STUHELPER_STORAGE_DRIVER`、`STUHELPER_STORAGE_ROOT` | 默认 `local` 和 `data/storage`。迁移与服务进程共用可写目录，远端驱动也需本地暂存。其他 `STUHELPER_STORAGE_*` 变量见[存储配置](docs/architecture.md#存储媒体与资料)。 |

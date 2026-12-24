@@ -25,6 +25,7 @@ type Config struct {
 	// StorageRoot selects an isolated local store. Empty uses the configured driver.
 	StorageRoot                                                 string
 	DatabaseURL, RuntimeRole, Addr, Origins, CursorKey          string
+	WebhookSecretKey, WebhookSecretKeysPrev                     string
 	TrustedProxies                                              string
 	DevSeed, LocalAuth                                          bool
 	OIDCIssuer, OIDCClientID, OIDCClientSecret, OIDCRedirectURL string
@@ -32,18 +33,20 @@ type Config struct {
 
 func Env() Config {
 	c := Config{
-		DatabaseURL:      os.Getenv("DATABASE_URL"),
-		RuntimeRole:      os.Getenv("STUHELPER_RUNTIME_ROLE"),
-		Addr:             os.Getenv("STUHELPER_ADDR"),
-		Origins:          os.Getenv("STUHELPER_ORIGINS"),
-		CursorKey:        os.Getenv("STUHELPER_CURSOR_KEY"),
-		TrustedProxies:   strings.TrimSpace(os.Getenv("STUHELPER_TRUSTED_PROXIES")),
-		LocalAuth:        os.Getenv("STUHELPER_LOCAL_AUTH") == "1",
-		OIDCIssuer:       os.Getenv("STUHELPER_OIDC_ISSUER"),
-		OIDCClientID:     os.Getenv("STUHELPER_OIDC_CLIENT_ID"),
-		OIDCClientSecret: os.Getenv("STUHELPER_OIDC_CLIENT_SECRET"),
-		OIDCRedirectURL:  os.Getenv("STUHELPER_OIDC_REDIRECT_URL"),
-		DevSeed:          os.Getenv("STUHELPER_DEV_SEED") == "1",
+		DatabaseURL:           os.Getenv("DATABASE_URL"),
+		RuntimeRole:           os.Getenv("STUHELPER_RUNTIME_ROLE"),
+		Addr:                  os.Getenv("STUHELPER_ADDR"),
+		Origins:               os.Getenv("STUHELPER_ORIGINS"),
+		CursorKey:             os.Getenv("STUHELPER_CURSOR_KEY"),
+		WebhookSecretKey:      strings.TrimSpace(os.Getenv("STUHELPER_WEBHOOK_SECRET_KEY")),
+		WebhookSecretKeysPrev: strings.TrimSpace(os.Getenv("STUHELPER_WEBHOOK_SECRET_KEYS_PREV")),
+		TrustedProxies:        strings.TrimSpace(os.Getenv("STUHELPER_TRUSTED_PROXIES")),
+		LocalAuth:             os.Getenv("STUHELPER_LOCAL_AUTH") == "1",
+		OIDCIssuer:            os.Getenv("STUHELPER_OIDC_ISSUER"),
+		OIDCClientID:          os.Getenv("STUHELPER_OIDC_CLIENT_ID"),
+		OIDCClientSecret:      os.Getenv("STUHELPER_OIDC_CLIENT_SECRET"),
+		OIDCRedirectURL:       os.Getenv("STUHELPER_OIDC_REDIRECT_URL"),
+		DevSeed:               os.Getenv("STUHELPER_DEV_SEED") == "1",
 	}
 	if c.Addr == "" {
 		c.Addr = ":8080"
@@ -98,6 +101,9 @@ func ValidateConfig(c Config) error {
 	if c.DatabaseURL == "" || len(c.CursorKey) < 32 || c.RuntimeRole == "" {
 		return fmt.Errorf("database URL, runtime role and 32-byte cursor key required")
 	}
+	if err := c.ValidateWebhookSecretKeys(); err != nil {
+		return err
+	}
 	if _, err := c.SecureOrigins(); err != nil {
 		return err
 	}
@@ -109,6 +115,23 @@ func ValidateConfig(c Config) error {
 	}
 	_, err := pgxpool.ParseConfig(c.DatabaseURL)
 	return err
+}
+
+func (c Config) ValidateWebhookSecretKeys() error {
+	if c.WebhookSecretKey != "" && len(c.WebhookSecretKey) < 32 {
+		return fmt.Errorf("STUHELPER_WEBHOOK_SECRET_KEY must be at least 32 bytes")
+	}
+	if c.WebhookSecretKeysPrev != "" {
+		if c.WebhookSecretKey == "" {
+			return fmt.Errorf("STUHELPER_WEBHOOK_SECRET_KEYS_PREV requires STUHELPER_WEBHOOK_SECRET_KEY")
+		}
+		for _, part := range strings.Split(c.WebhookSecretKeysPrev, ",") {
+			if len(strings.TrimSpace(part)) < 32 {
+				return fmt.Errorf("every STUHELPER_WEBHOOK_SECRET_KEYS_PREV entry must be at least 32 bytes")
+			}
+		}
+	}
+	return nil
 }
 
 func localHost(host string) bool {

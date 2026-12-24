@@ -1,7 +1,7 @@
 // Package openplatform implements the OAuth 2.1 authorization server (backed by
-// authelia.com/provider/oauth2), developer application portal, Standard Webhooks
-// delivery worker (with code.dny.dev/ssrf egress protection), and
-// Bearer-authenticated Open APIs.
+// authelia.com/provider/oauth2, Apache-2.0), developer application portal,
+// Standard Webhooks delivery worker (standard-webhooks, MIT; code.dny.dev/ssrf,
+// MIT), and Bearer-authenticated Open APIs.
 package openplatform
 
 import (
@@ -258,13 +258,50 @@ func sha256Bytes(s string) []byte {
 	return sum[:]
 }
 
-func deriveWebhookKey(cursorKey string) []byte {
-	sum := sha256.Sum256([]byte("stuhelper:webhook-secret:v1:" + cursorKey))
+const webhookCipherVersion byte = 1
+
+func deriveWebhookKey(secret string) []byte {
+	sum := sha256.Sum256([]byte("stuhelper:webhook-secret:v1:" + secret))
 	return sum[:]
 }
 
-func encryptWebhookSecret(cursorKey, plaintext string) ([]byte, error) {
-	block, err := aes.NewCipher(deriveWebhookKey(cursorKey))
+func deriveWebhookKeyID(secret string) [8]byte {
+	sum := sha256.Sum256([]byte("stuhelper:webhook-key-id:v1:" + secret))
+	var id [8]byte
+	copy(id[:], sum[:8])
+	return id
+}
+
+func webhookKeysFromConfig(cfg app.Config) []string {
+	keys := make([]string, 0, 4)
+	add := func(k string) {
+		k = strings.TrimSpace(k)
+		if k != "" && !slices.Contains(keys, k) {
+			keys = append(keys, k)
+		}
+	}
+	add(cfg.WebhookSecretKey)
+	if cfg.WebhookSecretKeysPrev != "" {
+		for _, part := range strings.Split(cfg.WebhookSecretKeysPrev, ",") {
+			add(part)
+		}
+	}
+	add(cfg.CursorKey)
+	return keys
+}
+
+func (e *Extension) webhookKeyring() []string {
+	if e != nil && e.api != nil {
+		return webhookKeysFromConfig(e.api.Config())
+	}
+	return nil
+}
+
+func encryptWebhookSecret(primaryKey, plaintext string) ([]byte, error) {
+	if primaryKey == "" {
+		return nil, errors.New("webhook secret encryption key not configured")
+	}
+	block, err := aes.NewCipher(deriveWebhookKey(primaryKey))
 	if err != nil {
 		return nil, err
 	}
@@ -276,27 +313,64 @@ func encryptWebhookSecret(cursorKey, plaintext string) ([]byte, error) {
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, err
 	}
-	return gcm.Seal(nonce, nonce, []byte(plaintext), nil), nil
+	keyID := deriveWebhookKeyID(primaryKey)
+	header := make([]byte, 0, 1+len(keyID)+len(nonce))
+	header = append(header, webhookCipherVersion)
+	header = append(header, keyID[:]...)
+	header = append(header, nonce...)
+	return gcm.Seal(header, nonce, []byte(plaintext), header[:1+len(keyID)]), nil
 }
 
-func decryptWebhookSecret(cursorKey string, ciphertext []byte) (string, error) {
-	block, err := aes.NewCipher(deriveWebhookKey(cursorKey))
-	if err != nil {
-		return "", err
+func decryptWebhookSecretWithKeys(keys []string, ciphertext []byte) (string, error) {
+	if len(keys) == 0 {
+		return "", errors.New("webhook secret keyring empty")
 	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return "", err
+	// Versioned envelope: 0x01 || keyID[8] || nonce[12] || aeadCiphertext.
+	if len(ciphertext) > 1+8+12 && ciphertext[0] == webhookCipherVersion {
+		var wanted [8]byte
+		copy(wanted[:], ciphertext[1:9])
+		aad := ciphertext[:9]
+		for _, k := range keys {
+			if deriveWebhookKeyID(k) != wanted {
+				continue
+			}
+			block, err := aes.NewCipher(deriveWebhookKey(k))
+			if err != nil {
+				return "", err
+			}
+			gcm, err := cipher.NewGCM(block)
+			if err != nil {
+				return "", err
+			}
+			ns := gcm.NonceSize()
+			if len(ciphertext) <= 9+ns {
+				return "", errors.New("corrupt webhook secret ciphertext")
+			}
+			plain, err := gcm.Open(nil, ciphertext[9:9+ns], ciphertext[9+ns:], aad)
+			if err == nil {
+				return string(plain), nil
+			}
+		}
 	}
-	ns := gcm.NonceSize()
-	if len(ciphertext) <= ns {
-		return "", errors.New("corrupt webhook secret ciphertext")
+	// Fallback for legacy unversioned nonce||ciphertext rows.
+	for _, k := range keys {
+		block, err := aes.NewCipher(deriveWebhookKey(k))
+		if err != nil {
+			continue
+		}
+		gcm, err := cipher.NewGCM(block)
+		if err != nil {
+			continue
+		}
+		ns := gcm.NonceSize()
+		if len(ciphertext) <= ns {
+			continue
+		}
+		if plain, err := gcm.Open(nil, ciphertext[:ns], ciphertext[ns:], nil); err == nil {
+			return string(plain), nil
+		}
 	}
-	plain, err := gcm.Open(nil, ciphertext[:ns], ciphertext[ns:], nil)
-	if err != nil {
-		return "", err
-	}
-	return string(plain), nil
+	return "", errors.New("unable to decrypt webhook secret with configured keys")
 }
 
 func isLoopbackHost(host string) bool {
@@ -431,16 +505,22 @@ func validateAllowedScopes(scopes []string, clientType string, grants []string) 
 	return out, nil
 }
 
-func validateGrantTypes(grants []string, clientType string) ([]string, error) {
-	if len(grants) == 0 {
+func validateGrantTypes(grants *[]string, clientType string, allowDefault bool) ([]string, error) {
+	if grants == nil {
+		if !allowDefault {
+			return nil, app.Invalid()
+		}
 		if clientType == "public" {
 			return []string{"authorization_code", "refresh_token"}, nil
 		}
 		return []string{"authorization_code", "refresh_token", "client_credentials"}, nil
 	}
+	if len(*grants) == 0 {
+		return nil, app.Invalid()
+	}
 	valid := []string{"authorization_code", "refresh_token", "client_credentials"}
-	out := make([]string, 0, len(grants))
-	for _, raw := range grants {
+	out := make([]string, 0, len(*grants))
+	for _, raw := range *grants {
 		g := strings.TrimSpace(raw)
 		if !slices.Contains(valid, g) || slices.Contains(out, g) {
 			return nil, app.Invalid()
@@ -503,11 +583,12 @@ func (e *Extension) webhookClient() *http.Client {
 	return defaultSafeWebhookClient()
 }
 
-func (e *Extension) cursorKey() string {
-	if e != nil && e.api != nil {
-		return e.api.Config().CursorKey
+func (e *Extension) primaryWebhookKey() string {
+	keys := e.webhookKeyring()
+	if len(keys) == 0 {
+		return ""
 	}
-	return ""
+	return keys[0]
 }
 
 func nonNilSlice(s []string) []string {

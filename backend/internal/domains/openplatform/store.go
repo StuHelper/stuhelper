@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"slices"
 	"time"
 
 	fosite "authelia.com/provider/oauth2"
@@ -35,6 +36,12 @@ type oauthClient struct {
 	*fosite.DefaultClient
 	appID   string
 	ownerID string
+}
+
+// GetResponseTypes overrides DefaultClient.GetResponseTypes so an empty slice
+// does NOT fall back to ["code"] for pure client_credentials applications.
+func (c *oauthClient) GetResponseTypes() fosite.Arguments {
+	return c.ResponseTypes
 }
 
 type storedRequest struct {
@@ -170,7 +177,7 @@ func (s *pgStore) GetClient(ctx context.Context, id string) (fosite.Client, erro
 		return nil, fosite.ErrNotFound
 	}
 	respTypes := []string{}
-	if containsStr(row.GrantTypes, "authorization_code") {
+	if slices.Contains(row.GrantTypes, "authorization_code") {
 		respTypes = append(respTypes, "code")
 	}
 	var clientSecret fosite.ClientSecret
@@ -190,15 +197,6 @@ func (s *pgStore) GetClient(ctx context.Context, id string) (fosite.Client, erro
 		appID:   row.ID,
 		ownerID: row.OwnerID,
 	}, nil
-}
-
-func containsStr(slice []string, target string) bool {
-	for _, s := range slice {
-		if s == target {
-			return true
-		}
-	}
-	return false
 }
 
 // ClientAssertionJWTValid / SetClientAssertionJWT are unused because private_key_jwt
@@ -287,6 +285,17 @@ func (s *pgStore) GetAuthorizeCodeSession(ctx context.Context, code string, sess
 func (s *pgStore) InvalidateAuthorizeCodeSession(ctx context.Context, code string) error {
 	q := s.queries(ctx)
 	hash := sha256Bytes(code)
+	// Canonical lock order: acquire FOR KEY SHARE on platform.oauth_apps BEFORE locking oauth_codes.
+	appLock, err := q.LockOAuthAppShareByCode(ctx, hash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fosite.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if appLock.State != "active" || !appLock.OwnerEnabled {
+		return fosite.ErrNotFound
+	}
 	row, err := q.LockOAuthCode(ctx, hash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return fosite.ErrNotFound
@@ -371,11 +380,23 @@ func (s *pgStore) CreateAccessTokenSession(ctx context.Context, signature string
 	if err != nil {
 		return err
 	}
+	q := s.queries(ctx)
+	// Canonical lock order: coordinate on platform.oauth_apps BEFORE inserting into oauth_tokens.
+	appLock, err := q.LockOAuthAppShare(ctx, appID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fosite.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if appLock.State != "active" || !appLock.OwnerEnabled {
+		return fosite.ErrNotFound
+	}
 	exp := req.GetSession().GetExpiresAt(fosite.AccessToken)
 	if exp.IsZero() {
 		exp = time.Now().UTC().Add(time.Hour)
 	}
-	return s.queries(ctx).CreateOAuthToken(ctx, sqlc.CreateOAuthTokenParams{
+	return q.CreateOAuthToken(ctx, sqlc.CreateOAuthTokenParams{
 		SignatureHash: sha256Bytes(signature),
 		TokenType:     "access",
 		RequestID:     req.GetID(),
@@ -493,6 +514,20 @@ func (s *pgStore) DeleteRefreshTokenSession(ctx context.Context, signature strin
 func (s *pgStore) RotateRefreshToken(ctx context.Context, requestID, refreshTokenSignature string) error {
 	q := s.queries(ctx)
 	hash := sha256Bytes(refreshTokenSignature)
+	// Canonical lock order: acquire FOR KEY SHARE on platform.oauth_apps BEFORE locking oauth_tokens.
+	appLock, err := q.LockOAuthAppShareByToken(ctx, sqlc.LockOAuthAppShareByTokenParams{
+		SignatureHash: hash,
+		TokenType:     "refresh",
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fosite.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if appLock.State != "active" || !appLock.OwnerEnabled {
+		return fosite.ErrNotFound
+	}
 	row, err := q.LockOAuthTokenForUpdate(ctx, sqlc.LockOAuthTokenForUpdateParams{
 		SignatureHash: hash,
 		TokenType:     "refresh",
@@ -522,14 +557,22 @@ func (s *pgStore) RotateRefreshToken(ctx context.Context, requestID, refreshToke
 }
 
 func (s *pgStore) RevokeRefreshToken(ctx context.Context, requestID string) error {
-	return s.queries(ctx).RevokeOAuthTokensByRequest(ctx, sqlc.RevokeOAuthTokensByRequestParams{
+	q := s.queries(ctx)
+	if _, err := q.LockOAuthAppShareByRequest(ctx, requestID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	return q.RevokeOAuthTokensByRequest(ctx, sqlc.RevokeOAuthTokensByRequestParams{
 		RequestID: requestID,
 		TokenType: "",
 	})
 }
 
 func (s *pgStore) RevokeAccessToken(ctx context.Context, requestID string) error {
-	return s.queries(ctx).RevokeOAuthTokensByRequest(ctx, sqlc.RevokeOAuthTokensByRequestParams{
+	q := s.queries(ctx)
+	if _, err := q.LockOAuthAppShareByRequest(ctx, requestID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	return q.RevokeOAuthTokensByRequest(ctx, sqlc.RevokeOAuthTokensByRequestParams{
 		RequestID: requestID,
 		TokenType: "access",
 	})

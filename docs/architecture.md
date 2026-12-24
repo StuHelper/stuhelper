@@ -107,7 +107,7 @@ PostgreSQL 18 的 `core.visible_*` 视图统一定义公开可见性，收藏通
 
 ### 开放平台
 
-开放平台（`openplatform`）基于 Apache-2.0 协议的 `authelia.com/provider/oauth2` 实现 OAuth 2.1 授权服务器（强制 PKCE `S256`、RFC 9700 挑战防重放、授权码重放级联撤销、刷新令牌轮换与复用检测、`client_credentials`、RFC 7009 令牌撤销与 RFC 7662 自省），通过 `RoutePolicy.AllowNoOrigin`（仅允许 `Public` 无 Cookie 路由）注册全部 OAuth 与 Bearer 开放接口（`/api/v1/open/me`、`/api/v1/open/schools/{school}/courses`、`/api/v1/open/schools/{school}/groups`）。应用密钥仅以 bcrypt 哈希落库且一次性明文不进入 `platform.idempotency_replays`；Webhook 签名密钥以 AES-256-GCM 加密落库，投递作业采用 `github.com/standard-webhooks/standard-webhooks/libraries` 签名与 `code.dny.dev/ssrf` 建连期防 SSRF 校验并禁止重定向。管理端通过全局 `open_platform.manage` 治理应用生命周期（批准/暂停/恢复/吊销）并同步审计、通知与令牌回收；账号注销事务同时吊销名下开发者应用及已授权第三方访问。
+开放平台（`openplatform`）基于 Apache-2.0 协议的 `authelia.com/provider/oauth2` 实现 OAuth 2.1 授权服务器（强制 PKCE `S256`、RFC 9700 挑战防重放、授权码重放级联撤销、刷新令牌轮换与复用检测、`client_credentials`、RFC 7009 令牌撤销与 RFC 7662 自省），通过 `RoutePolicy.AllowNoOrigin`（仅允许 `Public` 无 Cookie 路由）注册全部 OAuth 与 Bearer 开放接口（`/api/v1/open/me`、`/api/v1/open/schools/{school}/courses`、`/api/v1/open/schools/{school}/groups`）。应用密钥仅以 bcrypt 哈希落库且一次性明文不进入 `platform.idempotency_replays`；Webhook 签名密钥以带版本与密钥标识的 AES-256-GCM 密文落库（支持独立 `STUHELPER_WEBHOOK_SECRET_KEY` 与 `STUHELPER_WEBHOOK_SECRET_KEYS_PREV` 零停机轮换），投递作业采用 `github.com/standard-webhooks/standard-webhooks/libraries`（MIT）签名与 `code.dny.dev/ssrf`（MIT）建连期防 SSRF 校验并禁止重定向。管理端通过全局 `open_platform.manage` 治理应用生命周期（批准/暂停/恢复/吊销）并同步审计、通知与令牌回收；账号注销事务同时吊销名下开发者应用及已授权第三方访问。
 
 ### 通知
 

@@ -91,7 +91,7 @@ func webhookFromRow(id, appID, rawURL, desc string, events []string, prefix stri
 	}
 }
 
-func (e *Extension) enqueueDeliveryTx(ctx context.Context, tx pgx.Tx, webhookID, appID, eventType string, data map[string]any) (WebhookDelivery, error) {
+func (e *Extension) enqueueDeliveryTx(ctx context.Context, tx pgx.Tx, webhookID, appID string, appRevision int32, eventType string, data map[string]any) (WebhookDelivery, error) {
 	envelope := map[string]any{
 		"type":      eventType,
 		"timestamp": time.Now().UTC().Format(time.RFC3339),
@@ -102,10 +102,11 @@ func (e *Extension) enqueueDeliveryTx(ctx context.Context, tx pgx.Tx, webhookID,
 		return WebhookDelivery{}, err
 	}
 	row, err := sqlc.New(tx).CreateOAuthWebhookDelivery(ctx, sqlc.CreateOAuthWebhookDeliveryParams{
-		WebhookID: webhookID,
-		AppID:     appID,
-		EventType: eventType,
-		Payload:   payloadBytes,
+		WebhookID:   webhookID,
+		AppID:       appID,
+		AppRevision: appRevision,
+		EventType:   eventType,
+		Payload:     payloadBytes,
 	})
 	if err != nil {
 		return WebhookDelivery{}, err
@@ -125,7 +126,7 @@ func (e *Extension) enqueueDeliveryTx(ctx context.Context, tx pgx.Tx, webhookID,
 	return out, nil
 }
 
-func (e *Extension) enqueueAppWebhookEventTx(ctx context.Context, tx pgx.Tx, appID, eventType string, data map[string]any) error {
+func (e *Extension) enqueueAppWebhookEventTx(ctx context.Context, tx pgx.Tx, appID string, appRevision int32, eventType string, data map[string]any) error {
 	if e.api == nil || e.api.River() == nil {
 		return nil
 	}
@@ -137,7 +138,7 @@ func (e *Extension) enqueueAppWebhookEventTx(ctx context.Context, tx pgx.Tx, app
 		return err
 	}
 	for _, whID := range hooks {
-		if _, err := e.enqueueDeliveryTx(ctx, tx, whID, appID, eventType, data); err != nil {
+		if _, err := e.enqueueDeliveryTx(ctx, tx, whID, appID, appRevision, eventType, data); err != nil {
 			return err
 		}
 	}
@@ -239,7 +240,7 @@ func (e *Extension) registerWebhooks(a *app.API) {
 			if err != nil {
 				return OAuthWebhook{}, err
 			}
-			ct, err := encryptWebhookSecret(a.Config().CursorKey, sec)
+			ct, err := encryptWebhookSecret(e.primaryWebhookKey(), sec)
 			if err != nil {
 				return OAuthWebhook{}, err
 			}
@@ -386,7 +387,7 @@ func (e *Extension) registerWebhooks(a *app.API) {
 			if err != nil {
 				return OAuthWebhook{}, err
 			}
-			ct, err := encryptWebhookSecret(a.Config().CursorKey, sec)
+			ct, err := encryptWebhookSecret(e.primaryWebhookKey(), sec)
 			if err != nil {
 				return OAuthWebhook{}, err
 			}
@@ -492,7 +493,7 @@ func (e *Extension) registerWebhooks(a *app.API) {
 			if !wh.Enabled {
 				return WebhookDelivery{}, app.Conflict()
 			}
-			return e.enqueueDeliveryTx(ctx, tx, wh.ID, lockedApp.ID, "webhook.test", map[string]any{
+			return e.enqueueDeliveryTx(ctx, tx, wh.ID, lockedApp.ID, 0, "webhook.test", map[string]any{
 				"app_id":     lockedApp.ID,
 				"client_id":  lockedApp.ClientID,
 				"webhook_id": wh.ID,
@@ -581,6 +582,48 @@ type deliverWebhookWorker struct {
 	pool *pgxpool.Pool
 }
 
+func webhookDeliveryBlockReason(en bool, target sqlc.LoadOAuthWebhookDeliveryTargetRow) string {
+	if !en || !target.OwnerEnabled || !target.WebhookEnabled || target.AppState == "revoked" {
+		return "disabled"
+	}
+	switch target.EventType {
+	case "open_platform.app.suspended":
+		if target.AppState != "suspended" {
+			return "superseded"
+		}
+		if target.AppRevision > 0 && target.CurrentAppRevision != target.AppRevision {
+			return "superseded"
+		}
+		return ""
+	case "open_platform.app.approved":
+		if target.AppState != "active" {
+			return "superseded"
+		}
+		return ""
+	default:
+		if target.AppState != "active" {
+			return "disabled"
+		}
+		return ""
+	}
+}
+
+func recordTerminalWebhookFailure(ctx context.Context, q *sqlc.Queries, id string, httpStatus int32, errCode string, cancelCause error) error {
+	if recErr := q.RecordOAuthWebhookDeliveryAttempt(ctx, sqlc.RecordOAuthWebhookDeliveryAttemptParams{
+		ID:         id,
+		Status:     "failed",
+		HttpStatus: httpStatus,
+		ErrorCode:  errCode,
+	}); recErr != nil {
+		// Never cancel the River job if persisting the terminal status failed; allow retry to reconcile.
+		return recErr
+	}
+	if cancelCause != nil {
+		return river.JobCancel(cancelCause)
+	}
+	return nil
+}
+
 func (w *deliverWebhookWorker) Work(ctx context.Context, job *river.Job[DeliverWebhookArgs]) error {
 	q := sqlc.New(w.pool)
 	target, err := q.LoadOAuthWebhookDeliveryTarget(ctx, job.Args.DeliveryID)
@@ -597,51 +640,26 @@ func (w *deliverWebhookWorker) Work(ctx context.Context, job *river.Job[DeliverW
 	if err != nil {
 		return err
 	}
-	if !en || target.AppState != "active" || !target.OwnerEnabled || !target.WebhookEnabled {
-		return q.RecordOAuthWebhookDeliveryAttempt(ctx, sqlc.RecordOAuthWebhookDeliveryAttemptParams{
-			ID:         target.ID,
-			Status:     "failed",
-			HttpStatus: 0,
-			ErrorCode:  "disabled",
-		})
+	if blockReason := webhookDeliveryBlockReason(en, target); blockReason != "" {
+		return recordTerminalWebhookFailure(ctx, q, target.ID, 0, blockReason, nil)
 	}
-	secret, err := decryptWebhookSecret(w.ext.cursorKey(), target.SecretCiphertext)
+	secret, err := decryptWebhookSecretWithKeys(w.ext.webhookKeyring(), target.SecretCiphertext)
 	if err != nil {
-		return q.RecordOAuthWebhookDeliveryAttempt(ctx, sqlc.RecordOAuthWebhookDeliveryAttemptParams{
-			ID:         target.ID,
-			Status:     "failed",
-			HttpStatus: 0,
-			ErrorCode:  "secret_error",
-		})
+		return recordTerminalWebhookFailure(ctx, q, target.ID, 0, "secret_error", nil)
 	}
 	wh, err := standardwebhooks.NewWebhook(secret)
 	if err != nil {
-		return q.RecordOAuthWebhookDeliveryAttempt(ctx, sqlc.RecordOAuthWebhookDeliveryAttemptParams{
-			ID:         target.ID,
-			Status:     "failed",
-			HttpStatus: 0,
-			ErrorCode:  "secret_error",
-		})
+		return recordTerminalWebhookFailure(ctx, q, target.ID, 0, "secret_error", nil)
 	}
 	msgID := "msg_" + target.ID
 	now := time.Now().UTC()
 	sig, err := wh.Sign(msgID, now, target.Payload)
 	if err != nil {
-		return q.RecordOAuthWebhookDeliveryAttempt(ctx, sqlc.RecordOAuthWebhookDeliveryAttemptParams{
-			ID:         target.ID,
-			Status:     "failed",
-			HttpStatus: 0,
-			ErrorCode:  "sign_error",
-		})
+		return recordTerminalWebhookFailure(ctx, q, target.ID, 0, "sign_error", nil)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target.Url, bytes.NewReader(target.Payload))
 	if err != nil {
-		return q.RecordOAuthWebhookDeliveryAttempt(ctx, sqlc.RecordOAuthWebhookDeliveryAttemptParams{
-			ID:         target.ID,
-			Status:     "failed",
-			HttpStatus: 0,
-			ErrorCode:  "invalid_url",
-		})
+		return recordTerminalWebhookFailure(ctx, q, target.ID, 0, "invalid_url", nil)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "StuHelper-Webhooks/1.0")
@@ -651,26 +669,22 @@ func (w *deliverWebhookWorker) Work(ctx context.Context, job *river.Job[DeliverW
 
 	resp, reqErr := w.ext.webhookClient().Do(req)
 	if reqErr != nil {
-		// Permanently fail immediately if blocked by SSRF guardian!
+		// Permanently fail immediately if blocked by SSRF guardian (only after status persists).
 		if isSSRFBlocked(reqErr) {
-			_ = q.RecordOAuthWebhookDeliveryAttempt(ctx, sqlc.RecordOAuthWebhookDeliveryAttemptParams{
-				ID:         target.ID,
-				Status:     "failed",
-				HttpStatus: 0,
-				ErrorCode:  "ssrf_blocked",
-			})
-			return river.JobCancel(reqErr)
+			return recordTerminalWebhookFailure(ctx, q, target.ID, 0, "ssrf_blocked", reqErr)
 		}
 		status := "retrying"
 		if job.Attempt >= job.MaxAttempts {
 			status = "failed"
 		}
-		_ = q.RecordOAuthWebhookDeliveryAttempt(ctx, sqlc.RecordOAuthWebhookDeliveryAttemptParams{
+		if recErr := q.RecordOAuthWebhookDeliveryAttempt(ctx, sqlc.RecordOAuthWebhookDeliveryAttemptParams{
 			ID:         target.ID,
 			Status:     status,
 			HttpStatus: 0,
 			ErrorCode:  "network_error",
-		})
+		}); recErr != nil {
+			return errors.Join(reqErr, recErr)
+		}
 		return reqErr
 	}
 	defer func() {
@@ -687,34 +701,25 @@ func (w *deliverWebhookWorker) Work(ctx context.Context, job *river.Job[DeliverW
 	}
 	// 3xx redirects are rejected without following; 4xx except 408/429 are terminal failures.
 	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
-		_ = q.RecordOAuthWebhookDeliveryAttempt(ctx, sqlc.RecordOAuthWebhookDeliveryAttemptParams{
-			ID:         target.ID,
-			Status:     "failed",
-			HttpStatus: int32(resp.StatusCode),
-			ErrorCode:  "redirect_blocked",
-		})
-		return river.JobCancel(errors.New("webhook redirect rejected"))
+		return recordTerminalWebhookFailure(ctx, q, target.ID, int32(resp.StatusCode), "redirect_blocked", errors.New("webhook redirect rejected"))
 	}
 	if resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != http.StatusRequestTimeout && resp.StatusCode != http.StatusTooManyRequests {
-		_ = q.RecordOAuthWebhookDeliveryAttempt(ctx, sqlc.RecordOAuthWebhookDeliveryAttemptParams{
-			ID:         target.ID,
-			Status:     "failed",
-			HttpStatus: int32(resp.StatusCode),
-			ErrorCode:  "client_error",
-		})
-		return river.JobCancel(errors.New("webhook rejected by receiver"))
+		return recordTerminalWebhookFailure(ctx, q, target.ID, int32(resp.StatusCode), "client_error", errors.New("webhook rejected by receiver"))
 	}
 	status := "retrying"
 	if job.Attempt >= job.MaxAttempts {
 		status = "failed"
 	}
-	_ = q.RecordOAuthWebhookDeliveryAttempt(ctx, sqlc.RecordOAuthWebhookDeliveryAttemptParams{
+	upstreamErr := errors.New("webhook delivery transient failure")
+	if recErr := q.RecordOAuthWebhookDeliveryAttempt(ctx, sqlc.RecordOAuthWebhookDeliveryAttemptParams{
 		ID:         target.ID,
 		Status:     status,
 		HttpStatus: int32(resp.StatusCode),
 		ErrorCode:  "upstream_error",
-	})
-	return errors.New("webhook delivery transient failure")
+	}); recErr != nil {
+		return errors.Join(upstreamErr, recErr)
+	}
+	return upstreamErr
 }
 
 func isSSRFBlocked(err error) bool {
@@ -731,18 +736,16 @@ type expireOpenPlatformWorker struct {
 
 func (w *expireOpenPlatformWorker) Work(ctx context.Context, _ *river.Job[ExpireOpenPlatformArgs]) error {
 	q := sqlc.New(w.pool)
-	if _, err := q.ExpireOAuthCodes(ctx); err != nil {
-		return err
+	for _, fn := range []func(context.Context) (int64, error){
+		q.ExpireOAuthCodes,
+		q.ExpireOAuthPKCE,
+		q.ExpireOAuthPKCEChallenges,
+		q.ExpireOAuthTokens,
+		q.ExpireOAuthWebhookDeliveries,
+	} {
+		if err := app.PurgeBatches(ctx, fn); err != nil {
+			return err
+		}
 	}
-	if _, err := q.ExpireOAuthPKCE(ctx); err != nil {
-		return err
-	}
-	if _, err := q.ExpireOAuthPKCEChallenges(ctx); err != nil {
-		return err
-	}
-	if _, err := q.ExpireOAuthTokens(ctx); err != nil {
-		return err
-	}
-	_, err := q.ExpireOAuthWebhookDeliveries(ctx)
-	return err
+	return nil
 }
