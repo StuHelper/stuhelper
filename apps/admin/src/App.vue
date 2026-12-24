@@ -22,6 +22,8 @@ import {
   useNavigation,
   useTheme,
   useRuntime,
+  useOidcLogin,
+  useErrorText,
   AccountForm,
   ContentGuardSlot,
   oidcLoginUrl,
@@ -34,6 +36,8 @@ const { locale, locales, sessionEpoch } = useRuntime()
 const { principal, login, logout, logoutUnconfirmed, loading } = useSession()
 const { menus, current, localAuth, oidc, ready } = useNavigation()
 const { theme, toggle } = useTheme()
+const oidcStart = useOidcLogin()
+const errorText = useErrorText()
 const tokenTheme = computed(() => {
   const dark = theme.value === 'dark'
   const palette = dark ? adminTokens.dark : adminTokens.light
@@ -143,12 +147,26 @@ watchEffect(() => {
             </Button>
           </template>
         </Alert>
-        <Button v-if="oidc && !localAuth" type="primary" size="large" block :href="oidcLoginUrl()">
+        <Button
+          v-if="oidc && !localAuth"
+          type="primary"
+          size="large"
+          block
+          :loading="oidcStart.isPending.value"
+          :href="oidcLoginUrl()"
+          @click="oidcStart.handleClick($event)"
+        >
           {{ t('auth.login') }}
         </Button>
-        <Button v-else-if="oidc" size="large" :href="oidcLoginUrl()">{{
-          t('capability.auth.oidc')
-        }}</Button>
+        <Button
+          v-else-if="oidc"
+          size="large"
+          :loading="oidcStart.isPending.value"
+          :href="oidcLoginUrl()"
+          @click="oidcStart.handleClick($event)"
+          >{{ t('capability.auth.oidc') }}</Button
+        >
+        <Alert v-if="oidcStart.error.value" type="error" show-icon :message="errorText(oidcStart.error.value)" />
         <AccountForm
           v-if="localAuth"
           :input-component="Input"

@@ -979,8 +979,10 @@ WHERE r.id=$1 AND r.state='draft' AND r.active_version_id IS NULL AND v.state='d
 }
 
 type stampTransferExt struct {
-	suffix string
-	calls  int
+	suffix   string
+	calls    int
+	inputs   []FileTransferInput
+	outcomes []FileTransferOutcome
 }
 
 type bytesReadSeekCloser struct {
@@ -993,6 +995,7 @@ func (*stampTransferExt) Capability() string { return "test.transfer.stamp" }
 func (*stampTransferExt) Register(*API)      {}
 func (s *stampTransferExt) TransformFile(_ context.Context, in FileTransferInput, open func() (io.ReadCloser, error)) (*FileTransferResult, bool, error) {
 	s.calls++
+	s.inputs = append(s.inputs, in)
 	if in.MimeType != "text/plain" || in.Principal.ID == "" {
 		return nil, false, nil
 	}
@@ -1009,6 +1012,9 @@ func (s *stampTransferExt) TransformFile(_ context.Context, in FileTransferInput
 	return &FileTransferResult{
 		Body: bytesReadSeekCloser{bytes.NewReader(stamped)},
 		Size: int64(len(stamped)),
+		OnFinish: func(_ context.Context, outcome FileTransferOutcome) {
+			s.outcomes = append(s.outcomes, outcome)
+		},
 	}, true, nil
 }
 
@@ -1040,27 +1046,36 @@ func TestFileTransferHookIntegration(t *testing.T) {
 	fileID := detail.Version.Files[0].ID
 	versionID := detail.Version.ID
 
-	// 1. Member download & preview are stamped.
-	dl := f.member.do("GET", "resources/"+r.Code+"/files/"+fileID+"/download", "", 200)
-	if dl.Body.String() != "hello|STAMP:east" {
-		t.Fatalf("download body=%q", dl.Body.String())
+	// 1. Member download (including ticket flow) & preview are stamped with Accept-Ranges: none.
+	ticket := decode[struct {
+		Path string `json:"download_path"`
+	}](t, f.member.do("POST", "resources/"+r.Code+"/files/"+fileID+"/download-ticket", "", 200))
+	if !strings.Contains(ticket.Path, "?ticket=") {
+		t.Fatalf("expected signed ticket in download_path, got %q", ticket.Path)
+	}
+	dl := f.member.do("GET", strings.TrimPrefix(ticket.Path, "/api/v1/"), "", 200)
+	if dl.Body.String() != "hello|STAMP:east" || dl.Header().Get("Accept-Ranges") != "none" {
+		t.Fatalf("download body=%q accept-ranges=%q", dl.Body.String(), dl.Header().Get("Accept-Ranges"))
 	}
 	pv := f.member.do("GET", "resources/"+r.Code+"/files/"+fileID+"/preview", "", 200)
 	if pv.Body.String() != "hello|STAMP:east" {
 		t.Fatalf("preview body=%q", pv.Body.String())
 	}
-	// 2. Member Range request operates cleanly over the stamped seekable stream.
+	// 2. Dynamically transformed files serve full 200 with Accept-Ranges: none even if Range is sent.
 	ranged := f.member
 	ranged.headers = map[string]string{"Range": "bytes=5-10"}
-	part := ranged.do("GET", "resources/"+r.Code+"/files/"+fileID+"/download", "", 206)
-	if part.Body.String() != "|STAMP" {
-		t.Fatalf("range body=%q", part.Body.String())
+	part := ranged.do("GET", "resources/"+r.Code+"/files/"+fileID+"/download", "", 200)
+	if part.Body.String() != "hello|STAMP:east" || part.Header().Get("Accept-Ranges") != "none" {
+		t.Fatalf("expected full 200 Accept-Ranges:none, got body=%q accept-ranges=%q", part.Body.String(), part.Header().Get("Accept-Ranges"))
 	}
-	// 3. ZIP package download also stamps each member entry.
+	// 3. ZIP package download also stamps each member entry, includes ResourceCode, and fires OnFinish.
 	pkg := decode[struct {
 		ID   string `json:"id"`
 		Path string `json:"download_path"`
 	}](t, f.member.do("POST", "schools/east/resources/packages", fmt.Sprintf(`{"file_ids":[%q]}`, fileID), 200))
+	if !strings.Contains(pkg.Path, "?ticket=") {
+		t.Fatalf("expected signed ticket in package download_path, got %q", pkg.Path)
+	}
 	zipResp := f.member.do("GET", strings.TrimPrefix(pkg.Path, "/api/v1/"), "", 200)
 	zr, err := zip.NewReader(bytes.NewReader(zipResp.Body.Bytes()), int64(zipResp.Body.Len()))
 	if err != nil || len(zr.File) != 1 {
@@ -1074,6 +1089,17 @@ func TestFileTransferHookIntegration(t *testing.T) {
 	_ = rc.Close()
 	if string(entryBytes) != "hello|STAMP:east" {
 		t.Fatalf("zip entry=%q", string(entryBytes))
+	}
+	if len(hook.inputs) != 4 || hook.inputs[3].ResourceCode != r.Code || !hook.inputs[3].InPackage {
+		t.Fatalf("expected ZIP input with ResourceCode=%q, got %+v", r.Code, hook.inputs)
+	}
+	if len(hook.outcomes) != 4 {
+		t.Fatalf("expected 4 OnFinish outcomes, got %d", len(hook.outcomes))
+	}
+	for i, out := range hook.outcomes {
+		if !out.Completed || out.BytesWritten != int64(len("hello|STAMP:east")) {
+			t.Fatalf("outcome[%d] = %+v", i, out)
+		}
 	}
 	// 4. Admin moderation preview bypasses the member transform hook and sees the unmodified upload.
 	callsBeforeAdmin := hook.calls

@@ -27,5 +27,6 @@ export interface ClientExtension {
   contentOverlay?: object
   guardChallengeHandler?: ChallengeHandler
   i18nBundles?: Record<string, Record<string, string>>
+  loadI18nBundle?: (locale: string) => Promise<Record<string, string> | undefined>
   setup?: (ctx: ExtensionContext) => void | (() => void)
 }

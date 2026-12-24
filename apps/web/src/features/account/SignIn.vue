@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import { KeyRound } from 'lucide-vue-next'
-import { AccountForm, oidcLoginUrl, type useSession } from '@stuhelper/vue-core'
+import {
+  AccountForm,
+  errorCode,
+  oidcLoginUrl,
+  useOidcLogin,
+  type useSession,
+} from '@stuhelper/vue-core'
+import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
 
 defineProps<{
   localAuth: boolean
@@ -10,12 +17,24 @@ defineProps<{
   returnTo?: string
 }>()
 const { t } = useI18n()
+const oidcStart = useOidcLogin()
 </script>
 <template>
-  <a v-if="oidc" class="btn btn-primary" :href="oidcLoginUrl(returnTo)">
+  <a
+    v-if="oidc"
+    class="btn btn-primary"
+    :href="oidcLoginUrl(returnTo)"
+    :aria-busy="oidcStart.isPending.value || undefined"
+    @click="oidcStart.handleClick($event, returnTo)"
+  >
     <KeyRound aria-hidden="true" />
     {{ t('capability.auth.oidc') }}
   </a>
+  <ErrorNotice
+    v-if="oidcStart.error.value"
+    :code="errorCode(oidcStart.error.value)"
+    :retryable="false"
+  />
   <p v-if="oidc && localAuth" class="divider">{{ t('capability.auth.local') }}</p>
   <AccountForm
     v-if="localAuth"

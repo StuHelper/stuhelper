@@ -267,11 +267,13 @@ func (a *API) authorize(r *http.Request, operation string, p RoutePolicy) (Sessi
 	}
 	if p.Guard == Protected {
 		in := GuardInput{
-			Request:   r,
-			Principal: s.Principal,
-			Class:     p.Guard,
-			Operation: operation,
-			ClientIP:  ClientIP(r.Context()),
+			Request:       r,
+			Principal:     s.Principal,
+			Class:         p.Guard,
+			Operation:     operation,
+			ClientIP:      ClientIP(r.Context()),
+			School:        chi.URLParam(r, "school"),
+			Preauthorized: r.Method == http.MethodGet && p.Auth == Member && a.verifyDownloadTicket(r, s.ID),
 		}
 		for _, g := range a.guards {
 			if problem := g.Check(r.Context(), in); problem != nil {
@@ -406,7 +408,76 @@ func (a *API) Huma() huma.API         { return a.huma }
 type requestInfoKey struct{}
 type requestMetadata struct {
 	id, ip, locale, method string
+	req                    *http.Request
 	tracker                *requestStateTracker
+}
+
+type downloadTicket struct {
+	UserID string `json:"u"`
+	Path   string `json:"p"`
+	Exp    int64  `json:"e"`
+}
+
+func (a *API) downloadTicketCodec() Codec[downloadTicket] {
+	return Codec[downloadTicket]{Key: []byte(a.cfg.CursorKey), Scope: "download-ticket", MaxBytes: 512}
+}
+
+// MintDownloadTicket signs a short-lived transfer ticket bound to the current
+// authenticated user and exact request path.
+func (a *API) MintDownloadTicket(userID, path string, ttl time.Duration) (string, error) {
+	if userID == "" || path == "" || len(a.cfg.CursorKey) < 32 {
+		return "", errors.New("cannot mint download ticket")
+	}
+	return a.downloadTicketCodec().Encode(downloadTicket{
+		UserID: userID,
+		Path:   path,
+		Exp:    time.Now().Add(ttl).Unix(),
+	})
+}
+
+func (a *API) verifyDownloadTicket(r *http.Request, userID string) bool {
+	if r == nil || userID == "" || len(a.cfg.CursorKey) < 32 {
+		return false
+	}
+	raw := strings.TrimSpace(r.URL.Query().Get("ticket"))
+	if raw == "" {
+		return false
+	}
+	tok, err := a.downloadTicketCodec().Decode(raw)
+	if err != nil {
+		return false
+	}
+	return tok.UserID == userID && tok.Path == r.URL.Path && time.Now().Unix() <= tok.Exp
+}
+
+// CheckGuardScope evaluates registered guard hooks against a database-verified
+// authoritative school scope after route dispatch without double-charging rate limits.
+func (a *API) CheckGuardScope(ctx context.Context, operation, school string) *Problem {
+	if len(a.guards) == 0 || school == "" {
+		return nil
+	}
+	info := requestInfo(ctx)
+	principal := Current(ctx)
+	preauth := info.req != nil && info.req.Method == http.MethodGet && principal.ID != "" && a.verifyDownloadTicket(info.req, principal.ID)
+	in := GuardInput{
+		Request:       info.req,
+		Principal:     principal,
+		Class:         Protected,
+		Operation:     operation,
+		ClientIP:      info.ip,
+		School:        school,
+		ScopeOnly:     true,
+		Preauthorized: preauth,
+	}
+	for _, g := range a.guards {
+		if problem := g.Check(ctx, in); problem != nil {
+			if (problem.Status != 403 && problem.Status != 429) || !slices.Contains(RegisteredErrorCodes(), problem.Code) {
+				return ServerError(ctx, 500, "guard", problem)
+			}
+			return problem
+		}
+	}
+	return nil
 }
 
 type requestStateTracker struct {
@@ -482,7 +553,16 @@ func (a *API) TransformFile(ctx context.Context, in FileTransferInput, open func
 		return nil, false, nil
 	}
 	var current *FileTransferResult
+	var callbacks []func(context.Context, FileTransferOutcome)
 	curIn := in
+	abortPrevious := func() {
+		if current != nil {
+			_ = current.Body.Close()
+		}
+		for _, fn := range callbacks {
+			fn(context.WithoutCancel(ctx), FileTransferOutcome{Status: 500})
+		}
+	}
 	for _, h := range a.fileTransformers {
 		nextOpen := open
 		if current != nil {
@@ -496,9 +576,7 @@ func (a *API) TransformFile(ctx context.Context, in FileTransferInput, open func
 		}
 		res, transformed, err := h.TransformFile(ctx, curIn, nextOpen)
 		if err != nil {
-			if current != nil {
-				_ = current.Body.Close()
-			}
+			abortPrevious()
 			return nil, false, err
 		}
 		if !transformed {
@@ -508,18 +586,36 @@ func (a *API) TransformFile(ctx context.Context, in FileTransferInput, open func
 			if res != nil && res.Body != nil {
 				_ = res.Body.Close()
 			}
-			if current != nil {
-				_ = current.Body.Close()
-			}
+			abortPrevious()
 			return nil, false, errors.New("invalid file transfer result")
 		}
 		if current != nil {
 			_ = current.Body.Close()
 		}
+		if res.OnFinish != nil {
+			callbacks = append(callbacks, res.OnFinish)
+		}
 		current = res
 		curIn.Size = res.Size
 	}
-	return current, current != nil, nil
+	if current == nil {
+		return nil, false, nil
+	}
+	if _, err := current.Body.Seek(0, io.SeekStart); err != nil {
+		abortPrevious()
+		return nil, false, err
+	}
+	if len(callbacks) > 1 {
+		fns := callbacks
+		current.OnFinish = func(fctx context.Context, outcome FileTransferOutcome) {
+			for _, fn := range fns {
+				fn(fctx, outcome)
+			}
+		}
+	} else if len(callbacks) == 1 {
+		current.OnFinish = callbacks[0]
+	}
+	return current, true, nil
 }
 
 func isTrustedProxy(addr netip.Addr, trusted []netip.Prefix) bool {
@@ -565,12 +661,13 @@ func resolveClientIP(r *http.Request, trusted []netip.Prefix) string {
 		for i := len(hops) - 1; i >= 0; i-- {
 			hop, valid := parseNormalizedIP(hops[i])
 			if !valid {
-				break
+				return peer.String()
 			}
 			if !isTrustedProxy(hop, trusted) {
 				return hop.String()
 			}
 		}
+		return peer.String()
 	}
 	if realIP, valid := parseNormalizedIP(r.Header.Get("X-Real-IP")); valid && !isTrustedProxy(realIP, trusted) {
 		return realIP.String()
@@ -684,6 +781,7 @@ func observeRequests(a *API, next http.Handler) http.Handler {
 			ip:      ip,
 			locale:  strings.TrimSpace(locale),
 			method:  normMethod,
+			req:     r,
 			tracker: tracker,
 		}
 		ctx := context.WithValue(r.Context(), requestInfoKey{}, meta)

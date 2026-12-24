@@ -711,3 +711,44 @@ it('aborts an in-flight guard challenge on session clear and isolates the succes
   finishFirst('retry')
   await expect(second).resolves.toMatchObject({ data: { display_name: 'next-user' } })
 })
+
+it('serializes concurrent public and member guard challenges without sharing results across modes', async () => {
+  const seenModes: string[] = []
+  let finishPublic!: (decision: 'retry' | 'cancel') => void
+  let finishMember!: (decision: 'retry' | 'cancel') => void
+  const handler = vi.fn(async (resp: Response) => {
+    const hdr = resp.headers.get('X-Guard-Challenge') ?? ''
+    if (hdr.includes('mode=public')) {
+      seenModes.push('public')
+      return await new Promise<'retry' | 'cancel'>((resolve) => {
+        finishPublic = resolve
+      })
+    }
+    seenModes.push('member')
+    return await new Promise<'retry' | 'cancel'>((resolve) => {
+      finishMember = resolve
+    })
+  })
+  const coord = new GuardChallengeCoordinator(handler)
+  const pubResp = new Response(null, {
+    status: 403,
+    headers: { 'X-Guard-Challenge': 'required; scope=auth; mode=public' },
+  })
+  const memResp = new Response(null, {
+    status: 403,
+    headers: { 'X-Guard-Challenge': 'required; scope=read; mode=member' },
+  })
+
+  const p1 = coord.resolve(pubResp)
+  const p2 = coord.resolve(pubResp) // same mode coalesces
+  const m1 = coord.resolve(memResp) // different mode waits and runs separately
+
+  await vi.waitFor(() => expect(seenModes).toEqual(['public']))
+  finishPublic('cancel')
+  expect(await p1).toBe(false)
+  expect(await p2).toBe(false)
+
+  await vi.waitFor(() => expect(seenModes).toEqual(['public', 'member']))
+  finishMember('retry')
+  expect(await m1).toBe(true)
+})

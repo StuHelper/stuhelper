@@ -80,11 +80,25 @@ type callbackInput struct {
 	Cookie string `cookie:"stuhelper_oidc"`
 }
 
+type oidcStartInput struct {
+	Body struct {
+		ReturnTo string `json:"return_to,omitempty" maxLength:"1024"`
+	}
+}
+
+type oidcStartOutput struct {
+	SetCookie []http.Cookie `header:"Set-Cookie"`
+	Body      struct {
+		AuthorizationURL string `json:"authorization_url"`
+	}
+}
+
 func (a *routes) oidcRoutes() {
 	policy := appcore.RoutePolicy{Auth: appcore.Public, Cache: appcore.CacheNoStore, Guard: appcore.Protected, Consent: appcore.Exempt}
 	login := op("GET", "/api/v1/auth/oidc/login", "oidcLogin")
 	login.DefaultStatus = http.StatusFound
 	appcore.Register(a.API, login, policy, a.beginOIDC)
+	appcore.Register(a.API, op("POST", "/api/v1/auth/oidc/start", "startOIDC"), policy, a.startOIDC)
 	callback := op("GET", "/api/v1/auth/oidc/callback", "oidcCallback")
 	callback.DefaultStatus = http.StatusFound
 	appcore.Register(a.API, callback, policy, a.finishOIDC)
@@ -108,18 +122,36 @@ func (a *routes) stateCookie(value string) http.Cookie {
 	return http.Cookie{Name: "stuhelper_oidc", Path: "/api/v1/auth/oidc", Value: value, MaxAge: age, Secure: secure, HttpOnly: true, SameSite: http.SameSiteLaxMode}
 }
 
-func (a *routes) beginOIDC(_ context.Context, in *oidcLoginInput) (*redirect, error) {
+func (a *routes) createOIDCFlow(rawReturnTo string) (string, http.Cookie, error) {
 	if a.oidc == nil {
-		return nil, appcore.NotFound()
+		return "", http.Cookie{}, appcore.NotFound()
 	}
 	flow := loginState{State: rand.Text(), Nonce: rand.Text(), Verifier: oauth2.GenerateVerifier(),
-		ReturnTo: returnPath(in.ReturnTo), Expires: time.Now().Add(5 * time.Minute).Unix()}
+		ReturnTo: returnPath(rawReturnTo), Expires: time.Now().Add(5 * time.Minute).Unix()}
 	signed, err := a.oidc.codec.Encode(flow)
+	if err != nil {
+		return "", http.Cookie{}, err
+	}
+	location := a.oidc.oauth.AuthCodeURL(flow.State, oidc.Nonce(flow.Nonce), oauth2.S256ChallengeOption(flow.Verifier))
+	return location, a.stateCookie(signed), nil
+}
+
+func (a *routes) beginOIDC(_ context.Context, in *oidcLoginInput) (*redirect, error) {
+	location, cookie, err := a.createOIDCFlow(in.ReturnTo)
 	if err != nil {
 		return nil, err
 	}
-	location := a.oidc.oauth.AuthCodeURL(flow.State, oidc.Nonce(flow.Nonce), oauth2.S256ChallengeOption(flow.Verifier))
-	return &redirect{Location: location, SetCookie: []http.Cookie{a.stateCookie(signed)}}, nil
+	return &redirect{Location: location, SetCookie: []http.Cookie{cookie}}, nil
+}
+
+func (a *routes) startOIDC(_ context.Context, in *oidcStartInput) (*oidcStartOutput, error) {
+	location, cookie, err := a.createOIDCFlow(in.Body.ReturnTo)
+	if err != nil {
+		return nil, err
+	}
+	out := &oidcStartOutput{SetCookie: []http.Cookie{cookie}}
+	out.Body.AuthorizationURL = location
+	return out, nil
 }
 
 func (a *routes) clearOIDCCookie(err error) error {

@@ -270,6 +270,9 @@ func modify(ctx context.Context, a *app.API, action, id, key string, expected in
 		if action != "request" && uid != r.uid {
 			return app.Forbidden()
 		}
+		if prob := a.CheckGuardScope(ctx, action+"Resource", r.school); prob != nil {
+			return prob
+		}
 		return nil
 	}}, func(tx pgx.Tx) (receipt, error) {
 		if expected != 0 && expected != r.Revision {

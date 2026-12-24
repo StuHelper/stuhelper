@@ -81,9 +81,10 @@ type (
 	Codec[T any]       = appcore.Codec[T]
 	Tx                 = appcore.Tx
 	Conn               = appcore.Conn
-	GuardInput         = appcore.GuardInput
-	FileTransferInput  = appcore.FileTransferInput
-	FileTransferResult = appcore.FileTransferResult
+	GuardInput          = appcore.GuardInput
+	FileTransferInput   = appcore.FileTransferInput
+	FileTransferOutcome = appcore.FileTransferOutcome
+	FileTransferResult  = appcore.FileTransferResult
 	RequestObservation = appcore.RequestObservation
 	ErrorObservation   = appcore.ErrorObservation
 )

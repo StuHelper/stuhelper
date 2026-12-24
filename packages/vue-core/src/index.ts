@@ -47,7 +47,7 @@ type User = components['schemas']['Principal']
 export interface AppOptions {
   extensions?: ClientExtension[]
 }
-function hasPermission(user: User | undefined, permission: string, globalOnly?: boolean) {
+export function hasPermission(user: User | undefined, permission: string, globalOnly?: boolean) {
   if (!user) return false
   if (user.is_super_admin) return true
   if (!globalOnly) return user.permissions.includes(permission)
@@ -162,6 +162,42 @@ export function useNavigation() {
 }
 export function oidcLoginUrl(returnTo = location.pathname + location.search) {
   return '/api/v1/auth/oidc/login?return_to=' + encodeURIComponent(returnTo)
+}
+function isSafeRedirectUrl(raw: string) {
+  try {
+    const parsed = new URL(raw, location.origin)
+    if (parsed.protocol === 'https:') return true
+    if (
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === '127.0.0.1' ||
+        parsed.hostname === 'localhost' ||
+        parsed.hostname === '::1' ||
+        parsed.hostname === '[::1]')
+    ) {
+      return true
+    }
+    return false
+  } catch {
+    return false
+  }
+}
+export function useOidcLogin() {
+  const start = useScopedMutation<string | undefined, void>(async (http, returnTo) => {
+    const target = returnTo ?? location.pathname + location.search
+    const { data } = await http.api().POST('/api/v1/auth/oidc/start', {
+      body: { return_to: target },
+    })
+    const url = data?.authorization_url ?? ''
+    if (!isSafeRedirectUrl(url)) throw new HttpError(500, 'internal')
+    location.assign(url)
+  })
+  function handleClick(event: MouseEvent, returnTo?: string) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0)
+      return
+    event.preventDefault()
+    if (!start.isPending.value) start.mutate(returnTo)
+  }
+  return { ...start, handleClick }
 }
 export function createStuHelperRouter(routes: ClientRoute[]) {
   return createRouter({
@@ -546,10 +582,14 @@ export function createShell(
         try {
           let request = pending.get(locale)
           if (!request) {
-            request = lazy
-              .load(locale)
-              .then((bundle) => {
-                i18n.global.setLocaleMessage(locale, merge(locale, bundle))
+            request = Promise.all([
+              lazy.load(locale),
+              ...extensions.map((ext) => ext.loadI18nBundle?.(locale) ?? Promise.resolve(undefined)),
+            ])
+              .then(([bundle, ...extBundles]) => {
+                const combined = merge(locale, bundle)
+                for (const extra of extBundles) if (extra) Object.assign(combined, extra)
+                i18n.global.setLocaleMessage(locale, combined)
               })
               .finally(() => pending.delete(locale))
             pending.set(locale, request)

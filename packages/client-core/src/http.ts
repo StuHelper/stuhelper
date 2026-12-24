@@ -54,41 +54,67 @@ export type ChallengeHandler = (
   response: Response,
   ctx?: ChallengeContext,
 ) => Promise<'retry' | 'cancel' | 'pending'>
+function parseChallengeMode(response: Response): string {
+  const hdr = response.headers.get('X-Guard-Challenge') ?? ''
+  const mm = /mode=(public|member)/.exec(hdr)
+  if (mm) return mm[1]!
+  const sm = /scope=(auth|read|write|download)/.exec(hdr)
+  if (sm && sm[1] === 'auth') return 'public'
+  return 'member'
+}
 export class GuardChallengeCoordinator {
   private active?: Promise<boolean>
+  private activeMode?: string
   private controller?: AbortController
   constructor(private handler?: ChallengeHandler) {}
   reset() {
     const previous = this.controller
     this.controller = undefined
     this.active = undefined
+    this.activeMode = undefined
     previous?.abort(new DOMException('Session changed', 'AbortError'))
   }
   async resolve(response: Response, ctx?: { signal?: AbortSignal; http?: HttpClient }) {
     if (!this.handler) return false
-    if (ctx?.signal?.aborted) throw new DOMException('Session changed', 'AbortError')
-    if (!this.active) {
-      const controller = new AbortController()
-      this.controller = controller
-      const promise = this.wait(response, this.handler, controller.signal, ctx?.http).finally(() => {
-        if (this.active === promise) this.active = undefined
-        if (this.controller === controller) this.controller = undefined
-      })
-      // Avoid unhandledRejection when all callers abort via session switch before handler settles.
-      promise.catch(() => {})
-      this.active = promise
-    }
-    const active = this.active
     const signal = ctx?.signal
-    if (!signal) return active
-    return await new Promise<boolean>((resolve, reject) => {
+    if (signal?.aborted) throw new DOMException('Session changed', 'AbortError')
+    const mode = parseChallengeMode(response)
+    for (;;) {
+      if (signal?.aborted) throw new DOMException('Session changed', 'AbortError')
+      if (this.active && this.activeMode !== mode) {
+        await this.awaitWithSignal(this.active, signal).catch(() => {})
+        continue
+      }
+      if (!this.active) {
+        const controller = new AbortController()
+        this.controller = controller
+        this.activeMode = mode
+        const promise = this.wait(response, this.handler, controller.signal, ctx?.http).finally(
+          () => {
+            if (this.active === promise) {
+              this.active = undefined
+              this.activeMode = undefined
+            }
+            if (this.controller === controller) this.controller = undefined
+          },
+        )
+        // Avoid unhandledRejection when all callers abort via session switch before handler settles.
+        promise.catch(() => {})
+        this.active = promise
+      }
+      return await this.awaitWithSignal(this.active, signal)
+    }
+  }
+  private awaitWithSignal<T>(target: Promise<T>, signal?: AbortSignal): Promise<T> {
+    if (!signal) return target
+    return new Promise<T>((resolve, reject) => {
       const onAbort = () => reject(new DOMException('Session changed', 'AbortError'))
       if (signal.aborted) {
         onAbort()
         return
       }
       signal.addEventListener('abort', onAbort, { once: true })
-      active.then(
+      target.then(
         (value) => {
           signal.removeEventListener('abort', onAbort)
           resolve(value)
@@ -482,7 +508,11 @@ export class HttpClient {
       const entry = get ? this.cache.get(key) : undefined
       const headers = request.headers
       headers.set('Accept-Language', scope.locale)
-      const authFlow = ['/api/v1/auth/login', '/api/v1/auth/logout'].includes(parsed.pathname)
+      const authFlow = [
+        '/api/v1/auth/login',
+        '/api/v1/auth/logout',
+        '/api/v1/auth/oidc/start',
+      ].includes(parsed.pathname)
       const sessionCheck = parsed.pathname === '/api/v1/auth/session'
       if (entry) headers.set('If-None-Match', entry.tag)
       const checkSession = (expectedSession = session) => {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Bell, Check, Globe, LogOut, Monitor, Settings, UserRound } from 'lucide-vue-next'
-import { useCapabilities, useTheme, type ThemeChoice } from '@stuhelper/vue-core'
+import { useCapabilities, useOidcLogin, useTheme, type ThemeChoice } from '@stuhelper/vue-core'
 import SheetDialog from '../../shared/ui/SheetDialog.vue'
 import SignIn from '../../features/account/SignIn.vue'
 import {
@@ -52,6 +52,7 @@ function chooseTheme(value: unknown) {
   if (value === 'system' || value === 'light' || value === 'dark') setThemeChoice(value)
 }
 const { change: chooseLocale, localeOptions } = useLocaleChange()
+const oidcStart = useOidcLogin()
 </script>
 
 <template>
@@ -146,6 +147,8 @@ const { change: chooseLocale, localeOptions } = useLocaleChange()
     class="btn btn-sm btn-primary"
     data-testid="sign-in"
     :href="signInUrl"
+    :aria-busy="oidcStart.isPending.value || undefined"
+    @click="oidcStart.handleClick($event, returnTo)"
   >
     {{ t('account.signIn') }}
   </a>

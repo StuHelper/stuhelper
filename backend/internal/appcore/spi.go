@@ -102,11 +102,14 @@ func (a *API) River() *river.Client[pgx.Tx] { return a.river }
 func (a *API) Config() Config               { return a.cfg }
 
 type GuardInput struct {
-	Request   *http.Request
-	Principal Principal
-	Class     GuardClass
-	Operation string
-	ClientIP  string
+	Request       *http.Request
+	Principal     Principal
+	Class         GuardClass
+	Operation     string
+	ClientIP      string
+	School        string
+	ScopeOnly     bool
+	Preauthorized bool
 }
 
 type GuardHook interface {
@@ -125,9 +128,17 @@ type FileTransferInput struct {
 	Principal    Principal
 }
 
+type FileTransferOutcome struct {
+	Completed    bool
+	Aborted      bool
+	BytesWritten int64
+	Status       int
+}
+
 type FileTransferResult struct {
-	Body io.ReadSeekCloser
-	Size int64
+	Body     io.ReadSeekCloser
+	Size     int64
+	OnFinish func(context.Context, FileTransferOutcome)
 }
 
 // FileTransferHook optionally transforms a member file stream before delivery

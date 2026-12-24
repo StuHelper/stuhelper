@@ -165,7 +165,7 @@ SELECT EXISTS(SELECT 1
     AND b.object_key=sqlc.arg(object_key)::text AND b.storage_driver=sqlc.arg(driver)::text);
 
 -- name: ResolveResourceFile :one
-SELECT b.object_key,f.display_name,m.mime_type,b.size_bytes,s.slug,coalesce(p.slug,'')::text AS campus,b.storage_driver
+SELECT b.object_key,f.display_name,m.mime_type,b.size_bytes,s.slug,coalesce(p.slug,'')::text AS campus,b.storage_driver,r.short_code
  FROM core.resource_files f JOIN core.resource_versions v ON v.id=f.version_id JOIN core.resources r ON r.id=v.resource_id
  JOIN core.schools s ON s.id=r.school_id LEFT JOIN core.campuses p ON p.id=r.campus_id
  JOIN core.media_assets m ON m.id=f.media_asset_id JOIN core.media_blobs b ON b.id=m.blob_id WHERE f.id=sqlc.arg(id)::text::uuid

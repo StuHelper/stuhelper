@@ -6,12 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -426,9 +428,17 @@ func TestTrustedProxyClientIPAndGuardInput(t *testing.T) {
 			wantIP:     "2001:db8::5",
 		},
 		{
-			name:       "trusted proxy rejects malformed right hop and falls back",
+			name:       "trusted proxy rejects malformed right hop and falls back without trusting X-Real-IP",
 			remoteAddr: "172.18.0.5:12345",
 			xff:        "203.0.113.7, garbage",
+			xRealIP:    "203.0.113.9",
+			wantIP:     "172.18.0.5",
+		},
+		{
+			name:       "trusted proxy all-trusted XFF chain does not fall back to X-Real-IP",
+			remoteAddr: "172.18.0.5:12345",
+			xff:        "10.0.0.1, 172.18.0.9",
+			xRealIP:    "203.0.113.9",
 			wantIP:     "172.18.0.5",
 		},
 	}
@@ -455,5 +465,83 @@ func TestTrustedProxyClientIPAndGuardInput(t *testing.T) {
 		if last.Operation != "guardProbeOp" || last.ClientIP != tc.wantIP {
 			t.Fatalf("%s: guard input=%+v want op=guardProbeOp ip=%q", tc.name, last, tc.wantIP)
 		}
+	}
+}
+
+type nopSeekCloser struct{ *bytes.Reader }
+
+func (nopSeekCloser) Close() error { return nil }
+
+type transformHookA struct{}
+
+func (*transformHookA) Capability() string { return "test.transform.a" }
+func (*transformHookA) Register(*API)      {}
+func (*transformHookA) TransformFile(_ context.Context, _ FileTransferInput, _ func() (io.ReadCloser, error)) (*FileTransferResult, bool, error) {
+	data := []byte("hello")
+	return &FileTransferResult{Body: nopSeekCloser{bytes.NewReader(data)}, Size: int64(len(data))}, true, nil
+}
+
+type transformHookB struct{}
+
+func (*transformHookB) Capability() string { return "test.transform.b" }
+func (*transformHookB) Register(*API)      {}
+func (*transformHookB) TransformFile(_ context.Context, _ FileTransferInput, open func() (io.ReadCloser, error)) (*FileTransferResult, bool, error) {
+	rc, err := open()
+	if err != nil {
+		return nil, false, err
+	}
+	defer func() { _ = rc.Close() }()
+	_, _ = io.ReadAll(rc) // exhaust previous body, then decline transform
+	return nil, false, nil
+}
+
+func TestTransformFileRewindsAfterNonTransformingHook(t *testing.T) {
+	a, err := New(nil, &transformHookA{}, &transformHookB{}).Build(Config{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, ok, err := a.TransformFile(t.Context(), FileTransferInput{FileName: "a.txt", MimeType: "text/plain", Size: 1}, func() (io.ReadCloser, error) {
+		return io.NopCloser(strings.NewReader("x")), nil
+	})
+	if err != nil || !ok || res == nil {
+		t.Fatalf("expected transformed result, ok=%v err=%v", ok, err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	got, err := io.ReadAll(res.Body)
+	if err != nil || string(got) != "hello" || res.Size != 5 {
+		t.Fatalf("expected rewound 5-byte body 'hello', got %q (size=%d err=%v)", string(got), res.Size, err)
+	}
+}
+
+func TestProblemHeadersPropagatedByHumaHandlerAndDownloadTickets(t *testing.T) {
+	a := NewAPI(Config{CursorKey: strings.Repeat("k", 32)})
+	Register(a, op("GET", "/rate-limit-hdr", "rateLimitHdrOp"), RoutePolicy{
+		Auth: Public, Cache: CacheNoStore, Guard: None, Consent: Exempt,
+	}, func(context.Context, *struct{}) (*struct{}, error) {
+		p := NewError(http.StatusTooManyRequests, "rate_limited", "slow down")
+		p.Headers = http.Header{"Retry-After": {"42"}}
+		return nil, p
+	})
+
+	w := httptest.NewRecorder()
+	a.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/rate-limit-hdr", nil))
+	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") != "42" {
+		t.Fatalf("expected 429 with Retry-After=42, got %d hdr=%v", w.Code, w.Header())
+	}
+
+	tok, err := a.MintDownloadTicket("u1", "/api/v1/resources/abc/files/f1/download", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	goodReq := httptest.NewRequest(http.MethodGet, "/api/v1/resources/abc/files/f1/download?ticket="+tok, nil)
+	if !a.verifyDownloadTicket(goodReq, "u1") {
+		t.Fatal("expected valid download ticket for matching user and path")
+	}
+	if a.verifyDownloadTicket(goodReq, "u2") {
+		t.Fatal("ticket must not validate for different user")
+	}
+	wrongPath := httptest.NewRequest(http.MethodGet, "/api/v1/resources/abc/files/f2/download?ticket="+tok, nil)
+	if a.verifyDownloadTicket(wrongPath, "u1") {
+		t.Fatal("ticket must not validate for different path")
 	}
 }

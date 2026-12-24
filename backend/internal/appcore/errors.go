@@ -29,6 +29,13 @@ func (p *Problem) Error() string { return p.Detail }
 
 func (p *Problem) GetStatus() int { return p.Status }
 
+func (p *Problem) GetHeaders() http.Header {
+	if p.Headers == nil {
+		p.Headers = make(http.Header)
+	}
+	return p.Headers
+}
+
 func (p *Problem) ContentType(string) string { return "application/problem+json" }
 
 func NewError(status int, code, detail string) *Problem {
@@ -38,7 +45,7 @@ func NewError(status int, code, detail string) *Problem {
 	if status >= 500 {
 		return ServerError(context.Background(), status, "handler", nil)
 	}
-	return &Problem{Type: "urn:stuhelper:error:" + code, Title: http.StatusText(status), Status: status, Code: code, Detail: detail}
+	return &Problem{Headers: make(http.Header), Type: "urn:stuhelper:error:" + code, Title: http.StatusText(status), Status: status, Code: code, Detail: detail}
 }
 
 type SafeDiagnostic interface{ LogAttrs() []slog.Attr }
@@ -93,7 +100,7 @@ func ServerError(ctx context.Context, status int, operation string, cause error)
 }
 func serverProblem(status int) *Problem {
 	title := http.StatusText(status)
-	return &Problem{Type: "urn:stuhelper:error:internal", Title: title, Detail: title, Status: status, Code: "internal"}
+	return &Problem{Headers: make(http.Header), Type: "urn:stuhelper:error:internal", Title: title, Detail: title, Status: status, Code: "internal"}
 }
 
 func Invalid() *Problem { return NewError(422, "invalid", "Invalid input") }
@@ -101,7 +108,7 @@ func Invalid() *Problem { return NewError(422, "invalid", "Invalid input") }
 func Conflict() *Problem { return NewError(409, "conflict", "Revision or request mismatch") }
 
 func canceled() *Problem {
-	return &Problem{Type: "urn:stuhelper:error:internal", Title: "Client Closed Request", Status: 499, Code: "internal", Detail: "Request canceled"}
+	return &Problem{Headers: make(http.Header), Type: "urn:stuhelper:error:internal", Title: "Client Closed Request", Status: 499, Code: "internal", Detail: "Request canceled"}
 }
 
 // Use the same problem schema for Huma validation and domain failures.

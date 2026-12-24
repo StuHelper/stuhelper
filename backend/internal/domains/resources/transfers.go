@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -57,10 +58,19 @@ func extendPackageDeadline(ctx huma.Context) []error {
 func (*packageInput) Resolve(ctx huma.Context) []error    { return extendPackageDeadline(ctx) }
 func (*packageDownload) Resolve(ctx huma.Context) []error { return extendPackageDeadline(ctx) }
 
+type downloadTicketResult struct {
+	Path string `json:"download_path"`
+}
+
+type downloadTicketInput struct {
+	ID   string `path:"file_id" format:"uuid"`
+	Detail
+}
+
 type object struct {
-	key, name, mime, school string
-	driver                  objectstore.Driver
-	size                    int64
+	key, name, mime, school, code string
+	driver                        objectstore.Driver
+	size                          int64
 }
 type lookup struct{ id, code, school, version, resource string }
 
@@ -89,6 +99,7 @@ func (e *Extension) resolve(ctx context.Context, q *sqlc.Queries, i lookup) (obj
 	o.key, o.name, o.mime, o.size = row.ObjectKey, row.DisplayName, row.MimeType, row.SizeBytes
 	s, c, driver := row.Slug, row.Campus, row.StorageDriver
 	o.school = s
+	o.code = row.ShortCode
 	if err != nil {
 		return o, app.ResourceError(err)
 	}
@@ -145,10 +156,15 @@ func parseRange(s string, n int64) (int64, int64, error) {
 	return 0, 0, huma.ErrorWithHeaders(app.NewError(416, "range_not_satisfiable", "Invalid byte range"), http.Header{"Content-Range": {fmt.Sprintf("bytes */%d", n)}, "Accept-Ranges": {"bytes"}})
 }
 
-func (e *Extension) serve(ctx context.Context, a *app.API, i lookup, span string, inline bool) (*huma.StreamResponse, error) {
+func (e *Extension) serve(ctx context.Context, a *app.API, opID string, i lookup, span string, inline bool) (*huma.StreamResponse, error) {
 	o, err := e.resolve(ctx, a.Queries(), i)
 	if err != nil {
 		return nil, err
+	}
+	if i.version == "" {
+		if prob := a.CheckGuardScope(ctx, opID, o.school); prob != nil {
+			return nil, prob
+		}
 	}
 	if inline && !attachment.Safe(o.mime) {
 		return nil, app.NewError(415, "unsupported_media_type", "Preview unavailable")
@@ -156,7 +172,7 @@ func (e *Extension) serve(ctx context.Context, a *app.API, i lookup, span string
 	if i.version == "" {
 		res, transformed, err := a.TransformFile(ctx, app.FileTransferInput{
 			School:       o.school,
-			ResourceCode: i.code,
+			ResourceCode: o.code,
 			FileID:       i.id,
 			FileName:     o.name,
 			MimeType:     o.mime,
@@ -170,21 +186,25 @@ func (e *Extension) serve(ctx context.Context, a *app.API, i lookup, span string
 			return nil, err
 		}
 		if transformed {
-			start, n, rerr := parseRange(span, res.Size)
-			if rerr != nil {
-				_ = res.Body.Close()
-				return nil, rerr
-			}
-			if span != "" {
-				if _, serr := res.Body.Seek(start, io.SeekStart); serr != nil {
-					_ = res.Body.Close()
-					return nil, serr
-				}
-			}
-			return attachment.Stream(o.name, o.mime, inline, start, n, res.Size, span != "", func(w io.Writer) error {
+			return attachment.StreamNoRange(o.name, o.mime, inline, res.Size, func(w io.Writer) error {
 				defer func() { _ = res.Body.Close() }()
-				_, err := io.CopyN(w, res.Body, n)
-				return err
+				written, copyErr := io.CopyN(w, res.Body, res.Size)
+				if res.OnFinish != nil {
+					outcome := app.FileTransferOutcome{
+						BytesWritten: written,
+						Status:       http.StatusOK,
+					}
+					if copyErr == nil {
+						outcome.Completed = true
+					} else if errors.Is(ctx.Err(), context.Canceled) {
+						outcome.Aborted = true
+						outcome.Status = 499
+					} else {
+						outcome.Status = http.StatusInternalServerError
+					}
+					res.OnFinish(context.WithoutCancel(ctx), outcome)
+				}
+				return copyErr
 			}), nil
 		}
 	}
@@ -296,24 +316,45 @@ func (e *Extension) createPackage(ctx context.Context, a *app.API, i *packageInp
 			Drivers: drivers,
 		})
 		p.Path = "/api/v1/schools/" + i.School + "/resources/packages/" + p.ID + "/download"
+		if err == nil {
+			if tok, tokErr := a.MintDownloadTicket(uid, p.Path, time.Minute); tokErr == nil {
+				p.Path += "?ticket=" + url.QueryEscape(tok)
+			}
+		}
 		return p, err
 	})
 }
 
 func (e *Extension) transfers(a *app.API) {
 	for _, action := range []string{"download", "preview"} {
-		app.Register(a, streamOp(base+"/{short_code}/files/{file_id}/"+action, action+"ResourceFile"), write, func(ctx context.Context, i *memberFile) (*huma.StreamResponse, error) {
-			return e.serve(ctx, a, lookup{id: i.ID, code: i.Code, school: i.School}, i.Range, action == "preview")
+		opID := action + "ResourceFile"
+		app.Register(a, streamOp(base+"/{short_code}/files/{file_id}/"+action, opID), write, func(ctx context.Context, i *memberFile) (*huma.StreamResponse, error) {
+			return e.serve(ctx, a, opID, lookup{id: i.ID, code: i.Code, school: i.School}, i.Range, action == "preview")
 		})
 	}
+	app.Register(a, op("POST", base+"/{short_code}/files/{file_id}/download-ticket", "createResourceFileDownloadTicket"), write, func(ctx context.Context, i *downloadTicketInput) (*out[downloadTicketResult], error) {
+		o, err := e.resolve(ctx, a.Queries(), lookup{id: i.ID, code: i.Code, school: i.School})
+		if err != nil {
+			return nil, err
+		}
+		if prob := a.CheckGuardScope(ctx, "downloadResourceFile", o.school); prob != nil {
+			return nil, prob
+		}
+		dlPath := base + "/" + i.Code + "/files/" + i.ID + "/download"
+		tok, err := a.MintDownloadTicket(app.Current(ctx).ID, dlPath, time.Minute)
+		if err != nil {
+			return nil, err
+		}
+		return reply(downloadTicketResult{Path: dlPath + "?ticket=" + url.QueryEscape(tok)}, nil)
+	})
 	app.Register(a, streamOp(adminPath+"/versions/{version_id}/files/{file_id}/preview", "previewAdminResourceFile"), app.AdminPolicy("moderation.decide", app.ScopeResource), func(ctx context.Context, i *AdminFile) (*huma.StreamResponse, error) {
-		return e.serve(ctx, a, lookup{id: i.ID, version: i.Version}, i.Range, true)
+		return e.serve(ctx, a, "previewAdminResourceFile", lookup{id: i.ID, version: i.Version}, i.Range, true)
 	})
 	app.Register(a, streamOp(adminPath+"/{id}/versions/{version_id}/files/{file_id}/preview", "previewManagedResourceFile"), app.AdminPolicy(moderate, app.ScopeResource), func(ctx context.Context, i *struct {
 		AdminFile
 		Resource string `path:"id" format:"uuid"`
 	}) (*huma.StreamResponse, error) {
-		return e.serve(ctx, a, lookup{id: i.ID, version: i.Version, resource: i.Resource}, i.Range, true)
+		return e.serve(ctx, a, "previewManagedResourceFile", lookup{id: i.ID, version: i.Version, resource: i.Resource}, i.Range, true)
 	})
 	app.Register(a, op("POST", schoolPath+"/packages", "packageResources"), write, func(ctx context.Context, i *packageInput) (*out[packageResult], error) {
 		return reply(e.createPackage(ctx, a, i))
@@ -336,15 +377,17 @@ func (e *Extension) transfers(a *app.API) {
 				}
 				var src io.ReadCloser
 				var entrySize int64
+				var onFinish func(context.Context, app.FileTransferOutcome)
 				res, transformed, err := a.TransformFile(ctx, app.FileTransferInput{
-					School:    o.school,
-					FileID:    ids[j],
-					FileName:  o.name,
-					MimeType:  o.mime,
-					Size:      o.size,
-					Inline:    false,
-					InPackage: true,
-					Principal: principal,
+					School:       o.school,
+					ResourceCode: o.code,
+					FileID:       ids[j],
+					FileName:     o.name,
+					MimeType:     o.mime,
+					Size:         o.size,
+					Inline:       false,
+					InPackage:    true,
+					Principal:    principal,
 				}, func() (io.ReadCloser, error) {
 					return o.driver.Open(ctx, o.key)
 				})
@@ -354,6 +397,7 @@ func (e *Extension) transfers(a *app.API) {
 				if transformed {
 					src = res.Body
 					entrySize = res.Size
+					onFinish = res.OnFinish
 				} else {
 					src, err = o.driver.Open(ctx, o.key)
 					if err != nil {
@@ -364,10 +408,28 @@ func (e *Extension) transfers(a *app.API) {
 				dst, err := z.CreateHeader(&zip.FileHeader{Name: fmt.Sprintf("%02d-%s", j+1, o.name), Method: zip.Store})
 				if err != nil {
 					_ = src.Close()
+					if onFinish != nil {
+						onFinish(context.WithoutCancel(ctx), app.FileTransferOutcome{Status: http.StatusInternalServerError})
+					}
 					return err
 				}
-				_, err = io.CopyN(dst, src, entrySize)
+				written, err := io.CopyN(dst, src, entrySize)
 				_ = src.Close()
+				if onFinish != nil {
+					outcome := app.FileTransferOutcome{
+						BytesWritten: written,
+						Status:       http.StatusOK,
+					}
+					if err == nil {
+						outcome.Completed = true
+					} else if errors.Is(ctx.Err(), context.Canceled) {
+						outcome.Aborted = true
+						outcome.Status = 499
+					} else {
+						outcome.Status = http.StatusInternalServerError
+					}
+					onFinish(context.WithoutCancel(ctx), outcome)
+				}
 				if err != nil {
 					return err
 				}

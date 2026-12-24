@@ -13,6 +13,7 @@ import AppSelect from '../../shared/ui/AppSelect.vue'
 import SheetDialog from '../../shared/ui/SheetDialog.vue'
 import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
 import Preview from './Preview.vue'
+import { download } from './api'
 import './resources.css'
 const route = useRoute(),
   { t } = useI18n()
@@ -38,6 +39,24 @@ const index = ref(0)
 watch(code, () => (index.value = 0))
 const file = computed(() => r.value?.version.files[index.value])
 const base = computed(() => '/api/v1/resources/' + code.value + '/files/' + file.value?.id)
+const downloadFile = useScopedMutation<{ code: string; fileId: string }>(
+  async (http, target) => {
+    const signal = http.binarySignal
+    const { data } = await http
+      .api()
+      .POST('/api/v1/resources/{short_code}/files/{file_id}/download-ticket', {
+        params: { path: { short_code: target.code, file_id: target.fileId } },
+      })
+    signal.throwIfAborted()
+    if (data?.download_path) download(data.download_path)
+  },
+)
+function onDownloadClick(event: MouseEvent) {
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
+  event.preventDefault()
+  if (!file.value || downloadFile.isPending.value) return
+  downloadFile.mutate({ code: code.value, fileId: file.value.id })
+}
 const dialog = ref(false),
   reason = ref(''),
   category = ref('spam'),
@@ -98,10 +117,20 @@ const send = useScopedMutation<Schema['RequestBody']>(async (http, body, key) =>
           <template v-if="file"
             ><div class="line split">
               <small>{{ file.mime_type }} · {{ format.bytes(file.size_bytes) }}</small
-              ><a class="btn btn-primary" :href="base + '/download'" download>{{
-                t('resources.download')
-              }}</a>
+              ><a
+                class="btn btn-primary"
+                :href="base + '/download'"
+                download
+                :aria-busy="downloadFile.isPending.value || undefined"
+                @click="onDownloadClick"
+                >{{ t('resources.download') }}</a
+              >
             </div>
+            <ErrorNotice
+              v-if="downloadFile.error.value"
+              :code="errorCode(downloadFile.error.value)"
+              :retryable="false"
+            />
             <Preview :key="file.id" :file="file" :url="base + '/preview'"
           /></template>
         </section>
