@@ -40,7 +40,7 @@
 - `HttpClient` 统一处理 JSON 和二进制请求。收到终止性 401 或 403 响应头就清空 L1，401 同时中止二进制操作。403 重新确认主体，只有同一主体仍获确认时才保留编辑。换号或会话失效会中止上传、下载和预览。组件清理时释放预览资源。
 - `useScopedMutation` 以会话和规范化的 JSON 入参识别重试。对象键排序，拒绝循环引用、非有限数字和非普通对象。网络异常或 5xx 后，同一会话重试相同输入复用 `Idempotency-Key`。成功、4xx、重置或更换输入后换键。
 - Web 使用 Vue 3、Reka UI 和 Lucide，支持 `zh-CN`、`en-US`、`fr-FR`、`ru-RU`、`ja-JP`、`ko-KR`、`es-ES`、`ar-EG`。中文随首屏加载，另外 7 种按语言懒加载，阿拉伯语启用 RTL。Admin 一次加载中英文，使用 Ant Design Vue，Tailwind CSS v4 只负责布局和间距。按路由、语言和依赖拆包，生产构建的 JS 分块目标为 < 500 kB。
-- 主题统一来自 `@stuhelper/design-tokens`。Web 和管理端分别使用 `tokens.gen.css` 和 `admin.gen.css`，管理端还通过 `ConfigProvider` 注入令牌。生成的 `miniprogram.gen.wxss` 和 `tokens.gen.ts` 供后续客户端使用。
+- 主题统一来自 `@stuhelper/design-tokens`。Web 和管理端分别使用 `tokens.gen.css` 和 `admin.gen.css`，管理端还通过 `ConfigProvider` 注入令牌。微信小程序导入生成的 `miniprogram.gen.wxss`，在页面根节点将主题变量映射到 TDesign。
 - 管理员在用户端读取未发布内容或隐私信息时，必须走独立的 `/api/v1/admin/...` 接口并强制 `no-store`，禁止混入普通读接口的私有缓存。
 
 ## 3. 数据库隔离、主键与对外标识
@@ -141,5 +141,5 @@ PostgreSQL 18 的 `core.visible_*` 视图统一定义公开可见性，收藏通
 | Hardening | 已完成 | 依赖约束、并发锁序、权限复核、会话隔离、分包、生成与测试门禁 |
 | M3d | 已完成 | 校园群组（`groups`）和开放平台（`open_platform`） |
 | M4 | 计划 | 扩展接入与运维验收。复核 `contentOverlay` 和 `guardChallengeHandler` 的实际调用，拟接入 `/metrics`、`SENTRY_DSN` 和 `UMAMI`。这些端点和配置当前未实现。 |
-| M5 | 进行中 | M5a 提供跨端认证、Web 上下文审核和管理端竖屏轻审核。小程序与原生应用及真机验证留待 M5b、M5c |
+| M5 | 进行中 | M5a 提供跨端认证、Web 上下文审核和管理端竖屏轻审核。M5b 提供原生微信小程序和自动化验收，真机验证与 M5c 原生应用待完成 |
 | M6 | 计划 | 一次性离线迁移、脱敏演练、全量对账与切流 |

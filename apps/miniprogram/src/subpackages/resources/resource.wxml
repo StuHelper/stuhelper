@@ -1,0 +1,22 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <view class="stack" wx:if="{{active}}">
+    <include src="../../components/status.wxml"/>
+    <view class="hero" wx:if="{{model.resource}}">
+      <view class="row">
+        <text class="title">{{model.resource.version.title}}</text>
+        <sh-mod-action module="resources" target="{{model.resource}}"/>
+      </view>
+      <text>{{model.resource.course_name}} · {{model.resource.uploader}}</text>
+      <text>{{model.resource.version.description}}</text>
+      <t-button data-action="save" bind:tap="act" size="small">{{msg['favorites.add']}}</t-button>
+    </view>
+    <view class="card" wx:for="{{model.resource.version.files}}" wx:key="id">
+      <text>{{item.display_name}}</text>
+      <text class="muted">{{item.mime_type}} · {{item.size_bytes}} B</text>
+      <t-button data-action="download" bind:tap="act" size="small" data-id="{{item.id}}" theme="primary">{{msg['resources.download']}}</t-button>
+    </view>
+    <include src="../../components/feedback.wxml"/>
+  </view>
+</view>

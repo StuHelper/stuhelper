@@ -1,0 +1,1 @@
+<t-button wx:if="{{visible}}" size="small" variant="text" icon="secured" theme="primary" catch:tap="open">{{caption}}</t-button>

@@ -1,0 +1,47 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <view class="stack" wx:if="{{active}}">
+    <include src="../../components/status.wxml"/>
+    <view class="card">
+      <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+        <t-form-item name="title" label="{{msg['academic.editor.title']}}"><t-input value="{{form.title}}" data-field="title" bind:change="change"/></t-form-item>
+        <t-textarea placeholder="{{msg['academic.editor.body']}}" value="{{form.body}}" data-field="body" bind:change="change" autosize/>
+        <t-cell title="{{msg['academic.editor.signed']}}"><t-switch slot="note" value="{{flags.signed}}" data-field="signed" bind:change="change"/></t-cell>
+      </t-form>
+    </view>
+    <view class="card" wx:if="{{!model.edit}}">
+      <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+        <text class="title">{{msg['academic.editor.term']}}</text>
+        <t-radio-group value="{{form.term}}" options="{{model.terms}}" data-field="term" bind:change="change"/>
+        <text wx:if="{{model.teachers.length}}" class="title">{{msg['academic.editor.teacher']}}</text>
+        <t-checkbox wx:for="{{model.teachers}}" wx:key="id" label="{{item.name}}" checked="{{flags[item.id]}}" data-field="{{item.id}}" bind:change="change"/>
+      </t-form>
+    </view>
+    <view class="card">
+      <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+        <view wx:for="{{model.dimensions}}" wx:key="*this">
+          <text>{{msg['academic.ratings.'+item+'.label']}}</text>
+          <t-rate value="{{form[item]*1 || 0}}" data-field="{{item}}" bind:change="change"/>
+          <text class="muted">{{msg['academic.ratings.'+item+'.level'+(form[item] || 0)]}}</text>
+        </view>
+      </t-form>
+    </view>
+    <view class="card">
+      <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+        <text class="title">{{msg['academic.assessment.title']}}</text>
+        <t-radio-group value="{{form.assessment}}" options="{{model.assessments}}" data-field="assessment" bind:change="change" allow-uncheck/>
+        <text class="title">{{msg['academic.grade.label']}}</text>
+        <text class="muted">{{msg['academic.grade.hint']}}</text>
+        <t-radio-group value="{{form.scale}}" options="{{model.scales}}" data-field="scale" data-action="scale" bind:change="change"/>
+        <t-input wx:if="{{form.scale==='percent'}}" data-field="score" value="{{form.score}}" label="{{msg['academic.grade.percentLabel']}}" type="number" bind:change="change"/>
+        <t-radio-group wx:if="{{form.scale==='two_level' || form.scale==='five_level'}}" data-field="score" value="{{form.score}}" options="{{form.scale==='two_level'?model.binary:model.levels}}" bind:change="change"/>
+      </t-form>
+    </view>
+    <view class="row">
+      <t-button data-action="save" bind:tap="act" size="small" wx:if="{{!model.edit}}">{{msg['academic.editor.saveDraft']}}</t-button>
+      <t-button data-action="publish" bind:tap="act" size="small" theme="primary">{{msg['academic.editor.publish']}}</t-button>
+    </view>
+    <include src="../../components/feedback.wxml"/>
+  </view>
+</view>

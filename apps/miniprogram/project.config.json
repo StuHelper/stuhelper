@@ -1,0 +1,13 @@
+{
+  "appid": "touristappid",
+  "projectname": "StuHelper",
+  "compileType": "miniprogram",
+  "miniprogramRoot": "dist/",
+  "srcMiniprogramRoot": "src/",
+  "setting": {
+    "es6": true,
+    "minified": true,
+    "ignoreUploadUnusedFiles": true,
+    "ignoreDevUnusedFiles": true
+  }
+}

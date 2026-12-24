@@ -1,0 +1,42 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <view class="stack" wx:if="{{active}}">
+    <include src="../../components/status.wxml"/>
+    <view class="card" wx:if="{{model.post.title}}">
+      <view class="row"><text>{{model.post.author.display_name || model.post.anonymous_label}}</text><sh-mod-action module="community" target="{{model.post}}"/></view>
+      <text class="headline">{{model.post.title}}</text>
+      <text class="body">{{model.post.body}}</text>
+      <text wx:if="{{model.post.mutual_aid}}">{{model.post.mutual_aid.location}} · {{model.post.mutual_aid.time_hint}} · {{model.post.mutual_aid.contact_hint}}</text>
+      <image wx:for="{{model.images}}" wx:key="*this" mode="widthFix" src="{{item}}"/>
+      <view class="row">
+        <t-button data-action="like" bind:tap="act" size="small" theme="{{model.post.liked?'primary':'default'}}">{{msg['community.like']}}</t-button>
+        <text>{{model.post.like_count}}</text>
+        <t-button data-action="favorite" bind:tap="act" size="small">{{msg['favorites.add']}}</t-button>
+        <t-button data-route="publish" bind:tap="link" size="small" variant="outline" wx:if="{{model.post.mine}}" data-code="{{model.post.short_code}}" data-school="{{model.post.school}}">{{msg['community.edit']}}</t-button>
+        <t-button data-action="flag" bind:tap="act" size="small">{{msg['academic.review.report']}}</t-button>
+      </view>
+    </view>
+    <view class="card" wx:for="{{model.items}}" wx:key="id">
+      <view class="row"><text>{{item.author.display_name || item.anonymous_label}}</text><sh-mod-action module="community" target="{{item}}"/></view>
+      <text>{{item.body}}</text>
+      <view class="row"><t-button data-action="target" bind:tap="act" size="small" data-id="{{item.id}}">{{msg['academic.review.reply']}}</t-button><t-button data-action="flag" bind:tap="act" size="small" data-id="{{item.id}}">{{msg['academic.review.report']}}</t-button></view>
+    </view>
+    <view class="card" wx:if="{{model.flag}}">
+      <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+        <t-radio-group value="{{form.category}}" options="{{model.categories}}" data-field="category" bind:change="change"/>
+        <t-textarea placeholder="{{msg['quick.reason']}}" value="{{form.reason}}" data-field="reason" bind:change="change" autosize/>
+        <t-button data-action="report" bind:tap="act" size="small" theme="danger">{{msg['academic.review.report']}}</t-button>
+      </t-form>
+    </view>
+    <view class="card" wx:if="{{model.post && !model.post.locked}}">
+      <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+        <t-button data-action="target" bind:tap="act" size="small" wx:if="{{form.parent}}">{{msg['academic.replies.cancelTarget']}}</t-button>
+        <t-textarea placeholder="{{msg['academic.replies.placeholder']}}" value="{{form.body}}" data-field="body" bind:change="change" autosize/>
+        <t-cell title="{{msg['community.anonymous']}}"><t-switch slot="note" value="{{flags.anonymous}}" data-field="anonymous" bind:change="change"/></t-cell>
+        <t-button data-action="reply" bind:tap="act" size="small" theme="primary">{{msg['academic.review.reply']}}</t-button>
+      </t-form>
+    </view>
+    <include src="../../components/feedback.wxml"/>
+  </view>
+</view>

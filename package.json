@@ -6,9 +6,9 @@
   "scripts": {
     "check:i18n": "node scripts/check-i18n.mjs",
     "i18n:diff": "node scripts/i18n-diff.mjs",
-    "typecheck": "vue-tsc --noEmit",
+    "typecheck": "vue-tsc --noEmit && pnpm --filter @stuhelper/miniprogram typecheck",
     "lint": "eslint apps packages --max-warnings 0",
-    "test": "vitest run packages apps/web apps/admin",
+    "test": "vitest run packages apps/web apps/admin apps/miniprogram",
     "build": "pnpm --filter @stuhelper/web build && pnpm --filter @stuhelper/admin build",
     "test:e2e": "node e2e/run.mjs"
   },

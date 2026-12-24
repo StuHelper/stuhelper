@@ -9,5 +9,6 @@
     "types": ["vite/client", "node"],
     "lib": ["ES2022", "DOM", "DOM.Iterable"]
   },
+  "exclude": ["apps/miniprogram", "apps/native"],
   "include": ["apps/**/*.ts", "apps/**/*.vue", "packages/**/*.ts", "packages/**/*.vue"]
 }

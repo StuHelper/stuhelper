@@ -1,0 +1,228 @@
+import { it, expect, vi, afterEach } from 'vitest'
+import { VIOLATION_CATEGORIES } from '@stuhelper/client-core'
+import type { WechatRequestOptions } from '@stuhelper/client-core/miniprogram'
+import type { Schema } from '../../runtime/session'
+import { validDecision, needsCategory } from './rules'
+
+const id = '00000000-0000-4000-8000-000000000011'
+const scope = { school: 'east', campus: 'north', module: 'groups', group_id: id }
+function principal(group_id = '*'): Schema['Principal'] {
+  return {
+    id,
+    display_name: 'test',
+    username: 'test',
+    permissions: [],
+    is_super_admin: false,
+    consent_required: false,
+    closure_effective_at: null,
+    grants: ['groups.moderate', 'moderation.decide', 'community.author.read'].map((permission) => ({
+      ...scope,
+      permission,
+      group_id,
+      module: '*',
+    })),
+  }
+}
+const spec: Schema['KindSpec'] = {
+  actions: ['reject', 'hide', 'remove'],
+  batch_actions: [],
+  kind: 'community_post_report',
+  module: 'community',
+  proposal_mode: 'none',
+  quick_approve: 'reject',
+  quick_hide: 'hide',
+  quick_reject: 'hide',
+}
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.resetModules()
+})
+it('separates the four grant dimensions and only matches scoped group moderation', async () => {
+  const { access } = await import('../../runtime/session')
+  const target = { ...scope, id, state: 'published', revision: 1, anonymous: true }
+  const restricted = principal(id)
+  expect(access(restricted, 'groups', target)).toMatchObject({ direct: true, decide: false })
+  expect(access(restricted, 'groups', { ...target, id: 'other' }).direct).toBe(false)
+  expect(access(restricted, 'community', target).reveal).toBeUndefined()
+  expect(access(principal(), 'community', target).reveal).toContain('/author-reveal')
+  expect(access(principal(), 'groups', { ...target, campus: 'south' }).decide).toBe(false)
+  expect(access(principal(), 'groups', { ...target, school: 'west' }).direct).toBe(false)
+  const reviewer = principal()
+  reviewer.grants.forEach((g) => (g.module = 'reviews'))
+  expect(access(reviewer, 'community', target).decide).toBe(false)
+})
+it('uses the kind quick action and requires real categories and nonblank reasons', () => {
+  const user = principal()
+  expect(VIOLATION_CATEGORIES).toHaveLength(24)
+  const command = { reason: 'valid', decision: 'reject' }
+  expect(validDecision(user, spec.actions, command, spec)).toBe(true)
+  expect(validDecision(user, spec.actions, { ...command, reason: '  ' }, spec)).toBe(false)
+  expect(
+    validDecision(
+      { ...user, is_super_admin: true },
+      spec.actions,
+      { ...command, reason: '' },
+      spec,
+    ),
+  ).toBe(true)
+  for (const decision of ['remove', 'hide']) {
+    expect(
+      validDecision(user, spec.actions, { ...command, decision, category: 'invalid' }, spec),
+    ).toBe(false)
+    expect(
+      validDecision(user, spec.actions, { ...command, decision, category: 'spam' }, spec),
+    ).toBe(true)
+  }
+  expect(needsCategory('approve', { ...spec, quick_approve: '' })).toBe(true)
+  expect(needsCategory('reject', { ...spec, quick_approve: 'approve' })).toBe(true)
+})
+
+async function mount() {
+  const unlink = vi.fn(),
+    remove = vi.fn(),
+    save = vi.fn()
+  const file = {
+    filename: 'test.pdf',
+    mime_type: 'application/pdf',
+    size_bytes: 12,
+    preview_url: '/api/v1/admin/resources/versions/' + id + '/files/' + id + '/preview',
+  }
+  const task = {
+    id,
+    target_id: id,
+    revision: 1,
+    school: 'east',
+    campus: 'north',
+    state: 'waiting',
+    module: 'community',
+    content_kind: spec.kind,
+    preview: {
+      body: 'sensitive',
+      author_reveal_permission: 'community.author.read',
+      author_reveal_path: '/api/v1/admin/community/posts/' + id + '/author-reveal',
+      attachments: [file],
+    },
+  }
+  let denial = 0,
+    details = 0
+  const queries: string[] = []
+  vi.stubGlobal('wx', {
+    getFileSystemManager: () => ({ unlink }),
+    removeStorageSync: remove,
+    setStorageSync: save,
+    reLaunch: vi.fn(),
+    openDocument: vi.fn(),
+    downloadFile(o: WechatMiniprogram.DownloadFileOption) {
+      queueMicrotask(() =>
+        o.success?.({
+          tempFilePath: 'temp',
+          statusCode: 200,
+        } as WechatMiniprogram.DownloadFileSuccessCallbackResult),
+      )
+      return { abort: vi.fn() }
+    },
+    request(o: WechatRequestOptions) {
+      queries.push(o.url)
+      const path = new URL(o.url).pathname
+      const body = path.endsWith('/summary')
+        ? { kinds: [spec], modules: ['community'] }
+        : path.endsWith('/tasks')
+          ? { items: [task] }
+          : path.endsWith('/author-reveal')
+            ? { username: 'hidden' }
+            : path.endsWith('/decisions')
+              ? { code: 'conflict' }
+              : { ...task, revision: ++details }
+      queueMicrotask(() =>
+        o.success({
+          statusCode: denial || (path.endsWith('/decisions') ? 409 : 200),
+          header: { 'Cache-Control': 'no-store', 'Content-Type': 'application/json' },
+          data: new TextEncoder().encode(JSON.stringify(body)).buffer,
+        }),
+      )
+      return { abort: vi.fn() }
+    },
+  })
+  const { session, clearSession } = await import('../../runtime/session')
+  const { screen } = await import('../../runtime/page')
+  const { queue } = await import('./queue')
+  const { http } = await import('../../runtime/http')
+  session.principal = principal()
+  session.school = 'east'
+  session.access = 'access'
+  const state: Record<string, unknown> = {}
+  const page = Object.assign(
+    screen('quick', (v) => queue(v, true)),
+    {
+      query: {},
+      busy: false,
+      setData(data: Record<string, unknown>) {
+        Object.assign(state, data)
+      },
+    },
+  )
+  page.onLoad({
+    school: 'east',
+    target_id: id,
+    module: 'community',
+    target: JSON.stringify({ ...scope, id, revision: 1, state: 'published', anonymous: true }),
+  })
+  page.onShow()
+  await vi.waitFor(() => expect(JSON.stringify(state)).toContain('sensitive'))
+  expect(
+    queries.some((url) => url.includes('target_id=' + id) && url.includes('state=waiting')),
+  ).toBe(true)
+  await page.perform('select', { value: 'reject' })
+  Object.assign(state.form as object, { reason: 'audit' })
+  await page.perform('reveal')
+  expect(JSON.stringify(state)).toContain('hidden')
+  await page.perform('preview', { index: '0' })
+  return {
+    page,
+    state,
+    session,
+    http,
+    clearSession,
+    unlink,
+    remove,
+    save,
+    deny: (status: number) => {
+      denial = status
+    },
+    details: () => details,
+  }
+}
+it.each(['hide', 'unload', 'switch', '401', '403'])(
+  'drops author, form, files and late data on %s',
+  async (event) => {
+    const { page, state, session, http, clearSession, unlink, remove, save, deny } = await mount()
+    if (event === 'hide') page.onHide()
+    else if (event === 'unload') page.onUnload()
+    else {
+      http.cache.set('one', 'tag', 'data')
+      if (event === 'switch') clearSession()
+      else {
+        deny(Number(event))
+        await expect(http.api().GET('/api/v1/auth/session')).rejects.toBeDefined()
+        expect(session.denialEpoch).toBe(1)
+      }
+      expect(http.cache.size).toBe(0)
+      expect(remove).toHaveBeenCalledWith('refresh')
+      expect(session.principal).toBeUndefined()
+    }
+    expect(state.model).toEqual({})
+    expect(state.form).toEqual({})
+    expect(unlink).toHaveBeenCalledWith({ filePath: 'temp' })
+    expect(save).not.toHaveBeenCalled()
+    page.onUnload()
+  },
+)
+it('recovers a 409 with a fresh revision and discards the reveal', async () => {
+  const { page, state, details, unlink } = await mount()
+  await page.perform('submit')
+  expect(details()).toBe(2)
+  expect(unlink).toHaveBeenCalledOnce()
+  expect(state.form).toMatchObject({ decision: '', category: '', reason: '' })
+  expect(state.model).toMatchObject({ author: null })
+  page.onUnload()
+})

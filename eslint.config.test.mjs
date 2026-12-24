@@ -129,3 +129,19 @@ test('checks browser globals in Vue template expressions', async () => {
     )
   }
 })
+
+test('Mini Program network traffic stays on the shared transport and file bridge', async () => {
+  const eslint = new ESLint()
+  for (const code of [
+    'wx.request({})', "wx['uploadFile']({})", 'wx.downloadFile({})',
+    'globalThis.wx.request({})', 'const {request} = wx; request({})',
+    "fetch('/')", "import axios from 'axios'; axios.get('/')",
+  ]) {
+    const [result] = await eslint.lintText(code, { filePath: 'apps/miniprogram/src/pages/feed.ts' })
+    assert(result.messages.some((m) => m.ruleId?.startsWith('no-restricted-')), code)
+  }
+  for (const filePath of ['apps/miniprogram/src/runtime/files.ts', 'packages/client-core/src/miniprogram.ts']) {
+    const [result] = await eslint.lintText('wx.downloadFile({})', { filePath })
+    assert.equal(result.errorCount, 0)
+  }
+})

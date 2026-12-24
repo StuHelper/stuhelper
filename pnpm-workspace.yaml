@@ -5,3 +5,5 @@ minimumReleaseAge: 0
 allowBuilds:
   core-js: false
   vue-demi: true
+  '@swc/core': false
+  esbuild: false

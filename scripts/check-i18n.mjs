@@ -13,7 +13,8 @@ function stripCSS(text) {
 }
 
 export function stripComments(text, filePath = 'source.ts') {
-  if (filePath.endsWith('.css')) return stripCSS(text)
+  if (filePath.endsWith('.wxml')) return text.replace(/<!--[\s\S]*?-->/g, ' ')
+  if (/\.(?:wxss|css)$/.test(filePath)) return stripCSS(text)
   const options = { filePath, sourceType: 'module', comment: true, range: true }
   // Use the same parsers as ESLint. Regexes cannot distinguish JS comments
   // from regular expressions, template interpolations or URLs in strings.
@@ -57,7 +58,7 @@ export function stripComments(text, filePath = 'source.ts') {
 
 export function extractStaticKeys(source) {
   const keys = new Set()
-  const pattern = /(?:\b(?:t|tr)\s*\(|\$t\s*\(|\b(?:title|tab|shortcut|label)\s*:)\s*(['"`])([\w.-]+)\1/g
+  const pattern = /(?:\b(?:msg|i18n)\s*\[|\b(?:t|tr)\s*\(|\$t\s*\(|\b(?:title|tab|shortcut|label)\s*:)\s*(['"`])([\w.-]+)\1/g
   for (const [, , key] of source.matchAll(pattern)) {
     if (!key.endsWith('.')) keys.add(key)
   }
@@ -75,7 +76,7 @@ export function* scanSources(dir) {
     if (['node_modules', 'dist', 'generated'].includes(file.name)) continue
     const path = dir + '/' + file.name
     if (file.isDirectory()) yield* scanSources(path)
-    else if (/\.(?:vue|[mc]?[jt]sx?|html|css)$/.test(file.name) && !file.name.includes('.test.')) {
+    else if (/\.(?:vue|[mc]?[jt]sx?|html|css|wxml|wxss)$/.test(file.name) && !file.name.includes('.test.')) {
       const source = checkBareHan(readFileSync(path, 'utf8'), path)
       if (!path.endsWith('.css')) yield { path, keys: extractStaticKeys(source) }
     }

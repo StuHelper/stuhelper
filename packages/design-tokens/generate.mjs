@@ -65,7 +65,7 @@ for (const [filename, root] of [
   ['miniprogram.gen.wxss', 'page'],
 ]) {
   const explicit = (mode) =>
-    root === 'page' ? root + '.' + mode : root + '[data-theme="' + mode + '"]'
+    root === 'page' ? root + '.' + mode + ', .sh-page.' + mode : root + '[data-theme="' + mode + '"]'
   const block = (selector, mode, group) =>
     selector + ' {\n  color-scheme: ' + mode + ';\n' + variables(group) + '\n}\n'
   const common =

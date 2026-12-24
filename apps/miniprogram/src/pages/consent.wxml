@@ -1,0 +1,21 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <view class="stack" wx:if="{{active}}">
+    <include src="../components/status.wxml"/>
+    <view class="card">
+      <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+        <text class="title">{{msg['consent.documents.terms']}}</text>
+        <text>{{model.version}}</text>
+        <text wx:if="{{model.accepted}}">{{msg['consent.allAccepted']}}</text>
+        <block wx:else>
+          <t-checkbox label="{{model.agreement}}" checked="{{flags.agree}}" data-field="agree" bind:change="change"/>
+          <t-button data-action="agree" bind:tap="act" size="small" disabled="{{!flags.agree}}" theme="primary">{{msg['consent.submit']}}</t-button>
+          <text>{{msg['consent.decline']}}</text>
+        </block>
+        <t-button data-action="logout" bind:tap="act" size="small">{{msg['auth.logout']}}</t-button>
+      </t-form>
+    </view>
+    <include src="../components/feedback.wxml"/>
+  </view>
+</view>

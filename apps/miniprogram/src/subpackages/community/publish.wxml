@@ -1,0 +1,27 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <view class="stack" wx:if="{{active}}">
+    <include src="../../components/status.wxml"/>
+    <view class="card">
+      <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+        <t-form-item name="title" label="{{msg['academic.editor.title']}}"><t-input value="{{form.title}}" data-field="title" bind:change="change"/></t-form-item>
+        <t-textarea placeholder="{{msg['community.body']}}" value="{{form.body}}" data-field="body" bind:change="change" autosize/>
+        <t-cell title="{{msg['community.anonymous']}}" wx:if="{{model.allow}}"><t-switch slot="note" value="{{flags.anonymous}}" data-field="anonymous" bind:change="change"/></t-cell>
+        <t-radio-group value="{{form.channel}}" options="{{model.channels}}" data-field="channel" bind:change="change" wx:if="{{!model.edit}}"/>
+        <block wx:if="{{form.channel!=='campus'}}">
+          <t-form-item name="location" label="{{msg['community.location']}}"><t-input value="{{form.location}}" data-field="location" bind:change="change"/></t-form-item>
+          <t-form-item name="time" label="{{msg['community.time']}}"><t-input value="{{form.time}}" data-field="time" bind:change="change"/></t-form-item>
+          <t-form-item name="contact" label="{{msg['community.contact']}}"><t-input value="{{form.contact}}" data-field="contact" bind:change="change"/></t-form-item>
+        </block>
+      </t-form>
+    </view>
+    <view class="card">
+      <t-button data-action="image" bind:tap="act" size="small">{{msg['community.image']}}</t-button>
+      <text wx:for="{{model.images}}" wx:key="*this">{{item}}</text>
+      <t-progress wx:if="{{model.progress}}" percentage="{{model.progress}}"/>
+      <t-button data-action="submit" bind:tap="act" size="small" theme="primary">{{msg['common.submit']}}</t-button>
+    </view>
+    <include src="../../components/feedback.wxml"/>
+  </view>
+</view>

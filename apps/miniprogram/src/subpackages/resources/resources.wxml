@@ -1,0 +1,22 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <view class="stack" wx:if="{{active}}">
+    <include src="../../components/status.wxml"/>
+    <view class="row">
+      <t-button data-route="upload" bind:tap="link" size="small" variant="outline" data-id="{{model.course}}">{{msg['resources.new']}}</t-button>
+      <t-button data-action="mine" bind:tap="act" size="small">{{msg['resources.mine']}}</t-button>
+      <t-button data-action="all" bind:tap="act" size="small">{{msg['common.all']}}</t-button>
+    </view>
+    <t-input label="{{msg['common.search']}}" value="{{form.q}}" data-field="q" bind:change="change"/>
+    <t-radio-group value="{{form.category}}" options="{{model.categories}}" data-field="category" bind:change="change" data-action="load" wx:if="{{!model.mine}}"/>
+    <t-button data-action="load" bind:tap="act" size="small" theme="primary">{{msg['common.search']}}</t-button>
+    <view wx:for="{{model.items}}" wx:key="id" class="card">
+      <view class="row"><text>{{item.course_name}}</text><sh-mod-action module="resources" target="{{item}}"/></view>
+      <text class="title">{{item.version.title}}</text>
+      <text>{{item.version.description}}</text>
+      <t-button data-route="resource" bind:tap="link" size="small" variant="outline" data-code="{{item.short_code}}">{{msg['browse.viewDetails']}}</t-button>
+    </view>
+    <include src="../../components/feedback.wxml"/>
+  </view>
+</view>

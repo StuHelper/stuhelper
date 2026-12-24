@@ -1,0 +1,30 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <view class="stack" wx:if="{{active}}">
+    <include src="../components/status.wxml"/>
+    <view class="row">
+      <t-button data-route="publish" bind:tap="link" size="small" variant="outline">{{msg['community.new']}}</t-button>
+      <t-button data-route="groups" bind:tap="link" size="small" variant="outline">{{msg['groups.title']}}</t-button>
+      <t-button data-action="mine" bind:tap="act" size="small">{{msg['community.mine']}}</t-button>
+      <t-button data-action="all" bind:tap="act" size="small">{{msg['common.all']}}</t-button>
+    </view>
+    <t-search placeholder="{{msg['common.search']}}" data-field="q" bind:change="change" bind:submit="retry" value="{{form.q}}"/>
+    <view class="card" wx:for="{{model.items}}" wx:key="id">
+      <block wx:if="{{!item.unavailable_reason}}">
+        <view class="row">
+          <text class="muted">{{item.author.display_name || item.anonymous_label}} · {{msg['community.'+item.channel]}}</text>
+          <sh-mod-action module="community" target="{{item}}"/>
+        </view>
+        <text class="title" data-route="post" data-code="{{item.short_code}}" bind:tap="link">{{item.title}}</text>
+        <text>{{item.body}}</text>
+        <view class="row">
+          <t-button data-route="post" bind:tap="link" size="small" variant="outline" data-code="{{item.short_code}}">{{msg['browse.viewDetails']}}</t-button>
+          <text class="muted">{{msg['community.like']}} {{item.like_count}} · {{msg['community.comments']}} {{item.comment_count}}</text>
+        </view>
+      </block>
+      <text wx:else>{{msg['notifications.unavailable']}}</text>
+    </view>
+    <include src="../components/feedback.wxml"/>
+  </view>
+</view>

@@ -1,0 +1,14 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <view class="stack" wx:if="{{active}}">
+    <include src="../../components/status.wxml"/>
+    <view class="row">
+      <t-button data-action="direct" bind:tap="act" size="small" wx:if="{{model.direct}}">{{msg['quick.direct']}}</t-button>
+      <t-button data-action="tasks" bind:tap="act" size="small" wx:if="{{model.decide}}">{{msg['quick.task']}}</t-button>
+    </view>
+    <text wx:if="{{model.empty}}">{{msg['quick.none']}}</text>
+    <include src="./decision.wxml"/>
+    <include src="../../components/feedback.wxml"/>
+  </view>
+</view>

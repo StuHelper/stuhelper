@@ -1,0 +1,21 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <view class="stack" wx:if="{{active}}">
+    <include src="../../components/status.wxml"/>
+    <t-tabs data-field="section" value="{{form.section}}" bind:change="change" data-action="load">
+      <t-tab-panel value="entries" label="{{msg['me.reviewTabs.entries']}}"/>
+      <t-tab-panel value="drafts" label="{{msg['me.reviewTabs.drafts']}}"/>
+    </t-tabs>
+    <view wx:for="{{model.items}}" wx:key="id" class="card">
+      <text class="title">{{item.title || item.target_name || item.payload.title || msg['academic.editor.untitled']}}</text>
+      <text>{{item.body || item.payload.body}}</text>
+      <view class="row" wx:if="{{item.payload}}">
+        <t-button data-route="editor" bind:tap="link" size="small" variant="outline" data-draft="{{item.id}}">{{msg['me.continueEditing']}}</t-button>
+        <t-button data-action="remove" bind:tap="act" size="small" data-id="{{item.id}}" data-confirm="me.deleteDraftConfirm">{{msg['me.deleteDraft']}}</t-button>
+      </view>
+      <t-button data-route="review" bind:tap="link" size="small" variant="outline" wx:else data-code="{{item.short_code}}">{{msg['browse.viewDetails']}}</t-button>
+    </view>
+    <include src="../../components/feedback.wxml"/>
+  </view>
+</view>

@@ -1,0 +1,25 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <view class="stack" wx:if="{{active}}">
+    <include src="../components/status.wxml"/>
+    <text class="headline">{{msg['brand.name']}}</text>
+    <view class="card" wx:if="{{model.wechat}}">
+      <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+        <t-form-item name="bind" label="{{msg['mp.bind']}}"><t-input value="{{form.bind}}" data-field="bind" bind:change="change"/></t-form-item>
+        <text class="muted">{{msg['devices.hint']}}</text>
+        <t-button data-action="wechat" bind:tap="act" size="small" theme="primary">{{msg['capability.auth.wechat_mp']}}</t-button>
+      </t-form>
+    </view>
+    <view wx:if="{{model.local}}" class="card">
+      <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+      <t-input label="{{msg['auth.username']}}" value="{{form.username}}" data-field="username" bind:change="change"/>
+      <t-input label="{{msg['auth.password']}}" value="{{form.password}}" data-field="password" bind:change="change" type="password"/>
+      <t-button data-action="local" bind:tap="act" size="small">{{msg['capability.auth.local']}}</t-button>
+      </t-form>
+    </view>
+    <text wx:if="{{!busy && !model.local && !model.wechat}}">{{msg['notFound.disabled']}}</text>
+    <t-button data-route="settings" bind:tap="link" size="small" variant="outline">{{msg['common.language']}}</t-button>
+    <include src="../components/feedback.wxml"/>
+  </view>
+</view>

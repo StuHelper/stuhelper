@@ -1,0 +1,5 @@
+<view style="direction: {{dir}};">
+  <t-tab-bar value="{{current}}" bind:change="select" safe-area-inset-bottom>
+    <t-tab-bar-item wx:for="{{tabs}}" wx:key="value" value="{{item.value}}" icon="{{item.icon}}">{{item.name}}</t-tab-bar-item>
+  </t-tab-bar>
+</view>

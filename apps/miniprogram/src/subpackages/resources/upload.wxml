@@ -1,0 +1,32 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <view class="stack" wx:if="{{active}}">
+    <include src="../../components/status.wxml"/>
+    <view class="card">
+      <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+        <t-form-item name="title" label="{{msg['resources.name']}}"><t-input value="{{form.title}}" data-field="title" bind:change="change"/></t-form-item>
+        <t-textarea placeholder="{{msg['resources.description']}}" value="{{form.description}}" data-field="description" bind:change="change" autosize/>
+        <t-form-item name="q" label="{{msg['browse.searchCourses']}}"><t-input value="{{form.q}}" data-field="q" bind:change="change"/></t-form-item>
+        <t-button data-action="search" bind:tap="act" size="small">{{msg['common.search']}}</t-button>
+        <t-radio-group value="{{form.course}}" options="{{model.courses}}" data-field="course" bind:change="change"/>
+        <text class="title">{{msg['resources.category']}}</text>
+        <t-radio-group value="{{form.category}}" options="{{model.categories}}" data-field="category" bind:change="change"/>
+        <text class="title">{{msg['resources.origin']}}</text>
+        <t-radio-group value="{{form.origin}}" options="{{model.origins}}" data-field="origin" bind:change="change"/>
+        <block wx:if="{{form.origin==='known'}}">
+          <t-form-item name="author" label="{{msg['resources.author']}}"><t-input value="{{form.author}}" data-field="author" bind:change="change"/></t-form-item>
+          <t-form-item name="source" label="{{msg['resources.source']}}"><t-input value="{{form.source}}" data-field="source" bind:change="change"/></t-form-item>
+          <t-form-item name="license" label="{{msg['resources.license']}}"><t-input value="{{form.license}}" data-field="license" bind:change="change"/></t-form-item>
+        </block>
+      </t-form>
+    </view>
+    <view class="card">
+      <t-button data-action="choose" bind:tap="act" size="small">{{msg['resources.files']}}</t-button>
+      <text wx:for="{{model.files}}" wx:key="*this">{{item}}</text>
+      <t-progress percentage="{{model.progress || 0}}"/>
+      <t-button data-action="submit" bind:tap="act" size="small" theme="primary" disabled="{{!model.files.length}}">{{msg['common.submit']}}</t-button>
+    </view>
+    <include src="../../components/feedback.wxml"/>
+  </view>
+</view>

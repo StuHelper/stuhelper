@@ -1,0 +1,86 @@
+@import "@stuhelper/design-tokens/miniprogram.wxss";
+@import "tdesign-miniprogram/common/style/theme/_index.wxss";
+page,
+page.light,
+page.dark,
+.sh-page {
+  --td-brand-color: var(--accent);
+  --td-bg-color-page: var(--bg);
+  --td-bg-color-container: var(--surface);
+  --td-text-color-primary: var(--label);
+  --td-text-color-secondary: var(--label-2);
+  --td-error-color: var(--danger);
+  --td-border-level-1-color: var(--separator);
+  --td-navbar-bg-color: var(--surface);
+  background: var(--bg);
+  color: var(--label);
+  font-family: var(--font);
+}
+.sh-page {
+  min-height: 100vh;
+  box-sizing: border-box;
+  background: var(--bg);
+  color: var(--label);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.stack,
+.card,
+.hero {
+  display: flex;
+  flex-direction: column;
+  gap: 24rpx;
+}
+.stack {
+  padding-inline: 28rpx;
+  padding-block: 28rpx calc(170rpx + env(safe-area-inset-bottom));
+}
+.card,
+.hero {
+  background: var(--surface);
+  padding: 28rpx;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+  min-width: 0;
+}
+.hero {
+  background: linear-gradient(125deg, var(--accent-soft), var(--ambient-c)), var(--surface);
+  padding-block: 52rpx;
+}
+.headline {
+  font-size: 48rpx;
+  font-weight: 700;
+  letter-spacing: var(--tracking-title);
+}
+.title {
+  font-size: 34rpx;
+  font-weight: 600;
+}
+.muted {
+  font-size: 26rpx;
+  color: var(--label-2);
+}
+.row {
+  display: flex;
+  gap: 16rpx;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.row > sh-mod-action {
+  margin-inline-start: auto;
+}
+.error {
+  color: var(--danger);
+}
+.sh-page image {
+  max-width: 100%;
+  border-radius: var(--radius-sm);
+}
+.sh-page t-button {
+  --td-button-small-height: 72rpx;
+  max-width: 100%;
+}
+.sh-page .body {
+  white-space: pre-wrap;
+  line-height: 1.65;
+}

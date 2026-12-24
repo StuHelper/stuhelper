@@ -1,0 +1,70 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <view class="stack" wx:if="{{active}}">
+    <include src="../../components/status.wxml"/>
+    <view class="hero" wx:if="{{model.group}}">
+      <view class="row">
+        <text class="title">{{model.group.name}}</text>
+        <sh-mod-action module="groups" target="{{model.group}}"/>
+      </view>
+      <text>{{model.group.description}}</text>
+      <block wx:if="{{!model.group.my_role && model.group.join_mode!=='invite_only'}}">
+        <t-textarea placeholder="{{msg['groups.fields.joinMessage']}}" value="{{form.message}}" data-field="message" bind:change="change" autosize wx:if="{{model.group.join_mode==='approval'}}"/>
+        <t-button data-action="join" bind:tap="act" size="small" theme="primary">{{msg['groups.joinAction']}}</t-button>
+      </block>
+      <t-button data-action="leave" bind:tap="act" size="small" wx:if="{{model.group.my_role && !model.owner}}" data-confirm="groups.leave">{{msg['groups.leave']}}</t-button>
+    </view>
+    <block wx:if="{{model.group.my_role}}">
+      <t-tabs value="{{form.section}}" data-field="section" bind:change="change" data-action="list">
+        <t-tab-panel wx:for="{{model.sections}}" wx:key="value" value="{{item.value}}" label="{{item.label}}"/>
+      </t-tabs>
+      <view class="card" wx:if="{{model.manager && form.section==='announcements'}}">
+        <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+          <t-form-item name="title" label="{{msg['groups.fields.announcementTitle']}}"><t-input value="{{form.title}}" data-field="title" bind:change="change"/></t-form-item>
+          <t-textarea placeholder="{{msg['groups.fields.announcementBody']}}" value="{{form.body}}" data-field="body" bind:change="change" autosize/>
+          <t-cell title="{{msg['groups.pinAnnouncement']}}"><t-switch slot="note" value="{{flags.pinned}}" data-field="pinned" bind:change="change"/></t-cell>
+          <t-button data-action="announce" bind:tap="act" size="small">{{msg['groups.publishAnnouncement']}}</t-button>
+        </t-form>
+      </view>
+      <view class="card" wx:if="{{model.manager && form.section==='invites'}}">
+        <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+          <t-form-item name="uses" label="{{msg['groups.fields.maxUses']}}"><t-input value="{{form.uses}}" data-field="uses" bind:change="change" type="number"/></t-form-item>
+          <t-form-item name="days" label="{{msg['groups.fields.expiresDays']}}"><t-input value="{{form.days}}" data-field="days" bind:change="change" type="number"/></t-form-item>
+          <t-button data-action="issue" bind:tap="act" size="small">{{msg['groups.createInvite']}}</t-button>
+          <text user-select>{{model.code}}</text>
+        </t-form>
+      </view>
+      <view wx:for="{{model.items}}" wx:key="index" class="card">
+        <block wx:if="{{form.section==='announcements'}}">
+          <text class="title">{{item.pinned?msg['groups.pinned']:''}} {{item.title}}</text>
+          <text>{{item.body}}</text>
+          <t-button data-action="remove" bind:tap="act" size="small" wx:if="{{model.manager}}" data-id="{{item.id}}" data-confirm="groups.deleteAction">{{msg['groups.deleteAction']}}</t-button>
+        </block>
+        <block wx:elif="{{form.section==='requests'}}">
+          <text>{{item.display_name}} · {{item.message}}</text>
+          <view class="row">
+            <t-button data-action="decide" bind:tap="act" size="small" data-id="{{item.id}}" data-decision="approve">{{msg['groups.approve']}}</t-button>
+            <t-button data-action="decide" bind:tap="act" size="small" data-id="{{item.id}}" data-decision="reject">{{msg['groups.reject']}}</t-button>
+          </view>
+        </block>
+        <block wx:elif="{{form.section==='members'}}">
+          <text>{{item.display_name}} · {{msg['groups.roles.'+item.role]}}</text>
+          <view class="row" wx:if="{{model.manager && item.role!=='owner' && item.user_id!==model.user}}">
+            <block wx:if="{{model.owner}}">
+              <t-button data-action="role" bind:tap="act" size="small" wx:if="{{item.role==='member'}}" data-id="{{item.user_id}}" data-op="set_admin">{{msg['groups.memberActions.setAdmin']}}</t-button>
+              <t-button data-action="role" bind:tap="act" size="small" wx:else data-id="{{item.user_id}}" data-op="set_member">{{msg['groups.memberActions.setMember']}}</t-button>
+              <t-button data-action="role" bind:tap="act" size="small" data-id="{{item.user_id}}" data-op="transfer_owner" data-confirm="groups.memberActions.transferOwner">{{msg['groups.memberActions.transferOwner']}}</t-button>
+            </block>
+            <t-button data-action="role" bind:tap="act" size="small" data-id="{{item.user_id}}" data-op="remove" data-confirm="groups.memberActions.remove">{{msg['groups.memberActions.remove']}}</t-button>
+          </view>
+        </block>
+        <block wx:else>
+          <text>{{item.code_prefix}} · {{item.used_count}} / {{item.max_uses}}</text>
+          <t-button data-action="revoke" bind:tap="act" size="small" data-id="{{item.id}}" wx:if="{{!item.revoked_at}}" data-confirm="groups.revoke">{{msg['groups.revoke']}}</t-button>
+        </block>
+      </view>
+    </block>
+    <include src="../../components/feedback.wxml"/>
+  </view>
+</view>

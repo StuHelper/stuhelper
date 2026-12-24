@@ -1,0 +1,3 @@
+<t-button wx:if="{{model.more}}" data-action="more" bind:tap="act" loading="{{busy}}" variant="outline">{{msg['common.loadMore']}}</t-button>
+<text class="card" wx:if="{{model.preview.text}}">{{model.preview.text}}</text>
+<t-dialog visible="{{!!confirm}}" content="{{confirm}}" confirm-btn="{{msg['common.confirm']}}" cancel-btn="{{msg['common.cancel']}}" bind:confirm="accept" bind:cancel="cancel"/>

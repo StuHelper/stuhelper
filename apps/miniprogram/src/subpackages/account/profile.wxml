@@ -1,0 +1,34 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <view class="stack" wx:if="{{active}}">
+    <include src="../../components/status.wxml"/>
+    <view class="card">
+      <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+        <t-form-item name="username" label="{{msg['auth.username']}}"><t-input value="{{form.username}}" data-field="username" bind:change="change"/></t-form-item>
+        <t-form-item name="display_name" label="{{msg['profile.name']}}"><t-input value="{{form.display_name}}" data-field="display_name" bind:change="change"/></t-form-item>
+        <t-form-item name="avatar_url" label="{{msg['profile.avatar']}}"><t-input value="{{form.avatar_url}}" data-field="avatar_url" bind:change="change"/></t-form-item>
+        <t-textarea placeholder="{{msg['profile.bio']}}" value="{{form.bio}}" data-field="bio" bind:change="change" autosize/>
+        <t-form-item name="preferred_school" label="{{msg['profile.school']}}"><t-input value="{{form.preferred_school}}" data-field="preferred_school" bind:change="change"/></t-form-item>
+        <text class="title">{{msg['profile.privacy']}}</text>
+        <t-cell title="{{msg['profile.show_avatar']}}"><t-switch slot="note" value="{{flags.show_avatar}}" data-field="show_avatar" bind:change="change"/></t-cell>
+        <t-cell title="{{msg['profile.show_bio']}}"><t-switch slot="note" value="{{flags.show_bio}}" data-field="show_bio" bind:change="change"/></t-cell>
+        <t-cell title="{{msg['profile.show_school']}}"><t-switch slot="note" value="{{flags.show_school}}" data-field="show_school" bind:change="change"/></t-cell>
+        <t-button data-action="save" bind:tap="act" size="small" theme="primary">{{msg['profile.save']}}</t-button>
+      </t-form>
+    </view>
+    <view class="card">
+      <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+        <text class="title">{{msg['security.closure.title']}}</text>
+        <text>{{msg['security.closure.hint']}}</text>
+        <block wx:if="{{!model.closing}}">
+          <text>{{model.hint}}</text>
+          <t-form-item name="phrase" label="{{msg['security.closure.title']}}"><t-input value="{{form.phrase}}" data-field="phrase" bind:change="change"/></t-form-item>
+          <t-button data-action="close" bind:tap="act" size="small" theme="danger" data-confirm="security.closure.request" disabled="{{form.phrase!==msg['security.closure.phrase']}}">{{msg['security.closure.submit']}}</t-button>
+        </block>
+        <t-button data-action="cancelClose" bind:tap="act" size="small" wx:else>{{msg['security.closure.cancel']}}</t-button>
+      </t-form>
+    </view>
+    <include src="../../components/feedback.wxml"/>
+  </view>
+</view>

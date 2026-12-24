@@ -1,0 +1,42 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <view class="stack" wx:if="{{active}}">
+    <include src="../../components/status.wxml"/>
+    <view class="row">
+      <t-button data-action="browse" bind:tap="act" size="small">{{msg['groups.tabs.directory']}}</t-button>
+      <t-button data-action="mine" bind:tap="act" size="small">{{msg['groups.tabs.mine']}}</t-button>
+      <t-button data-action="create" bind:tap="act" size="small">{{msg['groups.new']}}</t-button>
+    </view>
+    <view class="card" wx:if="{{model.create}}">
+      <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+        <t-form-item name="name" label="{{msg['groups.fields.name']}}"><t-input value="{{form.name}}" data-field="name" bind:change="change"/></t-form-item>
+        <t-textarea placeholder="{{msg['groups.fields.description']}}" value="{{form.description}}" data-field="description" bind:change="change" autosize/>
+        <text>{{msg['groups.kind']}}</text>
+        <t-radio-group value="{{form.kind}}" options="{{model.kinds}}" data-field="kind" bind:change="change"/>
+        <text>{{msg['groups.fields.joinMode']}}</text>
+        <t-radio-group value="{{form.mode}}" options="{{model.modes}}" data-field="mode" bind:change="change"/>
+        <text>{{msg['groups.fields.visibility']}}</text>
+        <t-radio-group value="{{form.visibility}}" options="{{model.visibility}}" data-field="visibility" bind:change="change"/>
+        <t-button data-action="submit" bind:tap="act" size="small" theme="primary">{{msg['groups.createAction']}}</t-button>
+      </t-form>
+    </view>
+    <view class="card" wx:else>
+      <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+        <t-form-item name="invite" label="{{msg['groups.fields.inviteCode']}}"><t-input value="{{form.invite}}" data-field="invite" bind:change="change"/></t-form-item>
+        <t-button data-action="invite" bind:tap="act" size="small">{{msg['groups.joinByInvite']}}</t-button>
+        <t-search data-field="q" bind:change="change" value="{{form.q}}" bind:submit="retry" placeholder="{{msg['groups.searchPlaceholder']}}"/>
+      </t-form>
+    </view>
+    <view class="card" wx:for="{{model.items}}" wx:key="id">
+      <view class="row">
+        <text class="title">{{item.name}}</text>
+        <sh-mod-action module="groups" target="{{item}}"/>
+      </view>
+      <text>{{item.description}}</text>
+      <text>{{msg['groups.joinModes.'+item.join_mode]}} · {{item.member_count}} / {{item.member_limit}}</text>
+      <t-button data-route="group" bind:tap="link" size="small" variant="outline" data-code="{{item.short_code}}">{{msg['browse.viewDetails']}}</t-button>
+    </view>
+    <include src="../../components/feedback.wxml"/>
+  </view>
+</view>

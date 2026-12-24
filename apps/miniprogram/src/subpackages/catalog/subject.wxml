@@ -1,0 +1,30 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <view class="stack" wx:if="{{active}}">
+    <include src="../../components/status.wxml"/>
+    <view class="hero" wx:if="{{model.subject}}">
+      <text class="headline">{{model.subject.name}}</text>
+      <text>{{model.subject.course_code || model.subject.title}} · {{model.school.name}}</text>
+      <text>{{model.subject.bio || model.subject.description}}</text>
+      <view class="row">
+        <t-button data-action="save" bind:tap="act" size="small">{{msg['favorites.add']}}</t-button>
+        <t-button data-route="editor" bind:tap="link" size="small" variant="outline" data-kind="{{model.kind}}" data-id="{{model.subject.id}}" data-school="{{model.school.slug}}">{{msg['academic.launcher.write']}}</t-button>
+        <t-button data-route="resources" bind:tap="link" size="small" variant="outline" wx:if="{{model.kind==='course'}}" data-id="{{model.subject.id}}" data-school="{{model.school.slug}}">{{msg['resources.title']}}</t-button>
+      </view>
+    </view>
+    <t-cell wx:for="{{model.links}}" wx:key="id" title="{{item.name}}" data-kind="{{model.kind==='course'?'teacher':'course'}}" data-code="{{item.short_code}}" bind:tap="link" arrow/>
+    <text class="title">{{msg['browse.reviews']}}</text>
+    <view class="card" wx:for="{{model.items}}" wx:key="id">
+      <view class="row">
+        <text>{{item.author.display_name || msg['academic.author.anonymous']}}</text>
+        <sh-mod-action module="reviews" target="{{item}}"/>
+      </view>
+      <text class="title">{{item.title || item.term_name}}</text>
+      <text>{{item.body}}</text>
+      <t-button data-route="review" bind:tap="link" size="small" variant="outline" data-code="{{item.short_code}}">{{msg['browse.viewDetails']}}</t-button>
+    </view>
+    <text wx:if="{{!busy && !model.items.length}}">{{msg['academic.feed.empty']}}</text>
+    <include src="../../components/feedback.wxml"/>
+  </view>
+</view>

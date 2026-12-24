@@ -53,3 +53,14 @@ test('share package keys and isolate admin from all user clients', () => {
     }
   }
 })
+
+test('native markup and styles ignore only comments and verify static keys', () => {
+  for (const [path, comment, visible] of [
+    ['page.wxml', "<!-- 中文 {{msg['ignored.key']}} -->", '<view>中文</view>'],
+    ['app.wxss', '/* 中文 */', '.row { content: "/* 中文 */" }'],
+  ]) {
+    assert.throws(() => checkBareHan(comment + visible, path), /contains untranslated text/)
+    const source = checkBareHan(comment + "{{msg['quick.title']}} {{t('common.retry')}}", path)
+    assert.deepEqual([...extractStaticKeys(source)], ['quick.title', 'common.retry'])
+  }
+})

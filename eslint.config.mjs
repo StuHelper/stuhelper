@@ -99,6 +99,23 @@ export default [
     },
   },
   {
+    files: ['apps/miniprogram/src/**/*.{ts,tsx,js}'],
+    ignores: ['apps/miniprogram/src/runtime/files.ts'],
+    rules: {
+      'no-restricted-properties': [
+        'error',
+        ...restrictedHTTP,
+        ...['request', 'uploadFile', 'downloadFile'].map((property) => ({
+          object: 'wx', property, message: 'Use client-core or the native files bridge.',
+        })),
+      ],
+      'no-restricted-syntax': ['error', {
+        selector: 'MemberExpression[object.property.name="wx"][property.name=/^(request|uploadFile|downloadFile)$/]',
+        message: 'Use client-core or the native files bridge.',
+      }],
+    },
+  },
+  {
     files: ['apps/admin/src/features/moderation/**/*.{ts,tsx,vue}'],
     rules: {
       'no-restricted-syntax': ['error', domain],

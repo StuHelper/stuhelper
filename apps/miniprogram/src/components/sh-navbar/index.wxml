@@ -1,0 +1,6 @@
+<t-navbar placeholder fixed>
+  <view slot="title" class="heading" style="direction: {{dir}}; max-width: calc(100vw - {{reserve*2}}px);">
+    <t-button wx:if="{{back}}" size="small" variant="text" icon="{{dir==='rtl'?'chevron-right':'chevron-left'}}" bind:tap="backToParent"/>
+    <text>{{heading}}</text>
+  </view>
+</t-navbar>

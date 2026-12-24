@@ -1,0 +1,20 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <view class="stack" wx:if="{{active}}">
+    <include src="../../components/status.wxml"/>
+    <view class="card">
+      <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+        <text class="title">{{msg['language.label']}}</text>
+        <t-radio-group value="{{form.locale}}" options="{{model.languages}}" data-field="locale" bind:change="change" data-action="language"/>
+      </t-form>
+    </view>
+    <view class="card">
+      <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+        <text class="title">{{msg['common.theme']}}</text>
+        <t-radio-group value="{{form.theme}}" options="{{model.themes}}" data-field="theme" bind:change="change" data-action="appearance"/>
+      </t-form>
+    </view>
+    <include src="../../components/feedback.wxml"/>
+  </view>
+</view>

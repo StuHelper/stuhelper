@@ -2,7 +2,7 @@ import { bufferedResponse } from './http'
 
 export interface WechatRequestOptions {
   url: string
-  method: string
+  method: 'GET' | 'PUT' | 'POST' | 'DELETE' | 'OPTIONS' | 'HEAD' | 'TRACE'
   header: Record<string, string>
   data?: ArrayBuffer
   responseType: 'arraybuffer'
@@ -25,9 +25,30 @@ export function createWechatTransport(
   return async (request: Request) => {
     const { signal, method, url } = request
     signal.throwIfAborted()
+    const wireMethod = method === 'PATCH' ? 'POST' : method
+    if (
+      wireMethod !== 'GET' &&
+      wireMethod !== 'PUT' &&
+      wireMethod !== 'POST' &&
+      wireMethod !== 'DELETE' &&
+      wireMethod !== 'OPTIONS' &&
+      wireMethod !== 'HEAD' &&
+      wireMethod !== 'TRACE'
+    )
+      throw new TypeError('Unsupported WeChat request method')
     const header = Object.fromEntries(request.headers)
     if (method === 'PATCH') header['X-HTTP-Method-Override'] = 'PATCH'
-    const data = method === 'GET' || method === 'HEAD' ? undefined : await request.arrayBuffer()
+    // On JSCore the Fetch polyfill has no Blob/FileReader. Explicit UTF-8
+    // conversion avoids both a failed string arrayBuffer() and Latin-1 JSON.
+    let data: ArrayBuffer | undefined
+    if (method !== 'GET' && method !== 'HEAD') {
+      if (request.headers.get('Content-Type')?.includes('application/octet-stream'))
+        data = await request.arrayBuffer()
+      else {
+        const body = await request.text()
+        if (body) data = new TextEncoder().encode(body).buffer
+      }
+    }
     signal.throwIfAborted()
     return new Promise<Response>((resolve, reject) => {
       const abort = () => {
@@ -39,7 +60,7 @@ export function createWechatTransport(
         url,
         header,
         data,
-        method: method === 'PATCH' ? 'POST' : method,
+        method: wireMethod,
         responseType: 'arraybuffer',
         dataType: 'text',
         success({ statusCode, header, data }) {
@@ -47,7 +68,12 @@ export function createWechatTransport(
           try {
             const empty = method === 'HEAD' || [204, 205, 304].includes(statusCode)
             const init = { status: statusCode, headers: header }
-            resolve(empty ? new Response(null, init) : bufferedResponse(data, init))
+            const json = new Headers(header).get('Content-Type')?.includes('json')
+            resolve(
+              empty
+                ? new Response(null, init)
+                : bufferedResponse(json ? new TextDecoder().decode(data) : data, init),
+            )
           } catch (error) {
             reject(error)
           }

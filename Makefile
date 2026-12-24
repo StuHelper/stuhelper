@@ -35,6 +35,7 @@ test-web:
 	pnpm run lint
 	node --test eslint.config.test.mjs
 	pnpm run test
+	pnpm --filter @stuhelper/miniprogram build
 	pnpm --filter @stuhelper/web build
 	VITE_BASE=/admin/ pnpm --filter @stuhelper/admin build
 	grep -F 'src="/admin/assets/' apps/admin/dist/index.html

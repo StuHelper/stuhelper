@@ -1,0 +1,5 @@
+<t-loading wx:if="{{busy}}" theme="circular" text="{{msg['common.loading']}}"/>
+<view class="card error" wx:if="{{error}}">
+  <text>{{error}}</text>
+  <t-button size="small" variant="outline" bind:tap="retry">{{msg['common.retry']}}</t-button>
+</view>

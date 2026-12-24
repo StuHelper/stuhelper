@@ -63,7 +63,7 @@ Go 测试包通过 `TestMain` 调用 `testpg.Run(m)`，按进程共享本地 PG1
 ```text
 backend/   服务端入口、公开扩展接口（pkg/app）、领域模块、迁移与 sqlc 查询
 packages/  OpenAPI 生成的 TypeScript 客户端、Vue 运行时封装与多语言词典
-apps/      用户端 Web、管理台 Admin 以及小程序和原生端设计说明
+apps/      用户端 Web、管理台 Admin、微信小程序和原生端设计说明
 assets/    品牌图标与字标资源
 docs/      架构设计与研发测试规范
 scripts/   OpenAPI 客户端生成、多语言完整性校验与词条差异导出脚本

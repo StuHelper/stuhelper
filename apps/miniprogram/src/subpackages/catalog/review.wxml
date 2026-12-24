@@ -1,0 +1,38 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <view class="stack" wx:if="{{active}}">
+    <include src="../../components/status.wxml"/>
+    <view class="card" wx:if="{{model.review}}">
+      <view class="row">
+        <text class="title">{{model.review.title || model.review.target_name}}</text>
+        <sh-mod-action module="reviews" target="{{model.review}}"/>
+      </view>
+      <text>{{model.review.author.display_name || msg['academic.author.anonymous']}} · {{model.review.term_name}}</text>
+      <text class="body">{{model.review.body}}</text>
+      <text wx:for="{{model.review.appends}}" wx:key="id">{{item.body}}</text>
+      <view class="row">
+        <t-button data-action="vote" bind:tap="act" size="small" data-vote="1">{{msg['academic.review.upvote']}}</t-button>
+        <text>{{model.review.upvotes}}</text>
+        <t-button data-action="vote" bind:tap="act" size="small" data-vote="-1">{{msg['academic.review.downvote']}}</t-button>
+        <text>{{model.review.downvotes}}</text>
+        <t-button data-action="save" bind:tap="act" size="small">{{msg['favorites.add']}}</t-button>
+        <t-button data-route="editor" bind:tap="link" size="small" variant="outline" wx:if="{{model.review.mine}}" data-code="{{model.review.short_code}}">{{msg['academic.review.edit']}}</t-button>
+      </view>
+    </view>
+    <view class="card" wx:for="{{model.items}}" wx:key="id">
+      <view class="row"><text>{{item.author.display_name || msg['academic.author.anonymous']}}</text><sh-mod-action module="reviews" target="{{item}}"/></view>
+      <text>{{item.body}}</text>
+      <t-button data-action="target" bind:tap="act" size="small" data-id="{{item.id}}">{{msg['academic.review.reply']}}</t-button>
+    </view>
+    <view class="card">
+      <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+        <t-button data-action="target" bind:tap="act" size="small" wx:if="{{form.parent}}">{{msg['academic.replies.cancelTarget']}}</t-button>
+        <t-textarea placeholder="{{msg['academic.replies.placeholder']}}" value="{{form.body}}" data-field="body" bind:change="change" autosize/>
+        <t-cell title="{{msg['academic.editor.signed']}}"><t-switch slot="note" value="{{flags.signed}}" data-field="signed" bind:change="change"/></t-cell>
+        <t-button data-action="reply" bind:tap="act" size="small" theme="primary">{{msg['academic.review.reply']}}</t-button>
+      </t-form>
+    </view>
+    <include src="../../components/feedback.wxml"/>
+  </view>
+</view>

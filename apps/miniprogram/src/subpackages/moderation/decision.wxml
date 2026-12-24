@@ -1,0 +1,31 @@
+<view class="card" wx:if="{{model.task}}">
+  <text class="muted">{{model.task.ticket_no}} · {{model.task.school}} · {{model.task.module}}</text>
+  <text class="title">{{model.task.preview.title}}</text>
+  <text class="body">{{model.task.preview.body}}</text>
+  <text class="before" wx:if="{{model.task.preview.original_body}}">− {{model.task.preview.original_body}}</text>
+  <text class="after" wx:if="{{model.task.preview.proposed_body}}">+ {{model.task.preview.proposed_body}}</text>
+  <text wx:for="{{model.task.preview.fields}}" wx:key="key">{{item.key}} · {{item.value}}</text>
+  <text wx:if="{{model.task.category}}">{{msg['violation.categories.'+model.task.category+'.name']}}</text>
+  <text>{{model.task.reason}}</text>
+  <t-button wx:for="{{model.task.preview.attachments}}" wx:key="filename" disabled="{{!item.preview_url}}" data-index="{{index}}" data-action="preview" bind:tap="act" variant="outline">{{item.filename}}</t-button>
+</view>
+<view class="card" wx:if="{{model.actions.length}}">
+  <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+    <text class="title">{{msg['quick.action']}}</text>
+    <t-radio-group value="{{form.decision}}" options="{{model.actions}}" data-field="decision" bind:change="change" data-action="select"/>
+    <block wx:if="{{model.destructive}}">
+      <text>{{msg['violation.required']}}</text>
+      <t-radio-group value="{{form.category}}" options="{{model.categories}}" data-field="category" bind:change="change"/>
+    </block>
+    <t-textarea placeholder="{{msg['quick.reason']}}" value="{{form.reason}}" data-field="reason" bind:change="change" autosize maxlength="500"/>
+    <t-button data-action="reveal" bind:tap="act" size="small" wx:if="{{model.reveal}}" disabled="{{!model.superuser && !form.reason}}" data-confirm="quick.audit">{{msg['quick.reveal']}}</t-button>
+    <text wx:if="{{model.author}}">{{model.author.display_name}} · @{{model.author.username}} · {{model.author.user_id}}</text>
+    <t-button data-action="submit" bind:tap="act" size="small" theme="{{model.destructive?'danger':'primary'}}" disabled="{{busy || !form.decision || (!model.superuser && !form.reason) || (model.destructive && !form.category)}}" data-confirm="common.confirm">{{msg['common.submit']}}</t-button>
+  </t-form>
+</view>
+<view class="actions" wx:if="{{model.task}}">
+  <t-button data-action="previous" bind:tap="act" size="small" disabled="{{model.first || busy}}">{{msg['mp.previous']}}</t-button>
+  <t-button data-action="skip" bind:tap="act" size="small" disabled="{{model.only || busy}}">{{msg['mp.skip']}}</t-button>
+  <t-button size="small" theme="primary" data-action="select" data-value="{{model.positive}}" bind:tap="act">{{msg['quick.'+model.positive]}}</t-button>
+  <t-button size="small" theme="danger" data-action="select" data-value="{{model.negative}}" bind:tap="act">{{msg['quick.'+model.negative]}}</t-button>
+</view>

@@ -1,0 +1,29 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <view class="stack" wx:if="{{active}}">
+    <include src="../components/status.wxml"/>
+    <view class="hero">
+      <text class="headline">{{msg['brand.name']}}</text>
+      <text>{{msg['brand.title']}}</text>
+    </view>
+    <view class="card">
+      <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+        <text class="title">{{msg['catalog.school']}}</text>
+        <t-radio-group value="{{form.school}}" options="{{model.schools}}" data-field="school" bind:change="change" data-action="choose"/>
+      </t-form>
+    </view>
+    <t-button data-route="auth" bind:tap="link" size="small" variant="outline" wx:if="{{!model.member}}">{{msg['auth.login']}}</t-button>
+    <view class="card">
+      <t-cell wx:for="{{model.links}}" wx:key="value" title="{{item.name}}" arrow data-route="{{item.value}}" bind:tap="link"/>
+    </view>
+    <view class="card" wx:if="{{model.member}}">
+      <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+        <t-form-item name="code" label="{{msg['catalog.shortCode']}}"><t-input value="{{form.code}}" data-field="code" bind:change="change"/></t-form-item>
+        <t-radio-group value="{{form.kind}}" options="{{model.kinds}}" data-field="kind" bind:change="change"/>
+        <t-button data-action="open" bind:tap="act" size="small" theme="primary">{{msg['browse.viewDetails']}}</t-button>
+      </t-form>
+    </view>
+    <include src="../components/feedback.wxml"/>
+  </view>
+</view>

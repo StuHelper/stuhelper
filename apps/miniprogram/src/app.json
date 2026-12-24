@@ -1,0 +1,90 @@
+{
+  "pages": [
+    "pages/discover",
+    "pages/catalog",
+    "pages/feed",
+    "pages/me",
+    "pages/auth",
+    "pages/consent"
+  ],
+  "subPackages": [
+    {
+      "root": "subpackages/catalog",
+      "pages": [
+        "subject",
+        "search",
+        "review",
+        "editor",
+        "drafts"
+      ]
+    },
+    {
+      "root": "subpackages/resources",
+      "pages": [
+        "resources",
+        "resource",
+        "upload"
+      ]
+    },
+    {
+      "root": "subpackages/community",
+      "pages": [
+        "post",
+        "publish",
+        "groups",
+        "group"
+      ]
+    },
+    {
+      "root": "subpackages/account",
+      "pages": [
+        "notifications",
+        "favorites",
+        "profile",
+        "devices",
+        "settings"
+      ]
+    },
+    {
+      "root": "subpackages/moderation",
+      "pages": [
+        "triage",
+        "quick"
+      ]
+    },
+    {
+      "root": "subpackages/locales",
+      "pages": []
+    }
+  ],
+  "tabBar": {
+    "custom": true,
+    "list": [
+      {
+        "pagePath": "pages/discover",
+        "text": "StuHelper"
+      },
+      {
+        "pagePath": "pages/catalog",
+        "text": "StuHelper"
+      },
+      {
+        "pagePath": "pages/feed",
+        "text": "StuHelper"
+      },
+      {
+        "pagePath": "pages/me",
+        "text": "StuHelper"
+      }
+    ]
+  },
+  "usingComponents": {
+    "sh-navbar": "/components/sh-navbar/index",
+    "sh-mod-action": "/components/sh-mod-action/index"
+  },
+  "window": {
+    "navigationStyle": "custom"
+  },
+  "darkmode": true,
+  "lazyCodeLoading": "requiredComponents"
+}

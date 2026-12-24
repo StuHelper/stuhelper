@@ -1,0 +1,12 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <view class="stack" wx:if="{{active}}">
+    <include src="../../components/status.wxml"/>
+    <t-search placeholder="{{msg['search.placeholderShort']}}" data-field="q" bind:change="change" bind:submit="retry" value="{{form.q}}"/>
+    <t-button data-action="load" bind:tap="act" size="small" theme="primary">{{msg['search.submit']}}</t-button>
+    <t-cell wx:for="{{model.items}}" wx:key="id" title="{{item.name || item.title}}" description="{{msg['search.kinds.'+item.kind]}} · {{item.school}}" data-action="visit" data-kind="{{item.kind}}" data-school="{{item.school}}" data-code="{{item.short_code}}" bind:tap="act" arrow/>
+    <text wx:if="{{model.items && !model.items.length}}">{{msg['search.noMatch']}}</text>
+    <include src="../../components/feedback.wxml"/>
+  </view>
+</view>
