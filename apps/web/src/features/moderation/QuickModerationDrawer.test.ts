@@ -1,0 +1,89 @@
+// @vitest-environment jsdom
+import { defineComponent, h, nextTick } from 'vue'
+import { expect, it, vi } from 'vitest'
+import { createShell, useRuntime } from '@stuhelper/vue-core'
+import messages from '@stuhelper/i18n/user'
+import QuickModerationDrawer from './QuickModerationDrawer.vue'
+
+vi.mock('../../shared/ui/SideDrawer.vue', () => ({
+  default: defineComponent((_, { slots }) => () => h('aside', slots.default?.())),
+}))
+vi.mock('../../shared/ui/AppSelect.vue', () => ({
+  default: defineComponent({
+    emits: ['update:modelValue'],
+    setup(_, { slots, emit }) {
+      return () =>
+        h(
+          'select',
+          {
+            onChange: (event: Event) =>
+              emit('update:modelValue', (event.target as HTMLSelectElement).value),
+          },
+          slots.default?.(),
+        )
+    },
+  }),
+}))
+
+it('requires a category to hide reported content but omits it on dismissal and refreshes my posts', async () => {
+  const kind = 'community_post_report'
+  const writes: unknown[] = []
+  vi.stubGlobal('fetch', async (request: Request) => {
+    if (request.method === 'POST') {
+      writes.push(await request.json())
+      return Response.json({})
+    }
+    if (new URL(request.url).pathname.endsWith('/summary'))
+      return Response.json({ kinds: [{ kind, actions: ['reject', 'hide'], quick_approve: 'reject' }] })
+    return Response.json({ items: [{ id: 'task', revision: 1, ticket_no: 'T1', content_kind: kind }] })
+  })
+  let rt!: ReturnType<typeof useRuntime>
+  const root = defineComponent(() => {
+    rt = useRuntime()
+    return () =>
+      h(QuickModerationDrawer, {
+        module: 'community',
+        target: { id: 'post', school: 'east', state: 'published', revision: 1 },
+        rights: { decide: true, direct: false, reveal: undefined },
+      })
+  })
+  const app = createShell(
+    root,
+    [{ path: '/', component: root, meta: { title: 'common.home' } }],
+    messages,
+    {},
+  )
+  const host = document.createElement('div')
+  app.mount(host)
+  try {
+    rt.client.setQueryData(['my-posts'], {})
+    rt.client.setQueryData(['community-detail'], {})
+    await vi.waitFor(() => expect(host.textContent).toContain('T1'))
+    host.querySelector<HTMLButtonElement>('button[aria-pressed]')!.click()
+    await nextTick()
+    const reason = host.querySelector('textarea')!
+    reason.value = 'Reviewed'
+    reason.dispatchEvent(new Event('input'))
+    const submit = host.querySelector<HTMLButtonElement>('button[type=submit]')!
+    const action = host.querySelector('select')!
+    action.value = 'hide'
+    action.dispatchEvent(new Event('change'))
+    await nextTick()
+    expect(submit.disabled).toBe(true)
+    expect(host.querySelector('select[required]')).toBeTruthy()
+    action.value = 'reject'
+    action.dispatchEvent(new Event('change'))
+    await nextTick()
+    expect(host.querySelector('select[required]')).toBeNull()
+    expect(submit.disabled).toBe(false)
+    host.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+    await vi.waitFor(() =>
+      expect(rt.client.getQueryState(['community-detail'])?.isInvalidated).toBe(true),
+    )
+    expect(rt.client.getQueryState(['my-posts'])?.isInvalidated).toBe(true)
+    expect(writes).toEqual([{ action: 'reject', expected_revision: 1, reason: 'Reviewed' }])
+  } finally {
+    app.unmount()
+    vi.unstubAllGlobals()
+  }
+})

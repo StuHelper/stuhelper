@@ -26,9 +26,8 @@ export function access(user: Schema['Principal'] | undefined, module: Module, ta
     school: target.school,
     campus: target.campus || '*',
     module,
-    group_id: module === 'groups' ? target.id : '*',
   }
-  const allows = (permission: string) =>
+  const allows = (permission: string, groupId = '*') =>
     !!user?.is_super_admin ||
     !!user?.grants.some(
       (g) =>
@@ -36,12 +35,12 @@ export function access(user: Schema['Principal'] | undefined, module: Module, ta
         (g.school === '*' || g.school === scope.school) &&
         (g.campus === '*' || g.campus === scope.campus) &&
         (g.module === '*' || g.module === scope.module) &&
-        (g.group_id === '*' || g.group_id === scope.group_id),
+        (g.group_id === '*' || g.group_id === groupId),
     )
   const anonymous =
     module === 'reviews' ? target.signed === false : module === 'community' && target.anonymous
   return {
-    direct: allows(module + '.moderate'),
+    direct: allows(module + '.moderate', module === 'groups' ? target.id : '*'),
     decide: allows('moderation.decide'),
     reveal:
       anonymous && allows(module + '.author.read')

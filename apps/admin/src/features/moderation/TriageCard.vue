@@ -58,7 +58,7 @@ const destructive = computed(
     action.value !== 'restore' &&
     action.value !== 'feature' &&
     action.value !== 'unfeature' &&
-    (action.value !== 'approve' || props.spec.quick_approve !== 'approve'),
+    (!props.spec.quick_approve || action.value !== props.spec.quick_approve),
 )
 const decision = useScopedMutation<Decision>(async (http, body, key) => {
   await http.api().POST('/api/v1/admin/moderation/tasks/{id}/decisions', {

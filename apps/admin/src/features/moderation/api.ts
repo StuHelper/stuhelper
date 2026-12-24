@@ -97,8 +97,14 @@ export function useModerationPages(
 export function useQueueSummary(scope: () => ModerationScope) {
   return useScopedQuery(
     'admin-moderation-summary',
-    async (api) =>
-      (await api().GET('/api/v1/admin/moderation/summary', { params: { query: scope() } })).data!,
+    async (api) => {
+      const current = scope()
+      if (!current.school) return null
+      const { data } = await api().GET('/api/v1/admin/moderation/summary', {
+        params: { query: current },
+      })
+      return data!
+    },
     scope,
   )
 }

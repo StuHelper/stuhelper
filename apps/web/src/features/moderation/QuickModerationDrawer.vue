@@ -69,12 +69,15 @@ const actions = computed(() =>
       : [],
 )
 const needsReason = computed(() => !principal.value?.is_super_admin && !reason.value.trim())
-const needsCategory = computed(
-  () =>
+const needsCategory = computed(() => {
+  if (selected.value && spec.value?.quick_approve && action.value === spec.value.quick_approve)
+    return false
+  return (
     (selected.value || props.module !== 'community') &&
     (['hide', 'reject', 'remove', 'archive'].includes(action.value ?? '') ||
-      (action.value === 'approve' && task.value && spec.value?.quick_approve !== 'approve')),
-)
+      (action.value === 'approve' && !!task.value))
+  )
+})
 watch(selected, () => {
   action.value = undefined
   category.value = ''
@@ -125,7 +128,11 @@ function refreshContent() {
     resources: 'resource',
     groups: 'group',
   }[props.module]
-  void client.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith(prefix) })
+  void client.invalidateQueries({
+    predicate: (q) =>
+      String(q.queryKey[0]).startsWith(prefix) ||
+      (props.module === 'community' && q.queryKey[0] === 'my-posts'),
+  })
 }
 function submit() {
   if (!canSubmit.value || !action.value) return

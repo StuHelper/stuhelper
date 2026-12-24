@@ -21,7 +21,7 @@ vi.mock('ant-design-vue', async (original) => {
   }
 })
 
-it('only skips on intentional horizontal swipes and always confirms before a decision', async () => {
+function mountCard(kind: string, quick_approve: string, quick_reject: string) {
   const move = vi.fn()
   const send = vi.fn(async () =>
     Response.json(
@@ -60,12 +60,12 @@ it('only skips on intentional horizontal swipes and always confirms before a dec
         only: false,
         onMove: move,
         spec: {
-          kind: 'sample',
+          kind,
           module: 'sample',
           actions: ['approve', 'reject', 'hide'],
           batch_actions: [],
-          quick_approve: 'approve',
-          quick_reject: 'reject',
+          quick_approve,
+          quick_reject,
           quick_hide: 'hide',
           proposal_mode: 'none',
         },
@@ -79,6 +79,11 @@ it('only skips on intentional horizontal swipes and always confirms before a dec
   )
   const host = document.createElement('div')
   app.mount(host)
+  return { app, host, move, send }
+}
+
+it('only skips on intentional horizontal swipes and always confirms before a decision', async () => {
+  const { app, host, move, send } = mountCard('sample', 'approve', 'reject')
   try {
     await vi.waitFor(() => expect(host.querySelector('article')).toBeTruthy())
     function swipe(x: number, y: number, end = 'touchend') {
@@ -109,6 +114,28 @@ it('only skips on intentional horizontal swipes and always confirms before a dec
     await nextTick()
     expect(form.querySelector<HTMLButtonElement>('[type=submit]')!.disabled).toBe(false)
     expect(send).toHaveBeenCalledTimes(1)
+  } finally {
+    app.unmount()
+    vi.unstubAllGlobals()
+  }
+})
+
+it.each([
+  { action: 'reject', button: '.ant-btn-primary', required: false },
+  { action: 'hide', button: '.ant-btn-dangerous', required: true },
+])('checks the category requirement for $action on reports', async ({ action, button, required }) => {
+  const { app, host } = mountCard('sample_report', 'reject', 'hide')
+  try {
+    await vi.waitFor(() => expect(host.querySelector('article')).toBeTruthy())
+    host.querySelector<HTMLButtonElement>('footer ' + button)!.click()
+    await nextTick()
+    const form = host.querySelector('form')!
+    expect(form.textContent).toContain(admin['zh-CN']['page.moderation.actions.' + action])
+    const input = form.querySelector<HTMLInputElement>('[name=reason]')!
+    input.value = 'Reviewed'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(form.querySelector<HTMLButtonElement>('[type=submit]')!.disabled).toBe(required)
   } finally {
     app.unmount()
     vi.unstubAllGlobals()

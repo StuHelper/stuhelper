@@ -19,6 +19,18 @@ const user = {
   grants: [grant],
   permissions: [grant.permission],
 }
+it('keeps group-only moderation grants out of the task queue', () => {
+  const decide = { ...grant, permission: 'moderation.decide' }
+  const moderator = {
+    ...user,
+    grants: [grant, decide],
+    permissions: [grant.permission, decide.permission],
+  }
+  expect(access(moderator, 'groups', target)).toMatchObject({ direct: true, decide: false })
+  decide.group_id = '*'
+  expect(access(moderator, 'groups', target)).toMatchObject({ direct: true, decide: true })
+})
+
 it('checks every grant dimension independently and separates direct moderation, task decisions and reveal', () => {
   expect(access(user, 'groups', target)).toMatchObject({ direct: true, decide: false })
   for (const key of ['school', 'campus', 'module', 'group_id']) {
