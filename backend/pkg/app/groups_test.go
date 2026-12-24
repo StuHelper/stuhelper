@@ -479,6 +479,151 @@ func TestGroupsAccountClosureHandoffAndGuardScope(t *testing.T) {
 	}
 }
 
+func TestGroupsRound3Invariants(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	blockedSchool := ""
+	hook := &schoolBlockGuard{blocked: &blockedSchool}
+	api, owner := testAPI(t, Config{DevSeed: true, LocalAuth: true}, hook)
+	root := client{t: t, api: api}
+	root.login("admin")
+	member := client{t: t, api: api}
+	member.login("member")
+	member.do("POST", "auth/consents", `{"version":"2026-01"}`, 200)
+	alice, aliceID := addLocalUser(t, owner, api, "r3_alice", "Alice R3")
+	bob, bobID := addLocalUser(t, owner, api, "r3_bob", "Bob R3")
+	if _, err := owner.Exec(ctx, `INSERT INTO core.schools(slug,name,status) VALUES ('west','West Univ','active') ON CONFLICT (slug) DO NOTHING`); err != nil {
+		t.Fatal(err)
+	}
+
+	// R01a + R01c: Solo group removed -> owner appeals -> owner leaves ->
+	// open appeal task fails, admin restore returns 409 (no active owner), and departed owner getGroup never 500s.
+	remSolo := decode[groups.GroupReceipt](t, member.do("POST", "schools/east/groups", `{"kind":"study","name":"Solo Appeal Exit","join_mode":"open","visibility":"school"}`, 200))
+	modRem := decode[groups.GroupReceipt](t, root.do("POST", "admin/groups/"+remSolo.ID+"/moderate", `{"action":"remove","reason":"Policy violation","expected_revision":1}`, 200))
+	appeal := decode[groups.GroupReceipt](t, member.do("POST", "groups/"+remSolo.ID+"/report", `{"kind":"appeal","reason":"Please reconsider"}`, 200))
+	if appeal.Task == "" {
+		t.Fatal("expected appeal task id")
+	}
+	leftRem := decode[groups.GroupReceipt](t, member.do("POST", "groups/"+remSolo.ID+"/leave", "", 200))
+	if leftRem.State != "removed" {
+		t.Fatalf("expected removed state after leaving removed solo group, got %+v", leftRem)
+	}
+	var appealState string
+	if err := owner.QueryRow(ctx, `SELECT state FROM platform.moderation_tasks WHERE id=$1`, appeal.Task).Scan(&appealState); err != nil {
+		t.Fatal(err)
+	}
+	if appealState != "failed" {
+		t.Fatalf("expected appeal task to fail on solo owner leave, got %q", appealState)
+	}
+	root.do("POST", decisionPath(appeal.Task), `{"action":"approve","expected_revision":1,"reason":"Try approve"}`, 409)
+	root.do("POST", "admin/groups/"+remSolo.ID+"/moderate", fmt.Sprintf(`{"action":"restore","reason":"Try restore ownerless","expected_revision":%d}`, modRem.Revision), 409)
+	// Departed owner reading removed solo group gets 404 (not 500 NULL scan).
+	member.do("GET", "groups/"+remSolo.Code, "", 404)
+
+	// R01b + R01c: Departed solo owner reading a published school-visible group (handed off to another owner)
+	// or a hidden solo group gets clean 200 (mine=false) / 404 and never 500!
+	hidSolo := decode[groups.GroupReceipt](t, member.do("POST", "schools/east/groups", `{"kind":"club","name":"Hidden Solo Exit","join_mode":"open","visibility":"school"}`, 200))
+	root.do("POST", "admin/groups/"+hidSolo.ID+"/moderate", `{"action":"hide","reason":"Temp hide","expected_revision":1}`, 200)
+	leftHid := decode[groups.GroupReceipt](t, member.do("POST", "groups/"+hidSolo.ID+"/leave", "", 200))
+	if leftHid.State != "removed" {
+		t.Fatalf("expected hidden solo leave -> removed, got %+v", leftHid)
+	}
+	root.do("POST", "admin/groups/"+hidSolo.ID+"/moderate", fmt.Sprintf(`{"action":"restore","reason":"Cannot restore ownerless","expected_revision":%d}`, leftHid.Revision), 409)
+
+	// School-visible group where original creator leaves after handing off ownership -> former owner gets 200 mine=false (no NULL scan 500).
+	pubHand := decode[groups.GroupReceipt](t, member.do("POST", "schools/east/groups", `{"kind":"club","name":"Public Handoff","join_mode":"open","visibility":"school"}`, 200))
+	alice.do("POST", "groups/"+pubHand.ID+"/join", `{}`, 200)
+	member.do("PATCH", "groups/"+pubHand.ID+"/members/"+aliceID, `{"action":"transfer_owner"}`, 200)
+	member.do("POST", "groups/"+pubHand.ID+"/leave", "", 200)
+	viewPub := decode[groups.Group](t, member.do("GET", "groups/"+pubHand.Code, "", 200))
+	if viewPub.Mine || viewPub.MyRole != "" {
+		t.Fatalf("expected departed former owner to see mine=false and empty my_role, got %+v", viewPub)
+	}
+
+	// R02: Admin archive on published group cancels pending join requests AND syncs open group_report tasks.
+	archGrp := decode[groups.GroupReceipt](t, member.do("POST", "schools/east/groups", `{"kind":"study","name":"Admin Archive Sync","join_mode":"approval","visibility":"school"}`, 200))
+	pendReq := decode[groups.JoinGroupResult](t, bob.do("POST", "groups/"+archGrp.ID+"/join", `{"message":"Please admit"}`, 200))
+	repTaskRec := decode[groups.GroupReceipt](t, alice.do("POST", "groups/"+archGrp.ID+"/report", `{"kind":"report","category":"spam","reason":"Review this"}`, 200))
+	archMod := decode[groups.GroupReceipt](t, root.do("POST", "admin/groups/"+archGrp.ID+"/moderate", `{"action":"archive","reason":"Semester ended","expected_revision":1}`, 200))
+	if archMod.State != "archived" || archMod.Revision != 2 {
+		t.Fatalf("expected archived rev 2, got %+v", archMod)
+	}
+	var reqState string
+	if err := owner.QueryRow(ctx, `SELECT state FROM core.group_join_requests WHERE id=$1`, pendReq.RequestID).Scan(&reqState); err != nil {
+		t.Fatal(err)
+	}
+	if reqState != "canceled" {
+		t.Fatalf("expected pending join request canceled on admin archive, got %q", reqState)
+	}
+	repDetail := decode[moderation.TaskDetail](t, root.do("GET", taskList+"/"+repTaskRec.Task, "", 200))
+	if repDetail.State != "waiting" || repDetail.Revision != 2 {
+		t.Fatalf("expected open report synced to revision 2 waiting on admin archive, got %+v", repDetail)
+	}
+	root.do("POST", decisionPath(repTaskRec.Task), `{"action":"approve","category":"spam","reason":"Uphold on archived","expected_revision":2}`, 200)
+
+	// R03 + R06: Approval group switching to open cancels pending join requests immediately,
+	// AND operation-level Authorize blocks stale replays after state change or ownership transfer.
+	r3Grp := decode[groups.GroupReceipt](t, member.do("POST", "schools/east/groups", `{"kind":"study","name":"Mode And Replay","join_mode":"approval","visibility":"school"}`, 200))
+	jrAlice := decode[groups.JoinGroupResult](t, alice.do("POST", "groups/"+r3Grp.ID+"/join", `{"message":"Alice join"}`, 200))
+	member.headers = map[string]string{"Idempotency-Key": "r3-decide-key"}
+	member.do("POST", "groups/"+r3Grp.ID+"/requests/"+jrAlice.RequestID+"/decide", `{"decision":"approve"}`, 200)
+	member.headers = nil
+
+	// Bob submits pending request -> owner switches join_mode approval -> open -> Bob's request is canceled and Bob can join directly!
+	jrBob := decode[groups.JoinGroupResult](t, bob.do("POST", "groups/"+r3Grp.ID+"/join", `{"message":"Bob pending"}`, 200))
+	member.do("PATCH", "groups/"+r3Grp.ID, `{"expected_revision":1,"join_mode":"open"}`, 200)
+	var bobReqState string
+	if err := owner.QueryRow(ctx, `SELECT state FROM core.group_join_requests WHERE id=$1`, jrBob.RequestID).Scan(&bobReqState); err != nil {
+		t.Fatal(err)
+	}
+	if bobReqState != "canceled" {
+		t.Fatalf("expected bob pending request canceled on approval->open, got %q", bobReqState)
+	}
+	bobView := decode[groups.Group](t, bob.do("GET", "groups/"+r3Grp.Code, "", 200))
+	if bobView.MyRequestState != "" {
+		t.Fatalf("expected empty my_request_state after approval->open, got %q", bobView.MyRequestState)
+	}
+	bobJoin := decode[groups.JoinGroupResult](t, bob.do("POST", "groups/"+r3Grp.ID+"/join", `{}`, 200))
+	if bobJoin.Status != "joined" {
+		t.Fatalf("expected bob direct join after approval->open, got %+v", bobJoin)
+	}
+
+	// R03b: Owner promotes Bob with Idempotency-Key, then transfers ownership to Alice ->
+	// former owner replaying set_admin MUST return 403 (not 200).
+	member.headers = map[string]string{"Idempotency-Key": "r3-set-admin-key"}
+	member.do("PATCH", "groups/"+r3Grp.ID+"/members/"+bobID, `{"action":"set_admin"}`, 200)
+	member.headers = nil
+	member.do("PATCH", "groups/"+r3Grp.ID+"/members/"+aliceID, `{"action":"transfer_owner"}`, 200)
+	member.headers = map[string]string{"Idempotency-Key": "r3-set-admin-key"}
+	member.do("PATCH", "groups/"+r3Grp.ID+"/members/"+bobID, `{"action":"set_admin"}`, 403)
+	member.headers = nil
+
+	// R03a: Admin hides group -> replaying earlier decideGroupJoinRequest key MUST return 409 (not 200).
+	root.do("POST", "admin/groups/"+r3Grp.ID+"/moderate", `{"action":"hide","reason":"Hide before replay","expected_revision":2}`, 200)
+	member.headers = map[string]string{"Idempotency-Key": "r3-decide-key"}
+	member.do("POST", "groups/"+r3Grp.ID+"/requests/"+jrAlice.RequestID+"/decide", `{"decision":"approve"}`, 409)
+	member.headers = nil
+
+	// R10: Guard scope in listMyGroups only checks schools of rows actually returned on the page (not limit+1 peek row).
+	r10User, _ := addLocalUser(t, owner, api, "r10_user", "R10 User")
+	eastGrp := decode[groups.GroupReceipt](t, r10User.do("POST", "schools/east/groups", `{"kind":"study","name":"Older East Group","join_mode":"open","visibility":"school"}`, 200))
+	westGrp := decode[groups.GroupReceipt](t, r10User.do("POST", "schools/west/groups", `{"kind":"study","name":"Newer West Group","join_mode":"open","visibility":"school"}`, 200))
+	// Ensure west group strictly sorts before east group.
+	if _, err := owner.Exec(ctx, `UPDATE core.groups SET updated_at = now() - interval '1 hour' WHERE id=$1`, eastGrp.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Exec(ctx, `UPDATE core.groups SET updated_at = now() + interval '1 hour' WHERE id=$1`, westGrp.ID); err != nil {
+		t.Fatal(err)
+	}
+	blockedSchool = "east"
+	page1 := decode[groups.GroupPage](t, r10User.do("GET", "me/groups?limit=1", "", 200))
+	if len(page1.Items) != 1 || page1.Items[0].ID != westGrp.ID || page1.NextCursor == "" {
+		t.Fatalf("expected page 1 with west group only and next_cursor, got %+v", page1)
+	}
+	// Fetching page 2 (which actually contains the blocked east group) returns 429.
+	r10User.do("GET", "me/groups?limit=1&cursor="+page1.NextCursor, "", 429)
+}
+
 type schoolBlockGuard struct {
 	blocked *string
 }

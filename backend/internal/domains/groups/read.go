@@ -121,13 +121,6 @@ func loadReadableGroupTx(ctx context.Context, tx pgx.Tx, a *app.API, opID, group
 
 func (e *Extension) registerReads(a *app.API) {
 	app.Register(a, op("GET", schoolPath, "listSchoolGroups"), readPolicy, func(ctx context.Context, in *browseInput) (*out[GroupPage], error) {
-		exists, err := a.Queries().ActiveSchoolExists(ctx, in.School)
-		if err != nil {
-			return nil, app.ResourceError(err)
-		}
-		if !exists {
-			return nil, app.NotFound()
-		}
 		q := strings.TrimSpace(in.Q)
 		words := strings.Fields(q)
 		if words == nil {
@@ -139,57 +132,67 @@ func (e *Extension) registerReads(a *app.API) {
 			Scope:    fmt.Sprintf("groups.browse:%s:%s:%s:%s:%s:%d", app.Current(ctx).ID, in.School, in.Campus, in.Kind, q, in.Limit),
 		}
 		var pos timeCursor
+		var err error
 		if in.Cursor != "" {
 			if pos, err = codec.Decode(in.Cursor); err != nil {
 				return nil, err
 			}
 		}
-		rows, err := a.Queries().BrowseSchoolGroups(ctx, sqlc.BrowseSchoolGroupsParams{
-			Viewer:   app.Current(ctx).ID,
-			School:   in.School,
-			Campus:   in.Campus,
-			Kind:     in.Kind,
-			Query:    q,
-			Words:    words,
-			LastID:   pos.ID,
-			LastTime: pgtype.Timestamptz{Time: pos.At, Valid: pos.ID != ""},
-			PageSize: in.Limit + 1,
-		})
-		if err != nil {
-			return nil, app.ResourceError(err)
-		}
-		page := GroupPage{Items: make([]Group, 0, min(len(rows), int(in.Limit)))}
-		for i, r := range rows {
-			if i == int(in.Limit) {
-				prev := rows[i-1]
-				page.NextCursor, err = codec.Encode(timeCursor{At: prev.UpdatedAt.Time, ID: prev.ID})
-				if err != nil {
-					return nil, err
-				}
-				break
+		var page GroupPage
+		err = pgx.BeginTxFunc(ctx, a.Pool(), readOnlySnapshot, func(tx pgx.Tx) error {
+			queries := sqlc.New(tx)
+			exists, err := queries.ActiveSchoolExists(ctx, in.School)
+			if err != nil {
+				return err
 			}
-			page.Items = append(page.Items, Group{
-				ID:             r.ID,
-				ShortCode:      r.ShortCode,
-				School:         r.School,
-				Campus:         r.Campus,
-				Kind:           r.Kind,
-				Name:           r.Name,
-				Description:    r.Description,
-				Tags:           nonNilTags(r.Tags),
-				JoinMode:       r.JoinMode,
-				Visibility:     r.Visibility,
-				MemberLimit:    r.MemberLimit,
-				MemberCount:    r.MemberCount,
-				State:          r.State,
-				Revision:       r.Revision,
-				MyRole:         r.MyRole,
-				MyRequestState: r.MyRequestState,
-				CreatedAt:      r.CreatedAt.Time,
-				UpdatedAt:      r.UpdatedAt.Time,
+			if !exists {
+				return pgx.ErrNoRows
+			}
+			rows, err := queries.BrowseSchoolGroups(ctx, sqlc.BrowseSchoolGroupsParams{
+				Viewer:   app.Current(ctx).ID,
+				School:   in.School,
+				Campus:   in.Campus,
+				Kind:     in.Kind,
+				Query:    q,
+				Words:    words,
+				LastID:   pos.ID,
+				LastTime: pgtype.Timestamptz{Time: pos.At, Valid: pos.ID != ""},
+				PageSize: in.Limit + 1,
 			})
-		}
-		return reply(page, nil)
+			if err != nil {
+				return err
+			}
+			page.Items = make([]Group, 0, min(len(rows), int(in.Limit)))
+			for i, r := range rows {
+				if i == int(in.Limit) {
+					prev := rows[i-1]
+					page.NextCursor, err = codec.Encode(timeCursor{At: prev.UpdatedAt.Time, ID: prev.ID})
+					return err
+				}
+				page.Items = append(page.Items, Group{
+					ID:             r.ID,
+					ShortCode:      r.ShortCode,
+					School:         r.School,
+					Campus:         r.Campus,
+					Kind:           r.Kind,
+					Name:           r.Name,
+					Description:    r.Description,
+					Tags:           nonNilTags(r.Tags),
+					JoinMode:       r.JoinMode,
+					Visibility:     r.Visibility,
+					MemberLimit:    r.MemberLimit,
+					MemberCount:    r.MemberCount,
+					State:          r.State,
+					Revision:       r.Revision,
+					MyRole:         r.MyRole,
+					MyRequestState: r.MyRequestState,
+					CreatedAt:      r.CreatedAt.Time,
+					UpdatedAt:      r.UpdatedAt.Time,
+				})
+			}
+			return nil
+		})
+		return reply(page, err)
 	})
 
 	app.Register(a, op("GET", "/api/v1/me/groups", "listMyGroups"), privateDeferred, func(ctx context.Context, in *myGroupsInput) (*out[GroupPage], error) {
@@ -221,9 +224,13 @@ func (e *Extension) registerReads(a *app.API) {
 			if err != nil {
 				return err
 			}
-			if in.School == "" && len(rows) > 0 {
+			pageRows := rows
+			if len(pageRows) > int(in.Limit) {
+				pageRows = rows[:in.Limit]
+			}
+			if in.School == "" && len(pageRows) > 0 {
 				var schools []string
-				for _, r := range rows {
+				for _, r := range pageRows {
 					if !slices.Contains(schools, r.School) {
 						schools = append(schools, r.School)
 					}

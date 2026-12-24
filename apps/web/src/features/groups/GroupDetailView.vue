@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { Copy, Flag, Megaphone, Pencil, Plus, ShieldAlert, Trash2, Users } from 'lucide-vue-next'
+import { HttpError } from '@stuhelper/client-core'
 import { errorCode, isUncertainMutation, useFormat, useRuntime } from '@stuhelper/vue-core'
 import { useToast } from '../../shared/ui/toast'
 import BackLink from '../../shared/ui/BackLink.vue'
@@ -38,6 +39,7 @@ import {
   visibilities,
   type Group,
   type GroupInvite,
+  type UpdateGroupBody,
 } from './api'
 import './groups.css'
 
@@ -77,6 +79,8 @@ const tabs = computed(() => {
   }
   return base
 })
+const hasRequestsTab = computed(() => tabs.value.some((item) => item.value === 'requests'))
+const hasInvitesTab = computed(() => tabs.value.some((item) => item.value === 'invites'))
 
 const announcements = useGroupAnnouncements(
   () => groupId.value,
@@ -90,11 +94,11 @@ const reqState = ref<'' | 'pending' | 'approved' | 'rejected' | 'canceled'>('pen
 const requests = useGroupJoinRequests(
   () => groupId.value,
   () => reqState.value,
-  () => isManager.value && tab.value === 'requests',
+  () => hasRequestsTab.value && tab.value === 'requests',
 )
 const invites = useGroupInvites(
   () => groupId.value,
-  () => isManager.value && tab.value === 'invites',
+  () => hasInvitesTab.value && tab.value === 'invites',
 )
 
 const announcementRows = computed(
@@ -115,16 +119,22 @@ const announceMut = useCreateAnnouncement()
 const deleteAnnMut = useDeleteAnnouncement()
 const reportMut = useReportGroup()
 
-// Frozen snapshots prevent cross-group or stale-revision overwrites when switching groups or background-refetching.
+// Frozen snapshots prevent cross-group, stale-revision, or in-flight edit drift on retry.
 type FrozenTarget = { id: string; shortCode: string; revision: number; state: Group['state'] }
 
 const joinOpen = ref(false)
 const joinMessage = ref('')
 const joinTarget = ref<FrozenTarget | null>(null)
+const frozenJoinPayload = ref<{ target: FrozenTarget; message: string } | null>(null)
 
 const editOpen = ref(false)
 const editTarget = ref<FrozenTarget | null>(null)
-const lastUpdateAction = ref<'edit' | 'archive'>('edit')
+const frozenUpdatePayload = ref<{
+  kind: 'edit' | 'archive'
+  target: FrozenTarget
+  body: UpdateGroupBody
+} | null>(null)
+
 const lastJoinLeaveAction = ref<{ kind: 'join' | 'leave'; target: FrozenTarget } | null>(null)
 const lastMemberAction = ref<{
   id: string
@@ -137,11 +147,13 @@ const lastDecideAction = ref<{
   decision: 'approve' | 'reject'
 } | null>(null)
 const lastDeleteAnnAction = ref<{ id: string; announcementId: string } | null>(null)
-const lastInviteAction = ref<
-  | { kind: 'create'; target: FrozenTarget; maxUses: number; expiresDays: number }
-  | { kind: 'revoke'; id: string; inviteId: string }
-  | null
->(null)
+const frozenInviteCreatePayload = ref<{
+  target: FrozenTarget
+  maxUses: number
+  expiresDays: number
+} | null>(null)
+const frozenInviteRevokePayload = ref<{ id: string; inviteId: string } | null>(null)
+
 const editForm = ref({
   name: '',
   description: '',
@@ -155,6 +167,12 @@ const editForm = ref({
 const annOpen = ref(false)
 const annTarget = ref<FrozenTarget | null>(null)
 const annForm = ref({ title: '', body: '', pinned: false })
+const frozenAnnPayload = ref<{
+  target: FrozenTarget
+  title: string
+  body: string
+  pinned: boolean
+} | null>(null)
 
 const invMaxUses = ref(20)
 const invExpiresDays = ref(7)
@@ -165,6 +183,27 @@ const reportTarget = ref<FrozenTarget | null>(null)
 const reportKind = ref<'report' | 'appeal'>('report')
 const reportCategory = ref<ViolationCategory | ''>('')
 const reportReason = ref('')
+const frozenReportPayload = ref<{
+  target: FrozenTarget
+  kind: 'report' | 'appeal'
+  category?: string
+  reason: string
+} | null>(null)
+
+const uncertainOf = (err: unknown) => Boolean(err) && isUncertainMutation(err)
+const joinError = computed(() => (!joinOpen.value ? joinMut.error.value : null) || leaveMut.error.value)
+const joinUncertain = computed(() => uncertainOf(joinMut.error.value))
+const joinLocked = computed(() => joinMut.isPending.value || joinUncertain.value)
+const editUncertain = computed(() => uncertainOf(updateMut.error.value))
+const editLocked = computed(() => updateMut.isPending.value || editUncertain.value)
+const annUncertain = computed(() => uncertainOf(announceMut.error.value))
+const annLocked = computed(() => announceMut.isPending.value || annUncertain.value)
+const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
+const reportLocked = computed(() => reportMut.isPending.value || reportUncertain.value)
+const inviteCreateUncertain = computed(() => uncertainOf(inviteCreateMut.error.value))
+const inviteCreateLocked = computed(
+  () => inviteCreateMut.isPending.value || inviteCreateUncertain.value,
+)
 
 // Synchronously clear all per-group ephemeral state when navigating between groups.
 watch(
@@ -175,22 +214,28 @@ watch(
     joinOpen.value = false
     joinTarget.value = null
     joinMessage.value = ''
+    frozenJoinPayload.value = null
     editOpen.value = false
     editTarget.value = null
-    lastUpdateAction.value = 'edit'
+    frozenUpdatePayload.value = null
     lastJoinLeaveAction.value = null
     lastMemberAction.value = null
     lastDecideAction.value = null
     lastDeleteAnnAction.value = null
-    lastInviteAction.value = null
+    frozenInviteCreatePayload.value = null
+    frozenInviteRevokePayload.value = null
     annOpen.value = false
     annTarget.value = null
     annForm.value = { title: '', body: '', pinned: false }
+    frozenAnnPayload.value = null
+    invMaxUses.value = 20
+    invExpiresDays.value = 7
     freshInvite.value = null
     reportOpen.value = false
     reportTarget.value = null
     reportCategory.value = ''
     reportReason.value = ''
+    frozenReportPayload.value = null
     joinMut.reset()
     leaveMut.reset()
     updateMut.reset()
@@ -206,13 +251,13 @@ watch(
 )
 
 watch(
-  isManager,
-  (mgr) => {
-    if (!mgr) {
+  tabs,
+  (nextTabs) => {
+    if (!nextTabs.some((item) => item.value === tab.value)) {
+      tab.value = 'announcements'
       freshInvite.value = null
-      if (tab.value === 'requests' || tab.value === 'invites') {
-        tab.value = 'announcements'
-      }
+    } else if (!nextTabs.some((item) => item.value === 'invites')) {
+      freshInvite.value = null
     }
   },
   { flush: 'sync' },
@@ -230,6 +275,7 @@ function startJoin() {
   const g = group.value
   if (!g) return
   joinMut.reset()
+  frozenJoinPayload.value = null
   const target = freezeGroup(g)
   if (g.join_mode === 'approval') {
     joinTarget.value = target
@@ -247,20 +293,31 @@ function startJoin() {
     },
   )
 }
-function submitJoinRequest() {
-  const target = joinTarget.value
-  if (!target || joinMut.isPending.value) return
+function runJoinRequest(payload: { target: FrozenTarget; message: string }) {
   joinMut.mutate(
-    { id: target.id, message: joinMessage.value.trim() },
+    { id: payload.target.id, message: payload.message },
     {
       onSuccess: (res) => {
-        if (target.shortCode !== code.value) return
+        if (payload.target.shortCode !== code.value) return
         joinOpen.value = false
         joinTarget.value = null
+        frozenJoinPayload.value = null
         toast(res.status === 'pending' ? t('groups.requestSent') : t('groups.joined'))
       },
     },
   )
+}
+function submitJoinRequest() {
+  const target = joinTarget.value
+  if (!target || joinLocked.value) return
+  const payload = { target, message: joinMessage.value.trim() }
+  frozenJoinPayload.value = payload
+  runJoinRequest(payload)
+}
+function retryJoinRequest() {
+  const payload = frozenJoinPayload.value
+  if (!payload || joinMut.isPending.value) return
+  runJoinRequest(payload)
 }
 
 function doLeave() {
@@ -305,7 +362,7 @@ function openEdit() {
   const g = group.value
   if (!g) return
   updateMut.reset()
-  lastUpdateAction.value = 'edit'
+  frozenUpdatePayload.value = null
   editTarget.value = freezeGroup(g)
   editForm.value = {
     name: g.name,
@@ -318,153 +375,194 @@ function openEdit() {
   }
   editOpen.value = true
 }
-function submitEdit() {
-  const target = editTarget.value
-  if (!target || updateMut.isPending.value) return
-  lastUpdateAction.value = 'edit'
+function runUpdate(payload: {
+  kind: 'edit' | 'archive'
+  target: FrozenTarget
+  body: UpdateGroupBody
+}) {
   updateMut.mutate(
-    {
-      id: target.id,
-      body: {
-        expected_revision: target.revision,
-        name: editForm.value.name.trim(),
-        description: editForm.value.description.trim(),
-        kind: editForm.value.kind,
-        join_mode: editForm.value.join_mode,
-        visibility: editForm.value.visibility,
-        member_limit: Number(editForm.value.member_limit) || 200,
-        tags: editForm.value.tags,
-      },
-    },
+    { id: payload.target.id, body: payload.body },
     {
       onSuccess: () => {
-        if (target.shortCode !== code.value) return
+        if (payload.target.shortCode !== code.value) return
         editOpen.value = false
         editTarget.value = null
-        toast(t('groups.saved'))
+        frozenUpdatePayload.value = null
+        toast(payload.kind === 'archive' ? t('groups.archived') : t('groups.saved'))
       },
     },
   )
+}
+function submitEdit() {
+  const target = editTarget.value
+  if (!target || editLocked.value) return
+  const payload: { kind: 'edit'; target: FrozenTarget; body: UpdateGroupBody } = {
+    kind: 'edit',
+    target,
+    body: {
+      expected_revision: target.revision,
+      name: editForm.value.name.trim(),
+      description: editForm.value.description.trim(),
+      kind: editForm.value.kind,
+      join_mode: editForm.value.join_mode,
+      visibility: editForm.value.visibility,
+      member_limit: Number(editForm.value.member_limit) || 200,
+      tags: [...editForm.value.tags],
+    },
+  }
+  frozenUpdatePayload.value = payload
+  runUpdate(payload)
 }
 function doArchive() {
   const target = editTarget.value
-  if (!target || target.state !== 'published' || updateMut.isPending.value) return
-  lastUpdateAction.value = 'archive'
-  updateMut.mutate(
-    {
-      id: target.id,
-      body: { expected_revision: target.revision, archive: true },
-    },
-    {
-      onSuccess: () => {
-        if (target.shortCode !== code.value) return
-        editOpen.value = false
-        editTarget.value = null
-        toast(t('groups.archived'))
-      },
-    },
-  )
+  if (!target || target.state !== 'published' || editLocked.value) return
+  const payload: { kind: 'archive'; target: FrozenTarget; body: UpdateGroupBody } = {
+    kind: 'archive',
+    target,
+    body: { expected_revision: target.revision, archive: true },
+  }
+  frozenUpdatePayload.value = payload
+  runUpdate(payload)
 }
 function retryUpdate() {
-  if (lastUpdateAction.value === 'archive') {
-    doArchive()
-  } else {
-    submitEdit()
-  }
+  const payload = frozenUpdatePayload.value
+  if (!payload || updateMut.isPending.value) return
+  runUpdate(payload)
 }
 
 function openAnnouncement() {
   const g = group.value
   if (!g) return
   announceMut.reset()
+  frozenAnnPayload.value = null
   annTarget.value = freezeGroup(g)
   annForm.value = { title: '', body: '', pinned: false }
   annOpen.value = true
 }
-function submitAnnouncement() {
-  const target = annTarget.value
-  if (!target || announceMut.isPending.value) return
+function runAnnouncement(payload: {
+  target: FrozenTarget
+  title: string
+  body: string
+  pinned: boolean
+}) {
   announceMut.mutate(
     {
-      id: target.id,
-      title: annForm.value.title.trim(),
-      body: annForm.value.body.trim(),
-      pinned: annForm.value.pinned,
+      id: payload.target.id,
+      title: payload.title,
+      body: payload.body,
+      pinned: payload.pinned,
     },
     {
       onSuccess: () => {
-        if (target.shortCode !== code.value) return
+        if (payload.target.shortCode !== code.value) return
         annOpen.value = false
         annTarget.value = null
+        frozenAnnPayload.value = null
         annForm.value = { title: '', body: '', pinned: false }
         toast(t('groups.announcementCreated'))
       },
     },
   )
 }
+function submitAnnouncement() {
+  const target = annTarget.value
+  if (!target || annLocked.value) return
+  const payload = {
+    target,
+    title: annForm.value.title.trim(),
+    body: annForm.value.body.trim(),
+    pinned: annForm.value.pinned,
+  }
+  frozenAnnPayload.value = payload
+  runAnnouncement(payload)
+}
+function retryAnnouncement() {
+  const payload = frozenAnnPayload.value
+  if (!payload || announceMut.isPending.value) return
+  runAnnouncement(payload)
+}
 
+function runCreateInvite(payload: {
+  target: FrozenTarget
+  maxUses: number
+  expiresDays: number
+}) {
+  inviteCreateMut.mutate(
+    {
+      id: payload.target.id,
+      maxUses: payload.maxUses,
+      expiresDays: payload.expiresDays,
+    },
+    {
+      onSuccess: (inv) => {
+        frozenInviteCreatePayload.value = null
+        // Guard against late responses arriving after navigating away, switching tabs, or losing invites access.
+        if (
+          payload.target.shortCode !== code.value ||
+          tab.value !== 'invites' ||
+          !hasInvitesTab.value
+        ) {
+          return
+        }
+        if (inv.code) {
+          freshInvite.value = { groupId: payload.target.id, invite: inv }
+          toast(t('groups.inviteCreated'))
+        } else {
+          freshInvite.value = null
+        }
+      },
+    },
+  )
+}
 function submitCreateInvite() {
   const g = group.value
-  if (!g || inviteCreateMut.isPending.value) return
+  if (!g || inviteCreateLocked.value) return
   const target = freezeGroup(g)
-  const maxUses = Number(invMaxUses.value) || 20
-  const expiresDays = Number(invExpiresDays.value) || 7
-  lastInviteAction.value = { kind: 'create', target, maxUses, expiresDays }
-  inviteCreateMut.mutate(
-    { id: target.id, maxUses, expiresDays },
-    {
-      onSuccess: (inv) => {
-        // Guard against late responses arriving after navigating away, switching tabs, or losing manager role.
-        if (target.shortCode !== code.value || tab.value !== 'invites' || !isManager.value) return
-        if (inv.code) {
-          freshInvite.value = { groupId: target.id, invite: inv }
-          toast(t('groups.inviteCreated'))
-        } else {
-          freshInvite.value = null
-        }
-      },
+  const payload = {
+    target,
+    maxUses: Number(invMaxUses.value) || 20,
+    expiresDays: Number(invExpiresDays.value) || 7,
+  }
+  frozenInviteCreatePayload.value = payload
+  runCreateInvite(payload)
+}
+function retryCreateInvite() {
+  const payload = frozenInviteCreatePayload.value
+  if (!payload || inviteCreateMut.isPending.value || payload.target.shortCode !== code.value) return
+  runCreateInvite(payload)
+}
+
+function runRevokeInvite(payload: { id: string; inviteId: string }) {
+  inviteRevokeMut.mutate(payload, {
+    onSuccess: () => {
+      frozenInviteRevokePayload.value = null
+      if (freshInvite.value?.invite.id === payload.inviteId) {
+        freshInvite.value = null
+      }
     },
-  )
+    onError: (err) => {
+      if (
+        err instanceof HttpError &&
+        err.status === 404 &&
+        freshInvite.value?.invite.id === payload.inviteId
+      ) {
+        freshInvite.value = null
+      }
+    },
+  })
 }
 function revokeInvite(id: string, inviteId: string) {
-  lastInviteAction.value = { kind: 'revoke', id, inviteId }
-  inviteRevokeMut.mutate(
-    { id, inviteId },
-    {
-      onSuccess: () => {
-        if (freshInvite.value?.invite.id === inviteId) {
-          freshInvite.value = null
-        }
-      },
-    },
-  )
+  if (inviteRevokeMut.isPending.value) return
+  const payload = { id, inviteId }
+  frozenInviteRevokePayload.value = payload
+  runRevokeInvite(payload)
 }
-function retryInviteAction() {
-  const last = lastInviteAction.value
-  if (!last) {
-    void invites.refetch()
-    return
-  }
-  if (last.kind === 'revoke') {
-    if (!inviteRevokeMut.isPending.value) revokeInvite(last.id, last.inviteId)
-    return
-  }
-  if (inviteCreateMut.isPending.value || last.target.shortCode !== code.value) return
-  inviteCreateMut.mutate(
-    { id: last.target.id, maxUses: last.maxUses, expiresDays: last.expiresDays },
-    {
-      onSuccess: (inv) => {
-        if (last.target.shortCode !== code.value || tab.value !== 'invites' || !isManager.value) return
-        if (inv.code) {
-          freshInvite.value = { groupId: last.target.id, invite: inv }
-          toast(t('groups.inviteCreated'))
-        } else {
-          freshInvite.value = null
-        }
-      },
-    },
-  )
+function retryRevokeInvite() {
+  const payload = frozenInviteRevokePayload.value
+  if (!payload || inviteRevokeMut.isPending.value) return
+  runRevokeInvite(payload)
 }
+
 function runMemberAction(
   id: string,
   userId: string,
@@ -509,35 +607,55 @@ function openReport(kind: 'report' | 'appeal') {
   const g = group.value
   if (!g) return
   reportMut.reset()
+  frozenReportPayload.value = null
   reportTarget.value = freezeGroup(g)
   reportKind.value = kind
   reportCategory.value = ''
   reportReason.value = ''
   reportOpen.value = true
 }
-function submitReport() {
-  const target = reportTarget.value
-  if (!target || reportMut.isPending.value) return
+function runReport(payload: {
+  target: FrozenTarget
+  kind: 'report' | 'appeal'
+  category?: string
+  reason: string
+}) {
   reportMut.mutate(
     {
-      id: target.id,
-      kind: reportKind.value,
-      category: reportKind.value === 'report' ? reportCategory.value || undefined : undefined,
-      reason: reportReason.value.trim(),
+      id: payload.target.id,
+      kind: payload.kind,
+      category: payload.category,
+      reason: payload.reason,
     },
     {
       onSuccess: () => {
-        if (target.shortCode !== code.value) return
+        if (payload.target.shortCode !== code.value) return
         reportOpen.value = false
         reportTarget.value = null
+        frozenReportPayload.value = null
         toast(
-          reportKind.value === 'appeal'
-            ? t('groups.appealSubmitted')
-            : t('groups.reportSubmitted'),
+          payload.kind === 'appeal' ? t('groups.appealSubmitted') : t('groups.reportSubmitted'),
         )
       },
     },
   )
+}
+function submitReport() {
+  const target = reportTarget.value
+  if (!target || reportLocked.value) return
+  const payload = {
+    target,
+    kind: reportKind.value,
+    category: reportKind.value === 'report' ? reportCategory.value || undefined : undefined,
+    reason: reportReason.value.trim(),
+  }
+  frozenReportPayload.value = payload
+  runReport(payload)
+}
+function retryReport() {
+  const payload = frozenReportPayload.value
+  if (!payload || reportMut.isPending.value) return
+  runReport(payload)
 }
 
 function stateTone(state: Group['state']) {
@@ -546,14 +664,6 @@ function stateTone(state: Group['state']) {
   if (state === 'hidden' || state === 'removed') return 'danger' as const
   return 'neutral' as const
 }
-
-const uncertainOf = (err: unknown) => Boolean(err) && isUncertainMutation(err)
-const joinError = computed(() => joinMut.error.value || leaveMut.error.value)
-const inviteError = computed(() => inviteCreateMut.error.value || inviteRevokeMut.error.value)
-const joinUncertain = computed(() => uncertainOf(joinMut.error.value))
-const editUncertain = computed(() => uncertainOf(updateMut.error.value))
-const annUncertain = computed(() => uncertainOf(announceMut.error.value))
-const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
 </script>
 
 <template>
@@ -574,7 +684,7 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
                 group.state === 'published' &&
                 !isActiveMember &&
                 group.join_mode !== 'invite_only' &&
-                group.my_request_state !== 'pending'
+                !(group.join_mode === 'approval' && group.my_request_state === 'pending')
               "
               class="btn btn-primary"
               type="button"
@@ -583,7 +693,15 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
             >
               {{ group.join_mode === 'approval' ? t('groups.applyJoin') : t('groups.joinAction') }}
             </button>
-            <StatusTag v-else-if="group.my_request_state === 'pending'" tone="warning">
+            <StatusTag
+              v-else-if="
+                group.state === 'published' &&
+                !isActiveMember &&
+                group.join_mode === 'approval' &&
+                group.my_request_state === 'pending'
+              "
+              tone="warning"
+            >
               {{ t('groups.requestPending') }}
             </StatusTag>
             <button
@@ -646,7 +764,7 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
             {{ t('groups.decisionReason', { reason: group.decision_reason }) }}
           </p>
           <MutationNotice
-            :busy="joinMut.isPending.value || leaveMut.isPending.value"
+            :busy="(!joinOpen && joinMut.isPending.value) || leaveMut.isPending.value"
             :error="joinError ? errorCode(joinError) : ''"
             :uncertain="uncertainOf(joinError)"
             @retry="retryJoinOrLeave"
@@ -807,7 +925,7 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
           </section>
 
           <!-- Join Requests (Managers) -->
-          <section v-if="tab === 'requests' && isManager" class="list-stack">
+          <section v-if="tab === 'requests' && hasRequestsTab" class="list-stack">
             <div class="tools">
               <AppSelect v-model="reqState" class="select" :aria-label="t('groups.tabs.requests')">
                 <option value="pending">{{ t('groups.requestStates.pending') }}</option>
@@ -870,10 +988,11 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
           </section>
 
           <!-- Invites (Managers) -->
-          <section v-if="tab === 'invites' && isManager" class="list-stack">
+          <section v-if="tab === 'invites' && hasInvitesTab" class="list-stack">
             <form
               v-if="group.state === 'published'"
               class="card group-form-stack"
+              data-testid="invite-create-form"
               @submit.prevent="submitCreateInvite"
             >
               <div class="group-form-row">
@@ -882,9 +1001,11 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
                   <input
                     v-model.number="invMaxUses"
                     class="input"
+                    name="invite-max-uses"
                     type="number"
                     min="1"
                     max="500"
+                    :disabled="inviteCreateLocked"
                   />
                 </label>
                 <label class="field">
@@ -892,18 +1013,22 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
                   <input
                     v-model.number="invExpiresDays"
                     class="input"
+                    name="invite-expires-days"
                     type="number"
                     min="1"
                     max="30"
+                    :disabled="inviteCreateLocked"
                   />
                 </label>
               </div>
+              <MutationNotice
+                :busy="inviteCreateMut.isPending.value"
+                :error="inviteCreateMut.error.value ? errorCode(inviteCreateMut.error.value) : ''"
+                :uncertain="inviteCreateUncertain"
+                @retry="retryCreateInvite"
+              />
               <div class="tools">
-                <button
-                  class="btn btn-primary"
-                  type="submit"
-                  :disabled="inviteCreateMut.isPending.value"
-                >
+                <button class="btn btn-primary" type="submit" :disabled="inviteCreateLocked">
                   <Plus aria-hidden="true" />{{ t('groups.createInvite') }}
                 </button>
               </div>
@@ -923,12 +1048,14 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
               </div>
             </form>
 
-            <MutationNotice
-              :busy="inviteCreateMut.isPending.value || inviteRevokeMut.isPending.value"
-              :error="inviteError ? errorCode(inviteError) : ''"
-              :uncertain="uncertainOf(inviteError)"
-              @retry="retryInviteAction"
-            />
+            <div data-testid="invite-revoke-notice">
+              <MutationNotice
+                :busy="inviteRevokeMut.isPending.value"
+                :error="inviteRevokeMut.error.value ? errorCode(inviteRevokeMut.error.value) : ''"
+                :uncertain="uncertainOf(inviteRevokeMut.error.value)"
+                @retry="retryRevokeInvite"
+              />
+            </div>
 
             <PagedState
               :status="
@@ -975,7 +1102,10 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
           :title="t('groups.applyJoin')"
           @close="
             () => {
-              if (!joinMut.isPending.value && !joinUncertain) joinOpen = false
+              if (!joinLocked) {
+                joinOpen = false
+                frozenJoinPayload = null
+              }
             }
           "
         >
@@ -987,20 +1117,16 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
                 class="input"
                 rows="3"
                 maxlength="300"
-                :disabled="joinUncertain"
+                :disabled="joinLocked"
               />
             </label>
             <MutationNotice
               :busy="joinMut.isPending.value"
               :error="joinMut.error.value ? errorCode(joinMut.error.value) : ''"
               :uncertain="joinUncertain"
-              @retry="submitJoinRequest"
+              @retry="retryJoinRequest"
             />
-            <button
-              class="btn btn-primary"
-              type="submit"
-              :disabled="joinMut.isPending.value || joinUncertain"
-            >
+            <button class="btn btn-primary" type="submit" :disabled="joinLocked">
               {{ t('groups.submitRequest') }}
             </button>
           </form>
@@ -1013,7 +1139,10 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
           wide
           @close="
             () => {
-              if (!updateMut.isPending.value && !editUncertain) editOpen = false
+              if (!editLocked) {
+                editOpen = false
+                frozenUpdatePayload = null
+              }
             }
           "
         >
@@ -1026,13 +1155,13 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
                 required
                 minlength="2"
                 maxlength="80"
-                :disabled="editUncertain"
+                :disabled="editLocked"
               />
             </label>
             <div class="group-form-row">
               <label class="field">
                 <span class="field-label">{{ t('groups.kind') }}</span>
-                <AppSelect v-model="editForm.kind" :disabled="editUncertain">
+                <AppSelect v-model="editForm.kind" :disabled="editLocked">
                   <option v-for="k in groupKinds" :key="k" :value="k">
                     {{ t('groups.kinds.' + k) }}
                   </option>
@@ -1040,7 +1169,7 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
               </label>
               <label class="field">
                 <span class="field-label">{{ t('groups.fields.joinMode') }}</span>
-                <AppSelect v-model="editForm.join_mode" :disabled="editUncertain">
+                <AppSelect v-model="editForm.join_mode" :disabled="editLocked">
                   <option v-for="m in joinModes" :key="m" :value="m">
                     {{ t('groups.joinModes.' + m) }}
                   </option>
@@ -1048,7 +1177,7 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
               </label>
               <label class="field">
                 <span class="field-label">{{ t('groups.fields.visibility') }}</span>
-                <AppSelect v-model="editForm.visibility" :disabled="editUncertain">
+                <AppSelect v-model="editForm.visibility" :disabled="editLocked">
                   <option v-for="v in visibilities" :key="v" :value="v">
                     {{ t('groups.visibilities.' + v) }}
                   </option>
@@ -1062,7 +1191,7 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
                   type="number"
                   min="2"
                   max="2000"
-                  :disabled="editUncertain"
+                  :disabled="editLocked"
                 />
               </label>
             </div>
@@ -1073,7 +1202,7 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
                 class="input"
                 rows="3"
                 maxlength="2000"
-                :disabled="editUncertain"
+                :disabled="editLocked"
               />
             </label>
             <TagInput
@@ -1081,7 +1210,7 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
               :label="t('groups.fields.tags')"
               :max="6"
               :max-length="32"
-              :disabled="editUncertain"
+              :disabled="editLocked"
             />
             <MutationNotice
               :busy="updateMut.isPending.value"
@@ -1090,18 +1219,14 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
               @retry="retryUpdate"
             />
             <div class="tools">
-              <button
-                class="btn btn-primary"
-                type="submit"
-                :disabled="updateMut.isPending.value || editUncertain"
-              >
+              <button class="btn btn-primary" type="submit" :disabled="editLocked">
                 {{ t('common.confirm') }}
               </button>
               <button
                 v-if="editTarget?.state === 'published'"
                 class="btn"
                 type="button"
-                :disabled="updateMut.isPending.value || editUncertain"
+                :disabled="editLocked"
                 @click="doArchive"
               >
                 {{ t('groups.archiveAction') }}
@@ -1116,7 +1241,10 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
           :title="t('groups.newAnnouncement')"
           @close="
             () => {
-              if (!announceMut.isPending.value && !annUncertain) annOpen = false
+              if (!annLocked) {
+                annOpen = false
+                frozenAnnPayload = null
+              }
             }
           "
         >
@@ -1129,7 +1257,7 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
                 name="announcement-title"
                 required
                 maxlength="120"
-                :disabled="annUncertain"
+                :disabled="annLocked"
               />
             </label>
             <label class="field">
@@ -1141,28 +1269,23 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
                 rows="4"
                 required
                 maxlength="4000"
-                :disabled="annUncertain"
+                :disabled="annLocked"
               />
             </label>
             <label class="tools">
-              <input v-model="annForm.pinned" type="checkbox" :disabled="annUncertain" />
+              <input v-model="annForm.pinned" type="checkbox" :disabled="annLocked" />
               <span>{{ t('groups.pinAnnouncement') }}</span>
             </label>
             <MutationNotice
               :busy="announceMut.isPending.value"
               :error="announceMut.error.value ? errorCode(announceMut.error.value) : ''"
               :uncertain="annUncertain"
-              @retry="submitAnnouncement"
+              @retry="retryAnnouncement"
             />
             <button
               class="btn btn-primary"
               type="submit"
-              :disabled="
-                announceMut.isPending.value ||
-                annUncertain ||
-                !annForm.title.trim() ||
-                !annForm.body.trim()
-              "
+              :disabled="annLocked || !annForm.title.trim() || !annForm.body.trim()"
             >
               {{ t('groups.publishAnnouncement') }}
             </button>
@@ -1175,7 +1298,10 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
           :title="reportKind === 'appeal' ? t('groups.appeal') : t('groups.report')"
           @close="
             () => {
-              if (!reportMut.isPending.value && !reportUncertain) reportOpen = false
+              if (!reportLocked) {
+                reportOpen = false
+                frozenReportPayload = null
+              }
             }
           "
         >
@@ -1183,7 +1309,7 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
             <ViolationSelect
               v-if="reportKind === 'report'"
               v-model="reportCategory"
-              :disabled="reportUncertain"
+              :disabled="reportLocked"
             />
             <label class="field">
               <span class="field-label">{{ t('groups.fields.reason') }}</span>
@@ -1193,21 +1319,20 @@ const reportUncertain = computed(() => uncertainOf(reportMut.error.value))
                 rows="3"
                 required
                 maxlength="500"
-                :disabled="reportUncertain"
+                :disabled="reportLocked"
               />
             </label>
             <MutationNotice
               :busy="reportMut.isPending.value"
               :error="reportMut.error.value ? errorCode(reportMut.error.value) : ''"
               :uncertain="reportUncertain"
-              @retry="submitReport"
+              @retry="retryReport"
             />
             <button
               class="btn btn-primary"
               type="submit"
               :disabled="
-                reportMut.isPending.value ||
-                reportUncertain ||
+                reportLocked ||
                 !reportReason.trim() ||
                 (reportKind === 'report' && !reportCategory)
               "

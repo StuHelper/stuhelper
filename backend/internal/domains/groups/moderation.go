@@ -72,8 +72,12 @@ func (e *Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, t moderation.T
 	if g.Revision != t.TargetRevision {
 		return 0, "", app.Conflict()
 	}
+	activeOwner, err := hasActiveOwner(ctx, q, g.ID, g.OwnerID)
+	if err != nil {
+		return 0, "", err
+	}
 	ownerTarget := ""
-	if m, merr := q.GetGroupMember(ctx, sqlc.GetGroupMemberParams{GroupID: g.ID, UserID: g.OwnerID}); merr == nil && m.Status == "active" && m.Role == "owner" {
+	if activeOwner {
 		ownerTarget = g.OwnerID
 	}
 	notice := app.DecisionNotice{Task: t, Decision: d, OwnerID: ownerTarget, TargetKind: "group", Revision: g.Revision}
@@ -82,7 +86,7 @@ func (e *Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, t moderation.T
 	switch d.Action {
 	case "approve":
 		if t.ContentKind != "group_report" {
-			if g.State == "archived" {
+			if g.State == "archived" || !activeOwner {
 				return 0, "", app.Conflict()
 			}
 			nextState = "published"
@@ -304,47 +308,54 @@ func (e *Extension) registerAdmin(a *app.API) {
 				return GroupReceipt{}, app.Conflict()
 			}
 			q := sqlc.New(tx)
-			var nextState string
-			storedReason := reason
-			switch in.Body.Action {
-			case "approve":
-				if g.State != "pending" {
-					return GroupReceipt{}, app.Conflict()
-				}
-				nextState, storedReason = "published", ""
-			case "restore":
-				if g.State != "hidden" && g.State != "removed" {
-					return GroupReceipt{}, app.Conflict()
-				}
-				nextState, storedReason = "published", ""
-			case "hide":
-				if g.State == "removed" || g.State == "hidden" {
-					return GroupReceipt{}, app.Conflict()
-				}
-				nextState = "hidden"
-			case "archive":
-				if g.State != "published" {
-					return GroupReceipt{}, app.Conflict()
-				}
-				nextState, storedReason = "archived", ""
-			case "remove":
-				if g.State == "removed" {
-					return GroupReceipt{}, app.Conflict()
-				}
-				nextState = "removed"
-			default:
-				return GroupReceipt{}, app.Invalid()
-			}
-			tr, err := q.TransitionGroupState(ctx, sqlc.TransitionGroupStateParams{
-				ID:             g.ID,
-				State:          nextState,
-				DecisionReason: storedReason,
-			})
+			activeOwner, err := hasActiveOwner(ctx, q, g.ID, g.OwnerID)
 			if err != nil {
 				return GroupReceipt{}, err
 			}
-			if err := q.FailGroupTasks(ctx, sqlc.FailGroupTasksParams{TargetID: g.ID}); err != nil {
-				return GroupReceipt{}, err
+			var tr sqlc.TransitionGroupStateRow
+			if in.Body.Action == "archive" {
+				tr, err = archivePublishedGroup(ctx, q, g)
+				if err != nil {
+					return GroupReceipt{}, err
+				}
+			} else {
+				var nextState string
+				storedReason := reason
+				switch in.Body.Action {
+				case "approve":
+					if g.State != "pending" || !activeOwner {
+						return GroupReceipt{}, app.Conflict()
+					}
+					nextState, storedReason = "published", ""
+				case "restore":
+					if (g.State != "hidden" && g.State != "removed") || !activeOwner {
+						return GroupReceipt{}, app.Conflict()
+					}
+					nextState, storedReason = "published", ""
+				case "hide":
+					if g.State == "removed" || g.State == "hidden" {
+						return GroupReceipt{}, app.Conflict()
+					}
+					nextState = "hidden"
+				case "remove":
+					if g.State == "removed" {
+						return GroupReceipt{}, app.Conflict()
+					}
+					nextState = "removed"
+				default:
+					return GroupReceipt{}, app.Invalid()
+				}
+				tr, err = q.TransitionGroupState(ctx, sqlc.TransitionGroupStateParams{
+					ID:             g.ID,
+					State:          nextState,
+					DecisionReason: storedReason,
+				})
+				if err != nil {
+					return GroupReceipt{}, err
+				}
+				if err := q.FailGroupTasks(ctx, sqlc.FailGroupTasksParams{TargetID: g.ID}); err != nil {
+					return GroupReceipt{}, err
+				}
 			}
 			if err := app.InsertAudit(ctx, tx, uid, app.AuditEvent{
 				Action: moderate,
@@ -364,7 +375,7 @@ func (e *Extension) registerAdmin(a *app.API) {
 				return GroupReceipt{}, err
 			}
 			ownerTarget := ""
-			if m, merr := q.GetGroupMember(ctx, sqlc.GetGroupMemberParams{GroupID: g.ID, UserID: g.OwnerID}); merr == nil && m.Status == "active" && m.Role == "owner" {
+			if activeOwner {
 				ownerTarget = g.OwnerID
 			}
 			if err := e.api.NotifyDecision(ctx, tx, app.DecisionNotice{

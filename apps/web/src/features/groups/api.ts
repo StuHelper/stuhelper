@@ -1,3 +1,4 @@
+import { HttpError } from '@stuhelper/client-core'
 import {
   useRuntime,
   useScopedMutation,
@@ -278,10 +279,17 @@ export function useRevokeGroupInvite() {
   const invalidate = useInvalidateGroups()
   return useScopedMutation<{ id: string; inviteId: string }, void>(
     async (http, { id, inviteId }) => {
-      await http.api().DELETE('/api/v1/groups/{id}/invites/{invite_id}', {
-        params: { path: { id, invite_id: inviteId } },
-      })
-      await invalidate()
+      try {
+        await http.api().DELETE('/api/v1/groups/{id}/invites/{invite_id}', {
+          params: { path: { id, invite_id: inviteId } },
+        })
+        await invalidate()
+      } catch (error) {
+        if (error instanceof HttpError && error.status === 404) {
+          await invalidate()
+        }
+        throw error
+      }
     },
   )
 }
@@ -305,10 +313,17 @@ export function useDeleteAnnouncement() {
   const invalidate = useInvalidateGroups()
   return useScopedMutation<{ id: string; announcementId: string }, void>(
     async (http, { id, announcementId }) => {
-      await http.api().DELETE('/api/v1/groups/{id}/announcements/{announcement_id}', {
-        params: { path: { id, announcement_id: announcementId } },
-      })
-      await invalidate()
+      try {
+        await http.api().DELETE('/api/v1/groups/{id}/announcements/{announcement_id}', {
+          params: { path: { id, announcement_id: announcementId } },
+        })
+        await invalidate()
+      } catch (error) {
+        if (error instanceof HttpError && error.status === 404) {
+          await invalidate()
+        }
+        throw error
+      }
     },
   )
 }

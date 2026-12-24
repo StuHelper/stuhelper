@@ -297,28 +297,8 @@ func (e *Extension) registerWrites(a *app.API) {
 					return GroupReceipt{}, app.Conflict()
 				}
 				if in.Body.Archive {
-					// Only published groups can transition to member-readable 'archived',
-					// preventing bypass of pending/hidden/removed moderation visibility.
-					if g.State != "published" {
-						return GroupReceipt{}, app.Conflict()
-					}
-					tr, err := q.TransitionGroupState(ctx, sqlc.TransitionGroupStateParams{
-						ID:             g.ID,
-						State:          "archived",
-						DecisionReason: "",
-					})
+					tr, err := archivePublishedGroup(ctx, q, g)
 					if err != nil {
-						return GroupReceipt{}, err
-					}
-					if err := q.CancelAllPendingGroupRequests(ctx, g.ID); err != nil {
-						return GroupReceipt{}, err
-					}
-					// Keep any open moderation tasks (e.g. group_report) actionable at the new revision.
-					if err := q.SyncGroupTasks(ctx, sqlc.SyncGroupTasksParams{
-						TargetID:   g.ID,
-						Revision:   tr.Revision,
-						SearchText: g.ShortCode + " " + g.Name + " " + g.Description,
-					}); err != nil {
 						return GroupReceipt{}, err
 					}
 					return GroupReceipt{ID: g.ID, Code: g.ShortCode, State: tr.State, Revision: tr.Revision}, nil
@@ -392,7 +372,7 @@ func (e *Extension) registerWrites(a *app.API) {
 				if err != nil {
 					return GroupReceipt{}, err
 				}
-				if joinMode == "invite_only" || visibility == "members_only" {
+				if joinMode != "approval" || visibility != "school" {
 					if err := q.CancelAllPendingGroupRequests(ctx, g.ID); err != nil {
 						return GroupReceipt{}, err
 					}
@@ -434,8 +414,11 @@ func (e *Extension) registerWrites(a *app.API) {
 	}) (*out[JoinGroupResult], error) {
 		return mutateGroup(ctx, a, "joinGroup", "join:"+in.ID, in.ID, in.Key, app.UserActiveOnly, 0, in,
 			func(_ pgx.Tx, _ string, g sqlc.LockGroupRow) error {
-				if !g.SchoolActive {
+				if !g.SchoolActive || g.State != "published" || g.Visibility != "school" {
 					return app.NotFound()
+				}
+				if g.JoinMode == "invite_only" {
+					return app.Forbidden()
 				}
 				return nil
 			},
@@ -630,37 +613,32 @@ func (e *Extension) registerWrites(a *app.API) {
 						if g.MemberCount > 1 {
 							return GroupReceipt{}, app.Conflict()
 						}
-						// Only previously-published solo groups become 'archived'; pending/hidden become 'removed'.
-						nextState := "removed"
+						// Only previously-published solo groups become 'archived'; pending/hidden/removed become 'removed'
+						// and always fail open moderation tasks (including appeals) so ownerless groups cannot be re-published.
 						if g.State == "published" {
-							nextState = "archived"
-						}
-						if g.State != nextState {
-							tr, err := q.TransitionGroupState(ctx, sqlc.TransitionGroupStateParams{
-								ID:             g.ID,
-								State:          nextState,
-								DecisionReason: "",
-							})
+							tr, err := archivePublishedGroup(ctx, q, g)
 							if err != nil {
 								return GroupReceipt{}, err
 							}
 							state, rev = tr.State, tr.Revision
-							if nextState == "removed" {
-								if err := q.FailGroupTasks(ctx, sqlc.FailGroupTasksParams{TargetID: g.ID}); err != nil {
+						} else {
+							if g.State != "removed" {
+								tr, err := q.TransitionGroupState(ctx, sqlc.TransitionGroupStateParams{
+									ID:             g.ID,
+									State:          "removed",
+									DecisionReason: "",
+								})
+								if err != nil {
 									return GroupReceipt{}, err
 								}
-							} else {
-								if err := q.SyncGroupTasks(ctx, sqlc.SyncGroupTasksParams{
-									TargetID:   g.ID,
-									Revision:   rev,
-									SearchText: g.ShortCode + " " + g.Name + " " + g.Description,
-								}); err != nil {
-									return GroupReceipt{}, err
-								}
+								state, rev = tr.State, tr.Revision
 							}
-						}
-						if err := q.CancelAllPendingGroupRequests(ctx, g.ID); err != nil {
-							return GroupReceipt{}, err
+							if err := q.FailGroupTasks(ctx, sqlc.FailGroupTasksParams{TargetID: g.ID}); err != nil {
+								return GroupReceipt{}, err
+							}
+							if err := q.CancelAllPendingGroupRequests(ctx, g.ID); err != nil {
+								return GroupReceipt{}, err
+							}
 						}
 					}
 				}
@@ -700,8 +678,26 @@ func (e *Extension) registerWrites(a *app.API) {
 				if !g.SchoolActive {
 					return app.NotFound()
 				}
-				_, err := requireActiveRole(ctx, sqlc.New(tx), g.ID, uid, "owner", "admin")
-				return err
+				if g.State != "published" {
+					return app.Conflict()
+				}
+				q := sqlc.New(tx)
+				switch in.Body.Action {
+				case "set_admin", "set_member":
+					if g.OwnerID != uid {
+						return app.Forbidden()
+					}
+					_, err := requireActiveRole(ctx, q, g.ID, uid, "owner")
+					return err
+				case "transfer_owner", "remove":
+					// transfer_owner turns the caller from owner into admin upon first commit,
+					// so Authorize allows active owner/admin (preventing demoted/removed replay)
+					// while fn enforces strict current owner on first execution.
+					_, err := requireActiveRole(ctx, q, g.ID, uid, "owner", "admin")
+					return err
+				default:
+					return app.Invalid()
+				}
 			},
 			func(tx pgx.Tx, uid string, g sqlc.LockGroupRow) (GroupReceipt, error) {
 				q := sqlc.New(tx)
@@ -800,6 +796,9 @@ func (e *Extension) registerWrites(a *app.API) {
 			func(tx pgx.Tx, uid string, g sqlc.LockGroupRow) error {
 				if !g.SchoolActive {
 					return app.NotFound()
+				}
+				if g.State != "published" {
+					return app.Conflict()
 				}
 				_, err := requireActiveRole(ctx, sqlc.New(tx), g.ID, uid, "owner", "admin")
 				return err
@@ -1143,12 +1142,26 @@ func (e *Extension) registerWrites(a *app.API) {
 				if !g.SchoolActive {
 					return app.NotFound()
 				}
+				q := sqlc.New(tx)
 				if in.Body.Kind == "appeal" {
 					if g.OwnerID != uid {
 						return app.Forbidden()
 					}
-					if _, err := requireActiveRole(ctx, sqlc.New(tx), g.ID, uid, "owner"); err != nil {
+					if _, err := requireActiveRole(ctx, q, g.ID, uid, "owner"); err != nil {
 						return err
+					}
+					if g.State != "hidden" && g.State != "removed" {
+						return app.Forbidden()
+					}
+					return nil
+				}
+				if g.State != "published" {
+					return app.NotFound()
+				}
+				if g.Visibility != "school" {
+					m, merr := q.GetGroupMember(ctx, sqlc.GetGroupMemberParams{GroupID: g.ID, UserID: uid})
+					if merr != nil || m.Status != "active" {
+						return app.NotFound()
 					}
 				}
 				return nil

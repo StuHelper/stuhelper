@@ -230,12 +230,12 @@ SELECT
     g.member_limit,
     g.member_count,
     g.state,
-    CASE WHEN g.owner_id = sqlc.arg(viewer)::text::uuid AND gm.role = 'owner' THEN g.decision_reason ELSE '' END::text AS decision_reason,
+    CASE WHEN g.owner_id = sqlc.arg(viewer)::text::uuid AND coalesce(gm.role, '') = 'owner' THEN g.decision_reason ELSE '' END::text AS decision_reason,
     g.revision,
     g.created_at,
     g.updated_at,
     coalesce(gm.role, '')::text AS my_role,
-    (g.owner_id = sqlc.arg(viewer)::text::uuid AND gm.role = 'owner')::boolean AS mine,
+    (g.owner_id = sqlc.arg(viewer)::text::uuid AND coalesce(gm.role, '') = 'owner')::boolean AS mine,
     coalesce(jr.state, '')::text AS my_request_state
 FROM core.groups g
 JOIN core.schools s ON s.id = g.school_id AND s.status = 'active'
@@ -246,7 +246,7 @@ WHERE g.short_code = sqlc.arg(code)::text
   AND (
       (g.state = 'published' AND g.visibility = 'school')
       OR (gm.user_id IS NOT NULL AND g.state IN ('published','archived'))
-      OR (g.owner_id = sqlc.arg(viewer)::text::uuid AND gm.role = 'owner')
+      OR (g.owner_id = sqlc.arg(viewer)::text::uuid AND coalesce(gm.role, '') = 'owner')
   );
 
 -- name: ListAdminGroups :many

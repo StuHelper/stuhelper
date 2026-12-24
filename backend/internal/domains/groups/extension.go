@@ -248,6 +248,46 @@ func (*Extension) Seed(ctx context.Context, pool *pgxpool.Pool) error {
 	return q.SeedGroupAnnouncements(ctx)
 }
 
+func hasActiveOwner(ctx context.Context, q *sqlc.Queries, groupID, ownerID string) (bool, error) {
+	m, err := q.GetGroupMember(ctx, sqlc.GetGroupMemberParams{GroupID: groupID, UserID: ownerID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return m.Status == "active" && m.Role == "owner", nil
+}
+
+// archivePublishedGroup enforces the single consistent archival transition shared across
+// owner archive, admin archive, and solo-owner leave/closure of published groups:
+// only 'published' groups may enter member-readable 'archived', pending join requests are canceled,
+// and open moderation tasks (such as group_report) are synced to the new revision instead of dropped.
+func archivePublishedGroup(ctx context.Context, q *sqlc.Queries, g sqlc.LockGroupRow) (sqlc.TransitionGroupStateRow, error) {
+	if g.State != "published" {
+		return sqlc.TransitionGroupStateRow{}, app.Conflict()
+	}
+	tr, err := q.TransitionGroupState(ctx, sqlc.TransitionGroupStateParams{
+		ID:             g.ID,
+		State:          "archived",
+		DecisionReason: "",
+	})
+	if err != nil {
+		return sqlc.TransitionGroupStateRow{}, err
+	}
+	if err := q.CancelAllPendingGroupRequests(ctx, g.ID); err != nil {
+		return sqlc.TransitionGroupStateRow{}, err
+	}
+	if err := q.SyncGroupTasks(ctx, sqlc.SyncGroupTasksParams{
+		TargetID:   g.ID,
+		Revision:   tr.Revision,
+		SearchText: g.ShortCode + " " + g.Name + " " + g.Description,
+	}); err != nil {
+		return sqlc.TransitionGroupStateRow{}, err
+	}
+	return tr, nil
+}
+
 func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error {
 	q := sqlc.New(tx)
 	groupIDs, err := q.LockUserGroupsForClosure(ctx, uid)
@@ -261,6 +301,7 @@ func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error
 		return err
 	}
 	var synced []sqlc.SyncGroupTasksParams
+	var failedTargets []string
 	for _, gid := range groupIDs {
 		// Re-read fresh snapshot AFTER acquiring FOR UPDATE OF g to avoid READ COMMITTED join staleness.
 		stateRow, err := q.GetGroupClosureState(ctx, sqlc.GetGroupClosureStateParams{
@@ -321,7 +362,8 @@ func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error
 					return err
 				} else {
 					// Solo group: only previously-published groups transition to member-readable 'archived';
-					// pending/hidden/removed groups transition to 'removed' to prevent widening visibility.
+					// pending/hidden/removed groups transition to (or remain in) 'removed' and close open tasks
+					// so no appeal or submission can later re-publish an ownerless group.
 					nextState := "removed"
 					if stateRow.State == "published" {
 						nextState = "archived"
@@ -343,6 +385,9 @@ func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error
 							})
 						}
 					}
+					if nextState == "removed" {
+						failedTargets = append(failedTargets, gid)
+					}
 					if err := q.CancelAllPendingGroupRequests(ctx, gid); err != nil {
 						return err
 					}
@@ -353,6 +398,11 @@ func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error
 	return moderation.UpdateTasks(tx, func() error {
 		for _, item := range synced {
 			if err := q.SyncGroupTasks(ctx, item); err != nil {
+				return err
+			}
+		}
+		for _, targetID := range failedTargets {
+			if err := q.FailGroupTasks(ctx, sqlc.FailGroupTasksParams{TargetID: targetID}); err != nil {
 				return err
 			}
 		}
