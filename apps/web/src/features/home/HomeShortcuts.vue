@@ -19,7 +19,10 @@ const visible = computed(() =>
       title: String(meta.shortcut),
       icon: meta.icon,
       tile: tiles[i % tiles.length],
-      destination: meta.kind || meta.desktopOnly ? withFilters(path, { school: props.school }) : path,
+      destination:
+        meta.kind || meta.desktopOnly || meta.preserveSchool
+          ? withFilters(path, { school: props.school })
+          : path,
     })),
 )
 </script>

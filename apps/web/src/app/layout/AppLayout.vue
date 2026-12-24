@@ -91,15 +91,17 @@ const visibleTabs = computed(() =>
       icon: meta.icon as Component,
       mobileOnly: meta.mobileOnly,
       desktopOnly: meta.desktopOnly,
+      preserveSchool: Boolean(meta.preserveSchool || meta.kind),
       active: () => section.value === meta.section,
     })),
 )
 const mobileTabs = computed(() => visibleTabs.value.filter((link) => !link.desktopOnly))
 const visibleSubnav = computed(() => visibleTabs.value.filter((link) => !link.mobileOnly))
-function destination(path: string) {
-  return route.query.school && ['/campus', '/courses', '/teachers', '/resources', '/community'].includes(path)
-    ? { path, query: { school: route.query.school } }
-    : path
+function destination(link: { to: string; preserveSchool?: boolean }) {
+  return route.query.school &&
+    (link.preserveSchool || ['/campus', '/courses', '/teachers', '/resources', '/community', '/groups'].includes(link.to))
+    ? { path: link.to, query: { school: route.query.school } }
+    : link.to
 }
 
 watch(
@@ -260,7 +262,7 @@ watch(
             <RouterLink
               v-for="link in visibleSubnav"
               :key="link.to"
-              :to="destination(link.to)"
+              :to="destination(link)"
               :aria-current="link.active() ? 'page' : undefined"
             >
               <component :is="link.icon" aria-hidden="true" />
@@ -304,7 +306,7 @@ watch(
         v-for="tab in mobileTabs"
         :key="tab.to"
         class="tabbar-item"
-        :to="destination(tab.to)"
+        :to="destination(tab)"
         :aria-current="section === tab.section ? 'page' : undefined"
       >
         <component

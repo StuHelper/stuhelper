@@ -3,6 +3,7 @@ export interface RouteMeta extends Record<PropertyKey, unknown> {
   title: string
   menu?: boolean
   desktopOnly?: boolean
+  preserveSchool?: boolean
   member?: boolean
   permission?: string
   globalScope?: boolean
