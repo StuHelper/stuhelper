@@ -42,10 +42,34 @@ export interface AuthorizeQueryParams {
 }
 
 const ipv4LoopbackPattern = /^127\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/
+const rawAuthorityPattern = /^([a-z][a-z0-9+.-]*):\/\/([^/?#]+)/i
+
+function isValidPort(port: string): boolean {
+  if (!port) return true
+  if (!/^[1-9]\d{0,4}$/.test(port)) return false
+  const n = Number(port)
+  return n >= 1 && n <= 65535
+}
+
+function splitRawAuthority(authority: string): { host: string; port: string } | null {
+  if (!authority || authority.includes('@')) return null
+  if (authority.startsWith('[')) {
+    const end = authority.indexOf(']')
+    if (end < 0) return null
+    const host = authority.slice(0, end + 1)
+    const rest = authority.slice(end + 1)
+    if (rest === '') return { host, port: '' }
+    if (!rest.startsWith(':')) return null
+    return { host, port: rest.slice(1) }
+  }
+  const colon = authority.lastIndexOf(':')
+  if (colon < 0) return { host: authority, port: '' }
+  return { host: authority.slice(0, colon), port: authority.slice(colon + 1) }
+}
 
 function isLoopbackHostname(host: string): boolean {
   const lower = host.toLowerCase()
-  if (lower === 'localhost' || lower === '[::1]' || lower === '::1') return true
+  if (lower === 'localhost' || lower === '[::1]') return true
   const m = ipv4LoopbackPattern.exec(lower)
   if (!m) return false
   return m.slice(1).every((part) => {
@@ -56,11 +80,19 @@ function isLoopbackHostname(host: string): boolean {
 }
 
 export function isSafeOAuthRedirect(raw: string): boolean {
+  const match = rawAuthorityPattern.exec(raw)
+  if (!match) return false
+  const scheme = match[1].toLowerCase()
+  const rawAuth = splitRawAuthority(match[2])
+  if (!rawAuth || !rawAuth.host || !isValidPort(rawAuth.port)) return false
   try {
     const u = new URL(raw)
     if (!u.hostname || u.username || u.password || u.hash) return false
-    if (u.protocol === 'https:') return true
-    if (u.protocol === 'http:') return isLoopbackHostname(u.hostname)
+    if (scheme === 'https' && u.protocol === 'https:') return true
+    if (scheme === 'http' && u.protocol === 'http:') {
+      // Validate raw un-normalized host so shorthand IPv4 (127.1) and IPv4-mapped IPv6 ([::ffff:127.0.0.1]) are rejected.
+      return isLoopbackHostname(rawAuth.host)
+    }
     return false
   } catch {
     return false

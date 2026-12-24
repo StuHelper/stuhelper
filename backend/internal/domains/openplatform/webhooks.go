@@ -599,6 +599,9 @@ func webhookDeliveryBlockReason(en bool, target sqlc.LoadOAuthWebhookDeliveryTar
 		if target.AppState != "active" {
 			return "superseded"
 		}
+		if target.AppRevision > 0 && target.CurrentAppRevision != target.AppRevision {
+			return "superseded"
+		}
 		return ""
 	default:
 		if target.AppState != "active" {

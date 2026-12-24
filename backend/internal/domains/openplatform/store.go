@@ -130,6 +130,17 @@ func (s *pgStore) queries(ctx context.Context) *sqlc.Queries {
 	return sqlc.New(s.pool)
 }
 
+// runInTx reuses an active transaction from ctx or opens a short transaction so
+// app-level coordination locks remain held across subsequent child-table writes.
+func (s *pgStore) runInTx(ctx context.Context, fn func(context.Context, *sqlc.Queries) error) error {
+	if tx, ok := ctx.Value(txCtxKey{}).(pgx.Tx); ok && tx != nil {
+		return fn(ctx, sqlc.New(tx))
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		return fn(withTx(ctx, tx), sqlc.New(tx))
+	})
+}
+
 func (s *pgStore) BeginTX(ctx context.Context) (context.Context, error) {
 	if parentTx, ok := ctx.Value(txCtxKey{}).(pgx.Tx); ok && parentTx != nil {
 		subTx, err := parentTx.Begin(ctx)
@@ -376,35 +387,36 @@ func (s *pgStore) CreateAccessTokenSession(ctx context.Context, signature string
 	if err != nil {
 		return err
 	}
-	appID, err := clientAppID(ctx, s, req)
-	if err != nil {
-		return err
-	}
-	q := s.queries(ctx)
-	// Canonical lock order: coordinate on platform.oauth_apps BEFORE inserting into oauth_tokens.
-	appLock, err := q.LockOAuthAppShare(ctx, appID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return fosite.ErrNotFound
-	}
-	if err != nil {
-		return err
-	}
-	if appLock.State != "active" || !appLock.OwnerEnabled {
-		return fosite.ErrNotFound
-	}
 	exp := req.GetSession().GetExpiresAt(fosite.AccessToken)
 	if exp.IsZero() {
 		exp = time.Now().UTC().Add(time.Hour)
 	}
-	return q.CreateOAuthToken(ctx, sqlc.CreateOAuthTokenParams{
-		SignatureHash: sha256Bytes(signature),
-		TokenType:     "access",
-		RequestID:     req.GetID(),
-		AppID:         appID,
-		SubjectUserID: subject,
-		Scopes:        []string(req.GetGrantedScopes()),
-		SessionData:   raw,
-		ExpiresAt:     pgtype.Timestamptz{Time: exp, Valid: true},
+	return s.runInTx(ctx, func(txCtx context.Context, q *sqlc.Queries) error {
+		appID, err := clientAppID(txCtx, s, req)
+		if err != nil {
+			return err
+		}
+		// Canonical lock order: hold FOR KEY SHARE on platform.oauth_apps across oauth_tokens INSERT.
+		appLock, err := q.LockOAuthAppShare(txCtx, appID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fosite.ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if appLock.State != "active" || !appLock.OwnerEnabled {
+			return fosite.ErrNotFound
+		}
+		return q.CreateOAuthToken(txCtx, sqlc.CreateOAuthTokenParams{
+			SignatureHash: sha256Bytes(signature),
+			TokenType:     "access",
+			RequestID:     req.GetID(),
+			AppID:         appID,
+			SubjectUserID: subject,
+			Scopes:        []string(req.GetGrantedScopes()),
+			SessionData:   raw,
+			ExpiresAt:     pgtype.Timestamptz{Time: exp, Valid: true},
+		})
 	})
 }
 
@@ -557,23 +569,25 @@ func (s *pgStore) RotateRefreshToken(ctx context.Context, requestID, refreshToke
 }
 
 func (s *pgStore) RevokeRefreshToken(ctx context.Context, requestID string) error {
-	q := s.queries(ctx)
-	if _, err := q.LockOAuthAppShareByRequest(ctx, requestID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return err
-	}
-	return q.RevokeOAuthTokensByRequest(ctx, sqlc.RevokeOAuthTokensByRequestParams{
-		RequestID: requestID,
-		TokenType: "",
+	return s.runInTx(ctx, func(txCtx context.Context, q *sqlc.Queries) error {
+		if _, err := q.LockOAuthAppShareByRequest(txCtx, requestID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		return q.RevokeOAuthTokensByRequest(txCtx, sqlc.RevokeOAuthTokensByRequestParams{
+			RequestID: requestID,
+			TokenType: "",
+		})
 	})
 }
 
 func (s *pgStore) RevokeAccessToken(ctx context.Context, requestID string) error {
-	q := s.queries(ctx)
-	if _, err := q.LockOAuthAppShareByRequest(ctx, requestID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return err
-	}
-	return q.RevokeOAuthTokensByRequest(ctx, sqlc.RevokeOAuthTokensByRequestParams{
-		RequestID: requestID,
-		TokenType: "access",
+	return s.runInTx(ctx, func(txCtx context.Context, q *sqlc.Queries) error {
+		if _, err := q.LockOAuthAppShareByRequest(txCtx, requestID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		return q.RevokeOAuthTokensByRequest(txCtx, sqlc.RevokeOAuthTokensByRequestParams{
+			RequestID: requestID,
+			TokenType: "access",
+		})
 	})
 }

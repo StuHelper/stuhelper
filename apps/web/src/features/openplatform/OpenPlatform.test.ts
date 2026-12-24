@@ -34,6 +34,12 @@ it('validates safe OAuth redirect URIs matching backend loopback & RFC 8252 cont
   const invalid = [
     'http://128.0.0.1:8080/cb',
     'http://127.0.0.256/cb',
+    'http://[::ffff:127.0.0.1]:8080/cb',
+    'http://[0:0:0:0:0:0:0:1]:8080/cb',
+    'http://127.1:8080/cb',
+    'http://127.0.0.2:65536/cb',
+    'http://127.0.0.2:0/cb',
+    'http://127.0.0.2:080/cb',
     'http://evil.example.org/cb',
     'https://app.example.org/cb#frag',
     'https://user:pass@app.example.org/cb',
@@ -182,7 +188,9 @@ it('closes sheets via @close, wires uncertain retry, shows secret replay hint, a
   }
 
   let appPostCount = 0
+  let whRotateCount = 0
   const seenKeys: string[] = []
+  const seenRotateKeys: string[] = []
   let appsList: unknown[] = []
   let webhooksList: unknown[] = []
 
@@ -223,6 +231,26 @@ it('closes sheets via @close, wires uncertain retry, shows secret replay hint, a
       }
       webhooksList = [createdWh]
       return Response.json(createdWh)
+    }
+    if (url.pathname.endsWith('/rotate-secret') && r.method === 'POST') {
+      whRotateCount += 1
+      seenRotateKeys.push(r.headers.get('Idempotency-Key') ?? '')
+      if (whRotateCount === 1) {
+        return Response.json({ code: 'internal', detail: 'transient' }, { status: 503 })
+      }
+      // Simulate idempotent replay after lost response: omits signing_secret!
+      return Response.json({
+        id: '01944000-0000-7000-8000-00000000d101',
+        app_id: createdApp.id,
+        url: 'https://hooks.example.org/ev',
+        description: '',
+        events: ['webhook.test', 'oauth.grant.revoked'],
+        secret_prefix: 'whsec_000001',
+        enabled: true,
+        revision: 2,
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+      })
     }
     return Response.json({})
   })
@@ -298,7 +326,29 @@ it('closes sheets via @close, wires uncertain retry, shows secret replay hint, a
     ),
   )
 
-  // Close Webhooks sheet via close button (M3D-10).
+  // M3D-10 & M3D-12: Rotate webhook secret returns 503 -> closing modal prompts window.confirm,
+  // clicking retry fires 2nd POST with SAME Idempotency-Key, replay omitting secret clears stale secret & shows replay hint!
+  const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  findButton(whDialog, zh['openPlatform.developers.rotateSecret'])!.click()
+  await vi.waitFor(() => expect(whRotateCount).toBe(1))
+  await vi.waitFor(() => expect(findButton(whDialog, zh['common.retryOriginal'])).toBeTruthy())
+
+  // Attempt to close while rotation outcome is uncertain -> confirm called and dialog stays open!
+  whDialog.querySelector<HTMLButtonElement>('.sheet-close')!.click()
+  expect(confirmSpy).toHaveBeenCalledTimes(1)
+  expect(document.querySelector('[role="dialog"]')).toBeTruthy()
+
+  // Click retry -> 2nd POST reuses same Idempotency-Key, replay omits secret -> stale secret cleared & replay hint shown!
+  findButton(whDialog, zh['common.retryOriginal'])!.click()
+  await vi.waitFor(() => expect(whRotateCount).toBe(2))
+  expect(seenRotateKeys[0]).toBeTruthy()
+  expect(seenRotateKeys[1]).toBe(seenRotateKeys[0])
+  await vi.waitFor(() =>
+    expect(whDialog.textContent).toContain(zh['openPlatform.webhooks.secretReplayHint']),
+  )
+  expect(whDialog.querySelector('[data-testid="one-time-webhook-secret"]')).toBeNull()
+
+  // Now rotation settled cleanly -> close succeeds without confirmation prompt.
   whDialog.querySelector<HTMLButtonElement>('.sheet-close')!.click()
   await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull())
 })

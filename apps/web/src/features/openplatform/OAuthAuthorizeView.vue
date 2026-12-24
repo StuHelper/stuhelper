@@ -147,7 +147,11 @@ function submitDecision(decision: 'approve' | 'deny') {
         </div>
 
         <p v-if="!queryParams" class="m-0 muted">{{ t('openPlatform.authorize.invalidParams') }}</p>
-        <ErrorNotice v-else-if="preview.error.value" :code="errorCode(preview.error.value)" />
+        <ErrorNotice
+          v-else-if="preview.error.value"
+          :code="errorCode(preview.error.value)"
+          @retry="preview.refetch()"
+        />
         <p v-else-if="preview.isPending.value" class="m-0 muted">{{ t('common.loading') }}</p>
 
         <template v-else-if="preview.data.value">

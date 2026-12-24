@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	fosite "authelia.com/provider/oauth2"
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/testdb"
@@ -190,6 +191,29 @@ func TestWebhookWorkerStandardWebhooksSigningRedirectSSRFAndLifecycle(t *testing
 		t.Fatalf("expected failed/superseded, got status=%q code=%q err=%v", status, errCode, err)
 	}
 
+	// M3D-03: Stale open_platform.app.approved (r2) after suspend (r3) and restore (r4, back to active!) MUST be superseded with 0 HTTP requests!
+	cycAppID, staleApprID, staleApprSec := seedWebhookDelivery(t, pool, ext.primaryWebhookKey(), uid, okSrv.URL+"/stale-approved", "active", "open_platform.app.approved", 2)
+	expectedSecret.Store(staleApprSec)
+	// Advance app revision: r1->r2 (approved), r2->r3 (suspended), r3->r4 (restored active).
+	for _, st := range []string{"active", "suspended", "active"} {
+		if _, err := sqlc.New(pool).TransitionOAuthAppState(t.Context(), sqlc.TransitionOAuthAppStateParams{ID: cycAppID, State: st}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	beforeApprCount := verified.Load()
+	if err := worker.Work(t.Context(), &river.Job[DeliverWebhookArgs]{
+		JobRow: &rivertype.JobRow{Attempt: 1, MaxAttempts: 5},
+		Args:   DeliverWebhookArgs{DeliveryID: staleApprID},
+	}); err != nil {
+		t.Fatalf("stale approved worker err: %v", err)
+	}
+	if verified.Load() != beforeApprCount {
+		t.Fatal("M3D-03 regression: stale r2 approved webhook was delivered after suspend+restore to r4!")
+	}
+	if err := pool.QueryRow(t.Context(), `SELECT status, error_code FROM platform.oauth_webhook_deliveries WHERE id=$1::uuid`, staleApprID).Scan(&status, &errCode); err != nil || status != "failed" || errCode != "superseded" {
+		t.Fatalf("expected failed/superseded for stale approved event, got status=%q code=%q err=%v", status, errCode, err)
+	}
+
 	// 3) M3D-04: DB write failure (deterministic server-side lock_timeout) after HTTP 400 MUST NOT return river.JobCancelError!
 	badSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
@@ -325,24 +349,49 @@ func TestWebhookSecretKeyRotationAndIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// M3D-06: Dedicated WebhookSecretKey MUST NOT include CursorKey in the keyring!
+	isolatedKeys := webhookKeysFromConfig(app.Config{
+		CursorKey:        cursor2,
+		WebhookSecretKey: key1,
+	})
+	if len(isolatedKeys) != 1 || isolatedKeys[0] != key1 {
+		t.Fatalf("M3D-06 regression: dedicated WebhookSecretKey leaked CursorKey into keyring: got %d keys", len(isolatedKeys))
+	}
+	// Fallback uses CursorKey ONLY when WebhookSecretKey is unset.
+	fallbackKeys := webhookKeysFromConfig(app.Config{CursorKey: cursor1})
+	if len(fallbackKeys) != 1 || fallbackKeys[0] != cursor1 {
+		t.Fatalf("expected single CursorKey fallback when WebhookSecretKey unset, got %d keys", len(fallbackKeys))
+	}
+	// Encrypted under CursorKey cannot be decrypted when dedicated WebhookSecretKey is configured without CursorKey in PREV.
+	ctCursor, err := encryptWebhookSecret(cursor1, plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := decryptWebhookSecretWithKeys(isolatedKeys, ctCursor); err == nil {
+		t.Fatal("M3D-06 regression: dedicated keyring unexpectedly decrypted CursorKey ciphertext")
+	}
+	// Unversioned/corrupt ciphertext is strictly rejected (no legacy compatibility layer).
+	if _, err := decryptWebhookSecretWithKeys(isolatedKeys, []byte(strings.Repeat("z", 40))); err == nil {
+		t.Fatal("expected error for unversioned ciphertext")
+	}
 	// Encrypted with dedicated key1 -> rotating CursorKey from cursor1 to cursor2 does NOT break decryption!
 	ct1, err := encryptWebhookSecret(key1, plain)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := decryptWebhookSecretWithKeys(webhookKeysFromConfig(app.Config{
-		CursorKey:        cursor2,
-		WebhookSecretKey: key1,
-	}), ct1)
+	got, err := decryptWebhookSecretWithKeys(isolatedKeys, ct1)
 	if err != nil || got != plain {
 		t.Fatalf("decrypt after cursor rotation failed: got=%q err=%v", got, err)
 	}
-	// Rotating primary key1 -> key2 with key1 in WebhookSecretKeysPrev decrypts BOTH old ct1 and new ct2!
+	// Rotating primary key1 -> key2 with key1 in WebhookSecretKeysPrev decrypts BOTH old ct1 and new ct2 (and still excludes CursorKey)!
 	rotatedKeys := webhookKeysFromConfig(app.Config{
 		CursorKey:             cursor1,
 		WebhookSecretKey:      key2,
 		WebhookSecretKeysPrev: key1,
 	})
+	if len(rotatedKeys) != 2 {
+		t.Fatalf("expected exactly 2 keys in rotated keyring, got %d", len(rotatedKeys))
+	}
 	ct2, err := encryptWebhookSecret(rotatedKeys[0], plain)
 	if err != nil {
 		t.Fatal(err)
@@ -476,8 +525,8 @@ func TestCanonicalLockOrderNoDeadlocks(t *testing.T) {
 			}
 			defer func() { _ = store.Rollback(txCtx) }()
 			if err := store.InvalidateAuthorizeCodeSession(txCtx, code); err != nil {
-				// ErrNotFound is valid if suspend won first; deadlock is NOT!
-				if strings.Contains(err.Error(), "40P01") {
+				// Only fosite.ErrNotFound is valid if suspend deleted the code first; ANY other error (including deadlock) fails!
+				if !errors.Is(err, fosite.ErrNotFound) {
 					errs[0] = err
 				}
 				return
@@ -541,6 +590,12 @@ func TestLoopbackRedirectURIMatrix(t *testing.T) {
 		{"http://localhost:3000/cb", true, true},
 		{"http://[::1]:8080/cb", true, true},
 		{"http://127.0.0.1:8787/cb", false, false},
+		{"http://[::ffff:127.0.0.1]:8080/cb", true, false},
+		{"http://[0:0:0:0:0:0:0:1]:8080/cb", true, false},
+		{"http://127.1:8080/cb", true, false},
+		{"http://127.0.0.2:65536/cb", true, false},
+		{"http://127.0.0.2:0/cb", true, false},
+		{"http://127.0.0.2:080/cb", true, false},
 		{"http://128.0.0.1:8080/cb", true, false},
 		{"http://evil.example.org/cb", true, false},
 		{"https://app.example.org/cb#frag", true, false},

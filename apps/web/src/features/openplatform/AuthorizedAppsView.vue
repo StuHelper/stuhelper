@@ -29,8 +29,16 @@ function onRevoke(grant: AuthorizedGrant) {
   <MeLayout :title="t('openPlatform.authorizedApps.title')">
     <div class="op-stack">
       <p class="m-0 muted">{{ t('openPlatform.authorizedApps.subtitle') }}</p>
-      <ErrorNotice v-if="grants.error.value" :code="errorCode(grants.error.value)" />
-      <ErrorNotice v-if="revoke.error.value" :code="errorCode(revoke.error.value)" />
+      <ErrorNotice
+        v-if="grants.error.value"
+        :code="errorCode(grants.error.value)"
+        @retry="grants.refetch()"
+      />
+      <ErrorNotice
+        v-if="revoke.error.value"
+        :code="errorCode(revoke.error.value)"
+        :retryable="false"
+      />
 
       <p v-if="grants.isPending.value" class="m-0 muted">{{ t('common.loading') }}</p>
       <EmptyState

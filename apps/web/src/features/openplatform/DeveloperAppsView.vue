@@ -68,6 +68,8 @@ const webhookSecretReplayNotice = ref(false)
 const frozenCreatePayload = ref<CreateOAuthAppBody | null>(null)
 const frozenUpdatePayload = ref<{ id: string; body: UpdateOAuthAppBody } | null>(null)
 const frozenWebhookPayload = ref<{ appId: string; body: CreateWebhookBody } | null>(null)
+const lastRotatedApp = ref<OAuthApp | null>(null)
+const lastRotatedWebhook = ref<OAuthWebhook | null>(null)
 
 const appForm = ref({
   name: '',
@@ -158,6 +160,8 @@ watch(
     frozenCreatePayload.value = null
     frozenUpdatePayload.value = null
     frozenWebhookPayload.value = null
+    lastRotatedApp.value = null
+    lastRotatedWebhook.value = null
     createApp.reset()
     updateApp.reset()
     rotateSecret.reset()
@@ -179,6 +183,7 @@ watch(
     revealedWebhookSecret.value = null
     webhookSecretReplayNotice.value = false
     frozenWebhookPayload.value = null
+    lastRotatedWebhook.value = null
     createWebhook.reset()
     updateWebhook.reset()
     rotateWebhookSecret.reset()
@@ -201,8 +206,24 @@ const formMutation = computed(() => (editTarget.value ? updateApp : createApp))
 const formUncertain = computed(
   () => Boolean(formMutation.value.error.value) && isUncertainMutation(formMutation.value.error.value),
 )
+const appRotateUncertain = computed(
+  () => Boolean(rotateSecret.error.value) && isUncertainMutation(rotateSecret.error.value),
+)
 const webhookCreateUncertain = computed(
   () => Boolean(createWebhook.error.value) && isUncertainMutation(createWebhook.error.value),
+)
+const webhookRotateUncertain = computed(
+  () =>
+    Boolean(rotateWebhookSecret.error.value) && isUncertainMutation(rotateWebhookSecret.error.value),
+)
+const hooksUncertain = computed(() =>
+  [
+    createWebhook.error.value,
+    updateWebhook.error.value,
+    rotateWebhookSecret.error.value,
+    deleteWebhook.error.value,
+    testWebhook.error.value,
+  ].some((err) => Boolean(err) && isUncertainMutation(err)),
 )
 const hooksBusy = computed(
   () =>
@@ -275,7 +296,7 @@ function closeAppSheet() {
 
 function closeHooksSheet() {
   if (hooksBusy.value) return
-  if (webhookCreateUncertain.value && !window.confirm(t('common.leaveUncertain'))) return
+  if (hooksUncertain.value && !window.confirm(t('common.leaveUncertain'))) return
   selectedAppForHooks.value = null
 }
 
@@ -305,6 +326,7 @@ function runCreateApp(payload: CreateOAuthAppBody) {
           value: created.client_secret,
         }
       } else if (created.client_type === 'confidential') {
+        revealedAppSecret.value = null
         appSecretReplayNotice.value = true
         toast(t('openPlatform.developers.secretReplayHint'))
       }
@@ -368,8 +390,10 @@ function retryAppForm() {
 
 function onRotateSecret(item: OAuthApp) {
   if (rotateSecret.isPending.value) return
+  lastRotatedApp.value = item
   rotateSecret.mutate(item.id, {
     onSuccess: (updated) => {
+      lastRotatedApp.value = null
       toast(t('openPlatform.developers.secretRotated'))
       if (updated.client_secret) {
         appSecretReplayNotice.value = false
@@ -378,11 +402,17 @@ function onRotateSecret(item: OAuthApp) {
           value: updated.client_secret,
         }
       } else {
+        revealedAppSecret.value = null
         appSecretReplayNotice.value = true
         toast(t('openPlatform.developers.secretReplayHint'))
       }
     },
   })
+}
+
+function retryRotateAppSecret() {
+  if (rotateSecret.isPending.value || !lastRotatedApp.value) return
+  onRotateSecret(lastRotatedApp.value)
 }
 
 function onRevokeApp(item: OAuthApp) {
@@ -412,6 +442,7 @@ function runCreateWebhook(payload: { appId: string; body: CreateWebhookBody }) {
           value: created.signing_secret,
         }
       } else {
+        revealedWebhookSecret.value = null
         webhookSecretReplayNotice.value = true
         toast(t('openPlatform.webhooks.secretReplayHint'))
       }
@@ -461,10 +492,12 @@ function onToggleWebhook(wh: OAuthWebhook) {
 function onRotateWebhookSecret(wh: OAuthWebhook) {
   const target = selectedAppForHooks.value
   if (!target || rotateWebhookSecret.isPending.value) return
+  lastRotatedWebhook.value = wh
   rotateWebhookSecret.mutate(
     { appId: target.id, webhookId: wh.id },
     {
       onSuccess: (updated) => {
+        lastRotatedWebhook.value = null
         toast(t('openPlatform.webhooks.secretRotated'))
         if (updated.signing_secret) {
           webhookSecretReplayNotice.value = false
@@ -473,12 +506,18 @@ function onRotateWebhookSecret(wh: OAuthWebhook) {
             value: updated.signing_secret,
           }
         } else {
+          revealedWebhookSecret.value = null
           webhookSecretReplayNotice.value = true
           toast(t('openPlatform.webhooks.secretReplayHint'))
         }
       },
     },
   )
+}
+
+function retryRotateWebhookSecret() {
+  if (rotateWebhookSecret.isPending.value || !lastRotatedWebhook.value) return
+  onRotateWebhookSecret(lastRotatedWebhook.value)
 }
 
 function onTestWebhook(wh: OAuthWebhook) {
@@ -559,8 +598,17 @@ async function copyText(text: string) {
         </div>
       </section>
 
-      <ErrorNotice v-if="rotateSecret.error.value" :code="errorCode(rotateSecret.error.value)" />
-      <ErrorNotice v-if="revokeApp.error.value" :code="errorCode(revokeApp.error.value)" />
+      <MutationNotice
+        :busy="rotateSecret.isPending.value"
+        :error="rotateSecret.error.value ? errorCode(rotateSecret.error.value) : ''"
+        :uncertain="appRotateUncertain"
+        @retry="retryRotateAppSecret"
+      />
+      <ErrorNotice
+        v-if="revokeApp.error.value"
+        :code="errorCode(revokeApp.error.value)"
+        :retryable="false"
+      />
 
       <PagedState
         :status="appsStatus"
@@ -847,11 +895,34 @@ async function copyText(text: string) {
           </button>
         </form>
 
-        <ErrorNotice v-if="webhooksQuery.error.value" :code="errorCode(webhooksQuery.error.value)" />
-        <ErrorNotice v-if="testWebhook.error.value" :code="errorCode(testWebhook.error.value)" />
-        <ErrorNotice v-if="updateWebhook.error.value" :code="errorCode(updateWebhook.error.value)" />
-        <ErrorNotice v-if="rotateWebhookSecret.error.value" :code="errorCode(rotateWebhookSecret.error.value)" />
-        <ErrorNotice v-if="deleteWebhook.error.value" :code="errorCode(deleteWebhook.error.value)" />
+        <ErrorNotice
+          v-if="webhooksQuery.error.value"
+          :code="errorCode(webhooksQuery.error.value)"
+          @retry="webhooksQuery.refetch()"
+        />
+        <MutationNotice
+          :busy="rotateWebhookSecret.isPending.value"
+          :error="
+            rotateWebhookSecret.error.value ? errorCode(rotateWebhookSecret.error.value) : ''
+          "
+          :uncertain="webhookRotateUncertain"
+          @retry="retryRotateWebhookSecret"
+        />
+        <ErrorNotice
+          v-if="testWebhook.error.value"
+          :code="errorCode(testWebhook.error.value)"
+          :retryable="false"
+        />
+        <ErrorNotice
+          v-if="updateWebhook.error.value"
+          :code="errorCode(updateWebhook.error.value)"
+          :retryable="false"
+        />
+        <ErrorNotice
+          v-if="deleteWebhook.error.value"
+          :code="errorCode(deleteWebhook.error.value)"
+          :retryable="false"
+        />
 
         <div v-if="webhooksQuery.data.value?.length" class="op-stack">
           <article v-for="wh in webhooksQuery.data.value" :key="wh.id" class="card op-card">

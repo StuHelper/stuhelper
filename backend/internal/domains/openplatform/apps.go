@@ -53,9 +53,10 @@ type CreateOAuthAppBody struct {
 
 type UpdateOAuthAppBody struct {
 	app.ExpectedRevision
-	Name          string    `json:"name,omitempty" minLength:"2" maxLength:"80"`
-	Description   *string   `json:"description,omitempty" maxLength:"500"`
-	HomepageURL   *string   `json:"homepage_url,omitempty" maxLength:"512"`
+	Name        string  `json:"name,omitempty" minLength:"2" maxLength:"80"`
+	Description *string `json:"description,omitempty" maxLength:"500"`
+	HomepageURL *string `json:"homepage_url,omitempty" maxLength:"512"`
+	// RedirectURIs may be cleared to [] ONLY for pure client_credentials apps that do not enable authorization_code.
 	RedirectURIs  *[]string `json:"redirect_uris,omitempty" maxItems:"10"`
 	AllowedScopes *[]string `json:"allowed_scopes,omitempty" minItems:"1" maxItems:"16"`
 	GrantTypes    *[]string `json:"grant_types,omitempty" minItems:"1" maxItems:"4"`
@@ -672,8 +673,9 @@ func (e *Extension) registerApps(a *app.API) {
 			Key:     in.Key,
 			Request: in,
 			Authorize: func(tx pgx.Tx) error {
-				// Canonical lock order: authorize actor on identity.users BEFORE locking platform.oauth_apps.
-				if _, err := app.AuthorizeInTx(ctx, tx, managePermission, app.GlobalScope, reason); err != nil {
+				// Canonical lock order: lock actor identity.users row -> lock platform.oauth_apps row ->
+				// re-verify AuthorizeInTx strictly AFTER waiting on the resource lock (covers both writes & replays).
+				if err := app.LockUserInTx(ctx, tx, uid, app.UserActiveOnly); err != nil {
 					return err
 				}
 				var err error
@@ -681,6 +683,10 @@ func (e *Extension) registerApps(a *app.API) {
 				if errors.Is(err, pgx.ErrNoRows) {
 					return app.NotFound()
 				}
+				if err != nil {
+					return err
+				}
+				_, err = app.AuthorizeInTx(ctx, tx, managePermission, app.GlobalScope, reason)
 				return err
 			},
 		}

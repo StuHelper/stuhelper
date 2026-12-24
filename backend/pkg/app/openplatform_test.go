@@ -570,9 +570,15 @@ func TestOpenPlatformOAuth21PKCEReplayRefreshRotationAndOpenAPIs(t *testing.T) {
 		t.Fatalf("PATCH omitting grant_types mutated grant_types: %+v", kept.GrantTypes)
 	}
 
-	// M3D-08: Pure client_credentials app MUST reject BOTH /oauth/authorize/preview AND /oauth/authorize!
+	// M3D-08 & M3D-07: Pure client_credentials app MUST reject BOTH /oauth/authorize/preview AND /oauth/authorize,
+	// allows clearing unused redirect_uris to [] ONLY when authorization_code is disabled, and always rejects empty allowed_scopes/grant_types!
+	dev.do("PATCH", "me/developer-apps/"+appRes.ID, fmt.Sprintf(`{"expected_revision":%d,"allowed_scopes":[]}`, kept.Revision), 422)
+	dev.do("PATCH", "me/developer-apps/"+appRes.ID, fmt.Sprintf(`{"expected_revision":%d,"redirect_uris":[]}`, kept.Revision), 422)
 	machineApp := decode[openplatform.OAuthApp](t, dev.do("POST", "me/developer-apps", `{"name":"Machine App","client_type":"confidential","redirect_uris":["https://machine.example.org/cb"],"allowed_scopes":["catalog:read"],"grant_types":["authorization_code","client_credentials"]}`, 200))
-	machineApp = decode[openplatform.OAuthApp](t, dev.do("PATCH", "me/developer-apps/"+machineApp.ID, fmt.Sprintf(`{"expected_revision":%d,"grant_types":["client_credentials"]}`, machineApp.Revision), 200))
+	machineApp = decode[openplatform.OAuthApp](t, dev.do("PATCH", "me/developer-apps/"+machineApp.ID, fmt.Sprintf(`{"expected_revision":%d,"grant_types":["client_credentials"],"redirect_uris":[]}`, machineApp.Revision), 200))
+	if len(machineApp.RedirectURIs) != 0 {
+		t.Fatalf("expected pure client_credentials app to clear redirect_uris, got %+v", machineApp.RedirectURIs)
+	}
 	_, mc := pkcePair("machine-verifier-000000000000000000000000000000001")
 	mq := url.Values{
 		"client_id": {machineApp.ClientID}, "redirect_uri": {"https://machine.example.org/cb"},
@@ -713,4 +719,144 @@ func TestOpenPlatformWebhookValidationAndSSRF(t *testing.T) {
 	dev.do("DELETE", "me/developer-apps/"+appRes.ID+"/webhooks/"+wh.ID, "", 204)
 	dev.do("DELETE", "me/developer-apps/"+appRes.ID+"/webhooks/"+wh.ID, "", 404)
 	_ = time.Second
+}
+
+// TestOpenPlatformRealHTTPLockHolding verifies M3D-02 on real HTTP paths using PostgreSQL lock waiters:
+//  1. Admin state transition locks actor identity.users BEFORE waiting on platform.oauth_apps AND re-verifies
+//     AuthorizeInTx strictly AFTER acquiring platform.oauth_apps (revoking binding while waiting yields 403).
+//  2. POST /api/v1/oauth/token (client_credentials) holds FOR KEY SHARE on platform.oauth_apps across oauth_tokens INSERT.
+//  3. POST /api/v1/oauth/revoke holds FOR KEY SHARE on platform.oauth_apps across oauth_tokens UPDATE.
+func TestOpenPlatformRealHTTPLockHolding(t *testing.T) {
+	t.Parallel()
+	f := reviewClients(t)
+	ctx := t.Context()
+	root, dev := f.root, f.member
+
+	opsUser, opsID := addLocalUser(t, f.owner, root.api, "lock_ops_admin", "Lock Ops Admin")
+	roleID := root.createRole("op_lock_mgr", "open_platform.manage")
+	bindingID := root.grant("lock_ops_admin", roleID, "")
+
+	pendingApp := decode[openplatform.OAuthApp](t, dev.do("POST", "me/developer-apps", `{"name":"Lock Pending","client_type":"confidential","redirect_uris":["https://lock.example.org/cb"],"allowed_scopes":["catalog:read"]}`, 200))
+
+	// 1) Hold platform.oauth_apps FOR UPDATE; start admin approve -> handler MUST ALREADY hold identity.users(opsID)
+	//    while waiting on platform.oauth_apps, AND revoking opsUser's binding while waiting MUST cause post-lock 403!
+	holdAppTx, err := f.owner.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := holdAppTx.Exec(ctx, `SELECT 1 FROM platform.oauth_apps WHERE id=$1::uuid FOR UPDATE`, pendingApp.ID); err != nil {
+		_ = holdAppTx.Rollback(ctx)
+		t.Fatal(err)
+	}
+	adminStatusCh := make(chan int, 1)
+	go func() {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/open-platform/apps/"+pendingApp.ID+"/state", strings.NewReader(`{"action":"approve","reason":"Hold check","expected_revision":1}`))
+		req.Header.Set("Origin", localOrigin)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", "op-lock-admin-1")
+		for _, ck := range opsUser.cookies {
+			req.AddCookie(ck)
+			if ck.Name == "stuhelper_csrf" {
+				req.Header.Set("X-CSRF-Token", ck.Value)
+			}
+		}
+		w := httptest.NewRecorder()
+		root.api.ServeHTTP(w, req)
+		adminStatusCh <- w.Code
+	}()
+	f.waitBlocked(holdAppTx, 1)
+
+	// Confirm actor identity.users row is genuinely locked by the waiting admin handler (FOR UPDATE NOWAIT -> 55P03)!
+	var probeErr error
+	probeTx, err := f.owner.Begin(ctx)
+	if err != nil {
+		_ = holdAppTx.Rollback(ctx)
+		t.Fatal(err)
+	}
+	_, probeErr = probeTx.Exec(ctx, `SELECT 1 FROM identity.users WHERE id=$1::uuid FOR UPDATE NOWAIT`, opsID)
+	_ = probeTx.Rollback(ctx)
+	if probeErr == nil || !strings.Contains(probeErr.Error(), "55P03") {
+		_ = holdAppTx.Rollback(ctx)
+		t.Fatalf("M3D-02 regression: actor identity.users row was NOT locked before waiting on oauth_apps: err=%v", probeErr)
+	}
+
+	// Revoke opsUser's role binding WHILE handler is waiting on platform.oauth_apps -> post-lock AuthorizeInTx MUST reject with 403!
+	root.do("DELETE", "admin/bindings/"+bindingID, "", 204)
+	_ = holdAppTx.Rollback(ctx)
+	if got := <-adminStatusCh; got != 403 {
+		t.Fatalf("M3D-02 regression: post-lock AuthorizeInTx allowed revoked admin: got HTTP %d want 403", got)
+	}
+
+	// Approve app cleanly as root so we can test client_credentials token issuance and RFC 7009 revocation locking.
+	root.do("POST", "admin/open-platform/apps/"+pendingApp.ID+"/state", `{"action":"approve","expected_revision":1}`, 200)
+
+	// 2) POST /api/v1/oauth/token (client_credentials) MUST hold FOR KEY SHARE on platform.oauth_apps across oauth_tokens INSERT!
+	//    Block the INSERT on oauth_tokens using a SHARE ROW EXCLUSIVE table lock (allows SELECT/FOR KEY SHARE on oauth_apps, blocks INSERT on oauth_tokens).
+	holdTokTx, err := f.owner.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := holdTokTx.Exec(ctx, `LOCK TABLE platform.oauth_tokens IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+		_ = holdTokTx.Rollback(ctx)
+		t.Fatal(err)
+	}
+	ccResCh := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		ccResCh <- oauthFormRequest(t, root.api, "oauth/token", url.Values{"grant_type": {"client_credentials"}, "scope": {"catalog:read"}}, pendingApp.ClientID, pendingApp.ClientSecret)
+	}()
+	f.waitBlocked(holdTokTx, 1)
+
+	// While client_credentials is blocked at INSERT INTO platform.oauth_tokens, FOR UPDATE NOWAIT on platform.oauth_apps MUST fail with 55P03!
+	probeTx2, err := f.owner.Begin(ctx)
+	if err != nil {
+		_ = holdTokTx.Rollback(ctx)
+		t.Fatal(err)
+	}
+	_, probeErr = probeTx2.Exec(ctx, `SELECT 1 FROM platform.oauth_apps WHERE id=$1::uuid FOR UPDATE NOWAIT`, pendingApp.ID)
+	_ = probeTx2.Rollback(ctx)
+	_ = holdTokTx.Rollback(ctx)
+	if probeErr == nil || !strings.Contains(probeErr.Error(), "55P03") {
+		t.Fatalf("M3D-02 regression: client_credentials did NOT hold FOR KEY SHARE on oauth_apps during oauth_tokens INSERT: err=%v", probeErr)
+	}
+	ccW := <-ccResCh
+	if ccW.Code != 200 {
+		t.Fatalf("client_credentials token failed after unblock: %d %s", ccW.Code, ccW.Body.String())
+	}
+	var ccTok struct {
+		AccessToken string `json:"access_token"`
+	}
+	if err := json.Unmarshal(ccW.Body.Bytes(), &ccTok); err != nil || ccTok.AccessToken == "" {
+		t.Fatalf("bad cc token: %s %v", ccW.Body.String(), err)
+	}
+
+	// 3) POST /api/v1/oauth/revoke MUST hold FOR KEY SHARE on platform.oauth_apps across oauth_tokens UPDATE!
+	//    Lock the token row FOR UPDATE in another tx so RevokeAccessToken blocks on UPDATE AFTER acquiring FOR KEY SHARE on oauth_apps.
+	holdRevTx, err := f.owner.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := holdRevTx.Exec(ctx, `SELECT 1 FROM platform.oauth_tokens WHERE app_id=$1::uuid FOR UPDATE`, pendingApp.ID); err != nil {
+		_ = holdRevTx.Rollback(ctx)
+		t.Fatal(err)
+	}
+	revResCh := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		revResCh <- oauthFormRequest(t, root.api, "oauth/revoke", url.Values{"token": {ccTok.AccessToken}}, pendingApp.ClientID, pendingApp.ClientSecret)
+	}()
+	f.waitBlocked(holdRevTx, 1)
+
+	probeTx3, err := f.owner.Begin(ctx)
+	if err != nil {
+		_ = holdRevTx.Rollback(ctx)
+		t.Fatal(err)
+	}
+	_, probeErr = probeTx3.Exec(ctx, `SELECT 1 FROM platform.oauth_apps WHERE id=$1::uuid FOR UPDATE NOWAIT`, pendingApp.ID)
+	_ = probeTx3.Rollback(ctx)
+	_ = holdRevTx.Rollback(ctx)
+	if probeErr == nil || !strings.Contains(probeErr.Error(), "55P03") {
+		t.Fatalf("M3D-02 regression: POST /oauth/revoke did NOT hold FOR KEY SHARE on oauth_apps during oauth_tokens UPDATE: err=%v", probeErr)
+	}
+	if revW := <-revResCh; revW.Code != 200 {
+		t.Fatalf("revoke failed after unblock: %d %s", revW.Code, revW.Body.String())
+	}
 }

@@ -18,6 +18,7 @@ import (
 	"net/netip"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -280,11 +281,16 @@ func webhookKeysFromConfig(cfg app.Config) []string {
 			keys = append(keys, k)
 		}
 	}
-	add(cfg.WebhookSecretKey)
-	if cfg.WebhookSecretKeysPrev != "" {
-		for _, part := range strings.Split(cfg.WebhookSecretKeysPrev, ",") {
-			add(part)
+	if strings.TrimSpace(cfg.WebhookSecretKey) != "" {
+		// Dedicated webhook secret key is isolated from STUHELPER_CURSOR_KEY; only explicit
+		// primary + previous rotation keys are accepted.
+		add(cfg.WebhookSecretKey)
+		if cfg.WebhookSecretKeysPrev != "" {
+			for _, part := range strings.Split(cfg.WebhookSecretKeysPrev, ",") {
+				add(part)
+			}
 		}
+		return keys
 	}
 	add(cfg.CursorKey)
 	return keys
@@ -325,60 +331,55 @@ func decryptWebhookSecretWithKeys(keys []string, ciphertext []byte) (string, err
 	if len(keys) == 0 {
 		return "", errors.New("webhook secret keyring empty")
 	}
-	// Versioned envelope: 0x01 || keyID[8] || nonce[12] || aeadCiphertext.
-	if len(ciphertext) > 1+8+12 && ciphertext[0] == webhookCipherVersion {
-		var wanted [8]byte
-		copy(wanted[:], ciphertext[1:9])
-		aad := ciphertext[:9]
-		for _, k := range keys {
-			if deriveWebhookKeyID(k) != wanted {
-				continue
-			}
-			block, err := aes.NewCipher(deriveWebhookKey(k))
-			if err != nil {
-				return "", err
-			}
-			gcm, err := cipher.NewGCM(block)
-			if err != nil {
-				return "", err
-			}
-			ns := gcm.NonceSize()
-			if len(ciphertext) <= 9+ns {
-				return "", errors.New("corrupt webhook secret ciphertext")
-			}
-			plain, err := gcm.Open(nil, ciphertext[9:9+ns], ciphertext[9+ns:], aad)
-			if err == nil {
-				return string(plain), nil
-			}
-		}
+	if len(ciphertext) <= 1+8+12 || ciphertext[0] != webhookCipherVersion {
+		return "", errors.New("unsupported webhook secret ciphertext version")
 	}
-	// Fallback for legacy unversioned nonce||ciphertext rows.
+	var wanted [8]byte
+	copy(wanted[:], ciphertext[1:9])
+	aad := ciphertext[:9]
 	for _, k := range keys {
+		if deriveWebhookKeyID(k) != wanted {
+			continue
+		}
 		block, err := aes.NewCipher(deriveWebhookKey(k))
 		if err != nil {
-			continue
+			return "", err
 		}
 		gcm, err := cipher.NewGCM(block)
 		if err != nil {
-			continue
+			return "", err
 		}
 		ns := gcm.NonceSize()
-		if len(ciphertext) <= ns {
-			continue
+		if len(ciphertext) <= 9+ns {
+			return "", errors.New("corrupt webhook secret ciphertext")
 		}
-		if plain, err := gcm.Open(nil, ciphertext[:ns], ciphertext[ns:], nil); err == nil {
+		plain, err := gcm.Open(nil, ciphertext[9:9+ns], ciphertext[9+ns:], aad)
+		if err == nil {
 			return string(plain), nil
 		}
 	}
 	return "", errors.New("unable to decrypt webhook secret with configured keys")
 }
 
+func isValidPort(port string) bool {
+	if port == "" {
+		return true
+	}
+	if port[0] == '0' {
+		return false
+	}
+	n, err := strconv.Atoi(port)
+	return err == nil && n >= 1 && n <= 65535
+}
+
 func isLoopbackHost(host string) bool {
-	if strings.EqualFold(host, "localhost") {
+	if strings.EqualFold(host, "localhost") || host == "::1" {
 		return true
 	}
 	addr, err := netip.ParseAddr(host)
-	return err == nil && addr.IsLoopback()
+	// Strictly accept canonical IPv4 loopback (127.0.0.0/8) only; reject IPv4-mapped IPv6 (::ffff:127.0.0.1)
+	// and non-canonical IPv6 spellings so Go and browser URL validation match identically.
+	return err == nil && addr.Is4() && addr.IsLoopback()
 }
 
 func validateRedirectURI(raw string, allowLoopbackHTTP bool) (string, error) {
@@ -391,7 +392,7 @@ func validateRedirectURI(raw string, allowLoopbackHTTP bool) (string, error) {
 		return "", app.Invalid()
 	}
 	host := u.Hostname()
-	if host == "" {
+	if host == "" || !isValidPort(u.Port()) {
 		return "", app.Invalid()
 	}
 	switch u.Scheme {
