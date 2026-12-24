@@ -8,8 +8,8 @@
 
 ### 后端分层
 
-- 领域实现统一放在 `backend/internal/domains/`。13 个领域为 `admin`、`auth`、`identity`、`catalog`、`moderation`、`reviews`、`storage`、`media`、`resources`、`community`、`groups`、`favorites` 和 `notifications`。同级 `system` 服务提供能力列表和就绪检查。搜索由目录域的 `SearchExtension` 汇集各域结果。
-- `pkg/app` 只负责组装和公开 SDK。`app.New` 传入的 `builtins` 工厂为每次构建创建 16 个内建扩展实例，其中 7 个实现 `CloseAccount`。同一次构建的路由、审核、任务和清理共用这些实例。目录通过注入函数取得评课阈值。存储实例由媒体、资料和社区共用。
+- 领域实现统一放在 `backend/internal/domains/`。14 个领域为 `admin`、`auth`、`identity`、`catalog`、`moderation`、`reviews`、`storage`、`media`、`resources`、`community`、`groups`、`favorites`、`notifications` 和 `openplatform`。同级 `system` 服务提供能力列表和就绪检查。搜索由目录域的 `SearchExtension` 汇集各域结果。
+- `pkg/app` 只负责组装和公开 SDK。`app.New` 传入的 `builtins` 工厂为每次构建创建 17 个内建扩展实例，其中 8 个实现 `CloseAccount`。同一次构建的路由、审核、任务和清理共用这些实例。目录通过注入函数取得评课阈值。存储实例由媒体、资料和社区共用。
 - `internal/appcore` 处理注册、会话、协议、授权、策略、审核调度、幂等、审计与 River 任务。`GuardHook` 按注册顺序执行。学期、评分、附件规则和对象接口等共享代码放在独立的内部包。
 - `.golangci.yml` 的 6 条 depguard 规则约束依赖方向。数据层不能依赖上层，内部包不能反向导入 SDK，内核只可引用指定的平台域，SDK 不写业务查询，共享包不引用领域，业务域之间通过组合根注入依赖。精确例外以配置为准。
 - `testpg.Run` 在每个 Go 测试进程内管理 PostgreSQL 18 实例。相同迁移与种子共用模板，支持并行克隆。每个用例独享数据库、运行角色和存储目录，验证真实迁移对象与受限权限。
@@ -105,6 +105,10 @@ PostgreSQL 18 的 `core.visible_*` 视图统一定义公开可见性，收藏通
 
 收藏覆盖课程、教师、资料、帖子和评价。列表可按同一类型批量查询收藏状态，收藏夹支持批量移动和移除。课程或教师合并时迁移收藏。失效条目保留标题快照并标记不可用，读取详情仍需通过当前权限检查。
 
+### 开放平台
+
+开放平台（`openplatform`）基于 Apache-2.0 协议的 `authelia.com/provider/oauth2` 实现 OAuth 2.1 授权服务器（强制 PKCE `S256`、RFC 9700 挑战防重放、授权码重放级联撤销、刷新令牌轮换与复用检测、`client_credentials`、RFC 7009 令牌撤销与 RFC 7662 自省），通过 `RoutePolicy.AllowNoOrigin`（仅允许 `Public` 无 Cookie 路由）注册全部 OAuth 与 Bearer 开放接口（`/api/v1/open/me`、`/api/v1/open/schools/{school}/courses`、`/api/v1/open/schools/{school}/groups`）。应用密钥仅以 bcrypt 哈希落库且一次性明文不进入 `platform.idempotency_replays`；Webhook 签名密钥以 AES-256-GCM 加密落库，投递作业采用 `github.com/standard-webhooks/standard-webhooks/libraries` 签名与 `code.dny.dev/ssrf` 建连期防 SSRF 校验并禁止重定向。管理端通过全局 `open_platform.manage` 治理应用生命周期（批准/暂停/恢复/吊销）并同步审计、通知与令牌回收；账号注销事务同时吊销名下开发者应用及已授权第三方访问。
+
 ### 通知
 
 业务事务向 River 提交通知事件。投递任务锁定接收账号，复核账号状态和互动偏好，再按事件键去重，按策略窗口聚合互动。通知写入与任务完成同事务提交。收件箱使用签名游标，已读和未读记录分别按策略过期。未读角标随回执更新，通知中的关联内容仍受可见性限制。
@@ -132,7 +136,7 @@ PostgreSQL 18 的 `core.visible_*` 视图统一定义公开可见性，收藏通
 | M3b | 已完成 | 社区互动、内容审核、收藏夹和批量操作 |
 | M3c | 已完成 | River 通知、偏好、去重聚合、未读与过期处理 |
 | Hardening | 已完成 | 依赖约束、并发锁序、权限复核、会话隔离、分包、生成与测试门禁 |
-| M3d | 计划 | 校园群组（`groups`）和开放平台（`open-platform`） |
+| M3d | 已完成 | 校园群组（`groups`）和开放平台（`open_platform`） |
 | M4 | 计划 | 扩展接入与运维验收。复核 `contentOverlay` 和 `guardChallengeHandler` 的实际调用，拟接入 `/metrics`、`SENTRY_DSN` 和 `UMAMI`。这些端点和配置当前未实现。 |
 | M5 | 计划 | 小程序、竖屏轻审核和原生端接入，在真实设备验证会话、权限与多语言 |
 | M6 | 计划 | 一次性离线迁移、脱敏演练、全量对账与切流 |

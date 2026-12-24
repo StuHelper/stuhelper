@@ -231,6 +231,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/open-platform/apps": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listAdminOAuthApps"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/open-platform/apps/{id}/state": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["updateAdminOAuthAppState"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/policies": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get: operations["policies"];
@@ -1078,12 +1100,122 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/developer-apps": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listMyDeveloperApps"];
+        put?: never;
+        post: operations["createDeveloperApp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/developer-apps/{id}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["revokeDeveloperApp"];
+        options?: never;
+        head?: never;
+        patch: operations["updateDeveloperApp"];
+        trace?: never;
+    };
+    "/api/v1/me/developer-apps/{id}/rotate-secret": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["rotateDeveloperAppSecret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/developer-apps/{id}/webhooks": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listAppWebhooks"];
+        put?: never;
+        post: operations["createAppWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/developer-apps/{id}/webhooks/{webhook_id}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["deleteAppWebhook"];
+        options?: never;
+        head?: never;
+        patch: operations["updateAppWebhook"];
+        trace?: never;
+    };
+    "/api/v1/me/developer-apps/{id}/webhooks/{webhook_id}/deliveries": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listAppWebhookDeliveries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/developer-apps/{id}/webhooks/{webhook_id}/rotate-secret": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["rotateAppWebhookSecret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/developer-apps/{id}/webhooks/{webhook_id}/test": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["testAppWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/groups": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get: operations["listMyGroups"];
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/oauth-grants": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listMyOAuthGrants"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/oauth-grants/{id}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["revokeMyOAuthGrant"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1281,6 +1413,94 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["markNotificationRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/oauth/authorize": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["decideOAuthAuthorize"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/oauth/authorize/preview": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["previewOAuthAuthorize"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/oauth/introspect": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["oauthIntrospect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/oauth/revoke": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["oauthRevoke"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/oauth/token": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["oauthToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/open/me": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["openMe"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/open/schools/{school}/courses": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["openSchoolCourses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/open/schools/{school}/groups": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["openSchoolGroups"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1733,6 +1953,7 @@ export interface components {
     schemas: {
         AcceptInputBody: { document_key?: "terms"; version: string; };
         ActionResult: { append_id?: string; state: string; task_id?: string; };
+        AdminAppStateBody: { action: "approve" | "suspend" | "restore" | "revoke"; expected_revision: number; reason?: string; };
         AdminModerateBody: { action: "approve" | "hide" | "restore" | "archive" | "remove"; category?: string; expected_revision: number; reason?: string; };
         Attachment: { filename: string; mime_type: string; preview_url?: string; size_bytes: number; };
         AttributeField: {
@@ -1744,6 +1965,10 @@ export interface components {
             type: "text" | "integer" | "choice";
         };
         AuditEntry: { action: string; actor_id: string; after_value: unknown; before_value: unknown; campus: string; created_at: string; group_id: string; id: string; module: string; reason: string; school: string; target_id: string; target_type: string; };
+        AuthorizeDecisionBody: { client_id: string; code_challenge: string; code_challenge_method: "S256"; decision: "approve" | "deny"; granted_scopes?: string[] | null; redirect_uri: string; response_type: "code"; scope: string; state: string; };
+        AuthorizeDecisionResult: { redirect_to: string; };
+        AuthorizePreview: { already_granted_scopes: string[]; app_id: string; client_id: string; description: string; homepage_url: string; name: string; redirect_uri: string; requested_scopes: string[]; state: string; };
+        AuthorizedGrant: { app_id: string; app_state: "pending" | "active" | "suspended" | "revoked"; client_id: string; created_at: string; description: string; homepage_url: string; name: string; scopes: string[]; updated_at: string; };
         BatchInputBody: { action: "approve" | "reject" | "hide" | "remove" | "restore" | "feature" | "unfeature"; category?: string; items: components["schemas"]["TaskRef"][]; reason?: string; };
         BindingInputBody: { campus: string; group_id: string; module: string; reason?: string; role_id: string; school: string; username: string; };
         BindingView: { campus: string; can_revoke: boolean; display_name: string; group_id: string; id: string; module: string; role_code: string; role_id: string; school: string; user_id: string; username: string; };
@@ -1775,11 +2000,13 @@ export interface components {
         CreateDepartment: { code?: string; name: string; reason?: string; status: "active" | "inactive"; };
         CreateGroupBody: { campus_id?: string; description?: string; join_mode: "open" | "approval" | "invite_only"; kind: "study" | "club" | "course" | "project" | "interest"; member_limit?: number; name: string; tags?: string[] | null; visibility: "school" | "members_only"; };
         CreateInviteBody: { expires_days?: number; max_uses?: number; };
+        CreateOAuthAppBody: { allowed_scopes: string[] | null; client_type: "confidential" | "public"; description?: string; grant_types?: string[] | null; homepage_url?: string; name: string; redirect_uris?: string[] | null; };
         CreateSchoolInputBody: { code?: string; description?: string; english_name?: string; name: string; reason?: string; short_name?: string; slug: string; status: "active" | "inactive"; };
         CreateTaxonomy: { kind: "category" | "nature"; name: string; reason?: string; sort_order?: number; status: "active" | "inactive"; };
         CreateTeacher: { aliases?: string[]; avatar_url?: string; bio?: string; campus_id?: string | null; department_id?: string | null; homepage_url?: string; name: string; reason?: string; status: "active" | "inactive"; title?: string; };
         CreateTerm: { code: string; ends_on: string; name: string; reason?: string; starts_on: string; status: "active" | "inactive"; };
         CreateUploadBody: { declared_size: number; expected_sha256?: string; filename: string; purpose: "resource_file" | "community_image"; reuse_existing?: boolean; };
+        CreateWebhookBody: { description?: string; events: string[] | null; url: string; };
         CredentialsBody: { password: string; username: string; };
         DecideInputBody: { action: "approve" | "reject" | "hide" | "remove" | "restore" | "feature" | "unfeature"; category?: string; expected_revision: number; reason?: string; };
         DecideRequestBody: { decision: "approve" | "reject"; note?: string; };
@@ -1875,14 +2102,22 @@ export interface components {
         NewDraft: { kind: "course" | "mentor" | "reply"; parent_id?: string; payload: components["schemas"]["DraftPayload"]; root_id?: string; school: string; target_id: string; target_kind: "course" | "teacher"; };
         NewPost: { anonymous?: boolean; body: string; campus_id?: string; channel: "course" | "resource" | "campus" | "market" | "team" | "errand" | "agency"; linked_id?: string; linked_kind?: string; media_asset_ids?: string[] | null; mutual_aid?: components["schemas"]["MutualAid"]; tags?: string[] | null; title: string; zone: "square" | "mutual_aid"; };
         NewReview: { assessment_method?: string; body: string; disclosures?: string[]; grade?: components["schemas"]["Grade"]; kind: "course" | "mentor"; ratings: components["schemas"]["Ratings"]; signed?: boolean; target_id: string; target_kind: "course" | "teacher"; teacher_ids?: string[]; term_id: string; title?: string; };
-        Notification: { actor_count: number; box: "interaction" | "review" | "system"; created_at: string; id: string; kind: "interaction" | "business" | "security" | "account"; params: components["schemas"]["NotificationParams"]; read_at: string | null; reason_code: string; source_module: string; target_code: string; target_id: string | null; target_kind: "review" | "review_reply" | "resource" | "community_post" | "community_comment" | "group" | "role_binding" | "account"; target_status: "accessible" | "owner_only" | "unavailable"; target_title: string; title_key: "account.closure_cancelled" | "account.closure_requested" | "appeal.approved" | "appeal.rejected" | "content.approved" | "content.hidden" | "content.rejected" | "content.removed" | "content.restored" | "groups.announcement" | "groups.join_approved" | "groups.join_rejected" | "groups.join_request" | "groups.role_changed" | "interaction.like" | "interaction.reply" | "report.resolved" | "system.role_granted" | "system.role_revoked"; updated_at: string; };
+        Notification: { actor_count: number; box: "interaction" | "review" | "system"; created_at: string; id: string; kind: "interaction" | "business" | "security" | "account"; params: components["schemas"]["NotificationParams"]; read_at: string | null; reason_code: string; source_module: string; target_code: string; target_id: string | null; target_kind: "review" | "review_reply" | "resource" | "community_post" | "community_comment" | "group" | "oauth_app" | "role_binding" | "account"; target_status: "accessible" | "owner_only" | "unavailable"; target_title: string; title_key: "account.closure_cancelled" | "account.closure_requested" | "appeal.approved" | "appeal.rejected" | "content.approved" | "content.hidden" | "content.rejected" | "content.removed" | "content.restored" | "groups.announcement" | "groups.join_approved" | "groups.join_rejected" | "groups.join_request" | "groups.role_changed" | "interaction.like" | "interaction.reply" | "open_platform.app_approved" | "open_platform.app_restored" | "open_platform.app_revoked" | "open_platform.app_suspended" | "report.resolved" | "system.role_granted" | "system.role_revoked"; updated_at: string; };
         NotificationPage: { items: components["schemas"]["Notification"][]; next_cursor?: string; };
         NotificationParams: { module?: string; role_code?: string; school?: string; };
         NotificationPreferences: { like_enabled: boolean; reply_enabled: boolean; revision: number; };
         NotificationPreferencesInputBody: { expected_revision: number; like_enabled: boolean; reply_enabled: boolean; };
         NotificationReadAllInputBody: { box?: "interaction" | "review" | "system"; };
+        OAuthApp: { allowed_scopes: string[]; client_id: string; client_secret?: string; client_type: "confidential" | "public"; created_at: string; decision_reason: string; description: string; grant_types: string[]; homepage_url: string; id: string; name: string; owner_id: string; owner_username?: string; redirect_uris: string[]; revision: number; secret_prefix: string; state: "pending" | "active" | "suspended" | "revoked"; updated_at: string; };
+        OAuthAppPage: { items: components["schemas"]["OAuthApp"][]; next_cursor?: string; };
+        OAuthWebhook: { app_id: string; created_at: string; description: string; enabled: boolean; events: string[]; id: string; revision: number; secret_prefix: string; signing_secret?: string; updated_at: string; url: string; };
         OidcStartInputBody: { return_to?: string; };
         OidcStartOutputBody: { authorization_url: string; };
+        OpenCourse: { campus: string; course_code: string; credits: string; department: string; english_name: string; id: string; name: string; short_code: string; };
+        OpenCoursePage: { items: components["schemas"]["OpenCourse"][]; next_cursor?: string; };
+        OpenGroup: { campus: string; description: string; id: string; join_mode: string; kind: string; member_count: number; member_limit: number; name: string; school: string; short_code: string; tags: string[]; updated_at: string; };
+        OpenGroupPage: { items: components["schemas"]["OpenGroup"][]; next_cursor?: string; };
+        OpenProfile: { avatar_url: string; display_name: string; id: string; preferred_school: string; username: string; };
         PackageInputBody: { file_ids: string[] | null; };
         PackageResult: { download_path: string; id: string; };
         Page: { cursor: string; items: components["schemas"]["AuditEntry"][] | null; };
@@ -2006,6 +2241,8 @@ export interface components {
         UnreadSummary: { by_box: components["schemas"]["UnreadByBox"]; count: number; latest_updated_at?: string; };
         UpdateGroupBody: { archive?: boolean; description?: string; expected_revision: number; join_mode?: "open" | "approval" | "invite_only"; kind?: "study" | "club" | "course" | "project" | "interest"; member_limit?: number; name?: string; tags?: string[] | null; visibility?: "school" | "members_only"; };
         UpdateMemberBody: { action: "set_admin" | "set_member" | "transfer_owner" | "remove"; };
+        UpdateOAuthAppBody: { allowed_scopes?: string[] | null; description?: string; expected_revision: number; grant_types?: string[] | null; homepage_url?: string; name?: string; redirect_uris?: string[] | null; };
+        UpdateWebhookBody: { description?: string; enabled?: boolean; events?: string[] | null; expected_revision: number; };
         Upload: { asset_id?: string; declared_size: number; detected_mime?: string; filename: string; id: string; sha256?: string; state: string; uploaded_bytes: number; };
         Version: {
             attributes?: { [key: string]: unknown; };
@@ -2026,6 +2263,8 @@ export interface components {
         ViolationCategory: "illegal_content" | "pornography" | "gambling_drugs" | "fraud" | "violence_threat" | "minors_harm" | "personal_attack" | "harassment_discrimination" | "defamation_rumor" | "privacy_leak" | "impersonation" | "copyright" | "other_ip" | "academic_integrity" | "leaked_exam" | "fake_review" | "wrong_teacher" | "wrong_info" | "spam" | "malware" | "duplicate" | "low_quality" | "author_update" | "other";
         VoteInputBody: { vote: -1 | 0 | 1; };
         VoteResult: { downvotes: number; upvotes: number; vote: number; };
+        WebhookDelivery: { app_id: string; attempt_count: number; created_at: string; delivered_at?: string; error_code: string; event_type: string; http_status: number; id: string; status: "pending" | "retrying" | "delivered" | "failed"; webhook_id: string; };
+        WebhookDeliveryPage: { items: components["schemas"]["WebhookDelivery"][]; next_cursor?: string; };
     };
     responses: never;
     parameters: never;
@@ -2459,6 +2698,46 @@ export interface operations {
             200: {
                 headers: { [name: string]: unknown; };
                 content: { "application/json": components["schemas"]["DecisionReceipt"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listAdminOAuthApps: {
+        parameters: {
+            query?: { state?: "pending" | "active" | "suspended" | "revoked"; q?: string; cursor?: string; limit?: number; };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["OAuthAppPage"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    updateAdminOAuthAppState: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["AdminAppStateBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["OAuthApp"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };
@@ -4337,6 +4616,242 @@ export interface operations {
             };
         };
     };
+    listMyDeveloperApps: {
+        parameters: {
+            query?: { cursor?: string; limit?: number; };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["OAuthAppPage"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    createDeveloperApp: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["CreateOAuthAppBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["OAuthApp"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    revokeDeveloperApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: { [name: string]: unknown; };
+                content?: never;
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    updateDeveloperApp: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["UpdateOAuthAppBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["OAuthApp"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    rotateDeveloperAppSecret: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["OAuthApp"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listAppWebhooks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["OAuthWebhook"][] | null; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    createAppWebhook: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["CreateWebhookBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["OAuthWebhook"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    deleteAppWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { id: string; webhook_id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: { [name: string]: unknown; };
+                content?: never;
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    updateAppWebhook: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { id: string; webhook_id: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["UpdateWebhookBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["OAuthWebhook"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listAppWebhookDeliveries: {
+        parameters: {
+            query?: { cursor?: string; limit?: number; };
+            header?: never;
+            path: { id: string; webhook_id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["WebhookDeliveryPage"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    rotateAppWebhookSecret: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { id: string; webhook_id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["OAuthWebhook"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    testAppWebhook: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { id: string; webhook_id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["WebhookDelivery"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
     listMyGroups: {
         parameters: {
             query?: { school?: string; cursor?: string; limit?: number; };
@@ -4349,6 +4864,39 @@ export interface operations {
             200: {
                 headers: { [name: string]: unknown; };
                 content: { "application/json": components["schemas"]["GroupPage"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listMyOAuthGrants: {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["AuthorizedGrant"][] | null; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    revokeMyOAuthGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: { [name: string]: unknown; };
+                content?: never;
             };
             default: {
                 headers: { [name: string]: unknown; };
@@ -4811,6 +5359,146 @@ export interface operations {
             200: {
                 headers: { [name: string]: unknown; };
                 content: { "application/json": components["schemas"]["UnreadSummary"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    decideOAuthAuthorize: {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        requestBody: {
+            content: { "application/json": components["schemas"]["AuthorizeDecisionBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["AuthorizeDecisionResult"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    previewOAuthAuthorize: {
+        parameters: {
+            query: { client_id: string; redirect_uri: string; response_type: "code"; scope: string; state: string; code_challenge: string; code_challenge_method: "S256"; };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["AuthorizePreview"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    oauthIntrospect: {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        requestBody: {
+            content: { "application/octet-stream": Blob; "application/x-www-form-urlencoded": string; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content?: never;
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    oauthRevoke: {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        requestBody: {
+            content: { "application/octet-stream": Blob; "application/x-www-form-urlencoded": string; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content?: never;
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    oauthToken: {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        requestBody: {
+            content: { "application/octet-stream": Blob; "application/x-www-form-urlencoded": string; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content?: never;
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    openMe: {
+        parameters: {
+            query?: never;
+            header?: { Authorization?: string; };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["OpenProfile"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    openSchoolCourses: {
+        parameters: {
+            query?: { cursor?: string; limit?: number; };
+            header?: { Authorization?: string; };
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["OpenCoursePage"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    openSchoolGroups: {
+        parameters: {
+            query?: { cursor?: string; limit?: number; };
+            header?: { Authorization?: string; };
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["OpenGroupPage"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };

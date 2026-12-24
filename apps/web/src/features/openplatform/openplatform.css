@@ -1,0 +1,85 @@
+.op-stack {
+  display: grid;
+  gap: 1rem;
+  min-inline-size: 0;
+}
+
+.op-stack :where(article, section, div, form, label) {
+  min-inline-size: 0;
+}
+
+.op-card {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.op-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.op-card-title {
+  margin: 0;
+  font-size: 1.0625rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.op-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.625rem;
+}
+
+.op-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.op-secret-box {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.875rem;
+  border-radius: var(--r-md, 0.75rem);
+  border: 1px solid var(--c-border);
+  background: var(--c-surface-subtle, var(--c-bg-soft));
+}
+
+.op-secret-code {
+  display: block;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--r-sm, 0.5rem);
+  background: var(--c-surface);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.875rem;
+  word-break: break-all;
+}
+
+.op-form-stack {
+  display: grid;
+  gap: 0.875rem;
+  min-inline-size: 0;
+}
+
+.op-check-list {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.op-check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.op-authorize-shell {
+  max-inline-size: 34rem;
+  margin-inline: auto;
+  padding-block: 2rem;
+}

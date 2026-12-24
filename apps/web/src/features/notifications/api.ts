@@ -151,5 +151,7 @@ export function targetRoute(
       return code ? '/community/posts/' + code + '#comments' : null
     case 'group':
       return code ? '/groups/' + code : null
+    case 'oauth_app':
+      return '/developers'
   }
 }

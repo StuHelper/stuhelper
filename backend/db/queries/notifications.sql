@@ -231,6 +231,10 @@ FROM core.notifications n LEFT JOIN LATERAL (
     ), g.name, g.short_code
     FROM core.groups g JOIN core.schools s ON s.id=g.school_id AND s.status='active'
     WHERE n.target_kind='group' AND g.id=n.target_id
+    UNION ALL
+    SELECT false, a.owner_id=n.owner_id, a.name, a.client_id
+    FROM platform.oauth_apps a
+    WHERE n.target_kind='oauth_app' AND a.id=n.target_id
 ) t ON true
 WHERE n.owner_id=sqlc.arg(uid)::text::uuid AND n.id=ANY(sqlc.arg(ids)::uuid[])
 ORDER BY n.updated_at DESC,n.id DESC;

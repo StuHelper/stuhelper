@@ -805,6 +805,102 @@ type PlatformModerationTask struct {
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
 }
 
+type PlatformOauthApp struct {
+	ID             pgtype.UUID        `json:"id"`
+	OwnerID        pgtype.UUID        `json:"owner_id"`
+	ClientID       string             `json:"client_id"`
+	Name           string             `json:"name"`
+	Description    string             `json:"description"`
+	HomepageUrl    string             `json:"homepage_url"`
+	ClientType     string             `json:"client_type"`
+	SecretPrefix   string             `json:"secret_prefix"`
+	SecretHash     []byte             `json:"secret_hash"`
+	RedirectUris   []string           `json:"redirect_uris"`
+	AllowedScopes  []string           `json:"allowed_scopes"`
+	GrantTypes     []string           `json:"grant_types"`
+	State          string             `json:"state"`
+	DecisionReason string             `json:"decision_reason"`
+	Revision       int32              `json:"revision"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
+type PlatformOauthCode struct {
+	CodeHash      []byte             `json:"code_hash"`
+	RequestID     string             `json:"request_id"`
+	AppID         pgtype.UUID        `json:"app_id"`
+	SubjectUserID pgtype.UUID        `json:"subject_user_id"`
+	Used          bool               `json:"used"`
+	SessionData   []byte             `json:"session_data"`
+	ExpiresAt     pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
+type PlatformOauthPkce struct {
+	CodeHash      []byte             `json:"code_hash"`
+	RequestID     string             `json:"request_id"`
+	AppID         pgtype.UUID        `json:"app_id"`
+	SubjectUserID pgtype.UUID        `json:"subject_user_id"`
+	SessionData   []byte             `json:"session_data"`
+	ExpiresAt     pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
+type PlatformOauthPkceChallenge struct {
+	ClientID      string             `json:"client_id"`
+	ChallengeHash []byte             `json:"challenge_hash"`
+	ExpiresAt     pgtype.Timestamptz `json:"expires_at"`
+}
+
+type PlatformOauthToken struct {
+	SignatureHash []byte             `json:"signature_hash"`
+	TokenType     string             `json:"token_type"`
+	RequestID     string             `json:"request_id"`
+	AppID         pgtype.UUID        `json:"app_id"`
+	SubjectUserID pgtype.UUID        `json:"subject_user_id"`
+	Scopes        []string           `json:"scopes"`
+	SessionData   []byte             `json:"session_data"`
+	ExpiresAt     pgtype.Timestamptz `json:"expires_at"`
+	RevokedAt     pgtype.Timestamptz `json:"revoked_at"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
+type PlatformOauthUserGrant struct {
+	AppID     pgtype.UUID        `json:"app_id"`
+	UserID    pgtype.UUID        `json:"user_id"`
+	Scopes    []string           `json:"scopes"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type PlatformOauthWebhook struct {
+	ID               pgtype.UUID        `json:"id"`
+	AppID            pgtype.UUID        `json:"app_id"`
+	Url              string             `json:"url"`
+	Description      string             `json:"description"`
+	Events           []string           `json:"events"`
+	SecretPrefix     string             `json:"secret_prefix"`
+	SecretCiphertext []byte             `json:"secret_ciphertext"`
+	Enabled          bool               `json:"enabled"`
+	Revision         int32              `json:"revision"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
+type PlatformOauthWebhookDelivery struct {
+	ID           pgtype.UUID        `json:"id"`
+	WebhookID    pgtype.UUID        `json:"webhook_id"`
+	AppID        pgtype.UUID        `json:"app_id"`
+	EventType    string             `json:"event_type"`
+	Payload      []byte             `json:"payload"`
+	Status       string             `json:"status"`
+	AttemptCount int32              `json:"attempt_count"`
+	HttpStatus   int32              `json:"http_status"`
+	ErrorCode    string             `json:"error_code"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	DeliveredAt  pgtype.Timestamptz `json:"delivered_at"`
+}
+
 type PlatformPolicy struct {
 	ScopeSchool string             `json:"scope_school"`
 	Key         string             `json:"key"`

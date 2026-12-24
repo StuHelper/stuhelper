@@ -64,6 +64,7 @@ type RoutePolicy struct {
 	Guard               GuardClass
 	Consent             ConsentMode
 	DeferredSchoolScope bool
+	AllowNoOrigin       bool
 }
 
 type Principal struct {

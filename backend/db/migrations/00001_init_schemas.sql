@@ -991,3 +991,118 @@ CREATE TABLE core.group_announcements (
 );
 CREATE INDEX group_announcements_group ON core.group_announcements (group_id, pinned DESC, created_at DESC, id DESC)
     WHERE deleted_at IS NULL;
+
+CREATE TABLE platform.oauth_apps (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    owner_id uuid NOT NULL REFERENCES identity.users(id),
+    client_id text NOT NULL UNIQUE CHECK (client_id ~ '^shc_[a-zA-Z0-9_-]{16,64}$'),
+    name text NOT NULL CHECK (btrim(name) <> '' AND length(name) <= 80),
+    description text NOT NULL DEFAULT '' CHECK (length(description) <= 500),
+    homepage_url text NOT NULL DEFAULT '' CHECK (length(homepage_url) <= 512),
+    client_type text NOT NULL CHECK (client_type IN ('confidential','public')),
+    secret_prefix text NOT NULL DEFAULT '',
+    secret_hash bytea,
+    redirect_uris text[] NOT NULL DEFAULT '{}' CHECK (cardinality(redirect_uris) <= 10),
+    allowed_scopes text[] NOT NULL DEFAULT '{}' CHECK (cardinality(allowed_scopes) BETWEEN 1 AND 16),
+    grant_types text[] NOT NULL DEFAULT '{}' CHECK (cardinality(grant_types) BETWEEN 1 AND 4),
+    state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','active','suspended','revoked')),
+    decision_reason text NOT NULL DEFAULT '',
+    revision int NOT NULL DEFAULT 1 CHECK (revision >= 1),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX oauth_apps_owner ON platform.oauth_apps (owner_id, updated_at DESC, id DESC);
+CREATE INDEX oauth_apps_state ON platform.oauth_apps (state, updated_at DESC, id DESC);
+
+CREATE TABLE platform.oauth_user_grants (
+    app_id uuid NOT NULL REFERENCES platform.oauth_apps(id),
+    user_id uuid NOT NULL REFERENCES identity.users(id),
+    scopes text[] NOT NULL CHECK (cardinality(scopes) >= 1),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (app_id, user_id)
+);
+CREATE INDEX oauth_user_grants_user ON platform.oauth_user_grants (user_id, updated_at DESC, app_id DESC);
+
+CREATE TABLE platform.oauth_codes (
+    code_hash bytea PRIMARY KEY,
+    request_id text NOT NULL,
+    app_id uuid NOT NULL REFERENCES platform.oauth_apps(id),
+    subject_user_id uuid NOT NULL REFERENCES identity.users(id),
+    used boolean NOT NULL DEFAULT false,
+    session_data jsonb NOT NULL,
+    expires_at timestamptz NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX oauth_codes_app ON platform.oauth_codes (app_id);
+CREATE INDEX oauth_codes_subject ON platform.oauth_codes (subject_user_id);
+CREATE INDEX oauth_codes_expires ON platform.oauth_codes (expires_at);
+
+CREATE TABLE platform.oauth_pkce (
+    code_hash bytea PRIMARY KEY,
+    request_id text NOT NULL,
+    app_id uuid NOT NULL REFERENCES platform.oauth_apps(id),
+    subject_user_id uuid REFERENCES identity.users(id),
+    session_data jsonb NOT NULL,
+    expires_at timestamptz NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX oauth_pkce_app ON platform.oauth_pkce (app_id);
+CREATE INDEX oauth_pkce_subject ON platform.oauth_pkce (subject_user_id) WHERE subject_user_id IS NOT NULL;
+CREATE INDEX oauth_pkce_expires ON platform.oauth_pkce (expires_at);
+
+CREATE TABLE platform.oauth_pkce_challenges (
+    client_id text NOT NULL,
+    challenge_hash bytea NOT NULL,
+    expires_at timestamptz NOT NULL,
+    PRIMARY KEY (client_id, challenge_hash)
+);
+CREATE INDEX oauth_pkce_challenges_expires ON platform.oauth_pkce_challenges (expires_at);
+
+CREATE TABLE platform.oauth_tokens (
+    signature_hash bytea PRIMARY KEY,
+    token_type text NOT NULL CHECK (token_type IN ('access','refresh')),
+    request_id text NOT NULL,
+    app_id uuid NOT NULL REFERENCES platform.oauth_apps(id),
+    subject_user_id uuid REFERENCES identity.users(id),
+    scopes text[] NOT NULL DEFAULT '{}',
+    session_data jsonb NOT NULL,
+    expires_at timestamptz NOT NULL,
+    revoked_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX oauth_tokens_request ON platform.oauth_tokens (request_id, token_type);
+CREATE INDEX oauth_tokens_app_subject ON platform.oauth_tokens (app_id, subject_user_id);
+CREATE INDEX oauth_tokens_subject ON platform.oauth_tokens (subject_user_id) WHERE subject_user_id IS NOT NULL;
+CREATE INDEX oauth_tokens_expires ON platform.oauth_tokens (expires_at);
+
+CREATE TABLE platform.oauth_webhooks (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    app_id uuid NOT NULL REFERENCES platform.oauth_apps(id),
+    url text NOT NULL CHECK (url ~ '^https://[^[:space:]]+$' AND length(url) <= 512),
+    description text NOT NULL DEFAULT '' CHECK (length(description) <= 200),
+    events text[] NOT NULL CHECK (cardinality(events) BETWEEN 1 AND 16),
+    secret_prefix text NOT NULL CHECK (btrim(secret_prefix) <> ''),
+    secret_ciphertext bytea NOT NULL,
+    enabled boolean NOT NULL DEFAULT true,
+    revision int NOT NULL DEFAULT 1 CHECK (revision >= 1),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX oauth_webhooks_app ON platform.oauth_webhooks (app_id, created_at DESC, id DESC);
+
+CREATE TABLE platform.oauth_webhook_deliveries (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    webhook_id uuid NOT NULL REFERENCES platform.oauth_webhooks(id) ON DELETE CASCADE,
+    app_id uuid NOT NULL REFERENCES platform.oauth_apps(id),
+    event_type text NOT NULL CHECK (btrim(event_type) <> ''),
+    payload jsonb NOT NULL,
+    status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','retrying','delivered','failed')),
+    attempt_count int NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
+    http_status int NOT NULL DEFAULT 0,
+    error_code text NOT NULL DEFAULT '',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    delivered_at timestamptz
+);
+CREATE INDEX oauth_webhook_deliveries_wh ON platform.oauth_webhook_deliveries (webhook_id, created_at DESC, id DESC);
+CREATE INDEX oauth_webhook_deliveries_created ON platform.oauth_webhook_deliveries (created_at);

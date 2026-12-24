@@ -18,7 +18,7 @@ type Notification struct {
 	Box          string                 `json:"box" enum:"interaction,review,system"`
 	Kind         string                 `json:"kind" enum:"interaction,business,security,account"`
 	SourceModule string                 `json:"source_module"`
-	TargetKind   string                 `json:"target_kind" enum:"review,review_reply,resource,community_post,community_comment,group,role_binding,account"`
+	TargetKind   string                 `json:"target_kind" enum:"review,review_reply,resource,community_post,community_comment,group,oauth_app,role_binding,account"`
 	TargetID     *string                `json:"target_id" format:"uuid" nullable:"true"`
 	TargetStatus string                 `json:"target_status" enum:"accessible,owner_only,unavailable"`
 	TargetTitle  string                 `json:"target_title"`

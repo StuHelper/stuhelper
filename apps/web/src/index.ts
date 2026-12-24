@@ -32,6 +32,8 @@ const personal = {
   '/me/profile': () => import('./features/account/ProfileView.vue'),
   '/me/privacy': () => import('./features/account/PrivacyView.vue'),
   '/me/account': () => import('./features/account/SecurityView.vue'),
+  '/me/apps': () => import('./features/openplatform/AuthorizedAppsView.vue'),
+  '/developers': () => import('./features/openplatform/DeveloperAppsView.vue'),
 }
 
 export function createWebApp(options: AppOptions = {}) {
@@ -251,6 +253,16 @@ export function createWebApp(options: AppOptions = {}) {
           ...(link.to === '/me' ? { tab: 'nav.me', shortcut: 'me.title' } : {}),
         },
       })),
+      {
+        path: '/oauth/authorize',
+        component: () => import('./features/openplatform/OAuthAuthorizeView.vue'),
+        meta: {
+          title: 'openPlatform.authorize.title',
+          section: 'open_platform',
+          member: true,
+          capability: 'open_platform',
+        },
+      },
       {
         path: '/@:username',
         component: () => import('./features/account/PublicProfileView.vue'),

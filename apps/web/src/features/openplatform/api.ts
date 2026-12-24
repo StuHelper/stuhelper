@@ -1,0 +1,287 @@
+import { HttpError, type components } from '@stuhelper/client-core'
+import {
+  useRuntime,
+  useScopedMutation,
+  useScopedPages,
+  useScopedQuery,
+} from '@stuhelper/vue-core'
+
+type Schema = components['schemas']
+
+export type OAuthApp = Schema['OAuthApp']
+export type OAuthAppPage = Schema['OAuthAppPage']
+export type CreateOAuthAppBody = Schema['CreateOAuthAppBody']
+export type UpdateOAuthAppBody = Schema['UpdateOAuthAppBody']
+export type AuthorizedGrant = Schema['AuthorizedGrant']
+export type AuthorizePreview = Schema['AuthorizePreview']
+export type AuthorizeDecisionBody = Schema['AuthorizeDecisionBody']
+export type AuthorizeDecisionResult = Schema['AuthorizeDecisionResult']
+export type OAuthWebhook = Schema['OAuthWebhook']
+export type CreateWebhookBody = Schema['CreateWebhookBody']
+export type UpdateWebhookBody = Schema['UpdateWebhookBody']
+export type WebhookDelivery = Schema['WebhookDelivery']
+export type WebhookDeliveryPage = Schema['WebhookDeliveryPage']
+
+export const oauthScopes = ['profile:read', 'catalog:read', 'groups:read', 'offline_access'] as const
+export const oauthGrantTypes = ['authorization_code', 'refresh_token', 'client_credentials'] as const
+export const webhookEvents = [
+  'webhook.test',
+  'oauth.grant.revoked',
+  'open_platform.app.approved',
+  'open_platform.app.suspended',
+] as const
+
+export interface AuthorizeQueryParams {
+  client_id: string
+  redirect_uri: string
+  response_type: 'code'
+  scope: string
+  state: string
+  code_challenge: string
+  code_challenge_method: 'S256'
+}
+
+export function isSafeOAuthRedirect(raw: string): boolean {
+  try {
+    const u = new URL(raw)
+    if (u.protocol === 'https:') return true
+    if (u.protocol === 'http:') {
+      return u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]'
+    }
+    return false
+  } catch {
+    return false
+  }
+}
+
+function useInvalidateOpenPlatform() {
+  const { client, sessionEpoch } = useRuntime()
+  return async () => {
+    const epoch = sessionEpoch.value
+    await Promise.all([
+      client.invalidateQueries({ queryKey: ['openplatform-my-apps', epoch] }),
+      client.invalidateQueries({ queryKey: ['openplatform-my-grants', epoch] }),
+      client.invalidateQueries({ queryKey: ['openplatform-webhooks', epoch] }),
+      client.invalidateQueries({ queryKey: ['openplatform-deliveries', epoch] }),
+    ])
+  }
+}
+
+export function useMyDeveloperApps() {
+  return useScopedPages<OAuthAppPage>({
+    name: 'openplatform-my-apps',
+    args: () => [],
+    load: async (api, cursor) =>
+      (
+        await api().GET('/api/v1/me/developer-apps', {
+          params: { query: { cursor, limit: 20 } },
+        })
+      ).data!,
+  })
+}
+
+export function useCreateDeveloperApp() {
+  const invalidate = useInvalidateOpenPlatform()
+  return useScopedMutation<CreateOAuthAppBody, OAuthApp>(async (http, body, key) => {
+    const { data } = await http.api().POST('/api/v1/me/developer-apps', {
+      params: { header: { 'Idempotency-Key': key } },
+      body,
+    })
+    await invalidate()
+    return data!
+  })
+}
+
+export function useUpdateDeveloperApp() {
+  const invalidate = useInvalidateOpenPlatform()
+  return useScopedMutation<{ id: string; body: UpdateOAuthAppBody }, OAuthApp>(
+    async (http, { id, body }, key) => {
+      const { data } = await http.api().PATCH('/api/v1/me/developer-apps/{id}', {
+        params: { path: { id }, header: { 'Idempotency-Key': key } },
+        body,
+      })
+      await invalidate()
+      return data!
+    },
+  )
+}
+
+export function useRotateDeveloperAppSecret() {
+  const invalidate = useInvalidateOpenPlatform()
+  return useScopedMutation<string, OAuthApp>(async (http, id, key) => {
+    const { data } = await http.api().POST('/api/v1/me/developer-apps/{id}/rotate-secret', {
+      params: { path: { id }, header: { 'Idempotency-Key': key } },
+    })
+    await invalidate()
+    return data!
+  })
+}
+
+export function useRevokeDeveloperApp() {
+  const invalidate = useInvalidateOpenPlatform()
+  return useScopedMutation<string, void>(async (http, id) => {
+    try {
+      await http.api().DELETE('/api/v1/me/developer-apps/{id}', {
+        params: { path: { id } },
+      })
+    } catch (error) {
+      if (!(error instanceof HttpError && error.status === 404)) throw error
+    } finally {
+      await invalidate()
+    }
+  })
+}
+
+export function useMyOAuthGrants() {
+  return useScopedQuery(
+    'openplatform-my-grants',
+    async (api) => (await api().GET('/api/v1/me/oauth-grants')).data!,
+  )
+}
+
+export function useRevokeMyOAuthGrant() {
+  const invalidate = useInvalidateOpenPlatform()
+  return useScopedMutation<string, void>(async (http, id) => {
+    try {
+      await http.api().DELETE('/api/v1/me/oauth-grants/{id}', {
+        params: { path: { id } },
+      })
+    } catch (error) {
+      if (!(error instanceof HttpError && error.status === 404)) throw error
+    } finally {
+      await invalidate()
+    }
+  })
+}
+
+export function useAppWebhooks(appId: () => string) {
+  return useScopedQuery(
+    'openplatform-webhooks',
+    async (api) => {
+      const id = appId()
+      if (!id) return [] as OAuthWebhook[]
+      return (
+        await api().GET('/api/v1/me/developer-apps/{id}/webhooks', {
+          params: { path: { id } },
+        })
+      ).data!
+    },
+    () => appId() || null,
+  )
+}
+
+export function useCreateAppWebhook() {
+  const invalidate = useInvalidateOpenPlatform()
+  return useScopedMutation<{ appId: string; body: CreateWebhookBody }, OAuthWebhook>(
+    async (http, { appId, body }, key) => {
+      const { data } = await http.api().POST('/api/v1/me/developer-apps/{id}/webhooks', {
+        params: { path: { id: appId }, header: { 'Idempotency-Key': key } },
+        body,
+      })
+      await invalidate()
+      return data!
+    },
+  )
+}
+
+export function useUpdateAppWebhook() {
+  const invalidate = useInvalidateOpenPlatform()
+  return useScopedMutation<
+    { appId: string; webhookId: string; body: UpdateWebhookBody },
+    OAuthWebhook
+  >(async (http, { appId, webhookId, body }, key) => {
+    const { data } = await http.api().PATCH('/api/v1/me/developer-apps/{id}/webhooks/{webhook_id}', {
+      params: { path: { id: appId, webhook_id: webhookId }, header: { 'Idempotency-Key': key } },
+      body,
+    })
+    await invalidate()
+    return data!
+  })
+}
+
+export function useRotateAppWebhookSecret() {
+  const invalidate = useInvalidateOpenPlatform()
+  return useScopedMutation<{ appId: string; webhookId: string }, OAuthWebhook>(
+    async (http, { appId, webhookId }, key) => {
+      const { data } = await http
+        .api()
+        .POST('/api/v1/me/developer-apps/{id}/webhooks/{webhook_id}/rotate-secret', {
+          params: { path: { id: appId, webhook_id: webhookId }, header: { 'Idempotency-Key': key } },
+        })
+      await invalidate()
+      return data!
+    },
+  )
+}
+
+export function useDeleteAppWebhook() {
+  const invalidate = useInvalidateOpenPlatform()
+  return useScopedMutation<{ appId: string; webhookId: string }, void>(
+    async (http, { appId, webhookId }) => {
+      try {
+        await http.api().DELETE('/api/v1/me/developer-apps/{id}/webhooks/{webhook_id}', {
+          params: { path: { id: appId, webhook_id: webhookId } },
+        })
+      } catch (error) {
+        if (!(error instanceof HttpError && error.status === 404)) throw error
+      } finally {
+        await invalidate()
+      }
+    },
+  )
+}
+
+export function useTestAppWebhook() {
+  const invalidate = useInvalidateOpenPlatform()
+  return useScopedMutation<{ appId: string; webhookId: string }, WebhookDelivery>(
+    async (http, { appId, webhookId }, key) => {
+      const { data } = await http
+        .api()
+        .POST('/api/v1/me/developer-apps/{id}/webhooks/{webhook_id}/test', {
+          params: { path: { id: appId, webhook_id: webhookId }, header: { 'Idempotency-Key': key } },
+        })
+      await invalidate()
+      return data!
+    },
+  )
+}
+
+export function useAppWebhookDeliveries(appId: () => string, webhookId: () => string) {
+  return useScopedPages<WebhookDeliveryPage>({
+    name: 'openplatform-deliveries',
+    enabled: () => Boolean(appId() && webhookId()),
+    args: () => [appId(), webhookId()],
+    load: async (api, cursor) =>
+      (
+        await api().GET('/api/v1/me/developer-apps/{id}/webhooks/{webhook_id}/deliveries', {
+          params: { path: { id: appId(), webhook_id: webhookId() }, query: { cursor, limit: 20 } },
+        })
+      ).data!,
+  })
+}
+
+export function useOAuthAuthorizePreview(params: () => AuthorizeQueryParams | null) {
+  return useScopedQuery(
+    'openplatform-authorize-preview',
+    async (api) => {
+      const q = params()
+      if (!q) return null
+      return (
+        await api().GET('/api/v1/oauth/authorize/preview', {
+          params: { query: q },
+        })
+      ).data!
+    },
+    () => {
+      const q = params()
+      return q ? JSON.stringify(q) : null
+    },
+  )
+}
+
+export function useDecideOAuthAuthorize() {
+  return useScopedMutation<AuthorizeDecisionBody, AuthorizeDecisionResult>(
+    async (http, body) =>
+      (await http.api().POST('/api/v1/oauth/authorize', { body })).data!,
+  )
+}

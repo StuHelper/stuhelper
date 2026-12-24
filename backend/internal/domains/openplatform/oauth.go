@@ -1,0 +1,658 @@
+package openplatform
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	fosite "authelia.com/provider/oauth2"
+	"github.com/StuHelper/stuhelper/backend/db/sqlc"
+	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humachi"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+type AuthorizePreview struct {
+	AppID                string   `json:"app_id" format:"uuid"`
+	ClientID             string   `json:"client_id"`
+	Name                 string   `json:"name"`
+	Description          string   `json:"description"`
+	HomepageURL          string   `json:"homepage_url"`
+	RedirectURI          string   `json:"redirect_uri"`
+	RequestedScopes      []string `json:"requested_scopes" nullable:"false"`
+	AlreadyGrantedScopes []string `json:"already_granted_scopes" nullable:"false"`
+	State                string   `json:"state"`
+}
+
+type AuthorizeDecisionBody struct {
+	ClientID            string   `json:"client_id" minLength:"8" maxLength:"80"`
+	RedirectURI         string   `json:"redirect_uri" minLength:"8" maxLength:"512"`
+	ResponseType        string   `json:"response_type" enum:"code"`
+	Scope               string   `json:"scope" minLength:"1" maxLength:"256"`
+	State               string   `json:"state" minLength:"8" maxLength:"256"`
+	CodeChallenge       string   `json:"code_challenge" minLength:"43" maxLength:"128"`
+	CodeChallengeMethod string   `json:"code_challenge_method" enum:"S256"`
+	Decision            string   `json:"decision" enum:"approve,deny"`
+	GrantedScopes       []string `json:"granted_scopes,omitempty" maxItems:"16"`
+}
+
+type AuthorizeDecisionResult struct {
+	RedirectTo string `json:"redirect_to"`
+}
+
+type OpenProfile struct {
+	ID              string `json:"id" format:"uuid"`
+	Username        string `json:"username"`
+	DisplayName     string `json:"display_name"`
+	AvatarURL       string `json:"avatar_url"`
+	PreferredSchool string `json:"preferred_school"`
+}
+
+type OpenCourse struct {
+	ID          string `json:"id" format:"uuid"`
+	ShortCode   string `json:"short_code"`
+	CourseCode  string `json:"course_code"`
+	Name        string `json:"name"`
+	EnglishName string `json:"english_name"`
+	Credits     string `json:"credits"`
+	Campus      string `json:"campus"`
+	Department  string `json:"department"`
+}
+
+type OpenCoursePage struct {
+	Items      []OpenCourse `json:"items" nullable:"false"`
+	NextCursor string       `json:"next_cursor,omitempty"`
+}
+
+type OpenGroup struct {
+	ID          string    `json:"id" format:"uuid"`
+	ShortCode   string    `json:"short_code"`
+	School      string    `json:"school"`
+	Campus      string    `json:"campus"`
+	Kind        string    `json:"kind"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	Tags        []string  `json:"tags" nullable:"false"`
+	JoinMode    string    `json:"join_mode"`
+	MemberLimit int32     `json:"member_limit"`
+	MemberCount int32     `json:"member_count"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+type OpenGroupPage struct {
+	Items      []OpenGroup `json:"items" nullable:"false"`
+	NextCursor string      `json:"next_cursor,omitempty"`
+}
+
+func oauthFormOp(path, id string) huma.Operation {
+	return huma.Operation{
+		Method:       "POST",
+		Path:         path,
+		OperationID:  id,
+		MaxBodyBytes: 64 * 1024,
+		RequestBody: &huma.RequestBody{
+			Required: true,
+			Content: map[string]*huma.MediaType{
+				"application/x-www-form-urlencoded": {
+					Schema: &huma.Schema{Type: huma.TypeString},
+				},
+			},
+		},
+	}
+}
+
+func syntheticAuthorizeHTTPRequest(ctx context.Context, clientID, redirectURI, responseType, scope, state, challenge, method string) *http.Request {
+	q := url.Values{}
+	q.Set("client_id", clientID)
+	q.Set("redirect_uri", redirectURI)
+	q.Set("response_type", responseType)
+	q.Set("scope", scope)
+	q.Set("state", state)
+	q.Set("code_challenge", challenge)
+	q.Set("code_challenge_method", method)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/oauth/authorize?"+q.Encode(), nil)
+	return req
+}
+
+func buildDenyRedirect(redirectURI, state string) (string, error) {
+	u, err := url.Parse(redirectURI)
+	if err != nil {
+		return "", app.Invalid()
+	}
+	q := u.Query()
+	q.Set("error", "access_denied")
+	if state != "" {
+		q.Set("state", state)
+	}
+	u.RawQuery = q.Encode()
+	return u.String(), nil
+}
+
+func writeOAuthDisabledError(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json;charset=UTF-8")
+	w.WriteHeader(http.StatusForbidden)
+	_ = json.NewEncoder(w).Encode(map[string]string{
+		"error":             "access_denied",
+		"error_description": "Open platform is currently disabled",
+	})
+}
+
+func extractBearerToken(header string) string {
+	const prefix = "Bearer "
+	if len(header) <= len(prefix) || !strings.EqualFold(header[:len(prefix)], prefix) {
+		return ""
+	}
+	return strings.TrimSpace(header[len(prefix):])
+}
+
+func mapOAuthError(err error) error {
+	if err == nil {
+		return nil
+	}
+	var rfcErr *fosite.RFC6749Error
+	if errors.As(err, &rfcErr) {
+		if rfcErr.CodeField == http.StatusInternalServerError {
+			return err
+		}
+		return app.Invalid()
+	}
+	return err
+}
+
+func (e *Extension) introspectBearerTx(ctx context.Context, tx pgx.Tx, authHeader, requiredScope string) (fosite.AccessRequester, error) {
+	token := extractBearerToken(authHeader)
+	if token == "" {
+		return nil, app.NewError(401, "unauthorized", "Bearer token required")
+	}
+	q := sqlc.New(tx)
+	en, _, err := readOpenPlatformPolicies(ctx, q)
+	if err != nil {
+		return nil, app.TransientError(ctx, "openPlatformPolicy", err)
+	}
+	if !en {
+		return nil, app.Forbidden()
+	}
+	txCtx := withTx(ctx, tx)
+	sess := &fosite.DefaultSession{}
+	_, ar, err := e.provider.IntrospectToken(txCtx, token, fosite.AccessToken, sess, requiredScope)
+	if err != nil {
+		if errors.Is(err, fosite.ErrInvalidScope) {
+			return nil, app.Forbidden()
+		}
+		return nil, app.NewError(401, "unauthorized", "Invalid or expired access token")
+	}
+	return ar, nil
+}
+
+func (e *Extension) registerOAuth(a *app.API) {
+	memberPolicy := app.RoutePolicy{
+		Auth:    app.Member,
+		Cache:   app.CacheNoStore,
+		Guard:   app.Protected,
+		Consent: app.Required,
+	}
+	oauthPublic := app.RoutePolicy{
+		Auth:          app.Public,
+		Cache:         app.CacheNoStore,
+		Guard:         app.Protected,
+		Consent:       app.Exempt,
+		AllowNoOrigin: true,
+	}
+
+	// Browser consent screen preview.
+	app.Register(a, op("GET", "/api/v1/oauth/authorize/preview", "previewOAuthAuthorize"), memberPolicy, func(ctx context.Context, in *struct {
+		ClientID            string `query:"client_id" required:"true" minLength:"8" maxLength:"80"`
+		RedirectURI         string `query:"redirect_uri" required:"true" minLength:"8" maxLength:"512"`
+		ResponseType        string `query:"response_type" required:"true" enum:"code"`
+		Scope               string `query:"scope" required:"true" minLength:"1" maxLength:"256"`
+		State               string `query:"state" required:"true" minLength:"8" maxLength:"256"`
+		CodeChallenge       string `query:"code_challenge" required:"true" minLength:"43" maxLength:"128"`
+		CodeChallengeMethod string `query:"code_challenge_method" required:"true" enum:"S256"`
+	}) (*out[AuthorizePreview], error) {
+		var preview AuthorizePreview
+		err := pgx.BeginTxFunc(ctx, a.Pool(), readOnlySnapshot, func(tx pgx.Tx) error {
+			q := sqlc.New(tx)
+			en, _, err := readOpenPlatformPolicies(ctx, q)
+			if err != nil {
+				return err
+			}
+			if !en {
+				return app.Forbidden()
+			}
+			txCtx := withTx(ctx, tx)
+			req := syntheticAuthorizeHTTPRequest(txCtx, in.ClientID, in.RedirectURI, in.ResponseType, in.Scope, in.State, in.CodeChallenge, in.CodeChallengeMethod)
+			ar, err := e.provider.NewAuthorizeRequest(txCtx, req)
+			if err != nil {
+				return mapOAuthError(err)
+			}
+			requested := []string(ar.GetRequestedScopes())
+			if len(requested) == 0 {
+				return app.Invalid()
+			}
+			appRow, err := q.GetOAuthAppByClientID(ctx, in.ClientID)
+			if err != nil {
+				return err
+			}
+			var already []string
+			grantRow, gerr := q.GetOAuthUserGrant(ctx, sqlc.GetOAuthUserGrantParams{
+				AppID:  appRow.ID,
+				UserID: app.Current(ctx).ID,
+			})
+			if gerr == nil {
+				already = nonNilSlice(grantRow.Scopes)
+			} else if !errors.Is(gerr, pgx.ErrNoRows) {
+				return gerr
+			}
+			preview = AuthorizePreview{
+				AppID:                appRow.ID,
+				ClientID:             appRow.ClientID,
+				Name:                 appRow.Name,
+				Description:          appRow.Description,
+				HomepageURL:          appRow.HomepageUrl,
+				RedirectURI:          ar.GetRedirectURI().String(),
+				RequestedScopes:      requested,
+				AlreadyGrantedScopes: nonNilSlice(already),
+				State:                ar.GetState(),
+			}
+			return nil
+		})
+		return reply(preview, err)
+	})
+
+	// Browser consent decision (approve or deny). Does not store one-time authorization code in idempotency_replays.
+	app.Register(a, op("POST", "/api/v1/oauth/authorize", "decideOAuthAuthorize"), memberPolicy, func(ctx context.Context, in *struct {
+		Body AuthorizeDecisionBody
+	}) (*out[AuthorizeDecisionResult], error) {
+		uid := app.Current(ctx).ID
+		cur := app.Current(ctx)
+		var redirectTo string
+		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+			if err := app.LockUserInTx(ctx, tx, uid, app.UserActiveOnly); err != nil {
+				return err
+			}
+			q := sqlc.New(tx)
+			en, _, err := readOpenPlatformPolicies(ctx, q)
+			if err != nil {
+				return err
+			}
+			if !en {
+				return app.Forbidden()
+			}
+			appRow, err := q.GetOAuthAppByClientID(ctx, in.Body.ClientID)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return app.NotFound()
+			}
+			if err != nil {
+				return err
+			}
+			lockedApp, err := q.LockOAuthApp(ctx, appRow.ID)
+			if err != nil {
+				return err
+			}
+			if lockedApp.State != "active" || !lockedApp.OwnerEnabled {
+				return app.Forbidden()
+			}
+			txCtx := withTx(ctx, tx)
+			req := syntheticAuthorizeHTTPRequest(
+				txCtx,
+				in.Body.ClientID,
+				in.Body.RedirectURI,
+				in.Body.ResponseType,
+				in.Body.Scope,
+				in.Body.State,
+				in.Body.CodeChallenge,
+				in.Body.CodeChallengeMethod,
+			)
+			ar, err := e.provider.NewAuthorizeRequest(txCtx, req)
+			if err != nil {
+				return mapOAuthError(err)
+			}
+			if in.Body.Decision == "deny" {
+				redirectTo, err = buildDenyRedirect(ar.GetRedirectURI().String(), ar.GetState())
+				return err
+			}
+			requested := []string(ar.GetRequestedScopes())
+			if len(requested) == 0 {
+				return app.Invalid()
+			}
+			grantList := requested
+			if len(in.Body.GrantedScopes) > 0 {
+				grantList = make([]string, 0, len(in.Body.GrantedScopes))
+				for _, sc := range in.Body.GrantedScopes {
+					if !slices.Contains(requested, sc) || slices.Contains(grantList, sc) {
+						return app.Invalid()
+					}
+					grantList = append(grantList, sc)
+				}
+			}
+			if len(grantList) == 0 {
+				return app.Invalid()
+			}
+			for _, sc := range grantList {
+				ar.GrantScope(sc)
+			}
+			// Merge newly approved scopes with any previously granted scopes for the user grant record.
+			merged := slices.Clone(grantList)
+			if prev, gerr := q.GetOAuthUserGrant(ctx, sqlc.GetOAuthUserGrantParams{AppID: lockedApp.ID, UserID: uid}); gerr == nil {
+				for _, sc := range prev.Scopes {
+					if slices.Contains(lockedApp.AllowedScopes, sc) && !slices.Contains(merged, sc) {
+						merged = append(merged, sc)
+					}
+				}
+			} else if !errors.Is(gerr, pgx.ErrNoRows) {
+				return gerr
+			}
+			if err := q.UpsertOAuthUserGrant(ctx, sqlc.UpsertOAuthUserGrantParams{
+				AppID:  lockedApp.ID,
+				UserID: uid,
+				Scopes: merged,
+			}); err != nil {
+				return err
+			}
+			sess := &fosite.DefaultSession{
+				Subject:  uid,
+				Username: cur.Username,
+				ExpiresAt: map[fosite.TokenType]time.Time{
+					fosite.AuthorizeCode: time.Now().UTC().Add(5 * time.Minute),
+				},
+			}
+			resp, err := e.provider.NewAuthorizeResponse(txCtx, ar, sess)
+			if err != nil {
+				return mapOAuthError(err)
+			}
+			rec := httptest.NewRecorder()
+			e.provider.WriteAuthorizeResponse(txCtx, rec, ar, resp)
+			loc := rec.Header().Get("Location")
+			if loc == "" {
+				return app.ServerError(ctx, 500, "decideOAuthAuthorize", errors.New("missing authorize redirect location"))
+			}
+			redirectTo = loc
+			return nil
+		})
+		return reply(AuthorizeDecisionResult{RedirectTo: redirectTo}, err)
+	})
+
+	// RFC 6749 Token Endpoint (authorization_code + PKCE S256, refresh_token, client_credentials).
+	app.Register(a, oauthFormOp("/api/v1/oauth/token", "oauthToken"), oauthPublic, func(ctx context.Context, in *struct {
+		RawBody []byte
+	}) (*huma.StreamResponse, error) {
+		return &huma.StreamResponse{Body: func(hctx huma.Context) {
+			r, w := humachi.Unwrap(hctx)
+			en, _, err := readOpenPlatformPolicies(r.Context(), a.Queries())
+			if err != nil {
+				w.Header().Set("Content-Type", "application/json;charset=UTF-8")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_ = json.NewEncoder(w).Encode(map[string]string{"error": "temporarily_unavailable"})
+				return
+			}
+			if !en {
+				writeOAuthDisabledError(w)
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(in.RawBody))
+			if err := r.ParseForm(); err != nil {
+				e.provider.WriteAccessError(r.Context(), w, nil, fosite.ErrInvalidRequest)
+				return
+			}
+			// Reject user-only scopes on client_credentials grant before Fosite issues tokens.
+			if r.PostForm.Get("grant_type") == "client_credentials" {
+				for _, sc := range strings.Fields(r.PostForm.Get("scope")) {
+					if !slices.Contains(clientCredentialsScopes, sc) {
+						e.provider.WriteAccessError(r.Context(), w, nil, fosite.ErrInvalidScope)
+						return
+					}
+				}
+			}
+			sess := &fosite.DefaultSession{}
+			ar, err := e.provider.NewAccessRequest(r.Context(), r, sess)
+			if err != nil {
+				e.provider.WriteAccessError(r.Context(), w, ar, err)
+				return
+			}
+			if ar.GetGrantTypes().ExactOne("client_credentials") {
+				reqScopes := ar.GetRequestedScopes()
+				if len(reqScopes) == 0 {
+					e.provider.WriteAccessError(r.Context(), w, ar, fosite.ErrInvalidScope)
+					return
+				}
+				for _, sc := range reqScopes {
+					if !slices.Contains(clientCredentialsScopes, sc) {
+						e.provider.WriteAccessError(r.Context(), w, ar, fosite.ErrInvalidScope)
+						return
+					}
+					ar.GrantScope(sc)
+				}
+			}
+			resp, err := e.provider.NewAccessResponse(r.Context(), ar)
+			if err != nil {
+				e.provider.WriteAccessError(r.Context(), w, ar, err)
+				return
+			}
+			e.provider.WriteAccessResponse(r.Context(), w, ar, resp)
+		}}, nil
+	})
+
+	// RFC 7009 Token Revocation Endpoint.
+	app.Register(a, oauthFormOp("/api/v1/oauth/revoke", "oauthRevoke"), oauthPublic, func(ctx context.Context, in *struct {
+		RawBody []byte
+	}) (*huma.StreamResponse, error) {
+		return &huma.StreamResponse{Body: func(hctx huma.Context) {
+			r, w := humachi.Unwrap(hctx)
+			r.Body = io.NopCloser(bytes.NewReader(in.RawBody))
+			err := e.provider.NewRevocationRequest(r.Context(), r)
+			e.provider.WriteRevocationResponse(r.Context(), w, err)
+		}}, nil
+	})
+
+	// RFC 7662 Token Introspection Endpoint (authenticated confidential clients).
+	app.Register(a, oauthFormOp("/api/v1/oauth/introspect", "oauthIntrospect"), oauthPublic, func(ctx context.Context, in *struct {
+		RawBody []byte
+	}) (*huma.StreamResponse, error) {
+		return &huma.StreamResponse{Body: func(hctx huma.Context) {
+			r, w := humachi.Unwrap(hctx)
+			en, _, err := readOpenPlatformPolicies(r.Context(), a.Queries())
+			if err != nil {
+				w.Header().Set("Content-Type", "application/json;charset=UTF-8")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_ = json.NewEncoder(w).Encode(map[string]string{"error": "temporarily_unavailable"})
+				return
+			}
+			if !en {
+				writeOAuthDisabledError(w)
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(in.RawBody))
+			sess := &fosite.DefaultSession{}
+			ir, err := e.provider.NewIntrospectionRequest(r.Context(), r, sess)
+			if err != nil {
+				e.provider.WriteIntrospectionError(r.Context(), w, r, err)
+				return
+			}
+			e.provider.WriteIntrospectionResponse(r.Context(), w, ir)
+		}}, nil
+	})
+
+	// Bearer-authenticated Open API: current user profile (scope: profile:read).
+	app.Register(a, op("GET", "/api/v1/open/me", "openMe"), oauthPublic, func(ctx context.Context, in *struct {
+		Authorization string `header:"Authorization"`
+	}) (*out[OpenProfile], error) {
+		var profile OpenProfile
+		err := pgx.BeginTxFunc(ctx, a.Pool(), readOnlySnapshot, func(tx pgx.Tx) error {
+			ar, err := e.introspectBearerTx(ctx, tx, in.Authorization, "profile:read")
+			if err != nil {
+				return err
+			}
+			sub := ar.GetSession().GetSubject()
+			if sub == "" {
+				return app.Forbidden()
+			}
+			row, err := sqlc.New(tx).GetOpenProfileByID(ctx, sub)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return app.NewError(401, "unauthorized", "User account unavailable")
+			}
+			if err != nil {
+				return err
+			}
+			profile = OpenProfile{
+				ID:              row.ID,
+				Username:        row.Username,
+				DisplayName:     row.DisplayName,
+				AvatarURL:       row.AvatarUrl,
+				PreferredSchool: row.PreferredSchool,
+			}
+			return nil
+		})
+		return reply(profile, err)
+	})
+
+	// Bearer-authenticated Open API: active courses in an active school (scope: catalog:read).
+	app.Register(a, op("GET", "/api/v1/open/schools/{school}/courses", "openSchoolCourses"), oauthPublic, func(ctx context.Context, in *struct {
+		School        string `path:"school" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
+		Authorization string `header:"Authorization"`
+		Cursor        string `query:"cursor" maxLength:"4096"`
+		Limit         int32  `query:"limit" default:"20" minimum:"1" maximum:"100"`
+	}) (*out[OpenCoursePage], error) {
+		var page OpenCoursePage
+		err := pgx.BeginTxFunc(ctx, a.Pool(), readOnlySnapshot, func(tx pgx.Tx) error {
+			ar, err := e.introspectBearerTx(ctx, tx, in.Authorization, "catalog:read")
+			if err != nil {
+				return err
+			}
+			codec := app.Codec[string]{
+				Key:      []byte(a.Config().CursorKey),
+				MaxBytes: 256,
+				Scope:    fmt.Sprintf("open.courses:%s:%s:%d", ar.GetClient().GetID(), in.School, in.Limit),
+			}
+			var lastID string
+			if in.Cursor != "" {
+				if lastID, err = codec.Decode(in.Cursor); err != nil {
+					return err
+				}
+			}
+			q := sqlc.New(tx)
+			exists, err := q.ActiveSchoolExists(ctx, in.School)
+			if err != nil {
+				return err
+			}
+			if !exists {
+				return pgx.ErrNoRows
+			}
+			rows, err := q.ListOpenSchoolCourses(ctx, sqlc.ListOpenSchoolCoursesParams{
+				School:   in.School,
+				LastID:   lastID,
+				PageSize: in.Limit + 1,
+			})
+			if err != nil {
+				return err
+			}
+			page.Items = make([]OpenCourse, 0, min(len(rows), int(in.Limit)))
+			for i, r := range rows {
+				if i == int(in.Limit) {
+					page.NextCursor, err = codec.Encode(rows[i-1].ID)
+					return err
+				}
+				credits := ""
+				if r.Credits.Valid {
+					if fv, ferr := r.Credits.Float64Value(); ferr == nil && fv.Valid {
+						credits = fmt.Sprintf("%.1f", fv.Float64)
+					}
+				}
+				page.Items = append(page.Items, OpenCourse{
+					ID:          r.ID,
+					ShortCode:   r.ShortCode,
+					CourseCode:  r.CourseCode,
+					Name:        r.Name,
+					EnglishName: r.EnglishName,
+					Credits:     credits,
+					Campus:      r.Campus,
+					Department:  r.Department,
+				})
+			}
+			return nil
+		})
+		return reply(page, err)
+	})
+
+	// Bearer-authenticated Open API: public groups in an active school (scope: groups:read).
+	app.Register(a, op("GET", "/api/v1/open/schools/{school}/groups", "openSchoolGroups"), oauthPublic, func(ctx context.Context, in *struct {
+		School        string `path:"school" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
+		Authorization string `header:"Authorization"`
+		Cursor        string `query:"cursor" maxLength:"4096"`
+		Limit         int32  `query:"limit" default:"20" minimum:"1" maximum:"100"`
+	}) (*out[OpenGroupPage], error) {
+		type timePos struct {
+			At time.Time
+			ID string
+		}
+		var page OpenGroupPage
+		err := pgx.BeginTxFunc(ctx, a.Pool(), readOnlySnapshot, func(tx pgx.Tx) error {
+			ar, err := e.introspectBearerTx(ctx, tx, in.Authorization, "groups:read")
+			if err != nil {
+				return err
+			}
+			codec := app.Codec[timePos]{
+				Key:      []byte(a.Config().CursorKey),
+				MaxBytes: 256,
+				Scope:    fmt.Sprintf("open.groups:%s:%s:%d", ar.GetClient().GetID(), in.School, in.Limit),
+			}
+			var pos timePos
+			if in.Cursor != "" {
+				if pos, err = codec.Decode(in.Cursor); err != nil {
+					return err
+				}
+			}
+			q := sqlc.New(tx)
+			exists, err := q.ActiveSchoolExists(ctx, in.School)
+			if err != nil {
+				return err
+			}
+			if !exists {
+				return pgx.ErrNoRows
+			}
+			rows, err := q.ListOpenSchoolGroups(ctx, sqlc.ListOpenSchoolGroupsParams{
+				School:   in.School,
+				LastID:   pos.ID,
+				LastTime: pgtype.Timestamptz{Time: pos.At, Valid: pos.ID != ""},
+				PageSize: in.Limit + 1,
+			})
+			if err != nil {
+				return err
+			}
+			page.Items = make([]OpenGroup, 0, min(len(rows), int(in.Limit)))
+			for i, r := range rows {
+				if i == int(in.Limit) {
+					prev := rows[i-1]
+					page.NextCursor, err = codec.Encode(timePos{At: prev.UpdatedAt.Time, ID: prev.ID})
+					return err
+				}
+				page.Items = append(page.Items, OpenGroup{
+					ID:          r.ID,
+					ShortCode:   r.ShortCode,
+					School:      r.School,
+					Campus:      r.Campus,
+					Kind:        r.Kind,
+					Name:        r.Name,
+					Description: r.Description,
+					Tags:        nonNilSlice(r.Tags),
+					JoinMode:    r.JoinMode,
+					MemberLimit: r.MemberLimit,
+					MemberCount: r.MemberCount,
+					UpdatedAt:   r.UpdatedAt.Time,
+				})
+			}
+			return nil
+		})
+		return reply(page, err)
+	})
+}

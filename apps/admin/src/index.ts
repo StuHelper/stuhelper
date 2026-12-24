@@ -32,6 +32,16 @@ export function createAdminApp(options: AppOptions = {}) {
         },
       },
       {
+        path: '/open-platform',
+        component: () => import('./features/openplatform/Manage.vue'),
+        meta: {
+          title: 'openPlatform.title',
+          permission: 'open_platform.manage',
+          menu: true,
+          capability: 'open_platform',
+        },
+      },
+      {
         path: '/resources',
         component: () => import('./features/resources/Manage.vue'),
         meta: {

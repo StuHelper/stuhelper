@@ -90,7 +90,7 @@ func TestExpireNotifications(t *testing.T) {
 
 func TestNotificationCatalog(t *testing.T) {
 	titles := app.NotificationTitle("").Schema(nil).Enum
-	if len(titles) != 19 {
+	if len(titles) != 23 {
 		t.Fatalf("unexpected catalog: %v", titles)
 	}
 	for _, title := range titles {
@@ -102,6 +102,8 @@ func TestNotificationCatalog(t *testing.T) {
 			ev.TargetKind, ev.SourceModule = "role_binding", "platform"
 		case strings.HasPrefix(ev.TitleKey, "groups."):
 			ev.TargetKind, ev.SourceModule = "group", "groups"
+		case strings.HasPrefix(ev.TitleKey, "open_platform."):
+			ev.TargetKind, ev.SourceModule = "oauth_app", "open_platform"
 		}
 		if err := ev.Normalize(); err != nil || ev.ActorID != "" || ev.ReasonCode != "" || ev.Params != (app.NotificationParams{}) || ev.Box == "" || ev.Kind == "" {
 			t.Fatal(ev, err)

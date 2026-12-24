@@ -14,6 +14,7 @@ import (
 	"github.com/StuHelper/stuhelper/backend/internal/domains/identity"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/media"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/notifications"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/openplatform"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/resources"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/reviews"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/storage"
@@ -44,6 +45,7 @@ func builtins(c Config) []Extension {
 		&favorites.Extension{},
 		&media.Extension{Storage: s},
 		&notifications.Extension{},
+		&openplatform.Extension{},
 	}
 }
 
@@ -70,26 +72,26 @@ const (
 var GlobalScope = appcore.GlobalScope
 
 type (
-	API                = appcore.API
-	Builder            = appcore.Builder
-	Config             = appcore.Config
-	RoutePolicy        = appcore.RoutePolicy
-	Problem            = appcore.Problem
-	Principal          = appcore.Principal
-	Session            = appcore.Session
-	Scope              = appcore.Scope
-	AuditEvent         = appcore.AuditEvent
-	ReasonInput        = appcore.ReasonInput
-	ReplayOptions      = appcore.ReplayOptions
-	Codec[T any]       = appcore.Codec[T]
-	Tx                 = appcore.Tx
-	Conn               = appcore.Conn
+	API                 = appcore.API
+	Builder             = appcore.Builder
+	Config              = appcore.Config
+	RoutePolicy         = appcore.RoutePolicy
+	Problem             = appcore.Problem
+	Principal           = appcore.Principal
+	Session             = appcore.Session
+	Scope               = appcore.Scope
+	AuditEvent          = appcore.AuditEvent
+	ReasonInput         = appcore.ReasonInput
+	ReplayOptions       = appcore.ReplayOptions
+	Codec[T any]        = appcore.Codec[T]
+	Tx                  = appcore.Tx
+	Conn                = appcore.Conn
 	GuardInput          = appcore.GuardInput
 	FileTransferInput   = appcore.FileTransferInput
 	FileTransferOutcome = appcore.FileTransferOutcome
 	FileTransferResult  = appcore.FileTransferResult
-	RequestObservation = appcore.RequestObservation
-	ErrorObservation   = appcore.ErrorObservation
+	RequestObservation  = appcore.RequestObservation
+	ErrorObservation    = appcore.ErrorObservation
 )
 
 type (
@@ -155,18 +157,18 @@ func AdminPolicy(permission string, scope appcore.ScopeMode) RoutePolicy {
 
 func SchoolScope(school string) Scope { return appcore.SchoolScope(school) }
 
-func Current(ctx context.Context) Principal        { return appcore.Current(ctx) }
-func CurrentSession(ctx context.Context) Session   { return appcore.CurrentSession(ctx) }
-func ClientIP(ctx context.Context) string          { return appcore.ClientIP(ctx) }
-func RequestMemo(ctx context.Context) *sync.Map    { return appcore.RequestMemo(ctx) }
+func Current(ctx context.Context) Principal      { return appcore.Current(ctx) }
+func CurrentSession(ctx context.Context) Session { return appcore.CurrentSession(ctx) }
+func ClientIP(ctx context.Context) string        { return appcore.ClientIP(ctx) }
+func RequestMemo(ctx context.Context) *sync.Map  { return appcore.RequestMemo(ctx) }
 func NewError(status int, code, detail string) *Problem {
 	return appcore.NewError(status, code, detail)
 }
-func Invalid() *Problem                                  { return appcore.Invalid() }
-func Conflict() *Problem                                 { return appcore.Conflict() }
-func Forbidden() *Problem                                { return appcore.Forbidden() }
-func NotFound() *Problem                                 { return appcore.NotFound() }
-func ResourceError(err error) error                      { return appcore.ResourceError(err) }
+func Invalid() *Problem             { return appcore.Invalid() }
+func Conflict() *Problem            { return appcore.Conflict() }
+func Forbidden() *Problem           { return appcore.Forbidden() }
+func NotFound() *Problem            { return appcore.NotFound() }
+func ResourceError(err error) error { return appcore.ResourceError(err) }
 func ServerError(ctx context.Context, status int, op string, cause error) *Problem {
 	return appcore.ServerError(ctx, status, op, cause)
 }

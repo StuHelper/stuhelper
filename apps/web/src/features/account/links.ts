@@ -1,6 +1,8 @@
 import {
   Bell,
   Bookmark,
+  Code2,
+  KeyRound,
   MessagesSquare,
   FileText,
   ThumbsUp,
@@ -23,12 +25,20 @@ export interface MeLink {
     | '/me/profile'
     | '/me/privacy'
     | '/me/account'
+    | '/me/apps'
+    | '/developers'
     | '/me/reviews'
     | '/me/votes'
     | '/me/resources'
     | '/me/posts'
     | '/me/favorites'
-  capability?: 'reviews' | 'resources' | 'favorites' | 'community' | 'notifications'
+  capability?:
+    | 'reviews'
+    | 'resources'
+    | 'favorites'
+    | 'community'
+    | 'notifications'
+    | 'open_platform'
   label: string
   icon: Component
   tile: string
@@ -109,6 +119,22 @@ export const meLinks: MeLink[] = [
     tile: 'var(--c-indigo)',
     group: 'account',
     detail: 'me.links.privacy',
+  },
+  {
+    to: '/me/apps',
+    label: 'openPlatform.authorizedApps.title',
+    icon: KeyRound,
+    tile: 'var(--c-blue)',
+    group: 'account',
+    capability: 'open_platform',
+  },
+  {
+    to: '/developers',
+    label: 'openPlatform.developers.title',
+    icon: Code2,
+    tile: 'var(--c-green)',
+    group: 'account',
+    capability: 'open_platform',
   },
 ]
 

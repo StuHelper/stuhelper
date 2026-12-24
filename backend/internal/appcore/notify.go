@@ -47,25 +47,29 @@ type NotificationTitle string
 type classification struct{ box, kind string }
 
 var notificationTitles = map[string]classification{
-	"interaction.reply":         {"interaction", "interaction"},
-	"interaction.like":          {"interaction", "interaction"},
-	"content.approved":          {"review", "business"},
-	"content.rejected":          {"review", "business"},
-	"content.hidden":            {"review", "business"},
-	"content.removed":           {"review", "business"},
-	"content.restored":          {"review", "business"},
-	"report.resolved":           {"review", "business"},
-	"appeal.approved":           {"review", "business"},
-	"appeal.rejected":           {"review", "business"},
-	"system.role_granted":       {"system", "security"},
-	"system.role_revoked":       {"system", "security"},
-	"account.closure_requested": {"system", "account"},
-	"account.closure_cancelled": {"system", "account"},
-	"groups.join_request":       {"interaction", "business"},
-	"groups.join_approved":      {"system", "business"},
-	"groups.join_rejected":      {"system", "business"},
-	"groups.role_changed":       {"system", "business"},
-	"groups.announcement":       {"interaction", "business"},
+	"interaction.reply":           {"interaction", "interaction"},
+	"interaction.like":            {"interaction", "interaction"},
+	"content.approved":            {"review", "business"},
+	"content.rejected":            {"review", "business"},
+	"content.hidden":              {"review", "business"},
+	"content.removed":             {"review", "business"},
+	"content.restored":            {"review", "business"},
+	"report.resolved":             {"review", "business"},
+	"appeal.approved":             {"review", "business"},
+	"appeal.rejected":             {"review", "business"},
+	"system.role_granted":         {"system", "security"},
+	"system.role_revoked":         {"system", "security"},
+	"account.closure_requested":   {"system", "account"},
+	"account.closure_cancelled":   {"system", "account"},
+	"groups.join_request":         {"interaction", "business"},
+	"groups.join_approved":        {"system", "business"},
+	"groups.join_rejected":        {"system", "business"},
+	"groups.role_changed":         {"system", "business"},
+	"groups.announcement":         {"interaction", "business"},
+	"open_platform.app_approved":  {"system", "business"},
+	"open_platform.app_suspended": {"system", "security"},
+	"open_platform.app_restored":  {"system", "business"},
+	"open_platform.app_revoked":   {"system", "security"},
 }
 
 func (NotificationTitle) Schema(huma.Registry) *huma.Schema {
@@ -104,6 +108,10 @@ func (ev *NotificationEvent) Normalize() error {
 	case "review", "review_reply", "resource", "community_post", "community_comment", "group":
 		if c.kind != "business" && c.kind != "interaction" {
 			return errors.New("invalid content notice")
+		}
+	case "oauth_app":
+		if c.kind != "business" && c.kind != "security" {
+			return errors.New("invalid oauth_app notice")
 		}
 	default:
 		return errors.New("invalid notification target")

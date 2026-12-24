@@ -190,6 +190,9 @@ func (p RoutePolicy) valid() bool {
 	if p.DeferredSchoolScope && p.Guard != Protected {
 		return false
 	}
+	if p.AllowNoOrigin && p.Auth != Public {
+		return false
+	}
 	return p.Auth >= Public && p.Auth <= Admin && p.Cache >= CacheNoStore && p.Cache <= CachePublicETag &&
 		p.Guard >= None && p.Guard <= Protected && p.Consent >= Exempt && p.Consent <= Required &&
 		(p.Cache != CachePrivateETag || p.Auth != Public) && (p.Cache != CachePublicETag || p.Auth == Public)
@@ -293,7 +296,7 @@ func resolveSchoolPath(r *http.Request, hctx huma.Context, op *huma.Operation) (
 func (a *API) authorize(r *http.Request, hctx huma.Context, op *huma.Operation, p RoutePolicy) (Session, string, *Problem) {
 	var s Session
 	unsafe := r.Method == "POST" || r.Method == "PUT" || r.Method == "PATCH" || r.Method == "DELETE"
-	if unsafe {
+	if unsafe && !p.AllowNoOrigin {
 		origins := r.Header.Values("Origin")
 		if len(origins) != 1 || origins[0] == "" || !slices.Contains(strings.Split(a.cfg.Origins, ","), origins[0]) {
 			return s, "", NewError(403, "csrf", "Origin rejected")

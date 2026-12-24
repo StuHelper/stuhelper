@@ -1,0 +1,789 @@
+package openplatform
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/StuHelper/stuhelper/backend/db/sqlc"
+	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+type OAuthApp struct {
+	ID             string    `json:"id" format:"uuid"`
+	OwnerID        string    `json:"owner_id" format:"uuid"`
+	OwnerUsername  string    `json:"owner_username,omitempty"`
+	ClientID       string    `json:"client_id"`
+	Name           string    `json:"name"`
+	Description    string    `json:"description"`
+	HomepageURL    string    `json:"homepage_url"`
+	ClientType     string    `json:"client_type" enum:"confidential,public"`
+	SecretPrefix   string    `json:"secret_prefix"`
+	ClientSecret   string    `json:"client_secret,omitempty"`
+	RedirectURIs   []string  `json:"redirect_uris" nullable:"false"`
+	AllowedScopes  []string  `json:"allowed_scopes" nullable:"false"`
+	GrantTypes     []string  `json:"grant_types" nullable:"false"`
+	State          string    `json:"state" enum:"pending,active,suspended,revoked"`
+	DecisionReason string    `json:"decision_reason"`
+	Revision       int32     `json:"revision"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+type OAuthAppPage struct {
+	Items      []OAuthApp `json:"items" nullable:"false"`
+	NextCursor string     `json:"next_cursor,omitempty"`
+}
+
+type CreateOAuthAppBody struct {
+	Name          string   `json:"name" minLength:"2" maxLength:"80"`
+	Description   string   `json:"description,omitempty" maxLength:"500"`
+	HomepageURL   string   `json:"homepage_url,omitempty" maxLength:"512"`
+	ClientType    string   `json:"client_type" enum:"confidential,public"`
+	RedirectURIs  []string `json:"redirect_uris,omitempty" maxItems:"10"`
+	AllowedScopes []string `json:"allowed_scopes" minItems:"1" maxItems:"16"`
+	GrantTypes    []string `json:"grant_types,omitempty" maxItems:"4"`
+}
+
+type UpdateOAuthAppBody struct {
+	app.ExpectedRevision
+	Name          string   `json:"name,omitempty" minLength:"2" maxLength:"80"`
+	Description   *string  `json:"description,omitempty" maxLength:"500"`
+	HomepageURL   *string  `json:"homepage_url,omitempty" maxLength:"512"`
+	RedirectURIs  []string `json:"redirect_uris,omitempty" maxItems:"10"`
+	AllowedScopes []string `json:"allowed_scopes,omitempty" minItems:"1" maxItems:"16"`
+	GrantTypes    []string `json:"grant_types,omitempty" maxItems:"4"`
+}
+
+type AuthorizedGrant struct {
+	AppID       string    `json:"app_id" format:"uuid"`
+	ClientID    string    `json:"client_id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	HomepageURL string    `json:"homepage_url"`
+	AppState    string    `json:"app_state" enum:"pending,active,suspended,revoked"`
+	Scopes      []string  `json:"scopes" nullable:"false"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+type AdminAppStateBody struct {
+	app.ExpectedRevision
+	app.ReasonInput
+	Action string `json:"action" enum:"approve,suspend,restore,revoke"`
+}
+
+type appCursor struct {
+	At time.Time
+	ID string
+}
+
+func sliceRemoved(prev, next []string) bool {
+	for _, v := range prev {
+		if !slices.Contains(next, v) {
+			return true
+		}
+	}
+	return false
+}
+
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+func appFromCreate(r sqlc.CreateOAuthAppRow) OAuthApp {
+	return OAuthApp{
+		ID: r.ID, OwnerID: r.OwnerID, ClientID: r.ClientID, Name: r.Name, Description: r.Description,
+		HomepageURL: r.HomepageUrl, ClientType: r.ClientType, SecretPrefix: r.SecretPrefix,
+		RedirectURIs: nonNilSlice(r.RedirectUris), AllowedScopes: nonNilSlice(r.AllowedScopes),
+		GrantTypes: nonNilSlice(r.GrantTypes), State: r.State, DecisionReason: r.DecisionReason,
+		Revision: r.Revision, CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time,
+	}
+}
+
+func appFromUpdate(r sqlc.UpdateOAuthAppRow) OAuthApp {
+	return OAuthApp{
+		ID: r.ID, OwnerID: r.OwnerID, ClientID: r.ClientID, Name: r.Name, Description: r.Description,
+		HomepageURL: r.HomepageUrl, ClientType: r.ClientType, SecretPrefix: r.SecretPrefix,
+		RedirectURIs: nonNilSlice(r.RedirectUris), AllowedScopes: nonNilSlice(r.AllowedScopes),
+		GrantTypes: nonNilSlice(r.GrantTypes), State: r.State, DecisionReason: r.DecisionReason,
+		Revision: r.Revision, CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time,
+	}
+}
+
+func appFromRotate(r sqlc.RotateOAuthAppSecretRow) OAuthApp {
+	return OAuthApp{
+		ID: r.ID, OwnerID: r.OwnerID, ClientID: r.ClientID, Name: r.Name, Description: r.Description,
+		HomepageURL: r.HomepageUrl, ClientType: r.ClientType, SecretPrefix: r.SecretPrefix,
+		RedirectURIs: nonNilSlice(r.RedirectUris), AllowedScopes: nonNilSlice(r.AllowedScopes),
+		GrantTypes: nonNilSlice(r.GrantTypes), State: r.State, DecisionReason: r.DecisionReason,
+		Revision: r.Revision, CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time,
+	}
+}
+
+func appFromTransition(r sqlc.TransitionOAuthAppStateRow) OAuthApp {
+	return OAuthApp{
+		ID: r.ID, OwnerID: r.OwnerID, ClientID: r.ClientID, Name: r.Name, Description: r.Description,
+		HomepageURL: r.HomepageUrl, ClientType: r.ClientType, SecretPrefix: r.SecretPrefix,
+		RedirectURIs: nonNilSlice(r.RedirectUris), AllowedScopes: nonNilSlice(r.AllowedScopes),
+		GrantTypes: nonNilSlice(r.GrantTypes), State: r.State, DecisionReason: r.DecisionReason,
+		Revision: r.Revision, CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time,
+	}
+}
+
+func (e *Extension) registerApps(a *app.API) {
+	memberRead := app.RoutePolicy{Auth: app.Member, Cache: app.CacheNoStore, Guard: app.None, Consent: app.Required}
+	memberWrite := app.RoutePolicy{Auth: app.Member, Cache: app.CacheNoStore, Guard: app.Protected, Consent: app.Required}
+
+	app.Register(a, op("GET", "/api/v1/me/developer-apps", "listMyDeveloperApps"), memberRead, func(ctx context.Context, in *struct {
+		Cursor string `query:"cursor" maxLength:"4096"`
+		Limit  int32  `query:"limit" default:"20" minimum:"1" maximum:"100"`
+	}) (*out[OAuthAppPage], error) {
+		uid := app.Current(ctx).ID
+		codec := app.Codec[appCursor]{
+			Key:      []byte(a.Config().CursorKey),
+			MaxBytes: 256,
+			Scope:    timeCursorScope("openplatform.myapps", uid, strconv.Itoa(int(in.Limit))),
+		}
+		var pos appCursor
+		var err error
+		if in.Cursor != "" {
+			if pos, err = codec.Decode(in.Cursor); err != nil {
+				return nil, err
+			}
+		}
+		rows, err := a.Queries().ListMyOAuthApps(ctx, sqlc.ListMyOAuthAppsParams{
+			OwnerID:  uid,
+			LastID:   pos.ID,
+			LastTime: pgtype.Timestamptz{Time: pos.At, Valid: pos.ID != ""},
+			PageSize: in.Limit + 1,
+		})
+		if err != nil {
+			return nil, app.ResourceError(err)
+		}
+		page := OAuthAppPage{Items: make([]OAuthApp, 0, min(len(rows), int(in.Limit)))}
+		for i, r := range rows {
+			if i == int(in.Limit) {
+				prev := rows[i-1]
+				page.NextCursor, err = codec.Encode(appCursor{At: prev.UpdatedAt.Time, ID: prev.ID})
+				return reply(page, err)
+			}
+			page.Items = append(page.Items, OAuthApp{
+				ID: r.ID, OwnerID: r.OwnerID, ClientID: r.ClientID, Name: r.Name, Description: r.Description,
+				HomepageURL: r.HomepageUrl, ClientType: r.ClientType, SecretPrefix: r.SecretPrefix,
+				RedirectURIs: nonNilSlice(r.RedirectUris), AllowedScopes: nonNilSlice(r.AllowedScopes),
+				GrantTypes: nonNilSlice(r.GrantTypes), State: r.State, DecisionReason: r.DecisionReason,
+				Revision: r.Revision, CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time,
+			})
+		}
+		return reply(page, nil)
+	})
+
+	app.Register(a, op("POST", "/api/v1/me/developer-apps", "createDeveloperApp"), memberWrite, func(ctx context.Context, in *struct {
+		Mutation
+		Body CreateOAuthAppBody
+	}) (*out[OAuthApp], error) {
+		uid := app.Current(ctx).ID
+		// Hold plaintext client secret ONLY in request memory for the initial commit;
+		// never store it inside platform.idempotency_replays.response_body.
+		var plainSecret string
+		opts := app.UserReplay(ctx, app.ReplayOptions{
+			Pool:    a.Pool(),
+			Scope:   "openplatform.app.create:" + uid,
+			Key:     in.Key,
+			Request: in,
+		}, app.UserActiveOnly)
+		res, err := reply(app.RunAuthorized(ctx, opts, func(tx pgx.Tx) (OAuthApp, error) {
+			q := sqlc.New(tx)
+			en, approvalRequired, err := readOpenPlatformPolicies(ctx, q)
+			if err != nil {
+				return OAuthApp{}, err
+			}
+			if !en {
+				return OAuthApp{}, app.Forbidden()
+			}
+			name := strings.TrimSpace(in.Body.Name)
+			if name == "" {
+				return OAuthApp{}, app.Invalid()
+			}
+			desc := strings.TrimSpace(in.Body.Description)
+			homepage, err := validateHomepageURL(in.Body.HomepageURL)
+			if err != nil {
+				return OAuthApp{}, err
+			}
+			grants, err := validateGrantTypes(in.Body.GrantTypes, in.Body.ClientType)
+			if err != nil {
+				return OAuthApp{}, err
+			}
+			scopes, err := validateAllowedScopes(in.Body.AllowedScopes, in.Body.ClientType, grants)
+			if err != nil {
+				return OAuthApp{}, err
+			}
+			redirects, err := validateRedirectURIs(in.Body.RedirectURIs, slices.Contains(grants, "authorization_code"), in.Body.ClientType == "public")
+			if err != nil {
+				return OAuthApp{}, err
+			}
+			cnt, err := q.CountUserActiveOAuthApps(ctx, uid)
+			if err != nil {
+				return OAuthApp{}, err
+			}
+			if cnt >= maxAppsPerUser {
+				return OAuthApp{}, app.Conflict()
+			}
+			clientID, err := generateRandomToken(clientIDPrefix, 18)
+			if err != nil {
+				return OAuthApp{}, err
+			}
+			var secretPrefix string
+			var secretHash []byte
+			if in.Body.ClientType == "confidential" {
+				sec, err := generateRandomToken(clientSecretPrefix, 32)
+				if err != nil {
+					return OAuthApp{}, err
+				}
+				hash, err := hashClientSecret(sec)
+				if err != nil {
+					return OAuthApp{}, err
+				}
+				plainSecret = sec
+				secretPrefix = sec[:12]
+				secretHash = hash
+			}
+			state := "active"
+			if approvalRequired {
+				state = "pending"
+			}
+			row, err := q.CreateOAuthApp(ctx, sqlc.CreateOAuthAppParams{
+				OwnerID:       uid,
+				ClientID:      clientID,
+				Name:          name,
+				Description:   desc,
+				HomepageUrl:   homepage,
+				ClientType:    in.Body.ClientType,
+				SecretPrefix:  secretPrefix,
+				SecretHash:    secretHash,
+				RedirectUris:  redirects,
+				AllowedScopes: scopes,
+				GrantTypes:    grants,
+				State:         state,
+			})
+			if err != nil {
+				return OAuthApp{}, err
+			}
+			return appFromCreate(row), nil
+		}))
+		if err == nil && res != nil && plainSecret != "" {
+			res.Body.ClientSecret = plainSecret
+		}
+		return res, err
+	})
+
+	app.Register(a, op("PATCH", "/api/v1/me/developer-apps/{id}", "updateDeveloperApp"), memberWrite, func(ctx context.Context, in *struct {
+		app.ResourceID
+		Mutation
+		Body UpdateOAuthAppBody
+	}) (*out[OAuthApp], error) {
+		uid := app.Current(ctx).ID
+		var locked sqlc.LockOAuthAppRow
+		opts := app.ReplayOptions{
+			Pool:    a.Pool(),
+			Scope:   "openplatform.app.update:" + in.ID + ":" + uid,
+			Key:     in.Key,
+			Request: []any{in, in.Body.RedirectURIs != nil, in.Body.AllowedScopes != nil, in.Body.GrantTypes != nil},
+			Authorize: func(tx pgx.Tx) error {
+				if err := app.LockUserInTx(ctx, tx, uid, app.UserActiveOnly); err != nil {
+					return err
+				}
+				var err error
+				locked, err = sqlc.New(tx).LockOAuthApp(ctx, in.ID)
+				if errors.Is(err, pgx.ErrNoRows) {
+					return app.NotFound()
+				}
+				if err != nil {
+					return err
+				}
+				if locked.OwnerID != uid {
+					return app.Forbidden()
+				}
+				if locked.State == "revoked" {
+					return app.Conflict()
+				}
+				return nil
+			},
+		}
+		return reply(app.RunAuthorized(ctx, opts, func(tx pgx.Tx) (OAuthApp, error) {
+			q := sqlc.New(tx)
+			if locked.Revision != in.Body.Expected {
+				return OAuthApp{}, app.Conflict()
+			}
+			name := locked.Name
+			if in.Body.Name != "" {
+				name = strings.TrimSpace(in.Body.Name)
+				if name == "" {
+					return OAuthApp{}, app.Invalid()
+				}
+			}
+			desc := locked.Description
+			if in.Body.Description != nil {
+				desc = strings.TrimSpace(*in.Body.Description)
+			}
+			homepage := locked.HomepageUrl
+			if in.Body.HomepageURL != nil {
+				var err error
+				homepage, err = validateHomepageURL(*in.Body.HomepageURL)
+				if err != nil {
+					return OAuthApp{}, err
+				}
+			}
+			grants := locked.GrantTypes
+			if in.Body.GrantTypes != nil {
+				var err error
+				grants, err = validateGrantTypes(in.Body.GrantTypes, locked.ClientType)
+				if err != nil {
+					return OAuthApp{}, err
+				}
+			}
+			scopes := locked.AllowedScopes
+			if in.Body.AllowedScopes != nil {
+				var err error
+				scopes, err = validateAllowedScopes(in.Body.AllowedScopes, locked.ClientType, grants)
+				if err != nil {
+					return OAuthApp{}, err
+				}
+			} else {
+				// Re-validate existing scopes against updated grants.
+				if _, err := validateAllowedScopes(scopes, locked.ClientType, grants); err != nil {
+					return OAuthApp{}, err
+				}
+			}
+			redirects := locked.RedirectUris
+			if in.Body.RedirectURIs != nil {
+				var err error
+				redirects, err = validateRedirectURIs(in.Body.RedirectURIs, slices.Contains(grants, "authorization_code"), locked.ClientType == "public")
+				if err != nil {
+					return OAuthApp{}, err
+				}
+			} else if slices.Contains(grants, "authorization_code") && len(redirects) == 0 {
+				return OAuthApp{}, app.Invalid()
+			}
+			upd, err := q.UpdateOAuthApp(ctx, sqlc.UpdateOAuthAppParams{
+				ID:            locked.ID,
+				Expected:      in.Body.Expected,
+				Name:          name,
+				Description:   desc,
+				HomepageUrl:   homepage,
+				RedirectUris:  redirects,
+				AllowedScopes: scopes,
+				GrantTypes:    grants,
+			})
+			if err != nil {
+				return OAuthApp{}, err
+			}
+			// Enforce privilege shrinkage immediately when allowed scopes, grant types, or redirect URIs are removed.
+			if sliceRemoved(locked.AllowedScopes, scopes) {
+				if err := q.PruneOAuthUserGrantsScopes(ctx, sqlc.PruneOAuthUserGrantsScopesParams{
+					AppID:         locked.ID,
+					AllowedScopes: scopes,
+				}); err != nil {
+					return OAuthApp{}, err
+				}
+				if err := q.DeleteEmptyOAuthUserGrantsForApp(ctx, locked.ID); err != nil {
+					return OAuthApp{}, err
+				}
+				if err := q.RevokeOAuthTokensNotInScopesForApp(ctx, sqlc.RevokeOAuthTokensNotInScopesForAppParams{
+					AppID:         locked.ID,
+					AllowedScopes: scopes,
+				}); err != nil {
+					return OAuthApp{}, err
+				}
+				if err := q.DeleteOAuthCodesForApp(ctx, locked.ID); err != nil {
+					return OAuthApp{}, err
+				}
+				if err := q.DeleteOAuthPKCEForApp(ctx, locked.ID); err != nil {
+					return OAuthApp{}, err
+				}
+			}
+			if sliceRemoved(locked.GrantTypes, grants) {
+				if !slices.Contains(grants, "refresh_token") {
+					if err := q.RevokeOAuthTokensByTypeForApp(ctx, sqlc.RevokeOAuthTokensByTypeForAppParams{
+						AppID:     locked.ID,
+						TokenType: "refresh",
+					}); err != nil {
+						return OAuthApp{}, err
+					}
+				}
+				if !slices.Contains(grants, "client_credentials") {
+					if err := q.RevokeOAuthClientCredentialsTokensForApp(ctx, locked.ID); err != nil {
+						return OAuthApp{}, err
+					}
+				}
+				if !slices.Contains(grants, "authorization_code") {
+					if err := q.DeleteAllOAuthGrantsForApp(ctx, locked.ID); err != nil {
+						return OAuthApp{}, err
+					}
+					if err := q.DeleteOAuthCodesForApp(ctx, locked.ID); err != nil {
+						return OAuthApp{}, err
+					}
+					if err := q.DeleteOAuthPKCEForApp(ctx, locked.ID); err != nil {
+						return OAuthApp{}, err
+					}
+					if err := q.RevokeOAuthUserTokensForApp(ctx, locked.ID); err != nil {
+						return OAuthApp{}, err
+					}
+				}
+			}
+			if sliceRemoved(locked.RedirectUris, redirects) {
+				if err := q.DeleteOAuthCodesForApp(ctx, locked.ID); err != nil {
+					return OAuthApp{}, err
+				}
+				if err := q.DeleteOAuthPKCEForApp(ctx, locked.ID); err != nil {
+					return OAuthApp{}, err
+				}
+			}
+			return appFromUpdate(upd), nil
+		}))
+	})
+
+	app.Register(a, op("POST", "/api/v1/me/developer-apps/{id}/rotate-secret", "rotateDeveloperAppSecret"), memberWrite, func(ctx context.Context, in *struct {
+		app.ResourceID
+		Mutation
+	}) (*out[OAuthApp], error) {
+		uid := app.Current(ctx).ID
+		var plainSecret string
+		var locked sqlc.LockOAuthAppRow
+		opts := app.ReplayOptions{
+			Pool:    a.Pool(),
+			Scope:   "openplatform.app.rotate:" + in.ID + ":" + uid,
+			Key:     in.Key,
+			Request: in,
+			TTL:     10 * time.Minute,
+			Authorize: func(tx pgx.Tx) error {
+				if err := app.LockUserInTx(ctx, tx, uid, app.UserActiveOnly); err != nil {
+					return err
+				}
+				var err error
+				locked, err = sqlc.New(tx).LockOAuthApp(ctx, in.ID)
+				if errors.Is(err, pgx.ErrNoRows) {
+					return app.NotFound()
+				}
+				if err != nil {
+					return err
+				}
+				if locked.OwnerID != uid {
+					return app.Forbidden()
+				}
+				if locked.ClientType != "confidential" || locked.State == "revoked" {
+					return app.Conflict()
+				}
+				return nil
+			},
+		}
+		res, err := reply(app.RunAuthorized(ctx, opts, func(tx pgx.Tx) (OAuthApp, error) {
+			sec, err := generateRandomToken(clientSecretPrefix, 32)
+			if err != nil {
+				return OAuthApp{}, err
+			}
+			hash, err := hashClientSecret(sec)
+			if err != nil {
+				return OAuthApp{}, err
+			}
+			row, err := sqlc.New(tx).RotateOAuthAppSecret(ctx, sqlc.RotateOAuthAppSecretParams{
+				ID:           locked.ID,
+				SecretPrefix: sec[:12],
+				SecretHash:   hash,
+			})
+			if err != nil {
+				return OAuthApp{}, err
+			}
+			plainSecret = sec
+			return appFromRotate(row), nil
+		}))
+		if err == nil && res != nil && plainSecret != "" {
+			res.Body.ClientSecret = plainSecret
+		}
+		return res, err
+	})
+
+	app.Register(a, op("DELETE", "/api/v1/me/developer-apps/{id}", "revokeDeveloperApp"), memberWrite, func(ctx context.Context, in *app.ResourceID) (*struct{}, error) {
+		uid := app.Current(ctx).ID
+		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+			if err := app.LockUserInTx(ctx, tx, uid, app.UserAllowClosing); err != nil {
+				return err
+			}
+			q := sqlc.New(tx)
+			locked, err := q.LockOAuthApp(ctx, in.ID)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return app.NotFound()
+			}
+			if err != nil {
+				return err
+			}
+			if locked.OwnerID != uid {
+				return app.Forbidden()
+			}
+			if locked.State == "revoked" {
+				return nil
+			}
+			if _, err := q.TransitionOAuthAppState(ctx, sqlc.TransitionOAuthAppStateParams{
+				ID:             locked.ID,
+				State:          "revoked",
+				DecisionReason: "",
+			}); err != nil {
+				return err
+			}
+			if err := q.DisableOAuthWebhooksForApp(ctx, locked.ID); err != nil {
+				return err
+			}
+			if err := q.DeleteAllOAuthGrantsForApp(ctx, locked.ID); err != nil {
+				return err
+			}
+			if err := q.DeleteOAuthCodesForApp(ctx, locked.ID); err != nil {
+				return err
+			}
+			if err := q.DeleteOAuthPKCEForApp(ctx, locked.ID); err != nil {
+				return err
+			}
+			return q.RevokeOAuthTokensForApp(ctx, locked.ID)
+		})
+		return &struct{}{}, app.ResourceError(err)
+	})
+
+	// User Authorized Apps Management (/me/apps).
+	app.Register(a, op("GET", "/api/v1/me/oauth-grants", "listMyOAuthGrants"), memberRead, func(ctx context.Context, _ *struct{}) (*out[[]AuthorizedGrant], error) {
+		rows, err := a.Queries().ListMyOAuthGrants(ctx, app.Current(ctx).ID)
+		if err != nil {
+			return nil, app.ResourceError(err)
+		}
+		items := make([]AuthorizedGrant, 0, len(rows))
+		for _, r := range rows {
+			items = append(items, AuthorizedGrant{
+				AppID: r.AppID, ClientID: r.ClientID, Name: r.Name, Description: r.Description,
+				HomepageURL: r.HomepageUrl, AppState: r.AppState, Scopes: nonNilSlice(r.Scopes),
+				CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time,
+			})
+		}
+		return reply(items, nil)
+	})
+
+	app.Register(a, op("DELETE", "/api/v1/me/oauth-grants/{id}", "revokeMyOAuthGrant"), memberWrite, func(ctx context.Context, in *app.ResourceID) (*struct{}, error) {
+		uid := app.Current(ctx).ID
+		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+			if err := app.LockUserInTx(ctx, tx, uid, app.UserAllowClosing); err != nil {
+				return err
+			}
+			q := sqlc.New(tx)
+			affected, err := q.DeleteOAuthUserGrant(ctx, sqlc.DeleteOAuthUserGrantParams{
+				AppID:  in.ID,
+				UserID: uid,
+			})
+			if err != nil {
+				return err
+			}
+			if affected == 0 {
+				return app.NotFound()
+			}
+			if err := q.DeleteOAuthCodesForAppUser(ctx, sqlc.DeleteOAuthCodesForAppUserParams{AppID: in.ID, UserID: uid}); err != nil {
+				return err
+			}
+			if err := q.DeleteOAuthPKCEForAppUser(ctx, sqlc.DeleteOAuthPKCEForAppUserParams{AppID: in.ID, UserID: uid}); err != nil {
+				return err
+			}
+			if err := q.RevokeOAuthTokensForAppUser(ctx, sqlc.RevokeOAuthTokensForAppUserParams{AppID: in.ID, UserID: uid}); err != nil {
+				return err
+			}
+			return e.enqueueAppWebhookEventTx(ctx, tx, in.ID, "oauth.grant.revoked", map[string]any{
+				"app_id":  in.ID,
+				"user_id": uid,
+			})
+		})
+		return &struct{}{}, app.ResourceError(err)
+	})
+
+	// Admin Governance (/api/v1/admin/open-platform/apps).
+	adminPolicy := app.AdminPolicy(managePermission, app.ScopeGlobal)
+	app.Register(a, op("GET", "/api/v1/admin/open-platform/apps", "listAdminOAuthApps"), adminPolicy, func(ctx context.Context, in *struct {
+		State  string `query:"state" enum:"pending,active,suspended,revoked"`
+		Q      string `query:"q" maxLength:"128"`
+		Cursor string `query:"cursor" maxLength:"4096"`
+		Limit  int32  `query:"limit" default:"20" minimum:"1" maximum:"100"`
+	}) (*out[OAuthAppPage], error) {
+		qText := strings.TrimSpace(in.Q)
+		codec := app.Codec[appCursor]{
+			Key:      []byte(a.Config().CursorKey),
+			MaxBytes: 256,
+			Scope:    timeCursorScope("openplatform.admin", app.Current(ctx).ID, in.State, qText, strconv.Itoa(int(in.Limit))),
+		}
+		var pos appCursor
+		var err error
+		if in.Cursor != "" {
+			if pos, err = codec.Decode(in.Cursor); err != nil {
+				return nil, err
+			}
+		}
+		var page OAuthAppPage
+		err = pgx.BeginTxFunc(ctx, a.Pool(), readOnlySnapshot, func(tx pgx.Tx) error {
+			if _, err := app.ReadAuthorizeInTx(ctx, tx, managePermission, app.GlobalScope); err != nil {
+				return err
+			}
+			rows, err := sqlc.New(tx).ListAdminOAuthApps(ctx, sqlc.ListAdminOAuthAppsParams{
+				State:    in.State,
+				Query:    likeEscaper.Replace(qText),
+				LastID:   pos.ID,
+				LastTime: pgtype.Timestamptz{Time: pos.At, Valid: pos.ID != ""},
+				PageSize: in.Limit + 1,
+			})
+			if err != nil {
+				return err
+			}
+			page.Items = make([]OAuthApp, 0, min(len(rows), int(in.Limit)))
+			for i, r := range rows {
+				if i == int(in.Limit) {
+					prev := rows[i-1]
+					page.NextCursor, err = codec.Encode(appCursor{At: prev.UpdatedAt.Time, ID: prev.ID})
+					return err
+				}
+				page.Items = append(page.Items, OAuthApp{
+					ID: r.ID, OwnerID: r.OwnerID, OwnerUsername: r.OwnerUsername, ClientID: r.ClientID,
+					Name: r.Name, Description: r.Description, HomepageURL: r.HomepageUrl,
+					ClientType: r.ClientType, SecretPrefix: r.SecretPrefix,
+					RedirectURIs: nonNilSlice(r.RedirectUris), AllowedScopes: nonNilSlice(r.AllowedScopes),
+					GrantTypes: nonNilSlice(r.GrantTypes), State: r.State, DecisionReason: r.DecisionReason,
+					Revision: r.Revision, CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time,
+				})
+			}
+			return nil
+		})
+		return reply(page, err)
+	})
+
+	app.Register(a, op("POST", "/api/v1/admin/open-platform/apps/{id}/state", "updateAdminOAuthAppState"), adminPolicy, func(ctx context.Context, in *struct {
+		app.ResourceID
+		Mutation
+		Body AdminAppStateBody
+	}) (*out[OAuthApp], error) {
+		uid := app.Current(ctx).ID
+		reason := strings.TrimSpace(in.Body.Reason)
+		if reason == "" && !app.Current(ctx).IsSuperAdmin {
+			return nil, app.Invalid()
+		}
+		var locked sqlc.LockOAuthAppRow
+		opts := app.ReplayOptions{
+			Pool:    a.Pool(),
+			Scope:   "openplatform.admin.state:" + in.ID + ":" + uid,
+			Key:     in.Key,
+			Request: in,
+			Authorize: func(tx pgx.Tx) error {
+				var err error
+				locked, err = sqlc.New(tx).LockOAuthApp(ctx, in.ID)
+				if errors.Is(err, pgx.ErrNoRows) {
+					return app.NotFound()
+				}
+				if err != nil {
+					return err
+				}
+				_, err = app.AuthorizeInTx(ctx, tx, managePermission, app.GlobalScope, reason)
+				return err
+			},
+		}
+		return reply(app.RunAuthorized(ctx, opts, func(tx pgx.Tx) (OAuthApp, error) {
+			if locked.Revision != in.Body.Expected {
+				return OAuthApp{}, app.Conflict()
+			}
+			q := sqlc.New(tx)
+			var nextState, storedReason, notifTitle, webhookEvent string
+			switch in.Body.Action {
+			case "approve":
+				if locked.State != "pending" || !locked.OwnerEnabled {
+					return OAuthApp{}, app.Conflict()
+				}
+				nextState, storedReason, notifTitle, webhookEvent = "active", "", "open_platform.app_approved", "open_platform.app.approved"
+			case "suspend":
+				if locked.State != "active" {
+					return OAuthApp{}, app.Conflict()
+				}
+				nextState, storedReason, notifTitle, webhookEvent = "suspended", reason, "open_platform.app_suspended", "open_platform.app.suspended"
+			case "restore":
+				if locked.State != "suspended" || !locked.OwnerEnabled {
+					return OAuthApp{}, app.Conflict()
+				}
+				nextState, storedReason, notifTitle = "active", "", "open_platform.app_restored"
+			case "revoke":
+				if locked.State == "revoked" {
+					return OAuthApp{}, app.Conflict()
+				}
+				nextState, storedReason, notifTitle = "revoked", reason, "open_platform.app_revoked"
+			default:
+				return OAuthApp{}, app.Invalid()
+			}
+			tr, err := q.TransitionOAuthAppState(ctx, sqlc.TransitionOAuthAppStateParams{
+				ID:             locked.ID,
+				State:          nextState,
+				DecisionReason: storedReason,
+			})
+			if err != nil {
+				return OAuthApp{}, err
+			}
+			if nextState == "suspended" || nextState == "revoked" {
+				if err := q.DeleteOAuthCodesForApp(ctx, locked.ID); err != nil {
+					return OAuthApp{}, err
+				}
+				if err := q.DeleteOAuthPKCEForApp(ctx, locked.ID); err != nil {
+					return OAuthApp{}, err
+				}
+				if err := q.RevokeOAuthTokensForApp(ctx, locked.ID); err != nil {
+					return OAuthApp{}, err
+				}
+			}
+			if nextState == "revoked" {
+				if err := q.DisableOAuthWebhooksForApp(ctx, locked.ID); err != nil {
+					return OAuthApp{}, err
+				}
+				if err := q.DeleteAllOAuthGrantsForApp(ctx, locked.ID); err != nil {
+					return OAuthApp{}, err
+				}
+			}
+			if err := app.InsertAudit(ctx, tx, uid, app.AuditEvent{
+				Action: "open_platform.app.state",
+				Kind:   "oauth_app",
+				Target: locked.ID,
+				Scope:  app.GlobalScope,
+				Reason: reason,
+				After: map[string]any{
+					"client_id":  locked.ClientID,
+					"action":     in.Body.Action,
+					"from_state": locked.State,
+					"to_state":   tr.State,
+					"revision":   tr.Revision,
+				},
+			}); err != nil {
+				return OAuthApp{}, err
+			}
+			if locked.OwnerEnabled {
+				if err := a.NotifyTx(ctx, tx, app.NotificationEvent{
+					OwnerID:      locked.OwnerID,
+					ActorID:      uid,
+					SourceModule: "open_platform",
+					TargetKind:   "oauth_app",
+					TargetID:     locked.ID,
+					TitleKey:     notifTitle,
+					DedupKey:     "oauth-app-state:" + locked.ID + ":" + in.Key,
+				}); err != nil {
+					return OAuthApp{}, err
+				}
+			}
+			if webhookEvent != "" {
+				if err := e.enqueueAppWebhookEventTx(ctx, tx, locked.ID, webhookEvent, map[string]any{
+					"app_id":    locked.ID,
+					"client_id": locked.ClientID,
+					"state":     tr.State,
+				}); err != nil {
+					return OAuthApp{}, err
+				}
+			}
+			return appFromTransition(tr), nil
+		}))
+	})
+}
