@@ -139,8 +139,9 @@ WHERE ($1::bool OR t.module = ANY($2::text[]))
  AND ($7::text='' OR t.category=$7)
  AND ($8::text='' OR strpos(lower(t.ticket_no || ' ' || t.reason),lower($8))>0
       OR strpos(lower(t.search_text),lower($8))>0)
- AND ($9::text='' OR t.id>nullif($9,'')::uuid)
-ORDER BY t.id LIMIT $10
+ AND ($9::text='' OR t.target_id=nullif($9,'')::uuid)
+ AND ($10::text='' OR t.id>nullif($10,'')::uuid)
+ORDER BY t.id LIMIT $11
 `
 
 type ModerationTasksParams struct {
@@ -152,6 +153,7 @@ type ModerationTasksParams struct {
 	Kind       string   `json:"kind"`
 	Category   string   `json:"category"`
 	Keyword    string   `json:"keyword"`
+	TargetID   string   `json:"target_id"`
 	AfterID    string   `json:"after_id"`
 	PageSize   int32    `json:"page_size"`
 }
@@ -166,6 +168,7 @@ func (q *Queries) ModerationTasks(ctx context.Context, arg ModerationTasksParams
 		arg.Kind,
 		arg.Category,
 		arg.Keyword,
+		arg.TargetID,
 		arg.AfterID,
 		arg.PageSize,
 	)

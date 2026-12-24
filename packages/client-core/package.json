@@ -2,7 +2,10 @@
   "name": "@stuhelper/client-core",
   "private": true,
   "type": "module",
-  "exports": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./miniprogram": "./src/miniprogram.ts"
+  },
   "dependencies": {
     "openapi-fetch": "0.17.0",
     "@tanstack/query-core": "^5.0.0"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import QuickModeration from '../moderation/QuickModeration.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
@@ -255,6 +256,7 @@ function stateTone(state: Group['state']) {
               <h2 class="group-title">
                 <RouterLink :to="groupPath(g.short_code)">{{ g.name }}</RouterLink>
               </h2>
+              <QuickModeration module="groups" :target="g" />
               <StatusTag v-if="g.state !== 'published'" :tone="stateTone(g.state)">
                 {{ t('groups.states.' + g.state) }}
               </StatusTag>

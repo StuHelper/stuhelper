@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import QuickModeration from '../moderation/QuickModeration.vue'
 import FavoriteButton from '../favorites/FavoriteButton.vue'
 import ViolationSelect from '../moderation/ViolationSelect.vue'
 import { Flag, MessageCircle, TriangleAlert } from 'lucide-vue-next'
@@ -172,6 +173,7 @@ const composing = ref(false)
         </p>
       </div>
       <div class="review-corner">
+        <QuickModeration module="reviews" :target="review" />
         <StatusTag v-if="review.mine" :tone="stateTone(review.state)">
           {{ t(`academic.state.${review.state}`) }}
         </StatusTag>

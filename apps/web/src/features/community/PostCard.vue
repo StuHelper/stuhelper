@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import QuickModeration from '../moderation/QuickModeration.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Heart, MessageCircle, Link2 } from 'lucide-vue-next'
@@ -40,6 +41,7 @@ const errorText = useErrorText()
       >
       <StatusTag>{{ t('community.' + post.zone) }}</StatusTag>
       <span class="muted">{{ t('community.' + post.channel) }}</span>
+      <QuickModeration module="community" :target="post" />
     </div>
     <RouterLink v-if="!detail" class="card-title" :to="postPath(post.short_code)">{{
       post.title

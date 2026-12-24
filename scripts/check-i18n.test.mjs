@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { checkBareHan, checkStaticKeys, extractStaticKeys, stripComments } from './check-i18n.mjs'
+import { inTier, checkBareHan, checkStaticKeys, extractStaticKeys, stripComments } from './check-i18n.mjs'
 
 test('ignore comments in scripts, templates and styles', () => {
   for (const [path, code] of [
@@ -42,5 +42,14 @@ test('check calls and route metadata against the dictionary, including multiline
     const sources = [{ path: 'page.ts', keys }]
     assert.throws(() => checkStaticKeys(sources, new Set(), 'en-US'), /missing missing.key/)
     checkStaticKeys(sources, new Set(['missing.key']), 'en-US')
+  }
+})
+
+test('share package keys and isolate admin from all user clients', () => {
+  for (const tier of ['admin', 'user']) {
+    assert(inTier('packages/ui/src/index.ts', tier))
+    for (const app of ['web','miniprogram','native','admin']) {
+      assert.equal(inTier('apps/' + app + '/src/view.ts', tier), (tier === 'admin') === (app === 'admin'))
+    }
   }
 })

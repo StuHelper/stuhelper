@@ -311,12 +311,12 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
   function recoverMountedQueries(expectedPrincipalId: string | undefined) {
     // Let route guards unmount newly forbidden pages before selecting active observers.
     const seq = authSeq.value
-    const denial = denialSeq
+    const denial = denialSeq.value
     const epoch = sessionEpoch.value
     void nextTick(() => {
       if (
         seq !== authSeq.value ||
-        denial !== denialSeq ||
+        denial !== denialSeq.value ||
         epoch !== sessionEpoch.value ||
         principal.value?.id !== expectedPrincipalId
       )
@@ -357,14 +357,14 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
     if (firstConfirmation || switched) notifyTabs()
     if (shrank || recheck?.epoch === sessionEpoch.value) recoverMountedQueries(user.id)
   }
-  let denialSeq = 0
+  const denialSeq = ref(0)
   async function refreshSession() {
     const token = csrf()
     const epoch = sessionEpoch.value
     const seq = authSeq.value
     try {
       for (;;) {
-        const denial = denialSeq
+        const denial = denialSeq.value
         try {
           const { data } = await http.api().GET('/api/v1/auth/session')
           if (epoch !== sessionEpoch.value || seq !== authSeq.value)
@@ -377,7 +377,7 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
           if (
             error instanceof DOMException &&
             error.name === 'AbortError' &&
-            denial !== denialSeq &&
+            denial !== denialSeq.value &&
             seq === authSeq.value &&
             epoch === sessionEpoch.value
           )
@@ -398,7 +398,7 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
     }
     // A verified scoped denial keeps the mounted editor and its mutation error.
     purgeQueryCache(client.getQueryCache())
-    denialSeq++
+    denialSeq.value++
     const epoch = sessionEpoch.value
     const seq = authSeq.value
     if (!principal.value) {
@@ -491,6 +491,7 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
     school,
     principal,
     sessionEpoch,
+    denialEpoch: computed(() => denialSeq.value),
     authSeq,
     sessionEnabled,
     logoutUnconfirmed,

@@ -153,6 +153,12 @@ export class RateLimitTracker {
     return Math.max(0, Math.ceil((this.until - Date.now()) / 1000))
   }
 }
+// Some Fetch implementations accept a Blob even without a global stream constructor.
+export function bufferedResponse(body: string | ArrayBuffer, init: ResponseInit) {
+  const data =
+    typeof ReadableStream === 'undefined' && typeof Blob !== 'undefined' ? new Blob([body]) : body
+  return new Response(data, init)
+}
 function fallbackErrorCode(status: number) {
   const codes: Record<number, string> = {
     401: 'unauthorized',
@@ -173,7 +179,10 @@ async function problemCode(response: Response) {
 export interface HttpClientOptions {
   scope: () => Scope
   baseUrl: string
-  csrf: () => string
+  authMode?: 'cookie' | 'bearer'
+  getAccessToken?: () => string | undefined
+  refreshAccessToken?: (signal: AbortSignal) => Promise<string | null>
+  csrf?: () => string
   onAuthError: (status: 401 | 403) => void
   onSessionDenied?: () => void
   onSessionMismatch?: () => void
@@ -190,6 +199,10 @@ export class HttpClient {
   private readonly transport: (r: Request) => Promise<Response>
   private readonly onAuthError: (status: 401 | 403) => void
   private readonly onSessionDenied?: () => void
+  private readonly bearer: boolean
+  private readonly getAccessToken?: HttpClientOptions['getAccessToken']
+  private readonly refreshAccessToken?: HttpClientOptions['refreshAccessToken']
+  private refreshPromise?: Promise<string | null>
   private boundToken?: string
   private readonly onSessionMismatch?: () => void
   bindSession(token: string | undefined) {
@@ -201,7 +214,10 @@ export class HttpClient {
   constructor(options: HttpClientOptions) {
     this.scope = options.scope
     this.baseUrl = options.baseUrl
-    this.csrf = options.csrf
+    this.bearer = options.authMode === 'bearer'
+    this.getAccessToken = options.getAccessToken
+    this.refreshAccessToken = options.refreshAccessToken
+    this.csrf = options.csrf ?? (() => '')
     this.onSessionMismatch = options.onSessionMismatch
     this.onAuthError = options.onAuthError
     this.onSessionDenied = options.onSessionDenied
@@ -210,6 +226,7 @@ export class HttpClient {
   }
   clear() {
     this.sessionEpoch++
+    this.refreshPromise = undefined
     this.guard.reset()
     const previous = this.sessionController
     this.sessionController = new AbortController()
@@ -232,24 +249,39 @@ export class HttpClient {
   }
   async upload(options: {
     id: string
-    file: Blob
+    file: Blob | ArrayBuffer | { size: number }
+    chunkReader?: (
+      offset: number,
+      length: number,
+    ) => Blob | ArrayBuffer | Promise<Blob | ArrayBuffer>
     offset: number
     signal: AbortSignal
     progress: (bytes: number) => void
   }) {
     const { id, file, progress } = options
     const signal = AbortSignal.any([options.signal, this.binarySignal])
+    const size = file instanceof ArrayBuffer ? file.byteLength : file.size
     const token = this.boundToken
     let offset = options.offset
     const api = this.api()
     for (;;) {
       signal.throwIfAborted()
-      if (!token || token !== this.boundToken || token !== this.csrf()) {
+      if (!this.bearer && (!token || token !== this.boundToken || token !== this.csrf())) {
         this.clear()
         this.onSessionMismatch?.()
         throw new DOMException('Session changed', 'AbortError')
       }
-      const body = file.slice(offset, offset + 4 * 1024 * 1024, 'application/octet-stream')
+      const length = Math.min(size - offset, 4 * 1024 * 1024)
+      const body = options.chunkReader
+        ? await options.chunkReader(offset, length)
+        : file instanceof ArrayBuffer
+          ? file.slice(offset, offset + length)
+          : 'slice' in file
+            ? file.slice(offset, offset + length, 'application/octet-stream')
+            : null
+      signal.throwIfAborted()
+      if (!body || (body instanceof ArrayBuffer ? body.byteLength : body.size) !== length)
+        throw new HttpError(409, 'conflict')
       const { data } = await api.PATCH('/api/v1/media/uploads/{id}/content', {
         params: {
           path: { id },
@@ -260,18 +292,71 @@ export class HttpClient {
         signal,
       })
       signal.throwIfAborted()
-      if (!data || !body.size || data.uploaded_bytes !== offset + body.size)
+      if (!data || !length || data.uploaded_bytes !== offset + length)
         throw new HttpError(409, 'conflict')
       offset = data.uploaded_bytes
       progress(offset)
-      if (offset === file.size) return data
+      if (offset === size) return data
     }
   }
-  private async guarded(
-    send: () => Promise<Response>,
-    check: () => void,
-    signal?: AbortSignal,
-  ) {
+  private authenticated(request: Request, check: () => void) {
+    // Keep the cookie path synchronous up to transport. Even an extra promise
+    // hop here can delay a denial past the completion of a concurrent write.
+    return this.bearer ? this.sendBearer(request, check) : this.transport(request)
+  }
+  private async sendBearer(request: Request, check: () => void) {
+    const session = this.sessionController.signal
+    const token = this.getAccessToken?.()
+    const send = (value?: string) => {
+      check()
+      request.signal.throwIfAborted()
+      const next = new Request(request.clone(), { credentials: 'omit', redirect: 'error' })
+      next.headers.delete('X-CSRF-Token')
+      if (value) next.headers.set('Authorization', 'Bearer ' + value)
+      else next.headers.delete('Authorization')
+      return this.transport(next)
+    }
+    const response = await send(token)
+    if (
+      response.status !== 401 ||
+      !this.refreshAccessToken ||
+      /^\/api\/v1\/auth\/tokens(?:\/|$)/.test(new URL(request.url).pathname)
+    )
+      return response
+    check()
+    session.throwIfAborted()
+    const latest = this.getAccessToken?.()
+    // A late 401 may arrive after another request has already finished rotating.
+    let fresh: string | null | undefined = latest !== token ? latest : null
+    if (!fresh) {
+      if (!this.refreshPromise) {
+        const refresh = this.refreshAccessToken
+        const pending = Promise.resolve()
+          .then(() => {
+            session.throwIfAborted()
+            return refresh(session)
+          })
+          .catch(() => null)
+          .then((value) => {
+            if (!value && !session.aborted) {
+              this.clear()
+              this.onAuthError(401)
+            }
+            return value
+          })
+          .finally(() => {
+            if (this.refreshPromise === pending) this.refreshPromise = undefined
+          })
+        this.refreshPromise = pending
+      }
+      fresh = await this.refreshPromise
+    }
+    void response.body?.cancel().catch(() => {})
+    if (!fresh) throw new HttpError(401, 'unauthorized', true)
+    session.throwIfAborted()
+    return send(fresh)
+  }
+  private async guarded(send: () => Promise<Response>, check: () => void, signal?: AbortSignal) {
     const response = await send()
     if (response.status !== 403 || !response.headers.has('X-Guard-Challenge')) return response
     check()
@@ -296,6 +381,9 @@ export class HttpClient {
     if (signal.aborted || expectedSession !== this.sessionEpoch)
       throw new DOMException('Session changed', 'AbortError')
     if (!response.body || [101, 204, 205, 304].includes(response.status)) return response
+    // WeChat transports deliver buffered responses. api() and the ETag path
+    // recheck the epoch after parsing, just as they do for a streamed response.
+    if (typeof ReadableStream === 'undefined' || !response.body.getReader) return response
     const reader = response.body.getReader()
     let onAbort: (() => void) | undefined
     const cleanup = () => {
@@ -381,7 +469,7 @@ export class HttpClient {
     const response = await this.fetcher()(
       new Request(url, {
         method: 'POST',
-        credentials: 'same-origin',
+        credentials: this.bearer ? 'omit' : 'same-origin',
         redirect: 'error',
         signal,
         headers: { 'Content-Type': 'application/json' },
@@ -402,13 +490,15 @@ export class HttpClient {
     )
     const response = await this.guarded(
       () =>
-        this.transport(
+        this.authenticated(
           new Request(url, {
-            credentials: 'same-origin',
+            headers: { 'Accept-Language': this.scope().locale },
+            credentials: this.bearer ? 'omit' : 'same-origin',
             cache: 'no-store',
             redirect: 'error',
             signal,
           }),
+          () => signal.throwIfAborted(),
         ),
       () => signal.throwIfAborted(),
       signal,
@@ -431,7 +521,13 @@ export class HttpClient {
       await response.body?.cancel()
       throw new HttpError(415, 'unsupported_media_type')
     }
-    if (!response.body || Number(response.headers.get('Content-Length')) > PREVIEW_MAX_BYTES) {
+    if (typeof ReadableStream === 'undefined' || !response.body?.getReader) {
+      const bytes = await response.arrayBuffer()
+      signal.throwIfAborted()
+      if (bytes.byteLength > PREVIEW_MAX_BYTES) throw new HttpError(413, 'payload_too_large')
+      return new Blob([bytes], { type: mime })
+    }
+    if (Number(response.headers.get('Content-Length')) > PREVIEW_MAX_BYTES) {
       await response.body?.cancel()
       throw new HttpError(413, 'payload_too_large')
     }
@@ -457,7 +553,7 @@ export class HttpClient {
   api<P extends object = paths>(ctx?: QueryFunctionContext | readonly QueryFunctionContext[]) {
     const client = createClient<P>({
       baseUrl: this.baseUrl,
-      credentials: 'same-origin',
+      credentials: this.bearer ? 'omit' : 'same-origin',
       fetch: this.fetcher(ctx),
     })
     const currentSession = () => this.sessionEpoch
@@ -492,11 +588,7 @@ export class HttpClient {
     const session = this.sessionEpoch
     const cache = this.cacheEpoch
     const sessionSignal = this.sessionController.signal
-    const contexts: readonly QueryFunctionContext[] = !ctx
-      ? []
-      : 'signal' in ctx
-        ? [ctx]
-        : ctx
+    const contexts: readonly QueryFunctionContext[] = !ctx ? [] : 'signal' in ctx ? [ctx] : ctx
     const querySignal = ctx && 'signal' in ctx ? ctx.signal : undefined
     return async (request: Request) => {
       const parsed = new URL(request.url)
@@ -536,7 +628,7 @@ export class HttpClient {
         : requestAbort.signal
       const send = () => {
         checkEpoch()
-        if (!read) {
+        if (!read && !this.bearer) {
           const token = this.csrf()
           if (!authFlow && this.boundToken !== undefined && (!token || token !== this.boundToken)) {
             this.clear()
@@ -545,11 +637,12 @@ export class HttpClient {
           }
           headers.set('X-CSRF-Token', token)
         }
-        return this.transport(
+        return this.authenticated(
           new Request(request.clone(), {
             cache: 'no-store',
             signal,
           }),
+          checkEpoch,
         )
       }
       let response: Response
@@ -591,7 +684,7 @@ export class HttpClient {
       if (response.status === 304 && entry && !sensitive) {
         detachSession()
         return this.guardResponse(
-          new Response(entry.body, { headers: { 'Content-Type': 'application/json' } }),
+          bufferedResponse(entry.body, { headers: { 'Content-Type': 'application/json' } }),
           session,
           sessionSignal,
         )
@@ -636,7 +729,7 @@ export class HttpClient {
           const body = await this.guardResponse(response, session, sessionSignal).text()
           checkEpoch()
           this.cache.set(key, tag, body)
-          return new Response(body, {
+          return bufferedResponse(body, {
             status: response.status,
             statusText: response.statusText,
             headers: response.headers,

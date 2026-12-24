@@ -40,5 +40,6 @@
   "capability.moderation": "内容审核",
   "page.common.prevPage": "上一页",
   "page.common.nextPage": "下一页",
-  "capability.notifications": "通知中心"
+  "capability.notifications": "通知中心",
+  "capability.auth.wechat_mp": "微信小程序登录"
 }

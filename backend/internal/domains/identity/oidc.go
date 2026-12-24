@@ -40,6 +40,7 @@ type oidcClient struct {
 type loginState struct {
 	State, Nonce, Verifier, ReturnTo string
 	Expires                          int64
+	Mobile                           *MobileLogin
 }
 
 func (a *routes) configureOIDC() error {
@@ -95,6 +96,12 @@ type oidcStartOutput struct {
 
 func (a *routes) oidcRoutes() {
 	policy := appcore.RoutePolicy{Auth: appcore.Public, Cache: appcore.CacheNoStore, Guard: appcore.Protected, Consent: appcore.Exempt}
+	mobile := op("GET", "/api/v1/auth/oidc/mobile/login", "oidcMobileLogin")
+	mobile.DefaultStatus = http.StatusFound
+	appcore.Register(a.API, mobile, policy, a.mobileLogin)
+	policy.AllowNoOrigin = true
+	appcore.Register(a.API, op("POST", "/api/v1/auth/tokens/exchange", "exchangeAuthCode"), policy, a.exchange)
+	policy.AllowNoOrigin = false
 	login := op("GET", "/api/v1/auth/oidc/login", "oidcLogin")
 	login.DefaultStatus = http.StatusFound
 	appcore.Register(a.API, login, policy, a.beginOIDC)
@@ -122,12 +129,12 @@ func (a *routes) stateCookie(value string) http.Cookie {
 	return http.Cookie{Name: "stuhelper_oidc", Path: "/api/v1/auth/oidc", Value: value, MaxAge: age, Secure: secure, HttpOnly: true, SameSite: http.SameSiteLaxMode}
 }
 
-func (a *routes) createOIDCFlow(rawReturnTo string) (string, http.Cookie, error) {
+func (a *routes) createOIDCFlow(rawReturnTo string, mobile *MobileLogin) (string, http.Cookie, error) {
 	if a.oidc == nil {
 		return "", http.Cookie{}, appcore.NotFound()
 	}
 	flow := loginState{State: rand.Text(), Nonce: rand.Text(), Verifier: oauth2.GenerateVerifier(),
-		ReturnTo: returnPath(rawReturnTo), Expires: time.Now().Add(5 * time.Minute).Unix()}
+		Mobile: mobile, ReturnTo: returnPath(rawReturnTo), Expires: time.Now().Add(5 * time.Minute).Unix()}
 	signed, err := a.oidc.codec.Encode(flow)
 	if err != nil {
 		return "", http.Cookie{}, err
@@ -137,7 +144,7 @@ func (a *routes) createOIDCFlow(rawReturnTo string) (string, http.Cookie, error)
 }
 
 func (a *routes) beginOIDC(_ context.Context, in *oidcLoginInput) (*redirect, error) {
-	location, cookie, err := a.createOIDCFlow(in.ReturnTo)
+	location, cookie, err := a.createOIDCFlow(in.ReturnTo, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -145,7 +152,7 @@ func (a *routes) beginOIDC(_ context.Context, in *oidcLoginInput) (*redirect, er
 }
 
 func (a *routes) startOIDC(_ context.Context, in *oidcStartInput) (*oidcStartOutput, error) {
-	location, cookie, err := a.createOIDCFlow(in.Body.ReturnTo)
+	location, cookie, err := a.createOIDCFlow(in.Body.ReturnTo, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -263,7 +270,7 @@ func (a *routes) finishOIDC(ctx context.Context, in *callbackInput) (*redirect, 
 	if err != nil {
 		return nil, a.clearOIDCCookie(err)
 	}
-	var sessionToken, csrf string
+	var sessionToken, csrf, location string
 	err = pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
 		identity, err := q.FindIdentity(ctx, sqlc.FindIdentityParams{Issuer: id.Issuer, Subject: id.Subject})
@@ -281,6 +288,10 @@ func (a *routes) finishOIDC(ctx context.Context, in *callbackInput) (*redirect, 
 		case !identity.Enabled.Bool:
 			return appcore.Forbidden()
 		}
+		if flow.Mobile != nil {
+			location, err = a.mobileRedirect(ctx, tx, identity.ID.String(), flow.Mobile)
+			return err
+		}
 		sessionToken, csrf, err = (auth.Service{Q: q}).Start(ctx, identity.ID)
 		if errors.Is(err, auth.ErrInvalidCredentials) {
 			return appcore.Forbidden()
@@ -289,6 +300,9 @@ func (a *routes) finishOIDC(ctx context.Context, in *callbackInput) (*redirect, 
 	})
 	if err != nil {
 		return nil, a.clearOIDCCookie(appcore.ResourceError(err))
+	}
+	if flow.Mobile != nil {
+		return &redirect{Location: location, SetCookie: []http.Cookie{a.stateCookie("")}}, nil
 	}
 	cookies := a.Cookies(sessionToken, csrf)
 	return &redirect{Location: flow.ReturnTo, SetCookie: append(cookies.SetCookie, a.stateCookie(""))}, nil

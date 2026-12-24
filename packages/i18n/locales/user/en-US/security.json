@@ -9,5 +9,16 @@
   "security.closure.submit": "Submit closure request",
   "security.closure.title": "Close account",
   "security.closure.typeToConfirm": "Type “{phrase}” to continue",
-  "security.title": "Account and security"
+  "security.title": "Account and security",
+  "devices.title": "Logged-in devices and sessions",
+  "devices.current": "This device",
+  "devices.revoke": "Sign out",
+  "devices.others": "Sign out all other devices",
+  "devices.confirmOne": "Sign out this device?",
+  "devices.confirmOthers": "Sign out all other devices?",
+  "devices.bind": "Generate WeChat binding code",
+  "devices.hint": "Enter this code in your WeChat Mini Program within 60 seconds. Do not share it.",
+  "devices.web": "Browser",
+  "devices.native": "Mobile app",
+  "devices.miniprogram": "WeChat Mini Program"
 }

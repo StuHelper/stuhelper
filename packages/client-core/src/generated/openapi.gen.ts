@@ -726,6 +726,17 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/oidc/mobile/login": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["oidcMobileLogin"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/oidc/start": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get?: never;
@@ -742,6 +753,105 @@ export interface paths {
         get: operations["session"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/sessions": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listMySessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/sessions/revoke-others": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["revokeOtherSessions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/sessions/{id}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["revokeMySession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/tokens": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["createTokenSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/tokens/exchange": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["exchangeAuthCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/tokens/refresh": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["refreshTokenSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/tokens/revoke": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["revokeTokenSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/wechat/bind-code": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["createWechatBindCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/wechat/login": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["wechatMiniProgramLogin"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2013,6 +2123,7 @@ export interface components {
         DecisionPage: { items: components["schemas"]["ReviewDecision"][]; next_id?: string; };
         DecisionReceipt: { id: string; revision: number; state: string; target_id: string; target_revision: number; target_state: string; };
         Department: { code: string; created_at: string; id: string; name: string; revision: number; status: string; updated_at: string; };
+        DeviceSession: { auth_kind: "cookie" | "bearer"; client_kind: "web" | "native" | "miniprogram"; created_at: string; current: boolean; device_label: string; expires_at: string; id: string; };
         Dimensions5Int64: { difficulty: number[]; grading: number[]; quality: number[]; recommendation: number[]; workload: number[]; };
         DimensionsFloat64: { difficulty: number; grading: number; quality: number; recommendation: number; workload: number; };
         DownloadTicketResult: { download_path: string; };
@@ -2054,6 +2165,7 @@ export interface components {
             title: string;
         };
         EditPost: { anonymous?: boolean; body?: string; expected_revision: number; linked_id?: string; linked_kind?: string; media_asset_ids?: string[] | null; mutual_aid?: components["schemas"]["MutualAid"]; tags?: string[] | null; title?: string; };
+        ExchangeInputBody: { client_kind: "native" | "miniprogram"; code: string; code_verifier: string; device_label?: string; redirect_uri: string; };
         ExpectedRevision: { expected_revision: number; };
         Facet: { count: number; id: string; name: string; slug?: string; };
         FavoriteChange: { affected: number; };
@@ -2142,6 +2254,7 @@ export interface components {
         Ratings: { difficulty: number; grading: number; quality: number; recommendation: number; workload: number; };
         ReasonInput: { reason?: string; };
         Receipt: { id: string; revision: number; short_code: string; state: string; task_id?: string; };
+        RefreshInputBody: { refresh_token: string; };
         ReportGroupBody: { category?: string; kind: "report" | "appeal"; reason: string; };
         RequestBody: { category?: string; kind: "report" | "delete_request" | "appeal"; reason: string; };
         Resource: { campus: string; course_id: string; course_name: string; directory_id?: string; history?: components["schemas"]["Version"][] | null; id: string; mine: boolean; revision: number; school: string; short_code: string; state: string; teacher_id?: string; term_id?: string; uploader: string | null; version: components["schemas"]["Version"]; };
@@ -2174,6 +2287,7 @@ export interface components {
         ReviewTrend: { averages: components["schemas"]["DimensionsFloat64"]; review_count: number; term_id: string; term_name: string; };
         ReviewVotesPage: { items: components["schemas"]["MyReviewVote"][]; next_cursor?: string; };
         Revision: { revision: number; };
+        RevokeInputBody: { access_token?: string; refresh_token?: string; };
         RoleChange: { code: string; permissions: string[]; reason?: string; };
         RolesRow: { code: string; id: string; is_system: boolean; permissions: string[] | null; };
         School: { code: string; created_at: string; description: string; english_name: string; id: string; name: string; revision: number; short_name: string; slug: string; status: string; updated_at: string; };
@@ -2236,6 +2350,8 @@ export interface components {
         TeachersPage: { facets: components["schemas"]["TeacherFacets"]; items: components["schemas"]["TeacherItem"][]; next_cursor: string; total: number; };
         Term: { code: string; ends_on: string; id: string; name: string; revision: number; school_id: string; starts_on: string; status: "active" | "inactive"; };
         Terms: { accepted: boolean; document_key: string; version: string; };
+        TokenLoginBody: { client_kind: "native" | "miniprogram"; device_label?: string; password: string; username: string; };
+        TokenPair: { access_token: string; expires_in: number; refresh_expires_in: number; refresh_token: string; token_type: string; };
         UnavailablePost: { id: string; short_code: string; unavailable_reason: "linked_target_unavailable"; };
         UnreadByBox: { interaction: number; review: number; system: number; };
         UnreadSummary: { by_box: components["schemas"]["UnreadByBox"]; count: number; latest_updated_at?: string; };
@@ -2265,6 +2381,8 @@ export interface components {
         VoteResult: { downvotes: number; upvotes: number; vote: number; };
         WebhookDelivery: { app_id: string; attempt_count: number; created_at: string; delivered_at?: string; error_code: string; event_type: string; http_status: number; id: string; status: "pending" | "retrying" | "delivered" | "failed"; webhook_id: string; };
         WebhookDeliveryPage: { items: components["schemas"]["WebhookDelivery"][]; next_cursor?: string; };
+        WechatBindCode: { bind_code: string; expires_in: number; };
+        WechatInputBody: { bind_code?: string; code: string; device_label?: string; };
     };
     responses: never;
     parameters: never;
@@ -2627,7 +2745,7 @@ export interface operations {
     };
     listModerationTasks: {
         parameters: {
-            query?: { school?: string; campus?: string; module?: string; state?: "waiting" | "decided" | "failed"; content_kind?: string; category?: string; q?: string; after_id?: string; limit?: number; };
+            query?: { school?: string; campus?: string; module?: string; state?: "waiting" | "decided" | "failed"; content_kind?: string; category?: string; q?: string; target_id?: string; after_id?: string; limit?: number; };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3782,6 +3900,25 @@ export interface operations {
             };
         };
     };
+    oidcMobileLogin: {
+        parameters: {
+            query: { redirect_uri: string; client_kind?: "native" | "miniprogram"; code_challenge: string; code_challenge_method?: "S256"; state: string; };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            302: {
+                headers: { Location?: string; "Set-Cookie"?: string; [name: string]: unknown; };
+                content?: never;
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
     startOIDC: {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         requestBody: {
@@ -3805,6 +3942,147 @@ export interface operations {
             200: {
                 headers: { [name: string]: unknown; };
                 content: { "application/json": components["schemas"]["Principal"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listMySessions: {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["DeviceSession"][] | null; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    revokeOtherSessions: {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: { [name: string]: unknown; };
+                content?: never;
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    revokeMySession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: { [name: string]: unknown; };
+                content?: never;
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    createTokenSession: {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        requestBody: {
+            content: { "application/json": components["schemas"]["TokenLoginBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["TokenPair"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    exchangeAuthCode: {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        requestBody: {
+            content: { "application/json": components["schemas"]["ExchangeInputBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["TokenPair"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    refreshTokenSession: {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        requestBody: {
+            content: { "application/json": components["schemas"]["RefreshInputBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["TokenPair"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    revokeTokenSession: {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        requestBody: {
+            content: { "application/json": components["schemas"]["RevokeInputBody"]; };
+        };
+        responses: {
+            204: {
+                headers: { [name: string]: unknown; };
+                content?: never;
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    createWechatBindCode: {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["WechatBindCode"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    wechatMiniProgramLogin: {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        requestBody: {
+            content: { "application/json": components["schemas"]["WechatInputBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["TokenPair"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };
@@ -5205,7 +5483,7 @@ export interface operations {
             cookie?: never;
         };
         requestBody: {
-            content: { "application/octet-stream": Blob; };
+            content: { "application/octet-stream": Blob | ArrayBuffer; };
         };
         responses: {
             200: {
@@ -5226,7 +5504,7 @@ export interface operations {
             cookie?: never;
         };
         requestBody: {
-            content: { "application/octet-stream": Blob; };
+            content: { "application/octet-stream": Blob | ArrayBuffer; };
         };
         responses: {
             200: {

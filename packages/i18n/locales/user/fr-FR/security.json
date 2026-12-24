@@ -9,5 +9,16 @@
   "security.closure.submit": "Envoyer la demande de fermeture",
   "security.closure.title": "Fermer le compte",
   "security.closure.typeToConfirm": "Saisissez « {phrase} » pour continuer",
-  "security.title": "Compte et sécurité"
+  "security.title": "Compte et sécurité",
+  "devices.title": "Appareils et sessions connectés",
+  "devices.current": "Cet appareil",
+  "devices.revoke": "Déconnecter",
+  "devices.others": "Déconnecter tous les autres appareils",
+  "devices.confirmOne": "Déconnecter cet appareil ?",
+  "devices.confirmOthers": "Déconnecter tous les autres appareils ?",
+  "devices.bind": "Générer un code de liaison WeChat",
+  "devices.hint": "Saisissez ce code dans votre mini-programme WeChat sous 60 secondes. Ne le partagez pas.",
+  "devices.web": "Navigateur",
+  "devices.native": "Application mobile",
+  "devices.miniprogram": "Mini-programme WeChat"
 }

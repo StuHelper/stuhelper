@@ -9,5 +9,16 @@
   "security.closure.submit": "Отправить заявку",
   "security.closure.title": "Закрыть аккаунт",
   "security.closure.typeToConfirm": "Введите «{phrase}», чтобы продолжить",
-  "security.title": "Аккаунт и безопасность"
+  "security.title": "Аккаунт и безопасность",
+  "devices.title": "Устройства и активные сеансы",
+  "devices.current": "Это устройство",
+  "devices.revoke": "Завершить сеанс",
+  "devices.others": "Выйти на всех других устройствах",
+  "devices.confirmOne": "Завершить сеанс на этом устройстве?",
+  "devices.confirmOthers": "Выйти на всех остальных устройствах?",
+  "devices.bind": "Создать код привязки WeChat",
+  "devices.hint": "Введите код в своей мини-программе WeChat в течение 60 секунд. Никому его не сообщайте.",
+  "devices.web": "Браузер",
+  "devices.native": "Мобильное приложение",
+  "devices.miniprogram": "Мини-программа WeChat"
 }

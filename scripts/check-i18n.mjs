@@ -103,6 +103,11 @@ export function checkStaticKeys(sources, keys, locale) {
   }
 }
 
+export function inTier(path, tier) {
+  const apps = tier === 'admin' ? ['admin'] : ['web', 'miniprogram', 'native']
+  return path.startsWith('packages/') || apps.some((app) => path.startsWith('apps/' + app + '/'))
+}
+
 if (import.meta.main) {
   const dynamic = read('packages/i18n/dynamic-i18n-keys.gen.json')
   const sources = [...scanSources('apps'), ...scanSources('packages')]
@@ -110,8 +115,7 @@ if (import.meta.main) {
     const dir = root + '/' + tier
     assert.deepEqual(readdirSync(dir).sort(), [...locales].sort())
     const domains = dictionaries(dir + '/zh-CN')
-    const excluded = tier === 'admin' ? 'apps/web/' : 'apps/admin/'
-    const relevant = sources.filter(({ path }) => !path.startsWith(excluded))
+    const relevant = sources.filter(({ path }) => inTier(path, tier))
     const required = [
       ...(tier === 'user'
         ? [

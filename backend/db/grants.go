@@ -81,6 +81,7 @@ var Grants = []GrantSpec{
 	{"TABLE", "platform.role_permissions", "SELECT, INSERT, DELETE"},
 	{"TABLE", "platform.role_bindings", "SELECT, INSERT, DELETE"},
 	{"TABLE", "identity.sessions", write},
+	{"TABLE", "identity.auth_exchange_codes", write},
 	{"TABLE", "platform.policies", "SELECT, INSERT, UPDATE"},
 	{"TABLE", "platform.audit_logs", "SELECT, INSERT"},
 	{"TABLE", "platform.idempotency_replays", write},

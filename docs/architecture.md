@@ -9,7 +9,7 @@
 ### 后端分层
 
 - 领域实现统一放在 `backend/internal/domains/`。14 个领域为 `admin`、`auth`、`identity`、`catalog`、`moderation`、`reviews`、`storage`、`media`、`resources`、`community`、`groups`、`favorites`、`notifications` 和 `openplatform`。同级 `system` 服务提供能力列表和就绪检查。搜索由目录域的 `SearchExtension` 汇集各域结果。
-- `pkg/app` 只负责组装和公开 SDK。`app.New` 传入的 `builtins` 工厂为每次构建创建 17 个内建扩展实例，其中 8 个实现 `CloseAccount`。同一次构建的路由、审核、任务和清理共用这些实例。目录通过注入函数取得评课阈值。存储实例由媒体、资料和社区共用。
+- `pkg/app` 只负责组装和公开 SDK。`app.New` 传入的 `builtins` 工厂为每次构建创建 18 个内建扩展实例，其中 8 个实现 `CloseAccount`。同一次构建的路由、审核、任务和清理共用这些实例。目录通过注入函数取得评课阈值。存储实例由媒体、资料和社区共用。
 - `internal/appcore` 处理注册、会话、协议、授权、策略、审核调度、幂等、审计与 River 任务。`GuardHook` 按注册顺序执行。学期、评分、附件规则和对象接口等共享代码放在独立的内部包。
 - `.golangci.yml` 的 6 条 depguard 规则约束依赖方向。数据层不能依赖上层，内部包不能反向导入 SDK，内核只可引用指定的平台域，SDK 不写业务查询，共享包不引用领域，业务域之间通过组合根注入依赖。精确例外以配置为准。
 - `testpg.Run` 在每个 Go 测试进程内管理 PostgreSQL 18 实例。相同迁移与种子共用模板，支持并行克隆。每个用例独享数据库、运行角色和存储目录，验证真实迁移对象与受限权限。
@@ -29,6 +29,9 @@
 - **Go 后端**：HTTP 层采用 `Huma v2 + Chi`，由 Go 结构体统一声明参数校验、OpenAPI 3.1 文档与 RFC 9457 错误响应（`CacheNoStore` 及写接口直通底层流式 `ResponseWriter`，支持大文件与流式传输）；数据访问采用 `pgx/v5 + sqlc + Goose`；依赖注入与生命周期由 `Fx` 管理；异步事务任务统一交给 `River`，不再另建自定义 Outbox 表或轮询重试机制。
 - **登录认证与外部身份**：
   - 公开核心以 `golang.org/x/oauth2` 与 `github.com/coreos/go-oidc/v3` 实现 BFF OIDC 授权码登录。登录态校验使用短时签名 Cookie、`state`、`nonce` 和 PKCE `S256`。服务端通过 Discovery 和 JWKS 验证 ID Token，浏览器只接收本地会话与 CSRF Cookie。
+  - 第一方移动会话使用独立的 Bearer 凭据。访问令牌有效期为 30 分钟，刷新令牌有效期为 30 天。轮换后旧令牌对立即失效，重放旧刷新令牌会吊销整个令牌族。设备列表以刷新截止时间显示移动会话有效期。浏览器 Cookie 会话仍为 12 小时。非公开接口拒绝同时携带两种凭据的请求。
+  - `STUHELPER_MOBILE_REDIRECT_URIS` 是以逗号分隔的精确回调地址列表。系统浏览器发起 OIDC 登录后，服务端只把 60 秒内可用的一次性码和应用的 `state` 带回应用。兑换时校验客户端类型、原始回调地址和 PKCE S256。
+  - 同时配置 `STUHELPER_WECHAT_APP_ID` 和 `STUHELPER_WECHAT_APP_SECRET` 启用 `auth.wechat_mp`，缺一时启动失败。只有回环测试环境可把 `STUHELPER_WECHAT_API_BASE` 指向回环模拟服务。已有账号在安全页生成的 60 秒绑定码仅供微信登录使用。绑定不允许覆盖其他账号的微信身份。
   - 扩展侧如需调用特定身份服务商的管理 API，直接引入对应官方 SDK，不手写 HTTP 请求拼接或自研上游缓存层。
 - **搜索**：PostgreSQL 18 的 `extensions` Schema 单独安装 `pg_trgm`，运行角色只可使用该 Schema 和执行扩展函数。业务对象白名单仍只覆盖五个业务 Schema。`core.search_tokens` 为文档索引保留词内单字和相邻双字。查询时，单字词由 `core.search_query_tokens` 保留，多字词只生成相邻双字。经 GIN 索引筛选后，用 `strpos` 核对。三字符以上可做相似度检索。应用连接将 `pg_trgm.word_similarity_threshold` 设为 `0.45`，资料搜索和浏览用 `<%` 匹配短码、标题、正文和标签的组合索引。学校、课程和教师仍要求词相似度大于 `0.8`。资料按短码、标题、前缀、正文匹配和 `ts_rank_cd` 排序。生成列和索引用不可变的 `core.join_text(text[])` 按原序连接文本，避免 `array_to_string` 的稳定性限制。
 ### 前端、请求与多语言
@@ -65,7 +68,7 @@ M6 正式迁入存量数据前，开发期结构调整合并到初始迁移。�
 - **会话隔离**：每个标签页在 `/api/v1/auth/session` 确认主体时绑定 CSRF Cookie 快照。写操作及挑战重试在发送前核对快照，缺失或变化就中止并重新查询会话。登录、退出与切号通过 `BroadcastChannel('stuhelper:auth')` 通知其他标签页，不传令牌。页面在 `focus` 和 `pageshow` 时也核对 Cookie。换号、会话失效或 403 复核失败时递增 `sessionEpoch`，清空 HTTP、查询、变更缓存和表单。403 复核确认主体未变时保留编辑和错误提示。
 - **多层级作用域**：角色绑定维度为 `(school, campus, module, group_id)`（`*` 表示通配），支持全站、全校、单校区及单校区单模块版主等精细授权。非超级管理员向下委派权限时，严格校验目标权限点与作用域均为自身子集，且不允许委派 `platform.*` 权限。
 - **启动期路由自检**：所有接口统一通过 `app.Register` 注册。启动时校验每条路由的 `Auth`、`Cache`、`Guard` 与 `Consent`。Admin 路由还必须声明 `Permission` 与 `Scope`，缺项即拒绝启动。核心和扩展路由共同决定权限种子、OpenAPI 元数据和动态多语言键。
-- **多校上下文传参（RFC 9110 / AIP-122）**：所有接口统一经 URI 传递学校标识——归属学校的业务接口走 URL 路径（`/api/v1/schools/{school}/...`），后台策略、绑定、审计与审核查询统一走可选查询参数 `?school=`（配合 `campus`、`module`、`group_id`），策略写入按请求体中的学校鉴权；全仓禁用 `X-School-ID` 等隐式自定义业务上下文请求头，私有响应 `Vary` 收敛为 `Cookie, Accept-Language`。
+- **多校上下文传参（RFC 9110 / AIP-122）**：所有接口统一经 URI 传递学校标识——归属学校的业务接口走 URL 路径（`/api/v1/schools/{school}/...`），后台策略、绑定、审计与审核查询统一走可选查询参数 `?school=`（配合 `campus`、`module`、`group_id`），策略写入按请求体中的学校鉴权；全仓禁用 `X-School-ID` 等隐式自定义业务上下文请求头，私有响应 `Vary` 收敛为 `Cookie, Authorization, Accept-Language`。
 - **审核台控制面与内容适配器分离**：平台审核调度层（`backend/internal/appcore/moderation.go`）只管理统一工单状态机、单号、审计、幂等与多模块权限收敛（统一权限 `moderation.decide` + 四维 `module` 作用域），不得直接查询或锁定任何具体业务内容表；各内容模块实现 `ModerationHandler`（`LockTargets`、`LoadPreview`、`ApplyDecision` 返回更新后的 `(targetRevision, targetState)`），评课专属直管接口保留 `/api/v1/admin/reviews*` 与 `reviews.moderate` 权限。
 - **审核检索与加锁顺序**：`reviews_admin.go` 承担评课管理路由。通用 `moderation.go` 不依赖评课域，`moderation.sql` 不访问 `core.reviews`。内容方在入队时提供 `platform.moderation_tasks.search_text`，评课使用短码、标题和正文，编辑同步刷新待审任务。批量审核按本批次中各适配器最小的 `ContentKind` 排序，每个适配器接收一次去重、升序排列的目标 ID。社区先按 ID 升序锁定所有目标帖子和评论所属帖子，再按 ID 升序锁定评论。
 - 批量审核、最终注销和目录变更遵循同一套**跨模块写入锁序**，依次处理社区、群组、资料、评课、收藏、媒体、通知中涉及的模块。注销和目录变更共用内置扩展的注册顺序。涉及的账号、学校和目录行先加锁。评课锁完成后，按 `(target_kind, target_id)` 升序锁定评分统计行，目录合并同时覆盖来源和目标。注销和目录变更在各模块获取内容锁后，同事务完成审核任务更新。资料和收藏项按 ID 升序锁定。评课先锁根评价，再锁回复，各自按 ID 升序。教师合并一次锁定直接评价该教师的记录和通过 `review_teachers` 关联的课程评价。评课关联和待审任务先于追评、草稿处理。目录合并持有学校行的 `FOR NO KEY UPDATE` 锁，与目录写入及 `FOR SHARE` 互斥，同时允许审核决策插入时的学校外键检查。
@@ -74,14 +77,14 @@ M6 正式迁入存量数据前，开发期结构调整合并到初始迁移。�
 ### 写入与账号生命周期
 
 - `UserWritePolicy` 约束用户写入。事务内先锁账号，再锁内容。`UserActiveOnly` 拒绝冷静期写入并返回 `403 forbidden`。`UserAllowClosing` 允许未到期账号取消注销、管理收件箱、撤回本人内容和删除自己的草稿或未完成上传。幂等回放同样复核，账号到期后两种策略都拒绝写入。
-- 最终注销时，评课模块清理草稿、撤回未公开的评课和回复、终止待审追评与对应工单。资料模块同时关闭待审删除和申诉。每个账号单独提交，失败汇总交由 River 重试。会话过期或吊销满 7 天后清理，已完成暂存清理的上传记录保留 1 天。清理作业每小时运行，每批最多删除 1,000 条。
+- 最终注销时，评课模块清理草稿、撤回未公开的评课和回复、终止待审追评与对应工单。资料模块同时关闭待审删除和申诉。每个账号单独提交，失败汇总交由 River 重试。会话过期或吊销满 7 天后清理，轮换记录至少保留到原刷新期限。过期或已用满 24 小时的交换码由同一作业清理。已完成暂存清理的上传记录保留 1 天。清理作业每小时运行，每批最多删除 1,000 条。
 - 本地密码登录按直接连接的来源 IP 以及该 IP 与归一化用户名的组合分别使用进程内令牌桶，单个来源最多占两个并发名额，总共最多占用三个。超限返回 `429 rate_limited` 和 `Retry-After`。各进程计数独立。
 - `moderation.ViolationCategories` 统一定义 24 个违规分类及其顺序。OpenAPI 枚举生成 `@stuhelper/client-core` 的 `VIOLATION_CATEGORIES`，后端从同一份定义导出用户端名称、提示和管理端分类的动态翻译键。审核举报和裁决的非空分类统一经 `moderation.CategoryCode` 校验，公开评课不携带裁决原因。收件箱未读摘要的 `latest_updated_at` 是未过期未读记录中最近一次更新时间，无未读记录时省略。
 
 ### 安全威胁模型（核心防御标尺）
 
 1. **校园公用电脑与浏览器状态残留**：假设前一名用户在图书馆或机房公用电脑上断网提交登录/退出、触发 `401/403` 或直接离开后，另一名用户接着操作——所有 Mutation 全局禁用离线暂停与自动重试（`networkMode: 'always', retry: false`），密码绝不进入 TanStack `variables`/`MutationCache`；终止性 `401/403` 在收到响应头后立即清空 L1 查询与活跃观察者数据（可恢复风控挑战由独立挑战协议处理，等待期间的保护与会话切换在接入真实风控时闭环）；主动退出立即同步清理本地会话与缓存，服务端退出失败时明确提示并支持重试。
-2. **跨站请求与敏感缓存**：所有写请求强制校验来源（`Origin`），依赖已登录会话的写请求同时校验 CSRF 令牌；敏感响应强制 `Cache-Control: no-store`，私有 `ETag` 绑定主体、学校、语言与响应体。
+2. **跨站请求与敏感缓存**：浏览器 Cookie 写请求强制校验唯一的允许来源（`Origin`）和双提交 CSRF 令牌。Bearer 写请求和声明 `AllowNoOrigin` 的公开接口允许省略来源，提供来源时必须唯一且在允许列表内。微信客户端的 PATCH 可经 POST 和精确的 `X-HTTP-Method-Override: PATCH` 进入同一条路由；敏感响应强制 `Cache-Control: no-store`，私有 `ETag` 绑定主体、学校、语言与响应体。
 3. **数据库运行角色越权与审计篡改**：受限运行角色仅拥有被显式分类的信任域对象权限，无超级权限、无 Schema、表、列、序列和函数级 `PUBLIC` 残留、无审计表表级或列级改写/删除/截断权限。
 4. **开发与测试能力外泄**：演示种子仅限本地源隔离库迁移时显式开启，服务运行期拒绝开启 `DevSeed`。本地密码登录由独立的 `STUHELPER_LOCAL_AUTH` 开关控制，默认关闭。
 5. **契约漂移与扩展冲突**：单实例扩展 Hook 重复注册在启动期直接报错，合并扩展契约时校验核心路径、参数、组件与安全方案不被静默覆盖。
@@ -138,5 +141,5 @@ PostgreSQL 18 的 `core.visible_*` 视图统一定义公开可见性，收藏通
 | Hardening | 已完成 | 依赖约束、并发锁序、权限复核、会话隔离、分包、生成与测试门禁 |
 | M3d | 已完成 | 校园群组（`groups`）和开放平台（`open_platform`） |
 | M4 | 计划 | 扩展接入与运维验收。复核 `contentOverlay` 和 `guardChallengeHandler` 的实际调用，拟接入 `/metrics`、`SENTRY_DSN` 和 `UMAMI`。这些端点和配置当前未实现。 |
-| M5 | 计划 | 小程序、竖屏轻审核和原生端接入，在真实设备验证会话、权限与多语言 |
+| M5 | 进行中 | M5a 提供跨端认证、Web 上下文审核和管理端竖屏轻审核。小程序与原生应用及真机验证留待 M5b、M5c |
 | M6 | 计划 | 一次性离线迁移、脱敏演练、全量对账与切流 |

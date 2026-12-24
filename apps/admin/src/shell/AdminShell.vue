@@ -39,6 +39,7 @@ const collapsed = ref(false)
 const drawer = ref(false)
 const media = window.matchMedia('(max-width: 767px)')
 const mobile = ref(media.matches)
+const compact = computed(() => mobile.value && route.path === '/moderation/triage' && props.current)
 function syncLayout() {
   mobile.value = media.matches
   drawer.value = false
@@ -144,7 +145,7 @@ function close(path: string) {
       </div>
     </Drawer>
     <Layout class="min-w-0 bg-background-deep!" :inert="drawer">
-      <LayoutHeader
+      <LayoutHeader v-if="!compact"
         class="sticky! top-0 z-20 flex !h-14 items-center justify-between gap-2 border-b border-border !bg-header/90 !px-3 backdrop-blur-md"
       >
         <div class="flex min-w-0 items-center gap-2">
@@ -186,12 +187,12 @@ function close(path: string) {
         <div class="flex shrink-0 items-center gap-1.5"><slot name="tools" /></div>
       </LayoutHeader>
       <div
-        v-if="mobile && menus.length"
+        v-if="mobile && menus.length && !compact"
         class="flex items-center gap-2 border-b border-border bg-header/80 px-3 py-1.5"
       >
         <SchoolSwitcher :key="principal.id" />
       </div>
-      <div v-if="visited.length" class="tabs" data-testid="tabs">
+      <div v-if="visited.length && !compact" class="tabs" data-testid="tabs">
         <div v-for="item of visited" :key="item.path" :class="{ active: route.path === item.path }">
           <RouterLink :to="target(item.path)">{{ t(item.meta.title) }}</RouterLink>
           <button

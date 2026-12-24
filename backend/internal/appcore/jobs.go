@@ -51,7 +51,10 @@ func (w *sessionReaper) Work(ctx context.Context, _ *river.Job[expireSessions]) 
 	if err := PurgeBatches(ctx, sqlc.New(w.pool).ExpireSessions); err != nil {
 		return err
 	}
-	return PurgeBatches(ctx, sqlc.New(w.pool).ExpireRevoked)
+	if err := PurgeBatches(ctx, sqlc.New(w.pool).ExpireRevoked); err != nil {
+		return err
+	}
+	return PurgeBatches(ctx, sqlc.New(w.pool).ExpireExchangeCodes)
 }
 
 type jobErrors struct{}
@@ -107,6 +110,9 @@ func FinalizeExpiredClosures(ctx context.Context, pool *pgxpool.Pool, ext ...Ext
 					return err
 				}
 				if err = q.DeleteUserIdentities(ctx, uid); err != nil {
+					return err
+				}
+				if err = q.DeleteUserExchangeCodes(ctx, uid); err != nil {
 					return err
 				}
 				if err = q.RevokeUserSessions(ctx, uid); err != nil {

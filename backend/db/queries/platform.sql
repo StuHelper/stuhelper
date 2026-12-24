@@ -65,11 +65,11 @@ DELETE FROM platform.idempotency_replays WHERE ctid=ANY(ARRAY(
 
 -- name: ExpireSessions :execrows
 DELETE FROM identity.sessions WHERE ctid=ANY(ARRAY(
- SELECT ctid FROM identity.sessions WHERE expires_at<=now()-interval '7 days' ORDER BY expires_at LIMIT 1000 FOR UPDATE SKIP LOCKED));
+ SELECT ctid FROM identity.sessions WHERE coalesce(refresh_expires_at,expires_at)<=now()-interval '7 days' ORDER BY expires_at LIMIT 1000 FOR UPDATE SKIP LOCKED));
 
 -- name: ExpireRevoked :execrows
 DELETE FROM identity.sessions WHERE ctid=ANY(ARRAY(
- SELECT ctid FROM identity.sessions WHERE revoked_at<=now()-interval '7 days' ORDER BY revoked_at LIMIT 1000 FOR UPDATE SKIP LOCKED));
+ SELECT ctid FROM identity.sessions WHERE revoked_at<=now()-interval '7 days' AND (rotated_at IS NULL OR refresh_expires_at<=now()) ORDER BY revoked_at LIMIT 1000 FOR UPDATE SKIP LOCKED));
 
 -- name: DeleteUserBindings :exec
 DELETE FROM platform.role_bindings WHERE user_id=sqlc.arg(uid)::text::uuid;

@@ -27,10 +27,16 @@ SELECT id,sqlc.arg(token_hash)::bytea,sqlc.arg(csrf_token)::text,now()+interval 
 FROM locked WHERE status <> 'disabled'
     AND (closure_effective_at IS NULL OR closure_effective_at > clock_timestamp());
 
--- name: Lookup :one
-SELECT u.id::text AS uid, u.username, u.display_name, u.closure_effective_at, s.csrf_token
+-- name: LookupCookie :one
+SELECT u.id::text AS uid, u.username, u.display_name, u.closure_effective_at, s.csrf_token, s.id::text AS session_id
 FROM identity.sessions s JOIN identity.users u ON u.id=s.user_id
-WHERE s.token_hash=$1 AND s.expires_at>now() AND s.revoked_at IS NULL
+WHERE s.auth_kind='cookie' AND s.token_hash=$1 AND s.expires_at>now() AND s.revoked_at IS NULL
+AND u.status <> 'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now());
+
+-- name: LookupBearer :one
+SELECT u.id::text AS uid, u.username, u.display_name, u.closure_effective_at, s.csrf_token, s.id::text AS session_id
+FROM identity.sessions s JOIN identity.users u ON u.id=s.user_id
+WHERE s.auth_kind='bearer' AND s.token_hash=$1 AND s.expires_at>now() AND s.revoked_at IS NULL
 AND u.status <> 'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now());
 
 -- name: Logout :exec

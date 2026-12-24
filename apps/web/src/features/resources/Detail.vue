@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import QuickModeration from '../moderation/QuickModeration.vue'
 import { useVisibleContent } from '../../shared/composables/visibleContent'
 import FavoriteButton from '../favorites/FavoriteButton.vue'
 import { computed, ref, watch } from 'vue'
@@ -83,7 +84,10 @@ const send = useScopedMutation<Schema['RequestBody']>(async (http, body, key) =>
     >
       <template v-if="r">
         <PageHeader :title="r.version.title" back="/resources" :back-label="t('resources.title')">
-          <template #actions><FavoriteButton kind="resource" :id="r.id" /></template>
+          <template #actions>
+            <FavoriteButton kind="resource" :id="r.id" />
+            <QuickModeration module="resources" :target="r" />
+          </template>
           <div class="muted">
             {{ r.course_name }} · <bdi>{{ r.uploader ?? t('common.unknown') }}</bdi> ·
             {{ r.version.tags?.join(' · ') }}

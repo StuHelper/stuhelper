@@ -90,6 +90,15 @@ type policyAdapter struct {
 	routes  map[*huma.Operation]routeEntry
 }
 
+func methodOverrideMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.Header.Get("X-HTTP-Method-Override") == http.MethodPatch && len(r.Header.Values("X-HTTP-Method-Override")) == 1 {
+			r.Method = http.MethodPatch
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func NewAPI(c Config) *API {
 	a := &API{cfg: c, specs: map[string]ModerationKindSpec{}, handlers: map[string]*registeredHandler{}}
 	if proxies, err := c.ParseTrustedProxies(); err == nil {
@@ -98,7 +107,7 @@ func NewAPI(c Config) *API {
 		a.FailRegistration(err)
 	}
 	router := chi.NewRouter()
-	router.Use(a.requestMiddleware)
+	router.Use(methodOverrideMiddleware, a.requestMiddleware)
 	a.adapter = &policyAdapter{Adapter: humachi.NewAdapter(router), api: a, routes: map[*huma.Operation]routeEntry{}}
 	cfg := huma.DefaultConfig("StuHelper", "1.0.0")
 	cfg.DocsPath, cfg.OpenAPIPath, cfg.SchemasPath = "", "", ""
@@ -241,7 +250,7 @@ type requestKey struct{}
 
 type Session struct {
 	Principal
-	token string
+	token, sessionID string
 }
 
 func Current(ctx context.Context) Principal { return ctx.Value(requestKey{}).(Session).Principal }
@@ -299,7 +308,22 @@ func resolveSchoolPath(r *http.Request, hctx huma.Context, op *huma.Operation) (
 func (a *API) authorize(r *http.Request, hctx huma.Context, op *huma.Operation, p RoutePolicy) (Session, string, *Problem) {
 	var s Session
 	unsafe := r.Method == "POST" || r.Method == "PUT" || r.Method == "PATCH" || r.Method == "DELETE"
-	if unsafe && !p.AllowNoOrigin {
+	bearer := false
+	if p.Auth != Public {
+		s.token = cookie(r, "stuhelper_session")
+		for _, header := range r.Header.Values("Authorization") {
+			scheme, value, _ := strings.Cut(header, " ")
+			if !strings.EqualFold(scheme, "Bearer") {
+				continue
+			}
+			if _, err := r.Cookie("stuhelper_session"); err == nil || len(r.Header.Values("Authorization")) != 1 {
+				return s, "", NewError(403, "csrf", "Ambiguous credentials")
+			}
+			bearer = true
+			s.token = strings.TrimSpace(value)
+		}
+	}
+	if unsafe && ((!p.AllowNoOrigin && !bearer) || len(r.Header.Values("Origin")) > 0) {
 		origins := r.Header.Values("Origin")
 		if len(origins) != 1 || origins[0] == "" || !slices.Contains(strings.Split(a.cfg.Origins, ","), origins[0]) {
 			return s, "", NewError(403, "csrf", "Origin rejected")
@@ -307,8 +331,8 @@ func (a *API) authorize(r *http.Request, hctx huma.Context, op *huma.Operation, 
 	}
 	var csrf string
 	if p.Auth != Public {
-		s.token = cookie(r, "stuhelper_session")
-		u, err := a.auth.Session(r.Context(), s.token)
+		u, err := a.auth.Session(r.Context(), s.token, bearer)
+		s.sessionID = u.SessionID
 		s.Principal = Principal{ID: u.Uid, Username: u.Username, DisplayName: u.DisplayName, Permissions: []string{}, Grants: []Grant{}}
 		if u.ClosureEffectiveAt.Valid {
 			s.ClosureEffectiveAt = &u.ClosureEffectiveAt.Time
@@ -329,7 +353,7 @@ func (a *API) authorize(r *http.Request, hctx huma.Context, op *huma.Operation, 
 			}
 		}
 	}
-	if unsafe && p.Auth != Public {
+	if unsafe && p.Auth != Public && !bearer {
 		token := []byte(csrf)
 		match := subtle.ConstantTimeCompare(token, []byte(cookie(r, "stuhelper_csrf"))) & subtle.ConstantTimeCompare(token, []byte(r.Header.Get("X-CSRF-Token")))
 		if csrf == "" || match != 1 {
@@ -458,7 +482,7 @@ func (a *API) dispatch(w http.ResponseWriter, r *http.Request, hctx huma.Context
 			locale := r.Header.Get("Accept-Language")
 			_, _ = fmt.Fprintf(hash, "v1\x00%s\x00%s\x00%s\x00", s.ID, school, locale)
 			w.Header().Set("Cache-Control", "private, no-cache")
-			w.Header().Set("Vary", "Cookie, Accept-Language")
+			w.Header().Set("Vary", "Cookie, Authorization, Accept-Language")
 		} else {
 			w.Header().Set("Cache-Control", "public, max-age=0, must-revalidate")
 		}

@@ -39,6 +39,7 @@ const icons: Record<string, typeof Blocks> = {
   'catalog.schools': Building2,
   'catalog.catalog': BookOpen,
   'page.moderation.queueTitle': ClipboardList,
+  'page.moderation.triageTitle': ClipboardList,
   'page.moderation.contentTitle': MessagesSquare,
 }
 </script>

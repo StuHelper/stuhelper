@@ -9,5 +9,16 @@
   "security.closure.submit": "削除を申請する",
   "security.closure.title": "アカウントの削除",
   "security.closure.typeToConfirm": "続けるには「{phrase}」と入力してください",
-  "security.title": "アカウントとセキュリティ"
+  "security.title": "アカウントとセキュリティ",
+  "devices.title": "ログイン中の端末とセッション",
+  "devices.current": "この端末",
+  "devices.revoke": "ログアウト",
+  "devices.others": "他のすべての端末からログアウト",
+  "devices.confirmOne": "この端末からログアウトしますか？",
+  "devices.confirmOthers": "他のすべての端末からログアウトしますか？",
+  "devices.bind": "WeChat連携コードを生成",
+  "devices.hint": "60秒以内にご自身のWeChatミニプログラムで入力してください。他の人には教えないでください。",
+  "devices.web": "ブラウザー",
+  "devices.native": "モバイルアプリ",
+  "devices.miniprogram": "WeChatミニプログラム"
 }

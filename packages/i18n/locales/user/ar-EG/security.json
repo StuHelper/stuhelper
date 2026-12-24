@@ -9,5 +9,16 @@
   "security.closure.submit": "إرسال طلب الإغلاق",
   "security.closure.title": "إغلاق الحساب",
   "security.closure.typeToConfirm": "اكتب «{phrase}» للمتابعة",
-  "security.title": "الحساب والأمان"
+  "security.title": "الحساب والأمان",
+  "devices.title": "الأجهزة والجلسات النشطة",
+  "devices.current": "هذا الجهاز",
+  "devices.revoke": "تسجيل الخروج",
+  "devices.others": "تسجيل الخروج من جميع الأجهزة الأخرى",
+  "devices.confirmOne": "هل تريد تسجيل الخروج من هذا الجهاز؟",
+  "devices.confirmOthers": "هل تريد تسجيل الخروج من جميع الأجهزة الأخرى؟",
+  "devices.bind": "إنشاء رمز ربط WeChat",
+  "devices.hint": "أدخل الرمز في برنامج WeChat المصغّر الخاص بك خلال 60 ثانية. لا تشاركه مع أحد.",
+  "devices.web": "المتصفح",
+  "devices.native": "تطبيق الهاتف",
+  "devices.miniprogram": "برنامج WeChat المصغّر"
 }

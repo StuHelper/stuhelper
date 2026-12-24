@@ -220,10 +220,37 @@ CREATE TABLE identity.sessions (
     user_id uuid NOT NULL REFERENCES identity.users(id),
     token_hash bytea UNIQUE NOT NULL,
     csrf_token text NOT NULL,
+    auth_kind text NOT NULL DEFAULT 'cookie' CHECK (auth_kind IN ('cookie','bearer')),
+    client_kind text NOT NULL DEFAULT 'web' CHECK (client_kind IN ('web','miniprogram','native')),
+    device_label text NOT NULL DEFAULT '' CHECK (char_length(device_label) <= 80),
+    refresh_token_hash bytea UNIQUE,
+    refresh_expires_at timestamptz,
+    token_family_id uuid,
+    rotated_at timestamptz,
+    CHECK ((auth_kind='cookie' AND refresh_token_hash IS NULL AND refresh_expires_at IS NULL AND token_family_id IS NULL)
+        OR (auth_kind='bearer' AND refresh_token_hash IS NOT NULL AND refresh_expires_at IS NOT NULL AND token_family_id IS NOT NULL)),
     expires_at timestamptz NOT NULL,
     revoked_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE INDEX sessions_family ON identity.sessions(token_family_id) WHERE token_family_id IS NOT NULL;
+CREATE INDEX sessions_user_active ON identity.sessions(user_id,created_at DESC) WHERE revoked_at IS NULL;
+
+CREATE TABLE identity.auth_exchange_codes (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    code_hash bytea UNIQUE NOT NULL,
+    user_id uuid NOT NULL REFERENCES identity.users(id),
+    client_kind text NOT NULL CHECK (client_kind IN ('miniprogram','native')),
+    purpose text NOT NULL CHECK (purpose IN ('oidc_mobile','wechat_bind')),
+    redirect_uri text NOT NULL DEFAULT '',
+    code_challenge text NOT NULL,
+    expires_at timestamptz NOT NULL,
+    used_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX auth_exchange_codes_expiry ON identity.auth_exchange_codes(expires_at);
+CREATE INDEX auth_exchange_codes_user ON identity.auth_exchange_codes(user_id);
 
 CREATE INDEX sessions_user ON identity.sessions(user_id);
 CREATE INDEX sessions_expiry ON identity.sessions(expires_at);

@@ -41,7 +41,7 @@ func run() error {
 		}
 		return runSpec(*spec, *grep)
 	}
-	for _, required := range []string{"auth-profile.spec.mjs", "catalog-search.spec.mjs", "sso.spec.mjs"} {
+	for _, required := range []string{"auth-profile.spec.mjs", "catalog-search.spec.mjs", "sso.spec.mjs", "mobile-triage.spec.mjs", "multi-client-session.spec.mjs"} {
 		if !slices.Contains(files, "e2e/"+required) {
 			return fmt.Errorf("missing %s", required)
 		}
@@ -132,6 +132,7 @@ func runSpec(spec, grep string) error {
 		"STUHELPER_OIDC_CLIENT_ID=browser",
 		"STUHELPER_OIDC_CLIENT_SECRET="+secret,
 		"STUHELPER_OIDC_REDIRECT_URL="+callback,
+		"STUHELPER_MOBILE_REDIRECT_URIS=http://127.0.0.1:4311/campus",
 		"STUHELPER_DEV_SEED=0",
 		"STUHELPER_RUNTIME_ROLE="+d.Role,
 		"STUHELPER_CURSOR_KEY="+rand.Text()+rand.Text(),
@@ -164,6 +165,34 @@ func runSpec(spec, grep string) error {
 		return nil
 	}
 	switch spec {
+	case "multi-client-session.spec.mjs":
+		var complete bool
+		err = p.QueryRow(ctx, `SELECT EXISTS (
+ SELECT FROM identity.auth_exchange_codes c JOIN identity.sessions s ON c.user_id=s.user_id
+ JOIN identity.user_identities i ON i.user_id=c.user_id
+ WHERE c.used_at IS NOT NULL AND c.purpose='oidc_mobile' AND c.client_kind='native'
+ AND i.issuer=$1 AND i.subject='student' AND s.auth_kind='bearer' AND s.revoked_at IS NOT NULL
+ AND s.device_label='E2E phone' AND NOT EXISTS(SELECT FROM identity.sessions active
+ WHERE active.user_id=c.user_id AND active.auth_kind='bearer' AND active.revoked_at IS NULL))`, provider.URL).Scan(&complete)
+		if err != nil {
+			return err
+		}
+		if !complete {
+			return errors.New("missing consumed mobile code or revoked bearer session")
+		}
+		log.Print("PG18 confirmed mobile code consumption and remote session revocation")
+	case "mobile-triage.spec.mjs":
+		var complete bool
+		err = p.QueryRow(ctx, `SELECT EXISTS(SELECT FROM platform.audit_logs WHERE action='community.author.read' AND reason='Triage audit')
+ AND EXISTS(SELECT FROM platform.audit_logs WHERE action='community.moderate')
+ AND EXISTS(SELECT FROM platform.moderation_decisions WHERE reason='Triage decision')`).Scan(&complete)
+		if err != nil {
+			return err
+		}
+		if !complete {
+			return errors.New("missing triage decision, direct moderation or author audit")
+		}
+		log.Print("PG18 confirmed triage, anonymous lookup and direct moderation audit")
 	case "auth-profile.spec.mjs":
 		var profile, policy, access, revoked bool
 		err = p.QueryRow(ctx, `SELECT

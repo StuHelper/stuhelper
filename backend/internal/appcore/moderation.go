@@ -139,6 +139,7 @@ type listTasksInput struct {
 	ContentKind string `query:"content_kind" maxLength:"64"`
 	Category    string `query:"category" maxLength:"80"`
 	Keyword     string `query:"q" maxLength:"160"`
+	TargetID    string `query:"target_id" format:"uuid"`
 	AfterID     string `query:"after_id" format:"uuid"`
 	Limit       int32  `query:"limit" default:"50" minimum:"1" maximum:"100"`
 }
@@ -224,7 +225,7 @@ func (*ModerationExtension) Register(a *API) {
 		return moderationOutput(summary, err)
 	})
 	Register(a, op("GET", tasks, "listModerationTasks"), queueList, func(ctx context.Context, in *listTasksInput) (*output[TaskPage], error) {
-		items, err := moderation.List(ctx, a.store.queries, sqlc.ModerationTasksParams{School: in.School, Campus: in.Campus, AllModules: in.allModules, Modules: in.modules, State: in.State, Kind: in.ContentKind, Category: in.Category, Keyword: strings.TrimSpace(in.Keyword), PageSize: in.Limit + 1, AfterID: in.AfterID})
+		items, err := moderation.List(ctx, a.store.queries, sqlc.ModerationTasksParams{School: in.School, Campus: in.Campus, AllModules: in.allModules, Modules: in.modules, State: in.State, Kind: in.ContentKind, Category: in.Category, Keyword: strings.TrimSpace(in.Keyword), PageSize: in.Limit + 1, TargetID: in.TargetID, AfterID: in.AfterID})
 		page := TaskPage{Items: items}
 		if len(items) > int(in.Limit) {
 			page.Items = items[:in.Limit]

@@ -170,7 +170,7 @@ func (b *Builder) ExportI18nKeys(w io.Writer) error {
 	for _, code := range RegisteredErrorCodes() {
 		keys["errors"] = append(keys["errors"], "error."+code)
 	}
-	for _, name := range capabilities(a.extensions, Config{LocalAuth: true, OIDCIssuer: "enabled"}) {
+	for _, name := range capabilities(a.extensions, Config{LocalAuth: true, OIDCIssuer: "enabled", WechatAppID: "enabled", WechatAppSecret: "enabled"}) {
 		keys["capabilities"] = append(keys["capabilities"], "capability."+name)
 	}
 	return json.NewEncoder(w).Encode(keys)

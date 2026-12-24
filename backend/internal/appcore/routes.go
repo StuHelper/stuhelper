@@ -2,23 +2,20 @@ package appcore
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"slices"
 
 	"github.com/StuHelper/stuhelper/backend/internal/domains/admin"
-	"github.com/StuHelper/stuhelper/backend/internal/domains/auth"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/system"
 	"github.com/danielgtaylor/huma/v2"
 )
 
 type output[T any] struct{ Body T }
 
-type credentials struct {
-	Body struct {
-		Username string `json:"username" minLength:"1" maxLength:"80"`
-		Password string `json:"password" minLength:"1" maxLength:"512"`
-	}
+type credentials struct{ Body CredentialsBody }
+type CredentialsBody struct {
+	Username string `json:"username" minLength:"1" maxLength:"80"`
+	Password string `json:"password" minLength:"1" maxLength:"512"`
 }
 
 type Cookies struct {
@@ -52,21 +49,15 @@ type LocalAuthExtension struct{}
 func (*LocalAuthExtension) Capability() string    { return "auth.local" }
 func (*LocalAuthExtension) Enabled(c Config) bool { return c.LocalAuth }
 func (*LocalAuthExtension) Register(a *API) {
+	Register(a, op("POST", "/api/v1/auth/tokens", "createTokenSession"), tokenPolicy(), a.createTokenSession)
 	Register(a, op("POST", "/api/v1/auth/login", "login"), RoutePolicy{Auth: Public, Cache: CacheNoStore, Guard: Protected, Consent: Exempt}, func(ctx context.Context, in *credentials) (*Cookies, error) {
-		if !a.cfg.LocalAuth {
-			return nil, NotFound()
-		}
-		release, ok := a.loginLimits.Acquire(requestInfo(ctx).ip, in.Body.Username)
-		if !ok {
-			return nil, huma.ErrorWithHeaders(NewError(429, "rate_limited", "Too many login attempts"), http.Header{"Retry-After": {"5"}})
-		}
-		defer release()
-		token, csrf, err := a.auth.Login(ctx, in.Body.Username, in.Body.Password)
-		if err != nil && !errors.Is(err, auth.ErrInvalidCredentials) {
-			return nil, authReadError(ctx, "login", err)
-		}
+		id, err := a.authenticate(ctx, in.Body)
 		if err != nil {
-			return nil, NewError(401, "unauthorized", "Invalid credentials")
+			return nil, err
+		}
+		token, csrf, err := a.auth.Start(ctx, id)
+		if err != nil {
+			return nil, TokenError(err)
 		}
 		return a.Cookies(token, csrf), nil
 	})
@@ -74,6 +65,7 @@ func (*LocalAuthExtension) Register(a *API) {
 
 func (a *API) authRoutes() {
 	a.consentRoutes()
+	a.sessionRoutes()
 	member := RoutePolicy{Auth: Member, Cache: CacheNoStore, Guard: None, Consent: Exempt}
 	Register(a, op("GET", "/api/v1/auth/session", "session"), member, func(ctx context.Context, _ *struct{}) (*output[Principal], error) {
 		s := CurrentSession(ctx)

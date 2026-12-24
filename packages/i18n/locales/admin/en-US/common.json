@@ -40,5 +40,6 @@
   "capability.moderation": "Content moderation",
   "page.common.prevPage": "Previous page",
   "page.common.nextPage": "Next page",
-  "capability.notifications": "Notifications"
+  "capability.notifications": "Notifications",
+  "capability.auth.wechat_mp": "WeChat Mini Program sign-in"
 }

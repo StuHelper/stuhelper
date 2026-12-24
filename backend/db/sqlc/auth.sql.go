@@ -118,30 +118,62 @@ func (q *Queries) Logout(ctx context.Context, tokenHash []byte) error {
 	return err
 }
 
-const lookup = `-- name: Lookup :one
-SELECT u.id::text AS uid, u.username, u.display_name, u.closure_effective_at, s.csrf_token
+const lookupBearer = `-- name: LookupBearer :one
+SELECT u.id::text AS uid, u.username, u.display_name, u.closure_effective_at, s.csrf_token, s.id::text AS session_id
 FROM identity.sessions s JOIN identity.users u ON u.id=s.user_id
-WHERE s.token_hash=$1 AND s.expires_at>now() AND s.revoked_at IS NULL
+WHERE s.auth_kind='bearer' AND s.token_hash=$1 AND s.expires_at>now() AND s.revoked_at IS NULL
 AND u.status <> 'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
 `
 
-type LookupRow struct {
+type LookupBearerRow struct {
 	Uid                string             `json:"uid"`
 	Username           string             `json:"username"`
 	DisplayName        string             `json:"display_name"`
 	ClosureEffectiveAt pgtype.Timestamptz `json:"closure_effective_at"`
 	CsrfToken          string             `json:"csrf_token"`
+	SessionID          string             `json:"session_id"`
 }
 
-func (q *Queries) Lookup(ctx context.Context, tokenHash []byte) (LookupRow, error) {
-	row := q.db.QueryRow(ctx, lookup, tokenHash)
-	var i LookupRow
+func (q *Queries) LookupBearer(ctx context.Context, tokenHash []byte) (LookupBearerRow, error) {
+	row := q.db.QueryRow(ctx, lookupBearer, tokenHash)
+	var i LookupBearerRow
 	err := row.Scan(
 		&i.Uid,
 		&i.Username,
 		&i.DisplayName,
 		&i.ClosureEffectiveAt,
 		&i.CsrfToken,
+		&i.SessionID,
+	)
+	return i, err
+}
+
+const lookupCookie = `-- name: LookupCookie :one
+SELECT u.id::text AS uid, u.username, u.display_name, u.closure_effective_at, s.csrf_token, s.id::text AS session_id
+FROM identity.sessions s JOIN identity.users u ON u.id=s.user_id
+WHERE s.auth_kind='cookie' AND s.token_hash=$1 AND s.expires_at>now() AND s.revoked_at IS NULL
+AND u.status <> 'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
+`
+
+type LookupCookieRow struct {
+	Uid                string             `json:"uid"`
+	Username           string             `json:"username"`
+	DisplayName        string             `json:"display_name"`
+	ClosureEffectiveAt pgtype.Timestamptz `json:"closure_effective_at"`
+	CsrfToken          string             `json:"csrf_token"`
+	SessionID          string             `json:"session_id"`
+}
+
+func (q *Queries) LookupCookie(ctx context.Context, tokenHash []byte) (LookupCookieRow, error) {
+	row := q.db.QueryRow(ctx, lookupCookie, tokenHash)
+	var i LookupCookieRow
+	err := row.Scan(
+		&i.Uid,
+		&i.Username,
+		&i.DisplayName,
+		&i.ClosureEffectiveAt,
+		&i.CsrfToken,
+		&i.SessionID,
 	)
 	return i, err
 }

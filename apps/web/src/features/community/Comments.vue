@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import QuickModeration from '../moderation/QuickModeration.vue'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { errorCode, useScopedPages, useScopedMutation, useFormat } from '@stuhelper/vue-core'
@@ -158,6 +159,7 @@ function submit() {
             <StatusTag v-if="s.index" tone="warning">{{
               t('resources.' + c.state)
             }}</StatusTag><small class="muted">{{ format.dateTime(c.created_at) }}</small>
+            <QuickModeration module="community" :target="c" />
           </div>
           <p class="body" dir="auto">{{ c.body }}</p>
           <div class="tools">

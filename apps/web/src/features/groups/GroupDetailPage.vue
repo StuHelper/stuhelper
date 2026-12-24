@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import QuickModeration from '../moderation/QuickModeration.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Flag, Pencil, ShieldAlert, Users } from 'lucide-vue-next'
@@ -243,6 +244,7 @@ function stateTone(state: Group['state']) {
       <template v-if="group">
         <PageHeader :title="group.name">
           <template #actions>
+            <QuickModeration module="groups" :target="group" />
             <button
               v-if="
                 group.state === 'published' &&

@@ -112,6 +112,16 @@ export function createAdminApp(options: AppOptions = {}) {
         },
       },
       {
+        path: '/moderation/triage',
+        component: () => import('./features/moderation/TriageView.vue'),
+        meta: {
+          title: 'page.moderation.triageTitle',
+          permission: 'moderation.decide',
+          capability: 'moderation',
+          menu: true,
+        },
+      },
+      {
         path: '/moderation/queue',
         component: () => import('./features/moderation/ModerationWorkbench.vue'),
         meta: {

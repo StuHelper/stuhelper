@@ -23,12 +23,13 @@ import (
 
 type Config struct {
 	// StorageRoot selects an isolated local store. Empty uses the configured driver.
-	StorageRoot                                                 string
-	DatabaseURL, RuntimeRole, Addr, Origins, CursorKey          string
-	WebhookSecretKey, WebhookSecretKeysPrev                     string
-	TrustedProxies                                              string
-	DevSeed, LocalAuth                                          bool
-	OIDCIssuer, OIDCClientID, OIDCClientSecret, OIDCRedirectURL string
+	StorageRoot                                                     string
+	DatabaseURL, RuntimeRole, Addr, Origins, CursorKey              string
+	WebhookSecretKey, WebhookSecretKeysPrev                         string
+	TrustedProxies                                                  string
+	MobileRedirectURIs, WechatAppID, WechatAppSecret, WechatAPIBase string
+	DevSeed, LocalAuth                                              bool
+	OIDCIssuer, OIDCClientID, OIDCClientSecret, OIDCRedirectURL     string
 }
 
 func Env() Config {
@@ -41,12 +42,19 @@ func Env() Config {
 		WebhookSecretKey:      strings.TrimSpace(os.Getenv("STUHELPER_WEBHOOK_SECRET_KEY")),
 		WebhookSecretKeysPrev: strings.TrimSpace(os.Getenv("STUHELPER_WEBHOOK_SECRET_KEYS_PREV")),
 		TrustedProxies:        strings.TrimSpace(os.Getenv("STUHELPER_TRUSTED_PROXIES")),
+		MobileRedirectURIs:    os.Getenv("STUHELPER_MOBILE_REDIRECT_URIS"),
+		WechatAppID:           strings.TrimSpace(os.Getenv("STUHELPER_WECHAT_APP_ID")),
+		WechatAppSecret:       strings.TrimSpace(os.Getenv("STUHELPER_WECHAT_APP_SECRET")),
+		WechatAPIBase:         strings.TrimSpace(os.Getenv("STUHELPER_WECHAT_API_BASE")),
 		LocalAuth:             os.Getenv("STUHELPER_LOCAL_AUTH") == "1",
 		OIDCIssuer:            os.Getenv("STUHELPER_OIDC_ISSUER"),
 		OIDCClientID:          os.Getenv("STUHELPER_OIDC_CLIENT_ID"),
 		OIDCClientSecret:      os.Getenv("STUHELPER_OIDC_CLIENT_SECRET"),
 		OIDCRedirectURL:       os.Getenv("STUHELPER_OIDC_REDIRECT_URL"),
 		DevSeed:               os.Getenv("STUHELPER_DEV_SEED") == "1",
+	}
+	if c.WechatAPIBase == "" {
+		c.WechatAPIBase = WechatDefaultBase
 	}
 	if c.Addr == "" {
 		c.Addr = ":8080"
@@ -108,6 +116,9 @@ func ValidateConfig(c Config) error {
 		return err
 	}
 	if _, err := c.ParseTrustedProxies(); err != nil {
+		return err
+	}
+	if err := c.ValidateMobile(); err != nil {
 		return err
 	}
 	if err := c.ValidateOIDC(); err != nil {
@@ -317,6 +328,32 @@ func (c Config) ValidateOIDC() error {
 		}
 		if u.Scheme != "https" && (!localHost(u.Hostname()) || u.Scheme != "http") {
 			return errors.New("non-local OIDC URLs require HTTPS")
+		}
+	}
+	return nil
+}
+
+const WechatDefaultBase = "https://api.weixin.qq.com"
+
+func (c Config) ValidateMobile() error {
+	if c.MobileRedirectURIs != "" {
+		for _, raw := range strings.Split(c.MobileRedirectURIs, ",") {
+			u, err := url.Parse(raw)
+			if err != nil || u.Scheme == "" || u.Hostname() == "" || u.User != nil || strings.ContainsAny(raw, "*# \t\r\n\\") ||
+				(u.Scheme == "http" && !localHost(u.Hostname())) {
+				return errors.New("invalid STUHELPER_MOBILE_REDIRECT_URIS entry")
+			}
+		}
+	}
+	if (c.WechatAppID == "") != (c.WechatAppSecret == "") {
+		return errors.New("configure both STUHELPER_WECHAT_APP_ID and STUHELPER_WECHAT_APP_SECRET")
+	}
+	if c.WechatAPIBase != "" && c.WechatAPIBase != WechatDefaultBase {
+		for _, raw := range strings.Split(c.Origins+","+c.WechatAPIBase, ",") {
+			u, err := url.Parse(raw)
+			if err != nil || !localHost(u.Hostname()) || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.Path != "" || u.RawQuery != "" || strings.ContainsAny(c.WechatAPIBase, ",#?") {
+				return errors.New("STUHELPER_WECHAT_API_BASE override requires loopback API and origins")
+			}
 		}
 	}
 	return nil

@@ -161,5 +161,12 @@
   "page.moderation.fields.community.tags": "标签",
   "page.moderation.fields.community.location": "地点",
   "page.moderation.fields.community.time_hint": "时间",
-  "page.moderation.fields.community.contact_hint": "联系方式"
+  "page.moderation.fields.community.contact_hint": "联系方式",
+  "page.moderation.triageTitle": "竖屏轻审核",
+  "page.moderation.triageConflict": "工单已更新，已重新加载待审队列。",
+  "page.moderation.table": "返回列表",
+  "page.moderation.filters": "筛选",
+  "page.moderation.applyFilters": "应用筛选",
+  "page.moderation.skip": "跳过",
+  "page.moderation.rejectHide": "驳回或隐藏"
 }

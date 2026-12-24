@@ -111,7 +111,7 @@ func TestAdmin(t *testing.T) {
 		t.Fatal(err)
 	}
 	tag := fmt.Sprintf(`"%x"`, sha256.Sum256([]byte("v1\x00"+id+"\x00\x00en-US\x00"+w.Body.String())))
-	if w.Header().Get("ETag") != tag || w.Header().Get("Vary") != "Cookie, Accept-Language" {
+	if w.Header().Get("ETag") != tag || w.Header().Get("Vary") != "Cookie, Authorization, Accept-Language" {
 		t.Fatal("unscoped", w.Header())
 	}
 	req("GET", path, "", "", "", tag, 304)

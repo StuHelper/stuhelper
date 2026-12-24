@@ -161,5 +161,12 @@
   "page.moderation.fields.community.tags": "Tags",
   "page.moderation.fields.community.location": "Location",
   "page.moderation.fields.community.time_hint": "Time",
-  "page.moderation.fields.community.contact_hint": "Contact information"
+  "page.moderation.fields.community.contact_hint": "Contact information",
+  "page.moderation.triageTitle": "Portrait triage",
+  "page.moderation.triageConflict": "The task changed. The queue has been reloaded.",
+  "page.moderation.table": "Queue",
+  "page.moderation.filters": "Filters",
+  "page.moderation.applyFilters": "Apply filters",
+  "page.moderation.skip": "Skip",
+  "page.moderation.rejectHide": "Reject or hide"
 }

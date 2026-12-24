@@ -696,6 +696,19 @@ type CoreVisibleTeacher struct {
 	SchoolSlug   string             `json:"school_slug"`
 }
 
+type IdentityAuthExchangeCode struct {
+	ID            pgtype.UUID        `json:"id"`
+	CodeHash      []byte             `json:"code_hash"`
+	UserID        pgtype.UUID        `json:"user_id"`
+	ClientKind    string             `json:"client_kind"`
+	Purpose       string             `json:"purpose"`
+	RedirectUri   string             `json:"redirect_uri"`
+	CodeChallenge string             `json:"code_challenge"`
+	ExpiresAt     pgtype.Timestamptz `json:"expires_at"`
+	UsedAt        pgtype.Timestamptz `json:"used_at"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
 type IdentityLegalConsent struct {
 	ID          pgtype.UUID        `json:"id"`
 	UserID      pgtype.UUID        `json:"user_id"`
@@ -705,13 +718,20 @@ type IdentityLegalConsent struct {
 }
 
 type IdentitySession struct {
-	ID        pgtype.UUID        `json:"id"`
-	UserID    pgtype.UUID        `json:"user_id"`
-	TokenHash []byte             `json:"token_hash"`
-	CsrfToken string             `json:"csrf_token"`
-	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
-	RevokedAt pgtype.Timestamptz `json:"revoked_at"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	ID               pgtype.UUID        `json:"id"`
+	UserID           pgtype.UUID        `json:"user_id"`
+	TokenHash        []byte             `json:"token_hash"`
+	CsrfToken        string             `json:"csrf_token"`
+	AuthKind         string             `json:"auth_kind"`
+	ClientKind       string             `json:"client_kind"`
+	DeviceLabel      string             `json:"device_label"`
+	RefreshTokenHash []byte             `json:"refresh_token_hash"`
+	RefreshExpiresAt pgtype.Timestamptz `json:"refresh_expires_at"`
+	TokenFamilyID    pgtype.UUID        `json:"token_family_id"`
+	RotatedAt        pgtype.Timestamptz `json:"rotated_at"`
+	ExpiresAt        pgtype.Timestamptz `json:"expires_at"`
+	RevokedAt        pgtype.Timestamptz `json:"revoked_at"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 }
 
 type IdentityUser struct {

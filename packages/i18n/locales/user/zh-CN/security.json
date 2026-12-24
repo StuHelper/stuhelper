@@ -9,5 +9,16 @@
   "security.closure.submit": "提交注销申请",
   "security.closure.title": "注销账号",
   "security.closure.typeToConfirm": "输入“{phrase}”继续",
-  "security.title": "账号与安全"
+  "security.title": "账号与安全",
+  "devices.title": "已登录设备与会话",
+  "devices.current": "当前设备",
+  "devices.revoke": "退出登录",
+  "devices.others": "退出其他所有设备",
+  "devices.confirmOne": "确定让这台设备退出登录吗？",
+  "devices.confirmOthers": "确定让其他所有设备退出登录吗？",
+  "devices.bind": "生成微信绑定码",
+  "devices.hint": "请在 60 秒内将此码输入自己的微信小程序，切勿转发。",
+  "devices.web": "浏览器",
+  "devices.native": "移动应用",
+  "devices.miniprogram": "微信小程序"
 }

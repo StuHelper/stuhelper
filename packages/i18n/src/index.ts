@@ -1,5 +1,15 @@
-export const languageName = (locale: string) =>
-  new Intl.DisplayNames([locale], { type: 'language' }).of(locale.split('-')[0])
+import names from './native-names.json'
+const nativeNames: Record<string, string> = names
+export function languageName(locale: string) {
+  if (typeof Intl !== 'undefined' && typeof Intl.DisplayNames === 'function')
+    return new Intl.DisplayNames([locale], { type: 'language' }).of(locale.split('-')[0]) ?? locale
+  return nativeNames[locale] ?? locale
+}
+export function formatMessage(template: string, params: Record<string, string | number> = {}) {
+  return template.replace(/\{([\w.-]+)\}/g, (match, key) =>
+    Object.hasOwn(params, key) ? String(params[key]) : match,
+  )
+}
 export const direction = (locale: string) => (locale === 'ar-EG' ? 'rtl' : 'ltr')
 export type Bundles = Record<string, Record<string, string>>
 export function combine(files: Bundles) {

@@ -1057,6 +1057,16 @@ func TestConformanceRiver(t *testing.T) {
 	f.exec(`INSERT INTO identity.sessions(user_id,token_hash,csrf_token,expires_at,revoked_at)
  SELECT id,i::text::bytea,'fixture',CASE WHEN i>1001 THEN now()+interval '1 day' ELSE now()-interval '8 days' END,
  CASE WHEN i=1002 THEN now()-interval '8 days' END FROM identity.users,generate_series(1,1003)i WHERE username='member';
+ INSERT INTO identity.auth_exchange_codes(user_id,code_hash,client_kind,purpose,code_challenge,expires_at,used_at)
+ SELECT id,i::text::bytea,'miniprogram','wechat_bind','',
+ CASE WHEN i<1002 THEN now()-interval '25 hours' ELSE now() END,
+ CASE WHEN i=1002 THEN now()-interval '25 hours' END
+ FROM identity.users,generate_series(1,1003)i WHERE username='member';
+ INSERT INTO identity.sessions(user_id,token_hash,csrf_token,expires_at,auth_kind,client_kind,refresh_token_hash,
+ refresh_expires_at,token_family_id,revoked_at,rotated_at)
+ SELECT id,('bearer'||i)::bytea,'',now()-interval '8 days','bearer','native',i::text::bytea,now()+interval '1 day',uuidv7(),
+ CASE WHEN i=2 THEN now()-interval '8 days' END,CASE WHEN i=2 THEN now()-interval '8 days' END
+ FROM identity.users,generate_series(1,2)i WHERE username='member';
  INSERT INTO platform.idempotency_replays(scope,idempotency_key,request_hash,status_code,response_body,expires_at)
  SELECT 'fixture',i::text,''::bytea,200,'{}',now()-interval '1 day' FROM generate_series(1,1001)i;
  INSERT INTO core.resource_packages(owner_id,school_id,file_ids,expires_at)
@@ -1105,6 +1115,9 @@ func TestConformanceRiver(t *testing.T) {
 	f.count(1, "SELECT count(*) FROM core.notifications")
 	f.count(1, "SELECT count(*) FROM core.notification_dedup WHERE dedup_key='test-dedup'")
 	f.count(1, "SELECT count(*) FROM identity.sessions WHERE csrf_token='fixture'")
+	f.count(2, "SELECT count(*) FROM identity.sessions WHERE auth_kind='bearer'")
+	f.count(1, "SELECT count(*) FROM identity.auth_exchange_codes WHERE used_at IS NULL AND expires_at>now()-interval '24 hours'")
+	f.count(1, "SELECT count(*) FROM identity.auth_exchange_codes")
 	f.count(0, "SELECT count(*) FROM platform.idempotency_replays WHERE scope='fixture'")
 	f.count(1, "SELECT count(*) FROM core.resource_packages")
 	f.count(0, "SELECT count(*) FROM core.media_uploads")

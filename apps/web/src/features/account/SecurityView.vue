@@ -2,6 +2,7 @@
 import { Fingerprint } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import { useAccess } from './access'
+import DeviceSessions from './DeviceSessions.vue'
 import AccountClosure from './AccountClosure.vue'
 import MeLayout from './MeLayout.vue'
 const { t } = useI18n()
@@ -30,6 +31,7 @@ const { principal, logout } = useAccess()
       </ul>
     </section>
 
+    <DeviceSessions />
     <AccountClosure />
   </MeLayout>
 </template>

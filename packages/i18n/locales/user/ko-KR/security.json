@@ -9,5 +9,16 @@
   "security.closure.submit": "해지 신청 제출",
   "security.closure.title": "계정 해지",
   "security.closure.typeToConfirm": "계속하려면 \"{phrase}\"를 입력하세요",
-  "security.title": "계정 및 보안"
+  "security.title": "계정 및 보안",
+  "devices.title": "로그인한 기기 및 세션",
+  "devices.current": "현재 기기",
+  "devices.revoke": "로그아웃",
+  "devices.others": "다른 모든 기기에서 로그아웃",
+  "devices.confirmOne": "이 기기에서 로그아웃할까요?",
+  "devices.confirmOthers": "다른 모든 기기에서 로그아웃할까요?",
+  "devices.bind": "WeChat 연결 코드 생성",
+  "devices.hint": "60초 안에 본인의 WeChat 미니 프로그램에 입력하세요. 코드를 공유하지 마세요.",
+  "devices.web": "브라우저",
+  "devices.native": "모바일 앱",
+  "devices.miniprogram": "WeChat 미니 프로그램"
 }

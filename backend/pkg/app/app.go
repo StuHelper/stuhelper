@@ -37,6 +37,7 @@ func builtins(c Config) []Extension {
 		&appcore.ModerationExtension{},
 		&appcore.LocalAuthExtension{},
 		&identity.OIDC{},
+		&identity.Wechat{},
 		s,
 		&community.Extension{Storage: s},
 		&groups.Extension{},

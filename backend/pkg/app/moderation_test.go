@@ -68,6 +68,13 @@ func TestModerationModesAndAtomicity(t *testing.T) {
 	if len(tasks) != 1 || tasks[0].TargetID != pending.ID || tasks[0].ContentKind != "review" || !regexp.MustCompile(`^RV[0-9]{12}$`).MatchString(tasks[0].TicketNo) {
 		t.Fatal(tasks)
 	}
+	for target, want := range map[string]int{pending.ID: 1, published.ID: 0} {
+		page := decode[appcore.TaskPage](t, root.do("GET", taskList+"?state=waiting&target_id="+target, "", 200))
+		if len(page.Items) != want {
+			t.Fatal(page)
+		}
+	}
+	root.do("GET", taskList+"?target_id=bad", "", 422)
 	task := tasks[0]
 	authorPreview := decode[moderation.TaskDetail](t, root.do("GET", taskList+"/"+task.ID, "", 200)).Preview
 	if authorPreview.AuthorRevealPath != "/api/v1/admin/reviews/"+pending.ID+"/author-reveal" || authorPreview.AuthorRevealPermission != "reviews.author.read" {

@@ -22,6 +22,7 @@ WHERE (sqlc.arg(all_modules)::bool OR t.module = ANY(sqlc.arg(modules)::text[]))
  AND (sqlc.arg(category)::text='' OR t.category=sqlc.arg(category))
  AND (sqlc.arg(keyword)::text='' OR strpos(lower(t.ticket_no || ' ' || t.reason),lower(sqlc.arg(keyword)))>0
       OR strpos(lower(t.search_text),lower(sqlc.arg(keyword)))>0)
+ AND (sqlc.arg(target_id)::text='' OR t.target_id=nullif(sqlc.arg(target_id),'')::uuid)
  AND (sqlc.arg(after_id)::text='' OR t.id>nullif(sqlc.arg(after_id),'')::uuid)
 ORDER BY t.id LIMIT sqlc.arg(page_size);
 

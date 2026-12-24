@@ -6,8 +6,12 @@ import { pathToFileURL } from 'node:url'
 
 export async function generateClient(document) {
   const ast = await openapiTS(document, {
-    transform(schema) {
-      if (schema.format === 'binary') return ts.factory.createTypeReferenceNode('Blob')
+    transform(schema, metadata) {
+      if (schema.format !== 'binary') return
+      const blob = ts.factory.createTypeReferenceNode('Blob')
+      return metadata.path?.includes('/requestBody/') && metadata.path.includes('octet-stream')
+        ? ts.factory.createUnionTypeNode([blob, ts.factory.createTypeReferenceNode('ArrayBuffer')])
+        : blob
     },
   })
   // Keep leaf parameter and response maps on one line without changing their types.

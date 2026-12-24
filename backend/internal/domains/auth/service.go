@@ -45,27 +45,27 @@ func (s Service) Seed(ctx context.Context) error {
 	return nil
 }
 
-func digest(token string) []byte { d := sha256.Sum256([]byte(token)); return d[:] }
+func Digest(token string) []byte { d := sha256.Sum256([]byte(token)); return d[:] }
 
-func (s Service) Login(ctx context.Context, user, pass string) (string, string, error) {
+func (s Service) Authenticate(ctx context.Context, user, pass string) (pgtype.UUID, error) {
 	row, err := s.Q.Credentials(ctx, user)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return "", "", err
+		return pgtype.UUID{}, err
 	}
 	salt, want, _ := strings.Cut(row.PasswordHash.String, "$")
 	got, hashErr := password(ctx, pass, salt)
 	if hashErr != nil {
-		return "", "", hashErr
+		return pgtype.UUID{}, hashErr
 	}
 	if subtle.ConstantTimeCompare([]byte(got), []byte(want)) != 1 || err != nil {
-		return "", "", ErrInvalidCredentials
+		return pgtype.UUID{}, ErrInvalidCredentials
 	}
-	return s.Start(ctx, row.ID)
+	return row.ID, nil
 }
 
 func (s Service) Start(ctx context.Context, id pgtype.UUID) (string, string, error) {
 	token, csrf := rand.Text(), rand.Text()
-	n, err := s.Q.Login(ctx, sqlc.LoginParams{UserID: id, TokenHash: digest(token), CsrfToken: csrf})
+	n, err := s.Q.Login(ctx, sqlc.LoginParams{UserID: id, TokenHash: Digest(token), CsrfToken: csrf})
 	if err != nil {
 		return "", "", err
 	}
@@ -75,13 +75,17 @@ func (s Service) Start(ctx context.Context, id pgtype.UUID) (string, string, err
 	return token, csrf, nil
 }
 
-func (s Service) Session(ctx context.Context, token string) (sqlc.LookupRow, error) {
+func (s Service) Session(ctx context.Context, token string, bearer bool) (sqlc.LookupCookieRow, error) {
 	if token == "" {
-		return sqlc.LookupRow{}, pgx.ErrNoRows
+		return sqlc.LookupCookieRow{}, pgx.ErrNoRows
 	}
-	return s.Q.Lookup(ctx, digest(token))
+	if bearer {
+		row, err := s.Q.LookupBearer(ctx, Digest(token))
+		return sqlc.LookupCookieRow(row), err
+	}
+	return s.Q.LookupCookie(ctx, Digest(token))
 }
 
 func (s Service) Logout(ctx context.Context, token string) error {
-	return s.Q.Logout(ctx, digest(token))
+	return s.Q.Logout(ctx, Digest(token))
 }
