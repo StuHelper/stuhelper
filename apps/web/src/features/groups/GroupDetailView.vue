@@ -51,7 +51,13 @@ const { principal } = useRuntime()
 
 const code = computed(() => String(route.params.code ?? ''))
 const groupQuery = useGroup(() => code.value)
-const group = computed(() => groupQuery.data.value)
+const group = computed(() => {
+  const err = groupQuery.error.value
+  if (err instanceof HttpError && (err.status === 403 || err.status === 404)) {
+    return null
+  }
+  return groupQuery.data.value ?? null
+})
 const groupId = computed(() => group.value?.id ?? '')
 const isOwner = computed(() => group.value?.my_role === 'owner' && Boolean(group.value?.mine))
 const isManager = computed(
@@ -135,7 +141,8 @@ const frozenUpdatePayload = ref<{
   body: UpdateGroupBody
 } | null>(null)
 
-const lastJoinLeaveAction = ref<{ kind: 'join' | 'leave'; target: FrozenTarget } | null>(null)
+const frozenDirectJoinTarget = ref<FrozenTarget | null>(null)
+const frozenLeaveTarget = ref<FrozenTarget | null>(null)
 const lastMemberAction = ref<{
   id: string
   userId: string
@@ -191,9 +198,9 @@ const frozenReportPayload = ref<{
 } | null>(null)
 
 const uncertainOf = (err: unknown) => Boolean(err) && isUncertainMutation(err)
-const joinError = computed(() => (!joinOpen.value ? joinMut.error.value : null) || leaveMut.error.value)
 const joinUncertain = computed(() => uncertainOf(joinMut.error.value))
 const joinLocked = computed(() => joinMut.isPending.value || joinUncertain.value)
+const leaveUncertain = computed(() => uncertainOf(leaveMut.error.value))
 const editUncertain = computed(() => uncertainOf(updateMut.error.value))
 const editLocked = computed(() => updateMut.isPending.value || editUncertain.value)
 const annUncertain = computed(() => uncertainOf(announceMut.error.value))
@@ -218,7 +225,8 @@ watch(
     editOpen.value = false
     editTarget.value = null
     frozenUpdatePayload.value = null
-    lastJoinLeaveAction.value = null
+    frozenDirectJoinTarget.value = null
+    frozenLeaveTarget.value = null
     lastMemberAction.value = null
     lastDecideAction.value = null
     lastDeleteAnnAction.value = null
@@ -267,15 +275,46 @@ watch(tab, (nextTab) => {
   if (nextTab !== 'invites') freshInvite.value = null
 })
 
+watch(
+  isActiveMember,
+  (member) => {
+    if (member) {
+      frozenDirectJoinTarget.value = null
+      frozenJoinPayload.value = null
+      joinTarget.value = null
+      joinOpen.value = false
+      joinMut.reset()
+    } else {
+      frozenLeaveTarget.value = null
+      leaveMut.reset()
+    }
+  },
+  { flush: 'sync' },
+)
+
 function freezeGroup(g: Group): FrozenTarget {
   return { id: g.id, shortCode: g.short_code, revision: g.revision, state: g.state }
 }
 
+function runDirectJoin(target: FrozenTarget) {
+  joinMut.mutate(
+    { id: target.id },
+    {
+      onSuccess: () => {
+        frozenDirectJoinTarget.value = null
+        if (target.shortCode === code.value) toast(t('groups.joined'))
+      },
+    },
+  )
+}
 function startJoin() {
   const g = group.value
   if (!g) return
+  leaveMut.reset()
+  frozenLeaveTarget.value = null
   joinMut.reset()
   frozenJoinPayload.value = null
+  frozenDirectJoinTarget.value = null
   const target = freezeGroup(g)
   if (g.join_mode === 'approval') {
     joinTarget.value = target
@@ -283,15 +322,13 @@ function startJoin() {
     joinOpen.value = true
     return
   }
-  lastJoinLeaveAction.value = { kind: 'join', target }
-  joinMut.mutate(
-    { id: target.id },
-    {
-      onSuccess: () => {
-        if (target.shortCode === code.value) toast(t('groups.joined'))
-      },
-    },
-  )
+  frozenDirectJoinTarget.value = target
+  runDirectJoin(target)
+}
+function retryDirectJoin() {
+  const target = frozenDirectJoinTarget.value
+  if (!target || joinMut.isPending.value || target.shortCode !== code.value) return
+  runDirectJoin(target)
 }
 function runJoinRequest(payload: { target: FrozenTarget; message: string }) {
   joinMut.mutate(
@@ -320,42 +357,28 @@ function retryJoinRequest() {
   runJoinRequest(payload)
 }
 
-function doLeave() {
-  const g = group.value
-  if (!g || leaveMut.isPending.value) return
-  const target = freezeGroup(g)
-  lastJoinLeaveAction.value = { kind: 'leave', target }
+function runLeave(target: FrozenTarget) {
   leaveMut.mutate(target.id, {
     onSuccess: () => {
+      frozenLeaveTarget.value = null
       if (target.shortCode === code.value) toast(t('groups.left'))
     },
   })
 }
-
-function retryJoinOrLeave() {
-  const last = lastJoinLeaveAction.value
-  if (!last || last.target.shortCode !== code.value) {
-    void groupQuery.refetch()
-    return
-  }
-  if (last.kind === 'leave') {
-    if (leaveMut.isPending.value) return
-    leaveMut.mutate(last.target.id, {
-      onSuccess: () => {
-        if (last.target.shortCode === code.value) toast(t('groups.left'))
-      },
-    })
-    return
-  }
-  if (joinMut.isPending.value) return
-  joinMut.mutate(
-    { id: last.target.id },
-    {
-      onSuccess: () => {
-        if (last.target.shortCode === code.value) toast(t('groups.joined'))
-      },
-    },
-  )
+function doLeave() {
+  const g = group.value
+  if (!g || leaveMut.isPending.value) return
+  joinMut.reset()
+  frozenDirectJoinTarget.value = null
+  frozenJoinPayload.value = null
+  const target = freezeGroup(g)
+  frozenLeaveTarget.value = target
+  runLeave(target)
+}
+function retryLeave() {
+  const target = frozenLeaveTarget.value
+  if (!target || leaveMut.isPending.value || target.shortCode !== code.value) return
+  runLeave(target)
 }
 
 function openEdit() {
@@ -763,12 +786,22 @@ function stateTone(state: Group['state']) {
           <p v-if="group.decision_reason" class="notice notice-warning" role="status">
             {{ t('groups.decisionReason', { reason: group.decision_reason }) }}
           </p>
-          <MutationNotice
-            :busy="(!joinOpen && joinMut.isPending.value) || leaveMut.isPending.value"
-            :error="joinError ? errorCode(joinError) : ''"
-            :uncertain="uncertainOf(joinError)"
-            @retry="retryJoinOrLeave"
-          />
+          <div data-testid="group-join-notice">
+            <MutationNotice
+              :busy="!joinOpen && joinMut.isPending.value"
+              :error="!joinOpen && joinMut.error.value ? errorCode(joinMut.error.value) : ''"
+              :uncertain="!joinOpen && joinUncertain"
+              @retry="retryDirectJoin"
+            />
+          </div>
+          <div data-testid="group-leave-notice">
+            <MutationNotice
+              :busy="leaveMut.isPending.value"
+              :error="leaveMut.error.value ? errorCode(leaveMut.error.value) : ''"
+              :uncertain="leaveUncertain"
+              @retry="retryLeave"
+            />
+          </div>
         </section>
 
         <TabBar v-model="tab" :tabs="tabs" :label="group.name" id-prefix="group-detail" />

@@ -530,7 +530,7 @@ func TestGroupsRound3Invariants(t *testing.T) {
 	}
 	root.do("POST", "admin/groups/"+hidSolo.ID+"/moderate", fmt.Sprintf(`{"action":"restore","reason":"Cannot restore ownerless","expected_revision":%d}`, leftHid.Revision), 409)
 
-	// School-visible group where original creator leaves after handing off ownership -> former owner gets 200 mine=false (no NULL scan 500).
+	// School-visible group where original creator leaves after handing off ownership -> former owner gets 200 mine=false.
 	pubHand := decode[groups.GroupReceipt](t, member.do("POST", "schools/east/groups", `{"kind":"club","name":"Public Handoff","join_mode":"open","visibility":"school"}`, 200))
 	alice.do("POST", "groups/"+pubHand.ID+"/join", `{}`, 200)
 	member.do("PATCH", "groups/"+pubHand.ID+"/members/"+aliceID, `{"action":"transfer_owner"}`, 200)
@@ -538,6 +538,67 @@ func TestGroupsRound3Invariants(t *testing.T) {
 	viewPub := decode[groups.Group](t, member.do("GET", "groups/"+pubHand.Code, "", 200))
 	if viewPub.Mine || viewPub.MyRole != "" {
 		t.Fatalf("expected departed former owner to see mine=false and empty my_role, got %+v", viewPub)
+	}
+
+	// F06a: Explicit TRUE AND NULL data state (g.owner_id still matches viewer, active member row absent)
+	// on a school-visible published group MUST return 200 with mine=false, my_role="", decision_reason="" (never 500 NULL scan).
+	nullScanGrp := decode[groups.GroupReceipt](t, member.do("POST", "schools/east/groups", `{"kind":"club","name":"Null Scan Edge","join_mode":"open","visibility":"school"}`, 200))
+	if _, err := owner.Exec(ctx, `UPDATE core.group_members SET status='left' WHERE group_id=$1 AND user_id=(SELECT id FROM identity.users WHERE username='member')`, nullScanGrp.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Exec(ctx, `UPDATE core.groups SET decision_reason='HIDDEN-NOTE' WHERE id=$1`, nullScanGrp.ID); err != nil {
+		t.Fatal(err)
+	}
+	nullView := decode[groups.Group](t, member.do("GET", "groups/"+nullScanGrp.Code, "", 200))
+	if nullView.Mine || nullView.MyRole != "" || nullView.DecisionReason != "" {
+		t.Fatalf("expected mine=false and empty role/reason on owner_id-without-active-member row, got %+v", nullView)
+	}
+
+	// F01: Account closure boundary — valid cooling-off owner MAY still be published,
+	// whereas expired-closure owner (before FinalizeExpiredClosures runs) MUST get 409 on ALL 4 publish paths!
+	coolUser, coolUID := addLocalUser(t, owner, api, "f01_cool_owner", "Cool Owner")
+	root.do("PUT", "admin/policies/groups.default_moderation_mode", `{"school":"east","value":"pending","expected_revision":0}`, 200)
+	coolPend := decode[groups.GroupReceipt](t, coolUser.do("POST", "schools/east/groups", `{"kind":"study","name":"Cooling Off Ok","join_mode":"open","visibility":"school"}`, 200))
+	expDirectApprove := decode[groups.GroupReceipt](t, coolUser.do("POST", "schools/east/groups", `{"kind":"study","name":"Expired Direct Approve","join_mode":"open","visibility":"school"}`, 200))
+	expQueueSubmit := decode[groups.GroupReceipt](t, coolUser.do("POST", "schools/east/groups", `{"kind":"study","name":"Expired Queue Submit","join_mode":"open","visibility":"school"}`, 200))
+	root.do("PUT", "admin/policies/groups.default_moderation_mode", `{"school":"east","value":"published","expected_revision":1}`, 200)
+	expDirectRestore := decode[groups.GroupReceipt](t, coolUser.do("POST", "schools/east/groups", `{"kind":"study","name":"Expired Direct Restore","join_mode":"open","visibility":"school"}`, 200))
+	root.do("POST", "admin/groups/"+expDirectRestore.ID+"/moderate", `{"action":"hide","reason":"Hide for restore test","expected_revision":1}`, 200)
+	expQueueAppeal := decode[groups.GroupReceipt](t, coolUser.do("POST", "schools/east/groups", `{"kind":"study","name":"Expired Queue Appeal","join_mode":"open","visibility":"school"}`, 200))
+	root.do("POST", "admin/groups/"+expQueueAppeal.ID+"/moderate", `{"action":"remove","reason":"Remove for appeal test","expected_revision":1}`, 200)
+	expAppealRec := decode[groups.GroupReceipt](t, coolUser.do("POST", "groups/"+expQueueAppeal.ID+"/report", `{"kind":"appeal","reason":"Appeal before closure"}`, 200))
+
+	// Request closure -> still in valid cooling-off (closure_effective_at > now()): approving coolPend SUCCEEDS!
+	coolUser.do("POST", "profile/closure", `{}`, 200)
+	coolApproved := decode[groups.GroupReceipt](t, root.do("POST", "admin/groups/"+coolPend.ID+"/moderate", `{"action":"approve","reason":"Cooling-off still valid","expected_revision":1}`, 200))
+	if coolApproved.State != "published" {
+		t.Fatalf("expected valid cooling-off owner group to publish, got %+v", coolApproved)
+	}
+
+	// Expire closure_effective_at WITHOUT running FinalizeExpiredClosures -> ALL 4 publish paths MUST return 409!
+	if _, err := owner.Exec(ctx, `UPDATE identity.users SET closure_effective_at = now() - interval '1 minute' WHERE id = $1::uuid`, coolUID); err != nil {
+		t.Fatal(err)
+	}
+	root.do("POST", "admin/groups/"+expDirectApprove.ID+"/moderate", `{"action":"approve","reason":"Expired owner","expected_revision":1}`, 409)
+	root.do("POST", "admin/groups/"+expDirectRestore.ID+"/moderate", `{"action":"restore","reason":"Expired owner","expected_revision":2}`, 409)
+	root.do("POST", decisionPath(expQueueSubmit.Task), `{"action":"approve","expected_revision":1,"reason":"Expired owner"}`, 409)
+	root.do("POST", decisionPath(expAppealRec.Task), `{"action":"approve","expected_revision":1,"reason":"Expired owner"}`, 409)
+	for _, tc := range []struct {
+		id    string
+		state string
+	}{
+		{expDirectApprove.ID, "pending"},
+		{expDirectRestore.ID, "hidden"},
+		{expQueueSubmit.ID, "pending"},
+		{expQueueAppeal.ID, "removed"},
+	} {
+		var st string
+		if err := owner.QueryRow(ctx, `SELECT state FROM core.groups WHERE id=$1`, tc.id).Scan(&st); err != nil {
+			t.Fatal(err)
+		}
+		if st != tc.state {
+			t.Fatalf("expired-owner publish mutated group %s: want %q got %q", tc.id, tc.state, st)
+		}
 	}
 
 	// R02: Admin archive on published group cancels pending join requests AND syncs open group_report tasks.
@@ -561,17 +622,36 @@ func TestGroupsRound3Invariants(t *testing.T) {
 	}
 	root.do("POST", decisionPath(repTaskRec.Task), `{"action":"approve","category":"spam","reason":"Uphold on archived","expected_revision":2}`, 200)
 
-	// R03 + R06: Approval group switching to open cancels pending join requests immediately,
-	// AND operation-level Authorize blocks stale replays after state change or ownership transfer.
+	// R03 + R06 + F05: Approval group switching to open cancels pending join requests immediately,
+	// AND operation-level Authorize blocks stale replays after state change or ownership transfer
+	// while preserving legitimate immediate same-key network retries!
 	r3Grp := decode[groups.GroupReceipt](t, member.do("POST", "schools/east/groups", `{"kind":"study","name":"Mode And Replay","join_mode":"approval","visibility":"school"}`, 200))
 	jrAlice := decode[groups.JoinGroupResult](t, alice.do("POST", "groups/"+r3Grp.ID+"/join", `{"message":"Alice join"}`, 200))
 	member.headers = map[string]string{"Idempotency-Key": "r3-decide-key"}
 	member.do("POST", "groups/"+r3Grp.ID+"/requests/"+jrAlice.RequestID+"/decide", `{"decision":"approve"}`, 200)
 	member.headers = nil
 
+	// F05: Normal edit and single-use invite join immediate replays succeed while published,
+	// then fail once the group is hidden/removed!
+	f05Inv := decode[groups.GroupInvite](t, member.do("POST", "groups/"+r3Grp.ID+"/invites", `{"max_uses":1,"expires_days":7}`, 200))
+	invJoiner, _ := addLocalUser(t, owner, api, "f05_inv_joiner", "Inv Joiner")
+	invJoiner.headers = map[string]string{"Idempotency-Key": "grp-inv-key-1"}
+	invJoin1 := decode[groups.JoinGroupResult](t, invJoiner.do("POST", "groups/join-by-invite", fmt.Sprintf(`{"code":%q}`, f05Inv.Code), 200))
+	invJoin2 := decode[groups.JoinGroupResult](t, invJoiner.do("POST", "groups/join-by-invite", fmt.Sprintf(`{"code":%q}`, f05Inv.Code), 200))
+	if invJoin1.Status != "joined" || invJoin2.Status != "joined" {
+		t.Fatalf("legitimate single-use invite replay failed: %+v / %+v", invJoin1, invJoin2)
+	}
+	invJoiner.headers = nil
+
 	// Bob submits pending request -> owner switches join_mode approval -> open -> Bob's request is canceled and Bob can join directly!
 	jrBob := decode[groups.JoinGroupResult](t, bob.do("POST", "groups/"+r3Grp.ID+"/join", `{"message":"Bob pending"}`, 200))
-	member.do("PATCH", "groups/"+r3Grp.ID, `{"expected_revision":1,"join_mode":"open"}`, 200)
+	member.headers = map[string]string{"Idempotency-Key": "grp-edit-key-1"}
+	ed1 := decode[groups.GroupReceipt](t, member.do("PATCH", "groups/"+r3Grp.ID, `{"expected_revision":1,"join_mode":"open"}`, 200))
+	ed2 := decode[groups.GroupReceipt](t, member.do("PATCH", "groups/"+r3Grp.ID, `{"expected_revision":1,"join_mode":"open"}`, 200))
+	if ed1.Revision != 2 || ed2.Revision != 2 {
+		t.Fatalf("legitimate edit replay failed: %+v / %+v", ed1, ed2)
+	}
+	member.headers = nil
 	var bobReqState string
 	if err := owner.QueryRow(ctx, `SELECT state FROM core.group_join_requests WHERE id=$1`, jrBob.RequestID).Scan(&bobReqState); err != nil {
 		t.Fatal(err)
@@ -588,6 +668,17 @@ func TestGroupsRound3Invariants(t *testing.T) {
 		t.Fatalf("expected bob direct join after approval->open, got %+v", bobJoin)
 	}
 
+	// F05: Hide group while member is still owner -> replaying old edit key returns 409 and old invite-join key returns 404!
+	root.do("POST", "admin/groups/"+r3Grp.ID+"/moderate", `{"action":"hide","reason":"Hide before F05 replay","expected_revision":2}`, 200)
+	member.headers = map[string]string{"Idempotency-Key": "grp-edit-key-1"}
+	member.do("PATCH", "groups/"+r3Grp.ID, `{"expected_revision":1,"join_mode":"open"}`, 409)
+	member.headers = nil
+	invJoiner.headers = map[string]string{"Idempotency-Key": "grp-inv-key-1"}
+	invJoiner.do("POST", "groups/join-by-invite", fmt.Sprintf(`{"code":%q}`, f05Inv.Code), 404)
+	invJoiner.headers = nil
+	// Restore group -> continue R03b & R03a assertions!
+	root.do("POST", "admin/groups/"+r3Grp.ID+"/moderate", `{"action":"restore","reason":"Restore after F05 check","expected_revision":3}`, 200)
+
 	// R03b: Owner promotes Bob with Idempotency-Key, then transfers ownership to Alice ->
 	// former owner replaying set_admin MUST return 403 (not 200).
 	member.headers = map[string]string{"Idempotency-Key": "r3-set-admin-key"}
@@ -599,20 +690,38 @@ func TestGroupsRound3Invariants(t *testing.T) {
 	member.headers = nil
 
 	// R03a: Admin hides group -> replaying earlier decideGroupJoinRequest key MUST return 409 (not 200).
-	root.do("POST", "admin/groups/"+r3Grp.ID+"/moderate", `{"action":"hide","reason":"Hide before replay","expected_revision":2}`, 200)
+	root.do("POST", "admin/groups/"+r3Grp.ID+"/moderate", `{"action":"hide","reason":"Hide before replay","expected_revision":4}`, 200)
 	member.headers = map[string]string{"Idempotency-Key": "r3-decide-key"}
 	member.do("POST", "groups/"+r3Grp.ID+"/requests/"+jrAlice.RequestID+"/decide", `{"decision":"approve"}`, 409)
 	member.headers = nil
 
-	// R10: Guard scope in listMyGroups only checks schools of rows actually returned on the page (not limit+1 peek row).
-	r10User, _ := addLocalUser(t, owner, api, "r10_user", "R10 User")
+	// F05: Legitimate archive replay succeeds while archived, then fails (409) once hidden!
+	archReplayGrp := decode[groups.GroupReceipt](t, member.do("POST", "schools/east/groups", `{"kind":"study","name":"Archive Replay Check","join_mode":"open","visibility":"school"}`, 200))
+	member.headers = map[string]string{"Idempotency-Key": "grp-arch-key-1"}
+	ar1 := decode[groups.GroupReceipt](t, member.do("PATCH", "groups/"+archReplayGrp.ID, `{"expected_revision":1,"archive":true}`, 200))
+	ar2 := decode[groups.GroupReceipt](t, member.do("PATCH", "groups/"+archReplayGrp.ID, `{"expected_revision":1,"archive":true}`, 200))
+	if ar1.State != "archived" || ar1.Revision != 2 || ar2.Revision != 2 {
+		t.Fatalf("legitimate archive replay failed: %+v / %+v", ar1, ar2)
+	}
+	root.do("POST", "admin/groups/"+archReplayGrp.ID+"/moderate", `{"action":"hide","reason":"Hide archived","expected_revision":2}`, 200)
+	member.do("PATCH", "groups/"+archReplayGrp.ID, `{"expected_revision":1,"archive":true}`, 409)
+	member.headers = nil
+
+	// R10 + F06b: Guard scope in listMyGroups only checks schools of rows actually returned on the page (not limit+1 peek row).
+	// Explicitly set core.group_members.updated_at (the real sort key) with OPPOSITE core.groups.updated_at order!
+	r10User, r10UID := addLocalUser(t, owner, api, "r10_user", "R10 User")
 	eastGrp := decode[groups.GroupReceipt](t, r10User.do("POST", "schools/east/groups", `{"kind":"study","name":"Older East Group","join_mode":"open","visibility":"school"}`, 200))
 	westGrp := decode[groups.GroupReceipt](t, r10User.do("POST", "schools/west/groups", `{"kind":"study","name":"Newer West Group","join_mode":"open","visibility":"school"}`, 200))
-	// Ensure west group strictly sorts before east group.
-	if _, err := owner.Exec(ctx, `UPDATE core.groups SET updated_at = now() - interval '1 hour' WHERE id=$1`, eastGrp.ID); err != nil {
+	if _, err := owner.Exec(ctx, `UPDATE core.group_members SET updated_at = now() - interval '1 hour' WHERE group_id=$1 AND user_id=$2::uuid`, eastGrp.ID, r10UID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := owner.Exec(ctx, `UPDATE core.groups SET updated_at = now() + interval '1 hour' WHERE id=$1`, westGrp.ID); err != nil {
+	if _, err := owner.Exec(ctx, `UPDATE core.group_members SET updated_at = now() + interval '1 hour' WHERE group_id=$1 AND user_id=$2::uuid`, westGrp.ID, r10UID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Exec(ctx, `UPDATE core.groups SET updated_at = now() + interval '2 hours' WHERE id=$1`, eastGrp.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Exec(ctx, `UPDATE core.groups SET updated_at = now() - interval '2 hours' WHERE id=$1`, westGrp.ID); err != nil {
 		t.Fatal(err)
 	}
 	blockedSchool = "east"

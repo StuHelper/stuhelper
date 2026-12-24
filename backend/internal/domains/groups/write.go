@@ -288,8 +288,19 @@ func (e *Extension) registerWrites(a *app.API) {
 				if g.OwnerID != uid {
 					return app.Forbidden()
 				}
-				_, err := requireActiveRole(ctx, sqlc.New(tx), g.ID, uid, "owner")
-				return err
+				if _, err := requireActiveRole(ctx, sqlc.New(tx), g.ID, uid, "owner"); err != nil {
+					return err
+				}
+				if in.Body.Archive {
+					if g.State != "published" && g.State != "archived" {
+						return app.Conflict()
+					}
+					return nil
+				}
+				if g.State != "published" && g.State != "pending" {
+					return app.Conflict()
+				}
+				return nil
 			},
 			func(tx pgx.Tx, uid string, g sqlc.LockGroupRow) (GroupReceipt, error) {
 				q := sqlc.New(tx)
@@ -503,7 +514,7 @@ func (e *Extension) registerWrites(a *app.API) {
 		}
 		sum := sha256.Sum256([]byte(code))
 		codeHash := sum[:]
-		var targetGroupID string
+		var lockedGroup sqlc.LockGroupRow
 		opts := app.ReplayOptions{
 			Pool:    a.Pool(),
 			Scope:   "groups.join_invite:" + uid,
@@ -513,33 +524,35 @@ func (e *Extension) registerWrites(a *app.API) {
 				if err := app.LockUserInTx(ctx, tx, uid, app.UserActiveOnly); err != nil {
 					return err
 				}
-				row, err := sqlc.New(tx).GroupSchoolByInviteHash(ctx, codeHash)
-				school := ""
-				if err == nil {
-					school = row.School
-					targetGroupID = row.GroupID
-				} else if !errors.Is(err, pgx.ErrNoRows) {
+				q := sqlc.New(tx)
+				row, err := q.GroupSchoolByInviteHash(ctx, codeHash)
+				if errors.Is(err, pgx.ErrNoRows) {
+					if prob := a.CheckGuardScopeTx(ctx, tx, "joinGroupByInvite", ""); prob != nil {
+						return prob
+					}
+					return app.NotFound()
+				}
+				if err != nil {
 					return err
 				}
-				if prob := a.CheckGuardScopeTx(ctx, tx, "joinGroupByInvite", school); prob != nil {
+				if prob := a.CheckGuardScopeTx(ctx, tx, "joinGroupByInvite", row.School); prob != nil {
 					return prob
+				}
+				// Lock core.groups BEFORE core.group_invites to match global lock order
+				// and re-verify group publication state before idempotent replay lookup.
+				lockedGroup, err = q.LockGroup(ctx, row.GroupID)
+				if err != nil {
+					return err
+				}
+				if !lockedGroup.SchoolActive || lockedGroup.State != "published" {
+					return app.NotFound()
 				}
 				return nil
 			},
 		}
 		return reply(app.RunAuthorized(ctx, opts, func(tx pgx.Tx) (JoinGroupResult, error) {
-			if targetGroupID == "" {
-				return JoinGroupResult{}, app.NotFound()
-			}
+			g := lockedGroup
 			q := sqlc.New(tx)
-			// Lock core.groups BEFORE core.group_invites to match global lock order.
-			g, err := q.LockGroup(ctx, targetGroupID)
-			if err != nil {
-				return JoinGroupResult{}, err
-			}
-			if !g.SchoolActive || g.State != "published" {
-				return JoinGroupResult{}, app.NotFound()
-			}
 			en, _, err := readGroupPolicy(ctx, tx, g.School)
 			if err != nil {
 				return JoinGroupResult{}, err

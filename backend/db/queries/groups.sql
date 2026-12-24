@@ -342,7 +342,8 @@ SET role = excluded.role, status = 'active', joined_at = CASE WHEN core.group_me
 
 -- name: GetGroupMember :one
 SELECT gm.role, gm.status, gm.joined_at, gm.updated_at,
-    (u.status = 'active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now()))::boolean AS user_active
+    (u.status = 'active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now()))::boolean AS user_active,
+    (u.status <> 'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now()))::boolean AS user_enabled
 FROM core.group_members gm
 JOIN identity.users u ON u.id = gm.user_id
 WHERE gm.group_id = sqlc.arg(group_id)::text::uuid AND gm.user_id = sqlc.arg(user_id)::text::uuid;

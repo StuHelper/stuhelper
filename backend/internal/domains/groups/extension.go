@@ -256,7 +256,7 @@ func hasActiveOwner(ctx context.Context, q *sqlc.Queries, groupID, ownerID strin
 	if err != nil {
 		return false, err
 	}
-	return m.Status == "active" && m.Role == "owner", nil
+	return m.Status == "active" && m.Role == "owner" && m.UserEnabled, nil
 }
 
 // archivePublishedGroup enforces the single consistent archival transition shared across

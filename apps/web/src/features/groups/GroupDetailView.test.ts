@@ -548,3 +548,238 @@ it('R09: resets invite maxUses and expiresDays inputs when navigating to another
   expect(host.querySelector<HTMLInputElement>('input[name="invite-max-uses"]')!.value).toBe('20')
   expect(host.querySelector<HTMLInputElement>('input[name="invite-expires-days"]')!.value).toBe('7')
 })
+
+it('F02: late invite response from Group A does not clear Group B uncertain retry Idempotency-Key', async () => {
+  let resolveA: ((res: Response) => void) | undefined
+  const groupBKeys: (string | null)[] = []
+  vi.stubGlobal('fetch', async (r: Request) => {
+    const url = new URL(r.url)
+    if (url.pathname.endsWith('/auth/session')) {
+      return Response.json({ id: 'u1', username: 'owner', display_name: 'Owner', grants: [], permissions: [] })
+    }
+    if (url.pathname.endsWith('/groups/8511111111')) {
+      return Response.json(sampleGroup)
+    }
+    if (url.pathname.endsWith('/groups/8522222222')) {
+      return Response.json(secondGroup)
+    }
+    if (url.pathname.endsWith(`/groups/${sampleGroup.id}/invites`) && r.method === 'POST') {
+      return new Promise<Response>((resolve) => {
+        resolveA = resolve
+      })
+    }
+    if (url.pathname.endsWith(`/groups/${secondGroup.id}/invites`) && r.method === 'POST') {
+      groupBKeys.push(r.headers.get('Idempotency-Key'))
+      if (groupBKeys.length === 1) {
+        throw new TypeError('Failed to fetch')
+      }
+      return Response.json({
+        id: 'inv-b',
+        code_prefix: 'grp_bbb123',
+        code: 'grp_bbb1234567890abcdef',
+        max_uses: 20,
+        used_count: 0,
+        expires_at: '2026-12-31T00:00:00Z',
+        created_at: '2026-12-24T00:00:00Z',
+      })
+    }
+    if (url.pathname.endsWith('/announcements') || url.pathname.endsWith('/invites')) {
+      return Response.json({ items: [], next_cursor: '' })
+    }
+    return Response.json({})
+  })
+
+  const { host, zh, router } = await mountDetail()
+  const findTab = (label: string) =>
+    Array.from(host.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find(
+      (b) => b.textContent?.trim() === label,
+    )
+  findTab(zh['groups.tabs.invites'])!.click()
+  await vi.waitFor(() => expect(host.querySelector('[data-testid="invite-create-form"]')).toBeTruthy())
+  host.querySelector<HTMLButtonElement>('[data-testid="invite-create-form"] button[type="submit"]')!.click()
+  await vi.waitFor(() => expect(resolveA).toBeTruthy())
+
+  // Navigate to Group B while Group A's invite creation is still in-flight.
+  await router.push('/groups/8522222222')
+  await vi.waitFor(() => expect(host.textContent).toContain('Systems Reading Group'))
+  findTab(zh['groups.tabs.invites'])!.click()
+  await vi.waitFor(() => expect(host.querySelector('[data-testid="invite-create-form"]')).toBeTruthy())
+
+  // Group B invite creation fails with uncertain network error.
+  host.querySelector<HTMLButtonElement>('[data-testid="invite-create-form"] button[type="submit"]')!.click()
+  await vi.waitFor(() =>
+    expect(host.querySelector('[data-testid="invite-create-form"]')?.textContent).toContain(
+      zh['common.retryOriginal'],
+    ),
+  )
+
+  // Group A's late response now resolves.
+  resolveA!(
+    Response.json({
+      id: 'inv-a',
+      code_prefix: 'grp_aaa123',
+      code: 'grp_aaa1234567890abcdef',
+      max_uses: 20,
+      used_count: 0,
+      expires_at: '2026-12-31T00:00:00Z',
+      created_at: '2026-12-24T00:00:00Z',
+    }),
+  )
+  await new Promise((r) => setTimeout(r, 30))
+
+  // Retry Group B -> MUST reuse Group B's original Idempotency-Key!
+  const retryBtn = Array.from(
+    host.querySelectorAll<HTMLButtonElement>('[data-testid="invite-create-form"] button'),
+  ).find((b) => b.textContent?.trim() === zh['common.retryOriginal'])!
+  retryBtn.click()
+
+  await vi.waitFor(() => expect(groupBKeys).toHaveLength(2))
+  expect(groupBKeys[0]).toBeTruthy()
+  expect(groupBKeys[1]).toBe(groupBKeys[0])
+})
+
+it('F03: clears manager tab and fresh invite plaintext when non-owner admin receives 404', async () => {
+  let group404 = false
+  let inviteGetCount = 0
+  const adminGroup = { ...sampleGroup, my_role: 'admin', mine: false }
+  vi.stubGlobal('fetch', async (r: Request) => {
+    const url = new URL(r.url)
+    if (url.pathname.endsWith('/auth/session')) {
+      return Response.json({ id: 'u2', username: 'adm', display_name: 'Admin', grants: [], permissions: [] })
+    }
+    if (url.pathname.endsWith('/groups/8511111111')) {
+      if (group404) {
+        return Response.json({ code: 'not_found', message: 'not found' }, { status: 404 })
+      }
+      return Response.json(adminGroup)
+    }
+    if (url.pathname.endsWith('/invites') && r.method === 'POST') {
+      return Response.json({
+        id: 'inv-secret',
+        code_prefix: 'grp_sec123',
+        code: 'grp_sec1234567890abcdef',
+        max_uses: 20,
+        used_count: 0,
+        expires_at: '2026-12-31T00:00:00Z',
+        created_at: '2026-12-24T00:00:00Z',
+      })
+    }
+    if (url.pathname.endsWith('/invites') && r.method === 'GET') {
+      inviteGetCount++
+      if (group404) {
+        return Response.json({ code: 'not_found', message: 'not found' }, { status: 404 })
+      }
+      return Response.json({ items: [], next_cursor: '' })
+    }
+    if (url.pathname.endsWith('/announcements')) {
+      return Response.json({ items: [], next_cursor: '' })
+    }
+    return Response.json({})
+  })
+
+  const { host, zh } = await mountDetail()
+  const findTab = (label: string) =>
+    Array.from(host.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find(
+      (b) => b.textContent?.trim() === label,
+    )
+  findTab(zh['groups.tabs.invites'])!.click()
+  await vi.waitFor(() => expect(host.querySelector('[data-testid="invite-create-form"]')).toBeTruthy())
+
+  // Create invite -> plaintext shown.
+  host.querySelector<HTMLButtonElement>('[data-testid="invite-create-form"] button[type="submit"]')!.click()
+  await vi.waitFor(() => expect(host.querySelector('[data-testid="fresh-invite-code"]')).toBeTruthy())
+
+  // Group is removed -> admin gets 404 on reconnect refetch.
+  group404 = true
+  window.dispatchEvent(new Event('offline'))
+  window.dispatchEvent(new Event('online'))
+  await vi.waitFor(() => expect(host.querySelector('[data-testid="invite-create-form"]')).toBeNull())
+  const invitesAt404 = inviteGetCount
+
+  // Another reconnect while still 404 MUST NOT re-request /invites!
+  window.dispatchEvent(new Event('offline'))
+  window.dispatchEvent(new Event('online'))
+  await new Promise((r) => setTimeout(r, 30))
+  expect(inviteGetCount).toBe(invitesAt404)
+
+  // Group is later restored -> refetch returns 200 -> tab is announcements and old plaintext is gone!
+  group404 = false
+  window.dispatchEvent(new Event('offline'))
+  window.dispatchEvent(new Event('online'))
+  await vi.waitFor(() => expect(host.textContent).toContain('Algorithms Study Circle'))
+  expect(findTab(zh['groups.tabs.announcements'])?.getAttribute('aria-selected')).toBe('true')
+
+  findTab(zh['groups.tabs.invites'])!.click()
+  await vi.waitFor(() => expect(host.querySelector('[data-testid="invite-create-form"]')).toBeTruthy())
+  expect(host.querySelector('[data-testid="fresh-invite-code"]')).toBeNull()
+})
+
+it('F04: isolates join and leave notices and clears stale join error once membership is confirmed', async () => {
+  let isMember = false
+  const actions: string[] = []
+  vi.stubGlobal('fetch', async (r: Request) => {
+    const url = new URL(r.url)
+    if (url.pathname.endsWith('/auth/session')) {
+      return Response.json({ id: 'u2', username: 'bob', display_name: 'Bob', grants: [], permissions: [] })
+    }
+    if (url.pathname.endsWith('/groups/8511111111')) {
+      return Response.json({
+        ...sampleGroup,
+        my_role: isMember ? 'member' : '',
+        mine: false,
+      })
+    }
+    if (url.pathname.endsWith('/announcements')) {
+      return Response.json({ items: [], next_cursor: '' })
+    }
+    if (url.pathname.endsWith('/join') && r.method === 'POST') {
+      actions.push('join')
+      // Server actually succeeded before network dropped!
+      isMember = true
+      throw new TypeError('Failed to fetch')
+    }
+    if (url.pathname.endsWith('/leave') && r.method === 'POST') {
+      actions.push('leave')
+      isMember = false
+      return Response.json({
+        id: sampleGroup.id,
+        short_code: sampleGroup.short_code,
+        state: 'published',
+        revision: 3,
+      })
+    }
+    return Response.json({})
+  })
+
+  const { host, zh } = await mountDetail()
+  const joinBtn = Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find(
+    (b) => b.textContent?.trim() === zh['groups.joinAction'],
+  )!
+  joinBtn.click()
+  await vi.waitFor(() =>
+    expect(host.querySelector('[data-testid="group-join-notice"]')?.textContent).toContain(
+      zh['common.retryOriginal'],
+    ),
+  )
+
+  // Network reconnects and detail confirms user is already a member -> stale join notice clears!
+  window.dispatchEvent(new Event('offline'))
+  window.dispatchEvent(new Event('online'))
+  await vi.waitFor(() =>
+    expect(
+      Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find(
+        (b) => b.textContent?.trim() === zh['groups.leave'],
+      ),
+    ).toBeTruthy(),
+  )
+  expect(host.querySelector('[data-testid="group-join-notice"]')?.textContent?.trim()).toBe('')
+
+  // User leaves -> succeeds cleanly with NO stale retry notice remaining!
+  const leaveBtn = Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find(
+    (b) => b.textContent?.trim() === zh['groups.leave'],
+  )!
+  leaveBtn.click()
+  await vi.waitFor(() => expect(actions).toEqual(['join', 'leave']))
+  expect(host.querySelector('[data-testid="group-join-notice"]')?.textContent?.trim()).toBe('')
+  expect(host.querySelector('[data-testid="group-leave-notice"]')?.textContent?.trim()).toBe('')
+})

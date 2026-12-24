@@ -748,12 +748,14 @@ export function useScopedMutation<T extends MutationInput = void, Result = void>
 ) {
   const { http, sessionEpoch } = useRuntime()
   let pending: { fingerprint: string; key: string; epoch: number } | undefined
-  const calls: { epoch: number; signal: AbortSignal }[] = []
+  let generation = 0
+  const calls: { epoch: number; signal: AbortSignal; seq: number }[] = []
   const mutation = useMutation({
     mutationFn: async (input: T) => {
-      const { epoch, signal } = calls.shift() ?? {
+      const { epoch, signal, seq } = calls.shift() ?? {
         epoch: sessionEpoch.value,
         signal: http.binarySignal,
+        seq: ++generation,
       }
       if (signal.aborted || sessionEpoch.value !== epoch)
         throw new DOMException('Session changed', 'AbortError')
@@ -762,18 +764,20 @@ export function useScopedMutation<T extends MutationInput = void, Result = void>
         pending?.fingerprint === fingerprint && pending.epoch === epoch
           ? pending.key
           : crypto.randomUUID()
-      if (pending && pending.key !== key) pending = undefined
+      if (seq === generation && pending && pending.key !== key) pending = undefined
       try {
         const result = await fn(http, input, key)
         if (signal.aborted || sessionEpoch.value !== epoch)
           throw new DOMException('Session changed', 'AbortError')
-        pending = undefined
+        if (seq === generation) pending = undefined
         return result
       } catch (err) {
-        if (isUncertainMutation(err) && !signal.aborted && sessionEpoch.value === epoch) {
-          pending = { fingerprint, key, epoch }
-        } else {
-          pending = undefined
+        if (seq === generation) {
+          if (isUncertainMutation(err) && !signal.aborted && sessionEpoch.value === epoch) {
+            pending = { fingerprint, key, epoch }
+          } else {
+            pending = undefined
+          }
         }
         throw err
       }
@@ -785,14 +789,15 @@ export function useScopedMutation<T extends MutationInput = void, Result = void>
   return {
     ...mutation,
     mutate(variables: T, options?: Parameters<typeof rawMutate>[1]) {
-      calls.push({ epoch: sessionEpoch.value, signal: http.binarySignal })
+      calls.push({ epoch: sessionEpoch.value, signal: http.binarySignal, seq: ++generation })
       return rawMutate(variables, options)
     },
     mutateAsync(variables: T, options?: Parameters<typeof rawMutateAsync>[1]) {
-      calls.push({ epoch: sessionEpoch.value, signal: http.binarySignal })
+      calls.push({ epoch: sessionEpoch.value, signal: http.binarySignal, seq: ++generation })
       return rawMutateAsync(variables, options)
     },
     reset() {
+      generation++
       pending = undefined
       rawReset()
     },

@@ -788,7 +788,8 @@ func (q *Queries) GetGroupClosureState(ctx context.Context, arg GetGroupClosureS
 
 const getGroupMember = `-- name: GetGroupMember :one
 SELECT gm.role, gm.status, gm.joined_at, gm.updated_at,
-    (u.status = 'active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now()))::boolean AS user_active
+    (u.status = 'active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now()))::boolean AS user_active,
+    (u.status <> 'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now()))::boolean AS user_enabled
 FROM core.group_members gm
 JOIN identity.users u ON u.id = gm.user_id
 WHERE gm.group_id = $1::text::uuid AND gm.user_id = $2::text::uuid
@@ -800,11 +801,12 @@ type GetGroupMemberParams struct {
 }
 
 type GetGroupMemberRow struct {
-	Role       string             `json:"role"`
-	Status     string             `json:"status"`
-	JoinedAt   pgtype.Timestamptz `json:"joined_at"`
-	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
-	UserActive bool               `json:"user_active"`
+	Role        string             `json:"role"`
+	Status      string             `json:"status"`
+	JoinedAt    pgtype.Timestamptz `json:"joined_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	UserActive  bool               `json:"user_active"`
+	UserEnabled bool               `json:"user_enabled"`
 }
 
 func (q *Queries) GetGroupMember(ctx context.Context, arg GetGroupMemberParams) (GetGroupMemberRow, error) {
@@ -816,6 +818,7 @@ func (q *Queries) GetGroupMember(ctx context.Context, arg GetGroupMemberParams) 
 		&i.JoinedAt,
 		&i.UpdatedAt,
 		&i.UserActive,
+		&i.UserEnabled,
 	)
 	return i, err
 }

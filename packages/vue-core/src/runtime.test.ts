@@ -2116,3 +2116,56 @@ it('rejects duplicate guardChallengeHandler extension registrations', () => {
     ),
   ).toThrow('Duplicate guardChallengeHandler extension registration')
 })
+
+it('preserves newer uncertain Idempotency-Key when an older pre-reset mutation settles late', async () => {
+  history.replaceState({}, '', '/')
+  for (const oldOutcome of ['resolve', 'uncertain'] as const) {
+    let settleOld!: () => void
+    const keysByInput: Record<string, string[]> = { a: [], b: [] }
+    let mut!: ReturnType<typeof useScopedMutation<{ target: 'a' | 'b' }, string>>
+    const Page = defineComponent(() => {
+      mut = useScopedMutation(async (_http, input, key) => {
+        keysByInput[input.target].push(key)
+        if (input.target === 'a') {
+          return new Promise<string>((resolve, reject) => {
+            settleOld = () =>
+              oldOutcome === 'resolve' ? resolve('old-ok') : reject(new TypeError('old network fail'))
+          })
+        }
+        if (keysByInput.b.length === 1) {
+          throw new TypeError('b uncertain fail')
+        }
+        return 'b-ok'
+      })
+      return () => h('div', 'ok')
+    })
+    const app = createShell(
+      Page,
+      [{ path: '/', component: Page, meta: { title: 'common.home' } }],
+      { 'zh-CN': {} },
+      {},
+    )
+    const host = document.createElement('div')
+    app.mount(host)
+    try {
+      const oldPromise = mut.mutateAsync({ target: 'a' }).catch(() => {})
+      await vi.waitFor(() => expect(settleOld).toBeTruthy())
+
+      // Simulate navigating to a different resource: reset() then mutate B (fails uncertainly).
+      mut.reset()
+      await expect(mut.mutateAsync({ target: 'b' })).rejects.toBeInstanceOf(TypeError)
+      expect(keysByInput.b).toHaveLength(1)
+
+      // Late A settles (either succeeds or fails uncertainly) BEFORE B retries!
+      settleOld()
+      await oldPromise
+
+      // Retrying B MUST still reuse B's original Idempotency-Key!
+      await expect(mut.mutateAsync({ target: 'b' })).resolves.toBe('b-ok')
+      expect(keysByInput.b).toHaveLength(2)
+      expect(keysByInput.b[1]).toBe(keysByInput.b[0])
+    } finally {
+      app.unmount()
+    }
+  }
+})
