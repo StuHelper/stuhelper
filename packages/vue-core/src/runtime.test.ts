@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { deferred } from '../../test-utils/deferred'
 import { useI18n } from 'vue-i18n'
-import { defineComponent, h, ref } from 'vue'
+import { defineComponent, h, ref, watch } from 'vue'
 import { onlineManager } from '@tanstack/vue-query'
 import { describe, expect, it, vi } from 'vitest'
 import { HttpError } from '@stuhelper/client-core'
@@ -2298,6 +2298,114 @@ it('snapshots mutable nested payloads at entry so post-submit mutations never mi
       expect(sent[2].key).not.toBe(sent[0].key)
     } finally {
       app.unmount()
+    }
+  }
+})
+
+it('preserves exact per-call results, errors, variables, and callbacks under synchronous pending re-entrancy', async () => {
+  history.replaceState({}, '', '/')
+  for (const entry of ['mutate', 'mutateAsync'] as const) {
+    for (const failB of [false, true]) {
+      let mut!: ReturnType<typeof useScopedMutation<{ id: string }, string>>
+      let nestedStarted = false
+      let nestedResult: Promise<string> | undefined
+      const executed: string[] = []
+      const callbacks: { kind: string; data?: string; err?: string; varsId: string }[] = []
+      const Page = defineComponent(() => {
+        mut = useScopedMutation(async (_http, input) => {
+          executed.push(input.id)
+          if (failB && input.id === 'B') throw new TypeError('B failed')
+          return input.id
+        })
+        watch(
+          mut.isPending,
+          (pending) => {
+            if (pending && !nestedStarted) {
+              nestedStarted = true
+              const opts = {
+                onSuccess: (data: string, vars: { id: string }) => {
+                  callbacks.push({ kind: 'success', data, varsId: vars.id })
+                },
+                onError: (err: Error, vars: { id: string }) => {
+                  callbacks.push({ kind: 'error', err: err.message, varsId: vars.id })
+                },
+                onSettled: (
+                  data: string | undefined,
+                  err: Error | null,
+                  vars: { id: string },
+                ) => {
+                  callbacks.push({ kind: 'settled', data, err: err?.message, varsId: vars.id })
+                },
+              }
+              nestedResult =
+                entry === 'mutateAsync'
+                  ? mut.mutateAsync({ id: 'B' }, opts)
+                  : new Promise<string>((resolve, reject) => {
+                      mut.mutate(
+                        { id: 'B' },
+                        {
+                          onSuccess: (data, vars, res, ctx) => {
+                            opts.onSuccess(data, vars)
+                            resolve(data)
+                            void res
+                            void ctx
+                          },
+                          onError: (err, vars, res, ctx) => {
+                            opts.onError(err, vars)
+                            reject(err)
+                            void res
+                            void ctx
+                          },
+                          onSettled: (data, err, vars, res, ctx) => {
+                            opts.onSettled(data, err, vars)
+                            void res
+                            void ctx
+                          },
+                        },
+                      )
+                    })
+            }
+          },
+          { flush: 'sync' },
+        )
+        return () => h('div', 'ok')
+      })
+      const app = createShell(
+        Page,
+        [{ path: '/', component: Page, meta: { title: 'common.home' } }],
+        { 'zh-CN': {} },
+        {},
+      )
+      const host = document.createElement('div')
+      app.mount(host)
+      try {
+        if (entry === 'mutateAsync') {
+          const outer = mut.mutateAsync({ id: 'A' })
+          expect(nestedStarted).toBe(true)
+          expect(mut.variables.value).toEqual({ id: 'B' })
+          await expect(outer).resolves.toBe('A')
+        } else {
+          mut.mutate({ id: 'A' })
+          expect(nestedStarted).toBe(true)
+          expect(mut.variables.value).toEqual({ id: 'B' })
+        }
+        if (failB) {
+          await expect(nestedResult).rejects.toThrow('B failed')
+          expect(callbacks).toEqual([
+            { kind: 'error', err: 'B failed', varsId: 'B' },
+            { kind: 'settled', data: undefined, err: 'B failed', varsId: 'B' },
+          ])
+        } else {
+          await expect(nestedResult).resolves.toBe('B')
+          expect(callbacks).toEqual([
+            { kind: 'success', data: 'B', varsId: 'B' },
+            { kind: 'settled', data: 'B', err: undefined, varsId: 'B' },
+          ])
+        }
+        await vi.waitFor(() => expect(executed.slice().sort()).toEqual(['A', 'B']))
+      } finally {
+        app.unmount()
+      }
     }
   }
 })

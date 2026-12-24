@@ -18,6 +18,7 @@ import {
   useMutation,
   useQuery,
   type QueryFunctionContext,
+  type UseMutationReturnType,
 } from '@tanstack/vue-query'
 export type { QueryFunctionContext } from '@tanstack/vue-query'
 import { createI18n, useI18n } from 'vue-i18n'
@@ -746,7 +747,7 @@ export function useScopedMutation<T extends MutationInput = void, Result = void>
   const { http, sessionEpoch } = useRuntime()
   let pending: { fingerprint: string; key: string; epoch: number } | undefined
   let generation = 0
-  type QueuedCall =
+  type CallEnvelope =
     | {
         ok: true
         epoch: number
@@ -761,10 +762,11 @@ export function useScopedMutation<T extends MutationInput = void, Result = void>
         epoch: number
         signal: AbortSignal
         seq: number
+        raw: T
         invalidError: unknown
       }
-  const calls: QueuedCall[] = []
-  function enqueueCall(variables: T): QueuedCall {
+  const unwrap = (call: CallEnvelope): T => (call.ok ? call.snapshot : call.raw)
+  function prepareCall(variables: T): CallEnvelope {
     const epoch = sessionEpoch.value
     const signal = http.binarySignal
     const seq = ++generation
@@ -780,7 +782,7 @@ export function useScopedMutation<T extends MutationInput = void, Result = void>
       }
     } catch (invalidError) {
       pending = undefined
-      return { ok: false, epoch, signal, seq, invalidError }
+      return { ok: false, epoch, signal, seq, raw: variables, invalidError }
     }
     const key =
       pending?.fingerprint === fingerprint && pending.epoch === epoch
@@ -789,9 +791,8 @@ export function useScopedMutation<T extends MutationInput = void, Result = void>
     pending = undefined
     return { ok: true, epoch, signal, seq, snapshot, fingerprint, key }
   }
-  const mutation = useMutation({
-    mutationFn: async (input: T) => {
-      const call = calls.shift() ?? enqueueCall(input)
+  const mutation = useMutation<Result, Error, CallEnvelope>({
+    mutationFn: async (call) => {
       const { epoch, signal, seq } = call
       if (signal.aborted || sessionEpoch.value !== epoch)
         throw new DOMException('Session changed', 'AbortError')
@@ -818,24 +819,44 @@ export function useScopedMutation<T extends MutationInput = void, Result = void>
   const rawReset = mutation.reset
   const rawMutate = mutation.mutate
   const rawMutateAsync = mutation.mutateAsync
+  const variables = computed<T | undefined>(() =>
+    mutation.variables.value ? unwrap(mutation.variables.value) : undefined,
+  )
+  type PublicMutation = UseMutationReturnType<Result, Error, T, unknown>
+  type PublicOptions = Parameters<PublicMutation['mutate']>[1]
+  function wrapOptions(options?: PublicOptions): Parameters<typeof rawMutate>[1] {
+    if (!options) return undefined
+    const { onSuccess, onError, onSettled } = options
+    return {
+      onSuccess: onSuccess
+        ? (data, call, onMutateResult, context) =>
+            onSuccess(data, unwrap(call), onMutateResult, context)
+        : undefined,
+      onError: onError
+        ? (error, call, onMutateResult, context) =>
+            onError(error, unwrap(call), onMutateResult, context)
+        : undefined,
+      onSettled: onSettled
+        ? (data, error, call, onMutateResult, context) =>
+            onSettled(data, error, unwrap(call), onMutateResult, context)
+        : undefined,
+    }
+  }
   return {
     ...mutation,
-    mutate(variables: T, options?: Parameters<typeof rawMutate>[1]) {
-      const call = enqueueCall(variables)
-      calls.push(call)
-      return rawMutate(call.ok ? call.snapshot : variables, options)
+    variables,
+    mutate(variables: T, options?: PublicOptions) {
+      return rawMutate(prepareCall(variables), wrapOptions(options))
     },
-    mutateAsync(variables: T, options?: Parameters<typeof rawMutateAsync>[1]) {
-      const call = enqueueCall(variables)
-      calls.push(call)
-      return rawMutateAsync(call.ok ? call.snapshot : variables, options)
+    mutateAsync(variables: T, options?: PublicOptions) {
+      return rawMutateAsync(prepareCall(variables), wrapOptions(options))
     },
     reset() {
       generation++
       pending = undefined
       rawReset()
     },
-  } as typeof mutation
+  } as unknown as PublicMutation
 }
 export function useCapabilities() {
   const query = useScopedQuery(
