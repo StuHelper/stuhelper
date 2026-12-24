@@ -254,30 +254,35 @@ func (*Extension) items(a *app.API) {
 		uid := app.Current(ctx).ID
 		check := func(tx pgx.Tx) error {
 			q := sqlc.New(tx)
-			school, err := q.FavoriteItemSchool(ctx, sqlc.FavoriteItemSchoolParams{Uid: uid, ID: i.ID})
+			liveSchool, err := q.FavoriteItemSchool(ctx, sqlc.FavoriteItemSchoolParams{Uid: uid, ID: i.ID})
+			hasLive := true
 			if errors.Is(err, pgx.ErrNoRows) {
-				digest, herr := app.ReplayRequestHash(i)
-				if herr != nil {
-					return herr
-				}
-				meta, rerr := q.FindFavoriteReplayAuthMeta(ctx, sqlc.FindFavoriteReplayAuthMetaParams{
-					Scope:          "favorites.refresh:" + uid,
-					IdempotencyKey: i.Key,
-					RequestHash:    digest,
-				})
-				if rerr != nil && !errors.Is(rerr, pgx.ErrNoRows) {
-					return rerr
-				}
-				if rerr == nil {
-					if meta.EntityID != i.ID || !app.ValidSchoolSlug(meta.SchoolSlug) {
-						return app.Forbidden()
-					}
-					school = meta.SchoolSlug
-				} else {
-					school = ""
-				}
+				hasLive = false
+				liveSchool = ""
 			} else if err != nil {
 				return err
+			}
+			digest, herr := app.ReplayRequestHash(i)
+			if herr != nil {
+				return herr
+			}
+			meta, rerr := q.FindFavoriteReplayAuthMeta(ctx, sqlc.FindFavoriteReplayAuthMetaParams{
+				Scope:          "favorites.refresh:" + uid,
+				IdempotencyKey: i.Key,
+				RequestHash:    digest,
+			})
+			if rerr != nil && !errors.Is(rerr, pgx.ErrNoRows) {
+				return rerr
+			}
+			school := liveSchool
+			if rerr == nil {
+				if meta.HasConflictingSchool || meta.EntityID != i.ID || !app.ValidSchoolSlug(meta.SchoolSlug) {
+					return app.Forbidden()
+				}
+				if hasLive && meta.SchoolSlug != liveSchool {
+					return app.Forbidden()
+				}
+				school = meta.SchoolSlug
 			}
 			if prob := a.CheckGuardScopeTx(ctx, tx, "refreshFavoriteItem", school); prob != nil {
 				return prob

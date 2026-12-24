@@ -53,14 +53,16 @@ SELECT request_hash,response_body FROM platform.idempotency_replays
 -- name: FindFavoriteReplayAuthMeta :one
 SELECT
  CASE WHEN jsonb_typeof(response_body->'school_slug')='string' THEN response_body->>'school_slug' ELSE '' END::text AS school_slug,
- CASE WHEN jsonb_typeof(response_body->'id')='string' THEN response_body->>'id' ELSE '' END::text AS entity_id
+ CASE WHEN jsonb_typeof(response_body->'id')='string' THEN response_body->>'id' ELSE '' END::text AS entity_id,
+ (jsonb_typeof(response_body)='object' AND response_body ? 'school')::boolean AS has_conflicting_school
 FROM platform.idempotency_replays
 WHERE scope=sqlc.arg(scope)::text AND idempotency_key=sqlc.arg(idempotency_key)::text
  AND request_hash=sqlc.arg(request_hash)::bytea AND expires_at>now();
 
 -- name: FindReviewReplayAuthMeta :one
 SELECT
- CASE WHEN jsonb_typeof(response_body->'school')='string' THEN response_body->>'school' ELSE '' END::text AS school
+ CASE WHEN jsonb_typeof(response_body->'school')='string' THEN response_body->>'school' ELSE '' END::text AS school,
+ (jsonb_typeof(response_body)='object' AND response_body ? 'school_slug')::boolean AS has_conflicting_school_slug
 FROM platform.idempotency_replays
 WHERE scope=sqlc.arg(scope)::text AND idempotency_key=sqlc.arg(idempotency_key)::text
  AND request_hash=sqlc.arg(request_hash)::bytea AND expires_at>now();

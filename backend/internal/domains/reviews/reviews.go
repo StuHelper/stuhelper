@@ -351,30 +351,35 @@ func (a *routes) draftRoutes(p, pDeferred appcore.RoutePolicy) {
 		uid := appcore.Current(ctx).ID
 		check := func(tx pgx.Tx) error {
 			q := sqlc.New(tx)
-			school, err := q.DraftSchoolByID(ctx, sqlc.DraftSchoolByIDParams{ID: in.ID, Uid: uid})
+			liveSchool, err := q.DraftSchoolByID(ctx, sqlc.DraftSchoolByIDParams{ID: in.ID, Uid: uid})
+			hasLive := true
 			if errors.Is(err, pgx.ErrNoRows) {
-				digest, herr := appcore.ReplayRequestHash(in.Body)
-				if herr != nil {
-					return herr
-				}
-				metaSchool, rerr := q.FindReviewReplayAuthMeta(ctx, sqlc.FindReviewReplayAuthMetaParams{
-					Scope:          "review.publish:" + in.ID + ":" + uid,
-					IdempotencyKey: in.Key,
-					RequestHash:    digest,
-				})
-				if rerr != nil && !errors.Is(rerr, pgx.ErrNoRows) {
-					return rerr
-				}
-				if rerr == nil {
-					if !appcore.ValidSchoolSlug(metaSchool) {
-						return appcore.Forbidden()
-					}
-					school = metaSchool
-				} else {
-					school = ""
-				}
+				hasLive = false
+				liveSchool = ""
 			} else if err != nil {
 				return err
+			}
+			digest, herr := appcore.ReplayRequestHash(in.Body)
+			if herr != nil {
+				return herr
+			}
+			meta, rerr := q.FindReviewReplayAuthMeta(ctx, sqlc.FindReviewReplayAuthMetaParams{
+				Scope:          "review.publish:" + in.ID + ":" + uid,
+				IdempotencyKey: in.Key,
+				RequestHash:    digest,
+			})
+			if rerr != nil && !errors.Is(rerr, pgx.ErrNoRows) {
+				return rerr
+			}
+			school := liveSchool
+			if rerr == nil {
+				if meta.HasConflictingSchoolSlug || !appcore.ValidSchoolSlug(meta.School) {
+					return appcore.Forbidden()
+				}
+				if hasLive && meta.School != liveSchool {
+					return appcore.Forbidden()
+				}
+				school = meta.School
 			}
 			if prob := a.CheckGuardScopeTx(ctx, tx, "publishReviewDraft", school); prob != nil {
 				return prob
