@@ -781,3 +781,52 @@ func TestR1bRound1ReviewFixesSectionsCampusMoveClearPhotoAndMergeAssets(t *testi
 		t.Fatalf("M2 regression: expected discarded source control override_photo_asset_id NULL, got %v err=%v", discardedOverride, err)
 	}
 }
+
+func TestR1bBatchModerationDuringTeacherCampusMove(t *testing.T) {
+	t.Parallel()
+	f := reviewClients(t)
+	south := decode[catalog.CoursesPage](t, f.member.do("GET", "schools/east/courses?campus=south", "", 200)).Items[0]
+	teacher := decode[catalog.TeachersPage](t, f.member.do("GET", "schools/east/teachers?campus=main", "", 200)).Items[0]
+
+	// Enable an independent visible teacher homepage so complaints and homepage controls locks are both active.
+	f.root.do("PUT", "admin/schools/east/teachers/"+teacher.ID+"/homepage-controls", `{"expected_revision":0,"page_visibility":"visible","independent":true,"rules":[{"field":{"field":"position"},"hidden":false,"override":{"text":"教授"}}]}`, 200)
+
+	// Create a published mentor review for teacher and report it, plus file a teacher homepage complaint.
+	rev := decode[reviews.Review](t, f.member.do("POST", reviewList, fmt.Sprintf(
+		`{"kind":"mentor","target_kind":"teacher","target_id":%q,"term_id":%q,%s}`,
+		teacher.ID, f.terms[0].ID, sampleContent,
+	), 200))
+	f.root.do("POST", "reviews/"+rev.ShortCode+"/actions", `{"action":"report","reason":"review report","category":"spam"}`, 200)
+	var reviewReportTaskID string
+	for _, task := range f.waiting() {
+		if task.ContentKind == "review_report" && task.TargetID == rev.ID {
+			reviewReportTaskID = task.ID
+		}
+	}
+	if reviewReportTaskID == "" {
+		t.Fatal("missing review_report task")
+	}
+	complaint := decode[catalog.TeacherHomepageSubmissionReceipt](t, f.member.do(
+		"POST",
+		"schools/east/teachers/"+teacher.ShortCode+"/homepage/complaints",
+		`{"category":"wrong_info","reason":"homepage complaint"}`,
+		200,
+	))
+
+	// Put review_report before teacher_homepage_complaint so only API.LockTargets
+	// ensures core.teachers / teacher_homepage_controls lock before core.reviews.
+	batchBody := fmt.Sprintf(
+		`{"items":[{"id":%q,"expected_revision":1},{"id":%q,"expected_revision":1}],"action":"hide","reason":"cross-module lock order"}`,
+		reviewReportTaskID, complaint.TaskID,
+	)
+	f.blockedWrites(
+		concurrentWrite{f.root, "POST", taskList + "/batch", batchBody},
+		concurrentWrite{f.root, "PATCH", "admin/schools/east/teachers/" + teacher.ID, fmt.Sprintf(`{"revision":%d,"campus_id":%q}`, teacher.Revision, *south.CampusID)},
+		"SELECT id FROM core.reviews WHERE id=$1 FOR UPDATE", rev.ID,
+	)
+
+	f.count(2, "SELECT count(*) FROM platform.moderation_tasks WHERE id IN ($1,$2) AND state='decided'", reviewReportTaskID, complaint.TaskID)
+	f.count(1, "SELECT count(*) FROM core.teacher_homepage_controls WHERE teacher_id=$1 AND page_visibility='hidden'", teacher.ID)
+	f.count(1, "SELECT count(*) FROM core.teachers WHERE id=$1 AND campus_id=$2", teacher.ID, *south.CampusID)
+	f.count(1, "SELECT count(*) FROM core.reviews WHERE id=$1 AND state='hidden' AND campus_id=$2", rev.ID, *south.CampusID)
+}

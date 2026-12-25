@@ -249,15 +249,35 @@ func TestReviewCampusMigration(t *testing.T) {
 
 type kindHandler struct {
 	notesHandler
-	kind  string
-	calls *[]string
+	module string
+	kinds  []string
+	kind   string
+	calls  *[]string
 }
 
-func (h *kindHandler) ContentKinds() []string { return []string{h.kind} }
+func (h *kindHandler) Module() string {
+	if h.module != "" {
+		return h.module
+	}
+	return "notes"
+}
+
+func (h *kindHandler) ContentKinds() []string {
+	if len(h.kinds) > 0 {
+		return h.kinds
+	}
+	return []string{h.kind}
+}
+
 func (h *kindHandler) LockTargets(_ context.Context, _ pgx.Tx, ids []string) error {
-	*h.calls = append(*h.calls, h.kind+":"+strings.Join(ids, ","))
+	label := h.kind
+	if label == "" {
+		label = h.Module()
+	}
+	*h.calls = append(*h.calls, label+":"+strings.Join(ids, ","))
 	return nil
 }
+
 func TestModerationKindLocks(t *testing.T) {
 	t.Parallel()
 	var calls []string
@@ -270,6 +290,62 @@ func TestModerationKindLocks(t *testing.T) {
 	tasks := []moderation.Task{{ContentKind: "beta", TargetID: "2"}, {ContentKind: "alpha", TargetID: "2"}, {ContentKind: "alpha", TargetID: "1"}, {ContentKind: "alpha", TargetID: "2"}}
 	if err := a.LockTargets(t.Context(), nil, tasks); err != nil || !slices.Equal(calls, []string{"alpha:1,2", "beta:2"}) {
 		t.Fatal(err, calls)
+	}
+}
+
+func TestModerationCrossModuleLockOrder(t *testing.T) {
+	t.Parallel()
+	var calls []string
+	a := appcore.NewAPI(Config{})
+	// Register in reverse of expected lock order so registration order cannot mask bugs.
+	for _, h := range []*kindHandler{
+		{module: "reviews", kinds: []string{"review", "review_report"}, calls: &calls},
+		{module: "resources", kinds: []string{"resource", "resource_report"}, calls: &calls},
+		{module: "groups", kinds: []string{"group_submit", "group_report"}, calls: &calls},
+		{module: "community", kinds: []string{"community_post", "community_comment_report"}, calls: &calls},
+		{module: "custom", kinds: []string{"aaa_custom"}, calls: &calls},
+		{module: "teacher_homepage", kinds: []string{"teacher_homepage_request", "teacher_homepage_complaint"}, calls: &calls},
+		{module: "profiles", kinds: []string{"profile_avatar", "profile_nickname"}, calls: &calls},
+	} {
+		if err := a.RegisterModeration(h); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tasks := []moderation.Task{
+		{Module: "reviews", ContentKind: "review_report", TargetID: "r2"},
+		{Module: "reviews", ContentKind: "review", TargetID: "r1"},
+		{Module: "resources", ContentKind: "resource_report", TargetID: "res1"},
+		{Module: "groups", ContentKind: "group_report", TargetID: "g1"},
+		{Module: "community", ContentKind: "community_post", TargetID: "c2"},
+		{Module: "community", ContentKind: "community_comment_report", TargetID: "c1"},
+		{Module: "custom", ContentKind: "aaa_custom", TargetID: "a1"},
+		{Module: "teacher_homepage", ContentKind: "teacher_homepage_complaint", TargetID: "t2"},
+		{Module: "teacher_homepage", ContentKind: "teacher_homepage_request", TargetID: "t1"},
+		{Module: "teacher_homepage", ContentKind: "teacher_homepage_complaint", TargetID: "t2"},
+		{Module: "profiles", ContentKind: "profile_nickname", TargetID: "u2"},
+		{Module: "profiles", ContentKind: "profile_avatar", TargetID: "u1"},
+	}
+	want := []string{
+		"profiles:u1,u2",
+		"teacher_homepage:t1,t2",
+		"custom:a1",
+		"community:c1,c2",
+		"groups:g1",
+		"resources:res1",
+		"reviews:r1,r2",
+	}
+	if err := a.LockTargets(t.Context(), nil, tasks); err != nil || !slices.Equal(calls, want) {
+		t.Fatalf("unexpected lock order: err=%v got=%v want=%v", err, calls, want)
+	}
+	// Verify rank resolution also holds when direct callers omit task.Module.
+	calls = nil
+	omittedModule := make([]moderation.Task, len(tasks))
+	for i, task := range tasks {
+		task.Module = ""
+		omittedModule[i] = task
+	}
+	if err := a.LockTargets(t.Context(), nil, omittedModule); err != nil || !slices.Equal(calls, want) {
+		t.Fatalf("unexpected lock order with empty task.Module: err=%v got=%v want=%v", err, calls, want)
 	}
 }
 
@@ -404,7 +480,12 @@ func TestModerationSearchTracksEdits(t *testing.T) {
 	}
 }
 func (h *kindHandler) KindSpecs() []ModerationKindSpec {
-	return []ModerationKindSpec{{Kind: h.kind, Module: "notes", Actions: []string{"approve"}}}
+	kinds := h.ContentKinds()
+	specs := make([]ModerationKindSpec, 0, len(kinds))
+	for _, k := range kinds {
+		specs = append(specs, ModerationKindSpec{Kind: k, Module: h.Module(), Actions: []string{"approve"}})
+	}
+	return specs
 }
 
 func TestViolationCategoryExports(t *testing.T) {

@@ -1,6 +1,7 @@
 package appcore
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -347,17 +348,32 @@ func (a *API) decide(ctx context.Context, key string, filter Scope, refs []taskR
 	})
 }
 
+func moderationLockRank(module string) int {
+	switch module {
+	case "profiles":
+		return 0
+	case "teacher_homepage":
+		return 1
+	default:
+		return 2
+	}
+}
+
 func (a *API) LockTargets(ctx context.Context, tx pgx.Tx, tasks []moderation.Task) error {
-	// Always lock identity.users ("profiles") before content modules to match
-	// LockUserInTx and FinalizeExpiredClosures lock order, then order by ContentKind.
+	// Lock identity.users ("profiles") and catalog rows ("teacher_homepage") before
+	// content modules to match LockUserInTx, FinalizeExpiredClosures, and catalog
+	// move/merge lock order, then order remaining modules by ContentKind.
 	ordered := slices.Clone(tasks)
 	slices.SortFunc(ordered, func(x, y moderation.Task) int {
-		xp, yp := x.Module == "profiles", y.Module == "profiles"
-		if xp != yp {
-			if xp {
-				return -1
-			}
-			return 1
+		xm, ym := x.Module, y.Module
+		if h := a.handlers[x.ContentKind]; h != nil {
+			xm = h.Module()
+		}
+		if h := a.handlers[y.ContentKind]; h != nil {
+			ym = h.Module()
+		}
+		if c := cmp.Compare(moderationLockRank(xm), moderationLockRank(ym)); c != 0 {
+			return c
 		}
 		return strings.Compare(x.ContentKind, y.ContentKind)
 	})

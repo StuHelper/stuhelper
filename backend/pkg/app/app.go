@@ -30,7 +30,8 @@ func New(ext ...Extension) *Builder { return appcore.New(builtins, ext...) }
 func builtins(c Config) []Extension {
 	s := storage.NewAt(c.StorageRoot)
 	// Capability order is part of the offline export. Closure and catalog hooks
-	// lock moderated domains in the same ContentKind order as API.LockTargets.
+	// lock moderated domains in the same order as API.LockTargets (profiles,
+	// teacher_homepage, then remaining domains by ContentKind).
 	return []Extension{
 		&identity.Extension{Storage: s},
 		&appcore.PolicyExtension{},
