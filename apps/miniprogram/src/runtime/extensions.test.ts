@@ -139,10 +139,19 @@ it('wires extension routes, targets, discover/me entries, and locale bundles inc
       meEntries: [{ route: 'extHome', label: 'ext.homeTitle', capability: 'ext.sample' }],
       targets: { ext_item: 'extDetail' },
       i18nBundles: {
-        'zh-CN': { 'ext.homeTitle': 'ExtZH', 'ext.detailTitle': 'DetailZH' },
+        'zh-CN': {
+          'ext.homeTitle': 'ExtZH',
+          'ext.detailTitle': 'DetailZH',
+          'brand.name': 'HijackedZH',
+          'nav.me': 'HijackedMeZH',
+        },
+        'en-US': {
+          'ext.homeTitle': 'ExtEN',
+          'brand.name': 'HijackedEN',
+        },
       },
       async loadI18nBundle(locale) {
-        if (locale === 'ar-EG') return { 'ext.homeTitle': 'ExtAR' }
+        if (locale === 'ar-EG') return { 'ext.homeTitle': 'ExtAR', 'brand.name': 'HijackedAR' }
         if (locale === 'fr-FR') throw new Error('missing bundle')
         return undefined
       },
@@ -150,6 +159,8 @@ it('wires extension routes, targets, discover/me entries, and locale bundles inc
   ])
   await boot.ready
   expect(t('ext.homeTitle')).toBe('ExtZH')
+  expect(ui.msg['brand.name']).not.toBe('HijackedZH')
+  expect(ui.msg['nav.me']).not.toBe('HijackedMeZH')
   expect(meta('extHome')?.path).toBe('/subpackages/ext-pkg/home')
 
   // Logged out: member extension route redirects to auth.
@@ -171,14 +182,26 @@ it('wires extension routes, targets, discover/me entries, and locale bundles inc
     url: '/subpackages/ext-pkg/detail?kind=ext_item&code=item-42&school=east',
   })
 
-  // Async locale bundle merges in parallel with core locale, and failures warn without failing core switch.
+  // Async locale bundle merges in parallel with core locale, preserves zh-CN fallback in ui.msg,
+  // protects core keys from override, and warns on failure without breaking core switch.
+  await setLocale('en-US')
+  expect(ui.msg['ext.homeTitle']).toBe('ExtEN')
+  expect(ui.msg['ext.detailTitle']).toBe('DetailZH')
+  expect(ui.msg['brand.name']).toBe('StuHelper')
+
   await setLocale('ar-EG')
   expect(ui.dir).toBe('rtl')
+  expect(ui.msg['ext.homeTitle']).toBe('ExtAR')
+  expect(ui.msg['ext.detailTitle']).toBe('DetailZH')
+  expect(ui.msg['brand.name']).not.toBe('HijackedAR')
   expect(t('ext.homeTitle')).toBe('ExtAR')
   expect(t('ext.detailTitle')).toBe('DetailZH')
 
   await setLocale('fr-FR')
   expect(ui.loadedLocale).toBe('fr-FR')
+  expect(ui.msg['ext.homeTitle']).toBe('ExtZH')
+  expect(ui.msg['ext.detailTitle']).toBe('DetailZH')
+  expect(ui.msg['brand.name']).not.toBe('HijackedZH')
   expect(warn).toHaveBeenCalled()
 
   // Discover and Me pages render capability-gated extension entries.
@@ -336,25 +359,29 @@ it('protects picking, clears sensitive state, wires error actions, headers, and 
   session.school = 'east'
 
   const state: Record<string, unknown> = {}
-  const pageOptions = screen('extSensitive', (v) => ({
-    async load() {
-      await api().GET('/api/v1/system/capabilities')
-      const preview = await v.files.open(
-        '/api/v1/ext/items/images/img-1/preview',
-        'image/png',
-        rawPng.byteLength,
-        { inline: true },
-      )
-      v.fill({ secret: 'top-secret' })
-      v.set({ secretData: 'private-record', preview: preview.image })
-    },
-    async pickPhoto() {
-      await v.pick(true)
-    },
-    async triggerDenied() {
-      await api().GET('/api/v1/system/capabilities')
-    },
-  }))
+  let capturedView: Parameters<Parameters<typeof screen>[1]>[0] | undefined
+  const pageOptions = screen('extSensitive', (v) => {
+    capturedView = v
+    return {
+      async load() {
+        await api().GET('/api/v1/system/capabilities')
+        const preview = await v.files.open(
+          '/api/v1/ext/items/images/img-1/preview',
+          'image/png',
+          rawPng.byteLength,
+          { inline: true },
+        )
+        v.fill({ secret: 'top-secret' })
+        v.set({ secretData: 'private-record', preview: preview.image })
+      },
+      async pickPhoto() {
+        await v.pick(true)
+      },
+      async triggerDenied() {
+        await api().GET('/api/v1/system/capabilities')
+      },
+    }
+  })
   const page = Object.assign(pageOptions, {
     query: {},
     busy: false,
@@ -363,7 +390,7 @@ it('protects picking, clears sensitive state, wires error actions, headers, and 
     },
   })
 
-  page.onLoad({})
+  page.onLoad({ school: 'west' })
   page.onShow()
   await vi.waitFor(() =>
     expect(state.model).toMatchObject({ secretData: 'private-record', preview: '/tmp/preview.png' }),
@@ -385,12 +412,19 @@ it('protects picking, clears sensitive state, wires error actions, headers, and 
   chooseResolve({ tempFiles: [{ tempFilePath: '/tmp/photo.png', size: rawPng.byteLength }] })
   await pickingPromise
 
-  // 403 with R1a meta wipes sensitive model/form/files while surfacing extension errorAction.
+  // 403 during busy fully resets sensitive page (aborts v.signal, blocks late v.set, releases handlers)
+  // while still rendering extension errorAction and falling back to query.school in runErrorAction.
+  const staleView = capturedView!
+  expect(staleView.signal.aborted).toBe(false)
   failWithMeta = true
   await page.perform('triggerDenied')
+  expect(staleView.signal.aborted).toBe(true)
+  expect(() => staleView.set({ secretData: 'leaked-after-403' })).toThrow()
   expect(unlink).toHaveBeenCalledWith({ filePath: '/tmp/preview.png' })
   expect(state.model).toEqual({})
   expect(state.form).toEqual({})
+  expect(state.active).toBe(true)
+  expect(state.busy).toBe(false)
   expect(state.error).toBe('Action required')
   expect(state.errorAction).toMatchObject({
     label: 'Resolve now',
@@ -398,13 +432,17 @@ it('protects picking, clears sensitive state, wires error actions, headers, and 
   })
   page.runErrorAction()
   expect(navigateTo).toHaveBeenCalledWith({
-    url: '/subpackages/ext-pkg/guide?from=extSensitive&missing=step_a%2Cstep_b&school=east',
+    url: '/subpackages/ext-pkg/guide?from=extSensitive&missing=step_a%2Cstep_b&school=west',
   })
 
-  // Background outside picking detaches sensitive page and notifies extension onClear.
+  // Retry cleanly recreates context after reset; background outside picking detaches sensitive page.
   failWithMeta = false
+  // After reset, perform() on the cleared page is a no-op until retry() rebuilds context/handlers.
   await page.perform('load')
-  expect(state.model).toMatchObject({ secretData: 'private-record' })
+  expect(state.model).toEqual({})
+  page.retry()
+  await vi.waitFor(() => expect(state.model).toMatchObject({ secretData: 'private-record' }))
+  expect(capturedView).not.toBe(staleView)
   clearViews('background')
   expect(state.model).toEqual({})
   expect(clearReasons).toContain('forbidden')
@@ -550,4 +588,85 @@ it('rejects duplicate challenge handler registration', async () => {
       { id: 'ext-b', guardChallengeHandler: async () => 'cancel' },
     ]),
   ).toThrow('Duplicate')
+})
+
+it('rejects invalid extension route paths and limits wx.switchTab to core tabs', async () => {
+  const navigateTo = vi.fn()
+  const reLaunch = vi.fn()
+  const switchTab = vi.fn()
+  vi.stubGlobal('wx', {
+    getStorageSync: () => '',
+    setStorageSync: vi.fn(),
+    removeStorageSync: vi.fn(),
+    navigateTo,
+    reLaunch,
+    switchTab,
+  })
+
+  const { registerMiniProgramExtensions } = await import('./extensions')
+  const { go } = await import('./routes')
+  const { session } = await import('./session')
+  session.principal = memberPrincipal
+  session.school = 'east'
+
+  for (const badPath of [
+    '//evil',
+    '//pages/evil',
+    '/subpackages/ext/../secret',
+    'subpackages/ext/home?injected=1',
+    '/subpackages/ext/home#frag',
+    '/other/home',
+    'other/home',
+    '/pages',
+    '',
+  ]) {
+    expect(() =>
+      registerMiniProgramExtensions([
+        {
+          id: 'ext-bad',
+          routes: { bad: { path: badPath, title: 'ext.bad' } },
+        },
+      ]),
+    ).toThrow(/Invalid extension route path/)
+  }
+
+  const mutableRoute = {
+    path: '/subpackages/ext-pkg/tab',
+    title: 'ext.tab',
+    menu: true,
+    member: true,
+  }
+  registerMiniProgramExtensions([
+    {
+      id: 'ext-tab',
+      routes: { extTab: mutableRoute },
+    },
+  ])
+
+  // Extension route with menu: true must NOT call wx.switchTab.
+  go('extTab')
+  expect(switchTab).not.toHaveBeenCalled()
+  expect(navigateTo).toHaveBeenCalledWith({
+    url: '/subpackages/ext-pkg/tab?school=east',
+  })
+
+  go('extTab', {}, true)
+  expect(switchTab).not.toHaveBeenCalled()
+  expect(reLaunch).toHaveBeenCalledWith({
+    url: '/subpackages/ext-pkg/tab?school=east',
+  })
+
+  // Core 4 tabs still call wx.switchTab.
+  go('discover')
+  expect(switchTab).toHaveBeenCalledWith({ url: '/pages/discover' })
+
+  // Mutating an extension route path after registration is also rejected at navigation time.
+  navigateTo.mockClear()
+  reLaunch.mockClear()
+  switchTab.mockClear()
+  mutableRoute.path = '//evil/redirect'
+  go('extTab')
+  expect(navigateTo).not.toHaveBeenCalled()
+  expect(reLaunch).not.toHaveBeenCalled()
+  expect(switchTab).not.toHaveBeenCalled()
 })

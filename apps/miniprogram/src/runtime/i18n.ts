@@ -10,13 +10,30 @@ const basePrimary = combine(
 )['zh-CN']
 let primary: Dictionary = basePrimary
 
+function mergeNonCore(
+  base: Dictionary,
+  target: Dictionary | undefined,
+  bundle: Dictionary | undefined,
+): Dictionary | undefined {
+  if (!bundle) return target
+  for (const [key, value] of Object.entries(bundle)) {
+    if (Object.hasOwn(base, key) || key === '__proto__') continue
+    target ??= { ...base }
+    target[key] = value
+  }
+  return target
+}
+
 function mergeExtensionStatic(locale: string, base: Dictionary): Dictionary {
   let merged: Dictionary | undefined
-  for (const ext of miniProgramExtensions()) {
-    const bundle = ext.i18nBundles?.[locale]
-    if (!bundle) continue
-    merged ??= { ...base }
-    Object.assign(merged, bundle)
+  const extensions = miniProgramExtensions()
+  for (const ext of extensions) {
+    merged = mergeNonCore(base, merged, ext.i18nBundles?.['zh-CN'])
+  }
+  if (locale !== 'zh-CN') {
+    for (const ext of extensions) {
+      merged = mergeNonCore(base, merged, ext.i18nBundles?.[locale])
+    }
   }
   return merged ?? base
 }
@@ -24,7 +41,7 @@ function mergeExtensionStatic(locale: string, base: Dictionary): Dictionary {
 // Static edges let weapp-vite emit relative require.async calls in the
 // correct chunk, even when this module is shared by all pages.
 const loaders = {
-  'zh-CN': async () => primary,
+  'zh-CN': async () => basePrimary,
   'en-US': async () => (await import('../subpackages/locales/en-US')).default,
   'ar-EG': async () => (await import('../subpackages/locales/ar-EG')).default,
   'es-ES': async () => (await import('../subpackages/locales/es-ES')).default,
@@ -76,9 +93,8 @@ export async function setLocale(locale: Locale, load = loaders[locale]) {
   if (!messages?.['brand.name']) throw new Error('Missing locale')
   let merged = mergeExtensionStatic(locale, messages)
   for (const extra of extLoaded) {
-    if (!extra) continue
-    if (merged === messages) merged = { ...messages }
-    Object.assign(merged, extra)
+    const next = mergeNonCore(messages, merged === messages ? undefined : merged, extra)
+    if (next) merged = next
   }
   wx.setStorageSync('locale', locale)
   Object.assign(ui, { loadedLocale: locale, dir: direction(locale), msg: merged })

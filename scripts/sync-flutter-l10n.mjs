@@ -46,7 +46,13 @@ class StuHelperLocalizationsDelegate extends LocalizationsDelegate<Map<String, S
         }
       }
       final localized = bundle[tag];
-      if (localized != null) merged.addAll(localized);
+      if (localized != null) {
+        for (final entry in localized.entries) {
+          if (!base.containsKey(entry.key)) {
+            merged[entry.key] = entry.value;
+          }
+        }
+      }
     }
     return SynchronousFuture(merged);
   }

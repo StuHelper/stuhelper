@@ -1,7 +1,11 @@
 import type { RouteMeta } from '@stuhelper/client-core'
 import { session } from './session'
 import { t } from './i18n'
-import { extensionRouteMeta, extensionTargetRoute } from './extensions'
+import {
+  extensionRouteMeta,
+  extensionTargetRoute,
+  normalizeMiniProgramRoutePath,
+} from './extensions'
 
 const routes = {
   discover: { title: 'nav.discover', menu: true, icon: 'home' },
@@ -85,15 +89,16 @@ export function go(route: AnyRoute, params: Record<string, string> = {}, reset =
   if (member && !session.principal) return go('auth')
   if (route !== 'consent' && session.principal?.consent_required) return go('consent', {}, true)
   if (!allowed(route)) return
-  const path = info.path
-    ? info.path.startsWith('/')
-      ? info.path
-      : '/' + info.path
-    : (root ? '/subpackages/' + root + '/' : '/pages/') + route
+  const isCore = Object.hasOwn(routes, route)
+  const rawPath = isCore
+    ? (root ? '/subpackages/' + root + '/' : '/pages/') + route
+    : (info.path ?? '')
+  const path = normalizeMiniProgramRoutePath(rawPath)
+  if (!path) return
   const query = new URLSearchParams({ ...params, school: params.school || session.school })
     .toString()
     .replace(/\+/g, '%20')
-  if (menu) wx.switchTab({ url: path })
+  if (isCore && menu) wx.switchTab({ url: path })
   else if (reset) wx.reLaunch({ url: path + '?' + query })
   else wx.navigateTo({ url: path + '?' + query })
 }

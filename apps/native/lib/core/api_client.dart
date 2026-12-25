@@ -13,6 +13,15 @@ import 'extensions.dart';
 
 const chunkBytes = 4 * 1024 * 1024;
 const previewLimit = 50 * 1024 * 1024;
+const skipChallengeExtraKey = '_skipChallenge';
+const _inChallengeZone = #_inChallengeZone;
+const _reservedExtraHeaders = {
+  'authorization',
+  'accept-language',
+  'if-none-match',
+  'cookie',
+  'x-csrf-token',
+};
 bool isPreviewableMime(String mime) => const {
   'application/pdf',
   'image/png',
@@ -174,7 +183,9 @@ class StuHelperApiClient {
 
   Future<bool> _resolveChallenge(DioException error, int epoch) async {
     final handler = onChallenge;
-    if (handler == null) return false;
+    if (handler == null || Zone.current[_inChallengeZone] == true) {
+      return false;
+    }
     final header = error.response?.headers.value('x-guard-challenge') ?? '';
     final modeMatch = RegExp(r'mode=(public|member)').firstMatch(header);
     final scopeMatch = RegExp(
@@ -193,14 +204,17 @@ class StuHelperApiClient {
       if (_activeChallenge == null) {
         _activeChallengeMode = mode;
         late final Future<bool> pending;
-        pending = Future<bool>.sync(() => handler(error, _dio)).whenComplete(
-          () {
-            if (identical(_activeChallenge, pending)) {
-              _activeChallenge = null;
-              _activeChallengeMode = null;
-            }
-          },
-        );
+        pending = Future<bool>.sync(
+          () => runZoned(
+            () => handler(error, _dio),
+            zoneValues: const {_inChallengeZone: true},
+          ),
+        ).whenComplete(() {
+          if (identical(_activeChallenge, pending)) {
+            _activeChallenge = null;
+            _activeChallengeMode = null;
+          }
+        });
         unawaited(pending.then<void>((_) {}, onError: (Object _) {}));
         _activeChallenge = pending;
       }
@@ -306,10 +320,13 @@ class StuHelperApiClient {
     required bool download,
   }) async {
     final uri = Uri.parse(path);
+    final rawPath = path.split('?').first;
     if (uri.hasScheme ||
         uri.hasAuthority ||
         uri.hasFragment ||
         !path.startsWith('/api/v1/') ||
+        uri.path != rawPath ||
+        rawPath.contains('%') ||
         path.contains('..') ||
         path.contains('%2f') ||
         path.contains('%2F')) {
@@ -418,9 +435,9 @@ class StuHelperApiClient {
         uri.hasFragment ||
         uri.hasQuery ||
         !path.startsWith('/api/v1/') ||
+        uri.path != path ||
+        path.contains('%') ||
         path.contains('..') ||
-        path.contains('%2f') ||
-        path.contains('%2F') ||
         !matched ||
         contentType.trim().isEmpty) {
       throw const FormatException();
@@ -479,6 +496,9 @@ class _SessionDio extends DioForNative {
     }
     final auth = uri.path.startsWith('/api/v1/auth/tokens');
     final session = uri.path == '/api/v1/auth/session';
+    final inChallenge =
+        Zone.current[_inChallengeZone] == true ||
+        request.extra[skipChallengeExtraKey] == true;
     final key = (c.principal, c.school, c.locale, uri.toString());
     final cacheable =
         request.method == 'GET' &&
@@ -496,7 +516,8 @@ class _SessionDio extends DioForNative {
     var challengedOnce = false;
     var deniedInValidate = false;
     request.validateStatus = (status) {
-      final immediate403 = status == 403 && c.onChallenge == null;
+      final immediate403 =
+          status == 403 && (!inChallenge || session) && c.onChallenge == null;
       if (epoch == c.sessionEpoch &&
           (immediate403 || (status == 401 && !canRotate))) {
         deniedInValidate = true;
@@ -525,13 +546,11 @@ class _SessionDio extends DioForNative {
         for (final h in extra.entries) {
           final lower = h.key.toLowerCase();
           if (h.value.isEmpty ||
-              lower == 'authorization' ||
-              lower == 'accept-language' ||
-              lower == 'if-none-match' ||
-              lower == 'cookie') {
+              _reservedExtraHeaders.contains(lower) ||
+              request.headers.keys.any((k) => k.toLowerCase() == lower)) {
             continue;
           }
-          request.headers.putIfAbsent(h.key, () => h.value);
+          request.headers[h.key] = h.value;
         }
       }
       request.headers['Accept-Language'] = c.locale;
@@ -592,7 +611,7 @@ class _SessionDio extends DioForNative {
         if (hasChallenge &&
             c.onChallenge != null &&
             !challengedOnce &&
-            request.extra['_skipChallenge'] != true) {
+            !inChallenge) {
           challengedOnce = true;
           var retry = false;
           try {
@@ -604,6 +623,7 @@ class _SessionDio extends DioForNative {
           c._check(epoch);
           if (retry) continue;
         }
+        if (inChallenge && status == 403 && !session) rethrow;
         if (status == 403 && !deniedInValidate && epoch == c.sessionEpoch) {
           c._denyResponse();
         }

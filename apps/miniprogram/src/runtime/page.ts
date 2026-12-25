@@ -166,27 +166,8 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers) {
               if (this.context?.picking) return
               return detach(this)
             }
-            this.context?.files.clear()
-            if (this.context) {
-              for (const key of Object.keys(this.context.form)) delete this.context.form[key]
-              for (const key of Object.keys(this.context.flags)) delete this.context.flags[key]
-            }
-            if (this.model) {
-              for (const key of Object.keys(this.model)) delete this.model[key]
-            }
-            this.errorAction = undefined
-            if (this.busy) {
-              this.setData({
-                model: {},
-                form: {},
-                flags: {},
-                error: t('error.forbidden'),
-                errorAction: null,
-              })
-            } else {
-              this.reset()
-              this.setData({ active: true, error: t('error.forbidden') })
-            }
+            this.reset()
+            this.setData({ active: true, error: t('error.forbidden') })
             return
           }
           if (name === 'resource' || name === 'post')
@@ -257,18 +238,14 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers) {
       try {
         await this.handlers[action](data)
       } catch (e) {
-        if (v.signal.aborted) return
-        if (e instanceof HttpError && e.status === 409 && this.handlers.conflict) {
-          try {
-            await this.handlers.conflict({})
-          } catch {
-            /* Keep the conflict visible. */
-          }
-        }
-        if (!v.signal.aborted) {
+        const renderError = (error: unknown, active?: boolean) => {
           const rawAction =
-            e instanceof HttpError
-              ? resolveExtensionHttpError(e, { school: v.school, route: name, query: v.query })
+            error instanceof HttpError
+              ? resolveExtensionHttpError(error, {
+                  school: v.school,
+                  route: name,
+                  query: v.query,
+                })
               : undefined
           const resolved = rawAction
             ? {
@@ -279,11 +256,27 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers) {
             : undefined
           this.errorAction = resolved
           this.setData({
+            ...(active ? { active: true } : {}),
             error:
-              resolved?.message || t('error.' + (e instanceof HttpError ? e.code : 'internal')),
+              resolved?.message ||
+              t('error.' + (error instanceof HttpError ? error.code : 'internal')),
             errorAction: resolved ?? null,
           })
         }
+        if (v.signal.aborted) {
+          if (this.unsubscribe && !this.context && e instanceof HttpError && e.status === 403) {
+            renderError(e, true)
+          }
+          return
+        }
+        if (e instanceof HttpError && e.status === 409 && this.handlers?.conflict) {
+          try {
+            await this.handlers.conflict({})
+          } catch {
+            /* Keep the conflict visible. */
+          }
+        }
+        if (!v.signal.aborted) renderError(e)
       } finally {
         if (this.context === v) {
           this.busy = false
@@ -326,7 +319,8 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers) {
     runErrorAction(this: Binding) {
       const action = this.errorAction
       if (!action) return
-      const school = action.params?.school || this.context?.school || session.school
+      const school =
+        action.params?.school || this.context?.school || this.query?.school || session.school
       go(action.route, { ...(action.params ?? {}), school })
     },
     link(this: Binding, e: Event) {

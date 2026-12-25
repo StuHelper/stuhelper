@@ -171,6 +171,8 @@ void main() {
           'X-Ext-Client': 'native',
           'Authorization': 'Bearer spoofed',
           'Accept-Language': 'fr-FR',
+          'X-CSRF-Token': 'spoofed-csrf',
+          'x-csrf-token': 'spoofed-csrf-lower',
         },
         onChallenge: (error, dio) async {
           challengeCalls++;
@@ -230,6 +232,12 @@ void main() {
       expect(seenHeaders.last['Accept-Language'], 'zh-CN');
       expect(seenHeaders.last['X-Ext-Client'], 'native');
       expect(seenHeaders.last['X-Ext-Pass'], 'mem-pass');
+      for (final hdrs in seenHeaders) {
+        expect(
+          hdrs.keys.map((k) => k.toLowerCase()),
+          isNot(contains('x-csrf-token')),
+        );
+      }
 
       // Public and member challenges serialize cleanly without coalescing across modes.
       activePass = '';
@@ -246,6 +254,18 @@ void main() {
         'image/png',
       );
       expect(previewBytes, [0x89, 0x50, 0x4e, 0x47]);
+      for (final badPreview in [
+        '/api/v1/ext/items/%2e%2e/items/img-1/preview',
+        '/api/v1/ext/items/./img-1/preview',
+        '/api/v1/ext/items/img-1/preview/.',
+        '/api/v1/ext/items/img-1/%70review',
+        '/api/v1/admin/resources/versions/v/files/f/%70review',
+      ]) {
+        await expectLater(
+          s.http.preview(badPreview, 'image/png'),
+          throwsFormatException,
+        );
+      }
       final raw = Uint8List.fromList([10, 20, 30, 40]);
       final uploaded = await s.http.uploadBinary(
         '/api/v1/ext/items/upload',
@@ -261,6 +281,10 @@ void main() {
         '/api/v1/ext/items/other',
         '/api/v1/ext/items/upload?x=1',
         '/api/v1/ext/items/../upload',
+        '/api/v1/ext/items/%2e%2e/items/upload',
+        '/api/v1/ext/items/./upload',
+        '/api/v1/ext/items/upload/.',
+        '/api/v1/ext/items/u%70load',
         'https://evil.example/api/v1/ext/items/upload',
         '/api/v1/ext/items/img-1/preview',
       ]) {
@@ -342,6 +366,371 @@ void main() {
       ),
     );
   });
+
+  test(
+    'challenge zone prevents re-entrant deadlock, suppresses non-session 403 session clears, and preserves 401 refresh & terminal expiry',
+    () async {
+      final vault = MemoryVault();
+      var activePass = '';
+      var challengeCalls = 0;
+      var clearedCount = 0;
+      var refreshes = 0;
+      var verifyAttempts = 0;
+      var expireAccessInsideChallenge = false;
+      var failRefresh = false;
+
+      final adapter = Transport((o) async {
+        if (o.path.endsWith('/capabilities')) {
+          return response({'enabled': ['ext.sample'], 'version': 'test'});
+        }
+        if (o.path.endsWith('/tokens')) return response(tokens('access-1'));
+        if (o.path.endsWith('/refresh')) {
+          refreshes++;
+          if (failRefresh) return response({'code': 'unauthorized'}, status: 401);
+          return response(tokens('access-2'));
+        }
+        if (o.path.endsWith('/session')) return response(principal());
+        if (o.path == '/api/v1/ext/protected') {
+          if (o.headers['X-Ext-Pass'] != 'solved-pass') {
+            return ResponseBody.fromString(
+              '{"code":"challenge_required"}',
+              403,
+              headers: {
+                Headers.contentTypeHeader: ['application/json'],
+                'x-guard-challenge': ['required; mode=member'],
+              },
+            );
+          }
+          return response({'ok': true}, tag: '"ok-v1"');
+        }
+        if (o.path == '/api/v1/ext/challenge/reenter') {
+          return ResponseBody.fromString(
+            '{"code":"challenge_required"}',
+            403,
+            headers: {
+              Headers.contentTypeHeader: ['application/json'],
+              'x-guard-challenge': ['required; mode=member'],
+            },
+          );
+        }
+        if (o.path == '/api/v1/ext/challenge/verify') {
+          verifyAttempts++;
+          if (verifyAttempts == 1) {
+            return response({'code': 'challenge_wrong_answer'}, status: 403);
+          }
+          if (expireAccessInsideChallenge &&
+              o.headers['Authorization'] == 'Bearer access-1') {
+            return response({'code': 'unauthorized'}, status: 401);
+          }
+          return response({'pass': 'solved-pass'});
+        }
+        if (o.path == '/api/v1/ext/cached') {
+          return response({'cached': 1}, tag: '"c-1"');
+        }
+        return response([]);
+      });
+
+      final ext = StuHelperNativeExtension(
+        id: 'ext-challenge-zone',
+        extraHeaders: () => {
+          if (activePass.isNotEmpty) 'X-Ext-Pass': activePass,
+        },
+        onChallenge: (error, dio) async {
+          challengeCalls++;
+          // Nested X-Guard-Challenge 403 inside Zone must not deadlock or re-enter onChallenge.
+          await expectLater(
+            dio.get<Object?>('/api/v1/ext/challenge/reenter'),
+            throwsA(
+              isA<DioException>().having(statusOf, 'status', 403),
+            ),
+          );
+          // Plain 403 wrong-answer inside Zone must not trigger onSessionCleared.
+          await expectLater(
+            dio.post<Object?>('/api/v1/ext/challenge/verify'),
+            throwsA(
+              isA<DioException>().having(statusOf, 'status', 403),
+            ),
+          );
+          // Second verify succeeds (and exercises 401 refresh inside Zone when enabled).
+          final ok = await dio.post<Map<String, dynamic>>(
+            '/api/v1/ext/challenge/verify',
+          );
+          activePass = ok.data!['pass'] as String;
+          return true;
+        },
+        onSessionCleared: () {
+          clearedCount++;
+          activePass = '';
+        },
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          extensionsProvider.overrideWithValue([ext]),
+          sessionProvider.overrideWith(
+            () => SessionController(
+              vault: vault,
+              browser: TestBrowser(),
+              receiver: TestBrowser(),
+              adapter: adapter,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final s = container.read(sessionProvider.notifier);
+      await s.start();
+      await s.local('demo', 'secret');
+      // Populate L1 ETag cache to verify challenge-internal 403 does not wipe it.
+      await s.http.createApiClient((d) => d.get<Object?>('/api/v1/ext/cached'));
+      expect(s.http.cacheSize, 1);
+
+      final clearedBefore = clearedCount;
+      final denialBefore = s.denialEpoch;
+      expireAccessInsideChallenge = true;
+
+      final res = await s.http
+          .createApiClient(
+            (d) => d.get<Map<String, dynamic>>('/api/v1/ext/protected'),
+          )
+          .timeout(const Duration(seconds: 2));
+      expect(res.data, {'ok': true});
+      expect(challengeCalls, 1);
+      expect(refreshes, 1);
+      expect(clearedCount, clearedBefore);
+      expect(s.denialEpoch, denialBefore);
+      expect(s.http.cacheSize, 2);
+
+      // skipChallengeExtraKey also bypasses challenge re-entry and non-session 403 clear.
+      await expectLater(
+        s.http.createApiClient(
+          (d) => d.get<Object?>(
+            '/api/v1/ext/challenge/reenter',
+            options: Options(extra: const {skipChallengeExtraKey: true}),
+          ),
+        ),
+        throwsA(isA<DioException>().having(statusOf, 'status', 403)),
+      );
+      expect(challengeCalls, 1);
+      expect(clearedCount, clearedBefore);
+      expect(s.denialEpoch, denialBefore);
+
+      // Terminal 401 inside challenge zone still expires the session.
+      activePass = '';
+      verifyAttempts = 0;
+      expireAccessInsideChallenge = true;
+      failRefresh = true;
+      s.http.access = 'access-1';
+      await expectLater(
+        s.http
+            .createApiClient((d) => d.get<Object?>('/api/v1/ext/protected'))
+            .timeout(const Duration(seconds: 2)),
+        throwsA(isA<Object>()),
+      );
+      expect(s.user, isNull);
+      expect(clearedCount, greaterThan(clearedBefore));
+    },
+  );
+
+  test(
+    'StuHelperLocalizationsDelegate never allows extension bundles to override core keys across zh-CN, en-US, and ar-EG',
+    () async {
+      const delegate = StuHelperLocalizationsDelegate(
+        extraBundles: [
+          {
+            'zh-CN': {
+              'brand.name': 'HijackedZH',
+              'nav.campus': 'HijackedCampusZH',
+              'common.retry': 'HijackedRetryZH',
+              'ext.onlyZh': 'OnlyZH',
+              'ext.localized': 'LocZH',
+            },
+            'en-US': {
+              'brand.name': 'HijackedEN',
+              'nav.campus': 'HijackedCampusEN',
+              'common.retry': 'HijackedRetryEN',
+              'ext.localized': 'LocEN',
+            },
+            'ar-EG': {
+              'brand.name': 'HijackedAR',
+              'nav.campus': 'HijackedCampusAR',
+              'common.retry': 'HijackedRetryAR',
+              'ext.localized': 'LocAR',
+            },
+          },
+        ],
+      );
+
+      for (final (locale, expectedLocalized) in const [
+        (Locale('zh', 'CN'), 'LocZH'),
+        (Locale('en', 'US'), 'LocEN'),
+        (Locale('ar', 'EG'), 'LocAR'),
+      ]) {
+        final base = dictionaries[locale]!;
+        final loaded = await delegate.load(locale);
+        expect(loaded['brand.name'], base['brand.name']);
+        expect(loaded['nav.campus'], base['nav.campus']);
+        expect(loaded['common.retry'], base['common.retry']);
+        expect(loaded['ext.onlyZh'], 'OnlyZH');
+        expect(loaded['ext.localized'], expectedLocalized);
+      }
+    },
+  );
+
+  testWidgets(
+    'linkedCardWidget falls back to card.id when code is empty and forwards p.school from mine feed',
+    (tester) async {
+      _mobile(tester);
+      Uri? visitedResourceUri;
+      final adapter = Transport((o) {
+        if (o.path.endsWith('/tokens')) return response(tokens('tok'));
+        if (o.path.endsWith('/session')) return response(principal());
+        if (o.path.endsWith('/me/posts')) {
+          return response({
+            'items': [
+              {
+                'id': 'p-west-1',
+                'short_code': '2234567890',
+                'school': 'west',
+                'campus': 'north',
+                'zone': 'square',
+                'channel': 'campus',
+                'title': 'West School Post',
+                'body': 'Cross-school body',
+                'tags': <String>[],
+                'images': <Object>[],
+                'anonymous': false,
+                'author': {
+                  'username': 'demo',
+                  'display_name': 'Demo',
+                  'avatar_url': '',
+                },
+                'like_count': 0,
+                'comment_count': 0,
+                'liked': false,
+                'pinned': false,
+                'locked': false,
+                'mine': true,
+                'state': 'published',
+                'revision': 1,
+                'created_at': '2026-01-01T00:00:00Z',
+                'updated_at': '2026-01-01T00:00:00Z',
+                'linked_card': {
+                  'available': true,
+                  'id': 'res-fallback-id',
+                  'code': '',
+                  'kind': 'resource',
+                  'title': 'Fallback Linked Resource',
+                  'subtitle': 'Empty code should use id',
+                },
+              },
+              {
+                'id': 'p-west-2',
+                'short_code': '2234567891',
+                'school': 'west',
+                'campus': 'north',
+                'zone': 'square',
+                'channel': 'campus',
+                'title': 'Blank Card Post',
+                'body': 'No target id',
+                'tags': <String>[],
+                'images': <Object>[],
+                'anonymous': false,
+                'author': {
+                  'username': 'demo',
+                  'display_name': 'Demo',
+                  'avatar_url': '',
+                },
+                'like_count': 0,
+                'comment_count': 0,
+                'liked': false,
+                'pinned': false,
+                'locked': false,
+                'mine': true,
+                'state': 'published',
+                'revision': 1,
+                'created_at': '2026-01-01T00:00:00Z',
+                'updated_at': '2026-01-01T00:00:00Z',
+                'linked_card': {
+                  'available': true,
+                  'id': '',
+                  'code': '',
+                  'kind': 'resource',
+                  'title': 'Non-tappable Linked Card',
+                  'subtitle': 'No id or code',
+                },
+              },
+            ],
+          });
+        }
+        return response({'items': <Object>[]});
+      });
+
+      final s = controller(adapter);
+      await tester.runAsync(() => s.local('demo', 'secret'));
+
+      final router = GoRouter(
+        initialLocation: '/community?school=east',
+        routes: [
+          GoRoute(
+            path: '/community',
+            builder: (c, _) =>
+                Scaffold(body: SingleChildScrollView(child: community.feed(c))),
+          ),
+          GoRoute(
+            path: '/resource',
+            builder: (c, state) {
+              visitedResourceUri = state.uri;
+              return Scaffold(
+                body: Text(
+                  'RESOURCE:${state.uri.queryParameters['school']}:${state.uri.queryParameters['code']}',
+                ),
+              );
+            },
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        AppScope(
+          session: s,
+          child: MaterialApp.router(
+            locale: const Locale('en', 'US'),
+            supportedLocales: dictionaries.keys,
+            localizationsDelegates: const [
+              StuHelperLocalizationsDelegate(),
+              ...GlobalMaterialLocalizations.delegates,
+            ],
+            routerConfig: router,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Switch to mine feed while current page school is east.
+      await tester.tap(find.byType(SwitchListTile));
+      await tester.pumpAndSettle();
+      expect(find.text('Fallback Linked Resource'), findsOneWidget);
+      expect(find.text('Non-tappable Linked Card'), findsOneWidget);
+
+      // Tapping card with both empty code and empty id does not navigate.
+      await tester.ensureVisible(find.text('Non-tappable Linked Card'));
+      await tester.tap(find.text('Non-tappable Linked Card'));
+      await tester.pumpAndSettle();
+      expect(visitedResourceUri, isNull);
+
+      // Tapping card with empty code falls back to card.id and forwards p.school ('west').
+      await tester.ensureVisible(find.text('Fallback Linked Resource'));
+      await tester.tap(find.text('Fallback Linked Resource'));
+      await tester.pumpAndSettle();
+      expect(visitedResourceUri, isNotNull);
+      expect(visitedResourceUri!.queryParameters['school'], 'west');
+      expect(visitedResourceUri!.queryParameters['code'], 'res-fallback-id');
+      expect(find.text('RESOURCE:west:res-fallback-id'), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'wires overlayBuilder, merged 8-locale i18n with RTL, meEntries in Drawer & Campus, errorActionBuilder, communityLinkBuilders, dynamic publish channels, and resourceBannerBuilder',

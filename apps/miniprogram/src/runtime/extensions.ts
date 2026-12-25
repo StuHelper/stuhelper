@@ -44,10 +44,18 @@ export interface MiniProgramExtension {
   loadI18nBundle?: (locale: string) => Promise<Record<string, string> | undefined>
 }
 
+const ROUTE_PATH_RE = /^\/(?:pages|subpackages)(?:\/[a-zA-Z0-9_-]+)+$/
+
+export function normalizeMiniProgramRoutePath(raw: string): string | undefined {
+  if (typeof raw !== 'string' || !raw) return undefined
+  const path = raw.startsWith('/') ? raw : '/' + raw
+  return ROUTE_PATH_RE.test(path) ? path : undefined
+}
+
 const registered: MiniProgramExtension[] = []
 
 export function registerMiniProgramExtensions(extensions: readonly MiniProgramExtension[] = []) {
-  registered.length = 0
+  const next: MiniProgramExtension[] = []
   let guardHandlers = 0
   for (const ext of extensions) {
     if (ext.guardChallengeHandler) {
@@ -56,8 +64,17 @@ export function registerMiniProgramExtensions(extensions: readonly MiniProgramEx
         throw new Error('Duplicate guardChallengeHandler extension registration')
       }
     }
-    registered.push(ext)
+    if (ext.routes) {
+      for (const [route, routeMeta] of Object.entries(ext.routes)) {
+        if (!normalizeMiniProgramRoutePath(routeMeta.path)) {
+          throw new Error(`Invalid extension route path for ${route}`)
+        }
+      }
+    }
+    next.push(ext)
   }
+  registered.length = 0
+  registered.push(...next)
 }
 
 export function miniProgramExtensions(): readonly MiniProgramExtension[] {

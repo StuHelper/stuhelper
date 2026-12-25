@@ -5,24 +5,34 @@ import '../moderation/report.dart';
 import '../moderation/triage.dart';
 import '../resources/resources.dart';
 
-Widget _linkedCardWidget(BuildContext c, CommunityLinkedCard card) {
+Widget _linkedCardWidget(
+  BuildContext c,
+  CommunityLinkedCard card, {
+  required String school,
+}) {
   for (final ext in c.extensions) {
     final builder = ext.communityLinkBuilders[card.kind];
     if (builder != null) return builder(c, card);
   }
+  final targetCode =
+      (card.code != null && card.code!.isNotEmpty) ? card.code! : card.id;
   return Tile(
     card.title,
     caption: card.subtitle ?? '',
-    onTap: card.available && (card.code != null || card.id.isNotEmpty)
+    onTap: card.available && targetCode.isNotEmpty
         ? () {
+            final params = <String, String>{
+              if (school.isNotEmpty) 'school': school,
+              'code': targetCode,
+            };
             final target = switch (card.kind) {
               'course' || 'teacher' => (
                 'subject',
-                {'kind': card.kind, 'code': card.code ?? card.id},
+                {'kind': card.kind, ...params},
               ),
-              'resource' => ('resource', {'code': card.code ?? card.id}),
-              'post' => ('post', {'code': card.code ?? card.id}),
-              'group' => ('group', {'code': card.code ?? card.id}),
+              'resource' => ('resource', params),
+              'post' => ('post', params),
+              'group' => ('group', params),
               _ => null,
             };
             if (target != null) c.visit(target.$1, target.$2);
@@ -87,7 +97,10 @@ Widget feed(BuildContext c) {
               }),
             );
             if (p.linkedCard != null && p.unavailableReason == null) {
-              return StackList([tile, _linkedCardWidget(c, p.linkedCard!)]);
+              return StackList([
+                tile,
+                _linkedCardWidget(c, p.linkedCard!, school: p.school),
+              ]);
             }
             return tile;
           },
@@ -216,7 +229,7 @@ Widget post(BuildContext c) {
         ],
       ),
       if (p.linkedCard != null && p.unavailableReason == null)
-        _linkedCardWidget(c, p.linkedCard!),
+        _linkedCardWidget(c, p.linkedCard!, school: p.school),
       if (p.mine && p.mutualAid != null)
         Wrap(
           children: [
