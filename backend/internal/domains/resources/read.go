@@ -95,9 +95,10 @@ type resource struct {
 	Revision   int32     `json:"revision"`
 	Uploader   *string   `json:"uploader" nullable:"true"`
 	Mine       bool      `json:"mine"`
-	Version    version   `json:"version"`
-	History    []version `json:"history,omitempty"`
-	title      string
+	Version     version                `json:"version"`
+	History     []version              `json:"history,omitempty"`
+	Entitlement *app.EntitlementStatus `json:"entitlement,omitempty"`
+	title       string
 	orderedAt  *time.Time
 }
 type ResourcePaging struct {
@@ -231,12 +232,20 @@ func (e *Extension) Register(a *app.API) {
 	e.writes(a)
 	e.transfers(a)
 	app.Register(a, op("GET", schoolPath, "browseResources"), read, func(ctx context.Context, i *browse) (*out[ResourcesPage], error) {
+		if prob := a.CheckEligibility(ctx, app.EligibilityInput{
+			Action:    "resources.discover",
+			School:    i.School,
+			Principal: app.Current(ctx),
+			Operation: "browseResources",
+		}); prob != nil {
+			return nil, prob
+		}
 		i.Q = strings.TrimSpace(i.Q)
 		filters := []any{i.School, i.Course, i.Category, i.Directory, i.Field, i.Value, i.ID}
 		if i.Q != "" {
 			filters = append(filters, i.Q)
 		}
-		return page(ctx, a, publicVersion, i.ResourcePaging, i.Sort, filters, func(pos position) ([][]byte, error) {
+		res, err := page(ctx, a, publicVersion, i.ResourcePaging, i.Sort, filters, func(pos position) ([][]byte, error) {
 			switch {
 			case i.Sort == "title" && i.Q != "":
 				return a.Queries().BrowseResourcesTitleSearch(ctx, sqlc.BrowseResourcesTitleSearchParams{
@@ -298,6 +307,21 @@ func (e *Extension) Register(a *app.API) {
 				})
 			}
 		})
+		if err == nil && res != nil && len(res.Body.Items) > 0 {
+			ids := make([]string, len(res.Body.Items))
+			for idx, item := range res.Body.Items {
+				ids[idx] = item.ID
+			}
+			if statuses, serr := a.DescribeEntitlements(ctx, app.Current(ctx), i.School, ids); serr == nil && len(statuses) > 0 {
+				for idx := range res.Body.Items {
+					if st, ok := statuses[res.Body.Items[idx].ID]; ok {
+						c := st
+						res.Body.Items[idx].Entitlement = &c
+					}
+				}
+			}
+		}
+		return res, err
 	})
 	app.Register(a, op("GET", schoolPath+"/duplicates", "duplicateResources"), private, func(ctx context.Context, i *duplicates) (*out[[]resource], error) {
 		rows, err := a.Queries().DuplicateResources(ctx, sqlc.DuplicateResourcesParams{Viewer: app.Current(ctx).ID, School: i.School, Course: i.Course, Sha: i.SHA})
@@ -305,7 +329,24 @@ func (e *Extension) Register(a *app.API) {
 	})
 	app.Register(a, op("GET", base+"/{short_code}", "resourceDetail"), read, func(ctx context.Context, i *Detail) (*out[resource], error) {
 		rows, err := a.Queries().PublicResource(ctx, sqlc.PublicResourceParams{Viewer: app.Current(ctx).ID, Code: i.Code, School: i.School})
-		return one(decodeResources(false, rows, err))
+		res, err := one(decodeResources(false, rows, err))
+		if err == nil && res != nil {
+			if prob := a.CheckEligibility(ctx, app.EligibilityInput{
+				Action:    "resources.discover",
+				School:    res.Body.School,
+				Principal: app.Current(ctx),
+				Operation: "resourceDetail",
+			}); prob != nil {
+				return nil, prob
+			}
+			if statuses, serr := a.DescribeEntitlements(ctx, app.Current(ctx), res.Body.School, []string{res.Body.ID}); serr == nil {
+				if st, ok := statuses[res.Body.ID]; ok {
+					c := st
+					res.Body.Entitlement = &c
+				}
+			}
+		}
+		return res, err
 	})
 	app.Register(a, op("GET", "/api/v1/me/resources", "myResources"), private, func(ctx context.Context, i *struct {
 		ResourcePaging

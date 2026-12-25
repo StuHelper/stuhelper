@@ -39,7 +39,7 @@ NewPost _$NewPostFromJson(Map<String, dynamic> json) {
     anonymous: json['anonymous'] as bool?,
     body: json['body'] as String,
     campusId: json['campus_id'] as String?,
-    channel: NewPost._read_channel(json['channel']),
+    channel: json['channel'] as String,
     linkedId: json['linked_id'] as String?,
     linkedKind: json['linked_kind'] as String?,
     mediaAssetIds: (json['media_asset_ids'] as List<dynamic>?)
@@ -58,7 +58,7 @@ Map<String, dynamic> _$NewPostToJson(NewPost instance) => <String, dynamic>{
   'anonymous': ?instance.anonymous,
   'body': instance.body,
   'campus_id': ?instance.campusId,
-  'channel': ?NewPost._write_channel(instance.channel),
+  'channel': instance.channel,
   'linked_id': ?instance.linkedId,
   'linked_kind': ?instance.linkedKind,
   'media_asset_ids': ?instance.mediaAssetIds,

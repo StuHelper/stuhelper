@@ -8,6 +8,7 @@ import {
   ThumbsUp,
   FileCheck2,
   LockKeyhole,
+  MessageSquarePlus,
   UserRound,
   UserRoundCog,
 } from 'lucide-vue-next'
@@ -32,6 +33,7 @@ export interface MeLink {
     | '/me/resources'
     | '/me/posts'
     | '/me/favorites'
+    | '/me/feedback'
   capability?:
     | 'reviews'
     | 'resources'
@@ -39,6 +41,7 @@ export interface MeLink {
     | 'community'
     | 'notifications'
     | 'open_platform'
+    | 'feedback'
   label: string
   icon: Component
   tile: string
@@ -135,6 +138,14 @@ export const meLinks: MeLink[] = [
     tile: 'var(--c-green)',
     group: 'account',
     capability: 'open_platform',
+  },
+  {
+    to: '/me/feedback',
+    label: 'feedback.title',
+    icon: MessageSquarePlus,
+    tile: 'var(--c-orange)',
+    group: 'account',
+    capability: 'feedback',
   },
 ]
 

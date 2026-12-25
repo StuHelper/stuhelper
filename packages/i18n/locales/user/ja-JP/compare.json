@@ -1,0 +1,14 @@
+{
+  "compare.title": "比較",
+  "compare.description": "最大 4 件の科目や教員を 5 項目で並べて比較できます。",
+  "compare.add": "比較に追加",
+  "compare.added": "比較リスト済",
+  "compare.open": "比較を見る",
+  "compare.clear": "すべてクリア",
+  "compare.empty": "比較対象がありません。科目または教員ページから「比較に追加」を押してください。",
+  "compare.radarTitle": "5次元レーダーチャート",
+  "compare.tableTitle": "項目別平均スコア",
+  "compare.dimension": "評価項目",
+  "compare.sampleCount": "レビュー数",
+  "compare.recentCourses": "最近閲覧した科目"
+}

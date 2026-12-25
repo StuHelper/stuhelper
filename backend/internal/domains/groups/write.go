@@ -208,6 +208,14 @@ func (e *Extension) registerWrites(a *app.API) {
 		Mutation
 		Body CreateGroupBody
 	}) (*out[GroupReceipt], error) {
+		if prob := a.CheckEligibility(ctx, app.EligibilityInput{
+			Action:    "groups.create",
+			School:    in.School,
+			Principal: app.Current(ctx),
+			Operation: "createGroup",
+		}); prob != nil {
+			return nil, prob
+		}
 		uid := app.Current(ctx).ID
 		opts := app.UserReplay(ctx, app.ReplayOptions{
 			Pool:    a.Pool(),
@@ -443,6 +451,14 @@ func (e *Extension) registerWrites(a *app.API) {
 				if g.JoinMode == "invite_only" {
 					return app.Forbidden()
 				}
+				if prob := a.CheckEligibility(ctx, app.EligibilityInput{
+					Action:    "groups.join",
+					School:    g.School,
+					Principal: app.Current(ctx),
+					Operation: "joinGroup",
+				}); prob != nil {
+					return prob
+				}
 				return nil
 			},
 			func(tx pgx.Tx, uid string, g sqlc.LockGroupRow) (JoinGroupResult, error) {
@@ -525,6 +541,14 @@ func (e *Extension) registerWrites(a *app.API) {
 					return err
 				}
 				if prob := a.CheckGuardScope(ctx, "joinGroupByInvite", row.School); prob != nil {
+					return prob
+				}
+				if prob := a.CheckEligibility(ctx, app.EligibilityInput{
+					Action:    "groups.join",
+					School:    row.School,
+					Principal: app.Current(ctx),
+					Operation: "joinGroupByInvite",
+				}); prob != nil {
 					return prob
 				}
 				// Lock core.groups BEFORE core.group_invites to match global lock order.

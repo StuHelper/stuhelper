@@ -12,5 +12,6 @@
   "favorites.migrate": "При удалении содержимое переместится в папку по умолчанию.",
   "favorites.newest": "Недавно добавленные",
   "favorites.unavailable": "Материал недоступен",
-  "capability.favorites": "Избранное"
+  "capability.favorites": "Избранное",
+  "favorites.export": "Экспорт JSON"
 }

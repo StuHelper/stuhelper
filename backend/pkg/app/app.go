@@ -10,11 +10,14 @@ import (
 	"github.com/StuHelper/stuhelper/backend/internal/domains/catalog"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/community"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/favorites"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/feedback"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/groups"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/identity"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/legal"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/media"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/notifications"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/openplatform"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/overview"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/resources"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/reviews"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/storage"
@@ -29,7 +32,7 @@ func builtins(c Config) []Extension {
 	// Capability order is part of the offline export. Closure and catalog hooks
 	// lock moderated domains in the same ContentKind order as API.LockTargets.
 	return []Extension{
-		&identity.Extension{},
+		&identity.Extension{Storage: s},
 		&appcore.PolicyExtension{},
 		&appcore.AuditExtension{},
 		&catalog.Extension{MinimumReviews: reviews.MinimumReviews},
@@ -47,6 +50,9 @@ func builtins(c Config) []Extension {
 		&media.Extension{Storage: s},
 		&notifications.Extension{},
 		&openplatform.Extension{},
+		&legal.Extension{},
+		&feedback.Extension{Storage: s},
+		&overview.Extension{},
 	}
 }
 
@@ -91,8 +97,28 @@ type (
 	FileTransferInput   = appcore.FileTransferInput
 	FileTransferOutcome = appcore.FileTransferOutcome
 	FileTransferResult  = appcore.FileTransferResult
-	RequestObservation  = appcore.RequestObservation
-	ErrorObservation    = appcore.ErrorObservation
+	RequestObservation    = appcore.RequestObservation
+	ErrorObservation      = appcore.ErrorObservation
+	EligibilityInput      = appcore.EligibilityInput
+	EligibilityDecision   = appcore.EligibilityDecision
+	EntitlementInput      = appcore.EntitlementInput
+	EntitlementDecision   = appcore.EntitlementDecision
+	EntitlementStatus     = appcore.EntitlementStatus
+	VerifiedTeacherInfo   = appcore.VerifiedTeacherInfo
+	CommunityChannelSpec  = appcore.CommunityChannelSpec
+	CommunityLinkedRef    = appcore.CommunityLinkedRef
+	CommunityLinkedCard   = appcore.CommunityLinkedCard
+	FeedbackMailOutbound    = appcore.FeedbackMailOutbound
+	FeedbackEmailAttachment = appcore.FeedbackEmailAttachment
+	FeedbackEmailInbound    = appcore.FeedbackEmailInbound
+	OverviewCard          = appcore.OverviewCard
+	ContentLifecycleEvent = appcore.ContentLifecycleEvent
+	OpenScopeSpec         = appcore.OpenScopeSpec
+	OpenBearerContext     = appcore.OpenBearerContext
+	AccountCoreSummary    = appcore.AccountCoreSummary
+	NotificationEvent     = appcore.NotificationEvent
+	NotificationParams    = appcore.NotificationParams
+	NotificationTitle     = appcore.NotificationTitle
 )
 
 type (
@@ -126,8 +152,17 @@ type (
 	ModerationHandler    = appcore.ModerationHandler
 	ClosureCleaner       = appcore.ClosureCleaner
 	ClosureFinalizer     = appcore.ClosureFinalizer
-	SearchProvider       = appcore.SearchProvider
-	CatalogListener      = appcore.CatalogListener
+	SearchProvider         = appcore.SearchProvider
+	CatalogListener        = appcore.CatalogListener
+	EligibilityHook        = appcore.EligibilityHook
+	EntitlementHook        = appcore.EntitlementHook
+	VerifiedTeacherHook    = appcore.VerifiedTeacherHook
+	CommunityExtensionHook = appcore.CommunityExtensionHook
+	FeedbackMailHook       = appcore.FeedbackMailHook
+	OverviewProvider       = appcore.OverviewProvider
+	ContentEventObserver   = appcore.ContentEventObserver
+	OpenDataProvider       = appcore.OpenDataProvider
+	AccountActivityReader  = appcore.AccountActivityReader
 )
 
 func Open(ctx context.Context, dsn string) (*pgxpool.Pool, error) { return appcore.Open(ctx, dsn) }
@@ -191,4 +226,20 @@ func RunAuthorized[T any](ctx context.Context, opt ReplayOptions, fn func(Tx) (T
 
 func Listen(ctx context.Context, conn *Conn, channel string) error {
 	return appcore.Listen(ctx, conn, channel)
+}
+
+func RegisterNotificationTitle(key, box, kind string) error {
+	return appcore.RegisterNotificationTitle(key, box, kind)
+}
+
+func SyncCommunityExtLinkAvailability(ctx context.Context, tx Tx, linkedKind, linkedID string, available bool) error {
+	return appcore.SyncCommunityExtLinkAvailability(ctx, tx, linkedKind, linkedID, available)
+}
+
+func IngestFeedbackEmail(ctx context.Context, a *API, in FeedbackEmailInbound) (string, bool, error) {
+	return appcore.IngestFeedbackEmail(ctx, a, in)
+}
+
+func ReadAccountCoreSummary(ctx context.Context, tx Tx, userID string) (AccountCoreSummary, error) {
+	return appcore.ReadAccountCoreSummary(ctx, tx, userID)
 }

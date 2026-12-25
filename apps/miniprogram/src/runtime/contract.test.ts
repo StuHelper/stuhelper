@@ -64,7 +64,14 @@ it('binds a WeChat identity, writes, moderates and observes remote revocation on
     async function accept() {
       const terms = (await api().GET('/api/v1/auth/consents')).data!
       if (!terms.accepted)
-        await api().POST('/api/v1/auth/consents', { body: { version: terms.version } })
+        await api().POST('/api/v1/auth/consents', {
+          body: {
+            documents: terms.documents.map((d) => ({
+              document_key: d.document_key,
+              version: d.version,
+            })),
+          },
+        })
     }
     await accept()
     const adminToken = session.access

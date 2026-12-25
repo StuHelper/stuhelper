@@ -1,0 +1,14 @@
+{
+  "compare.title": "비교",
+  "compare.description": "최대 4개의 과목 또는 교수를 5가지 항목으로 나란히 비교합니다.",
+  "compare.add": "비교에 추가",
+  "compare.added": "비교 담김",
+  "compare.open": "비교 보기",
+  "compare.clear": "전체 비우기",
+  "compare.empty": "비교할 항목이 없습니다. 과목이나 교수 상세 페이지에서 비교에 추가하세요.",
+  "compare.radarTitle": "5개 항목 레이더 차트",
+  "compare.tableTitle": "항목별 평균 비교",
+  "compare.dimension": "항목",
+  "compare.sampleCount": "리뷰 수",
+  "compare.recentCourses": "최근 본 과목"
+}

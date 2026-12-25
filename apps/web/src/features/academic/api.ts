@@ -1,4 +1,4 @@
-import { computed, type Ref } from 'vue'
+import { computed, shallowRef, watch, type Ref } from 'vue'
 import { useRuntime, useScopedQuery, useScopedInfiniteQuery } from '@stuhelper/vue-core'
 import { useStructure, type Schema } from '../../shared/school'
 import type { paths } from '@stuhelper/client-core'
@@ -109,6 +109,7 @@ export function useDepartment(
 }
 
 export function useDetail(kind: Kind, code: () => string | undefined) {
+  const { sessionEpoch } = useRuntime()
   const query = useScopedQuery(
     'catalog-detail',
     async (api) => {
@@ -121,7 +122,24 @@ export function useDetail(kind: Kind, code: () => string | undefined) {
     },
     () => [kind, code()],
   )
-  const data = query.data
+  // Preserve the mounted subject detail across scoped 403 cache purges (e.g. reading_required)
+  // so an open ReviewEditor and ReadingGateModal do not unmount while queries recover.
+  const synced = shallowRef<NonNullable<typeof query.data.value>>()
+  watch(
+    [sessionEpoch, code],
+    () => {
+      synced.value = undefined
+    },
+    { flush: 'sync' },
+  )
+  watch(
+    query.data,
+    (value) => {
+      if (value) synced.value = value
+    },
+    { immediate: true },
+  )
+  const data = computed(() => query.data.value ?? synced.value)
   const course = computed(() =>
     data.value && 'course' in data.value ? data.value.course : undefined,
   )
@@ -134,7 +152,7 @@ export function useDetail(kind: Kind, code: () => string | undefined) {
     if (!detail) return []
     return 'teachers' in detail ? detail.teachers : detail.courses
   })
-  return { ...query, course, teacher, entry, related }
+  return { ...query, data, course, teacher, entry, related }
 }
 
 export function useRecentCourses(slug: Ref<string | undefined>) {

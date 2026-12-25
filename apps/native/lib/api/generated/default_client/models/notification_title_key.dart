@@ -15,6 +15,7 @@ enum NotificationTitleKey {
   contentRejected("content.rejected"),
   contentRemoved("content.removed"),
   contentRestored("content.restored"),
+  feedbackReplied("feedback.replied"),
   groupsAnnouncement("groups.announcement"),
   groupsJoinApproved("groups.join_approved"),
   groupsJoinRejected("groups.join_rejected"),
@@ -26,6 +27,10 @@ enum NotificationTitleKey {
   openPlatformAppRestored("open_platform.app_restored"),
   openPlatformAppRevoked("open_platform.app_revoked"),
   openPlatformAppSuspended("open_platform.app_suspended"),
+  profileAvatarApproved("profile.avatar_approved"),
+  profileAvatarRejected("profile.avatar_rejected"),
+  profileNicknameApproved("profile.nickname_approved"),
+  profileNicknameRejected("profile.nickname_rejected"),
   reportResolved("report.resolved"),
   systemRoleGranted("system.role_granted"),
   systemRoleRevoked("system.role_revoked");

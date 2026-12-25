@@ -5,6 +5,10 @@
     <include src="../../components/status.wxml"/>
     <t-search placeholder="{{msg['search.placeholderShort']}}" data-field="q" bind:change="change" bind:submit="retry" value="{{form.q}}"/>
     <t-button data-action="load" bind:tap="act" size="small" theme="primary">{{msg['search.submit']}}</t-button>
+    <block wx:if="{{!form.q && model.popular && model.popular.length}}">
+      <text class="title">{{msg['search.popular.title']}}</text>
+      <t-cell wx:for="{{model.popular}}" wx:key="id" title="{{item.name}}" description="{{item.code}} · {{item.subtitle}}" data-action="visit" data-kind="{{item.kind}}" data-code="{{item.short_code}}" bind:tap="act" arrow/>
+    </block>
     <t-cell wx:for="{{model.items}}" wx:key="id" title="{{item.name || item.title}}" description="{{msg['search.kinds.'+item.kind]}} · {{item.school}}" data-action="visit" data-kind="{{item.kind}}" data-school="{{item.school}}" data-code="{{item.short_code}}" bind:tap="act" arrow/>
     <text wx:if="{{model.items && !model.items.length}}">{{msg['search.noMatch']}}</text>
     <include src="../../components/feedback.wxml"/>

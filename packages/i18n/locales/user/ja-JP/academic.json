@@ -202,5 +202,20 @@
   "academic.subject.writeCourse": "授業レビューを投稿",
   "academic.subject.writeMentor": "指導教員へコメント",
   "academic.submitFollowUp": "追記を送信",
-  "academic.teacher": "教員"
+  "academic.teacher": "教員",
+  "academic.dimensions.recommendation": "おすすめ度",
+  "academic.dimensions.quality": "授業の質",
+  "academic.dimensions.difficulty": "難易度",
+  "academic.dimensions.workload": "課題量",
+  "academic.dimensions.grading": "成績評価",
+  "academic.editor.officialTeacherReply": "認証教員として公式返信",
+  "academic.review.officialTeacherReply": "認証教員公式返信",
+  "academic.teacherNotes.title": "担当教員の公式案内",
+  "academic.teacherNotes.edit": "公式案内を編集",
+  "academic.teacherNotes.empty": "教員からの公式案内はまだありません。",
+  "academic.teacherNotes.assessment": "評価方法",
+  "academic.teacherNotes.references": "参考文献・資料",
+  "academic.teacherNotes.officeHours": "オフィスアワー",
+  "academic.teacherNotes.saved": "公式案内を保存しました",
+  "academic.teacherNotes.deleted": "公式案内を削除しました"
 }

@@ -26,5 +26,15 @@
   "profile.taken": "Это имя пользователя занято. Выберите другое.",
   "profile.title": "Профиль",
   "profile.unsaved": "Есть несохранённые изменения",
-  "profile.visibilityHint": "Выберите, что показывать в публичном профиле."
+  "profile.visibilityHint": "Выберите, что показывать в публичном профиле.",
+  "profile.avatarUpload": "Загружаемый аватар",
+  "profile.uploadAvatar": "Загрузить аватар",
+  "profile.clearAvatar": "Удалить аватар",
+  "profile.reviewState.pending": "На проверке",
+  "profile.reviewState.rejected": "Отклонено",
+  "profile.show_badge": "Показывать значок на публичном профиле",
+  "profile.show_department": "Показывать факультет на публичном профиле",
+  "profile.show_grade": "Показывать курс/год на публичном профиле",
+  "profile.show_reviews": "Показывать подписанные отзывы в профиле",
+  "profile.show_resources": "Показывать загруженные материалы в профиле"
 }

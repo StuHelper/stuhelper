@@ -23,5 +23,8 @@
   "search.votes.readable": "投票した閲覧可能な投稿",
   "search.votes.review": "評価",
   "search.votes.title": "自分の投票",
-  "search.votes.up": "役に立った"
+  "search.votes.up": "役に立った",
+  "search.kinds.review": "レビュー",
+  "search.popular.title": "キャンパス人気ランキング",
+  "search.popular.empty": "ランキングを作成するためのデータがまだ不足しています。"
 }

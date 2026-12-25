@@ -11,6 +11,7 @@ import AppSelect from '../../shared/ui/AppSelect.vue'
 import ChoiceGroup from './ChoiceGroup.vue'
 import GradeInput from './GradeInput.vue'
 import RatingInput from './RatingInput.vue'
+import ReadingGateModal from '../legal/ReadingGateModal.vue'
 import { useWritingPresence } from './writing'
 import { assessmentMethods } from './assessment'
 
@@ -41,6 +42,9 @@ const {
   assessmentMethod,
   gradeIncomplete,
   signed,
+  teacherReply,
+  readingGateSlug,
+  onReadingConfirmed,
   ratings,
   draftId,
   expires,
@@ -281,9 +285,17 @@ watch(
       {{ t('academic.editor.missing', { items: format.list(missing) }) }}
     </p>
     <div class="form-actions">
-      <label v-if="inline" class="check switch inline-identity" :title="t('academic.editor.signedHint')">
-        <input v-model="signed" :disabled="locked" type="checkbox" />
+      <label
+        v-if="inline"
+        class="check switch inline-identity"
+        :title="t('academic.editor.signedHint')"
+      >
+        <input v-model="signed" :disabled="locked || teacherReply" type="checkbox" />
         <span>{{ t('academic.editor.signed') }}</span>
+      </label>
+      <label v-if="kind === 'reply'" class="check switch inline-identity">
+        <input v-model="teacherReply" :disabled="locked" type="checkbox" />
+        <span>{{ t('academic.editor.officialTeacherReply') }}</span>
       </label>
       <button
         class="btn btn-primary"
@@ -300,6 +312,12 @@ watch(
         {{ t('common.cancel') }}
       </button>
     </div>
+    <ReadingGateModal
+      :open="!!readingGateSlug"
+      :slug="readingGateSlug"
+      @close="readingGateSlug = ''"
+      @confirmed="onReadingConfirmed"
+    />
   </form>
 </template>
 <style scoped>

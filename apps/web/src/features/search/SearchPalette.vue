@@ -4,6 +4,7 @@ import {
   BookOpen,
   FileText,
   MessagesSquare,
+  MessageSquareText,
   GraduationCap,
   History,
   Search,
@@ -36,6 +37,7 @@ const icons: Record<SearchKind, Component> = {
   teacher: GraduationCap,
   resource: FileText,
   post: MessagesSquare,
+  review: MessageSquareText,
 }
 const allowed = computed(() => !!access.principal.value && !access.principal.value.consent_required)
 // Key names are not translated; they match the keyboard.

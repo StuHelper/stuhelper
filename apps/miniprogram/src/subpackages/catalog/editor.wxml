@@ -38,6 +38,11 @@
         <t-radio-group wx:if="{{form.scale==='two_level' || form.scale==='five_level'}}" data-field="score" value="{{form.score}}" options="{{form.scale==='two_level'?model.binary:model.levels}}" bind:change="change"/>
       </t-form>
     </view>
+    <view class="card" wx:if="{{model.readingGate}}">
+      <text class="title">{{model.readingGate.title}}</text>
+      <text>{{model.readingGate.text}}</text>
+      <t-button data-action="confirmReading" data-slug="{{model.readingGate.slug}}" data-version="{{model.readingGate.version}}" data-digest="{{model.readingGate.digest}}" bind:tap="act" size="small" theme="primary">{{msg['legal.readingGate.confirm']}}</t-button>
+    </view>
     <view class="row">
       <t-button data-action="save" bind:tap="act" size="small" wx:if="{{!model.edit}}">{{msg['academic.editor.saveDraft']}}</t-button>
       <t-button data-action="publish" bind:tap="act" size="small" theme="primary">{{msg['academic.editor.publish']}}</t-button>

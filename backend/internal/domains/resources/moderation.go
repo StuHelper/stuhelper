@@ -164,6 +164,19 @@ func (e *Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, t moderation.T
 		return 0, "", app.Conflict()
 	}
 	rev, state, err := applyDecision(ctx, tx, r, t, d)
+	if err == nil && e.api != nil && state != r.State {
+		switch state {
+		case "published", "hidden", "removed", "withdrawn":
+			err = e.api.NotifyContentLifecycle(ctx, tx, app.ContentLifecycleEvent{
+				Module:     "resources",
+				Action:     state,
+				SchoolID:   r.sid,
+				TargetKind: "resource",
+				TargetID:   r.ID,
+				AuthorID:   r.uid,
+			})
+		}
+	}
 	if err == nil {
 		err = e.api.NotifyDecision(ctx, tx, app.DecisionNotice{Task: t, Decision: d, OwnerID: r.uid, TargetKind: "resource", Revision: rev})
 	}

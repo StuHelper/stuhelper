@@ -43,5 +43,9 @@
   "tags.placeholder": "タグを入力して Enter",
   "tags.remove": "タグ {tag} を削除",
   "tags.tooLong": "タグは 1 つにつき {max} 文字までです。",
-  "tags.tooMany": "タグは最大 {max} 個です。"
+  "tags.tooMany": "タグは最大 {max} 個です。",
+  "common.save": "保存",
+  "common.delete": "削除",
+  "common.remove": "取り除く",
+  "capability.overview": "運営概要"
 }

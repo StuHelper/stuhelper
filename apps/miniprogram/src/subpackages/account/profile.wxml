@@ -7,13 +7,18 @@
       <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
         <t-form-item name="username" label="{{msg['auth.username']}}"><t-input value="{{form.username}}" data-field="username" bind:change="change"/></t-form-item>
         <t-form-item name="display_name" label="{{msg['profile.name']}}"><t-input value="{{form.display_name}}" data-field="display_name" bind:change="change"/></t-form-item>
+        <text wx:if="{{model.display_name_review_state}}" class="muted">{{msg['profile.reviewState.'+model.display_name_review_state]}} {{model.pending_display_name}}</text>
+        <view class="row">
+          <t-button data-action="uploadAvatar" bind:tap="act" size="small">{{msg['profile.uploadAvatar']}}</t-button>
+          <text wx:if="{{model.avatar_review_state}}" class="muted">{{msg['profile.reviewState.'+model.avatar_review_state]}}</text>
+        </view>
         <t-form-item name="avatar_url" label="{{msg['profile.avatar']}}"><t-input value="{{form.avatar_url}}" data-field="avatar_url" bind:change="change"/></t-form-item>
         <t-textarea placeholder="{{msg['profile.bio']}}" value="{{form.bio}}" data-field="bio" bind:change="change" autosize/>
         <t-form-item name="preferred_school" label="{{msg['profile.school']}}"><t-input value="{{form.preferred_school}}" data-field="preferred_school" bind:change="change"/></t-form-item>
         <text class="title">{{msg['profile.privacy']}}</text>
-        <t-cell title="{{msg['profile.show_avatar']}}"><t-switch slot="note" value="{{flags.show_avatar}}" data-field="show_avatar" bind:change="change"/></t-cell>
-        <t-cell title="{{msg['profile.show_bio']}}"><t-switch slot="note" value="{{flags.show_bio}}" data-field="show_bio" bind:change="change"/></t-cell>
-        <t-cell title="{{msg['profile.show_school']}}"><t-switch slot="note" value="{{flags.show_school}}" data-field="show_school" bind:change="change"/></t-cell>
+        <t-cell wx:for="{{model.privacyKeys}}" wx:key="*this" title="{{msg['profile.'+item]}}"><t-switch slot="note" value="{{flags[item]}}" data-field="{{item}}" bind:change="change"/></t-cell>
+        <text class="title">{{msg['privacy.groupCardTitle']}}</text>
+        <t-cell wx:for="{{model.groupCardKeys}}" wx:key="*this" title="{{msg['privacy.groupCard.'+item]}}"><t-switch slot="note" value="{{flags['gc_'+item]}}" data-field="{{'gc_'+item}}" bind:change="change"/></t-cell>
         <t-button data-action="save" bind:tap="act" size="small" theme="primary">{{msg['profile.save']}}</t-button>
       </t-form>
     </view>

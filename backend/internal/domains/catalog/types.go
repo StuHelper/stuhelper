@@ -170,7 +170,7 @@ type TeachersPage struct {
 }
 
 type SearchHit struct {
-	Kind       string   `json:"kind" enum:"school,course,teacher,resource,post"`
+	Kind       string   `json:"kind" enum:"school,course,teacher,resource,post,review"`
 	School     string   `json:"school"`
 	ID         string   `json:"id" format:"uuid"`
 	Name       string   `json:"name"`

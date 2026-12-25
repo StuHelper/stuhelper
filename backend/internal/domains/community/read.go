@@ -10,6 +10,7 @@ import (
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/attachment"
 	"github.com/StuHelper/stuhelper/backend/internal/objectstore"
+	"github.com/jackc/pgx/v5"
 )
 
 type Extension struct {
@@ -85,29 +86,31 @@ type CommunityImage struct {
 	Size int64  `json:"size_bytes"`
 }
 type CommunityMeta struct {
-	Enabled   bool   `json:"posts_enabled"`
-	Anonymous bool   `json:"allow_anonymous"`
-	Mode      string `json:"moderation_mode" enum:"published,pending"`
+	Enabled           bool                       `json:"posts_enabled"`
+	Anonymous         bool                       `json:"allow_anonymous"`
+	Mode              string                     `json:"moderation_mode" enum:"published,pending"`
+	ExtensionChannels []app.CommunityChannelSpec `json:"extension_channels" nullable:"false"`
 }
 type CommunityPost struct {
 	CommunityEntry
-	Code        string           `json:"short_code"`
-	Zone        string           `json:"zone" enum:"square,mutual_aid"`
-	Channel     string           `json:"channel"`
-	Pinned      bool             `json:"pinned"`
-	Locked      bool             `json:"locked"`
-	Title       string           `json:"title"`
-	Tags        []string         `json:"tags" nullable:"false"`
-	LinkedKind  string           `json:"linked_kind,omitempty"`
-	LinkedID    string           `json:"linked_id,omitempty"`
-	LinkedCode  string           `json:"linked_short_code,omitempty"`
-	LinkedTitle string           `json:"linked_title,omitempty"`
-	Aid         *MutualAid       `json:"mutual_aid,omitempty"`
-	Images      []CommunityImage `json:"images" nullable:"false"`
-	Likes       int              `json:"like_count"`
-	Comments    int              `json:"comment_count"`
-	Liked       bool             `json:"liked"`
-	Unavailable string           `json:"unavailable_reason,omitempty" enum:"linked_target_unavailable"`
+	Code        string                   `json:"short_code"`
+	Zone        string                   `json:"zone" enum:"square,mutual_aid"`
+	Channel     string                   `json:"channel"`
+	Pinned      bool                     `json:"pinned"`
+	Locked      bool                     `json:"locked"`
+	Title       string                   `json:"title"`
+	Tags        []string                 `json:"tags" nullable:"false"`
+	LinkedKind  string                   `json:"linked_kind,omitempty"`
+	LinkedID    string                   `json:"linked_id,omitempty"`
+	LinkedCode  string                   `json:"linked_short_code,omitempty"`
+	LinkedTitle string                   `json:"linked_title,omitempty"`
+	LinkedCard  *app.CommunityLinkedCard `json:"linked_card,omitempty"`
+	Aid         *MutualAid               `json:"mutual_aid,omitempty"`
+	Images      []CommunityImage         `json:"images" nullable:"false"`
+	Likes       int                      `json:"like_count"`
+	Comments    int                      `json:"comment_count"`
+	Liked       bool                     `json:"liked"`
+	Unavailable string                   `json:"unavailable_reason,omitempty" enum:"linked_target_unavailable"`
 }
 
 type UnavailablePost struct {
@@ -140,8 +143,8 @@ type Filters struct {
 	Campus     string `query:"campus"`
 	Q          string `query:"q" maxLength:"150"`
 	Zone       string `query:"zone" enum:"square,mutual_aid"`
-	Channel    string `query:"channel" enum:"course,resource,campus,market,team,errand,agency"`
-	LinkedKind string `query:"linked_kind" enum:"course,teacher,resource"`
+	Channel    string `query:"channel" pattern:"^[a-z][a-z0-9_]{1,31}$"`
+	LinkedKind string `query:"linked_kind" pattern:"^[a-z][a-z0-9_]{1,31}$"`
 	LinkedID   string `query:"linked_id" format:"uuid"`
 }
 type adminList struct {
@@ -188,6 +191,62 @@ func page[T any](ctx context.Context, a *app.API, p Paging, view string, filters
 	return reply(result, err)
 }
 
+func hydrateExtensionLinks(ctx context.Context, a *app.API, items []CommunityPost) error {
+	if a == nil || len(items) == 0 || len(a.CommunityExtensions()) == 0 {
+		return nil
+	}
+	type extBatch struct {
+		ext    app.CommunityExtensionHook
+		school string
+		refs   []app.CommunityLinkedRef
+		idx    []int
+	}
+	batches := map[string]*extBatch{}
+	for idx := range items {
+		p := &items[idx]
+		if p.LinkedKind == "" || p.LinkedID == "" || p.LinkedKind == "course" || p.LinkedKind == "teacher" || p.LinkedKind == "resource" {
+			continue
+		}
+		ext := a.CommunityExtensionForKind(p.LinkedKind)
+		if ext == nil {
+			continue
+		}
+		key := p.School + "\x00" + p.LinkedKind
+		b := batches[key]
+		if b == nil {
+			b = &extBatch{ext: ext, school: p.School}
+			batches[key] = b
+		}
+		b.refs = append(b.refs, app.CommunityLinkedRef{Kind: p.LinkedKind, ID: p.LinkedID})
+		b.idx = append(b.idx, idx)
+	}
+	if len(batches) == 0 {
+		return nil
+	}
+	return pgx.BeginTxFunc(ctx, a.Pool(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		for _, b := range batches {
+			cards, err := b.ext.HydrateLinks(ctx, tx, b.school, b.refs)
+			if err != nil {
+				return err
+			}
+			for _, i := range b.idx {
+				p := &items[i]
+				if card, ok := cards[app.CommunityLinkedRef{Kind: p.LinkedKind, ID: p.LinkedID}]; ok {
+					c := card
+					p.LinkedCard = &c
+					if p.LinkedTitle == "" {
+						p.LinkedTitle = c.Title
+					}
+					if p.LinkedCode == "" {
+						p.LinkedCode = c.Code
+					}
+				}
+			}
+		}
+		return nil
+	})
+}
+
 func posts(ctx context.Context, a *app.API, i adminList, view string) (*out[CommunityPage[CommunityPost]], error) {
 	i.Q = strings.TrimSpace(i.Q)
 	filters := []any{view == "admin", i.School, i.Campus, i.Zone, i.Channel, i.LinkedKind, i.LinkedID, i.State, i.Post}
@@ -195,7 +254,7 @@ func posts(ctx context.Context, a *app.API, i adminList, view string) (*out[Comm
 		filters = append(filters, i.Q)
 	}
 	uid, q := app.Current(ctx).ID, a.Queries()
-	return page(ctx, a, i.Paging, view, filters, func(pos position) ([][]byte, error) {
+	res, err := page(ctx, a, i.Paging, view, filters, func(pos position) ([][]byte, error) {
 		switch view {
 		case "public":
 			if i.Q != "" {
@@ -288,6 +347,12 @@ func posts(ctx context.Context, a *app.API, i adminList, view string) (*out[Comm
 			return nil, app.Invalid()
 		}
 	}, func(p CommunityPost) position { return position{p.ID, p.Pinned} })
+	if err == nil && res != nil {
+		if herr := hydrateExtensionLinks(ctx, a, res.Body.Items); herr != nil {
+			return nil, app.ResourceError(herr)
+		}
+	}
+	return res, err
 }
 func detail(ctx context.Context, a *app.API, code, id string) (*out[CommunityPost], error) {
 	var p CommunityPost
@@ -300,6 +365,13 @@ func detail(ctx context.Context, a *app.API, code, id string) (*out[CommunityPos
 	}
 	if err == nil && id != "" && !app.CurrentSession(ctx).Allows(moderate, scope(p.School, p.Campus)) {
 		return nil, app.Forbidden()
+	}
+	if err == nil {
+		slice := []CommunityPost{p}
+		if herr := hydrateExtensionLinks(ctx, a, slice); herr != nil {
+			return nil, app.ResourceError(herr)
+		}
+		p = slice[0]
 	}
 	return reply(p, err)
 }
@@ -372,6 +444,10 @@ func (e *Extension) Register(a *app.API) {
 		m.Enabled, _ = app.PolicyValue(values, attachment.PostsEnabled)
 		m.Anonymous, _ = app.PolicyValue(values, anonymous)
 		m.Mode, _ = app.PolicyValue(values, mode)
+		m.ExtensionChannels = a.CommunityChannels()
+		if m.ExtensionChannels == nil {
+			m.ExtensionChannels = []app.CommunityChannelSpec{}
+		}
 		return reply(m, nil)
 	})
 	// Keep author-only appeal candidates out of the public, ETag-cached thread.

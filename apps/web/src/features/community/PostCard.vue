@@ -3,7 +3,7 @@ import QuickModeration from '../moderation/QuickModeration.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Heart, MessageCircle, Link2 } from 'lucide-vue-next'
-import { useFormat, useScopedMutation, useErrorText } from '@stuhelper/vue-core'
+import { useFormat, useRuntime, useScopedMutation, useErrorText } from '@stuhelper/vue-core'
 import StatusTag from '../../shared/ui/StatusTag.vue'
 import FavoriteButton from '../favorites/FavoriteButton.vue'
 import CommunityImage from './CommunityImage.vue'
@@ -12,6 +12,16 @@ const props = defineProps<{ post: Post; detail?: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
 const { t } = useI18n()
 const format = useFormat()
+const { extensions } = useRuntime()
+const customLinkRenderer = computed(() => {
+  const kind = props.post.linked_card?.kind
+  if (!kind) return undefined
+  for (const ext of extensions) {
+    const renderer = ext.communityLinkRenderers?.[kind]
+    if (renderer) return renderer
+  }
+  return undefined
+})
 const linked = computed(() => {
   const p = props.post
   if (!p.linked_short_code) return
@@ -74,7 +84,20 @@ const errorText = useErrorText()
         :overflow="!detail && index === 2 ? post.images.length - 3 : 0"
       />
     </div>
-    <RouterLink v-if="linked && !post.unavailable_reason" class="tools" :to="linked"
+    <component
+      v-if="post.linked_card && customLinkRenderer && !post.unavailable_reason"
+      :is="customLinkRenderer"
+      :card="post.linked_card"
+    />
+    <RouterLink
+      v-else-if="post.linked_card && post.linked_card.route_hint && !post.unavailable_reason"
+      class="tools"
+      :to="post.linked_card.route_hint"
+    >
+      <Link2 :size="16" />{{ post.linked_card.title }}
+      <span v-if="post.linked_card.subtitle" class="subtle"> · {{ post.linked_card.subtitle }}</span>
+    </RouterLink>
+    <RouterLink v-else-if="linked && !post.unavailable_reason" class="tools" :to="linked"
       ><Link2 :size="16" />{{ t('search.kinds.' + post.linked_kind) }} ·
       {{ post.linked_title || post.linked_short_code }}</RouterLink
     >

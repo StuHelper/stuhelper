@@ -6,6 +6,7 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
@@ -156,6 +157,14 @@ func set(ctx context.Context, a *app.API, i *setFavoriteInput) (*out[FavoriteIte
 		if prob := a.CheckGuardScope(ctx, "setFavoriteTarget", school); prob != nil {
 			return prob
 		}
+		if prob := a.CheckEligibility(ctx, app.EligibilityInput{
+			Action:    "bookmark",
+			School:    school,
+			Principal: app.Current(ctx),
+			Operation: "setFavoriteTarget",
+		}); prob != nil {
+			return prob
+		}
 		return nil
 	}
 	return runScoped(ctx, a, "set", i.Key, i, check, nil, func(tx pgx.Tx, o owner) (FavoriteItem, error) {
@@ -215,8 +224,112 @@ func batch(ctx context.Context, a *app.API, key string, ids []string, folder str
 	})
 }
 
+type ExportedFavoriteFolder struct {
+	ID        string    `json:"id" format:"uuid"`
+	Name      string    `json:"name"`
+	IsDefault bool      `json:"is_default"`
+	SortOrder int32     `json:"sort_order"`
+	Revision  int32     `json:"revision"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+type ExportedFavoriteItem struct {
+	ID            string    `json:"id" format:"uuid"`
+	FolderID      string    `json:"folder_id" format:"uuid"`
+	TargetKind    string    `json:"target_kind"`
+	TargetID      string    `json:"target_id" format:"uuid"`
+	TargetCode    string    `json:"target_code"`
+	SchoolSlug    string    `json:"school_slug"`
+	TitleSnapshot string    `json:"title_snapshot"`
+	Available     bool      `json:"available"`
+	CurrentTitle  string    `json:"current_title"`
+	CurrentCode   string    `json:"current_code"`
+	RoutePath     string    `json:"route_path,omitempty"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
+}
+
+type FavoriteExport struct {
+	ExportedAt  time.Time                `json:"exported_at"`
+	Folders     []ExportedFavoriteFolder `json:"folders" nullable:"false"`
+	Items       []ExportedFavoriteItem   `json:"items" nullable:"false"`
+	NextAfterID string                   `json:"next_after_id,omitempty"`
+}
+
+func resolveFavoriteRoute(kind, school, code string) string {
+	if code == "" {
+		return ""
+	}
+	switch kind {
+	case "course":
+		return "/schools/" + school + "/courses/" + code
+	case "teacher":
+		return "/schools/" + school + "/teachers/" + code
+	case "resource":
+		return "/schools/" + school + "/resources/" + code
+	case "post":
+		return "/community/" + code
+	case "review":
+		return "/reviews/" + code
+	default:
+		return ""
+	}
+}
+
 func (*Extension) items(a *app.API) {
 	app.Register(a, op("GET", "/items", "listFavoriteItems"), read, func(ctx context.Context, i *itemList) (*out[FavoritePage], error) { return list(ctx, a, i) })
+	app.Register(a, op("GET", "/export", "exportFavorites"), write, func(ctx context.Context, in *struct {
+		AfterID string `query:"after_id" format:"uuid"`
+		Limit   int32  `query:"limit" default:"50" minimum:"1" maximum:"100"`
+	}) (*out[FavoriteExport], error) {
+		uid := app.Current(ctx).ID
+		var exp FavoriteExport
+		exp.ExportedAt = time.Now().UTC()
+		exp.Folders = []ExportedFavoriteFolder{}
+		exp.Items = []ExportedFavoriteItem{}
+		err := pgx.BeginTxFunc(ctx, a.Pool(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+			q := sqlc.New(tx)
+			if in.AfterID == "" {
+				fRows, err := q.ExportFavoriteFolders(ctx, uid)
+				if err != nil {
+					return err
+				}
+				for _, f := range fRows {
+					exp.Folders = append(exp.Folders, ExportedFavoriteFolder{
+						ID: f.ID, Name: f.Name, IsDefault: f.IsDefault, SortOrder: f.SortOrder,
+						Revision: f.Revision, CreatedAt: f.CreatedAt.Time, UpdatedAt: f.UpdatedAt.Time,
+					})
+				}
+			}
+			iRows, err := q.ExportFavoriteItems(ctx, sqlc.ExportFavoriteItemsParams{
+				Uid:      uid,
+				AfterID:  in.AfterID,
+				PageSize: in.Limit + 1,
+			})
+			if err != nil {
+				return err
+			}
+			if len(iRows) > int(in.Limit) {
+				iRows = iRows[:in.Limit]
+				exp.NextAfterID = iRows[in.Limit-1].ID
+			}
+			for _, it := range iRows {
+				route := ""
+				if it.Available {
+					route = resolveFavoriteRoute(it.TargetKind, it.SchoolSlug, it.CurrentCode)
+				}
+				exp.Items = append(exp.Items, ExportedFavoriteItem{
+					ID: it.ID, FolderID: it.FolderID, TargetKind: it.TargetKind, TargetID: it.TargetID,
+					TargetCode: it.TargetCode, SchoolSlug: it.SchoolSlug, TitleSnapshot: it.TitleSnapshot,
+					Available: it.Available, CurrentTitle: it.CurrentTitle, CurrentCode: it.CurrentCode,
+					RoutePath: route, CreatedAt: it.CreatedAt.Time, UpdatedAt: it.UpdatedAt.Time,
+				})
+			}
+			return nil
+		})
+		return reply(exp, err)
+	})
 	app.Register(a, op("POST", "/targets/set", "setFavoriteTarget"), write, func(ctx context.Context, i *setFavoriteInput) (*out[FavoriteItem], error) { return set(ctx, a, i) })
 	app.Register(a, op("POST", "/targets/remove", "removeFavoriteTarget"), write, func(ctx context.Context, i *struct {
 		Mutation

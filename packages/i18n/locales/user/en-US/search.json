@@ -23,5 +23,8 @@
   "search.votes.readable": "Voted content I can view",
   "search.votes.review": "Review",
   "search.votes.title": "My votes",
-  "search.votes.up": "Helpful"
+  "search.votes.up": "Helpful",
+  "search.kinds.review": "Review",
+  "search.popular.title": "Popular on campus",
+  "search.popular.empty": "Not enough activity yet for rankings."
 }

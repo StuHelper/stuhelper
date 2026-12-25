@@ -1,0 +1,21 @@
+{
+  "capability.legal": "Правовые документы и руководства",
+  "legal.title": "Правовой документ",
+  "legal.historyTitle": "История версий",
+  "legal.viewVersions": "История версий",
+  "legal.backToCurrent": "К текущей версии",
+  "legal.readFull": "Читать полностью",
+  "legal.effectiveDate": "Дата вступления в силу: {date}",
+  "legal.digest": "Дайджест публикации (SHA-256)",
+  "legal.fallbackNotice": "Перевод для этого языка недоступен; показана версия на китайском по умолчанию.",
+  "legal.noVersions": "Опубликованных версий пока нет.",
+  "legal.status.draft": "Черновик",
+  "legal.status.published": "Опубликовано",
+  "legal.status.archived": "В архиве",
+  "legal.readingGate.title": "Обязательное руководство",
+  "legal.readingGate.description": "Прочитайте текст до конца и дождитесь окончания таймера для подтверждения.",
+  "legal.readingGate.scrollHint": "Прокрутите до конца текста, чтобы подтвердить.",
+  "legal.readingGate.waitSeconds": "Продолжайте чтение (осталось {seconds} с)",
+  "legal.readingGate.confirm": "Я прочитал(а) и подтверждаю",
+  "legal.readingGate.confirmed": "Чтение подтверждено"
+}

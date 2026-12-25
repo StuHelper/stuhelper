@@ -214,6 +214,14 @@ func (a *routes) reviewRoutes() {
 			if prob := a.CheckGuardScope(ctx, "getReview", detail.School); prob != nil {
 				return nil, prob
 			}
+			if prob := a.CheckEligibility(ctx, appcore.EligibilityInput{
+				Action:    "read_full",
+				School:    detail.School,
+				Principal: appcore.Current(ctx),
+				Operation: "getReview",
+			}); prob != nil {
+				return nil, prob
+			}
 		}
 		return contentOutput(detail, err)
 	})

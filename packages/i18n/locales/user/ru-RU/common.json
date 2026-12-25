@@ -43,5 +43,9 @@
   "tags.placeholder": "Введите тег и нажмите Enter",
   "tags.remove": "Удалить тег {tag}",
   "tags.tooLong": "В каждом теге не более {max} символов.",
-  "tags.tooMany": "Не более {max} тегов."
+  "tags.tooMany": "Не более {max} тегов.",
+  "common.save": "Сохранить",
+  "common.delete": "Удалить",
+  "common.remove": "Убрать",
+  "capability.overview": "Обзор"
 }

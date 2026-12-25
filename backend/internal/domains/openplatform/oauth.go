@@ -3,6 +3,7 @@ package openplatform
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,6 +23,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"golang.org/x/crypto/bcrypt"
 )
 
 type AuthorizePreview struct {
@@ -93,6 +96,65 @@ type OpenGroup struct {
 type OpenGroupPage struct {
 	Items      []OpenGroup `json:"items" nullable:"false"`
 	NextCursor string      `json:"next_cursor,omitempty"`
+}
+
+type OpenTeacher struct {
+	ID         string `json:"id" format:"uuid"`
+	ShortCode  string `json:"short_code"`
+	Name       string `json:"name"`
+	Title      string `json:"title"`
+	Campus     string `json:"campus"`
+	Department string `json:"department"`
+}
+
+type OpenTeacherPage struct {
+	Items      []OpenTeacher `json:"items" nullable:"false"`
+	NextCursor string        `json:"next_cursor,omitempty"`
+}
+
+type OpenReview struct {
+	ID               string         `json:"id" format:"uuid"`
+	ShortCode        string         `json:"short_code"`
+	Kind             string         `json:"kind"`
+	TargetKind       string         `json:"target_kind"`
+	TargetID         string         `json:"target_id" format:"uuid"`
+	TargetShortCode  string         `json:"target_short_code"`
+	TargetName       string         `json:"target_name"`
+	Title            string         `json:"title"`
+	Body             string         `json:"body"`
+	Ratings          map[string]int `json:"ratings" nullable:"false"`
+	AssessmentMethod string         `json:"assessment_method"`
+	Upvotes          int32          `json:"upvotes"`
+	Downvotes        int32          `json:"downvotes"`
+	ReplyCount       int32          `json:"reply_count"`
+	PublishedAt      *time.Time     `json:"published_at,omitempty"`
+	CreatedAt        time.Time      `json:"created_at"`
+}
+
+type OpenReviewPage struct {
+	Items      []OpenReview `json:"items" nullable:"false"`
+	NextCursor string       `json:"next_cursor,omitempty"`
+}
+
+type DeletionNotice struct {
+	ID              string     `json:"id" format:"uuid"`
+	AppID           string     `json:"app_id" format:"uuid"`
+	UserRef         string     `json:"user_ref"`
+	Reason          string     `json:"reason"`
+	Acknowledgement string     `json:"acknowledgement" enum:"pending,deleted,retention_exception"`
+	AckNote         string     `json:"ack_note"`
+	AcknowledgedAt  *time.Time `json:"acknowledged_at,omitempty"`
+	CreatedAt       time.Time  `json:"created_at"`
+}
+
+type DeletionNoticePage struct {
+	Items      []DeletionNotice `json:"items" nullable:"false"`
+	NextCursor string           `json:"next_cursor,omitempty"`
+}
+
+type AcknowledgeNoticeBody struct {
+	Acknowledgement string `json:"acknowledgement" enum:"deleted,retention_exception"`
+	AckNote         string `json:"ack_note,omitempty" maxLength:"500"`
 }
 
 func oauthErrorSchema() *huma.Schema {
@@ -283,7 +345,50 @@ func (e *Extension) introspectBearerTx(ctx context.Context, tx pgx.Tx, authHeade
 		}
 		return nil, app.NewError(401, "unauthorized", "Invalid or expired access token")
 	}
+	quota, qerr := q.ConsumeAppDailyQuota(ctx, ar.GetClient().GetID())
+	if qerr != nil {
+		return nil, app.TransientError(ctx, "openPlatformQuota", qerr)
+	}
+	if quota.Used < 0 {
+		return nil, app.NewError(429, "rate_limited", "Daily API quota exceeded")
+	}
 	return ar, nil
+}
+
+func (e *Extension) authenticateConfidentialClient(ctx context.Context, q *sqlc.Queries, authHeader string) (sqlc.GetOAuthAppByClientIDRow, error) {
+	en, _, err := readOpenPlatformPolicies(ctx, q)
+	if err != nil {
+		return sqlc.GetOAuthAppByClientIDRow{}, app.TransientError(ctx, "openPlatformPolicy", err)
+	}
+	if !en {
+		return sqlc.GetOAuthAppByClientIDRow{}, app.Forbidden()
+	}
+	const prefix = "Basic "
+	if len(authHeader) <= len(prefix) || !strings.EqualFold(authHeader[:len(prefix)], prefix) {
+		return sqlc.GetOAuthAppByClientIDRow{}, app.NewError(401, "unauthorized", "Client authentication required")
+	}
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(authHeader[len(prefix):]))
+	if err != nil {
+		return sqlc.GetOAuthAppByClientIDRow{}, app.NewError(401, "unauthorized", "Invalid client authentication header")
+	}
+	clientID, clientSecret, ok := strings.Cut(string(raw), ":")
+	if !ok || clientID == "" || clientSecret == "" {
+		return sqlc.GetOAuthAppByClientIDRow{}, app.NewError(401, "unauthorized", "Invalid client credentials")
+	}
+	appRow, err := q.GetOAuthAppByClientID(ctx, clientID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return sqlc.GetOAuthAppByClientIDRow{}, app.NewError(401, "unauthorized", "Invalid client credentials")
+	}
+	if err != nil {
+		return sqlc.GetOAuthAppByClientIDRow{}, app.TransientError(ctx, "openPlatformClientAuth", err)
+	}
+	if appRow.ClientType != "confidential" || len(appRow.SecretHash) == 0 {
+		return sqlc.GetOAuthAppByClientIDRow{}, app.NewError(401, "unauthorized", "Confidential client required")
+	}
+	if bcrypt.CompareHashAndPassword(appRow.SecretHash, []byte(clientSecret)) != nil {
+		return sqlc.GetOAuthAppByClientIDRow{}, app.NewError(401, "unauthorized", "Invalid client credentials")
+	}
+	return appRow, nil
 }
 
 func (e *Extension) registerOAuth(a *app.API) {
@@ -523,8 +628,9 @@ func (e *Extension) registerOAuth(a *app.API) {
 					e.provider.WriteAccessError(r.Context(), w, ar, fosite.ErrInvalidScope)
 					return
 				}
+				allowedCC := e.effectiveClientCredentialsScopes()
 				for _, sc := range reqScopes {
-					if !slices.Contains(clientCredentialsScopes, sc) {
+					if !slices.Contains(allowedCC, sc) {
 						e.provider.WriteAccessError(r.Context(), w, ar, fosite.ErrInvalidScope)
 						return
 					}
@@ -585,7 +691,7 @@ func (e *Extension) registerOAuth(a *app.API) {
 		Authorization string `header:"Authorization"`
 	}) (*out[OpenProfile], error) {
 		var profile OpenProfile
-		err := pgx.BeginTxFunc(ctx, a.Pool(), readOnlySnapshot, func(tx pgx.Tx) error {
+		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
 			ar, err := e.introspectBearerTx(ctx, tx, in.Authorization, "profile:read")
 			if err != nil {
 				return err
@@ -621,7 +727,7 @@ func (e *Extension) registerOAuth(a *app.API) {
 		Limit         int32  `query:"limit" default:"20" minimum:"1" maximum:"100"`
 	}) (*out[OpenCoursePage], error) {
 		var page OpenCoursePage
-		err := pgx.BeginTxFunc(ctx, a.Pool(), readOnlySnapshot, func(tx pgx.Tx) error {
+		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
 			ar, err := e.introspectBearerTx(ctx, tx, in.Authorization, "catalog:read")
 			if err != nil {
 				return err
@@ -693,7 +799,7 @@ func (e *Extension) registerOAuth(a *app.API) {
 			ID string
 		}
 		var page OpenGroupPage
-		err := pgx.BeginTxFunc(ctx, a.Pool(), readOnlySnapshot, func(tx pgx.Tx) error {
+		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
 			ar, err := e.introspectBearerTx(ctx, tx, in.Authorization, "groups:read")
 			if err != nil {
 				return err
@@ -752,4 +858,284 @@ func (e *Extension) registerOAuth(a *app.API) {
 		})
 		return reply(page, err)
 	})
+
+	// Bearer-authenticated Open API: active teachers in an active school (scope: catalog:read).
+	app.Register(a, op("GET", "/api/v1/open/schools/{school}/teachers", "openSchoolTeachers"), oauthPublic, func(ctx context.Context, in *struct {
+		School        string `path:"school" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
+		Authorization string `header:"Authorization"`
+		Cursor        string `query:"cursor" maxLength:"4096"`
+		Limit         int32  `query:"limit" default:"20" minimum:"1" maximum:"100"`
+	}) (*out[OpenTeacherPage], error) {
+		var page OpenTeacherPage
+		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+			ar, err := e.introspectBearerTx(ctx, tx, in.Authorization, "catalog:read")
+			if err != nil {
+				return err
+			}
+			codec := app.Codec[string]{
+				Key:      []byte(a.Config().CursorKey),
+				MaxBytes: 256,
+				Scope:    fmt.Sprintf("open.teachers:%s:%s:%d", ar.GetClient().GetID(), in.School, in.Limit),
+			}
+			var lastID string
+			if in.Cursor != "" {
+				if lastID, err = codec.Decode(in.Cursor); err != nil {
+					return err
+				}
+			}
+			q := sqlc.New(tx)
+			exists, err := q.ActiveSchoolExists(ctx, in.School)
+			if err != nil {
+				return err
+			}
+			if !exists {
+				return pgx.ErrNoRows
+			}
+			rows, err := q.ListOpenSchoolTeachers(ctx, sqlc.ListOpenSchoolTeachersParams{
+				School:   in.School,
+				LastID:   lastID,
+				PageSize: in.Limit + 1,
+			})
+			if err != nil {
+				return err
+			}
+			page.Items = make([]OpenTeacher, 0, min(len(rows), int(in.Limit)))
+			for i, r := range rows {
+				if i == int(in.Limit) {
+					page.NextCursor, err = codec.Encode(rows[i-1].ID)
+					return err
+				}
+				page.Items = append(page.Items, OpenTeacher{
+					ID:         r.ID,
+					ShortCode:  r.ShortCode,
+					Name:       r.Name,
+					Title:      r.Title,
+					Campus:     r.Campus,
+					Department: r.Department,
+				})
+			}
+			return nil
+		})
+		return reply(page, err)
+	})
+
+	// Bearer-authenticated Open API: public reviews without author PII (scope: public_reviews:read).
+	app.Register(a, op("GET", "/api/v1/open/schools/{school}/reviews", "openSchoolReviews"), oauthPublic, func(ctx context.Context, in *struct {
+		School        string `path:"school" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
+		Authorization string `header:"Authorization"`
+		Cursor        string `query:"cursor" maxLength:"4096"`
+		Limit         int32  `query:"limit" default:"20" minimum:"1" maximum:"100"`
+	}) (*out[OpenReviewPage], error) {
+		var page OpenReviewPage
+		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+			ar, err := e.introspectBearerTx(ctx, tx, in.Authorization, "public_reviews:read")
+			if err != nil {
+				return err
+			}
+			codec := app.Codec[string]{
+				Key:      []byte(a.Config().CursorKey),
+				MaxBytes: 256,
+				Scope:    fmt.Sprintf("open.reviews:%s:%s:%d", ar.GetClient().GetID(), in.School, in.Limit),
+			}
+			var lastID string
+			if in.Cursor != "" {
+				if lastID, err = codec.Decode(in.Cursor); err != nil {
+					return err
+				}
+			}
+			q := sqlc.New(tx)
+			exists, err := q.ActiveSchoolExists(ctx, in.School)
+			if err != nil {
+				return err
+			}
+			if !exists {
+				return pgx.ErrNoRows
+			}
+			rows, err := q.ListOpenSchoolReviews(ctx, sqlc.ListOpenSchoolReviewsParams{
+				School:   in.School,
+				LastID:   lastID,
+				PageSize: in.Limit + 1,
+			})
+			if err != nil {
+				return err
+			}
+			page.Items = make([]OpenReview, 0, min(len(rows), int(in.Limit)))
+			for i, r := range rows {
+				if i == int(in.Limit) {
+					page.NextCursor, err = codec.Encode(rows[i-1].ID)
+					return err
+				}
+				ratings := map[string]int{}
+				if len(r.Ratings) > 0 {
+					_ = json.Unmarshal(r.Ratings, &ratings)
+				}
+				item := OpenReview{
+					ID:               r.ID,
+					ShortCode:        r.ShortCode,
+					Kind:             r.Kind,
+					TargetKind:       r.TargetKind,
+					TargetID:         r.TargetID,
+					TargetShortCode:  r.TargetShortCode,
+					TargetName:       r.TargetName,
+					Title:            r.Title,
+					Body:             r.Body,
+					Ratings:          ratings,
+					AssessmentMethod: r.AssessmentMethod,
+					Upvotes:          r.Upvotes,
+					Downvotes:        r.Downvotes,
+					ReplyCount:       r.ReplyCount,
+					CreatedAt:        r.CreatedAt.Time,
+				}
+				if r.PublishedAt.Valid {
+					t := r.PublishedAt.Time
+					item.PublishedAt = &t
+				}
+				page.Items = append(page.Items, item)
+			}
+			return nil
+		})
+		return reply(page, err)
+	})
+
+	// Confidential client authenticated Open API: data deletion notices.
+	app.Register(a, op("GET", "/api/v1/open/notices", "listOpenDeletionNotices"), oauthPublic, func(ctx context.Context, in *struct {
+		Authorization string `header:"Authorization"`
+		Status        string `query:"status" enum:"pending,deleted,retention_exception"`
+		Cursor        string `query:"cursor" maxLength:"4096"`
+		Limit         int32  `query:"limit" default:"20" minimum:"1" maximum:"100"`
+	}) (*out[DeletionNoticePage], error) {
+		var page DeletionNoticePage
+		err := pgx.BeginTxFunc(ctx, a.Pool(), readOnlySnapshot, func(tx pgx.Tx) error {
+			q := sqlc.New(tx)
+			appRow, err := e.authenticateConfidentialClient(ctx, q, in.Authorization)
+			if err != nil {
+				return err
+			}
+			codec := app.Codec[appCursor]{
+				Key:      []byte(a.Config().CursorKey),
+				MaxBytes: 256,
+				Scope:    timeCursorScope("open.notices", appRow.ID, in.Status, strconv.Itoa(int(in.Limit))),
+			}
+			var pos appCursor
+			if in.Cursor != "" {
+				if pos, err = codec.Decode(in.Cursor); err != nil {
+					return err
+				}
+			}
+			rows, err := q.ListAppDeletionNotices(ctx, sqlc.ListAppDeletionNoticesParams{
+				AppID:    appRow.ID,
+				Status:   in.Status,
+				LastID:   pos.ID,
+				LastTime: pgtype.Timestamptz{Time: pos.At, Valid: pos.ID != ""},
+				PageSize: in.Limit + 1,
+			})
+			if err != nil {
+				return err
+			}
+			page.Items = make([]DeletionNotice, 0, min(len(rows), int(in.Limit)))
+			for i, r := range rows {
+				if i == int(in.Limit) {
+					prev := rows[i-1]
+					page.NextCursor, err = codec.Encode(appCursor{At: prev.CreatedAt.Time, ID: prev.ID})
+					return err
+				}
+				item := DeletionNotice{
+					ID:              r.ID,
+					AppID:           r.AppID,
+					UserRef:         r.UserRef,
+					Reason:          r.Reason,
+					Acknowledgement: r.Acknowledgement,
+					AckNote:         r.AckNote,
+					CreatedAt:       r.CreatedAt.Time,
+				}
+				if r.AcknowledgedAt.Valid {
+					t := r.AcknowledgedAt.Time
+					item.AcknowledgedAt = &t
+				}
+				page.Items = append(page.Items, item)
+			}
+			return nil
+		})
+		return reply(page, err)
+	})
+
+	app.Register(a, op("POST", "/api/v1/open/notices/{id}/acknowledge", "acknowledgeOpenDeletionNotice"), oauthPublic, func(ctx context.Context, in *struct {
+		app.ResourceID
+		Authorization string `header:"Authorization"`
+		Body          AcknowledgeNoticeBody
+	}) (*out[DeletionNotice], error) {
+		var notice DeletionNotice
+		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+			q := sqlc.New(tx)
+			appRow, err := e.authenticateConfidentialClient(ctx, q, in.Authorization)
+			if err != nil {
+				return err
+			}
+			existing, err := q.GetDeletionNoticeForApp(ctx, sqlc.GetDeletionNoticeForAppParams{
+				ID:    in.ID,
+				AppID: appRow.ID,
+			})
+			if errors.Is(err, pgx.ErrNoRows) {
+				return app.NotFound()
+			}
+			if err != nil {
+				return err
+			}
+			if existing.Acknowledgement != "pending" {
+				return app.Conflict()
+			}
+			ackRow, err := q.AcknowledgeDeletionNotice(ctx, sqlc.AcknowledgeDeletionNoticeParams{
+				ID:              in.ID,
+				AppID:           appRow.ID,
+				Acknowledgement: in.Body.Acknowledgement,
+				AckNote:         strings.TrimSpace(in.Body.AckNote),
+			})
+			if errors.Is(err, pgx.ErrNoRows) {
+				return app.Conflict()
+			}
+			if err != nil {
+				return err
+			}
+			notice = DeletionNotice{
+				ID:              ackRow.ID,
+				AppID:           ackRow.AppID,
+				UserRef:         ackRow.UserRef,
+				Reason:          ackRow.Reason,
+				Acknowledgement: ackRow.Acknowledgement,
+				AckNote:         ackRow.AckNote,
+				CreatedAt:       ackRow.CreatedAt.Time,
+			}
+			if ackRow.AcknowledgedAt.Valid {
+				t := ackRow.AcknowledgedAt.Time
+				notice.AcknowledgedAt = &t
+			}
+			return nil
+		})
+		return reply(notice, err)
+	})
+
+	// Register extension-provided Open Data routes with shared Bearer + daily quota validation.
+	requireBearer := func(ctx context.Context, tx pgx.Tx, authHeader, scope string) (app.OpenBearerContext, error) {
+		ar, err := e.introspectBearerTx(ctx, tx, authHeader, scope)
+		if err != nil {
+			return app.OpenBearerContext{}, err
+		}
+		appID := ""
+		if oc, ok := ar.GetClient().(*oauthClient); ok {
+			appID = oc.appID
+		}
+		sub := ""
+		if sess := ar.GetSession(); sess != nil {
+			sub = sess.GetSubject()
+		}
+		return app.OpenBearerContext{
+			AppID:         appID,
+			ClientID:      ar.GetClient().GetID(),
+			SubjectUserID: sub,
+			Scopes:        []string(ar.GetGrantedScopes()),
+		}, nil
+	}
+	for _, provider := range a.OpenDataProviders() {
+		provider.RegisterOpenRoutes(a, requireBearer)
+	}
 }

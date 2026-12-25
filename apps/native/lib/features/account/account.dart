@@ -23,7 +23,19 @@ Widget profile(BuildContext c) {
         avatar = p.avatarUrl;
     var showAvatar = p.privacySettings.showAvatar,
         showSchool = p.privacySettings.showSchool,
-        showBio = p.privacySettings.showBio;
+        showBio = p.privacySettings.showBio,
+        showBadge = p.privacySettings.showBadge,
+        showDepartment = p.privacySettings.showDepartment,
+        showGrade = p.privacySettings.showGrade,
+        showReviews = p.privacySettings.showReviews,
+        showResources = p.privacySettings.showResources;
+    var gcSchool = p.groupCardConsent.school,
+        gcGrade = p.groupCardConsent.grade,
+        gcDepartment = p.groupCardConsent.department,
+        gcName = p.groupCardConsent.name,
+        gcStudentId = p.groupCardConsent.studentId,
+        gcGender = p.groupCardConsent.gender,
+        gcNickname = p.groupCardConsent.nickname;
     return StatefulBuilder(
       builder: (context, set) => StackList([
         Input(c.tr('auth.username'), (v) => username = v, initial: username),
@@ -51,6 +63,70 @@ Widget profile(BuildContext c) {
           onChanged: (v) => set(() => showBio = v),
           title: Text(c.tr('profile.show_bio')),
         ),
+        SwitchListTile(
+          value: showBadge,
+          onChanged: (v) => set(() => showBadge = v),
+          title: Text(c.tr('profile.show_badge')),
+        ),
+        SwitchListTile(
+          value: showDepartment,
+          onChanged: (v) => set(() => showDepartment = v),
+          title: Text(c.tr('profile.show_department')),
+        ),
+        SwitchListTile(
+          value: showGrade,
+          onChanged: (v) => set(() => showGrade = v),
+          title: Text(c.tr('profile.show_grade')),
+        ),
+        SwitchListTile(
+          value: showReviews,
+          onChanged: (v) => set(() => showReviews = v),
+          title: Text(c.tr('profile.show_reviews')),
+        ),
+        SwitchListTile(
+          value: showResources,
+          onChanged: (v) => set(() => showResources = v),
+          title: Text(c.tr('profile.show_resources')),
+        ),
+        Text(
+          c.tr('privacy.groupCardTitle'),
+          style: Theme.of(c).textTheme.titleMedium,
+        ),
+        SwitchListTile(
+          value: gcSchool,
+          onChanged: (v) => set(() => gcSchool = v),
+          title: Text(c.tr('privacy.groupCard.school')),
+        ),
+        SwitchListTile(
+          value: gcGrade,
+          onChanged: (v) => set(() => gcGrade = v),
+          title: Text(c.tr('privacy.groupCard.grade')),
+        ),
+        SwitchListTile(
+          value: gcDepartment,
+          onChanged: (v) => set(() => gcDepartment = v),
+          title: Text(c.tr('privacy.groupCard.department')),
+        ),
+        SwitchListTile(
+          value: gcName,
+          onChanged: (v) => set(() => gcName = v),
+          title: Text(c.tr('privacy.groupCard.name')),
+        ),
+        SwitchListTile(
+          value: gcStudentId,
+          onChanged: (v) => set(() => gcStudentId = v),
+          title: Text(c.tr('privacy.groupCard.student_id')),
+        ),
+        SwitchListTile(
+          value: gcGender,
+          onChanged: (v) => set(() => gcGender = v),
+          title: Text(c.tr('privacy.groupCard.gender')),
+        ),
+        SwitchListTile(
+          value: gcNickname,
+          onChanged: (v) => set(() => gcNickname = v),
+          title: Text(c.tr('privacy.groupCard.nickname')),
+        ),
         Run(c.tr('profile.save'), () async {
           await s.api.updateProfile(
             body: ProfileInputBody(
@@ -66,6 +142,20 @@ Widget profile(BuildContext c) {
                 showAvatar: showAvatar,
                 showSchool: showSchool,
                 showBio: showBio,
+                showBadge: showBadge,
+                showDepartment: showDepartment,
+                showGrade: showGrade,
+                showReviews: showReviews,
+                showResources: showResources,
+              ),
+              groupCardConsent: GroupCardConsentPatch(
+                school: gcSchool,
+                grade: gcGrade,
+                department: gcDepartment,
+                name: gcName,
+                studentId: gcStudentId,
+                gender: gcGender,
+                nickname: gcNickname,
               ),
             ),
           );

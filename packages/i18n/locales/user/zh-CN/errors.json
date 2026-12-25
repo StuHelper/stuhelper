@@ -9,5 +9,8 @@
   "error.network": "网络连接失败，请检查网络后重试",
   "error.not_found": "未找到请求的内容",
   "error.rate_limited": "请求过于频繁，请稍后重试",
-  "error.unauthorized": "请检查登录信息或重新登录"
+  "error.unauthorized": "请检查登录信息或重新登录",
+  "error.eligibility_required": "您尚未满足该操作的准入条件",
+  "error.entitlement_required": "该内容需要相应权益后方可访问",
+  "error.reading_required": "请先完成必读指南阅读确认"
 }

@@ -50,6 +50,10 @@ func capabilities(extensions []Extension, c Config) []string {
 	return names
 }
 
+func (a *API) EnabledCapabilities() []string {
+	return capabilities(a.extensions, a.cfg)
+}
+
 func (b *Builder) Build(c Config, p *pgxpool.Pool) (*API, error) {
 	return b.build(c, p, b.compose(c))
 }
@@ -105,11 +109,47 @@ func (b *Builder) build(c Config, p *pgxpool.Pool, extensions []Extension) (*API
 		if obs, ok := e.(ErrorObserver); ok {
 			a.errorObservers = append(a.errorObservers, obs)
 		}
+		if hook, ok := e.(EligibilityHook); ok {
+			a.RegisterEligibilityHook(hook)
+		}
+		if hook, ok := e.(EntitlementHook); ok {
+			if err := a.RegisterEntitlementHook(hook); err != nil {
+				return nil, err
+			}
+		}
+		if hook, ok := e.(VerifiedTeacherHook); ok {
+			if err := a.RegisterVerifiedTeacherHook(hook); err != nil {
+				return nil, err
+			}
+		}
+		if hook, ok := e.(CommunityExtensionHook); ok {
+			if err := a.RegisterCommunityExtension(hook); err != nil {
+				return nil, err
+			}
+		}
+		if hook, ok := e.(FeedbackMailHook); ok {
+			if err := a.RegisterFeedbackMailHook(hook); err != nil {
+				return nil, err
+			}
+		}
+		if provider, ok := e.(OverviewProvider); ok {
+			a.RegisterOverviewProvider(provider)
+		}
+		if obs, ok := e.(ContentEventObserver); ok {
+			a.RegisterContentEventObserver(obs)
+		}
+		if provider, ok := e.(OpenDataProvider); ok {
+			if err := a.RegisterOpenDataProvider(provider); err != nil {
+				return nil, err
+			}
+		}
 		if h, ok := e.(ModerationHandler); ok {
 			if err := a.RegisterModeration(h); err != nil {
 				return nil, err
 			}
 		}
+	}
+	for _, e := range a.extensions {
 		e.Register(a)
 	}
 	return a, a.VerifyRoutes()
@@ -141,10 +181,9 @@ func (b *Builder) ExportI18nKeys(w io.Writer) error {
 		return err
 	}
 	keys := map[string][]string{}
-	for key := range notificationTitles {
+	for _, key := range NotificationTitleKeys() {
 		keys["notifications"] = append(keys["notifications"], "notifications."+key)
 	}
-	slices.Sort(keys["notifications"])
 	for _, m := range a.moderationModules(true, nil) {
 		keys["moderation"] = append(keys["moderation"], "page.moderation.modules."+m)
 	}

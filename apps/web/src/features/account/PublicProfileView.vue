@@ -1,15 +1,23 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { useErrorText, errorKey } from '@stuhelper/vue-core'
+import { useErrorText, errorKey, useRuntime } from '@stuhelper/vue-core'
 import AsyncState from '../../shared/ui/AsyncState.vue'
 import ProfileAvatar from './ProfileAvatar.vue'
 import { usePublicProfile } from './api'
 const props = defineProps<{ username?: string; preview?: boolean }>()
 const route = useRoute()
 const { t } = useI18n()
+const { extensions } = useRuntime()
 const { data, error, isPending, refetch } = usePublicProfile(
   () => props.username ?? String(route.params.username),
+)
+const profileSections = computed(() =>
+  extensions
+    .flatMap((ext) => ext.profileSections ?? [])
+    .slice()
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
 )
 const errorText = useErrorText()
 </script>
@@ -42,6 +50,12 @@ const errorText = useErrorText()
         <p v-if="data.bio" class="prewrap" dir="auto">
           {{ data.bio }}
         </p>
+        <component
+          v-for="slot in profileSections"
+          :key="slot.id"
+          :is="slot.component"
+          :profile="data"
+        />
         <div v-if="preview" class="row">
           <RouterLink class="btn btn-sm" :to="'/@' + data.username">
             {{ t('profile.openPublic') }}

@@ -9,5 +9,8 @@
   "error.network": "接続に失敗しました。ネットワークを確認してもう一度お試しください。",
   "error.not_found": "指定した情報が見つかりません",
   "error.rate_limited": "リクエストが多すぎます。しばらくしてから再試行してください。",
-  "error.unauthorized": "認証情報を確認するか再ログインしてください"
+  "error.unauthorized": "認証情報を確認するか再ログインしてください",
+  "error.eligibility_required": "この操作の参加条件を満たしていません。",
+  "error.entitlement_required": "このリソースへのアクセスには権限または利用権が必要です。",
+  "error.reading_required": "先に必読ガイドの確認を完了してください。"
 }

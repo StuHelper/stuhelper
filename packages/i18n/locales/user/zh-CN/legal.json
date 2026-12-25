@@ -1,0 +1,21 @@
+{
+  "capability.legal": "法务与指南文档",
+  "legal.title": "法务文档",
+  "legal.historyTitle": "历史版本公示",
+  "legal.viewVersions": "历史版本",
+  "legal.backToCurrent": "返回当前生效版本",
+  "legal.readFull": "阅读正文",
+  "legal.effectiveDate": "生效日期：{date}",
+  "legal.digest": "发布摘要 (SHA-256)",
+  "legal.fallbackNotice": "当前语言暂无此版本译文，已回退显示默认中文版本。",
+  "legal.noVersions": "暂无已发布版本",
+  "legal.status.draft": "草稿",
+  "legal.status.published": "生效中",
+  "legal.status.archived": "已归档",
+  "legal.readingGate.title": "发表前必读指南",
+  "legal.readingGate.description": "请完整阅读并滚动至底部，倒计时结束后即可确认并继续提交。",
+  "legal.readingGate.scrollHint": "请滚动阅读至指南底部",
+  "legal.readingGate.waitSeconds": "请继续阅读（还需 {seconds} 秒）",
+  "legal.readingGate.confirm": "我已完整阅读并确认",
+  "legal.readingGate.confirmed": "阅读确认已完成"
+}

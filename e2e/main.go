@@ -41,7 +41,16 @@ func run() error {
 		}
 		return runSpec(*spec, *grep)
 	}
-	for _, required := range []string{"auth-profile.spec.mjs", "catalog-search.spec.mjs", "sso.spec.mjs", "mobile-triage.spec.mjs", "multi-client-session.spec.mjs"} {
+	for _, required := range []string{
+		"auth-profile.spec.mjs",
+		"catalog-search.spec.mjs",
+		"sso.spec.mjs",
+		"mobile-triage.spec.mjs",
+		"multi-client-session.spec.mjs",
+		"legal-review-faq.spec.mjs",
+		"profile-screening-admin.spec.mjs",
+		"reviews-search-compare-feedback.spec.mjs",
+	} {
 		if !slices.Contains(files, "e2e/"+required) {
 			return fmt.Errorf("missing %s", required)
 		}
@@ -200,7 +209,8 @@ func runSpec(spec, grep string) error {
    JOIN identity.user_identities i ON i.user_id=u.id
    JOIN identity.legal_consents c ON c.user_id=u.id
    WHERE i.issuer=$1 AND i.subject='student' AND u.username='alice_next'
-   AND c.document_key='terms' AND c.version='2026-01'
+   AND c.document_key='terms' AND c.version='v2026-01'
+   AND EXISTS(SELECT FROM identity.legal_consents p WHERE p.user_id=u.id AND p.document_key='privacy' AND p.version='v2026-01')
    AND u.display_name='Alice A.' AND u.bio='Field notes' AND u.preferred_school='East'
    AND u.preferred_locale='fr-FR' AND u.avatar_url='https://example.org/new.png'
    AND u.privacy_settings->>'show_avatar'='false' AND u.status='active'

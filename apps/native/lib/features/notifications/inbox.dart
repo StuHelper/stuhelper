@@ -80,10 +80,9 @@ Widget inbox(BuildContext c) {
                 : () => openTarget(
                     c,
                     switch (n.targetKind) {
-                      NotificationTargetKind.reviewReply => 'review',
-                      NotificationTargetKind.communityPost ||
-                      NotificationTargetKind.communityComment => 'post',
-                      _ => n.targetKind.value,
+                      'review_reply' => 'review',
+                      'community_post' || 'community_comment' => 'post',
+                      _ => n.targetKind,
                     },
                     n.targetCode,
                     n.params.school ?? c.school,

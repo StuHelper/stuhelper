@@ -26,5 +26,15 @@
   "profile.taken": "اسم المستخدم مستخدم بالفعل. اختر اسمًا آخر.",
   "profile.title": "الملف الشخصي",
   "profile.unsaved": "لديك تغييرات غير محفوظة",
-  "profile.visibilityHint": "اختر المعلومات التي تظهر في ملفك الشخصي العام."
+  "profile.visibilityHint": "اختر المعلومات التي تظهر في ملفك الشخصي العام.",
+  "profile.avatarUpload": "صورة شخصية مرفوعة",
+  "profile.uploadAvatar": "رفع صورة",
+  "profile.clearAvatar": "إزالة الصورة",
+  "profile.reviewState.pending": "قيد المراجعة",
+  "profile.reviewState.rejected": "مرفوض",
+  "profile.show_badge": "إظهار شارة التوثيق في الملف العام",
+  "profile.show_department": "إظهار القسم في الملف العام",
+  "profile.show_grade": "إظهار السنة الدراسية في الملف العام",
+  "profile.show_reviews": "إظهار التقييمات الموقّعة في الملف العام",
+  "profile.show_resources": "إظهار الموارد المنشورة في الملف العام"
 }

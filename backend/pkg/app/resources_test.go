@@ -1027,10 +1027,10 @@ func TestFileTransferHookIntegration(t *testing.T) {
 	api, owner := testAPI(t, Config{DevSeed: true, LocalAuth: true}, hook)
 	root := client{t: t, api: api}
 	root.login("admin")
-	root.do("POST", "auth/consents", `{"version":"2026-01"}`, 200)
+	root.do("POST", "auth/consents", defaultConsentsBody, 200)
 	member := client{t: t, api: api}
 	member.login("member")
-	member.do("POST", "auth/consents", `{"version":"2026-01"}`, 200)
+	member.do("POST", "auth/consents", defaultConsentsBody, 200)
 	courses := decode[catalog.CoursesPage](t, member.do("GET", "schools/east/courses?campus=main&sort=code", "", 200))
 	terms := decode[[]academic.Term](t, member.do("GET", "schools/east/terms", "", 200))
 	f := reviewFixture{root, member, owner, courses.Items[0], terms}
@@ -1160,10 +1160,10 @@ func TestZIPFailureDeliveryAccountingTicketReplayAndScopeChecks(t *testing.T) {
 	api, owner := testAPI(t, Config{DevSeed: true, LocalAuth: true}, hook, scopeRec)
 	root := client{t: t, api: api}
 	root.login("admin")
-	root.do("POST", "auth/consents", `{"version":"2026-01"}`, 200)
+	root.do("POST", "auth/consents", defaultConsentsBody, 200)
 	member := client{t: t, api: api}
 	member.login("member")
-	member.do("POST", "auth/consents", `{"version":"2026-01"}`, 200)
+	member.do("POST", "auth/consents", defaultConsentsBody, 200)
 	courses := decode[catalog.CoursesPage](t, member.do("GET", "schools/east/courses?campus=main&sort=code", "", 200))
 	terms := decode[[]academic.Term](t, member.do("GET", "schools/east/terms", "", 200))
 	f := reviewFixture{root, member, owner, courses.Items[0], terms}

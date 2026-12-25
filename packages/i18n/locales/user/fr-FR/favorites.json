@@ -12,5 +12,6 @@
   "favorites.migrate": "Les éléments seront déplacés vers le dossier par défaut.",
   "favorites.newest": "Ajouts récents",
   "favorites.unavailable": "Contenu indisponible",
-  "capability.favorites": "Mes favoris"
+  "capability.favorites": "Mes favoris",
+  "favorites.export": "Exporter en JSON"
 }

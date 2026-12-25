@@ -56,11 +56,13 @@ var (
 		"profile:read",
 		"catalog:read",
 		"groups:read",
+		"public_reviews:read",
 		"offline_access",
 	}
 	clientCredentialsScopes = []string{
 		"catalog:read",
 		"groups:read",
+		"public_reviews:read",
 	}
 	// Canonical outbound webhook event types.
 	allWebhookEvents = []string{
@@ -180,6 +182,9 @@ func revokeAppArtifacts(ctx context.Context, q *sqlc.Queries, appID string, full
 		if err := q.DisableOAuthWebhooksForApp(ctx, appID); err != nil {
 			return err
 		}
+		if err := q.InsertDeletionNoticesForApp(ctx, appID); err != nil {
+			return err
+		}
 		if err := q.DeleteAllOAuthGrantsForApp(ctx, appID); err != nil {
 			return err
 		}
@@ -206,6 +211,12 @@ func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error
 		if err := revokeAppArtifacts(ctx, q, appID, true); err != nil {
 			return err
 		}
+	}
+	if err := q.InsertDeletionNoticesForUser(ctx, sqlc.InsertDeletionNoticesForUserParams{
+		Uid:     uid,
+		UserRef: uid,
+	}); err != nil {
+		return err
 	}
 	if err := q.DeleteAllOAuthGrantsForUser(ctx, uid); err != nil {
 		return err
@@ -498,14 +509,38 @@ func validateWebhookURL(raw string, allowLoopbackForTests bool) (string, error) 
 	return s, nil
 }
 
-func validateAllowedScopes(scopes []string, clientType string, grants []string) ([]string, error) {
-	if len(scopes) == 0 || len(scopes) > len(allScopes) {
+func (e *Extension) effectiveScopes() []string {
+	out := slices.Clone(allScopes)
+	if e != nil && e.api != nil {
+		for _, spec := range e.api.OpenDataScopes() {
+			if !slices.Contains(out, spec.Scope) {
+				out = append(out, spec.Scope)
+			}
+		}
+	}
+	return out
+}
+
+func (e *Extension) effectiveClientCredentialsScopes() []string {
+	out := slices.Clone(clientCredentialsScopes)
+	if e != nil && e.api != nil {
+		for _, spec := range e.api.OpenDataScopes() {
+			if spec.ClientCredentials && !slices.Contains(out, spec.Scope) {
+				out = append(out, spec.Scope)
+			}
+		}
+	}
+	return out
+}
+
+func validateAllowedScopesWith(scopes []string, clientType string, grants, allowedAll, allowedCC []string) ([]string, error) {
+	if len(scopes) == 0 || len(scopes) > len(allowedAll) {
 		return nil, app.Invalid()
 	}
 	out := make([]string, 0, len(scopes))
 	for _, raw := range scopes {
 		s := strings.TrimSpace(raw)
-		if !slices.Contains(allScopes, s) || slices.Contains(out, s) {
+		if !slices.Contains(allowedAll, s) || slices.Contains(out, s) {
 			return nil, app.Invalid()
 		}
 		out = append(out, s)
@@ -514,7 +549,7 @@ func validateAllowedScopes(scopes []string, clientType string, grants []string) 
 	onlyCC := len(grants) == 1 && grants[0] == "client_credentials"
 	if onlyCC {
 		for _, s := range out {
-			if !slices.Contains(clientCredentialsScopes, s) {
+			if !slices.Contains(allowedCC, s) {
 				return nil, app.Invalid()
 			}
 		}

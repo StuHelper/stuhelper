@@ -6,15 +6,39 @@ part 'privacy.g.dart';
 
 @JsonSerializable(explicitToJson: true, includeIfNull: true, disallowUnrecognizedKeys: true)
 class Privacy {
-  const Privacy({required this.showAvatar, required this.showBio, required this.showSchool});
+  const Privacy({
+    required this.showAvatar,
+    required this.showBadge,
+    required this.showBio,
+    required this.showDepartment,
+    required this.showGrade,
+    required this.showResources,
+    required this.showReviews,
+    required this.showSchool,
+  });
 
   factory Privacy.fromJson(Map<String, Object?> json) => _$PrivacyFromJson(json);
 
   @JsonKey(name: "show_avatar", required: true, disallowNullValue: true)
   final bool showAvatar;
 
+  @JsonKey(name: "show_badge", required: true, disallowNullValue: true)
+  final bool showBadge;
+
   @JsonKey(name: "show_bio", required: true, disallowNullValue: true)
   final bool showBio;
+
+  @JsonKey(name: "show_department", required: true, disallowNullValue: true)
+  final bool showDepartment;
+
+  @JsonKey(name: "show_grade", required: true, disallowNullValue: true)
+  final bool showGrade;
+
+  @JsonKey(name: "show_resources", required: true, disallowNullValue: true)
+  final bool showResources;
+
+  @JsonKey(name: "show_reviews", required: true, disallowNullValue: true)
+  final bool showReviews;
 
   @JsonKey(name: "show_school", required: true, disallowNullValue: true)
   final bool showSchool;

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -47,6 +48,19 @@ func (w Writer) visible(ctx context.Context, r Review) error {
 func (w Writer) Create(ctx context.Context, school string, in NewReview) (Review, error) {
 	if (in.Kind == "course") != (in.TargetKind == "course") || !in.valid(false) || in.TermID == "" {
 		return Review{}, ErrInvalid
+	}
+	if w.api != nil {
+		if prob := w.api.CheckEligibility(ctx, appcore.EligibilityInput{
+			Action:    "publish_" + in.Kind,
+			School:    school,
+			Principal: appcore.Current(ctx),
+			Operation: "createReview",
+		}); prob != nil {
+			return Review{}, prob
+		}
+	}
+	if prob := appcore.CheckReadingRequired(ctx, w.Q, w.UID, "review-faq"); prob != nil {
+		return Review{}, prob
 	}
 	if _, err := w.Q.LockSchoolShare(ctx, school); err != nil {
 		return Review{}, err
@@ -93,10 +107,71 @@ func (w Writer) Reply(ctx context.Context, code string, in ReviewReply) (Review,
 		}
 		parent = child
 	}
-	return w.replyTo(ctx, parent, ReviewContent{Body: in.Body, Signed: in.Signed})
+	action := "reply"
+	var teacherID string
+	if in.TeacherReply {
+		action = "reply_teacher"
+		if !in.Signed {
+			return Review{}, ErrInvalid
+		}
+		if w.api == nil {
+			return Review{}, ErrForbidden
+		}
+		info, err := w.api.VerifiedTeacher(ctx, w.Tx, w.UID, parent.SchoolID)
+		if err != nil {
+			return Review{}, err
+		}
+		if !info.Verified || len(info.TeacherIDs) == 0 {
+			return Review{}, ErrForbidden
+		}
+		if parent.TargetKind == "teacher" {
+			if !slices.Contains(info.TeacherIDs, parent.TargetID) {
+				return Review{}, ErrForbidden
+			}
+			teacherID = parent.TargetID
+		} else {
+			matched, err := w.Q.FindVerifiedCourseTeacher(ctx, sqlc.FindVerifiedCourseTeacherParams{
+				CourseID:   parent.TargetID,
+				SchoolID:   parent.SchoolID,
+				TeacherIds: info.TeacherIDs,
+			})
+			if errors.Is(err, pgx.ErrNoRows) {
+				return Review{}, ErrForbidden
+			}
+			if err != nil {
+				return Review{}, err
+			}
+			teacherID = matched
+		}
+	}
+	if w.api != nil {
+		if prob := w.api.CheckEligibility(ctx, appcore.EligibilityInput{
+			Action:    action,
+			School:    parent.School,
+			Principal: appcore.Current(ctx),
+			Operation: "replyToReview",
+		}); prob != nil {
+			return Review{}, prob
+		}
+	}
+	return w.replyToWithTeacher(ctx, parent, ReviewContent{Body: in.Body, Signed: in.Signed}, in.TeacherReply, teacherID)
 }
 
 func (w Writer) replyTo(ctx context.Context, parent Review, c ReviewContent) (Review, error) {
+	if w.api != nil {
+		if prob := w.api.CheckEligibility(ctx, appcore.EligibilityInput{
+			Action:    "reply",
+			School:    parent.School,
+			Principal: appcore.Current(ctx),
+			Operation: "replyToReview",
+		}); prob != nil {
+			return Review{}, prob
+		}
+	}
+	return w.replyToWithTeacher(ctx, parent, c, false, "")
+}
+
+func (w Writer) replyToWithTeacher(ctx context.Context, parent Review, c ReviewContent, teacherReply bool, teacherID string) (Review, error) {
 	if !c.valid(true) {
 		return Review{}, ErrInvalid
 	}
@@ -108,7 +183,8 @@ func (w Writer) replyTo(ctx context.Context, parent Review, c ReviewContent) (Re
 		root = parent.ID
 	}
 	return w.insert(ctx, Review{Kind: "reply", School: parent.School, SchoolID: parent.SchoolID, CampusID: parent.CampusID,
-		TargetKind: parent.TargetKind, TargetID: parent.TargetID, TermID: parent.TermID, ParentID: parent.ID, RootID: root}, c)
+		TargetKind: parent.TargetKind, TargetID: parent.TargetID, TermID: parent.TermID, ParentID: parent.ID, RootID: root,
+		TeacherReply: teacherReply, TeacherID: teacherID}, c)
 }
 
 func encode(r *Ratings, g *Grade) ([]byte, []byte, error) {
@@ -142,9 +218,25 @@ func (w Writer) insert(ctx context.Context, r Review, c ReviewContent) (Review, 
 		r.ShortCode, r.Title, r.Body = code, c.Title, c.Body
 		return sqlc.New(sp).CreateReview(ctx, sqlc.CreateReviewParams{Sid: r.SchoolID, Campus: r.CampusID, Code: code,
 			Kind: r.Kind, TargetKind: r.TargetKind, Target: r.TargetID, Root: r.RootID, Parent: r.ParentID, Term: r.TermID, Uid: w.UID,
-			Signed: c.Signed, Title: c.Title, Body: c.Body, Ratings: ratings, Grade: grade, Method: c.AssessmentMethod, Disclosures: c.Disclosures, State: r.State})
+			Signed: c.Signed, TeacherReply: r.TeacherReply, TeacherID: r.TeacherID,
+			Title: c.Title, Body: c.Body, Ratings: ratings, Grade: grade, Method: c.AssessmentMethod, Disclosures: c.Disclosures, State: r.State})
 	})
 	if err != nil {
+		return Review{}, err
+	}
+	if err = w.Q.InsertReviewHistory(ctx, sqlc.InsertReviewHistoryParams{
+		ReviewID:         r.ID,
+		Revision:         1,
+		Title:            c.Title,
+		Body:             c.Body,
+		Ratings:          ratings,
+		Grade:            grade,
+		AssessmentMethod: c.AssessmentMethod,
+		Disclosures:      c.Disclosures,
+		Signed:           c.Signed,
+		State:            r.State,
+		ChangeOrigin:     "create",
+	}); err != nil {
 		return Review{}, err
 	}
 	if len(r.TeacherIDs) > 0 {
@@ -156,6 +248,16 @@ func (w Writer) insert(ctx context.Context, r Review, c ReviewContent) (Review, 
 		err = w.adjust(ctx, r, "")
 		if err == nil && r.Kind == "reply" {
 			err = notifyReply(w.api, ctx, w.Tx, r.ID, w.UID)
+		}
+		if err == nil && w.api != nil {
+			err = w.api.NotifyContentLifecycle(ctx, w.Tx, appcore.ContentLifecycleEvent{
+				Module:     "reviews",
+				Action:     "published",
+				SchoolID:   r.SchoolID,
+				TargetKind: r.Kind,
+				TargetID:   r.ID,
+				AuthorID:   w.UID,
+			})
 		}
 	} else {
 		err = w.queueContent(ctx, r)
@@ -195,12 +297,34 @@ func (w Writer) adjust(ctx context.Context, r Review, old string) error {
 }
 
 func (w Writer) save(ctx context.Context, r Review, old, keepTask string) error {
+	return w.saveWithOrigin(ctx, r, old, keepTask, "edit", "")
+}
+
+func (w Writer) saveWithOrigin(ctx context.Context, r Review, old, keepTask, origin, authorID string) error {
 	ratings, grade, err := encode(r.Ratings, r.Grade)
 	if err != nil {
 		return err
 	}
+	if r.Disclosures == nil {
+		r.Disclosures = []string{}
+	}
 	if err = w.Q.UpdateReview(ctx, sqlc.UpdateReviewParams{ID: r.ID, Title: r.Title, Body: r.Body, Signed: r.Signed, Ratings: ratings,
 		Grade: grade, Method: r.AssessmentMethod, Disclosures: r.Disclosures, State: r.State, Featured: r.Featured, ReasonCode: r.ReasonCode}); err != nil {
+		return err
+	}
+	if err = w.Q.InsertReviewHistory(ctx, sqlc.InsertReviewHistoryParams{
+		ReviewID:         r.ID,
+		Revision:         r.Revision + 1,
+		Title:            r.Title,
+		Body:             r.Body,
+		Ratings:          ratings,
+		Grade:            grade,
+		AssessmentMethod: r.AssessmentMethod,
+		Disclosures:      r.Disclosures,
+		Signed:           r.Signed,
+		State:            r.State,
+		ChangeOrigin:     origin,
+	}); err != nil {
 		return err
 	}
 	if err = w.adjust(ctx, r, old); err != nil {
@@ -209,7 +333,29 @@ func (w Writer) save(ctx context.Context, r Review, old, keepTask string) error 
 	if err = w.Q.RetireReviewTasks(ctx, sqlc.RetireReviewTasksParams{Target: r.ID, KeepID: keepTask}); err != nil {
 		return err
 	}
-	return w.Q.RefreshReviewSearch(ctx, r.ID)
+	if err = w.Q.RefreshReviewSearch(ctx, r.ID); err != nil {
+		return err
+	}
+	if w.api != nil && r.State != old {
+		switch r.State {
+		case "published", "hidden", "removed", "withdrawn":
+			aid := authorID
+			if aid == "" {
+				aid = w.UID
+			}
+			if err = w.api.NotifyContentLifecycle(ctx, w.Tx, appcore.ContentLifecycleEvent{
+				Module:     "reviews",
+				Action:     r.State,
+				SchoolID:   r.SchoolID,
+				TargetKind: r.Kind,
+				TargetID:   r.ID,
+				AuthorID:   aid,
+			}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (w Writer) Edit(ctx context.Context, code string, expected int32, edit EditReview) (Review, error) {
@@ -246,6 +392,9 @@ func (w Writer) Edit(ctx context.Context, code string, expected int32, edit Edit
 		r.Title = *edit.Title
 	}
 	if edit.Signed != nil {
+		if r.TeacherReply && !*edit.Signed {
+			return Review{}, ErrInvalid
+		}
 		r.Signed = *edit.Signed
 	}
 	if edit.Ratings != nil {
@@ -351,6 +500,16 @@ func (w Writer) Act(ctx context.Context, code string, in ReviewAction) (ActionRe
 		if in.Reason == "" || in.Category == "" {
 			return out, ErrInvalid
 		}
+		if w.api != nil {
+			if prob := w.api.CheckEligibility(ctx, appcore.EligibilityInput{
+				Action:    "report",
+				School:    r.School,
+				Principal: appcore.Current(ctx),
+				Operation: "actOnReview",
+			}); prob != nil {
+				return out, prob
+			}
+		}
 		kind = "review_report"
 	case "request_edit":
 		if r.State != "published" || strings.TrimSpace(in.Body) == "" {
@@ -392,6 +551,14 @@ func (w Writer) Vote(ctx context.Context, code string, vote int16) (VoteResult, 
 	}
 	if w.api != nil {
 		if prob := w.api.CheckGuardScope(ctx, "voteReview", r.School); prob != nil {
+			return VoteResult{}, prob
+		}
+		if prob := w.api.CheckEligibility(ctx, appcore.EligibilityInput{
+			Action:    "vote",
+			School:    r.School,
+			Principal: appcore.Current(ctx),
+			Operation: "voteReview",
+		}); prob != nil {
 			return VoteResult{}, prob
 		}
 	}

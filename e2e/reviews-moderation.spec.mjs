@@ -386,7 +386,7 @@ test('Moderation • cross-app queue, shortcuts, batch, history, audited reveal 
   }
   let mode, editWindow
   try {
-    await page.goto(admin + '/?school=west')
+    await page.goto(admin + '/policies?school=west')
     await adminLanguage(page, 'en-US')
     await login(page, 'admin')
     const key = 'reviews.default_moderation_mode'

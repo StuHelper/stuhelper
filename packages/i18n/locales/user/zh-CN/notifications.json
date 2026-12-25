@@ -42,5 +42,11 @@
   "notifications.interaction.reply": "你收到了新评论或回复",
   "notifications.report.resolved": "你的举报已处理",
   "notifications.system.role_granted": "你获得了新角色",
-  "notifications.system.role_revoked": "你的角色已被撤销"
+  "notifications.system.role_revoked": "你的角色已被撤销",
+  "notifications.boxes.verification": "认证与资质",
+  "notifications.profile.avatar_approved": "您的新头像已通过审核并生效",
+  "notifications.profile.avatar_rejected": "您的新头像未通过审核",
+  "notifications.profile.nickname_approved": "您的新昵称已通过审核并生效",
+  "notifications.profile.nickname_rejected": "您的新昵称未通过审核",
+  "notifications.feedback.replied": "管理员回复了您的反馈工单"
 }

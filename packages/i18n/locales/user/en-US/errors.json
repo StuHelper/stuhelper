@@ -9,5 +9,8 @@
   "error.network": "Connection failed. Check your network and try again.",
   "error.not_found": "Requested resource not found",
   "error.rate_limited": "Too many requests. Try again later.",
-  "error.unauthorized": "Check your credentials or sign in again"
+  "error.unauthorized": "Check your credentials or sign in again",
+  "error.eligibility_required": "You do not meet the eligibility requirements for this action.",
+  "error.entitlement_required": "An entitlement is required to access this resource.",
+  "error.reading_required": "Please complete the mandatory reading confirmation first."
 }

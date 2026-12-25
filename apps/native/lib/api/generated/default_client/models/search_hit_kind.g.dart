@@ -12,4 +12,5 @@ const _$SearchHitKindEnumMap = {
   SearchHitKind.teacher: 'teacher',
   SearchHitKind.resource: 'resource',
   SearchHitKind.post: 'post',
+  SearchHitKind.review: 'review',
 };

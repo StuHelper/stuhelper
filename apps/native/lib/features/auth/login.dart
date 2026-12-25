@@ -55,10 +55,19 @@ Widget consent(BuildContext c) {
     return StatefulBuilder(
       builder: (context, set) => StackList([
         Text(
-          c.tr('consent.documents.terms'),
+          c.tr('consent.title'),
           style: Theme.of(c).textTheme.titleLarge,
         ),
-        Text(c.tr('consent.version', {'version': terms.version})),
+        for (final doc in terms.documents)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              doc.title.isNotEmpty
+                  ? doc.title
+                  : c.tr('consent.documents.${doc.documentKey}'),
+            ),
+            subtitle: Text(c.tr('consent.version', {'version': doc.version})),
+          ),
         if (terms.accepted)
           Text(c.tr('consent.allAccepted'))
         else ...[
@@ -74,11 +83,25 @@ Widget consent(BuildContext c) {
             !agree
                 ? null
                 : () async {
+                    final pending = [
+                      for (final doc in terms.documents)
+                        if (!doc.accepted)
+                          AcceptConsentItem(
+                            documentKey: doc.documentKey,
+                            version: doc.version,
+                          ),
+                    ];
+                    final items = pending.isNotEmpty
+                        ? pending
+                        : [
+                            for (final doc in terms.documents)
+                              AcceptConsentItem(
+                                documentKey: doc.documentKey,
+                                version: doc.version,
+                              ),
+                          ];
                     await s.api.acceptTerms(
-                      body: AcceptInputBody(
-                        version: terms.version,
-                        documentKey: AcceptInputBodyDocumentKey.terms,
-                      ),
+                      body: AcceptInputBody(documents: items),
                     );
                     await s.recheck();
                   },

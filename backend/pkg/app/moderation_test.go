@@ -386,7 +386,7 @@ func TestModerationPluginIsolationAndBatch(t *testing.T) {
 
 	// Super admin sees all registered modules and can filter by ?module=.
 	allSum := decode[appcore.ModerationSummary](t, root.do("GET", "admin/moderation/summary?school=east&campus=main", "", 200))
-	if !slices.Equal(allSum.Modules, []string{"community", "groups", "notes", "resources", "reviews"}) || allSum.Decided != 2 {
+	if !slices.Equal(allSum.Modules, []string{"community", "groups", "notes", "profiles", "resources", "reviews"}) || allSum.Decided != 2 {
 		t.Fatal(allSum)
 	}
 	if filtered := decode[appcore.TaskPage](t, root.do("GET", taskList+"?school=east&campus=main&module=reviews", "", 200)); len(filtered.Items) != 0 {

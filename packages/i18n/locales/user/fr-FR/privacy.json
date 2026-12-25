@@ -1,5 +1,14 @@
 {
   "privacy.agreements": "Conditions acceptées",
   "privacy.closure": "Demander la fermeture du compte",
-  "privacy.title": "Confidentialité et consentements"
+  "privacy.title": "Confidentialité et consentements",
+  "privacy.groupCardTitle": "Consentement de carte de groupe",
+  "privacy.groupCardHint": "Choisissez les champs affichés sur votre carte de membre de groupe.",
+  "privacy.groupCard.school": "Établissement",
+  "privacy.groupCard.grade": "Promotion",
+  "privacy.groupCard.department": "Département",
+  "privacy.groupCard.name": "Nom réel",
+  "privacy.groupCard.student_id": "Numéro étudiant",
+  "privacy.groupCard.gender": "Genre",
+  "privacy.groupCard.nickname": "Pseudonyme"
 }

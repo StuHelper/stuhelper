@@ -43,13 +43,25 @@ type API struct {
 	auth             auth.Service
 	loginLimits      auth.LoginLimits
 	store            *Store
-	guards           []GuardHook
-	fileTransformers []FileTransferHook
-	lifecycleHooks   []LifecycleRegistrar
-	requestObservers []RequestObserver
-	errorObservers   []ErrorObserver
-	trustedProxies   []netip.Prefix
-	extensions       []Extension
+	guards              []GuardHook
+	fileTransformers    []FileTransferHook
+	lifecycleHooks      []LifecycleRegistrar
+	requestObservers    []RequestObserver
+	errorObservers      []ErrorObserver
+	eligibilityHooks    []EligibilityHook
+	entitlementHook     EntitlementHook
+	verifiedTeacherHook VerifiedTeacherHook
+	communityExtensions []CommunityExtensionHook
+	communityChannels   map[string]CommunityChannelSpec
+	communityLinkKinds  map[string]CommunityExtensionHook
+	feedbackMailHook    FeedbackMailHook
+	feedbackIngester    func(context.Context, *API, FeedbackEmailInbound) (string, bool, error)
+	overviewProviders   []OverviewProvider
+	contentObservers    []ContentEventObserver
+	openDataProviders   []OpenDataProvider
+	openDataScopes      map[string]OpenScopeSpec
+	trustedProxies      []netip.Prefix
+	extensions          []Extension
 }
 
 var schoolSlugPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,47}$`)
@@ -100,7 +112,14 @@ func methodOverrideMiddleware(next http.Handler) http.Handler {
 }
 
 func NewAPI(c Config) *API {
-	a := &API{cfg: c, specs: map[string]ModerationKindSpec{}, handlers: map[string]*registeredHandler{}}
+	a := &API{
+		cfg:                c,
+		specs:              map[string]ModerationKindSpec{},
+		handlers:           map[string]*registeredHandler{},
+		communityChannels:  map[string]CommunityChannelSpec{},
+		communityLinkKinds: map[string]CommunityExtensionHook{},
+		openDataScopes:     map[string]OpenScopeSpec{},
+	}
 	if proxies, err := c.ParseTrustedProxies(); err == nil {
 		a.trustedProxies = proxies
 	} else {
@@ -448,7 +467,7 @@ func (a *API) dispatch(w http.ResponseWriter, r *http.Request, hctx huma.Context
 		s, resolvedSchool, problem = a.authorize(r, hctx, op, p)
 	}
 	if problem != nil {
-		for _, name := range []string{"X-Guard-Challenge", "Retry-After"} {
+		for _, name := range []string{"X-Guard-Challenge", "Retry-After", "X-Eligibility-Missing", "X-Entitlement-Feature", "X-Reading-Slug"} {
 			for _, value := range problem.Headers.Values(name) {
 				w.Header().Add(name, value)
 			}

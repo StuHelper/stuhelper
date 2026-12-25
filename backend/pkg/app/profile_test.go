@@ -104,11 +104,11 @@ func TestConsentAndProfile(t *testing.T) {
 	}
 	member.do("POST", "auth/consents", `{"version":"old"}`, 409)
 	terms := decode[appcore.Terms](t, member.do("GET", "auth/consents", "", 200))
-	if terms.Version != "2026-01" || terms.Accepted {
+	if terms.Version != "v2026-01" || terms.Accepted || len(terms.Documents) != 2 {
 		t.Fatal(terms)
 	}
 	for range 2 {
-		member.do("POST", "auth/consents", `{"document_key":"terms","version":"2026-01"}`, 200)
+		member.do("POST", "auth/consents", defaultConsentsBody, 200)
 	}
 	if decode[appcore.Principal](t, member.do("GET", "auth/session", "", 200)).ConsentRequired {
 		t.Fatal("consent not recorded")
@@ -135,16 +135,17 @@ func TestConsentAndProfile(t *testing.T) {
 	anon.do("GET", "users/member", "", 404)
 	// Public profile shows avatar, bio, and school by default (opt-out privacy model) with zero UUID/PII.
 	public := anon.do("GET", "users/reader", "", 200)
-	fields := decode[map[string]string](t, public)
-	if len(fields) != 5 || fields["username"] != "reader" || fields["display_name"] != "Reader" ||
+	fields := decode[map[string]any](t, public)
+	if len(fields) != 10 || fields["username"] != "reader" || fields["display_name"] != "Reader" ||
 		fields["avatar_url"] != "https://example.org/avatar" || fields["bio"] != "About" ||
-		fields["preferred_school"] != "east" || strings.Contains(public.Body.String(), p.ID) {
+		fields["preferred_school"] != "east" || fields["show_badge"] != true ||
+		fields["show_grade"] != false || strings.Contains(public.Body.String(), p.ID) {
 		t.Fatal(fields)
 	}
 	// Partial privacy PATCH updates only provided flags without resetting untouched keys.
 	member.do("PATCH", "profile/me", `{"privacy_settings":{"show_avatar":false}}`, 200)
 	hiddenAvatar := anon.do("GET", "users/reader", "", 200)
-	hiddenFields := decode[map[string]string](t, hiddenAvatar)
+	hiddenFields := decode[map[string]any](t, hiddenAvatar)
 	if hiddenAvatar.Header().Get("ETag") == public.Header().Get("ETag") || hiddenFields["avatar_url"] != "" || hiddenFields["bio"] != "About" || hiddenFields["preferred_school"] != "east" {
 		t.Fatal(hiddenAvatar.Body.String())
 	}
@@ -161,10 +162,10 @@ func TestConsentAndProfile(t *testing.T) {
 	if decode[appcore.Principal](t, member.do("GET", "auth/session", "", 200)).ClosureEffectiveAt != nil {
 		t.Fatal("closure still scheduled")
 	}
-	admin.do("PUT", "admin/policies/legal.current_terms_version", `{"value":"bad version","expected_revision":0}`, 422)
-	admin.do("PUT", "admin/policies/legal.current_terms_version", `{"value":"v2","expected_revision":0}`, 200)
+	admin.do("POST", "admin/legal/documents/terms/versions", `{"version":"bad version","reason":"invalid"}`, 422)
+	publishLegalVersion(t, admin, "terms", "v2", false)
 	member.do("GET", "profile/me", "", 403)
-	member.do("POST", "auth/consents", `{"version":"v2"}`, 200)
+	member.do("POST", "auth/consents", `{"document_key":"terms","version":"v2"}`, 200)
 	member.do("POST", "profile/closure", "", 200)
 	if _, err := owner.Exec(t.Context(), "UPDATE identity.users SET closure_effective_at=now() WHERE id=$1", p.ID); err != nil {
 		t.Fatal(err)

@@ -2,6 +2,7 @@
 
 import 'package:json_annotation/json_annotation.dart';
 
+import 'group_card_consent_patch.dart';
 import 'privacy_patch.dart';
 import 'profile_input_body_preferred_locale.dart';
 
@@ -10,9 +11,12 @@ part 'profile_input_body.g.dart';
 @JsonSerializable(explicitToJson: true, includeIfNull: true, disallowUnrecognizedKeys: true)
 class ProfileInputBody {
   const ProfileInputBody({
+    this.avatarAssetId,
     this.avatarUrl,
     this.bio,
+    this.clearAvatar,
     this.displayName,
+    this.groupCardConsent,
     this.preferredLocale,
     this.preferredSchool,
     this.privacySettings,
@@ -21,14 +25,23 @@ class ProfileInputBody {
 
   factory ProfileInputBody.fromJson(Map<String, Object?> json) => _$ProfileInputBodyFromJson(json);
 
+  @JsonKey(name: "avatar_asset_id", disallowNullValue: true, includeIfNull: false)
+  final String? avatarAssetId;
+
   @JsonKey(name: "avatar_url", disallowNullValue: true, includeIfNull: false)
   final String? avatarUrl;
 
   @JsonKey(disallowNullValue: true, includeIfNull: false)
   final String? bio;
 
+  @JsonKey(name: "clear_avatar", disallowNullValue: true, includeIfNull: false)
+  final bool? clearAvatar;
+
   @JsonKey(name: "display_name", disallowNullValue: true, includeIfNull: false)
   final String? displayName;
+
+  @JsonKey(name: "group_card_consent", disallowNullValue: true, includeIfNull: false)
+  final GroupCardConsentPatch? groupCardConsent;
 
   @JsonKey(
     name: "preferred_locale",

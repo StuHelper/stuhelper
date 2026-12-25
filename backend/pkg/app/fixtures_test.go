@@ -3,11 +3,14 @@ package app
 import (
 	"bytes"
 	"crypto/rand"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/StuHelper/stuhelper/backend/internal/appcore"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/legal"
 	"github.com/StuHelper/stuhelper/backend/internal/testdb"
 	"github.com/StuHelper/stuhelper/backend/pkg/testpg"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -57,6 +60,40 @@ func testAPI(t *testing.T, c Config, ext ...Extension) (*API, *pgxpool.Pool) {
 const posts = "schools/east/community/posts"
 const square = `{"zone":"square","channel":"campus","title":"Stargazing","body":"Bring a telescope"`
 const rev1 = `{"expected_revision":1}`
+const defaultConsentsBody = `{"documents":[{"document_key":"terms","version":"v2026-01"},{"document_key":"privacy","version":"v2026-01"}]}`
+
+func publishLegalVersion(t *testing.T, admin client, slug, version string, requireReread bool) string {
+	t.Helper()
+	translations := make(map[string]legal.LocaleContent, len(legal.SupportedLocales))
+	for _, loc := range legal.SupportedLocales {
+		translations[loc] = legal.LocaleContent{
+			Title:    fmt.Sprintf("%s %s (%s)", slug, version, loc),
+			Markdown: fmt.Sprintf("# %s %s\n\nContent for %s.", slug, version, loc),
+		}
+	}
+	createBody, err := json.Marshal(map[string]any{
+		"version":        version,
+		"require_reread": requireReread,
+		"effective_date": "2026-02-01",
+		"translations":   translations,
+		"reason":         "test publish",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin.do("POST", "admin/legal/documents/"+slug+"/versions", string(createBody), 200)
+	preview := decode[legal.LegalPreviewResult](t, admin.do("POST", "admin/legal/documents/"+slug+"/versions/"+version+"/preview", "", 200))
+	if !preview.ReadyToPublish || preview.PublicationDigest == "" {
+		t.Fatalf("legal preview not ready: %+v", preview)
+	}
+	pubBody, _ := json.Marshal(map[string]any{
+		"expected_revision":  1,
+		"publication_digest": preview.PublicationDigest,
+		"reason":             "test publish",
+	})
+	admin.do("POST", "admin/legal/documents/"+slug+"/versions/"+version+"/publish", string(pubBody), 200)
+	return preview.PublicationDigest
+}
 
 // The template contains database rows and one real local object. Clones
 // share the seeded IDs, but neither privileges, rows nor files are shared.

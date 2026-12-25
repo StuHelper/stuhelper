@@ -192,10 +192,17 @@ CREATE TABLE identity.users (
     username text UNIQUE NOT NULL,
     display_name text NOT NULL,
     avatar_url text NOT NULL DEFAULT '',
+    avatar_asset_id uuid,
+    pending_avatar_asset_id uuid,
+    avatar_review_state text NOT NULL DEFAULT '' CHECK (avatar_review_state IN ('','pending','rejected') AND (avatar_review_state = 'pending') = (pending_avatar_asset_id IS NOT NULL)),
+    pending_display_name text CHECK (pending_display_name IS NULL OR (btrim(pending_display_name) <> '' AND char_length(pending_display_name) <= 80)),
+    display_name_review_state text NOT NULL DEFAULT '' CHECK (display_name_review_state IN ('','pending','rejected') AND (display_name_review_state = 'pending') = (pending_display_name IS NOT NULL)),
+    profile_revision int NOT NULL DEFAULT 1 CHECK (profile_revision >= 1),
     bio text NOT NULL DEFAULT '',
     preferred_school text NOT NULL DEFAULT '',
     preferred_locale text NOT NULL DEFAULT 'zh-CN',
-    privacy_settings jsonb NOT NULL DEFAULT '{"show_avatar":true,"show_bio":true,"show_school":true}'::jsonb,
+    privacy_settings jsonb NOT NULL DEFAULT '{"show_avatar":true,"show_bio":true,"show_school":true,"show_badge":true,"show_department":true,"show_grade":false,"show_reviews":true,"show_resources":true}'::jsonb,
+    group_card_consent jsonb NOT NULL DEFAULT '{"school":false,"grade":false,"department":false,"name":false,"student_id":false,"gender":false,"nickname":false}'::jsonb,
     username_changed_at timestamptz,
     closure_requested_at timestamptz,
     closure_effective_at timestamptz,
@@ -205,6 +212,21 @@ CREATE TABLE identity.users (
     updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX users_closing ON identity.users (closure_effective_at) WHERE status = 'closing';
+CREATE INDEX users_status_created ON identity.users (status, created_at DESC, id DESC);
+CREATE INDEX users_avatar_pending ON identity.users (id) WHERE avatar_review_state = 'pending';
+CREATE INDEX users_nickname_pending ON identity.users (id) WHERE display_name_review_state = 'pending';
+
+CREATE TABLE identity.profile_screening_settings (
+    singleton bool PRIMARY KEY DEFAULT true CHECK (singleton),
+    nickname_enabled bool NOT NULL DEFAULT false,
+    nickname_rule text NOT NULL DEFAULT 'pass' CHECK (nickname_rule IN ('pass','reject','refer')),
+    avatar_enabled bool NOT NULL DEFAULT false,
+    avatar_rule text NOT NULL DEFAULT 'pass' CHECK (avatar_rule IN ('pass','reject','refer')),
+    revision int NOT NULL DEFAULT 1 CHECK (revision >= 1),
+    updated_by uuid REFERENCES identity.users(id),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO identity.profile_screening_settings(singleton) VALUES (true);
 
 CREATE TABLE identity.user_identities (
     id uuid PRIMARY KEY DEFAULT uuidv7(),
@@ -262,9 +284,153 @@ CREATE TABLE identity.legal_consents (
     user_id uuid NOT NULL REFERENCES identity.users(id),
     document_key text NOT NULL,
     version text NOT NULL,
+    digest text NOT NULL DEFAULT '' CHECK (digest = '' OR digest ~ '^[0-9a-f]{64}$'),
+    source text NOT NULL DEFAULT 'version_update' CHECK (source IN ('registration','version_update','feature')),
     accepted_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE (user_id, document_key, version)
 );
+
+CREATE TABLE platform.legal_documents (
+    slug text PRIMARY KEY CHECK (slug ~ '^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$' AND char_length(slug) <= 64),
+    kind text NOT NULL CHECK (kind IN ('legal','help')),
+    requires_consent bool NOT NULL DEFAULT false,
+    requires_reading bool NOT NULL DEFAULT false,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO platform.legal_documents(slug, kind, requires_consent, requires_reading) VALUES
+    ('terms', 'legal', true, false),
+    ('privacy', 'legal', true, false),
+    ('review-faq', 'help', false, true);
+
+CREATE TABLE platform.legal_document_versions (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    slug text NOT NULL REFERENCES platform.legal_documents(slug),
+    version text NOT NULL CHECK (version ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'),
+    status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','published','archived')),
+    require_reread bool NOT NULL DEFAULT false,
+    effective_date date,
+    translations jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(translations) = 'object'),
+    publication_digest text NOT NULL DEFAULT '' CHECK (publication_digest = '' OR publication_digest ~ '^[0-9a-f]{64}$'),
+    variable_snapshot jsonb,
+    published_at timestamptz,
+    published_by uuid REFERENCES identity.users(id),
+    revision int NOT NULL DEFAULT 1 CHECK (revision >= 1),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (slug, version),
+    CHECK (
+        status = 'draft'
+        OR (
+            effective_date IS NOT NULL
+            AND published_at IS NOT NULL
+            AND publication_digest ~ '^[0-9a-f]{64}$'
+            AND variable_snapshot IS NOT NULL
+            AND jsonb_typeof(variable_snapshot) = 'object'
+            AND translations ?& ARRAY['zh-CN','en-US','fr-FR','ru-RU','ja-JP','ko-KR','es-ES','ar-EG']
+        )
+    )
+);
+CREATE INDEX legal_document_versions_pub ON platform.legal_document_versions (slug, effective_date DESC, published_at DESC, version DESC) WHERE status <> 'draft';
+CREATE INDEX legal_document_versions_rev ON platform.legal_document_versions (slug, revision DESC);
+
+INSERT INTO platform.legal_document_versions(slug, version, status, require_reread, effective_date, translations, publication_digest, variable_snapshot, published_at) VALUES
+(
+    'terms', 'v2026-01', 'published', false, '2026-01-01',
+    '{"ar-EG":{"title":"شروط الخدمة","markdown":"مرحبًا بك في StuHelper. باستخدامك لهذه الخدمة، فإنك توافق على الالتزام بإرشادات المجتمع واحترام حقوق الملكية الفكرية واستخدام المنصة بشكل قانوني.","html":"<p>مرحبًا بك في StuHelper. باستخدامك لهذه الخدمة، فإنك توافق على الالتزام بإرشادات المجتمع واحترام حقوق الملكية الفكرية واستخدام المنصة بشكل قانوني.</p>\n"},"en-US":{"title":"Terms of Service","markdown":"Welcome to StuHelper. By using this service, you agree to follow community guidelines, respect intellectual property, and use the platform lawfully.","html":"<p>Welcome to StuHelper. By using this service, you agree to follow community guidelines, respect intellectual property, and use the platform lawfully.</p>\n"},"es-ES":{"title":"Términos del servicio","markdown":"Bienvenido a StuHelper. Al utilizar este servicio, aceptas cumplir las normas de la comunidad, respetar la propiedad intelectual y usar la plataforma de forma legal.","html":"<p>Bienvenido a StuHelper. Al utilizar este servicio, aceptas cumplir las normas de la comunidad, respetar la propiedad intelectual y usar la plataforma de forma legal.</p>\n"},"fr-FR":{"title":"Conditions d’utilisation","markdown":"Bienvenue sur StuHelper. En utilisant ce service, vous acceptez de respecter les règles de la communauté, la propriété intellectuelle et la législation en vigueur.","html":"<p>Bienvenue sur StuHelper. En utilisant ce service, vous acceptez de respecter les règles de la communauté, la propriété intellectuelle et la législation en vigueur.</p>\n"},"ja-JP":{"title":"利用規約","markdown":"StuHelper へようこそ。本サービスを利用することにより、コミュニティガイドラインの遵守、知的財産権の尊重、および適法な利用に同意したものとみなされます。","html":"<p>StuHelper へようこそ。本サービスを利用することにより、コミュニティガイドラインの遵守、知的財産権の尊重、および適法な利用に同意したものとみなされます。</p>\n"},"ko-KR":{"title":"이용약관","markdown":"StuHelper에 오신 것을 환영합니다. 본 서비스를 이용함으로써 커뮤니티 가이드라인을 준수하고 지식재산권을 존중하며 적법하게 플랫폼을 이용하는 데 동의하게 됩니다.","html":"<p>StuHelper에 오신 것을 환영합니다. 본 서비스를 이용함으로써 커뮤니티 가이드라인을 준수하고 지식재산권을 존중하며 적법하게 플랫폼을 이용하는 데 동의하게 됩니다.</p>\n"},"ru-RU":{"title":"Условия использования","markdown":"Добро пожаловать в StuHelper. Используя этот сервис, вы соглашаетесь соблюдать правила сообщества, уважать интеллектуальную собственность и использовать платформу законно.","html":"<p>Добро пожаловать в StuHelper. Используя этот сервис, вы соглашаетесь соблюдать правила сообщества, уважать интеллектуальную собственность и использовать платформу законно.</p>\n"},"zh-CN":{"title":"服务条款","markdown":"欢迎使用 StuHelper。使用本服务即表示您同意遵守社区规范、尊重知识产权并合法合规地使用平台功能。","html":"<p>欢迎使用 StuHelper。使用本服务即表示您同意遵守社区规范、尊重知识产权并合法合规地使用平台功能。</p>\n"}}'::jsonb,
+    '48e6962c65fd09dbfdcb1b1bb2530631c85aed6e7db1de6c21d14f646380e3a0',
+    '{}'::jsonb,
+    '2026-01-01T00:00:00Z'::timestamptz
+),
+(
+    'privacy', 'v2026-01', 'published', false, '2026-01-01',
+    '{"ar-EG":{"title":"سياسة الخصوصية","markdown":"تجمع StuHelper وتعالج الحد الأدنى فقط من بيانات الحساب والاستخدام اللازمة لتقديم ميزات المنصة، وتمنحك أدوات التحكم في الخصوصية وحق إغلاق الحساب.","html":"<p>تجمع StuHelper وتعالج الحد الأدنى فقط من بيانات الحساب والاستخدام اللازمة لتقديم ميزات المنصة، وتمنحك أدوات التحكم في الخصوصية وحق إغلاق الحساب.</p>\n"},"en-US":{"title":"Privacy Policy","markdown":"StuHelper collects and processes only the minimum account and usage data necessary to provide platform features, and gives you privacy controls and account closure rights.","html":"<p>StuHelper collects and processes only the minimum account and usage data necessary to provide platform features, and gives you privacy controls and account closure rights.</p>\n"},"es-ES":{"title":"Política de privacidad","markdown":"StuHelper recopila y procesa únicamente los datos mínimos de cuenta y uso necesarios para ofrecer las funciones de la plataforma, y te otorga controles de privacidad y el derecho a cerrar tu cuenta.","html":"<p>StuHelper recopila y procesa únicamente los datos mínimos de cuenta y uso necesarios para ofrecer las funciones de la plataforma, y te otorga controles de privacidad y el derecho a cerrar tu cuenta.</p>\n"},"fr-FR":{"title":"Politique de confidentialité","markdown":"StuHelper ne collecte et ne traite que les données minimales nécessaires au fonctionnement de la plateforme et vous offre des contrôles de confidentialité ainsi que le droit de fermer votre compte.","html":"<p>StuHelper ne collecte et ne traite que les données minimales nécessaires au fonctionnement de la plateforme et vous offre des contrôles de confidentialité ainsi que le droit de fermer votre compte.</p>\n"},"ja-JP":{"title":"プライバシーポリシー","markdown":"StuHelper は、プラットフォーム機能の提供に必要な最小限のアカウントおよび利用情報のみを収集・処理し、プライバシー設定およびアカウント削除の権利を提供します。","html":"<p>StuHelper は、プラットフォーム機能の提供に必要な最小限のアカウントおよび利用情報のみを収集・処理し、プライバシー設定およびアカウント削除の権利を提供します。</p>\n"},"ko-KR":{"title":"개인정보 처리방침","markdown":"StuHelper는 플랫폼 기능 제공에 필요한 최소한의 계정 및 이용 정보만 수집·처리하며, 개인정보 설정과 계정 삭제 권리를 제공합니다.","html":"<p>StuHelper는 플랫폼 기능 제공에 필요한 최소한의 계정 및 이용 정보만 수집·처리하며, 개인정보 설정과 계정 삭제 권리를 제공합니다.</p>\n"},"ru-RU":{"title":"Политика конфиденциальности","markdown":"StuHelper собирает и обрабатывает только минимальный объём данных аккаунта и использования, необходимый для работы платформы, предоставляя вам настройки приватности и право на удаление аккаунта.","html":"<p>StuHelper собирает и обрабатывает только минимальный объём данных аккаунта и использования, необходимый для работы платформы, предоставляя вам настройки приватности и право на удаление аккаунта.</p>\n"},"zh-CN":{"title":"隐私政策","markdown":"StuHelper 仅在提供平台功能所需的最小范围内收集和处理您的账户与使用信息，并为您提供隐私开关与账号注销权利。","html":"<p>StuHelper 仅在提供平台功能所需的最小范围内收集和处理您的账户与使用信息，并为您提供隐私开关与账号注销权利。</p>\n"}}'::jsonb,
+    '5f556542ec89ee01818987c60e344d3c46653be7d02afcf07d164349a00cfbff',
+    '{}'::jsonb,
+    '2026-01-01T00:00:00Z'::timestamptz
+);
+
+-- +goose StatementBegin
+CREATE FUNCTION platform.protect_legal_document_version() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        IF OLD.status <> 'draft' THEN
+            RAISE EXCEPTION 'cannot delete non-draft legal document version' USING ERRCODE = '23514';
+        END IF;
+        RETURN OLD;
+    END IF;
+    IF TG_OP = 'UPDATE' AND OLD.status <> 'draft' THEN
+        IF OLD.status = 'published' AND NEW.status = 'archived'
+           AND NEW.id = OLD.id
+           AND NEW.slug = OLD.slug
+           AND NEW.version = OLD.version
+           AND NEW.require_reread = OLD.require_reread
+           AND NEW.effective_date = OLD.effective_date
+           AND NEW.translations = OLD.translations
+           AND NEW.publication_digest = OLD.publication_digest
+           AND NEW.variable_snapshot IS NOT DISTINCT FROM OLD.variable_snapshot
+           AND NEW.published_at IS NOT DISTINCT FROM OLD.published_at
+           AND NEW.published_by IS NOT DISTINCT FROM OLD.published_by
+           AND NEW.created_at = OLD.created_at
+           AND NEW.revision = OLD.revision + 1
+        THEN
+            RETURN NEW;
+        END IF;
+        RAISE EXCEPTION 'published or archived legal document version is immutable' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END
+$$;
+-- +goose StatementEnd
+CREATE TRIGGER legal_document_version_immutable
+    BEFORE UPDATE OR DELETE ON platform.legal_document_versions
+    FOR EACH ROW EXECUTE FUNCTION platform.protect_legal_document_version();
+
+CREATE TABLE platform.legal_variables (
+    key text PRIMARY KEY CHECK (key ~ '^[a-z][a-z0-9_]{0,63}$' AND key NOT IN ('document_version','effective_date')),
+    description text NOT NULL CHECK (char_length(btrim(description)) BETWEEN 1 AND 512),
+    value text NOT NULL DEFAULT '' CHECK (char_length(value) <= 4096),
+    revision int NOT NULL DEFAULT 1 CHECK (revision >= 1),
+    updated_by uuid REFERENCES identity.users(id),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE identity.legal_reading_attempts (
+    user_id uuid NOT NULL REFERENCES identity.users(id),
+    slug text NOT NULL REFERENCES platform.legal_documents(slug),
+    locale text NOT NULL CHECK (locale IN ('zh-CN','en-US','fr-FR','ru-RU','ja-JP','ko-KR','es-ES','ar-EG')),
+    version text NOT NULL,
+    digest text NOT NULL CHECK (digest ~ '^[0-9a-f]{64}$'),
+    started_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, slug, locale),
+    FOREIGN KEY (slug, version) REFERENCES platform.legal_document_versions(slug, version)
+);
+
+CREATE TABLE identity.legal_reading_confirmations (
+    user_id uuid NOT NULL REFERENCES identity.users(id),
+    slug text NOT NULL REFERENCES platform.legal_documents(slug),
+    version text NOT NULL,
+    locale text NOT NULL CHECK (locale IN ('zh-CN','en-US','fr-FR','ru-RU','ja-JP','ko-KR','es-ES','ar-EG')),
+    digest text NOT NULL CHECK (digest ~ '^[0-9a-f]{64}$'),
+    confirmed_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, slug, version),
+    FOREIGN KEY (slug, version) REFERENCES platform.legal_document_versions(slug, version)
+);
+CREATE INDEX legal_reading_confirmations_user ON identity.legal_reading_confirmations (user_id, slug, confirmed_at DESC);
+
+CREATE TABLE identity.legal_consent_archive (
+    account_ref text NOT NULL CHECK (account_ref ~ '^[0-9a-f]{64}$'),
+    document_key text NOT NULL CHECK (btrim(document_key) <> ''),
+    version text NOT NULL CHECK (btrim(version) <> ''),
+    digest text NOT NULL DEFAULT '' CHECK (digest = '' OR digest ~ '^[0-9a-f]{64}$'),
+    accepted_at timestamptz NOT NULL,
+    source text NOT NULL DEFAULT 'version_update' CHECK (source IN ('registration','version_update','feature')),
+    expires_at timestamptz NOT NULL,
+    legal_hold_until timestamptz,
+    legal_hold_ref text NOT NULL DEFAULT '' CHECK (char_length(legal_hold_ref) <= 200),
+    delete_after timestamptz GENERATED ALWAYS AS (GREATEST(expires_at, COALESCE(legal_hold_until, expires_at))) STORED,
+    PRIMARY KEY (account_ref, document_key, version, digest)
+);
+CREATE INDEX legal_consent_archive_delete ON identity.legal_consent_archive (delete_after, account_ref);
 
 CREATE TABLE platform.roles (
     id uuid PRIMARY KEY DEFAULT uuidv7(),
@@ -361,6 +527,8 @@ CREATE TABLE core.reviews (
     term_id uuid,
     author_id uuid NOT NULL REFERENCES identity.users(id),
     signed boolean NOT NULL DEFAULT false,
+    teacher_reply boolean NOT NULL DEFAULT false,
+    teacher_id uuid,
     state text NOT NULL CHECK (state IN ('published','pending','flagged','hidden','removed','withdrawn')),
     title text NOT NULL DEFAULT '',
     body text NOT NULL CHECK (btrim(body) <> ''),
@@ -373,14 +541,17 @@ CREATE TABLE core.reviews (
     upvotes int NOT NULL DEFAULT 0 CHECK (upvotes >= 0),
     downvotes int NOT NULL DEFAULT 0 CHECK (downvotes >= 0),
     reply_count int NOT NULL DEFAULT 0 CHECK (reply_count >= 0),
+    search_tsv tsvector GENERATED ALWAYS AS (to_tsvector('simple', coalesce(short_code,'') || ' ' || coalesce(title,'') || ' ' || coalesce(body,''))) STORED,
     revision int NOT NULL DEFAULT 1 CHECK (revision > 0),
     published_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
     FOREIGN KEY (school_id,campus_id) REFERENCES core.campuses(school_id,id),
     FOREIGN KEY (school_id,term_id) REFERENCES core.terms(school_id,id),
+    FOREIGN KEY (school_id,teacher_id) REFERENCES core.teachers(school_id,id),
     UNIQUE (school_id,id),
     CHECK (root_id <> id AND parent_id <> id),
+    CHECK (NOT teacher_reply OR (kind = 'reply' AND signed = true AND teacher_id IS NOT NULL)),
     CHECK ((kind='reply' AND root_id IS NOT NULL AND parent_id IS NOT NULL AND ratings='{}' AND grade IS NULL)
         OR (kind<>'reply' AND root_id IS NULL AND parent_id IS NULL AND term_id IS NOT NULL
             AND (kind='course')=(target_kind='course')
@@ -398,6 +569,47 @@ CREATE INDEX reviews_target ON core.reviews(school_id,target_kind,target_id);
 CREATE INDEX reviews_author ON core.reviews (author_id,id DESC);
 CREATE INDEX reviews_root ON core.reviews (root_id,state,id);
 CREATE INDEX reviews_moderation ON core.reviews (school_id,campus_id,state,id DESC);
+CREATE INDEX reviews_search_tsv ON core.reviews USING gin (search_tsv);
+CREATE INDEX reviews_search_tokens ON core.reviews USING gin (core.search_tokens(ARRAY[short_code, title, body]));
+CREATE INDEX reviews_search_trgm ON core.reviews USING gin (core.join_text(ARRAY[short_code, title, body]) extensions.gin_trgm_ops);
+CREATE INDEX reviews_teacher_replies ON core.reviews (root_id, id) WHERE state = 'published' AND teacher_reply;
+
+CREATE TABLE core.review_teacher_notes (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    school_id uuid NOT NULL REFERENCES core.schools(id),
+    course_id uuid NOT NULL,
+    owner_id uuid NOT NULL REFERENCES identity.users(id),
+    teacher_id uuid NOT NULL,
+    assessment text NOT NULL DEFAULT '' CHECK (char_length(assessment) <= 2000),
+    references_text text NOT NULL DEFAULT '' CHECK (char_length(references_text) <= 2000),
+    office_hours text NOT NULL DEFAULT '' CHECK (char_length(office_hours) <= 2000),
+    revision int NOT NULL DEFAULT 1 CHECK (revision >= 1),
+    deleted bool NOT NULL DEFAULT false,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (school_id, course_id, owner_id),
+    FOREIGN KEY (school_id, course_id) REFERENCES core.courses(school_id, id),
+    FOREIGN KEY (school_id, teacher_id) REFERENCES core.teachers(school_id, id),
+    CHECK (deleted = (assessment = '' AND references_text = '' AND office_hours = ''))
+);
+CREATE INDEX review_teacher_notes_course ON core.review_teacher_notes (school_id, course_id, updated_at DESC) WHERE NOT deleted;
+CREATE INDEX review_teacher_notes_owner ON core.review_teacher_notes (owner_id);
+
+CREATE TABLE core.review_histories (
+    review_id uuid NOT NULL REFERENCES core.reviews(id) ON DELETE CASCADE,
+    revision int NOT NULL CHECK (revision > 0),
+    title text NOT NULL DEFAULT '',
+    body text NOT NULL,
+    ratings jsonb NOT NULL DEFAULT '{}'::jsonb,
+    grade jsonb,
+    assessment_method text NOT NULL DEFAULT '',
+    disclosures text[] NOT NULL DEFAULT '{}',
+    signed bool NOT NULL DEFAULT false,
+    state text NOT NULL,
+    change_origin text NOT NULL CHECK (change_origin IN ('create','edit','moderation','closure')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (review_id, revision)
+);
 
 CREATE TABLE core.review_target_stats (
     school_id uuid NOT NULL REFERENCES core.schools(id),
@@ -515,7 +727,7 @@ CREATE TABLE platform.moderation_tasks (
     id uuid PRIMARY KEY DEFAULT uuidv7(),
     search_text text NOT NULL DEFAULT '',
     ticket_no text NOT NULL UNIQUE CHECK (ticket_no ~ '^RV[0-9]{12}$'),
-    school_id uuid NOT NULL REFERENCES core.schools(id),
+    school_id uuid REFERENCES core.schools(id),
     campus_id uuid,
     module text NOT NULL,
     content_kind text NOT NULL,
@@ -533,7 +745,8 @@ CREATE TABLE platform.moderation_tasks (
     revision int NOT NULL DEFAULT 1 CHECK (revision > 0),
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
-    FOREIGN KEY (school_id,campus_id) REFERENCES core.campuses(school_id,id)
+    FOREIGN KEY (school_id,campus_id) REFERENCES core.campuses(school_id,id),
+    CHECK (campus_id IS NULL OR school_id IS NOT NULL)
 );
 CREATE INDEX moderation_queue ON platform.moderation_tasks (module,state,school_id,campus_id,id);
 CREATE INDEX moderation_target ON platform.moderation_tasks (module,target_id,state);
@@ -541,7 +754,7 @@ CREATE INDEX moderation_target ON platform.moderation_tasks (module,target_id,st
 CREATE TABLE platform.moderation_decisions (
     id uuid PRIMARY KEY DEFAULT uuidv7(),
     task_id uuid NOT NULL UNIQUE REFERENCES platform.moderation_tasks(id),
-    school_id uuid NOT NULL REFERENCES core.schools(id),
+    school_id uuid REFERENCES core.schools(id),
     module text NOT NULL,
     content_kind text NOT NULL,
     target_id uuid NOT NULL,
@@ -573,7 +786,7 @@ CREATE TABLE core.media_assets (
     id uuid PRIMARY KEY DEFAULT uuidv7(),
     owner_id uuid NOT NULL REFERENCES identity.users(id),
     blob_id uuid NOT NULL REFERENCES core.media_blobs(id),
-    purpose text NOT NULL CHECK (purpose IN ('resource_file','community_image')),
+    purpose text NOT NULL CHECK (purpose IN ('resource_file','community_image','profile_avatar','feedback_attachment')),
     filename text NOT NULL,
     mime_type text NOT NULL,
     size_bytes bigint NOT NULL,
@@ -588,11 +801,15 @@ CREATE INDEX media_assets_staging ON core.media_assets(created_at,id) WHERE stat
 CREATE INDEX media_assets_owner ON core.media_assets(owner_id,sha256);
 CREATE INDEX media_assets_blob ON core.media_assets(blob_id) WHERE state <> 'deleted';
 
+ALTER TABLE identity.users
+    ADD FOREIGN KEY (avatar_asset_id) REFERENCES core.media_assets(id),
+    ADD FOREIGN KEY (pending_avatar_asset_id) REFERENCES core.media_assets(id);
+
 CREATE TABLE core.media_uploads (
     id uuid PRIMARY KEY DEFAULT uuidv7(),
     owner_id uuid NOT NULL REFERENCES identity.users(id),
     school_id uuid REFERENCES core.schools(id),
-    purpose text NOT NULL CHECK(purpose IN ('resource_file','community_image')),
+    purpose text NOT NULL CHECK(purpose IN ('resource_file','community_image','profile_avatar','feedback_attachment')),
     filename text NOT NULL,
     declared_size bigint NOT NULL CHECK(declared_size>0),
     uploaded_bytes bigint NOT NULL DEFAULT 0 CHECK(uploaded_bytes BETWEEN 0 AND declared_size),
@@ -747,6 +964,7 @@ CREATE TABLE core.community_posts (
     tags text[] NOT NULL DEFAULT '{}' CHECK (cardinality(tags)<=4),
     linked_kind text NOT NULL DEFAULT '',
     linked_id uuid,
+    linked_ext_available boolean NOT NULL DEFAULT true,
     mutual_aid jsonb,
     like_count int NOT NULL DEFAULT 0 CHECK (like_count>=0),
     comment_count int NOT NULL DEFAULT 0 CHECK (comment_count>=0),
@@ -756,9 +974,9 @@ CREATE TABLE core.community_posts (
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
     FOREIGN KEY (school_id,campus_id) REFERENCES core.campuses(school_id,id),
-    CHECK ((zone='square' AND channel IN ('course','resource','campus','market','team'))
-        OR (zone='mutual_aid' AND channel IN ('errand','agency'))),
-    CHECK ((linked_kind = '' AND linked_id IS NULL) OR (linked_kind IN ('course','teacher','resource') AND linked_id IS NOT NULL))
+    CHECK (zone IN ('square','mutual_aid')),
+    CHECK (channel ~ '^[a-z][a-z0-9_]{1,31}$'),
+    CHECK ((linked_kind = '' AND linked_id IS NULL) OR (linked_kind ~ '^[a-z][a-z0-9_]{1,31}$' AND linked_id IS NOT NULL))
 );
 CREATE INDEX community_posts_browse ON core.community_posts (school_id,state,zone,channel,pinned,id);
 CREATE INDEX community_school_browse ON core.community_posts(school_id,pinned DESC,id DESC) WHERE state='published';
@@ -782,20 +1000,20 @@ JOIN core.courses c ON c.id=r.course_id
 WHERE r.state='published' AND r.active_version_id IS NOT NULL AND s.status='active' AND c.status='active';
 
 -- +goose StatementBegin
-CREATE FUNCTION core.community_link_available(sid uuid, kind text, target uuid) RETURNS boolean
+CREATE FUNCTION core.community_link_available(sid uuid, kind text, target uuid, ext_avail boolean) RETURNS boolean
 LANGUAGE sql STABLE AS $$
     SELECT CASE kind
       WHEN '' THEN target IS NULL
       WHEN 'course' THEN EXISTS(SELECT FROM core.visible_courses WHERE school_id=sid AND id=target)
       WHEN 'teacher' THEN EXISTS(SELECT FROM core.visible_teachers WHERE school_id=sid AND id=target)
       WHEN 'resource' THEN EXISTS(SELECT FROM core.visible_resources WHERE school_id=sid AND id=target)
-      ELSE false END
+      ELSE target IS NOT NULL AND ext_avail END
 $$;
 -- +goose StatementEnd
 
 CREATE VIEW core.visible_community_posts AS
 SELECT p.*,s.slug AS school_slug FROM core.community_posts p JOIN core.schools s ON s.id=p.school_id
-WHERE p.state='published' AND s.status='active' AND core.community_link_available(p.school_id,p.linked_kind,p.linked_id);
+WHERE p.state='published' AND s.status='active' AND core.community_link_available(p.school_id,p.linked_kind,p.linked_id,p.linked_ext_available);
 
 CREATE VIEW core.visible_reviews AS
 SELECT r.*,s.slug AS school_slug FROM core.reviews r JOIN core.schools s ON s.id=r.school_id
@@ -881,7 +1099,7 @@ CREATE INDEX favorite_items_owner ON core.favorite_items(owner_id,id);
 CREATE TABLE core.notifications (
     id uuid PRIMARY KEY DEFAULT uuidv7(),
     owner_id uuid NOT NULL REFERENCES identity.users(id),
-    box text NOT NULL CHECK (box IN ('interaction','review','system')),
+    box text NOT NULL CHECK (box IN ('interaction','review','verification','system')),
     kind text NOT NULL CHECK (kind IN ('interaction','business','security','account')),
     source_module text NOT NULL CHECK (source_module <> ''),
     target_kind text NOT NULL CHECK (target_kind <> ''),
@@ -1032,6 +1250,7 @@ CREATE TABLE platform.oauth_apps (
     redirect_uris text[] NOT NULL DEFAULT '{}' CHECK (cardinality(redirect_uris) <= 10),
     allowed_scopes text[] NOT NULL DEFAULT '{}' CHECK (cardinality(allowed_scopes) BETWEEN 1 AND 16),
     grant_types text[] NOT NULL DEFAULT '{}' CHECK (cardinality(grant_types) BETWEEN 1 AND 4),
+    daily_quota int NOT NULL DEFAULT 10000 CHECK (daily_quota BETWEEN 100 AND 1000000),
     state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','active','suspended','revoked')),
     decision_reason text NOT NULL DEFAULT '',
     revision int NOT NULL DEFAULT 1 CHECK (revision >= 1),
@@ -1134,3 +1353,128 @@ CREATE TABLE platform.oauth_webhook_deliveries (
 );
 CREATE INDEX oauth_webhook_deliveries_wh ON platform.oauth_webhook_deliveries (webhook_id, created_at DESC, id DESC);
 CREATE INDEX oauth_webhook_deliveries_created ON platform.oauth_webhook_deliveries (created_at);
+
+CREATE TABLE platform.oauth_daily_quotas (
+    app_id uuid NOT NULL REFERENCES platform.oauth_apps(id) ON DELETE CASCADE,
+    day date NOT NULL,
+    used int NOT NULL DEFAULT 0 CHECK (used >= 0),
+    PRIMARY KEY (app_id, day)
+);
+CREATE INDEX oauth_daily_quotas_day ON platform.oauth_daily_quotas (day);
+
+CREATE TABLE platform.oauth_deletion_notices (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    app_id uuid NOT NULL REFERENCES platform.oauth_apps(id),
+    user_ref text NOT NULL CHECK (btrim(user_ref) <> ''),
+    reason text NOT NULL CHECK (reason IN ('grant_revoked','account_closed','app_revoked')),
+    acknowledgement text NOT NULL DEFAULT 'pending' CHECK (acknowledgement IN ('pending','deleted','retention_exception')),
+    ack_note text NOT NULL DEFAULT '' CHECK (char_length(ack_note) <= 500),
+    acknowledged_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX oauth_deletion_notices_app ON platform.oauth_deletion_notices (app_id, created_at DESC, id DESC);
+CREATE INDEX oauth_deletion_notices_pending ON platform.oauth_deletion_notices (created_at, app_id) WHERE acknowledgement = 'pending';
+
+CREATE TABLE core.search_heat_settings (
+    singleton bool PRIMARY KEY DEFAULT true CHECK (singleton),
+    view_weight float8 NOT NULL DEFAULT 1.0 CHECK (view_weight >= 0),
+    favorite_weight float8 NOT NULL DEFAULT 3.0 CHECK (favorite_weight >= 0),
+    review_weight float8 NOT NULL DEFAULT 5.0 CHECK (review_weight >= 0),
+    interaction_weight float8 NOT NULL DEFAULT 2.0 CHECK (interaction_weight >= 0),
+    window_days int NOT NULL DEFAULT 30 CHECK (window_days BETWEEN 1 AND 366),
+    min_samples int NOT NULL DEFAULT 1 CHECK (min_samples >= 1),
+    revision int NOT NULL DEFAULT 1 CHECK (revision >= 1),
+    updated_by uuid REFERENCES identity.users(id),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO core.search_heat_settings(singleton) VALUES (true);
+
+CREATE TABLE core.target_daily_activity (
+    school_id uuid NOT NULL REFERENCES core.schools(id),
+    target_kind text NOT NULL CHECK (target_kind IN ('course','teacher','resource')),
+    target_id uuid NOT NULL,
+    day date NOT NULL,
+    views bigint NOT NULL DEFAULT 0 CHECK (views >= 0),
+    favorites bigint NOT NULL DEFAULT 0 CHECK (favorites >= 0),
+    reviews bigint NOT NULL DEFAULT 0 CHECK (reviews >= 0),
+    interactions bigint NOT NULL DEFAULT 0 CHECK (interactions >= 0),
+    PRIMARY KEY (target_kind, target_id, day)
+);
+CREATE INDEX target_daily_activity_school ON core.target_daily_activity (school_id, target_kind, day DESC);
+CREATE INDEX target_daily_activity_day ON core.target_daily_activity (day);
+
+CREATE TABLE core.popular_rankings (
+    school_id uuid NOT NULL REFERENCES core.schools(id),
+    target_kind text NOT NULL CHECK (target_kind IN ('course','teacher','resource')),
+    target_id uuid NOT NULL,
+    score float8 NOT NULL,
+    samples bigint NOT NULL CHECK (samples >= 0),
+    refreshed_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (school_id, target_kind, target_id)
+);
+CREATE INDEX popular_rankings_browse ON core.popular_rankings (school_id, target_kind, score DESC, target_id ASC);
+
+CREATE TABLE core.recent_courses (
+    user_id uuid NOT NULL REFERENCES identity.users(id),
+    school_id uuid NOT NULL REFERENCES core.schools(id),
+    course_id uuid NOT NULL REFERENCES core.courses(id),
+    visited_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, course_id)
+);
+CREATE INDEX recent_courses_user ON core.recent_courses (user_id, school_id, visited_at DESC, course_id);
+CREATE INDEX recent_courses_visited ON core.recent_courses (visited_at);
+
+CREATE TABLE platform.feedback_tickets (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    ticket_no text NOT NULL UNIQUE CHECK (ticket_no ~ '^FB[0-9]{12}$'),
+    source text NOT NULL CHECK (source IN ('web','email')),
+    dedupe_key text UNIQUE,
+    reporter_id uuid REFERENCES identity.users(id),
+    sender_email text NOT NULL DEFAULT '',
+    external_message_id text NOT NULL DEFAULT '',
+    auth_results text NOT NULL DEFAULT '',
+    suspicious bool NOT NULL DEFAULT false,
+    category text NOT NULL DEFAULT 'general' CHECK (category IN ('general','bug','suggestion','appeal','abuse','other')),
+    subject text NOT NULL CHECK (char_length(btrim(subject)) BETWEEN 1 AND 200),
+    state text NOT NULL DEFAULT 'new' CHECK (state IN ('new','processing','resolved','spam')),
+    assignee_id uuid REFERENCES identity.users(id),
+    related_task_id uuid REFERENCES platform.moderation_tasks(id),
+    internal_note text NOT NULL DEFAULT '' CHECK (char_length(internal_note) <= 2000),
+    revision int NOT NULL DEFAULT 1 CHECK (revision >= 1),
+    received_at timestamptz NOT NULL DEFAULT now(),
+    closed_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    CHECK ((source = 'web' AND reporter_id IS NOT NULL) OR (source = 'email' AND btrim(sender_email) <> ''))
+);
+CREATE INDEX feedback_tickets_browse ON platform.feedback_tickets (state, received_at DESC, id DESC);
+CREATE INDEX feedback_tickets_assignee ON platform.feedback_tickets (assignee_id, state, id);
+CREATE INDEX feedback_tickets_reporter ON platform.feedback_tickets (reporter_id, created_at DESC, id DESC) WHERE reporter_id IS NOT NULL;
+CREATE INDEX feedback_tickets_closed ON platform.feedback_tickets (closed_at, id) WHERE closed_at IS NOT NULL;
+
+CREATE TABLE platform.feedback_messages (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    ticket_id uuid NOT NULL REFERENCES platform.feedback_tickets(id) ON DELETE CASCADE,
+    direction text NOT NULL CHECK (direction IN ('inbound','outbound')),
+    author_id uuid REFERENCES identity.users(id),
+    body text NOT NULL CHECK (char_length(btrim(body)) BETWEEN 1 AND 20000),
+    delivery_state text NOT NULL DEFAULT 'delivered' CHECK (delivery_state IN ('delivered','sending','sent','failed','unknown')),
+    idempotency_key text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (ticket_id, idempotency_key)
+);
+CREATE INDEX feedback_messages_ticket ON platform.feedback_messages (ticket_id, created_at ASC, id ASC);
+
+CREATE TABLE platform.feedback_attachments (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    ticket_id uuid NOT NULL REFERENCES platform.feedback_tickets(id) ON DELETE CASCADE,
+    message_id uuid NOT NULL REFERENCES platform.feedback_messages(id) ON DELETE CASCADE,
+    media_asset_id uuid REFERENCES core.media_assets(id),
+    filename text NOT NULL CHECK (char_length(btrim(filename)) BETWEEN 1 AND 240),
+    mime_type text NOT NULL CHECK (btrim(mime_type) <> ''),
+    size_bytes bigint NOT NULL CHECK (size_bytes >= 0),
+    status text NOT NULL CHECK (status IN ('stored','rejected')),
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX feedback_attachments_ticket ON platform.feedback_attachments (ticket_id, id);
+CREATE INDEX feedback_attachments_asset ON platform.feedback_attachments (media_asset_id) WHERE media_asset_id IS NOT NULL;

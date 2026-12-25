@@ -23,5 +23,8 @@
   "search.votes.readable": "내가 투표한 열람 가능한 게시물",
   "search.votes.review": "평가",
   "search.votes.title": "내 투표",
-  "search.votes.up": "도움됨"
+  "search.votes.up": "도움됨",
+  "search.kinds.review": "리뷰",
+  "search.popular.title": "캠퍼스 인기 순위",
+  "search.popular.empty": "인기 순위를 집계할 데이터가 아직 부족합니다."
 }

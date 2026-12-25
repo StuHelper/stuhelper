@@ -355,6 +355,465 @@ func (q *Queries) CourseDetail(ctx context.Context, arg CourseDetailParams) ([]b
 	return detail, err
 }
 
+const deleteUserRecentCourses = `-- name: DeleteUserRecentCourses :exec
+DELETE FROM core.recent_courses WHERE user_id = $1::text::uuid
+`
+
+func (q *Queries) DeleteUserRecentCourses(ctx context.Context, uid string) error {
+	_, err := q.db.Exec(ctx, deleteUserRecentCourses, uid)
+	return err
+}
+
+const getHeatSettings = `-- name: GetHeatSettings :one
+SELECT view_weight, favorite_weight, review_weight, interaction_weight, window_days, min_samples, revision, updated_at
+FROM core.search_heat_settings WHERE singleton = true
+`
+
+type GetHeatSettingsRow struct {
+	ViewWeight        float64            `json:"view_weight"`
+	FavoriteWeight    float64            `json:"favorite_weight"`
+	ReviewWeight      float64            `json:"review_weight"`
+	InteractionWeight float64            `json:"interaction_weight"`
+	WindowDays        int32              `json:"window_days"`
+	MinSamples        int32              `json:"min_samples"`
+	Revision          int32              `json:"revision"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) GetHeatSettings(ctx context.Context) (GetHeatSettingsRow, error) {
+	row := q.db.QueryRow(ctx, getHeatSettings)
+	var i GetHeatSettingsRow
+	err := row.Scan(
+		&i.ViewWeight,
+		&i.FavoriteWeight,
+		&i.ReviewWeight,
+		&i.InteractionWeight,
+		&i.WindowDays,
+		&i.MinSamples,
+		&i.Revision,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const listPopularCourses = `-- name: ListPopularCourses :many
+SELECT c.id::text AS id, c.short_code, c.course_code AS code, c.name, coalesce(d.name, '')::text AS subtitle,
+       pr.score, pr.samples, pr.refreshed_at
+FROM core.popular_rankings pr
+JOIN core.visible_courses c ON c.id = pr.target_id AND c.school_id = pr.school_id
+LEFT JOIN core.departments d ON d.id = c.department_id
+WHERE c.school_slug = $1::text AND pr.target_kind = 'course'
+ORDER BY pr.score DESC, pr.target_id ASC
+LIMIT $2::int
+`
+
+type ListPopularCoursesParams struct {
+	School   string `json:"school"`
+	PageSize int32  `json:"page_size"`
+}
+
+type ListPopularCoursesRow struct {
+	ID          string             `json:"id"`
+	ShortCode   string             `json:"short_code"`
+	Code        string             `json:"code"`
+	Name        string             `json:"name"`
+	Subtitle    string             `json:"subtitle"`
+	Score       float64            `json:"score"`
+	Samples     int64              `json:"samples"`
+	RefreshedAt pgtype.Timestamptz `json:"refreshed_at"`
+}
+
+func (q *Queries) ListPopularCourses(ctx context.Context, arg ListPopularCoursesParams) ([]ListPopularCoursesRow, error) {
+	rows, err := q.db.Query(ctx, listPopularCourses, arg.School, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPopularCoursesRow
+	for rows.Next() {
+		var i ListPopularCoursesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ShortCode,
+			&i.Code,
+			&i.Name,
+			&i.Subtitle,
+			&i.Score,
+			&i.Samples,
+			&i.RefreshedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPopularResources = `-- name: ListPopularResources :many
+SELECT r.id::text AS id, r.short_code, c.course_code AS code, r.title AS name, c.name AS subtitle,
+       pr.score, pr.samples, pr.refreshed_at
+FROM core.popular_rankings pr
+JOIN core.visible_resources r ON r.id = pr.target_id AND r.school_id = pr.school_id
+JOIN core.courses c ON c.id = r.course_id
+WHERE r.school_slug = $1::text AND pr.target_kind = 'resource'
+ORDER BY pr.score DESC, pr.target_id ASC
+LIMIT $2::int
+`
+
+type ListPopularResourcesParams struct {
+	School   string `json:"school"`
+	PageSize int32  `json:"page_size"`
+}
+
+type ListPopularResourcesRow struct {
+	ID          string             `json:"id"`
+	ShortCode   string             `json:"short_code"`
+	Code        string             `json:"code"`
+	Name        string             `json:"name"`
+	Subtitle    string             `json:"subtitle"`
+	Score       float64            `json:"score"`
+	Samples     int64              `json:"samples"`
+	RefreshedAt pgtype.Timestamptz `json:"refreshed_at"`
+}
+
+func (q *Queries) ListPopularResources(ctx context.Context, arg ListPopularResourcesParams) ([]ListPopularResourcesRow, error) {
+	rows, err := q.db.Query(ctx, listPopularResources, arg.School, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPopularResourcesRow
+	for rows.Next() {
+		var i ListPopularResourcesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ShortCode,
+			&i.Code,
+			&i.Name,
+			&i.Subtitle,
+			&i.Score,
+			&i.Samples,
+			&i.RefreshedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPopularTeachers = `-- name: ListPopularTeachers :many
+SELECT t.id::text AS id, t.short_code, ''::text AS code, t.name, coalesce(nullif(t.title,''), d.name, '')::text AS subtitle,
+       pr.score, pr.samples, pr.refreshed_at
+FROM core.popular_rankings pr
+JOIN core.visible_teachers t ON t.id = pr.target_id AND t.school_id = pr.school_id
+LEFT JOIN core.departments d ON d.id = t.department_id
+WHERE t.school_slug = $1::text AND pr.target_kind = 'teacher'
+ORDER BY pr.score DESC, pr.target_id ASC
+LIMIT $2::int
+`
+
+type ListPopularTeachersParams struct {
+	School   string `json:"school"`
+	PageSize int32  `json:"page_size"`
+}
+
+type ListPopularTeachersRow struct {
+	ID          string             `json:"id"`
+	ShortCode   string             `json:"short_code"`
+	Code        string             `json:"code"`
+	Name        string             `json:"name"`
+	Subtitle    string             `json:"subtitle"`
+	Score       float64            `json:"score"`
+	Samples     int64              `json:"samples"`
+	RefreshedAt pgtype.Timestamptz `json:"refreshed_at"`
+}
+
+func (q *Queries) ListPopularTeachers(ctx context.Context, arg ListPopularTeachersParams) ([]ListPopularTeachersRow, error) {
+	rows, err := q.db.Query(ctx, listPopularTeachers, arg.School, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPopularTeachersRow
+	for rows.Next() {
+		var i ListPopularTeachersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ShortCode,
+			&i.Code,
+			&i.Name,
+			&i.Subtitle,
+			&i.Score,
+			&i.Samples,
+			&i.RefreshedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRecentCourses = `-- name: ListRecentCourses :many
+SELECT
+    rc.course_id::text AS course_id,
+    c.short_code,
+    c.course_code,
+    c.name,
+    c.english_name,
+    c.credits,
+    c.school_slug AS school,
+    coalesce(d.name, '')::text AS department,
+    rc.visited_at
+FROM core.recent_courses rc
+JOIN core.visible_courses c ON c.id = rc.course_id
+LEFT JOIN core.departments d ON d.id = c.department_id
+WHERE rc.user_id = $1::text::uuid
+  AND ($2::text = '' OR c.school_slug = $2::text)
+ORDER BY rc.visited_at DESC, rc.course_id ASC
+LIMIT $3::int
+`
+
+type ListRecentCoursesParams struct {
+	Uid      string `json:"uid"`
+	School   string `json:"school"`
+	PageSize int32  `json:"page_size"`
+}
+
+type ListRecentCoursesRow struct {
+	CourseID    string             `json:"course_id"`
+	ShortCode   string             `json:"short_code"`
+	CourseCode  string             `json:"course_code"`
+	Name        string             `json:"name"`
+	EnglishName string             `json:"english_name"`
+	Credits     pgtype.Numeric     `json:"credits"`
+	School      string             `json:"school"`
+	Department  string             `json:"department"`
+	VisitedAt   pgtype.Timestamptz `json:"visited_at"`
+}
+
+func (q *Queries) ListRecentCourses(ctx context.Context, arg ListRecentCoursesParams) ([]ListRecentCoursesRow, error) {
+	rows, err := q.db.Query(ctx, listRecentCourses, arg.Uid, arg.School, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRecentCoursesRow
+	for rows.Next() {
+		var i ListRecentCoursesRow
+		if err := rows.Scan(
+			&i.CourseID,
+			&i.ShortCode,
+			&i.CourseCode,
+			&i.Name,
+			&i.EnglishName,
+			&i.Credits,
+			&i.School,
+			&i.Department,
+			&i.VisitedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockHeatSettings = `-- name: LockHeatSettings :one
+SELECT view_weight, favorite_weight, review_weight, interaction_weight, window_days, min_samples, revision, updated_at
+FROM core.search_heat_settings WHERE singleton = true FOR UPDATE
+`
+
+type LockHeatSettingsRow struct {
+	ViewWeight        float64            `json:"view_weight"`
+	FavoriteWeight    float64            `json:"favorite_weight"`
+	ReviewWeight      float64            `json:"review_weight"`
+	InteractionWeight float64            `json:"interaction_weight"`
+	WindowDays        int32              `json:"window_days"`
+	MinSamples        int32              `json:"min_samples"`
+	Revision          int32              `json:"revision"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) LockHeatSettings(ctx context.Context) (LockHeatSettingsRow, error) {
+	row := q.db.QueryRow(ctx, lockHeatSettings)
+	var i LockHeatSettingsRow
+	err := row.Scan(
+		&i.ViewWeight,
+		&i.FavoriteWeight,
+		&i.ReviewWeight,
+		&i.InteractionWeight,
+		&i.WindowDays,
+		&i.MinSamples,
+		&i.Revision,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const moveRecentCoursesOnMerge = `-- name: MoveRecentCoursesOnMerge :exec
+WITH moved AS (
+    SELECT user_id, max(visited_at) AS visited_at
+    FROM core.recent_courses
+    WHERE course_id IN ($3::text::uuid, $2::text::uuid)
+    GROUP BY user_id
+), del AS (
+    DELETE FROM core.recent_courses WHERE course_id = $3::text::uuid
+)
+INSERT INTO core.recent_courses(user_id, school_id, course_id, visited_at)
+SELECT m.user_id, $1::text::uuid, $2::text::uuid, m.visited_at FROM moved m
+ON CONFLICT (user_id, course_id) DO UPDATE SET visited_at = GREATEST(core.recent_courses.visited_at, excluded.visited_at)
+`
+
+type MoveRecentCoursesOnMergeParams struct {
+	Sid    string `json:"sid"`
+	Target string `json:"target"`
+	Source string `json:"source"`
+}
+
+func (q *Queries) MoveRecentCoursesOnMerge(ctx context.Context, arg MoveRecentCoursesOnMergeParams) error {
+	_, err := q.db.Exec(ctx, moveRecentCoursesOnMerge, arg.Sid, arg.Target, arg.Source)
+	return err
+}
+
+const pruneOldDailyActivity = `-- name: PruneOldDailyActivity :execrows
+DELETE FROM core.target_daily_activity WHERE ctid = ANY(ARRAY(
+    SELECT ctid FROM core.target_daily_activity
+    WHERE day < current_date - 366
+    ORDER BY day ASC LIMIT 1000 FOR UPDATE SKIP LOCKED
+))
+`
+
+func (q *Queries) PruneOldDailyActivity(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, pruneOldDailyActivity)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const pruneRecentCourses = `-- name: PruneRecentCourses :execrows
+DELETE FROM core.recent_courses WHERE ctid = ANY(ARRAY(
+    SELECT ctid FROM core.recent_courses
+    WHERE visited_at <= now() - interval '180 days'
+    ORDER BY visited_at ASC LIMIT 1000 FOR UPDATE SKIP LOCKED
+))
+`
+
+func (q *Queries) PruneRecentCourses(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, pruneRecentCourses)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const recordCourseVisit = `-- name: RecordCourseVisit :one
+WITH target AS (
+    SELECT c.id AS course_id, c.school_id, s.slug AS school_slug
+    FROM core.courses original
+    JOIN core.courses c ON c.id = coalesce(original.canonical_id, original.id)
+    JOIN core.schools s ON s.id = c.school_id
+    WHERE s.slug = $1::text AND original.short_code = $2::text
+      AND s.status = 'active' AND c.status = 'active'
+), recent AS (
+    INSERT INTO core.recent_courses(user_id, school_id, course_id, visited_at)
+    SELECT $3::text::uuid, t.school_id, t.course_id, now() FROM target t
+    ON CONFLICT (user_id, course_id) DO UPDATE SET school_id = excluded.school_id, visited_at = now()
+    RETURNING course_id
+), activity AS (
+    INSERT INTO core.target_daily_activity(school_id, target_kind, target_id, day, views)
+    SELECT t.school_id, 'course', t.course_id, current_date, 1 FROM target t
+    ON CONFLICT (target_kind, target_id, day) DO UPDATE SET views = core.target_daily_activity.views + 1
+    RETURNING target_id
+)
+SELECT t.course_id::text AS course_id FROM target t JOIN recent ON true JOIN activity ON true
+`
+
+type RecordCourseVisitParams struct {
+	School    string `json:"school"`
+	ShortCode string `json:"short_code"`
+	Uid       string `json:"uid"`
+}
+
+func (q *Queries) RecordCourseVisit(ctx context.Context, arg RecordCourseVisitParams) (string, error) {
+	row := q.db.QueryRow(ctx, recordCourseVisit, arg.School, arg.ShortCode, arg.Uid)
+	var course_id string
+	err := row.Scan(&course_id)
+	return course_id, err
+}
+
+const refreshPopularRankings = `-- name: RefreshPopularRankings :exec
+WITH cfg AS (
+    SELECT view_weight, favorite_weight, review_weight, interaction_weight, window_days, min_samples
+    FROM core.search_heat_settings WHERE singleton = true
+), signals AS (
+    SELECT a.school_id, a.target_kind, a.target_id,
+           sum(a.views)::bigint AS views, sum(a.favorites)::bigint AS favorites,
+           sum(a.reviews)::bigint AS reviews, sum(a.interactions)::bigint AS interactions
+    FROM core.target_daily_activity a, cfg
+    WHERE a.day >= current_date - cfg.window_days
+    GROUP BY a.school_id, a.target_kind, a.target_id
+    UNION ALL
+    SELECT vt.school_id, fi.target_kind, fi.target_id, 0::bigint, count(*)::bigint, 0::bigint, 0::bigint
+    FROM core.favorite_items fi
+    JOIN core.visible_targets vt ON vt.target_kind = fi.target_kind AND vt.target_id = fi.target_id
+    CROSS JOIN cfg
+    WHERE fi.target_kind IN ('course','teacher','resource')
+      AND fi.created_at >= now() - make_interval(days => cfg.window_days)
+    GROUP BY vt.school_id, fi.target_kind, fi.target_id
+    UNION ALL
+    SELECT r.school_id, r.target_kind, r.target_id, 0::bigint, 0::bigint, count(*)::bigint, 0::bigint
+    FROM core.visible_reviews r, cfg
+    WHERE r.kind <> 'reply' AND r.created_at >= now() - make_interval(days => cfg.window_days)
+    GROUP BY r.school_id, r.target_kind, r.target_id
+    UNION ALL
+    SELECT r.school_id, r.target_kind, r.target_id, 0::bigint, 0::bigint, 0::bigint, count(*)::bigint
+    FROM core.review_votes rv
+    JOIN core.visible_reviews r ON r.id = rv.review_id
+    CROSS JOIN cfg
+    WHERE rv.created_at >= now() - make_interval(days => cfg.window_days)
+    GROUP BY r.school_id, r.target_kind, r.target_id
+), agg AS (
+    SELECT s.school_id, s.target_kind, s.target_id,
+           (sum(s.views) * cfg.view_weight
+            + sum(s.favorites) * cfg.favorite_weight
+            + sum(s.reviews) * cfg.review_weight
+            + sum(s.interactions) * cfg.interaction_weight)::float8 AS score,
+           (sum(s.views) + sum(s.favorites) + sum(s.reviews) + sum(s.interactions))::bigint AS samples
+    FROM signals s, cfg
+    GROUP BY s.school_id, s.target_kind, s.target_id, cfg.view_weight, cfg.favorite_weight, cfg.review_weight, cfg.interaction_weight, cfg.min_samples
+    HAVING (sum(s.views) + sum(s.favorites) + sum(s.reviews) + sum(s.interactions)) >= cfg.min_samples
+), pruned AS (
+    DELETE FROM core.popular_rankings p
+    WHERE NOT EXISTS (
+        SELECT FROM agg a WHERE a.school_id = p.school_id AND a.target_kind = p.target_kind AND a.target_id = p.target_id
+    )
+)
+INSERT INTO core.popular_rankings(school_id, target_kind, target_id, score, samples, refreshed_at)
+SELECT school_id, target_kind, target_id, score, samples, now() FROM agg
+ON CONFLICT (school_id, target_kind, target_id) DO UPDATE
+SET score = excluded.score, samples = excluded.samples, refreshed_at = excluded.refreshed_at
+`
+
+func (q *Queries) RefreshPopularRankings(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, refreshPopularRankings)
+	return err
+}
+
 const schoolStructure = `-- name: SchoolStructure :one
 SELECT (to_jsonb(s) || jsonb_build_object(
     'campuses', ARRAY(SELECT to_jsonb(c) FROM core.campuses c
@@ -748,4 +1207,66 @@ func (q *Queries) TeacherDetail(ctx context.Context, arg TeacherDetailParams) ([
 	var detail []byte
 	err := row.Scan(&detail)
 	return detail, err
+}
+
+const updateHeatSettings = `-- name: UpdateHeatSettings :one
+UPDATE core.search_heat_settings
+SET view_weight = $1::float8,
+    favorite_weight = $2::float8,
+    review_weight = $3::float8,
+    interaction_weight = $4::float8,
+    window_days = $5::int,
+    min_samples = $6::int,
+    revision = revision + 1,
+    updated_by = $7::text::uuid,
+    updated_at = now()
+WHERE singleton = true AND revision = $8::int
+RETURNING view_weight, favorite_weight, review_weight, interaction_weight, window_days, min_samples, revision, updated_at
+`
+
+type UpdateHeatSettingsParams struct {
+	ViewWeight        float64 `json:"view_weight"`
+	FavoriteWeight    float64 `json:"favorite_weight"`
+	ReviewWeight      float64 `json:"review_weight"`
+	InteractionWeight float64 `json:"interaction_weight"`
+	WindowDays        int32   `json:"window_days"`
+	MinSamples        int32   `json:"min_samples"`
+	ActorID           string  `json:"actor_id"`
+	Expected          int32   `json:"expected"`
+}
+
+type UpdateHeatSettingsRow struct {
+	ViewWeight        float64            `json:"view_weight"`
+	FavoriteWeight    float64            `json:"favorite_weight"`
+	ReviewWeight      float64            `json:"review_weight"`
+	InteractionWeight float64            `json:"interaction_weight"`
+	WindowDays        int32              `json:"window_days"`
+	MinSamples        int32              `json:"min_samples"`
+	Revision          int32              `json:"revision"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) UpdateHeatSettings(ctx context.Context, arg UpdateHeatSettingsParams) (UpdateHeatSettingsRow, error) {
+	row := q.db.QueryRow(ctx, updateHeatSettings,
+		arg.ViewWeight,
+		arg.FavoriteWeight,
+		arg.ReviewWeight,
+		arg.InteractionWeight,
+		arg.WindowDays,
+		arg.MinSamples,
+		arg.ActorID,
+		arg.Expected,
+	)
+	var i UpdateHeatSettingsRow
+	err := row.Scan(
+		&i.ViewWeight,
+		&i.FavoriteWeight,
+		&i.ReviewWeight,
+		&i.InteractionWeight,
+		&i.WindowDays,
+		&i.MinSamples,
+		&i.Revision,
+		&i.UpdatedAt,
+	)
+	return i, err
 }

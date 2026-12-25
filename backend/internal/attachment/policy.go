@@ -11,7 +11,11 @@ import (
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
 )
 
-const CommunityImageMax = 10 << 20
+const (
+	CommunityImageMax     = 10 << 20
+	ProfileAvatarMax      = 5 << 20
+	FeedbackAttachmentMax = 5 << 20
+)
 
 var rasterTypes = []string{"image/png", "image/jpeg", "image/webp", "image/gif"}
 
@@ -29,7 +33,12 @@ type Limits struct {
 }
 
 func Policy(ctx context.Context, a *app.API, school, purpose string) (Limits, error) {
-	if purpose == "community_image" {
+	switch purpose {
+	case "profile_avatar":
+		return Limits{Enabled: true, Max: ProfileAvatarMax, Groups: []string{"image"}}, nil
+	case "feedback_attachment":
+		return Limits{Enabled: true, Max: FeedbackAttachmentMax, Groups: []string{"image", "pdf", "text"}}, nil
+	case "community_image":
 		if school == "" {
 			return Limits{}, app.Invalid()
 		}
@@ -39,6 +48,9 @@ func Policy(ctx context.Context, a *app.API, school, purpose string) (Limits, er
 		}
 		enabled, _ := app.PolicyValue(rows, PostsEnabled)
 		return Limits{enabled, CommunityImageMax, []string{"image"}}, nil
+	}
+	if school == "" {
+		return Limits{}, app.Invalid()
 	}
 	rows, err := a.Store().Snapshot(ctx, school, Enabled, Size, Groups)
 	if err != nil {

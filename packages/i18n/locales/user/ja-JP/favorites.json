@@ -12,5 +12,6 @@
   "favorites.migrate": "削除すると中身は既定のフォルダに移動します。",
   "favorites.newest": "追加順",
   "favorites.unavailable": "利用できない項目",
-  "capability.favorites": "お気に入り"
+  "capability.favorites": "お気に入り",
+  "favorites.export": "JSON をエクスポート"
 }

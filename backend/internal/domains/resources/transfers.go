@@ -171,6 +171,27 @@ func (e *Extension) serve(ctx context.Context, a *app.API, opID string, i lookup
 		if prob := a.CheckGuardScope(ctx, opID, o.school); prob != nil {
 			return nil, prob
 		}
+		if prob := a.CheckEligibility(ctx, app.EligibilityInput{
+			Action:    "resources.download.public",
+			School:    o.school,
+			Principal: app.Current(ctx),
+			Operation: opID,
+		}); prob != nil {
+			return nil, prob
+		}
+		entAction := "resource.download"
+		if inline {
+			entAction = "resource.preview"
+		}
+		if prob := a.CheckEntitlement(ctx, app.EntitlementInput{
+			Action:       entAction,
+			School:       o.school,
+			ResourceCode: o.code,
+			FileIDs:      []string{i.id},
+			Principal:    app.Current(ctx),
+		}); prob != nil {
+			return nil, prob
+		}
 	}
 	if inline && !attachment.Safe(o.mime) {
 		return nil, app.NewError(415, "unsupported_media_type", "Preview unavailable")
@@ -296,6 +317,22 @@ func (e *Extension) createPackage(ctx context.Context, a *app.API, i *packageInp
 		return p, nil
 	}
 
+	if prob := a.CheckEligibility(ctx, app.EligibilityInput{
+		Action:    "resources.download.public",
+		School:    i.School,
+		Principal: app.Current(ctx),
+		Operation: "packageResources",
+	}); prob != nil {
+		return packageResult{}, prob
+	}
+	if prob := a.CheckEntitlement(ctx, app.EntitlementInput{
+		Action:    "resource.package",
+		School:    i.School,
+		FileIDs:   i.Body.IDs,
+		Principal: app.Current(ctx),
+	}); prob != nil {
+		return packageResult{}, prob
+	}
 	// A miss rolls back without saving a receipt. Release the user lock and
 	// connection before the first remote Stat, even for a 50-file manifest.
 	needStat := errors.New("package requires storage preflight")

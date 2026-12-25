@@ -134,10 +134,10 @@ class GradeObject4 implements Grade {
 sealed class Grade {
   factory Grade.fromJson(Object? json) {
     final matches = <String>[
-      if (_matches54(json)) "Object",
-      if (_matches57(json)) "Object2",
-      if (_matches60(json)) "Object3",
-      if (_matches63(json)) "Object4",
+      if (_matches65(json)) "Object",
+      if (_matches68(json)) "Object2",
+      if (_matches71(json)) "Object3",
+      if (_matches74(json)) "Object4",
     ];
     if (matches.length != 1) {
       throw FormatException("Expected exactly one Grade variant. Matches: " + matches.toString());
@@ -157,51 +157,51 @@ sealed class Grade {
   Object? toJson();
 }
 
-bool _matches54(Object? value) =>
+bool _matches65(Object? value) =>
     (value is! Map<String, Object?> || value.containsKey("scale")) &&
     (value is! Map<String, Object?> || value.containsKey("value")) &&
-    (value is! Map<String, Object?> || !value.containsKey("scale") || _matches55(value["scale"])) &&
-    (value is! Map<String, Object?> || !value.containsKey("value") || _matches56(value["value"])) &&
+    (value is! Map<String, Object?> || !value.containsKey("scale") || _matches66(value["scale"])) &&
+    (value is! Map<String, Object?> || !value.containsKey("value") || _matches67(value["value"])) &&
     (value is! Map<String, Object?> ||
         value.keys.every(const <String>{"scale", "value"}.contains)) &&
     ((value is Map<String, Object?>));
-bool _matches55(Object? value) =>
+bool _matches66(Object? value) =>
     (const <Object?>["percent"].contains(value)) && ((value is String));
-bool _matches56(Object? value) =>
+bool _matches67(Object? value) =>
     (value is! num || (value >= 0)) &&
     (value is! num || (value <= 100)) &&
     ((value is num && (value is int || (value.isFinite && value == value.truncateToDouble()))));
-bool _matches57(Object? value) =>
+bool _matches68(Object? value) =>
     (value is! Map<String, Object?> || value.containsKey("scale")) &&
     (value is! Map<String, Object?> || value.containsKey("value")) &&
-    (value is! Map<String, Object?> || !value.containsKey("scale") || _matches58(value["scale"])) &&
-    (value is! Map<String, Object?> || !value.containsKey("value") || _matches59(value["value"])) &&
+    (value is! Map<String, Object?> || !value.containsKey("scale") || _matches69(value["scale"])) &&
+    (value is! Map<String, Object?> || !value.containsKey("value") || _matches70(value["value"])) &&
     (value is! Map<String, Object?> ||
         value.keys.every(const <String>{"scale", "value"}.contains)) &&
     ((value is Map<String, Object?>));
-bool _matches58(Object? value) =>
+bool _matches69(Object? value) =>
     (const <Object?>["five_level"].contains(value)) && ((value is String));
-bool _matches59(Object? value) =>
+bool _matches70(Object? value) =>
     (const <Object?>["excellent", "good", "medium", "pass", "fail"].contains(value)) &&
     ((value is String));
-bool _matches60(Object? value) =>
+bool _matches71(Object? value) =>
     (value is! Map<String, Object?> || value.containsKey("scale")) &&
     (value is! Map<String, Object?> || value.containsKey("value")) &&
-    (value is! Map<String, Object?> || !value.containsKey("scale") || _matches61(value["scale"])) &&
-    (value is! Map<String, Object?> || !value.containsKey("value") || _matches62(value["value"])) &&
+    (value is! Map<String, Object?> || !value.containsKey("scale") || _matches72(value["scale"])) &&
+    (value is! Map<String, Object?> || !value.containsKey("value") || _matches73(value["value"])) &&
     (value is! Map<String, Object?> ||
         value.keys.every(const <String>{"scale", "value"}.contains)) &&
     ((value is Map<String, Object?>));
-bool _matches61(Object? value) =>
+bool _matches72(Object? value) =>
     (const <Object?>["two_level"].contains(value)) && ((value is String));
-bool _matches62(Object? value) =>
+bool _matches73(Object? value) =>
     (const <Object?>["pass", "fail"].contains(value)) && ((value is String));
-bool _matches63(Object? value) =>
+bool _matches74(Object? value) =>
     (value is! Map<String, Object?> || value.containsKey("scale")) &&
-    (value is! Map<String, Object?> || !value.containsKey("scale") || _matches64(value["scale"])) &&
+    (value is! Map<String, Object?> || !value.containsKey("scale") || _matches75(value["scale"])) &&
     (value is! Map<String, Object?> || value.keys.every(const <String>{"scale"}.contains)) &&
     ((value is Map<String, Object?>));
-bool _matches64(Object? value) =>
+bool _matches75(Object? value) =>
     (const <Object?>["withdrawn"].contains(value)) && ((value is String));
 int _readJsonInteger(Object? value) {
   if (value is int) {

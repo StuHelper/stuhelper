@@ -7,5 +7,6 @@
   "consent.sending": "送信中…",
   "consent.submit": "同意して続ける",
   "consent.title": "利用規約",
-  "consent.version": "バージョン {version}"
+  "consent.version": "バージョン {version}",
+  "consent.documents.privacy": "プライバシーポリシー"
 }

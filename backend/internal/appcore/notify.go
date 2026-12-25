@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/moderation"
@@ -46,35 +47,76 @@ func (NotificationJobArgs) Kind() string { return "deliver_notification" }
 type NotificationTitle string
 type classification struct{ box, kind string }
 
-var notificationTitles = map[string]classification{
-	"interaction.reply":           {"interaction", "interaction"},
-	"interaction.like":            {"interaction", "interaction"},
-	"content.approved":            {"review", "business"},
-	"content.rejected":            {"review", "business"},
-	"content.hidden":              {"review", "business"},
-	"content.removed":             {"review", "business"},
-	"content.restored":            {"review", "business"},
-	"report.resolved":             {"review", "business"},
-	"appeal.approved":             {"review", "business"},
-	"appeal.rejected":             {"review", "business"},
-	"system.role_granted":         {"system", "security"},
-	"system.role_revoked":         {"system", "security"},
-	"account.closure_requested":   {"system", "account"},
-	"account.closure_cancelled":   {"system", "account"},
-	"groups.join_request":         {"interaction", "business"},
-	"groups.join_approved":        {"system", "business"},
-	"groups.join_rejected":        {"system", "business"},
-	"groups.role_changed":         {"system", "business"},
-	"groups.announcement":         {"interaction", "business"},
-	"open_platform.app_approved":  {"system", "business"},
-	"open_platform.app_suspended": {"system", "security"},
-	"open_platform.app_restored":  {"system", "business"},
-	"open_platform.app_revoked":   {"system", "security"},
+var (
+	notificationTitlesMu sync.RWMutex
+	notificationTitles   = map[string]classification{
+		"interaction.reply":           {"interaction", "interaction"},
+		"interaction.like":            {"interaction", "interaction"},
+		"content.approved":            {"review", "business"},
+		"content.rejected":            {"review", "business"},
+		"content.hidden":              {"review", "business"},
+		"content.removed":             {"review", "business"},
+		"content.restored":            {"review", "business"},
+		"report.resolved":             {"review", "business"},
+		"appeal.approved":             {"review", "business"},
+		"appeal.rejected":             {"review", "business"},
+		"profile.avatar_approved":     {"review", "business"},
+		"profile.avatar_rejected":     {"review", "business"},
+		"profile.nickname_approved":   {"review", "business"},
+		"profile.nickname_rejected":   {"review", "business"},
+		"feedback.replied":            {"system", "business"},
+		"system.role_granted":         {"system", "security"},
+		"system.role_revoked":         {"system", "security"},
+		"account.closure_requested":   {"system", "account"},
+		"account.closure_cancelled":   {"system", "account"},
+		"groups.join_request":         {"interaction", "business"},
+		"groups.join_approved":        {"system", "business"},
+		"groups.join_rejected":        {"system", "business"},
+		"groups.role_changed":         {"system", "business"},
+		"groups.announcement":         {"interaction", "business"},
+		"open_platform.app_approved":  {"system", "business"},
+		"open_platform.app_suspended": {"system", "security"},
+		"open_platform.app_restored":  {"system", "business"},
+		"open_platform.app_revoked":   {"system", "security"},
+	}
+	notificationTitlePattern  = regexp.MustCompile(`^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$`)
+	notificationTargetPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{1,63}$`)
+)
+
+// RegisterNotificationTitle registers an extension notification title key with its box and kind.
+// Rejects duplicates and invalid box/kind classifications.
+func RegisterNotificationTitle(key, box, kind string) error {
+	if !notificationTitlePattern.MatchString(key) {
+		return fmt.Errorf("invalid notification title key %q", key)
+	}
+	switch box {
+	case "interaction", "review", "verification", "system":
+	default:
+		return fmt.Errorf("invalid notification box %q", box)
+	}
+	switch kind {
+	case "interaction", "business", "security", "account":
+	default:
+		return fmt.Errorf("invalid notification kind %q", kind)
+	}
+	notificationTitlesMu.Lock()
+	defer notificationTitlesMu.Unlock()
+	if _, exists := notificationTitles[key]; exists {
+		return fmt.Errorf("duplicate notification title key %q", key)
+	}
+	notificationTitles[key] = classification{box: box, kind: kind}
+	return nil
+}
+
+func NotificationTitleKeys() []string {
+	notificationTitlesMu.RLock()
+	defer notificationTitlesMu.RUnlock()
+	return slices.Sorted(maps.Keys(notificationTitles))
 }
 
 func (NotificationTitle) Schema(huma.Registry) *huma.Schema {
 	s := &huma.Schema{Type: "string"}
-	for _, key := range slices.Sorted(maps.Keys(notificationTitles)) {
+	for _, key := range NotificationTitleKeys() {
 		s.Enum = append(s.Enum, key)
 	}
 	return s
@@ -92,8 +134,10 @@ func scopeCode(value string) string {
 
 // Normalize applies the same closed catalog on both sides of the queue.
 func (ev *NotificationEvent) Normalize() error {
+	notificationTitlesMu.RLock()
 	c, ok := notificationTitles[ev.TitleKey]
-	if !ok || ev.SourceModule == "" || (ev.TargetID == "" && ev.TargetKind != "account") {
+	notificationTitlesMu.RUnlock()
+	if !ok || ev.SourceModule == "" || (ev.TargetID == "" && ev.TargetKind != "account" && ev.TargetKind != "profile") {
 		return errors.New("invalid notification event")
 	}
 	switch ev.TargetKind {
@@ -113,13 +157,19 @@ func (ev *NotificationEvent) Normalize() error {
 		if c.kind != "business" && c.kind != "security" {
 			return errors.New("invalid oauth_app notice")
 		}
+	case "profile", "feedback_ticket":
+		if c.kind != "business" {
+			return errors.New("invalid target notice")
+		}
 	default:
-		return errors.New("invalid notification target")
+		if !notificationTargetPattern.MatchString(ev.TargetKind) {
+			return errors.New("invalid notification target")
+		}
 	}
 	ev.Box, ev.Kind = c.box, c.kind
 	ev.ActorID = ""
 	ev.ReasonCode = moderation.CategoryCode(ev.ReasonCode)
-	if c.kind == "security" {
+	if c.kind == "security" || ev.Box == "verification" {
 		ev.Params = NotificationParams{RoleCode: scopeCode(ev.Params.RoleCode), School: scopeCode(ev.Params.School), Module: scopeCode(ev.Params.Module)}
 	} else {
 		ev.Params = NotificationParams{}

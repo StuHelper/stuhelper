@@ -42,5 +42,11 @@
   "notifications.interaction.reply": "Has recibido un comentario o una respuesta",
   "notifications.report.resolved": "Tu denuncia se ha tramitado",
   "notifications.system.role_granted": "Se te ha asignado un nuevo rol",
-  "notifications.system.role_revoked": "Se te ha retirado un rol"
+  "notifications.system.role_revoked": "Se te ha retirado un rol",
+  "notifications.boxes.verification": "Verificación",
+  "notifications.profile.avatar_approved": "Tu nuevo avatar fue aprobado.",
+  "notifications.profile.avatar_rejected": "Tu nuevo avatar no fue aprobado.",
+  "notifications.profile.nickname_approved": "Tu nuevo nombre visible fue aprobado.",
+  "notifications.profile.nickname_rejected": "Tu nuevo nombre visible no fue aprobado.",
+  "notifications.feedback.replied": "El equipo respondió a tu ticket de comentarios."
 }

@@ -2,6 +2,7 @@
 
 import 'package:json_annotation/json_annotation.dart';
 
+import 'entitlement_status.dart';
 import 'version.dart';
 
 part 'resource.g.dart';
@@ -13,6 +14,7 @@ class Resource {
     required this.courseId,
     required this.courseName,
     this.directoryId,
+    this.entitlement,
     this.history,
     required this.id,
     required this.mine,
@@ -39,6 +41,9 @@ class Resource {
 
   @JsonKey(name: "directory_id", disallowNullValue: true, includeIfNull: false)
   final String? directoryId;
+
+  @JsonKey(disallowNullValue: true, includeIfNull: false)
+  final EntitlementStatus? entitlement;
 
   @JsonKey(includeIfNull: false)
   final List<Version>? history;

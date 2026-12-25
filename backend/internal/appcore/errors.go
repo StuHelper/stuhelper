@@ -13,7 +13,11 @@ import (
 )
 
 func RegisteredErrorCodes() []string {
-	return []string{"unauthorized", "forbidden", "not_found", "consent_required", "csrf", "invalid", "conflict", "internal", "guard_challenge", "rate_limited", "payload_too_large", "unsupported_media_type", "range_not_satisfiable"}
+	return []string{
+		"unauthorized", "forbidden", "not_found", "consent_required", "csrf", "invalid", "conflict",
+		"internal", "guard_challenge", "rate_limited", "payload_too_large", "unsupported_media_type",
+		"range_not_satisfiable", "eligibility_required", "entitlement_required", "reading_required",
+	}
 }
 
 type Problem struct {

@@ -125,6 +125,130 @@ func (q *Queries) EnsureDefaultFolder(ctx context.Context, uid string) error {
 	return err
 }
 
+const exportFavoriteFolders = `-- name: ExportFavoriteFolders :many
+SELECT id::text AS id, name, is_default, sort_order, revision, created_at, updated_at
+FROM core.favorite_folders
+WHERE owner_id = $1::text::uuid
+ORDER BY is_default DESC, sort_order ASC, id ASC
+`
+
+type ExportFavoriteFoldersRow struct {
+	ID        string             `json:"id"`
+	Name      string             `json:"name"`
+	IsDefault bool               `json:"is_default"`
+	SortOrder int32              `json:"sort_order"`
+	Revision  int32              `json:"revision"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) ExportFavoriteFolders(ctx context.Context, uid string) ([]ExportFavoriteFoldersRow, error) {
+	rows, err := q.db.Query(ctx, exportFavoriteFolders, uid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ExportFavoriteFoldersRow
+	for rows.Next() {
+		var i ExportFavoriteFoldersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.IsDefault,
+			&i.SortOrder,
+			&i.Revision,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const exportFavoriteItems = `-- name: ExportFavoriteItems :many
+SELECT
+    f.id::text AS id,
+    f.folder_id::text AS folder_id,
+    f.target_kind,
+    f.target_id::text AS target_id,
+    f.target_code,
+    f.school_slug,
+    f.title_snapshot,
+    (v.target_id IS NOT NULL)::boolean AS available,
+    coalesce(v.title, f.title_snapshot)::text AS current_title,
+    coalesce(v.short_code, f.target_code)::text AS current_code,
+    f.created_at,
+    f.updated_at
+FROM core.favorite_items f
+LEFT JOIN LATERAL (
+    SELECT target_id, short_code, title FROM core.visible_targets
+    WHERE target_kind = f.target_kind AND target_id = f.target_id LIMIT 1
+) v ON true
+WHERE f.owner_id = $1::text::uuid
+  AND ($2::text = '' OR f.id > nullif($2::text, '')::uuid)
+ORDER BY f.id ASC
+LIMIT $3::int
+`
+
+type ExportFavoriteItemsParams struct {
+	Uid      string `json:"uid"`
+	AfterID  string `json:"after_id"`
+	PageSize int32  `json:"page_size"`
+}
+
+type ExportFavoriteItemsRow struct {
+	ID            string             `json:"id"`
+	FolderID      string             `json:"folder_id"`
+	TargetKind    string             `json:"target_kind"`
+	TargetID      string             `json:"target_id"`
+	TargetCode    string             `json:"target_code"`
+	SchoolSlug    string             `json:"school_slug"`
+	TitleSnapshot string             `json:"title_snapshot"`
+	Available     bool               `json:"available"`
+	CurrentTitle  string             `json:"current_title"`
+	CurrentCode   string             `json:"current_code"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) ExportFavoriteItems(ctx context.Context, arg ExportFavoriteItemsParams) ([]ExportFavoriteItemsRow, error) {
+	rows, err := q.db.Query(ctx, exportFavoriteItems, arg.Uid, arg.AfterID, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ExportFavoriteItemsRow
+	for rows.Next() {
+		var i ExportFavoriteItemsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.FolderID,
+			&i.TargetKind,
+			&i.TargetID,
+			&i.TargetCode,
+			&i.SchoolSlug,
+			&i.TitleSnapshot,
+			&i.Available,
+			&i.CurrentTitle,
+			&i.CurrentCode,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const favoriteItemSchool = `-- name: FavoriteItemSchool :one
 SELECT school_slug
 FROM core.favorite_items

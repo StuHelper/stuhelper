@@ -6,6 +6,7 @@ import {
   ClipboardCheck,
   MessageCircleHeart,
   Settings,
+  ShieldCheck,
   Trash2,
 } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
@@ -40,6 +41,7 @@ const preferences = ref(false)
 const looks = {
   interaction: { icon: MessageCircleHeart, tile: 'var(--c-pink)' },
   review: { icon: ClipboardCheck, tile: 'var(--c-orange)' },
+  verification: { icon: ShieldCheck, tile: 'var(--c-green)' },
   system: { icon: Bell, tile: 'var(--c-blue)' },
 }
 const { values, replace } = usePageFilters(['box', 'unread_only'], { defaults: { box: 'all' } })
@@ -91,7 +93,7 @@ watch(
     if (summaryAt <= 0 || summaryAt >= listAt || lastReconciledListAt === listAt) return
 
     let visibleUnread = 0
-    const visibleByBox = { interaction: 0, review: 0, system: 0 }
+    const visibleByBox = { interaction: 0, review: 0, verification: 0, system: 0 }
     for (const item of rows.value) {
       if (item.read_at) continue
       visibleUnread++

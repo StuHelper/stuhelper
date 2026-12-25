@@ -26,7 +26,7 @@ RETURNING
     owner_id::text AS owner_id,
     client_id, name, description, homepage_url, client_type,
     secret_prefix, redirect_uris, allowed_scopes, grant_types,
-    state, decision_reason, revision, created_at, updated_at;
+    daily_quota, state, decision_reason, revision, created_at, updated_at;
 
 -- name: GetOAuthAppByID :one
 SELECT
@@ -34,7 +34,7 @@ SELECT
     a.owner_id::text AS owner_id,
     a.client_id, a.name, a.description, a.homepage_url, a.client_type,
     a.secret_prefix, a.redirect_uris, a.allowed_scopes,
-    a.grant_types, a.state, a.decision_reason, a.revision,
+    a.grant_types, a.daily_quota, a.state, a.decision_reason, a.revision,
     a.created_at, a.updated_at
 FROM platform.oauth_apps a
 WHERE a.id = sqlc.arg(id)::text::uuid;
@@ -45,7 +45,7 @@ SELECT
     a.owner_id::text AS owner_id,
     a.client_id, a.name, a.description, a.homepage_url, a.client_type,
     a.secret_prefix, a.secret_hash, a.redirect_uris, a.allowed_scopes,
-    a.grant_types, a.state, a.decision_reason, a.revision,
+    a.grant_types, a.daily_quota, a.state, a.decision_reason, a.revision,
     a.created_at, a.updated_at,
     (u.status <> 'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now()))::boolean AS owner_enabled
 FROM platform.oauth_apps a
@@ -58,7 +58,7 @@ SELECT
     a.owner_id::text AS owner_id,
     a.client_id, a.name, a.description, a.homepage_url, a.client_type,
     a.secret_prefix, a.secret_hash, a.redirect_uris, a.allowed_scopes,
-    a.grant_types, a.state, a.decision_reason, a.revision,
+    a.grant_types, a.daily_quota, a.state, a.decision_reason, a.revision,
     a.created_at, a.updated_at,
     (u.status <> 'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now()))::boolean AS owner_enabled
 FROM platform.oauth_apps a
@@ -105,7 +105,7 @@ SELECT
     owner_id::text AS owner_id,
     client_id, name, description, homepage_url, client_type,
     secret_prefix, redirect_uris, allowed_scopes, grant_types,
-    state, decision_reason, revision, created_at, updated_at
+    daily_quota, state, decision_reason, revision, created_at, updated_at
 FROM platform.oauth_apps
 WHERE owner_id = sqlc.arg(owner_id)::text::uuid
   AND (
@@ -123,7 +123,7 @@ SELECT
          THEN u.username ELSE '' END::text AS owner_username,
     a.client_id, a.name, a.description, a.homepage_url, a.client_type,
     a.secret_prefix, a.redirect_uris, a.allowed_scopes, a.grant_types,
-    a.state, a.decision_reason, a.revision, a.created_at, a.updated_at
+    a.daily_quota, a.state, a.decision_reason, a.revision, a.created_at, a.updated_at
 FROM platform.oauth_apps a
 JOIN identity.users u ON u.id = a.owner_id
 WHERE (sqlc.arg(state)::text = '' OR a.state = sqlc.arg(state)::text)
@@ -156,7 +156,7 @@ RETURNING
     owner_id::text AS owner_id,
     client_id, name, description, homepage_url, client_type,
     secret_prefix, redirect_uris, allowed_scopes, grant_types,
-    state, decision_reason, revision, created_at, updated_at;
+    daily_quota, state, decision_reason, revision, created_at, updated_at;
 
 -- name: RotateOAuthAppSecret :one
 UPDATE platform.oauth_apps
@@ -172,7 +172,7 @@ RETURNING
     owner_id::text AS owner_id,
     client_id, name, description, homepage_url, client_type,
     secret_prefix, redirect_uris, allowed_scopes, grant_types,
-    state, decision_reason, revision, created_at, updated_at;
+    daily_quota, state, decision_reason, revision, created_at, updated_at;
 
 -- name: TransitionOAuthAppState :one
 UPDATE platform.oauth_apps
@@ -186,7 +186,7 @@ RETURNING
     owner_id::text AS owner_id,
     client_id, name, description, homepage_url, client_type,
     secret_prefix, redirect_uris, allowed_scopes, grant_types,
-    state, decision_reason, revision, created_at, updated_at;
+    daily_quota, state, decision_reason, revision, created_at, updated_at;
 
 -- name: LockUserOwnedOAuthApps :many
 SELECT id::text AS id FROM platform.oauth_apps
@@ -438,7 +438,8 @@ SELECT
     username,
     display_name,
     CASE WHEN coalesce(privacy_settings->>'show_avatar', 'true') = 'true'
-         THEN avatar_url ELSE '' END::text AS avatar_url,
+         THEN CASE WHEN avatar_asset_id IS NOT NULL THEN '/api/v1/users/' || username || '/avatar' ELSE avatar_url END
+         ELSE '' END::text AS avatar_url,
     preferred_school
 FROM identity.users
 WHERE id = sqlc.arg(id)::text::uuid
@@ -641,3 +642,140 @@ DELETE FROM platform.oauth_webhook_deliveries WHERE id IN (
     WHERE created_at < now() - interval '30 days'
     ORDER BY created_at ASC LIMIT 1000
 );
+
+-- name: ConsumeAppDailyQuota :one
+WITH app AS (
+    SELECT id, daily_quota FROM platform.oauth_apps WHERE client_id = sqlc.arg(client_id)::text
+), upserted AS (
+    INSERT INTO platform.oauth_daily_quotas(app_id, day, used)
+    SELECT id, current_date, 1 FROM app
+    ON CONFLICT (app_id, day) DO UPDATE
+    SET used = platform.oauth_daily_quotas.used + 1
+    WHERE platform.oauth_daily_quotas.used < (SELECT daily_quota FROM app)
+    RETURNING used
+)
+SELECT coalesce((SELECT used FROM upserted), -1)::int AS used,
+       coalesce((SELECT daily_quota FROM app), 0)::int AS daily_quota;
+
+-- name: UpdateAppDailyQuota :one
+UPDATE platform.oauth_apps
+SET daily_quota = sqlc.arg(daily_quota)::int,
+    revision = revision + 1,
+    updated_at = now()
+WHERE id = sqlc.arg(id)::text::uuid AND revision = sqlc.arg(expected)::int
+RETURNING
+    id::text AS id,
+    owner_id::text AS owner_id,
+    client_id, name, description, homepage_url, client_type,
+    secret_prefix, redirect_uris, allowed_scopes, grant_types,
+    daily_quota, state, decision_reason, revision, created_at, updated_at;
+
+-- name: PruneOldDailyQuotas :execrows
+DELETE FROM platform.oauth_daily_quotas WHERE ctid = ANY(ARRAY(
+    SELECT ctid FROM platform.oauth_daily_quotas
+    WHERE day < current_date - 90
+    ORDER BY day ASC LIMIT 1000 FOR UPDATE SKIP LOCKED
+));
+
+-- name: InsertDeletionNotice :exec
+INSERT INTO platform.oauth_deletion_notices(app_id, user_ref, reason)
+VALUES (sqlc.arg(app_id)::text::uuid, sqlc.arg(user_ref)::text, sqlc.arg(reason)::text);
+
+-- name: InsertDeletionNoticesForUser :exec
+INSERT INTO platform.oauth_deletion_notices(app_id, user_ref, reason)
+SELECT g.app_id, sqlc.arg(user_ref)::text, 'account_closed'
+FROM platform.oauth_user_grants g
+WHERE g.user_id = sqlc.arg(uid)::text::uuid;
+
+-- name: InsertDeletionNoticesForApp :exec
+INSERT INTO platform.oauth_deletion_notices(app_id, user_ref, reason)
+SELECT g.app_id, g.user_id::text, 'app_revoked'
+FROM platform.oauth_user_grants g
+WHERE g.app_id = sqlc.arg(app_id)::text::uuid;
+
+-- name: ListAppDeletionNotices :many
+SELECT
+    id::text AS id, app_id::text AS app_id, user_ref, reason,
+    acknowledgement, ack_note, acknowledged_at, created_at
+FROM platform.oauth_deletion_notices
+WHERE app_id = sqlc.arg(app_id)::text::uuid
+  AND (sqlc.arg(status)::text = '' OR acknowledgement = sqlc.arg(status)::text)
+  AND (sqlc.arg(last_id)::text = '' OR (created_at, id) < (sqlc.arg(last_time)::timestamptz, sqlc.arg(last_id)::text::uuid))
+ORDER BY created_at DESC, id DESC
+LIMIT sqlc.arg(page_size)::int;
+
+-- name: GetDeletionNoticeForApp :one
+SELECT
+    id::text AS id, app_id::text AS app_id, user_ref, reason,
+    acknowledgement, ack_note, acknowledged_at, created_at
+FROM platform.oauth_deletion_notices
+WHERE id = sqlc.arg(id)::text::uuid AND app_id = sqlc.arg(app_id)::text::uuid;
+
+-- name: AcknowledgeDeletionNotice :one
+UPDATE platform.oauth_deletion_notices
+SET acknowledgement = sqlc.arg(acknowledgement)::text,
+    ack_note = sqlc.arg(ack_note)::text,
+    acknowledged_at = now()
+WHERE id = sqlc.arg(id)::text::uuid
+  AND app_id = sqlc.arg(app_id)::text::uuid
+  AND acknowledgement = 'pending'
+RETURNING id::text AS id, app_id::text AS app_id, user_ref, reason,
+    acknowledgement, ack_note, acknowledged_at, created_at;
+
+-- name: ListOverdueNoticeApps :many
+SELECT
+    a.id::text AS app_id,
+    a.client_id,
+    a.name,
+    a.state,
+    count(n.id)::bigint AS pending_count,
+    min(n.created_at)::timestamptz AS oldest_created_at
+FROM platform.oauth_deletion_notices n
+JOIN platform.oauth_apps a ON a.id = n.app_id
+WHERE n.acknowledgement = 'pending'
+  AND n.created_at <= now() - make_interval(days => sqlc.arg(older_than_days)::int)
+GROUP BY a.id, a.client_id, a.name, a.state
+ORDER BY min(n.created_at) ASC, a.id ASC;
+
+-- name: ListOpenSchoolTeachers :many
+SELECT
+    t.id::text AS id,
+    t.short_code,
+    t.name,
+    t.title,
+    coalesce(cp.slug, '')::text AS campus,
+    coalesce(d.name, '')::text AS department
+FROM core.visible_teachers t
+LEFT JOIN core.campuses cp ON cp.id = t.campus_id AND cp.status = 'active'
+LEFT JOIN core.departments d ON d.id = t.department_id AND d.status = 'active'
+WHERE t.school_slug = sqlc.arg(school)::text
+  AND (sqlc.arg(last_id)::text = '' OR t.id > sqlc.arg(last_id)::text::uuid)
+ORDER BY t.id ASC
+LIMIT sqlc.arg(page_size)::int;
+
+-- name: ListOpenSchoolReviews :many
+SELECT
+    r.id::text AS id,
+    r.short_code,
+    r.kind,
+    r.target_kind,
+    r.target_id::text AS target_id,
+    coalesce(c.short_code, t.short_code, '')::text AS target_short_code,
+    coalesce(c.name, t.name, '')::text AS target_name,
+    r.title,
+    r.body,
+    r.ratings,
+    r.assessment_method,
+    r.upvotes,
+    r.downvotes,
+    r.reply_count,
+    r.published_at,
+    r.created_at
+FROM core.visible_reviews r
+LEFT JOIN core.courses c ON r.target_kind = 'course' AND c.id = r.target_id
+LEFT JOIN core.teachers t ON r.target_kind = 'teacher' AND t.id = r.target_id
+WHERE r.school_slug = sqlc.arg(school)::text
+  AND r.kind <> 'reply'
+  AND (sqlc.arg(last_id)::text = '' OR r.id < sqlc.arg(last_id)::text::uuid)
+ORDER BY r.id DESC
+LIMIT sqlc.arg(page_size)::int;

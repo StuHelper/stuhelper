@@ -184,3 +184,197 @@ type ErrorObserver interface {
 // ConditionalCapability reserves its name even when disabled. Routes are
 // registered for all configurations so offline contracts stay identical.
 type ConditionalCapability interface{ Enabled(Config) bool }
+
+// --- R1a Public Core SPIs ---
+
+// EligibilityInput describes a gated user action checked by registered EligibilityHooks.
+type EligibilityInput struct {
+	Action    string
+	School    string
+	Principal Principal
+	Operation string
+}
+
+type EligibilityDecision struct {
+	Allowed           bool     `json:"allowed"`
+	MissingConditions []string `json:"missing_conditions,omitempty"`
+}
+
+// EligibilityHook evaluates whether a principal satisfies campus/account prerequisites.
+// Registered hooks run in order; every hook must allow the action.
+type EligibilityHook interface {
+	CheckEligibility(ctx context.Context, in EligibilityInput) (EligibilityDecision, error)
+}
+
+type EntitlementInput struct {
+	Action       string
+	School       string
+	ResourceID   string
+	ResourceCode string
+	FileIDs      []string
+	Principal    Principal
+}
+
+type EntitlementDecision struct {
+	Allowed         bool   `json:"allowed"`
+	RequiredFeature string `json:"required_feature,omitempty"`
+	PricePoints     *int64 `json:"price_points,omitempty"`
+	PriceCnyMinor   *int64 `json:"price_cny_minor,omitempty"`
+	CoveredByPlan   bool   `json:"covered_by_plan"`
+}
+
+type EntitlementStatus struct {
+	Unlocked      bool   `json:"unlocked"`
+	PricePoints   *int64 `json:"price_points,omitempty"`
+	PriceCnyMinor *int64 `json:"price_cny_minor,omitempty"`
+	CoveredByPlan bool   `json:"covered_by_plan"`
+}
+
+// EntitlementHook checks membership/unlock entitlements. Single instance only.
+type EntitlementHook interface {
+	CheckEntitlement(ctx context.Context, in EntitlementInput) (EntitlementDecision, error)
+	DescribeEntitlements(ctx context.Context, p Principal, school string, resourceIDs []string) (map[string]EntitlementStatus, error)
+}
+
+type VerifiedTeacherInfo struct {
+	Verified    bool
+	DisplayName string
+	TeacherIDs  []string
+}
+
+// VerifiedTeacherHook resolves verified faculty bindings for a user in a school. Single instance only.
+type VerifiedTeacherHook interface {
+	VerifiedTeacher(ctx context.Context, tx pgx.Tx, userID, schoolID string) (VerifiedTeacherInfo, error)
+}
+
+type CommunityChannelSpec struct {
+	Zone        string   `json:"zone"`
+	Channel     string   `json:"channel"`
+	LabelKey    string   `json:"label_key"`
+	LinkedKinds []string `json:"linked_kinds,omitempty"`
+}
+
+type CommunityLinkedRef struct {
+	Kind string
+	ID   string
+}
+
+type CommunityLinkedCard struct {
+	Kind      string         `json:"kind"`
+	ID        string         `json:"id"`
+	Code      string         `json:"code,omitempty"`
+	Title     string         `json:"title"`
+	Subtitle  string         `json:"subtitle,omitempty"`
+	Available bool           `json:"available"`
+	RouteHint string         `json:"route_hint,omitempty"`
+	Meta      map[string]any `json:"meta,omitempty"`
+}
+
+// CommunityExtensionHook mounts additional community channels and external linked targets.
+type CommunityExtensionHook interface {
+	Channels() []CommunityChannelSpec
+	ValidateLink(ctx context.Context, tx pgx.Tx, schoolID, zone, channel, linkedKind, linkedID string) (available bool, err error)
+	HydrateLinks(ctx context.Context, tx pgx.Tx, schoolSlug string, refs []CommunityLinkedRef) (map[CommunityLinkedRef]CommunityLinkedCard, error)
+}
+
+type FeedbackMailOutbound struct {
+	MessageID string
+	ToEmail   string
+	Subject   string
+	InReplyTo string
+	Body      string
+}
+
+type FeedbackEmailAttachment struct {
+	Filename string
+	MimeType string
+	Content  []byte
+	Rejected bool
+}
+
+type FeedbackEmailInbound struct {
+	DedupeKey         string
+	SenderEmail       string
+	ExternalMessageID string
+	AuthResults       string
+	Suspicious        bool
+	Category          string
+	Subject           string
+	Body              string
+	ReceivedAt        time.Time
+	Attachments       []FeedbackEmailAttachment
+}
+
+// FeedbackMailHook sends outbound email replies for email-sourced feedback tickets.
+// SendReply must return "sent", "failed", or "unknown". Single instance only.
+type FeedbackMailHook interface {
+	SendReply(ctx context.Context, msg FeedbackMailOutbound) (deliveryState string, err error)
+}
+
+type OverviewCard struct {
+	Key       string `json:"key"`
+	Count     int64  `json:"count"`
+	RoutePath string `json:"route_path"`
+	Danger    bool   `json:"danger"`
+}
+
+// OverviewProvider supplies additional cards for the admin overview dashboard.
+type OverviewProvider interface {
+	OverviewCards(ctx context.Context, tx pgx.Tx, actor Session, school string) ([]OverviewCard, *time.Time, error)
+}
+
+type ContentLifecycleEvent struct {
+	Module     string
+	Action     string
+	SchoolID   string
+	TargetKind string
+	TargetID   string
+	AuthorID   string
+}
+
+// ContentEventObserver observes content publication/moderation transitions inside the write transaction.
+type ContentEventObserver interface {
+	OnContentLifecycle(ctx context.Context, tx pgx.Tx, ev ContentLifecycleEvent) error
+}
+
+type OpenScopeSpec struct {
+	Scope             string
+	ClientCredentials bool
+}
+
+type OpenBearerContext struct {
+	AppID         string
+	ClientID      string
+	SubjectUserID string
+	Scopes        []string
+}
+
+// OpenDataProvider registers additional read-only OAuth Bearer scopes and routes.
+type OpenDataProvider interface {
+	OpenScopes() []OpenScopeSpec
+	RegisterOpenRoutes(a *API, requireBearer func(ctx context.Context, tx pgx.Tx, authHeader, scope string) (OpenBearerContext, error))
+}
+
+type AccountCoreSummary struct {
+	UserID              string     `json:"user_id"`
+	Username            string     `json:"username"`
+	DisplayName         string     `json:"display_name"`
+	Status              string     `json:"status"`
+	PreferredSchool     string     `json:"preferred_school"`
+	CreatedAt           time.Time  `json:"created_at"`
+	ClosureEffectiveAt  *time.Time `json:"closure_effective_at,omitempty"`
+	ReviewCount         int64      `json:"review_count"`
+	ResourceCount       int64      `json:"resource_count"`
+	PostCount           int64      `json:"post_count"`
+	CommentCount        int64      `json:"comment_count"`
+	GroupCount          int64      `json:"group_count"`
+	FavoriteCount       int64      `json:"favorite_count"`
+	ActiveSessionCount  int64      `json:"active_session_count"`
+	OAuthGrantCount     int64      `json:"oauth_grant_count"`
+	FeedbackTicketCount int64      `json:"feedback_ticket_count"`
+}
+
+// AccountActivityReader reads a cross-domain read-only summary for an account.
+type AccountActivityReader interface {
+	ReadAccountCoreSummary(ctx context.Context, tx pgx.Tx, userID string) (AccountCoreSummary, error)
+}

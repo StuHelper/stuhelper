@@ -1,4 +1,4 @@
-import { useRuntime, useScopedMutation, useScopedPages } from '@stuhelper/vue-core'
+import { useRuntime, useScopedMutation, useScopedPages, useScopedQuery } from '@stuhelper/vue-core'
 import type { components, paths } from '@stuhelper/client-core'
 
 type Schema = components['schemas']
@@ -34,4 +34,33 @@ export function useUpdateAdminOAuthAppState() {
     await client.invalidateQueries({ queryKey: ['admin-openplatform-apps', epoch] })
     return data!
   })
+}
+
+export function useUpdateAdminOAuthAppQuota() {
+  const { client, sessionEpoch } = useRuntime()
+  return useScopedMutation<
+    { id: string; body: Schema['AdminAppQuotaBody'] },
+    AdminOAuthApp
+  >(async (http, { id, body }, key) => {
+    const epoch = sessionEpoch.value
+    const { data } = await http.api().PATCH('/api/v1/admin/open-platform/apps/{id}/quota', {
+      params: { path: { id }, header: { 'Idempotency-Key': key } },
+      body,
+    })
+    await client.invalidateQueries({ queryKey: ['admin-openplatform-apps', epoch] })
+    return data!
+  })
+}
+
+export function useOverdueDeletionNotices(olderThanDays: () => number) {
+  return useScopedQuery(
+    'admin-openplatform-overdue',
+    async (api) =>
+      (
+        await api().GET('/api/v1/admin/open-platform/overdue-notices', {
+          params: { query: { older_than_days: olderThanDays() } },
+        })
+      ).data!,
+    olderThanDays,
+  )
 }

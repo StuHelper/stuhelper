@@ -24,7 +24,7 @@ func addLocalUser(t *testing.T, owner *pgxpool.Pool, api *API, username, display
 	c := client{t: t, api: api}
 	w := c.do("POST", "auth/login", fmt.Sprintf(`{"username":%q,"password":"demo-member"}`, username), 204)
 	c.cookies = w.Result().Cookies()
-	c.do("POST", "auth/consents", `{"version":"2026-01"}`, 200)
+	c.do("POST", "auth/consents", defaultConsentsBody, 200)
 	return c, uid
 }
 
@@ -486,7 +486,7 @@ func TestGroupsRound3Invariants(t *testing.T) {
 	root.login("admin")
 	member := client{t: t, api: api}
 	member.login("member")
-	member.do("POST", "auth/consents", `{"version":"2026-01"}`, 200)
+	member.do("POST", "auth/consents", defaultConsentsBody, 200)
 	alice, aliceID := addLocalUser(t, owner, api, "r3_alice", "Alice R3")
 	bob, bobID := addLocalUser(t, owner, api, "r3_bob", "Bob R3")
 	if _, err := owner.Exec(ctx, `INSERT INTO core.schools(slug,name,status) VALUES ('west','West Univ','active') ON CONFLICT (slug) DO NOTHING`); err != nil {

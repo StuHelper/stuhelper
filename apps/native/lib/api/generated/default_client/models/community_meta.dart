@@ -2,6 +2,7 @@
 
 import 'package:json_annotation/json_annotation.dart';
 
+import 'community_channel_spec.dart';
 import 'community_meta_moderation_mode.dart';
 
 part 'community_meta.g.dart';
@@ -10,6 +11,7 @@ part 'community_meta.g.dart';
 class CommunityMeta {
   const CommunityMeta({
     required this.allowAnonymous,
+    required this.extensionChannels,
     required this.moderationMode,
     required this.postsEnabled,
   });
@@ -18,6 +20,9 @@ class CommunityMeta {
 
   @JsonKey(name: "allow_anonymous", required: true, disallowNullValue: true)
   final bool allowAnonymous;
+
+  @JsonKey(name: "extension_channels", required: true, disallowNullValue: true)
+  final List<CommunityChannelSpec> extensionChannels;
 
   @JsonKey(
     name: "moderation_mode",

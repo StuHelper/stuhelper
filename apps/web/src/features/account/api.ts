@@ -9,31 +9,45 @@ export function useTerms() {
 export function useConsent() {
   const { refreshSession } = useRuntime()
   const { data, error, refetch } = useTerms()
-  const activeVersion = ref('')
+  const activeSignature = ref('')
   const checked = ref(false)
+  const documents = computed(() => data.value?.documents ?? [])
+  const activeVersion = computed(() => data.value?.version ?? '')
   watch(
     data,
     (terms) => {
-      if (!terms?.version || terms.version === activeVersion.value) return
-      activeVersion.value = terms.version
+      const sig = terms?.documents?.map((d) => `${d.document_key}:${d.version}`).join('|') ?? ''
+      if (!sig || sig === activeSignature.value) return
+      activeSignature.value = sig
       checked.value = false
     },
     { immediate: true },
   )
-  const accept = useScopedMutation<string>(async (http, version) => {
-    try {
-      await http.api().POST('/api/v1/auth/consents', { body: { document_key: 'terms', version } })
-      await refreshSession()
-    } catch (err) {
-      if (errorKey(err) === 'error.conflict') await refetch()
-      throw err
-    }
-  })
+  const accept = useScopedMutation<{ document_key: string; version: string }[]>(
+    async (http, docs) => {
+      try {
+        await http.api().POST('/api/v1/auth/consents', {
+          body: { documents: docs },
+        })
+        await refreshSession()
+      } catch (err) {
+        if (errorKey(err) === 'error.conflict') await refetch()
+        throw err
+      }
+    },
+  )
   function submit() {
-    if (!checked.value || !activeVersion.value || accept.isPending.value) return
-    accept.mutate(activeVersion.value)
+    if (!checked.value || !documents.value.length || accept.isPending.value) return
+    const pending = documents.value
+      .filter((d) => !d.accepted)
+      .map((d) => ({ document_key: d.document_key, version: d.version }))
+    const payload =
+      pending.length > 0
+        ? pending
+        : documents.value.map((d) => ({ document_key: d.document_key, version: d.version }))
+    accept.mutate(payload)
   }
-  return { activeVersion, checked, error, accept, submit, refetch }
+  return { activeVersion, documents, checked, error, accept, submit, refetch }
 }
 
 export function usePublicProfile(username: () => string) {
@@ -72,7 +86,25 @@ export function useProfileEditor() {
     'preferred_school',
     'preferred_locale',
   ] as const
-  const privacy = ['show_avatar', 'show_bio', 'show_school'] as const
+  const privacy = [
+    'show_avatar',
+    'show_bio',
+    'show_school',
+    'show_badge',
+    'show_department',
+    'show_grade',
+    'show_reviews',
+    'show_resources',
+  ] as const
+  const groupCardFields = [
+    'school',
+    'grade',
+    'department',
+    'name',
+    'student_id',
+    'gender',
+    'nickname',
+  ] as const
   const draft = reactive<Record<(typeof fields)[number], string>>({
     username: '',
     display_name: '',
@@ -123,11 +155,30 @@ export function useProfileEditor() {
       await refetch({ throwOnError: true })
     },
   )
+  const groupCardSave = useScopedMutation<NonNullable<Patch['group_card_consent']>>(
+    async (http, body) => {
+      await http.api().PATCH('/api/v1/profile/me', { body: { group_card_consent: body } })
+      await refetch({ throwOnError: true })
+    },
+  )
+  const avatarSave = useScopedMutation<{ avatar_asset_id?: string; clear_avatar?: boolean }>(
+    async (http, body) => {
+      await http.api().PATCH('/api/v1/profile/me', { body })
+      client.removeQueries({ queryKey: ['public-profile'] })
+      await refetch({ throwOnError: true })
+    },
+  )
   function submitProfile() {
     if (!activeProfile.value || busy.value || !Object.keys(changes.value).length) return
     save.mutate(changes.value)
   }
-  const busy = computed(() => save.isPending.value || privacySave.isPending.value)
+  const busy = computed(
+    () =>
+      save.isPending.value ||
+      privacySave.isPending.value ||
+      groupCardSave.isPending.value ||
+      avatarSave.isPending.value,
+  )
   const dirty = computed(() => !!activeProfile.value && !!Object.keys(changes.value).length)
   return {
     activeProfile,
@@ -138,7 +189,10 @@ export function useProfileEditor() {
     submitProfile,
     save,
     privacySave,
+    groupCardSave,
+    avatarSave,
     privacy,
+    groupCardFields,
     refetch,
   }
 }

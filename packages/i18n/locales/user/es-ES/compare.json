@@ -1,0 +1,14 @@
+{
+  "compare.title": "Comparar",
+  "compare.description": "Compara hasta 4 cursos o docentes en las 5 dimensiones.",
+  "compare.add": "Comparar",
+  "compare.added": "En comparación",
+  "compare.open": "Ver comparación",
+  "compare.clear": "Limpiar todo",
+  "compare.empty": "No hay elementos aún. Abre una página de curso o docente y pulsa Comparar.",
+  "compare.radarTitle": "Gráfico de radar (5 dimensiones)",
+  "compare.tableTitle": "Desglose por dimensión",
+  "compare.dimension": "Dimensión",
+  "compare.sampleCount": "Número de reseñas",
+  "compare.recentCourses": "Cursos vistos recientemente"
+}

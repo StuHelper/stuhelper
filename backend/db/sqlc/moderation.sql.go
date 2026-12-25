@@ -59,7 +59,7 @@ func (q *Queries) LockModerationTasks(ctx context.Context, ids []string) error {
 const moderationSummary = `-- name: ModerationSummary :many
 SELECT t.category,count(*) FILTER(WHERE t.state='waiting') AS waiting,count(*) FILTER(WHERE t.state='decided') AS decided,
  count(*) FILTER(WHERE t.state='failed') AS failed
-FROM platform.moderation_tasks t JOIN core.schools s ON s.id=t.school_id LEFT JOIN core.campuses c ON c.id=t.campus_id
+FROM platform.moderation_tasks t LEFT JOIN core.schools s ON s.id=t.school_id LEFT JOIN core.campuses c ON c.id=t.campus_id
 WHERE ($1::bool OR t.module = ANY($2::text[]))
  AND ($3::text='' OR s.slug=$3)
  AND ($4::text='' OR c.slug=$4)
@@ -111,8 +111,11 @@ func (q *Queries) ModerationSummary(ctx context.Context, arg ModerationSummaryPa
 }
 
 const moderationTask = `-- name: ModerationTask :one
-SELECT (to_jsonb(t)-'reporter_id'-'decided_by'-'payload'-'search_text'||jsonb_build_object('school',s.slug,'campus',coalesce(c.slug,'')))::jsonb AS task,
- t.payload FROM platform.moderation_tasks t JOIN core.schools s ON s.id=t.school_id
+SELECT (to_jsonb(t)-'reporter_id'-'decided_by'-'payload'-'search_text'||jsonb_build_object(
+ 'school',coalesce(s.slug,'*'),
+ 'campus',CASE WHEN t.school_id IS NULL THEN '*' ELSE coalesce(c.slug,'') END
+))::jsonb AS task,
+ t.payload FROM platform.moderation_tasks t LEFT JOIN core.schools s ON s.id=t.school_id
  LEFT JOIN core.campuses c ON c.id=t.campus_id WHERE t.id=$1::text::uuid
 `
 
@@ -129,8 +132,11 @@ func (q *Queries) ModerationTask(ctx context.Context, id string) (ModerationTask
 }
 
 const moderationTasks = `-- name: ModerationTasks :many
-SELECT (to_jsonb(t)-'reporter_id'-'decided_by'-'payload'-'search_text'||jsonb_build_object('school',s.slug,'campus',coalesce(c.slug,'')))::jsonb
-FROM platform.moderation_tasks t JOIN core.schools s ON s.id=t.school_id LEFT JOIN core.campuses c ON c.id=t.campus_id
+SELECT (to_jsonb(t)-'reporter_id'-'decided_by'-'payload'-'search_text'||jsonb_build_object(
+ 'school',coalesce(s.slug,'*'),
+ 'campus',CASE WHEN t.school_id IS NULL THEN '*' ELSE coalesce(c.slug,'') END
+))::jsonb
+FROM platform.moderation_tasks t LEFT JOIN core.schools s ON s.id=t.school_id LEFT JOIN core.campuses c ON c.id=t.campus_id
 WHERE ($1::bool OR t.module = ANY($2::text[]))
  AND ($3::text='' OR s.slug=$3)
  AND ($4::text='' OR c.slug=$4)
@@ -193,7 +199,7 @@ func (q *Queries) ModerationTasks(ctx context.Context, arg ModerationTasksParams
 const queueTask = `-- name: QueueTask :one
 INSERT INTO platform.moderation_tasks(ticket_no,school_id,campus_id,module,content_kind,target_id,target_revision,
  reporter_id,category,reason,payload,search_text)
-VALUES ($1,$2::text::uuid,nullif($3::text,'')::uuid,$4,
+VALUES ($1,nullif($2::text,'')::uuid,nullif($3::text,'')::uuid,$4,
  $5,$6::text::uuid,$7,nullif($8::text,'')::uuid,
  $9,$10,$11,$12)
 RETURNING id::text

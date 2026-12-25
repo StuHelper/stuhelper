@@ -202,5 +202,20 @@
   "academic.subject.writeCourse": "Publier un avis de cours",
   "academic.subject.writeMentor": "Commenter l’encadrement",
   "academic.submitFollowUp": "Envoyer le complément",
-  "academic.teacher": "Enseignant"
+  "academic.teacher": "Enseignant",
+  "academic.dimensions.recommendation": "Recommandation",
+  "academic.dimensions.quality": "Qualité",
+  "academic.dimensions.difficulty": "Difficulté",
+  "academic.dimensions.workload": "Charge de travail",
+  "academic.dimensions.grading": "Notation",
+  "academic.editor.officialTeacherReply": "Répondre en tant qu’enseignant vérifié",
+  "academic.review.officialTeacherReply": "Enseignant vérifié",
+  "academic.teacherNotes.title": "Notes officielles de l’enseignant",
+  "academic.teacherNotes.edit": "Modifier les notes",
+  "academic.teacherNotes.empty": "Aucune note officielle pour le moment.",
+  "academic.teacherNotes.assessment": "Évaluation",
+  "academic.teacherNotes.references": "Références",
+  "academic.teacherNotes.officeHours": "Heures de permanence",
+  "academic.teacherNotes.saved": "Notes enregistrées",
+  "academic.teacherNotes.deleted": "Notes supprimées"
 }

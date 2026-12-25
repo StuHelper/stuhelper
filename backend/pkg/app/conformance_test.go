@@ -106,8 +106,8 @@ func TestConformanceClosing(t *testing.T) {
 	if u := decode[media.Upload](t, m.do("DELETE", "media/uploads/"+u.ID, "", 200)); u.State != "aborted" {
 		t.Fatal(u)
 	}
-	f.root.do("PUT", "admin/policies/legal.current_terms_version", `{"value":"v2","expected_revision":0}`, 200)
-	if !decode[appcore.Terms](t, m.do("POST", "auth/consents", `{"version":"v2"}`, 200)).Accepted {
+	publishLegalVersion(t, f.root, "terms", "v2", false)
+	if !decode[appcore.Terms](t, m.do("POST", "auth/consents", `{"document_key":"terms","version":"v2"}`, 200)).Accepted {
 		t.Fatal("closing user could not accept the new terms")
 	}
 	m.do("GET", inbox, "", 200)
@@ -158,7 +158,7 @@ func TestConformanceLateConsent(t *testing.T) {
 	for _, status := range []string{"closing", "disabled"} {
 		t.Run(status, func(t *testing.T) {
 			f := reviewClients(t)
-			f.root.do("PUT", "admin/policies/legal.current_terms_version", `{"value":"v2","expected_revision":0}`, 200)
+			publishLegalVersion(t, f.root, "terms", "v2", false)
 			ctx := t.Context()
 			var response <-chan int
 			err := pgx.BeginFunc(ctx, f.owner, func(tx pgx.Tx) error {
@@ -166,7 +166,7 @@ func TestConformanceLateConsent(t *testing.T) {
 				if _, err := tx.Exec(ctx, `UPDATE identity.users SET status=$1,closure_effective_at=CASE WHEN $1='closing' THEN now() END WHERE username='member'`, status); err != nil {
 					return err
 				}
-				response = requestStatus(f.member, "POST", "auth/consents", `{"version":"v2"}`)
+				response = requestStatus(f.member, "POST", "auth/consents", `{"document_key":"terms","version":"v2"}`)
 				f.waitBlocked(tx, 1)
 				return nil
 			})

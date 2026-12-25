@@ -23,5 +23,12 @@
   "openPlatform.actions.approve": "批准启用",
   "openPlatform.actions.suspend": "暂停应用",
   "openPlatform.actions.restore": "恢复启用",
-  "openPlatform.actions.revoke": "永久吊销"
+  "openPlatform.actions.revoke": "永久吊销",
+  "openPlatform.dailyQuota": "每日调用配额",
+  "openPlatform.saveQuota": "保存配额",
+  "openPlatform.overdueNoticesTitle": "逾期未确认的数据删除通知",
+  "openPlatform.olderThanDays": "超过天数",
+  "openPlatform.clientId": "客户端 ID",
+  "openPlatform.pendingNotices": "待确认条数",
+  "openPlatform.oldestNotice": "最早通知时间"
 }

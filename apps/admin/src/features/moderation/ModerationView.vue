@@ -10,7 +10,7 @@ import LoadState from '../../shared/ui/LoadState.vue'
 import { isModerationShortcut } from '../../shared/ui/moderationShortcuts'
 import { stateColor } from '../../shared/ui/state-color'
 import { useModerationRows } from './moderationRows'
-import type { Task } from './api'
+import { isModerationScopeReady, type Task } from './api'
 import CategoryCounts from './CategoryCounts.vue'
 import ModerationFilters from './ModerationFilters.vue'
 import ModerationBatch from './ModerationBatch.vue'
@@ -41,6 +41,7 @@ const { scope, rows, items, tasks, entries, filters, applied, submit } = useMode
 )
 const selected = ref('')
 const locked = computed(() => panelBusy.value || panelDirty.value || batchBusy.value)
+const scopeReady = computed(() => isModerationScopeReady(props.mode, scope.value))
 
 function syncLayout() {
   if (!locked.value) splitPane.value = media.matches
@@ -213,14 +214,14 @@ const entryColumns = computed(() => [
         :filters="filters"
         @update:filters="(value) => Object.assign(filters, value)"
         :mode="mode"
-        :school="scope.school"
+        :ready="scopeReady"
         :modules="categoryCounts?.modules ?? []"
         :locked="locked"
         @submit="search"
       />
-      <Empty v-if="!scope.school" :description="t('catalog.chooseSchool')" />
+      <Empty v-if="!scopeReady" :description="t('catalog.chooseSchool')" />
       <CategoryCounts
-        v-if="scope.school && queue"
+        v-if="scopeReady && queue"
         ref="categoryCounts"
         :scope="scope"
         :active="applied.category"
@@ -233,7 +234,7 @@ const entryColumns = computed(() => [
         "
       />
       <div
-        v-if="scope.school"
+        v-if="scopeReady"
         class="grid min-w-0 items-start gap-3"
         :class="splitPane && selected ? 'lg:grid-cols-[minmax(360px,460px)_minmax(0,1fr)]' : ''"
       >

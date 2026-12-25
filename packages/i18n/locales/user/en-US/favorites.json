@@ -12,5 +12,6 @@
   "favorites.migrate": "Items will move to the default folder when you delete this folder.",
   "favorites.newest": "Recently saved",
   "favorites.unavailable": "Content unavailable",
-  "capability.favorites": "My favorites"
+  "capability.favorites": "My favorites",
+  "favorites.export": "Export JSON"
 }

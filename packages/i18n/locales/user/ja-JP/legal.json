@@ -1,0 +1,21 @@
+{
+  "capability.legal": "法務・ガイド文書",
+  "legal.title": "法務文書",
+  "legal.historyTitle": "バージョン履歴",
+  "legal.viewVersions": "履歴を見る",
+  "legal.backToCurrent": "現行バージョンに戻る",
+  "legal.readFull": "全文を読む",
+  "legal.effectiveDate": "発効日：{date}",
+  "legal.digest": "公開ダイジェスト (SHA-256)",
+  "legal.fallbackNotice": "この言語の翻訳がないため、既定の中国語版を表示しています。",
+  "legal.noVersions": "公開済みのバージョンはありません。",
+  "legal.status.draft": "下書き",
+  "legal.status.published": "公開中",
+  "legal.status.archived": "アーカイブ済み",
+  "legal.readingGate.title": "投稿前の必読ガイド",
+  "legal.readingGate.description": "最後までスクロールしてお読みいただき、カウントダウン終了後に確認してください。",
+  "legal.readingGate.scrollHint": "確認を有効にするには末尾までスクロールしてください。",
+  "legal.readingGate.waitSeconds": "あと {seconds} 秒お読みください",
+  "legal.readingGate.confirm": "内容を確認しました",
+  "legal.readingGate.confirmed": "確認が完了しました"
+}

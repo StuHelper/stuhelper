@@ -100,9 +100,10 @@ type NewReview struct {
 	ReviewContent
 }
 type ReviewReply struct {
-	Body     string `json:"body" minLength:"1" maxLength:"20000"`
-	Signed   bool   `json:"signed,omitempty"`
-	ParentID string `json:"parent_id,omitempty" format:"uuid"`
+	Body         string `json:"body" minLength:"1" maxLength:"20000"`
+	Signed       bool   `json:"signed,omitempty"`
+	TeacherReply bool   `json:"teacher_reply,omitempty"`
+	ParentID     string `json:"parent_id,omitempty" format:"uuid"`
 }
 type EditReview struct {
 	Title            *string   `json:"title,omitempty" maxLength:"200"`
@@ -147,6 +148,9 @@ type Review struct {
 	TermID           string         `json:"term_id,omitempty" format:"uuid"`
 	TeacherIDs       []string       `json:"teacher_ids" nullable:"false"`
 	Signed           bool           `json:"signed"`
+	TeacherReply     bool           `json:"teacher_reply"`
+	TeacherID        string         `json:"teacher_id,omitempty" format:"uuid"`
+	TeacherName      string         `json:"teacher_name,omitempty"`
 	Author           *PublicAuthor  `json:"author,omitempty"`
 	Mine             bool           `json:"mine"`
 	Title            string         `json:"title"`

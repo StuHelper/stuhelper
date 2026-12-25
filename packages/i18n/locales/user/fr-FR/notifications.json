@@ -42,5 +42,11 @@
   "notifications.interaction.reply": "Vous avez reçu un commentaire ou une réponse",
   "notifications.report.resolved": "Votre signalement a été traité",
   "notifications.system.role_granted": "Un nouveau rôle vous a été attribué",
-  "notifications.system.role_revoked": "Votre rôle a été révoqué"
+  "notifications.system.role_revoked": "Votre rôle a été révoqué",
+  "notifications.boxes.verification": "Vérification",
+  "notifications.profile.avatar_approved": "Votre nouvel avatar a été approuvé.",
+  "notifications.profile.avatar_rejected": "Votre nouvel avatar n’a pas été approuvé.",
+  "notifications.profile.nickname_approved": "Votre nouveau nom d’affichage a été approuvé.",
+  "notifications.profile.nickname_rejected": "Votre nouveau nom d’affichage n’a pas été approuvé.",
+  "notifications.feedback.replied": "L’équipe a répondu à votre ticket."
 }

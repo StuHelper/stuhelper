@@ -168,5 +168,11 @@
   "page.moderation.filters": "Filters",
   "page.moderation.applyFilters": "Apply filters",
   "page.moderation.skip": "Skip",
-  "page.moderation.rejectHide": "Reject or hide"
+  "page.moderation.rejectHide": "Reject or hide",
+  "page.moderation.modules.profiles": "Profiles",
+  "page.moderation.taskKind.profile_avatar": "Avatar Review",
+  "page.moderation.taskKind.profile_nickname": "Display Name Review",
+  "page.moderation.currentVersion": "Current version",
+  "page.moderation.editHistory": "Edit history",
+  "page.moderation.noEditHistory": "No edit history snapshots yet"
 }

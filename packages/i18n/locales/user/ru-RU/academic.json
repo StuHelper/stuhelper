@@ -202,5 +202,20 @@
   "academic.subject.writeCourse": "Оставить отзыв о курсе",
   "academic.subject.writeMentor": "Отзыв о научном руководстве",
   "academic.submitFollowUp": "Отправить дополнение",
-  "academic.teacher": "Преподаватель"
+  "academic.teacher": "Преподаватель",
+  "academic.dimensions.recommendation": "Рекомендация",
+  "academic.dimensions.quality": "Качество",
+  "academic.dimensions.difficulty": "Сложность",
+  "academic.dimensions.workload": "Нагрузка",
+  "academic.dimensions.grading": "Оценивание",
+  "academic.editor.officialTeacherReply": "Ответить как подтверждённый преподаватель",
+  "academic.review.officialTeacherReply": "Официальный ответ преподавателя",
+  "academic.teacherNotes.title": "Официальные заметки преподавателя",
+  "academic.teacherNotes.edit": "Редактировать заметки",
+  "academic.teacherNotes.empty": "Официальных заметок пока нет.",
+  "academic.teacherNotes.assessment": "Аттестация",
+  "academic.teacherNotes.references": "Литература",
+  "academic.teacherNotes.officeHours": "Часы консультаций",
+  "academic.teacherNotes.saved": "Заметки сохранены",
+  "academic.teacherNotes.deleted": "Заметки удалены"
 }

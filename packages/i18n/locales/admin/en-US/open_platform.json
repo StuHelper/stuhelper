@@ -23,5 +23,12 @@
   "openPlatform.actions.approve": "Approve",
   "openPlatform.actions.suspend": "Suspend",
   "openPlatform.actions.restore": "Restore",
-  "openPlatform.actions.revoke": "Revoke"
+  "openPlatform.actions.revoke": "Revoke",
+  "openPlatform.dailyQuota": "Daily API Quota",
+  "openPlatform.saveQuota": "Save quota",
+  "openPlatform.overdueNoticesTitle": "Overdue Data Deletion Notices",
+  "openPlatform.olderThanDays": "Older than (days)",
+  "openPlatform.clientId": "Client ID",
+  "openPlatform.pendingNotices": "Pending notices",
+  "openPlatform.oldestNotice": "Oldest notice"
 }

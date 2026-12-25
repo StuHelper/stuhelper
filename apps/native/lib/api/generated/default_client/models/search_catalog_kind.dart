@@ -11,7 +11,8 @@ enum SearchCatalogKind {
   course("course"),
   teacher("teacher"),
   resource("resource"),
-  post("post");
+  post("post"),
+  review("review");
 
   const SearchCatalogKind(this.value);
 

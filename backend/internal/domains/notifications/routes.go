@@ -15,10 +15,10 @@ import (
 
 type Notification struct {
 	ID           string                 `json:"id" format:"uuid"`
-	Box          string                 `json:"box" enum:"interaction,review,system"`
+	Box          string                 `json:"box" enum:"interaction,review,verification,system"`
 	Kind         string                 `json:"kind" enum:"interaction,business,security,account"`
 	SourceModule string                 `json:"source_module"`
-	TargetKind   string                 `json:"target_kind" enum:"review,review_reply,resource,community_post,community_comment,group,oauth_app,role_binding,account"`
+	TargetKind   string                 `json:"target_kind"`
 	TargetID     *string                `json:"target_id" format:"uuid" nullable:"true"`
 	TargetStatus string                 `json:"target_status" enum:"accessible,owner_only,unavailable"`
 	TargetTitle  string                 `json:"target_title"`
@@ -36,9 +36,10 @@ type NotificationPage struct {
 	Next  string         `json:"next_cursor,omitempty"`
 }
 type UnreadByBox struct {
-	Interaction int64 `json:"interaction"`
-	Review      int64 `json:"review"`
-	System      int64 `json:"system"`
+	Interaction  int64 `json:"interaction"`
+	Review       int64 `json:"review"`
+	Verification int64 `json:"verification"`
+	System       int64 `json:"system"`
 }
 type UnreadSummary struct {
 	LatestUpdatedAt *time.Time  `json:"latest_updated_at,omitempty"`
@@ -51,7 +52,7 @@ type NotificationPreferences struct {
 	Revision     int32 `json:"revision"`
 }
 type listInput struct {
-	Box        string `query:"box" enum:"interaction,review,system"`
+	Box        string `query:"box" enum:"interaction,review,verification,system"`
 	UnreadOnly bool   `query:"unread_only"`
 	Cursor     string `query:"cursor" maxLength:"4096"`
 	Limit      int32  `query:"limit" default:"20" minimum:"1" maximum:"100"`
@@ -152,7 +153,7 @@ func summary(ctx context.Context, q *sqlc.Queries, uid string, days int32) (Unre
 	if r.LatestUpdatedAt.Valid {
 		latest = &r.LatestUpdatedAt.Time
 	}
-	return UnreadSummary{LatestUpdatedAt: latest, Count: r.Total, ByBox: UnreadByBox{Interaction: r.Interaction, Review: r.Review, System: r.System}}, err
+	return UnreadSummary{LatestUpdatedAt: latest, Count: r.Total, ByBox: UnreadByBox{Interaction: r.Interaction, Review: r.Review, Verification: r.Verification, System: r.System}}, err
 }
 func preferences(ctx context.Context, q *sqlc.Queries, uid string) (NotificationPreferences, error) {
 	r, err := q.NotificationPreferences(ctx, uid)
@@ -172,7 +173,7 @@ type itemInput struct {
 type notificationReadAllInput struct {
 	Mutation
 	Body *struct {
-		Box string `json:"box,omitempty" enum:"interaction,review,system"`
+		Box string `json:"box,omitempty" enum:"interaction,review,verification,system"`
 	}
 }
 type notificationPreferencesInput struct {

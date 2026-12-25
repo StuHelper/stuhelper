@@ -202,5 +202,20 @@
   "academic.subject.writeCourse": "Post a course review",
   "academic.subject.writeMentor": "Write a mentor comment",
   "academic.submitFollowUp": "Submit follow-up",
-  "academic.teacher": "Teacher"
+  "academic.teacher": "Teacher",
+  "academic.dimensions.recommendation": "Recommendation",
+  "academic.dimensions.quality": "Quality",
+  "academic.dimensions.difficulty": "Difficulty",
+  "academic.dimensions.workload": "Workload",
+  "academic.dimensions.grading": "Grading",
+  "academic.editor.officialTeacherReply": "Reply as verified teacher",
+  "academic.review.officialTeacherReply": "Verified Teacher",
+  "academic.teacherNotes.title": "Official Course Notes",
+  "academic.teacherNotes.edit": "Edit course notes",
+  "academic.teacherNotes.empty": "No official course notes yet.",
+  "academic.teacherNotes.assessment": "Assessment",
+  "academic.teacherNotes.references": "References",
+  "academic.teacherNotes.officeHours": "Office hours",
+  "academic.teacherNotes.saved": "Course notes saved",
+  "academic.teacherNotes.deleted": "Course notes deleted"
 }

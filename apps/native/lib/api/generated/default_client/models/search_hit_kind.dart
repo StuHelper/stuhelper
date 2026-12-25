@@ -10,7 +10,8 @@ enum SearchHitKind {
   course("course"),
   teacher("teacher"),
   resource("resource"),
-  post("post");
+  post("post"),
+  review("review");
 
   const SearchHitKind(this.value);
 

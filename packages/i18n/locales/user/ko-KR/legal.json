@@ -1,0 +1,21 @@
+{
+  "capability.legal": "법적 문서 및 안내",
+  "legal.title": "법적 문서",
+  "legal.historyTitle": "버전 기록",
+  "legal.viewVersions": "버전 기록",
+  "legal.backToCurrent": "현재 버전으로 돌아가기",
+  "legal.readFull": "전문 보기",
+  "legal.effectiveDate": "시행일: {date}",
+  "legal.digest": "게시 다이제스트 (SHA-256)",
+  "legal.fallbackNotice": "현재 언어 번역이 없어 기본 중국어 버전을 표시합니다.",
+  "legal.noVersions": "게시된 버전이 아직 없습니다.",
+  "legal.status.draft": "초안",
+  "legal.status.published": "게시됨",
+  "legal.status.archived": "보관됨",
+  "legal.readingGate.title": "작성 전 필수 안내",
+  "legal.readingGate.description": "끝까지 스크롤하여 읽은 뒤 카운트다운이 끝나면 확인해 주세요.",
+  "legal.readingGate.scrollHint": "확인 버튼을 활성화하려면 끝까지 스크롤하세요.",
+  "legal.readingGate.waitSeconds": "계속 읽어 주세요 ({seconds}초 남음)",
+  "legal.readingGate.confirm": "모두 읽고 확인했습니다",
+  "legal.readingGate.confirmed": "읽기 확인이 완료되었습니다"
+}

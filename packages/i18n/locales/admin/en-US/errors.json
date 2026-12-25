@@ -8,5 +8,8 @@
   "error.guard_challenge": "Complete the security check",
   "error.rate_limited": "Too many requests. Try again later.",
   "error.not_found": "Requested resource not found",
-  "error.consent_required": "Accept the current terms of use to continue"
+  "error.consent_required": "Accept the current terms of use to continue",
+  "error.eligibility_required": "Eligibility requirements not met",
+  "error.entitlement_required": "Entitlement required for this resource",
+  "error.reading_required": "Mandatory reading confirmation required"
 }

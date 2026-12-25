@@ -1,0 +1,44 @@
+-- name: CoreOverviewModerationStats :many
+SELECT
+    t.module,
+    count(*)::bigint AS waiting_count,
+    min(t.created_at)::timestamptz AS oldest_pending_at
+FROM platform.moderation_tasks t
+LEFT JOIN core.schools s ON s.id = t.school_id
+WHERE t.state = 'waiting'
+  AND (sqlc.arg(school)::text = '' OR s.slug = sqlc.arg(school)::text)
+  AND (sqlc.arg(all_modules)::boolean OR t.module = ANY(sqlc.arg(modules)::text[]))
+GROUP BY t.module
+ORDER BY t.module ASC;
+
+-- name: CoreOverviewGlobalCounts :one
+SELECT
+    (SELECT count(*)::bigint FROM identity.users WHERE status = 'closing' AND closure_effective_at > now()) AS closing_accounts,
+    (SELECT min(closure_requested_at)::timestamptz FROM identity.users WHERE status = 'closing' AND closure_effective_at > now()) AS oldest_closing_at,
+    (SELECT count(*)::bigint FROM platform.feedback_tickets WHERE state IN ('new','processing')) AS open_feedback_tickets,
+    (SELECT min(received_at)::timestamptz FROM platform.feedback_tickets WHERE state IN ('new','processing')) AS oldest_feedback_at,
+    (SELECT count(*)::bigint FROM platform.oauth_apps WHERE state = 'pending') AS pending_oauth_apps,
+    (SELECT min(created_at)::timestamptz FROM platform.oauth_apps WHERE state = 'pending') AS oldest_oauth_app_at,
+    (SELECT count(*)::bigint FROM platform.oauth_deletion_notices WHERE acknowledgement = 'pending' AND created_at <= now() - interval '7 days') AS overdue_oauth_notices,
+    (SELECT min(created_at)::timestamptz FROM platform.oauth_deletion_notices WHERE acknowledgement = 'pending' AND created_at <= now() - interval '7 days') AS oldest_overdue_notice_at;
+
+-- name: ReadAccountCoreSummary :one
+SELECT
+    u.id::text AS user_id,
+    u.username,
+    u.display_name,
+    u.status,
+    u.preferred_school,
+    u.created_at,
+    u.closure_effective_at,
+    (SELECT count(*)::bigint FROM core.reviews r WHERE r.author_id = u.id AND r.state <> 'withdrawn') AS review_count,
+    (SELECT count(*)::bigint FROM core.resources r WHERE r.uploader_id = u.id AND r.state NOT IN ('withdrawn','removed')) AS resource_count,
+    (SELECT count(*)::bigint FROM core.community_posts p WHERE p.author_id = u.id AND p.state <> 'withdrawn') AS post_count,
+    (SELECT count(*)::bigint FROM core.community_comments c WHERE c.author_id = u.id AND c.state <> 'withdrawn') AS comment_count,
+    (SELECT count(*)::bigint FROM core.group_members gm WHERE gm.user_id = u.id AND gm.status = 'active') AS group_count,
+    (SELECT count(*)::bigint FROM core.favorite_items fi WHERE fi.owner_id = u.id) AS favorite_count,
+    (SELECT count(*)::bigint FROM identity.sessions s WHERE s.user_id = u.id AND s.revoked_at IS NULL AND coalesce(s.refresh_expires_at, s.expires_at) > now()) AS active_session_count,
+    (SELECT count(*)::bigint FROM platform.oauth_user_grants g WHERE g.user_id = u.id) AS oauth_grant_count,
+    (SELECT count(*)::bigint FROM platform.feedback_tickets ft WHERE ft.reporter_id = u.id) AS feedback_ticket_count
+FROM identity.users u
+WHERE u.id = sqlc.arg(uid)::text::uuid;

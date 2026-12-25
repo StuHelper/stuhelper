@@ -26,5 +26,15 @@
   "profile.taken": "该用户名已被使用，请换一个。",
   "profile.title": "个人资料",
   "profile.unsaved": "有未保存的修改",
-  "profile.visibilityHint": "选择在公开主页上展示的信息。"
+  "profile.visibilityHint": "选择在公开主页上展示的信息。",
+  "profile.avatarUpload": "上传托管头像",
+  "profile.uploadAvatar": "上传头像",
+  "profile.clearAvatar": "清除头像",
+  "profile.reviewState.pending": "审核中",
+  "profile.reviewState.rejected": "未通过审核",
+  "profile.show_badge": "在公开主页展示认证徽标",
+  "profile.show_department": "在公开主页展示院系信息",
+  "profile.show_grade": "在公开主页展示年级信息",
+  "profile.show_reviews": "在公开主页展示实名评价列表",
+  "profile.show_resources": "在公开主页展示上传资料列表"
 }

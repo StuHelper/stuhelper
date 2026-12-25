@@ -6,7 +6,12 @@ part 'unread_by_box.g.dart';
 
 @JsonSerializable(explicitToJson: true, includeIfNull: true, disallowUnrecognizedKeys: true)
 class UnreadByBox {
-  const UnreadByBox({required this.interaction, required this.review, required this.system});
+  const UnreadByBox({
+    required this.interaction,
+    required this.review,
+    required this.system,
+    required this.verification,
+  });
 
   factory UnreadByBox.fromJson(Map<String, Object?> json) => _$UnreadByBoxFromJson(json);
 
@@ -34,6 +39,14 @@ class UnreadByBox {
   )
   final int system;
 
+  @JsonKey(
+    required: true,
+    disallowNullValue: true,
+    fromJson: UnreadByBox._read_verification,
+    toJson: UnreadByBox._write_verification,
+  )
+  final int verification;
+
   static int _read_interaction(Object? value) => _readJsonInteger(value);
 
   static Object? _write_interaction(int value) => value;
@@ -45,6 +58,10 @@ class UnreadByBox {
   static int _read_system(Object? value) => _readJsonInteger(value);
 
   static Object? _write_system(int value) => value;
+
+  static int _read_verification(Object? value) => _readJsonInteger(value);
+
+  static Object? _write_verification(int value) => value;
 
   Map<String, Object?> toJson() => _$UnreadByBoxToJson(this);
 }

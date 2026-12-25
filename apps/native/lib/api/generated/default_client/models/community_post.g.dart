@@ -22,6 +22,7 @@ CommunityPostObject _$CommunityPostObjectFromJson(Map<String, dynamic> json) {
       'images',
       'like_count',
       'liked',
+      'linked_card',
       'linked_id',
       'linked_kind',
       'linked_short_code',
@@ -77,6 +78,7 @@ CommunityPostObject _$CommunityPostObjectFromJson(Map<String, dynamic> json) {
       'images',
       'like_count',
       'liked',
+      'linked_card',
       'linked_id',
       'linked_kind',
       'linked_short_code',
@@ -114,6 +116,11 @@ CommunityPostObject _$CommunityPostObjectFromJson(Map<String, dynamic> json) {
         .toList(),
     likeCount: CommunityPostObject._read_likeCount(json['like_count']),
     liked: json['liked'] as bool,
+    linkedCard: json['linked_card'] == null
+        ? null
+        : CommunityLinkedCard.fromJson(
+            json['linked_card'] as Map<String, dynamic>,
+          ),
     linkedId: json['linked_id'] as String?,
     linkedKind: json['linked_kind'] as String?,
     linkedShortCode: json['linked_short_code'] as String?,
@@ -156,6 +163,7 @@ Map<String, dynamic> _$CommunityPostObjectToJson(
   'images': instance.images.map((e) => e.toJson()).toList(),
   'like_count': ?CommunityPostObject._write_likeCount(instance.likeCount),
   'liked': instance.liked,
+  'linked_card': ?instance.linkedCard?.toJson(),
   'linked_id': ?instance.linkedId,
   'linked_kind': ?instance.linkedKind,
   'linked_short_code': ?instance.linkedShortCode,

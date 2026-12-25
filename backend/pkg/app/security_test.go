@@ -133,7 +133,7 @@ func TestRequestChecks(t *testing.T) {
 		t.Fatal(w.Body.String())
 	}
 	c.headers = nil
-	c.do("POST", "auth/consents", `{"version":"2026-01"}`, 200)
+	c.do("POST", "auth/consents", defaultConsentsBody, 200)
 	call("", 200)
 }
 

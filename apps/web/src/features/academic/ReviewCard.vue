@@ -145,6 +145,9 @@ const composing = ref(false)
         </h3>
         <p class="review-byline">
           <bdi class="review-name">{{ authorName(review) }}</bdi>
+          <StatusTag v-if="review.teacher_reply" tone="info">
+            {{ t('academic.review.officialTeacherReply') }}
+          </StatusTag>
           <StatusTag v-if="review.featured" tone="success">
             {{ t('academic.review.featured') }}
           </StatusTag>

@@ -30,6 +30,14 @@ func Ticket() (string, error) {
 	return fmt.Sprintf("RV%s%06d", time.Now().UTC().Format("060102"), n.Int64()), nil
 }
 
+func FeedbackTicket() (string, error) {
+	n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("FB%s%06d", time.Now().UTC().Format("060102"), n.Int64()), nil
+}
+
 // A nested pgx transaction is a savepoint. Only the named uniqueness violation
 // is retryable. A different constraint failure must reach the outer transaction.
 func Insert(ctx context.Context, tx pgx.Tx, constraint string, generate func() (string, error), insert func(pgx.Tx, string) (string, error)) (string, error) {

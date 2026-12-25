@@ -177,7 +177,7 @@ WITH changed AS (DELETE FROM core.community_post_likes WHERE post_id=sqlc.arg(po
 -- name: LockCommunityPostByCode :one
 SELECT p.id::text AS id,p.short_code,p.state,p.revision,p.author_id::text AS author_id,p.school_id::text AS school_id,
     coalesce(p.campus_id::text,'')::text AS campus_id,s.slug,coalesce(c.slug,'') AS campus,
- p.title,p.body,p.anonymous,p.locked,p.zone,p.mutual_aid,p.linked_kind,
+ p.title,p.body,p.anonymous,p.locked,p.zone,p.channel,p.mutual_aid,p.linked_kind,
     coalesce(p.linked_id::text,'')::text AS linked_id
  FROM core.community_posts p JOIN core.schools s ON s.id=p.school_id LEFT JOIN core.campuses c ON c.id=p.campus_id
     WHERE p.short_code=sqlc.arg(code)::text FOR UPDATE OF p;
@@ -185,7 +185,7 @@ SELECT p.id::text AS id,p.short_code,p.state,p.revision,p.author_id::text AS aut
 -- name: LockCommunityPost :one
 SELECT p.id::text AS id,p.short_code,p.state,p.revision,p.author_id::text AS author_id,p.school_id::text AS school_id,
     coalesce(p.campus_id::text,'')::text AS campus_id,s.slug,coalesce(c.slug,'') AS campus,
- p.title,p.body,p.anonymous,p.locked,p.zone,p.mutual_aid,p.linked_kind,
+ p.title,p.body,p.anonymous,p.locked,p.zone,p.channel,p.mutual_aid,p.linked_kind,
     coalesce(p.linked_id::text,'')::text AS linked_id
  FROM core.community_posts p JOIN core.schools s ON s.id=p.school_id LEFT JOIN core.campuses c ON c.id=p.campus_id
     WHERE p.id=sqlc.arg(id)::text::uuid FOR UPDATE OF p;
@@ -193,7 +193,7 @@ SELECT p.id::text AS id,p.short_code,p.state,p.revision,p.author_id::text AS aut
 -- name: LockCommunityPostForComment :one
 SELECT p.id::text AS id,p.short_code,p.state,p.revision,p.author_id::text AS author_id,p.school_id::text AS school_id,
     coalesce(p.campus_id::text,'')::text AS campus_id,s.slug,coalesce(c.slug,'') AS campus,
- p.title,p.body,p.anonymous,p.locked,p.zone,p.mutual_aid,p.linked_kind,
+ p.title,p.body,p.anonymous,p.locked,p.zone,p.channel,p.mutual_aid,p.linked_kind,
     coalesce(p.linked_id::text,'')::text AS linked_id
  FROM core.community_posts p JOIN core.schools s ON s.id=p.school_id LEFT JOIN core.campuses c ON c.id=p.campus_id
     WHERE p.id=(SELECT post_id FROM core.community_comments WHERE id=sqlc.arg(id)::text::uuid) FOR UPDATE OF p;
@@ -232,20 +232,30 @@ WITH bound AS (UPDATE core.media_assets SET state='active',module='community',ta
     sqlc.arg(sort_order)::int FROM bound;
 
 -- name: CommunityLinkAvailable :one
-SELECT core.community_link_available(sqlc.arg(school_id)::text::uuid,sqlc.arg(kind)::text,sqlc.arg(id)::text::uuid)::boolean;
+SELECT core.community_link_available(sqlc.arg(school_id)::text::uuid,sqlc.arg(kind)::text,sqlc.arg(id)::text::uuid,sqlc.arg(ext_avail)::boolean)::boolean;
+
+-- name: SyncCommunityExtLinkAvailability :execrows
+UPDATE core.community_posts
+SET linked_ext_available = sqlc.arg(available)::boolean,
+    revision = revision + 1,
+    updated_at = now()
+WHERE linked_kind = sqlc.arg(kind)::text
+  AND linked_id = sqlc.arg(target_id)::text::uuid
+  AND linked_ext_available IS DISTINCT FROM sqlc.arg(available)::boolean;
 
 -- name: CreateCommunityPost :one
-INSERT INTO core.community_posts(short_code,school_id,campus_id,zone,channel,author_id,anonymous,state,title,body,tags,linked_kind,linked_id,mutual_aid,published_at)
+INSERT INTO core.community_posts(short_code,school_id,campus_id,zone,channel,author_id,anonymous,state,title,body,tags,linked_kind,linked_id,linked_ext_available,mutual_aid,published_at)
  VALUES(sqlc.arg(code)::text,sqlc.arg(school_id)::text::uuid,nullif(sqlc.arg(campus)::text,'')::uuid,sqlc.arg(zone)::text,
     sqlc.arg(channel)::text,sqlc.arg(uid)::text::uuid,sqlc.arg(anonymous)::boolean,sqlc.arg(state)::text,sqlc.arg(title)::text,
     sqlc.arg(body)::text,coalesce(sqlc.arg(tags)::text[],'{}'),sqlc.arg(linked_kind)::text,
-    nullif(sqlc.arg(linked_id)::text,'')::uuid,sqlc.arg(mutual_aid)::jsonb,CASE
+    nullif(sqlc.arg(linked_id)::text,'')::uuid,sqlc.arg(linked_ext_available)::boolean,sqlc.arg(mutual_aid)::jsonb,CASE
     WHEN sqlc.arg(state)::text='published' THEN now() END) RETURNING id::text;
 
 -- name: UpdateCommunityPost :exec
 UPDATE core.community_posts SET title=sqlc.arg(title)::text,body=sqlc.arg(body)::text,tags=coalesce(sqlc.arg(tags)::text[],tags),
     anonymous=sqlc.arg(anonymous)::boolean,linked_kind=sqlc.arg(linked_kind)::text,
-    linked_id=nullif(sqlc.arg(linked_id)::text,'')::uuid,mutual_aid=sqlc.arg(mutual_aid)::jsonb,state=sqlc.arg(state)::text,
+    linked_id=nullif(sqlc.arg(linked_id)::text,'')::uuid,linked_ext_available=sqlc.arg(linked_ext_available)::boolean,
+    mutual_aid=sqlc.arg(mutual_aid)::jsonb,state=sqlc.arg(state)::text,
  revision=revision+1,updated_at=now() WHERE id=sqlc.arg(id)::text::uuid;
 
 -- name: FailCommunityPostTasks :exec
@@ -275,7 +285,7 @@ END;
 
 -- name: CommunityPostDetail :one
 SELECT (CASE WHEN p.author_id<>sqlc.arg(viewer)::text::uuid AND NOT core.community_link_available(p.school_id,p.linked_kind,
-    p.linked_id) THEN
+    p.linked_id,p.linked_ext_available) THEN
  jsonb_build_object('id',p.id,'short_code',p.short_code,'school',s.slug,'unavailable_reason','linked_target_unavailable')
  ELSE to_jsonb(p)-'school_slug'-'author_id'-'search_tsv'||jsonb_build_object('school',s.slug,'campus',coalesce(c.slug,''),'mine',
     p.author_id=sqlc.arg(viewer)::text::uuid,
@@ -284,7 +294,7 @@ SELECT (CASE WHEN p.author_id<>sqlc.arg(viewer)::text::uuid AND NOT core.communi
  THEN jsonb_build_object('username',u.username,'display_name',u.display_name,'avatar_url',
  CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END,
  'unavailable_reason',CASE WHEN NOT core.community_link_available(p.school_id,p.linked_kind,
-    p.linked_id) THEN 'linked_target_unavailable' END,
+    p.linked_id,p.linked_ext_available) THEN 'linked_target_unavailable' END,
  'mutual_aid',CASE WHEN p.author_id=sqlc.arg(viewer)::text::uuid OR (p.state='published'
     AND coalesce(p.mutual_aid->>'status','open') IN ('open','in_progress') AND u.status='active' AND (u.closure_effective_at IS NULL
     OR u.closure_effective_at>now())) THEN p.mutual_aid ELSE p.mutual_aid-'contact_hint' END,
@@ -312,7 +322,7 @@ SELECT (to_jsonb(p)-'school_slug'-'author_id'-'search_tsv'||jsonb_build_object('
  THEN jsonb_build_object('username',u.username,'display_name',u.display_name,'avatar_url',
  CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END,
  'unavailable_reason',CASE WHEN NOT core.community_link_available(p.school_id,p.linked_kind,
-    p.linked_id) THEN 'linked_target_unavailable' END,
+    p.linked_id,p.linked_ext_available) THEN 'linked_target_unavailable' END,
  'mutual_aid',p.mutual_aid,
  'linked_title',CASE p.linked_kind
    WHEN 'course' THEN (SELECT name FROM core.courses WHERE id=p.linked_id)
@@ -338,7 +348,7 @@ SELECT (to_jsonb(p)-'school_slug'-'author_id'-'search_tsv'||jsonb_build_object('
  THEN jsonb_build_object('username',u.username,'display_name',u.display_name,'avatar_url',
  CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END,
  'unavailable_reason',CASE WHEN NOT core.community_link_available(p.school_id,p.linked_kind,
-    p.linked_id) THEN 'linked_target_unavailable' END,
+    p.linked_id,p.linked_ext_available) THEN 'linked_target_unavailable' END,
  'mutual_aid',CASE WHEN p.author_id=sqlc.arg(viewer)::text::uuid THEN p.mutual_aid ELSE p.mutual_aid-'contact_hint' END,
  'linked_title',CASE p.linked_kind
    WHEN 'course' THEN (SELECT name FROM core.courses WHERE id=p.linked_id)
@@ -370,7 +380,7 @@ SELECT (to_jsonb(p)-'school_slug'-'author_id'-'search_tsv'||jsonb_build_object('
  THEN jsonb_build_object('username',u.username,'display_name',u.display_name,'avatar_url',
  CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END,
  'unavailable_reason',CASE WHEN NOT core.community_link_available(p.school_id,p.linked_kind,
-    p.linked_id) THEN 'linked_target_unavailable' END,
+    p.linked_id,p.linked_ext_available) THEN 'linked_target_unavailable' END,
  'mutual_aid',CASE WHEN p.author_id=sqlc.arg(viewer)::text::uuid THEN p.mutual_aid ELSE p.mutual_aid-'contact_hint' END,
  'linked_title',CASE p.linked_kind
    WHEN 'course' THEN (SELECT name FROM core.courses WHERE id=p.linked_id)
@@ -409,7 +419,7 @@ SELECT (to_jsonb(p)-'school_slug'-'author_id'-'search_tsv'||jsonb_build_object('
  THEN jsonb_build_object('username',u.username,'display_name',u.display_name,'avatar_url',
  CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END,
  'unavailable_reason',CASE WHEN NOT core.community_link_available(p.school_id,p.linked_kind,
-    p.linked_id) THEN 'linked_target_unavailable' END,
+    p.linked_id,p.linked_ext_available) THEN 'linked_target_unavailable' END,
  'mutual_aid',p.mutual_aid,
  'linked_title',CASE p.linked_kind
    WHEN 'course' THEN (SELECT name FROM core.courses WHERE id=p.linked_id)
@@ -441,7 +451,7 @@ SELECT (to_jsonb(p)-'school_slug'-'author_id'-'search_tsv'||jsonb_build_object('
  THEN jsonb_build_object('username',u.username,'display_name',u.display_name,'avatar_url',
  CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END,
  'unavailable_reason',CASE WHEN NOT core.community_link_available(p.school_id,p.linked_kind,
-    p.linked_id) THEN 'linked_target_unavailable' END,
+    p.linked_id,p.linked_ext_available) THEN 'linked_target_unavailable' END,
  'mutual_aid',p.mutual_aid,
  'linked_title',CASE p.linked_kind
    WHEN 'course' THEN (SELECT name FROM core.courses WHERE id=p.linked_id)
@@ -480,7 +490,7 @@ SELECT (to_jsonb(p)-'school_slug'-'author_id'-'search_tsv'||jsonb_build_object('
  THEN jsonb_build_object('username',u.username,'display_name',u.display_name,'avatar_url',
  CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END,
  'unavailable_reason',CASE WHEN NOT core.community_link_available(p.school_id,p.linked_kind,
-    p.linked_id) THEN 'linked_target_unavailable' END,
+    p.linked_id,p.linked_ext_available) THEN 'linked_target_unavailable' END,
  'mutual_aid',p.mutual_aid,
  'linked_title',CASE p.linked_kind
    WHEN 'course' THEN (SELECT name FROM core.courses WHERE id=p.linked_id)
@@ -513,7 +523,7 @@ SELECT (to_jsonb(p)-'school_slug'-'author_id'-'search_tsv'||jsonb_build_object('
  THEN jsonb_build_object('username',u.username,'display_name',u.display_name,'avatar_url',
  CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END,
  'unavailable_reason',CASE WHEN NOT core.community_link_available(p.school_id,p.linked_kind,
-    p.linked_id) THEN 'linked_target_unavailable' END,
+    p.linked_id,p.linked_ext_available) THEN 'linked_target_unavailable' END,
  'mutual_aid',p.mutual_aid,
  'linked_title',CASE p.linked_kind
    WHEN 'course' THEN (SELECT name FROM core.courses WHERE id=p.linked_id)

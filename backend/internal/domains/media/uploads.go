@@ -48,7 +48,7 @@ type createUpload struct {
 	School string `query:"school" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
 	Key    string `header:"Idempotency-Key" required:"true"`
 	Body   struct {
-		Purpose  string `json:"purpose" enum:"resource_file,community_image"`
+		Purpose  string `json:"purpose" enum:"resource_file,community_image,profile_avatar,feedback_attachment"`
 		Filename string `json:"filename"`
 		Size     int64  `json:"declared_size" minimum:"1"`
 		SHA      string `json:"expected_sha256,omitempty" pattern:"^[0-9a-f]{64}$"`
@@ -214,7 +214,19 @@ func (e *Extension) create(ctx context.Context, a *app.API, in *createUpload) (U
 	})
 }
 func allowsUpload(l attachment.Limits, u Upload, purpose string) bool {
-	return l.Allows(u.MIME, u.Filename) && (purpose == "resource_file" || attachment.RasterImage(u.MIME))
+	if !l.Allows(u.MIME, u.Filename) {
+		return false
+	}
+	switch purpose {
+	case "resource_file":
+		return true
+	case "community_image", "profile_avatar":
+		return attachment.RasterImage(u.MIME)
+	case "feedback_attachment":
+		return attachment.RasterImage(u.MIME) || u.MIME == "application/pdf" || u.MIME == "text/plain"
+	default:
+		return false
+	}
 }
 
 func attach(ctx context.Context, tx pgx.Tx, u *Upload, uid, purpose, blob string) error {

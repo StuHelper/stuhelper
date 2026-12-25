@@ -8,6 +8,7 @@ part 'list_notifications_box.g.dart';
 enum ListNotificationsBox {
   interaction("interaction"),
   review("review"),
+  verification("verification"),
   system("system");
 
   const ListNotificationsBox(this.value);

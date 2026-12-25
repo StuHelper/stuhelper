@@ -1,0 +1,19 @@
+{
+  "capability.overview": "运营总览",
+  "overview.title": "运营总览",
+  "overview.description": "聚合当前管理员权限范围内的待办审核队列、用户注销、反馈工单与模块运行状态。",
+  "overview.oldestPending": "存在积压待处理事项，最早产生于 {time}",
+  "overview.healthTitle": "能力模块状态",
+  "overview.capability": "能力标识",
+  "overview.enabled": "已启用",
+  "overview.disabled": "未启用",
+  "overview.cards.moderation.reviews": "待审评课任务",
+  "overview.cards.moderation.resources": "待审资料任务",
+  "overview.cards.moderation.community": "待审社区任务",
+  "overview.cards.moderation.groups": "待审群组任务",
+  "overview.cards.moderation.profiles": "待审头像/昵称",
+  "overview.cards.feedback.open": "未解决反馈工单",
+  "overview.cards.closures.actionable": "冷静期注销工单",
+  "overview.cards.open_platform.pending_apps": "待审开放平台应用",
+  "overview.cards.open_platform.overdue_notices": "逾期数据删除通知"
+}

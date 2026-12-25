@@ -9,5 +9,8 @@
   "error.network": "Error de conexión. Comprueba tu red y vuelve a intentarlo.",
   "error.not_found": "No se encontró el recurso solicitado",
   "error.rate_limited": "Demasiadas solicitudes. Inténtalo más tarde.",
-  "error.unauthorized": "Comprueba tus datos o vuelve a iniciar sesión"
+  "error.unauthorized": "Comprueba tus datos o vuelve a iniciar sesión",
+  "error.eligibility_required": "No cumples los requisitos de elegibilidad para esta acción.",
+  "error.entitlement_required": "Se requiere un derecho de acceso para este recurso.",
+  "error.reading_required": "Completa primero la confirmación de lectura obligatoria."
 }

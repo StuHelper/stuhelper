@@ -29,6 +29,7 @@ type OAuthApp struct {
 	RedirectURIs   []string  `json:"redirect_uris" nullable:"false"`
 	AllowedScopes  []string  `json:"allowed_scopes" nullable:"false"`
 	GrantTypes     []string  `json:"grant_types" nullable:"false"`
+	DailyQuota     int32     `json:"daily_quota"`
 	State          string    `json:"state" enum:"pending,active,suspended,revoked"`
 	DecisionReason string    `json:"decision_reason"`
 	Revision       int32     `json:"revision"`
@@ -86,6 +87,21 @@ type AdminAppStateBody struct {
 	Action string `json:"action" enum:"approve,suspend,restore,revoke"`
 }
 
+type AdminAppQuotaBody struct {
+	app.ExpectedRevision
+	app.ReasonInput
+	DailyQuota int32 `json:"daily_quota" minimum:"100" maximum:"1000000"`
+}
+
+type OverdueNoticeApp struct {
+	AppID           string    `json:"app_id" format:"uuid"`
+	ClientID        string    `json:"client_id"`
+	Name            string    `json:"name"`
+	State           string    `json:"state"`
+	PendingCount    int64     `json:"pending_count"`
+	OldestCreatedAt time.Time `json:"oldest_created_at"`
+}
+
 type appCursor struct {
 	At time.Time
 	ID string
@@ -122,6 +138,7 @@ var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 func toOAuthApp(
 	id, ownerID, ownerUsername, clientID, name, description, homepageURL, clientType, secretPrefix string,
 	redirectURIs, allowedScopes, grantTypes []string,
+	dailyQuota int32,
 	state, decisionReason string,
 	revision int32,
 	createdAt, updatedAt pgtype.Timestamptz,
@@ -131,6 +148,7 @@ func toOAuthApp(
 		Name: name, Description: description, HomepageURL: homepageURL, ClientType: clientType,
 		SecretPrefix: secretPrefix, RedirectURIs: nonNilSlice(redirectURIs),
 		AllowedScopes: nonNilSlice(allowedScopes), GrantTypes: nonNilSlice(grantTypes),
+		DailyQuota: dailyQuota,
 		State: state, DecisionReason: decisionReason, Revision: revision,
 		CreatedAt: createdAt.Time, UpdatedAt: updatedAt.Time,
 	}
@@ -176,7 +194,7 @@ func (e *Extension) registerApps(a *app.API) {
 			page.Items = append(page.Items, toOAuthApp(
 				r.ID, r.OwnerID, "", r.ClientID, r.Name, r.Description, r.HomepageUrl,
 				r.ClientType, r.SecretPrefix, r.RedirectUris, r.AllowedScopes, r.GrantTypes,
-				r.State, r.DecisionReason, r.Revision, r.CreatedAt, r.UpdatedAt,
+				r.DailyQuota, r.State, r.DecisionReason, r.Revision, r.CreatedAt, r.UpdatedAt,
 			))
 		}
 		return reply(page, nil)
@@ -218,7 +236,7 @@ func (e *Extension) registerApps(a *app.API) {
 			if err != nil {
 				return OAuthApp{}, err
 			}
-			scopes, err := validateAllowedScopes(in.Body.AllowedScopes, in.Body.ClientType, grants)
+			scopes, err := validateAllowedScopesWith(in.Body.AllowedScopes, in.Body.ClientType, grants, e.effectiveScopes(), e.effectiveClientCredentialsScopes())
 			if err != nil {
 				return OAuthApp{}, err
 			}
@@ -276,7 +294,7 @@ func (e *Extension) registerApps(a *app.API) {
 			return toOAuthApp(
 				r.ID, r.OwnerID, "", r.ClientID, r.Name, r.Description, r.HomepageUrl,
 				r.ClientType, r.SecretPrefix, r.RedirectUris, r.AllowedScopes, r.GrantTypes,
-				r.State, r.DecisionReason, r.Revision, r.CreatedAt, r.UpdatedAt,
+				r.DailyQuota, r.State, r.DecisionReason, r.Revision, r.CreatedAt, r.UpdatedAt,
 			), nil
 		}))
 		if err == nil && res != nil && plainSecret != "" {
@@ -344,13 +362,13 @@ func (e *Extension) registerApps(a *app.API) {
 			scopes := locked.AllowedScopes
 			if in.Body.AllowedScopes != nil {
 				var err error
-				scopes, err = validateAllowedScopes(*in.Body.AllowedScopes, locked.ClientType, grants)
+				scopes, err = validateAllowedScopesWith(*in.Body.AllowedScopes, locked.ClientType, grants, e.effectiveScopes(), e.effectiveClientCredentialsScopes())
 				if err != nil {
 					return OAuthApp{}, err
 				}
 			} else {
 				// Re-validate existing scopes against updated grants.
-				if _, err := validateAllowedScopes(scopes, locked.ClientType, grants); err != nil {
+				if _, err := validateAllowedScopesWith(scopes, locked.ClientType, grants, e.effectiveScopes(), e.effectiveClientCredentialsScopes()); err != nil {
 					return OAuthApp{}, err
 				}
 			}
@@ -445,7 +463,7 @@ func (e *Extension) registerApps(a *app.API) {
 			return toOAuthApp(
 				r.ID, r.OwnerID, "", r.ClientID, r.Name, r.Description, r.HomepageUrl,
 				r.ClientType, r.SecretPrefix, r.RedirectUris, r.AllowedScopes, r.GrantTypes,
-				r.State, r.DecisionReason, r.Revision, r.CreatedAt, r.UpdatedAt,
+				r.DailyQuota, r.State, r.DecisionReason, r.Revision, r.CreatedAt, r.UpdatedAt,
 			), nil
 		}))
 	})
@@ -496,7 +514,7 @@ func (e *Extension) registerApps(a *app.API) {
 			return toOAuthApp(
 				r.ID, r.OwnerID, "", r.ClientID, r.Name, r.Description, r.HomepageUrl,
 				r.ClientType, r.SecretPrefix, r.RedirectUris, r.AllowedScopes, r.GrantTypes,
-				r.State, r.DecisionReason, r.Revision, r.CreatedAt, r.UpdatedAt,
+				r.DailyQuota, r.State, r.DecisionReason, r.Revision, r.CreatedAt, r.UpdatedAt,
 			), nil
 		}))
 		if err == nil && res != nil && plainSecret != "" {
@@ -586,6 +604,13 @@ func (e *Extension) registerApps(a *app.API) {
 			if err := q.RevokeOAuthTokensForAppUser(ctx, sqlc.RevokeOAuthTokensForAppUserParams{AppID: in.ID, UserID: uid}); err != nil {
 				return err
 			}
+			if err := q.InsertDeletionNotice(ctx, sqlc.InsertDeletionNoticeParams{
+				AppID:   in.ID,
+				UserRef: uid,
+				Reason:  "grant_revoked",
+			}); err != nil {
+				return err
+			}
 			return e.enqueueAppWebhookEventTx(ctx, tx, in.ID, "oauth.grant.revoked", map[string]any{
 				"app_id":  in.ID,
 				"user_id": uid,
@@ -635,7 +660,7 @@ func (e *Extension) registerApps(a *app.API) {
 			page.Items = append(page.Items, toOAuthApp(
 				r.ID, r.OwnerID, r.OwnerUsername, r.ClientID, r.Name, r.Description,
 				r.HomepageUrl, r.ClientType, r.SecretPrefix, r.RedirectUris, r.AllowedScopes,
-				r.GrantTypes, r.State, r.DecisionReason, r.Revision, r.CreatedAt, r.UpdatedAt,
+				r.GrantTypes, r.DailyQuota, r.State, r.DecisionReason, r.Revision, r.CreatedAt, r.UpdatedAt,
 			))
 		}
 		return reply(page, nil)
@@ -760,7 +785,95 @@ func (e *Extension) registerApps(a *app.API) {
 			return toOAuthApp(
 				tr.ID, tr.OwnerID, "", tr.ClientID, tr.Name, tr.Description, tr.HomepageUrl,
 				tr.ClientType, tr.SecretPrefix, tr.RedirectUris, tr.AllowedScopes, tr.GrantTypes,
-				tr.State, tr.DecisionReason, tr.Revision, tr.CreatedAt, tr.UpdatedAt,
+				tr.DailyQuota, tr.State, tr.DecisionReason, tr.Revision, tr.CreatedAt, tr.UpdatedAt,
+			), nil
+		}))
+	})
+
+	app.Register(a, op("GET", "/api/v1/admin/open-platform/overdue-notices", "listOverdueDeletionNotices"), adminPolicy, func(ctx context.Context, in *struct {
+		OlderThanDays int32 `query:"older_than_days" default:"7" minimum:"1" maximum:"365"`
+	}) (*out[[]OverdueNoticeApp], error) {
+		rows, err := a.Queries().ListOverdueNoticeApps(ctx, in.OlderThanDays)
+		if err != nil {
+			return nil, app.ResourceError(err)
+		}
+		items := make([]OverdueNoticeApp, 0, len(rows))
+		for _, r := range rows {
+			items = append(items, OverdueNoticeApp{
+				AppID:           r.AppID,
+				ClientID:        r.ClientID,
+				Name:            r.Name,
+				State:           r.State,
+				PendingCount:    r.PendingCount,
+				OldestCreatedAt: r.OldestCreatedAt.Time,
+			})
+		}
+		return reply(items, nil)
+	})
+
+	app.Register(a, op("PATCH", "/api/v1/admin/open-platform/apps/{id}/quota", "updateAdminOAuthAppQuota"), adminPolicy, func(ctx context.Context, in *struct {
+		app.ResourceID
+		Mutation
+		Body AdminAppQuotaBody
+	}) (*out[OAuthApp], error) {
+		uid := app.Current(ctx).ID
+		reason := strings.TrimSpace(in.Body.Reason)
+		if reason == "" && !app.Current(ctx).IsSuperAdmin {
+			return nil, app.Invalid()
+		}
+		var locked sqlc.LockOAuthAppRow
+		opts := app.ReplayOptions{
+			Pool:    a.Pool(),
+			Scope:   "openplatform.admin.quota:" + in.ID + ":" + uid,
+			Key:     in.Key,
+			Request: in,
+			Authorize: func(tx pgx.Tx) error {
+				if err := app.LockUserInTx(ctx, tx, uid, app.UserActiveOnly); err != nil {
+					return err
+				}
+				var err error
+				locked, err = sqlc.New(tx).LockOAuthApp(ctx, in.ID)
+				if errors.Is(err, pgx.ErrNoRows) {
+					return app.NotFound()
+				}
+				if err != nil {
+					return err
+				}
+				_, err = app.AuthorizeInTx(ctx, tx, managePermission, app.GlobalScope, reason)
+				return err
+			},
+		}
+		return reply(app.RunAuthorized(ctx, opts, func(tx pgx.Tx) (OAuthApp, error) {
+			if locked.Revision != in.Body.Expected {
+				return OAuthApp{}, app.Conflict()
+			}
+			upd, err := sqlc.New(tx).UpdateAppDailyQuota(ctx, sqlc.UpdateAppDailyQuotaParams{
+				ID:         locked.ID,
+				Expected:   in.Body.Expected,
+				DailyQuota: in.Body.DailyQuota,
+			})
+			if err != nil {
+				return OAuthApp{}, err
+			}
+			if err := app.InsertAudit(ctx, tx, uid, app.AuditEvent{
+				Action: "open_platform.app.quota",
+				Kind:   "oauth_app",
+				Target: locked.ID,
+				Scope:  app.GlobalScope,
+				Reason: reason,
+				After: map[string]any{
+					"client_id":        locked.ClientID,
+					"from_daily_quota": locked.DailyQuota,
+					"to_daily_quota":   upd.DailyQuota,
+					"revision":         upd.Revision,
+				},
+			}); err != nil {
+				return OAuthApp{}, err
+			}
+			return toOAuthApp(
+				upd.ID, upd.OwnerID, "", upd.ClientID, upd.Name, upd.Description, upd.HomepageUrl,
+				upd.ClientType, upd.SecretPrefix, upd.RedirectUris, upd.AllowedScopes, upd.GrantTypes,
+				upd.DailyQuota, upd.State, upd.DecisionReason, upd.Revision, upd.CreatedAt, upd.UpdatedAt,
 			), nil
 		}))
 	})

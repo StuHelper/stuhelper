@@ -1,5 +1,14 @@
 {
   "privacy.agreements": "Принятые условия",
   "privacy.closure": "Перейти к закрытию аккаунта",
-  "privacy.title": "Конфиденциальность и согласия"
+  "privacy.title": "Конфиденциальность и согласия",
+  "privacy.groupCardTitle": "Поля карточки в группах",
+  "privacy.groupCardHint": "Выберите поля, отображаемые в вашей карточке участника группы.",
+  "privacy.groupCard.school": "Университет",
+  "privacy.groupCard.grade": "Курс",
+  "privacy.groupCard.department": "Факультет",
+  "privacy.groupCard.name": "Имя",
+  "privacy.groupCard.student_id": "Студенческий ID",
+  "privacy.groupCard.gender": "Пол",
+  "privacy.groupCard.nickname": "Отображаемое имя"
 }

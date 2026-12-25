@@ -12,5 +12,6 @@
   "favorites.migrate": "삭제하면 항목이 기본 폴더로 이동합니다.",
   "favorites.newest": "최근 저장순",
   "favorites.unavailable": "사용할 수 없는 항목",
-  "capability.favorites": "내 즐겨찾기"
+  "capability.favorites": "내 즐겨찾기",
+  "favorites.export": "JSON 내보내기"
 }

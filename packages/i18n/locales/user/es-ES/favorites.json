@@ -12,5 +12,6 @@
   "favorites.migrate": "Al eliminarla, los elementos se moverán a la carpeta predeterminada.",
   "favorites.newest": "Guardados recientemente",
   "favorites.unavailable": "Contenido no disponible",
-  "capability.favorites": "Mis favoritos"
+  "capability.favorites": "Mis favoritos",
+  "favorites.export": "Exportar JSON"
 }

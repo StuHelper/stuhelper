@@ -21,8 +21,19 @@ func (Handler) MoveCatalog(ctx context.Context, tx pgx.Tx, p sqlc.MoveReviewTarg
 	if err := moderation.UpdateTasks(tx, func() error { return q.MoveReviewTargets(ctx, p) }); err != nil || p.Source == p.Target {
 		return err
 	}
+	if p.Kind == "course" {
+		if err := q.MoveTeacherNotesOnCourseMerge(ctx, sqlc.MoveTeacherNotesOnCourseMergeParams{Sid: p.Sid, Source: p.Source, Target: p.Target}); err != nil {
+			return err
+		}
+	}
 	if p.Kind == "teacher" {
 		if err := q.MoveReviewTeachers(ctx, sqlc.MoveReviewTeachersParams{Source: p.Source, Target: p.Target}); err != nil {
+			return err
+		}
+		if err := q.MoveTeacherNotesOnTeacherMerge(ctx, sqlc.MoveTeacherNotesOnTeacherMergeParams{Sid: p.Sid, Source: p.Source, Target: p.Target}); err != nil {
+			return err
+		}
+		if err := q.MoveTeacherRepliesOnTeacherMerge(ctx, sqlc.MoveTeacherRepliesOnTeacherMergeParams{Sid: p.Sid, Source: p.Source, Target: p.Target}); err != nil {
 			return err
 		}
 	}

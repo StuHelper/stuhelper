@@ -685,6 +685,7 @@ func (w *expireOpenPlatformWorker) Work(ctx context.Context, _ *river.Job[Expire
 		q.ExpireOAuthPKCEChallenges,
 		q.ExpireOAuthTokens,
 		q.ExpireOAuthWebhookDeliveries,
+		q.PruneOldDailyQuotas,
 	} {
 		if err := app.PurgeBatches(ctx, fn); err != nil {
 			return err

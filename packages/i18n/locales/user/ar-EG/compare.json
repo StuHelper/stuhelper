@@ -1,0 +1,14 @@
+{
+  "compare.title": "المقارنة",
+  "compare.description": "قارن حتى 4 مقررات أو أساتذة جنباً إلى جنب عبر الأبعاد الخمسة.",
+  "compare.add": "أضف للمقارنة",
+  "compare.added": "مضاف للمقارنة",
+  "compare.open": "ابدأ المقارنة",
+  "compare.clear": "مسح الكل",
+  "compare.empty": "لم تُضف أي عناصر بعد. افتح صفحة مقرر أو أستاذ واختر أضف للمقارنة.",
+  "compare.radarTitle": "مخطط رادار الأبعاد الخمسة",
+  "compare.tableTitle": "تفصيل متوسطات الأبعاد",
+  "compare.dimension": "البُعد",
+  "compare.sampleCount": "عدد التقييمات",
+  "compare.recentCourses": "المقررات التي تصفحتها مؤخراً"
+}

@@ -9,11 +9,17 @@ export interface Scope {
   school: string
   locale: string
 }
+export interface HttpErrorMeta {
+  eligibilityMissing?: string[]
+  entitlementFeature?: string
+  readingSlug?: string
+}
 export class HttpError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
     readonly handled = false,
+    readonly meta?: HttpErrorMeta,
   ) {
     super(code)
   }
@@ -171,6 +177,17 @@ function fallbackErrorCode(status: number) {
     429: 'rate_limited',
   }
   return codes[status] ?? 'internal'
+}
+function problemMeta(response: Response): HttpErrorMeta | undefined {
+  const missing = response.headers.get('X-Eligibility-Missing')
+  const feature = response.headers.get('X-Entitlement-Feature')
+  const slug = response.headers.get('X-Reading-Slug')
+  if (!missing && !feature && !slug) return undefined
+  return {
+    eligibilityMissing: missing ? missing.split(',').map((s) => s.trim()).filter(Boolean) : undefined,
+    entitlementFeature: feature || undefined,
+    readingSlug: slug || undefined,
+  }
 }
 async function problemCode(response: Response) {
   const problem = await response.json().catch(() => null)
@@ -494,7 +511,7 @@ export class HttpClient {
     const signal = AbortSignal.any([abort, session])
     const url = this.safeURL(
       path,
-      /^\/api\/v1\/(?:[a-z0-9_-]+\/)+(?:files\/[0-9a-f-]+\/preview|images\/[0-9a-f-]+(?:\/preview)?)$/,
+      /^\/api\/v1\/(?:(?:[a-z0-9_-]+\/)+(?:files\/[0-9a-f-]+\/preview|images\/[0-9a-f-]+(?:\/preview)?)|admin\/profiles\/[0-9a-f-]+\/pending-avatar)$/,
     )
     const response = await this.guarded(
       () =>
@@ -519,9 +536,10 @@ export class HttpClient {
       // A synchronous consumer may abort its own controller in response to clear().
       const cancelledByClear = !cancelled && abort.aborted
       const code = await problemCode(response)
+      const meta = problemMeta(response)
       if (response.status !== 401) signal.throwIfAborted()
       else if (!cancelledByClear) abort.throwIfAborted()
-      throw new HttpError(response.status, code, handled)
+      throw new HttpError(response.status, code, handled, meta)
     }
     signal.throwIfAborted()
     const mime = response.headers.get('Content-Type')?.split(';')[0] ?? ''
@@ -554,6 +572,44 @@ export class HttpClient {
       chunks.push(value as Uint8Array<ArrayBuffer>)
     }
     return new Blob(chunks, { type: mime })
+  }
+  async downloadBlob(path: string, abort: AbortSignal) {
+    const session = this.binarySignal
+    const signal = AbortSignal.any([abort, session])
+    const url = this.safeURL(
+      path,
+      /^\/api\/v1\/admin\/feedback\/tickets\/[0-9a-f-]+\/attachments\/[0-9a-f-]+$/,
+    )
+    const response = await this.guarded(
+      () =>
+        this.authenticated(
+          new Request(url, {
+            headers: { 'Accept-Language': this.scope().locale },
+            credentials: this.bearer ? 'omit' : 'same-origin',
+            cache: 'no-store',
+            redirect: 'error',
+            signal,
+          }),
+          () => signal.throwIfAborted(),
+        ),
+      () => signal.throwIfAborted(),
+      signal,
+    )
+    if (!response.ok) {
+      if (session.aborted) session.throwIfAborted()
+      const cancelled = abort.aborted
+      const handled = this.handleErrorHeaders(response)
+      const cancelledByClear = !cancelled && abort.aborted
+      const code = await problemCode(response)
+      const meta = problemMeta(response)
+      if (response.status !== 401) signal.throwIfAborted()
+      else if (!cancelledByClear) abort.throwIfAborted()
+      throw new HttpError(response.status, code, handled, meta)
+    }
+    const bytes = await response.arrayBuffer()
+    signal.throwIfAborted()
+    const mime = response.headers.get('Content-Type')?.split(';')[0] ?? 'application/octet-stream'
+    return new Blob([bytes], { type: mime })
   }
   forQuery(ctx: QueryFunctionContext) {
     return <P extends object = paths>() => this.api<P>(ctx)
@@ -717,8 +773,9 @@ export class HttpClient {
         const errorCache = this.cacheEpoch
         try {
           const code = await problemCode(response)
+          const meta = problemMeta(response)
           checkEpoch(errorSession, errorCache)
-          const error = new HttpError(response.status, code, handled)
+          const error = new HttpError(response.status, code, handled, meta)
           if (denial)
             for (const q of denied)
               if (q.state.error === denial) {

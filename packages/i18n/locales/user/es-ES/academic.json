@@ -202,5 +202,20 @@
   "academic.subject.writeCourse": "Publicar reseña de curso",
   "academic.subject.writeMentor": "Comentar la supervisión",
   "academic.submitFollowUp": "Enviar comentario adicional",
-  "academic.teacher": "Profesor"
+  "academic.teacher": "Profesor",
+  "academic.dimensions.recommendation": "Recomendación",
+  "academic.dimensions.quality": "Calidad",
+  "academic.dimensions.difficulty": "Dificultad",
+  "academic.dimensions.workload": "Carga de trabajo",
+  "academic.dimensions.grading": "Calificación",
+  "academic.editor.officialTeacherReply": "Responder como docente verificado",
+  "academic.review.officialTeacherReply": "Docente verificado",
+  "academic.teacherNotes.title": "Notas oficiales del docente",
+  "academic.teacherNotes.edit": "Editar notas",
+  "academic.teacherNotes.empty": "Aún no hay notas oficiales.",
+  "academic.teacherNotes.assessment": "Evaluación",
+  "academic.teacherNotes.references": "Referencias",
+  "academic.teacherNotes.officeHours": "Horario de tutorías",
+  "academic.teacherNotes.saved": "Notas guardadas",
+  "academic.teacherNotes.deleted": "Notas eliminadas"
 }

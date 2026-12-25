@@ -1,22 +1,35 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ChevronRight } from 'lucide-vue-next'
+import { Blocks, ChevronRight } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import { meLinks, meGroups } from './links'
 import { useProfile } from './api'
 import ProfileAvatar from './ProfileAvatar.vue'
 import MeLayout from './MeLayout.vue'
 import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
-import { errorCode, useCapabilities } from '@stuhelper/vue-core'
+import { errorCode, useCapabilities, useRuntime } from '@stuhelper/vue-core'
 
 const { t } = useI18n()
 const { data: profile, error, refetch } = useProfile()
 const { has } = useCapabilities()
+const { extensions } = useRuntime()
+const allMeLinks = computed(() => [
+  ...meLinks,
+  ...extensions.flatMap((ext) => ext.meNavItems ?? []).map((item) => ({
+    to: item.to,
+    label: item.label,
+    capability: item.capability,
+    icon: item.icon ?? Blocks,
+    tile: item.tile ?? 'var(--c-blue)',
+    group: item.group ?? ('account' as const),
+    detail: item.detail,
+  })),
+])
 const menu = computed(() =>
   meGroups
     .map((group) => ({
       ...group,
-      links: meLinks.filter(
+      links: allMeLinks.value.filter(
         (link) => link.group === group.id && (!link.capability || has(link.capability)),
       ),
     }))

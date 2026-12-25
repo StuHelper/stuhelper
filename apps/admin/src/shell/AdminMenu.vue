@@ -6,12 +6,17 @@ import { Button, Menu, MenuItem } from 'ant-design-vue'
 import {
   Blocks,
   ClipboardList,
+  Inbox,
+  LayoutDashboard,
   MessagesSquare,
   BookOpen,
   Building2,
   FileClock,
+  Scale,
   ShieldCheck,
   SlidersHorizontal,
+  UserCheck,
+  UserX,
   UsersRound,
   X,
 } from 'lucide-vue-next'
@@ -32,7 +37,13 @@ const route = useRoute()
 const { theme } = useTheme()
 const { t } = useI18n()
 const icons: Record<string, typeof Blocks> = {
+  'overview.title': LayoutDashboard,
   'policies.title': SlidersHorizontal,
+  'users.title': UsersRound,
+  'closures.title': UserX,
+  'profileScreening.title': UserCheck,
+  'legal.title': Scale,
+  'feedback.title': Inbox,
   'roles.title': ShieldCheck,
   'bindings.title': UsersRound,
   'audit.title': FileClock,

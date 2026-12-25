@@ -341,6 +341,14 @@ func withdraw(ctx context.Context, tx pgx.Tx, r target) (receipt, error) {
 
 func (e *Extension) writes(a *app.API) {
 	app.Register(a, op("POST", schoolPath, "createResource"), write, func(ctx context.Context, i *createInput) (*out[receipt], error) {
+		if prob := a.CheckEligibility(ctx, app.EligibilityInput{
+			Action:    "resources.upload",
+			School:    i.School,
+			Principal: app.Current(ctx),
+			Operation: "createResource",
+		}); prob != nil {
+			return nil, prob
+		}
 		uid := app.Current(ctx).ID
 		opts := app.UserReplay(ctx, app.ReplayOptions{Pool: a.Pool(), Scope: "resources.create:" + uid, Key: i.Key, Request: i}, app.UserActiveOnly)
 		return reply(app.RunAuthorized(ctx, opts, func(tx pgx.Tx) (receipt, error) {
@@ -365,7 +373,26 @@ func (e *Extension) writes(a *app.API) {
 		app.Register(a, op(method, path, action+"Resource"), write, func(ctx context.Context, i *change) (*out[receipt], error) {
 			return modify(ctx, a, action, i.ID, i.Key, i.Body.Expected, i, func(tx pgx.Tx, r target) (receipt, error) {
 				if action == "submit" {
-					return submit(ctx, tx, r)
+					if prob := a.CheckEligibility(ctx, app.EligibilityInput{
+						Action:    "resources.upload",
+						School:    r.school,
+						Principal: app.Current(ctx),
+						Operation: "submitResource",
+					}); prob != nil {
+						return receipt{}, prob
+					}
+					res, err := submit(ctx, tx, r)
+					if err == nil && res.State == "published" && r.State != "published" {
+						err = a.NotifyContentLifecycle(ctx, tx, app.ContentLifecycleEvent{
+							Module:     "resources",
+							Action:     "published",
+							SchoolID:   r.sid,
+							TargetKind: "resource",
+							TargetID:   r.ID,
+							AuthorID:   r.uid,
+						})
+					}
+					return res, err
 				}
 				if action == "delete" {
 					if r.State != "draft" || r.active != "" {
@@ -382,7 +409,19 @@ func (e *Extension) writes(a *app.API) {
 					if r.State != "pending" && r.State != "published" {
 						return receipt{}, app.Conflict()
 					}
-					return withdraw(ctx, tx, r)
+					oldState := r.State
+					res, err := withdraw(ctx, tx, r)
+					if err == nil && res.State == "withdrawn" && oldState != "withdrawn" {
+						err = a.NotifyContentLifecycle(ctx, tx, app.ContentLifecycleEvent{
+							Module:     "resources",
+							Action:     "withdrawn",
+							SchoolID:   r.sid,
+							TargetKind: "resource",
+							TargetID:   r.ID,
+							AuthorID:   r.uid,
+						})
+					}
+					return res, err
 				}
 				r.Revision++
 				return r.receipt, failPending(ctx, tx, r.ID, "")

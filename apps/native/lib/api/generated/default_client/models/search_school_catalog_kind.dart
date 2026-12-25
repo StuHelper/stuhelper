@@ -10,7 +10,8 @@ enum SearchSchoolCatalogKind {
   course("course"),
   teacher("teacher"),
   resource("resource"),
-  post("post");
+  post("post"),
+  review("review");
 
   const SearchSchoolCatalogKind(this.value);
 

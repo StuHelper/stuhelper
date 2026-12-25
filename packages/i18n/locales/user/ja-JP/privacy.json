@@ -1,5 +1,14 @@
 {
   "privacy.agreements": "同意済みの利用規約",
   "privacy.closure": "アカウントの削除手続きへ",
-  "privacy.title": "プライバシーと同意"
+  "privacy.title": "プライバシーと同意",
+  "privacy.groupCardTitle": "グループカード情報公開設定",
+  "privacy.groupCardHint": "グループメンバーカードに表示を許可する項目を選択します。",
+  "privacy.groupCard.school": "学校",
+  "privacy.groupCard.grade": "学年",
+  "privacy.groupCard.department": "学部・学科",
+  "privacy.groupCard.name": "氏名",
+  "privacy.groupCard.student_id": "学籍番号",
+  "privacy.groupCard.gender": "性別",
+  "privacy.groupCard.nickname": "表示名"
 }

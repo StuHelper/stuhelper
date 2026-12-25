@@ -9,4 +9,6 @@ part of 'create_upload_body_purpose.dart';
 const _$CreateUploadBodyPurposeEnumMap = {
   CreateUploadBodyPurpose.resourceFile: 'resource_file',
   CreateUploadBodyPurpose.communityImage: 'community_image',
+  CreateUploadBodyPurpose.profileAvatar: 'profile_avatar',
+  CreateUploadBodyPurpose.feedbackAttachment: 'feedback_attachment',
 };

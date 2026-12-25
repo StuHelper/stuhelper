@@ -7,5 +7,6 @@
   "consent.sending": "正在提交…",
   "consent.submit": "同意并继续",
   "consent.title": "使用条款",
-  "consent.version": "版本 {version}"
+  "consent.version": "版本 {version}",
+  "consent.documents.privacy": "隐私政策"
 }

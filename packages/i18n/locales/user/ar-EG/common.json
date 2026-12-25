@@ -43,5 +43,9 @@
   "tags.placeholder": "اكتب وسمًا واضغط Enter",
   "tags.remove": "إزالة الوسم {tag}",
   "tags.tooLong": "يمكن أن يحتوي كل وسم على {max} حرفًا كحد أقصى.",
-  "tags.tooMany": "حتى {max} وسمًا."
+  "tags.tooMany": "حتى {max} وسمًا.",
+  "common.save": "حفظ",
+  "common.delete": "حذف",
+  "common.remove": "إزالة",
+  "capability.overview": "نظرة عامة"
 }

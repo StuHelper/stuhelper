@@ -22,9 +22,26 @@ export interface ExtensionContext {
   onRoute: (listener: (route: RouteView) => void) => () => void
   onUnmount: (cleanup: () => void) => void
 }
+export interface MeNavItem {
+  to: string
+  label: string
+  capability?: string
+  icon?: object
+  tile?: string
+  group?: 'account' | 'content'
+  detail?: string
+}
+export interface ProfileSectionSlot {
+  id: string
+  component: object
+  order?: number
+}
 export interface ClientExtension {
   id: string
   routes?: ClientRoute[]
+  meNavItems?: MeNavItem[]
+  profileSections?: ProfileSectionSlot[]
+  communityLinkRenderers?: Record<string, object>
   contentOverlay?: object
   guardChallengeHandler?: ChallengeHandler
   i18nBundles?: Record<string, Record<string, string>>

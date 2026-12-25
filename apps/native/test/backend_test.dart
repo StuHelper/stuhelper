@@ -79,8 +79,14 @@ void main() {
       await client.finishOidc(callback);
       expect(client.user, isNotNull);
       if (client.user!.consentRequired) {
+        final terms = await client.api.consents();
         await client.api.acceptTerms(
-          body: AcceptInputBody(version: (await client.api.consents()).version),
+          body: AcceptInputBody(
+            documents: [
+              for (final d in terms.documents)
+                AcceptConsentItem(documentKey: d.documentKey, version: d.version),
+            ],
+          ),
         );
         await client.recheck();
       }
@@ -109,8 +115,14 @@ void main() {
     await signIn(phone);
     await admin.local('admin', 'demo-admin');
     if (admin.user!.consentRequired) {
+      final terms = await admin.api.consents();
       await admin.api.acceptTerms(
-        body: AcceptInputBody(version: (await admin.api.consents()).version),
+        body: AcceptInputBody(
+          documents: [
+            for (final d in terms.documents)
+              AcceptConsentItem(documentKey: d.documentKey, version: d.version),
+          ],
+        ),
       );
       await admin.recheck();
     }
@@ -134,7 +146,7 @@ void main() {
       idempotencyKey: nonce(),
       body: const NewPost(
         zone: NewPostZone.square,
-        channel: NewPostChannel.campus,
+        channel: 'campus',
         title: 'Native',
         body: 'Synthetic post',
         anonymous: true,

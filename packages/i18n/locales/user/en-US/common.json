@@ -43,5 +43,9 @@
   "tags.placeholder": "Type a tag and press Enter",
   "tags.remove": "Remove tag {tag}",
   "tags.tooLong": "Each tag can have up to {max} characters.",
-  "tags.tooMany": "Up to {max} tags."
+  "tags.tooMany": "Up to {max} tags.",
+  "common.save": "Save",
+  "common.delete": "Delete",
+  "common.remove": "Remove",
+  "capability.overview": "Admin Overview"
 }

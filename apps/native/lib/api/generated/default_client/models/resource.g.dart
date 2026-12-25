@@ -14,6 +14,7 @@ Resource _$ResourceFromJson(Map<String, dynamic> json) {
       'course_id',
       'course_name',
       'directory_id',
+      'entitlement',
       'history',
       'id',
       'mine',
@@ -44,6 +45,7 @@ Resource _$ResourceFromJson(Map<String, dynamic> json) {
       'course_id',
       'course_name',
       'directory_id',
+      'entitlement',
       'id',
       'mine',
       'revision',
@@ -60,6 +62,11 @@ Resource _$ResourceFromJson(Map<String, dynamic> json) {
     courseId: json['course_id'] as String,
     courseName: json['course_name'] as String,
     directoryId: json['directory_id'] as String?,
+    entitlement: json['entitlement'] == null
+        ? null
+        : EntitlementStatus.fromJson(
+            json['entitlement'] as Map<String, dynamic>,
+          ),
     history: (json['history'] as List<dynamic>?)
         ?.map((e) => Version.fromJson(e as Map<String, dynamic>))
         .toList(),
@@ -81,6 +88,7 @@ Map<String, dynamic> _$ResourceToJson(Resource instance) => <String, dynamic>{
   'course_id': instance.courseId,
   'course_name': instance.courseName,
   'directory_id': ?instance.directoryId,
+  'entitlement': ?instance.entitlement?.toJson(),
   'history': ?instance.history?.map((e) => e.toJson()).toList(),
   'id': instance.id,
   'mine': instance.mine,

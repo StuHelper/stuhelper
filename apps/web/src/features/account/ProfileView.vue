@@ -1,15 +1,18 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Eye } from 'lucide-vue-next'
+import { Eye, Trash2, Upload } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import { languageName } from '@stuhelper/i18n'
 import { useFormat, useErrorText, errorKey, errorCode, useRuntime } from '@stuhelper/vue-core'
 import { useLeaveGuard } from '../../shared/composables/leave'
+import { useUploadSession } from '../../shared/composables/upload'
 import AppSelect from '../../shared/ui/AppSelect.vue'
 import { useSchools } from '../../shared/school'
 import AsyncState from '../../shared/ui/AsyncState.vue'
 import SheetDialog from '../../shared/ui/SheetDialog.vue'
+import StatusTag from '../../shared/ui/StatusTag.vue'
 import PublicProfileView from './PublicProfileView.vue'
+import ProfileAvatar from './ProfileAvatar.vue'
 import MeLayout from './MeLayout.vue'
 import { useProfileEditor } from './api'
 
@@ -27,9 +30,37 @@ const {
   submitProfile,
   save,
   privacySave,
+  avatarSave,
   privacy,
   refetch,
 } = useProfileEditor()
+const uploader = useUploadSession()
+const avatarUploading = ref(false)
+const avatarUploadError = ref('')
+async function onAvatarPick(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  avatarUploadError.value = ''
+  avatarUploading.value = true
+  try {
+    uploader.start()
+    const uploaded = await uploader.upload(
+      '',
+      file,
+      { purpose: 'profile_avatar', filename: file.name, declared_size: file.size },
+      () => {},
+    )
+    if (uploaded.asset_id) {
+      await avatarSave.mutateAsync({ avatar_asset_id: uploaded.asset_id })
+    }
+  } catch (err) {
+    avatarUploadError.value = errorText(err)
+  } finally {
+    avatarUploading.value = false
+  }
+}
 const manualSchool = ref(false)
 watch([() => save.isSuccess.value, () => activeProfile.value?.preferred_school], ([ok]) => {
   if (ok) manualSchool.value = false
@@ -113,6 +144,57 @@ const errorText = useErrorText()
                 required
               />
             </label>
+            <div v-if="activeProfile.display_name_review_state" class="row small">
+              <StatusTag
+                :tone="activeProfile.display_name_review_state === 'pending' ? 'warning' : 'danger'"
+              >
+                {{ t('profile.reviewState.' + activeProfile.display_name_review_state) }}
+              </StatusTag>
+              <span v-if="activeProfile.pending_display_name" class="subtle">
+                {{ activeProfile.pending_display_name }}
+              </span>
+            </div>
+            <div class="field stack-sm">
+              <span class="field-label">{{ t('profile.avatarUpload') }}</span>
+              <div class="row">
+                <ProfileAvatar
+                  :nickname="activeProfile.display_name"
+                  :src="activeProfile.avatar_url"
+                />
+                <label class="btn btn-sm">
+                  <Upload :size="14" aria-hidden="true" />
+                  {{ t('profile.uploadAvatar') }}
+                  <input
+                    type="file"
+                    class="visually-hidden"
+                    data-testid="avatar-file-input"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    :disabled="busy || avatarUploading"
+                    @change="onAvatarPick"
+                  />
+                </label>
+                <button
+                  v-if="activeProfile.avatar_url || activeProfile.avatar_asset_id"
+                  class="btn btn-sm btn-ghost"
+                  type="button"
+                  :disabled="busy || avatarUploading"
+                  @click="avatarSave.mutate({ clear_avatar: true })"
+                >
+                  <Trash2 :size="14" aria-hidden="true" />
+                  {{ t('profile.clearAvatar') }}
+                </button>
+              </div>
+              <div v-if="activeProfile.avatar_review_state" class="row small">
+                <StatusTag
+                  :tone="activeProfile.avatar_review_state === 'pending' ? 'warning' : 'danger'"
+                >
+                  {{ t('profile.reviewState.' + activeProfile.avatar_review_state) }}
+                </StatusTag>
+              </div>
+              <p v-if="avatarUploadError" class="notice notice-error small" role="alert">
+                {{ avatarUploadError }}
+              </p>
+            </div>
             <label class="field">
               <span class="field-label">{{ t('profile.avatar') }}</span>
               <input

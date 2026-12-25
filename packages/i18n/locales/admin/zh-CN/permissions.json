@@ -12,5 +12,14 @@
   "permission.profiles.pii.read": "查看敏感身份信息",
   "permission.reviews.moderate": "审核评价",
   "permission.moderation.decide": "审核处置",
-  "permission.reviews.author.read": "查看匿名评价作者身份"
+  "permission.reviews.author.read": "查看匿名评价作者身份",
+  "permission.admin.overview.read": "查看管理端运营总览",
+  "permission.users.read": "查看用户与注销工单",
+  "permission.users.manage": "管理用户与取消冷静期注销",
+  "permission.sessions.read": "查看用户活跃会话",
+  "permission.sessions.manage": "强制下线用户会话",
+  "permission.profiles.screening.manage": "管理头像与昵称预审规则",
+  "permission.legal.manage": "管理法务文档版本与变量",
+  "permission.feedback.read": "查看反馈工单与附件",
+  "permission.feedback.manage": "处理、分派与回复反馈工单"
 }

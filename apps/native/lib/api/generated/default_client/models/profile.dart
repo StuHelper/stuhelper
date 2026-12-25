@@ -2,25 +2,47 @@
 
 import 'package:json_annotation/json_annotation.dart';
 
+import 'group_card_consent.dart';
 import 'privacy.dart';
+import 'profile_avatar_review_state.dart';
+import 'profile_display_name_review_state.dart';
 
 part 'profile.g.dart';
 
 @JsonSerializable(explicitToJson: true, includeIfNull: true, disallowUnrecognizedKeys: true)
 class Profile {
   const Profile({
+    this.avatarAssetId,
+    required this.avatarReviewState,
     required this.avatarUrl,
     required this.bio,
     required this.closureEffectiveAt,
     required this.displayName,
+    required this.displayNameReviewState,
+    required this.groupCardConsent,
+    this.pendingAvatarAssetId,
+    this.pendingDisplayName,
     required this.preferredLocale,
     required this.preferredSchool,
     required this.privacySettings,
+    required this.profileRevision,
     required this.username,
     required this.usernameChangedAt,
   });
 
   factory Profile.fromJson(Map<String, Object?> json) => _$ProfileFromJson(json);
+
+  @JsonKey(name: "avatar_asset_id", disallowNullValue: true, includeIfNull: false)
+  final String? avatarAssetId;
+
+  @JsonKey(
+    name: "avatar_review_state",
+    required: true,
+    disallowNullValue: true,
+    fromJson: Profile._read_avatarReviewState,
+    toJson: Profile._write_avatarReviewState,
+  )
+  final ProfileAvatarReviewState avatarReviewState;
 
   @JsonKey(name: "avatar_url", required: true, disallowNullValue: true)
   final String avatarUrl;
@@ -39,6 +61,24 @@ class Profile {
   @JsonKey(name: "display_name", required: true, disallowNullValue: true)
   final String displayName;
 
+  @JsonKey(
+    name: "display_name_review_state",
+    required: true,
+    disallowNullValue: true,
+    fromJson: Profile._read_displayNameReviewState,
+    toJson: Profile._write_displayNameReviewState,
+  )
+  final ProfileDisplayNameReviewState displayNameReviewState;
+
+  @JsonKey(name: "group_card_consent", required: true, disallowNullValue: true)
+  final GroupCardConsent groupCardConsent;
+
+  @JsonKey(name: "pending_avatar_asset_id", disallowNullValue: true, includeIfNull: false)
+  final String? pendingAvatarAssetId;
+
+  @JsonKey(name: "pending_display_name", disallowNullValue: true, includeIfNull: false)
+  final String? pendingDisplayName;
+
   @JsonKey(name: "preferred_locale", required: true, disallowNullValue: true)
   final String preferredLocale;
 
@@ -47,6 +87,15 @@ class Profile {
 
   @JsonKey(name: "privacy_settings", required: true, disallowNullValue: true)
   final Privacy privacySettings;
+
+  @JsonKey(
+    name: "profile_revision",
+    required: true,
+    disallowNullValue: true,
+    fromJson: Profile._read_profileRevision,
+    toJson: Profile._write_profileRevision,
+  )
+  final int profileRevision;
 
   @JsonKey(required: true, disallowNullValue: true)
   final String username;
@@ -59,10 +108,25 @@ class Profile {
   )
   final DateTime? usernameChangedAt;
 
+  static ProfileAvatarReviewState _read_avatarReviewState(Object? value) =>
+      ProfileAvatarReviewState.fromJson(value);
+
+  static Object? _write_avatarReviewState(ProfileAvatarReviewState value) => value.toJson();
+
   static DateTime? _read_closureEffectiveAt(Object? value) =>
       value == null ? null : DateTime.parse(value as String).toUtc();
 
   static Object? _write_closureEffectiveAt(DateTime? value) => value?.toUtc().toIso8601String();
+
+  static ProfileDisplayNameReviewState _read_displayNameReviewState(Object? value) =>
+      ProfileDisplayNameReviewState.fromJson(value);
+
+  static Object? _write_displayNameReviewState(ProfileDisplayNameReviewState value) =>
+      value.toJson();
+
+  static int _read_profileRevision(Object? value) => _readJsonInteger(value);
+
+  static Object? _write_profileRevision(int value) => value;
 
   static DateTime? _read_usernameChangedAt(Object? value) =>
       value == null ? null : DateTime.parse(value as String).toUtc();
@@ -70,4 +134,14 @@ class Profile {
   static Object? _write_usernameChangedAt(DateTime? value) => value?.toUtc().toIso8601String();
 
   Map<String, Object?> toJson() => _$ProfileToJson(this);
+}
+
+int _readJsonInteger(Object? value) {
+  if (value is int) {
+    return value;
+  }
+  if (value is double && value.isFinite && value == value.toInt()) {
+    return value.toInt();
+  }
+  throw FormatException('Expected a JSON integer.', value);
 }

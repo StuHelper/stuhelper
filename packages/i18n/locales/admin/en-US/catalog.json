@@ -70,5 +70,13 @@
   "page.catalog.mergeTarget": "Merge into",
   "catalog.term": "Academic term",
   "catalog.starts_on": "Start date",
-  "catalog.ends_on": "End date"
+  "catalog.ends_on": "End date",
+  "catalog.heatWeights.title": "Search Popularity Heat Weights",
+  "catalog.heatWeights.view": "View weight",
+  "catalog.heatWeights.favorite": "Favorite weight",
+  "catalog.heatWeights.review": "Review weight",
+  "catalog.heatWeights.interaction": "Interaction weight",
+  "catalog.heatWeights.windowDays": "Window (days)",
+  "catalog.heatWeights.minSamples": "Minimum samples",
+  "catalog.heatWeights.saved": "Heat weights saved and rankings refreshed"
 }

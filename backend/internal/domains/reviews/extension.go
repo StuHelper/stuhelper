@@ -23,4 +23,5 @@ func (e *Extension) Register(api *appcore.API) {
 	a := &routes{API: api}
 	a.reviewRoutes()
 	a.adminReviewRoutes()
+	a.teacherNotesRoutes()
 }

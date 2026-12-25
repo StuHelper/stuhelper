@@ -22,7 +22,7 @@ for (const [path, verbs] of Object.entries(doc.paths)) {
     binary.push("  " + op.operationId + "('" + method.toUpperCase() + "', '" + path + "')")
   }
 }
-assert.equal(binary.length, 10, 'Review binary transfer support')
+assert.equal(binary.length, 13, 'Review binary transfer support')
 writeFileSync('apps/native/lib/api/binary.gen.dart', `// Generated from OpenAPI. Do not edit.
 enum BinaryEndpoint {
 ${binary.join(',\n')};

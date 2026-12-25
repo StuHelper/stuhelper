@@ -26,5 +26,15 @@
   "profile.taken": "Cet identifiant est déjà pris. Choisissez-en un autre.",
   "profile.title": "Profil",
   "profile.unsaved": "Modifications non enregistrées",
-  "profile.visibilityHint": "Choisissez les informations visibles sur votre profil public."
+  "profile.visibilityHint": "Choisissez les informations visibles sur votre profil public.",
+  "profile.avatarUpload": "Avatar hébergé",
+  "profile.uploadAvatar": "Téléverser un avatar",
+  "profile.clearAvatar": "Effacer l’avatar",
+  "profile.reviewState.pending": "En attente de validation",
+  "profile.reviewState.rejected": "Refusé",
+  "profile.show_badge": "Afficher le badge sur le profil public",
+  "profile.show_department": "Afficher le département sur le profil public",
+  "profile.show_grade": "Afficher la promotion sur le profil public",
+  "profile.show_reviews": "Afficher les avis signés sur le profil public",
+  "profile.show_resources": "Afficher les ressources sur le profil public"
 }

@@ -58,7 +58,18 @@ func withdraw(ctx context.Context, a *app.API, opID, key, id, code string, revis
 				return CommunityReceipt{}, err
 			}
 		}
-		return t.transition(ctx, tx, "withdrawn", "")
+		res, err := t.transition(ctx, tx, "withdrawn", "")
+		if err == nil && a != nil {
+			err = a.NotifyContentLifecycle(ctx, tx, app.ContentLifecycleEvent{
+				Module:     "community",
+				Action:     "withdrawn",
+				SchoolID:   t.sid,
+				TargetKind: t.kind(),
+				TargetID:   t.ID,
+				AuthorID:   t.uid,
+			})
+		}
+		return res, err
 	})
 }
 func (e *Extension) writes(a *app.API) {
@@ -75,7 +86,7 @@ func (e *Extension) writes(a *app.API) {
 			if err != nil {
 				return CommunityReceipt{}, err
 			}
-			return t.save(ctx, tx, b.CommunityFields, b.Channel)
+			return t.save(ctx, tx, a, b.CommunityFields, b.Channel)
 		})
 	})
 	app.Register(a, op("PATCH", postPath, "editCommunityPost"), write, func(ctx context.Context, i *struct {
@@ -107,7 +118,7 @@ func (e *Extension) writes(a *app.API) {
 			if b.Body != "" {
 				t.body = b.Body
 			}
-			return t.save(ctx, tx, b.CommunityFields, "")
+			return t.save(ctx, tx, a, b.CommunityFields, "")
 		})
 	})
 	app.Register(a, op("PATCH", postPath+"/mutual-aid-status", "setMutualAidStatus"), write, func(ctx context.Context, i *statusChange) (*out[CommunityReceipt], error) {

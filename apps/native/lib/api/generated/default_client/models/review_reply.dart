@@ -6,7 +6,7 @@ part 'review_reply.g.dart';
 
 @JsonSerializable(explicitToJson: true, includeIfNull: true, disallowUnrecognizedKeys: true)
 class ReviewReply {
-  const ReviewReply({required this.body, this.parentId, this.signed});
+  const ReviewReply({required this.body, this.parentId, this.signed, this.teacherReply});
 
   factory ReviewReply.fromJson(Map<String, Object?> json) => _$ReviewReplyFromJson(json);
 
@@ -18,6 +18,9 @@ class ReviewReply {
 
   @JsonKey(disallowNullValue: true, includeIfNull: false)
   final bool? signed;
+
+  @JsonKey(name: "teacher_reply", disallowNullValue: true, includeIfNull: false)
+  final bool? teacherReply;
 
   Map<String, Object?> toJson() => _$ReviewReplyToJson(this);
 }

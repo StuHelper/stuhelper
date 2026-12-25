@@ -9,14 +9,32 @@ Page(
       async (cursor) =>
         (await api().GET('/api/v1/search', { params: { query: { q: v.form.q, cursor } } })).data!,
     )
+    async function loadPopular() {
+      if (!v.school) return
+      try {
+        const { data } = await api().GET('/api/v1/schools/{school}/search/popular', {
+          params: { path: { school: v.school }, query: { kind: 'course', limit: 10 } },
+        })
+        v.set({ popular: data?.items ?? [] })
+      } catch {
+        v.set({ popular: [] })
+      }
+    }
     return {
-      load: () => (v.form.q ? load() : undefined),
+      async load() {
+        if (v.form.q) {
+          v.set({ popular: [] })
+          await load()
+        } else {
+          await loadPopular()
+        }
+      },
       more: () => load(true),
       visit({ kind, code, school }) {
         if (kind === 'school') {
           selectSchool(school)
           go('catalog')
-        } else openTarget(kind, code, school)
+        } else openTarget(kind, code, school || v.school)
       },
     }
   }),

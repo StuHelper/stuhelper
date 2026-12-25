@@ -59,7 +59,7 @@ func TestMobileSessions(t *testing.T) {
 		a.ServeHTTP(w, r)
 		return w.Code
 	}
-	phone.do("POST", "auth/consents", `{"version":"2026-01"}`, 200)
+	phone.do("POST", "auth/consents", defaultConsentsBody, 200)
 	if send("PATCH") != 200 || send("PATCH", localOrigin) != 200 || send("PATCH", localOrigin, localOrigin) != 403 || send("PATCH", "https://other.invalid") != 403 || send("PATCH", "") != 403 || send("DELETE") == 200 || send("patch") == 200 {
 		t.Fatal("override or origin policy")
 	}
@@ -219,7 +219,7 @@ func TestWechatLogin(t *testing.T) {
 	}
 	member := web.login("member")
 	web.do("POST", "auth/wechat/bind-code", "", 403)
-	web.do("POST", "auth/consents", `{"version":"2026-01"}`, 200)
+	web.do("POST", "auth/consents", defaultConsentsBody, 200)
 	login := func(code, bind string, status int) string {
 		body := fmt.Sprintf(`{"code":%q}`, code)
 		if bind != "" {

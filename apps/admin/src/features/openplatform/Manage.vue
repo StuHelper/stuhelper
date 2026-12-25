@@ -1,26 +1,31 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Alert, Button, Drawer, Input, Select, Space, Table, Tag } from 'ant-design-vue'
-import { errorCode, useDebouncedValue, useErrorText, useRuntime } from '@stuhelper/vue-core'
+import { Alert, Button, Card, Drawer, Input, InputNumber, Select, Space, Table, Tag } from 'ant-design-vue'
+import { errorCode, useDebouncedValue, useErrorText, useFormat, useRuntime } from '@stuhelper/vue-core'
 import AdminPage from '../../shared/ui/AdminPage.vue'
 import LoadState from '../../shared/ui/LoadState.vue'
 import ReasonInput from '../../shared/ui/ReasonInput.vue'
 import { stateColor } from '../../shared/ui/state-color'
 import {
   useAdminOAuthApps,
+  useOverdueDeletionNotices,
+  useUpdateAdminOAuthAppQuota,
   useUpdateAdminOAuthAppState,
   type AdminAppStateAction,
   type AdminOAuthApp,
 } from './api'
 
 const { t } = useI18n()
+const format = useFormat()
 const { sessionEpoch } = useRuntime()
 const errorText = useErrorText()
 
 const state = ref<'' | AdminOAuthApp['state']>('')
 const q = ref('')
 const reason = ref('')
+const quotaDraft = ref(10000)
+const overdueDays = ref(7)
 const selected = ref<AdminOAuthApp>()
 
 const searchQuery = useDebouncedValue(() => q.value, {
@@ -35,6 +40,8 @@ const query = computed(() => ({
 const pages = useAdminOAuthApps(() => query.value)
 const rows = computed(() => pages.data.value?.pages.flatMap((p) => p.items) ?? [])
 const transition = useUpdateAdminOAuthAppState()
+const updateQuota = useUpdateAdminOAuthAppQuota()
+const overdue = useOverdueDeletionNotices(() => overdueDays.value)
 
 watch([() => JSON.stringify(query.value), sessionEpoch], () => (selected.value = undefined), {
   flush: 'sync',
@@ -43,7 +50,9 @@ watch(
   () => selected.value?.id,
   () => {
     reason.value = ''
+    quotaDraft.value = selected.value?.daily_quota ?? 10000
     transition.reset()
+    updateQuota.reset()
   },
   { flush: 'sync' },
 )
@@ -80,12 +89,40 @@ function submit(action: AdminAppStateAction) {
   )
 }
 
+function saveQuota() {
+  const item = selected.value
+  if (!item || updateQuota.isPending.value) return
+  updateQuota.mutate(
+    {
+      id: item.id,
+      body: {
+        daily_quota: quotaDraft.value,
+        reason: reason.value.trim() || undefined,
+        expected_revision: item.revision,
+      },
+    },
+    {
+      onSuccess: (updated) => {
+        selected.value = updated
+        void pages.refetch()
+      },
+    },
+  )
+}
+
 const columns = computed(() => [
   { key: 'name', title: t('openPlatform.appName') },
   { dataIndex: 'owner_username', title: t('openPlatform.owner') },
   { key: 'client_type', title: t('openPlatform.clientType') },
+  { dataIndex: 'daily_quota', title: t('openPlatform.dailyQuota') },
   { key: 'state', title: t('page.common.status') },
   { key: 'actions', title: t('page.common.operation') },
+])
+const overdueColumns = computed(() => [
+  { dataIndex: 'name', title: t('openPlatform.appName') },
+  { dataIndex: 'client_id', title: t('openPlatform.clientId') },
+  { dataIndex: 'pending_count', title: t('openPlatform.pendingNotices') },
+  { key: 'oldest', title: t('openPlatform.oldestNotice') },
 ])
 const states: AdminOAuthApp['state'][] = ['pending', 'active', 'suspended', 'revoked']
 </script>
@@ -158,6 +195,28 @@ const states: AdminOAuthApp['state'][] = ['pending', 'active', 'suspended', 'rev
       </Button>
     </LoadState>
 
+    <Card size="small" class="mt-4" :title="t('openPlatform.overdueNoticesTitle')">
+      <template #extra>
+        <Space>
+          <span>{{ t('openPlatform.olderThanDays') }}</span>
+          <InputNumber v-model:value="overdueDays" :min="1" :max="365" size="small" />
+        </Space>
+      </template>
+      <Table
+        :columns="overdueColumns"
+        :data-source="overdue.data.value ?? []"
+        row-key="app_id"
+        :pagination="false"
+        size="small"
+      >
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'oldest'">
+            {{ format.dateTime(record.oldest_created_at) }}
+          </template>
+        </template>
+      </Table>
+    </Card>
+
     <Drawer
       :open="!!selected"
       :title="selected?.name"
@@ -192,10 +251,20 @@ const states: AdminOAuthApp['state'][] = ['pending', 'active', 'suspended', 'rev
         </p>
 
         <Alert
-          v-if="transition.error.value"
+          v-if="transition.error.value || updateQuota.error.value"
           type="error"
-          :message="errorText(transition.error.value)"
+          :message="errorText(transition.error.value ?? updateQuota.error.value)"
         />
+
+        <div class="flex flex-col gap-2 rounded border border-border p-3">
+          <strong>{{ t('openPlatform.dailyQuota') }}</strong>
+          <Space>
+            <InputNumber v-model:value="quotaDraft" :min="100" :max="1000000" />
+            <Button :loading="updateQuota.isPending.value" @click="saveQuota">
+              {{ t('openPlatform.saveQuota') }}
+            </Button>
+          </Space>
+        </div>
 
         <template v-if="actions.length">
           <ReasonInput v-model="reason" />

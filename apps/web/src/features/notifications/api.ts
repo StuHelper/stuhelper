@@ -11,7 +11,7 @@ type Schema = components['schemas']
 export type Notification = Schema['Notification']
 type Summary = Schema['UnreadSummary']
 type Filters = { box?: Notification['box']; unread_only: boolean }
-export const boxes = ['all', 'interaction', 'review', 'system'] as const
+export const boxes = ['all', 'interaction', 'review', 'verification', 'system'] as const
 
 export function useUnreadCount({ poll = false } = {}) {
   // Only the shell polls. The inbox observes the same query, even when both are mounted.
@@ -153,5 +153,9 @@ export function targetRoute(
       return code ? '/groups/' + code : null
     case 'oauth_app':
       return '/developers'
+    case 'profile':
+      return '/me/profile'
+    case 'feedback_ticket':
+      return '/me/feedback'
   }
 }

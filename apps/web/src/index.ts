@@ -5,6 +5,7 @@ import {
   BookOpen,
   Compass,
   GraduationCap,
+  Scale,
   Search,
   UserRound,
   Users,
@@ -34,6 +35,7 @@ const personal = {
   '/me/account': () => import('./features/account/SecurityView.vue'),
   '/me/apps': () => import('./features/openplatform/AuthorizedAppsView.vue'),
   '/developers': () => import('./features/openplatform/DeveloperAppsView.vue'),
+  '/me/feedback': () => import('./features/feedback/FeedbackView.vue'),
 }
 
 export function createWebApp(options: AppOptions = {}) {
@@ -262,6 +264,34 @@ export function createWebApp(options: AppOptions = {}) {
           member: true,
           capability: 'open_platform',
         },
+      },
+      {
+        path: '/compare',
+        component: () => import('./features/compare/CompareView.vue'),
+        meta: {
+          title: 'compare.title',
+          section: 'courses',
+          member: true,
+          capability: 'catalog',
+          menu: true,
+          desktopOnly: true,
+          icon: Scale,
+        },
+      },
+      {
+        path: '/legal/:slug',
+        component: () => import('./features/legal/LegalDocumentView.vue'),
+        meta: { title: 'legal.title', section: 'legal', capability: 'legal' },
+      },
+      {
+        path: '/legal/:slug/versions',
+        component: () => import('./features/legal/LegalVersionsView.vue'),
+        meta: { title: 'legal.historyTitle', section: 'legal', capability: 'legal' },
+      },
+      {
+        path: '/legal/:slug/versions/:version',
+        component: () => import('./features/legal/LegalDocumentView.vue'),
+        meta: { title: 'legal.title', section: 'legal', capability: 'legal' },
       },
       {
         path: '/@:username',

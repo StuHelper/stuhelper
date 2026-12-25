@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useCapabilities } from '@stuhelper/vue-core'
+import { Blocks } from 'lucide-vue-next'
+import { useCapabilities, useRuntime } from '@stuhelper/vue-core'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute } from 'vue-router'
 import PageHeader from '../../shared/ui/PageHeader.vue'
@@ -27,7 +28,19 @@ const current = (to: string) =>
   covers(to) &&
   !links.value.some((link) => link.to !== to && link.to.startsWith(`${to}/`) && covers(link.to))
 const { has } = useCapabilities()
-const links = computed(() => meLinks.filter((link) => !link.capability || has(link.capability)))
+const { extensions } = useRuntime()
+const links = computed(() => {
+  const extra = extensions.flatMap((ext) => ext.meNavItems ?? []).map((item) => ({
+    to: item.to,
+    label: item.label,
+    capability: item.capability,
+    icon: item.icon ?? Blocks,
+    tile: item.tile ?? 'var(--c-blue)',
+    group: item.group ?? ('account' as const),
+    detail: item.detail,
+  }))
+  return [...meLinks, ...extra].filter((link) => !link.capability || has(link.capability))
+})
 </script>
 
 <template>

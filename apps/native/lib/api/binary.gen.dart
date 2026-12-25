@@ -2,6 +2,8 @@
 enum BinaryEndpoint {
   previewManagedCommunityImage('GET', '/api/v1/admin/community/managed/{id}/images/{asset_id}/preview'),
   previewCommunityImage('GET', '/api/v1/admin/community/posts/{id}/images/{asset_id}/preview'),
+  downloadAdminFeedbackAttachment('GET', '/api/v1/admin/feedback/tickets/{id}/attachments/{att_id}'),
+  previewPendingProfileAvatar('GET', '/api/v1/admin/profiles/{id}/pending-avatar'),
   previewAdminResourceFile('GET', '/api/v1/admin/resources/versions/{version_id}/files/{file_id}/preview'),
   previewManagedResourceFile('GET', '/api/v1/admin/resources/{id}/versions/{version_id}/files/{file_id}/preview'),
   getCommunityImage('GET', '/api/v1/community/posts/{short_code}/images/{asset_id}'),
@@ -9,7 +11,8 @@ enum BinaryEndpoint {
   uploadPUT('PUT', '/api/v1/media/uploads/{id}/content'),
   downloadResourceFile('GET', '/api/v1/resources/{short_code}/files/{file_id}/download'),
   previewResourceFile('GET', '/api/v1/resources/{short_code}/files/{file_id}/preview'),
-  downloadResourcePackage('GET', '/api/v1/schools/{school}/resources/packages/{id}/download');
+  downloadResourcePackage('GET', '/api/v1/schools/{school}/resources/packages/{id}/download'),
+  getUserAvatar('GET', '/api/v1/users/{username}/avatar');
 
   const BinaryEndpoint(this.method, this.template);
   final String method;

@@ -332,3 +332,177 @@ WITH hits AS (
 )
 SELECT * FROM hits WHERE (relevance,name COLLATE "C",id,kind) > (@last_rank::int,@last_label::text,@last_id::text,@last_kind::text)
 ORDER BY relevance,name COLLATE "C",id,kind LIMIT @page_size;
+
+-- name: RecordCourseVisit :one
+WITH target AS (
+    SELECT c.id AS course_id, c.school_id, s.slug AS school_slug
+    FROM core.courses original
+    JOIN core.courses c ON c.id = coalesce(original.canonical_id, original.id)
+    JOIN core.schools s ON s.id = c.school_id
+    WHERE s.slug = sqlc.arg(school)::text AND original.short_code = sqlc.arg(short_code)::text
+      AND s.status = 'active' AND c.status = 'active'
+), recent AS (
+    INSERT INTO core.recent_courses(user_id, school_id, course_id, visited_at)
+    SELECT sqlc.arg(uid)::text::uuid, t.school_id, t.course_id, now() FROM target t
+    ON CONFLICT (user_id, course_id) DO UPDATE SET school_id = excluded.school_id, visited_at = now()
+    RETURNING course_id
+), activity AS (
+    INSERT INTO core.target_daily_activity(school_id, target_kind, target_id, day, views)
+    SELECT t.school_id, 'course', t.course_id, current_date, 1 FROM target t
+    ON CONFLICT (target_kind, target_id, day) DO UPDATE SET views = core.target_daily_activity.views + 1
+    RETURNING target_id
+)
+SELECT t.course_id::text AS course_id FROM target t JOIN recent ON true JOIN activity ON true;
+
+-- name: ListRecentCourses :many
+SELECT
+    rc.course_id::text AS course_id,
+    c.short_code,
+    c.course_code,
+    c.name,
+    c.english_name,
+    c.credits,
+    c.school_slug AS school,
+    coalesce(d.name, '')::text AS department,
+    rc.visited_at
+FROM core.recent_courses rc
+JOIN core.visible_courses c ON c.id = rc.course_id
+LEFT JOIN core.departments d ON d.id = c.department_id
+WHERE rc.user_id = sqlc.arg(uid)::text::uuid
+  AND (sqlc.arg(school)::text = '' OR c.school_slug = sqlc.arg(school)::text)
+ORDER BY rc.visited_at DESC, rc.course_id ASC
+LIMIT sqlc.arg(page_size)::int;
+
+-- name: DeleteUserRecentCourses :exec
+DELETE FROM core.recent_courses WHERE user_id = sqlc.arg(uid)::text::uuid;
+
+-- name: PruneRecentCourses :execrows
+DELETE FROM core.recent_courses WHERE ctid = ANY(ARRAY(
+    SELECT ctid FROM core.recent_courses
+    WHERE visited_at <= now() - interval '180 days'
+    ORDER BY visited_at ASC LIMIT 1000 FOR UPDATE SKIP LOCKED
+));
+
+-- name: MoveRecentCoursesOnMerge :exec
+WITH moved AS (
+    SELECT user_id, max(visited_at) AS visited_at
+    FROM core.recent_courses
+    WHERE course_id IN (sqlc.arg(source)::text::uuid, sqlc.arg(target)::text::uuid)
+    GROUP BY user_id
+), del AS (
+    DELETE FROM core.recent_courses WHERE course_id = sqlc.arg(source)::text::uuid
+)
+INSERT INTO core.recent_courses(user_id, school_id, course_id, visited_at)
+SELECT m.user_id, sqlc.arg(sid)::text::uuid, sqlc.arg(target)::text::uuid, m.visited_at FROM moved m
+ON CONFLICT (user_id, course_id) DO UPDATE SET visited_at = GREATEST(core.recent_courses.visited_at, excluded.visited_at);
+
+-- name: GetHeatSettings :one
+SELECT view_weight, favorite_weight, review_weight, interaction_weight, window_days, min_samples, revision, updated_at
+FROM core.search_heat_settings WHERE singleton = true;
+
+-- name: LockHeatSettings :one
+SELECT view_weight, favorite_weight, review_weight, interaction_weight, window_days, min_samples, revision, updated_at
+FROM core.search_heat_settings WHERE singleton = true FOR UPDATE;
+
+-- name: UpdateHeatSettings :one
+UPDATE core.search_heat_settings
+SET view_weight = sqlc.arg(view_weight)::float8,
+    favorite_weight = sqlc.arg(favorite_weight)::float8,
+    review_weight = sqlc.arg(review_weight)::float8,
+    interaction_weight = sqlc.arg(interaction_weight)::float8,
+    window_days = sqlc.arg(window_days)::int,
+    min_samples = sqlc.arg(min_samples)::int,
+    revision = revision + 1,
+    updated_by = sqlc.arg(actor_id)::text::uuid,
+    updated_at = now()
+WHERE singleton = true AND revision = sqlc.arg(expected)::int
+RETURNING view_weight, favorite_weight, review_weight, interaction_weight, window_days, min_samples, revision, updated_at;
+
+-- name: RefreshPopularRankings :exec
+WITH cfg AS (
+    SELECT view_weight, favorite_weight, review_weight, interaction_weight, window_days, min_samples
+    FROM core.search_heat_settings WHERE singleton = true
+), signals AS (
+    SELECT a.school_id, a.target_kind, a.target_id,
+           sum(a.views)::bigint AS views, sum(a.favorites)::bigint AS favorites,
+           sum(a.reviews)::bigint AS reviews, sum(a.interactions)::bigint AS interactions
+    FROM core.target_daily_activity a, cfg
+    WHERE a.day >= current_date - cfg.window_days
+    GROUP BY a.school_id, a.target_kind, a.target_id
+    UNION ALL
+    SELECT vt.school_id, fi.target_kind, fi.target_id, 0::bigint, count(*)::bigint, 0::bigint, 0::bigint
+    FROM core.favorite_items fi
+    JOIN core.visible_targets vt ON vt.target_kind = fi.target_kind AND vt.target_id = fi.target_id
+    CROSS JOIN cfg
+    WHERE fi.target_kind IN ('course','teacher','resource')
+      AND fi.created_at >= now() - make_interval(days => cfg.window_days)
+    GROUP BY vt.school_id, fi.target_kind, fi.target_id
+    UNION ALL
+    SELECT r.school_id, r.target_kind, r.target_id, 0::bigint, 0::bigint, count(*)::bigint, 0::bigint
+    FROM core.visible_reviews r, cfg
+    WHERE r.kind <> 'reply' AND r.created_at >= now() - make_interval(days => cfg.window_days)
+    GROUP BY r.school_id, r.target_kind, r.target_id
+    UNION ALL
+    SELECT r.school_id, r.target_kind, r.target_id, 0::bigint, 0::bigint, 0::bigint, count(*)::bigint
+    FROM core.review_votes rv
+    JOIN core.visible_reviews r ON r.id = rv.review_id
+    CROSS JOIN cfg
+    WHERE rv.created_at >= now() - make_interval(days => cfg.window_days)
+    GROUP BY r.school_id, r.target_kind, r.target_id
+), agg AS (
+    SELECT s.school_id, s.target_kind, s.target_id,
+           (sum(s.views) * cfg.view_weight
+            + sum(s.favorites) * cfg.favorite_weight
+            + sum(s.reviews) * cfg.review_weight
+            + sum(s.interactions) * cfg.interaction_weight)::float8 AS score,
+           (sum(s.views) + sum(s.favorites) + sum(s.reviews) + sum(s.interactions))::bigint AS samples
+    FROM signals s, cfg
+    GROUP BY s.school_id, s.target_kind, s.target_id, cfg.view_weight, cfg.favorite_weight, cfg.review_weight, cfg.interaction_weight, cfg.min_samples
+    HAVING (sum(s.views) + sum(s.favorites) + sum(s.reviews) + sum(s.interactions)) >= cfg.min_samples
+), pruned AS (
+    DELETE FROM core.popular_rankings p
+    WHERE NOT EXISTS (
+        SELECT FROM agg a WHERE a.school_id = p.school_id AND a.target_kind = p.target_kind AND a.target_id = p.target_id
+    )
+)
+INSERT INTO core.popular_rankings(school_id, target_kind, target_id, score, samples, refreshed_at)
+SELECT school_id, target_kind, target_id, score, samples, now() FROM agg
+ON CONFLICT (school_id, target_kind, target_id) DO UPDATE
+SET score = excluded.score, samples = excluded.samples, refreshed_at = excluded.refreshed_at;
+
+-- name: PruneOldDailyActivity :execrows
+DELETE FROM core.target_daily_activity WHERE ctid = ANY(ARRAY(
+    SELECT ctid FROM core.target_daily_activity
+    WHERE day < current_date - 366
+    ORDER BY day ASC LIMIT 1000 FOR UPDATE SKIP LOCKED
+));
+
+-- name: ListPopularCourses :many
+SELECT c.id::text AS id, c.short_code, c.course_code AS code, c.name, coalesce(d.name, '')::text AS subtitle,
+       pr.score, pr.samples, pr.refreshed_at
+FROM core.popular_rankings pr
+JOIN core.visible_courses c ON c.id = pr.target_id AND c.school_id = pr.school_id
+LEFT JOIN core.departments d ON d.id = c.department_id
+WHERE c.school_slug = sqlc.arg(school)::text AND pr.target_kind = 'course'
+ORDER BY pr.score DESC, pr.target_id ASC
+LIMIT sqlc.arg(page_size)::int;
+
+-- name: ListPopularTeachers :many
+SELECT t.id::text AS id, t.short_code, ''::text AS code, t.name, coalesce(nullif(t.title,''), d.name, '')::text AS subtitle,
+       pr.score, pr.samples, pr.refreshed_at
+FROM core.popular_rankings pr
+JOIN core.visible_teachers t ON t.id = pr.target_id AND t.school_id = pr.school_id
+LEFT JOIN core.departments d ON d.id = t.department_id
+WHERE t.school_slug = sqlc.arg(school)::text AND pr.target_kind = 'teacher'
+ORDER BY pr.score DESC, pr.target_id ASC
+LIMIT sqlc.arg(page_size)::int;
+
+-- name: ListPopularResources :many
+SELECT r.id::text AS id, r.short_code, c.course_code AS code, r.title AS name, c.name AS subtitle,
+       pr.score, pr.samples, pr.refreshed_at
+FROM core.popular_rankings pr
+JOIN core.visible_resources r ON r.id = pr.target_id AND r.school_id = pr.school_id
+JOIN core.courses c ON c.id = r.course_id
+WHERE r.school_slug = sqlc.arg(school)::text AND pr.target_kind = 'resource'
+ORDER BY pr.score DESC, pr.target_id ASC
+LIMIT sqlc.arg(page_size)::int;

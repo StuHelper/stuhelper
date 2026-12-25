@@ -5,20 +5,33 @@ import { go } from '../runtime/routes'
 
 Page(
   screen('consent', ({ set, flags }) => {
-    let version = ''
+    let documents: { document_key: string; version: string; title: string; accepted: boolean }[] = []
     return {
       async load() {
         const { data } = await api().GET('/api/v1/auth/consents')
-        version = data!.version
+        documents = data!.documents
         set({
-          version: t('consent.version', { version }),
+          documents: documents.map((d) => ({
+            document_key: d.document_key,
+            title: d.title || t('consent.documents.' + d.document_key),
+            version: t('consent.version', { version: d.version }),
+            accepted: d.accepted,
+          })),
+          version: t('consent.version', { version: data!.version }),
           accepted: data!.accepted,
           agreement: t('consent.agree', { name: t('consent.documents.terms') }),
         })
       },
       async agree() {
-        if (!flags.agree || !version) return
-        await api().POST('/api/v1/auth/consents', { body: { version, document_key: 'terms' } })
+        if (!flags.agree || !documents.length) return
+        const pending = documents
+          .filter((d) => !d.accepted)
+          .map((d) => ({ document_key: d.document_key, version: d.version }))
+        const payload =
+          pending.length > 0
+            ? pending
+            : documents.map((d) => ({ document_key: d.document_key, version: d.version }))
+        await api().POST('/api/v1/auth/consents', { body: { documents: payload } })
         await recheck()
         go('discover')
       },

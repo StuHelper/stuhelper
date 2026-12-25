@@ -7,5 +7,6 @@
   "consent.sending": "Enviando…",
   "consent.submit": "Aceptar y continuar",
   "consent.title": "Condiciones de uso",
-  "consent.version": "Versión {version}"
+  "consent.version": "Versión {version}",
+  "consent.documents.privacy": "Política de privacidad"
 }

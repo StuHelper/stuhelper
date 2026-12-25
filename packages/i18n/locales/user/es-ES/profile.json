@@ -26,5 +26,15 @@
   "profile.taken": "Ese nombre de usuario ya está en uso. Elige otro.",
   "profile.title": "Perfil",
   "profile.unsaved": "Tienes cambios sin guardar",
-  "profile.visibilityHint": "Elige qué información aparece en tu perfil público."
+  "profile.visibilityHint": "Elige qué información aparece en tu perfil público.",
+  "profile.avatarUpload": "Avatar administrado",
+  "profile.uploadAvatar": "Subir avatar",
+  "profile.clearAvatar": "Quitar avatar",
+  "profile.reviewState.pending": "En revisión",
+  "profile.reviewState.rejected": "Rechazado",
+  "profile.show_badge": "Mostrar insignia en el perfil público",
+  "profile.show_department": "Mostrar departamento en el perfil público",
+  "profile.show_grade": "Mostrar año/grado en el perfil público",
+  "profile.show_reviews": "Mostrar reseñas firmadas en el perfil público",
+  "profile.show_resources": "Mostrar recursos compartidos en el perfil público"
 }

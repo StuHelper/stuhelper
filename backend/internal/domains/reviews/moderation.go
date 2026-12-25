@@ -141,7 +141,7 @@ func (Handler) ApplyDecision(ctx context.Context, tx pgx.Tx, t moderation.Task, 
 			r.ReasonCode = moderation.CategoryCode(t.Category)
 		}
 	}
-	if err = w.save(ctx, r, old, t.ID); err != nil {
+	if err = w.saveWithOrigin(ctx, r, old, t.ID, "moderation", ""); err != nil {
 		return 0, "", err
 	}
 	return r.Revision + 1, r.State, nil
@@ -182,7 +182,13 @@ func (Handler) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error {
 	if err := q.RemoveUserReviewAppends(ctx, uid); err != nil {
 		return err
 	}
+	if _, err := q.HideClosedTeacherReplies(ctx, uid); err != nil {
+		return err
+	}
 	if err := q.WithdrawUserReviews(ctx, uid); err != nil {
+		return err
+	}
+	if err := q.SoftDeleteUserTeacherNotes(ctx, uid); err != nil {
 		return err
 	}
 	if err := q.DeleteUserReviewDrafts(ctx, uid); err != nil {

@@ -202,5 +202,20 @@
   "academic.subject.writeCourse": "发布评课",
   "academic.subject.writeMentor": "写导师评论",
   "academic.submitFollowUp": "提交追评",
-  "academic.teacher": "教师"
+  "academic.teacher": "教师",
+  "academic.dimensions.recommendation": "推荐度",
+  "academic.dimensions.quality": "教学质量",
+  "academic.dimensions.difficulty": "课程难度",
+  "academic.dimensions.workload": "任务量",
+  "academic.dimensions.grading": "给分情况",
+  "academic.editor.officialTeacherReply": "以认证教师身份官方回复",
+  "academic.review.officialTeacherReply": "认证教师官方回复",
+  "academic.teacherNotes.title": "授课教师官方说明",
+  "academic.teacherNotes.edit": "编辑课程说明",
+  "academic.teacherNotes.empty": "暂无授课教师说明",
+  "academic.teacherNotes.assessment": "考核方式",
+  "academic.teacherNotes.references": "参考书目与资料",
+  "academic.teacherNotes.officeHours": "答疑时间与地点",
+  "academic.teacherNotes.saved": "课程说明已保存",
+  "academic.teacherNotes.deleted": "课程说明已删除"
 }

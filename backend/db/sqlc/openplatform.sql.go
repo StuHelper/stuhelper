@@ -11,6 +11,57 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const acknowledgeDeletionNotice = `-- name: AcknowledgeDeletionNotice :one
+UPDATE platform.oauth_deletion_notices
+SET acknowledgement = $1::text,
+    ack_note = $2::text,
+    acknowledged_at = now()
+WHERE id = $3::text::uuid
+  AND app_id = $4::text::uuid
+  AND acknowledgement = 'pending'
+RETURNING id::text AS id, app_id::text AS app_id, user_ref, reason,
+    acknowledgement, ack_note, acknowledged_at, created_at
+`
+
+type AcknowledgeDeletionNoticeParams struct {
+	Acknowledgement string `json:"acknowledgement"`
+	AckNote         string `json:"ack_note"`
+	ID              string `json:"id"`
+	AppID           string `json:"app_id"`
+}
+
+type AcknowledgeDeletionNoticeRow struct {
+	ID              string             `json:"id"`
+	AppID           string             `json:"app_id"`
+	UserRef         string             `json:"user_ref"`
+	Reason          string             `json:"reason"`
+	Acknowledgement string             `json:"acknowledgement"`
+	AckNote         string             `json:"ack_note"`
+	AcknowledgedAt  pgtype.Timestamptz `json:"acknowledged_at"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) AcknowledgeDeletionNotice(ctx context.Context, arg AcknowledgeDeletionNoticeParams) (AcknowledgeDeletionNoticeRow, error) {
+	row := q.db.QueryRow(ctx, acknowledgeDeletionNotice,
+		arg.Acknowledgement,
+		arg.AckNote,
+		arg.ID,
+		arg.AppID,
+	)
+	var i AcknowledgeDeletionNoticeRow
+	err := row.Scan(
+		&i.ID,
+		&i.AppID,
+		&i.UserRef,
+		&i.Reason,
+		&i.Acknowledgement,
+		&i.AckNote,
+		&i.AcknowledgedAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const claimOAuthPKCEChallenge = `-- name: ClaimOAuthPKCEChallenge :execrows
 INSERT INTO platform.oauth_pkce_challenges (client_id, challenge_hash, expires_at)
 VALUES (
@@ -35,6 +86,33 @@ func (q *Queries) ClaimOAuthPKCEChallenge(ctx context.Context, arg ClaimOAuthPKC
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const consumeAppDailyQuota = `-- name: ConsumeAppDailyQuota :one
+WITH app AS (
+    SELECT id, daily_quota FROM platform.oauth_apps WHERE client_id = $1::text
+), upserted AS (
+    INSERT INTO platform.oauth_daily_quotas(app_id, day, used)
+    SELECT id, current_date, 1 FROM app
+    ON CONFLICT (app_id, day) DO UPDATE
+    SET used = platform.oauth_daily_quotas.used + 1
+    WHERE platform.oauth_daily_quotas.used < (SELECT daily_quota FROM app)
+    RETURNING used
+)
+SELECT coalesce((SELECT used FROM upserted), -1)::int AS used,
+       coalesce((SELECT daily_quota FROM app), 0)::int AS daily_quota
+`
+
+type ConsumeAppDailyQuotaRow struct {
+	Used       int32 `json:"used"`
+	DailyQuota int32 `json:"daily_quota"`
+}
+
+func (q *Queries) ConsumeAppDailyQuota(ctx context.Context, clientID string) (ConsumeAppDailyQuotaRow, error) {
+	row := q.db.QueryRow(ctx, consumeAppDailyQuota, clientID)
+	var i ConsumeAppDailyQuotaRow
+	err := row.Scan(&i.Used, &i.DailyQuota)
+	return i, err
 }
 
 const countAppOAuthWebhooks = `-- name: CountAppOAuthWebhooks :one
@@ -84,7 +162,7 @@ RETURNING
     owner_id::text AS owner_id,
     client_id, name, description, homepage_url, client_type,
     secret_prefix, redirect_uris, allowed_scopes, grant_types,
-    state, decision_reason, revision, created_at, updated_at
+    daily_quota, state, decision_reason, revision, created_at, updated_at
 `
 
 type CreateOAuthAppParams struct {
@@ -114,6 +192,7 @@ type CreateOAuthAppRow struct {
 	RedirectUris   []string           `json:"redirect_uris"`
 	AllowedScopes  []string           `json:"allowed_scopes"`
 	GrantTypes     []string           `json:"grant_types"`
+	DailyQuota     int32              `json:"daily_quota"`
 	State          string             `json:"state"`
 	DecisionReason string             `json:"decision_reason"`
 	Revision       int32              `json:"revision"`
@@ -149,6 +228,7 @@ func (q *Queries) CreateOAuthApp(ctx context.Context, arg CreateOAuthAppParams) 
 		&i.RedirectUris,
 		&i.AllowedScopes,
 		&i.GrantTypes,
+		&i.DailyQuota,
 		&i.State,
 		&i.DecisionReason,
 		&i.Revision,
@@ -625,13 +705,53 @@ func (q *Queries) ExpireOAuthWebhookDeliveries(ctx context.Context) (int64, erro
 	return result.RowsAffected(), nil
 }
 
+const getDeletionNoticeForApp = `-- name: GetDeletionNoticeForApp :one
+SELECT
+    id::text AS id, app_id::text AS app_id, user_ref, reason,
+    acknowledgement, ack_note, acknowledged_at, created_at
+FROM platform.oauth_deletion_notices
+WHERE id = $1::text::uuid AND app_id = $2::text::uuid
+`
+
+type GetDeletionNoticeForAppParams struct {
+	ID    string `json:"id"`
+	AppID string `json:"app_id"`
+}
+
+type GetDeletionNoticeForAppRow struct {
+	ID              string             `json:"id"`
+	AppID           string             `json:"app_id"`
+	UserRef         string             `json:"user_ref"`
+	Reason          string             `json:"reason"`
+	Acknowledgement string             `json:"acknowledgement"`
+	AckNote         string             `json:"ack_note"`
+	AcknowledgedAt  pgtype.Timestamptz `json:"acknowledged_at"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) GetDeletionNoticeForApp(ctx context.Context, arg GetDeletionNoticeForAppParams) (GetDeletionNoticeForAppRow, error) {
+	row := q.db.QueryRow(ctx, getDeletionNoticeForApp, arg.ID, arg.AppID)
+	var i GetDeletionNoticeForAppRow
+	err := row.Scan(
+		&i.ID,
+		&i.AppID,
+		&i.UserRef,
+		&i.Reason,
+		&i.Acknowledgement,
+		&i.AckNote,
+		&i.AcknowledgedAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getOAuthAppByClientID = `-- name: GetOAuthAppByClientID :one
 SELECT
     a.id::text AS id,
     a.owner_id::text AS owner_id,
     a.client_id, a.name, a.description, a.homepage_url, a.client_type,
     a.secret_prefix, a.secret_hash, a.redirect_uris, a.allowed_scopes,
-    a.grant_types, a.state, a.decision_reason, a.revision,
+    a.grant_types, a.daily_quota, a.state, a.decision_reason, a.revision,
     a.created_at, a.updated_at,
     (u.status <> 'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now()))::boolean AS owner_enabled
 FROM platform.oauth_apps a
@@ -652,6 +772,7 @@ type GetOAuthAppByClientIDRow struct {
 	RedirectUris   []string           `json:"redirect_uris"`
 	AllowedScopes  []string           `json:"allowed_scopes"`
 	GrantTypes     []string           `json:"grant_types"`
+	DailyQuota     int32              `json:"daily_quota"`
 	State          string             `json:"state"`
 	DecisionReason string             `json:"decision_reason"`
 	Revision       int32              `json:"revision"`
@@ -676,6 +797,7 @@ func (q *Queries) GetOAuthAppByClientID(ctx context.Context, clientID string) (G
 		&i.RedirectUris,
 		&i.AllowedScopes,
 		&i.GrantTypes,
+		&i.DailyQuota,
 		&i.State,
 		&i.DecisionReason,
 		&i.Revision,
@@ -692,7 +814,7 @@ SELECT
     a.owner_id::text AS owner_id,
     a.client_id, a.name, a.description, a.homepage_url, a.client_type,
     a.secret_prefix, a.redirect_uris, a.allowed_scopes,
-    a.grant_types, a.state, a.decision_reason, a.revision,
+    a.grant_types, a.daily_quota, a.state, a.decision_reason, a.revision,
     a.created_at, a.updated_at
 FROM platform.oauth_apps a
 WHERE a.id = $1::text::uuid
@@ -710,6 +832,7 @@ type GetOAuthAppByIDRow struct {
 	RedirectUris   []string           `json:"redirect_uris"`
 	AllowedScopes  []string           `json:"allowed_scopes"`
 	GrantTypes     []string           `json:"grant_types"`
+	DailyQuota     int32              `json:"daily_quota"`
 	State          string             `json:"state"`
 	DecisionReason string             `json:"decision_reason"`
 	Revision       int32              `json:"revision"`
@@ -732,6 +855,7 @@ func (q *Queries) GetOAuthAppByID(ctx context.Context, id string) (GetOAuthAppBy
 		&i.RedirectUris,
 		&i.AllowedScopes,
 		&i.GrantTypes,
+		&i.DailyQuota,
 		&i.State,
 		&i.DecisionReason,
 		&i.Revision,
@@ -928,7 +1052,8 @@ SELECT
     username,
     display_name,
     CASE WHEN coalesce(privacy_settings->>'show_avatar', 'true') = 'true'
-         THEN avatar_url ELSE '' END::text AS avatar_url,
+         THEN CASE WHEN avatar_asset_id IS NOT NULL THEN '/api/v1/users/' || username || '/avatar' ELSE avatar_url END
+         ELSE '' END::text AS avatar_url,
     preferred_school
 FROM identity.users
 WHERE id = $1::text::uuid
@@ -957,6 +1082,51 @@ func (q *Queries) GetOpenProfileByID(ctx context.Context, id string) (GetOpenPro
 	return i, err
 }
 
+const insertDeletionNotice = `-- name: InsertDeletionNotice :exec
+INSERT INTO platform.oauth_deletion_notices(app_id, user_ref, reason)
+VALUES ($1::text::uuid, $2::text, $3::text)
+`
+
+type InsertDeletionNoticeParams struct {
+	AppID   string `json:"app_id"`
+	UserRef string `json:"user_ref"`
+	Reason  string `json:"reason"`
+}
+
+func (q *Queries) InsertDeletionNotice(ctx context.Context, arg InsertDeletionNoticeParams) error {
+	_, err := q.db.Exec(ctx, insertDeletionNotice, arg.AppID, arg.UserRef, arg.Reason)
+	return err
+}
+
+const insertDeletionNoticesForApp = `-- name: InsertDeletionNoticesForApp :exec
+INSERT INTO platform.oauth_deletion_notices(app_id, user_ref, reason)
+SELECT g.app_id, g.user_id::text, 'app_revoked'
+FROM platform.oauth_user_grants g
+WHERE g.app_id = $1::text::uuid
+`
+
+func (q *Queries) InsertDeletionNoticesForApp(ctx context.Context, appID string) error {
+	_, err := q.db.Exec(ctx, insertDeletionNoticesForApp, appID)
+	return err
+}
+
+const insertDeletionNoticesForUser = `-- name: InsertDeletionNoticesForUser :exec
+INSERT INTO platform.oauth_deletion_notices(app_id, user_ref, reason)
+SELECT g.app_id, $1::text, 'account_closed'
+FROM platform.oauth_user_grants g
+WHERE g.user_id = $2::text::uuid
+`
+
+type InsertDeletionNoticesForUserParams struct {
+	UserRef string `json:"user_ref"`
+	Uid     string `json:"uid"`
+}
+
+func (q *Queries) InsertDeletionNoticesForUser(ctx context.Context, arg InsertDeletionNoticesForUserParams) error {
+	_, err := q.db.Exec(ctx, insertDeletionNoticesForUser, arg.UserRef, arg.Uid)
+	return err
+}
+
 const invalidateOAuthCode = `-- name: InvalidateOAuthCode :exec
 UPDATE platform.oauth_codes SET used = true
 WHERE code_hash = $1::bytea
@@ -975,7 +1145,7 @@ SELECT
          THEN u.username ELSE '' END::text AS owner_username,
     a.client_id, a.name, a.description, a.homepage_url, a.client_type,
     a.secret_prefix, a.redirect_uris, a.allowed_scopes, a.grant_types,
-    a.state, a.decision_reason, a.revision, a.created_at, a.updated_at
+    a.daily_quota, a.state, a.decision_reason, a.revision, a.created_at, a.updated_at
 FROM platform.oauth_apps a
 JOIN identity.users u ON u.id = a.owner_id
 WHERE ($1::text = '' OR a.state = $1::text)
@@ -1013,6 +1183,7 @@ type ListAdminOAuthAppsRow struct {
 	RedirectUris   []string           `json:"redirect_uris"`
 	AllowedScopes  []string           `json:"allowed_scopes"`
 	GrantTypes     []string           `json:"grant_types"`
+	DailyQuota     int32              `json:"daily_quota"`
 	State          string             `json:"state"`
 	DecisionReason string             `json:"decision_reason"`
 	Revision       int32              `json:"revision"`
@@ -1048,11 +1219,78 @@ func (q *Queries) ListAdminOAuthApps(ctx context.Context, arg ListAdminOAuthApps
 			&i.RedirectUris,
 			&i.AllowedScopes,
 			&i.GrantTypes,
+			&i.DailyQuota,
 			&i.State,
 			&i.DecisionReason,
 			&i.Revision,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAppDeletionNotices = `-- name: ListAppDeletionNotices :many
+SELECT
+    id::text AS id, app_id::text AS app_id, user_ref, reason,
+    acknowledgement, ack_note, acknowledged_at, created_at
+FROM platform.oauth_deletion_notices
+WHERE app_id = $1::text::uuid
+  AND ($2::text = '' OR acknowledgement = $2::text)
+  AND ($3::text = '' OR (created_at, id) < ($4::timestamptz, $3::text::uuid))
+ORDER BY created_at DESC, id DESC
+LIMIT $5::int
+`
+
+type ListAppDeletionNoticesParams struct {
+	AppID    string             `json:"app_id"`
+	Status   string             `json:"status"`
+	LastID   string             `json:"last_id"`
+	LastTime pgtype.Timestamptz `json:"last_time"`
+	PageSize int32              `json:"page_size"`
+}
+
+type ListAppDeletionNoticesRow struct {
+	ID              string             `json:"id"`
+	AppID           string             `json:"app_id"`
+	UserRef         string             `json:"user_ref"`
+	Reason          string             `json:"reason"`
+	Acknowledgement string             `json:"acknowledgement"`
+	AckNote         string             `json:"ack_note"`
+	AcknowledgedAt  pgtype.Timestamptz `json:"acknowledged_at"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) ListAppDeletionNotices(ctx context.Context, arg ListAppDeletionNoticesParams) ([]ListAppDeletionNoticesRow, error) {
+	rows, err := q.db.Query(ctx, listAppDeletionNotices,
+		arg.AppID,
+		arg.Status,
+		arg.LastID,
+		arg.LastTime,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAppDeletionNoticesRow
+	for rows.Next() {
+		var i ListAppDeletionNoticesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.AppID,
+			&i.UserRef,
+			&i.Reason,
+			&i.Acknowledgement,
+			&i.AckNote,
+			&i.AcknowledgedAt,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1070,7 +1308,7 @@ SELECT
     owner_id::text AS owner_id,
     client_id, name, description, homepage_url, client_type,
     secret_prefix, redirect_uris, allowed_scopes, grant_types,
-    state, decision_reason, revision, created_at, updated_at
+    daily_quota, state, decision_reason, revision, created_at, updated_at
 FROM platform.oauth_apps
 WHERE owner_id = $1::text::uuid
   AND (
@@ -1100,6 +1338,7 @@ type ListMyOAuthAppsRow struct {
 	RedirectUris   []string           `json:"redirect_uris"`
 	AllowedScopes  []string           `json:"allowed_scopes"`
 	GrantTypes     []string           `json:"grant_types"`
+	DailyQuota     int32              `json:"daily_quota"`
 	State          string             `json:"state"`
 	DecisionReason string             `json:"decision_reason"`
 	Revision       int32              `json:"revision"`
@@ -1133,6 +1372,7 @@ func (q *Queries) ListMyOAuthApps(ctx context.Context, arg ListMyOAuthAppsParams
 			&i.RedirectUris,
 			&i.AllowedScopes,
 			&i.GrantTypes,
+			&i.DailyQuota,
 			&i.State,
 			&i.DecisionReason,
 			&i.Revision,
@@ -1483,6 +1723,207 @@ func (q *Queries) ListOpenSchoolGroups(ctx context.Context, arg ListOpenSchoolGr
 	return items, nil
 }
 
+const listOpenSchoolReviews = `-- name: ListOpenSchoolReviews :many
+SELECT
+    r.id::text AS id,
+    r.short_code,
+    r.kind,
+    r.target_kind,
+    r.target_id::text AS target_id,
+    coalesce(c.short_code, t.short_code, '')::text AS target_short_code,
+    coalesce(c.name, t.name, '')::text AS target_name,
+    r.title,
+    r.body,
+    r.ratings,
+    r.assessment_method,
+    r.upvotes,
+    r.downvotes,
+    r.reply_count,
+    r.published_at,
+    r.created_at
+FROM core.visible_reviews r
+LEFT JOIN core.courses c ON r.target_kind = 'course' AND c.id = r.target_id
+LEFT JOIN core.teachers t ON r.target_kind = 'teacher' AND t.id = r.target_id
+WHERE r.school_slug = $1::text
+  AND r.kind <> 'reply'
+  AND ($2::text = '' OR r.id < $2::text::uuid)
+ORDER BY r.id DESC
+LIMIT $3::int
+`
+
+type ListOpenSchoolReviewsParams struct {
+	School   string `json:"school"`
+	LastID   string `json:"last_id"`
+	PageSize int32  `json:"page_size"`
+}
+
+type ListOpenSchoolReviewsRow struct {
+	ID               string             `json:"id"`
+	ShortCode        string             `json:"short_code"`
+	Kind             string             `json:"kind"`
+	TargetKind       string             `json:"target_kind"`
+	TargetID         string             `json:"target_id"`
+	TargetShortCode  string             `json:"target_short_code"`
+	TargetName       string             `json:"target_name"`
+	Title            string             `json:"title"`
+	Body             string             `json:"body"`
+	Ratings          []byte             `json:"ratings"`
+	AssessmentMethod string             `json:"assessment_method"`
+	Upvotes          int32              `json:"upvotes"`
+	Downvotes        int32              `json:"downvotes"`
+	ReplyCount       int32              `json:"reply_count"`
+	PublishedAt      pgtype.Timestamptz `json:"published_at"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) ListOpenSchoolReviews(ctx context.Context, arg ListOpenSchoolReviewsParams) ([]ListOpenSchoolReviewsRow, error) {
+	rows, err := q.db.Query(ctx, listOpenSchoolReviews, arg.School, arg.LastID, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOpenSchoolReviewsRow
+	for rows.Next() {
+		var i ListOpenSchoolReviewsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ShortCode,
+			&i.Kind,
+			&i.TargetKind,
+			&i.TargetID,
+			&i.TargetShortCode,
+			&i.TargetName,
+			&i.Title,
+			&i.Body,
+			&i.Ratings,
+			&i.AssessmentMethod,
+			&i.Upvotes,
+			&i.Downvotes,
+			&i.ReplyCount,
+			&i.PublishedAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOpenSchoolTeachers = `-- name: ListOpenSchoolTeachers :many
+SELECT
+    t.id::text AS id,
+    t.short_code,
+    t.name,
+    t.title,
+    coalesce(cp.slug, '')::text AS campus,
+    coalesce(d.name, '')::text AS department
+FROM core.visible_teachers t
+LEFT JOIN core.campuses cp ON cp.id = t.campus_id AND cp.status = 'active'
+LEFT JOIN core.departments d ON d.id = t.department_id AND d.status = 'active'
+WHERE t.school_slug = $1::text
+  AND ($2::text = '' OR t.id > $2::text::uuid)
+ORDER BY t.id ASC
+LIMIT $3::int
+`
+
+type ListOpenSchoolTeachersParams struct {
+	School   string `json:"school"`
+	LastID   string `json:"last_id"`
+	PageSize int32  `json:"page_size"`
+}
+
+type ListOpenSchoolTeachersRow struct {
+	ID         string `json:"id"`
+	ShortCode  string `json:"short_code"`
+	Name       string `json:"name"`
+	Title      string `json:"title"`
+	Campus     string `json:"campus"`
+	Department string `json:"department"`
+}
+
+func (q *Queries) ListOpenSchoolTeachers(ctx context.Context, arg ListOpenSchoolTeachersParams) ([]ListOpenSchoolTeachersRow, error) {
+	rows, err := q.db.Query(ctx, listOpenSchoolTeachers, arg.School, arg.LastID, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOpenSchoolTeachersRow
+	for rows.Next() {
+		var i ListOpenSchoolTeachersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ShortCode,
+			&i.Name,
+			&i.Title,
+			&i.Campus,
+			&i.Department,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOverdueNoticeApps = `-- name: ListOverdueNoticeApps :many
+SELECT
+    a.id::text AS app_id,
+    a.client_id,
+    a.name,
+    a.state,
+    count(n.id)::bigint AS pending_count,
+    min(n.created_at)::timestamptz AS oldest_created_at
+FROM platform.oauth_deletion_notices n
+JOIN platform.oauth_apps a ON a.id = n.app_id
+WHERE n.acknowledgement = 'pending'
+  AND n.created_at <= now() - make_interval(days => $1::int)
+GROUP BY a.id, a.client_id, a.name, a.state
+ORDER BY min(n.created_at) ASC, a.id ASC
+`
+
+type ListOverdueNoticeAppsRow struct {
+	AppID           string             `json:"app_id"`
+	ClientID        string             `json:"client_id"`
+	Name            string             `json:"name"`
+	State           string             `json:"state"`
+	PendingCount    int64              `json:"pending_count"`
+	OldestCreatedAt pgtype.Timestamptz `json:"oldest_created_at"`
+}
+
+func (q *Queries) ListOverdueNoticeApps(ctx context.Context, olderThanDays int32) ([]ListOverdueNoticeAppsRow, error) {
+	rows, err := q.db.Query(ctx, listOverdueNoticeApps, olderThanDays)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOverdueNoticeAppsRow
+	for rows.Next() {
+		var i ListOverdueNoticeAppsRow
+		if err := rows.Scan(
+			&i.AppID,
+			&i.ClientID,
+			&i.Name,
+			&i.State,
+			&i.PendingCount,
+			&i.OldestCreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSubscribedOAuthWebhooks = `-- name: ListSubscribedOAuthWebhooks :many
 SELECT id::text AS id
 FROM platform.oauth_webhooks
@@ -1578,7 +2019,7 @@ SELECT
     a.owner_id::text AS owner_id,
     a.client_id, a.name, a.description, a.homepage_url, a.client_type,
     a.secret_prefix, a.secret_hash, a.redirect_uris, a.allowed_scopes,
-    a.grant_types, a.state, a.decision_reason, a.revision,
+    a.grant_types, a.daily_quota, a.state, a.decision_reason, a.revision,
     a.created_at, a.updated_at,
     (u.status <> 'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now()))::boolean AS owner_enabled
 FROM platform.oauth_apps a
@@ -1600,6 +2041,7 @@ type LockOAuthAppRow struct {
 	RedirectUris   []string           `json:"redirect_uris"`
 	AllowedScopes  []string           `json:"allowed_scopes"`
 	GrantTypes     []string           `json:"grant_types"`
+	DailyQuota     int32              `json:"daily_quota"`
 	State          string             `json:"state"`
 	DecisionReason string             `json:"decision_reason"`
 	Revision       int32              `json:"revision"`
@@ -1624,6 +2066,7 @@ func (q *Queries) LockOAuthApp(ctx context.Context, id string) (LockOAuthAppRow,
 		&i.RedirectUris,
 		&i.AllowedScopes,
 		&i.GrantTypes,
+		&i.DailyQuota,
 		&i.State,
 		&i.DecisionReason,
 		&i.Revision,
@@ -1852,6 +2295,22 @@ func (q *Queries) PruneOAuthUserGrantsScopes(ctx context.Context, arg PruneOAuth
 	return err
 }
 
+const pruneOldDailyQuotas = `-- name: PruneOldDailyQuotas :execrows
+DELETE FROM platform.oauth_daily_quotas WHERE ctid = ANY(ARRAY(
+    SELECT ctid FROM platform.oauth_daily_quotas
+    WHERE day < current_date - 90
+    ORDER BY day ASC LIMIT 1000 FOR UPDATE SKIP LOCKED
+))
+`
+
+func (q *Queries) PruneOldDailyQuotas(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, pruneOldDailyQuotas)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const recordOAuthWebhookDeliveryAttempt = `-- name: RecordOAuthWebhookDeliveryAttempt :exec
 UPDATE platform.oauth_webhook_deliveries
 SET status = $1::text,
@@ -2017,7 +2476,7 @@ RETURNING
     owner_id::text AS owner_id,
     client_id, name, description, homepage_url, client_type,
     secret_prefix, redirect_uris, allowed_scopes, grant_types,
-    state, decision_reason, revision, created_at, updated_at
+    daily_quota, state, decision_reason, revision, created_at, updated_at
 `
 
 type RotateOAuthAppSecretParams struct {
@@ -2038,6 +2497,7 @@ type RotateOAuthAppSecretRow struct {
 	RedirectUris   []string           `json:"redirect_uris"`
 	AllowedScopes  []string           `json:"allowed_scopes"`
 	GrantTypes     []string           `json:"grant_types"`
+	DailyQuota     int32              `json:"daily_quota"`
 	State          string             `json:"state"`
 	DecisionReason string             `json:"decision_reason"`
 	Revision       int32              `json:"revision"`
@@ -2060,6 +2520,7 @@ func (q *Queries) RotateOAuthAppSecret(ctx context.Context, arg RotateOAuthAppSe
 		&i.RedirectUris,
 		&i.AllowedScopes,
 		&i.GrantTypes,
+		&i.DailyQuota,
 		&i.State,
 		&i.DecisionReason,
 		&i.Revision,
@@ -2134,7 +2595,7 @@ RETURNING
     owner_id::text AS owner_id,
     client_id, name, description, homepage_url, client_type,
     secret_prefix, redirect_uris, allowed_scopes, grant_types,
-    state, decision_reason, revision, created_at, updated_at
+    daily_quota, state, decision_reason, revision, created_at, updated_at
 `
 
 type TransitionOAuthAppStateParams struct {
@@ -2155,6 +2616,7 @@ type TransitionOAuthAppStateRow struct {
 	RedirectUris   []string           `json:"redirect_uris"`
 	AllowedScopes  []string           `json:"allowed_scopes"`
 	GrantTypes     []string           `json:"grant_types"`
+	DailyQuota     int32              `json:"daily_quota"`
 	State          string             `json:"state"`
 	DecisionReason string             `json:"decision_reason"`
 	Revision       int32              `json:"revision"`
@@ -2177,6 +2639,72 @@ func (q *Queries) TransitionOAuthAppState(ctx context.Context, arg TransitionOAu
 		&i.RedirectUris,
 		&i.AllowedScopes,
 		&i.GrantTypes,
+		&i.DailyQuota,
+		&i.State,
+		&i.DecisionReason,
+		&i.Revision,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const updateAppDailyQuota = `-- name: UpdateAppDailyQuota :one
+UPDATE platform.oauth_apps
+SET daily_quota = $1::int,
+    revision = revision + 1,
+    updated_at = now()
+WHERE id = $2::text::uuid AND revision = $3::int
+RETURNING
+    id::text AS id,
+    owner_id::text AS owner_id,
+    client_id, name, description, homepage_url, client_type,
+    secret_prefix, redirect_uris, allowed_scopes, grant_types,
+    daily_quota, state, decision_reason, revision, created_at, updated_at
+`
+
+type UpdateAppDailyQuotaParams struct {
+	DailyQuota int32  `json:"daily_quota"`
+	ID         string `json:"id"`
+	Expected   int32  `json:"expected"`
+}
+
+type UpdateAppDailyQuotaRow struct {
+	ID             string             `json:"id"`
+	OwnerID        string             `json:"owner_id"`
+	ClientID       string             `json:"client_id"`
+	Name           string             `json:"name"`
+	Description    string             `json:"description"`
+	HomepageUrl    string             `json:"homepage_url"`
+	ClientType     string             `json:"client_type"`
+	SecretPrefix   string             `json:"secret_prefix"`
+	RedirectUris   []string           `json:"redirect_uris"`
+	AllowedScopes  []string           `json:"allowed_scopes"`
+	GrantTypes     []string           `json:"grant_types"`
+	DailyQuota     int32              `json:"daily_quota"`
+	State          string             `json:"state"`
+	DecisionReason string             `json:"decision_reason"`
+	Revision       int32              `json:"revision"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) UpdateAppDailyQuota(ctx context.Context, arg UpdateAppDailyQuotaParams) (UpdateAppDailyQuotaRow, error) {
+	row := q.db.QueryRow(ctx, updateAppDailyQuota, arg.DailyQuota, arg.ID, arg.Expected)
+	var i UpdateAppDailyQuotaRow
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.ClientID,
+		&i.Name,
+		&i.Description,
+		&i.HomepageUrl,
+		&i.ClientType,
+		&i.SecretPrefix,
+		&i.RedirectUris,
+		&i.AllowedScopes,
+		&i.GrantTypes,
+		&i.DailyQuota,
 		&i.State,
 		&i.DecisionReason,
 		&i.Revision,
@@ -2203,7 +2731,7 @@ RETURNING
     owner_id::text AS owner_id,
     client_id, name, description, homepage_url, client_type,
     secret_prefix, redirect_uris, allowed_scopes, grant_types,
-    state, decision_reason, revision, created_at, updated_at
+    daily_quota, state, decision_reason, revision, created_at, updated_at
 `
 
 type UpdateOAuthAppParams struct {
@@ -2229,6 +2757,7 @@ type UpdateOAuthAppRow struct {
 	RedirectUris   []string           `json:"redirect_uris"`
 	AllowedScopes  []string           `json:"allowed_scopes"`
 	GrantTypes     []string           `json:"grant_types"`
+	DailyQuota     int32              `json:"daily_quota"`
 	State          string             `json:"state"`
 	DecisionReason string             `json:"decision_reason"`
 	Revision       int32              `json:"revision"`
@@ -2260,6 +2789,7 @@ func (q *Queries) UpdateOAuthApp(ctx context.Context, arg UpdateOAuthAppParams) 
 		&i.RedirectUris,
 		&i.AllowedScopes,
 		&i.GrantTypes,
+		&i.DailyQuota,
 		&i.State,
 		&i.DecisionReason,
 		&i.Revision,

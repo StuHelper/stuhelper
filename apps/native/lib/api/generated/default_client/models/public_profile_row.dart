@@ -11,6 +11,11 @@ class PublicProfileRow {
     required this.bio,
     required this.displayName,
     required this.preferredSchool,
+    required this.showBadge,
+    required this.showDepartment,
+    required this.showGrade,
+    required this.showResources,
+    required this.showReviews,
     required this.username,
   });
 
@@ -27,6 +32,21 @@ class PublicProfileRow {
 
   @JsonKey(name: "preferred_school", required: true, disallowNullValue: true)
   final String preferredSchool;
+
+  @JsonKey(name: "show_badge", required: true, disallowNullValue: true)
+  final bool showBadge;
+
+  @JsonKey(name: "show_department", required: true, disallowNullValue: true)
+  final bool showDepartment;
+
+  @JsonKey(name: "show_grade", required: true, disallowNullValue: true)
+  final bool showGrade;
+
+  @JsonKey(name: "show_resources", required: true, disallowNullValue: true)
+  final bool showResources;
+
+  @JsonKey(name: "show_reviews", required: true, disallowNullValue: true)
+  final bool showReviews;
 
   @JsonKey(required: true, disallowNullValue: true)
   final String username;

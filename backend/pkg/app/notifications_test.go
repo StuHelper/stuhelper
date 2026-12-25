@@ -100,7 +100,7 @@ func (f reviewFixture) reporter() client {
 	c := client{t: f.root.t, api: f.root.api}
 	f.exec(`INSERT INTO identity.users(username,display_name,password_hash) SELECT 'reporter','Reporter',password_hash FROM identity.users WHERE username='member'`)
 	c.cookies = c.do("POST", "auth/login", `{"username":"reporter","password":"demo-member"}`, 204).Result().Cookies()
-	c.do("POST", "auth/consents", `{"version":"2026-01"}`, 200)
+	c.do("POST", "auth/consents", defaultConsentsBody, 200)
 	return c
 }
 

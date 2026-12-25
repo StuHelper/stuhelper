@@ -77,17 +77,18 @@ WITH audience_reviews AS (
     WHERE sqlc.arg(last_id)::text='' OR (m.score,m.id)<(sqlc.arg(last_score)::int,nullif(sqlc.arg(last_id),'')::uuid)
     ORDER BY m.score DESC,m.id DESC LIMIT sqlc.arg(page_size)::int
 )
-SELECT (to_jsonb(p)-'school_slug'-'author_id'-'score' || jsonb_build_object(
+SELECT (to_jsonb(p)-'school_slug'-'author_id'-'score'-'search_tsv' || jsonb_build_object(
     'mine',sqlc.arg(audience)::text<>'admin' AND p.author_id = nullif(sqlc.arg(uid)::text,'')::uuid,
     'target_short_code',coalesce(course.short_code,teacher.short_code),
     'target_name',coalesce(course.name,teacher.name),
     'term_name',term.name,
     'root_short_code',root.short_code,
     'my_vote',coalesce(v.vote,0),
+    'teacher_name',coalesce(reply_teacher.name,''),
     'teacher_names',ARRAY(SELECT t.name FROM core.review_teachers rt JOIN core.teachers t ON t.id=rt.teacher_id
                           WHERE rt.review_id=p.id ORDER BY rt.teacher_id),
     'author',CASE WHEN p.signed AND u.id IS NOT NULL THEN jsonb_build_object('username',u.username,'display_name',u.display_name,
-       'avatar_url',CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END,
+       'avatar_url',CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN CASE WHEN u.avatar_asset_id IS NOT NULL THEN '/api/v1/users/' || u.username || '/avatar' ELSE u.avatar_url END ELSE '' END) END,
     'teacher_ids',ARRAY(SELECT teacher_id FROM core.review_teachers WHERE review_id=p.id ORDER BY teacher_id),
     'appends',ARRAY(SELECT to_jsonb(a) FROM core.review_appends a WHERE a.review_id=p.id
         AND (sqlc.arg(audience)::text<>'member' OR a.state='published') ORDER BY a.id)
@@ -96,6 +97,7 @@ FROM page p
 LEFT JOIN core.reviews root ON root.id=p.root_id
 LEFT JOIN core.courses course ON p.target_kind='course' AND course.id=p.target_id AND course.school_id=p.school_id
 LEFT JOIN core.teachers teacher ON p.target_kind='teacher' AND teacher.id=p.target_id AND teacher.school_id=p.school_id
+LEFT JOIN core.teachers reply_teacher ON p.teacher_id IS NOT NULL AND reply_teacher.id=p.teacher_id AND reply_teacher.school_id=p.school_id
 LEFT JOIN core.terms term ON term.id=p.term_id
 LEFT JOIN core.review_votes v ON v.review_id=p.id AND v.user_id=nullif(sqlc.arg(uid)::text,'')::uuid AND sqlc.arg(audience)<>'admin'
 LEFT JOIN identity.users u ON p.signed AND u.id=p.author_id AND u.status <> 'disabled'
@@ -124,17 +126,18 @@ WITH target AS (
     SELECT r.* FROM core.reviews r JOIN target t ON r.id=t.id OR r.id=t.root_id
     ORDER BY r.root_id NULLS FIRST FOR UPDATE OF r
 )
-SELECT (to_jsonb(r)-'author_id' || jsonb_build_object('school',s.slug,'campus',coalesce(c.slug,''),
+SELECT (to_jsonb(r)-'author_id'-'search_tsv' || jsonb_build_object('school',s.slug,'campus',coalesce(c.slug,''),
     'mine',r.author_id=nullif(sqlc.arg(uid)::text,'')::uuid))::jsonb
 FROM locked r JOIN target t ON r.id=t.id JOIN core.schools s ON s.id=r.school_id
 LEFT JOIN core.campuses c ON c.id=r.campus_id WHERE sqlc.arg(admin)::bool OR s.status='active';
 
 -- name: CreateReview :one
 INSERT INTO core.reviews (short_code,school_id,campus_id,kind,target_kind,target_id,root_id,parent_id,term_id,
- author_id,signed,state,title,body,ratings,grade,assessment_method,disclosures,published_at)
+ author_id,signed,teacher_reply,teacher_id,state,title,body,ratings,grade,assessment_method,disclosures,published_at)
 VALUES (sqlc.arg(code),sqlc.arg(sid)::text::uuid,nullif(sqlc.arg(campus)::text,'')::uuid,sqlc.arg(kind),sqlc.arg(target_kind),sqlc.arg(target)::text::uuid,
  nullif(sqlc.arg(root)::text,'')::uuid,nullif(sqlc.arg(parent)::text,'')::uuid,nullif(sqlc.arg(term)::text,'')::uuid,sqlc.arg(uid)::text::uuid,
- sqlc.arg(signed),sqlc.arg(state),sqlc.arg(title),sqlc.arg(body),sqlc.arg(ratings),sqlc.arg(grade),sqlc.arg(method),sqlc.arg(disclosures),CASE WHEN sqlc.arg(state)='published' THEN now() END)
+ sqlc.arg(signed),sqlc.arg(teacher_reply)::boolean,nullif(sqlc.arg(teacher_id)::text,'')::uuid,
+ sqlc.arg(state),sqlc.arg(title),sqlc.arg(body),sqlc.arg(ratings),sqlc.arg(grade),sqlc.arg(method),sqlc.arg(disclosures),CASE WHEN sqlc.arg(state)='published' THEN now() END)
 RETURNING id::text;
 
 -- name: LinkReviewTeachers :exec
@@ -331,3 +334,185 @@ DELETE FROM core.review_drafts WHERE id IN (
 UPDATE platform.moderation_tasks t SET state='failed',revision=t.revision+1,updated_at=now()
  FROM core.reviews r WHERE t.target_id=r.id AND r.author_id=sqlc.arg(uid)::text::uuid AND t.module='reviews' AND t.state='waiting'
  AND (r.state<>'published' OR t.content_kind IN ('review_append','review_edit_request','review_delete_request','review_appeal'));
+
+-- name: InsertReviewHistory :exec
+INSERT INTO core.review_histories(review_id, revision, title, body, ratings, grade, assessment_method, disclosures, signed, state, change_origin)
+VALUES (
+    sqlc.arg(review_id)::text::uuid,
+    sqlc.arg(revision)::int,
+    sqlc.arg(title)::text,
+    sqlc.arg(body)::text,
+    sqlc.arg(ratings)::jsonb,
+    sqlc.narg(grade)::jsonb,
+    sqlc.arg(assessment_method)::text,
+    sqlc.arg(disclosures)::text[],
+    sqlc.arg(signed)::boolean,
+    sqlc.arg(state)::text,
+    sqlc.arg(change_origin)::text
+)
+ON CONFLICT (review_id, revision) DO NOTHING;
+
+-- name: ListReviewHistories :many
+SELECT review_id::text AS review_id, revision, title, body, ratings, grade, assessment_method,
+    disclosures, signed, state, change_origin, created_at
+FROM core.review_histories
+WHERE review_id = sqlc.arg(review_id)::text::uuid
+ORDER BY revision DESC;
+
+-- name: HideClosedTeacherReplies :many
+WITH updated AS (
+    UPDATE core.reviews
+    SET state = 'hidden', revision = revision + 1, updated_at = now()
+    WHERE author_id = sqlc.arg(uid)::text::uuid AND teacher_reply = true AND state = 'published'
+    RETURNING id, revision, title, body, ratings, grade, assessment_method, disclosures, signed, state
+)
+INSERT INTO core.review_histories(review_id, revision, title, body, ratings, grade, assessment_method, disclosures, signed, state, change_origin)
+SELECT id, revision, title, body, ratings, grade, assessment_method, disclosures, signed, state, 'closure'
+FROM updated
+ON CONFLICT (review_id, revision) DO NOTHING
+RETURNING review_id::text AS review_id;
+
+-- name: ListTeacherNotes :many
+SELECT
+    n.id::text AS id, n.school_id::text AS school_id, n.course_id::text AS course_id,
+    n.teacher_id::text AS teacher_id, t.name AS teacher_name, t.short_code AS teacher_short_code,
+    n.assessment, n.references_text, n.office_hours, n.revision,
+    (n.owner_id = nullif(sqlc.arg(uid)::text, '')::uuid)::boolean AS mine,
+    n.created_at, n.updated_at
+FROM core.review_teacher_notes n
+JOIN core.courses c ON c.id = n.course_id AND c.school_id = n.school_id AND c.status = 'active'
+JOIN core.schools s ON s.id = n.school_id AND s.status = 'active'
+JOIN core.teachers t ON t.id = n.teacher_id AND t.school_id = n.school_id AND t.status = 'active'
+JOIN core.course_teachers ct ON ct.course_id = n.course_id AND ct.teacher_id = n.teacher_id
+WHERE s.slug = sqlc.arg(school)::text
+  AND c.short_code = sqlc.arg(short_code)::text
+  AND NOT n.deleted
+ORDER BY n.updated_at DESC, n.id DESC;
+
+-- name: GetCourseForTeacherNote :one
+SELECT c.id::text AS course_id, s.id::text AS school_id
+FROM core.courses c
+JOIN core.schools s ON s.id = c.school_id
+WHERE s.slug = sqlc.arg(school)::text AND c.short_code = sqlc.arg(short_code)::text
+  AND s.status = 'active' AND c.status = 'active';
+
+-- name: LockCourseForTeacherNote :one
+SELECT c.id::text AS course_id, s.id::text AS school_id
+FROM core.courses c
+JOIN core.schools s ON s.id = c.school_id
+WHERE s.slug = sqlc.arg(school)::text AND c.short_code = sqlc.arg(short_code)::text
+  AND s.status = 'active' AND c.status = 'active'
+FOR SHARE OF c;
+
+-- name: FindVerifiedCourseTeacher :one
+SELECT t.id::text AS teacher_id
+FROM core.course_teachers ct
+JOIN core.teachers t ON t.id = ct.teacher_id
+WHERE ct.course_id = sqlc.arg(course_id)::text::uuid
+  AND t.school_id = sqlc.arg(school_id)::text::uuid
+  AND t.status = 'active'
+  AND t.id = ANY(sqlc.arg(teacher_ids)::text[]::uuid[])
+ORDER BY t.id ASC
+LIMIT 1;
+
+-- name: UpsertTeacherNote :one
+INSERT INTO core.review_teacher_notes(school_id, course_id, owner_id, teacher_id, assessment, references_text, office_hours, deleted)
+VALUES (
+    sqlc.arg(school_id)::text::uuid,
+    sqlc.arg(course_id)::text::uuid,
+    sqlc.arg(owner_id)::text::uuid,
+    sqlc.arg(teacher_id)::text::uuid,
+    sqlc.arg(assessment)::text,
+    sqlc.arg(references_text)::text,
+    sqlc.arg(office_hours)::text,
+    false
+)
+ON CONFLICT (school_id, course_id, owner_id) DO UPDATE
+SET teacher_id = excluded.teacher_id,
+    assessment = excluded.assessment,
+    references_text = excluded.references_text,
+    office_hours = excluded.office_hours,
+    deleted = false,
+    revision = core.review_teacher_notes.revision + 1,
+    updated_at = now()
+RETURNING id::text AS id, teacher_id::text AS teacher_id, assessment, references_text, office_hours, revision, created_at, updated_at;
+
+-- name: SoftDeleteTeacherNote :execrows
+UPDATE core.review_teacher_notes
+SET assessment = '', references_text = '', office_hours = '', deleted = true, revision = revision + 1, updated_at = now()
+WHERE school_id = sqlc.arg(school_id)::text::uuid
+  AND course_id = sqlc.arg(course_id)::text::uuid
+  AND owner_id = sqlc.arg(owner_id)::text::uuid
+  AND NOT deleted;
+
+-- name: SoftDeleteUserTeacherNotes :exec
+UPDATE core.review_teacher_notes
+SET assessment = '', references_text = '', office_hours = '', deleted = true, revision = revision + 1, updated_at = now()
+WHERE owner_id = sqlc.arg(uid)::text::uuid AND NOT deleted;
+
+-- name: MoveTeacherNotesOnCourseMerge :exec
+WITH duplicates AS (
+    SELECT src.id FROM core.review_teacher_notes src
+    JOIN core.review_teacher_notes dst ON dst.school_id = src.school_id AND dst.owner_id = src.owner_id AND dst.course_id = sqlc.arg(target)::text::uuid
+    WHERE src.school_id = sqlc.arg(sid)::text::uuid AND src.course_id = sqlc.arg(source)::text::uuid
+), soft_del AS (
+    UPDATE core.review_teacher_notes SET assessment = '', references_text = '', office_hours = '', deleted = true, revision = revision + 1, updated_at = now()
+    WHERE id IN (SELECT id FROM duplicates)
+)
+UPDATE core.review_teacher_notes
+SET course_id = sqlc.arg(target)::text::uuid, revision = revision + 1, updated_at = now()
+WHERE school_id = sqlc.arg(sid)::text::uuid AND course_id = sqlc.arg(source)::text::uuid
+  AND id NOT IN (SELECT id FROM duplicates);
+
+-- name: MoveTeacherNotesOnTeacherMerge :exec
+UPDATE core.review_teacher_notes
+SET teacher_id = sqlc.arg(target)::text::uuid, revision = revision + 1, updated_at = now()
+WHERE school_id = sqlc.arg(sid)::text::uuid AND teacher_id = sqlc.arg(source)::text::uuid;
+
+-- name: MoveTeacherRepliesOnTeacherMerge :exec
+UPDATE core.reviews
+SET teacher_id = sqlc.arg(target)::text::uuid, revision = revision + 1, updated_at = now()
+WHERE school_id = sqlc.arg(sid)::text::uuid AND teacher_id = sqlc.arg(source)::text::uuid;
+
+-- name: SearchReviews :many
+WITH hits AS (
+    SELECT 'review'::text AS kind,
+           r.school_slug AS school,
+           r.id::text AS id,
+           coalesce(nullif(r.title, ''), left(r.body, 80))::text AS name,
+           coalesce(course.name, teacher.name, '')::text AS title,
+           r.short_code,
+           coalesce(course.short_code, teacher.short_code, '')::text AS code,
+           NULL::numeric AS credits,
+           ''::text AS department,
+           r.target_kind::text AS category_id,
+           r.kind::text AS category,
+           CASE WHEN lower(@query::text) IN (lower(r.title), r.short_code) THEN 0
+                WHEN starts_with(lower(r.title), lower(@query)) OR starts_with(r.short_code, @query) THEN 1
+                WHEN strpos(lower(r.title), lower(@query)) > 0 THEN 2
+                ELSE 2000 - least(1000, (1000 * ts_rank_cd(r.search_tsv, plainto_tsquery('simple', @query)))::int)
+                     - (500 * extensions.word_similarity(@query, core.join_text(ARRAY[r.short_code, r.title, r.body])))::int
+           END::int AS relevance
+    FROM core.visible_reviews r
+    LEFT JOIN core.campuses p ON p.id = r.campus_id
+    LEFT JOIN core.courses course ON r.target_kind = 'course' AND course.id = r.target_id
+    LEFT JOIN core.teachers teacher ON r.target_kind = 'teacher' AND teacher.id = r.target_id
+    WHERE @kind::text IN ('all', 'review')
+      AND r.kind <> 'reply'
+      AND (@school::text = '' OR r.school_slug = @school)
+      AND (@campus::text = '' OR (p.slug = @campus AND p.status = 'active'))
+      AND @department::text = ''
+      AND (
+          (core.search_tokens(ARRAY[r.short_code, r.title, r.body]) @> core.search_query_tokens(@words::text[])
+           AND NOT EXISTS (
+               SELECT FROM unnest(@words::text[]) AS term
+               WHERE strpos(lower(core.join_text(ARRAY[r.short_code, r.title, r.body])), lower(term)) = 0
+           ))
+          OR (length(@query) >= 3 AND @query::text OPERATOR(extensions.<%) core.join_text(ARRAY[r.short_code, r.title, r.body]))
+          OR r.search_tsv @@ plainto_tsquery('simple', @query)
+      )
+)
+SELECT * FROM hits
+WHERE (relevance, name COLLATE "C", id, kind) > (@last_rank::int, @last_label::text, @last_id::text, @last_kind::text)
+ORDER BY relevance, name COLLATE "C", id, kind
+LIMIT @page_size;

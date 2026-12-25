@@ -2,11 +2,18 @@
 
 import 'package:json_annotation/json_annotation.dart';
 
+import 'required_consent.dart';
+
 part 'terms.g.dart';
 
 @JsonSerializable(explicitToJson: true, includeIfNull: true, disallowUnrecognizedKeys: true)
 class Terms {
-  const Terms({required this.accepted, required this.documentKey, required this.version});
+  const Terms({
+    required this.accepted,
+    required this.documentKey,
+    required this.documents,
+    required this.version,
+  });
 
   factory Terms.fromJson(Map<String, Object?> json) => _$TermsFromJson(json);
 
@@ -15,6 +22,9 @@ class Terms {
 
   @JsonKey(name: "document_key", required: true, disallowNullValue: true)
   final String documentKey;
+
+  @JsonKey(required: true, disallowNullValue: true)
+  final List<RequiredConsent> documents;
 
   @JsonKey(required: true, disallowNullValue: true)
   final String version;

@@ -12,6 +12,9 @@
       </t-form>
     </view>
     <view class="row">
+      <t-button wx:for="{{model.boxes}}" wx:key="*this" data-action="selectBox" data-box="{{item}}" bind:tap="act" size="small" theme="{{model.box===item?'primary':'default'}}">{{msg['notifications.boxes.'+(item||'all')]}}</t-button>
+    </view>
+    <view class="row">
       <t-button data-action="all" bind:tap="act" size="small">{{msg['notifications.readAll']}}</t-button>
       <t-cell title="{{msg['notifications.unreadOnly']}}"><t-switch slot="note" value="{{flags.unread}}" data-field="unread" bind:change="change"/></t-cell>
       <t-button data-action="load" bind:tap="act" size="small">{{msg['common.refresh']}}</t-button>

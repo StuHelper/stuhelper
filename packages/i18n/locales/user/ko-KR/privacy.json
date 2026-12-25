@@ -1,5 +1,14 @@
 {
   "privacy.agreements": "동의한 이용 약관",
   "privacy.closure": "회원 탈퇴로 이동",
-  "privacy.title": "개인정보 및 동의"
+  "privacy.title": "개인정보 및 동의",
+  "privacy.groupCardTitle": "그룹 카드 정보 공개 설정",
+  "privacy.groupCardHint": "그룹 멤버 카드에 표시를 허용할 항목을 선택하세요.",
+  "privacy.groupCard.school": "학교",
+  "privacy.groupCard.grade": "학년",
+  "privacy.groupCard.department": "학과",
+  "privacy.groupCard.name": "성명",
+  "privacy.groupCard.student_id": "학번",
+  "privacy.groupCard.gender": "성별",
+  "privacy.groupCard.nickname": "닉네임"
 }

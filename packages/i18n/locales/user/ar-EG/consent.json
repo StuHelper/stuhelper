@@ -7,5 +7,6 @@
   "consent.sending": "جارٍ الإرسال…",
   "consent.submit": "موافقة ومتابعة",
   "consent.title": "شروط الاستخدام",
-  "consent.version": "الإصدار {version}"
+  "consent.version": "الإصدار {version}",
+  "consent.documents.privacy": "سياسة الخصوصية"
 }

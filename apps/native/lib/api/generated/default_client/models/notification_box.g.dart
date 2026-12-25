@@ -9,5 +9,6 @@ part of 'notification_box.dart';
 const _$NotificationBoxEnumMap = {
   NotificationBox.interaction: 'interaction',
   NotificationBox.review: 'review',
+  NotificationBox.verification: 'verification',
   NotificationBox.system: 'system',
 };

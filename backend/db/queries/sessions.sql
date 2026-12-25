@@ -71,3 +71,28 @@ DELETE FROM identity.auth_exchange_codes WHERE id IN (
 
 -- name: DeleteUserExchangeCodes :exec
 DELETE FROM identity.auth_exchange_codes WHERE user_id=sqlc.arg(uid)::text::uuid;
+
+-- name: ListUserSessionsAdmin :many
+SELECT id::text AS id, auth_kind, client_kind, device_label, created_at,
+    coalesce(refresh_expires_at, expires_at)::timestamptz AS expires_at
+FROM identity.sessions
+WHERE user_id = sqlc.arg(uid)::text::uuid
+  AND revoked_at IS NULL
+  AND coalesce(refresh_expires_at, expires_at) > now()
+ORDER BY created_at DESC, id DESC;
+
+-- name: AdminRevokeSession :execrows
+UPDATE identity.sessions SET revoked_at = now()
+WHERE user_id = sqlc.arg(uid)::text::uuid
+  AND revoked_at IS NULL
+  AND (
+      id = sqlc.arg(sid)::text::uuid
+      OR token_family_id = (
+          SELECT token_family_id FROM identity.sessions
+          WHERE id = sqlc.arg(sid)::text::uuid AND user_id = sqlc.arg(uid)::text::uuid
+      )
+  );
+
+-- name: AdminRevokeAllUserSessions :execrows
+UPDATE identity.sessions SET revoked_at = now()
+WHERE user_id = sqlc.arg(uid)::text::uuid AND revoked_at IS NULL;

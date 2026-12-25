@@ -42,5 +42,11 @@
   "notifications.interaction.reply": "新しいコメントまたは返信が届きました",
   "notifications.report.resolved": "通報への対応が完了しました",
   "notifications.system.role_granted": "新しいロールが付与されました",
-  "notifications.system.role_revoked": "ロールが解除されました"
+  "notifications.system.role_revoked": "ロールが解除されました",
+  "notifications.boxes.verification": "認証",
+  "notifications.profile.avatar_approved": "新しいアバターが承認されました。",
+  "notifications.profile.avatar_rejected": "新しいアバターは承認されませんでした。",
+  "notifications.profile.nickname_approved": "新しい表示名が承認されました。",
+  "notifications.profile.nickname_rejected": "新しい表示名は承認されませんでした。",
+  "notifications.feedback.replied": "フィードバックに管理者から返信がありました。"
 }

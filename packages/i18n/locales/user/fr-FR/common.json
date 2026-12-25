@@ -43,5 +43,9 @@
   "tags.placeholder": "Saisissez un mot-clé puis Entrée",
   "tags.remove": "Retirer le mot-clé {tag}",
   "tags.tooLong": "Chaque mot-clé compte au plus {max} caractères.",
-  "tags.tooMany": "Jusqu’à {max} mots-clés."
+  "tags.tooMany": "Jusqu’à {max} mots-clés.",
+  "common.save": "Enregistrer",
+  "common.delete": "Supprimer",
+  "common.remove": "Retirer",
+  "capability.overview": "Vue d’ensemble"
 }

@@ -78,6 +78,9 @@ func (w *Writer) MergeCourses(ctx context.Context, m Merge, before Pair[CourseIt
 	if err := w.q.MoveCourseLinks(ctx, sqlc.MoveCourseLinksParams{Source: s.ID, Target: t.ID}); err != nil {
 		return Pair[CourseItem]{}, err
 	}
+	if err := w.q.MoveRecentCoursesOnMerge(ctx, sqlc.MoveRecentCoursesOnMergeParams{Sid: w.school.ID, Source: s.ID, Target: t.ID}); err != nil {
+		return Pair[CourseItem]{}, err
+	}
 	if err := w.moveTargets(ctx, sqlc.MoveReviewTargetsParams{Sid: w.school.ID, Kind: "course", Source: s.ID, Target: t.ID, Campus: value(t.CampusID)}); err != nil {
 		return Pair[CourseItem]{}, err
 	}

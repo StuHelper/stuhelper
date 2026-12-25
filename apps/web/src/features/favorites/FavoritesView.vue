@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Folder, FolderPlus, Bookmark } from 'lucide-vue-next'
+import { Download, Folder, FolderPlus, Bookmark } from 'lucide-vue-next'
 import {
   useScopedPages,
   useDebouncedValue,
@@ -127,6 +127,38 @@ function removeSelected() {
     },
   )
 }
+const exporting = useScopedMutation<void, void>(async (http) => {
+  const api = http.api()
+  let afterId: string | undefined
+  let exportedAt = new Date().toISOString()
+  let foldersList: Schema['ExportedFavoriteFolder'][] = []
+  const itemsList: Schema['ExportedFavoriteItem'][] = []
+  for (let page = 0; page < 50; page++) {
+    const { data } = await api.GET('/api/v1/favorites/export', {
+      params: { query: { after_id: afterId, limit: 100 } },
+    })
+    if (!data) break
+    if (page === 0) {
+      exportedAt = data.exported_at
+      foldersList = data.folders
+    }
+    itemsList.push(...data.items)
+    if (!data.next_after_id) break
+    afterId = data.next_after_id
+  }
+  const blob = new Blob(
+    [JSON.stringify({ exported_at: exportedAt, folders: foldersList, items: itemsList }, null, 2)],
+    { type: 'application/json' },
+  )
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = 'stuhelper-favorites.json'
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
+})
 function confirmRemoval() {
   change.reset()
   removing.value = true
@@ -135,11 +167,20 @@ function confirmRemoval() {
 <template>
   <div class="favorites stack-lg appear">
     <PageHeader :title="t('favorites.title')" back="/me" :back-label="t('me.title')">
-      <template #actions
-        ><button class="btn btn-primary" @click="start({ action: 'create' })">
+      <template #actions>
+        <button
+          class="btn"
+          type="button"
+          data-testid="favorites-export-btn"
+          :disabled="exporting.isPending.value"
+          @click="exporting.mutate()"
+        >
+          <Download aria-hidden="true" />{{ t('favorites.export') }}
+        </button>
+        <button class="btn btn-primary" @click="start({ action: 'create' })">
           <FolderPlus />{{ t('favorites.create') }}
-        </button></template
-      >
+        </button>
+      </template>
     </PageHeader>
     <div class="layout">
       <aside class="card stack">

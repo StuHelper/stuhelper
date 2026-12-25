@@ -22,7 +22,7 @@ type Mutation struct {
 type CommunityFields struct {
 	Tags       []string   `json:"tags,omitempty" maxItems:"4" uniqueItems:"true"`
 	Anonymous  *bool      `json:"anonymous,omitempty"`
-	LinkedKind *string    `json:"linked_kind,omitempty" pattern:"^(course|teacher|resource|)$"`
+	LinkedKind *string    `json:"linked_kind,omitempty" pattern:"^([a-z][a-z0-9_]{1,31})?$"`
 	LinkedID   string     `json:"linked_id,omitempty" format:"uuid"`
 	Aid        *MutualAid `json:"mutual_aid,omitempty"`
 	Assets     []string   `json:"media_asset_ids,omitempty" maxItems:"9" uniqueItems:"true"`
@@ -30,7 +30,7 @@ type CommunityFields struct {
 type NewPost struct {
 	CommunityFields
 	Zone     string `json:"zone" enum:"square,mutual_aid"`
-	Channel  string `json:"channel" enum:"course,resource,campus,market,team,errand,agency"`
+	Channel  string `json:"channel" pattern:"^[a-z][a-z0-9_]{1,31}$"`
 	Title    string `json:"title" minLength:"1" maxLength:"120"`
 	Body     string `json:"body" minLength:"1" maxLength:"8000"`
 	CampusID string `json:"campus_id,omitempty" format:"uuid"`
@@ -50,9 +50,9 @@ type CommunityReceipt struct {
 }
 type target struct {
 	CommunityReceipt
-	uid, sid, cid, school, campus, post, title, body, zone, linkedKind, linkedID string
-	anonymous, locked, live, schoolActive                                        bool
-	aid                                                                          *MutualAid
+	uid, sid, cid, school, campus, post, title, body, zone, channel, linkedKind, linkedID string
+	anonymous, locked, live, schoolActive                                                 bool
+	aid                                                                                   *MutualAid
 }
 
 func (t target) kind() string {
@@ -88,7 +88,7 @@ func lock(ctx context.Context, tx pgx.Tx, id, code string, comment bool) (t targ
 	}
 	t.ID, t.Code, t.State, t.Revision = row.ID, row.ShortCode, row.State, row.Revision
 	t.uid, t.sid, t.cid, t.school, t.campus = row.AuthorID, row.SchoolID, row.CampusID, row.Slug, row.Campus
-	t.title, t.body, t.anonymous, t.locked, t.zone = row.Title, row.Body, row.Anonymous, row.Locked, row.Zone
+	t.title, t.body, t.anonymous, t.locked, t.zone, t.channel = row.Title, row.Body, row.Anonymous, row.Locked, row.Zone, row.Channel
 	t.linkedKind, t.linkedID = row.LinkedKind, row.LinkedID
 	if row.MutualAid != nil {
 		if err = json.Unmarshal(row.MutualAid, &t.aid); err != nil {
@@ -168,12 +168,25 @@ func (t target) images(ctx context.Context, tx pgx.Tx, ids []string) error {
 	}
 	return attachment.Release(ctx, tx, t.uid, "community", t.ID)
 }
-func (t target) save(ctx context.Context, tx pgx.Tx, b CommunityFields, channel string) (CommunityReceipt, error) {
+func (t target) save(ctx context.Context, tx pgx.Tx, a *app.API, b CommunityFields, channel string) (CommunityReceipt, error) {
 	q := sqlc.New(tx)
 	create := t.ID == ""
+	if create {
+		t.channel = channel
+	}
 	t.title, t.body = strings.TrimSpace(t.title), strings.TrimSpace(t.body)
 	if t.title == "" || t.body == "" {
 		return CommunityReceipt{}, app.Invalid()
+	}
+	if a != nil {
+		if prob := a.CheckEligibility(ctx, app.EligibilityInput{
+			Action:    "community.post",
+			School:    t.school,
+			Principal: app.Current(ctx),
+			Operation: "createCommunityPost",
+		}); prob != nil {
+			return CommunityReceipt{}, prob
+		}
 	}
 	for i, tag := range b.Tags {
 		tag = strings.TrimSpace(tag)
@@ -201,24 +214,40 @@ func (t target) save(ctx context.Context, tx pgx.Tx, b CommunityFields, channel 
 	if (t.linkedKind == "") != (t.linkedID == "") {
 		return CommunityReceipt{}, app.Invalid()
 	}
+	linkedExtAvail := true
 	if t.linkedKind != "" {
-		// A new reference must either precede the merge listener or see the redirected source.
-		if newLink && (t.linkedKind == "course" || t.linkedKind == "teacher") {
-			if t.linkedKind == "teacher" {
-				_, err = q.LockCommunityTeacherLink(ctx, sqlc.LockCommunityTeacherLinkParams{SchoolID: t.sid, ID: t.linkedID})
-			} else {
-				_, err = q.LockCommunityCourseLink(ctx, sqlc.LockCommunityCourseLinkParams{SchoolID: t.sid, ID: t.linkedID})
+		if t.linkedKind == "course" || t.linkedKind == "teacher" || t.linkedKind == "resource" {
+			// A new reference must either precede the merge listener or see the redirected source.
+			if newLink && (t.linkedKind == "course" || t.linkedKind == "teacher") {
+				if t.linkedKind == "teacher" {
+					_, err = q.LockCommunityTeacherLink(ctx, sqlc.LockCommunityTeacherLinkParams{SchoolID: t.sid, ID: t.linkedID})
+				} else {
+					_, err = q.LockCommunityCourseLink(ctx, sqlc.LockCommunityCourseLinkParams{SchoolID: t.sid, ID: t.linkedID})
+				}
+				if err != nil {
+					return CommunityReceipt{}, err
+				}
 			}
+			valid, err := q.CommunityLinkAvailable(ctx, sqlc.CommunityLinkAvailableParams{SchoolID: t.sid, Kind: t.linkedKind, ID: t.linkedID, ExtAvail: true})
 			if err != nil {
 				return CommunityReceipt{}, err
 			}
-		}
-		valid, err := q.CommunityLinkAvailable(ctx, sqlc.CommunityLinkAvailableParams{SchoolID: t.sid, Kind: t.linkedKind, ID: t.linkedID})
-		if err != nil {
-			return CommunityReceipt{}, err
-		}
-		if !valid {
-			return CommunityReceipt{}, app.NotFound()
+			if !valid {
+				return CommunityReceipt{}, app.NotFound()
+			}
+		} else {
+			ext := a.CommunityExtensionForKind(t.linkedKind)
+			if ext == nil {
+				return CommunityReceipt{}, app.Invalid()
+			}
+			avail, verr := ext.ValidateLink(ctx, tx, t.sid, t.zone, t.channel, t.linkedKind, t.linkedID)
+			if verr != nil {
+				return CommunityReceipt{}, verr
+			}
+			if !avail {
+				return CommunityReceipt{}, app.NotFound()
+			}
+			linkedExtAvail = true
 		}
 	}
 	if t.zone == "mutual_aid" {
@@ -243,39 +272,41 @@ func (t target) save(ctx context.Context, tx pgx.Tx, b CommunityFields, channel 
 		}
 	}
 	if create {
-		if (t.zone == "mutual_aid") != (channel == "errand" || channel == "agency") {
+		if !a.ValidateCommunityChannel(t.zone, channel) {
 			return CommunityReceipt{}, app.Invalid()
 		}
 		t.ID, err = number.Insert(ctx, tx, "community_posts_short_code_key", number.ShortCode, func(sp pgx.Tx, code string) (string, error) {
 			t.Code = code
 			return sqlc.New(sp).CreateCommunityPost(ctx, sqlc.CreateCommunityPostParams{
-				Code:       code,
-				SchoolID:   t.sid,
-				Campus:     t.cid,
-				Zone:       t.zone,
-				Channel:    channel,
-				Uid:        t.uid,
-				Anonymous:  t.anonymous,
-				State:      state,
-				Title:      t.title,
-				Body:       t.body,
-				Tags:       b.Tags,
-				LinkedKind: t.linkedKind,
-				LinkedID:   t.linkedID,
-				MutualAid:  aid,
+				Code:               code,
+				SchoolID:           t.sid,
+				Campus:             t.cid,
+				Zone:               t.zone,
+				Channel:            channel,
+				Uid:                t.uid,
+				Anonymous:          t.anonymous,
+				State:              state,
+				Title:              t.title,
+				Body:               t.body,
+				Tags:               b.Tags,
+				LinkedKind:         t.linkedKind,
+				LinkedID:           t.linkedID,
+				LinkedExtAvailable: linkedExtAvail,
+				MutualAid:          aid,
 			})
 		})
 	} else {
 		err = q.UpdateCommunityPost(ctx, sqlc.UpdateCommunityPostParams{
-			Title:      t.title,
-			Body:       t.body,
-			Tags:       b.Tags,
-			Anonymous:  t.anonymous,
-			LinkedKind: t.linkedKind,
-			LinkedID:   t.linkedID,
-			MutualAid:  aid,
-			State:      state,
-			ID:         t.ID,
+			Title:              t.title,
+			Body:               t.body,
+			Tags:               b.Tags,
+			Anonymous:          t.anonymous,
+			LinkedKind:         t.linkedKind,
+			LinkedID:           t.linkedID,
+			LinkedExtAvailable: linkedExtAvail,
+			MutualAid:          aid,
+			State:              state,
+			ID:                 t.ID,
 		})
 	}
 	if err != nil {
@@ -286,6 +317,7 @@ func (t target) save(ctx context.Context, tx pgx.Tx, b CommunityFields, channel 
 			return CommunityReceipt{}, err
 		}
 	}
+	oldState := t.State
 	t.State = state
 	t.Revision++
 	if !create {
@@ -296,6 +328,18 @@ func (t target) save(ctx context.Context, tx pgx.Tx, b CommunityFields, channel 
 			if err = q.FailCommunityPostTasks(ctx, t.ID); err != nil {
 				return CommunityReceipt{}, err
 			}
+		}
+	}
+	if a != nil && state == "published" && (create || oldState != "published") {
+		if err = a.NotifyContentLifecycle(ctx, tx, app.ContentLifecycleEvent{
+			Module:     "community",
+			Action:     "published",
+			SchoolID:   t.sid,
+			TargetKind: "community_post",
+			TargetID:   t.ID,
+			AuthorID:   t.uid,
+		}); err != nil {
+			return CommunityReceipt{}, err
 		}
 	}
 	return t.submitted(ctx, tx)
@@ -333,6 +377,16 @@ func notifyComment(ctx context.Context, tx pgx.Tx, api *app.API, t target) error
 func (t target) comment(ctx context.Context, tx pgx.Tx, b NewComment, api *app.API) (CommunityReceipt, error) {
 	if !t.live {
 		return CommunityReceipt{}, app.NotFound()
+	}
+	if api != nil {
+		if prob := api.CheckEligibility(ctx, app.EligibilityInput{
+			Action:    "community.comment",
+			School:    t.school,
+			Principal: app.Current(ctx),
+			Operation: "createCommunityComment",
+		}); prob != nil {
+			return CommunityReceipt{}, prob
+		}
 	}
 	state, err := t.policy(ctx, tx, b.Anonymous)
 	if err != nil {

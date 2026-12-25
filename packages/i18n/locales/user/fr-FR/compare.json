@@ -1,0 +1,14 @@
+{
+  "compare.title": "Comparer",
+  "compare.description": "Comparez jusqu’à 4 cours ou enseignants côte à côte sur 5 dimensions.",
+  "compare.add": "Comparer",
+  "compare.added": "Ajouté",
+  "compare.open": "Voir la comparaison",
+  "compare.clear": "Tout effacer",
+  "compare.empty": "Aucun élément ajouté. Ouvrez une fiche de cours ou d’enseignant pour l’ajouter.",
+  "compare.radarTitle": "Radar à 5 dimensions",
+  "compare.tableTitle": "Détail des critères",
+  "compare.dimension": "Dimension",
+  "compare.sampleCount": "Nombre d’avis",
+  "compare.recentCourses": "Cours récemment consultés"
+}

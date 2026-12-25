@@ -2,14 +2,22 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'core/extensions.dart';
 import 'core/router.dart';
 import 'core/ui.dart';
 import 'theme/app_theme.dart';
 
-void main() => runApp(const ProviderScope(child: StuHelperApp()));
+export 'core/extensions.dart'
+    show
+        StuHelperNativeExtension,
+        StuHelperNativeMeEntry,
+        createStuHelperApp;
+
+void main() => runApp(createStuHelperApp());
 
 class StuHelperApp extends ConsumerStatefulWidget {
-  const StuHelperApp({super.key});
+  const StuHelperApp({super.key, this.extensions = const []});
+  final List<StuHelperNativeExtension> extensions;
   @override
   ConsumerState<StuHelperApp> createState() => _AppState();
 }
@@ -29,21 +37,29 @@ class _AppState extends ConsumerState<StuHelperApp> {
       session: s,
       child: ListenableBuilder(
         listenable: Listenable.merge([s.navigation, s.locale, s.theme]),
-        builder: (_, _) => _Shell(s, key: ValueKey(s.sessionEpoch)),
+        builder: (_, _) => _Shell(
+          s,
+          extensions: widget.extensions,
+          key: ValueKey(s.sessionEpoch),
+        ),
       ),
     );
   }
 }
 
 class _Shell extends StatefulWidget {
-  const _Shell(this.session, {super.key});
+  const _Shell(this.session, {this.extensions = const [], super.key});
   final SessionController session;
+  final List<StuHelperNativeExtension> extensions;
   @override
   State<_Shell> createState() => _ShellState();
 }
 
 class _ShellState extends State<_Shell> {
-  late final router = createRouter(widget.session);
+  late final router = createRouter(
+    widget.session,
+    extensions: widget.extensions,
+  );
   @override
   void dispose() {
     router.dispose();

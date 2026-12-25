@@ -1,0 +1,21 @@
+{
+  "capability.legal": "الوثائق القانونية والأدلة",
+  "legal.title": "وثيقة قانونية",
+  "legal.historyTitle": "سجل الإصدارات",
+  "legal.viewVersions": "سجل الإصدارات",
+  "legal.backToCurrent": "العودة للإصدار الحالي",
+  "legal.readFull": "قراءة النص الكامل",
+  "legal.effectiveDate": "تاريخ السريان: {date}",
+  "legal.digest": "بصمة النشر (SHA-256)",
+  "legal.fallbackNotice": "الترجمة غير متوفرة لهذه اللغة؛ يتم عرض النسخة الصينية الافتراضية.",
+  "legal.noVersions": "لا توجد إصدارات منشورة بعد.",
+  "legal.status.draft": "مسودة",
+  "legal.status.published": "منشور",
+  "legal.status.archived": "مؤرشف",
+  "legal.readingGate.title": "دليل القراءة الإلزامي",
+  "legal.readingGate.description": "يرجى القراءة حتى النهاية وانتظار انتهاء العد التنازلي قبل التأكيد.",
+  "legal.readingGate.scrollHint": "مرّر إلى أسفل النص لتفعيل زر التأكيد.",
+  "legal.readingGate.waitSeconds": "يرجى متابعة القراءة (متبقي {seconds} ثانية)",
+  "legal.readingGate.confirm": "لقد قرأت وأؤكد",
+  "legal.readingGate.confirmed": "تم تأكيد القراءة"
+}

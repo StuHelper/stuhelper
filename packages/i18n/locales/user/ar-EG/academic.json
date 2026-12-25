@@ -202,5 +202,20 @@
   "academic.subject.writeCourse": "نشر تقييم مقرر",
   "academic.subject.writeMentor": "كتابة رأي عن الإشراف",
   "academic.submitFollowUp": "إرسال التعقيب",
-  "academic.teacher": "الأستاذ"
+  "academic.teacher": "الأستاذ",
+  "academic.dimensions.recommendation": "التوصية",
+  "academic.dimensions.quality": "جودة التدريس",
+  "academic.dimensions.difficulty": "الصعوبة",
+  "academic.dimensions.workload": "حجم العمل",
+  "academic.dimensions.grading": "التقييم والدرجات",
+  "academic.editor.officialTeacherReply": "الرد بصفة أستاذ موثّق رسمياً",
+  "academic.review.officialTeacherReply": "رد رسمي من أستاذ موثّق",
+  "academic.teacherNotes.title": "ملاحظات الأستاذ الرسمية للمقرر",
+  "academic.teacherNotes.edit": "تعديل ملاحظات المقرر",
+  "academic.teacherNotes.empty": "لا توجد ملاحظات رسمية بعد.",
+  "academic.teacherNotes.assessment": "طريقة التقييم",
+  "academic.teacherNotes.references": "المراجع والمصادر",
+  "academic.teacherNotes.officeHours": "ساعات الاستشارة المكتبية",
+  "academic.teacherNotes.saved": "تم حفظ ملاحظات المقرر",
+  "academic.teacherNotes.deleted": "تم حذف ملاحظات المقرر"
 }

@@ -1,0 +1,21 @@
+{
+  "capability.legal": "Legal & Guide Documents",
+  "legal.title": "Legal Document",
+  "legal.historyTitle": "Version History",
+  "legal.viewVersions": "Version history",
+  "legal.backToCurrent": "Back to current version",
+  "legal.readFull": "Read full text",
+  "legal.effectiveDate": "Effective date: {date}",
+  "legal.digest": "Publication digest (SHA-256)",
+  "legal.fallbackNotice": "This locale is unavailable for this version; showing default Chinese text.",
+  "legal.noVersions": "No published versions yet.",
+  "legal.status.draft": "Draft",
+  "legal.status.published": "Published",
+  "legal.status.archived": "Archived",
+  "legal.readingGate.title": "Mandatory Reading Guide",
+  "legal.readingGate.description": "Please read through to the bottom and wait for the timer before confirming.",
+  "legal.readingGate.scrollHint": "Scroll to the bottom to enable confirmation.",
+  "legal.readingGate.waitSeconds": "Please keep reading ({seconds}s left)",
+  "legal.readingGate.confirm": "I have read and confirm",
+  "legal.readingGate.confirmed": "Reading confirmed"
+}

@@ -19,7 +19,25 @@ export function targetRoute(hit: SearchItem) {
   if (hit.kind === 'school') return withFilters('/courses', { school: hit.school })
   if (hit.kind === 'post') return '/community/posts/' + hit.short_code
   if (hit.kind === 'resource') return '/resources/' + hit.short_code
+  if (hit.kind === 'review') return '/reviews/' + hit.short_code
   return subjectPath(hit.kind, hit.short_code!)
+}
+
+export type PopularKind = 'course' | 'teacher' | 'resource'
+export function usePopularSearch(school: () => string, kind: () => PopularKind) {
+  return useScopedQuery(
+    'search-popular',
+    async (api) => {
+      const slug = school()
+      if (!slug) return undefined
+      return (
+        await api().GET('/api/v1/schools/{school}/search/popular', {
+          params: { path: { school: slug }, query: { kind: kind(), limit: 10 } },
+        })
+      ).data!
+    },
+    () => [school(), kind()],
+  )
 }
 
 export function useSearch(

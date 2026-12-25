@@ -157,7 +157,7 @@ test('Web • OIDC code flow, consent, private and public profile, closure', asy
   expect((await callback).status()).toBe(302)
   expect((await terms).status()).toBe(200)
   await expect(page).toHaveURL(web + '/me/profile')
-  await expect(page.getByText(/2026-01/)).toBeVisible()
+  await expect(page.getByText(/v2026-01/).first()).toBeVisible()
   expect(profileRequests).toEqual([])
   const checkbox = page.getByRole('checkbox')
   await expect(checkbox).not.toBeChecked()
@@ -228,6 +228,11 @@ test('Web • OIDC code flow, consent, private and public profile, closure', asy
       avatar_url: '',
       bio: 'Field notes',
       preferred_school: 'East',
+      show_badge: true,
+      show_department: true,
+      show_grade: false,
+      show_reviews: true,
+      show_resources: true,
     })
     const uuid = /[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}/i
     expect(JSON.stringify(body)).not.toMatch(uuid)
@@ -356,7 +361,7 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
     'href',
     '/api/v1/auth/oidc/login?return_to=%2Froles%3Fschool%3Deast',
   )
-  await page.goto(admin)
+  await page.goto(admin + '/policies')
   for (const [lang, label] of [
     ['en-US', 'Sign in'],
     ['zh-CN', '登录'],
@@ -442,7 +447,7 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
   await nav.getByText('Role bindings').click()
   await expect(tabs.getByRole('link')).toHaveCount(3)
   await tabs.getByText('Policy Center').click()
-  await expect(page).toHaveURL(admin + '/?school=east')
+  await expect(page).toHaveURL(admin + '/policies?school=east')
   await button(tabs, 'Close Policy Center').click()
   await expect(tabs.getByRole('link')).toHaveCount(2)
   await tabs.getByText('Role bindings').click()
@@ -511,7 +516,7 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
         ])
     })
     await login(member, 'member')
-    await expect(member).toHaveURL(admin + '/?school=east')
+    await expect(member).toHaveURL(admin + '/policies?school=east')
     const key = 'reviews.default_moderation_mode'
     const card = member.getByTestId(key)
     await expect(card).toBeVisible()
@@ -598,7 +603,7 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
       .locator('.ant-select-item-option-content')
       .filter({ hasText: /东部示例学校 \(east\)/ })
       .click()
-    await expect(member).toHaveURL(admin + '/?school=east')
+    await expect(member).toHaveURL(admin + '/policies?school=east')
     await expect(card).toBeVisible()
     expect(reads.filter(([, school]) => school === 'west')).toEqual([[403, 'west', null]])
     await revoke(page, row)
@@ -681,7 +686,7 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
 })
 
 test('Admin • offline sign-out clears the workspace and supports retry', async ({ page }) => {
-  await page.goto(admin)
+  await page.goto(admin + '/policies')
   await adminLanguage(page, 'en-US')
   await login(page, 'admin')
   await expect(page.getByTestId('reviews.default_moderation_mode')).toBeVisible()

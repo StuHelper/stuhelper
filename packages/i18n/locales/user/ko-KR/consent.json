@@ -7,5 +7,6 @@
   "consent.sending": "제출 중…",
   "consent.submit": "동의하고 계속",
   "consent.title": "이용약관",
-  "consent.version": "버전 {version}"
+  "consent.version": "버전 {version}",
+  "consent.documents.privacy": "개인정보 처리방침"
 }

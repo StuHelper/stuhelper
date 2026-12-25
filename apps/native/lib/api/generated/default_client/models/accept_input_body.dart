@@ -2,32 +2,38 @@
 
 import 'package:json_annotation/json_annotation.dart';
 
-import 'accept_input_body_document_key.dart';
+import 'accept_consent_item.dart';
+import 'accept_input_body_source.dart';
 
 part 'accept_input_body.g.dart';
 
 @JsonSerializable(explicitToJson: true, includeIfNull: true, disallowUnrecognizedKeys: true)
 class AcceptInputBody {
-  const AcceptInputBody({this.documentKey, required this.version});
+  const AcceptInputBody({this.documentKey, this.documents, this.source, this.version});
 
   factory AcceptInputBody.fromJson(Map<String, Object?> json) => _$AcceptInputBodyFromJson(json);
 
+  @JsonKey(name: "document_key", disallowNullValue: true, includeIfNull: false)
+  final String? documentKey;
+
+  @JsonKey(includeIfNull: false)
+  final List<AcceptConsentItem>? documents;
+
   @JsonKey(
-    name: "document_key",
     disallowNullValue: true,
     includeIfNull: false,
-    fromJson: AcceptInputBody._read_documentKey,
-    toJson: AcceptInputBody._write_documentKey,
+    fromJson: AcceptInputBody._read_source,
+    toJson: AcceptInputBody._write_source,
   )
-  final AcceptInputBodyDocumentKey? documentKey;
+  final AcceptInputBodySource? source;
 
-  @JsonKey(required: true, disallowNullValue: true)
-  final String version;
+  @JsonKey(disallowNullValue: true, includeIfNull: false)
+  final String? version;
 
-  static AcceptInputBodyDocumentKey? _read_documentKey(Object? value) =>
-      value == null ? null : AcceptInputBodyDocumentKey.fromJson(value);
+  static AcceptInputBodySource? _read_source(Object? value) =>
+      value == null ? null : AcceptInputBodySource.fromJson(value);
 
-  static Object? _write_documentKey(AcceptInputBodyDocumentKey? value) => value?.toJson();
+  static Object? _write_source(AcceptInputBodySource? value) => value?.toJson();
 
   Map<String, Object?> toJson() => _$AcceptInputBodyToJson(this);
 }

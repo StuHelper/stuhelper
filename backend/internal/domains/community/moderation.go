@@ -122,6 +122,19 @@ func (e *Extension) moderateTarget(ctx context.Context, tx pgx.Tx, t target, sta
 	if err == nil && t.post != "" && t.State != "published" && r.State == "published" {
 		err = notifyComment(ctx, tx, e.api, t)
 	}
+	if err == nil && e.api != nil && r.State != t.State {
+		switch r.State {
+		case "published", "hidden", "removed", "withdrawn":
+			err = e.api.NotifyContentLifecycle(ctx, tx, app.ContentLifecycleEvent{
+				Module:     "community",
+				Action:     r.State,
+				SchoolID:   t.sid,
+				TargetKind: t.kind(),
+				TargetID:   t.ID,
+				AuthorID:   t.uid,
+			})
+		}
+	}
 	return r, err
 }
 

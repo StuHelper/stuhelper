@@ -70,5 +70,13 @@
   "page.catalog.mergeTarget": "合并到",
   "catalog.term": "学期",
   "catalog.starts_on": "开始日期",
-  "catalog.ends_on": "结束日期"
+  "catalog.ends_on": "结束日期",
+  "catalog.heatWeights.title": "热门搜索热度权重",
+  "catalog.heatWeights.view": "浏览权重",
+  "catalog.heatWeights.favorite": "收藏权重",
+  "catalog.heatWeights.review": "评价权重",
+  "catalog.heatWeights.interaction": "互动权重",
+  "catalog.heatWeights.windowDays": "统计窗口（天）",
+  "catalog.heatWeights.minSamples": "最小样本门槛",
+  "catalog.heatWeights.saved": "热度权重已保存并刷新榜单"
 }

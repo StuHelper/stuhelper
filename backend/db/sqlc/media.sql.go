@@ -328,6 +328,8 @@ WITH candidates AS (
  SELECT id FROM core.media_assets a WHERE state='staging' AND created_at<now()-interval '24 hours'
  AND NOT EXISTS (SELECT FROM core.resource_files f WHERE f.media_asset_id=a.id)
  AND NOT EXISTS (SELECT FROM core.community_post_images i WHERE i.media_asset_id=a.id)
+ AND NOT EXISTS (SELECT FROM identity.users u WHERE u.avatar_asset_id=a.id OR u.pending_avatar_asset_id=a.id)
+ AND NOT EXISTS (SELECT FROM platform.feedback_attachments fa WHERE fa.media_asset_id=a.id)
  ORDER BY created_at,id LIMIT 200 FOR UPDATE SKIP LOCKED),
  released AS (UPDATE core.media_assets SET state='deleted',updated_at=now() WHERE id IN (SELECT id FROM candidates)
     RETURNING blob_id),
@@ -482,11 +484,13 @@ func (q *Queries) NewUploadID(ctx context.Context) (string, error) {
 
 const releaseMediaAssets = `-- name: ReleaseMediaAssets :exec
 WITH released AS (UPDATE core.media_assets a SET state='deleted',updated_at=now()
- WHERE a.owner_id=$1::text::uuid AND (
-   ($2::text='' AND (a.state='staging' OR (a.state='active' AND a.module IN ('community','resources'))))
+ WHERE ($1::text='' OR a.owner_id=$1::text::uuid) AND (
+   ($2::text='' AND (a.state='staging' OR (a.state='active' AND a.module IN ('community','resources','identity'))))
    OR (a.state='active' AND a.module=$2::text AND a.target_id=ANY($3::text[]::uuid[])))
  AND NOT EXISTS (SELECT FROM core.resource_files f WHERE f.media_asset_id=a.id)
  AND NOT EXISTS (SELECT FROM core.community_post_images i WHERE i.media_asset_id=a.id)
+ AND NOT EXISTS (SELECT FROM identity.users u WHERE u.avatar_asset_id=a.id OR u.pending_avatar_asset_id=a.id)
+ AND NOT EXISTS (SELECT FROM platform.feedback_attachments fa WHERE fa.media_asset_id=a.id)
  RETURNING blob_id),
 counts AS (SELECT blob_id,count(*) n FROM released GROUP BY blob_id),
  locked AS MATERIALIZED (

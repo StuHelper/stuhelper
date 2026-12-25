@@ -48,8 +48,11 @@ class Review {
     required this.targetKind,
     required this.targetName,
     required this.targetShortCode,
+    this.teacherId,
     required this.teacherIds,
+    this.teacherName,
     required this.teacherNames,
+    required this.teacherReply,
     this.termId,
     required this.termName,
     required this.title,
@@ -218,11 +221,20 @@ class Review {
   @JsonKey(name: "target_short_code", required: true, disallowNullValue: true)
   final String targetShortCode;
 
+  @JsonKey(name: "teacher_id", disallowNullValue: true, includeIfNull: false)
+  final String? teacherId;
+
   @JsonKey(name: "teacher_ids", required: true, disallowNullValue: true)
   final List<String> teacherIds;
 
+  @JsonKey(name: "teacher_name", disallowNullValue: true, includeIfNull: false)
+  final String? teacherName;
+
   @JsonKey(name: "teacher_names", required: true, disallowNullValue: true)
   final List<String> teacherNames;
+
+  @JsonKey(name: "teacher_reply", required: true, disallowNullValue: true)
+  final bool teacherReply;
 
   @JsonKey(name: "term_id", disallowNullValue: true, includeIfNull: false)
   final String? termId;

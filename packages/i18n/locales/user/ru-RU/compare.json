@@ -1,0 +1,14 @@
+{
+  "compare.title": "Сравнение",
+  "compare.description": "Сравните до 4 курсов или преподавателей по 5 критериям.",
+  "compare.add": "Сравнить",
+  "compare.added": "В сравнении",
+  "compare.open": "Перейти к сравнению",
+  "compare.clear": "Очистить",
+  "compare.empty": "Список сравнения пуст. Откройте страницу курса или преподавателя и нажмите «Сравнить».",
+  "compare.radarTitle": "Радар по 5 критериям",
+  "compare.tableTitle": "Сравнительная таблица",
+  "compare.dimension": "Критерий",
+  "compare.sampleCount": "Число отзывов",
+  "compare.recentCourses": "Недавно просмотренные курсы"
+}

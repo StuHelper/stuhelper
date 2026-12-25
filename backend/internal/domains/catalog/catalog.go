@@ -90,13 +90,13 @@ type schoolSearchInput struct {
 	SchoolPathInput
 	SearchInput
 	Department string `query:"department_id" format:"uuid"`
-	Kind       string `query:"kind" enum:"all,course,teacher,resource,post" default:"all"`
+	Kind       string `query:"kind" enum:"all,course,teacher,resource,post,review" default:"all"`
 }
 
 type globalSearchInput struct {
 	SearchInput
 	School string `query:"school" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
-	Kind   string `query:"kind" enum:"all,school,course,teacher,resource,post" default:"all"`
+	Kind   string `query:"kind" enum:"all,school,course,teacher,resource,post,review" default:"all"`
 }
 
 func catalogError(err error) error {
@@ -239,6 +239,7 @@ func (a *routes) catalogRoutes() {
 	})
 	a.structureRoutes()
 	a.entryRoutes()
+	a.recentCourseRoutes()
 }
 
 // A collection spanning several scopes must use the filtered grants in its query.
@@ -304,4 +305,5 @@ func (*SearchExtension) Register(api *appcore.API) {
 		}
 		return search(ctx, paging{"global", in.Cursor, Filter{IncludeSchools: true, School: in.School, Campus: in.Campus, Query: in.Query, Kind: in.Kind, Limit: in.Limit}})
 	})
+	a.popularRoutes()
 }

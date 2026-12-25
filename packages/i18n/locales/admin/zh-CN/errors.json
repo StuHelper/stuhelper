@@ -8,5 +8,8 @@
   "error.guard_challenge": "请完成安全验证",
   "error.rate_limited": "请求过于频繁，请稍后重试",
   "error.not_found": "未找到请求的内容",
-  "error.consent_required": "请先同意当前版本的使用条款"
+  "error.consent_required": "请先同意当前版本的使用条款",
+  "error.eligibility_required": "未满足该操作的准入条件",
+  "error.entitlement_required": "缺少访问该资源所需的权益",
+  "error.reading_required": "尚未完成必读指南确认"
 }

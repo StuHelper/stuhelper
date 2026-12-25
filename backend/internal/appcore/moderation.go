@@ -348,9 +348,17 @@ func (a *API) decide(ctx context.Context, key string, filter Scope, refs []taskR
 }
 
 func (a *API) LockTargets(ctx context.Context, tx pgx.Tx, tasks []moderation.Task) error {
-	// Visit each handler once, ordered by its first content kind in this batch.
+	// Always lock identity.users ("profiles") before content modules to match
+	// LockUserInTx and FinalizeExpiredClosures lock order, then order by ContentKind.
 	ordered := slices.Clone(tasks)
 	slices.SortFunc(ordered, func(x, y moderation.Task) int {
+		xp, yp := x.Module == "profiles", y.Module == "profiles"
+		if xp != yp {
+			if xp {
+				return -1
+			}
+			return 1
+		}
 		return strings.Compare(x.ContentKind, y.ContentKind)
 	})
 	byHandler := map[*registeredHandler][]string{}

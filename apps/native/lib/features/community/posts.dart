@@ -341,7 +341,7 @@ Widget publish(BuildContext c) {
                             zone: aid
                                 ? NewPostZone.mutualAid
                                 : NewPostZone.square,
-                            channel: NewPostChannel.fromJson(channel),
+                            channel: channel,
                             title: title,
                             body: body,
                             anonymous: anonymous,

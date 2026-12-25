@@ -15,6 +15,7 @@ class OAuthApp {
     this.clientSecret,
     required this.clientType,
     required this.createdAt,
+    required this.dailyQuota,
     required this.decisionReason,
     required this.description,
     required this.grantTypes,
@@ -58,6 +59,15 @@ class OAuthApp {
     toJson: OAuthApp._write_createdAt,
   )
   final DateTime createdAt;
+
+  @JsonKey(
+    name: "daily_quota",
+    required: true,
+    disallowNullValue: true,
+    fromJson: OAuthApp._read_dailyQuota,
+    toJson: OAuthApp._write_dailyQuota,
+  )
+  final int dailyQuota;
 
   @JsonKey(name: "decision_reason", required: true, disallowNullValue: true)
   final String decisionReason;
@@ -121,6 +131,10 @@ class OAuthApp {
   static DateTime _read_createdAt(Object? value) => DateTime.parse(value as String).toUtc();
 
   static Object? _write_createdAt(DateTime value) => value.toUtc().toIso8601String();
+
+  static int _read_dailyQuota(Object? value) => _readJsonInteger(value);
+
+  static Object? _write_dailyQuota(int value) => value;
 
   static int _read_revision(Object? value) => _readJsonInteger(value);
 

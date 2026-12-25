@@ -23,5 +23,8 @@
   "search.votes.readable": "Доступные публикации с моими голосами",
   "search.votes.review": "Отзыв",
   "search.votes.title": "Мои голоса",
-  "search.votes.up": "Полезно"
+  "search.votes.up": "Полезно",
+  "search.kinds.review": "Отзыв",
+  "search.popular.title": "Популярное в кампусе",
+  "search.popular.empty": "Пока недостаточно данных для рейтинга."
 }

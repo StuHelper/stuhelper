@@ -12,5 +12,14 @@
   "permission.profiles.pii.read": "View sensitive identity information",
   "permission.reviews.moderate": "Moderate reviews",
   "permission.moderation.decide": "Decide moderation tasks",
-  "permission.reviews.author.read": "Reveal anonymous review authors"
+  "permission.reviews.author.read": "Reveal anonymous review authors",
+  "permission.admin.overview.read": "View admin overview dashboard",
+  "permission.users.read": "View users and account closures",
+  "permission.users.manage": "Manage users and cancel pending closures",
+  "permission.sessions.read": "View user active sessions",
+  "permission.sessions.manage": "Force-revoke user sessions",
+  "permission.profiles.screening.manage": "Manage avatar and nickname screening settings",
+  "permission.legal.manage": "Manage legal document versions and variables",
+  "permission.feedback.read": "View feedback tickets and attachments",
+  "permission.feedback.manage": "Triage, assign, and reply to feedback tickets"
 }

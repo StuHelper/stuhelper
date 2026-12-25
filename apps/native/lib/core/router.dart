@@ -10,6 +10,7 @@ import '../features/notifications/inbox.dart';
 import '../features/resources/resources.dart';
 import '../features/reviews/editor.dart';
 import '../features/reviews/reviews.dart';
+import 'extensions.dart';
 import 'ui.dart';
 
 class AppRouteMeta {
@@ -190,13 +191,21 @@ final routes = <String, AppRouteMeta>{
   ),
 };
 
-GoRouter createRouter(SessionController s) => GoRouter(
+GoRouter createRouter(
+  SessionController s, {
+  List<StuHelperNativeExtension> extensions = const [],
+}) {
+  final allRoutes = <String, AppRouteMeta>{
+    ...routes,
+    for (final ext in extensions) ...ext.routes,
+  };
+  return GoRouter(
   initialLocation: '/campus',
   overridePlatformDefaultLocation: true,
   refreshListenable: s.navigation,
   redirect: (context, state) {
     final name = state.uri.pathSegments.firstOrNull;
-    final meta = routes[name];
+    final meta = allRoutes[name];
     if (s.user == null && meta?.member != false) return '/auth';
     if (s.user?.consentRequired == true) {
       return name == 'consent' ? null : '/consent';
@@ -212,7 +221,7 @@ GoRouter createRouter(SessionController s) => GoRouter(
     return null;
   },
   routes: [
-    for (final entry in routes.entries)
+    for (final entry in allRoutes.entries)
       GoRoute(
         path: '/${entry.key}',
         builder: (c, state) {
@@ -244,7 +253,7 @@ GoRouter createRouter(SessionController s) => GoRouter(
                             subtitle: Text(c.school),
                           ),
                           const Divider(),
-                          for (final item in routes.entries)
+                          for (final item in allRoutes.entries)
                             if (item.value.menu &&
                                 item.value.allows(s) &&
                                 (!item.value.school || c.school.isNotEmpty))
@@ -276,3 +285,4 @@ GoRouter createRouter(SessionController s) => GoRouter(
       ),
   ],
 );
+}

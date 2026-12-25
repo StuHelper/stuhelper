@@ -7,5 +7,6 @@
   "consent.sending": "Отправка…",
   "consent.submit": "Принять и продолжить",
   "consent.title": "Условия использования",
-  "consent.version": "Версия {version}"
+  "consent.version": "Версия {version}",
+  "consent.documents.privacy": "Политика конфиденциальности"
 }

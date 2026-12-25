@@ -8,6 +8,7 @@ part 'notification_read_all_input_body_box.g.dart';
 enum NotificationReadAllInputBodyBox {
   interaction("interaction"),
   review("review"),
+  verification("verification"),
   system("system");
 
   const NotificationReadAllInputBodyBox(this.value);

@@ -48,7 +48,9 @@ VALUES (sqlc.arg(uid)::text::uuid,sqlc.arg(box),sqlc.arg(kind),sqlc.arg(source_m
 
 -- name: NotificationUnreadCount :one
 SELECT count(*) AS total, count(*) FILTER (WHERE box='interaction') AS interaction,
-    count(*) FILTER (WHERE box='review') AS review, count(*) FILTER (WHERE box='system') AS system,
+    count(*) FILTER (WHERE box='review') AS review,
+    count(*) FILTER (WHERE box='verification') AS verification,
+    count(*) FILTER (WHERE box='system') AS system,
     max(updated_at)::timestamptz AS latest_updated_at
 FROM core.notifications
 WHERE owner_id=sqlc.arg(uid)::text::uuid AND read_at IS NULL AND updated_at >= now()-make_interval(days => sqlc.arg(unread_days)::int);
@@ -111,7 +113,7 @@ DELETE FROM core.notification_dedup WHERE owner_id=$1 AND dedup_key=$2 AND creat
 SELECT coalesce(reporter_id::text,'')::text AS uid FROM platform.moderation_tasks WHERE id=sqlc.arg(task)::text::uuid;
 
 -- name: NotificationReviewSubject :one
-SELECT author_id::text AS uid, kind, state FROM core.reviews WHERE id=sqlc.arg(target)::text::uuid;
+SELECT author_id::text AS uid, school_id::text AS school_id, kind, state FROM core.reviews WHERE id=sqlc.arg(target)::text::uuid;
 
 -- name: ReviewReplyRecipients :many
 SELECT DISTINCT ON (p.author_id) p.author_id::text AS uid, p.id::text AS target,
@@ -235,6 +237,16 @@ FROM core.notifications n LEFT JOIN LATERAL (
     SELECT false, a.owner_id=n.owner_id, a.name, a.client_id
     FROM platform.oauth_apps a
     WHERE n.target_kind='oauth_app' AND a.id=n.target_id
+    UNION ALL
+    SELECT true AS visible, true AS own, ''::text AS title, ''::text AS code
+    WHERE n.target_kind='profile'
+    UNION ALL
+    SELECT (ft.reporter_id=n.owner_id), (ft.reporter_id=n.owner_id), ft.subject, ft.ticket_no
+    FROM platform.feedback_tickets ft
+    WHERE n.target_kind='feedback_ticket' AND ft.id=n.target_id
+    UNION ALL
+    SELECT true AS visible, false AS own, ''::text AS title, ''::text AS code
+    WHERE n.target_kind NOT IN ('role_binding','account','review','review_reply','resource','community_post','community_comment','group','oauth_app','profile','feedback_ticket')
 ) t ON true
 WHERE n.owner_id=sqlc.arg(uid)::text::uuid AND n.id=ANY(sqlc.arg(ids)::uuid[])
 ORDER BY n.updated_at DESC,n.id DESC;

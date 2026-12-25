@@ -14,6 +14,11 @@ PublicProfileRow _$PublicProfileRowFromJson(Map<String, dynamic> json) {
       'bio',
       'display_name',
       'preferred_school',
+      'show_badge',
+      'show_department',
+      'show_grade',
+      'show_resources',
+      'show_reviews',
       'username',
     ],
     requiredKeys: const [
@@ -21,6 +26,11 @@ PublicProfileRow _$PublicProfileRowFromJson(Map<String, dynamic> json) {
       'bio',
       'display_name',
       'preferred_school',
+      'show_badge',
+      'show_department',
+      'show_grade',
+      'show_resources',
+      'show_reviews',
       'username',
     ],
     disallowNullValues: const [
@@ -28,6 +38,11 @@ PublicProfileRow _$PublicProfileRowFromJson(Map<String, dynamic> json) {
       'bio',
       'display_name',
       'preferred_school',
+      'show_badge',
+      'show_department',
+      'show_grade',
+      'show_resources',
+      'show_reviews',
       'username',
     ],
   );
@@ -36,6 +51,11 @@ PublicProfileRow _$PublicProfileRowFromJson(Map<String, dynamic> json) {
     bio: json['bio'] as String,
     displayName: json['display_name'] as String,
     preferredSchool: json['preferred_school'] as String,
+    showBadge: json['show_badge'] as bool,
+    showDepartment: json['show_department'] as bool,
+    showGrade: json['show_grade'] as bool,
+    showResources: json['show_resources'] as bool,
+    showReviews: json['show_reviews'] as bool,
     username: json['username'] as String,
   );
 }
@@ -46,5 +66,10 @@ Map<String, dynamic> _$PublicProfileRowToJson(PublicProfileRow instance) =>
       'bio': instance.bio,
       'display_name': instance.displayName,
       'preferred_school': instance.preferredSchool,
+      'show_badge': instance.showBadge,
+      'show_department': instance.showDepartment,
+      'show_grade': instance.showGrade,
+      'show_resources': instance.showResources,
+      'show_reviews': instance.showReviews,
       'username': instance.username,
     };

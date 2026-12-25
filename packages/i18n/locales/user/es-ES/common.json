@@ -43,5 +43,9 @@
   "tags.placeholder": "Escribe una etiqueta y pulsa Intro",
   "tags.remove": "Quitar etiqueta {tag}",
   "tags.tooLong": "Cada etiqueta admite hasta {max} caracteres.",
-  "tags.tooMany": "Hasta {max} etiquetas."
+  "tags.tooMany": "Hasta {max} etiquetas.",
+  "common.save": "Guardar",
+  "common.delete": "Eliminar",
+  "common.remove": "Quitar",
+  "capability.overview": "Resumen"
 }

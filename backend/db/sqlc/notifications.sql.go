@@ -458,6 +458,16 @@ FROM core.notifications n LEFT JOIN LATERAL (
     SELECT false, a.owner_id=n.owner_id, a.name, a.client_id
     FROM platform.oauth_apps a
     WHERE n.target_kind='oauth_app' AND a.id=n.target_id
+    UNION ALL
+    SELECT true AS visible, true AS own, ''::text AS title, ''::text AS code
+    WHERE n.target_kind='profile'
+    UNION ALL
+    SELECT (ft.reporter_id=n.owner_id), (ft.reporter_id=n.owner_id), ft.subject, ft.ticket_no
+    FROM platform.feedback_tickets ft
+    WHERE n.target_kind='feedback_ticket' AND ft.id=n.target_id
+    UNION ALL
+    SELECT true AS visible, false AS own, ''::text AS title, ''::text AS code
+    WHERE n.target_kind NOT IN ('role_binding','account','review','review_reply','resource','community_post','community_comment','group','oauth_app','profile','feedback_ticket')
 ) t ON true
 WHERE n.owner_id=$1::text::uuid AND n.id=ANY($2::uuid[])
 ORDER BY n.updated_at DESC,n.id DESC
@@ -800,25 +810,33 @@ func (q *Queries) NotificationReporter(ctx context.Context, task string) (string
 }
 
 const notificationReviewSubject = `-- name: NotificationReviewSubject :one
-SELECT author_id::text AS uid, kind, state FROM core.reviews WHERE id=$1::text::uuid
+SELECT author_id::text AS uid, school_id::text AS school_id, kind, state FROM core.reviews WHERE id=$1::text::uuid
 `
 
 type NotificationReviewSubjectRow struct {
-	Uid   string `json:"uid"`
-	Kind  string `json:"kind"`
-	State string `json:"state"`
+	Uid      string `json:"uid"`
+	SchoolID string `json:"school_id"`
+	Kind     string `json:"kind"`
+	State    string `json:"state"`
 }
 
 func (q *Queries) NotificationReviewSubject(ctx context.Context, target string) (NotificationReviewSubjectRow, error) {
 	row := q.db.QueryRow(ctx, notificationReviewSubject, target)
 	var i NotificationReviewSubjectRow
-	err := row.Scan(&i.Uid, &i.Kind, &i.State)
+	err := row.Scan(
+		&i.Uid,
+		&i.SchoolID,
+		&i.Kind,
+		&i.State,
+	)
 	return i, err
 }
 
 const notificationUnreadCount = `-- name: NotificationUnreadCount :one
 SELECT count(*) AS total, count(*) FILTER (WHERE box='interaction') AS interaction,
-    count(*) FILTER (WHERE box='review') AS review, count(*) FILTER (WHERE box='system') AS system,
+    count(*) FILTER (WHERE box='review') AS review,
+    count(*) FILTER (WHERE box='verification') AS verification,
+    count(*) FILTER (WHERE box='system') AS system,
     max(updated_at)::timestamptz AS latest_updated_at
 FROM core.notifications
 WHERE owner_id=$1::text::uuid AND read_at IS NULL AND updated_at >= now()-make_interval(days => $2::int)
@@ -833,6 +851,7 @@ type NotificationUnreadCountRow struct {
 	Total           int64              `json:"total"`
 	Interaction     int64              `json:"interaction"`
 	Review          int64              `json:"review"`
+	Verification    int64              `json:"verification"`
 	System          int64              `json:"system"`
 	LatestUpdatedAt pgtype.Timestamptz `json:"latest_updated_at"`
 }
@@ -844,6 +863,7 @@ func (q *Queries) NotificationUnreadCount(ctx context.Context, arg NotificationU
 		&i.Total,
 		&i.Interaction,
 		&i.Review,
+		&i.Verification,
 		&i.System,
 		&i.LatestUpdatedAt,
 	)

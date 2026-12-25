@@ -11,6 +11,59 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const activateProfileAvatarAsset = `-- name: ActivateProfileAvatarAsset :exec
+UPDATE core.media_assets
+SET state = 'active', module = 'identity', target_id = $1::text::uuid, updated_at = now()
+WHERE id = $2::text::uuid
+`
+
+type ActivateProfileAvatarAssetParams struct {
+	Uid string `json:"uid"`
+	ID  string `json:"id"`
+}
+
+func (q *Queries) ActivateProfileAvatarAsset(ctx context.Context, arg ActivateProfileAvatarAssetParams) error {
+	_, err := q.db.Exec(ctx, activateProfileAvatarAsset, arg.Uid, arg.ID)
+	return err
+}
+
+const approvePendingAvatar = `-- name: ApprovePendingAvatar :one
+UPDATE identity.users
+SET avatar_asset_id = pending_avatar_asset_id,
+    avatar_url = '',
+    pending_avatar_asset_id = NULL,
+    avatar_review_state = '',
+    profile_revision = profile_revision + 1,
+    updated_at = now()
+WHERE id = $1::text::uuid AND avatar_review_state = 'pending' AND pending_avatar_asset_id IS NOT NULL
+RETURNING profile_revision
+`
+
+func (q *Queries) ApprovePendingAvatar(ctx context.Context, uid string) (int32, error) {
+	row := q.db.QueryRow(ctx, approvePendingAvatar, uid)
+	var profile_revision int32
+	err := row.Scan(&profile_revision)
+	return profile_revision, err
+}
+
+const approvePendingDisplayName = `-- name: ApprovePendingDisplayName :one
+UPDATE identity.users
+SET display_name = pending_display_name,
+    pending_display_name = NULL,
+    display_name_review_state = '',
+    profile_revision = profile_revision + 1,
+    updated_at = now()
+WHERE id = $1::text::uuid AND display_name_review_state = 'pending' AND pending_display_name IS NOT NULL
+RETURNING profile_revision
+`
+
+func (q *Queries) ApprovePendingDisplayName(ctx context.Context, uid string) (int32, error) {
+	row := q.db.QueryRow(ctx, approvePendingDisplayName, uid)
+	var profile_revision int32
+	err := row.Scan(&profile_revision)
+	return profile_revision, err
+}
+
 const cancelClosure = `-- name: CancelClosure :one
 UPDATE identity.users SET status='active',closure_requested_at=NULL,closure_effective_at=NULL,updated_at=now()
 WHERE id=$1::text::uuid AND status='closing' AND closure_effective_at>now() RETURNING uuidv7()::text AS token
@@ -21,6 +74,17 @@ func (q *Queries) CancelClosure(ctx context.Context, uid string) (string, error)
 	var token string
 	err := row.Scan(&token)
 	return token, err
+}
+
+const closeProfileTasks = `-- name: CloseProfileTasks :exec
+UPDATE platform.moderation_tasks
+SET state = 'failed', revision = revision + 1, updated_at = now()
+WHERE module = 'profiles' AND target_id = $1::text::uuid AND state = 'waiting'
+`
+
+func (q *Queries) CloseProfileTasks(ctx context.Context, uid string) error {
+	_, err := q.db.Exec(ctx, closeProfileTasks, uid)
+	return err
 }
 
 const deleteUserIdentities = `-- name: DeleteUserIdentities :exec
@@ -58,16 +122,42 @@ func (q *Queries) ExpiredClosures(ctx context.Context, cursorID string) ([]strin
 	return items, nil
 }
 
+const failProfileTasksByKind = `-- name: FailProfileTasksByKind :exec
+UPDATE platform.moderation_tasks
+SET state = 'failed', revision = revision + 1, updated_at = now()
+WHERE module = 'profiles' AND content_kind = $1::text
+  AND target_id = $2::text::uuid AND state = 'waiting'
+  AND ($3::text = '' OR id <> nullif($3::text, '')::uuid)
+`
+
+type FailProfileTasksByKindParams struct {
+	Kind     string `json:"kind"`
+	Uid      string `json:"uid"`
+	ExceptID string `json:"except_id"`
+}
+
+func (q *Queries) FailProfileTasksByKind(ctx context.Context, arg FailProfileTasksByKindParams) error {
+	_, err := q.db.Exec(ctx, failProfileTasksByKind, arg.Kind, arg.Uid, arg.ExceptID)
+	return err
+}
+
 const finalizeClosure = `-- name: FinalizeClosure :execrows
 UPDATE identity.users
 SET status = 'disabled',
     username = 'deleted_' || replace(id::text, '-', ''),
     display_name = 'Deleted User',
     avatar_url = '',
+    avatar_asset_id = NULL,
+    pending_avatar_asset_id = NULL,
+    avatar_review_state = '',
+    pending_display_name = NULL,
+    display_name_review_state = '',
     bio = '',
     preferred_school = '',
     password_hash = NULL,
-    privacy_settings = '{"show_avatar":false,"show_bio":false,"show_school":false}'::jsonb,
+    privacy_settings = '{"show_avatar":false,"show_bio":false,"show_school":false,"show_badge":false,"show_department":false,"show_grade":false,"show_reviews":false,"show_resources":false}'::jsonb,
+    group_card_consent = '{"school":false,"grade":false,"department":false,"name":false,"student_id":false,"gender":false,"nickname":false}'::jsonb,
+    profile_revision = profile_revision + 1,
     updated_at = now()
 WHERE id = $1::text::uuid AND status = 'closing' AND closure_effective_at <= now()
 `
@@ -78,6 +168,214 @@ func (q *Queries) FinalizeClosure(ctx context.Context, uid string) (int64, error
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const getAdminUserDetail = `-- name: GetAdminUserDetail :one
+SELECT
+    u.id::text AS id, u.username, u.display_name, u.status, u.preferred_school,
+    u.preferred_locale, u.avatar_review_state, u.display_name_review_state,
+    u.closure_requested_at, u.closure_effective_at, u.created_at, u.updated_at,
+    (SELECT count(*)::bigint FROM identity.sessions s WHERE s.user_id = u.id AND s.revoked_at IS NULL AND coalesce(s.refresh_expires_at, s.expires_at) > now()) AS active_session_count,
+    ARRAY(SELECT DISTINCT r.code FROM platform.role_bindings b JOIN platform.roles r ON r.id = b.role_id WHERE b.user_id = u.id ORDER BY r.code)::text[] AS role_codes,
+    (SELECT count(*)::bigint FROM core.reviews r WHERE r.author_id = u.id AND r.state <> 'withdrawn') AS review_count,
+    (SELECT count(*)::bigint FROM core.resources r WHERE r.uploader_id = u.id AND r.state NOT IN ('withdrawn','removed')) AS resource_count,
+    (SELECT count(*)::bigint FROM core.community_posts p WHERE p.author_id = u.id AND p.state <> 'withdrawn') AS post_count,
+    (SELECT count(*)::bigint FROM core.group_members gm WHERE gm.user_id = u.id AND gm.status = 'active') AS group_count
+FROM identity.users u
+WHERE u.id = $1::text::uuid
+`
+
+type GetAdminUserDetailRow struct {
+	ID                     string             `json:"id"`
+	Username               string             `json:"username"`
+	DisplayName            string             `json:"display_name"`
+	Status                 string             `json:"status"`
+	PreferredSchool        string             `json:"preferred_school"`
+	PreferredLocale        string             `json:"preferred_locale"`
+	AvatarReviewState      string             `json:"avatar_review_state"`
+	DisplayNameReviewState string             `json:"display_name_review_state"`
+	ClosureRequestedAt     pgtype.Timestamptz `json:"closure_requested_at"`
+	ClosureEffectiveAt     pgtype.Timestamptz `json:"closure_effective_at"`
+	CreatedAt              pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
+	ActiveSessionCount     int64              `json:"active_session_count"`
+	RoleCodes              []string           `json:"role_codes"`
+	ReviewCount            int64              `json:"review_count"`
+	ResourceCount          int64              `json:"resource_count"`
+	PostCount              int64              `json:"post_count"`
+	GroupCount             int64              `json:"group_count"`
+}
+
+func (q *Queries) GetAdminUserDetail(ctx context.Context, uid string) (GetAdminUserDetailRow, error) {
+	row := q.db.QueryRow(ctx, getAdminUserDetail, uid)
+	var i GetAdminUserDetailRow
+	err := row.Scan(
+		&i.ID,
+		&i.Username,
+		&i.DisplayName,
+		&i.Status,
+		&i.PreferredSchool,
+		&i.PreferredLocale,
+		&i.AvatarReviewState,
+		&i.DisplayNameReviewState,
+		&i.ClosureRequestedAt,
+		&i.ClosureEffectiveAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ActiveSessionCount,
+		&i.RoleCodes,
+		&i.ReviewCount,
+		&i.ResourceCount,
+		&i.PostCount,
+		&i.GroupCount,
+	)
+	return i, err
+}
+
+const getPendingAvatarAsset = `-- name: GetPendingAvatarAsset :one
+SELECT a.filename, a.mime_type, a.size_bytes, b.object_key, b.storage_driver
+FROM identity.users u
+JOIN core.media_assets a ON a.id = u.pending_avatar_asset_id
+JOIN core.media_blobs b ON b.id = a.blob_id
+WHERE u.id = $1::text::uuid
+  AND u.avatar_review_state = 'pending'
+  AND a.state = 'active' AND b.state = 'ready'
+`
+
+type GetPendingAvatarAssetRow struct {
+	Filename      string `json:"filename"`
+	MimeType      string `json:"mime_type"`
+	SizeBytes     int64  `json:"size_bytes"`
+	ObjectKey     string `json:"object_key"`
+	StorageDriver string `json:"storage_driver"`
+}
+
+func (q *Queries) GetPendingAvatarAsset(ctx context.Context, uid string) (GetPendingAvatarAssetRow, error) {
+	row := q.db.QueryRow(ctx, getPendingAvatarAsset, uid)
+	var i GetPendingAvatarAssetRow
+	err := row.Scan(
+		&i.Filename,
+		&i.MimeType,
+		&i.SizeBytes,
+		&i.ObjectKey,
+		&i.StorageDriver,
+	)
+	return i, err
+}
+
+const getProfileModerationSnapshot = `-- name: GetProfileModerationSnapshot :one
+SELECT
+    u.id::text AS id, u.username, u.display_name,
+    coalesce(u.avatar_asset_id::text, '')::text AS avatar_asset_id,
+    coalesce(u.pending_avatar_asset_id::text, '')::text AS pending_avatar_asset_id,
+    u.avatar_review_state,
+    coalesce(u.pending_display_name, '')::text AS pending_display_name,
+    u.display_name_review_state,
+    u.profile_revision, u.status,
+    coalesce(pa.filename, '')::text AS pending_avatar_filename,
+    coalesce(pa.mime_type, '')::text AS pending_avatar_mime,
+    coalesce(pa.size_bytes, 0)::bigint AS pending_avatar_size
+FROM identity.users u
+LEFT JOIN core.media_assets pa ON pa.id = u.pending_avatar_asset_id
+WHERE u.id = $1::text::uuid
+`
+
+type GetProfileModerationSnapshotRow struct {
+	ID                     string `json:"id"`
+	Username               string `json:"username"`
+	DisplayName            string `json:"display_name"`
+	AvatarAssetID          string `json:"avatar_asset_id"`
+	PendingAvatarAssetID   string `json:"pending_avatar_asset_id"`
+	AvatarReviewState      string `json:"avatar_review_state"`
+	PendingDisplayName     string `json:"pending_display_name"`
+	DisplayNameReviewState string `json:"display_name_review_state"`
+	ProfileRevision        int32  `json:"profile_revision"`
+	Status                 string `json:"status"`
+	PendingAvatarFilename  string `json:"pending_avatar_filename"`
+	PendingAvatarMime      string `json:"pending_avatar_mime"`
+	PendingAvatarSize      int64  `json:"pending_avatar_size"`
+}
+
+func (q *Queries) GetProfileModerationSnapshot(ctx context.Context, uid string) (GetProfileModerationSnapshotRow, error) {
+	row := q.db.QueryRow(ctx, getProfileModerationSnapshot, uid)
+	var i GetProfileModerationSnapshotRow
+	err := row.Scan(
+		&i.ID,
+		&i.Username,
+		&i.DisplayName,
+		&i.AvatarAssetID,
+		&i.PendingAvatarAssetID,
+		&i.AvatarReviewState,
+		&i.PendingDisplayName,
+		&i.DisplayNameReviewState,
+		&i.ProfileRevision,
+		&i.Status,
+		&i.PendingAvatarFilename,
+		&i.PendingAvatarMime,
+		&i.PendingAvatarSize,
+	)
+	return i, err
+}
+
+const getProfileScreeningSettings = `-- name: GetProfileScreeningSettings :one
+SELECT nickname_enabled, nickname_rule, avatar_enabled, avatar_rule, revision, updated_at
+FROM identity.profile_screening_settings WHERE singleton = true
+`
+
+type GetProfileScreeningSettingsRow struct {
+	NicknameEnabled bool               `json:"nickname_enabled"`
+	NicknameRule    string             `json:"nickname_rule"`
+	AvatarEnabled   bool               `json:"avatar_enabled"`
+	AvatarRule      string             `json:"avatar_rule"`
+	Revision        int32              `json:"revision"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) GetProfileScreeningSettings(ctx context.Context) (GetProfileScreeningSettingsRow, error) {
+	row := q.db.QueryRow(ctx, getProfileScreeningSettings)
+	var i GetProfileScreeningSettingsRow
+	err := row.Scan(
+		&i.NicknameEnabled,
+		&i.NicknameRule,
+		&i.AvatarEnabled,
+		&i.AvatarRule,
+		&i.Revision,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getUserAvatarAsset = `-- name: GetUserAvatarAsset :one
+SELECT a.filename, a.mime_type, a.size_bytes, b.object_key, b.storage_driver
+FROM identity.users u
+JOIN core.media_assets a ON a.id = u.avatar_asset_id
+JOIN core.media_blobs b ON b.id = a.blob_id
+WHERE u.username = $1::text
+  AND u.status <> 'disabled'
+  AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
+  AND coalesce(u.privacy_settings->>'show_avatar','true') = 'true'
+  AND a.state = 'active' AND b.state = 'ready'
+`
+
+type GetUserAvatarAssetRow struct {
+	Filename      string `json:"filename"`
+	MimeType      string `json:"mime_type"`
+	SizeBytes     int64  `json:"size_bytes"`
+	ObjectKey     string `json:"object_key"`
+	StorageDriver string `json:"storage_driver"`
+}
+
+func (q *Queries) GetUserAvatarAsset(ctx context.Context, username string) (GetUserAvatarAssetRow, error) {
+	row := q.db.QueryRow(ctx, getUserAvatarAsset, username)
+	var i GetUserAvatarAssetRow
+	err := row.Scan(
+		&i.Filename,
+		&i.MimeType,
+		&i.SizeBytes,
+		&i.ObjectKey,
+		&i.StorageDriver,
+	)
+	return i, err
 }
 
 const identitySummary = `-- name: IdentitySummary :one
@@ -107,6 +405,184 @@ func (q *Queries) IdentitySummary(ctx context.Context, username string) (Identit
 	return i, err
 }
 
+const listAdminClosures = `-- name: ListAdminClosures :many
+SELECT
+    u.id::text AS id, u.username, u.display_name, u.status,
+    u.closure_requested_at, u.closure_effective_at, u.updated_at,
+    (u.status = 'closing' AND u.closure_effective_at > now())::boolean AS actionable
+FROM identity.users u
+WHERE u.status IN ('closing','disabled')
+  AND ($1::text = '' OR u.status = $1::text)
+  AND (NOT $2::boolean OR (u.status = 'closing' AND u.closure_effective_at > now()))
+  AND ($3::text = '' OR (u.updated_at, u.id) < ($4::timestamptz, $3::text::uuid))
+ORDER BY u.updated_at DESC, u.id DESC
+LIMIT $5::int
+`
+
+type ListAdminClosuresParams struct {
+	Status         string             `json:"status"`
+	ActionableOnly bool               `json:"actionable_only"`
+	LastID         string             `json:"last_id"`
+	LastTime       pgtype.Timestamptz `json:"last_time"`
+	PageSize       int32              `json:"page_size"`
+}
+
+type ListAdminClosuresRow struct {
+	ID                 string             `json:"id"`
+	Username           string             `json:"username"`
+	DisplayName        string             `json:"display_name"`
+	Status             string             `json:"status"`
+	ClosureRequestedAt pgtype.Timestamptz `json:"closure_requested_at"`
+	ClosureEffectiveAt pgtype.Timestamptz `json:"closure_effective_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+	Actionable         bool               `json:"actionable"`
+}
+
+func (q *Queries) ListAdminClosures(ctx context.Context, arg ListAdminClosuresParams) ([]ListAdminClosuresRow, error) {
+	rows, err := q.db.Query(ctx, listAdminClosures,
+		arg.Status,
+		arg.ActionableOnly,
+		arg.LastID,
+		arg.LastTime,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAdminClosuresRow
+	for rows.Next() {
+		var i ListAdminClosuresRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Username,
+			&i.DisplayName,
+			&i.Status,
+			&i.ClosureRequestedAt,
+			&i.ClosureEffectiveAt,
+			&i.UpdatedAt,
+			&i.Actionable,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAdminUsers = `-- name: ListAdminUsers :many
+SELECT
+    u.id::text AS id, u.username, u.display_name, u.status, u.preferred_school,
+    u.avatar_review_state, u.display_name_review_state,
+    u.closure_requested_at, u.closure_effective_at, u.created_at, u.updated_at,
+    (SELECT count(*)::bigint FROM identity.sessions s WHERE s.user_id = u.id AND s.revoked_at IS NULL AND coalesce(s.refresh_expires_at, s.expires_at) > now()) AS active_session_count,
+    ARRAY(SELECT DISTINCT r.code FROM platform.role_bindings b JOIN platform.roles r ON r.id = b.role_id WHERE b.user_id = u.id ORDER BY r.code)::text[] AS role_codes
+FROM identity.users u
+WHERE ($1::text = '' OR u.status = $1::text)
+  AND (
+      $2::text = ''
+      OR strpos(lower(u.username || ' ' || u.display_name), lower($2::text)) > 0
+  )
+  AND ($3::text = '' OR (u.created_at, u.id) < ($4::timestamptz, $3::text::uuid))
+ORDER BY u.created_at DESC, u.id DESC
+LIMIT $5::int
+`
+
+type ListAdminUsersParams struct {
+	Status   string             `json:"status"`
+	Query    string             `json:"query"`
+	LastID   string             `json:"last_id"`
+	LastTime pgtype.Timestamptz `json:"last_time"`
+	PageSize int32              `json:"page_size"`
+}
+
+type ListAdminUsersRow struct {
+	ID                     string             `json:"id"`
+	Username               string             `json:"username"`
+	DisplayName            string             `json:"display_name"`
+	Status                 string             `json:"status"`
+	PreferredSchool        string             `json:"preferred_school"`
+	AvatarReviewState      string             `json:"avatar_review_state"`
+	DisplayNameReviewState string             `json:"display_name_review_state"`
+	ClosureRequestedAt     pgtype.Timestamptz `json:"closure_requested_at"`
+	ClosureEffectiveAt     pgtype.Timestamptz `json:"closure_effective_at"`
+	CreatedAt              pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
+	ActiveSessionCount     int64              `json:"active_session_count"`
+	RoleCodes              []string           `json:"role_codes"`
+}
+
+func (q *Queries) ListAdminUsers(ctx context.Context, arg ListAdminUsersParams) ([]ListAdminUsersRow, error) {
+	rows, err := q.db.Query(ctx, listAdminUsers,
+		arg.Status,
+		arg.Query,
+		arg.LastID,
+		arg.LastTime,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAdminUsersRow
+	for rows.Next() {
+		var i ListAdminUsersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Username,
+			&i.DisplayName,
+			&i.Status,
+			&i.PreferredSchool,
+			&i.AvatarReviewState,
+			&i.DisplayNameReviewState,
+			&i.ClosureRequestedAt,
+			&i.ClosureEffectiveAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ActiveSessionCount,
+			&i.RoleCodes,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockProfileAvatarAsset = `-- name: LockProfileAvatarAsset :one
+SELECT id::text AS id, mime_type, size_bytes
+FROM core.media_assets
+WHERE id = $1::text::uuid
+  AND owner_id = $2::text::uuid
+  AND purpose = 'profile_avatar'
+  AND state IN ('staging','active')
+FOR UPDATE
+`
+
+type LockProfileAvatarAssetParams struct {
+	ID  string `json:"id"`
+	Uid string `json:"uid"`
+}
+
+type LockProfileAvatarAssetRow struct {
+	ID        string `json:"id"`
+	MimeType  string `json:"mime_type"`
+	SizeBytes int64  `json:"size_bytes"`
+}
+
+func (q *Queries) LockProfileAvatarAsset(ctx context.Context, arg LockProfileAvatarAssetParams) (LockProfileAvatarAssetRow, error) {
+	row := q.db.QueryRow(ctx, lockProfileAvatarAsset, arg.ID, arg.Uid)
+	var i LockProfileAvatarAssetRow
+	err := row.Scan(&i.ID, &i.MimeType, &i.SizeBytes)
+	return i, err
+}
+
 const lockProfileByUsername = `-- name: LockProfileByUsername :exec
 SELECT id FROM identity.users WHERE username=$1::text FOR SHARE
 `
@@ -116,21 +592,75 @@ func (q *Queries) LockProfileByUsername(ctx context.Context, username string) er
 	return err
 }
 
+const lockProfileScreeningSettings = `-- name: LockProfileScreeningSettings :one
+SELECT nickname_enabled, nickname_rule, avatar_enabled, avatar_rule, revision, updated_at
+FROM identity.profile_screening_settings WHERE singleton = true FOR UPDATE
+`
+
+type LockProfileScreeningSettingsRow struct {
+	NicknameEnabled bool               `json:"nickname_enabled"`
+	NicknameRule    string             `json:"nickname_rule"`
+	AvatarEnabled   bool               `json:"avatar_enabled"`
+	AvatarRule      string             `json:"avatar_rule"`
+	Revision        int32              `json:"revision"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) LockProfileScreeningSettings(ctx context.Context) (LockProfileScreeningSettingsRow, error) {
+	row := q.db.QueryRow(ctx, lockProfileScreeningSettings)
+	var i LockProfileScreeningSettingsRow
+	err := row.Scan(
+		&i.NicknameEnabled,
+		&i.NicknameRule,
+		&i.AvatarEnabled,
+		&i.AvatarRule,
+		&i.Revision,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const lockProfileUsers = `-- name: LockProfileUsers :exec
+SELECT id FROM identity.users WHERE id = ANY($1::text[]::uuid[]) ORDER BY id ASC FOR NO KEY UPDATE
+`
+
+func (q *Queries) LockProfileUsers(ctx context.Context, ids []string) error {
+	_, err := q.db.Exec(ctx, lockProfileUsers, ids)
+	return err
+}
+
 const profile = `-- name: Profile :one
-SELECT username,display_name,avatar_url,bio,preferred_school,preferred_locale,privacy_settings,username_changed_at,closure_effective_at
+SELECT
+    username, display_name,
+    CASE WHEN avatar_asset_id IS NOT NULL THEN '/api/v1/users/' || username || '/avatar' ELSE avatar_url END::text AS avatar_url,
+    coalesce(avatar_asset_id::text, '')::text AS avatar_asset_id,
+    coalesce(pending_avatar_asset_id::text, '')::text AS pending_avatar_asset_id,
+    avatar_review_state,
+    coalesce(pending_display_name, '')::text AS pending_display_name,
+    display_name_review_state,
+    profile_revision,
+    bio, preferred_school, preferred_locale, privacy_settings, group_card_consent,
+    username_changed_at, closure_effective_at
 FROM identity.users WHERE id=$1::text::uuid
 `
 
 type ProfileRow struct {
-	Username           string             `json:"username"`
-	DisplayName        string             `json:"display_name"`
-	AvatarUrl          string             `json:"avatar_url"`
-	Bio                string             `json:"bio"`
-	PreferredSchool    string             `json:"preferred_school"`
-	PreferredLocale    string             `json:"preferred_locale"`
-	PrivacySettings    []byte             `json:"privacy_settings"`
-	UsernameChangedAt  pgtype.Timestamptz `json:"username_changed_at"`
-	ClosureEffectiveAt pgtype.Timestamptz `json:"closure_effective_at"`
+	Username               string             `json:"username"`
+	DisplayName            string             `json:"display_name"`
+	AvatarUrl              string             `json:"avatar_url"`
+	AvatarAssetID          string             `json:"avatar_asset_id"`
+	PendingAvatarAssetID   string             `json:"pending_avatar_asset_id"`
+	AvatarReviewState      string             `json:"avatar_review_state"`
+	PendingDisplayName     string             `json:"pending_display_name"`
+	DisplayNameReviewState string             `json:"display_name_review_state"`
+	ProfileRevision        int32              `json:"profile_revision"`
+	Bio                    string             `json:"bio"`
+	PreferredSchool        string             `json:"preferred_school"`
+	PreferredLocale        string             `json:"preferred_locale"`
+	PrivacySettings        []byte             `json:"privacy_settings"`
+	GroupCardConsent       []byte             `json:"group_card_consent"`
+	UsernameChangedAt      pgtype.Timestamptz `json:"username_changed_at"`
+	ClosureEffectiveAt     pgtype.Timestamptz `json:"closure_effective_at"`
 }
 
 func (q *Queries) Profile(ctx context.Context, uid string) (ProfileRow, error) {
@@ -140,10 +670,17 @@ func (q *Queries) Profile(ctx context.Context, uid string) (ProfileRow, error) {
 		&i.Username,
 		&i.DisplayName,
 		&i.AvatarUrl,
+		&i.AvatarAssetID,
+		&i.PendingAvatarAssetID,
+		&i.AvatarReviewState,
+		&i.PendingDisplayName,
+		&i.DisplayNameReviewState,
+		&i.ProfileRevision,
 		&i.Bio,
 		&i.PreferredSchool,
 		&i.PreferredLocale,
 		&i.PrivacySettings,
+		&i.GroupCardConsent,
 		&i.UsernameChangedAt,
 		&i.ClosureEffectiveAt,
 	)
@@ -151,10 +688,18 @@ func (q *Queries) Profile(ctx context.Context, uid string) (ProfileRow, error) {
 }
 
 const publicProfile = `-- name: PublicProfile :one
-SELECT username,display_name,
-    CASE WHEN coalesce(privacy_settings->>'show_avatar','true')='true' THEN avatar_url ELSE '' END::text AS avatar_url,
+SELECT
+    username, display_name,
+    CASE WHEN coalesce(privacy_settings->>'show_avatar','true')='true'
+         THEN CASE WHEN avatar_asset_id IS NOT NULL THEN '/api/v1/users/' || username || '/avatar' ELSE avatar_url END
+         ELSE '' END::text AS avatar_url,
     CASE WHEN coalesce(privacy_settings->>'show_bio','true')='true' THEN bio ELSE '' END::text AS bio,
-    CASE WHEN coalesce(privacy_settings->>'show_school','true')='true' THEN preferred_school ELSE '' END::text AS preferred_school
+    CASE WHEN coalesce(privacy_settings->>'show_school','true')='true' THEN preferred_school ELSE '' END::text AS preferred_school,
+    coalesce((privacy_settings->>'show_badge')::boolean, true)::boolean AS show_badge,
+    coalesce((privacy_settings->>'show_department')::boolean, true)::boolean AS show_department,
+    coalesce((privacy_settings->>'show_grade')::boolean, false)::boolean AS show_grade,
+    coalesce((privacy_settings->>'show_reviews')::boolean, true)::boolean AS show_reviews,
+    coalesce((privacy_settings->>'show_resources')::boolean, true)::boolean AS show_resources
 FROM identity.users WHERE username=$1 AND status <> 'disabled'
     AND (closure_effective_at IS NULL OR closure_effective_at > now())
 `
@@ -165,6 +710,11 @@ type PublicProfileRow struct {
 	AvatarUrl       string `json:"avatar_url"`
 	Bio             string `json:"bio"`
 	PreferredSchool string `json:"preferred_school"`
+	ShowBadge       bool   `json:"show_badge"`
+	ShowDepartment  bool   `json:"show_department"`
+	ShowGrade       bool   `json:"show_grade"`
+	ShowReviews     bool   `json:"show_reviews"`
+	ShowResources   bool   `json:"show_resources"`
 }
 
 func (q *Queries) PublicProfile(ctx context.Context, username string) (PublicProfileRow, error) {
@@ -176,8 +726,47 @@ func (q *Queries) PublicProfile(ctx context.Context, username string) (PublicPro
 		&i.AvatarUrl,
 		&i.Bio,
 		&i.PreferredSchool,
+		&i.ShowBadge,
+		&i.ShowDepartment,
+		&i.ShowGrade,
+		&i.ShowReviews,
+		&i.ShowResources,
 	)
 	return i, err
+}
+
+const rejectPendingAvatar = `-- name: RejectPendingAvatar :one
+UPDATE identity.users
+SET pending_avatar_asset_id = NULL,
+    avatar_review_state = 'rejected',
+    profile_revision = profile_revision + 1,
+    updated_at = now()
+WHERE id = $1::text::uuid AND avatar_review_state = 'pending'
+RETURNING profile_revision
+`
+
+func (q *Queries) RejectPendingAvatar(ctx context.Context, uid string) (int32, error) {
+	row := q.db.QueryRow(ctx, rejectPendingAvatar, uid)
+	var profile_revision int32
+	err := row.Scan(&profile_revision)
+	return profile_revision, err
+}
+
+const rejectPendingDisplayName = `-- name: RejectPendingDisplayName :one
+UPDATE identity.users
+SET pending_display_name = NULL,
+    display_name_review_state = 'rejected',
+    profile_revision = profile_revision + 1,
+    updated_at = now()
+WHERE id = $1::text::uuid AND display_name_review_state = 'pending'
+RETURNING profile_revision
+`
+
+func (q *Queries) RejectPendingDisplayName(ctx context.Context, uid string) (int32, error) {
+	row := q.db.QueryRow(ctx, rejectPendingDisplayName, uid)
+	var profile_revision int32
+	err := row.Scan(&profile_revision)
+	return profile_revision, err
 }
 
 const requestClosure = `-- name: RequestClosure :one
@@ -213,43 +802,168 @@ func (q *Queries) RevokeUserSessions(ctx context.Context, uid string) error {
 	return err
 }
 
+const submitPendingAvatar = `-- name: SubmitPendingAvatar :one
+UPDATE identity.users
+SET pending_avatar_asset_id = $1::text::uuid,
+    avatar_review_state = 'pending',
+    profile_revision = profile_revision + 1,
+    updated_at = now()
+WHERE id = $2::text::uuid
+RETURNING profile_revision, username
+`
+
+type SubmitPendingAvatarParams struct {
+	AssetID string `json:"asset_id"`
+	Uid     string `json:"uid"`
+}
+
+type SubmitPendingAvatarRow struct {
+	ProfileRevision int32  `json:"profile_revision"`
+	Username        string `json:"username"`
+}
+
+func (q *Queries) SubmitPendingAvatar(ctx context.Context, arg SubmitPendingAvatarParams) (SubmitPendingAvatarRow, error) {
+	row := q.db.QueryRow(ctx, submitPendingAvatar, arg.AssetID, arg.Uid)
+	var i SubmitPendingAvatarRow
+	err := row.Scan(&i.ProfileRevision, &i.Username)
+	return i, err
+}
+
+const submitPendingDisplayName = `-- name: SubmitPendingDisplayName :one
+UPDATE identity.users
+SET pending_display_name = $1::text,
+    display_name_review_state = 'pending',
+    profile_revision = profile_revision + 1,
+    updated_at = now()
+WHERE id = $2::text::uuid
+RETURNING profile_revision, username
+`
+
+type SubmitPendingDisplayNameParams struct {
+	DisplayName string `json:"display_name"`
+	Uid         string `json:"uid"`
+}
+
+type SubmitPendingDisplayNameRow struct {
+	ProfileRevision int32  `json:"profile_revision"`
+	Username        string `json:"username"`
+}
+
+func (q *Queries) SubmitPendingDisplayName(ctx context.Context, arg SubmitPendingDisplayNameParams) (SubmitPendingDisplayNameRow, error) {
+	row := q.db.QueryRow(ctx, submitPendingDisplayName, arg.DisplayName, arg.Uid)
+	var i SubmitPendingDisplayNameRow
+	err := row.Scan(&i.ProfileRevision, &i.Username)
+	return i, err
+}
+
 const updateProfile = `-- name: UpdateProfile :exec
 UPDATE identity.users SET
     username_changed_at=CASE WHEN $1::text IS NOT NULL AND $1::text <> username THEN now() ELSE username_changed_at END,
     username=coalesce($1,username),
     display_name=coalesce($2,display_name),
-    avatar_url=coalesce($3,avatar_url),
-    bio=coalesce($4,bio),
-    preferred_school=coalesce($5,preferred_school),
-    preferred_locale=coalesce($6,preferred_locale),
-    privacy_settings=CASE WHEN $7::jsonb IS NULL THEN privacy_settings ELSE privacy_settings || $7::jsonb END,
+    avatar_url=CASE WHEN $3::boolean THEN '' ELSE coalesce($4,avatar_url) END,
+    avatar_asset_id=CASE
+        WHEN $3::boolean THEN NULL
+        WHEN $5::boolean THEN nullif($6::text,'')::uuid
+        ELSE avatar_asset_id
+    END,
+    avatar_review_state=CASE WHEN $3::boolean OR $5::boolean THEN '' ELSE avatar_review_state END,
+    pending_avatar_asset_id=CASE WHEN $3::boolean OR $5::boolean THEN NULL ELSE pending_avatar_asset_id END,
+    display_name_review_state=CASE WHEN $2::text IS NOT NULL THEN '' ELSE display_name_review_state END,
+    pending_display_name=CASE WHEN $2::text IS NOT NULL THEN NULL ELSE pending_display_name END,
+    bio=coalesce($7,bio),
+    preferred_school=coalesce($8,preferred_school),
+    preferred_locale=coalesce($9,preferred_locale),
+    privacy_settings=CASE WHEN $10::jsonb IS NULL THEN privacy_settings ELSE privacy_settings || $10::jsonb END,
+    group_card_consent=CASE WHEN $11::jsonb IS NULL THEN group_card_consent ELSE group_card_consent || $11::jsonb END,
+    profile_revision=profile_revision+1,
     updated_at=now()
-WHERE id=$8::text::uuid
+WHERE id=$12::text::uuid
 `
 
 type UpdateProfileParams struct {
-	Username        pgtype.Text `json:"username"`
-	DisplayName     pgtype.Text `json:"display_name"`
-	AvatarUrl       pgtype.Text `json:"avatar_url"`
-	Bio             pgtype.Text `json:"bio"`
-	PreferredSchool pgtype.Text `json:"preferred_school"`
-	PreferredLocale pgtype.Text `json:"preferred_locale"`
-	PrivacySettings []byte      `json:"privacy_settings"`
-	Uid             string      `json:"uid"`
+	Username         pgtype.Text `json:"username"`
+	DisplayName      pgtype.Text `json:"display_name"`
+	ClearAvatar      bool        `json:"clear_avatar"`
+	AvatarUrl        pgtype.Text `json:"avatar_url"`
+	SetAvatarAsset   bool        `json:"set_avatar_asset"`
+	AvatarAssetID    string      `json:"avatar_asset_id"`
+	Bio              pgtype.Text `json:"bio"`
+	PreferredSchool  pgtype.Text `json:"preferred_school"`
+	PreferredLocale  pgtype.Text `json:"preferred_locale"`
+	PrivacySettings  []byte      `json:"privacy_settings"`
+	GroupCardConsent []byte      `json:"group_card_consent"`
+	Uid              string      `json:"uid"`
 }
 
 func (q *Queries) UpdateProfile(ctx context.Context, arg UpdateProfileParams) error {
 	_, err := q.db.Exec(ctx, updateProfile,
 		arg.Username,
 		arg.DisplayName,
+		arg.ClearAvatar,
 		arg.AvatarUrl,
+		arg.SetAvatarAsset,
+		arg.AvatarAssetID,
 		arg.Bio,
 		arg.PreferredSchool,
 		arg.PreferredLocale,
 		arg.PrivacySettings,
+		arg.GroupCardConsent,
 		arg.Uid,
 	)
 	return err
+}
+
+const updateProfileScreeningSettings = `-- name: UpdateProfileScreeningSettings :one
+UPDATE identity.profile_screening_settings
+SET nickname_enabled = $1::boolean,
+    nickname_rule = $2::text,
+    avatar_enabled = $3::boolean,
+    avatar_rule = $4::text,
+    revision = revision + 1,
+    updated_by = $5::text::uuid,
+    updated_at = now()
+WHERE singleton = true AND revision = $6::int
+RETURNING nickname_enabled, nickname_rule, avatar_enabled, avatar_rule, revision, updated_at
+`
+
+type UpdateProfileScreeningSettingsParams struct {
+	NicknameEnabled bool   `json:"nickname_enabled"`
+	NicknameRule    string `json:"nickname_rule"`
+	AvatarEnabled   bool   `json:"avatar_enabled"`
+	AvatarRule      string `json:"avatar_rule"`
+	ActorID         string `json:"actor_id"`
+	Expected        int32  `json:"expected"`
+}
+
+type UpdateProfileScreeningSettingsRow struct {
+	NicknameEnabled bool               `json:"nickname_enabled"`
+	NicknameRule    string             `json:"nickname_rule"`
+	AvatarEnabled   bool               `json:"avatar_enabled"`
+	AvatarRule      string             `json:"avatar_rule"`
+	Revision        int32              `json:"revision"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) UpdateProfileScreeningSettings(ctx context.Context, arg UpdateProfileScreeningSettingsParams) (UpdateProfileScreeningSettingsRow, error) {
+	row := q.db.QueryRow(ctx, updateProfileScreeningSettings,
+		arg.NicknameEnabled,
+		arg.NicknameRule,
+		arg.AvatarEnabled,
+		arg.AvatarRule,
+		arg.ActorID,
+		arg.Expected,
+	)
+	var i UpdateProfileScreeningSettingsRow
+	err := row.Scan(
+		&i.NicknameEnabled,
+		&i.NicknameRule,
+		&i.AvatarEnabled,
+		&i.AvatarRule,
+		&i.Revision,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const usernameHistory = `-- name: UsernameHistory :one

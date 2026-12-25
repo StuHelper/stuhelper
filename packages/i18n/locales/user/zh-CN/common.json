@@ -43,5 +43,9 @@
   "tags.placeholder": "输入标签，按回车添加",
   "tags.remove": "移除标签 {tag}",
   "tags.tooLong": "每个标签最多 {max} 个字。",
-  "tags.tooMany": "最多 {max} 个标签。"
+  "tags.tooMany": "最多 {max} 个标签。",
+  "common.save": "保存",
+  "common.delete": "删除",
+  "common.remove": "移除",
+  "capability.overview": "运营总览"
 }

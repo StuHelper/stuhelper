@@ -61,6 +61,18 @@ export type ModerationFilter = {
   q: string
 }
 
+export function isModerationScopeReady(mode: 'queue' | 'content', scope: ModerationScope) {
+  return Boolean(scope.school || (mode === 'queue' && scope.module))
+}
+
+function queryScope(scope: ModerationScope) {
+  return {
+    school: scope.school || undefined,
+    campus: scope.campus || undefined,
+    module: scope.module || undefined,
+  }
+}
+
 export function useModerationPages(
   mode: 'queue' | 'content',
   scope: () => ModerationScope,
@@ -69,7 +81,7 @@ export function useModerationPages(
   const adapter = useDirectModeration()
   return useScopedPages<{ items: (Task | AdminEntry)[]; next_cursor?: string }>({
     name: 'admin-moderation',
-    enabled: () => !!scope().school,
+    enabled: () => isModerationScopeReady(mode, scope()),
     args: () => [mode, scope(), filters()],
     load: async (api, cursor) => {
       const { state, content_kind, category, q } = filters()
@@ -78,7 +90,7 @@ export function useModerationPages(
         const { data } = await api().GET('/api/v1/admin/moderation/tasks', {
           params: {
             query: {
-              ...current,
+              ...queryScope(current),
               q: q || undefined,
               state: (state || undefined) as Task['state'] | undefined,
               content_kind: content_kind || undefined,
@@ -99,9 +111,9 @@ export function useQueueSummary(scope: () => ModerationScope) {
     'admin-moderation-summary',
     async (api) => {
       const current = scope()
-      if (!current.school) return null
+      if (!isModerationScopeReady('queue', current)) return null
       const { data } = await api().GET('/api/v1/admin/moderation/summary', {
-        params: { query: current },
+        params: { query: queryScope(current) },
       })
       return data!
     },
@@ -181,7 +193,7 @@ export async function applyBatch(
   return (
     (
       await http.api().POST('/api/v1/admin/moderation/tasks/batch', {
-        params: { query, header: { 'Idempotency-Key': key } },
+        params: { query: queryScope(query), header: { 'Idempotency-Key': key } },
         body,
       })
     ).data ?? []

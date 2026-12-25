@@ -41,5 +41,7 @@
   "page.common.prevPage": "Previous page",
   "page.common.nextPage": "Next page",
   "capability.notifications": "Notifications",
-  "capability.auth.wechat_mp": "WeChat Mini Program sign-in"
+  "capability.auth.wechat_mp": "WeChat Mini Program sign-in",
+  "page.common.edit": "Edit",
+  "page.common.delete": "Delete"
 }

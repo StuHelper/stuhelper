@@ -7,7 +7,9 @@ part 'create_upload_body_purpose.g.dart';
 @JsonEnum(alwaysCreate: true, valueField: 'value')
 enum CreateUploadBodyPurpose {
   resourceFile("resource_file"),
-  communityImage("community_image");
+  communityImage("community_image"),
+  profileAvatar("profile_avatar"),
+  feedbackAttachment("feedback_attachment");
 
   const CreateUploadBodyPurpose(this.value);
 

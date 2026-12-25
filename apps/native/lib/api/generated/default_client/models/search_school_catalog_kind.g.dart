@@ -12,4 +12,5 @@ const _$SearchSchoolCatalogKindEnumMap = {
   SearchSchoolCatalogKind.teacher: 'teacher',
   SearchSchoolCatalogKind.resource: 'resource',
   SearchSchoolCatalogKind.post: 'post',
+  SearchSchoolCatalogKind.review: 'review',
 };

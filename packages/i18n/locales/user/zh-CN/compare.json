@@ -1,0 +1,14 @@
+{
+  "compare.title": "课程与教师对比",
+  "compare.description": "最多同时对比 4 门课程或 4 位教师的五维评价统计与样本数。",
+  "compare.add": "加入对比",
+  "compare.added": "已加入对比",
+  "compare.open": "开始对比",
+  "compare.clear": "清空对比",
+  "compare.empty": "尚未加入任何课程或教师，可在课程/教师详情页点击「加入对比」。",
+  "compare.radarTitle": "五维雷达图对比",
+  "compare.tableTitle": "分项均值明细",
+  "compare.dimension": "维度",
+  "compare.sampleCount": "评价样本数",
+  "compare.recentCourses": "最近浏览课程"
+}

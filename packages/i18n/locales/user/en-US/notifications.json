@@ -42,5 +42,11 @@
   "notifications.interaction.reply": "You received a new comment or reply",
   "notifications.report.resolved": "Your report has been reviewed",
   "notifications.system.role_granted": "You were assigned a new role",
-  "notifications.system.role_revoked": "Your role was revoked"
+  "notifications.system.role_revoked": "Your role was revoked",
+  "notifications.boxes.verification": "Verification",
+  "notifications.profile.avatar_approved": "Your new avatar was approved.",
+  "notifications.profile.avatar_rejected": "Your new avatar was not approved.",
+  "notifications.profile.nickname_approved": "Your new display name was approved.",
+  "notifications.profile.nickname_rejected": "Your new display name was not approved.",
+  "notifications.feedback.replied": "Staff replied to your feedback ticket."
 }

@@ -13,6 +13,15 @@
         <t-button data-route="resources" bind:tap="link" size="small" variant="outline" wx:if="{{model.kind==='course'}}" data-id="{{model.subject.id}}" data-school="{{model.school.slug}}">{{msg['resources.title']}}</t-button>
       </view>
     </view>
+    <view class="card" wx:if="{{model.teacherNotes && model.teacherNotes.length}}">
+      <text class="title">{{msg['academic.teacherNotes.title']}}</text>
+      <view wx:for="{{model.teacherNotes}}" wx:key="id" class="stack">
+        <text class="title">{{item.teacher_name}}</text>
+        <text wx:if="{{item.assessment}}">{{item.assessment}}</text>
+        <text wx:if="{{item.references_text}}">{{item.references_text}}</text>
+        <text wx:if="{{item.office_hours}}">{{item.office_hours}}</text>
+      </view>
+    </view>
     <t-cell wx:for="{{model.links}}" wx:key="id" title="{{item.name}}" data-kind="{{model.kind==='course'?'teacher':'course'}}" data-code="{{item.short_code}}" bind:tap="link" arrow/>
     <text class="title">{{msg['browse.reviews']}}</text>
     <view class="card" wx:for="{{model.items}}" wx:key="id">

@@ -43,5 +43,9 @@
   "tags.placeholder": "태그를 입력하고 Enter",
   "tags.remove": "{tag} 태그 삭제",
   "tags.tooLong": "태그는 하나당 최대 {max}자입니다.",
-  "tags.tooMany": "태그는 최대 {max}개입니다."
+  "tags.tooMany": "태그는 최대 {max}개입니다.",
+  "common.save": "저장",
+  "common.delete": "삭제",
+  "common.remove": "제거",
+  "capability.overview": "운영 개요"
 }

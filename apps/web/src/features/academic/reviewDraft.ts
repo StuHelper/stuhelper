@@ -1,5 +1,6 @@
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
-import { useScopedMutation, errorCode, isUncertainMutation, useFormat } from '@stuhelper/vue-core'
+import { HttpError } from '@stuhelper/client-core'
+import { useRuntime, useScopedMutation, errorCode, isUncertainMutation, useFormat } from '@stuhelper/vue-core'
 import { useDraftExpiry } from './draftExpiry'
 import { useI18n } from 'vue-i18n'
 import { useLeaveGuard } from '../../shared/composables/leave'
@@ -41,21 +42,38 @@ export function useReviewDraft(
   const format = useFormat()
   const api = useReviewAPI()
   const kind = props.targetKind ?? (props.kind === 'mentor' ? 'teacher' : 'course')
+  const { sessionEpoch } = useRuntime()
   const context = useComposer(
     () => props.schoolId,
     kind,
     () => props.targetId,
   )
+  const syncedContext = shallowRef<NonNullable<typeof context.data.value>>()
+  watch(
+    [sessionEpoch, () => props.schoolId, () => props.targetId],
+    () => {
+      syncedContext.value = undefined
+    },
+    { flush: 'sync' },
+  )
+  watch(
+    context.data,
+    (value) => {
+      if (value) syncedContext.value = value
+    },
+    { immediate: true },
+  )
+  const activeContext = computed(() => context.data.value ?? syncedContext.value)
   const termChoices = computed(
-    () => context.data.value?.terms.map((item) => ({ value: item.id, label: item.name })) ?? [],
+    () => activeContext.value?.terms.map((item) => ({ value: item.id, label: item.name })) ?? [],
   )
   const teacherChoices = computed(
-    () => context.data.value?.teachers.map((item) => ({ value: item.id, label: item.name })) ?? [],
+    () => activeContext.value?.teachers.map((item) => ({ value: item.id, label: item.name })) ?? [],
   )
   const teacherPlaceholder = computed(() => {
     if (!term.value) return 'academic.editor.teachersPending'
     if (context.isError.value) return 'academic.editor.teachersUnavailable'
-    return context.data.value ? 'academic.editor.noTeachers' : 'academic.editor.teachersLoading'
+    return activeContext.value ? 'academic.editor.noTeachers' : 'academic.editor.teachersLoading'
   })
   const original = props.draft?.payload
   const title = ref(original?.title ?? '')
@@ -77,6 +95,11 @@ export function useReviewDraft(
   const assessmentMethod = ref(original?.assessment_method ?? '')
   const gradeIncomplete = ref(false)
   const signed = ref(original?.signed ?? false)
+  const teacherReply = ref(false)
+  watch(teacherReply, (v) => {
+    if (v) signed.value = true
+  })
+  const readingGateSlug = ref('')
   const ratings = ref<number[]>(levels(original?.ratings))
   const disclosures = ref(original?.disclosures)
   const draftId = ref(props.draft?.id ?? '')
@@ -160,6 +183,9 @@ export function useReviewDraft(
       else result = await api.create(request.school, request.body, key)
     } catch (err) {
       pending.value = isUncertainMutation(err) ? request : undefined
+      if (err instanceof HttpError && err.code === 'reading_required') {
+        readingGateSlug.value = err.meta?.readingSlug ?? 'review-faq'
+      }
       throw err
     }
     signal.throwIfAborted()
@@ -197,7 +223,7 @@ export function useReviewDraft(
     () =>
       !locked.value &&
       !missing.value.length &&
-      (props.kind === 'reply' || !!context.data.value?.eligible),
+      (props.kind === 'reply' || !!activeContext.value?.eligible),
   )
 
   watch(term, () => {
@@ -245,7 +271,12 @@ export function useReviewDraft(
       write.mutate({
         action: 'reply',
         code: props.rootCode!,
-        body: { body: payload.body!, signed: payload.signed, parent_id },
+        body: {
+          body: payload.body!,
+          signed: teacherReply.value ? true : payload.signed,
+          teacher_reply: teacherReply.value || undefined,
+          parent_id,
+        },
       })
     } else {
       write.mutate({
@@ -317,6 +348,12 @@ export function useReviewDraft(
     cancelled()
   }
 
+  function onReadingConfirmed() {
+    readingGateSlug.value = ''
+    write.reset()
+    submit(false)
+  }
+
   return {
     context,
     write,
@@ -330,6 +367,9 @@ export function useReviewDraft(
     assessmentMethod,
     gradeIncomplete,
     signed,
+    teacherReply,
+    readingGateSlug,
+    onReadingConfirmed,
     ratings,
     draftId,
     expires,

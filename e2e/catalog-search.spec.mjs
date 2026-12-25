@@ -28,7 +28,9 @@ test('Catalog • school filters, short links, search and private 304', async ({
   await page.getByTestId('sign-in').click()
   await login(page, 'member')
   const terms = await (await page.request.get(api + '/auth/consents')).json()
-  await writeFixture(page, web, 'post', 'auth/consents', { version: terms.version })
+  await writeFixture(page, web, 'post', 'auth/consents', {
+    documents: terms.documents.map((d) => ({ document_key: d.document_key, version: d.version })),
+  })
   const response = await page.request.get(url)
   expect(response.status()).toBe(200)
   expect(response.headers()['cache-control']).toBe('private, no-cache')

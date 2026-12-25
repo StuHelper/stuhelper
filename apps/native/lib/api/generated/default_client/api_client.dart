@@ -2,7 +2,8 @@
 
 import 'dart:convert' as convert;
 
-import 'package:dio/dio.dart' show Dio, Options, ResponseType, CancelToken, RequestOptions;
+import 'package:dio/dio.dart'
+    show Dio, Options, ResponseType, ResponseBody, CancelToken, RequestOptions;
 import 'package:retrofit/retrofit.dart'
     show
         RestApi,
@@ -10,8 +11,8 @@ import 'package:retrofit/retrofit.dart'
         CancelRequest,
         GET,
         POST,
-        PUT,
         PATCH,
+        PUT,
         DELETE,
         ParseErrorLogger,
         Body,
@@ -21,17 +22,24 @@ import 'package:retrofit/retrofit.dart'
         Header;
 
 import 'models/accept_input_body.dart' show AcceptInputBody;
+import 'models/acknowledge_notice_body.dart' show AcknowledgeNoticeBody;
 import 'models/action_result.dart' show ActionResult;
+import 'models/admin_app_quota_body.dart' show AdminAppQuotaBody;
 import 'models/admin_app_state_body.dart' show AdminAppStateBody;
-import 'models/admin_community_comments_channel.dart' as models show AdminCommunityCommentsChannel;
-import 'models/admin_community_comments_linked_kind.dart'
-    as models
-    show AdminCommunityCommentsLinkedKind;
+import 'models/admin_closure_page.dart' as models show AdminClosurePage;
 import 'models/admin_community_comments_zone.dart' as models show AdminCommunityCommentsZone;
-import 'models/admin_community_posts_channel.dart' as models show AdminCommunityPostsChannel;
-import 'models/admin_community_posts_linked_kind.dart' as models show AdminCommunityPostsLinkedKind;
 import 'models/admin_community_posts_zone.dart' as models show AdminCommunityPostsZone;
+import 'models/admin_feedback_detail.dart' show AdminFeedbackDetail;
+import 'models/admin_feedback_page.dart' as models show AdminFeedbackPage;
+import 'models/admin_feedback_ticket.dart' show AdminFeedbackTicket;
+import 'models/admin_legal_document.dart' as models show AdminLegalDocument;
+import 'models/admin_legal_version_detail.dart' show AdminLegalVersionDetail;
 import 'models/admin_moderate_body.dart' show AdminModerateBody;
+import 'models/admin_user_detail.dart' show AdminUserDetail;
+import 'models/admin_user_page.dart' as models show AdminUserPage;
+import 'models/admin_user_session.dart' as models show AdminUserSession;
+import 'models/append_my_feedback_message_request.dart' show AppendMyFeedbackMessageRequest;
+import 'models/archive_admin_legal_version_request.dart' show ArchiveAdminLegalVersionRequest;
 import 'models/authorize_decision_body.dart' show AuthorizeDecisionBody;
 import 'models/authorize_decision_result.dart' show AuthorizeDecisionResult;
 import 'models/authorize_preview.dart' as models show AuthorizePreview;
@@ -53,13 +61,17 @@ import 'models/community_post.dart' as models show CommunityPost;
 import 'models/community_receipt.dart' show CommunityReceipt;
 import 'models/community_request.dart' show CommunityRequest;
 import 'models/composer.dart' as models show Composer;
+import 'models/confirm_legal_reading_request.dart' show ConfirmLegalReadingRequest;
 import 'models/course_detail.dart' show CourseDetail;
 import 'models/course_item.dart' show CourseItem;
 import 'models/courses_page.dart' as models show CoursesPage;
+import 'models/create_admin_legal_draft_request.dart' show CreateAdminLegalDraftRequest;
+import 'models/create_admin_legal_variable_request.dart' show CreateAdminLegalVariableRequest;
 import 'models/create_announcement_body.dart' show CreateAnnouncementBody;
 import 'models/create_campus_input_body.dart' show CreateCampusInputBody;
 import 'models/create_course.dart' show CreateCourse;
 import 'models/create_department.dart' show CreateDepartment;
+import 'models/create_feedback_ticket_request.dart' show CreateFeedbackTicketRequest;
 import 'models/create_group_body.dart' show CreateGroupBody;
 import 'models/create_invite_body.dart' show CreateInviteBody;
 import 'models/create_o_auth_app_body.dart' show CreateOAuthAppBody;
@@ -74,6 +86,8 @@ import 'models/decide_input_body.dart' show DecideInputBody;
 import 'models/decide_request_body.dart' show DecideRequestBody;
 import 'models/decision_page.dart' show DecisionPage;
 import 'models/decision_receipt.dart' show DecisionReceipt;
+import 'models/deletion_notice.dart' show DeletionNotice;
+import 'models/deletion_notice_page.dart' as models show DeletionNoticePage;
 import 'models/department.dart' show Department;
 import 'models/device_session.dart' as models show DeviceSession;
 import 'models/download_ticket_result.dart' show DownloadTicketResult;
@@ -82,9 +96,11 @@ import 'models/edit_draft_input_body.dart' show EditDraftInputBody;
 import 'models/edit_favorite_folder_request.dart' show EditFavoriteFolderRequest;
 import 'models/edit_input_body.dart' show EditInputBody;
 import 'models/edit_post.dart' show EditPost;
+import 'models/eligibility_batch.dart' show EligibilityBatch;
 import 'models/exchange_input_body.dart' show ExchangeInputBody;
 import 'models/expected_revision.dart' show ExpectedRevision;
 import 'models/favorite_change.dart' show FavoriteChange;
+import 'models/favorite_export.dart' show FavoriteExport;
 import 'models/favorite_folder.dart' show FavoriteFolder;
 import 'models/favorite_folder_fields.dart' show FavoriteFolderFields;
 import 'models/favorite_folders.dart' show FavoriteFolders;
@@ -93,6 +109,7 @@ import 'models/favorite_move.dart' show FavoriteMove;
 import 'models/favorite_page.dart' as models show FavoritePage;
 import 'models/favorite_selection.dart' show FavoriteSelection;
 import 'models/favorite_target.dart' show FavoriteTarget;
+import 'models/feedback_message.dart' show FeedbackMessage;
 import 'models/get_review_composer_target_kind.dart' as models show GetReviewComposerTargetKind;
 import 'models/get_review_summaries_target_kind.dart' as models show GetReviewSummariesTargetKind;
 import 'models/get_review_summary_target_kind.dart' as models show GetReviewSummaryTargetKind;
@@ -110,8 +127,15 @@ import 'models/join_by_invite_body.dart' show JoinByInviteBody;
 import 'models/join_group_body.dart' show JoinGroupBody;
 import 'models/join_group_result.dart' show JoinGroupResult;
 import 'models/join_request_decision_receipt.dart' show JoinRequestDecisionReceipt;
+import 'models/legal_preview_result.dart' as models show LegalPreviewResult;
+import 'models/legal_variable.dart' show LegalVariable;
+import 'models/list_admin_closures_status.dart' as models show ListAdminClosuresStatus;
 import 'models/list_admin_courses_sort.dart' as models show ListAdminCoursesSort;
 import 'models/list_admin_courses_status.dart' as models show ListAdminCoursesStatus;
+import 'models/list_admin_feedback_tickets_source.dart'
+    as models
+    show ListAdminFeedbackTicketsSource;
+import 'models/list_admin_feedback_tickets_state.dart' as models show ListAdminFeedbackTicketsState;
 import 'models/list_admin_groups_state.dart' as models show ListAdminGroupsState;
 import 'models/list_admin_o_auth_apps_state.dart' as models show ListAdminOAuthAppsState;
 import 'models/list_admin_reviews_kind.dart' as models show ListAdminReviewsKind;
@@ -119,25 +143,26 @@ import 'models/list_admin_reviews_sort.dart' as models show ListAdminReviewsSort
 import 'models/list_admin_reviews_state.dart' as models show ListAdminReviewsState;
 import 'models/list_admin_teachers_sort.dart' as models show ListAdminTeachersSort;
 import 'models/list_admin_teachers_status.dart' as models show ListAdminTeachersStatus;
-import 'models/list_community_posts_channel.dart' as models show ListCommunityPostsChannel;
-import 'models/list_community_posts_linked_kind.dart' as models show ListCommunityPostsLinkedKind;
+import 'models/list_admin_users_status.dart' as models show ListAdminUsersStatus;
 import 'models/list_community_posts_zone.dart' as models show ListCommunityPostsZone;
 import 'models/list_favorite_items_kind.dart' as models show ListFavoriteItemsKind;
 import 'models/list_favorite_items_sort.dart' as models show ListFavoriteItemsSort;
 import 'models/list_group_join_requests_state.dart' as models show ListGroupJoinRequestsState;
 import 'models/list_moderation_tasks_state.dart' as models show ListModerationTasksState;
-import 'models/list_my_posts_channel.dart' as models show ListMyPostsChannel;
-import 'models/list_my_posts_linked_kind.dart' as models show ListMyPostsLinkedKind;
 import 'models/list_my_posts_zone.dart' as models show ListMyPostsZone;
 import 'models/list_my_reviews_kind.dart' as models show ListMyReviewsKind;
 import 'models/list_my_reviews_sort.dart' as models show ListMyReviewsSort;
 import 'models/list_notifications_box.dart' as models show ListNotificationsBox;
+import 'models/list_open_deletion_notices_status.dart' as models show ListOpenDeletionNoticesStatus;
+import 'models/list_popular_search_kind.dart' as models show ListPopularSearchKind;
 import 'models/list_reviews_kind.dart' as models show ListReviewsKind;
 import 'models/list_reviews_sort.dart' as models show ListReviewsSort;
 import 'models/list_reviews_target_kind.dart' as models show ListReviewsTargetKind;
 import 'models/list_school_courses_sort.dart' as models show ListSchoolCoursesSort;
 import 'models/list_school_groups_kind.dart' as models show ListSchoolGroupsKind;
 import 'models/list_school_teachers_sort.dart' as models show ListSchoolTeachersSort;
+import 'models/member_feedback_detail.dart' show MemberFeedbackDetail;
+import 'models/member_feedback_page.dart' show MemberFeedbackPage;
 import 'models/merge_input_body.dart' show MergeInputBody;
 import 'models/meta.dart' show Meta;
 import 'models/moderation_summary.dart' show ModerationSummary;
@@ -170,6 +195,10 @@ import 'models/oidc_start_output_body.dart' show OidcStartOutputBody;
 import 'models/open_course_page.dart' show OpenCoursePage;
 import 'models/open_group_page.dart' show OpenGroupPage;
 import 'models/open_profile.dart' show OpenProfile;
+import 'models/open_review_page.dart' show OpenReviewPage;
+import 'models/open_teacher_page.dart' show OpenTeacherPage;
+import 'models/overdue_notice_app.dart' as models show OverdueNoticeApp;
+import 'models/overview_response.dart' show OverviewResponse;
 import 'models/package_input_body.dart' show PackageInputBody;
 import 'models/package_result.dart' show PackageResult;
 import 'models/page.dart' show Page;
@@ -182,6 +211,10 @@ import 'models/patch_taxonomy_input_body.dart' as models show PatchTaxonomyInput
 import 'models/patch_teacher.dart' show PatchTeacher;
 import 'models/patch_term.dart' show PatchTerm;
 import 'models/policy.dart' as models show Policy;
+import 'models/popular_response.dart' as models show PopularResponse;
+import 'models/preview_admin_legal_version_request.dart'
+    as models
+    show PreviewAdminLegalVersionRequest;
 import 'models/preview_o_auth_authorize_code_challenge_method.dart'
     as models
     show PreviewOAuthAuthorizeCodeChallengeMethod;
@@ -191,10 +224,17 @@ import 'models/preview_o_auth_authorize_response_type.dart'
 import 'models/principal.dart' show Principal;
 import 'models/profile.dart' show Profile;
 import 'models/profile_input_body.dart' show ProfileInputBody;
+import 'models/profile_screening_settings.dart' show ProfileScreeningSettings;
+import 'models/public_legal_document.dart' show PublicLegalDocument;
+import 'models/public_legal_version_summary.dart' as models show PublicLegalVersionSummary;
 import 'models/public_profile_row.dart' show PublicProfileRow;
+import 'models/publish_admin_legal_version_request.dart' show PublishAdminLegalVersionRequest;
+import 'models/reading_status.dart' show ReadingStatus;
 import 'models/reason_input.dart' as models show ReasonInput;
 import 'models/receipt.dart' show Receipt;
+import 'models/recent_course.dart' as models show RecentCourse;
 import 'models/refresh_input_body.dart' show RefreshInputBody;
+import 'models/reply_admin_feedback_ticket_request.dart' show ReplyAdminFeedbackTicketRequest;
 import 'models/report_group_body.dart' show ReportGroupBody;
 import 'models/request_body.dart' show RequestBody;
 import 'models/resource.dart' show Resource;
@@ -206,6 +246,7 @@ import 'models/review_action.dart' show ReviewAction;
 import 'models/review_detail.dart' show ReviewDetail;
 import 'models/review_draft.dart' show ReviewDraft;
 import 'models/review_draft_page.dart' show ReviewDraftPage;
+import 'models/review_history_entry.dart' as models show ReviewHistoryEntry;
 import 'models/review_page.dart' as models show ReviewPage;
 import 'models/review_reply.dart' show ReviewReply;
 import 'models/review_reply_page.dart' show ReviewReplyPage;
@@ -214,14 +255,17 @@ import 'models/review_summary.dart' as models show ReviewSummary;
 import 'models/review_votes_page.dart' show ReviewVotesPage;
 import 'models/revision.dart' show Revision;
 import 'models/revoke_input_body.dart' show RevokeInputBody;
+import 'models/revoke_result.dart' as models show RevokeResult;
 import 'models/role_change.dart' show RoleChange;
 import 'models/roles_row.dart' show RolesRow;
 import 'models/school.dart' show School;
 import 'models/school_summary.dart' as models show SchoolSummary;
 import 'models/search_catalog_kind.dart' as models show SearchCatalogKind;
+import 'models/search_heat_settings.dart' show SearchHeatSettings;
 import 'models/search_page.dart' as models show SearchPage;
 import 'models/search_school_catalog_kind.dart' as models show SearchSchoolCatalogKind;
 import 'models/set_favorite_input_body.dart' show SetFavoriteInputBody;
+import 'models/start_legal_reading_request.dart' as models show StartLegalReadingRequest;
 import 'models/status_change_body.dart' show StatusChangeBody;
 import 'models/storage_status.dart' show StorageStatus;
 import 'models/structure.dart' show Structure;
@@ -234,18 +278,27 @@ import 'models/taxonomy.dart' show Taxonomy;
 import 'models/taxonomy_item.dart' show TaxonomyItem;
 import 'models/teacher.dart' show Teacher;
 import 'models/teacher_detail.dart' show TeacherDetail;
+import 'models/teacher_note.dart' show TeacherNote;
+import 'models/teacher_note_body.dart' show TeacherNoteBody;
+import 'models/teacher_notes_response.dart' show TeacherNotesResponse;
 import 'models/teachers_page.dart' as models show TeachersPage;
 import 'models/term.dart' show Term;
 import 'models/terms.dart' show Terms;
 import 'models/token_login_body.dart' show TokenLoginBody;
 import 'models/token_pair.dart' show TokenPair;
 import 'models/unread_summary.dart' show UnreadSummary;
+import 'models/update_admin_feedback_ticket_request.dart' show UpdateAdminFeedbackTicketRequest;
+import 'models/update_admin_legal_draft_request.dart' show UpdateAdminLegalDraftRequest;
+import 'models/update_admin_legal_variable_request.dart' show UpdateAdminLegalVariableRequest;
 import 'models/update_group_body.dart' show UpdateGroupBody;
 import 'models/update_member_body.dart' show UpdateMemberBody;
 import 'models/update_o_auth_app_body.dart' show UpdateOAuthAppBody;
+import 'models/update_screening_input_body.dart' show UpdateScreeningInputBody;
+import 'models/update_search_heat_weights_request.dart' show UpdateSearchHeatWeightsRequest;
 import 'models/update_taxonomy_kind.dart' as models show UpdateTaxonomyKind;
 import 'models/update_webhook_body.dart' show UpdateWebhookBody;
 import 'models/upload.dart' show Upload;
+import 'models/visit_receipt.dart' show VisitReceipt;
 import 'models/vote_input_body.dart' show VoteInputBody;
 import 'models/vote_result.dart' show VoteResult;
 import 'models/webhook_delivery.dart' show WebhookDelivery;
@@ -437,6 +490,66 @@ abstract class ApiClient {
     );
   }
 
+  Future<models.AdminClosurePage> listAdminClosures({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    models.ListAdminClosuresStatus? status,
+    bool? actionable,
+    String? cursor,
+    int? limit,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/closures",
+      options: _options,
+      queryParameters: <String, Object?>{
+        if (status != null) "status": status.toJson(),
+        if (actionable != null) "actionable": actionable,
+        if (cursor != null) "cursor": cursor,
+        if (limit != null) "limit": limit,
+      },
+      cancelToken: cancelToken,
+    );
+    return models.AdminClosurePage.fromJson(response.data as Map<String, Object?>);
+  }
+
+  Future<void> adminCancelClosure({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+    models.ReasonInput? body,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(id))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+      validateStatus: (status) => status != null && (status == 204),
+    );
+    await _transport.request<dynamic>(
+      "/api/v1/admin/closures/" + Uri.encodeComponent(id) + "/cancel",
+      options: _options,
+      data: body == null ? null : convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+  }
+
   Future<CommunityPageCommunityComment> adminCommunityComments({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -446,8 +559,8 @@ abstract class ApiClient {
     String? campus,
     String? q,
     models.AdminCommunityCommentsZone? zone,
-    models.AdminCommunityCommentsChannel? channel,
-    models.AdminCommunityCommentsLinkedKind? linkedKind,
+    String? channel,
+    String? linkedKind,
     String? linkedId,
     String? school,
     String? state,
@@ -469,8 +582,8 @@ abstract class ApiClient {
         if (campus != null) "campus": campus,
         if (q != null) "q": q,
         if (zone != null) "zone": zone.toJson(),
-        if (channel != null) "channel": channel.toJson(),
-        if (linkedKind != null) "linked_kind": linkedKind.toJson(),
+        if (channel != null) "channel": channel,
+        if (linkedKind != null) "linked_kind": linkedKind,
         if (linkedId != null) "linked_id": linkedId,
         if (school != null) "school": school,
         if (state != null) "state": state,
@@ -560,8 +673,8 @@ abstract class ApiClient {
     String? campus,
     String? q,
     models.AdminCommunityPostsZone? zone,
-    models.AdminCommunityPostsChannel? channel,
-    models.AdminCommunityPostsLinkedKind? linkedKind,
+    String? channel,
+    String? linkedKind,
     String? linkedId,
     String? school,
     String? state,
@@ -583,8 +696,8 @@ abstract class ApiClient {
         if (campus != null) "campus": campus,
         if (q != null) "q": q,
         if (zone != null) "zone": zone.toJson(),
-        if (channel != null) "channel": channel.toJson(),
-        if (linkedKind != null) "linked_kind": linkedKind.toJson(),
+        if (channel != null) "channel": channel,
+        if (linkedKind != null) "linked_kind": linkedKind,
         if (linkedId != null) "linked_id": linkedId,
         if (school != null) "school": school,
         if (state != null) "state": state,
@@ -689,6 +802,175 @@ abstract class ApiClient {
     @Header('Idempotency-Key') required String idempotencyKey,
     @Body() required CommunityModeration body,
   });
+  Future<models.AdminFeedbackPage> listAdminFeedbackTickets({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    models.ListAdminFeedbackTicketsState? state,
+    models.ListAdminFeedbackTicketsSource? source,
+    String? assigneeId,
+    bool? suspicious,
+    String? q,
+    String? cursor,
+    int? limit,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/feedback/tickets",
+      options: _options,
+      queryParameters: <String, Object?>{
+        if (state != null) "state": state.toJson(),
+        if (source != null) "source": source.toJson(),
+        if (assigneeId != null) "assignee_id": assigneeId,
+        if (suspicious != null) "suspicious": suspicious,
+        if (q != null) "q": q,
+        if (cursor != null) "cursor": cursor,
+        if (limit != null) "limit": limit,
+      },
+      cancelToken: cancelToken,
+    );
+    return models.AdminFeedbackPage.fromJson(response.data as Map<String, Object?>);
+  }
+
+  Future<AdminFeedbackDetail> _getAdminFeedbackTicketWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/feedback/tickets/" + id.toString(),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return AdminFeedbackDetail.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/admin/feedback/tickets/{id}')
+  Future<AdminFeedbackDetail> getAdminFeedbackTicket({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('id') required String id,
+  });
+  Future<AdminFeedbackTicket> _updateAdminFeedbackTicketWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+    required UpdateAdminFeedbackTicketRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "PATCH",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/feedback/tickets/" + id.toString(),
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return AdminFeedbackTicket.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @PATCH('/api/v1/admin/feedback/tickets/{id}')
+  @Headers({'Content-Type': 'application/json'})
+  Future<AdminFeedbackTicket> updateAdminFeedbackTicket({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('id') required String id,
+    @Body() required UpdateAdminFeedbackTicketRequest body,
+  });
+  Future<List<int>> downloadAdminFeedbackAttachment({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+    required String attId,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(id))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(attId))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.stream,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/octet-stream"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/feedback/tickets/" +
+          Uri.encodeComponent(id) +
+          "/attachments/" +
+          Uri.encodeComponent(attId),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return await (response.data as ResponseBody).stream.expand((chunk) => chunk).toList();
+  }
+
+  Future<FeedbackMessage> _replyAdminFeedbackTicketWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+    required String idempotencyKey,
+    required ReplyAdminFeedbackTicketRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/feedback/tickets/" + id.toString() + "/replies",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return FeedbackMessage.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/admin/feedback/tickets/{id}/replies')
+  @Headers({'Content-Type': 'application/json'})
+  Future<FeedbackMessage> replyAdminFeedbackTicket({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('id') required String id,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required ReplyAdminFeedbackTicketRequest body,
+  });
   Future<GroupPage> listAdminGroups({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -791,6 +1073,420 @@ abstract class ApiClient {
     @Header('Idempotency-Key') required String idempotencyKey,
     @Body() required AdminModerateBody body,
   });
+  Future<List<models.AdminLegalDocument>?> listAdminLegalDocuments({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/legal/documents",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return response.data == null
+        ? null
+        : (response.data as List<Object?>)
+              .map((item) => models.AdminLegalDocument.fromJson(item as Map<String, Object?>))
+              .toList();
+  }
+
+  Future<AdminLegalVersionDetail> _createAdminLegalDraftWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String slug,
+    required String idempotencyKey,
+    required CreateAdminLegalDraftRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/legal/documents/" + slug.toString() + "/versions",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return AdminLegalVersionDetail.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/admin/legal/documents/{slug}/versions')
+  @Headers({'Content-Type': 'application/json'})
+  Future<AdminLegalVersionDetail> createAdminLegalDraft({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('slug') required String slug,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required CreateAdminLegalDraftRequest body,
+  });
+  Future<AdminLegalVersionDetail> _getAdminLegalVersionWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String slug,
+    required String version,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/legal/documents/" + slug.toString() + "/versions/" + version.toString(),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return AdminLegalVersionDetail.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/admin/legal/documents/{slug}/versions/{version}')
+  Future<AdminLegalVersionDetail> getAdminLegalVersion({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('slug') required String slug,
+    @Path('version') required String version,
+  });
+  Future<AdminLegalVersionDetail> _updateAdminLegalDraftWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String slug,
+    required String version,
+    required UpdateAdminLegalDraftRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "PUT",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/legal/documents/" + slug.toString() + "/versions/" + version.toString(),
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return AdminLegalVersionDetail.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @PUT('/api/v1/admin/legal/documents/{slug}/versions/{version}')
+  @Headers({'Content-Type': 'application/json'})
+  Future<AdminLegalVersionDetail> updateAdminLegalDraft({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('slug') required String slug,
+    @Path('version') required String version,
+    @Body() required UpdateAdminLegalDraftRequest body,
+  });
+  Future<void> deleteAdminLegalDraft({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String slug,
+    required String version,
+    models.ReasonInput? body,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(slug))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(version))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "DELETE",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+      validateStatus: (status) => status != null && (status == 204),
+    );
+    await _transport.request<dynamic>(
+      "/api/v1/admin/legal/documents/" +
+          Uri.encodeComponent(slug) +
+          "/versions/" +
+          Uri.encodeComponent(version),
+      options: _options,
+      data: body == null ? null : convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+  }
+
+  Future<AdminLegalVersionDetail> _archiveAdminLegalVersionWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String slug,
+    required String version,
+    required ArchiveAdminLegalVersionRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/legal/documents/" +
+          slug.toString() +
+          "/versions/" +
+          version.toString() +
+          "/archive",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return AdminLegalVersionDetail.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/admin/legal/documents/{slug}/versions/{version}/archive')
+  @Headers({'Content-Type': 'application/json'})
+  Future<AdminLegalVersionDetail> archiveAdminLegalVersion({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('slug') required String slug,
+    @Path('version') required String version,
+    @Body() required ArchiveAdminLegalVersionRequest body,
+  });
+  Future<models.LegalPreviewResult> previewAdminLegalVersion({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String slug,
+    required String version,
+    models.PreviewAdminLegalVersionRequest? body,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(slug))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(version))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/legal/documents/" +
+          Uri.encodeComponent(slug) +
+          "/versions/" +
+          Uri.encodeComponent(version) +
+          "/preview",
+      options: _options,
+      data: body == null ? null : convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return models.LegalPreviewResult.fromJson(response.data as Map<String, Object?>);
+  }
+
+  Future<AdminLegalVersionDetail> _publishAdminLegalVersionWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String slug,
+    required String version,
+    required PublishAdminLegalVersionRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/legal/documents/" +
+          slug.toString() +
+          "/versions/" +
+          version.toString() +
+          "/publish",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return AdminLegalVersionDetail.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/admin/legal/documents/{slug}/versions/{version}/publish')
+  @Headers({'Content-Type': 'application/json'})
+  Future<AdminLegalVersionDetail> publishAdminLegalVersion({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('slug') required String slug,
+    @Path('version') required String version,
+    @Body() required PublishAdminLegalVersionRequest body,
+  });
+  Future<List<LegalVariable>?> listAdminLegalVariables({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/legal/variables",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return response.data == null
+        ? null
+        : (response.data as List<Object?>)
+              .map((item) => LegalVariable.fromJson(item as Map<String, Object?>))
+              .toList();
+  }
+
+  Future<LegalVariable> _createAdminLegalVariableWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required CreateAdminLegalVariableRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/legal/variables",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return LegalVariable.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/admin/legal/variables')
+  @Headers({'Content-Type': 'application/json'})
+  Future<LegalVariable> createAdminLegalVariable({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Body() required CreateAdminLegalVariableRequest body,
+  });
+  Future<LegalVariable> _updateAdminLegalVariableWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String key,
+    required UpdateAdminLegalVariableRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "PUT",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/legal/variables/" + key.toString(),
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return LegalVariable.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @PUT('/api/v1/admin/legal/variables/{key}')
+  @Headers({'Content-Type': 'application/json'})
+  Future<LegalVariable> updateAdminLegalVariable({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('key') required String key,
+    @Body() required UpdateAdminLegalVariableRequest body,
+  });
+  Future<void> deleteAdminLegalVariable({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String key,
+    models.ReasonInput? body,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(key))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "DELETE",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+      validateStatus: (status) => status != null && (status == 204),
+    );
+    await _transport.request<dynamic>(
+      "/api/v1/admin/legal/variables/" + Uri.encodeComponent(key),
+      options: _options,
+      data: body == null ? null : convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+  }
+
   Future<ModerationSummary> _moderationSummaryWithOptions({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -1006,6 +1702,45 @@ abstract class ApiClient {
     return OAuthAppPage.fromJson(response.data as Map<String, Object?>);
   }
 
+  Future<OAuthApp> _updateAdminOAuthAppQuotaWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+    required String idempotencyKey,
+    required AdminAppQuotaBody body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "PATCH",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/open-platform/apps/" + id.toString() + "/quota",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return OAuthApp.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @PATCH('/api/v1/admin/open-platform/apps/{id}/quota')
+  @Headers({'Content-Type': 'application/json'})
+  Future<OAuthApp> updateAdminOAuthAppQuota({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('id') required String id,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required AdminAppQuotaBody body,
+  });
   Future<OAuthApp> _updateAdminOAuthAppStateWithOptions({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -1044,6 +1779,62 @@ abstract class ApiClient {
     @Path('id') required String id,
     @Header('Idempotency-Key') required String idempotencyKey,
     @Body() required AdminAppStateBody body,
+  });
+  Future<List<models.OverdueNoticeApp>?> listOverdueDeletionNotices({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    int? olderThanDays,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/open-platform/overdue-notices",
+      options: _options,
+      queryParameters: <String, Object?>{
+        if (olderThanDays != null) "older_than_days": olderThanDays,
+      },
+      cancelToken: cancelToken,
+    );
+    return response.data == null
+        ? null
+        : (response.data as List<Object?>)
+              .map((item) => models.OverdueNoticeApp.fromJson(item as Map<String, Object?>))
+              .toList();
+  }
+
+  Future<OverviewResponse> _getAdminOverviewWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    String? school,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/overview",
+      options: _options,
+      queryParameters: <String, Object?>{if (school != null) "school": school},
+      cancelToken: cancelToken,
+    );
+    return OverviewResponse.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/admin/overview')
+  Future<OverviewResponse> getAdminOverview({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Query('school') String? school,
   });
   Future<List<models.Policy>?> policies({
     Map<String, Object?> extra = const {},
@@ -1110,6 +1901,89 @@ abstract class ApiClient {
     @Header('Idempotency-Key') required String idempotencyKey,
     @Body() required Change body,
   });
+  Future<ProfileScreeningSettings> _getProfileScreeningWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/profile-screening",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return ProfileScreeningSettings.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/admin/profile-screening')
+  Future<ProfileScreeningSettings> getProfileScreening({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+  });
+  Future<ProfileScreeningSettings> _updateProfileScreeningWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required UpdateScreeningInputBody body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "PUT",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/profile-screening",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return ProfileScreeningSettings.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @PUT('/api/v1/admin/profile-screening')
+  @Headers({'Content-Type': 'application/json'})
+  Future<ProfileScreeningSettings> updateProfileScreening({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Body() required UpdateScreeningInputBody body,
+  });
+  Future<List<int>> previewPendingProfileAvatar({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(id))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.stream,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "image/gif"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/profiles/" + Uri.encodeComponent(id) + "/pending-avatar",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return await (response.data as ResponseBody).stream.expand((chunk) => chunk).toList();
+  }
+
   Future<ResourcesPage> _adminResourcesWithOptions({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -1352,6 +2226,34 @@ abstract class ApiClient {
     @Query('before_id') String? beforeId,
     @Query('limit') int? limit,
   });
+  Future<List<models.ReviewHistoryEntry>?> listAdminReviewHistory({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(id))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/reviews/" + Uri.encodeComponent(id) + "/history",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return response.data == null
+        ? null
+        : (response.data as List<Object?>)
+              .map((item) => models.ReviewHistoryEntry.fromJson(item as Map<String, Object?>))
+              .toList();
+  }
+
   Future<DecisionReceipt> _moderateReviewWithOptions({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -2598,6 +3500,65 @@ abstract class ApiClient {
     @Path('id') required String id,
     @Body() required PatchTerm body,
   });
+  Future<SearchHeatSettings> _getSearchHeatWeightsWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/search/heat-weights",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return SearchHeatSettings.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/admin/search/heat-weights')
+  Future<SearchHeatSettings> getSearchHeatWeights({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+  });
+  Future<SearchHeatSettings> _updateSearchHeatWeightsWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required UpdateSearchHeatWeightsRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "PUT",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/search/heat-weights",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return SearchHeatSettings.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @PUT('/api/v1/admin/search/heat-weights')
+  @Headers({'Content-Type': 'application/json'})
+  Future<SearchHeatSettings> updateSearchHeatWeights({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Body() required UpdateSearchHeatWeightsRequest body,
+  });
   Future<StorageStatus> _storageStatusWithOptions({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -2623,6 +3584,160 @@ abstract class ApiClient {
     @CancelRequest() CancelToken? cancelToken,
     Options? options,
   });
+  Future<models.AdminUserPage> listAdminUsers({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    String? q,
+    models.ListAdminUsersStatus? status,
+    String? cursor,
+    int? limit,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/users",
+      options: _options,
+      queryParameters: <String, Object?>{
+        if (q != null) "q": q,
+        if (status != null) "status": status.toJson(),
+        if (cursor != null) "cursor": cursor,
+        if (limit != null) "limit": limit,
+      },
+      cancelToken: cancelToken,
+    );
+    return models.AdminUserPage.fromJson(response.data as Map<String, Object?>);
+  }
+
+  Future<AdminUserDetail> _getAdminUserWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/users/" + id.toString(),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return AdminUserDetail.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/admin/users/{id}')
+  Future<AdminUserDetail> getAdminUser({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('id') required String id,
+  });
+  Future<List<models.AdminUserSession>?> listAdminUserSessions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(id))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/users/" + Uri.encodeComponent(id) + "/sessions",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return response.data == null
+        ? null
+        : (response.data as List<Object?>)
+              .map((item) => models.AdminUserSession.fromJson(item as Map<String, Object?>))
+              .toList();
+  }
+
+  Future<models.RevokeResult> revokeAllAdminUserSessions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+    models.ReasonInput? body,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(id))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/users/" + Uri.encodeComponent(id) + "/sessions/revoke-all",
+      options: _options,
+      data: body == null ? null : convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return models.RevokeResult.fromJson(response.data as Map<String, Object?>);
+  }
+
+  Future<models.RevokeResult> revokeAdminUserSession({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+    required String sessionId,
+    models.ReasonInput? body,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(id))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(sessionId))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "DELETE",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/users/" +
+          Uri.encodeComponent(id) +
+          "/sessions/" +
+          Uri.encodeComponent(sessionId),
+      options: _options,
+      data: body == null ? null : convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return models.RevokeResult.fromJson(response.data as Map<String, Object?>);
+  }
+
   Future<models.IdentitySummaryRow> readPII({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -3638,6 +4753,39 @@ abstract class ApiClient {
     @Path('short_code') required String shortCode,
     @Body() required CommunityRequest body,
   });
+  Future<FavoriteExport> _exportFavoritesWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    String? afterId,
+    int? limit,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/favorites/export",
+      options: _options,
+      queryParameters: <String, Object?>{
+        if (afterId != null) "after_id": afterId,
+        if (limit != null) "limit": limit,
+      },
+      cancelToken: cancelToken,
+    );
+    return FavoriteExport.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/favorites/export')
+  Future<FavoriteExport> exportFavorites({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Query('after_id') String? afterId,
+    @Query('limit') int? limit,
+  });
   Future<FavoriteFolders> _listFavoriteFoldersWithOptions({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -3996,6 +5144,43 @@ abstract class ApiClient {
     Options? options,
     @Header('Idempotency-Key') required String idempotencyKey,
     @Body() required SetFavoriteInputBody body,
+  });
+  Future<MemberFeedbackDetail> _createFeedbackTicketWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String idempotencyKey,
+    required CreateFeedbackTicketRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/feedback/tickets",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return MemberFeedbackDetail.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/feedback/tickets')
+  @Headers({'Content-Type': 'application/json'})
+  Future<MemberFeedbackDetail> createFeedbackTicket({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required CreateFeedbackTicketRequest body,
   });
   Future<JoinGroupResult> _joinGroupByInviteWithOptions({
     Map<String, Object?> extra = const {},
@@ -4564,6 +5749,218 @@ abstract class ApiClient {
     @Header('Idempotency-Key') required String idempotencyKey,
     @Body() required DecideRequestBody body,
   });
+  Future<PublicLegalDocument> _getPublicLegalDocumentWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String slug,
+    String? locale,
+    String? acceptLanguage,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {
+        ...?options?.headers,
+        'Accept': "application/json",
+        if (acceptLanguage != null) "Accept-Language": acceptLanguage,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/legal/documents/" + slug.toString(),
+      options: _options,
+      queryParameters: <String, Object?>{if (locale != null) "locale": locale},
+      cancelToken: cancelToken,
+    );
+    return PublicLegalDocument.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/legal/documents/{slug}')
+  Future<PublicLegalDocument> getPublicLegalDocument({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('slug') required String slug,
+    @Query('locale') String? locale,
+    @Header('Accept-Language') String? acceptLanguage,
+  });
+  Future<List<models.PublicLegalVersionSummary>?> listPublicLegalVersions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String slug,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(slug))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/legal/documents/" + Uri.encodeComponent(slug) + "/versions",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return response.data == null
+        ? null
+        : (response.data as List<Object?>)
+              .map(
+                (item) => models.PublicLegalVersionSummary.fromJson(item as Map<String, Object?>),
+              )
+              .toList();
+  }
+
+  Future<PublicLegalDocument> _getPublicLegalVersionWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String slug,
+    required String version,
+    String? locale,
+    String? acceptLanguage,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {
+        ...?options?.headers,
+        'Accept': "application/json",
+        if (acceptLanguage != null) "Accept-Language": acceptLanguage,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/legal/documents/" + slug.toString() + "/versions/" + version.toString(),
+      options: _options,
+      queryParameters: <String, Object?>{if (locale != null) "locale": locale},
+      cancelToken: cancelToken,
+    );
+    return PublicLegalDocument.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/legal/documents/{slug}/versions/{version}')
+  Future<PublicLegalDocument> getPublicLegalVersion({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('slug') required String slug,
+    @Path('version') required String version,
+    @Query('locale') String? locale,
+    @Header('Accept-Language') String? acceptLanguage,
+  });
+  Future<ReadingStatus> _getLegalReadingStatusWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String slug,
+    String? locale,
+    String? acceptLanguage,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {
+        ...?options?.headers,
+        'Accept': "application/json",
+        if (acceptLanguage != null) "Accept-Language": acceptLanguage,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/legal/reading/" + slug.toString(),
+      options: _options,
+      queryParameters: <String, Object?>{if (locale != null) "locale": locale},
+      cancelToken: cancelToken,
+    );
+    return ReadingStatus.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/legal/reading/{slug}')
+  Future<ReadingStatus> getLegalReadingStatus({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('slug') required String slug,
+    @Query('locale') String? locale,
+    @Header('Accept-Language') String? acceptLanguage,
+  });
+  Future<ReadingStatus> _confirmLegalReadingWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String slug,
+    String? acceptLanguage,
+    required ConfirmLegalReadingRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "PUT",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        if (acceptLanguage != null) "Accept-Language": acceptLanguage,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/legal/reading/" + slug.toString() + "/confirm",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return ReadingStatus.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @PUT('/api/v1/legal/reading/{slug}/confirm')
+  @Headers({'Content-Type': 'application/json'})
+  Future<ReadingStatus> confirmLegalReading({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('slug') required String slug,
+    @Header('Accept-Language') String? acceptLanguage,
+    @Body() required ConfirmLegalReadingRequest body,
+  });
+  Future<ReadingStatus> startLegalReading({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String slug,
+    String? acceptLanguage,
+    models.StartLegalReadingRequest? body,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(slug))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        if (acceptLanguage != null) "Accept-Language": acceptLanguage,
+      },
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/legal/reading/" + Uri.encodeComponent(slug) + "/start",
+      options: _options,
+      data: body == null ? null : convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return ReadingStatus.fromJson(response.data as Map<String, Object?>);
+  }
+
   Future<OAuthAppPage> _listMyDeveloperAppsWithOptions({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -4983,6 +6380,105 @@ abstract class ApiClient {
     @Path('webhook_id') required String webhookId,
     @Header('Idempotency-Key') required String idempotencyKey,
   });
+  Future<MemberFeedbackPage> _listMyFeedbackTicketsWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    String? cursor,
+    int? limit,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/me/feedback/tickets",
+      options: _options,
+      queryParameters: <String, Object?>{
+        if (cursor != null) "cursor": cursor,
+        if (limit != null) "limit": limit,
+      },
+      cancelToken: cancelToken,
+    );
+    return MemberFeedbackPage.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/me/feedback/tickets')
+  Future<MemberFeedbackPage> listMyFeedbackTickets({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Query('cursor') String? cursor,
+    @Query('limit') int? limit,
+  });
+  Future<MemberFeedbackDetail> _getMyFeedbackTicketWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/me/feedback/tickets/" + id.toString(),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return MemberFeedbackDetail.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/me/feedback/tickets/{id}')
+  Future<MemberFeedbackDetail> getMyFeedbackTicket({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('id') required String id,
+  });
+  Future<FeedbackMessage> _appendMyFeedbackMessageWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+    required String idempotencyKey,
+    required AppendMyFeedbackMessageRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/me/feedback/tickets/" + id.toString() + "/messages",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return FeedbackMessage.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/me/feedback/tickets/{id}/messages')
+  @Headers({'Content-Type': 'application/json'})
+  Future<FeedbackMessage> appendMyFeedbackMessage({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('id') required String id,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required AppendMyFeedbackMessageRequest body,
+  });
   Future<GroupPage> _listMyGroupsWithOptions({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -5081,8 +6577,8 @@ abstract class ApiClient {
     String? campus,
     String? q,
     models.ListMyPostsZone? zone,
-    models.ListMyPostsChannel? channel,
-    models.ListMyPostsLinkedKind? linkedKind,
+    String? channel,
+    String? linkedKind,
     String? linkedId,
   }) async {
     final _options = (options ?? Options()).copyWith(
@@ -5101,8 +6597,8 @@ abstract class ApiClient {
         if (campus != null) "campus": campus,
         if (q != null) "q": q,
         if (zone != null) "zone": zone.toJson(),
-        if (channel != null) "channel": channel.toJson(),
-        if (linkedKind != null) "linked_kind": linkedKind.toJson(),
+        if (channel != null) "channel": channel,
+        if (linkedKind != null) "linked_kind": linkedKind,
         if (linkedId != null) "linked_id": linkedId,
       },
       cancelToken: cancelToken,
@@ -5145,6 +6641,36 @@ abstract class ApiClient {
     @Query('limit') int? limit,
     @Query('cursor') String? cursor,
   });
+  Future<List<models.RecentCourse>?> listRecentCourses({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    String? school,
+    int? limit,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/me/recent-courses",
+      options: _options,
+      queryParameters: <String, Object?>{
+        if (school != null) "school": school,
+        if (limit != null) "limit": limit,
+      },
+      cancelToken: cancelToken,
+    );
+    return response.data == null
+        ? null
+        : (response.data as List<Object?>)
+              .map((item) => models.RecentCourse.fromJson(item as Map<String, Object?>))
+              .toList();
+  }
+
   Future<ResourcesPage> _myResourcesWithOptions({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -6008,6 +7534,70 @@ abstract class ApiClient {
     @CancelRequest() CancelToken? cancelToken,
     Options? options,
   });
+  Future<models.DeletionNoticePage> listOpenDeletionNotices({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    models.ListOpenDeletionNoticesStatus? status,
+    String? cursor,
+    int? limit,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/open/notices",
+      options: _options,
+      queryParameters: <String, Object?>{
+        if (status != null) "status": status.toJson(),
+        if (cursor != null) "cursor": cursor,
+        if (limit != null) "limit": limit,
+      },
+      cancelToken: cancelToken,
+    );
+    return models.DeletionNoticePage.fromJson(response.data as Map<String, Object?>);
+  }
+
+  Future<DeletionNotice> _acknowledgeOpenDeletionNoticeWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+    required AcknowledgeNoticeBody body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/open/notices/" + id.toString() + "/acknowledge",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return DeletionNotice.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/open/notices/{id}/acknowledge')
+  @Headers({'Content-Type': 'application/json'})
+  Future<DeletionNotice> acknowledgeOpenDeletionNotice({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('id') required String id,
+    @Body() required AcknowledgeNoticeBody body,
+  });
   Future<OpenCoursePage> _openSchoolCoursesWithOptions({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -6071,6 +7661,76 @@ abstract class ApiClient {
 
   @GET('/api/v1/open/schools/{school}/groups')
   Future<OpenGroupPage> openSchoolGroups({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Query('cursor') String? cursor,
+    @Query('limit') int? limit,
+  });
+  Future<OpenReviewPage> _openSchoolReviewsWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    String? cursor,
+    int? limit,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/open/schools/" + school.toString() + "/reviews",
+      options: _options,
+      queryParameters: <String, Object?>{
+        if (cursor != null) "cursor": cursor,
+        if (limit != null) "limit": limit,
+      },
+      cancelToken: cancelToken,
+    );
+    return OpenReviewPage.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/open/schools/{school}/reviews')
+  Future<OpenReviewPage> openSchoolReviews({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Query('cursor') String? cursor,
+    @Query('limit') int? limit,
+  });
+  Future<OpenTeacherPage> _openSchoolTeachersWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    String? cursor,
+    int? limit,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/open/schools/" + school.toString() + "/teachers",
+      options: _options,
+      queryParameters: <String, Object?>{
+        if (cursor != null) "cursor": cursor,
+        if (limit != null) "limit": limit,
+      },
+      cancelToken: cancelToken,
+    );
+    return OpenTeacherPage.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/open/schools/{school}/teachers')
+  Future<OpenTeacherPage> openSchoolTeachers({
     @Extras() Map<String, Object?> extra = const {},
     @CancelRequest() CancelToken? cancelToken,
     Options? options,
@@ -6750,8 +8410,8 @@ abstract class ApiClient {
     String? campus,
     String? q,
     models.ListCommunityPostsZone? zone,
-    models.ListCommunityPostsChannel? channel,
-    models.ListCommunityPostsLinkedKind? linkedKind,
+    String? channel,
+    String? linkedKind,
     String? linkedId,
   }) async {
     if (const {'', '.', '..'}.contains(Uri.encodeComponent(school))) {
@@ -6773,8 +8433,8 @@ abstract class ApiClient {
         if (campus != null) "campus": campus,
         if (q != null) "q": q,
         if (zone != null) "zone": zone.toJson(),
-        if (channel != null) "channel": channel.toJson(),
-        if (linkedKind != null) "linked_kind": linkedKind.toJson(),
+        if (channel != null) "channel": channel,
+        if (linkedKind != null) "linked_kind": linkedKind,
         if (linkedId != null) "linked_id": linkedId,
       },
       cancelToken: cancelToken,
@@ -6895,6 +8555,178 @@ abstract class ApiClient {
     Options? options,
     @Path('school') required String school,
     @Path('short_code') required String shortCode,
+  });
+  Future<TeacherNotesResponse> _listCourseTeacherNotesWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" +
+          school.toString() +
+          "/courses/" +
+          shortCode.toString() +
+          "/teacher-notes",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return TeacherNotesResponse.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/schools/{school}/courses/{short_code}/teacher-notes')
+  Future<TeacherNotesResponse> listCourseTeacherNotes({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('short_code') required String shortCode,
+  });
+  Future<TeacherNote> _upsertCourseTeacherNoteWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    required TeacherNoteBody body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "PUT",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" +
+          school.toString() +
+          "/courses/" +
+          shortCode.toString() +
+          "/teacher-notes",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return TeacherNote.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @PUT('/api/v1/schools/{school}/courses/{short_code}/teacher-notes')
+  @Headers({'Content-Type': 'application/json'})
+  Future<TeacherNote> upsertCourseTeacherNote({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('short_code') required String shortCode,
+    @Body() required TeacherNoteBody body,
+  });
+  Future<void> _deleteCourseTeacherNoteWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "DELETE",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    await _transport.request<dynamic>(
+      "/api/v1/schools/" +
+          school.toString() +
+          "/courses/" +
+          shortCode.toString() +
+          "/teacher-notes",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+  }
+
+  @DELETE('/api/v1/schools/{school}/courses/{short_code}/teacher-notes')
+  Future<void> deleteCourseTeacherNote({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('short_code') required String shortCode,
+  });
+  Future<VisitReceipt> _recordCourseVisitWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    String? idempotencyKey,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {
+        ...?options?.headers,
+        'Accept': "application/json",
+        if (idempotencyKey != null) "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" + school.toString() + "/courses/" + shortCode.toString() + "/visit",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return VisitReceipt.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/schools/{school}/courses/{short_code}/visit')
+  Future<VisitReceipt> recordCourseVisit({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('short_code') required String shortCode,
+    @Header('Idempotency-Key') String? idempotencyKey,
+  });
+  Future<EligibilityBatch> _checkSchoolEligibilityWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String actions,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" + school.toString() + "/eligibility",
+      options: _options,
+      queryParameters: <String, Object?>{"actions": actions},
+      cancelToken: cancelToken,
+    );
+    return EligibilityBatch.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/schools/{school}/eligibility')
+  Future<EligibilityBatch> checkSchoolEligibility({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Query('actions') required String actions,
   });
   Future<GroupPage> listSchoolGroups({
     Map<String, Object?> extra = const {},
@@ -7399,6 +9231,36 @@ abstract class ApiClient {
     return models.SearchPage.fromJson(response.data as Map<String, Object?>);
   }
 
+  Future<models.PopularResponse> listPopularSearch({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    models.ListPopularSearchKind? kind,
+    int? limit,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(school))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" + Uri.encodeComponent(school) + "/search/popular",
+      options: _options,
+      queryParameters: <String, Object?>{
+        if (kind != null) "kind": kind.toJson(),
+        if (limit != null) "limit": limit,
+      },
+      cancelToken: cancelToken,
+    );
+    return models.PopularResponse.fromJson(response.data as Map<String, Object?>);
+  }
+
   Future<models.TeachersPage> listSchoolTeachers({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -7582,6 +9444,30 @@ abstract class ApiClient {
     Options? options,
     @Path('username') required String username,
   });
+  Future<List<int>> getUserAvatar({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String username,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(username))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.stream,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "image/gif"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/users/" + Uri.encodeComponent(username) + "/avatar",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return await (response.data as ResponseBody).stream.expand((chunk) => chunk).toList();
+  }
+
   Future<void> _healthWithOptions({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -7735,6 +9621,81 @@ class _ApiClientWithOptions extends _ApiClient {
   }
 
   @override
+  Future<AdminFeedbackDetail> getAdminFeedbackTicket({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+  }) {
+    return options == null
+        ? super.getAdminFeedbackTicket(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            id: id,
+          )
+        : _getAdminFeedbackTicketWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            id: id,
+          );
+  }
+
+  @override
+  Future<AdminFeedbackTicket> updateAdminFeedbackTicket({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+    required UpdateAdminFeedbackTicketRequest body,
+  }) {
+    return options == null
+        ? super.updateAdminFeedbackTicket(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            id: id,
+            body: body,
+          )
+        : _updateAdminFeedbackTicketWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            id: id,
+            body: body,
+          );
+  }
+
+  @override
+  Future<FeedbackMessage> replyAdminFeedbackTicket({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+    required String idempotencyKey,
+    required ReplyAdminFeedbackTicketRequest body,
+  }) {
+    return options == null
+        ? super.replyAdminFeedbackTicket(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            id: id,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _replyAdminFeedbackTicketWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            id: id,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
   Future<Group> getAdminGroup({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -7775,6 +9736,190 @@ class _ApiClientWithOptions extends _ApiClient {
             options: options,
             id: id,
             idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
+  Future<AdminLegalVersionDetail> createAdminLegalDraft({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String slug,
+    required String idempotencyKey,
+    required CreateAdminLegalDraftRequest body,
+  }) {
+    return options == null
+        ? super.createAdminLegalDraft(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            slug: slug,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _createAdminLegalDraftWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            slug: slug,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
+  Future<AdminLegalVersionDetail> getAdminLegalVersion({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String slug,
+    required String version,
+  }) {
+    return options == null
+        ? super.getAdminLegalVersion(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            slug: slug,
+            version: version,
+          )
+        : _getAdminLegalVersionWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            slug: slug,
+            version: version,
+          );
+  }
+
+  @override
+  Future<AdminLegalVersionDetail> updateAdminLegalDraft({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String slug,
+    required String version,
+    required UpdateAdminLegalDraftRequest body,
+  }) {
+    return options == null
+        ? super.updateAdminLegalDraft(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            slug: slug,
+            version: version,
+            body: body,
+          )
+        : _updateAdminLegalDraftWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            slug: slug,
+            version: version,
+            body: body,
+          );
+  }
+
+  @override
+  Future<AdminLegalVersionDetail> archiveAdminLegalVersion({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String slug,
+    required String version,
+    required ArchiveAdminLegalVersionRequest body,
+  }) {
+    return options == null
+        ? super.archiveAdminLegalVersion(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            slug: slug,
+            version: version,
+            body: body,
+          )
+        : _archiveAdminLegalVersionWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            slug: slug,
+            version: version,
+            body: body,
+          );
+  }
+
+  @override
+  Future<AdminLegalVersionDetail> publishAdminLegalVersion({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String slug,
+    required String version,
+    required PublishAdminLegalVersionRequest body,
+  }) {
+    return options == null
+        ? super.publishAdminLegalVersion(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            slug: slug,
+            version: version,
+            body: body,
+          )
+        : _publishAdminLegalVersionWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            slug: slug,
+            version: version,
+            body: body,
+          );
+  }
+
+  @override
+  Future<LegalVariable> createAdminLegalVariable({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required CreateAdminLegalVariableRequest body,
+  }) {
+    return options == null
+        ? super.createAdminLegalVariable(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            body: body,
+          )
+        : _createAdminLegalVariableWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            body: body,
+          );
+  }
+
+  @override
+  Future<LegalVariable> updateAdminLegalVariable({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String key,
+    required UpdateAdminLegalVariableRequest body,
+  }) {
+    return options == null
+        ? super.updateAdminLegalVariable(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            key: key,
+            body: body,
+          )
+        : _updateAdminLegalVariableWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            key: key,
             body: body,
           );
   }
@@ -7853,6 +9998,34 @@ class _ApiClientWithOptions extends _ApiClient {
   }
 
   @override
+  Future<OAuthApp> updateAdminOAuthAppQuota({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+    required String idempotencyKey,
+    required AdminAppQuotaBody body,
+  }) {
+    return options == null
+        ? super.updateAdminOAuthAppQuota(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            id: id,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _updateAdminOAuthAppQuotaWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            id: id,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
   Future<OAuthApp> updateAdminOAuthAppState({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -7881,6 +10054,28 @@ class _ApiClientWithOptions extends _ApiClient {
   }
 
   @override
+  Future<OverviewResponse> getAdminOverview({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    String? school,
+  }) {
+    return options == null
+        ? super.getAdminOverview(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+          )
+        : _getAdminOverviewWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+          );
+  }
+
+  @override
   Future<Revision> updatePolicy({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -7904,6 +10099,39 @@ class _ApiClientWithOptions extends _ApiClient {
             options: options,
             key: key,
             idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
+  Future<ProfileScreeningSettings> getProfileScreening({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+  }) {
+    return options == null
+        ? super.getProfileScreening(extra: extra, cancelToken: cancelToken, options: options)
+        : _getProfileScreeningWithOptions(extra: extra, cancelToken: cancelToken, options: options);
+  }
+
+  @override
+  Future<ProfileScreeningSettings> updateProfileScreening({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required UpdateScreeningInputBody body,
+  }) {
+    return options == null
+        ? super.updateProfileScreening(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            body: body,
+          )
+        : _updateProfileScreeningWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
             body: body,
           );
   }
@@ -8697,6 +10925,43 @@ class _ApiClientWithOptions extends _ApiClient {
   }
 
   @override
+  Future<SearchHeatSettings> getSearchHeatWeights({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+  }) {
+    return options == null
+        ? super.getSearchHeatWeights(extra: extra, cancelToken: cancelToken, options: options)
+        : _getSearchHeatWeightsWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+          );
+  }
+
+  @override
+  Future<SearchHeatSettings> updateSearchHeatWeights({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required UpdateSearchHeatWeightsRequest body,
+  }) {
+    return options == null
+        ? super.updateSearchHeatWeights(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            body: body,
+          )
+        : _updateSearchHeatWeightsWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            body: body,
+          );
+  }
+
+  @override
   Future<StorageStatus> storageStatus({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -8705,6 +10970,23 @@ class _ApiClientWithOptions extends _ApiClient {
     return options == null
         ? super.storageStatus(extra: extra, cancelToken: cancelToken, options: options)
         : _storageStatusWithOptions(extra: extra, cancelToken: cancelToken, options: options);
+  }
+
+  @override
+  Future<AdminUserDetail> getAdminUser({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+  }) {
+    return options == null
+        ? super.getAdminUser(extra: extra, cancelToken: cancelToken, options: options, id: id)
+        : _getAdminUserWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            id: id,
+          );
   }
 
   @override
@@ -9280,6 +11562,31 @@ class _ApiClientWithOptions extends _ApiClient {
   }
 
   @override
+  Future<FavoriteExport> exportFavorites({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    String? afterId,
+    int? limit,
+  }) {
+    return options == null
+        ? super.exportFavorites(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            afterId: afterId,
+            limit: limit,
+          )
+        : _exportFavoritesWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            afterId: afterId,
+            limit: limit,
+          );
+  }
+
+  @override
   Future<FavoriteFolders> listFavoriteFolders({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -9474,6 +11781,31 @@ class _ApiClientWithOptions extends _ApiClient {
             body: body,
           )
         : _setFavoriteTargetWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
+  Future<MemberFeedbackDetail> createFeedbackTicket({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String idempotencyKey,
+    required CreateFeedbackTicketRequest body,
+  }) {
+    return options == null
+        ? super.createFeedbackTicket(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _createFeedbackTicketWithOptions(
             extra: extra,
             cancelToken: cancelToken,
             options: options,
@@ -9881,6 +12213,121 @@ class _ApiClientWithOptions extends _ApiClient {
   }
 
   @override
+  Future<PublicLegalDocument> getPublicLegalDocument({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String slug,
+    String? locale,
+    String? acceptLanguage,
+  }) {
+    return options == null
+        ? super.getPublicLegalDocument(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            slug: slug,
+            locale: locale,
+            acceptLanguage: acceptLanguage,
+          )
+        : _getPublicLegalDocumentWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            slug: slug,
+            locale: locale,
+            acceptLanguage: acceptLanguage,
+          );
+  }
+
+  @override
+  Future<PublicLegalDocument> getPublicLegalVersion({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String slug,
+    required String version,
+    String? locale,
+    String? acceptLanguage,
+  }) {
+    return options == null
+        ? super.getPublicLegalVersion(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            slug: slug,
+            version: version,
+            locale: locale,
+            acceptLanguage: acceptLanguage,
+          )
+        : _getPublicLegalVersionWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            slug: slug,
+            version: version,
+            locale: locale,
+            acceptLanguage: acceptLanguage,
+          );
+  }
+
+  @override
+  Future<ReadingStatus> getLegalReadingStatus({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String slug,
+    String? locale,
+    String? acceptLanguage,
+  }) {
+    return options == null
+        ? super.getLegalReadingStatus(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            slug: slug,
+            locale: locale,
+            acceptLanguage: acceptLanguage,
+          )
+        : _getLegalReadingStatusWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            slug: slug,
+            locale: locale,
+            acceptLanguage: acceptLanguage,
+          );
+  }
+
+  @override
+  Future<ReadingStatus> confirmLegalReading({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String slug,
+    String? acceptLanguage,
+    required ConfirmLegalReadingRequest body,
+  }) {
+    return options == null
+        ? super.confirmLegalReading(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            slug: slug,
+            acceptLanguage: acceptLanguage,
+            body: body,
+          )
+        : _confirmLegalReadingWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            slug: slug,
+            acceptLanguage: acceptLanguage,
+            body: body,
+          );
+  }
+
+  @override
   Future<OAuthAppPage> listMyDeveloperApps({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -10168,6 +12615,81 @@ class _ApiClientWithOptions extends _ApiClient {
             id: id,
             webhookId: webhookId,
             idempotencyKey: idempotencyKey,
+          );
+  }
+
+  @override
+  Future<MemberFeedbackPage> listMyFeedbackTickets({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    String? cursor,
+    int? limit,
+  }) {
+    return options == null
+        ? super.listMyFeedbackTickets(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            cursor: cursor,
+            limit: limit,
+          )
+        : _listMyFeedbackTicketsWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            cursor: cursor,
+            limit: limit,
+          );
+  }
+
+  @override
+  Future<MemberFeedbackDetail> getMyFeedbackTicket({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+  }) {
+    return options == null
+        ? super.getMyFeedbackTicket(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            id: id,
+          )
+        : _getMyFeedbackTicketWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            id: id,
+          );
+  }
+
+  @override
+  Future<FeedbackMessage> appendMyFeedbackMessage({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+    required String idempotencyKey,
+    required AppendMyFeedbackMessageRequest body,
+  }) {
+    return options == null
+        ? super.appendMyFeedbackMessage(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            id: id,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _appendMyFeedbackMessageWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            id: id,
+            idempotencyKey: idempotencyKey,
+            body: body,
           );
   }
 
@@ -10650,6 +13172,31 @@ class _ApiClientWithOptions extends _ApiClient {
   }
 
   @override
+  Future<DeletionNotice> acknowledgeOpenDeletionNotice({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+    required AcknowledgeNoticeBody body,
+  }) {
+    return options == null
+        ? super.acknowledgeOpenDeletionNotice(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            id: id,
+            body: body,
+          )
+        : _acknowledgeOpenDeletionNoticeWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            id: id,
+            body: body,
+          );
+  }
+
+  @override
   Future<OpenCoursePage> openSchoolCourses({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -10696,6 +13243,62 @@ class _ApiClientWithOptions extends _ApiClient {
             limit: limit,
           )
         : _openSchoolGroupsWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            cursor: cursor,
+            limit: limit,
+          );
+  }
+
+  @override
+  Future<OpenReviewPage> openSchoolReviews({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    String? cursor,
+    int? limit,
+  }) {
+    return options == null
+        ? super.openSchoolReviews(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            cursor: cursor,
+            limit: limit,
+          )
+        : _openSchoolReviewsWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            cursor: cursor,
+            limit: limit,
+          );
+  }
+
+  @override
+  Future<OpenTeacherPage> openSchoolTeachers({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    String? cursor,
+    int? limit,
+  }) {
+    return options == null
+        ? super.openSchoolTeachers(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            cursor: cursor,
+            limit: limit,
+          )
+        : _openSchoolTeachersWithOptions(
             extra: extra,
             cancelToken: cancelToken,
             options: options,
@@ -11196,6 +13799,137 @@ class _ApiClientWithOptions extends _ApiClient {
             options: options,
             school: school,
             shortCode: shortCode,
+          );
+  }
+
+  @override
+  Future<TeacherNotesResponse> listCourseTeacherNotes({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+  }) {
+    return options == null
+        ? super.listCourseTeacherNotes(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+          )
+        : _listCourseTeacherNotesWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+          );
+  }
+
+  @override
+  Future<TeacherNote> upsertCourseTeacherNote({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    required TeacherNoteBody body,
+  }) {
+    return options == null
+        ? super.upsertCourseTeacherNote(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            body: body,
+          )
+        : _upsertCourseTeacherNoteWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            body: body,
+          );
+  }
+
+  @override
+  Future<void> deleteCourseTeacherNote({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+  }) {
+    return options == null
+        ? super.deleteCourseTeacherNote(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+          )
+        : _deleteCourseTeacherNoteWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+          );
+  }
+
+  @override
+  Future<VisitReceipt> recordCourseVisit({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    String? idempotencyKey,
+  }) {
+    return options == null
+        ? super.recordCourseVisit(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            idempotencyKey: idempotencyKey,
+          )
+        : _recordCourseVisitWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            idempotencyKey: idempotencyKey,
+          );
+  }
+
+  @override
+  Future<EligibilityBatch> checkSchoolEligibility({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String actions,
+  }) {
+    return options == null
+        ? super.checkSchoolEligibility(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            actions: actions,
+          )
+        : _checkSchoolEligibilityWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            actions: actions,
           );
   }
 

@@ -26,5 +26,15 @@
   "profile.taken": "That username is taken. Try another one.",
   "profile.title": "Profile",
   "profile.unsaved": "You have unsaved changes",
-  "profile.visibilityHint": "Choose what appears on your public profile."
+  "profile.visibilityHint": "Choose what appears on your public profile.",
+  "profile.avatarUpload": "Managed avatar",
+  "profile.uploadAvatar": "Upload avatar",
+  "profile.clearAvatar": "Clear avatar",
+  "profile.reviewState.pending": "Pending review",
+  "profile.reviewState.rejected": "Rejected",
+  "profile.show_badge": "Show verification badge on public profile",
+  "profile.show_department": "Show department on public profile",
+  "profile.show_grade": "Show enrollment year on public profile",
+  "profile.show_reviews": "Show signed reviews on public profile",
+  "profile.show_resources": "Show shared resources on public profile"
 }

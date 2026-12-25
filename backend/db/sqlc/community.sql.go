@@ -31,7 +31,7 @@ SELECT (to_jsonb(p)-'school_slug'-'author_id'-'search_tsv'||jsonb_build_object('
  THEN jsonb_build_object('username',u.username,'display_name',u.display_name,'avatar_url',
  CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END,
  'unavailable_reason',CASE WHEN NOT core.community_link_available(p.school_id,p.linked_kind,
-    p.linked_id) THEN 'linked_target_unavailable' END,
+    p.linked_id,p.linked_ext_available) THEN 'linked_target_unavailable' END,
  'mutual_aid',p.mutual_aid,
  'linked_title',CASE p.linked_kind
    WHEN 'course' THEN (SELECT name FROM core.courses WHERE id=p.linked_id)
@@ -160,17 +160,23 @@ func (q *Queries) CommunityImage(ctx context.Context, arg CommunityImageParams) 
 }
 
 const communityLinkAvailable = `-- name: CommunityLinkAvailable :one
-SELECT core.community_link_available($1::text::uuid,$2::text,$3::text::uuid)::boolean
+SELECT core.community_link_available($1::text::uuid,$2::text,$3::text::uuid,$4::boolean)::boolean
 `
 
 type CommunityLinkAvailableParams struct {
 	SchoolID string `json:"school_id"`
 	Kind     string `json:"kind"`
 	ID       string `json:"id"`
+	ExtAvail bool   `json:"ext_avail"`
 }
 
 func (q *Queries) CommunityLinkAvailable(ctx context.Context, arg CommunityLinkAvailableParams) (bool, error) {
-	row := q.db.QueryRow(ctx, communityLinkAvailable, arg.SchoolID, arg.Kind, arg.ID)
+	row := q.db.QueryRow(ctx, communityLinkAvailable,
+		arg.SchoolID,
+		arg.Kind,
+		arg.ID,
+		arg.ExtAvail,
+	)
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -178,7 +184,7 @@ func (q *Queries) CommunityLinkAvailable(ctx context.Context, arg CommunityLinkA
 
 const communityPostDetail = `-- name: CommunityPostDetail :one
 SELECT (CASE WHEN p.author_id<>$1::text::uuid AND NOT core.community_link_available(p.school_id,p.linked_kind,
-    p.linked_id) THEN
+    p.linked_id,p.linked_ext_available) THEN
  jsonb_build_object('id',p.id,'short_code',p.short_code,'school',s.slug,'unavailable_reason','linked_target_unavailable')
  ELSE to_jsonb(p)-'school_slug'-'author_id'-'search_tsv'||jsonb_build_object('school',s.slug,'campus',coalesce(c.slug,''),'mine',
     p.author_id=$1::text::uuid,
@@ -187,7 +193,7 @@ SELECT (CASE WHEN p.author_id<>$1::text::uuid AND NOT core.community_link_availa
  THEN jsonb_build_object('username',u.username,'display_name',u.display_name,'avatar_url',
  CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END,
  'unavailable_reason',CASE WHEN NOT core.community_link_available(p.school_id,p.linked_kind,
-    p.linked_id) THEN 'linked_target_unavailable' END,
+    p.linked_id,p.linked_ext_available) THEN 'linked_target_unavailable' END,
  'mutual_aid',CASE WHEN p.author_id=$1::text::uuid OR (p.state='published'
     AND coalesce(p.mutual_aid->>'status','open') IN ('open','in_progress') AND u.status='active' AND (u.closure_effective_at IS NULL
     OR u.closure_effective_at>now())) THEN p.mutual_aid ELSE p.mutual_aid-'contact_hint' END,
@@ -340,29 +346,30 @@ func (q *Queries) CreateCommunityComment(ctx context.Context, arg CreateCommunit
 }
 
 const createCommunityPost = `-- name: CreateCommunityPost :one
-INSERT INTO core.community_posts(short_code,school_id,campus_id,zone,channel,author_id,anonymous,state,title,body,tags,linked_kind,linked_id,mutual_aid,published_at)
+INSERT INTO core.community_posts(short_code,school_id,campus_id,zone,channel,author_id,anonymous,state,title,body,tags,linked_kind,linked_id,linked_ext_available,mutual_aid,published_at)
  VALUES($1::text,$2::text::uuid,nullif($3::text,'')::uuid,$4::text,
     $5::text,$6::text::uuid,$7::boolean,$8::text,$9::text,
     $10::text,coalesce($11::text[],'{}'),$12::text,
-    nullif($13::text,'')::uuid,$14::jsonb,CASE
+    nullif($13::text,'')::uuid,$14::boolean,$15::jsonb,CASE
     WHEN $8::text='published' THEN now() END) RETURNING id::text
 `
 
 type CreateCommunityPostParams struct {
-	Code       string   `json:"code"`
-	SchoolID   string   `json:"school_id"`
-	Campus     string   `json:"campus"`
-	Zone       string   `json:"zone"`
-	Channel    string   `json:"channel"`
-	Uid        string   `json:"uid"`
-	Anonymous  bool     `json:"anonymous"`
-	State      string   `json:"state"`
-	Title      string   `json:"title"`
-	Body       string   `json:"body"`
-	Tags       []string `json:"tags"`
-	LinkedKind string   `json:"linked_kind"`
-	LinkedID   string   `json:"linked_id"`
-	MutualAid  []byte   `json:"mutual_aid"`
+	Code               string   `json:"code"`
+	SchoolID           string   `json:"school_id"`
+	Campus             string   `json:"campus"`
+	Zone               string   `json:"zone"`
+	Channel            string   `json:"channel"`
+	Uid                string   `json:"uid"`
+	Anonymous          bool     `json:"anonymous"`
+	State              string   `json:"state"`
+	Title              string   `json:"title"`
+	Body               string   `json:"body"`
+	Tags               []string `json:"tags"`
+	LinkedKind         string   `json:"linked_kind"`
+	LinkedID           string   `json:"linked_id"`
+	LinkedExtAvailable bool     `json:"linked_ext_available"`
+	MutualAid          []byte   `json:"mutual_aid"`
 }
 
 func (q *Queries) CreateCommunityPost(ctx context.Context, arg CreateCommunityPostParams) (string, error) {
@@ -380,6 +387,7 @@ func (q *Queries) CreateCommunityPost(ctx context.Context, arg CreateCommunityPo
 		arg.Tags,
 		arg.LinkedKind,
 		arg.LinkedID,
+		arg.LinkedExtAvailable,
 		arg.MutualAid,
 	)
 	var id string
@@ -622,7 +630,7 @@ SELECT (to_jsonb(p)-'school_slug'-'author_id'-'search_tsv'||jsonb_build_object('
  THEN jsonb_build_object('username',u.username,'display_name',u.display_name,'avatar_url',
  CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END,
  'unavailable_reason',CASE WHEN NOT core.community_link_available(p.school_id,p.linked_kind,
-    p.linked_id) THEN 'linked_target_unavailable' END,
+    p.linked_id,p.linked_ext_available) THEN 'linked_target_unavailable' END,
  'mutual_aid',p.mutual_aid,
  'linked_title',CASE p.linked_kind
    WHEN 'course' THEN (SELECT name FROM core.courses WHERE id=p.linked_id)
@@ -704,7 +712,7 @@ SELECT (to_jsonb(p)-'school_slug'-'author_id'-'search_tsv'||jsonb_build_object('
  THEN jsonb_build_object('username',u.username,'display_name',u.display_name,'avatar_url',
  CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END,
  'unavailable_reason',CASE WHEN NOT core.community_link_available(p.school_id,p.linked_kind,
-    p.linked_id) THEN 'linked_target_unavailable' END,
+    p.linked_id,p.linked_ext_available) THEN 'linked_target_unavailable' END,
  'mutual_aid',p.mutual_aid,
  'linked_title',CASE p.linked_kind
    WHEN 'course' THEN (SELECT name FROM core.courses WHERE id=p.linked_id)
@@ -795,7 +803,7 @@ SELECT (to_jsonb(p)-'school_slug'-'author_id'-'search_tsv'||jsonb_build_object('
  THEN jsonb_build_object('username',u.username,'display_name',u.display_name,'avatar_url',
  CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END,
  'unavailable_reason',CASE WHEN NOT core.community_link_available(p.school_id,p.linked_kind,
-    p.linked_id) THEN 'linked_target_unavailable' END,
+    p.linked_id,p.linked_ext_available) THEN 'linked_target_unavailable' END,
  'mutual_aid',p.mutual_aid,
  'linked_title',CASE p.linked_kind
    WHEN 'course' THEN (SELECT name FROM core.courses WHERE id=p.linked_id)
@@ -870,7 +878,7 @@ SELECT (to_jsonb(p)-'school_slug'-'author_id'-'search_tsv'||jsonb_build_object('
  THEN jsonb_build_object('username',u.username,'display_name',u.display_name,'avatar_url',
  CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END,
  'unavailable_reason',CASE WHEN NOT core.community_link_available(p.school_id,p.linked_kind,
-    p.linked_id) THEN 'linked_target_unavailable' END,
+    p.linked_id,p.linked_ext_available) THEN 'linked_target_unavailable' END,
  'mutual_aid',p.mutual_aid,
  'linked_title',CASE p.linked_kind
    WHEN 'course' THEN (SELECT name FROM core.courses WHERE id=p.linked_id)
@@ -954,7 +962,7 @@ SELECT (to_jsonb(p)-'school_slug'-'author_id'-'search_tsv'||jsonb_build_object('
  THEN jsonb_build_object('username',u.username,'display_name',u.display_name,'avatar_url',
  CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END,
  'unavailable_reason',CASE WHEN NOT core.community_link_available(p.school_id,p.linked_kind,
-    p.linked_id) THEN 'linked_target_unavailable' END,
+    p.linked_id,p.linked_ext_available) THEN 'linked_target_unavailable' END,
  'mutual_aid',CASE WHEN p.author_id=$1::text::uuid THEN p.mutual_aid ELSE p.mutual_aid-'contact_hint' END,
  'linked_title',CASE p.linked_kind
    WHEN 'course' THEN (SELECT name FROM core.courses WHERE id=p.linked_id)
@@ -1031,7 +1039,7 @@ SELECT (to_jsonb(p)-'school_slug'-'author_id'-'search_tsv'||jsonb_build_object('
  THEN jsonb_build_object('username',u.username,'display_name',u.display_name,'avatar_url',
  CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END,
  'unavailable_reason',CASE WHEN NOT core.community_link_available(p.school_id,p.linked_kind,
-    p.linked_id) THEN 'linked_target_unavailable' END,
+    p.linked_id,p.linked_ext_available) THEN 'linked_target_unavailable' END,
  'mutual_aid',CASE WHEN p.author_id=$1::text::uuid THEN p.mutual_aid ELSE p.mutual_aid-'contact_hint' END,
  'linked_title',CASE p.linked_kind
    WHEN 'course' THEN (SELECT name FROM core.courses WHERE id=p.linked_id)
@@ -1194,7 +1202,7 @@ func (q *Queries) LockCommunityImage(ctx context.Context, arg LockCommunityImage
 const lockCommunityPost = `-- name: LockCommunityPost :one
 SELECT p.id::text AS id,p.short_code,p.state,p.revision,p.author_id::text AS author_id,p.school_id::text AS school_id,
     coalesce(p.campus_id::text,'')::text AS campus_id,s.slug,coalesce(c.slug,'') AS campus,
- p.title,p.body,p.anonymous,p.locked,p.zone,p.mutual_aid,p.linked_kind,
+ p.title,p.body,p.anonymous,p.locked,p.zone,p.channel,p.mutual_aid,p.linked_kind,
     coalesce(p.linked_id::text,'')::text AS linked_id
  FROM core.community_posts p JOIN core.schools s ON s.id=p.school_id LEFT JOIN core.campuses c ON c.id=p.campus_id
     WHERE p.id=$1::text::uuid FOR UPDATE OF p
@@ -1215,6 +1223,7 @@ type LockCommunityPostRow struct {
 	Anonymous  bool   `json:"anonymous"`
 	Locked     bool   `json:"locked"`
 	Zone       string `json:"zone"`
+	Channel    string `json:"channel"`
 	MutualAid  []byte `json:"mutual_aid"`
 	LinkedKind string `json:"linked_kind"`
 	LinkedID   string `json:"linked_id"`
@@ -1238,6 +1247,7 @@ func (q *Queries) LockCommunityPost(ctx context.Context, id string) (LockCommuni
 		&i.Anonymous,
 		&i.Locked,
 		&i.Zone,
+		&i.Channel,
 		&i.MutualAid,
 		&i.LinkedKind,
 		&i.LinkedID,
@@ -1248,7 +1258,7 @@ func (q *Queries) LockCommunityPost(ctx context.Context, id string) (LockCommuni
 const lockCommunityPostByCode = `-- name: LockCommunityPostByCode :one
 SELECT p.id::text AS id,p.short_code,p.state,p.revision,p.author_id::text AS author_id,p.school_id::text AS school_id,
     coalesce(p.campus_id::text,'')::text AS campus_id,s.slug,coalesce(c.slug,'') AS campus,
- p.title,p.body,p.anonymous,p.locked,p.zone,p.mutual_aid,p.linked_kind,
+ p.title,p.body,p.anonymous,p.locked,p.zone,p.channel,p.mutual_aid,p.linked_kind,
     coalesce(p.linked_id::text,'')::text AS linked_id
  FROM core.community_posts p JOIN core.schools s ON s.id=p.school_id LEFT JOIN core.campuses c ON c.id=p.campus_id
     WHERE p.short_code=$1::text FOR UPDATE OF p
@@ -1269,6 +1279,7 @@ type LockCommunityPostByCodeRow struct {
 	Anonymous  bool   `json:"anonymous"`
 	Locked     bool   `json:"locked"`
 	Zone       string `json:"zone"`
+	Channel    string `json:"channel"`
 	MutualAid  []byte `json:"mutual_aid"`
 	LinkedKind string `json:"linked_kind"`
 	LinkedID   string `json:"linked_id"`
@@ -1292,6 +1303,7 @@ func (q *Queries) LockCommunityPostByCode(ctx context.Context, code string) (Loc
 		&i.Anonymous,
 		&i.Locked,
 		&i.Zone,
+		&i.Channel,
 		&i.MutualAid,
 		&i.LinkedKind,
 		&i.LinkedID,
@@ -1302,7 +1314,7 @@ func (q *Queries) LockCommunityPostByCode(ctx context.Context, code string) (Loc
 const lockCommunityPostForComment = `-- name: LockCommunityPostForComment :one
 SELECT p.id::text AS id,p.short_code,p.state,p.revision,p.author_id::text AS author_id,p.school_id::text AS school_id,
     coalesce(p.campus_id::text,'')::text AS campus_id,s.slug,coalesce(c.slug,'') AS campus,
- p.title,p.body,p.anonymous,p.locked,p.zone,p.mutual_aid,p.linked_kind,
+ p.title,p.body,p.anonymous,p.locked,p.zone,p.channel,p.mutual_aid,p.linked_kind,
     coalesce(p.linked_id::text,'')::text AS linked_id
  FROM core.community_posts p JOIN core.schools s ON s.id=p.school_id LEFT JOIN core.campuses c ON c.id=p.campus_id
     WHERE p.id=(SELECT post_id FROM core.community_comments WHERE id=$1::text::uuid) FOR UPDATE OF p
@@ -1323,6 +1335,7 @@ type LockCommunityPostForCommentRow struct {
 	Anonymous  bool   `json:"anonymous"`
 	Locked     bool   `json:"locked"`
 	Zone       string `json:"zone"`
+	Channel    string `json:"channel"`
 	MutualAid  []byte `json:"mutual_aid"`
 	LinkedKind string `json:"linked_kind"`
 	LinkedID   string `json:"linked_id"`
@@ -1346,6 +1359,7 @@ func (q *Queries) LockCommunityPostForComment(ctx context.Context, id string) (L
 		&i.Anonymous,
 		&i.Locked,
 		&i.Zone,
+		&i.Channel,
 		&i.MutualAid,
 		&i.LinkedKind,
 		&i.LinkedID,
@@ -1685,7 +1699,7 @@ WITH posts AS (
  ('8111111111','square','campus',false,'Reading club','Meet on Friday',NULL::jsonb),
  ('8222222222','mutual_aid','errand',false,'Library pickup','Collect a reserved book','{"status":"open"}'::jsonb),
  ('8333333333','square','team',true,'Chess partners','Looking for a practice partner',NULL::jsonb)
- ) v(code,zone,channel,anon,title,body,aid) WHERE s.slug='east' AND u.username='admin' ON CONFLICT DO NOTHING RETURNING id, short_code, school_id, campus_id, zone, channel, author_id, anonymous, state, pinned, locked, title, body, tags, linked_kind, linked_id, mutual_aid, like_count, comment_count, search_tsv, revision, published_at, created_at, updated_at)
+ ) v(code,zone,channel,anon,title,body,aid) WHERE s.slug='east' AND u.username='admin' ON CONFLICT DO NOTHING RETURNING id, short_code, school_id, campus_id, zone, channel, author_id, anonymous, state, pinned, locked, title, body, tags, linked_kind, linked_id, linked_ext_available, mutual_aid, like_count, comment_count, search_tsv, revision, published_at, created_at, updated_at)
  INSERT INTO core.community_comments(post_id,school_id,author_id,anonymous,state,body,published_at)
  SELECT id,school_id,author_id,anonymous,'published','More details coming soon',now() FROM posts
 `
@@ -1724,6 +1738,30 @@ type SetMutualAidStatusParams struct {
 func (q *Queries) SetMutualAidStatus(ctx context.Context, arg SetMutualAidStatusParams) error {
 	_, err := q.db.Exec(ctx, setMutualAidStatus, arg.Status, arg.ID)
 	return err
+}
+
+const syncCommunityExtLinkAvailability = `-- name: SyncCommunityExtLinkAvailability :execrows
+UPDATE core.community_posts
+SET linked_ext_available = $1::boolean,
+    revision = revision + 1,
+    updated_at = now()
+WHERE linked_kind = $2::text
+  AND linked_id = $3::text::uuid
+  AND linked_ext_available IS DISTINCT FROM $1::boolean
+`
+
+type SyncCommunityExtLinkAvailabilityParams struct {
+	Available bool   `json:"available"`
+	Kind      string `json:"kind"`
+	TargetID  string `json:"target_id"`
+}
+
+func (q *Queries) SyncCommunityExtLinkAvailability(ctx context.Context, arg SyncCommunityExtLinkAvailabilityParams) (int64, error) {
+	result, err := q.db.Exec(ctx, syncCommunityExtLinkAvailability, arg.Available, arg.Kind, arg.TargetID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const transitionCommunityComment = `-- name: TransitionCommunityComment :exec
@@ -1778,20 +1816,22 @@ func (q *Queries) UnlikeCommunityPost(ctx context.Context, arg UnlikeCommunityPo
 const updateCommunityPost = `-- name: UpdateCommunityPost :exec
 UPDATE core.community_posts SET title=$1::text,body=$2::text,tags=coalesce($3::text[],tags),
     anonymous=$4::boolean,linked_kind=$5::text,
-    linked_id=nullif($6::text,'')::uuid,mutual_aid=$7::jsonb,state=$8::text,
- revision=revision+1,updated_at=now() WHERE id=$9::text::uuid
+    linked_id=nullif($6::text,'')::uuid,linked_ext_available=$7::boolean,
+    mutual_aid=$8::jsonb,state=$9::text,
+ revision=revision+1,updated_at=now() WHERE id=$10::text::uuid
 `
 
 type UpdateCommunityPostParams struct {
-	Title      string   `json:"title"`
-	Body       string   `json:"body"`
-	Tags       []string `json:"tags"`
-	Anonymous  bool     `json:"anonymous"`
-	LinkedKind string   `json:"linked_kind"`
-	LinkedID   string   `json:"linked_id"`
-	MutualAid  []byte   `json:"mutual_aid"`
-	State      string   `json:"state"`
-	ID         string   `json:"id"`
+	Title              string   `json:"title"`
+	Body               string   `json:"body"`
+	Tags               []string `json:"tags"`
+	Anonymous          bool     `json:"anonymous"`
+	LinkedKind         string   `json:"linked_kind"`
+	LinkedID           string   `json:"linked_id"`
+	LinkedExtAvailable bool     `json:"linked_ext_available"`
+	MutualAid          []byte   `json:"mutual_aid"`
+	State              string   `json:"state"`
+	ID                 string   `json:"id"`
 }
 
 func (q *Queries) UpdateCommunityPost(ctx context.Context, arg UpdateCommunityPostParams) error {
@@ -1802,6 +1842,7 @@ func (q *Queries) UpdateCommunityPost(ctx context.Context, arg UpdateCommunityPo
 		arg.Anonymous,
 		arg.LinkedKind,
 		arg.LinkedID,
+		arg.LinkedExtAvailable,
 		arg.MutualAid,
 		arg.State,
 		arg.ID,

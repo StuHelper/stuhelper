@@ -1,5 +1,14 @@
 {
   "privacy.agreements": "Accepted terms",
   "privacy.closure": "Go to account closure",
-  "privacy.title": "Privacy and consents"
+  "privacy.title": "Privacy and consents",
+  "privacy.groupCardTitle": "Group card field consent",
+  "privacy.groupCardHint": "Choose which fields may appear on your group member card.",
+  "privacy.groupCard.school": "School",
+  "privacy.groupCard.grade": "Grade / Year",
+  "privacy.groupCard.department": "Department",
+  "privacy.groupCard.name": "Real name",
+  "privacy.groupCard.student_id": "Student ID",
+  "privacy.groupCard.gender": "Gender",
+  "privacy.groupCard.nickname": "Display name"
 }

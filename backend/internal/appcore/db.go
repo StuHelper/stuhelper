@@ -8,7 +8,9 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db"
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
@@ -29,7 +31,15 @@ type Config struct {
 	TrustedProxies                                                  string
 	MobileRedirectURIs, WechatAppID, WechatAppSecret, WechatAPIBase string
 	DevSeed, LocalAuth                                              bool
+	LegalMinReadSeconds                                             int
 	OIDCIssuer, OIDCClientID, OIDCClientSecret, OIDCRedirectURL     string
+}
+
+func (c Config) MinReadDuration() time.Duration {
+	if c.LegalMinReadSeconds > 0 {
+		return time.Duration(c.LegalMinReadSeconds) * time.Second
+	}
+	return 20 * time.Second
 }
 
 func Env() Config {
@@ -61,6 +71,15 @@ func Env() Config {
 	}
 	if c.RuntimeRole == "" {
 		c.RuntimeRole = "stuhelper_runtime"
+	}
+	if raw := strings.TrimSpace(os.Getenv("STUHELPER_LEGAL_MIN_READ_SECONDS")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n >= 1 && n <= 600 {
+			c.LegalMinReadSeconds = n
+		} else {
+			c.LegalMinReadSeconds = -1
+		}
+	} else {
+		c.LegalMinReadSeconds = 20
 	}
 	return c
 }
@@ -123,6 +142,9 @@ func ValidateConfig(c Config) error {
 	}
 	if err := c.ValidateOIDC(); err != nil {
 		return err
+	}
+	if c.LegalMinReadSeconds < 0 || c.LegalMinReadSeconds > 600 {
+		return fmt.Errorf("STUHELPER_LEGAL_MIN_READ_SECONDS must be between 1 and 600")
 	}
 	_, err := pgxpool.ParseConfig(c.DatabaseURL)
 	return err

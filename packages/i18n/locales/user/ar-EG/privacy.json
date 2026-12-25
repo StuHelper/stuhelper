@@ -1,5 +1,14 @@
 {
   "privacy.agreements": "الشروط المقبولة",
   "privacy.closure": "الانتقال إلى إغلاق الحساب",
-  "privacy.title": "الخصوصية والموافقات"
+  "privacy.title": "الخصوصية والموافقات",
+  "privacy.groupCardTitle": "أذونات بطاقة المجموعة",
+  "privacy.groupCardHint": "اختر الحقول التي يسمح بعرضها في بطاقة عضويتك بالمجموعات.",
+  "privacy.groupCard.school": "الجامعة",
+  "privacy.groupCard.grade": "السنة الدراسية",
+  "privacy.groupCard.department": "القسم",
+  "privacy.groupCard.name": "الاسم الحقيقي",
+  "privacy.groupCard.student_id": "الرقم الجامعي",
+  "privacy.groupCard.gender": "الجنس",
+  "privacy.groupCard.nickname": "الاسم الظاهر"
 }

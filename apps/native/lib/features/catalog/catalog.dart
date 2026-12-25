@@ -60,7 +60,31 @@ Widget catalog(BuildContext c, {bool teachers = false}) {
 
 Widget search(BuildContext c) => Filtered(
   (q) => q.isEmpty
-      ? Text(c.tr('search.typeToSearch'))
+      ? StackList([
+          Text(c.tr('search.typeToSearch')),
+          if (c.school.isNotEmpty)
+            Load(
+              () => c.session.api.listPopularSearch(
+                school: c.school,
+                kind: ListPopularSearchKind.course,
+              ),
+              (pop, _) => StackList([
+                Text(
+                  c.tr('search.popular.title'),
+                  style: Theme.of(c).textTheme.titleMedium,
+                ),
+                for (final item in pop.items)
+                  Tile(
+                    item.name,
+                    caption: [item.code, item.subtitle]
+                        .where((s) => s.isNotEmpty)
+                        .join(' · '),
+                    onTap: () =>
+                        openTarget(c, item.kind.value, item.shortCode, c.school),
+                  ),
+              ]),
+            ),
+        ])
       : StackList([
           if (RegExp(r'^[1-9]\d{9}$').hasMatch(q))
             Wrap(
@@ -158,6 +182,29 @@ Widget subject(BuildContext c) {
         data.course.description,
       ].whereType<String>().join(' · '),
       [
+        Load(
+          () => api.listCourseTeacherNotes(
+            school: data.school.slug,
+            shortCode: data.course.shortCode,
+          ),
+          (notes, _) => notes.items.isEmpty
+              ? const SizedBox.shrink()
+              : StackList([
+                  Text(
+                    c.tr('academic.teacherNotes.title'),
+                    style: Theme.of(c).textTheme.titleMedium,
+                  ),
+                  for (final note in notes.items)
+                    Tile(
+                      note.teacherName,
+                      caption: [
+                        note.assessment,
+                        note.referencesText,
+                        note.officeHours,
+                      ].where((s) => s.isNotEmpty).join('\n'),
+                    ),
+                ]),
+        ),
         for (final teacher in data.teachers)
           ListTile(
             title: Text(teacher.name),

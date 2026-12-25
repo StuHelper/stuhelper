@@ -1,0 +1,21 @@
+{
+  "capability.legal": "Documentos legales y guías",
+  "legal.title": "Documento legal",
+  "legal.historyTitle": "Historial de versiones",
+  "legal.viewVersions": "Ver versiones",
+  "legal.backToCurrent": "Volver a la versión actual",
+  "legal.readFull": "Leer texto completo",
+  "legal.effectiveDate": "Fecha de vigencia: {date}",
+  "legal.digest": "Resumen de publicación (SHA-256)",
+  "legal.fallbackNotice": "Este idioma no está disponible para esta versión; se muestra el texto chino predeterminado.",
+  "legal.noVersions": "Aún no hay versiones publicadas.",
+  "legal.status.draft": "Borrador",
+  "legal.status.published": "Publicado",
+  "legal.status.archived": "Archivado",
+  "legal.readingGate.title": "Guía de lectura obligatoria",
+  "legal.readingGate.description": "Lee hasta el final y espera a que termine el temporizador antes de confirmar.",
+  "legal.readingGate.scrollHint": "Desplázate hasta el final para habilitar la confirmación.",
+  "legal.readingGate.waitSeconds": "Sigue leyendo ({seconds}s restantes)",
+  "legal.readingGate.confirm": "He leído y confirmo",
+  "legal.readingGate.confirmed": "Lectura confirmada"
+}

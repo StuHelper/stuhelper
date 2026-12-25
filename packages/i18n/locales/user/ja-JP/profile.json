@@ -26,5 +26,15 @@
   "profile.taken": "このユーザー名は使用中です。別の名前をお選びください。",
   "profile.title": "プロフィール",
   "profile.unsaved": "未保存の変更があります",
-  "profile.visibilityHint": "公開プロフィールに表示する情報を選択してください。"
+  "profile.visibilityHint": "公開プロフィールに表示する情報を選択してください。",
+  "profile.avatarUpload": "アバター画像をアップロード",
+  "profile.uploadAvatar": "画像をアップロード",
+  "profile.clearAvatar": "アバターを削除",
+  "profile.reviewState.pending": "審査中",
+  "profile.reviewState.rejected": "却下",
+  "profile.show_badge": "公開プロフィールに認証バッジを表示",
+  "profile.show_department": "公開プロフィールに学部・学科を表示",
+  "profile.show_grade": "公開プロフィールに学年を表示",
+  "profile.show_reviews": "公開プロフィールに記名レビューを表示",
+  "profile.show_resources": "公開プロフィールに投稿資料を表示"
 }

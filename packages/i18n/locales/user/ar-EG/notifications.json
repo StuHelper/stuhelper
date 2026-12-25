@@ -42,5 +42,11 @@
   "notifications.interaction.reply": "تلقّيت تعليقًا أو ردًا جديدًا",
   "notifications.report.resolved": "تمت معالجة بلاغك",
   "notifications.system.role_granted": "تم إسناد دور جديد إليك",
-  "notifications.system.role_revoked": "تم سحب دورك"
+  "notifications.system.role_revoked": "تم سحب دورك",
+  "notifications.boxes.verification": "التوثيق",
+  "notifications.profile.avatar_approved": "تمت الموافقة على صورتك الشخصية الجديدة.",
+  "notifications.profile.avatar_rejected": "لم تتم الموافقة على صورتك الشخصية الجديدة.",
+  "notifications.profile.nickname_approved": "تمت الموافقة على اسمك الظاهر الجديد.",
+  "notifications.profile.nickname_rejected": "لم تتم الموافقة على اسمك الظاهر الجديد.",
+  "notifications.feedback.replied": "ردّ فريق الإدارة على تذكرة ملاحظاتك."
 }

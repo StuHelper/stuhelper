@@ -9,7 +9,7 @@ const adapter = useDirectModeration()
 
 const props = defineProps<{
   mode: 'queue' | 'content'
-  school: string
+  ready: boolean
   locked: boolean
   kinds: Schema['KindSpec'][]
   modules: string[]
@@ -129,7 +129,7 @@ const contentKindOptions = computed(() =>
         />
       </FormItem>
       <FormItem class="moderation-filters-wide">
-        <Button type="primary" html-type="submit" :disabled="locked || !school">
+        <Button type="primary" html-type="submit" :disabled="locked || !ready">
           {{ t('page.common.search') }}
         </Button>
       </FormItem>

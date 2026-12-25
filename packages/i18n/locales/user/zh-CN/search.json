@@ -23,5 +23,8 @@
   "search.votes.readable": "我投过票且可查看的内容",
   "search.votes.review": "评价",
   "search.votes.title": "我的投票",
-  "search.votes.up": "有用"
+  "search.votes.up": "有用",
+  "search.kinds.review": "评价",
+  "search.popular.title": "校园热门榜",
+  "search.popular.empty": "暂无足够样本生成热门榜单"
 }

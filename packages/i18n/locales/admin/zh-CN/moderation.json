@@ -168,5 +168,11 @@
   "page.moderation.filters": "筛选",
   "page.moderation.applyFilters": "应用筛选",
   "page.moderation.skip": "跳过",
-  "page.moderation.rejectHide": "驳回或隐藏"
+  "page.moderation.rejectHide": "驳回或隐藏",
+  "page.moderation.modules.profiles": "个人资料",
+  "page.moderation.taskKind.profile_avatar": "头像审核",
+  "page.moderation.taskKind.profile_nickname": "昵称审核",
+  "page.moderation.currentVersion": "当前版本",
+  "page.moderation.editHistory": "修改历史",
+  "page.moderation.noEditHistory": "暂无编辑窗口历史快照"
 }

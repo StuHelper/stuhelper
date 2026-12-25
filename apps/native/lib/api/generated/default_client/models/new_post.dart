@@ -3,7 +3,6 @@
 import 'package:json_annotation/json_annotation.dart';
 
 import 'mutual_aid.dart';
-import 'new_post_channel.dart';
 import 'new_post_zone.dart';
 
 part 'new_post.g.dart';
@@ -35,13 +34,8 @@ class NewPost {
   @JsonKey(name: "campus_id", disallowNullValue: true, includeIfNull: false)
   final String? campusId;
 
-  @JsonKey(
-    required: true,
-    disallowNullValue: true,
-    fromJson: NewPost._read_channel,
-    toJson: NewPost._write_channel,
-  )
-  final NewPostChannel channel;
+  @JsonKey(required: true, disallowNullValue: true)
+  final String channel;
 
   @JsonKey(name: "linked_id", disallowNullValue: true, includeIfNull: false)
   final String? linkedId;
@@ -68,10 +62,6 @@ class NewPost {
     toJson: NewPost._write_zone,
   )
   final NewPostZone zone;
-
-  static NewPostChannel _read_channel(Object? value) => NewPostChannel.fromJson(value);
-
-  static Object? _write_channel(NewPostChannel value) => value.toJson();
 
   static NewPostZone _read_zone(Object? value) => NewPostZone.fromJson(value);
 

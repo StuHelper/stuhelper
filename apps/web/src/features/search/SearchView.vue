@@ -1,34 +1,65 @@
 <script setup lang="ts">
-import { Building2, BookOpen, FileText, MessagesSquare, GraduationCap, Search, X } from 'lucide-vue-next'
+import {
+  Building2,
+  BookOpen,
+  FileText,
+  Flame,
+  MessagesSquare,
+  MessageSquareText,
+  GraduationCap,
+  Search,
+  X,
+} from 'lucide-vue-next'
 import { computed, ref, watch, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { errorCode } from '@stuhelper/vue-core'
+import { errorCode, useRuntime } from '@stuhelper/vue-core'
 import EmptyState from '../../shared/ui/EmptyState.vue'
 import { usePageFilters } from '../../shared/pageFilters'
 import AppSelect from '../../shared/ui/AppSelect.vue'
 import PageHeader from '../../shared/ui/PageHeader.vue'
 import PagedState from '../../shared/ui/PagedState.vue'
 import TabBar from '../../shared/ui/TabBar.vue'
-import { searchText, targetRoute, useSearch, type SearchKind } from './api'
+import {
+  searchText,
+  targetRoute,
+  usePopularSearch,
+  useSearch,
+  type PopularKind,
+  type SearchKind,
+} from './api'
+import { useRecentCourses } from '../compare/state'
 import { useSchools } from '../../shared/school'
 import CourseCardLine from '../academic/CourseCardLine.vue'
 
 const { t } = useI18n()
 const page = usePageFilters(['q', 'kind', 'school', 'campus'] as const)
-const kinds: readonly SearchKind[] = ['school', 'course', 'teacher', 'resource', 'post']
+const kinds: readonly SearchKind[] = ['school', 'course', 'teacher', 'resource', 'post', 'review']
 const icons: Record<SearchKind, Component> = {
   school: Building2,
   course: BookOpen,
   teacher: GraduationCap,
   resource: FileText,
   post: MessagesSquare,
+  review: MessageSquareText,
 }
+const { activeSchool } = useRuntime()
 const { data: schools, error: schoolError, refetch } = useSchools()
 const q = computed(() => searchText(page.values.value.q))
 const kind = computed(() => kinds.find((k) => k === page.values.value.kind))
 const school = computed(() => page.values.value.school)
 const campus = computed(() => page.values.value.campus)
 const campuses = computed(() => schools.value?.find((s) => s.slug === school.value)?.campuses ?? [])
+const popularKind = ref<PopularKind>('course')
+const popularKinds: PopularKind[] = ['course', 'teacher', 'resource']
+const effectiveSchool = computed(
+  () => school.value || activeSchool.value || schools.value?.[0]?.slug || '',
+)
+const popular = usePopularSearch(() => effectiveSchool.value, () => popularKind.value)
+const recentCourses = useRecentCourses(() => effectiveSchool.value)
+function popularRoute(item: { kind: PopularKind; short_code: string }) {
+  if (item.kind === 'resource') return '/resources/' + item.short_code
+  return (item.kind === 'course' ? '/courses/' : '/teachers/') + item.short_code
+}
 const draft = ref(q.value)
 const filter = computed({
   get: () => kind.value || 'all',
@@ -122,6 +153,55 @@ function clear() {
         <p class="muted">
           {{ t('search.typeToSearch') }}
         </p>
+        <section v-if="effectiveSchool" class="stack-sm">
+          <div class="row-between">
+            <h2 class="d-title row">
+              <Flame :size="18" aria-hidden="true" />
+              {{ t('search.popular.title') }}
+            </h2>
+            <div class="row">
+              <button
+                v-for="pk in popularKinds"
+                :key="pk"
+                type="button"
+                class="d-chip"
+                :aria-pressed="popularKind === pk"
+                @click="popularKind = pk"
+              >
+                {{ t('search.kinds.' + pk) }}
+              </button>
+            </div>
+          </div>
+          <ul v-if="popular.data.value?.items.length" class="group">
+            <li v-for="(item, idx) in popular.data.value.items" :key="item.id">
+              <RouterLink class="group-row has-icon" :to="popularRoute(item)">
+                <span class="icon-tile">{{ idx + 1 }}</span>
+                <span class="group-body">
+                  <span class="group-title">{{ item.name }}</span>
+                  <span class="subtle">
+                    {{ [item.code, item.subtitle].filter(Boolean).join(' · ') }}
+                  </span>
+                </span>
+              </RouterLink>
+            </li>
+          </ul>
+          <p v-else class="subtle small">{{ t('search.popular.empty') }}</p>
+        </section>
+        <section v-if="recentCourses.data.value?.length" class="stack-sm">
+          <h2 class="d-title">{{ t('compare.recentCourses') }}</h2>
+          <ul class="group">
+            <li v-for="rc in recentCourses.data.value" :key="rc.course_id">
+              <RouterLink class="group-row" :to="`/courses/${rc.short_code}`">
+                <span class="group-body">
+                  <span class="group-title">{{ rc.name }}</span>
+                  <span class="subtle">
+                    {{ [rc.course_code, rc.department].filter(Boolean).join(' · ') }}
+                  </span>
+                </span>
+              </RouterLink>
+            </li>
+          </ul>
+        </section>
       </div>
       <PagedState
         v-else

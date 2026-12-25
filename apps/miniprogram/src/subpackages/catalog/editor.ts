@@ -155,18 +155,51 @@ Page(
             params: { path: { short_code: review.short_code } },
             body: { ...fields, expected_revision: review.revision },
           })
-        else if (draft) {
-          const saved = await save()
-          await api().POST('/api/v1/me/review-drafts/{id}/publish', {
-            params: { path: { id: saved.id }, ...mutation() },
-            body: { expected_revision: saved.revision },
-          })
-        } else
-          await api().POST('/api/v1/schools/{school}/reviews', {
-            params: { path: { school }, ...mutation() },
-            body: { ...base(), ...fields, teacher_ids, term_id },
-          })
+        else {
+          try {
+            if (draft) {
+              const saved = await save()
+              await api().POST('/api/v1/me/review-drafts/{id}/publish', {
+                params: { path: { id: saved.id }, ...mutation() },
+                body: { expected_revision: saved.revision },
+              })
+            } else {
+              await api().POST('/api/v1/schools/{school}/reviews', {
+                params: { path: { school }, ...mutation() },
+                body: { ...base(), ...fields, teacher_ids, term_id },
+              })
+            }
+          } catch (err) {
+            if (err instanceof HttpError && err.code === 'reading_required') {
+              const slug = err.meta?.readingSlug || 'review-faq'
+              const [{ data: doc }, { data: st }] = await Promise.all([
+                api().GET('/api/v1/legal/documents/{slug}', { params: { path: { slug } } }),
+                api().POST('/api/v1/legal/reading/{slug}/start', { params: { path: { slug } }, body: {} }),
+              ])
+              v.set({
+                readingGate: {
+                  slug,
+                  title: doc?.title || '',
+                  version: doc?.version || '',
+                  digest: doc?.digest || '',
+                  availableAt: st?.available_at || '',
+                  text: (doc?.html || '').replace(/<[^>]+>/g, ' ').trim(),
+                },
+              })
+              return
+            }
+            throw err
+          }
+        }
         v.back()
+      },
+      async confirmReading({ slug, version, digest }) {
+        await api().PUT('/api/v1/legal/reading/{slug}/confirm', {
+          params: { path: { slug } },
+          body: { version, digest, scrolled_to_end: true },
+        })
+        v.set({ readingGate: null })
+        v.done('legal.readingGate.confirmed')
       },
     }
   }),

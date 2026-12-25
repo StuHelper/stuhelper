@@ -18,7 +18,7 @@ export async function upload(
 ) {
   signal.throwIfAborted()
   const { data } = await api().POST('/api/v1/media/uploads', {
-    params: { query: { school }, ...mutation() },
+    params: { query: school ? { school } : {}, ...mutation() },
     signal,
     body: { declared_size: file.size, filename: file.name, purpose },
   })

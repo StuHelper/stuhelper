@@ -23,5 +23,8 @@
   "search.votes.readable": "Contenus accessibles pour lesquels j’ai voté",
   "search.votes.review": "Avis",
   "search.votes.title": "Mes votes",
-  "search.votes.up": "Utile"
+  "search.votes.up": "Utile",
+  "search.kinds.review": "Avis",
+  "search.popular.title": "Tendances du campus",
+  "search.popular.empty": "Pas encore assez d’activité pour un classement."
 }

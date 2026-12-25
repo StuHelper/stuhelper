@@ -1,0 +1,19 @@
+{
+  "capability.overview": "Admin Overview",
+  "overview.title": "Overview",
+  "overview.description": "Aggregated pending queues, closures, feedback tickets, and module health within your permissions.",
+  "overview.oldestPending": "Oldest pending item has been waiting since {time}",
+  "overview.healthTitle": "Capability Health",
+  "overview.capability": "Capability",
+  "overview.enabled": "Enabled",
+  "overview.disabled": "Disabled",
+  "overview.cards.moderation.reviews": "Pending review tasks",
+  "overview.cards.moderation.resources": "Pending resource tasks",
+  "overview.cards.moderation.community": "Pending community tasks",
+  "overview.cards.moderation.groups": "Pending group tasks",
+  "overview.cards.moderation.profiles": "Pending profile tasks",
+  "overview.cards.feedback.open": "Open feedback tickets",
+  "overview.cards.closures.actionable": "Actionable account closures",
+  "overview.cards.open_platform.pending_apps": "Pending OAuth apps",
+  "overview.cards.open_platform.overdue_notices": "Overdue deletion notices"
+}

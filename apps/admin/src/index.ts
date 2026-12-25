@@ -12,6 +12,78 @@ export function createAdminApp(options: AppOptions = {}) {
     App,
     [
       {
+        path: '/',
+        component: () => import('./features/overview/OverviewView.vue'),
+        meta: {
+          title: 'overview.title',
+          permission: 'admin.overview.read',
+          menu: true,
+          capability: 'overview',
+        },
+      },
+      {
+        path: '/policies',
+        component: () => import('./features/policies/PolicyCenterView.vue'),
+        meta: {
+          title: 'policies.title',
+          permission: 'platform.policies.read',
+          menu: true,
+          capability: 'policies',
+        },
+      },
+      {
+        path: '/users',
+        component: () => import('./features/users/UsersView.vue'),
+        meta: {
+          title: 'users.title',
+          permission: 'users.read',
+          globalScope: true,
+          menu: true,
+        },
+      },
+      {
+        path: '/closures',
+        component: () => import('./features/users/ClosuresView.vue'),
+        meta: {
+          title: 'closures.title',
+          permission: 'users.read',
+          globalScope: true,
+          menu: true,
+        },
+      },
+      {
+        path: '/profile-screening',
+        component: () => import('./features/users/ProfileScreeningView.vue'),
+        meta: {
+          title: 'profileScreening.title',
+          permission: 'profiles.screening.manage',
+          globalScope: true,
+          menu: true,
+        },
+      },
+      {
+        path: '/legal',
+        component: () => import('./features/legal/LegalView.vue'),
+        meta: {
+          title: 'legal.title',
+          permission: 'legal.manage',
+          globalScope: true,
+          menu: true,
+          capability: 'legal',
+        },
+      },
+      {
+        path: '/feedback',
+        component: () => import('./features/feedback/FeedbackView.vue'),
+        meta: {
+          title: 'feedback.title',
+          permission: 'feedback.read',
+          globalScope: true,
+          menu: true,
+          capability: 'feedback',
+        },
+      },
+      {
         path: '/community',
         component: () => import('./features/community/Manage.vue'),
         meta: {
@@ -79,16 +151,6 @@ export function createAdminApp(options: AppOptions = {}) {
           permission: 'storage.read',
           menu: true,
           capability: 'storage',
-        },
-      },
-      {
-        path: '/',
-        component: () => import('./features/policies/PolicyCenterView.vue'),
-        meta: {
-          title: 'policies.title',
-          permission: 'platform.policies.read',
-          menu: true,
-          capability: 'policies',
         },
       },
       {

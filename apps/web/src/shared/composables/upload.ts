@@ -32,7 +32,7 @@ export function useUploadSession() {
     const active = current
     if (!active) throw new DOMException('Cancelled', 'AbortError')
     const { data } = await http.api().POST('/api/v1/media/uploads', {
-      params: { query: { school }, header: { 'Idempotency-Key': key } },
+      params: { query: school ? { school } : {}, header: { 'Idempotency-Key': key } },
       body,
       signal: active.controller.signal,
     })

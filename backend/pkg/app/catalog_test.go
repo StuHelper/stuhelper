@@ -22,7 +22,7 @@ func catalogClients(t *testing.T) (client, client, *pgxpool.Pool) {
 	member.login("member")
 	member.do("GET", "schools/east/courses", "", 403)
 	for _, c := range []client{root, member} {
-		c.do("POST", "auth/consents", `{"version":"2026-01"}`, 200)
+		c.do("POST", "auth/consents", defaultConsentsBody, 200)
 	}
 	return root, member, owner
 }

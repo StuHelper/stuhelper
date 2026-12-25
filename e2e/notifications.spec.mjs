@@ -85,7 +85,7 @@ test('M3c • River aggregation, deduplication, live bell and immediate read rec
     expect(await (await refreshed).json()).toEqual({
       count: 2,
       latest_updated_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
-      by_box: { interaction: 2, review: 0, system: 0 },
+      by_box: { interaction: 2, review: 0, verification: 0, system: 0 },
     })
     await expect(badge(page)).toHaveText('2')
     await expect(bell(page)).toHaveAccessibleName('通知中心，2 条未读')
@@ -263,7 +263,7 @@ test('M3c • preference conflicts, moderation privacy, role notices and author 
     expect(await receipt.json()).toEqual({
       count: 2,
       latest_updated_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
-      by_box: { interaction: 1, review: 1, system: 0 },
+      by_box: { interaction: 1, review: 1, verification: 0, system: 0 },
     })
     await expect(badge(owner)).toHaveText('2')
     await expect(button(owner, '全部标为已读')).toBeDisabled()
@@ -387,7 +387,7 @@ test('M3c • retention, signed cursor, Arabic mobile inbox and shared computer 
     await expect(reader.getByRole('dialog')).not.toBeVisible()
     await changeLanguage(reader, 'zh-CN')
 
-    await page.goto(admin)
+    await page.goto(admin + '/policies')
     await login(page, 'admin')
     const key = 'notifications.unread_retention_days'
     const card = page.getByTestId(key)

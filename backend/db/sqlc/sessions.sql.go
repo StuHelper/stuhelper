@@ -11,6 +11,45 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const adminRevokeAllUserSessions = `-- name: AdminRevokeAllUserSessions :execrows
+UPDATE identity.sessions SET revoked_at = now()
+WHERE user_id = $1::text::uuid AND revoked_at IS NULL
+`
+
+func (q *Queries) AdminRevokeAllUserSessions(ctx context.Context, uid string) (int64, error) {
+	result, err := q.db.Exec(ctx, adminRevokeAllUserSessions, uid)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const adminRevokeSession = `-- name: AdminRevokeSession :execrows
+UPDATE identity.sessions SET revoked_at = now()
+WHERE user_id = $1::text::uuid
+  AND revoked_at IS NULL
+  AND (
+      id = $2::text::uuid
+      OR token_family_id = (
+          SELECT token_family_id FROM identity.sessions
+          WHERE id = $2::text::uuid AND user_id = $1::text::uuid
+      )
+  )
+`
+
+type AdminRevokeSessionParams struct {
+	Uid string `json:"uid"`
+	Sid string `json:"sid"`
+}
+
+func (q *Queries) AdminRevokeSession(ctx context.Context, arg AdminRevokeSessionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adminRevokeSession, arg.Uid, arg.Sid)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const bindWechat = `-- name: BindWechat :exec
 INSERT INTO identity.user_identities(user_id,issuer,subject) VALUES($2::text::uuid,'wechat_mp',$1)
 `
@@ -166,6 +205,52 @@ func (q *Queries) ListMySessions(ctx context.Context, uid string) ([]ListMySessi
 	var items []ListMySessionsRow
 	for rows.Next() {
 		var i ListMySessionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.AuthKind,
+			&i.ClientKind,
+			&i.DeviceLabel,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUserSessionsAdmin = `-- name: ListUserSessionsAdmin :many
+SELECT id::text AS id, auth_kind, client_kind, device_label, created_at,
+    coalesce(refresh_expires_at, expires_at)::timestamptz AS expires_at
+FROM identity.sessions
+WHERE user_id = $1::text::uuid
+  AND revoked_at IS NULL
+  AND coalesce(refresh_expires_at, expires_at) > now()
+ORDER BY created_at DESC, id DESC
+`
+
+type ListUserSessionsAdminRow struct {
+	ID          string             `json:"id"`
+	AuthKind    string             `json:"auth_kind"`
+	ClientKind  string             `json:"client_kind"`
+	DeviceLabel string             `json:"device_label"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+}
+
+func (q *Queries) ListUserSessionsAdmin(ctx context.Context, uid string) ([]ListUserSessionsAdminRow, error) {
+	rows, err := q.db.Query(ctx, listUserSessionsAdmin, uid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUserSessionsAdminRow
+	for rows.Next() {
+		var i ListUserSessionsAdminRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.AuthKind,

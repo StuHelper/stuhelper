@@ -15,8 +15,6 @@
   "policy.reviews.default_moderation_mode.description": "Choose the initial state of new reviews",
   "policy.account.closure_cooling_days.title": "Account closure cooling period",
   "policy.account.closure_cooling_days.description": "Days before an account is closed (1 to 90)",
-  "policy.legal.current_terms_version.title": "Current terms version",
-  "policy.legal.current_terms_version.description": "Changing this version requires users to accept the terms again",
   "policy.profile.username_change_cooldown_days.title": "Username change interval",
   "policy.profile.username_change_cooldown_days.description": "Minimum number of days between username changes (0 to 365)",
   "policy.reviews.min_reviews_for_rating.title": "Minimum reviews for a recommendation",

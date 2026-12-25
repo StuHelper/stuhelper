@@ -1,0 +1,14 @@
+{
+  "compare.title": "Compare",
+  "compare.description": "Compare up to 4 courses or teachers side by side across all 5 dimensions.",
+  "compare.add": "Compare",
+  "compare.added": "In compare",
+  "compare.open": "Compare now",
+  "compare.clear": "Clear all",
+  "compare.empty": "No items added yet. Open a course or teacher page and choose Compare.",
+  "compare.radarTitle": "5-Dimension Radar",
+  "compare.tableTitle": "Dimension Breakdown",
+  "compare.dimension": "Dimension",
+  "compare.sampleCount": "Review count",
+  "compare.recentCourses": "Recently viewed courses"
+}

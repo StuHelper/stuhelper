@@ -202,5 +202,20 @@ func (h *Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, t appcore.Mode
 			}
 		}
 	}
+	if h.api != nil && s != subject.State {
+		switch s {
+		case "published", "hidden", "removed", "withdrawn":
+			if err = h.api.NotifyContentLifecycle(ctx, tx, appcore.ContentLifecycleEvent{
+				Module:     "reviews",
+				Action:     s,
+				SchoolID:   subject.SchoolID,
+				TargetKind: subject.Kind,
+				TargetID:   t.TargetID,
+				AuthorID:   subject.Uid,
+			}); err != nil {
+				return 0, "", err
+			}
+		}
+	}
 	return n, s, h.api.NotifyDecision(ctx, tx, appcore.DecisionNotice{Task: t, Decision: d, OwnerID: subject.Uid, TargetKind: kind, Revision: n})
 }

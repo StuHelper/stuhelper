@@ -175,3 +175,33 @@ WITH locked AS MATERIALIZED (
 
 -- name: DeleteUserFolders :exec
 DELETE FROM core.favorite_folders WHERE owner_id=sqlc.arg(uid)::text::uuid;
+
+-- name: ExportFavoriteFolders :many
+SELECT id::text AS id, name, is_default, sort_order, revision, created_at, updated_at
+FROM core.favorite_folders
+WHERE owner_id = sqlc.arg(uid)::text::uuid
+ORDER BY is_default DESC, sort_order ASC, id ASC;
+
+-- name: ExportFavoriteItems :many
+SELECT
+    f.id::text AS id,
+    f.folder_id::text AS folder_id,
+    f.target_kind,
+    f.target_id::text AS target_id,
+    f.target_code,
+    f.school_slug,
+    f.title_snapshot,
+    (v.target_id IS NOT NULL)::boolean AS available,
+    coalesce(v.title, f.title_snapshot)::text AS current_title,
+    coalesce(v.short_code, f.target_code)::text AS current_code,
+    f.created_at,
+    f.updated_at
+FROM core.favorite_items f
+LEFT JOIN LATERAL (
+    SELECT target_id, short_code, title FROM core.visible_targets
+    WHERE target_kind = f.target_kind AND target_id = f.target_id LIMIT 1
+) v ON true
+WHERE f.owner_id = sqlc.arg(uid)::text::uuid
+  AND (sqlc.arg(after_id)::text = '' OR f.id > nullif(sqlc.arg(after_id)::text, '')::uuid)
+ORDER BY f.id ASC
+LIMIT sqlc.arg(page_size)::int;

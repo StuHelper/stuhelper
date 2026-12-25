@@ -12,5 +12,6 @@
   "favorites.migrate": "عند الحذف ستنتقل العناصر إلى المجلد الافتراضي.",
   "favorites.newest": "المحفوظة مؤخرًا",
   "favorites.unavailable": "المحتوى غير متاح",
-  "capability.favorites": "مفضلاتي"
+  "capability.favorites": "مفضلاتي",
+  "favorites.export": "تصدير JSON"
 }

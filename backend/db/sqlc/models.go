@@ -37,30 +37,31 @@ type CoreCommunityComment struct {
 }
 
 type CoreCommunityPost struct {
-	ID           pgtype.UUID        `json:"id"`
-	ShortCode    string             `json:"short_code"`
-	SchoolID     pgtype.UUID        `json:"school_id"`
-	CampusID     pgtype.UUID        `json:"campus_id"`
-	Zone         string             `json:"zone"`
-	Channel      string             `json:"channel"`
-	AuthorID     pgtype.UUID        `json:"author_id"`
-	Anonymous    bool               `json:"anonymous"`
-	State        string             `json:"state"`
-	Pinned       bool               `json:"pinned"`
-	Locked       bool               `json:"locked"`
-	Title        string             `json:"title"`
-	Body         string             `json:"body"`
-	Tags         []string           `json:"tags"`
-	LinkedKind   string             `json:"linked_kind"`
-	LinkedID     pgtype.UUID        `json:"linked_id"`
-	MutualAid    []byte             `json:"mutual_aid"`
-	LikeCount    int32              `json:"like_count"`
-	CommentCount int32              `json:"comment_count"`
-	SearchTsv    interface{}        `json:"search_tsv"`
-	Revision     int32              `json:"revision"`
-	PublishedAt  pgtype.Timestamptz `json:"published_at"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	ID                 pgtype.UUID        `json:"id"`
+	ShortCode          string             `json:"short_code"`
+	SchoolID           pgtype.UUID        `json:"school_id"`
+	CampusID           pgtype.UUID        `json:"campus_id"`
+	Zone               string             `json:"zone"`
+	Channel            string             `json:"channel"`
+	AuthorID           pgtype.UUID        `json:"author_id"`
+	Anonymous          bool               `json:"anonymous"`
+	State              string             `json:"state"`
+	Pinned             bool               `json:"pinned"`
+	Locked             bool               `json:"locked"`
+	Title              string             `json:"title"`
+	Body               string             `json:"body"`
+	Tags               []string           `json:"tags"`
+	LinkedKind         string             `json:"linked_kind"`
+	LinkedID           pgtype.UUID        `json:"linked_id"`
+	LinkedExtAvailable bool               `json:"linked_ext_available"`
+	MutualAid          []byte             `json:"mutual_aid"`
+	LikeCount          int32              `json:"like_count"`
+	CommentCount       int32              `json:"comment_count"`
+	SearchTsv          interface{}        `json:"search_tsv"`
+	Revision           int32              `json:"revision"`
+	PublishedAt        pgtype.Timestamptz `json:"published_at"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
 }
 
 type CoreCommunityPostImage struct {
@@ -313,6 +314,22 @@ type CoreNotificationPreference struct {
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 }
 
+type CorePopularRanking struct {
+	SchoolID    pgtype.UUID        `json:"school_id"`
+	TargetKind  string             `json:"target_kind"`
+	TargetID    pgtype.UUID        `json:"target_id"`
+	Score       float64            `json:"score"`
+	Samples     int64              `json:"samples"`
+	RefreshedAt pgtype.Timestamptz `json:"refreshed_at"`
+}
+
+type CoreRecentCourse struct {
+	UserID    pgtype.UUID        `json:"user_id"`
+	SchoolID  pgtype.UUID        `json:"school_id"`
+	CourseID  pgtype.UUID        `json:"course_id"`
+	VisitedAt pgtype.Timestamptz `json:"visited_at"`
+}
+
 type CoreResource struct {
 	ID               pgtype.UUID        `json:"id"`
 	ShortCode        string             `json:"short_code"`
@@ -417,6 +434,8 @@ type CoreReview struct {
 	TermID               pgtype.UUID        `json:"term_id"`
 	AuthorID             pgtype.UUID        `json:"author_id"`
 	Signed               bool               `json:"signed"`
+	TeacherReply         bool               `json:"teacher_reply"`
+	TeacherID            pgtype.UUID        `json:"teacher_id"`
 	State                string             `json:"state"`
 	Title                string             `json:"title"`
 	Body                 string             `json:"body"`
@@ -429,6 +448,7 @@ type CoreReview struct {
 	Upvotes              int32              `json:"upvotes"`
 	Downvotes            int32              `json:"downvotes"`
 	ReplyCount           int32              `json:"reply_count"`
+	SearchTsv            interface{}        `json:"search_tsv"`
 	Revision             int32              `json:"revision"`
 	PublishedAt          pgtype.Timestamptz `json:"published_at"`
 	CreatedAt            pgtype.Timestamptz `json:"created_at"`
@@ -460,6 +480,21 @@ type CoreReviewDraft struct {
 	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
 }
 
+type CoreReviewHistory struct {
+	ReviewID         pgtype.UUID        `json:"review_id"`
+	Revision         int32              `json:"revision"`
+	Title            string             `json:"title"`
+	Body             string             `json:"body"`
+	Ratings          []byte             `json:"ratings"`
+	Grade            []byte             `json:"grade"`
+	AssessmentMethod string             `json:"assessment_method"`
+	Disclosures      []string           `json:"disclosures"`
+	Signed           bool               `json:"signed"`
+	State            string             `json:"state"`
+	ChangeOrigin     string             `json:"change_origin"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+}
+
 type CoreReviewTargetStat struct {
 	SchoolID          pgtype.UUID `json:"school_id"`
 	TargetKind        string      `json:"target_kind"`
@@ -471,6 +506,21 @@ type CoreReviewTargetStat struct {
 type CoreReviewTeacher struct {
 	ReviewID  pgtype.UUID `json:"review_id"`
 	TeacherID pgtype.UUID `json:"teacher_id"`
+}
+
+type CoreReviewTeacherNote struct {
+	ID             pgtype.UUID        `json:"id"`
+	SchoolID       pgtype.UUID        `json:"school_id"`
+	CourseID       pgtype.UUID        `json:"course_id"`
+	OwnerID        pgtype.UUID        `json:"owner_id"`
+	TeacherID      pgtype.UUID        `json:"teacher_id"`
+	Assessment     string             `json:"assessment"`
+	ReferencesText string             `json:"references_text"`
+	OfficeHours    string             `json:"office_hours"`
+	Revision       int32              `json:"revision"`
+	Deleted        bool               `json:"deleted"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
 }
 
 type CoreReviewVote struct {
@@ -493,6 +543,30 @@ type CoreSchool struct {
 	Revision    int64              `json:"revision"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CoreSearchHeatSetting struct {
+	Singleton         bool               `json:"singleton"`
+	ViewWeight        float64            `json:"view_weight"`
+	FavoriteWeight    float64            `json:"favorite_weight"`
+	ReviewWeight      float64            `json:"review_weight"`
+	InteractionWeight float64            `json:"interaction_weight"`
+	WindowDays        int32              `json:"window_days"`
+	MinSamples        int32              `json:"min_samples"`
+	Revision          int32              `json:"revision"`
+	UpdatedBy         pgtype.UUID        `json:"updated_by"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CoreTargetDailyActivity struct {
+	SchoolID     pgtype.UUID `json:"school_id"`
+	TargetKind   string      `json:"target_kind"`
+	TargetID     pgtype.UUID `json:"target_id"`
+	Day          pgtype.Date `json:"day"`
+	Views        int64       `json:"views"`
+	Favorites    int64       `json:"favorites"`
+	Reviews      int64       `json:"reviews"`
+	Interactions int64       `json:"interactions"`
 }
 
 type CoreTeacher struct {
@@ -528,31 +602,32 @@ type CoreTerm struct {
 }
 
 type CoreVisibleCommunityPost struct {
-	ID           pgtype.UUID        `json:"id"`
-	ShortCode    string             `json:"short_code"`
-	SchoolID     pgtype.UUID        `json:"school_id"`
-	CampusID     pgtype.UUID        `json:"campus_id"`
-	Zone         string             `json:"zone"`
-	Channel      string             `json:"channel"`
-	AuthorID     pgtype.UUID        `json:"author_id"`
-	Anonymous    bool               `json:"anonymous"`
-	State        string             `json:"state"`
-	Pinned       bool               `json:"pinned"`
-	Locked       bool               `json:"locked"`
-	Title        string             `json:"title"`
-	Body         string             `json:"body"`
-	Tags         []string           `json:"tags"`
-	LinkedKind   string             `json:"linked_kind"`
-	LinkedID     pgtype.UUID        `json:"linked_id"`
-	MutualAid    []byte             `json:"mutual_aid"`
-	LikeCount    int32              `json:"like_count"`
-	CommentCount int32              `json:"comment_count"`
-	SearchTsv    interface{}        `json:"search_tsv"`
-	Revision     int32              `json:"revision"`
-	PublishedAt  pgtype.Timestamptz `json:"published_at"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
-	SchoolSlug   string             `json:"school_slug"`
+	ID                 pgtype.UUID        `json:"id"`
+	ShortCode          string             `json:"short_code"`
+	SchoolID           pgtype.UUID        `json:"school_id"`
+	CampusID           pgtype.UUID        `json:"campus_id"`
+	Zone               string             `json:"zone"`
+	Channel            string             `json:"channel"`
+	AuthorID           pgtype.UUID        `json:"author_id"`
+	Anonymous          bool               `json:"anonymous"`
+	State              string             `json:"state"`
+	Pinned             bool               `json:"pinned"`
+	Locked             bool               `json:"locked"`
+	Title              string             `json:"title"`
+	Body               string             `json:"body"`
+	Tags               []string           `json:"tags"`
+	LinkedKind         string             `json:"linked_kind"`
+	LinkedID           pgtype.UUID        `json:"linked_id"`
+	LinkedExtAvailable bool               `json:"linked_ext_available"`
+	MutualAid          []byte             `json:"mutual_aid"`
+	LikeCount          int32              `json:"like_count"`
+	CommentCount       int32              `json:"comment_count"`
+	SearchTsv          interface{}        `json:"search_tsv"`
+	Revision           int32              `json:"revision"`
+	PublishedAt        pgtype.Timestamptz `json:"published_at"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+	SchoolSlug         string             `json:"school_slug"`
 }
 
 type CoreVisibleCourse struct {
@@ -648,6 +723,8 @@ type CoreVisibleReview struct {
 	TermID               pgtype.UUID        `json:"term_id"`
 	AuthorID             pgtype.UUID        `json:"author_id"`
 	Signed               bool               `json:"signed"`
+	TeacherReply         bool               `json:"teacher_reply"`
+	TeacherID            pgtype.UUID        `json:"teacher_id"`
 	State                string             `json:"state"`
 	Title                string             `json:"title"`
 	Body                 string             `json:"body"`
@@ -660,6 +737,7 @@ type CoreVisibleReview struct {
 	Upvotes              int32              `json:"upvotes"`
 	Downvotes            int32              `json:"downvotes"`
 	ReplyCount           int32              `json:"reply_count"`
+	SearchTsv            interface{}        `json:"search_tsv"`
 	Revision             int32              `json:"revision"`
 	PublishedAt          pgtype.Timestamptz `json:"published_at"`
 	CreatedAt            pgtype.Timestamptz `json:"created_at"`
@@ -714,7 +792,51 @@ type IdentityLegalConsent struct {
 	UserID      pgtype.UUID        `json:"user_id"`
 	DocumentKey string             `json:"document_key"`
 	Version     string             `json:"version"`
+	Digest      string             `json:"digest"`
+	Source      string             `json:"source"`
 	AcceptedAt  pgtype.Timestamptz `json:"accepted_at"`
+}
+
+type IdentityLegalConsentArchive struct {
+	AccountRef     string             `json:"account_ref"`
+	DocumentKey    string             `json:"document_key"`
+	Version        string             `json:"version"`
+	Digest         string             `json:"digest"`
+	AcceptedAt     pgtype.Timestamptz `json:"accepted_at"`
+	Source         string             `json:"source"`
+	ExpiresAt      pgtype.Timestamptz `json:"expires_at"`
+	LegalHoldUntil pgtype.Timestamptz `json:"legal_hold_until"`
+	LegalHoldRef   string             `json:"legal_hold_ref"`
+	DeleteAfter    pgtype.Timestamptz `json:"delete_after"`
+}
+
+type IdentityLegalReadingAttempt struct {
+	UserID    pgtype.UUID        `json:"user_id"`
+	Slug      string             `json:"slug"`
+	Locale    string             `json:"locale"`
+	Version   string             `json:"version"`
+	Digest    string             `json:"digest"`
+	StartedAt pgtype.Timestamptz `json:"started_at"`
+}
+
+type IdentityLegalReadingConfirmation struct {
+	UserID      pgtype.UUID        `json:"user_id"`
+	Slug        string             `json:"slug"`
+	Version     string             `json:"version"`
+	Locale      string             `json:"locale"`
+	Digest      string             `json:"digest"`
+	ConfirmedAt pgtype.Timestamptz `json:"confirmed_at"`
+}
+
+type IdentityProfileScreeningSetting struct {
+	Singleton       bool               `json:"singleton"`
+	NicknameEnabled bool               `json:"nickname_enabled"`
+	NicknameRule    string             `json:"nickname_rule"`
+	AvatarEnabled   bool               `json:"avatar_enabled"`
+	AvatarRule      string             `json:"avatar_rule"`
+	Revision        int32              `json:"revision"`
+	UpdatedBy       pgtype.UUID        `json:"updated_by"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 }
 
 type IdentitySession struct {
@@ -735,21 +857,28 @@ type IdentitySession struct {
 }
 
 type IdentityUser struct {
-	ID                 pgtype.UUID        `json:"id"`
-	Username           string             `json:"username"`
-	DisplayName        string             `json:"display_name"`
-	AvatarUrl          string             `json:"avatar_url"`
-	Bio                string             `json:"bio"`
-	PreferredSchool    string             `json:"preferred_school"`
-	PreferredLocale    string             `json:"preferred_locale"`
-	PrivacySettings    []byte             `json:"privacy_settings"`
-	UsernameChangedAt  pgtype.Timestamptz `json:"username_changed_at"`
-	ClosureRequestedAt pgtype.Timestamptz `json:"closure_requested_at"`
-	ClosureEffectiveAt pgtype.Timestamptz `json:"closure_effective_at"`
-	PasswordHash       pgtype.Text        `json:"password_hash"`
-	Status             string             `json:"status"`
-	CreatedAt          pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+	ID                     pgtype.UUID        `json:"id"`
+	Username               string             `json:"username"`
+	DisplayName            string             `json:"display_name"`
+	AvatarUrl              string             `json:"avatar_url"`
+	AvatarAssetID          pgtype.UUID        `json:"avatar_asset_id"`
+	PendingAvatarAssetID   pgtype.UUID        `json:"pending_avatar_asset_id"`
+	AvatarReviewState      string             `json:"avatar_review_state"`
+	PendingDisplayName     pgtype.Text        `json:"pending_display_name"`
+	DisplayNameReviewState string             `json:"display_name_review_state"`
+	ProfileRevision        int32              `json:"profile_revision"`
+	Bio                    string             `json:"bio"`
+	PreferredSchool        string             `json:"preferred_school"`
+	PreferredLocale        string             `json:"preferred_locale"`
+	PrivacySettings        []byte             `json:"privacy_settings"`
+	GroupCardConsent       []byte             `json:"group_card_consent"`
+	UsernameChangedAt      pgtype.Timestamptz `json:"username_changed_at"`
+	ClosureRequestedAt     pgtype.Timestamptz `json:"closure_requested_at"`
+	ClosureEffectiveAt     pgtype.Timestamptz `json:"closure_effective_at"`
+	PasswordHash           pgtype.Text        `json:"password_hash"`
+	Status                 string             `json:"status"`
+	CreatedAt              pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
 }
 
 type IdentityUserIdentity struct {
@@ -776,6 +905,52 @@ type PlatformAuditLog struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
+type PlatformFeedbackAttachment struct {
+	ID           pgtype.UUID        `json:"id"`
+	TicketID     pgtype.UUID        `json:"ticket_id"`
+	MessageID    pgtype.UUID        `json:"message_id"`
+	MediaAssetID pgtype.UUID        `json:"media_asset_id"`
+	Filename     string             `json:"filename"`
+	MimeType     string             `json:"mime_type"`
+	SizeBytes    int64              `json:"size_bytes"`
+	Status       string             `json:"status"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
+type PlatformFeedbackMessage struct {
+	ID             pgtype.UUID        `json:"id"`
+	TicketID       pgtype.UUID        `json:"ticket_id"`
+	Direction      string             `json:"direction"`
+	AuthorID       pgtype.UUID        `json:"author_id"`
+	Body           string             `json:"body"`
+	DeliveryState  string             `json:"delivery_state"`
+	IdempotencyKey pgtype.Text        `json:"idempotency_key"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+type PlatformFeedbackTicket struct {
+	ID                pgtype.UUID        `json:"id"`
+	TicketNo          string             `json:"ticket_no"`
+	Source            string             `json:"source"`
+	DedupeKey         pgtype.Text        `json:"dedupe_key"`
+	ReporterID        pgtype.UUID        `json:"reporter_id"`
+	SenderEmail       string             `json:"sender_email"`
+	ExternalMessageID string             `json:"external_message_id"`
+	AuthResults       string             `json:"auth_results"`
+	Suspicious        bool               `json:"suspicious"`
+	Category          string             `json:"category"`
+	Subject           string             `json:"subject"`
+	State             string             `json:"state"`
+	AssigneeID        pgtype.UUID        `json:"assignee_id"`
+	RelatedTaskID     pgtype.UUID        `json:"related_task_id"`
+	InternalNote      string             `json:"internal_note"`
+	Revision          int32              `json:"revision"`
+	ReceivedAt        pgtype.Timestamptz `json:"received_at"`
+	ClosedAt          pgtype.Timestamptz `json:"closed_at"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+}
+
 type PlatformIdempotencyReplay struct {
 	Scope          string             `json:"scope"`
 	IdempotencyKey string             `json:"idempotency_key"`
@@ -784,6 +959,40 @@ type PlatformIdempotencyReplay struct {
 	ResponseBody   []byte             `json:"response_body"`
 	ExpiresAt      pgtype.Timestamptz `json:"expires_at"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+type PlatformLegalDocument struct {
+	Slug            string             `json:"slug"`
+	Kind            string             `json:"kind"`
+	RequiresConsent bool               `json:"requires_consent"`
+	RequiresReading bool               `json:"requires_reading"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
+type PlatformLegalDocumentVersion struct {
+	ID                pgtype.UUID        `json:"id"`
+	Slug              string             `json:"slug"`
+	Version           string             `json:"version"`
+	Status            string             `json:"status"`
+	RequireReread     bool               `json:"require_reread"`
+	EffectiveDate     pgtype.Date        `json:"effective_date"`
+	Translations      []byte             `json:"translations"`
+	PublicationDigest string             `json:"publication_digest"`
+	VariableSnapshot  []byte             `json:"variable_snapshot"`
+	PublishedAt       pgtype.Timestamptz `json:"published_at"`
+	PublishedBy       pgtype.UUID        `json:"published_by"`
+	Revision          int32              `json:"revision"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+}
+
+type PlatformLegalVariable struct {
+	Key         string             `json:"key"`
+	Description string             `json:"description"`
+	Value       string             `json:"value"`
+	Revision    int32              `json:"revision"`
+	UpdatedBy   pgtype.UUID        `json:"updated_by"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
 type PlatformModerationDecision struct {
@@ -838,6 +1047,7 @@ type PlatformOauthApp struct {
 	RedirectUris   []string           `json:"redirect_uris"`
 	AllowedScopes  []string           `json:"allowed_scopes"`
 	GrantTypes     []string           `json:"grant_types"`
+	DailyQuota     int32              `json:"daily_quota"`
 	State          string             `json:"state"`
 	DecisionReason string             `json:"decision_reason"`
 	Revision       int32              `json:"revision"`
@@ -854,6 +1064,23 @@ type PlatformOauthCode struct {
 	SessionData   []byte             `json:"session_data"`
 	ExpiresAt     pgtype.Timestamptz `json:"expires_at"`
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
+type PlatformOauthDailyQuota struct {
+	AppID pgtype.UUID `json:"app_id"`
+	Day   pgtype.Date `json:"day"`
+	Used  int32       `json:"used"`
+}
+
+type PlatformOauthDeletionNotice struct {
+	ID              pgtype.UUID        `json:"id"`
+	AppID           pgtype.UUID        `json:"app_id"`
+	UserRef         string             `json:"user_ref"`
+	Reason          string             `json:"reason"`
+	Acknowledgement string             `json:"acknowledgement"`
+	AckNote         string             `json:"ack_note"`
+	AcknowledgedAt  pgtype.Timestamptz `json:"acknowledged_at"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 }
 
 type PlatformOauthPkce struct {

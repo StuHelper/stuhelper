@@ -23,5 +23,8 @@
   "search.votes.readable": "Contenido que he votado y puedo ver",
   "search.votes.review": "Reseña",
   "search.votes.title": "Mis votos",
-  "search.votes.up": "Útil"
+  "search.votes.up": "Útil",
+  "search.kinds.review": "Reseña",
+  "search.popular.title": "Popular en el campus",
+  "search.popular.empty": "Aún no hay suficiente actividad para el ranking."
 }

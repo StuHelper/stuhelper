@@ -5,7 +5,6 @@ import 'package:json_annotation/json_annotation.dart';
 import 'notification_box.dart';
 import 'notification_kind.dart';
 import 'notification_params.dart';
-import 'notification_target_kind.dart';
 import 'notification_target_status.dart';
 import 'notification_title_key.dart';
 
@@ -94,14 +93,8 @@ class Notification {
   @JsonKey(name: "target_id", required: true)
   final String? targetId;
 
-  @JsonKey(
-    name: "target_kind",
-    required: true,
-    disallowNullValue: true,
-    fromJson: Notification._read_targetKind,
-    toJson: Notification._write_targetKind,
-  )
-  final NotificationTargetKind targetKind;
+  @JsonKey(name: "target_kind", required: true, disallowNullValue: true)
+  final String targetKind;
 
   @JsonKey(
     name: "target_status",
@@ -153,11 +146,6 @@ class Notification {
       value == null ? null : DateTime.parse(value as String).toUtc();
 
   static Object? _write_readAt(DateTime? value) => value?.toUtc().toIso8601String();
-
-  static NotificationTargetKind _read_targetKind(Object? value) =>
-      NotificationTargetKind.fromJson(value);
-
-  static Object? _write_targetKind(NotificationTargetKind value) => value.toJson();
 
   static NotificationTargetStatus _read_targetStatus(Object? value) =>
       NotificationTargetStatus.fromJson(value);

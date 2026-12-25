@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import FavoriteButton from '../favorites/FavoriteButton.vue'
-import { PenLine } from 'lucide-vue-next'
+import { PenLine, Scale } from 'lucide-vue-next'
 import { useCapabilities } from '@stuhelper/vue-core'
 import StatisticsPanel from './StatisticsPanel.vue'
+import TeacherNotesPanel from './TeacherNotesPanel.vue'
 import ReviewEditor from './ReviewEditor.vue'
 import ReviewFeed from './ReviewFeed.vue'
+import { useCompareStore, useRecordCourseVisit } from '../compare/state'
 import type { Review } from './api'
 import { TabsContent } from 'reka-ui'
 import { hue } from '../../shared/hue'
@@ -50,6 +52,20 @@ const credits = computed(() => course.value?.credits ?? undefined)
 const biography = computed(() => teacher.value?.bio || course.value?.description)
 const { has } = useCapabilities()
 const canReadReviews = computed(() => has('reviews'))
+const compare = useCompareStore()
+const recordVisit = useRecordCourseVisit()
+let lastVisitedKey = ''
+watch(
+  () => [entryData.value?.school.slug, course.value?.short_code] as const,
+  ([schoolSlug, shortCode]) => {
+    if (kind !== 'course' || !schoolSlug || !shortCode) return
+    const key = `${schoolSlug}:${shortCode}`
+    if (key === lastVisitedKey) return
+    lastVisitedKey = key
+    recordVisit.mutate({ school: schoolSlug, short_code: shortCode })
+  },
+  { immediate: true },
+)
 const relatedTab = kind === 'course' ? 'teachers' : 'courses'
 const tabs = computed(() => [
   ...(canReadReviews.value
@@ -157,6 +173,27 @@ watch(
         </p>
         <template #actions>
           <FavoriteButton :kind="kind" :id="subject.id" />
+          <button
+            class="btn"
+            type="button"
+            :aria-pressed="compare.has(kind, subject.short_code)"
+            @click="
+              compare.toggle({
+                kind,
+                school: entryData.school.slug,
+                short_code: subject.short_code,
+                id: subject.id,
+                name: subject.name,
+              })
+            "
+          >
+            <Scale aria-hidden="true" />
+            {{
+              compare.has(kind, subject.short_code)
+                ? t('compare.added')
+                : t('compare.add')
+            }}
+          </button>
           <RouterLink
             v-for="action in actions"
             :key="action.path"
@@ -207,6 +244,11 @@ watch(
               :target-id="subject.id"
               :school-id="entryData.school.slug"
               :name="subject.name"
+            />
+            <TeacherNotesPanel
+              v-if="canReadReviews && course"
+              :school="entryData.school.slug"
+              :code="course.short_code"
             />
             <section class="section">
               <TabBar

@@ -23,5 +23,8 @@
   "search.votes.readable": "المحتوى المتاح الذي صوّتُّ عليه",
   "search.votes.review": "تقييم",
   "search.votes.title": "تصويتاتي",
-  "search.votes.up": "مفيد"
+  "search.votes.up": "مفيد",
+  "search.kinds.review": "تقييم",
+  "search.popular.title": "الأكثر رواجاً في الحرم",
+  "search.popular.empty": "لا يوجد نشاط كافٍ لتصنيف الأكثر رواجاً بعد."
 }
