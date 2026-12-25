@@ -488,6 +488,7 @@ const messagesenUS = <String, String>{
   "error.consent_required": "Accept the current terms of use to continue",
   "error.csrf": "Request verification failed. Refresh the page.",
   "error.eligibility_required": "You do not meet the eligibility requirements for this action.",
+  "error.encryption_unavailable": "Storage encryption is temporarily unavailable. Please try again later.",
   "error.entitlement_required": "An entitlement is required to access this resource.",
   "error.forbidden": "Access denied",
   "error.guard_challenge": "Complete the security check",

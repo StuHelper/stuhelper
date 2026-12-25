@@ -44,17 +44,18 @@ counts AS (SELECT blob_id,count(*) n FROM released GROUP BY blob_id),
 WITH abandoned AS (
  UPDATE core.media_blobs SET state='deleting',updated_at=now()-interval '11 minutes' WHERE id=sqlc.arg(id)::text::uuid
     AND state='uploading'
- RETURNING storage_driver,sha256)
- SELECT pg_notify('stuhelper_media_blob',storage_driver||':'||sha256) FROM abandoned;
+ RETURNING storage_driver,protection_class,sha256)
+ SELECT pg_notify('stuhelper_media_blob',storage_driver||':'||protection_class||':'||sha256) FROM abandoned;
 
 -- name: LockMediaBlob :one
-SELECT id::text,state FROM core.media_blobs WHERE storage_driver=sqlc.arg(driver)::text AND sha256=sqlc.arg(sha)::text
+SELECT id::text,state FROM core.media_blobs WHERE storage_driver=sqlc.arg(driver)::text
+    AND protection_class=sqlc.arg(protection_class)::text AND sha256=sqlc.arg(sha)::text
     AND state IN ('ready','uploading') FOR UPDATE;
 
 -- name: CreateMediaBlob :one
-WITH b AS (SELECT uuidv7() AS id) INSERT INTO core.media_blobs(id,storage_driver,object_key,sha256,size_bytes,mime_type,state)
+WITH b AS (SELECT uuidv7() AS id) INSERT INTO core.media_blobs(id,storage_driver,object_key,sha256,size_bytes,protection_class,stored_size_bytes,mime_type,state)
  SELECT id,sqlc.arg(driver)::text,'blobs/'||left(sqlc.arg(sha)::text,2)||'/'||id::text,sqlc.arg(sha)::text,sqlc.arg(size)::bigint,
-    sqlc.arg(mime)::text,'uploading' FROM b ON CONFLICT DO NOTHING RETURNING id::text,object_key;
+    sqlc.arg(protection_class)::text,sqlc.arg(stored_size)::bigint,sqlc.arg(mime)::text,'uploading' FROM b ON CONFLICT DO NOTHING RETURNING id::text,object_key;
 
 -- name: CompleteMediaUpload :one
 UPDATE core.media_uploads SET state='ready',uploaded_bytes=declared_size,expected_sha256=sqlc.arg(sha)::text,
@@ -90,7 +91,7 @@ UPDATE core.media_blobs SET state='deleting',updated_at=now() WHERE id=(
     AND b.updated_at<now()-interval '2 hours'))
  AND NOT EXISTS (SELECT FROM core.media_assets a WHERE a.blob_id=b.id AND a.state<>'deleted') LIMIT 1 FOR UPDATE SKIP LOCKED)
     RETURNING id::text,object_key,
- coalesce(CASE WHEN old.state='uploading' THEN pg_notify('stuhelper_media_blob',storage_driver||':'||sha256) END::text, '')::text AS notified;
+ coalesce(CASE WHEN old.state='uploading' THEN pg_notify('stuhelper_media_blob',storage_driver||':'||protection_class||':'||sha256) END::text, '')::text AS notified;
 
 -- name: MarkBlobDeleted :exec
 UPDATE core.media_blobs SET state='deleted',updated_at=now() WHERE id=sqlc.arg(id)::text::uuid AND state='deleting';
@@ -114,6 +115,7 @@ SELECT uuidv7()::text;
 SELECT b.id::text AS id,a.mime_type FROM core.media_assets a JOIN core.media_blobs b ON b.id=a.blob_id
     WHERE a.owner_id=sqlc.arg(uid)::text::uuid AND a.purpose=sqlc.arg(purpose)::text AND a.state IN ('staging','active')
     AND b.sha256=sqlc.arg(sha)::text AND b.size_bytes=sqlc.arg(size)::bigint AND b.storage_driver=sqlc.arg(driver)::text
+    AND b.protection_class=sqlc.arg(protection_class)::text
     AND b.state='ready' LIMIT 1 FOR UPDATE OF b;
 
 -- name: CountOpenUploads :one
@@ -130,7 +132,7 @@ INSERT INTO core.media_uploads(id,owner_id,school_id,purpose,filename,declared_s
 -- name: CreateMediaAsset :one
 WITH ref AS (UPDATE core.media_blobs SET ref_count=ref_count+1,state='ready',updated_at=now() WHERE id=sqlc.arg(blob)::text::uuid
     AND state IN ('ready','uploading')
- RETURNING *,CASE WHEN old.state='uploading' THEN pg_notify('stuhelper_media_blob',storage_driver||':'||sha256) END)
+ RETURNING *,CASE WHEN old.state='uploading' THEN pg_notify('stuhelper_media_blob',storage_driver||':'||protection_class||':'||sha256) END)
  INSERT INTO core.media_assets(owner_id,blob_id,purpose,filename,mime_type,size_bytes,sha256,state)
     SELECT nullif(sqlc.arg(uid)::text,'')::uuid,id,sqlc.arg(purpose)::text,sqlc.arg(filename)::text,
     sqlc.arg(mime)::text,size_bytes,sha256,'staging' FROM ref RETURNING id::text;
@@ -138,7 +140,7 @@ WITH ref AS (UPDATE core.media_blobs SET ref_count=ref_count+1,state='ready',upd
 -- name: CreateSystemMediaAsset :one
 WITH ref AS (UPDATE core.media_blobs SET ref_count=ref_count+1,state='ready',updated_at=now() WHERE id=sqlc.arg(blob)::text::uuid
     AND state IN ('ready','uploading')
- RETURNING *,CASE WHEN old.state='uploading' THEN pg_notify('stuhelper_media_blob',storage_driver||':'||sha256) END)
+ RETURNING *,CASE WHEN old.state='uploading' THEN pg_notify('stuhelper_media_blob',storage_driver||':'||protection_class||':'||sha256) END)
  INSERT INTO core.media_assets(owner_id,blob_id,purpose,filename,mime_type,size_bytes,sha256,state,module,target_id)
     SELECT NULL,id,sqlc.arg(purpose)::text,sqlc.arg(filename)::text,
     sqlc.arg(mime)::text,size_bytes,sha256,'active',sqlc.arg(module)::text,sqlc.arg(target_id)::text::uuid FROM ref RETURNING id::text;

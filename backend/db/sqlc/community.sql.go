@@ -113,7 +113,7 @@ func (q *Queries) CommunityAuthor(ctx context.Context, uid string) (CommunityAut
 }
 
 const communityImage = `-- name: CommunityImage :one
-SELECT s.slug,coalesce(c.slug,'')::text AS campus,b.object_key,m.mime_type,b.size_bytes,b.storage_driver
+SELECT b.id::text AS blob_id,s.slug,coalesce(c.slug,'')::text AS campus,b.object_key,m.mime_type,b.size_bytes,b.storage_driver
  FROM core.community_posts p JOIN core.schools s ON s.id=p.school_id LEFT JOIN core.campuses c ON c.id=p.campus_id
  JOIN core.community_post_images i ON i.post_id=p.id JOIN core.media_assets m ON m.id=i.media_asset_id
     JOIN core.media_blobs b ON b.id=m.blob_id
@@ -132,6 +132,7 @@ type CommunityImageParams struct {
 }
 
 type CommunityImageRow struct {
+	BlobID        string `json:"blob_id"`
 	Slug          string `json:"slug"`
 	Campus        string `json:"campus"`
 	ObjectKey     string `json:"object_key"`
@@ -149,6 +150,7 @@ func (q *Queries) CommunityImage(ctx context.Context, arg CommunityImageParams) 
 	)
 	var i CommunityImageRow
 	err := row.Scan(
+		&i.BlobID,
 		&i.Slug,
 		&i.Campus,
 		&i.ObjectKey,

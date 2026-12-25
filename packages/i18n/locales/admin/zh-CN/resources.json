@@ -13,6 +13,7 @@
   "page.moderation.taskKind.resource_report": "资料举报",
   "permission.resources.manage": "管理资料分类与目录",
   "permission.resources.moderate": "管理课程资料",
+  "permission.storage.manage": "管理存储密钥轮换",
   "permission.storage.read": "查看存储状态",
   "policies.archive": "压缩包",
   "policies.code": "源代码",
@@ -93,5 +94,19 @@
   "resources.zip": "打包下载",
   "resources.addLanguage": "+ 添加语言",
   "resources.preview": "预览",
-  "resources.confirmDelete": "确定删除此目录吗？"
+  "resources.confirmDelete": "确定删除此目录吗？",
+  "resources.encryption": "静态加密",
+  "resources.encryptionEnabled": "已启用",
+  "resources.encryptionDisabled": "未启用",
+  "resources.activeKeyId": "活跃密钥指纹",
+  "resources.restrictedBlobs": "受保护加密对象数",
+  "resources.pendingRewrap": "待轮换信封数",
+  "resources.replicas": "托管多副本状态",
+  "resources.replicasHealthy": "健康副本",
+  "resources.replicasDraining": "排空迁移中",
+  "resources.replicasCorrupt": "异常待修复",
+  "resources.rewrapTitle": "密钥信封在线轮换",
+  "resources.rewrapHint": "仅原地重包裹数据密钥信封，无需重传底层大文件。",
+  "resources.rewrapAction": "轮换数据加密信封",
+  "resources.rewrapDone": "已完成信封轮换，本次重包裹 {count} 个对象，剩余 {remaining} 个。"
 }

@@ -74,16 +74,15 @@ type downloadTicketInput struct {
 }
 
 type object struct {
-	key, name, mime, school, code string
-	driver                        objectstore.Driver
-	size                          int64
+	blobID, key, name, mime, school, code, driverKind string
+	size                                              int64
 }
 type lookup struct{ id, code, school, version, resource string }
 
 // A version may be withdrawn while earlier ZIP entries are being sent.
 // Check the current grant against the exact immutable object from preflight.
 func checkPackageFile(ctx context.Context, q *sqlc.Queries, id, school string, o object) error {
-	ok, err := q.CheckPackageFile(ctx, sqlc.CheckPackageFileParams{ID: id, School: school, ObjectKey: o.key, Driver: o.driver.Kind()})
+	ok, err := q.CheckPackageFile(ctx, sqlc.CheckPackageFileParams{ID: id, School: school, ObjectKey: o.key, Driver: o.driverKind})
 	if err != nil {
 		return err
 	}
@@ -93,19 +92,20 @@ func checkPackageFile(ctx context.Context, q *sqlc.Queries, id, school string, o
 	return nil
 }
 
-func (e *Extension) resolve(ctx context.Context, q *sqlc.Queries, i lookup) (object, error) {
+func (e *Extension) resolve(ctx context.Context, a *app.API, i lookup) (object, error) {
 	var o object
-	row, err := q.ResolveResourceFile(ctx, sqlc.ResolveResourceFileParams{
+	row, err := a.Queries().ResolveResourceFile(ctx, sqlc.ResolveResourceFileParams{
 		ID:       i.id,
 		Version:  i.version,
 		Code:     i.code,
 		School:   i.school,
 		Resource: i.resource,
 	})
-	o.key, o.name, o.mime, o.size = row.ObjectKey, row.DisplayName, row.MimeType, row.SizeBytes
+	o.blobID, o.key, o.name, o.mime, o.size = row.BlobID, row.ObjectKey, row.DisplayName, row.MimeType, row.SizeBytes
 	s, c, driver := row.Slug, row.Campus, row.StorageDriver
 	o.school = s
 	o.code = row.ShortCode
+	o.driverKind = driver
 	if err != nil {
 		return o, app.ResourceError(err)
 	}
@@ -121,12 +121,7 @@ func (e *Extension) resolve(ctx context.Context, q *sqlc.Queries, i lookup) (obj
 	if !attachment.ValidName(o.name) {
 		return o, app.NotFound()
 	}
-	var ok bool
-	o.driver, ok = e.Storage.ForDriver(driver)
-	if !ok {
-		return o, app.ResourceError(objectstore.MissingDriver(driver))
-	}
-	n, err := o.driver.Stat(ctx, o.key)
+	n, err := e.Storage.StatBlob(ctx, a.Pool(), o.blobID)
 	if errors.Is(err, objectstore.ErrNotFound) {
 		return o, app.NotFound()
 	}
@@ -163,7 +158,7 @@ func parseRange(s string, n int64) (int64, int64, error) {
 }
 
 func (e *Extension) serve(ctx context.Context, a *app.API, opID string, i lookup, span string, inline bool) (*huma.StreamResponse, error) {
-	o, err := e.resolve(ctx, a.Queries(), i)
+	o, err := e.resolve(ctx, a, i)
 	if err != nil {
 		return nil, err
 	}
@@ -207,7 +202,7 @@ func (e *Extension) serve(ctx context.Context, a *app.API, opID string, i lookup
 			Inline:       inline,
 			Principal:    app.Current(ctx),
 		}, func() (io.ReadCloser, error) {
-			return o.driver.Open(ctx, o.key)
+			return e.Storage.OpenBlob(ctx, a.Pool(), o.blobID)
 		})
 		if err != nil {
 			return nil, err
@@ -241,9 +236,9 @@ func (e *Extension) serve(ctx context.Context, a *app.API, opID string, i lookup
 	}
 	var f io.ReadCloser
 	if span != "" {
-		f, err = o.driver.OpenRange(ctx, o.key, start, n)
+		f, err = e.Storage.OpenBlobRange(ctx, a.Pool(), o.blobID, start, n)
 	} else {
-		f, err = o.driver.Open(ctx, o.key)
+		f, err = e.Storage.OpenBlob(ctx, a.Pool(), o.blobID)
 	}
 	if errors.Is(err, objectstore.ErrNotFound) {
 		return nil, app.NotFound()
@@ -268,7 +263,7 @@ func streamOp(path, id string) huma.Operation {
 	}
 	return huma.Operation{Method: "GET", Path: path, OperationID: id, MaxBodyBytes: -1, BodyReadTimeout: -1, Responses: responses}
 }
-func (e *Extension) validatePackage(ctx context.Context, q *sqlc.Queries, school string, ids []string) ([]object, error) {
+func (e *Extension) validatePackage(ctx context.Context, a *app.API, school string, ids []string) ([]object, error) {
 	objects := make([]object, 0, len(ids))
 	if len(ids) < 1 || len(ids) > 50 {
 		return nil, app.Invalid()
@@ -278,7 +273,7 @@ func (e *Extension) validatePackage(ctx context.Context, q *sqlc.Queries, school
 		if !uuidPattern.MatchString(id) {
 			return nil, app.Invalid()
 		}
-		o, err := e.resolve(ctx, q, lookup{id: id, school: school})
+		o, err := e.resolve(ctx, a, lookup{id: id, school: school})
 		if err != nil {
 			return nil, err
 		}
@@ -345,7 +340,7 @@ func (e *Extension) createPackage(ctx context.Context, a *app.API, i *packageInp
 	if !errors.Is(err, needStat) {
 		return sign(result, err)
 	}
-	objects, err := e.validatePackage(ctx, a.Queries(), i.School, i.Body.IDs)
+	objects, err := e.validatePackage(ctx, a, i.School, i.Body.IDs)
 	if err != nil {
 		return packageResult{}, err
 	}
@@ -353,7 +348,7 @@ func (e *Extension) createPackage(ctx context.Context, a *app.API, i *packageInp
 	drivers := make([]string, len(objects))
 	for j, o := range objects {
 		keys[j] = o.key
-		drivers[j] = o.driver.Kind()
+		drivers[j] = o.driverKind
 	}
 
 	// Another request may have committed a replay, consumed the quota or
@@ -404,7 +399,7 @@ func (e *Extension) transfers(a *app.API) {
 		return e.serve(ctx, a, "previewResourceFile", lookup{id: i.ID, code: i.Code, school: i.School}, i.Range, true)
 	})
 	app.Register(a, op("POST", base+"/{short_code}/files/{file_id}/download-ticket", "createResourceFileDownloadTicket"), write, func(ctx context.Context, i *downloadTicketInput) (*out[downloadTicketResult], error) {
-		o, err := e.resolve(ctx, a.Queries(), lookup{id: i.ID, code: i.Code, school: i.School})
+		o, err := e.resolve(ctx, a, lookup{id: i.ID, code: i.Code, school: i.School})
 		if err != nil {
 			return nil, err
 		}
@@ -435,7 +430,7 @@ func (e *Extension) transfers(a *app.API) {
 		if err != nil {
 			return nil, app.ResourceError(err)
 		}
-		objects, err := e.validatePackage(ctx, a.Queries(), i.School, ids)
+		objects, err := e.validatePackage(ctx, a, i.School, ids)
 		if err != nil {
 			return nil, err
 		}
@@ -483,7 +478,7 @@ func (e *Extension) transfers(a *app.API) {
 					InPackage:    true,
 					Principal:    principal,
 				}, func() (io.ReadCloser, error) {
-					return o.driver.Open(ctx, o.key)
+					return e.Storage.OpenBlob(ctx, a.Pool(), o.blobID)
 				})
 				if err != nil {
 					return err
@@ -493,7 +488,7 @@ func (e *Extension) transfers(a *app.API) {
 					entrySize = res.Size
 					onFinish = res.OnFinish
 				} else {
-					src, err = o.driver.Open(ctx, o.key)
+					src, err = e.Storage.OpenBlob(ctx, a.Pool(), o.blobID)
 					if err != nil {
 						return err
 					}

@@ -9,6 +9,735 @@ import (
 	"context"
 )
 
+const countPendingRewrapEnvelopes = `-- name: CountPendingRewrapEnvelopes :one
+SELECT count(*)::bigint
+FROM core.storage_envelopes e
+JOIN core.media_blobs b ON b.id = e.blob_id
+WHERE e.key_id <> $1::text
+  AND b.state IN ('uploading', 'ready')
+`
+
+func (q *Queries) CountPendingRewrapEnvelopes(ctx context.Context, activeKeyID string) (int64, error) {
+	row := q.db.QueryRow(ctx, countPendingRewrapEnvelopes, activeKeyID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const getBlobForRead = `-- name: GetBlobForRead :one
+SELECT
+    b.id::text AS id,
+    b.storage_driver,
+    b.object_key,
+    b.sha256,
+    b.size_bytes,
+    b.protection_class,
+    b.stored_size_bytes,
+    b.state,
+    coalesce(e.format_version, 0)::smallint AS format_version,
+    coalesce(e.cipher_suite, 0)::smallint AS cipher_suite,
+    coalesce(e.chunk_size, 0)::int AS chunk_size,
+    coalesce(e.key_id, '')::text AS key_id,
+    e.nonce_prefix,
+    e.wrapped_dek,
+    coalesce(e.header_sha256, '')::text AS header_sha256
+FROM core.media_blobs b
+LEFT JOIN core.storage_envelopes e ON e.blob_id = b.id
+WHERE b.id = $1::text::uuid
+`
+
+type GetBlobForReadRow struct {
+	ID              string `json:"id"`
+	StorageDriver   string `json:"storage_driver"`
+	ObjectKey       string `json:"object_key"`
+	Sha256          string `json:"sha256"`
+	SizeBytes       int64  `json:"size_bytes"`
+	ProtectionClass string `json:"protection_class"`
+	StoredSizeBytes int64  `json:"stored_size_bytes"`
+	State           string `json:"state"`
+	FormatVersion   int16  `json:"format_version"`
+	CipherSuite     int16  `json:"cipher_suite"`
+	ChunkSize       int32  `json:"chunk_size"`
+	KeyID           string `json:"key_id"`
+	NoncePrefix     []byte `json:"nonce_prefix"`
+	WrappedDek      []byte `json:"wrapped_dek"`
+	HeaderSha256    string `json:"header_sha256"`
+}
+
+func (q *Queries) GetBlobForRead(ctx context.Context, blobID string) (GetBlobForReadRow, error) {
+	row := q.db.QueryRow(ctx, getBlobForRead, blobID)
+	var i GetBlobForReadRow
+	err := row.Scan(
+		&i.ID,
+		&i.StorageDriver,
+		&i.ObjectKey,
+		&i.Sha256,
+		&i.SizeBytes,
+		&i.ProtectionClass,
+		&i.StoredSizeBytes,
+		&i.State,
+		&i.FormatVersion,
+		&i.CipherSuite,
+		&i.ChunkSize,
+		&i.KeyID,
+		&i.NoncePrefix,
+		&i.WrappedDek,
+		&i.HeaderSha256,
+	)
+	return i, err
+}
+
+const insertManagedStorageReplica = `-- name: InsertManagedStorageReplica :one
+INSERT INTO core.storage_replicas(
+    blob_id, pool_kind, node_id, driver_kind, remote_key, remote_revision, stored_size_bytes, state
+)
+SELECT
+    b.id,
+    'managed',
+    $1::text,
+    $2::text,
+    $3::text,
+    '',
+    b.stored_size_bytes,
+    'syncing'
+FROM core.media_blobs b
+WHERE b.id = $4::text::uuid
+  AND b.protection_class = 'restricted'
+  AND b.state = 'ready'
+ON CONFLICT (blob_id, pool_kind, node_id) DO UPDATE SET
+    driver_kind = EXCLUDED.driver_kind,
+    remote_key = EXCLUDED.remote_key,
+    remote_revision = '',
+    stored_size_bytes = EXCLUDED.stored_size_bytes,
+    state = 'syncing',
+    last_error_code = '',
+    updated_at = now()
+WHERE core.storage_replicas.state IN ('corrupt', 'deleted')
+RETURNING id::text
+`
+
+type InsertManagedStorageReplicaParams struct {
+	NodeID     string `json:"node_id"`
+	DriverKind string `json:"driver_kind"`
+	RemoteKey  string `json:"remote_key"`
+	BlobID     string `json:"blob_id"`
+}
+
+func (q *Queries) InsertManagedStorageReplica(ctx context.Context, arg InsertManagedStorageReplicaParams) (string, error) {
+	row := q.db.QueryRow(ctx, insertManagedStorageReplica,
+		arg.NodeID,
+		arg.DriverKind,
+		arg.RemoteKey,
+		arg.BlobID,
+	)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertStorageEnvelope = `-- name: InsertStorageEnvelope :exec
+INSERT INTO core.storage_envelopes(
+    blob_id, format_version, cipher_suite, chunk_size, key_id, nonce_prefix, wrapped_dek, header_sha256
+)
+SELECT
+    b.id,
+    $1::smallint,
+    $2::smallint,
+    $3::int,
+    $4::text,
+    $5::bytea,
+    $6::bytea,
+    $7::text
+FROM core.media_blobs b
+WHERE b.id = $8::text::uuid
+  AND b.protection_class = 'restricted'
+ON CONFLICT (blob_id) DO NOTHING
+`
+
+type InsertStorageEnvelopeParams struct {
+	FormatVersion int16  `json:"format_version"`
+	CipherSuite   int16  `json:"cipher_suite"`
+	ChunkSize     int32  `json:"chunk_size"`
+	KeyID         string `json:"key_id"`
+	NoncePrefix   []byte `json:"nonce_prefix"`
+	WrappedDek    []byte `json:"wrapped_dek"`
+	HeaderSha256  string `json:"header_sha256"`
+	BlobID        string `json:"blob_id"`
+}
+
+func (q *Queries) InsertStorageEnvelope(ctx context.Context, arg InsertStorageEnvelopeParams) error {
+	_, err := q.db.Exec(ctx, insertStorageEnvelope,
+		arg.FormatVersion,
+		arg.CipherSuite,
+		arg.ChunkSize,
+		arg.KeyID,
+		arg.NoncePrefix,
+		arg.WrappedDek,
+		arg.HeaderSha256,
+		arg.BlobID,
+	)
+	return err
+}
+
+const listActiveBlobReplicas = `-- name: ListActiveBlobReplicas :many
+SELECT
+    id::text AS id,
+    pool_kind,
+    node_id,
+    driver_kind,
+    remote_key,
+    stored_size_bytes,
+    state
+FROM core.storage_replicas
+WHERE blob_id = $1::text::uuid
+  AND state <> 'deleted'
+ORDER BY CASE WHEN pool_kind = 'primary' THEN 0 ELSE 1 END, id ASC
+`
+
+type ListActiveBlobReplicasRow struct {
+	ID              string `json:"id"`
+	PoolKind        string `json:"pool_kind"`
+	NodeID          string `json:"node_id"`
+	DriverKind      string `json:"driver_kind"`
+	RemoteKey       string `json:"remote_key"`
+	StoredSizeBytes int64  `json:"stored_size_bytes"`
+	State           string `json:"state"`
+}
+
+func (q *Queries) ListActiveBlobReplicas(ctx context.Context, blobID string) ([]ListActiveBlobReplicasRow, error) {
+	rows, err := q.db.Query(ctx, listActiveBlobReplicas, blobID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListActiveBlobReplicasRow
+	for rows.Next() {
+		var i ListActiveBlobReplicasRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PoolKind,
+			&i.NodeID,
+			&i.DriverKind,
+			&i.RemoteKey,
+			&i.StoredSizeBytes,
+			&i.State,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDrainingReplicas = `-- name: ListDrainingReplicas :many
+SELECT
+    r.id::text AS replica_id,
+    r.blob_id::text AS blob_id,
+    r.node_id,
+    r.driver_kind,
+    r.remote_key,
+    r.stored_size_bytes,
+    b.storage_driver,
+    b.object_key,
+    b.sha256,
+    b.size_bytes,
+    b.state AS blob_state,
+    coalesce(e.format_version, 0)::smallint AS format_version,
+    coalesce(e.cipher_suite, 0)::smallint AS cipher_suite,
+    coalesce(e.chunk_size, 0)::int AS chunk_size,
+    coalesce(e.key_id, '')::text AS key_id,
+    e.nonce_prefix,
+    e.wrapped_dek,
+    coalesce(e.header_sha256, '')::text AS header_sha256
+FROM core.storage_replicas r
+JOIN core.media_blobs b ON b.id = r.blob_id
+LEFT JOIN core.storage_envelopes e ON e.blob_id = b.id
+WHERE r.pool_kind = 'managed'
+  AND r.state = 'draining'
+  AND ($1::text = '' OR r.node_id = $1::text)
+ORDER BY r.id ASC
+LIMIT $2::int
+`
+
+type ListDrainingReplicasParams struct {
+	NodeID     string `json:"node_id"`
+	BatchLimit int32  `json:"batch_limit"`
+}
+
+type ListDrainingReplicasRow struct {
+	ReplicaID       string `json:"replica_id"`
+	BlobID          string `json:"blob_id"`
+	NodeID          string `json:"node_id"`
+	DriverKind      string `json:"driver_kind"`
+	RemoteKey       string `json:"remote_key"`
+	StoredSizeBytes int64  `json:"stored_size_bytes"`
+	StorageDriver   string `json:"storage_driver"`
+	ObjectKey       string `json:"object_key"`
+	Sha256          string `json:"sha256"`
+	SizeBytes       int64  `json:"size_bytes"`
+	BlobState       string `json:"blob_state"`
+	FormatVersion   int16  `json:"format_version"`
+	CipherSuite     int16  `json:"cipher_suite"`
+	ChunkSize       int32  `json:"chunk_size"`
+	KeyID           string `json:"key_id"`
+	NoncePrefix     []byte `json:"nonce_prefix"`
+	WrappedDek      []byte `json:"wrapped_dek"`
+	HeaderSha256    string `json:"header_sha256"`
+}
+
+func (q *Queries) ListDrainingReplicas(ctx context.Context, arg ListDrainingReplicasParams) ([]ListDrainingReplicasRow, error) {
+	rows, err := q.db.Query(ctx, listDrainingReplicas, arg.NodeID, arg.BatchLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDrainingReplicasRow
+	for rows.Next() {
+		var i ListDrainingReplicasRow
+		if err := rows.Scan(
+			&i.ReplicaID,
+			&i.BlobID,
+			&i.NodeID,
+			&i.DriverKind,
+			&i.RemoteKey,
+			&i.StoredSizeBytes,
+			&i.StorageDriver,
+			&i.ObjectKey,
+			&i.Sha256,
+			&i.SizeBytes,
+			&i.BlobState,
+			&i.FormatVersion,
+			&i.CipherSuite,
+			&i.ChunkSize,
+			&i.KeyID,
+			&i.NoncePrefix,
+			&i.WrappedDek,
+			&i.HeaderSha256,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listHealthyBlobReplicas = `-- name: ListHealthyBlobReplicas :many
+SELECT
+    id::text AS id,
+    pool_kind,
+    node_id,
+    driver_kind,
+    remote_key,
+    stored_size_bytes
+FROM core.storage_replicas
+WHERE blob_id = $1::text::uuid
+  AND state = 'healthy'
+ORDER BY CASE WHEN pool_kind = 'primary' THEN 0 ELSE 1 END, verified_at DESC NULLS LAST, id ASC
+`
+
+type ListHealthyBlobReplicasRow struct {
+	ID              string `json:"id"`
+	PoolKind        string `json:"pool_kind"`
+	NodeID          string `json:"node_id"`
+	DriverKind      string `json:"driver_kind"`
+	RemoteKey       string `json:"remote_key"`
+	StoredSizeBytes int64  `json:"stored_size_bytes"`
+}
+
+func (q *Queries) ListHealthyBlobReplicas(ctx context.Context, blobID string) ([]ListHealthyBlobReplicasRow, error) {
+	rows, err := q.db.Query(ctx, listHealthyBlobReplicas, blobID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListHealthyBlobReplicasRow
+	for rows.Next() {
+		var i ListHealthyBlobReplicasRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PoolKind,
+			&i.NodeID,
+			&i.DriverKind,
+			&i.RemoteKey,
+			&i.StoredSizeBytes,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOrphanReplicasForGC = `-- name: ListOrphanReplicasForGC :many
+SELECT
+    r.id::text AS replica_id,
+    r.blob_id::text AS blob_id,
+    r.pool_kind,
+    r.node_id,
+    r.driver_kind,
+    r.remote_key
+FROM core.storage_replicas r
+JOIN core.media_blobs b ON b.id = r.blob_id
+WHERE r.state <> 'deleted'
+  AND b.state IN ('deleting', 'deleted')
+  AND ($1::text = '' OR r.blob_id = nullif($1::text, '')::uuid)
+ORDER BY CASE WHEN r.pool_kind = 'managed' THEN 0 ELSE 1 END, r.id ASC
+LIMIT $2::int
+`
+
+type ListOrphanReplicasForGCParams struct {
+	BlobID     string `json:"blob_id"`
+	BatchLimit int32  `json:"batch_limit"`
+}
+
+type ListOrphanReplicasForGCRow struct {
+	ReplicaID  string `json:"replica_id"`
+	BlobID     string `json:"blob_id"`
+	PoolKind   string `json:"pool_kind"`
+	NodeID     string `json:"node_id"`
+	DriverKind string `json:"driver_kind"`
+	RemoteKey  string `json:"remote_key"`
+}
+
+func (q *Queries) ListOrphanReplicasForGC(ctx context.Context, arg ListOrphanReplicasForGCParams) ([]ListOrphanReplicasForGCRow, error) {
+	rows, err := q.db.Query(ctx, listOrphanReplicasForGC, arg.BlobID, arg.BatchLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOrphanReplicasForGCRow
+	for rows.Next() {
+		var i ListOrphanReplicasForGCRow
+		if err := rows.Scan(
+			&i.ReplicaID,
+			&i.BlobID,
+			&i.PoolKind,
+			&i.NodeID,
+			&i.DriverKind,
+			&i.RemoteKey,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReplicasForVerification = `-- name: ListReplicasForVerification :many
+SELECT
+    r.id::text AS replica_id,
+    r.blob_id::text AS blob_id,
+    r.pool_kind,
+    r.node_id,
+    r.driver_kind,
+    r.remote_key,
+    r.stored_size_bytes,
+    b.sha256,
+    b.size_bytes,
+    e.format_version,
+    e.cipher_suite,
+    e.chunk_size,
+    e.key_id,
+    e.nonce_prefix,
+    e.wrapped_dek,
+    e.header_sha256
+FROM core.storage_replicas r
+JOIN core.media_blobs b ON b.id = r.blob_id
+JOIN core.storage_envelopes e ON e.blob_id = b.id
+WHERE r.state = 'healthy'
+  AND b.protection_class = 'restricted'
+  AND b.state = 'ready'
+ORDER BY r.verified_at ASC NULLS FIRST, r.id ASC
+LIMIT $1::int
+`
+
+type ListReplicasForVerificationRow struct {
+	ReplicaID       string `json:"replica_id"`
+	BlobID          string `json:"blob_id"`
+	PoolKind        string `json:"pool_kind"`
+	NodeID          string `json:"node_id"`
+	DriverKind      string `json:"driver_kind"`
+	RemoteKey       string `json:"remote_key"`
+	StoredSizeBytes int64  `json:"stored_size_bytes"`
+	Sha256          string `json:"sha256"`
+	SizeBytes       int64  `json:"size_bytes"`
+	FormatVersion   int16  `json:"format_version"`
+	CipherSuite     int16  `json:"cipher_suite"`
+	ChunkSize       int32  `json:"chunk_size"`
+	KeyID           string `json:"key_id"`
+	NoncePrefix     []byte `json:"nonce_prefix"`
+	WrappedDek      []byte `json:"wrapped_dek"`
+	HeaderSha256    string `json:"header_sha256"`
+}
+
+func (q *Queries) ListReplicasForVerification(ctx context.Context, batchLimit int32) ([]ListReplicasForVerificationRow, error) {
+	rows, err := q.db.Query(ctx, listReplicasForVerification, batchLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListReplicasForVerificationRow
+	for rows.Next() {
+		var i ListReplicasForVerificationRow
+		if err := rows.Scan(
+			&i.ReplicaID,
+			&i.BlobID,
+			&i.PoolKind,
+			&i.NodeID,
+			&i.DriverKind,
+			&i.RemoteKey,
+			&i.StoredSizeBytes,
+			&i.Sha256,
+			&i.SizeBytes,
+			&i.FormatVersion,
+			&i.CipherSuite,
+			&i.ChunkSize,
+			&i.KeyID,
+			&i.NoncePrefix,
+			&i.WrappedDek,
+			&i.HeaderSha256,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockEnvelopesForRewrap = `-- name: LockEnvelopesForRewrap :many
+SELECT
+    e.blob_id::text AS blob_id,
+    e.key_id,
+    e.nonce_prefix,
+    e.wrapped_dek,
+    e.header_sha256,
+    b.size_bytes,
+    b.sha256
+FROM core.storage_envelopes e
+JOIN core.media_blobs b ON b.id = e.blob_id
+WHERE e.key_id <> $1::text
+  AND b.state IN ('uploading', 'ready')
+  AND ($2::text = '' OR e.blob_id > nullif($2::text, '')::uuid)
+ORDER BY e.blob_id ASC
+LIMIT $3::int
+FOR UPDATE OF e
+`
+
+type LockEnvelopesForRewrapParams struct {
+	ActiveKeyID string `json:"active_key_id"`
+	AfterBlobID string `json:"after_blob_id"`
+	BatchLimit  int32  `json:"batch_limit"`
+}
+
+type LockEnvelopesForRewrapRow struct {
+	BlobID       string `json:"blob_id"`
+	KeyID        string `json:"key_id"`
+	NoncePrefix  []byte `json:"nonce_prefix"`
+	WrappedDek   []byte `json:"wrapped_dek"`
+	HeaderSha256 string `json:"header_sha256"`
+	SizeBytes    int64  `json:"size_bytes"`
+	Sha256       string `json:"sha256"`
+}
+
+func (q *Queries) LockEnvelopesForRewrap(ctx context.Context, arg LockEnvelopesForRewrapParams) ([]LockEnvelopesForRewrapRow, error) {
+	rows, err := q.db.Query(ctx, lockEnvelopesForRewrap, arg.ActiveKeyID, arg.AfterBlobID, arg.BatchLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LockEnvelopesForRewrapRow
+	for rows.Next() {
+		var i LockEnvelopesForRewrapRow
+		if err := rows.Scan(
+			&i.BlobID,
+			&i.KeyID,
+			&i.NoncePrefix,
+			&i.WrappedDek,
+			&i.HeaderSha256,
+			&i.SizeBytes,
+			&i.Sha256,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markNodeReplicasDraining = `-- name: MarkNodeReplicasDraining :execrows
+UPDATE core.storage_replicas
+SET state = 'draining',
+    updated_at = now()
+WHERE pool_kind = 'managed'
+  AND node_id = $1::text
+  AND state IN ('syncing', 'healthy', 'corrupt')
+`
+
+func (q *Queries) MarkNodeReplicasDraining(ctx context.Context, nodeID string) (int64, error) {
+	result, err := q.db.Exec(ctx, markNodeReplicasDraining, nodeID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const markStorageReplicaCorrupt = `-- name: MarkStorageReplicaCorrupt :exec
+UPDATE core.storage_replicas
+SET state = 'corrupt',
+    last_error_code = left($1::text, 64),
+    updated_at = now()
+WHERE id = $2::text::uuid
+  AND state IN ('syncing', 'healthy')
+`
+
+type MarkStorageReplicaCorruptParams struct {
+	ErrCode string `json:"err_code"`
+	ID      string `json:"id"`
+}
+
+func (q *Queries) MarkStorageReplicaCorrupt(ctx context.Context, arg MarkStorageReplicaCorruptParams) error {
+	_, err := q.db.Exec(ctx, markStorageReplicaCorrupt, arg.ErrCode, arg.ID)
+	return err
+}
+
+const markStorageReplicaDeleted = `-- name: MarkStorageReplicaDeleted :exec
+UPDATE core.storage_replicas
+SET state = 'deleted',
+    last_error_code = '',
+    updated_at = now()
+WHERE id = $1::text::uuid
+`
+
+func (q *Queries) MarkStorageReplicaDeleted(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, markStorageReplicaDeleted, id)
+	return err
+}
+
+const markStorageReplicaDeleting = `-- name: MarkStorageReplicaDeleting :exec
+UPDATE core.storage_replicas
+SET state = 'deleting',
+    updated_at = now()
+WHERE id = $1::text::uuid
+  AND state <> 'deleted'
+`
+
+func (q *Queries) MarkStorageReplicaDeleting(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, markStorageReplicaDeleting, id)
+	return err
+}
+
+const markStorageReplicaHealthy = `-- name: MarkStorageReplicaHealthy :exec
+UPDATE core.storage_replicas
+SET state = 'healthy',
+    remote_key = $1::text,
+    remote_revision = $2::text,
+    verified_at = now(),
+    last_error_code = '',
+    updated_at = now()
+WHERE id = $3::text::uuid
+  AND state IN ('syncing', 'corrupt', 'healthy')
+`
+
+type MarkStorageReplicaHealthyParams struct {
+	RemoteKey      string `json:"remote_key"`
+	RemoteRevision string `json:"remote_revision"`
+	ID             string `json:"id"`
+}
+
+func (q *Queries) MarkStorageReplicaHealthy(ctx context.Context, arg MarkStorageReplicaHealthyParams) error {
+	_, err := q.db.Exec(ctx, markStorageReplicaHealthy, arg.RemoteKey, arg.RemoteRevision, arg.ID)
+	return err
+}
+
+const markStorageReplicaVerified = `-- name: MarkStorageReplicaVerified :exec
+UPDATE core.storage_replicas
+SET verified_at = now(),
+    last_error_code = '',
+    updated_at = now()
+WHERE id = $1::text::uuid
+  AND state = 'healthy'
+`
+
+func (q *Queries) MarkStorageReplicaVerified(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, markStorageReplicaVerified, id)
+	return err
+}
+
+const readStoragePoolSummary = `-- name: ReadStoragePoolSummary :one
+SELECT
+    (SELECT count(*)::bigint FROM core.storage_replicas WHERE pool_kind='managed' AND state='healthy') AS healthy_managed_replicas,
+    (SELECT count(*)::bigint FROM core.storage_replicas WHERE pool_kind='managed' AND state='corrupt') AS corrupt_managed_replicas,
+    (SELECT count(*)::bigint FROM core.storage_replicas WHERE pool_kind='managed' AND state='draining') AS draining_managed_replicas,
+    (SELECT count(*)::bigint FROM core.media_blobs WHERE protection_class='restricted' AND state='ready') AS total_restricted_blobs
+`
+
+type ReadStoragePoolSummaryRow struct {
+	HealthyManagedReplicas  int64 `json:"healthy_managed_replicas"`
+	CorruptManagedReplicas  int64 `json:"corrupt_managed_replicas"`
+	DrainingManagedReplicas int64 `json:"draining_managed_replicas"`
+	TotalRestrictedBlobs    int64 `json:"total_restricted_blobs"`
+}
+
+func (q *Queries) ReadStoragePoolSummary(ctx context.Context) (ReadStoragePoolSummaryRow, error) {
+	row := q.db.QueryRow(ctx, readStoragePoolSummary)
+	var i ReadStoragePoolSummaryRow
+	err := row.Scan(
+		&i.HealthyManagedReplicas,
+		&i.CorruptManagedReplicas,
+		&i.DrainingManagedReplicas,
+		&i.TotalRestrictedBlobs,
+	)
+	return i, err
+}
+
+const storageNodeReplicaStats = `-- name: StorageNodeReplicaStats :one
+SELECT
+    count(*) FILTER (WHERE state IN ('syncing','healthy'))::bigint AS active_replicas,
+    count(*) FILTER (WHERE state = 'draining')::bigint AS draining_replicas,
+    count(*) FILTER (WHERE state = 'corrupt')::bigint AS corrupt_replicas,
+    coalesce(sum(stored_size_bytes) FILTER (WHERE state IN ('syncing','healthy','draining')), 0)::bigint AS active_bytes
+FROM core.storage_replicas
+WHERE pool_kind = 'managed'
+  AND node_id = $1::text
+`
+
+type StorageNodeReplicaStatsRow struct {
+	ActiveReplicas   int64 `json:"active_replicas"`
+	DrainingReplicas int64 `json:"draining_replicas"`
+	CorruptReplicas  int64 `json:"corrupt_replicas"`
+	ActiveBytes      int64 `json:"active_bytes"`
+}
+
+func (q *Queries) StorageNodeReplicaStats(ctx context.Context, nodeID string) (StorageNodeReplicaStatsRow, error) {
+	row := q.db.QueryRow(ctx, storageNodeReplicaStats, nodeID)
+	var i StorageNodeReplicaStatsRow
+	err := row.Scan(
+		&i.ActiveReplicas,
+		&i.DrainingReplicas,
+		&i.CorruptReplicas,
+		&i.ActiveBytes,
+	)
+	return i, err
+}
+
 const storageUsage = `-- name: StorageUsage :one
 SELECT count(*) AS blobs,coalesce(sum(size_bytes),0)::bigint AS bytes FROM core.media_blobs
     WHERE storage_driver=$1::text AND state='ready'
@@ -24,4 +753,58 @@ func (q *Queries) StorageUsage(ctx context.Context, driver string) (StorageUsage
 	var i StorageUsageRow
 	err := row.Scan(&i.Blobs, &i.Bytes)
 	return i, err
+}
+
+const updateStorageEnvelopeKey = `-- name: UpdateStorageEnvelopeKey :exec
+UPDATE core.storage_envelopes
+SET key_id = $1::text,
+    wrapped_dek = $2::bytea,
+    updated_at = now()
+WHERE blob_id = $3::text::uuid
+`
+
+type UpdateStorageEnvelopeKeyParams struct {
+	KeyID      string `json:"key_id"`
+	WrappedDek []byte `json:"wrapped_dek"`
+	BlobID     string `json:"blob_id"`
+}
+
+func (q *Queries) UpdateStorageEnvelopeKey(ctx context.Context, arg UpdateStorageEnvelopeKeyParams) error {
+	_, err := q.db.Exec(ctx, updateStorageEnvelopeKey, arg.KeyID, arg.WrappedDek, arg.BlobID)
+	return err
+}
+
+const upsertPrimaryStorageReplica = `-- name: UpsertPrimaryStorageReplica :one
+INSERT INTO core.storage_replicas(
+    blob_id, pool_kind, node_id, driver_kind, remote_key, remote_revision, stored_size_bytes, state, verified_at
+)
+SELECT
+    b.id,
+    'primary',
+    'primary',
+    b.storage_driver,
+    b.object_key,
+    '',
+    b.stored_size_bytes,
+    'healthy',
+    now()
+FROM core.media_blobs b
+WHERE b.id = $1::text::uuid
+  AND b.protection_class = 'restricted'
+ON CONFLICT (blob_id, pool_kind, node_id) DO UPDATE SET
+    driver_kind = EXCLUDED.driver_kind,
+    remote_key = EXCLUDED.remote_key,
+    stored_size_bytes = EXCLUDED.stored_size_bytes,
+    state = 'healthy',
+    verified_at = now(),
+    last_error_code = '',
+    updated_at = now()
+RETURNING id::text
+`
+
+func (q *Queries) UpsertPrimaryStorageReplica(ctx context.Context, blobID string) (string, error) {
+	row := q.db.QueryRow(ctx, upsertPrimaryStorageReplica, blobID)
+	var id string
+	err := row.Scan(&id)
+	return id, err
 }

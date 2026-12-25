@@ -1034,6 +1034,17 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/storage/rewrap-keys": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["rewrapStorageKeys"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/storage/status": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get: operations["storageStatus"];
@@ -3233,6 +3244,8 @@ export interface components {
         Revision: { revision: number; };
         RevokeInputBody: { access_token?: string; refresh_token?: string; };
         RevokeResult: { revoked: number; };
+        RewrapKeysInputBody: { after?: string; limit?: number; reason?: string; };
+        RewrapKeysResult: { active_key_id: string; done: boolean; next_after?: string; remaining: number; rewrapped: number; };
         RoleChange: { code: string; permissions: string[]; reason?: string; };
         RolesRow: { code: string; id: string; is_system: boolean; permissions: string[] | null; };
         ScheduleItem: { class_name: string; course_code: string; course_name: string; course_short_code: string; enrollment: components["schemas"]["UserEnrollment"]; meetings: components["schemas"]["ClassSchedule"][]; timetable?: components["schemas"]["Timetable"]; };
@@ -3245,7 +3258,7 @@ export interface components {
         SetFavoriteInputBody: { folder_id?: string; target_id: string; target_kind: "course" | "teacher" | "resource" | "post" | "review"; };
         StartLegalReadingRequest: { locale?: string; };
         StatusChangeBody: { expected_revision: number; status: "open" | "in_progress" | "completed" | "closed"; };
-        StorageStatus: { blobs: number; bytes: number; driver: string; healthy: boolean; };
+        StorageStatus: { active_key_id?: string; blobs: number; bytes: number; driver: string; encryption_enabled: boolean; healthy: boolean; managed_replicas_corrupt: number; managed_replicas_draining: number; managed_replicas_healthy: number; pending_rewrap_blobs: number; restricted_blobs: number; };
         Structure: { campuses: components["schemas"]["Campus"][]; categories: components["schemas"]["Taxonomy"][]; code: string; created_at: string; departments: components["schemas"]["Department"][]; description: string; english_name: string; id: string; name: string; natures: components["schemas"]["Taxonomy"][]; revision: number; short_name: string; slug: string; status: string; updated_at: string; };
         SubmitTeacherHomepageComplaintRequest: { category: string; reason: string; };
         SubmitTeacherHomepageRequestRequest: { kind: "hide" | "correction" | "supplement"; note?: string; photo_asset_id?: string; reason: string; rules?: components["schemas"]["HomepageFieldRule"][] | null; };
@@ -5703,6 +5716,27 @@ export interface operations {
             200: {
                 headers: { [name: string]: unknown; };
                 content: { "application/json": components["schemas"]["SearchHeatSettings"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    rewrapStorageKeys: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["RewrapKeysInputBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["RewrapKeysResult"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };

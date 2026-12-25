@@ -498,3 +498,48 @@ type SyncUserEnrollmentsStats struct {
 	Upserted    int
 	Deactivated int
 }
+
+// --- R5a Storage Multi-Replica SPI ---
+
+// ReplicaNode describes a schedulable node snapshot in an external managed replica pool.
+type ReplicaNode struct {
+	NodeID         string
+	DriverKind     string
+	AvailableBytes int64
+	Priority       int
+	Draining       bool
+	ReadOnly       bool
+}
+
+type ReplicaPutResult struct {
+	RemoteKey      string
+	RemoteRevision string
+}
+
+// StorageReplicaProvider attaches an external managed multi-replica storage pool
+// to the public core storage layer (single instance only; duplicates fail startup).
+// Public core guarantees that objects written through this SPI are 100% restricted
+// SHCE v1 1 MiB AES-256-GCM ciphertext streams.
+type StorageReplicaProvider interface {
+	ListWritableNodes(ctx context.Context, minFreeBytes int64, excludeNodes []string) ([]ReplicaNode, error)
+	IsNodeDraining(ctx context.Context, nodeID string) (bool, error)
+	PutReplica(ctx context.Context, nodeID, objectKey string, src io.ReadSeeker, size int64) (ReplicaPutResult, error)
+	OpenReplica(ctx context.Context, nodeID, remoteKey string) (io.ReadCloser, error)
+	OpenReplicaRange(ctx context.Context, nodeID, remoteKey string, offset, length int64) (io.ReadCloser, error)
+	StatReplica(ctx context.Context, nodeID, remoteKey string) (int64, error)
+	DeleteReplica(ctx context.Context, nodeID, remoteKey string) error
+}
+
+type StorageNodeStats struct {
+	ActiveReplicas   int64
+	DrainingReplicas int64
+	CorruptReplicas  int64
+	ActiveBytes      int64
+}
+
+type StoragePoolSummary struct {
+	HealthyManagedReplicas  int64
+	CorruptManagedReplicas  int64
+	DrainingManagedReplicas int64
+	TotalRestrictedBlobs    int64
+}

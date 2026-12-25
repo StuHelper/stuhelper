@@ -278,6 +278,8 @@ import 'models/review_votes_page.dart' show ReviewVotesPage;
 import 'models/revision.dart' show Revision;
 import 'models/revoke_input_body.dart' show RevokeInputBody;
 import 'models/revoke_result.dart' as models show RevokeResult;
+import 'models/rewrap_keys_input_body.dart' show RewrapKeysInputBody;
+import 'models/rewrap_keys_result.dart' show RewrapKeysResult;
 import 'models/role_change.dart' show RoleChange;
 import 'models/roles_row.dart' show RolesRow;
 import 'models/schedule_response.dart' show ScheduleResponse;
@@ -4353,6 +4355,43 @@ abstract class ApiClient {
     @CancelRequest() CancelToken? cancelToken,
     Options? options,
     @Body() required UpdateSearchHeatWeightsRequest body,
+  });
+  Future<RewrapKeysResult> _rewrapStorageKeysWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String idempotencyKey,
+    required RewrapKeysInputBody body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/storage/rewrap-keys",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return RewrapKeysResult.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/admin/storage/rewrap-keys')
+  @Headers({'Content-Type': 'application/json'})
+  Future<RewrapKeysResult> rewrapStorageKeys({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required RewrapKeysInputBody body,
   });
   Future<StorageStatus> _storageStatusWithOptions({
     Map<String, Object?> extra = const {},
@@ -12766,6 +12805,31 @@ class _ApiClientWithOptions extends _ApiClient {
             extra: extra,
             cancelToken: cancelToken,
             options: options,
+            body: body,
+          );
+  }
+
+  @override
+  Future<RewrapKeysResult> rewrapStorageKeys({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String idempotencyKey,
+    required RewrapKeysInputBody body,
+  }) {
+    return options == null
+        ? super.rewrapStorageKeys(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _rewrapStorageKeysWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            idempotencyKey: idempotencyKey,
             body: body,
           );
   }

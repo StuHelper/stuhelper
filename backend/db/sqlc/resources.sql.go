@@ -1560,7 +1560,7 @@ func (q *Queries) ReopenResourceVersion(ctx context.Context, id string) error {
 }
 
 const resolveResourceFile = `-- name: ResolveResourceFile :one
-SELECT b.object_key,f.display_name,m.mime_type,b.size_bytes,s.slug,coalesce(p.slug,'')::text AS campus,b.storage_driver,r.short_code
+SELECT b.id::text AS blob_id,b.object_key,f.display_name,m.mime_type,b.size_bytes,s.slug,coalesce(p.slug,'')::text AS campus,b.storage_driver,r.short_code
  FROM core.resource_files f JOIN core.resource_versions v ON v.id=f.version_id JOIN core.resources r ON r.id=v.resource_id
  JOIN core.schools s ON s.id=r.school_id LEFT JOIN core.campuses p ON p.id=r.campus_id
  JOIN core.media_assets m ON m.id=f.media_asset_id JOIN core.media_blobs b ON b.id=m.blob_id WHERE f.id=$1::text::uuid
@@ -1581,6 +1581,7 @@ type ResolveResourceFileParams struct {
 }
 
 type ResolveResourceFileRow struct {
+	BlobID        string `json:"blob_id"`
 	ObjectKey     string `json:"object_key"`
 	DisplayName   string `json:"display_name"`
 	MimeType      string `json:"mime_type"`
@@ -1601,6 +1602,7 @@ func (q *Queries) ResolveResourceFile(ctx context.Context, arg ResolveResourceFi
 	)
 	var i ResolveResourceFileRow
 	err := row.Scan(
+		&i.BlobID,
 		&i.ObjectKey,
 		&i.DisplayName,
 		&i.MimeType,
@@ -1808,9 +1810,9 @@ func (q *Queries) SeedResourceAsset(ctx context.Context, arg SeedResourceAssetPa
 }
 
 const seedResourceBlob = `-- name: SeedResourceBlob :one
-WITH b AS (SELECT uuidv7() id) INSERT INTO core.media_blobs(id,storage_driver,object_key,sha256,size_bytes,mime_type,ref_count,state)
+WITH b AS (SELECT uuidv7() id) INSERT INTO core.media_blobs(id,storage_driver,object_key,sha256,size_bytes,stored_size_bytes,mime_type,ref_count,state)
  SELECT id,'local','blobs/'||left($1::text,2)||'/'||id::text,$1::text,
-    $2::bigint,'text/plain',1,'ready' FROM b RETURNING object_key,id::text
+    $2::bigint,$2::bigint,'text/plain',1,'ready' FROM b RETURNING object_key,id::text
 `
 
 type SeedResourceBlobParams struct {

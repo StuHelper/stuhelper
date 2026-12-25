@@ -132,6 +132,10 @@ type (
 	SyncedEnrollmentItem          = appcore.SyncedEnrollmentItem
 	EnrollmentSyncResult          = appcore.EnrollmentSyncResult
 	SyncUserEnrollmentsStats      = appcore.SyncUserEnrollmentsStats
+	ReplicaNode                   = appcore.ReplicaNode
+	ReplicaPutResult              = appcore.ReplicaPutResult
+	StorageNodeStats              = appcore.StorageNodeStats
+	StoragePoolSummary            = appcore.StoragePoolSummary
 )
 
 type (
@@ -178,6 +182,7 @@ type (
 	AccountActivityReader      = appcore.AccountActivityReader
 	TeacherHomepageScraperHook = appcore.TeacherHomepageScraperHook
 	AcademicEnrollmentSyncer   = appcore.AcademicEnrollmentSyncer
+	StorageReplicaProvider     = appcore.StorageReplicaProvider
 )
 
 func Open(ctx context.Context, dsn string) (*pgxpool.Pool, error) { return appcore.Open(ctx, dsn) }
@@ -265,4 +270,16 @@ func UpsertTeacherHomepageSnapshot(ctx context.Context, a *API, in TeacherHomepa
 
 func SyncUserEnrollments(ctx context.Context, tx Tx, userID, schoolID string, res EnrollmentSyncResult) (SyncUserEnrollmentsStats, error) {
 	return appcore.SyncUserEnrollments(ctx, tx, userID, schoolID, res)
+}
+
+func StorageNodeReplicaStats(ctx context.Context, tx Tx, nodeID string) (StorageNodeStats, error) {
+	return appcore.StorageNodeReplicaStats(ctx, tx, nodeID)
+}
+
+func TriggerStorageNodeDrain(ctx context.Context, a *API, nodeID string) error {
+	return appcore.TriggerStorageNodeDrain(ctx, a, nodeID)
+}
+
+func ReadStoragePoolSummary(ctx context.Context, tx Tx) (StoragePoolSummary, error) {
+	return appcore.ReadStoragePoolSummary(ctx, tx)
 }

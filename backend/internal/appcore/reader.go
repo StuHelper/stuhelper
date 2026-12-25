@@ -548,3 +548,72 @@ func CheckReadingRequired(ctx context.Context, q *sqlc.Queries, uid, slug string
 	prob.Headers.Set("X-Reading-Slug", slug)
 	return prob
 }
+
+func (a *API) RegisterStorageReplicaProvider(p StorageReplicaProvider) error {
+	if p == nil {
+		return nil
+	}
+	if a.storageReplicaProvider != nil {
+		return errors.New("duplicate StorageReplicaProvider registration")
+	}
+	a.storageReplicaProvider = p
+	return nil
+}
+
+func (a *API) StorageReplicaProvider() StorageReplicaProvider {
+	if a == nil {
+		return nil
+	}
+	return a.storageReplicaProvider
+}
+
+func (a *API) RegisterStorageNodeDrainer(fn func(context.Context, *API, string) error) {
+	a.storageNodeDrainer = fn
+}
+
+// StorageNodeReplicaStats reports remaining active, draining, and corrupt managed
+// replicas on nodeID inside a caller-managed transaction.
+func StorageNodeReplicaStats(ctx context.Context, tx pgx.Tx, nodeID string) (StorageNodeStats, error) {
+	nodeID = strings.TrimSpace(nodeID)
+	if nodeID == "" || len(nodeID) > 128 {
+		return StorageNodeStats{}, Invalid()
+	}
+	row, err := sqlc.New(tx).StorageNodeReplicaStats(ctx, nodeID)
+	if err != nil {
+		return StorageNodeStats{}, err
+	}
+	return StorageNodeStats{
+		ActiveReplicas:   row.ActiveReplicas,
+		DrainingReplicas: row.DrainingReplicas,
+		CorruptReplicas:  row.CorruptReplicas,
+		ActiveBytes:      row.ActiveBytes,
+	}, nil
+}
+
+// TriggerStorageNodeDrain marks all non-deleted managed replicas on nodeID as
+// draining and idempotently enqueues a River storage_drain_node job.
+func TriggerStorageNodeDrain(ctx context.Context, a *API, nodeID string) error {
+	nodeID = strings.TrimSpace(nodeID)
+	if nodeID == "" || len(nodeID) > 128 {
+		return Invalid()
+	}
+	if a == nil || a.storageNodeDrainer == nil {
+		return errors.New("storage domain not registered")
+	}
+	return a.storageNodeDrainer(ctx, a, nodeID)
+}
+
+// ReadStoragePoolSummary returns global read-only health counts for managed
+// replicas and restricted blobs inside a caller-managed transaction.
+func ReadStoragePoolSummary(ctx context.Context, tx pgx.Tx) (StoragePoolSummary, error) {
+	row, err := sqlc.New(tx).ReadStoragePoolSummary(ctx)
+	if err != nil {
+		return StoragePoolSummary{}, err
+	}
+	return StoragePoolSummary{
+		HealthyManagedReplicas:  row.HealthyManagedReplicas,
+		CorruptManagedReplicas:  row.CorruptManagedReplicas,
+		DrainingManagedReplicas: row.DrainingManagedReplicas,
+		TotalRestrictedBlobs:    row.TotalRestrictedBlobs,
+	}, nil
+}

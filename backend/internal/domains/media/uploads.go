@@ -169,11 +169,12 @@ func (e *Extension) create(ctx context.Context, a *app.API, in *createUpload) (U
 		if b.Reuse && b.SHA != "" {
 			var blob string
 			row, err := sqlc.New(tx).LockReusableBlob(ctx, sqlc.LockReusableBlobParams{
-				Uid:     uid,
-				Purpose: b.Purpose,
-				Sha:     b.SHA,
-				Size:    b.Size,
-				Driver:  e.Storage.Kind(),
+				Uid:             uid,
+				Purpose:         b.Purpose,
+				Sha:             b.SHA,
+				Size:            b.Size,
+				Driver:          e.Storage.Kind(),
+				ProtectionClass: e.Storage.ProtectionClassFor(b.Purpose),
 			})
 			blob, u.MIME = row.ID, row.MimeType
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {

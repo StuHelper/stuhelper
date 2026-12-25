@@ -496,7 +496,7 @@ WHERE id IN (
 SELECT slug FROM core.schools WHERE id = sqlc.arg(id)::text::uuid;
 
 -- name: LockTeacherHomepageImageUploadAsset :one
-SELECT a.id::text AS id, a.mime_type, a.size_bytes, a.sha256, a.filename, b.object_key, b.storage_driver
+SELECT a.id::text AS id, a.mime_type, a.size_bytes, a.sha256, a.filename, b.id::text AS blob_id, b.object_key, b.storage_driver
 FROM core.media_assets a
 JOIN core.media_blobs b ON b.id = a.blob_id
 WHERE a.id = sqlc.arg(id)::text::uuid
@@ -512,7 +512,7 @@ SET state = 'active', module = 'teacher_homepage', target_id = sqlc.arg(target_i
 WHERE id = sqlc.arg(id)::text::uuid AND state IN ('staging','active');
 
 -- name: GetMediaAssetBlob :one
-SELECT a.id::text AS id, a.filename, a.mime_type, a.size_bytes, a.sha256, a.state, b.object_key, b.storage_driver
+SELECT a.id::text AS id, a.filename, a.mime_type, a.size_bytes, a.sha256, a.state, b.id::text AS blob_id, b.object_key, b.storage_driver
 FROM core.media_assets a
 JOIN core.media_blobs b ON b.id = a.blob_id
 WHERE a.id = sqlc.arg(id)::text::uuid AND a.state = 'active' AND b.state = 'ready';

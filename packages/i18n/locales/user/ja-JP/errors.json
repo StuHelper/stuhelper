@@ -13,5 +13,6 @@
   "error.eligibility_required": "この操作の参加条件を満たしていません。",
   "error.entitlement_required": "このリソースへのアクセスには権限または利用権が必要です。",
   "error.reading_required": "先に必読ガイドの確認を完了してください。",
-  "error.schedule_incomplete": "今学期の時限表が未設定か、解析できない時間割が含まれているためエクスポートできません"
+  "error.schedule_incomplete": "今学期の時限表が未設定か、解析できない時間割が含まれているためエクスポートできません",
+  "error.encryption_unavailable": "ストレージ暗号化が一時的に利用できません。しばらくしてからもう一度お試しください。"
 }

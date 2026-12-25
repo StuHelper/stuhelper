@@ -13,5 +13,6 @@
   "error.eligibility_required": "No cumples los requisitos de elegibilidad para esta acción.",
   "error.entitlement_required": "Se requiere un derecho de acceso para este recurso.",
   "error.reading_required": "Completa primero la confirmación de lectura obligatoria.",
-  "error.schedule_incomplete": "El horario del semestre está incompleto o contiene clases sin analizar y aún no puede exportarse"
+  "error.schedule_incomplete": "El horario del semestre está incompleto o contiene clases sin analizar y aún no puede exportarse",
+  "error.encryption_unavailable": "El cifrado de almacenamiento no está disponible temporalmente. Inténtalo de nuevo más tarde."
 }

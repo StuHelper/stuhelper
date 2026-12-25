@@ -464,6 +464,8 @@ export 'default_client/models/review_votes_page.dart';
 export 'default_client/models/revision.dart';
 export 'default_client/models/revoke_input_body.dart';
 export 'default_client/models/revoke_result.dart';
+export 'default_client/models/rewrap_keys_input_body.dart';
+export 'default_client/models/rewrap_keys_result.dart';
 export 'default_client/models/role_change.dart';
 export 'default_client/models/roles_row.dart';
 export 'default_client/models/schedule_item.dart';

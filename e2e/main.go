@@ -51,6 +51,7 @@ func run() error {
 		"profile-screening-admin.spec.mjs",
 		"reviews-search-compare-feedback.spec.mjs",
 		"schedule-teacher-homepage.spec.mjs",
+		"storage-encryption.spec.mjs",
 	} {
 		if !slices.Contains(files, "e2e/"+required) {
 			return fmt.Errorf("missing %s", required)
@@ -177,6 +178,13 @@ func runSpec(spec, grep string) error {
 		"STUHELPER_CURSOR_KEY="+rand.Text()+rand.Text(),
 		"STUHELPER_ORIGINS=http://127.0.0.1:4311,http://127.0.0.1:4312",
 		"STUHELPER_ADDR=127.0.0.1:4310", "API_TARGET=http://127.0.0.1:4310")
+	if spec == "storage-encryption.spec.mjs" {
+		browserEnv = append(browserEnv,
+			"STUHELPER_STORAGE_CONTENT_KEY=e2e-r5a-active-storage-content-key-v2-0123456789abcdef",
+			"STUHELPER_STORAGE_CONTENT_KEYS_PREV=e2e-r5a-previous-storage-content-key-v1-fedcba9876543210",
+			"STUHELPER_STORAGE_RESTRICTED_PURPOSES=resource_file",
+		)
+	}
 	local := "1"
 	if spec == "sso.spec.mjs" {
 		local = "0"
@@ -342,6 +350,28 @@ func runSpec(spec, grep string) error {
 			return errors.New("missing group E2E database or audit records")
 		}
 		log.Print("PG18 confirmed group creation, pinned announcement, invite join, and 4D-scoped moderation audit")
+	case "storage-encryption.spec.mjs":
+		var ok bool
+		var objKey string
+		err = p.QueryRow(ctx, `SELECT
+ EXISTS(SELECT FROM core.media_blobs b
+   JOIN core.storage_envelopes e ON e.blob_id=b.id
+   JOIN core.storage_replicas r ON r.blob_id=b.id AND r.pool_kind='primary' AND r.state='healthy'
+   WHERE b.protection_class='restricted' AND b.state='ready' AND b.size_bytes = 1310720
+   AND b.stored_size_bytes = 48 + b.size_bytes + ((b.size_bytes - 1) / 1048576 + 1) * 16)
+ AND EXISTS(SELECT FROM platform.audit_logs WHERE action='storage.keys.rewrap' AND reason='E2E scheduled KEK rotation'),
+ coalesce((SELECT object_key FROM core.media_blobs WHERE protection_class='restricted' AND state='ready' ORDER BY created_at DESC LIMIT 1), '')`).Scan(&ok, &objKey)
+		if err != nil {
+			return err
+		}
+		if !ok || objKey == "" {
+			return errors.New("missing R5a restricted envelope, primary replica, or rewrap audit records")
+		}
+		raw, err := os.ReadFile(filepath.Join(root, objKey))
+		if err != nil || len(raw) < 48 || string(raw[:4]) != "SHCE" {
+			return fmt.Errorf("on-disk object is not SHCE v1 ciphertext: err=%v len=%d", err, len(raw))
+		}
+		log.Print("PG18 & disk confirmed SHCE v1 restricted blob, envelope, primary replica, and KEK rewrap audit")
 	}
 	return nil
 }

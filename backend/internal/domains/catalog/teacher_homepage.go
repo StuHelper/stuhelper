@@ -24,6 +24,7 @@ import (
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/attachment"
+	"github.com/StuHelper/stuhelper/backend/internal/objectstore"
 	"github.com/gabriel-vasile/mimetype"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -541,15 +542,21 @@ func (e *Extension) storeSystemHomepageImage(ctx context.Context, tx pgx.Tx, tar
 	q := sqlc.New(tx)
 	driver := e.Storage.Kind()
 	var blobID string
-	existing, lerr := q.LockMediaBlob(ctx, sqlc.LockMediaBlobParams{Driver: driver, Sha: info.SHA256})
+	existing, lerr := q.LockMediaBlob(ctx, sqlc.LockMediaBlobParams{
+		Driver:          driver,
+		ProtectionClass: objectstore.ProtectionStandard,
+		Sha:             info.SHA256,
+	})
 	if lerr == nil && existing.State == "ready" {
 		blobID = existing.ID
 	} else if errors.Is(lerr, pgx.ErrNoRows) {
 		created, cerr := q.CreateMediaBlob(ctx, sqlc.CreateMediaBlobParams{
-			Driver: driver,
-			Sha:    info.SHA256,
-			Size:   int64(len(data)),
-			Mime:   info.ContentType,
+			Driver:          driver,
+			Sha:             info.SHA256,
+			Size:            int64(len(data)),
+			ProtectionClass: objectstore.ProtectionStandard,
+			StoredSize:      int64(len(data)),
+			Mime:            info.ContentType,
 		})
 		if cerr != nil {
 			return "", validatedImage{}, cerr
@@ -612,11 +619,7 @@ func (e *Extension) validateAndBindUploadedPortrait(ctx context.Context, tx pgx.
 	if (row.MimeType != "image/jpeg" && row.MimeType != "image/png") || row.SizeBytes <= 0 || row.SizeBytes > homepageMaxPortraitBytes {
 		return 0, 0, ErrInvalid
 	}
-	drv, ok := e.Storage.ForDriver(row.StorageDriver)
-	if !ok {
-		return 0, 0, ErrInvalid
-	}
-	f, err := drv.Open(ctx, row.ObjectKey)
+	f, err := e.Storage.OpenBlob(ctx, tx, row.BlobID)
 	if err != nil {
 		return 0, 0, err
 	}

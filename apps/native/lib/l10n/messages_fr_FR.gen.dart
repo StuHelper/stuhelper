@@ -488,6 +488,7 @@ const messagesfrFR = <String, String>{
   "error.consent_required": "Veuillez accepter les conditions d’utilisation en vigueur",
   "error.csrf": "Échec de la vérification. Actualisez la page.",
   "error.eligibility_required": "Vous ne remplissez pas les conditions requises pour cette action.",
+  "error.encryption_unavailable": "Le chiffrement du stockage est temporairement indisponible. Veuillez réessayer plus tard.",
   "error.entitlement_required": "Un droit d’accès est requis pour cette ressource.",
   "error.forbidden": "Accès refusé",
   "error.guard_challenge": "Effectuez le contrôle de sécurité",

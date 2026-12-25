@@ -449,11 +449,7 @@ func (a *routes) serveUserAvatar(ctx context.Context, in *usernameInput) (*attac
 	if !attachment.RasterImage(row.MimeType) || row.SizeBytes > attachment.ProfileAvatarMax {
 		return nil, appcore.NotFound()
 	}
-	drv, ok := a.storage.ForDriver(row.StorageDriver)
-	if !ok {
-		return nil, appcore.ResourceError(objectstore.MissingDriver(row.StorageDriver))
-	}
-	f, err := drv.Open(ctx, row.ObjectKey)
+	f, err := a.storage.OpenBlob(ctx, a.Pool(), row.BlobID)
 	if errors.Is(err, objectstore.ErrNotFound) {
 		return nil, appcore.NotFound()
 	}

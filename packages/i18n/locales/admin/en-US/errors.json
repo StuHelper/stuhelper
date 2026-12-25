@@ -12,5 +12,6 @@
   "error.eligibility_required": "Eligibility requirements not met",
   "error.entitlement_required": "Entitlement required for this resource",
   "error.reading_required": "Mandatory reading confirmation required",
-  "error.schedule_incomplete": "The term timetable is incomplete or contains unparsed schedules"
+  "error.schedule_incomplete": "The term timetable is incomplete or contains unparsed schedules",
+  "error.encryption_unavailable": "Storage encryption is temporarily unavailable. Please try again later."
 }

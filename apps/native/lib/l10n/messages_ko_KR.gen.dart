@@ -488,6 +488,7 @@ const messageskoKR = <String, String>{
   "error.consent_required": "현재 이용약관에 동의해 주세요",
   "error.csrf": "인증에 실패했습니다. 새로 고침하세요",
   "error.eligibility_required": "이 작업을 수행하기 위한 자격 조건을 충족하지 않았습니다.",
+  "error.encryption_unavailable": "저장소 암호화를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.",
   "error.entitlement_required": "이 자료에 접근하려면 해당 이용 권한이 필요합니다.",
   "error.forbidden": "접근이 거부되었습니다",
   "error.guard_challenge": "보안 확인을 완료하세요",

@@ -13,8 +13,8 @@ const abandonMediaBlob = `-- name: AbandonMediaBlob :exec
 WITH abandoned AS (
  UPDATE core.media_blobs SET state='deleting',updated_at=now()-interval '11 minutes' WHERE id=$1::text::uuid
     AND state='uploading'
- RETURNING storage_driver,sha256)
- SELECT pg_notify('stuhelper_media_blob',storage_driver||':'||sha256) FROM abandoned
+ RETURNING storage_driver,protection_class,sha256)
+ SELECT pg_notify('stuhelper_media_blob',storage_driver||':'||protection_class||':'||sha256) FROM abandoned
 `
 
 func (q *Queries) AbandonMediaBlob(ctx context.Context, id string) error {
@@ -155,7 +155,7 @@ UPDATE core.media_blobs SET state='deleting',updated_at=now() WHERE id=(
     AND b.updated_at<now()-interval '2 hours'))
  AND NOT EXISTS (SELECT FROM core.media_assets a WHERE a.blob_id=b.id AND a.state<>'deleted') LIMIT 1 FOR UPDATE SKIP LOCKED)
     RETURNING id::text,object_key,
- coalesce(CASE WHEN old.state='uploading' THEN pg_notify('stuhelper_media_blob',storage_driver||':'||sha256) END::text, '')::text AS notified
+ coalesce(CASE WHEN old.state='uploading' THEN pg_notify('stuhelper_media_blob',storage_driver||':'||protection_class||':'||sha256) END::text, '')::text AS notified
 `
 
 type ClaimUnusedBlobRow struct {
@@ -213,7 +213,7 @@ func (q *Queries) CountOpenUploads(ctx context.Context, uid string) (int64, erro
 const createMediaAsset = `-- name: CreateMediaAsset :one
 WITH ref AS (UPDATE core.media_blobs SET ref_count=ref_count+1,state='ready',updated_at=now() WHERE id=$5::text::uuid
     AND state IN ('ready','uploading')
- RETURNING id, storage_driver, object_key, sha256, size_bytes, mime_type, ref_count, state, created_at, updated_at,CASE WHEN old.state='uploading' THEN pg_notify('stuhelper_media_blob',storage_driver||':'||sha256) END)
+ RETURNING id, storage_driver, object_key, sha256, size_bytes, protection_class, stored_size_bytes, mime_type, ref_count, state, created_at, updated_at,CASE WHEN old.state='uploading' THEN pg_notify('stuhelper_media_blob',storage_driver||':'||protection_class||':'||sha256) END)
  INSERT INTO core.media_assets(owner_id,blob_id,purpose,filename,mime_type,size_bytes,sha256,state)
     SELECT nullif($1::text,'')::uuid,id,$2::text,$3::text,
     $4::text,size_bytes,sha256,'staging' FROM ref RETURNING id::text
@@ -241,16 +241,18 @@ func (q *Queries) CreateMediaAsset(ctx context.Context, arg CreateMediaAssetPara
 }
 
 const createMediaBlob = `-- name: CreateMediaBlob :one
-WITH b AS (SELECT uuidv7() AS id) INSERT INTO core.media_blobs(id,storage_driver,object_key,sha256,size_bytes,mime_type,state)
+WITH b AS (SELECT uuidv7() AS id) INSERT INTO core.media_blobs(id,storage_driver,object_key,sha256,size_bytes,protection_class,stored_size_bytes,mime_type,state)
  SELECT id,$1::text,'blobs/'||left($2::text,2)||'/'||id::text,$2::text,$3::bigint,
-    $4::text,'uploading' FROM b ON CONFLICT DO NOTHING RETURNING id::text,object_key
+    $4::text,$5::bigint,$6::text,'uploading' FROM b ON CONFLICT DO NOTHING RETURNING id::text,object_key
 `
 
 type CreateMediaBlobParams struct {
-	Driver string `json:"driver"`
-	Sha    string `json:"sha"`
-	Size   int64  `json:"size"`
-	Mime   string `json:"mime"`
+	Driver          string `json:"driver"`
+	Sha             string `json:"sha"`
+	Size            int64  `json:"size"`
+	ProtectionClass string `json:"protection_class"`
+	StoredSize      int64  `json:"stored_size"`
+	Mime            string `json:"mime"`
 }
 
 type CreateMediaBlobRow struct {
@@ -263,6 +265,8 @@ func (q *Queries) CreateMediaBlob(ctx context.Context, arg CreateMediaBlobParams
 		arg.Driver,
 		arg.Sha,
 		arg.Size,
+		arg.ProtectionClass,
+		arg.StoredSize,
 		arg.Mime,
 	)
 	var i CreateMediaBlobRow
@@ -312,7 +316,7 @@ func (q *Queries) CreateMediaUpload(ctx context.Context, arg CreateMediaUploadPa
 const createSystemMediaAsset = `-- name: CreateSystemMediaAsset :one
 WITH ref AS (UPDATE core.media_blobs SET ref_count=ref_count+1,state='ready',updated_at=now() WHERE id=$6::text::uuid
     AND state IN ('ready','uploading')
- RETURNING id, storage_driver, object_key, sha256, size_bytes, mime_type, ref_count, state, created_at, updated_at,CASE WHEN old.state='uploading' THEN pg_notify('stuhelper_media_blob',storage_driver||':'||sha256) END)
+ RETURNING id, storage_driver, object_key, sha256, size_bytes, protection_class, stored_size_bytes, mime_type, ref_count, state, created_at, updated_at,CASE WHEN old.state='uploading' THEN pg_notify('stuhelper_media_blob',storage_driver||':'||protection_class||':'||sha256) END)
  INSERT INTO core.media_assets(owner_id,blob_id,purpose,filename,mime_type,size_bytes,sha256,state,module,target_id)
     SELECT NULL,id,$1::text,$2::text,
     $3::text,size_bytes,sha256,'active',$4::text,$5::text::uuid FROM ref RETURNING id::text
@@ -424,13 +428,15 @@ func (q *Queries) GetMediaUpload(ctx context.Context, arg GetMediaUploadParams) 
 }
 
 const lockMediaBlob = `-- name: LockMediaBlob :one
-SELECT id::text,state FROM core.media_blobs WHERE storage_driver=$1::text AND sha256=$2::text
+SELECT id::text,state FROM core.media_blobs WHERE storage_driver=$1::text
+    AND protection_class=$2::text AND sha256=$3::text
     AND state IN ('ready','uploading') FOR UPDATE
 `
 
 type LockMediaBlobParams struct {
-	Driver string `json:"driver"`
-	Sha    string `json:"sha"`
+	Driver          string `json:"driver"`
+	ProtectionClass string `json:"protection_class"`
+	Sha             string `json:"sha"`
 }
 
 type LockMediaBlobRow struct {
@@ -439,7 +445,7 @@ type LockMediaBlobRow struct {
 }
 
 func (q *Queries) LockMediaBlob(ctx context.Context, arg LockMediaBlobParams) (LockMediaBlobRow, error) {
-	row := q.db.QueryRow(ctx, lockMediaBlob, arg.Driver, arg.Sha)
+	row := q.db.QueryRow(ctx, lockMediaBlob, arg.Driver, arg.ProtectionClass, arg.Sha)
 	var i LockMediaBlobRow
 	err := row.Scan(&i.ID, &i.State)
 	return i, err
@@ -449,15 +455,17 @@ const lockReusableBlob = `-- name: LockReusableBlob :one
 SELECT b.id::text AS id,a.mime_type FROM core.media_assets a JOIN core.media_blobs b ON b.id=a.blob_id
     WHERE a.owner_id=$1::text::uuid AND a.purpose=$2::text AND a.state IN ('staging','active')
     AND b.sha256=$3::text AND b.size_bytes=$4::bigint AND b.storage_driver=$5::text
+    AND b.protection_class=$6::text
     AND b.state='ready' LIMIT 1 FOR UPDATE OF b
 `
 
 type LockReusableBlobParams struct {
-	Uid     string `json:"uid"`
-	Purpose string `json:"purpose"`
-	Sha     string `json:"sha"`
-	Size    int64  `json:"size"`
-	Driver  string `json:"driver"`
+	Uid             string `json:"uid"`
+	Purpose         string `json:"purpose"`
+	Sha             string `json:"sha"`
+	Size            int64  `json:"size"`
+	Driver          string `json:"driver"`
+	ProtectionClass string `json:"protection_class"`
 }
 
 type LockReusableBlobRow struct {
@@ -472,6 +480,7 @@ func (q *Queries) LockReusableBlob(ctx context.Context, arg LockReusableBlobPara
 		arg.Sha,
 		arg.Size,
 		arg.Driver,
+		arg.ProtectionClass,
 	)
 	var i LockReusableBlobRow
 	err := row.Scan(&i.ID, &i.MimeType)

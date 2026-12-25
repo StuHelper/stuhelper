@@ -37,8 +37,8 @@ func (d *deleting) Delete(ctx context.Context, key string) error {
 	}
 	if d.replacement == "" {
 		err := d.pool.QueryRow(ctx, `WITH replacement AS (SELECT uuidv7() id,sha256 FROM core.media_blobs WHERE object_key=$1)
- INSERT INTO core.media_blobs(id,storage_driver,object_key,sha256,size_bytes,mime_type,ref_count,state)
- SELECT id,'local','blobs/'||left(sha256,2)||'/'||id::text,sha256,6,'text/plain',1,'ready' FROM replacement RETURNING object_key`, key).Scan(&d.replacement)
+ INSERT INTO core.media_blobs(id,storage_driver,object_key,sha256,size_bytes,stored_size_bytes,mime_type,ref_count,state)
+ SELECT id,'local','blobs/'||left(sha256,2)||'/'||id::text,sha256,6,6,'text/plain',1,'ready' FROM replacement RETURNING object_key`, key).Scan(&d.replacement)
 		if err != nil || key == d.replacement {
 			d.t.Fatal(err, key)
 		}
@@ -67,8 +67,8 @@ func TestTwoPhaseGCAndExpiry(t *testing.T) {
 	d := &deleting{Driver: s.Driver, pool: p, t: t}
 	s.Driver = d
 	_, err := p.Exec(ctx, `WITH old AS (SELECT uuidv7() id,repeat('a',64) sha UNION ALL SELECT uuidv7(),repeat('b',64))
- INSERT INTO core.media_blobs(id,storage_driver,object_key,sha256,size_bytes,mime_type,state,updated_at)
- SELECT id,'local','blobs/'||left(sha,2)||'/'||id::text,sha,6,'text/plain',CASE WHEN left(sha,1)='a' THEN 'ready' ELSE 'deleting' END,now()-interval '11 minutes' FROM old`)
+ INSERT INTO core.media_blobs(id,storage_driver,object_key,sha256,size_bytes,stored_size_bytes,mime_type,state,updated_at)
+ SELECT id,'local','blobs/'||left(sha,2)||'/'||id::text,sha,6,6,'text/plain',CASE WHEN left(sha,1)='a' THEN 'ready' ELSE 'deleting' END,now()-interval '11 minutes' FROM old`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,8 +215,8 @@ func TestCommunityImageReferences(t *testing.T) {
  s AS (INSERT INTO core.schools(slug,name) VALUES('test','Test') RETURNING id),
  post AS (INSERT INTO core.community_posts(school_id,short_code,author_id,zone,channel,title,body,state)
  SELECT s.id,'9111111111',u.id,'square','team','Title','Body','published' FROM u,s RETURNING id),
- k AS (SELECT uuidv7() id), b AS (INSERT INTO core.media_blobs(id,storage_driver,object_key,sha256,size_bytes,mime_type,ref_count,state)
- SELECT id,'local','blobs/aa/'||id::text,repeat('a',64),8,'image/png',1,'ready' FROM k RETURNING *),
+ k AS (SELECT uuidv7() id), b AS (INSERT INTO core.media_blobs(id,storage_driver,object_key,sha256,size_bytes,stored_size_bytes,mime_type,ref_count,state)
+ SELECT id,'local','blobs/aa/'||id::text,repeat('a',64),8,8,'image/png',1,'ready' FROM k RETURNING *),
  asset AS (INSERT INTO core.media_assets(owner_id,blob_id,purpose,filename,mime_type,size_bytes,sha256,state,created_at)
  SELECT u.id,b.id,'community_image','image.png',b.mime_type,b.size_bytes,b.sha256,'staging',now()-interval '26 hours' FROM u,b RETURNING id),
  image AS (INSERT INTO core.community_post_images(post_id,sort_order,media_asset_id) SELECT post.id,0,asset.id FROM post,asset)

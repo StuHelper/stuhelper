@@ -1,4 +1,5 @@
-// Package objectstore defines the object operations used by content domains.
+// Package objectstore defines the object operations and SHCE v1 chunked
+// encryption primitives used by content domains.
 package objectstore
 
 import (
@@ -7,11 +8,16 @@ import (
 	"io"
 	"log/slog"
 	"os"
+
+	"github.com/StuHelper/stuhelper/backend/db/sqlc"
+	"github.com/jackc/pgx/v5"
 )
 
 var (
-	ErrNotFound = errors.New("object not found")
-	ErrStorage  = errors.New("storage unavailable")
+	ErrNotFound              = errors.New("object not found")
+	ErrStorage               = errors.New("storage unavailable")
+	ErrIntegrity             = errors.New("object integrity check failed")
+	ErrEncryptionUnavailable = errors.New("storage encryption unavailable")
 )
 
 type Driver interface {
@@ -30,6 +36,16 @@ type Store interface {
 	Staging() string
 	CleanTemps(context.Context) error
 	Validate() error
+
+	EncryptionEnabled() bool
+	ActiveKeyID() string
+	ProtectionClassFor(purpose string) string
+	EncryptBlobToFile(src *os.File, dst *os.File, blobID string, plaintextSize int64, plaintextSHA256 string) (Envelope, error)
+	StatBlob(ctx context.Context, db sqlc.DBTX, blobID string) (int64, error)
+	OpenBlob(ctx context.Context, db sqlc.DBTX, blobID string) (io.ReadCloser, error)
+	OpenBlobRange(ctx context.Context, db sqlc.DBTX, blobID string, start, length int64) (io.ReadCloser, error)
+	EnqueueReplicateBlobTx(ctx context.Context, tx pgx.Tx, blobID string) error
+	DeleteBlob(ctx context.Context, db sqlc.DBTX, blobID, primaryDriver, primaryKey string) error
 }
 
 // MissingDriver reports configuration drift without exposing blob keys.

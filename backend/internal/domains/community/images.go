@@ -37,8 +37,8 @@ func (e *Extension) images(a *app.API) {
 }
 func (e *Extension) image(ctx context.Context, a *app.API, asset, code, id, permission string) (*attachment.StreamResponse, error) {
 	row, err := a.Queries().CommunityImage(ctx, sqlc.CommunityImageParams{Asset: asset, PostID: id, Code: code, Viewer: app.Current(ctx).ID})
-	school, campus, key, typ := row.Slug, row.Campus, row.ObjectKey, row.MimeType
-	size, driver := row.SizeBytes, row.StorageDriver
+	school, campus, typ := row.Slug, row.Campus, row.MimeType
+	size := row.SizeBytes
 	if err != nil {
 		return nil, app.ResourceError(err)
 	}
@@ -48,11 +48,7 @@ func (e *Extension) image(ctx context.Context, a *app.API, asset, code, id, perm
 	if !attachment.RasterImage(typ) || size > attachment.CommunityImageMax {
 		return nil, app.NotFound()
 	}
-	drv, ok := e.Storage.ForDriver(driver)
-	if !ok {
-		return nil, app.ResourceError(objectstore.MissingDriver(driver))
-	}
-	f, err := drv.Open(ctx, key)
+	f, err := e.Storage.OpenBlob(ctx, a.Pool(), row.BlobID)
 	if errors.Is(err, objectstore.ErrNotFound) {
 		return nil, app.NotFound()
 	}

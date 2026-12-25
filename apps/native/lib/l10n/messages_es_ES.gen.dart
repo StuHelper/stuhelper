@@ -488,6 +488,7 @@ const messagesesES = <String, String>{
   "error.consent_required": "Acepta las condiciones de uso vigentes para continuar",
   "error.csrf": "Error de verificación. Recarga la página.",
   "error.eligibility_required": "No cumples los requisitos de elegibilidad para esta acción.",
+  "error.encryption_unavailable": "El cifrado de almacenamiento no está disponible temporalmente. Inténtalo de nuevo más tarde.",
   "error.entitlement_required": "Se requiere un derecho de acceso para este recurso.",
   "error.forbidden": "Acceso denegado",
   "error.guard_challenge": "Completa la verificación de seguridad",

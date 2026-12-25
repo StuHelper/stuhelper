@@ -1,3 +1,294 @@
 -- name: StorageUsage :one
 SELECT count(*) AS blobs,coalesce(sum(size_bytes),0)::bigint AS bytes FROM core.media_blobs
     WHERE storage_driver=sqlc.arg(driver)::text AND state='ready';
+
+-- name: ReadStoragePoolSummary :one
+SELECT
+    (SELECT count(*)::bigint FROM core.storage_replicas WHERE pool_kind='managed' AND state='healthy') AS healthy_managed_replicas,
+    (SELECT count(*)::bigint FROM core.storage_replicas WHERE pool_kind='managed' AND state='corrupt') AS corrupt_managed_replicas,
+    (SELECT count(*)::bigint FROM core.storage_replicas WHERE pool_kind='managed' AND state='draining') AS draining_managed_replicas,
+    (SELECT count(*)::bigint FROM core.media_blobs WHERE protection_class='restricted' AND state='ready') AS total_restricted_blobs;
+
+-- name: CountPendingRewrapEnvelopes :one
+SELECT count(*)::bigint
+FROM core.storage_envelopes e
+JOIN core.media_blobs b ON b.id = e.blob_id
+WHERE e.key_id <> sqlc.arg(active_key_id)::text
+  AND b.state IN ('uploading', 'ready');
+
+-- name: StorageNodeReplicaStats :one
+SELECT
+    count(*) FILTER (WHERE state IN ('syncing','healthy'))::bigint AS active_replicas,
+    count(*) FILTER (WHERE state = 'draining')::bigint AS draining_replicas,
+    count(*) FILTER (WHERE state = 'corrupt')::bigint AS corrupt_replicas,
+    coalesce(sum(stored_size_bytes) FILTER (WHERE state IN ('syncing','healthy','draining')), 0)::bigint AS active_bytes
+FROM core.storage_replicas
+WHERE pool_kind = 'managed'
+  AND node_id = sqlc.arg(node_id)::text;
+
+-- name: GetBlobForRead :one
+SELECT
+    b.id::text AS id,
+    b.storage_driver,
+    b.object_key,
+    b.sha256,
+    b.size_bytes,
+    b.protection_class,
+    b.stored_size_bytes,
+    b.state,
+    coalesce(e.format_version, 0)::smallint AS format_version,
+    coalesce(e.cipher_suite, 0)::smallint AS cipher_suite,
+    coalesce(e.chunk_size, 0)::int AS chunk_size,
+    coalesce(e.key_id, '')::text AS key_id,
+    e.nonce_prefix,
+    e.wrapped_dek,
+    coalesce(e.header_sha256, '')::text AS header_sha256
+FROM core.media_blobs b
+LEFT JOIN core.storage_envelopes e ON e.blob_id = b.id
+WHERE b.id = sqlc.arg(blob_id)::text::uuid;
+
+-- name: InsertStorageEnvelope :exec
+INSERT INTO core.storage_envelopes(
+    blob_id, format_version, cipher_suite, chunk_size, key_id, nonce_prefix, wrapped_dek, header_sha256
+)
+SELECT
+    b.id,
+    sqlc.arg(format_version)::smallint,
+    sqlc.arg(cipher_suite)::smallint,
+    sqlc.arg(chunk_size)::int,
+    sqlc.arg(key_id)::text,
+    sqlc.arg(nonce_prefix)::bytea,
+    sqlc.arg(wrapped_dek)::bytea,
+    sqlc.arg(header_sha256)::text
+FROM core.media_blobs b
+WHERE b.id = sqlc.arg(blob_id)::text::uuid
+  AND b.protection_class = 'restricted'
+ON CONFLICT (blob_id) DO NOTHING;
+
+-- name: UpsertPrimaryStorageReplica :one
+INSERT INTO core.storage_replicas(
+    blob_id, pool_kind, node_id, driver_kind, remote_key, remote_revision, stored_size_bytes, state, verified_at
+)
+SELECT
+    b.id,
+    'primary',
+    'primary',
+    b.storage_driver,
+    b.object_key,
+    '',
+    b.stored_size_bytes,
+    'healthy',
+    now()
+FROM core.media_blobs b
+WHERE b.id = sqlc.arg(blob_id)::text::uuid
+  AND b.protection_class = 'restricted'
+ON CONFLICT (blob_id, pool_kind, node_id) DO UPDATE SET
+    driver_kind = EXCLUDED.driver_kind,
+    remote_key = EXCLUDED.remote_key,
+    stored_size_bytes = EXCLUDED.stored_size_bytes,
+    state = 'healthy',
+    verified_at = now(),
+    last_error_code = '',
+    updated_at = now()
+RETURNING id::text;
+
+-- name: InsertManagedStorageReplica :one
+INSERT INTO core.storage_replicas(
+    blob_id, pool_kind, node_id, driver_kind, remote_key, remote_revision, stored_size_bytes, state
+)
+SELECT
+    b.id,
+    'managed',
+    sqlc.arg(node_id)::text,
+    sqlc.arg(driver_kind)::text,
+    sqlc.arg(remote_key)::text,
+    '',
+    b.stored_size_bytes,
+    'syncing'
+FROM core.media_blobs b
+WHERE b.id = sqlc.arg(blob_id)::text::uuid
+  AND b.protection_class = 'restricted'
+  AND b.state = 'ready'
+ON CONFLICT (blob_id, pool_kind, node_id) DO UPDATE SET
+    driver_kind = EXCLUDED.driver_kind,
+    remote_key = EXCLUDED.remote_key,
+    remote_revision = '',
+    stored_size_bytes = EXCLUDED.stored_size_bytes,
+    state = 'syncing',
+    last_error_code = '',
+    updated_at = now()
+WHERE core.storage_replicas.state IN ('corrupt', 'deleted')
+RETURNING id::text;
+
+-- name: ListHealthyBlobReplicas :many
+SELECT
+    id::text AS id,
+    pool_kind,
+    node_id,
+    driver_kind,
+    remote_key,
+    stored_size_bytes
+FROM core.storage_replicas
+WHERE blob_id = sqlc.arg(blob_id)::text::uuid
+  AND state = 'healthy'
+ORDER BY CASE WHEN pool_kind = 'primary' THEN 0 ELSE 1 END, verified_at DESC NULLS LAST, id ASC;
+
+-- name: ListActiveBlobReplicas :many
+SELECT
+    id::text AS id,
+    pool_kind,
+    node_id,
+    driver_kind,
+    remote_key,
+    stored_size_bytes,
+    state
+FROM core.storage_replicas
+WHERE blob_id = sqlc.arg(blob_id)::text::uuid
+  AND state <> 'deleted'
+ORDER BY CASE WHEN pool_kind = 'primary' THEN 0 ELSE 1 END, id ASC;
+
+-- name: MarkStorageReplicaHealthy :exec
+UPDATE core.storage_replicas
+SET state = 'healthy',
+    remote_key = sqlc.arg(remote_key)::text,
+    remote_revision = sqlc.arg(remote_revision)::text,
+    verified_at = now(),
+    last_error_code = '',
+    updated_at = now()
+WHERE id = sqlc.arg(id)::text::uuid
+  AND state IN ('syncing', 'corrupt', 'healthy');
+
+-- name: MarkStorageReplicaCorrupt :exec
+UPDATE core.storage_replicas
+SET state = 'corrupt',
+    last_error_code = left(sqlc.arg(err_code)::text, 64),
+    updated_at = now()
+WHERE id = sqlc.arg(id)::text::uuid
+  AND state IN ('syncing', 'healthy');
+
+-- name: MarkStorageReplicaVerified :exec
+UPDATE core.storage_replicas
+SET verified_at = now(),
+    last_error_code = '',
+    updated_at = now()
+WHERE id = sqlc.arg(id)::text::uuid
+  AND state = 'healthy';
+
+-- name: MarkStorageReplicaDeleting :exec
+UPDATE core.storage_replicas
+SET state = 'deleting',
+    updated_at = now()
+WHERE id = sqlc.arg(id)::text::uuid
+  AND state <> 'deleted';
+
+-- name: MarkStorageReplicaDeleted :exec
+UPDATE core.storage_replicas
+SET state = 'deleted',
+    last_error_code = '',
+    updated_at = now()
+WHERE id = sqlc.arg(id)::text::uuid;
+
+-- name: MarkNodeReplicasDraining :execrows
+UPDATE core.storage_replicas
+SET state = 'draining',
+    updated_at = now()
+WHERE pool_kind = 'managed'
+  AND node_id = sqlc.arg(node_id)::text
+  AND state IN ('syncing', 'healthy', 'corrupt');
+
+-- name: ListReplicasForVerification :many
+SELECT
+    r.id::text AS replica_id,
+    r.blob_id::text AS blob_id,
+    r.pool_kind,
+    r.node_id,
+    r.driver_kind,
+    r.remote_key,
+    r.stored_size_bytes,
+    b.sha256,
+    b.size_bytes,
+    e.format_version,
+    e.cipher_suite,
+    e.chunk_size,
+    e.key_id,
+    e.nonce_prefix,
+    e.wrapped_dek,
+    e.header_sha256
+FROM core.storage_replicas r
+JOIN core.media_blobs b ON b.id = r.blob_id
+JOIN core.storage_envelopes e ON e.blob_id = b.id
+WHERE r.state = 'healthy'
+  AND b.protection_class = 'restricted'
+  AND b.state = 'ready'
+ORDER BY r.verified_at ASC NULLS FIRST, r.id ASC
+LIMIT sqlc.arg(batch_limit)::int;
+
+-- name: ListDrainingReplicas :many
+SELECT
+    r.id::text AS replica_id,
+    r.blob_id::text AS blob_id,
+    r.node_id,
+    r.driver_kind,
+    r.remote_key,
+    r.stored_size_bytes,
+    b.storage_driver,
+    b.object_key,
+    b.sha256,
+    b.size_bytes,
+    b.state AS blob_state,
+    coalesce(e.format_version, 0)::smallint AS format_version,
+    coalesce(e.cipher_suite, 0)::smallint AS cipher_suite,
+    coalesce(e.chunk_size, 0)::int AS chunk_size,
+    coalesce(e.key_id, '')::text AS key_id,
+    e.nonce_prefix,
+    e.wrapped_dek,
+    coalesce(e.header_sha256, '')::text AS header_sha256
+FROM core.storage_replicas r
+JOIN core.media_blobs b ON b.id = r.blob_id
+LEFT JOIN core.storage_envelopes e ON e.blob_id = b.id
+WHERE r.pool_kind = 'managed'
+  AND r.state = 'draining'
+  AND (sqlc.arg(node_id)::text = '' OR r.node_id = sqlc.arg(node_id)::text)
+ORDER BY r.id ASC
+LIMIT sqlc.arg(batch_limit)::int;
+
+-- name: ListOrphanReplicasForGC :many
+SELECT
+    r.id::text AS replica_id,
+    r.blob_id::text AS blob_id,
+    r.pool_kind,
+    r.node_id,
+    r.driver_kind,
+    r.remote_key
+FROM core.storage_replicas r
+JOIN core.media_blobs b ON b.id = r.blob_id
+WHERE r.state <> 'deleted'
+  AND b.state IN ('deleting', 'deleted')
+  AND (sqlc.arg(blob_id)::text = '' OR r.blob_id = nullif(sqlc.arg(blob_id)::text, '')::uuid)
+ORDER BY CASE WHEN r.pool_kind = 'managed' THEN 0 ELSE 1 END, r.id ASC
+LIMIT sqlc.arg(batch_limit)::int;
+
+-- name: LockEnvelopesForRewrap :many
+SELECT
+    e.blob_id::text AS blob_id,
+    e.key_id,
+    e.nonce_prefix,
+    e.wrapped_dek,
+    e.header_sha256,
+    b.size_bytes,
+    b.sha256
+FROM core.storage_envelopes e
+JOIN core.media_blobs b ON b.id = e.blob_id
+WHERE e.key_id <> sqlc.arg(active_key_id)::text
+  AND b.state IN ('uploading', 'ready')
+  AND (sqlc.arg(after_blob_id)::text = '' OR e.blob_id > nullif(sqlc.arg(after_blob_id)::text, '')::uuid)
+ORDER BY e.blob_id ASC
+LIMIT sqlc.arg(batch_limit)::int
+FOR UPDATE OF e;
+
+-- name: UpdateStorageEnvelopeKey :exec
+UPDATE core.storage_envelopes
+SET key_id = sqlc.arg(key_id)::text,
+    wrapped_dek = sqlc.arg(wrapped_dek)::bytea,
+    updated_at = now()
+WHERE blob_id = sqlc.arg(blob_id)::text::uuid;

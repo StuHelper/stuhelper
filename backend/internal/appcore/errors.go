@@ -17,7 +17,7 @@ func RegisteredErrorCodes() []string {
 		"unauthorized", "forbidden", "not_found", "consent_required", "csrf", "invalid", "conflict",
 		"internal", "guard_challenge", "rate_limited", "payload_too_large", "unsupported_media_type",
 		"range_not_satisfiable", "eligibility_required", "entitlement_required", "reading_required",
-		"schedule_incomplete",
+		"schedule_incomplete", "encryption_unavailable",
 	}
 }
 
@@ -106,6 +106,18 @@ func ServerError(ctx context.Context, status int, operation string, cause error)
 func serverProblem(status int) *Problem {
 	title := http.StatusText(status)
 	return &Problem{Headers: make(http.Header), Type: "urn:stuhelper:error:internal", Title: title, Detail: title, Status: status, Code: "internal"}
+}
+
+func EncryptionUnavailable(ctx context.Context, operation string, cause error) *Problem {
+	LogFailure(ctx, operation, http.StatusServiceUnavailable, cause)
+	return &Problem{
+		Headers: make(http.Header),
+		Type:    "urn:stuhelper:error:encryption_unavailable",
+		Title:   http.StatusText(http.StatusServiceUnavailable),
+		Status:  http.StatusServiceUnavailable,
+		Code:    "encryption_unavailable",
+		Detail:  "Storage encryption unavailable",
+	}
 }
 
 func Invalid() *Problem { return NewError(422, "invalid", "Invalid input") }

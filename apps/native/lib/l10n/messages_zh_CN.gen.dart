@@ -488,6 +488,7 @@ const messageszhCN = <String, String>{
   "error.consent_required": "请先同意当前版本的使用条款",
   "error.csrf": "请求验证失败，请刷新页面",
   "error.eligibility_required": "您尚未满足该操作的准入条件",
+  "error.encryption_unavailable": "存储加密服务暂不可用，请稍后重试或联系管理员",
   "error.entitlement_required": "该内容需要相应权益后方可访问",
   "error.forbidden": "没有访问权限",
   "error.guard_challenge": "请完成安全验证",

@@ -233,7 +233,7 @@ func (q *Queries) GetAdminUserDetail(ctx context.Context, uid string) (GetAdminU
 }
 
 const getPendingAvatarAsset = `-- name: GetPendingAvatarAsset :one
-SELECT a.filename, a.mime_type, a.size_bytes, b.object_key, b.storage_driver
+SELECT b.id::text AS blob_id, a.filename, a.mime_type, a.size_bytes, b.object_key, b.storage_driver
 FROM identity.users u
 JOIN core.media_assets a ON a.id = u.pending_avatar_asset_id
 JOIN core.media_blobs b ON b.id = a.blob_id
@@ -243,6 +243,7 @@ WHERE u.id = $1::text::uuid
 `
 
 type GetPendingAvatarAssetRow struct {
+	BlobID        string `json:"blob_id"`
 	Filename      string `json:"filename"`
 	MimeType      string `json:"mime_type"`
 	SizeBytes     int64  `json:"size_bytes"`
@@ -254,6 +255,7 @@ func (q *Queries) GetPendingAvatarAsset(ctx context.Context, uid string) (GetPen
 	row := q.db.QueryRow(ctx, getPendingAvatarAsset, uid)
 	var i GetPendingAvatarAssetRow
 	err := row.Scan(
+		&i.BlobID,
 		&i.Filename,
 		&i.MimeType,
 		&i.SizeBytes,
@@ -346,7 +348,7 @@ func (q *Queries) GetProfileScreeningSettings(ctx context.Context) (GetProfileSc
 }
 
 const getUserAvatarAsset = `-- name: GetUserAvatarAsset :one
-SELECT a.filename, a.mime_type, a.size_bytes, b.object_key, b.storage_driver
+SELECT b.id::text AS blob_id, a.filename, a.mime_type, a.size_bytes, b.object_key, b.storage_driver
 FROM identity.users u
 JOIN core.media_assets a ON a.id = u.avatar_asset_id
 JOIN core.media_blobs b ON b.id = a.blob_id
@@ -358,6 +360,7 @@ WHERE u.username = $1::text
 `
 
 type GetUserAvatarAssetRow struct {
+	BlobID        string `json:"blob_id"`
 	Filename      string `json:"filename"`
 	MimeType      string `json:"mime_type"`
 	SizeBytes     int64  `json:"size_bytes"`
@@ -369,6 +372,7 @@ func (q *Queries) GetUserAvatarAsset(ctx context.Context, username string) (GetU
 	row := q.db.QueryRow(ctx, getUserAvatarAsset, username)
 	var i GetUserAvatarAssetRow
 	err := row.Scan(
+		&i.BlobID,
 		&i.Filename,
 		&i.MimeType,
 		&i.SizeBytes,

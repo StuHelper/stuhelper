@@ -23,6 +23,7 @@ import (
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/auth"
+	"github.com/StuHelper/stuhelper/backend/internal/objectstore"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/go-chi/chi/v5"
@@ -63,6 +64,8 @@ type API struct {
 	teacherHomepageScrapers         map[string]TeacherHomepageScraperHook
 	teacherHomepageSnapshotUpserter func(context.Context, *API, TeacherHomepageSnapshotInput) (TeacherHomepageSnapshotStats, error)
 	enrollmentSyncer                AcademicEnrollmentSyncer
+	storageReplicaProvider          StorageReplicaProvider
+	storageNodeDrainer              func(context.Context, *API, string) error
 	trustedProxies                  []netip.Prefix
 	extensions                      []Extension
 }
@@ -195,6 +198,9 @@ func handlerError(ctx context.Context, operation string, err error) error {
 	var status huma.StatusError
 	if errors.As(err, &status) {
 		return err
+	}
+	if errors.Is(err, objectstore.ErrEncryptionUnavailable) {
+		return EncryptionUnavailable(ctx, operation, err)
 	}
 	if errors.Is(ctx.Err(), context.Canceled) && errors.Is(err, context.Canceled) {
 		return canceled()

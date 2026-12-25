@@ -13,5 +13,6 @@
   "error.eligibility_required": "Vous ne remplissez pas les conditions requises pour cette action.",
   "error.entitlement_required": "Un droit d’accès est requis pour cette ressource.",
   "error.reading_required": "Veuillez d’abord confirmer la lecture obligatoire.",
-  "error.schedule_incomplete": "L’horaire du semestre est incomplet ou contient des créneaux non analysés et ne peut pas encore être exporté"
+  "error.schedule_incomplete": "L’horaire du semestre est incomplet ou contient des créneaux non analysés et ne peut pas encore être exporté",
+  "error.encryption_unavailable": "Le chiffrement du stockage est temporairement indisponible. Veuillez réessayer plus tard."
 }

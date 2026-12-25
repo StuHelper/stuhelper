@@ -48,6 +48,8 @@ var Grants = []GrantSpec{
 	{"TABLE", "core.notification_dedup", "SELECT, INSERT, DELETE"},
 	{"FUNCTION", "core.join_text(text[])", "EXECUTE"},
 	{"TABLE", "core.media_blobs", "SELECT, INSERT, UPDATE"},
+	{"TABLE", "core.storage_envelopes", "SELECT, INSERT, UPDATE"},
+	{"TABLE", "core.storage_replicas", "SELECT, INSERT, UPDATE"},
 	{"TABLE", "core.media_assets", "SELECT, INSERT, UPDATE"},
 	{"TABLE", "core.media_uploads", write},
 	{"TABLE", "core.resource_categories", "SELECT, INSERT, UPDATE"},

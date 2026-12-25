@@ -194,11 +194,7 @@ func (e *Extension) streamAssetBlob(ctx context.Context, assetID string) (*attac
 	if !attachment.RasterImage(row.MimeType) || row.SizeBytes <= 0 || row.SizeBytes > homepageMaxBodyImageBytes {
 		return nil, appcore.NotFound()
 	}
-	drv, ok := e.Storage.ForDriver(row.StorageDriver)
-	if !ok {
-		return nil, appcore.ResourceError(objectstore.MissingDriver(row.StorageDriver))
-	}
-	f, err := drv.Open(ctx, row.ObjectKey)
+	f, err := e.Storage.OpenBlob(ctx, e.api.Pool(), row.BlobID)
 	if errors.Is(err, objectstore.ErrNotFound) {
 		return nil, appcore.NotFound()
 	}

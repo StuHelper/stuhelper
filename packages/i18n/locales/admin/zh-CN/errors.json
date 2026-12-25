@@ -12,5 +12,6 @@
   "error.eligibility_required": "未满足该操作的准入条件",
   "error.entitlement_required": "缺少访问该资源所需的权益",
   "error.reading_required": "尚未完成必读指南确认",
-  "error.schedule_incomplete": "该学期尚未配置完整作息表或存在未解析的排课时间"
+  "error.schedule_incomplete": "该学期尚未配置完整作息表或存在未解析的排课时间",
+  "error.encryption_unavailable": "存储加密服务暂不可用，请稍后重试或联系管理员"
 }

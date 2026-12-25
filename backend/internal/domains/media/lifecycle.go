@@ -21,7 +21,17 @@ func (e *Extension) complete(ctx context.Context, p *pgxpool.Pool, u *Upload, f 
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
 	driver := e.Storage.Kind()
+	protectionClass := e.Storage.ProtectionClassFor(purpose)
+	storedSize := u.Size
+	if protectionClass == objectstore.ProtectionRestricted {
+		var sizeErr error
+		storedSize, sizeErr = objectstore.SHCEStoredSize(u.Size)
+		if sizeErr != nil {
+			return sizeErr
+		}
+	}
 	var owned string
+	var ownedEnv *objectstore.Envelope
 	var wait *blobWait
 	defer func() {
 		if wait != nil {
@@ -49,10 +59,21 @@ func (e *Extension) complete(ctx context.Context, p *pgxpool.Pool, u *Upload, f 
 				return err
 			}
 			var state string
-			existing, err := sqlc.New(tx).LockMediaBlob(ctx, sqlc.LockMediaBlobParams{Driver: driver, Sha: u.SHA})
+			existing, err := sqlc.New(tx).LockMediaBlob(ctx, sqlc.LockMediaBlobParams{
+				Driver:          driver,
+				ProtectionClass: protectionClass,
+				Sha:             u.SHA,
+			})
 			id, state = existing.ID, existing.State
 			if errors.Is(err, pgx.ErrNoRows) {
-				created, err := sqlc.New(tx).CreateMediaBlob(ctx, sqlc.CreateMediaBlobParams{Driver: driver, Sha: u.SHA, Size: u.Size, Mime: u.MIME})
+				created, err := sqlc.New(tx).CreateMediaBlob(ctx, sqlc.CreateMediaBlobParams{
+					Driver:          driver,
+					Sha:             u.SHA,
+					Size:            u.Size,
+					ProtectionClass: protectionClass,
+					StoredSize:      storedSize,
+					Mime:            u.MIME,
+				})
 				id, key = created.ID, created.ObjectKey
 				return err
 			}
@@ -61,6 +82,23 @@ func (e *Extension) complete(ctx context.Context, p *pgxpool.Pool, u *Upload, f 
 			}
 			if state == "uploading" && owned != id {
 				return nil
+			}
+			if owned == id && ownedEnv != nil {
+				if err = sqlc.New(tx).InsertStorageEnvelope(ctx, sqlc.InsertStorageEnvelopeParams{
+					BlobID:        id,
+					FormatVersion: ownedEnv.FormatVersion,
+					CipherSuite:   ownedEnv.CipherSuite,
+					ChunkSize:     ownedEnv.ChunkSize,
+					KeyID:         ownedEnv.KeyID,
+					NoncePrefix:   ownedEnv.NoncePrefix[:],
+					WrappedDek:    ownedEnv.WrappedDEK[:],
+					HeaderSha256:  ownedEnv.HeaderSHA256,
+				}); err != nil {
+					return err
+				}
+				if _, err = sqlc.New(tx).UpsertPrimaryStorageReplica(ctx, id); err != nil {
+					return err
+				}
 			}
 			if err = attach(ctx, tx, &next, uid, purpose, id); err != nil {
 				return err
@@ -72,7 +110,13 @@ func (e *Extension) complete(ctx context.Context, p *pgxpool.Pool, u *Upload, f 
 				Asset: next.Asset,
 				ID:    u.ID,
 			})
-			return err
+			if err != nil {
+				return err
+			}
+			if owned == id && ownedEnv != nil {
+				return e.Storage.EnqueueReplicateBlobTx(ctx, tx, id)
+			}
+			return nil
 		})
 		if errors.Is(err, pgx.ErrNoRows) && key == "" && id == "" {
 			continue
@@ -90,12 +134,34 @@ func (e *Extension) complete(ctx context.Context, p *pgxpool.Pool, u *Upload, f 
 				wait = nil
 			}
 			owned = id
-			if err = e.Storage.Put(ctx, key, f); err != nil {
+			if protectionClass == objectstore.ProtectionRestricted {
+				if err = os.MkdirAll(e.Storage.Staging(), 0700); err != nil {
+					return err
+				}
+				encFile, encErr := os.CreateTemp(e.Storage.Staging(), "enc-"+id+"-*")
+				if encErr != nil {
+					return encErr
+				}
+				encPath := encFile.Name()
+				env, encErr := e.Storage.EncryptBlobToFile(f, encFile, id, u.Size, u.SHA)
+				if encErr != nil {
+					_ = encFile.Close()
+					_ = os.Remove(encPath)
+					return encErr
+				}
+				putErr := e.Storage.Put(ctx, key, encFile)
+				_ = encFile.Close()
+				_ = os.Remove(encPath)
+				if putErr != nil {
+					return putErr
+				}
+				ownedEnv = &env
+			} else if err = e.Storage.Put(ctx, key, f); err != nil {
 				return err
 			}
 		} else {
 			if wait == nil {
-				wait, err = e.hub.subscribe(ctx, p, driver+":"+u.SHA)
+				wait, err = e.hub.subscribe(ctx, p, driver+":"+protectionClass+":"+u.SHA)
 				if err != nil {
 					return err
 				}
@@ -201,7 +267,7 @@ func (e *Extension) gc(ctx context.Context, p *pgxpool.Pool) error {
 		if err != nil {
 			return err
 		}
-		if err = e.Storage.Delete(ctx, key); err != nil && !errors.Is(err, objectstore.ErrNotFound) {
+		if err = e.Storage.DeleteBlob(ctx, p, id, e.Storage.Kind(), key); err != nil {
 			return err
 		}
 		if err = sqlc.New(p).MarkBlobDeleted(ctx, id); err != nil {

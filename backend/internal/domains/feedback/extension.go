@@ -560,11 +560,7 @@ func (e *Extension) Register(a *app.API) {
 		if err != nil {
 			return nil, app.ResourceError(err)
 		}
-		drv, ok := e.Storage.ForDriver(row.StorageDriver)
-		if !ok {
-			return nil, app.ResourceError(objectstore.MissingDriver(row.StorageDriver))
-		}
-		f, err := drv.Open(ctx, row.ObjectKey)
+		f, err := e.Storage.OpenBlob(ctx, a.Pool(), row.BlobID)
 		if errors.Is(err, objectstore.ErrNotFound) {
 			return nil, app.NotFound()
 		}

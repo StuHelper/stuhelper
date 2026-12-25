@@ -13,6 +13,7 @@
   "page.moderation.taskKind.resource_report": "Resource report",
   "permission.resources.manage": "Manage resource categories and folders",
   "permission.resources.moderate": "Moderate resources",
+  "permission.storage.manage": "Manage storage key rotation",
   "permission.storage.read": "View storage status",
   "policies.archive": "Archives",
   "policies.code": "Source code",
@@ -93,5 +94,19 @@
   "resources.zip": "Download ZIP",
   "resources.addLanguage": "+ Add language",
   "resources.preview": "Preview",
-  "resources.confirmDelete": "Delete this directory?"
+  "resources.confirmDelete": "Delete this directory?",
+  "resources.encryption": "Encryption at rest",
+  "resources.encryptionEnabled": "Enabled",
+  "resources.encryptionDisabled": "Disabled",
+  "resources.activeKeyId": "Active key ID",
+  "resources.restrictedBlobs": "Encrypted objects",
+  "resources.pendingRewrap": "Pending key rewrap",
+  "resources.replicas": "Managed replicas",
+  "resources.replicasHealthy": "Healthy replicas",
+  "resources.replicasDraining": "Draining replicas",
+  "resources.replicasCorrupt": "Corrupt replicas",
+  "resources.rewrapTitle": "Envelope key rotation",
+  "resources.rewrapHint": "Rewraps DEK envelopes in place without re-uploading stored objects.",
+  "resources.rewrapAction": "Rotate encryption envelopes",
+  "resources.rewrapDone": "Key rotation completed: {count} rewrapped, {remaining} remaining."
 }

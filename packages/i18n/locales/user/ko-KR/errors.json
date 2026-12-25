@@ -13,5 +13,6 @@
   "error.eligibility_required": "이 작업을 수행하기 위한 자격 조건을 충족하지 않았습니다.",
   "error.entitlement_required": "이 자료에 접근하려면 해당 이용 권한이 필요합니다.",
   "error.reading_required": "먼저 필수 안내 문서를 읽고 확인해 주세요.",
-  "error.schedule_incomplete": "해당 학기의 교시표가 불완전하거나 해석되지 않은 수업 시간이 있어 내보낼 수 없습니다"
+  "error.schedule_incomplete": "해당 학기의 교시표가 불완전하거나 해석되지 않은 수업 시간이 있어 내보낼 수 없습니다",
+  "error.encryption_unavailable": "저장소 암호화를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요."
 }

@@ -469,8 +469,8 @@ func TestConformanceBlobReleaseOrder(t *testing.T) {
 	// Two owners share the same three blobs, inserted in reverse UUID order.
 	const prefix = "11111111-1111-7111-8111-11111111111"
 	f.exec(`WITH blobs AS (
- INSERT INTO core.media_blobs(id,storage_driver,object_key,sha256,size_bytes,mime_type,ref_count,state)
- SELECT ($1::text||i)::uuid,'local','blobs/00/'||$1||i,lpad(i::text,64,'0'),1,'text/plain',2,'ready'
+ INSERT INTO core.media_blobs(id,storage_driver,object_key,sha256,size_bytes,stored_size_bytes,mime_type,ref_count,state)
+ SELECT ($1::text||i)::uuid,'local','blobs/00/'||$1||i,lpad(i::text,64,'0'),1,1,'text/plain',2,'ready'
  FROM generate_series(3,1,-1) i ORDER BY i DESC RETURNING id,sha256)
  INSERT INTO core.media_assets(owner_id,blob_id,purpose,filename,mime_type,size_bytes,sha256,state)
  SELECT u.id,b.id,'resource_file','test.txt','text/plain',1,b.sha256,'staging'

@@ -289,16 +289,18 @@ type CoreMediaAsset struct {
 }
 
 type CoreMediaBlob struct {
-	ID            pgtype.UUID        `json:"id"`
-	StorageDriver string             `json:"storage_driver"`
-	ObjectKey     string             `json:"object_key"`
-	Sha256        string             `json:"sha256"`
-	SizeBytes     int64              `json:"size_bytes"`
-	MimeType      string             `json:"mime_type"`
-	RefCount      int32              `json:"ref_count"`
-	State         string             `json:"state"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	ID              pgtype.UUID        `json:"id"`
+	StorageDriver   string             `json:"storage_driver"`
+	ObjectKey       string             `json:"object_key"`
+	Sha256          string             `json:"sha256"`
+	SizeBytes       int64              `json:"size_bytes"`
+	ProtectionClass string             `json:"protection_class"`
+	StoredSizeBytes int64              `json:"stored_size_bytes"`
+	MimeType        string             `json:"mime_type"`
+	RefCount        int32              `json:"ref_count"`
+	State           string             `json:"state"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 }
 
 type CoreMediaUpload struct {
@@ -596,6 +598,35 @@ type CoreSearchHeatSetting struct {
 	Revision          int32              `json:"revision"`
 	UpdatedBy         pgtype.UUID        `json:"updated_by"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CoreStorageEnvelope struct {
+	BlobID        pgtype.UUID        `json:"blob_id"`
+	FormatVersion int16              `json:"format_version"`
+	CipherSuite   int16              `json:"cipher_suite"`
+	ChunkSize     int32              `json:"chunk_size"`
+	KeyID         string             `json:"key_id"`
+	NoncePrefix   []byte             `json:"nonce_prefix"`
+	WrappedDek    []byte             `json:"wrapped_dek"`
+	HeaderSha256  string             `json:"header_sha256"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CoreStorageReplica struct {
+	ID              pgtype.UUID        `json:"id"`
+	BlobID          pgtype.UUID        `json:"blob_id"`
+	PoolKind        string             `json:"pool_kind"`
+	NodeID          string             `json:"node_id"`
+	DriverKind      string             `json:"driver_kind"`
+	RemoteKey       string             `json:"remote_key"`
+	RemoteRevision  string             `json:"remote_revision"`
+	StoredSizeBytes int64              `json:"stored_size_bytes"`
+	State           string             `json:"state"`
+	VerifiedAt      pgtype.Timestamptz `json:"verified_at"`
+	LastErrorCode   string             `json:"last_error_code"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 }
 
 type CoreTargetDailyActivity struct {

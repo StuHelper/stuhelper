@@ -488,6 +488,7 @@ const messagesarEG = <String, String>{
   "error.consent_required": "يرجى الموافقة على شروط الاستخدام الحالية للمتابعة",
   "error.csrf": "تعذر التحقق. أعد تحميل الصفحة.",
   "error.eligibility_required": "لا تستوفي شروط الأهلية المطلوبة لهذا الإجراء.",
+  "error.encryption_unavailable": "تشفير التخزين غير متاح مؤقتًا. يرجى المحاولة مرة أخرى لاحقًا.",
   "error.entitlement_required": "يتطلب الوصول إلى هذا المورد صلاحية أو اشتراكاً مناسباً.",
   "error.forbidden": "تم رفض الوصول",
   "error.guard_challenge": "أكمل التحقق الأمني",

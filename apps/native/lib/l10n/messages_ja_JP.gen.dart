@@ -488,6 +488,7 @@ const messagesjaJP = <String, String>{
   "error.consent_required": "現在の利用規約に同意してください",
   "error.csrf": "確認に失敗しました。再読み込みしてください",
   "error.eligibility_required": "この操作の参加条件を満たしていません。",
+  "error.encryption_unavailable": "ストレージ暗号化が一時的に利用できません。しばらくしてからもう一度お試しください。",
   "error.entitlement_required": "このリソースへのアクセスには権限または利用権が必要です。",
   "error.forbidden": "アクセス権がありません",
   "error.guard_challenge": "セキュリティ確認を完了してください",

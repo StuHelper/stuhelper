@@ -777,15 +777,55 @@ CREATE TABLE core.media_blobs (
     object_key text NOT NULL UNIQUE,
     sha256 text NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
     size_bytes bigint NOT NULL CHECK (size_bytes>0),
+    protection_class text NOT NULL DEFAULT 'standard' CHECK (protection_class IN ('standard','restricted')),
+    stored_size_bytes bigint NOT NULL CHECK (stored_size_bytes >= size_bytes),
     mime_type text NOT NULL,
     ref_count int NOT NULL DEFAULT 0 CHECK (ref_count>=0),
     state text NOT NULL CHECK (state IN ('uploading','ready','deleting','deleted')),
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
-    CHECK (object_key='blobs/'||left(sha256,2)||'/'||id::text)
+    CHECK (object_key='blobs/'||left(sha256,2)||'/'||id::text),
+    CHECK (
+        (protection_class = 'standard' AND stored_size_bytes = size_bytes)
+        OR (protection_class = 'restricted' AND stored_size_bytes = 48 + size_bytes + ((size_bytes - 1) / 1048576 + 1) * 16)
+    )
 );
-CREATE UNIQUE INDEX media_blobs_live ON core.media_blobs(storage_driver,sha256) WHERE state IN ('uploading','ready');
+CREATE UNIQUE INDEX media_blobs_live ON core.media_blobs(storage_driver,protection_class,sha256) WHERE state IN ('uploading','ready');
 CREATE INDEX media_blobs_gc ON core.media_blobs(state,updated_at) WHERE ref_count=0;
+
+CREATE TABLE core.storage_envelopes (
+    blob_id uuid PRIMARY KEY REFERENCES core.media_blobs(id) ON DELETE CASCADE,
+    format_version smallint NOT NULL DEFAULT 1 CHECK (format_version = 1),
+    cipher_suite smallint NOT NULL DEFAULT 1 CHECK (cipher_suite = 1),
+    chunk_size int NOT NULL DEFAULT 1048576 CHECK (chunk_size = 1048576),
+    key_id text NOT NULL CHECK (key_id ~ '^[0-9a-f]{16}$'),
+    nonce_prefix bytea NOT NULL CHECK (octet_length(nonce_prefix) = 8),
+    wrapped_dek bytea NOT NULL CHECK (octet_length(wrapped_dek) = 60),
+    header_sha256 text NOT NULL CHECK (header_sha256 ~ '^[0-9a-f]{64}$'),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX storage_envelopes_key_id ON core.storage_envelopes(key_id, blob_id);
+
+CREATE TABLE core.storage_replicas (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    blob_id uuid NOT NULL REFERENCES core.media_blobs(id) ON DELETE CASCADE,
+    pool_kind text NOT NULL CHECK (pool_kind IN ('primary','managed')),
+    node_id text NOT NULL CHECK (btrim(node_id) <> '' AND char_length(node_id) <= 128),
+    driver_kind text NOT NULL CHECK (driver_kind IN ('local','s3','cos','bhpan')),
+    remote_key text NOT NULL CHECK (btrim(remote_key) <> '' AND char_length(remote_key) <= 512),
+    remote_revision text NOT NULL DEFAULT '' CHECK (char_length(remote_revision) <= 128),
+    stored_size_bytes bigint NOT NULL CHECK (stored_size_bytes > 0),
+    state text NOT NULL CHECK (state IN ('syncing','healthy','corrupt','draining','deleting','deleted')),
+    verified_at timestamptz,
+    last_error_code text NOT NULL DEFAULT '' CHECK (char_length(last_error_code) <= 64),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (blob_id, pool_kind, node_id)
+);
+CREATE INDEX storage_replicas_blob_active ON core.storage_replicas(blob_id, state) WHERE state <> 'deleted';
+CREATE INDEX storage_replicas_node_drain ON core.storage_replicas(pool_kind, node_id, state, id) WHERE state <> 'deleted';
+CREATE INDEX storage_replicas_verify ON core.storage_replicas(state, verified_at ASC NULLS FIRST, id ASC) WHERE state = 'healthy';
 
 CREATE TABLE core.media_assets (
     id uuid PRIMARY KEY DEFAULT uuidv7(),

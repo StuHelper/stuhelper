@@ -415,7 +415,7 @@ func (q *Queries) GetEffectiveTeacherHomepageProfile(ctx context.Context, arg Ge
 }
 
 const getMediaAssetBlob = `-- name: GetMediaAssetBlob :one
-SELECT a.id::text AS id, a.filename, a.mime_type, a.size_bytes, a.sha256, a.state, b.object_key, b.storage_driver
+SELECT a.id::text AS id, a.filename, a.mime_type, a.size_bytes, a.sha256, a.state, b.id::text AS blob_id, b.object_key, b.storage_driver
 FROM core.media_assets a
 JOIN core.media_blobs b ON b.id = a.blob_id
 WHERE a.id = $1::text::uuid AND a.state = 'active' AND b.state = 'ready'
@@ -428,6 +428,7 @@ type GetMediaAssetBlobRow struct {
 	SizeBytes     int64  `json:"size_bytes"`
 	Sha256        string `json:"sha256"`
 	State         string `json:"state"`
+	BlobID        string `json:"blob_id"`
 	ObjectKey     string `json:"object_key"`
 	StorageDriver string `json:"storage_driver"`
 }
@@ -442,6 +443,7 @@ func (q *Queries) GetMediaAssetBlob(ctx context.Context, id string) (GetMediaAss
 		&i.SizeBytes,
 		&i.Sha256,
 		&i.State,
+		&i.BlobID,
 		&i.ObjectKey,
 		&i.StorageDriver,
 	)
@@ -1325,7 +1327,7 @@ func (q *Queries) LockTeacherHomepageControls(ctx context.Context, arg LockTeach
 }
 
 const lockTeacherHomepageImageUploadAsset = `-- name: LockTeacherHomepageImageUploadAsset :one
-SELECT a.id::text AS id, a.mime_type, a.size_bytes, a.sha256, a.filename, b.object_key, b.storage_driver
+SELECT a.id::text AS id, a.mime_type, a.size_bytes, a.sha256, a.filename, b.id::text AS blob_id, b.object_key, b.storage_driver
 FROM core.media_assets a
 JOIN core.media_blobs b ON b.id = a.blob_id
 WHERE a.id = $1::text::uuid
@@ -1347,6 +1349,7 @@ type LockTeacherHomepageImageUploadAssetRow struct {
 	SizeBytes     int64  `json:"size_bytes"`
 	Sha256        string `json:"sha256"`
 	Filename      string `json:"filename"`
+	BlobID        string `json:"blob_id"`
 	ObjectKey     string `json:"object_key"`
 	StorageDriver string `json:"storage_driver"`
 }
@@ -1360,6 +1363,7 @@ func (q *Queries) LockTeacherHomepageImageUploadAsset(ctx context.Context, arg L
 		&i.SizeBytes,
 		&i.Sha256,
 		&i.Filename,
+		&i.BlobID,
 		&i.ObjectKey,
 		&i.StorageDriver,
 	)

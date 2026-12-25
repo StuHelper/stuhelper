@@ -153,6 +153,11 @@ func (b *Builder) build(c Config, p *pgxpool.Pool, extensions []Extension) (*API
 				return nil, err
 			}
 		}
+		if provider, ok := e.(StorageReplicaProvider); ok {
+			if err := a.RegisterStorageReplicaProvider(provider); err != nil {
+				return nil, err
+			}
+		}
 		if h, ok := e.(ModerationHandler); ok {
 			if err := a.RegisterModeration(h); err != nil {
 				return nil, err

@@ -7,13 +7,23 @@ part 'storage_status.g.dart';
 @JsonSerializable(explicitToJson: true, includeIfNull: true, disallowUnrecognizedKeys: true)
 class StorageStatus {
   const StorageStatus({
+    this.activeKeyId,
     required this.blobs,
     required this.bytes,
     required this.driver,
+    required this.encryptionEnabled,
     required this.healthy,
+    required this.managedReplicasCorrupt,
+    required this.managedReplicasDraining,
+    required this.managedReplicasHealthy,
+    required this.pendingRewrapBlobs,
+    required this.restrictedBlobs,
   });
 
   factory StorageStatus.fromJson(Map<String, Object?> json) => _$StorageStatusFromJson(json);
+
+  @JsonKey(name: "active_key_id", disallowNullValue: true, includeIfNull: false)
+  final String? activeKeyId;
 
   @JsonKey(
     required: true,
@@ -34,8 +44,56 @@ class StorageStatus {
   @JsonKey(required: true, disallowNullValue: true)
   final String driver;
 
+  @JsonKey(name: "encryption_enabled", required: true, disallowNullValue: true)
+  final bool encryptionEnabled;
+
   @JsonKey(required: true, disallowNullValue: true)
   final bool healthy;
+
+  @JsonKey(
+    name: "managed_replicas_corrupt",
+    required: true,
+    disallowNullValue: true,
+    fromJson: StorageStatus._read_managedReplicasCorrupt,
+    toJson: StorageStatus._write_managedReplicasCorrupt,
+  )
+  final int managedReplicasCorrupt;
+
+  @JsonKey(
+    name: "managed_replicas_draining",
+    required: true,
+    disallowNullValue: true,
+    fromJson: StorageStatus._read_managedReplicasDraining,
+    toJson: StorageStatus._write_managedReplicasDraining,
+  )
+  final int managedReplicasDraining;
+
+  @JsonKey(
+    name: "managed_replicas_healthy",
+    required: true,
+    disallowNullValue: true,
+    fromJson: StorageStatus._read_managedReplicasHealthy,
+    toJson: StorageStatus._write_managedReplicasHealthy,
+  )
+  final int managedReplicasHealthy;
+
+  @JsonKey(
+    name: "pending_rewrap_blobs",
+    required: true,
+    disallowNullValue: true,
+    fromJson: StorageStatus._read_pendingRewrapBlobs,
+    toJson: StorageStatus._write_pendingRewrapBlobs,
+  )
+  final int pendingRewrapBlobs;
+
+  @JsonKey(
+    name: "restricted_blobs",
+    required: true,
+    disallowNullValue: true,
+    fromJson: StorageStatus._read_restrictedBlobs,
+    toJson: StorageStatus._write_restrictedBlobs,
+  )
+  final int restrictedBlobs;
 
   static int _read_blobs(Object? value) => _readJsonInteger(value);
 
@@ -44,6 +102,26 @@ class StorageStatus {
   static int _read_bytes(Object? value) => _readJsonInteger(value);
 
   static Object? _write_bytes(int value) => value;
+
+  static int _read_managedReplicasCorrupt(Object? value) => _readJsonInteger(value);
+
+  static Object? _write_managedReplicasCorrupt(int value) => value;
+
+  static int _read_managedReplicasDraining(Object? value) => _readJsonInteger(value);
+
+  static Object? _write_managedReplicasDraining(int value) => value;
+
+  static int _read_managedReplicasHealthy(Object? value) => _readJsonInteger(value);
+
+  static Object? _write_managedReplicasHealthy(int value) => value;
+
+  static int _read_pendingRewrapBlobs(Object? value) => _readJsonInteger(value);
+
+  static Object? _write_pendingRewrapBlobs(int value) => value;
+
+  static int _read_restrictedBlobs(Object? value) => _readJsonInteger(value);
+
+  static Object? _write_restrictedBlobs(int value) => value;
 
   Map<String, Object?> toJson() => _$StorageStatusToJson(this);
 }

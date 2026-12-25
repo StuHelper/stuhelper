@@ -187,7 +187,7 @@ ORDER BY id ASC;
 -- name: GetFeedbackAttachmentBlob :one
 SELECT
     fa.id::text AS id, fa.filename, fa.mime_type, fa.size_bytes, fa.status,
-    b.object_key, b.storage_driver
+    b.id::text AS blob_id, b.object_key, b.storage_driver
 FROM platform.feedback_attachments fa
 JOIN core.media_assets ma ON ma.id = fa.media_asset_id
 JOIN core.media_blobs b ON b.id = ma.blob_id

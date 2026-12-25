@@ -183,12 +183,12 @@ func TestBlobExpiryWakesOnlyPrimaryWaiters(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	if _, err := p.Exec(ctx, `WITH k AS (SELECT uuidv7() id,driver FROM unnest(ARRAY['local','s3']) driver)
- INSERT INTO core.media_blobs(id,storage_driver,object_key,sha256,size_bytes,mime_type,state,updated_at)
- SELECT id,driver,'blobs/aa/'||id::text,repeat('a',64),6,'text/plain','uploading',now()-interval '3 hours' FROM k`); err != nil {
+ INSERT INTO core.media_blobs(id,storage_driver,object_key,sha256,size_bytes,stored_size_bytes,mime_type,state,updated_at)
+ SELECT id,driver,'blobs/aa/'||id::text,repeat('a',64),6,6,'text/plain','uploading',now()-interval '3 hours' FROM k`); err != nil {
 		t.Fatal(err)
 	}
 	wait := func(driver string) *blobWait {
-		w, err := m.hub.subscribe(ctx, p, driver+":"+strings.Repeat("a", 64))
+		w, err := m.hub.subscribe(ctx, p, driver+":standard:"+strings.Repeat("a", 64))
 		if err != nil {
 			t.Fatal(err)
 		}

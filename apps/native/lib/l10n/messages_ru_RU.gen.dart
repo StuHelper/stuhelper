@@ -488,6 +488,7 @@ const messagesruRU = <String, String>{
   "error.consent_required": "Примите действующие условия использования",
   "error.csrf": "Ошибка проверки. Обновите страницу.",
   "error.eligibility_required": "Вы не соответствуете требованиям доступа для этого действия.",
+  "error.encryption_unavailable": "Шифрование хранилища временно недоступно. Повторите попытку позже.",
   "error.entitlement_required": "Для доступа к этому ресурсу требуется соответствующее право.",
   "error.forbidden": "Доступ запрещён",
   "error.guard_challenge": "Пройдите проверку безопасности",

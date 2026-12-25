@@ -170,7 +170,7 @@ WHERE id = sqlc.arg(uid)::text::uuid AND display_name_review_state = 'pending'
 RETURNING profile_revision;
 
 -- name: GetUserAvatarAsset :one
-SELECT a.filename, a.mime_type, a.size_bytes, b.object_key, b.storage_driver
+SELECT b.id::text AS blob_id, a.filename, a.mime_type, a.size_bytes, b.object_key, b.storage_driver
 FROM identity.users u
 JOIN core.media_assets a ON a.id = u.avatar_asset_id
 JOIN core.media_blobs b ON b.id = a.blob_id
@@ -181,7 +181,7 @@ WHERE u.username = sqlc.arg(username)::text
   AND a.state = 'active' AND b.state = 'ready';
 
 -- name: GetPendingAvatarAsset :one
-SELECT a.filename, a.mime_type, a.size_bytes, b.object_key, b.storage_driver
+SELECT b.id::text AS blob_id, a.filename, a.mime_type, a.size_bytes, b.object_key, b.storage_driver
 FROM identity.users u
 JOIN core.media_assets a ON a.id = u.pending_avatar_asset_id
 JOIN core.media_blobs b ON b.id = a.blob_id
