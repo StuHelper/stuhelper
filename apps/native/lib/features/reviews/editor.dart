@@ -30,10 +30,29 @@ Widget editor(BuildContext c) {
       var draft = data.draft;
       var title = review?.title ?? payload?.title ?? '',
           body = review?.body ?? payload?.body ?? '';
-      var term = review?.termId ?? payload?.termId,
+      var term =
+              review?.termId ??
+              payload?.termId ??
+              (course ? data.composer?.enrolledTermId : null),
           signed = review?.signed ?? payload?.signed ?? false;
       var assessment = review?.assessmentMethod ?? payload?.assessmentMethod;
-      final teachers = {...?payload?.teacherIds};
+      var enrollment =
+          payload?.enrollmentStatus?.value ??
+          data.composer?.enrollmentStatus?.value ??
+          'unknown';
+      final enrollmentLocked =
+          course &&
+          ((data.composer?.enrollmentVerified ?? false) ||
+              (data.composer?.enrollmentSyncActive ?? false));
+      final canClaimEnrolled =
+          course &&
+          (data.composer?.enrollmentStatus ==
+                  ComposerEnrollmentStatus.enrolled ||
+              data.composer?.enrolledTermId != null);
+      final teachers = {
+        ...?payload?.teacherIds,
+        if (payload == null && course) ...?data.composer?.enrolledTeacherIds,
+      };
       final ratings = {
         ...?review?.ratings?.toJson(),
         ...?payload?.ratings?.toJson(),
@@ -66,6 +85,9 @@ Widget editor(BuildContext c) {
           ratings: DraftRatings.fromJson(ratings),
           grade: result(),
           assessmentMethod: assessment,
+          enrollmentStatus: course
+              ? DraftPayloadEnrollmentStatus.fromJson(enrollment)
+              : null,
           disclosures: payload?.disclosures,
         );
         draft = draft == null
@@ -107,6 +129,25 @@ Widget editor(BuildContext c) {
                     }
                   }),
                   title: Text(t.name),
+                ),
+            if (course)
+              if (enrollmentLocked)
+                Text(
+                  '${c.tr('academic.enrollment.status.$enrollment')} · ${c.tr('academic.enrollment.verifiedHint')}',
+                )
+              else
+                Choice(
+                  c.tr('academic.enrollment.label'),
+                  enrollment,
+                  {
+                    for (final s in [
+                      if (canClaimEnrolled) 'enrolled',
+                      'not_enrolled',
+                      'unknown',
+                    ])
+                      s: c.tr('academic.enrollment.status.$s'),
+                  },
+                  (v) => set(() => enrollment = v),
                 ),
           ],
           Input(
@@ -247,6 +288,9 @@ Widget editor(BuildContext c) {
                             targetId: id,
                             targetKind: NewReviewTargetKind.fromJson(kind),
                             assessmentMethod: assessment,
+                            enrollmentStatus: course
+                                ? NewReviewEnrollmentStatus.fromJson(enrollment)
+                                : null,
                             grade: result(),
                           ),
                         );

@@ -21,5 +21,8 @@
   "permission.profiles.screening.manage": "Manage avatar and nickname screening settings",
   "permission.legal.manage": "Manage legal document versions and variables",
   "permission.feedback.read": "View feedback tickets and attachments",
-  "permission.feedback.manage": "Triage, assign, and reply to feedback tickets"
+  "permission.feedback.manage": "Triage, assign, and reply to feedback tickets",
+  "permission.teacher_homepage.read": "Read teacher official homepage governance",
+  "permission.teacher_homepage.manage": "Manage teacher official homepage sites, matches, and controls",
+  "permission.teacher_homepage.refresh": "Trigger teacher official homepage refresh runs"
 }

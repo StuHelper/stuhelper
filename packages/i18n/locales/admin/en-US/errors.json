@@ -11,5 +11,6 @@
   "error.consent_required": "Accept the current terms of use to continue",
   "error.eligibility_required": "Eligibility requirements not met",
   "error.entitlement_required": "Entitlement required for this resource",
-  "error.reading_required": "Mandatory reading confirmation required"
+  "error.reading_required": "Mandatory reading confirmation required",
+  "error.schedule_incomplete": "The term timetable is incomplete or contains unparsed schedules"
 }

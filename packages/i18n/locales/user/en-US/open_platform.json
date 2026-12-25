@@ -81,5 +81,6 @@
   "openPlatform.authorizedApps.subtitle": "Review and revoke third-party apps authorized for your account",
   "openPlatform.authorizedApps.empty": "No authorized third-party apps",
   "openPlatform.authorizedApps.revoke": "Revoke Access",
-  "openPlatform.authorizedApps.revoked": "Application access revoked"
+  "openPlatform.authorizedApps.revoked": "Application access revoked",
+  "openPlatform.scopes.schedule:read": "Read your personal class schedule"
 }

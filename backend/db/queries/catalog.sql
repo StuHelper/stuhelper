@@ -202,8 +202,30 @@ SELECT jsonb_build_object(
             'review_count',p.review_count,'course_count', (
                 SELECT count(*) FROM core.course_teachers ct JOIN core.courses c ON c.id=ct.course_id
                 WHERE ct.teacher_id=t.id AND c.school_id=t.school_id AND c.status='active'
-            ))
+            ),
+            'homepage_photo_url', CASE
+                WHEN coalesce(ctrl.page_visibility, 'visible') = 'visible'
+                 AND NOT EXISTS (
+                     SELECT 1 FROM jsonb_array_elements(coalesce(ctrl.rules, '[]'::jsonb)) rule
+                     WHERE rule->'field'->>'field' = 'photo' AND coalesce((rule->>'hidden')::bool, false)
+                 )
+                 AND (
+                     ctrl.override_photo_asset_id IS NOT NULL
+                     OR (
+                         (coalesce(al.fields_customized, false) = false OR coalesce(al.allowed_fields, '[]'::jsonb) @> '[{"field":"photo"}]'::jsonb)
+                         AND EXISTS (
+                             SELECT 1 FROM core.teacher_homepage_profiles hp
+                             LEFT JOIN core.teacher_homepage_match_decisions hmd ON hmd.school_id = hp.school_id AND hmd.profile_id = hp.id
+                             WHERE hp.school_id = t.school_id AND hp.present AND hp.photo_asset_id IS NOT NULL
+                               AND ((hmd.action = 'bind' AND hmd.teacher_id = t.id) OR (hmd.profile_id IS NULL AND hp.auto_teacher_id = t.id))
+                         )
+                     )
+                 )
+                THEN '/api/v1/schools/' || @school::text || '/teachers/' || t.short_code || '/homepage/photo'
+                ELSE '' END)
         FROM page p JOIN core.teachers t ON t.id=p.id
+        LEFT JOIN core.teacher_homepage_controls ctrl ON ctrl.school_id=t.school_id AND ctrl.teacher_id=t.id
+        LEFT JOIN core.teacher_homepage_allowlists al ON al.school_id=t.school_id
         ORDER BY p.metric DESC, CASE WHEN @ordering::text='recent' THEN p.updated_at END DESC,
             CASE WHEN @ordering::text IN ('recent','reviews','recommend') THEN p.id END DESC, p.label,p.id
     ),

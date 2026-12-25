@@ -45,6 +45,7 @@ class TemporaryFiles {
     'image/webp': 'webp',
     'text/plain': 'txt',
     'text/markdown': 'md',
+    'text/calendar': 'ics',
   };
 
   Future<void> open(Stream<Uint8List> stream, String mime) async {

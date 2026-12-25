@@ -3,6 +3,7 @@
 import 'package:json_annotation/json_annotation.dart';
 
 import 'grade.dart';
+import 'new_review_enrollment_status.dart';
 import 'new_review_kind.dart';
 import 'new_review_target_kind.dart';
 import 'ratings.dart';
@@ -15,6 +16,7 @@ class NewReview {
     this.assessmentMethod,
     required this.body,
     this.disclosures,
+    this.enrollmentStatus,
     this.grade,
     required this.kind,
     required this.ratings,
@@ -36,6 +38,15 @@ class NewReview {
 
   @JsonKey(disallowNullValue: true, includeIfNull: false)
   final List<String>? disclosures;
+
+  @JsonKey(
+    name: "enrollment_status",
+    disallowNullValue: true,
+    includeIfNull: false,
+    fromJson: NewReview._read_enrollmentStatus,
+    toJson: NewReview._write_enrollmentStatus,
+  )
+  final NewReviewEnrollmentStatus? enrollmentStatus;
 
   @JsonKey(
     explicitJsonNullWhenNonNullField: true,
@@ -78,6 +89,11 @@ class NewReview {
 
   @JsonKey(disallowNullValue: true, includeIfNull: false)
   final String? title;
+
+  static NewReviewEnrollmentStatus? _read_enrollmentStatus(Object? value) =>
+      value == null ? null : NewReviewEnrollmentStatus.fromJson(value);
+
+  static Object? _write_enrollmentStatus(NewReviewEnrollmentStatus? value) => value?.toJson();
 
   static Grade? _read_grade(Object? value) => Grade.fromJson(value);
 

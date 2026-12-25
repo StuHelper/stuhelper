@@ -133,10 +133,11 @@ LEFT JOIN core.campuses c ON c.id=r.campus_id WHERE sqlc.arg(admin)::bool OR s.s
 
 -- name: CreateReview :one
 INSERT INTO core.reviews (short_code,school_id,campus_id,kind,target_kind,target_id,root_id,parent_id,term_id,
- author_id,signed,teacher_reply,teacher_id,state,title,body,ratings,grade,assessment_method,disclosures,published_at)
+ author_id,signed,teacher_reply,teacher_id,enrollment_status,enrollment_verified,state,title,body,ratings,grade,assessment_method,disclosures,published_at)
 VALUES (sqlc.arg(code),sqlc.arg(sid)::text::uuid,nullif(sqlc.arg(campus)::text,'')::uuid,sqlc.arg(kind),sqlc.arg(target_kind),sqlc.arg(target)::text::uuid,
  nullif(sqlc.arg(root)::text,'')::uuid,nullif(sqlc.arg(parent)::text,'')::uuid,nullif(sqlc.arg(term)::text,'')::uuid,sqlc.arg(uid)::text::uuid,
  sqlc.arg(signed),sqlc.arg(teacher_reply)::boolean,nullif(sqlc.arg(teacher_id)::text,'')::uuid,
+ sqlc.arg(enrollment_status)::text,sqlc.arg(enrollment_verified)::boolean,
  sqlc.arg(state),sqlc.arg(title),sqlc.arg(body),sqlc.arg(ratings),sqlc.arg(grade),sqlc.arg(method),sqlc.arg(disclosures),CASE WHEN sqlc.arg(state)='published' THEN now() END)
 RETURNING id::text;
 
@@ -213,6 +214,56 @@ SELECT s.slug
 FROM core.review_drafts d
 JOIN core.schools s ON s.id = d.school_id
 WHERE d.id = sqlc.arg(id)::text::uuid AND d.author_id = sqlc.arg(uid)::text::uuid;
+
+-- name: ResolveDraftSyncTarget :one
+SELECT s.id::text AS school_id, s.slug AS school, d.kind, coalesce(d.payload->>'term_id', '')::text AS term_id
+FROM core.review_drafts d
+JOIN core.schools s ON s.id = d.school_id
+WHERE d.id = sqlc.arg(id)::text::uuid AND d.author_id = sqlc.arg(uid)::text::uuid AND d.expires_at > now();
+
+-- name: GetActiveSchoolIDBySlug :one
+SELECT id::text AS id FROM core.schools WHERE slug = sqlc.arg(school)::text AND status = 'active';
+
+-- name: CheckUserCourseEnrollment :one
+SELECT
+    EXISTS(
+        SELECT 1 FROM core.user_enrollments e
+        WHERE e.user_id = sqlc.arg(uid)::text::uuid
+          AND e.school_id = sqlc.arg(sid)::text::uuid
+          AND e.course_id = sqlc.arg(course_id)::text::uuid
+          AND e.term_id = sqlc.arg(term_id)::text::uuid
+          AND e.active AND e.source = 'synced'
+    )::bool AS has_synced,
+    EXISTS(
+        SELECT 1 FROM core.user_enrollments e
+        WHERE e.user_id = sqlc.arg(uid)::text::uuid
+          AND e.school_id = sqlc.arg(sid)::text::uuid
+          AND e.course_id = sqlc.arg(course_id)::text::uuid
+          AND e.term_id = sqlc.arg(term_id)::text::uuid
+          AND e.active AND e.source = 'manual'
+    )::bool AS has_manual;
+
+-- name: LatestUserCourseEnrollment :one
+SELECT
+    e.term_id::text AS term_id,
+    e.source,
+    coalesce((
+        SELECT array_agg(DISTINCT x.tid::text ORDER BY x.tid::text)
+        FROM (
+            SELECT unnest(e.teacher_ids) AS tid
+            UNION
+            SELECT ca.teacher_id AS tid FROM core.class_assignments ca WHERE ca.class_id = e.class_id
+        ) x
+        JOIN core.teachers t ON t.id = x.tid AND t.school_id = e.school_id AND t.status = 'active'
+    ), '{}'::text[])::text[] AS teacher_ids
+FROM core.user_enrollments e
+JOIN core.terms tm ON tm.id = e.term_id AND tm.school_id = e.school_id AND tm.status = 'active'
+WHERE e.user_id = sqlc.arg(uid)::text::uuid
+  AND e.school_id = sqlc.arg(sid)::text::uuid
+  AND e.course_id = sqlc.arg(course_id)::text::uuid
+  AND e.active
+ORDER BY (e.source = 'synced') DESC, tm.starts_on DESC, e.updated_at DESC, e.id DESC
+LIMIT 1;
 
 -- name: LockDraft :one
 SELECT (to_jsonb(d)-'author_id'||jsonb_build_object('school',s.slug))::jsonb

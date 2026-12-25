@@ -81,5 +81,6 @@
   "openPlatform.authorizedApps.subtitle": "Управляйте сторонними приложениями с доступом к вашей учётной записи",
   "openPlatform.authorizedApps.empty": "Нет авторизованных сторонних приложений",
   "openPlatform.authorizedApps.revoke": "Отозвать доступ",
-  "openPlatform.authorizedApps.revoked": "Доступ приложения отозван"
+  "openPlatform.authorizedApps.revoked": "Доступ приложения отозван",
+  "openPlatform.scopes.schedule:read": "Чтение вашего личного расписания занятий"
 }

@@ -12,5 +12,6 @@
   "error.unauthorized": "Check your credentials or sign in again",
   "error.eligibility_required": "You do not meet the eligibility requirements for this action.",
   "error.entitlement_required": "An entitlement is required to access this resource.",
-  "error.reading_required": "Please complete the mandatory reading confirmation first."
+  "error.reading_required": "Please complete the mandatory reading confirmation first.",
+  "error.schedule_incomplete": "The term timetable is incomplete or contains unparsed schedules and cannot be exported yet"
 }

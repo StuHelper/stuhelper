@@ -35,6 +35,7 @@ import 'models/admin_feedback_ticket.dart' show AdminFeedbackTicket;
 import 'models/admin_legal_document.dart' as models show AdminLegalDocument;
 import 'models/admin_legal_version_detail.dart' show AdminLegalVersionDetail;
 import 'models/admin_moderate_body.dart' show AdminModerateBody;
+import 'models/admin_offerings_page.dart' show AdminOfferingsPage;
 import 'models/admin_user_detail.dart' show AdminUserDetail;
 import 'models/admin_user_page.dart' as models show AdminUserPage;
 import 'models/admin_user_session.dart' as models show AdminUserSession;
@@ -62,26 +63,34 @@ import 'models/community_receipt.dart' show CommunityReceipt;
 import 'models/community_request.dart' show CommunityRequest;
 import 'models/composer.dart' as models show Composer;
 import 'models/confirm_legal_reading_request.dart' show ConfirmLegalReadingRequest;
+import 'models/course_class.dart' show CourseClass;
 import 'models/course_detail.dart' show CourseDetail;
 import 'models/course_item.dart' show CourseItem;
 import 'models/courses_page.dart' as models show CoursesPage;
 import 'models/create_admin_legal_draft_request.dart' show CreateAdminLegalDraftRequest;
 import 'models/create_admin_legal_variable_request.dart' show CreateAdminLegalVariableRequest;
+import 'models/create_admin_teacher_homepage_site_request.dart'
+    show CreateAdminTeacherHomepageSiteRequest;
 import 'models/create_announcement_body.dart' show CreateAnnouncementBody;
 import 'models/create_campus_input_body.dart' show CreateCampusInputBody;
 import 'models/create_course.dart' show CreateCourse;
+import 'models/create_course_class_body.dart' show CreateCourseClassBody;
 import 'models/create_department.dart' show CreateDepartment;
 import 'models/create_feedback_ticket_request.dart' show CreateFeedbackTicketRequest;
 import 'models/create_group_body.dart' show CreateGroupBody;
 import 'models/create_invite_body.dart' show CreateInviteBody;
+import 'models/create_manual_enrollment_body.dart' show CreateManualEnrollmentBody;
 import 'models/create_o_auth_app_body.dart' show CreateOAuthAppBody;
 import 'models/create_school_input_body.dart' show CreateSchoolInputBody;
 import 'models/create_taxonomy.dart' show CreateTaxonomy;
 import 'models/create_teacher.dart' show CreateTeacher;
 import 'models/create_term.dart' show CreateTerm;
+import 'models/create_term_course_body.dart' show CreateTermCourseBody;
 import 'models/create_upload_body.dart' show CreateUploadBody;
 import 'models/create_webhook_body.dart' show CreateWebhookBody;
 import 'models/credentials_body.dart' show CredentialsBody;
+import 'models/decide_admin_teacher_homepage_match_request.dart'
+    show DecideAdminTeacherHomepageMatchRequest;
 import 'models/decide_input_body.dart' show DecideInputBody;
 import 'models/decide_request_body.dart' show DecideRequestBody;
 import 'models/decision_page.dart' show DecisionPage;
@@ -141,6 +150,9 @@ import 'models/list_admin_o_auth_apps_state.dart' as models show ListAdminOAuthA
 import 'models/list_admin_reviews_kind.dart' as models show ListAdminReviewsKind;
 import 'models/list_admin_reviews_sort.dart' as models show ListAdminReviewsSort;
 import 'models/list_admin_reviews_state.dart' as models show ListAdminReviewsState;
+import 'models/list_admin_teacher_homepage_matches_status.dart'
+    as models
+    show ListAdminTeacherHomepageMatchesStatus;
 import 'models/list_admin_teachers_sort.dart' as models show ListAdminTeachersSort;
 import 'models/list_admin_teachers_status.dart' as models show ListAdminTeachersStatus;
 import 'models/list_admin_users_status.dart' as models show ListAdminUsersStatus;
@@ -161,11 +173,13 @@ import 'models/list_reviews_target_kind.dart' as models show ListReviewsTargetKi
 import 'models/list_school_courses_sort.dart' as models show ListSchoolCoursesSort;
 import 'models/list_school_groups_kind.dart' as models show ListSchoolGroupsKind;
 import 'models/list_school_teachers_sort.dart' as models show ListSchoolTeachersSort;
+import 'models/match_decision_summary.dart' show MatchDecisionSummary;
 import 'models/member_feedback_detail.dart' show MemberFeedbackDetail;
 import 'models/member_feedback_page.dart' show MemberFeedbackPage;
 import 'models/merge_input_body.dart' show MergeInputBody;
 import 'models/meta.dart' show Meta;
 import 'models/moderation_summary.dart' show ModerationSummary;
+import 'models/my_teacher_homepage_request_item.dart' as models show MyTeacherHomepageRequestItem;
 import 'models/new_comment.dart' show NewComment;
 import 'models/new_draft.dart' show NewDraft;
 import 'models/new_post.dart' show NewPost;
@@ -229,11 +243,19 @@ import 'models/public_legal_document.dart' show PublicLegalDocument;
 import 'models/public_legal_version_summary.dart' as models show PublicLegalVersionSummary;
 import 'models/public_profile_row.dart' show PublicProfileRow;
 import 'models/publish_admin_legal_version_request.dart' show PublishAdminLegalVersionRequest;
+import 'models/put_admin_teacher_homepage_allowlist_request.dart'
+    show PutAdminTeacherHomepageAllowlistRequest;
+import 'models/put_admin_teacher_homepage_controls_request.dart'
+    show PutAdminTeacherHomepageControlsRequest;
+import 'models/put_timetable_body.dart' show PutTimetableBody;
 import 'models/reading_status.dart' show ReadingStatus;
 import 'models/reason_input.dart' as models show ReasonInput;
 import 'models/receipt.dart' show Receipt;
 import 'models/recent_course.dart' as models show RecentCourse;
 import 'models/refresh_input_body.dart' show RefreshInputBody;
+import 'models/replace_admin_class_assignments_request.dart'
+    show ReplaceAdminClassAssignmentsRequest;
+import 'models/replace_admin_class_schedules_request.dart' show ReplaceAdminClassSchedulesRequest;
 import 'models/reply_admin_feedback_ticket_request.dart' show ReplyAdminFeedbackTicketRequest;
 import 'models/report_group_body.dart' show ReportGroupBody;
 import 'models/request_body.dart' show RequestBody;
@@ -258,6 +280,7 @@ import 'models/revoke_input_body.dart' show RevokeInputBody;
 import 'models/revoke_result.dart' as models show RevokeResult;
 import 'models/role_change.dart' show RoleChange;
 import 'models/roles_row.dart' show RolesRow;
+import 'models/schedule_response.dart' show ScheduleResponse;
 import 'models/school.dart' show School;
 import 'models/school_summary.dart' as models show SchoolSummary;
 import 'models/search_catalog_kind.dart' as models show SearchCatalogKind;
@@ -269,6 +292,10 @@ import 'models/start_legal_reading_request.dart' as models show StartLegalReadin
 import 'models/status_change_body.dart' show StatusChangeBody;
 import 'models/storage_status.dart' show StorageStatus;
 import 'models/structure.dart' show Structure;
+import 'models/submit_teacher_homepage_complaint_request.dart'
+    show SubmitTeacherHomepageComplaintRequest;
+import 'models/submit_teacher_homepage_request_request.dart'
+    show SubmitTeacherHomepageRequestRequest;
 import 'models/task_detail.dart' show TaskDetail;
 import 'models/task_page.dart' as models show TaskPage;
 import 'models/tax_delete_body.dart' show TaxDeleteBody;
@@ -278,26 +305,45 @@ import 'models/taxonomy.dart' show Taxonomy;
 import 'models/taxonomy_item.dart' show TaxonomyItem;
 import 'models/teacher.dart' show Teacher;
 import 'models/teacher_detail.dart' show TeacherDetail;
+import 'models/teacher_homepage_allowlist_response.dart' show TeacherHomepageAllowlistResponse;
+import 'models/teacher_homepage_controls_response.dart' show TeacherHomepageControlsResponse;
+import 'models/teacher_homepage_controls_state.dart' show TeacherHomepageControlsState;
+import 'models/teacher_homepage_matches_page.dart' as models show TeacherHomepageMatchesPage;
+import 'models/teacher_homepage_public_response.dart' show TeacherHomepagePublicResponse;
+import 'models/teacher_homepage_refresh_run.dart' show TeacherHomepageRefreshRun;
+import 'models/teacher_homepage_refresh_runs_response.dart' show TeacherHomepageRefreshRunsResponse;
+import 'models/teacher_homepage_site.dart' show TeacherHomepageSite;
+import 'models/teacher_homepage_sites_response.dart' show TeacherHomepageSitesResponse;
+import 'models/teacher_homepage_submission_receipt.dart' show TeacherHomepageSubmissionReceipt;
 import 'models/teacher_note.dart' show TeacherNote;
 import 'models/teacher_note_body.dart' show TeacherNoteBody;
 import 'models/teacher_notes_response.dart' show TeacherNotesResponse;
 import 'models/teachers_page.dart' as models show TeachersPage;
 import 'models/term.dart' show Term;
+import 'models/term_offering.dart' show TermOffering;
 import 'models/terms.dart' show Terms;
+import 'models/timetable.dart' show Timetable;
 import 'models/token_login_body.dart' show TokenLoginBody;
 import 'models/token_pair.dart' show TokenPair;
+import 'models/trigger_admin_teacher_homepage_refresh_request.dart'
+    show TriggerAdminTeacherHomepageRefreshRequest;
 import 'models/unread_summary.dart' show UnreadSummary;
 import 'models/update_admin_feedback_ticket_request.dart' show UpdateAdminFeedbackTicketRequest;
 import 'models/update_admin_legal_draft_request.dart' show UpdateAdminLegalDraftRequest;
 import 'models/update_admin_legal_variable_request.dart' show UpdateAdminLegalVariableRequest;
+import 'models/update_admin_teacher_homepage_site_request.dart'
+    show UpdateAdminTeacherHomepageSiteRequest;
+import 'models/update_course_class_body.dart' show UpdateCourseClassBody;
 import 'models/update_group_body.dart' show UpdateGroupBody;
 import 'models/update_member_body.dart' show UpdateMemberBody;
 import 'models/update_o_auth_app_body.dart' show UpdateOAuthAppBody;
 import 'models/update_screening_input_body.dart' show UpdateScreeningInputBody;
 import 'models/update_search_heat_weights_request.dart' show UpdateSearchHeatWeightsRequest;
 import 'models/update_taxonomy_kind.dart' as models show UpdateTaxonomyKind;
+import 'models/update_term_course_body.dart' show UpdateTermCourseBody;
 import 'models/update_webhook_body.dart' show UpdateWebhookBody;
 import 'models/upload.dart' show Upload;
+import 'models/user_enrollment.dart' show UserEnrollment;
 import 'models/visit_receipt.dart' show VisitReceipt;
 import 'models/vote_input_body.dart' show VoteInputBody;
 import 'models/vote_result.dart' show VoteResult;
@@ -2591,6 +2637,120 @@ abstract class ApiClient {
     @Path('campus') required String campus,
     @Body() required PatchCampusInputBody body,
   });
+  Future<CourseClass> _updateAdminCourseClassWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String id,
+    required UpdateCourseClassBody body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "PATCH",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" + school.toString() + "/classes/" + id.toString(),
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return CourseClass.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @PATCH('/api/v1/admin/schools/{school}/classes/{id}')
+  @Headers({'Content-Type': 'application/json'})
+  Future<CourseClass> updateAdminCourseClass({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('id') required String id,
+    @Body() required UpdateCourseClassBody body,
+  });
+  Future<CourseClass> _replaceAdminClassAssignmentsWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String id,
+    required ReplaceAdminClassAssignmentsRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "PUT",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" + school.toString() + "/classes/" + id.toString() + "/assignments",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return CourseClass.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @PUT('/api/v1/admin/schools/{school}/classes/{id}/assignments')
+  @Headers({'Content-Type': 'application/json'})
+  Future<CourseClass> replaceAdminClassAssignments({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('id') required String id,
+    @Body() required ReplaceAdminClassAssignmentsRequest body,
+  });
+  Future<CourseClass> _replaceAdminClassSchedulesWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String id,
+    required ReplaceAdminClassSchedulesRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "PUT",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" + school.toString() + "/classes/" + id.toString() + "/schedules",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return CourseClass.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @PUT('/api/v1/admin/schools/{school}/classes/{id}/schedules')
+  @Headers({'Content-Type': 'application/json'})
+  Future<CourseClass> replaceAdminClassSchedules({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('id') required String id,
+    @Body() required ReplaceAdminClassSchedulesRequest body,
+  });
   Future<models.CoursesPage> listAdminCourses({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -2831,6 +2991,89 @@ abstract class ApiClient {
     @Path('school') required String school,
     @Path('id') required String id,
     @Body() required PatchDepartment body,
+  });
+  Future<TermOffering> _updateAdminTermCourseWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String id,
+    required UpdateTermCourseBody body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "PATCH",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" + school.toString() + "/offerings/" + id.toString(),
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return TermOffering.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @PATCH('/api/v1/admin/schools/{school}/offerings/{id}')
+  @Headers({'Content-Type': 'application/json'})
+  Future<TermOffering> updateAdminTermCourse({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('id') required String id,
+    @Body() required UpdateTermCourseBody body,
+  });
+  Future<CourseClass> _createAdminCourseClassWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String offeringId,
+    required String idempotencyKey,
+    required CreateCourseClassBody body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" +
+          school.toString() +
+          "/offerings/" +
+          offeringId.toString() +
+          "/classes",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return CourseClass.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/admin/schools/{school}/offerings/{offering_id}/classes')
+  @Headers({'Content-Type': 'application/json'})
+  Future<CourseClass> createAdminCourseClass({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('offering_id') required String offeringId,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required CreateCourseClassBody body,
   });
   Future<List<TaxonomyItem>?> listResourceCategories({
     Map<String, Object?> extra = const {},
@@ -3237,6 +3480,326 @@ abstract class ApiClient {
     return Taxonomy.fromJson(response.data as Map<String, Object?>);
   }
 
+  Future<TeacherHomepageAllowlistResponse> _getAdminTeacherHomepageAllowlistWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" + school.toString() + "/teacher-homepage/allowlist",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return TeacherHomepageAllowlistResponse.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/admin/schools/{school}/teacher-homepage/allowlist')
+  Future<TeacherHomepageAllowlistResponse> getAdminTeacherHomepageAllowlist({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+  });
+  Future<TeacherHomepageAllowlistResponse> _putAdminTeacherHomepageAllowlistWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String idempotencyKey,
+    required PutAdminTeacherHomepageAllowlistRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "PUT",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" + school.toString() + "/teacher-homepage/allowlist",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return TeacherHomepageAllowlistResponse.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @PUT('/api/v1/admin/schools/{school}/teacher-homepage/allowlist')
+  @Headers({'Content-Type': 'application/json'})
+  Future<TeacherHomepageAllowlistResponse> putAdminTeacherHomepageAllowlist({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required PutAdminTeacherHomepageAllowlistRequest body,
+  });
+  Future<models.TeacherHomepageMatchesPage> listAdminTeacherHomepageMatches({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    models.ListAdminTeacherHomepageMatchesStatus? status,
+    String? reason,
+    String? q,
+    String? cursor,
+    int? limit,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(school))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" + Uri.encodeComponent(school) + "/teacher-homepage/matches",
+      options: _options,
+      queryParameters: <String, Object?>{
+        if (status != null) "status": status.toJson(),
+        if (reason != null) "reason": reason,
+        if (q != null) "q": q,
+        if (cursor != null) "cursor": cursor,
+        if (limit != null) "limit": limit,
+      },
+      cancelToken: cancelToken,
+    );
+    return models.TeacherHomepageMatchesPage.fromJson(response.data as Map<String, Object?>);
+  }
+
+  Future<MatchDecisionSummary> _decideAdminTeacherHomepageMatchWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String profileId,
+    required String idempotencyKey,
+    required DecideAdminTeacherHomepageMatchRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "PUT",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" +
+          school.toString() +
+          "/teacher-homepage/matches/" +
+          profileId.toString() +
+          "/decision",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return MatchDecisionSummary.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @PUT('/api/v1/admin/schools/{school}/teacher-homepage/matches/{profile_id}/decision')
+  @Headers({'Content-Type': 'application/json'})
+  Future<MatchDecisionSummary> decideAdminTeacherHomepageMatch({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('profile_id') required String profileId,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required DecideAdminTeacherHomepageMatchRequest body,
+  });
+  Future<TeacherHomepageRefreshRunsResponse> _listAdminTeacherHomepageRefreshRunsWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    int? limit,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" + school.toString() + "/teacher-homepage/refresh-runs",
+      options: _options,
+      queryParameters: <String, Object?>{if (limit != null) "limit": limit},
+      cancelToken: cancelToken,
+    );
+    return TeacherHomepageRefreshRunsResponse.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/admin/schools/{school}/teacher-homepage/refresh-runs')
+  Future<TeacherHomepageRefreshRunsResponse> listAdminTeacherHomepageRefreshRuns({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Query('limit') int? limit,
+  });
+  Future<TeacherHomepageRefreshRun> _triggerAdminTeacherHomepageRefreshWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String idempotencyKey,
+    required TriggerAdminTeacherHomepageRefreshRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" + school.toString() + "/teacher-homepage/refresh-runs",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return TeacherHomepageRefreshRun.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/admin/schools/{school}/teacher-homepage/refresh-runs')
+  @Headers({'Content-Type': 'application/json'})
+  Future<TeacherHomepageRefreshRun> triggerAdminTeacherHomepageRefresh({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required TriggerAdminTeacherHomepageRefreshRequest body,
+  });
+  Future<TeacherHomepageSitesResponse> _listAdminTeacherHomepageSitesWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" + school.toString() + "/teacher-homepage/sites",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return TeacherHomepageSitesResponse.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/admin/schools/{school}/teacher-homepage/sites')
+  Future<TeacherHomepageSitesResponse> listAdminTeacherHomepageSites({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+  });
+  Future<TeacherHomepageSite> _createAdminTeacherHomepageSiteWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String idempotencyKey,
+    required CreateAdminTeacherHomepageSiteRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" + school.toString() + "/teacher-homepage/sites",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return TeacherHomepageSite.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/admin/schools/{school}/teacher-homepage/sites')
+  @Headers({'Content-Type': 'application/json'})
+  Future<TeacherHomepageSite> createAdminTeacherHomepageSite({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required CreateAdminTeacherHomepageSiteRequest body,
+  });
+  Future<TeacherHomepageSite> _updateAdminTeacherHomepageSiteWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String id,
+    required UpdateAdminTeacherHomepageSiteRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "PATCH",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" + school.toString() + "/teacher-homepage/sites/" + id.toString(),
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return TeacherHomepageSite.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @PATCH('/api/v1/admin/schools/{school}/teacher-homepage/sites/{id}')
+  @Headers({'Content-Type': 'application/json'})
+  Future<TeacherHomepageSite> updateAdminTeacherHomepageSite({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('id') required String id,
+    @Body() required UpdateAdminTeacherHomepageSiteRequest body,
+  });
   Future<models.TeachersPage> listAdminTeachers({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -3395,6 +3958,84 @@ abstract class ApiClient {
     @Header('Idempotency-Key') required String idempotencyKey,
     @Body() required MergeInputBody body,
   });
+  Future<TeacherHomepageControlsResponse> _getAdminTeacherHomepageControlsWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String teacherId,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" +
+          school.toString() +
+          "/teachers/" +
+          teacherId.toString() +
+          "/homepage-controls",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return TeacherHomepageControlsResponse.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/admin/schools/{school}/teachers/{teacher_id}/homepage-controls')
+  Future<TeacherHomepageControlsResponse> getAdminTeacherHomepageControls({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('teacher_id') required String teacherId,
+  });
+  Future<TeacherHomepageControlsState> _putAdminTeacherHomepageControlsWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String teacherId,
+    required String idempotencyKey,
+    required PutAdminTeacherHomepageControlsRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "PUT",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" +
+          school.toString() +
+          "/teachers/" +
+          teacherId.toString() +
+          "/homepage-controls",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return TeacherHomepageControlsState.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @PUT('/api/v1/admin/schools/{school}/teachers/{teacher_id}/homepage-controls')
+  @Headers({'Content-Type': 'application/json'})
+  Future<TeacherHomepageControlsState> putAdminTeacherHomepageControls({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('teacher_id') required String teacherId,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required PutAdminTeacherHomepageControlsRequest body,
+  });
   Future<List<Term>?> listAdminTerms({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -3500,6 +4141,160 @@ abstract class ApiClient {
     @Path('id') required String id,
     @Body() required PatchTerm body,
   });
+  Future<AdminOfferingsPage> _listAdminTermOfferingsWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String termId,
+    String? courseId,
+    String? q,
+    String? cursor,
+    int? limit,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" + school.toString() + "/terms/" + termId.toString() + "/offerings",
+      options: _options,
+      queryParameters: <String, Object?>{
+        if (courseId != null) "course_id": courseId,
+        if (q != null) "q": q,
+        if (cursor != null) "cursor": cursor,
+        if (limit != null) "limit": limit,
+      },
+      cancelToken: cancelToken,
+    );
+    return AdminOfferingsPage.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/admin/schools/{school}/terms/{term_id}/offerings')
+  Future<AdminOfferingsPage> listAdminTermOfferings({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('term_id') required String termId,
+    @Query('course_id') String? courseId,
+    @Query('q') String? q,
+    @Query('cursor') String? cursor,
+    @Query('limit') int? limit,
+  });
+  Future<TermOffering> _createAdminTermCourseWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String termId,
+    required String idempotencyKey,
+    required CreateTermCourseBody body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" + school.toString() + "/terms/" + termId.toString() + "/offerings",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return TermOffering.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/admin/schools/{school}/terms/{term_id}/offerings')
+  @Headers({'Content-Type': 'application/json'})
+  Future<TermOffering> createAdminTermCourse({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('term_id') required String termId,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required CreateTermCourseBody body,
+  });
+  Future<Timetable> _getAdminTimetableWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String termId,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" + school.toString() + "/terms/" + termId.toString() + "/timetable",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return Timetable.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/admin/schools/{school}/terms/{term_id}/timetable')
+  Future<Timetable> getAdminTimetable({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('term_id') required String termId,
+  });
+  Future<Timetable> _putAdminTimetableWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String termId,
+    required String idempotencyKey,
+    required PutTimetableBody body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "PUT",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" + school.toString() + "/terms/" + termId.toString() + "/timetable",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return Timetable.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @PUT('/api/v1/admin/schools/{school}/terms/{term_id}/timetable')
+  @Headers({'Content-Type': 'application/json'})
+  Future<Timetable> putAdminTimetable({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('term_id') required String termId,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required PutTimetableBody body,
+  });
   Future<SearchHeatSettings> _getSearchHeatWeightsWithOptions({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -3584,6 +4379,30 @@ abstract class ApiClient {
     @CancelRequest() CancelToken? cancelToken,
     Options? options,
   });
+  Future<List<int>> previewTeacherHomepageRequestPhoto({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String taskId,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(taskId))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.stream,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "image/gif"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/teacher-homepage/requests/" + Uri.encodeComponent(taskId) + "/photo",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return await (response.data as ResponseBody).stream.expand((chunk) => chunk).toList();
+  }
+
   Future<models.AdminUserPage> listAdminUsers({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -6380,6 +7199,99 @@ abstract class ApiClient {
     @Path('webhook_id') required String webhookId,
     @Header('Idempotency-Key') required String idempotencyKey,
   });
+  Future<List<UserEnrollment>?> listMyEnrollments({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    String? school,
+    String? termId,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/me/enrollments",
+      options: _options,
+      queryParameters: <String, Object?>{
+        if (school != null) "school": school,
+        if (termId != null) "term_id": termId,
+      },
+      cancelToken: cancelToken,
+    );
+    return response.data == null
+        ? null
+        : (response.data as List<Object?>)
+              .map((item) => UserEnrollment.fromJson(item as Map<String, Object?>))
+              .toList();
+  }
+
+  Future<UserEnrollment> _createMyEnrollmentWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String idempotencyKey,
+    required CreateManualEnrollmentBody body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/me/enrollments",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return UserEnrollment.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/me/enrollments')
+  @Headers({'Content-Type': 'application/json'})
+  Future<UserEnrollment> createMyEnrollment({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required CreateManualEnrollmentBody body,
+  });
+  Future<void> _deleteMyEnrollmentWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "DELETE",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    await _transport.request<dynamic>(
+      "/api/v1/me/enrollments/" + id.toString(),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+  }
+
+  @DELETE('/api/v1/me/enrollments/{id}')
+  Future<void> deleteMyEnrollment({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('id') required String id,
+  });
   Future<MemberFeedbackPage> _listMyFeedbackTicketsWithOptions({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -6995,6 +7907,65 @@ abstract class ApiClient {
     Options? options,
     @Path('id') required String id,
   });
+  Future<ScheduleResponse> _getMyScheduleWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    String? school,
+    String? termId,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/me/schedule",
+      options: _options,
+      queryParameters: <String, Object?>{
+        if (school != null) "school": school,
+        if (termId != null) "term_id": termId,
+      },
+      cancelToken: cancelToken,
+    );
+    return ScheduleResponse.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/me/schedule')
+  Future<ScheduleResponse> getMySchedule({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Query('school') String? school,
+    @Query('term_id') String? termId,
+  });
+  Future<String> exportMyScheduleIcs({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String termId,
+    String? ticket,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(termId))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.stream,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "text/calendar"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/me/schedule/terms/" + Uri.encodeComponent(termId) + "/calendar.ics",
+      options: _options,
+      queryParameters: <String, Object?>{if (ticket != null) "ticket": ticket},
+      cancelToken: cancelToken,
+    );
+    return await convert.utf8.decoder.bind((response.data as ResponseBody).stream).join();
+  }
+
   Future<Upload> _createUploadWithOptions({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -7597,6 +8568,39 @@ abstract class ApiClient {
     Options? options,
     @Path('id') required String id,
     @Body() required AcknowledgeNoticeBody body,
+  });
+  Future<ScheduleResponse> _openMyScheduleWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    String? school,
+    String? termId,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/open/schedule",
+      options: _options,
+      queryParameters: <String, Object?>{
+        if (school != null) "school": school,
+        if (termId != null) "term_id": termId,
+      },
+      cancelToken: cancelToken,
+    );
+    return ScheduleResponse.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/open/schedule')
+  Future<ScheduleResponse> openMySchedule({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Query('school') String? school,
+    @Query('term_id') String? termId,
   });
   Future<OpenCoursePage> _openSchoolCoursesWithOptions({
     Map<String, Object?> extra = const {},
@@ -8556,6 +9560,44 @@ abstract class ApiClient {
     @Path('school') required String school,
     @Path('short_code') required String shortCode,
   });
+  Future<List<TermOffering>?> listCourseOfferings({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    String? termId,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(school))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(shortCode))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" +
+          Uri.encodeComponent(school) +
+          "/courses/" +
+          Uri.encodeComponent(shortCode) +
+          "/offerings",
+      options: _options,
+      queryParameters: <String, Object?>{if (termId != null) "term_id": termId},
+      cancelToken: cancelToken,
+    );
+    return response.data == null
+        ? null
+        : (response.data as List<Object?>)
+              .map((item) => TermOffering.fromJson(item as Map<String, Object?>))
+              .toList();
+  }
+
   Future<TeacherNotesResponse> _listCourseTeacherNotesWithOptions({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -9329,6 +10371,238 @@ abstract class ApiClient {
     Options? options,
     @Path('school') required String school,
     @Path('short_code') required String shortCode,
+  });
+  Future<TeacherHomepagePublicResponse> _getTeacherHomepageWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    bool? revealContacts,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" + school.toString() + "/teachers/" + shortCode.toString() + "/homepage",
+      options: _options,
+      queryParameters: <String, Object?>{
+        if (revealContacts != null) "reveal_contacts": revealContacts,
+      },
+      cancelToken: cancelToken,
+    );
+    return TeacherHomepagePublicResponse.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/schools/{school}/teachers/{short_code}/homepage')
+  Future<TeacherHomepagePublicResponse> getTeacherHomepage({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('short_code') required String shortCode,
+    @Query('reveal_contacts') bool? revealContacts,
+  });
+  Future<TeacherHomepageSubmissionReceipt> _submitTeacherHomepageComplaintWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    required String idempotencyKey,
+    required SubmitTeacherHomepageComplaintRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" +
+          school.toString() +
+          "/teachers/" +
+          shortCode.toString() +
+          "/homepage/complaints",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return TeacherHomepageSubmissionReceipt.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/schools/{school}/teachers/{short_code}/homepage/complaints')
+  @Headers({'Content-Type': 'application/json'})
+  Future<TeacherHomepageSubmissionReceipt> submitTeacherHomepageComplaint({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('short_code') required String shortCode,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required SubmitTeacherHomepageComplaintRequest body,
+  });
+  Future<List<int>> getTeacherHomepageBodyImage({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    required String assetId,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(school))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(shortCode))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(assetId))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.stream,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "image/gif"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" +
+          Uri.encodeComponent(school) +
+          "/teachers/" +
+          Uri.encodeComponent(shortCode) +
+          "/homepage/images/" +
+          Uri.encodeComponent(assetId),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return await (response.data as ResponseBody).stream.expand((chunk) => chunk).toList();
+  }
+
+  Future<List<int>> getTeacherHomepagePhoto({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(school))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(shortCode))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.stream,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "image/gif"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" +
+          Uri.encodeComponent(school) +
+          "/teachers/" +
+          Uri.encodeComponent(shortCode) +
+          "/homepage/photo",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return await (response.data as ResponseBody).stream.expand((chunk) => chunk).toList();
+  }
+
+  Future<List<models.MyTeacherHomepageRequestItem>?> listMyTeacherHomepageRequests({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(school))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(shortCode))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" +
+          Uri.encodeComponent(school) +
+          "/teachers/" +
+          Uri.encodeComponent(shortCode) +
+          "/homepage/requests",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return response.data == null
+        ? null
+        : (response.data as List<Object?>)
+              .map(
+                (item) =>
+                    models.MyTeacherHomepageRequestItem.fromJson(item as Map<String, Object?>),
+              )
+              .toList();
+  }
+
+  Future<TeacherHomepageSubmissionReceipt> _submitTeacherHomepageRequestWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    required String idempotencyKey,
+    required SubmitTeacherHomepageRequestRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" +
+          school.toString() +
+          "/teachers/" +
+          shortCode.toString() +
+          "/homepage/requests",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return TeacherHomepageSubmissionReceipt.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/schools/{school}/teachers/{short_code}/homepage/requests')
+  @Headers({'Content-Type': 'application/json'})
+  Future<TeacherHomepageSubmissionReceipt> submitTeacherHomepageRequest({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('short_code') required String shortCode,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required SubmitTeacherHomepageRequestRequest body,
   });
   Future<List<Term>?> listTerms({
     Map<String, Object?> extra = const {},
@@ -10440,6 +11714,90 @@ class _ApiClientWithOptions extends _ApiClient {
   }
 
   @override
+  Future<CourseClass> updateAdminCourseClass({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String id,
+    required UpdateCourseClassBody body,
+  }) {
+    return options == null
+        ? super.updateAdminCourseClass(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            id: id,
+            body: body,
+          )
+        : _updateAdminCourseClassWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            id: id,
+            body: body,
+          );
+  }
+
+  @override
+  Future<CourseClass> replaceAdminClassAssignments({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String id,
+    required ReplaceAdminClassAssignmentsRequest body,
+  }) {
+    return options == null
+        ? super.replaceAdminClassAssignments(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            id: id,
+            body: body,
+          )
+        : _replaceAdminClassAssignmentsWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            id: id,
+            body: body,
+          );
+  }
+
+  @override
+  Future<CourseClass> replaceAdminClassSchedules({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String id,
+    required ReplaceAdminClassSchedulesRequest body,
+  }) {
+    return options == null
+        ? super.replaceAdminClassSchedules(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            id: id,
+            body: body,
+          )
+        : _replaceAdminClassSchedulesWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            id: id,
+            body: body,
+          );
+  }
+
+  @override
   Future<CourseItem> createCourse({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -10578,6 +11936,65 @@ class _ApiClientWithOptions extends _ApiClient {
             options: options,
             school: school,
             id: id,
+            body: body,
+          );
+  }
+
+  @override
+  Future<TermOffering> updateAdminTermCourse({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String id,
+    required UpdateTermCourseBody body,
+  }) {
+    return options == null
+        ? super.updateAdminTermCourse(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            id: id,
+            body: body,
+          )
+        : _updateAdminTermCourseWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            id: id,
+            body: body,
+          );
+  }
+
+  @override
+  Future<CourseClass> createAdminCourseClass({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String offeringId,
+    required String idempotencyKey,
+    required CreateCourseClassBody body,
+  }) {
+    return options == null
+        ? super.createAdminCourseClass(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            offeringId: offeringId,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _createAdminCourseClassWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            offeringId: offeringId,
+            idempotencyKey: idempotencyKey,
             body: body,
           );
   }
@@ -10782,6 +12199,218 @@ class _ApiClientWithOptions extends _ApiClient {
   }
 
   @override
+  Future<TeacherHomepageAllowlistResponse> getAdminTeacherHomepageAllowlist({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+  }) {
+    return options == null
+        ? super.getAdminTeacherHomepageAllowlist(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+          )
+        : _getAdminTeacherHomepageAllowlistWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+          );
+  }
+
+  @override
+  Future<TeacherHomepageAllowlistResponse> putAdminTeacherHomepageAllowlist({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String idempotencyKey,
+    required PutAdminTeacherHomepageAllowlistRequest body,
+  }) {
+    return options == null
+        ? super.putAdminTeacherHomepageAllowlist(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _putAdminTeacherHomepageAllowlistWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
+  Future<MatchDecisionSummary> decideAdminTeacherHomepageMatch({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String profileId,
+    required String idempotencyKey,
+    required DecideAdminTeacherHomepageMatchRequest body,
+  }) {
+    return options == null
+        ? super.decideAdminTeacherHomepageMatch(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            profileId: profileId,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _decideAdminTeacherHomepageMatchWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            profileId: profileId,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
+  Future<TeacherHomepageRefreshRunsResponse> listAdminTeacherHomepageRefreshRuns({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    int? limit,
+  }) {
+    return options == null
+        ? super.listAdminTeacherHomepageRefreshRuns(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            limit: limit,
+          )
+        : _listAdminTeacherHomepageRefreshRunsWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            limit: limit,
+          );
+  }
+
+  @override
+  Future<TeacherHomepageRefreshRun> triggerAdminTeacherHomepageRefresh({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String idempotencyKey,
+    required TriggerAdminTeacherHomepageRefreshRequest body,
+  }) {
+    return options == null
+        ? super.triggerAdminTeacherHomepageRefresh(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _triggerAdminTeacherHomepageRefreshWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
+  Future<TeacherHomepageSitesResponse> listAdminTeacherHomepageSites({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+  }) {
+    return options == null
+        ? super.listAdminTeacherHomepageSites(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+          )
+        : _listAdminTeacherHomepageSitesWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+          );
+  }
+
+  @override
+  Future<TeacherHomepageSite> createAdminTeacherHomepageSite({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String idempotencyKey,
+    required CreateAdminTeacherHomepageSiteRequest body,
+  }) {
+    return options == null
+        ? super.createAdminTeacherHomepageSite(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _createAdminTeacherHomepageSiteWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
+  Future<TeacherHomepageSite> updateAdminTeacherHomepageSite({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String id,
+    required UpdateAdminTeacherHomepageSiteRequest body,
+  }) {
+    return options == null
+        ? super.updateAdminTeacherHomepageSite(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            id: id,
+            body: body,
+          )
+        : _updateAdminTeacherHomepageSiteWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            id: id,
+            body: body,
+          );
+  }
+
+  @override
   Future<Teacher> createTeacher({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -10869,6 +12498,62 @@ class _ApiClientWithOptions extends _ApiClient {
   }
 
   @override
+  Future<TeacherHomepageControlsResponse> getAdminTeacherHomepageControls({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String teacherId,
+  }) {
+    return options == null
+        ? super.getAdminTeacherHomepageControls(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            teacherId: teacherId,
+          )
+        : _getAdminTeacherHomepageControlsWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            teacherId: teacherId,
+          );
+  }
+
+  @override
+  Future<TeacherHomepageControlsState> putAdminTeacherHomepageControls({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String teacherId,
+    required String idempotencyKey,
+    required PutAdminTeacherHomepageControlsRequest body,
+  }) {
+    return options == null
+        ? super.putAdminTeacherHomepageControls(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            teacherId: teacherId,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _putAdminTeacherHomepageControlsWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            teacherId: teacherId,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
   Future<Term> createTerm({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -10920,6 +12605,130 @@ class _ApiClientWithOptions extends _ApiClient {
             options: options,
             school: school,
             id: id,
+            body: body,
+          );
+  }
+
+  @override
+  Future<AdminOfferingsPage> listAdminTermOfferings({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String termId,
+    String? courseId,
+    String? q,
+    String? cursor,
+    int? limit,
+  }) {
+    return options == null
+        ? super.listAdminTermOfferings(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            termId: termId,
+            courseId: courseId,
+            q: q,
+            cursor: cursor,
+            limit: limit,
+          )
+        : _listAdminTermOfferingsWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            termId: termId,
+            courseId: courseId,
+            q: q,
+            cursor: cursor,
+            limit: limit,
+          );
+  }
+
+  @override
+  Future<TermOffering> createAdminTermCourse({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String termId,
+    required String idempotencyKey,
+    required CreateTermCourseBody body,
+  }) {
+    return options == null
+        ? super.createAdminTermCourse(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            termId: termId,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _createAdminTermCourseWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            termId: termId,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
+  Future<Timetable> getAdminTimetable({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String termId,
+  }) {
+    return options == null
+        ? super.getAdminTimetable(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            termId: termId,
+          )
+        : _getAdminTimetableWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            termId: termId,
+          );
+  }
+
+  @override
+  Future<Timetable> putAdminTimetable({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String termId,
+    required String idempotencyKey,
+    required PutTimetableBody body,
+  }) {
+    return options == null
+        ? super.putAdminTimetable(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            termId: termId,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _putAdminTimetableWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            termId: termId,
+            idempotencyKey: idempotencyKey,
             body: body,
           );
   }
@@ -12619,6 +14428,48 @@ class _ApiClientWithOptions extends _ApiClient {
   }
 
   @override
+  Future<UserEnrollment> createMyEnrollment({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String idempotencyKey,
+    required CreateManualEnrollmentBody body,
+  }) {
+    return options == null
+        ? super.createMyEnrollment(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _createMyEnrollmentWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
+  Future<void> deleteMyEnrollment({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+  }) {
+    return options == null
+        ? super.deleteMyEnrollment(extra: extra, cancelToken: cancelToken, options: options, id: id)
+        : _deleteMyEnrollmentWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            id: id,
+          );
+  }
+
+  @override
   Future<MemberFeedbackPage> listMyFeedbackTickets({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -12977,6 +14828,31 @@ class _ApiClientWithOptions extends _ApiClient {
   }
 
   @override
+  Future<ScheduleResponse> getMySchedule({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    String? school,
+    String? termId,
+  }) {
+    return options == null
+        ? super.getMySchedule(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            termId: termId,
+          )
+        : _getMyScheduleWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            termId: termId,
+          );
+  }
+
+  @override
   Future<Upload> createUpload({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -13193,6 +15069,31 @@ class _ApiClientWithOptions extends _ApiClient {
             options: options,
             id: id,
             body: body,
+          );
+  }
+
+  @override
+  Future<ScheduleResponse> openMySchedule({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    String? school,
+    String? termId,
+  }) {
+    return options == null
+        ? super.openMySchedule(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            termId: termId,
+          )
+        : _openMyScheduleWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            termId: termId,
           );
   }
 
@@ -14089,6 +15990,96 @@ class _ApiClientWithOptions extends _ApiClient {
             options: options,
             school: school,
             shortCode: shortCode,
+          );
+  }
+
+  @override
+  Future<TeacherHomepagePublicResponse> getTeacherHomepage({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    bool? revealContacts,
+  }) {
+    return options == null
+        ? super.getTeacherHomepage(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            revealContacts: revealContacts,
+          )
+        : _getTeacherHomepageWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            revealContacts: revealContacts,
+          );
+  }
+
+  @override
+  Future<TeacherHomepageSubmissionReceipt> submitTeacherHomepageComplaint({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    required String idempotencyKey,
+    required SubmitTeacherHomepageComplaintRequest body,
+  }) {
+    return options == null
+        ? super.submitTeacherHomepageComplaint(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _submitTeacherHomepageComplaintWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
+  Future<TeacherHomepageSubmissionReceipt> submitTeacherHomepageRequest({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    required String idempotencyKey,
+    required SubmitTeacherHomepageRequestRequest body,
+  }) {
+    return options == null
+        ? super.submitTeacherHomepageRequest(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _submitTeacherHomepageRequestWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            idempotencyKey: idempotencyKey,
+            body: body,
           );
   }
 

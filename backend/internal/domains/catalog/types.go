@@ -114,7 +114,8 @@ type TeacherItem struct {
 	Recommendation string `json:"recommendation" enum:"unrated,not_recommended,average,recommended,strongly_recommended"`
 
 	Teacher
-	CourseCount int64 `json:"course_count"`
+	CourseCount      int64  `json:"course_count"`
+	HomepagePhotoURL string `json:"homepage_photo_url,omitempty"`
 }
 
 type CourseDetail struct {

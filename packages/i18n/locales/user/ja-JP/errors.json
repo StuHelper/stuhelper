@@ -12,5 +12,6 @@
   "error.unauthorized": "認証情報を確認するか再ログインしてください",
   "error.eligibility_required": "この操作の参加条件を満たしていません。",
   "error.entitlement_required": "このリソースへのアクセスには権限または利用権が必要です。",
-  "error.reading_required": "先に必読ガイドの確認を完了してください。"
+  "error.reading_required": "先に必読ガイドの確認を完了してください。",
+  "error.schedule_incomplete": "今学期の時限表が未設定か、解析できない時間割が含まれているためエクスポートできません"
 }

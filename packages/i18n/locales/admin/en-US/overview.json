@@ -15,5 +15,7 @@
   "overview.cards.feedback.open": "Open feedback tickets",
   "overview.cards.closures.actionable": "Actionable account closures",
   "overview.cards.open_platform.pending_apps": "Pending OAuth apps",
-  "overview.cards.open_platform.overdue_notices": "Overdue deletion notices"
+  "overview.cards.open_platform.overdue_notices": "Overdue deletion notices",
+  "overview.cards.moderation.teacher_homepage": "Pending teacher homepage tasks",
+  "overview.cards.teacher_homepage.pending_matches": "Pending teacher homepage matches"
 }

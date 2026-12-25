@@ -13,6 +13,35 @@
         <t-button data-route="resources" bind:tap="link" size="small" variant="outline" wx:if="{{model.kind==='course'}}" data-id="{{model.subject.id}}" data-school="{{model.school.slug}}">{{msg['resources.title']}}</t-button>
       </view>
     </view>
+    <view class="card" wx:if="{{model.homepage && (model.homepage.profile || model.homepage.page_visibility !== 'visible')}}">
+      <text class="title">{{msg['teacherHomepage.title']}}</text>
+      <text wx:if="{{model.homepage.page_visibility === 'hidden'}}">{{msg['teacherHomepage.hiddenNotice']}}</text>
+      <text wx:elif="{{model.homepage.page_visibility === 'stopped'}}">{{msg['teacherHomepage.stoppedNotice']}}</text>
+      <view wx:elif="{{model.homepage.profile}}" class="stack">
+        <image wx:if="{{model.homepagePhoto}}" src="{{model.homepagePhoto}}" mode="aspectFit" style="width: 120px; height: 150px;"/>
+        <text wx:if="{{model.homepage.profile.unit}}">{{msg['teacherHomepage.fields.unit']}}: {{model.homepage.profile.unit}}</text>
+        <text wx:if="{{model.homepage.profile.position}}">{{msg['teacherHomepage.fields.position']}}: {{model.homepage.profile.position}}</text>
+        <text wx:if="{{model.homepage.profile.discipline}}">{{msg['teacherHomepage.fields.discipline']}}: {{model.homepage.profile.discipline}}</text>
+        <text wx:if="{{model.homepage.profile.email}}">{{msg['teacherHomepage.fields.email']}}: {{model.homepage.profile.email}}</text>
+        <text wx:if="{{model.homepage.profile.phone}}">{{msg['teacherHomepage.fields.phone']}}: {{model.homepage.profile.phone}}</text>
+        <text wx:if="{{model.homepage.profile.office_location}}">{{msg['teacherHomepage.fields.office_location']}}: {{model.homepage.profile.office_location}}</text>
+        <t-button wx:if="{{model.homepage.contacts_available}}" data-action="toggleContacts" bind:tap="act" size="small" variant="outline">{{model.revealContacts ? msg['teacherHomepage.hideContacts'] : msg['teacherHomepage.revealContacts']}}</t-button>
+        <text wx:if="{{model.homepageBio}}">{{model.homepageBio}}</text>
+        <text wx:if="{{model.homepageResearch}}">{{model.homepageResearch}}</text>
+      </view>
+    </view>
+    <view class="card" wx:if="{{model.offerings && model.offerings.length}}">
+      <text class="title">{{msg['academic.offerings.title']}}</text>
+      <view wx:for="{{model.offerings}}" wx:key="id" class="stack">
+        <text class="title">{{item.term_name}}</text>
+        <view wx:for="{{item.classes}}" wx:for-item="cls" wx:key="id" class="row">
+          <text>{{cls.name}} {{cls.class_code}}</text>
+          <t-button wx:if="{{!item.enrolled}}" data-action="enroll" data-term="{{item.term_id}}" data-cls="{{cls.id}}" bind:tap="act" size="small" theme="primary">{{msg['academic.offerings.addToSchedule']}}</t-button>
+          <text wx:else class="muted">{{msg['academic.offerings.inSchedule']}}</text>
+        </view>
+        <t-button wx:if="{{!item.classes.length && !item.enrolled}}" data-action="enroll" data-term="{{item.term_id}}" bind:tap="act" size="small" theme="primary">{{msg['academic.offerings.addToSchedule']}}</t-button>
+      </view>
+    </view>
     <view class="card" wx:if="{{model.teacherNotes && model.teacherNotes.length}}">
       <text class="title">{{msg['academic.teacherNotes.title']}}</text>
       <view wx:for="{{model.teacherNotes}}" wx:key="id" class="stack">

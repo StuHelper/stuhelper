@@ -9,6 +9,7 @@
         <sh-mod-action module="reviews" target="{{model.review}}"/>
       </view>
       <text>{{model.review.author.display_name || msg['academic.author.anonymous']}} · {{model.review.term_name}}</text>
+      <text wx:if="{{model.review.kind === 'course' && model.review.enrollment_status}}" class="muted">{{model.review.enrollment_status === 'enrolled' ? (model.review.enrollment_verified ? msg['academic.enrollment.badge.verified'] : msg['academic.enrollment.badge.selfReported']) : (model.review.enrollment_status === 'not_enrolled' ? msg['academic.enrollment.badge.notEnrolled'] : msg['academic.enrollment.badge.unknown'])}}</text>
       <text class="body">{{model.review.body}}</text>
       <text wx:for="{{model.review.appends}}" wx:key="id">{{item.body}}</text>
       <view class="row">

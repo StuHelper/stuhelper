@@ -13,6 +13,7 @@ NewReview _$NewReviewFromJson(Map<String, dynamic> json) {
       'assessment_method',
       'body',
       'disclosures',
+      'enrollment_status',
       'grade',
       'kind',
       'ratings',
@@ -35,6 +36,7 @@ NewReview _$NewReviewFromJson(Map<String, dynamic> json) {
       'assessment_method',
       'body',
       'disclosures',
+      'enrollment_status',
       'kind',
       'ratings',
       'signed',
@@ -51,6 +53,9 @@ NewReview _$NewReviewFromJson(Map<String, dynamic> json) {
     disclosures: (json['disclosures'] as List<dynamic>?)
         ?.map((e) => e as String)
         .toList(),
+    enrollmentStatus: NewReview._read_enrollmentStatus(
+      json['enrollment_status'],
+    ),
     grade: !json.containsKey('grade')
         ? null
         : NewReview._read_grade(json['grade']),
@@ -71,6 +76,9 @@ Map<String, dynamic> _$NewReviewToJson(NewReview instance) => <String, dynamic>{
   'assessment_method': ?instance.assessmentMethod,
   'body': instance.body,
   'disclosures': ?instance.disclosures,
+  'enrollment_status': ?NewReview._write_enrollmentStatus(
+    instance.enrollmentStatus,
+  ),
   if (instance.grade case final $value?)
     'grade': NewReview._write_grade($value),
   'kind': ?NewReview._write_kind(instance.kind),

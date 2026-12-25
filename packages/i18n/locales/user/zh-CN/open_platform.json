@@ -81,5 +81,6 @@
   "openPlatform.authorizedApps.subtitle": "管理你已授权访问账号数据的第三方应用",
   "openPlatform.authorizedApps.empty": "你尚未授权任何第三方应用",
   "openPlatform.authorizedApps.revoke": "撤销授权",
-  "openPlatform.authorizedApps.revoked": "已撤销该应用的访问授权"
+  "openPlatform.authorizedApps.revoked": "已撤销该应用的访问授权",
+  "openPlatform.scopes.schedule:read": "读取本人个人课表"
 }

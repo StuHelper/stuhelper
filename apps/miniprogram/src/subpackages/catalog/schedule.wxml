@@ -1,0 +1,38 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <view class="stack" wx:if="{{active}}">
+    <include src="../../components/status.wxml"/>
+    <view class="card" wx:if="{{model.terms && model.terms.length}}">
+      <text class="title">{{msg['schedule.term']}}</text>
+      <t-radio-group value="{{form.term}}" options="{{model.terms}}" data-field="term" data-action="pickTerm" bind:change="change"/>
+      <t-radio-group value="{{form.day}}" options="{{model.dayOptions}}" data-field="day" data-action="pickDay" bind:change="change"/>
+    </view>
+    <text wx:if="{{!busy && !model.hasTimetable}}">{{msg['schedule.noTimetable']}}</text>
+    <view class="card" wx:for="{{model.items}}" wx:key="enrollment.id">
+      <view class="row">
+        <text class="title" data-kind="course" data-code="{{item.course_short_code}}" bind:tap="link">{{item.course_name}}</text>
+        <text class="muted">{{msg['schedule.source.' + item.enrollment.source]}}</text>
+      </view>
+      <text wx:if="{{item.class_name}}">{{item.class_name}}</text>
+      <view wx:for="{{item.meetings}}" wx:for-item="m" wx:key="id">
+        <text>{{m.time_text}} {{m.location}}</text>
+      </view>
+      <view class="row">
+        <t-button data-kind="course" data-code="{{item.course_short_code}}" bind:tap="link" size="small" variant="outline">{{msg['browse.viewDetails']}}</t-button>
+        <t-button wx:if="{{item.enrollment.source==='manual'}}" data-action="drop" data-id="{{item.enrollment.id}}" bind:tap="act" size="small" variant="outline">{{msg['schedule.drop']}}</t-button>
+      </view>
+    </view>
+    <text wx:if="{{!busy && (!model.items || !model.items.length)}}">{{msg['schedule.empty']}}</text>
+    <view class="card">
+      <text class="title">{{msg['schedule.addTitle']}}</text>
+      <t-input value="{{form.q}}" placeholder="{{msg['schedule.searchCourse']}}" data-field="q" bind:change="change"/>
+      <t-button data-action="searchCourses" bind:tap="act" size="small" theme="primary">{{msg['search.title']}}</t-button>
+      <view wx:for="{{model.results}}" wx:key="id" class="row">
+        <text>{{item.name}}</text>
+        <t-button data-action="enroll" data-course="{{item.id}}" bind:tap="act" size="small" variant="outline">{{msg['schedule.enroll']}}</t-button>
+      </view>
+    </view>
+    <include src="../../components/feedback.wxml"/>
+  </view>
+</view>

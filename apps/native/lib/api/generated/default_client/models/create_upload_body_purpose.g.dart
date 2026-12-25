@@ -11,4 +11,5 @@ const _$CreateUploadBodyPurposeEnumMap = {
   CreateUploadBodyPurpose.communityImage: 'community_image',
   CreateUploadBodyPurpose.profileAvatar: 'profile_avatar',
   CreateUploadBodyPurpose.feedbackAttachment: 'feedback_attachment',
+  CreateUploadBodyPurpose.teacherHomepageImage: 'teacher_homepage_image',
 };

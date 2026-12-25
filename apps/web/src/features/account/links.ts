@@ -1,6 +1,7 @@
 import {
   Bell,
   Bookmark,
+  CalendarDays,
   Code2,
   KeyRound,
   MessagesSquare,
@@ -22,6 +23,7 @@ import type { Component } from 'vue'
 export interface MeLink {
   to:
     | '/me'
+    | '/me/schedule'
     | '/me/notifications'
     | '/me/profile'
     | '/me/privacy'
@@ -35,6 +37,7 @@ export interface MeLink {
     | '/me/favorites'
     | '/me/feedback'
   capability?:
+    | 'catalog'
     | 'reviews'
     | 'resources'
     | 'favorites'
@@ -53,6 +56,14 @@ export interface MeLink {
 
 export const meLinks: MeLink[] = [
   { to: '/me', label: 'me.overview', icon: UserRound, tile: 'var(--c-gray)' },
+  {
+    to: '/me/schedule',
+    label: 'schedule.title',
+    icon: CalendarDays,
+    tile: 'var(--c-cyan)',
+    group: 'content',
+    capability: 'catalog',
+  },
   {
     to: '/me/notifications',
     label: 'notifications.title',

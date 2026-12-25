@@ -124,6 +124,177 @@ Widget search(BuildContext c) => Filtered(
         ]),
 );
 
+String _stripTags(String? html) =>
+    (html ?? '').replaceAll(RegExp(r'<[^>]+>'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+
+Widget _teacherHomepageCard(BuildContext c, String school, String shortCode) {
+  final api = c.session.api;
+  var revealContacts = false;
+  return StatefulBuilder(
+    builder: (context, set) => Load(
+      key: ValueKey('hp:$school:$shortCode:$revealContacts'),
+      () => api.getTeacherHomepage(
+        school: school,
+        shortCode: shortCode,
+        revealContacts: revealContacts ? true : null,
+      ),
+      (hp, _) {
+        final profile = hp.profile;
+        if (profile == null &&
+            hp.pageVisibility ==
+                TeacherHomepagePublicResponsePageVisibility.visible) {
+          return const SizedBox.shrink();
+        }
+        return StackList([
+          Text(
+            c.tr('teacherHomepage.title'),
+            style: Theme.of(c).textTheme.titleMedium,
+          ),
+          if (hp.pageVisibility ==
+              TeacherHomepagePublicResponsePageVisibility.hidden)
+            Text(c.tr('teacherHomepage.hiddenNotice'))
+          else if (hp.pageVisibility ==
+              TeacherHomepagePublicResponsePageVisibility.stopped)
+            Text(c.tr('teacherHomepage.stoppedNotice'))
+          else if (profile != null) ...[
+            if (profile.photo case final photo?)
+              Load(
+                () => c.session.http.preview(photo.url, 'image/png'),
+                (bytes, _) => Image.memory(
+                  bytes,
+                  width: 120,
+                  height: 150,
+                  fit: BoxFit.contain,
+                ),
+              ),
+            Tile(
+              profile.name ?? '',
+              caption: [
+                if (profile.unit != null && profile.unit!.isNotEmpty)
+                  '${c.tr('teacherHomepage.fields.unit')}: ${profile.unit}',
+                if (profile.position != null && profile.position!.isNotEmpty)
+                  '${c.tr('teacherHomepage.fields.position')}: ${profile.position}',
+                if (profile.discipline != null && profile.discipline!.isNotEmpty)
+                  '${c.tr('teacherHomepage.fields.discipline')}: ${profile.discipline}',
+                if (profile.email != null && profile.email!.isNotEmpty)
+                  '${c.tr('teacherHomepage.fields.email')}: ${profile.email}',
+                if (profile.phone != null && profile.phone!.isNotEmpty)
+                  '${c.tr('teacherHomepage.fields.phone')}: ${profile.phone}',
+                if (profile.officeLocation != null &&
+                    profile.officeLocation!.isNotEmpty)
+                  '${c.tr('teacherHomepage.fields.office_location')}: ${profile.officeLocation}',
+                if (_stripTags(profile.biographyHtml).isNotEmpty)
+                  _stripTags(profile.biographyHtml),
+                if (_stripTags(profile.researchHtml).isNotEmpty)
+                  _stripTags(profile.researchHtml),
+              ].join('\n'),
+              actions: [
+                if (hp.contactsAvailable)
+                  TextButton(
+                    onPressed: () => set(() => revealContacts = !revealContacts),
+                    child: Text(
+                      c.tr(
+                        revealContacts
+                            ? 'teacherHomepage.hideContacts'
+                            : 'teacherHomepage.revealContacts',
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ]);
+      },
+    ),
+  );
+}
+
+Widget _courseOfferingsCard(
+  BuildContext c,
+  String school,
+  String courseId,
+  String shortCode,
+) {
+  final api = c.session.api;
+  return Load(
+    () async {
+      final offerings =
+          await api.listCourseOfferings(school: school, shortCode: shortCode) ??
+          const <TermOffering>[];
+      final enrollments =
+          await api.listMyEnrollments(school: school) ??
+          const <UserEnrollment>[];
+      return (offerings: offerings, enrollments: enrollments);
+    },
+    (data, reload) {
+      if (data.offerings.isEmpty) return const SizedBox.shrink();
+      final enrolledTerms = data.enrollments
+          .where((e) => e.courseId == courseId)
+          .map((e) => e.termId)
+          .toSet();
+      return StackList([
+        Text(
+          c.tr('academic.offerings.title'),
+          style: Theme.of(c).textTheme.titleMedium,
+        ),
+        for (final off in data.offerings)
+          if (off.classes.isEmpty)
+            Tile(
+              off.termName,
+              actions: [
+                if (enrolledTerms.contains(off.termId))
+                  Text(c.tr('academic.offerings.inSchedule'))
+                else
+                  Run(c.tr('academic.offerings.addToSchedule'), () async {
+                    await api.createMyEnrollment(
+                      idempotencyKey: nonce(),
+                      body: CreateManualEnrollmentBody(
+                        school: school,
+                        termId: off.termId,
+                        courseId: courseId,
+                      ),
+                    );
+                    if (c.mounted) c.toast('academic.offerings.added');
+                    reload();
+                  }, filled: true),
+              ],
+            )
+          else
+            for (final cls in off.classes)
+              Tile(
+                '${off.termName} · ${cls.name}',
+                caption: [
+                  cls.teachers.map((t) => t.name).join(' · '),
+                  for (final sc in cls.schedules)
+                    [sc.timeText, sc.location]
+                        .where((s) => s.isNotEmpty)
+                        .join(' · '),
+                ].where((s) => s.isNotEmpty).join('\n'),
+                actions: [
+                  if (enrolledTerms.contains(off.termId))
+                    Text(c.tr('academic.offerings.inSchedule'))
+                  else
+                    Run(c.tr('academic.offerings.addToSchedule'), () async {
+                      await api.createMyEnrollment(
+                        idempotencyKey: nonce(),
+                        body: CreateManualEnrollmentBody(
+                          school: school,
+                          termId: off.termId,
+                          courseId: courseId,
+                          classId: cls.id,
+                          teacherIds: cls.teachers.map((t) => t.id).toList(),
+                        ),
+                      );
+                      if (c.mounted) c.toast('academic.offerings.added');
+                      reload();
+                    }, filled: true),
+                ],
+              ),
+      ]);
+    },
+  );
+}
+
 Widget subject(BuildContext c) {
   final kind = c.param('kind'), code = c.param('code'), api = c.session.api;
   Widget content(
@@ -159,6 +330,7 @@ Widget subject(BuildContext c) {
           data.teacher.bio,
         ].whereType<String>().join(' · '),
         [
+          _teacherHomepageCard(c, data.school.slug, data.teacher.shortCode),
           for (final course in data.courses)
             ListTile(
               title: Text(course.name),
@@ -182,6 +354,12 @@ Widget subject(BuildContext c) {
         data.course.description,
       ].whereType<String>().join(' · '),
       [
+        _courseOfferingsCard(
+          c,
+          data.school.slug,
+          data.course.id,
+          data.course.shortCode,
+        ),
         Load(
           () => api.listCourseTeacherNotes(
             school: data.school.slug,

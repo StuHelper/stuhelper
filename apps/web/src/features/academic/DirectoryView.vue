@@ -448,7 +448,7 @@ const columns = computed(() => {
               :id="row.id"
               class="teacher-face"
               :name="row.name"
-              :url="row.avatar_url"
+              :url="row.homepage_photo_url || row.avatar_url"
             />
             <div class="row-main">
               <RouterLink class="row-title" :to="teacherPath(row)">

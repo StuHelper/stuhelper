@@ -17,6 +17,7 @@ import { assessmentMethods } from './assessment'
 import { reviewLink, safeAvatar, stateTone, useAuthorName } from './presentation'
 import RatingBands from './RatingBands.vue'
 import ReviewVotes from './ReviewVotes.vue'
+import EnrollmentBadge from './EnrollmentBadge.vue'
 import { useReviewActions } from './reviewActions'
 // The thread renders cards for its replies, so it is loaded on use to avoid an import cycle.
 const ReviewThread = defineAsyncComponent(() => import('./ReviewThread.vue'))
@@ -151,6 +152,11 @@ const composing = ref(false)
           <StatusTag v-if="review.featured" tone="success">
             {{ t('academic.review.featured') }}
           </StatusTag>
+          <EnrollmentBadge
+            v-if="review.kind === 'course' && isRoot && review.enrollment_status"
+            :status="review.enrollment_status"
+            :verified="review.enrollment_verified"
+          />
           <span v-if="answers" class="review-answers">
             {{ t('academic.replies.answers', { name: answers }) }}
           </span>

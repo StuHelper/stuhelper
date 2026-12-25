@@ -378,3 +378,123 @@ type AccountCoreSummary struct {
 type AccountActivityReader interface {
 	ReadAccountCoreSummary(ctx context.Context, tx pgx.Tx, userID string) (AccountCoreSummary, error)
 }
+
+// --- R1b Public Core SPIs ---
+
+type TeacherHomepageField struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
+
+type TeacherHomepageSection struct {
+	Title string `json:"title"`
+	HTML  string `json:"html"`
+}
+
+type TeacherHomepageScrapedImage struct {
+	Filename    string
+	ContentType string
+	Width       int
+	Height      int
+	Data        []byte
+}
+
+type TeacherHomepageScrapedMedia struct {
+	Kind         string
+	Field        string
+	SectionTitle string
+	Title        string
+	LinkURL      string
+	Image        *TeacherHomepageScrapedImage
+}
+
+type TeacherHomepageScrapedProfile struct {
+	SourceKey           string
+	SourceURL           string
+	Name                string
+	Unit                string
+	Position            string
+	Education           string
+	Degree              string
+	Discipline          string
+	BiographyHTML       string
+	ResearchHTML        string
+	Email               string
+	Phone               string
+	OfficeLocation      string
+	HireDate            string
+	Supervisors         []string
+	ExtraFields         []TeacherHomepageField
+	Sections            []TeacherHomepageSection
+	Photo               *TeacherHomepageScrapedImage
+	BodyMedia           []TeacherHomepageScrapedMedia
+	AutoTeacherID       string
+	MatchReason         string
+	CandidateTeacherIDs []string
+	CandidateCount      int32
+	SourceDigest        string
+}
+
+type TeacherHomepageScrapeRequest struct {
+	RunID          string
+	SchoolID       string
+	SchoolSlug     string
+	SiteID         string
+	SiteCode       string
+	BaseURL        string
+	AdapterKey     string
+	Mode           string
+	AllowedDomains []string
+	ExcludedPhotos []string
+}
+
+type TeacherHomepageScrapeResult struct {
+	Profiles      []TeacherHomepageScrapedProfile
+	Complete      bool
+	RequestsCount int64
+}
+
+// TeacherHomepageScraperHook scrapes official faculty pages for registered adapter keys.
+type TeacherHomepageScraperHook interface {
+	AdapterKeys() []string
+	ScrapeTeacherHomepageSite(ctx context.Context, req TeacherHomepageScrapeRequest) (TeacherHomepageScrapeResult, error)
+}
+
+type TeacherHomepageSnapshotInput struct {
+	SchoolID string
+	SiteID   string
+	Result   TeacherHomepageScrapeResult
+}
+
+type TeacherHomepageSnapshotStats struct {
+	SitesFetched   int32
+	MatchedCount   int32
+	UnmatchedCount int32
+}
+
+type SyncedEnrollmentItem struct {
+	ExternalRef string
+	TermID      string
+	CourseID    string
+	ClassID     string
+	TeacherIDs  []string
+}
+
+type EnrollmentSyncResult struct {
+	Authorized     bool
+	Complete       bool
+	SourceID       string
+	SourceRevision int64
+	FetchedAt      time.Time
+	Items          []SyncedEnrollmentItem
+}
+
+// AcademicEnrollmentSyncer fetches authoritative course enrollments for a user. Single instance only.
+type AcademicEnrollmentSyncer interface {
+	SyncUserEnrollments(ctx context.Context, userID, schoolID, termID string) (EnrollmentSyncResult, error)
+}
+
+type SyncUserEnrollmentsStats struct {
+	Upserted    int
+	Deactivated int
+}

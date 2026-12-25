@@ -22,7 +22,13 @@ export type UpdateWebhookBody = Schema['UpdateWebhookBody']
 export type WebhookDelivery = Schema['WebhookDelivery']
 export type WebhookDeliveryPage = Schema['WebhookDeliveryPage']
 
-export const oauthScopes = ['profile:read', 'catalog:read', 'groups:read', 'offline_access'] as const
+export const oauthScopes = [
+  'profile:read',
+  'catalog:read',
+  'groups:read',
+  'schedule:read',
+  'offline_access',
+] as const
 export const oauthGrantTypes = ['authorization_code', 'refresh_token', 'client_credentials'] as const
 export const webhookEvents = [
   'webhook.test',

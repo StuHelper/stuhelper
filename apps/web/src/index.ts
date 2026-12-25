@@ -23,6 +23,7 @@ const ProductView = () => import('./features/portal/ProductView.vue')
 const directory = () => import('./features/academic/DirectoryView.vue')
 const subject = () => import('./features/academic/SubjectView.vue')
 const personal = {
+  '/me/schedule': () => import('./features/academic/ScheduleView.vue'),
   '/me/notifications': () => import('./features/notifications/NotificationsView.vue'),
   '/me/favorites': () => import('./features/favorites/FavoritesView.vue'),
   '/me/posts': () => import('./features/community/MyPostsView.vue'),
@@ -239,6 +240,16 @@ export function createWebApp(options: AppOptions = {}) {
         path: '/me/reviews/:id',
         component: () => import('./features/academic/OwnEntryView.vue'),
         meta: { title: 'me.ownEntry', section: 'me', member: true, capability: 'reviews' },
+      },
+      {
+        path: '/me/teacher-homepage/:code([1-9]\\d{9})',
+        component: () => import('./features/academic/TeacherHomepageManageView.vue'),
+        meta: {
+          title: 'teacherHomepage.manageTitle',
+          section: 'me',
+          member: true,
+          capability: 'catalog',
+        },
       },
       ...meLinks.map((link) => ({
         path: link.to,

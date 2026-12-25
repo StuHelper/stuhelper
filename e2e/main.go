@@ -50,6 +50,7 @@ func run() error {
 		"legal-review-faq.spec.mjs",
 		"profile-screening-admin.spec.mjs",
 		"reviews-search-compare-feedback.spec.mjs",
+		"schedule-teacher-homepage.spec.mjs",
 	} {
 		if !slices.Contains(files, "e2e/"+required) {
 			return fmt.Errorf("missing %s", required)
@@ -113,6 +114,35 @@ func runSpec(spec, grep string) error {
  WITH v AS (INSERT INTO core.resource_versions(resource_id,version_no,state,category_id,title,origin_kind)
  SELECT id,1,state,category_id,title,origin_kind FROM core.resources WHERE title LIKE 'Pagination fixture %' RETURNING id,resource_id)
  UPDATE core.resources r SET active_version_id=v.id FROM v WHERE r.id=v.resource_id`); err != nil {
+			return err
+		}
+	}
+	if spec == "schedule-teacher-homepage.spec.mjs" {
+		// Seed a scraped ambiguous teacher homepage profile on an allowlisted domain so the browser E2E can exercise match binding, field hiding, override portrait, reveal contacts, and complaint moderation end-to-end.
+		if _, err = p.Exec(ctx, `
+ WITH s AS (SELECT id FROM core.schools WHERE slug='east'),
+      t AS (SELECT id, name FROM core.teachers WHERE school_id=(SELECT id FROM s) AND status='active' ORDER BY name, id LIMIT 1),
+      al AS (
+        INSERT INTO core.teacher_homepage_allowlists(school_id, allowed_domains, allowed_fields, fields_customized, excluded_photo_sha256s, revision)
+        SELECT id, ARRAY['faculty.example.edu'], '[]'::jsonb, false, ARRAY[]::text[], 1 FROM s
+      ),
+      site AS (
+        INSERT INTO core.teacher_homepage_sites(school_id, code, name, base_url, adapter_key, enabled)
+        SELECT id, 'main-faculty', 'Main Faculty', 'https://faculty.example.edu/people', 'faculty_e2e', true FROM s
+        RETURNING id, school_id
+      )
+ INSERT INTO core.teacher_homepage_profiles(
+   school_id, site_id, source_key, source_url, name, unit, position, discipline,
+   email, phone, office_location, biography_html, research_html,
+   supervisors, extra_fields, sections, match_reason, candidate_teacher_ids, candidate_count, present
+ )
+ SELECT site.school_id, site.id, 'prof-e2e-01', 'https://faculty.example.edu/people/prof-e2e-01',
+        t.name, 'Mathematics Dept', 'Professor', 'Analysis',
+        'prof.e2e@faculty.example.edu', '010-55551234', 'Room E2E-301',
+        '<p>Official E2E biography</p>', '<p>Quantum Verification</p>',
+        ARRAY['doctoral'], '[]'::jsonb, '[]'::jsonb,
+        'ambiguous_catalog', ARRAY[t.id], 1, true
+ FROM site, t`); err != nil {
 			return err
 		}
 	}
@@ -273,6 +303,29 @@ func runSpec(spec, grep string) error {
 			return errors.New("missing catalog merge, structure or audit records")
 		}
 		log.Print("PG18 confirmed catalog revisions, canonical reference, former codes and audit records")
+	case "schedule-teacher-homepage.spec.mjs":
+		var ok bool
+		err = p.QueryRow(ctx, `SELECT
+ EXISTS(SELECT FROM core.timetables tb JOIN core.schools s ON s.id=tb.school_id WHERE s.slug='east' AND jsonb_array_length(tb.periods) >= 2)
+ AND EXISTS(SELECT FROM core.term_courses tc JOIN core.course_classes cc ON cc.term_course_id=tc.id WHERE cc.class_code='01' AND cc.name='Section A')
+ AND EXISTS(SELECT FROM core.user_enrollments e WHERE e.user_id=$1::uuid AND e.source='manual')
+ AND EXISTS(SELECT FROM core.reviews r WHERE r.author_id=$1::uuid AND r.enrollment_status='enrolled' AND r.title='E2E Schedule Review')
+ AND EXISTS(SELECT FROM core.teacher_homepage_match_decisions d WHERE d.action='bind')
+ AND EXISTS(SELECT FROM core.teacher_homepage_controls c WHERE c.page_visibility='hidden' AND c.override_photo_asset_id IS NOT NULL)
+ AND EXISTS(SELECT FROM platform.audit_logs WHERE action='catalog.timetable.put')
+ AND EXISTS(SELECT FROM platform.audit_logs WHERE action='catalog.offering.create')
+ AND EXISTS(SELECT FROM platform.audit_logs WHERE action='catalog.class.create')
+ AND EXISTS(SELECT FROM platform.audit_logs WHERE action='teacher_homepage.match.decide')
+ AND EXISTS(SELECT FROM platform.audit_logs WHERE action='teacher_homepage.controls.put')
+ AND EXISTS(SELECT FROM platform.moderation_decisions md JOIN platform.moderation_tasks mt ON mt.id=md.task_id WHERE mt.content_kind='teacher_homepage_complaint' AND md.action='hide')`,
+			memberID).Scan(&ok)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errors.New("missing R1b schedule/homepage E2E database or audit records")
+		}
+		log.Print("PG18 confirmed R1b timetable, offerings, enrollment, review status, homepage governance, complaint hide and audit logs")
 	case "groups.spec.mjs":
 		var ok bool
 		err = p.QueryRow(ctx, `SELECT EXISTS (

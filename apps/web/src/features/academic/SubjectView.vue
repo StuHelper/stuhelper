@@ -4,6 +4,8 @@ import { PenLine, Scale } from 'lucide-vue-next'
 import { useCapabilities } from '@stuhelper/vue-core'
 import StatisticsPanel from './StatisticsPanel.vue'
 import TeacherNotesPanel from './TeacherNotesPanel.vue'
+import CourseOfferingsPanel from './CourseOfferingsPanel.vue'
+import TeacherHomepagePanel from './TeacherHomepagePanel.vue'
 import ReviewEditor from './ReviewEditor.vue'
 import ReviewFeed from './ReviewFeed.vue'
 import { useCompareStore, useRecordCourseVisit } from '../compare/state'
@@ -249,6 +251,17 @@ watch(
               v-if="canReadReviews && course"
               :school="entryData.school.slug"
               :code="course.short_code"
+            />
+            <CourseOfferingsPanel
+              v-if="course"
+              :school="entryData.school.slug"
+              :course-id="course.id"
+              :short-code="course.short_code"
+            />
+            <TeacherHomepagePanel
+              v-if="teacher"
+              :school="entryData.school.slug"
+              :short-code="teacher.short_code"
             />
             <section class="section">
               <TabBar

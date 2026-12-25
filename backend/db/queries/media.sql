@@ -1,12 +1,16 @@
 -- name: ReleaseMediaAssets :exec
 WITH released AS (UPDATE core.media_assets a SET state='deleted',updated_at=now()
  WHERE (sqlc.arg(uid)::text='' OR a.owner_id=sqlc.arg(uid)::text::uuid) AND (
-   (sqlc.arg(module)::text='' AND (a.state='staging' OR (a.state='active' AND a.module IN ('community','resources','identity'))))
+   (sqlc.arg(module)::text='' AND (a.state='staging' OR (a.state='active' AND a.module IN ('community','resources','identity','teacher_homepage'))))
    OR (a.state='active' AND a.module=sqlc.arg(module)::text AND a.target_id=ANY(sqlc.arg(targets)::text[]::uuid[])))
  AND NOT EXISTS (SELECT FROM core.resource_files f WHERE f.media_asset_id=a.id)
  AND NOT EXISTS (SELECT FROM core.community_post_images i WHERE i.media_asset_id=a.id)
  AND NOT EXISTS (SELECT FROM identity.users u WHERE u.avatar_asset_id=a.id OR u.pending_avatar_asset_id=a.id)
  AND NOT EXISTS (SELECT FROM platform.feedback_attachments fa WHERE fa.media_asset_id=a.id)
+ AND NOT EXISTS (SELECT FROM core.teacher_homepage_profiles p WHERE p.photo_asset_id=a.id)
+ AND NOT EXISTS (SELECT FROM core.teacher_homepage_body_assets ba WHERE ba.media_asset_id=a.id)
+ AND NOT EXISTS (SELECT FROM core.teacher_homepage_controls c WHERE c.override_photo_asset_id=a.id)
+ AND NOT EXISTS (SELECT FROM core.teacher_homepage_request_assets ra WHERE ra.media_asset_id=a.id)
  RETURNING blob_id),
 -- Different owners may release overlapping sets of blobs.
 counts AS (SELECT blob_id,count(*) n FROM released GROUP BY blob_id),
@@ -22,6 +26,10 @@ WITH candidates AS (
  AND NOT EXISTS (SELECT FROM core.community_post_images i WHERE i.media_asset_id=a.id)
  AND NOT EXISTS (SELECT FROM identity.users u WHERE u.avatar_asset_id=a.id OR u.pending_avatar_asset_id=a.id)
  AND NOT EXISTS (SELECT FROM platform.feedback_attachments fa WHERE fa.media_asset_id=a.id)
+ AND NOT EXISTS (SELECT FROM core.teacher_homepage_profiles p WHERE p.photo_asset_id=a.id)
+ AND NOT EXISTS (SELECT FROM core.teacher_homepage_body_assets ba WHERE ba.media_asset_id=a.id)
+ AND NOT EXISTS (SELECT FROM core.teacher_homepage_controls c WHERE c.override_photo_asset_id=a.id)
+ AND NOT EXISTS (SELECT FROM core.teacher_homepage_request_assets ra WHERE ra.media_asset_id=a.id)
  ORDER BY created_at,id LIMIT 200 FOR UPDATE SKIP LOCKED),
  released AS (UPDATE core.media_assets SET state='deleted',updated_at=now() WHERE id IN (SELECT id FROM candidates)
     RETURNING blob_id),
@@ -124,8 +132,16 @@ WITH ref AS (UPDATE core.media_blobs SET ref_count=ref_count+1,state='ready',upd
     AND state IN ('ready','uploading')
  RETURNING *,CASE WHEN old.state='uploading' THEN pg_notify('stuhelper_media_blob',storage_driver||':'||sha256) END)
  INSERT INTO core.media_assets(owner_id,blob_id,purpose,filename,mime_type,size_bytes,sha256,state)
-    SELECT sqlc.arg(uid)::text::uuid,id,sqlc.arg(purpose)::text,sqlc.arg(filename)::text,
+    SELECT nullif(sqlc.arg(uid)::text,'')::uuid,id,sqlc.arg(purpose)::text,sqlc.arg(filename)::text,
     sqlc.arg(mime)::text,size_bytes,sha256,'staging' FROM ref RETURNING id::text;
+
+-- name: CreateSystemMediaAsset :one
+WITH ref AS (UPDATE core.media_blobs SET ref_count=ref_count+1,state='ready',updated_at=now() WHERE id=sqlc.arg(blob)::text::uuid
+    AND state IN ('ready','uploading')
+ RETURNING *,CASE WHEN old.state='uploading' THEN pg_notify('stuhelper_media_blob',storage_driver||':'||sha256) END)
+ INSERT INTO core.media_assets(owner_id,blob_id,purpose,filename,mime_type,size_bytes,sha256,state,module,target_id)
+    SELECT NULL,id,sqlc.arg(purpose)::text,sqlc.arg(filename)::text,
+    sqlc.arg(mime)::text,size_bytes,sha256,'active',sqlc.arg(module)::text,sqlc.arg(target_id)::text::uuid FROM ref RETURNING id::text;
 
 -- name: MediaUploadAborted :one
 SELECT state='aborted' AS aborted FROM core.media_uploads WHERE id=sqlc.arg(id)::text::uuid;

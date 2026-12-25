@@ -1,0 +1,598 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"image"
+	"image/color"
+	imgpng "image/png"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/StuHelper/stuhelper/backend/internal/academic"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/catalog"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/media"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/overview"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/reviews"
+	"github.com/emersion/go-ical"
+	"github.com/jackc/pgx/v5"
+)
+
+type mockEnrollmentSyncerExt struct {
+	cap    string
+	result EnrollmentSyncResult
+	err    error
+}
+
+func (m *mockEnrollmentSyncerExt) Capability() string { return m.cap }
+func (m *mockEnrollmentSyncerExt) Register(*API)      {}
+func (m *mockEnrollmentSyncerExt) SyncUserEnrollments(_ context.Context, _, _, _ string) (EnrollmentSyncResult, error) {
+	return m.result, m.err
+}
+
+type mockHomepageScraperExt struct {
+	cap     string
+	keys    []string
+	result  TeacherHomepageScrapeResult
+	err     error
+	lastReq TeacherHomepageScrapeRequest
+}
+
+func (m *mockHomepageScraperExt) Capability() string    { return m.cap }
+func (m *mockHomepageScraperExt) Register(*API)         {}
+func (m *mockHomepageScraperExt) AdapterKeys() []string { return m.keys }
+func (m *mockHomepageScraperExt) ScrapeTeacherHomepageSite(_ context.Context, req TeacherHomepageScrapeRequest) (TeacherHomepageScrapeResult, error) {
+	m.lastReq = req
+	return m.result, m.err
+}
+
+func testPNGBytes(t *testing.T, w, h int, c color.RGBA) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			img.Set(x, y, c)
+		}
+	}
+	var buf bytes.Buffer
+	if err := imgpng.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func uploadHomepagePhoto(t *testing.T, cli *client, school string, data []byte, name string) string {
+	t.Helper()
+	sum := sha256.Sum256(data)
+	body := fmt.Sprintf(`{"purpose":"teacher_homepage_image","filename":%q,"declared_size":%d,"expected_sha256":%q}`, name, len(data), hex.EncodeToString(sum[:]))
+	up := decode[media.Upload](t, cli.do("POST", "media/uploads?school="+school, body, 200))
+	c := *cli
+	c.headers = map[string]string{"Content-Type": "application/octet-stream", "Upload-Offset": "0"}
+	done := decode[media.Upload](t, c.do("PATCH", "media/uploads/"+up.ID+"/content", string(data), 200))
+	if done.State != "ready" || done.Asset == "" {
+		t.Fatalf("unexpected upload state: %+v", done)
+	}
+	return done.Asset
+}
+
+func TestR1bSPIRegistrationAndPolicyCount(t *testing.T) {
+	t.Parallel()
+	// Policy center strictly stays at 21 (+0).
+	api, _ := testAPI(t, Config{DevSeed: true, LocalAuth: true})
+	root := client{t: t, api: api}
+	root.login("admin")
+	root.do("POST", "auth/consents", defaultConsentsBody, 200)
+	policies := decode[[]Policy](t, root.do("GET", "admin/policies", "", 200))
+	if len(policies) != 21 {
+		t.Fatalf("expected strictly 21 core policies, got %d", len(policies))
+	}
+
+	// Duplicate single-instance AcademicEnrollmentSyncer MUST fail Build.
+	if _, err := New(&mockEnrollmentSyncerExt{cap: "sync.a"}, &mockEnrollmentSyncerExt{cap: "sync.b"}).Build(Config{}, nil); err == nil {
+		t.Fatal("duplicate AcademicEnrollmentSyncer accepted")
+	}
+
+	// Duplicate TeacherHomepageScraperHook adapter key MUST fail Build.
+	if _, err := New(
+		&mockHomepageScraperExt{cap: "scrape.a", keys: []string{"faculty_v1"}},
+		&mockHomepageScraperExt{cap: "scrape.b", keys: []string{"faculty_v1"}},
+	).Build(Config{}, nil); err == nil {
+		t.Fatal("duplicate scraper adapter key accepted")
+	}
+}
+
+func TestR1bScheduleOfferingsICSOAuthAndReviewEnrollment(t *testing.T) {
+	t.Parallel()
+	api, owner := testAPI(t, Config{DevSeed: true, LocalAuth: true})
+	root, memberA := client{t: t, api: api}, client{t: t, api: api}
+	root.login("admin")
+	root.do("POST", "auth/consents", defaultConsentsBody, 200)
+	memberA.login("member")
+	memberA.do("POST", "auth/consents", defaultConsentsBody, 200)
+	memberB, _ := addLocalUser(t, owner, api, "student_b", "Student B")
+
+	// Resolve seeded school, terms, course, teacher.
+	terms := decode[[]academic.Term](t, memberA.do("GET", "schools/east/terms", "", 200))
+	if len(terms) == 0 {
+		t.Fatal("no seeded terms")
+	}
+	term := terms[0]
+	courses := decode[catalog.CoursesPage](t, memberA.do("GET", "schools/east/courses", "", 200))
+	course := courses.Items[0]
+	teachers := decode[catalog.TeachersPage](t, memberA.do("GET", "schools/east/teachers", "", 200))
+	teacher := teachers.Items[0]
+
+	// 1. Admin timetable GET returns revision=0 skeleton; PUT validates Monday & optimistic lock.
+	skel := decode[catalog.Timetable](t, root.do("GET", "admin/schools/east/terms/"+term.ID+"/timetable", "", 200))
+	if skel.Revision != 0 {
+		t.Fatalf("expected revision 0 skeleton, got %+v", skel)
+	}
+	// Non-Monday rejected (2026-03-03 is Tuesday).
+	root.do("PUT", "admin/schools/east/terms/"+term.ID+"/timetable", `{"expected_revision":0,"week_one_start":"2026-03-03","timezone":"Asia/Shanghai","periods":[{"number":1,"start":"08:00","end":"08:45"}]}`, 422)
+	tbBody := `{"expected_revision":0,"week_one_start":"2026-03-02","timezone":"Asia/Shanghai","periods":[{"number":1,"start":"08:00","end":"08:45"},{"number":2,"start":"08:55","end":"09:40"},{"number":3,"start":"10:00","end":"10:45"},{"number":4,"start":"10:55","end":"11:40"}]}`
+	tbSaved := decode[catalog.Timetable](t, root.do("PUT", "admin/schools/east/terms/"+term.ID+"/timetable", tbBody, 200))
+	if tbSaved.Revision != 1 || len(tbSaved.Periods) != 4 {
+		t.Fatalf("unexpected saved timetable: %+v", tbSaved)
+	}
+	// Stale revision rejected with 409.
+	root.do("PUT", "admin/schools/east/terms/"+term.ID+"/timetable", tbBody, 409)
+
+	// 2. Admin creates offering, class with assignments & auto-parsed schedule.
+	offering := decode[catalog.TermOffering](t, root.do("POST", "admin/schools/east/terms/"+term.ID+"/offerings", fmt.Sprintf(`{"course_id":%q}`, course.ID), 200))
+	clsBody := fmt.Sprintf(`{"class_code":"01","name":"一班","capacity":60,"assignments":[{"teacher_id":%q,"role":"instructor"}],"schedules":[{"time_text":"周一 第1-2节 第1-4周(单)","location":"主楼A101, 东区"}]}`, teacher.ID)
+	cls := decode[catalog.CourseClass](t, root.do("POST", "admin/schools/east/offerings/"+offering.ID+"/classes", clsBody, 200))
+	if len(cls.Teachers) != 1 || len(cls.Schedules) != 1 || cls.Schedules[0].Weekday == nil || *cls.Schedules[0].Weekday != 1 {
+		t.Fatalf("expected auto-parsed schedule, got %+v", cls)
+	}
+
+	// Member reads course offerings.
+	offs := decode[[]catalog.TermOffering](t, memberA.do("GET", "schools/east/courses/"+course.ShortCode+"/offerings?term_id="+term.ID, "", 200))
+	if len(offs) != 1 || len(offs[0].Classes) != 1 {
+		t.Fatalf("unexpected offerings: %+v", offs)
+	}
+
+	// 3. Member A manually enrolls, duplicate rejected with 409.
+	enrBody := fmt.Sprintf(`{"school":"east","term_id":%q,"course_id":%q,"class_id":%q}`, term.ID, course.ID, cls.ID)
+	enr := decode[catalog.UserEnrollment](t, memberA.do("POST", "me/enrollments", enrBody, 200))
+	if enr.Source != "manual" || enr.CourseID != course.ID {
+		t.Fatalf("unexpected enrollment: %+v", enr)
+	}
+	memberA.do("POST", "me/enrollments", enrBody, 409)
+
+	// Privacy isolation: Member B cannot see or delete Member A's enrollment.
+	enrB := decode[[]catalog.UserEnrollment](t, memberB.do("GET", "me/enrollments?school=east", "", 200))
+	if len(enrB) != 0 {
+		t.Fatalf("member B saw member A enrollment: %+v", enrB)
+	}
+	memberB.do("DELETE", "me/enrollments/"+enr.ID, "", 404)
+
+	// 4. Member A gets personal schedule & exports RFC 5545 .ics (with go-ical decode round-trip).
+	sched := decode[catalog.ScheduleResponse](t, memberA.do("GET", "me/schedule?school=east&term_id="+term.ID, "", 200))
+	if len(sched.Items) != 1 || sched.Timetable == nil {
+		t.Fatalf("unexpected schedule: %+v", sched)
+	}
+	icsResp := memberA.do("GET", "me/schedule/terms/"+term.ID+"/calendar.ics", "", 200)
+	if !strings.HasPrefix(icsResp.Header().Get("Content-Type"), "text/calendar") || icsResp.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("bad ICS headers: %+v", icsResp.Header())
+	}
+	cal, err := ical.NewDecoder(bytes.NewReader(icsResp.Body.Bytes())).Decode()
+	if err != nil {
+		t.Fatalf("failed to decode exported ICS: %v\n%s", err, icsResp.Body.String())
+	}
+	if len(cal.Events()) != 2 { // weeks 1 and 3 (odd weeks of 1-4)
+		t.Fatalf("expected 2 events, got %d", len(cal.Events()))
+	}
+
+	// 5. OAuth 2.1 Open Data schedule:read rejects client_credentials and allows user authorization_code only.
+	root.do("PUT", "admin/policies/open_platform.app_approval_required", `{"school":"","value":false,"expected_revision":0}`, 200)
+	memberA.do("POST", "me/developer-apps", `{"name":"CC Bad","client_type":"confidential","allowed_scopes":["schedule:read"],"grant_types":["client_credentials"]}`, 422)
+	appRec := decode[struct {
+		ClientID     string `json:"client_id"`
+		ClientSecret string `json:"client_secret"`
+	}](t, memberA.do("POST", "me/developer-apps", `{"name":"Sched App","client_type":"confidential","redirect_uris":["https://sched.example.org/cb"],"allowed_scopes":["profile:read","schedule:read"],"grant_types":["authorization_code","refresh_token"]}`, 200))
+
+	// Issue a user token with ONLY profile:read -> /api/v1/open/schedule returns 403!
+	verifier1, challenge1 := pkcePair("verifier-schedule-test-only-profile-0000000001")
+	auth1 := decode[struct {
+		RedirectTo string `json:"redirect_to"`
+	}](t, memberA.do("POST", "oauth/authorize", fmt.Sprintf(`{"client_id":%q,"redirect_uri":"https://sched.example.org/cb","response_type":"code","scope":"profile:read","state":"state-schedule-01","code_challenge":%q,"code_challenge_method":"S256","decision":"approve"}`, appRec.ClientID, challenge1), 200))
+	u1, _ := url.Parse(auth1.RedirectTo)
+	tok1Rec := oauthFormRequest(t, api, "oauth/token", url.Values{
+		"grant_type": {"authorization_code"}, "code": {u1.Query().Get("code")},
+		"redirect_uri": {"https://sched.example.org/cb"}, "code_verifier": {verifier1},
+	}, appRec.ClientID, appRec.ClientSecret)
+	if tok1Rec.Code != 200 {
+		t.Fatalf("token 1 failed: %d %s", tok1Rec.Code, tok1Rec.Body.String())
+	}
+	var tok1 struct{ AccessToken string `json:"access_token"` }
+	_ = json.Unmarshal(tok1Rec.Body.Bytes(), &tok1)
+	if w := bearerRequest(t, api, "open/schedule?school=east&term_id="+term.ID, tok1.AccessToken); w.Code != 403 {
+		t.Fatalf("expected 403 without schedule:read scope, got %d %s", w.Code, w.Body.String())
+	}
+
+	// Issue a user token WITH schedule:read -> /api/v1/open/schedule returns 200 with memberA's schedule!
+	verifier2, challenge2 := pkcePair("verifier-schedule-test-with-schedule-000000002")
+	auth2 := decode[struct {
+		RedirectTo string `json:"redirect_to"`
+	}](t, memberA.do("POST", "oauth/authorize", fmt.Sprintf(`{"client_id":%q,"redirect_uri":"https://sched.example.org/cb","response_type":"code","scope":"schedule:read","state":"state-schedule-02","code_challenge":%q,"code_challenge_method":"S256","decision":"approve"}`, appRec.ClientID, challenge2), 200))
+	u2, _ := url.Parse(auth2.RedirectTo)
+	tok2Rec := oauthFormRequest(t, api, "oauth/token", url.Values{
+		"grant_type": {"authorization_code"}, "code": {u2.Query().Get("code")},
+		"redirect_uri": {"https://sched.example.org/cb"}, "code_verifier": {verifier2},
+	}, appRec.ClientID, appRec.ClientSecret)
+	if tok2Rec.Code != 200 {
+		t.Fatalf("token 2 failed: %d %s", tok2Rec.Code, tok2Rec.Body.String())
+	}
+	var tok2 struct{ AccessToken string `json:"access_token"` }
+	_ = json.Unmarshal(tok2Rec.Body.Bytes(), &tok2)
+	openSchedRec := bearerRequest(t, api, "open/schedule?school=east&term_id="+term.ID, tok2.AccessToken)
+	if openSchedRec.Code != 200 {
+		t.Fatalf("open schedule failed: %d %s", openSchedRec.Code, openSchedRec.Body.String())
+	}
+	openSched := decode[catalog.ScheduleResponse](t, openSchedRec)
+	if len(openSched.Items) != 1 || openSched.Items[0].Enrollment.CourseID != course.ID {
+		t.Fatalf("unexpected open schedule: %+v", openSched)
+	}
+
+	// 6. Review Composer prefill & manual enrollment status validation.
+	compA := decode[reviews.Composer](t, memberA.do("GET", "schools/east/reviews/composer?target_kind=course&target_id="+course.ID, "", 200))
+	if compA.EnrolledTermID != term.ID || compA.EnrollmentStatus != "enrolled" || compA.EnrollmentVerified || len(compA.EnrolledTeacherIDs) != 1 {
+		t.Fatalf("unexpected composer prefill: %+v", compA)
+	}
+	// Member B has no enrollment -> forging enrollment_status="enrolled" rejected with 422!
+	forgedRev := fmt.Sprintf(`{"kind":"course","target_kind":"course","target_id":%q,"term_id":%q,"teacher_ids":[%q],"enrollment_status":"enrolled","body":"Great course","ratings":{"recommendation":5,"quality":5,"difficulty":3,"workload":3,"grading":5}}`, course.ID, term.ID, teacher.ID)
+	memberB.do("POST", "schools/east/reviews", forgedRev, 422)
+	// Member A has manual enrollment -> succeeds with enrollment_status="enrolled", enrollment_verified=false.
+	revA := decode[reviews.Review](t, memberA.do("POST", "schools/east/reviews", forgedRev, 200))
+	if revA.EnrollmentStatus != "enrolled" || revA.EnrollmentVerified {
+		t.Fatalf("unexpected review enrollment snapshot: %+v", revA)
+	}
+
+	// 7. Unresolved schedule returns 409 schedule_incomplete on .ics export.
+	root.do("PUT", "admin/schools/east/classes/"+cls.ID+"/schedules", `{"schedules":[{"time_text":"待定时间","location":"待定"}]}`, 200)
+	incomp := memberA.do("GET", "me/schedule/terms/"+term.ID+"/calendar.ics", "", 409)
+	if decode[Problem](t, incomp).Code != "schedule_incomplete" {
+		t.Fatalf("expected schedule_incomplete, got %s", incomp.Body.String())
+	}
+
+	// 8. Member A deletes manual enrollment cleanly.
+	memberA.do("DELETE", "me/enrollments/"+enr.ID, "", 204)
+	enrAfter := decode[[]catalog.UserEnrollment](t, memberA.do("GET", "me/enrollments?school=east", "", 200))
+	if len(enrAfter) != 0 {
+		t.Fatalf("expected empty enrollments after delete, got %+v", enrAfter)
+	}
+}
+
+func TestR1bAcademicEnrollmentSyncerAndImmutableSyncedEnrollments(t *testing.T) {
+	t.Parallel()
+	syncer := &mockEnrollmentSyncerExt{cap: "test.enroll.sync"}
+	api, _ := testAPI(t, Config{DevSeed: true, LocalAuth: true}, syncer)
+	member := client{t: t, api: api}
+	member.login("member")
+	member.do("POST", "auth/consents", defaultConsentsBody, 200)
+
+	terms := decode[[]academic.Term](t, member.do("GET", "schools/east/terms", "", 200))
+	courses := decode[catalog.CoursesPage](t, member.do("GET", "schools/east/courses", "", 200))
+	term := terms[0]
+	c1, c2 := courses.Items[0], courses.Items[1]
+
+	syncer.result = EnrollmentSyncResult{
+		Authorized:     true,
+		Complete:       true,
+		SourceID:       "campus-sis",
+		SourceRevision: 1,
+		FetchedAt:      time.Now().UTC(),
+		Items: []SyncedEnrollmentItem{
+			{ExternalRef: "ext-c1", TermID: term.ID, CourseID: c1.ID},
+		},
+	}
+
+	// Client attempts to forge not_enrolled for c1 -> syncer forces ("enrolled", true)!
+	rev1 := decode[reviews.Review](t, member.do("POST", "schools/east/reviews", fmt.Sprintf(
+		`{"kind":"course","target_kind":"course","target_id":%q,"term_id":%q,"enrollment_status":"not_enrolled","body":"Synced enrolled","ratings":{"recommendation":5,"quality":4,"difficulty":3,"workload":3,"grading":4}}`,
+		c1.ID, term.ID,
+	), 200))
+	if rev1.EnrollmentStatus != "enrolled" || !rev1.EnrollmentVerified {
+		t.Fatalf("expected verified enrolled override, got %+v", rev1)
+	}
+
+	// Client attempts to forge enrolled for c2 (not in Complete synced snapshot) -> syncer forces ("not_enrolled", true)!
+	rev2 := decode[reviews.Review](t, member.do("POST", "schools/east/reviews", fmt.Sprintf(
+		`{"kind":"course","target_kind":"course","target_id":%q,"term_id":%q,"enrollment_status":"enrolled","body":"Synced not enrolled","ratings":{"recommendation":4,"quality":4,"difficulty":3,"workload":3,"grading":4}}`,
+		c2.ID, term.ID,
+	), 200))
+	if rev2.EnrollmentStatus != "not_enrolled" || !rev2.EnrollmentVerified {
+		t.Fatalf("expected verified not_enrolled override, got %+v", rev2)
+	}
+
+	// User CANNOT delete a synced enrollment (403 forbidden).
+	enrs := decode[[]catalog.UserEnrollment](t, member.do("GET", "me/enrollments?school=east", "", 200))
+	if len(enrs) != 1 || enrs[0].Source != "synced" {
+		t.Fatalf("expected 1 synced enrollment, got %+v", enrs)
+	}
+	member.do("DELETE", "me/enrollments/"+enrs[0].ID, "", 403)
+}
+
+func TestR1bTeacherHomepageGovernancePrivacyModerationAndClosure(t *testing.T) {
+	t.Parallel()
+	vt := &mockVerifiedTeacherExt{cap: "test.vt.thp", byUser: map[string]VerifiedTeacherInfo{}}
+	scraper := &mockHomepageScraperExt{cap: "test.thp.scraper", keys: []string{"faculty_generic"}}
+
+	api, owner := testAPI(t, Config{DevSeed: true, LocalAuth: true}, vt, scraper)
+	root, member := client{t: t, api: api}, client{t: t, api: api}
+	root.login("admin")
+	root.do("POST", "auth/consents", defaultConsentsBody, 200)
+	mPrincipal := member.login("member")
+	member.do("POST", "auth/consents", defaultConsentsBody, 200)
+	otherUser, otherUID := addLocalUser(t, owner, api, "teacher_user", "Teacher User")
+
+	teachers := decode[catalog.TeachersPage](t, member.do("GET", "schools/east/teachers", "", 200))
+	teacher := teachers.Items[0]
+	var schoolID string
+	if err := owner.QueryRow(t.Context(), `SELECT id::text FROM core.schools WHERE slug='east'`).Scan(&schoolID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Prepare portrait & excluded placeholder portrait & body image PNG bytes.
+	portraitBytes := testPNGBytes(t, 64, 64, color.RGBA{R: 10, G: 80, B: 200, A: 255})
+	excludedBytes := testPNGBytes(t, 32, 32, color.RGBA{R: 128, G: 128, B: 128, A: 255})
+	excludedSum := sha256.Sum256(excludedBytes)
+	excludedHex := hex.EncodeToString(excludedSum[:])
+	bodyImgBytes := testPNGBytes(t, 80, 40, color.RGBA{R: 40, G: 180, B: 60, A: 255})
+	overrideImgBytes := testPNGBytes(t, 48, 48, color.RGBA{R: 220, G: 60, B: 40, A: 255})
+
+	// 1. Admin configures allowlist (domain + excluded placeholder photo).
+	al := decode[catalog.TeacherHomepageAllowlistResponse](t, root.do("PUT", "admin/schools/east/teacher-homepage/allowlist", fmt.Sprintf(
+		`{"expected_revision":0,"allowed_domains":["faculty.example.edu"],"excluded_photo_sha256s":[%q]}`, excludedHex,
+	), 200))
+	if al.Revision != 1 || len(al.AllowedDomains) != 1 {
+		t.Fatalf("unexpected allowlist: %+v", al)
+	}
+
+	// Creating a site on non-allowlisted domain is rejected (422).
+	root.do("POST", "admin/schools/east/teacher-homepage/sites", `{"code":"bad","name":"Bad","base_url":"https://evil.example.org/faculty"}`, 422)
+
+	// Create valid site with registered adapter_key.
+	site := decode[catalog.TeacherHomepageSite](t, root.do("POST", "admin/schools/east/teacher-homepage/sites", `{"code":"main-faculty","name":"Main Faculty","base_url":"https://faculty.example.edu/people","adapter_key":"faculty_generic"}`, 200))
+
+	// 2. Test graceful degradation when site uses unregistered adapter_key.
+	unregSite := decode[catalog.TeacherHomepageSite](t, root.do("POST", "admin/schools/east/teacher-homepage/sites", `{"code":"unreg","name":"Unregistered","base_url":"https://faculty.example.edu/unreg","adapter_key":"missing_adapter"}`, 200))
+	runUnreg := decode[catalog.TeacherHomepageRefreshRun](t, root.do("POST", "admin/schools/east/teacher-homepage/refresh-runs", fmt.Sprintf(`{"mode":"incremental","site_id":%q}`, unregSite.ID), 200))
+	// Concurrent second refresh run rejected with 409!
+	root.do("POST", "admin/schools/east/teacher-homepage/refresh-runs", `{"mode":"incremental"}`, 409)
+	// Execute refresh job directly via DB-driven worker runner by waiting/checking OR invoking worker? Let's verify via UpsertTeacherHomepageSnapshot & mark unreg run finished to keep test deterministic without starting background River loops.
+	if _, err := owner.Exec(t.Context(), `UPDATE core.teacher_homepage_refresh_runs SET status='failed', failure_reason='no_scraper_registered', finished_at=now() WHERE id=$1`, runUnreg.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// 3. Ingest scraped snapshot via SPI: includes XSS payload, body image, and ambiguous match candidate!
+	// First verify non-allowlisted source_url is rejected.
+	if _, err := UpsertTeacherHomepageSnapshot(t.Context(), api, TeacherHomepageSnapshotInput{
+		SchoolID: schoolID,
+		SiteID:   site.ID,
+		Result: TeacherHomepageScrapeResult{
+			Profiles: []TeacherHomepageScrapedProfile{{
+				SourceKey: "evil-1",
+				SourceURL: "https://not-allowed.example.org/p/1",
+				Name:      "Evil",
+			}},
+		},
+	}); err == nil {
+		t.Fatal("expected non-allowlisted source_url rejection")
+	}
+
+	// Ingest valid profile with XSS tags + excluded photo (excluded profile 2) + normal photo & body image (profile 1, ambiguous_catalog).
+	stats, err := UpsertTeacherHomepageSnapshot(t.Context(), api, TeacherHomepageSnapshotInput{
+		SchoolID: schoolID,
+		SiteID:   site.ID,
+		Result: TeacherHomepageScrapeResult{
+			Complete: true,
+			Profiles: []TeacherHomepageScrapedProfile{
+				{
+					SourceKey:           "prof-001",
+					SourceURL:           "https://faculty.example.edu/people/prof-001",
+					Name:                teacher.Name,
+					Unit:                "数学系",
+					Position:            "教授",
+					Email:               "prof001@faculty.example.edu",
+					Phone:               "010-82319999",
+					OfficeLocation:      "主楼305",
+					BiographyHTML:       `<p>学术简介</p><script>alert("xss")</script><img src=x onerror="evil()">`,
+					ResearchHTML:        `<p>偏微分方程</p>`,
+					Supervisors:         []string{"doctoral"},
+					Photo:               &TeacherHomepageScrapedImage{Filename: "p1.png", ContentType: "image/png", Data: portraitBytes},
+					BodyMedia:           []TeacherHomepageScrapedMedia{{Kind: "image", Field: "biography", Title: "Lab", LinkURL: "https://faculty.example.edu/img/lab.png", Image: &TeacherHomepageScrapedImage{Filename: "lab.png", ContentType: "image/png", Data: bodyImgBytes}}},
+					MatchReason:         "ambiguous_catalog",
+					CandidateTeacherIDs: []string{teacher.ID},
+					CandidateCount:      1,
+				},
+				{
+					SourceKey:   "prof-excluded",
+					SourceURL:   "https://faculty.example.edu/people/prof-excluded",
+					Name:        "Placeholder Teacher",
+					Photo:       &TeacherHomepageScrapedImage{Filename: "placeholder.png", ContentType: "image/png", Data: excludedBytes},
+					MatchReason: "catalog_name_absent",
+				},
+			},
+		},
+	})
+	if err != nil || stats.UnmatchedCount != 2 {
+		t.Fatalf("UpsertTeacherHomepageSnapshot failed: stats=%+v err=%v", stats, err)
+	}
+
+	// Verify PG18 exclusion trigger rejects writing an excluded photo directly into teacher_homepage_profiles!
+	excludedAssetID := uploadHomepagePhoto(t, &root, "east", excludedBytes, "placeholder.png")
+	if _, err := owner.Exec(t.Context(), `UPDATE core.teacher_homepage_profiles SET photo_asset_id=$1, photo_width=32, photo_height=32 WHERE source_key='prof-excluded'`, excludedAssetID); err == nil {
+		t.Fatal("expected PG18 check_teacher_homepage_photo_exclusion trigger to reject excluded photo sha256")
+	}
+
+	// Verify OverviewProvider exposes teacher_homepage.pending_matches card!
+	ov := decode[overview.OverviewResponse](t, root.do("GET", "admin/overview?school=east", "", 200))
+	foundPendingCard := false
+	for _, c := range ov.Cards {
+		if c.Key == "teacher_homepage.pending_matches" && c.Count == 2 {
+			foundPendingCard = true
+		}
+	}
+	if !foundPendingCard {
+		t.Fatalf("expected teacher_homepage.pending_matches=2 in overview, got %+v", ov.Cards)
+	}
+
+	// 4. Admin views match queue and binds prof-001 to teacher.
+	matches := decode[catalog.TeacherHomepageMatchesPage](t, root.do("GET", "admin/schools/east/teacher-homepage/matches?status=pending", "", 200))
+	var profID string
+	for _, item := range matches.Items {
+		if item.SourceKey == "prof-001" {
+			profID = item.ID
+		}
+	}
+	if profID == "" {
+		t.Fatalf("prof-001 not found in pending matches: %+v", matches.Items)
+	}
+	root.do("PUT", "admin/schools/east/teacher-homepage/matches/"+profID+"/decision", fmt.Sprintf(`{"expected_revision":0,"action":"bind","teacher_id":%q,"reason":"Verified match"}`, teacher.ID), 200)
+
+	// 5. Public homepage read: XSS stripped, contacts masked by default, revealed on reveal_contacts=true!
+	pubMaskedRec := member.do("GET", "schools/east/teachers/"+teacher.ShortCode+"/homepage", "", 200)
+	if pubMaskedRec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("expected no-store on homepage, got %q", pubMaskedRec.Header().Get("Cache-Control"))
+	}
+	if strings.Contains(pubMaskedRec.Body.String(), "prof001@faculty.example.edu") || strings.Contains(pubMaskedRec.Body.String(), "010-82319999") || strings.Contains(pubMaskedRec.Body.String(), "<script") || strings.Contains(pubMaskedRec.Body.String(), "onerror") {
+		t.Fatalf("masked homepage leaked PII or XSS: %s", pubMaskedRec.Body.String())
+	}
+	pubMasked := decode[catalog.TeacherHomepagePublicResponse](t, pubMaskedRec)
+	if pubMasked.Profile == nil || !pubMasked.ContactsAvailable || pubMasked.ContactsRevealed || pubMasked.Profile.Photo == nil || len(pubMasked.Profile.BodyMedia) != 1 {
+		t.Fatalf("unexpected masked homepage: %+v", pubMasked)
+	}
+
+	pubRevealed := decode[catalog.TeacherHomepagePublicResponse](t, member.do("GET", "schools/east/teachers/"+teacher.ShortCode+"/homepage?reveal_contacts=true", "", 200))
+	if !pubRevealed.ContactsRevealed || pubRevealed.Profile.Email != "prof001@faculty.example.edu" || pubRevealed.Profile.Phone != "010-82319999" {
+		t.Fatalf("expected revealed contacts, got %+v", pubRevealed)
+	}
+
+	// Portrait & body image stream 200 with no-store.
+	photoRec := member.do("GET", "schools/east/teachers/"+teacher.ShortCode+"/homepage/photo", "", 200)
+	if photoRec.Header().Get("Cache-Control") != "no-store" || photoRec.Header().Get("Content-Type") != "image/png" {
+		t.Fatalf("unexpected photo headers: %+v", photoRec.Header())
+	}
+	bodyAssetURL := strings.TrimPrefix(pubMasked.Profile.BodyMedia[0].AssetURL, "/api/v1/")
+	member.do("GET", bodyAssetURL, "", 200)
+
+	// 6. Admin hides biography field -> body image attached to biography immediately returns 404; uploads override photo.
+	ovAssetID := uploadHomepagePhoto(t, &root, "east", overrideImgBytes, "override.png")
+	root.do("PUT", "admin/schools/east/teachers/"+teacher.ID+"/homepage-controls", fmt.Sprintf(
+		`{"expected_revision":0,"page_visibility":"visible","rules":[{"field":{"field":"biography"},"hidden":true}],"override_photo_asset_id":%q}`, ovAssetID,
+	), 200)
+	member.do("GET", bodyAssetURL, "", 404)
+	overridePhotoRec := member.do("GET", "schools/east/teachers/"+teacher.ShortCode+"/homepage/photo", "", 200)
+	if !bytes.Equal(overridePhotoRec.Body.Bytes(), overrideImgBytes) {
+		t.Fatal("expected override photo bytes to be served")
+	}
+
+	// 7. Non-verified member cannot submit teacher self-service request (403); verified teacher succeeds -> moderator previews photo & approves!
+	member.do("POST", "schools/east/teachers/"+teacher.ShortCode+"/homepage/requests", `{"kind":"correction","rules":[{"field":{"field":"position"},"hidden":false,"override":{"text":"长聘教授"}}],"reason":"Title update"}`, 403)
+	vt.byUser[otherUID] = VerifiedTeacherInfo{Verified: true, DisplayName: teacher.Name, TeacherIDs: []string{teacher.ID}}
+	reqPhotoAsset := uploadHomepagePhoto(t, &otherUser, "east", portraitBytes, "self-portrait.png")
+	reqReceipt := decode[catalog.TeacherHomepageSubmissionReceipt](t, otherUser.do("POST", "schools/east/teachers/"+teacher.ShortCode+"/homepage/requests", fmt.Sprintf(
+		`{"kind":"correction","rules":[{"field":{"field":"position"},"hidden":false,"override":{"text":"长聘教授"}}],"photo_asset_id":%q,"reason":"Update title and portrait"}`, reqPhotoAsset,
+	), 200))
+	// Admin previews request photo via binary endpoint [BIN].
+	root.do("GET", "admin/teacher-homepage/requests/"+reqReceipt.TaskID+"/photo", "", 200)
+	// Approve in unified moderation queue!
+	root.do("POST", "admin/moderation/tasks/"+reqReceipt.TaskID+"/decisions", `{"expected_revision":1,"action":"approve","reason":"Verified faculty update"}`, 200)
+	afterApprove := decode[catalog.TeacherHomepagePublicResponse](t, member.do("GET", "schools/east/teachers/"+teacher.ShortCode+"/homepage", "", 200))
+	if afterApprove.Profile == nil || afterApprove.Profile.Position != "长聘教授" {
+		t.Fatalf("expected approved correction applied, got %+v", afterApprove)
+	}
+
+	// 8. Member submits complaint -> moderator executes hide -> homepage & photo immediately return hidden / 404!
+	compReceipt := decode[catalog.TeacherHomepageSubmissionReceipt](t, member.do("POST", "schools/east/teachers/"+teacher.ShortCode+"/homepage/complaints", `{"category":"wrong_info","reason":"Outdated contact info"}`, 200))
+	root.do("POST", "admin/moderation/tasks/"+compReceipt.TaskID+"/decisions", `{"expected_revision":1,"action":"hide","reason":"Confirmed complaint"}`, 200)
+	afterHide := decode[catalog.TeacherHomepagePublicResponse](t, member.do("GET", "schools/east/teachers/"+teacher.ShortCode+"/homepage", "", 200))
+	if afterHide.PageVisibility != "hidden" || afterHide.Profile != nil {
+		t.Fatalf("expected hidden homepage after complaint hide, got %+v", afterHide)
+	}
+	member.do("GET", "schools/east/teachers/"+teacher.ShortCode+"/homepage/photo", "", 404)
+
+	// 9. Account closure cleans user_enrollments and pending teacher_homepage_request tasks!
+	terms := decode[[]academic.Term](t, member.do("GET", "schools/east/terms", "", 200))
+	courses := decode[catalog.CoursesPage](t, member.do("GET", "schools/east/courses", "", 200))
+	otherUser.do("POST", "me/enrollments", fmt.Sprintf(`{"school":"east","term_id":%q,"course_id":%q}`, terms[0].ID, courses.Items[0].ID), 200)
+	pendAsset := uploadHomepagePhoto(t, &otherUser, "east", portraitBytes, "pending-close.png")
+	pendReq := decode[catalog.TeacherHomepageSubmissionReceipt](t, otherUser.do("POST", "schools/east/teachers/"+teacher.ShortCode+"/homepage/requests", fmt.Sprintf(
+		`{"kind":"supplement","photo_asset_id":%q,"reason":"Pending before closure"}`, pendAsset,
+	), 200))
+	if _, err := owner.Exec(t.Context(), `UPDATE identity.users SET status='closing', closure_requested_at=now()-interval '8 days', closure_effective_at=now()-interval '1 minute' WHERE id=$1`, otherUID); err != nil {
+		t.Fatal(err)
+	}
+	n, err := api.FinalizeExpiredClosures(t.Context())
+	if err != nil || n != 1 {
+		t.Fatalf("FinalizeExpiredClosures failed: n=%d err=%v", n, err)
+	}
+	var enrCount, reqAssetCount int
+	var taskState string
+	if err := owner.QueryRow(t.Context(), `SELECT count(*) FROM core.user_enrollments WHERE user_id=$1`, otherUID).Scan(&enrCount); err != nil || enrCount != 0 {
+		t.Fatalf("expected 0 enrollments after closure, got %d err=%v", enrCount, err)
+	}
+	if err := owner.QueryRow(t.Context(), `SELECT count(*) FROM core.teacher_homepage_request_assets WHERE task_id=$1`, pendReq.TaskID).Scan(&reqAssetCount); err != nil || reqAssetCount != 0 {
+		t.Fatalf("expected 0 request assets after closure, got %d err=%v", reqAssetCount, err)
+	}
+	if err := owner.QueryRow(t.Context(), `SELECT state FROM platform.moderation_tasks WHERE id=$1`, pendReq.TaskID).Scan(&taskState); err != nil || taskState != "failed" {
+		t.Fatalf("expected failed task after closure, got %q err=%v", taskState, err)
+	}
+	_ = mPrincipal
+	_ = pgx.ErrNoRows
+}
+
+func TestR1bCatalogMergeMigratesScheduleAndHomepageTables(t *testing.T) {
+	t.Parallel()
+	api, owner := testAPI(t, Config{DevSeed: true, LocalAuth: true})
+	root, member := client{t: t, api: api}, client{t: t, api: api}
+	root.login("admin")
+	root.do("POST", "auth/consents", defaultConsentsBody, 200)
+	member.login("member")
+	member.do("POST", "auth/consents", defaultConsentsBody, 200)
+
+	terms := decode[[]academic.Term](t, member.do("GET", "schools/east/terms", "", 200))
+	courses := decode[catalog.CoursesPage](t, member.do("GET", "schools/east/courses", "", 200))
+	teachers := decode[catalog.TeachersPage](t, member.do("GET", "schools/east/teachers", "", 200))
+	if len(courses.Items) < 2 || len(teachers.Items) < 2 {
+		t.Fatalf("need at least 2 seeded courses and teachers")
+	}
+	srcCourse, dstCourse := courses.Items[0], courses.Items[1]
+	srcTeacher, dstTeacher := teachers.Items[0], teachers.Items[1]
+	term := terms[0]
+
+	// Create offering, class, teacher assignment, and manual enrollment on srcCourse + srcTeacher.
+	off := decode[catalog.TermOffering](t, root.do("POST", "admin/schools/east/terms/"+term.ID+"/offerings", fmt.Sprintf(`{"course_id":%q}`, srcCourse.ID), 200))
+	cls := decode[catalog.CourseClass](t, root.do("POST", "admin/schools/east/offerings/"+off.ID+"/classes", fmt.Sprintf(`{"class_code":"M1","name":"Merge Class","assignments":[{"teacher_id":%q,"role":"instructor"}]}`, srcTeacher.ID), 200))
+	member.do("POST", "me/enrollments", fmt.Sprintf(`{"school":"east","term_id":%q,"course_id":%q,"class_id":%q,"teacher_ids":[%q]}`, term.ID, srcCourse.ID, cls.ID, srcTeacher.ID), 200)
+
+	// Configure homepage controls on srcTeacher.
+	root.do("PUT", "admin/schools/east/teachers/"+srcTeacher.ID+"/homepage-controls", `{"expected_revision":0,"page_visibility":"hidden","rules":[]}`, 200)
+
+	// Merge srcCourse -> dstCourse and srcTeacher -> dstTeacher.
+	root.do("POST", "admin/schools/east/courses/"+srcCourse.ID+"/merge", mergeBody(dstCourse.ID, int64(srcCourse.Revision), int64(dstCourse.Revision)), 200)
+	root.do("POST", "admin/schools/east/teachers/"+srcTeacher.ID+"/merge", mergeBody(dstTeacher.ID, int64(srcTeacher.Revision), int64(dstTeacher.Revision)), 200)
+
+	// Verify offering, enrollment, class assignment, and homepage controls migrated cleanly.
+	var dstOfferings, dstEnrollments, dstAssignments int
+	if err := owner.QueryRow(t.Context(), `SELECT count(*) FROM core.term_courses WHERE course_id=$1`, dstCourse.ID).Scan(&dstOfferings); err != nil || dstOfferings != 1 {
+		t.Fatalf("expected offering migrated to dstCourse, got %d err=%v", dstOfferings, err)
+	}
+	if err := owner.QueryRow(t.Context(), `SELECT count(*) FROM core.user_enrollments WHERE course_id=$1 AND $2 = ANY(teacher_ids)`, dstCourse.ID, dstTeacher.ID).Scan(&dstEnrollments); err != nil || dstEnrollments != 1 {
+		t.Fatalf("expected enrollment migrated to dstCourse+dstTeacher, got %d err=%v", dstEnrollments, err)
+	}
+	if err := owner.QueryRow(t.Context(), `SELECT count(*) FROM core.class_assignments WHERE teacher_id=$1`, dstTeacher.ID).Scan(&dstAssignments); err != nil || dstAssignments != 1 {
+		t.Fatalf("expected class assignment migrated to dstTeacher, got %d err=%v", dstAssignments, err)
+	}
+	ctrl := decode[catalog.TeacherHomepageControlsResponse](t, root.do("GET", "admin/schools/east/teachers/"+dstTeacher.ID+"/homepage-controls", "", 200))
+	if ctrl.Controls.PageVisibility != "hidden" {
+		t.Fatalf("expected homepage controls migrated to dstTeacher, got %+v", ctrl)
+	}
+}

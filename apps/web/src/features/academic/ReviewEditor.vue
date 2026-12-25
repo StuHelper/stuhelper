@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, useId, watch } from 'vue'
+import { computed, onMounted, ref, useId, watch } from 'vue'
 import type { Review } from './api'
 import { useReviewDraft, type ReviewEditorProps } from './reviewDraft'
 import DraftConflict from './DraftConflict.vue'
@@ -40,6 +40,11 @@ const {
   teachers,
   grade,
   assessmentMethod,
+  enrollmentStatus,
+  enrollmentPrefilled,
+  enrollmentVerified,
+  enrollmentSyncActive,
+  canClaimEnrolled,
   gradeIncomplete,
   signed,
   teacherReply,
@@ -70,6 +75,12 @@ const {
   () => emit('cancel'),
 )
 
+const enrollmentChoices = computed(() => {
+  const keys = canClaimEnrolled.value
+    ? (['enrolled', 'not_enrolled', 'unknown'] as const)
+    : (['not_enrolled', 'unknown'] as const)
+  return keys.map((value) => ({ value, label: t(`academic.enrollment.status.${value}`) }))
+})
 const titleLimit = 200
 const bodyLimit = 16000
 // The counters sit under the fields and are not part of their labels, so each field keeps its plain name.
@@ -249,6 +260,36 @@ watch(
           </option>
         </AppSelect>
       </label>
+
+      <div v-if="kind === 'course'" class="form-row">
+        <span class="row-label">{{ t('academic.enrollment.label') }}</span>
+        <div class="row-control">
+          <p v-if="enrollmentPrefilled" class="field-hint">
+            {{ t('academic.enrollment.autoPrefilled') }}
+          </p>
+          <template v-if="enrollmentVerified || enrollmentSyncActive">
+            <p class="field-hint">
+              <strong>{{ t(`academic.enrollment.status.${enrollmentStatus}`) }}</strong>
+              · {{ t('academic.enrollment.verifiedHint') }}
+            </p>
+          </template>
+          <template v-else>
+            <ChoiceGroup
+              :model-value="enrollmentStatus"
+              hide-legend
+              compact
+              :label="t('academic.enrollment.label')"
+              :options="enrollmentChoices"
+              :disabled="locked"
+              @update:model-value="
+                enrollmentStatus =
+                  $event === 'enrolled' || $event === 'not_enrolled' ? $event : 'unknown'
+              "
+            />
+            <p class="field-hint">{{ t('academic.enrollment.hint') }}</p>
+          </template>
+        </div>
+      </div>
 
       <div v-if="!inline" class="form-row">
         <span class="row-label" aria-hidden="true">{{ t('academic.editor.sections.identity') }}</span>

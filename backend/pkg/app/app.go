@@ -35,7 +35,7 @@ func builtins(c Config) []Extension {
 		&identity.Extension{Storage: s},
 		&appcore.PolicyExtension{},
 		&appcore.AuditExtension{},
-		&catalog.Extension{MinimumReviews: reviews.MinimumReviews},
+		&catalog.Extension{MinimumReviews: reviews.MinimumReviews, Storage: s},
 		&catalog.SearchExtension{},
 		&appcore.ModerationExtension{},
 		&appcore.LocalAuthExtension{},
@@ -113,12 +113,24 @@ type (
 	FeedbackEmailInbound    = appcore.FeedbackEmailInbound
 	OverviewCard          = appcore.OverviewCard
 	ContentLifecycleEvent = appcore.ContentLifecycleEvent
-	OpenScopeSpec         = appcore.OpenScopeSpec
-	OpenBearerContext     = appcore.OpenBearerContext
-	AccountCoreSummary    = appcore.AccountCoreSummary
-	NotificationEvent     = appcore.NotificationEvent
-	NotificationParams    = appcore.NotificationParams
-	NotificationTitle     = appcore.NotificationTitle
+	OpenScopeSpec               = appcore.OpenScopeSpec
+	OpenBearerContext           = appcore.OpenBearerContext
+	AccountCoreSummary          = appcore.AccountCoreSummary
+	NotificationEvent           = appcore.NotificationEvent
+	NotificationParams          = appcore.NotificationParams
+	NotificationTitle           = appcore.NotificationTitle
+	TeacherHomepageField        = appcore.TeacherHomepageField
+	TeacherHomepageSection      = appcore.TeacherHomepageSection
+	TeacherHomepageScrapedImage = appcore.TeacherHomepageScrapedImage
+	TeacherHomepageScrapedMedia = appcore.TeacherHomepageScrapedMedia
+	TeacherHomepageScrapedProfile = appcore.TeacherHomepageScrapedProfile
+	TeacherHomepageScrapeRequest  = appcore.TeacherHomepageScrapeRequest
+	TeacherHomepageScrapeResult   = appcore.TeacherHomepageScrapeResult
+	TeacherHomepageSnapshotInput  = appcore.TeacherHomepageSnapshotInput
+	TeacherHomepageSnapshotStats  = appcore.TeacherHomepageSnapshotStats
+	SyncedEnrollmentItem          = appcore.SyncedEnrollmentItem
+	EnrollmentSyncResult          = appcore.EnrollmentSyncResult
+	SyncUserEnrollmentsStats      = appcore.SyncUserEnrollmentsStats
 )
 
 type (
@@ -161,8 +173,10 @@ type (
 	FeedbackMailHook       = appcore.FeedbackMailHook
 	OverviewProvider       = appcore.OverviewProvider
 	ContentEventObserver   = appcore.ContentEventObserver
-	OpenDataProvider       = appcore.OpenDataProvider
-	AccountActivityReader  = appcore.AccountActivityReader
+	OpenDataProvider           = appcore.OpenDataProvider
+	AccountActivityReader      = appcore.AccountActivityReader
+	TeacherHomepageScraperHook = appcore.TeacherHomepageScraperHook
+	AcademicEnrollmentSyncer   = appcore.AcademicEnrollmentSyncer
 )
 
 func Open(ctx context.Context, dsn string) (*pgxpool.Pool, error) { return appcore.Open(ctx, dsn) }
@@ -242,4 +256,12 @@ func IngestFeedbackEmail(ctx context.Context, a *API, in FeedbackEmailInbound) (
 
 func ReadAccountCoreSummary(ctx context.Context, tx Tx, userID string) (AccountCoreSummary, error) {
 	return appcore.ReadAccountCoreSummary(ctx, tx, userID)
+}
+
+func UpsertTeacherHomepageSnapshot(ctx context.Context, a *API, in TeacherHomepageSnapshotInput) (TeacherHomepageSnapshotStats, error) {
+	return appcore.UpsertTeacherHomepageSnapshot(ctx, a, in)
+}
+
+func SyncUserEnrollments(ctx context.Context, tx Tx, userID, schoolID string, res EnrollmentSyncResult) (SyncUserEnrollmentsStats, error) {
+	return appcore.SyncUserEnrollments(ctx, tx, userID, schoolID, res)
 }

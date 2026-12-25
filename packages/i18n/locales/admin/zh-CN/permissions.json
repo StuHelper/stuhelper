@@ -21,5 +21,8 @@
   "permission.profiles.screening.manage": "管理头像与昵称预审规则",
   "permission.legal.manage": "管理法务文档版本与变量",
   "permission.feedback.read": "查看反馈工单与附件",
-  "permission.feedback.manage": "处理、分派与回复反馈工单"
+  "permission.feedback.manage": "处理、分派与回复反馈工单",
+  "permission.teacher_homepage.read": "查看教师官方主页治理",
+  "permission.teacher_homepage.manage": "管理教师官方主页站点、匹配与管控",
+  "permission.teacher_homepage.refresh": "手动触发教师官方主页抓取刷新"
 }

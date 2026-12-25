@@ -48,5 +48,7 @@
   "notifications.profile.avatar_rejected": "Ваш новый аватар отклонён.",
   "notifications.profile.nickname_approved": "Ваше новое отображаемое имя одобрено.",
   "notifications.profile.nickname_rejected": "Ваше новое отображаемое имя отклонено.",
-  "notifications.feedback.replied": "Администратор ответил на ваше обращение."
+  "notifications.feedback.replied": "Администратор ответил на ваше обращение.",
+  "notifications.teacher_homepage.request_approved": "Ваша заявка на изменение официальной страницы преподавателя одобрена и применена",
+  "notifications.teacher_homepage.request_rejected": "Ваша заявка на изменение официальной страницы преподавателя отклонена"
 }

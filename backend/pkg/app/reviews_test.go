@@ -272,8 +272,8 @@ func TestReviewCodeAndTicketSavepoints(t *testing.T) {
 		generate                    func() (string, error)
 	}{
 		{"reviews_short_code_key", r.ShortCode, `INSERT INTO core.reviews
-   (short_code,school_id,campus_id,kind,target_kind,target_id,term_id,author_id,state,body,ratings)
-   SELECT $1,school_id,campus_id,kind,target_kind,target_id,term_id,author_id,state,body,ratings
+   (short_code,school_id,campus_id,kind,target_kind,target_id,term_id,author_id,enrollment_status,enrollment_verified,state,body,ratings)
+   SELECT $1,school_id,campus_id,kind,target_kind,target_id,term_id,author_id,enrollment_status,enrollment_verified,state,body,ratings
    FROM core.reviews WHERE id=$2 RETURNING id::text`, number.ShortCode},
 		{"moderation_tasks_ticket_no_key", task.TicketNo, `INSERT INTO platform.moderation_tasks
    (ticket_no,school_id,campus_id,module,content_kind,target_id)

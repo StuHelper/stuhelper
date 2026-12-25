@@ -17,6 +17,7 @@ class TeacherItem {
     required this.courseCount,
     required this.createdAt,
     required this.departmentId,
+    this.homepagePhotoUrl,
     required this.homepageUrl,
     required this.id,
     required this.name,
@@ -66,6 +67,9 @@ class TeacherItem {
 
   @JsonKey(name: "department_id", required: true)
   final String? departmentId;
+
+  @JsonKey(name: "homepage_photo_url", disallowNullValue: true, includeIfNull: false)
+  final String? homepagePhotoUrl;
 
   @JsonKey(name: "homepage_url", required: true, disallowNullValue: true)
   final String homepageUrl;

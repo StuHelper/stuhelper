@@ -529,6 +529,8 @@ CREATE TABLE core.reviews (
     signed boolean NOT NULL DEFAULT false,
     teacher_reply boolean NOT NULL DEFAULT false,
     teacher_id uuid,
+    enrollment_status text NOT NULL DEFAULT '',
+    enrollment_verified boolean NOT NULL DEFAULT false,
     state text NOT NULL CHECK (state IN ('published','pending','flagged','hidden','removed','withdrawn')),
     title text NOT NULL DEFAULT '',
     body text NOT NULL CHECK (btrim(body) <> ''),
@@ -552,6 +554,9 @@ CREATE TABLE core.reviews (
     UNIQUE (school_id,id),
     CHECK (root_id <> id AND parent_id <> id),
     CHECK (NOT teacher_reply OR (kind = 'reply' AND signed = true AND teacher_id IS NOT NULL)),
+    CHECK ((kind = 'course' AND enrollment_status IN ('enrolled','not_enrolled','unknown'))
+        OR (kind <> 'course' AND enrollment_status = '' AND NOT enrollment_verified)),
+    CHECK (NOT enrollment_verified OR enrollment_status IN ('enrolled','not_enrolled')),
     CHECK ((kind='reply' AND root_id IS NOT NULL AND parent_id IS NOT NULL AND ratings='{}' AND grade IS NULL)
         OR (kind<>'reply' AND root_id IS NULL AND parent_id IS NULL AND term_id IS NOT NULL
             AND (kind='course')=(target_kind='course')
@@ -784,9 +789,9 @@ CREATE INDEX media_blobs_gc ON core.media_blobs(state,updated_at) WHERE ref_coun
 
 CREATE TABLE core.media_assets (
     id uuid PRIMARY KEY DEFAULT uuidv7(),
-    owner_id uuid NOT NULL REFERENCES identity.users(id),
+    owner_id uuid REFERENCES identity.users(id),
     blob_id uuid NOT NULL REFERENCES core.media_blobs(id),
-    purpose text NOT NULL CHECK (purpose IN ('resource_file','community_image','profile_avatar','feedback_attachment')),
+    purpose text NOT NULL CHECK (purpose IN ('resource_file','community_image','profile_avatar','feedback_attachment','teacher_homepage_image')),
     filename text NOT NULL,
     mime_type text NOT NULL,
     size_bytes bigint NOT NULL,
@@ -795,7 +800,8 @@ CREATE TABLE core.media_assets (
     module text,
     target_id uuid,
     created_at timestamptz NOT NULL DEFAULT now(),
-    updated_at timestamptz NOT NULL DEFAULT now()
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    CHECK (owner_id IS NOT NULL OR purpose = 'teacher_homepage_image')
 );
 CREATE INDEX media_assets_staging ON core.media_assets(created_at,id) WHERE state='staging';
 CREATE INDEX media_assets_owner ON core.media_assets(owner_id,sha256);
@@ -809,7 +815,7 @@ CREATE TABLE core.media_uploads (
     id uuid PRIMARY KEY DEFAULT uuidv7(),
     owner_id uuid NOT NULL REFERENCES identity.users(id),
     school_id uuid REFERENCES core.schools(id),
-    purpose text NOT NULL CHECK(purpose IN ('resource_file','community_image','profile_avatar','feedback_attachment')),
+    purpose text NOT NULL CHECK(purpose IN ('resource_file','community_image','profile_avatar','feedback_attachment','teacher_homepage_image')),
     filename text NOT NULL,
     declared_size bigint NOT NULL CHECK(declared_size>0),
     uploaded_bytes bigint NOT NULL DEFAULT 0 CHECK(uploaded_bytes BETWEEN 0 AND declared_size),
@@ -1478,3 +1484,320 @@ CREATE TABLE platform.feedback_attachments (
 );
 CREATE INDEX feedback_attachments_ticket ON platform.feedback_attachments (ticket_id, id);
 CREATE INDEX feedback_attachments_asset ON platform.feedback_attachments (media_asset_id) WHERE media_asset_id IS NOT NULL;
+
+CREATE TABLE core.timetables (
+    school_id uuid NOT NULL REFERENCES core.schools(id),
+    term_id uuid NOT NULL,
+    week_one_start date NOT NULL CHECK (EXTRACT(ISODOW FROM week_one_start) = 1),
+    timezone text NOT NULL DEFAULT 'Asia/Shanghai' CHECK (btrim(timezone) <> '' AND timezone <> 'Local' AND char_length(timezone) <= 64),
+    periods jsonb NOT NULL CHECK (jsonb_typeof(periods) = 'array' AND jsonb_array_length(periods) BETWEEN 1 AND 30),
+    revision int NOT NULL DEFAULT 1 CHECK (revision >= 1),
+    updated_by uuid REFERENCES identity.users(id),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (school_id, term_id),
+    FOREIGN KEY (school_id, term_id) REFERENCES core.terms(school_id, id)
+);
+
+CREATE TABLE core.term_courses (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    school_id uuid NOT NULL REFERENCES core.schools(id),
+    term_id uuid NOT NULL,
+    course_id uuid NOT NULL,
+    department_id uuid,
+    category_id uuid,
+    nature_id uuid,
+    external_ref text NOT NULL DEFAULT '' CHECK (char_length(external_ref) <= 128),
+    status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','inactive')),
+    revision int NOT NULL DEFAULT 1 CHECK (revision >= 1),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (school_id, term_id, course_id),
+    UNIQUE (school_id, id),
+    FOREIGN KEY (school_id, term_id) REFERENCES core.terms(school_id, id),
+    FOREIGN KEY (school_id, course_id) REFERENCES core.courses(school_id, id),
+    FOREIGN KEY (school_id, department_id) REFERENCES core.departments(school_id, id),
+    FOREIGN KEY (school_id, category_id) REFERENCES core.course_categories(school_id, id),
+    FOREIGN KEY (school_id, nature_id) REFERENCES core.course_natures(school_id, id)
+);
+CREATE INDEX term_courses_course ON core.term_courses (school_id, course_id, term_id);
+CREATE INDEX term_courses_term_status ON core.term_courses (school_id, term_id, status, id);
+CREATE UNIQUE INDEX term_courses_external_ref ON core.term_courses (school_id, term_id, external_ref) WHERE external_ref <> '';
+
+CREATE TABLE core.course_classes (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    school_id uuid NOT NULL REFERENCES core.schools(id),
+    term_course_id uuid NOT NULL,
+    campus_id uuid,
+    class_code text NOT NULL DEFAULT '' CHECK (char_length(class_code) <= 64),
+    name text NOT NULL CHECK (char_length(btrim(name)) BETWEEN 1 AND 120),
+    capacity int CHECK (capacity IS NULL OR capacity BETWEEN 0 AND 10000),
+    external_ref text NOT NULL DEFAULT '' CHECK (char_length(external_ref) <= 128),
+    status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','inactive')),
+    revision int NOT NULL DEFAULT 1 CHECK (revision >= 1),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (school_id, id),
+    FOREIGN KEY (school_id, term_course_id) REFERENCES core.term_courses(school_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (school_id, campus_id) REFERENCES core.campuses(school_id, id)
+);
+CREATE INDEX course_classes_term_course ON core.course_classes (school_id, term_course_id, status, id);
+CREATE UNIQUE INDEX course_classes_external_ref ON core.course_classes (school_id, term_course_id, external_ref) WHERE external_ref <> '';
+
+CREATE TABLE core.class_assignments (
+    school_id uuid NOT NULL REFERENCES core.schools(id),
+    class_id uuid NOT NULL,
+    teacher_id uuid NOT NULL,
+    role text NOT NULL DEFAULT 'instructor' CHECK (role IN ('instructor','assistant')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (class_id, teacher_id),
+    FOREIGN KEY (school_id, class_id) REFERENCES core.course_classes(school_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (school_id, teacher_id) REFERENCES core.teachers(school_id, id)
+);
+CREATE INDEX class_assignments_teacher ON core.class_assignments (school_id, teacher_id, class_id);
+
+CREATE TABLE core.class_schedules (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    school_id uuid NOT NULL REFERENCES core.schools(id),
+    class_id uuid NOT NULL,
+    weekday smallint CHECK (weekday IS NULL OR weekday BETWEEN 1 AND 7),
+    start_period smallint CHECK (start_period IS NULL OR start_period BETWEEN 1 AND 30),
+    end_period smallint CHECK (end_period IS NULL OR end_period BETWEEN 1 AND 30),
+    weeks smallint[] NOT NULL DEFAULT '{}' CHECK (cardinality(weeks) <= 60),
+    location text NOT NULL DEFAULT '' CHECK (char_length(location) <= 200),
+    time_text text NOT NULL DEFAULT '' CHECK (char_length(time_text) <= 256),
+    revision int NOT NULL DEFAULT 1 CHECK (revision >= 1),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    FOREIGN KEY (school_id, class_id) REFERENCES core.course_classes(school_id, id) ON DELETE CASCADE,
+    CHECK (
+        (weekday IS NULL AND start_period IS NULL AND end_period IS NULL AND cardinality(weeks) = 0 AND btrim(time_text) <> '')
+        OR (weekday IS NOT NULL AND start_period IS NOT NULL AND end_period IS NOT NULL AND end_period >= start_period AND cardinality(weeks) >= 1)
+    )
+);
+CREATE INDEX class_schedules_class ON core.class_schedules (school_id, class_id, weekday, start_period, id);
+
+CREATE TABLE core.user_enrollments (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    user_id uuid NOT NULL REFERENCES identity.users(id),
+    school_id uuid NOT NULL REFERENCES core.schools(id),
+    term_id uuid NOT NULL,
+    course_id uuid NOT NULL,
+    class_id uuid,
+    teacher_ids uuid[] NOT NULL DEFAULT '{}' CHECK (cardinality(teacher_ids) <= 50),
+    source text NOT NULL CHECK (source IN ('manual','synced')),
+    source_id text NOT NULL DEFAULT '' CHECK (char_length(source_id) <= 128),
+    external_ref text NOT NULL DEFAULT '' CHECK (char_length(external_ref) <= 160),
+    source_revision bigint NOT NULL DEFAULT 0 CHECK (source_revision >= 0),
+    fetched_at timestamptz,
+    active boolean NOT NULL DEFAULT true,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    FOREIGN KEY (school_id, term_id) REFERENCES core.terms(school_id, id),
+    FOREIGN KEY (school_id, course_id) REFERENCES core.courses(school_id, id),
+    FOREIGN KEY (school_id, class_id) REFERENCES core.course_classes(school_id, id) ON DELETE SET NULL (class_id),
+    CHECK (
+        (source = 'manual' AND source_id = '' AND external_ref = '' AND source_revision = 0 AND fetched_at IS NULL)
+        OR (source = 'synced' AND btrim(source_id) <> '' AND btrim(external_ref) <> '' AND source_revision >= 1 AND fetched_at IS NOT NULL)
+    )
+);
+CREATE UNIQUE INDEX user_enrollments_synced_ref ON core.user_enrollments (user_id, school_id, source_id, external_ref) WHERE source = 'synced';
+CREATE UNIQUE INDEX user_enrollments_manual_active ON core.user_enrollments (user_id, school_id, term_id, course_id, COALESCE(class_id, '00000000-0000-0000-0000-000000000000'::uuid)) WHERE source = 'manual' AND active;
+CREATE INDEX user_enrollments_user_term ON core.user_enrollments (user_id, school_id, term_id, id) WHERE active;
+CREATE INDEX user_enrollments_user_course ON core.user_enrollments (user_id, school_id, course_id, term_id) WHERE active;
+
+CREATE TABLE core.teacher_homepage_sites (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    school_id uuid NOT NULL REFERENCES core.schools(id),
+    code text NOT NULL CHECK (code ~ '^[a-z0-9][a-z0-9_-]{1,47}$'),
+    name text NOT NULL CHECK (char_length(btrim(name)) BETWEEN 1 AND 120),
+    base_url text NOT NULL CHECK (base_url ~ '^https://[^[:space:]]+$' AND char_length(base_url) <= 512),
+    adapter_key text NOT NULL DEFAULT '' CHECK (adapter_key = '' OR adapter_key ~ '^[a-z][a-z0-9_.-]{1,63}$'),
+    enabled boolean NOT NULL DEFAULT true,
+    schedule_enabled boolean NOT NULL DEFAULT false,
+    schedule_days smallint[] NOT NULL DEFAULT '{1}' CHECK (cardinality(schedule_days) BETWEEN 1 AND 28),
+    schedule_start_minute int NOT NULL DEFAULT 690 CHECK (schedule_start_minute BETWEEN 0 AND 1439),
+    schedule_window_minutes int NOT NULL DEFAULT 15 CHECK (schedule_window_minutes BETWEEN 5 AND 120 AND schedule_start_minute + schedule_window_minutes <= 1440),
+    schedule_timezone text NOT NULL DEFAULT 'Asia/Shanghai' CHECK (btrim(schedule_timezone) <> '' AND schedule_timezone <> 'Local' AND char_length(schedule_timezone) <= 64),
+    revision int NOT NULL DEFAULT 1 CHECK (revision >= 1),
+    updated_by uuid REFERENCES identity.users(id),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (school_id, code),
+    UNIQUE (school_id, id)
+);
+CREATE INDEX teacher_homepage_sites_enabled ON core.teacher_homepage_sites (school_id, enabled, id);
+
+CREATE TABLE core.teacher_homepage_allowlists (
+    school_id uuid PRIMARY KEY REFERENCES core.schools(id),
+    allowed_domains text[] NOT NULL DEFAULT '{}' CHECK (cardinality(allowed_domains) <= 64),
+    allowed_fields jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(allowed_fields) = 'array' AND jsonb_array_length(allowed_fields) <= 256),
+    fields_customized boolean NOT NULL DEFAULT false,
+    excluded_photo_sha256s text[] NOT NULL DEFAULT '{}' CHECK (cardinality(excluded_photo_sha256s) <= 200),
+    revision int NOT NULL DEFAULT 1 CHECK (revision >= 1),
+    updated_by uuid REFERENCES identity.users(id),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE core.teacher_homepage_profiles (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    school_id uuid NOT NULL REFERENCES core.schools(id),
+    site_id uuid NOT NULL,
+    source_key text NOT NULL CHECK (source_key ~ '^[a-z0-9][a-z0-9_:-]{1,127}$'),
+    source_url text NOT NULL CHECK (source_url ~ '^https://[^[:space:]]+$' AND char_length(source_url) <= 1024),
+    name text NOT NULL CHECK (char_length(btrim(name)) BETWEEN 1 AND 256),
+    unit text NOT NULL DEFAULT '' CHECK (char_length(unit) <= 512),
+    position text NOT NULL DEFAULT '' CHECK (char_length(position) <= 512),
+    education text NOT NULL DEFAULT '' CHECK (char_length(education) <= 512),
+    degree text NOT NULL DEFAULT '' CHECK (char_length(degree) <= 512),
+    discipline text NOT NULL DEFAULT '' CHECK (char_length(discipline) <= 512),
+    email text NOT NULL DEFAULT '' CHECK (char_length(email) <= 512),
+    phone text NOT NULL DEFAULT '' CHECK (char_length(phone) <= 512),
+    office_location text NOT NULL DEFAULT '' CHECK (char_length(office_location) <= 512),
+    hire_date text NOT NULL DEFAULT '' CHECK (char_length(hire_date) <= 128),
+    biography_html text NOT NULL DEFAULT '' CHECK (char_length(biography_html) <= 32000),
+    research_html text NOT NULL DEFAULT '' CHECK (char_length(research_html) <= 32000),
+    supervisors text[] NOT NULL DEFAULT '{}' CHECK (cardinality(supervisors) <= 4),
+    extra_fields jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(extra_fields) = 'array' AND jsonb_array_length(extra_fields) <= 128),
+    sections jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(sections) = 'array' AND jsonb_array_length(sections) <= 64),
+    photo_asset_id uuid REFERENCES core.media_assets(id),
+    photo_width int CHECK (photo_width IS NULL OR photo_width BETWEEN 1 AND 4096),
+    photo_height int CHECK (photo_height IS NULL OR photo_height BETWEEN 1 AND 4096),
+    auto_teacher_id uuid,
+    match_reason text NOT NULL DEFAULT '' CHECK (match_reason IN ('','catalog_name_absent','catalog_unit_missing','site_unit_missing','unit_mismatch','ambiguous_catalog','ambiguous_site','site_unavailable')),
+    candidate_teacher_ids uuid[] NOT NULL DEFAULT '{}' CHECK (cardinality(candidate_teacher_ids) <= 100),
+    candidate_count int NOT NULL DEFAULT 0 CHECK (candidate_count >= cardinality(candidate_teacher_ids)),
+    source_digest text NOT NULL DEFAULT '' CHECK (source_digest = '' OR source_digest ~ '^[0-9a-f]{64}$'),
+    present boolean NOT NULL DEFAULT true,
+    fetched_at timestamptz NOT NULL DEFAULT now(),
+    revision int NOT NULL DEFAULT 1 CHECK (revision >= 1),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (school_id, site_id, source_key),
+    UNIQUE (school_id, source_url),
+    UNIQUE (school_id, id),
+    FOREIGN KEY (school_id, site_id) REFERENCES core.teacher_homepage_sites(school_id, id),
+    FOREIGN KEY (school_id, auto_teacher_id) REFERENCES core.teachers(school_id, id),
+    CHECK ((photo_asset_id IS NULL) = (photo_width IS NULL AND photo_height IS NULL))
+);
+CREATE INDEX teacher_homepage_profiles_auto ON core.teacher_homepage_profiles (school_id, auto_teacher_id) WHERE auto_teacher_id IS NOT NULL AND present;
+CREATE INDEX teacher_homepage_profiles_unmatched ON core.teacher_homepage_profiles (school_id, match_reason, id) WHERE match_reason <> '' AND present;
+CREATE INDEX teacher_homepage_profiles_photo ON core.teacher_homepage_profiles (photo_asset_id) WHERE photo_asset_id IS NOT NULL;
+
+-- +goose StatementBegin
+CREATE FUNCTION core.check_teacher_homepage_photo_exclusion() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    digest text;
+BEGIN
+    IF NEW.photo_asset_id IS NULL THEN
+        RETURN NEW;
+    END IF;
+    SELECT a.sha256 INTO digest FROM core.media_assets a WHERE a.id = NEW.photo_asset_id;
+    IF digest IS NOT NULL AND EXISTS (
+        SELECT 1 FROM core.teacher_homepage_allowlists l
+        WHERE l.school_id = NEW.school_id AND digest = ANY(l.excluded_photo_sha256s)
+    ) THEN
+        RAISE EXCEPTION 'teacher homepage photo sha256 is excluded' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END
+$$;
+-- +goose StatementEnd
+CREATE TRIGGER teacher_homepage_profiles_photo_exclusion
+    BEFORE INSERT OR UPDATE OF photo_asset_id ON core.teacher_homepage_profiles
+    FOR EACH ROW EXECUTE FUNCTION core.check_teacher_homepage_photo_exclusion();
+
+CREATE TABLE core.teacher_homepage_body_assets (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    school_id uuid NOT NULL REFERENCES core.schools(id),
+    profile_id uuid NOT NULL,
+    kind text NOT NULL CHECK (kind IN ('image','video','attachment')),
+    field text NOT NULL CHECK (field IN ('biography','research','sections')),
+    section_title text NOT NULL DEFAULT '' CHECK (char_length(section_title) <= 160),
+    title text NOT NULL DEFAULT '' CHECK (char_length(title) <= 160),
+    link_url text NOT NULL CHECK (link_url ~ '^https?://[^[:space:]]+$' AND char_length(link_url) <= 2048),
+    media_asset_id uuid REFERENCES core.media_assets(id),
+    width int CHECK (width IS NULL OR width BETWEEN 1 AND 8192),
+    height int CHECK (height IS NULL OR height BETWEEN 1 AND 8192),
+    sort_order int NOT NULL DEFAULT 0 CHECK (sort_order >= 0),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    CHECK ((field = 'sections') = (section_title <> '')),
+    CHECK ((media_asset_id IS NULL) = (width IS NULL AND height IS NULL)),
+    CHECK (kind = 'image' OR media_asset_id IS NULL),
+    FOREIGN KEY (school_id, profile_id) REFERENCES core.teacher_homepage_profiles(school_id, id) ON DELETE CASCADE
+);
+CREATE INDEX teacher_homepage_body_assets_profile ON core.teacher_homepage_body_assets (profile_id, sort_order, id);
+CREATE INDEX teacher_homepage_body_assets_media ON core.teacher_homepage_body_assets (media_asset_id) WHERE media_asset_id IS NOT NULL;
+
+CREATE TABLE core.teacher_homepage_match_decisions (
+    school_id uuid NOT NULL REFERENCES core.schools(id),
+    profile_id uuid NOT NULL,
+    action text NOT NULL CHECK (action IN ('bind','reject','revoke')),
+    teacher_id uuid,
+    revision int NOT NULL DEFAULT 1 CHECK (revision >= 1),
+    decided_by uuid NOT NULL REFERENCES identity.users(id),
+    reason text NOT NULL DEFAULT '' CHECK (char_length(reason) <= 500),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (school_id, profile_id),
+    FOREIGN KEY (school_id, profile_id) REFERENCES core.teacher_homepage_profiles(school_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (school_id, teacher_id) REFERENCES core.teachers(school_id, id),
+    CHECK ((action = 'bind') = (teacher_id IS NOT NULL))
+);
+CREATE UNIQUE INDEX teacher_homepage_match_decisions_teacher ON core.teacher_homepage_match_decisions (school_id, teacher_id) WHERE action = 'bind';
+
+CREATE TABLE core.teacher_homepage_controls (
+    school_id uuid NOT NULL REFERENCES core.schools(id),
+    teacher_id uuid NOT NULL,
+    page_visibility text NOT NULL DEFAULT 'visible' CHECK (page_visibility IN ('visible','hidden','stopped')),
+    independent boolean NOT NULL DEFAULT false,
+    rules jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(rules) = 'array' AND jsonb_array_length(rules) <= 256),
+    override_photo_asset_id uuid REFERENCES core.media_assets(id),
+    override_photo_width int CHECK (override_photo_width IS NULL OR override_photo_width BETWEEN 1 AND 4096),
+    override_photo_height int CHECK (override_photo_height IS NULL OR override_photo_height BETWEEN 1 AND 4096),
+    revision int NOT NULL DEFAULT 1 CHECK (revision >= 1),
+    updated_by uuid REFERENCES identity.users(id),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (school_id, teacher_id),
+    FOREIGN KEY (school_id, teacher_id) REFERENCES core.teachers(school_id, id),
+    CHECK ((override_photo_asset_id IS NULL) = (override_photo_width IS NULL AND override_photo_height IS NULL))
+);
+CREATE INDEX teacher_homepage_controls_override_photo ON core.teacher_homepage_controls (override_photo_asset_id) WHERE override_photo_asset_id IS NOT NULL;
+
+CREATE TABLE core.teacher_homepage_refresh_runs (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    school_id uuid NOT NULL REFERENCES core.schools(id),
+    site_id uuid,
+    river_job_id bigint,
+    mode text NOT NULL CHECK (mode IN ('incremental','full')),
+    trigger text NOT NULL CHECK (trigger IN ('manual','scheduled')),
+    status text NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','running','succeeded','failed','timed_out')),
+    requested_by uuid REFERENCES identity.users(id),
+    requested_at timestamptz NOT NULL DEFAULT now(),
+    started_at timestamptz,
+    finished_at timestamptz,
+    deadline_at timestamptz NOT NULL,
+    duration_ms bigint NOT NULL DEFAULT 0 CHECK (duration_ms >= 0),
+    requests_count bigint NOT NULL DEFAULT 0 CHECK (requests_count >= 0),
+    sites_fetched int NOT NULL DEFAULT 0 CHECK (sites_fetched >= 0),
+    matched_count int NOT NULL DEFAULT 0 CHECK (matched_count >= 0),
+    unmatched_count int NOT NULL DEFAULT 0 CHECK (unmatched_count >= 0),
+    failure_reason text NOT NULL DEFAULT '' CHECK (failure_reason IN ('','no_scraper_registered','crawl_failed','request_failed','invalid_snapshot','import_conflict','dependency_unavailable','worker_interrupted','timeout')),
+    diagnostic jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(diagnostic) = 'object'),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    FOREIGN KEY (school_id, site_id) REFERENCES core.teacher_homepage_sites(school_id, id) ON DELETE SET NULL (site_id)
+);
+CREATE UNIQUE INDEX teacher_homepage_refresh_runs_inflight ON core.teacher_homepage_refresh_runs (school_id) WHERE status IN ('queued','running');
+CREATE INDEX teacher_homepage_refresh_runs_school ON core.teacher_homepage_refresh_runs (school_id, requested_at DESC, id DESC);
+CREATE INDEX teacher_homepage_refresh_runs_prune ON core.teacher_homepage_refresh_runs (requested_at, id) WHERE status IN ('succeeded','failed','timed_out');
+
+CREATE TABLE core.teacher_homepage_request_assets (
+    task_id uuid PRIMARY KEY REFERENCES platform.moderation_tasks(id) ON DELETE CASCADE,
+    media_asset_id uuid NOT NULL REFERENCES core.media_assets(id),
+    width int NOT NULL CHECK (width BETWEEN 1 AND 4096),
+    height int NOT NULL CHECK (height BETWEEN 1 AND 4096),
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX teacher_homepage_request_assets_media ON core.teacher_homepage_request_assets (media_asset_id);

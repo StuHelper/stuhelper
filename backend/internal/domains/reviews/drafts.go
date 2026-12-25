@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
+	"github.com/StuHelper/stuhelper/backend/internal/appcore"
 )
 
 // Unset dimensions are only valid in a draft. Publish requires all five.
@@ -30,6 +31,7 @@ type DraftPayload struct {
 	Grade            *Grade        `json:"grade,omitempty"`
 	AssessmentMethod string        `json:"assessment_method,omitempty" maxLength:"100"`
 	Disclosures      []string      `json:"disclosures,omitempty" maxItems:"20" nullable:"false"`
+	EnrollmentStatus string        `json:"enrollment_status,omitempty" enum:"enrolled,not_enrolled,unknown"`
 }
 type NewDraft struct {
 	School     string       `json:"school" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
@@ -196,6 +198,10 @@ func (w Writer) DeleteDraft(ctx context.Context, id string) error {
 }
 
 func (w Writer) Publish(ctx context.Context, id string, expected int32) (Review, error) {
+	return w.PublishWithSync(ctx, id, expected, nil)
+}
+
+func (w Writer) PublishWithSync(ctx context.Context, id string, expected int32, syncRes *appcore.EnrollmentSyncResult) (Review, error) {
 	if _, err := w.Q.ShareDraftSchool(ctx, sqlc.ShareDraftSchoolParams{ID: id, Uid: w.UID}); err != nil {
 		return Review{}, err
 	}
@@ -216,7 +222,7 @@ func (w Writer) Publish(ctx context.Context, id string, expected int32) (Review,
 		}
 		r, err = w.replyTo(ctx, parent, c)
 	} else {
-		r, err = w.Create(ctx, d.School, NewReview{Kind: d.Kind, TargetID: d.TargetID, TargetKind: d.TargetKind, TermID: p.TermID, TeacherIDs: p.TeacherIDs, ReviewContent: c})
+		r, err = w.CreateWithSync(ctx, d.School, NewReview{Kind: d.Kind, TargetID: d.TargetID, TargetKind: d.TargetKind, TermID: p.TermID, TeacherIDs: p.TeacherIDs, EnrollmentStatus: p.EnrollmentStatus, ReviewContent: c}, syncRes)
 	}
 	if err != nil {
 		return r, err

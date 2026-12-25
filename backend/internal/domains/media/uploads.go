@@ -48,7 +48,7 @@ type createUpload struct {
 	School string `query:"school" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
 	Key    string `header:"Idempotency-Key" required:"true"`
 	Body   struct {
-		Purpose  string `json:"purpose" enum:"resource_file,community_image,profile_avatar,feedback_attachment"`
+		Purpose  string `json:"purpose" enum:"resource_file,community_image,profile_avatar,feedback_attachment,teacher_homepage_image"`
 		Filename string `json:"filename"`
 		Size     int64  `json:"declared_size" minimum:"1"`
 		SHA      string `json:"expected_sha256,omitempty" pattern:"^[0-9a-f]{64}$"`
@@ -222,6 +222,8 @@ func allowsUpload(l attachment.Limits, u Upload, purpose string) bool {
 		return true
 	case "community_image", "profile_avatar":
 		return attachment.RasterImage(u.MIME)
+	case "teacher_homepage_image":
+		return u.MIME == "image/jpeg" || u.MIME == "image/png"
 	case "feedback_attachment":
 		return attachment.RasterImage(u.MIME) || u.MIME == "application/pdf" || u.MIME == "text/plain"
 	default:

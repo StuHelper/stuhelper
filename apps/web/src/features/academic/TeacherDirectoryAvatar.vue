@@ -1,21 +1,15 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
 import { hue } from '../../shared/hue'
+import { useAuthenticatedImage } from './scheduleApi'
 const props = defineProps<{ id: string; name: string; url?: string }>()
-const failed = ref(false)
-watch(
-  () => props.url,
-  () => {
-    failed.value = false
-  },
-)
+const { src, failed } = useAuthenticatedImage(() => props.url)
 </script>
 
 <template>
   <span class="face" :style="{ background: `color-mix(in srgb, ${hue(id)} 72%, black)` }">
     <img
-      v-if="url && !failed"
-      :src="url"
+      v-if="src && !failed"
+      :src="src"
       loading="lazy"
       referrerpolicy="no-referrer"
       alt=""

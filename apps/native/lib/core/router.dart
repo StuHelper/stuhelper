@@ -10,6 +10,7 @@ import '../features/notifications/inbox.dart';
 import '../features/resources/resources.dart';
 import '../features/reviews/editor.dart';
 import '../features/reviews/reviews.dart';
+import '../features/schedule/schedule.dart';
 import 'extensions.dart';
 import 'ui.dart';
 
@@ -76,6 +77,13 @@ final routes = <String, AppRouteMeta>{
     school: true,
     capability: 'catalog',
     view: (c) => catalog(c, teachers: true),
+  ),
+  'schedule': const AppRouteMeta(
+    titleKey: 'schedule.title',
+    menu: true,
+    school: true,
+    capability: 'catalog',
+    view: schedule,
   ),
   'subject': const AppRouteMeta(
     titleKey: 'academic.subject.facts',

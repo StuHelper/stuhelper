@@ -81,5 +81,6 @@
   "openPlatform.authorizedApps.subtitle": "アカウントへのアクセスを許可したサードパーティアプリを管理します",
   "openPlatform.authorizedApps.empty": "連携済みのサードパーティアプリはありません",
   "openPlatform.authorizedApps.revoke": "アクセスを取り消す",
-  "openPlatform.authorizedApps.revoked": "アプリのアクセス権を取り消しました"
+  "openPlatform.authorizedApps.revoked": "アプリのアクセス権を取り消しました",
+  "openPlatform.scopes.schedule:read": "個人の時間割を閲覧"
 }

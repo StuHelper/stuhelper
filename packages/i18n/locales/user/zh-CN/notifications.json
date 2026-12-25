@@ -48,5 +48,7 @@
   "notifications.profile.avatar_rejected": "您的新头像未通过审核",
   "notifications.profile.nickname_approved": "您的新昵称已通过审核并生效",
   "notifications.profile.nickname_rejected": "您的新昵称未通过审核",
-  "notifications.feedback.replied": "管理员回复了您的反馈工单"
+  "notifications.feedback.replied": "管理员回复了您的反馈工单",
+  "notifications.teacher_homepage.request_approved": "你的教师官方主页修改申请已通过审核并生效",
+  "notifications.teacher_homepage.request_rejected": "你的教师官方主页修改申请未通过审核"
 }

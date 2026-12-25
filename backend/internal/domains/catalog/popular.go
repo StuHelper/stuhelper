@@ -260,10 +260,6 @@ func (a *routes) recentCourseRoutes() {
 	})
 }
 
-func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error {
-	return sqlc.New(tx).DeleteUserRecentCourses(ctx, uid)
-}
-
 type refreshPopularityArgs struct{}
 
 func (refreshPopularityArgs) Kind() string { return "refresh_search_popularity" }

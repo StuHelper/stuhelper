@@ -34,12 +34,17 @@ Page(
       kind: target_kind === 'course' ? ('course' as const) : ('mentor' as const),
     })
     function payload() {
-      const { title, body, term } = v.form
+      const { title, body, term, enrollment } = v.form
       return {
         title,
         body,
         grade: grade(v.form),
         assessment_method: v.form.assessment,
+        enrollment_status:
+          target_kind === 'course' &&
+          (enrollment === 'enrolled' || enrollment === 'not_enrolled' || enrollment === 'unknown')
+            ? (enrollment as 'enrolled' | 'not_enrolled' | 'unknown')
+            : undefined,
         signed: !!v.flags.signed,
         term_id: term || undefined,
         teacher_ids: teachers.filter((t) => v.flags[t.id]).map((t) => t.id),
@@ -109,23 +114,52 @@ Page(
           scale: p?.grade?.scale || 'none',
           score: p?.grade && 'value' in p.grade ? String(p.grade.value) : '',
         })
+        let prefillTerm = p?.term_id ?? ''
+        let prefillTeachers = p?.teacher_ids ?? []
+        let prefillEnrollment = p?.enrollment_status ?? 'unknown'
+        let enrollmentLocked = false
+        let canClaimEnrolled = false
         if (!review) {
           const { data } = await api().GET('/api/v1/schools/{school}/reviews/composer', {
             params: { path: { school }, query: { target_kind, target_id } },
           })
           teachers = target_kind === 'course' ? data!.teachers : []
-          v.set({ teachers, terms: data!.terms.map((x) => ({ value: x.id, label: x.name })) })
+          if (target_kind === 'course') {
+            if (!prefillTerm && data!.enrolled_term_id) {
+              prefillTerm = data!.enrolled_term_id
+              if (!prefillTeachers.length && data!.enrolled_teacher_ids.length) {
+                prefillTeachers = data!.enrolled_teacher_ids
+              }
+            }
+            if (!p?.enrollment_status && data!.enrollment_status) {
+              prefillEnrollment = data!.enrollment_status
+            }
+            enrollmentLocked = !!data!.enrollment_verified || !!data!.enrollment_sync_active
+            canClaimEnrolled =
+              data!.enrollment_status === 'enrolled' || !!data!.enrolled_term_id
+          }
+          v.set({
+            teachers,
+            terms: data!.terms.map((x) => ({ value: x.id, label: x.name })),
+            isCourse: target_kind === 'course',
+            enrollmentLocked,
+            enrollmentOptions: options(
+              'academic.enrollment.status.',
+              canClaimEnrolled ? ['enrolled', 'not_enrolled', 'unknown'] : ['not_enrolled', 'unknown'],
+            ),
+          })
         }
         v.fill(
           {
             title: p?.title ?? '',
             body: p?.body ?? '',
-            term: p?.term_id ?? '',
+            term: prefillTerm,
+            enrollment: prefillEnrollment,
             ...Object.fromEntries(dimensions.map((k) => [k, String(p?.ratings?.[k] ?? '')])),
           },
           {
             signed: !!p?.signed,
-            ...Object.fromEntries((p?.teacher_ids ?? []).map((id) => [id, true])),
+            ...Object.fromEntries(prefillTeachers.map((id) => [id, true])),
           },
         )
         v.set({ edit: !!review, dimensions })
@@ -138,8 +172,17 @@ Page(
         v.done('academic.editor.draftSaved')
       },
       async publish() {
-        const { title, body, ratings, signed, term_id, teacher_ids, grade, assessment_method } =
-          payload()
+        const {
+          title,
+          body,
+          ratings,
+          signed,
+          term_id,
+          teacher_ids,
+          grade,
+          assessment_method,
+          enrollment_status,
+        } = payload()
         if (!term_id || !body || dimensions.some((k) => !ratings[k]))
           throw new HttpError(422, 'invalid')
         const fields = {
@@ -166,7 +209,7 @@ Page(
             } else {
               await api().POST('/api/v1/schools/{school}/reviews', {
                 params: { path: { school }, ...mutation() },
-                body: { ...base(), ...fields, teacher_ids, term_id },
+                body: { ...base(), ...fields, enrollment_status, teacher_ids, term_id },
               })
             }
           } catch (err) {

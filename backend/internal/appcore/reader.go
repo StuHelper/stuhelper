@@ -7,9 +7,11 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 var (
@@ -27,8 +29,9 @@ var (
 		"public_reviews:read": true,
 		"offline_access":      true,
 	}
-	extIdentPattern  = regexp.MustCompile(`^[a-z][a-z0-9_]{1,31}$`)
-	openScopePattern = regexp.MustCompile(`^[a-z][a-z0-9_:-]{2,63}$`)
+	extIdentPattern     = regexp.MustCompile(`^[a-z][a-z0-9_]{1,31}$`)
+	openScopePattern    = regexp.MustCompile(`^[a-z][a-z0-9_:-]{2,63}$`)
+	adapterKeyPattern   = regexp.MustCompile(`^[a-z][a-z0-9_.-]{1,63}$`)
 )
 
 func (a *API) RegisterEligibilityHook(h EligibilityHook) {
@@ -141,6 +144,158 @@ func (a *API) RegisterOpenDataProvider(p OpenDataProvider) error {
 	}
 	a.openDataProviders = append(a.openDataProviders, p)
 	return nil
+}
+
+func (a *API) RegisterTeacherHomepageScraper(h TeacherHomepageScraperHook) error {
+	if h == nil {
+		return nil
+	}
+	keys := h.AdapterKeys()
+	if len(keys) == 0 {
+		return errors.New("teacher homepage scraper must declare at least one adapter key")
+	}
+	for _, raw := range keys {
+		key := strings.TrimSpace(raw)
+		if !adapterKeyPattern.MatchString(key) {
+			return fmt.Errorf("invalid teacher homepage adapter key %q", raw)
+		}
+		if _, dup := a.teacherHomepageScrapers[key]; dup {
+			return fmt.Errorf("duplicate teacher homepage adapter key %q", key)
+		}
+		a.teacherHomepageScrapers[key] = h
+	}
+	return nil
+}
+
+func (a *API) RegisterTeacherHomepageSnapshotUpserter(fn func(context.Context, *API, TeacherHomepageSnapshotInput) (TeacherHomepageSnapshotStats, error)) {
+	a.teacherHomepageSnapshotUpserter = fn
+}
+
+func (a *API) TeacherHomepageScraper(adapterKey string) TeacherHomepageScraperHook {
+	if a == nil || adapterKey == "" {
+		return nil
+	}
+	return a.teacherHomepageScrapers[adapterKey]
+}
+
+func (a *API) TeacherHomepageAdapterKeys() []string {
+	if a == nil || len(a.teacherHomepageScrapers) == 0 {
+		return []string{}
+	}
+	out := make([]string, 0, len(a.teacherHomepageScrapers))
+	for k := range a.teacherHomepageScrapers {
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func UpsertTeacherHomepageSnapshot(ctx context.Context, a *API, in TeacherHomepageSnapshotInput) (TeacherHomepageSnapshotStats, error) {
+	if a == nil || a.teacherHomepageSnapshotUpserter == nil {
+		return TeacherHomepageSnapshotStats{}, errors.New("catalog teacher homepage domain not registered")
+	}
+	return a.teacherHomepageSnapshotUpserter(ctx, a, in)
+}
+
+func (a *API) RegisterAcademicEnrollmentSyncer(s AcademicEnrollmentSyncer) error {
+	if s == nil {
+		return nil
+	}
+	if a.enrollmentSyncer != nil {
+		return errors.New("duplicate AcademicEnrollmentSyncer registration")
+	}
+	a.enrollmentSyncer = s
+	return nil
+}
+
+func (a *API) AcademicEnrollmentSyncer() AcademicEnrollmentSyncer {
+	if a == nil {
+		return nil
+	}
+	return a.enrollmentSyncer
+}
+
+// FetchAcademicEnrollments invokes the registered syncer outside a DB transaction with a 5s timeout.
+func (a *API) FetchAcademicEnrollments(ctx context.Context, userID, schoolID, termID string) (EnrollmentSyncResult, bool, error) {
+	if a == nil || a.enrollmentSyncer == nil || userID == "" || schoolID == "" {
+		return EnrollmentSyncResult{}, false, nil
+	}
+	syncCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	res, err := a.enrollmentSyncer.SyncUserEnrollments(syncCtx, userID, schoolID, termID)
+	return res, true, err
+}
+
+// SyncUserEnrollments idempotently persists synced enrollments inside a caller-managed transaction
+// (lock order: LockUserInTx -> LockSchoolShare -> user_enrollments). Never mutates manual rows.
+func SyncUserEnrollments(ctx context.Context, tx pgx.Tx, userID, schoolID string, res EnrollmentSyncResult) (SyncUserEnrollmentsStats, error) {
+	var stats SyncUserEnrollmentsStats
+	if !res.Authorized {
+		return stats, nil
+	}
+	sourceID := strings.TrimSpace(res.SourceID)
+	if userID == "" || schoolID == "" || sourceID == "" || len(sourceID) > 128 || res.SourceRevision < 1 || res.FetchedAt.IsZero() {
+		return stats, Invalid()
+	}
+	q := sqlc.New(tx)
+	if _, err := q.LockUserSyncedEnrollments(ctx, sqlc.LockUserSyncedEnrollmentsParams{
+		Uid:      userID,
+		SchoolID: schoolID,
+		SourceID: sourceID,
+	}); err != nil {
+		return stats, err
+	}
+	fetchedAt := pgtype.Timestamptz{Time: res.FetchedAt.UTC(), Valid: true}
+	keepRefs := make([]string, 0, len(res.Items))
+	for _, item := range res.Items {
+		ref := strings.TrimSpace(item.ExternalRef)
+		if ref == "" || len(ref) > 160 || item.TermID == "" || item.CourseID == "" || len(item.TeacherIDs) > 50 {
+			return stats, Invalid()
+		}
+		teachers := make([]string, 0, len(item.TeacherIDs))
+		for _, tid := range item.TeacherIDs {
+			tid = strings.TrimSpace(tid)
+			if tid != "" && !slices.Contains(teachers, tid) {
+				teachers = append(teachers, tid)
+			}
+		}
+		_, err := q.UpsertSyncedEnrollment(ctx, sqlc.UpsertSyncedEnrollmentParams{
+			Uid:            userID,
+			SchoolID:       schoolID,
+			TermID:         item.TermID,
+			CourseID:       item.CourseID,
+			ClassID:        strings.TrimSpace(item.ClassID),
+			TeacherIds:     teachers,
+			SourceID:       sourceID,
+			ExternalRef:    ref,
+			SourceRevision: res.SourceRevision,
+			FetchedAt:      fetchedAt,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			keepRefs = append(keepRefs, ref)
+			continue
+		}
+		if err != nil {
+			return stats, err
+		}
+		stats.Upserted++
+		keepRefs = append(keepRefs, ref)
+	}
+	if res.Complete {
+		n, err := q.DeactivateMissingSyncedEnrollments(ctx, sqlc.DeactivateMissingSyncedEnrollmentsParams{
+			Uid:            userID,
+			SchoolID:       schoolID,
+			SourceID:       sourceID,
+			SourceRevision: res.SourceRevision,
+			FetchedAt:      fetchedAt,
+			KeepRefs:       keepRefs,
+		})
+		if err != nil {
+			return stats, err
+		}
+		stats.Deactivated = int(n)
+	}
+	return stats, nil
 }
 
 // EvaluateEligibility checks all registered EligibilityHooks without returning an HTTP error.

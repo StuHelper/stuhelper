@@ -48,5 +48,7 @@
   "notifications.profile.avatar_rejected": "Your new avatar was not approved.",
   "notifications.profile.nickname_approved": "Your new display name was approved.",
   "notifications.profile.nickname_rejected": "Your new display name was not approved.",
-  "notifications.feedback.replied": "Staff replied to your feedback ticket."
+  "notifications.feedback.replied": "Staff replied to your feedback ticket.",
+  "notifications.teacher_homepage.request_approved": "Your teacher official homepage request was approved and applied",
+  "notifications.teacher_homepage.request_rejected": "Your teacher official homepage request was rejected"
 }

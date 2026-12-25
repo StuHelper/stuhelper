@@ -76,8 +76,10 @@ var (
 		"groups.announcement":         {"interaction", "business"},
 		"open_platform.app_approved":  {"system", "business"},
 		"open_platform.app_suspended": {"system", "security"},
-		"open_platform.app_restored":  {"system", "business"},
-		"open_platform.app_revoked":   {"system", "security"},
+		"open_platform.app_restored":        {"system", "business"},
+		"open_platform.app_revoked":         {"system", "security"},
+		"teacher_homepage.request_approved": {"review", "business"},
+		"teacher_homepage.request_rejected": {"review", "business"},
 	}
 	notificationTitlePattern  = regexp.MustCompile(`^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$`)
 	notificationTargetPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{1,63}$`)
@@ -157,7 +159,7 @@ func (ev *NotificationEvent) Normalize() error {
 		if c.kind != "business" && c.kind != "security" {
 			return errors.New("invalid oauth_app notice")
 		}
-	case "profile", "feedback_ticket":
+	case "profile", "feedback_ticket", "teacher_homepage":
 		if c.kind != "business" {
 			return errors.New("invalid target notice")
 		}
@@ -226,13 +228,16 @@ func (a *API) NotifyDecision(ctx context.Context, tx pgx.Tx, n DecisionNotice) e
 		return a.NotifyTx(ctx, tx, NotificationEvent{OwnerID: owner, ActorID: Current(ctx).ID, SourceModule: t.Module,
 			TargetKind: n.TargetKind, TargetID: t.TargetID, TitleKey: key, ReasonCode: category, DedupKey: dedup})
 	}
-	if strings.HasSuffix(t.ContentKind, "_report") {
+	if strings.HasSuffix(t.ContentKind, "_report") || strings.HasSuffix(t.ContentKind, "_complaint") {
 		reporter, err := sqlc.New(tx).NotificationReporter(ctx, t.ID)
 		if err != nil {
 			return err
 		}
 		if err = send(reporter, "report.resolved"); err != nil {
 			return err
+		}
+		if n.OwnerID == "" {
+			return nil
 		}
 		switch d.Action {
 		case "approve", "hide":

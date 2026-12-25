@@ -48,5 +48,7 @@
   "notifications.profile.avatar_rejected": "Tu nuevo avatar no fue aprobado.",
   "notifications.profile.nickname_approved": "Tu nuevo nombre visible fue aprobado.",
   "notifications.profile.nickname_rejected": "Tu nuevo nombre visible no fue aprobado.",
-  "notifications.feedback.replied": "El equipo respondió a tu ticket de comentarios."
+  "notifications.feedback.replied": "El equipo respondió a tu ticket de comentarios.",
+  "notifications.teacher_homepage.request_approved": "Tu solicitud de modificación de la página oficial del docente fue aprobada y aplicada",
+  "notifications.teacher_homepage.request_rejected": "Tu solicitud de modificación de la página oficial del docente fue rechazada"
 }

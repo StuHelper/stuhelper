@@ -58,10 +58,13 @@ type API struct {
 	feedbackIngester    func(context.Context, *API, FeedbackEmailInbound) (string, bool, error)
 	overviewProviders   []OverviewProvider
 	contentObservers    []ContentEventObserver
-	openDataProviders   []OpenDataProvider
-	openDataScopes      map[string]OpenScopeSpec
-	trustedProxies      []netip.Prefix
-	extensions          []Extension
+	openDataProviders               []OpenDataProvider
+	openDataScopes                  map[string]OpenScopeSpec
+	teacherHomepageScrapers         map[string]TeacherHomepageScraperHook
+	teacherHomepageSnapshotUpserter func(context.Context, *API, TeacherHomepageSnapshotInput) (TeacherHomepageSnapshotStats, error)
+	enrollmentSyncer                AcademicEnrollmentSyncer
+	trustedProxies                  []netip.Prefix
+	extensions                      []Extension
 }
 
 var schoolSlugPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,47}$`)
@@ -116,9 +119,10 @@ func NewAPI(c Config) *API {
 		cfg:                c,
 		specs:              map[string]ModerationKindSpec{},
 		handlers:           map[string]*registeredHandler{},
-		communityChannels:  map[string]CommunityChannelSpec{},
-		communityLinkKinds: map[string]CommunityExtensionHook{},
-		openDataScopes:     map[string]OpenScopeSpec{},
+		communityChannels:       map[string]CommunityChannelSpec{},
+		communityLinkKinds:      map[string]CommunityExtensionHook{},
+		openDataScopes:          map[string]OpenScopeSpec{},
+		teacherHomepageScrapers: map[string]TeacherHomepageScraperHook{},
 	}
 	if proxies, err := c.ParseTrustedProxies(); err == nil {
 		a.trustedProxies = proxies

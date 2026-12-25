@@ -14,6 +14,7 @@ const routes = {
   editor: { title: 'academic.launcher.write', root: 'catalog', member: true },
   review: { title: 'browse.reviews', root: 'catalog', member: true },
   drafts: { title: 'me.reviews', root: 'catalog', member: true },
+  schedule: { title: 'schedule.title', root: 'catalog', member: true, capability: 'catalog' },
   resources: { title: 'resources.title', root: 'resources', member: true },
   resource: { title: 'search.kinds.resource', root: 'resources', member: true },
   upload: { title: 'resources.new', root: 'resources', member: true },

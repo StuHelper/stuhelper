@@ -81,5 +81,6 @@
   "openPlatform.authorizedApps.subtitle": "계정 접근을 허용한 서드파티 앱을 확인하고 철회합니다",
   "openPlatform.authorizedApps.empty": "연결된 서드파티 앱이 없습니다",
   "openPlatform.authorizedApps.revoke": "접근 철회",
-  "openPlatform.authorizedApps.revoked": "앱 접근 권한이 철회되었습니다"
+  "openPlatform.authorizedApps.revoked": "앱 접근 권한이 철회되었습니다",
+  "openPlatform.scopes.schedule:read": "개인 시간표 읽기"
 }

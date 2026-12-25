@@ -35,4 +35,8 @@ const _$NotificationTitleKeyEnumMap = {
   NotificationTitleKey.reportResolved: 'report.resolved',
   NotificationTitleKey.systemRoleGranted: 'system.role_granted',
   NotificationTitleKey.systemRoleRevoked: 'system.role_revoked',
+  NotificationTitleKey.teacherHomepageRequestApproved:
+      'teacher_homepage.request_approved',
+  NotificationTitleKey.teacherHomepageRequestRejected:
+      'teacher_homepage.request_rejected',
 };

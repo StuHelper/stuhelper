@@ -93,6 +93,17 @@ export function useReviewDraft(
   )
   const grade = ref<Grade | undefined>(original?.grade)
   const assessmentMethod = ref(original?.assessment_method ?? '')
+  const enrollmentStatus = ref<'enrolled' | 'not_enrolled' | 'unknown'>(
+    original?.enrollment_status ?? 'unknown',
+  )
+  const enrollmentPrefilled = ref(false)
+  const enrollmentVerified = computed(() => !!activeContext.value?.enrollment_verified)
+  const enrollmentSyncActive = computed(() => !!activeContext.value?.enrollment_sync_active)
+  const canClaimEnrolled = computed(
+    () =>
+      activeContext.value?.enrollment_status === 'enrolled' ||
+      !!activeContext.value?.enrolled_term_id,
+  )
   const gradeIncomplete = ref(false)
   const signed = ref(original?.signed ?? false)
   const teacherReply = ref(false)
@@ -110,6 +121,36 @@ export function useReviewDraft(
   const latestError = ref('')
   let restoring = false
 
+  let prefillApplied = !!props.draft
+  watch(
+    activeContext,
+    (ctx) => {
+      if (!ctx || props.kind !== 'course' || prefillApplied) return
+      prefillApplied = true
+      let didPrefill = false
+      if (!term.value && ctx.enrolled_term_id) {
+        restoring = true
+        term.value = ctx.enrolled_term_id
+        didPrefill = true
+        if (!teachers.value.length && ctx.enrolled_teacher_ids.length) {
+          teachers.value = ctx.enrolled_teacher_ids.slice()
+        }
+        void nextTick(() => {
+          restoring = false
+        })
+      }
+      if (ctx.enrollment_status) {
+        enrollmentStatus.value = ctx.enrollment_status
+      }
+      if (didPrefill) {
+        enrollmentPrefilled.value = true
+        baselineTeachers = teachers.value.slice()
+        baseline.value = JSON.stringify(input())
+      }
+    },
+    { immediate: true },
+  )
+
   function input(): Schema['DraftPayload'] {
     const payload = { body: body.value, signed: signed.value }
     if (props.kind === 'reply') return payload
@@ -123,6 +164,7 @@ export function useReviewDraft(
       ),
       grade: grade.value,
       assessment_method: assessmentMethod.value || undefined,
+      enrollment_status: props.kind === 'course' ? enrollmentStatus.value : undefined,
       disclosures: disclosures.value,
     }
   }
@@ -314,6 +356,9 @@ export function useReviewDraft(
     teachers.value = data.payload.teacher_ids?.slice() ?? []
     grade.value = data.payload.grade
     assessmentMethod.value = data.payload.assessment_method ?? ''
+    if (data.payload.enrollment_status) {
+      enrollmentStatus.value = data.payload.enrollment_status
+    }
     signed.value = data.payload.signed ?? false
     ratings.value = levels(data.payload.ratings)
     disclosures.value = data.payload.disclosures
@@ -365,6 +410,11 @@ export function useReviewDraft(
     teachers,
     grade,
     assessmentMethod,
+    enrollmentStatus,
+    enrollmentPrefilled,
+    enrollmentVerified,
+    enrollmentSyncActive,
+    canClaimEnrolled,
     gradeIncomplete,
     signed,
     teacherReply,

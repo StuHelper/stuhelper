@@ -12,6 +12,11 @@ Composer _$ComposerFromJson(Map<String, dynamic> json) {
     allowedKeys: const [
       'draft_ids',
       'eligible',
+      'enrolled_teacher_ids',
+      'enrolled_term_id',
+      'enrollment_status',
+      'enrollment_sync_active',
+      'enrollment_verified',
       'entry_ids',
       'target_id',
       'teachers',
@@ -20,6 +25,9 @@ Composer _$ComposerFromJson(Map<String, dynamic> json) {
     requiredKeys: const [
       'draft_ids',
       'eligible',
+      'enrolled_teacher_ids',
+      'enrollment_sync_active',
+      'enrollment_verified',
       'entry_ids',
       'target_id',
       'teachers',
@@ -28,6 +36,11 @@ Composer _$ComposerFromJson(Map<String, dynamic> json) {
     disallowNullValues: const [
       'draft_ids',
       'eligible',
+      'enrolled_teacher_ids',
+      'enrolled_term_id',
+      'enrollment_status',
+      'enrollment_sync_active',
+      'enrollment_verified',
       'entry_ids',
       'target_id',
       'teachers',
@@ -39,6 +52,15 @@ Composer _$ComposerFromJson(Map<String, dynamic> json) {
         .map((e) => e as String)
         .toList(),
     eligible: json['eligible'] as bool,
+    enrolledTeacherIds: (json['enrolled_teacher_ids'] as List<dynamic>)
+        .map((e) => e as String)
+        .toList(),
+    enrolledTermId: json['enrolled_term_id'] as String?,
+    enrollmentStatus: Composer._read_enrollmentStatus(
+      json['enrollment_status'],
+    ),
+    enrollmentSyncActive: json['enrollment_sync_active'] as bool,
+    enrollmentVerified: json['enrollment_verified'] as bool,
     entryIds: (json['entry_ids'] as List<dynamic>)
         .map((e) => e as String)
         .toList(),
@@ -55,6 +77,13 @@ Composer _$ComposerFromJson(Map<String, dynamic> json) {
 Map<String, dynamic> _$ComposerToJson(Composer instance) => <String, dynamic>{
   'draft_ids': instance.draftIds,
   'eligible': instance.eligible,
+  'enrolled_teacher_ids': instance.enrolledTeacherIds,
+  'enrolled_term_id': ?instance.enrolledTermId,
+  'enrollment_status': ?Composer._write_enrollmentStatus(
+    instance.enrollmentStatus,
+  ),
+  'enrollment_sync_active': instance.enrollmentSyncActive,
+  'enrollment_verified': instance.enrollmentVerified,
   'entry_ids': instance.entryIds,
   'target_id': instance.targetId,
   'teachers': instance.teachers.map((e) => e.toJson()).toList(),

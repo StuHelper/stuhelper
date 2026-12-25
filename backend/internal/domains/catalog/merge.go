@@ -81,6 +81,12 @@ func (w *Writer) MergeCourses(ctx context.Context, m Merge, before Pair[CourseIt
 	if err := w.q.MoveRecentCoursesOnMerge(ctx, sqlc.MoveRecentCoursesOnMergeParams{Sid: w.school.ID, Source: s.ID, Target: t.ID}); err != nil {
 		return Pair[CourseItem]{}, err
 	}
+	if err := w.q.MoveTermCoursesOnCourseMerge(ctx, sqlc.MoveTermCoursesOnCourseMergeParams{Sid: w.school.ID, Source: s.ID, Target: t.ID}); err != nil {
+		return Pair[CourseItem]{}, err
+	}
+	if err := w.q.MoveUserEnrollmentsOnCourseMerge(ctx, sqlc.MoveUserEnrollmentsOnCourseMergeParams{Sid: w.school.ID, Source: s.ID, Target: t.ID}); err != nil {
+		return Pair[CourseItem]{}, err
+	}
 	if err := w.moveTargets(ctx, sqlc.MoveReviewTargetsParams{Sid: w.school.ID, Kind: "course", Source: s.ID, Target: t.ID, Campus: value(t.CampusID)}); err != nil {
 		return Pair[CourseItem]{}, err
 	}
@@ -113,6 +119,24 @@ func (w *Writer) MergeTeachers(ctx context.Context, m Merge, before Pair[Teacher
 		return Pair[Teacher]{}, err
 	}
 	if err := w.q.MoveTeacherLinks(ctx, sqlc.MoveTeacherLinksParams{Source: s.ID, Target: t.ID}); err != nil {
+		return Pair[Teacher]{}, err
+	}
+	if err := w.q.MoveClassAssignmentsOnTeacherMerge(ctx, sqlc.MoveClassAssignmentsOnTeacherMergeParams{Sid: w.school.ID, Source: s.ID, Target: t.ID}); err != nil {
+		return Pair[Teacher]{}, err
+	}
+	if err := w.q.MoveUserEnrollmentTeachersOnTeacherMerge(ctx, sqlc.MoveUserEnrollmentTeachersOnTeacherMergeParams{Sid: w.school.ID, Source: s.ID, Target: t.ID}); err != nil {
+		return Pair[Teacher]{}, err
+	}
+	if err := w.q.MoveTeacherHomepageProfilesOnMerge(ctx, sqlc.MoveTeacherHomepageProfilesOnMergeParams{Sid: w.school.ID, Source: s.ID, Target: t.ID}); err != nil {
+		return Pair[Teacher]{}, err
+	}
+	if err := w.q.MoveTeacherHomepageMatchDecisionOnMerge(ctx, sqlc.MoveTeacherHomepageMatchDecisionOnMergeParams{Sid: w.school.ID, Source: s.ID, Target: t.ID}); err != nil {
+		return Pair[Teacher]{}, err
+	}
+	if err := w.q.MoveTeacherHomepageControlsOnMerge(ctx, sqlc.MoveTeacherHomepageControlsOnMergeParams{Sid: w.school.ID, Source: s.ID, Target: t.ID}); err != nil {
+		return Pair[Teacher]{}, err
+	}
+	if err := w.q.RetireHomepageTasksOnTeacherMerge(ctx, sqlc.RetireHomepageTasksOnTeacherMergeParams{Sid: w.school.ID, Source: s.ID}); err != nil {
 		return Pair[Teacher]{}, err
 	}
 	if err := w.moveTargets(ctx, sqlc.MoveReviewTargetsParams{Sid: w.school.ID, Kind: "teacher", Source: s.ID, Target: t.ID, Campus: value(t.CampusID)}); err != nil {

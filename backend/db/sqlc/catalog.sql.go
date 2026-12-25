@@ -189,21 +189,21 @@ func (q *Queries) BrowseCourses(ctx context.Context, arg BrowseCoursesParams) ([
 
 const browseTeachers = `-- name: BrowseTeachers :one
 WITH school AS (
-    SELECT sc.id FROM core.schools sc WHERE sc.slug = $3 AND ($2::bool OR sc.status='active')
+    SELECT sc.id FROM core.schools sc WHERE sc.slug = $1 AND ($3::bool OR sc.status='active')
 ), matches AS (
     SELECT t.id,t.campus_id,t.department_id,
            t.name AS label,t.updated_at,
            coalesce(stats.review_count,0) AS review_count,score,
-           CASE $1::text WHEN 'reviews' THEN coalesce(stats.review_count,0)::float8
+           CASE $2::text WHEN 'reviews' THEN coalesce(stats.review_count,0)::float8
                WHEN 'recommend' THEN score ELSE 0 END AS metric
     FROM core.teachers t JOIN school s ON s.id=t.school_id
     LEFT JOIN core.review_target_stats stats ON stats.target_kind='teacher' AND stats.target_id=t.id
     CROSS JOIN LATERAL (SELECT CASE WHEN stats.review_count > 0 AND stats.review_count >= $4::int
                 THEN stats.recommendation_sum::float8/stats.review_count ELSE 0 END AS score) rating
     LEFT JOIN core.campuses p ON p.id=t.campus_id
-    WHERE ((NOT $2::bool AND t.status='active') OR ($2::bool AND ($5::text IN ('','all') OR t.status = $5)))
+    WHERE ((NOT $3::bool AND t.status='active') OR ($3::bool AND ($5::text IN ('','all') OR t.status = $5)))
       AND ($6::text='' OR t.id=nullif($6,'')::uuid)
-      AND ($7::text='' OR (p.slug = $7 AND ($2::bool OR p.status='active')))
+      AND ($7::text='' OR (p.slug = $7 AND ($3::bool OR p.status='active')))
       AND ($8::text='' OR t.department_id=nullif($8,'')::uuid)
       AND (cardinality($9::text[])=0 OR (
           core.search_tokens(ARRAY[t.short_code,t.name,t.title] || t.aliases) @> core.search_query_tokens($9::text[])
@@ -214,13 +214,13 @@ WITH school AS (
       ))
 ), page AS (
     SELECT m.id, m.campus_id, m.department_id, m.label, m.updated_at, m.review_count, m.score, m.metric FROM matches m
-    WHERE $10::text='' OR CASE WHEN $1::text='recent'
+    WHERE $10::text='' OR CASE WHEN $2::text='recent'
         THEN (m.updated_at,m.id)<($11::timestamptz,nullif($10,'')::uuid)
-        WHEN $1::text IN ('reviews','recommend')
+        WHEN $2::text IN ('reviews','recommend')
         THEN (m.metric,m.id)<($12::float8,nullif($10,'')::uuid)
         ELSE (m.label,m.id)>($13::text,nullif($10,'')::uuid) END
-    ORDER BY m.metric DESC, CASE WHEN $1::text='recent' THEN m.updated_at END DESC,
-        CASE WHEN $1::text IN ('recent','reviews','recommend') THEN m.id END DESC, m.label,m.id
+    ORDER BY m.metric DESC, CASE WHEN $2::text='recent' THEN m.updated_at END DESC,
+        CASE WHEN $2::text IN ('recent','reviews','recommend') THEN m.id END DESC, m.label,m.id
     LIMIT $14
 )
 SELECT jsonb_build_object(
@@ -230,10 +230,32 @@ SELECT jsonb_build_object(
             'review_count',p.review_count,'course_count', (
                 SELECT count(*) FROM core.course_teachers ct JOIN core.courses c ON c.id=ct.course_id
                 WHERE ct.teacher_id=t.id AND c.school_id=t.school_id AND c.status='active'
-            ))
+            ),
+            'homepage_photo_url', CASE
+                WHEN coalesce(ctrl.page_visibility, 'visible') = 'visible'
+                 AND NOT EXISTS (
+                     SELECT 1 FROM jsonb_array_elements(coalesce(ctrl.rules, '[]'::jsonb)) rule
+                     WHERE rule->'field'->>'field' = 'photo' AND coalesce((rule->>'hidden')::bool, false)
+                 )
+                 AND (
+                     ctrl.override_photo_asset_id IS NOT NULL
+                     OR (
+                         (coalesce(al.fields_customized, false) = false OR coalesce(al.allowed_fields, '[]'::jsonb) @> '[{"field":"photo"}]'::jsonb)
+                         AND EXISTS (
+                             SELECT 1 FROM core.teacher_homepage_profiles hp
+                             LEFT JOIN core.teacher_homepage_match_decisions hmd ON hmd.school_id = hp.school_id AND hmd.profile_id = hp.id
+                             WHERE hp.school_id = t.school_id AND hp.present AND hp.photo_asset_id IS NOT NULL
+                               AND ((hmd.action = 'bind' AND hmd.teacher_id = t.id) OR (hmd.profile_id IS NULL AND hp.auto_teacher_id = t.id))
+                         )
+                     )
+                 )
+                THEN '/api/v1/schools/' || $1::text || '/teachers/' || t.short_code || '/homepage/photo'
+                ELSE '' END)
         FROM page p JOIN core.teachers t ON t.id=p.id
-        ORDER BY p.metric DESC, CASE WHEN $1::text='recent' THEN p.updated_at END DESC,
-            CASE WHEN $1::text IN ('recent','reviews','recommend') THEN p.id END DESC, p.label,p.id
+        LEFT JOIN core.teacher_homepage_controls ctrl ON ctrl.school_id=t.school_id AND ctrl.teacher_id=t.id
+        LEFT JOIN core.teacher_homepage_allowlists al ON al.school_id=t.school_id
+        ORDER BY p.metric DESC, CASE WHEN $2::text='recent' THEN p.updated_at END DESC,
+            CASE WHEN $2::text IN ('recent','reviews','recommend') THEN p.id END DESC, p.label,p.id
     ),
     'total', (SELECT count(*) FROM matches),
     'facets', jsonb_build_object(
@@ -241,22 +263,22 @@ SELECT jsonb_build_object(
             SELECT jsonb_build_object('id',d.id,'name',d.name,'slug',d.slug,'count',g.n)
             FROM (SELECT campus_id,count(*) n FROM matches GROUP BY campus_id) g
             JOIN core.campuses d ON d.id=g.campus_id
-            WHERE $2::bool OR d.status='active' ORDER BY d.name,d.id
+            WHERE $3::bool OR d.status='active' ORDER BY d.name,d.id
         ),
         'departments', ARRAY(
             SELECT jsonb_build_object('id',d.id,'name',d.name,'count',g.n)
             FROM (SELECT department_id,count(*) n FROM matches GROUP BY department_id) g
             JOIN core.departments d ON d.id=g.department_id
-            WHERE $2::bool OR d.status='active' ORDER BY d.name,d.id
+            WHERE $3::bool OR d.status='active' ORDER BY d.name,d.id
         )
     )
 )::jsonb AS result FROM school
 `
 
 type BrowseTeachersParams struct {
+	School         string             `json:"school"`
 	Ordering       string             `json:"ordering"`
 	Admin          bool               `json:"admin"`
-	School         string             `json:"school"`
 	MinimumReviews int32              `json:"minimum_reviews"`
 	Status         string             `json:"status"`
 	TeacherID      string             `json:"teacher_id"`
@@ -272,9 +294,9 @@ type BrowseTeachersParams struct {
 
 func (q *Queries) BrowseTeachers(ctx context.Context, arg BrowseTeachersParams) ([]byte, error) {
 	row := q.db.QueryRow(ctx, browseTeachers,
+		arg.School,
 		arg.Ordering,
 		arg.Admin,
-		arg.School,
 		arg.MinimumReviews,
 		arg.Status,
 		arg.TeacherID,

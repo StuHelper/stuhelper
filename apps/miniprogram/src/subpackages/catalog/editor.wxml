@@ -16,6 +16,11 @@
         <t-radio-group value="{{form.term}}" options="{{model.terms}}" data-field="term" bind:change="change"/>
         <text wx:if="{{model.teachers.length}}" class="title">{{msg['academic.editor.teacher']}}</text>
         <t-checkbox wx:for="{{model.teachers}}" wx:key="id" label="{{item.name}}" checked="{{flags[item.id]}}" data-field="{{item.id}}" bind:change="change"/>
+        <block wx:if="{{model.isCourse}}">
+          <text class="title">{{msg['academic.enrollment.label']}}</text>
+          <text wx:if="{{model.enrollmentLocked}}" class="muted">{{msg['academic.enrollment.status.' + (form.enrollment || 'unknown')]}} · {{msg['academic.enrollment.verifiedHint']}}</text>
+          <t-radio-group wx:else value="{{form.enrollment}}" options="{{model.enrollmentOptions}}" data-field="enrollment" bind:change="change"/>
+        </block>
       </t-form>
     </view>
     <view class="card">

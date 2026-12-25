@@ -48,5 +48,7 @@
   "notifications.profile.avatar_rejected": "新しいアバターは承認されませんでした。",
   "notifications.profile.nickname_approved": "新しい表示名が承認されました。",
   "notifications.profile.nickname_rejected": "新しい表示名は承認されませんでした。",
-  "notifications.feedback.replied": "フィードバックに管理者から返信がありました。"
+  "notifications.feedback.replied": "フィードバックに管理者から返信がありました。",
+  "notifications.teacher_homepage.request_approved": "教員公式ホームページの変更申請が承認され反映されました",
+  "notifications.teacher_homepage.request_rejected": "教員公式ホームページの変更申請は却下されました"
 }

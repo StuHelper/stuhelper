@@ -201,7 +201,7 @@ func (a *routes) reviewRoutes() {
 		return contentOutput(ReviewSummaries{Items: items}, err)
 	})
 	appcore.Register(a.API, op("GET", schoolReviews+"/composer", "getReviewComposer"), private, func(ctx context.Context, in *ReviewTargetInput) (*output[Composer], error) {
-		return contentOutput(reviewService(ctx, a.Queries()).Composer(ctx, in.School, in.TargetKind, in.TargetID, in.TargetCode))
+		return contentOutput(reviewService(ctx, a.Queries()).Composer(ctx, in.School, in.TargetKind, in.TargetID, in.TargetCode, a.API))
 	})
 	appcore.Register(a.API, op("GET", reviewPath, "getReview"), read, func(ctx context.Context, in *ShortCodeInput) (*output[ReviewDetail], error) {
 		var detail ReviewDetail
@@ -286,7 +286,17 @@ type voteInput struct {
 
 func (a *routes) reviewWrites(p appcore.RoutePolicy) {
 	appcore.Register(a.API, op("POST", schoolReviews, "createReview"), p, func(ctx context.Context, in *createInput[NewReview]) (*output[Review], error) {
-		return writeReview(ctx, a, "review.create:"+in.School, in.Key, in.Body, nil, nil, func(w Writer) (Review, error) { return w.Create(ctx, in.School, in.Body) })
+		var syncRes *appcore.EnrollmentSyncResult
+		if in.Body.Kind == "course" && a.AcademicEnrollmentSyncer() != nil && in.Body.TermID != "" {
+			if schoolID, err := a.Queries().GetActiveSchoolIDBySlug(ctx, in.School); err == nil && schoolID != "" {
+				if res, ok, syncErr := a.FetchAcademicEnrollments(ctx, appcore.Current(ctx).ID, schoolID, in.Body.TermID); ok && syncErr == nil {
+					syncRes = &res
+				}
+			}
+		}
+		return writeReview(ctx, a, "review.create:"+in.School, in.Key, in.Body, nil, nil, func(w Writer) (Review, error) {
+			return w.CreateWithSync(ctx, in.School, in.Body, syncRes)
+		})
 	})
 	appcore.Register(a.API, op("POST", reviewPath+"/replies", "replyToReview"), p, func(ctx context.Context, in *replyInput) (*output[Review], error) {
 		return writeReview(ctx, a, "review.reply:"+in.Code, in.Key, in.Body, checkReviewCodeScope(ctx, a.API, "replyToReview", in.Code), nil, func(w Writer) (Review, error) { return w.Reply(ctx, in.Code, in.Body) })
@@ -384,7 +394,17 @@ func (a *routes) draftRoutes(p appcore.RoutePolicy) {
 			}
 			return nil
 		}
-		return writeReview(ctx, a, "review.publish:"+in.ID, in.Key, in.Body, check, checkReplay, func(w Writer) (Review, error) { return w.Publish(ctx, in.ID, in.Body.Expected) })
+		var syncRes *appcore.EnrollmentSyncResult
+		if a.AcademicEnrollmentSyncer() != nil {
+			if target, err := a.Queries().ResolveDraftSyncTarget(ctx, sqlc.ResolveDraftSyncTargetParams{ID: in.ID, Uid: uid}); err == nil && target.Kind == "course" && target.TermID != "" {
+				if res, ok, syncErr := a.FetchAcademicEnrollments(ctx, uid, target.SchoolID, target.TermID); ok && syncErr == nil {
+					syncRes = &res
+				}
+			}
+		}
+		return writeReview(ctx, a, "review.publish:"+in.ID, in.Key, in.Body, check, checkReplay, func(w Writer) (Review, error) {
+			return w.PublishWithSync(ctx, in.ID, in.Body.Expected, syncRes)
+		})
 	})
 }
 

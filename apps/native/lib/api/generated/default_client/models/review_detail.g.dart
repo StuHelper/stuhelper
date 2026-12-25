@@ -20,6 +20,8 @@ ReviewDetail _$ReviewDetailFromJson(Map<String, dynamic> json) {
       'disclosures',
       'downvotes',
       'edit_until',
+      'enrollment_status',
+      'enrollment_verified',
       'featured',
       'grade',
       'id',
@@ -64,6 +66,7 @@ ReviewDetail _$ReviewDetailFromJson(Map<String, dynamic> json) {
       'created_at',
       'disclosures',
       'downvotes',
+      'enrollment_verified',
       'featured',
       'id',
       'kind',
@@ -100,6 +103,8 @@ ReviewDetail _$ReviewDetailFromJson(Map<String, dynamic> json) {
       'disclosures',
       'downvotes',
       'edit_until',
+      'enrollment_status',
+      'enrollment_verified',
       'featured',
       'id',
       'kind',
@@ -153,6 +158,10 @@ ReviewDetail _$ReviewDetailFromJson(Map<String, dynamic> json) {
         .toList(),
     downvotes: ReviewDetail._read_downvotes(json['downvotes']),
     editUntil: ReviewDetail._read_editUntil(json['edit_until']),
+    enrollmentStatus: ReviewDetail._read_enrollmentStatus(
+      json['enrollment_status'],
+    ),
+    enrollmentVerified: json['enrollment_verified'] as bool,
     featured: json['featured'] as bool,
     grade: !json.containsKey('grade')
         ? null
@@ -213,6 +222,10 @@ Map<String, dynamic> _$ReviewDetailToJson(ReviewDetail instance) =>
       'disclosures': instance.disclosures,
       'downvotes': ?ReviewDetail._write_downvotes(instance.downvotes),
       'edit_until': ?ReviewDetail._write_editUntil(instance.editUntil),
+      'enrollment_status': ?ReviewDetail._write_enrollmentStatus(
+        instance.enrollmentStatus,
+      ),
+      'enrollment_verified': instance.enrollmentVerified,
       'featured': instance.featured,
       if (instance.grade case final $value?)
         'grade': ReviewDetail._write_grade($value),

@@ -48,5 +48,7 @@
   "notifications.profile.avatar_rejected": "새 프로필 사진이 반려되었습니다.",
   "notifications.profile.nickname_approved": "새 닉네임이 승인되었습니다.",
   "notifications.profile.nickname_rejected": "새 닉네임이 반려되었습니다.",
-  "notifications.feedback.replied": "관리자가 피드백 문의에 답변했습니다."
+  "notifications.feedback.replied": "관리자가 피드백 문의에 답변했습니다.",
+  "notifications.teacher_homepage.request_approved": "교수 공식 홈페이지 수정 요청이 승인되어 반영되었습니다",
+  "notifications.teacher_homepage.request_rejected": "교수 공식 홈페이지 수정 요청이 반려되었습니다"
 }

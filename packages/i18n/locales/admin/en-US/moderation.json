@@ -174,5 +174,8 @@
   "page.moderation.taskKind.profile_nickname": "Display Name Review",
   "page.moderation.currentVersion": "Current version",
   "page.moderation.editHistory": "Edit history",
-  "page.moderation.noEditHistory": "No edit history snapshots yet"
+  "page.moderation.noEditHistory": "No edit history snapshots yet",
+  "page.moderation.modules.teacher_homepage": "Teacher homepage",
+  "page.moderation.taskKind.teacher_homepage_request": "Teacher homepage self-service request",
+  "page.moderation.taskKind.teacher_homepage_complaint": "Teacher homepage complaint"
 }

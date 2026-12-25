@@ -81,5 +81,6 @@
   "openPlatform.authorizedApps.subtitle": "مراجعة وإلغاء التطبيقات الخارجية المفوضة لحسابك",
   "openPlatform.authorizedApps.empty": "لا توجد تطبيقات خارجية مفوضة",
   "openPlatform.authorizedApps.revoke": "إلغاء التفويض",
-  "openPlatform.authorizedApps.revoked": "تم إلغاء وصول التطبيق"
+  "openPlatform.authorizedApps.revoked": "تم إلغاء وصول التطبيق",
+  "openPlatform.scopes.schedule:read": "قراءة جدولك الدراسي الشخصي"
 }

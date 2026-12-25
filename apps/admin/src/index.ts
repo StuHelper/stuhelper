@@ -174,6 +174,35 @@ export function createAdminApp(options: AppOptions = {}) {
         },
       },
       {
+        path: '/catalog/timetables',
+        component: () => import('./features/academic/TimetableView.vue'),
+        meta: {
+          title: 'page.timetable.title',
+          permission: 'catalog.read',
+          menu: true,
+          capability: 'catalog',
+        },
+      },
+      {
+        path: '/teacher-homepage',
+        component: () => import('./features/academic/TeacherHomepageView.vue'),
+        meta: {
+          title: 'page.teacherHomepage.title',
+          permission: 'teacher_homepage.read',
+          menu: true,
+          capability: 'catalog',
+        },
+      },
+      {
+        path: '/teacher-homepage/matching',
+        component: () => import('./features/academic/TeacherHomepageView.vue'),
+        meta: {
+          title: 'page.teacherHomepage.matchingTitle',
+          permission: 'teacher_homepage.read',
+          capability: 'catalog',
+        },
+      },
+      {
         path: '/moderation/triage',
         component: () => import('./features/moderation/TriageView.vue'),
         meta: {

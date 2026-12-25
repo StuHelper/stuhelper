@@ -13,6 +13,7 @@ DraftPayload _$DraftPayloadFromJson(Map<String, dynamic> json) {
       'assessment_method',
       'body',
       'disclosures',
+      'enrollment_status',
       'grade',
       'ratings',
       'signed',
@@ -24,6 +25,7 @@ DraftPayload _$DraftPayloadFromJson(Map<String, dynamic> json) {
       'assessment_method',
       'body',
       'disclosures',
+      'enrollment_status',
       'ratings',
       'signed',
       'teacher_ids',
@@ -37,6 +39,9 @@ DraftPayload _$DraftPayloadFromJson(Map<String, dynamic> json) {
     disclosures: (json['disclosures'] as List<dynamic>?)
         ?.map((e) => e as String)
         .toList(),
+    enrollmentStatus: DraftPayload._read_enrollmentStatus(
+      json['enrollment_status'],
+    ),
     grade: !json.containsKey('grade')
         ? null
         : DraftPayload._read_grade(json['grade']),
@@ -57,6 +62,9 @@ Map<String, dynamic> _$DraftPayloadToJson(DraftPayload instance) =>
       'assessment_method': ?instance.assessmentMethod,
       'body': ?instance.body,
       'disclosures': ?instance.disclosures,
+      'enrollment_status': ?DraftPayload._write_enrollmentStatus(
+        instance.enrollmentStatus,
+      ),
       if (instance.grade case final $value?)
         'grade': DraftPayload._write_grade($value),
       'ratings': ?instance.ratings?.toJson(),

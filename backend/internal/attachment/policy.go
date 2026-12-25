@@ -12,9 +12,10 @@ import (
 )
 
 const (
-	CommunityImageMax     = 10 << 20
-	ProfileAvatarMax      = 5 << 20
-	FeedbackAttachmentMax = 5 << 20
+	CommunityImageMax       = 10 << 20
+	ProfileAvatarMax        = 5 << 20
+	FeedbackAttachmentMax   = 5 << 20
+	TeacherHomepagePhotoMax = 2 << 20
 )
 
 var rasterTypes = []string{"image/png", "image/jpeg", "image/webp", "image/gif"}
@@ -38,6 +39,11 @@ func Policy(ctx context.Context, a *app.API, school, purpose string) (Limits, er
 		return Limits{Enabled: true, Max: ProfileAvatarMax, Groups: []string{"image"}}, nil
 	case "feedback_attachment":
 		return Limits{Enabled: true, Max: FeedbackAttachmentMax, Groups: []string{"image", "pdf", "text"}}, nil
+	case "teacher_homepage_image":
+		if school == "" {
+			return Limits{}, app.Invalid()
+		}
+		return Limits{Enabled: true, Max: TeacherHomepagePhotoMax, Groups: []string{"image"}}, nil
 	case "community_image":
 		if school == "" {
 			return Limits{}, app.Invalid()

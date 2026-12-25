@@ -12,5 +12,6 @@
   "error.unauthorized": "Comprueba tus datos o vuelve a iniciar sesión",
   "error.eligibility_required": "No cumples los requisitos de elegibilidad para esta acción.",
   "error.entitlement_required": "Se requiere un derecho de acceso para este recurso.",
-  "error.reading_required": "Completa primero la confirmación de lectura obligatoria."
+  "error.reading_required": "Completa primero la confirmación de lectura obligatoria.",
+  "error.schedule_incomplete": "El horario del semestre está incompleto o contiene clases sin analizar y aún no puede exportarse"
 }

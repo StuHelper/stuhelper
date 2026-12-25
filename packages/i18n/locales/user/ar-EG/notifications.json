@@ -48,5 +48,7 @@
   "notifications.profile.avatar_rejected": "لم تتم الموافقة على صورتك الشخصية الجديدة.",
   "notifications.profile.nickname_approved": "تمت الموافقة على اسمك الظاهر الجديد.",
   "notifications.profile.nickname_rejected": "لم تتم الموافقة على اسمك الظاهر الجديد.",
-  "notifications.feedback.replied": "ردّ فريق الإدارة على تذكرة ملاحظاتك."
+  "notifications.feedback.replied": "ردّ فريق الإدارة على تذكرة ملاحظاتك.",
+  "notifications.teacher_homepage.request_approved": "تمت الموافقة على طلب تعديل الصفحة الرسمية لعضو هيئة التدريس وتطبيقه",
+  "notifications.teacher_homepage.request_rejected": "تم رفض طلب تعديل الصفحة الرسمية لعضو هيئة التدريس"
 }

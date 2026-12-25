@@ -228,7 +228,8 @@ class StuHelperApiClient {
         endpoint == null ||
         download !=
             (endpoint == BinaryEndpoint.downloadResourceFile ||
-                endpoint == BinaryEndpoint.downloadResourcePackage) ||
+                endpoint == BinaryEndpoint.downloadResourcePackage ||
+                endpoint == BinaryEndpoint.exportMyScheduleIcs) ||
         uri.hasQuery &&
             (!download ||
                 uri.queryParametersAll.length != 1 ||

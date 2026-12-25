@@ -6,6 +6,7 @@ import 'grade.dart';
 import 'public_author.dart';
 import 'ratings.dart';
 import 'review_append.dart';
+import 'review_enrollment_status.dart';
 import 'review_kind.dart';
 import 'review_state.dart';
 import 'review_target_kind.dart';
@@ -25,6 +26,8 @@ class Review {
     required this.disclosures,
     required this.downvotes,
     this.editUntil,
+    this.enrollmentStatus,
+    required this.enrollmentVerified,
     required this.featured,
     this.grade,
     required this.id,
@@ -108,6 +111,18 @@ class Review {
     toJson: Review._write_editUntil,
   )
   final DateTime? editUntil;
+
+  @JsonKey(
+    name: "enrollment_status",
+    disallowNullValue: true,
+    includeIfNull: false,
+    fromJson: Review._read_enrollmentStatus,
+    toJson: Review._write_enrollmentStatus,
+  )
+  final ReviewEnrollmentStatus? enrollmentStatus;
+
+  @JsonKey(name: "enrollment_verified", required: true, disallowNullValue: true)
+  final bool enrollmentVerified;
 
   @JsonKey(required: true, disallowNullValue: true)
   final bool featured;
@@ -274,6 +289,11 @@ class Review {
       value == null ? null : DateTime.parse(value as String).toUtc();
 
   static Object? _write_editUntil(DateTime? value) => value?.toUtc().toIso8601String();
+
+  static ReviewEnrollmentStatus? _read_enrollmentStatus(Object? value) =>
+      value == null ? null : ReviewEnrollmentStatus.fromJson(value);
+
+  static Object? _write_enrollmentStatus(ReviewEnrollmentStatus? value) => value?.toJson();
 
   static Grade? _read_grade(Object? value) => Grade.fromJson(value);
 

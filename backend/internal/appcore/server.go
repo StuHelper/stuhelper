@@ -143,6 +143,16 @@ func (b *Builder) build(c Config, p *pgxpool.Pool, extensions []Extension) (*API
 				return nil, err
 			}
 		}
+		if scraper, ok := e.(TeacherHomepageScraperHook); ok {
+			if err := a.RegisterTeacherHomepageScraper(scraper); err != nil {
+				return nil, err
+			}
+		}
+		if syncer, ok := e.(AcademicEnrollmentSyncer); ok {
+			if err := a.RegisterAcademicEnrollmentSyncer(syncer); err != nil {
+				return nil, err
+			}
+		}
 		if h, ok := e.(ModerationHandler); ok {
 			if err := a.RegisterModeration(h); err != nil {
 				return nil, err

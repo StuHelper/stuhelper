@@ -81,5 +81,6 @@
   "openPlatform.authorizedApps.subtitle": "Revisa y revoca aplicaciones de terceros autorizadas para tu cuenta",
   "openPlatform.authorizedApps.empty": "No hay aplicaciones de terceros autorizadas",
   "openPlatform.authorizedApps.revoke": "Revocar acceso",
-  "openPlatform.authorizedApps.revoked": "Acceso de la aplicación revocado"
+  "openPlatform.authorizedApps.revoked": "Acceso de la aplicación revocado",
+  "openPlatform.scopes.schedule:read": "Leer tu horario personal de clases"
 }

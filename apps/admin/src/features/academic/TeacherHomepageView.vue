@@ -1,0 +1,1141 @@
+<script setup lang="ts">
+import { computed, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useRoute } from 'vue-router'
+import {
+  Alert,
+  Button,
+  Card,
+  Checkbox,
+  CheckboxGroup,
+  Col,
+  Empty,
+  Input,
+  InputNumber,
+  Modal,
+  Row,
+  Select,
+  Space,
+  Statistic,
+  Switch,
+  Table,
+  Tabs,
+  TabPane,
+  Tag,
+} from 'ant-design-vue'
+import {
+  errorCode,
+  useErrorText,
+  useFormat,
+  useRuntime,
+  useSchoolScope,
+  useScopedMutation,
+  useScopedQuery,
+} from '@stuhelper/vue-core'
+import AdminPage from '../../shared/ui/AdminPage.vue'
+import LoadState from '../../shared/ui/LoadState.vue'
+import ReasonInput from '../../shared/ui/ReasonInput.vue'
+import { covers, schoolScope } from '../../shared/scope'
+import type { Schema } from './api'
+
+type FieldKey = Schema['HomepageFieldSelector']['field']
+
+const allFieldKeys: readonly FieldKey[] = [
+  'name',
+  'position',
+  'education',
+  'degree',
+  'discipline',
+  'biography',
+  'research',
+  'email',
+  'phone',
+  'office_location',
+  'hire_date',
+  'supervisors',
+  'photo',
+  'fields',
+  'sections',
+]
+
+const { t } = useI18n()
+const route = useRoute()
+const format = useFormat()
+const errorText = useErrorText()
+const { principal, http, client } = useRuntime()
+const school = useSchoolScope()
+
+function allows(permission: string) {
+  const scope = { ...schoolScope(school.value), campus: '*', module: 'teacher_homepage' }
+  return (
+    !!principal.value?.is_super_admin ||
+    !!principal.value?.grants.some((g) => g.permission === permission && covers(g, scope))
+  )
+}
+const canManage = computed(() => allows('teacher_homepage.manage'))
+const canRefresh = computed(() => allows('teacher_homepage.refresh'))
+
+const activeTab = ref<'sites' | 'matches' | 'controls' | 'runs'>(
+  route.path.endsWith('/matching') ? 'matches' : 'sites',
+)
+watch(
+  () => route.path,
+  (path) => {
+    if (path.endsWith('/matching')) activeTab.value = 'matches'
+  },
+)
+
+// --- Shared teacher options ---
+const teachersQuery = useScopedQuery(
+  'admin-thp-teachers',
+  async (api) => {
+    if (!school.value) return []
+    try {
+      return (
+        (
+          await api().GET('/api/v1/admin/schools/{school}/teachers', {
+            params: { path: { school: school.value }, query: { status: 'active', limit: 100 } },
+          })
+        ).data?.items ?? []
+      )
+    } catch {
+      return (
+        (
+          await api().GET('/api/v1/schools/{school}/teachers', {
+            params: { path: { school: school.value }, query: { limit: 100 } },
+          })
+        ).data?.items ?? []
+      )
+    }
+  },
+  () => school.value,
+)
+
+// --- Tab 1: Sites & Allowlist ---
+const sitesQuery = useScopedQuery(
+  'admin-thp-sites',
+  async (api) => {
+    if (!school.value) return null
+    return (
+      await api().GET('/api/v1/admin/schools/{school}/teacher-homepage/sites', {
+        params: { path: { school: school.value } },
+      })
+    ).data!
+  },
+  () => school.value,
+)
+const allowlistQuery = useScopedQuery(
+  'admin-thp-allowlist',
+  async (api) => {
+    if (!school.value) return null
+    return (
+      await api().GET('/api/v1/admin/schools/{school}/teacher-homepage/allowlist', {
+        params: { path: { school: school.value } },
+      })
+    ).data!
+  },
+  () => school.value,
+)
+
+const siteModalOpen = ref(false)
+const editingSite = ref<Schema['TeacherHomepageSite'] | null>(null)
+const siteForm = reactive({
+  code: '',
+  name: '',
+  base_url: '',
+  adapter_key: '',
+  enabled: true,
+  schedule_enabled: false,
+  schedule_days: '1,15',
+  schedule_start_minute: 180,
+  schedule_window_minutes: 60,
+  schedule_timezone: 'Asia/Shanghai',
+  reason: '',
+})
+const siteNotice = ref('')
+const siteError = ref('')
+
+function openAddSite() {
+  editingSite.value = null
+  siteForm.code = ''
+  siteForm.name = ''
+  siteForm.base_url = ''
+  siteForm.adapter_key = sitesQuery.data.value?.available_adapters[0] ?? ''
+  siteForm.enabled = true
+  siteForm.schedule_enabled = false
+  siteForm.schedule_days = '1,15'
+  siteForm.schedule_start_minute = 180
+  siteForm.schedule_window_minutes = 60
+  siteForm.schedule_timezone = 'Asia/Shanghai'
+  siteForm.reason = ''
+  siteModalOpen.value = true
+}
+
+function openEditSite(row: Schema['TeacherHomepageSite']) {
+  editingSite.value = row
+  siteForm.code = row.code
+  siteForm.name = row.name
+  siteForm.base_url = row.base_url
+  siteForm.adapter_key = row.adapter_key
+  siteForm.enabled = row.enabled
+  siteForm.schedule_enabled = row.schedule_enabled
+  siteForm.schedule_days = row.schedule_days.join(',')
+  siteForm.schedule_start_minute = row.schedule_start_minute
+  siteForm.schedule_window_minutes = row.schedule_window_minutes
+  siteForm.schedule_timezone = row.schedule_timezone
+  siteForm.reason = ''
+  siteModalOpen.value = true
+}
+
+const saveSiteMut = useScopedMutation<void, Schema['TeacherHomepageSite']>(async (http, _, key) => {
+  const days = siteForm.schedule_days
+    .split(',')
+    .map((s) => Number(s.trim()))
+    .filter((n) => Number.isInteger(n) && n >= 1 && n <= 31)
+  if (editingSite.value) {
+    const { data } = await http
+      .api()
+      .PATCH('/api/v1/admin/schools/{school}/teacher-homepage/sites/{id}', {
+        params: { path: { school: school.value, id: editingSite.value.id } },
+        body: {
+          expected_revision: editingSite.value.revision,
+          name: siteForm.name.trim(),
+          base_url: siteForm.base_url.trim(),
+          adapter_key: siteForm.adapter_key.trim(),
+          enabled: siteForm.enabled,
+          schedule_enabled: siteForm.schedule_enabled,
+          schedule_days: days,
+          schedule_start_minute: siteForm.schedule_start_minute,
+          schedule_window_minutes: siteForm.schedule_window_minutes,
+          schedule_timezone: siteForm.schedule_timezone.trim(),
+          reason: siteForm.reason.trim() || undefined,
+        },
+      })
+    await client.invalidateQueries({ queryKey: ['admin-thp-sites'] })
+    return data!
+  }
+  const { data } = await http
+    .api()
+    .POST('/api/v1/admin/schools/{school}/teacher-homepage/sites', {
+      params: { path: { school: school.value }, header: { 'Idempotency-Key': key } },
+      body: {
+        code: siteForm.code.trim(),
+        name: siteForm.name.trim(),
+        base_url: siteForm.base_url.trim(),
+        adapter_key: siteForm.adapter_key.trim(),
+        enabled: siteForm.enabled,
+        schedule_enabled: siteForm.schedule_enabled,
+        schedule_days: days,
+        schedule_start_minute: siteForm.schedule_start_minute,
+        schedule_window_minutes: siteForm.schedule_window_minutes,
+        schedule_timezone: siteForm.schedule_timezone.trim(),
+        reason: siteForm.reason.trim() || undefined,
+      },
+    })
+  await client.invalidateQueries({ queryKey: ['admin-thp-sites'] })
+  return data!
+})
+
+async function onSaveSite() {
+  siteNotice.value = ''
+  siteError.value = ''
+  try {
+    await saveSiteMut.mutateAsync()
+    siteModalOpen.value = false
+    siteNotice.value = t('page.teacherHomepage.sites.saved')
+  } catch (err) {
+    siteError.value = errorText(err)
+  }
+}
+
+const alForm = reactive({
+  domainsText: '',
+  fields: [] as FieldKey[],
+  excludedText: '',
+  reason: '',
+})
+const alNotice = ref('')
+const alError = ref('')
+watch(
+  () => allowlistQuery.data.value,
+  (val) => {
+    if (!val) return
+    alForm.domainsText = val.allowed_domains.join('\n')
+    alForm.fields = val.allowed_fields.map((f) => f.field)
+    alForm.excludedText = val.excluded_photo_sha256s.join('\n')
+  },
+  { immediate: true },
+)
+
+const saveAllowlistMut = useScopedMutation<void, Schema['TeacherHomepageAllowlistResponse']>(
+  async (http, _, key) => {
+    const domains = alForm.domainsText
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean)
+    const excluded = alForm.excludedText
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean)
+    const { data } = await http
+      .api()
+      .PUT('/api/v1/admin/schools/{school}/teacher-homepage/allowlist', {
+        params: { path: { school: school.value }, header: { 'Idempotency-Key': key } },
+        body: {
+          expected_revision: allowlistQuery.data.value?.revision ?? 0,
+          allowed_domains: domains,
+          allowed_fields: alForm.fields.map((field) => ({ field })),
+          excluded_photo_sha256s: excluded,
+          reason: alForm.reason.trim() || undefined,
+        },
+      })
+    await client.invalidateQueries({ queryKey: ['admin-thp-allowlist'] })
+    return data!
+  },
+)
+
+async function onSaveAllowlist() {
+  alNotice.value = ''
+  alError.value = ''
+  try {
+    await saveAllowlistMut.mutateAsync()
+    alForm.reason = ''
+    alNotice.value = t('page.teacherHomepage.allowlist.saved')
+  } catch (err) {
+    alError.value = errorText(err)
+  }
+}
+
+// --- Tab 2: Match Queue ---
+const matchStatus = ref<'pending' | 'decided' | 'all'>('pending')
+const matchQ = ref('')
+const matchesQuery = useScopedQuery(
+  'admin-thp-matches',
+  async (api) => {
+    if (!school.value) return []
+    return (
+      (
+        await api().GET('/api/v1/admin/schools/{school}/teacher-homepage/matches', {
+          params: {
+            path: { school: school.value },
+            query: {
+              status: matchStatus.value,
+              q: matchQ.value.trim() || undefined,
+              limit: 50,
+            },
+          },
+        })
+      ).data?.items ?? []
+    )
+  },
+  () => [school.value, matchStatus.value, matchQ.value.trim()],
+)
+
+const decideModalOpen = ref(false)
+const decideTarget = ref<Schema['TeacherHomepageMatchItem'] | null>(null)
+const decideAction = ref<'bind' | 'reject' | 'revoke'>('bind')
+const decideTeacherId = ref('')
+const decideReason = ref('')
+const matchNotice = ref('')
+const matchError = ref('')
+
+function openDecide(
+  item: Schema['TeacherHomepageMatchItem'],
+  action: 'bind' | 'reject' | 'revoke',
+  presetTeacherId?: string,
+) {
+  decideTarget.value = item
+  decideAction.value = action
+  decideTeacherId.value = presetTeacherId ?? item.candidates[0]?.id ?? ''
+  decideReason.value = ''
+  decideModalOpen.value = true
+}
+
+const decideMut = useScopedMutation<void, Schema['MatchDecisionSummary']>(
+  async (http, _, key) => {
+    const item = decideTarget.value!
+    const { data } = await http
+      .api()
+      .PUT('/api/v1/admin/schools/{school}/teacher-homepage/matches/{profile_id}/decision', {
+        params: {
+          path: { school: school.value, profile_id: item.id },
+          header: { 'Idempotency-Key': key },
+        },
+        body: {
+          expected_revision: item.decision?.revision ?? 0,
+          action: decideAction.value,
+          teacher_id: decideAction.value === 'bind' ? decideTeacherId.value : undefined,
+          reason: decideReason.value.trim() || undefined,
+        },
+      })
+    await client.invalidateQueries({ queryKey: ['admin-thp-matches'] })
+    await client.invalidateQueries({ queryKey: ['admin-overview'] })
+    return data!
+  },
+)
+
+async function onConfirmDecision() {
+  matchNotice.value = ''
+  matchError.value = ''
+  try {
+    await decideMut.mutateAsync()
+    decideModalOpen.value = false
+    matchNotice.value = t('page.teacherHomepage.matches.decided')
+  } catch (err) {
+    matchError.value = errorText(err)
+  }
+}
+
+// --- Tab 3: Teacher Controls ---
+const selectedTeacherId = ref('')
+const controlsQuery = useScopedQuery(
+  'admin-thp-controls',
+  async (api) => {
+    if (!school.value || !selectedTeacherId.value) return null
+    return (
+      await api().GET(
+        '/api/v1/admin/schools/{school}/teachers/{teacher_id}/homepage-controls',
+        {
+          params: { path: { school: school.value, teacher_id: selectedTeacherId.value } },
+        },
+      )
+    ).data!
+  },
+  () => [school.value, selectedTeacherId.value],
+)
+
+const ctrlForm = reactive({
+  page_visibility: 'visible' as 'visible' | 'hidden' | 'stopped',
+  rules: [] as { field: FieldKey; hidden: boolean; text: string }[],
+  override_photo_asset_id: '',
+  clear_override_photo: false,
+  reason: '',
+})
+const ctrlUploading = ref(false)
+const ctrlNotice = ref('')
+const ctrlError = ref('')
+
+watch(
+  () => controlsQuery.data.value,
+  (val) => {
+    if (!val) return
+    ctrlForm.page_visibility = val.controls.page_visibility
+    ctrlForm.rules = val.controls.rules.map((r) => ({
+      field: r.field.field,
+      hidden: r.hidden,
+      text: r.override?.text ?? '',
+    }))
+    ctrlForm.override_photo_asset_id = val.controls.override_photo_asset_id ?? ''
+    ctrlForm.clear_override_photo = false
+  },
+  { immediate: true },
+)
+
+async function onUploadOverridePhoto(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file || !school.value) return
+  ctrlError.value = ''
+  ctrlUploading.value = true
+  try {
+    const controller = new AbortController()
+    const key = crypto.randomUUID()
+    const { data: created } = await http.api().POST('/api/v1/media/uploads', {
+      params: { query: { school: school.value }, header: { 'Idempotency-Key': key } },
+      body: {
+        purpose: 'teacher_homepage_image',
+        filename: file.name,
+        declared_size: file.size,
+      },
+      signal: controller.signal,
+    })
+    const uploaded = created!.asset_id
+      ? created!
+      : await http.upload({
+          id: created!.id,
+          file,
+          offset: created!.uploaded_bytes,
+          signal: controller.signal,
+          progress: () => {},
+        })
+    if (uploaded.asset_id) {
+      ctrlForm.override_photo_asset_id = uploaded.asset_id
+      ctrlForm.clear_override_photo = false
+    }
+  } catch (err) {
+    ctrlError.value = errorText(err)
+  } finally {
+    ctrlUploading.value = false
+  }
+}
+
+const saveControlsMut = useScopedMutation<void, Schema['TeacherHomepageControlsState']>(
+  async (http, _, key) => {
+    const rules: Schema['HomepageFieldRule'][] = ctrlForm.rules.map((r) => ({
+      field: { field: r.field },
+      hidden: r.hidden,
+      ...(r.hidden || !r.text.trim() ? {} : { override: { text: r.text.trim() } }),
+    }))
+    const { data } = await http
+      .api()
+      .PUT('/api/v1/admin/schools/{school}/teachers/{teacher_id}/homepage-controls', {
+        params: {
+          path: { school: school.value, teacher_id: selectedTeacherId.value },
+          header: { 'Idempotency-Key': key },
+        },
+        body: {
+          expected_revision: controlsQuery.data.value?.controls.revision ?? 0,
+          page_visibility: ctrlForm.page_visibility,
+          rules,
+          override_photo_asset_id: ctrlForm.clear_override_photo
+            ? undefined
+            : ctrlForm.override_photo_asset_id || undefined,
+          clear_override_photo: ctrlForm.clear_override_photo || undefined,
+          reason: ctrlForm.reason.trim() || undefined,
+        },
+      })
+    await client.invalidateQueries({ queryKey: ['admin-thp-controls'] })
+    return data!
+  },
+)
+
+async function onSaveControls() {
+  ctrlNotice.value = ''
+  ctrlError.value = ''
+  try {
+    await saveControlsMut.mutateAsync()
+    ctrlForm.reason = ''
+    ctrlNotice.value = t('page.teacherHomepage.controls.saved')
+  } catch (err) {
+    ctrlError.value = errorText(err)
+  }
+}
+
+// --- Tab 4: Refresh Runs ---
+const runsQuery = useScopedQuery(
+  'admin-thp-runs',
+  async (api) => {
+    if (!school.value) return null
+    return (
+      await api().GET('/api/v1/admin/schools/{school}/teacher-homepage/refresh-runs', {
+        params: { path: { school: school.value }, query: { limit: 30 } },
+      })
+    ).data!
+  },
+  () => school.value,
+)
+const triggerMode = ref<'incremental' | 'full'>('incremental')
+const triggerSiteId = ref('')
+const triggerReason = ref('')
+const runNotice = ref('')
+const runError = ref('')
+
+const triggerMut = useScopedMutation<void, Schema['TeacherHomepageRefreshRun']>(
+  async (http, _, key) => {
+    const { data } = await http
+      .api()
+      .POST('/api/v1/admin/schools/{school}/teacher-homepage/refresh-runs', {
+        params: { path: { school: school.value }, header: { 'Idempotency-Key': key } },
+        body: {
+          mode: triggerMode.value,
+          site_id: triggerSiteId.value || undefined,
+          reason: triggerReason.value.trim() || undefined,
+        },
+      })
+    await client.invalidateQueries({ queryKey: ['admin-thp-runs'] })
+    return data!
+  },
+)
+async function onTriggerRefresh() {
+  runNotice.value = ''
+  runError.value = ''
+  try {
+    await triggerMut.mutateAsync()
+    triggerReason.value = ''
+    runNotice.value = t('page.teacherHomepage.runs.queued')
+  } catch (err) {
+    runError.value = errorText(err)
+  }
+}
+
+const siteColumns = computed(() => [
+  { key: 'code', title: t('page.teacherHomepage.sites.code') },
+  { key: 'name', title: t('page.teacherHomepage.sites.name') },
+  { key: 'base_url', title: t('page.teacherHomepage.sites.baseUrl') },
+  { key: 'adapter_key', title: t('page.teacherHomepage.sites.adapterKey') },
+  { key: 'enabled', title: t('page.common.status') },
+  { key: 'actions', title: t('common.actions') },
+])
+
+const matchColumns = computed(() => [
+  { key: 'source', title: t('page.teacherHomepage.matches.source') },
+  { key: 'reason', title: t('page.teacherHomepage.matches.reason') },
+  { key: 'candidates', title: t('page.teacherHomepage.matches.candidates') },
+  { key: 'decision', title: t('page.teacherHomepage.matches.decision') },
+  { key: 'actions', title: t('common.actions') },
+])
+
+const runColumns = computed(() => [
+  { key: 'status', title: t('page.teacherHomepage.runs.status') },
+  { key: 'mode', title: t('page.teacherHomepage.runs.triggerType') },
+  { key: 'counts', title: t('page.teacherHomepage.runs.matched') },
+  { key: 'duration', title: t('page.teacherHomepage.runs.duration') },
+  { key: 'failure_reason', title: t('page.teacherHomepage.runs.failureReason') },
+  { key: 'requested_at', title: t('page.common.updatedAt') },
+])
+</script>
+
+<template>
+  <AdminPage
+    :title="t('page.teacherHomepage.title')"
+    :description="t('page.teacherHomepage.intro')"
+  >
+    <Empty v-if="!school" :description="t('catalog.chooseSchool')" />
+    <Tabs v-else v-model:activeKey="activeTab">
+      <TabPane key="sites" :tab="t('page.teacherHomepage.tabs.sites')">
+        <div class="flex flex-col gap-4">
+          <Card size="small" :title="t('page.teacherHomepage.sites.title')">
+            <template #extra>
+              <Button v-if="canManage" type="primary" size="small" @click="openAddSite">
+                {{ t('page.teacherHomepage.sites.add') }}
+              </Button>
+            </template>
+            <Alert v-if="siteNotice" type="success" show-icon class="mb-3" :message="siteNotice" />
+            <Alert v-if="siteError" type="error" show-icon class="mb-3" :message="siteError" />
+            <LoadState
+              :status="sitesQuery.error.value ? 'error' : sitesQuery.data.value ? 'ready' : 'loading'"
+              :error="sitesQuery.error.value ? errorCode(sitesQuery.error.value) : ''"
+              @retry="sitesQuery.refetch()"
+            >
+              <Table
+                :columns="siteColumns"
+                :data-source="sitesQuery.data.value?.items ?? []"
+                row-key="id"
+                :pagination="false"
+                size="small"
+              >
+                <template #bodyCell="{ column, record }">
+                  <template v-if="column.key === 'code'">{{ record.code }}</template>
+                  <template v-else-if="column.key === 'name'">{{ record.name }}</template>
+                  <template v-else-if="column.key === 'base_url'">{{ record.base_url }}</template>
+                  <template v-else-if="column.key === 'adapter_key'">
+                    <code>{{ record.adapter_key || '-' }}</code>
+                  </template>
+                  <template v-else-if="column.key === 'enabled'">
+                    <Tag :color="record.enabled ? 'green' : 'default'">
+                      {{ record.enabled ? t('overview.enabled') : t('overview.disabled') }}
+                    </Tag>
+                  </template>
+                  <template v-else-if="column.key === 'actions'">
+                    <Button
+                      v-if="canManage"
+                      size="small"
+                      @click="openEditSite(record as Schema['TeacherHomepageSite'])"
+                    >
+                      {{ t('page.common.edit') }}
+                    </Button>
+                  </template>
+                </template>
+              </Table>
+            </LoadState>
+          </Card>
+
+          <Card size="small" :title="t('page.teacherHomepage.allowlist.title')">
+            <div class="flex flex-col gap-3">
+              <Alert v-if="alNotice" type="success" show-icon :message="alNotice" />
+              <Alert v-if="alError" type="error" show-icon :message="alError" />
+              <label class="grid gap-1 text-sm">
+                <span>{{ t('page.teacherHomepage.allowlist.domains') }}</span>
+                <Input.TextArea
+                  v-model:value="alForm.domainsText"
+                  :rows="3"
+                  :disabled="!canManage"
+                  placeholder="faculty.example.edu"
+                />
+              </label>
+              <div class="grid gap-1 text-sm">
+                <span>{{ t('page.teacherHomepage.allowlist.fields') }}</span>
+                <CheckboxGroup
+                  v-model:value="alForm.fields"
+                  :disabled="!canManage"
+                  :options="
+                    allFieldKeys.map((k) => ({
+                      value: k,
+                      label: t(`page.teacherHomepage.fields.${k}`),
+                    }))
+                  "
+                />
+              </div>
+              <label class="grid gap-1 text-sm">
+                <span>{{ t('page.teacherHomepage.allowlist.excludedPhotos') }}</span>
+                <Input.TextArea
+                  v-model:value="alForm.excludedText"
+                  :rows="2"
+                  :disabled="!canManage"
+                />
+              </label>
+              <ReasonInput v-if="canManage" v-model="alForm.reason" />
+              <div>
+                <Button
+                  v-if="canManage"
+                  type="primary"
+                  :loading="saveAllowlistMut.isPending.value"
+                  @click="onSaveAllowlist"
+                >
+                  {{ t('page.teacherHomepage.allowlist.save') }}
+                </Button>
+              </div>
+            </div>
+          </Card>
+        </div>
+      </TabPane>
+
+      <TabPane key="matches" :tab="t('page.teacherHomepage.tabs.matches')">
+        <div class="flex flex-col gap-3">
+          <Space wrap>
+            <Select
+              v-model:value="matchStatus"
+              style="min-width: 140px"
+              :options="[
+                { value: 'pending', label: t('page.teacherHomepage.matches.statusPending') },
+                { value: 'decided', label: t('page.teacherHomepage.matches.statusDecided') },
+                { value: 'all', label: t('page.teacherHomepage.matches.statusAll') },
+              ]"
+            />
+            <Input
+              v-model:value="matchQ"
+              :placeholder="t('page.common.keyword')"
+              style="width: 220px"
+            />
+          </Space>
+          <Alert v-if="matchNotice" type="success" show-icon :message="matchNotice" />
+          <Alert v-if="matchError" type="error" show-icon :message="matchError" />
+          <LoadState
+            :status="
+              matchesQuery.error.value
+                ? 'error'
+                : matchesQuery.isPending.value
+                  ? 'loading'
+                  : 'ready'
+            "
+            :error="matchesQuery.error.value ? errorCode(matchesQuery.error.value) : ''"
+            @retry="matchesQuery.refetch()"
+          >
+            <Table
+              :columns="matchColumns"
+              :data-source="matchesQuery.data.value ?? []"
+              row-key="id"
+              :pagination="false"
+              size="small"
+            >
+              <template #bodyCell="{ column, record }">
+                <template v-if="column.key === 'source'">
+                  <div class="font-medium">{{ record.name }}</div>
+                  <div class="text-xs text-muted-foreground">
+                    {{ [record.unit, record.position].filter(Boolean).join(' · ') }}
+                  </div>
+                  <div class="text-xs text-muted-foreground">{{ record.source_url }}</div>
+                </template>
+                <template v-else-if="column.key === 'reason'">
+                  <Tag>{{ record.match_reason || 'auto' }}</Tag>
+                </template>
+                <template v-else-if="column.key === 'candidates'">
+                  <Space wrap>
+                    <Tag v-for="c in record.candidates" :key="c.id" color="blue">
+                      {{ c.name }} ({{ c.short_code }})
+                    </Tag>
+                  </Space>
+                </template>
+                <template v-else-if="column.key === 'decision'">
+                  <Tag v-if="record.decision" color="green">
+                    {{ record.decision.action }}
+                    {{ record.decision.teacher_name ? `→ ${record.decision.teacher_name}` : '' }}
+                  </Tag>
+                  <span v-else class="text-muted-foreground">-</span>
+                </template>
+                <template v-else-if="column.key === 'actions'">
+                  <Space v-if="canManage" wrap>
+                    <Button
+                      size="small"
+                      type="primary"
+                      @click="openDecide(record as Schema['TeacherHomepageMatchItem'], 'bind')"
+                    >
+                      {{ t('page.teacherHomepage.matches.bind') }}
+                    </Button>
+                    <Button
+                      size="small"
+                      @click="openDecide(record as Schema['TeacherHomepageMatchItem'], 'reject')"
+                    >
+                      {{ t('page.teacherHomepage.matches.reject') }}
+                    </Button>
+                    <Button
+                      v-if="record.decision"
+                      size="small"
+                      danger
+                      @click="openDecide(record as Schema['TeacherHomepageMatchItem'], 'revoke')"
+                    >
+                      {{ t('page.teacherHomepage.matches.revoke') }}
+                    </Button>
+                  </Space>
+                </template>
+              </template>
+            </Table>
+          </LoadState>
+        </div>
+      </TabPane>
+
+      <TabPane key="controls" :tab="t('page.teacherHomepage.tabs.controls')">
+        <div class="flex flex-col gap-3">
+          <Select
+            v-model:value="selectedTeacherId"
+            data-testid="controls-teacher-select"
+            show-search
+            style="max-width: 360px"
+            :placeholder="t('page.teacherHomepage.controls.selectTeacher')"
+            option-filter-prop="label"
+            :options="
+              (teachersQuery.data.value ?? []).map((x) => ({
+                value: x.id,
+                label: `${x.name} (${x.short_code})`,
+              }))
+            "
+          />
+
+          <LoadState
+            v-if="selectedTeacherId"
+            :status="
+              controlsQuery.error.value
+                ? 'error'
+                : controlsQuery.data.value
+                  ? 'ready'
+                  : 'loading'
+            "
+            :error="controlsQuery.error.value ? errorCode(controlsQuery.error.value) : ''"
+            @retry="controlsQuery.refetch()"
+          >
+            <Card v-if="controlsQuery.data.value" size="small">
+              <div class="flex flex-col gap-3">
+                <Alert v-if="ctrlNotice" type="success" show-icon :message="ctrlNotice" />
+                <Alert v-if="ctrlError" type="error" show-icon :message="ctrlError" />
+
+                <div class="rounded border p-2 text-sm">
+                  <strong>{{ t('page.teacherHomepage.controls.sourceSummary') }}</strong>
+                  <div v-if="controlsQuery.data.value.source" class="mt-1 text-muted-foreground">
+                    {{ controlsQuery.data.value.source.name }} ·
+                    {{ controlsQuery.data.value.source.position }} ·
+                    {{ controlsQuery.data.value.source.source_url }}
+                  </div>
+                  <div v-else class="mt-1 text-muted-foreground">
+                    {{ t('page.teacherHomepage.controls.noSource') }}
+                  </div>
+                </div>
+
+                <label class="grid gap-1 text-sm" style="max-width: 280px">
+                  <span>{{ t('page.teacherHomepage.controls.visibility') }}</span>
+                  <Select
+                    v-model:value="ctrlForm.page_visibility"
+                    :disabled="!canManage"
+                    :options="[
+                      {
+                        value: 'visible',
+                        label: t('page.teacherHomepage.controls.visibilityOptions.visible'),
+                      },
+                      {
+                        value: 'hidden',
+                        label: t('page.teacherHomepage.controls.visibilityOptions.hidden'),
+                      },
+                      {
+                        value: 'stopped',
+                        label: t('page.teacherHomepage.controls.visibilityOptions.stopped'),
+                      },
+                    ]"
+                  />
+                </label>
+
+                <div class="flex flex-col gap-2">
+                  <div class="flex items-center justify-between">
+                    <strong>{{ t('page.teacherHomepage.controls.rules') }}</strong>
+                    <Button
+                      v-if="canManage"
+                      size="small"
+                      @click="ctrlForm.rules.push({ field: 'biography', hidden: true, text: '' })"
+                    >
+                      {{ t('page.teacherHomepage.controls.addRule') }}
+                    </Button>
+                  </div>
+                  <div
+                    v-for="(rule, idx) in ctrlForm.rules"
+                    :key="idx"
+                    class="flex flex-wrap items-center gap-2"
+                  >
+                    <Select
+                      v-model:value="rule.field"
+                      data-testid="controls-rule-field"
+                      style="width: 160px"
+                      :disabled="!canManage"
+                      :options="
+                        allFieldKeys.map((k) => ({
+                          value: k,
+                          label: t(`page.teacherHomepage.fields.${k}`),
+                        }))
+                      "
+                    />
+                    <Checkbox v-model:checked="rule.hidden" :disabled="!canManage">
+                      {{ t('page.teacherHomepage.controls.hidden') }}
+                    </Checkbox>
+                    <Input
+                      v-if="!rule.hidden"
+                      v-model:value="rule.text"
+                      style="max-width: 260px"
+                      :disabled="!canManage"
+                      :placeholder="t('page.teacherHomepage.controls.overrideText')"
+                    />
+                    <Button
+                      v-if="canManage"
+                      size="small"
+                      danger
+                      @click="ctrlForm.rules.splice(idx, 1)"
+                    >
+                      {{ t('page.common.delete') }}
+                    </Button>
+                  </div>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                  <strong>{{ t('page.teacherHomepage.controls.overridePhoto') }}:</strong>
+                  <label v-if="canManage" class="ant-btn ant-btn-sm inline-flex cursor-pointer items-center">
+                    {{ t('page.teacherHomepage.controls.uploadPhoto') }}
+                    <input
+                      type="file"
+                      data-testid="controls-override-photo-input"
+                      accept="image/jpeg,image/png"
+                      class="hidden"
+                      :disabled="ctrlUploading"
+                      @change="onUploadOverridePhoto"
+                    />
+                  </label>
+                  <Button
+                    v-if="canManage && ctrlForm.override_photo_asset_id"
+                    size="small"
+                    danger
+                    @click="
+                      ctrlForm.override_photo_asset_id = '';
+                      ctrlForm.clear_override_photo = true
+                    "
+                  >
+                    {{ t('page.teacherHomepage.controls.clearPhoto') }}
+                  </Button>
+                  <span v-if="ctrlForm.override_photo_asset_id" class="text-xs text-muted-foreground">
+                    {{
+                      t('page.teacherHomepage.controls.photoReady', {
+                        id: ctrlForm.override_photo_asset_id,
+                      })
+                    }}
+                  </span>
+                </div>
+
+                <ReasonInput v-if="canManage" v-model="ctrlForm.reason" />
+
+                <div>
+                  <Button
+                    v-if="canManage"
+                    type="primary"
+                    :loading="saveControlsMut.isPending.value || ctrlUploading"
+                    @click="onSaveControls"
+                  >
+                    {{ t('page.teacherHomepage.controls.save') }}
+                  </Button>
+                </div>
+              </div>
+            </Card>
+          </LoadState>
+        </div>
+      </TabPane>
+
+      <TabPane key="runs" :tab="t('page.teacherHomepage.tabs.runs')">
+        <LoadState
+          :status="runsQuery.error.value ? 'error' : runsQuery.data.value ? 'ready' : 'loading'"
+          :error="runsQuery.error.value ? errorCode(runsQuery.error.value) : ''"
+          @retry="runsQuery.refetch()"
+        >
+          <div v-if="runsQuery.data.value" class="flex flex-col gap-4">
+            <Row :gutter="[16, 16]">
+              <Col :xs="12" :sm="8">
+                <Card size="small">
+                  <Statistic
+                    :title="t('page.teacherHomepage.runs.matched')"
+                    :value="runsQuery.data.value.matched_count"
+                  />
+                </Card>
+              </Col>
+              <Col :xs="12" :sm="8">
+                <Card size="small">
+                  <Statistic
+                    :title="t('page.teacherHomepage.runs.unmatched')"
+                    :value="runsQuery.data.value.unmatched_count"
+                  />
+                </Card>
+              </Col>
+            </Row>
+
+            <Card v-if="canRefresh" size="small">
+              <div class="flex flex-col gap-3">
+                <Alert v-if="runNotice" type="success" show-icon :message="runNotice" />
+                <Alert v-if="runError" type="error" show-icon :message="runError" />
+                <Space wrap>
+                  <Select
+                    v-model:value="triggerMode"
+                    style="width: 150px"
+                    :options="[
+                      { value: 'incremental', label: t('page.teacherHomepage.runs.modeIncremental') },
+                      { value: 'full', label: t('page.teacherHomepage.runs.modeFull') },
+                    ]"
+                  />
+                  <Select
+                    v-model:value="triggerSiteId"
+                    style="min-width: 200px"
+                    :options="[
+                      { value: '', label: t('page.teacherHomepage.runs.allSites') },
+                      ...(sitesQuery.data.value?.items ?? []).map((s) => ({
+                        value: s.id,
+                        label: `${s.name} (${s.code})`,
+                      })),
+                    ]"
+                  />
+                  <Button
+                    type="primary"
+                    :loading="triggerMut.isPending.value"
+                    @click="onTriggerRefresh"
+                  >
+                    {{ t('page.teacherHomepage.runs.trigger') }}
+                  </Button>
+                </Space>
+                <ReasonInput v-model="triggerReason" />
+              </div>
+            </Card>
+
+            <Table
+              :columns="runColumns"
+              :data-source="runsQuery.data.value.items"
+              row-key="id"
+              :pagination="false"
+              size="small"
+            >
+              <template #bodyCell="{ column, record }">
+                <template v-if="column.key === 'status'">
+                  <Tag
+                    :color="
+                      record.status === 'succeeded'
+                        ? 'green'
+                        : record.status === 'failed' || record.status === 'timed_out'
+                          ? 'red'
+                          : 'blue'
+                    "
+                  >
+                    {{ record.status }}
+                  </Tag>
+                </template>
+                <template v-else-if="column.key === 'mode'">
+                  {{ record.mode }} / {{ record.trigger }}
+                </template>
+                <template v-else-if="column.key === 'counts'">
+                  {{ record.matched_count }} / {{ record.unmatched_count }}
+                </template>
+                <template v-else-if="column.key === 'duration'">
+                  {{ record.duration_ms }}
+                </template>
+                <template v-else-if="column.key === 'failure_reason'">
+                  <code>{{ record.failure_reason || '-' }}</code>
+                </template>
+                <template v-else-if="column.key === 'requested_at'">
+                  {{ format.dateTime(record.requested_at) }}
+                </template>
+              </template>
+            </Table>
+          </div>
+        </LoadState>
+      </TabPane>
+    </Tabs>
+
+    <Modal
+      v-model:open="siteModalOpen"
+      :title="
+        editingSite ? t('page.teacherHomepage.sites.edit') : t('page.teacherHomepage.sites.add')
+      "
+      :confirm-loading="saveSiteMut.isPending.value"
+      @ok="onSaveSite"
+    >
+      <div class="flex flex-col gap-3">
+        <label class="grid gap-1 text-sm">
+          <span>{{ t('page.teacherHomepage.sites.code') }}</span>
+          <Input v-model:value="siteForm.code" :disabled="!!editingSite" placeholder="main-faculty" />
+        </label>
+        <label class="grid gap-1 text-sm">
+          <span>{{ t('page.teacherHomepage.sites.name') }}</span>
+          <Input v-model:value="siteForm.name" />
+        </label>
+        <label class="grid gap-1 text-sm">
+          <span>{{ t('page.teacherHomepage.sites.baseUrl') }}</span>
+          <Input v-model:value="siteForm.base_url" placeholder="https://faculty.example.edu/" />
+        </label>
+        <label class="grid gap-1 text-sm">
+          <span>{{ t('page.teacherHomepage.sites.adapterKey') }}</span>
+          <Input v-model:value="siteForm.adapter_key" />
+        </label>
+        <Space>
+          <span>{{ t('page.teacherHomepage.sites.enabled') }}</span>
+          <Switch v-model:checked="siteForm.enabled" />
+          <span>{{ t('page.teacherHomepage.sites.scheduleEnabled') }}</span>
+          <Switch v-model:checked="siteForm.schedule_enabled" />
+        </Space>
+        <template v-if="siteForm.schedule_enabled">
+          <label class="grid gap-1 text-sm">
+            <span>{{ t('page.teacherHomepage.sites.scheduleDays') }}</span>
+            <Input v-model:value="siteForm.schedule_days" />
+          </label>
+          <div class="grid grid-cols-2 gap-2">
+            <label class="grid gap-1 text-sm">
+              <span>{{ t('page.teacherHomepage.sites.scheduleStart') }}</span>
+              <InputNumber v-model:value="siteForm.schedule_start_minute" :min="0" :max="1439" />
+            </label>
+            <label class="grid gap-1 text-sm">
+              <span>{{ t('page.teacherHomepage.sites.scheduleWindow') }}</span>
+              <InputNumber v-model:value="siteForm.schedule_window_minutes" :min="15" :max="720" />
+            </label>
+          </div>
+          <label class="grid gap-1 text-sm">
+            <span>{{ t('page.teacherHomepage.sites.scheduleTimezone') }}</span>
+            <Input v-model:value="siteForm.schedule_timezone" />
+          </label>
+        </template>
+        <ReasonInput v-model="siteForm.reason" />
+      </div>
+    </Modal>
+
+    <Modal
+      v-model:open="decideModalOpen"
+      :title="t(`page.teacherHomepage.matches.${decideAction}`)"
+      :confirm-loading="decideMut.isPending.value"
+      @ok="onConfirmDecision"
+    >
+      <div class="flex flex-col gap-3">
+        <label v-if="decideAction === 'bind'" class="grid gap-1 text-sm">
+          <span>{{ t('page.teacherHomepage.matches.selectTeacher') }}</span>
+          <Select
+            v-model:value="decideTeacherId"
+            show-search
+            option-filter-prop="label"
+            :options="
+              (teachersQuery.data.value ?? []).map((x) => ({
+                value: x.id,
+                label: `${x.name} (${x.short_code})`,
+              }))
+            "
+          />
+        </label>
+        <ReasonInput v-model="decideReason" />
+      </div>
+    </Modal>
+  </AdminPage>
+</template>

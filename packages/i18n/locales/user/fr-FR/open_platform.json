@@ -81,5 +81,6 @@
   "openPlatform.authorizedApps.subtitle": "Consultez et révoquez les applications tierces autorisées",
   "openPlatform.authorizedApps.empty": "Aucune application tierce autorisée",
   "openPlatform.authorizedApps.revoke": "Révoquer l'accès",
-  "openPlatform.authorizedApps.revoked": "Accès de l'application révoqué"
+  "openPlatform.authorizedApps.revoked": "Accès de l'application révoqué",
+  "openPlatform.scopes.schedule:read": "Lire votre emploi du temps personnel"
 }

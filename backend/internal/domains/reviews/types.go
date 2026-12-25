@@ -92,11 +92,12 @@ func (c ReviewContent) valid(reply bool) bool {
 }
 
 type NewReview struct {
-	Kind       string   `json:"kind" enum:"course,mentor"`
-	TargetKind string   `json:"target_kind" enum:"course,teacher"`
-	TargetID   string   `json:"target_id" format:"uuid"`
-	TermID     string   `json:"term_id" format:"uuid"`
-	TeacherIDs []string `json:"teacher_ids,omitempty" maxItems:"50" nullable:"false"`
+	Kind             string   `json:"kind" enum:"course,mentor"`
+	TargetKind       string   `json:"target_kind" enum:"course,teacher"`
+	TargetID         string   `json:"target_id" format:"uuid"`
+	TermID           string   `json:"term_id" format:"uuid"`
+	TeacherIDs       []string `json:"teacher_ids,omitempty" maxItems:"50" nullable:"false"`
+	EnrollmentStatus string   `json:"enrollment_status,omitempty" enum:"enrolled,not_enrolled,unknown"`
 	ReviewContent
 }
 type ReviewReply struct {
@@ -147,11 +148,13 @@ type Review struct {
 	ParentID         string         `json:"parent_id,omitempty" format:"uuid"`
 	TermID           string         `json:"term_id,omitempty" format:"uuid"`
 	TeacherIDs       []string       `json:"teacher_ids" nullable:"false"`
-	Signed           bool           `json:"signed"`
-	TeacherReply     bool           `json:"teacher_reply"`
-	TeacherID        string         `json:"teacher_id,omitempty" format:"uuid"`
-	TeacherName      string         `json:"teacher_name,omitempty"`
-	Author           *PublicAuthor  `json:"author,omitempty"`
+	Signed             bool           `json:"signed"`
+	TeacherReply       bool           `json:"teacher_reply"`
+	TeacherID          string         `json:"teacher_id,omitempty" format:"uuid"`
+	TeacherName        string         `json:"teacher_name,omitempty"`
+	EnrollmentStatus   string         `json:"enrollment_status,omitempty" enum:"enrolled,not_enrolled,unknown"`
+	EnrollmentVerified bool           `json:"enrollment_verified"`
+	Author             *PublicAuthor  `json:"author,omitempty"`
 	Mine             bool           `json:"mine"`
 	Title            string         `json:"title"`
 	Body             string         `json:"body"`
@@ -212,12 +215,17 @@ type ReviewTeacher struct {
 	ShortCode string `json:"short_code"`
 }
 type Composer struct {
-	Eligible bool            `json:"eligible"`
-	TargetID string          `json:"target_id" format:"uuid"`
-	Terms    []academic.Term `json:"terms" nullable:"false"`
-	Teachers []ReviewTeacher `json:"teachers" nullable:"false"`
-	DraftIDs []string        `json:"draft_ids" nullable:"false"`
-	EntryIDs []string        `json:"entry_ids" nullable:"false"`
+	Eligible             bool            `json:"eligible"`
+	TargetID             string          `json:"target_id" format:"uuid"`
+	Terms                []academic.Term `json:"terms" nullable:"false"`
+	Teachers             []ReviewTeacher `json:"teachers" nullable:"false"`
+	DraftIDs             []string        `json:"draft_ids" nullable:"false"`
+	EntryIDs             []string        `json:"entry_ids" nullable:"false"`
+	EnrolledTermID       string          `json:"enrolled_term_id,omitempty" format:"uuid"`
+	EnrolledTeacherIDs   []string        `json:"enrolled_teacher_ids" nullable:"false"`
+	EnrollmentStatus     string          `json:"enrollment_status,omitempty" enum:"enrolled,not_enrolled,unknown"`
+	EnrollmentVerified   bool            `json:"enrollment_verified"`
+	EnrollmentSyncActive bool            `json:"enrollment_sync_active"`
 }
 
 func decode[T any](data []byte, err error) (T, error) {

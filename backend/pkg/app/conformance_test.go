@@ -880,8 +880,8 @@ func TestConformanceGenericPlans(t *testing.T) {
  SELECT id,'system','account','identity','account','account.closure_requested',now()-i*interval '1 hour' FROM identity.users CROSS JOIN generate_series(1,3500)i;
  WITH authors AS (INSERT INTO identity.users(username,display_name)
  SELECT 'reviewer'||i,'Reviewer' FROM generate_series(0,99)i RETURNING id,username)
- INSERT INTO core.reviews(short_code,school_id,kind,target_kind,target_id,author_id,term_id,body,state,ratings)
- SELECT c.short_code,r.school_id,r.kind,r.target_kind,c.id,u.id,r.term_id,'Review','published',r.ratings
+ INSERT INTO core.reviews(short_code,school_id,kind,target_kind,target_id,author_id,term_id,enrollment_status,enrollment_verified,body,state,ratings)
+ SELECT c.short_code,r.school_id,r.kind,r.target_kind,c.id,u.id,r.term_id,r.enrollment_status,r.enrollment_verified,'Review','published',r.ratings
  FROM core.reviews r JOIN core.courses c ON c.school_id=r.school_id AND c.course_code LIKE 'TEST%'
  JOIN authors u ON u.username='reviewer'||(c.short_code::bigint % 100);
  INSERT INTO identity.sessions(user_id,token_hash,csrf_token,expires_at)

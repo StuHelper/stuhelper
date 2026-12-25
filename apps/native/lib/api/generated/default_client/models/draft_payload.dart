@@ -2,6 +2,7 @@
 
 import 'package:json_annotation/json_annotation.dart';
 
+import 'draft_payload_enrollment_status.dart';
 import 'draft_ratings.dart';
 import 'grade.dart';
 
@@ -13,6 +14,7 @@ class DraftPayload {
     this.assessmentMethod,
     this.body,
     this.disclosures,
+    this.enrollmentStatus,
     this.grade,
     this.ratings,
     this.signed,
@@ -31,6 +33,15 @@ class DraftPayload {
 
   @JsonKey(disallowNullValue: true, includeIfNull: false)
   final List<String>? disclosures;
+
+  @JsonKey(
+    name: "enrollment_status",
+    disallowNullValue: true,
+    includeIfNull: false,
+    fromJson: DraftPayload._read_enrollmentStatus,
+    toJson: DraftPayload._write_enrollmentStatus,
+  )
+  final DraftPayloadEnrollmentStatus? enrollmentStatus;
 
   @JsonKey(
     explicitJsonNullWhenNonNullField: true,
@@ -53,6 +64,11 @@ class DraftPayload {
 
   @JsonKey(disallowNullValue: true, includeIfNull: false)
   final String? title;
+
+  static DraftPayloadEnrollmentStatus? _read_enrollmentStatus(Object? value) =>
+      value == null ? null : DraftPayloadEnrollmentStatus.fromJson(value);
+
+  static Object? _write_enrollmentStatus(DraftPayloadEnrollmentStatus? value) => value?.toJson();
 
   static Grade? _read_grade(Object? value) => Grade.fromJson(value);
 

@@ -210,8 +210,8 @@ func TestFinalizeAccountClosures(t *testing.T) {
 
 	// Author a review linked to expiredUID to prove FK integrity survives tombstoning.
 	var reviewID string
-	if err := owner.QueryRow(ctx, `INSERT INTO core.reviews(short_code,school_id,kind,target_kind,target_id,term_id,author_id,signed,state,title,body,ratings)
-		SELECT '9123456789', c.school_id, 'course', 'course', c.id, tm.id, $1::uuid, false, 'published', 'Kept', 'Body', '{"recommendation":4,"quality":4,"difficulty":3,"workload":3,"grading":4}'::jsonb
+	if err := owner.QueryRow(ctx, `INSERT INTO core.reviews(short_code,school_id,kind,target_kind,target_id,term_id,author_id,signed,enrollment_status,state,title,body,ratings)
+		SELECT '9123456789', c.school_id, 'course', 'course', c.id, tm.id, $1::uuid, false, 'unknown', 'published', 'Kept', 'Body', '{"recommendation":4,"quality":4,"difficulty":3,"workload":3,"grading":4}'::jsonb
 		FROM core.courses c JOIN core.terms tm ON tm.school_id=c.school_id LIMIT 1 RETURNING id::text`, expiredUID).Scan(&reviewID); err != nil {
 		t.Fatal(err)
 	}

@@ -511,7 +511,7 @@ export class HttpClient {
     const signal = AbortSignal.any([abort, session])
     const url = this.safeURL(
       path,
-      /^\/api\/v1\/(?:(?:[a-z0-9_-]+\/)+(?:files\/[0-9a-f-]+\/preview|images\/[0-9a-f-]+(?:\/preview)?)|admin\/profiles\/[0-9a-f-]+\/pending-avatar)$/,
+      /^\/api\/v1\/(?:(?:[a-z0-9_-]+\/)+(?:files\/[0-9a-f-]+\/preview|images\/[0-9a-f-]+(?:\/preview)?)|admin\/profiles\/[0-9a-f-]+\/pending-avatar|admin\/teacher-homepage\/requests\/[0-9a-f-]+\/photo|schools\/[a-z0-9-]+\/teachers\/[1-9]\d{9}\/homepage\/photo)$/,
     )
     const response = await this.guarded(
       () =>
@@ -578,7 +578,7 @@ export class HttpClient {
     const signal = AbortSignal.any([abort, session])
     const url = this.safeURL(
       path,
-      /^\/api\/v1\/admin\/feedback\/tickets\/[0-9a-f-]+\/attachments\/[0-9a-f-]+$/,
+      /^\/api\/v1\/(?:admin\/feedback\/tickets\/[0-9a-f-]+\/attachments\/[0-9a-f-]+|me\/schedule\/terms\/[0-9a-f-]+\/calendar\.ics)$/,
     )
     const response = await this.guarded(
       () =>

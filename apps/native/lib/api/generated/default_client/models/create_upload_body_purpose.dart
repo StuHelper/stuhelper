@@ -9,7 +9,8 @@ enum CreateUploadBodyPurpose {
   resourceFile("resource_file"),
   communityImage("community_image"),
   profileAvatar("profile_avatar"),
-  feedbackAttachment("feedback_attachment");
+  feedbackAttachment("feedback_attachment"),
+  teacherHomepageImage("teacher_homepage_image");
 
   const CreateUploadBodyPurpose(this.value);
 

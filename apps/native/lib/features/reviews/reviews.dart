@@ -28,6 +28,16 @@ Widget reviewTile(
         r.author?.displayName ?? c.tr('academic.author.anonymous'),
         r.termName,
         ...r.teacherNames,
+        if (r.kind == ReviewKind.course && r.enrollmentStatus != null)
+          c.tr(
+            r.enrollmentStatus == ReviewEnrollmentStatus.enrolled
+                ? (r.enrollmentVerified
+                      ? 'academic.enrollment.badge.verified'
+                      : 'academic.enrollment.badge.selfReported')
+                : (r.enrollmentStatus == ReviewEnrollmentStatus.notEnrolled
+                      ? 'academic.enrollment.badge.notEnrolled'
+                      : 'academic.enrollment.badge.unknown'),
+          ),
       ].join(' · '),
       r.body,
       for (final append in r.appends) '+ ${append.body}',

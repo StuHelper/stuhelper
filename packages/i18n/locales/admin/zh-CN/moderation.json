@@ -174,5 +174,8 @@
   "page.moderation.taskKind.profile_nickname": "昵称审核",
   "page.moderation.currentVersion": "当前版本",
   "page.moderation.editHistory": "修改历史",
-  "page.moderation.noEditHistory": "暂无编辑窗口历史快照"
+  "page.moderation.noEditHistory": "暂无编辑窗口历史快照",
+  "page.moderation.modules.teacher_homepage": "教师官方主页",
+  "page.moderation.taskKind.teacher_homepage_request": "教师主页自助申请",
+  "page.moderation.taskKind.teacher_homepage_complaint": "教师主页投诉"
 }

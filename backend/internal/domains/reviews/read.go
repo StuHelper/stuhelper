@@ -3,10 +3,12 @@ package reviews
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/StuHelper/stuhelper/backend/internal/academic"
+	"github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -28,7 +30,7 @@ func (s Service) Target(ctx context.Context, school, kind, id, code string) (sql
 	return s.Q.ReviewTarget(ctx, sqlc.ReviewTargetParams{School: school, Kind: kind, ID: id, Code: code})
 }
 
-func (s Service) Composer(ctx context.Context, school, kind, id, code string) (Composer, error) {
+func (s Service) Composer(ctx context.Context, school, kind, id, code string, api *appcore.API) (Composer, error) {
 	target, err := s.Target(ctx, school, kind, id, code)
 	if err != nil {
 		return Composer{}, err
@@ -38,9 +40,55 @@ func (s Service) Composer(ctx context.Context, school, kind, id, code string) (C
 		return c, err
 	}
 	c.TargetID = target.ID
+	c.EnrolledTeacherIDs = []string{}
 	c.Terms, err = academic.Terms(ctx, s.Q, school, false)
+	if err != nil {
+		return c, err
+	}
 	c.Eligible = len(c.Terms) > 0
-	return c, err
+	if kind == "course" {
+		c.EnrollmentStatus = "unknown"
+		var syncComplete bool
+		if api != nil && api.AcademicEnrollmentSyncer() != nil && api.Pool() != nil {
+			c.EnrollmentSyncActive = true
+			if res, ok, syncErr := api.FetchAcademicEnrollments(ctx, s.UID, target.SchoolID, ""); ok && syncErr == nil && res.Authorized {
+				txErr := pgx.BeginFunc(ctx, api.Pool(), func(tx pgx.Tx) error {
+					if err := appcore.LockUserInTx(ctx, tx, s.UID, appcore.UserAllowClosing); err != nil {
+						return err
+					}
+					if _, err := sqlc.New(tx).LockSchoolShare(ctx, school); err != nil {
+						return err
+					}
+					_, err := appcore.SyncUserEnrollments(ctx, tx, s.UID, target.SchoolID, res)
+					return err
+				})
+				if txErr == nil && res.Complete {
+					syncComplete = true
+				}
+			}
+		}
+		latest, lerr := s.Q.LatestUserCourseEnrollment(ctx, sqlc.LatestUserCourseEnrollmentParams{
+			Uid:      s.UID,
+			Sid:      target.SchoolID,
+			CourseID: target.ID,
+		})
+		if lerr == nil {
+			c.EnrolledTermID = latest.TermID
+			if latest.TeacherIds != nil {
+				c.EnrolledTeacherIDs = latest.TeacherIds
+			}
+			c.EnrollmentStatus = "enrolled"
+			c.EnrollmentVerified = latest.Source == "synced"
+		} else if errors.Is(lerr, pgx.ErrNoRows) {
+			if syncComplete {
+				c.EnrollmentStatus = "not_enrolled"
+				c.EnrollmentVerified = true
+			}
+		} else {
+			return c, lerr
+		}
+	}
+	return c, nil
 }
 
 type Position struct {

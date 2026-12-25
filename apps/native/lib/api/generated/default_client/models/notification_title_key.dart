@@ -33,7 +33,9 @@ enum NotificationTitleKey {
   profileNicknameRejected("profile.nickname_rejected"),
   reportResolved("report.resolved"),
   systemRoleGranted("system.role_granted"),
-  systemRoleRevoked("system.role_revoked");
+  systemRoleRevoked("system.role_revoked"),
+  teacherHomepageRequestApproved("teacher_homepage.request_approved"),
+  teacherHomepageRequestRejected("teacher_homepage.request_rejected");
 
   const NotificationTitleKey(this.value);
 

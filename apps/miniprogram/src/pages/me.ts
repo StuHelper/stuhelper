@@ -16,6 +16,7 @@ Page(
         member: session.principal?.display_name,
         links: [
           ...menu([
+            'schedule',
             'profile',
             'devices',
             'notifications',

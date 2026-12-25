@@ -2,6 +2,7 @@
 
 import 'package:json_annotation/json_annotation.dart';
 
+import 'composer_enrollment_status.dart';
 import 'review_teacher.dart';
 import 'term.dart';
 
@@ -12,6 +13,11 @@ class Composer {
   const Composer({
     required this.draftIds,
     required this.eligible,
+    required this.enrolledTeacherIds,
+    this.enrolledTermId,
+    this.enrollmentStatus,
+    required this.enrollmentSyncActive,
+    required this.enrollmentVerified,
     required this.entryIds,
     required this.targetId,
     required this.teachers,
@@ -26,6 +32,27 @@ class Composer {
   @JsonKey(required: true, disallowNullValue: true)
   final bool eligible;
 
+  @JsonKey(name: "enrolled_teacher_ids", required: true, disallowNullValue: true)
+  final List<String> enrolledTeacherIds;
+
+  @JsonKey(name: "enrolled_term_id", disallowNullValue: true, includeIfNull: false)
+  final String? enrolledTermId;
+
+  @JsonKey(
+    name: "enrollment_status",
+    disallowNullValue: true,
+    includeIfNull: false,
+    fromJson: Composer._read_enrollmentStatus,
+    toJson: Composer._write_enrollmentStatus,
+  )
+  final ComposerEnrollmentStatus? enrollmentStatus;
+
+  @JsonKey(name: "enrollment_sync_active", required: true, disallowNullValue: true)
+  final bool enrollmentSyncActive;
+
+  @JsonKey(name: "enrollment_verified", required: true, disallowNullValue: true)
+  final bool enrollmentVerified;
+
   @JsonKey(name: "entry_ids", required: true, disallowNullValue: true)
   final List<String> entryIds;
 
@@ -37,6 +64,11 @@ class Composer {
 
   @JsonKey(required: true, disallowNullValue: true)
   final List<Term> terms;
+
+  static ComposerEnrollmentStatus? _read_enrollmentStatus(Object? value) =>
+      value == null ? null : ComposerEnrollmentStatus.fromJson(value);
+
+  static Object? _write_enrollmentStatus(ComposerEnrollmentStatus? value) => value?.toJson();
 
   Map<String, Object?> toJson() => _$ComposerToJson(this);
 }

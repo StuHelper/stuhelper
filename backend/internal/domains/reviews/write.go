@@ -46,8 +46,23 @@ func (w Writer) visible(ctx context.Context, r Review) error {
 }
 
 func (w Writer) Create(ctx context.Context, school string, in NewReview) (Review, error) {
+	return w.CreateWithSync(ctx, school, in, nil)
+}
+
+func (w Writer) CreateWithSync(ctx context.Context, school string, in NewReview, syncRes *appcore.EnrollmentSyncResult) (Review, error) {
 	if (in.Kind == "course") != (in.TargetKind == "course") || !in.valid(false) || in.TermID == "" {
 		return Review{}, ErrInvalid
+	}
+	if in.Kind != "course" {
+		if in.EnrollmentStatus != "" {
+			return Review{}, ErrInvalid
+		}
+	} else {
+		switch in.EnrollmentStatus {
+		case "", "enrolled", "not_enrolled", "unknown":
+		default:
+			return Review{}, ErrInvalid
+		}
 	}
 	if w.api != nil {
 		if prob := w.api.CheckEligibility(ctx, appcore.EligibilityInput{
@@ -82,8 +97,62 @@ func (w Writer) Create(ctx context.Context, school string, in NewReview) (Review
 	if !valid {
 		return Review{}, ErrInvalid
 	}
+	var enrollStatus string
+	var enrollVerified bool
+	if in.Kind == "course" {
+		syncApplied := false
+		if syncRes != nil && syncRes.Authorized {
+			if sub, serr := w.Tx.Begin(ctx); serr == nil {
+				if _, uerr := appcore.SyncUserEnrollments(ctx, sub, w.UID, target.SchoolID, *syncRes); uerr == nil {
+					if cerr := sub.Commit(ctx); cerr == nil {
+						syncApplied = true
+					}
+				} else {
+					_ = sub.Rollback(ctx)
+				}
+			}
+		}
+		chk, cerr := w.Q.CheckUserCourseEnrollment(ctx, sqlc.CheckUserCourseEnrollmentParams{
+			Uid:      w.UID,
+			Sid:      target.SchoolID,
+			CourseID: target.ID,
+			TermID:   in.TermID,
+		})
+		if cerr != nil {
+			return Review{}, cerr
+		}
+		switch {
+		case syncApplied && syncRes.Authorized && syncRes.Complete:
+			enrollVerified = true
+			if chk.HasSynced {
+				enrollStatus = "enrolled"
+			} else {
+				enrollStatus = "not_enrolled"
+			}
+		case chk.HasSynced:
+			enrollStatus = "enrolled"
+			enrollVerified = true
+		default:
+			enrollVerified = false
+			switch in.EnrollmentStatus {
+			case "":
+				if chk.HasManual {
+					enrollStatus = "enrolled"
+				} else {
+					enrollStatus = "unknown"
+				}
+			case "not_enrolled", "unknown":
+				enrollStatus = in.EnrollmentStatus
+			case "enrolled":
+				if !chk.HasManual {
+					return Review{}, ErrInvalid
+				}
+				enrollStatus = "enrolled"
+			}
+		}
+	}
 	return w.insert(ctx, Review{Kind: in.Kind, School: school, SchoolID: target.SchoolID, CampusID: target.CampusID, TargetKind: in.TargetKind,
-		TargetID: target.ID, TeacherIDs: in.TeacherIDs, TermID: in.TermID}, in.ReviewContent)
+		TargetID: target.ID, TeacherIDs: in.TeacherIDs, TermID: in.TermID, EnrollmentStatus: enrollStatus, EnrollmentVerified: enrollVerified}, in.ReviewContent)
 }
 
 func (w Writer) Reply(ctx context.Context, code string, in ReviewReply) (Review, error) {
@@ -219,6 +288,7 @@ func (w Writer) insert(ctx context.Context, r Review, c ReviewContent) (Review, 
 		return sqlc.New(sp).CreateReview(ctx, sqlc.CreateReviewParams{Sid: r.SchoolID, Campus: r.CampusID, Code: code,
 			Kind: r.Kind, TargetKind: r.TargetKind, Target: r.TargetID, Root: r.RootID, Parent: r.ParentID, Term: r.TermID, Uid: w.UID,
 			Signed: c.Signed, TeacherReply: r.TeacherReply, TeacherID: r.TeacherID,
+			EnrollmentStatus: r.EnrollmentStatus, EnrollmentVerified: r.EnrollmentVerified,
 			Title: c.Title, Body: c.Body, Ratings: ratings, Grade: grade, Method: c.AssessmentMethod, Disclosures: c.Disclosures, State: r.State})
 	})
 	if err != nil {

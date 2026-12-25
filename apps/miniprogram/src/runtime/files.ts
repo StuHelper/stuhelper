@@ -109,7 +109,7 @@ export class PreviewFiles {
     if (
       url.origin !== new URL(origin).origin ||
       !path.startsWith('/api/v1/') ||
-      !/^\/api\/v1\/(?:[\w-]+\/)+(?:files\/[\w-]+\/(?:preview|download)|images\/[\w-]+(?:\/preview)?)$/.test(
+      !/^\/api\/v1\/(?:(?:[\w-]+\/)+(?:files\/[\w-]+\/(?:preview|download)|images\/[\w-]+(?:\/preview)?)|schools\/[a-z0-9-]+\/teachers\/[1-9]\d{9}\/homepage\/photo|admin\/teacher-homepage\/requests\/[0-9a-f-]+\/photo)$/.test(
         url.pathname,
       ) ||
       url.pathname + url.search !== path ||

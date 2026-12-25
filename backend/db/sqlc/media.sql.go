@@ -215,7 +215,7 @@ WITH ref AS (UPDATE core.media_blobs SET ref_count=ref_count+1,state='ready',upd
     AND state IN ('ready','uploading')
  RETURNING id, storage_driver, object_key, sha256, size_bytes, mime_type, ref_count, state, created_at, updated_at,CASE WHEN old.state='uploading' THEN pg_notify('stuhelper_media_blob',storage_driver||':'||sha256) END)
  INSERT INTO core.media_assets(owner_id,blob_id,purpose,filename,mime_type,size_bytes,sha256,state)
-    SELECT $1::text::uuid,id,$2::text,$3::text,
+    SELECT nullif($1::text,'')::uuid,id,$2::text,$3::text,
     $4::text,size_bytes,sha256,'staging' FROM ref RETURNING id::text
 `
 
@@ -309,6 +309,38 @@ func (q *Queries) CreateMediaUpload(ctx context.Context, arg CreateMediaUploadPa
 	return err
 }
 
+const createSystemMediaAsset = `-- name: CreateSystemMediaAsset :one
+WITH ref AS (UPDATE core.media_blobs SET ref_count=ref_count+1,state='ready',updated_at=now() WHERE id=$6::text::uuid
+    AND state IN ('ready','uploading')
+ RETURNING id, storage_driver, object_key, sha256, size_bytes, mime_type, ref_count, state, created_at, updated_at,CASE WHEN old.state='uploading' THEN pg_notify('stuhelper_media_blob',storage_driver||':'||sha256) END)
+ INSERT INTO core.media_assets(owner_id,blob_id,purpose,filename,mime_type,size_bytes,sha256,state,module,target_id)
+    SELECT NULL,id,$1::text,$2::text,
+    $3::text,size_bytes,sha256,'active',$4::text,$5::text::uuid FROM ref RETURNING id::text
+`
+
+type CreateSystemMediaAssetParams struct {
+	Purpose  string `json:"purpose"`
+	Filename string `json:"filename"`
+	Mime     string `json:"mime"`
+	Module   string `json:"module"`
+	TargetID string `json:"target_id"`
+	Blob     string `json:"blob"`
+}
+
+func (q *Queries) CreateSystemMediaAsset(ctx context.Context, arg CreateSystemMediaAssetParams) (string, error) {
+	row := q.db.QueryRow(ctx, createSystemMediaAsset,
+		arg.Purpose,
+		arg.Filename,
+		arg.Mime,
+		arg.Module,
+		arg.TargetID,
+		arg.Blob,
+	)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
 const expireMediaUploads = `-- name: ExpireMediaUploads :execrows
 DELETE FROM core.media_uploads WHERE ctid=ANY(ARRAY(
  SELECT ctid FROM core.media_uploads WHERE cleaned AND updated_at<now()-interval '1 day' ORDER BY updated_at LIMIT 1000
@@ -330,6 +362,10 @@ WITH candidates AS (
  AND NOT EXISTS (SELECT FROM core.community_post_images i WHERE i.media_asset_id=a.id)
  AND NOT EXISTS (SELECT FROM identity.users u WHERE u.avatar_asset_id=a.id OR u.pending_avatar_asset_id=a.id)
  AND NOT EXISTS (SELECT FROM platform.feedback_attachments fa WHERE fa.media_asset_id=a.id)
+ AND NOT EXISTS (SELECT FROM core.teacher_homepage_profiles p WHERE p.photo_asset_id=a.id)
+ AND NOT EXISTS (SELECT FROM core.teacher_homepage_body_assets ba WHERE ba.media_asset_id=a.id)
+ AND NOT EXISTS (SELECT FROM core.teacher_homepage_controls c WHERE c.override_photo_asset_id=a.id)
+ AND NOT EXISTS (SELECT FROM core.teacher_homepage_request_assets ra WHERE ra.media_asset_id=a.id)
  ORDER BY created_at,id LIMIT 200 FOR UPDATE SKIP LOCKED),
  released AS (UPDATE core.media_assets SET state='deleted',updated_at=now() WHERE id IN (SELECT id FROM candidates)
     RETURNING blob_id),
@@ -485,12 +521,16 @@ func (q *Queries) NewUploadID(ctx context.Context) (string, error) {
 const releaseMediaAssets = `-- name: ReleaseMediaAssets :exec
 WITH released AS (UPDATE core.media_assets a SET state='deleted',updated_at=now()
  WHERE ($1::text='' OR a.owner_id=$1::text::uuid) AND (
-   ($2::text='' AND (a.state='staging' OR (a.state='active' AND a.module IN ('community','resources','identity'))))
+   ($2::text='' AND (a.state='staging' OR (a.state='active' AND a.module IN ('community','resources','identity','teacher_homepage'))))
    OR (a.state='active' AND a.module=$2::text AND a.target_id=ANY($3::text[]::uuid[])))
  AND NOT EXISTS (SELECT FROM core.resource_files f WHERE f.media_asset_id=a.id)
  AND NOT EXISTS (SELECT FROM core.community_post_images i WHERE i.media_asset_id=a.id)
  AND NOT EXISTS (SELECT FROM identity.users u WHERE u.avatar_asset_id=a.id OR u.pending_avatar_asset_id=a.id)
  AND NOT EXISTS (SELECT FROM platform.feedback_attachments fa WHERE fa.media_asset_id=a.id)
+ AND NOT EXISTS (SELECT FROM core.teacher_homepage_profiles p WHERE p.photo_asset_id=a.id)
+ AND NOT EXISTS (SELECT FROM core.teacher_homepage_body_assets ba WHERE ba.media_asset_id=a.id)
+ AND NOT EXISTS (SELECT FROM core.teacher_homepage_controls c WHERE c.override_photo_asset_id=a.id)
+ AND NOT EXISTS (SELECT FROM core.teacher_homepage_request_assets ra WHERE ra.media_asset_id=a.id)
  RETURNING blob_id),
 counts AS (SELECT blob_id,count(*) n FROM released GROUP BY blob_id),
  locked AS MATERIALIZED (
