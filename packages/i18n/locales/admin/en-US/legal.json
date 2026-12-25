@@ -26,6 +26,7 @@
   "legal.readyToPublish": "All 8 locales validated and ready to publish",
   "legal.addVariable": "Add variable",
   "legal.editVariable": "Edit variable",
+  "legal.deleteVariable": "Delete variable",
   "legal.varKey": "Key",
   "legal.varValue": "Value",
   "legal.varDesc": "Description",

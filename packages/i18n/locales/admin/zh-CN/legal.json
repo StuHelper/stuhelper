@@ -26,6 +26,7 @@
   "legal.readyToPublish": "全部 8 语种校验通过，可以原子发布",
   "legal.addVariable": "新增变量",
   "legal.editVariable": "编辑变量",
+  "legal.deleteVariable": "删除变量",
   "legal.varKey": "变量键",
   "legal.varValue": "变量值",
   "legal.varDesc": "说明",

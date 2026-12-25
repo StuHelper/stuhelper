@@ -11,17 +11,19 @@ export function usePublicLegalDocument(slug: () => string, version?: () => strin
   return useScopedQuery(
     'legal-doc',
     async (api) => {
+      const currentSlug = slug()
+      if (!currentSlug) return null
       const v = version?.()
       if (v) {
         return (
           await api().GET('/api/v1/legal/documents/{slug}/versions/{version}', {
-            params: { path: { slug: slug(), version: v }, query: { locale: locale.value } },
+            params: { path: { slug: currentSlug, version: v }, query: { locale: locale.value } },
           })
         ).data!
       }
       return (
         await api().GET('/api/v1/legal/documents/{slug}', {
-          params: { path: { slug: slug() }, query: { locale: locale.value } },
+          params: { path: { slug: currentSlug }, query: { locale: locale.value } },
         })
       ).data!
     },

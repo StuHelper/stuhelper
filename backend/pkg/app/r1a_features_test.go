@@ -13,16 +13,21 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/catalog"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/community"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/favorites"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/feedback"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/groups"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/identity"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/media"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/notifications"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/openplatform"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/overview"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/reviews"
 )
 
@@ -94,6 +99,9 @@ func TestR1aProfileScreeningAvatarPrivacyAndAdminUsers(t *testing.T) {
 		t.Fatalf("unexpected screening settings: %+v", updScr)
 	}
 
+	// H1: External avatar_url MUST be rejected under avatar_rule='refer' so it cannot bypass moderation.
+	member.do("PATCH", "profile/me", `{"avatar_url":"https://example.com/bypass.png"}`, 422)
+
 	// 2. Upload profile avatar & submit pending nickname + avatar.
 	pngBytes := tinyPNG(t)
 	assetID := uploadAsset(t, member, "profile_avatar", "me.png", pngBytes)
@@ -110,7 +118,33 @@ func TestR1aProfileScreeningAvatarPrivacyAndAdminUsers(t *testing.T) {
 	}
 	anon.do("GET", "users/member/avatar", "", 404)
 
-	// 4. Moderator previews pending avatar and approves both profile tasks.
+	// 4. M1 + H4: Scoped module=profiles moderator can preview pending avatar, module=reviews moderator gets 403,
+	//    and Overview moderation card links to /moderation/queue?module=profiles.
+	profMod, _ := addLocalUser(t, owner, api, "prof_mod", "Profiles Moderator")
+	revMod, _ := addLocalUser(t, owner, api, "rev_mod", "Reviews Moderator")
+	modRole := root.createRole("scoped_mod_r1a", "moderation.decide")
+	root.grant("prof_mod", modRole, `,"module":"profiles"`)
+	root.grant("rev_mod", modRole, `,"module":"reviews"`)
+	revMod.do("GET", "admin/profiles/"+mPrincipal.ID+"/pending-avatar", "", 403)
+	scopedPv := profMod.do("GET", "admin/profiles/"+mPrincipal.ID+"/pending-avatar", "", 200)
+	if !bytes.Equal(scopedPv.Body.Bytes(), pngBytes) || scopedPv.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("scoped pending avatar preview mismatch: len=%d cc=%s", scopedPv.Body.Len(), scopedPv.Header().Get("Cache-Control"))
+	}
+	ov := decode[overview.OverviewResponse](t, root.do("GET", "admin/overview", "", 200))
+	foundModCard := false
+	for _, card := range ov.Cards {
+		if card.Key == "moderation.profiles" {
+			foundModCard = true
+			if card.RoutePath != "/moderation/queue?module=profiles" || card.Count != 2 {
+				t.Fatalf("unexpected moderation.profiles overview card: %+v", card)
+			}
+		}
+	}
+	if !foundModCard {
+		t.Fatalf("missing moderation.profiles overview card: %+v", ov.Cards)
+	}
+
+	// Moderator previews pending avatar and approves both profile tasks.
 	pendPv := root.do("GET", "admin/profiles/"+mPrincipal.ID+"/pending-avatar", "", 200)
 	if !bytes.Equal(pendPv.Body.Bytes(), pngBytes) || pendPv.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("pending avatar preview mismatch: len=%d cc=%s", pendPv.Body.Len(), pendPv.Header().Get("Cache-Control"))
@@ -123,14 +157,40 @@ func TestR1aProfileScreeningAvatarPrivacyAndAdminUsers(t *testing.T) {
 		root.do("POST", decisionPath(tk.ID), `{"expected_revision":1,"action":"approve","reason":"looks good"}`, 200)
 	}
 
-	// 5. Public profile & avatar now serve the approved nickname & PNG bytes (with PublicETag)!
-	pubAfter := anon.do("GET", "users/member", "", 200).Body.String()
+	// 5. Public profile & avatar now serve the approved nickname & PNG bytes (with PublicETag + Vary: Accept-Language)!
+	pubAfterResp := anon.do("GET", "users/member", "", 200)
+	pubAfter := pubAfterResp.Body.String()
 	if !strings.Contains(pubAfter, "Pending Nick") || !strings.Contains(pubAfter, "/api/v1/users/member/avatar") {
 		t.Fatalf("approved profile not live: %s", pubAfter)
 	}
+	if pubAfterResp.Header().Get("Vary") != "Accept-Language" {
+		t.Fatalf("expected Vary: Accept-Language on CachePublicETag, got %q", pubAfterResp.Header().Get("Vary"))
+	}
 	avResp := anon.do("GET", "users/member/avatar", "", 200)
-	if !bytes.Equal(avResp.Body.Bytes(), pngBytes) || avResp.Header().Get("ETag") == "" {
-		t.Fatalf("approved avatar response invalid: len=%d etag=%q", avResp.Body.Len(), avResp.Header().Get("ETag"))
+	if !bytes.Equal(avResp.Body.Bytes(), pngBytes) || avResp.Header().Get("ETag") == "" || avResp.Header().Get("Vary") != "Accept-Language" {
+		t.Fatalf("approved avatar response invalid: len=%d etag=%q vary=%q", avResp.Body.Len(), avResp.Header().Get("ETag"), avResp.Header().Get("Vary"))
+	}
+
+	// M3: Community posts/comments & Group members/join-requests resolve hosted avatar_asset_id to /api/v1/users/{username}/avatar!
+	root.do("PUT", "admin/policies/community.default_moderation_mode", `{"school":"east","value":"published","expected_revision":0}`, 200)
+	postRec := decode[community.CommunityReceipt](t, member.do("POST", "schools/east/community/posts", `{"zone":"square","channel":"campus","title":"Avatar Post","body":"Check hosted avatar"}`, 200))
+	postDetail := member.do("GET", "community/posts/"+postRec.Code, "", 200).Body.String()
+	if !strings.Contains(postDetail, `"/api/v1/users/member/avatar"`) {
+		t.Fatalf("community post detail missing hosted avatar URL: %s", postDetail)
+	}
+	postList := member.do("GET", "schools/east/community/posts", "", 200).Body.String()
+	if !strings.Contains(postList, `"/api/v1/users/member/avatar"`) {
+		t.Fatalf("community post list missing hosted avatar URL: %s", postList)
+	}
+	member.do("POST", "community/posts/"+postRec.Code+"/comments", `{"body":"Hosted avatar comment"}`, 200)
+	commentList := member.do("GET", "community/posts/"+postRec.Code+"/comments", "", 200).Body.String()
+	if !strings.Contains(commentList, `"/api/v1/users/member/avatar"`) {
+		t.Fatalf("community comments missing hosted avatar URL: %s", commentList)
+	}
+	grpRec := decode[groups.GroupReceipt](t, member.do("POST", "schools/east/groups", `{"kind":"study","name":"Avatar Group","join_mode":"open","visibility":"school"}`, 200))
+	grpMembers := member.do("GET", "groups/"+grpRec.ID+"/members", "", 200).Body.String()
+	if !strings.Contains(grpMembers, `"/api/v1/users/member/avatar"`) {
+		t.Fatalf("group members missing hosted avatar URL: %s", grpMembers)
 	}
 	// Turning show_avatar=false hides /users/{username}/avatar immediately.
 	member.do("PATCH", "profile/me", `{"privacy_settings":{"show_avatar":false}}`, 200)
@@ -225,11 +285,8 @@ func TestR1aReviewsHistoryFTSSearchPopularFavoritesExportFeedbackOpenPlatform(t 
 		t.Fatalf("unexpected favorites export: %+v", exp)
 	}
 
-	// 4. 4-box notifications (verification box).
-	if err := RegisterNotificationTitle("r1a_test.verified_notice", "verification", "business"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := owner.Exec(t.Context(), `INSERT INTO core.notifications(owner_id,box,kind,source_module,target_kind,title_key) VALUES ($1,'verification','business','identity','profile','r1a_test.verified_notice')`, mPrincipal.ID); err != nil {
+	// 4. 4-box notifications (verification box, without mutating global notification registry).
+	if _, err := owner.Exec(t.Context(), `INSERT INTO core.notifications(owner_id,box,kind,source_module,target_kind,title_key) VALUES ($1,'verification','business','identity','profile','profile.nickname_approved')`, mPrincipal.ID); err != nil {
 		t.Fatal(err)
 	}
 	unread := decode[notifications.UnreadSummary](t, member.do("GET", "notifications/unread-count", "", 200))
@@ -337,4 +394,78 @@ func TestR1aReviewsHistoryFTSSearchPopularFavoritesExportFeedbackOpenPlatform(t 
 	}
 	ack(200)
 	ack(409)
+}
+
+func TestR1aConcurrentCourseVisitAndPopularRefresh(t *testing.T) {
+	t.Parallel()
+	api, owner := testAPI(t, Config{DevSeed: true, LocalAuth: true})
+	root, member := client{t: t, api: api}, client{t: t, api: api}
+	root.login("admin")
+	root.do("POST", "auth/consents", defaultConsentsBody, 200)
+	member.login("member")
+	member.do("POST", "auth/consents", defaultConsentsBody, 200)
+	peer, _ := addLocalUser(t, owner, api, "visit_peer", "Visit Peer")
+
+	courses := decode[catalog.CoursesPage](t, member.do("GET", "schools/east/courses?campus=main&sort=code", "", 200))
+	if len(courses.Items) < 2 {
+		t.Fatalf("expected at least 2 seeded courses, got %d", len(courses.Items))
+	}
+	hw := decode[catalog.SearchHeatSettings](t, root.do("GET", "admin/search/heat-weights", "", 200))
+	root.do("PUT", "admin/search/heat-weights", fmt.Sprintf(`{"expected_revision":%d,"view_weight":2.0,"favorite_weight":4.0,"review_weight":5.0,"interaction_weight":1.0,"window_days":30,"min_samples":1,"reason":"tune"}`, hw.Revision), 200)
+
+	var wg sync.WaitGroup
+	errCh := make(chan error, 64)
+	visitUser := func(c client, idx int) {
+		defer wg.Done()
+		for i := range 8 {
+			code := courses.Items[(idx+i)%len(courses.Items)].ShortCode
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/schools/east/courses/"+code+"/visit", nil)
+			req.Header.Set("Origin", localOrigin)
+			for _, ck := range c.cookies {
+				req.AddCookie(ck)
+				if ck.Name == "stuhelper_csrf" {
+					req.Header.Set("X-CSRF-Token", ck.Value)
+				}
+			}
+			rec := httptest.NewRecorder()
+			api.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				errCh <- fmt.Errorf("visit status %d: %s", rec.Code, rec.Body.String())
+				return
+			}
+		}
+	}
+	for i := range 4 {
+		wg.Add(1)
+		if i%2 == 0 {
+			go visitUser(member, i)
+		} else {
+			go visitUser(peer, i)
+		}
+	}
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			q := sqlc.New(api.Pool())
+			for range 8 {
+				if err := q.RefreshPopularRankings(t.Context()); err != nil {
+					errCh <- fmt.Errorf("RefreshPopularRankings: %w", err)
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		t.Fatal(err)
+	}
+	if err := sqlc.New(api.Pool()).RefreshPopularRankings(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	pop := decode[catalog.PopularResponse](t, member.do("GET", "schools/east/search/popular?kind=course", "", 200))
+	if len(pop.Items) == 0 {
+		t.Fatal("expected popular courses after concurrent visits and refreshes")
+	}
 }

@@ -449,7 +449,10 @@ func (a *routes) adminUserRoutes() {
 		return &output[ProfileScreeningSettings]{out}, err
 	})
 
-	appcore.Register(a.API, attachment.ImageOperation("/api/v1/admin/profiles/{id}/pending-avatar", "previewPendingProfileAvatar"), appcore.AdminPolicy("moderation.decide", appcore.ScopeGlobal), func(ctx context.Context, in *appcore.ResourceID) (*attachment.StreamResponse, error) {
+	appcore.Register(a.API, attachment.ImageOperation("/api/v1/admin/profiles/{id}/pending-avatar", "previewPendingProfileAvatar"), appcore.AdminPolicy("moderation.decide", appcore.ScopeResource), func(ctx context.Context, in *appcore.ResourceID) (*attachment.StreamResponse, error) {
+		if !appcore.CurrentSession(ctx).Allows("moderation.decide", appcore.ModuleScope("*", "*", "profiles")) {
+			return nil, appcore.Forbidden()
+		}
 		if a.storage == nil {
 			return nil, appcore.NotFound()
 		}

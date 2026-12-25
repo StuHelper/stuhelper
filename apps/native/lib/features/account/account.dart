@@ -17,10 +17,14 @@ Widget settings(BuildContext c) {
 Widget profile(BuildContext c) {
   final s = c.session;
   return Load(s.api.myProfile, (p, reload) {
+    final initialAvatar =
+        (p.avatarAssetId?.isNotEmpty ?? false) || p.avatarUrl.startsWith('/')
+        ? ''
+        : p.avatarUrl;
     var name = p.displayName,
         bio = p.bio,
         username = p.username,
-        avatar = p.avatarUrl;
+        avatar = initialAvatar;
     var showAvatar = p.privacySettings.showAvatar,
         showSchool = p.privacySettings.showSchool,
         showBio = p.privacySettings.showBio,
@@ -128,12 +132,13 @@ Widget profile(BuildContext c) {
           title: Text(c.tr('privacy.groupCard.nickname')),
         ),
         Run(c.tr('profile.save'), () async {
+          final trimmedAvatar = avatar.trim();
           await s.api.updateProfile(
             body: ProfileInputBody(
               username: username != p.username ? username : null,
               displayName: name,
               bio: bio,
-              avatarUrl: avatar,
+              avatarUrl: trimmedAvatar != initialAvatar ? trimmedAvatar : null,
               preferredLocale: ProfileInputBodyPreferredLocale.fromJson(
                 s.http.locale,
               ),

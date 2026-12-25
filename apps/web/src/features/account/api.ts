@@ -124,13 +124,21 @@ export function useProfileEditor() {
     },
     { flush: 'sync' },
   )
+  const externalAvatarUrl = (user?: ProfileData) =>
+    !user || user.avatar_asset_id || !user.avatar_url || user.avatar_url.startsWith('/')
+      ? ''
+      : user.avatar_url
+  const fieldValue = (user: ProfileData, field: (typeof fields)[number]) =>
+    field === 'avatar_url' ? externalAvatarUrl(user) : user[field]
   watch(
     data,
     (user) => {
       if (!user || !principal.value) return
       const previous = synced.value
       for (const field of fields) {
-        if (!previous || draft[field] === previous[field]) draft[field] = user[field]
+        if (!previous || draft[field] === fieldValue(previous, field)) {
+          draft[field] = fieldValue(user, field)
+        }
       }
       synced.value = user
     },
@@ -139,7 +147,9 @@ export function useProfileEditor() {
   const activeProfile = computed(() => (principal.value ? synced.value : undefined))
   const changes = computed<Patch>(() =>
     Object.fromEntries(
-      fields.filter((k) => draft[k] !== activeProfile.value?.[k]).map((k) => [k, draft[k]]),
+      fields
+        .filter((k) => activeProfile.value && draft[k] !== fieldValue(activeProfile.value, k))
+        .map((k) => [k, draft[k]]),
     ),
   )
   const save = useScopedMutation<Patch>(async (http, body) => {

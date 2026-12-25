@@ -19,6 +19,12 @@ test('R1a • review edit history, search FTS/popular, course compare, favorites
 }) => {
   test.setTimeout(90000)
   const member = await browser.newPage()
+  const legalNotFound = []
+  member.on('response', (res) => {
+    if (res.url().includes('/api/v1/legal/documents/') && res.status() === 404) {
+      legalNotFound.push(res.url())
+    }
+  })
   try {
     // 1) Member signs in, visits two courses, submits & edits a review (creating append-only history).
     await member.goto(web + '/courses')
@@ -120,6 +126,8 @@ test('R1a • review edit history, search FTS/popular, course compare, favorites
     await adminLanguage(page, 'en-US')
     await login(page, 'admin')
     await expect(page.getByTestId('overview-card-feedback.open')).toContainText('1')
+    // H4: Overview capabilities table renders real capability names with Enabled tags.
+    await expect(page.locator('tbody tr.ant-table-row').filter({ hasText: 'overview' })).toContainText('Enabled')
 
     // Review Edit History viewer in /admin/moderation/content.
     await page.goto(admin + '/moderation/content?school=east')
@@ -171,6 +179,8 @@ test('R1a • review edit history, search FTS/popular, course compare, favorites
     await member.setViewportSize({ width: 360, height: 780 })
     await changeLanguage(member, 'ar-EG')
     await noOverflow(member)
+    // M4: Opening ReviewEditor must never issue 404 requests to /api/v1/legal/documents/.
+    expect(legalNotFound).toEqual([])
   } finally {
     await member.close()
   }

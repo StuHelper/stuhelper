@@ -292,7 +292,7 @@ SELECT (CASE WHEN p.author_id<>sqlc.arg(viewer)::text::uuid AND NOT core.communi
  'anonymous_label',CASE WHEN p.anonymous THEN right(p.id::text,8) END,
  'author',CASE WHEN NOT p.anonymous AND u.status='active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>now())
  THEN jsonb_build_object('username',u.username,'display_name',u.display_name,'avatar_url',
- CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END,
+ CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN CASE WHEN u.avatar_asset_id IS NOT NULL THEN '/api/v1/users/' || u.username || '/avatar' ELSE u.avatar_url END ELSE '' END) END,
  'unavailable_reason',CASE WHEN NOT core.community_link_available(p.school_id,p.linked_kind,
     p.linked_id,p.linked_ext_available) THEN 'linked_target_unavailable' END,
  'mutual_aid',CASE WHEN p.author_id=sqlc.arg(viewer)::text::uuid OR (p.state='published'
@@ -320,7 +320,7 @@ SELECT (to_jsonb(p)-'school_slug'-'author_id'-'search_tsv'||jsonb_build_object('
  'anonymous_label',CASE WHEN p.anonymous THEN right(p.id::text,8) END,
  'author',CASE WHEN NOT p.anonymous AND u.status='active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>now())
  THEN jsonb_build_object('username',u.username,'display_name',u.display_name,'avatar_url',
- CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END,
+ CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN CASE WHEN u.avatar_asset_id IS NOT NULL THEN '/api/v1/users/' || u.username || '/avatar' ELSE u.avatar_url END ELSE '' END) END,
  'unavailable_reason',CASE WHEN NOT core.community_link_available(p.school_id,p.linked_kind,
     p.linked_id,p.linked_ext_available) THEN 'linked_target_unavailable' END,
  'mutual_aid',p.mutual_aid,
@@ -346,7 +346,7 @@ SELECT (to_jsonb(p)-'school_slug'-'author_id'-'search_tsv'||jsonb_build_object('
  'anonymous_label',CASE WHEN p.anonymous THEN right(p.id::text,8) END,
  'author',CASE WHEN NOT p.anonymous AND u.status='active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>now())
  THEN jsonb_build_object('username',u.username,'display_name',u.display_name,'avatar_url',
- CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END,
+ CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN CASE WHEN u.avatar_asset_id IS NOT NULL THEN '/api/v1/users/' || u.username || '/avatar' ELSE u.avatar_url END ELSE '' END) END,
  'unavailable_reason',CASE WHEN NOT core.community_link_available(p.school_id,p.linked_kind,
     p.linked_id,p.linked_ext_available) THEN 'linked_target_unavailable' END,
  'mutual_aid',CASE WHEN p.author_id=sqlc.arg(viewer)::text::uuid THEN p.mutual_aid ELSE p.mutual_aid-'contact_hint' END,
@@ -378,7 +378,7 @@ SELECT (to_jsonb(p)-'school_slug'-'author_id'-'search_tsv'||jsonb_build_object('
  'anonymous_label',CASE WHEN p.anonymous THEN right(p.id::text,8) END,
  'author',CASE WHEN NOT p.anonymous AND u.status='active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>now())
  THEN jsonb_build_object('username',u.username,'display_name',u.display_name,'avatar_url',
- CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END,
+ CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN CASE WHEN u.avatar_asset_id IS NOT NULL THEN '/api/v1/users/' || u.username || '/avatar' ELSE u.avatar_url END ELSE '' END) END,
  'unavailable_reason',CASE WHEN NOT core.community_link_available(p.school_id,p.linked_kind,
     p.linked_id,p.linked_ext_available) THEN 'linked_target_unavailable' END,
  'mutual_aid',CASE WHEN p.author_id=sqlc.arg(viewer)::text::uuid THEN p.mutual_aid ELSE p.mutual_aid-'contact_hint' END,
@@ -417,7 +417,7 @@ SELECT (to_jsonb(p)-'school_slug'-'author_id'-'search_tsv'||jsonb_build_object('
  'anonymous_label',CASE WHEN p.anonymous THEN right(p.id::text,8) END,
  'author',CASE WHEN NOT p.anonymous AND u.status='active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>now())
  THEN jsonb_build_object('username',u.username,'display_name',u.display_name,'avatar_url',
- CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END,
+ CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN CASE WHEN u.avatar_asset_id IS NOT NULL THEN '/api/v1/users/' || u.username || '/avatar' ELSE u.avatar_url END ELSE '' END) END,
  'unavailable_reason',CASE WHEN NOT core.community_link_available(p.school_id,p.linked_kind,
     p.linked_id,p.linked_ext_available) THEN 'linked_target_unavailable' END,
  'mutual_aid',p.mutual_aid,
@@ -449,7 +449,7 @@ SELECT (to_jsonb(p)-'school_slug'-'author_id'-'search_tsv'||jsonb_build_object('
  'anonymous_label',CASE WHEN p.anonymous THEN right(p.id::text,8) END,
  'author',CASE WHEN NOT p.anonymous AND u.status='active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>now())
  THEN jsonb_build_object('username',u.username,'display_name',u.display_name,'avatar_url',
- CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END,
+ CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN CASE WHEN u.avatar_asset_id IS NOT NULL THEN '/api/v1/users/' || u.username || '/avatar' ELSE u.avatar_url END ELSE '' END) END,
  'unavailable_reason',CASE WHEN NOT core.community_link_available(p.school_id,p.linked_kind,
     p.linked_id,p.linked_ext_available) THEN 'linked_target_unavailable' END,
  'mutual_aid',p.mutual_aid,
@@ -488,7 +488,7 @@ SELECT (to_jsonb(p)-'school_slug'-'author_id'-'search_tsv'||jsonb_build_object('
  'anonymous_label',CASE WHEN p.anonymous THEN right(p.id::text,8) END,
  'author',CASE WHEN NOT p.anonymous AND u.status='active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>now())
  THEN jsonb_build_object('username',u.username,'display_name',u.display_name,'avatar_url',
- CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END,
+ CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN CASE WHEN u.avatar_asset_id IS NOT NULL THEN '/api/v1/users/' || u.username || '/avatar' ELSE u.avatar_url END ELSE '' END) END,
  'unavailable_reason',CASE WHEN NOT core.community_link_available(p.school_id,p.linked_kind,
     p.linked_id,p.linked_ext_available) THEN 'linked_target_unavailable' END,
  'mutual_aid',p.mutual_aid,
@@ -521,7 +521,7 @@ SELECT (to_jsonb(p)-'school_slug'-'author_id'-'search_tsv'||jsonb_build_object('
  'anonymous_label',CASE WHEN p.anonymous THEN right(p.id::text,8) END,
  'author',CASE WHEN NOT p.anonymous AND u.status='active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>now())
  THEN jsonb_build_object('username',u.username,'display_name',u.display_name,'avatar_url',
- CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END,
+ CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN CASE WHEN u.avatar_asset_id IS NOT NULL THEN '/api/v1/users/' || u.username || '/avatar' ELSE u.avatar_url END ELSE '' END) END,
  'unavailable_reason',CASE WHEN NOT core.community_link_available(p.school_id,p.linked_kind,
     p.linked_id,p.linked_ext_available) THEN 'linked_target_unavailable' END,
  'mutual_aid',p.mutual_aid,
@@ -561,7 +561,7 @@ SELECT (to_jsonb(x)-'author_id'||jsonb_build_object('school',s.slug,'campus',coa
  'anonymous_label',CASE WHEN x.anonymous THEN right(x.id::text,8) END,
  'author',CASE WHEN NOT x.anonymous AND u.status='active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>now())
  THEN jsonb_build_object('username',u.username,'display_name',u.display_name,'avatar_url',
- CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END,'short_code',p.short_code,
+ CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN CASE WHEN u.avatar_asset_id IS NOT NULL THEN '/api/v1/users/' || u.username || '/avatar' ELSE u.avatar_url END ELSE '' END) END,'short_code',p.short_code,
  'is_post_author',x.author_id=p.author_id AND x.anonymous=p.anonymous AND u.status='active' AND (u.closure_effective_at IS NULL
     OR u.closure_effective_at>now()))
 )::jsonb FROM core.community_comments x JOIN core.community_posts p ON p.id=x.post_id  JOIN core.schools s ON s.id=x.school_id LEFT
@@ -575,7 +575,7 @@ SELECT (to_jsonb(x)-'author_id'||jsonb_build_object('school',s.slug,'campus',coa
  'anonymous_label',CASE WHEN x.anonymous THEN right(x.id::text,8) END,
  'author',CASE WHEN NOT x.anonymous AND u.status='active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>now())
  THEN jsonb_build_object('username',u.username,'display_name',u.display_name,'avatar_url',
- CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END,'short_code',p.short_code,
+ CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN CASE WHEN u.avatar_asset_id IS NOT NULL THEN '/api/v1/users/' || u.username || '/avatar' ELSE u.avatar_url END ELSE '' END) END,'short_code',p.short_code,
  'is_post_author',x.author_id=p.author_id AND x.anonymous=p.anonymous AND u.status='active' AND (u.closure_effective_at IS NULL
     OR u.closure_effective_at>now()))
 )::jsonb FROM core.community_comments x JOIN core.community_posts p ON p.id=x.post_id  JOIN core.schools s ON s.id=x.school_id LEFT
@@ -590,7 +590,7 @@ SELECT (to_jsonb(x)-'author_id'||jsonb_build_object('school',s.slug,'campus',coa
  'anonymous_label',CASE WHEN x.anonymous THEN right(x.id::text,8) END,
  'author',CASE WHEN NOT x.anonymous AND u.status='active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>now())
  THEN jsonb_build_object('username',u.username,'display_name',u.display_name,'avatar_url',
- CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN u.avatar_url ELSE '' END) END,'short_code',p.short_code,
+ CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN CASE WHEN u.avatar_asset_id IS NOT NULL THEN '/api/v1/users/' || u.username || '/avatar' ELSE u.avatar_url END ELSE '' END) END,'short_code',p.short_code,
  'is_post_author',x.author_id=p.author_id AND x.anonymous=p.anonymous AND u.status='active' AND (u.closure_effective_at IS NULL
     OR u.closure_effective_at>now()))
 )::jsonb FROM core.community_comments x JOIN core.community_posts p ON p.id=x.post_id  JOIN core.schools s ON s.id=x.school_id LEFT

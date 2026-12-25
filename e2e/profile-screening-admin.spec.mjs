@@ -25,6 +25,9 @@ test('R1a • profile screening queue, pending avatar preview, privacy, closures
   test.setTimeout(90000)
   const member = await browser.newPage()
   const anon = await browser.newPage()
+  const pageErrors = []
+  page.on('pageerror', (err) => pageErrors.push(`admin: ${err.message}`))
+  member.on('pageerror', (err) => pageErrors.push(`web: ${err.message}`))
   try {
     // 1) Admin enables nickname & avatar screening with 'refer' rule.
     await page.goto(admin + '/profile-screening')
@@ -88,8 +91,13 @@ test('R1a • profile screening queue, pending avatar preview, privacy, closures
     })
     expect((await anon.request.get(web + '/api/v1/users/member/avatar')).status()).toBe(404)
 
-    // 3) Admin opens global profile moderation queue (?module=profiles), previews pending avatar in modal, approves both.
-    await page.goto(admin + '/moderation/queue?module=profiles')
+    // 3) Admin visits Overview (/), verifies moderation.profiles card & capability rows, and clicks into /moderation/queue?module=profiles.
+    await page.goto(admin + '/')
+    const profCard = page.getByTestId('overview-card-moderation.profiles')
+    await expect(profCard).toContainText('2')
+    await expect(page.locator('tbody code').filter({ hasText: 'overview' })).toBeVisible()
+    await profCard.click()
+    await expect(page).toHaveURL(/\/moderation\/queue\?module=profiles/)
     await expect(page.locator('tbody tr.ant-table-row')).toHaveCount(2)
 
     const avatarRow = page.locator('tbody tr.ant-table-row').filter({ hasText: 'Avatar Review' })
@@ -137,6 +145,17 @@ test('R1a • profile screening queue, pending avatar preview, privacy, closures
     const avatarStream = await anon.request.get(web + '/api/v1/users/member/avatar')
     expect(avatarStream.status()).toBe(200)
     expect(avatarStream.headers()['content-type']).toContain('image/png')
+
+    // H2: After uploaded avatar approval, member can still view preview and save profile without avatar_url validation failure.
+    await member.goto(web + '/me/profile')
+    await expect(member.locator('img[src="/api/v1/users/member/avatar"]')).toBeVisible()
+    await expect(field(member, 'avatar_url')).toHaveValue('')
+    await field(member, 'bio').fill('Bio saved after avatar approval')
+    const bioPatch = response(member, 'PATCH', 'profile/me')
+    await button(member, '保存').click()
+    const bioRes = await bioPatch
+    expect(bioRes.status()).toBe(200)
+    expect((await bioRes.json()).bio).toBe('Bio saved after avatar approval')
 
     // 4) Member toggles fine-grained privacy + group card consent & verifies Arabic RTL 360px.
     await member.goto(web + '/me/privacy')
@@ -189,6 +208,8 @@ test('R1a • profile screening queue, pending avatar preview, privacy, closures
     await userRow.getByRole('button', { name: 'Inspect' }).click()
     const userDrawer = page.locator('.ant-drawer-content:visible')
     await expect(userDrawer).toContainText('@member')
+    // H3: Session drawer renders active session rows with created_at / expires_at and zero RangeError crashes.
+    await expect(userDrawer.locator('tbody tr.ant-table-row').first()).toContainText('web')
     const revokedAll = page.waitForResponse(
       (r) => r.request().method() === 'POST' && r.url().endsWith('/sessions/revoke-all'),
     )
@@ -197,6 +218,7 @@ test('R1a • profile screening queue, pending avatar preview, privacy, closures
 
     // Member's session cookie is immediately rejected with 401.
     expect((await member.request.get(web + session)).status()).toBe(401)
+    expect(pageErrors).toEqual([])
   } finally {
     await Promise.all([member.close(), anon.close()])
   }

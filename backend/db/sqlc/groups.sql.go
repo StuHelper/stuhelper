@@ -1205,7 +1205,8 @@ SELECT
          THEN u.display_name ELSE '' END::text AS display_name,
     CASE WHEN u.status = 'active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
           AND coalesce(u.privacy_settings->>'show_avatar', 'true') = 'true'
-         THEN u.avatar_url ELSE '' END::text AS avatar_url,
+         THEN CASE WHEN u.avatar_asset_id IS NOT NULL THEN '/api/v1/users/' || u.username || '/avatar' ELSE u.avatar_url END
+         ELSE '' END::text AS avatar_url,
     jr.message,
     jr.state,
     jr.review_note,
@@ -1319,7 +1320,8 @@ SELECT
          THEN u.display_name ELSE '' END::text AS display_name,
     CASE WHEN u.status = 'active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
           AND coalesce(u.privacy_settings->>'show_avatar', 'true') = 'true'
-         THEN u.avatar_url ELSE '' END::text AS avatar_url,
+         THEN CASE WHEN u.avatar_asset_id IS NOT NULL THEN '/api/v1/users/' || u.username || '/avatar' ELSE u.avatar_url END
+         ELSE '' END::text AS avatar_url,
     gm.role,
     gm.joined_at
 FROM core.group_members gm

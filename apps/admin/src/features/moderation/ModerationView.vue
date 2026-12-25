@@ -4,7 +4,7 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vu
 import { useI18n } from 'vue-i18n'
 import { useCategoryLabel } from './violationCategories'
 import { Alert, Button, Card, Checkbox, Drawer, Empty, Space, Table, Tag } from 'ant-design-vue'
-import { useFormat, errorCode } from '@stuhelper/vue-core'
+import { useFormat, errorCode, useRuntime } from '@stuhelper/vue-core'
 import AdminPage from '../../shared/ui/AdminPage.vue'
 import LoadState from '../../shared/ui/LoadState.vue'
 import { isModerationShortcut } from '../../shared/ui/moderationShortcuts'
@@ -40,8 +40,27 @@ const { scope, rows, items, tasks, entries, filters, applied, submit } = useMode
   props.mode,
 )
 const selected = ref('')
+const { principal } = useRuntime()
 const locked = computed(() => panelBusy.value || panelDirty.value || batchBusy.value)
 const scopeReady = computed(() => isModerationScopeReady(props.mode, scope.value))
+const canModerateProfiles = computed(() => {
+  const p = principal.value
+  if (!p) return false
+  if (p.is_super_admin) return true
+  return p.grants.some(
+    (g) =>
+      g.permission === 'moderation.decide' &&
+      g.school === '*' &&
+      g.campus === '*' &&
+      g.group_id === '*' &&
+      (g.module === '*' || g.module === 'profiles'),
+  )
+})
+const availableModules = computed(() => {
+  const fromSummary = categoryCounts.value?.modules ?? []
+  if (fromSummary.length > 0) return fromSummary
+  return canModerateProfiles.value ? ['profiles'] : []
+})
 
 function syncLayout() {
   if (!locked.value) splitPane.value = media.matches
@@ -215,7 +234,7 @@ const entryColumns = computed(() => [
         @update:filters="(value) => Object.assign(filters, value)"
         :mode="mode"
         :ready="scopeReady"
-        :modules="categoryCounts?.modules ?? []"
+        :modules="availableModules"
         :locked="locked"
         @submit="search"
       />

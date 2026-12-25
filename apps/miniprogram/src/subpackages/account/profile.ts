@@ -27,20 +27,25 @@ const groupCardKeys = [
 Page(
   screen('profile', (v) => {
     let previous = ''
+    let initialAvatarUrl = ''
     async function load() {
       const p = (await api().GET('/api/v1/profile/me')).data!
-      const { username, display_name, avatar_url, bio, preferred_school } = p
+      const { username, display_name, bio, preferred_school } = p
+      const editableAvatarUrl =
+        p.avatar_asset_id || !p.avatar_url || p.avatar_url.startsWith('/') ? '' : p.avatar_url
       previous = username
+      initialAvatarUrl = editableAvatarUrl
       const gcFlags = Object.fromEntries(
         groupCardKeys.map((k) => ['gc_' + k, !!p.group_card_consent[k]]),
       )
       v.fill(
-        { username, display_name, avatar_url, bio, preferred_school },
+        { username, display_name, avatar_url: editableAvatarUrl, bio, preferred_school },
         { ...p.privacy_settings, ...gcFlags },
       )
       v.set({
         privacyKeys,
         groupCardKeys,
+        avatar_url: p.avatar_url,
         avatar_review_state: p.avatar_review_state,
         display_name_review_state: p.display_name_review_state,
         pending_display_name: p.pending_display_name || '',
@@ -67,11 +72,12 @@ Page(
         const group_card_consent = Object.fromEntries(
           groupCardKeys.map((k) => [k, !!v.flags['gc_' + k]]),
         )
+        const trimmedAvatarUrl = (avatar_url ?? '').trim()
         await api().PATCH('/api/v1/profile/me', {
           body: {
             username: previous !== username ? username : undefined,
             display_name,
-            avatar_url,
+            avatar_url: trimmedAvatarUrl !== initialAvatarUrl ? trimmedAvatarUrl : undefined,
             bio,
             preferred_school,
             preferred_locale: ui.loadedLocale,

@@ -69,7 +69,7 @@ const canManageSessions = computed(() => hasPermission(principal.value, 'session
 const detail = useScopedQuery(
   'admin-user-detail',
   async (api) => {
-    if (!selectedId.value) return undefined
+    if (!selectedId.value) return null
     return (
       await api().GET('/api/v1/admin/users/{id}', { params: { path: { id: selectedId.value } } })
     ).data!
@@ -133,7 +133,8 @@ const columns = computed(() => [
 const sessionColumns = computed(() => [
   { dataIndex: 'client_kind', title: t('users.clientKind') },
   { dataIndex: 'device_label', title: t('users.device') },
-  { key: 'last_seen', title: t('users.lastSeen') },
+  { key: 'created_at', title: t('users.sessionCreatedAt') },
+  { key: 'expires_at', title: t('users.sessionExpiresAt') },
   { key: 'actions', title: t('page.common.operation') },
 ])
 
@@ -267,8 +268,11 @@ const statuses: UserItem['status'][] = ['active', 'closing', 'disabled']
               size="small"
             >
               <template #bodyCell="{ column, record }">
-                <template v-if="column.key === 'last_seen'">
-                  {{ format.dateTime(record.last_seen_at) }}
+                <template v-if="column.key === 'created_at'">
+                  {{ record.created_at ? format.dateTime(record.created_at) : '—' }}
+                </template>
+                <template v-else-if="column.key === 'expires_at'">
+                  {{ record.expires_at ? format.dateTime(record.expires_at) : '—' }}
                 </template>
                 <Button
                   v-else-if="column.key === 'actions' && canManageSessions"

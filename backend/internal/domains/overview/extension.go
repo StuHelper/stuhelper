@@ -96,7 +96,7 @@ func (*Extension) Register(a *app.API) {
 					if err := addCard(app.OverviewCard{
 						Key:       "moderation." + r.Module,
 						Count:     r.WaitingCount,
-						RoutePath: "/moderation?module=" + r.Module,
+						RoutePath: "/moderation/queue?module=" + r.Module,
 						Danger:    r.WaitingCount > 0 && r.OldestPendingAt.Valid && time.Since(r.OldestPendingAt.Time) > 24*time.Hour,
 					}); err != nil {
 						return err

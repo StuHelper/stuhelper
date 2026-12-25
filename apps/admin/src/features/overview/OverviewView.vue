@@ -26,6 +26,10 @@ const capColumns = computed(() => [
   { key: 'enabled', title: t('page.common.status') },
 ])
 
+const capabilityRows = computed(() =>
+  (query.data.value?.capabilities ?? []).map((capability) => ({ capability, enabled: true })),
+)
+
 function cardTitle(key: string) {
   const i18nKey = 'overview.cards.' + key
   return te(i18nKey) ? t(i18nKey) : key
@@ -75,7 +79,7 @@ function cardTitle(key: string) {
         <Card :title="t('overview.healthTitle')" size="small">
           <Table
             :columns="capColumns"
-            :data-source="query.data.value.capabilities"
+            :data-source="capabilityRows"
             row-key="capability"
             :pagination="false"
             size="small"

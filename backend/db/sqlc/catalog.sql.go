@@ -757,9 +757,15 @@ func (q *Queries) RecordCourseVisit(ctx context.Context, arg RecordCourseVisitPa
 }
 
 const refreshPopularRankings = `-- name: RefreshPopularRankings :exec
-WITH cfg AS (
+WITH cfg AS MATERIALIZED (
     SELECT view_weight, favorite_weight, review_weight, interaction_weight, window_days, min_samples
     FROM core.search_heat_settings WHERE singleton = true
+    FOR UPDATE
+), existing AS MATERIALIZED (
+    SELECT school_id, target_kind, target_id
+    FROM core.popular_rankings
+    ORDER BY school_id ASC, target_kind ASC, target_id ASC
+    FOR UPDATE
 ), signals AS (
     SELECT a.school_id, a.target_kind, a.target_id,
            sum(a.views)::bigint AS views, sum(a.favorites)::bigint AS favorites,
@@ -799,12 +805,16 @@ WITH cfg AS (
     HAVING (sum(s.views) + sum(s.favorites) + sum(s.reviews) + sum(s.interactions)) >= cfg.min_samples
 ), pruned AS (
     DELETE FROM core.popular_rankings p
-    WHERE NOT EXISTS (
-        SELECT FROM agg a WHERE a.school_id = p.school_id AND a.target_kind = p.target_kind AND a.target_id = p.target_id
-    )
+    USING existing e
+    WHERE p.school_id = e.school_id AND p.target_kind = e.target_kind AND p.target_id = e.target_id
+      AND NOT EXISTS (
+          SELECT FROM agg a WHERE a.school_id = e.school_id AND a.target_kind = e.target_kind AND a.target_id = e.target_id
+      )
 )
 INSERT INTO core.popular_rankings(school_id, target_kind, target_id, score, samples, refreshed_at)
-SELECT school_id, target_kind, target_id, score, samples, now() FROM agg
+SELECT school_id, target_kind, target_id, score, samples, now()
+FROM agg
+ORDER BY school_id ASC, target_kind ASC, target_id ASC
 ON CONFLICT (school_id, target_kind, target_id) DO UPDATE
 SET score = excluded.score, samples = excluded.samples, refreshed_at = excluded.refreshed_at
 `

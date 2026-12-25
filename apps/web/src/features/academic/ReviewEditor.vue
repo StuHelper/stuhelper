@@ -313,6 +313,7 @@ watch(
       </button>
     </div>
     <ReadingGateModal
+      v-if="readingGateSlug"
       :open="!!readingGateSlug"
       :slug="readingGateSlug"
       @close="readingGateSlug = ''"

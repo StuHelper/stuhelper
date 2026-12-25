@@ -504,6 +504,7 @@ func (a *API) dispatch(w http.ResponseWriter, r *http.Request, hctx huma.Context
 			w.Header().Set("Vary", "Cookie, Authorization, Accept-Language")
 		} else {
 			w.Header().Set("Cache-Control", "public, max-age=0, must-revalidate")
+			w.Header().Set("Vary", "Accept-Language")
 		}
 		hash.Write(b.Bytes())
 		tag := fmt.Sprintf(`"%x"`, hash.Sum(nil))

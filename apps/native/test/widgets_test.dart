@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:stuhelper_native/core/router.dart';
 import 'package:stuhelper_native/core/ui.dart';
+import 'package:stuhelper_native/features/account/account.dart' as account;
 import 'package:stuhelper_native/features/moderation/rules.dart';
 import 'package:stuhelper_native/features/moderation/triage.dart';
 import 'package:stuhelper_native/main.dart';
@@ -405,4 +406,104 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'profile omits avatar_url on PATCH after uploaded avatar is approved',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 2200);
+      addTearDown(() {
+        tester.view.resetDevicePixelRatio();
+        tester.view.resetPhysicalSize();
+      });
+      Map<String, Object?>? patchBody;
+      final profileJson = <String, Object?>{
+        'username': 'member',
+        'display_name': 'Demo member',
+        'avatar_url': '/api/v1/users/member/avatar',
+        'avatar_asset_id': '01950000-0000-7000-8000-000000000001',
+        'avatar_review_state': '',
+        'display_name_review_state': '',
+        'profile_revision': 2,
+        'bio': 'Initial bio',
+        'preferred_school': 'east',
+        'preferred_locale': 'en-US',
+        'privacy_settings': {
+          'show_avatar': true,
+          'show_bio': true,
+          'show_school': true,
+          'show_badge': true,
+          'show_department': true,
+          'show_grade': false,
+          'show_reviews': true,
+          'show_resources': true,
+        },
+        'group_card_consent': {
+          'school': false,
+          'grade': false,
+          'department': false,
+          'name': false,
+          'student_id': false,
+          'gender': false,
+          'nickname': false,
+        },
+        'username_changed_at': null,
+        'closure_effective_at': null,
+      };
+      final s = controller(
+        Transport((o) {
+          final path = o.uri.path;
+          if (path.endsWith('/session')) return response(principal());
+          if (path.endsWith('/profile/me') && o.method == 'GET') {
+            return response(profileJson);
+          }
+          if (path.endsWith('/profile/me') && o.method == 'PATCH') {
+            patchBody = Map<String, Object?>.from(o.data as Map);
+            return response({...profileJson, 'bio': patchBody!['bio']});
+          }
+          return response({});
+        }),
+      );
+      s.http.access = 'test';
+      await tester.runAsync(s.recheck);
+      final router = GoRouter(
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (c, _) =>
+                Scaffold(body: SingleChildScrollView(child: account.profile(c))),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        AppScope(
+          session: s,
+          child: MaterialApp.router(
+            locale: const Locale('en', 'US'),
+            supportedLocales: dictionaries.keys,
+            localizationsDelegates: const [
+              StuHelperLocalizationsDelegate(),
+              ...GlobalMaterialLocalizations.delegates,
+            ],
+            routerConfig: router,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // External avatar input must start empty when a hosted avatar_asset_id is active.
+      final avatarField = tester.widget<TextFormField>(
+        find.byType(TextFormField).at(2),
+      );
+      expect(avatarField.initialValue, '');
+      await tester.enterText(find.byType(TextFormField).at(3), 'Updated bio');
+      final saveBtn = find.byType(FilledButton);
+      await tester.tap(saveBtn);
+      await tester.pumpAndSettle();
+      expect(patchBody, isNotNull);
+      expect(patchBody!['bio'], 'Updated bio');
+      expect(patchBody!.containsKey('avatar_url'), isFalse);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

@@ -84,7 +84,7 @@ const selectedId = ref('')
 const detail = useScopedQuery(
   'admin-feedback-detail',
   async (api) => {
-    if (!selectedId.value) return undefined
+    if (!selectedId.value) return null
     return (
       await api().GET('/api/v1/admin/feedback/tickets/{id}', {
         params: { path: { id: selectedId.value } },
@@ -98,6 +98,7 @@ const editState = ref<TicketState>('new')
 const editNote = ref('')
 const editReason = ref('')
 const replyBody = ref('')
+const replyReason = ref('')
 const downloadError = ref('')
 
 watch(
@@ -108,6 +109,7 @@ watch(
     editNote.value = val.internal_note ?? ''
     editReason.value = ''
     replyBody.value = ''
+    replyReason.value = ''
     downloadError.value = ''
   },
   { immediate: true },
@@ -132,20 +134,21 @@ const updateTicket = useScopedMutation<void>(async (h) => {
   ])
 })
 
-const replyTicket = useScopedMutation<void>(async (h, _, key) => {
-  const cur = detail.data.value
-  if (!cur || !replyBody.value.trim()) return
-  const epoch = sessionEpoch.value
-  await h.api().POST('/api/v1/admin/feedback/tickets/{id}/replies', {
-    params: { path: { id: cur.id }, header: { 'Idempotency-Key': key } },
-    body: { body: replyBody.value.trim() },
-  })
-  replyBody.value = ''
-  await Promise.all([
-    client.invalidateQueries({ queryKey: ['admin-feedback-detail', epoch] }),
-    client.invalidateQueries({ queryKey: ['admin-feedback-tickets', epoch] }),
-  ])
-})
+const replyTicket = useScopedMutation<{ id: string; body: string; reason?: string }>(
+  async (h, input, key) => {
+    const epoch = sessionEpoch.value
+    await h.api().POST('/api/v1/admin/feedback/tickets/{id}/replies', {
+      params: { path: { id: input.id }, header: { 'Idempotency-Key': key } },
+      body: { body: input.body, reason: input.reason },
+    })
+    replyBody.value = ''
+    replyReason.value = ''
+    await Promise.all([
+      client.invalidateQueries({ queryKey: ['admin-feedback-detail', epoch] }),
+      client.invalidateQueries({ queryKey: ['admin-feedback-tickets', epoch] }),
+    ])
+  },
+)
 
 async function downloadAttachment(ticketId: string, attId: string, filename: string) {
   downloadError.value = ''
@@ -339,7 +342,17 @@ const columns = computed(() => [
           </Card>
 
           <Card v-if="canManage" size="small" :title="t('feedback.replyTitle')">
-            <Form layout="vertical" @submit.prevent="replyTicket.mutate()">
+            <Form
+              layout="vertical"
+              @submit.prevent="
+                detail.data.value &&
+                replyTicket.mutate({
+                  id: detail.data.value.id,
+                  body: replyBody.trim(),
+                  reason: replyReason.trim() || undefined,
+                })
+              "
+            >
               <FormItem :label="t('feedback.replyBody')">
                 <Input.TextArea
                   v-model:value="replyBody"
@@ -347,6 +360,7 @@ const columns = computed(() => [
                   data-testid="admin-feedback-reply-input"
                 />
               </FormItem>
+              <ReasonInput v-model="replyReason" />
               <Alert
                 v-if="replyTicket.error.value"
                 type="error"
@@ -358,7 +372,7 @@ const columns = computed(() => [
                 html-type="submit"
                 data-testid="admin-feedback-reply-submit"
                 :loading="replyTicket.isPending.value"
-                :disabled="!replyBody.trim()"
+                :disabled="!replyBody.trim() || (!principal?.is_super_admin && !replyReason.trim())"
               >
                 {{ t('feedback.sendReply') }}
               </Button>

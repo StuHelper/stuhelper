@@ -278,10 +278,8 @@ func (a *routes) updateProfile(ctx context.Context, in *profileInput) (*output[P
 				releaseOldAvatar = true
 			}
 		} else if v.AvatarURL != nil && !v.ClearAvatar {
-			if screening.AvatarEnabled && *v.AvatarURL != "" && *v.AvatarURL != current.AvatarUrl {
-				if screening.AvatarRule == "reject" {
-					return appcore.Invalid()
-				}
+			if screening.AvatarEnabled && *v.AvatarURL != "" && *v.AvatarURL != current.AvatarUrl && screening.AvatarRule != "pass" {
+				return appcore.Invalid()
 			}
 			args.AvatarUrl = optionalText(v.AvatarURL)
 			if *v.AvatarURL != "" {

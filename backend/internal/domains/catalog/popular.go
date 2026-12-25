@@ -254,10 +254,7 @@ func (a *routes) recentCourseRoutes() {
 				School:    in.School,
 				ShortCode: in.Code,
 			})
-			if e != nil {
-				return e
-			}
-			return q.RefreshPopularRankings(ctx)
+			return e
 		})
 		return catalogOutput(VisitReceipt{CourseID: courseID}, err)
 	})

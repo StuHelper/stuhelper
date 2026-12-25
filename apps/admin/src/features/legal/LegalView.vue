@@ -90,7 +90,7 @@ const selected = ref<{ slug: string; version: string }>()
 const detailQuery = useScopedQuery(
   'admin-legal-detail',
   async (api) => {
-    if (!selected.value) return undefined
+    if (!selected.value) return null
     return (
       await api().GET('/api/v1/admin/legal/documents/{slug}/versions/{version}', {
         params: { path: selected.value },
@@ -204,16 +204,17 @@ const archiveVersion = useScopedMutation<void>(async (http) => {
   ])
 })
 
-const deleteDraft = useScopedMutation<void>(async (http) => {
-  const cur = detailQuery.data.value
-  if (!cur) return
-  const epoch = sessionEpoch.value
-  await http.api().DELETE('/api/v1/admin/legal/documents/{slug}/versions/{version}', {
-    params: { path: { slug: cur.slug, version: cur.version } },
-  })
-  selected.value = undefined
-  await client.invalidateQueries({ queryKey: ['admin-legal-docs', epoch] })
-})
+const deleteDraft = useScopedMutation<{ slug: string; version: string; reason?: string }>(
+  async (http, input) => {
+    const epoch = sessionEpoch.value
+    await http.api().DELETE('/api/v1/admin/legal/documents/{slug}/versions/{version}', {
+      params: { path: { slug: input.slug, version: input.version } },
+      body: { reason: input.reason },
+    })
+    selected.value = undefined
+    await client.invalidateQueries({ queryKey: ['admin-legal-docs', epoch] })
+  },
+)
 
 function fillAllLocalesFromCurrent() {
   const src = editTranslations[editLocale.value]
@@ -260,11 +261,17 @@ const saveVar = useScopedMutation<void>(async (http) => {
   await client.invalidateQueries({ queryKey: ['admin-legal-vars', epoch] })
 })
 
-const deleteVar = useScopedMutation<string>(async (http, key) => {
+const deleteVarTarget = ref('')
+const deleteVarReason = ref('')
+
+const deleteVar = useScopedMutation<{ key: string; reason?: string }>(async (http, input) => {
   const epoch = sessionEpoch.value
   await http.api().DELETE('/api/v1/admin/legal/variables/{key}', {
-    params: { path: { key } },
+    params: { path: { key: input.key } },
+    body: { reason: input.reason },
   })
+  deleteVarTarget.value = ''
+  deleteVarReason.value = ''
   await client.invalidateQueries({ queryKey: ['admin-legal-vars', epoch] })
 })
 
@@ -394,8 +401,14 @@ const varColumns = computed(() => [
                   danger
                   type="link"
                   size="small"
-                  :loading="deleteVar.isPending.value"
-                  @click="deleteVar.mutate(record.key)"
+                  :data-testid="`legal-delete-var-btn-${record.key}`"
+                  @click="
+                    () => {
+                      deleteVarTarget = record.key
+                      deleteVarReason = ''
+                      deleteVar.reset()
+                    }
+                  "
                 >
                   {{ t('page.common.delete') }}
                 </Button>
@@ -568,8 +581,17 @@ const varColumns = computed(() => [
             </Button>
             <Button
               danger
+              data-testid="legal-delete-draft-btn"
               :loading="deleteDraft.isPending.value"
-              @click="deleteDraft.mutate()"
+              :disabled="!principal?.is_super_admin && !editReason.trim()"
+              @click="
+                detailQuery.data.value &&
+                deleteDraft.mutate({
+                  slug: detailQuery.data.value.slug,
+                  version: detailQuery.data.value.version,
+                  reason: editReason.trim() || undefined,
+                })
+              "
             >
               {{ t('page.common.delete') }}
             </Button>
@@ -631,6 +653,27 @@ const varColumns = computed(() => [
         </FormItem>
         <ReasonInput v-model="varReason" />
         <Alert v-if="saveVar.error.value" type="error" :message="errorText(saveVar.error.value)" />
+      </Form>
+    </Modal>
+
+    <Modal
+      :open="!!deleteVarTarget"
+      :title="t('legal.deleteVariable')"
+      :confirm-loading="deleteVar.isPending.value"
+      :ok-button-props="{ danger: true, disabled: !principal?.is_super_admin && !deleteVarReason.trim() }"
+      @ok="
+        deleteVarTarget &&
+        deleteVar.mutate({
+          key: deleteVarTarget,
+          reason: deleteVarReason.trim() || undefined,
+        })
+      "
+      @cancel="deleteVarTarget = ''"
+    >
+      <Form layout="vertical">
+        <p class="m-0 mb-3"><code>{{ deleteVarTarget }}</code></p>
+        <ReasonInput v-model="deleteVarReason" />
+        <Alert v-if="deleteVar.error.value" type="error" :message="errorText(deleteVar.error.value)" />
       </Form>
     </Modal>
   </AdminPage>
