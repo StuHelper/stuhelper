@@ -43,7 +43,6 @@ const {
   enrollmentStatus,
   enrollmentPrefilled,
   enrollmentVerified,
-  enrollmentSyncActive,
   canClaimEnrolled,
   gradeIncomplete,
   signed,
@@ -267,7 +266,7 @@ watch(
           <p v-if="enrollmentPrefilled" class="field-hint">
             {{ t('academic.enrollment.autoPrefilled') }}
           </p>
-          <template v-if="enrollmentVerified || enrollmentSyncActive">
+          <template v-if="enrollmentVerified">
             <p class="field-hint">
               <strong>{{ t(`academic.enrollment.status.${enrollmentStatus}`) }}</strong>
               · {{ t('academic.enrollment.verifiedHint') }}

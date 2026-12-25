@@ -596,3 +596,188 @@ func TestR1bCatalogMergeMigratesScheduleAndHomepageTables(t *testing.T) {
 		t.Fatalf("expected homepage controls migrated to dstTeacher, got %+v", ctrl)
 	}
 }
+
+func TestR1bRound1ReviewFixesSectionsCampusMoveClearPhotoAndMergeAssets(t *testing.T) {
+	t.Parallel()
+	vt := &mockVerifiedTeacherExt{cap: "test.vt.r1b.fix", byUser: map[string]VerifiedTeacherInfo{}}
+	api, owner := testAPI(t, Config{DevSeed: true, LocalAuth: true}, vt)
+	root, member := client{t: t, api: api}, client{t: t, api: api}
+	root.login("admin")
+	root.do("POST", "auth/consents", defaultConsentsBody, 200)
+	member.login("member")
+	member.do("POST", "auth/consents", defaultConsentsBody, 200)
+
+	var schoolID string
+	if err := owner.QueryRow(t.Context(), `SELECT id::text FROM core.schools WHERE slug='east'`).Scan(&schoolID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Create two campuses so we can test H4 campus relocation and scoped moderators cleanly.
+	campusA := decode[catalog.Campus](t, root.do("POST", "admin/schools/east/campuses", `{"slug":"camp-a","name":"Campus A"}`, 200))
+	campusB := decode[catalog.Campus](t, root.do("POST", "admin/schools/east/campuses", `{"slug":"camp-b","name":"Campus B"}`, 200))
+
+	teacherA := decode[catalog.Teacher](t, root.do("POST", "admin/schools/east/teachers", fmt.Sprintf(`{"name":"张明","campus_id":%q}`, campusA.ID), 200))
+	teacherB := decode[catalog.Teacher](t, root.do("POST", "admin/schools/east/teachers", fmt.Sprintf(`{"name":"李华","campus_id":%q}`, campusA.ID), 200))
+	teacherC := decode[catalog.Teacher](t, root.do("POST", "admin/schools/east/teachers", fmt.Sprintf(`{"name":"王磊","campus_id":%q}`, campusA.ID), 200))
+
+	// Configure allowlist & site.
+	root.do("PUT", "admin/schools/east/teacher-homepage/allowlist", `{"expected_revision":0,"allowed_domains":["faculty.example.edu"],"excluded_photo_sha256s":[]}`, 200)
+	site := decode[catalog.TeacherHomepageSite](t, root.do("POST", "admin/schools/east/teacher-homepage/sites", `{"code":"fix-site","name":"Fix Site","base_url":"https://faculty.example.edu/people"}`, 200))
+
+	// --- H3: Sections contact masking, reveal, and contact-alias hiding via HTTP ---
+	if _, err := UpsertTeacherHomepageSnapshot(t.Context(), api, TeacherHomepageSnapshotInput{
+		SchoolID: schoolID,
+		SiteID:   site.ID,
+		Result: TeacherHomepageScrapeResult{
+			Complete: true,
+			Profiles: []TeacherHomepageScrapedProfile{{
+				SourceKey:     "sec-contact-prof",
+				SourceURL:     "https://faculty.example.edu/people/sec-contact",
+				Name:          teacherA.Name,
+				AutoTeacherID: teacherA.ID,
+				Sections: []TeacherHomepageSection{
+					{Title: "联系方式", HTML: "<p>联系邮箱：sec-a@faculty.example.edu，电话 010-82311111</p>"},
+					{Title: "招生信息", HTML: "<p>报考请发邮件至 admissions@faculty.example.edu</p>"},
+				},
+			}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	maskedRec := member.do("GET", "schools/east/teachers/"+teacherA.ShortCode+"/homepage", "", 200)
+	if strings.Contains(maskedRec.Body.String(), "sec-a@faculty.example.edu") ||
+		strings.Contains(maskedRec.Body.String(), "010-82311111") ||
+		strings.Contains(maskedRec.Body.String(), "admissions@faculty.example.edu") {
+		t.Fatalf("H3 regression: masked sections leaked contact PII: %s", maskedRec.Body.String())
+	}
+	maskedHP := decode[catalog.TeacherHomepagePublicResponse](t, maskedRec)
+	if !maskedHP.ContactsAvailable || maskedHP.ContactsRevealed {
+		t.Fatalf("H3 regression: expected contacts_available=true, revealed=false, got %+v", maskedHP)
+	}
+	revealedHP := decode[catalog.TeacherHomepagePublicResponse](t, member.do("GET", "schools/east/teachers/"+teacherA.ShortCode+"/homepage?reveal_contacts=true", "", 200))
+	if !revealedHP.ContactsRevealed || len(revealedHP.Profile.Sections) != 2 || !strings.Contains(revealedHP.Profile.Sections[0].HTML, "sec-a@faculty.example.edu") {
+		t.Fatalf("H3 regression: reveal_contacts=true did not restore section contacts: %+v", revealedHP)
+	}
+	// Hiding phone hides "联系方式" section even when reveal_contacts=true.
+	root.do("PUT", "admin/schools/east/teachers/"+teacherA.ID+"/homepage-controls", `{"expected_revision":0,"page_visibility":"visible","rules":[{"field":{"field":"phone"},"hidden":true}]}`, 200)
+	afterHidePhone := decode[catalog.TeacherHomepagePublicResponse](t, member.do("GET", "schools/east/teachers/"+teacherA.ShortCode+"/homepage?reveal_contacts=true", "", 200))
+	for _, sec := range afterHidePhone.Profile.Sections {
+		if sec.Title == "联系方式" {
+			t.Fatalf("H3 regression: expected 联系方式 section hidden when phone is hidden, got %+v", afterHidePhone.Profile.Sections)
+		}
+	}
+
+	// --- H4: Moving teacher campus syncs waiting teacher_homepage moderation tasks ---
+	teacherUser, teacherUID := addLocalUser(t, owner, api, "thp_teacher_u", "Teacher User")
+	vt.byUser[teacherUID] = VerifiedTeacherInfo{Verified: true, DisplayName: teacherA.Name, TeacherIDs: []string{teacherA.ID, teacherB.ID}}
+	modA, _ := addLocalUser(t, owner, api, "thp_mod_a", "Mod A")
+	modB, _ := addLocalUser(t, owner, api, "thp_mod_b", "Mod B")
+	modRole := root.createRole("thp_campus_mod", "moderation.decide")
+	root.grant("thp_mod_a", modRole, `,"school":"east","campus":"camp-a","module":"teacher_homepage"`)
+	root.grant("thp_mod_b", modRole, `,"school":"east","campus":"camp-b","module":"teacher_homepage"`)
+
+	reqTask := decode[catalog.TeacherHomepageSubmissionReceipt](t, teacherUser.do("POST", "schools/east/teachers/"+teacherA.ShortCode+"/homepage/requests", `{"kind":"correction","rules":[{"field":{"field":"position"},"hidden":false,"override":{"text":"研究员"}}],"reason":"Title correction"}`, 200))
+	compTask := decode[catalog.TeacherHomepageSubmissionReceipt](t, member.do("POST", "schools/east/teachers/"+teacherA.ShortCode+"/homepage/complaints", `{"category":"wrong_info","reason":"Check info"}`, 200))
+
+	// Relocate teacherA from campusA -> campusB!
+	root.do("PATCH", "admin/schools/east/teachers/"+teacherA.ID, fmt.Sprintf(`{"revision":%d,"campus_id":%q}`, teacherA.Revision, campusB.ID), 200)
+
+	// Old-campus moderator gets 403; new-campus moderator can approve request and reject complaint (NOT 403)!
+	modA.do("POST", "admin/moderation/tasks/"+reqTask.TaskID+"/decisions", `{"expected_revision":1,"action":"approve","reason":"old campus"}`, 403)
+	modB.do("POST", "admin/moderation/tasks/"+reqTask.TaskID+"/decisions", `{"expected_revision":1,"action":"approve","reason":"new campus approve"}`, 200)
+	modB.do("POST", "admin/moderation/tasks/"+compTask.TaskID+"/decisions", `{"expected_revision":1,"action":"reject","reason":"new campus dismiss"}`, 200)
+
+	// --- H1 & M1: Override photo clear & directory homepage_photo_url consistency with independent ---
+	photoB := testPNGBytes(t, 40, 40, color.RGBA{R: 15, G: 120, B: 200, A: 255})
+	assetB := uploadHomepagePhoto(t, &root, "east", photoB, "b-override.png")
+	// teacherB has NO scraped profile and independent=false -> homepage_photo_url MUST be empty and /homepage/photo 404.
+	ctrlB1 := decode[catalog.TeacherHomepageControlsState](t, root.do("PUT", "admin/schools/east/teachers/"+teacherB.ID+"/homepage-controls", fmt.Sprintf(
+		`{"expected_revision":0,"page_visibility":"visible","independent":false,"rules":[],"override_photo_asset_id":%q}`, assetB,
+	), 200))
+	findTeacherPhotoURL := func(id string) string {
+		page := decode[catalog.TeachersPage](t, member.do("GET", "schools/east/teachers?q="+url.QueryEscape(teacherB.ShortCode), "", 200))
+		for _, item := range page.Items {
+			if item.ID == id {
+				return item.HomepagePhotoURL
+			}
+		}
+		t.Fatalf("teacher %s not found in browse response", id)
+		return ""
+	}
+	if u := findTeacherPhotoURL(teacherB.ID); u != "" {
+		t.Fatalf("M1 regression: expected empty homepage_photo_url when no source and independent=false, got %q", u)
+	}
+	member.do("GET", "schools/east/teachers/"+teacherB.ShortCode+"/homepage/photo", "", 404)
+
+	// Enable independent=true -> both directory homepage_photo_url and /homepage/photo become active!
+	ctrlB2 := decode[catalog.TeacherHomepageControlsState](t, root.do("PUT", "admin/schools/east/teachers/"+teacherB.ID+"/homepage-controls", fmt.Sprintf(
+		`{"expected_revision":%d,"page_visibility":"visible","independent":true,"rules":[]}`, ctrlB1.Revision,
+	), 200))
+	if u := findTeacherPhotoURL(teacherB.ID); u == "" {
+		t.Fatalf("M1 regression: expected homepage_photo_url when independent=true")
+	}
+	member.do("GET", "schools/east/teachers/"+teacherB.ShortCode+"/homepage/photo", "", 200)
+
+	// Clear override photo with explicit empty string "" (H1 contract).
+	ctrlB3 := decode[catalog.TeacherHomepageControlsState](t, root.do("PUT", "admin/schools/east/teachers/"+teacherB.ID+"/homepage-controls", fmt.Sprintf(
+		`{"expected_revision":%d,"page_visibility":"visible","independent":true,"rules":[],"override_photo_asset_id":""}`, ctrlB2.Revision,
+	), 200))
+	if ctrlB3.OverridePhotoAssetID != "" {
+		t.Fatalf("H1 regression: expected cleared override_photo_asset_id, got %q", ctrlB3.OverridePhotoAssetID)
+	}
+	if u := findTeacherPhotoURL(teacherB.ID); u != "" {
+		t.Fatalf("H1 regression: expected empty homepage_photo_url after clearing override photo, got %q", u)
+	}
+	member.do("GET", "schools/east/teachers/"+teacherB.ShortCode+"/homepage/photo", "", 404)
+
+	// --- M2: Teacher merge releases retired request assets AND discarded source override photo ---
+	srcOverrideBytes := testPNGBytes(t, 44, 44, color.RGBA{R: 180, G: 30, B: 90, A: 255})
+	dstOverrideBytes := testPNGBytes(t, 44, 44, color.RGBA{R: 30, G: 180, B: 90, A: 255})
+	srcReqBytes := testPNGBytes(t, 44, 44, color.RGBA{R: 90, G: 30, B: 180, A: 255})
+
+	srcCtrlAsset := uploadHomepagePhoto(t, &root, "east", srcOverrideBytes, "src-ctrl.png")
+	dstCtrlAsset := uploadHomepagePhoto(t, &root, "east", dstOverrideBytes, "dst-ctrl.png")
+	srcReqAsset := uploadHomepagePhoto(t, &teacherUser, "east", srcReqBytes, "src-req.png")
+
+	root.do("PUT", "admin/schools/east/teachers/"+teacherB.ID+"/homepage-controls", fmt.Sprintf(
+		`{"expected_revision":%d,"page_visibility":"visible","independent":true,"rules":[],"override_photo_asset_id":%q}`, ctrlB3.Revision, srcCtrlAsset,
+	), 200)
+	root.do("PUT", "admin/schools/east/teachers/"+teacherC.ID+"/homepage-controls", fmt.Sprintf(
+		`{"expected_revision":0,"page_visibility":"visible","independent":true,"rules":[],"override_photo_asset_id":%q}`, dstCtrlAsset,
+	), 200)
+	pendingMergeReq := decode[catalog.TeacherHomepageSubmissionReceipt](t, teacherUser.do("POST", "schools/east/teachers/"+teacherB.ShortCode+"/homepage/requests", fmt.Sprintf(
+		`{"kind":"supplement","photo_asset_id":%q,"reason":"Pending before merge"}`, srcReqAsset,
+	), 200))
+
+	// Merge teacherB (source) -> teacherC (target).
+	root.do("POST", "admin/schools/east/teachers/"+teacherB.ID+"/merge", mergeBody(teacherC.ID, int64(teacherB.Revision), int64(teacherC.Revision)), 200)
+
+	checkAsset := func(assetID, wantState string, wantRefCount int) {
+		t.Helper()
+		var state string
+		var refCount int
+		if err := owner.QueryRow(t.Context(), `
+			SELECT a.state, b.ref_count
+			FROM core.media_assets a
+			JOIN core.media_blobs b ON b.id = a.blob_id
+			WHERE a.id = $1
+		`, assetID).Scan(&state, &refCount); err != nil {
+			t.Fatal(err)
+		}
+		if state != wantState || refCount != wantRefCount {
+			t.Fatalf("asset %s: got state=%q ref_count=%d, want state=%q ref_count=%d", assetID, state, refCount, wantState, wantRefCount)
+		}
+	}
+	checkAsset(srcReqAsset, "deleted", 0)
+	checkAsset(srcCtrlAsset, "deleted", 0)
+	checkAsset(dstCtrlAsset, "active", 1)
+
+	var reqAssetRows int
+	if err := owner.QueryRow(t.Context(), `SELECT count(*) FROM core.teacher_homepage_request_assets WHERE task_id=$1`, pendingMergeReq.TaskID).Scan(&reqAssetRows); err != nil || reqAssetRows != 0 {
+		t.Fatalf("M2 regression: expected 0 request_assets after merge, got %d err=%v", reqAssetRows, err)
+	}
+	var discardedOverride *string
+	if err := owner.QueryRow(t.Context(), `SELECT override_photo_asset_id::text FROM core.teacher_homepage_controls WHERE teacher_id=$1`, teacherB.ID).Scan(&discardedOverride); err != nil || discardedOverride != nil {
+		t.Fatalf("M2 regression: expected discarded source control override_photo_asset_id NULL, got %v err=%v", discardedOverride, err)
+	}
+}

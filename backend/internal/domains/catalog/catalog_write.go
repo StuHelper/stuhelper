@@ -57,7 +57,7 @@ func writeCatalog[T any](ctx context.Context, opt catalogWrite, change func(*cat
 		// Keep both scopes even when the audit event spans multiple campuses.
 		var campuses []string
 		w, err := NewWriter(ctx, tx, Options{
-			MinimumReviews: minimum, Move: opt.api.MoveCatalog,
+			MinimumReviews: minimum, Move: opt.api.API.MoveCatalog,
 			School:    opt.school,
 			Exclusive: opt.exclusive,
 			Allows: func(campus string) error {

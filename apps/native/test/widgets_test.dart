@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:stuhelper_native/core/router.dart';
 import 'package:stuhelper_native/core/ui.dart';
 import 'package:stuhelper_native/features/account/account.dart' as account;
+import 'package:stuhelper_native/features/reviews/editor.dart' as review_editor;
 import 'package:stuhelper_native/features/moderation/rules.dart';
 import 'package:stuhelper_native/features/moderation/triage.dart';
 import 'package:stuhelper_native/main.dart';
@@ -506,4 +507,83 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  for (final verified in [false, true]) {
+    testWidgets(
+      'M4: review editor locks enrollment only when enrollment_verified=$verified even if enrollment_sync_active is true',
+      (tester) async {
+        final s = controller(
+          Transport((o) {
+            final path = o.uri.path;
+            if (path.endsWith('/session')) return response(principal());
+            if (path.endsWith('/reviews/composer')) {
+              return response({
+                'eligible': true,
+                'target_id': 'course-1',
+                'terms': [
+                  {
+                    'id': 'term-1',
+                    'school_id': 'school-1',
+                    'code': '2026S',
+                    'name': '2026 Spring',
+                    'starts_on': '2026-03-01',
+                    'ends_on': '2026-07-01',
+                    'status': 'active',
+                    'revision': 1,
+                  },
+                ],
+                'teachers': <Object>[],
+                'draft_ids': <String>[],
+                'entry_ids': <String>[],
+                'enrolled_teacher_ids': <String>[],
+                'enrollment_status': verified ? 'enrolled' : 'unknown',
+                'enrollment_verified': verified,
+                'enrollment_sync_active': true,
+              });
+            }
+            return response({});
+          }),
+        );
+        s.http.access = 'test';
+        await tester.runAsync(s.recheck);
+        final router = GoRouter(
+          initialLocation: '/?kind=course&id=course-1&school=east',
+          routes: [
+            GoRoute(
+              path: '/',
+              builder: (c, _) =>
+                  Scaffold(body: SingleChildScrollView(child: review_editor.editor(c))),
+            ),
+          ],
+        );
+        addTearDown(router.dispose);
+        await tester.pumpWidget(
+          AppScope(
+            session: s,
+            child: MaterialApp.router(
+              locale: const Locale('en', 'US'),
+              supportedLocales: dictionaries.keys,
+              localizationsDelegates: const [
+                StuHelperLocalizationsDelegate(),
+                ...GlobalMaterialLocalizations.delegates,
+              ],
+              routerConfig: router,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final en = dictionaries[const Locale('en', 'US')]!;
+        final verifiedHint = en['academic.enrollment.verifiedHint']!;
+        final enrollmentLabel = en['academic.enrollment.label']!;
+        if (verified) {
+          expect(find.textContaining(verifiedHint), findsOneWidget);
+          expect(find.text(enrollmentLabel), findsNothing);
+        } else {
+          expect(find.textContaining(verifiedHint), findsNothing);
+          expect(find.text(enrollmentLabel), findsOneWidget);
+        }
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 }

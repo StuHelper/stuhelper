@@ -199,10 +199,13 @@ async function submitComplaint() {
           </dl>
 
           <div
-            v-if="profile.email || profile.phone || profile.office_location"
+            v-if="profile.email || profile.phone || profile.office_location || data.contacts_available"
             class="contacts-box stack-sm"
           >
-            <dl class="facts">
+            <dl
+              v-if="profile.email || profile.phone || profile.office_location"
+              class="facts"
+            >
               <div v-if="profile.email">
                 <dt>{{ t('teacherHomepage.fields.email') }}</dt>
                 <dd dir="ltr">{{ profile.email }}</dd>

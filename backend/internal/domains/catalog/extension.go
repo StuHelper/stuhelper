@@ -17,6 +17,7 @@ func op(method, path, id string) appcore.Operation {
 
 var (
 	_ appcore.ModerationHandler    = (*Extension)(nil)
+	_ appcore.CatalogListener      = (*Extension)(nil)
 	_ appcore.OverviewProvider     = (*Extension)(nil)
 	_ appcore.OpenDataProvider     = (*Extension)(nil)
 	_ appcore.ClosureCleaner       = (*Extension)(nil)

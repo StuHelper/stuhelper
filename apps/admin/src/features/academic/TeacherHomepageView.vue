@@ -39,8 +39,9 @@ import { covers, schoolScope } from '../../shared/scope'
 import type { Schema } from './api'
 
 type FieldKey = Schema['HomepageFieldSelector']['field']
+type FixedFieldKey = Exclude<FieldKey, 'fields' | 'sections'>
 
-const allFieldKeys: readonly FieldKey[] = [
+const fixedFieldKeys: readonly FixedFieldKey[] = [
   'name',
   'position',
   'education',
@@ -54,9 +55,55 @@ const allFieldKeys: readonly FieldKey[] = [
   'hire_date',
   'supervisors',
   'photo',
-  'fields',
-  'sections',
 ]
+
+const allFieldKeys: readonly FieldKey[] = [...fixedFieldKeys, 'fields', 'sections']
+
+function isDynamicField(field: FieldKey): field is 'fields' | 'sections' {
+  return field === 'fields' || field === 'sections'
+}
+
+function normalizeLabelKey(label: string) {
+  return label
+    .normalize('NFKC')
+    .trim()
+    .replace(/[:：]+$/, '')
+    .replace(/\s+/g, ' ')
+    .toLowerCase()
+}
+
+interface CtrlRuleDraft {
+  field: FieldKey
+  label: string
+  hidden: boolean
+  text: string
+  structuredOverride?: Schema['HomepageFieldOverride']
+}
+
+function supportsTextOverride(rule: Pick<CtrlRuleDraft, 'field' | 'label' | 'structuredOverride'>) {
+  if (rule.structuredOverride) return false
+  if (rule.field === 'photo' || rule.field === 'supervisors') return false
+  if (isDynamicField(rule.field)) return rule.label.trim().length > 0
+  return true
+}
+
+function onRuleFieldChange(rule: CtrlRuleDraft) {
+  rule.structuredOverride = undefined
+  if (!isDynamicField(rule.field)) {
+    rule.label = ''
+  }
+  if (!supportsTextOverride(rule)) {
+    rule.hidden = true
+    rule.text = ''
+  }
+}
+
+function onRuleLabelChange(rule: CtrlRuleDraft) {
+  if (!supportsTextOverride(rule) && !rule.structuredOverride) {
+    rule.hidden = true
+    rule.text = ''
+  }
+}
 
 const { t } = useI18n()
 const route = useRoute()
@@ -188,10 +235,14 @@ function openEditSite(row: Schema['TeacherHomepageSite']) {
 }
 
 const saveSiteMut = useScopedMutation<void, Schema['TeacherHomepageSite']>(async (http, _, key) => {
-  const days = siteForm.schedule_days
-    .split(',')
-    .map((s) => Number(s.trim()))
-    .filter((n) => Number.isInteger(n) && n >= 1 && n <= 31)
+  const days = [
+    ...new Set(
+      siteForm.schedule_days
+        .split(',')
+        .map((s) => Number(s.trim()))
+        .filter((n) => Number.isInteger(n) && n >= 1 && n <= 28),
+    ),
+  ].sort((a, b) => a - b)
   if (editingSite.value) {
     const { data } = await http
       .api()
@@ -250,7 +301,10 @@ async function onSaveSite() {
 
 const alForm = reactive({
   domainsText: '',
-  fields: [] as FieldKey[],
+  fieldsCustomized: false,
+  scalarFields: [] as FixedFieldKey[],
+  extraLabelsText: '',
+  sectionLabelsText: '',
   excludedText: '',
   reason: '',
 })
@@ -261,11 +315,63 @@ watch(
   (val) => {
     if (!val) return
     alForm.domainsText = val.allowed_domains.join('\n')
-    alForm.fields = val.allowed_fields.map((f) => f.field)
+    alForm.fieldsCustomized = val.fields_customized
+    const scalarSet = new Set<FixedFieldKey>()
+    const extraLabels: string[] = []
+    const sectionLabels: string[] = []
+    const seenExtra = new Set<string>()
+    const seenSection = new Set<string>()
+    for (const f of val.allowed_fields) {
+      if (f.field === 'fields') {
+        const label = (f.label ?? '').trim()
+        const key = normalizeLabelKey(label)
+        if (label && !seenExtra.has(key)) {
+          seenExtra.add(key)
+          extraLabels.push(label)
+        }
+      } else if (f.field === 'sections') {
+        const label = (f.label ?? '').trim()
+        const key = normalizeLabelKey(label)
+        if (label && !seenSection.has(key)) {
+          seenSection.add(key)
+          sectionLabels.push(label)
+        }
+      } else {
+        scalarSet.add(f.field)
+      }
+    }
+    alForm.scalarFields = [...scalarSet]
+    alForm.extraLabelsText = extraLabels.join('\n')
+    alForm.sectionLabelsText = sectionLabels.join('\n')
     alForm.excludedText = val.excluded_photo_sha256s.join('\n')
   },
   { immediate: true },
 )
+
+function buildAllowedFields(): Schema['HomepageFieldSelector'][] {
+  const out: Schema['HomepageFieldSelector'][] = []
+  const seen = new Set<string>()
+  for (const field of alForm.scalarFields) {
+    if (!seen.has(field)) {
+      seen.add(field)
+      out.push({ field })
+    }
+  }
+  for (const [field, text] of [
+    ['fields', alForm.extraLabelsText],
+    ['sections', alForm.sectionLabelsText],
+  ] as const) {
+    for (const raw of text.split('\n')) {
+      const label = raw.trim()
+      if (!label) continue
+      const key = `${field}:${normalizeLabelKey(label)}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push({ field, label })
+    }
+  }
+  return out
+}
 
 const saveAllowlistMut = useScopedMutation<void, Schema['TeacherHomepageAllowlistResponse']>(
   async (http, _, key) => {
@@ -284,7 +390,8 @@ const saveAllowlistMut = useScopedMutation<void, Schema['TeacherHomepageAllowlis
         body: {
           expected_revision: allowlistQuery.data.value?.revision ?? 0,
           allowed_domains: domains,
-          allowed_fields: alForm.fields.map((field) => ({ field })),
+          fields_customized: alForm.fieldsCustomized,
+          ...(alForm.fieldsCustomized ? { allowed_fields: buildAllowedFields() } : {}),
           excluded_photo_sha256s: excluded,
           reason: alForm.reason.trim() || undefined,
         },
@@ -406,7 +513,8 @@ const controlsQuery = useScopedQuery(
 
 const ctrlForm = reactive({
   page_visibility: 'visible' as 'visible' | 'hidden' | 'stopped',
-  rules: [] as { field: FieldKey; hidden: boolean; text: string }[],
+  independent: false,
+  rules: [] as CtrlRuleDraft[],
   override_photo_asset_id: '',
   clear_override_photo: false,
   reason: '',
@@ -420,11 +528,22 @@ watch(
   (val) => {
     if (!val) return
     ctrlForm.page_visibility = val.controls.page_visibility
-    ctrlForm.rules = val.controls.rules.map((r) => ({
-      field: r.field.field,
-      hidden: r.hidden,
-      text: r.override?.text ?? '',
-    }))
+    ctrlForm.independent = val.controls.independent
+    ctrlForm.rules = val.controls.rules.map((r) => {
+      const ov = r.override
+      const hasStructured =
+        !!ov &&
+        (ov.supervisors !== undefined || ov.fields !== undefined || ov.sections !== undefined)
+      return {
+        field: r.field.field,
+        label: r.field.label ?? '',
+        hidden: r.hidden,
+        text: ov?.text ?? '',
+        structuredOverride: hasStructured
+          ? (JSON.parse(JSON.stringify(ov)) as Schema['HomepageFieldOverride'])
+          : undefined,
+      }
+    })
     ctrlForm.override_photo_asset_id = val.controls.override_photo_asset_id ?? ''
     ctrlForm.clear_override_photo = false
   },
@@ -472,11 +591,31 @@ async function onUploadOverridePhoto(event: Event) {
 
 const saveControlsMut = useScopedMutation<void, Schema['TeacherHomepageControlsState']>(
   async (http, _, key) => {
-    const rules: Schema['HomepageFieldRule'][] = ctrlForm.rules.map((r) => ({
-      field: { field: r.field },
-      hidden: r.hidden,
-      ...(r.hidden || !r.text.trim() ? {} : { override: { text: r.text.trim() } }),
-    }))
+    const rules: Schema['HomepageFieldRule'][] = ctrlForm.rules.map((r) => {
+      const label = isDynamicField(r.field) ? r.label.trim() : ''
+      const selector: Schema['HomepageFieldSelector'] = label
+        ? { field: r.field, label }
+        : { field: r.field }
+      let override: Schema['HomepageFieldOverride'] | undefined
+      if (!r.hidden) {
+        if (r.structuredOverride) {
+          override = r.structuredOverride
+        } else if (supportsTextOverride(r) && r.text.trim()) {
+          override = { text: r.text.trim() }
+        }
+      }
+      return {
+        field: selector,
+        hidden: r.hidden,
+        ...(override ? { override } : {}),
+      }
+    })
+    const currentPhotoId = controlsQuery.data.value?.controls.override_photo_asset_id ?? ''
+    const overridePhotoAssetId = ctrlForm.clear_override_photo
+      ? ''
+      : ctrlForm.override_photo_asset_id && ctrlForm.override_photo_asset_id !== currentPhotoId
+        ? ctrlForm.override_photo_asset_id
+        : undefined
     const { data } = await http
       .api()
       .PUT('/api/v1/admin/schools/{school}/teachers/{teacher_id}/homepage-controls', {
@@ -487,14 +626,15 @@ const saveControlsMut = useScopedMutation<void, Schema['TeacherHomepageControlsS
         body: {
           expected_revision: controlsQuery.data.value?.controls.revision ?? 0,
           page_visibility: ctrlForm.page_visibility,
+          independent: ctrlForm.independent,
           rules,
-          override_photo_asset_id: ctrlForm.clear_override_photo
-            ? undefined
-            : ctrlForm.override_photo_asset_id || undefined,
-          clear_override_photo: ctrlForm.clear_override_photo || undefined,
+          ...(overridePhotoAssetId !== undefined
+            ? { override_photo_asset_id: overridePhotoAssetId }
+            : {}),
           reason: ctrlForm.reason.trim() || undefined,
         },
       })
+    ctrlForm.clear_override_photo = false
     await client.invalidateQueries({ queryKey: ['admin-thp-controls'] })
     return data!
   },
@@ -654,18 +794,51 @@ const runColumns = computed(() => [
                   placeholder="faculty.example.edu"
                 />
               </label>
-              <div class="grid gap-1 text-sm">
-                <span>{{ t('page.teacherHomepage.allowlist.fields') }}</span>
+              <div class="grid gap-2 text-sm">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span>{{ t('page.teacherHomepage.allowlist.fields') }}</span>
+                  <Switch
+                    v-model:checked="alForm.fieldsCustomized"
+                    data-testid="allowlist-fields-customized"
+                    :disabled="!canManage"
+                  />
+                  <span class="text-xs text-muted-foreground">
+                    {{ t('page.teacherHomepage.allowlist.fieldsCustomized') }}
+                  </span>
+                </div>
+                <span class="text-xs text-muted-foreground">
+                  {{ t('page.teacherHomepage.allowlist.fieldsDefaultHint') }}
+                </span>
                 <CheckboxGroup
-                  v-model:value="alForm.fields"
-                  :disabled="!canManage"
+                  v-model:value="alForm.scalarFields"
+                  :disabled="!canManage || !alForm.fieldsCustomized"
                   :options="
-                    allFieldKeys.map((k) => ({
+                    fixedFieldKeys.map((k) => ({
                       value: k,
                       label: t(`page.teacherHomepage.fields.${k}`),
                     }))
                   "
                 />
+                <div class="grid gap-2 md:grid-cols-2">
+                  <label class="grid gap-1 text-xs">
+                    <span>{{ t('page.teacherHomepage.allowlist.extraLabels') }}</span>
+                    <Input.TextArea
+                      v-model:value="alForm.extraLabelsText"
+                      data-testid="allowlist-extra-labels"
+                      :rows="3"
+                      :disabled="!canManage || !alForm.fieldsCustomized"
+                    />
+                  </label>
+                  <label class="grid gap-1 text-xs">
+                    <span>{{ t('page.teacherHomepage.allowlist.sectionLabels') }}</span>
+                    <Input.TextArea
+                      v-model:value="alForm.sectionLabelsText"
+                      data-testid="allowlist-section-labels"
+                      :rows="3"
+                      :disabled="!canManage || !alForm.fieldsCustomized"
+                    />
+                  </label>
+                </div>
               </div>
               <label class="grid gap-1 text-sm">
                 <span>{{ t('page.teacherHomepage.allowlist.excludedPhotos') }}</span>
@@ -853,13 +1026,34 @@ const runColumns = computed(() => [
                   />
                 </label>
 
+                <div class="grid gap-1 text-sm">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span>{{ t('page.teacherHomepage.controls.independent') }}</span>
+                    <Switch
+                      v-model:checked="ctrlForm.independent"
+                      data-testid="controls-independent-switch"
+                      :disabled="!canManage"
+                    />
+                  </div>
+                  <span class="text-xs text-muted-foreground">
+                    {{ t('page.teacherHomepage.controls.independentHint') }}
+                  </span>
+                </div>
+
                 <div class="flex flex-col gap-2">
                   <div class="flex items-center justify-between">
                     <strong>{{ t('page.teacherHomepage.controls.rules') }}</strong>
                     <Button
                       v-if="canManage"
                       size="small"
-                      @click="ctrlForm.rules.push({ field: 'biography', hidden: true, text: '' })"
+                      @click="
+                        ctrlForm.rules.push({
+                          field: 'biography',
+                          label: '',
+                          hidden: true,
+                          text: '',
+                        })
+                      "
                     >
                       {{ t('page.teacherHomepage.controls.addRule') }}
                     </Button>
@@ -880,12 +1074,28 @@ const runColumns = computed(() => [
                           label: t(`page.teacherHomepage.fields.${k}`),
                         }))
                       "
+                      @change="onRuleFieldChange(rule)"
                     />
-                    <Checkbox v-model:checked="rule.hidden" :disabled="!canManage">
+                    <Input
+                      v-if="isDynamicField(rule.field) && !rule.structuredOverride"
+                      v-model:value="rule.label"
+                      data-testid="controls-rule-label"
+                      style="max-width: 180px"
+                      :disabled="!canManage"
+                      :placeholder="t('page.teacherHomepage.controls.label')"
+                      @change="onRuleLabelChange(rule)"
+                    />
+                    <Checkbox
+                      v-model:checked="rule.hidden"
+                      :disabled="!canManage || (!supportsTextOverride(rule) && !rule.structuredOverride)"
+                    >
                       {{ t('page.teacherHomepage.controls.hidden') }}
                     </Checkbox>
+                    <Tag v-if="!rule.hidden && rule.structuredOverride" color="blue">
+                      {{ t('page.teacherHomepage.controls.structuredRulePreserved') }}
+                    </Tag>
                     <Input
-                      v-if="!rule.hidden"
+                      v-else-if="!rule.hidden && supportsTextOverride(rule)"
                       v-model:value="rule.text"
                       style="max-width: 260px"
                       :disabled="!canManage"
@@ -1101,7 +1311,7 @@ const runColumns = computed(() => [
             </label>
             <label class="grid gap-1 text-sm">
               <span>{{ t('page.teacherHomepage.sites.scheduleWindow') }}</span>
-              <InputNumber v-model:value="siteForm.schedule_window_minutes" :min="15" :max="720" />
+              <InputNumber v-model:value="siteForm.schedule_window_minutes" :min="5" :max="120" />
             </label>
           </div>
           <label class="grid gap-1 text-sm">

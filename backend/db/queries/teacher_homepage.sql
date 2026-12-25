@@ -603,28 +603,52 @@ WHERE school_id = sqlc.arg(sid)::text::uuid AND teacher_id = sqlc.arg(source)::t
 
 -- name: MoveTeacherHomepageControlsOnMerge :exec
 WITH target_has AS (
-    SELECT 1 FROM core.teacher_homepage_controls
-    WHERE school_id = sqlc.arg(sid)::text::uuid AND teacher_id = sqlc.arg(target)::text::uuid
+    SELECT EXISTS(
+        SELECT 1 FROM core.teacher_homepage_controls
+        WHERE school_id = sqlc.arg(sid)::text::uuid AND teacher_id = sqlc.arg(target)::text::uuid
+    ) AS has
 ), moved_assets AS (
     UPDATE core.media_assets a
     SET target_id = sqlc.arg(target)::text::uuid, updated_at = now()
-    FROM core.teacher_homepage_controls c
+    FROM core.teacher_homepage_controls c, target_has th
     WHERE c.school_id = sqlc.arg(sid)::text::uuid AND c.teacher_id = sqlc.arg(source)::text::uuid
       AND c.override_photo_asset_id = a.id
-      AND NOT EXISTS (SELECT 1 FROM target_has)
+      AND NOT th.has
 )
-UPDATE core.teacher_homepage_controls
-SET teacher_id = sqlc.arg(target)::text::uuid, revision = revision + 1, updated_at = now()
-WHERE school_id = sqlc.arg(sid)::text::uuid AND teacher_id = sqlc.arg(source)::text::uuid
-  AND NOT EXISTS (SELECT 1 FROM target_has);
+UPDATE core.teacher_homepage_controls c
+SET teacher_id = CASE WHEN th.has THEN c.teacher_id ELSE sqlc.arg(target)::text::uuid END,
+    override_photo_asset_id = CASE WHEN th.has THEN NULL::uuid ELSE c.override_photo_asset_id END,
+    override_photo_width = CASE WHEN th.has THEN NULL::int ELSE c.override_photo_width END,
+    override_photo_height = CASE WHEN th.has THEN NULL::int ELSE c.override_photo_height END,
+    revision = c.revision + 1,
+    updated_at = now()
+FROM target_has th
+WHERE c.school_id = sqlc.arg(sid)::text::uuid AND c.teacher_id = sqlc.arg(source)::text::uuid
+  AND (NOT th.has OR c.override_photo_asset_id IS NOT NULL);
 
--- name: RetireHomepageTasksOnTeacherMerge :exec
+-- name: MoveTeacherHomepageTasksCampus :exec
 UPDATE platform.moderation_tasks
-SET state = 'failed', revision = revision + 1, updated_at = now()
+SET campus_id = nullif(sqlc.arg(campus)::text, '')::uuid,
+    updated_at = now()
 WHERE module = 'teacher_homepage'
   AND school_id = sqlc.arg(sid)::text::uuid
-  AND target_id = sqlc.arg(source)::text::uuid
+  AND target_id = sqlc.arg(target)::text::uuid
   AND state = 'waiting';
+
+-- name: RetireHomepageTasksOnTeacherMerge :many
+WITH failed AS (
+    UPDATE platform.moderation_tasks
+    SET state = 'failed', revision = revision + 1, updated_at = now()
+    WHERE module = 'teacher_homepage'
+      AND school_id = sqlc.arg(sid)::text::uuid
+      AND target_id = sqlc.arg(source)::text::uuid
+      AND state = 'waiting'
+    RETURNING id
+), cleared AS (
+    DELETE FROM core.teacher_homepage_request_assets
+    WHERE task_id IN (SELECT id FROM failed)
+)
+SELECT id::text AS id FROM failed;
 
 -- name: CloseUserHomepageRequests :many
 WITH failed AS (

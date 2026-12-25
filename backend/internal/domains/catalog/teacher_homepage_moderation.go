@@ -406,6 +406,24 @@ func (*Extension) OverviewCards(ctx context.Context, tx pgx.Tx, actor appcore.Se
 	return []appcore.OverviewCard{card}, oldest, nil
 }
 
+// MoveCatalog keeps waiting teacher_homepage moderation tasks synced when a teacher changes campus.
+func (*Extension) MoveCatalog(ctx context.Context, tx pgx.Tx, p sqlc.MoveReviewTargetsParams) error {
+	if p.Kind != "teacher" || p.Source != p.Target {
+		return nil
+	}
+	q := sqlc.New(tx)
+	if err := q.LockHomepageControlsForModeration(ctx, []string{p.Source}); err != nil {
+		return err
+	}
+	return moderation.UpdateTasks(tx, func() error {
+		return q.MoveTeacherHomepageTasksCampus(ctx, sqlc.MoveTeacherHomepageTasksCampusParams{
+			Sid:    p.Sid,
+			Target: p.Target,
+			Campus: p.Campus,
+		})
+	})
+}
+
 // CloseAccount removes user enrollments, recent courses, and closes pending teacher homepage requests.
 func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error {
 	q := sqlc.New(tx)

@@ -210,7 +210,18 @@ SELECT jsonb_build_object(
                      WHERE rule->'field'->>'field' = 'photo' AND coalesce((rule->>'hidden')::bool, false)
                  )
                  AND (
-                     ctrl.override_photo_asset_id IS NOT NULL
+                     (
+                         ctrl.override_photo_asset_id IS NOT NULL
+                         AND (
+                             coalesce(ctrl.independent, false)
+                             OR EXISTS (
+                                 SELECT 1 FROM core.teacher_homepage_profiles hp
+                                 LEFT JOIN core.teacher_homepage_match_decisions hmd ON hmd.school_id = hp.school_id AND hmd.profile_id = hp.id
+                                 WHERE hp.school_id = t.school_id AND hp.present
+                                   AND ((hmd.action = 'bind' AND hmd.teacher_id = t.id) OR (hmd.profile_id IS NULL AND hp.auto_teacher_id = t.id))
+                             )
+                         )
+                     )
                      OR (
                          (coalesce(al.fields_customized, false) = false OR coalesce(al.allowed_fields, '[]'::jsonb) @> '[{"field":"photo"}]'::jsonb)
                          AND EXISTS (

@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
+	"github.com/StuHelper/stuhelper/backend/internal/attachment"
 )
 
 type Merge struct {
@@ -136,10 +137,17 @@ func (w *Writer) MergeTeachers(ctx context.Context, m Merge, before Pair[Teacher
 	if err := w.q.MoveTeacherHomepageControlsOnMerge(ctx, sqlc.MoveTeacherHomepageControlsOnMergeParams{Sid: w.school.ID, Source: s.ID, Target: t.ID}); err != nil {
 		return Pair[Teacher]{}, err
 	}
-	if err := w.q.RetireHomepageTasksOnTeacherMerge(ctx, sqlc.RetireHomepageTasksOnTeacherMergeParams{Sid: w.school.ID, Source: s.ID}); err != nil {
+	if err := w.moveTargets(ctx, sqlc.MoveReviewTargetsParams{Sid: w.school.ID, Kind: "teacher", Source: s.ID, Target: t.ID, Campus: value(t.CampusID)}); err != nil {
 		return Pair[Teacher]{}, err
 	}
-	if err := w.moveTargets(ctx, sqlc.MoveReviewTargetsParams{Sid: w.school.ID, Kind: "teacher", Source: s.ID, Target: t.ID, Campus: value(t.CampusID)}); err != nil {
+	retiredTasks, err := w.q.RetireHomepageTasksOnTeacherMerge(ctx, sqlc.RetireHomepageTasksOnTeacherMergeParams{Sid: w.school.ID, Source: s.ID})
+	if err != nil {
+		return Pair[Teacher]{}, err
+	}
+	releaseTargets := make([]string, 0, 1+len(retiredTasks))
+	releaseTargets = append(releaseTargets, s.ID)
+	releaseTargets = append(releaseTargets, retiredTasks...)
+	if err := attachment.Release(ctx, w.tx, "", "teacher_homepage", releaseTargets...); err != nil {
 		return Pair[Teacher]{}, err
 	}
 	if err := w.q.RedirectTeacher(ctx, sqlc.RedirectTeacherParams{SchoolID: w.school.ID, Source: s.ID, Target: t.ID}); err != nil {

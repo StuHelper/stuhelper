@@ -41,9 +41,7 @@ Widget editor(BuildContext c) {
           data.composer?.enrollmentStatus?.value ??
           'unknown';
       final enrollmentLocked =
-          course &&
-          ((data.composer?.enrollmentVerified ?? false) ||
-              (data.composer?.enrollmentSyncActive ?? false));
+          course && (data.composer?.enrollmentVerified ?? false);
       final canClaimEnrolled =
           course &&
           (data.composer?.enrollmentStatus ==

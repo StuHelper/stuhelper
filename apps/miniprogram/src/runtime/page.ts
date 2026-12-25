@@ -153,6 +153,8 @@ export function screen(name: Route, setup: (v: View) => Handlers) {
           if (route.root !== 'moderation') {
             if (name === 'resource' || name === 'post')
               this.context?.set({ preview: null, images: [] })
+            else if (name === 'subject')
+              this.context?.set({ homepagePhoto: '', homepage: null, revealContacts: false })
             return
           }
           if (reason === 'background') return detach(this)

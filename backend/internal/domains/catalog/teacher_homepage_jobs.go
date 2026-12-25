@@ -240,11 +240,10 @@ func (e *Extension) tickHomepageRefreshSchedules(ctx context.Context, pool *pgxp
 		if !start.After(st.UpdatedAt.Time) || now.Before(start) || !now.Before(end) {
 			continue
 		}
-		monthStart := time.Date(local.Year(), local.Month(), 1, 0, 0, 0, 0, loc)
 		used, herr := q.HasScheduledRefreshRunSince(ctx, sqlc.HasScheduledRefreshRunSinceParams{
 			SchoolID: st.SchoolID,
 			SiteID:   st.ID,
-			Since:    pgtype.Timestamptz{Time: monthStart.UTC(), Valid: true},
+			Since:    pgtype.Timestamptz{Time: start.UTC(), Valid: true},
 		})
 		if herr != nil || used {
 			continue

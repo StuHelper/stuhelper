@@ -1528,20 +1528,28 @@ func (q *Queries) MarkAbsentSiteProfiles(ctx context.Context, arg MarkAbsentSite
 
 const moveTeacherHomepageControlsOnMerge = `-- name: MoveTeacherHomepageControlsOnMerge :exec
 WITH target_has AS (
-    SELECT 1 FROM core.teacher_homepage_controls
-    WHERE school_id = $2::text::uuid AND teacher_id = $1::text::uuid
+    SELECT EXISTS(
+        SELECT 1 FROM core.teacher_homepage_controls
+        WHERE school_id = $2::text::uuid AND teacher_id = $1::text::uuid
+    ) AS has
 ), moved_assets AS (
     UPDATE core.media_assets a
     SET target_id = $1::text::uuid, updated_at = now()
-    FROM core.teacher_homepage_controls c
+    FROM core.teacher_homepage_controls c, target_has th
     WHERE c.school_id = $2::text::uuid AND c.teacher_id = $3::text::uuid
       AND c.override_photo_asset_id = a.id
-      AND NOT EXISTS (SELECT 1 FROM target_has)
+      AND NOT th.has
 )
-UPDATE core.teacher_homepage_controls
-SET teacher_id = $1::text::uuid, revision = revision + 1, updated_at = now()
-WHERE school_id = $2::text::uuid AND teacher_id = $3::text::uuid
-  AND NOT EXISTS (SELECT 1 FROM target_has)
+UPDATE core.teacher_homepage_controls c
+SET teacher_id = CASE WHEN th.has THEN c.teacher_id ELSE $1::text::uuid END,
+    override_photo_asset_id = CASE WHEN th.has THEN NULL::uuid ELSE c.override_photo_asset_id END,
+    override_photo_width = CASE WHEN th.has THEN NULL::int ELSE c.override_photo_width END,
+    override_photo_height = CASE WHEN th.has THEN NULL::int ELSE c.override_photo_height END,
+    revision = c.revision + 1,
+    updated_at = now()
+FROM target_has th
+WHERE c.school_id = $2::text::uuid AND c.teacher_id = $3::text::uuid
+  AND (NOT th.has OR c.override_photo_asset_id IS NOT NULL)
 `
 
 type MoveTeacherHomepageControlsOnMergeParams struct {
@@ -1604,6 +1612,27 @@ type MoveTeacherHomepageProfilesOnMergeParams struct {
 
 func (q *Queries) MoveTeacherHomepageProfilesOnMerge(ctx context.Context, arg MoveTeacherHomepageProfilesOnMergeParams) error {
 	_, err := q.db.Exec(ctx, moveTeacherHomepageProfilesOnMerge, arg.Source, arg.Target, arg.Sid)
+	return err
+}
+
+const moveTeacherHomepageTasksCampus = `-- name: MoveTeacherHomepageTasksCampus :exec
+UPDATE platform.moderation_tasks
+SET campus_id = nullif($1::text, '')::uuid,
+    updated_at = now()
+WHERE module = 'teacher_homepage'
+  AND school_id = $2::text::uuid
+  AND target_id = $3::text::uuid
+  AND state = 'waiting'
+`
+
+type MoveTeacherHomepageTasksCampusParams struct {
+	Campus string `json:"campus"`
+	Sid    string `json:"sid"`
+	Target string `json:"target"`
+}
+
+func (q *Queries) MoveTeacherHomepageTasksCampus(ctx context.Context, arg MoveTeacherHomepageTasksCampusParams) error {
+	_, err := q.db.Exec(ctx, moveTeacherHomepageTasksCampus, arg.Campus, arg.Sid, arg.Target)
 	return err
 }
 
@@ -1719,13 +1748,20 @@ func (q *Queries) ResolveTeacherByShortCode(ctx context.Context, arg ResolveTeac
 	return i, err
 }
 
-const retireHomepageTasksOnTeacherMerge = `-- name: RetireHomepageTasksOnTeacherMerge :exec
-UPDATE platform.moderation_tasks
-SET state = 'failed', revision = revision + 1, updated_at = now()
-WHERE module = 'teacher_homepage'
-  AND school_id = $1::text::uuid
-  AND target_id = $2::text::uuid
-  AND state = 'waiting'
+const retireHomepageTasksOnTeacherMerge = `-- name: RetireHomepageTasksOnTeacherMerge :many
+WITH failed AS (
+    UPDATE platform.moderation_tasks
+    SET state = 'failed', revision = revision + 1, updated_at = now()
+    WHERE module = 'teacher_homepage'
+      AND school_id = $1::text::uuid
+      AND target_id = $2::text::uuid
+      AND state = 'waiting'
+    RETURNING id
+), cleared AS (
+    DELETE FROM core.teacher_homepage_request_assets
+    WHERE task_id IN (SELECT id FROM failed)
+)
+SELECT id::text AS id FROM failed
 `
 
 type RetireHomepageTasksOnTeacherMergeParams struct {
@@ -1733,9 +1769,24 @@ type RetireHomepageTasksOnTeacherMergeParams struct {
 	Source string `json:"source"`
 }
 
-func (q *Queries) RetireHomepageTasksOnTeacherMerge(ctx context.Context, arg RetireHomepageTasksOnTeacherMergeParams) error {
-	_, err := q.db.Exec(ctx, retireHomepageTasksOnTeacherMerge, arg.Sid, arg.Source)
-	return err
+func (q *Queries) RetireHomepageTasksOnTeacherMerge(ctx context.Context, arg RetireHomepageTasksOnTeacherMergeParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, retireHomepageTasksOnTeacherMerge, arg.Sid, arg.Source)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const setTeacherHomepageRefreshRunJobID = `-- name: SetTeacherHomepageRefreshRunJobID :exec

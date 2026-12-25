@@ -1123,6 +1123,9 @@ func renderTeacherHomepage(
 			if seen[lk] {
 				continue
 			}
+			if alias := homepageContactLabelAliases[lk]; alias != "" && hiddenFields[alias] {
+				continue
+			}
 			out.ExtraFields = append(out.ExtraFields, appcore.TeacherHomepageField{Label: r.Field.Label, Value: *r.Override.Text})
 		}
 	}
@@ -1146,6 +1149,9 @@ func renderTeacherHomepage(
 			if r.Hidden {
 				continue
 			}
+			if alias := homepageContactLabelAliases[lk]; alias != "" && hiddenFields[alias] {
+				continue
+			}
 			html := s.HTML
 			overridden := groupOverridden
 			if r.Override != nil && r.Override.Text != nil {
@@ -1166,6 +1172,9 @@ func renderTeacherHomepage(
 			}
 			lk := normalizeHomepageLabelKey(r.Field.Label)
 			if seen[lk] {
+				continue
+			}
+			if alias := homepageContactLabelAliases[lk]; alias != "" && hiddenFields[alias] {
 				continue
 			}
 			out.Sections = append(out.Sections, appcore.TeacherHomepageSection{Title: r.Field.Label, HTML: *r.Override.Text})
@@ -1238,6 +1247,24 @@ func renderTeacherHomepage(
 			hasContacts = true
 			if !revealContacts {
 				out.ExtraFields[i].Value = homepageMaskedPlaceholder
+			}
+		}
+	}
+	for i := range out.Sections {
+		lk := normalizeHomepageLabelKey(out.Sections[i].Title)
+		if homepageContactLabelAliases[lk] != "" {
+			hasContacts = true
+			if !revealContacts {
+				out.Sections[i].HTML = homepageMaskedPlaceholder
+			}
+			continue
+		}
+		if emailMaskRe.MatchString(out.Sections[i].HTML) || phoneMaskRe.MatchString(out.Sections[i].HTML) {
+			hasContacts = true
+			if !revealContacts {
+				masked := emailMaskRe.ReplaceAllString(out.Sections[i].HTML, homepageMaskedPlaceholder)
+				masked = phoneMaskRe.ReplaceAllString(masked, homepageMaskedPlaceholder)
+				out.Sections[i].HTML = masked
 			}
 		}
 	}

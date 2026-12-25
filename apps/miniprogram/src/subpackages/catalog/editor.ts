@@ -134,7 +134,7 @@ Page(
             if (!p?.enrollment_status && data!.enrollment_status) {
               prefillEnrollment = data!.enrollment_status
             }
-            enrollmentLocked = !!data!.enrollment_verified || !!data!.enrollment_sync_active
+            enrollmentLocked = !!data!.enrollment_verified
             canClaimEnrolled =
               data!.enrollment_status === 'enrolled' || !!data!.enrolled_term_id
           }
