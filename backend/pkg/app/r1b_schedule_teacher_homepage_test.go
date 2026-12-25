@@ -830,3 +830,111 @@ func TestR1bBatchModerationDuringTeacherCampusMove(t *testing.T) {
 	f.count(1, "SELECT count(*) FROM core.teachers WHERE id=$1 AND campus_id=$2", teacher.ID, *south.CampusID)
 	f.count(1, "SELECT count(*) FROM core.reviews WHERE id=$1 AND state='hidden' AND campus_id=$2", rev.ID, *south.CampusID)
 }
+
+func TestR1bBatchModerationDuringTeacherMerge(t *testing.T) {
+	t.Parallel()
+	setup := func(t *testing.T) (reviewFixture, catalog.Teacher, catalog.Teacher, string, string) {
+		t.Helper()
+		f := reviewClients(t)
+		first := decode[catalog.Teacher](t, f.root.do("POST", "admin/schools/east/teachers", `{"name":"Merge Target Teacher"}`, 200))
+		second := decode[catalog.Teacher](t, f.root.do("POST", "admin/schools/east/teachers", `{"name":"Merge Source Teacher"}`, 200))
+		target, source := first, second
+		if strings.ToLower(source.ID) < strings.ToLower(target.ID) {
+			source, target = target, source
+		}
+		if strings.ToLower(source.ID) <= strings.ToLower(target.ID) {
+			t.Fatalf("expected source.ID > target.ID, got source=%s target=%s", source.ID, target.ID)
+		}
+
+		// Enable independent visible teacher homepages on both teachers so both
+		// core.teachers and core.teacher_homepage_controls locks are exercised.
+		for _, teacher := range []catalog.Teacher{target, source} {
+			f.root.do(
+				"PUT",
+				"admin/schools/east/teachers/"+teacher.ID+"/homepage-controls",
+				`{"expected_revision":0,"page_visibility":"visible","independent":true,"rules":[{"field":{"field":"position"},"hidden":false,"override":{"text":"教授"}}]}`,
+				200,
+			)
+		}
+		targetComplaint := decode[catalog.TeacherHomepageSubmissionReceipt](t, f.member.do(
+			"POST",
+			"schools/east/teachers/"+target.ShortCode+"/homepage/complaints",
+			`{"category":"wrong_info","reason":"target homepage complaint"}`,
+			200,
+		))
+		sourceComplaint := decode[catalog.TeacherHomepageSubmissionReceipt](t, f.member.do(
+			"POST",
+			"schools/east/teachers/"+source.ShortCode+"/homepage/complaints",
+			`{"category":"wrong_info","reason":"source homepage complaint"}`,
+			200,
+		))
+		return f, source, target, sourceComplaint.TaskID, targetComplaint.TaskID
+	}
+
+	t.Run("batch_first_then_merge", func(t *testing.T) {
+		t.Parallel()
+		f, source, target, sourceTaskID, targetTaskID := setup(t)
+		batchBody := fmt.Sprintf(
+			`{"items":[{"id":%q,"expected_revision":1},{"id":%q,"expected_revision":1}],"action":"hide","reason":"batch hide concurrent with reverse-id teacher merge"}`,
+			targetTaskID, sourceTaskID,
+		)
+		mergePath := "admin/schools/east/teachers/" + source.ID + "/merge"
+		mergeReq := mergeBody(target.ID, int64(source.Revision), int64(target.Revision))
+
+		// Gate on source.ID (> target.ID): batch moderation locks target.ID then waits on source.ID;
+		// ascending lock order in Writer.TeacherPair forces merge to wait on batch's target.ID lock
+		// instead of acquiring source.ID first (which would cause a 40P01 AB-BA deadlock).
+		f.blockedWrites(
+			concurrentWrite{f.root, "POST", taskList + "/batch", batchBody},
+			concurrentWrite{f.root, "POST", mergePath, mergeReq},
+			"SELECT id FROM core.teachers WHERE id=$1 FOR UPDATE", source.ID,
+		)
+
+		f.count(2, "SELECT count(*) FROM platform.moderation_tasks WHERE id IN ($1,$2) AND state='decided'", targetTaskID, sourceTaskID)
+		f.count(2, "SELECT count(*) FROM platform.moderation_decisions WHERE task_id IN ($1,$2) AND action='hide'", targetTaskID, sourceTaskID)
+		f.count(1, "SELECT count(*) FROM core.teachers WHERE id=$1 AND status='merged' AND canonical_id=$2", source.ID, target.ID)
+		f.count(1, "SELECT count(*) FROM core.teachers WHERE id=$1 AND status='active'", target.ID)
+		f.count(1, "SELECT count(*) FROM core.teacher_homepage_controls WHERE teacher_id=$1 AND page_visibility='hidden'", target.ID)
+	})
+
+	t.Run("merge_first_then_batch", func(t *testing.T) {
+		t.Parallel()
+		f, source, target, sourceTaskID, targetTaskID := setup(t)
+		batchBody := fmt.Sprintf(
+			`{"items":[{"id":%q,"expected_revision":1},{"id":%q,"expected_revision":1}],"action":"hide","reason":"batch hide concurrent with reverse-id teacher merge"}`,
+			targetTaskID, sourceTaskID,
+		)
+		mergePath := "admin/schools/east/teachers/" + source.ID + "/merge"
+		mergeReq := mergeBody(target.ID, int64(source.Revision), int64(target.Revision))
+
+		// Gate on source.ID (> target.ID): merge locks target.ID first and blocks on source.ID;
+		// batch moderation then blocks on merge's target.ID lock, proving identical ascending lock order.
+		ctx := t.Context()
+		var merged, batched <-chan int
+		err := pgx.BeginFunc(ctx, f.owner, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, "SELECT id FROM core.teachers WHERE id=$1 FOR UPDATE", source.ID); err != nil {
+				return err
+			}
+			merged = requestStatus(f.root, "POST", mergePath, mergeReq)
+			f.waitBlocked(tx, 1)
+			batched = requestStatus(f.root, "POST", taskList+"/batch", batchBody)
+			f.waitBlocked(tx, 2)
+			f.count(1, `SELECT count(*) FROM pg_stat_activity waiter
+ JOIN pg_stat_activity holder ON holder.pid=ANY(pg_blocking_pids(waiter.pid))
+ WHERE waiter.datname=current_database() AND $1=ANY(pg_blocking_pids(holder.pid))`, tx.Conn().PgConn().PID())
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mergeStatus, batchStatus := <-merged, <-batched; mergeStatus != 200 || batchStatus != 409 {
+			t.Fatalf("expected merge=200 and batch=409 after source task retirement, got merge=%d batch=%d", mergeStatus, batchStatus)
+		}
+
+		f.count(1, "SELECT count(*) FROM core.teachers WHERE id=$1 AND status='merged' AND canonical_id=$2", source.ID, target.ID)
+		f.count(1, "SELECT count(*) FROM core.teachers WHERE id=$1 AND status='active'", target.ID)
+		f.count(1, "SELECT count(*) FROM platform.moderation_tasks WHERE id=$1 AND state='failed'", sourceTaskID)
+		f.count(1, "SELECT count(*) FROM platform.moderation_tasks WHERE id=$1 AND state='waiting'", targetTaskID)
+		f.count(1, "SELECT count(*) FROM core.teacher_homepage_controls WHERE teacher_id=$1 AND page_visibility='visible'", target.ID)
+	})
+}

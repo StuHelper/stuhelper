@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/StuHelper/stuhelper/backend/internal/attachment"
@@ -50,9 +51,18 @@ func union(exclude []string, groups ...[]string) []string {
 	return result
 }
 
+// Lock merge pairs in ascending UUID order to match ORDER BY id ASC locks
+// across catalog and moderation domains (e.g. LockTeachersForHomepageModeration).
 func (w *Writer) CoursePair(ctx context.Context, m Merge) (Pair[CourseItem], error) {
 	var pair Pair[CourseItem]
 	var err error
+	if strings.ToLower(m.TargetID) < strings.ToLower(m.SourceID) {
+		pair.Target, err = w.Course(ctx, m.TargetID)
+		if err == nil {
+			pair.Source, err = w.Course(ctx, m.SourceID)
+		}
+		return pair, err
+	}
 	pair.Source, err = w.Course(ctx, m.SourceID)
 	if err == nil {
 		pair.Target, err = w.Course(ctx, m.TargetID)
@@ -100,6 +110,13 @@ func (w *Writer) MergeCourses(ctx context.Context, m Merge, before Pair[CourseIt
 func (w *Writer) TeacherPair(ctx context.Context, m Merge) (Pair[Teacher], error) {
 	var pair Pair[Teacher]
 	var err error
+	if strings.ToLower(m.TargetID) < strings.ToLower(m.SourceID) {
+		pair.Target, err = w.Teacher(ctx, m.TargetID)
+		if err == nil {
+			pair.Source, err = w.Teacher(ctx, m.SourceID)
+		}
+		return pair, err
+	}
 	pair.Source, err = w.Teacher(ctx, m.SourceID)
 	if err == nil {
 		pair.Target, err = w.Teacher(ctx, m.TargetID)
