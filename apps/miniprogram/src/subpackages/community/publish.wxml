@@ -9,7 +9,7 @@
         <t-textarea placeholder="{{msg['community.body']}}" value="{{form.body}}" data-field="body" bind:change="change" autosize/>
         <t-cell title="{{msg['community.anonymous']}}" wx:if="{{model.allow}}"><t-switch slot="note" value="{{flags.anonymous}}" data-field="anonymous" bind:change="change"/></t-cell>
         <t-radio-group value="{{form.channel}}" options="{{model.channels}}" data-field="channel" bind:change="change" wx:if="{{!model.edit}}"/>
-        <block wx:if="{{form.channel!=='campus'}}">
+        <block wx:if="{{model.channelZones[form.channel]==='mutual_aid'}}">
           <t-form-item name="location" label="{{msg['community.location']}}"><t-input value="{{form.location}}" data-field="location" bind:change="change"/></t-form-item>
           <t-form-item name="time" label="{{msg['community.time']}}"><t-input value="{{form.time}}" data-field="time" bind:change="change"/></t-form-item>
           <t-form-item name="contact" label="{{msg['community.contact']}}"><t-input value="{{form.contact}}" data-field="contact" bind:change="change"/></t-form-item>

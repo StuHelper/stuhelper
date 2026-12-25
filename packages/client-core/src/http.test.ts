@@ -752,3 +752,39 @@ it('serializes concurrent public and member guard challenges without sharing res
   finishMember('retry')
   expect(await m1).toBe(true)
 })
+
+it('preserves cookie-mode CSRF, locale and ETag precedence over extraHeaders', async () => {
+  const seen: Array<{ custom: string | null; csrf: string | null; lang: string | null; inm: string | null }> = []
+  const http = new HttpClient({
+    baseUrl: 'http://localhost',
+    scope: () => ({ principal: 'user', school: 'east', locale: 'en-US' }),
+    csrf: () => 'real-csrf',
+    onAuthError: () => {},
+    extraHeaders: () => ({
+      'X-Custom-Ext': 'ok',
+      'X-CSRF-Token': 'spoof-csrf',
+      'Accept-Language': 'fr-FR',
+      'If-None-Match': '"spoof-etag"',
+    }),
+    transport: async (r) => {
+      seen.push({
+        custom: r.headers.get('X-Custom-Ext'),
+        csrf: r.headers.get('X-CSRF-Token'),
+        lang: r.headers.get('Accept-Language'),
+        inm: r.headers.get('If-None-Match'),
+      })
+      return r.headers.get('If-None-Match')
+        ? new Response(null, { status: 304 })
+        : Response.json({ id: 'u1' }, { headers: { ETag: '"real-etag"' } })
+    },
+  })
+  http.bindSession('real-csrf')
+  await http.api().GET(path)
+  await http.api().GET(path)
+  await http.api().POST('/api/v1/auth/logout')
+  expect(seen).toEqual([
+    { custom: 'ok', csrf: null, lang: 'en-US', inm: null },
+    { custom: 'ok', csrf: null, lang: 'en-US', inm: '"real-etag"' },
+    { custom: 'ok', csrf: 'real-csrf', lang: 'en-US', inm: null },
+  ])
+})

@@ -1,4 +1,6 @@
-import type { ChallengeHandler } from '@stuhelper/client-core'
+import type { ChallengeHandler, HttpError } from '@stuhelper/client-core'
+
+export type MiniProgramClearReason = 'session' | 'denied' | 'access' | 'forbidden' | 'background'
 
 export interface MiniProgramRouteMeta {
   path: string
@@ -6,6 +8,10 @@ export interface MiniProgramRouteMeta {
   member?: boolean
   capability?: string
   permission?: string
+  sensitive?: boolean
+  root?: string
+  icon?: string
+  menu?: boolean
 }
 
 export interface MiniProgramMeEntry {
@@ -14,12 +20,28 @@ export interface MiniProgramMeEntry {
   capability?: string
 }
 
+export interface MiniProgramErrorAction {
+  label: string
+  route: string
+  params?: Record<string, string>
+  message?: string
+}
+
 export interface MiniProgramExtension {
   id: string
   routes?: Record<string, MiniProgramRouteMeta>
   meEntries?: MiniProgramMeEntry[]
+  discoverEntries?: MiniProgramMeEntry[]
+  targets?: Record<string, string>
   guardChallengeHandler?: ChallengeHandler
+  requestHeaders?: () => Record<string, string>
+  onHttpError?: (
+    error: HttpError,
+    ctx: { school: string; route: string; query: Record<string, string> },
+  ) => MiniProgramErrorAction | undefined
+  onClear?: (reason: MiniProgramClearReason) => void
   i18nBundles?: Record<string, Record<string, string>>
+  loadI18nBundle?: (locale: string) => Promise<Record<string, string> | undefined>
 }
 
 const registered: MiniProgramExtension[] = []
@@ -44,4 +66,51 @@ export function miniProgramExtensions(): readonly MiniProgramExtension[] {
 
 export function extensionGuardChallengeHandler(): ChallengeHandler | undefined {
   return registered.find((ext) => ext.guardChallengeHandler)?.guardChallengeHandler
+}
+
+export function extensionRouteMeta(route: string): MiniProgramRouteMeta | undefined {
+  for (const ext of registered) {
+    if (ext.routes && Object.hasOwn(ext.routes, route)) return ext.routes[route]
+  }
+  return undefined
+}
+
+export function extensionTargetRoute(kind: string): string | undefined {
+  for (const ext of registered) {
+    if (ext.targets && Object.hasOwn(ext.targets, kind)) return ext.targets[kind]
+  }
+  return undefined
+}
+
+export function extensionRequestHeaders(): Record<string, string> {
+  const merged: Record<string, string> = {}
+  for (const ext of registered) {
+    const headers = ext.requestHeaders?.()
+    if (!headers) continue
+    for (const [name, value] of Object.entries(headers)) {
+      if (value) merged[name] = value
+    }
+  }
+  return merged
+}
+
+export function resolveExtensionHttpError(
+  error: HttpError,
+  ctx: { school: string; route: string; query: Record<string, string> },
+): MiniProgramErrorAction | undefined {
+  for (const ext of registered) {
+    const action = ext.onHttpError?.(error, ctx)
+    if (action) return action
+  }
+  return undefined
+}
+
+export function notifyExtensionClear(reason: MiniProgramClearReason) {
+  for (const ext of registered) {
+    try {
+      ext.onClear?.(reason)
+    } catch {
+      /* Extension cleanup must not interrupt session teardown. */
+    }
+  }
 }

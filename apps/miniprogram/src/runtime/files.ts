@@ -1,9 +1,33 @@
 import { HttpError, isPreviewableMime, PREVIEW_MAX_BYTES } from '@stuhelper/client-core'
+import { extensionRequestHeaders } from './extensions'
 import { ui } from './i18n'
 import { api, http, mutation, onAuthError, origin } from './http'
 import { onClear, session, type Schema } from './session'
 
 export type LocalFile = { path: string; name: string; size: number }
+export function readLocalFileBytes(filePath: string, maxBytes: number): ArrayBuffer {
+  if (!filePath || !Number.isFinite(maxBytes) || maxBytes <= 0) {
+    throw new HttpError(400, 'invalid')
+  }
+  const fs = wx.getFileSystemManager()
+  if (typeof fs.statSync === 'function') {
+    const stat = fs.statSync(filePath, false)
+    const size = stat && typeof stat === 'object' && 'size' in stat ? stat.size : undefined
+    if (typeof size === 'number' && size > maxBytes) {
+      throw new HttpError(413, 'payload_too_large')
+    }
+  }
+  const raw = fs.readFileSync(filePath)
+  const bytes =
+    raw instanceof ArrayBuffer
+      ? raw
+      : typeof raw === 'string'
+        ? new TextEncoder().encode(raw).buffer
+        : null
+  if (!bytes) throw new HttpError(400, 'invalid')
+  if (bytes.byteLength > maxBytes) throw new HttpError(413, 'payload_too_large')
+  return bytes
+}
 export async function choose(image = false): Promise<LocalFile> {
   if (!image) return (await wx.chooseMessageFile({ count: 1, type: 'file' })).tempFiles[0]
   const f = (await wx.chooseMedia({ count: 1, mediaType: ['image'] })).tempFiles[0]
@@ -72,11 +96,20 @@ export class PreviewFiles {
     for (let attempt = 0; ; attempt++) {
       if (generation !== this.generation) throw new DOMException('Expired', 'AbortError')
       const token = session.access
+      const extra = extensionRequestHeaders()
+      const header: Record<string, string> = {}
+      for (const [name, value] of Object.entries(extra)) {
+        if (value && !/^(?:authorization|accept-language|x-csrf-token|cookie)$/i.test(name)) {
+          header[name] = value
+        }
+      }
+      header.Authorization = 'Bearer ' + token
+      header['Accept-Language'] = ui.loadedLocale
       const { tempFilePath, statusCode } =
         await new Promise<WechatMiniprogram.DownloadFileSuccessCallbackResult>((resolve, reject) => {
           const task = wx.downloadFile({
             url,
-            header: { Authorization: 'Bearer ' + token, 'Accept-Language': ui.loadedLocale },
+            header,
             success: resolve,
             fail: reject,
             complete: () => this.downloads.delete(task),

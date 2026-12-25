@@ -11,6 +11,7 @@ import '../platform/auth_launcher.dart';
 import '../platform/file_bridge.dart';
 import '../platform/secure_vault.dart';
 import 'api_client.dart';
+import 'extensions.dart';
 
 const defaultCallback = 'org.stuhelper.app://auth/callback';
 final sessionProvider = NotifierProvider<SessionController, Principal?>(
@@ -61,9 +62,44 @@ class SessionController extends Notifier<Principal?>
   List<String> capabilities = const [];
   final loginError = ValueNotifier<String?>(null);
   Future<void> _storage = Future.value();
+  late final List<StuHelperNativeExtension> _extensions;
+
+  Map<String, String> _mergedExtraHeaders() {
+    final merged = <String, String>{};
+    for (final ext in _extensions) {
+      final headers = ext.extraHeaders?.call();
+      if (headers == null) continue;
+      for (final entry in headers.entries) {
+        if (entry.value.isNotEmpty) merged[entry.key] = entry.value;
+      }
+    }
+    return merged;
+  }
+
+  void _notifyExtensionsCleared() {
+    for (final ext in _extensions) {
+      try {
+        ext.onSessionCleared?.call();
+      } catch (_) {
+        // Extension cleanup must not interrupt session teardown.
+      }
+    }
+  }
 
   @override
   Principal? build() {
+    _extensions = ref.read(extensionsProvider);
+    final challengeHandlers = [
+      for (final ext in _extensions)
+        if (ext.onChallenge != null) ext.onChallenge!,
+    ];
+    if (challengeHandlers.length > 1) {
+      throw StateError('Duplicate onChallenge extension registration');
+    }
+    final extraBinaryEndpoints = [
+      for (final ext in _extensions) ...ext.binaryEndpoints,
+    ];
+    final hasExtraHeaders = _extensions.any((ext) => ext.extraHeaders != null);
     http = StuHelperApiClient(
       origin: origin,
       adapter: adapter,
@@ -71,6 +107,10 @@ class SessionController extends Notifier<Principal?>
       onDenied: () => _reset(denied: true),
       onForbidden: recheck,
       onSensitiveClear: clearSensitive,
+      onChallenge: challengeHandlers.isEmpty ? null : challengeHandlers.single,
+      extraHeaders: hasExtraHeaders ? _mergedExtraHeaders : null,
+      extraBinaryEndpoints: extraBinaryEndpoints,
+      onSessionCleared: _notifyExtensionsCleared,
     );
     WidgetsBinding.instance.addObserver(this);
     ref.onDispose(() {
@@ -237,9 +277,20 @@ class SessionController extends Notifier<Principal?>
     await browser.open(uri);
   }
 
+  bool _isOidcCallback(Uri uri) =>
+      uri.toString().split('?').first.split('#').first == callback;
+
   Future<void> _handleLink(Uri uri) async {
     try {
-      await finishOidc(uri);
+      if (_isOidcCallback(uri)) {
+        await finishOidc(uri);
+        return;
+      }
+      for (final ext in _extensions) {
+        final handler = ext.onDeepLink;
+        if (handler == null) continue;
+        if (await handler(uri, this)) return;
+      }
     } catch (e) {
       loginError.value = problemKey(e);
     }
@@ -285,6 +336,7 @@ class SessionController extends Notifier<Principal?>
             previous.consentRequired != next.consentRequired ||
             jsonEncode(previous.grants) != jsonEncode(next.grants))) {
       clearSensitive();
+      _notifyExtensionsCleared();
     }
     http.principal = next.id;
     loginError.value = null;
@@ -305,6 +357,7 @@ class SessionController extends Notifier<Principal?>
         state == AppLifecycleState.detached) {
       http.closePreviews();
       clearSensitive();
+      _notifyExtensionsCleared();
     }
   }
 }

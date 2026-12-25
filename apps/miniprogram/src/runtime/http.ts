@@ -2,7 +2,7 @@ import './platform'
 import { GuardChallengeCoordinator, HttpClient } from '@stuhelper/client-core'
 import { createWechatTransport } from '@stuhelper/client-core/miniprogram'
 import { clearSession, clearViews, onClear, rotate, session, type Schema } from './session'
-import { extensionGuardChallengeHandler } from './extensions'
+import { extensionGuardChallengeHandler, extensionRequestHeaders } from './extensions'
 import { go } from './routes'
 import { ui } from './i18n'
 
@@ -20,6 +20,7 @@ export const http: HttpClient = new HttpClient({
     locale: ui.loadedLocale,
   }),
   getAccessToken: () => session.access || undefined,
+  extraHeaders: extensionRequestHeaders,
   guard: new GuardChallengeCoordinator((res, ctx) => {
     const handler = extensionGuardChallengeHandler()
     return handler ? handler(res, ctx) : Promise.resolve('cancel')

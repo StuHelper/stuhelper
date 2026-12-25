@@ -8,6 +8,8 @@
       <text class="headline">{{model.post.title}}</text>
       <text class="body">{{model.post.body}}</text>
       <text wx:if="{{model.post.mutual_aid}}">{{model.post.mutual_aid.location}} · {{model.post.mutual_aid.time_hint}} · {{model.post.mutual_aid.contact_hint}}</text>
+      <t-cell wx:if="{{model.post.linked_card && model.post.linked_card.available}}" title="{{model.post.linked_card.title}}" description="{{model.post.linked_card.subtitle}}" arrow data-kind="{{model.post.linked_card.kind}}" data-code="{{model.post.linked_card.code || model.post.linked_card.id}}" data-school="{{model.post.school}}" bind:tap="link"/>
+      <text class="muted" wx:elif="{{model.post.linked_card}}">{{model.post.linked_card.title}}</text>
       <image wx:for="{{model.images}}" wx:key="*this" mode="widthFix" src="{{item}}"/>
       <view class="row">
         <t-button data-action="like" bind:tap="act" size="small" theme="{{model.post.liked?'primary':'default'}}">{{msg['community.like']}}</t-button>

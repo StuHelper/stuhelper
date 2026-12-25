@@ -2,7 +2,7 @@ import { screen } from '../runtime/page'
 import { api, logout } from '../runtime/http'
 import { miniProgramExtensions } from '../runtime/extensions'
 import { session } from '../runtime/session'
-import { menu, go } from '../runtime/routes'
+import { allowed, go, menu, meta } from '../runtime/routes'
 import { t } from '../runtime/i18n'
 
 Page(
@@ -10,7 +10,11 @@ Page(
     async load() {
       const extEntries = miniProgramExtensions()
         .flatMap((ext) => ext.meEntries ?? [])
-        .filter((e) => !e.capability || session.capabilities.includes(e.capability))
+        .filter(
+          (e) =>
+            (!e.capability || session.capabilities.includes(e.capability)) &&
+            (!meta(e.route) || allowed(e.route)),
+        )
         .map((e) => ({ value: e.route, name: t(e.label) }))
       set({
         member: session.principal?.display_name,

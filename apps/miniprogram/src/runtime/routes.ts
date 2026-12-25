@@ -1,6 +1,7 @@
 import type { RouteMeta } from '@stuhelper/client-core'
 import { session } from './session'
 import { t } from './i18n'
+import { extensionRouteMeta, extensionTargetRoute } from './extensions'
 
 const routes = {
   discover: { title: 'nav.discover', menu: true, icon: 'home' },
@@ -36,9 +37,28 @@ const routes = {
   quick: { title: 'quick.title', root: 'moderation', member: true },
 } satisfies Record<string, RouteMeta>
 export type Route = keyof typeof routes
-export const meta = (route: Route): RouteMeta & { root?: string; icon?: string } => routes[route]
-export function allowed(route: Route) {
-  const { permission, member, capability } = meta(route)
+export type AnyRoute = Route | (string & {})
+export interface ResolvedRouteMeta {
+  title: string
+  menu?: boolean
+  member?: boolean
+  permission?: string
+  capability?: string
+  root?: string
+  icon?: string
+  path?: string
+  sensitive?: boolean
+}
+export function meta(route: Route): ResolvedRouteMeta
+export function meta(route: string): ResolvedRouteMeta | undefined
+export function meta(route: string): ResolvedRouteMeta | undefined {
+  if (Object.hasOwn(routes, route)) return routes[route as Route]
+  return extensionRouteMeta(route)
+}
+export function allowed(route: string) {
+  const info = meta(route)
+  if (!info) return false
+  const { permission, member, capability } = info
   const p = session.principal
   return (
     (!member || !!p) &&
@@ -48,22 +68,28 @@ export function allowed(route: Route) {
       !!p?.grants?.some((g) => g.permission === permission && g.group_id === '*'))
   )
 }
-export const menu = (names: Route[]) =>
-  names
-    .filter(allowed)
-    .map((value) => ({ value, name: t(meta(value).title), icon: meta(value).icon }))
+export const menu = (names: AnyRoute[]) =>
+  names.filter(allowed).map((value) => {
+    const info = meta(value)!
+    return { value, name: t(info.title), icon: info.icon }
+  })
 export const tabs = () =>
   (Object.keys(routes) as Route[])
     .filter((r) => meta(r).menu)
     .map((value) => ({ value, name: t(meta(value).title), icon: meta(value).icon }))
 
-export function go(route: Route, params: Record<string, string> = {}, reset = false) {
-  if (!Object.hasOwn(routes, route)) return
-  const { root, menu, member } = meta(route)
+export function go(route: AnyRoute, params: Record<string, string> = {}, reset = false) {
+  const info = meta(route)
+  if (!info) return
+  const { root, menu, member } = info
   if (member && !session.principal) return go('auth')
   if (route !== 'consent' && session.principal?.consent_required) return go('consent', {}, true)
   if (!allowed(route)) return
-  const path = (root ? '/subpackages/' + root + '/' : '/pages/') + route
+  const path = info.path
+    ? info.path.startsWith('/')
+      ? info.path
+      : '/' + info.path
+    : (root ? '/subpackages/' + root + '/' : '/pages/') + route
   const query = new URLSearchParams({ ...params, school: params.school || session.school })
     .toString()
     .replace(/\+/g, '%20')
@@ -80,6 +106,8 @@ export const targets = {
   group: 'group',
 } as const
 export function openTarget(kind: string, code: string, school = session.school) {
-  const route = targets[kind as keyof typeof targets]
+  const route =
+    (Object.hasOwn(targets, kind) ? targets[kind as keyof typeof targets] : undefined) ??
+    extensionTargetRoute(kind)
   if (route && code) go(route, { kind, code, school })
 }

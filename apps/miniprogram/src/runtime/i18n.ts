@@ -1,12 +1,25 @@
 import { combine, direction, formatMessage, languageName } from '@stuhelper/i18n'
+import { miniProgramExtensions } from './extensions'
 
 type Dictionary = Record<string, string>
-const primary = combine(
+const basePrimary = combine(
   import.meta.glob<Dictionary>('../../../../packages/i18n/locales/user/zh-CN/*.json', {
     eager: true,
     import: 'default',
   }),
 )['zh-CN']
+let primary: Dictionary = basePrimary
+
+function mergeExtensionStatic(locale: string, base: Dictionary): Dictionary {
+  let merged: Dictionary | undefined
+  for (const ext of miniProgramExtensions()) {
+    const bundle = ext.i18nBundles?.[locale]
+    if (!bundle) continue
+    merged ??= { ...base }
+    Object.assign(merged, bundle)
+  }
+  return merged ?? base
+}
 
 // Static edges let weapp-vite emit relative require.async calls in the
 // correct chunk, even when this module is shared by all pages.
@@ -36,15 +49,39 @@ export function observeUI(fn: () => void) {
   listeners.add(fn)
   return () => listeners.delete(fn)
 }
+export function syncExtensionPrimaryLocale() {
+  primary = mergeExtensionStatic('zh-CN', basePrimary)
+  if (ui.loadedLocale === 'zh-CN') {
+    ui.msg = primary
+    listeners.forEach((fn) => fn())
+  }
+}
 let request = 0
 export async function setLocale(locale: Locale, load = loaders[locale]) {
   const seq = ++request
   if (!Object.hasOwn(loaders, locale)) throw new RangeError()
-  const messages = await load()
+  const extensions = miniProgramExtensions()
+  const [messages, ...extLoaded] = await Promise.all([
+    load(),
+    ...extensions.map((ext) =>
+      ext.loadI18nBundle
+        ? ext.loadI18nBundle(locale).catch((err) => {
+            console.warn('Extension locale bundle failed:', ext.id, locale, err)
+            return undefined
+          })
+        : Promise.resolve(undefined),
+    ),
+  ])
   if (seq !== request) return
   if (!messages?.['brand.name']) throw new Error('Missing locale')
+  let merged = mergeExtensionStatic(locale, messages)
+  for (const extra of extLoaded) {
+    if (!extra) continue
+    if (merged === messages) merged = { ...messages }
+    Object.assign(merged, extra)
+  }
   wx.setStorageSync('locale', locale)
-  Object.assign(ui, { loadedLocale: locale, dir: direction(locale), msg: messages })
+  Object.assign(ui, { loadedLocale: locale, dir: direction(locale), msg: merged })
   listeners.forEach((fn) => fn())
 }
 export function setTheme(theme: string) {

@@ -1,4 +1,5 @@
 import type { components } from '@stuhelper/client-core'
+import { notifyExtensionClear, type MiniProgramClearReason } from './extensions'
 export { access } from '@stuhelper/client-core'
 export type Schema = components['schemas']
 export const session = {
@@ -10,7 +11,7 @@ export const session = {
   denialEpoch: 0,
   capabilities: [] as string[],
 }
-type ClearReason = 'session' | 'denied' | 'access' | 'forbidden' | 'background'
+type ClearReason = MiniProgramClearReason
 const cleanup = new Set<(reason: ClearReason) => void>()
 export function onClear(callback: (reason: ClearReason) => void) {
   cleanup.add(callback)
@@ -19,6 +20,7 @@ export function onClear(callback: (reason: ClearReason) => void) {
 export function clearViews(reason: ClearReason) {
   if (reason === 'denied' || reason === 'forbidden') session.denialEpoch++
   cleanup.forEach((fn) => fn(reason))
+  notifyExtensionClear(reason)
 }
 export function clearSession(denied = false) {
   session.sessionEpoch++

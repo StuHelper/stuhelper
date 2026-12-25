@@ -11,7 +11,6 @@ import '../features/resources/resources.dart';
 import '../features/reviews/editor.dart';
 import '../features/reviews/reviews.dart';
 import '../features/schedule/schedule.dart';
-import 'extensions.dart';
 import 'ui.dart';
 
 class AppRouteMeta {
@@ -277,6 +276,23 @@ GoRouter createRouter(
                                   }
                                 },
                               ),
+                          for (final ext in extensions)
+                            for (final me in ext.meEntries)
+                              if ((me.capability == null ||
+                                      s.capabilities.contains(me.capability)) &&
+                                  allRoutes[me.routeName]?.menu != true &&
+                                  (allRoutes[me.routeName] == null ||
+                                      (allRoutes[me.routeName]!.allows(s) &&
+                                          (!allRoutes[me.routeName]!.school ||
+                                              c.school.isNotEmpty))))
+                                ListTile(
+                                  selected: me.routeName == entry.key,
+                                  title: Text(c.tr(me.titleKey)),
+                                  onTap: () {
+                                    Navigator.of(c).pop();
+                                    c.go(c.route(me.routeName));
+                                  },
+                                ),
                           Run(c.tr('auth.logout'), s.logout),
                         ],
                       ),

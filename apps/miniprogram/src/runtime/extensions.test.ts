@@ -1,0 +1,553 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { createWechatTransport, type WechatRequestOptions } from '@stuhelper/client-core/miniprogram'
+import type { screen } from './page'
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.resetModules()
+})
+
+const memberPrincipal = {
+  id: 'member-1',
+  username: 'demo',
+  display_name: 'Demo',
+  permissions: [],
+  grants: [],
+  closure_effective_at: null,
+  consent_required: false,
+  is_super_admin: false,
+}
+
+it('keeps core behavior intact when launched with empty extensions', async () => {
+  const navigateTo = vi.fn()
+  const downloadHeaders: Record<string, string>[] = []
+  vi.stubGlobal('wx', {
+    getStorageSync: () => '',
+    setStorageSync: vi.fn(),
+    removeStorageSync: vi.fn(),
+    navigateTo,
+    reLaunch: vi.fn(),
+    switchTab: vi.fn(),
+    getFileSystemManager: () => ({ unlink: vi.fn() }),
+    openDocument: vi.fn(),
+    downloadFile(o: WechatMiniprogram.DownloadFileOption) {
+      downloadHeaders.push({ ...(o.header ?? {}) })
+      queueMicrotask(() =>
+        o.success?.({
+          statusCode: 200,
+          tempFilePath: '/tmp/doc.pdf',
+        } as WechatMiniprogram.DownloadFileSuccessCallbackResult),
+      )
+      return { abort: vi.fn() }
+    },
+    request(o: WechatRequestOptions) {
+      queueMicrotask(() =>
+        o.success({
+          statusCode: 200,
+          header: { 'Content-Type': 'application/json' },
+          data: new TextEncoder().encode(
+            o.url.endsWith('/capabilities')
+              ? JSON.stringify({ enabled: [] })
+              : JSON.stringify([{ slug: 'east', name: 'East' }]),
+          ).buffer,
+        }),
+      )
+      return { abort: vi.fn() }
+    },
+  })
+  const boot = await import('./boot')
+  const { go, meta, openTarget } = await import('./routes')
+  const { clearViews, session } = await import('./session')
+  const { PreviewFiles } = await import('./files')
+  const { ui } = await import('./i18n')
+
+  boot.launch([])
+  await boot.ready
+  expect(ui.loadedLocale).toBe('zh-CN')
+  expect(meta('unknownExtRoute')).toBeUndefined()
+  go('unknownExtRoute')
+  openTarget('unknownKind', '123')
+  expect(navigateTo).not.toHaveBeenCalled()
+
+  session.access = 'core-token'
+  const files = new PreviewFiles()
+  await files.open('/api/v1/admin/resources/versions/v/files/f/preview', 'application/pdf', 10)
+  expect(downloadHeaders).toEqual([
+    { Authorization: 'Bearer core-token', 'Accept-Language': 'zh-CN' },
+  ])
+  clearViews('background')
+  files.clear()
+})
+
+it('wires extension routes, targets, discover/me entries, and locale bundles including fallback', async () => {
+  const navigateTo = vi.fn()
+  const reLaunch = vi.fn()
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const registeredPages: ReturnType<typeof screen>[] = []
+  vi.stubGlobal('Page', (options: ReturnType<typeof screen>) => registeredPages.push(options))
+  vi.stubGlobal('wx', {
+    getStorageSync: () => '',
+    setStorageSync: vi.fn(),
+    removeStorageSync: vi.fn(),
+    navigateTo,
+    reLaunch,
+    switchTab: vi.fn(),
+    request(o: WechatRequestOptions) {
+      queueMicrotask(() =>
+        o.success({
+          statusCode: 200,
+          header: { 'Content-Type': 'application/json' },
+          data: new TextEncoder().encode(
+            o.url.endsWith('/capabilities')
+              ? JSON.stringify({ enabled: ['ext.sample'] })
+              : o.url.endsWith('/unread-count')
+                ? JSON.stringify({ count: 2 })
+                : JSON.stringify([{ slug: 'east', name: 'East' }]),
+          ).buffer,
+        }),
+      )
+      return { abort: vi.fn() }
+    },
+  })
+
+  const boot = await import('./boot')
+  const { session } = await import('./session')
+  const { allowed, go, meta, openTarget } = await import('./routes')
+  const { setLocale, t, ui } = await import('./i18n')
+
+  boot.launch([
+    {
+      id: 'ext-sample',
+      routes: {
+        extHome: {
+          path: '/subpackages/ext-pkg/home',
+          title: 'ext.homeTitle',
+          member: true,
+          capability: 'ext.sample',
+        },
+        extDetail: {
+          path: 'subpackages/ext-pkg/detail',
+          title: 'ext.detailTitle',
+          member: true,
+          capability: 'ext.sample',
+        },
+      },
+      discoverEntries: [
+        { route: 'extHome', label: 'ext.homeTitle', capability: 'ext.sample' },
+        { route: 'extDisabled', label: 'ext.disabled', capability: 'ext.missing' },
+      ],
+      meEntries: [{ route: 'extHome', label: 'ext.homeTitle', capability: 'ext.sample' }],
+      targets: { ext_item: 'extDetail' },
+      i18nBundles: {
+        'zh-CN': { 'ext.homeTitle': 'ExtZH', 'ext.detailTitle': 'DetailZH' },
+      },
+      async loadI18nBundle(locale) {
+        if (locale === 'ar-EG') return { 'ext.homeTitle': 'ExtAR' }
+        if (locale === 'fr-FR') throw new Error('missing bundle')
+        return undefined
+      },
+    },
+  ])
+  await boot.ready
+  expect(t('ext.homeTitle')).toBe('ExtZH')
+  expect(meta('extHome')?.path).toBe('/subpackages/ext-pkg/home')
+
+  // Logged out: member extension route redirects to auth.
+  expect(allowed('extHome')).toBe(false)
+  go('extHome', { tab: 'all' })
+  expect(navigateTo).toHaveBeenCalledWith({ url: '/pages/auth?school=east' })
+
+  // Logged in: route navigation and target resolution use extension paths.
+  session.principal = memberPrincipal
+  expect(allowed('extHome')).toBe(true)
+  navigateTo.mockClear()
+  go('extHome', { tab: 'all' })
+  expect(navigateTo).toHaveBeenCalledWith({
+    url: '/subpackages/ext-pkg/home?tab=all&school=east',
+  })
+
+  openTarget('ext_item', 'item-42', 'east')
+  expect(navigateTo).toHaveBeenLastCalledWith({
+    url: '/subpackages/ext-pkg/detail?kind=ext_item&code=item-42&school=east',
+  })
+
+  // Async locale bundle merges in parallel with core locale, and failures warn without failing core switch.
+  await setLocale('ar-EG')
+  expect(ui.dir).toBe('rtl')
+  expect(t('ext.homeTitle')).toBe('ExtAR')
+  expect(t('ext.detailTitle')).toBe('DetailZH')
+
+  await setLocale('fr-FR')
+  expect(ui.loadedLocale).toBe('fr-FR')
+  expect(warn).toHaveBeenCalled()
+
+  // Discover and Me pages render capability-gated extension entries.
+  await import('../pages/discover')
+  const discoverState: Record<string, unknown> = {}
+  const discoverPage = Object.assign(registeredPages[0], {
+    query: {},
+    busy: false,
+    setData(patch: Record<string, unknown>) {
+      Object.assign(discoverState, patch)
+    },
+  })
+  discoverPage.onLoad({})
+  discoverPage.onShow()
+  await vi.waitFor(() => expect(discoverState).toMatchObject({ active: true, busy: false }))
+  const discoverLinks = (discoverState.model as { links: Array<{ value: string }> }).links
+  expect(discoverLinks.map((l) => l.value)).toContain('extHome')
+  expect(discoverLinks.map((l) => l.value)).not.toContain('extDisabled')
+  discoverPage.onUnload()
+
+  warn.mockRestore()
+})
+
+it('protects picking, clears sensitive state, wires error actions, headers, and local file reads', async () => {
+  const clearReasons: string[] = []
+  const navigateTo = vi.fn()
+  const unlink = vi.fn()
+  const downloadHeaders: Record<string, string>[] = []
+  const requestHeaders: Record<string, string>[] = []
+  let activePass = 'pass-initial'
+
+  const rawPng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0x00, 0xfe])
+  let chooseResolve!: (value: { tempFiles: Array<{ tempFilePath: string; size: number }> }) => void
+  let failWithMeta = false
+
+  vi.stubGlobal('getCurrentPages', () => [{}, {}])
+  vi.stubGlobal('wx', {
+    getStorageSync: () => '',
+    setStorageSync: vi.fn(),
+    removeStorageSync: vi.fn(),
+    navigateTo,
+    reLaunch: vi.fn(),
+    switchTab: vi.fn(),
+    chooseMedia: () =>
+      new Promise((resolve) => {
+        chooseResolve = resolve
+      }),
+    getFileSystemManager: () => ({
+      unlink,
+      statSync: (p: string) => ({ size: p === '/tmp/huge.png' ? 5_000_000 : rawPng.byteLength }),
+      readFileSync: (p: string) =>
+        p === '/tmp/huge.png' ? new ArrayBuffer(5_000_000) : rawPng.buffer.slice(0),
+    }),
+    downloadFile(o: WechatMiniprogram.DownloadFileOption) {
+      downloadHeaders.push({ ...(o.header ?? {}) })
+      queueMicrotask(() =>
+        o.success?.({
+          statusCode: 200,
+          tempFilePath: '/tmp/preview.png',
+        } as WechatMiniprogram.DownloadFileSuccessCallbackResult),
+      )
+      return { abort: vi.fn() }
+    },
+    request(o: WechatRequestOptions) {
+      requestHeaders.push({ ...o.header })
+      queueMicrotask(() => {
+        if (o.url.endsWith('/auth/session')) {
+          o.success({
+            statusCode: 200,
+            header: { 'Content-Type': 'application/json' },
+            data: new TextEncoder().encode(JSON.stringify(memberPrincipal)).buffer,
+          })
+          return
+        }
+        if (failWithMeta) {
+          o.success({
+            statusCode: 403,
+            header: {
+              'Content-Type': 'application/json',
+              'X-Eligibility-Missing': 'step_a, step_b',
+              'X-Entitlement-Feature': 'unlock_item',
+              'X-Reading-Slug': 'guide-doc',
+            },
+            data: new TextEncoder().encode(JSON.stringify({ code: 'eligibility_required' })).buffer,
+          })
+          return
+        }
+        o.success({
+          statusCode: 200,
+          header: { 'Content-Type': 'application/json' },
+          data: new TextEncoder().encode(JSON.stringify({ enabled: ['ext.sample'] })).buffer,
+        })
+      })
+      return { abort: vi.fn() }
+    },
+  })
+
+  const { registerMiniProgramExtensions } = await import('./extensions')
+  const { syncExtensionPrimaryLocale } = await import('./i18n')
+  const { screen } = await import('./page')
+  const { api } = await import('./http')
+  const { clearViews, session } = await import('./session')
+  const { readLocalFileBytes } = await import('./files')
+
+  registerMiniProgramExtensions([
+    {
+      id: 'ext-sensitive',
+      routes: {
+        extSensitive: {
+          path: '/subpackages/ext-pkg/sensitive',
+          title: 'ext.sensitiveTitle',
+          member: true,
+          sensitive: true,
+        },
+        extGuide: {
+          path: '/subpackages/ext-pkg/guide',
+          title: 'ext.guideTitle',
+          member: true,
+        },
+      },
+      i18nBundles: {
+        'zh-CN': {
+          'ext.sensitiveTitle': 'Sensitive',
+          'ext.guideTitle': 'Guide',
+          'ext.actionLabel': 'Resolve now',
+          'ext.actionMessage': 'Action required',
+        },
+      },
+      requestHeaders: () => ({
+        ...(activePass ? { 'X-Ext-Pass': activePass } : {}),
+        Authorization: 'Bearer spoofed',
+        'Accept-Language': 'fr-FR',
+      }),
+      onHttpError(error, ctx) {
+        if (error.code === 'eligibility_required' && error.meta?.eligibilityMissing?.length) {
+          return {
+            label: 'ext.actionLabel',
+            message: 'ext.actionMessage',
+            route: 'extGuide',
+            params: { from: ctx.route, missing: error.meta.eligibilityMissing.join(',') },
+          }
+        }
+        return undefined
+      },
+      onClear(reason) {
+        clearReasons.push(reason)
+        if (reason === 'background' || reason === 'denied') activePass = ''
+      },
+    },
+  ])
+  syncExtensionPrimaryLocale()
+
+  session.principal = memberPrincipal
+  session.access = 'real-token'
+  session.school = 'east'
+
+  const state: Record<string, unknown> = {}
+  const pageOptions = screen('extSensitive', (v) => ({
+    async load() {
+      await api().GET('/api/v1/system/capabilities')
+      const preview = await v.files.open(
+        '/api/v1/ext/items/images/img-1/preview',
+        'image/png',
+        rawPng.byteLength,
+        { inline: true },
+      )
+      v.fill({ secret: 'top-secret' })
+      v.set({ secretData: 'private-record', preview: preview.image })
+    },
+    async pickPhoto() {
+      await v.pick(true)
+    },
+    async triggerDenied() {
+      await api().GET('/api/v1/system/capabilities')
+    },
+  }))
+  const page = Object.assign(pageOptions, {
+    query: {},
+    busy: false,
+    setData(patch: Record<string, unknown>) {
+      Object.assign(state, patch)
+    },
+  })
+
+  page.onLoad({})
+  page.onShow()
+  await vi.waitFor(() =>
+    expect(state.model).toMatchObject({ secretData: 'private-record', preview: '/tmp/preview.png' }),
+  )
+  // Custom header attached on both JSON request and downloadFile without overriding built-ins.
+  expect(requestHeaders[0]['x-ext-pass']).toBe('pass-initial')
+  expect(requestHeaders[0].authorization).toBe('Bearer real-token')
+  expect(downloadHeaders[0]).toEqual({
+    'X-Ext-Pass': 'pass-initial',
+    Authorization: 'Bearer real-token',
+    'Accept-Language': 'zh-CN',
+  })
+
+  // Generic picking protection keeps page context intact during camera/picker hide & background.
+  const pickingPromise = page.perform('pickPhoto')
+  page.onHide()
+  clearViews('background')
+  expect(state.form).toMatchObject({ secret: 'top-secret' })
+  chooseResolve({ tempFiles: [{ tempFilePath: '/tmp/photo.png', size: rawPng.byteLength }] })
+  await pickingPromise
+
+  // 403 with R1a meta wipes sensitive model/form/files while surfacing extension errorAction.
+  failWithMeta = true
+  await page.perform('triggerDenied')
+  expect(unlink).toHaveBeenCalledWith({ filePath: '/tmp/preview.png' })
+  expect(state.model).toEqual({})
+  expect(state.form).toEqual({})
+  expect(state.error).toBe('Action required')
+  expect(state.errorAction).toMatchObject({
+    label: 'Resolve now',
+    route: 'extGuide',
+  })
+  page.runErrorAction()
+  expect(navigateTo).toHaveBeenCalledWith({
+    url: '/subpackages/ext-pkg/guide?from=extSensitive&missing=step_a%2Cstep_b&school=east',
+  })
+
+  // Background outside picking detaches sensitive page and notifies extension onClear.
+  failWithMeta = false
+  await page.perform('load')
+  expect(state.model).toMatchObject({ secretData: 'private-record' })
+  clearViews('background')
+  expect(state.model).toEqual({})
+  expect(clearReasons).toContain('forbidden')
+  expect(clearReasons).toContain('background')
+  expect(activePass).toBe('')
+
+  // readLocalFileBytes enforces maxBytes and reads raw bytes cleanly.
+  const bytes = readLocalFileBytes('/tmp/photo.png', 1024)
+  expect(Array.from(new Uint8Array(bytes))).toEqual(Array.from(rawPng))
+  expect(() => readLocalFileBytes('/tmp/huge.png', 1024)).toThrowError(
+    expect.objectContaining({ status: 413, code: 'payload_too_large' }),
+  )
+  expect(() => readLocalFileBytes('', 1024)).toThrowError(
+    expect.objectContaining({ status: 400, code: 'invalid' }),
+  )
+
+  // Binary image upload through createWechatTransport keeps exact bytes.
+  let uploadedBytes: Uint8Array | undefined
+  const transport = createWechatTransport({
+    request(o) {
+      uploadedBytes = new Uint8Array(o.data!)
+      queueMicrotask(() =>
+        o.success({
+          statusCode: 200,
+          header: { 'Content-Type': 'application/json' },
+          data: new TextEncoder().encode('{"ok":true}').buffer,
+        }),
+      )
+      return { abort: vi.fn() }
+    },
+  })
+  await transport(
+    new Request('http://127.0.0.1/api/v1/ext/upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'image/png' },
+      body: bytes,
+    }),
+  )
+  expect(Array.from(uploadedBytes ?? [])).toEqual(Array.from(rawPng))
+  page.onUnload()
+})
+
+it('loads dynamic extension_channels and linked query parameters in community publish', async () => {
+  const register = vi.fn<(options: ReturnType<typeof screen>) => void>()
+  let submittedBody: Record<string, unknown> | undefined
+  vi.stubGlobal('Page', register)
+  vi.stubGlobal('getCurrentPages', () => [{}, {}])
+  vi.stubGlobal('wx', {
+    reLaunch: vi.fn(),
+    navigateBack: vi.fn(),
+    removeStorageSync: vi.fn(),
+    request(o: WechatRequestOptions) {
+      if (o.data) submittedBody = JSON.parse(new TextDecoder().decode(o.data))
+      queueMicrotask(() =>
+        o.success({
+          statusCode: 200,
+          header: { 'Content-Type': 'application/json' },
+          data: new TextEncoder().encode(
+            JSON.stringify(
+              o.url.endsWith('/meta')
+                ? {
+                    allow_anonymous: true,
+                    posts_enabled: true,
+                    moderation_mode: 'published',
+                    extension_channels: [
+                      {
+                        channel: 'custom_channel',
+                        label_key: 'ext.customChannel',
+                        zone: 'mutual_aid',
+                        linked_kinds: ['custom_item'],
+                      },
+                    ],
+                  }
+                : { id: 'p-1', short_code: '1234567890', revision: 1, state: 'published' },
+            ),
+          ).buffer,
+        }),
+      )
+      return { abort: vi.fn() }
+    },
+  })
+
+  const { registerMiniProgramExtensions } = await import('./extensions')
+  const { syncExtensionPrimaryLocale } = await import('./i18n')
+  const { session } = await import('./session')
+  registerMiniProgramExtensions([
+    {
+      id: 'ext-chan',
+      i18nBundles: { 'zh-CN': { 'ext.customChannel': 'Custom Channel' } },
+    },
+  ])
+  syncExtensionPrimaryLocale()
+  session.principal = memberPrincipal
+  session.school = 'east'
+
+  await import('../subpackages/community/publish')
+  const state: Record<string, unknown> = {}
+  const page = Object.assign(register.mock.calls[0][0], {
+    query: {},
+    busy: false,
+    setData(patch: Record<string, unknown>) {
+      Object.assign(state, patch)
+    },
+  })
+  page.onLoad({
+    school: 'east',
+    channel: 'custom_channel',
+    linked_kind: 'custom_item',
+    linked_id: 'item-99',
+  })
+  page.onShow()
+  await vi.waitFor(() => expect(state).toMatchObject({ active: true, busy: false }))
+  const model = state.model as { channels: Array<{ value: string; label: string }> }
+  expect(model.channels).toContainEqual({ value: 'custom_channel', label: 'Custom Channel' })
+  expect(state.form).toMatchObject({ channel: 'custom_channel' })
+
+  const change = (field: string, value: string) => {
+    const target = { id: field, dataset: { field }, offsetTop: 0, offsetLeft: 0 }
+    page.change({ type: 'change', timeStamp: 0, target, currentTarget: target, detail: { value } })
+  }
+  change('title', 'Linked post')
+  change('body', 'Post details')
+  change('location', 'Hall A')
+  await page.perform('submit')
+
+  expect(submittedBody).toMatchObject({
+    channel: 'custom_channel',
+    zone: 'mutual_aid',
+    linked_kind: 'custom_item',
+    linked_id: 'item-99',
+    title: 'Linked post',
+    body: 'Post details',
+    mutual_aid: { location: 'Hall A' },
+  })
+  page.onUnload()
+})
+
+it('rejects duplicate challenge handler registration', async () => {
+  const { registerMiniProgramExtensions } = await import('./extensions')
+  expect(() =>
+    registerMiniProgramExtensions([
+      { id: 'ext-a', guardChallengeHandler: async () => 'cancel' },
+      { id: 'ext-b', guardChallengeHandler: async () => 'cancel' },
+    ]),
+  ).toThrow('Duplicate')
+})

@@ -109,7 +109,12 @@ class _ResourceState extends State<ResourceScreen> {
           : await api.resourceDetail(id: code),
       (r, refresh) {
         final version = r.version;
+        final banners = [
+          for (final ext in c.extensions)
+            ?ext.resourceBannerBuilder?.call(c, r, refresh),
+        ];
         return StackList([
+          ...banners,
           Tile(
             version.title,
             caption: [

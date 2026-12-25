@@ -1,9 +1,12 @@
 import { api, recheck } from './http'
 import { session } from './session'
-import { setLocale, setTheme } from './i18n'
+import { setLocale, setTheme, syncExtensionPrimaryLocale } from './i18n'
+import { registerMiniProgramExtensions, type MiniProgramExtension } from './extensions'
 
 export let ready = Promise.resolve()
-export function launch() {
+export function launch(extensions?: readonly MiniProgramExtension[]) {
+  if (Array.isArray(extensions)) registerMiniProgramExtensions(extensions)
+  syncExtensionPrimaryLocale()
   session.school = wx.getStorageSync('school') || ''
   session.refresh = wx.getStorageSync('refresh') || ''
   setTheme(wx.getStorageSync('theme') || 'system')

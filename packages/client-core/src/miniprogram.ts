@@ -42,7 +42,8 @@ export function createWechatTransport(
     // conversion avoids both a failed string arrayBuffer() and Latin-1 JSON.
     let data: ArrayBuffer | undefined
     if (method !== 'GET' && method !== 'HEAD') {
-      if (request.headers.get('Content-Type')?.includes('application/octet-stream'))
+      const contentType = request.headers.get('Content-Type')?.trim() ?? ''
+      if (/^(?:application\/octet-stream|image\/)/i.test(contentType))
         data = await request.arrayBuffer()
       else {
         const body = await request.text()

@@ -5,6 +5,32 @@ import '../moderation/report.dart';
 import '../moderation/triage.dart';
 import '../resources/resources.dart';
 
+Widget _linkedCardWidget(BuildContext c, CommunityLinkedCard card) {
+  for (final ext in c.extensions) {
+    final builder = ext.communityLinkBuilders[card.kind];
+    if (builder != null) return builder(c, card);
+  }
+  return Tile(
+    card.title,
+    caption: card.subtitle ?? '',
+    onTap: card.available && (card.code != null || card.id.isNotEmpty)
+        ? () {
+            final target = switch (card.kind) {
+              'course' || 'teacher' => (
+                'subject',
+                {'kind': card.kind, 'code': card.code ?? card.id},
+              ),
+              'resource' => ('resource', {'code': card.code ?? card.id}),
+              'post' => ('post', {'code': card.code ?? card.id}),
+              'group' => ('group', {'code': card.code ?? card.id}),
+              _ => null,
+            };
+            if (target != null) c.visit(target.$1, target.$2);
+          }
+        : null,
+  );
+}
+
 Widget feed(BuildContext c) {
   final api = c.session.api, school = c.school;
   var mine = false, zone = '';
@@ -43,21 +69,28 @@ Widget feed(BuildContext c) {
                   );
             return (items: page.items, next: page.nextCursor);
           },
-          (p, refresh) => p is! CommunityPostObject
-              ? Text(c.tr('community.unavailable'))
-              : Tile(
-                  p.title,
-                  caption: [
-                    if (p.pinned) c.tr('community.pinned'),
-                    c.tr('community.${p.channel}'),
-                    p.body,
-                  ].join('\n'),
-                  menu: moderationMenu(c, p, refresh),
-                  onTap: () => c.visit('post', {
-                    'school': p.school,
-                    'code': p.shortCode,
-                  }),
-                ),
+          (p, refresh) {
+            if (p is! CommunityPostObject) {
+              return Text(c.tr('community.unavailable'));
+            }
+            final tile = Tile(
+              p.title,
+              caption: [
+                if (p.pinned) c.tr('community.pinned'),
+                c.tr('community.${p.channel}'),
+                p.body,
+              ].join('\n'),
+              menu: moderationMenu(c, p, refresh),
+              onTap: () => c.visit('post', {
+                'school': p.school,
+                'code': p.shortCode,
+              }),
+            );
+            if (p.linkedCard != null && p.unavailableReason == null) {
+              return StackList([tile, _linkedCardWidget(c, p.linkedCard!)]);
+            }
+            return tile;
+          },
           key: ValueKey((mine, zone)),
         ),
       ),
@@ -182,6 +215,8 @@ Widget post(BuildContext c) {
           ],
         ],
       ),
+      if (p.linkedCard != null && p.unavailableReason == null)
+        _linkedCardWidget(c, p.linkedCard!),
       if (p.mine && p.mutualAid != null)
         Wrap(
           children: [
@@ -248,7 +283,12 @@ Widget post(BuildContext c) {
 }
 
 Widget publish(BuildContext c) {
-  final api = c.session.api, school = c.school, code = c.param('code');
+  final api = c.session.api,
+      school = c.school,
+      code = c.param('code'),
+      channelParam = c.param('channel'),
+      linkedKindParam = c.param('linked_kind'),
+      linkedIdParam = c.param('linked_id');
   return Load(
     () async {
       final meta = await api.communityMeta(school: school);
@@ -259,10 +299,44 @@ Widget publish(BuildContext c) {
     },
     (data, reload) {
       final p = data.p;
+      final channelZones = <String, NewPostZone>{
+        'campus': NewPostZone.square,
+        'market': NewPostZone.mutualAid,
+        'team': NewPostZone.mutualAid,
+        'errand': NewPostZone.mutualAid,
+        'agency': NewPostZone.mutualAid,
+      };
+      final channelOptions = <String, String>{
+        for (final v in channelZones.keys) v: c.tr('community.$v'),
+      };
+      for (final spec in data.meta.extensionChannels) {
+        channelOptions.putIfAbsent(
+          spec.channel,
+          () => c.tr(
+            spec.labelKey.isNotEmpty
+                ? spec.labelKey
+                : 'community.${spec.channel}',
+          ),
+        );
+        channelZones.putIfAbsent(
+          spec.channel,
+          () => spec.zone == 'mutual_aid'
+              ? NewPostZone.mutualAid
+              : NewPostZone.square,
+        );
+      }
       var title = p?.title ?? '',
           body = p?.body ?? '',
           anonymous = p?.anonymous ?? false,
-          channel = p?.channel ?? 'campus';
+          channel =
+              p?.channel ??
+              (channelOptions.containsKey(channelParam)
+                  ? channelParam
+                  : 'campus');
+      final linkedKind =
+          p?.linkedKind ?? (linkedKindParam.isNotEmpty ? linkedKindParam : null);
+      final linkedId =
+          p?.linkedId ?? (linkedIdParam.isNotEmpty ? linkedIdParam : null);
       var location = p?.mutualAid?.location ?? '',
           time = p?.mutualAid?.timeHint ?? '',
           contact = p?.mutualAid?.contactHint ?? '';
@@ -272,24 +346,20 @@ Widget publish(BuildContext c) {
       };
       return StatefulBuilder(
         builder: (context, set) {
-          final aid = const {
-            'market',
-            'team',
-            'errand',
-            'agency',
-          }.contains(channel);
+          final zone =
+              channelZones[channel] ??
+              (channel == 'campus'
+                  ? NewPostZone.square
+                  : NewPostZone.mutualAid);
+          final aid = zone == NewPostZone.mutualAid;
           return StackList([
             if (p == null)
-              Choice(c.tr('community.channel'), channel, {
-                for (final v in [
-                  'campus',
-                  'market',
-                  'team',
-                  'errand',
-                  'agency',
-                ])
-                  v: c.tr('community.$v'),
-              }, (v) => set(() => channel = v)),
+              Choice(
+                c.tr('community.channel'),
+                channel,
+                channelOptions,
+                (v) => set(() => channel = v),
+              ),
             Input(
               c.tr('academic.editor.title'),
               (v) => title = v,
@@ -338,13 +408,13 @@ Widget publish(BuildContext c) {
                           school: school,
                           idempotencyKey: nonce(),
                           body: NewPost(
-                            zone: aid
-                                ? NewPostZone.mutualAid
-                                : NewPostZone.square,
+                            zone: zone,
                             channel: channel,
                             title: title,
                             body: body,
                             anonymous: anonymous,
+                            linkedKind: linkedKind,
+                            linkedId: linkedId,
                             mediaAssetIds: files.keys.toList(),
                             mutualAid: mutual,
                           ),
@@ -358,6 +428,8 @@ Widget publish(BuildContext c) {
                             title: title,
                             body: body,
                             anonymous: anonymous,
+                            linkedKind: linkedKind,
+                            linkedId: linkedId,
                             mediaAssetIds: files.keys.toList(),
                             mutualAid: mutual,
                           ),

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/localizations.dart';
 import 'api_client.dart';
+import 'extensions.dart';
 import 'session_controller.dart';
 
 export 'package:material_ui/material_ui.dart'
@@ -12,11 +13,18 @@ export 'package:go_router/go_router.dart';
 export '../api/generated/api.dart' hide Page;
 export '../l10n/localizations.dart';
 export 'api_client.dart';
+export 'extensions.dart';
 export 'session_controller.dart';
 
 class AppScope extends InheritedWidget {
-  const AppScope({super.key, required this.session, required super.child});
+  const AppScope({
+    super.key,
+    required this.session,
+    this.extensions = const [],
+    required super.child,
+  });
   final SessionController session;
+  final List<StuHelperNativeExtension> extensions;
   @override
   bool updateShouldNotify(AppScope oldWidget) => true;
 }
@@ -24,6 +32,8 @@ class AppScope extends InheritedWidget {
 extension CampusContext on BuildContext {
   SessionController get session =>
       getInheritedWidgetOfExactType<AppScope>()!.session;
+  List<StuHelperNativeExtension> get extensions =>
+      getInheritedWidgetOfExactType<AppScope>()?.extensions ?? const [];
   String param(String name) =>
       GoRouterState.of(this).uri.queryParameters[name] ?? '';
   String get school => param('school');
@@ -94,6 +104,15 @@ class _RunState extends State<Run> {
   }
 }
 
+List<Widget> extensionErrorActions(
+  BuildContext context,
+  Object error,
+  VoidCallback retry,
+) => [
+  for (final ext in context.extensions)
+    ?ext.errorActionBuilder?.call(context, error, retry),
+];
+
 class Load<T> extends StatefulWidget {
   const Load(this.load, this.display, {super.key});
   final Future<T> Function() load;
@@ -105,7 +124,11 @@ class Load<T> extends StatefulWidget {
 class _LoadState<T> extends State<Load<T>> {
   late Future<T> future = Future.sync(widget.load);
   void refresh() {
-    if (mounted) setState(() => future = Future.sync(widget.load));
+    if (mounted) {
+      setState(() {
+        future = Future.sync(widget.load);
+      });
+    }
   }
 
   @override
@@ -116,8 +139,10 @@ class _LoadState<T> extends State<Load<T>> {
         return const Center(child: CircularProgressIndicator());
       }
       if (snapshot.hasError) {
+        final error = snapshot.error!;
         return StackList([
-          Text(context.tr(problemKey(snapshot.error))),
+          Text(context.tr(problemKey(error))),
+          ...extensionErrorActions(context, error, refresh),
           TextButton(
             onPressed: refresh,
             child: Text(context.tr('common.retry')),
@@ -145,6 +170,7 @@ class _PagesState<T> extends State<Pages<T>> {
   String? cursor;
   bool loading = false;
   String? error;
+  Object? rawError;
   @override
   void initState() {
     super.initState();
@@ -161,6 +187,7 @@ class _PagesState<T> extends State<Pages<T>> {
       }
       loading = true;
       error = null;
+      rawError = null;
     });
     try {
       final page = await widget.fetch(cursor);
@@ -169,7 +196,10 @@ class _PagesState<T> extends State<Pages<T>> {
         cursor = page.next;
       }
     } catch (e) {
-      if (mounted && generation == id) error = problemKey(e);
+      if (mounted && generation == id) {
+        error = problemKey(e);
+        rawError = e;
+      }
     } finally {
       if (mounted && generation == id) setState(() => loading = false);
     }
@@ -185,6 +215,7 @@ class _PagesState<T> extends State<Pages<T>> {
       const Center(child: CircularProgressIndicator())
     else if (error != null) ...[
       Text(context.tr(error!)),
+      if (rawError != null) ...extensionErrorActions(context, rawError!, load),
       TextButton(onPressed: load, child: Text(context.tr('common.retry'))),
     ] else if (cursor?.isNotEmpty ?? false)
       TextButton(onPressed: load, child: Text(context.tr('common.loadMore')))

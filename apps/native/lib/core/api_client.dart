@@ -9,6 +9,7 @@ import 'package:dio/io.dart';
 import '../api/binary.gen.dart';
 import '../api/generated/api.dart';
 import '../platform/file_bridge.dart';
+import 'extensions.dart';
 
 const chunkBytes = 4 * 1024 * 1024;
 const previewLimit = 50 * 1024 * 1024;
@@ -46,6 +47,37 @@ String problemKey(Object? error) {
   };
 }
 
+typedef ProblemMeta = ({
+  List<String> eligibilityMissing,
+  String? entitlementFeature,
+  String? readingSlug,
+});
+
+ProblemMeta? problemMeta(Object? error) {
+  if (error is! DioException) return null;
+  final headers = error.response?.headers;
+  if (headers == null) return null;
+  final missingRaw = headers['x-eligibility-missing']?.join(',') ?? '';
+  final missing = missingRaw
+      .split(',')
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toList();
+  final feature = headers.value('x-entitlement-feature')?.trim();
+  final slug = headers.value('x-reading-slug')?.trim();
+  if (missing.isEmpty &&
+      (feature == null || feature.isEmpty) &&
+      (slug == null || slug.isEmpty)) {
+    return null;
+  }
+  return (
+    eligibilityMissing: missing,
+    entitlementFeature:
+        feature != null && feature.isNotEmpty ? feature : null,
+    readingSlug: slug != null && slug.isNotEmpty ? slug : null,
+  );
+}
+
 typedef _Scope = (String, String, String, String);
 typedef _Entry = ({String tag, Object? data});
 
@@ -56,6 +88,10 @@ class StuHelperApiClient {
     required this.onDenied,
     required this.onForbidden,
     required this.onSensitiveClear,
+    this.onChallenge,
+    this.extraHeaders,
+    this.extraBinaryEndpoints = const [],
+    this.onSessionCleared,
     HttpClientAdapter? adapter,
   }) {
     final uri = Uri.parse(origin);
@@ -74,8 +110,13 @@ class StuHelperApiClient {
   final Future<void> Function() onDenied;
   final Future<void> Function() onForbidden;
   final void Function() onSensitiveClear;
+  final Future<bool> Function(DioException error, Dio dio)? onChallenge;
+  final Map<String, String> Function()? extraHeaders;
+  final List<NativeBinaryEndpointSpec> extraBinaryEndpoints;
+  final void Function()? onSessionCleared;
   late final _dio = _SessionDio(this);
   late final api = ApiClient(_dio);
+  T createApiClient<T>(T Function(Dio dio) factory) => factory(_dio);
   String principal = '', school = '', locale = 'zh-CN';
   String? access;
   int sessionEpoch = 0, denialEpoch = 0;
@@ -99,6 +140,8 @@ class StuHelperApiClient {
 
   Future<String?>? _refreshing;
   Future<void>? _confirming;
+  Future<bool>? _activeChallenge;
+  String? _activeChallengeMode;
   final _cache = <_Scope, _Entry>{};
   int get cacheSize => _cache.length;
 
@@ -111,7 +154,10 @@ class StuHelperApiClient {
     _cache.clear();
     _refreshing = null;
     _confirming = null;
+    _activeChallenge = null;
+    _activeChallengeMode = null;
     onSensitiveClear();
+    onSessionCleared?.call();
   }
 
   void dispose() {
@@ -123,6 +169,45 @@ class StuHelperApiClient {
     _cache.clear();
     denialEpoch++;
     onSensitiveClear();
+    onSessionCleared?.call();
+  }
+
+  Future<bool> _resolveChallenge(DioException error, int epoch) async {
+    final handler = onChallenge;
+    if (handler == null) return false;
+    final header = error.response?.headers.value('x-guard-challenge') ?? '';
+    final modeMatch = RegExp(r'mode=(public|member)').firstMatch(header);
+    final scopeMatch = RegExp(
+      r'scope=(auth|read|write|download)',
+    ).firstMatch(header);
+    final mode = modeMatch?.group(1) ??
+        (scopeMatch?.group(1) == 'auth' ? 'public' : 'member');
+    for (;;) {
+      _check(epoch);
+      if (_activeChallenge != null && _activeChallengeMode != mode) {
+        try {
+          await _activeChallenge;
+        } catch (_) {}
+        continue;
+      }
+      if (_activeChallenge == null) {
+        _activeChallengeMode = mode;
+        late final Future<bool> pending;
+        pending = Future<bool>.sync(() => handler(error, _dio)).whenComplete(
+          () {
+            if (identical(_activeChallenge, pending)) {
+              _activeChallenge = null;
+              _activeChallengeMode = null;
+            }
+          },
+        );
+        unawaited(pending.then<void>((_) {}, onError: (Object _) {}));
+        _activeChallenge = pending;
+      }
+      final result = await _activeChallenge!;
+      _check(epoch);
+      return result;
+    }
   }
 
   Future<String?> _rotate(int epoch) async {
@@ -199,12 +284,12 @@ class StuHelperApiClient {
     return upload.assetId!;
   }
 
-  static bool matches(BinaryEndpoint endpoint, Uri uri) {
+  static bool matchesTemplate(String template, Uri uri) {
     final parts = uri.pathSegments,
-        expected = Uri.parse(endpoint.template).pathSegments;
+        expected = Uri.parse(template).pathSegments;
     if (parts.length != expected.length) return false;
     for (var i = 0; i < parts.length; i++) {
-      if (expected[i].startsWith('{')
+      if (expected[i].startsWith('{') && expected[i].endsWith('}')
           ? !RegExp(r'^[\w-]+$').hasMatch(parts[i])
           : expected[i] != parts[i]) {
         return false;
@@ -213,23 +298,42 @@ class StuHelperApiClient {
     return true;
   }
 
+  static bool matches(BinaryEndpoint endpoint, Uri uri) =>
+      matchesTemplate(endpoint.template, uri);
+
   Future<Stream<Uint8List>> _binary(
     String path, {
     required bool download,
   }) async {
     final uri = Uri.parse(path);
-    final endpoint = BinaryEndpoint.values
-        .where((e) => e.method == 'GET' && matches(e, uri))
-        .firstOrNull;
     if (uri.hasScheme ||
         uri.hasAuthority ||
         uri.hasFragment ||
-        !path.startsWith('/') ||
-        endpoint == null ||
-        download !=
-            (endpoint == BinaryEndpoint.downloadResourceFile ||
-                endpoint == BinaryEndpoint.downloadResourcePackage ||
-                endpoint == BinaryEndpoint.exportMyScheduleIcs) ||
+        !path.startsWith('/api/v1/') ||
+        path.contains('..') ||
+        path.contains('%2f') ||
+        path.contains('%2F')) {
+      throw const FormatException();
+    }
+    final coreEndpoint = BinaryEndpoint.values
+        .where((e) => e.method == 'GET' && matches(e, uri))
+        .firstOrNull;
+    final extEndpoint = coreEndpoint == null
+        ? extraBinaryEndpoints
+              .where(
+                (e) =>
+                    e.method.toUpperCase() == 'GET' &&
+                    matchesTemplate(e.template, uri),
+              )
+              .firstOrNull
+        : null;
+    final bool? endpointDownload = coreEndpoint != null
+        ? (coreEndpoint == BinaryEndpoint.downloadResourceFile ||
+              coreEndpoint == BinaryEndpoint.downloadResourcePackage ||
+              coreEndpoint == BinaryEndpoint.exportMyScheduleIcs)
+        : extEndpoint?.download;
+    if (endpointDownload == null ||
+        download != endpointDownload ||
         uri.hasQuery &&
             (!download ||
                 uri.queryParametersAll.length != 1 ||
@@ -297,6 +401,45 @@ class StuHelperApiClient {
     final stream = await _binary(path, download: true);
     await files.open(stream, mime);
   }
+
+  Future<Map<String, dynamic>> uploadBinary(
+    String path,
+    Uint8List bytes,
+    String contentType, {
+    String? idempotencyKey,
+  }) async {
+    final uri = Uri.parse(path);
+    final matched = extraBinaryEndpoints.any(
+      (e) =>
+          e.method.toUpperCase() == 'POST' && matchesTemplate(e.template, uri),
+    );
+    if (uri.hasScheme ||
+        uri.hasAuthority ||
+        uri.hasFragment ||
+        uri.hasQuery ||
+        !path.startsWith('/api/v1/') ||
+        path.contains('..') ||
+        path.contains('%2f') ||
+        path.contains('%2F') ||
+        !matched ||
+        contentType.trim().isEmpty) {
+      throw const FormatException();
+    }
+    final epoch = sessionEpoch;
+    final result = await _dio.post<Map<String, dynamic>>(
+      path,
+      data: bytes,
+      options: Options(
+        contentType: contentType,
+        headers: {
+          if (idempotencyKey != null && idempotencyKey.isNotEmpty)
+            'Idempotency-Key': idempotencyKey,
+        },
+      ),
+    );
+    _check(epoch);
+    return result.data ?? const <String, dynamic>{};
+  }
 }
 
 // Capture scope before Dio schedules any interceptor microtasks. A late
@@ -347,26 +490,56 @@ class _SessionDio extends DioForNative {
     // validateStatus runs as soon as headers arrive, before JSON decoding.
     final validate = request.validateStatus;
     final initialReceiveOnError = request.receiveDataWhenStatusError;
+    final baseHeaders = Map<String, Object?>.from(request.headers);
     var canRotate = false;
+    var rotatedOnce = false;
+    var challengedOnce = false;
+    var deniedInValidate = false;
     request.validateStatus = (status) {
+      final immediate403 = status == 403 && c.onChallenge == null;
       if (epoch == c.sessionEpoch &&
-          (status == 403 || (status == 401 && !canRotate))) {
+          (immediate403 || (status == 401 && !canRotate))) {
+        deniedInValidate = true;
         c._denyResponse();
         if (request.responseType == ResponseType.stream) {
           request.receiveDataWhenStatusError = false;
         }
+      } else if (status == 403 && request.responseType == ResponseType.stream) {
+        request.receiveDataWhenStatusError = false;
       }
       return validate(status);
     };
     request.followRedirects = false;
-    request.headers['Accept-Language'] = c.locale;
-    for (var attempt = 0; ; attempt++) {
+    for (;;) {
       c._check(epoch);
       final token = c.access;
-      canRotate = !auth && attempt == 0 && token != null;
+      canRotate = !auth && !rotatedOnce && token != null;
+      deniedInValidate = false;
       request.receiveDataWhenStatusError = initialReceiveOnError;
       final generation = c.denialEpoch;
-      if (token != null) request.headers['Authorization'] = 'Bearer $token';
+      request.headers
+        ..clear()
+        ..addAll(baseHeaders);
+      final extra = c.extraHeaders?.call();
+      if (extra != null) {
+        for (final h in extra.entries) {
+          final lower = h.key.toLowerCase();
+          if (h.value.isEmpty ||
+              lower == 'authorization' ||
+              lower == 'accept-language' ||
+              lower == 'if-none-match' ||
+              lower == 'cookie') {
+            continue;
+          }
+          request.headers.putIfAbsent(h.key, () => h.value);
+        }
+      }
+      request.headers['Accept-Language'] = c.locale;
+      if (token != null) {
+        request.headers['Authorization'] = 'Bearer $token';
+      } else {
+        request.headers.remove('Authorization');
+      }
       final entry = cacheable ? c._cache[key] : null;
       request.headers.remove('If-None-Match');
       if (entry != null) request.headers['If-None-Match'] = entry.tag;
@@ -412,6 +585,28 @@ class _SessionDio extends DioForNative {
           );
         }
         if (status != 401 && status != 403) rethrow;
+        final hasChallenge =
+            status == 403 &&
+            (e.response?.headers.value('x-guard-challenge')?.isNotEmpty ??
+                false);
+        if (hasChallenge &&
+            c.onChallenge != null &&
+            !challengedOnce &&
+            request.extra['_skipChallenge'] != true) {
+          challengedOnce = true;
+          var retry = false;
+          try {
+            retry = await c._resolveChallenge(e, epoch);
+          } catch (_) {
+            c._check(epoch);
+            retry = false;
+          }
+          c._check(epoch);
+          if (retry) continue;
+        }
+        if (status == 403 && !deniedInValidate && epoch == c.sessionEpoch) {
+          c._denyResponse();
+        }
         if (auth) rethrow;
         if (status == 403 && !session) {
           if (c.principal.isNotEmpty) {
@@ -422,6 +617,7 @@ class _SessionDio extends DioForNative {
           rethrow;
         }
         if (status == 401 && canRotate) {
+          rotatedOnce = true;
           if (token != c.access && c.access != null) continue;
           try {
             final rotated = await (c._refreshing ??= c._rotate(epoch));

@@ -2,16 +2,17 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'core/extensions.dart';
 import 'core/router.dart';
 import 'core/ui.dart';
 import 'theme/app_theme.dart';
 
 export 'core/extensions.dart'
     show
+        NativeBinaryEndpointSpec,
         StuHelperNativeExtension,
         StuHelperNativeMeEntry,
-        createStuHelperApp;
+        createStuHelperApp,
+        extensionsProvider;
 
 void main() => runApp(createStuHelperApp());
 
@@ -33,13 +34,17 @@ class _AppState extends ConsumerState<StuHelperApp> {
   @override
   Widget build(BuildContext context) {
     ref.watch(sessionProvider);
+    final extensions = widget.extensions.isNotEmpty
+        ? widget.extensions
+        : ref.watch(extensionsProvider);
     return AppScope(
       session: s,
+      extensions: extensions,
       child: ListenableBuilder(
         listenable: Listenable.merge([s.navigation, s.locale, s.theme]),
         builder: (_, _) => _Shell(
           s,
-          extensions: widget.extensions,
+          extensions: extensions,
           key: ValueKey(s.sessionEpoch),
         ),
       ),
@@ -67,18 +72,37 @@ class _ShellState extends State<_Shell> {
   }
 
   @override
-  Widget build(BuildContext context) => MaterialApp.router(
-    onGenerateTitle: (c) => c.tr('brand.name'),
-    routerConfig: router,
-    debugShowCheckedModeBanner: false,
-    theme: lightTheme,
-    darkTheme: darkTheme,
-    themeMode: widget.session.theme.value,
-    locale: widget.session.locale.value,
-    supportedLocales: dictionaries.keys,
-    localizationsDelegates: const [
-      StuHelperLocalizationsDelegate(),
-      ...GlobalMaterialLocalizations.delegates,
-    ],
-  );
+  Widget build(BuildContext context) {
+    final extraBundles = [
+      for (final ext in widget.extensions)
+        if (ext.i18nBundles.isNotEmpty) ext.i18nBundles,
+    ];
+    final overlays = [
+      for (final ext in widget.extensions)
+        if (ext.overlayBuilder != null) ext.overlayBuilder!,
+    ];
+    return MaterialApp.router(
+      onGenerateTitle: (c) => c.tr('brand.name'),
+      routerConfig: router,
+      debugShowCheckedModeBanner: false,
+      theme: lightTheme,
+      darkTheme: darkTheme,
+      themeMode: widget.session.theme.value,
+      locale: widget.session.locale.value,
+      supportedLocales: dictionaries.keys,
+      localizationsDelegates: [
+        StuHelperLocalizationsDelegate(extraBundles: extraBundles),
+        ...GlobalMaterialLocalizations.delegates,
+      ],
+      builder: overlays.isEmpty
+          ? null
+          : (context, child) {
+              var current = child ?? const SizedBox.shrink();
+              for (final buildOverlay in overlays) {
+                current = buildOverlay(context, current);
+              }
+              return current;
+            },
+    );
+  }
 }

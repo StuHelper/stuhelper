@@ -2,7 +2,8 @@ import { HttpError, VIOLATION_CATEGORIES } from '@stuhelper/client-core'
 import { ready } from './boot'
 import { onClear, session } from './session'
 import { observeUI, t, ui } from './i18n'
-import { allowed, go, meta, openTarget, type Route } from './routes'
+import { allowed, go, meta, openTarget, type AnyRoute } from './routes'
+import { resolveExtensionHttpError, type MiniProgramErrorAction } from './extensions'
 import { PreviewFiles, choose } from './files'
 import { api, mutation } from './http'
 
@@ -110,8 +111,10 @@ interface Handlers {
 }
 interface Binding {
   query: Params
+  model?: Data
   context?: View
   handlers?: Handlers
+  errorAction?: MiniProgramErrorAction
   unsubscribe?: () => void
   unobserve?: () => void
   pending?: () => void
@@ -126,13 +129,14 @@ const blank = () => ({
   form: {},
   flags: {},
   error: '',
+  errorAction: null as MiniProgramErrorAction | null,
   confirm: '',
   busy: false,
   active: false,
 })
 // Native viewers and pickers temporarily obscure the page without navigating away.
-export function screen(name: Route, setup: (v: View) => Handlers) {
-  const route = meta(name)
+export function screen(name: AnyRoute, setup: (v: View) => Handlers) {
+  const initial = meta(name)
   function detach(page: Binding) {
     page.unsubscribe?.()
     page.unobserve?.()
@@ -140,7 +144,7 @@ export function screen(name: Route, setup: (v: View) => Handlers) {
     page.reset()
   }
   return {
-    data: { ...blank(), ...ui, heading: t(route.title), home: !!route.menu },
+    data: { ...blank(), ...ui, heading: initial ? t(initial.title) : '', home: !!initial?.menu },
     onLoad(this: Binding, query: Params) {
       this.query = Object.fromEntries(Object.entries(query).map(([k, v]) => [k, safeDecode(v)]))
     },
@@ -149,17 +153,46 @@ export function screen(name: Route, setup: (v: View) => Handlers) {
       if (this.unsubscribe) return
       this.unsubscribe = onClear((reason) => {
         if (name === 'auth') return
+        const current = meta(name)
         if (reason === 'background' || reason === 'forbidden') {
-          if (route.root !== 'moderation') {
-            if (name === 'resource' || name === 'post')
-              this.context?.set({ preview: null, images: [] })
-            else if (name === 'subject')
-              this.context?.set({ homepagePhoto: '', homepage: null, revealContacts: false })
+          if (current?.root === 'moderation') {
+            if (reason === 'background') return detach(this)
+            this.reset()
+            this.setData({ active: true, error: t('error.forbidden') })
             return
           }
-          if (reason === 'background') return detach(this)
-          this.reset()
-          this.setData({ active: true, error: t('error.forbidden') })
+          if (current?.sensitive) {
+            if (reason === 'background') {
+              if (this.context?.picking) return
+              return detach(this)
+            }
+            this.context?.files.clear()
+            if (this.context) {
+              for (const key of Object.keys(this.context.form)) delete this.context.form[key]
+              for (const key of Object.keys(this.context.flags)) delete this.context.flags[key]
+            }
+            if (this.model) {
+              for (const key of Object.keys(this.model)) delete this.model[key]
+            }
+            this.errorAction = undefined
+            if (this.busy) {
+              this.setData({
+                model: {},
+                form: {},
+                flags: {},
+                error: t('error.forbidden'),
+                errorAction: null,
+              })
+            } else {
+              this.reset()
+              this.setData({ active: true, error: t('error.forbidden') })
+            }
+            return
+          }
+          if (name === 'resource' || name === 'post')
+            this.context?.set({ preview: null, images: [] })
+          else if (name === 'subject')
+            this.context?.set({ homepagePhoto: '', homepage: null, revealContacts: false })
           return
         }
         if (reason === 'access' && (name === 'consent' || !session.principal?.consent_required))
@@ -171,8 +204,7 @@ export function screen(name: Route, setup: (v: View) => Handlers) {
       this.start()
     },
     onHide(this: Binding) {
-      if (this.context?.viewing) return
-      if ((name === 'upload' || name === 'publish') && this.context?.picking) return
+      if (this.context?.viewing || this.context?.picking) return
       detach(this)
     },
     onUnload(this: Binding) {
@@ -181,13 +213,14 @@ export function screen(name: Route, setup: (v: View) => Handlers) {
     },
     reset(this: Binding) {
       this.context?.clear()
-      this.context = this.handlers = this.pending = undefined
+      this.context = this.handlers = this.pending = this.model = this.errorAction = undefined
       this.busy = false
       this.setData(blank())
     },
     start(this: Binding) {
       this.reset()
       const model: Data = {}
+      this.model = model
       const v = view(this.query, (patch) => {
         const { form, flags, ...data } = patch
         Object.assign(model, data)
@@ -204,7 +237,13 @@ export function screen(name: Route, setup: (v: View) => Handlers) {
           else go('me')
           return
         }
-        this.setData({ ...ui, heading: t(route.title), active: true })
+        const current = meta(name)
+        this.setData({
+          ...ui,
+          heading: current ? t(current.title) : '',
+          home: !!current?.menu,
+          active: true,
+        })
         this.handlers = setup(v)
         void this.perform('load')
       })
@@ -213,7 +252,8 @@ export function screen(name: Route, setup: (v: View) => Handlers) {
       const v = this.context
       if (this.busy || !v || !this.handlers || !Object.hasOwn(this.handlers, action)) return
       this.busy = true
-      this.setData({ busy: true, error: '' })
+      this.errorAction = undefined
+      this.setData({ busy: true, error: '', errorAction: null })
       try {
         await this.handlers[action](data)
       } catch (e) {
@@ -225,8 +265,25 @@ export function screen(name: Route, setup: (v: View) => Handlers) {
             /* Keep the conflict visible. */
           }
         }
-        if (!v.signal.aborted)
-          this.setData({ error: t('error.' + (e instanceof HttpError ? e.code : 'internal')) })
+        if (!v.signal.aborted) {
+          const rawAction =
+            e instanceof HttpError
+              ? resolveExtensionHttpError(e, { school: v.school, route: name, query: v.query })
+              : undefined
+          const resolved = rawAction
+            ? {
+                ...rawAction,
+                label: t(rawAction.label),
+                message: rawAction.message ? t(rawAction.message) : undefined,
+              }
+            : undefined
+          this.errorAction = resolved
+          this.setData({
+            error:
+              resolved?.message || t('error.' + (e instanceof HttpError ? e.code : 'internal')),
+            errorAction: resolved ?? null,
+          })
+        }
       } finally {
         if (this.context === v) {
           this.busy = false
@@ -265,6 +322,12 @@ export function screen(name: Route, setup: (v: View) => Handlers) {
     retry(this: Binding) {
       if (!this.context) return this.start()
       void this.perform('load')
+    },
+    runErrorAction(this: Binding) {
+      const action = this.errorAction
+      if (!action) return
+      const school = action.params?.school || this.context?.school || session.school
+      go(action.route, { ...(action.params ?? {}), school })
     },
     link(this: Binding, e: Event) {
       const { route, kind, code, ...params } = e.currentTarget.dataset

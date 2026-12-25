@@ -36,6 +36,18 @@ Widget home(BuildContext c) {
         onPressed: () => c.visit('search'),
         child: Text(c.tr('catalog.global')),
       ),
+      for (final ext in c.extensions)
+        for (final entry in ext.meEntries)
+          if ((entry.capability == null ||
+                  s.capabilities.contains(entry.capability)) &&
+              (!ext.routes.containsKey(entry.routeName) ||
+                  (ext.routes[entry.routeName]!.allows(s) &&
+                      (!ext.routes[entry.routeName]!.school ||
+                          current != null))))
+            ListTile(
+              title: Text(c.tr(entry.titleKey)),
+              onTap: () => c.visit(entry.routeName),
+            ),
       if (s.capabilities.contains('notifications'))
         Load(
           s.api.getNotificationUnreadCount,

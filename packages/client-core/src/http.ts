@@ -204,8 +204,10 @@ export interface HttpClientOptions {
   onSessionDenied?: () => void
   onSessionMismatch?: () => void
   guard?: GuardChallengeCoordinator
+  extraHeaders?: () => Record<string, string>
   transport?: (r: Request) => Promise<Response>
 }
+const RESERVED_EXTRA_HEADERS = /^(?:accept-language|authorization|x-csrf-token|cookie|if-none-match)$/i
 export class HttpClient {
   readonly cache = new EtagMemoryCache()
   readonly rate = new RateLimitTracker()
@@ -213,6 +215,7 @@ export class HttpClient {
   private readonly baseUrl: string
   private readonly csrf: () => string
   private readonly guard: GuardChallengeCoordinator
+  private readonly extraHeaders?: HttpClientOptions['extraHeaders']
   private readonly transport: (r: Request) => Promise<Response>
   private readonly onAuthError: (status: 401 | 403) => void
   private readonly onSessionDenied?: () => void
@@ -239,7 +242,16 @@ export class HttpClient {
     this.onAuthError = options.onAuthError
     this.onSessionDenied = options.onSessionDenied
     this.guard = options.guard ?? new GuardChallengeCoordinator()
+    this.extraHeaders = options.extraHeaders
     this.transport = options.transport ?? ((r) => fetch(r))
+  }
+  private applyExtraHeaders(target: Headers) {
+    const extra = this.extraHeaders?.()
+    if (!extra) return
+    for (const [name, value] of Object.entries(extra)) {
+      if (!value || RESERVED_EXTRA_HEADERS.test(name)) continue
+      if (!target.has(name)) target.set(name, value)
+    }
   }
   clear() {
     this.sessionEpoch++
@@ -514,17 +526,21 @@ export class HttpClient {
       /^\/api\/v1\/(?:(?:[a-z0-9_-]+\/)+(?:files\/[0-9a-f-]+\/preview|images\/[0-9a-f-]+(?:\/preview)?)|admin\/profiles\/[0-9a-f-]+\/pending-avatar|admin\/teacher-homepage\/requests\/[0-9a-f-]+\/photo|schools\/[a-z0-9-]+\/teachers\/[1-9]\d{9}\/homepage\/photo)$/,
     )
     const response = await this.guarded(
-      () =>
-        this.authenticated(
+      () => {
+        const headers = new Headers()
+        this.applyExtraHeaders(headers)
+        headers.set('Accept-Language', this.scope().locale)
+        return this.authenticated(
           new Request(url, {
-            headers: { 'Accept-Language': this.scope().locale },
+            headers,
             credentials: this.bearer ? 'omit' : 'same-origin',
             cache: 'no-store',
             redirect: 'error',
             signal,
           }),
           () => signal.throwIfAborted(),
-        ),
+        )
+      },
       () => signal.throwIfAborted(),
       signal,
     )
@@ -581,17 +597,21 @@ export class HttpClient {
       /^\/api\/v1\/(?:admin\/feedback\/tickets\/[0-9a-f-]+\/attachments\/[0-9a-f-]+|me\/schedule\/terms\/[0-9a-f-]+\/calendar\.ics)$/,
     )
     const response = await this.guarded(
-      () =>
-        this.authenticated(
+      () => {
+        const headers = new Headers()
+        this.applyExtraHeaders(headers)
+        headers.set('Accept-Language', this.scope().locale)
+        return this.authenticated(
           new Request(url, {
-            headers: { 'Accept-Language': this.scope().locale },
+            headers,
             credentials: this.bearer ? 'omit' : 'same-origin',
             cache: 'no-store',
             redirect: 'error',
             signal,
           }),
           () => signal.throwIfAborted(),
-        ),
+        )
+      },
       () => signal.throwIfAborted(),
       signal,
     )
@@ -662,15 +682,12 @@ export class HttpClient {
       const get = request.method === 'GET'
       const read = get || request.method === 'HEAD'
       const entry = get ? this.cache.get(key) : undefined
-      const headers = request.headers
-      headers.set('Accept-Language', scope.locale)
       const authFlow = [
         '/api/v1/auth/login',
         '/api/v1/auth/logout',
         '/api/v1/auth/oidc/start',
       ].includes(parsed.pathname)
       const sessionCheck = parsed.pathname === '/api/v1/auth/session'
-      if (entry) headers.set('If-None-Match', entry.tag)
       const checkSession = (expectedSession = session) => {
         if (expectedSession !== this.sessionEpoch)
           throw new DOMException('Session changed', 'AbortError')
@@ -692,6 +709,7 @@ export class HttpClient {
         : requestAbort.signal
       const send = () => {
         checkEpoch()
+        let csrfToken: string | undefined
         if (!read && !this.bearer) {
           const token = this.csrf()
           if (!authFlow && this.boundToken !== undefined && (!token || token !== this.boundToken)) {
@@ -699,15 +717,17 @@ export class HttpClient {
             this.onSessionMismatch?.()
             throw new DOMException('Session changed', 'AbortError')
           }
-          headers.set('X-CSRF-Token', token)
+          csrfToken = token
         }
-        return this.authenticated(
-          new Request(request.clone(), {
-            cache: 'no-store',
-            signal,
-          }),
-          checkEpoch,
-        )
+        const next = new Request(request.clone(), {
+          cache: 'no-store',
+          signal,
+        })
+        this.applyExtraHeaders(next.headers)
+        next.headers.set('Accept-Language', scope.locale)
+        if (entry) next.headers.set('If-None-Match', entry.tag)
+        if (csrfToken !== undefined) next.headers.set('X-CSRF-Token', csrfToken)
+        return this.authenticated(next, checkEpoch)
       }
       let response: Response
       try {

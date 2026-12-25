@@ -81,7 +81,8 @@
   },
   "usingComponents": {
     "sh-navbar": "/components/sh-navbar/index",
-    "sh-mod-action": "/components/sh-mod-action/index"
+    "sh-mod-action": "/components/sh-mod-action/index",
+    "sh-page-overlay": "/components/sh-page-overlay/index"
   },
   "window": {
     "navigationStyle": "custom"

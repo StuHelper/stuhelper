@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { deferred } from '../../test-utils/deferred'
-import { HttpClient, type HttpClientOptions } from './http'
+import { GuardChallengeCoordinator, HttpClient, type HttpClientOptions } from './http'
 import { createWechatTransport, type WechatRequestOptions } from './miniprogram'
 
 const session = '/api/v1/auth/session'
@@ -173,4 +173,90 @@ it('bridges 4 MiB ArrayBuffer chunks through POST + PATCH override and cancels R
   controller.abort()
   await expect(request).rejects.toMatchObject({ name: 'AbortError' })
   expect(abort).toHaveBeenCalledTimes(1)
+})
+
+it.each(['image/png', 'image/jpeg', 'image/webp', 'application/octet-stream'])(
+  'preserves raw binary bytes for %s uploads in createWechatTransport',
+  async (contentType) => {
+    const raw = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0x00, 0xfe])
+    let received: Uint8Array | undefined
+    const transport = createWechatTransport({
+      request(options: WechatRequestOptions) {
+        received = new Uint8Array(options.data!)
+        queueMicrotask(() =>
+          options.success({
+            statusCode: 200,
+            header: { 'Content-Type': 'application/json' },
+            data: new TextEncoder().encode('{"ok":true}').buffer,
+          }),
+        )
+        return { abort() {} }
+      },
+    })
+    const res = await transport(
+      new Request('https://example.test/api/v1/ext/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': contentType },
+        body: raw.buffer.slice(0),
+      }),
+    )
+    expect(res.status).toBe(200)
+    expect(Array.from(received ?? [])).toEqual(Array.from(raw))
+  },
+)
+
+it('merges extraHeaders without overriding built-ins and refreshes them on challenge retry', async () => {
+  let passToken = ''
+  const seen: Array<{ path: string; pass: string | null; auth: string | null; lang: string | null; csrf: string | null }> = []
+  const transport = vi.fn(async (request: Request) => {
+    const url = new URL(request.url)
+    seen.push({
+      path: url.pathname,
+      pass: request.headers.get('X-Ext-Pass'),
+      auth: request.headers.get('Authorization'),
+      lang: request.headers.get('Accept-Language'),
+      csrf: request.headers.get('X-CSRF-Token'),
+    })
+    if (url.pathname === session && !request.headers.get('X-Ext-Pass')) {
+      return new Response(null, { status: 403, headers: { 'X-Guard-Challenge': 'required' } })
+    }
+    if (url.pathname === preview) {
+      return new Response('img', { headers: { 'Content-Type': 'text/plain' } })
+    }
+    if (url.pathname.endsWith('/calendar.ics')) {
+      return new Response('BEGIN:VCALENDAR', { headers: { 'Content-Type': 'text/calendar' } })
+    }
+    return Response.json({ id: 'ok' })
+  })
+  const { client } = setup({
+    transport,
+    getAccessToken: () => 'live-access',
+    guard: new GuardChallengeCoordinator(async () => {
+      passToken = 'pass-after-challenge'
+      return 'retry'
+    }),
+    extraHeaders: () => ({
+      ...(passToken ? { 'X-Ext-Pass': passToken } : {}),
+      'X-Ext-Mode': 'header',
+      Authorization: 'Bearer spoofed',
+      'Accept-Language': 'fr-FR',
+      'X-CSRF-Token': 'spoofed-csrf',
+    }),
+  })
+  const res = await client.api().GET(session)
+  expect(res.data?.id).toBe('ok')
+  await client.preview(preview, new AbortController().signal)
+  await client.downloadBlob('/api/v1/me/schedule/terms/01950000-0000-7000-8000-000000000001/calendar.ics', new AbortController().signal)
+  expect(seen).toEqual([
+    { path: session, pass: null, auth: 'Bearer live-access', lang: 'ar-EG', csrf: null },
+    { path: session, pass: 'pass-after-challenge', auth: 'Bearer live-access', lang: 'ar-EG', csrf: null },
+    { path: preview, pass: 'pass-after-challenge', auth: 'Bearer live-access', lang: 'ar-EG', csrf: null },
+    {
+      path: '/api/v1/me/schedule/terms/01950000-0000-7000-8000-000000000001/calendar.ics',
+      pass: 'pass-after-challenge',
+      auth: 'Bearer live-access',
+      lang: 'ar-EG',
+      csrf: null,
+    },
+  ])
 })

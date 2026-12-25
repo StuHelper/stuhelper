@@ -1,8 +1,23 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../api/generated/api.dart';
 import '../main.dart';
 import 'router.dart';
+import 'session_controller.dart';
+
+class NativeBinaryEndpointSpec {
+  const NativeBinaryEndpointSpec({
+    required this.method,
+    required this.template,
+    this.download = false,
+  });
+
+  final String method; // 'GET' | 'POST'
+  final String template;
+  final bool download;
+}
 
 class StuHelperNativeMeEntry {
   const StuHelperNativeMeEntry({
@@ -22,14 +37,50 @@ class StuHelperNativeExtension {
     this.routes = const {},
     this.meEntries = const [],
     this.i18nBundles = const {},
+    this.binaryEndpoints = const [],
+    this.onChallenge,
+    this.extraHeaders,
+    this.onSessionCleared,
+    this.overlayBuilder,
+    this.errorActionBuilder,
+    this.communityLinkBuilders = const {},
+    this.resourceBannerBuilder,
+    this.onDeepLink,
   });
 
   final String id;
   final Map<String, AppRouteMeta> routes;
   final List<StuHelperNativeMeEntry> meEntries;
   final Map<String, Map<String, String>> i18nBundles;
+  final List<NativeBinaryEndpointSpec> binaryEndpoints;
+  final Future<bool> Function(DioException error, Dio dio)? onChallenge;
+  final Map<String, String> Function()? extraHeaders;
+  final VoidCallback? onSessionCleared;
+  final Widget Function(BuildContext context, Widget child)? overlayBuilder;
+  final Widget Function(
+    BuildContext context,
+    Object error,
+    VoidCallback retry,
+  )? errorActionBuilder;
+  final Map<
+    String,
+    Widget Function(BuildContext context, CommunityLinkedCard card)
+  > communityLinkBuilders;
+  final Widget Function(
+    BuildContext context,
+    Resource resource,
+    VoidCallback reload,
+  )? resourceBannerBuilder;
+  final Future<bool> Function(Uri uri, SessionController session)? onDeepLink;
 }
+
+final extensionsProvider = Provider<List<StuHelperNativeExtension>>(
+  (_) => const [],
+);
 
 Widget createStuHelperApp({
   List<StuHelperNativeExtension> extensions = const [],
-}) => ProviderScope(child: StuHelperApp(extensions: extensions));
+}) => ProviderScope(
+  overrides: [extensionsProvider.overrideWithValue(extensions)],
+  child: StuHelperApp(extensions: extensions),
+);

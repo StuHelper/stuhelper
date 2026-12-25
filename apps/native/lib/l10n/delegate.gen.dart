@@ -23,14 +23,33 @@ final dictionaries = <Locale, Map<String, String>>{
 };
 
 class StuHelperLocalizationsDelegate extends LocalizationsDelegate<Map<String, String>> {
-  const StuHelperLocalizationsDelegate();
+  const StuHelperLocalizationsDelegate({this.extraBundles = const []});
+
+  final List<Map<String, Map<String, String>>> extraBundles;
 
   @override
   bool isSupported(Locale locale) => dictionaries.containsKey(locale);
 
   @override
-  Future<Map<String, String>> load(Locale locale) => SynchronousFuture(dictionaries[locale]!);
+  Future<Map<String, String>> load(Locale locale) {
+    final base = dictionaries[locale]!;
+    if (extraBundles.isEmpty) return SynchronousFuture(base);
+    final tag = locale.toLanguageTag();
+    final merged = <String, String>{...base};
+    for (final bundle in extraBundles) {
+      final fallback = bundle['zh-CN'];
+      if (fallback != null) {
+        for (final entry in fallback.entries) {
+          merged.putIfAbsent(entry.key, () => entry.value);
+        }
+      }
+      final localized = bundle[tag];
+      if (localized != null) merged.addAll(localized);
+    }
+    return SynchronousFuture(merged);
+  }
 
   @override
-  bool shouldReload(StuHelperLocalizationsDelegate old) => false;
+  bool shouldReload(StuHelperLocalizationsDelegate old) =>
+      !listEquals(old.extraBundles, extraBundles);
 }
