@@ -403,3 +403,64 @@ func TestSHCEMidStreamReplicaFailover(t *testing.T) {
 		t.Fatalf("CopyAndVerifyEncrypted healthy: err=%v", err)
 	}
 }
+
+func TestSHCEChunk0FailoverReverifiesCandidateHeader(t *testing.T) {
+	kr, err := NewKeyring(testKeyV1, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	size := SHCEChunkSize + 512
+	plain := make([]byte, size)
+	if _, err := rand.Read(plain); err != nil {
+		t.Fatal(err)
+	}
+	healthy, env := encryptFixture(t, kr, testBlobA, plain)
+
+	// cand0: valid 48B header, corrupt chunk 0 ciphertext.
+	badChunk0 := append([]byte(nil), healthy...)
+	badChunk0[SHCEHeaderSize+16] ^= 0x80
+
+	// cand1: corrupt 48B header, intact chunk 0 & chunk 1 frames.
+	badHeader := append([]byte(nil), healthy...)
+	badHeader[5] ^= 0x01
+
+	t.Run("fails_over_past_bad_header_candidate_to_healthy_candidate", func(t *testing.T) {
+		var c0Err, c1Err, c2Err string
+		cand0 := memCandidate(badChunk0, func(_ context.Context, code string) { c0Err = code })
+		cand1 := memCandidate(badHeader, func(_ context.Context, code string) { c1Err = code })
+		cand2 := memCandidate(healthy, func(_ context.Context, code string) { c2Err = code })
+
+		r, err := NewDecryptReader(t.Context(), kr, env, 0, size, true, []ReplicaCandidate{cand0, cand1, cand2})
+		if err != nil {
+			t.Fatalf("NewDecryptReader failed: %v", err)
+		}
+		got, err := io.ReadAll(r)
+		_ = r.Close()
+		if err != nil || !bytes.Equal(got, plain) {
+			t.Fatalf("read after chunk-0 failover mismatch: err=%v len=%d", err, len(got))
+		}
+		if c0Err != "integrity_failed" {
+			t.Fatalf("expected cand0 marked integrity_failed, got %q", c0Err)
+		}
+		if c1Err != "header_mismatch" {
+			t.Fatalf("expected cand1 header verified and marked header_mismatch, got %q", c1Err)
+		}
+		if c2Err != "" {
+			t.Fatalf("expected healthy cand2 untouched, got %q", c2Err)
+		}
+	})
+
+	t.Run("rejects_when_next_candidate_has_corrupt_header", func(t *testing.T) {
+		var c0Err, c1Err string
+		cand0 := memCandidate(badChunk0, func(_ context.Context, code string) { c0Err = code })
+		cand1 := memCandidate(badHeader, func(_ context.Context, code string) { c1Err = code })
+
+		_, err := NewDecryptReader(t.Context(), kr, env, 0, size, true, []ReplicaCandidate{cand0, cand1})
+		if !errors.Is(err, ErrIntegrity) {
+			t.Fatalf("expected ErrIntegrity when fallback candidate header is corrupt, got %v", err)
+		}
+		if c0Err != "integrity_failed" || c1Err != "header_mismatch" {
+			t.Fatalf("unexpected corrupt codes: cand0=%q cand1=%q", c0Err, c1Err)
+		}
+	})
+}

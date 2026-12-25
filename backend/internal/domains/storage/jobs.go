@@ -212,36 +212,101 @@ func (e *Extension) stageCiphertextCopy(ctx context.Context, src io.Reader, env 
 	return tmp, cleanup, nil
 }
 
-func (e *Extension) openHealthyEncryptedSource(ctx context.Context, pool *pgxpool.Pool, row sqlc.GetBlobForReadRow) (io.ReadCloser, error) {
+// openHealthyEncryptedSource stages and authenticates (48B header + every
+// 1 MiB AES-256-GCM chunk) ciphertext from the first verified healthy source:
+// healthy primary replica first, then other non-draining healthy managed
+// replicas (excluding excludeNodeID), falling back to the primary object key
+// when no healthy primary replica row was listed.
+func (e *Extension) openHealthyEncryptedSource(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	blobID, storageDriver, objectKey string,
+	env objectstore.Envelope,
+	excludeNodeID string,
+) (*os.File, func(), error) {
 	q := sqlc.New(pool)
-	replicas, err := q.ListHealthyBlobReplicas(ctx, row.ID)
+	replicas, err := q.ListHealthyBlobReplicas(ctx, blobID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	provider := e.replicaProvider()
 	sawPrimary := false
+	var lastErr error
+	tryStage := func(open func() (io.ReadCloser, error)) (*os.File, func(), bool, error) {
+		rc, oerr := open()
+		if oerr != nil {
+			if ctx.Err() != nil {
+				return nil, nil, false, ctx.Err()
+			}
+			lastErr = oerr
+			return nil, nil, false, nil
+		}
+		staged, cleanup, serr := e.stageCiphertextCopy(ctx, rc, env)
+		_ = rc.Close()
+		if serr == nil {
+			return staged, cleanup, true, nil
+		}
+		if errors.Is(serr, objectstore.ErrEncryptionUnavailable) || ctx.Err() != nil {
+			return nil, nil, false, serr
+		}
+		lastErr = serr
+		return nil, nil, false, nil
+	}
+
 	for _, r := range replicas {
+		if ctx.Err() != nil {
+			return nil, nil, ctx.Err()
+		}
 		if r.PoolKind == "primary" {
 			sawPrimary = true
-			if drv, ok := e.ForDriver(row.StorageDriver); ok {
-				if rc, err := drv.Open(ctx, r.RemoteKey); err == nil {
-					return rc, nil
+			if drv, ok := e.ForDriver(storageDriver); ok {
+				key := r.RemoteKey
+				staged, cleanup, ok, fatalErr := tryStage(func() (io.ReadCloser, error) {
+					return drv.Open(ctx, key)
+				})
+				if fatalErr != nil {
+					return nil, nil, fatalErr
+				}
+				if ok {
+					return staged, cleanup, nil
 				}
 			}
 			continue
 		}
-		if provider != nil {
-			if rc, err := provider.OpenReplica(ctx, r.NodeID, r.RemoteKey); err == nil {
-				return rc, nil
-			}
+		if provider == nil || (excludeNodeID != "" && r.NodeID == excludeNodeID) {
+			continue
+		}
+		if draining, derr := provider.IsNodeDraining(ctx, r.NodeID); derr != nil || draining {
+			continue
+		}
+		nodeID, remoteKey := r.NodeID, r.RemoteKey
+		staged, cleanup, ok, fatalErr := tryStage(func() (io.ReadCloser, error) {
+			return provider.OpenReplica(ctx, nodeID, remoteKey)
+		})
+		if fatalErr != nil {
+			return nil, nil, fatalErr
+		}
+		if ok {
+			return staged, cleanup, nil
 		}
 	}
 	if !sawPrimary {
-		if drv, ok := e.ForDriver(row.StorageDriver); ok {
-			return drv.Open(ctx, row.ObjectKey)
+		if drv, ok := e.ForDriver(storageDriver); ok {
+			staged, cleanup, ok, fatalErr := tryStage(func() (io.ReadCloser, error) {
+				return drv.Open(ctx, objectKey)
+			})
+			if fatalErr != nil {
+				return nil, nil, fatalErr
+			}
+			if ok {
+				return staged, cleanup, nil
+			}
 		}
 	}
-	return nil, ErrNotFound
+	if lastErr != nil {
+		return nil, nil, lastErr
+	}
+	return nil, nil, ErrNotFound
 }
 
 // ReplicateBlob ensures a ready restricted blob has up to managedReplicas
@@ -294,12 +359,7 @@ func (e *Extension) ReplicateBlob(ctx context.Context, pool *pgxpool.Pool, blobI
 	if len(nodes) == 0 {
 		return nil
 	}
-	srcStream, err := e.openHealthyEncryptedSource(ctx, pool, row)
-	if err != nil {
-		return err
-	}
-	staged, cleanup, err := e.stageCiphertextCopy(ctx, srcStream, env)
-	_ = srcStream.Close()
+	staged, cleanup, err := e.openHealthyEncryptedSource(ctx, pool, row.ID, row.StorageDriver, row.ObjectKey, env, "")
 	if err != nil {
 		return err
 	}
@@ -340,6 +400,7 @@ func (e *Extension) ReplicateBlob(ctx context.Context, pool *pgxpool.Pool, blobI
 		}
 		sz, err := provider.StatReplica(ctx, node.NodeID, remoteKey)
 		if err != nil || sz != row.StoredSizeBytes {
+			_ = provider.DeleteReplica(ctx, node.NodeID, remoteKey)
 			_ = q.MarkStorageReplicaCorrupt(ctx, sqlc.MarkStorageReplicaCorruptParams{ID: replicaID, ErrCode: "stat_mismatch"})
 			if err != nil {
 				errs = append(errs, err)
@@ -348,12 +409,20 @@ func (e *Extension) ReplicateBlob(ctx context.Context, pool *pgxpool.Pool, blobI
 			}
 			continue
 		}
-		if err := q.MarkStorageReplicaHealthy(ctx, sqlc.MarkStorageReplicaHealthyParams{
+		affected, err := q.MarkStorageReplicaHealthy(ctx, sqlc.MarkStorageReplicaHealthyParams{
 			ID:             replicaID,
 			RemoteKey:      remoteKey,
 			RemoteRevision: res.RemoteRevision,
-		}); err != nil {
+		})
+		if err != nil {
+			_ = provider.DeleteReplica(ctx, node.NodeID, remoteKey)
 			errs = append(errs, err)
+			continue
+		}
+		if affected == 0 {
+			if derr := provider.DeleteReplica(ctx, node.NodeID, remoteKey); derr != nil && !errors.Is(derr, ErrNotFound) {
+				errs = append(errs, derr)
+			}
 			continue
 		}
 		replicated++
@@ -485,191 +554,228 @@ func (e *Extension) DrainNode(ctx context.Context, pool *pgxpool.Pool, nodeID st
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if r.BlobState == "deleting" || r.BlobState == "deleted" {
-			if err := provider.DeleteReplica(ctx, r.NodeID, r.RemoteKey); err != nil && !errors.Is(err, ErrNotFound) {
-				errs = append(errs, err)
-				continue
-			}
-			if err := q.MarkStorageReplicaDeleted(ctx, r.ReplicaID); err != nil {
-				errs = append(errs, err)
-			}
-			continue
-		}
-		if len(r.NoncePrefix) != 8 || len(r.WrappedDek) != objectstore.SHCEWrappedDEKSize || r.KeyID == "" {
-			errs = append(errs, objectstore.ErrIntegrity)
-			continue
-		}
-		env := objectstore.Envelope{
-			BlobID:          r.BlobID,
-			FormatVersion:   r.FormatVersion,
-			CipherSuite:     r.CipherSuite,
-			ChunkSize:       r.ChunkSize,
-			KeyID:           r.KeyID,
-			HeaderSHA256:    r.HeaderSha256,
-			PlaintextSize:   r.SizeBytes,
-			PlaintextSHA256: r.Sha256,
-			StoredSize:      r.StoredSizeBytes,
-		}
-		copy(env.NoncePrefix[:], r.NoncePrefix)
-		copy(env.WrappedDEK[:], r.WrappedDek)
-
-		active, err := q.ListActiveBlobReplicas(ctx, r.BlobID)
-		if err != nil {
+		if err := e.drainReplica(ctx, pool, provider, q, r); err != nil {
 			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (e *Extension) drainReplica(ctx context.Context, pool *pgxpool.Pool, provider app.StorageReplicaProvider, q *sqlc.Queries, r sqlc.ListDrainingReplicasRow) error {
+	if r.BlobState == "deleting" || r.BlobState == "deleted" {
+		if err := provider.DeleteReplica(ctx, r.NodeID, r.RemoteKey); err != nil && !errors.Is(err, ErrNotFound) {
+			return err
+		}
+		return q.MarkStorageReplicaDeleted(ctx, r.ReplicaID)
+	}
+	if len(r.NoncePrefix) != 8 || len(r.WrappedDek) != objectstore.SHCEWrappedDEKSize || r.KeyID == "" {
+		return objectstore.ErrIntegrity
+	}
+	env := objectstore.Envelope{
+		BlobID:          r.BlobID,
+		FormatVersion:   r.FormatVersion,
+		CipherSuite:     r.CipherSuite,
+		ChunkSize:       r.ChunkSize,
+		KeyID:           r.KeyID,
+		HeaderSHA256:    r.HeaderSha256,
+		PlaintextSize:   r.SizeBytes,
+		PlaintextSHA256: r.Sha256,
+		StoredSize:      r.StoredSizeBytes,
+	}
+	copy(env.NoncePrefix[:], r.NoncePrefix)
+	copy(env.WrappedDEK[:], r.WrappedDek)
+
+	active, err := q.ListActiveBlobReplicas(ctx, r.BlobID)
+	if err != nil {
+		return err
+	}
+	primaryHealthy := false
+	otherHealthyManaged := 0
+	exclude := map[string]bool{r.NodeID: true}
+	excludeList := []string{r.NodeID}
+	for _, a := range active {
+		if a.ID == r.ReplicaID {
 			continue
 		}
-		primaryHealthy := false
-		otherHealthyManaged := 0
-		exclude := map[string]bool{r.NodeID: true}
-		excludeList := []string{r.NodeID}
-		for _, a := range active {
-			if a.ID == r.ReplicaID {
-				continue
-			}
-			if a.PoolKind == "primary" {
-				if a.State == "healthy" {
-					if drv, ok := e.ForDriver(r.StorageDriver); ok {
-						if sz, serr := drv.Stat(ctx, a.RemoteKey); serr == nil && sz == r.StoredSizeBytes {
-							primaryHealthy = true
-						}
-					}
-				}
-				continue
-			}
-			if a.State != "corrupt" {
-				exclude[a.NodeID] = true
-				excludeList = append(excludeList, a.NodeID)
-			}
+		if a.PoolKind == "primary" {
 			if a.State == "healthy" {
-				draining, derr := provider.IsNodeDraining(ctx, a.NodeID)
-				if derr == nil && !draining {
-					if sz, serr := provider.StatReplica(ctx, a.NodeID, a.RemoteKey); serr == nil && sz == r.StoredSizeBytes {
-						otherHealthyManaged++
+				if drv, ok := e.ForDriver(r.StorageDriver); ok {
+					if sz, serr := drv.Stat(ctx, a.RemoteKey); serr == nil && sz == r.StoredSizeBytes {
+						primaryHealthy = true
 					}
 				}
 			}
+			continue
 		}
-
-		// Stage a verified encrypted copy from the draining replica only when migration is needed.
-		needPrimaryRestore := !primaryHealthy
-		needManagedReplacement := otherHealthyManaged < e.managedReplicas
-		var staged *os.File
-		var cleanup func()
-		stageFromDraining := func() error {
-			if staged != nil {
-				return nil
-			}
-			rc, err := provider.OpenReplica(ctx, r.NodeID, r.RemoteKey)
-			if err != nil {
-				return err
-			}
-			f, clean, err := e.stageCiphertextCopy(ctx, rc, env)
-			_ = rc.Close()
-			if err != nil {
-				return err
-			}
-			staged, cleanup = f, clean
-			return nil
+		if a.State != "corrupt" {
+			exclude[a.NodeID] = true
+			excludeList = append(excludeList, a.NodeID)
 		}
-
-		if needPrimaryRestore {
-			if err := stageFromDraining(); err != nil {
-				errs = append(errs, err)
-				continue
-			}
-			if err := e.Put(ctx, r.ObjectKey, staged); err != nil {
-				cleanup()
-				errs = append(errs, err)
-				continue
-			}
-			if sz, err := e.Stat(ctx, r.ObjectKey); err != nil || sz != r.StoredSizeBytes {
-				cleanup()
-				if err != nil {
-					errs = append(errs, err)
-				} else {
-					errs = append(errs, ErrIntegrity)
-				}
-				continue
-			}
-			if _, err := q.UpsertPrimaryStorageReplica(ctx, r.BlobID); err != nil {
-				cleanup()
-				errs = append(errs, err)
-				continue
-			}
-			primaryHealthy = true
-		}
-
-		if needManagedReplacement {
-			rawNodes, lerr := provider.ListWritableNodes(ctx, r.StoredSizeBytes, excludeList)
-			if lerr == nil {
-				candidates := sortWritableNodes(rawNodes, r.StoredSizeBytes, exclude)
-				for _, target := range candidates {
-					if otherHealthyManaged >= e.managedReplicas {
-						break
-					}
-					if err := stageFromDraining(); err != nil {
-						errs = append(errs, err)
-						break
-					}
-					newID, ierr := q.InsertManagedStorageReplica(ctx, sqlc.InsertManagedStorageReplicaParams{
-						NodeID:     target.NodeID,
-						DriverKind: target.DriverKind,
-						RemoteKey:  r.ObjectKey,
-						BlobID:     r.BlobID,
-					})
-					if errors.Is(ierr, pgx.ErrNoRows) {
-						continue
-					}
-					if ierr != nil {
-						errs = append(errs, ierr)
-						continue
-					}
-					if _, err := staged.Seek(0, io.SeekStart); err != nil {
-						errs = append(errs, err)
-						continue
-					}
-					putRes, perr := provider.PutReplica(ctx, target.NodeID, r.ObjectKey, staged, r.StoredSizeBytes)
-					if perr != nil {
-						_ = q.MarkStorageReplicaCorrupt(ctx, sqlc.MarkStorageReplicaCorruptParams{ID: newID, ErrCode: "drain_put_failed"})
-						errs = append(errs, perr)
-						continue
-					}
-					remoteKey := putRes.RemoteKey
-					if remoteKey == "" {
-						remoteKey = r.ObjectKey
-					}
-					if sz, serr := provider.StatReplica(ctx, target.NodeID, remoteKey); serr != nil || sz != r.StoredSizeBytes {
-						_ = q.MarkStorageReplicaCorrupt(ctx, sqlc.MarkStorageReplicaCorruptParams{ID: newID, ErrCode: "drain_stat_mismatch"})
-						continue
-					}
-					if herr := q.MarkStorageReplicaHealthy(ctx, sqlc.MarkStorageReplicaHealthyParams{
-						ID:             newID,
-						RemoteKey:      remoteKey,
-						RemoteRevision: putRes.RemoteRevision,
-					}); herr != nil {
-						errs = append(errs, herr)
-						continue
-					}
+		if a.State == "healthy" {
+			draining, derr := provider.IsNodeDraining(ctx, a.NodeID)
+			if derr == nil && !draining {
+				if sz, serr := provider.StatReplica(ctx, a.NodeID, a.RemoteKey); serr == nil && sz == r.StoredSizeBytes {
 					otherHealthyManaged++
 				}
 			}
 		}
+	}
+
+	canRestorePrimary := r.StorageDriver == e.Kind()
+	needPrimaryRestore := !primaryHealthy && canRestorePrimary
+	targetManaged := e.managedReplicas
+	if (!primaryHealthy || !canRestorePrimary) && targetManaged < 1 {
+		targetManaged = 1
+	}
+	needManagedReplacement := otherHealthyManaged < targetManaged
+
+	// Stage a verified encrypted copy only when migration or restore is needed,
+	// preferring healthy primary/other non-draining managed sources before falling
+	// back to the draining replica itself.
+	var staged *os.File
+	var cleanup func()
+	defer func() {
 		if cleanup != nil {
 			cleanup()
 		}
+	}()
+	stageSource := func() error {
+		if staged != nil {
+			return nil
+		}
+		f, clean, serr := e.openHealthyEncryptedSource(ctx, pool, r.BlobID, r.StorageDriver, r.ObjectKey, env, r.NodeID)
+		if serr == nil {
+			staged, cleanup = f, clean
+			return nil
+		}
+		if errors.Is(serr, objectstore.ErrEncryptionUnavailable) || ctx.Err() != nil {
+			return serr
+		}
+		rc, oerr := provider.OpenReplica(ctx, r.NodeID, r.RemoteKey)
+		if oerr != nil {
+			return oerr
+		}
+		f, clean, ferr := e.stageCiphertextCopy(ctx, rc, env)
+		_ = rc.Close()
+		if ferr != nil {
+			return ferr
+		}
+		staged, cleanup = f, clean
+		return nil
+	}
 
-		// Enforce strict redundancy guard before deleting from the draining node.
-		if !primaryHealthy && otherHealthyManaged == 0 {
-			errs = append(errs, ErrStorage)
-			continue
+	if needPrimaryRestore {
+		if err := stageSource(); err != nil {
+			return err
 		}
-		if err := provider.DeleteReplica(ctx, r.NodeID, r.RemoteKey); err != nil && !errors.Is(err, ErrNotFound) {
-			errs = append(errs, err)
-			continue
+		if _, err := staged.Seek(0, io.SeekStart); err != nil {
+			return err
 		}
-		if err := q.MarkStorageReplicaDeleted(ctx, r.ReplicaID); err != nil {
-			errs = append(errs, err)
+		if err := e.Put(ctx, r.ObjectKey, staged); err != nil {
+			return err
 		}
+		if sz, err := e.Stat(ctx, r.ObjectKey); err != nil || sz != r.StoredSizeBytes {
+			if err != nil {
+				return err
+			}
+			return ErrIntegrity
+		}
+		if _, err := q.UpsertPrimaryStorageReplica(ctx, r.BlobID); err != nil {
+			return err
+		}
+		primaryHealthy = true
+	}
+
+	var errs []error
+	if needManagedReplacement {
+		rawNodes, lerr := provider.ListWritableNodes(ctx, r.StoredSizeBytes, excludeList)
+		if lerr != nil {
+			errs = append(errs, lerr)
+		} else {
+			candidates := sortWritableNodes(rawNodes, r.StoredSizeBytes, exclude)
+			for _, target := range candidates {
+				if otherHealthyManaged >= targetManaged {
+					break
+				}
+				if err := stageSource(); err != nil {
+					errs = append(errs, err)
+					break
+				}
+				newID, ierr := q.InsertManagedStorageReplica(ctx, sqlc.InsertManagedStorageReplicaParams{
+					NodeID:     target.NodeID,
+					DriverKind: target.DriverKind,
+					RemoteKey:  r.ObjectKey,
+					BlobID:     r.BlobID,
+				})
+				if errors.Is(ierr, pgx.ErrNoRows) {
+					continue
+				}
+				if ierr != nil {
+					errs = append(errs, ierr)
+					continue
+				}
+				if _, err := staged.Seek(0, io.SeekStart); err != nil {
+					errs = append(errs, err)
+					continue
+				}
+				putRes, perr := provider.PutReplica(ctx, target.NodeID, r.ObjectKey, staged, r.StoredSizeBytes)
+				if perr != nil {
+					_ = q.MarkStorageReplicaCorrupt(ctx, sqlc.MarkStorageReplicaCorruptParams{ID: newID, ErrCode: "drain_put_failed"})
+					errs = append(errs, perr)
+					continue
+				}
+				remoteKey := putRes.RemoteKey
+				if remoteKey == "" {
+					remoteKey = r.ObjectKey
+				}
+				if sz, serr := provider.StatReplica(ctx, target.NodeID, remoteKey); serr != nil || sz != r.StoredSizeBytes {
+					_ = provider.DeleteReplica(ctx, target.NodeID, remoteKey)
+					_ = q.MarkStorageReplicaCorrupt(ctx, sqlc.MarkStorageReplicaCorruptParams{ID: newID, ErrCode: "drain_stat_mismatch"})
+					if serr != nil {
+						errs = append(errs, serr)
+					} else {
+						errs = append(errs, ErrIntegrity)
+					}
+					continue
+				}
+				affected, herr := q.MarkStorageReplicaHealthy(ctx, sqlc.MarkStorageReplicaHealthyParams{
+					ID:             newID,
+					RemoteKey:      remoteKey,
+					RemoteRevision: putRes.RemoteRevision,
+				})
+				if herr != nil {
+					_ = provider.DeleteReplica(ctx, target.NodeID, remoteKey)
+					errs = append(errs, herr)
+					continue
+				}
+				if affected == 0 {
+					if derr := provider.DeleteReplica(ctx, target.NodeID, remoteKey); derr != nil && !errors.Is(derr, ErrNotFound) {
+						errs = append(errs, derr)
+					}
+					continue
+				}
+				otherHealthyManaged++
+			}
+		}
+	}
+
+	// Enforce strict redundancy guard before deleting from the draining node.
+	// Read-only migration drivers (r.StorageDriver != e.Kind()) cannot restore
+	// primary and must confirm >= 1 other non-draining healthy managed replica.
+	if (!primaryHealthy || !canRestorePrimary) && otherHealthyManaged == 0 {
+		errs = append(errs, ErrStorage)
+		return errors.Join(errs...)
+	}
+	if err := provider.DeleteReplica(ctx, r.NodeID, r.RemoteKey); err != nil && !errors.Is(err, ErrNotFound) {
+		errs = append(errs, err)
+		return errors.Join(errs...)
+	}
+	if err := q.MarkStorageReplicaDeleted(ctx, r.ReplicaID); err != nil {
+		errs = append(errs, err)
+		return errors.Join(errs...)
+	}
+	if otherHealthyManaged < e.managedReplicas {
+		e.enqueueReplicateBestEffort(ctx, r.BlobID)
 	}
 	return errors.Join(errs...)
 }
@@ -686,6 +792,7 @@ func (e *Extension) GCReplicas(ctx context.Context, pool *pgxpool.Pool, blobID s
 		return err
 	}
 	provider := e.replicaProvider()
+	blockedBlobs := map[string]bool{}
 	var errs []error
 	for _, r := range rows {
 		if ctx.Err() != nil {
@@ -693,26 +800,32 @@ func (e *Extension) GCReplicas(ctx context.Context, pool *pgxpool.Pool, blobID s
 		}
 		if r.PoolKind == "managed" {
 			if provider == nil {
+				blockedBlobs[r.BlobID] = true
 				continue
 			}
 			if err := q.MarkStorageReplicaDeleting(ctx, r.ReplicaID); err != nil {
+				blockedBlobs[r.BlobID] = true
 				errs = append(errs, err)
 				continue
 			}
 			if err := provider.DeleteReplica(ctx, r.NodeID, r.RemoteKey); err != nil && !errors.Is(err, ErrNotFound) {
+				blockedBlobs[r.BlobID] = true
 				errs = append(errs, err)
 				continue
 			}
 			if err := q.MarkStorageReplicaDeleted(ctx, r.ReplicaID); err != nil {
+				blockedBlobs[r.BlobID] = true
 				errs = append(errs, err)
 			}
 			continue
 		}
-		drv, ok := e.ForDriver(r.DriverKind)
-		if !ok {
+		if blockedBlobs[r.BlobID] {
 			continue
 		}
-		if err := drv.Delete(ctx, r.RemoteKey); err != nil && !errors.Is(err, ErrNotFound) {
+		if r.DriverKind != e.Kind() {
+			continue
+		}
+		if err := e.Delete(ctx, r.RemoteKey); err != nil && !errors.Is(err, ErrNotFound) {
 			errs = append(errs, err)
 			continue
 		}

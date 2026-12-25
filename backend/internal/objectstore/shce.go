@@ -610,6 +610,7 @@ func (r *decryptReader) closeStream() {
 		_ = r.stream.Close()
 		r.stream = nil
 	}
+	r.headerVerified = false
 }
 
 func (r *decryptReader) markAndAdvance(errCode string, markCorrupt bool) {

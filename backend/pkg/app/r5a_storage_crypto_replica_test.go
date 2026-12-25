@@ -11,11 +11,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/media"
@@ -57,18 +61,22 @@ type r5aRewrapResult struct {
 // mockReplicaPoolExt implements Extension + StorageReplicaProvider for testing
 // managed multi-replica replication, failover, verification, draining, and GC.
 type mockReplicaPoolExt struct {
-	capName string
-	mu      sync.Mutex
-	nodes   map[string]ReplicaNode
-	objects map[string]map[string][]byte // nodeID -> remoteKey -> bytes
-	deletes []string
+	capName      string
+	mu           sync.Mutex
+	nodes        map[string]ReplicaNode
+	objects      map[string]map[string][]byte // nodeID -> remoteKey -> bytes
+	deletes      []string
+	onPutReplica func(nodeID, remoteKey string)
+	statOverride func(nodeID, remoteKey string, actual int64) (int64, error)
+	deleteErr    map[string]error
 }
 
 func newMockReplicaPool(capName string, nodes ...ReplicaNode) *mockReplicaPoolExt {
 	m := &mockReplicaPoolExt{
-		capName: capName,
-		nodes:   map[string]ReplicaNode{},
-		objects: map[string]map[string][]byte{},
+		capName:   capName,
+		nodes:     map[string]ReplicaNode{},
+		objects:   map[string]map[string][]byte{},
+		deleteErr: map[string]error{},
 	}
 	for _, n := range nodes {
 		m.nodes[n.NodeID] = n
@@ -119,12 +127,17 @@ func (m *mockReplicaPoolExt) PutReplica(_ context.Context, nodeID, objectKey str
 		return ReplicaPutResult{}, errors.New("unexpected size")
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	if _, ok := m.objects[nodeID]; !ok {
+		m.mu.Unlock()
 		return ReplicaPutResult{}, objectstore.ErrNotFound
 	}
 	remoteKey := "managed/" + nodeID + "/" + objectKey
 	m.objects[nodeID][remoteKey] = data
+	hook := m.onPutReplica
+	m.mu.Unlock()
+	if hook != nil {
+		hook(nodeID, remoteKey)
+	}
 	return ReplicaPutResult{RemoteKey: remoteKey, RemoteRevision: "rev-1"}, nil
 }
 
@@ -156,10 +169,14 @@ func (m *mockReplicaPoolExt) OpenReplicaRange(_ context.Context, nodeID, remoteK
 
 func (m *mockReplicaPoolExt) StatReplica(_ context.Context, nodeID, remoteKey string) (int64, error) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	data, ok := m.objects[nodeID][remoteKey]
+	override := m.statOverride
+	m.mu.Unlock()
 	if !ok {
 		return 0, objectstore.ErrNotFound
+	}
+	if override != nil {
+		return override(nodeID, remoteKey, int64(len(data)))
 	}
 	return int64(len(data)), nil
 }
@@ -167,12 +184,46 @@ func (m *mockReplicaPoolExt) StatReplica(_ context.Context, nodeID, remoteKey st
 func (m *mockReplicaPoolExt) DeleteReplica(_ context.Context, nodeID, remoteKey string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if err := m.deleteErr[nodeID]; err != nil {
+		return err
+	}
 	if _, ok := m.objects[nodeID][remoteKey]; !ok {
 		return objectstore.ErrNotFound
 	}
 	delete(m.objects[nodeID], remoteKey)
 	m.deletes = append(m.deletes, nodeID+":"+remoteKey)
 	return nil
+}
+
+func (m *mockReplicaPoolExt) addNode(n ReplicaNode) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.nodes[n.NodeID] = n
+	if _, ok := m.objects[n.NodeID]; !ok {
+		m.objects[n.NodeID] = map[string][]byte{}
+	}
+}
+
+func (m *mockReplicaPoolExt) deleteRaw(nodeID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.objects[nodeID] = map[string][]byte{}
+}
+
+func (m *mockReplicaPoolExt) objectCount(nodeID string) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.objects[nodeID])
+}
+
+func (m *mockReplicaPoolExt) setDeleteErr(nodeID string, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err == nil {
+		delete(m.deleteErr, nodeID)
+		return
+	}
+	m.deleteErr[nodeID] = err
 }
 
 func (m *mockReplicaPoolExt) corruptByte(nodeID string, offset int) {
@@ -676,5 +727,706 @@ func TestR5aManagedReplicaFailoverVerifyDrainAndGC(t *testing.T) {
 	var nonDeleted int
 	if err := dbFix.Owner.QueryRow(ctx, `SELECT count(*) FROM core.storage_replicas WHERE blob_id=$1 AND state<>'deleted'`, blobID).Scan(&nonDeleted); err != nil || nonDeleted != 0 {
 		t.Fatalf("expected all replicas deleted after GC, got %d err=%v", nonDeleted, err)
+	}
+}
+
+type stubReadDriver struct {
+	kind        string
+	mu          sync.Mutex
+	objects     map[string][]byte
+	deleteCalls atomic.Int32
+}
+
+func newStubReadDriver(kind string) *stubReadDriver {
+	return &stubReadDriver{kind: kind, objects: map[string][]byte{}}
+}
+
+func (d *stubReadDriver) Kind() string                                 { return d.kind }
+func (d *stubReadDriver) Put(context.Context, string, *os.File) error  { return storage.ErrStorage }
+func (d *stubReadDriver) HealthCheck(context.Context) error            { return nil }
+func (d *stubReadDriver) Delete(_ context.Context, _ string) error     { d.deleteCalls.Add(1); return storage.ErrStorage }
+func (d *stubReadDriver) Stat(_ context.Context, key string) (int64, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	b, ok := d.objects[key]
+	if !ok {
+		return 0, objectstore.ErrNotFound
+	}
+	return int64(len(b)), nil
+}
+func (d *stubReadDriver) Open(_ context.Context, key string) (io.ReadCloser, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	b, ok := d.objects[key]
+	if !ok {
+		return nil, objectstore.ErrNotFound
+	}
+	return io.NopCloser(bytes.NewReader(append([]byte(nil), b...))), nil
+}
+func (d *stubReadDriver) OpenRange(_ context.Context, key string, offset, length int64) (io.ReadCloser, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	b, ok := d.objects[key]
+	if !ok || offset < 0 || offset > int64(len(b)) {
+		return nil, objectstore.ErrNotFound
+	}
+	end := min(offset+length, int64(len(b)))
+	return io.NopCloser(bytes.NewReader(append([]byte(nil), b[offset:end]...))), nil
+}
+func (d *stubReadDriver) setObject(key string, data []byte) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if data == nil {
+		delete(d.objects, key)
+		return
+	}
+	d.objects[key] = append([]byte(nil), data...)
+}
+
+func buildStorageTestAPI(t *testing.T, dbFix testdb.Fixture, storeExt *storage.Extension, extra ...Extension) (*API, client, client) {
+	t.Helper()
+	var customBuiltins []Extension
+	for _, e := range builtins(dbFix.Config) {
+		if e.Capability() == "storage" {
+			customBuiltins = append(customBuiltins, storeExt)
+			continue
+		}
+		if m, ok := e.(*media.Extension); ok {
+			m.Storage = storeExt
+		}
+		if r, ok := e.(*resources.Extension); ok {
+			r.Storage = storeExt
+		}
+		customBuiltins = append(customBuiltins, e)
+	}
+	customBuiltins = append(customBuiltins, extra...)
+	api, err := appcore.New(func(Config) []Extension { return customBuiltins }).Build(dbFix.Config, dbFix.Runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := client{t: t, api: api}
+	root.login("admin")
+	member := client{t: t, api: api}
+	if p := member.login("member"); p.ConsentRequired {
+		member.do("POST", "auth/consents", defaultConsentsBody, 200)
+	}
+	return api, root, member
+}
+
+func lookupAssetBlob(t *testing.T, dbFix testdb.Fixture, assetID string) (blobID, objKey string) {
+	t.Helper()
+	if err := dbFix.Owner.QueryRow(t.Context(), `SELECT b.id::text, b.object_key FROM core.media_assets a JOIN core.media_blobs b ON b.id=a.blob_id WHERE a.id=$1`, assetID).Scan(&blobID, &objKey); err != nil {
+		t.Fatal(err)
+	}
+	return blobID, objKey
+}
+
+func TestR5aH1DrainReadOnlyMigrationDriverSafety(t *testing.T) {
+	t.Setenv("STUHELPER_STORAGE_CONTENT_KEY", r5aKeyV1)
+	t.Setenv("STUHELPER_STORAGE_CONTENT_KEYS_PREV", "")
+	t.Setenv("STUHELPER_STORAGE_RESTRICTED_PURPOSES", "resource_file")
+	t.Setenv("STUHELPER_STORAGE_MANAGED_REPLICAS", "1")
+
+	ctx := t.Context()
+	cfg := Config{DevSeed: true, Origins: localOrigin, LocalAuth: true, CursorKey: strings.Repeat("h", 32)}
+	dbFix := testdb.Open(t, New(), cfg, &seeded)
+
+	roS3 := newStubReadDriver("s3")
+	storeExt := storage.NewAt(dbFix.Config.StorageRoot).WithReadDrivers(roS3)
+	poolExt := newMockReplicaPool(
+		"test.h1_pool",
+		ReplicaNode{NodeID: "node-a", DriverKind: "bhpan", AvailableBytes: 100 << 20, Priority: 10},
+	)
+	api, _, member := buildStorageTestAPI(t, dbFix, storeExt, poolExt)
+
+	payload := bytes.Repeat([]byte("H1-READONLY-MIGRATION-DATA-"), 50000)
+	asset := uploadResourceAsset(t, member, "h1-readonly.txt", payload)
+	blobID, objKey := lookupAssetBlob(t, dbFix, asset.Asset)
+
+	if err := storeExt.ReplicateBlob(ctx, dbFix.Runtime, blobID); err != nil {
+		t.Fatal(err)
+	}
+	primaryPath := filepath.Join(dbFix.Config.StorageRoot, objKey)
+	origCipher, err := os.ReadFile(primaryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(primaryPath); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dbFix.Owner.Exec(ctx, `UPDATE core.media_blobs SET storage_driver='s3' WHERE id=$1::uuid`, blobID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dbFix.Owner.Exec(ctx, `UPDATE core.storage_replicas SET driver_kind='s3', state='corrupt' WHERE blob_id=$1::uuid AND pool_kind='primary'`, blobID); err != nil {
+		t.Fatal(err)
+	}
+
+	poolExt.setDraining("node-a", true)
+	if err := TriggerStorageNodeDrain(ctx, api, "node-a"); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1) Read-only driver with corrupt primary and NO replacement managed node:
+	//    must NOT write to active primary ("local"), must NOT flip primary healthy, must NOT delete node-a.
+	if err := storeExt.DrainNode(ctx, dbFix.Runtime, "node-a"); !errors.Is(err, storage.ErrStorage) {
+		t.Fatalf("expected ErrStorage without replacement managed node, got %v", err)
+	}
+	if _, err := os.Stat(primaryPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("drain must not write read-only migration blob into active primary driver: err=%v", err)
+	}
+	var primaryState, nodeAState string
+	if err := dbFix.Owner.QueryRow(ctx, `SELECT state FROM core.storage_replicas WHERE blob_id=$1::uuid AND pool_kind='primary'`, blobID).Scan(&primaryState); err != nil || primaryState != "corrupt" {
+		t.Fatalf("expected primary still corrupt, got %q err=%v", primaryState, err)
+	}
+	if err := dbFix.Owner.QueryRow(ctx, `SELECT state FROM core.storage_replicas WHERE blob_id=$1::uuid AND node_id='node-a'`, blobID).Scan(&nodeAState); err != nil || nodeAState != "draining" {
+		t.Fatalf("expected node-a preserved in draining state, got %q err=%v", nodeAState, err)
+	}
+	if poolExt.objectCount("node-a") != 1 {
+		t.Fatalf("expected remote object preserved on node-a, got %d", poolExt.objectCount("node-a"))
+	}
+
+	// 2) Even if read-only driver primary is readable, draining a managed replica still requires >=1 replacement managed node.
+	roS3.setObject(objKey, origCipher)
+	if _, err := dbFix.Owner.Exec(ctx, `UPDATE core.storage_replicas SET state='healthy' WHERE blob_id=$1::uuid AND pool_kind='primary'`, blobID); err != nil {
+		t.Fatal(err)
+	}
+	if err := storeExt.DrainNode(ctx, dbFix.Runtime, "node-a"); !errors.Is(err, storage.ErrStorage) {
+		t.Fatalf("expected ErrStorage for read-only driver without replacement managed node, got %v", err)
+	}
+	if poolExt.objectCount("node-a") != 1 {
+		t.Fatalf("expected node-a object retained until migrated, got %d", poolExt.objectCount("node-a"))
+	}
+	roS3.setObject(objKey, nil)
+	if _, err := dbFix.Owner.Exec(ctx, `UPDATE core.storage_replicas SET state='corrupt' WHERE blob_id=$1::uuid AND pool_kind='primary'`, blobID); err != nil {
+		t.Fatal(err)
+	}
+
+	// 3) Once a writable replacement node-b exists, DrainNode migrates to node-b and deletes node-a without touching active primary.
+	poolExt.addNode(ReplicaNode{NodeID: "node-b", DriverKind: "bhpan", AvailableBytes: 100 << 20, Priority: 5})
+	if err := storeExt.DrainNode(ctx, dbFix.Runtime, "node-a"); err != nil {
+		t.Fatalf("expected drain migration to node-b to succeed, got %v", err)
+	}
+	if _, err := os.Stat(primaryPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("active primary must remain untouched for read-only driver blob: err=%v", err)
+	}
+	var nodeBState string
+	if err := dbFix.Owner.QueryRow(ctx, `SELECT state FROM core.storage_replicas WHERE blob_id=$1::uuid AND node_id='node-a'`, blobID).Scan(&nodeAState); err != nil || nodeAState != "deleted" {
+		t.Fatalf("expected node-a deleted after migration, got %q err=%v", nodeAState, err)
+	}
+	if err := dbFix.Owner.QueryRow(ctx, `SELECT state FROM core.storage_replicas WHERE blob_id=$1::uuid AND node_id='node-b'`, blobID).Scan(&nodeBState); err != nil || nodeBState != "healthy" {
+		t.Fatalf("expected node-b healthy after migration, got %q err=%v", nodeBState, err)
+	}
+	if poolExt.objectCount("node-a") != 0 || poolExt.objectCount("node-b") != 1 {
+		t.Fatalf("unexpected object counts: node-a=%d node-b=%d", poolExt.objectCount("node-a"), poolExt.objectCount("node-b"))
+	}
+	rc, err := storeExt.OpenBlob(ctx, dbFix.Runtime, blobID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(rc)
+	_ = rc.Close()
+	if err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("OpenBlob from migrated node-b mismatch: err=%v len=%d", err, len(got))
+	}
+}
+
+func TestR5aM1ReplicaZeroRowUpdateAndStatMismatchOrphanCleanup(t *testing.T) {
+	t.Setenv("STUHELPER_STORAGE_CONTENT_KEY", r5aKeyV1)
+	t.Setenv("STUHELPER_STORAGE_CONTENT_KEYS_PREV", "")
+	t.Setenv("STUHELPER_STORAGE_RESTRICTED_PURPOSES", "resource_file")
+	t.Setenv("STUHELPER_STORAGE_MANAGED_REPLICAS", "1")
+
+	ctx := t.Context()
+	cfg := Config{DevSeed: true, Origins: localOrigin, LocalAuth: true, CursorKey: strings.Repeat("m", 32)}
+	dbFix := testdb.Open(t, New(), cfg, &seeded)
+
+	storeExt := storage.NewAt(dbFix.Config.StorageRoot)
+	poolExt := newMockReplicaPool(
+		"test.m1_pool",
+		ReplicaNode{NodeID: "node-a", DriverKind: "bhpan", AvailableBytes: 100 << 20, Priority: 20},
+		ReplicaNode{NodeID: "node-b", DriverKind: "bhpan", AvailableBytes: 100 << 20, Priority: 10},
+	)
+	api, _, member := buildStorageTestAPI(t, dbFix, storeExt, poolExt)
+
+	// 1) ReplicateBlob: concurrent drain flips node-a syncing -> draining before MarkStorageReplicaHealthy.
+	//    MarkStorageReplicaHealthy updates 0 rows -> must reclaim node-a remote orphan and continue to node-b.
+	payload1 := []byte("M1-CONCURRENT-DRAIN-REPLICATE-PAYLOAD")
+	asset1 := uploadResourceAsset(t, member, "m1-rep.txt", payload1)
+	blobID1, _ := lookupAssetBlob(t, dbFix, asset1.Asset)
+
+	poolExt.mu.Lock()
+	poolExt.onPutReplica = func(nodeID, _ string) {
+		if nodeID == "node-a" {
+			poolExt.setDraining("node-a", true)
+			if err := TriggerStorageNodeDrain(ctx, api, "node-a"); err != nil {
+				t.Errorf("concurrent drain hook failed: %v", err)
+			}
+		}
+	}
+	poolExt.mu.Unlock()
+
+	if err := storeExt.ReplicateBlob(ctx, dbFix.Runtime, blobID1); err != nil {
+		t.Fatalf("ReplicateBlob failed: %v", err)
+	}
+	if poolExt.objectCount("node-a") != 0 {
+		t.Fatalf("expected remote orphan on concurrently-draining node-a deleted, got %d", poolExt.objectCount("node-a"))
+	}
+	if poolExt.objectCount("node-b") != 1 {
+		t.Fatalf("expected replication to continue to node-b after 0-row update, got %d", poolExt.objectCount("node-b"))
+	}
+	var nodeAState, nodeBState string
+	if err := dbFix.Owner.QueryRow(ctx, `SELECT state FROM core.storage_replicas WHERE blob_id=$1::uuid AND node_id='node-a'`, blobID1).Scan(&nodeAState); err != nil || nodeAState != "draining" {
+		t.Fatalf("expected node-a still draining, got %q err=%v", nodeAState, err)
+	}
+	if err := dbFix.Owner.QueryRow(ctx, `SELECT state FROM core.storage_replicas WHERE blob_id=$1::uuid AND node_id='node-b'`, blobID1).Scan(&nodeBState); err != nil || nodeBState != "healthy" {
+		t.Fatalf("expected node-b healthy, got %q err=%v", nodeBState, err)
+	}
+
+	// 2) DrainNode: concurrent drain on target node-c causes 0-row update -> must reclaim node-c orphan
+	//    AND must NOT increment otherHealthyManaged (so read-only driver drain refuses deleting node-b).
+	poolExt.addNode(ReplicaNode{NodeID: "node-c", DriverKind: "bhpan", AvailableBytes: 100 << 20, Priority: 5})
+	if _, err := dbFix.Owner.Exec(ctx, `UPDATE core.media_blobs SET storage_driver='s3' WHERE id=$1::uuid`, blobID1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dbFix.Owner.Exec(ctx, `UPDATE core.storage_replicas SET driver_kind='s3', state='corrupt' WHERE blob_id=$1::uuid AND pool_kind='primary'`, blobID1); err != nil {
+		t.Fatal(err)
+	}
+	poolExt.setDraining("node-b", true)
+	if err := TriggerStorageNodeDrain(ctx, api, "node-b"); err != nil {
+		t.Fatal(err)
+	}
+	poolExt.mu.Lock()
+	poolExt.onPutReplica = func(nodeID, _ string) {
+		if nodeID == "node-c" {
+			poolExt.setDraining("node-c", true)
+			if err := TriggerStorageNodeDrain(ctx, api, "node-c"); err != nil {
+				t.Errorf("concurrent drain hook on node-c failed: %v", err)
+			}
+		}
+	}
+	poolExt.mu.Unlock()
+
+	if err := storeExt.DrainNode(ctx, dbFix.Runtime, "node-b"); !errors.Is(err, storage.ErrStorage) {
+		t.Fatalf("expected ErrStorage when target node-c returned 0 rows, got %v", err)
+	}
+	if poolExt.objectCount("node-c") != 0 {
+		t.Fatalf("expected remote orphan on node-c reclaimed after 0-row update, got %d", poolExt.objectCount("node-c"))
+	}
+	if poolExt.objectCount("node-b") != 1 {
+		t.Fatalf("expected draining source node-b preserved when target update affected 0 rows, got %d", poolExt.objectCount("node-b"))
+	}
+
+	// 3) StatReplica mismatch in both ReplicateBlob and DrainNode must best-effort delete remoteKey.
+	poolExt.mu.Lock()
+	poolExt.onPutReplica = nil
+	poolExt.statOverride = func(nodeID, _ string, actual int64) (int64, error) {
+		if nodeID == "node-d" || nodeID == "node-e" {
+			return actual - 1, nil
+		}
+		return actual, nil
+	}
+	poolExt.mu.Unlock()
+
+	poolExt.addNode(ReplicaNode{NodeID: "node-d", DriverKind: "bhpan", AvailableBytes: 100 << 20, Priority: 5})
+	payload2 := []byte("M1-STAT-MISMATCH-PAYLOAD")
+	asset2 := uploadResourceAsset(t, member, "m1-stat.txt", payload2)
+	blobID2, _ := lookupAssetBlob(t, dbFix, asset2.Asset)
+
+	if err := storeExt.ReplicateBlob(ctx, dbFix.Runtime, blobID2); !errors.Is(err, storage.ErrIntegrity) {
+		t.Fatalf("expected ErrIntegrity on stat mismatch in ReplicateBlob, got %v", err)
+	}
+	if poolExt.objectCount("node-d") != 0 {
+		t.Fatalf("expected stat-mismatched remote object on node-d deleted, got %d", poolExt.objectCount("node-d"))
+	}
+	var errCode string
+	if err := dbFix.Owner.QueryRow(ctx, `SELECT last_error_code FROM core.storage_replicas WHERE blob_id=$1::uuid AND node_id='node-d'`, blobID2).Scan(&errCode); err != nil || errCode != "stat_mismatch" {
+		t.Fatalf("expected stat_mismatch error code on node-d, got %q err=%v", errCode, err)
+	}
+
+	// Same check in DrainNode targeting node-e (draining blobID1 on node-b).
+	poolExt.setDraining("node-d", true)
+	poolExt.addNode(ReplicaNode{NodeID: "node-e", DriverKind: "bhpan", AvailableBytes: 100 << 20, Priority: 5})
+	if err := storeExt.DrainNode(ctx, dbFix.Runtime, "node-b"); !errors.Is(err, storage.ErrIntegrity) {
+		t.Fatalf("expected ErrIntegrity on drain stat mismatch, got %v", err)
+	}
+	if poolExt.objectCount("node-e") != 0 {
+		t.Fatalf("expected stat-mismatched remote object on node-e deleted during drain, got %d", poolExt.objectCount("node-e"))
+	}
+	if err := dbFix.Owner.QueryRow(ctx, `SELECT last_error_code FROM core.storage_replicas WHERE blob_id=$1::uuid AND node_id='node-e'`, blobID1).Scan(&errCode); err != nil || errCode != "drain_stat_mismatch" {
+		t.Fatalf("expected drain_stat_mismatch error code on node-e, got %q err=%v", errCode, err)
+	}
+}
+
+func TestR5aM2FaultTriggeredDrainHealthySourceAndReplicateBackfill(t *testing.T) {
+	t.Run("corrupt_primary_and_corrupt_draining_node_recovers_from_healthy_managed_node", func(t *testing.T) {
+		t.Setenv("STUHELPER_STORAGE_CONTENT_KEY", r5aKeyV1)
+		t.Setenv("STUHELPER_STORAGE_CONTENT_KEYS_PREV", "")
+		t.Setenv("STUHELPER_STORAGE_RESTRICTED_PURPOSES", "resource_file")
+		t.Setenv("STUHELPER_STORAGE_MANAGED_REPLICAS", "2")
+
+		ctx := t.Context()
+		cfg := Config{DevSeed: true, Origins: localOrigin, LocalAuth: true, CursorKey: strings.Repeat("2", 32)}
+		dbFix := testdb.Open(t, New(), cfg, &seeded)
+
+		storeExt := storage.NewAt(dbFix.Config.StorageRoot)
+		poolExt := newMockReplicaPool(
+			"test.m2_recover_pool",
+			ReplicaNode{NodeID: "node-b", DriverKind: "bhpan", AvailableBytes: 100 << 20, Priority: 10},
+			ReplicaNode{NodeID: "node-c", DriverKind: "bhpan", AvailableBytes: 100 << 20, Priority: 5},
+		)
+		api, _, member := buildStorageTestAPI(t, dbFix, storeExt, poolExt)
+
+		const sz = 2*objectstore.SHCEChunkSize + 1024
+		payload := bytes.Repeat([]byte("M2-RECOVER-FROM-NODE-C-012345678"), int(sz/32+1))[:sz]
+		asset := uploadResourceAsset(t, member, "m2-recover.txt", payload)
+		blobID, objKey := lookupAssetBlob(t, dbFix, asset.Asset)
+
+		if err := storeExt.ReplicateBlob(ctx, dbFix.Runtime, blobID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := dbFix.Owner.Exec(ctx, `DELETE FROM platform.river_job WHERE kind='storage_replicate_blob'`); err != nil {
+			t.Fatal(err)
+		}
+
+		// Corrupt primary on disk + mark primary corrupt in DB.
+		primaryPath := filepath.Join(dbFix.Config.StorageRoot, objKey)
+		badPrimary, err := os.ReadFile(primaryPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		badPrimary[objectstore.SHCEHeaderSize+objectstore.SHCEFrameSize+64] ^= 0xff
+		if err := os.WriteFile(primaryPath, badPrimary, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := dbFix.Owner.Exec(ctx, `UPDATE core.storage_replicas SET state='corrupt' WHERE blob_id=$1::uuid AND pool_kind='primary'`, blobID); err != nil {
+			t.Fatal(err)
+		}
+
+		// Corrupt draining node-b across all 3 chunks; leave node-c healthy!
+		poolExt.corruptByte("node-b", int(objectstore.SHCEHeaderSize+10))
+		poolExt.corruptByte("node-b", int(objectstore.SHCEHeaderSize+objectstore.SHCEFrameSize+10))
+		poolExt.corruptByte("node-b", int(objectstore.SHCEHeaderSize+2*objectstore.SHCEFrameSize+10))
+
+		poolExt.setDraining("node-b", true)
+		if err := TriggerStorageNodeDrain(ctx, api, "node-b"); err != nil {
+			t.Fatal(err)
+		}
+		if err := storeExt.DrainNode(ctx, dbFix.Runtime, "node-b"); err != nil {
+			t.Fatalf("expected drain to recover primary from healthy node-c, got %v", err)
+		}
+
+		var primaryState, nodeBState, nodeCState string
+		if err := dbFix.Owner.QueryRow(ctx, `SELECT state FROM core.storage_replicas WHERE blob_id=$1::uuid AND pool_kind='primary'`, blobID).Scan(&primaryState); err != nil || primaryState != "healthy" {
+			t.Fatalf("expected primary restored to healthy, got %q err=%v", primaryState, err)
+		}
+		if err := dbFix.Owner.QueryRow(ctx, `SELECT state FROM core.storage_replicas WHERE blob_id=$1::uuid AND node_id='node-b'`, blobID).Scan(&nodeBState); err != nil || nodeBState != "deleted" {
+			t.Fatalf("expected node-b deleted, got %q err=%v", nodeBState, err)
+		}
+		if err := dbFix.Owner.QueryRow(ctx, `SELECT state FROM core.storage_replicas WHERE blob_id=$1::uuid AND node_id='node-c'`, blobID).Scan(&nodeCState); err != nil || nodeCState != "healthy" {
+			t.Fatalf("expected node-c still healthy, got %q err=%v", nodeCState, err)
+		}
+		// Remove node-c's object to prove primary itself was restored with authentic bytes.
+		poolExt.deleteRaw("node-c")
+		rc, err := storeExt.OpenBlob(ctx, dbFix.Runtime, blobID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := io.ReadAll(rc)
+		_ = rc.Close()
+		if err != nil || !bytes.Equal(got, payload) {
+			t.Fatalf("restored primary read mismatch: err=%v len=%d", err, len(got))
+		}
+		// otherHealthyManaged (1) < managedReplicas (2) must enqueue backfill job.
+		var backfillJobs int
+		if err := dbFix.Owner.QueryRow(ctx, `SELECT count(*) FROM platform.river_job WHERE kind='storage_replicate_blob' AND args->>'blob_id'=$1`, blobID).Scan(&backfillJobs); err != nil || backfillJobs != 1 {
+			t.Fatalf("expected 1 replicate backfill job enqueued, got %d err=%v", backfillJobs, err)
+		}
+	})
+
+	t.Run("healthy_primary_and_missing_draining_remote_object_triggers_backfill", func(t *testing.T) {
+		t.Setenv("STUHELPER_STORAGE_CONTENT_KEY", r5aKeyV1)
+		t.Setenv("STUHELPER_STORAGE_CONTENT_KEYS_PREV", "")
+		t.Setenv("STUHELPER_STORAGE_RESTRICTED_PURPOSES", "resource_file")
+		t.Setenv("STUHELPER_STORAGE_MANAGED_REPLICAS", "1")
+
+		ctx := t.Context()
+		cfg := Config{DevSeed: true, Origins: localOrigin, LocalAuth: true, CursorKey: strings.Repeat("3", 32)}
+		dbFix := testdb.Open(t, New(), cfg, &seeded)
+
+		storeExt := storage.NewAt(dbFix.Config.StorageRoot)
+		poolExt := newMockReplicaPool(
+			"test.m2_backfill_pool",
+			ReplicaNode{NodeID: "node-b", DriverKind: "bhpan", AvailableBytes: 100 << 20, Priority: 10},
+		)
+		api, _, member := buildStorageTestAPI(t, dbFix, storeExt, poolExt)
+
+		payload := []byte("M2-HEALTHY-PRIMARY-MISSING-NODE-B-REMOTE")
+		asset := uploadResourceAsset(t, member, "m2-backfill.txt", payload)
+		blobID, _ := lookupAssetBlob(t, dbFix, asset.Asset)
+
+		if err := storeExt.ReplicateBlob(ctx, dbFix.Runtime, blobID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := dbFix.Owner.Exec(ctx, `DELETE FROM platform.river_job WHERE kind='storage_replicate_blob'`); err != nil {
+			t.Fatal(err)
+		}
+
+		// Simulate total remote object loss on node-b while primary remains healthy.
+		poolExt.deleteRaw("node-b")
+		poolExt.setDraining("node-b", true)
+		if err := TriggerStorageNodeDrain(ctx, api, "node-b"); err != nil {
+			t.Fatal(err)
+		}
+		if err := storeExt.DrainNode(ctx, dbFix.Runtime, "node-b"); err != nil {
+			t.Fatalf("expected drain with healthy primary and missing remote object to succeed, got %v", err)
+		}
+		var nodeBState string
+		if err := dbFix.Owner.QueryRow(ctx, `SELECT state FROM core.storage_replicas WHERE blob_id=$1::uuid AND node_id='node-b'`, blobID).Scan(&nodeBState); err != nil || nodeBState != "deleted" {
+			t.Fatalf("expected node-b deleted, got %q err=%v", nodeBState, err)
+		}
+		var backfillJobs int
+		if err := dbFix.Owner.QueryRow(ctx, `SELECT count(*) FROM platform.river_job WHERE kind='storage_replicate_blob' AND args->>'blob_id'=$1`, blobID).Scan(&backfillJobs); err != nil || backfillJobs != 1 {
+			t.Fatalf("expected 1 replicate backfill job after draining below managedReplicas, got %d err=%v", backfillJobs, err)
+		}
+
+		// When a writable replacement node-d is added, ReplicateBlob restores full managed redundancy from primary.
+		poolExt.addNode(ReplicaNode{NodeID: "node-d", DriverKind: "bhpan", AvailableBytes: 100 << 20, Priority: 5})
+		if err := storeExt.ReplicateBlob(ctx, dbFix.Runtime, blobID); err != nil {
+			t.Fatal(err)
+		}
+		if poolExt.objectCount("node-d") != 1 {
+			t.Fatalf("expected backfilled replica on node-d, got %d", poolExt.objectCount("node-d"))
+		}
+
+		// Also confirm: when node-d loses its remote object and node-e is writable,
+		// DrainNode stages from healthy primary (not missing node-d) and migrates cleanly to node-e.
+		poolExt.addNode(ReplicaNode{NodeID: "node-e", DriverKind: "bhpan", AvailableBytes: 100 << 20, Priority: 5})
+		poolExt.deleteRaw("node-d")
+		poolExt.setDraining("node-d", true)
+		if err := TriggerStorageNodeDrain(ctx, api, "node-d"); err != nil {
+			t.Fatal(err)
+		}
+		if err := storeExt.DrainNode(ctx, dbFix.Runtime, "node-d"); err != nil {
+			t.Fatalf("expected drain to stage from healthy primary to node-e when node-d remote is lost, got %v", err)
+		}
+		if poolExt.objectCount("node-e") != 1 {
+			t.Fatalf("expected migrated replica on node-e from healthy primary, got %d", poolExt.objectCount("node-e"))
+		}
+		var nodeDState, nodeEState string
+		if err := dbFix.Owner.QueryRow(ctx, `SELECT state FROM core.storage_replicas WHERE blob_id=$1::uuid AND node_id='node-d'`, blobID).Scan(&nodeDState); err != nil || nodeDState != "deleted" {
+			t.Fatalf("expected node-d deleted, got %q err=%v", nodeDState, err)
+		}
+		if err := dbFix.Owner.QueryRow(ctx, `SELECT state FROM core.storage_replicas WHERE blob_id=$1::uuid AND node_id='node-e'`, blobID).Scan(&nodeEState); err != nil || nodeEState != "healthy" {
+			t.Fatalf("expected node-e healthy, got %q err=%v", nodeEState, err)
+		}
+	})
+}
+
+func TestR5aM3RewrapKeysPostLockAuthorizationRevocation(t *testing.T) {
+	t.Setenv("STUHELPER_STORAGE_CONTENT_KEY", r5aKeyV1)
+	t.Setenv("STUHELPER_STORAGE_CONTENT_KEYS_PREV", "")
+	t.Setenv("STUHELPER_STORAGE_RESTRICTED_PURPOSES", "resource_file")
+	t.Setenv("STUHELPER_STORAGE_MANAGED_REPLICAS", "0")
+
+	ctx := t.Context()
+	cfg := Config{DevSeed: true, Origins: localOrigin, LocalAuth: true, CursorKey: strings.Repeat("4", 32)}
+	dbFix := testdb.Open(t, New(), cfg, &seeded)
+
+	api1, err := New().Build(dbFix.Config, dbFix.Runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root1 := client{t: t, api: api1}
+	root1.login("admin")
+	v1KeyID := decode[r5aStorageStatus](t, root1.do("GET", "admin/storage/status", "", 200)).ActiveKeyID
+
+	member1 := client{t: t, api: api1}
+	if p := member1.login("member"); p.ConsentRequired {
+		member1.do("POST", "auth/consents", defaultConsentsBody, 200)
+	}
+	asset := uploadResourceAsset(t, member1, "m3-postlock.txt", []byte("M3-POST-LOCK-AUTH-PAYLOAD"))
+	blobID, _ := lookupAssetBlob(t, dbFix, asset.Asset)
+
+	// Rotate to V2 active + V1 prev so the envelope is eligible for LockEnvelopesForRewrap.
+	t.Setenv("STUHELPER_STORAGE_CONTENT_KEY", r5aKeyV2)
+	t.Setenv("STUHELPER_STORAGE_CONTENT_KEYS_PREV", r5aKeyV1)
+	api2, err := New().Build(dbFix.Config, dbFix.Runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root2 := client{t: t, api: api2}
+	root2.login("admin")
+	member2 := client{t: t, api: api2}
+	member2.login("member")
+
+	roleID := root2.createRole("r5a_rewrap_lock_mgr", "storage.read", "storage.manage")
+	bindingID := root2.grant("member", roleID, "")
+
+	// Hold FOR UPDATE lock on core.storage_envelopes before launching the rewrap request.
+	holdTx, err := dbFix.Owner.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holdTx.Rollback(ctx) }()
+	if _, err := holdTx.Exec(ctx, `SELECT 1 FROM core.storage_envelopes WHERE blob_id=$1::uuid FOR UPDATE`, blobID); err != nil {
+		t.Fatal(err)
+	}
+
+	statusCh := make(chan int, 1)
+	go func() {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/storage/rewrap-keys", strings.NewReader(`{"limit":10,"reason":"Post-lock revocation check"}`))
+		req.Header.Set("Origin", localOrigin)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", "r5a-m3-postlock-revoke-001")
+		for _, ck := range member2.cookies {
+			req.AddCookie(ck)
+			if ck.Name == "stuhelper_csrf" {
+				req.Header.Set("X-CSRF-Token", ck.Value)
+			}
+		}
+		w := httptest.NewRecorder()
+		api2.ServeHTTP(w, req)
+		statusCh <- w.Code
+	}()
+
+	// Wait until the rewrap handler is blocked on LockEnvelopesForRewrap.
+	waitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		if _, err := holdTx.Exec(waitCtx, "SELECT pg_stat_clear_snapshot()"); err != nil {
+			t.Fatal(err)
+		}
+		var blocked int
+		if err := holdTx.QueryRow(waitCtx, `SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND cardinality(pg_blocking_pids(pid))>0`).Scan(&blocked); err != nil {
+			t.Fatal(err)
+		}
+		if blocked >= 1 {
+			break
+		}
+		select {
+		case <-waitCtx.Done():
+			t.Fatalf("timed out waiting for rewrap handler to block on envelope lock: %v", waitCtx.Err())
+		case <-tick.C:
+		}
+	}
+
+	// Revoke storage.manage binding WHILE rewrapKeys is blocked waiting for the envelope lock!
+	root2.do("DELETE", "admin/bindings/"+bindingID, "", 204)
+	if err := holdTx.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := <-statusCh; got != 403 {
+		t.Fatalf("M3 regression: post-lock AuthorizeInTx allowed revoked admin: got HTTP %d want 403", got)
+	}
+	var currentKeyID string
+	if err := dbFix.Owner.QueryRow(ctx, `SELECT key_id FROM core.storage_envelopes WHERE blob_id=$1::uuid`, blobID).Scan(&currentKeyID); err != nil || currentKeyID != v1KeyID {
+		t.Fatalf("envelope must remain on v1 key after post-lock 403: got %q want %q err=%v", currentKeyID, v1KeyID, err)
+	}
+	var auditCount, replayCount int
+	if err := dbFix.Owner.QueryRow(ctx, `SELECT count(*) FROM platform.audit_logs WHERE action='storage.keys.rewrap' AND reason='Post-lock revocation check'`).Scan(&auditCount); err != nil || auditCount != 0 {
+		t.Fatalf("unexpected audit entry after post-lock 403: count=%d err=%v", auditCount, err)
+	}
+	if err := dbFix.Owner.QueryRow(ctx, `SELECT count(*) FROM platform.idempotency_replays WHERE idempotency_key='r5a-m3-postlock-revoke-001'`).Scan(&replayCount); err != nil || replayCount != 0 {
+		t.Fatalf("unexpected replay stored after post-lock 403: count=%d err=%v", replayCount, err)
+	}
+}
+
+func TestR5aL2GCReplicasBlockedManagedAndReadOnlyDriverSkip(t *testing.T) {
+	t.Setenv("STUHELPER_STORAGE_CONTENT_KEY", r5aKeyV1)
+	t.Setenv("STUHELPER_STORAGE_CONTENT_KEYS_PREV", "")
+	t.Setenv("STUHELPER_STORAGE_RESTRICTED_PURPOSES", "resource_file")
+	t.Setenv("STUHELPER_STORAGE_MANAGED_REPLICAS", "1")
+
+	ctx := t.Context()
+	cfg := Config{DevSeed: true, Origins: localOrigin, LocalAuth: true, CursorKey: strings.Repeat("5", 32)}
+	dbFix := testdb.Open(t, New(), cfg, &seeded)
+
+	roS3 := newStubReadDriver("s3")
+	storeExt := storage.NewAt(dbFix.Config.StorageRoot).WithReadDrivers(roS3)
+	poolExt := newMockReplicaPool(
+		"test.l2_gc_pool",
+		ReplicaNode{NodeID: "node-a", DriverKind: "bhpan", AvailableBytes: 100 << 20, Priority: 10},
+	)
+	_, _, member := buildStorageTestAPI(t, dbFix, storeExt, poolExt)
+
+	assetBlocked := uploadResourceAsset(t, member, "l2-blocked.txt", []byte("L2-BLOCKED-BLOB-DATA"))
+	assetClean := uploadResourceAsset(t, member, "l2-clean.txt", []byte("L2-CLEAN-BLOB-DATA"))
+	assetRO := uploadResourceAsset(t, member, "l2-ro.txt", []byte("L2-READONLY-PRIMARY-DATA"))
+
+	blobBlocked, keyBlocked := lookupAssetBlob(t, dbFix, assetBlocked.Asset)
+	blobClean, keyClean := lookupAssetBlob(t, dbFix, assetClean.Asset)
+	blobRO, _ := lookupAssetBlob(t, dbFix, assetRO.Asset)
+
+	if err := storeExt.ReplicateBlob(ctx, dbFix.Runtime, blobBlocked); err != nil {
+		t.Fatal(err)
+	}
+	if err := storeExt.ReplicateBlob(ctx, dbFix.Runtime, blobRO); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{blobBlocked, blobClean, blobRO} {
+		if _, err := dbFix.Owner.Exec(ctx, `UPDATE core.media_blobs SET state='deleting' WHERE id=$1::uuid`, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := dbFix.Owner.Exec(ctx, `UPDATE core.storage_replicas SET driver_kind='s3' WHERE blob_id=$1::uuid AND pool_kind='primary'`, blobRO); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1) Failing managed deletion blocks primary deletion ONLY for affected blobs (blobClean still GC'd).
+	poolExt.setDeleteErr("node-a", errors.New("transient managed delete failure"))
+	if err := storeExt.GCReplicas(ctx, dbFix.Runtime, ""); err == nil {
+		t.Fatal("expected error from failing managed DeleteReplica")
+	}
+	var state string
+	if err := dbFix.Owner.QueryRow(ctx, `SELECT state FROM core.storage_replicas WHERE blob_id=$1::uuid AND pool_kind='primary'`, blobBlocked).Scan(&state); err != nil || state != "healthy" {
+		t.Fatalf("expected blobBlocked primary untouched while managed delete failed, got %q err=%v", state, err)
+	}
+	if _, err := os.Stat(filepath.Join(dbFix.Config.StorageRoot, keyBlocked)); err != nil {
+		t.Fatalf("expected blobBlocked primary physical file retained on disk: %v", err)
+	}
+	if err := dbFix.Owner.QueryRow(ctx, `SELECT state FROM core.storage_replicas WHERE blob_id=$1::uuid AND pool_kind='primary'`, blobClean).Scan(&state); err != nil || state != "deleted" {
+		t.Fatalf("expected unblocked blobClean primary deleted, got %q err=%v", state, err)
+	}
+	if _, err := os.Stat(filepath.Join(dbFix.Config.StorageRoot, keyClean)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected blobClean primary physical file removed, got err=%v", err)
+	}
+
+	// 2) Without a registered replica provider, skipped managed rows also block primary deletion.
+	storeNoProvider := storage.NewAt(dbFix.Config.StorageRoot)
+	buildStorageTestAPI(t, dbFix, storeNoProvider)
+	if err := storeNoProvider.GCReplicas(ctx, dbFix.Runtime, blobBlocked); err != nil {
+		t.Fatalf("GCReplicas without provider returned unexpected error: %v", err)
+	}
+	if err := dbFix.Owner.QueryRow(ctx, `SELECT state FROM core.storage_replicas WHERE blob_id=$1::uuid AND pool_kind='primary'`, blobBlocked).Scan(&state); err != nil || state != "healthy" {
+		t.Fatalf("expected blobBlocked primary blocked when provider is nil, got %q err=%v", state, err)
+	}
+	if _, err := os.Stat(filepath.Join(dbFix.Config.StorageRoot, keyBlocked)); err != nil {
+		t.Fatalf("expected blobBlocked primary physical file retained when provider is nil: %v", err)
+	}
+
+	// 3) Clear transient failure: blobBlocked deletes managed then primary; blobRO deletes managed and skips read-only primary without error!
+	poolExt.setDeleteErr("node-a", nil)
+	if err := storeExt.GCReplicas(ctx, dbFix.Runtime, ""); err != nil {
+		t.Fatalf("expected GCReplicas to succeed cleanly after failure clears, got %v", err)
+	}
+	var remaining int
+	if err := dbFix.Owner.QueryRow(ctx, `SELECT count(*) FROM core.storage_replicas WHERE blob_id=$1::uuid AND state<>'deleted'`, blobBlocked).Scan(&remaining); err != nil || remaining != 0 {
+		t.Fatalf("expected all blobBlocked replicas deleted, got %d err=%v", remaining, err)
+	}
+	if _, err := os.Stat(filepath.Join(dbFix.Config.StorageRoot, keyBlocked)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected blobBlocked primary physical file deleted, got %v", err)
+	}
+	var roManagedState, roPrimaryState string
+	if err := dbFix.Owner.QueryRow(ctx, `SELECT state FROM core.storage_replicas WHERE blob_id=$1::uuid AND pool_kind='managed'`, blobRO).Scan(&roManagedState); err != nil || roManagedState != "deleted" {
+		t.Fatalf("expected blobRO managed replica deleted, got %q err=%v", roManagedState, err)
+	}
+	if err := dbFix.Owner.QueryRow(ctx, `SELECT state FROM core.storage_replicas WHERE blob_id=$1::uuid AND pool_kind='primary'`, blobRO).Scan(&roPrimaryState); err != nil || roPrimaryState != "healthy" {
+		t.Fatalf("expected read-only driver primary replica skipped, got %q err=%v", roPrimaryState, err)
+	}
+	if roS3.deleteCalls.Load() != 0 {
+		t.Fatalf("read-only migration driver Delete must never be called by GCReplicas: calls=%d", roS3.deleteCalls.Load())
 	}
 }

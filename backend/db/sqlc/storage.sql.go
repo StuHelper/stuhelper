@@ -644,7 +644,7 @@ func (q *Queries) MarkStorageReplicaDeleting(ctx context.Context, id string) err
 	return err
 }
 
-const markStorageReplicaHealthy = `-- name: MarkStorageReplicaHealthy :exec
+const markStorageReplicaHealthy = `-- name: MarkStorageReplicaHealthy :execrows
 UPDATE core.storage_replicas
 SET state = 'healthy',
     remote_key = $1::text,
@@ -662,9 +662,12 @@ type MarkStorageReplicaHealthyParams struct {
 	ID             string `json:"id"`
 }
 
-func (q *Queries) MarkStorageReplicaHealthy(ctx context.Context, arg MarkStorageReplicaHealthyParams) error {
-	_, err := q.db.Exec(ctx, markStorageReplicaHealthy, arg.RemoteKey, arg.RemoteRevision, arg.ID)
-	return err
+func (q *Queries) MarkStorageReplicaHealthy(ctx context.Context, arg MarkStorageReplicaHealthyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markStorageReplicaHealthy, arg.RemoteKey, arg.RemoteRevision, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const markStorageReplicaVerified = `-- name: MarkStorageReplicaVerified :exec

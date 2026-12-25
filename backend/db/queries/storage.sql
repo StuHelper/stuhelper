@@ -147,7 +147,7 @@ WHERE blob_id = sqlc.arg(blob_id)::text::uuid
   AND state <> 'deleted'
 ORDER BY CASE WHEN pool_kind = 'primary' THEN 0 ELSE 1 END, id ASC;
 
--- name: MarkStorageReplicaHealthy :exec
+-- name: MarkStorageReplicaHealthy :execrows
 UPDATE core.storage_replicas
 SET state = 'healthy',
     remote_key = sqlc.arg(remote_key)::text,

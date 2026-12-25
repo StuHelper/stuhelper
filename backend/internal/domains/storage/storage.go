@@ -376,6 +376,9 @@ func (e *Extension) rewrapKeys(ctx context.Context, a *app.API, in *rewrapKeysIn
 		if err != nil {
 			return rewrapKeysResult{}, err
 		}
+		if _, err := app.AuthorizeInTx(ctx, tx, "storage.manage", app.GlobalScope, reason); err != nil {
+			return rewrapKeysResult{}, err
+		}
 		var rewrapped int64
 		var lastBlobID string
 		for _, row := range rows {
