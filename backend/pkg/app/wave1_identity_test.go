@@ -1,14 +1,20 @@
 package app
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/StuHelper/stuhelper/backend/internal/appcore"
+	"github.com/StuHelper/stuhelper/backend/internal/attachment"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/identity"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -285,5 +291,153 @@ func TestWave1OIDCReviewAndProfileConflict(t *testing.T) {
 	a, b := patch("first"), patch("second")
 	if x, y := <-a, <-b; min(x, y) != 200 || max(x, y) != 409 {
 		t.Fatal(x, y)
+	}
+}
+
+func checkAvatarStaging(t *testing.T, api *API) {
+	t.Helper()
+	files, err := os.ReadDir(filepath.Join(api.Config().StorageRoot, "staging"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) || len(files) != 0 {
+		t.Fatal("avatar staging cleanup", files, err)
+	}
+}
+
+func TestWave1StoreProfileAvatar(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	api, owner := testAPI(t, Config{DevSeed: true, LocalAuth: true})
+	root, member := client{t: t, api: api}, client{t: t, api: api}
+	root.login("admin")
+	uid := member.login("member").ID
+	member.do("POST", "auth/consents", defaultConsentsBody, 200)
+	root.do("PUT", "admin/profile-screening", `{"expected_revision":1,"nickname_enabled":true,"nickname_rule":"pass","avatar_enabled":true,"avatar_rule":"refer"}`, 200)
+
+	data := tinyPNG(t)
+	id, err := StoreProfileAvatar(ctx, api, uid, "avatar.png", data)
+	if err != nil || id == "" {
+		t.Fatal("store avatar", id, err)
+	}
+	checkAvatarStaging(t, api)
+	var valid bool
+	err = owner.QueryRow(ctx, `SELECT owner_id=$2 AND purpose='profile_avatar' AND state='staging'
+		AND filename='avatar.png' AND mime_type='image/png' AND size_bytes=$3 AND sha256=$4
+		FROM core.media_assets WHERE id=$1`, id, uid, len(data), fmt.Sprintf("%x", sha256.Sum256(data))).Scan(&valid)
+	if err != nil || !valid {
+		t.Fatal("invalid staged avatar", err)
+	}
+	profile := func() identity.Profile {
+		return decode[identity.Profile](t, member.do("GET", "profile/me", "", 200))
+	}
+	before := profile()
+	err = pgx.BeginFunc(ctx, api.Pool(), func(tx pgx.Tx) error {
+		_, err := ApplyProfileCandidate(ctx, tx, uid, ProfileCandidate{ExpectedRevision: before.ProfileRevision, AvatarAssetID: &id})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := profile(); p.PendingAvatarAssetID != id || p.AvatarReviewState != "pending" || p.AvatarAssetID != "" {
+		t.Fatalf("unexpected pending avatar: %+v", p)
+	}
+	anon := client{t: t, api: api}
+	anon.do("GET", "users/member/avatar", "", 404)
+	tasks := decode[appcore.TaskPage](t, root.do("GET", "admin/moderation/tasks?state=waiting&module=profiles", "", 200))
+	if len(tasks.Items) != 1 || tasks.Items[0].ContentKind != "profile_avatar" || tasks.Items[0].TargetID != uid {
+		t.Fatalf("unexpected avatar queue: %+v", tasks.Items)
+	}
+	root.do("POST", decisionPath(tasks.Items[0].ID), `{"expected_revision":1,"action":"approve"}`, 200)
+	if p := profile(); p.AvatarAssetID != id || p.PendingAvatarAssetID != "" || p.AvatarReviewState != "" {
+		t.Fatalf("unexpected approved avatar: %+v", p)
+	}
+	if !bytes.Equal(anon.do("GET", "users/member/avatar", "", 200).Body.Bytes(), data) {
+		t.Fatal("published avatar differs from stored bytes")
+	}
+}
+
+func TestWave1StoreProfileAvatarInvalid(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	api, owner := testAPI(t, Config{DevSeed: true, LocalAuth: true})
+	member := client{t: t, api: api}
+	uid := member.login("member").ID
+	for _, tc := range []struct {
+		user, filename string
+		data           []byte
+		status         int
+	}{
+		{"", "avatar.png", tinyPNG(t), 422},
+		{uid, "../avatar.png", tinyPNG(t), 422},
+		{uid, "avatar.png", nil, 422},
+		{uid, "avatar.png", []byte("<html>not an image</html>"), 415},
+		{uid, "avatar.png", []byte("<svg/>"), 415},
+		{uid, "avatar.png", make([]byte, attachment.ProfileAvatarMax+1), 413},
+	} {
+		id, err := StoreProfileAvatar(ctx, api, tc.user, tc.filename, tc.data)
+		var problem *Problem
+		if id != "" || !errors.As(err, &problem) || problem.Status != tc.status {
+			t.Fatalf("%s (%d bytes): id=%q err=%v, want %d", tc.filename, len(tc.data), id, err, tc.status)
+		}
+	}
+	var count int
+	if err := owner.QueryRow(ctx, `SELECT count(*) FROM core.media_assets WHERE purpose='profile_avatar'`).Scan(&count); err != nil || count != 0 {
+		t.Fatal("invalid avatar persisted", count, err)
+	}
+	checkAvatarStaging(t, api)
+}
+
+func TestWave1StoreProfileAvatarRollback(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	api, owner := testAPI(t, Config{DevSeed: true, LocalAuth: true})
+	root, member := client{t: t, api: api}, client{t: t, api: api}
+	root.login("admin")
+	uid := member.login("member").ID
+	data := tinyPNG(t)
+	store := func() string {
+		t.Helper()
+		id, err := StoreProfileAvatar(ctx, api, uid, "avatar.png", data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	first, second := store(), store()
+	if first == second {
+		t.Fatal("duplicate bytes must produce independent assets")
+	}
+	apply := func(id string, result error) error {
+		return pgx.BeginFunc(ctx, api.Pool(), func(tx pgx.Tx) error {
+			if _, err := ApplyProfileCandidate(ctx, tx, uid, ProfileCandidate{ExpectedRevision: 1, AvatarAssetID: &id}); err != nil {
+				return err
+			}
+			return result
+		})
+	}
+	root.do("PUT", "admin/profile-screening", `{"expected_revision":1,"nickname_enabled":true,"nickname_rule":"pass","avatar_enabled":true,"avatar_rule":"reject"}`, 200)
+	var problem *Problem
+	if err := apply(first, nil); !errors.As(err, &problem) || problem.Status != 422 {
+		t.Fatal("avatar rejection", err)
+	}
+	root.do("PUT", "admin/profile-screening", `{"expected_revision":2,"nickname_enabled":true,"nickname_rule":"pass","avatar_enabled":true,"avatar_rule":"pass"}`, 200)
+	rollback := errors.New("rollback")
+	if err := apply(first, rollback); !errors.Is(err, rollback) {
+		t.Fatal(err)
+	}
+	if err := apply(second, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Exec(ctx, `UPDATE core.media_assets SET created_at=now()-interval '25 hours' WHERE id=$1`, first); err != nil {
+		t.Fatal(err)
+	}
+	if err := attachment.ExpireStaging(ctx, api.Pool()); err != nil {
+		t.Fatal(err)
+	}
+	var valid bool
+	err := owner.QueryRow(ctx, `SELECT a.state='deleted' AND b.state='active' AND blob.ref_count=1 AND u.avatar_asset_id=b.id
+		FROM core.media_assets a JOIN core.media_assets b ON b.blob_id=a.blob_id
+		JOIN core.media_blobs blob ON blob.id=a.blob_id JOIN identity.users u ON u.id=b.owner_id
+		WHERE a.id=$1 AND b.id=$2`, first, second).Scan(&valid)
+	if err != nil || !valid {
+		t.Fatal("expected only the published avatar to retain the shared blob", err)
 	}
 }

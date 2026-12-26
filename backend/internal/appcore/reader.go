@@ -167,6 +167,17 @@ func (a *API) RegisterTeacherHomepageScraper(h TeacherHomepageScraperHook) error
 	return nil
 }
 
+func RegisterProfileAvatarStore(a *API, store func(context.Context, *API, string, string, []byte) (string, error)) {
+	a.profileAvatarStore = store
+}
+
+func StoreProfileAvatar(ctx context.Context, a *API, userID, filename string, data []byte) (string, error) {
+	if a.Pool() == nil || a.profileAvatarStore == nil {
+		return "", errors.New("media domain unavailable")
+	}
+	return a.profileAvatarStore(ctx, a, userID, filename, data)
+}
+
 func (a *API) RegisterTeacherHomepageSnapshotUpserter(fn func(context.Context, *API, TeacherHomepageSnapshotInput) (TeacherHomepageSnapshotStats, error)) {
 	a.teacherHomepageSnapshotUpserter = fn
 }

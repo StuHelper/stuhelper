@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
@@ -73,6 +74,7 @@ func (in *chunk) Resolve(ctx huma.Context) []error {
 const uploads = "/api/v1/media/uploads"
 
 func (e *Extension) Register(a *app.API) {
+	app.RegisterProfileAvatarStore(a, e.storeProfileAvatar)
 	p := app.RoutePolicy{Auth: app.Member, Cache: app.CacheNoStore, Guard: app.Protected, Consent: app.Required}
 	app.Register(a, huma.Operation{Method: "POST", Path: uploads, OperationID: "createUpload"}, p, func(ctx context.Context, in *createUpload) (*response, error) {
 		u, err := e.create(ctx, a, in)
@@ -214,6 +216,67 @@ func (e *Extension) create(ctx context.Context, a *app.API, in *createUpload) (U
 		return u, err
 	})
 }
+
+func (e *Extension) storeProfileAvatar(ctx context.Context, a *app.API, userID, filename string, data []byte) (string, error) {
+	const purpose = "profile_avatar"
+	if strings.TrimSpace(userID) == "" || len(data) == 0 || !attachment.ValidName(filename) {
+		return "", app.Invalid()
+	}
+	limits, err := attachment.Policy(ctx, a, "", purpose)
+	if err != nil {
+		return "", err
+	}
+	if !limits.Enabled {
+		return "", app.Forbidden()
+	}
+	u := Upload{Filename: filename, Size: int64(len(data))}
+	if u.Size > limits.Max {
+		return "", tooLarge()
+	}
+	dir := e.Storage.Staging()
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return "", err
+	}
+	f, err := os.CreateTemp(dir, "avatar-*")
+	if err != nil {
+		return "", err
+	}
+	defer func() {
+		_ = f.Close()
+		_ = os.Remove(f.Name())
+	}()
+	if _, err := f.Write(data); err != nil {
+		return "", err
+	}
+	if err := u.validateFile(f, limits, purpose); err != nil {
+		return "", err
+	}
+	if err := e.complete(ctx, a.Pool(), &u, f, userID, purpose); err != nil {
+		return "", err
+	}
+	return u.Asset, nil
+}
+
+func (u *Upload) validateFile(f *os.File, limits attachment.Limits, purpose string) error {
+	h := sha256.New()
+	if _, err := io.Copy(h, io.NewSectionReader(f, 0, u.Size)); err != nil {
+		return err
+	}
+	digest := hex.EncodeToString(h.Sum(nil))
+	if u.SHA != "" && u.SHA != digest {
+		return app.Invalid()
+	}
+	u.SHA = digest
+	var err error
+	if u.MIME, err = sniff(f, u.Filename); err != nil {
+		return err
+	}
+	if !allowsUpload(limits, *u, purpose) {
+		return unsupported()
+	}
+	return nil
+}
+
 func allowsUpload(l attachment.Limits, u Upload, purpose string) bool {
 	if !l.Allows(u.MIME, u.Filename) {
 		return false
@@ -387,20 +450,8 @@ func (e *Extension) append(ctx context.Context, a *app.API, opID string, in *chu
 		return u, err
 	}
 	_ = in.controller.SetWriteDeadline(time.Time{})
-	h := sha256.New()
-	if _, err = io.Copy(h, io.NewSectionReader(f, 0, u.Size)); err != nil {
+	if err = u.validateFile(f, limits, purpose); err != nil {
 		return u, err
-	}
-	digest := hex.EncodeToString(h.Sum(nil))
-	if u.SHA != "" && u.SHA != digest {
-		return u, app.Invalid()
-	}
-	u.SHA = digest
-	if u.MIME, err = sniff(f, u.Filename); err != nil {
-		return u, err
-	}
-	if !allowsUpload(limits, u, purpose) {
-		return u, unsupported()
 	}
 	completing = true
 	err = e.complete(ctx, pool, &u, f, uid, purpose)
