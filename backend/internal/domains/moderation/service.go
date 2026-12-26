@@ -145,8 +145,7 @@ func Favorable(kind, action string) bool {
 	case "restore", "feature", "pin", "unlock":
 		return true
 	case "approve":
-		return !strings.HasSuffix(kind, "_report") && !strings.HasSuffix(kind, "_complaint") &&
-			!strings.HasSuffix(kind, "_delete_request") && !strings.HasSuffix(kind, "_withdraw_request")
+		return !strings.HasSuffix(kind, "_report") && !strings.HasSuffix(kind, "_complaint")
 	case "reject":
 		return strings.HasSuffix(kind, "_report")
 	}

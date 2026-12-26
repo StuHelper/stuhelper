@@ -31,6 +31,9 @@ func (a *routes) reassign(ctx context.Context, in *reassignInput) (*output[Revie
 	var current Review
 	var target sqlc.ReviewTargetRow
 	reason := strings.TrimSpace(in.Body.Reason)
+	if reason == "" && !appcore.Current(ctx).IsSuperAdmin {
+		return nil, appcore.Invalid()
+	}
 	next := in.Body.ReviewAttribution
 	opts := appcore.ReplayOptions{Pool: a.Pool(), Scope: "reviews.reassign:" + appcore.Current(ctx).ID, Key: in.Key, Request: in}
 	authorize := func(tx pgx.Tx) error {
@@ -79,6 +82,10 @@ func (a *routes) reassign(ctx context.Context, in *reassignInput) (*output[Revie
 			}
 		} else if next.TermID != "" || len(next.TeacherIDs) > 0 {
 			return Review{}, ErrInvalid
+		}
+		// Match account closure: lock roots and replies before any target stats.
+		if err := w.Q.LockReviewThread(ctx, current.ID); err != nil {
+			return Review{}, err
 		}
 		if err := w.Q.LockReassignmentStats(ctx, sqlc.LockReassignmentStatsParams{Kind: current.TargetKind, Source: current.TargetID, Target: target.ID, Teachers: slices.Concat(current.TeacherIDs, next.TeacherIDs)}); err != nil {
 			return Review{}, err

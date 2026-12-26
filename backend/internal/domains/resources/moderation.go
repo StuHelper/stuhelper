@@ -272,6 +272,9 @@ func (e *Extension) moderate(a *app.API) {
 			return nil, app.Invalid()
 		}
 		d.Reason = strings.TrimSpace(d.Reason)
+		if d.Reason == "" && !app.Current(ctx).IsSuperAdmin {
+			return nil, app.Invalid()
+		}
 		if !slices.Contains([]string{"hide", "remove", "restore"}, d.Action) {
 			return nil, app.Invalid()
 		}

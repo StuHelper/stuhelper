@@ -164,6 +164,68 @@ func TestWave2WP11RecusalAndSingleAppeal(t *testing.T) {
 	f.count(2, `SELECT count(DISTINCT appeal_decision_id) FROM platform.moderation_tasks WHERE target_id=$1`, p.ID)
 }
 
+func TestWave2WP11OwnerRequestRecusal(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"review_withdraw_request", "review_delete_request", "resource_delete_request"} {
+		t.Run(kind, func(t *testing.T) {
+			f := reviewClients(t)
+			m, reviewer := f.member, f.appealReviewer()
+			f.root.grant("member", f.root.createRole("owner_decisions", "moderation.decide"), `,"school":"east"`)
+			var id, task string
+			if kind == "resource_delete_request" {
+				draft, _ := f.resourceDraft(m)
+				id = draft.ID
+				sub := decode[resourceResult](t, m.do("POST", "resources/"+id+"/submit", rev1, 200))
+				f.decision(sub.Task, "approve")
+				task = decode[resourceResult](t, m.do("POST", "resources/"+id+"/requests", `{"kind":"delete_request","reason":"Duplicate"}`, 200)).Task
+			} else {
+				r := f.post()
+				id = r.ID
+				f.exec("UPDATE core.reviews SET published_at=now()-interval '31 minutes' WHERE id=$1", id)
+				action := "delete"
+				if kind == "review_withdraw_request" {
+					action = "withdraw"
+				}
+				task = decode[reviews.ActionResult](t, m.do("POST", "reviews/"+r.ShortCode+"/actions", fmt.Sprintf(`{"action":%q,"expected_revision":1}`, action), 200)).TaskID
+			}
+			m.do("POST", decisionPath(task), `{"action":"approve","reason":"Self","expected_revision":1}`, 403)
+			m.do("POST", taskList+"/batch?school=east", fmt.Sprintf(`{"items":[{"id":%q,"expected_revision":1}],"action":"approve","reason":"Self"}`, task), 403)
+			f.count(1, "SELECT count(*) FROM platform.moderation_tasks WHERE id=$1 AND content_kind=$2 AND state='waiting' AND revision=1", task, kind)
+			reviewer.decideAppeal(task, "approve")
+			f.count(1, "SELECT count(*) FROM platform.moderation_tasks WHERE id=$1 AND state='decided'", task)
+			switch kind {
+			case "review_withdraw_request":
+				f.count(1, "SELECT count(*) FROM core.reviews WHERE id=$1 AND state='withdrawn'", id)
+			case "review_delete_request":
+				f.count(1, "SELECT count(*) FROM core.reviews WHERE id=$1 AND state='removed'", id)
+			case "resource_delete_request":
+				f.count(1, "SELECT count(*) FROM core.resources WHERE id=$1 AND state='removed'", id)
+			}
+		})
+	}
+}
+
+func TestWave2WP11AdminReasonRequired(t *testing.T) {
+	t.Parallel()
+	f := reviewClients(t)
+	root, m := f.root, f.member
+	role := root.createRole("content_operator", "reviews.moderate", "resources.moderate", "moderation.configure")
+	root.grant("member", role, `,"school":"east"`)
+	r := f.post()
+	draft, _ := f.resourceDraft(m)
+	sub := decode[resourceResult](t, m.do("POST", "resources/"+draft.ID+"/submit", rev1, 200))
+	f.decision(sub.Task, "approve")
+	for _, tc := range []struct{ path, body string }{
+		{reviewAdmin + r.ID + "/reassign", fmt.Sprintf(`{"target_id":%q,"term_id":%q,"expected_revision":1,"reason":"  "}`, r.TargetID, r.TermID)},
+		{"admin/moderation/policies/east/rules", `{"content_kind":"review","action":"refer","reason":"  "}`},
+		{"admin/moderation/policies/east/terms", `{"content_kind":"review","action":"reject","term":"example","match_mode":"exact"}`},
+		{"admin/resources/" + draft.ID + "/moderate", `{"action":"hide","expected_revision":3,"reason":"  "}`},
+	} {
+		m.do("POST", tc.path, tc.body, 422)
+		root.do("POST", tc.path, tc.body, 200)
+	}
+}
+
 func TestWave2WP11TeacherRecusal(t *testing.T) {
 	t.Parallel()
 	f := reviewClients(t)

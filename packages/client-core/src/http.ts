@@ -518,7 +518,7 @@ export class HttpClient {
     if (epoch !== this.sessionEpoch) throw new DOMException('Session changed', 'AbortError')
     return data
   }
-  async preview(path: string, abort: AbortSignal) {
+  async preview(path: string, abort: AbortSignal, onForbidden?: () => void) {
     const session = this.binarySignal
     const signal = AbortSignal.any([abort, session])
     const url = this.safeURL(
@@ -549,6 +549,8 @@ export class HttpClient {
       if (session.aborted) session.throwIfAborted()
       const cancelled = abort.aborted
       const handled = this.handleErrorHeaders(response)
+      // Session recovery can remount the preview before the error body arrives.
+      if (response.status === 403 && !signal.aborted) onForbidden?.()
       // A synchronous consumer may abort its own controller in response to clear().
       const cancelledByClear = !cancelled && abort.aborted
       const code = await problemCode(response)

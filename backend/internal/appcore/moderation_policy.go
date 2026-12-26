@@ -160,6 +160,9 @@ func ruleEntry(r sqlc.ListModerationRulesRow) moderation.ContentPolicyEntry {
 
 func (a *API) changeModerationPolicy(ctx context.Context, m policyMutation) (*output[moderation.ContentPolicyEntry], error) {
 	m.Reason = strings.TrimSpace(m.Reason)
+	if m.Reason == "" && !Current(ctx).IsSuperAdmin {
+		return nil, Invalid()
+	}
 	m.Term = moderation.NormalizeTerm(m.Term)
 	if m.Operation != "delete" {
 		module := moderation.PolicyModule(m.ContentKind)

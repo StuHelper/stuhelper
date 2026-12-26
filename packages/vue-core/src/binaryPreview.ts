@@ -1,7 +1,11 @@
 import { ref, watch, onBeforeUnmount } from 'vue'
 import { useRuntime, errorCode } from './index'
 
-export function useBinaryPreview(url: () => string | undefined, onRevoke?: () => void) {
+export function useBinaryPreview(
+  url: () => string | undefined,
+  onRevoke?: () => void,
+  onForbidden?: () => void,
+) {
   const { http } = useRuntime()
   let session: AbortSignal | undefined
   const text = ref(''),
@@ -32,7 +36,7 @@ export function useBinaryPreview(url: () => string | undefined, onRevoke?: () =>
     controller = new AbortController()
     const { signal } = controller
     try {
-      const blob = await http.preview(path, signal)
+      const blob = await http.preview(path, signal, onForbidden)
       signal.throwIfAborted()
       if (blob.type === 'application/pdf') {
         const { renderPdf } = await import('@stuhelper/vue-core/pdf')

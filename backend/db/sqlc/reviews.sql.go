@@ -1085,6 +1085,17 @@ func (q *Queries) LockReviewStats(ctx context.Context, ids []string) error {
 	return err
 }
 
+const lockReviewThread = `-- name: LockReviewThread :exec
+SELECT id FROM core.reviews
+WHERE id = $1::text::uuid OR root_id = $1::text::uuid
+ORDER BY root_id IS NOT NULL, id FOR UPDATE
+`
+
+func (q *Queries) LockReviewThread(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, lockReviewThread, id)
+	return err
+}
+
 const lockTerm = `-- name: LockTerm :one
 SELECT to_jsonb(t)::jsonb FROM core.terms t JOIN core.schools s ON s.id=t.school_id
 WHERE s.slug = $1 AND t.id = $2::text::uuid FOR UPDATE OF t

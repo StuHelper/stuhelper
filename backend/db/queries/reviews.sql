@@ -460,6 +460,11 @@ FROM core.review_histories WHERE review_id = sqlc.arg(id)::text::uuid AND change
 -- name: ShareReviewSchoolByID :exec
 SELECT s.id FROM core.schools s JOIN core.reviews r ON r.school_id=s.id WHERE r.id = sqlc.arg(id)::text::uuid FOR SHARE OF s;
 
+-- name: LockReviewThread :exec
+SELECT id FROM core.reviews
+WHERE id = sqlc.arg(id)::text::uuid OR root_id = sqlc.arg(id)::text::uuid
+ORDER BY root_id IS NOT NULL, id FOR UPDATE;
+
 -- name: LockReassignmentStats :exec
 SELECT target_id FROM core.review_target_stats
 WHERE (target_kind = sqlc.arg(kind)::text AND target_id IN (sqlc.arg(source)::text::uuid,sqlc.arg(target)::text::uuid))

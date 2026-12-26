@@ -13,6 +13,7 @@ import (
 	"github.com/StuHelper/stuhelper/backend/internal/academic"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/catalog"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/reviews"
+	"github.com/jackc/pgx/v5"
 )
 
 func wp10Fixture(t *testing.T, ext ...Extension) (reviewFixture, string) {
@@ -295,6 +296,48 @@ func TestWave2WP10Reassign(t *testing.T) {
 		t.Fatal(hist)
 	}
 	f.count(1, `SELECT count(*) FROM platform.audit_logs WHERE action='reviews.reassign' AND target_id=$1 AND before_value->>'target_id'=$2 AND after_value->>'target_id'=$3`, r.ID, r.TargetID, south.ID)
+}
+
+func TestWave2WP10ReassignDuringClosure(t *testing.T) {
+	t.Parallel()
+	f := reviewClients(t)
+	root := decode[reviews.Review](t, f.root.do("POST", reviewList, f.body(), 200))
+	reply := decode[reviews.Review](t, f.member.do("POST", "reviews/"+root.ShortCode+"/replies", `{"body":"Ordinary reply"}`, 200))
+	own := f.post()
+	south := decode[catalog.CoursesPage](t, f.member.do("GET", "schools/east/courses?campus=south", "", 200)).Items[0]
+	body := fmt.Sprintf(`{"target_id":%q,"term_id":%q,"teacher_ids":[%q],"expected_revision":1,"reason":"Correct attribution"}`, south.ID, own.TermID, south.TeacherIDs[0])
+	f.exec("UPDATE identity.users SET status='closing',closure_effective_at=now() WHERE username='member'")
+
+	// Queue closure first on the ordinary reply. It needs the shared source
+	// stats for its own root, so taking those before the reply creates a cycle.
+	var closed <-chan error
+	var moved <-chan int
+	err := pgx.BeginFunc(t.Context(), f.owner, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(t.Context(), "SELECT id FROM core.reviews WHERE id=$1 FOR UPDATE", reply.ID); err != nil {
+			return err
+		}
+		closed = f.startClosure()
+		f.waitBlocked(tx, 1)
+		moved = requestStatus(f.root, "POST", reviewAdmin+root.ID+"/reassign", body)
+		f.waitBlocked(tx, 2)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status, closeErr := <-moved, <-closed; status != 200 || closeErr != nil {
+		t.Fatalf("reassign: %d closure: %v", status, closeErr)
+	}
+	f.count(1, "SELECT count(*) FROM identity.users WHERE status='disabled' AND username='deleted_'||replace(id::text,'-','')")
+	f.count(1, "SELECT count(*) FROM core.reviews WHERE id=$1 AND state='published' AND target_id=$2 AND revision=1", own.ID, own.TargetID)
+	f.count(1, "SELECT count(*) FROM core.reviews WHERE id=$1 AND state='published' AND target_id=$2 AND revision=2 AND reply_count=1", root.ID, south.ID)
+	f.count(1, `SELECT count(*) FROM core.reviews r JOIN core.reviews p ON p.id=r.root_id
+ WHERE r.id=$1 AND p.id=$2 AND r.state='published' AND NOT r.teacher_reply AND r.revision=1
+ AND r.target_id=p.target_id AND r.term_id=p.term_id AND r.campus_id=p.campus_id`, reply.ID, root.ID)
+	f.stats("course", own.TargetID, 1, 5)
+	f.stats("course", south.ID, 1, 5)
+	f.stats("teacher", own.TeacherIDs[0], 1, 5)
+	f.stats("teacher", south.TeacherIDs[0], 1, 5)
 }
 
 func TestWave2WP10PhotoExclusion(t *testing.T) {

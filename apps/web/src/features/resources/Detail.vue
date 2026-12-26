@@ -5,7 +5,13 @@ import FavoriteButton from '../favorites/FavoriteButton.vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { useScopedMutation, useScopedQuery, useFormat, errorCode } from '@stuhelper/vue-core'
+import {
+  useScopedMutation,
+  useScopedQuery,
+  useFormat,
+  useRuntime,
+  errorCode,
+} from '@stuhelper/vue-core'
 import type { Schema } from '../../shared/school'
 import { violationCategories } from '../moderation/categories'
 import AsyncState from '../../shared/ui/AsyncState.vue'
@@ -40,6 +46,36 @@ const index = ref(0)
 watch(code, () => (index.value = 0))
 const file = computed(() => r.value?.version.files[index.value])
 const base = computed(() => '/api/v1/resources/' + code.value + '/files/' + file.value?.id)
+const { sessionEpoch, principal } = useRuntime()
+const locked = computed(() => {
+  const grant = r.value?.entitlement
+  return grant?.unlocked === false && !grant.covered_by_plan
+})
+// Keep the denial outside Preview across a cache purge. A transient absence
+// of detail data is not a change of selection or access.
+const deniedPreview = ref<string>()
+const previewKey = computed(() => {
+  const resource = r.value
+  if (!resource || !file.value) return
+  const grant = resource.entitlement
+  return [
+    sessionEpoch.value,
+    principal.value?.id,
+    resource.id,
+    resource.version.id,
+    file.value.id,
+    resource.access,
+    grant?.unlocked,
+    grant?.covered_by_plan,
+  ].join(':')
+})
+watch(previewKey, (key) => {
+  if (key && key !== deniedPreview.value) deniedPreview.value = undefined
+})
+function retryPreview() {
+  if (locked.value) refresh()
+  else deniedPreview.value = undefined
+}
 const downloadFile = useScopedMutation<{ code: string; fileId: string }>(
   async (http, target) => {
     const signal = http.binarySignal
@@ -135,8 +171,19 @@ const send = useScopedMutation<Schema['RequestBody']>(async (http, body, key) =>
               :code="errorCode(downloadFile.error.value)"
               :retryable="false"
             />
-            <Preview :key="file.id" :file="file" :url="base + '/preview'"
-          /></template>
+            <ErrorNotice
+              v-if="locked || deniedPreview === previewKey"
+              :code="locked ? 'entitlement_required' : 'forbidden'"
+              @retry="retryPreview"
+            />
+            <Preview
+              v-else
+              :key="previewKey"
+              :file="file"
+              :url="base + '/preview'"
+              @forbidden="deniedPreview = previewKey"
+            />
+          </template>
         </section>
         <div class="line">
           <button
