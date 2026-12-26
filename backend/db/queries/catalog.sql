@@ -257,6 +257,9 @@ SELECT jsonb_build_object(
     )
 )::jsonb AS result FROM school;
 
+-- name: ActiveSearchSchools :many
+SELECT slug FROM core.schools WHERE status='active' ORDER BY slug;
+
 -- name: SearchCatalog :many
 WITH hits AS (
     SELECT 'school'::text AS kind,s.slug AS school,s.id::text AS id,s.name,
@@ -267,6 +270,7 @@ WITH hits AS (
                 ELSE 2 END::int AS relevance
     FROM core.schools s
     WHERE @include_schools::bool AND @kind::text IN ('all','school') AND s.status='active' AND (@school::text='' OR s.slug = @school)
+      AND (s.slug || ':school') = ANY(@allowed_scopes::text[])
       AND @department::text='' AND (@campus::text='' OR EXISTS (
           SELECT FROM core.campuses p WHERE p.school_id=s.id AND p.slug = @campus AND p.status='active'
       ))
@@ -288,6 +292,7 @@ WITH hits AS (
     LEFT JOIN core.departments d ON d.id=c.department_id AND d.school_id=s.id
     LEFT JOIN core.course_categories k ON k.id=c.category_id AND k.school_id=s.id
     WHERE @kind::text IN ('all','course') AND s.status='active' AND (@school::text='' OR s.slug = @school)
+      AND (s.slug || ':course') = ANY(@allowed_scopes::text[])
       AND c.status='active' AND (@campus='' OR (p.slug = @campus AND p.status='active'))
       AND (@department='' OR c.department_id=nullif(@department,'')::uuid)
       AND ((core.search_tokens(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names) @> core.search_query_tokens(@words::text[])
@@ -307,6 +312,7 @@ WITH hits AS (
     LEFT JOIN core.campuses p ON p.id=t.campus_id
     LEFT JOIN core.departments d ON d.id=t.department_id AND d.school_id=s.id
     WHERE @kind::text IN ('all','teacher') AND s.status='active' AND (@school::text='' OR s.slug = @school)
+      AND (s.slug || ':teacher') = ANY(@allowed_scopes::text[])
       AND t.status='active' AND (@campus='' OR (p.slug = @campus AND p.status='active'))
       AND (@department='' OR t.department_id=nullif(@department,'')::uuid)
       AND ((core.search_tokens(ARRAY[t.short_code,t.name,t.title] || t.aliases) @> core.search_query_tokens(@words::text[])
@@ -334,6 +340,7 @@ WITH hits AS (
  JOIN core.resource_categories k ON k.id=r.category_id
  LEFT JOIN core.departments d ON d.id=c.department_id LEFT JOIN core.campuses p ON p.id=r.campus_id
  WHERE @kind::text IN ('all','resource')
+ AND (r.school_slug || ':resource') = ANY(@allowed_scopes::text[])
  AND (@school::text='' OR r.school_slug = @school) AND (@campus::text='' OR (p.slug = @campus AND p.status='active'))
  AND (@department::text='' OR c.department_id=nullif(@department,'')::uuid)
  AND ((core.search_tokens(ARRAY[r.short_code,r.title,r.description] || r.tags) @> core.search_query_tokens(@words::text[])
@@ -356,6 +363,7 @@ WITH hits AS (
  - (500*extensions.word_similarity(@query,core.join_text(ARRAY[r.short_code,r.title,r.body] || r.tags)))::int END::int AS relevance
  FROM core.visible_community_posts r LEFT JOIN core.campuses p ON p.id=r.campus_id
  WHERE @kind::text IN ('all','post')
+ AND (r.school_slug || ':post') = ANY(@allowed_scopes::text[])
  AND (@school::text='' OR r.school_slug = @school) AND (@campus::text='' OR (p.slug = @campus AND p.status='active'))
  AND @department::text=''
  AND ((core.search_tokens(ARRAY[r.short_code,r.title,r.body] || r.tags) @> core.search_query_tokens(@words::text[])

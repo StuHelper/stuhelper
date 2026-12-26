@@ -1607,14 +1607,15 @@ WITH hits AS (
     LEFT JOIN core.courses course ON r.target_kind = 'course' AND course.id = r.target_id
     LEFT JOIN core.teachers teacher ON r.target_kind = 'teacher' AND teacher.id = r.target_id
     WHERE $7::text IN ('all', 'review')
+      AND (r.school_slug || ':review') = ANY($8::text[])
       AND r.kind <> 'reply'
-      AND ($8::text = '' OR r.school_slug = $8)
-      AND ($9::text = '' OR (p.slug = $9 AND p.status = 'active'))
-      AND $10::text = ''
+      AND ($9::text = '' OR r.school_slug = $9)
+      AND ($10::text = '' OR (p.slug = $10 AND p.status = 'active'))
+      AND $11::text = ''
       AND (
-          (core.search_tokens(ARRAY[r.short_code, r.title, r.body]) @> core.search_query_tokens($11::text[])
+          (core.search_tokens(ARRAY[r.short_code, r.title, r.body]) @> core.search_query_tokens($12::text[])
            AND NOT EXISTS (
-               SELECT FROM unnest($11::text[]) AS term
+               SELECT FROM unnest($12::text[]) AS term
                WHERE strpos(lower(core.join_text(ARRAY[r.short_code, r.title, r.body])), lower(term)) = 0
            ))
           OR (length($6) >= 3 AND $6::text OPERATOR(extensions.<%) core.join_text(ARRAY[r.short_code, r.title, r.body]))
@@ -1628,17 +1629,18 @@ LIMIT $5
 `
 
 type SearchReviewsParams struct {
-	LastRank   int32    `json:"last_rank"`
-	LastLabel  string   `json:"last_label"`
-	LastID     string   `json:"last_id"`
-	LastKind   string   `json:"last_kind"`
-	PageSize   int32    `json:"page_size"`
-	Query      string   `json:"query"`
-	Kind       string   `json:"kind"`
-	School     string   `json:"school"`
-	Campus     string   `json:"campus"`
-	Department string   `json:"department"`
-	Words      []string `json:"words"`
+	LastRank      int32    `json:"last_rank"`
+	LastLabel     string   `json:"last_label"`
+	LastID        string   `json:"last_id"`
+	LastKind      string   `json:"last_kind"`
+	PageSize      int32    `json:"page_size"`
+	Query         string   `json:"query"`
+	Kind          string   `json:"kind"`
+	AllowedScopes []string `json:"allowed_scopes"`
+	School        string   `json:"school"`
+	Campus        string   `json:"campus"`
+	Department    string   `json:"department"`
+	Words         []string `json:"words"`
 }
 
 type SearchReviewsRow struct {
@@ -1665,6 +1667,7 @@ func (q *Queries) SearchReviews(ctx context.Context, arg SearchReviewsParams) ([
 		arg.PageSize,
 		arg.Query,
 		arg.Kind,
+		arg.AllowedScopes,
 		arg.School,
 		arg.Campus,
 		arg.Department,

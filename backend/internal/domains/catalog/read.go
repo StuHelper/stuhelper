@@ -135,11 +135,14 @@ func (r Reader) Teachers(ctx context.Context, f Filter, pos Position) (TeachersP
 	return page, &Position{Metric: metric(f.Sort, last.ReviewCount, result.Scores[last.ID]), ID: last.ID, Label: last.Name, Updated: last.UpdatedAt}, nil
 }
 
-func (r Reader) Search(ctx context.Context, f Filter, pos Position, search func(context.Context, *sqlc.Queries, sqlc.SearchCatalogParams) ([]sqlc.SearchCatalogRow, error)) (SearchPage, *Position, error) {
+func (r Reader) Search(ctx context.Context, f Filter, pos Position, scopes []string, search func(context.Context, *sqlc.Queries, sqlc.SearchCatalogParams) ([]sqlc.SearchCatalogRow, error)) (SearchPage, *Position, error) {
 	page := SearchPage{Items: []SearchHit{}}
 	words := strings.Fields(f.Query)
 	if len(words) == 0 {
 		return page, nil, ErrInvalid
+	}
+	if len(scopes) == 0 {
+		return page, nil, nil
 	}
 	if !f.IncludeSchools && f.School != "" {
 		exists, err := r.Q.ActiveSchoolExists(ctx, f.School)
@@ -154,8 +157,9 @@ func (r Reader) Search(ctx context.Context, f Filter, pos Position, search func(
 		pos.Rank = -1
 	}
 	hits, err := search(ctx, r.Q, sqlc.SearchCatalogParams{
-		School: f.School, Campus: f.Campus, Department: f.Department, Kind: f.Kind, IncludeSchools: f.IncludeSchools, Query: strings.Join(words, " "),
-		Words: words, PageSize: f.Limit + 1, LastRank: pos.Rank, LastLabel: pos.Label, LastID: pos.ID, LastKind: pos.Kind,
+		AllowedScopes: scopes, School: f.School, Campus: f.Campus, Department: f.Department,
+		Kind: f.Kind, IncludeSchools: f.IncludeSchools, Query: strings.Join(words, " "), Words: words,
+		PageSize: f.Limit + 1, LastRank: pos.Rank, LastLabel: pos.Label, LastID: pos.ID, LastKind: pos.Kind,
 	})
 	if err != nil {
 		return page, nil, err

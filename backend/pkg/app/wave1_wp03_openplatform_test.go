@@ -302,6 +302,43 @@ func TestWave1WP03RPM(t *testing.T) {
 	f.exec(`UPDATE platform.oauth_daily_quotas SET rpm_minute=rpm_minute-interval '1 minute' WHERE app_id=$1`, a.ID)
 	wp03Read(t, api, second.Access, "schools/east/teachers", 200)
 	f.count(1, `SELECT count(*) FROM platform.oauth_daily_quotas WHERE app_id=$1 AND used=1 AND rpm_used=1`, b.ID)
+	api.RegisterEligibilityHook(&wp03Eligibility{pool: api.Pool()})
+	f.exec("UPDATE platform.oauth_apps SET rpm_limit=1,daily_quota=100 WHERE id=$1", b.ID)
+	for _, tc := range []struct {
+		path   string
+		status int
+	}{
+		{"schools/east/courses", 403},
+		{"schools/missing/courses", 404},
+		{"schools/west/courses?cursor=invalid", 422},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			f := f
+			f.root.t = t
+			// Start a fresh window for each business failure.
+			f.exec("UPDATE platform.oauth_daily_quotas SET used=98,rpm_minute=now()-interval '1 minute' WHERE app_id=$1", b.ID)
+			wp03Read(t, api, other.Access, tc.path, tc.status)
+			f.count(1, "SELECT count(*) FROM platform.oauth_daily_quotas WHERE app_id=$1 AND used=99 AND rpm_used=1", b.ID)
+			w := bearerRequest(t, api, "open/"+tc.path, other.Access)
+			if w.Code == tc.status { // Crossed the minute boundary.
+				f.count(1, "SELECT count(*) FROM platform.oauth_daily_quotas WHERE app_id=$1 AND used=100 AND rpm_used=1", b.ID)
+			} else {
+				wait, err := strconv.Atoi(w.Header().Get("Retry-After"))
+				if w.Code != 429 || err != nil || wait < 1 || wait > 60 || decode[Problem](t, w).Code != "rate_limited" {
+					t.Fatal(w.Code, w.Header(), w.Body.String())
+				}
+				f.exec("UPDATE platform.oauth_daily_quotas SET rpm_minute=now()-interval '1 minute' WHERE app_id=$1", b.ID)
+				wp03Read(t, api, other.Access, tc.path, tc.status)
+			}
+			f.exec("UPDATE platform.oauth_daily_quotas SET rpm_minute=now()-interval '1 minute' WHERE app_id=$1", b.ID)
+			w = wp03Read(t, api, other.Access, tc.path, 429)
+			wait, err := strconv.Atoi(w.Header().Get("Retry-After"))
+			if err != nil || wait < 1 || wait > 86400 || decode[Problem](t, w).Code != "rate_limited" {
+				t.Fatal(w.Header(), w.Body.String())
+			}
+			f.count(1, "SELECT count(*) FROM platform.oauth_daily_quotas WHERE app_id=$1 AND used=100 AND rpm_used=1", b.ID)
+		})
+	}
 }
 
 func TestWave1WP03PartialRevocationAndPublicReceipts(t *testing.T) {

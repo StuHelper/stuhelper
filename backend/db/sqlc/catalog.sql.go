@@ -22,6 +22,30 @@ func (q *Queries) ActiveSchoolExists(ctx context.Context, school string) (bool, 
 	return column_1, err
 }
 
+const activeSearchSchools = `-- name: ActiveSearchSchools :many
+SELECT slug FROM core.schools WHERE status='active' ORDER BY slug
+`
+
+func (q *Queries) ActiveSearchSchools(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, activeSearchSchools)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var slug string
+		if err := rows.Scan(&slug); err != nil {
+			return nil, err
+		}
+		items = append(items, slug)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const adminSchools = `-- name: AdminSchools :many
 SELECT to_jsonb(s)::jsonb FROM core.schools s
 WHERE '*'=ANY($1::text[]) OR s.slug=ANY($1::text[])
@@ -893,12 +917,13 @@ WITH hits AS (
                 ELSE 2 END::int AS relevance
     FROM core.schools s
     WHERE $7::bool AND $8::text IN ('all','school') AND s.status='active' AND ($9::text='' OR s.slug = $9)
-      AND $10::text='' AND ($11::text='' OR EXISTS (
-          SELECT FROM core.campuses p WHERE p.school_id=s.id AND p.slug = $11 AND p.status='active'
+      AND (s.slug || ':school') = ANY($10::text[])
+      AND $11::text='' AND ($12::text='' OR EXISTS (
+          SELECT FROM core.campuses p WHERE p.school_id=s.id AND p.slug = $12 AND p.status='active'
       ))
-      AND ((core.search_tokens(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name]) @> core.search_query_tokens($12::text[])
+      AND ((core.search_tokens(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name]) @> core.search_query_tokens($13::text[])
       AND NOT EXISTS (
-          SELECT FROM unnest($12::text[]) AS term
+          SELECT FROM unnest($13::text[]) AS term
           WHERE strpos(lower(array_to_string(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name], E'\n')), lower(term))=0
       )) OR (length($6::text)>=3 AND $6::text OPERATOR(extensions.<%) core.join_text(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name]) AND extensions.word_similarity($6,core.join_text(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name]))>0.8))
     UNION ALL
@@ -914,11 +939,12 @@ WITH hits AS (
     LEFT JOIN core.departments d ON d.id=c.department_id AND d.school_id=s.id
     LEFT JOIN core.course_categories k ON k.id=c.category_id AND k.school_id=s.id
     WHERE $8::text IN ('all','course') AND s.status='active' AND ($9::text='' OR s.slug = $9)
-      AND c.status='active' AND ($11='' OR (p.slug = $11 AND p.status='active'))
-      AND ($10='' OR c.department_id=nullif($10,'')::uuid)
-      AND ((core.search_tokens(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names) @> core.search_query_tokens($12::text[])
+      AND (s.slug || ':course') = ANY($10::text[])
+      AND c.status='active' AND ($12='' OR (p.slug = $12 AND p.status='active'))
+      AND ($11='' OR c.department_id=nullif($11,'')::uuid)
+      AND ((core.search_tokens(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names) @> core.search_query_tokens($13::text[])
       AND NOT EXISTS (
-          SELECT FROM unnest($12::text[]) AS term
+          SELECT FROM unnest($13::text[]) AS term
           WHERE strpos(lower(array_to_string(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names, E'\n')), lower(term))=0
       )) OR (length($6::text)>=3 AND $6::text OPERATOR(extensions.<%) core.join_text(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names) AND extensions.word_similarity($6,core.join_text(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names))>0.8))
     UNION ALL
@@ -933,11 +959,12 @@ WITH hits AS (
     LEFT JOIN core.campuses p ON p.id=t.campus_id
     LEFT JOIN core.departments d ON d.id=t.department_id AND d.school_id=s.id
     WHERE $8::text IN ('all','teacher') AND s.status='active' AND ($9::text='' OR s.slug = $9)
-      AND t.status='active' AND ($11='' OR (p.slug = $11 AND p.status='active'))
-      AND ($10='' OR t.department_id=nullif($10,'')::uuid)
-      AND ((core.search_tokens(ARRAY[t.short_code,t.name,t.title] || t.aliases) @> core.search_query_tokens($12::text[])
+      AND (s.slug || ':teacher') = ANY($10::text[])
+      AND t.status='active' AND ($12='' OR (p.slug = $12 AND p.status='active'))
+      AND ($11='' OR t.department_id=nullif($11,'')::uuid)
+      AND ((core.search_tokens(ARRAY[t.short_code,t.name,t.title] || t.aliases) @> core.search_query_tokens($13::text[])
       AND NOT EXISTS (
-          SELECT FROM unnest($12::text[]) AS term
+          SELECT FROM unnest($13::text[]) AS term
           WHERE strpos(lower(array_to_string(ARRAY[t.short_code,t.name,t.title] || t.aliases, E'\n')), lower(term))=0
       )) OR (length($6::text)>=3 AND $6::text OPERATOR(extensions.<%) core.join_text(ARRAY[t.short_code,t.name,t.title] || t.aliases) AND extensions.word_similarity($6,core.join_text(ARRAY[t.short_code,t.name,t.title] || t.aliases))>0.8))
 )
@@ -957,6 +984,7 @@ type SearchCatalogParams struct {
 	IncludeSchools bool     `json:"include_schools"`
 	Kind           string   `json:"kind"`
 	School         string   `json:"school"`
+	AllowedScopes  []string `json:"allowed_scopes"`
 	Department     string   `json:"department"`
 	Campus         string   `json:"campus"`
 	Words          []string `json:"words"`
@@ -988,6 +1016,7 @@ func (q *Queries) SearchCatalog(ctx context.Context, arg SearchCatalogParams) ([
 		arg.IncludeSchools,
 		arg.Kind,
 		arg.School,
+		arg.AllowedScopes,
 		arg.Department,
 		arg.Campus,
 		arg.Words,
@@ -1035,10 +1064,11 @@ WITH hits AS (
  - (500*extensions.word_similarity($6,core.join_text(ARRAY[r.short_code,r.title,r.body] || r.tags)))::int END::int AS relevance
  FROM core.visible_community_posts r LEFT JOIN core.campuses p ON p.id=r.campus_id
  WHERE $7::text IN ('all','post')
- AND ($8::text='' OR r.school_slug = $8) AND ($9::text='' OR (p.slug = $9 AND p.status='active'))
- AND $10::text=''
- AND ((core.search_tokens(ARRAY[r.short_code,r.title,r.body] || r.tags) @> core.search_query_tokens($11::text[])
- AND NOT EXISTS (SELECT FROM unnest($11::text[]) AS term WHERE strpos(lower(core.join_text(ARRAY[r.short_code,r.title,r.body] || r.tags)),lower(term))=0))
+ AND (r.school_slug || ':post') = ANY($8::text[])
+ AND ($9::text='' OR r.school_slug = $9) AND ($10::text='' OR (p.slug = $10 AND p.status='active'))
+ AND $11::text=''
+ AND ((core.search_tokens(ARRAY[r.short_code,r.title,r.body] || r.tags) @> core.search_query_tokens($12::text[])
+ AND NOT EXISTS (SELECT FROM unnest($12::text[]) AS term WHERE strpos(lower(core.join_text(ARRAY[r.short_code,r.title,r.body] || r.tags)),lower(term))=0))
  OR (length($6)>=3 AND $6::text OPERATOR(extensions.<%) core.join_text(ARRAY[r.short_code,r.title,r.body] || r.tags))
  OR r.search_tsv @@ plainto_tsquery('simple',$6))
 )
@@ -1047,17 +1077,18 @@ ORDER BY relevance,name COLLATE "C",id,kind LIMIT $5
 `
 
 type SearchPostsParams struct {
-	LastRank   int32    `json:"last_rank"`
-	LastLabel  string   `json:"last_label"`
-	LastID     string   `json:"last_id"`
-	LastKind   string   `json:"last_kind"`
-	PageSize   int32    `json:"page_size"`
-	Query      string   `json:"query"`
-	Kind       string   `json:"kind"`
-	School     string   `json:"school"`
-	Campus     string   `json:"campus"`
-	Department string   `json:"department"`
-	Words      []string `json:"words"`
+	LastRank      int32    `json:"last_rank"`
+	LastLabel     string   `json:"last_label"`
+	LastID        string   `json:"last_id"`
+	LastKind      string   `json:"last_kind"`
+	PageSize      int32    `json:"page_size"`
+	Query         string   `json:"query"`
+	Kind          string   `json:"kind"`
+	AllowedScopes []string `json:"allowed_scopes"`
+	School        string   `json:"school"`
+	Campus        string   `json:"campus"`
+	Department    string   `json:"department"`
+	Words         []string `json:"words"`
 }
 
 type SearchPostsRow struct {
@@ -1084,6 +1115,7 @@ func (q *Queries) SearchPosts(ctx context.Context, arg SearchPostsParams) ([]Sea
 		arg.PageSize,
 		arg.Query,
 		arg.Kind,
+		arg.AllowedScopes,
 		arg.School,
 		arg.Campus,
 		arg.Department,
@@ -1134,10 +1166,11 @@ WITH hits AS (
  JOIN core.resource_categories k ON k.id=r.category_id
  LEFT JOIN core.departments d ON d.id=c.department_id LEFT JOIN core.campuses p ON p.id=r.campus_id
  WHERE $8::text IN ('all','resource')
- AND ($9::text='' OR r.school_slug = $9) AND ($10::text='' OR (p.slug = $10 AND p.status='active'))
- AND ($11::text='' OR c.department_id=nullif($11,'')::uuid)
- AND ((core.search_tokens(ARRAY[r.short_code,r.title,r.description] || r.tags) @> core.search_query_tokens($12::text[])
- AND NOT EXISTS (SELECT FROM unnest($12::text[]) AS term WHERE strpos(lower(core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags)),lower(term))=0))
+ AND (r.school_slug || ':resource') = ANY($9::text[])
+ AND ($10::text='' OR r.school_slug = $10) AND ($11::text='' OR (p.slug = $11 AND p.status='active'))
+ AND ($12::text='' OR c.department_id=nullif($12,'')::uuid)
+ AND ((core.search_tokens(ARRAY[r.short_code,r.title,r.description] || r.tags) @> core.search_query_tokens($13::text[])
+ AND NOT EXISTS (SELECT FROM unnest($13::text[]) AS term WHERE strpos(lower(core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags)),lower(term))=0))
  OR (length($7)>=3 AND $7::text OPERATOR(extensions.<%) core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags))
  OR r.search_tsv @@ plainto_tsquery('simple',$7))
 )
@@ -1146,18 +1179,19 @@ ORDER BY relevance,name COLLATE "C",id,kind LIMIT $5
 `
 
 type SearchResourcesParams struct {
-	LastRank   int32    `json:"last_rank"`
-	LastLabel  string   `json:"last_label"`
-	LastID     string   `json:"last_id"`
-	LastKind   string   `json:"last_kind"`
-	PageSize   int32    `json:"page_size"`
-	Locale     string   `json:"locale"`
-	Query      string   `json:"query"`
-	Kind       string   `json:"kind"`
-	School     string   `json:"school"`
-	Campus     string   `json:"campus"`
-	Department string   `json:"department"`
-	Words      []string `json:"words"`
+	LastRank      int32    `json:"last_rank"`
+	LastLabel     string   `json:"last_label"`
+	LastID        string   `json:"last_id"`
+	LastKind      string   `json:"last_kind"`
+	PageSize      int32    `json:"page_size"`
+	Locale        string   `json:"locale"`
+	Query         string   `json:"query"`
+	Kind          string   `json:"kind"`
+	AllowedScopes []string `json:"allowed_scopes"`
+	School        string   `json:"school"`
+	Campus        string   `json:"campus"`
+	Department    string   `json:"department"`
+	Words         []string `json:"words"`
 }
 
 type SearchResourcesRow struct {
@@ -1185,6 +1219,7 @@ func (q *Queries) SearchResources(ctx context.Context, arg SearchResourcesParams
 		arg.Locale,
 		arg.Query,
 		arg.Kind,
+		arg.AllowedScopes,
 		arg.School,
 		arg.Campus,
 		arg.Department,

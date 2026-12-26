@@ -261,17 +261,18 @@ func (*Extension) Search(ctx context.Context, q *sqlc.Queries, p sqlc.SearchCata
 		return nil, nil
 	}
 	rows, err := q.SearchReviews(ctx, sqlc.SearchReviewsParams{
-		Query:      p.Query,
-		Kind:       p.Kind,
-		School:     p.School,
-		Campus:     p.Campus,
-		Department: p.Department,
-		Words:      p.Words,
-		LastRank:   p.LastRank,
-		LastLabel:  p.LastLabel,
-		LastID:     p.LastID,
-		LastKind:   p.LastKind,
-		PageSize:   p.PageSize,
+		AllowedScopes: p.AllowedScopes,
+		Query:         p.Query,
+		Kind:          p.Kind,
+		School:        p.School,
+		Campus:        p.Campus,
+		Department:    p.Department,
+		Words:         p.Words,
+		LastRank:      p.LastRank,
+		LastLabel:     p.LastLabel,
+		LastID:        p.LastID,
+		LastKind:      p.LastKind,
+		PageSize:      p.PageSize,
 	})
 	hits := make([]sqlc.SearchCatalogRow, len(rows))
 	for i, row := range rows {

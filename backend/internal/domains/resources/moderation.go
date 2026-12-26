@@ -96,7 +96,7 @@ func failPending(ctx context.Context, tx pgx.Tx, id, except string) error {
 }
 func publish(ctx context.Context, tx pgx.Tx, r target) error {
 	q := sqlc.New(tx)
-	if _, err := validateVersion(ctx, tx, r.pending); err != nil {
+	if _, err := validateSubmissionVersion(ctx, tx, r.pending); err != nil {
 		return err
 	}
 	if r.active != "" {
@@ -119,7 +119,7 @@ func submit(ctx context.Context, tx pgx.Tx, r target) (receipt, error) {
 	if err != nil {
 		return receipt{}, err
 	}
-	rows, err := validateVersion(ctx, tx, r.pending)
+	rows, err := validateSubmissionVersion(ctx, tx, r.pending)
 	if err != nil {
 		return receipt{}, err
 	}
@@ -233,7 +233,7 @@ func applyDecision(ctx context.Context, tx pgx.Tx, r target, t moderation.Task, 
 		if r.active == "" || r.State != "hidden" && r.State != "removed" {
 			return 0, "", app.Conflict()
 		}
-		if _, err := validateVersion(ctx, tx, r.active); err != nil {
+		if err := validateRestoreVersion(ctx, tx, r.active); err != nil {
 			return 0, "", err
 		}
 		r.State = "published"

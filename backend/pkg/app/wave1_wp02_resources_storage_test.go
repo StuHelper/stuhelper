@@ -102,6 +102,85 @@ func TestWave1WP02AccessAndLicense(t *testing.T) {
 	f.count(1, "SELECT count(*) FROM core.resources WHERE id=$1 AND state='pending' AND active_version_id IS NULL", r.ID)
 }
 
+func TestWave1WP02RestoreOriginalAfterLicenseChange(t *testing.T) {
+	db, store := wp02DB(t, false)
+	_, admin, m := buildStorageTestAPI(t, db, store)
+	f := reviewFixture{root: admin, member: m, owner: db.Owner}
+	digest := publishLegalVersion(t, admin, "upload-license", "v1", false)
+	draft := func(name string) resourceResult {
+		t.Helper()
+		asset := uploadResourceAsset(t, m, name+".txt", []byte(name))
+		body := wp02Body(t, db, asset.Asset, "public", "original")
+		body = strings.Replace(body, "{", fmt.Sprintf(`{"upload_license_version":"v1","upload_license_digest":%q,`, digest), 1)
+		return decode[resourceResult](t, m.do("POST", resourceList, body, 200))
+	}
+	r := draft("published")
+	path := "resources/" + r.ID
+	sub := decode[resourceResult](t, m.do("POST", path+"/submit", rev1, 200))
+	f.decision(sub.Task, "approve")
+	stale := draft("draft")
+	publishLegalVersion(t, admin, "upload-license", "v2", false)
+	m.do("POST", "resources/"+stale.ID+"/submit", rev1, 409)
+	moderate := func(rev int, action string, status int) {
+		t.Helper()
+		admin.do("POST", "admin/"+path+"/moderate", fmt.Sprintf(`{"expected_revision":%d,"action":%q}`, rev, action), status)
+	}
+	moderate(3, "hide", 200)
+	moderate(4, "restore", 200)
+	m.do("GET", "resources/"+r.Code, "", 200)
+	moderate(5, "remove", 200)
+	appeal := decode[resourceResult](t, m.do("POST", path+"/requests", `{"kind":"appeal","reason":"please review"}`, 200))
+	f.decision(appeal.Task, "approve")
+	f.count(1, `SELECT count(*) FROM core.resources r JOIN core.resource_versions v ON v.id=r.active_version_id
+		WHERE r.id=$1 AND r.state='published' AND v.upload_license_version='v1'
+		AND v.upload_license_digest=$2 AND v.upload_license_confirmed_at IS NOT NULL`, r.ID, digest)
+	moderate(7, "hide", 200)
+	f.exec("UPDATE core.resource_versions SET access='restricted' WHERE resource_id=$1", r.ID)
+	moderate(8, "restore", 422)
+	f.exec(`UPDATE core.resource_versions SET access='public',upload_license_version='',upload_license_digest='',
+		upload_license_confirmed_at=NULL WHERE resource_id=$1`, r.ID)
+	moderate(8, "restore", 409)
+	f.count(1, "SELECT count(*) FROM core.resources WHERE id=$1 AND state='hidden' AND revision=8", r.ID)
+}
+
+func TestWave1WP02PartialZIPTransfer(t *testing.T) {
+	db, store := wp02DB(t, false)
+	hook := &stampTransferExt{suffix: strings.Repeat("x", 128<<10)}
+	api, _, m := buildStorageTestAPI(t, db, store, hook)
+	var id string
+	if err := db.Owner.QueryRow(t.Context(), `SELECT f.id::text FROM core.resources r
+		JOIN core.resource_files f ON f.version_id=r.active_version_id WHERE r.state='published' LIMIT 1`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	pack := decode[wp02Path](t, m.do("POST", resourceList+"/packages", fmt.Sprintf(`{"file_ids":[%q]}`, id), 200))
+	// Locate the uncompressed entry payload independently of ZIP headers.
+	complete := m.do("GET", strings.TrimPrefix(pack.Path, "/api/v1/"), "", 200)
+	offset := strings.Index(complete.Body.String(), "Limits and continuity")
+	if offset <= 0 || len(hook.outcomes) != 1 || !hook.outcomes[0].Completed {
+		t.Fatalf("invalid ZIP fixture: offset=%d outcomes=%+v", offset, hook.outcomes)
+	}
+	// Exercise both a short write inside CopyN and one in the last buffered ZIP flush.
+	for _, partial := range []int64{49157, hook.outcomes[0].BytesWritten - 1} {
+		hook.outcomes = nil
+		fw := &failingResponseWriter{failAfter: int64(offset) + partial}
+		req := httptest.NewRequest(http.MethodGet, pack.Path, nil)
+		for _, cookie := range m.cookies {
+			req.AddCookie(cookie)
+		}
+		func() {
+			defer func() {
+				if v := recover(); v != http.ErrAbortHandler {
+					t.Fatalf("expected stream abort, got %v", v)
+				}
+			}()
+			api.ServeHTTP(fw, req)
+		}()
+		if fw.written != fw.failAfter || len(hook.outcomes) != 1 || hook.outcomes[0].Completed || hook.outcomes[0].BytesWritten != partial {
+			t.Fatalf("wrote %d payload bytes: %+v", fw.written-int64(offset), hook.outcomes)
+		}
+	}
+}
+
 type wp02Hook struct {
 	stampTransferExt
 	reject  string

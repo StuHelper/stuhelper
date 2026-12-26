@@ -346,7 +346,9 @@ func (e *Extension) introspectBearerTx(ctx context.Context, tx pgx.Tx, authHeade
 		bearer.SubjectUserID = user.UserID
 		bearer.principal = app.Principal{ID: user.UserID, Username: user.Username, DisplayName: user.DisplayName}
 	}
-	quota, err := q.ConsumeOAuthQuota(ctx, bearer.ClientID)
+	// Charge an authenticated request independently: a later denial or lookup
+	// failure must neither refund it nor keep the quota row locked.
+	quota, err := e.api.Queries().ConsumeOAuthQuota(ctx, bearer.ClientID)
 	if err != nil {
 		return nil, app.TransientError(ctx, "openPlatformQuota", err)
 	}

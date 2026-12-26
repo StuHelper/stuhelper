@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/StuHelper/stuhelper/backend/internal/domains/identity"
 	"github.com/jackc/pgx/v5"
@@ -168,6 +169,61 @@ func TestWave1ClosureBlockedAndRetried(t *testing.T) {
       FROM identity.users WHERE id=$1::text::uuid`, uid).Scan(&ok); err != nil || !ok {
 		t.Fatal("incorrect audit or final state", err)
 	}
+}
+
+func TestWave1ClosureRiverBlocked(t *testing.T) {
+	t.Parallel()
+	f := reviewClients(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	api := f.root.api
+	replacement, replacementID := addLocalUser(t, f.owner, api, "replacement", "Replacement")
+	// Both retiring admins are past the deadline and neither can serve as the other's successor.
+	f.exec(`INSERT INTO platform.role_bindings(user_id,role_id)
+		SELECT u.id,r.id FROM identity.users u,platform.roles r WHERE u.username='member' AND r.code='super_admin';
+		UPDATE identity.users SET status='closing',closure_requested_at=now()-interval '1 day',
+			closure_effective_at=now()-interval '1 second' WHERE username IN ('member','admin')`)
+	const kind = "finalize_account_closures"
+	job, err := api.River().Insert(ctx, cleanupJob{kind}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.startNotifications()
+	for {
+		var state string
+		var attempt, failures int
+		if err := f.owner.QueryRow(ctx, `SELECT state,attempt,coalesce(cardinality(errors),0)
+			FROM platform.river_job WHERE id=$1`, job.Job.ID).Scan(&state, &attempt, &failures); err != nil {
+			t.Fatal(err)
+		}
+		if failures != 0 || attempt > 1 || state == "discarded" {
+			t.Fatalf("unexpected closure retry: state=%s attempt=%d failures=%d", state, attempt, failures)
+		}
+		if state == "completed" && attempt == 1 {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err(), state, attempt)
+		case <-time.After(25 * time.Millisecond):
+		}
+	}
+	f.count(2, `SELECT count(*) FROM identity.users WHERE status='closing' AND closure_blocked_at IS NOT NULL
+		AND closure_blocked_reason='account.last_admin'`)
+	if ids, err := api.Queries().ExpiredClosures(ctx, "00000000-0000-0000-0000-000000000000"); err != nil || len(ids) != 0 {
+		t.Fatalf("blocked accounts rescanned: %v %v", ids, err)
+	}
+	f.exec(`INSERT INTO platform.role_bindings(user_id,role_id) SELECT $1,id FROM platform.roles WHERE code='super_admin'`, replacementID)
+	for username, action := range map[string]string{"member": "cancel", "admin": "retry"} {
+		var uid string
+		if err := f.owner.QueryRow(ctx, "SELECT id::text FROM identity.users WHERE username=$1", username).Scan(&uid); err != nil {
+			t.Fatal(err)
+		}
+		replacement.do("POST", "admin/closures/"+uid+"/"+action, `{"reason":"replacement appointed"}`, 204)
+	}
+	f.count(1, "SELECT count(*) FROM identity.users WHERE status='active' AND username='member' AND closure_blocked_at IS NULL")
+	f.count(1, "SELECT count(*) FROM identity.users WHERE status='disabled' AND closure_blocked_at IS NULL")
+	f.count(2, "SELECT count(*) FROM platform.audit_logs WHERE action='account.closure.blocked'")
 }
 
 func TestWave1OIDCReviewAndProfileConflict(t *testing.T) {

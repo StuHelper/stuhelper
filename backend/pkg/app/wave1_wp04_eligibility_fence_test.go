@@ -43,6 +43,7 @@ func TestWave1WP04ContentGates(t *testing.T) {
 	root.do("PUT", "admin/schools/east/teachers/"+teacher.ID+"/homepage-controls", `{"expected_revision":0,"page_visibility":"visible","independent":true,"rules":[{"field":{"field":"position"},"hidden":false,"override":{"text":"Professor"}}]}`, 200)
 	home := "schools/east/teachers/" + teacher.ShortCode + "/homepage"
 	group := decode[groups.Group](t, m.do("GET", "groups/8511111111", "", 200))
+	otherGroup := decode[groups.GroupReceipt](t, root.do("POST", "schools/east/groups", `{"kind":"club","name":"Campus club","join_mode":"open","visibility":"school"}`, 200))
 	own := f.post()
 	draft := decode[reviews.ReviewDraft](t, m.do("POST", draftList, fmt.Sprintf(`{"school":"east","kind":"course","target_kind":"course","target_id":%q,"payload":{"body":"Draft"}}`, f.course.ID), 200))
 	rev := decode[reviews.Review](t, root.do("POST", reviewList, f.body(), 200))
@@ -78,8 +79,17 @@ func TestWave1WP04ContentGates(t *testing.T) {
 		{"schools/east/search/popular?kind=resource", "resources.discover"},
 		{"search?school=east&kind=resource&q=Limits", "resources.discover"},
 		{"search?school=east&q=absent", "content.enter"},
-		{"search?kind=course&q=" + f.course.ShortCode, "content.enter"},
-		{"search?kind=review&q=Synthetic", "read_full"},
+		{"search?school=east&kind=course&q=" + f.course.ShortCode, "content.enter"},
+		{"search?school=east&kind=school&q=east", "content.enter"},
+		{"search?school=east&kind=review&q=nonexistent", "read_full"},
+		{"schools/east/search?kind=review&q=nonexistent", "read_full"},
+		{"schools/east/search?kind=resource&q=nonexistent", "resources.discover"},
+		{"schools/east/groups", "content.enter"},
+		{"groups/" + otherGroup.Code, "content.enter"},
+		{"groups/" + otherGroup.ID + "/members", "content.enter"},
+		{"groups/" + otherGroup.ID + "/announcements", "content.enter"},
+		{resourceList + "/duplicates?course_id=" + f.course.ID + "&sha256=" + strings.Repeat("a", 64), "resources.upload"},
+		{resourceList + "/directories?course_id=" + f.course.ID, "resources.discover"},
 		{"schools/east/search?kind=review&q=Synthetic", "read_full"},
 		{"schools/east/terms", "content.enter"},
 		{"schools/east/community/meta", "content.enter"},
@@ -133,6 +143,17 @@ func TestWave1WP04ContentGates(t *testing.T) {
 		})
 	}
 	*gate = wp04Gate{deny: "*"}
+	// Existing membership confers access only to that group, including the ability to leave.
+	for _, path := range []string{"groups/" + group.ShortCode, "groups/" + group.ID + "/members", "groups/" + group.ID + "/announcements"} {
+		m.do("GET", path, "", 200)
+		gate.blockSchool = true
+		m.do("GET", path, "", 403)
+		gate.blockSchool = false
+	}
+	m.do("POST", "groups/"+group.ID+"/leave", "", 200)
+	m.do("GET", "groups/"+group.ShortCode, "", 403)
+	m.do("GET", "groups/"+group.ID+"/members", "", 403)
+	m.do("GET", "groups/"+group.ID+"/announcements", "", 403)
 	m.do("GET", "me/reviews", "", 200)
 	m.do("GET", "me/reviews/"+own.ID, "", 200)
 	m.do("GET", "me/reviews/"+rev.ID, "", 404)
@@ -143,6 +164,59 @@ func TestWave1WP04ContentGates(t *testing.T) {
 	m.do("POST", home+"/complaints", `{"category":"wrong_info","reason":"Check homepage"}`, 200)
 	m.do("DELETE", post+"/like", "", 200)
 	f.count(1, "SELECT count(*) FROM core.community_posts WHERE id=$1 AND like_count=0", p.ID)
+}
+
+func TestWave1WP04SearchScopes(t *testing.T) {
+	t.Parallel()
+	f := reviewClients(t)
+	m := f.member
+	f.post()
+	f.root.do("POST", posts, `{"zone":"square","channel":"campus","title":"Limits discussion","body":"Limits examples"}`, 200)
+	f.exec("UPDATE core.courses SET aliases=array_append(aliases,'Limits') WHERE course_code='MATH101'")
+	gate := &wp04Gate{}
+	m.api.RegisterGuardHook(gate)
+	m.api.RegisterEligibilityHook(gate)
+	page := func(path string) catalog.SearchPage {
+		t.Helper()
+		return decode[catalog.SearchPage](t, m.do("GET", path, "", 200))
+	}
+	// Only east has these fixtures. A restricted match must be indistinguishable from a miss.
+	for _, query := range []string{"kind=course&q=" + f.course.ShortCode, "kind=review&q=Synthetic", "kind=resource&q=Limits", "kind=post&q=Limits", "q=Limits"} {
+		*gate = wp04Gate{}
+		if len(page("search?"+query).Items) == 0 {
+			t.Fatalf("missing search fixture: %s", query)
+		}
+		gate.deny = "content.enter"
+		hit := m.do("GET", "search?"+query, "", 200)
+		miss := m.do("GET", "search?q=unmatched8675309", "", 200)
+		if got := decode[catalog.SearchPage](t, hit); len(got.Items) != 0 || got.NextCursor != "" || hit.Body.String() != miss.Body.String() {
+			t.Fatalf("restricted hit %s: %s vs %s", query, hit.Body, miss.Body)
+		}
+	}
+	// Put multiple restricted rows before the accessible row in the same SQL provider.
+	f.exec(`UPDATE core.courses SET name=CASE WHEN course_code='SCI101' THEN 'Shared Z' ELSE 'Shared A ' || course_code END`)
+	for _, deny := range []wp04Gate{{deny: "content.enter"}, {blockSchool: true}} {
+		*gate = deny
+		got := page("search?q=Shared&limit=1")
+		if len(got.Items) != 1 || got.Items[0].School != "west" || got.NextCursor != "" {
+			t.Fatalf("cross-school page: %+v", got)
+		}
+	}
+	gate.deny, gate.blockSchool = "read_full", false
+	if got := page("search?kind=review&q=Synthetic"); len(got.Items) != 0 {
+		t.Fatalf("review hit without read_full: %+v", got)
+	}
+	gate.deny = "resources.discover"
+	for _, prefix := range []string{"schools/east/search?", "search?school=east&", "search?"} {
+		got := page(prefix + "kind=all&q=Limits")
+		seen := map[string]bool{}
+		for _, item := range got.Items {
+			seen[item.Kind] = true
+		}
+		if !seen["course"] || !seen["post"] || seen["resource"] {
+			t.Fatalf("%s mixed page: %+v", prefix, got)
+		}
+	}
 }
 
 func TestWave1WP04ReplyPagingGuard(t *testing.T) {

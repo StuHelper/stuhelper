@@ -549,6 +549,7 @@ WITH hits AS (
     LEFT JOIN core.courses course ON r.target_kind = 'course' AND course.id = r.target_id
     LEFT JOIN core.teachers teacher ON r.target_kind = 'teacher' AND teacher.id = r.target_id
     WHERE @kind::text IN ('all', 'review')
+      AND (r.school_slug || ':review') = ANY(@allowed_scopes::text[])
       AND r.kind <> 'reply'
       AND (@school::text = '' OR r.school_slug = @school)
       AND (@campus::text = '' OR (p.slug = @campus AND p.status = 'active'))
