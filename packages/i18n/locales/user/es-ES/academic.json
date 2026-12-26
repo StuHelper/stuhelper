@@ -239,5 +239,14 @@
   "academic.offerings.added": "Añadido a tu horario.",
   "academic.offerings.removed": "Quitado de tu horario.",
   "academic.offerings.alreadyEnrolled": "Este curso ya está en tu horario para este semestre.",
-  "academic.offerings.syncedLocked": "Las matrículas sincronizadas no se pueden eliminar manualmente."
+  "academic.offerings.syncedLocked": "Las matrículas sincronizadas no se pueden eliminar manualmente.",
+  "academic.review.savedWithdrawal": "Se han aplicado los cambios. La reseña sigue retirada.",
+  "academic.review.verifiedTeacher": "Docente verificado",
+  "academic.review.republish": "Volver a publicar",
+  "academic.review.requestWithdrawal": "Solicitar la retirada",
+  "academic.review.requestWithdrawalConfirm": "Ya ha vencido el plazo para retirar la reseña directamente. ¿Quieres solicitar su retirada? Seguirá publicada hasta que se apruebe la solicitud.",
+  "academic.teacherNotes.confirmDelete": "¿Quieres eliminar las notas oficiales que publicaste como docente de este curso?",
+  "academic.review.saveWithdrawn": "Aplicar cambios a la reseña retirada",
+  "academic.review.republishConfirm": "¿Quieres volver a enviar esta reseña retirada?",
+  "academic.review.deleteConfirm": "¿Quieres eliminar esta reseña o respuesta?"
 }

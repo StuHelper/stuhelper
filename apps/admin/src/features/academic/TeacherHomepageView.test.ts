@@ -134,8 +134,17 @@ it('H2: loads, preserves, edits, deduplicates, and submits fields_customized all
     const saveBtn = [...host.querySelectorAll('button')].find((b) =>
       b.textContent?.includes(admin['zh-CN']['page.teacherHomepage.allowlist.save']),
     )!
+    const hashes = host.querySelector<HTMLTextAreaElement>('[data-testid="excluded-photos"]')!
+    hashes.value = 'invalid'
+    hashes.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(saveBtn.disabled).toBe(true)
+    hashes.value = 'a'.repeat(64) + '\n' + 'A'.repeat(64)
+    hashes.dispatchEvent(new Event('input'))
+    await nextTick()
     saveBtn.click()
     await vi.waitFor(() => expect(allowlistPuts).toHaveLength(1))
+    expect(allowlistPuts[0]?.excluded_photo_sha256s).toEqual(['a'.repeat(64)])
     expect(allowlistPuts[0]).toMatchObject({
       fields_customized: true,
       allowed_domains: ['faculty.example.edu', 'cs.example.edu'],

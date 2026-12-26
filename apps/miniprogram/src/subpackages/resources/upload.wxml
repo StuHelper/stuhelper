@@ -7,9 +7,10 @@
       <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
         <t-form-item name="title" label="{{msg['resources.name']}}"><t-input value="{{form.title}}" data-field="title" bind:change="change"/></t-form-item>
         <t-textarea placeholder="{{msg['resources.description']}}" value="{{form.description}}" data-field="description" bind:change="change" autosize/>
-        <t-form-item name="q" label="{{msg['browse.searchCourses']}}"><t-input value="{{form.q}}" data-field="q" bind:change="change"/></t-form-item>
-        <t-button data-action="search" bind:tap="act" size="small">{{msg['common.search']}}</t-button>
-        <t-radio-group value="{{form.course}}" options="{{model.courses}}" data-field="course" bind:change="change"/>
+        <t-radio-group value="{{form.access}}" options="{{model.levels}}" data-field="access" bind:change="change"/>
+        <t-form-item wx:if="{{!model.locked}}" name="q" label="{{msg['browse.searchCourses']}}"><t-input value="{{form.q}}" data-field="q" bind:change="change"/></t-form-item>
+        <t-button wx:if="{{!model.locked}}" data-action="search" bind:tap="act" size="small">{{msg['common.search']}}</t-button>
+        <t-radio-group disabled="{{model.locked}}" value="{{form.course}}" options="{{model.courses}}" data-field="course" bind:change="change"/>
         <text class="title">{{msg['resources.category']}}</text>
         <t-radio-group value="{{form.category}}" options="{{model.categories}}" data-field="category" bind:change="change"/>
         <text class="title">{{msg['resources.origin']}}</text>
@@ -30,7 +31,7 @@
     </view>
     <view class="card">
       <t-button data-action="choose" bind:tap="act" size="small">{{msg['resources.files']}}</t-button>
-      <text wx:for="{{model.files}}" wx:key="*this">{{item}}</text>
+      <t-cell wx:for="{{model.files}}" wx:key="*this" title="{{item}}" note="{{msg['common.remove']}}" data-action="remove" data-index="{{index}}" bind:tap="act"/>
       <t-progress percentage="{{model.progress || 0}}"/>
       <t-button data-action="submit" bind:tap="act" size="small" theme="primary" disabled="{{!model.files.length || (form.origin==='original' && (!model.license || !flags.accepted))}}">{{msg['common.submit']}}</t-button>
     </view>

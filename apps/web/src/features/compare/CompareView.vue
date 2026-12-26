@@ -2,7 +2,9 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Scale, Trash2, X } from 'lucide-vue-next'
-import { errorCode, useFormat, useRuntime, useScopedQuery } from '@stuhelper/vue-core'
+import { useAccess } from '../account/access'
+import { askConfirm } from '../../shared/ui/confirm'
+import { useScopedMutation, errorCode, useFormat, useRuntime, useScopedQuery } from '@stuhelper/vue-core'
 import EmptyState from '../../shared/ui/EmptyState.vue'
 import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
 import PageHeader from '../../shared/ui/PageHeader.vue'
@@ -12,7 +14,18 @@ import { useCompareStore, useRecentCourses } from './state'
 
 const { t } = useI18n()
 const format = useFormat()
-const { activeSchool } = useRuntime()
+const { activeSchool, client, sessionEpoch } = useRuntime()
+const { recent: localRecent } = useAccess()
+const clearRecent = useScopedMutation(async (http) => {
+  const epoch = sessionEpoch.value
+  await http.api().DELETE('/api/v1/me/recent-courses')
+  if (epoch !== sessionEpoch.value) return
+  localRecent.value = localRecent.value.filter((item) => item.kind !== 'course')
+  await client.invalidateQueries({ queryKey: ['recent-courses', epoch] })
+})
+async function confirmClear() {
+  if (await askConfirm(t('compare.clearRecentConfirm'))) clearRecent.mutate()
+}
 const compare = useCompareStore()
 const recent = useRecentCourses(() => activeSchool.value)
 
@@ -137,7 +150,13 @@ const series = computed<RadarSeries[]>(() =>
     </template>
 
     <section v-if="recent.data.value?.length" class="section stack-sm">
-      <h2 class="d-title">{{ t('compare.recentCourses') }}</h2>
+      <div class="row-between">
+        <h2 class="d-title">{{ t('compare.recentCourses') }}</h2>
+        <button class="btn btn-sm" :disabled="clearRecent.isPending.value" @click="confirmClear">
+          {{ t('compare.clearRecent') }}
+        </button>
+      </div>
+      <ErrorNotice v-if="clearRecent.error.value" :code="errorCode(clearRecent.error.value)" :retryable="false" />
       <ul class="group">
         <li v-for="course in recent.data.value" :key="course.course_id" class="group-row">
           <RouterLink class="group-body" :to="`/courses/${course.short_code}`">

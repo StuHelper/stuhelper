@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import '../../core/ui.dart';
 import '../catalog/catalog.dart';
 
@@ -59,6 +62,18 @@ Widget favorites(BuildContext c) {
       builder: (context, set) {
         final folder = current;
         return StackList([
+          Run(c.tr('favorites.export'), () async {
+            final session = c.session,
+                epoch = session.sessionEpoch,
+                generation = session.sensitive.value;
+            final export = await exportAllFavorites(api);
+            if (!c.mounted ||
+                epoch != session.sessionEpoch ||
+                generation != session.sensitive.value) {
+              return;
+            }
+            await session.files.open(Stream.value(export), 'application/json');
+          }),
           Run(c.tr('favorites.create'), () async {
             final name = await prompt(c, c.tr('favorites.name'));
             if (name == null || !c.mounted) return;
@@ -196,4 +211,29 @@ Widget favorites(BuildContext c) {
       },
     );
   });
+}
+
+Future<Uint8List> exportAllFavorites(ApiClient api) async {
+  final items = <ExportedFavoriteItem>[];
+  final folders = <String, ExportedFavoriteFolder>{};
+  final cursors = <String>{};
+  DateTime? exportedAt;
+  String? after;
+  do {
+    final page = await api.exportFavorites(afterId: after);
+    exportedAt ??= page.exportedAt;
+    for (final folder in page.folders) {
+      folders[folder.id] = folder;
+    }
+    items.addAll(page.items);
+    after = page.nextAfterId;
+    if (after != null && !cursors.add(after)) throw const FormatException();
+  } while (after != null && after.isNotEmpty);
+  return utf8.encode(
+    jsonEncode({
+      'exported_at': exportedAt.toIso8601String(),
+      'folders': folders.values.toList(),
+      'items': items,
+    }),
+  );
 }

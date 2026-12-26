@@ -1,4 +1,4 @@
-import type { components } from '@stuhelper/client-core'
+import type { components, paths } from '@stuhelper/client-core'
 import { useScopedMutation, useScopedQuery } from '@stuhelper/vue-core'
 import type { Scope } from '../../shared/scope'
 
@@ -57,7 +57,8 @@ export function useBind() {
   })
 }
 
-export function useAudit(query: () => Scope & { cursor: string }) {
+type AuditQuery = NonNullable<paths['/api/v1/admin/audit-logs']['get']['parameters']['query']>
+export function useAudit(query: () => AuditQuery) {
   return useScopedQuery(
     'audit',
     async (api) =>

@@ -10,5 +10,7 @@
   "compare.tableTitle": "Сравнительная таблица",
   "compare.dimension": "Критерий",
   "compare.sampleCount": "Число отзывов",
-  "compare.recentCourses": "Недавно просмотренные курсы"
+  "compare.recentCourses": "Недавно просмотренные курсы",
+  "compare.clearRecent": "Очистить историю просмотра курсов",
+  "compare.clearRecentConfirm": "Очистить историю просмотра курсов всех учебных заведений?"
 }

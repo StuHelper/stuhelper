@@ -10,5 +10,7 @@
   "compare.tableTitle": "分项均值明细",
   "compare.dimension": "维度",
   "compare.sampleCount": "评价样本数",
-  "compare.recentCourses": "最近浏览课程"
+  "compare.recentCourses": "最近浏览课程",
+  "compare.clearRecent": "清空最近浏览课程",
+  "compare.clearRecentConfirm": "确定清空所有学校的课程浏览记录吗？"
 }

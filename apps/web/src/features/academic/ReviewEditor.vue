@@ -291,7 +291,7 @@ watch(
         </div>
       </div>
 
-      <div v-if="!inline" class="form-row">
+      <div v-if="!inline && !teacherReply" class="form-row">
         <span class="row-label" aria-hidden="true">{{ t('academic.editor.sections.identity') }}</span>
         <div class="row-control">
           <label class="check switch">
@@ -334,9 +334,10 @@ watch(
         <input v-model="signed" :disabled="locked" type="checkbox" />
         <span>{{ t('academic.editor.signed') }}</span>
       </label>
-      <span v-if="teacherReply" class="inline-identity">
+      <label v-if="teacherReply" class="check switch inline-identity">
+        <input type="checkbox" checked disabled />
         {{ t('academic.editor.officialTeacherReply') }}
-      </span>
+      </label>
       <button
         class="btn btn-primary"
         type="submit"

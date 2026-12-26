@@ -3,6 +3,13 @@
   <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
   <view class="stack" wx:if="{{active}}">
     <include src="../../components/status.wxml"/>
+    <view class="card" wx:if="{{model.next.date}}">
+      <text class="title">{{msg['schedule.nextClassDay']}} · {{model.next.date}} · {{model.next.time_zone}}</text>
+      <text wx:for="{{model.next.items}}" wx:key="starts_at">{{item.start_period}}–{{item.end_period}} · {{item.course_name}} · {{item.location}}</text>
+    </view>
+    <text wx:elif="{{model.next.state==='empty'}}">{{msg['schedule.noUpcoming']}}</text>
+    <text wx:elif="{{model.next.state==='unavailable'}}">{{msg['schedule.nextUnavailable']}}</text>
+    <t-button size="small" wx:if="{{model.hasTimetable}}" data-action="calendar" bind:tap="act">{{msg['schedule.exportIcs']}}</t-button>
     <view class="card" wx:if="{{model.terms && model.terms.length}}">
       <text class="title">{{msg['schedule.term']}}</text>
       <t-radio-group value="{{form.term}}" options="{{model.terms}}" data-field="term" data-action="pickTerm" bind:change="change"/>

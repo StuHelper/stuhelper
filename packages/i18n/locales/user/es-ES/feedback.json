@@ -24,5 +24,7 @@
   "feedback.states.new": "Nuevo",
   "feedback.states.processing": "En proceso",
   "feedback.states.resolved": "Resuelto",
-  "feedback.states.spam": "Spam"
+  "feedback.states.spam": "Contenido no deseado",
+  "feedback.attachmentRejected": "El archivo adjunto no ha superado la comprobación.",
+  "feedback.attachmentUnavailable": "Este archivo adjunto no se puede descargar por el momento."
 }

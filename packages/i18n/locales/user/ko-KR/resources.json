@@ -57,5 +57,10 @@
   "resources.confirmWithdrawWithDraftDetail": "게시된 자료를 철회하면서 \"{title}\"의 미제출 초안과 해당 초안 전용 첨부 파일도 영구 삭제됩니다.",
   "resources.withdrawEdit": "수정 제출 취소",
   "resources.withdrawPublication": "게시 철회",
-  "resources.withdrawWithDraft": "철회 및 초안 삭제"
+  "resources.withdrawWithDraft": "철회 및 초안 삭제",
+  "resources.access": "공개 범위",
+  "resources.public": "공개",
+  "resources.restricted": "제한됨",
+  "resources.selectBatches": "한 번에 최대 50개 파일, 총 2 GiB까지 압축할 수 있습니다. 파일을 나눠 선택하고 다운로드해 주세요.",
+  "resources.receipt": "접수되었습니다. 심사 결과는 메시지로 알려드립니다. 접수 번호"
 }

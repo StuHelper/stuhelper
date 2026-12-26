@@ -10,12 +10,28 @@
       </view>
       <text>{{model.resource.course_name}} · {{model.resource.uploader}}</text>
       <text>{{model.resource.version.description}}</text>
-      <t-button data-action="save" bind:tap="act" size="small">{{msg['favorites.add']}}</t-button>
+      <text>{{msg['resources.'+model.resource.state]}} · {{msg['resources.'+model.resource.version.access]}}</text>
+      <text wx:if="{{model.resource.version.decision_reason}}">{{model.resource.version.decision_reason}}</text>
+      <t-button wx:if="{{model.canEdit}}" data-route="upload" data-code="{{model.resource.short_code}}" data-school="{{model.resource.school}}" bind:tap="link" size="small">{{msg['resources.edit']}}</t-button>
+      <t-button wx:if="{{model.canWithdraw}}" data-action="withdraw" data-confirm="{{model.withdrawConfirm}}" bind:tap="act" size="small">{{msg['resources.withdraw']}}</t-button>
+      <t-button wx:if="{{model.resource.mine && model.resource.state==='draft'}}" data-action="remove" data-confirm="resources.confirmDelete" bind:tap="act" size="small" theme="danger">{{msg['resources.delete']}}</t-button>
+      <t-button wx:if="{{model.resource.state==='published'}}" data-action="save" bind:tap="act" size="small">{{msg['favorites.add']}}</t-button>
     </view>
     <view class="card" wx:for="{{model.resource.version.files}}" wx:key="id">
       <text>{{item.display_name}}</text>
       <text class="muted">{{item.mime_type}} · {{item.size_bytes}} B</text>
-      <t-button data-action="download" bind:tap="act" size="small" data-id="{{item.id}}" theme="primary">{{msg['resources.download']}}</t-button>
+      <t-switch wx:if="{{model.canDownload && model.resource.version.files.length>1}}" value="{{flags[item.id]}}" data-field="{{item.id}}" data-action="selection" bind:change="change"/>
+      <t-button wx:if="{{model.canDownload}}" data-action="download" bind:tap="act" size="small" data-id="{{item.id}}" theme="primary">{{msg['resources.download']}}</t-button>
+    </view>
+    <view wx:if="{{model.canDownload && model.resource.version.files.length>1}}" class="card">
+      <text wx:if="{{model.batch || model.over}}">{{msg['resources.selectBatches']}}</text>
+      <t-button disabled="{{model.over || model.count<2}}" data-action="zip" bind:tap="act">{{msg['resources.zip']}} ({{model.count}})</t-button>
+    </view>
+    <view wx:if="{{model.request}}" class="card">
+      <text class="title">{{msg['resources.'+model.request]}}</text>
+      <t-radio-group wx:if="{{model.request==='report'}}" options="{{model.categories}}" value="{{form.category}}" data-field="category" bind:change="change"/>
+      <t-textarea autosize placeholder="{{msg['resources.reason']}}" value="{{form.reason}}" data-field="reason" bind:change="change"/>
+      <t-button disabled="{{!form.reason}}" size="small" data-action="request" data-kind="{{model.request}}" bind:tap="act">{{msg['common.submit']}}</t-button>
     </view>
     <include src="../../components/feedback.wxml"/>
   </view>

@@ -27,5 +27,8 @@
   "schedule.lessonLabel": "{course}，{day} 第 {start}-{end} 节，地点：{location}",
   "schedule.allDays": "全部",
   "schedule.periodsRange": "第 {start}-{end} 节",
-  "schedule.weeksLabel": "第 {weeks} 周"
+  "schedule.weeksLabel": "第 {weeks} 周",
+  "schedule.nextClassDay": "下一个上课日",
+  "schedule.noUpcoming": "暂无后续课程。",
+  "schedule.nextUnavailable": "当前无法确定下一个上课日，请查看课表。"
 }

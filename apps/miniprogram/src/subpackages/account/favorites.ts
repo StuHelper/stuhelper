@@ -35,6 +35,25 @@ Page(
     const ids = () => Object.keys(v.flags).filter((k) => v.flags[k])
     return {
       load,
+      async exportAll({ mode }) {
+        let after_id: string | undefined
+        let result: Schema['FavoriteExport'] | undefined
+        do {
+          const page: Schema['FavoriteExport'] = (
+            await api().GET('/api/v1/favorites/export', {
+              params: { query: { after_id } },
+              signal: v.signal,
+            })
+          ).data!
+          if (!result) result = { folders: page.folders, items: [], exported_at: page.exported_at }
+          result.items.push(...page.items)
+          after_id = page.next_after_id
+        } while (after_id)
+        v.signal.throwIfAborted()
+        const data = JSON.stringify(result, null, 2)
+        if (mode === 'copy') await wx.setClipboardData({ data })
+        else await v.files.share('favorites.json', data)
+      },
       list: refresh,
       more: () => list(true),
       conflict: load,

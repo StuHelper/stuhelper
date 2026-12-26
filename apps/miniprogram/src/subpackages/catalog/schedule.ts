@@ -20,6 +20,13 @@ Page(
     }
 
     async function loadSchedule() {
+      if (school) {
+        const next = await api()
+          .GET('/api/v1/me/next-class-day', { params: { query: { school } } })
+          .then((result) => result.data)
+          .catch(() => ({ state: 'unavailable' }))
+        v.set({ next })
+      }
       if (!school || !termId) {
         items = []
         timetable = undefined
@@ -53,6 +60,16 @@ Page(
         })
         v.fill({ term: termId, day: dayFilter, q: '' })
         await loadSchedule()
+      },
+      async calendar() {
+        if (!termId || !timetable) return
+        const { data } = await api().GET('/api/v1/me/schedule/terms/{term_id}/calendar.ics', {
+          params: { path: { term_id: termId } },
+          parseAs: 'arrayBuffer',
+          signal: v.signal,
+        })
+        v.signal.throwIfAborted()
+        await v.files.share('StuHelper.ics', data!)
       },
       async pickTerm() {
         termId = v.form.term || ''

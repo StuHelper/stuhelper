@@ -1,4 +1,4 @@
-import { HttpError, type components, type HttpClient } from '@stuhelper/client-core'
+import { HttpError, type components, type HttpClient, type ClientExtension, type NotificationTarget } from '@stuhelper/client-core'
 import {
   type MutationInput,
   useRuntime,
@@ -127,7 +127,8 @@ export function useUpdatePreferences() {
 }
 
 export function targetRoute(
-  n: Pick<Notification, 'target_status' | 'target_kind' | 'target_id' | 'target_code'>,
+  n: NotificationTarget,
+  extensions: readonly ClientExtension[] = [],
 ) {
   if (n.target_status === 'unavailable') return null
   const owner = n.target_status === 'owner_only'
@@ -158,4 +159,9 @@ export function targetRoute(
     case 'feedback_ticket':
       return '/me/feedback'
   }
+  for (const extension of extensions) {
+    const to = extension.notificationRoute?.(n)
+    if (to) return to
+  }
+  return null
 }

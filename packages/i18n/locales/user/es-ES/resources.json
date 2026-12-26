@@ -57,5 +57,10 @@
   "resources.confirmWithdrawWithDraftDetail": "Al retirar el recurso publicado también se eliminarán permanentemente el borrador sin enviar de \"{title}\" y sus archivos exclusivos.",
   "resources.withdrawEdit": "Cancelar envío de edición",
   "resources.withdrawPublication": "Retirar publicación",
-  "resources.withdrawWithDraft": "Retirar y descartar borrador"
+  "resources.withdrawWithDraft": "Retirar y descartar borrador",
+  "resources.access": "Quién puede acceder al recurso",
+  "resources.public": "Público",
+  "resources.restricted": "Restringido",
+  "resources.selectBatches": "Cada archivo comprimido admite hasta 50 archivos y un máximo de 2 GiB en total. Selecciona y descarga los archivos por lotes más pequeños.",
+  "resources.receipt": "Solicitud enviada. Te enviaremos el resultado por mensaje. Número de referencia"
 }

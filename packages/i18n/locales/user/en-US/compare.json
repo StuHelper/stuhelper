@@ -10,5 +10,7 @@
   "compare.tableTitle": "Dimension Breakdown",
   "compare.dimension": "Dimension",
   "compare.sampleCount": "Review count",
-  "compare.recentCourses": "Recently viewed courses"
+  "compare.recentCourses": "Recently viewed courses",
+  "compare.clearRecent": "Clear recently viewed courses",
+  "compare.clearRecentConfirm": "Clear your course browsing history for all schools?"
 }

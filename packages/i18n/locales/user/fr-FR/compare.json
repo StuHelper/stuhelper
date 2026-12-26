@@ -8,7 +8,9 @@
   "compare.empty": "Aucun élément ajouté. Ouvrez une fiche de cours ou d’enseignant pour l’ajouter.",
   "compare.radarTitle": "Radar à 5 dimensions",
   "compare.tableTitle": "Détail des critères",
-  "compare.dimension": "Dimension",
+  "compare.dimension": "Critère de comparaison",
   "compare.sampleCount": "Nombre d’avis",
-  "compare.recentCourses": "Cours récemment consultés"
+  "compare.recentCourses": "Cours récemment consultés",
+  "compare.clearRecent": "Effacer les cours consultés récemment",
+  "compare.clearRecentConfirm": "Effacer l’historique des cours consultés dans tous les établissements ?"
 }

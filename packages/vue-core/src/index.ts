@@ -47,21 +47,32 @@ type User = components['schemas']['Principal']
 export interface AppOptions {
   extensions?: ClientExtension[]
 }
-export function hasPermission(user: User | undefined, permission: string, globalOnly?: boolean) {
-  if (!user) return false
-  if (user.is_super_admin) return true
-  if (!globalOnly) return user.permissions.includes(permission)
-  return user.grants.some(
-    (g) =>
-      g.permission === permission &&
-      g.school === '*' &&
-      g.campus === '*' &&
-      g.module === '*' &&
-      g.group_id === '*',
+type Grant = components['schemas']['Grant']
+export type GrantScope = Partial<Omit<Grant, 'permission'>> & { school_slug?: string }
+
+// Omitted dimensions request the entire dimension. A narrower grant cannot
+// authorize that request, even when another grant covers a different axis.
+export function hasGrant(user: User | undefined, permission: string, scope: GrantScope = {}) {
+  if (!user || (scope.school && scope.school_slug && scope.school !== scope.school_slug)) return false
+  const target = { ...scope, school: scope.school ?? scope.school_slug }
+  return user.is_super_admin || user.grants.some((g) => grantCovers(g, permission, target))
+}
+
+export function hasSchoolGrant(user: User | undefined, permission: string, school?: string) {
+  if (school !== undefined) return hasGrant(user, permission, { school })
+  return !!user && (
+    user.is_super_admin ||
+    user.grants.some((g) => !!g.school && grantCovers(g, permission, { school: g.school }))
   )
+}
+
+export function hasPermission(user: User | undefined, permission: string, globalOnly?: boolean) {
+  if (globalOnly) return hasGrant(user, permission)
+  return !!user && (user.is_super_admin || user.permissions.includes(permission))
 }
 export function routeAllowed(meta: RouteMeta, user?: User, capabilities: string[] = []) {
   return (
+    (meta.authorize === undefined || (typeof meta.authorize === 'function' && meta.authorize(user))) &&
     (!meta.member || !!user) &&
     (!meta.permission || hasPermission(user, meta.permission, meta.globalScope)) &&
     (!meta.capability || capabilities.includes(meta.capability))
@@ -223,17 +234,18 @@ export function writeStorage(key: string, value: string) {
     // Ignore blocked storage or full quota in restricted browser contexts.
   }
 }
-function privilegesShrank(previous: User, next: User) {
+function grantCovers(grant: Grant, permission: string, scope: GrantScope) {
   const dimensions = ['school', 'campus', 'module', 'group_id'] as const
+  return grant.permission === permission && dimensions.every(
+    (key) => grant[key] === '*' || (grant[key] !== '' && grant[key] === (scope[key] || '*')),
+  )
+}
+function privilegesShrank(previous: User, next: User) {
   return (
     (previous.is_super_admin && !next.is_super_admin) ||
     previous.permissions?.some((p) => !next.permissions?.includes(p)) ||
     previous.grants?.some(
-      (g) =>
-        !next.grants?.some(
-          (n) =>
-            n.permission === g.permission && dimensions.every((k) => n[k] === '*' || n[k] === g[k]),
-        ),
+      (g) => !next.grants?.some((n) => grantCovers(n, g.permission, g)),
     )
   )
 }
@@ -743,6 +755,7 @@ export function isUncertainMutation(err: unknown) {
 }
 export function useScopedMutation<T extends MutationInput = void, Result = void>(
   fn: (http: HttpClient, input: T, key: string) => Promise<Result>,
+  options: { sensitive?: boolean } = {},
 ) {
   const { http, sessionEpoch } = useRuntime()
   let pending: { fingerprint: string; key: string; epoch: number } | undefined
@@ -752,6 +765,9 @@ export function useScopedMutation<T extends MutationInput = void, Result = void>
     nextCall = { epoch: sessionEpoch.value, signal: http.binarySignal, seq: ++generation }
   }
   const mutation = useMutation({
+    // Do not defer a sensitive action until connectivity returns, or retain
+    // its result after the observer detaches. Keep secrets out of input.
+    ...(options.sensitive ? { networkMode: 'always' as const, retry: false, gcTime: 0 } : {}),
     mutationFn: async (input: T) => {
       const call = nextCall ?? {
         epoch: sessionEpoch.value,

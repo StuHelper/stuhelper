@@ -49,6 +49,7 @@ const emptyForm = (): Schema['Edit'] => ({
   course_id: String(route.query.course_id || ''),
   directory_id: String(route.query.directory_id || '') || undefined,
   origin_kind: 'original',
+  access: 'public',
   attributes: {},
   media_asset_ids: [],
 })
@@ -128,6 +129,7 @@ watch(
       category_id: v.category_id,
       attributes: { ...v.attributes },
       origin_kind: v.origin_kind,
+      access: v.access ?? r.access,
       origin_source: v.origin_source,
       origin_author: v.origin_author,
       origin_license: v.origin_license,
@@ -470,6 +472,13 @@ const errorText = useErrorText()
         <label class="field"
           >{{ t('resources.description')
           }}<textarea class="textarea" v-model="form.description" rows="4" maxlength="5000" />
+        </label>
+        <label class="field">
+          {{ t('resources.access') }}
+          <AppSelect v-model="form.access" class="select" name="resource-access">
+            <option value="public">{{ t('resources.public') }}</option>
+            <option value="restricted">{{ t('resources.restricted') }}</option>
+          </AppSelect>
         </label>
         <TagInput v-model="tags" :label="t('resources.tags')" />
         <label class="field"

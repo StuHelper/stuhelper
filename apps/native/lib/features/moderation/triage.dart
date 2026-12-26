@@ -96,7 +96,9 @@ class _TriageState extends State<ModerationTriageScreen> {
         scopes.firstOrNull ??
         (school: '', campus: '', module: '');
     direct =
-        target != null && (target!.direct(s.user) || !target!.decide(s.user));
+        target != null &&
+        (target!.direct(s.user) ||
+            target!.canReveal(s.user) && !target!.decide(s.user));
     unawaited(load());
   }
 
@@ -445,7 +447,7 @@ class _TriageState extends State<ModerationTriageScreen> {
                       if (option.campus.isNotEmpty) option.campus,
                       option.module.isEmpty
                           ? c.tr('common.all')
-                          : c.tr('capability.${option.module}'),
+                          : moderationModuleLabel(c, option.module),
                     ].join(' · '),
                 },
                 (value) {
@@ -543,7 +545,7 @@ class _TriageState extends State<ModerationTriageScreen> {
             ]),
         ],
       ),
-      bottomNavigationBar: !canAct
+      bottomNavigationBar: !canAct || direct && actions.isEmpty
           ? null
           : SafeArea(
               child: Wrap(
@@ -583,4 +585,17 @@ class _TriageState extends State<ModerationTriageScreen> {
             ),
     );
   }
+}
+
+String moderationModuleLabel(BuildContext c, String module) {
+  final keys = {
+    'reviews': 'quick.modules.reviews',
+    'community': 'quick.modules.community',
+    'resources': 'quick.modules.resources',
+    'groups': 'quick.modules.groups',
+    'profiles': 'quick.modules.profiles',
+    'teacher_homepage': 'quick.modules.teacher_homepage',
+    for (final extension in c.extensions) ...extension.moderationModuleKeys,
+  };
+  return c.tr(keys[module] ?? 'capability.moderation');
 }

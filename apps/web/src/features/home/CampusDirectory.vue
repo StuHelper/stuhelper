@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import NextClassDay from '../academic/NextClassDay.vue'
 import { useRecentCourses } from '../academic/api'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -73,6 +74,7 @@ function search() {
     </header>
 
     <HomeShortcuts :school="slug" />
+    <NextClassDay v-if="principal && slug && has('catalog')" :school="slug" />
 
     <div class="d-grid">
       <section class="d-span-7 stack" style="order: 1" aria-labelledby="h-hot">

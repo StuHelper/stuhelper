@@ -57,5 +57,10 @@
   "resources.confirmWithdrawWithDraftDetail": "Le retrait de la ressource publiée supprimera aussi définitivement le brouillon non soumis de « {title} » et ses fichiers exclusifs.",
   "resources.withdrawEdit": "Annuler l'envoi",
   "resources.withdrawPublication": "Retirer la publication",
-  "resources.withdrawWithDraft": "Retirer et supprimer le brouillon"
+  "resources.withdrawWithDraft": "Retirer et supprimer le brouillon",
+  "resources.access": "Qui peut accéder à cette ressource",
+  "resources.public": "Accès public",
+  "resources.restricted": "Accès restreint",
+  "resources.selectBatches": "Chaque archive peut contenir jusqu’à 50 fichiers pour un total de 2 Gio maximum. Sélectionnez et téléchargez les fichiers par petits lots.",
+  "resources.receipt": "Demande envoyée. Vous recevrez le résultat par message. Numéro de référence"
 }

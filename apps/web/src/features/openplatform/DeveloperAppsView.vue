@@ -10,6 +10,7 @@ import MutationNotice from '../../shared/ui/MutationNotice.vue'
 import { useToast } from '../../shared/ui/toast'
 import OneTimeSecretBox from './OneTimeSecretBox.vue'
 import AppFormSheet from './AppFormSheet.vue'
+import AppNoticesSheet from './AppNoticesSheet.vue'
 import AppWebhooksSheet from './AppWebhooksSheet.vue'
 import {
   useAppAction,
@@ -44,6 +45,7 @@ const actionLocked = computed(() => appAction.isPending.value || actionUncertain
 
 const formOpen = ref(false)
 const editTarget = ref<OAuthApp | null>(null)
+const noticesTarget = ref<OAuthApp | null>(null)
 const hooksTarget = ref<OAuthApp | null>(null)
 const revealedSecret = ref<{ label: string; value: string } | null>(null)
 const replayNotice = ref(false)
@@ -52,6 +54,7 @@ watch(sessionEpoch, () => {
   formOpen.value = false
   editTarget.value = null
   hooksTarget.value = null
+  noticesTarget.value = null
   revealedSecret.value = null
   replayNotice.value = false
 })
@@ -162,6 +165,9 @@ function retryAppAction() {
                 </div>
               </div>
               <div class="op-actions">
+                <button class="btn btn-sm" type="button" @click="noticesTarget = item">
+                  {{ t('openPlatform.notices.title') }}
+                </button>
                 <button
                   v-if="item.state !== 'revoked'"
                   class="btn btn-sm"
@@ -237,6 +243,12 @@ function retryAppAction() {
       @saved="onFormSaved"
     />
 
+    <AppNoticesSheet
+      v-if="noticesTarget"
+      :key="noticesTarget.id"
+      :app="noticesTarget"
+      @close="noticesTarget = null"
+    />
     <AppWebhooksSheet
       v-if="hooksTarget"
       :key="hooksTarget.id"

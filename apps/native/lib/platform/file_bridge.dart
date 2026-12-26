@@ -30,6 +30,7 @@ class TemporaryFiles {
   int _generation = 0;
   static const formats = {
     'application/zip': 'zip',
+    'application/json': 'json',
     'application/pdf': 'pdf',
     'application/msword': 'doc',
     'application/vnd.ms-excel': 'xls',

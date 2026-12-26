@@ -1,3 +1,4 @@
+import { HttpError } from '@stuhelper/client-core'
 import { computed, ref } from 'vue'
 import { useReviewAPI, type Review, type Schema } from './api'
 import { errorCode, useScopedMutation } from '@stuhelper/vue-core'
@@ -13,16 +14,30 @@ export function useReviewActions(
 ) {
   const { t } = useI18n()
   const api = useReviewAPI()
+  const readingGateSlug = ref('')
   const write = useScopedMutation<Schema['ReviewAction'] | Schema['PatchReviewInputBody']>(
     async (_, body, key) => {
       const review = props.review
       if ('action' in body) {
-        const res = await api.act(review.short_code, body, key)
+        const res = await api.act(review.short_code, body, key).catch((err: unknown) => {
+          if (body.action === 'republish' && review.kind === 'course' &&
+            err instanceof HttpError && err.code === 'reading_required') {
+            readingGateSlug.value = err.meta?.readingSlug ?? 'review-faq'
+          }
+          throw err
+        })
         if (body.action === 'append') {
           appendBody.value = ''
           success.value = t(res.state === 'published' ? 'academic.editor.published' : 'academic.editor.pending')
         }
-        if (body.action === 'withdraw') removed(review.id)
+        if (body.action === 'withdraw') {
+          if (res.state === 'withdrawn') removed(review.id)
+          else success.value = t('academic.review.requestSent')
+        }
+        if (body.action === 'save_withdrawn' || body.action === 'republish') {
+          success.value = t(body.action === 'save_withdrawn' ? 'academic.review.savedWithdrawal'
+            : res.state === 'published' ? 'academic.editor.published' : 'academic.editor.pending')
+        }
         if (body.action === 'report') success.value = t('academic.review.reportSent')
         if (body.action.startsWith('request') || body.action === 'appeal')
           success.value = t('academic.review.requestSent')
@@ -31,7 +46,7 @@ export function useReviewActions(
       }
       panel.value = ''
       confirming.value = false
-      await api.invalidate(!('action' in body) || body.action === 'withdraw')
+      await api.invalidate(!('action' in body) || body.action === 'withdraw' || body.action === 'republish')
     },
   )
   const voting = useScopedMutation<-1 | 0 | 1>(async (_, vote) => {
@@ -94,7 +109,10 @@ export function useReviewActions(
     const kind = panel.value
     if (!kind) return
     if (kind === 'edit') {
-      if (proposed.value.trim())
+      if (!proposed.value.trim()) return
+      if (props.review.state === 'withdrawn')
+        act({ action: 'save_withdrawn', input: { body: proposed.value } })
+      else
         write.mutate({ body: proposed.value, expected_revision: props.review.revision })
       return
     }
@@ -109,6 +127,7 @@ export function useReviewActions(
   }
   return {
     write,
+    readingGateSlug,
     voting,
     vote: voting.mutate,
     panel,

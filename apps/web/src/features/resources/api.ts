@@ -91,6 +91,10 @@ export function useResourceOptions(course: () => string) {
     },
   }
 }
+export function packageTooLarge(files: Pick<Schema['ResourceFile'], 'size_bytes'>[]) {
+  return files.length > 50 || files.reduce((sum, file) => sum + file.size_bytes, 0) > 2 * 1024 ** 3
+}
+
 export function download(path: string) {
   const link = document.createElement('a')
   link.download = ''

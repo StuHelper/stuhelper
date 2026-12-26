@@ -1,4 +1,7 @@
 import '../features/account/account.dart';
+import '../features/account/grants.dart';
+import '../features/catalog/compare.dart';
+import '../features/feedback/tickets.dart';
 import '../features/auth/login.dart';
 import '../features/legal/reading.dart';
 import '../features/campus/home.dart';
@@ -35,6 +38,14 @@ class AppRouteMeta {
         capability != null && !s.capabilities.contains(capability)) {
       return false;
     }
+    return permits(p, permission, globalScope: globalScope);
+  }
+
+  static bool permits(
+    Principal? p,
+    String? permission, {
+    required bool globalScope,
+  }) {
     if (permission == null || p?.isSuperAdmin == true) return true;
     return p?.grants.any(
           (g) =>
@@ -168,6 +179,47 @@ final routes = <String, AppRouteMeta>{
     titleKey: 'groups.title',
     capability: 'groups',
     view: group,
+  ),
+  'grants': const AppRouteMeta(
+    titleKey: 'openPlatform.authorizedApps.title',
+    menu: true,
+    capability: 'open_platform',
+    view: grants,
+  ),
+  'recentCourses': const AppRouteMeta(
+    titleKey: 'compare.recentCourses',
+    menu: true,
+    capability: 'catalog',
+    view: recentCourses,
+  ),
+  'compare': AppRouteMeta(
+    titleKey: 'compare.title',
+    menu: true,
+    school: true,
+    capability: 'reviews',
+    view: (_) => const CourseCompare(),
+  ),
+  'reviewVotes': const AppRouteMeta(
+    titleKey: 'me.reviewVotes',
+    menu: true,
+    capability: 'reviews',
+    view: reviewVotes,
+  ),
+  'myReview': const AppRouteMeta(
+    titleKey: 'me.reviews',
+    capability: 'reviews',
+    view: myReview,
+  ),
+  'feedback': const AppRouteMeta(
+    titleKey: 'feedback.title',
+    menu: true,
+    capability: 'feedback',
+    view: feedbackTickets,
+  ),
+  'feedbackDetail': const AppRouteMeta(
+    titleKey: 'feedback.detailTitle',
+    capability: 'feedback',
+    view: feedbackDetail,
   ),
   'favorites': const AppRouteMeta(
     titleKey: 'favorites.title',

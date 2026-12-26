@@ -41,5 +41,11 @@
   "page.timetable.offerings.editSchedules": "编辑排课",
   "page.timetable.offerings.saved": "修改已保存。",
   "page.timetable.offerings.roleInstructor": "主讲",
-  "page.timetable.offerings.roleAssistant": "助教"
+  "page.timetable.offerings.roleAssistant": "助教",
+  "page.timetable.offerings.department_id": "开课院系",
+  "page.timetable.offerings.category_id": "课程分类",
+  "page.timetable.offerings.nature_id": "课程性质",
+  "page.timetable.offerings.externalRef": "外部编号",
+  "page.timetable.offerings.active": "启用",
+  "page.timetable.offerings.inactive": "停用"
 }

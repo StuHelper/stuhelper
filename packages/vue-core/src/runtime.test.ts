@@ -10,6 +10,8 @@ import {
   createStuHelperRouter,
   matchedRoute,
   routeAllowed,
+  hasGrant,
+  hasSchoolGrant,
   errorKey,
   useSession,
   useTheme,
@@ -1069,6 +1071,23 @@ describe('runtime boundaries', () => {
     consent_required: false,
     closure_effective_at: null,
   }
+  it('requires one covering grant, including every resource dimension', () => {
+    const broad = { ...user, is_super_admin: false, grants: [{ ...grant, module: '*' }] }
+    expect(hasSchoolGrant(broad, grant.permission)).toBe(true)
+    expect(hasGrant(broad, grant.permission, { school_slug: 'east' })).toBe(true)
+    expect(hasGrant(broad, grant.permission, { school: 'west' })).toBe(false)
+    const scoped = { ...broad, grants: [
+      { ...grant, module: 'a', group_id: 'red' },
+      { ...grant, module: 'b', group_id: 'blue' },
+    ] }
+    const target = { school: 'east', module: 'a', group_id: 'red' }
+    expect(hasSchoolGrant(scoped, grant.permission)).toBe(false)
+    expect(hasGrant(scoped, grant.permission, { ...target, module: 'b' })).toBe(false)
+    expect(hasGrant(scoped, grant.permission, target)).toBe(true)
+    expect(hasGrant(scoped, 'items.write', target)).toBe(false)
+    expect(hasGrant(scoped, grant.permission, { ...target, school_slug: 'west' })).toBe(false)
+    expect(routeAllowed({ title: 'test', authorize: () => false }, scoped)).toBe(false)
+  })
   it.each([
     ['unchanged', user, false],
     ['wider', { ...user, grants: [{ ...grant, school: '*' }] }, false],

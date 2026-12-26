@@ -19,7 +19,7 @@ import ChipScroller from '../../shared/ui/ChipScroller.vue'
 import PagedState from '../../shared/ui/PagedState.vue'
 import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
 import type { Schema } from '../../shared/school'
-import { useResourceOptions, download } from './api'
+import { packageTooLarge, useResourceOptions, download } from './api'
 
 const { t } = useI18n()
 const format = useFormat()
@@ -122,6 +122,11 @@ const grouped = computed(() => {
     groups.get(name)!.push(r)
   }
   return groups
+})
+const overLimit = computed(() => {
+  const ids = new Set(chosen.value)
+  const files = rows.value.flatMap((item) => item.version.files.filter((file) => ids.has(file.id)))
+  return files.length !== ids.size || packageTooLarge(files)
 })
 const zip = useScopedMutation<string[]>(async (http, file_ids, key) => {
   const signal = http.binarySignal
@@ -261,11 +266,12 @@ const zip = useScopedMutation<string[]>(async (http, file_ids, key) => {
         <button
           v-if="chosen.length"
           class="btn btn-primary"
-          :disabled="zip.isPending.value || chosen.length > 50"
+          :disabled="zip.isPending.value || overLimit"
           @click="zip.mutate([...chosen])"
         >
           <Download />{{ t('resources.zip') }} ({{ chosen.length }}/50)
         </button>
+        <p v-if="overLimit" class="notice notice-warning" role="alert">{{ t('resources.selectBatches') }}</p>
         <ErrorNotice v-if="zip.error.value" :code="errorCode(zip.error.value)" :retryable="false" />
         <PagedState
           :status="list.error.value ? 'error' : list.isPending.value ? 'loading' : 'ready'"

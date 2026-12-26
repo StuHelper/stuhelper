@@ -11,5 +11,10 @@
   "page.audit.time": "时间",
   "page.audit.actor": "操作者",
   "page.audit.action": "操作",
-  "page.audit.target": "对象"
+  "page.audit.target": "对象",
+  "page.audit.target_type": "对象类型",
+  "page.audit.target_id": "对象 ID",
+  "page.audit.from": "开始时间（含）",
+  "page.audit.until": "截止时间（不含）",
+  "page.audit.invalidRange": "截止时间须晚于开始时间。"
 }

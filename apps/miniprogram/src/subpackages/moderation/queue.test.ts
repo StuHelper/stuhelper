@@ -314,3 +314,38 @@ it('recovers a 409 with a fresh revision and discards the reveal', async () => {
   expect(state.model).toMatchObject({ author: null })
   page.onUnload()
 })
+
+it('initializes attribution with only author.read and no task list or decision actions', async () => {
+  const request = vi.fn()
+  vi.stubGlobal('wx', { request })
+  const { session } = await import('../../runtime/session')
+  const { screen } = await import('../../runtime/page')
+  const { queue } = await import('./queue')
+  const user = principal()
+  user.grants = user.grants.filter((g) => g.permission === 'community.author.read')
+  session.principal = user
+  session.school = 'east'
+  const state: Record<string, unknown> = {}
+  const page = Object.assign(
+    screen('quick', (v) => queue(v, true)),
+    {
+      query: {},
+      busy: false,
+      setData(patch: Record<string, unknown>) {
+        Object.assign(state, patch)
+      },
+    },
+  )
+  page.onLoad({
+    school: 'east',
+    target_id: id,
+    module: 'community',
+    target: JSON.stringify({ ...scope, id, revision: 1, state: 'published', anonymous: true }),
+  })
+  page.onShow()
+  await vi.waitFor(() =>
+    expect(state.model).toMatchObject({ reveal: true, actions: [], direct: false, decide: false }),
+  )
+  expect(request).not.toHaveBeenCalled()
+  page.onUnload()
+})

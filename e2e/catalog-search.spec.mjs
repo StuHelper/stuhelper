@@ -162,13 +162,13 @@ test('Web • campus, directories, detail, search, private cache and Arabic RTL'
   await noOverflow(page)
   await webTheme(page).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  await page.locator('.tabbar a[href="/search"]').click()
+  await page.locator('.tabbar a[href="/search?school=east"]').click()
+  await expect(page).toHaveURL(web + '/search?school=east')
   await page.locator('.search-filters summary').click()
-  await chooseOption(
-    page,
-    page.locator('.search-filters .app-select-trigger').first(),
-    '东部示例学校',
-  )
+  const schoolFilter = page.locator('.search-filters .app-select-trigger').first()
+  await expect(schoolFilter).toContainText('东部示例学校')
+  await chooseOption(page, schoolFilter, '西部示例学校')
+  await chooseOption(page, schoolFilter, '东部示例学校')
   await chooseOption(
     page,
     page.locator('.search-filters .app-select-trigger').last(),

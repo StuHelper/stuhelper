@@ -5,9 +5,10 @@
     <include src="../../components/status.wxml"/>
     <view class="card">
       <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
-        <t-form-item name="title" label="{{msg['academic.editor.title']}}"><t-input value="{{form.title}}" data-field="title" bind:change="change"/></t-form-item>
-        <t-textarea placeholder="{{msg['academic.editor.body']}}" value="{{form.body}}" data-field="body" bind:change="change" autosize/>
-        <t-cell title="{{msg['academic.editor.signed']}}"><t-switch slot="note" value="{{flags.signed}}" data-field="signed" bind:change="change"/></t-cell>
+        <text class="title">{{msg['academic.kind.'+model.kind]}}</text>
+        <t-form-item wx:if="{{model.kind!=='reply'}}" name="title" label="{{msg['academic.editor.title']}}"><t-input value="{{form.title}}" data-field="title" bind:change="change"/></t-form-item>
+        <t-textarea placeholder="{{msg['academic.editor.body']}}" value="{{form.body}}" maxlength="20000" data-field="body" bind:change="change" autosize/>
+        <t-cell title="{{msg['academic.editor.signed']}}"><t-switch slot="note" disabled="{{model.official}}" value="{{flags.signed}}" data-field="signed" bind:change="change"/></t-cell>
       </t-form>
     </view>
     <view class="card" wx:if="{{!model.edit && model.isCourse}}">
@@ -43,7 +44,8 @@
     </view>
     <view class="row">
       <t-button data-action="save" bind:tap="act" size="small" wx:if="{{!model.edit}}">{{msg['academic.editor.saveDraft']}}</t-button>
-      <t-button data-action="publish" bind:tap="act" size="small" theme="primary">{{msg['academic.editor.publish']}}</t-button>
+      <t-button wx:if="{{model.withdrawn}}" data-action="publish" data-mode="save" bind:tap="act" size="small">{{msg['academic.review.saveWithdrawn']}}</t-button>
+      <t-button data-action="publish" bind:tap="act" size="small" theme="primary">{{model.withdrawn?msg['academic.review.republish']:msg['academic.editor.publish']}}</t-button>
     </view>
     <include src="../../components/feedback.wxml"/>
   </view>

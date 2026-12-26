@@ -10,5 +10,7 @@
   "compare.tableTitle": "項目別平均スコア",
   "compare.dimension": "評価項目",
   "compare.sampleCount": "レビュー数",
-  "compare.recentCourses": "最近閲覧した科目"
+  "compare.recentCourses": "最近閲覧した科目",
+  "compare.clearRecent": "最近見た授業の履歴を消去",
+  "compare.clearRecentConfirm": "すべての学校の授業閲覧履歴を消去しますか？"
 }

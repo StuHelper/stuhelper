@@ -5,18 +5,24 @@ Widget editor(BuildContext c) {
       school = c.school,
       id = c.param('id'),
       kind = c.param('kind'),
-      code = c.param('code'),
+      reviewId = c.param('reviewId'),
       draftId = c.param('draft');
-  final course = kind == 'course';
   return Load<StatefulWidgetBuilder>(
     // Keep the fields in the loaded result so a session recheck or a visit
     // to the reading page can rebuild the parent without losing the draft.
     () async {
-      final review = code.isEmpty ? null : await api.getReview(shortCode: code);
+      final review = reviewId.isEmpty
+          ? null
+          : await api.getMyReview(id: reviewId);
       var draft = draftId.isEmpty
           ? null
           : await api.getReviewDraft(id: draftId);
-      final composer = review != null
+      final reply =
+          review?.kind == ReviewKind.reply ||
+          draft?.kind == ReviewDraftKind.reply;
+      final course = !reply && kind == 'course';
+      final withdrawn = review?.state == ReviewState.withdrawn;
+      final composer = review != null || !course
           ? null
           : await api.getReviewComposer(
               school: school,
@@ -109,6 +115,15 @@ Widget editor(BuildContext c) {
       var sending = false;
       Widget buildForm(BuildContext context, StateSetter set) {
         return StackList([
+          Text(
+            c.tr(
+              reply
+                  ? 'academic.editor.heading.reply'
+                  : course
+                  ? 'academic.editor.heading.course'
+                  : 'academic.editor.heading.mentor',
+            ),
+          ),
           if (course && composer != null) ...[
             Choice(
               c.tr('academic.editor.term'),
@@ -146,11 +161,12 @@ Widget editor(BuildContext c) {
                   s: c.tr('academic.enrollment.status.$s'),
               }, (v) => set(() => enrollment = v)),
           ],
-          Input(
-            c.tr('academic.editor.title'),
-            (v) => title = v,
-            initial: title,
-          ),
+          if (!reply)
+            Input(
+              c.tr('academic.editor.title'),
+              (v) => title = v,
+              initial: title,
+            ),
           Input(
             c.tr('academic.editor.body'),
             (v) => body = v,
@@ -160,7 +176,9 @@ Widget editor(BuildContext c) {
           SwitchListTile(
             value: signed,
             title: Text(c.tr('academic.editor.signed')),
-            onChanged: (v) => set(() => signed = v),
+            onChanged: review?.teacherReply == true
+                ? null
+                : (v) => set(() => signed = v),
           ),
           if (course) ...[
             for (final name in dimensions)
@@ -228,7 +246,13 @@ Widget editor(BuildContext c) {
                     },
             ),
           Run(
-            c.tr('academic.editor.publish'),
+            c.tr(
+              withdrawn
+                  ? 'academic.review.saveWithdrawn'
+                  : review != null
+                  ? 'common.save'
+                  : 'academic.editor.publish',
+            ),
             sending
                 ? null
                 : () async {
@@ -243,13 +267,34 @@ Widget editor(BuildContext c) {
                     set(() => sending = true);
                     try {
                       final values = course ? Ratings.fromJson(ratings) : null;
-                      if (review != null) {
+                      if (review != null && withdrawn) {
+                        await api.actOnReview(
+                          shortCode: review.shortCode,
+                          idempotencyKey: nonce(),
+                          body: ReviewAction(
+                            action: ReviewActionAction.saveWithdrawn,
+                            expectedRevision: review.revision,
+                            input: EditReview(
+                              body: body,
+                              title: reply ? null : title,
+                              signed: signed,
+                              ratings: values,
+                              grade: result(),
+                              assessmentMethod: course && assessment != null
+                                  ? EditReviewAssessmentMethod.fromJson(
+                                      assessment,
+                                    )
+                                  : null,
+                            ),
+                          ),
+                        );
+                      } else if (review != null) {
                         await api.editReview(
-                          shortCode: code,
+                          shortCode: review.shortCode,
                           body: PatchReviewInputBody(
                             expectedRevision: review.revision,
                             body: body,
-                            title: title,
+                            title: reply ? null : title,
                             signed: signed,
                             ratings: values,
                             assessmentMethod: course && assessment != null

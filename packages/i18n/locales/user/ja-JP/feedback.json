@@ -24,5 +24,7 @@
   "feedback.states.new": "未対応",
   "feedback.states.processing": "対応中",
   "feedback.states.resolved": "解決済み",
-  "feedback.states.spam": "スパム"
+  "feedback.states.spam": "スパム",
+  "feedback.attachmentRejected": "添付ファイルが検査に合格しませんでした。",
+  "feedback.attachmentUnavailable": "この添付ファイルは現在ダウンロードできません。"
 }

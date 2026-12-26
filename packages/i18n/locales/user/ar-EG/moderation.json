@@ -21,5 +21,11 @@
   "quick.unpin": "إلغاء التثبيت",
   "quick.lock": "قفل النقاش",
   "quick.unlock": "فتح النقاش",
-  "quick.archive": "أرشفة"
+  "quick.archive": "أرشفة",
+  "quick.modules.reviews": "تقييمات المقررات والمشرفين",
+  "quick.modules.groups": "المجموعات",
+  "quick.modules.community": "المجتمع",
+  "quick.modules.resources": "مواد المقرر",
+  "quick.modules.profiles": "الملفات الشخصية",
+  "quick.modules.teacher_homepage": "الصفحات الرسمية للأساتذة"
 }

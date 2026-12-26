@@ -47,5 +47,6 @@
   "common.save": "保存",
   "common.delete": "删除",
   "common.remove": "移除",
-  "capability.overview": "运营总览"
+  "capability.overview": "运营总览",
+  "common.taskReceipt": "请保存上方回执单号，审核结果将通过消息通知发送。"
 }

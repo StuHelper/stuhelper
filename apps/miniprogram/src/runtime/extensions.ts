@@ -1,4 +1,4 @@
-import type { ChallengeHandler, HttpError } from '@stuhelper/client-core'
+import type { ChallengeHandler, HttpError, NotificationTarget } from '@stuhelper/client-core'
 
 export type MiniProgramClearReason = 'session' | 'denied' | 'access' | 'forbidden' | 'background'
 
@@ -27,7 +27,14 @@ export interface MiniProgramErrorAction {
   message?: string
 }
 
+export type { NotificationTarget } from '@stuhelper/client-core'
+export interface Destination {
+  route: string
+  params?: Record<string, string>
+}
 export interface MiniProgramExtension {
+  authEntries?: MiniProgramMeEntry[]
+  notificationTarget?: (item: NotificationTarget) => Destination | undefined
   id: string
   routes?: Record<string, MiniProgramRouteMeta>
   meEntries?: MiniProgramMeEntry[]

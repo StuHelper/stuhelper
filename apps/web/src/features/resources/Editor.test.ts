@@ -61,6 +61,7 @@ async function editor(create = false, failure: number | 'network' = 503) {
             version: {
               title: 'title-' + code,
               origin_kind: 'original',
+              access: 'restricted',
               category_id: 'category',
               files: [{ media_asset_id: 'a', display_name: 'file' }],
             },
@@ -167,7 +168,7 @@ it('requires confirmation of the displayed license before saving an original edi
   submit().click()
   await vi.waitFor(() => expect(writes).toHaveLength(2))
   expect(writes[0].body).toMatchObject({
-    origin_kind: 'original', upload_license_version: 'v1', upload_license_digest: 'a'.repeat(64),
+    origin_kind: 'original', access: 'restricted', upload_license_version: 'v1', upload_license_digest: 'a'.repeat(64),
   })
 })
 

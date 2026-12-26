@@ -314,3 +314,35 @@ it('preserves intentional local teacher changes and clears across 409 conflicts 
     vi.unstubAllGlobals()
   }
 })
+
+it('publishes mentor reviews without course fields or an assessment placeholder', async () => {
+  const writes: unknown[] = []
+  vi.stubGlobal('fetch', async (request: Request) => {
+    if (request.method === 'GET') return Response.json({ terms: [], teachers: [], term_teacher_ids: {}, eligible: true })
+    writes.push(await request.json())
+    return Response.json({ id: 'review', state: 'published' })
+  })
+  let editor!: ReturnType<typeof useReviewDraft>
+  const page = defineComponent(() => {
+    editor = useReviewDraft({ kind: 'mentor', targetId: 'teacher', schoolId: 'east' }, vi.fn(), vi.fn())
+    return () => h('div')
+  })
+  const app = createShell(defineComponent(() => () => h(RouterView)),
+    [{ path: '/:pathMatch(.*)*', component: page, meta: { title: 'common.home' } }],
+    { 'zh-CN': {} }, {})
+  try {
+    app.mount(document.createElement('div'))
+    await vi.waitFor(() => expect(editor).toBeDefined())
+    editor.title.value = 'Guidance'
+    editor.body.value = 'Research meetings'
+    await vi.waitFor(() => expect(editor.canPublish.value).toBe(true))
+    editor.submit(false)
+    await vi.waitFor(() => expect(writes).toEqual([{
+      kind: 'mentor', target_kind: 'teacher', target_id: 'teacher', title: 'Guidance',
+      body: 'Research meetings', signed: false,
+    }]))
+  } finally {
+    app.unmount()
+    vi.unstubAllGlobals()
+  }
+})

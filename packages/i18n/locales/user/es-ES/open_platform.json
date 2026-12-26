@@ -43,7 +43,7 @@
   "openPlatform.grantTypes.authorization_code": "Código de autorización + PKCE (S256)",
   "openPlatform.grantTypes.refresh_token": "Rotación de token de actualización",
   "openPlatform.grantTypes.client_credentials": "Credenciales de cliente",
-  "openPlatform.webhooks.title": "Webhooks",
+  "openPlatform.webhooks.title": "Notificaciones por webhook",
   "openPlatform.webhooks.url": "URL de destino (HTTPS)",
   "openPlatform.webhooks.events": "Eventos suscritos",
   "openPlatform.webhooks.add": "Añadir webhook",
@@ -82,5 +82,18 @@
   "openPlatform.authorizedApps.empty": "No hay aplicaciones de terceros autorizadas",
   "openPlatform.authorizedApps.revoke": "Revocar acceso",
   "openPlatform.authorizedApps.revoked": "Acceso de la aplicación revocado",
-  "openPlatform.scopes.schedule:read": "Leer tu horario personal de clases"
+  "openPlatform.scopes.schedule:read": "Leer tu horario personal de clases",
+  "openPlatform.authorizedApps.revokeScope": "Revocar el permiso «{scope}»",
+  "openPlatform.authorizedApps.revokeOne": "Revocar este permiso",
+  "openPlatform.authorizedApps.scopeRevoked": "Se ha revocado el permiso.",
+  "openPlatform.notices.title": "Avisos de eliminación de datos y acuses de recibo",
+  "openPlatform.notices.empty": "Aún no hay avisos de eliminación de datos.",
+  "openPlatform.notices.pending": "Pendiente de confirmación",
+  "openPlatform.notices.received": "Recibido",
+  "openPlatform.notices.retention_exception": "Conservados por excepción",
+  "openPlatform.notices.deleted": "Eliminados",
+  "openPlatform.notices.note": "Nota del acuse de recibo (opcional)",
+  "openPlatform.authorizedApps.partial": "Revocar los permisos seleccionados",
+  "openPlatform.authorizedApps.partialConfirm": "¿Quieres revocar solo los siguientes permisos?",
+  "openPlatform.authorizedApps.fullConfirm": "¿Quieres revocar todos los permisos de esta aplicación?"
 }

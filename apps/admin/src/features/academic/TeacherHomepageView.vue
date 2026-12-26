@@ -373,13 +373,12 @@ function buildAllowedFields(): Schema['HomepageFieldSelector'][] {
   return out
 }
 
+const excludedHashes = computed(() => [...new Set(alForm.excludedText.split(/\s+/).filter(Boolean).map((s) => s.toLowerCase()))])
+const invalidHashes = computed(() => excludedHashes.value.length > 200 ||
+  excludedHashes.value.some((hash) => !/^[0-9a-f]{64}$/.test(hash)))
 const saveAllowlistMut = useScopedMutation<void, Schema['TeacherHomepageAllowlistResponse']>(
   async (http, _, key) => {
     const domains = alForm.domainsText
-      .split('\n')
-      .map((s) => s.trim())
-      .filter(Boolean)
-    const excluded = alForm.excludedText
       .split('\n')
       .map((s) => s.trim())
       .filter(Boolean)
@@ -392,7 +391,7 @@ const saveAllowlistMut = useScopedMutation<void, Schema['TeacherHomepageAllowlis
           allowed_domains: domains,
           fields_customized: alForm.fieldsCustomized,
           ...(alForm.fieldsCustomized ? { allowed_fields: buildAllowedFields() } : {}),
-          excluded_photo_sha256s: excluded,
+          excluded_photo_sha256s: excludedHashes.value,
           reason: alForm.reason.trim() || undefined,
         },
       })
@@ -843,17 +842,19 @@ const runColumns = computed(() => [
               <label class="grid gap-1 text-sm">
                 <span>{{ t('page.teacherHomepage.allowlist.excludedPhotos') }}</span>
                 <Input.TextArea
-                  v-model:value="alForm.excludedText"
+                  v-model:value="alForm.excludedText" data-testid="excluded-photos"
                   :rows="2"
                   :disabled="!canManage"
                 />
               </label>
+              <Alert v-if="alForm.excludedText" :type="invalidHashes ? 'error' : 'warning'"
+                :message="t(invalidHashes ? 'photo.invalid' : 'photo.detach', { count: excludedHashes.length })" />
               <ReasonInput v-if="canManage" v-model="alForm.reason" />
               <div>
                 <Button
                   v-if="canManage"
                   type="primary"
-                  :loading="saveAllowlistMut.isPending.value"
+                  :disabled="invalidHashes" :loading="saveAllowlistMut.isPending.value"
                   @click="onSaveAllowlist"
                 >
                   {{ t('page.teacherHomepage.allowlist.save') }}

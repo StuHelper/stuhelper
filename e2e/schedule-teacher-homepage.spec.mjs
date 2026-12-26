@@ -83,7 +83,7 @@ test('R1b • timetable, offerings, personal schedule, .ics export, review badge
     const firstTeacherOption = page.locator('.ant-select-dropdown:visible .ant-select-item-option').first()
     await firstTeacherOption.click()
     await clsModal.getByTestId('class-name-input').click()
-    await clsModal.locator('input[placeholder*="Schedule text"]').fill('周一 第1-2节 第1-4周(单)')
+    await clsModal.getByPlaceholder('周一 第1-2节 第1-16周').fill('周一 第1-2节 第1-4周(单)')
     await clsModal.locator('input[placeholder="Location"]').fill('Main-101')
     const createdClass = page.waitForResponse(
       (r) => r.request().method() === 'POST' && r.url().endsWith('/classes'),

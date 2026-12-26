@@ -1,5 +1,9 @@
 {
   "mp.bind": "微信绑定码（可选）",
   "mp.previous": "上一条",
-  "mp.skip": "跳过"
+  "mp.skip": "跳过",
+  "mp.exportFile": "导出文件",
+  "mp.receipt": "审核回执单号",
+  "mp.upvote": "赞同",
+  "mp.downvote": "不赞同"
 }

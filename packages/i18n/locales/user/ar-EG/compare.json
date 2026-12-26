@@ -10,5 +10,7 @@
   "compare.tableTitle": "تفصيل متوسطات الأبعاد",
   "compare.dimension": "البُعد",
   "compare.sampleCount": "عدد التقييمات",
-  "compare.recentCourses": "المقررات التي تصفحتها مؤخراً"
+  "compare.recentCourses": "المقررات التي تصفحتها مؤخراً",
+  "compare.clearRecent": "مسح سجل المقررات التي عرضتها مؤخرًا",
+  "compare.clearRecentConfirm": "هل تريد مسح سجل تصفّح المقررات في جميع الجامعات؟"
 }

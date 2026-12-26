@@ -1,7 +1,37 @@
 import '../../core/ui.dart';
 import '../catalog/catalog.dart';
 
-Widget schedule(BuildContext c) {
+Widget nextClassDay(BuildContext c) => Load(
+  () => c.session.api.getMyNextClassDay(school: c.school),
+  (day, refresh) => Tile(
+    c.tr('schedule.nextClassDay'),
+    caption: day.state == NextClassDayState.available
+        ? [
+            '${day.date} · ${day.timeZone}',
+            for (final lesson in day.items)
+              [
+                '${lesson.startPeriod}–${lesson.endPeriod}',
+                lesson.courseName,
+                lesson.location,
+                ...lesson.teachers.map((t) => t.name),
+              ].where((v) => v.isNotEmpty).join(' · '),
+          ].join('\n')
+        : c.tr(
+            day.state == NextClassDayState.empty
+                ? 'schedule.noUpcoming'
+                : 'schedule.nextUnavailable',
+          ),
+    menu: IconButton(
+      icon: const Icon(Icons.refresh),
+      onPressed: refresh,
+      tooltip: c.tr('common.refresh'),
+    ),
+  ),
+);
+
+Widget schedule(BuildContext c) => StackList([nextClassDay(c), _terms(c)]);
+
+Widget _terms(BuildContext c) {
   final api = c.session.api;
   final school = c.school;
   return Load(
@@ -29,36 +59,24 @@ Widget schedule(BuildContext c) {
                       )
                       .toList();
             return StackList([
-              Choice<String>(
-                c.tr('schedule.term'),
-                selectedTerm,
-                {for (final term in terms) term.id: term.name},
-                (v) => set(() => selectedTerm = v),
-              ),
-              Choice<int>(
-                c.tr('schedule.allDays'),
-                dayFilter,
-                {
-                  0: c.tr('schedule.allDays'),
-                  for (var d = 1; d <= 7; d++) d: '$d',
-                },
-                (v) => set(() => dayFilter = v),
-              ),
+              Choice<String>(c.tr('schedule.term'), selectedTerm, {
+                for (final term in terms) term.id: term.name,
+              }, (v) => set(() => selectedTerm = v)),
+              Choice<int>(c.tr('schedule.allDays'), dayFilter, {
+                0: c.tr('schedule.allDays'),
+                for (var d = 1; d <= 7; d++) d: '$d',
+              }, (v) => set(() => dayFilter = v)),
               Wrap(
                 spacing: 8,
                 children: [
-                  Run(
-                    c.tr('schedule.exportIcs'),
-                    () async {
-                      await c.session.http.download(
-                        '/api/v1/me/schedule/terms/$selectedTerm/calendar.ics',
-                        'text/calendar',
-                        c.session.files,
-                      );
-                      if (c.mounted) c.toast('schedule.exported');
-                    },
-                    filled: true,
-                  ),
+                  Run(c.tr('schedule.exportIcs'), () async {
+                    await c.session.http.download(
+                      '/api/v1/me/schedule/terms/$selectedTerm/calendar.ics',
+                      'text/calendar',
+                      c.session.files,
+                    );
+                    if (c.mounted) c.toast('schedule.exported');
+                  }, filled: true),
                   Run(c.tr('schedule.addCourse'), () async {
                     var query = '';
                     await panel(
@@ -119,15 +137,15 @@ Widget schedule(BuildContext c) {
                         c.tr('schedule.source.${item.enrollment.source.value}'),
                       ].where((s) => s.isNotEmpty).join(' · '),
                       for (final m in item.meetings)
-                        [m.timeText, m.location]
-                            .where((s) => s.isNotEmpty)
-                            .join(' · '),
+                        [
+                          m.timeText,
+                          m.location,
+                        ].where((s) => s.isNotEmpty).join(' · '),
                     ].where((s) => s.isNotEmpty).join('\n'),
                     onTap: () =>
                         openTarget(c, 'course', item.courseShortCode, school),
                     actions: [
-                      if (item.enrollment.source ==
-                          UserEnrollmentSource.manual)
+                      if (item.enrollment.source == UserEnrollmentSource.manual)
                         Run(c.tr('schedule.drop'), () async {
                           await api.deleteMyEnrollment(id: item.enrollment.id);
                           reloadSchedule();

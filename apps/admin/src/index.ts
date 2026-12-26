@@ -1,6 +1,6 @@
 import { reviewModeration } from './features/academic/reviewModeration'
 import { directModeration } from './features/moderation/api'
-import { createShell, type AppOptions } from '@stuhelper/vue-core'
+import { createShell, hasSchoolGrant, type AppOptions } from '@stuhelper/vue-core'
 import messages from '@stuhelper/i18n/admin'
 import App from './App.vue'
 import './styles/theme.css'
@@ -200,6 +200,17 @@ export function createAdminApp(options: AppOptions = {}) {
           title: 'page.teacherHomepage.matchingTitle',
           permission: 'teacher_homepage.read',
           capability: 'catalog',
+        },
+      },
+      {
+        path: '/moderation/policies',
+        component: () => import('./features/policies/ModerationPolicies.vue'),
+        meta: {
+          title: 'screening.title',
+          permission: 'moderation.configure',
+          authorize: (user: Parameters<typeof hasSchoolGrant>[0]) => hasSchoolGrant(user, 'moderation.configure'),
+          capability: 'moderation',
+          menu: true,
         },
       },
       {

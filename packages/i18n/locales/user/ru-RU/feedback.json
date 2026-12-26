@@ -24,5 +24,7 @@
   "feedback.states.new": "Новое",
   "feedback.states.processing": "В работе",
   "feedback.states.resolved": "Решено",
-  "feedback.states.spam": "Спам"
+  "feedback.states.spam": "Спам",
+  "feedback.attachmentRejected": "Вложение не прошло проверку.",
+  "feedback.attachmentUnavailable": "Сейчас это вложение нельзя скачать."
 }

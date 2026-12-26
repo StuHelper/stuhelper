@@ -1,0 +1,15 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <view class="stack" wx:if="{{active}}">
+    <include src="../../components/status.wxml"/>
+    <t-button wx:if="{{model.items.length}}" size="small" theme="danger" data-action="clear" data-confirm="compare.clearRecentConfirm" bind:tap="act">{{msg['compare.clearRecent']}}</t-button>
+    <text wx:if="{{!busy && !model.items.length}}">{{msg['common.empty']}}</text>
+    <view wx:for="{{model.items}}" wx:key="course_id" class="card">
+      <t-cell title="{{item.name}}" description="{{item.course_code}} · {{item.department}}" arrow data-kind="course" data-code="{{item.short_code}}" data-school="{{item.school}}" bind:tap="link"/>
+      <text class="muted">{{item.visited_at}}</text>
+      <t-button data-route="compare" data-school="{{item.school}}" data-id="{{item.course_id}}" bind:tap="link" size="small">{{msg['compare.add']}}</t-button>
+    </view>
+    <include src="../../components/feedback.wxml"/>
+  </view>
+</view>

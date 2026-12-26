@@ -23,5 +23,8 @@
   "feedback.states.new": "New",
   "feedback.states.processing": "Processing",
   "feedback.states.resolved": "Resolved",
-  "feedback.states.spam": "Spam"
+  "feedback.states.spam": "Spam",
+  "feedback.replyTo": "Reply to this message",
+  "feedback.spamLocked": "You can’t reply to a ticket marked as spam. Change its status first.",
+  "feedback.sourceMailbox": "Replies are sent from the mailbox that received the email. Select an incoming message to reply to it directly."
 }

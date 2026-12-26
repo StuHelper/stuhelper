@@ -21,5 +21,11 @@
   "quick.unpin": "Unpin",
   "quick.lock": "Lock discussion",
   "quick.unlock": "Unlock discussion",
-  "quick.archive": "Archive"
+  "quick.archive": "Archive",
+  "quick.modules.reviews": "Course and mentor reviews",
+  "quick.modules.groups": "Groups",
+  "quick.modules.community": "Community",
+  "quick.modules.resources": "Course resources",
+  "quick.modules.profiles": "Profiles",
+  "quick.modules.teacher_homepage": "Official instructor pages"
 }

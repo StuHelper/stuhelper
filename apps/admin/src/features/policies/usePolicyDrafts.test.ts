@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { defineComponent, h, nextTick, ref } from 'vue'
 import { createShell } from '@stuhelper/vue-core'
+import admin from '@stuhelper/i18n/admin'
+import PolicyValueInput from './PolicyValueInput.vue'
 import { expect, it } from 'vitest'
 import { usePolicyDrafts } from './usePolicyDrafts'
 import type { Policy } from './api'
@@ -54,6 +56,29 @@ it('keeps edited baseline revisions across refreshes and validates integer bound
     form.sync(next)
     expect(form.isDirty(next)).toBe(false)
     expect(form.drafts.limit).toBe(4)
+  } finally {
+    app.unmount()
+  }
+})
+
+it('renders the negative review threshold with its actual integer limits', async () => {
+  const key = 'reviews.low_score_fold_threshold'
+  const desc: Policy = {
+    key, kind: 'int', effective: -5, default: -5, configured: -5, min: -100, max: -1,
+    revision: 1, school: true, title: 'policy.' + key + '.title', description: 'policy.' + key + '.description',
+  }
+  const root = defineComponent(() => () => h(PolicyValueInput, {
+    desc, current: -5, modelValue: -5, error: '', disabled: false,
+  }))
+  const app = createShell(root, [{ path: '/', component: root, meta: { title: 'policies.title' } }], admin, {})
+  const host = document.createElement('div')
+  app.mount(host)
+  try {
+    await nextTick()
+    expect(host.querySelector<HTMLInputElement>('input')?.value).toBe('-5')
+    expect(host.textContent).toContain('-100')
+    expect(host.textContent).toContain('-1')
+    expect(host.innerHTML).not.toContain(desc.title)
   } finally {
     app.unmount()
   }

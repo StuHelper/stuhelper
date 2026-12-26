@@ -222,8 +222,8 @@ const platform = [
           <p class="lp-lead">
             {{ t('portal.platform.lead') }}
           </p>
-          <div v-if="has('developer')" class="lp-cta">
-            <RouterLink class="lp-link" to="/me/developer">
+          <div v-if="has('open_platform')" class="lp-cta">
+            <RouterLink class="lp-link" to="/developers">
               {{ t('portal.platform.action') }}
               <ChevronRight aria-hidden="true" />
             </RouterLink>

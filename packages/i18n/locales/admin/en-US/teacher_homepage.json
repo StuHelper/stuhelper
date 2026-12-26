@@ -100,5 +100,7 @@
   "page.teacherHomepage.fields.biography": "Biography",
   "page.teacherHomepage.fields.research": "Research",
   "page.teacherHomepage.fields.fields": "Extra fields",
-  "page.teacherHomepage.fields.sections": "Sections"
+  "page.teacherHomepage.fields.sections": "Sections",
+  "photo.invalid": "Enter up to 200 SHA-256 hashes, each with 64 hexadecimal digits.",
+  "photo.detach": "The photo blocklist contains {count} entries. Saving will also remove matching photos currently on display."
 }

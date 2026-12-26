@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import { ref, watch } from 'vue'
+import { useInvalidateModeration } from '../../shared/moderationCache'
+import ReasonInput from '../../shared/ui/ReasonInput.vue'
 import { useI18n } from 'vue-i18n'
-import { Descriptions, DescriptionsItem, TabPane, Tabs, Tag } from 'ant-design-vue'
-import { useFormat, useScopedQuery } from '@stuhelper/vue-core'
+import { Button, Input, Alert, Descriptions, DescriptionsItem, TabPane, Tabs, Tag } from 'ant-design-vue'
+import { useScopedMutation, useErrorText, useRuntime, useFormat, useScopedQuery } from '@stuhelper/vue-core'
 import type { components } from '@stuhelper/client-core'
 import { stateColor } from '../../shared/ui/state-color'
 
@@ -17,8 +20,30 @@ const historyQuery = useScopedQuery(
         params: { path: { id: props.entry.id } },
       })
     ).data!,
-  () => props.entry.id,
+  () => [props.entry.id, props.entry.revision],
 )
+type Reassign = components['schemas']['ReassignInputBody']
+const edit = ref<{ target: string; term?: string; teachers: string; reason: string; revision: number }>()
+const { principal } = useRuntime()
+const invalidate = useInvalidateModeration()
+const errorText = useErrorText()
+const reassign = useScopedMutation<{ id: string; body: Reassign }>(async (http, { id, body }, key) => {
+  await http.api().POST('/api/v1/admin/reviews/{id}/reassign', {
+    params: { path: { id }, header: { 'Idempotency-Key': key } }, body,
+  })
+  await invalidate()
+})
+watch(() => [props.entry.id, props.entry.revision], () => { edit.value = undefined; reassign.reset() })
+function submit() {
+  const value = edit.value
+  if (!value || (!principal.value?.is_super_admin && !value.reason.trim())) return
+  reassign.mutate({ id: props.entry.id, body: {
+    expected_revision: value.revision, target_id: value.target.trim(), reason: value.reason.trim(),
+    ...(props.entry.kind === 'course' ? {
+      term_id: value.term?.trim(), teacher_ids: value.teachers.split(/[\s,]+/).filter(Boolean),
+    } : {}),
+  } }, { onSuccess() { edit.value = undefined } })
+}
 </script>
 <template>
   <Descriptions :column="{ xs: 1, sm: 2 }" size="small" bordered>
@@ -52,6 +77,22 @@ const historyQuery = useScopedQuery(
     </DescriptionsItem>
   </Descriptions>
 
+  <div v-if="entry.kind !== 'reply' && entry.state !== 'deleted'" class="my-3">
+    <Button v-if="!edit" @click="edit = { target: entry.target_id, term: entry.term_id, teachers: (entry.teacher_ids ?? []).join(', '), revision: entry.revision, reason: '' }">
+      {{ t('page.moderation.changeOrigin.reassign') }}
+    </Button>
+    <form v-else class="grid gap-2" @submit.prevent="submit">
+      <label>{{ t('reassign.target') }}<Input v-model:value="edit.target" required /></label>
+      <template v-if="entry.kind === 'course'">
+        <label>{{ t('reassign.term') }}<Input v-model:value="edit.term" required /></label>
+        <label>{{ t('reassign.teachers') }}<Input v-model:value="edit.teachers" /></label>
+      </template>
+      <ReasonInput v-model="edit.reason" />
+      <Alert v-if="reassign.error.value" type="error" :message="errorText(reassign.error.value)" />
+      <Button html-type="submit" type="primary" :disabled="!principal?.is_super_admin && !edit.reason.trim()" :loading="reassign.isPending.value">{{ t('page.common.save') }}</Button>
+      <Button :disabled="reassign.isPending.value" @click="edit = undefined">{{ t('common.cancel') }}</Button>
+    </form>
+  </div>
   <Tabs default-active-key="current" size="small">
     <TabPane key="current" :tab="t('page.moderation.currentVersion')">
       <section class="rounded border border-border p-4">
@@ -72,7 +113,8 @@ const historyQuery = useScopedQuery(
       </section>
     </TabPane>
     <TabPane key="history" :tab="t('page.moderation.editHistory')">
-      <div v-if="historyQuery.data.value?.length" class="flex flex-col gap-3">
+      <Alert v-if="historyQuery.error.value" type="error" :message="errorText(historyQuery.error.value)" />
+      <div v-else-if="historyQuery.data.value?.length" class="flex flex-col gap-3">
         <section
           v-for="snap in historyQuery.data.value"
           :key="snap.revision"
@@ -83,6 +125,7 @@ const historyQuery = useScopedQuery(
             <span>v{{ snap.revision }} · {{ t(`page.moderation.changeOrigin.${snap.change_origin}`) }}</span>
             <span>{{ format.dateTime(snap.created_at) }}</span>
           </div>
+          <p v-if="snap.target_id">{{ t('reassign.target') }} · {{ snap.target_id }} · {{ snap.term_id }} · {{ snap.teacher_ids?.join(', ') }}</p>
           <h4 v-if="snap.title" class="mb-1 text-sm font-semibold">{{ snap.title }}</h4>
           <p class="m-0 whitespace-pre-wrap break-words text-sm">{{ snap.body }}</p>
         </section>

@@ -42,6 +42,7 @@ test('R5a • restricted SHCE v1 encrypted upload, cross-chunk Range download, p
     await member.locator('.app-search-input').fill('MATH101')
     await member.getByRole('option', { name: '高等数学', exact: true }).click()
     await chooseOption(member, field(member, 'resource-category'), '课件')
+    await chooseOption(member, field(member, 'resource-access'), '受限')
     await button(member, '下一页').click()
     await field(member, 'upload-license').check()
 
@@ -77,6 +78,7 @@ test('R5a • restricted SHCE v1 encrypted upload, cross-chunk Range download, p
     const resourceResp = await member.request.get(web + '/api/v1/resources/' + created.short_code)
     expect(resourceResp.status()).toBe(200)
     const resource = await resourceResp.json()
+    expect(resource).toMatchObject({ access: 'restricted', version: { access: 'restricted' } })
     const fileID = resource.version.files[0].id
     const dlUrl = `${web}/api/v1/resources/${created.short_code}/files/${fileID}/download`
     const previewUrl = `${web}/api/v1/resources/${created.short_code}/files/${fileID}/preview`

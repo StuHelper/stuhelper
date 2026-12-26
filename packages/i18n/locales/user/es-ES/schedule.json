@@ -27,5 +27,8 @@
   "schedule.lessonLabel": "{course}, {day} periodos {start}-{end}, lugar: {location}",
   "schedule.allDays": "Todos",
   "schedule.periodsRange": "Periodos {start}-{end}",
-  "schedule.weeksLabel": "Semanas {weeks}"
+  "schedule.weeksLabel": "Semanas {weeks}",
+  "schedule.nextClassDay": "Próximo día con clases",
+  "schedule.noUpcoming": "No hay más clases programadas.",
+  "schedule.nextUnavailable": "En este momento no podemos determinar tu próximo día de clase. Consulta tu horario."
 }

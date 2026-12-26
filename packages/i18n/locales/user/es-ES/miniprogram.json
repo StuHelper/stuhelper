@@ -1,5 +1,9 @@
 {
   "mp.bind": "Código de vinculación de WeChat (opcional)",
   "mp.previous": "Anterior",
-  "mp.skip": "Omitir"
+  "mp.skip": "Omitir",
+  "mp.exportFile": "Exportar archivo",
+  "mp.receipt": "Número de referencia de la solicitud",
+  "mp.upvote": "De acuerdo",
+  "mp.downvote": "En desacuerdo"
 }

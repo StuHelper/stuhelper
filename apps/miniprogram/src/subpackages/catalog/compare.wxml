@@ -1,0 +1,32 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <view class="stack" wx:if="{{active}}">
+    <include src="../../components/status.wxml"/>
+    <view wx:if="{{model.items.length}}" class="card">
+      <text class="title">{{msg['compare.tableTitle']}}</text>
+      <view class="comparison">
+        <text>{{msg['compare.dimension']}}</text>
+        <text wx:for="{{model.items}}" wx:key="id" data-kind="course" data-code="{{item.short_code}}" bind:tap="link">{{item.name}}</text>
+      </view>
+      <view class="comparison" wx:for="{{model.rows}}" wx:key="label">
+        <text>{{item.label}}</text>
+        <text wx:for="{{item.values}}" wx:key="id">{{item.score}}</text>
+      </view>
+      <view class="comparison">
+        <text>{{msg['compare.sampleCount']}}</text>
+        <text wx:for="{{model.items}}" wx:key="id">{{item.summary.rated_count || 0}}</text>
+      </view>
+      <view class="comparison">
+        <text data-action="clear" bind:tap="act">{{msg['compare.clear']}}</text>
+        <text wx:for="{{model.items}}" wx:key="id" data-action="remove" data-id="{{item.id}}" bind:tap="act">{{msg['common.remove']}}</text>
+      </view>
+    </view>
+    <t-search value="{{form.q}}" data-field="q" bind:change="change" placeholder="{{msg['schedule.searchCourse']}}" data-action="search" bind:submit="act"/>
+    <t-button size="small" data-action="search" bind:tap="act">{{msg['common.search']}}</t-button>
+    <t-cell wx:for="{{model.courses}}" wx:key="id" title="{{item.name}}" description="{{item.course_code}}">
+      <t-button slot="note" size="small" disabled="{{model.items.length>=4}}" data-id="{{item.id}}" data-action="add" bind:tap="act">{{msg['compare.add']}}</t-button>
+    </t-cell>
+    <include src="../../components/feedback.wxml"/>
+  </view>
+</view>

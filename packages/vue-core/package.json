@@ -6,6 +6,10 @@
     ".": "./src/index.ts",
     "./pdf": "./src/pdfCanvas.ts"
   },
+  "scripts": {
+    "test": "pnpm -w exec vitest run packages/vue-core",
+    "typecheck": "vue-tsc --noEmit"
+  },
   "dependencies": {
     "pdfjs-dist": "^6.5.438",
     "vue": "^3.5.0",

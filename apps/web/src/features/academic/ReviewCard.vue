@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ReadingGateModal from '../legal/ReadingGateModal.vue'
 import QuickModeration from '../moderation/QuickModeration.vue'
 import FavoriteButton from '../favorites/FavoriteButton.vue'
 import ViolationSelect from '../moderation/ViolationSelect.vue'
@@ -51,6 +52,7 @@ const format = useFormat()
 const authorName = useAuthorName()
 const {
   write,
+  readingGateSlug,
   voting,
   vote,
   panel,
@@ -141,8 +143,10 @@ const composing = ref(false)
         </h3>
         <p class="review-byline">
           <bdi class="review-name">{{ authorName(review) }}</bdi>
-          <StatusTag v-if="review.teacher_reply && review.show_teacher_badge" tone="info">
-            {{ t('academic.review.officialTeacherReply') }}
+          <bdi v-if="review.teacher_department">{{ review.teacher_department }}</bdi>
+          <bdi v-if="review.teacher_gender">{{ review.teacher_gender }}</bdi>
+          <StatusTag v-if="review.show_teacher_badge" tone="info">
+            {{ t(review.teacher_reply ? 'academic.review.officialTeacherReply' : 'academic.review.verifiedTeacher') }}
           </StatusTag>
           <StatusTag v-if="review.featured" tone="success">
             {{ t('academic.review.featured') }}
@@ -210,26 +214,28 @@ const composing = ref(false)
       {{ t('academic.review.lowScoreWarning') }}
     </p>
 
-    <p v-if="gradeText" class="review-grade small">
-      {{ gradeText }}
-    </p>
-    <p
-      ref="bodyElement"
-      class="review-body prewrap ugc"
-      dir="auto"
-      :class="{ clamped: compact && !expanded }"
-    >
-      {{ review.body }}
-    </p>
-    <section v-for="item in review.appends" :key="item.id" class="review-followup">
-      <span class="review-followup-label">{{ t('academic.followUp') }}</span>
-      <p class="prewrap ugc review-append" dir="auto">
-        {{ item.body }}
+    <template v-if="!disputed || expanded">
+      <p v-if="gradeText" class="review-grade small">
+        {{ gradeText }}
       </p>
-      <small v-if="review.mine && item.state !== 'published'">
-        {{ t(item.state === 'pending' ? 'academic.state.pending' : 'academic.state.deleted') }}
-      </small>
-    </section>
+      <p
+        ref="bodyElement"
+        class="review-body prewrap ugc"
+        dir="auto"
+        :class="{ clamped: compact && !expanded }"
+      >
+        {{ review.body }}
+      </p>
+      <section v-for="item in review.appends" :key="item.id" class="review-followup">
+        <span class="review-followup-label">{{ t('academic.followUp') }}</span>
+        <p class="prewrap ugc review-append" dir="auto">
+          {{ item.body }}
+        </p>
+        <small v-if="review.mine && item.state !== 'published'">
+          {{ t(item.state === 'pending' ? 'academic.state.pending' : 'academic.state.deleted') }}
+        </small>
+      </section>
+    </template>
     <form
       v-if="appendable && review.mine && isRoot && published && !editCountdownText"
       class="review-followup review-followup-form"
@@ -255,7 +261,7 @@ const composing = ref(false)
       </div>
     </form>
     <button
-      v-if="compact && (overflowing || expanded)"
+      v-if="disputed || (compact && (overflowing || expanded))"
       class="review-more"
       type="button"
       :aria-expanded="expanded"
@@ -289,7 +295,15 @@ const composing = ref(false)
           {{ t('academic.review.reply') }}
           <span v-if="review.reply_count">{{ format.number(review.reply_count) }}</span>
         </button>
-        <template v-if="review.mine && (editCountdownText || review.state === 'pending')">
+        <template v-if="review.mine && review.state === 'withdrawn'">
+          <button class="btn btn-sm" type="button" :disabled="locked" @click="openPanel('edit')">
+            {{ t('academic.review.edit') }}
+          </button>
+          <button class="btn btn-sm btn-primary" type="button" :disabled="locked || !!panel" @click="act({ action: 'republish' })">
+            {{ t('academic.review.republish') }}
+          </button>
+        </template>
+        <template v-else-if="review.mine && ((published && editCountdownText) || review.state === 'pending')">
           <span v-if="editCountdownText" class="subtle mono">{{ editCountdownText }}</span>
           <button v-if="editCountdownText" class="btn btn-sm" type="button" :disabled="locked" @click="openPanel('edit')">
             {{ t('academic.review.edit') }}
@@ -312,6 +326,9 @@ const composing = ref(false)
           {{ t('me.appeal') }}
         </button>
         <template v-else-if="review.mine && published">
+          <button class="btn btn-sm" type="button" :disabled="locked" @click="confirming = true">
+            {{ t('academic.review.requestWithdrawal') }}
+          </button>
           <button
             class="btn btn-sm btn-ghost"
             type="button"
@@ -391,7 +408,7 @@ const composing = ref(false)
               : !reasonText || reasonTooLong || (panel === 'report' && !category))
           "
         >
-          {{ t('common.submit') }}
+          {{ t(panel === 'edit' && review.state === 'withdrawn' ? 'common.save' : 'common.submit') }}
         </button>
         <button class="btn btn-sm" type="button" :disabled="locked" @click="panel = ''">
           {{ t('common.cancel') }}
@@ -422,10 +439,17 @@ const composing = ref(false)
       @compose="composing = true"
       @close="composing = false"
     />
+    <ReadingGateModal
+      v-if="readingGateSlug"
+      :open="true"
+      :slug="readingGateSlug"
+      @close="readingGateSlug = ''"
+      @confirmed="readingGateSlug = ''; act({ action: 'republish' })"
+    />
     <ConfirmDialog
       :open="confirming"
       :title="t('academic.review.withdraw')"
-      :message="t('academic.review.withdrawConfirm')"
+      :message="t(published && !editCountdownText ? 'academic.review.requestWithdrawalConfirm' : 'academic.review.withdrawConfirm')"
       :confirm-label="t('academic.review.withdraw')"
       danger
       :busy="write.isPending.value"

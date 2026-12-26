@@ -82,5 +82,18 @@
   "openPlatform.authorizedApps.empty": "Нет авторизованных сторонних приложений",
   "openPlatform.authorizedApps.revoke": "Отозвать доступ",
   "openPlatform.authorizedApps.revoked": "Доступ приложения отозван",
-  "openPlatform.scopes.schedule:read": "Чтение вашего личного расписания занятий"
+  "openPlatform.scopes.schedule:read": "Чтение вашего личного расписания занятий",
+  "openPlatform.authorizedApps.revokeScope": "Отозвать разрешение «{scope}»",
+  "openPlatform.authorizedApps.revokeOne": "Отозвать это разрешение",
+  "openPlatform.authorizedApps.scopeRevoked": "Разрешение отозвано.",
+  "openPlatform.notices.title": "Уведомления об удалении данных и подтверждения",
+  "openPlatform.notices.empty": "Уведомлений об удалении данных пока нет.",
+  "openPlatform.notices.pending": "Ожидает подтверждения",
+  "openPlatform.notices.received": "Получено",
+  "openPlatform.notices.retention_exception": "Сохранено в порядке исключения",
+  "openPlatform.notices.deleted": "Удалено",
+  "openPlatform.notices.note": "Примечание к подтверждению (необязательно)",
+  "openPlatform.authorizedApps.partial": "Отозвать выбранные разрешения",
+  "openPlatform.authorizedApps.partialConfirm": "Отозвать только следующие разрешения?",
+  "openPlatform.authorizedApps.fullConfirm": "Отозвать все разрешения этого приложения?"
 }

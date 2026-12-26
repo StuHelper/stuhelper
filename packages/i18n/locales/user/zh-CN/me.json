@@ -17,5 +17,9 @@
   "me.reviewTabs.drafts": "草稿箱",
   "me.reviewTabs.entries": "我的评价",
   "me.reviews": "我的评价",
-  "me.title": "个人中心"
+  "me.title": "个人中心",
+  "me.reviewVotes": "我的评课投票",
+  "me.voteUp": "已赞同",
+  "me.voteDown": "不赞同",
+  "me.viewThread": "查看公开讨论"
 }

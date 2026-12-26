@@ -17,5 +17,9 @@
   "me.reviewTabs.drafts": "Brouillons",
   "me.reviewTabs.entries": "Mes avis",
   "me.reviews": "Mes avis",
-  "me.title": "Espace personnel"
+  "me.title": "Espace personnel",
+  "me.reviewVotes": "Mes votes sur les avis",
+  "me.voteUp": "D’accord",
+  "me.voteDown": "Pas d’accord",
+  "me.viewThread": "Voir la discussion publique"
 }

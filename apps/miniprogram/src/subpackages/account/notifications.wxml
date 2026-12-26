@@ -19,13 +19,14 @@
       <t-cell title="{{msg['notifications.unreadOnly']}}"><t-switch slot="note" value="{{flags.unread}}" data-field="unread" bind:change="change"/></t-cell>
       <t-button data-action="load" bind:tap="act" size="small">{{msg['common.refresh']}}</t-button>
     </view>
-    <view wx:for="{{model.items}}" wx:key="id" class="card">
+    <view wx:for="{{model.items}}" wx:key="id" class="card" data-action="open" data-id="{{item.id}}" bind:tap="act">
       <text class="title">{{msg['notifications.'+item.title_key]}}</text>
-      <text>{{item.target_title}}</text>
+      <text>{{item.linked ? item.target_title : msg['notifications.unavailable']}}</text>
+      <text wx:if="{{item.linked && item.target_status==='owner_only'}}">{{msg['notifications.ownerOnly']}}</text>
       <text class="muted">{{item.created_at}}</text>
       <view class="row">
-        <t-button data-action="read" bind:tap="act" size="small" wx:if="{{!item.read_at}}" data-id="{{item.id}}">{{msg['notifications.markRead']}}</t-button>
-        <t-button data-action="remove" bind:tap="act" size="small" data-id="{{item.id}}" data-confirm="notifications.delete">{{msg['notifications.delete']}}</t-button>
+        <t-button data-action="read" catch:tap="act" size="small" wx:if="{{!item.read_at}}" data-id="{{item.id}}">{{msg['notifications.markRead']}}</t-button>
+        <t-button data-action="remove" catch:tap="act" size="small" data-id="{{item.id}}" data-confirm="notifications.delete">{{msg['notifications.delete']}}</t-button>
       </view>
     </view>
     <include src="../../components/feedback.wxml"/>

@@ -57,5 +57,10 @@
   "resources.confirmWithdrawWithDraftDetail": "Вместе с отзывом опубликованного материала будут безвозвратно удалены неотправленный черновик «{title}» и его отдельные файлы.",
   "resources.withdrawEdit": "Отменить отправку правки",
   "resources.withdrawPublication": "Отозвать публикацию",
-  "resources.withdrawWithDraft": "Отозвать и удалить черновик"
+  "resources.withdrawWithDraft": "Отозвать и удалить черновик",
+  "resources.access": "Кому доступен материал",
+  "resources.public": "Общедоступно",
+  "resources.restricted": "Доступ ограничен",
+  "resources.selectBatches": "В один архив можно включить до 50 файлов общим объёмом до 2 ГиБ. Выберите файлы и скачайте их несколькими партиями.",
+  "resources.receipt": "Обращение отправлено. Результат проверки придёт в сообщении. Номер обращения"
 }

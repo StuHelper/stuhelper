@@ -64,6 +64,7 @@ export function createWebApp(options: AppOptions = {}) {
         meta: {
           title: 'nav.campus',
           section: 'home',
+          product: 'home',
           menu: true,
           tab: 'nav.discover',
           icon: Compass,
@@ -75,6 +76,7 @@ export function createWebApp(options: AppOptions = {}) {
         meta: {
           title: 'nav.courses',
           section: 'courses',
+          product: 'home',
           kind: 'course',
           member: true,
           capability: 'catalog',
@@ -90,6 +92,7 @@ export function createWebApp(options: AppOptions = {}) {
         meta: {
           title: 'academic.course',
           section: 'courses',
+          product: 'home',
           kind: 'course',
           member: true,
           capability: 'catalog',
@@ -101,6 +104,7 @@ export function createWebApp(options: AppOptions = {}) {
         meta: {
           title: 'nav.teachers',
           section: 'teachers',
+          product: 'home',
           kind: 'teacher',
           member: true,
           capability: 'catalog',
@@ -116,6 +120,7 @@ export function createWebApp(options: AppOptions = {}) {
         meta: {
           title: 'academic.teacher',
           section: 'teachers',
+          product: 'home',
           kind: 'teacher',
           member: true,
           capability: 'catalog',
@@ -127,6 +132,7 @@ export function createWebApp(options: AppOptions = {}) {
         meta: {
           title: 'resources.title',
           section: 'resources',
+          product: 'home',
           menu: true,
           tab: 'resources.title',
           shortcut: 'resources.title',
@@ -142,6 +148,7 @@ export function createWebApp(options: AppOptions = {}) {
         meta: {
           title: 'resources.new',
           section: 'resources',
+          product: 'home',
           member: true,
           capability: 'resources',
         },
@@ -152,6 +159,7 @@ export function createWebApp(options: AppOptions = {}) {
         meta: {
           title: 'resources.edit',
           section: 'resources',
+          product: 'home',
           member: true,
           capability: 'resources',
         },
@@ -162,6 +170,7 @@ export function createWebApp(options: AppOptions = {}) {
         meta: {
           title: 'resources.title',
           section: 'resources',
+          product: 'home',
           member: true,
           capability: 'resources',
         },
@@ -174,6 +183,7 @@ export function createWebApp(options: AppOptions = {}) {
           tab: 'community.title',
           shortcut: 'community.title',
           section: 'community',
+          product: 'home',
           member: true,
           menu: true,
           desktopOnly: true,
@@ -187,6 +197,7 @@ export function createWebApp(options: AppOptions = {}) {
         meta: {
           title: 'community.title',
           section: 'community',
+          product: 'home',
           member: true,
           capability: 'community',
         },
@@ -199,6 +210,7 @@ export function createWebApp(options: AppOptions = {}) {
           tab: 'groups.title',
           shortcut: 'groups.title',
           section: 'groups',
+          product: 'home',
           member: true,
           menu: true,
           desktopOnly: true,
@@ -212,6 +224,7 @@ export function createWebApp(options: AppOptions = {}) {
         meta: {
           title: 'groups.title',
           section: 'groups',
+          product: 'home',
           member: true,
           capability: 'groups',
         },
@@ -222,6 +235,7 @@ export function createWebApp(options: AppOptions = {}) {
         meta: {
           title: 'search.title',
           section: 'search',
+          product: 'home',
           member: true,
           capability: 'search',
           menu: true,
@@ -282,6 +296,7 @@ export function createWebApp(options: AppOptions = {}) {
         meta: {
           title: 'compare.title',
           section: 'courses',
+          product: 'home',
           member: true,
           capability: 'catalog',
           menu: true,

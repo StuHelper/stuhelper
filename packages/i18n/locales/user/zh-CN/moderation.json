@@ -21,5 +21,11 @@
   "quick.unpin": "取消置顶",
   "quick.lock": "锁定讨论",
   "quick.unlock": "解除锁定",
-  "quick.archive": "归档"
+  "quick.archive": "归档",
+  "quick.modules.reviews": "课程与导师评价",
+  "quick.modules.groups": "群组",
+  "quick.modules.community": "社区",
+  "quick.modules.resources": "课程资料",
+  "quick.modules.profiles": "个人资料",
+  "quick.modules.teacher_homepage": "教师官方主页"
 }

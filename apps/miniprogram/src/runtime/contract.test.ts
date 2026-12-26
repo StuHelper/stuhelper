@@ -193,6 +193,81 @@ it('binds a WeChat identity, writes, moderates and observes remote revocation on
     expect(state.error).toBe('')
     expect(bridge.navigateBack).toHaveBeenCalledOnce()
     page.onUnload()
+    // Exercise member-only reads independently of public visibility.
+    const { myResource } = await import('../subpackages/resources/owner')
+    const mine = (await api().GET('/api/v1/me/resources')).data!.items.find(
+      (item) => item.version.title === 'Mini Program original',
+    )!
+    expect(await myResource(mine.short_code)).toMatchObject({
+      id: mine.id,
+      mine: true,
+      version: { access: 'public', upload_license_version: 'v2', upload_license_digest: digest },
+    })
+    const ticket = (
+      await api().POST('/api/v1/feedback/tickets', {
+        params: mutation(),
+        body: { category: 'suggestion', subject: 'New class', body: 'Synthetic feedback' },
+      })
+    ).data!
+    const ticketPath = { id: ticket.id }
+    await api().POST('/api/v1/me/feedback/tickets/{id}/messages', {
+      params: { path: ticketPath, ...mutation() },
+      body: { body: 'Follow-up' },
+    })
+    const detail = await api().GET('/api/v1/me/feedback/tickets/{id}', {
+      params: { path: ticketPath },
+    })
+    expect(detail.data?.messages).toHaveLength(2)
+    const school = { school: 'east' }
+    const teacher = (
+      await api().GET('/api/v1/schools/{school}/teachers', { params: { path: school } })
+    ).data!.items[0]!
+    const mentor = (
+      await api().POST('/api/v1/schools/{school}/reviews', {
+        params: { path: school, ...mutation() },
+        body: {
+          target_kind: 'teacher',
+          target_id: teacher.id,
+          kind: 'mentor',
+          body: 'Supervision',
+        },
+      })
+    ).data!
+    const reviewPath = { short_code: mentor.short_code }
+    const withdraw = await api().POST('/api/v1/reviews/{short_code}/actions', {
+      params: { path: reviewPath, ...mutation() },
+      body: { action: 'withdraw', expected_revision: mentor.revision },
+    })
+    expect(withdraw.data?.state).toBe('withdrawn')
+    const saved = await api().POST('/api/v1/reviews/{short_code}/actions', {
+      params: { path: reviewPath, ...mutation() },
+      body: {
+        action: 'save_withdrawn',
+        expected_revision: withdraw.data!.revision,
+        input: { body: 'Updated supervision' },
+      },
+    })
+    const own = await api().GET('/api/v1/me/reviews/{id}', { params: { path: { id: mentor.id } } })
+    expect(own.data).toMatchObject({
+      mine: true,
+      state: 'withdrawn',
+      body: 'Updated supervision',
+      kind: 'mentor',
+    })
+    const republished = await api().POST('/api/v1/reviews/{short_code}/actions', {
+      params: { path: reviewPath, ...mutation() },
+      body: { action: 'republish', expected_revision: saved.data!.revision },
+    })
+    expect(['pending', 'published']).toContain(republished.data?.state)
+    const course = (
+      await api().GET('/api/v1/schools/{school}/courses', { params: { path: school } })
+    ).data!.items[0]!
+    await api().POST('/api/v1/schools/{school}/courses/{short_code}/visit', {
+      params: { path: { ...school, short_code: course.short_code }, ...mutation() },
+    })
+    expect((await api().GET('/api/v1/me/recent-courses')).data?.[0]?.course_id).toBe(course.id)
+    await api().DELETE('/api/v1/me/recent-courses')
+    expect((await api().GET('/api/v1/me/recent-courses')).data ?? []).toHaveLength(0)
     const post = (
       await api().POST('/api/v1/schools/{school}/community/posts', {
         params: { path: { school: 'east' }, ...mutation() },

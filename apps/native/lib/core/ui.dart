@@ -408,3 +408,27 @@ class _FilteredState extends State<Filtered> {
     KeyedSubtree(key: ValueKey(search), child: widget.content(search)),
   ]);
 }
+
+Future<void> showTaskReceipt(BuildContext c, String? taskId) async {
+  if (taskId == null || taskId.isEmpty) {
+    c.toast('resources.sent');
+    return;
+  }
+  await showDialog<void>(
+    context: c,
+    builder: (d) => AlertDialog(
+      scrollable: true,
+      title: Text(d.tr('resources.sent')),
+      content: StackList([
+        SelectableText(taskId),
+        Text(d.tr('common.taskReceipt')),
+      ]),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(d),
+          child: Text(d.tr('common.close')),
+        ),
+      ],
+    ),
+  );
+}

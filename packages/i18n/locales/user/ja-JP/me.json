@@ -17,5 +17,9 @@
   "me.reviewTabs.drafts": "下書き",
   "me.reviewTabs.entries": "自分のレビュー",
   "me.reviews": "自分の評価",
-  "me.title": "マイページ"
+  "me.title": "マイページ",
+  "me.reviewVotes": "評価への投票履歴",
+  "me.voteUp": "賛成しました",
+  "me.voteDown": "反対しました",
+  "me.viewThread": "公開の議論を見る"
 }

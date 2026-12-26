@@ -38,9 +38,14 @@ const route = useRoute()
 const { routes, sessionEpoch: accountScope, principal } = useRuntime()
 const section = computed(() => String(route.meta.section ?? 'me'))
 const capabilities = useCapabilities()
+const sectionProducts = new Map(
+  routes.filter(({ meta }) => meta.product).map(({ meta }) => [meta.section, meta.product]),
+)
 const product = computed(() => {
   if (['portal', 'api', 'store'].includes(section.value)) return section.value
-  return ['home', 'courses', 'teachers', 'resources', 'community', 'search'].includes(section.value) ? 'campus' : 'account'
+  const owner = route.meta.product ?? sectionProducts.get(section.value)
+  const landing = owner && routes.find(({ meta }) => meta.section === owner && meta.menu)
+  return landing ? allProducts.find(({ to }) => to === landing.path)?.product ?? 'account' : 'account'
 })
 const canWriteReview = computed(
   () =>
@@ -91,15 +96,14 @@ const visibleTabs = computed(() =>
       icon: meta.icon as Component,
       mobileOnly: meta.mobileOnly,
       desktopOnly: meta.desktopOnly,
-      preserveSchool: Boolean(meta.preserveSchool || meta.kind),
+      preserveSchool: Boolean(meta.preserveSchool || meta.product === 'home' || meta.kind),
       active: () => section.value === meta.section,
     })),
 )
 const mobileTabs = computed(() => visibleTabs.value.filter((link) => !link.desktopOnly))
 const visibleSubnav = computed(() => visibleTabs.value.filter((link) => !link.mobileOnly))
 function destination(link: { to: string; preserveSchool?: boolean }) {
-  return route.query.school &&
-    (link.preserveSchool || ['/campus', '/courses', '/teachers', '/resources', '/community', '/groups'].includes(link.to))
+  return route.query.school && link.preserveSchool
     ? { path: link.to, query: { school: route.query.school } }
     : link.to
 }

@@ -15,6 +15,14 @@ for (const name of ['groups', 'resources']) {
   delete doc.paths[base + '{short_code}']
 }
 
+// Extension and future notification values share the same inbox. Keep raw
+// response strings for translation and routing. Request filters stay closed.
+const notification = doc.components.schemas.Notification.properties
+for (const field of ['title_key', 'kind', 'box', 'target_status']) {
+  assert.equal(notification[field].type, 'string')
+  delete notification[field].enum
+}
+
 const binary = []
 for (const [path, verbs] of Object.entries(doc.paths)) {
   for (const [method, op] of Object.entries(verbs)) {

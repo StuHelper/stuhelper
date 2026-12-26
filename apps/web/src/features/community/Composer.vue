@@ -17,7 +17,7 @@ import TagInput from '../../shared/ui/TagInput.vue'
 import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
 import LinkedTarget from './LinkedTarget.vue'
 import type { Schema } from '../../shared/school'
-import { useMeta, channels, zones, type Post, type NewPost, type Receipt } from './api'
+import { useMeta, channels, channelLabel, specs, linkedKinds, zones, type Post, type NewPost, type Receipt } from './api'
 import './community.css'
 const props = defineProps<{
   school: string
@@ -32,12 +32,15 @@ const { t } = useI18n()
 const format = useFormat()
 const { data: meta, error, refetch } = useMeta(() => props.school)
 const post = props.post
-const zone = post?.zone ?? (props.zone === 'mutual_aid' ? 'mutual_aid' : 'square')
+const initialSpec = specs(meta.value, props.zone ?? '').find((item) => item.channel === props.channel)
+const zone = post?.zone ?? (props.zone === 'mutual_aid' || initialSpec?.zone === 'mutual_aid' ||
+  (!props.zone && channels('mutual_aid').includes(props.channel ?? '')) ? 'mutual_aid' : 'square')
+const initialChannels = channels(zone, meta.value)
 const form = reactive({
   title: post?.title ?? '',
   body: post?.body ?? '',
   zone,
-  channel: channels(zone).find((k) => k === (post?.channel || props.channel)) ?? channels(zone)[0],
+  channel: post?.channel || initialChannels.find((key) => key === props.channel) || initialChannels[0],
   campus_id: props.campuses?.find((c) => c.slug === props.campus)?.id ?? '',
   anonymous: post?.anonymous ?? false,
   tags: post?.tags.slice() ?? [],
@@ -50,7 +53,10 @@ const form = reactive({
 watch(
   () => form.zone,
   (z) => {
-    form.channel = channels(z)[0]
+    form.channel = channels(z, meta.value)[0]
+    if (!linkedKinds(specs(meta.value, z)).includes(form.linked_kind)) {
+      form.linked_kind = form.linked_id = ''
+    }
   },
 )
 const images = ref(
@@ -158,6 +164,7 @@ async function close() {
 const valid = computed(
   () =>
     meta.value?.posts_enabled &&
+    channels(form.zone, meta.value).includes(form.channel) &&
     !busy.value &&
     !sending.value &&
     form.title.trim() &&
@@ -243,8 +250,8 @@ const errorText = useErrorText()
           <label class="field"
             >{{ t('community.channel')
             }}<AppSelect class="select" name="post-channel" v-model="form.channel"
-              ><option v-for="k in channels(form.zone)" :key="k" :value="k">
-                {{ t('community.' + k) }}
+              ><option v-for="k in channels(form.zone, meta)" :key="k" :value="k">
+                {{ t(channelLabel(k, specs(meta, form.zone))) }}
               </option></AppSelect
             ></label
           >
@@ -267,6 +274,7 @@ const errorText = useErrorText()
         <TagInput v-model="form.tags" :label="t('resources.tags')" :max="4" />
         <LinkedTarget
           :school="school"
+          :options="specs(meta, form.zone)"
           :kind="form.linked_kind"
           :id="form.linked_id"
           :label="form.linked_id === post?.linked_id ? post?.linked_title : undefined"

@@ -1,7 +1,10 @@
+import type { components } from './generated/openapi.gen'
 import type { ChallengeHandler, HttpClient } from './http'
 export interface RouteMeta extends Record<PropertyKey, unknown> {
   title: string
   menu?: boolean
+  /** Section of the owning product's landing route. Child views may inherit it by section. */
+  product?: string
   desktopOnly?: boolean
   preserveSchool?: boolean
   member?: boolean
@@ -36,11 +39,26 @@ export interface ProfileSectionSlot {
   component: object
   order?: number
 }
+export type NotificationTarget = Pick<
+  components['schemas']['Notification'],
+  'target_status' | 'target_kind' | 'target_id' | 'target_code'
+> & { params?: components['schemas']['NotificationParams']; title_key?: string }
+
 export interface ClientExtension {
   id: string
+  notificationRoute?: (target: NotificationTarget) => string | null
+  signIn?: { component: object; capability?: string }
   routes?: ClientRoute[]
   meNavItems?: MeNavItem[]
   profileSections?: ProfileSectionSlot[]
+  communityTargets?: Record<string, {
+    label: string
+    search: (
+      api: ReturnType<HttpClient['forQuery']>,
+      school: string,
+      query: { q?: string; id?: string },
+    ) => Promise<{ id: string; name: string }[]>
+  }>
   communityLinkRenderers?: Record<string, object>
   contentOverlay?: object
   guardChallengeHandler?: ChallengeHandler

@@ -31,6 +31,13 @@ class StuHelperNativeMeEntry {
   final String? capability;
 }
 
+typedef NotificationDestination = ({String route, Map<String, String> params});
+typedef NotificationResolver = NotificationDestination? Function(
+  String kind,
+  String id,
+  String? school,
+);
+
 class StuHelperNativeExtension {
   const StuHelperNativeExtension({
     required this.id,
@@ -46,6 +53,9 @@ class StuHelperNativeExtension {
     this.communityLinkBuilders = const {},
     this.resourceBannerBuilder,
     this.onDeepLink,
+    this.loginBuilder,
+    this.resolveNotification,
+    this.moderationModuleKeys = const {},
   });
 
   final String id;
@@ -57,20 +67,22 @@ class StuHelperNativeExtension {
   final Map<String, String> Function()? extraHeaders;
   final VoidCallback? onSessionCleared;
   final Widget Function(BuildContext context, Widget child)? overlayBuilder;
-  final Widget Function(
-    BuildContext context,
-    Object error,
-    VoidCallback retry,
-  )? errorActionBuilder;
+  final Widget Function(BuildContext context, Object error, VoidCallback retry)?
+  errorActionBuilder;
   final Map<
     String,
     Widget Function(BuildContext context, CommunityLinkedCard card)
-  > communityLinkBuilders;
+  >
+  communityLinkBuilders;
   final Widget Function(
     BuildContext context,
     Resource resource,
     VoidCallback reload,
-  )? resourceBannerBuilder;
+  )?
+  resourceBannerBuilder;
+  final Widget? Function(BuildContext)? loginBuilder;
+  final NotificationResolver? resolveNotification;
+  final Map<String, String> moderationModuleKeys;
   final Future<bool> Function(Uri uri, SessionController session)? onDeepLink;
 }
 

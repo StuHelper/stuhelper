@@ -10,5 +10,7 @@
   "compare.tableTitle": "Desglose por dimensión",
   "compare.dimension": "Dimensión",
   "compare.sampleCount": "Número de reseñas",
-  "compare.recentCourses": "Cursos vistos recientemente"
+  "compare.recentCourses": "Cursos vistos recientemente",
+  "compare.clearRecent": "Borrar los cursos vistos recientemente",
+  "compare.clearRecentConfirm": "¿Quieres borrar el historial de cursos vistos de todas las universidades?"
 }

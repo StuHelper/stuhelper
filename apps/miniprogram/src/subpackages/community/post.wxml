@@ -8,20 +8,28 @@
       <text class="headline">{{model.post.title}}</text>
       <text class="body">{{model.post.body}}</text>
       <text wx:if="{{model.post.mutual_aid}}">{{model.post.mutual_aid.location}} · {{model.post.mutual_aid.time_hint}} · {{model.post.mutual_aid.contact_hint}}</text>
-      <t-cell wx:if="{{model.post.linked_card && model.post.linked_card.available}}" title="{{model.post.linked_card.title}}" description="{{model.post.linked_card.subtitle}}" arrow data-kind="{{model.post.linked_card.kind}}" data-code="{{model.post.linked_card.code || model.post.linked_card.id}}" data-school="{{model.post.school}}" bind:tap="link"/>
+      <t-cell wx:if="{{model.post.linked_card && model.post.linked_card.available}}" title="{{model.post.linked_card.title}}" description="{{model.post.linked_card.subtitle}}" arrow data-kind="{{model.post.linked_card.kind}}" data-code="{{model.post.linked_card.code}}" data-id="{{model.post.linked_card.id}}" data-school="{{model.post.school}}" bind:tap="link"/>
       <text class="muted" wx:elif="{{model.post.linked_card}}">{{model.post.linked_card.title}}</text>
       <image wx:for="{{model.images}}" wx:key="*this" mode="widthFix" src="{{item}}"/>
-      <view class="row">
+      <text wx:if="{{model.post.zone==='mutual_aid'}}">{{msg['community.'+(model.post.mutual_aid.status||'open')]}}</text>
+      <view class="row" wx:if="{{model.post.mine}}">
+        <t-button data-route="publish" bind:tap="link" size="small" variant="outline" wx:if="{{model.manageable}}" data-mine="{{model.active?'0':'1'}}" data-code="{{model.post.short_code}}" data-school="{{model.post.school}}">{{msg['community.edit']}}</t-button>
+        <t-button wx:if="{{model.post.state!=='withdrawn'}}" size="small" theme="danger" data-action="withdraw" data-confirm="community.withdraw" bind:tap="act">{{msg['resources.withdraw']}}</t-button>
+      </view>
+      <view wx:if="{{model.manageable && model.post.zone==='mutual_aid'}}" class="row">
+        <t-button wx:for="{{model.statuses}}" wx:key="value" size="small" disabled="{{(model.post.mutual_aid.status||'open')===item.value}}" data-action="setStatus" data-status="{{item.value}}" bind:tap="act">{{item.label}}</t-button>
+      </view>
+      <view class="row" wx:if="{{model.active}}">
         <t-button data-action="like" bind:tap="act" size="small" theme="{{model.post.liked?'primary':'default'}}">{{msg['community.like']}}</t-button>
         <text>{{model.post.like_count}}</text>
         <t-button data-action="favorite" bind:tap="act" size="small">{{msg['favorites.add']}}</t-button>
-        <t-button data-route="publish" bind:tap="link" size="small" variant="outline" wx:if="{{model.post.mine}}" data-code="{{model.post.short_code}}" data-school="{{model.post.school}}">{{msg['community.edit']}}</t-button>
         <t-button data-action="flag" bind:tap="act" size="small">{{msg['academic.review.report']}}</t-button>
       </view>
     </view>
     <view class="card" wx:for="{{model.items}}" wx:key="id">
       <view class="row"><text>{{item.author.display_name || item.anonymous_label}}</text><sh-mod-action module="community" target="{{item}}"/></view>
       <text>{{item.body}}</text>
+      <t-button wx:if="{{item.mine}}" size="small" theme="danger" data-action="removeComment" data-id="{{item.id}}" data-revision="{{item.revision}}" data-confirm="community.withdraw" bind:tap="act">{{msg['common.delete']}}</t-button>
       <view class="row"><t-button data-action="target" bind:tap="act" size="small" data-id="{{item.id}}">{{msg['academic.review.reply']}}</t-button><t-button data-action="flag" bind:tap="act" size="small" data-id="{{item.id}}">{{msg['academic.review.report']}}</t-button></view>
     </view>
     <view class="card" wx:if="{{model.flag}}">
@@ -31,7 +39,7 @@
         <t-button data-action="report" bind:tap="act" size="small" theme="danger">{{msg['academic.review.report']}}</t-button>
       </t-form>
     </view>
-    <view class="card" wx:if="{{model.post && !model.post.locked}}">
+    <view class="card" wx:if="{{model.active && !model.post.locked}}">
       <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
         <t-button data-action="target" bind:tap="act" size="small" wx:if="{{form.parent}}">{{msg['academic.replies.cancelTarget']}}</t-button>
         <t-textarea placeholder="{{msg['academic.replies.placeholder']}}" value="{{form.body}}" data-field="body" bind:change="change" autosize/>

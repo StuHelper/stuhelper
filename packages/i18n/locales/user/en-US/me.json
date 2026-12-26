@@ -17,5 +17,9 @@
   "me.reviewTabs.drafts": "Drafts",
   "me.reviewTabs.entries": "My reviews",
   "me.reviews": "My reviews",
-  "me.title": "Personal center"
+  "me.title": "Personal center",
+  "me.reviewVotes": "My votes on reviews",
+  "me.voteUp": "Agreed",
+  "me.voteDown": "Disagreed",
+  "me.viewThread": "View public discussion"
 }

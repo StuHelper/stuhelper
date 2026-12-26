@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useScopedMutation, useScopedPages, errorCode } from '@stuhelper/vue-core'
+import { useRuntime, useScopedMutation, useScopedPages, errorCode } from '@stuhelper/vue-core'
 import type { Schema } from '../../shared/school'
 import PageHeader from '../../shared/ui/PageHeader.vue'
 import PagedState from '../../shared/ui/PagedState.vue'
@@ -82,17 +82,21 @@ const confirmMessage = computed(() => {
   if (current.rejectedEdit) return t('resources.confirmWithdrawRejectedEditDetail')
   return t('resources.confirmWithdrawDetail', { title: current.title })
 })
+const receipt = ref('')
+watch(useRuntime().sessionEpoch, () => { receipt.value = '' }, { flush: 'sync' })
 const change = useScopedMutation<Action & { reason?: string }>(
   async (http, { item, action, reason }, key) => {
     const signal = http.binarySignal
     const params = { path: { id: item.id }, header: { 'Idempotency-Key': key } }
     const body = { expected_revision: item.revision }
-    if (action === 'appeal')
-      await http.api().POST('/api/v1/resources/{id}/requests', {
+    if (action === 'appeal') {
+      const { data } = await http.api().POST('/api/v1/resources/{id}/requests', {
         params,
         body: { kind: 'appeal', reason: reason! },
       })
-    else if (action === 'delete')
+      signal.throwIfAborted()
+      receipt.value = data?.task_id ?? ''
+    } else if (action === 'delete')
       await http.api().DELETE('/api/v1/resources/{id}', { params, body })
     else await http.api().POST('/api/v1/resources/{id}/withdraw', { params, body })
     signal.throwIfAborted()
@@ -114,6 +118,7 @@ function confirm() {
         }}</RouterLink></template
       >
     </PageHeader>
+    <p v-if="receipt" class="notice notice-success" role="status">{{ t('resources.receipt') }} <bdi>{{ receipt }}</bdi></p>
     <PagedState
       :status="error ? 'error' : isPending ? 'loading' : 'ready'"
       :error="errorCode(error)"

@@ -17,5 +17,9 @@
   "me.reviewTabs.drafts": "Borradores",
   "me.reviewTabs.entries": "Mis reseñas",
   "me.reviews": "Mis reseñas",
-  "me.title": "Área personal"
+  "me.title": "Área personal",
+  "me.reviewVotes": "Mis votos en reseñas",
+  "me.voteUp": "De acuerdo",
+  "me.voteDown": "En desacuerdo",
+  "me.viewThread": "Ver el debate público"
 }

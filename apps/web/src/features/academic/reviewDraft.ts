@@ -112,7 +112,8 @@ export function useReviewDraft(
   )
   const gradeIncomplete = ref(false)
   const signed = ref(original?.signed ?? false)
-  const teacherReply = computed(() => props.kind === 'reply' && props.canTeacherReply)
+  // The server requires verified instructors to reply under their own identity.
+  const teacherReply = computed(() => props.kind === 'reply' && props.canTeacherReply === true)
   const readingGateSlug = ref('')
   const ratings = ref<number[]>(levels(original?.ratings))
   const disclosures = ref(original?.disclosures)
@@ -228,7 +229,7 @@ export function useReviewDraft(
       else result = await api.create(request.school, request.body, key)
     } catch (err) {
       pending.value = isUncertainMutation(err) ? request : undefined
-      if (err instanceof HttpError && err.code === 'reading_required') {
+      if (props.kind === 'course' && err instanceof HttpError && err.code === 'reading_required') {
         readingGateSlug.value = err.meta?.readingSlug ?? 'review-faq'
       }
       throw err

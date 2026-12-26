@@ -19,7 +19,7 @@ import SchoolPicker from '../academic/SchoolPicker.vue'
 import Composer from './Composer.vue'
 import LinkedTarget from './LinkedTarget.vue'
 import PostCard from './PostCard.vue'
-import { channels, zones, kinds, useMeta, isStub, postPath, type Receipt } from './api'
+import { channels, channelLabel, zones, specs, linkedKinds, useMeta, isStub, postPath, type Receipt } from './api'
 import './community.css'
 const { t } = useI18n()
 const router = useRouter(),
@@ -39,7 +39,8 @@ const { values: f, replace } = usePageFilters([
   'linked_kind',
   'linked_id',
 ] as const)
-const linkedKind = computed(() => kinds.find((k) => k === f.value.linked_kind) ?? '')
+const options = computed(() => specs(meta.data.value, f.value.zone))
+const linkedKind = computed(() => linkedKinds(options.value).find((k) => k === f.value.linked_kind) ?? '')
 const active = computed(() =>
   Object.entries(f.value)
     .filter(([k, v]) => v && k !== 'linked_id' && (k !== 'linked_kind' || linkedKind.value))
@@ -52,7 +53,7 @@ const active = computed(() =>
             ? (school.value?.campuses.find((c) => c.slug === value)?.name ?? value)
             : key === 'linked_kind'
               ? t('search.kinds.' + value)
-              : t('community.' + value),
+              : t(channelLabel(value, options.value)),
       clear: () =>
         replace(key === 'linked_kind' ? { linked_kind: '', linked_id: '' } : { [key]: '' }),
     })),
@@ -66,8 +67,8 @@ const searchQuery = useDebouncedValue(() => f.value.q, {
 const requestFilters = computed(() => ({ ...f.value, q: searchQuery.value }))
 const feed = useScopedPages<Schema['CommunityPageCommunityPost']>({
   name: 'community-feed',
-  enabled: () => !!slug.value,
-  args: () => [slug.value, requestFilters.value],
+  enabled: () => !!slug.value && !!meta.data.value,
+  args: () => [slug.value, requestFilters.value, options.value],
   load: async (api, cursor) => {
     const { zone, channel, campus, q, linked_id } = requestFilters.value
     return (
@@ -79,7 +80,7 @@ const feed = useScopedPages<Schema['CommunityPageCommunityPost']>({
             q: q || undefined,
             campus: campus || undefined,
             zone: zones.find((z) => z === zone),
-            channel: channels(zone).find((k) => k === channel),
+            channel: channels(zone, meta.data.value).find((k) => k === channel),
             linked_kind: linkedKind.value || undefined,
             linked_id: linkedKind.value && linked_id ? linked_id : undefined,
           },
@@ -154,17 +155,18 @@ function retryOptions() {
       </div>
       <ChipScroller :label="t('community.channel')" :active="f.channel">
         <button
-          v-for="k in ['', ...channels(f.zone)]"
+          v-for="k in ['', ...channels(f.zone, meta.data.value)]"
           :key="k"
           class="d-chip"
           :aria-pressed="f.channel === k"
           @click="replace({ channel: k })"
         >
-          {{ t(k ? 'community.' + k : 'common.all') }}
+          {{ t(k ? channelLabel(k, options) : 'common.all') }}
         </button>
       </ChipScroller>
       <LinkedTarget
         :school="slug"
+        :options="options"
         :kind="linkedKind"
         :id="linkedKind ? f.linked_id : ''"
         @change="(linked_kind, linked_id) => replace({ linked_kind, linked_id })"
@@ -190,7 +192,7 @@ function retryOptions() {
             <article v-if="isStub(p)" class="card muted">
               {{ t('community.unavailable') }}
             </article>
-            <PostCard v-else :post="p" @changed="refetch()" />
+            <PostCard v-else :post="p" :channel-label="channelLabel(p.channel, options)" @changed="refetch()" />
           </template>
         </div>
       </PagedState>

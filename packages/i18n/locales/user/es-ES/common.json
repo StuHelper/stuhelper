@@ -47,5 +47,6 @@
   "common.save": "Guardar",
   "common.delete": "Eliminar",
   "common.remove": "Quitar",
-  "capability.overview": "Resumen"
+  "capability.overview": "Resumen",
+  "common.taskReceipt": "Conserva el número de referencia anterior. Te enviaremos el resultado por mensaje."
 }

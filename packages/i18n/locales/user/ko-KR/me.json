@@ -17,5 +17,9 @@
   "me.reviewTabs.drafts": "초안",
   "me.reviewTabs.entries": "내 평가",
   "me.reviews": "내 평가",
-  "me.title": "마이페이지"
+  "me.title": "마이페이지",
+  "me.reviewVotes": "강의평 투표 내역",
+  "me.voteUp": "공감함",
+  "me.voteDown": "비공감함",
+  "me.viewThread": "공개 토론 보기"
 }

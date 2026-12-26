@@ -112,7 +112,7 @@ it('omits the optional assessment when a review radio is unchecked', async () =>
         ratings: { quality: 4, difficulty: 4, grading: 4, workload: 4, recommendation: 4 },
       }]
     },
-    'review',
+    '', { query: { review: 'review-id' } },
   )
   change('assessment', 'mixed')
   change('assessment', null)
@@ -515,5 +515,216 @@ it('reloads the current terms after a consent conflict and requires a new select
   expect(state.flags).toMatchObject({ agree: false })
   await page.perform('agree')
   expect(submissions).toEqual([{ documents: [{ document_key: 'terms', version: 'v1' }] }])
+  page.onUnload()
+})
+
+it('loads a withdrawn review only by owner ID and enables editing', async () => {
+  const requests: string[] = []
+  const { page, state } = await mount(
+    () => import('../subpackages/catalog/review'),
+    (o) => {
+      requests.push(new URL(o.url).pathname)
+      return [
+        200,
+        { id: 'owned', mine: true, state: 'withdrawn', kind: 'mentor', short_code: '1000000001' },
+      ]
+    },
+    '',
+    { query: { mine: '1', id: 'owned' } },
+  )
+  expect(requests).toEqual(['/api/v1/me/reviews/owned'])
+  expect(state.model).toMatchObject({ edit: true, discussion: false })
+  page.onUnload()
+})
+
+it('uses the typed action input to save a withdrawn mentor edit without course data', async () => {
+  let body
+  const { page, change } = await mount(
+    () => import('../subpackages/catalog/editor'),
+    (o) => {
+      if (o.method === 'POST') body = JSON.parse(new TextDecoder().decode(o.data))
+      return [
+        200,
+        {
+          id: 'owned',
+          kind: 'mentor',
+          target_kind: 'teacher',
+          mine: true,
+          state: 'withdrawn',
+          revision: 3,
+          short_code: '1000000001',
+          body: 'old',
+        },
+      ]
+    },
+    '',
+    { query: { review: 'owned' } },
+  )
+  change('body', 'updated')
+  await page.perform('publish', { mode: 'save' })
+  expect(body).toEqual({
+    action: 'save_withdrawn',
+    expected_revision: 3,
+    input: { title: '', body: 'updated', signed: false },
+  })
+  page.onUnload()
+})
+
+it('loads a pending resource with exact owner filter and never calls the public route', async () => {
+  const requests: string[] = []
+  const { page, state } = await mount(
+    () => import('../subpackages/resources/resource'),
+    (o) => {
+      requests.push(o.url)
+      return [
+        200,
+        {
+          items: [
+            {
+              short_code: '1000000001',
+              id: 'a',
+              mine: true,
+              state: 'pending',
+              version: { state: 'pending', files: [] },
+            },
+          ],
+        },
+      ]
+    },
+    '',
+    { query: { mine: '1', code: '1000000001' } },
+  )
+  expect(requests).toHaveLength(1)
+  expect(requests[0]).toMatch(/\/me\/resources\?short_code=1000000001$/)
+  expect(state.model).toMatchObject({ canDownload: false, canWithdraw: true, canEdit: false })
+  page.onUnload()
+})
+
+it('keeps partial grant removal distinct from full revocation and binds the grant revision', async () => {
+  const urls: URL[] = []
+  const { page } = await mount(
+    () => import('../subpackages/account/grants'),
+    (o) => {
+      if (o.method === 'DELETE') {
+        urls.push(new URL(o.url))
+        return [204]
+      }
+      return [200, [{ app_id: 'app', grant_id: 'grant', scopes: ['catalog:read', 'profile:read'] }]]
+    },
+    '',
+    { query: {} },
+  )
+  await page.perform('partial', { id: 'grant' })
+  await page.perform('partial', { id: 'grant', scope: 'other' })
+  await page.perform('partial', { id: 'grant', scope: 'catalog:read' })
+  await page.perform('full', { id: 'grant' })
+  expect(urls.map((u) => [u.pathname, Object.fromEntries(u.searchParams)])).toEqual([
+    ['/api/v1/me/oauth-grants/app', { grant_id: 'grant', scopes: 'catalog:read' }],
+    ['/api/v1/me/oauth-grants/app', { grant_id: 'grant' }],
+  ])
+  page.onUnload()
+})
+
+it('does not submit any reply or attachments on a spam ticket', async () => {
+  const methods: string[] = []
+  const { page, change } = await mount(
+    () => import('../subpackages/account/feedback'),
+    (o) => {
+      methods.push(o.method)
+      return [200, { id: 'ticket', state: 'spam', messages: [] }]
+    },
+    '',
+    { query: { id: 'ticket' } },
+  )
+  change('body', 'Follow-up')
+  await page.perform('send')
+  await page.perform('attach')
+  expect(methods).toEqual(['GET'])
+  page.onUnload()
+})
+
+it('enforces the ZIP count and byte limits independently before requesting a ticket', async () => {
+  vi.stubGlobal('wx', {})
+  const { overBatch } = await import('../subpackages/resources/owner')
+  const tiny = { size_bytes: 1 }
+  expect(overBatch(Array(50).fill(tiny))).toBe(false)
+  expect(overBatch(Array(51).fill(tiny))).toBe(true)
+  expect(overBatch([{ size_bytes: 2 ** 31 - 1 }, tiny])).toBe(false)
+  expect(overBatch([{ size_bytes: 2 ** 31 }, tiny])).toBe(true)
+})
+
+it('shows the task receipt immediately after a resource report', async () => {
+  const showModal = vi.fn()
+  const posted: unknown[] = []
+  const { page, change } = await mount(
+    () => import('../subpackages/resources/resource'),
+    (o) => {
+      if (o.method === 'POST') {
+        posted.push(JSON.parse(new TextDecoder().decode(o.data)))
+        return [200, { task_id: 'receipt-number' }]
+      }
+      return [
+        200,
+        {
+          id: 'resource',
+          state: 'published',
+          mine: false,
+          version: { state: 'published', files: [] },
+        },
+      ]
+    },
+    '1000000001',
+  )
+  Object.assign(wx, { showModal })
+  change('reason', 'Needs correction')
+  await page.perform('request', { kind: 'report' })
+  expect(posted).toEqual([{ kind: 'report', reason: 'Needs correction', category: 'wrong_info' }])
+  expect(showModal).toHaveBeenCalledWith(
+    expect.objectContaining({ content: expect.stringContaining('receipt-number') }),
+  )
+  page.onUnload()
+})
+
+it('limits note edits to the verified teacher returned for this course', async () => {
+  const writes: string[] = []
+  let editable = false
+  const { page, change } = await mount(
+    () => import('../subpackages/catalog/subject'),
+    (o) => {
+      if (o.url.includes('/catalog/courses/'))
+        return [
+          200,
+          {
+            school: { slug: 'east' },
+            course: { id: 'target', short_code: '1000000001' },
+            teachers: [],
+          },
+        ]
+      if (o.url.endsWith('/teacher-notes')) {
+        if (o.method !== 'GET') writes.push(o.method)
+        return [
+          200,
+          {
+            items: [],
+            can_edit: editable,
+            editable_teacher_id: editable ? 'instructor' : undefined,
+          },
+        ]
+      }
+      if (o.url.endsWith('/visit')) return [200, {}]
+      if (o.url.includes('/reviews?')) return [200, { items: [] }]
+      return [200, []]
+    },
+    '1000000001',
+  )
+  await page.perform('note')
+  await page.perform('deleteNote')
+  expect(writes).toEqual([])
+  editable = true
+  await page.perform('load')
+  change('assessment', 'Presentation')
+  await page.perform('note')
+  await page.perform('deleteNote')
+  expect(writes).toEqual(['PUT', 'DELETE'])
   page.onUnload()
 })

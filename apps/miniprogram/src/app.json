@@ -11,6 +11,10 @@
     {
       "root": "subpackages/catalog",
       "pages": [
+        "compare",
+        "recent",
+        "votes",
+        "homepage",
         "subject",
         "search",
         "review",
@@ -39,6 +43,9 @@
     {
       "root": "subpackages/account",
       "pages": [
+        "grants",
+        "feedback",
+        "developerApps",
         "notifications",
         "favorites",
         "profile",

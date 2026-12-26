@@ -268,12 +268,18 @@ class SessionController extends Notifier<Principal?>
     ),
   );
 
-  Future<void> beginOidc() async {
+  Future<void> beginOidc() =>
+      beginBrowserLogin('/api/v1/auth/oidc/mobile/login');
+
+  Future<void> beginBrowserLogin(String path) async {
+    if (!RegExp(r'^/api/v1/[a-zA-Z0-9_/-]+$').hasMatch(path)) {
+      throw const FormatException();
+    }
     final verifier = nonce();
     final flow = (state: nonce(), verifier: verifier, seq: ++_authSeq);
     _flow = flow;
     final digest = sha256.convert(ascii.encode(verifier));
-    final uri = Uri.parse('$origin/api/v1/auth/oidc/mobile/login').replace(
+    final uri = Uri.parse('$origin$path').replace(
       queryParameters: {
         'client_kind': 'native',
         'code_challenge_method': 'S256',
@@ -282,7 +288,12 @@ class SessionController extends Notifier<Principal?>
         'code_challenge': base64Url.encode(digest.bytes).replaceAll('=', ''),
       },
     );
-    await browser.open(uri);
+    try {
+      await browser.open(uri);
+    } catch (_) {
+      if (_flow == flow) _flow = null;
+      rethrow;
+    }
   }
 
   bool _isOidcCallback(Uri uri) =>

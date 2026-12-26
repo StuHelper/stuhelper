@@ -9,6 +9,8 @@ import 'package:stuhelper_native/api/generated/api.dart';
 import 'package:stuhelper_native/core/api_client.dart';
 import 'package:stuhelper_native/core/session_controller.dart';
 import 'package:stuhelper_native/l10n/localizations.dart';
+import 'package:stuhelper_native/api/binary.gen.dart';
+import 'package:stuhelper_native/platform/file_bridge.dart';
 
 import 'fixture.dart';
 
@@ -34,6 +36,17 @@ Future<Uri> authorize(Uri login) async {
     return url;
   } finally {
     browser.close(force: true);
+  }
+}
+
+class _Documents extends TemporaryFiles {
+  final bytes = <int>[];
+
+  @override
+  Future<void> open(Stream<Uint8List> stream, String mime) async {
+    await for (final chunk in stream) {
+      bytes.addAll(chunk);
+    }
   }
 }
 
@@ -85,7 +98,10 @@ void main() {
           body: AcceptInputBody(
             documents: [
               for (final d in terms.documents)
-                AcceptConsentItem(documentKey: d.documentKey, version: d.version),
+                AcceptConsentItem(
+                  documentKey: d.documentKey,
+                  version: d.version,
+                ),
             ],
           ),
         );
@@ -125,7 +141,10 @@ void main() {
       phone.api.updateProfile(body: patch),
       throwsA(predicate<Object>((e) => statusOf(e) == 409)),
     );
-    expect((await phone.api.myProfile()).profileRevision, updated.profileRevision);
+    expect(
+      (await phone.api.myProfile()).profileRevision,
+      updated.profileRevision,
+    );
     await admin.local('admin', 'demo-admin');
     if (admin.user!.consentRequired) {
       final terms = await admin.api.consents();
@@ -213,6 +232,64 @@ void main() {
           .id,
       course.id,
     );
+    await phone.api.recordCourseVisit(
+      school: 'east',
+      shortCode: course.shortCode,
+      idempotencyKey: nonce(),
+    );
+    expect((await phone.api.listRecentCourses())!.first.courseId, course.id);
+    final comparisons = await phone.api.getReviewSummaries(
+      school: 'east',
+      targetKind: GetReviewSummariesTargetKind.course,
+      ids: course.id,
+    );
+    expect(comparisons.items.single.targetId, course.id);
+    await phone.api.clearRecentCourses();
+    expect(await phone.api.listRecentCourses(), isEmpty);
+    expect(
+      (await phone.api.listCourseTeacherNotes(
+        school: 'east',
+        shortCode: course.shortCode,
+      )).canEdit,
+      isFalse,
+    );
+    await phone.api.getMyNextClassDay(school: 'east');
+    await phone.api.listMyOAuthGrants();
+    await phone.api.listMyReviewVotes();
+    await phone.api.exportFavorites();
+    final fileBytes = utf8.encode('Synthetic ticket document');
+    final attachment = await phone.http.upload((
+      name: 'ticket.txt',
+      size: fileBytes.length,
+      bytes: Stream.value(fileBytes),
+    ), CreateUploadBodyPurpose.feedbackAttachment);
+    final feedback = await phone.api.createFeedbackTicket(
+      idempotencyKey: nonce(),
+      body: CreateFeedbackTicketRequest(
+        category: CreateFeedbackTicketRequestCategory.suggestion,
+        subject: 'Native ticket',
+        body: 'Test feedback',
+        mediaAssetIds: [attachment],
+      ),
+    );
+    await phone.api.appendMyFeedbackMessage(
+      id: feedback.id,
+      idempotencyKey: nonce(),
+      body: const AppendMyFeedbackMessageRequest(body: 'Test reply'),
+    );
+    final thread = await phone.api.getMyFeedbackTicket(id: feedback.id);
+    expect(thread.messages, hasLength(2));
+    final ticketFile = thread.messages.expand((m) => m.attachments).single;
+    final path = BinaryEndpoint.downloadAdminFeedbackAttachment.template
+        .replaceFirst('{id}', feedback.id)
+        .replaceFirst('{att_id}', ticketFile.id);
+    final documents = _Documents();
+    await admin.http.download(path, ticketFile.mimeType, documents);
+    expect(documents.bytes, fileBytes);
+    expect(
+      (await phone.api.listMyFeedbackTickets()).items.first.id,
+      feedback.id,
+    );
     final composer = await phone.api.getReviewComposer(
       school: 'east',
       targetKind: GetReviewComposerTargetKind.course,
@@ -245,6 +322,50 @@ void main() {
     expect(mentorDetail.showTeacherBadge, isFalse);
     expect(mentorDetail.teacherDepartment, isNull);
     expect(mentorDetail.teacherGender, isNull);
+    Future<ActionResult> act(
+      ReviewActionAction action,
+      int revision, {
+      EditReview? input,
+    }) => phone.api.actOnReview(
+      shortCode: mentor.shortCode,
+      idempotencyKey: nonce(),
+      body: ReviewAction(
+        action: action,
+        expectedRevision: revision,
+        input: input,
+      ),
+    );
+    final withdrawn = await act(ReviewActionAction.withdraw, mentor.revision);
+    expect(
+      (await phone.api.getMyReview(id: mentor.id)).state,
+      ReviewState.withdrawn,
+    );
+    final saved = await act(
+      ReviewActionAction.saveWithdrawn,
+      withdrawn.revision,
+      input: const EditReview(body: 'Updated mentoring review'),
+    );
+    expect(
+      (await phone.api.getMyReview(id: mentor.id)).body,
+      'Updated mentoring review',
+    );
+    await act(ReviewActionAction.republish, saved.revision);
+    expect(
+      (await phone.api.getMyReview(id: mentor.id)).state,
+      ReviewState.published,
+    );
+    await admin.api.voteReview(
+      shortCode: mentor.shortCode,
+      body: VoteInputBody(vote: VoteInputBodyVote.fromJson(1)),
+    );
+    expect(
+      (await admin.api.listMyReviewVotes()).items.first.reviewId,
+      mentor.id,
+    );
+    await admin.api.voteReview(
+      shortCode: mentor.shortCode,
+      body: VoteInputBody(vote: VoteInputBodyVote.fromJson(0)),
+    );
     await phone.api.listReviews(school: 'east');
     await phone.api.listReviewDrafts();
     await phone.api.listFavoriteFolders();

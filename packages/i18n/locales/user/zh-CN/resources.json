@@ -57,5 +57,10 @@
   "resources.confirmWithdrawWithDraftDetail": "撤回已发布资料的同时，将永久删除「{title}」的未提交草稿及其独占附件。",
   "resources.withdrawEdit": "撤销送审",
   "resources.withdrawPublication": "撤回发布",
-  "resources.withdrawWithDraft": "撤回并丢弃草稿"
+  "resources.withdrawWithDraft": "撤回并丢弃草稿",
+  "resources.access": "访问范围",
+  "resources.public": "公开",
+  "resources.restricted": "受限",
+  "resources.selectBatches": "每次最多打包 50 个文件，合计不超过 2 GiB。请分批勾选下载。",
+  "resources.receipt": "已提交，审核结果将通过消息通知。回执单号"
 }

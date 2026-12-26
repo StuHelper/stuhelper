@@ -47,5 +47,6 @@
   "common.save": "Save",
   "common.delete": "Delete",
   "common.remove": "Remove",
-  "capability.overview": "Admin Overview"
+  "capability.overview": "Admin Overview",
+  "common.taskReceipt": "Keep the reference number above. We’ll send you a message with the outcome."
 }

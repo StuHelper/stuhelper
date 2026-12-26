@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   Alert,
@@ -99,6 +99,8 @@ const editNote = ref('')
 const editReason = ref('')
 const replyBody = ref('')
 const replyReason = ref('')
+const replyTo = ref('')
+const original = computed(() => detail.data.value?.messages.find((m) => m.id === replyTo.value))
 const downloadError = ref('')
 
 watch(
@@ -108,6 +110,7 @@ watch(
     editState.value = val.state
     editNote.value = val.internal_note ?? ''
     editReason.value = ''
+    replyTo.value = ''
     replyBody.value = ''
     replyReason.value = ''
     downloadError.value = ''
@@ -134,13 +137,14 @@ const updateTicket = useScopedMutation<void>(async (h) => {
   ])
 })
 
-const replyTicket = useScopedMutation<{ id: string; body: string; reason?: string }>(
+const replyTicket = useScopedMutation<Schema['ReplyAdminFeedbackTicketRequest'] & { id: string }>(
   async (h, input, key) => {
     const epoch = sessionEpoch.value
     await h.api().POST('/api/v1/admin/feedback/tickets/{id}/replies', {
       params: { path: { id: input.id }, header: { 'Idempotency-Key': key } },
-      body: { body: input.body, reason: input.reason },
+      body: { body: input.body, reason: input.reason, reply_to_message_id: input.reply_to_message_id },
     })
+    replyTo.value = ''
     replyBody.value = ''
     replyReason.value = ''
     await Promise.all([
@@ -150,14 +154,19 @@ const replyTicket = useScopedMutation<{ id: string; body: string; reason?: strin
   },
 )
 
+let download: AbortController | undefined
+watch(selectedId, () => download?.abort())
+onBeforeUnmount(() => download?.abort())
 async function downloadAttachment(ticketId: string, attId: string, filename: string) {
+  download?.abort()
   downloadError.value = ''
   const ac = new AbortController()
+  download = ac
   try {
-    const blob = await http.downloadBlob(
-      `/api/v1/admin/feedback/tickets/${ticketId}/attachments/${attId}`,
-      ac.signal,
-    )
+    const { data: blob } = await http.api().GET('/api/v1/admin/feedback/tickets/{id}/attachments/{att_id}', {
+      params: { path: { id: ticketId, att_id: attId } }, parseAs: 'blob', signal: ac.signal,
+    })
+    if (!blob || ac.signal.aborted) return
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
@@ -167,7 +176,7 @@ async function downloadAttachment(ticketId: string, attId: string, filename: str
     a.remove()
     URL.revokeObjectURL(url)
   } catch (err) {
-    downloadError.value = errorText(err)
+    if (!ac.signal.aborted) downloadError.value = errorText(err)
   }
 }
 
@@ -297,6 +306,10 @@ const columns = computed(() => [
             >
               <template #extra>
                 <Tag>{{ msg.delivery_state }}</Tag>
+                <Button v-if="canManage && detail.data.value.source === 'email' && msg.direction === 'inbound' && detail.data.value.state !== 'spam'"
+                  size="small" data-testid="feedback-reply-to" :type="replyTo === msg.id ? 'primary' : 'default'" @click="replyTo = msg.id">
+                  {{ t('feedback.replyTo') }}
+                </Button>
               </template>
               <p class="m-0 whitespace-pre-wrap break-words">{{ msg.body }}</p>
               <Space v-if="msg.attachments.length" wrap class="mt-2">
@@ -304,6 +317,7 @@ const columns = computed(() => [
                   v-for="att in msg.attachments"
                   :key="att.id"
                   size="small"
+                  :disabled="att.status === 'rejected'"
                   @click="downloadAttachment(detail.data.value!.id, att.id, att.filename)"
                 >
                   {{ att.filename }}
@@ -341,7 +355,13 @@ const columns = computed(() => [
             </Form>
           </Card>
 
-          <Card v-if="canManage" size="small" :title="t('feedback.replyTitle')">
+          <Alert v-if="canManage && detail.data.value.state === 'spam'" type="warning" :message="t('feedback.spamLocked')" />
+          <Card v-else-if="canManage" size="small" :title="t('feedback.replyTitle')">
+            <Alert v-if="detail.data.value.source === 'email'" :message="t('feedback.sourceMailbox')" />
+            <blockquote v-if="original" class="my-2 break-words">
+              {{ format.dateTime(original.created_at) }} · {{ original.body.slice(0, 120) }}
+              <Button size="small" @click="replyTo = ''">{{ t('common.cancel') }}</Button>
+            </blockquote>
             <Form
               layout="vertical"
               @submit.prevent="
@@ -349,6 +369,7 @@ const columns = computed(() => [
                 replyTicket.mutate({
                   id: detail.data.value.id,
                   body: replyBody.trim(),
+                  reply_to_message_id: detail.data.value.source === 'email' ? original?.id : undefined,
                   reason: replyReason.trim() || undefined,
                 })
               "

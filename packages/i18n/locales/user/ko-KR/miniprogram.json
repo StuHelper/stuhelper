@@ -1,5 +1,9 @@
 {
   "mp.bind": "WeChat 연동 코드(선택 사항)",
   "mp.previous": "이전",
-  "mp.skip": "건너뛰기"
+  "mp.skip": "건너뛰기",
+  "mp.exportFile": "파일 내보내기",
+  "mp.receipt": "심사 접수 번호",
+  "mp.upvote": "공감",
+  "mp.downvote": "비공감"
 }

@@ -21,5 +21,11 @@
   "quick.unpin": "固定を解除",
   "quick.lock": "コメントをロック",
   "quick.unlock": "ロックを解除",
-  "quick.archive": "アーカイブ"
+  "quick.archive": "アーカイブ",
+  "quick.modules.reviews": "授業・指導教員の評価",
+  "quick.modules.groups": "グループ",
+  "quick.modules.community": "コミュニティ",
+  "quick.modules.resources": "授業資料",
+  "quick.modules.profiles": "プロフィール",
+  "quick.modules.teacher_homepage": "教員の公式ページ"
 }

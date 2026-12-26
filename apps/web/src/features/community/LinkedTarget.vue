@@ -2,13 +2,19 @@
 import { computed, ref, watch } from 'vue'
 import type { HttpClient } from '@stuhelper/client-core'
 import { useI18n } from 'vue-i18n'
-import { useScopedQuery, errorCode } from '@stuhelper/vue-core'
+import { useScopedQuery, errorCode, useRuntime } from '@stuhelper/vue-core'
 import AppSelect from '../../shared/ui/AppSelect.vue'
 import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
-import { kinds } from './api'
-const props = defineProps<{ school: string; kind: string; id: string; label?: string }>()
+import { kinds, linkedKinds, type Meta } from './api'
+const props = defineProps<{ school: string; kind: string; id: string; label?: string; options: Meta['extension_channels'] }>()
 const emit = defineEmits<{ change: [kind: string, id: string] }>()
 const { t } = useI18n()
+const { extensions } = useRuntime()
+const provider = (kind: string) => extensions.find((ext) => Object.hasOwn(ext.communityTargets ?? {}, kind))?.communityTargets?.[kind]
+const choices = computed(() => linkedKinds(props.options).filter((kind) =>
+  kinds.some((item) => item === kind) || provider(kind),
+))
+const labelKey = (kind: string) => provider(kind)?.label ?? 'search.kinds.' + kind
 const q = ref<string>()
 const selected = ref<{ id: string; name: string }>()
 watch(
@@ -23,6 +29,9 @@ async function targets(
   query: { q?: string; id?: string },
 ) {
   const path = { school: props.school }
+  const custom = provider(props.kind)
+  if (path.school && custom && choices.value.includes(props.kind))
+    return custom.search(api, path.school, query)
   const kind = kinds.find((k) => k === props.kind)
   if (!path.school || !kind) return []
   const params = { path, query: { ...query, limit: query.id ? 1 : 20 } }
@@ -65,11 +74,11 @@ function choose(id: string) {
         @update:model-value="emit('change', $event, '')"
       >
         <option value="">{{ t('common.notSpecified') }}</option>
-        <option v-for="k in kinds" :key="k" :value="k">{{ t('search.kinds.' + k) }}</option>
+        <option v-for="k in choices" :key="k" :value="k">{{ t(labelKey(k)) }}</option>
       </AppSelect></label
     >
     <label v-if="kind" class="field"
-      >{{ t('search.kinds.' + kind) }}
+      >{{ t(labelKey(kind)) }}
       <AppSelect
         remote
         class="select"

@@ -82,5 +82,18 @@
   "openPlatform.authorizedApps.empty": "연결된 서드파티 앱이 없습니다",
   "openPlatform.authorizedApps.revoke": "접근 철회",
   "openPlatform.authorizedApps.revoked": "앱 접근 권한이 철회되었습니다",
-  "openPlatform.scopes.schedule:read": "개인 시간표 읽기"
+  "openPlatform.scopes.schedule:read": "개인 시간표 읽기",
+  "openPlatform.authorizedApps.revokeScope": "‘{scope}’ 권한 철회",
+  "openPlatform.authorizedApps.revokeOne": "이 권한 철회",
+  "openPlatform.authorizedApps.scopeRevoked": "권한을 철회했습니다.",
+  "openPlatform.notices.title": "데이터 삭제 알림 및 수신 확인",
+  "openPlatform.notices.empty": "아직 데이터 삭제 알림이 없습니다.",
+  "openPlatform.notices.pending": "확인 대기 중",
+  "openPlatform.notices.received": "수신 완료",
+  "openPlatform.notices.retention_exception": "예외적으로 보관",
+  "openPlatform.notices.deleted": "삭제 완료",
+  "openPlatform.notices.note": "수신 확인 메모(선택 사항)",
+  "openPlatform.authorizedApps.partial": "선택한 권한 철회",
+  "openPlatform.authorizedApps.partialConfirm": "다음 권한만 철회하시겠습니까?",
+  "openPlatform.authorizedApps.fullConfirm": "이 앱의 모든 권한을 철회하시겠습니까?"
 }

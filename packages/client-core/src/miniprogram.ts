@@ -89,3 +89,33 @@ export function createWechatTransport(
     })
   }
 }
+
+// Native streaming avoids buffering large downloads in the JS heap. Callers
+// validate the endpoint and own cancellation and temporary-file disposal.
+export interface WechatFileBridge {
+  downloadFile(options: {
+    url: string
+    header: Record<string, string>
+    success(result: { tempFilePath: string; statusCode: number }): void
+    fail(error: unknown): void
+    complete(): void
+  }): { abort(): void }
+}
+
+export function downloadWechatFile(
+  bridge: WechatFileBridge,
+  url: string,
+  header: Record<string, string>,
+  pending: Set<{ abort(): void }>,
+) {
+  return new Promise<{ tempFilePath: string; statusCode: number }>((resolve, reject) => {
+    const task = bridge.downloadFile({
+      url,
+      header,
+      success: resolve,
+      fail: reject,
+      complete: () => pending.delete(task),
+    })
+    pending.add(task)
+  })
+}

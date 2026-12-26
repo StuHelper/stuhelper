@@ -11,5 +11,10 @@
   "page.audit.time": "Time",
   "page.audit.actor": "Actor",
   "page.audit.action": "Action",
-  "page.audit.target": "Target"
+  "page.audit.target": "Target",
+  "page.audit.target_type": "Target type",
+  "page.audit.target_id": "Target ID",
+  "page.audit.from": "Start time (inclusive)",
+  "page.audit.until": "End time (exclusive)",
+  "page.audit.invalidRange": "The end time must be later than the start time."
 }

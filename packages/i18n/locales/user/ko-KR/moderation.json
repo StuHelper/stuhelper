@@ -21,5 +21,11 @@
   "quick.unpin": "고정 해제",
   "quick.lock": "토론 잠금",
   "quick.unlock": "잠금 해제",
-  "quick.archive": "보관"
+  "quick.archive": "보관",
+  "quick.modules.reviews": "강의 및 지도교수 평가",
+  "quick.modules.groups": "그룹",
+  "quick.modules.community": "커뮤니티",
+  "quick.modules.resources": "강의 자료",
+  "quick.modules.profiles": "프로필",
+  "quick.modules.teacher_homepage": "교수 공식 페이지"
 }

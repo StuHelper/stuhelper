@@ -21,7 +21,7 @@ watch([sessionEpoch, denialEpoch, () => props.target.id, () => props.target.revi
 onDeactivated(close)
 </script>
 <template>
-  <div v-if="rights.direct || rights.decide" class="quick-menu" @click.stop>
+  <div v-if="rights.direct || rights.decide || rights.reveal" class="quick-menu" @click.stop>
     <RowMore
       :label="t('quick.title')"
       :items="[{ label: t('quick.title'), icon: ShieldCheck, action: () => (open = true) }]"

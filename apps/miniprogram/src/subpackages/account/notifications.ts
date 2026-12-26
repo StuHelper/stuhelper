@@ -1,6 +1,9 @@
 import { screen, pagination } from '../../runtime/page'
 import { api, mutation } from '../../runtime/http'
 
+import { notificationTarget } from './targets'
+import { allowed, go } from '../../runtime/routes'
+import type { Schema } from '../../runtime/session'
 type Box = '' | 'interaction' | 'review' | 'verification' | 'system'
 const boxes: Box[] = ['', 'interaction', 'review', 'verification', 'system']
 
@@ -8,21 +11,29 @@ Page(
   screen('notifications', (v) => {
     let revision = 0
     let box: Box = ''
-    const list = pagination(
-      v,
-      async (cursor) =>
-        (
-          await api().GET('/api/v1/notifications', {
-            params: {
-              query: {
-                cursor,
-                unread_only: v.flags.unread,
-                box: box || undefined,
-              },
+    const items = new Map<string, Schema['Notification']>()
+    const list = pagination(v, async (cursor) => {
+      const page = (
+        await api().GET('/api/v1/notifications', {
+          params: {
+            query: {
+              cursor,
+              unread_only: v.flags.unread,
+              box: box || undefined,
             },
-          })
-        ).data!,
-    )
+          },
+        })
+      ).data!
+      if (!cursor) items.clear()
+      for (const row of page.items) items.set(row.id, row)
+      return {
+        ...page,
+        items: page.items.map((row) => {
+          const target = notificationTarget(row)
+          return { ...row, linked: !!target && allowed(target.route) }
+        }),
+      }
+    })
     async function load() {
       const [{ data }, { data: unread }] = await Promise.all([
         api().GET('/api/v1/notifications/preferences'),
@@ -57,6 +68,19 @@ Page(
           body: box ? { box } : {},
         })
         await list()
+      },
+      async open({ id }) {
+        const item = items.get(id)
+        if (!item) return
+        const target = notificationTarget(item)
+        if (!target || !allowed(target.route)) return v.done('notifications.unavailable')
+        if (!item.read_at)
+          await api().POST('/api/v1/notifications/{id}/read', {
+            params: { path: { id }, ...mutation() },
+            signal: v.signal,
+          })
+        v.signal.throwIfAborted()
+        go(target.route, target.params)
       },
       async read({ id }) {
         await api().POST('/api/v1/notifications/{id}/read', {

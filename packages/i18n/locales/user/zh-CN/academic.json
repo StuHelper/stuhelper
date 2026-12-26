@@ -239,5 +239,14 @@
   "academic.offerings.added": "已加入我的课表。",
   "academic.offerings.removed": "已从我的课表移出。",
   "academic.offerings.alreadyEnrolled": "本学期该课程已在你的课表中。",
-  "academic.offerings.syncedLocked": "自动同步选课记录不可手动删除。"
+  "academic.offerings.syncedLocked": "自动同步选课记录不可手动删除。",
+  "academic.review.savedWithdrawal": "已保存修改，内容仍处于撤回状态。",
+  "academic.review.verifiedTeacher": "认证教师",
+  "academic.review.republish": "重新发布",
+  "academic.review.requestWithdrawal": "申请撤回",
+  "academic.review.requestWithdrawalConfirm": "已过直接撤回期限。确定提交撤回申请吗？审核通过前内容仍公开。",
+  "academic.teacherNotes.confirmDelete": "确定删除你在本课程发布的教师说明吗？",
+  "academic.review.saveWithdrawn": "保存已撤回的评价",
+  "academic.review.republishConfirm": "确定重新提交这条已撤回的评价吗？",
+  "academic.review.deleteConfirm": "确定删除这条评价或回复吗？"
 }

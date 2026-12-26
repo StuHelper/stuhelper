@@ -21,5 +21,11 @@
   "quick.unpin": "Открепить",
   "quick.lock": "Закрыть обсуждение",
   "quick.unlock": "Открыть обсуждение",
-  "quick.archive": "Архивировать"
+  "quick.archive": "Архивировать",
+  "quick.modules.reviews": "Отзывы о курсах и научных руководителях",
+  "quick.modules.groups": "Группы",
+  "quick.modules.community": "Сообщество",
+  "quick.modules.resources": "Материалы курса",
+  "quick.modules.profiles": "Профили",
+  "quick.modules.teacher_homepage": "Официальные страницы преподавателей"
 }

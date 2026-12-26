@@ -10,5 +10,7 @@
   "compare.tableTitle": "항목별 평균 비교",
   "compare.dimension": "항목",
   "compare.sampleCount": "리뷰 수",
-  "compare.recentCourses": "최근 본 과목"
+  "compare.recentCourses": "최근 본 과목",
+  "compare.clearRecent": "최근 본 강의 기록 지우기",
+  "compare.clearRecentConfirm": "모든 학교의 강의 조회 기록을 지우시겠습니까?"
 }

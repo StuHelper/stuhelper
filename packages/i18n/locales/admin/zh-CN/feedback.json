@@ -23,5 +23,8 @@
   "feedback.states.new": "待受理",
   "feedback.states.processing": "处理中",
   "feedback.states.resolved": "已解决",
-  "feedback.states.spam": "垃圾工单"
+  "feedback.states.spam": "垃圾工单",
+  "feedback.replyTo": "回复此消息",
+  "feedback.spamLocked": "垃圾工单已禁止回复。请先更改工单状态。",
+  "feedback.sourceMailbox": "系统将使用原收件邮箱回信。选择来信可直接回复该邮件。"
 }
