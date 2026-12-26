@@ -14,5 +14,9 @@
   "error.entitlement_required": "Se requiere un derecho de acceso para este recurso.",
   "error.reading_required": "Completa primero la confirmación de lectura obligatoria.",
   "error.schedule_incomplete": "El horario del semestre está incompleto o contiene clases sin analizar y aún no puede exportarse",
-  "error.encryption_unavailable": "El cifrado de almacenamiento no está disponible temporalmente. Inténtalo de nuevo más tarde."
+  "error.encryption_unavailable": "El cifrado de almacenamiento no está disponible temporalmente. Inténtalo de nuevo más tarde.",
+  "error.wiki_base_changed": "Hay una versión más reciente. Compara los cambios antes de volver a enviar.",
+  "error.wiki_draft_changed": "Se ha modificado el borrador en otro lugar. Vuelve a cargarlo.",
+  "error.wiki_page_changed": "La configuración de la página ha cambiado. Vuelve a cargarla.",
+  "error.wiki_task_stale": "La tarea de moderación ha cambiado. Actualiza la página e inténtalo de nuevo."
 }

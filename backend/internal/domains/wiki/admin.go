@@ -10,6 +10,7 @@ import (
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 const moderate = "wiki.moderate"
@@ -77,7 +78,7 @@ func (r routes) registerAdmin() {
 	app.Register(r.API, app.Operation{Method: "POST", Path: adminPath + "/history-access", OperationID: "readAdminWikiRestrictedHistory"}, policy, r.history)
 }
 
-func scope(p sqlc.LockWikiPageRow) app.Scope {
+func scope(p pageRow) app.Scope {
 	return app.Scope{School: p.School, Campus: app.Dimension(p.Campus), Module: "wiki", GroupID: "wiki." + p.SectionID}
 }
 func (r routes) adminPage(ctx context.Context, in *PagePath) (*output[AdminWikiPage], error) {
@@ -92,7 +93,7 @@ func (r routes) adminPage(ctx context.Context, in *PagePath) (*output[AdminWikiP
 		if err != nil {
 			return err
 		}
-		if !s.Allows(moderate, scope(sqlc.LockWikiPageRow(p))) {
+		if !s.Allows(moderate, scope(p)) {
 			return app.Forbidden()
 		}
 		counts, err := q.WikiDescendants(ctx, p.ID)
@@ -107,8 +108,11 @@ func (r routes) adminPage(ctx context.Context, in *PagePath) (*output[AdminWikiP
 	return reply(page, err)
 }
 
-func lockAuthorized(ctx context.Context, tx pgx.Tx, path PagePath, reason string) (sqlc.LockWikiPageRow, error) {
-	p, err := sqlc.New(tx).LockWikiPage(ctx, sqlc.LockWikiPageParams{School: path.School, Code: path.Code})
+func lockAuthorized(ctx context.Context, tx pgx.Tx, path PagePath, reason string) (pageRow, error) {
+	if err := app.LockUserInTx(ctx, tx, app.Current(ctx).ID, app.UserActiveOnly); err != nil {
+		return pageRow{}, err
+	}
+	p, err := lockPage(ctx, tx, path)
 	if err == nil {
 		_, err = app.AuthorizeInTx(ctx, tx, moderate, scope(p), reason)
 	}
@@ -141,7 +145,7 @@ func (r routes) history(ctx context.Context, in *historyInput) (*output[WikiRest
 }
 
 func (r routes) visibility(ctx context.Context, in *visibilityInput) (*output[WikiVisibility], error) {
-	var p sqlc.LockWikiPageRow
+	var p pageRow
 	uid := app.Current(ctx).ID
 	b := in.Body
 	if (b.Action == "suppress") != (b.Revision != "") {
@@ -155,7 +159,7 @@ func (r routes) visibility(ctx context.Context, in *visibilityInput) (*output[Wi
 	return reply(app.RunAuthorized(ctx, opts, func(tx pgx.Tx) (WikiVisibility, error) {
 		var result WikiVisibility
 		if p.Revision != b.Expected {
-			return result, app.Conflict()
+			return result, changed("page_changed")
 		}
 		q := sqlc.New(tx)
 		counts, err := q.WikiDescendants(ctx, p.ID)
@@ -190,7 +194,7 @@ func (r routes) visibility(ctx context.Context, in *visibilityInput) (*output[Wi
 			}
 			result.State = "published"
 		case "suppress":
-			revision = b.Revision
+			revision = strings.ToLower(b.Revision)
 			arg := sqlc.SuppressWikiRevisionParams{Page: p.ID, Revision: revision}
 			n, err := q.SuppressWikiRevision(ctx, arg)
 			if err != nil {
@@ -210,10 +214,7 @@ func (r routes) visibility(ctx context.Context, in *visibilityInput) (*output[Wi
 			return result, app.Invalid()
 		}
 		if result.State == "hidden" && p.State == "published" {
-			if err = q.DeleteWikiSearch(ctx, p.ID); err != nil {
-				return result, err
-			}
-			if err = q.DeleteWikiLinks(ctx, p.ID); err != nil {
+			if err = clearProjection(ctx, q, p.ID); err != nil {
 				return result, err
 			}
 		}
@@ -229,7 +230,7 @@ func (r routes) visibility(ctx context.Context, in *visibilityInput) (*output[Wi
 	}))
 }
 
-// Both restore and import derive the two projections from the same parse.
+// Publication, restore and import derive the two projections from the same parse.
 func indexPage(ctx context.Context, q *sqlc.Queries, p sqlc.IndexWikiPageParams, d document) error {
 	p.Body, p.ParserVersion = d.Text, parserVersion
 	if err := q.IndexWikiPage(ctx, p); err != nil {
@@ -244,6 +245,10 @@ func indexPage(ctx context.Context, q *sqlc.Queries, p sqlc.IndexWikiPageParams,
 		arg.Fragments = append(arg.Fragments, l.Fragment)
 	}
 	count, err := q.IndexWikiLinks(ctx, arg)
+	var lock *pgconn.PgError
+	if errors.As(err, &lock) && lock.Code == "55P03" {
+		return app.Conflict()
+	}
 	if err == nil && count != int64(len(d.Links)) {
 		return errors.New("unresolved or cross-school wiki link")
 	}

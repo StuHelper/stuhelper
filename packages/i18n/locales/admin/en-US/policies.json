@@ -26,5 +26,10 @@
   "policy.notifications.unread_retention_days.title": "Unread notification retention (days)",
   "policy.notifications.unread_retention_days.description": "Keep notifications for 1–730 days after their last update. Expired notifications disappear from the inbox and unread count.",
   "policy.notifications.aggregation_seconds.title": "Interaction grouping window (seconds)",
-  "policy.notifications.aggregation_seconds.description": "Group similar interactions on the same content into one unread notification within this window. Set to 0 to disable grouping. Maximum 86,400 seconds."
+  "policy.notifications.aggregation_seconds.description": "Group similar interactions on the same content into one unread notification within this window. Set to 0 to disable grouping. Maximum 86,400 seconds.",
+  "policy.wiki.edit_mode.title": "Wiki editing mode",
+  "policy.wiki.edit_mode.description": "Choose who can edit wiki pages and when approval is required.",
+  "policies.read_only": "Read only",
+  "policies.review_required": "Require approval",
+  "policies.trusted_publish": "Allow trusted editors to publish directly"
 }

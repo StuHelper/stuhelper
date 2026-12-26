@@ -50,5 +50,11 @@
   "notifications.profile.nickname_rejected": "新しい表示名は承認されませんでした。",
   "notifications.feedback.replied": "フィードバックに管理者から返信がありました。",
   "notifications.teacher_homepage.request_approved": "教員公式ホームページの変更申請が承認され反映されました",
-  "notifications.teacher_homepage.request_rejected": "教員公式ホームページの変更申請は却下されました"
+  "notifications.teacher_homepage.request_rejected": "教員公式ホームページの変更申請は却下されました",
+  "notifications.wiki.submission_approved": "Wiki の提案が承認されました",
+  "notifications.wiki.submission_rejected": "Wiki の提案が却下されました",
+  "notifications.wiki.submission_superseded": "新しい版が公開されたため、Wiki の提案は失効しました",
+  "notifications.wiki.revision_reverted": "Wiki の編集が取り消されました",
+  "notifications.wiki.patrol_pending": "確認待ちの Wiki の編集があります",
+  "notifications.wiki.report_resolved": "Wiki の通報が処理されました"
 }

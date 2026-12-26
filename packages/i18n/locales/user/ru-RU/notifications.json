@@ -50,5 +50,11 @@
   "notifications.profile.nickname_rejected": "Ваше новое отображаемое имя отклонено.",
   "notifications.feedback.replied": "Администратор ответил на ваше обращение.",
   "notifications.teacher_homepage.request_approved": "Ваша заявка на изменение официальной страницы преподавателя одобрена и применена",
-  "notifications.teacher_homepage.request_rejected": "Ваша заявка на изменение официальной страницы преподавателя отклонена"
+  "notifications.teacher_homepage.request_rejected": "Ваша заявка на изменение официальной страницы преподавателя отклонена",
+  "notifications.wiki.submission_approved": "Ваше предложение для вики одобрено",
+  "notifications.wiki.submission_rejected": "Ваше предложение для вики отклонено",
+  "notifications.wiki.submission_superseded": "Новая версия заменила ваше предложение для вики",
+  "notifications.wiki.revision_reverted": "Ваша правка вики отменена",
+  "notifications.wiki.patrol_pending": "Требуется проверка правки вики",
+  "notifications.wiki.report_resolved": "Ваша жалоба на статью вики рассмотрена"
 }

@@ -50,5 +50,11 @@
   "notifications.profile.nickname_rejected": "Your new display name was not approved.",
   "notifications.feedback.replied": "Staff replied to your feedback ticket.",
   "notifications.teacher_homepage.request_approved": "Your teacher official homepage request was approved and applied",
-  "notifications.teacher_homepage.request_rejected": "Your teacher official homepage request was rejected"
+  "notifications.teacher_homepage.request_rejected": "Your teacher official homepage request was rejected",
+  "notifications.wiki.submission_approved": "Your wiki proposal was approved",
+  "notifications.wiki.submission_rejected": "Your wiki proposal was rejected",
+  "notifications.wiki.submission_superseded": "A new revision superseded your wiki proposal",
+  "notifications.wiki.revision_reverted": "Your wiki revision was reverted",
+  "notifications.wiki.patrol_pending": "A wiki revision needs review",
+  "notifications.wiki.report_resolved": "Your wiki report was resolved"
 }

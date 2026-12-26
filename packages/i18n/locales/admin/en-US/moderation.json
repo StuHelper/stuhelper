@@ -177,5 +177,16 @@
   "page.moderation.noEditHistory": "No edit history snapshots yet",
   "page.moderation.modules.teacher_homepage": "Teacher homepage",
   "page.moderation.taskKind.teacher_homepage_request": "Teacher homepage self-service request",
-  "page.moderation.taskKind.teacher_homepage_complaint": "Teacher homepage complaint"
+  "page.moderation.taskKind.teacher_homepage_complaint": "Teacher homepage complaint",
+  "page.moderation.modules.wiki": "Wiki",
+  "page.moderation.taskKind.wiki_submit": "Wiki proposal",
+  "page.moderation.taskKind.wiki_report": "Wiki report",
+  "page.moderation.fields.wiki.base_title": "Base title",
+  "page.moderation.fields.wiki.base_slug": "Base slug",
+  "page.moderation.fields.wiki.slug": "Proposed slug",
+  "page.moderation.fields.wiki.added_lines": "Lines added",
+  "page.moderation.fields.wiki.removed_lines": "Lines removed",
+  "page.moderation.fields.wiki.category": "Report category",
+  "page.moderation.fields.wiki.reason": "Report reason",
+  "page.moderation.fields.wiki.version_no": "Reported version"
 }

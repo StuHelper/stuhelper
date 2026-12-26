@@ -69,6 +69,10 @@ func TestCatalogOpenAPI(t *testing.T) {
 				t.Fatal("missing scope", path)
 			}
 			for _, name := range []string{"school", "short_code", "campus", "id", "kind", "Idempotency-Key"} {
+				// Stateless Markdown preview is a read and has no replay entry.
+				if name == "Idempotency-Key" && op.OperationID == "previewSchoolWikiMarkdown" {
+					continue
+				}
 				if !strings.Contains(path, "{"+name+"}") && (method != "post" || name != "Idempotency-Key") {
 					continue
 				}

@@ -731,8 +731,10 @@ func TestConformanceModerationCategories(t *testing.T) {
 	const invalid = `{"action":"approve","expected_revision":1,"category":"SECRET-CATEGORY"}`
 	for i, spec := range summary.Kinds {
 		var id string
-		err := f.owner.QueryRow(t.Context(), `INSERT INTO platform.moderation_tasks(ticket_no,school_id,module,content_kind,target_id)
- SELECT $1,school_id,$2,$3,uuidv7() FROM core.reviews WHERE id=$4 RETURNING id::text`, fmt.Sprintf("RV%012d", i+1), spec.Module, spec.Kind, r.ID).Scan(&id)
+		err := f.owner.QueryRow(t.Context(), `INSERT INTO platform.moderation_tasks(ticket_no,school_id,module,content_kind,target_id,group_id,reporter_id,payload)
+ SELECT $1,school_id,$2,$3,uuidv7(),CASE WHEN $2='wiki' THEN 'wiki.'||uuidv7() ELSE '*' END,
+ CASE WHEN $3='wiki_report' THEN author_id END,CASE WHEN $3='wiki_report' THEN jsonb_build_object('revision_id',uuidv7()) ELSE '{}'::jsonb END
+ FROM core.reviews WHERE id=$4 RETURNING id::text`, fmt.Sprintf("RV%012d", i+1), spec.Module, spec.Kind, r.ID).Scan(&id)
 		if err != nil {
 			t.Fatal(err)
 		}

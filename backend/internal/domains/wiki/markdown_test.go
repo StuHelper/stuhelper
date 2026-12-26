@@ -131,3 +131,23 @@ func TestSourceRewrite(t *testing.T) {
 		t.Fatal("accepted seven levels")
 	}
 }
+
+func TestWikiLineStats(t *testing.T) {
+	for _, tc := range []struct {
+		before, after  string
+		added, removed int32
+	}{
+		{"", "one\ntwo", 2, 0},
+		{"first\r\nsecond\r", "first\nsecond\n", 0, 0},
+		{"first\nnext\nlast", "first\nlast", 0, 1},
+		{"one\ntwo", "one\nthree\nfour", 2, 1},
+	} {
+		a, d := lineStats(tc.before, tc.after)
+		if a == nil || d == nil || *a != tc.added || *d != tc.removed {
+			t.Errorf("incorrect stats for %+v", tc)
+		}
+	}
+	if a, d := lineStats(strings.Repeat("x\n", 10001), ""); a != nil || d != nil {
+		t.Fatal("budget overflow must have null stats")
+	}
+}

@@ -1,8 +1,8 @@
 package app
 
 import (
-	"context"
 	"fmt"
+	"github.com/StuHelper/stuhelper/backend/internal/number"
 	"slices"
 	"strings"
 	"testing"
@@ -21,28 +21,6 @@ const (
 	wikiDecision = `{"action":"reject","reason":"reviewed","expected_revision":1}`
 )
 
-// The test adapter has no production capability, routes or content tables.
-// It goes through the same dispatch, enqueue, authorization and audit as other modules.
-type wikiTestHandler struct{}
-
-func (wikiTestHandler) Capability() string     { return "test_wiki_moderation" }
-func (wikiTestHandler) Register(*API)          {}
-func (wikiTestHandler) Module() string         { return "wiki" }
-func (wikiTestHandler) ContentKinds() []string { return []string{"wiki_submit", "wiki_report"} }
-func (wikiTestHandler) KindSpecs() []ModerationKindSpec {
-	return []ModerationKindSpec{
-		{Kind: "wiki_submit", Module: "wiki", Actions: []string{"approve", "reject"}, BatchActions: []string{"reject"}},
-		{Kind: "wiki_report", Module: "wiki", Actions: []string{"reject", "hide"}, BatchActions: []string{}},
-	}
-}
-func (wikiTestHandler) LockTargets(context.Context, pgx.Tx, []string) error { return nil }
-func (wikiTestHandler) LoadPreview(_ context.Context, _ pgx.Tx, task moderation.Task) (moderation.Preview, error) {
-	return moderation.Preview{Title: task.Reason, State: task.State}, nil
-}
-func (wikiTestHandler) ApplyDecision(_ context.Context, _ pgx.Tx, task moderation.Task, _ moderation.Decision) (int32, string, error) {
-	return task.TargetRevision + 1, "reviewed", nil
-}
-
 type wikiQueue struct {
 	root, mod client
 	uid       string
@@ -50,10 +28,13 @@ type wikiQueue struct {
 
 func wikiClients(t *testing.T) wikiQueue {
 	t.Helper()
-	api, _ := testAPI(t, Config{DevSeed: true, LocalAuth: true}, wikiTestHandler{})
+	api, _ := testAPI(t, Config{DevSeed: true, LocalAuth: true})
 	f := wikiQueue{root: client{t: t, api: api}, mod: client{t: t, api: api}}
 	f.root.login("admin")
 	f.uid = f.mod.login("member").ID
+	for school, group := range map[string]string{"east": wikiA, "west": wikiB} {
+		wikiExec(t, api.Pool(), `INSERT INTO core.wiki_sections(id,school_id,slug,names) SELECT $1,id,'wiki-test','{"zh-CN":"Test"}' FROM core.schools WHERE slug=$2`, strings.TrimPrefix(group, "wiki."), school)
+	}
 	return f
 }
 
@@ -74,6 +55,20 @@ func (f wikiQueue) enqueue(arg sqlc.QueueTaskParams) (string, error) {
 	err := pgx.BeginFunc(ctx, f.root.api.Pool(), func(tx pgx.Tx) error {
 		var err error
 		id, err = moderation.Enqueue(ctx, tx, arg)
+		if err != nil || arg.Kind != "wiki_submit" {
+			return err
+		}
+		code, err := number.ShortCode()
+		if err != nil {
+			return err
+		}
+		// Out-of-scope fixtures intentionally use a mismatched school and group.
+		_, err = tx.Exec(ctx, `WITH created AS (
+ INSERT INTO core.wiki_pages(id,school_id,section_id,campus_id,creator_id,short_code)
+ SELECT $1,school_id,id,nullif($2::text,'')::uuid,$3,$4 FROM core.wiki_sections
+ WHERE school_id=$5 AND 'wiki.'||id::text=$6 RETURNING id)
+ INSERT INTO core.wiki_submissions(task_id,page_id,author_id,title,summary,markdown,content_hash)
+ SELECT $7,id,$3,'submitted','edit','text',decode(repeat('00',32),'hex') FROM created`, arg.Target, arg.Campus, f.uid, code, arg.Sid, arg.GroupID, id)
 		return err
 	})
 	return id, err
@@ -211,7 +206,7 @@ func TestWikiModerationScopes(t *testing.T) {
 	first := f.add(f.task("east", "main", wikiA))
 	var denied []string
 	for _, arg := range []sqlc.QueueTaskParams{
-		f.task("east", "main", wikiB), f.task("east", "south", wikiA), f.task("east", "", wikiA),
+		f.task("east", "south", wikiA), f.task("east", "main", wikiB), f.task("east", "", wikiA),
 		f.task("west", "north", wikiA), f.task("east", "south", wikiB),
 	} {
 		arg.Category, arg.SearchText = "other", "outside"
@@ -356,7 +351,7 @@ func TestWikiMixedBatchAndRevocationWhileLocked(t *testing.T) {
 	}
 	role := f.root.createRole("wiki_lock", moderationPermission)
 	binding := f.root.grant("member", role, wikiScope("east", "main", wikiA))
-	f.root.grant("member", role, wikiScope("east", "main", wikiB))
+	f.root.grant("member", role, wikiScope("west", "north", wikiB))
 	ctx := t.Context()
 	var status <-chan int
 	err := pgx.BeginFunc(ctx, f.root.api.Pool(), func(tx pgx.Tx) error {

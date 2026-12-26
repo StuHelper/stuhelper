@@ -297,7 +297,7 @@ func (h *noopWatermarkHook) TransformFile(_ context.Context, in FileTransferInpu
 	}, true, nil
 }
 
-func TestR5aPolicyCountStrictly21(t *testing.T) {
+func TestR5aPolicyCountStrictly22(t *testing.T) {
 	t.Parallel()
 	b := New()
 	var buf bytes.Buffer
@@ -314,8 +314,8 @@ func TestR5aPolicyCountStrictly21(t *testing.T) {
 			titles++
 		}
 	}
-	if titles != 21 {
-		t.Fatalf("public core policy budget violation: got %d, want strictly 21", titles)
+	if titles != 22 {
+		t.Fatalf("public core policy budget violation: got %d, want strictly 22", titles)
 	}
 }
 

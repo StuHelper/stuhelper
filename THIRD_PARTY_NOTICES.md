@@ -5,6 +5,7 @@
 | 用途 | 组件 | 许可证 |
 | --- | --- | --- |
 | Go 与标准扩展 | Go、`golang.org/x/crypto`、`golang.org/x/oauth2`、`golang.org/x/image` | BSD-3-Clause |
+| Wiki 变更行数统计 | `github.com/aymanbagabas/go-udiff` v0.4.2 | MIT、BSD-3-Clause |
 | Markdown 解析 | `github.com/yuin/goldmark` | MIT |
 | HTTP、数据库、依赖注入 | `huma/v2`、`chi/v5`、`pgx/v5`、`goose/v3`、`go.uber.org/fx` | MIT |
 | 身份认证 | `go-oidc/v3`、`go-jose/v4` | Apache-2.0 |

@@ -177,5 +177,16 @@
   "page.moderation.noEditHistory": "暂无编辑窗口历史快照",
   "page.moderation.modules.teacher_homepage": "教师官方主页",
   "page.moderation.taskKind.teacher_homepage_request": "教师主页自助申请",
-  "page.moderation.taskKind.teacher_homepage_complaint": "教师主页投诉"
+  "page.moderation.taskKind.teacher_homepage_complaint": "教师主页投诉",
+  "page.moderation.modules.wiki": "知识库",
+  "page.moderation.taskKind.wiki_submit": "词条提案",
+  "page.moderation.taskKind.wiki_report": "词条举报",
+  "page.moderation.fields.wiki.base_title": "基线标题",
+  "page.moderation.fields.wiki.base_slug": "基线路径别名",
+  "page.moderation.fields.wiki.slug": "提案路径别名",
+  "page.moderation.fields.wiki.added_lines": "新增行数",
+  "page.moderation.fields.wiki.removed_lines": "删除行数",
+  "page.moderation.fields.wiki.category": "举报分类",
+  "page.moderation.fields.wiki.reason": "举报理由",
+  "page.moderation.fields.wiki.version_no": "被举报版本号"
 }

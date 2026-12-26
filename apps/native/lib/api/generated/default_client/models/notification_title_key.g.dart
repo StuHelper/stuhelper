@@ -39,4 +39,10 @@ const _$NotificationTitleKeyEnumMap = {
       'teacher_homepage.request_approved',
   NotificationTitleKey.teacherHomepageRequestRejected:
       'teacher_homepage.request_rejected',
+  NotificationTitleKey.wikiPatrolPending: 'wiki.patrol_pending',
+  NotificationTitleKey.wikiReportResolved: 'wiki.report_resolved',
+  NotificationTitleKey.wikiRevisionReverted: 'wiki.revision_reverted',
+  NotificationTitleKey.wikiSubmissionApproved: 'wiki.submission_approved',
+  NotificationTitleKey.wikiSubmissionRejected: 'wiki.submission_rejected',
+  NotificationTitleKey.wikiSubmissionSuperseded: 'wiki.submission_superseded',
 };

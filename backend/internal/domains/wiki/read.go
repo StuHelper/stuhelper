@@ -18,7 +18,10 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-type Extension struct{ Storage objectstore.Store }
+type Extension struct {
+	Storage objectstore.Store
+	api     *app.API
+}
 
 func (*Extension) Capability() string { return "wiki" }
 
@@ -149,6 +152,7 @@ type routes struct {
 }
 
 func (e *Extension) Register(api *app.API) {
+	e.api = api
 	r := routes{api, e}
 	read := app.RoutePolicy{Auth: app.Member, Cache: app.CachePrivateETag, Guard: app.Protected, Consent: app.Required, EligibilityAction: "content.enter"}
 	get := func(path, id string) app.Operation { return app.Operation{Method: "GET", Path: path, OperationID: id} }
@@ -159,14 +163,20 @@ func (e *Extension) Register(api *app.API) {
 	app.Register(api, get(pagePath+"/backlinks", "listSchoolWikiBacklinks"), read, r.backlinks)
 	app.Register(api, get(base+"/search", "searchSchoolWiki"), read, r.search)
 	read.Cache = app.CacheNoStore
-	op := attachment.ImageOperation(imagePath, "getSchoolWikiRevisionImage")
+	app.Register(api, imageOperation(imagePath, "getSchoolWikiRevisionImage"), read, r.image)
+	r.registerEditing(read)
+	r.registerAdmin()
+	r.registerGovernance()
+}
+
+func imageOperation(path, id string) app.Operation {
+	op := attachment.ImageOperation(path, id)
 	for mime := range op.Responses["200"].Content {
 		if mime != "image/jpeg" && mime != "image/png" {
 			delete(op.Responses["200"].Content, mime)
 		}
 	}
-	app.Register(api, op, read, r.image)
-	r.registerAdmin()
+	return op
 }
 
 func (r routes) snapshot(ctx context.Context, fn func(pgx.Tx) error) error {
@@ -214,31 +224,44 @@ func (r routes) page(ctx context.Context, in *PagePath) (*output[WikiPage], erro
 		if n := len(page.Breadcrumbs); n > 0 {
 			page.ParentID = page.Breadcrumbs[n-1].ID
 		}
-		targets, err := q.WikiResolve(ctx, sqlc.WikiResolveParams{School: in.School, Codes: doc.Codes})
+		page.Links, err = resolveLinks(ctx, q, in.School, doc)
 		if err != nil {
 			return err
 		}
-		visible := make(map[string]sqlc.WikiResolveRow, len(targets))
-		for _, v := range targets {
-			visible[v.ShortCode] = v
-		}
-		page.Links = make([]WikiResolvedLink, 0, len(doc.Codes))
-		for _, code := range doc.Codes {
-			v, ok := visible[code]
-			page.Links = append(page.Links, WikiResolvedLink{code, v.Title, v.Slug, ok})
-		}
-		images, err := q.WikiImages(ctx, sqlc.WikiImagesParams{School: in.School, Code: in.Code, Revision: page.Revision.ID})
-		if err != nil {
-			return err
-		}
-		page.Images = make([]WikiImage, 0, len(images))
-		for _, v := range images {
-			path := fmt.Sprintf("/api/v1/schools/%s/wiki/pages/%s/revisions/%s/images/%s", page.School, page.ShortCode, page.Revision.ID, v.AssetID)
-			page.Images = append(page.Images, WikiImage{v.AssetID, v.Filename, v.MimeType, v.SizeBytes, path})
-		}
-		return nil
+		page.Images, err = revisionImages(ctx, q, sqlc.WikiImagesParams{School: in.School, Code: in.Code, Revision: page.Revision.ID})
+		return err
 	})
 	return reply(page, err)
+}
+
+func resolveLinks(ctx context.Context, q *sqlc.Queries, school string, doc document) ([]WikiResolvedLink, error) {
+	targets, err := q.WikiResolve(ctx, sqlc.WikiResolveParams{School: school, Codes: doc.Codes})
+	if err != nil {
+		return nil, err
+	}
+	visible := make(map[string]sqlc.WikiResolveRow, len(targets))
+	for _, v := range targets {
+		visible[v.ShortCode] = v
+	}
+	links := make([]WikiResolvedLink, 0, len(doc.Codes))
+	for _, code := range doc.Codes {
+		v, ok := visible[code]
+		links = append(links, WikiResolvedLink{code, v.Title, v.Slug, ok})
+	}
+
+	return links, nil
+}
+func revisionImages(ctx context.Context, q *sqlc.Queries, p sqlc.WikiImagesParams) ([]WikiImage, error) {
+	images, err := q.WikiImages(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]WikiImage, 0, len(images))
+	for _, v := range images {
+		path := fmt.Sprintf("/api/v1/schools/%s/wiki/pages/%s/revisions/%s/images/%s", p.School, p.Code, p.Revision, v.AssetID)
+		out = append(out, WikiImage{v.AssetID, v.Filename, v.MimeType, v.SizeBytes, path})
+	}
+	return out, nil
 }
 func (r routes) image(ctx context.Context, in *imageInput) (*attachment.StreamResponse, error) {
 	rows, err := r.Queries().WikiImages(ctx, sqlc.WikiImagesParams{School: in.School, Code: in.Code, Revision: in.Revision, Asset: in.Asset})
@@ -248,7 +271,9 @@ func (r routes) image(ctx context.Context, in *imageInput) (*attachment.StreamRe
 	if len(rows) != 1 {
 		return nil, app.NotFound()
 	}
-	v := rows[0]
+	return r.stream(ctx, rows[0])
+}
+func (r routes) stream(ctx context.Context, v sqlc.WikiImagesRow) (*attachment.StreamResponse, error) {
 	f, err := r.Storage.OpenBlob(ctx, r.Pool(), v.BlobID)
 	if errors.Is(err, objectstore.ErrNotFound) {
 		return nil, app.NotFound()

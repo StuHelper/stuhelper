@@ -83,14 +83,14 @@ func uploadHomepagePhoto(t *testing.T, cli *client, school string, data []byte, 
 
 func TestR1bSPIRegistrationAndPolicyCount(t *testing.T) {
 	t.Parallel()
-	// Policy center strictly stays at 21 (+0).
+	// Policy center strictly stays at 22.
 	api, _ := testAPI(t, Config{DevSeed: true, LocalAuth: true})
 	root := client{t: t, api: api}
 	root.login("admin")
 	root.do("POST", "auth/consents", defaultConsentsBody, 200)
 	policies := decode[[]Policy](t, root.do("GET", "admin/policies", "", 200))
-	if len(policies) != 21 {
-		t.Fatalf("expected strictly 21 core policies, got %d", len(policies))
+	if len(policies) != 22 {
+		t.Fatalf("expected strictly 22 core policies, got %d", len(policies))
 	}
 
 	// Duplicate single-instance AcademicEnrollmentSyncer MUST fail Build.

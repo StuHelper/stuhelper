@@ -21,6 +21,7 @@ const (
 var rasterTypes = []string{"image/png", "image/jpeg", "image/webp", "image/gif"}
 
 var (
+	WikiEditMode = app.StringSpec("wiki.edit_mode", true, "review_required", "read_only", "review_required", "trusted_publish")
 	PostsEnabled = app.BoolSpec("community.posts_enabled", true, true)
 	Enabled      = app.BoolSpec("resources.upload_enabled", true, true)
 	Size         = app.IntSpec("resources.max_file_size_mb", true, 100, 1, 1024)
@@ -44,6 +45,16 @@ func Policy(ctx context.Context, a *app.API, school, purpose string) (Limits, er
 			return Limits{}, app.Invalid()
 		}
 		return Limits{Enabled: true, Max: TeacherHomepagePhotoMax, Groups: []string{"image"}}, nil
+	case "wiki_image":
+		if school == "" {
+			return Limits{}, app.Invalid()
+		}
+		rows, err := a.Store().Snapshot(ctx, school, WikiEditMode)
+		if err != nil {
+			return Limits{}, err
+		}
+		mode, _ := app.PolicyValue(rows, WikiEditMode)
+		return Limits{Enabled: mode != "read_only", Max: WikiStaticImageOptions.MaxBytes, Groups: []string{"image"}}, nil
 	case "community_image":
 		if school == "" {
 			return Limits{}, app.Invalid()

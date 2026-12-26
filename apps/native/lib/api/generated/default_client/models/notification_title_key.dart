@@ -35,7 +35,13 @@ enum NotificationTitleKey {
   systemRoleGranted("system.role_granted"),
   systemRoleRevoked("system.role_revoked"),
   teacherHomepageRequestApproved("teacher_homepage.request_approved"),
-  teacherHomepageRequestRejected("teacher_homepage.request_rejected");
+  teacherHomepageRequestRejected("teacher_homepage.request_rejected"),
+  wikiPatrolPending("wiki.patrol_pending"),
+  wikiReportResolved("wiki.report_resolved"),
+  wikiRevisionReverted("wiki.revision_reverted"),
+  wikiSubmissionApproved("wiki.submission_approved"),
+  wikiSubmissionRejected("wiki.submission_rejected"),
+  wikiSubmissionSuperseded("wiki.submission_superseded");
 
   const NotificationTitleKey(this.value);
 

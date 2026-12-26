@@ -35,6 +35,7 @@ SELECT p.school_id,p.id,p.active_revision_id,(l.ord-1)::int,t.id,($1::text[])[l.
 FROM core.wiki_pages p CROSS JOIN unnest($2::text[]) WITH ORDINALITY l(code,ord)
 JOIN core.wiki_pages t ON t.short_code=l.code
 WHERE p.id=$3::text::uuid AND t.school_id=p.school_id
+ORDER BY t.id FOR KEY SHARE OF t NOWAIT
 `
 
 type IndexWikiLinksParams struct {
@@ -43,6 +44,8 @@ type IndexWikiLinksParams struct {
 	Page      string   `json:"page"`
 }
 
+// Normal page writers keep the target keys stable. Fail fast if a stronger
+// lock ever prevents a reciprocal FK check after locking the source page.
 func (q *Queries) IndexWikiLinks(ctx context.Context, arg IndexWikiLinksParams) (int64, error) {
 	result, err := q.db.Exec(ctx, indexWikiLinks, arg.Fragments, arg.Codes, arg.Page)
 	if err != nil {
@@ -78,10 +81,8 @@ func (q *Queries) IndexWikiPage(ctx context.Context, arg IndexWikiPageParams) er
 }
 
 const lockWikiPage = `-- name: LockWikiPage :one
-SELECT p.id::text AS id,p.short_code,s.slug AS school,p.section_id::text AS section_id,coalesce(c.slug,'')::text AS campus,
- p.state,p.revision,p.ai_hold,p.protection,coalesce(p.active_revision_id::text,'')::text AS active_revision_id
-FROM core.wiki_pages p JOIN core.schools s ON s.id=p.school_id LEFT JOIN core.campuses c ON c.id=p.campus_id
-WHERE s.slug=$1 AND p.short_code=$2 FOR UPDATE OF p
+SELECT p.id::text FROM core.wiki_pages p JOIN core.schools s ON s.id=p.school_id
+WHERE s.slug=$1 AND p.short_code=$2 FOR NO KEY UPDATE OF p
 `
 
 type LockWikiPageParams struct {
@@ -89,35 +90,11 @@ type LockWikiPageParams struct {
 	Code   string `json:"code"`
 }
 
-type LockWikiPageRow struct {
-	ID               string `json:"id"`
-	ShortCode        string `json:"short_code"`
-	School           string `json:"school"`
-	SectionID        string `json:"section_id"`
-	Campus           string `json:"campus"`
-	State            string `json:"state"`
-	Revision         int32  `json:"revision"`
-	AiHold           bool   `json:"ai_hold"`
-	Protection       string `json:"protection"`
-	ActiveRevisionID string `json:"active_revision_id"`
-}
-
-func (q *Queries) LockWikiPage(ctx context.Context, arg LockWikiPageParams) (LockWikiPageRow, error) {
+func (q *Queries) LockWikiPage(ctx context.Context, arg LockWikiPageParams) (string, error) {
 	row := q.db.QueryRow(ctx, lockWikiPage, arg.School, arg.Code)
-	var i LockWikiPageRow
-	err := row.Scan(
-		&i.ID,
-		&i.ShortCode,
-		&i.School,
-		&i.SectionID,
-		&i.Campus,
-		&i.State,
-		&i.Revision,
-		&i.AiHold,
-		&i.Protection,
-		&i.ActiveRevisionID,
-	)
-	return i, err
+	var p_id string
+	err := row.Scan(&p_id)
+	return p_id, err
 }
 
 const recordWikiImport = `-- name: RecordWikiImport :exec
@@ -163,8 +140,8 @@ func (q *Queries) RevokeWikiChecks(ctx context.Context, arg RevokeWikiChecksPara
 const searchWiki = `-- name: SearchWiki :many
 WITH hits AS MATERIALIZED (
  SELECT 'wiki'::text AS kind,w.school_slug AS school,w.page_id::text AS id,w.title AS name,
- coalesce(s.names->>$6::text,s.names->>'zh-CN','')::text AS title,w.short_code,''::text AS code,NULL::numeric AS credits,
- ''::text AS department,s.id::text AS category_id,coalesce(s.names->>$6::text,s.names->>'zh-CN','')::text AS category,
+ coalesce(nullif(s.names->>$6::text,''),s.names->>'zh-CN','')::text AS title,w.short_code,''::text AS code,NULL::numeric AS credits,
+ ''::text AS department,s.id::text AS category_id,coalesce(nullif(s.names->>$6::text,''),s.names->>'zh-CN','')::text AS category,
  CASE WHEN lower($7::text) IN (lower(w.title),w.short_code) THEN 0
  WHEN starts_with(lower(w.title),lower($7)) OR starts_with(w.short_code,$7) THEN 1
  WHEN strpos(lower(w.title),lower($7))>0 THEN 2
@@ -277,8 +254,12 @@ func (q *Queries) SuppressWikiRevision(ctx context.Context, arg SuppressWikiRevi
 
 const wikiAdminPage = `-- name: WikiAdminPage :one
 SELECT p.id::text AS id,p.short_code,s.slug AS school,p.section_id::text AS section_id,coalesce(c.slug,'')::text AS campus,
+ p.school_id::text AS school_id,coalesce(p.campus_id::text,'')::text AS campus_id,coalesce(p.creator_id::text,'')::text AS creator_id,
+ coalesce(p.parent_id::text,'')::text AS parent_id,p.sort_order,
+ (s.status='active' AND (p.campus_id IS NULL OR c.status='active') AND sec.status='active')::boolean AS location_active,
  p.state,p.revision,p.ai_hold,p.protection,coalesce(p.active_revision_id::text,'')::text AS active_revision_id
-FROM core.wiki_pages p JOIN core.schools s ON s.id=p.school_id LEFT JOIN core.campuses c ON c.id=p.campus_id
+FROM core.wiki_pages p JOIN core.schools s ON s.id=p.school_id JOIN core.wiki_sections sec ON sec.id=p.section_id
+LEFT JOIN core.campuses c ON c.id=p.campus_id
 WHERE s.slug=$1 AND p.short_code=$2
 `
 
@@ -293,6 +274,12 @@ type WikiAdminPageRow struct {
 	School           string `json:"school"`
 	SectionID        string `json:"section_id"`
 	Campus           string `json:"campus"`
+	SchoolID         string `json:"school_id"`
+	CampusID         string `json:"campus_id"`
+	CreatorID        string `json:"creator_id"`
+	ParentID         string `json:"parent_id"`
+	SortOrder        int32  `json:"sort_order"`
+	LocationActive   bool   `json:"location_active"`
 	State            string `json:"state"`
 	Revision         int32  `json:"revision"`
 	AiHold           bool   `json:"ai_hold"`
@@ -309,6 +296,12 @@ func (q *Queries) WikiAdminPage(ctx context.Context, arg WikiAdminPageParams) (W
 		&i.School,
 		&i.SectionID,
 		&i.Campus,
+		&i.SchoolID,
+		&i.CampusID,
+		&i.CreatorID,
+		&i.ParentID,
+		&i.SortOrder,
+		&i.LocationActive,
 		&i.State,
 		&i.Revision,
 		&i.AiHold,
@@ -357,9 +350,11 @@ func (q *Queries) WikiAncestors(ctx context.Context, arg WikiAncestorsParams) ([
 
 const wikiDescendants = `-- name: WikiDescendants :one
 WITH RECURSIVE children AS (
- SELECT v.id,1 AS depth FROM core.visible_wiki_pages v WHERE v.parent_id=$1::text::uuid
+ SELECT v.id,v.school_id,1 AS depth FROM core.wiki_pages root
+ JOIN core.visible_wiki_pages v ON v.school_id=root.school_id AND v.parent_id=root.id
+ WHERE root.id=$1::text::uuid
  UNION ALL
- SELECT v.id,c.depth+1 FROM children c JOIN core.visible_wiki_pages v ON v.parent_id=c.id WHERE c.depth<5
+ SELECT v.id,v.school_id,c.depth+1 FROM children c JOIN core.visible_wiki_pages v ON v.school_id=c.school_id AND v.parent_id=c.id WHERE c.depth<5
 )
 SELECT count(*) FILTER (WHERE depth=1)::int AS direct,count(*)::int AS descendants
 FROM children

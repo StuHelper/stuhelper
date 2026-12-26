@@ -358,6 +358,12 @@ func (a *API) decide(ctx context.Context, key string, filter Scope, refs []taskR
 	return RunAuthorized(ctx, opts, func(tx pgx.Tx) ([]DecisionReceipt, error) {
 		for i, t := range tasks {
 			if t.State != "waiting" || t.Revision != refs[i].Expected {
+				if t.Module == "wiki" {
+					if t.DecisionAction == "superseded" {
+						return nil, NewError(409, "wiki_base_changed", "The base revision has changed")
+					}
+					return nil, NewError(409, "wiki_task_stale", "The task is no longer current")
+				}
 				return nil, Conflict()
 			}
 		}

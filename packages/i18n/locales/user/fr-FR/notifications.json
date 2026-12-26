@@ -50,5 +50,11 @@
   "notifications.profile.nickname_rejected": "Votre nouveau nom d’affichage n’a pas été approuvé.",
   "notifications.feedback.replied": "L’équipe a répondu à votre ticket.",
   "notifications.teacher_homepage.request_approved": "Votre demande de modification de la page officielle de l’enseignant a été approuvée et appliquée",
-  "notifications.teacher_homepage.request_rejected": "Votre demande de modification de la page officielle de l’enseignant a été refusée"
+  "notifications.teacher_homepage.request_rejected": "Votre demande de modification de la page officielle de l’enseignant a été refusée",
+  "notifications.wiki.submission_approved": "Votre proposition pour le wiki a été acceptée",
+  "notifications.wiki.submission_rejected": "Votre proposition pour le wiki a été refusée",
+  "notifications.wiki.submission_superseded": "Une nouvelle version remplace votre proposition pour le wiki",
+  "notifications.wiki.revision_reverted": "Votre modification du wiki a été annulée",
+  "notifications.wiki.patrol_pending": "Une modification du wiki doit être vérifiée",
+  "notifications.wiki.report_resolved": "Votre signalement sur le wiki a été traité"
 }

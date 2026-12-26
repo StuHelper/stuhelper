@@ -50,32 +50,38 @@ type classification struct{ box, kind string }
 var (
 	notificationTitlesMu sync.RWMutex
 	notificationTitles   = map[string]classification{
-		"interaction.reply":           {"interaction", "interaction"},
-		"interaction.like":            {"interaction", "interaction"},
-		"content.approved":            {"review", "business"},
-		"content.rejected":            {"review", "business"},
-		"content.hidden":              {"review", "business"},
-		"content.removed":             {"review", "business"},
-		"content.restored":            {"review", "business"},
-		"report.resolved":             {"review", "business"},
-		"appeal.approved":             {"review", "business"},
-		"appeal.rejected":             {"review", "business"},
-		"profile.avatar_approved":     {"review", "business"},
-		"profile.avatar_rejected":     {"review", "business"},
-		"profile.nickname_approved":   {"review", "business"},
-		"profile.nickname_rejected":   {"review", "business"},
-		"feedback.replied":            {"system", "business"},
-		"system.role_granted":         {"system", "security"},
-		"system.role_revoked":         {"system", "security"},
-		"account.closure_requested":   {"system", "account"},
-		"account.closure_cancelled":   {"system", "account"},
-		"groups.join_request":         {"interaction", "business"},
-		"groups.join_approved":        {"system", "business"},
-		"groups.join_rejected":        {"system", "business"},
-		"groups.role_changed":         {"system", "business"},
-		"groups.announcement":         {"interaction", "business"},
-		"open_platform.app_approved":  {"system", "business"},
-		"open_platform.app_suspended": {"system", "security"},
+		"wiki.submission_approved":          {"review", "business"},
+		"wiki.submission_rejected":          {"review", "business"},
+		"wiki.submission_superseded":        {"review", "business"},
+		"wiki.revision_reverted":            {"review", "business"},
+		"wiki.patrol_pending":               {"review", "business"},
+		"wiki.report_resolved":              {"review", "business"},
+		"interaction.reply":                 {"interaction", "interaction"},
+		"interaction.like":                  {"interaction", "interaction"},
+		"content.approved":                  {"review", "business"},
+		"content.rejected":                  {"review", "business"},
+		"content.hidden":                    {"review", "business"},
+		"content.removed":                   {"review", "business"},
+		"content.restored":                  {"review", "business"},
+		"report.resolved":                   {"review", "business"},
+		"appeal.approved":                   {"review", "business"},
+		"appeal.rejected":                   {"review", "business"},
+		"profile.avatar_approved":           {"review", "business"},
+		"profile.avatar_rejected":           {"review", "business"},
+		"profile.nickname_approved":         {"review", "business"},
+		"profile.nickname_rejected":         {"review", "business"},
+		"feedback.replied":                  {"system", "business"},
+		"system.role_granted":               {"system", "security"},
+		"system.role_revoked":               {"system", "security"},
+		"account.closure_requested":         {"system", "account"},
+		"account.closure_cancelled":         {"system", "account"},
+		"groups.join_request":               {"interaction", "business"},
+		"groups.join_approved":              {"system", "business"},
+		"groups.join_rejected":              {"system", "business"},
+		"groups.role_changed":               {"system", "business"},
+		"groups.announcement":               {"interaction", "business"},
+		"open_platform.app_approved":        {"system", "business"},
+		"open_platform.app_suspended":       {"system", "security"},
 		"open_platform.app_restored":        {"system", "business"},
 		"open_platform.app_revoked":         {"system", "security"},
 		"teacher_homepage.request_approved": {"review", "business"},
@@ -142,6 +148,9 @@ func (ev *NotificationEvent) Normalize() error {
 	if !ok || ev.SourceModule == "" || (ev.TargetID == "" && ev.TargetKind != "account" && ev.TargetKind != "profile") {
 		return errors.New("invalid notification event")
 	}
+	if strings.HasPrefix(ev.TitleKey, "wiki.") && ev.TargetKind != "wiki_page" {
+		return errors.New("invalid wiki target")
+	}
 	switch ev.TargetKind {
 	case "account":
 		if c.kind != "account" || ev.TargetID != "" {
@@ -159,6 +168,11 @@ func (ev *NotificationEvent) Normalize() error {
 		if c.kind != "business" && c.kind != "security" {
 			return errors.New("invalid oauth_app notice")
 		}
+	case "wiki_page":
+		if c.kind != "business" || ev.SourceModule != "wiki" || !strings.HasPrefix(ev.TitleKey, "wiki.") {
+			return errors.New("invalid wiki notice")
+		}
+		ev.ReasonCode = ""
 	case "profile", "feedback_ticket", "teacher_homepage":
 		if c.kind != "business" {
 			return errors.New("invalid target notice")

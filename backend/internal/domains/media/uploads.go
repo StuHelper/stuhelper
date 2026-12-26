@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
@@ -49,7 +50,7 @@ type createUpload struct {
 	School string `query:"school" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
 	Key    string `header:"Idempotency-Key" required:"true"`
 	Body   struct {
-		Purpose  string `json:"purpose" enum:"resource_file,community_image,profile_avatar,feedback_attachment,teacher_homepage_image"`
+		Purpose  string `json:"purpose" enum:"resource_file,community_image,profile_avatar,feedback_attachment,teacher_homepage_image,wiki_image"`
 		Filename string `json:"filename"`
 		Size     int64  `json:"declared_size" minimum:"1"`
 		SHA      string `json:"expected_sha256,omitempty" pattern:"^[0-9a-f]{64}$"`
@@ -186,6 +187,16 @@ func (e *Extension) create(ctx context.Context, a *app.API, in *createUpload) (U
 				if !allowsUpload(l, u, b.Purpose) {
 					return u, unsupported()
 				}
+				if b.Purpose == "wiki_image" {
+					reader, err := e.Storage.OpenBlob(ctx, tx, blob)
+					if err != nil {
+						return u, err
+					}
+					defer func() { _ = reader.Close() }()
+					if err = validateWikiUpload(reader, u); err != nil {
+						return u, err
+					}
+				}
 				if err = attach(ctx, tx, &u, sqlc.CreateMediaAssetParams{Uid: uid, Purpose: b.Purpose, SchoolID: sid, Blob: blob}); err != nil {
 					return u, err
 				}
@@ -225,7 +236,7 @@ func allowsUpload(l attachment.Limits, u Upload, purpose string) bool {
 		return true
 	case "community_image", "profile_avatar":
 		return attachment.RasterImage(u.MIME)
-	case "teacher_homepage_image":
+	case "teacher_homepage_image", "wiki_image":
 		return u.MIME == "image/jpeg" || u.MIME == "image/png"
 	case "feedback_attachment":
 		return attachment.RasterImage(u.MIME) || u.MIME == "application/pdf" || u.MIME == "text/plain"
@@ -401,7 +412,22 @@ func (e *Extension) append(ctx context.Context, a *app.API, opID string, in *chu
 	if !allowsUpload(limits, u, purpose) {
 		return u, unsupported()
 	}
+	if purpose == "wiki_image" {
+		if err = validateWikiUpload(io.NewSectionReader(f, 0, u.Size), u); err != nil {
+			return u, err
+		}
+	}
 	completing = true
 	err = e.complete(ctx, pool, &u, f, uid, purpose)
 	return u, err
+}
+
+func validateWikiUpload(reader io.Reader, u Upload) error {
+	info, err := attachment.ValidateStaticImageReader(reader, attachment.WikiStaticImageOptions)
+	ext := strings.ToLower(filepath.Ext(u.Filename))
+	if err != nil || info.ContentType != u.MIME || info.SizeBytes != u.Size || info.SHA256 != u.SHA ||
+		(info.Format == "png" && ext != ".png") || (info.Format == "jpeg" && ext != ".jpg" && ext != ".jpeg") {
+		return unsupported()
+	}
+	return nil
 }

@@ -466,8 +466,10 @@ FROM core.notifications n LEFT JOIN LATERAL (
     FROM platform.feedback_tickets ft
     WHERE n.target_kind='feedback_ticket' AND ft.id=n.target_id
     UNION ALL
+    SELECT true,false,v.title,v.short_code FROM core.visible_wiki_pages v WHERE n.target_kind='wiki_page' AND v.id=n.target_id
+    UNION ALL
     SELECT true AS visible, false AS own, ''::text AS title, ''::text AS code
-    WHERE n.target_kind NOT IN ('role_binding','account','review','review_reply','resource','community_post','community_comment','group','oauth_app','profile','feedback_ticket')
+    WHERE n.target_kind NOT IN ('wiki_page','role_binding','account','review','review_reply','resource','community_post','community_comment','group','oauth_app','profile','feedback_ticket')
 ) t ON true
 WHERE n.owner_id=$1::text::uuid AND n.id=ANY($2::uuid[])
 ORDER BY n.updated_at DESC,n.id DESC

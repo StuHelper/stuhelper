@@ -97,8 +97,16 @@ func (s Session) Allows(permission string, target Scope) bool {
 	})
 }
 
+// PermissionProvider contributes permissions used outside Admin routes.
+type PermissionProvider interface{ ExtraPermissions() []string }
+
 func (a *API) Permissions() []string {
 	var names []string
+	for _, e := range a.extensions {
+		if p, ok := e.(PermissionProvider); ok {
+			names = append(names, p.ExtraPermissions()...)
+		}
+	}
 	for _, entry := range a.adapter.routes {
 		if entry.policy.Auth == Admin {
 			names = append(names, entry.policy.Permission)

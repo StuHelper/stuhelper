@@ -14,5 +14,9 @@
   "error.entitlement_required": "このリソースへのアクセスには権限または利用権が必要です。",
   "error.reading_required": "先に必読ガイドの確認を完了してください。",
   "error.schedule_incomplete": "今学期の時限表が未設定か、解析できない時間割が含まれているためエクスポートできません",
-  "error.encryption_unavailable": "ストレージ暗号化が一時的に利用できません。しばらくしてからもう一度お試しください。"
+  "error.encryption_unavailable": "ストレージ暗号化が一時的に利用できません。しばらくしてからもう一度お試しください。",
+  "error.wiki_base_changed": "新しい版があります。差分を確認してから再提出してください。",
+  "error.wiki_draft_changed": "下書きが別の場所で更新されました。再読み込みしてください。",
+  "error.wiki_page_changed": "ページの設定が変更されました。再読み込みしてください。",
+  "error.wiki_task_stale": "審査タスクが更新されました。再読み込みしてやり直してください。"
 }

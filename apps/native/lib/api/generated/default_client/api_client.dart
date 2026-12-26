@@ -65,6 +65,7 @@ import 'models/browse_resources_sort.dart' as models show BrowseResourcesSort;
 import 'models/campus.dart' show Campus;
 import 'models/capabilities.dart' show Capabilities;
 import 'models/change.dart' show Change;
+import 'models/check_input_body.dart' show CheckInputBody;
 import 'models/closure.dart' show Closure;
 import 'models/closure_status.dart' show ClosureStatus;
 import 'models/community_identity.dart' as models show CommunityIdentity;
@@ -96,7 +97,9 @@ import 'models/create_group_body.dart' show CreateGroupBody;
 import 'models/create_invite_body.dart' show CreateInviteBody;
 import 'models/create_manual_enrollment_body.dart' show CreateManualEnrollmentBody;
 import 'models/create_o_auth_app_body.dart' show CreateOAuthAppBody;
+import 'models/create_page_input_body.dart' show CreatePageInputBody;
 import 'models/create_school_input_body.dart' show CreateSchoolInputBody;
+import 'models/create_section_input_body.dart' show CreateSectionInputBody;
 import 'models/create_taxonomy.dart' show CreateTaxonomy;
 import 'models/create_teacher.dart' show CreateTeacher;
 import 'models/create_term.dart' show CreateTerm;
@@ -198,6 +201,7 @@ import 'models/member_feedback_page.dart' show MemberFeedbackPage;
 import 'models/merge_input_body.dart' show MergeInputBody;
 import 'models/meta.dart' show Meta;
 import 'models/moderation_summary.dart' show ModerationSummary;
+import 'models/move_input_body.dart' show MoveInputBody;
 import 'models/my_teacher_homepage_request_item.dart' as models show MyTeacherHomepageRequestItem;
 import 'models/new_comment.dart' show NewComment;
 import 'models/new_draft.dart' show NewDraft;
@@ -248,6 +252,7 @@ import 'models/popular_response.dart' as models show PopularResponse;
 import 'models/preview_admin_legal_version_request.dart'
     as models
     show PreviewAdminLegalVersionRequest;
+import 'models/preview_input_body.dart' show PreviewInputBody;
 import 'models/preview_o_auth_authorize_code_challenge_method.dart'
     as models
     show PreviewOAuthAuthorizeCodeChallengeMethod;
@@ -258,6 +263,7 @@ import 'models/principal.dart' show Principal;
 import 'models/profile.dart' show Profile;
 import 'models/profile_input_body.dart' show ProfileInputBody;
 import 'models/profile_screening_settings.dart' show ProfileScreeningSettings;
+import 'models/protection_input_body.dart' show ProtectionInputBody;
 import 'models/public_legal_document.dart' show PublicLegalDocument;
 import 'models/public_legal_version_summary.dart' as models show PublicLegalVersionSummary;
 import 'models/public_profile_row.dart' show PublicProfileRow;
@@ -277,6 +283,7 @@ import 'models/replace_admin_class_assignments_request.dart'
 import 'models/replace_admin_class_schedules_request.dart' show ReplaceAdminClassSchedulesRequest;
 import 'models/reply_admin_feedback_ticket_request.dart' show ReplyAdminFeedbackTicketRequest;
 import 'models/report_group_body.dart' show ReportGroupBody;
+import 'models/report_input_body.dart' show ReportInputBody;
 import 'models/request_body.dart' show RequestBody;
 import 'models/resource.dart' show Resource;
 import 'models/resource_course.dart' as models show ResourceCourse;
@@ -301,6 +308,8 @@ import 'models/rewrap_keys_input_body.dart' show RewrapKeysInputBody;
 import 'models/rewrap_keys_result.dart' show RewrapKeysResult;
 import 'models/role_change.dart' show RoleChange;
 import 'models/roles_row.dart' show RolesRow;
+import 'models/rollback_input_body.dart' show RollbackInputBody;
+import 'models/save_draft_input_body.dart' show SaveDraftInputBody;
 import 'models/schedule_response.dart' show ScheduleResponse;
 import 'models/school.dart' show School;
 import 'models/school_summary.dart' as models show SchoolSummary;
@@ -313,6 +322,7 @@ import 'models/start_legal_reading_request.dart' as models show StartLegalReadin
 import 'models/status_change_body.dart' show StatusChangeBody;
 import 'models/storage_status.dart' show StorageStatus;
 import 'models/structure.dart' show Structure;
+import 'models/submit_input_body.dart' show SubmitInputBody;
 import 'models/submit_teacher_homepage_complaint_request.dart'
     show SubmitTeacherHomepageComplaintRequest;
 import 'models/submit_teacher_homepage_request_request.dart'
@@ -360,6 +370,7 @@ import 'models/update_member_body.dart' show UpdateMemberBody;
 import 'models/update_o_auth_app_body.dart' show UpdateOAuthAppBody;
 import 'models/update_screening_input_body.dart' show UpdateScreeningInputBody;
 import 'models/update_search_heat_weights_request.dart' show UpdateSearchHeatWeightsRequest;
+import 'models/update_section_input_body.dart' show UpdateSectionInputBody;
 import 'models/update_taxonomy_kind.dart' as models show UpdateTaxonomyKind;
 import 'models/update_term_course_body.dart' show UpdateTermCourseBody;
 import 'models/update_webhook_body.dart' show UpdateWebhookBody;
@@ -373,13 +384,30 @@ import 'models/webhook_delivery.dart' show WebhookDelivery;
 import 'models/webhook_delivery_page.dart' show WebhookDeliveryPage;
 import 'models/wechat_bind_code.dart' show WechatBindCode;
 import 'models/wechat_input_body.dart' show WechatInputBody;
+import 'models/wiki_admin_sections.dart' show WikiAdminSections;
+import 'models/wiki_change.dart' show WikiChange;
+import 'models/wiki_created.dart' show WikiCreated;
+import 'models/wiki_diff.dart' show WikiDiff;
+import 'models/wiki_draft.dart' show WikiDraft;
+import 'models/wiki_edit_context.dart' show WikiEditContext;
 import 'models/wiki_entries.dart' show WikiEntries;
+import 'models/wiki_expected.dart' show WikiExpected;
+import 'models/wiki_governance_result.dart' show WikiGovernanceResult;
+import 'models/wiki_history.dart' show WikiHistory;
 import 'models/wiki_page.dart' show WikiPage;
+import 'models/wiki_patrol.dart' show WikiPatrol;
+import 'models/wiki_preview.dart' show WikiPreview;
+import 'models/wiki_report_receipt.dart' show WikiReportReceipt;
+import 'models/wiki_reports.dart' show WikiReports;
 import 'models/wiki_restricted_history.dart' show WikiRestrictedHistory;
 import 'models/wiki_search_results.dart' show WikiSearchResults;
+import 'models/wiki_section_result.dart' show WikiSectionResult;
 import 'models/wiki_sections.dart' show WikiSections;
+import 'models/wiki_submission.dart' show WikiSubmission;
 import 'models/wiki_tree.dart' show WikiTree;
+import 'models/wiki_version_detail.dart' show WikiVersionDetail;
 import 'models/wiki_visibility.dart' show WikiVisibility;
+import 'models/wiki_withdrawal.dart' show WikiWithdrawal;
 
 part 'api_client.g.dart';
 
@@ -4429,6 +4457,51 @@ abstract class ApiClient {
     @Path('school') required String school,
     @Path('short_code') required String shortCode,
   });
+  Future<WikiGovernanceResult> _checkAdminWikiRevisionWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    required String idempotencyKey,
+    required CheckInputBody body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" +
+          school.toString() +
+          "/wiki/pages/" +
+          shortCode.toString() +
+          "/checks",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return WikiGovernanceResult.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/admin/schools/{school}/wiki/pages/{short_code}/checks')
+  @Headers({'Content-Type': 'application/json'})
+  Future<WikiGovernanceResult> checkAdminWikiRevision({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('short_code') required String shortCode,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required CheckInputBody body,
+  });
   Future<WikiRestrictedHistory> _readAdminWikiRestrictedHistoryWithOptions({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -4473,6 +4546,186 @@ abstract class ApiClient {
     @Path('short_code') required String shortCode,
     @Header('Idempotency-Key') required String idempotencyKey,
     @Body() required HistoryInputBody body,
+  });
+  Future<WikiGovernanceResult> _moveAdminWikiPageWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    required String idempotencyKey,
+    required MoveInputBody body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" +
+          school.toString() +
+          "/wiki/pages/" +
+          shortCode.toString() +
+          "/move",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return WikiGovernanceResult.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/admin/schools/{school}/wiki/pages/{short_code}/move')
+  @Headers({'Content-Type': 'application/json'})
+  Future<WikiGovernanceResult> moveAdminWikiPage({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('short_code') required String shortCode,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required MoveInputBody body,
+  });
+  Future<WikiGovernanceResult> _updateAdminWikiPageProtectionWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    required String idempotencyKey,
+    required ProtectionInputBody body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "PUT",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" +
+          school.toString() +
+          "/wiki/pages/" +
+          shortCode.toString() +
+          "/protection",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return WikiGovernanceResult.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @PUT('/api/v1/admin/schools/{school}/wiki/pages/{short_code}/protection')
+  @Headers({'Content-Type': 'application/json'})
+  Future<WikiGovernanceResult> updateAdminWikiPageProtection({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('short_code') required String shortCode,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required ProtectionInputBody body,
+  });
+  Future<WikiGovernanceResult> _removeAdminWikiPageWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    required String idempotencyKey,
+    required WikiExpected body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" +
+          school.toString() +
+          "/wiki/pages/" +
+          shortCode.toString() +
+          "/remove",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return WikiGovernanceResult.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/admin/schools/{school}/wiki/pages/{short_code}/remove')
+  @Headers({'Content-Type': 'application/json'})
+  Future<WikiGovernanceResult> removeAdminWikiPage({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('short_code') required String shortCode,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required WikiExpected body,
+  });
+  Future<WikiGovernanceResult> _rollbackAdminWikiPageWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    required String idempotencyKey,
+    required RollbackInputBody body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" +
+          school.toString() +
+          "/wiki/pages/" +
+          shortCode.toString() +
+          "/rollbacks",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return WikiGovernanceResult.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/admin/schools/{school}/wiki/pages/{short_code}/rollbacks')
+  @Headers({'Content-Type': 'application/json'})
+  Future<WikiGovernanceResult> rollbackAdminWikiPage({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('short_code') required String shortCode,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required RollbackInputBody body,
   });
   Future<WikiVisibility> _updateAdminWikiPageVisibilityWithOptions({
     Map<String, Object?> extra = const {},
@@ -4519,6 +4772,191 @@ abstract class ApiClient {
     @Header('Idempotency-Key') required String idempotencyKey,
     @Body() required VisibilityInputBody body,
   });
+  Future<WikiPatrol> _listAdminWikiPatrolWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    String? sectionId,
+    String? campus,
+    String? cursor,
+    int? limit,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" + school.toString() + "/wiki/patrol",
+      options: _options,
+      queryParameters: <String, Object?>{
+        if (sectionId != null) "section_id": sectionId,
+        if (campus != null) "campus": campus,
+        if (cursor != null) "cursor": cursor,
+        if (limit != null) "limit": limit,
+      },
+      cancelToken: cancelToken,
+    );
+    return WikiPatrol.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/admin/schools/{school}/wiki/patrol')
+  Future<WikiPatrol> listAdminWikiPatrol({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Query('section_id') String? sectionId,
+    @Query('campus') String? campus,
+    @Query('cursor') String? cursor,
+    @Query('limit') int? limit,
+  });
+  Future<WikiAdminSections> _listAdminWikiSectionsWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" + school.toString() + "/wiki/sections",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return WikiAdminSections.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/admin/schools/{school}/wiki/sections')
+  Future<WikiAdminSections> listAdminWikiSections({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+  });
+  Future<WikiSectionResult> _createAdminWikiSectionWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String idempotencyKey,
+    required CreateSectionInputBody body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" + school.toString() + "/wiki/sections",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return WikiSectionResult.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/admin/schools/{school}/wiki/sections')
+  @Headers({'Content-Type': 'application/json'})
+  Future<WikiSectionResult> createAdminWikiSection({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required CreateSectionInputBody body,
+  });
+  Future<WikiSectionResult> _updateAdminWikiSectionWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String id,
+    required String idempotencyKey,
+    required UpdateSectionInputBody body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "PATCH",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" + school.toString() + "/wiki/sections/" + id.toString(),
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return WikiSectionResult.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @PATCH('/api/v1/admin/schools/{school}/wiki/sections/{id}')
+  @Headers({'Content-Type': 'application/json'})
+  Future<WikiSectionResult> updateAdminWikiSection({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('id') required String id,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required UpdateSectionInputBody body,
+  });
+  Future<List<int>> previewAdminWikiTaskImage({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String id,
+    required String assetId,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(school))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(id))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(assetId))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.stream,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "image/jpeg"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" +
+          Uri.encodeComponent(school) +
+          "/wiki/tasks/" +
+          Uri.encodeComponent(id) +
+          "/images/" +
+          Uri.encodeComponent(assetId),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return await (response.data as ResponseBody).stream.expand((chunk) => chunk).toList();
+  }
+
   Future<SearchHeatSettings> _getSearchHeatWeightsWithOptions({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -11126,6 +11564,317 @@ abstract class ApiClient {
               .toList();
   }
 
+  Future<WikiDraft> _getMyWikiDraftWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String id,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" + school.toString() + "/wiki/me/drafts/" + id.toString(),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return WikiDraft.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/schools/{school}/wiki/me/drafts/{id}')
+  Future<WikiDraft> getMyWikiDraft({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('id') required String id,
+  });
+  Future<WikiDraft> _saveMyWikiDraftWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String id,
+    required SaveDraftInputBody body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "PUT",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" + school.toString() + "/wiki/me/drafts/" + id.toString(),
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return WikiDraft.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @PUT('/api/v1/schools/{school}/wiki/me/drafts/{id}')
+  @Headers({'Content-Type': 'application/json'})
+  Future<WikiDraft> saveMyWikiDraft({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('id') required String id,
+    @Body() required SaveDraftInputBody body,
+  });
+  Future<void> _deleteMyWikiDraftWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String id,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "DELETE",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    await _transport.request<dynamic>(
+      "/api/v1/schools/" + school.toString() + "/wiki/me/drafts/" + id.toString(),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+  }
+
+  @DELETE('/api/v1/schools/{school}/wiki/me/drafts/{id}')
+  Future<void> deleteMyWikiDraft({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('id') required String id,
+  });
+  Future<List<int>> getMyWikiDraftImage({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String id,
+    required String assetId,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(school))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(id))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(assetId))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.stream,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "image/jpeg"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" +
+          Uri.encodeComponent(school) +
+          "/wiki/me/drafts/" +
+          Uri.encodeComponent(id) +
+          "/images/" +
+          Uri.encodeComponent(assetId),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return await (response.data as ResponseBody).stream.expand((chunk) => chunk).toList();
+  }
+
+  Future<WikiReports> _listMyWikiReportsWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    String? cursor,
+    int? limit,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" + school.toString() + "/wiki/me/reports",
+      options: _options,
+      queryParameters: <String, Object?>{
+        if (cursor != null) "cursor": cursor,
+        if (limit != null) "limit": limit,
+      },
+      cancelToken: cancelToken,
+    );
+    return WikiReports.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/schools/{school}/wiki/me/reports')
+  Future<WikiReports> listMyWikiReports({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Query('cursor') String? cursor,
+    @Query('limit') int? limit,
+  });
+  Future<WikiSubmission> _getMyWikiSubmissionWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String id,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" + school.toString() + "/wiki/me/submissions/" + id.toString(),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return WikiSubmission.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/schools/{school}/wiki/me/submissions/{id}')
+  Future<WikiSubmission> getMyWikiSubmission({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('id') required String id,
+  });
+  Future<List<int>> getMyWikiSubmissionImage({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String id,
+    required String assetId,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(school))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(id))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(assetId))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.stream,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "image/jpeg"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" +
+          Uri.encodeComponent(school) +
+          "/wiki/me/submissions/" +
+          Uri.encodeComponent(id) +
+          "/images/" +
+          Uri.encodeComponent(assetId),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return await (response.data as ResponseBody).stream.expand((chunk) => chunk).toList();
+  }
+
+  Future<WikiWithdrawal> _withdrawMyWikiSubmissionWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String id,
+    required String idempotencyKey,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {
+        ...?options?.headers,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" +
+          school.toString() +
+          "/wiki/me/submissions/" +
+          id.toString() +
+          "/withdraw",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return WikiWithdrawal.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/schools/{school}/wiki/me/submissions/{id}/withdraw')
+  Future<WikiWithdrawal> withdrawMyWikiSubmission({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('id') required String id,
+    @Header('Idempotency-Key') required String idempotencyKey,
+  });
+  Future<WikiCreated> _createSchoolWikiPageWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String idempotencyKey,
+    required CreatePageInputBody body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" + school.toString() + "/wiki/pages",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return WikiCreated.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/schools/{school}/wiki/pages')
+  @Headers({'Content-Type': 'application/json'})
+  Future<WikiCreated> createSchoolWikiPage({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required CreatePageInputBody body,
+  });
   Future<WikiPage> _getSchoolWikiPageWithOptions({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -11192,6 +11941,222 @@ abstract class ApiClient {
     @Query('cursor') String? cursor,
     @Query('limit') int? limit,
   });
+  Future<WikiDiff> _getSchoolWikiDiffWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    required String from,
+    required String to,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" + school.toString() + "/wiki/pages/" + shortCode.toString() + "/diff",
+      options: _options,
+      queryParameters: <String, Object?>{"from": from, "to": to},
+      cancelToken: cancelToken,
+    );
+    return WikiDiff.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/schools/{school}/wiki/pages/{short_code}/diff')
+  Future<WikiDiff> getSchoolWikiDiff({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('short_code') required String shortCode,
+    @Query('from') required String from,
+    @Query('to') required String to,
+  });
+  Future<WikiDraft> _createSchoolWikiDraftWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    required String idempotencyKey,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {
+        ...?options?.headers,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" + school.toString() + "/wiki/pages/" + shortCode.toString() + "/drafts",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return WikiDraft.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/schools/{school}/wiki/pages/{short_code}/drafts')
+  Future<WikiDraft> createSchoolWikiDraft({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('short_code') required String shortCode,
+    @Header('Idempotency-Key') required String idempotencyKey,
+  });
+  Future<WikiEditContext> _getSchoolWikiEditContextWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" +
+          school.toString() +
+          "/wiki/pages/" +
+          shortCode.toString() +
+          "/edit-context",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return WikiEditContext.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/schools/{school}/wiki/pages/{short_code}/edit-context')
+  Future<WikiEditContext> getSchoolWikiEditContext({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('short_code') required String shortCode,
+  });
+  Future<WikiHistory> _listSchoolWikiHistoryWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    String? cursor,
+    int? limit,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" + school.toString() + "/wiki/pages/" + shortCode.toString() + "/history",
+      options: _options,
+      queryParameters: <String, Object?>{
+        if (cursor != null) "cursor": cursor,
+        if (limit != null) "limit": limit,
+      },
+      cancelToken: cancelToken,
+    );
+    return WikiHistory.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/schools/{school}/wiki/pages/{short_code}/history')
+  Future<WikiHistory> listSchoolWikiHistory({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('short_code') required String shortCode,
+    @Query('cursor') String? cursor,
+    @Query('limit') int? limit,
+  });
+  Future<WikiReportReceipt> _createSchoolWikiReportWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    required String idempotencyKey,
+    required ReportInputBody body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" + school.toString() + "/wiki/pages/" + shortCode.toString() + "/reports",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return WikiReportReceipt.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/schools/{school}/wiki/pages/{short_code}/reports')
+  @Headers({'Content-Type': 'application/json'})
+  Future<WikiReportReceipt> createSchoolWikiReport({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('short_code') required String shortCode,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required ReportInputBody body,
+  });
+  Future<WikiVersionDetail> _getSchoolWikiRevisionWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    required String revisionId,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" +
+          school.toString() +
+          "/wiki/pages/" +
+          shortCode.toString() +
+          "/revisions/" +
+          revisionId.toString(),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return WikiVersionDetail.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/schools/{school}/wiki/pages/{short_code}/revisions/{revision_id}')
+  Future<WikiVersionDetail> getSchoolWikiRevision({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('short_code') required String shortCode,
+    @Path('revision_id') required String revisionId,
+  });
   Future<List<int>> getSchoolWikiRevisionImage({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -11235,6 +12200,87 @@ abstract class ApiClient {
     return await (response.data as ResponseBody).stream.expand((chunk) => chunk).toList();
   }
 
+  Future<WikiChange> _submitSchoolWikiChangeWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    required String idempotencyKey,
+    required SubmitInputBody body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" +
+          school.toString() +
+          "/wiki/pages/" +
+          shortCode.toString() +
+          "/submissions",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return WikiChange.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/schools/{school}/wiki/pages/{short_code}/submissions')
+  @Headers({'Content-Type': 'application/json'})
+  Future<WikiChange> submitSchoolWikiChange({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('short_code') required String shortCode,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required SubmitInputBody body,
+  });
+  Future<WikiPreview> _previewSchoolWikiMarkdownWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required PreviewInputBody body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" + school.toString() + "/wiki/preview",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return WikiPreview.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/schools/{school}/wiki/preview')
+  @Headers({'Content-Type': 'application/json'})
+  Future<WikiPreview> previewSchoolWikiMarkdown({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Body() required PreviewInputBody body,
+  });
   Future<WikiEntries> _listSchoolWikiRecentWithOptions({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -13540,6 +14586,37 @@ class _ApiClientWithOptions extends _ApiClient {
   }
 
   @override
+  Future<WikiGovernanceResult> checkAdminWikiRevision({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    required String idempotencyKey,
+    required CheckInputBody body,
+  }) {
+    return options == null
+        ? super.checkAdminWikiRevision(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _checkAdminWikiRevisionWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
   Future<WikiRestrictedHistory> readAdminWikiRestrictedHistory({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -13560,6 +14637,130 @@ class _ApiClientWithOptions extends _ApiClient {
             body: body,
           )
         : _readAdminWikiRestrictedHistoryWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
+  Future<WikiGovernanceResult> moveAdminWikiPage({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    required String idempotencyKey,
+    required MoveInputBody body,
+  }) {
+    return options == null
+        ? super.moveAdminWikiPage(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _moveAdminWikiPageWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
+  Future<WikiGovernanceResult> updateAdminWikiPageProtection({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    required String idempotencyKey,
+    required ProtectionInputBody body,
+  }) {
+    return options == null
+        ? super.updateAdminWikiPageProtection(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _updateAdminWikiPageProtectionWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
+  Future<WikiGovernanceResult> removeAdminWikiPage({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    required String idempotencyKey,
+    required WikiExpected body,
+  }) {
+    return options == null
+        ? super.removeAdminWikiPage(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _removeAdminWikiPageWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
+  Future<WikiGovernanceResult> rollbackAdminWikiPage({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    required String idempotencyKey,
+    required RollbackInputBody body,
+  }) {
+    return options == null
+        ? super.rollbackAdminWikiPage(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _rollbackAdminWikiPageWithOptions(
             extra: extra,
             cancelToken: cancelToken,
             options: options,
@@ -13596,6 +14797,121 @@ class _ApiClientWithOptions extends _ApiClient {
             options: options,
             school: school,
             shortCode: shortCode,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
+  Future<WikiPatrol> listAdminWikiPatrol({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    String? sectionId,
+    String? campus,
+    String? cursor,
+    int? limit,
+  }) {
+    return options == null
+        ? super.listAdminWikiPatrol(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            sectionId: sectionId,
+            campus: campus,
+            cursor: cursor,
+            limit: limit,
+          )
+        : _listAdminWikiPatrolWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            sectionId: sectionId,
+            campus: campus,
+            cursor: cursor,
+            limit: limit,
+          );
+  }
+
+  @override
+  Future<WikiAdminSections> listAdminWikiSections({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+  }) {
+    return options == null
+        ? super.listAdminWikiSections(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+          )
+        : _listAdminWikiSectionsWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+          );
+  }
+
+  @override
+  Future<WikiSectionResult> createAdminWikiSection({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String idempotencyKey,
+    required CreateSectionInputBody body,
+  }) {
+    return options == null
+        ? super.createAdminWikiSection(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _createAdminWikiSectionWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
+  Future<WikiSectionResult> updateAdminWikiSection({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String id,
+    required String idempotencyKey,
+    required UpdateSectionInputBody body,
+  }) {
+    return options == null
+        ? super.updateAdminWikiSection(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            id: id,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _updateAdminWikiSectionWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            id: id,
             idempotencyKey: idempotencyKey,
             body: body,
           );
@@ -17061,6 +18377,193 @@ class _ApiClientWithOptions extends _ApiClient {
   }
 
   @override
+  Future<WikiDraft> getMyWikiDraft({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String id,
+  }) {
+    return options == null
+        ? super.getMyWikiDraft(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            id: id,
+          )
+        : _getMyWikiDraftWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            id: id,
+          );
+  }
+
+  @override
+  Future<WikiDraft> saveMyWikiDraft({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String id,
+    required SaveDraftInputBody body,
+  }) {
+    return options == null
+        ? super.saveMyWikiDraft(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            id: id,
+            body: body,
+          )
+        : _saveMyWikiDraftWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            id: id,
+            body: body,
+          );
+  }
+
+  @override
+  Future<void> deleteMyWikiDraft({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String id,
+  }) {
+    return options == null
+        ? super.deleteMyWikiDraft(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            id: id,
+          )
+        : _deleteMyWikiDraftWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            id: id,
+          );
+  }
+
+  @override
+  Future<WikiReports> listMyWikiReports({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    String? cursor,
+    int? limit,
+  }) {
+    return options == null
+        ? super.listMyWikiReports(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            cursor: cursor,
+            limit: limit,
+          )
+        : _listMyWikiReportsWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            cursor: cursor,
+            limit: limit,
+          );
+  }
+
+  @override
+  Future<WikiSubmission> getMyWikiSubmission({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String id,
+  }) {
+    return options == null
+        ? super.getMyWikiSubmission(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            id: id,
+          )
+        : _getMyWikiSubmissionWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            id: id,
+          );
+  }
+
+  @override
+  Future<WikiWithdrawal> withdrawMyWikiSubmission({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String id,
+    required String idempotencyKey,
+  }) {
+    return options == null
+        ? super.withdrawMyWikiSubmission(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            id: id,
+            idempotencyKey: idempotencyKey,
+          )
+        : _withdrawMyWikiSubmissionWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            id: id,
+            idempotencyKey: idempotencyKey,
+          );
+  }
+
+  @override
+  Future<WikiCreated> createSchoolWikiPage({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String idempotencyKey,
+    required CreatePageInputBody body,
+  }) {
+    return options == null
+        ? super.createSchoolWikiPage(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _createSchoolWikiPageWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
   Future<WikiPage> getSchoolWikiPage({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -17113,6 +18616,236 @@ class _ApiClientWithOptions extends _ApiClient {
             shortCode: shortCode,
             cursor: cursor,
             limit: limit,
+          );
+  }
+
+  @override
+  Future<WikiDiff> getSchoolWikiDiff({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    required String from,
+    required String to,
+  }) {
+    return options == null
+        ? super.getSchoolWikiDiff(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            from: from,
+            to: to,
+          )
+        : _getSchoolWikiDiffWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            from: from,
+            to: to,
+          );
+  }
+
+  @override
+  Future<WikiDraft> createSchoolWikiDraft({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    required String idempotencyKey,
+  }) {
+    return options == null
+        ? super.createSchoolWikiDraft(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            idempotencyKey: idempotencyKey,
+          )
+        : _createSchoolWikiDraftWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            idempotencyKey: idempotencyKey,
+          );
+  }
+
+  @override
+  Future<WikiEditContext> getSchoolWikiEditContext({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+  }) {
+    return options == null
+        ? super.getSchoolWikiEditContext(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+          )
+        : _getSchoolWikiEditContextWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+          );
+  }
+
+  @override
+  Future<WikiHistory> listSchoolWikiHistory({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    String? cursor,
+    int? limit,
+  }) {
+    return options == null
+        ? super.listSchoolWikiHistory(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            cursor: cursor,
+            limit: limit,
+          )
+        : _listSchoolWikiHistoryWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            cursor: cursor,
+            limit: limit,
+          );
+  }
+
+  @override
+  Future<WikiReportReceipt> createSchoolWikiReport({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    required String idempotencyKey,
+    required ReportInputBody body,
+  }) {
+    return options == null
+        ? super.createSchoolWikiReport(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _createSchoolWikiReportWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
+  Future<WikiVersionDetail> getSchoolWikiRevision({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    required String revisionId,
+  }) {
+    return options == null
+        ? super.getSchoolWikiRevision(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            revisionId: revisionId,
+          )
+        : _getSchoolWikiRevisionWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            revisionId: revisionId,
+          );
+  }
+
+  @override
+  Future<WikiChange> submitSchoolWikiChange({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    required String idempotencyKey,
+    required SubmitInputBody body,
+  }) {
+    return options == null
+        ? super.submitSchoolWikiChange(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _submitSchoolWikiChangeWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
+  Future<WikiPreview> previewSchoolWikiMarkdown({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required PreviewInputBody body,
+  }) {
+    return options == null
+        ? super.previewSchoolWikiMarkdown(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            body: body,
+          )
+        : _previewSchoolWikiMarkdownWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            body: body,
           );
   }
 

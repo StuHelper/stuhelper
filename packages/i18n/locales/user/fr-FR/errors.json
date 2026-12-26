@@ -14,5 +14,9 @@
   "error.entitlement_required": "Un droit d’accès est requis pour cette ressource.",
   "error.reading_required": "Veuillez d’abord confirmer la lecture obligatoire.",
   "error.schedule_incomplete": "L’horaire du semestre est incomplet ou contient des créneaux non analysés et ne peut pas encore être exporté",
-  "error.encryption_unavailable": "Le chiffrement du stockage est temporairement indisponible. Veuillez réessayer plus tard."
+  "error.encryption_unavailable": "Le chiffrement du stockage est temporairement indisponible. Veuillez réessayer plus tard.",
+  "error.wiki_base_changed": "Une nouvelle version est disponible. Comparez les modifications avant de soumettre à nouveau.",
+  "error.wiki_draft_changed": "Votre brouillon a été modifié ailleurs. Rechargez-le.",
+  "error.wiki_page_changed": "Les paramètres de la page ont changé. Rechargez-la.",
+  "error.wiki_task_stale": "La tâche de modération a changé. Actualisez et réessayez."
 }

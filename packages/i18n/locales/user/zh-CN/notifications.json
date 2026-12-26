@@ -50,5 +50,11 @@
   "notifications.profile.nickname_rejected": "您的新昵称未通过审核",
   "notifications.feedback.replied": "管理员回复了您的反馈工单",
   "notifications.teacher_homepage.request_approved": "你的教师官方主页修改申请已通过审核并生效",
-  "notifications.teacher_homepage.request_rejected": "你的教师官方主页修改申请未通过审核"
+  "notifications.teacher_homepage.request_rejected": "你的教师官方主页修改申请未通过审核",
+  "notifications.wiki.submission_approved": "你的知识库提案已通过",
+  "notifications.wiki.submission_rejected": "你的知识库提案已被驳回",
+  "notifications.wiki.submission_superseded": "词条已有新版本，请合并你的提案",
+  "notifications.wiki.revision_reverted": "你的词条修订已被回滚",
+  "notifications.wiki.patrol_pending": "有新的词条修订待巡查",
+  "notifications.wiki.report_resolved": "你的知识库举报已处理"
 }

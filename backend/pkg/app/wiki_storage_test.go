@@ -103,7 +103,7 @@ func TestWikiMediaSchoolAndRetention(t *testing.T) {
 	member := client{t: t, api: api}
 	uid := member.login("member").ID
 	member.do("POST", "auth/consents", defaultConsentsBody, 200)
-	member.do("POST", "media/uploads?school=east", `{"purpose":"wiki_image","filename":"guide.png","declared_size":10}`, 422)
+	member.do("POST", "media/uploads", `{"purpose":"wiki_image","filename":"guide.png","declared_size":10}`, 422)
 	v := importWikiPage(t, p)
 	q := sqlc.New(p)
 	west, err := q.UploadSchoolID(ctx, "west")

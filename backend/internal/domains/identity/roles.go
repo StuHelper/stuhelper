@@ -3,6 +3,7 @@ package identity
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/StuHelper/stuhelper/backend/internal/appcore"
@@ -194,6 +195,15 @@ func (a *routes) bind(ctx context.Context, in *bindingInput) (*output[BindingVie
 		}
 		if !actor.CanDelegate(role, v.Scope) || (role.IsSystem && v.Scope != appcore.GlobalScope) {
 			return event, appcore.Forbidden()
+		}
+		if v.Module == "wiki" && v.GroupID != "*" {
+			valid, err := sqlc.New(tx).WikiActiveSection(ctx, sqlc.WikiActiveSectionParams{School: v.School, Section: strings.TrimPrefix(v.GroupID, "wiki.")})
+			if err != nil {
+				return event, err
+			}
+			if !valid {
+				return event, appcore.Invalid()
+			}
 		}
 		if !user.Active {
 			return event, appcore.Conflict()
