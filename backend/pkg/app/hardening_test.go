@@ -352,7 +352,7 @@ func TestModerationCrossModuleLockOrder(t *testing.T) {
 // Inspect SQL tokens rather than Go comments, documentation or SQL examples
 // in comments. Quoted identifiers and whitespace around the dot are valid.
 var sqlTrivia = regexp.MustCompile(`(?s)'(?:''|[^'])*'|--[^\n]*|/\*.*?\*/`)
-var contentTable = regexp.MustCompile(`(?i)\bcore"?\s*\.\s*"?(reviews|resources|(?:review|resource|community)_\w+)\b`)
+var contentTable = regexp.MustCompile(`(?i)\bcore"?\s*\.\s*"?(reviews|resources|(?:review|resource|community|wiki|visible_wiki)_\w+)\b`)
 
 func moderationTable(sql string) string {
 	return contentTable.FindString(sqlTrivia.ReplaceAllString(sql, " "))
@@ -384,7 +384,7 @@ func TestModerationBoundary(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, domain := range []string{"reviews", "community", "resources"} {
+			for _, domain := range []string{"reviews", "community", "resources", "wiki"} {
 				forbidden := "github.com/StuHelper/stuhelper/backend/internal/domains/" + domain
 				if path == forbidden || strings.HasPrefix(path, forbidden+"/") {
 					t.Errorf("%s imports %s", name, path)
@@ -418,14 +418,17 @@ func TestModerationBoundary(t *testing.T) {
 func TestModerationSQLReferences(t *testing.T) {
 	t.Parallel()
 	for sql, want := range map[string]bool{
-		"-- core.reviews\nSELECT 1 /* core.resources */":    false,
-		"SELECT 'core.community_posts'":                     false,
-		"SELECT * FROM core.review_drafts":                  true,
-		`SELECT * FROM "core" . "resource_versions"`:        true,
-		"SELECT * FROM core.community_post_images":          true,
-		"SELECT * FROM core.reviews_archive":                false,
-		"SELECT * FROM core /* note */ .community_comments": true,
-		`SELECT * FROM "CORE"."reviews"`:                    true,
+		"SELECT * FROM core.wiki_pages":                              true,
+		`SELECT * FROM "CORE" . "visible_wiki_evidence"`:             true,
+		"SELECT 'core.wiki_controls' /* core.visible_wiki_search */": false,
+		"-- core.reviews\nSELECT 1 /* core.resources */":             false,
+		"SELECT 'core.community_posts'":                              false,
+		"SELECT * FROM core.review_drafts":                           true,
+		`SELECT * FROM "core" . "resource_versions"`:                 true,
+		"SELECT * FROM core.community_post_images":                   true,
+		"SELECT * FROM core.reviews_archive":                         false,
+		"SELECT * FROM core /* note */ .community_comments":          true,
+		`SELECT * FROM "CORE"."reviews"`:                             true,
 	} {
 		if got := moderationTable(sql) != ""; got != want {
 			t.Errorf("%s: got %t", sql, got)

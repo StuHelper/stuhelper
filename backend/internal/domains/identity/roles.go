@@ -172,7 +172,7 @@ func (a *routes) notifyBinding(ctx context.Context, tx pgx.Tx, b BindingRecord, 
 
 func (a *routes) bind(ctx context.Context, in *bindingInput) (*output[BindingView], error) {
 	v := in.Body
-	if !v.Valid() {
+	if !appcore.ValidBindingScope(v.Scope) {
 		return nil, appcore.Invalid()
 	}
 	var b BindingRecord

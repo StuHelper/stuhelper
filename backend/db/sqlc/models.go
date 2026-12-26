@@ -286,6 +286,7 @@ type CoreMediaAsset struct {
 	TargetID  pgtype.UUID        `json:"target_id"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	SchoolID  pgtype.UUID        `json:"school_id"`
 }
 
 type CoreMediaBlob struct {
@@ -1038,6 +1039,207 @@ type CoreVisibleTeacher struct {
 	SchoolSlug   string             `json:"school_slug"`
 }
 
+type CoreVisibleWikiEvidence struct {
+	SchoolID      pgtype.UUID `json:"school_id"`
+	SchoolSlug    string      `json:"school_slug"`
+	SectionID     pgtype.UUID `json:"section_id"`
+	PageID        pgtype.UUID `json:"page_id"`
+	ShortCode     string      `json:"short_code"`
+	RevisionID    pgtype.UUID `json:"revision_id"`
+	Title         string      `json:"title"`
+	BodyText      string      `json:"body_text"`
+	ParserVersion int32       `json:"parser_version"`
+}
+
+type CoreVisibleWikiPage struct {
+	ID               pgtype.UUID        `json:"id"`
+	SchoolID         pgtype.UUID        `json:"school_id"`
+	SchoolSlug       string             `json:"school_slug"`
+	SectionID        pgtype.UUID        `json:"section_id"`
+	CampusID         pgtype.UUID        `json:"campus_id"`
+	CampusSlug       string             `json:"campus_slug"`
+	ParentID         pgtype.UUID        `json:"parent_id"`
+	SortOrder        int32              `json:"sort_order"`
+	ShortCode        string             `json:"short_code"`
+	ActiveRevisionID pgtype.UUID        `json:"active_revision_id"`
+	Title            string             `json:"title"`
+	Slug             string             `json:"slug"`
+	PublishedAt      pgtype.Timestamptz `json:"published_at"`
+	Protection       string             `json:"protection"`
+	AiHold           bool               `json:"ai_hold"`
+}
+
+type CoreVisibleWikiRevision struct {
+	SchoolID     pgtype.UUID        `json:"school_id"`
+	SchoolSlug   string             `json:"school_slug"`
+	ShortCode    string             `json:"short_code"`
+	SectionID    pgtype.UUID        `json:"section_id"`
+	PageID       pgtype.UUID        `json:"page_id"`
+	ID           pgtype.UUID        `json:"id"`
+	VersionNo    int32              `json:"version_no"`
+	Title        string             `json:"title"`
+	Slug         string             `json:"slug"`
+	Markdown     string             `json:"markdown"`
+	Summary      string             `json:"summary"`
+	AddedLines   pgtype.Int4        `json:"added_lines"`
+	RemovedLines pgtype.Int4        `json:"removed_lines"`
+	PublishedAt  pgtype.Timestamptz `json:"published_at"`
+	Origin       string             `json:"origin"`
+}
+
+type CoreVisibleWikiSearch struct {
+	SchoolID      pgtype.UUID `json:"school_id"`
+	SchoolSlug    string      `json:"school_slug"`
+	SectionID     pgtype.UUID `json:"section_id"`
+	CampusSlug    string      `json:"campus_slug"`
+	ShortCode     string      `json:"short_code"`
+	Title         string      `json:"title"`
+	PageID        pgtype.UUID `json:"page_id"`
+	RevisionID    pgtype.UUID `json:"revision_id"`
+	BodyText      string      `json:"body_text"`
+	Tokens        []string    `json:"tokens"`
+	SearchTsv     interface{} `json:"search_tsv"`
+	ParserVersion int32       `json:"parser_version"`
+}
+
+type CoreWikiControl struct {
+	RevisionID            pgtype.UUID        `json:"revision_id"`
+	PageID                pgtype.UUID        `json:"page_id"`
+	Suppressed            bool               `json:"suppressed"`
+	CheckedAt             pgtype.Timestamptz `json:"checked_at"`
+	CheckedFromRevisionID pgtype.UUID        `json:"checked_from_revision_id"`
+}
+
+type CoreWikiCredit struct {
+	RevisionID pgtype.UUID `json:"revision_id"`
+	AuthorID   pgtype.UUID `json:"author_id"`
+}
+
+type CoreWikiDraft struct {
+	ID             pgtype.UUID        `json:"id"`
+	PageID         pgtype.UUID        `json:"page_id"`
+	OwnerID        pgtype.UUID        `json:"owner_id"`
+	BaseRevisionID pgtype.UUID        `json:"base_revision_id"`
+	Title          string             `json:"title"`
+	Slug           string             `json:"slug"`
+	Markdown       string             `json:"markdown"`
+	Summary        string             `json:"summary"`
+	Revision       int32              `json:"revision"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	ExpiresAt      pgtype.Timestamptz `json:"expires_at"`
+}
+
+type CoreWikiDraftImage struct {
+	PageID  pgtype.UUID `json:"page_id"`
+	DraftID pgtype.UUID `json:"draft_id"`
+	AssetID pgtype.UUID `json:"asset_id"`
+}
+
+type CoreWikiImage struct {
+	AssetID pgtype.UUID `json:"asset_id"`
+	PageID  pgtype.UUID `json:"page_id"`
+}
+
+type CoreWikiImportItem struct {
+	SchoolID   pgtype.UUID        `json:"school_id"`
+	SourceKey  []byte             `json:"source_key"`
+	SourceHash []byte             `json:"source_hash"`
+	PageID     pgtype.UUID        `json:"page_id"`
+	RevisionID pgtype.UUID        `json:"revision_id"`
+	ImportedAt pgtype.Timestamptz `json:"imported_at"`
+}
+
+type CoreWikiLink struct {
+	SchoolID   pgtype.UUID `json:"school_id"`
+	PageID     pgtype.UUID `json:"page_id"`
+	RevisionID pgtype.UUID `json:"revision_id"`
+	Position   int32       `json:"position"`
+	TargetID   pgtype.UUID `json:"target_id"`
+	Fragment   string      `json:"fragment"`
+}
+
+type CoreWikiPage struct {
+	ID               pgtype.UUID        `json:"id"`
+	SchoolID         pgtype.UUID        `json:"school_id"`
+	SectionID        pgtype.UUID        `json:"section_id"`
+	CampusID         pgtype.UUID        `json:"campus_id"`
+	ParentID         pgtype.UUID        `json:"parent_id"`
+	SortOrder        int32              `json:"sort_order"`
+	ShortCode        string             `json:"short_code"`
+	State            string             `json:"state"`
+	Protection       string             `json:"protection"`
+	AiHold           bool               `json:"ai_hold"`
+	CreatorID        pgtype.UUID        `json:"creator_id"`
+	ActiveRevisionID pgtype.UUID        `json:"active_revision_id"`
+	Revision         int32              `json:"revision"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CoreWikiRevision struct {
+	ID             pgtype.UUID        `json:"id"`
+	PageID         pgtype.UUID        `json:"page_id"`
+	VersionNo      int32              `json:"version_no"`
+	BaseRevisionID pgtype.UUID        `json:"base_revision_id"`
+	RollbackOf     pgtype.UUID        `json:"rollback_of"`
+	Origin         string             `json:"origin"`
+	Title          string             `json:"title"`
+	Slug           string             `json:"slug"`
+	Markdown       string             `json:"markdown"`
+	Summary        string             `json:"summary"`
+	ContentHash    []byte             `json:"content_hash"`
+	AddedLines     pgtype.Int4        `json:"added_lines"`
+	RemovedLines   pgtype.Int4        `json:"removed_lines"`
+	PublishedAt    pgtype.Timestamptz `json:"published_at"`
+}
+
+type CoreWikiRevisionImage struct {
+	PageID     pgtype.UUID `json:"page_id"`
+	RevisionID pgtype.UUID `json:"revision_id"`
+	AssetID    pgtype.UUID `json:"asset_id"`
+}
+
+type CoreWikiSearch struct {
+	PageID        pgtype.UUID `json:"page_id"`
+	RevisionID    pgtype.UUID `json:"revision_id"`
+	ShortCode     string      `json:"short_code"`
+	Title         string      `json:"title"`
+	BodyText      string      `json:"body_text"`
+	ParserVersion int32       `json:"parser_version"`
+	Tokens        []string    `json:"tokens"`
+	SearchTsv     interface{} `json:"search_tsv"`
+}
+
+type CoreWikiSection struct {
+	ID        pgtype.UUID `json:"id"`
+	SchoolID  pgtype.UUID `json:"school_id"`
+	Slug      string      `json:"slug"`
+	Names     []byte      `json:"names"`
+	NavGroup  string      `json:"nav_group"`
+	SortOrder int32       `json:"sort_order"`
+	Status    string      `json:"status"`
+	Revision  int32       `json:"revision"`
+}
+
+type CoreWikiSubmission struct {
+	ID             pgtype.UUID        `json:"id"`
+	TaskID         pgtype.UUID        `json:"task_id"`
+	PageID         pgtype.UUID        `json:"page_id"`
+	AuthorID       pgtype.UUID        `json:"author_id"`
+	BaseRevisionID pgtype.UUID        `json:"base_revision_id"`
+	Title          string             `json:"title"`
+	Slug           string             `json:"slug"`
+	Markdown       string             `json:"markdown"`
+	Summary        string             `json:"summary"`
+	ContentHash    []byte             `json:"content_hash"`
+	SubmittedAt    pgtype.Timestamptz `json:"submitted_at"`
+}
+
+type CoreWikiSubmissionImage struct {
+	PageID       pgtype.UUID `json:"page_id"`
+	SubmissionID pgtype.UUID `json:"submission_id"`
+	AssetID      pgtype.UUID `json:"asset_id"`
+}
+
 type IdentityAuthExchangeCode struct {
 	ID            pgtype.UUID        `json:"id"`
 	CodeHash      []byte             `json:"code_hash"`
@@ -1298,6 +1500,7 @@ type PlatformModerationTask struct {
 	Revision       int32              `json:"revision"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	GroupID        string             `json:"group_id"`
 }
 
 type PlatformOauthApp struct {

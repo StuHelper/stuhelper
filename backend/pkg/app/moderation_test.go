@@ -233,7 +233,18 @@ func TestModerationPrivacyAndRevocation(t *testing.T) {
 	operator.do("GET", taskList+"?school=east&campus=south", "", 200)
 	root.do("DELETE", "admin/bindings/"+queueOnlyBinding, "", 204)
 	operator.do("POST", reveal, `{"reason":"check"}`, 403)
-	operator.do("GET", taskList, "", 403)
+	checkQueue := func() {
+		t.Helper()
+		page := decode[appcore.TaskPage](t, operator.do("GET", taskList, "", 200))
+		if len(page.Items) != 1 || page.Items[0].ID != report.TaskID || page.Items[0].GroupID != "*" || page.NextID != "" {
+			t.Fatalf("campus queue: %+v", page)
+		}
+		summary := decode[appcore.ModerationSummary](t, operator.do("GET", "admin/moderation/summary", "", 200))
+		if summary.Waiting != 1 || summary.ByCategory["spam"] != 1 || !slices.Equal(summary.Modules, []string{"reviews"}) {
+			t.Fatalf("campus summary: %+v", summary)
+		}
+	}
+	checkQueue()
 	operator.do("GET", taskList+filter, "", 200)
 	operator.do("GET", taskPath, "", 200)
 	operator.do("GET", "admin/reviews"+filter, "", 200)
@@ -278,6 +289,7 @@ func TestModerationPrivacyAndRevocation(t *testing.T) {
 		operator.do("POST", decisionPath(ticket.TaskID), `{"action":"hide","expected_revision":1,"reason":"bad"}`, 403)
 		operator.do("POST", taskList+"/batch"+filter, fmt.Sprintf(`{"items":[{"id":%q,"expected_revision":1}],"action":"hide","reason":"bad"}`, ticket.TaskID), 403)
 	}
+	checkQueue()
 	operator.headers = map[string]string{"Idempotency-Key": "auth-before-replay"}
 	const decide = `{"action":"hide","expected_revision":1,"reason":"valid"}`
 	operator.do("POST", decisionPath(report.TaskID), decide, 200)

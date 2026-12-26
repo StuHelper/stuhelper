@@ -744,6 +744,7 @@ class _ApiClient extends ApiClient {
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
     Options? options,
+    String? groupId,
     String? school,
     String? campus,
     String? module,
@@ -751,6 +752,7 @@ class _ApiClient extends ApiClient {
     final _extra = <String, dynamic>{};
     _extra.addAll(extra);
     final queryParameters = <String, dynamic>{
+      r'group_id': groupId,
       r'school': school,
       r'campus': campus,
       r'module': module,

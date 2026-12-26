@@ -100,7 +100,7 @@ func (e *Extension) complete(ctx context.Context, p *pgxpool.Pool, u *Upload, f 
 					return err
 				}
 			}
-			if err = attach(ctx, tx, &next, uid, purpose, id); err != nil {
+			if err = attach(ctx, tx, &next, sqlc.CreateMediaAssetParams{Uid: uid, Purpose: purpose, SchoolID: u.schoolID, Blob: id}); err != nil {
 				return err
 			}
 			next.ID, err = sqlc.New(tx).CompleteMediaUpload(ctx, sqlc.CompleteMediaUploadParams{

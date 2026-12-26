@@ -3364,8 +3364,8 @@ export interface components {
         Structure: { campuses: components["schemas"]["Campus"][]; categories: components["schemas"]["Taxonomy"][]; code: string; created_at: string; departments: components["schemas"]["Department"][]; description: string; english_name: string; id: string; name: string; natures: components["schemas"]["Taxonomy"][]; revision: number; short_name: string; slug: string; status: string; updated_at: string; };
         SubmitTeacherHomepageComplaintRequest: { category: string; reason: string; };
         SubmitTeacherHomepageRequestRequest: { kind: "hide" | "correction" | "supplement"; note?: string; photo_asset_id?: string; reason: string; rules?: components["schemas"]["HomepageFieldRule"][] | null; };
-        Task: { campus: string; category: string; content_kind: string; created_at: string; decided_at?: string; decision_action: string; decision_reason: string; id: string; module: string; reason: string; revision: number; school: string; state: "waiting" | "decided" | "failed"; target_id: string; target_revision: number; ticket_no: string; updated_at: string; };
-        TaskDetail: { campus: string; category: string; content_kind: string; created_at: string; decided_at?: string; decision_action: string; decision_reason: string; id: string; module: string; preview: components["schemas"]["Preview"]; reason: string; revision: number; school: string; state: "waiting" | "decided" | "failed"; target_id: string; target_revision: number; ticket_no: string; updated_at: string; };
+        Task: { campus: string; category: string; content_kind: string; created_at: string; decided_at?: string; decision_action: string; decision_reason: string; group_id: string; id: string; module: string; reason: string; revision: number; school: string; state: "waiting" | "decided" | "failed"; target_id: string; target_revision: number; ticket_no: string; updated_at: string; };
+        TaskDetail: { campus: string; category: string; content_kind: string; created_at: string; decided_at?: string; decision_action: string; decision_reason: string; group_id: string; id: string; module: string; preview: components["schemas"]["Preview"]; reason: string; revision: number; school: string; state: "waiting" | "decided" | "failed"; target_id: string; target_revision: number; ticket_no: string; updated_at: string; };
         TaskPage: { items: components["schemas"]["Task"][]; next_id?: string; };
         TaskRef: { expected_revision: number; id: string; };
         TaxDeleteBody: { expected_revision: number; reason?: string; };
@@ -4246,7 +4246,7 @@ export interface operations {
     };
     moderationSummary: {
         parameters: {
-            query?: { school?: string; campus?: string; module?: string; };
+            query?: { group_id?: string; school?: string; campus?: string; module?: string; };
             header?: never;
             path?: never;
             cookie?: never;
@@ -4265,7 +4265,7 @@ export interface operations {
     };
     listModerationTasks: {
         parameters: {
-            query?: { school?: string; campus?: string; module?: string; state?: "waiting" | "decided" | "failed"; content_kind?: string; category?: string; q?: string; target_id?: string; after_id?: string; limit?: number; };
+            query?: { group_id?: string; school?: string; campus?: string; module?: string; state?: "waiting" | "decided" | "failed"; content_kind?: string; category?: string; q?: string; target_id?: string; after_id?: string; limit?: number; };
             header?: never;
             path?: never;
             cookie?: never;
@@ -4284,7 +4284,7 @@ export interface operations {
     };
     batchDecideModerationTasks: {
         parameters: {
-            query?: { school?: string; campus?: string; module?: string; };
+            query?: { group_id?: string; school?: string; campus?: string; module?: string; };
             header: { "Idempotency-Key": string; };
             path?: never;
             cookie?: never;

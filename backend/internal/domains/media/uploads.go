@@ -34,6 +34,7 @@ func (*Extension) RegisterPolicies(r *app.Registry) {
 }
 
 type Upload struct {
+	schoolID string
 	ID       string `json:"id"`
 	State    string `json:"state"`
 	Uploaded int64  `json:"uploaded_bytes"`
@@ -171,6 +172,7 @@ func (e *Extension) create(ctx context.Context, a *app.API, in *createUpload) (U
 			row, err := sqlc.New(tx).LockReusableBlob(ctx, sqlc.LockReusableBlobParams{
 				Uid:             uid,
 				Purpose:         b.Purpose,
+				SchoolID:        sid,
 				Sha:             b.SHA,
 				Size:            b.Size,
 				Driver:          e.Storage.Kind(),
@@ -184,7 +186,7 @@ func (e *Extension) create(ctx context.Context, a *app.API, in *createUpload) (U
 				if !allowsUpload(l, u, b.Purpose) {
 					return u, unsupported()
 				}
-				if err = attach(ctx, tx, &u, uid, b.Purpose, blob); err != nil {
+				if err = attach(ctx, tx, &u, sqlc.CreateMediaAssetParams{Uid: uid, Purpose: b.Purpose, SchoolID: sid, Blob: blob}); err != nil {
 					return u, err
 				}
 			}
@@ -232,18 +234,14 @@ func allowsUpload(l attachment.Limits, u Upload, purpose string) bool {
 	}
 }
 
-func attach(ctx context.Context, tx pgx.Tx, u *Upload, uid, purpose, blob string) error {
-	u.State = "ready"
-	u.Uploaded = u.Size
-	var err error
-	u.Asset, err = sqlc.New(tx).CreateMediaAsset(ctx, sqlc.CreateMediaAssetParams{
-		Uid:      uid,
-		Purpose:  purpose,
-		Filename: u.Filename,
-		Mime:     u.MIME,
-		Blob:     blob,
-	})
-	return err
+func attach(ctx context.Context, tx pgx.Tx, u *Upload, asset sqlc.CreateMediaAssetParams) error {
+	asset.Filename, asset.Mime = u.Filename, u.MIME
+	id, err := sqlc.New(tx).CreateMediaAsset(ctx, asset)
+	if err != nil {
+		return err
+	}
+	u.Asset, u.State, u.Uploaded = id, "ready", u.Size
+	return nil
 }
 
 type timedReader struct{ *chunk }
@@ -282,6 +280,7 @@ func (e *Extension) append(ctx context.Context, a *app.API, opID string, in *chu
 		}
 		row, err := sqlc.New(tx).ClaimMediaUpload(ctx, sqlc.ClaimMediaUploadParams{ID: in.ID, Uid: uid, Uploaded: in.Offset})
 		u.ID, u.Filename, u.Size, u.Uploaded = row.ID, row.Filename, row.DeclaredSize, row.UploadedBytes
+		u.schoolID = row.SchoolID
 		u.SHA, purpose, key, school = row.ExpectedSha256, row.Purpose, row.StagingKey, row.School
 		if err != nil {
 			return err

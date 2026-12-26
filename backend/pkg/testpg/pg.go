@@ -255,6 +255,9 @@ func VerifyAuditImmutability(ctx context.Context, runtime *pgxpool.Pool) error {
 		"UPDATE platform.moderation_decisions SET reason='changed'",
 		"DELETE FROM platform.moderation_decisions",
 		"TRUNCATE platform.moderation_decisions",
+		"UPDATE core.wiki_revisions SET markdown='changed'",
+		"DELETE FROM core.wiki_revisions",
+		"TRUNCATE core.wiki_revisions",
 	} {
 		if _, err = tx.Exec(ctx, "SAVEPOINT audit_probe"); err != nil {
 			return err

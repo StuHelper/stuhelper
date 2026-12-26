@@ -304,6 +304,7 @@ void main() {
               'school': 'east',
               'campus': 'north',
               'module': 'community',
+              'group_id': '*',
               'state': 'waiting',
               'content_kind': spec.kind,
               'ticket_no': 'test',

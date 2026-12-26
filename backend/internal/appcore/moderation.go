@@ -86,11 +86,15 @@ func (a *API) moderationModules(all bool, allowed []string) []string {
 }
 
 func ModuleScope(school, campus, module string) Scope {
-	// Moderation tasks do not belong to a group. A group-only grant cannot see them.
 	return Scope{School: Dimension(school), Campus: Dimension(campus), Module: Dimension(module), GroupID: "*"}
 }
 
+func TaskScope(t ModerationTask) Scope {
+	return Scope{School: Dimension(t.School), Campus: Dimension(t.Campus), Module: t.Module, GroupID: Dimension(t.GroupID)}
+}
+
 type ModerationScope struct {
+	GroupID    string `query:"group_id" maxLength:"100"`
 	School     string `query:"school" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
 	Campus     string `query:"campus" pattern:"^[a-z0-9][a-z0-9-]{0,47}$"`
 	Module     string `query:"module" pattern:"^[a-z][a-z0-9_-]{0,63}$"`
@@ -98,40 +102,44 @@ type ModerationScope struct {
 	modules    []string
 }
 
+// Collections may intersect a narrower grant. SQL checks all four dimensions
+// against one binding per row before pagination or aggregation.
 func (in *ModerationScope) Restrict(grants []Grant, permission string) bool {
-	wantSchool, wantCampus := Dimension(in.School), Dimension(in.Campus)
-	seen := map[string]bool{}
-	in.allModules = false
-	in.modules = nil
+	in.allModules, in.modules = false, nil
+	want := in.filterScope()
+	overlap := func(a, b string) bool { return a == "*" || b == "*" || a == b }
+	if want.GroupID != "*" {
+		if !wikiGroup.MatchString(want.GroupID) || !overlap(want.Module, "wiki") {
+			return false
+		}
+		want.Module = "wiki"
+	}
 	for _, g := range grants {
-		if g.Permission != permission || g.GroupID != "*" {
+		if g.Permission != permission || !overlap(g.School, want.School) || !overlap(g.Campus, want.Campus) ||
+			!overlap(g.Module, want.Module) || !overlap(g.GroupID, want.GroupID) {
 			continue
 		}
-		if (g.School != "*" && g.School != wantSchool) || (g.Campus != "*" && g.Campus != wantCampus) {
+		// Non-Wiki tasks always carry "*", including community group tasks.
+		if g.GroupID != "*" && (g.Module != "wiki" || !ValidBindingScope(g.Scope)) {
 			continue
 		}
-		if in.Module != "" {
-			if g.Module == "*" || g.Module == in.Module {
-				in.modules = []string{in.Module}
-				return true
-			}
-			continue
+		module := g.Module
+		if module == "*" {
+			module = want.Module
 		}
-		if g.Module == "*" {
-			in.allModules = true
-			in.modules = nil
+		if module == "*" {
+			in.allModules, in.modules = true, nil
 			return true
 		}
-		if !seen[g.Module] {
-			seen[g.Module] = true
-			in.modules = append(in.modules, g.Module)
+		if !slices.Contains(in.modules, module) {
+			in.modules = append(in.modules, module)
 		}
 	}
-	return in.allModules || len(in.modules) > 0
+	return len(in.modules) != 0
 }
 
 func (in ModerationScope) filterScope() Scope {
-	return ModuleScope(in.School, in.Campus, in.Module)
+	return Scope{School: Dimension(in.School), Campus: Dimension(in.Campus), Module: Dimension(in.Module), GroupID: Dimension(in.GroupID)}
 }
 
 type listTasksInput struct {
@@ -190,7 +198,7 @@ func (a *API) authorizedTask(ctx context.Context, tx pgx.Tx, id string, filter S
 	if err != nil {
 		return task, err
 	}
-	scope := ModuleScope(task.School, task.Campus, task.Module)
+	scope := TaskScope(task)
 	h := a.handlers[task.ContentKind]
 	if h == nil || h.Module() != task.Module || !Covers(filter, scope) || !actor.Allows(moderationPermission, scope) {
 		return task, Forbidden()
@@ -206,9 +214,25 @@ func (*ModerationExtension) Register(a *API) {
 	queueList := AdminPolicy(moderationPermission, ScopeScoped)
 	queueOne := AdminPolicy(moderationPermission, ScopeResource)
 	Register(a, op("GET", moderationPath+"/summary", "moderationSummary"), queueList, func(ctx context.Context, in *ModerationScope) (*output[ModerationSummary], error) {
-		rows, err := a.store.queries.ModerationSummary(ctx, sqlc.ModerationSummaryParams{School: in.School, Campus: in.Campus, AllModules: in.allModules, Modules: in.modules})
-		summary := ModerationSummary{ByCategory: make(map[string]int64), Modules: a.moderationModules(in.allModules, in.modules)}
-		summary.Kinds = []ModerationKindSpec{}
+		summary := ModerationSummary{ByCategory: make(map[string]int64), Kinds: []ModerationKindSpec{}, Modules: []string{}}
+		// A valid empty queue still has module metadata. Resolve that metadata
+		// and the counts from one snapshot so a stale grant cannot supply it.
+		var rows []sqlc.ModerationSummaryRow
+		err := pgx.BeginTxFunc(ctx, a.Pool(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+			actor, active, err := activeSessionInTx(ctx, tx)
+			if err != nil || !active {
+				return err
+			}
+			if !in.Restrict(actor.Grants, moderationPermission) {
+				return Forbidden()
+			}
+			summary.Modules = a.moderationModules(in.allModules, in.modules)
+			rows, err = sqlc.New(tx).ModerationSummary(ctx, sqlc.ModerationSummaryParams{
+				ActorID: actor.ID, School: in.School, Campus: in.Campus, GroupID: in.GroupID,
+				AllModules: in.allModules, Modules: in.modules,
+			})
+			return err
+		})
 		for _, spec := range a.specs {
 			if slices.Contains(summary.Modules, spec.Module) {
 				summary.Kinds = append(summary.Kinds, spec)
@@ -226,7 +250,12 @@ func (*ModerationExtension) Register(a *API) {
 		return moderationOutput(summary, err)
 	})
 	Register(a, op("GET", tasks, "listModerationTasks"), queueList, func(ctx context.Context, in *listTasksInput) (*output[TaskPage], error) {
-		items, err := moderation.List(ctx, a.store.queries, sqlc.ModerationTasksParams{School: in.School, Campus: in.Campus, AllModules: in.allModules, Modules: in.modules, State: in.State, Kind: in.ContentKind, Category: in.Category, Keyword: strings.TrimSpace(in.Keyword), PageSize: in.Limit + 1, TargetID: in.TargetID, AfterID: in.AfterID})
+		items, err := moderation.List(ctx, a.store.queries, sqlc.ModerationTasksParams{
+			ActorID: Current(ctx).ID, School: in.School, Campus: in.Campus, GroupID: in.GroupID,
+			AllModules: in.allModules, Modules: in.modules, State: in.State, Kind: in.ContentKind,
+			Category: in.Category, Keyword: strings.TrimSpace(in.Keyword), PageSize: in.Limit + 1,
+			TargetID: in.TargetID, AfterID: in.AfterID,
+		})
 		page := TaskPage{Items: items}
 		if len(items) > int(in.Limit) {
 			page.Items = items[:in.Limit]
@@ -237,7 +266,11 @@ func (*ModerationExtension) Register(a *API) {
 	Register(a, op("GET", tasks+"/{id}", "getModerationTask"), queueOne, func(ctx context.Context, in *ResourceID) (*output[moderation.TaskDetail], error) {
 		var detail moderation.TaskDetail
 		err := pgx.BeginTxFunc(ctx, a.Pool(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-			task, e := a.authorizedTask(ctx, tx, in.ID, GlobalScope, CurrentSession(ctx))
+			actor, e := SessionGrantsInTx(ctx, tx)
+			if e != nil {
+				return e
+			}
+			task, e := a.authorizedTask(ctx, tx, in.ID, GlobalScope, actor)
 			if e != nil {
 				return e
 			}
@@ -290,6 +323,9 @@ func (a *API) decide(ctx context.Context, key string, filter Scope, refs []taskR
 			spec := a.specs[t.ContentKind]
 			actions := spec.Actions
 			if batch {
+				if i > 0 && (t.Module == "wiki") != (tasks[0].Module == "wiki") {
+					return Invalid()
+				}
 				actions = spec.BatchActions
 			}
 			if !slices.Contains(actions, d.Action) {
@@ -411,7 +447,7 @@ func (a *API) CompleteDecision(ctx context.Context, tx pgx.Tx, t moderation.Task
 	if err := moderation.Complete(ctx, tx, t, d, s.ID); err != nil {
 		return DecisionReceipt{}, err
 	}
-	event := AuditEvent{Action: action, Kind: "moderation_task", Target: t.ID, Scope: ModuleScope(t.School, t.Campus, t.Module), Reason: d.Reason,
+	event := AuditEvent{Action: action, Kind: "moderation_task", Target: t.ID, Scope: TaskScope(t), Reason: d.Reason,
 		After: map[string]any{"target_id": t.TargetID, "target_revision": t.TargetRevision, "action": d.Action, "category": d.Category}}
 	if err := InsertAudit(ctx, tx, s.ID, event); err != nil {
 		return DecisionReceipt{}, err

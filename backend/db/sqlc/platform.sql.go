@@ -26,6 +26,10 @@ SELECT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname=current_user AND cu
  AND has_table_privilege('core.review_histories','INSERT')
  AND NOT has_table_privilege('core.review_histories','UPDATE,DELETE,TRUNCATE')
  AND NOT has_any_column_privilege('core.review_histories','UPDATE')
+ AND has_table_privilege('core.wiki_revisions','SELECT')
+ AND has_table_privilege('core.wiki_revisions','INSERT')
+ AND NOT has_table_privilege('core.wiki_revisions','UPDATE,DELETE,TRUNCATE')
+ AND NOT has_any_column_privilege('core.wiki_revisions','UPDATE')
 )
 `
 
