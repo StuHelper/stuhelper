@@ -1138,6 +1138,8 @@ type IdentityUser struct {
 	Status                 string             `json:"status"`
 	CreatedAt              pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
+	ClosureBlockedReason   string             `json:"closure_blocked_reason"`
+	ClosureBlockedAt       pgtype.Timestamptz `json:"closure_blocked_at"`
 }
 
 type IdentityUserIdentity struct {

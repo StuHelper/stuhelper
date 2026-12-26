@@ -39,6 +39,9 @@ import 'models/admin_offerings_page.dart' show AdminOfferingsPage;
 import 'models/admin_user_detail.dart' show AdminUserDetail;
 import 'models/admin_user_page.dart' as models show AdminUserPage;
 import 'models/admin_user_session.dart' as models show AdminUserSession;
+import 'models/appeal_detail.dart' show AppealDetail;
+import 'models/appeal_receipt.dart' show AppealReceipt;
+import 'models/append_account_appeal_request.dart' show AppendAccountAppealRequest;
 import 'models/append_my_feedback_message_request.dart' show AppendMyFeedbackMessageRequest;
 import 'models/archive_admin_legal_version_request.dart' show ArchiveAdminLegalVersionRequest;
 import 'models/authorize_decision_body.dart' show AuthorizeDecisionBody;
@@ -53,6 +56,7 @@ import 'models/campus.dart' show Campus;
 import 'models/capabilities.dart' show Capabilities;
 import 'models/change.dart' show Change;
 import 'models/closure.dart' show Closure;
+import 'models/closure_status.dart' show ClosureStatus;
 import 'models/community_identity.dart' as models show CommunityIdentity;
 import 'models/community_meta.dart' show CommunityMeta;
 import 'models/community_moderation.dart' show CommunityModeration;
@@ -67,6 +71,7 @@ import 'models/course_class.dart' show CourseClass;
 import 'models/course_detail.dart' show CourseDetail;
 import 'models/course_item.dart' show CourseItem;
 import 'models/courses_page.dart' as models show CoursesPage;
+import 'models/create_account_appeal_request.dart' show CreateAccountAppealRequest;
 import 'models/create_admin_legal_draft_request.dart' show CreateAdminLegalDraftRequest;
 import 'models/create_admin_legal_variable_request.dart' show CreateAdminLegalVariableRequest;
 import 'models/create_admin_teacher_homepage_site_request.dart'
@@ -592,6 +597,36 @@ abstract class ApiClient {
     );
     await _transport.request<dynamic>(
       "/api/v1/admin/closures/" + Uri.encodeComponent(id) + "/cancel",
+      options: _options,
+      data: body == null ? null : convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+  }
+
+  Future<void> adminRetryClosure({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+    models.ReasonInput? body,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(id))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+      validateStatus: (status) => status != null && (status == 204),
+    );
+    await _transport.request<dynamic>(
+      "/api/v1/admin/closures/" + Uri.encodeComponent(id) + "/retry",
       options: _options,
       data: body == null ? null : convert.jsonEncode(body),
       cancelToken: cancelToken,
@@ -6643,6 +6678,37 @@ abstract class ApiClient {
     @Query('locale') String? locale,
     @Header('Accept-Language') String? acceptLanguage,
   });
+  Future<String> getPublicLegalHTML({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String slug,
+    String? locale,
+    String? acceptLanguage,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(slug))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.stream,
+      extra: {...?options?.extra, ...extra},
+      headers: {
+        ...?options?.headers,
+        'Accept': "text/html",
+        if (acceptLanguage != null) "Accept-Language": acceptLanguage,
+      },
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/legal/documents/" + Uri.encodeComponent(slug) + "/html",
+      options: _options,
+      queryParameters: <String, Object?>{if (locale != null) "locale": locale},
+      cancelToken: cancelToken,
+    );
+    return await convert.utf8.decoder.bind((response.data as ResponseBody).stream).join();
+  }
+
   Future<List<models.PublicLegalVersionSummary>?> listPublicLegalVersions({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -8780,6 +8846,134 @@ abstract class ApiClient {
     @Path('school') required String school,
     @Query('cursor') String? cursor,
     @Query('limit') int? limit,
+  });
+  Future<AppealReceipt> _createAccountAppealWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String idempotencyKey,
+    required CreateAccountAppealRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/profile/appeals",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return AppealReceipt.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/profile/appeals')
+  @Headers({'Content-Type': 'application/json'})
+  Future<AppealReceipt> createAccountAppeal({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required CreateAccountAppealRequest body,
+  });
+  Future<AppealDetail> _getAccountAppealWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/profile/appeals/" + id.toString(),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return AppealDetail.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/profile/appeals/{id}')
+  Future<AppealDetail> getAccountAppeal({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('id') required String id,
+  });
+  Future<AppealReceipt> _appendAccountAppealWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+    required String idempotencyKey,
+    required AppendAccountAppealRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/profile/appeals/" + id.toString() + "/messages",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return AppealReceipt.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/profile/appeals/{id}/messages')
+  @Headers({'Content-Type': 'application/json'})
+  Future<AppealReceipt> appendAccountAppeal({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('id') required String id,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required AppendAccountAppealRequest body,
+  });
+  Future<ClosureStatus> _getClosureWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/profile/closure",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return ClosureStatus.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/profile/closure')
+  Future<ClosureStatus> getClosure({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
   });
   Future<Closure> _requestClosureWithOptions({
     Map<String, Object?> extra = const {},
@@ -15271,6 +15465,87 @@ class _ApiClientWithOptions extends _ApiClient {
             cursor: cursor,
             limit: limit,
           );
+  }
+
+  @override
+  Future<AppealReceipt> createAccountAppeal({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String idempotencyKey,
+    required CreateAccountAppealRequest body,
+  }) {
+    return options == null
+        ? super.createAccountAppeal(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _createAccountAppealWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
+  Future<AppealDetail> getAccountAppeal({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+  }) {
+    return options == null
+        ? super.getAccountAppeal(extra: extra, cancelToken: cancelToken, options: options, id: id)
+        : _getAccountAppealWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            id: id,
+          );
+  }
+
+  @override
+  Future<AppealReceipt> appendAccountAppeal({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+    required String idempotencyKey,
+    required AppendAccountAppealRequest body,
+  }) {
+    return options == null
+        ? super.appendAccountAppeal(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            id: id,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _appendAccountAppealWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            id: id,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
+  Future<ClosureStatus> getClosure({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+  }) {
+    return options == null
+        ? super.getClosure(extra: extra, cancelToken: cancelToken, options: options)
+        : _getClosureWithOptions(extra: extra, cancelToken: cancelToken, options: options);
   }
 
   @override

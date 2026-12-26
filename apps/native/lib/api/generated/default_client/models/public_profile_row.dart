@@ -8,8 +8,11 @@ part 'public_profile_row.g.dart';
 class PublicProfileRow {
   const PublicProfileRow({
     required this.avatarUrl,
+    this.badge,
     required this.bio,
+    this.department,
     required this.displayName,
+    this.grade,
     required this.preferredSchool,
     required this.showBadge,
     required this.showDepartment,
@@ -24,11 +27,20 @@ class PublicProfileRow {
   @JsonKey(name: "avatar_url", required: true, disallowNullValue: true)
   final String avatarUrl;
 
+  @JsonKey(disallowNullValue: true, includeIfNull: false)
+  final String? badge;
+
   @JsonKey(required: true, disallowNullValue: true)
   final String bio;
 
+  @JsonKey(disallowNullValue: true, includeIfNull: false)
+  final String? department;
+
   @JsonKey(name: "display_name", required: true, disallowNullValue: true)
   final String displayName;
+
+  @JsonKey(disallowNullValue: true, includeIfNull: false)
+  final String? grade;
 
   @JsonKey(name: "preferred_school", required: true, disallowNullValue: true)
   final String preferredSchool;

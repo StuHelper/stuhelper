@@ -67,6 +67,7 @@ type ReadingStatus struct {
 	Version         string     `json:"version,omitempty"`
 	Digest          string     `json:"digest,omitempty"`
 	RequireReread   bool       `json:"require_reread"`
+	RereadVersion   string     `json:"reread_version,omitempty"`
 	Confirmed       bool       `json:"confirmed"`
 	MinReadSeconds  int        `json:"min_read_seconds"`
 	StartedAt       *time.Time `json:"started_at,omitempty"`
@@ -83,17 +84,18 @@ type AdminLegalDocument struct {
 }
 
 type AdminLegalVersionHeader struct {
-	ID            string     `json:"id" format:"uuid"`
-	Slug          string     `json:"slug"`
-	Version       string     `json:"version"`
-	Status        string     `json:"status" enum:"draft,published,archived"`
-	RequireReread bool       `json:"require_reread"`
-	EffectiveDate string     `json:"effective_date,omitempty"`
-	Digest        string     `json:"publication_digest,omitempty"`
-	PublishedAt   *time.Time `json:"published_at,omitempty"`
-	Revision      int32      `json:"revision"`
-	CreatedAt     time.Time  `json:"created_at"`
-	UpdatedAt     time.Time  `json:"updated_at"`
+	ChangedVariables []string   `json:"changed_variables,omitempty"`
+	ID               string     `json:"id" format:"uuid"`
+	Slug             string     `json:"slug"`
+	Version          string     `json:"version"`
+	Status           string     `json:"status" enum:"draft,published,archived"`
+	RequireReread    bool       `json:"require_reread"`
+	EffectiveDate    string     `json:"effective_date,omitempty"`
+	Digest           string     `json:"publication_digest,omitempty"`
+	PublishedAt      *time.Time `json:"published_at,omitempty"`
+	Revision         int32      `json:"revision"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
 type AdminLegalVersionDetail struct {
@@ -154,7 +156,7 @@ func decodeTranslations(raw []byte) (map[string]LocaleContent, error) {
 	return out, nil
 }
 
-func toPublicDoc(doc sqlc.PlatformLegalDocument, v sqlc.GetLatestPublishedLegalVersionRow, reqLocale string, negotiatedFallback bool) (PublicLegalDocument, error) {
+func toPublicDoc(doc sqlc.PlatformLegalDocument, v sqlc.GetPublicLegalVersionRow, reqLocale string, negotiatedFallback bool) (PublicLegalDocument, error) {
 	trans, err := decodeTranslations(v.Translations)
 	if err != nil {
 		return PublicLegalDocument{}, err
@@ -231,6 +233,17 @@ func toAdminDetail(
 	return d, nil
 }
 
+func changedVariables(snapshot, live map[string]string) []string {
+	var changed []string
+	for key, value := range snapshot {
+		if v, ok := live[key]; !ok || v != value {
+			changed = append(changed, key)
+		}
+	}
+	slices.Sort(changed)
+	return changed
+}
+
 func loadDBVars(ctx context.Context, q *sqlc.Queries) (map[string]string, error) {
 	rows, err := q.ListLegalVariables(ctx)
 	if err != nil {
@@ -250,23 +263,7 @@ func (e *Extension) Register(a *app.API) {
 	adminPolicy := app.AdminPolicy(managePermission, app.ScopeGlobal)
 
 	// --- Public Legal Routes ---
-	app.Register(a, op("GET", "/api/v1/legal/documents/{slug}", "getPublicLegalDocument"), public, func(ctx context.Context, in *struct {
-		Slug           string `path:"slug" pattern:"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"`
-		Locale         string `query:"locale" maxLength:"16"`
-		AcceptLanguage string `header:"Accept-Language"`
-	}) (*out[PublicLegalDocument], error) {
-		doc, err := a.Queries().GetLegalDocument(ctx, in.Slug)
-		if err != nil {
-			return nil, app.ResourceError(err)
-		}
-		v, err := a.Queries().GetLatestPublishedLegalVersion(ctx, in.Slug)
-		if err != nil {
-			return nil, app.ResourceError(err)
-		}
-		loc, fb := NegotiateLocale(in.Locale, in.AcceptLanguage)
-		res, err := toPublicDoc(doc, v, loc, fb)
-		return reply(res, err)
-	})
+	registerCurrentDocuments(a)
 
 	app.Register(a, op("GET", "/api/v1/legal/documents/{slug}/versions", "listPublicLegalVersions"), public, func(ctx context.Context, in *struct {
 		Slug string `path:"slug" pattern:"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"`
@@ -311,7 +308,7 @@ func (e *Extension) Register(a *app.API) {
 			return nil, app.ResourceError(err)
 		}
 		loc, fb := NegotiateLocale(in.Locale, in.AcceptLanguage)
-		res, err := toPublicDoc(doc, sqlc.GetLatestPublishedLegalVersionRow(v), loc, fb)
+		res, err := toPublicDoc(doc, v, loc, fb)
 		return reply(res, err)
 	})
 
@@ -325,39 +322,21 @@ func (e *Extension) Register(a *app.API) {
 		AcceptLanguage string `header:"Accept-Language"`
 	}) (*out[ReadingStatus], error) {
 		uid := app.Current(ctx).ID
-		doc, err := a.Queries().GetLegalDocument(ctx, in.Slug)
+		doc, err := app.ResolveLegalDocument(ctx, a.Queries(), uid, in.Slug)
 		if err != nil {
 			return nil, app.ResourceError(err)
 		}
 		st := ReadingStatus{
-			Slug:            doc.Slug,
-			RequiresReading: doc.RequiresReading,
-			MinReadSeconds:  minReadSec,
+			Slug: doc.Slug, RequiresReading: doc.RequiresReading, Version: doc.Version, Digest: doc.Digest,
+			RequireReread: doc.RereadVersion != "", RereadVersion: doc.RereadVersion, MinReadSeconds: minReadSec,
+			Confirmed: doc.Version == "" || doc.Confirmed,
 		}
-		latest, err := a.Queries().GetLatestPublishedLegalVersion(ctx, in.Slug)
-		if errors.Is(err, pgx.ErrNoRows) {
-			st.Confirmed = true
+		if doc.Version == "" {
 			return reply(st, nil)
 		}
-		if err != nil {
-			return nil, app.ResourceError(err)
-		}
-		st.Version = latest.Version
-		st.Digest = latest.PublicationDigest
-		st.RequireReread = latest.RequireReread
-		confirmed, err := a.Queries().CheckReadingConfirmed(ctx, sqlc.CheckReadingConfirmedParams{
-			Uid:           uid,
-			Slug:          in.Slug,
-			LatestVersion: latest.Version,
-			RequireReread: latest.RequireReread,
-		})
-		if err != nil {
-			return nil, app.ResourceError(err)
-		}
-		st.Confirmed = confirmed
 		loc, _ := NegotiateLocale(in.Locale, in.AcceptLanguage)
 		if attempt, aerr := a.Queries().GetReadingAttempt(ctx, sqlc.GetReadingAttemptParams{Uid: uid, Slug: in.Slug, Locale: loc}); aerr == nil {
-			if attempt.Version == latest.Version && attempt.Digest == latest.PublicationDigest {
+			if attempt.Version == doc.Version && attempt.Digest == doc.Digest {
 				started := attempt.StartedAt.Time
 				avail := started.Add(minRead)
 				st.StartedAt = &started
@@ -386,20 +365,22 @@ func (e *Extension) Register(a *app.API) {
 				return err
 			}
 			q := sqlc.New(tx)
-			doc, err := q.GetLegalDocument(ctx, in.Slug)
+			if err := q.ShareLegalDocument(ctx, in.Slug); err != nil {
+				return err
+			}
+			doc, err := app.ResolveLegalDocument(ctx, q, uid, in.Slug)
 			if err != nil {
 				return err
 			}
-			latest, err := q.GetLatestPublishedLegalVersion(ctx, in.Slug)
-			if err != nil {
-				return err
+			if doc.Version == "" {
+				return app.NotFound()
 			}
 			attempt, err := q.UpsertReadingAttempt(ctx, sqlc.UpsertReadingAttemptParams{
 				Uid:     uid,
 				Slug:    in.Slug,
 				Locale:  loc,
-				Version: latest.Version,
-				Digest:  latest.PublicationDigest,
+				Version: doc.Version,
+				Digest:  doc.Digest,
 			})
 			if err != nil {
 				return err
@@ -409,9 +390,10 @@ func (e *Extension) Register(a *app.API) {
 			st = ReadingStatus{
 				Slug:            doc.Slug,
 				RequiresReading: doc.RequiresReading,
-				Version:         latest.Version,
-				Digest:          latest.PublicationDigest,
-				RequireReread:   latest.RequireReread,
+				Version:         doc.Version,
+				Digest:          doc.Digest,
+				RequireReread:   doc.RereadVersion != "",
+				RereadVersion:   doc.RereadVersion,
 				MinReadSeconds:  minReadSec,
 				StartedAt:       &started,
 				AvailableAt:     &avail,
@@ -442,15 +424,17 @@ func (e *Extension) Register(a *app.API) {
 				return err
 			}
 			q := sqlc.New(tx)
-			doc, err := q.GetLegalDocument(ctx, in.Slug)
+			if err := q.ShareLegalDocument(ctx, in.Slug); err != nil {
+				return err
+			}
+			doc, err := app.ResolveLegalDocument(ctx, q, uid, in.Slug)
 			if err != nil {
 				return err
 			}
-			latest, err := q.GetLatestPublishedLegalVersion(ctx, in.Slug)
-			if err != nil {
-				return err
+			if doc.Version == "" {
+				return app.NotFound()
 			}
-			if latest.Version != in.Body.Version || latest.PublicationDigest != in.Body.Digest {
+			if doc.Version != in.Body.Version || doc.Digest != in.Body.Digest {
 				return app.Conflict()
 			}
 			attempt, err := q.GetReadingAttempt(ctx, sqlc.GetReadingAttemptParams{Uid: uid, Slug: in.Slug, Locale: loc})
@@ -460,7 +444,7 @@ func (e *Extension) Register(a *app.API) {
 			if err != nil {
 				return err
 			}
-			if attempt.Version != latest.Version || attempt.Digest != latest.PublicationDigest {
+			if attempt.Version != doc.Version || attempt.Digest != doc.Digest {
 				return app.Conflict()
 			}
 			avail := attempt.StartedAt.Time.Add(minRead)
@@ -470,9 +454,9 @@ func (e *Extension) Register(a *app.API) {
 			confirmedAt, err := q.ConfirmReading(ctx, sqlc.ConfirmReadingParams{
 				Uid:     uid,
 				Slug:    in.Slug,
-				Version: latest.Version,
+				Version: doc.Version,
 				Locale:  loc,
-				Digest:  latest.PublicationDigest,
+				Digest:  doc.Digest,
 			})
 			if err != nil {
 				return err
@@ -482,9 +466,10 @@ func (e *Extension) Register(a *app.API) {
 			st = ReadingStatus{
 				Slug:            doc.Slug,
 				RequiresReading: doc.RequiresReading,
-				Version:         latest.Version,
-				Digest:          latest.PublicationDigest,
-				RequireReread:   latest.RequireReread,
+				Version:         doc.Version,
+				Digest:          doc.Digest,
+				RequireReread:   doc.RereadVersion != "",
+				RereadVersion:   doc.RereadVersion,
 				Confirmed:       true,
 				MinReadSeconds:  minReadSec,
 				StartedAt:       &started,
@@ -508,19 +493,30 @@ func (e *Extension) Register(a *app.API) {
 		if err != nil {
 			return nil, app.ResourceError(err)
 		}
+		live, err := loadDBVars(ctx, a.Queries())
+		if err != nil {
+			return nil, err
+		}
 		bySlug := make(map[string][]AdminLegalVersionHeader, len(docs))
 		for _, v := range versions {
+			var snapshot map[string]string
+			if len(v.VariableSnapshot) > 0 {
+				if err := json.Unmarshal(v.VariableSnapshot, &snapshot); err != nil {
+					return nil, err
+				}
+			}
 			h := AdminLegalVersionHeader{
-				ID:            v.ID,
-				Slug:          v.Slug,
-				Version:       v.Version,
-				Status:        v.Status,
-				RequireReread: v.RequireReread,
-				EffectiveDate: formatDate(v.EffectiveDate),
-				Digest:        v.PublicationDigest,
-				Revision:      v.Revision,
-				CreatedAt:     v.CreatedAt.Time,
-				UpdatedAt:     v.UpdatedAt.Time,
+				ChangedVariables: changedVariables(snapshot, live),
+				ID:               v.ID,
+				Slug:             v.Slug,
+				Version:          v.Version,
+				Status:           v.Status,
+				RequireReread:    v.RequireReread,
+				EffectiveDate:    formatDate(v.EffectiveDate),
+				Digest:           v.PublicationDigest,
+				Revision:         v.Revision,
+				CreatedAt:        v.CreatedAt.Time,
+				UpdatedAt:        v.UpdatedAt.Time,
 			}
 			if v.PublishedAt.Valid {
 				t := v.PublishedAt.Time
@@ -627,6 +623,11 @@ func (e *Extension) Register(a *app.API) {
 			return nil, app.ResourceError(err)
 		}
 		d, err := toAdminDetail(row.ID, row.Slug, row.Version, row.Status, row.RequireReread, row.EffectiveDate, row.Translations, row.VariableSnapshot, row.PublicationDigest, row.PublishedAt, row.PublishedBy, row.Revision, row.CreatedAt, row.UpdatedAt)
+		if err != nil {
+			return nil, err
+		}
+		live, err := loadDBVars(ctx, a.Queries())
+		d.ChangedVariables = changedVariables(d.VariableSnapshot, live)
 		return reply(d, err)
 	})
 
@@ -802,6 +803,9 @@ func (e *Extension) Register(a *app.API) {
 		var detail AdminLegalVersionDetail
 		err := a.Audited(ctx, in.Body.Reason, func(tx pgx.Tx) (app.AuditEvent, error) {
 			q := sqlc.New(tx)
+			if _, err := q.LockLegalDocument(ctx, in.Slug); err != nil {
+				return app.AuditEvent{}, err
+			}
 			locked, err := q.LockLegalDocumentVersion(ctx, sqlc.LockLegalDocumentVersionParams{Slug: in.Slug, Version: in.Version})
 			if err != nil {
 				return app.AuditEvent{}, err
@@ -890,6 +894,10 @@ func (e *Extension) Register(a *app.API) {
 		var detail AdminLegalVersionDetail
 		err := a.Audited(ctx, in.Body.Reason, func(tx pgx.Tx) (app.AuditEvent, error) {
 			q := sqlc.New(tx)
+			required, err := q.LockLegalDocument(ctx, in.Slug)
+			if err != nil {
+				return app.AuditEvent{}, err
+			}
 			locked, err := q.LockLegalDocumentVersion(ctx, sqlc.LockLegalDocumentVersionParams{Slug: in.Slug, Version: in.Version})
 			if err != nil {
 				return app.AuditEvent{}, err
@@ -910,6 +918,16 @@ func (e *Extension) Register(a *app.API) {
 			}
 			if err != nil {
 				return app.AuditEvent{}, err
+			}
+			// The document row serializes this post-write check with other archive/publish operations.
+			if required {
+				remaining, err := q.ResolveLegalVersions(ctx, sqlc.ResolveLegalVersionsParams{Slug: in.Slug})
+				if err != nil {
+					return app.AuditEvent{}, err
+				}
+				if len(remaining) != 1 || remaining[0].Version == "" {
+					return app.AuditEvent{}, app.Conflict()
+				}
 			}
 			detail, err = toAdminDetail(row.ID, row.Slug, row.Version, row.Status, row.RequireReread, row.EffectiveDate, row.Translations, row.VariableSnapshot, row.PublicationDigest, row.PublishedAt, row.PublishedBy, row.Revision, row.CreatedAt, row.UpdatedAt)
 			return app.AuditEvent{

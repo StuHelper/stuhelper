@@ -316,3 +316,9 @@ func UserReplay(ctx context.Context, opt ReplayOptions, policy UserWritePolicy) 
 	}
 	return opt
 }
+
+// MemberExempt retains authentication, request verification and the selected guard
+// while allowing account exit and redress without accepting new terms.
+func MemberExempt(guard GuardClass) RoutePolicy {
+	return RoutePolicy{Auth: Member, Cache: CacheNoStore, Guard: guard, Consent: Exempt}
+}

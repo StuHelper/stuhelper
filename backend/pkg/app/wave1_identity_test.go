@@ -1,0 +1,233 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/StuHelper/stuhelper/backend/internal/domains/identity"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func TestWave1RestrictedSession(t *testing.T) {
+	t.Parallel()
+	api, owner := testAPI(t, Config{DevSeed: true, LocalAuth: true})
+	member, anon := client{t: t, api: api}, client{t: t, api: api}
+	u := member.login("member")
+	if !u.ConsentRequired {
+		t.Fatal("expected pending consent")
+	}
+	const appeals = "profile/appeals"
+	const body = `{"subject":"Can you review?","body":"My explanation"}`
+	anon.do("POST", appeals, body, 401)
+	anon.do("GET", "profile/closure", "", 401)
+	member.do("GET", "profile/me", "", 403)
+	member.do("POST", "feedback/tickets", `{"category":"general","subject":"normal","body":"test"}`, 403)
+	member.do("GET", "me/feedback/tickets", "", 403)
+	member.do("POST", appeals, `{"category":"general","subject":"normal","body":"test"}`, 422)
+	member.do("POST", "profile/closure", "", 200)
+	if w := member.do("GET", "profile/closure", "", 200); !strings.Contains(w.Body.String(), "closure_effective_at") || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal(w.Body)
+	}
+	bad := member
+	bad.headers = map[string]string{"Origin": "https://other.example.org"}
+	bad.do("POST", appeals, body, 403)
+	bad.do("DELETE", "profile/closure", "", 403)
+	type receipt struct {
+		ID     string `json:"id"`
+		Ticket string `json:"ticket_no"`
+	}
+	member.headers = map[string]string{"Idempotency-Key": "repeat-appeal"}
+	r := decode[receipt](t, member.do("POST", appeals, body, 200))
+	if r.ID == "" || r.Ticket == "" || decode[receipt](t, member.do("POST", appeals, body, 200)) != r {
+		t.Fatal("invalid appeal receipt")
+	}
+	member.headers = nil
+	path := appeals + "/" + r.ID
+	member.do("POST", path+"/messages", `{"body":"additional evidence"}`, 200)
+	w := member.do("GET", path, "", 200)
+	if !strings.Contains(w.Body.String(), "additional evidence") || !strings.Contains(w.Body.String(), r.Ticket) || strings.Contains(w.Body.String(), u.ID) {
+		t.Fatal(w.Body)
+	}
+	root := client{t: t, api: api}
+	root.login("admin")
+	root.do("GET", path, "", 404)
+	root.do("POST", path+"/messages", `{"body":"not mine"}`, 404)
+	member.do("DELETE", "profile/closure", "", 204)
+	member.do("POST", "auth/consents", defaultConsentsBody, 200)
+	ordinary := decode[receipt](t, member.do("POST", "feedback/tickets", `{"category":"general","subject":"normal","body":"test"}`, 200))
+	publishLegalVersion(t, root, "terms", "v2", false)
+	member.do("GET", appeals+"/"+ordinary.ID, "", 404)
+	member.do("POST", appeals+"/"+ordinary.ID+"/messages", `{"body":"text"}`, 404)
+	if _, err := owner.Exec(t.Context(), `UPDATE platform.feedback_tickets SET state='spam' WHERE id=$1`, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	member.do("POST", path+"/messages", `{"body":"text"}`, 409)
+}
+
+type closureBlock struct {
+	name               string
+	precheck, cleanup  bool
+	checked, finalized int
+}
+
+func (e *closureBlock) Capability() string { return e.name }
+func (*closureBlock) Register(*API)        {}
+func (e *closureBlock) ClosurePrecheck(context.Context, Tx, string) error {
+	e.checked++
+	if e.precheck {
+		return ClosureBlocked("pending_operations")
+	}
+	return nil
+}
+func (e *closureBlock) CloseAccount(context.Context, Tx, string) error {
+	if e.cleanup {
+		return NewError(409, "conflict", "sensitive detail must not persist")
+	}
+	return nil
+}
+func (e *closureBlock) AfterClosure(context.Context, *pgxpool.Pool, string) error {
+	e.finalized++
+	return nil
+}
+
+func TestWave1ClosureBlockedAndRetried(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	first, last := &closureBlock{name: "first"}, &closureBlock{name: "last", precheck: true}
+	api, owner := testAPI(t, Config{DevSeed: true, LocalAuth: true}, first, last)
+	root, member := client{t: t, api: api}, client{t: t, api: api}
+	root.login("admin")
+	uid := member.login("member").ID
+	other, _ := addLocalUser(t, owner, api, "operator", "Operator")
+	root.grant("operator", root.createRole("manager_wave", "users.manage"), "")
+	member.do("POST", "profile/closure", "", 409)
+	if first.checked != 1 || last.checked != 1 {
+		t.Fatal("precheck chain incomplete")
+	}
+	if !strings.Contains(member.do("GET", "profile/closure", "", 200).Body.String(), `"active"`) {
+		t.Fatal("precheck mutated account")
+	}
+	last.precheck = false
+	expire := func() {
+		t.Helper()
+		member.do("POST", "profile/closure", "", 200)
+		if _, err := owner.Exec(ctx, `UPDATE identity.users SET closure_effective_at=now()-interval '1 second' WHERE id=$1`, uid); err != nil {
+			t.Fatal(err)
+		}
+		member.do("GET", "auth/session", "", 401)
+	}
+	const reason = `{"reason":"account review"}`
+	base := "admin/closures/" + uid
+	expire()
+	root.do("POST", base+"/cancel", reason, 409)
+	root.do("POST", base+"/retry", reason, 409)
+	last.cleanup = true
+	blocked := func(want string) {
+		t.Helper()
+		if n, err := api.FinalizeExpiredClosures(ctx); err == nil || n != 0 || last.finalized != 0 {
+			t.Fatalf("closure n=%d err=%v", n, err)
+		}
+		page := decode[identity.AdminClosurePage](t, root.do("GET", "admin/closures?actionable=true", "", 200))
+		if len(page.Items) != 1 || page.Items[0].ID != uid || page.Items[0].ClosureBlockedReason != want || page.Items[0].ClosureBlockedAt == nil || !page.Items[0].Actionable {
+			t.Fatalf("unexpected blockers %+v", page)
+		}
+		var ok bool
+		err := owner.QueryRow(ctx, `SELECT u.status='closing' AND u.username='member' AND EXISTS(SELECT FROM identity.user_identities i WHERE i.user_id=u.id)
+             AND EXISTS(SELECT FROM identity.sessions s WHERE s.user_id=u.id AND revoked_at IS NULL)
+             AND NOT EXISTS(SELECT FROM platform.audit_logs WHERE target_id=$1::text AND action='account.closure.finalized')
+             FROM identity.users u WHERE id=$1::text::uuid`, uid).Scan(&ok)
+		if err != nil || !ok {
+			t.Fatal("partial cleanup escaped savepoint", err)
+		}
+	}
+	blocked("last.cleanup")
+	other.do("POST", base+"/cancel", reason, 403)
+	other.do("POST", base+"/retry", reason, 403)
+	root.do("POST", base+"/retry", reason, 409)
+	root.do("POST", base+"/cancel", reason, 204)
+	member.do("GET", "auth/session", "", 200)
+	last.cleanup = false
+	expire()
+	last.precheck = true
+	blocked("last.precheck.pending_operations")
+	last.precheck = false
+	root.do("POST", base+"/retry", reason, 204)
+	root.do("POST", base+"/retry", reason, 409)
+	if first.finalized != 1 || last.finalized != 1 {
+		t.Fatal("post-commit callbacks ran incorrectly")
+	}
+	var ok bool
+	if err := owner.QueryRow(ctx, `SELECT status='disabled' AND closure_blocked_reason='' AND closure_blocked_at IS NULL
+      AND (SELECT count(*) FROM platform.audit_logs WHERE action='account.closure.blocked' AND target_id=$1::text)=2
+      AND (SELECT count(*) FROM platform.audit_logs WHERE action='account.closure.admin_retry' AND target_id=$1::text)=2
+      FROM identity.users WHERE id=$1::text::uuid`, uid).Scan(&ok); err != nil || !ok {
+		t.Fatal("incorrect audit or final state", err)
+	}
+}
+
+func TestWave1OIDCReviewAndProfileConflict(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	issuer := provider(t)
+	api, owner := testAPI(t, Config{DevSeed: true, LocalAuth: true, OIDCIssuer: issuer, OIDCClientID: "client", OIDCClientSecret: "test-only", OIDCRedirectURL: redirectURL})
+	root, c := client{t: t, api: api}, client{t: t, api: api}
+	root.login("admin")
+	root.do("PUT", "admin/profile-screening", `{"expected_revision":1,"nickname_enabled":true,"nickname_rule":"refer","avatar_enabled":true,"avatar_rule":"refer"}`, 200)
+	start := c.do("GET", "auth/oidc/login", "", 302)
+	c.cookies = start.Result().Cookies()
+	browser := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := browser.Get(start.Header().Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	finish := c.do("GET", strings.TrimPrefix(res.Header.Get("Location"), localOrigin+"/api/v1/"), "", 302)
+	c.cookies = finish.Result().Cookies()
+	uid := decode[Principal](t, c.do("GET", "auth/session", "", 200)).ID
+	c.do("POST", "auth/consents", defaultConsentsBody, 200)
+	p := decode[identity.Profile](t, c.do("GET", "profile/me", "", 200))
+	if p.DisplayName == "Alice Student" || p.PendingDisplayName != "Alice Student" || p.DisplayNameReviewState != "pending" || p.AvatarURL != "" {
+		t.Fatalf("unreviewed claims %+v", p)
+	}
+	var task string
+	if err := owner.QueryRow(ctx, `SELECT id::text FROM platform.moderation_tasks WHERE module='profiles' AND target_id=$1 AND content_kind='profile_nickname' AND state='waiting'`, uid).Scan(&task); err != nil {
+		t.Fatal(err)
+	}
+	root.do("POST", decisionPath(task), `{"expected_revision":1,"action":"approve"}`, 200)
+	c.do("PATCH", "profile/me", `{"bio":"missing"}`, 422)
+	c.do("PATCH", "profile/me", fmt.Sprintf(`{"expected_revision":%d,"display_name":"stale"}`, p.ProfileRevision), 409)
+	p = decode[identity.Profile](t, c.do("GET", "profile/me", "", 200))
+	if p.DisplayName != "Alice Student" || p.PendingDisplayName != "" {
+		t.Fatal(p)
+	}
+	name := "External candidate"
+	apply := func() error {
+		return pgx.BeginFunc(ctx, api.Pool(), func(tx pgx.Tx) error {
+			_, err := ApplyProfileCandidate(ctx, tx, uid, ProfileCandidate{ExpectedRevision: p.ProfileRevision, DisplayName: &name})
+			return err
+		})
+	}
+	if err := apply(); err != nil {
+		t.Fatal(err)
+	}
+	var prob *Problem
+	if err := apply(); !errors.As(err, &prob) || prob.Status != 409 {
+		t.Fatal("stale offer accepted", err)
+	}
+	p = decode[identity.Profile](t, c.do("GET", "profile/me", "", 200))
+	if p.PendingDisplayName != name || p.DisplayName == name {
+		t.Fatal(p)
+	}
+	patch := func(bio string) <-chan int {
+		return requestStatus(c, "PATCH", "profile/me", fmt.Sprintf(`{"expected_revision":%d,"bio":%q}`, p.ProfileRevision, bio))
+	}
+	a, b := patch("first"), patch("second")
+	if x, y := <-a, <-b; min(x, y) != 200 || max(x, y) != 409 {
+		t.Fatal(x, y)
+	}
+}

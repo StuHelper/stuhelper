@@ -109,6 +109,15 @@ func TestR1aLegalCMSImmutabilitySanitizationAndVariables(t *testing.T) {
 
 	// Mutating variable later does NOT alter already-published HTML!
 	root.do("PUT", "admin/legal/variables/support_email", `{"expected_revision":1,"description":"Updated","value":"new@stuhelper.example","reason":"rotate"}`, 200)
+	affected := decode[[]legal.AdminLegalDocument](t, root.do("GET", "admin/legal/documents", "", 200))
+	if len(affected) == 0 || affected[0].Slug != "terms" || len(affected[0].Versions) != 2 || strings.Join(affected[0].Versions[0].ChangedVariables, ",") != "support_email" || len(affected[0].Versions[1].ChangedVariables) != 0 {
+		t.Fatal("variable change did not identify only affected versions")
+	}
+	root.do("DELETE", "admin/legal/variables/support_email", "", 204)
+	detail := decode[legal.AdminLegalVersionDetail](t, root.do("GET", "admin/legal/documents/terms/versions/v2026-02", "", 200))
+	if strings.Join(detail.ChangedVariables, ",") != "support_email" {
+		t.Fatal("deleted variable missing from change list")
+	}
 	live := decode[legal.PublicLegalDocument](t, anon.do("GET", "legal/documents/terms?locale=en-US", "", 200))
 	if live.Version != "v2026-02" || !strings.Contains(live.HTML, "help@stuhelper.example") || strings.Contains(live.HTML, "new@stuhelper.example") {
 		t.Fatalf("published HTML drifted after variable edit: %+v", live)

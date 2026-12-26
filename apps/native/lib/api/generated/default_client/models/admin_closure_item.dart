@@ -10,6 +10,8 @@ part 'admin_closure_item.g.dart';
 class AdminClosureItem {
   const AdminClosureItem({
     required this.actionable,
+    this.closureBlockedAt,
+    this.closureBlockedReason,
     this.closureEffectiveAt,
     this.closureRequestedAt,
     required this.displayName,
@@ -23,6 +25,18 @@ class AdminClosureItem {
 
   @JsonKey(required: true, disallowNullValue: true)
   final bool actionable;
+
+  @JsonKey(
+    name: "closure_blocked_at",
+    disallowNullValue: true,
+    includeIfNull: false,
+    fromJson: AdminClosureItem._read_closureBlockedAt,
+    toJson: AdminClosureItem._write_closureBlockedAt,
+  )
+  final DateTime? closureBlockedAt;
+
+  @JsonKey(name: "closure_blocked_reason", disallowNullValue: true, includeIfNull: false)
+  final String? closureBlockedReason;
 
   @JsonKey(
     name: "closure_effective_at",
@@ -67,6 +81,11 @@ class AdminClosureItem {
 
   @JsonKey(required: true, disallowNullValue: true)
   final String username;
+
+  static DateTime? _read_closureBlockedAt(Object? value) =>
+      value == null ? null : DateTime.parse(value as String).toUtc();
+
+  static Object? _write_closureBlockedAt(DateTime? value) => value?.toUtc().toIso8601String();
 
   static DateTime? _read_closureEffectiveAt(Object? value) =>
       value == null ? null : DateTime.parse(value as String).toUtc();

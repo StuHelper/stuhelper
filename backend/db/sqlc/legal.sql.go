@@ -98,7 +98,7 @@ func (q *Queries) AdminGetLegalVersion(ctx context.Context, arg AdminGetLegalVer
 const adminListLegalVersions = `-- name: AdminListLegalVersions :many
 SELECT
     id::text AS id, slug, version, status, require_reread, effective_date,
-    publication_digest, published_at, revision, created_at, updated_at
+    publication_digest, published_at, revision, created_at, updated_at, variable_snapshot
 FROM platform.legal_document_versions
 WHERE $1::text = '' OR slug = $1::text
 ORDER BY slug ASC, CASE status WHEN 'draft' THEN 0 WHEN 'published' THEN 1 ELSE 2 END, effective_date DESC NULLS FIRST, published_at DESC NULLS FIRST, version DESC
@@ -116,6 +116,7 @@ type AdminListLegalVersionsRow struct {
 	Revision          int32              `json:"revision"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	VariableSnapshot  []byte             `json:"variable_snapshot"`
 }
 
 func (q *Queries) AdminListLegalVersions(ctx context.Context, slug string) ([]AdminListLegalVersionsRow, error) {
@@ -139,6 +140,7 @@ func (q *Queries) AdminListLegalVersions(ctx context.Context, slug string) ([]Ad
 			&i.Revision,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.VariableSnapshot,
 		); err != nil {
 			return nil, err
 		}
@@ -233,38 +235,6 @@ func (q *Queries) ArchiveLegalVersion(ctx context.Context, arg ArchiveLegalVersi
 		&i.UpdatedAt,
 	)
 	return i, err
-}
-
-const checkReadingConfirmed = `-- name: CheckReadingConfirmed :one
-SELECT EXISTS(
-    SELECT FROM identity.legal_reading_confirmations c
-    JOIN platform.legal_document_versions v ON v.slug = c.slug AND v.version = c.version
-    WHERE c.user_id = $1::text::uuid
-      AND c.slug = $2::text
-      AND (
-          c.version = $3::text
-          OR (NOT $4::boolean AND v.status IN ('published','archived'))
-      )
-)::boolean AS confirmed
-`
-
-type CheckReadingConfirmedParams struct {
-	Uid           string `json:"uid"`
-	Slug          string `json:"slug"`
-	LatestVersion string `json:"latest_version"`
-	RequireReread bool   `json:"require_reread"`
-}
-
-func (q *Queries) CheckReadingConfirmed(ctx context.Context, arg CheckReadingConfirmedParams) (bool, error) {
-	row := q.db.QueryRow(ctx, checkReadingConfirmed,
-		arg.Uid,
-		arg.Slug,
-		arg.LatestVersion,
-		arg.RequireReread,
-	)
-	var confirmed bool
-	err := row.Scan(&confirmed)
-	return confirmed, err
 }
 
 const confirmReading = `-- name: ConfirmReading :one
@@ -468,56 +438,6 @@ DELETE FROM identity.legal_reading_confirmations WHERE user_id = $1::text::uuid
 func (q *Queries) DeleteUserReadingConfirmations(ctx context.Context, uid string) error {
 	_, err := q.db.Exec(ctx, deleteUserReadingConfirmations, uid)
 	return err
-}
-
-const getLatestPublishedLegalVersion = `-- name: GetLatestPublishedLegalVersion :one
-SELECT
-    id::text AS id, slug, version, status, require_reread, effective_date,
-    translations, publication_digest, variable_snapshot, published_at,
-    coalesce(published_by::text, '')::text AS published_by, revision, created_at, updated_at
-FROM platform.legal_document_versions
-WHERE slug = $1::text AND status = 'published'
-ORDER BY effective_date DESC, published_at DESC, version DESC
-LIMIT 1
-`
-
-type GetLatestPublishedLegalVersionRow struct {
-	ID                string             `json:"id"`
-	Slug              string             `json:"slug"`
-	Version           string             `json:"version"`
-	Status            string             `json:"status"`
-	RequireReread     bool               `json:"require_reread"`
-	EffectiveDate     pgtype.Date        `json:"effective_date"`
-	Translations      []byte             `json:"translations"`
-	PublicationDigest string             `json:"publication_digest"`
-	VariableSnapshot  []byte             `json:"variable_snapshot"`
-	PublishedAt       pgtype.Timestamptz `json:"published_at"`
-	PublishedBy       string             `json:"published_by"`
-	Revision          int32              `json:"revision"`
-	CreatedAt         pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
-}
-
-func (q *Queries) GetLatestPublishedLegalVersion(ctx context.Context, slug string) (GetLatestPublishedLegalVersionRow, error) {
-	row := q.db.QueryRow(ctx, getLatestPublishedLegalVersion, slug)
-	var i GetLatestPublishedLegalVersionRow
-	err := row.Scan(
-		&i.ID,
-		&i.Slug,
-		&i.Version,
-		&i.Status,
-		&i.RequireReread,
-		&i.EffectiveDate,
-		&i.Translations,
-		&i.PublicationDigest,
-		&i.VariableSnapshot,
-		&i.PublishedAt,
-		&i.PublishedBy,
-		&i.Revision,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
 }
 
 const getLegalDocument = `-- name: GetLegalDocument :one
@@ -754,65 +674,15 @@ func (q *Queries) ListPublishedLegalHistory(ctx context.Context, slug string) ([
 	return items, nil
 }
 
-const listRequiredConsents = `-- name: ListRequiredConsents :many
-SELECT
-    d.slug,
-    v.version,
-    v.publication_digest AS digest,
-    v.effective_date,
-    v.translations,
-    EXISTS(
-        SELECT FROM identity.legal_consents c
-        WHERE c.user_id = $1::text::uuid
-          AND c.document_key = d.slug
-          AND c.version = v.version
-    )::boolean AS accepted
-FROM platform.legal_documents d
-JOIN LATERAL (
-    SELECT lv.version, lv.publication_digest, lv.effective_date, lv.translations
-    FROM platform.legal_document_versions lv
-    WHERE lv.slug = d.slug AND lv.status = 'published'
-    ORDER BY lv.effective_date DESC, lv.published_at DESC, lv.version DESC
-    LIMIT 1
-) v ON true
-WHERE d.requires_consent = true
-ORDER BY CASE d.slug WHEN 'terms' THEN 0 WHEN 'privacy' THEN 1 ELSE 2 END, d.slug
+const lockLegalDocument = `-- name: LockLegalDocument :one
+SELECT requires_consent FROM platform.legal_documents WHERE slug = $1::text FOR UPDATE
 `
 
-type ListRequiredConsentsRow struct {
-	Slug          string      `json:"slug"`
-	Version       string      `json:"version"`
-	Digest        string      `json:"digest"`
-	EffectiveDate pgtype.Date `json:"effective_date"`
-	Translations  []byte      `json:"translations"`
-	Accepted      bool        `json:"accepted"`
-}
-
-func (q *Queries) ListRequiredConsents(ctx context.Context, uid string) ([]ListRequiredConsentsRow, error) {
-	rows, err := q.db.Query(ctx, listRequiredConsents, uid)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListRequiredConsentsRow
-	for rows.Next() {
-		var i ListRequiredConsentsRow
-		if err := rows.Scan(
-			&i.Slug,
-			&i.Version,
-			&i.Digest,
-			&i.EffectiveDate,
-			&i.Translations,
-			&i.Accepted,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+func (q *Queries) LockLegalDocument(ctx context.Context, slug string) (bool, error) {
+	row := q.db.QueryRow(ctx, lockLegalDocument, slug)
+	var requires_consent bool
+	err := row.Scan(&requires_consent)
+	return requires_consent, err
 }
 
 const lockLegalDocumentVersion = `-- name: LockLegalDocumentVersion :one
@@ -897,6 +767,15 @@ func (q *Queries) LockLegalVariable(ctx context.Context, key string) (LockLegalV
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const lockRequiredLegalDocuments = `-- name: LockRequiredLegalDocuments :exec
+SELECT slug FROM platform.legal_documents WHERE requires_consent ORDER BY slug FOR SHARE
+`
+
+func (q *Queries) LockRequiredLegalDocuments(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockRequiredLegalDocuments)
+	return err
 }
 
 const pruneExpiredLegalConsentArchive = `-- name: PruneExpiredLegalConsentArchive :execrows
@@ -994,6 +873,110 @@ func (q *Queries) PublishLegalVersion(ctx context.Context, arg PublishLegalVersi
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const resolveLegalVersions = `-- name: ResolveLegalVersions :many
+SELECT d.slug, d.kind, d.requires_consent, d.requires_reading,
+    coalesce(v.version, '')::text AS version, coalesce(v.publication_digest, '')::text AS digest,
+    v.effective_date, v.published_at, v.translations,
+    coalesce(m.version, '')::text AS reread_version,
+    EXISTS (
+        SELECT FROM identity.legal_consents c
+        WHERE c.user_id = nullif($1::text, '')::uuid
+          AND c.document_key = d.slug AND c.version = v.version AND c.digest = v.publication_digest
+    )::boolean AS accepted,
+    EXISTS (
+        SELECT FROM identity.legal_reading_confirmations c
+        JOIN platform.legal_document_versions r ON r.slug = c.slug AND r.version = c.version
+        WHERE c.user_id = nullif($1::text, '')::uuid
+          AND c.slug = d.slug AND r.status IN ('published','archived') AND c.digest = r.publication_digest
+          AND (r.effective_date, r.published_at, r.version) <= (v.effective_date, v.published_at, v.version)
+          AND (m.version IS NULL OR (r.effective_date, r.published_at, r.version) >= (m.effective_date, m.published_at, m.version))
+    )::boolean AS confirmed
+FROM platform.legal_documents d
+LEFT JOIN LATERAL (
+    SELECT lv.version, lv.publication_digest, lv.effective_date, lv.published_at, lv.translations
+    FROM platform.legal_document_versions lv
+    WHERE lv.slug = d.slug AND lv.status = 'published'
+      AND lv.effective_date <= (statement_timestamp() AT TIME ZONE 'Asia/Shanghai')::date
+    ORDER BY lv.effective_date DESC, lv.published_at DESC, lv.version DESC
+    LIMIT 1
+) v ON true
+LEFT JOIN LATERAL (
+    SELECT lv.version, lv.effective_date, lv.published_at
+    FROM platform.legal_document_versions lv
+    WHERE lv.slug = d.slug AND lv.require_reread
+      AND (lv.status = 'published' OR (lv.status = 'archived' AND lv.effective_date <= (lv.updated_at AT TIME ZONE 'Asia/Shanghai')::date))
+      AND (lv.effective_date, lv.published_at, lv.version) <= (v.effective_date, v.published_at, v.version)
+    ORDER BY lv.effective_date DESC, lv.published_at DESC, lv.version DESC
+    LIMIT 1
+) m ON true
+WHERE ($2::text = '' AND d.requires_consent) OR d.slug = $2::text
+ORDER BY CASE d.slug WHEN 'terms' THEN 0 WHEN 'privacy' THEN 1 ELSE 2 END, d.slug
+`
+
+type ResolveLegalVersionsParams struct {
+	Uid  string `json:"uid"`
+	Slug string `json:"slug"`
+}
+
+type ResolveLegalVersionsRow struct {
+	Slug            string             `json:"slug"`
+	Kind            string             `json:"kind"`
+	RequiresConsent bool               `json:"requires_consent"`
+	RequiresReading bool               `json:"requires_reading"`
+	Version         string             `json:"version"`
+	Digest          string             `json:"digest"`
+	EffectiveDate   pgtype.Date        `json:"effective_date"`
+	PublishedAt     pgtype.Timestamptz `json:"published_at"`
+	Translations    []byte             `json:"translations"`
+	RereadVersion   string             `json:"reread_version"`
+	Accepted        bool               `json:"accepted"`
+	Confirmed       bool               `json:"confirmed"`
+}
+
+// An empty slug resolves the entire required set in one statement snapshot.
+// Keep missing documents visible so a scheduled release cannot open the gate.
+func (q *Queries) ResolveLegalVersions(ctx context.Context, arg ResolveLegalVersionsParams) ([]ResolveLegalVersionsRow, error) {
+	rows, err := q.db.Query(ctx, resolveLegalVersions, arg.Uid, arg.Slug)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ResolveLegalVersionsRow
+	for rows.Next() {
+		var i ResolveLegalVersionsRow
+		if err := rows.Scan(
+			&i.Slug,
+			&i.Kind,
+			&i.RequiresConsent,
+			&i.RequiresReading,
+			&i.Version,
+			&i.Digest,
+			&i.EffectiveDate,
+			&i.PublishedAt,
+			&i.Translations,
+			&i.RereadVersion,
+			&i.Accepted,
+			&i.Confirmed,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const shareLegalDocument = `-- name: ShareLegalDocument :exec
+SELECT slug FROM platform.legal_documents WHERE slug = $1::text FOR SHARE
+`
+
+func (q *Queries) ShareLegalDocument(ctx context.Context, slug string) error {
+	_, err := q.db.Exec(ctx, shareLegalDocument, slug)
+	return err
 }
 
 const updateLegalDraft = `-- name: UpdateLegalDraft :one

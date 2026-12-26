@@ -64,9 +64,23 @@ func (q *Queries) ApprovePendingDisplayName(ctx context.Context, uid string) (in
 	return profile_revision, err
 }
 
+const cancelBlockedClosure = `-- name: CancelBlockedClosure :one
+UPDATE identity.users SET status='active',closure_requested_at=NULL,closure_effective_at=NULL,
+    closure_blocked_reason='',closure_blocked_at=NULL,updated_at=now()
+WHERE id=$1::text::uuid AND status='closing' AND closure_effective_at<=clock_timestamp()
+    AND closure_blocked_at IS NOT NULL RETURNING uuidv7()::text AS token
+`
+
+func (q *Queries) CancelBlockedClosure(ctx context.Context, uid string) (string, error) {
+	row := q.db.QueryRow(ctx, cancelBlockedClosure, uid)
+	var token string
+	err := row.Scan(&token)
+	return token, err
+}
+
 const cancelClosure = `-- name: CancelClosure :one
 UPDATE identity.users SET status='active',closure_requested_at=NULL,closure_effective_at=NULL,updated_at=now()
-WHERE id=$1::text::uuid AND status='closing' AND closure_effective_at>now() RETURNING uuidv7()::text AS token
+WHERE id=$1::text::uuid AND status='closing' AND closure_effective_at>clock_timestamp() RETURNING uuidv7()::text AS token
 `
 
 func (q *Queries) CancelClosure(ctx context.Context, uid string) (string, error) {
@@ -85,6 +99,24 @@ WHERE module = 'profiles' AND target_id = $1::text::uuid AND state = 'waiting'
 func (q *Queries) CloseProfileTasks(ctx context.Context, uid string) error {
 	_, err := q.db.Exec(ctx, closeProfileTasks, uid)
 	return err
+}
+
+const closureStatus = `-- name: ClosureStatus :one
+SELECT status, closure_requested_at, closure_effective_at
+FROM identity.users WHERE id=$1::text::uuid
+`
+
+type ClosureStatusRow struct {
+	Status             string             `json:"status"`
+	ClosureRequestedAt pgtype.Timestamptz `json:"closure_requested_at"`
+	ClosureEffectiveAt pgtype.Timestamptz `json:"closure_effective_at"`
+}
+
+func (q *Queries) ClosureStatus(ctx context.Context, uid string) (ClosureStatusRow, error) {
+	row := q.db.QueryRow(ctx, closureStatus, uid)
+	var i ClosureStatusRow
+	err := row.Scan(&i.Status, &i.ClosureRequestedAt, &i.ClosureEffectiveAt)
+	return i, err
 }
 
 const deleteUserIdentities = `-- name: DeleteUserIdentities :exec
@@ -144,6 +176,7 @@ func (q *Queries) FailProfileTasksByKind(ctx context.Context, arg FailProfileTas
 const finalizeClosure = `-- name: FinalizeClosure :execrows
 UPDATE identity.users
 SET status = 'disabled',
+    closure_blocked_at = NULL, closure_blocked_reason = '',
     username = 'deleted_' || replace(id::text, '-', ''),
     display_name = 'Deleted User',
     avatar_url = '',
@@ -159,7 +192,7 @@ SET status = 'disabled',
     group_card_consent = '{"school":false,"grade":false,"department":false,"name":false,"student_id":false,"gender":false,"nickname":false}'::jsonb,
     profile_revision = profile_revision + 1,
     updated_at = now()
-WHERE id = $1::text::uuid AND status = 'closing' AND closure_effective_at <= now()
+WHERE id = $1::text::uuid AND status = 'closing' AND closure_effective_at <= clock_timestamp()
 `
 
 func (q *Queries) FinalizeClosure(ctx context.Context, uid string) (int64, error) {
@@ -412,12 +445,12 @@ func (q *Queries) IdentitySummary(ctx context.Context, username string) (Identit
 const listAdminClosures = `-- name: ListAdminClosures :many
 SELECT
     u.id::text AS id, u.username, u.display_name, u.status,
-    u.closure_requested_at, u.closure_effective_at, u.updated_at,
-    (u.status = 'closing' AND u.closure_effective_at > now())::boolean AS actionable
+    u.closure_requested_at, u.closure_effective_at, u.closure_blocked_at, u.closure_blocked_reason, u.updated_at,
+    (u.status = 'closing' AND (u.closure_effective_at > now() OR u.closure_blocked_at IS NOT NULL))::boolean AS actionable
 FROM identity.users u
 WHERE u.status IN ('closing','disabled')
   AND ($1::text = '' OR u.status = $1::text)
-  AND (NOT $2::boolean OR (u.status = 'closing' AND u.closure_effective_at > now()))
+  AND (NOT $2::boolean OR (u.status = 'closing' AND (u.closure_effective_at > now() OR u.closure_blocked_at IS NOT NULL)))
   AND ($3::text = '' OR (u.updated_at, u.id) < ($4::timestamptz, $3::text::uuid))
 ORDER BY u.updated_at DESC, u.id DESC
 LIMIT $5::int
@@ -432,14 +465,16 @@ type ListAdminClosuresParams struct {
 }
 
 type ListAdminClosuresRow struct {
-	ID                 string             `json:"id"`
-	Username           string             `json:"username"`
-	DisplayName        string             `json:"display_name"`
-	Status             string             `json:"status"`
-	ClosureRequestedAt pgtype.Timestamptz `json:"closure_requested_at"`
-	ClosureEffectiveAt pgtype.Timestamptz `json:"closure_effective_at"`
-	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
-	Actionable         bool               `json:"actionable"`
+	ID                   string             `json:"id"`
+	Username             string             `json:"username"`
+	DisplayName          string             `json:"display_name"`
+	Status               string             `json:"status"`
+	ClosureRequestedAt   pgtype.Timestamptz `json:"closure_requested_at"`
+	ClosureEffectiveAt   pgtype.Timestamptz `json:"closure_effective_at"`
+	ClosureBlockedAt     pgtype.Timestamptz `json:"closure_blocked_at"`
+	ClosureBlockedReason string             `json:"closure_blocked_reason"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+	Actionable           bool               `json:"actionable"`
 }
 
 func (q *Queries) ListAdminClosures(ctx context.Context, arg ListAdminClosuresParams) ([]ListAdminClosuresRow, error) {
@@ -464,6 +499,8 @@ func (q *Queries) ListAdminClosures(ctx context.Context, arg ListAdminClosuresPa
 			&i.Status,
 			&i.ClosureRequestedAt,
 			&i.ClosureEffectiveAt,
+			&i.ClosureBlockedAt,
+			&i.ClosureBlockedReason,
 			&i.UpdatedAt,
 			&i.Actionable,
 		); err != nil {
@@ -559,6 +596,29 @@ func (q *Queries) ListAdminUsers(ctx context.Context, arg ListAdminUsersParams) 
 	return items, nil
 }
 
+const lockClosure = `-- name: LockClosure :one
+WITH locked AS MATERIALIZED (
+    SELECT status, closure_effective_at, closure_blocked_reason FROM identity.users
+    WHERE id=$1::text::uuid FOR NO KEY UPDATE
+)
+SELECT status, closure_blocked_reason,
+    coalesce(closure_effective_at <= clock_timestamp(),false)::boolean AS expired
+FROM locked
+`
+
+type LockClosureRow struct {
+	Status               string `json:"status"`
+	ClosureBlockedReason string `json:"closure_blocked_reason"`
+	Expired              bool   `json:"expired"`
+}
+
+func (q *Queries) LockClosure(ctx context.Context, uid string) (LockClosureRow, error) {
+	row := q.db.QueryRow(ctx, lockClosure, uid)
+	var i LockClosureRow
+	err := row.Scan(&i.Status, &i.ClosureBlockedReason, &i.Expired)
+	return i, err
+}
+
 const lockProfileAvatarAsset = `-- name: LockProfileAvatarAsset :one
 SELECT id::text AS id, mime_type, size_bytes
 FROM core.media_assets
@@ -631,6 +691,26 @@ SELECT id FROM identity.users WHERE id = ANY($1::text[]::uuid[]) ORDER BY id ASC
 func (q *Queries) LockProfileUsers(ctx context.Context, ids []string) error {
 	_, err := q.db.Exec(ctx, lockProfileUsers, ids)
 	return err
+}
+
+const markClosureBlocked = `-- name: MarkClosureBlocked :execrows
+UPDATE identity.users SET closure_blocked_reason = $1::text,
+    closure_blocked_at=clock_timestamp(), updated_at=clock_timestamp()
+WHERE id=$2::text::uuid AND status='closing' AND closure_effective_at<=clock_timestamp()
+    AND closure_blocked_reason <> $1::text
+`
+
+type MarkClosureBlockedParams struct {
+	Reason string `json:"reason"`
+	Uid    string `json:"uid"`
+}
+
+func (q *Queries) MarkClosureBlocked(ctx context.Context, arg MarkClosureBlockedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markClosureBlocked, arg.Reason, arg.Uid)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const profile = `-- name: Profile :one
@@ -739,6 +819,19 @@ func (q *Queries) PublicProfile(ctx context.Context, username string) (PublicPro
 	return i, err
 }
 
+const publicProfileSubject = `-- name: PublicProfileSubject :one
+SELECT id::text AS id FROM identity.users
+WHERE username = $1::text AND status <> 'disabled'
+    AND (closure_effective_at IS NULL OR closure_effective_at > now()) FOR SHARE
+`
+
+func (q *Queries) PublicProfileSubject(ctx context.Context, username string) (string, error) {
+	row := q.db.QueryRow(ctx, publicProfileSubject, username)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
 const rejectPendingAvatar = `-- name: RejectPendingAvatar :one
 UPDATE identity.users
 SET pending_avatar_asset_id = NULL,
@@ -806,61 +899,31 @@ func (q *Queries) RevokeUserSessions(ctx context.Context, uid string) error {
 	return err
 }
 
-const submitPendingAvatar = `-- name: SubmitPendingAvatar :one
-UPDATE identity.users
-SET pending_avatar_asset_id = $1::text::uuid,
-    avatar_review_state = 'pending',
-    profile_revision = profile_revision + 1,
-    updated_at = now()
-WHERE id = $2::text::uuid
-RETURNING profile_revision, username
+const shareProfileScreeningSettings = `-- name: ShareProfileScreeningSettings :one
+SELECT nickname_enabled, nickname_rule, avatar_enabled, avatar_rule
+FROM identity.profile_screening_settings WHERE singleton = true FOR SHARE
 `
 
-type SubmitPendingAvatarParams struct {
-	AssetID string `json:"asset_id"`
-	Uid     string `json:"uid"`
+type ShareProfileScreeningSettingsRow struct {
+	NicknameEnabled bool   `json:"nickname_enabled"`
+	NicknameRule    string `json:"nickname_rule"`
+	AvatarEnabled   bool   `json:"avatar_enabled"`
+	AvatarRule      string `json:"avatar_rule"`
 }
 
-type SubmitPendingAvatarRow struct {
-	ProfileRevision int32  `json:"profile_revision"`
-	Username        string `json:"username"`
-}
-
-func (q *Queries) SubmitPendingAvatar(ctx context.Context, arg SubmitPendingAvatarParams) (SubmitPendingAvatarRow, error) {
-	row := q.db.QueryRow(ctx, submitPendingAvatar, arg.AssetID, arg.Uid)
-	var i SubmitPendingAvatarRow
-	err := row.Scan(&i.ProfileRevision, &i.Username)
+func (q *Queries) ShareProfileScreeningSettings(ctx context.Context) (ShareProfileScreeningSettingsRow, error) {
+	row := q.db.QueryRow(ctx, shareProfileScreeningSettings)
+	var i ShareProfileScreeningSettingsRow
+	err := row.Scan(
+		&i.NicknameEnabled,
+		&i.NicknameRule,
+		&i.AvatarEnabled,
+		&i.AvatarRule,
+	)
 	return i, err
 }
 
-const submitPendingDisplayName = `-- name: SubmitPendingDisplayName :one
-UPDATE identity.users
-SET pending_display_name = $1::text,
-    display_name_review_state = 'pending',
-    profile_revision = profile_revision + 1,
-    updated_at = now()
-WHERE id = $2::text::uuid
-RETURNING profile_revision, username
-`
-
-type SubmitPendingDisplayNameParams struct {
-	DisplayName string `json:"display_name"`
-	Uid         string `json:"uid"`
-}
-
-type SubmitPendingDisplayNameRow struct {
-	ProfileRevision int32  `json:"profile_revision"`
-	Username        string `json:"username"`
-}
-
-func (q *Queries) SubmitPendingDisplayName(ctx context.Context, arg SubmitPendingDisplayNameParams) (SubmitPendingDisplayNameRow, error) {
-	row := q.db.QueryRow(ctx, submitPendingDisplayName, arg.DisplayName, arg.Uid)
-	var i SubmitPendingDisplayNameRow
-	err := row.Scan(&i.ProfileRevision, &i.Username)
-	return i, err
-}
-
-const updateProfile = `-- name: UpdateProfile :exec
+const updateProfile = `-- name: UpdateProfile :one
 UPDATE identity.users SET
     username_changed_at=CASE WHEN $1::text IS NOT NULL AND $1::text <> username THEN now() ELSE username_changed_at END,
     username=coalesce($1,username),
@@ -871,18 +934,19 @@ UPDATE identity.users SET
         WHEN $5::boolean THEN nullif($6::text,'')::uuid
         ELSE avatar_asset_id
     END,
-    avatar_review_state=CASE WHEN $3::boolean OR $5::boolean THEN '' ELSE avatar_review_state END,
-    pending_avatar_asset_id=CASE WHEN $3::boolean OR $5::boolean THEN NULL ELSE pending_avatar_asset_id END,
-    display_name_review_state=CASE WHEN $2::text IS NOT NULL THEN '' ELSE display_name_review_state END,
-    pending_display_name=CASE WHEN $2::text IS NOT NULL THEN NULL ELSE pending_display_name END,
-    bio=coalesce($7,bio),
-    preferred_school=coalesce($8,preferred_school),
-    preferred_locale=coalesce($9,preferred_locale),
-    privacy_settings=CASE WHEN $10::jsonb IS NULL THEN privacy_settings ELSE privacy_settings || $10::jsonb END,
-    group_card_consent=CASE WHEN $11::jsonb IS NULL THEN group_card_consent ELSE group_card_consent || $11::jsonb END,
+    avatar_review_state=CASE WHEN $7::text IS NOT NULL THEN 'pending' WHEN $3::boolean OR $5::boolean THEN '' ELSE avatar_review_state END,
+    pending_avatar_asset_id=CASE WHEN $7::text IS NOT NULL THEN $7::text::uuid WHEN $3::boolean OR $5::boolean THEN NULL ELSE pending_avatar_asset_id END,
+    display_name_review_state=CASE WHEN $8::text IS NOT NULL THEN 'pending' WHEN $2::text IS NOT NULL THEN '' ELSE display_name_review_state END,
+    pending_display_name=CASE WHEN $8::text IS NOT NULL THEN $8::text WHEN $2::text IS NOT NULL THEN NULL ELSE pending_display_name END,
+    bio=coalesce($9,bio),
+    preferred_school=coalesce($10,preferred_school),
+    preferred_locale=coalesce($11,preferred_locale),
+    privacy_settings=CASE WHEN $12::jsonb IS NULL THEN privacy_settings ELSE privacy_settings || $12::jsonb END,
+    group_card_consent=CASE WHEN $13::jsonb IS NULL THEN group_card_consent ELSE group_card_consent || $13::jsonb END,
     profile_revision=profile_revision+1,
     updated_at=now()
-WHERE id=$12::text::uuid
+WHERE id=$14::text::uuid AND profile_revision=$15::int
+RETURNING profile_revision, username
 `
 
 type UpdateProfileParams struct {
@@ -892,30 +956,43 @@ type UpdateProfileParams struct {
 	AvatarUrl        pgtype.Text `json:"avatar_url"`
 	SetAvatarAsset   bool        `json:"set_avatar_asset"`
 	AvatarAssetID    string      `json:"avatar_asset_id"`
+	PendingAvatar    pgtype.Text `json:"pending_avatar"`
+	PendingName      pgtype.Text `json:"pending_name"`
 	Bio              pgtype.Text `json:"bio"`
 	PreferredSchool  pgtype.Text `json:"preferred_school"`
 	PreferredLocale  pgtype.Text `json:"preferred_locale"`
 	PrivacySettings  []byte      `json:"privacy_settings"`
 	GroupCardConsent []byte      `json:"group_card_consent"`
 	Uid              string      `json:"uid"`
+	ExpectedRevision int32       `json:"expected_revision"`
 }
 
-func (q *Queries) UpdateProfile(ctx context.Context, arg UpdateProfileParams) error {
-	_, err := q.db.Exec(ctx, updateProfile,
+type UpdateProfileRow struct {
+	ProfileRevision int32  `json:"profile_revision"`
+	Username        string `json:"username"`
+}
+
+func (q *Queries) UpdateProfile(ctx context.Context, arg UpdateProfileParams) (UpdateProfileRow, error) {
+	row := q.db.QueryRow(ctx, updateProfile,
 		arg.Username,
 		arg.DisplayName,
 		arg.ClearAvatar,
 		arg.AvatarUrl,
 		arg.SetAvatarAsset,
 		arg.AvatarAssetID,
+		arg.PendingAvatar,
+		arg.PendingName,
 		arg.Bio,
 		arg.PreferredSchool,
 		arg.PreferredLocale,
 		arg.PrivacySettings,
 		arg.GroupCardConsent,
 		arg.Uid,
+		arg.ExpectedRevision,
 	)
-	return err
+	var i UpdateProfileRow
+	err := row.Scan(&i.ProfileRevision, &i.Username)
+	return i, err
 }
 
 const updateProfileScreeningSettings = `-- name: UpdateProfileScreeningSettings :one
@@ -967,21 +1044,5 @@ func (q *Queries) UpdateProfileScreeningSettings(ctx context.Context, arg Update
 		&i.Revision,
 		&i.UpdatedAt,
 	)
-	return i, err
-}
-
-const usernameHistory = `-- name: UsernameHistory :one
-SELECT username,username_changed_at FROM identity.users WHERE id=$1::text::uuid FOR UPDATE
-`
-
-type UsernameHistoryRow struct {
-	Username          string             `json:"username"`
-	UsernameChangedAt pgtype.Timestamptz `json:"username_changed_at"`
-}
-
-func (q *Queries) UsernameHistory(ctx context.Context, uid string) (UsernameHistoryRow, error) {
-	row := q.db.QueryRow(ctx, usernameHistory, uid)
-	var i UsernameHistoryRow
-	err := row.Scan(&i.Username, &i.UsernameChangedAt)
 	return i, err
 }

@@ -28,7 +28,7 @@ SELECT
 FROM identity.users WHERE username=$1 AND status <> 'disabled'
     AND (closure_effective_at IS NULL OR closure_effective_at > now());
 
--- name: UpdateProfile :exec
+-- name: UpdateProfile :one
 UPDATE identity.users SET
     username_changed_at=CASE WHEN sqlc.narg(username)::text IS NOT NULL AND sqlc.narg(username)::text <> username THEN now() ELSE username_changed_at END,
     username=coalesce(sqlc.narg(username),username),
@@ -39,10 +39,10 @@ UPDATE identity.users SET
         WHEN sqlc.arg(set_avatar_asset)::boolean THEN nullif(sqlc.arg(avatar_asset_id)::text,'')::uuid
         ELSE avatar_asset_id
     END,
-    avatar_review_state=CASE WHEN sqlc.arg(clear_avatar)::boolean OR sqlc.arg(set_avatar_asset)::boolean THEN '' ELSE avatar_review_state END,
-    pending_avatar_asset_id=CASE WHEN sqlc.arg(clear_avatar)::boolean OR sqlc.arg(set_avatar_asset)::boolean THEN NULL ELSE pending_avatar_asset_id END,
-    display_name_review_state=CASE WHEN sqlc.narg(display_name)::text IS NOT NULL THEN '' ELSE display_name_review_state END,
-    pending_display_name=CASE WHEN sqlc.narg(display_name)::text IS NOT NULL THEN NULL ELSE pending_display_name END,
+    avatar_review_state=CASE WHEN sqlc.narg(pending_avatar)::text IS NOT NULL THEN 'pending' WHEN sqlc.arg(clear_avatar)::boolean OR sqlc.arg(set_avatar_asset)::boolean THEN '' ELSE avatar_review_state END,
+    pending_avatar_asset_id=CASE WHEN sqlc.narg(pending_avatar)::text IS NOT NULL THEN sqlc.narg(pending_avatar)::text::uuid WHEN sqlc.arg(clear_avatar)::boolean OR sqlc.arg(set_avatar_asset)::boolean THEN NULL ELSE pending_avatar_asset_id END,
+    display_name_review_state=CASE WHEN sqlc.narg(pending_name)::text IS NOT NULL THEN 'pending' WHEN sqlc.narg(display_name)::text IS NOT NULL THEN '' ELSE display_name_review_state END,
+    pending_display_name=CASE WHEN sqlc.narg(pending_name)::text IS NOT NULL THEN sqlc.narg(pending_name)::text WHEN sqlc.narg(display_name)::text IS NOT NULL THEN NULL ELSE pending_display_name END,
     bio=coalesce(sqlc.narg(bio),bio),
     preferred_school=coalesce(sqlc.narg(preferred_school),preferred_school),
     preferred_locale=coalesce(sqlc.narg(preferred_locale),preferred_locale),
@@ -50,7 +50,12 @@ UPDATE identity.users SET
     group_card_consent=CASE WHEN sqlc.narg(group_card_consent)::jsonb IS NULL THEN group_card_consent ELSE group_card_consent || sqlc.narg(group_card_consent)::jsonb END,
     profile_revision=profile_revision+1,
     updated_at=now()
-WHERE id=sqlc.arg(uid)::text::uuid;
+WHERE id=sqlc.arg(uid)::text::uuid AND profile_revision=sqlc.arg(expected_revision)::int
+RETURNING profile_revision, username;
+
+-- name: ShareProfileScreeningSettings :one
+SELECT nickname_enabled, nickname_rule, avatar_enabled, avatar_rule
+FROM identity.profile_screening_settings WHERE singleton = true FOR SHARE;
 
 -- name: GetProfileScreeningSettings :one
 SELECT nickname_enabled, nickname_rule, avatar_enabled, avatar_rule, revision, updated_at
@@ -85,24 +90,6 @@ FOR UPDATE;
 UPDATE core.media_assets
 SET state = 'active', module = 'identity', target_id = sqlc.arg(uid)::text::uuid, updated_at = now()
 WHERE id = sqlc.arg(id)::text::uuid;
-
--- name: SubmitPendingAvatar :one
-UPDATE identity.users
-SET pending_avatar_asset_id = sqlc.arg(asset_id)::text::uuid,
-    avatar_review_state = 'pending',
-    profile_revision = profile_revision + 1,
-    updated_at = now()
-WHERE id = sqlc.arg(uid)::text::uuid
-RETURNING profile_revision, username;
-
--- name: SubmitPendingDisplayName :one
-UPDATE identity.users
-SET pending_display_name = sqlc.arg(display_name)::text,
-    display_name_review_state = 'pending',
-    profile_revision = profile_revision + 1,
-    updated_at = now()
-WHERE id = sqlc.arg(uid)::text::uuid
-RETURNING profile_revision, username;
 
 -- name: FailProfileTasksByKind :exec
 UPDATE platform.moderation_tasks
@@ -194,6 +181,36 @@ UPDATE platform.moderation_tasks
 SET state = 'failed', revision = revision + 1, updated_at = now()
 WHERE module = 'profiles' AND target_id = sqlc.arg(uid)::text::uuid AND state = 'waiting';
 
+-- name: PublicProfileSubject :one
+SELECT id::text AS id FROM identity.users
+WHERE username = sqlc.arg(username)::text AND status <> 'disabled'
+    AND (closure_effective_at IS NULL OR closure_effective_at > now()) FOR SHARE;
+
+-- name: ClosureStatus :one
+SELECT status, closure_requested_at, closure_effective_at
+FROM identity.users WHERE id=sqlc.arg(uid)::text::uuid;
+
+-- name: LockClosure :one
+WITH locked AS MATERIALIZED (
+    SELECT status, closure_effective_at, closure_blocked_reason FROM identity.users
+    WHERE id=sqlc.arg(uid)::text::uuid FOR NO KEY UPDATE
+)
+SELECT status, closure_blocked_reason,
+    coalesce(closure_effective_at <= clock_timestamp(),false)::boolean AS expired
+FROM locked;
+
+-- name: MarkClosureBlocked :execrows
+UPDATE identity.users SET closure_blocked_reason = sqlc.arg(reason)::text,
+    closure_blocked_at=clock_timestamp(), updated_at=clock_timestamp()
+WHERE id=sqlc.arg(uid)::text::uuid AND status='closing' AND closure_effective_at<=clock_timestamp()
+    AND closure_blocked_reason <> sqlc.arg(reason)::text;
+
+-- name: CancelBlockedClosure :one
+UPDATE identity.users SET status='active',closure_requested_at=NULL,closure_effective_at=NULL,
+    closure_blocked_reason='',closure_blocked_at=NULL,updated_at=now()
+WHERE id=sqlc.arg(uid)::text::uuid AND status='closing' AND closure_effective_at<=clock_timestamp()
+    AND closure_blocked_at IS NOT NULL RETURNING uuidv7()::text AS token;
+
 -- name: RequestClosure :one
 UPDATE identity.users SET status='closing', closure_requested_at=now(),
     closure_effective_at=now()+sqlc.arg(days)::int*interval '24 hours',updated_at=now()
@@ -201,7 +218,7 @@ WHERE id=sqlc.arg(uid)::text::uuid AND status='active' RETURNING closure_effecti
 
 -- name: CancelClosure :one
 UPDATE identity.users SET status='active',closure_requested_at=NULL,closure_effective_at=NULL,updated_at=now()
-WHERE id=sqlc.arg(uid)::text::uuid AND status='closing' AND closure_effective_at>now() RETURNING uuidv7()::text AS token;
+WHERE id=sqlc.arg(uid)::text::uuid AND status='closing' AND closure_effective_at>clock_timestamp() RETURNING uuidv7()::text AS token;
 
 -- name: IdentitySummary :one
 SELECT u.id::text AS id, u.username, u.display_name, u.status,
@@ -223,6 +240,7 @@ WHERE user_id = sqlc.arg(uid)::text::uuid AND revoked_at IS NULL;
 -- name: FinalizeClosure :execrows
 UPDATE identity.users
 SET status = 'disabled',
+    closure_blocked_at = NULL, closure_blocked_reason = '',
     username = 'deleted_' || replace(id::text, '-', ''),
     display_name = 'Deleted User',
     avatar_url = '',
@@ -238,10 +256,7 @@ SET status = 'disabled',
     group_card_consent = '{"school":false,"grade":false,"department":false,"name":false,"student_id":false,"gender":false,"nickname":false}'::jsonb,
     profile_revision = profile_revision + 1,
     updated_at = now()
-WHERE id = sqlc.arg(uid)::text::uuid AND status = 'closing' AND closure_effective_at <= now();
-
--- name: UsernameHistory :one
-SELECT username,username_changed_at FROM identity.users WHERE id=sqlc.arg(uid)::text::uuid FOR UPDATE;
+WHERE id = sqlc.arg(uid)::text::uuid AND status = 'closing' AND closure_effective_at <= clock_timestamp();
 
 -- name: LockProfileByUsername :exec
 SELECT id FROM identity.users WHERE username=sqlc.arg(username)::text FOR SHARE;
@@ -280,12 +295,12 @@ WHERE u.id = sqlc.arg(uid)::text::uuid;
 -- name: ListAdminClosures :many
 SELECT
     u.id::text AS id, u.username, u.display_name, u.status,
-    u.closure_requested_at, u.closure_effective_at, u.updated_at,
-    (u.status = 'closing' AND u.closure_effective_at > now())::boolean AS actionable
+    u.closure_requested_at, u.closure_effective_at, u.closure_blocked_at, u.closure_blocked_reason, u.updated_at,
+    (u.status = 'closing' AND (u.closure_effective_at > now() OR u.closure_blocked_at IS NOT NULL))::boolean AS actionable
 FROM identity.users u
 WHERE u.status IN ('closing','disabled')
   AND (sqlc.arg(status)::text = '' OR u.status = sqlc.arg(status)::text)
-  AND (NOT sqlc.arg(actionable_only)::boolean OR (u.status = 'closing' AND u.closure_effective_at > now()))
+  AND (NOT sqlc.arg(actionable_only)::boolean OR (u.status = 'closing' AND (u.closure_effective_at > now() OR u.closure_blocked_at IS NOT NULL)))
   AND (sqlc.arg(last_id)::text = '' OR (u.updated_at, u.id) < (sqlc.arg(last_time)::timestamptz, sqlc.arg(last_id)::text::uuid))
 ORDER BY u.updated_at DESC, u.id DESC
 LIMIT sqlc.arg(page_size)::int;

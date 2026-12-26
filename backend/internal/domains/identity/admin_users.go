@@ -56,14 +56,16 @@ type AdminUserSession struct {
 }
 
 type AdminClosureItem struct {
-	ID                 string     `json:"id" format:"uuid"`
-	Username           string     `json:"username"`
-	DisplayName        string     `json:"display_name"`
-	Status             string     `json:"status" enum:"closing,disabled"`
-	Actionable         bool       `json:"actionable"`
-	ClosureRequestedAt *time.Time `json:"closure_requested_at,omitempty"`
-	ClosureEffectiveAt *time.Time `json:"closure_effective_at,omitempty"`
-	UpdatedAt          time.Time  `json:"updated_at"`
+	ClosureBlockedAt     *time.Time `json:"closure_blocked_at,omitempty"`
+	ClosureBlockedReason string     `json:"closure_blocked_reason,omitempty"`
+	ID                   string     `json:"id" format:"uuid"`
+	Username             string     `json:"username"`
+	DisplayName          string     `json:"display_name"`
+	Status               string     `json:"status" enum:"closing,disabled"`
+	Actionable           bool       `json:"actionable"`
+	ClosureRequestedAt   *time.Time `json:"closure_requested_at,omitempty"`
+	ClosureEffectiveAt   *time.Time `json:"closure_effective_at,omitempty"`
+	UpdatedAt            time.Time  `json:"updated_at"`
 }
 
 type AdminClosurePage struct {
@@ -342,6 +344,10 @@ func (a *routes) adminUserRoutes() {
 				Actionable:  r.Actionable,
 				UpdatedAt:   r.UpdatedAt.Time,
 			}
+			if r.ClosureBlockedAt.Valid {
+				item.ClosureBlockedAt = &r.ClosureBlockedAt.Time
+				item.ClosureBlockedReason = r.ClosureBlockedReason
+			}
 			if r.ClosureRequestedAt.Valid {
 				t := r.ClosureRequestedAt.Time
 				item.ClosureRequestedAt = &t
@@ -360,13 +366,24 @@ func (a *routes) adminUserRoutes() {
 		Body *appcore.ReasonInput
 	}) (*struct{}, error) {
 		err := a.Audited(ctx, in.Body.Value(), func(tx pgx.Tx) (appcore.AuditEvent, error) {
-			if err := sqlc.New(tx).LockProfileUsers(ctx, []string{in.ID}); err != nil {
+			q := sqlc.New(tx)
+			state, err := q.LockClosure(ctx, in.ID)
+			if err != nil {
 				return appcore.AuditEvent{}, err
 			}
-			if _, err := appcore.AuthorizeInTx(ctx, tx, "users.manage", appcore.GlobalScope, in.Body.Value()); err != nil {
+			actor, err := appcore.AuthorizeInTx(ctx, tx, "users.manage", appcore.GlobalScope, in.Body.Value())
+			if err != nil {
 				return appcore.AuditEvent{}, err
 			}
-			token, err := sqlc.New(tx).CancelClosure(ctx, in.ID)
+			var token string
+			if state.Expired && state.ClosureBlockedReason != "" {
+				if !actor.IsSuperAdmin {
+					return appcore.AuditEvent{}, appcore.Forbidden()
+				}
+				token, err = q.CancelBlockedClosure(ctx, in.ID)
+			} else {
+				token, err = q.CancelClosure(ctx, in.ID)
+			}
 			if errors.Is(err, pgx.ErrNoRows) {
 				return appcore.AuditEvent{}, appcore.Conflict()
 			}
@@ -381,10 +398,18 @@ func (a *routes) adminUserRoutes() {
 				Kind:   "user",
 				Target: in.ID,
 				Scope:  appcore.GlobalScope,
+				Before: map[string]any{"status": state.Status, "blocker": state.ClosureBlockedReason},
 				After:  map[string]any{"status": "active"},
 			}, nil
 		})
 		return &struct{}{}, err
+	})
+
+	appcore.Register(a.API, op("POST", "/api/v1/admin/closures/{id}/retry", "adminRetryClosure"), usersManage, func(ctx context.Context, in *struct {
+		appcore.ResourceID
+		Body *appcore.ReasonInput
+	}) (*struct{}, error) {
+		return &struct{}{}, a.RetryBlockedClosure(ctx, in.ID, in.Body.Value())
 	})
 
 	appcore.Register(a.API, op("GET", "/api/v1/admin/profile-screening", "getProfileScreening"), screeningRead, func(ctx context.Context, _ *struct{}) (*output[ProfileScreeningSettings], error) {

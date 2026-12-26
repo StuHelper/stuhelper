@@ -216,7 +216,7 @@ func TestOpenPlatformOAuth21PKCEReplayRefreshRotationAndOpenAPIs(t *testing.T) {
 	root, dev := f.root, f.member
 	alice, aliceID := addLocalUser(t, f.owner, root.api, "alice_oauth", "Alice OAuth")
 	// Set Alice's show_avatar privacy preference to false to verify /open/me honors privacy_settings!
-	alice.do("PATCH", "profile/me", `{"privacy_settings":{"show_avatar":false}}`, 200)
+	alice.do("PATCH", "profile/me", `{"expected_revision":1,"privacy_settings":{"show_avatar":false}}`, 200)
 
 	// Configure auto-approval for streamlined developer flow (open_platform.enabled defaults to true).
 	root.do("PUT", "admin/policies/open_platform.app_approval_required", `{"school":"","value":false,"expected_revision":0}`, 200)

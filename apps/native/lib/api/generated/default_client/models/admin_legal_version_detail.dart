@@ -10,6 +10,7 @@ part 'admin_legal_version_detail.g.dart';
 @JsonSerializable(explicitToJson: true, includeIfNull: true, disallowUnrecognizedKeys: true)
 class AdminLegalVersionDetail {
   const AdminLegalVersionDetail({
+    this.changedVariables,
     required this.createdAt,
     this.effectiveDate,
     required this.id,
@@ -28,6 +29,9 @@ class AdminLegalVersionDetail {
 
   factory AdminLegalVersionDetail.fromJson(Map<String, Object?> json) =>
       _$AdminLegalVersionDetailFromJson(json);
+
+  @JsonKey(name: "changed_variables", includeIfNull: false)
+  final List<String>? changedVariables;
 
   @JsonKey(
     name: "created_at",

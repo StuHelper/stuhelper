@@ -16,6 +16,7 @@ class ProfileInputBody {
     this.bio,
     this.clearAvatar,
     this.displayName,
+    required this.expectedRevision,
     this.groupCardConsent,
     this.preferredLocale,
     this.preferredSchool,
@@ -40,6 +41,15 @@ class ProfileInputBody {
   @JsonKey(name: "display_name", disallowNullValue: true, includeIfNull: false)
   final String? displayName;
 
+  @JsonKey(
+    name: "expected_revision",
+    required: true,
+    disallowNullValue: true,
+    fromJson: ProfileInputBody._read_expectedRevision,
+    toJson: ProfileInputBody._write_expectedRevision,
+  )
+  final int expectedRevision;
+
   @JsonKey(name: "group_card_consent", disallowNullValue: true, includeIfNull: false)
   final GroupCardConsentPatch? groupCardConsent;
 
@@ -61,10 +71,24 @@ class ProfileInputBody {
   @JsonKey(disallowNullValue: true, includeIfNull: false)
   final String? username;
 
+  static int _read_expectedRevision(Object? value) => _readJsonInteger(value);
+
+  static Object? _write_expectedRevision(int value) => value;
+
   static ProfileInputBodyPreferredLocale? _read_preferredLocale(Object? value) =>
       value == null ? null : ProfileInputBodyPreferredLocale.fromJson(value);
 
   static Object? _write_preferredLocale(ProfileInputBodyPreferredLocale? value) => value?.toJson();
 
   Map<String, Object?> toJson() => _$ProfileInputBodyToJson(this);
+}
+
+int _readJsonInteger(Object? value) {
+  if (value is int) {
+    return value;
+  }
+  if (value is double && value.isFinite && value == value.toInt()) {
+    return value.toInt();
+  }
+  throw FormatException('Expected a JSON integer.', value);
 }

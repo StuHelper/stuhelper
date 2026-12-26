@@ -14,6 +14,7 @@ class ReadingStatus {
     required this.minReadSeconds,
     required this.requireReread,
     required this.requiresReading,
+    this.rereadVersion,
     required this.slug,
     this.startedAt,
     this.version,
@@ -59,6 +60,9 @@ class ReadingStatus {
 
   @JsonKey(name: "requires_reading", required: true, disallowNullValue: true)
   final bool requiresReading;
+
+  @JsonKey(name: "reread_version", disallowNullValue: true, includeIfNull: false)
+  final String? rereadVersion;
 
   @JsonKey(required: true, disallowNullValue: true)
   final String slug;

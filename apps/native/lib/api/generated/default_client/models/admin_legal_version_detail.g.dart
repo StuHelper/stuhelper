@@ -12,6 +12,7 @@ AdminLegalVersionDetail _$AdminLegalVersionDetailFromJson(
   $checkKeys(
     json,
     allowedKeys: const [
+      'changed_variables',
       'created_at',
       'effective_date',
       'id',
@@ -56,6 +57,9 @@ AdminLegalVersionDetail _$AdminLegalVersionDetailFromJson(
     ],
   );
   return AdminLegalVersionDetail(
+    changedVariables: (json['changed_variables'] as List<dynamic>?)
+        ?.map((e) => e as String)
+        .toList(),
     createdAt: AdminLegalVersionDetail._read_createdAt(json['created_at']),
     effectiveDate: json['effective_date'] as String?,
     id: json['id'] as String,
@@ -82,6 +86,7 @@ AdminLegalVersionDetail _$AdminLegalVersionDetailFromJson(
 Map<String, dynamic> _$AdminLegalVersionDetailToJson(
   AdminLegalVersionDetail instance,
 ) => <String, dynamic>{
+  'changed_variables': ?instance.changedVariables,
   'created_at': ?AdminLegalVersionDetail._write_createdAt(instance.createdAt),
   'effective_date': ?instance.effectiveDate,
   'id': instance.id,

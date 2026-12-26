@@ -12,6 +12,7 @@ AdminLegalVersionHeader _$AdminLegalVersionHeaderFromJson(
   $checkKeys(
     json,
     allowedKeys: const [
+      'changed_variables',
       'created_at',
       'effective_date',
       'id',
@@ -49,6 +50,9 @@ AdminLegalVersionHeader _$AdminLegalVersionHeaderFromJson(
     ],
   );
   return AdminLegalVersionHeader(
+    changedVariables: (json['changed_variables'] as List<dynamic>?)
+        ?.map((e) => e as String)
+        .toList(),
     createdAt: AdminLegalVersionHeader._read_createdAt(json['created_at']),
     effectiveDate: json['effective_date'] as String?,
     id: json['id'] as String,
@@ -68,6 +72,7 @@ AdminLegalVersionHeader _$AdminLegalVersionHeaderFromJson(
 Map<String, dynamic> _$AdminLegalVersionHeaderToJson(
   AdminLegalVersionHeader instance,
 ) => <String, dynamic>{
+  'changed_variables': ?instance.changedVariables,
   'created_at': ?AdminLegalVersionHeader._write_createdAt(instance.createdAt),
   'effective_date': ?instance.effectiveDate,
   'id': instance.id,

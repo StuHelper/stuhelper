@@ -100,12 +100,12 @@ func TestR1aProfileScreeningAvatarPrivacyAndAdminUsers(t *testing.T) {
 	}
 
 	// H1: External avatar_url MUST be rejected under avatar_rule='refer' so it cannot bypass moderation.
-	member.do("PATCH", "profile/me", `{"avatar_url":"https://example.com/bypass.png"}`, 422)
+	member.do("PATCH", "profile/me", `{"expected_revision":1,"avatar_url":"https://example.com/bypass.png"}`, 422)
 
 	// 2. Upload profile avatar & submit pending nickname + avatar.
 	pngBytes := tinyPNG(t)
 	assetID := uploadAsset(t, member, "profile_avatar", "me.png", pngBytes)
-	prof := decode[identity.Profile](t, member.do("PATCH", "profile/me", fmt.Sprintf(`{"display_name":"Pending Nick","avatar_asset_id":%q,"privacy_settings":{"show_grade":true},"group_card_consent":{"school":true,"nickname":true}}`, assetID), 200))
+	prof := decode[identity.Profile](t, member.do("PATCH", "profile/me", fmt.Sprintf(`{"expected_revision":1,"display_name":"Pending Nick","avatar_asset_id":%q,"privacy_settings":{"show_grade":true},"group_card_consent":{"school":true,"nickname":true}}`, assetID), 200))
 	if prof.AvatarReviewState != "pending" || prof.DisplayNameReviewState != "pending" || prof.PendingDisplayName != "Pending Nick" || !prof.Privacy.ShowGrade || !prof.GroupCardConsent.School {
 		t.Fatalf("unexpected pending profile: %+v", prof)
 	}
@@ -193,7 +193,7 @@ func TestR1aProfileScreeningAvatarPrivacyAndAdminUsers(t *testing.T) {
 		t.Fatalf("group members missing hosted avatar URL: %s", grpMembers)
 	}
 	// Turning show_avatar=false hides /users/{username}/avatar immediately.
-	member.do("PATCH", "profile/me", `{"privacy_settings":{"show_avatar":false}}`, 200)
+	member.do("PATCH", "profile/me", `{"expected_revision":4,"privacy_settings":{"show_avatar":false}}`, 200)
 	anon.do("GET", "users/member/avatar", "", 404)
 
 	// 6. Admin Users list, detail, sessions force-revoke, and Closures management!

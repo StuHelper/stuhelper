@@ -76,7 +76,7 @@ func TestConformanceClosing(t *testing.T) {
 	m.headers = nil
 	m.do("POST", "profile/closure", "", 200)
 	for _, tc := range []struct{ method, path, body string }{
-		{"PATCH", "profile/me", `{"bio":"late"}`}, {"POST", "favorites/folders", `{"name":"new"}`},
+		{"PATCH", "profile/me", `{"expected_revision":1,"bio":"late"}`}, {"POST", "favorites/folders", `{"name":"new"}`},
 		{"POST", posts, square + "}"}, {"POST", post + "/comments", `{"body":"late"}`}, {"PUT", post + "/like", ""},
 		{"POST", draftList, f.newDraftBody()}, {"POST", reviewList, f.body()}, {"POST", review + "/replies", `{"body":"late"}`},
 		{"POST", review + "/actions", `{"action":"append","body":"late"}`}, {"PUT", review + "/vote", `{"vote":1}`},
@@ -138,7 +138,7 @@ func TestConformanceLateWrites(t *testing.T) {
 		if err != nil || n != 1 {
 			return fmt.Errorf("finalize %d: %w", n, err)
 		}
-		profile = requestStatus(f.member, "PATCH", "profile/me", `{"display_name":"late","bio":"late"}`)
+		profile = requestStatus(f.member, "PATCH", "profile/me", `{"expected_revision":1,"display_name":"late","bio":"late"}`)
 		draft = requestStatus(f.member, "POST", draftList, f.newDraftBody())
 		f.waitBlocked(tx, 2)
 		return nil

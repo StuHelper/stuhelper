@@ -99,40 +99,7 @@ func FinalizeExpiredClosures(ctx context.Context, pool *pgxpool.Pool, ext ...Ext
 		}
 		for _, uid := range ids {
 			cursor = uid
-			var finalized bool
-			err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-				if err := GuardClosure(ctx, tx, uid); err != nil {
-					return err
-				}
-				q := sqlc.New(tx)
-				n, err := q.FinalizeClosure(ctx, uid)
-				if err != nil || n == 0 {
-					return err
-				}
-				if err = q.DeleteUserIdentities(ctx, uid); err != nil {
-					return err
-				}
-				if err = q.DeleteUserExchangeCodes(ctx, uid); err != nil {
-					return err
-				}
-				if err = q.RevokeUserSessions(ctx, uid); err != nil {
-					return err
-				}
-				if err = q.DeleteUserBindings(ctx, uid); err != nil {
-					return err
-				}
-				if err = runContentHooks(tx, ext, func(c ClosureCleaner, tx pgx.Tx) error {
-					return c.CloseAccount(ctx, tx, uid)
-				}); err != nil {
-					return err
-				}
-				finalized = true
-				return InsertAudit(ctx, tx, uid, AuditEvent{
-					Action: "account.closure.finalized", Kind: "user", Target: uid,
-					Reason: "cooling period elapsed", Scope: GlobalScope,
-					After: map[string]any{"status": "disabled"},
-				})
-			})
+			finalized, err := finalizeClosure(ctx, pool, ext, uid, nil)
 			if err != nil {
 				if ctx.Err() != nil {
 					return total, ctx.Err()
@@ -142,13 +109,6 @@ func FinalizeExpiredClosures(ctx context.Context, pool *pgxpool.Pool, ext ...Ext
 				slog.LogAttrs(ctx, slog.LevelError, "account closure finalization failed", attrs...)
 			} else if finalized {
 				total++
-				for _, e := range ext {
-					if hook, ok := e.(ClosureFinalizer); ok {
-						if cleanupErr := hook.AfterClosure(ctx, pool, uid); cleanupErr != nil {
-							slog.ErrorContext(ctx, "deferred account cleanup failed", "module", e.Capability(), "cause_type", fmt.Sprintf("%T", cleanupErr))
-						}
-					}
-				}
 			}
 		}
 	}

@@ -180,28 +180,20 @@ func (q *Queries) LookupCookie(ctx context.Context, tokenHash []byte) (LookupCoo
 
 const registerIdentity = `-- name: RegisterIdentity :one
 WITH created AS (
-    INSERT INTO identity.users(username,display_name,avatar_url) VALUES ($1,$2,$3) RETURNING id
+    INSERT INTO identity.users(username,display_name) VALUES ($1,'User') RETURNING id
 )
 INSERT INTO identity.user_identities(user_id,issuer,subject)
-SELECT id,$4,$5 FROM created RETURNING user_id
+SELECT id,$2,$3 FROM created RETURNING user_id
 `
 
 type RegisterIdentityParams struct {
-	Username    string `json:"username"`
-	DisplayName string `json:"display_name"`
-	AvatarUrl   string `json:"avatar_url"`
-	Issuer      string `json:"issuer"`
-	Subject     string `json:"subject"`
+	Username string `json:"username"`
+	Issuer   string `json:"issuer"`
+	Subject  string `json:"subject"`
 }
 
 func (q *Queries) RegisterIdentity(ctx context.Context, arg RegisterIdentityParams) (pgtype.UUID, error) {
-	row := q.db.QueryRow(ctx, registerIdentity,
-		arg.Username,
-		arg.DisplayName,
-		arg.AvatarUrl,
-		arg.Issuer,
-		arg.Subject,
-	)
+	row := q.db.QueryRow(ctx, registerIdentity, arg.Username, arg.Issuer, arg.Subject)
 	var user_id pgtype.UUID
 	err := row.Scan(&user_id)
 	return user_id, err

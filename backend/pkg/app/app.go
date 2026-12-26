@@ -283,3 +283,25 @@ func TriggerStorageNodeDrain(ctx context.Context, a *API, nodeID string) error {
 func ReadStoragePoolSummary(ctx context.Context, tx Tx) (StoragePoolSummary, error) {
 	return appcore.ReadStoragePoolSummary(ctx, tx)
 }
+
+type (
+	EligibilityAction              = appcore.EligibilityAction
+	EligibilitySchoolResolver      = appcore.EligibilitySchoolResolver
+	TeacherReplyCapabilityProvider = appcore.TeacherReplyCapabilityProvider
+	PublicProfileFactsProvider     = appcore.PublicProfileFactsProvider
+	PublicProfileFacts             = appcore.PublicProfileFacts
+	FeedbackAttachmentReader       = appcore.FeedbackAttachmentReader
+	ClosurePrechecker              = appcore.ClosurePrechecker
+	EffectiveLegalVersion          = legal.EffectiveLegalVersion
+	ProfileCandidate               = identity.ProfileCandidate
+)
+
+func ResolveLegalVersion(ctx context.Context, tx Tx, slug string) (EffectiveLegalVersion, error) {
+	return legal.ResolveLegalVersion(ctx, tx, slug)
+}
+
+func ApplyProfileCandidate(ctx context.Context, tx Tx, userID string, c ProfileCandidate) (int32, error) {
+	return identity.ApplyProfileCandidate(ctx, tx, userID, c)
+}
+
+func ClosureBlocked(reason string) error { return appcore.ClosureBlocked(reason) }

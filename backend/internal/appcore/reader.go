@@ -29,9 +29,9 @@ var (
 		"public_reviews:read": true,
 		"offline_access":      true,
 	}
-	extIdentPattern     = regexp.MustCompile(`^[a-z][a-z0-9_]{1,31}$`)
-	openScopePattern    = regexp.MustCompile(`^[a-z][a-z0-9_:-]{2,63}$`)
-	adapterKeyPattern   = regexp.MustCompile(`^[a-z][a-z0-9_.-]{1,63}$`)
+	extIdentPattern   = regexp.MustCompile(`^[a-z][a-z0-9_]{1,31}$`)
+	openScopePattern  = regexp.MustCompile(`^[a-z][a-z0-9_:-]{2,63}$`)
+	adapterKeyPattern = regexp.MustCompile(`^[a-z][a-z0-9_.-]{1,63}$`)
 )
 
 func (a *API) RegisterEligibilityHook(h EligibilityHook) {
@@ -236,6 +236,11 @@ func SyncUserEnrollments(ctx context.Context, tx pgx.Tx, userID, schoolID string
 	sourceID := strings.TrimSpace(res.SourceID)
 	if userID == "" || schoolID == "" || sourceID == "" || len(sourceID) > 128 || res.SourceRevision < 1 || res.FetchedAt.IsZero() {
 		return stats, Invalid()
+	}
+	if res.VerifyInTx != nil {
+		if err := res.VerifyInTx(ctx, tx); err != nil {
+			return stats, err
+		}
 	}
 	q := sqlc.New(tx)
 	if _, err := q.LockUserSyncedEnrollments(ctx, sqlc.LockUserSyncedEnrollmentsParams{
@@ -518,30 +523,14 @@ func ReadAccountCoreSummary(ctx context.Context, tx pgx.Tx, userID string) (Acco
 // CheckReadingRequired enforces mandatory reading confirmation for a help/legal document (e.g. "review-faq").
 // When no published version exists for slug, or requires_reading is false, access is allowed.
 func CheckReadingRequired(ctx context.Context, q *sqlc.Queries, uid, slug string) *Problem {
-	doc, err := q.GetLegalDocument(ctx, slug)
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !doc.RequiresReading) {
-		return nil
-	}
-	if err != nil {
-		return TransientError(ctx, "readingCheck", err)
-	}
-	latest, err := q.GetLatestPublishedLegalVersion(ctx, slug)
+	doc, err := ResolveLegalDocument(ctx, q, uid, slug)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return TransientError(ctx, "readingCheck", err)
 	}
-	confirmed, err := q.CheckReadingConfirmed(ctx, sqlc.CheckReadingConfirmedParams{
-		Uid:           uid,
-		Slug:          slug,
-		LatestVersion: latest.Version,
-		RequireReread: latest.RequireReread,
-	})
-	if err != nil {
-		return TransientError(ctx, "readingCheck", err)
-	}
-	if confirmed {
+	if !doc.RequiresReading || doc.Version == "" || doc.Confirmed {
 		return nil
 	}
 	prob := NewError(403, "reading_required", "Mandatory reading confirmation required")

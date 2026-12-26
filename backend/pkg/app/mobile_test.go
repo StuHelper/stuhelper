@@ -47,7 +47,8 @@ func TestMobileSessions(t *testing.T) {
 	fake := client{t: t, api: a, cookies: []*http.Cookie{{Name: "stuhelper_session", Value: pair.AccessToken}}}
 	fake.do("GET", "auth/session", "", 401)
 	send := func(override string, origins ...string) int {
-		r := httptest.NewRequest("POST", "/api/v1/profile/me", strings.NewReader(`{"display_name":"Mobile"}`))
+		p := decode[identity.Profile](t, phone.do("GET", "profile/me", "", 200))
+		r := httptest.NewRequest("POST", "/api/v1/profile/me", strings.NewReader(fmt.Sprintf(`{"expected_revision":%d,"display_name":"Mobile"}`, p.ProfileRevision)))
 		r.Header.Set("Authorization", phone.headers["Authorization"])
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Idempotency-Key", rand.Text())

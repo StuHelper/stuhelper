@@ -66,6 +66,17 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/closures/{id}/retry": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["adminRetryClosure"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/community/comments": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get: operations["adminCommunityComments"];
@@ -1705,6 +1716,17 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/legal/documents/{slug}/html": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["getPublicLegalHTML"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/legal/documents/{slug}/versions": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get: operations["listPublicLegalVersions"];
@@ -2310,9 +2332,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/profile/closure": {
+    "/api/v1/profile/appeals": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get?: never;
+        put?: never;
+        post: operations["createAccountAppeal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/profile/appeals/{id}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["getAccountAppeal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/profile/appeals/{id}/messages": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["appendAccountAppeal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/profile/closure": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["getClosure"];
         put?: never;
         post: operations["requestClosure"];
         delete: operations["cancelClosure"];
@@ -2881,13 +2936,14 @@ export interface components {
         ActionResult: { append_id?: string; state: string; task_id?: string; };
         AdminAppQuotaBody: { daily_quota: number; expected_revision: number; reason?: string; };
         AdminAppStateBody: { action: "approve" | "suspend" | "restore" | "revoke"; expected_revision: number; reason?: string; };
-        AdminClosureItem: { actionable: boolean; closure_effective_at?: string; closure_requested_at?: string; display_name: string; id: string; status: "closing" | "disabled"; updated_at: string; username: string; };
+        AdminClosureItem: { actionable: boolean; closure_blocked_at?: string; closure_blocked_reason?: string; closure_effective_at?: string; closure_requested_at?: string; display_name: string; id: string; status: "closing" | "disabled"; updated_at: string; username: string; };
         AdminClosurePage: { items: components["schemas"]["AdminClosureItem"][]; next_cursor?: string; };
         AdminFeedbackDetail: { assignee_id?: string; assignee_username?: string; auth_results?: string; category: "general" | "bug" | "suggestion" | "appeal" | "abuse" | "other"; closed_at?: string; created_at: string; external_message_id?: string; id: string; internal_note?: string; messages: components["schemas"]["FeedbackMessage"][]; received_at: string; related_task_id?: string; reporter_id?: string; reporter_username?: string; revision: number; sender_email?: string; source: "web" | "email"; state: "new" | "processing" | "resolved" | "spam"; subject: string; suspicious: boolean; ticket_no: string; updated_at: string; };
         AdminFeedbackPage: { items: components["schemas"]["AdminFeedbackTicket"][]; next_cursor?: string; };
         AdminFeedbackTicket: { assignee_id?: string; assignee_username?: string; auth_results?: string; category: "general" | "bug" | "suggestion" | "appeal" | "abuse" | "other"; closed_at?: string; created_at: string; external_message_id?: string; id: string; internal_note?: string; received_at: string; related_task_id?: string; reporter_id?: string; reporter_username?: string; revision: number; sender_email?: string; source: "web" | "email"; state: "new" | "processing" | "resolved" | "spam"; subject: string; suspicious: boolean; ticket_no: string; updated_at: string; };
         AdminLegalDocument: { kind: "legal" | "help"; requires_consent: boolean; requires_reading: boolean; slug: string; versions: components["schemas"]["AdminLegalVersionHeader"][]; };
         AdminLegalVersionDetail: {
+            changed_variables?: string[] | null;
             created_at: string;
             effective_date?: string;
             id: string;
@@ -2903,13 +2959,17 @@ export interface components {
             variable_snapshot?: { [key: string]: string; };
             version: string;
         };
-        AdminLegalVersionHeader: { created_at: string; effective_date?: string; id: string; publication_digest?: string; published_at?: string; require_reread: boolean; revision: number; slug: string; status: "draft" | "published" | "archived"; updated_at: string; version: string; };
+        AdminLegalVersionHeader: { changed_variables?: string[] | null; created_at: string; effective_date?: string; id: string; publication_digest?: string; published_at?: string; require_reread: boolean; revision: number; slug: string; status: "draft" | "published" | "archived"; updated_at: string; version: string; };
         AdminModerateBody: { action: "approve" | "hide" | "restore" | "archive" | "remove"; category?: string; expected_revision: number; reason?: string; };
         AdminOfferingsPage: { items: components["schemas"]["TermOffering"][]; next_cursor?: string; };
         AdminUserDetail: { active_session_count: number; avatar_review_state: string; closure_effective_at?: string; closure_requested_at?: string; created_at: string; display_name: string; display_name_review_state: string; group_count: number; id: string; post_count: number; preferred_locale: string; preferred_school: string; resource_count: number; review_count: number; role_codes: string[]; status: "active" | "closing" | "disabled"; updated_at: string; username: string; };
         AdminUserItem: { active_session_count: number; avatar_review_state: string; closure_effective_at?: string; closure_requested_at?: string; created_at: string; display_name: string; display_name_review_state: string; id: string; preferred_school: string; role_codes: string[]; status: "active" | "closing" | "disabled"; updated_at: string; username: string; };
         AdminUserPage: { items: components["schemas"]["AdminUserItem"][]; next_cursor?: string; };
         AdminUserSession: { auth_kind: "cookie" | "bearer"; client_kind: "web" | "miniprogram" | "native"; created_at: string; device_label: string; expires_at: string; id: string; };
+        AppealDetail: { id: string; messages: components["schemas"]["AppealMessage"][]; state: string; subject: string; ticket_no: string; };
+        AppealMessage: { body: string; created_at: string; direction: string; };
+        AppealReceipt: { id: string; ticket_no: string; };
+        AppendAccountAppealRequest: { body: string; };
         AppendMyFeedbackMessageRequest: { body: string; media_asset_ids?: string[] | null; };
         ArchiveAdminLegalVersionRequest: { expected_revision: number; reason?: string; };
         Attachment: { filename: string; mime_type: string; preview_url?: string; size_bytes: number; };
@@ -2938,6 +2998,7 @@ export interface components {
         ClassScheduleInput: { end_period?: number; location?: string; start_period?: number; time_text?: string; weekday?: number; weeks?: number[] | null; };
         ClassTeacher: { id: string; name: string; role: "instructor" | "assistant"; short_code: string; title?: string; };
         Closure: { closure_effective_at: string; };
+        ClosureStatus: { closure_effective_at?: string; closure_requested_at?: string; status: string; };
         CommunityAuthor: { avatar_url: string; display_name: string; username: string; };
         CommunityChannelSpec: { channel: string; label_key: string; linked_kinds?: string[] | null; zone: string; };
         CommunityComment: { anonymous: boolean; anonymous_label?: string; author: components["schemas"]["CommunityAuthor"] | null; body: string; campus: string; created_at: string; id: string; is_post_author: boolean; mine: boolean; parent_id?: string; post_id: string; published_at?: string; revision: number; school: string; short_code: string; state: "published" | "pending" | "hidden" | "removed" | "withdrawn"; updated_at: string; };
@@ -2968,6 +3029,7 @@ export interface components {
         CourseFacets: { campuses: components["schemas"]["Facet"][]; categories: components["schemas"]["Facet"][]; departments: components["schemas"]["Facet"][]; natures: components["schemas"]["Facet"][]; };
         CourseItem: { aliases: string[]; campus_id: string | null; canonical_id: string | null; category_id: string | null; course_code: string; created_at: string; credits: number | null; department_id: string | null; description: string; english_name: string; former_codes: string[]; former_names: string[]; hours: number | null; id: string; name: string; nature_id: string | null; recommendation: "unrated" | "not_recommended" | "average" | "recommended" | "strongly_recommended"; review_count: number; revision: number; short_code: string; status: string; teacher_ids: string[]; teachers: components["schemas"]["TeacherRef"][]; updated_at: string; };
         CoursesPage: { facets: components["schemas"]["CourseFacets"]; items: components["schemas"]["CourseItem"][]; next_cursor: string; total: number; };
+        CreateAccountAppealRequest: { body: string; subject: string; };
         CreateAdminLegalDraftRequest: {
             effective_date?: string;
             reason?: string;
@@ -3189,18 +3251,18 @@ export interface components {
         PrivacyPatch: { show_avatar?: boolean; show_badge?: boolean; show_bio?: boolean; show_department?: boolean; show_grade?: boolean; show_resources?: boolean; show_reviews?: boolean; show_school?: boolean; };
         Problem: { code: string; detail: string; status: number; title: string; type: string; };
         Profile: { avatar_asset_id?: string; avatar_review_state: "" | "pending" | "rejected"; avatar_url: string; bio: string; closure_effective_at: string | null; display_name: string; display_name_review_state: "" | "pending" | "rejected"; group_card_consent: components["schemas"]["GroupCardConsent"]; pending_avatar_asset_id?: string; pending_display_name?: string; preferred_locale: string; preferred_school: string; privacy_settings: components["schemas"]["Privacy"]; profile_revision: number; username: string; username_changed_at: string | null; };
-        ProfileInputBody: { avatar_asset_id?: string; avatar_url?: string; bio?: string; clear_avatar?: boolean; display_name?: string; group_card_consent?: components["schemas"]["GroupCardConsentPatch"]; preferred_locale?: "zh-CN" | "en-US" | "fr-FR" | "ru-RU" | "ja-JP" | "ko-KR" | "es-ES" | "ar-EG"; preferred_school?: string; privacy_settings?: components["schemas"]["PrivacyPatch"]; username?: string; };
+        ProfileInputBody: { avatar_asset_id?: string; avatar_url?: string; bio?: string; clear_avatar?: boolean; display_name?: string; expected_revision: number; group_card_consent?: components["schemas"]["GroupCardConsentPatch"]; preferred_locale?: "zh-CN" | "en-US" | "fr-FR" | "ru-RU" | "ja-JP" | "ko-KR" | "es-ES" | "ar-EG"; preferred_school?: string; privacy_settings?: components["schemas"]["PrivacyPatch"]; username?: string; };
         ProfileScreeningSettings: { avatar_enabled: boolean; avatar_rule: "pass" | "reject" | "refer"; nickname_enabled: boolean; nickname_rule: "pass" | "reject" | "refer"; revision: number; updated_at: string; };
         PublicAuthor: { avatar_url: string; display_name: string; username: string; };
         PublicLegalDocument: { digest: string; effective_date: string; fallback: boolean; html: string; kind: "legal" | "help"; locale: string; published_at?: string; requires_consent: boolean; requires_reading: boolean; slug: string; status: "published" | "archived"; title: string; version: string; };
         PublicLegalVersionSummary: { digest: string; effective_date: string; published_at?: string; require_reread: boolean; status: "published" | "archived"; version: string; };
-        PublicProfileRow: { avatar_url: string; bio: string; display_name: string; preferred_school: string; show_badge: boolean; show_department: boolean; show_grade: boolean; show_resources: boolean; show_reviews: boolean; username: string; };
+        PublicProfileRow: { avatar_url: string; badge?: string; bio: string; department?: string; display_name: string; grade?: string; preferred_school: string; show_badge: boolean; show_department: boolean; show_grade: boolean; show_resources: boolean; show_reviews: boolean; username: string; };
         PublishAdminLegalVersionRequest: { effective_date?: string; expected_revision: number; publication_digest: string; reason?: string; };
         PutAdminTeacherHomepageAllowlistRequest: { allowed_domains: string[]; allowed_fields?: components["schemas"]["HomepageFieldSelector"][] | null; excluded_photo_sha256s: string[]; expected_revision: number; fields_customized?: boolean; reason?: string; };
         PutAdminTeacherHomepageControlsRequest: { expected_revision: number; independent?: boolean; override_photo_asset_id?: string; page_visibility: "visible" | "hidden" | "stopped"; reason?: string; rules: components["schemas"]["HomepageFieldRule"][]; };
         PutTimetableBody: { expected_revision: number; periods: components["schemas"]["TimetablePeriod"][]; reason?: string; timezone: string; week_one_start: string; };
         Ratings: { difficulty: number; grading: number; quality: number; recommendation: number; workload: number; };
-        ReadingStatus: { available_at?: string; confirmed: boolean; confirmed_at?: string; digest?: string; min_read_seconds: number; require_reread: boolean; requires_reading: boolean; slug: string; started_at?: string; version?: string; };
+        ReadingStatus: { available_at?: string; confirmed: boolean; confirmed_at?: string; digest?: string; min_read_seconds: number; require_reread: boolean; requires_reading: boolean; reread_version?: string; slug: string; started_at?: string; version?: string; };
         ReasonInput: { reason?: string; };
         Receipt: { id: string; revision: number; short_code: string; state: string; task_id?: string; };
         RecentCourse: { course_code: string; course_id: string; credits?: number; department: string; english_name: string; name: string; school: string; short_code: string; visited_at: string; };
@@ -3529,6 +3591,27 @@ export interface operations {
         };
     };
     adminCancelClosure: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: { "application/json": components["schemas"]["ReasonInput"]; };
+        };
+        responses: {
+            204: {
+                headers: { [name: string]: unknown; };
+                content?: never;
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    adminRetryClosure: {
         parameters: {
             query?: never;
             header?: never;
@@ -7039,8 +7122,27 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: {
-                headers: { [name: string]: unknown; };
+                headers: { "Content-Language"?: string; [name: string]: unknown; };
                 content: { "application/json": components["schemas"]["PublicLegalDocument"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    getPublicLegalHTML: {
+        parameters: {
+            query?: { locale?: string; };
+            header?: { "Accept-Language"?: string; };
+            path: { slug: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "text/html": string; };
             };
             default: {
                 headers: { [name: string]: unknown; };
@@ -8372,6 +8474,81 @@ export interface operations {
             200: {
                 headers: { [name: string]: unknown; };
                 content: { "application/json": components["schemas"]["OpenTeacherPage"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    createAccountAppeal: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["CreateAccountAppealRequest"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["AppealReceipt"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    getAccountAppeal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["AppealDetail"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    appendAccountAppeal: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["AppendAccountAppealRequest"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["AppealReceipt"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    getClosure: {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["ClosureStatus"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };

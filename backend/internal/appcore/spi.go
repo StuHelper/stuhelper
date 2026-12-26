@@ -64,6 +64,8 @@ type RoutePolicy struct {
 	Guard         GuardClass
 	Consent       ConsentMode
 	AllowNoOrigin bool
+	// Member routes resolve school from {school}, or require EligibilitySchoolResolver.
+	EligibilityAction EligibilityAction
 }
 
 type Principal struct {
@@ -132,6 +134,8 @@ type FileTransferInput struct {
 	Inline       bool
 	InPackage    bool
 	Principal    Principal
+	// CancelTransfer interrupts the caller's transfer context, including a pending open.
+	CancelTransfer context.CancelFunc
 }
 
 type FileTransferOutcome struct {
@@ -187,6 +191,20 @@ type ConditionalCapability interface{ Enabled(Config) bool }
 
 // --- R1a Public Core SPIs ---
 
+type EligibilityAction = string
+
+// EligibilitySchoolResolver is implemented by a route input when a trusted school
+// slug must be looked up from a resource. Do not return a caller-supplied hint.
+type EligibilitySchoolResolver interface {
+	EligibilitySchool(context.Context, *API) (string, error)
+}
+
+// ClosurePrechecker runs under the account lock, before scheduling and at expiry.
+// Return a 409 Problem for a business blocker. Do not mutate external state.
+type ClosurePrechecker interface {
+	ClosurePrecheck(ctx context.Context, tx pgx.Tx, userID string) error
+}
+
 // EligibilityInput describes a gated user action checked by registered EligibilityHooks.
 type EligibilityInput struct {
 	Action    string
@@ -236,10 +254,36 @@ type EntitlementHook interface {
 	DescribeEntitlements(ctx context.Context, p Principal, school string, resourceIDs []string) (map[string]EntitlementStatus, error)
 }
 
+// Report only disclosed values. Hidden text fields stay empty independently of Verified.
 type VerifiedTeacherInfo struct {
-	Verified    bool
-	DisplayName string
-	TeacherIDs  []string
+	Verified         bool
+	DisplayName      string
+	TeacherIDs       []string
+	Department       string
+	Gender           string
+	ShowTeacherBadge bool
+}
+
+// TeacherReplyCapabilityProvider resolves reply eligibility for the target teachers.
+type TeacherReplyCapabilityProvider interface {
+	CanTeacherReply(ctx context.Context, tx pgx.Tx, userID, schoolID string, teacherIDs []string) (bool, error)
+}
+
+type PublicProfileFacts struct {
+	Badge      string `json:"badge,omitempty"`
+	Department string `json:"department,omitempty"`
+	Grade      string `json:"grade,omitempty"`
+}
+
+// PublicProfileFactsProvider returns public facts for the specified school only.
+type PublicProfileFactsProvider interface {
+	PublicProfileFacts(ctx context.Context, tx pgx.Tx, userID, schoolSlug string) (PublicProfileFacts, error)
+}
+
+// FeedbackAttachmentReader handles externally stored attachments after the
+// caller authorizes the ticket. Always check that the attachment belongs to it.
+type FeedbackAttachmentReader interface {
+	ReadFeedbackAttachment(ctx context.Context, tx pgx.Tx, ticketID, attachmentID string) ([]byte, error)
 }
 
 // VerifiedTeacherHook resolves verified faculty bindings for a user in a school. Single instance only.
@@ -343,10 +387,11 @@ type OpenScopeSpec struct {
 }
 
 type OpenBearerContext struct {
-	AppID         string
-	ClientID      string
-	SubjectUserID string
-	Scopes        []string
+	AppID           string
+	ClientID        string
+	SubjectUserID   string
+	Scopes          []string
+	PairwiseSubject string
 }
 
 // OpenDataProvider registers additional read-only OAuth Bearer scopes and routes.
@@ -487,6 +532,9 @@ type EnrollmentSyncResult struct {
 	SourceRevision int64
 	FetchedAt      time.Time
 	Items          []SyncedEnrollmentItem
+	// VerifyInTx fences a previously fetched result against concurrent revocation.
+	// The provider must keep the verified generation locked through commit.
+	VerifyInTx func(context.Context, pgx.Tx) error `json:"-"`
 }
 
 // AcademicEnrollmentSyncer fetches authoritative course enrollments for a user. Single instance only.

@@ -1,26 +1,49 @@
--- name: ListRequiredConsents :many
-SELECT
-    d.slug,
-    v.version,
-    v.publication_digest AS digest,
-    v.effective_date,
-    v.translations,
-    EXISTS(
+-- name: ResolveLegalVersions :many
+-- An empty slug resolves the entire required set in one statement snapshot.
+-- Keep missing documents visible so a scheduled release cannot open the gate.
+SELECT d.slug, d.kind, d.requires_consent, d.requires_reading,
+    coalesce(v.version, '')::text AS version, coalesce(v.publication_digest, '')::text AS digest,
+    v.effective_date, v.published_at, v.translations,
+    coalesce(m.version, '')::text AS reread_version,
+    EXISTS (
         SELECT FROM identity.legal_consents c
-        WHERE c.user_id = sqlc.arg(uid)::text::uuid
-          AND c.document_key = d.slug
-          AND c.version = v.version
-    )::boolean AS accepted
+        WHERE c.user_id = nullif(sqlc.arg(uid)::text, '')::uuid
+          AND c.document_key = d.slug AND c.version = v.version AND c.digest = v.publication_digest
+    )::boolean AS accepted,
+    EXISTS (
+        SELECT FROM identity.legal_reading_confirmations c
+        JOIN platform.legal_document_versions r ON r.slug = c.slug AND r.version = c.version
+        WHERE c.user_id = nullif(sqlc.arg(uid)::text, '')::uuid
+          AND c.slug = d.slug AND r.status IN ('published','archived') AND c.digest = r.publication_digest
+          AND (r.effective_date, r.published_at, r.version) <= (v.effective_date, v.published_at, v.version)
+          AND (m.version IS NULL OR (r.effective_date, r.published_at, r.version) >= (m.effective_date, m.published_at, m.version))
+    )::boolean AS confirmed
 FROM platform.legal_documents d
-JOIN LATERAL (
-    SELECT lv.version, lv.publication_digest, lv.effective_date, lv.translations
+LEFT JOIN LATERAL (
+    SELECT lv.version, lv.publication_digest, lv.effective_date, lv.published_at, lv.translations
     FROM platform.legal_document_versions lv
     WHERE lv.slug = d.slug AND lv.status = 'published'
+      AND lv.effective_date <= (statement_timestamp() AT TIME ZONE 'Asia/Shanghai')::date
     ORDER BY lv.effective_date DESC, lv.published_at DESC, lv.version DESC
     LIMIT 1
 ) v ON true
-WHERE d.requires_consent = true
+LEFT JOIN LATERAL (
+    SELECT lv.version, lv.effective_date, lv.published_at
+    FROM platform.legal_document_versions lv
+    WHERE lv.slug = d.slug AND lv.require_reread
+      AND (lv.status = 'published' OR (lv.status = 'archived' AND lv.effective_date <= (lv.updated_at AT TIME ZONE 'Asia/Shanghai')::date))
+      AND (lv.effective_date, lv.published_at, lv.version) <= (v.effective_date, v.published_at, v.version)
+    ORDER BY lv.effective_date DESC, lv.published_at DESC, lv.version DESC
+    LIMIT 1
+) m ON true
+WHERE (sqlc.arg(slug)::text = '' AND d.requires_consent) OR d.slug = sqlc.arg(slug)::text
 ORDER BY CASE d.slug WHEN 'terms' THEN 0 WHEN 'privacy' THEN 1 ELSE 2 END, d.slug;
+
+-- name: LockLegalDocument :one
+SELECT requires_consent FROM platform.legal_documents WHERE slug = sqlc.arg(slug)::text FOR UPDATE;
+
+-- name: LockRequiredLegalDocuments :exec
+SELECT slug FROM platform.legal_documents WHERE requires_consent ORDER BY slug FOR SHARE;
 
 -- name: AcceptLegalConsent :exec
 INSERT INTO identity.legal_consents(user_id, document_key, version, digest, source)
@@ -43,16 +66,6 @@ SELECT slug, kind, requires_consent, requires_reading, created_at
 FROM platform.legal_documents
 ORDER BY CASE slug WHEN 'terms' THEN 0 WHEN 'privacy' THEN 1 WHEN 'review-faq' THEN 2 ELSE 3 END, slug;
 
--- name: GetLatestPublishedLegalVersion :one
-SELECT
-    id::text AS id, slug, version, status, require_reread, effective_date,
-    translations, publication_digest, variable_snapshot, published_at,
-    coalesce(published_by::text, '')::text AS published_by, revision, created_at, updated_at
-FROM platform.legal_document_versions
-WHERE slug = sqlc.arg(slug)::text AND status = 'published'
-ORDER BY effective_date DESC, published_at DESC, version DESC
-LIMIT 1;
-
 -- name: GetPublicLegalVersion :one
 SELECT
     id::text AS id, slug, version, status, require_reread, effective_date,
@@ -72,7 +85,7 @@ ORDER BY effective_date DESC, published_at DESC, version DESC;
 -- name: AdminListLegalVersions :many
 SELECT
     id::text AS id, slug, version, status, require_reread, effective_date,
-    publication_digest, published_at, revision, created_at, updated_at
+    publication_digest, published_at, revision, created_at, updated_at, variable_snapshot
 FROM platform.legal_document_versions
 WHERE sqlc.arg(slug)::text = '' OR slug = sqlc.arg(slug)::text
 ORDER BY slug ASC, CASE status WHEN 'draft' THEN 0 WHEN 'published' THEN 1 ELSE 2 END, effective_date DESC NULLS FIRST, published_at DESC NULLS FIRST, version DESC;
@@ -232,18 +245,6 @@ ON CONFLICT (user_id, slug, version) DO UPDATE
 SET locale = excluded.locale, digest = excluded.digest, confirmed_at = identity.legal_reading_confirmations.confirmed_at
 RETURNING confirmed_at;
 
--- name: CheckReadingConfirmed :one
-SELECT EXISTS(
-    SELECT FROM identity.legal_reading_confirmations c
-    JOIN platform.legal_document_versions v ON v.slug = c.slug AND v.version = c.version
-    WHERE c.user_id = sqlc.arg(uid)::text::uuid
-      AND c.slug = sqlc.arg(slug)::text
-      AND (
-          c.version = sqlc.arg(latest_version)::text
-          OR (NOT sqlc.arg(require_reread)::boolean AND v.status IN ('published','archived'))
-      )
-)::boolean AS confirmed;
-
 -- name: ArchiveClosedLegalConsents :exec
 INSERT INTO identity.legal_consent_archive(account_ref, document_key, version, digest, accepted_at, source, expires_at)
 SELECT
@@ -274,3 +275,6 @@ DELETE FROM identity.legal_consent_archive WHERE ctid = ANY(ARRAY(
     ORDER BY delete_after ASC, account_ref ASC
     LIMIT 1000 FOR UPDATE SKIP LOCKED
 ));
+
+-- name: ShareLegalDocument :exec
+SELECT slug FROM platform.legal_documents WHERE slug = sqlc.arg(slug)::text FOR SHARE;

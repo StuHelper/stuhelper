@@ -52,6 +52,9 @@ type API struct {
 	eligibilityHooks    []EligibilityHook
 	entitlementHook     EntitlementHook
 	verifiedTeacherHook VerifiedTeacherHook
+	teacherReplyProvider TeacherReplyCapabilityProvider
+	profileFactsProvider PublicProfileFactsProvider
+	attachmentReader     FeedbackAttachmentReader
 	communityExtensions []CommunityExtensionHook
 	communityChannels   map[string]CommunityChannelSpec
 	communityLinkKinds  map[string]CommunityExtensionHook
@@ -97,8 +100,9 @@ func (a *API) RegisterLifecycle(r LifecycleRegistrar) {
 }
 
 type routeEntry struct {
-	policy      RoutePolicy
-	scopedInput bool
+	policy         RoutePolicy
+	scopedInput    bool
+	resolvesSchool bool
 }
 
 type policyAdapter struct {
@@ -147,6 +151,12 @@ type ScopedCollection interface {
 }
 
 func Register[I, O any](a *API, op huma.Operation, p RoutePolicy, fn func(context.Context, *I) (*O, error)) {
+	if p.EligibilityAction != "" {
+		if op.Extensions == nil {
+			op.Extensions = map[string]any{}
+		}
+		op.Extensions["x-eligibility-action"] = p.EligibilityAction
+	}
 	if p.Auth == Admin {
 		if op.Extensions == nil {
 			op.Extensions = map[string]any{}
@@ -159,7 +169,8 @@ func Register[I, O any](a *API, op huma.Operation, p RoutePolicy, fn func(contex
 	var zero *I
 	_, hasScoped := any(zero).(ScopedInput)
 	_, collection := any(zero).(ScopedCollection)
-	a.adapter.pending = &routeEntry{policy: p, scopedInput: hasScoped || collection}
+	_, resolvesSchool := any(zero).(EligibilitySchoolResolver)
+	a.adapter.pending = &routeEntry{policy: p, scopedInput: hasScoped || collection, resolvesSchool: resolvesSchool}
 	defer func() { a.adapter.pending = nil }()
 	huma.Register(a.huma, op, func(ctx context.Context, input *I) (*O, error) {
 		if p.Scope == ScopeScoped {
@@ -175,6 +186,19 @@ func Register[I, O any](a *API, op huma.Operation, p RoutePolicy, fn func(contex
 				}
 			default:
 				return nil, ServerError(ctx, 500, op.OperationID, errors.New("missing ScopedInput"))
+			}
+		}
+		if p.EligibilityAction != "" && !strings.Contains(op.Path, "{school}") {
+			resolver, ok := any(input).(EligibilitySchoolResolver)
+			if !ok {
+				return nil, ServerError(ctx, 500, op.OperationID, errors.New("missing school resolver"))
+			}
+			school, err := resolver.EligibilitySchool(ctx, a)
+			if err != nil {
+				return nil, handlerError(ctx, op.OperationID, ResourceError(err))
+			}
+			if problem := a.CheckEligibilityScope(ctx, school); problem != nil {
+				return nil, problem
 			}
 		}
 		out, err := fn(ctx, input)
@@ -221,6 +245,9 @@ func (d *policyAdapter) Handle(op *huma.Operation, next func(huma.Context)) {
 }
 
 func (p RoutePolicy) valid() bool {
+	if p.EligibilityAction != "" && (p.Auth != Member || p.Consent != Required || len(p.EligibilityAction) > 64 || !eligibilityActionPattern.MatchString(p.EligibilityAction)) {
+		return false
+	}
 	if p.Auth == Public && p.Consent == Required {
 		return false
 	}
@@ -257,6 +284,9 @@ func (a *API) VerifyRoutes() error {
 		}
 		if p.Scope == ScopeScoped && !entry.scopedInput {
 			return fmt.Errorf("scoped route %s requires ScopedInput", k)
+		}
+		if p.EligibilityAction != "" && !strings.Contains(op.Path, "{school}") && !entry.resolvesSchool {
+			return fmt.Errorf("eligibility route %s requires an authoritative school resolver", k)
 		}
 		if seen[k] || !p.valid() {
 			return fmt.Errorf("duplicate or unclassified route %s", k)
@@ -417,6 +447,14 @@ func (a *API) authorize(r *http.Request, hctx huma.Context, op *huma.Operation, 
 			return s, school, problem
 		}
 	}
+	if p.EligibilityAction != "" && strings.Contains(op.Path, "{school}") {
+		if !ValidSchoolSlug(school) {
+			return s, school, Invalid()
+		}
+		if problem := a.CheckEligibility(r.Context(), EligibilityInput{Action: p.EligibilityAction, School: school, Principal: s.Principal, Operation: op.OperationID}); problem != nil {
+			return s, school, problem
+		}
+	}
 	return s, school, nil
 }
 
@@ -487,7 +525,11 @@ func (a *API) dispatch(w http.ResponseWriter, r *http.Request, hctx huma.Context
 		_ = json.NewEncoder(w).Encode(problem)
 		return
 	}
-	reqCtx := r.WithContext(context.WithValue(r.Context(), requestKey{}, s))
+	ctx := context.WithValue(r.Context(), requestKey{}, s)
+	if p.EligibilityAction != "" {
+		ctx = context.WithValue(ctx, eligibilityKey{}, routeEligibility{op.OperationID, p.EligibilityAction, resolvedSchool, p.Guard})
+	}
+	reqCtx := r.WithContext(ctx)
 	if !cacheable(r.Method) || p.Cache == CacheNoStore {
 		sw := &noStoreWriter{ResponseWriter: w}
 		next(humachi.NewContext(op, reqCtx, sw))

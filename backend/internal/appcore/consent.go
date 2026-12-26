@@ -48,8 +48,76 @@ func extractConsentTitle(raw []byte, locale string) string {
 	return ""
 }
 
+// EffectiveLegalVersion is the immutable reference for a feature-specific agreement.
+type EffectiveLegalVersion struct {
+	Slug          string `json:"slug"`
+	Version       string `json:"version"`
+	Digest        string `json:"digest"`
+	EffectiveDate string `json:"effective_date"`
+	RereadVersion string `json:"reread_version,omitempty"`
+}
+
+// ResolveLegalVersion locks the publication slot for a caller's transaction.
+// A missing agreement is an unavailable dependency, never an implicit waiver.
+func ResolveLegalVersion(ctx context.Context, tx pgx.Tx, slug string) (EffectiveLegalVersion, error) {
+	q := sqlc.New(tx)
+	if err := q.ShareLegalDocument(ctx, slug); err != nil {
+		return EffectiveLegalVersion{}, TransientError(ctx, "legal.lock", err)
+	}
+	v, err := ResolveLegalDocument(ctx, q, "", slug)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && v.Version == "") {
+		return EffectiveLegalVersion{}, TransientError(ctx, "legal.effective", pgx.ErrNoRows)
+	}
+	if err != nil {
+		return EffectiveLegalVersion{}, err
+	}
+	return EffectiveLegalVersion{Slug: v.Slug, Version: v.Version, Digest: v.Digest, EffectiveDate: v.EffectiveDate.Time.Format("2006-01-02"), RereadVersion: v.RereadVersion}, nil
+}
+
+// ResolveLegalDocument returns the same snapshot used by the consent and reading gates.
+// An optional document without an effective version has an empty Version.
+func ResolveLegalDocument(ctx context.Context, q *sqlc.Queries, uid, slug string) (sqlc.ResolveLegalVersionsRow, error) {
+	if slug == "" {
+		return sqlc.ResolveLegalVersionsRow{}, Invalid()
+	}
+	rows, err := q.ResolveLegalVersions(ctx, sqlc.ResolveLegalVersionsParams{Uid: uid, Slug: slug})
+	if err != nil {
+		return sqlc.ResolveLegalVersionsRow{}, err
+	}
+	if len(rows) == 0 {
+		if slug == "terms" || slug == "privacy" {
+			return sqlc.ResolveLegalVersionsRow{}, TransientError(ctx, "legal.effective", pgx.ErrNoRows)
+		}
+		return sqlc.ResolveLegalVersionsRow{}, pgx.ErrNoRows
+	}
+	doc := rows[0]
+	if doc.RequiresConsent && doc.Version == "" {
+		return doc, TransientError(ctx, "legal.effective", pgx.ErrNoRows)
+	}
+	return doc, nil
+}
+
+func requiredConsents(ctx context.Context, q *sqlc.Queries, uid string) ([]sqlc.ResolveLegalVersionsRow, error) {
+	rows, err := q.ResolveLegalVersions(ctx, sqlc.ResolveLegalVersionsParams{Uid: uid})
+	if err != nil {
+		return nil, authReadError(ctx, "consent", err)
+	}
+	var terms, privacy bool
+	for _, r := range rows {
+		if r.Version == "" {
+			return nil, TransientError(ctx, "legal.required", pgx.ErrNoRows)
+		}
+		terms = terms || r.Slug == "terms"
+		privacy = privacy || r.Slug == "privacy"
+	}
+	if !terms || !privacy {
+		return nil, TransientError(ctx, "legal.required", pgx.ErrNoRows)
+	}
+	return rows, nil
+}
+
 func (a *API) termsWithQueries(ctx context.Context, q *sqlc.Queries, uid string) (Terms, error) {
-	rows, err := q.ListRequiredConsents(ctx, uid)
+	rows, err := requiredConsents(ctx, q, uid)
 	if err != nil {
 		return Terms{}, err
 	}
@@ -176,11 +244,14 @@ func (a *API) consentRoutes() {
 				return err
 			}
 			q := sqlc.New(tx)
-			required, err := q.ListRequiredConsents(ctx, uid)
+			if err := q.LockRequiredLegalDocuments(ctx); err != nil {
+				return err
+			}
+			required, err := requiredConsents(ctx, q, uid)
 			if err != nil {
 				return err
 			}
-			bySlug := make(map[string]sqlc.ListRequiredConsentsRow, len(required))
+			bySlug := make(map[string]sqlc.ResolveLegalVersionsRow, len(required))
 			for _, r := range required {
 				bySlug[r.Slug] = r
 			}

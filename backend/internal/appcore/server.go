@@ -117,6 +117,24 @@ func (b *Builder) build(c Config, p *pgxpool.Pool, extensions []Extension) (*API
 				return nil, err
 			}
 		}
+		if provider, ok := e.(TeacherReplyCapabilityProvider); ok {
+			if a.teacherReplyProvider != nil {
+				return nil, errors.New("duplicate TeacherReplyCapabilityProvider")
+			}
+			a.teacherReplyProvider = provider
+		}
+		if provider, ok := e.(PublicProfileFactsProvider); ok {
+			if a.profileFactsProvider != nil {
+				return nil, errors.New("duplicate PublicProfileFactsProvider")
+			}
+			a.profileFactsProvider = provider
+		}
+		if reader, ok := e.(FeedbackAttachmentReader); ok {
+			if a.attachmentReader != nil {
+				return nil, errors.New("duplicate FeedbackAttachmentReader")
+			}
+			a.attachmentReader = reader
+		}
 		if hook, ok := e.(VerifiedTeacherHook); ok {
 			if err := a.RegisterVerifiedTeacherHook(hook); err != nil {
 				return nil, err

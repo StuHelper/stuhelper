@@ -49,10 +49,10 @@ WHERE i.issuer=$1 AND i.subject=$2;
 
 -- name: RegisterIdentity :one
 WITH created AS (
-    INSERT INTO identity.users(username,display_name,avatar_url) VALUES ($1,$2,$3) RETURNING id
+    INSERT INTO identity.users(username,display_name) VALUES ($1,'User') RETURNING id
 )
 INSERT INTO identity.user_identities(user_id,issuer,subject)
-SELECT id,$4,$5 FROM created RETURNING user_id;
+SELECT id,$2,$3 FROM created RETURNING user_id;
 
 -- name: Accepted :one
 SELECT EXISTS(SELECT FROM identity.legal_consents

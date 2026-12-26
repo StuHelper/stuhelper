@@ -12,7 +12,6 @@ import (
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/attachment"
-	"github.com/StuHelper/stuhelper/backend/internal/domains/moderation"
 	"github.com/StuHelper/stuhelper/backend/internal/objectstore"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
@@ -96,6 +95,7 @@ type Profile struct {
 
 type profileInput struct {
 	Body struct {
+		appcore.ExpectedRevision
 		Username         *string                `json:"username,omitempty" pattern:"^[a-z][a-z0-9_]{2,31}$"`
 		DisplayName      *string                `json:"display_name,omitempty" minLength:"1" maxLength:"80"`
 		AvatarURL        *string                `json:"avatar_url,omitempty" maxLength:"1024" pattern:"^(https://[^[:space:]]+)?$"`
@@ -162,16 +162,6 @@ func (a *routes) updateProfile(ctx context.Context, in *profileInput) (*output[P
 	if v.Username != nil && reservedUsername(*v.Username) {
 		return nil, appcore.NewError(400, "invalid", "Reserved username")
 	}
-	if v.DisplayName != nil {
-		trimmed := strings.TrimSpace(*v.DisplayName)
-		if trimmed == "" {
-			return nil, appcore.Invalid()
-		}
-		v.DisplayName = &trimmed
-	}
-	if v.ClearAvatar && (v.AvatarAssetID != nil || v.AvatarURL != nil) {
-		return nil, appcore.Invalid()
-	}
 	uid := appcore.Current(ctx).ID
 	args := sqlc.UpdateProfileParams{
 		Uid:             uid,
@@ -201,165 +191,21 @@ func (a *routes) updateProfile(ctx context.Context, in *profileInput) (*output[P
 	}
 	var result *output[Profile]
 	err = pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
-		if err := appcore.LockUserInTx(ctx, tx, uid, appcore.UserActiveOnly); err != nil {
-			return err
-		}
 		q := sqlc.New(tx)
-		screening, err := q.GetProfileScreeningSettings(ctx)
+		_, err := applyProfileChange(ctx, tx, args, ProfileCandidate{ExpectedRevision: v.Expected, DisplayName: v.DisplayName, AvatarAssetID: v.AvatarAssetID, AvatarURL: v.AvatarURL}, false, days)
 		if err != nil {
 			return err
-		}
-		current, err := q.Profile(ctx, uid)
-		if err != nil {
-			return err
-		}
-		if v.Username != nil {
-			history, err := q.UsernameHistory(ctx, uid)
-			if err != nil {
-				return err
-			}
-			old, changedAt := history.Username, history.UsernameChangedAt
-			if old != *v.Username && days > 0 && changedAt.Valid && time.Since(changedAt.Time) < time.Duration(days)*24*time.Hour {
-				return appcore.NewError(429, "rate_limited", "Username change cooldown active")
-			}
-		}
-
-		// Handle display name screening
-		referNickname := false
-		if v.DisplayName != nil && *v.DisplayName != current.DisplayName {
-			if screening.NicknameEnabled {
-				switch screening.NicknameRule {
-				case "reject":
-					return appcore.Invalid()
-				case "refer":
-					referNickname = true
-				default:
-					args.DisplayName = optionalText(v.DisplayName)
-				}
-			} else {
-				args.DisplayName = optionalText(v.DisplayName)
-			}
-		}
-
-		// Handle avatar upload / external URL / clear
-		referAvatar := false
-		var pendingAvatarAssetID string
-		releaseOldAvatar := v.ClearAvatar
-		if v.AvatarAssetID != nil {
-			assetRow, err := q.LockProfileAvatarAsset(ctx, sqlc.LockProfileAvatarAssetParams{ID: *v.AvatarAssetID, Uid: uid})
-			if err != nil {
-				return err
-			}
-			if !attachment.RasterImage(assetRow.MimeType) || assetRow.SizeBytes > attachment.ProfileAvatarMax {
-				return appcore.Invalid()
-			}
-			if err := q.ActivateProfileAvatarAsset(ctx, sqlc.ActivateProfileAvatarAssetParams{Uid: uid, ID: assetRow.ID}); err != nil {
-				return err
-			}
-			if screening.AvatarEnabled {
-				switch screening.AvatarRule {
-				case "reject":
-					return appcore.Invalid()
-				case "refer":
-					referAvatar = true
-					pendingAvatarAssetID = assetRow.ID
-				default:
-					args.SetAvatarAsset = true
-					args.AvatarAssetID = assetRow.ID
-					empty := ""
-					args.AvatarUrl = optionalText(&empty)
-					releaseOldAvatar = true
-				}
-			} else {
-				args.SetAvatarAsset = true
-				args.AvatarAssetID = assetRow.ID
-				empty := ""
-				args.AvatarUrl = optionalText(&empty)
-				releaseOldAvatar = true
-			}
-		} else if v.AvatarURL != nil && !v.ClearAvatar {
-			if screening.AvatarEnabled && *v.AvatarURL != "" && *v.AvatarURL != current.AvatarUrl && screening.AvatarRule != "pass" {
-				return appcore.Invalid()
-			}
-			args.AvatarUrl = optionalText(v.AvatarURL)
-			if *v.AvatarURL != "" {
-				args.SetAvatarAsset = true
-				args.AvatarAssetID = ""
-				releaseOldAvatar = true
-			}
-		}
-
-		if err := q.UpdateProfile(ctx, args); err != nil {
-			return err
-		}
-		if args.DisplayName.Valid {
-			if err := q.FailProfileTasksByKind(ctx, sqlc.FailProfileTasksByKindParams{Kind: "profile_nickname", Uid: uid}); err != nil {
-				return err
-			}
-		}
-		if args.ClearAvatar || args.SetAvatarAsset {
-			if err := q.FailProfileTasksByKind(ctx, sqlc.FailProfileTasksByKindParams{Kind: "profile_avatar", Uid: uid}); err != nil {
-				return err
-			}
-		}
-		if referNickname {
-			if err := q.FailProfileTasksByKind(ctx, sqlc.FailProfileTasksByKindParams{Kind: "profile_nickname", Uid: uid}); err != nil {
-				return err
-			}
-			sub, err := q.SubmitPendingDisplayName(ctx, sqlc.SubmitPendingDisplayNameParams{
-				DisplayName: *v.DisplayName,
-				Uid:         uid,
-			})
-			if err != nil {
-				return err
-			}
-			payload, _ := json.Marshal(map[string]string{"pending_display_name": *v.DisplayName})
-			if _, err := moderation.Enqueue(ctx, tx, sqlc.QueueTaskParams{
-				Module:     "profiles",
-				Kind:       "profile_nickname",
-				Target:     uid,
-				Revision:   sub.ProfileRevision,
-				Reporter:   uid,
-				Payload:    payload,
-				SearchText: sub.Username + " " + *v.DisplayName,
-			}); err != nil {
-				return err
-			}
-		}
-		if referAvatar {
-			if err := q.FailProfileTasksByKind(ctx, sqlc.FailProfileTasksByKindParams{Kind: "profile_avatar", Uid: uid}); err != nil {
-				return err
-			}
-			sub, err := q.SubmitPendingAvatar(ctx, sqlc.SubmitPendingAvatarParams{
-				AssetID: pendingAvatarAssetID,
-				Uid:     uid,
-			})
-			if err != nil {
-				return err
-			}
-			payload, _ := json.Marshal(map[string]string{"pending_avatar_asset_id": pendingAvatarAssetID})
-			if _, err := moderation.Enqueue(ctx, tx, sqlc.QueueTaskParams{
-				Module:     "profiles",
-				Kind:       "profile_avatar",
-				Target:     uid,
-				Revision:   sub.ProfileRevision,
-				Reporter:   uid,
-				Payload:    payload,
-				SearchText: sub.Username,
-			}); err != nil {
-				return err
-			}
-			releaseOldAvatar = true
-		}
-		if releaseOldAvatar {
-			if err := attachment.Release(ctx, tx, uid, "identity", uid); err != nil {
-				return err
-			}
 		}
 		result, err = profile(ctx, q)
 		return err
 	})
 	return result, appcore.ResourceError(err)
+}
+
+type closureStatus struct {
+	Status      string     `json:"status"`
+	RequestedAt *time.Time `json:"closure_requested_at,omitempty"`
+	EffectiveAt *time.Time `json:"closure_effective_at,omitempty"`
 }
 
 type closure struct {
@@ -380,6 +226,16 @@ func (a *routes) requestClosure(ctx context.Context, _ *struct{}) (*output[closu
 	var request sqlc.RequestClosureRow
 	err = pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
 		if err := appcore.GuardClosure(ctx, tx, uid); err != nil {
+			return err
+		}
+		state, err := sqlc.New(tx).LockClosure(ctx, uid)
+		if err != nil {
+			return err
+		}
+		if state.Status != "active" || state.Expired {
+			return appcore.Conflict()
+		}
+		if err := a.PrecheckClosure(ctx, tx, uid); err != nil {
 			return err
 		}
 		var e error
@@ -469,18 +325,69 @@ func (a *routes) serveUserAvatar(ctx context.Context, in *usernameInput) (*attac
 
 func (a *routes) profileRoutes() {
 	read := appcore.RoutePolicy{Auth: appcore.Member, Cache: appcore.CachePrivateETag, Guard: appcore.None, Consent: appcore.Required}
-	write := appcore.RoutePolicy{Auth: appcore.Member, Cache: appcore.CacheNoStore, Guard: appcore.None, Consent: appcore.Required}
+	exitPolicy := appcore.MemberExempt(appcore.None)
 	profileWrite := appcore.RoutePolicy{Auth: appcore.Member, Cache: appcore.CacheNoStore, Guard: appcore.Protected, Consent: appcore.Required}
 	public := appcore.RoutePolicy{Auth: appcore.Public, Cache: appcore.CachePublicETag, Guard: appcore.None, Consent: appcore.Exempt}
 	appcore.Register(a.API, op("GET", "/api/v1/profile/me", "myProfile"), read, func(ctx context.Context, _ *struct{}) (*output[Profile], error) {
 		return profile(ctx, a.Queries())
 	})
 	appcore.Register(a.API, op("PATCH", "/api/v1/profile/me", "updateProfile"), profileWrite, a.updateProfile)
-	appcore.Register(a.API, op("POST", "/api/v1/profile/closure", "requestClosure"), write, a.requestClosure)
-	appcore.Register(a.API, op("DELETE", "/api/v1/profile/closure", "cancelClosure"), write, a.cancelClosure)
-	appcore.Register(a.API, op("GET", "/api/v1/users/{username}", "publicProfile"), public, func(ctx context.Context, in *usernameInput) (*output[sqlc.PublicProfileRow], error) {
-		row, err := a.Queries().PublicProfile(ctx, in.Username)
-		return &output[sqlc.PublicProfileRow]{row}, appcore.ResourceError(err)
+	a.appealRoutes()
+	appcore.Register(a.API, op("GET", "/api/v1/profile/closure", "getClosure"), exitPolicy, func(ctx context.Context, _ *struct{}) (*output[closureStatus], error) {
+		r, err := a.Queries().ClosureStatus(ctx, appcore.Current(ctx).ID)
+		if err != nil {
+			return nil, appcore.ResourceError(err)
+		}
+		st := closureStatus{Status: r.Status}
+		if r.ClosureRequestedAt.Valid {
+			st.RequestedAt = &r.ClosureRequestedAt.Time
+		}
+		if r.ClosureEffectiveAt.Valid {
+			st.EffectiveAt = &r.ClosureEffectiveAt.Time
+		}
+		return &output[closureStatus]{st}, nil
 	})
+	appcore.Register(a.API, op("POST", "/api/v1/profile/closure", "requestClosure"), exitPolicy, a.requestClosure)
+	appcore.Register(a.API, op("DELETE", "/api/v1/profile/closure", "cancelClosure"), exitPolicy, a.cancelClosure)
+	appcore.Register(a.API, op("GET", "/api/v1/users/{username}", "publicProfile"), public, a.publicProfile)
 	appcore.Register(a.API, attachment.ImageOperation("/api/v1/users/{username}/avatar", "getUserAvatar"), public, a.serveUserAvatar)
+}
+
+type PublicProfileRow struct {
+	sqlc.PublicProfileRow
+	appcore.PublicProfileFacts
+}
+
+func (a *routes) publicProfile(ctx context.Context, in *usernameInput) (*output[PublicProfileRow], error) {
+	var result PublicProfileRow
+	err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+		q := sqlc.New(tx)
+		uid, err := q.PublicProfileSubject(ctx, in.Username)
+		if err != nil {
+			return err
+		}
+		row, err := q.PublicProfile(ctx, in.Username)
+		if err != nil {
+			return err
+		}
+		result.PublicProfileRow = row
+		if row.PreferredSchool == "" || !row.ShowBadge && !row.ShowDepartment && !row.ShowGrade {
+			return nil
+		}
+		facts, err := a.PublicProfileFacts(ctx, tx, uid, row.PreferredSchool)
+		if err != nil {
+			return err
+		}
+		if row.ShowBadge {
+			result.Badge = facts.Badge
+		}
+		if row.ShowDepartment {
+			result.Department = facts.Department
+		}
+		if row.ShowGrade {
+			result.Grade = facts.Grade
+		}
+		return nil
+	})
+	return &output[PublicProfileRow]{result}, appcore.ResourceError(err)
 }

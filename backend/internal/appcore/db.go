@@ -25,7 +25,7 @@ import (
 
 type Config struct {
 	// StorageRoot selects an isolated local store. Empty uses the configured driver.
-	StorageRoot                                                     string
+	StorageRoot, SSOOrigin                                          string
 	DatabaseURL, RuntimeRole, Addr, Origins, CursorKey              string
 	WebhookSecretKey, WebhookSecretKeysPrev                         string
 	TrustedProxies                                                  string
@@ -48,6 +48,7 @@ func Env() Config {
 		RuntimeRole:           os.Getenv("STUHELPER_RUNTIME_ROLE"),
 		Addr:                  os.Getenv("STUHELPER_ADDR"),
 		Origins:               os.Getenv("STUHELPER_ORIGINS"),
+		SSOOrigin:             strings.TrimSpace(os.Getenv("STUHELPER_SSO_ORIGIN")),
 		CursorKey:             os.Getenv("STUHELPER_CURSOR_KEY"),
 		WebhookSecretKey:      strings.TrimSpace(os.Getenv("STUHELPER_WEBHOOK_SECRET_KEY")),
 		WebhookSecretKeysPrev: strings.TrimSpace(os.Getenv("STUHELPER_WEBHOOK_SECRET_KEYS_PREV")),
@@ -128,6 +129,9 @@ func ValidateConfig(c Config) error {
 	if c.DatabaseURL == "" || len(c.CursorKey) < 32 || c.RuntimeRole == "" {
 		return fmt.Errorf("database URL, runtime role and 32-byte cursor key required")
 	}
+	if err := c.ValidateSSOOrigin(); err != nil {
+		return err
+	}
 	if err := c.ValidateWebhookSecretKeys(); err != nil {
 		return err
 	}
@@ -169,6 +173,16 @@ func (c Config) ValidateWebhookSecretKeys() error {
 
 func localHost(host string) bool {
 	return host == "localhost" || host == "127.0.0.1" || host == "::1"
+}
+
+func (c Config) ValidateSSOOrigin() error {
+	if c.SSOOrigin == "" {
+		return nil
+	}
+	if _, err := (Config{Origins: c.SSOOrigin}).SecureOrigins(); err != nil || strings.ContainsAny(c.SSOOrigin, ",?#") {
+		return errors.New("invalid STUHELPER_SSO_ORIGIN")
+	}
+	return nil
 }
 
 // Only an entirely local HTTP setup may use non-Secure cookies.

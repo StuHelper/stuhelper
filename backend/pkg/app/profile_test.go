@@ -116,14 +116,14 @@ func TestConsentAndProfile(t *testing.T) {
 	if member.do("GET", "profile/me", "", 200).Header().Get("ETag") == "" {
 		t.Fatal("no private validator")
 	}
-	member.do("PATCH", "profile/me", `{"username":"bad name"}`, 422)
-	member.do("PATCH", "profile/me", `{"username":"admin"}`, 409)
-	profile := decode[identity.Profile](t, member.do("PATCH", "profile/me", `{"username":"reader","display_name":"Reader","avatar_url":"https://example.org/avatar","bio":"About","preferred_school":"east","preferred_locale":"fr-FR"}`, 200))
+	member.do("PATCH", "profile/me", `{"expected_revision":1,"username":"bad name"}`, 422)
+	member.do("PATCH", "profile/me", `{"expected_revision":1,"username":"admin"}`, 409)
+	profile := decode[identity.Profile](t, member.do("PATCH", "profile/me", `{"expected_revision":1,"username":"reader","display_name":"Reader","avatar_url":"https://example.org/avatar","bio":"About","preferred_school":"east","preferred_locale":"fr-FR"}`, 200))
 	if profile.Username != "reader" || profile.PreferredLocale != "fr-FR" || profile.UsernameChangedAt == nil || !profile.Privacy.ShowAvatar || !profile.Privacy.ShowBio || !profile.Privacy.ShowSchool {
 		t.Fatal(profile)
 	}
 	// Rename cooldown returns 429 rate_limited (distinct from duplicate username 409) and never pollutes audit_logs.
-	cooldownResp := member.do("PATCH", "profile/me", `{"username":"again"}`, 429)
+	cooldownResp := member.do("PATCH", "profile/me", `{"expected_revision":2,"username":"again"}`, 429)
 	if decode[Problem](t, cooldownResp).Code != "rate_limited" {
 		t.Fatal(cooldownResp.Body.String())
 	}
@@ -143,7 +143,7 @@ func TestConsentAndProfile(t *testing.T) {
 		t.Fatal(fields)
 	}
 	// Partial privacy PATCH updates only provided flags without resetting untouched keys.
-	member.do("PATCH", "profile/me", `{"privacy_settings":{"show_avatar":false}}`, 200)
+	member.do("PATCH", "profile/me", `{"expected_revision":2,"privacy_settings":{"show_avatar":false}}`, 200)
 	hiddenAvatar := anon.do("GET", "users/reader", "", 200)
 	hiddenFields := decode[map[string]any](t, hiddenAvatar)
 	if hiddenAvatar.Header().Get("ETag") == public.Header().Get("ETag") || hiddenFields["avatar_url"] != "" || hiddenFields["bio"] != "About" || hiddenFields["preferred_school"] != "east" {

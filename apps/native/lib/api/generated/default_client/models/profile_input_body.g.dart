@@ -15,18 +15,21 @@ ProfileInputBody _$ProfileInputBodyFromJson(Map<String, dynamic> json) {
       'bio',
       'clear_avatar',
       'display_name',
+      'expected_revision',
       'group_card_consent',
       'preferred_locale',
       'preferred_school',
       'privacy_settings',
       'username',
     ],
+    requiredKeys: const ['expected_revision'],
     disallowNullValues: const [
       'avatar_asset_id',
       'avatar_url',
       'bio',
       'clear_avatar',
       'display_name',
+      'expected_revision',
       'group_card_consent',
       'preferred_locale',
       'preferred_school',
@@ -40,6 +43,9 @@ ProfileInputBody _$ProfileInputBodyFromJson(Map<String, dynamic> json) {
     bio: json['bio'] as String?,
     clearAvatar: json['clear_avatar'] as bool?,
     displayName: json['display_name'] as String?,
+    expectedRevision: ProfileInputBody._read_expectedRevision(
+      json['expected_revision'],
+    ),
     groupCardConsent: json['group_card_consent'] == null
         ? null
         : GroupCardConsentPatch.fromJson(
@@ -65,6 +71,9 @@ Map<String, dynamic> _$ProfileInputBodyToJson(ProfileInputBody instance) =>
       'bio': ?instance.bio,
       'clear_avatar': ?instance.clearAvatar,
       'display_name': ?instance.displayName,
+      'expected_revision': ?ProfileInputBody._write_expectedRevision(
+        instance.expectedRevision,
+      ),
       'group_card_consent': ?instance.groupCardConsent?.toJson(),
       'preferred_locale': ?ProfileInputBody._write_preferredLocale(
         instance.preferredLocale,

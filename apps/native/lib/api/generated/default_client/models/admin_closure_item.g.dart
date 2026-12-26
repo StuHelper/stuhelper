@@ -11,6 +11,8 @@ AdminClosureItem _$AdminClosureItemFromJson(Map<String, dynamic> json) {
     json,
     allowedKeys: const [
       'actionable',
+      'closure_blocked_at',
+      'closure_blocked_reason',
       'closure_effective_at',
       'closure_requested_at',
       'display_name',
@@ -29,6 +31,8 @@ AdminClosureItem _$AdminClosureItemFromJson(Map<String, dynamic> json) {
     ],
     disallowNullValues: const [
       'actionable',
+      'closure_blocked_at',
+      'closure_blocked_reason',
       'closure_effective_at',
       'closure_requested_at',
       'display_name',
@@ -40,6 +44,10 @@ AdminClosureItem _$AdminClosureItemFromJson(Map<String, dynamic> json) {
   );
   return AdminClosureItem(
     actionable: json['actionable'] as bool,
+    closureBlockedAt: AdminClosureItem._read_closureBlockedAt(
+      json['closure_blocked_at'],
+    ),
+    closureBlockedReason: json['closure_blocked_reason'] as String?,
     closureEffectiveAt: AdminClosureItem._read_closureEffectiveAt(
       json['closure_effective_at'],
     ),
@@ -57,6 +65,10 @@ AdminClosureItem _$AdminClosureItemFromJson(Map<String, dynamic> json) {
 Map<String, dynamic> _$AdminClosureItemToJson(AdminClosureItem instance) =>
     <String, dynamic>{
       'actionable': instance.actionable,
+      'closure_blocked_at': ?AdminClosureItem._write_closureBlockedAt(
+        instance.closureBlockedAt,
+      ),
+      'closure_blocked_reason': ?instance.closureBlockedReason,
       'closure_effective_at': ?AdminClosureItem._write_closureEffectiveAt(
         instance.closureEffectiveAt,
       ),

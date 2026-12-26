@@ -220,9 +220,12 @@ func InsertOIDCUser(ctx context.Context, tx pgx.Tx, q *sqlc.Queries, issuer, sub
 		if err != nil {
 			return pgtype.UUID{}, err
 		}
-		id, err := q.WithTx(sp).RegisterIdentity(ctx, sqlc.RegisterIdentityParams{Username: candidate, DisplayName: display, AvatarUrl: avatar, Issuer: issuer, Subject: subject})
+		id, err := q.WithTx(sp).RegisterIdentity(ctx, sqlc.RegisterIdentityParams{Username: candidate, Issuer: issuer, Subject: subject})
 		if err == nil {
-			return id, sp.Commit(ctx)
+			_, err = applyProfileChange(ctx, sp, sqlc.UpdateProfileParams{Uid: id.String()}, ProfileCandidate{ExpectedRevision: 1, DisplayName: &display, AvatarURL: &avatar}, true, 0)
+			if err == nil {
+				return id, sp.Commit(ctx)
+			}
 		}
 		if rbErr := sp.Rollback(ctx); rbErr != nil {
 			return pgtype.UUID{}, errors.Join(err, rbErr)
