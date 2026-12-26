@@ -127,12 +127,17 @@ export function useUpdatePreferences() {
 }
 
 export function targetRoute(
-  n: Pick<Notification, 'target_status' | 'target_kind' | 'target_id' | 'target_code'>,
+  n: Pick<Notification, 'target_status' | 'target_kind' | 'target_id' | 'target_code'> & Partial<Pick<Notification, 'params'>>,
 ) {
   if (n.target_status === 'unavailable') return null
   const owner = n.target_status === 'owner_only'
   const code = n.target_code
   switch (n.target_kind) {
+    case 'wiki_page': {
+      const school = n.params?.school
+      return !owner && school && /^[a-z0-9][a-z0-9-]{1,47}$/.test(school) && /^[1-9]\d{9}$/.test(code)
+        ? '/schools/' + school + '/wiki/p/' + code : null
+    }
     case 'role_binding':
       return '/me'
     case 'account':

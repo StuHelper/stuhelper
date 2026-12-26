@@ -193,7 +193,24 @@ func mySubmission(ctx context.Context, q *sqlc.Queries, in WikiPrivatePath) (Wik
 	return app.DecodeRow[WikiSubmission](q.WikiSubmission(ctx, sqlc.WikiSubmissionParams{School: in.School, ID: in.ID, Uid: app.Current(ctx).ID}))
 }
 func (r routes) getSubmission(ctx context.Context, in *WikiPrivatePath) (*output[WikiSubmission], error) {
-	return reply(mySubmission(ctx, r.Queries(), *in))
+	var out WikiSubmission
+	err := r.snapshot(ctx, func(tx pgx.Tx) error {
+		q := sqlc.New(tx)
+		var err error
+		out, err = mySubmission(ctx, q, *in)
+		if err != nil {
+			return err
+		}
+		images, err := q.WikiPrivateImages(ctx, sqlc.WikiPrivateImagesParams{School: in.School, Uid: app.Current(ctx).ID, Submission: in.ID})
+		if err != nil {
+			return err
+		}
+		for _, img := range images {
+			out.ImageIDs = append(out.ImageIDs, img.AssetID)
+		}
+		return nil
+	})
+	return reply(out, err)
 }
 
 type withdrawInput struct {

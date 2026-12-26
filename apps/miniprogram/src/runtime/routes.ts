@@ -1,4 +1,4 @@
-import type { RouteMeta } from '@stuhelper/client-core'
+import { queueGrant, type RouteMeta } from '@stuhelper/client-core'
 import { session } from './session'
 import { t } from './i18n'
 import {
@@ -70,7 +70,7 @@ export function allowed(route: string) {
     (!capability || session.capabilities.includes(capability)) &&
     (!permission ||
       !!p?.is_super_admin ||
-      !!p?.grants?.some((g) => g.permission === permission && g.group_id === '*'))
+      !!p?.grants?.some((g) => g.permission === permission && (g.group_id === '*' || queueGrant(g))))
   )
 }
 export const menu = (names: AnyRoute[]) =>

@@ -63,7 +63,8 @@ UPDATE platform.moderation_tasks SET state='failed',decision_action='removed',up
 
 -- name: WikiPatrol :one
 WITH pending AS MATERIALIZED (
- SELECT v.id,v.short_code,v.title,v.section_id,v.campus_slug AS campus,v.active_revision_id AS revision_id,v.published_at,p.revision AS page_revision
+ SELECT v.id,v.short_code,v.title,v.section_id,v.campus_slug AS campus,v.active_revision_id AS revision_id,v.published_at,p.revision AS page_revision,
+ EXISTS (SELECT FROM core.wiki_credits a WHERE a.revision_id=v.active_revision_id AND a.author_id=sqlc.arg(actor)::text::uuid) AS own_revision
  FROM core.visible_wiki_pages v JOIN core.wiki_pages p ON p.id=v.id JOIN core.wiki_controls x ON x.revision_id=v.active_revision_id
  WHERE v.school_slug=sqlc.arg(school) AND x.checked_at IS NULL AND NOT x.suppressed
  AND (sqlc.arg(section)::text='' OR v.section_id=nullif(sqlc.arg(section),'')::uuid)

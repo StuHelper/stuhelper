@@ -26,6 +26,7 @@ func (r routes) registerGovernance() {
 	app.Register(r.API, app.Operation{Method: "GET", Path: adminBase + "/sections", OperationID: "listAdminWikiSections"}, structure, r.adminSections)
 	app.Register(r.API, app.Operation{Method: "POST", Path: adminBase + "/sections", OperationID: "createAdminWikiSection"}, structure, r.createSection)
 	app.Register(r.API, app.Operation{Method: "PATCH", Path: adminBase + "/sections/{id}", OperationID: "updateAdminWikiSection"}, structure, r.updateSection)
+	app.Register(r.API, app.Operation{Method: "GET", Path: adminPath + "/placement", OperationID: "getAdminWikiPlacement"}, structure, r.placement)
 	app.Register(r.API, app.Operation{Method: "POST", Path: adminPath + "/move", OperationID: "moveAdminWikiPage"}, structure, r.move)
 	app.Register(r.API, app.Operation{Method: "POST", Path: adminPath + "/remove", OperationID: "removeAdminWikiPage"}, structure, r.remove)
 }
@@ -41,6 +42,7 @@ func (in *patrolInput) Restrict(grants []app.Grant, permission string) bool {
 }
 
 type WikiPendingPage struct {
+	Own        bool      `json:"own_revision"`
 	ID         string    `json:"id" format:"uuid"`
 	Section    string    `json:"section_id" format:"uuid"`
 	Campus     string    `json:"campus"`

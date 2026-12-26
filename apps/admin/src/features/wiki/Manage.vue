@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Alert, Button, Card, Input, Space, Table, Tag } from 'ant-design-vue'
+import { Alert, Button, Card, Input, Space, Table, Tag, Tabs, TabPane } from 'ant-design-vue'
 import { errorCode, useDebouncedValue, useFormat, useRuntime, useSchoolScope } from '@stuhelper/vue-core'
 import AdminPage from '../../shared/ui/AdminPage.vue'
 import LoadState from '../../shared/ui/LoadState.vue'
 import { stateColor } from '../../shared/ui/state-color'
 import { useWikiBrowse, useWikiPage, type Action, type Revision } from './api'
+import WikiPatrol from './WikiPatrol.vue'
 import WikiActionDialog from './WikiActionDialog.vue'
 
 const { t, locale } = useI18n()
@@ -35,10 +36,13 @@ const section = computed(() => {
 const impact = computed(() => t('wiki.impact', {
   direct: page.value?.visible_direct_children, total: page.value?.visible_descendants,
 }))
+const tab = ref('pages')
+const receipt = ref('')
 const conflict = ref(false)
 const dialog = shallowRef<{ action: Action; revision?: Revision }>()
 watch([school, sessionEpoch], () => {
   q.value = input.value = code.value = ''
+  receipt.value = ''
   conflict.value = false
   dialog.value = undefined
 }, { flush: 'sync' })
@@ -46,12 +50,14 @@ watch(page, () => (dialog.value = undefined), { flush: 'sync' })
 
 function select(value: string) {
   if (!/^[1-9]\d{9}$/.test(value)) return
+  receipt.value = ''
   conflict.value = false
   input.value = value
   if (code.value === value) void detail.refetch()
   else code.value = value
 }
-function refresh(stale: boolean) {
+function refresh(stale: boolean, message?: string) {
+  receipt.value = message || ''
   dialog.value = undefined
   conflict.value = stale
   void detail.refetch()
@@ -66,14 +72,16 @@ const columns = computed(() => [
   { key: 'suppressed', title: t('wiki.suppression') },
   { key: 'checked', title: t('wiki.checkedAt') },
   { dataIndex: 'checked_from_revision_id', title: t('wiki.checkedFrom') },
-  { key: 'actions', title: t('page.common.operation'), fixed: 'right' as const, width: 218 },
+  { key: 'actions', title: t('page.common.operation'), fixed: 'right' as const, width: 310 },
 ])
 </script>
 
 <template>
   <AdminPage :title="t('wiki.title')">
     <Alert v-if="!school" type="info" show-icon :message="t('wiki.selectSchool')" />
-    <div v-else class="grid min-w-0 gap-4">
+    <Tabs v-else v-model:active-key="tab" destroy-inactive-tab-pane>
+      <TabPane key="pages" :tab="t('wiki.pages')">
+      <div class="grid min-w-0 gap-4">
       <form class="flex flex-wrap items-center gap-2" @submit.prevent="select(input.trim())">
         <Input v-model:value="input" name="short_code" inputmode="numeric" class="max-w-56"
           :maxlength="10" :placeholder="t('wiki.code')" :aria-label="t('wiki.code')" />
@@ -98,6 +106,7 @@ const columns = computed(() => [
           </LoadState>
         </Card>
         <div v-if="code" class="grid min-w-0 gap-3">
+          <Alert v-if="receipt" show-icon type="success" :message="receipt" />
           <Alert v-if="conflict" show-icon type="warning" role="alert" :message="t('wiki.conflict')" />
           <LoadState :status="detail.error.value ? 'error' : page ? 'ready' : 'loading'"
             :error="errorCode(detail.error.value)" @retry="detail.refetch()">
@@ -105,15 +114,17 @@ const columns = computed(() => [
               <div class="grid min-w-0 gap-3">
                 <Space wrap>
                   <code>{{ page.short_code }}</code>
-                  <Tag :color="stateColor(page.state)">{{ t('resources.' + page.state) }}</Tag>
+                  <Tag :color="stateColor(page.state)">{{ t('wiki.state.' + page.state) }}</Tag>
                   <span>{{ t('wiki.section') }} · {{ section }}</span>
                   <span>{{ t('scope.campus') }} · {{ page.campus || t('wiki.schoolWide') }}</span>
                   <span>{{ t('page.common.revisionValue', { value: page.revision }) }}</span>
                   <span v-if="active">{{ t('wiki.version') }} · {{ active.version_no }}</span>
                   <Tag>{{ page.ai_hold ? t('wiki.hold') : t('wiki.noHold') }}</Tag>
                 </Space>
-                <Alert show-icon type="info" :message="impact" />
-                <Space>
+                <p class="rounded border border-border p-3">{{ impact }}</p>
+                <Space wrap>
+                  <Tag>{{ t('wiki.' + page.protection) }}</Tag>
+                  <Button v-if="page.state !== 'removed'" @click="dialog = { action: 'protection' }">{{ t('wiki.protection') }}</Button>
                   <Button v-if="page.state === 'published'" danger @click="dialog = { action: 'hide' }">{{ t('wiki.hide') }}</Button>
                   <Button v-if="page.state === 'hidden' && active && !active.suppressed"
                     @click="dialog = { action: 'restore' }">{{ t('wiki.restore') }}</Button>
@@ -127,6 +138,8 @@ const columns = computed(() => [
                       {{ record.suppressed ? t('wiki.suppressed') : t('wiki.notSuppressed') }}
                     </Tag>
                     <Space v-else-if="column.key === 'actions'">
+                      <Button v-if="!record.suppressed && record.id !== page.active_revision_id && ['published', 'hidden'].includes(page.state)"
+                        size="small" @click="dialog = { action: 'rollback', revision: record as Revision }">{{ t('wiki.rollback') }}</Button>
                       <Button v-if="!record.suppressed" danger size="small"
                         @click="dialog = { action: 'suppress', revision: record as Revision }">{{ t('wiki.suppress') }}</Button>
                       <Button size="small" @click="dialog = { action: 'history', revision: record as Revision }">{{ t('wiki.history') }}</Button>
@@ -139,6 +152,11 @@ const columns = computed(() => [
         </div>
       </div>
     </div>
+      </TabPane>
+      <TabPane key="patrol" :tab="t('wiki.patrol')">
+        <WikiPatrol :key="school + sessionEpoch" :school="school" :sections="tree.data.value?.sections || []" />
+      </TabPane>
+    </Tabs>
     <WikiActionDialog v-if="dialog && page" :page="page" v-bind="dialog" :impact="impact"
       @close="dialog = undefined" @refresh="refresh" />
   </AdminPage>

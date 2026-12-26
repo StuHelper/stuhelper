@@ -12,6 +12,7 @@ WikiPendingPage _$WikiPendingPageFromJson(Map<String, dynamic> json) {
     allowedKeys: const [
       'campus',
       'id',
+      'own_revision',
       'page_revision',
       'published_at',
       'revision_id',
@@ -22,6 +23,7 @@ WikiPendingPage _$WikiPendingPageFromJson(Map<String, dynamic> json) {
     requiredKeys: const [
       'campus',
       'id',
+      'own_revision',
       'page_revision',
       'published_at',
       'revision_id',
@@ -32,6 +34,7 @@ WikiPendingPage _$WikiPendingPageFromJson(Map<String, dynamic> json) {
     disallowNullValues: const [
       'campus',
       'id',
+      'own_revision',
       'page_revision',
       'published_at',
       'revision_id',
@@ -43,6 +46,7 @@ WikiPendingPage _$WikiPendingPageFromJson(Map<String, dynamic> json) {
   return WikiPendingPage(
     campus: json['campus'] as String,
     id: json['id'] as String,
+    ownRevision: json['own_revision'] as bool,
     pageRevision: WikiPendingPage._read_pageRevision(json['page_revision']),
     publishedAt: WikiPendingPage._read_publishedAt(json['published_at']),
     revisionId: json['revision_id'] as String,
@@ -57,6 +61,7 @@ Map<String, dynamic> _$WikiPendingPageToJson(
 ) => <String, dynamic>{
   'campus': instance.campus,
   'id': instance.id,
+  'own_revision': instance.ownRevision,
   'page_revision': ?WikiPendingPage._write_pageRevision(instance.pageRevision),
   'published_at': ?WikiPendingPage._write_publishedAt(instance.publishedAt),
   'revision_id': instance.revisionId,

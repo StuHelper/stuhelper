@@ -6,6 +6,7 @@ import { Alert, Button, Drawer, Empty, Select, Spin } from 'ant-design-vue'
 import { useErrorText, useRuntime, useScopedQuery } from '@stuhelper/vue-core'
 import { useFilter } from '../../shared/scope'
 import { useModerationPages, useQueueSummary, type Task } from './api'
+import WikiSectionFilter from '../wiki/WikiSectionFilter.vue'
 import TriageCard from './TriageCard.vue'
 
 const { t } = useI18n()
@@ -17,6 +18,7 @@ const selected = useFilter()
 const scope = computed(() => ({
   school: selected.value.school === '*' ? '' : selected.value.school,
   campus: selected.value.campus === '*' ? undefined : selected.value.campus,
+  group_id: selected.value.module === 'wiki' && selected.value.group_id.startsWith('wiki.') ? selected.value.group_id : undefined,
   module: selected.value.module === '*' ? undefined : selected.value.module,
 }))
 const locked = ref(false)
@@ -24,6 +26,7 @@ const filters = ref(false)
 const school = ref('')
 const campus = ref<string>()
 const module = ref<string>()
+const group = ref('')
 const index = ref(0)
 const notice = ref('')
 const { data: schools } = useScopedQuery(
@@ -42,7 +45,7 @@ const rows = useModerationPages(
     q: '',
   }),
 )
-const summary = useQueueSummary(() => ({ ...scope.value, module: undefined }))
+const summary = useQueueSummary(() => scope.value)
 const tasks = computed(
   () =>
     rows.data.value?.pages
@@ -74,16 +77,18 @@ function openFilters() {
   school.value = scope.value.school
   campus.value = scope.value.campus
   module.value = scope.value.module
+  group.value = scope.value.group_id ?? ''
   filters.value = true
 }
 function resetSchoolFilters() {
   campus.value = undefined
   module.value = undefined
+  group.value = ''
 }
 function apply() {
   filters.value = false
   void router.replace({
-    query: { school: school.value, campus: campus.value, module: module.value },
+    query: { school: school.value, campus: campus.value, module: module.value, group_id: module.value === 'wiki' ? group.value || '*' : undefined },
   })
 }
 async function move(step: number) {
@@ -169,6 +174,7 @@ async function reload(conflict = false) {
         <label>{{ t('page.moderation.module') }}</label>
         <Select
           v-model:value="module"
+          @change="group = ''"
           allow-clear
           :aria-label="t('page.moderation.module')"
           :options="
@@ -178,6 +184,7 @@ async function reload(conflict = false) {
             }))
           "
         />
+        <WikiSectionFilter v-if="module === 'wiki' && school" v-model="group" :school="school" />
         <Button html-type="submit" type="primary" :disabled="!school">{{
           t('page.moderation.applyFilters')
         }}</Button>

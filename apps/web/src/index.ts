@@ -189,6 +189,21 @@ export function createWebApp(options: AppOptions = {}) {
         meta: { title: 'wiki.title', section: 'wiki', member: true, capability: 'wiki' },
       },
       {
+        path: '/schools/:school([a-z0-9][a-z0-9-]{1,47})/wiki/new',
+        component: () => import('./features/wiki/WikiEditorView.vue'),
+        meta: { title: 'wiki.new', section: 'wiki', member: true, capability: 'wiki' },
+      },
+      {
+        path: '/schools/:school([a-z0-9][a-z0-9-]{1,47})/wiki/p/:code([1-9]\\d{9})/edit',
+        component: () => import('./features/wiki/WikiEditorView.vue'),
+        meta: { title: 'wiki.edit', section: 'wiki', member: true, capability: 'wiki' },
+      },
+      {
+        path: '/schools/:school([a-z0-9][a-z0-9-]{1,47})/wiki/p/:code([1-9]\\d{9})/history',
+        component: () => import('./features/wiki/WikiHistoryView.vue'),
+        meta: { title: 'wiki.history', section: 'wiki', member: true, capability: 'wiki' },
+      },
+      {
         path: '/schools/:school([a-z0-9][a-z0-9-]{1,47})/wiki/p/:code([1-9]\\d{9})/:slug?',
         component: () => import('./features/wiki/WikiPageView.vue'),
         meta: { title: 'wiki.title', section: 'wiki', member: true, capability: 'wiki' },

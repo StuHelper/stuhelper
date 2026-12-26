@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -217,7 +218,7 @@ func TestWiki2Governance(t *testing.T) {
 	m.do("POST", admin+"/checks", check, 403)
 	a.grant("member", role, wikiScope("east", "main", "wiki."+p.Section.ID))
 	got := decode[wiki.WikiPatrol](t, m.do("GET", patrol+"?campus=main", "", 200))
-	if len(got.Items) != 1 || got.Items[0].RevisionID != v.RevisionID || len(got.Sections) != 1 || got.Sections[0].Count != 1 {
+	if len(got.Items) != 1 || got.Items[0].RevisionID != v.RevisionID || !got.Items[0].Own || len(got.Sections) != 1 || got.Sections[0].Count != 1 {
 		t.Fatal(got)
 	}
 	m.do("POST", admin+"/checks", check, 403)
@@ -260,8 +261,19 @@ func TestWiki2Governance(t *testing.T) {
 	sub = f.submit(m, f.change("next", 9, second.RevisionID))
 	f.mode("read_only", 1)
 	f.exec("UPDATE identity.users SET status='closing',closure_effective_at=now()+interval '2 days' WHERE username='member'")
+	work := decode[wiki.WikiWorkspace](t, m.do("GET", wikiBase+"me/workspace", "", 200))
+	if work.Mode != "read_only" ||
+		!slices.Contains(work.Items, wiki.WikiWork{ShortCode: p.ShortCode, Draft: d.ID}) ||
+		!slices.Contains(work.Items, wiki.WikiWork{ShortCode: p.ShortCode, Submission: sub.SubmissionID}) {
+		t.Fatal(work)
+	}
 	m.do("DELETE", wikiBase+"me/drafts/"+d.ID, "", 204)
 	m.do("POST", wikiBase+"me/submissions/"+sub.SubmissionID+"/withdraw", "", 200)
+	work = decode[wiki.WikiWorkspace](t, m.do("GET", wikiBase+"me/workspace", "", 200))
+	if slices.ContainsFunc(work.Items, func(item wiki.WikiWork) bool { return item.Draft == d.ID }) ||
+		!slices.Contains(work.Items, wiki.WikiWork{ShortCode: p.ShortCode, Submission: sub.SubmissionID, Decision: "withdrawn"}) {
+		t.Fatal(work)
+	}
 	f.count(1, `SELECT count(*) FROM platform.moderation_tasks WHERE id=$1 AND state='failed' AND search_text='' AND payload='{}'`, sub.TaskID)
 }
 
@@ -332,7 +344,7 @@ func TestWiki2Reports(t *testing.T) {
 	sub := f.submit(m, f.change("first", 1, f.rootPage.Revision.ID))
 	a.do("POST", decisionPath(sub.TaskID), wikiApprove, 200)
 	notice := findNotice(t, f.notices(m, ""), "wiki.submission_approved", 1)
-	if notice.TargetTitle != "Wiki edit" || notice.TargetCode != f.rootPage.ShortCode {
+	if notice.TargetTitle != "Wiki edit" || notice.TargetCode != f.rootPage.ShortCode || notice.Params.School != "east" {
 		t.Fatal(notice)
 	}
 	f.mode("read_only", 0)
@@ -355,7 +367,7 @@ func TestWiki2Reports(t *testing.T) {
 	}
 	notices := f.notices(m, "")
 	notice = findNotice(t, notices, "wiki.submission_approved", 1)
-	if notice.TargetTitle != "" || notice.TargetCode != "" || notice.TargetStatus != "unavailable" {
+	if notice.TargetTitle != "" || notice.TargetCode != "" || notice.TargetStatus != "unavailable" || notice.Params.School != "" {
 		t.Fatal(notice)
 	}
 	findNotice(t, notices, "wiki.report_resolved", 2)
@@ -415,4 +427,50 @@ func TestWiki2PrivateImagesAndReplay(t *testing.T) {
 	f.count(0, "SELECT count(*) FROM core.wiki_images WHERE asset_id=$1", asset.Asset)
 	f.count(1, "SELECT count(*) FROM core.media_blobs WHERE sha256=$1 AND ref_count=0", asset.SHA)
 	f.count(1, "SELECT count(*) FROM core.wiki_revision_images WHERE revision_id=$1", p.Revision.ID)
+}
+
+func TestWikiWorkspaceIsolationAndMerge(t *testing.T) {
+	t.Parallel()
+	f := wikiPages(t)
+	d := f.draft()
+	workspace := wikiBase + "me/workspace"
+	mine := decode[wiki.WikiWorkspace](t, f.member.do("GET", workspace, "", 200))
+	if len(mine.Items) != 1 || mine.Items[0].Draft != d.ID || mine.Mode != "review_required" {
+		t.Fatal(mine)
+	}
+	if got := decode[wiki.WikiWorkspace](t, f.root.do("GET", workspace, "", 200)); len(got.Items) != 0 {
+		t.Fatal(got)
+	}
+	f.grantWiki("wiki.moderate")
+	f.member.do("GET", f.admin()+"/placement", "", 403)
+	place := decode[wiki.WikiPlacement](t, f.root.do("GET", f.admin()+"/placement", "", 200))
+	if place.Section != f.rootPage.Section.ID || place.Revision != 1 || place.Direct != 1 {
+		t.Fatal(place)
+	}
+	f.mode("trusted_publish", 0)
+	live := f.submit(f.root, f.change("latest", 1, f.rootPage.Revision.ID))
+	if live.State != "published" {
+		t.Fatal(live)
+	}
+	save := func(id, markdown string, status int) string {
+		t.Helper()
+		body := fmt.Sprintf(`{"rebase_revision_id":%q,"expected_draft_revision":1,"title":"Merge","markdown":%q,"summary":"revision"}`, id, markdown)
+		return f.member.do("PUT", wikiBase+"me/drafts/"+d.ID, body, status).Body.String()
+	}
+	// A stale base must fail before checking or locking referenced assets.
+	missing := "![missing](wiki-asset://" + d.ID + ")"
+	stale := save(f.rootPage.Revision.ID, missing, 409)
+	if !strings.Contains(stale, "wiki_base_changed") {
+		t.Fatal(stale)
+	}
+	save(live.RevisionID, missing, 422)
+	save(live.RevisionID, "combined", 200)
+	sub := f.submit(f.member, fmt.Sprintf(`{"base_revision_id":%q,"expected_page_revision":2,"draft_id":%q,"expected_draft_revision":2}`, live.RevisionID, d.ID))
+	if sub.State != "waiting" {
+		t.Fatal(sub)
+	}
+	mine = decode[wiki.WikiWorkspace](t, f.member.do("GET", workspace, "", 200))
+	if len(mine.Items) != 1 || mine.Items[0].Submission != sub.SubmissionID {
+		t.Fatal(mine)
+	}
 }

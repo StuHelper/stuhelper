@@ -196,18 +196,19 @@ func (q *Queries) WikiPageWaiting(ctx context.Context, page string) (bool, error
 
 const wikiPatrol = `-- name: WikiPatrol :one
 WITH pending AS MATERIALIZED (
- SELECT v.id,v.short_code,v.title,v.section_id,v.campus_slug AS campus,v.active_revision_id AS revision_id,v.published_at,p.revision AS page_revision
+ SELECT v.id,v.short_code,v.title,v.section_id,v.campus_slug AS campus,v.active_revision_id AS revision_id,v.published_at,p.revision AS page_revision,
+ EXISTS (SELECT FROM core.wiki_credits a WHERE a.revision_id=v.active_revision_id AND a.author_id=$1::text::uuid) AS own_revision
  FROM core.visible_wiki_pages v JOIN core.wiki_pages p ON p.id=v.id JOIN core.wiki_controls x ON x.revision_id=v.active_revision_id
- WHERE v.school_slug=$1 AND x.checked_at IS NULL AND NOT x.suppressed
- AND ($2::text='' OR v.section_id=nullif($2,'')::uuid)
- AND ($3::text='' OR v.campus_slug=$3)
+ WHERE v.school_slug=$2 AND x.checked_at IS NULL AND NOT x.suppressed
+ AND ($3::text='' OR v.section_id=nullif($3,'')::uuid)
+ AND ($4::text='' OR v.campus_slug=$4)
  AND EXISTS (SELECT FROM platform.role_bindings b
   JOIN platform.role_permissions rp ON rp.role_id=b.role_id JOIN identity.users u ON u.id=b.user_id
-  WHERE u.id=$4::text::uuid AND u.status='active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>clock_timestamp())
+  WHERE u.id=$1::text::uuid AND u.status='active' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>clock_timestamp())
   AND rp.permission='wiki.moderate' AND b.module IN ('*','wiki') AND b.school IN ('*',v.school_slug)
   AND b.campus IN ('*',v.campus_slug) AND b.group_id IN ('*','wiki.'||v.section_id::text))
 ), entries AS (
- SELECT id, short_code, title, section_id, campus, revision_id, published_at, page_revision FROM pending WHERE $5::text='' OR (published_at,id)>($6::timestamptz,nullif($5,'')::uuid)
+ SELECT id, short_code, title, section_id, campus, revision_id, published_at, page_revision, own_revision FROM pending WHERE $5::text='' OR (published_at,id)>($6::timestamptz,nullif($5,'')::uuid)
  ORDER BY published_at,id LIMIT $7::int
 ), totals AS (
  SELECT section_id,count(*) AS pending_count,greatest(0,extract(epoch FROM now()-min(published_at))::bigint) AS oldest_wait_seconds
@@ -218,10 +219,10 @@ SELECT jsonb_build_object('items',coalesce((SELECT jsonb_agg(e ORDER BY e.publis
 `
 
 type WikiPatrolParams struct {
+	Actor    string             `json:"actor"`
 	School   string             `json:"school"`
 	Section  string             `json:"section"`
 	Campus   string             `json:"campus"`
-	Actor    string             `json:"actor"`
 	LastID   string             `json:"last_id"`
 	LastTime pgtype.Timestamptz `json:"last_time"`
 	PageSize int32              `json:"page_size"`
@@ -229,10 +230,10 @@ type WikiPatrolParams struct {
 
 func (q *Queries) WikiPatrol(ctx context.Context, arg WikiPatrolParams) ([]byte, error) {
 	row := q.db.QueryRow(ctx, wikiPatrol,
+		arg.Actor,
 		arg.School,
 		arg.Section,
 		arg.Campus,
-		arg.Actor,
 		arg.LastID,
 		arg.LastTime,
 		arg.PageSize,

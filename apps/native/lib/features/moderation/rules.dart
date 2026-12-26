@@ -1,5 +1,13 @@
 import '../../api/generated/api.dart';
 
+bool queueGrant(Grant g) =>
+    g.permission == 'moderation.decide' &&
+    (g.groupId == '*' ||
+        (g.school != '*' &&
+            g.module == 'wiki' &&
+            RegExp(r'^wiki\.[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$')
+                .hasMatch(g.groupId)));
+
 typedef Scope = ({String school, String campus, String module});
 
 bool allows(
@@ -102,6 +110,7 @@ extension Rights on CardTarget {
 
 bool needsCategory(String action, KindSpec? kind, String module) {
   if (kind == null && module == 'community') return false;
+  if (kind?.kind == 'wiki_submit' && action == 'approve') return false;
   if (kind != null &&
       kind.quickApprove.isNotEmpty &&
       kind.quickApprove == action) {

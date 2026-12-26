@@ -1,20 +1,23 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Alert, Button, Modal, Space } from 'ant-design-vue'
+import { Alert, Button, Input, Modal, Select, Space } from 'ant-design-vue'
 import { HttpError } from '@stuhelper/client-core'
 import { useErrorText, useFormat, useRuntime } from '@stuhelper/vue-core'
 import ReasonInput from '../../shared/ui/ReasonInput.vue'
 import { useWikiActions, type Action, type Restricted, type Revision, type WikiPage } from './api'
 
 const props = defineProps<{ page: WikiPage; action: Action; revision?: Revision; impact: string }>()
-const emit = defineEmits<{ close: []; refresh: [conflict: boolean] }>()
+const emit = defineEmits<{ close: []; refresh: [conflict: boolean, message?: string] }>()
 const { t } = useI18n()
 const { http, principal, sessionEpoch, denialEpoch } = useRuntime()
 const format = useFormat()
 const errorText = useErrorText()
 const operations = useWikiActions()
 const reason = ref('')
+const summary = ref('')
+const levels = ['open', 'trusted', 'reviewers'] as const
+const protection = ref(levels.find(level => level === props.page.protection) ?? 'open')
 const pending = ref(false)
 const error = ref('')
 const history = shallowRef<Restricted>()
@@ -49,6 +52,16 @@ async function submit() {
         history.value = result
         reason.value = ''
       }
+    } else if (action === 'rollback') {
+      if (!revision || !summary.value.trim()) return
+      const result = await operations.rollback(path, {
+        target_revision_id: revision.id, summary: summary.value.trim(), reason: reason.value.trim(),
+        expected_page_revision: page.revision,
+      })
+      if (!signal.aborted) emit('refresh', false, t(result.checked_from_revision_id ? 'wiki.inherited' : 'wiki.needsCheck'))
+    } else if (action === 'protection') {
+      await operations.protect(path, { protection: protection.value, reason: reason.value.trim(), expected_page_revision: page.revision })
+      if (!signal.aborted) emit('refresh', false)
     } else if (action !== 'history') {
       await operations.update(path, {
         action, reason: reason.value.trim(), revision_id: revision?.id, expected_page_revision: page.revision,
@@ -86,9 +99,14 @@ async function submit() {
       <Alert v-if="action === 'history'" type="warning" show-icon :message="t('wiki.audit')" />
       <Alert v-if="action === 'suppress'" type="warning" show-icon :message="t('wiki.suppressWarning')" />
       <Alert
-        v-if="action === 'hide' || (action === 'suppress' && page.active_revision_id === revision?.id)"
+        v-if="action === 'hide' || (action === 'suppress' && page.state === 'published' && page.active_revision_id === revision?.id)"
         type="warning" show-icon :message="impact" :description="t('wiki.nonCascade')"
       />
+      <label v-if="action === 'rollback'">{{ t('wiki.summary') }}
+        <Input v-model:value="summary" name="summary" :maxlength="300" required />
+      </label>
+      <Select data-testid="wiki-level" v-if="action === 'protection'" v-model:value="protection" :aria-label="t('wiki.protection')"
+        :options="levels.map(value => ({ value, label: t('wiki.' + value) }))" />
       <ReasonInput v-model="reason" />
       <Alert v-if="error" type="error" :message="error" role="alert" />
       <Space>

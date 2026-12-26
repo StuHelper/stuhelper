@@ -7,6 +7,7 @@ import '../features/community/posts.dart';
 import '../features/favorites/favorites.dart';
 import '../features/groups/groups.dart';
 import '../features/moderation/triage.dart';
+import '../features/moderation/rules.dart' show queueGrant;
 import '../features/notifications/inbox.dart';
 import '../features/resources/resources.dart';
 import '../features/reviews/editor.dart';
@@ -39,7 +40,7 @@ class AppRouteMeta {
     return p?.grants.any(
           (g) =>
               g.permission == permission &&
-              g.groupId == '*' &&
+              (g.groupId == '*' || (!globalScope && queueGrant(g))) &&
               (!globalScope ||
                   g.school == '*' && g.campus == '*' && g.module == '*'),
         ) ??
@@ -216,116 +217,118 @@ GoRouter createRouter(
   };
   Uri? afterConsent;
   return GoRouter(
-  initialLocation: '/campus',
-  overridePlatformDefaultLocation: true,
-  refreshListenable: s.navigation,
-  redirect: (context, state) {
-    final name = state.uri.pathSegments.firstOrNull;
-    final meta = allRoutes[name];
-    if (s.user == null) {
-      afterConsent = null;
-      if (meta?.member != false) return '/auth';
-    }
-    if (s.user?.consentRequired == true) {
-      if (name == 'consent' || name == 'legalReading') return null;
-      if (name != 'auth' && meta != null) afterConsent = state.uri;
-      return '/consent';
-    }
-    if (s.user != null && (name == 'auth' || name == 'consent')) {
-      final target = afterConsent;
-      afterConsent = null;
-      return target?.toString() ?? '/campus';
-    }
-    final school = state.uri.queryParameters['school'] ?? '';
-    if (meta == null || !meta.allows(s) || meta.school && school.isEmpty) {
-      return '/campus';
-    }
-    s.http.school = school;
-    return null;
-  },
-  routes: [
-    for (final entry in allRoutes.entries)
-      GoRoute(
-        path: '/${entry.key}',
-        builder: (c, state) {
-          final meta = entry.value;
-          if (entry.key == 'triage') return meta.view(c);
-          final school = state.uri.queryParameters['school'] ?? '';
-          final menu = s.user != null && !s.user!.consentRequired;
-          return Scaffold(
-            key: ValueKey((s.sessionEpoch, state.uri)),
-            appBar: AppBar(
-              title: Text(c.tr(meta.titleKey)),
-              actions: [
-                if (menu && entry.key != 'campus')
-                  IconButton(
-                    icon: const Icon(Icons.home_outlined),
-                    tooltip: c.tr('common.goHome'),
-                    onPressed: () => c.go(c.route('campus')),
-                  ),
-              ],
-            ),
-            drawer: !menu
-                ? null
-                : Drawer(
-                    child: SafeArea(
-                      child: ListView(
-                        children: [
-                          ListTile(
-                            leading: const Icon(Icons.school_outlined),
-                            title: Text(c.tr('brand.name')),
-                            subtitle: Text(school),
-                          ),
-                          const Divider(),
-                          for (final item in allRoutes.entries)
-                            if (item.value.menu &&
-                                item.value.allows(s) &&
-                                (!item.value.school || school.isNotEmpty))
-                              ListTile(
-                                selected: item.key == entry.key,
-                                title: Text(c.tr(item.value.titleKey)),
-                                onTap: () {
-                                  Navigator.of(c).pop();
-                                  if (item.key == 'triage') {
-                                    c.visit(item.key);
-                                  } else {
-                                    c.go(c.route(item.key));
-                                  }
-                                },
-                              ),
-                          for (final ext in extensions)
-                            for (final me in ext.meEntries)
-                              if ((me.capability == null ||
-                                      s.capabilities.contains(me.capability)) &&
-                                  allRoutes[me.routeName]?.menu != true &&
-                                  (allRoutes[me.routeName] == null ||
-                                      (allRoutes[me.routeName]!.allows(s) &&
-                                          (!allRoutes[me.routeName]!.school ||
-                                              school.isNotEmpty))))
+    initialLocation: '/campus',
+    overridePlatformDefaultLocation: true,
+    refreshListenable: s.navigation,
+    redirect: (context, state) {
+      final name = state.uri.pathSegments.firstOrNull;
+      final meta = allRoutes[name];
+      if (s.user == null) {
+        afterConsent = null;
+        if (meta?.member != false) return '/auth';
+      }
+      if (s.user?.consentRequired == true) {
+        if (name == 'consent' || name == 'legalReading') return null;
+        if (name != 'auth' && meta != null) afterConsent = state.uri;
+        return '/consent';
+      }
+      if (s.user != null && (name == 'auth' || name == 'consent')) {
+        final target = afterConsent;
+        afterConsent = null;
+        return target?.toString() ?? '/campus';
+      }
+      final school = state.uri.queryParameters['school'] ?? '';
+      if (meta == null || !meta.allows(s) || meta.school && school.isEmpty) {
+        return '/campus';
+      }
+      s.http.school = school;
+      return null;
+    },
+    routes: [
+      for (final entry in allRoutes.entries)
+        GoRoute(
+          path: '/${entry.key}',
+          builder: (c, state) {
+            final meta = entry.value;
+            if (entry.key == 'triage') return meta.view(c);
+            final school = state.uri.queryParameters['school'] ?? '';
+            final menu = s.user != null && !s.user!.consentRequired;
+            return Scaffold(
+              key: ValueKey((s.sessionEpoch, state.uri)),
+              appBar: AppBar(
+                title: Text(c.tr(meta.titleKey)),
+                actions: [
+                  if (menu && entry.key != 'campus')
+                    IconButton(
+                      icon: const Icon(Icons.home_outlined),
+                      tooltip: c.tr('common.goHome'),
+                      onPressed: () => c.go(c.route('campus')),
+                    ),
+                ],
+              ),
+              drawer: !menu
+                  ? null
+                  : Drawer(
+                      child: SafeArea(
+                        child: ListView(
+                          children: [
+                            ListTile(
+                              leading: const Icon(Icons.school_outlined),
+                              title: Text(c.tr('brand.name')),
+                              subtitle: Text(school),
+                            ),
+                            const Divider(),
+                            for (final item in allRoutes.entries)
+                              if (item.value.menu &&
+                                  item.value.allows(s) &&
+                                  (!item.value.school || school.isNotEmpty))
                                 ListTile(
-                                  selected: me.routeName == entry.key,
-                                  title: Text(c.tr(me.titleKey)),
+                                  selected: item.key == entry.key,
+                                  title: Text(c.tr(item.value.titleKey)),
                                   onTap: () {
                                     Navigator.of(c).pop();
-                                    c.go(c.route(me.routeName));
+                                    if (item.key == 'triage') {
+                                      c.visit(item.key);
+                                    } else {
+                                      c.go(c.route(item.key));
+                                    }
                                   },
                                 ),
-                          Run(c.tr('auth.logout'), s.logout),
-                        ],
+                            for (final ext in extensions)
+                              for (final me in ext.meEntries)
+                                if ((me.capability == null ||
+                                        s.capabilities.contains(
+                                          me.capability,
+                                        )) &&
+                                    allRoutes[me.routeName]?.menu != true &&
+                                    (allRoutes[me.routeName] == null ||
+                                        (allRoutes[me.routeName]!.allows(s) &&
+                                            (!allRoutes[me.routeName]!.school ||
+                                                school.isNotEmpty))))
+                                  ListTile(
+                                    selected: me.routeName == entry.key,
+                                    title: Text(c.tr(me.titleKey)),
+                                    onTap: () {
+                                      Navigator.of(c).pop();
+                                      c.go(c.route(me.routeName));
+                                    },
+                                  ),
+                            Run(c.tr('auth.logout'), s.logout),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-            body: SafeArea(
-              child: entry.key == 'legalReading'
-                  ? meta.view(c)
-                  : ListView(
-                      padding: const EdgeInsetsDirectional.all(16),
-                      children: [meta.view(c)],
-                    ),
-            ),
-          );
-        },
-      ),
-  ],
-);
+              body: SafeArea(
+                child: entry.key == 'legalReading'
+                    ? meta.view(c)
+                    : ListView(
+                        padding: const EdgeInsetsDirectional.all(16),
+                        children: [meta.view(c)],
+                      ),
+              ),
+            );
+          },
+        ),
+    ],
+  );
 }

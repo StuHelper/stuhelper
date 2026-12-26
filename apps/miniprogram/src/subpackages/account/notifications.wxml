@@ -21,7 +21,8 @@
     </view>
     <view wx:for="{{model.items}}" wx:key="id" class="card">
       <text class="title">{{msg['notifications.'+item.title_key]}}</text>
-      <text>{{item.target_title}}</text>
+      <text wx:if="{{item.target_status !== 'unavailable'}}">{{item.target_title}}</text>
+      <text wx:if="{{item.target_kind === 'wiki_page' && item.target_status === 'accessible'}}">{{msg['search.wikiUnavailable']}}</text>
       <text class="muted">{{item.created_at}}</text>
       <view class="row">
         <t-button data-action="read" bind:tap="act" size="small" wx:if="{{!item.read_at}}" data-id="{{item.id}}">{{msg['notifications.markRead']}}</t-button>

@@ -5,7 +5,7 @@ type Schema = components['schemas']
 export type WikiPage = Schema['AdminWikiPage']
 export type Revision = Schema['WikiHistoryEntry']
 export type Restricted = Schema['WikiRestrictedHistory']
-export type Action = Schema['VisibilityInputBody']['action'] | 'history'
+export type Action = Schema['VisibilityInputBody']['action'] | 'history' | 'rollback' | 'protection'
 type Path = paths['/api/v1/admin/schools/{school}/wiki/pages/{short_code}']['get']['parameters']['path']
 
 export function useWikiBrowse(school: () => string, query: () => string) {
@@ -53,6 +53,16 @@ export function useWikiActions() {
         params: request(path), body, signal,
       })
       return data!
+    },
+    async rollback(path: Path, body: Schema['RollbackInputBody']) {
+      return (await http.api().POST('/api/v1/admin/schools/{school}/wiki/pages/{short_code}/rollbacks', {
+        params: request(path), body,
+      })).data!
+    },
+    async protect(path: Path, body: Schema['ProtectionInputBody']) {
+      await http.api().PUT('/api/v1/admin/schools/{school}/wiki/pages/{short_code}/protection', {
+        params: request(path), body,
+      })
     },
     async update(path: Path, body: Schema['VisibilityInputBody']) {
       await http.api().POST('/api/v1/admin/schools/{school}/wiki/pages/{short_code}/visibility', {

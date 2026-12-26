@@ -40,7 +40,7 @@ VALUES (sqlc.arg(page)::text::uuid,sqlc.arg(uid)::text::uuid,nullif(sqlc.arg(bas
 RETURNING id::text;
 
 -- name: WikiSaveDraft :execrows
-UPDATE core.wiki_drafts SET title=sqlc.arg(title),slug=sqlc.arg(slug),markdown=sqlc.arg(markdown),summary=sqlc.arg(summary),
+UPDATE core.wiki_drafts SET base_revision_id=coalesce(nullif(sqlc.arg(rebase)::text,'')::uuid,base_revision_id),title=sqlc.arg(title),slug=sqlc.arg(slug),markdown=sqlc.arg(markdown),summary=sqlc.arg(summary),
  revision=revision+1,updated_at=now(),expires_at=now()+interval '30 days'
 WHERE id=sqlc.arg(id)::text::uuid AND owner_id=sqlc.arg(uid)::text::uuid AND revision=sqlc.arg(expected) AND expires_at>clock_timestamp();
 
@@ -165,3 +165,20 @@ WHERE s.slug=sqlc.arg(school) AND a.purpose='wiki_image' AND a.module='wiki' AND
   AND t.module='wiki' AND t.content_kind='wiki_submit' AND t.target_id=p.id AND t.school_id=p.school_id AND t.campus_id IS NOT DISTINCT FROM p.campus_id
   AND t.group_id='wiki.'||p.section_id::text AND p.state IN ('new','published')))
 ORDER BY a.id;
+
+-- name: WikiMyWork :many
+-- Only personal identifiers. Keep every live draft and pending proposal,
+-- then the most recent retained decisions.
+WITH mine AS (
+ SELECT p.short_code,d.id AS draft_id,NULL::uuid AS submission_id,'' AS decision_action,0 AS priority,d.updated_at
+ FROM core.wiki_drafts d JOIN core.wiki_pages p ON p.id=d.page_id JOIN core.schools s ON s.id=p.school_id
+ WHERE d.owner_id=sqlc.arg(uid)::text::uuid AND s.slug=sqlc.arg(school) AND d.expires_at>now()
+ UNION ALL
+ SELECT p.short_code,NULL,a.id,coalesce(t.decision_action,''),CASE WHEN t.state='waiting' THEN 1 ELSE 2 END,t.updated_at
+ FROM core.wiki_submissions a JOIN platform.moderation_tasks t ON t.id=a.task_id
+ JOIN core.wiki_pages p ON p.id=a.page_id JOIN core.schools s ON s.id=p.school_id
+ WHERE a.author_id=sqlc.arg(uid)::text::uuid AND s.slug=sqlc.arg(school)
+ AND (t.state='waiting' OR t.updated_at>now()-interval '30 days')
+)
+SELECT jsonb_build_object('short_code',short_code,'draft_id',draft_id,'submission_id',submission_id,'decision_action',decision_action)::jsonb
+FROM mine ORDER BY priority,updated_at DESC,short_code LIMIT 120;

@@ -52,9 +52,10 @@ export function useDirectModeration() {
 
 export type Task = Schema['Task']
 export type Decision = Schema['DecideInputBody']
-export type ModerationScope = { school: string; campus?: string; module?: string }
+export type ModerationScope = { school: string; campus?: string; module?: string; group_id?: string }
 export type ModerationFilter = {
   module: string
+  group_id?: string
   state: string
   content_kind: string
   category: string
@@ -65,11 +66,12 @@ export function isModerationScopeReady(mode: 'queue' | 'content', scope: Moderat
   return Boolean(scope.school || (mode === 'queue' && scope.module))
 }
 
-function queryScope(scope: ModerationScope) {
+export function queryScope(scope: ModerationScope) {
   return {
     school: scope.school || undefined,
     campus: scope.campus || undefined,
     module: scope.module || undefined,
+    group_id: scope.group_id || undefined,
   }
 }
 
@@ -141,7 +143,7 @@ export function useDecisionDetail(id: string, queue: boolean) {
           school: task.school,
           campus: task.campus || '*',
           module: task.module,
-          group_id: '*',
+          group_id: task.group_id,
         }
         if (
           principal.value?.is_super_admin ||

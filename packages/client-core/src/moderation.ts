@@ -20,13 +20,23 @@ export type Target = {
   pinned?: boolean
   locked?: boolean
   post_id?: string
+  section_id?: string
 }
-export type Module = 'reviews' | 'community' | 'resources' | 'groups'
+export type Module = 'reviews' | 'community' | 'resources' | 'groups' | 'wiki'
+
+export function wikiGroup(section?: string) {
+  return section && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(section)
+    ? 'wiki.' + section : undefined
+}
+export function queueGrant(g: Schema['Grant']) {
+  return g.permission === 'moderation.decide' && (g.group_id === '*' ||
+    (g.module === 'wiki' && g.school !== '*' && wikiGroup(g.group_id.slice(5)) === g.group_id))
+}
 export function allowsModeration(
   user: Schema['Principal'] | undefined,
   permission: string,
-  scope: { school: string; campus?: string; module: string },
-  groupId = '*',
+  scope: { school: string; campus?: string; module: string; group_id?: string; section_id?: string },
+  groupId = scope.group_id ?? (scope.module === 'wiki' ? wikiGroup(scope.section_id) : undefined) ?? '*',
 ) {
   return (
     !!user?.is_super_admin ||
@@ -48,11 +58,12 @@ export function access(user: Schema['Principal'] | undefined, module: Module, ta
       { school: target.school, campus: target.campus, module },
       groupId,
     )
+  const board = module === 'wiki' ? wikiGroup(target.section_id) : '*'
   const anonymous =
     module === 'reviews' ? target.signed === false : module === 'community' && target.anonymous
   return {
-    direct: allows(module + '.moderate', module === 'groups' ? target.id : '*'),
-    decide: allows('moderation.decide'),
+    direct: !!board && allows(module + '.moderate', module === 'groups' ? target.id : board),
+    decide: !!board && allows('moderation.decide', board),
     reveal:
       anonymous && allows(module + '.author.read')
         ? '/api/v1/admin/' +
@@ -69,6 +80,7 @@ export function access(user: Schema['Principal'] | undefined, module: Module, ta
 }
 
 export function directActions(module: Module, item: Target): Action[] {
+  if (module === 'wiki') return []
   if (item.state === 'withdrawn' || item.state === 'archived') return []
   if (item.state === 'removed') return ['restore']
   if (item.state === 'hidden') return ['restore', 'remove']
@@ -106,6 +118,7 @@ export async function moderate(
   const common = { expected_revision: input.revision, reason: input.reason }
   const body = { ...common, category: input.category, action: input.action as Decision['action'] }
   if (input.task) await api.POST('/api/v1/admin/moderation/tasks/{id}/decisions', { params, body })
+  else if (module === 'wiki') throw new TypeError('Wiki governance requires a page revision')
   else if (module === 'community')
     await api.POST(
       target.post_id

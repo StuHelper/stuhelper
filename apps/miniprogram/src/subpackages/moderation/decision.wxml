@@ -1,5 +1,5 @@
 <view class="card" wx:if="{{model.task}}">
-  <text class="muted">{{model.task.ticket_no}} · {{model.task.school}} · {{model.task.module}}</text>
+  <text class="muted">{{model.task.ticket_no}} · {{model.task.school}} · {{model.task.module === 'wiki' ? msg['wiki.'+model.task.content_kind] : model.task.module}}</text>
   <text class="title">{{model.task.preview.title}}</text>
   <text class="body">{{model.task.preview.body}}</text>
   <text class="before" wx:if="{{model.task.preview.original_body}}">− {{model.task.preview.original_body}}</text>
@@ -26,6 +26,6 @@
 <view class="actions" wx:if="{{model.task}}">
   <t-button data-action="previous" bind:tap="act" size="small" disabled="{{model.first || busy}}">{{msg['mp.previous']}}</t-button>
   <t-button data-action="skip" bind:tap="act" size="small" disabled="{{model.only || busy}}">{{msg['mp.skip']}}</t-button>
-  <t-button size="small" theme="primary" data-action="select" data-value="{{model.positive}}" bind:tap="act">{{msg['quick.'+model.positive]}}</t-button>
-  <t-button size="small" theme="danger" data-action="select" data-value="{{model.negative}}" bind:tap="act">{{msg['quick.'+model.negative]}}</t-button>
+  <t-button wx:if="{{model.positive}}" size="small" theme="primary" data-action="select" data-value="{{model.positive}}" bind:tap="act">{{msg['quick.'+model.positive]}}</t-button>
+  <t-button wx:if="{{model.negative}}" size="small" theme="danger" data-action="select" data-value="{{model.negative}}" bind:tap="act">{{msg['quick.'+model.negative]}}</t-button>
 </view>

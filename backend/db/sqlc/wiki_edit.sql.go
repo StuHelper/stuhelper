@@ -373,6 +373,49 @@ func (q *Queries) WikiMyReports(ctx context.Context, arg WikiMyReportsParams) ([
 	return items, nil
 }
 
+const wikiMyWork = `-- name: WikiMyWork :many
+WITH mine AS (
+ SELECT p.short_code,d.id AS draft_id,NULL::uuid AS submission_id,'' AS decision_action,0 AS priority,d.updated_at
+ FROM core.wiki_drafts d JOIN core.wiki_pages p ON p.id=d.page_id JOIN core.schools s ON s.id=p.school_id
+ WHERE d.owner_id=$1::text::uuid AND s.slug=$2 AND d.expires_at>now()
+ UNION ALL
+ SELECT p.short_code,NULL,a.id,coalesce(t.decision_action,''),CASE WHEN t.state='waiting' THEN 1 ELSE 2 END,t.updated_at
+ FROM core.wiki_submissions a JOIN platform.moderation_tasks t ON t.id=a.task_id
+ JOIN core.wiki_pages p ON p.id=a.page_id JOIN core.schools s ON s.id=p.school_id
+ WHERE a.author_id=$1::text::uuid AND s.slug=$2
+ AND (t.state='waiting' OR t.updated_at>now()-interval '30 days')
+)
+SELECT jsonb_build_object('short_code',short_code,'draft_id',draft_id,'submission_id',submission_id,'decision_action',decision_action)::jsonb
+FROM mine ORDER BY priority,updated_at DESC,short_code LIMIT 120
+`
+
+type WikiMyWorkParams struct {
+	Uid    string `json:"uid"`
+	School string `json:"school"`
+}
+
+// Only personal identifiers. Keep every live draft and pending proposal,
+// then the most recent retained decisions.
+func (q *Queries) WikiMyWork(ctx context.Context, arg WikiMyWorkParams) ([][]byte, error) {
+	rows, err := q.db.Query(ctx, wikiMyWork, arg.Uid, arg.School)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items [][]byte
+	for rows.Next() {
+		var column_1 []byte
+		if err := rows.Scan(&column_1); err != nil {
+			return nil, err
+		}
+		items = append(items, column_1)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const wikiPendingCounts = `-- name: WikiPendingCounts :one
 SELECT count(*) AS total,count(*) FILTER(WHERE a.page_id=$1::text::uuid) AS on_page
 FROM core.wiki_submissions a JOIN platform.moderation_tasks t ON t.id=a.task_id AND t.state='waiting'
@@ -583,12 +626,13 @@ func (q *Queries) WikiRetainedRevisionImage(ctx context.Context, arg WikiRetaine
 }
 
 const wikiSaveDraft = `-- name: WikiSaveDraft :execrows
-UPDATE core.wiki_drafts SET title=$1,slug=$2,markdown=$3,summary=$4,
+UPDATE core.wiki_drafts SET base_revision_id=coalesce(nullif($1::text,'')::uuid,base_revision_id),title=$2,slug=$3,markdown=$4,summary=$5,
  revision=revision+1,updated_at=now(),expires_at=now()+interval '30 days'
-WHERE id=$5::text::uuid AND owner_id=$6::text::uuid AND revision=$7 AND expires_at>clock_timestamp()
+WHERE id=$6::text::uuid AND owner_id=$7::text::uuid AND revision=$8 AND expires_at>clock_timestamp()
 `
 
 type WikiSaveDraftParams struct {
+	Rebase   string `json:"rebase"`
 	Title    string `json:"title"`
 	Slug     string `json:"slug"`
 	Markdown string `json:"markdown"`
@@ -600,6 +644,7 @@ type WikiSaveDraftParams struct {
 
 func (q *Queries) WikiSaveDraft(ctx context.Context, arg WikiSaveDraftParams) (int64, error) {
 	result, err := q.db.Exec(ctx, wikiSaveDraft,
+		arg.Rebase,
 		arg.Title,
 		arg.Slug,
 		arg.Markdown,

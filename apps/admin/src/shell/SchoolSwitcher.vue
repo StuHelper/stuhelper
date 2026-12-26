@@ -7,7 +7,7 @@ import { useRuntime, useSchoolScope } from '@stuhelper/vue-core'
 import { useAdminSchools } from '../features/academic/api'
 
 const { t } = useI18n()
-const { principal } = useRuntime()
+const { principal, router } = useRuntime()
 const route = useRoute()
 const school = useSchoolScope()
 const { data, refetch } = useAdminSchools()
@@ -92,7 +92,10 @@ function apply(value: unknown) {
     input.value = labelOf(school.value)
     return
   }
-  if (code !== school.value) school.value = code
+  if (code === school.value) return
+  if (route.meta.permission === 'moderation.decide' && route.query.module === 'wiki') {
+    void router.replace({ query: { ...route.query, school: code || undefined, group_id: undefined, campus: undefined, selected: undefined } })
+  } else school.value = code
   input.value = code === '*' ? '' : labelOf(code)
 }
 </script>

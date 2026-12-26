@@ -16,7 +16,7 @@ watch(image, () => (broken.value = false))
 <template>
   <img v-if="image && !broken" :src="image" :alt="alt" @error="broken = true" />
   <span v-else class="subtle" role="status">
-    {{ alt }} · {{ loading ? t('common.loading') : t('wiki.imageFailed') }}
+    {{ [alt, loading ? t('common.loading') : t('wiki.imageFailed')].filter(Boolean).join(' · ') }}
     <button v-if="path && (broken || failure)" type="button" class="btn btn-sm" @click="load">
       {{ t('common.retry') }}
     </button>

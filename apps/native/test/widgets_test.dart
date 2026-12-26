@@ -61,6 +61,29 @@ void mobile(WidgetTester tester) {
 }
 
 void main() {
+  test('Wiki queue grants retain the section boundary', () {
+    const id = 'wiki.00000000-1111-2222-3333-444444444444';
+    const grant = Grant(
+      permission: 'moderation.decide',
+      module: 'wiki',
+      school: 'east',
+      groupId: id,
+    );
+    const scope = (school: 'east', campus: '', module: 'wiki');
+    final user = principal(grants: [grant]);
+    expect(queueGrant(grant), isTrue);
+    expect(allows(user, grant.permission, scope, groupId: id), isTrue);
+    expect(allows(user, grant.permission, scope), isFalse);
+    expect(
+      allows(
+        user,
+        grant.permission,
+        scope,
+        groupId: 'wiki.00000000-1111-2222-3333-444444444445',
+      ),
+      isFalse,
+    );
+  });
   test('school, campus, module, group id and quick-approve semantics', () {
     const CardTarget group = (
       scope: (module: 'groups', school: 'east', campus: 'north'),

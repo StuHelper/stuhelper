@@ -37,14 +37,14 @@ afterEach(() => {
   document.cookie = 'stuhelper_csrf=; Max-Age=0; Path=/'
   vi.unstubAllGlobals()
 })
-function mount() {
+function mount(action: 'history' | 'rollback' = 'history') {
   const open = ref(true)
   let rt!: ReturnType<typeof useRuntime>
   const root = defineComponent(() => {
     rt = useRuntime()
     rt.confirmSession(user, rt.csrf())
     return () => open.value ? h(WikiActionDialog, {
-      page, action: 'history', revision: page.revisions[0], impact: '',
+      page, action, revision: page.revisions[0], impact: '',
       onClose: () => (open.value = false),
     }) : null
   })
@@ -104,4 +104,19 @@ it('cancels a restricted read on dismissal and discards a late response', async 
   await nextTick()
   expect(host.querySelector('section')).toBeNull()
   expect(host.textContent).toBe('')
+})
+
+it('binds exact rollback to the selected revision and page lock with a fresh key', async () => {
+  const { host, read, submit, send } = mount('rollback')
+  submit()
+  expect(send).not.toHaveBeenCalled()
+  const input = host.querySelector<HTMLInputElement>('[name=summary]')!
+  input.value = 'restore exact version'
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  const request = await read()
+  expect(request.url).toMatch(/\/rollbacks$/)
+  expect(request.headers.get('Idempotency-Key')).toBeTruthy()
+  expect(await request.json()).toEqual({
+    expected_page_revision: 7, target_revision_id: 'version', summary: input.value, reason: 'audit reason',
+  })
 })

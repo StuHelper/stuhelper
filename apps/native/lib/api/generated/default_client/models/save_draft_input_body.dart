@@ -9,6 +9,7 @@ class SaveDraftInputBody {
   const SaveDraftInputBody({
     required this.expectedDraftRevision,
     this.markdown,
+    this.rebaseRevisionId,
     this.slug,
     this.summary,
     this.title,
@@ -28,6 +29,9 @@ class SaveDraftInputBody {
 
   @JsonKey(disallowNullValue: true, includeIfNull: false)
   final String? markdown;
+
+  @JsonKey(name: "rebase_revision_id", disallowNullValue: true, includeIfNull: false)
+  final String? rebaseRevisionId;
 
   @JsonKey(disallowNullValue: true, includeIfNull: false)
   final String? slug;

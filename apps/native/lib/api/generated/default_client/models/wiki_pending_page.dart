@@ -9,6 +9,7 @@ class WikiPendingPage {
   const WikiPendingPage({
     required this.campus,
     required this.id,
+    required this.ownRevision,
     required this.pageRevision,
     required this.publishedAt,
     required this.revisionId,
@@ -24,6 +25,9 @@ class WikiPendingPage {
 
   @JsonKey(required: true, disallowNullValue: true)
   final String id;
+
+  @JsonKey(name: "own_revision", required: true, disallowNullValue: true)
+  final bool ownRevision;
 
   @JsonKey(
     name: "page_revision",

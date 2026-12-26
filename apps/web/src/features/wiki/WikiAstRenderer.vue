@@ -7,7 +7,11 @@ import { wikiPath } from './paths'
 import WikiImage from './WikiImage.vue'
 
 type Node = Schema['WikiNode']
-const props = defineProps<{ page: Schema['WikiPage'] }>()
+type Body = Pick<Schema['WikiPage'], 'school' | 'short_code' | 'nodes' | 'resolved_links'> & {
+  revision: { id: string }
+  images: (Schema['WikiImage'] | Schema['WikiPreviewImage'])[]
+}
+const props = defineProps<{ page: Body; draft?: string; submission?: string; uploads?: Map<string, string> }>()
 const { t } = useI18n()
 
 function external(raw?: string) {
@@ -94,9 +98,18 @@ function Content() {
       }
       case 'image': {
         const asset = images.get(node.asset_id ?? '')
+        if (!asset) return node.alt
+        const local = props.uploads?.get(asset.asset_id)
+        if (local) return h('img', { src: local, alt: node.alt ?? '' })
+        const privateId = props.submission || props.draft
+        if (privateId && /^[a-f0-9-]{36}$/.test(privateId) && /^[a-f0-9-]{36}$/.test(asset.asset_id)) {
+          const kind = props.submission ? 'submissions' : 'drafts'
+          return h(WikiImage, { path: '/api/v1/schools/' + page.school + '/wiki/me/' + kind + '/' + privateId +
+            '/images/' + asset.asset_id, alt: node.alt ?? '' })
+        }
         const expected = `/api/v1/schools/${page.school}/wiki/pages/${page.short_code}/revisions/${page.revision.id}/images/${node.asset_id}`
-        const path = asset?.url === expected && /^\/api\/v1\/schools\/[a-z0-9-]+\/wiki\/pages\/[1-9]\d{9}\/revisions\/[a-f0-9-]{36}\/images\/[a-f0-9-]{36}$/.test(expected)
-          ? asset.url : undefined
+        const path = (!('url' in asset) || asset.url === expected) && /^\/api\/v1\/schools\/[a-z0-9-]+\/wiki\/pages\/[1-9]\d{9}\/revisions\/[a-f0-9-]{36}\/images\/[a-f0-9-]{36}$/.test(expected)
+          ? expected : undefined
         return h(WikiImage, { path, alt: node.alt ?? '' })
       }
     }
@@ -110,6 +123,7 @@ function Content() {
 </template>
 
 <style scoped>
+.wiki-body :deep(img) { max-width: 100%; height: auto; }
 .wiki-body { overflow-wrap: anywhere; line-height: 1.8; }
 .wiki-body :deep(:is(h1, h2, h3, h4, h5, h6)) { margin-block: 1.6em .65em; line-height: 1.35; }
 .wiki-body :deep(:first-child) { margin-block-start: 0; }

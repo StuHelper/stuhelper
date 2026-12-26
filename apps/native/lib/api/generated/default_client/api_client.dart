@@ -396,6 +396,7 @@ import 'models/wiki_governance_result.dart' show WikiGovernanceResult;
 import 'models/wiki_history.dart' show WikiHistory;
 import 'models/wiki_page.dart' show WikiPage;
 import 'models/wiki_patrol.dart' show WikiPatrol;
+import 'models/wiki_placement.dart' show WikiPlacement;
 import 'models/wiki_preview.dart' show WikiPreview;
 import 'models/wiki_report_receipt.dart' show WikiReportReceipt;
 import 'models/wiki_reports.dart' show WikiReports;
@@ -408,6 +409,7 @@ import 'models/wiki_tree.dart' show WikiTree;
 import 'models/wiki_version_detail.dart' show WikiVersionDetail;
 import 'models/wiki_visibility.dart' show WikiVisibility;
 import 'models/wiki_withdrawal.dart' show WikiWithdrawal;
+import 'models/wiki_workspace.dart' show WikiWorkspace;
 
 part 'api_client.g.dart';
 
@@ -4591,6 +4593,39 @@ abstract class ApiClient {
     @Path('short_code') required String shortCode,
     @Header('Idempotency-Key') required String idempotencyKey,
     @Body() required MoveInputBody body,
+  });
+  Future<WikiPlacement> _getAdminWikiPlacementWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" +
+          school.toString() +
+          "/wiki/pages/" +
+          shortCode.toString() +
+          "/placement",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return WikiPlacement.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/admin/schools/{school}/wiki/pages/{short_code}/placement')
+  Future<WikiPlacement> getAdminWikiPlacement({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('short_code') required String shortCode,
   });
   Future<WikiGovernanceResult> _updateAdminWikiPageProtectionWithOptions({
     Map<String, Object?> extra = const {},
@@ -11836,6 +11871,33 @@ abstract class ApiClient {
     @Path('id') required String id,
     @Header('Idempotency-Key') required String idempotencyKey,
   });
+  Future<WikiWorkspace> _getMyWikiWorkspaceWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" + school.toString() + "/wiki/me/workspace",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return WikiWorkspace.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/schools/{school}/wiki/me/workspace')
+  Future<WikiWorkspace> getMyWikiWorkspace({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+  });
   Future<WikiCreated> _createSchoolWikiPageWithOptions({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -14675,6 +14737,31 @@ class _ApiClientWithOptions extends _ApiClient {
             shortCode: shortCode,
             idempotencyKey: idempotencyKey,
             body: body,
+          );
+  }
+
+  @override
+  Future<WikiPlacement> getAdminWikiPlacement({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+  }) {
+    return options == null
+        ? super.getAdminWikiPlacement(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+          )
+        : _getAdminWikiPlacementWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
           );
   }
 
@@ -18532,6 +18619,28 @@ class _ApiClientWithOptions extends _ApiClient {
             school: school,
             id: id,
             idempotencyKey: idempotencyKey,
+          );
+  }
+
+  @override
+  Future<WikiWorkspace> getMyWikiWorkspace({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+  }) {
+    return options == null
+        ? super.getMyWikiWorkspace(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+          )
+        : _getMyWikiWorkspaceWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
           );
   }
 

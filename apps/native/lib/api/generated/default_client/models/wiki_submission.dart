@@ -10,6 +10,7 @@ class WikiSubmission {
     required this.baseRevisionId,
     required this.decisionAction,
     required this.id,
+    this.imageIds,
     this.markdown,
     required this.pageId,
     required this.pageRevision,
@@ -33,6 +34,9 @@ class WikiSubmission {
 
   @JsonKey(required: true, disallowNullValue: true)
   final String id;
+
+  @JsonKey(name: "image_ids", includeIfNull: false)
+  final List<String>? imageIds;
 
   @JsonKey(disallowNullValue: true, includeIfNull: false)
   final String? markdown;

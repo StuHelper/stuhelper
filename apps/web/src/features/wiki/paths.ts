@@ -7,7 +7,7 @@ export function wikiPath(school: string, code?: string, slug?: string) {
   if (!schoolPattern.test(school)) return '/wiki'
   const base = `/schools/${school}/wiki`
   if (!code || !codePattern.test(code)) return base
-  return base + '/p/' + code + (slug && /^[a-z0-9][a-z0-9-]{0,95}$/.test(slug) ? '/' + slug : '')
+  return base + '/p/' + code + (slug && !['edit', 'history'].includes(slug) && /^[a-z0-9][a-z0-9-]{0,95}$/.test(slug) ? '/' + slug : '')
 }
 
 // Accept only identifiers. Neither a title nor free-form feedback should enter browser history.

@@ -6,6 +6,7 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
+          if (/\/node_modules\/@codemirror\/(view|state)\//.test(id)) return 'cm-view'
           if (/\/node_modules\/(@vue\/|vue\/|vue-router\/)/.test(id)) return 'vue'
           if (/\/node_modules\/(@intlify\/|vue-i18n\/)/.test(id)) return 'i18n'
           if (id.includes('/node_modules/@tanstack/')) return 'query'

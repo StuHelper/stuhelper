@@ -198,7 +198,7 @@ const errorText = useErrorText()
           {{
             !query
               ? t('search.typeToSearch')
-              : debounced && results.isSuccess.value
+              : debounced && results.isSuccess.value && !results.isFetching.value
                 ? t('search.noMatch')
                 : t('search.searching')
           }}

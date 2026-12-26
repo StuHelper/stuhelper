@@ -34,6 +34,7 @@ func (r routes) registerEditing(p app.RoutePolicy) {
 	app.Register(r.API, op("GET", pagePath+"/edit-context", "getSchoolWikiEditContext"), p, r.editContext)
 	app.Register(r.API, op("POST", base+"/pages", "createSchoolWikiPage"), p, r.createPage)
 	app.Register(r.API, op("POST", pagePath+"/drafts", "createSchoolWikiDraft"), p, r.createDraft)
+	app.Register(r.API, op("GET", base+"/me/workspace", "getMyWikiWorkspace"), p, r.workspace)
 	app.Register(r.API, op("GET", myDraftPath, "getMyWikiDraft"), p, r.getDraft)
 	app.Register(r.API, op("PUT", myDraftPath, "saveMyWikiDraft"), p, r.saveDraft)
 	app.Register(r.API, imageOperation(myDraftPath+"/images/{asset_id}", "getMyWikiDraftImage"), p, r.draftImage)
@@ -222,6 +223,7 @@ type WikiDraft struct {
 	Updated  time.Time `json:"updated_at"`
 }
 type WikiSubmission struct {
+	ImageIDs     []string  `json:"image_ids,omitempty"`
 	ID           string    `json:"id" format:"uuid"`
 	PageID       string    `json:"page_id" format:"uuid"`
 	PageRevision int32     `json:"page_revision"`

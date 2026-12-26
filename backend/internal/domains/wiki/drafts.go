@@ -40,7 +40,8 @@ type saveDraftInput struct {
 	WikiPrivatePath
 	Body struct {
 		WikiText
-		Expected int32 `json:"expected_draft_revision" minimum:"1"`
+		Expected int32  `json:"expected_draft_revision" minimum:"1"`
+		Rebase   string `json:"rebase_revision_id,omitempty" format:"uuid"`
 	}
 }
 type WikiNewPage struct {
@@ -280,10 +281,13 @@ func (r routes) saveDraft(ctx context.Context, in *saveDraftInput) (*output[Wiki
 		if err != nil {
 			return err
 		}
+		if b.Rebase != "" && b.Rebase != p.ActiveRevisionID {
+			return changed("base_changed")
+		}
 		if err = activate(ctx, tx, p, doc); err != nil {
 			return err
 		}
-		n, err := q.WikiSaveDraft(ctx, sqlc.WikiSaveDraftParams{Uid: uid, ID: d.ID, Expected: b.Expected, Title: b.Title, Slug: b.Slug, Markdown: b.Markdown, Summary: b.Summary})
+		n, err := q.WikiSaveDraft(ctx, sqlc.WikiSaveDraftParams{Rebase: b.Rebase, Uid: uid, ID: d.ID, Expected: b.Expected, Title: b.Title, Slug: b.Slug, Markdown: b.Markdown, Summary: b.Summary})
 		if err != nil {
 			return err
 		}

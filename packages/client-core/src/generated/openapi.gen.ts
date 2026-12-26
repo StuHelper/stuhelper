@@ -1089,6 +1089,17 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/schools/{school}/wiki/pages/{short_code}/placement": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["getAdminWikiPlacement"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/schools/{school}/wiki/pages/{short_code}/protection": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get?: never;
@@ -3091,6 +3102,17 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/schools/{school}/wiki/me/workspace": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["getMyWikiWorkspace"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/schools/{school}/wiki/pages": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get?: never;
@@ -3740,7 +3762,7 @@ export interface components {
         RoleChange: { code: string; permissions: string[]; reason?: string; };
         RolesRow: { code: string; id: string; is_system: boolean; permissions: string[] | null; };
         RollbackInputBody: { expected_page_revision: number; reason?: string; summary: string; target_revision_id: string; };
-        SaveDraftInputBody: { expected_draft_revision: number; markdown?: string; slug?: string; summary?: string; title?: string; };
+        SaveDraftInputBody: { expected_draft_revision: number; markdown?: string; rebase_revision_id?: string; slug?: string; summary?: string; title?: string; };
         ScheduleItem: { class_name: string; course_code: string; course_name: string; course_short_code: string; enrollment: components["schemas"]["UserEnrollment"]; meetings: components["schemas"]["ClassSchedule"][]; timetable?: components["schemas"]["Timetable"]; };
         ScheduleResponse: { items: components["schemas"]["ScheduleItem"][]; timetable?: components["schemas"]["Timetable"]; };
         School: { code: string; created_at: string; description: string; english_name: string; id: string; name: string; revision: number; short_name: string; slug: string; status: string; updated_at: string; };
@@ -3934,7 +3956,8 @@ export interface components {
         WikiPage: { ai_hold: boolean; breadcrumbs: components["schemas"]["WikiReference"][]; campus: string; id: string; images: components["schemas"]["WikiImage"][]; nodes: components["schemas"]["WikiNode"][]; parent_id?: string; protection: string; resolved_links: components["schemas"]["WikiResolvedLink"][]; revision: components["schemas"]["WikiRevision"]; school: string; section: components["schemas"]["WikiSection"]; short_code: string; toc: components["schemas"]["WikiHeading"][]; };
         WikiPatrol: { items: components["schemas"]["WikiPendingPage"][]; next_cursor?: string; sections: components["schemas"]["WikiPatrolSection"][]; };
         WikiPatrolSection: { oldest_wait_seconds: number; pending_count: number; section_id: string; };
-        WikiPendingPage: { campus: string; id: string; page_revision: number; published_at: string; revision_id: string; section_id: string; short_code: string; title: string; };
+        WikiPendingPage: { campus: string; id: string; own_revision: boolean; page_revision: number; published_at: string; revision_id: string; section_id: string; short_code: string; title: string; };
+        WikiPlacement: { campus_id?: string; id: string; parent_id?: string; revision: number; section_id: string; sort_order: number; state: string; visible_descendants: number; visible_direct_children: number; };
         WikiPreview: { images: components["schemas"]["WikiPreviewImage"][]; nodes: components["schemas"]["WikiNode"][]; resolved_links: components["schemas"]["WikiResolvedLink"][]; toc: components["schemas"]["WikiHeading"][]; };
         WikiPreviewImage: { asset_id: string; filename: string; mime_type: string; size_bytes: number; };
         WikiReference: { id: string; short_code: string; slug: string; title: string; };
@@ -3977,13 +4000,15 @@ export interface components {
         };
         WikiSectionResult: { id: string; revision: number; };
         WikiSections: { items: components["schemas"]["WikiSectionCount"][]; };
-        WikiSubmission: { base_revision_id: string | null; decision_action: string; id: string; markdown?: string; page_id: string; page_revision: number; short_code: string; slug?: string; state: string; submitted_at: string; summary?: string; task_id: string; ticket_no: string; title?: string; };
+        WikiSubmission: { base_revision_id: string | null; decision_action: string; id: string; image_ids?: string[] | null; markdown?: string; page_id: string; page_revision: number; short_code: string; slug?: string; state: string; submitted_at: string; summary?: string; task_id: string; ticket_no: string; title?: string; };
         WikiTree: { pages: components["schemas"]["WikiEntry"][]; sections: components["schemas"]["WikiSectionCount"][]; };
         WikiVersion: { added_lines?: number; author: components["schemas"]["WikiAuthor"] | null; checked: boolean; id: string; origin: string; published_at: string; removed_lines?: number; rollback_of?: string; slug: string; summary: string; title: string; version_no: number; };
         WikiVersionDetail: { added_lines?: number; author: components["schemas"]["WikiAuthor"] | null; checked: boolean; id: string; images: components["schemas"]["WikiImage"][]; markdown: string; nodes: components["schemas"]["WikiNode"][]; origin: string; published_at: string; removed_lines?: number; resolved_links: components["schemas"]["WikiResolvedLink"][]; rollback_of?: string; slug: string; summary: string; title: string; toc: components["schemas"]["WikiHeading"][]; version_no: number; };
         WikiVersionText: { added_lines?: number; author: components["schemas"]["WikiAuthor"] | null; checked: boolean; id: string; markdown: string; origin: string; published_at: string; removed_lines?: number; rollback_of?: string; slug: string; summary: string; title: string; version_no: number; };
         WikiVisibility: { ai_hold: boolean; revision: number; state: string; visible_descendants: number; visible_direct_children: number; };
         WikiWithdrawal: { id: string; };
+        WikiWork: { decision_action: string; draft_id?: string; short_code: string; submission_id?: string; };
+        WikiWorkspace: { edit_mode: "read_only" | "review_required" | "trusted_publish"; items: components["schemas"]["WikiWork"][]; };
     };
     responses: never;
     parameters: never;
@@ -6388,6 +6413,25 @@ export interface operations {
             200: {
                 headers: { [name: string]: unknown; };
                 content: { "application/json": components["schemas"]["WikiGovernanceResult"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    getAdminWikiPlacement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { school: string; short_code: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["WikiPlacement"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };
@@ -10651,6 +10695,25 @@ export interface operations {
             200: {
                 headers: { [name: string]: unknown; };
                 content: { "application/json": components["schemas"]["WikiWithdrawal"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    getMyWikiWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["WikiWorkspace"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };

@@ -314,3 +314,22 @@ it('recovers a 409 with a fresh revision and discards the reveal', async () => {
   expect(state.model).toMatchObject({ author: null })
   page.onUnload()
 })
+
+it('keeps a board-only triage grant but rejects a bare group id and other boards', async () => {
+  const { session, access } = await import('../../runtime/session')
+  const { allowed } = await import('../../runtime/routes')
+  const user = principal()
+  user.grants = [{ ...scope, module: 'wiki', group_id: 'wiki.' + id, permission: 'moderation.decide' }]
+  const target = { school: scope.school, campus: scope.campus, id: 'page', section_id: id, state: 'published', revision: 1 }
+  const previous = session.principal
+  try {
+    session.principal = user
+    expect(allowed('triage')).toBe(true)
+    expect(access(user, 'wiki', target).decide).toBe(true)
+    expect(access(user, 'wiki', { ...target, section_id: id.slice(0, -1) + '5' }).decide).toBe(false)
+    user.grants[0].group_id = id
+    expect(allowed('triage')).toBe(false)
+  } finally {
+    session.principal = previous
+  }
+})

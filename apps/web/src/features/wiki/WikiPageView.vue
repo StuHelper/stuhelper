@@ -7,6 +7,8 @@ import { errorCode, useCapabilities, useFormat, useScopedQuery } from '@stuhelpe
 import AsyncState from '../../shared/ui/AsyncState.vue'
 import PageHeader from '../../shared/ui/PageHeader.vue'
 import FavoriteButton from '../favorites/FavoriteButton.vue'
+import QuickModeration from '../moderation/QuickModeration.vue'
+import WikiReports from './WikiReports.vue'
 import WikiLayout from './WikiLayout.vue'
 import WikiAstRenderer from './WikiAstRenderer.vue'
 import WikiEntries from './WikiEntries.vue'
@@ -40,7 +42,7 @@ const page = computed(() => {
 
 watch([page, () => route.params.slug, () => route.hash], async ([value, slug, hash]) => {
   if (!value) return
-  if (value.revision.slug && slug !== value.revision.slug) {
+  if ((slug || '') !== value.revision.slug && route.path !== wikiPath(value.school, value.short_code, value.revision.slug)) {
     await router.replace({
       path: wikiPath(value.school, value.short_code, value.revision.slug),
       query: route.query,
@@ -78,10 +80,16 @@ function scrollToHeading(hash: string) {
           <div class="row-meta">
             <span class="wrap">{{ label(page.section) }}</span>
             <span class="wrap">{{ campusName(page.campus) }}</span>
+            <span class="badge">{{ t('wiki.' + page.protection) }}</span>
             <span>{{ t('wiki.version', { version: page.revision.version_no }) }}</span>
             <time class="wrap" :datetime="page.revision.published_at">{{ format.dateTime(page.revision.published_at) }}</time>
           </div>
           <template #actions>
+            <RouterLink class="btn btn-sm" :to="wikiPath(school, code) + '/edit'">{{ t('wiki.edit') }}</RouterLink>
+            <RouterLink class="btn btn-sm" :to="wikiPath(school, code) + '/history'">{{ t('wiki.history') }}</RouterLink>
+            <WikiReports :key="page.revision.id" :school="school" :page="page" />
+            <QuickModeration module="wiki" :target="{ id: page.id, school, campus: page.campus, section_id: page.section.id,
+              state: 'published', revision: page.revision.version_no }" />
             <FavoriteButton :key="page.id" kind="wiki" :id="page.id" />
             <RouterLink v-if="has('feedback')" class="btn btn-sm" :to="{
               path: '/me/feedback',

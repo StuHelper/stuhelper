@@ -50,3 +50,21 @@ export function useDirectory() {
   }))
   return { school, current, schools, sections, campuses, campus, section, tree, branches, filters, label, campusName }
 }
+
+export function useWorkspace(school: () => string) {
+  return useScopedQuery('wiki-workspace', async api =>
+    (await api().GET('/api/v1/schools/{school}/wiki/me/workspace', {
+      params: { path: { school: school() } },
+    })).data!, school, { recoverAfterDenial: () => false })
+}
+export function workState(item: { draft_id?: string; decision_action: string; state?: string }) {
+  if (item.draft_id) return 'wiki.draft'
+  switch (item.decision_action) {
+    case 'superseded': return 'wiki.superseded'
+    case 'approve': return 'wiki.approved'
+    case 'reject': return 'resources.rejected'
+    case 'hide': return 'wiki.hidden'
+    case 'withdrawn': return 'wiki.withdrawn'
+    default: return item.decision_action || item.state === 'failed' ? 'wiki.closed' : 'resources.pending'
+  }
+}

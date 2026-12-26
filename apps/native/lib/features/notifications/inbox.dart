@@ -74,8 +74,18 @@ Widget inbox(BuildContext c) {
               ...n.params.toJson(),
               'count': n.actorCount,
             }),
-            caption: [n.targetTitle, c.date(n.updatedAt)].join(' · '),
-            onTap: n.targetCode.isEmpty
+            caption: [
+              if (n.targetStatus != NotificationTargetStatus.unavailable)
+                n.targetTitle,
+              if (n.targetKind == 'wiki_page' &&
+                  n.targetStatus == NotificationTargetStatus.accessible)
+                c.tr('search.wikiUnavailable'),
+              c.date(n.updatedAt),
+            ].join(' · '),
+            onTap:
+                n.targetCode.isEmpty ||
+                    n.targetStatus == NotificationTargetStatus.unavailable ||
+                    n.targetKind == 'wiki_page'
                 ? null
                 : () => openTarget(
                     c,

@@ -410,7 +410,9 @@ func (q *Queries) ListNotificationIDsByBoxAfter(ctx context.Context, arg ListNot
 
 const listNotifications = `-- name: ListNotifications :many
 SELECT n.id::text AS id, n.box,n.kind,n.source_module,n.target_kind,coalesce(n.target_id::text,'')::text AS target_id,
-    n.title_key,n.reason_code,n.params,n.actor_count,n.read_at,n.created_at,n.updated_at,
+    n.title_key,n.reason_code,
+    (CASE WHEN n.target_kind='wiki_page' THEN coalesce((SELECT jsonb_build_object('school',v.school_slug)
+      FROM core.visible_wiki_pages v WHERE v.id=n.target_id),'{}'::jsonb) ELSE n.params END)::jsonb AS params,n.actor_count,n.read_at,n.created_at,n.updated_at,
     (CASE WHEN t.visible THEN 'accessible' WHEN t.own THEN 'owner_only' ELSE 'unavailable' END)::text AS target_status,
     (CASE WHEN t.visible OR t.own THEN t.title ELSE '' END)::text AS target_title,
     (CASE WHEN t.visible OR t.own THEN t.code ELSE '' END)::text AS target_code

@@ -39,7 +39,7 @@ const revealPath = computed(() => {
     school: item.school,
     campus: item.campus || '*',
     module: item.module,
-    group_id: '*',
+    group_id: item.group_id,
   }
   if (
     principal.value?.is_super_admin ||
@@ -55,6 +55,7 @@ const reason = ref('')
 const category = ref<string>()
 const destructive = computed(
   () =>
+    !(task.value?.content_kind === 'wiki_submit' && action.value === 'approve') &&
     action.value !== 'restore' &&
     action.value !== 'feature' &&
     action.value !== 'unfeature' &&
@@ -157,12 +158,19 @@ const { lengthX, lengthY } = useSwipe(card, {
       <Button :disabled="only || busy" @click="emit('move', 1)">{{
         t('page.moderation.skip')
       }}</Button>
+      <template v-if="task.module === 'wiki'">
+        <Button v-for="value in spec.actions" :key="value" :danger="value !== 'approve'" :disabled="busy" @click="choose(value)">
+          {{ t('page.moderation.actions.' + value) }}
+        </Button>
+      </template>
+      <template v-else>
       <Button type="primary" :disabled="busy" @click="choose(spec.quick_approve || 'approve')">{{
         t('page.moderation.actions.' + (spec.quick_approve || 'approve'))
       }}</Button>
       <Button danger :disabled="busy" @click="choose(spec.quick_reject)">{{
         t('page.moderation.rejectHide')
       }}</Button>
+      </template>
     </footer>
     <AttachmentPreviewModal v-if="attachment" v-bind="attachment" @close="attachment = undefined" />
     <AuthorReveal v-if="reveal && revealPath" :path="revealPath" @close="reveal = false" />

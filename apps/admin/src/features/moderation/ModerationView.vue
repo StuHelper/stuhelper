@@ -39,6 +39,15 @@ const nextAfterDecision = ref<string>()
 const { scope, rows, items, tasks, entries, filters, applied, submit } = useModerationRows(
   props.mode,
 )
+const wikiSelection = computed(() => {
+  const first = tasks.value.find(row => chosen.value.includes(row.id))
+  return first && first.module === 'wiki'
+})
+function chooseRows(keys: (string | number)[]) {
+  const selected = tasks.value.filter(row => keys.includes(row.id) && row.content_kind !== 'wiki_report')
+  const wiki = wikiSelection.value ?? (selected[0]?.module === 'wiki')
+  chosen.value = selected.filter(row => (row.module === 'wiki') === wiki).slice(0, 20).map(row => row.id)
+}
 const selected = ref('')
 const { principal } = useRuntime()
 const locked = computed(() => panelBusy.value || panelDirty.value || batchBusy.value)
@@ -79,6 +88,7 @@ onBeforeRouteUpdate((to, from) => {
   if (
     to.query.school !== from.query.school ||
     to.query.campus !== from.query.campus ||
+    to.query.module !== from.query.module || to.query.group_id !== from.query.group_id ||
     to.query.selected !== from.query.selected
   )
     return canLeave()
@@ -277,9 +287,10 @@ const entryColumns = computed(() => [
                 :scroll="{ x: 720 }"
                 :row-selection="{
                   selectedRowKeys: chosen,
-                  onChange: (keys: (string | number)[]) => (chosen = keys.map(String).slice(0, 20)),
+                  onChange: chooseRows,
                   getCheckboxProps: (row: Task) => ({
-                    disabled: row.state !== 'waiting' || locked,
+                    disabled: row.state !== 'waiting' || locked || row.content_kind === 'wiki_report' ||
+                      (wikiSelection !== undefined && wikiSelection !== (row.module === 'wiki')),
                   }),
                 }"
               >

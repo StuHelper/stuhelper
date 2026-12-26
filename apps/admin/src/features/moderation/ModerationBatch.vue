@@ -40,10 +40,12 @@ const reason = ref('')
 const batchAction = ref<Decision['action']>('approve')
 const selected = computed(() => props.tasks.filter((task) => chosen.value.includes(task.id)))
 const actions = computed(() => {
+  if (selected.value.some(row => row.module === 'wiki') &&
+    selected.value.some(row => row.content_kind !== 'wiki_submit')) return []
   const allowed = selected.value.map(
     (task) => props.kinds.find((k) => k.kind === task.content_kind)?.batch_actions ?? [],
   )
-  return (allowed[0] ?? []).filter((action) => allowed.every((group) => group.includes(action)))
+  return (allowed[0] ?? []).filter((action) => (selected.value[0]?.module !== 'wiki' || action === 'reject') && allowed.every((group) => group.includes(action)))
 })
 type Outcome = {
   id: string
@@ -188,7 +190,9 @@ const errorText = useErrorText()
                   : t(`page.moderation.batchState.${item.state}`)
               }}
             </Tag>
-            <Tag v-if="item.target">{{ t(`page.moderation.state.${item.target}`) }}</Tag>
+            <Tag v-if="item.target">{{
+              t(item.kind.startsWith('wiki_') ? `wiki.state.${item.target}` : `page.moderation.state.${item.target}`)
+            }}</Tag>
           </div>
         </ListItem>
       </template>
