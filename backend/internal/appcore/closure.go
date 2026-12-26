@@ -48,14 +48,17 @@ func precheckClosure(ctx context.Context, tx pgx.Tx, extensions []Extension, uid
 // RetryBlockedClosure uses the worker's exact preconditions and cleanup sequence.
 // A retry never bypasses a blocker, even for the global administrator.
 func (a *API) RetryBlockedClosure(ctx context.Context, uid, reason string) error {
-	_, err := finalizeClosure(ctx, a.Pool(), a.extensions, uid, &reason)
-	return ResourceError(err)
+	_, blocker, err := finalizeClosure(ctx, a.Pool(), a.extensions, uid, &reason)
+	if err != nil {
+		return ResourceError(err)
+	}
+	return blocker
 }
 
-func finalizeClosure(ctx context.Context, pool *pgxpool.Pool, ext []Extension, uid string, retryReason *string) (bool, error) {
-	var finalized bool
-	var blocker error
-	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+// Only a committed business conflict is a blocker. A failed write, audit or
+// commit must remain retryable even if another account in this batch blocked.
+func finalizeClosure(ctx context.Context, pool *pgxpool.Pool, ext []Extension, uid string, retryReason *string) (finalized bool, blocker error, err error) {
+	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
 		roleID, err := q.LockSuperAdminRole(ctx)
 		if err != nil {
@@ -80,7 +83,7 @@ func finalizeClosure(ctx context.Context, pool *pgxpool.Pool, ext []Extension, u
 				return err
 			}
 		}
-		if state.Status != "closing" || !state.Expired {
+		if state.Status != "closing" || !state.Expired || (retryReason == nil && state.ClosureBlockedReason != "") {
 			return nil
 		}
 
@@ -118,10 +121,10 @@ func finalizeClosure(ctx context.Context, pool *pgxpool.Pool, ext []Extension, u
 		return InsertAudit(ctx, tx, uid, AuditEvent{Action: "account.closure.blocked", Kind: "user", Target: uid, Scope: GlobalScope, Reason: stage, After: map[string]string{"status": "closing", "blocker": stage}})
 	})
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 	if !finalized {
-		return false, blocker
+		return false, blocker, nil
 	}
 	for _, e := range ext {
 		if hook, ok := e.(ClosureFinalizer); ok {
@@ -130,7 +133,7 @@ func finalizeClosure(ctx context.Context, pool *pgxpool.Pool, ext []Extension, u
 			}
 		}
 	}
-	return true, nil
+	return true, nil, nil
 }
 
 func closeAccount(ctx context.Context, tx pgx.Tx, ext []Extension, uid string, stage *string) error {

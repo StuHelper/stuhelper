@@ -70,3 +70,33 @@ it.each([
   expect(openDocument).toHaveBeenCalledWith({ filePath: 'temp', fileType, showMenu: true })
   files.clear()
 })
+
+it('shares only a matching, single-ticket package and disposes its temporary file', async () => {
+  const shareFileMessage = vi.fn()
+  const unlink = vi.fn()
+  const downloadFile = vi.fn((o: WechatMiniprogram.DownloadFileOption) => {
+    queueMicrotask(() =>
+      o.success?.({
+        tempFilePath: 'archive',
+        statusCode: 200,
+      } as WechatMiniprogram.DownloadFileSuccessCallbackResult),
+    )
+    return { abort: vi.fn() }
+  })
+  vi.stubGlobal('wx', { downloadFile, shareFileMessage, getFileSystemManager: () => ({ unlink }) })
+  const { PreviewFiles } = await import('./files')
+  const files = new PreviewFiles()
+  const path = '/api/v1/schools/east/resources/packages/bundle/download'
+  for (const invalid of [
+    path,
+    'https://other.example' + path + '?ticket=x',
+    path + '?ticket=x&ticket=y',
+    path.replace('east', 'west') + '?ticket=x',
+  ]) {
+    await expect(files.archive(invalid, 'east', 'bundle')).rejects.toMatchObject({ status: 400 })
+  }
+  expect(downloadFile).not.toHaveBeenCalled()
+  await files.archive(path + '?ticket=x', 'east', 'bundle')
+  expect(shareFileMessage).toHaveBeenCalledWith({ filePath: 'archive', fileName: 'StuHelper.zip' })
+  expect(unlink).toHaveBeenCalledWith({ filePath: 'archive' })
+})

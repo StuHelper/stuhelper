@@ -21,5 +21,12 @@
   "quick.unpin": "Desfijar",
   "quick.lock": "Bloquear la conversación",
   "quick.unlock": "Desbloquear la conversación",
-  "quick.archive": "Archivar"
+  "quick.archive": "Archivar",
+  "quick.modules.reviews": "Reseñas de cursos y tutores",
+  "quick.modules.wiki": "Wiki del campus",
+  "quick.modules.groups": "Grupos",
+  "quick.modules.community": "Comunidad",
+  "quick.modules.resources": "Material del curso",
+  "quick.modules.profiles": "Perfiles",
+  "quick.modules.teacher_homepage": "Páginas oficiales del profesorado"
 }

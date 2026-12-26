@@ -18,7 +18,10 @@ vi.mock('ant-design-vue', async (original) => {
   }
 })
 
-it('requires and sends reason with Idempotency-Key when a non-superadmin replies to feedback', async () => {
+it.each(['web', 'email', 'spam'])('applies the reply contract for %s tickets', async (scenario) => {
+  const source = scenario === 'web' ? 'web' : 'email'
+  const state = scenario === 'spam' ? 'spam' : 'new'
+  const inboundId = '01950000-0000-7000-8000-000000000023'
   document.cookie = 'stuhelper_csrf=test; Path=/'
   vi.stubGlobal('matchMedia', () => ({
     matches: false,
@@ -65,10 +68,10 @@ it('requires and sends reason with Idempotency-Key when a non-superadmin replies
           {
             id: ticketId,
             ticket_no: 'FB000000000001',
-            source: 'web',
+            source,
             category: 'bug',
             subject: 'Search glitch',
-            state: 'new',
+            state,
             suspicious: false,
             revision: 1,
             created_at: '2026-03-01T00:00:00Z',
@@ -81,14 +84,15 @@ it('requires and sends reason with Idempotency-Key when a non-superadmin replies
       return Response.json({
         id: ticketId,
         ticket_no: 'FB000000000001',
-        source: 'web',
+        source,
         category: 'bug',
         subject: 'Search glitch',
-        state: 'new',
+        state,
         suspicious: false,
         internal_note: '',
         revision: 1,
-        messages: [],
+        messages: [{ id: inboundId, direction: 'inbound', author_name: 'Sender', body: 'Details',
+          delivery_state: 'delivered', created_at: '2026-03-01T00:00:00Z', attachments: [] }],
         created_at: '2026-03-01T00:00:00Z',
         updated_at: '2026-03-01T00:00:00Z',
       })
@@ -128,6 +132,15 @@ it('requires and sends reason with Idempotency-Key when a non-superadmin replies
       b.textContent?.includes(admin['zh-CN']['feedback.inspect']),
     )
     inspectBtn!.click()
+    await vi.waitFor(() => expect(host.textContent).toContain('Details'))
+    const replyTo = host.querySelector<HTMLButtonElement>('[data-testid="feedback-reply-to"]')
+    if (state === 'spam') {
+      expect(replyTo).toBeNull()
+      expect(host.querySelector('[data-testid="admin-feedback-reply-submit"]')).toBeNull()
+      return
+    }
+    if (source === 'email') replyTo!.click()
+    else expect(replyTo).toBeNull()
     await vi.waitFor(() => expect(host.querySelector('[data-testid="admin-feedback-reply-input"]')).toBeTruthy())
     const drawer = host.querySelector('[data-testid="feedback-drawer"]')!
     const replyInput = drawer.querySelector<HTMLTextAreaElement>('[data-testid="admin-feedback-reply-input"]')!
@@ -146,7 +159,10 @@ it('requires and sends reason with Idempotency-Key when a non-superadmin replies
     expect(replySubmit.disabled).toBe(false)
 
     replySubmit.closest('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
-    await vi.waitFor(() => expect(replyPayload).toEqual({ body: 'Resolved in patch', reason: 'customer support response' }))
+    await vi.waitFor(() => expect(replyPayload).toEqual({
+      body: 'Resolved in patch', reason: 'customer support response',
+      ...(source === 'email' ? { reply_to_message_id: inboundId } : {}),
+    }))
     expect(replyKey).toBeTruthy()
   } finally {
     app.unmount()

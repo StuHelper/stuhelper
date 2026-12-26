@@ -9,6 +9,7 @@ import {
   changeLanguage,
   choose,
   chooseOption,
+  expandAdminMenu,
   field,
   filterBy,
   login,
@@ -44,7 +45,7 @@ test('Reviews • publishing, draft conflicts, private identity, interaction and
     expect(res.status(), path).toBe(status)
     return res.json()
   }
-  let threshold
+  let threshold, editWindow, foldThreshold
   try {
     await enter(page, 'member')
     await enter(reader, 'admin')
@@ -166,9 +167,19 @@ test('Reviews • publishing, draft conflicts, private identity, interaction and
     )
     expect(edited.revision).toBe(2)
     await expect(own.locator('.review-body')).toHaveText(edited.body)
+    await expect(own.locator('.review-followup-form')).toHaveCount(0)
+    await writeFixture(page, web, 'post', path + '/actions', {
+      action: 'append', expected_revision: edited.revision, body: 'Too early',
+    }, 409)
+    editWindow = await temporaryPolicy(reader, web, 'reviews.edit_window_minutes', 'east')
+    await editWindow.update(0, 'Close direct editing before appending')
+    await page.reload()
     await own.locator('.review-followup-form textarea').fill('An extra note')
     await submit(page, 'POST', path + '/actions', own.locator('.review-followup-form button'))
     await expect(own.locator('.review-append')).toHaveText('An extra note')
+    await editWindow.restore()
+    foldThreshold = await temporaryPolicy(reader, web, 'reviews.low_score_fold_threshold', 'east')
+    await foldThreshold.update(-1, 'Exercise low-score handling with a single voter')
     await reader.goto(web + '/' + path)
     await expect(reader).toHaveURL(web + coursePath + '?review=' + root.short_code)
     const card = reader.locator('.pinned > article')
@@ -189,9 +200,11 @@ test('Reviews • publishing, draft conflicts, private identity, interaction and
       const voted = await submit(reader, 'PUT', path + '/vote', card.locator('.vote.' + side))
       expect(voted.vote).toBe(vote)
       await expect(card.locator('.vote-score')).toHaveText(String(vote))
+      await expect(card.locator('.review-warning')).toHaveCount(vote === -1 ? 1 : 0)
     }
     await card.locator('.reply-action').click()
     const inline = card.locator('.editor.inline')
+    await expect(inline.getByRole('checkbox')).toHaveCount(1)
     await inline.locator('textarea').fill('Synthetic reply')
     const reply = await submit(
       reader,
@@ -271,11 +284,9 @@ test('Reviews • publishing, draft conflicts, private identity, interaction and
     await page.getByRole('tab', { name: '导师评价' }).click()
     await expect(page.locator('.feed')).toContainText('暂无导师评论')
     await page.locator('.subject-head .write').click()
-    await editor.getByRole('group', { name: '评课学期' }).locator('.choice').first().click()
-    const groups = editor.locator('.rating-group')
-    await expect(groups).toHaveCount(5)
-    for (let i = 0; i < 5; i++)
-      await groups.nth(i).locator('.rating-option').last().click()
+    await expect(editor).toBeVisible()
+    await expect(editor.getByRole('group', { name: '评课学期' })).toHaveCount(0)
+    await expect(editor.locator('.rating-group, .grade-input, .app-select-trigger')).toHaveCount(0)
     await editor.locator('input.input').first().fill('Synthetic mentor')
     await editor.locator('textarea').fill('Synthetic supervision')
     const mentor = await submit(page, 'POST', 'schools/east/reviews', button(editor, '发布'))
@@ -284,6 +295,8 @@ test('Reviews • publishing, draft conflicts, private identity, interaction and
       target_kind: 'teacher',
       target_id: root.teacher_ids[0],
     })
+    for (const key of ['term_id', 'ratings', 'grade', 'assessment_method', 'enrollment_status'])
+      expect(mentor).not.toHaveProperty(key)
     await expect(page.locator('.feed .review-title')).toHaveText(mentor.title)
     await page.locator('.launcher-bar').click()
     await page.locator('.launcher-input').fill('MATH101')
@@ -300,6 +313,8 @@ test('Reviews • publishing, draft conflicts, private identity, interaction and
     await noOverflow(page)
     expect(clientErrors).toEqual([])
   } finally {
+    await foldThreshold?.restore()
+    await editWindow?.restore()
     await threshold?.restore()
     await reader.close()
   }
@@ -413,6 +428,7 @@ test('Moderation • cross-app queue, shortcuts, batch, history, audited reveal 
     expect(windowSaved.status()).toBe(200)
     editWindow.record(await windowSaved.json())
     const nav = page.getByRole('navigation')
+    await expandAdminMenu(page, 'Accounts and permissions')
     await nav.getByText('Roles', { exact: true }).click()
     await button(page, 'New role').click()
     await field(page, 'code').fill('campus_moderator')
@@ -745,6 +761,7 @@ test('Moderation • cross-app queue, shortcuts, batch, history, audited reveal 
     expect(await (await page.request.get(admin + api + adminReview)).text()).not.toContain(
       author.username,
     )
+    await expandAdminMenu(page, 'Storage and auditing')
     await nav.getByText('Audit Logs').click()
     const log = page.getByRole('row').filter({ hasText: 'reviews.author.read' })
     await expect(log).toContainText(review.id)

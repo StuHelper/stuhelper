@@ -239,5 +239,14 @@
   "academic.offerings.added": "Added to your schedule.",
   "academic.offerings.removed": "Removed from your schedule.",
   "academic.offerings.alreadyEnrolled": "This course is already in your schedule for this term.",
-  "academic.offerings.syncedLocked": "Synced enrollments cannot be removed manually."
+  "academic.offerings.syncedLocked": "Synced enrollments cannot be removed manually.",
+  "academic.review.savedWithdrawal": "Changes saved. The review is still withdrawn.",
+  "academic.review.verifiedTeacher": "Verified instructor",
+  "academic.review.republish": "Republish",
+  "academic.review.requestWithdrawal": "Request withdrawal",
+  "academic.review.requestWithdrawalConfirm": "The deadline for withdrawing this review yourself has passed. Submit a withdrawal request? The review will stay public until the request is approved.",
+  "academic.teacherNotes.confirmDelete": "Delete the instructor notes you posted for this course?",
+  "academic.review.saveWithdrawn": "Save withdrawn review",
+  "academic.review.republishConfirm": "Resubmit this withdrawn review?",
+  "academic.review.deleteConfirm": "Delete this review or reply?"
 }

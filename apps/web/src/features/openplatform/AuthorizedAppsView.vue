@@ -22,11 +22,13 @@ const revokeUncertain = computed(
   () => Boolean(revoke.error.value) && isUncertainMutation(revoke.error.value),
 )
 
-const onRevoked = () => toast(t('openPlatform.authorizedApps.revoked'))
+const onRevoked = () => toast(t(revoke.variables.value?.scope
+  ? 'openPlatform.authorizedApps.scopeRevoked'
+  : 'openPlatform.authorizedApps.revoked'))
 
-function onRevoke(grant: AuthorizedGrant) {
+function onRevoke(grant: AuthorizedGrant, scope?: string) {
   if (revoke.isPending.value || revokeUncertain.value) return
-  revoke.mutate({ appId: grant.app_id, grantId: grant.grant_id }, { onSuccess: onRevoked })
+  revoke.mutate({ appId: grant.app_id, grantId: grant.grant_id, scope }, { onSuccess: onRevoked })
 }
 
 function retryRevoke() {
@@ -83,6 +85,17 @@ function retryRevoke() {
           <div class="op-meta">
             <span v-for="sc in g.scopes" :key="sc" class="tag">
               {{ t('openPlatform.scopes.' + sc) }}
+              <button
+                v-if="g.scopes.length > 1"
+                type="button"
+                class="btn btn-sm btn-ghost"
+                :disabled="revoke.isPending.value || revokeUncertain"
+                :aria-label="t('openPlatform.authorizedApps.revokeScope', { scope: t('openPlatform.scopes.' + sc) })"
+                @click="onRevoke(g, sc)"
+              >
+                <Unlink aria-hidden="true" :size="14" />
+                {{ t('openPlatform.authorizedApps.revokeOne') }}
+              </button>
             </span>
           </div>
         </article>

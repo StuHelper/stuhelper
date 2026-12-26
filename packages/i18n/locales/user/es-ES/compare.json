@@ -5,10 +5,17 @@
   "compare.added": "En comparación",
   "compare.open": "Ver comparación",
   "compare.clear": "Limpiar todo",
-  "compare.empty": "No hay elementos aún. Abre una página de curso o docente y pulsa Comparar.",
+  "compare.empty": "Aún no has elegido qué comparar",
   "compare.radarTitle": "Gráfico de radar (5 dimensiones)",
   "compare.tableTitle": "Desglose por dimensión",
   "compare.dimension": "Dimensión",
   "compare.sampleCount": "Número de reseñas",
-  "compare.recentCourses": "Cursos vistos recientemente"
+  "compare.recentCourses": "Cursos vistos recientemente",
+  "compare.clearRecent": "Borrar los cursos vistos recientemente",
+  "compare.clearRecentConfirm": "¿Quieres borrar el historial de cursos vistos de todas las universidades?",
+  "compare.range": "Periodo de análisis",
+  "compare.rangeAll": "Todo el historial",
+  "compare.emptyHint": "Usa el buscador de arriba para añadir elementos o pulsa «Comparar» en la página de un curso o profesor.",
+  "compare.browseCourses": "Explorar cursos",
+  "compare.browseTeachers": "Explorar profesores"
 }

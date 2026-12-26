@@ -13,4 +13,5 @@ const _$ListAdminReviewsStateEnumMap = {
   ListAdminReviewsState.hidden: 'hidden',
   ListAdminReviewsState.removed: 'removed',
   ListAdminReviewsState.withdrawn: 'withdrawn',
+  ListAdminReviewsState.deleted: 'deleted',
 };

@@ -4,5 +4,12 @@
   "shell.command.placeholder": "Search menus or paths",
   "shell.command.empty": "No matching routes or actions",
   "shell.schoolSwitcher.all": "All schools",
-  "page.framework.title": "Administration"
+  "page.framework.title": "Administration",
+  "shell.groups.academic": "Academic affairs",
+  "shell.groups.resources": "Resource management",
+  "shell.groups.community": "Community and feedback",
+  "shell.groups.access": "Accounts and permissions",
+  "shell.groups.platform": "Platform settings",
+  "shell.groups.operations": "Storage and auditing",
+  "shell.groups.extensions": "Extensions"
 }

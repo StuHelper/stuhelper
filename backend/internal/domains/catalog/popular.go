@@ -206,6 +206,16 @@ func (a *routes) popularRoutes() {
 func (a *routes) recentCourseRoutes() {
 	private := appcore.RoutePolicy{Auth: appcore.Member, Cache: appcore.CacheNoStore, Guard: appcore.None, Consent: appcore.Required}
 
+	appcore.Register(a.API, op("DELETE", "/api/v1/me/recent-courses", "clearRecentCourses"), private, func(ctx context.Context, _ *struct{}) (*struct{}, error) {
+		uid := appcore.Current(ctx).ID
+		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+			if err := appcore.LockUserInTx(ctx, tx, uid, appcore.UserAllowClosing); err != nil {
+				return err
+			}
+			return sqlc.New(tx).DeleteUserRecentCourses(ctx, uid)
+		})
+		return &struct{}{}, catalogError(err)
+	})
 	appcore.Register(a.API, op("GET", "/api/v1/me/recent-courses", "listRecentCourses"), private, func(ctx context.Context, in *struct {
 		School string `query:"school" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
 		Limit  int32  `query:"limit" default:"20" minimum:"1" maximum:"50"`

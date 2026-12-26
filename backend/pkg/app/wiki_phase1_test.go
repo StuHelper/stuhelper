@@ -168,7 +168,18 @@ func TestWikiReadAndSearch(t *testing.T) {
 				t.Fatal(hit)
 			}
 			gate.deny = "content.enter"
-			m.do("GET", path, "", 403)
+			if strings.HasPrefix(path, "search?") {
+				// Global search omits denied schools before pagination. An
+				// explicit school still reports the eligibility denial.
+				denied := m.do("GET", path, "", 200)
+				miss := m.do("GET", "search?kind="+kind+"&q=unmatched8675309", "", 200)
+				if denied.Body.String() != miss.Body.String() {
+					t.Fatal("restricted Wiki hit differs from a miss", denied.Body)
+				}
+				m.do("GET", path+"&school=east", "", 403)
+			} else {
+				m.do("GET", path, "", 403)
+			}
 			gate.deny = ""
 		}
 	}

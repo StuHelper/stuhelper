@@ -1,18 +1,23 @@
 import '../../core/ui.dart';
 import '../favorites/favorites.dart';
 import '../reviews/reviews.dart';
+import 'compare.dart';
+import 'teacher_actions.dart';
+
+String? targetPage(String kind) => switch (kind) {
+  'school' => 'campus',
+  'course' || 'teacher' => 'subject',
+  'resource' => 'resource',
+  'review' => 'review',
+  'post' => 'post',
+  'group' => 'group',
+  'wiki' || 'wiki_page' => 'wikiPage',
+  _ => null,
+};
 
 void openTarget(BuildContext c, String kind, String code, String school) {
-  final page = switch (kind) {
-    'school' => 'campus',
-    'course' || 'teacher' => 'subject',
-    'resource' => 'resource',
-    'review' => 'review',
-    'post' => 'post',
-    'group' => 'group',
-    'wiki' || 'wiki_page' when school.isNotEmpty && RegExp(r'^[1-9]\d{9}$').hasMatch(code) => 'wikiPage',
-    _ => null,
-  };
+  final page = targetPage(kind);
+  if (page == 'wikiPage' && (school.isEmpty || !RegExp(r'^[1-9]\d{9}$').hasMatch(code))) return;
   if (page != null) {
     c.visit(page, {'school': school, 'kind': kind, 'code': code});
   }
@@ -77,11 +82,16 @@ Widget search(BuildContext c) => Filtered(
                 for (final item in pop.items)
                   Tile(
                     item.name,
-                    caption: [item.code, item.subtitle]
-                        .where((s) => s.isNotEmpty)
-                        .join(' · '),
-                    onTap: () =>
-                        openTarget(c, item.kind.value, item.shortCode, c.school),
+                    caption: [
+                      item.code,
+                      item.subtitle,
+                    ].where((s) => s.isNotEmpty).join(' · '),
+                    onTap: () => openTarget(
+                      c,
+                      item.kind.value,
+                      item.shortCode,
+                      c.school,
+                    ),
                   ),
               ]),
             ),
@@ -130,8 +140,41 @@ Widget search(BuildContext c) => Filtered(
         ]),
 );
 
-String _stripTags(String? html) =>
-    (html ?? '').replaceAll(RegExp(r'<[^>]+>'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+String _stripTags(String? html) => (html ?? '')
+    .replaceAll(RegExp(r'<[^>]+>'), ' ')
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .trim();
+
+// Homepage notifications carry a teacher UUID, not a public short code.
+// Without a projected school let the member choose the directory to search.
+Widget teacherHomepage(BuildContext c) {
+  final api = c.session.api, school = c.school, id = c.param('id');
+  if (id.isEmpty) return Text(c.tr('error.not_found'));
+  Widget chooseSchool() => Load(
+    api.listSchools,
+    (schools, _) => StackList([
+      Text(c.tr('catalog.school')),
+      for (final item in schools ?? const <SchoolSummary>[])
+        ListTile(
+          title: Text(item.name),
+          onTap: () => c.pushReplacement(
+            c.route('teacherHomepage', {'id': id, 'school': item.slug}),
+          ),
+        ),
+    ]),
+  );
+  if (school.isEmpty) return chooseSchool();
+  return Load(() => api.listSchoolTeachers(school: school, id: id), (page, _) {
+    final teacher = page.items.where((t) => t.id == id).firstOrNull;
+    if (teacher == null) {
+      return StackList([Text(c.tr('error.not_found')), chooseSchool()]);
+    }
+    return StackList([
+      Text(teacher.name),
+      _teacherHomepageCard(c, school, teacher.shortCode),
+    ]);
+  });
+}
 
 Widget _teacherHomepageCard(BuildContext c, String school, String shortCode) {
   final api = c.session.api;
@@ -144,9 +187,10 @@ Widget _teacherHomepageCard(BuildContext c, String school, String shortCode) {
         shortCode: shortCode,
         revealContacts: revealContacts ? true : null,
       ),
-      (hp, _) {
+      (hp, reload) {
         final profile = hp.profile;
-        if (profile == null &&
+        if (!hp.canManage &&
+            profile == null &&
             hp.pageVisibility ==
                 TeacherHomepagePublicResponsePageVisibility.visible) {
           return const SizedBox.shrink();
@@ -180,7 +224,8 @@ Widget _teacherHomepageCard(BuildContext c, String school, String shortCode) {
                   '${c.tr('teacherHomepage.fields.unit')}: ${profile.unit}',
                 if (profile.position != null && profile.position!.isNotEmpty)
                   '${c.tr('teacherHomepage.fields.position')}: ${profile.position}',
-                if (profile.discipline != null && profile.discipline!.isNotEmpty)
+                if (profile.discipline != null &&
+                    profile.discipline!.isNotEmpty)
                   '${c.tr('teacherHomepage.fields.discipline')}: ${profile.discipline}',
                 if (profile.email != null && profile.email!.isNotEmpty)
                   '${c.tr('teacherHomepage.fields.email')}: ${profile.email}',
@@ -197,7 +242,8 @@ Widget _teacherHomepageCard(BuildContext c, String school, String shortCode) {
               actions: [
                 if (hp.contactsAvailable)
                   TextButton(
-                    onPressed: () => set(() => revealContacts = !revealContacts),
+                    onPressed: () =>
+                        set(() => revealContacts = !revealContacts),
                     child: Text(
                       c.tr(
                         revealContacts
@@ -209,6 +255,7 @@ Widget _teacherHomepageCard(BuildContext c, String school, String shortCode) {
               ],
             ),
           ],
+          homepageActions(c, school, shortCode, hp, reload),
         ]);
       },
     ),
@@ -272,9 +319,10 @@ Widget _courseOfferingsCard(
                 caption: [
                   cls.teachers.map((t) => t.name).join(' · '),
                   for (final sc in cls.schedules)
-                    [sc.timeText, sc.location]
-                        .where((s) => s.isNotEmpty)
-                        .join(' · '),
+                    [
+                      sc.timeText,
+                      sc.location,
+                    ].where((s) => s.isNotEmpty).join(' · '),
                 ].where((s) => s.isNotEmpty).join('\n'),
                 actions: [
                   if (enrolledTerms.contains(off.termId))
@@ -348,7 +396,21 @@ Widget subject(BuildContext c) {
     );
   }
   return Load(
-    () => api.getCourseByShortCode(shortCode: code),
+    () async {
+      final data = await api.getCourseByShortCode(shortCode: code);
+      if (c.mounted) {
+        try {
+          await api.recordCourseVisit(
+            school: data.school.slug,
+            shortCode: data.course.shortCode,
+            idempotencyKey: nonce(),
+          );
+        } catch (_) {
+          // Optional browsing history must not prevent viewing a course.
+        }
+      }
+      return data;
+    },
     (data, _) => content(
       data.course.name,
       data.course.id,
@@ -366,29 +428,10 @@ Widget subject(BuildContext c) {
           data.course.id,
           data.course.shortCode,
         ),
-        Load(
-          () => api.listCourseTeacherNotes(
-            school: data.school.slug,
-            shortCode: data.course.shortCode,
-          ),
-          (notes, _) => notes.items.isEmpty
-              ? const SizedBox.shrink()
-              : StackList([
-                  Text(
-                    c.tr('academic.teacherNotes.title'),
-                    style: Theme.of(c).textTheme.titleMedium,
-                  ),
-                  for (final note in notes.items)
-                    Tile(
-                      note.teacherName,
-                      caption: [
-                        note.assessment,
-                        note.referencesText,
-                        note.officeHours,
-                      ].where((s) => s.isNotEmpty).join('\n'),
-                    ),
-                ]),
-        ),
+        if (c.session.capabilities.contains('reviews')) ...[
+          compareButton(c, data.school.slug, data.course.id, data.course.name),
+          teacherNotes(c, data.school.slug, data.course.shortCode),
+        ],
         for (final teacher in data.teachers)
           ListTile(
             title: Text(teacher.name),

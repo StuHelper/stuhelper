@@ -7,6 +7,7 @@ part 'decision_receipt.g.dart';
 @JsonSerializable(explicitToJson: true, includeIfNull: true, disallowUnrecognizedKeys: true)
 class DecisionReceipt {
   const DecisionReceipt({
+    required this.decisionId,
     required this.id,
     required this.revision,
     required this.state,
@@ -16,6 +17,9 @@ class DecisionReceipt {
   });
 
   factory DecisionReceipt.fromJson(Map<String, Object?> json) => _$DecisionReceiptFromJson(json);
+
+  @JsonKey(name: "decision_id", required: true, disallowNullValue: true)
+  final String decisionId;
 
   @JsonKey(required: true, disallowNullValue: true)
   final String id;

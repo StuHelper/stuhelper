@@ -227,7 +227,7 @@ FROM identity.users u WHERE u.username=$1;
 
 -- name: ExpiredClosures :many
 SELECT id::text AS id FROM identity.users
-WHERE status='closing' AND closure_effective_at <= now()
+WHERE status='closing' AND closure_effective_at <= now() AND closure_blocked_at IS NULL
 AND id > sqlc.arg(cursor_id)::text::uuid ORDER BY id LIMIT 50;
 
 -- name: DeleteUserIdentities :exec

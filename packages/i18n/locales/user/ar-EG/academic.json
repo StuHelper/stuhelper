@@ -239,5 +239,14 @@
   "academic.offerings.added": "تمت الإضافة إلى جدولك.",
   "academic.offerings.removed": "تمت الإزالة من جدولك.",
   "academic.offerings.alreadyEnrolled": "هذا المقرر موجود بالفعل في جدولك لهذا الفصل.",
-  "academic.offerings.syncedLocked": "لا يمكن حذف التسجيلات المتزامنة يدوياً."
+  "academic.offerings.syncedLocked": "لا يمكن حذف التسجيلات المتزامنة يدوياً.",
+  "academic.review.savedWithdrawal": "حُفظت التعديلات وما زال التقييم مسحوبًا.",
+  "academic.review.verifiedTeacher": "أستاذ موثّق",
+  "academic.review.republish": "إعادة النشر",
+  "academic.review.requestWithdrawal": "طلب السحب",
+  "academic.review.requestWithdrawalConfirm": "انتهت مهلة سحب التقييم بنفسك. هل تريد تقديم طلب سحب؟ سيظل التقييم متاحًا للجميع حتى الموافقة على الطلب.",
+  "academic.teacherNotes.confirmDelete": "هل تريد حذف الملاحظات التي نشرتها بصفتك أستاذ هذا المقرر؟",
+  "academic.review.saveWithdrawn": "حفظ التقييم المسحوب",
+  "academic.review.republishConfirm": "هل تريد إعادة إرسال هذا التقييم المسحوب؟",
+  "academic.review.deleteConfirm": "هل تريد حذف هذا التقييم أو الرد؟"
 }

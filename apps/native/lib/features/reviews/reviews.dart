@@ -8,9 +8,14 @@ Widget reviewTile(
   Review r,
   VoidCallback reload, {
   bool detail = false,
+  bool ownerView = false,
 }) {
   final api = c.session.api;
   final code = r.shortCode;
+  final body = [
+    r.body,
+    for (final append in r.appends) '+ ${append.body}',
+  ].join('\n');
   Future<void> vote(int n) async {
     await api.voteReview(
       shortCode: code,
@@ -25,8 +30,24 @@ Widget reviewTile(
     r.title.isEmpty ? r.targetName : r.title,
     caption: [
       [
-        r.author?.displayName ?? c.tr('academic.author.anonymous'),
-        r.termName,
+        if (r.author?.displayName.isNotEmpty == true)
+          r.author!.displayName
+        else if (r.teacherName?.isNotEmpty != true)
+          c.tr('academic.author.anonymous'),
+        if (r.teacherName?.isNotEmpty == true &&
+            r.teacherName != r.author?.displayName)
+          r.teacherName!,
+        if (r.teacherDepartment?.isNotEmpty == true) r.teacherDepartment!,
+        if (r.teacherGender?.isNotEmpty == true) r.teacherGender!,
+        if (r.showTeacherBadge)
+          c.tr(
+            r.teacherReply
+                ? 'academic.review.officialTeacherReply'
+                : 'academic.review.verifiedTeacher',
+          ),
+        if (r.mine) c.tr('academic.state.${r.state.value}'),
+        if (r.kind == ReviewKind.mentor) c.tr('academic.kind.mentor'),
+        if (r.termName.isNotEmpty) r.termName,
         ...r.teacherNames,
         if (r.kind == ReviewKind.course && r.enrollmentStatus != null)
           c.tr(
@@ -39,18 +60,27 @@ Widget reviewTile(
                       : 'academic.enrollment.badge.unknown'),
           ),
       ].join(' · '),
-      r.body,
-      for (final append in r.appends) '+ ${append.body}',
+      if (r.assessmentMethod case final assessment?)
+        c.tr('academic.assessment.methods.${assessment.value}'),
+      if (r.folded) c.tr('academic.review.lowScoreWarning') else body,
       if (detail && r.ratings != null)
         for (final score in r.ratings!.toJson().entries)
           '${c.tr('academic.ratings.${score.key}.label')}  ${score.value}/5',
     ].join('\n'),
     onTap: detail
         ? null
-        : () => c.visit('review', {'school': r.school, 'code': code}),
+        : () async {
+            await c.push<void>(
+              ownerView
+                  ? c.route('myReview', {'school': r.school, 'id': r.id})
+                  : c.route('review', {'school': r.school, 'code': code}),
+            );
+            reload();
+          },
     menu: moderationMenu(c, r, reload),
     actions: [
-      if (r.kind != ReviewKind.reply) ...[
+      if (r.folded) _FoldedBody(body, key: ValueKey(r.id)),
+      if (r.state == ReviewState.published && r.kind != ReviewKind.reply) ...[
         Run(
           c.tr('academic.review.upvote', {'count': r.upvotes}),
           () => vote(1),
@@ -61,67 +91,53 @@ Widget reviewTile(
         ),
         favorite(c, 'review', r.id),
       ],
-      Run(c.tr('academic.review.reply'), () async {
-        var signed = false, body = '';
-        await panel(
-          c,
-          c.tr('academic.review.reply'),
-          StatefulBuilder(
-            builder: (context, set) => StackList([
-              Input(
-                c.tr('academic.editor.body'),
-                (v) => body = v,
-                multiline: true,
-              ),
-              SwitchListTile(
-                title: Text(c.tr('academic.editor.signed')),
-                value: signed,
-                onChanged: (v) => set(() => signed = v),
-              ),
-              Run(c.tr('common.submit'), () async {
-                await api.replyToReview(
-                  shortCode: r.rootShortCode ?? code,
-                  idempotencyKey: nonce(),
-                  body: ReviewReply(
-                    body: body,
-                    signed: signed,
-                    parentId: r.kind == ReviewKind.reply ? r.id : null,
+      if (r.state == ReviewState.published)
+        Run(c.tr('academic.review.reply'), () async {
+          var signed = false, body = '';
+          await panel(
+            c,
+            c.tr('academic.review.reply'),
+            StatefulBuilder(
+              builder: (context, set) => StackList([
+                Input(
+                  c.tr('academic.editor.body'),
+                  (v) => body = v,
+                  multiline: true,
+                ),
+                SwitchListTile(
+                  title: Text(
+                    c.tr(
+                      r.canTeacherReply
+                          ? 'academic.editor.officialTeacherReply'
+                          : 'academic.editor.signed',
+                    ),
                   ),
-                );
-                if (context.mounted) context.pop();
-                reload();
-              }, filled: true),
-            ]),
-          ),
-        );
-      }),
-      if (r.mine) ...[
-        if (r.kind != ReviewKind.reply)
-          TextButton(
-            onPressed: () => c.visit('editor', {
-              'code': code,
-              'school': r.school,
-              'kind': r.targetKind.value,
-              'id': r.targetId,
-            }),
-            child: Text(c.tr('academic.review.edit')),
-          ),
-        Run(c.tr('academic.review.withdraw'), () async {
-          if (!await confirm(c, 'academic.review.withdrawConfirm') ||
-              !c.mounted) {
-            return;
-          }
-          await api.actOnReview(
-            shortCode: code,
-            idempotencyKey: nonce(),
-            body: ReviewAction(
-              action: ReviewActionAction.withdraw,
-              expectedRevision: r.revision,
+                  value: r.canTeacherReply || signed,
+                  onChanged: r.canTeacherReply
+                      ? null
+                      : (v) => set(() => signed = v),
+                ),
+                Run(c.tr('common.submit'), () async {
+                  await api.replyToReview(
+                    shortCode: r.rootShortCode ?? code,
+                    idempotencyKey: nonce(),
+                    body: ReviewReply(
+                      body: body,
+                      signed: r.canTeacherReply || signed,
+                      teacherReply: r.canTeacherReply,
+                      parentId: r.kind == ReviewKind.reply ? r.id : null,
+                    ),
+                  );
+                  if (context.mounted) context.pop();
+                  reload();
+                }, filled: true),
+              ]),
             ),
           );
-          reload();
         }),
-      ] else
+      if (r.mine)
+        ..._ownerActions(c, r, reload)
+      else if (r.state == ReviewState.published)
         report(c, (category, reason) async {
           await api.actOnReview(
             shortCode: code,
@@ -133,6 +149,34 @@ Widget reviewTile(
             ),
           );
         }),
+    ],
+  );
+}
+
+class _FoldedBody extends StatefulWidget {
+  const _FoldedBody(this.body, {super.key});
+  final String body;
+
+  @override
+  State<_FoldedBody> createState() => _FoldedBodyState();
+}
+
+class _FoldedBodyState extends State<_FoldedBody> {
+  bool expanded = false;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      if (expanded) Text(widget.body),
+      TextButton(
+        onPressed: () => setState(() => expanded = !expanded),
+        child: Text(
+          context.tr(
+            expanded ? 'academic.review.collapse' : 'academic.review.expand',
+          ),
+        ),
+      ),
     ],
   );
 }
@@ -206,6 +250,157 @@ Widget drafts(BuildContext c) {
     Pages<Review>((cursor) async {
       final p = await api.listMyReviews(cursor: cursor);
       return (items: p.items, next: p.nextCursor);
-    }, (r, reload) => reviewTile(c, r, reload)),
+    }, (r, reload) => reviewTile(c, r, reload, ownerView: true)),
   ]);
 }
+
+List<Widget> _ownerActions(BuildContext c, Review r, VoidCallback reload) {
+  final api = c.session.api;
+  final published = r.state == ReviewState.published;
+  final withdrawn = r.state == ReviewState.withdrawn;
+  final editing = published && (r.editUntil?.isAfter(DateTime.now()) ?? false);
+  final requestOnly = published && !editing;
+  Widget action(
+    ReviewActionAction type,
+    String label, {
+    String? confirmation,
+    bool reason = false,
+    bool body = false,
+  }) => Run(c.tr(label), () async {
+    if (confirmation != null &&
+        (!await confirm(c, confirmation) || !c.mounted)) {
+      return;
+    }
+    String? content, why;
+    if (body) {
+      final edit = type == ReviewActionAction.requestEdit;
+      content = await prompt(
+        c,
+        c.tr(edit ? 'academic.review.proposedBody' : 'academic.followUp'),
+        initial: edit ? r.body : '',
+      );
+      if (content == null || content.isEmpty || !c.mounted) return;
+    }
+    if (reason) {
+      why = await prompt(c, c.tr('academic.review.reason'));
+      if (why == null || why.isEmpty || !c.mounted) return;
+    }
+    final receipt = await api.actOnReview(
+      shortCode: r.shortCode,
+      idempotencyKey: nonce(),
+      body: ReviewAction(
+        action: type,
+        expectedRevision: r.revision,
+        body: content,
+        reason: why,
+      ),
+    );
+    if (c.mounted && receipt.taskId != null) {
+      await showTaskReceipt(c, receipt.taskId);
+    }
+    reload();
+  });
+  return [
+    if (editing || withdrawn)
+      Run(c.tr('academic.review.edit'), () async {
+        await c.push<void>(
+          c.route('editor', {
+            'reviewId': r.id,
+            'school': r.school,
+            'kind': r.targetKind.value,
+            'id': r.targetId,
+          }),
+        );
+        reload();
+      }),
+    if (requestOnly) ...[
+      action(
+        ReviewActionAction.requestEdit,
+        'academic.review.requestEdit',
+        body: true,
+        reason: true,
+      ),
+      if (r.kind != ReviewKind.reply)
+        action(ReviewActionAction.append, 'academic.followUp', body: true),
+    ],
+    if (withdrawn)
+      action(
+        ReviewActionAction.republish,
+        'academic.review.republish',
+        confirmation: 'academic.review.republishConfirm',
+      ),
+    if (published ||
+        r.state == ReviewState.pending ||
+        r.state == ReviewState.flagged)
+      action(
+        ReviewActionAction.withdraw,
+        requestOnly
+            ? 'academic.review.requestWithdrawal'
+            : 'academic.review.withdraw',
+        confirmation: requestOnly
+            ? 'academic.review.requestWithdrawalConfirm'
+            : 'academic.review.withdrawConfirm',
+        reason: requestOnly,
+      ),
+    if (requestOnly || r.state == ReviewState.hidden)
+      action(
+        ReviewActionAction.requestDelete,
+        'academic.review.requestDelete',
+        reason: true,
+      )
+    else if (withdrawn ||
+        editing ||
+        r.state == ReviewState.pending ||
+        r.state == ReviewState.flagged)
+      action(
+        ReviewActionAction.delete,
+        'common.delete',
+        confirmation: 'academic.review.deleteConfirm',
+      ),
+    if (const {
+      ReviewState.flagged,
+      ReviewState.hidden,
+      ReviewState.removed,
+    }.contains(r.state))
+      action(ReviewActionAction.appeal, 'me.appeal', reason: true),
+  ];
+}
+
+Widget myReview(BuildContext c) => Load(
+  () => c.session.api.getMyReview(id: c.param('id')),
+  (r, reload) => StackList([
+    reviewTile(c, r, reload, detail: true, ownerView: true),
+    if (r.state == ReviewState.published)
+      TextButton(
+        onPressed: () => c.visit('review', {
+          'school': r.school,
+          'code': r.rootShortCode ?? r.shortCode,
+        }),
+        child: Text(c.tr('me.viewThread')),
+      ),
+  ]),
+);
+
+Widget reviewVotes(BuildContext c) => Pages<MyReviewVote>(
+  (cursor) async {
+    final p = await c.session.api.listMyReviewVotes(cursor: cursor);
+    return (items: p.items, next: p.nextCursor);
+  },
+  (vote, refresh) => Tile(
+    vote.shortCode,
+    caption: c.tr(vote.vote > 0 ? 'me.voteUp' : 'me.voteDown'),
+    onTap: () async {
+      await c.push<void>(c.route('review', {'code': vote.shortCode}));
+      refresh();
+    },
+    actions: [
+      Run(c.tr('common.undo'), () async {
+        await c.session.api.voteReview(
+          shortCode: vote.shortCode,
+          body: VoteInputBody(vote: VoteInputBodyVote.fromJson(0)),
+        );
+        refresh();
+      }),
+    ],
+  ),
+);

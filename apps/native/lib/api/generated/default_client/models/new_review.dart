@@ -3,6 +3,8 @@
 import 'package:json_annotation/json_annotation.dart';
 
 import 'grade.dart';
+import 'new_review_assessment_method.dart';
+import 'new_review_disclosures_item.dart';
 import 'new_review_enrollment_status.dart';
 import 'new_review_kind.dart';
 import 'new_review_target_kind.dart';
@@ -19,25 +21,36 @@ class NewReview {
     this.enrollmentStatus,
     this.grade,
     required this.kind,
-    required this.ratings,
+    this.ratings,
     this.signed,
     required this.targetId,
     required this.targetKind,
     this.teacherIds,
-    required this.termId,
+    this.termId,
     this.title,
   });
 
   factory NewReview.fromJson(Map<String, Object?> json) => _$NewReviewFromJson(json);
 
-  @JsonKey(name: "assessment_method", disallowNullValue: true, includeIfNull: false)
-  final String? assessmentMethod;
+  @JsonKey(
+    name: "assessment_method",
+    disallowNullValue: true,
+    includeIfNull: false,
+    fromJson: NewReview._read_assessmentMethod,
+    toJson: NewReview._write_assessmentMethod,
+  )
+  final NewReviewAssessmentMethod? assessmentMethod;
 
   @JsonKey(required: true, disallowNullValue: true)
   final String body;
 
-  @JsonKey(disallowNullValue: true, includeIfNull: false)
-  final List<String>? disclosures;
+  @JsonKey(
+    disallowNullValue: true,
+    includeIfNull: false,
+    fromJson: NewReview._read_disclosures,
+    toJson: NewReview._write_disclosures,
+  )
+  final List<NewReviewDisclosuresItem>? disclosures;
 
   @JsonKey(
     name: "enrollment_status",
@@ -63,8 +76,8 @@ class NewReview {
   )
   final NewReviewKind kind;
 
-  @JsonKey(required: true, disallowNullValue: true)
-  final Ratings ratings;
+  @JsonKey(disallowNullValue: true, includeIfNull: false)
+  final Ratings? ratings;
 
   @JsonKey(disallowNullValue: true, includeIfNull: false)
   final bool? signed;
@@ -84,11 +97,23 @@ class NewReview {
   @JsonKey(name: "teacher_ids", disallowNullValue: true, includeIfNull: false)
   final List<String>? teacherIds;
 
-  @JsonKey(name: "term_id", required: true, disallowNullValue: true)
-  final String termId;
+  @JsonKey(name: "term_id", disallowNullValue: true, includeIfNull: false)
+  final String? termId;
 
   @JsonKey(disallowNullValue: true, includeIfNull: false)
   final String? title;
+
+  static NewReviewAssessmentMethod? _read_assessmentMethod(Object? value) =>
+      value == null ? null : NewReviewAssessmentMethod.fromJson(value);
+
+  static Object? _write_assessmentMethod(NewReviewAssessmentMethod? value) => value?.toJson();
+
+  static List<NewReviewDisclosuresItem>? _read_disclosures(Object? value) => value == null
+      ? null
+      : (value as List<Object?>).map((item) => NewReviewDisclosuresItem.fromJson(item)).toList();
+
+  static Object? _write_disclosures(List<NewReviewDisclosuresItem>? value) =>
+      value?.map((item) => item.toJson()).toList();
 
   static NewReviewEnrollmentStatus? _read_enrollmentStatus(Object? value) =>
       value == null ? null : NewReviewEnrollmentStatus.fromJson(value);

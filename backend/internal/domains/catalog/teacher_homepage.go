@@ -89,8 +89,8 @@ type HomepageFieldSelector struct {
 }
 
 type HomepageFieldOverride struct {
-	Text        *string                        `json:"text,omitempty" maxLength:"32000"`
-	Supervisors *[]string                      `json:"supervisors,omitempty" maxItems:"4"`
+	Text        *string                           `json:"text,omitempty" maxLength:"32000"`
+	Supervisors *[]string                         `json:"supervisors,omitempty" maxItems:"4"`
 	Fields      *[]appcore.TeacherHomepageField   `json:"fields,omitempty" maxItems:"128"`
 	Sections    *[]appcore.TeacherHomepageSection `json:"sections,omitempty" maxItems:"64"`
 }
@@ -602,7 +602,7 @@ func (e *Extension) storeSystemHomepageImage(ctx context.Context, tx pgx.Tx, tar
 }
 
 // validateAndBindUploadedPortrait verifies an uploaded teacher_homepage_image asset's dimensions and activates it.
-func (e *Extension) validateAndBindUploadedPortrait(ctx context.Context, tx pgx.Tx, uid, assetID, targetID string) (int32, int32, error) {
+func (e *Extension) validateAndBindUploadedPortrait(ctx context.Context, tx pgx.Tx, uid, schoolID, assetID, targetID string) (int32, int32, error) {
 	if e.Storage == nil {
 		return 0, 0, errors.New("object storage not configured")
 	}
@@ -616,6 +616,13 @@ func (e *Extension) validateAndBindUploadedPortrait(ctx context.Context, tx pgx.
 	}
 	if err != nil {
 		return 0, 0, err
+	}
+	excluded, err := q.TeacherPhotoExcluded(ctx, sqlc.TeacherPhotoExcludedParams{Sid: schoolID, Asset: assetID})
+	if err != nil {
+		return 0, 0, err
+	}
+	if excluded {
+		return 0, 0, ErrInvalid
 	}
 	if (row.MimeType != "image/jpeg" && row.MimeType != "image/png") || row.SizeBytes <= 0 || row.SizeBytes > homepageMaxPortraitBytes {
 		return 0, 0, ErrInvalid
@@ -963,6 +970,17 @@ func loadTeacherControls(ctx context.Context, q *sqlc.Queries, schoolID, teacher
 			return loadedControls{}, err
 		}
 	}
+	if row.OverridePhotoAssetID != "" {
+		excluded, err := q.TeacherPhotoExcluded(ctx, sqlc.TeacherPhotoExcludedParams{Sid: schoolID, Asset: row.OverridePhotoAssetID})
+		if err != nil {
+			return loadedControls{}, err
+		}
+		if excluded {
+			row.OverridePhotoAssetID = ""
+			row.OverridePhotoWidth = pgtype.Int4{}
+			row.OverridePhotoHeight = pgtype.Int4{}
+		}
+	}
 	u := row.UpdatedAt.Time
 	return loadedControls{
 		PageVisibility:       row.PageVisibility,
@@ -977,10 +995,10 @@ func loadTeacherControls(ctx context.Context, q *sqlc.Queries, schoolID, teacher
 }
 
 type homepageRenderResult struct {
-	Profile            *TeacherHomepageProfileView
-	EffectivePhotoID   string
-	AllowedBodyAssets  map[string]sqlc.ListTeacherHomepageBodyAssetsRow
-	ContactsAvailable  bool
+	Profile           *TeacherHomepageProfileView
+	EffectivePhotoID  string
+	AllowedBodyAssets map[string]sqlc.ListTeacherHomepageBodyAssetsRow
+	ContactsAvailable bool
 }
 
 func renderTeacherHomepage(

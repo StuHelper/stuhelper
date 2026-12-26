@@ -27,5 +27,8 @@
   "schedule.lessonLabel": "{course}、{day} {start}-{end}限、場所：{location}",
   "schedule.allDays": "すべて",
   "schedule.periodsRange": "{start}-{end}限",
-  "schedule.weeksLabel": "第 {weeks} 週"
+  "schedule.weeksLabel": "第 {weeks} 週",
+  "schedule.nextClassDay": "次の授業日",
+  "schedule.noUpcoming": "今後の授業はありません。",
+  "schedule.nextUnavailable": "次の授業日を確認できません。時間割をご覧ください。"
 }

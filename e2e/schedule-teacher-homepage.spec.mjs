@@ -83,7 +83,7 @@ test('R1b • timetable, offerings, personal schedule, .ics export, review badge
     const firstTeacherOption = page.locator('.ant-select-dropdown:visible .ant-select-item-option').first()
     await firstTeacherOption.click()
     await clsModal.getByTestId('class-name-input').click()
-    await clsModal.locator('input[placeholder*="Schedule text"]').fill('周一 第1-2节 第1-4周(单)')
+    await clsModal.getByPlaceholder('周一 第1-2节 第1-16周').fill('周一 第1-2节 第1-4周(单)')
     await clsModal.locator('input[placeholder="Location"]').fill('Main-101')
     const createdClass = page.waitForResponse(
       (r) => r.request().method() === 'POST' && r.url().endsWith('/classes'),
@@ -104,7 +104,8 @@ test('R1b • timetable, offerings, personal schedule, .ics export, review badge
     const offeringsPanel = member.locator('.offerings-panel')
     await expect(offeringsPanel).toContainText('Section A')
     const enrolledReq = response(member, 'POST', 'me/enrollments')
-    await button(offeringsPanel, '加入我的课表').click()
+    const section = offeringsPanel.locator('.class-item').filter({ hasText: 'Section A' })
+    await button(section, '加入我的课表').click()
     expect((await enrolledReq).status()).toBe(200)
     await expect(offeringsPanel).toContainText('已在课表中')
 

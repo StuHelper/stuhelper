@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Alert, Button, Drawer, Empty, Select, Spin } from 'ant-design-vue'
-import { useErrorText, useRuntime, useScopedQuery } from '@stuhelper/vue-core'
-import { useFilter } from '../../shared/scope'
-import { useModerationPages, useQueueSummary, type Task } from './api'
+import { hasGrant, hasPermission, useErrorText, useRuntime, useScopedQuery } from '@stuhelper/vue-core'
+import { filterFields, useFilter } from '../../shared/scope'
+import { useModerationPages, useQueueSummary, type ModerationScope, type Schema, type Task } from './api'
+import { queueGrant } from '@stuhelper/client-core'
 import WikiSectionFilter from '../wiki/WikiSectionFilter.vue'
 import TriageCard from './TriageCard.vue'
 
@@ -13,18 +14,59 @@ const { t } = useI18n()
 const errorText = useErrorText()
 const route = useRoute()
 const router = useRouter()
-const { sessionEpoch, denialEpoch, principal } = useRuntime()
+const { authSeq, sessionEpoch, principal } = useRuntime()
 const selected = useFilter()
-const scope = computed(() => ({
+const permission = computed(() => String(route.meta.permission))
+const [siteKey] = filterFields
+const canProfiles = computed(() => hasGrant(principal.value, permission.value, { module: 'profiles' }))
+const grants = computed(() => principal.value?.grants.filter(
+  (g) => g.permission === permission.value && queueGrant(g) && g.module !== 'profiles',
+) ?? [])
+function allowedSites(slug: string) {
+  if (principal.value?.is_super_admin) return ['*']
+  return grants.value.filter((g) => g.school === '*' || g.school === slug).map((g) => g[siteKey])
+}
+function resolve(slug: string, site?: string, category?: string, board?: string): ModerationScope {
+  if (!slug) return canProfiles.value ? { school: '', module: 'profiles' } : { school: '' }
+  const options = allowedSites(slug)
+  if (!options.length) return canProfiles.value ? { school: '', module: 'profiles' } : { school: '' }
+  const location = options.includes('*') || options.includes(site ?? '') ? site : options[0]
+  const target = { school: slug, [siteKey]: location, group_id: category === 'wiki' && board ? board : undefined }
+  return {
+    ...target,
+    module: category && category !== 'profiles' && hasGrant(principal.value, permission.value, { ...target, module: category })
+      ? category : undefined,
+  }
+}
+const requested = computed(() => ({
   school: selected.value.school === '*' ? '' : selected.value.school,
   campus: selected.value.campus === '*' ? undefined : selected.value.campus,
   group_id: selected.value.module === 'wiki' && selected.value.group_id.startsWith('wiki.') ? selected.value.group_id : undefined,
   module: selected.value.module === '*' ? undefined : selected.value.module,
 }))
-const locked = ref(false)
+function resolveSelection() {
+  const value = requested.value
+  return resolve(value.school, value[siteKey], value.module, value.group_id)
+}
+// A grants refresh must recheck the selection, not silently switch queues.
+const selection = shallowRef(resolveSelection())
+watch(() => route.query, () => { selection.value = resolveSelection() })
+watch(authSeq, () => {
+  if (!selection.value.school && !selection.value.module) selection.value = resolveSelection()
+})
+const locked = computed(() => {
+  if (!hasPermission(principal.value, permission.value)) return true
+  const target = selection.value
+  if (target.module) return !hasGrant(principal.value, permission.value, target)
+  if (!target.school) return false
+  const sites = allowedSites(target.school)
+  return !sites.includes('*') && !sites.includes(target[siteKey] ?? '*')
+})
+const scope = computed<ModerationScope>(() => locked.value ? { school: '' } : selection.value)
+const ready = computed(() => !!(scope.value.school || scope.value.module))
 const filters = ref(false)
 const school = ref('')
-const campus = ref<string>()
+const site = ref<string>()
 const module = ref<string>()
 const group = ref('')
 const index = ref(0)
@@ -33,7 +75,16 @@ const { data: schools } = useScopedQuery(
   'schools',
   async (api) => (await api().GET('/api/v1/schools')).data ?? [],
 )
-const campuses = computed(() => schools.value?.find((s) => s.slug === school.value)?.campuses ?? [])
+const sites = computed(() => schools.value?.find((s) => s.slug === school.value)?.campuses ?? [])
+const siteChoices = computed(() => {
+  const options = allowedSites(school.value)
+  return sites.value.filter((item) => options.includes('*') || options.includes(item.slug))
+})
+const schoolChoices = computed(() => [
+  ...(canProfiles.value ? [{ value: '', label: t('page.moderation.modules.profiles') }] : []),
+  ...(schools.value ?? []).filter((s) => allowedSites(s.slug).length)
+    .map((s) => ({ value: s.slug, label: s.name })),
+])
 const rows = useModerationPages(
   'queue',
   () => scope.value,
@@ -45,7 +96,10 @@ const rows = useModerationPages(
     q: '',
   }),
 )
-const summary = useQueueSummary(() => scope.value)
+const summary = useQueueSummary(() => scope.value.school && !scope.value.group_id ? { ...scope.value, module: undefined } : scope.value)
+const draft = computed(() => resolve(school.value, site.value, module.value, group.value))
+const choices = useQueueSummary(() => filters.value && draft.value.school
+  ? { ...draft.value, module: undefined, group_id: undefined } : { school: '' })
 const tasks = computed(
   () =>
     rows.data.value?.pages
@@ -54,41 +108,38 @@ const tasks = computed(
 )
 const current = computed(() => tasks.value[index.value])
 const failure = computed(() => rows.error.value || summary.error.value)
-const spec = computed(() =>
-  summary.data.value?.kinds.find((k) => k.kind === current.value?.content_kind),
-)
-watch(
-  [sessionEpoch, denialEpoch],
-  () => {
-    locked.value = true
-    filters.value = false
-    notice.value = ''
-  },
-  { flush: 'sync' },
-)
-watch(scope, () => {
+// A 403 purges every query, including the queue and summary. Retain only
+// the editor identity and action schema while the same scope revalidates.
+const card = shallowRef<{ id: string; revision: number; spec: Schema['KindSpec'] }>()
+watch([sessionEpoch, scope], () => {
+  card.value = undefined
   index.value = 0
+  filters.value = false
   notice.value = ''
-})
-watch(tasks, (list) => {
+}, { flush: 'sync' })
+watch([tasks, summary.data, index], ([list, data]) => {
+  if (!rows.data.value || !data) return
   index.value = Math.min(index.value, Math.max(0, list.length - 1))
-})
+  const item = list[index.value]
+  const spec = data.kinds.find((kind) => kind.kind === item?.content_kind)
+  card.value = item && spec ? { id: item.id, revision: item.revision, spec } : undefined
+}, { immediate: true })
 function openFilters() {
   school.value = scope.value.school
-  campus.value = scope.value.campus
+  site.value = scope.value[siteKey]
   module.value = scope.value.module
   group.value = scope.value.group_id ?? ''
   filters.value = true
 }
 function resetSchoolFilters() {
-  campus.value = undefined
+  site.value = allowedSites(school.value).includes('*') ? undefined : siteChoices.value[0]?.slug
   module.value = undefined
   group.value = ''
 }
 function apply() {
   filters.value = false
   void router.replace({
-    query: { school: school.value, campus: campus.value, module: module.value, group_id: module.value === 'wiki' ? group.value || '*' : undefined },
+    query: { ...draft.value },
   })
 }
 async function move(step: number) {
@@ -119,15 +170,15 @@ async function reload(conflict = false) {
     <Alert v-if="locked" type="error" :message="t('error.forbidden')" role="alert" />
     <template v-else>
       <Alert v-if="notice" type="warning" :message="notice" role="alert" />
-      <Button v-if="!scope.school" @click="openFilters">{{ t('catalog.chooseSchool') }}</Button>
+      <Button v-if="!ready" @click="openFilters">{{ t('catalog.chooseSchool') }}</Button>
       <div v-else-if="failure" role="alert">
         {{ errorText(failure) }} <Button @click="reload()">{{ t('page.common.retry') }}</Button>
       </div>
       <TriageCard
-        v-else-if="current && spec"
-        :key="current.id + ':' + current.revision"
-        :id="current.id"
-        :spec="spec"
+        v-else-if="card"
+        :key="card.id + ':' + card.revision"
+        :id="card.id"
+        :spec="card.spec"
         :first="index === 0"
         :only="tasks.length === 1 && !rows.hasNextPage.value"
         @move="move"
@@ -135,7 +186,7 @@ async function reload(conflict = false) {
       />
       <Spin v-else-if="rows.isFetching.value || summary.isFetching.value" />
       <Empty v-else :description="t('page.moderation.empty')">
-        <Button @click="reload()">{{ t('page.common.retry') }}</Button>
+        <Button @click="reload()">{{ t('page.common.refresh') }}</Button>
       </Empty>
     </template>
     <Drawer
@@ -149,43 +200,33 @@ async function reload(conflict = false) {
         <Select
           v-model:value="school"
           :aria-label="t('scope.school')"
-          :options="
-            schools
-              ?.filter(
-                (s) =>
-                  principal?.is_super_admin ||
-                  principal?.grants.some(
-                    (g) =>
-                      g.permission === route.meta.permission &&
-                      (g.school === '*' || g.school === s.slug),
-                  ),
-              )
-              .map((s) => ({ value: s.slug, label: s.name }))
-          "
+          :options="schoolChoices"
           @change="resetSchoolFilters"
         />
         <label>{{ t('scope.campus') }}</label>
         <Select
-          v-model:value="campus"
-          allow-clear
+          v-model:value="site"
+          :disabled="!school"
+          :allow-clear="allowedSites(school).includes('*')"
+          @change="module = undefined; group = ''"
           :aria-label="t('scope.campus')"
-          :options="campuses.map((c) => ({ value: c.slug, label: c.name }))"
+          :options="siteChoices.map((c) => ({ value: c.slug, label: c.name }))"
         />
         <label>{{ t('page.moderation.module') }}</label>
         <Select
-          v-model:value="module"
+          v-model:value="module" :disabled="!school"
           @change="group = ''"
           allow-clear
           :aria-label="t('page.moderation.module')"
           :options="
-            summary.data.value?.modules.map((value) => ({
+            choices.data.value?.modules.filter((value) => value !== 'profiles').map((value) => ({
               value,
               label: t('page.moderation.modules.' + value),
             }))
           "
         />
         <WikiSectionFilter v-if="module === 'wiki' && school" v-model="group" :school="school" />
-        <Button html-type="submit" type="primary" :disabled="!school">{{
+        <Button html-type="submit" type="primary" :disabled="!(draft.school || draft.module)">{{
           t('page.moderation.applyFilters')
         }}</Button>
       </form>

@@ -743,7 +743,7 @@ func TestResourceAppealReasonPrivate(t *testing.T) {
 		t.Fatal("missing rejection reason for author")
 	}
 	appeal := decode[resourceResult](t, f.member.do("POST", path+"/requests", `{"kind":"appeal","reason":"please review"}`, 200))
-	f.decision(appeal.Task, "approve")
+	f.appealReviewer().decideAppeal(appeal.Task, "approve")
 	f.count(1, "SELECT count(*) FROM platform.moderation_decisions WHERE task_id=$1 AND reason=$2", submission.Task, reason)
 	f.count(1, "SELECT count(*) FROM core.resource_versions WHERE resource_id=$1 AND state='published' AND decision_reason=''", r.ID)
 	var digest string

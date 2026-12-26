@@ -10,12 +10,14 @@ Task _$TaskFromJson(Map<String, dynamic> json) {
   $checkKeys(
     json,
     allowedKeys: const [
+      'appeal_decision_id',
       'campus',
       'category',
       'content_kind',
       'created_at',
       'decided_at',
       'decision_action',
+      'decision_id',
       'decision_reason',
       'group_id',
       'id',
@@ -49,12 +51,14 @@ Task _$TaskFromJson(Map<String, dynamic> json) {
       'updated_at',
     ],
     disallowNullValues: const [
+      'appeal_decision_id',
       'campus',
       'category',
       'content_kind',
       'created_at',
       'decided_at',
       'decision_action',
+      'decision_id',
       'decision_reason',
       'group_id',
       'id',
@@ -70,12 +74,14 @@ Task _$TaskFromJson(Map<String, dynamic> json) {
     ],
   );
   return Task(
+    appealDecisionId: json['appeal_decision_id'] as String?,
     campus: json['campus'] as String,
     category: json['category'] as String,
     contentKind: json['content_kind'] as String,
     createdAt: Task._read_createdAt(json['created_at']),
     decidedAt: Task._read_decidedAt(json['decided_at']),
     decisionAction: json['decision_action'] as String,
+    decisionId: json['decision_id'] as String?,
     decisionReason: json['decision_reason'] as String,
     groupId: json['group_id'] as String,
     id: json['id'] as String,
@@ -92,12 +98,14 @@ Task _$TaskFromJson(Map<String, dynamic> json) {
 }
 
 Map<String, dynamic> _$TaskToJson(Task instance) => <String, dynamic>{
+  'appeal_decision_id': ?instance.appealDecisionId,
   'campus': instance.campus,
   'category': instance.category,
   'content_kind': instance.contentKind,
   'created_at': ?Task._write_createdAt(instance.createdAt),
   'decided_at': ?Task._write_decidedAt(instance.decidedAt),
   'decision_action': instance.decisionAction,
+  'decision_id': ?instance.decisionId,
   'decision_reason': instance.decisionReason,
   'group_id': instance.groupId,
   'id': instance.id,

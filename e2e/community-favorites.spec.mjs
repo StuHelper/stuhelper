@@ -342,7 +342,7 @@ test('M3b • anonymous community, audited queue, managed previews, comments, re
       permissions: ['community.moderate'],
     })
     binding = await write('bindings', {
-      username: 'member',
+      username: 'queue_reviewer',
       role_id: role.id,
       school: 'east',
       campus: '*',
@@ -350,7 +350,7 @@ test('M3b • anonymous community, audited queue, managed previews, comments, re
       group_id: '*',
     })
     scopedBinding = await write('bindings', {
-      username: 'member',
+      username: 'queue_reviewer',
       role_id: role.id,
       school: 'west',
       campus: 'north',
@@ -358,7 +358,7 @@ test('M3b • anonymous community, audited queue, managed previews, comments, re
       group_id: '*',
     })
     await operator.goto(admin + '/community?school=east')
-    await login(operator, 'member')
+    await login(operator, 'queue_reviewer', 'demo-member')
     expect((await (await operator.request.get(admin + session)).json()).permissions).toEqual([
       'community.moderate',
     ])
@@ -462,7 +462,21 @@ test('M3b • anonymous community, audited queue, managed previews, comments, re
     await appeal.locator('textarea').fill('Review the post')
     const appealPost = response(member, 'POST', endpoint + '/requests')
     await button(appeal, '提交').click()
-    expect((await appealPost).status()).toBe(200)
+    const submittedPost = await appealPost
+    expect(submittedPost.status()).toBe(200)
+    const appealed = await submittedPost.json()
+    expect(appealed.task_id).toBeTruthy()
+    // The moderator who hid the post cannot bypass an open appeal by restoring it directly.
+    await writeFixture(operator, admin, 'post', queue + '/moderate', {
+      action: 'restore', expected_revision: appealed.revision, reason: 'Recusal check',
+    }, 403)
+    const resolved = await writeFixture(
+      page, admin, 'post', 'admin/moderation/tasks/' + appealed.task_id + '/decisions',
+      { action: 'approve', expected_revision: 1, reason: 'Independent appeal review' },
+    )
+    expect(resolved.target_state).toBe('published')
+    expect(resolved.decision_id).toBeTruthy()
+    expect((await reader.request.get(image)).status()).toBe(200)
     expect(errors).toEqual([])
   } finally {
     await mode?.restore()

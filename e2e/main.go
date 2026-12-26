@@ -58,6 +58,7 @@ func run() error {
 		"wiki.spec.mjs",
 		"wiki-collab.spec.mjs",
 		"wiki-delegate.spec.mjs",
+		"visual-layout-parity.spec.mjs",
 	} {
 		if !slices.Contains(files, "e2e/"+required) {
 			return fmt.Errorf("missing %s", required)
@@ -128,6 +129,13 @@ func runSpec(spec, grep string) error {
 			return err
 		}
 	}
+	if spec == "community-favorites.spec.mjs" || spec == "mobile-triage.spec.mjs" {
+		// The scoped reviewer must be independent of the author and the super admin.
+		if _, err = p.Exec(ctx, `INSERT INTO identity.users(username,display_name,password_hash)
+ SELECT 'queue_reviewer','Queue reviewer',password_hash FROM identity.users WHERE username='member'`); err != nil {
+			return err
+		}
+	}
 	if spec == "resources.spec.mjs" || spec == "community-favorites.spec.mjs" {
 		// One full cursor page plus a trailing row for public, owner and admin views.
 		if _, err = p.Exec(ctx, `
@@ -142,6 +150,11 @@ func runSpec(spec, grep string) error {
 		}
 	}
 	if spec == "schedule-teacher-homepage.spec.mjs" {
+		// All demo terms already have offerings. Create an empty current term for the UI flow.
+		if _, err = p.Exec(ctx, `INSERT INTO core.terms(school_id,code,name,starts_on,ends_on)
+ SELECT id,'e2e-current','Current semester',current_date-7,current_date+90 FROM core.schools WHERE slug='east'`); err != nil {
+			return err
+		}
 		// Seed a scraped ambiguous teacher homepage profile on an allowlisted domain so the browser E2E can exercise match binding, field hiding, override portrait, reveal contacts, and complaint moderation end-to-end.
 		if _, err = p.Exec(ctx, `
  WITH s AS (SELECT id FROM core.schools WHERE slug='east'),
@@ -201,6 +214,9 @@ func runSpec(spec, grep string) error {
 		"STUHELPER_CURSOR_KEY="+rand.Text()+rand.Text(),
 		"STUHELPER_ORIGINS=http://127.0.0.1:4311,http://127.0.0.1:4312",
 		"STUHELPER_ADDR=127.0.0.1:4310", "API_TARGET=http://127.0.0.1:4310")
+	if spec == "visual-layout-parity.spec.mjs" {
+		browserEnv = append(browserEnv, "STUHELPER_E2E_ADMIN_SUBPATH=1")
+	}
 	if spec == "storage-encryption.spec.mjs" {
 		browserEnv = append(browserEnv,
 			"STUHELPER_STORAGE_CONTENT_KEY=e2e-r5a-active-storage-content-key-v2-0123456789abcdef",
@@ -224,11 +240,13 @@ func runSpec(spec, grep string) error {
 	}
 	// Check revoked grants in every database, including specs that create temporary operators.
 	var bound bool
-	if err = p.QueryRow(ctx, "SELECT EXISTS(SELECT FROM platform.role_bindings WHERE user_id=$1)", memberID).Scan(&bound); err != nil {
+	if err = p.QueryRow(ctx, `SELECT EXISTS(
+ SELECT FROM platform.role_bindings b JOIN identity.users u ON u.id=b.user_id
+ WHERE b.user_id=$1 OR u.username='queue_reviewer')`, memberID).Scan(&bound); err != nil {
 		return err
 	}
 	if bound {
-		return errors.New("member retained a role binding")
+		return errors.New("member or reviewer retained a role binding")
 	}
 	// Filtered runs do not produce the complete spec's audit trail.
 	if grep != "" {

@@ -47,5 +47,6 @@
   "common.save": "Enregistrer",
   "common.delete": "Supprimer",
   "common.remove": "Retirer",
-  "capability.overview": "Vue d’ensemble"
+  "capability.overview": "Vue d’ensemble",
+  "common.taskReceipt": "Conservez le numéro de référence ci-dessus. Vous recevrez le résultat par message."
 }

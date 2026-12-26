@@ -81,7 +81,7 @@ export function access(user: Schema['Principal'] | undefined, module: Module, ta
 
 export function directActions(module: Module, item: Target): Action[] {
   if (module === 'wiki') return []
-  if (item.state === 'withdrawn' || item.state === 'archived') return []
+  if (item.state === 'withdrawn' || item.state === 'deleted' || item.state === 'archived') return []
   if (item.state === 'removed') return ['restore']
   if (item.state === 'hidden') return ['restore', 'remove']
   if (item.state === 'published') {

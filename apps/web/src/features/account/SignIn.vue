@@ -8,6 +8,7 @@ import {
   useOidcLogin,
   type useSession,
 } from '@stuhelper/vue-core'
+import { useAccess } from './access'
 import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
 
 defineProps<{
@@ -17,6 +18,7 @@ defineProps<{
   returnTo?: string
 }>()
 const { t } = useI18n()
+const { signInOptions } = useAccess()
 const oidcStart = useOidcLogin()
 </script>
 <template>
@@ -35,7 +37,13 @@ const oidcStart = useOidcLogin()
     :code="errorCode(oidcStart.error.value)"
     :retryable="false"
   />
-  <p v-if="oidc && localAuth" class="divider">{{ t('capability.auth.local') }}</p>
+  <component
+    :is="option.component"
+    v-for="option in signInOptions"
+    :key="option.id"
+    :return-to="returnTo"
+  />
+  <p v-if="(oidc || signInOptions.length) && localAuth" class="divider">{{ t('capability.auth.local') }}</p>
   <AccountForm
     v-if="localAuth"
     :busy="login.isPending.value"

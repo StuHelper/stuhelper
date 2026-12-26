@@ -2,6 +2,7 @@ package appcore
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"slices"
 
@@ -114,6 +115,7 @@ type updateInput struct {
 
 type auditInput struct {
 	ScopeFilter
+	admin.AuditFilter
 	Cursor string `query:"cursor"`
 }
 
@@ -149,7 +151,14 @@ func (*AuditExtension) Register(a *API) {
 	s := admin.Service{Q: a.Queries()}
 	Register(a, op("GET", "/api/v1/admin/audit-logs", "auditLogs"), AdminPolicy("platform.audit.read", ScopeScoped), func(ctx context.Context, in *auditInput) (*output[admin.Page], error) {
 		scope := in.FilterScope()
-		codec := Codec[admin.Position]{[]byte(a.cfg.CursorKey), "audit:" + Current(ctx).ID + ScopeKey(scope), 512}
+		if !in.Normalize() {
+			return nil, Invalid()
+		}
+		filters, err := json.Marshal(in.AuditFilter)
+		if err != nil {
+			return nil, err
+		}
+		codec := Codec[admin.Position]{[]byte(a.cfg.CursorKey), "audit:" + Current(ctx).ID + ScopeKey(scope) + "\x00" + string(filters), 512}
 		var pos *admin.Position
 		if in.Cursor != "" {
 			decoded, err := codec.Decode(in.Cursor)
@@ -158,7 +167,7 @@ func (*AuditExtension) Register(a *API) {
 			}
 			pos = &decoded
 		}
-		page, next, err := s.Audit(ctx, pos, scope)
+		page, next, err := s.Audit(ctx, pos, scope, in.AuditFilter)
 		if err != nil {
 			return nil, err
 		}

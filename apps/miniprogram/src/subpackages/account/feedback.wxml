@@ -1,0 +1,39 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <view class="stack" wx:if="{{active}}">
+    <include src="../../components/status.wxml"/>
+    <block wx:if="{{!model.ticket && !model.creating}}">
+      <t-button theme="primary" data-action="create" bind:tap="act">{{msg['feedback.newTicket']}}</t-button>
+      <text wx:if="{{!busy && !model.items.length}}">{{msg['feedback.empty']}}</text>
+      <t-cell wx:for="{{model.items}}" wx:key="id" title="{{item.subject}}" description="{{item.ticket_no}}" note="{{msg['feedback.states.'+item.state]}}" arrow data-route="feedback" data-id="{{item.id}}" bind:tap="link"/>
+    </block>
+    <block wx:else>
+      <t-button variant="outline" size="small" data-action="back" bind:tap="act">{{msg['feedback.title']}}</t-button>
+      <view class="card" wx:if="{{model.creating}}">
+        <t-radio-group value="{{form.category}}" options="{{model.categories}}" data-field="category" bind:change="change"/>
+        <t-input label="{{msg['feedback.subject']}}" value="{{form.subject}}" data-field="subject" bind:change="change"/>
+      </view>
+      <block wx:else>
+        <text class="title">{{model.ticket.subject}} · {{msg['feedback.states.'+model.ticket.state]}}</text>
+        <text>{{model.ticket.ticket_no}} · {{msg['feedback.categories.'+model.ticket.category]}}</text>
+        <view wx:for="{{model.ticket.messages}}" wx:key="id" class="card">
+          <text class="muted">{{item.direction==='outbound'?msg['feedback.staffReply']:msg['feedback.yourMessage']}} · {{item.created_at}}</text>
+          <text selectable>{{item.body}}</text>
+          <view wx:for="{{item.attachments}}" wx:key="id" class="row">
+            <text>{{item.filename}} · {{item.size_bytes}} B · {{item.status==='rejected'?msg['feedback.attachmentRejected']:(model.canDownload?'':msg['feedback.attachmentUnavailable'])}}</text>
+            <t-button wx:if="{{model.canDownload && item.status==='stored'}}" size="small" data-action="download" data-attachment="{{item.id}}" bind:tap="act">{{msg['resources.download']}}</t-button>
+          </view>
+        </view>
+      </block>
+      <view wx:if="{{model.creating || model.canReply}}" class="card">
+        <t-textarea autosize value="{{form.body}}" placeholder="{{model.creating?msg['feedback.body']:msg['feedback.replyPlaceholder']}}" maxlength="20000" data-field="body" bind:change="change"/>
+        <t-button size="small" disabled="{{model.attachments.length>=5}}" data-action="attach" bind:tap="act">{{msg['feedback.addAttachment']}}</t-button>
+        <text wx:if="{{model.progress}}">{{model.progress}}%</text>
+        <t-cell wx:for="{{model.attachments}}" wx:key="id" title="{{item.name}}" note="{{msg['common.remove']}}" data-action="remove" data-index="{{index}}" bind:tap="act"/>
+        <t-button theme="primary" data-action="send" disabled="{{busy || !form.body}}" bind:tap="act">{{model.creating?msg['common.submit']:msg['feedback.sendReply']}}</t-button>
+      </view>
+    </block>
+    <include src="../../components/feedback.wxml"/>
+  </view>
+</view>

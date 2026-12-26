@@ -24,5 +24,7 @@
   "feedback.states.new": "待受理",
   "feedback.states.processing": "处理中",
   "feedback.states.resolved": "已解决",
-  "feedback.states.spam": "已归档垃圾"
+  "feedback.states.spam": "已归档垃圾",
+  "feedback.attachmentRejected": "附件未通过检查",
+  "feedback.attachmentUnavailable": "此附件暂不支持下载"
 }

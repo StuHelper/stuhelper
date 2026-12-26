@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, toRaw, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   Alert,
@@ -23,15 +23,18 @@ import {
   useSchoolScope,
   useScopedMutation,
   useScopedQuery,
+  useScopedPages,
 } from '@stuhelper/vue-core'
+import CatalogObjectSelect from './CatalogObjectSelect.vue'
 import AdminPage from '../../shared/ui/AdminPage.vue'
 import LoadState from '../../shared/ui/LoadState.vue'
 import ReasonInput from '../../shared/ui/ReasonInput.vue'
-import { useAdminTerms, useCatalogAccess, type Schema } from './api'
+import { filterFields } from '../../shared/scope'
+import { useAdminTerms, useCatalogAccess, useStructure, sections, type Schema } from './api'
 
 const { t } = useI18n()
 const errorText = useErrorText()
-const { client } = useRuntime()
+const { client, principal } = useRuntime()
 const school = useSchoolScope()
 const { manages } = useCatalogAccess()
 const canManage = computed(() => manages())
@@ -186,53 +189,61 @@ async function onSaveTimetable() {
 }
 
 // --- Tab 2: Term Offerings & Classes ---
-const offeringsQuery = useScopedQuery(
-  'admin-term-offerings',
-  async (api) => {
-    if (!school.value || !selectedTermId.value) return []
-    return (
-      (
-        await api().GET('/api/v1/admin/schools/{school}/terms/{term_id}/offerings', {
-          params: {
-            path: { school: school.value, term_id: selectedTermId.value },
-            query: { limit: 100 },
-          },
-        })
-      ).data?.items ?? []
-    )
-  },
-  () => [school.value, selectedTermId.value],
+const offeringsQuery = useScopedPages({
+  name: 'admin-term-offerings',
+  enabled: () => !!school.value && !!selectedTermId.value,
+  args: () => [school.value, selectedTermId.value],
+  load: async (api, cursor) => (
+    await api().GET('/api/v1/admin/schools/{school}/terms/{term_id}/offerings', {
+      params: {
+        path: { school: school.value, term_id: selectedTermId.value },
+        query: { limit: 100, cursor },
+      },
+    })
+  ).data!,
+})
+const offerings = computed(() => offeringsQuery.data.value?.pages.flatMap((p) => p.items) ?? [])
+type Edit = { school: string; id: string } & (
+  { kind: 'offering'; body: Schema['UpdateTermCourseBody'] } |
+  { kind: 'class'; body: Schema['UpdateCourseClassBody'] }
 )
-
-const coursesQuery = useScopedQuery(
-  'admin-courses-options',
-  async (api) => {
-    if (!school.value) return []
-    return (
-      (
-        await api().GET('/api/v1/admin/schools/{school}/courses', {
-          params: { path: { school: school.value }, query: { status: 'active', limit: 100 } },
-        })
-      ).data?.items ?? []
-    )
-  },
-  () => school.value,
-)
-
-const teachersQuery = useScopedQuery(
-  'admin-teachers-options',
-  async (api) => {
-    if (!school.value) return []
-    return (
-      (
-        await api().GET('/api/v1/admin/schools/{school}/teachers', {
-          params: { path: { school: school.value }, query: { status: 'active', limit: 100 } },
-        })
-      ).data?.items ?? []
-    )
-  },
-  () => school.value,
-)
+const draft = ref<Edit>()
+const structure = useStructure()
+const [siteKey] = filterFields
+const siteId = `${siteKey}_id` as const
+const choices = (key: Exclude<keyof typeof sections, 'term'>) =>
+  structure.data.value?.[sections[key]].map((s) => ({ value: s.id, label: s.name })) ?? []
+const classifications = [
+  { key: 'department_id', section: 'department' },
+  { key: 'category_id', section: 'category' },
+  { key: 'nature_id', section: 'nature' },
+] as const
+function editOffering(row: Schema['TermOffering']) {
+  const { id, revision, external_ref, department_id, category_id, nature_id, status } = row
+  draft.value = { school: school.value, id, kind: 'offering',
+    body: { expected_revision: revision, external_ref, department_id, category_id, nature_id, status } }
+}
+function editClass(row: Schema['CourseClass']) {
+  const { id, revision, name, external_ref, class_code, capacity, status } = row
+  draft.value = { school: school.value, id, kind: 'class',
+    body: { expected_revision: revision, name, external_ref, class_code, capacity, status, [siteId]: row[siteId] } }
+}
+const patch = useScopedMutation<Edit>(async (http, input) => {
+  const params = { path: { school: input.school, id: input.id } }
+  if (input.kind === 'class') {
+    await http.api().PATCH('/api/v1/admin/schools/{school}/classes/{id}', { params, body: input.body })
+  } else {
+    await http.api().PATCH('/api/v1/admin/schools/{school}/offerings/{id}', { params, body: input.body })
+  }
+  await client.invalidateQueries({ queryKey: ['admin-term-offerings'] })
+})
+function saveEdit() {
+  const current = draft.value
+  if (!current || !canManage.value || (!principal.value?.is_super_admin && !current.body.reason?.trim())) return
+  patch.mutate(structuredClone(toRaw(current)), { onSuccess() { draft.value = undefined } })
+}
+watch([school, selectedTermId, canManage], () => { draft.value = undefined })
+watch(draft, () => patch.reset())
 
 const offeringMessage = ref('')
 const offeringError = ref('')
@@ -338,9 +349,11 @@ async function onCreateClass() {
 const assignOpen = ref(false)
 const editingClassId = ref('')
 const editTeacherIds = ref<string[]>([])
+const initialTeachers = ref<Schema['TeacherRef'][]>([])
 const editReason = ref('')
 function openAssignments(cls: Schema['CourseClass']) {
   editingClassId.value = cls.id
+  initialTeachers.value = cls.teachers
   editTeacherIds.value = cls.teachers.map((x) => x.id)
   editReason.value = ''
   assignOpen.value = true
@@ -570,7 +583,7 @@ const periodColumns = computed(() => [
                 <Button
                   v-if="canManage"
                   type="primary"
-                  :disabled="!selectedTermId"
+                  :disabled="!selectedTermId || !structure.data.value"
                   @click="createOffOpen = true"
                 >
                   {{ t('page.timetable.offerings.create') }}
@@ -592,20 +605,23 @@ const periodColumns = computed(() => [
               :error="offeringsQuery.error.value ? errorCode(offeringsQuery.error.value) : ''"
               @retry="offeringsQuery.refetch()"
             >
+              <Alert v-if="structure.error.value" type="error" :message="errorText(structure.error.value)" />
               <Empty
-                v-if="!(offeringsQuery.data.value?.length)"
+                v-if="!offerings.length"
                 :description="t('page.timetable.offerings.empty')"
               />
               <div v-else class="flex flex-col gap-3">
                 <Card
-                  v-for="off in offeringsQuery.data.value"
+                  v-for="off in offerings"
                   :key="off.id"
+                  class="wrap-heading"
                   size="small"
                   :title="`${off.course_name || off.course_id}${off.course_code ? ` (${off.course_code})` : ''}`"
                 >
                   <template #extra>
-                    <Space>
-                      <Tag>{{ off.status }}</Tag>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <Tag>{{ t('page.timetable.offerings.' + off.status) }}</Tag>
+                      <Button v-if="canManage" size="small" @click="editOffering(off)">{{ t('page.common.edit') }}</Button>
                       <Button
                         v-if="canManage"
                         size="small"
@@ -614,7 +630,7 @@ const periodColumns = computed(() => [
                       >
                         {{ t('page.timetable.offerings.addClass') }}
                       </Button>
-                    </Space>
+                    </div>
                   </template>
 
                   <div v-if="off.classes.length" class="flex flex-col gap-2">
@@ -623,7 +639,7 @@ const periodColumns = computed(() => [
                       :key="cls.id"
                       class="flex flex-wrap items-start justify-between gap-2 rounded border p-2"
                     >
-                      <div class="flex flex-col gap-1">
+                      <div class="min-w-0 flex flex-col gap-1 [overflow-wrap:anywhere]">
                         <strong>
                           {{ cls.name }}{{ cls.class_code ? ` (${cls.class_code})` : '' }}
                         </strong>
@@ -639,6 +655,7 @@ const periodColumns = computed(() => [
                         </div>
                       </div>
                       <Space v-if="canManage">
+                        <Button size="small" @click="editClass(cls)">{{ t('page.common.edit') }}</Button>
                         <Button size="small" @click="openAssignments(cls)">
                           {{ t('page.timetable.offerings.editAssignments') }}
                         </Button>
@@ -649,8 +666,33 @@ const periodColumns = computed(() => [
                     </div>
                   </div>
                 </Card>
+                <Button data-testid="offerings-next" v-if="offeringsQuery.hasNextPage.value" :loading="offeringsQuery.isFetching.value"
+                  @click="offeringsQuery.fetchNextPage()">{{ t('page.common.nextPage') }}</Button>
               </div>
             </LoadState>
+            <Modal v-if="draft" open :title="t('page.common.edit')" :confirm-loading="patch.isPending.value"
+              :ok-button-props="{ disabled: !principal?.is_super_admin && !draft.body.reason?.trim() }" @cancel="draft = undefined" @ok="saveEdit">
+              <div class="grid gap-3">
+                <template v-if="draft.kind === 'class'">
+                  <label>{{ t('scope.' + siteKey) }}<Select v-model:value="draft.body[siteId]" class="w-full" :options="choices(siteKey)" /></label>
+                  <label>{{ t('page.timetable.offerings.className') }}<Input v-model:value="draft.body.name" /></label>
+                  <label>{{ t('page.timetable.offerings.classCode') }}<Input v-model:value="draft.body.class_code" /></label>
+                  <label>{{ t('page.timetable.offerings.capacity') }}<InputNumber v-model:value="draft.body.capacity" :min="0" :max="10000" /></label>
+                </template>
+                <template v-else>
+                  <label v-for="field in classifications" :key="field.key">
+                    {{ t('page.timetable.offerings.' + field.key) }}
+                    <Select v-model:value="draft.body[field.key]" class="w-full" :options="choices(field.section)" />
+                  </label>
+                </template>
+                <label>{{ t('page.timetable.offerings.externalRef') }}<Input v-model:value="draft.body.external_ref" /></label>
+                <Select v-model:value="draft.body.status" :options="['active','inactive'].map((value) => ({
+                  value, label: t('page.timetable.offerings.' + value),
+                }))" />
+                <ReasonInput v-model="draft.body.reason" />
+                <Alert v-if="patch.error.value" type="error" :message="errorText(patch.error.value)" />
+              </div>
+            </Modal>
           </div>
         </TabPane>
       </Tabs>
@@ -665,18 +707,8 @@ const periodColumns = computed(() => [
       <div class="flex flex-col gap-3">
         <label class="grid gap-1 text-sm">
           <span>{{ t('page.timetable.offerings.course') }}</span>
-          <Select
-            v-model:value="newOffCourseId"
-            data-testid="offering-course-select"
-            show-search
-            option-filter-prop="label"
-            :options="
-              (coursesQuery.data.value ?? []).map((c) => ({
-                value: c.id,
-                label: `${c.name} (${c.course_code || c.short_code})`,
-              }))
-            "
-          />
+          <CatalogObjectSelect v-if="structure.data.value" v-model="newOffCourseId" kind="course"
+            data-testid="offering-course-select" :structure="structure.data.value" />
         </label>
         <ReasonInput v-model="newOffReason" />
       </div>
@@ -703,17 +735,8 @@ const periodColumns = computed(() => [
         </label>
         <label class="grid gap-1 text-sm">
           <span>{{ t('page.timetable.offerings.teachers') }}</span>
-          <Select
-            v-model:value="clsForm.teacher_ids"
-            data-testid="class-teachers-select"
-            mode="multiple"
-            :options="
-              (teachersQuery.data.value ?? []).map((x) => ({
-                value: x.id,
-                label: `${x.name} (${x.short_code})`,
-              }))
-            "
-          />
+          <CatalogObjectSelect v-if="structure.data.value" v-model="clsForm.teacher_ids" kind="teacher"
+            data-testid="class-teachers-select" multiple :structure="structure.data.value" />
         </label>
         <div class="flex flex-col gap-2">
           <div class="flex items-center justify-between">
@@ -748,16 +771,8 @@ const periodColumns = computed(() => [
       @ok="onSaveAssignments"
     >
       <div class="flex flex-col gap-3">
-        <Select
-          v-model:value="editTeacherIds"
-          mode="multiple"
-          :options="
-            (teachersQuery.data.value ?? []).map((x) => ({
-              value: x.id,
-              label: `${x.name} (${x.short_code})`,
-            }))
-          "
-        />
+        <CatalogObjectSelect v-if="structure.data.value" v-model="editTeacherIds" kind="teacher"
+          multiple :initial="initialTeachers" :structure="structure.data.value" />
         <ReasonInput v-model="editReason" />
       </div>
     </Modal>

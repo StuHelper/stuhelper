@@ -20,8 +20,8 @@ export function useRatingText(style: 'academic' | 'browse' = 'academic') {
 
 export function useAuthorName() {
   const { t } = useI18n()
-  return (review: Pick<Review, 'author'>) =>
-    review.author?.display_name || review.author?.username || t('academic.author.anonymous')
+  return (review: Pick<Review, 'author' | 'teacher_name'>) =>
+    review.teacher_name || review.author?.display_name || review.author?.username || t('academic.author.anonymous')
 }
 
 /** Only http(s) avatar URLs are rendered. */

@@ -1,11 +1,17 @@
 -- name: Audit :many
 SELECT * FROM platform.audit_logs
-WHERE (sqlc.narg(until)::timestamptz IS NULL OR
-       (created_at,id) < (sqlc.narg(until)::timestamptz,sqlc.arg(last_id)::uuid))
+WHERE (sqlc.narg(cursor_time)::timestamptz IS NULL OR
+       (created_at,id) < (sqlc.narg(cursor_time)::timestamptz,sqlc.arg(last_id)::uuid))
 AND (sqlc.arg(school)::text='*' OR school=sqlc.arg(school))
 AND (sqlc.arg(campus)::text='*' OR campus=sqlc.arg(campus))
 AND (sqlc.arg(module)::text='*' OR module=sqlc.arg(module))
 AND (sqlc.arg(group_id)::text='*' OR group_id=sqlc.arg(group_id))
+AND (sqlc.arg(actor)::text='' OR actor_id=nullif(sqlc.arg(actor),'')::uuid)
+AND (sqlc.arg(action)::text='' OR action=sqlc.arg(action))
+AND (sqlc.arg(target_type)::text='' OR target_type=sqlc.arg(target_type))
+AND (sqlc.arg(target_id)::text='' OR target_id=sqlc.arg(target_id))
+AND (sqlc.narg(from_time)::timestamptz IS NULL OR created_at>=sqlc.narg(from_time))
+AND (sqlc.narg(until_time)::timestamptz IS NULL OR created_at<sqlc.narg(until_time))
 ORDER BY created_at DESC, id DESC LIMIT $1;
 
 -- name: Settings :many

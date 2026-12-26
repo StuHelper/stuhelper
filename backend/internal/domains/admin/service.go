@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
@@ -28,6 +29,26 @@ type Scope struct {
 	Campus  string `json:"campus,omitempty" default:"*" minLength:"1" maxLength:"100" pattern:"^(\\*|[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99})$"`
 	Module  string `json:"module,omitempty" default:"*" minLength:"1" maxLength:"100" pattern:"^(\\*|[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99})$"`
 	GroupID string `json:"group_id,omitempty" default:"*" minLength:"1" maxLength:"100" pattern:"^(\\*|[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99})$"`
+}
+
+// AuditFilter uses inclusive from and exclusive until. Normalize before signing
+// so equivalent offsets and UUID casing describe the same result set.
+type AuditFilter struct {
+	Actor      string    `query:"actor" format:"uuid"`
+	Action     string    `query:"action" maxLength:"160"`
+	TargetType string    `query:"target_type" maxLength:"160"`
+	TargetID   string    `query:"target_id" maxLength:"512"`
+	From       time.Time `query:"from" doc:"Inclusive start (RFC3339)"`
+	Until      time.Time `query:"until" doc:"Exclusive end (RFC3339)"`
+}
+
+func (f *AuditFilter) Normalize() bool {
+	f.Actor = strings.ToLower(f.Actor)
+	f.Action = strings.TrimSpace(f.Action)
+	f.TargetType = strings.TrimSpace(f.TargetType)
+	f.TargetID = strings.TrimSpace(f.TargetID)
+	f.From, f.Until = f.From.UTC(), f.Until.UTC()
+	return f.From.IsZero() || f.Until.IsZero() || f.From.Before(f.Until)
 }
 
 type Position struct {
@@ -55,11 +76,14 @@ type Page struct {
 
 type Service struct{ Q *sqlc.Queries }
 
-func (s Service) Audit(ctx context.Context, pos *Position, scope Scope) (Page, *Position, error) {
+func (s Service) Audit(ctx context.Context, pos *Position, scope Scope, filter AuditFilter) (Page, *Position, error) {
 	const size = 20
-	args := sqlc.AuditParams{Limit: size + 1, School: scope.School, Campus: scope.Campus, Module: scope.Module, GroupID: scope.GroupID}
+	args := sqlc.AuditParams{Limit: size + 1, School: scope.School, Campus: scope.Campus, Module: scope.Module, GroupID: scope.GroupID,
+		Actor: filter.Actor, Action: filter.Action, TargetType: filter.TargetType, TargetID: filter.TargetID,
+		FromTime:  pgtype.Timestamptz{Time: filter.From, Valid: !filter.From.IsZero()},
+		UntilTime: pgtype.Timestamptz{Time: filter.Until, Valid: !filter.Until.IsZero()}}
 	if pos != nil {
-		args.Until = pgtype.Timestamptz{Time: pos.Time, Valid: true}
+		args.CursorTime = pgtype.Timestamptz{Time: pos.Time, Valid: true}
 		if err := args.LastID.Scan(pos.ID); err != nil {
 			return Page{}, nil, err
 		}

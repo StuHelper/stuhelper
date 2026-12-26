@@ -83,6 +83,7 @@ WITH hits AS MATERIALIZED (
  - (500*extensions.word_similarity(sqlc.arg(query),core.join_text(ARRAY[w.short_code,w.title,w.body_text])))::int END::int AS relevance
  FROM core.visible_wiki_search w JOIN core.wiki_sections s ON s.id=w.section_id
  WHERE (sqlc.arg(school)::text='' OR w.school_slug=sqlc.arg(school)) AND (sqlc.arg(campus)::text='' OR w.campus_slug=sqlc.arg(campus))
+ AND (w.school_slug || ':wiki') = ANY(@allowed_scopes::text[])
  AND (sqlc.arg(section)::text='' OR w.section_id=nullif(sqlc.arg(section),'')::uuid)
  AND ((w.tokens @> core.search_query_tokens(sqlc.arg(words)::text[])
  AND NOT EXISTS (SELECT FROM unnest(sqlc.arg(words)::text[]) AS term WHERE strpos(lower(core.join_text(ARRAY[w.short_code,w.title,w.body_text])),lower(term))=0))

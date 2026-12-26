@@ -5,7 +5,14 @@ import FavoriteButton from '../favorites/FavoriteButton.vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { useScopedMutation, useScopedQuery, useFormat, errorCode } from '@stuhelper/vue-core'
+import {
+  useScopedMutation,
+  useScopedQuery,
+  useFormat,
+  useRuntime,
+  errorCode,
+} from '@stuhelper/vue-core'
+import type { paths } from '@stuhelper/client-core'
 import type { Schema } from '../../shared/school'
 import { violationCategories } from '../moderation/categories'
 import AsyncState from '../../shared/ui/AsyncState.vue'
@@ -39,7 +46,42 @@ function refresh() {
 const index = ref(0)
 watch(code, () => (index.value = 0))
 const file = computed(() => r.value?.version.files[index.value])
-const base = computed(() => '/api/v1/resources/' + code.value + '/files/' + file.value?.id)
+const previewPath = '/api/v1/resources/{short_code}/files/{file_id}/preview' satisfies keyof paths
+const downloadPath = '/api/v1/resources/{short_code}/files/{file_id}/download' satisfies keyof paths
+function fileURL(path: typeof previewPath | typeof downloadPath) {
+  return path.replace('{short_code}', encodeURIComponent(code.value))
+    .replace('{file_id}', encodeURIComponent(file.value?.id ?? ''))
+}
+const { sessionEpoch, principal } = useRuntime()
+const locked = computed(() => {
+  const grant = r.value?.entitlement
+  return grant?.unlocked === false && !grant.covered_by_plan
+})
+// Keep the denial outside Preview across a cache purge. A transient absence
+// of detail data is not a change of selection or access.
+const deniedPreview = ref<string>()
+const previewKey = computed(() => {
+  const resource = r.value
+  if (!resource || !file.value) return
+  const grant = resource.entitlement
+  return [
+    sessionEpoch.value,
+    principal.value?.id,
+    resource.id,
+    resource.version.id,
+    file.value.id,
+    resource.access,
+    grant?.unlocked,
+    grant?.covered_by_plan,
+  ].join(':')
+})
+watch(previewKey, (key) => {
+  if (key && key !== deniedPreview.value) deniedPreview.value = undefined
+})
+function retryPreview() {
+  if (locked.value) refresh()
+  else deniedPreview.value = undefined
+}
 const downloadFile = useScopedMutation<{ code: string; fileId: string }>(
   async (http, target) => {
     const signal = http.binarySignal
@@ -58,17 +100,22 @@ function onDownloadClick(event: MouseEvent) {
   if (!file.value || downloadFile.isPending.value) return
   downloadFile.mutate({ code: code.value, fileId: file.value.id })
 }
+const receipt = ref('')
+watch([code, sessionEpoch], () => { receipt.value = '' })
 const dialog = ref(false),
   reason = ref(''),
   category = ref('spam'),
   kind = ref<Schema['RequestBody']['kind']>('report')
 const send = useScopedMutation<Schema['RequestBody']>(async (http, body, key) => {
   const signal = http.binarySignal
-  await http.api().POST('/api/v1/resources/{id}/requests', {
+  const target = code.value
+  const { data } = await http.api().POST('/api/v1/resources/{id}/requests', {
     params: { path: { id: r.value!.id }, header: { 'Idempotency-Key': key } },
     body,
   })
   signal.throwIfAborted()
+  if (target !== code.value) return
+  receipt.value = data?.task_id ?? ''
   dialog.value = false
   reason.value = ''
   await refetch()
@@ -76,6 +123,7 @@ const send = useScopedMutation<Schema['RequestBody']>(async (http, body, key) =>
 </script>
 <template>
   <div class="resources appear">
+    <p v-if="receipt" class="notice notice-success" role="status">{{ t('resources.receipt') }} <bdi>{{ receipt }}</bdi></p>
     <AsyncState
       :status="error ? 'error' : r ? 'ready' : 'loading'"
       :error="errorCode(error)"
@@ -123,7 +171,7 @@ const send = useScopedMutation<Schema['RequestBody']>(async (http, body, key) =>
               <small>{{ file.mime_type }} · {{ format.bytes(file.size_bytes) }}</small
               ><a
                 class="btn btn-primary"
-                :href="base + '/download'"
+                :href="fileURL(downloadPath)"
                 download
                 :aria-busy="downloadFile.isPending.value || undefined"
                 @click="onDownloadClick"
@@ -135,8 +183,19 @@ const send = useScopedMutation<Schema['RequestBody']>(async (http, body, key) =>
               :code="errorCode(downloadFile.error.value)"
               :retryable="false"
             />
-            <Preview :key="file.id" :file="file" :url="base + '/preview'"
-          /></template>
+            <ErrorNotice
+              v-if="locked || deniedPreview === previewKey"
+              :code="locked ? 'entitlement_required' : 'forbidden'"
+              @retry="retryPreview"
+            />
+            <Preview
+              v-else
+              :key="previewKey"
+              :file="file"
+              :url="fileURL(previewPath)"
+              @forbidden="deniedPreview = previewKey"
+            />
+          </template>
         </section>
         <div class="line">
           <button

@@ -81,8 +81,7 @@ ProblemMeta? problemMeta(Object? error) {
   }
   return (
     eligibilityMissing: missing,
-    entitlementFeature:
-        feature != null && feature.isNotEmpty ? feature : null,
+    entitlementFeature: feature != null && feature.isNotEmpty ? feature : null,
     readingSlug: slug != null && slug.isNotEmpty ? slug : null,
   );
 }
@@ -197,10 +196,10 @@ class StuHelperApiClient {
     }
     final header = error.response?.headers.value('x-guard-challenge') ?? '';
     final modeMatch = RegExp(r'mode=(public|member)').firstMatch(header);
-    final scopeMatch = RegExp(
-      r'scope=(auth|read|write|download)',
-    ).firstMatch(header);
-    final mode = modeMatch?.group(1) ??
+    final scopeMatch = RegExp(r'scope=(auth|read|write|download)')
+        .firstMatch(header);
+    final mode =
+        modeMatch?.group(1) ??
         (scopeMatch?.group(1) == 'auth' ? 'public' : 'member');
     for (;;) {
       _check(epoch);
@@ -213,17 +212,18 @@ class StuHelperApiClient {
       if (_activeChallenge == null) {
         _activeChallengeMode = mode;
         late final Future<bool> pending;
-        pending = Future<bool>.sync(
-          () => runZoned(
-            () => handler(error, _dio),
-            zoneValues: const {_inChallengeZone: true},
-          ),
-        ).whenComplete(() {
-          if (identical(_activeChallenge, pending)) {
-            _activeChallenge = null;
-            _activeChallengeMode = null;
-          }
-        });
+        pending =
+            Future<bool>.sync(
+              () => runZoned(
+                () => handler(error, _dio),
+                zoneValues: const {_inChallengeZone: true},
+              ),
+            ).whenComplete(() {
+              if (identical(_activeChallenge, pending)) {
+                _activeChallenge = null;
+                _activeChallengeMode = null;
+              }
+            });
         unawaited(pending.then<void>((_) {}, onError: (Object _) {}));
         _activeChallenge = pending;
       }
@@ -254,7 +254,7 @@ class StuHelperApiClient {
   }) async {
     final epoch = sessionEpoch;
     var upload = await api.createUpload(
-      school: school,
+      school: school.isEmpty ? null : school,
       idempotencyKey: nonce(),
       body: CreateUploadBody(
         declaredSize: file.size,
@@ -308,8 +308,7 @@ class StuHelperApiClient {
   }
 
   static bool matchesTemplate(String template, Uri uri) {
-    final parts = uri.pathSegments,
-        expected = Uri.parse(template).pathSegments;
+    final parts = uri.pathSegments, expected = Uri.parse(template).pathSegments;
     if (parts.length != expected.length) return false;
     for (var i = 0; i < parts.length; i++) {
       if (expected[i].startsWith('{') && expected[i].endsWith('}')
@@ -357,6 +356,7 @@ class StuHelperApiClient {
     final bool? endpointDownload = coreEndpoint != null
         ? (coreEndpoint == BinaryEndpoint.downloadResourceFile ||
               coreEndpoint == BinaryEndpoint.downloadResourcePackage ||
+              coreEndpoint == BinaryEndpoint.downloadAdminFeedbackAttachment ||
               coreEndpoint == BinaryEndpoint.exportMyScheduleIcs)
         : extEndpoint?.download;
     if (endpointDownload == null ||
@@ -379,7 +379,9 @@ class StuHelperApiClient {
       }
       _active.add(token);
       try {
-        final res = await _dio.get<ResponseBody>(
+        final generation = denialEpoch;
+        final singleFile = coreEndpoint == BinaryEndpoint.downloadResourceFile;
+        var res = await _dio.get<ResponseBody>(
           path,
           cancelToken: token,
           options: Options(
@@ -388,8 +390,40 @@ class StuHelperApiClient {
               if (coreEndpoint == BinaryEndpoint.getSchoolWikiRevisionImage)
                 'Cache-Control': 'no-store',
             },
+            validateStatus: (status) =>
+                status == 200 || singleFile && status == 307,
           ),
         );
+        if (res.statusCode == 307) {
+          await res.data!.stream.listen(null).cancel();
+          _check(epoch);
+          final location = Uri.tryParse(res.headers.value('location') ?? '');
+          if (generation != denialEpoch ||
+              location == null ||
+              location.scheme != 'https' ||
+              location.host.isEmpty ||
+              location.hasFragment ||
+              location.userInfo.isNotEmpty) {
+            throw const FormatException();
+          }
+          // The signed URL authorizes one object. Never forward session headers
+          // or follow another redirect. The session still owns cancellation.
+          final storage = DioForNative(
+            BaseOptions(
+              followRedirects: false,
+              connectTimeout: _dio.options.connectTimeout,
+              receiveTimeout: _dio.options.receiveTimeout,
+            ),
+          )..httpClientAdapter = _dio.httpClientAdapter;
+          res = await storage.getUri<ResponseBody>(
+            location,
+            cancelToken: token,
+            options: Options(
+              responseType: ResponseType.stream,
+              validateStatus: (status) => status == 200,
+            ),
+          );
+        }
         final body = res.data!;
         if (!download &&
             (int.tryParse(res.headers.value('content-length') ?? '') ?? 0) >
@@ -397,7 +431,6 @@ class StuHelperApiClient {
           await body.stream.listen(null).cancel();
           throw const FormatException();
         }
-        final generation = denialEpoch;
         var total = 0;
         await for (final bytes in body.stream) {
           _check(epoch);

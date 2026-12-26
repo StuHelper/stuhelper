@@ -100,5 +100,7 @@
   "page.teacherHomepage.fields.biography": "个人简介",
   "page.teacherHomepage.fields.research": "研究方向",
   "page.teacherHomepage.fields.fields": "补充属性",
-  "page.teacherHomepage.fields.sections": "扩展栏目"
+  "page.teacherHomepage.fields.sections": "扩展栏目",
+  "photo.invalid": "最多填写 200 个 SHA-256，每个应为 64 位十六进制值。",
+  "photo.detach": "照片黑名单共 {count} 项。保存时将同步撤下已展示的匹配照片。"
 }

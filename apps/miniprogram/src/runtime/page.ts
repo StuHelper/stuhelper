@@ -3,7 +3,11 @@ import { ready } from './boot'
 import { onClear, session } from './session'
 import { observeUI, t, ui } from './i18n'
 import { allowed, go, meta, openTarget, type AnyRoute } from './routes'
-import { resolveExtensionHttpError, type MiniProgramErrorAction } from './extensions'
+import {
+  miniProgramExtensions,
+  resolveExtensionHttpError,
+  type MiniProgramErrorAction,
+} from './extensions'
 import { PreviewFiles, choose } from './files'
 import { api, mutation } from './http'
 
@@ -186,7 +190,13 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers, { increment
       if (this.context?.viewing) this.context.files.clear()
       if (this.unsubscribe) return
       this.unsubscribe = onClear((reason) => {
-        if (name === 'auth') return
+        if (
+          name === 'auth' ||
+          miniProgramExtensions().some((ext) =>
+            ext.authEntries?.some((entry) => entry.route === name),
+          )
+        )
+          return
         const current = meta(name)
         if (reason === 'background' || reason === 'forbidden') {
           if (current?.root === 'moderation') {
@@ -380,7 +390,7 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers, { increment
       if (name === 'upload' && route === 'legalReading') this.reading = true
       if (route)
         go(route, { ...params, school, ...(kind ? { kind } : {}), ...(code ? { code } : {}) })
-      else openTarget(kind, code, school)
+      else openTarget(kind, code, school, params.id)
     },
   }
 }

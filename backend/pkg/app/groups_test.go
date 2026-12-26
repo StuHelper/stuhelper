@@ -565,7 +565,9 @@ func TestGroupsRound3Invariants(t *testing.T) {
 	root.do("POST", "admin/groups/"+expDirectApprove.ID+"/moderate", `{"action":"approve","reason":"Expired owner","expected_revision":1}`, 409)
 	root.do("POST", "admin/groups/"+expDirectRestore.ID+"/moderate", `{"action":"restore","reason":"Expired owner","expected_revision":2}`, 409)
 	root.do("POST", decisionPath(expQueueSubmit.Task), `{"action":"approve","expected_revision":1,"reason":"Expired owner"}`, 409)
-	root.do("POST", decisionPath(expAppealRec.Task), `{"action":"approve","expected_revision":1,"reason":"Expired owner"}`, 409)
+	root.do("POST", decisionPath(expAppealRec.Task), `{"action":"approve","expected_revision":1,"reason":"Original actor"}`, 403)
+	reviewer := (reviewFixture{root: root, owner: owner}).appealReviewer()
+	reviewer.do("POST", decisionPath(expAppealRec.Task), `{"action":"approve","expected_revision":1,"reason":"Expired owner"}`, 409)
 	for _, tc := range []struct {
 		id    string
 		state string

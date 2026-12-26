@@ -22,6 +22,30 @@ func (q *Queries) ActiveSchoolExists(ctx context.Context, school string) (bool, 
 	return column_1, err
 }
 
+const activeSearchSchools = `-- name: ActiveSearchSchools :many
+SELECT slug FROM core.schools WHERE status='active' ORDER BY slug
+`
+
+func (q *Queries) ActiveSearchSchools(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, activeSearchSchools)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var slug string
+		if err := rows.Scan(&slug); err != nil {
+			return nil, err
+		}
+		items = append(items, slug)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const adminSchools = `-- name: AdminSchools :many
 SELECT to_jsonb(s)::jsonb FROM core.schools s
 WHERE '*'=ANY($1::text[]) OR s.slug=ANY($1::text[])
@@ -198,8 +222,8 @@ WITH school AS (
                WHEN 'recommend' THEN score ELSE 0 END AS metric
     FROM core.teachers t JOIN school s ON s.id=t.school_id
     LEFT JOIN core.review_target_stats stats ON stats.target_kind='teacher' AND stats.target_id=t.id
-    CROSS JOIN LATERAL (SELECT CASE WHEN stats.review_count > 0 AND stats.review_count >= $4::int
-                THEN stats.recommendation_sum::float8/stats.review_count ELSE 0 END AS score) rating
+    CROSS JOIN LATERAL (SELECT CASE WHEN stats.rated_count > 0 AND stats.rated_count >= $4::int
+                THEN stats.recommendation_sum::float8/stats.rated_count ELSE 0 END AS score) rating
     LEFT JOIN core.campuses p ON p.id=t.campus_id
     WHERE ((NOT $3::bool AND t.status='active') OR ($3::bool AND ($5::text IN ('','all') OR t.status = $5)))
       AND ($6::text='' OR t.id=nullif($6,'')::uuid)
@@ -240,6 +264,7 @@ SELECT jsonb_build_object(
                  AND (
                      (
                          ctrl.override_photo_asset_id IS NOT NULL
+                         AND NOT EXISTS (SELECT FROM core.media_assets a WHERE a.id=ctrl.override_photo_asset_id AND a.sha256=ANY(al.excluded_photo_sha256s))
                          AND (
                              coalesce(ctrl.independent, false)
                              OR EXISTS (
@@ -256,6 +281,7 @@ SELECT jsonb_build_object(
                              SELECT 1 FROM core.teacher_homepage_profiles hp
                              LEFT JOIN core.teacher_homepage_match_decisions hmd ON hmd.school_id = hp.school_id AND hmd.profile_id = hp.id
                              WHERE hp.school_id = t.school_id AND hp.present AND hp.photo_asset_id IS NOT NULL
+                               AND NOT EXISTS (SELECT FROM core.media_assets a WHERE a.id=hp.photo_asset_id AND a.sha256=ANY(al.excluded_photo_sha256s))
                                AND ((hmd.action = 'bind' AND hmd.teacher_id = t.id) OR (hmd.profile_id IS NULL AND hp.auto_teacher_id = t.id))
                          )
                      )
@@ -395,6 +421,53 @@ DELETE FROM core.recent_courses WHERE user_id = $1::text::uuid
 func (q *Queries) DeleteUserRecentCourses(ctx context.Context, uid string) error {
 	_, err := q.db.Exec(ctx, deleteUserRecentCourses, uid)
 	return err
+}
+
+const detachExcludedTeacherPhotos = `-- name: DetachExcludedTeacherPhotos :many
+WITH profiles AS (
+    UPDATE core.teacher_homepage_profiles p SET photo_asset_id=NULL,photo_width=NULL,photo_height=NULL,
+        revision=p.revision+1,updated_at=now()
+    FROM core.media_assets a WHERE p.school_id = $1::text::uuid AND p.photo_asset_id=a.id AND a.sha256=ANY($2::text[])
+    RETURNING a.target_id
+), overrides AS (
+    UPDATE core.teacher_homepage_controls c SET override_photo_asset_id=NULL,override_photo_width=NULL,override_photo_height=NULL,
+        revision=c.revision+1,updated_at=now(),updated_by = $3::text::uuid
+    FROM core.media_assets a WHERE c.school_id = $1::text::uuid AND c.override_photo_asset_id=a.id AND a.sha256=ANY($2::text[])
+    RETURNING a.target_id
+), requests AS (
+    DELETE FROM core.teacher_homepage_request_assets ra USING core.media_assets a,platform.moderation_tasks t
+    WHERE t.id=ra.task_id AND t.school_id=$1::text::uuid AND a.id=ra.media_asset_id
+      AND a.sha256=ANY($2::text[])
+    RETURNING ra.task_id AS target_id
+)
+SELECT target_id::text AS target FROM profiles UNION SELECT target_id::text FROM overrides
+UNION SELECT target_id::text FROM requests
+`
+
+type DetachExcludedTeacherPhotosParams struct {
+	Sid    string   `json:"sid"`
+	Hashes []string `json:"hashes"`
+	Uid    string   `json:"uid"`
+}
+
+func (q *Queries) DetachExcludedTeacherPhotos(ctx context.Context, arg DetachExcludedTeacherPhotosParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, detachExcludedTeacherPhotos, arg.Sid, arg.Hashes, arg.Uid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var target string
+		if err := rows.Scan(&target); err != nil {
+			return nil, err
+		}
+		items = append(items, target)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getHeatSettings = `-- name: GetHeatSettings :one
@@ -722,6 +795,56 @@ func (q *Queries) MoveRecentCoursesOnMerge(ctx context.Context, arg MoveRecentCo
 	return err
 }
 
+const nextClassEnrollmentIDs = `-- name: NextClassEnrollmentIDs :many
+SELECT e.id::text FROM core.user_enrollments e
+JOIN core.terms t ON t.id=e.term_id AND t.status='active'
+LEFT JOIN core.timetables tb ON tb.term_id=t.id AND tb.school_id=e.school_id
+WHERE e.school_id=$1::text::uuid AND e.user_id=$2::text::uuid AND e.active
+ AND t.ends_on >= (now() AT TIME ZONE coalesce(tb.timezone,'UTC'))::date
+ AND (e.source='manual' OR (e.source_id=$3::text AND e.source_revision=$4::bigint
+      AND e.external_ref=ANY($5::text[])))
+ AND (e.class_id IS NULL OR EXISTS (
+     SELECT FROM core.course_classes cc JOIN core.term_courses tc ON tc.id=cc.term_course_id
+     WHERE cc.id=e.class_id AND cc.status='active' AND tc.status='active'
+       AND tc.course_id=e.course_id AND tc.term_id=e.term_id
+ ))
+`
+
+type NextClassEnrollmentIDsParams struct {
+	Sid      string   `json:"sid"`
+	Uid      string   `json:"uid"`
+	Provider string   `json:"provider"`
+	Revision int64    `json:"revision"`
+	Refs     []string `json:"refs"`
+}
+
+// A retained snapshot is not proof that the current provider still permits display.
+func (q *Queries) NextClassEnrollmentIDs(ctx context.Context, arg NextClassEnrollmentIDsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, nextClassEnrollmentIDs,
+		arg.Sid,
+		arg.Uid,
+		arg.Provider,
+		arg.Revision,
+		arg.Refs,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var e_id string
+		if err := rows.Scan(&e_id); err != nil {
+			return nil, err
+		}
+		items = append(items, e_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const pruneOldDailyActivity = `-- name: PruneOldDailyActivity :execrows
 DELETE FROM core.target_daily_activity WHERE ctid = ANY(ARRAY(
     SELECT ctid FROM core.target_daily_activity
@@ -893,12 +1016,13 @@ WITH hits AS (
                 ELSE 2 END::int AS relevance
     FROM core.schools s
     WHERE $7::bool AND $8::text IN ('all','school') AND s.status='active' AND ($9::text='' OR s.slug = $9)
-      AND $10::text='' AND ($11::text='' OR EXISTS (
-          SELECT FROM core.campuses p WHERE p.school_id=s.id AND p.slug = $11 AND p.status='active'
+      AND (s.slug || ':school') = ANY($10::text[])
+      AND $11::text='' AND ($12::text='' OR EXISTS (
+          SELECT FROM core.campuses p WHERE p.school_id=s.id AND p.slug = $12 AND p.status='active'
       ))
-      AND ((core.search_tokens(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name]) @> core.search_query_tokens($12::text[])
+      AND ((core.search_tokens(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name]) @> core.search_query_tokens($13::text[])
       AND NOT EXISTS (
-          SELECT FROM unnest($12::text[]) AS term
+          SELECT FROM unnest($13::text[]) AS term
           WHERE strpos(lower(array_to_string(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name], E'\n')), lower(term))=0
       )) OR (length($6::text)>=3 AND $6::text OPERATOR(extensions.<%) core.join_text(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name]) AND extensions.word_similarity($6,core.join_text(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name]))>0.8))
     UNION ALL
@@ -914,11 +1038,12 @@ WITH hits AS (
     LEFT JOIN core.departments d ON d.id=c.department_id AND d.school_id=s.id
     LEFT JOIN core.course_categories k ON k.id=c.category_id AND k.school_id=s.id
     WHERE $8::text IN ('all','course') AND s.status='active' AND ($9::text='' OR s.slug = $9)
-      AND c.status='active' AND ($11='' OR (p.slug = $11 AND p.status='active'))
-      AND ($10='' OR c.department_id=nullif($10,'')::uuid)
-      AND ((core.search_tokens(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names) @> core.search_query_tokens($12::text[])
+      AND (s.slug || ':course') = ANY($10::text[])
+      AND c.status='active' AND ($12='' OR (p.slug = $12 AND p.status='active'))
+      AND ($11='' OR c.department_id=nullif($11,'')::uuid)
+      AND ((core.search_tokens(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names) @> core.search_query_tokens($13::text[])
       AND NOT EXISTS (
-          SELECT FROM unnest($12::text[]) AS term
+          SELECT FROM unnest($13::text[]) AS term
           WHERE strpos(lower(array_to_string(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names, E'\n')), lower(term))=0
       )) OR (length($6::text)>=3 AND $6::text OPERATOR(extensions.<%) core.join_text(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names) AND extensions.word_similarity($6,core.join_text(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names))>0.8))
     UNION ALL
@@ -933,11 +1058,12 @@ WITH hits AS (
     LEFT JOIN core.campuses p ON p.id=t.campus_id
     LEFT JOIN core.departments d ON d.id=t.department_id AND d.school_id=s.id
     WHERE $8::text IN ('all','teacher') AND s.status='active' AND ($9::text='' OR s.slug = $9)
-      AND t.status='active' AND ($11='' OR (p.slug = $11 AND p.status='active'))
-      AND ($10='' OR t.department_id=nullif($10,'')::uuid)
-      AND ((core.search_tokens(ARRAY[t.short_code,t.name,t.title] || t.aliases) @> core.search_query_tokens($12::text[])
+      AND (s.slug || ':teacher') = ANY($10::text[])
+      AND t.status='active' AND ($12='' OR (p.slug = $12 AND p.status='active'))
+      AND ($11='' OR t.department_id=nullif($11,'')::uuid)
+      AND ((core.search_tokens(ARRAY[t.short_code,t.name,t.title] || t.aliases) @> core.search_query_tokens($13::text[])
       AND NOT EXISTS (
-          SELECT FROM unnest($12::text[]) AS term
+          SELECT FROM unnest($13::text[]) AS term
           WHERE strpos(lower(array_to_string(ARRAY[t.short_code,t.name,t.title] || t.aliases, E'\n')), lower(term))=0
       )) OR (length($6::text)>=3 AND $6::text OPERATOR(extensions.<%) core.join_text(ARRAY[t.short_code,t.name,t.title] || t.aliases) AND extensions.word_similarity($6,core.join_text(ARRAY[t.short_code,t.name,t.title] || t.aliases))>0.8))
 )
@@ -957,6 +1083,7 @@ type SearchCatalogParams struct {
 	IncludeSchools bool     `json:"include_schools"`
 	Kind           string   `json:"kind"`
 	School         string   `json:"school"`
+	AllowedScopes  []string `json:"allowed_scopes"`
 	Department     string   `json:"department"`
 	Campus         string   `json:"campus"`
 	Words          []string `json:"words"`
@@ -988,6 +1115,7 @@ func (q *Queries) SearchCatalog(ctx context.Context, arg SearchCatalogParams) ([
 		arg.IncludeSchools,
 		arg.Kind,
 		arg.School,
+		arg.AllowedScopes,
 		arg.Department,
 		arg.Campus,
 		arg.Words,
@@ -1035,10 +1163,11 @@ WITH hits AS (
  - (500*extensions.word_similarity($6,core.join_text(ARRAY[r.short_code,r.title,r.body] || r.tags)))::int END::int AS relevance
  FROM core.visible_community_posts r LEFT JOIN core.campuses p ON p.id=r.campus_id
  WHERE $7::text IN ('all','post')
- AND ($8::text='' OR r.school_slug = $8) AND ($9::text='' OR (p.slug = $9 AND p.status='active'))
- AND $10::text=''
- AND ((core.search_tokens(ARRAY[r.short_code,r.title,r.body] || r.tags) @> core.search_query_tokens($11::text[])
- AND NOT EXISTS (SELECT FROM unnest($11::text[]) AS term WHERE strpos(lower(core.join_text(ARRAY[r.short_code,r.title,r.body] || r.tags)),lower(term))=0))
+ AND (r.school_slug || ':post') = ANY($8::text[])
+ AND ($9::text='' OR r.school_slug = $9) AND ($10::text='' OR (p.slug = $10 AND p.status='active'))
+ AND $11::text=''
+ AND ((core.search_tokens(ARRAY[r.short_code,r.title,r.body] || r.tags) @> core.search_query_tokens($12::text[])
+ AND NOT EXISTS (SELECT FROM unnest($12::text[]) AS term WHERE strpos(lower(core.join_text(ARRAY[r.short_code,r.title,r.body] || r.tags)),lower(term))=0))
  OR (length($6)>=3 AND $6::text OPERATOR(extensions.<%) core.join_text(ARRAY[r.short_code,r.title,r.body] || r.tags))
  OR r.search_tsv @@ plainto_tsquery('simple',$6))
 )
@@ -1047,17 +1176,18 @@ ORDER BY relevance,name COLLATE "C",id,kind LIMIT $5
 `
 
 type SearchPostsParams struct {
-	LastRank   int32    `json:"last_rank"`
-	LastLabel  string   `json:"last_label"`
-	LastID     string   `json:"last_id"`
-	LastKind   string   `json:"last_kind"`
-	PageSize   int32    `json:"page_size"`
-	Query      string   `json:"query"`
-	Kind       string   `json:"kind"`
-	School     string   `json:"school"`
-	Campus     string   `json:"campus"`
-	Department string   `json:"department"`
-	Words      []string `json:"words"`
+	LastRank      int32    `json:"last_rank"`
+	LastLabel     string   `json:"last_label"`
+	LastID        string   `json:"last_id"`
+	LastKind      string   `json:"last_kind"`
+	PageSize      int32    `json:"page_size"`
+	Query         string   `json:"query"`
+	Kind          string   `json:"kind"`
+	AllowedScopes []string `json:"allowed_scopes"`
+	School        string   `json:"school"`
+	Campus        string   `json:"campus"`
+	Department    string   `json:"department"`
+	Words         []string `json:"words"`
 }
 
 type SearchPostsRow struct {
@@ -1084,6 +1214,7 @@ func (q *Queries) SearchPosts(ctx context.Context, arg SearchPostsParams) ([]Sea
 		arg.PageSize,
 		arg.Query,
 		arg.Kind,
+		arg.AllowedScopes,
 		arg.School,
 		arg.Campus,
 		arg.Department,
@@ -1134,10 +1265,11 @@ WITH hits AS (
  JOIN core.resource_categories k ON k.id=r.category_id
  LEFT JOIN core.departments d ON d.id=c.department_id LEFT JOIN core.campuses p ON p.id=r.campus_id
  WHERE $8::text IN ('all','resource')
- AND ($9::text='' OR r.school_slug = $9) AND ($10::text='' OR (p.slug = $10 AND p.status='active'))
- AND ($11::text='' OR c.department_id=nullif($11,'')::uuid)
- AND ((core.search_tokens(ARRAY[r.short_code,r.title,r.description] || r.tags) @> core.search_query_tokens($12::text[])
- AND NOT EXISTS (SELECT FROM unnest($12::text[]) AS term WHERE strpos(lower(core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags)),lower(term))=0))
+ AND (r.school_slug || ':resource') = ANY($9::text[])
+ AND ($10::text='' OR r.school_slug = $10) AND ($11::text='' OR (p.slug = $11 AND p.status='active'))
+ AND ($12::text='' OR c.department_id=nullif($12,'')::uuid)
+ AND ((core.search_tokens(ARRAY[r.short_code,r.title,r.description] || r.tags) @> core.search_query_tokens($13::text[])
+ AND NOT EXISTS (SELECT FROM unnest($13::text[]) AS term WHERE strpos(lower(core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags)),lower(term))=0))
  OR (length($7)>=3 AND $7::text OPERATOR(extensions.<%) core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags))
  OR r.search_tsv @@ plainto_tsquery('simple',$7))
 )
@@ -1146,18 +1278,19 @@ ORDER BY relevance,name COLLATE "C",id,kind LIMIT $5
 `
 
 type SearchResourcesParams struct {
-	LastRank   int32    `json:"last_rank"`
-	LastLabel  string   `json:"last_label"`
-	LastID     string   `json:"last_id"`
-	LastKind   string   `json:"last_kind"`
-	PageSize   int32    `json:"page_size"`
-	Locale     string   `json:"locale"`
-	Query      string   `json:"query"`
-	Kind       string   `json:"kind"`
-	School     string   `json:"school"`
-	Campus     string   `json:"campus"`
-	Department string   `json:"department"`
-	Words      []string `json:"words"`
+	LastRank      int32    `json:"last_rank"`
+	LastLabel     string   `json:"last_label"`
+	LastID        string   `json:"last_id"`
+	LastKind      string   `json:"last_kind"`
+	PageSize      int32    `json:"page_size"`
+	Locale        string   `json:"locale"`
+	Query         string   `json:"query"`
+	Kind          string   `json:"kind"`
+	AllowedScopes []string `json:"allowed_scopes"`
+	School        string   `json:"school"`
+	Campus        string   `json:"campus"`
+	Department    string   `json:"department"`
+	Words         []string `json:"words"`
 }
 
 type SearchResourcesRow struct {
@@ -1185,6 +1318,7 @@ func (q *Queries) SearchResources(ctx context.Context, arg SearchResourcesParams
 		arg.Locale,
 		arg.Query,
 		arg.Kind,
+		arg.AllowedScopes,
 		arg.School,
 		arg.Campus,
 		arg.Department,
@@ -1221,6 +1355,36 @@ func (q *Queries) SearchResources(ctx context.Context, arg SearchResourcesParams
 	return items, nil
 }
 
+const seedCatalogOfferings = `-- name: SeedCatalogOfferings :exec
+WITH offerings AS (
+    INSERT INTO core.term_courses(school_id,term_id,course_id)
+    SELECT c.school_id,t.id,c.id FROM core.courses c JOIN core.terms t ON t.school_id=c.school_id
+    WHERE c.school_id = $1::text::uuid RETURNING id,school_id,course_id
+), classes AS (
+    INSERT INTO core.course_classes(school_id,term_course_id,name)
+    SELECT school_id,id,'Demo section' FROM offerings RETURNING id,school_id,term_course_id
+)
+INSERT INTO core.class_assignments(school_id,class_id,teacher_id)
+SELECT c.school_id,c.id,ct.teacher_id FROM classes c JOIN offerings o ON o.id=c.term_course_id
+JOIN core.course_teachers ct ON ct.course_id=o.course_id
+`
+
+func (q *Queries) SeedCatalogOfferings(ctx context.Context, sid string) error {
+	_, err := q.db.Exec(ctx, seedCatalogOfferings, sid)
+	return err
+}
+
+const shareHomepageSchools = `-- name: ShareHomepageSchools :exec
+SELECT id FROM core.schools WHERE id IN (
+    SELECT school_id FROM core.teachers WHERE id=ANY($1::text[]::uuid[])
+) ORDER BY id FOR SHARE
+`
+
+func (q *Queries) ShareHomepageSchools(ctx context.Context, ids []string) error {
+	_, err := q.db.Exec(ctx, shareHomepageSchools, ids)
+	return err
+}
+
 const teacherDetail = `-- name: TeacherDetail :one
 SELECT jsonb_build_object(
     'school', s, 'teacher', t,
@@ -1250,6 +1414,23 @@ func (q *Queries) TeacherDetail(ctx context.Context, arg TeacherDetailParams) ([
 	var detail []byte
 	err := row.Scan(&detail)
 	return detail, err
+}
+
+const teacherPhotoExcluded = `-- name: TeacherPhotoExcluded :one
+SELECT EXISTS(SELECT FROM core.media_assets a JOIN core.teacher_homepage_allowlists l ON l.school_id = $1::text::uuid
+    WHERE a.id = $2::text::uuid AND a.sha256=ANY(l.excluded_photo_sha256s))::bool AS excluded
+`
+
+type TeacherPhotoExcludedParams struct {
+	Sid   string `json:"sid"`
+	Asset string `json:"asset"`
+}
+
+func (q *Queries) TeacherPhotoExcluded(ctx context.Context, arg TeacherPhotoExcludedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, teacherPhotoExcluded, arg.Sid, arg.Asset)
+	var excluded bool
+	err := row.Scan(&excluded)
+	return excluded, err
 }
 
 const updateHeatSettings = `-- name: UpdateHeatSettings :one

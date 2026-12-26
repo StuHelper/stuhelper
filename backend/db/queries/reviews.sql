@@ -24,26 +24,45 @@ WITH targets AS (
     SELECT t.id,t.school_id,t.campus_id,t.short_code FROM core.teachers t
     WHERE sqlc.arg(kind)::text='teacher' AND t.status='active'
 )
-SELECT t.id::text AS id,s.id::text AS school_id,coalesce(t.campus_id::text,'')::text AS campus_id
-FROM targets t JOIN core.schools s ON s.id=t.school_id
+SELECT t.id::text AS id,s.id::text AS school_id,coalesce(t.campus_id::text,'')::text AS campus_id,
+ coalesce(cp.slug,'')::text AS campus
+FROM targets t JOIN core.schools s ON s.id=t.school_id LEFT JOIN core.campuses cp ON cp.id=t.campus_id
 WHERE s.slug = sqlc.arg(school) AND s.status='active'
 AND (sqlc.arg(id)::text='' OR t.id=nullif(sqlc.arg(id),'')::uuid) AND (sqlc.arg(code)::text='' OR t.short_code = sqlc.arg(code));
 
--- name: ReviewReferences :one
-SELECT (EXISTS(SELECT FROM core.terms WHERE school_id = sqlc.arg(sid)::text::uuid AND id = sqlc.arg(term)::text::uuid AND status='active')
- AND (SELECT count(*) FROM core.teachers WHERE school_id = sqlc.arg(sid)::text::uuid AND id=ANY(sqlc.arg(teachers)::text[]::uuid[])
- AND status='active')=cardinality(sqlc.arg(teachers)::text[]))::bool AS valid;
+-- name: CourseReviewOptions :many
+-- Catalog assignments are term-specific. A general course-teacher link alone
+-- does not establish that an instructor taught this offering.
+SELECT to_jsonb(tm)::jsonb AS term,
+    ARRAY(SELECT DISTINCT t.id::text FROM core.course_classes cc
+          JOIN core.class_assignments ca ON ca.class_id=cc.id AND ca.role='instructor'
+          JOIN core.teachers t ON t.id=ca.teacher_id AND t.school_id=tc.school_id AND t.status='active'
+          WHERE cc.term_course_id=tc.id AND cc.status='active' ORDER BY t.id::text)::text[] AS teachers
+FROM core.term_courses tc JOIN core.terms tm ON tm.id=tc.term_id AND tm.school_id=tc.school_id
+WHERE tc.school_id = sqlc.arg(sid)::text::uuid AND tc.course_id = sqlc.arg(course)::text::uuid
+  AND tc.status='active' AND tm.status='active' AND tm.starts_on<=CURRENT_DATE
+  AND (sqlc.arg(term)::text='' OR tm.id=nullif(sqlc.arg(term),'')::uuid)
+ORDER BY tm.starts_on DESC,tm.id;
+
+-- name: LockReviewOffering :exec
+WITH offering AS MATERIALIZED (
+    SELECT tc.id FROM core.term_courses tc JOIN core.terms tm ON tm.id=tc.term_id
+    WHERE tc.school_id = sqlc.arg(sid)::text::uuid AND tc.course_id = sqlc.arg(course)::text::uuid AND tc.term_id = sqlc.arg(term)::text::uuid
+    FOR SHARE OF tc,tm
+)
+SELECT ca.teacher_id FROM offering o JOIN core.course_classes cc ON cc.term_course_id=o.id
+JOIN core.class_assignments ca ON ca.class_id=cc.id JOIN core.teachers t ON t.id=ca.teacher_id
+WHERE t.id=ANY(sqlc.arg(teachers)::text[]::uuid[]) ORDER BY cc.id,t.id FOR SHARE OF cc,ca,t;
 
 -- name: ComposerInfo :one
 SELECT jsonb_build_object(
     'teachers',ARRAY(SELECT jsonb_build_object('id',t.id,'name',t.name,'short_code',t.short_code)
-        FROM core.teachers t WHERE t.school_id = sqlc.arg(sid)::text::uuid AND t.status='active' AND
-        ((sqlc.arg(kind)::text='teacher' AND t.id = sqlc.arg(target)::text::uuid) OR (sqlc.arg(kind)='course' AND EXISTS(
-        SELECT FROM core.course_teachers ct WHERE ct.course_id = sqlc.arg(target)::text::uuid AND ct.teacher_id=t.id))) ORDER BY t.name,t.id),
-    'draft_ids',ARRAY(SELECT id FROM core.review_drafts WHERE school_id = sqlc.arg(sid)::text::uuid AND author_id = sqlc.arg(uid)::text::uuid
-        AND target_kind = sqlc.arg(kind) AND target_id = sqlc.arg(target)::text::uuid AND expires_at>now() ORDER BY id DESC),
-    'entry_ids',ARRAY(SELECT id FROM core.reviews WHERE school_id = sqlc.arg(sid)::text::uuid AND author_id = sqlc.arg(uid)::text::uuid
-        AND target_kind = sqlc.arg(kind) AND target_id = sqlc.arg(target)::text::uuid AND kind<>'reply' ORDER BY id DESC)
+        FROM core.teachers t WHERE t.school_id = sqlc.arg(sid)::text::uuid AND t.status='active'
+        AND t.id=ANY(sqlc.arg(teachers)::text[]::uuid[]) ORDER BY t.name,t.id),
+    'draft_ids',ARRAY(SELECT id FROM core.review_drafts d WHERE school_id = sqlc.arg(sid)::text::uuid AND author_id = sqlc.arg(uid)::text::uuid
+        AND d.target_kind = sqlc.arg(kind) AND d.target_id = sqlc.arg(target)::text::uuid AND expires_at>now() ORDER BY id DESC),
+    'entry_ids',ARRAY(SELECT id FROM core.reviews r WHERE school_id = sqlc.arg(sid)::text::uuid AND author_id = sqlc.arg(uid)::text::uuid
+        AND r.target_kind = sqlc.arg(kind) AND r.target_id = sqlc.arg(target)::text::uuid AND kind<>'reply' ORDER BY id DESC)
 )::jsonb;
 
 -- name: BrowseReviews :many
@@ -84,7 +103,6 @@ SELECT (to_jsonb(p)-'school_slug'-'author_id'-'score'-'search_tsv' || jsonb_buil
     'term_name',term.name,
     'root_short_code',root.short_code,
     'my_vote',coalesce(v.vote,0),
-    'teacher_name',coalesce(reply_teacher.name,''),
     'teacher_names',ARRAY(SELECT t.name FROM core.review_teachers rt JOIN core.teachers t ON t.id=rt.teacher_id
                           WHERE rt.review_id=p.id ORDER BY rt.teacher_id),
     'author',CASE WHEN p.signed AND u.id IS NOT NULL THEN jsonb_build_object('username',u.username,'display_name',u.display_name,
@@ -92,23 +110,30 @@ SELECT (to_jsonb(p)-'school_slug'-'author_id'-'score'-'search_tsv' || jsonb_buil
     'teacher_ids',ARRAY(SELECT teacher_id FROM core.review_teachers WHERE review_id=p.id ORDER BY teacher_id),
     'appends',ARRAY(SELECT to_jsonb(a) FROM core.review_appends a WHERE a.review_id=p.id
         AND (sqlc.arg(audience)::text<>'member' OR a.state='published') ORDER BY a.id)
-))::jsonb AS item,coalesce(p.score,0)::int AS score
+))::jsonb AS item,coalesce(p.score,0)::int AS score,
+CASE WHEN u.id IS NOT NULL THEN u.id::text ELSE '' END::text AS signed_author
 FROM page p
 LEFT JOIN core.reviews root ON root.id=p.root_id
 LEFT JOIN core.courses course ON p.target_kind='course' AND course.id=p.target_id AND course.school_id=p.school_id
 LEFT JOIN core.teachers teacher ON p.target_kind='teacher' AND teacher.id=p.target_id AND teacher.school_id=p.school_id
-LEFT JOIN core.teachers reply_teacher ON p.teacher_id IS NOT NULL AND reply_teacher.id=p.teacher_id AND reply_teacher.school_id=p.school_id
 LEFT JOIN core.terms term ON term.id=p.term_id
 LEFT JOIN core.review_votes v ON v.review_id=p.id AND v.user_id=nullif(sqlc.arg(uid)::text,'')::uuid AND sqlc.arg(audience)<>'admin'
 LEFT JOIN identity.users u ON p.signed AND u.id=p.author_id AND u.status <> 'disabled'
  AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now()) ORDER BY array_position(sqlc.arg(reply_ids)::text[],p.id::text),p.score DESC,p.id DESC;
 
 -- name: ReviewStats :many
-SELECT r.target_id::text AS target_id,t.id::text AS term_id,t.name AS term_name,r.assessment_method,
- r.ratings,count(*) AS samples
-FROM core.visible_reviews r JOIN core.terms t ON t.id=r.term_id
-WHERE r.school_slug = sqlc.arg(school) AND r.target_kind = sqlc.arg(kind) AND r.target_id=ANY(sqlc.arg(ids)::text[]::uuid[])
- AND r.kind<>'reply' AND (sqlc.arg(term)::text='' OR t.id=nullif(sqlc.arg(term),'')::uuid)
+WITH contributions AS (
+    SELECT r.target_id,r.id,r.term_id,r.assessment_method,r.ratings FROM core.visible_reviews r
+    WHERE r.school_slug = sqlc.arg(school) AND r.target_kind = sqlc.arg(kind) AND r.target_id=ANY(sqlc.arg(ids)::text[]::uuid[]) AND r.kind<>'reply'
+    UNION ALL
+    SELECT rt.teacher_id,r.id,r.term_id,r.assessment_method,r.ratings
+    FROM core.visible_reviews r JOIN core.review_teachers rt ON rt.review_id=r.id
+    WHERE sqlc.arg(kind)::text='teacher' AND r.school_slug = sqlc.arg(school) AND r.kind='course' AND rt.teacher_id=ANY(sqlc.arg(ids)::text[]::uuid[])
+)
+SELECT r.target_id::text AS target_id,coalesce(t.id::text,'')::text AS term_id,
+ coalesce(t.name,'')::text AS term_name,r.assessment_method,r.ratings,count(*) AS samples
+FROM contributions r LEFT JOIN core.terms t ON t.id=r.term_id
+WHERE (sqlc.arg(term)::text='' OR t.id=nullif(sqlc.arg(term),'')::uuid)
  AND (sqlc.arg(teacher)::text='' OR EXISTS (SELECT FROM core.review_teachers rt WHERE rt.review_id=r.id AND rt.teacher_id=nullif(sqlc.arg(teacher),'')::uuid))
 GROUP BY r.target_id,t.id,r.assessment_method,r.ratings ORDER BY t.starts_on,t.id;
 
@@ -127,6 +152,7 @@ WITH target AS (
     ORDER BY r.root_id NULLS FIRST FOR UPDATE OF r
 )
 SELECT (to_jsonb(r)-'author_id'-'search_tsv' || jsonb_build_object('school',s.slug,'campus',coalesce(c.slug,''),
+    'teacher_ids',ARRAY(SELECT teacher_id FROM core.review_teachers WHERE review_id=r.id ORDER BY teacher_id),
     'mine',r.author_id=nullif(sqlc.arg(uid)::text,'')::uuid))::jsonb
 FROM locked r JOIN target t ON r.id=t.id JOIN core.schools s ON s.id=r.school_id
 LEFT JOIN core.campuses c ON c.id=r.campus_id WHERE sqlc.arg(admin)::bool OR s.status='active';
@@ -145,7 +171,8 @@ RETURNING id::text;
 INSERT INTO core.review_teachers(review_id,teacher_id) SELECT sqlc.arg(id)::text::uuid,unnest(sqlc.arg(teachers)::text[]::uuid[]);
 
 -- name: UpdateReview :exec
-UPDATE core.reviews SET title = sqlc.arg(title),body = sqlc.arg(body),signed = sqlc.arg(signed),ratings = sqlc.arg(ratings),grade = sqlc.arg(grade),
+UPDATE core.reviews SET teacher_reply = sqlc.arg(teacher_reply)::bool,teacher_id=nullif(sqlc.arg(teacher_id)::text,'')::uuid,
+ enrollment_status = sqlc.arg(enrollment_status)::text,enrollment_verified = sqlc.arg(enrollment_verified)::bool,title = sqlc.arg(title),body = sqlc.arg(body),signed = sqlc.arg(signed),ratings = sqlc.arg(ratings),grade = sqlc.arg(grade),
  assessment_method = sqlc.arg(method),disclosures = sqlc.arg(disclosures),state = sqlc.arg(state),featured = sqlc.arg(featured),moderation_reason_code = sqlc.arg(reason_code),
  revision=revision+1,updated_at=now(),published_at=CASE WHEN sqlc.arg(state)='published' THEN coalesce(published_at,now()) ELSE published_at END
 WHERE id = sqlc.arg(id)::text::uuid;
@@ -298,6 +325,7 @@ ORDER BY r.root_id IS NOT NULL,r.id FOR UPDATE OF r;
 SELECT target_id FROM core.review_target_stats
 WHERE (target_kind,target_id) IN (
     SELECT target_kind,target_id FROM core.reviews WHERE id=ANY(sqlc.arg(ids)::text[]::uuid[]) AND kind<>'reply'
+    UNION SELECT 'teacher',teacher_id FROM core.review_teachers WHERE review_id=ANY(sqlc.arg(ids)::text[]::uuid[])
 )
 ORDER BY target_kind,target_id FOR UPDATE;
 
@@ -357,11 +385,14 @@ WHERE EXISTS (SELECT FROM chain ancestor WHERE ancestor.parent_id=sqlc.arg(root)
 ORDER BY depth DESC;
 
 -- name: LockUserReviews :exec
-SELECT id FROM core.reviews WHERE author_id=sqlc.arg(uid)::text::uuid ORDER BY root_id IS NOT NULL,id FOR UPDATE;
+SELECT id FROM core.reviews WHERE author_id = sqlc.arg(uid)::text::uuid OR id IN (
+ SELECT root_id FROM core.reviews WHERE author_id = sqlc.arg(uid)::text::uuid AND teacher_reply
+) ORDER BY root_id IS NOT NULL,id FOR UPDATE;
 
 -- name: LockUserReviewStats :exec
 SELECT target_id FROM core.review_target_stats WHERE (target_kind,target_id) IN (
  SELECT target_kind,target_id FROM core.reviews WHERE author_id=sqlc.arg(uid)::text::uuid AND kind<>'reply'
+ UNION SELECT 'teacher',rt.teacher_id FROM core.review_teachers rt JOIN core.reviews r ON r.id=rt.review_id WHERE r.author_id = sqlc.arg(uid)::text::uuid
 ) ORDER BY target_kind,target_id FOR UPDATE;
 
 -- name: RemoveUserReviewAppends :exec
@@ -369,8 +400,14 @@ UPDATE core.review_appends a SET state='removed' FROM core.reviews r WHERE a.rev
     AND r.author_id=sqlc.arg(uid)::text::uuid AND a.state='pending';
 
 -- name: WithdrawUserReviews :exec
-UPDATE core.reviews SET state='withdrawn',revision=revision+1,updated_at=now() WHERE author_id=sqlc.arg(uid)::text::uuid
-    AND state IN ('pending','flagged','hidden');
+WITH changed AS (
+    UPDATE core.reviews SET state='withdrawn',revision=revision+1,updated_at=now()
+    WHERE author_id = sqlc.arg(uid)::text::uuid AND (state IN ('pending','flagged') OR (state='hidden' AND NOT teacher_reply))
+    RETURNING *
+)
+INSERT INTO core.review_histories(review_id,revision,title,body,ratings,grade,assessment_method,disclosures,signed,state,change_origin,target_id,term_id,teacher_ids)
+SELECT id,revision,title,body,ratings,grade,assessment_method,disclosures,signed,state,'closure',target_id,term_id,
+ ARRAY(SELECT teacher_id FROM core.review_teachers rt WHERE rt.review_id=changed.id ORDER BY teacher_id) FROM changed;
 
 -- name: DeleteUserReviewDrafts :exec
 WITH locked AS MATERIALIZED (
@@ -384,44 +421,72 @@ DELETE FROM core.review_drafts WHERE id IN (
 -- name: CloseReviewTasks :exec
 UPDATE platform.moderation_tasks t SET state='failed',revision=t.revision+1,updated_at=now()
  FROM core.reviews r WHERE t.target_id=r.id AND r.author_id=sqlc.arg(uid)::text::uuid AND t.module='reviews' AND t.state='waiting'
- AND (r.state<>'published' OR t.content_kind IN ('review_append','review_edit_request','review_delete_request','review_appeal'));
+ AND (r.state<>'published' OR t.content_kind IN ('review_append','review_edit_request','review_delete_request','review_withdraw_request','review_appeal'));
 
 -- name: InsertReviewHistory :exec
-INSERT INTO core.review_histories(review_id, revision, title, body, ratings, grade, assessment_method, disclosures, signed, state, change_origin)
-VALUES (
-    sqlc.arg(review_id)::text::uuid,
-    sqlc.arg(revision)::int,
-    sqlc.arg(title)::text,
-    sqlc.arg(body)::text,
-    sqlc.arg(ratings)::jsonb,
-    sqlc.narg(grade)::jsonb,
-    sqlc.arg(assessment_method)::text,
-    sqlc.arg(disclosures)::text[],
-    sqlc.arg(signed)::boolean,
-    sqlc.arg(state)::text,
-    sqlc.arg(change_origin)::text
-)
-ON CONFLICT (review_id, revision) DO NOTHING;
+INSERT INTO core.review_histories(review_id,revision,title,body,ratings,grade,assessment_method,disclosures,signed,state,change_origin,target_id,term_id,teacher_ids)
+SELECT id,revision,title,body,ratings,grade,assessment_method,disclosures,signed,state,sqlc.arg(origin)::text,target_id,term_id,
+ ARRAY(SELECT teacher_id FROM core.review_teachers rt WHERE rt.review_id=r.id ORDER BY teacher_id)
+FROM core.reviews r WHERE r.id = sqlc.arg(review_id)::text::uuid;
 
 -- name: ListReviewHistories :many
 SELECT review_id::text AS review_id, revision, title, body, ratings, grade, assessment_method,
-    disclosures, signed, state, change_origin, created_at
+    disclosures, signed, state, change_origin, created_at,coalesce(target_id::text,'')::text AS target_id,
+    coalesce(term_id::text,'')::text AS term_id,teacher_ids::text[] AS teacher_ids
 FROM core.review_histories
 WHERE review_id = sqlc.arg(review_id)::text::uuid
 ORDER BY revision DESC;
 
--- name: HideClosedTeacherReplies :many
-WITH updated AS (
-    UPDATE core.reviews
-    SET state = 'hidden', revision = revision + 1, updated_at = now()
-    WHERE author_id = sqlc.arg(uid)::text::uuid AND teacher_reply = true AND state = 'published'
-    RETURNING id, revision, title, body, ratings, grade, assessment_method, disclosures, signed, state
+-- name: HideClosedTeacherReplies :exec
+WITH changed AS (
+    UPDATE core.reviews SET state='hidden',revision=revision+1,updated_at=now()
+    WHERE author_id = sqlc.arg(uid)::text::uuid AND teacher_reply AND state='published'
+    RETURNING *
+), adjusted AS (
+    UPDATE core.reviews r SET reply_count=r.reply_count-x.n,updated_at=now()
+    FROM (SELECT root_id,count(*)::int AS n FROM changed GROUP BY root_id) x WHERE r.id=x.root_id
 )
-INSERT INTO core.review_histories(review_id, revision, title, body, ratings, grade, assessment_method, disclosures, signed, state, change_origin)
-SELECT id, revision, title, body, ratings, grade, assessment_method, disclosures, signed, state, 'closure'
-FROM updated
-ON CONFLICT (review_id, revision) DO NOTHING
-RETURNING review_id::text AS review_id;
+INSERT INTO core.review_histories(review_id,revision,title,body,ratings,grade,assessment_method,disclosures,signed,state,change_origin,target_id,term_id)
+SELECT id,revision,title,body,ratings,grade,assessment_method,disclosures,signed,state,'closure',target_id,term_id FROM changed;
+
+-- name: ReviewAppendAllowed :one
+SELECT (count(*) < sqlc.arg(maximum)::int AND coalesce(max(created_at)<=clock_timestamp()-make_interval(secs => sqlc.arg(cooldown)::int),true))::bool AS allowed
+FROM core.review_appends WHERE review_id = sqlc.arg(id)::text::uuid;
+
+-- name: ReviewWithdrawalActive :one
+SELECT coalesce(max(created_at)>clock_timestamp()-interval '24 hours',false)::bool AS active
+FROM core.review_histories WHERE review_id = sqlc.arg(id)::text::uuid AND change_origin='withdraw';
+
+-- name: ShareReviewSchoolByID :exec
+SELECT s.id FROM core.schools s JOIN core.reviews r ON r.school_id=s.id WHERE r.id = sqlc.arg(id)::text::uuid FOR SHARE OF s;
+
+-- name: LockReviewThread :exec
+SELECT id FROM core.reviews
+WHERE id = sqlc.arg(id)::text::uuid OR root_id = sqlc.arg(id)::text::uuid
+ORDER BY root_id IS NOT NULL, id FOR UPDATE;
+
+-- name: LockReassignmentStats :exec
+SELECT target_id FROM core.review_target_stats
+WHERE (target_kind = sqlc.arg(kind)::text AND target_id IN (sqlc.arg(source)::text::uuid,sqlc.arg(target)::text::uuid))
+ OR (target_kind='teacher' AND target_id=ANY(sqlc.arg(teachers)::text[]::uuid[]))
+ORDER BY target_kind,target_id FOR UPDATE;
+
+-- name: UnlinkReviewTeachers :exec
+DELETE FROM core.review_teachers WHERE review_id = sqlc.arg(id)::text::uuid;
+
+-- name: ReassignReviewThread :exec
+WITH moved AS (
+    UPDATE core.reviews SET target_id = sqlc.arg(target)::text::uuid,term_id=nullif(sqlc.arg(term)::text,'')::uuid,
+      campus_id=nullif(sqlc.arg(campus)::text,'')::uuid,updated_at=now(),
+      enrollment_verified=CASE WHEN kind='course' AND (target_id<>sqlc.arg(target)::text::uuid OR term_id IS DISTINCT FROM nullif(sqlc.arg(term)::text,'')::uuid) THEN false ELSE enrollment_verified END,
+      enrollment_status=CASE WHEN kind='course' AND (target_id<>sqlc.arg(target)::text::uuid OR term_id IS DISTINCT FROM nullif(sqlc.arg(term)::text,'')::uuid) THEN 'unknown' ELSE enrollment_status END,
+      revision=revision+CASE WHEN root_id IS NULL THEN 1 ELSE 0 END
+    WHERE id = sqlc.arg(id)::text::uuid OR root_id = sqlc.arg(id)::text::uuid
+    RETURNING id,campus_id,revision
+)
+UPDATE platform.moderation_tasks t SET campus_id=m.campus_id,updated_at=now(),revision=t.revision+1,
+ target_revision=CASE WHEN m.id=sqlc.arg(id)::text::uuid AND t.target_revision=m.revision-1 THEN m.revision ELSE t.target_revision END
+FROM moved m WHERE t.module='reviews' AND t.target_id=m.id AND t.state='waiting';
 
 -- name: ListTeacherNotes :many
 SELECT
@@ -549,6 +614,7 @@ WITH hits AS (
     LEFT JOIN core.courses course ON r.target_kind = 'course' AND course.id = r.target_id
     LEFT JOIN core.teachers teacher ON r.target_kind = 'teacher' AND teacher.id = r.target_id
     WHERE @kind::text IN ('all', 'review')
+      AND (r.school_slug || ':review') = ANY(@allowed_scopes::text[])
       AND r.kind <> 'reply'
       AND (@school::text = '' OR r.school_slug = @school)
       AND (@campus::text = '' OR (p.slug = @campus AND p.status = 'active'))

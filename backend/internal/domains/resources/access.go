@@ -36,9 +36,27 @@ func meetsProtection(access, class string, encrypted bool) bool {
 	return false
 }
 
-// The resource lock serializes edits. Re-read and lock the exact files and
-// version when submitting and again when a moderator publishes it.
-func validateVersion(ctx context.Context, tx pgx.Tx, version string) ([]sqlc.ResourceSubmissionFilesRow, error) {
+func validateSubmissionVersion(ctx context.Context, tx pgx.Tx, version string) ([]sqlc.ResourceSubmissionFilesRow, error) {
+	rows, err := validateVersionFiles(ctx, tx, version)
+	if err != nil {
+		return nil, err
+	}
+	v := rows[0]
+	if err := verifyLicense(ctx, tx, v.OriginKind, v.UploadLicenseVersion, v.UploadLicenseDigest); err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
+// Restoring an already published version relies on its original confirmation.
+// An appeal of a rejected first submission still goes through publish.
+func validateRestoreVersion(ctx context.Context, tx pgx.Tx, version string) error {
+	_, err := validateVersionFiles(ctx, tx, version)
+	return err
+}
+
+// Lock the exact version and files for the entire moderation transition.
+func validateVersionFiles(ctx context.Context, tx pgx.Tx, version string) ([]sqlc.ResourceSubmissionFilesRow, error) {
 	rows, err := sqlc.New(tx).ResourceSubmissionFiles(ctx, version)
 	if err != nil {
 		return nil, err
@@ -47,10 +65,7 @@ func validateVersion(ctx context.Context, tx pgx.Tx, version string) ([]sqlc.Res
 		return nil, app.Invalid()
 	}
 	v := rows[0]
-	if err := verifyLicense(ctx, tx, v.OriginKind, v.UploadLicenseVersion, v.UploadLicenseDigest); err != nil {
-		return nil, err
-	}
-	if v.OriginKind == "original" && !v.UploadLicenseConfirmedAt.Valid {
+	if v.OriginKind == "original" && (!v.UploadLicenseConfirmedAt.Valid || v.UploadLicenseVersion == "" || v.UploadLicenseDigest == "") {
 		return nil, app.Conflict()
 	}
 	for _, file := range rows {

@@ -19,12 +19,23 @@ function grade(form: Record<string, string>): Schema['Grade'] | undefined {
   else if (!scale || scale === 'none') return
   throw new HttpError(422, 'invalid')
 }
+const methods = [
+  'closed_book',
+  'open_book',
+  'project_or_paper',
+  'presentation',
+  'mixed',
+] as const satisfies readonly NonNullable<Schema['Review']['assessment_method']>[]
 const dimensions = ['quality', 'difficulty', 'grading', 'workload', 'recommendation'] as const
 Page(
   screen('editor', (v) => {
     let draft: Schema['ReviewDraft'] | undefined
     let review: Schema['Review'] | undefined
-    let teachers: Schema['ReviewTeacher'][] = []
+    let composer: Schema['Composer'] | undefined
+    function teachersFor(term: string) {
+      const ids = new Set(composer?.term_teacher_ids[term])
+      return composer?.teachers.filter((item) => ids.has(item.id)) ?? []
+    }
     let target_id = v.query.id
     let target_kind: 'course' | 'teacher' = v.query.kind === 'teacher' ? 'teacher' : 'course'
     let school = v.school
@@ -33,33 +44,38 @@ Page(
       target_id,
       kind: target_kind === 'course' ? ('course' as const) : ('mentor' as const),
     })
-    function payload() {
+    const isReply = () => review?.kind === 'reply' || draft?.kind === 'reply'
+    function payload(): Schema['DraftPayload'] & { body: string } {
       const { title, body, term, enrollment } = v.form
+      const common = { title, body, signed: !!v.flags.signed }
+      if (target_kind === 'teacher' || isReply()) return common
+      const method = methods.find((value) => value === v.form.assessment)
+      if (v.form.assessment && !method) throw new HttpError(422, 'invalid')
       return {
-        title,
-        body,
+        ...common,
         grade: grade(v.form),
-        assessment_method: v.form.assessment,
+        assessment_method: method,
         enrollment_status:
-          target_kind === 'course' &&
-          (enrollment === 'enrolled' || enrollment === 'not_enrolled' || enrollment === 'unknown')
+          enrollment === 'enrolled' || enrollment === 'not_enrolled' || enrollment === 'unknown'
             ? (enrollment as 'enrolled' | 'not_enrolled' | 'unknown')
             : undefined,
-        signed: !!v.flags.signed,
         term_id: term || undefined,
-        teacher_ids: teachers.filter((t) => v.flags[t.id]).map((t) => t.id),
+        teacher_ids: teachersFor(term)
+          .filter((t) => v.flags[t.id])
+          .map((t) => t.id),
         ratings: Object.fromEntries(
           dimensions.filter((k) => v.form[k]).map((k) => [k, Number(v.form[k])]),
         ),
       }
     }
-    async function save() {
+    async function save(publish = false) {
       draft = draft
         ? (
             await api().PATCH('/api/v1/me/review-drafts/{id}', {
               params: { path: { id: draft.id } },
               body: {
                 expected_revision: draft.revision,
+                withdrawn: publish && draft.withdrawn ? false : undefined,
                 payload: { ...draft.payload, ...payload() },
               },
             })
@@ -74,12 +90,15 @@ Page(
     }
     return {
       async load() {
-        if (v.query.code)
+        if (v.query.review) {
           review = (
-            await api().GET('/api/v1/reviews/{short_code}', {
-              params: { path: { short_code: v.query.code } },
+            await api().GET('/api/v1/me/reviews/{id}', {
+              params: { path: { id: v.query.review } },
             })
           ).data!
+          target_kind = review.target_kind
+          school = review.school
+        }
         if (v.query.draft) {
           draft = (
             await api().GET('/api/v1/me/review-drafts/{id}', {
@@ -92,13 +111,12 @@ Page(
         }
         const p = review ?? draft?.payload
         v.set({
-          assessments: options('academic.assessment.methods.', [
-            'closed_book',
-            'open_book',
-            'presentation',
-            'project_or_paper',
-            'mixed',
-          ]),
+          assessments: options('academic.assessment.methods.', methods),
+          hasAssessment: !!review?.assessment_method,
+          isCourse: target_kind === 'course' && !isReply(),
+          kind: review?.kind || draft?.kind || base().kind,
+          official: !!review?.teacher_reply,
+          withdrawn: review?.state === 'withdrawn',
           scales: options('academic.grade.scales.', [
             'none',
             'percent',
@@ -119,11 +137,11 @@ Page(
         let prefillEnrollment = p?.enrollment_status ?? 'unknown'
         let enrollmentLocked = false
         let canClaimEnrolled = false
-        if (!review) {
+        if (!review && !isReply()) {
           const { data } = await api().GET('/api/v1/schools/{school}/reviews/composer', {
             params: { path: { school }, query: { target_kind, target_id } },
           })
-          teachers = target_kind === 'course' ? data!.teachers : []
+          composer = data!
           if (target_kind === 'course') {
             if (!prefillTerm && data!.enrolled_term_id) {
               prefillTerm = data!.enrolled_term_id
@@ -135,17 +153,17 @@ Page(
               prefillEnrollment = data!.enrollment_status
             }
             enrollmentLocked = !!data!.enrollment_verified
-            canClaimEnrolled =
-              data!.enrollment_status === 'enrolled' || !!data!.enrolled_term_id
+            canClaimEnrolled = data!.enrollment_status === 'enrolled' || !!data!.enrolled_term_id
           }
           v.set({
-            teachers,
+            teachers: teachersFor(prefillTerm),
             terms: data!.terms.map((x) => ({ value: x.id, label: x.name })),
-            isCourse: target_kind === 'course',
             enrollmentLocked,
             enrollmentOptions: options(
               'academic.enrollment.status.',
-              canClaimEnrolled ? ['enrolled', 'not_enrolled', 'unknown'] : ['not_enrolled', 'unknown'],
+              canClaimEnrolled
+                ? ['enrolled', 'not_enrolled', 'unknown']
+                : ['not_enrolled', 'unknown'],
             ),
           })
         }
@@ -164,6 +182,10 @@ Page(
         )
         v.set({ edit: !!review, dimensions })
       },
+      term() {
+        v.set({ teachers: teachersFor(v.form.term) })
+        v.fill({}, Object.fromEntries(composer!.teachers.map(({ id }) => [id, false])))
+      },
       scale() {
         v.fill({ score: '' })
       },
@@ -171,7 +193,7 @@ Page(
         await save()
         v.done('academic.editor.draftSaved')
       },
-      async publish() {
+      async publish({ mode }) {
         const {
           title,
           body,
@@ -183,23 +205,37 @@ Page(
           assessment_method,
           enrollment_status,
         } = payload()
-        if (!term_id || !body || dimensions.some((k) => !ratings[k]))
+        if (!body?.trim()) throw new HttpError(422, 'invalid')
+        if (
+          target_kind === 'course' &&
+          !isReply() &&
+          (!term_id || !ratings || dimensions.some((k) => !ratings[k]))
+        )
           throw new HttpError(422, 'invalid')
         const fields = {
           title,
           body,
           grade,
           assessment_method,
-          ratings: ratings as Schema['Ratings'],
+          ratings: ratings as Schema['NewReview']['ratings'],
           signed,
         }
-        if (review)
+        if (review?.state === 'withdrawn') {
+          await api().POST('/api/v1/reviews/{short_code}/actions', {
+            params: { path: { short_code: review.short_code }, ...mutation() },
+            body: {
+              action: mode === 'save' ? 'save_withdrawn' : 'republish',
+              input: fields,
+              expected_revision: review.revision,
+            },
+          })
+        } else if (review)
           await api().PATCH('/api/v1/reviews/{short_code}', {
             params: { path: { short_code: review.short_code } },
             body: { ...fields, expected_revision: review.revision },
           })
         else if (draft) {
-          const saved = await save()
+          const saved = await save(true)
           await api().POST('/api/v1/me/review-drafts/{id}/publish', {
             params: { path: { id: saved.id }, ...mutation() },
             body: { expected_revision: saved.revision },

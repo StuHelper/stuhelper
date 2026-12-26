@@ -27,5 +27,8 @@
   "schedule.lessonLabel": "{course}، {day} الفترات {start}-{end}، المكان: {location}",
   "schedule.allDays": "الكل",
   "schedule.periodsRange": "الفترات {start}-{end}",
-  "schedule.weeksLabel": "الأسابيع {weeks}"
+  "schedule.weeksLabel": "الأسابيع {weeks}",
+  "schedule.nextClassDay": "اليوم الدراسي التالي",
+  "schedule.noUpcoming": "لا توجد محاضرات قادمة.",
+  "schedule.nextUnavailable": "تعذّر تحديد يومك الدراسي التالي حاليًا. راجع جدولك الدراسي."
 }

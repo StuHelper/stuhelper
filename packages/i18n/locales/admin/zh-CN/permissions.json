@@ -12,6 +12,7 @@
   "permission.profiles.pii.read": "查看敏感身份信息",
   "permission.reviews.moderate": "审核评价",
   "permission.wiki.moderate": "管理知识库词条可见性和受限历史",
+  "permission.moderation.configure": "配置审核规则",
   "permission.moderation.decide": "审核处置",
   "permission.reviews.author.read": "查看匿名评价作者身份",
   "permission.admin.overview.read": "查看管理端运营总览",

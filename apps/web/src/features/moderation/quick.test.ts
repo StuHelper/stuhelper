@@ -53,5 +53,17 @@ it('checks every grant dimension independently and separates direct moderation, 
   expect(directActions('community', post)).toContain('pin')
   expect(directActions('community', { ...post, post_id: 'root' })).not.toContain('pin')
   expect(directActions('reviews', { ...target, featured: true })).toContain('unfeature')
+  expect(directActions('reviews', { ...target, state: 'deleted' })).toEqual([])
   expect(directActions('resources', { ...target, state: 'hidden' })).toContain('restore')
+})
+
+it('allows attribution alone on anonymous entries without granting decisions or direct writes', () => {
+  for (const module of ['reviews', 'community'] as const) {
+    const grants = [{ ...grant, module, group_id: '*', permission: module + '.author.read' }]
+    const rights = access({ ...user, grants }, module, { ...target, signed: false, anonymous: true })
+    expect(rights.direct).toBe(false)
+    expect(rights.decide).toBe(false)
+    expect(rights.reveal).toBeTruthy()
+    expect(access({ ...user, grants }, module, { ...target, school: 'west', signed: false, anonymous: true }).reveal).toBeUndefined()
+  }
 })

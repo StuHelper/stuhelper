@@ -52,14 +52,14 @@ func TestWikiMigrationRoundTrip(t *testing.T) {
 		}
 		return schema
 	}
-	if _, err = g.UpTo(ctx, 4); err != nil {
+	if _, err = g.UpTo(ctx, 6); err != nil {
 		t.Fatal(err)
 	}
 	before := snapshot()
 	up := func() string {
 		t.Helper()
-		if applied, err := g.UpTo(ctx, 5); err != nil || len(applied) != 1 {
-			t.Fatalf("apply 00005: %v %v", applied, err)
+		if applied, err := g.UpTo(ctx, 7); err != nil || len(applied) != 1 {
+			t.Fatalf("apply 00007: %v %v", applied, err)
 		}
 		var tables, views int
 		if err := owner.QueryRow(ctx, `SELECT count(*) FILTER(WHERE relkind='r'),count(*) FILTER(WHERE relkind='v')
@@ -73,9 +73,9 @@ func TestWikiMigrationRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	if snapshot() != before {
-		t.Fatal("down did not restore the version 4 schema")
+		t.Fatal("down did not restore the version 6 schema")
 	}
 	if up() != after {
-		t.Fatal("second up produced a different version 5 schema")
+		t.Fatal("second up produced a different version 7 schema")
 	}
 }

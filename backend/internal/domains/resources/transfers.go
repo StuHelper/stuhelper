@@ -528,6 +528,19 @@ type packageEntry struct {
 	size, written int64
 }
 
+// ZIP Store writes uncompressed payload bytes, but buffers short writes.
+// Track what reached the response writer if the final flush fails.
+type packageOutput struct {
+	io.Writer
+	written int64
+}
+
+func (w *packageOutput) Write(p []byte) (int, error) {
+	n, err := w.Writer.Write(p)
+	w.written += int64(n)
+	return n, err
+}
+
 func (e *Extension) downloadPackage(ctx context.Context, a *app.API, i *packageDownload) (*huma.StreamResponse, error) {
 	var objects []object
 	err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
@@ -581,9 +594,10 @@ func (e *Extension) downloadPackage(ctx context.Context, a *app.API, i *packageD
 	}
 	return attachment.Stream("StuHelper.zip", "application/zip", false, 0, -1, 0, false, func(w io.Writer) (streamErr error) {
 		defer func() { release(streamErr) }()
-		z := zip.NewWriter(w)
+		output := &packageOutput{Writer: w}
+		z := zip.NewWriter(output)
 		for j := range entries {
-			if err := e.writeEntry(ctx, a, z, j+1, &entries[j]); err != nil {
+			if err := e.writeEntry(ctx, a, z, output, j+1, &entries[j]); err != nil {
 				return err
 			}
 		}
@@ -591,7 +605,7 @@ func (e *Extension) downloadPackage(ctx context.Context, a *app.API, i *packageD
 	}), nil
 }
 
-func (e *Extension) writeEntry(ctx context.Context, a *app.API, z *zip.Writer, number int, entry *packageEntry) error {
+func (e *Extension) writeEntry(ctx context.Context, a *app.API, z *zip.Writer, output *packageOutput, number int, entry *packageEntry) error {
 	// Publication may be withdrawn while earlier entries are being sent.
 	if err := checkTransferFile(ctx, a.Queries(), entry.object); err != nil {
 		return err
@@ -611,12 +625,15 @@ func (e *Extension) writeEntry(ctx context.Context, a *app.API, z *zip.Writer, n
 	if err != nil {
 		return err
 	}
-	if _, err := io.CopyN(dst, transferReader{ctx, src}, entry.size); err != nil {
-		return err
-	}
+	// Flush the ZIP header separately so a failed header never counts as payload.
 	if err := z.Flush(); err != nil {
 		return err
 	}
-	entry.written = entry.size
-	return nil
+	output.written = 0
+	_, err = io.CopyN(dst, transferReader{ctx, src}, entry.size)
+	if err == nil {
+		err = z.Flush()
+	}
+	entry.written = output.written
+	return err
 }

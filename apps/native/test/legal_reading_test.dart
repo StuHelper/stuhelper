@@ -235,6 +235,7 @@ void main() {
               'target_id': 'course-1',
               'terms': <Object>[],
               'teachers': <Object>[],
+              'term_teacher_ids': <String, List<String>>{},
               'draft_ids': <String>[],
               'entry_ids': <String>[],
               'enrolled_teacher_ids': <String>[],

@@ -48,6 +48,9 @@ func writeReview[T any](ctx context.Context, a *routes, scope, key string, reque
 	if action, ok := request.(ReviewAction); ok && action.Action == "withdraw" {
 		policy = appcore.UserAllowClosing
 	}
+	if vote, ok := request.(int16); ok && vote == 0 {
+		policy = appcore.UserAllowClosing
+	}
 	authorize := func(tx pgx.Tx) error {
 		if err := appcore.LockUserInTx(ctx, tx, appcore.Current(ctx).ID, policy); err != nil {
 			return err
@@ -58,7 +61,7 @@ func writeReview[T any](ctx context.Context, a *routes, scope, key string, reque
 		return nil
 	}
 	apply := func(tx pgx.Tx) (T, error) {
-		return fn(Writer{Tx: tx, Service: reviewService(ctx, sqlc.New(tx)), api: a.API})
+		return fn(Writer{Tx: tx, Service: a.service(ctx, tx), api: a.API})
 	}
 	if scope != "" {
 		return contentOutput(appcore.RunAuthorized(ctx, appcore.ReplayOptions{
@@ -157,7 +160,13 @@ func (a *routes) reviewPage(ctx context.Context, p sqlc.BrowseReviewsParams, in 
 		p.LastID = pos.ID
 		p.LastScore = pos.Score
 	}
-	page, next, err := reviewService(ctx, a.Queries()).Browse(ctx, p)
+	var page ReviewPage
+	var next *Position
+	err = pgx.BeginTxFunc(ctx, a.Pool(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		var e error
+		page, next, e = a.service(ctx, tx).Browse(ctx, p)
+		return e
+	})
 	if next != nil {
 		page.NextCursor, err = codec.Encode(*next)
 	}
@@ -210,7 +219,7 @@ func (a *routes) reviewRoutes() {
 		var detail ReviewDetail
 		err := pgx.BeginTxFunc(ctx, a.Pool(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 			var e error
-			detail, e = reviewService(ctx, sqlc.New(tx)).Detail(ctx, in.Code, a.replyCodec(ctx, in.Code, 20))
+			detail, e = a.service(ctx, tx).Detail(ctx, in.Code, a.replyCodec(ctx, in.Code, 20))
 			return e
 		})
 		return contentOutput(detail, err)
@@ -223,7 +232,7 @@ func (a *routes) reviewRoutes() {
 	}) (*output[ReviewReplyPage], error) {
 		var page ReviewReplyPage
 		err := pgx.BeginTxFunc(ctx, a.Pool(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-			s := reviewService(ctx, sqlc.New(tx))
+			s := a.service(ctx, tx)
 			root, err := s.One(ctx, "member", "", in.Code)
 			if err != nil {
 				return err
@@ -237,7 +246,12 @@ func (a *routes) reviewRoutes() {
 		return a.reviewPage(ctx, sqlc.BrowseReviewsParams{Audience: "mine"}, *in)
 	})
 	appcore.Register(a.API, op("GET", "/api/v1/me/reviews/{id}", "getMyReview"), private, func(ctx context.Context, in *appcore.ResourceID) (*output[Review], error) {
-		rev, err := reviewService(ctx, a.Queries()).One(ctx, "mine", in.ID, "")
+		var rev Review
+		err := pgx.BeginTxFunc(ctx, a.Pool(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+			var e error
+			rev, e = a.service(ctx, tx).One(ctx, "mine", in.ID, "")
+			return e
+		})
 		if err == nil {
 			if prob := a.CheckGuardScope(ctx, "getMyReview", rev.School); prob != nil {
 				return nil, prob
@@ -300,7 +314,7 @@ func (a *routes) reviewWrites(p appcore.RoutePolicy) {
 		return writeReview(ctx, a, "review.action:"+in.Code, in.Key, in.Body, checkReviewCodeScope(ctx, a.API, "actOnReview", in.Code), nil, func(w Writer) (ActionResult, error) { return w.Act(ctx, in.Code, in.Body) })
 	})
 	appcore.Register(a.API, op("PUT", reviewPath+"/vote", "voteReview"), p, func(ctx context.Context, in *voteInput) (*output[VoteResult], error) {
-		return writeReview(ctx, a, "", "", nil, nil, nil, func(w Writer) (VoteResult, error) { return w.Vote(ctx, in.Code, in.Body.Vote) })
+		return writeReview(ctx, a, "", "", in.Body.Vote, nil, nil, func(w Writer) (VoteResult, error) { return w.Vote(ctx, in.Code, in.Body.Vote) })
 	})
 }
 
@@ -355,7 +369,7 @@ func (a *routes) draftRoutes(p appcore.RoutePolicy) {
 			if err := appcore.LockUserInTx(ctx, tx, appcore.Current(ctx).ID, appcore.UserAllowClosing); err != nil {
 				return err
 			}
-			return (Writer{Tx: tx, Service: reviewService(ctx, sqlc.New(tx)), api: a.API}).DeleteDraft(ctx, in.ID)
+			return (Writer{Tx: tx, Service: a.service(ctx, tx), api: a.API}).DeleteDraft(ctx, in.ID)
 		})
 		return &struct{}{}, contentError(err)
 	})

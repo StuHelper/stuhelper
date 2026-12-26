@@ -80,7 +80,7 @@ type closureFinalizer struct {
 }
 
 func (w *closureFinalizer) Work(ctx context.Context, _ *river.Job[finalizeClosures]) error {
-	_, err := FinalizeExpiredClosures(ctx, w.pool, w.extensions...)
+	_, _, err := runExpiredClosures(ctx, w.pool, w.extensions)
 	return err
 }
 
@@ -89,24 +89,31 @@ func (a *API) FinalizeExpiredClosures(ctx context.Context) (int, error) {
 }
 
 func FinalizeExpiredClosures(ctx context.Context, pool *pgxpool.Pool, ext ...Extension) (int, error) {
-	var failures []error
-	total := 0
+	total, blocked, err := runExpiredClosures(ctx, pool, ext)
+	return total, errors.Join(blocked, err)
+}
+
+func runExpiredClosures(ctx context.Context, pool *pgxpool.Pool, ext []Extension) (total int, blocked, err error) {
+	var blockers, failures []error
 	cursor := "00000000-0000-0000-0000-000000000000"
 	for {
 		ids, err := sqlc.New(pool).ExpiredClosures(ctx, cursor)
 		if err != nil || len(ids) == 0 {
-			return total, errors.Join(append(failures, err)...)
+			return total, errors.Join(blockers...), errors.Join(append(failures, err)...)
 		}
 		for _, uid := range ids {
 			cursor = uid
-			finalized, err := finalizeClosure(ctx, pool, ext, uid, nil)
+			finalized, blocker, err := finalizeClosure(ctx, pool, ext, uid, nil)
 			if err != nil {
 				if ctx.Err() != nil {
-					return total, ctx.Err()
+					return total, errors.Join(blockers...), ctx.Err()
 				}
 				failures = append(failures, err)
 				attrs := append(diagnosticAttrs(err), slog.String("user_id", uid))
 				slog.LogAttrs(ctx, slog.LevelError, "account closure finalization failed", attrs...)
+			} else if blocker != nil {
+				blockers = append(blockers, blocker)
+				slog.WarnContext(ctx, "account closure blocked pending administrator review", "user_id", uid)
 			} else if finalized {
 				total++
 			}
@@ -131,7 +138,13 @@ func (a *API) jobs(p *pgxpool.Pool) (*river.Client[pgx.Tx], error) {
 		PeriodicJobs: []*river.PeriodicJob{
 			river.NewPeriodicJob(river.PeriodicInterval(time.Hour), func() (river.JobArgs, *river.InsertOpts) { return expireSessions{}, nil }, nil),
 			river.NewPeriodicJob(river.PeriodicInterval(time.Hour), func() (river.JobArgs, *river.InsertOpts) { return expireReplays{}, nil }, nil),
-			river.NewPeriodicJob(river.PeriodicInterval(time.Hour), func() (river.JobArgs, *river.InsertOpts) { return finalizeClosures{}, nil }, nil),
+			river.NewPeriodicJob(river.PeriodicInterval(time.Hour), func() (river.JobArgs, *river.InsertOpts) {
+				// Deduplicate outstanding jobs even across hourly boundaries.
+				return finalizeClosures{}, &river.InsertOpts{UniqueOpts: river.UniqueOpts{ByState: []rivertype.JobState{
+					rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning,
+					rivertype.JobStateRetryable, rivertype.JobStateScheduled,
+				}}}
+			}, nil),
 		},
 	}
 	for _, e := range a.extensions {

@@ -10,17 +10,20 @@ const { t } = useI18n()
 const { menus } = useAccess()
 const shortcutRow = ref<HTMLElement>()
 const shortcutFade = useEdgeFade(shortcutRow)
-const tiles = ['var(--c-blue)', 'var(--c-purple)', 'var(--c-orange)', 'var(--c-green)']
+const tiles = ['var(--c-indigo)', 'var(--c-orange)', 'var(--c-pink)', 'var(--c-green)']
 const visible = computed(() =>
   menus.value
-    .filter((item) => item.meta.shortcut)
+    .filter(({ meta }) =>
+      meta.shortcut && (meta.homeShortcut === true || meta.homeShortcut === 'mobile'),
+    )
     .map(({ path, meta }, i) => ({
       to: path,
       title: String(meta.shortcut),
+      phoneOnly: meta.homeShortcut === 'mobile',
       icon: meta.icon,
       tile: tiles[i % tiles.length],
       destination:
-        meta.kind || meta.desktopOnly || meta.preserveSchool
+        meta.product === 'home' || meta.preserveSchool || meta.requireSchool
           ? withFilters(path, { school: props.school })
           : path,
     })),
@@ -36,7 +39,13 @@ const visible = computed(() =>
     :aria-label="t('browse.shortcuts')"
     @scroll.passive="shortcutFade.measure"
   >
-    <RouterLink v-for="s in visible" :key="s.to" :to="s.destination" class="shortcut">
+    <RouterLink
+      v-for="s in visible"
+      :key="s.to"
+      :to="s.destination"
+      class="shortcut"
+      :class="{ 'phone-only': s.phoneOnly }"
+    >
       <span class="icon-tile" :style="{ '--tile': s.tile }">
         <component :is="s.icon" aria-hidden="true" />
       </span>
@@ -45,8 +54,8 @@ const visible = computed(() =>
   </nav>
 </template>
 <style scoped>
-.shortcuts { display: flex; gap: .5rem; overflow-x: auto; margin-block: calc(-1 * clamp(.25rem, 1vw, .625rem)) 0; padding-block: 2px; scrollbar-width: none; }
-.shortcut { display: inline-flex; flex: none; align-items: center; gap: .5rem; padding: .375rem .875rem .375rem .375rem; border-radius: var(--pill); background: var(--surface); box-shadow: var(--shadow-card); color: var(--label); font-size: .875rem; font-weight: 500; transition: transform .35s var(--spring); }
+.shortcuts { display: flex; flex-wrap: wrap; gap: .5rem; overflow-x: auto; margin-block: calc(-1 * clamp(.25rem, 1vw, .625rem)) 0; padding-block: 2px; scrollbar-width: none; }
+.shortcut { display: inline-flex; flex: none; align-items: center; gap: .5rem; padding: .375rem; padding-inline-end: .875rem; border-radius: var(--pill); background: var(--surface); box-shadow: var(--shadow-card); color: var(--label); font-size: .875rem; font-weight: 500; transition: transform .35s var(--spring); }
 .shortcut:hover { text-decoration: none; transform: translateY(-1px); }
 .shortcut .icon-tile { width: 26px; height: 26px; border-radius: 50%; }
 .shortcut .icon-tile svg { width: 15px; height: 15px; }
@@ -60,6 +69,7 @@ const visible = computed(() =>
   .phone-only, .shortcuts:not(:has(.shortcut:not(.phone-only))) { display: none; }
 }
 @media (max-width: 760px) {
+  .shortcuts { flex-wrap: nowrap; }
   .shortcut { min-height: 40px; }
 }
 </style>

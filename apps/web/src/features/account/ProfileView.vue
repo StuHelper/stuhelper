@@ -102,7 +102,7 @@ const errorText = useErrorText()
       :error="errorCode(error)"
       @retry="refetch()"
     >
-      <form class="stack-lg" v-if="activeProfile" @submit.prevent="submitProfile">
+      <form class="stack-lg profile-form" v-if="activeProfile" @submit.prevent="submitProfile">
         <fieldset class="profile-fields stack-lg" :disabled="busy">
           <section class="card stack" @input="save.reset()">
             <div class="row-between">
@@ -310,6 +310,10 @@ const errorText = useErrorText()
 </template>
 <style scoped>
 .profile-fields { min-inline-size: 0; border: 0; margin: 0; padding: 0; }
-.save { position: sticky; inset-block-end: calc(var(--tab-height) + 1rem); }
-@media (min-width: 761px) { .save { position: static; } }
+@media (max-width: 760px) {
+  /* Keep the actions in flow. A sticky action would cover whichever field is underneath. */
+  .profile-form { padding-block-end: calc(var(--tab-height) + var(--safe-bottom) + 1rem); }
+  .profile-form :is(input, textarea, button) { scroll-margin-block: calc(var(--nav-height) + 1rem) calc(var(--tab-height) + var(--safe-bottom) + 1rem); }
+  .save { padding-block: .5rem; }
+}
 </style>

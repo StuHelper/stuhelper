@@ -4,7 +4,7 @@
   "quick.none": "Aucune demande en attente.",
   "quick.task": "Demande en attente",
   "quick.triage": "Ouvrir la modération en mode portrait",
-  "quick.action": "Action",
+  "quick.action": "Mesure à prendre",
   "quick.category": "Type d’infraction",
   "quick.reason": "Motif",
   "quick.reveal": "Révéler l’auteur",
@@ -21,5 +21,12 @@
   "quick.unpin": "Désépingler",
   "quick.lock": "Verrouiller la discussion",
   "quick.unlock": "Déverrouiller la discussion",
-  "quick.archive": "Archiver"
+  "quick.archive": "Archiver",
+  "quick.modules.reviews": "Avis sur les cours et les encadrants",
+  "quick.modules.wiki": "Wiki du campus",
+  "quick.modules.groups": "Groupes",
+  "quick.modules.community": "Communauté",
+  "quick.modules.resources": "Ressources de cours",
+  "quick.modules.profiles": "Profils",
+  "quick.modules.teacher_homepage": "Pages officielles des enseignants"
 }

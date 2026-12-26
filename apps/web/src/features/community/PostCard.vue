@@ -8,9 +8,9 @@ import StatusTag from '../../shared/ui/StatusTag.vue'
 import FavoriteButton from '../favorites/FavoriteButton.vue'
 import CommunityImage from './CommunityImage.vue'
 import { postPath, type Post } from './api'
-const props = defineProps<{ post: Post; detail?: boolean }>()
+const props = defineProps<{ post: Post; detail?: boolean; channelLabel?: string }>()
 const emit = defineEmits<{ changed: [] }>()
-const { t } = useI18n()
+const { t, te } = useI18n()
 const format = useFormat()
 const { extensions } = useRuntime()
 const customLinkRenderer = computed(() => {
@@ -50,7 +50,7 @@ const errorText = useErrorText()
         >{{ t('community.locked') }}</StatusTag
       >
       <StatusTag>{{ t('community.' + post.zone) }}</StatusTag>
-      <span class="muted">{{ t('community.' + post.channel) }}</span>
+      <span class="muted">{{ t(channelLabel || (te('community.channels.' + post.channel) ? 'community.channels.' + post.channel : 'community.' + post.channel)) }}</span>
       <QuickModeration module="community" :target="post" />
     </div>
     <RouterLink v-if="!detail" class="card-title" :to="postPath(post.short_code)">{{
@@ -88,6 +88,7 @@ const errorText = useErrorText()
       v-if="post.linked_card && customLinkRenderer && !post.unavailable_reason"
       :is="customLinkRenderer"
       :card="post.linked_card"
+      :school="post.school"
     />
     <RouterLink
       v-else-if="post.linked_card && post.linked_card.route_hint && !post.unavailable_reason"

@@ -4,5 +4,12 @@
   "shell.command.placeholder": "搜索菜单或路径",
   "shell.command.empty": "未找到匹配的页面或操作",
   "shell.schoolSwitcher.all": "全站范围",
-  "page.framework.title": "管理工作台"
+  "page.framework.title": "管理工作台",
+  "shell.groups.academic": "教务管理",
+  "shell.groups.resources": "资料管理",
+  "shell.groups.community": "社区与反馈",
+  "shell.groups.access": "账号与权限",
+  "shell.groups.platform": "平台设置",
+  "shell.groups.operations": "存储与审计",
+  "shell.groups.extensions": "扩展功能"
 }

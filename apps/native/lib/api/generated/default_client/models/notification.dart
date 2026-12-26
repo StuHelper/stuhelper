@@ -2,11 +2,7 @@
 
 import 'package:json_annotation/json_annotation.dart';
 
-import 'notification_box.dart';
-import 'notification_kind.dart';
 import 'notification_params.dart';
-import 'notification_target_status.dart';
-import 'notification_title_key.dart';
 
 part 'notification.g.dart';
 
@@ -42,13 +38,8 @@ class Notification {
   )
   final int actorCount;
 
-  @JsonKey(
-    required: true,
-    disallowNullValue: true,
-    fromJson: Notification._read_box,
-    toJson: Notification._write_box,
-  )
-  final NotificationBox box;
+  @JsonKey(required: true, disallowNullValue: true)
+  final String box;
 
   @JsonKey(
     name: "created_at",
@@ -62,13 +53,8 @@ class Notification {
   @JsonKey(required: true, disallowNullValue: true)
   final String id;
 
-  @JsonKey(
-    required: true,
-    disallowNullValue: true,
-    fromJson: Notification._read_kind,
-    toJson: Notification._write_kind,
-  )
-  final NotificationKind kind;
+  @JsonKey(required: true, disallowNullValue: true)
+  final String kind;
 
   @JsonKey(required: true, disallowNullValue: true)
   final NotificationParams params;
@@ -96,26 +82,14 @@ class Notification {
   @JsonKey(name: "target_kind", required: true, disallowNullValue: true)
   final String targetKind;
 
-  @JsonKey(
-    name: "target_status",
-    required: true,
-    disallowNullValue: true,
-    fromJson: Notification._read_targetStatus,
-    toJson: Notification._write_targetStatus,
-  )
-  final NotificationTargetStatus targetStatus;
+  @JsonKey(name: "target_status", required: true, disallowNullValue: true)
+  final String targetStatus;
 
   @JsonKey(name: "target_title", required: true, disallowNullValue: true)
   final String targetTitle;
 
-  @JsonKey(
-    name: "title_key",
-    required: true,
-    disallowNullValue: true,
-    fromJson: Notification._read_titleKey,
-    toJson: Notification._write_titleKey,
-  )
-  final NotificationTitleKey titleKey;
+  @JsonKey(name: "title_key", required: true, disallowNullValue: true)
+  final String titleKey;
 
   @JsonKey(
     name: "updated_at",
@@ -130,31 +104,14 @@ class Notification {
 
   static Object? _write_actorCount(int value) => value;
 
-  static NotificationBox _read_box(Object? value) => NotificationBox.fromJson(value);
-
-  static Object? _write_box(NotificationBox value) => value.toJson();
-
   static DateTime _read_createdAt(Object? value) => DateTime.parse(value as String).toUtc();
 
   static Object? _write_createdAt(DateTime value) => value.toUtc().toIso8601String();
-
-  static NotificationKind _read_kind(Object? value) => NotificationKind.fromJson(value);
-
-  static Object? _write_kind(NotificationKind value) => value.toJson();
 
   static DateTime? _read_readAt(Object? value) =>
       value == null ? null : DateTime.parse(value as String).toUtc();
 
   static Object? _write_readAt(DateTime? value) => value?.toUtc().toIso8601String();
-
-  static NotificationTargetStatus _read_targetStatus(Object? value) =>
-      NotificationTargetStatus.fromJson(value);
-
-  static Object? _write_targetStatus(NotificationTargetStatus value) => value.toJson();
-
-  static NotificationTitleKey _read_titleKey(Object? value) => NotificationTitleKey.fromJson(value);
-
-  static Object? _write_titleKey(NotificationTitleKey value) => value.toJson();
 
   static DateTime _read_updatedAt(Object? value) => DateTime.parse(value as String).toUtc();
 

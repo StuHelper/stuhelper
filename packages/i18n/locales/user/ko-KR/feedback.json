@@ -24,5 +24,7 @@
   "feedback.states.new": "접수됨",
   "feedback.states.processing": "처리 중",
   "feedback.states.resolved": "해결됨",
-  "feedback.states.spam": "스팸"
+  "feedback.states.spam": "스팸",
+  "feedback.attachmentRejected": "첨부 파일이 검사를 통과하지 못했습니다.",
+  "feedback.attachmentUnavailable": "현재 이 첨부 파일을 다운로드할 수 없습니다."
 }

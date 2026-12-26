@@ -1,8 +1,16 @@
 import { ref, watch, onBeforeUnmount } from 'vue'
 import { useRuntime, errorCode } from './index'
 
-export function useBinaryPreview(url: () => string | undefined, onRevoke?: () => void) {
+export function useBinaryPreview(
+  source: (() => string | undefined) | {
+    id: () => string | undefined
+    load: (id: string, signal: AbortSignal) => Promise<Blob>
+  },
+  onRevoke?: () => void,
+  onForbidden?: () => void,
+) {
   const { http } = useRuntime()
+  const resource = typeof source === 'function' ? source : source.id
   let session: AbortSignal | undefined
   const text = ref(''),
     image = ref(''),
@@ -23,7 +31,7 @@ export function useBinaryPreview(url: () => string | undefined, onRevoke?: () =>
     page.value = 1
   }
   async function load() {
-    const path = url()
+    const path = resource()
     clear()
     if (!path) return
     session = http.binarySignal
@@ -32,7 +40,9 @@ export function useBinaryPreview(url: () => string | undefined, onRevoke?: () =>
     controller = new AbortController()
     const { signal } = controller
     try {
-      const blob = await http.preview(path, signal)
+      const blob = typeof source === 'function'
+        ? await http.preview(path, signal, onForbidden)
+        : await source.load(path, signal)
       signal.throwIfAborted()
       if (blob.type === 'application/pdf') {
         const { renderPdf } = await import('@stuhelper/vue-core/pdf')
@@ -63,7 +73,7 @@ export function useBinaryPreview(url: () => string | undefined, onRevoke?: () =>
     clear()
     onRevoke?.()
   }
-  watch(url, load, { immediate: true })
+  watch(resource, load, { immediate: true })
   onBeforeUnmount(clear)
   return { text, image, failure, canvas, page, pages, loading, load, clear }
 }

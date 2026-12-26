@@ -151,6 +151,7 @@ function submitted(result: Review) {
 
 <template>
   <section
+    data-protected-content
     ref="element"
     class="thread"
     :class="{ filled: groups.length || composing }"
@@ -214,6 +215,7 @@ function submitted(result: Review) {
         :school-id="root.school"
         :root-code="root.short_code"
         :target-kind="root.target_kind"
+        :can-teacher-reply="(target ?? root).can_teacher_reply"
         :parent-id="target?.id ?? root.id"
         :placeholder="t('academic.replies.placeholder', { name: authorName(target ?? root) })"
         @submitted="submitted"

@@ -803,7 +803,7 @@ void main() {
           return response({
             'id': 'post-1',
             'short_code': '1234567890',
-            'school': 'east',
+            'school': 'west',
             'campus': 'main',
             'zone': 'mutual_aid',
             'channel': 'custom_channel',
@@ -930,8 +930,8 @@ void main() {
           );
         },
         communityLinkBuilders: {
-          'custom_item': (context, card) =>
-              Text('CUSTOM_CARD:${card.title}:${card.code}'),
+          'custom_item': (context, card, school) =>
+              Text('CUSTOM_CARD:${card.title}:${card.code}:$school'),
         },
         resourceBannerBuilder: (context, resource, reload) => OutlinedButton(
           onPressed: reload,
@@ -1096,7 +1096,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('CUSTOM_CARD:Custom Target:777'), findsOneWidget);
+      expect(find.text('CUSTOM_CARD:Custom Target:777:west'), findsOneWidget);
 
       // Navigate to publish with extension channel + linked_kind + linked_id.
       subRouter.go(

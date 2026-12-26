@@ -15,7 +15,7 @@
       <view class="row"><text>{{item.course_name}}</text><sh-mod-action module="resources" target="{{item}}"/></view>
       <text class="title">{{item.version.title}}</text>
       <text>{{item.version.description}}</text>
-      <t-button data-route="resource" bind:tap="link" size="small" variant="outline" data-code="{{item.short_code}}">{{msg['browse.viewDetails']}}</t-button>
+      <t-button data-route="resource" bind:tap="link" size="small" variant="outline" data-code="{{item.short_code}}" data-school="{{item.school}}" data-mine="{{model.mine?'1':'0'}}">{{msg['browse.viewDetails']}}</t-button>
     </view>
     <include src="../../components/feedback.wxml"/>
   </view>

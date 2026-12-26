@@ -10,6 +10,8 @@ import {
   createStuHelperRouter,
   matchedRoute,
   routeAllowed,
+  hasGrant,
+  hasSchoolGrant,
   errorKey,
   useSession,
   useTheme,
@@ -1069,6 +1071,23 @@ describe('runtime boundaries', () => {
     consent_required: false,
     closure_effective_at: null,
   }
+  it('requires one covering grant, including every resource dimension', () => {
+    const broad = { ...user, is_super_admin: false, grants: [{ ...grant, module: '*' }] }
+    expect(hasSchoolGrant(broad, grant.permission)).toBe(true)
+    expect(hasGrant(broad, grant.permission, { school_slug: 'east' })).toBe(true)
+    expect(hasGrant(broad, grant.permission, { school: 'west' })).toBe(false)
+    const scoped = { ...broad, grants: [
+      { ...grant, module: 'a', group_id: 'red' },
+      { ...grant, module: 'b', group_id: 'blue' },
+    ] }
+    const target = { school: 'east', module: 'a', group_id: 'red' }
+    expect(hasSchoolGrant(scoped, grant.permission)).toBe(false)
+    expect(hasGrant(scoped, grant.permission, { ...target, module: 'b' })).toBe(false)
+    expect(hasGrant(scoped, grant.permission, target)).toBe(true)
+    expect(hasGrant(scoped, 'items.write', target)).toBe(false)
+    expect(hasGrant(scoped, grant.permission, { ...target, school_slug: 'west' })).toBe(false)
+    expect(routeAllowed({ title: 'test', authorize: () => false }, scoped)).toBe(false)
+  })
   it.each([
     ['unchanged', user, false],
     ['wider', { ...user, grants: [{ ...grant, school: '*' }] }, false],
@@ -1115,6 +1134,173 @@ describe('runtime boundaries', () => {
       vi.unstubAllGlobals()
     }
   })
+  it('keeps the exact scoped denial through a school key change until manual retry', async () => {
+    let rt!: ReturnType<typeof useRuntime>
+    let detail!: ReturnType<typeof useScopedQuery>
+    let allowed = false
+    let reads = 0
+    let checks = 0
+    const problem = deferred<void>()
+    const member = { ...user, is_super_admin: false, permissions: ['read', 'list'] }
+    vi.stubGlobal('fetch', async (request: Request) => {
+      const path = new URL(request.url).pathname
+      if (path.endsWith('/session')) {
+        checks++
+        return Response.json({ ...member, permissions: ['list', 'read'] })
+      }
+      if (path.endsWith('/schools')) return Response.json([{ slug: 'east' }])
+      reads++
+      if (allowed) return Response.json({ items: [] })
+      // Bound a regression without starving the test runner's event loop.
+      if (reads > 1) return new Response(null, { status: 500 })
+      const response = new Response(null, {
+        status: 403,
+        headers: { 'Cache-Control': 'no-store', 'X-Eligibility-Missing': 'content_access' },
+      })
+      response.json = async () => {
+        await problem.promise
+        request.signal.throwIfAborted()
+        return { code: 'eligibility_required' }
+      }
+      return response
+    })
+    const root = defineComponent(() => {
+      rt = useRuntime()
+      rt.confirmSession(member, rt.csrf())
+      const schools = useScopedQuery(
+        'schools',
+        async (api) => (await api().GET('/api/v1/schools')).data!,
+      )
+      const school = () => schools.data.value?.[0]?.slug
+      detail = useScopedQuery(
+        'catalog',
+        async (api) => {
+          const slug = school()
+          if (!slug) return null
+          return (
+            await api().GET('/api/v1/schools/{school}/courses', {
+              params: { path: { school: slug } },
+            })
+          ).data!
+        },
+        school,
+        { refetchOnWindowFocus: true },
+      )
+      return () => h('div', [school(), ' ', detail.error.value && errorKey(detail.error.value)])
+    })
+    const host = document.createElement('div')
+    const app = createShell(
+      root,
+      [{ path: '/', component: root, meta: { title: 'common.home' } }],
+      { 'zh-CN': {} },
+      {},
+    )
+    try {
+      app.mount(host)
+      await vi.waitFor(() => {
+        expect(rt.authSeq.value).toBeGreaterThan(1)
+        expect(rt.client.isFetching()).toBe(0)
+        expect(host.textContent).toContain('east')
+      })
+      expect(reads).toBe(1)
+      expect(checks).toBe(1)
+      expect(rt.sessionEpoch.value).toBe(0)
+      expect(detail.status.value).toBe('error')
+      expect(detail.error.value).toMatchObject({ status: 403 })
+      problem.resolve()
+      await vi.waitFor(() => expect(host.textContent).toBe('east error.eligibility_required'))
+      expect(detail.error.value).toMatchObject({
+        status: 403,
+        code: 'eligibility_required',
+        meta: { eligibilityMissing: ['content_access'] },
+      })
+      window.dispatchEvent(new Event('focus'))
+      await rt.client.refetchQueries({ type: 'active', queryKey: ['catalog'] })
+      expect(reads).toBe(1)
+      allowed = true
+      await detail.refetch()
+      expect(reads).toBe(2)
+      expect(detail.error.value).toBeUndefined()
+      expect(detail.data.value).toEqual({ items: [] })
+    } finally {
+      problem.resolve()
+      app.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it.each(['consent', 'grant', 'login'] as const)(
+    'does not replay a denied query or its cancelled sibling before a new %s',
+    async (change) => {
+      let rt!: ReturnType<typeof useRuntime>
+      let denied!: ReturnType<typeof useScopedQuery>
+      const member = { ...user, is_super_admin: false, consent_required: change === 'consent' }
+      let current = member
+      const sibling = deferred<Response>()
+      let checks = 0
+      let reads = 0
+      let adjacent = 0
+      vi.stubGlobal('fetch', async (request: Request) => {
+        const path = new URL(request.url).pathname
+        if (path.endsWith('/session')) {
+          checks++
+          return Response.json(current)
+        }
+        if (path.endsWith('/schools')) return ++adjacent === 1 ? sibling.promise : Response.json([])
+        if (++reads > 1) return Response.json({ items: [] })
+        return Response.json({ code: 'eligibility_required' }, { status: 403 })
+      })
+      const root = defineComponent(() => {
+        rt = useRuntime()
+        rt.confirmSession(member, rt.csrf())
+        useScopedPages({
+          name: 'adjacent',
+          args: () => null,
+          load: async (api) => ({
+            items: (await api().GET('/api/v1/schools')).data!,
+            next_cursor: '',
+          }),
+        })
+        denied = useScopedQuery(
+          'denied',
+          async (api) => (await api().GET('/api/v1/admin/policies')).data!,
+        )
+        return () => h('div', errorKey(denied.error.value))
+      })
+      const host = document.createElement('div')
+      const app = createShell(
+        root,
+        [{ path: '/', component: root, meta: { title: 'common.home' } }],
+        { 'zh-CN': {} },
+        {},
+      )
+      try {
+        app.mount(host)
+        await vi.waitFor(() => expect(rt.authSeq.value).toBe(2))
+        expect(checks).toBe(1)
+        expect(reads).toBe(1)
+        expect(adjacent).toBe(1)
+        expect(host.textContent).toBe('error.eligibility_required')
+        expect(denied.error.value).toMatchObject({ status: 403, code: 'eligibility_required' })
+        expect(rt.sessionEpoch.value).toBe(0)
+        if (change === 'consent') current = { ...member, consent_required: false }
+        if (change === 'grant') current = { ...member, grants: [{ ...grant, school: '*' }] }
+        if (change === 'login') document.cookie = 'stuhelper_csrf=renewed; Path=/'
+        await rt.refreshSession()
+        await vi.waitFor(() => expect(denied.data.value).toEqual({ items: [] }))
+        expect(rt.sessionEpoch.value).toBe(1)
+        expect(reads).toBe(2)
+        expect(adjacent).toBe(2)
+        expect(denied.error.value).toBeUndefined()
+      } finally {
+        sibling.resolve(Response.json([]))
+        if (change === 'login') document.cookie = 'stuhelper_csrf=; Max-Age=0; Path=/'
+        app.unmount()
+        vi.unstubAllGlobals()
+      }
+    },
+  )
+
   it.each([false, true])(
     'recovers mounted queries once without retrying the denied observer (demotion %s)',
     async (demote) => {
@@ -1222,6 +1408,40 @@ describe('runtime boundaries', () => {
       inFlight.resolve(Response.json([{ slug: 'east' }], { headers: { ETag: '"v2"' } }))
       await expect(pendingRead).rejects.toMatchObject({ name: 'AbortError' })
       expect(rt.http.cache.size).toBe(0)
+    } finally {
+      app.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
+  it('coalesces simultaneous scoped denials before starting the session check', async () => {
+    let rt!: ReturnType<typeof useRuntime>
+    let checks = 0
+    vi.stubGlobal('fetch', async (request: Request) => {
+      if (!request.url.endsWith('/session')) return new Response(null, { status: 403 })
+      checks++
+      return Response.json(user)
+    })
+    const root = defineComponent(() => {
+      rt = useRuntime()
+      rt.confirmSession(user, rt.csrf())
+      return () => h('div')
+    })
+    const app = createShell(
+      root,
+      [{ path: '/', component: root, meta: { title: 'common.home' } }],
+      { 'zh-CN': {} },
+      {},
+    )
+    try {
+      app.mount(document.createElement('div'))
+      const requests = ['a', 'b'].map((id) =>
+        rt.http.preview('/api/v1/groups/images/' + id, new AbortController().signal),
+      )
+      const results = await Promise.allSettled(requests)
+      for (const result of results)
+        expect(result).toMatchObject({ status: 'rejected', reason: { status: 403 } })
+      await vi.waitFor(() => expect(rt.authSeq.value).toBe(2))
+      expect(checks).toBe(1)
     } finally {
       app.unmount()
       vi.unstubAllGlobals()

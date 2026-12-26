@@ -82,5 +82,18 @@
   "openPlatform.authorizedApps.empty": "你尚未授权任何第三方应用",
   "openPlatform.authorizedApps.revoke": "撤销授权",
   "openPlatform.authorizedApps.revoked": "已撤销该应用的访问授权",
-  "openPlatform.scopes.schedule:read": "读取本人个人课表"
+  "openPlatform.scopes.schedule:read": "读取本人个人课表",
+  "openPlatform.authorizedApps.revokeScope": "撤销{scope}权限",
+  "openPlatform.authorizedApps.revokeOne": "撤销此权限",
+  "openPlatform.authorizedApps.scopeRevoked": "已撤销该项授权。",
+  "openPlatform.notices.title": "数据删除通知与回执",
+  "openPlatform.notices.empty": "暂无数据删除通知。",
+  "openPlatform.notices.pending": "待确认",
+  "openPlatform.notices.received": "已收到",
+  "openPlatform.notices.retention_exception": "例外保留",
+  "openPlatform.notices.deleted": "已删除",
+  "openPlatform.notices.note": "回执说明（选填）",
+  "openPlatform.authorizedApps.partial": "撤销选中的权限",
+  "openPlatform.authorizedApps.partialConfirm": "确定仅撤销以下权限吗？",
+  "openPlatform.authorizedApps.fullConfirm": "确定撤销该应用的全部授权吗？"
 }

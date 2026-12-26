@@ -23,15 +23,15 @@ func TestReviewValidation(t *testing.T) {
 		}
 	}
 	c := ReviewContent{Body: "ok", Ratings: &Ratings{1, 2, 3, 4, 5}}
-	if !c.valid(false) || c.valid(true) {
+	if !c.valid("course") || c.valid("reply") {
 		t.Fatal(c)
 	}
 	c.Ratings.Quality = 0
-	if c.valid(false) {
+	if c.valid("course") {
 		t.Fatal(c)
 	}
 	c.Ratings = nil
-	if !c.valid(true) || c.valid(false) {
+	if !c.valid("reply") || c.valid("course") {
 		t.Fatal(c)
 	}
 }

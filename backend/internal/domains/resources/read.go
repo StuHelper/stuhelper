@@ -328,7 +328,9 @@ func (e *Extension) Register(a *app.API) {
 		}
 		return res, err
 	})
-	app.Register(a, op("GET", schoolPath+"/duplicates", "duplicateResources"), private, func(ctx context.Context, i *duplicates) (*out[[]resource], error) {
+	upload := write
+	upload.EligibilityAction = "resources.upload"
+	app.Register(a, op("GET", schoolPath+"/duplicates", "duplicateResources"), upload, func(ctx context.Context, i *duplicates) (*out[[]resource], error) {
 		rows, err := a.Queries().DuplicateResources(ctx, sqlc.DuplicateResourcesParams{Viewer: app.Current(ctx).ID, School: i.School, Course: i.Course, Sha: i.SHA})
 		return reply(decodeResources(false, rows, err))
 	})
@@ -394,7 +396,12 @@ func (*Extension) Search(ctx context.Context, q *sqlc.Queries, p sqlc.SearchCata
 	if p.Kind != "all" && p.Kind != "resource" {
 		return nil, nil
 	}
-	rows, err := q.SearchResources(ctx, sqlc.SearchResourcesParams{Locale: app.RequestLocale(ctx), LastRank: p.LastRank, LastLabel: p.LastLabel, LastID: p.LastID, LastKind: p.LastKind, PageSize: p.PageSize, Query: p.Query, Kind: p.Kind, School: p.School, Campus: p.Campus, Department: p.Department, Words: p.Words})
+	rows, err := q.SearchResources(ctx, sqlc.SearchResourcesParams{
+		Locale:        app.RequestLocale(ctx),
+		AllowedScopes: p.AllowedScopes, School: p.School, Campus: p.Campus, Department: p.Department,
+		Query: p.Query, Words: p.Words, Kind: p.Kind, PageSize: p.PageSize,
+		LastRank: p.LastRank, LastLabel: p.LastLabel, LastID: p.LastID, LastKind: p.LastKind,
+	})
 	hits := make([]sqlc.SearchCatalogRow, len(rows))
 	for i, row := range rows {
 		hits[i] = sqlc.SearchCatalogRow(row)

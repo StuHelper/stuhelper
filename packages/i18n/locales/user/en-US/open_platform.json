@@ -82,5 +82,18 @@
   "openPlatform.authorizedApps.empty": "No authorized third-party apps",
   "openPlatform.authorizedApps.revoke": "Revoke Access",
   "openPlatform.authorizedApps.revoked": "Application access revoked",
-  "openPlatform.scopes.schedule:read": "Read your personal class schedule"
+  "openPlatform.scopes.schedule:read": "Read your personal class schedule",
+  "openPlatform.authorizedApps.revokeScope": "Revoke the “{scope}” permission",
+  "openPlatform.authorizedApps.revokeOne": "Revoke this permission",
+  "openPlatform.authorizedApps.scopeRevoked": "Permission revoked.",
+  "openPlatform.notices.title": "Data deletion notices and acknowledgments",
+  "openPlatform.notices.empty": "No data deletion notices yet.",
+  "openPlatform.notices.pending": "Awaiting acknowledgment",
+  "openPlatform.notices.received": "Received",
+  "openPlatform.notices.retention_exception": "Retained by exception",
+  "openPlatform.notices.deleted": "Deleted",
+  "openPlatform.notices.note": "Acknowledgment note (optional)",
+  "openPlatform.authorizedApps.partial": "Revoke selected permissions",
+  "openPlatform.authorizedApps.partialConfirm": "Revoke only the following permissions?",
+  "openPlatform.authorizedApps.fullConfirm": "Revoke all permissions for this app?"
 }

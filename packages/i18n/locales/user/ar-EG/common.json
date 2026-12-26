@@ -47,5 +47,6 @@
   "common.save": "حفظ",
   "common.delete": "حذف",
   "common.remove": "إزالة",
-  "capability.overview": "نظرة عامة"
+  "capability.overview": "نظرة عامة",
+  "common.taskReceipt": "احتفظ بالرقم المرجعي أعلاه. سنرسل إليك نتيجة المراجعة في رسالة."
 }

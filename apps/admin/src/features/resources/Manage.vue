@@ -7,7 +7,7 @@ import {
   errorCode,
 } from '@stuhelper/vue-core'
 import { useI18n } from 'vue-i18n'
-import { Button, Tag, Select, Input, Space, Table } from 'ant-design-vue'
+import { Button, Tag, Select, Input, Table } from 'ant-design-vue'
 import AdminPage from '../../shared/ui/AdminPage.vue'
 import LoadState from '../../shared/ui/LoadState.vue'
 import { stateColor } from '../../shared/ui/state-color'
@@ -59,8 +59,8 @@ watch(
 </script>
 <template>
   <AdminPage :title="t('resources.title')">
-    <Space class="mb-3">
-      <Input v-model:value="q" allow-clear :placeholder="t('resources.search')" />
+    <div class="mb-3 flex flex-wrap items-center gap-2">
+      <Input v-model:value="q" class="sm:w-56!" allow-clear :placeholder="t('resources.search')" />
       <Select
         v-model:value="state"
         class="min-w-36"
@@ -71,7 +71,7 @@ watch(
           }))
         "
       />
-    </Space>
+    </div>
     <LoadState
       :status="error ? 'error' : data ? 'ready' : 'loading'"
       :error="errorCode(error)"

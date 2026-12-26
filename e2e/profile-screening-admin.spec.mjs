@@ -223,3 +223,45 @@ test('R1a • profile screening queue, pending avatar preview, privacy, closures
     await Promise.all([member.close(), anon.close()])
   }
 })
+
+test('Admin • school moderation term, preview and filtered audit history', async ({ page }) => {
+  await page.goto(admin + '/moderation/policies?school=east')
+  await adminLanguage(page, 'en-US')
+  await login(page, 'admin')
+  await button(page, 'Banned terms').click()
+  const form = page.getByTestId('rule-form')
+  const term = 'synthetic-term'
+  await form.getByPlaceholder('Banned terms').fill(term)
+  await field(form, 'reason').fill('Verify review screening')
+  const path = 'admin/moderation/policies/east/terms'
+  const created = response(page, 'POST', path)
+  await button(form, 'Save').click()
+  const result = await created
+  expect(result.status()).toBe(200)
+  const entry = await result.json()
+  expect(entry).toMatchObject({ school: 'east', content_kind: 'review', term, action: 'refer' })
+
+  const preview = page.getByTestId('policy-preview')
+  await preview.locator('textarea').fill('Sample containing ' + term)
+  await button(preview, 'Preview moderation results').click()
+  await expect(preview.locator('output')).toContainText('Matched banned term')
+  await expect(preview.locator('output')).toContainText('east · ' + term)
+
+  await button(page, 'Delete').click()
+  const removed = response(page, 'DELETE', path + '/' + entry.id)
+  await button(form, 'Delete').click()
+  expect((await removed).status()).toBe(200)
+  await expect(preview.locator('output')).toHaveCount(0)
+
+  await page.goto(admin + '/audit?school=east')
+  const search = page.getByTestId('audit-search')
+  const rows = page.locator('tr[data-row-key]')
+  await expect(rows.filter({ hasText: entry.id })).toHaveCount(2)
+  await field(search, 'target_type').fill('moderation_term')
+  await field(search, 'target_id').fill(entry.id)
+  await field(search, 'action').fill('moderation_term.create')
+  await button(search, 'Search').click()
+  await expect(rows).toHaveCount(1)
+  await expect(rows).toContainText('Verify review screening')
+  await expect(rows).toContainText(entry.id)
+})

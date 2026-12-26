@@ -12,7 +12,7 @@ import {
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { errorCode, isolate, useFormat } from '@stuhelper/vue-core'
+import { errorCode, isolate, useRuntime, useFormat } from '@stuhelper/vue-core'
 import { usePageFilters } from '../../shared/pageFilters'
 import ChipScroller from '../../shared/ui/ChipScroller.vue'
 import EmptyState from '../../shared/ui/EmptyState.vue'
@@ -35,6 +35,7 @@ import {
 
 const { t } = useI18n()
 const router = useRouter()
+const { extensions } = useRuntime()
 const format = useFormat()
 const toast = useToast()
 const preferences = ref(false)
@@ -123,7 +124,7 @@ const onError = (error: unknown) => {
 function read(item: Notification, open = false) {
   const visit = () => {
     if (!open) return
-    const to = targetRoute(item)
+    const to = targetRoute(item, extensions)
     if (to) void router.push(to)
     else toast(t('notifications.unavailable'))
   }
@@ -254,7 +255,7 @@ function roleDetails({ params }: Notification) {
               <StatusTag v-if="item.target_status === 'owner_only'" tone="info">{{
                 t('notifications.ownerOnly')
               }}</StatusTag>
-              <StatusTag v-else-if="!targetRoute(item)">{{
+              <StatusTag v-else-if="!targetRoute(item, extensions)">{{
                 t('notifications.unavailable')
               }}</StatusTag>
               <time class="subtle" :datetime="item.updated_at">{{

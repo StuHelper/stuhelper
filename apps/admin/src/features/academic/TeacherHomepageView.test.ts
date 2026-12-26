@@ -27,6 +27,7 @@ function setupBrowserStubs() {
   )
 }
 
+const officeLabel = admin['zh-CN']['page.teacherHomepage.fields.office_location']
 const superPrincipal = {
   id: 'admin-1',
   username: 'admin',
@@ -82,8 +83,8 @@ it('H2: loads, preserves, edits, deduplicates, and submits fields_customized all
     allowed_fields: [
       { field: 'name' },
       { field: 'biography' },
-      { field: 'fields', label: '办公地点' },
-      { field: 'sections', label: '代表性论文' },
+      { field: 'fields', label: officeLabel },
+      { field: 'sections', label: 'Selected papers' },
     ],
     fields_customized: true,
     excluded_photo_sha256s: [],
@@ -122,7 +123,7 @@ it('H2: loads, preserves, edits, deduplicates, and submits fields_customized all
   try {
     await vi.waitFor(() => {
       const extraArea = host.querySelector<HTMLTextAreaElement>('[data-testid="allowlist-extra-labels"]')
-      expect(extraArea?.value).toBe('办公地点')
+      expect(extraArea?.value).toBe(officeLabel)
     })
 
     // 1. Editing only domains keeps fields_customized=true and preserves labeled selectors intact.
@@ -134,25 +135,34 @@ it('H2: loads, preserves, edits, deduplicates, and submits fields_customized all
     const saveBtn = [...host.querySelectorAll('button')].find((b) =>
       b.textContent?.includes(admin['zh-CN']['page.teacherHomepage.allowlist.save']),
     )!
+    const hashes = host.querySelector<HTMLTextAreaElement>('[data-testid="excluded-photos"]')!
+    hashes.value = 'invalid'
+    hashes.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(saveBtn.disabled).toBe(true)
+    hashes.value = 'a'.repeat(64) + '\n' + 'A'.repeat(64)
+    hashes.dispatchEvent(new Event('input'))
+    await nextTick()
     saveBtn.click()
     await vi.waitFor(() => expect(allowlistPuts).toHaveLength(1))
+    expect(allowlistPuts[0]?.excluded_photo_sha256s).toEqual(['a'.repeat(64)])
     expect(allowlistPuts[0]).toMatchObject({
       fields_customized: true,
       allowed_domains: ['faculty.example.edu', 'cs.example.edu'],
       allowed_fields: [
         { field: 'name' },
         { field: 'biography' },
-        { field: 'fields', label: '办公地点' },
-        { field: 'sections', label: '代表性论文' },
+        { field: 'fields', label: officeLabel },
+        { field: 'sections', label: 'Selected papers' },
       ],
     })
 
     // 2. Editing labeled fields deduplicates normalized label duplicates and preserves non-empty labels.
     const extraArea = host.querySelector<HTMLTextAreaElement>('[data-testid="allowlist-extra-labels"]')!
     const sectionArea = host.querySelector<HTMLTextAreaElement>('[data-testid="allowlist-section-labels"]')!
-    extraArea.value = '办公地点\n办公地点：\nEmail\nemail'
+    extraArea.value = `${officeLabel}\n${officeLabel}：\nEmail\nemail`
     extraArea.dispatchEvent(new Event('input'))
-    sectionArea.value = '代表性论文\n招生信息\n代表性论文:'
+    sectionArea.value = 'Selected papers\nAdmissions\nSelected papers:'
     sectionArea.dispatchEvent(new Event('input'))
     await nextTick()
 
@@ -163,10 +173,10 @@ it('H2: loads, preserves, edits, deduplicates, and submits fields_customized all
       allowed_fields: [
         { field: 'name' },
         { field: 'biography' },
-        { field: 'fields', label: '办公地点' },
+        { field: 'fields', label: officeLabel },
         { field: 'fields', label: 'Email' },
-        { field: 'sections', label: '代表性论文' },
-        { field: 'sections', label: '招生信息' },
+        { field: 'sections', label: 'Selected papers' },
+        { field: 'sections', label: 'Admissions' },
       ],
     })
 
@@ -193,8 +203,8 @@ it('H1 & M1: sends independent, preserves labeled/structured rules, omits unchan
     page_visibility: 'visible',
     independent: false,
     rules: [
-      { field: { field: 'fields', label: '办公地点' }, hidden: false, override: { text: '主楼305' } },
-      { field: { field: 'sections', label: '获奖荣誉' }, hidden: true },
+      { field: { field: 'fields', label: officeLabel }, hidden: false, override: { text: 'Main 305' } },
+      { field: { field: 'sections', label: 'Awards' }, hidden: true },
       { field: { field: 'supervisors' }, hidden: false, override: { supervisors: ['doctoral'] } },
     ],
     override_photo_asset_id: assetId,
@@ -220,7 +230,7 @@ it('H1 & M1: sends independent, preserves labeled/structured rules, omits unchan
       })
     }
     if (url.pathname.endsWith('/teachers')) {
-      return Response.json({ items: [{ id: teacherId, short_code: '1000000001', name: '张教授' }] })
+      return Response.json({ items: [{ id: teacherId, short_code: '1000000001', name: 'Dr. Lee' }] })
     }
     if (url.pathname.endsWith(`/teachers/${teacherId}/homepage-controls`)) {
       if (req.method === 'PUT') {
@@ -241,7 +251,7 @@ it('H1 & M1: sends independent, preserves labeled/structured rules, omits unchan
       return Response.json({
         teacher_id: teacherId,
         teacher_short_code: '1000000001',
-        teacher_name: '张教授',
+        teacher_name: 'Dr. Lee',
         source: null,
         controls: controlsState,
       })
@@ -268,7 +278,7 @@ it('H1 & M1: sends independent, preserves labeled/structured rules, omits unchan
     selectInput.click()
     await vi.waitFor(() => {
       const opt = [...document.body.querySelectorAll('.ant-select-item-option')].find((o) =>
-        o.textContent?.includes('张教授'),
+        o.textContent?.includes('Dr. Lee'),
       )
       expect(opt).toBeTruthy()
       ;(opt as HTMLElement).click()
@@ -293,8 +303,8 @@ it('H1 & M1: sends independent, preserves labeled/structured rules, omits unchan
       independent: true,
       page_visibility: 'visible',
       rules: [
-        { field: { field: 'fields', label: '办公地点' }, hidden: false, override: { text: '主楼305' } },
-        { field: { field: 'sections', label: '获奖荣誉' }, hidden: true },
+        { field: { field: 'fields', label: officeLabel }, hidden: false, override: { text: 'Main 305' } },
+        { field: { field: 'sections', label: 'Awards' }, hidden: true },
         { field: { field: 'supervisors' }, hidden: false, override: { supervisors: ['doctoral'] } },
       ],
     })

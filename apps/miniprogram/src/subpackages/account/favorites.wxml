@@ -3,6 +3,11 @@
   <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
   <view class="stack" wx:if="{{active}}">
     <include src="../../components/status.wxml"/>
+    <view class="row">
+      <text>{{msg['favorites.export']}}</text>
+      <t-button size="small" data-action="exportAll" data-mode="copy" bind:tap="act">{{msg['openPlatform.common.copy']}}</t-button>
+      <t-button size="small" data-action="exportAll" data-mode="file" bind:tap="act">{{msg['mp.exportFile']}}</t-button>
+    </view>
     <view class="card">
       <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
         <t-radio-group value="{{form.folder}}" options="{{model.folders}}" data-field="folder" bind:change="change" data-action="list"/>

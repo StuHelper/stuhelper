@@ -1,4 +1,4 @@
-import { HttpError, type components, type HttpClient } from '@stuhelper/client-core'
+import { HttpError, type components, type HttpClient, type ClientExtension, type NotificationTarget } from '@stuhelper/client-core'
 import {
   type MutationInput,
   useRuntime,
@@ -127,7 +127,8 @@ export function useUpdatePreferences() {
 }
 
 export function targetRoute(
-  n: Pick<Notification, 'target_status' | 'target_kind' | 'target_id' | 'target_code'> & Partial<Pick<Notification, 'params'>>,
+  n: NotificationTarget,
+  extensions: readonly ClientExtension[] = [],
 ) {
   if (n.target_status === 'unavailable') return null
   const owner = n.target_status === 'owner_only'
@@ -135,7 +136,7 @@ export function targetRoute(
   switch (n.target_kind) {
     case 'wiki_page': {
       const school = n.params?.school
-      return !owner && school && /^[a-z0-9][a-z0-9-]{1,47}$/.test(school) && /^[1-9]\d{9}$/.test(code)
+      return n.target_status === 'accessible' && school && /^[a-z0-9][a-z0-9-]{1,47}$/.test(school) && /^[1-9]\d{9}$/.test(code)
         ? '/schools/' + school + '/wiki/p/' + code : null
     }
     case 'role_binding':
@@ -163,4 +164,9 @@ export function targetRoute(
     case 'feedback_ticket':
       return '/me/feedback'
   }
+  for (const extension of extensions) {
+    const to = extension.notificationRoute?.(n)
+    if (to) return to
+  }
+  return null
 }

@@ -74,7 +74,7 @@ const columns = computed(() => [
 
 <template>
   <AdminPage :title="t('closures.title')" :description="t('closures.description')">
-    <Space wrap class="mb-3">
+    <div class="mb-3 flex flex-wrap items-center gap-2">
       <Select
         v-model:value="status"
         class="min-w-36"
@@ -87,7 +87,7 @@ const columns = computed(() => [
         <Switch v-model:checked="actionable" />
         <span>{{ t('closures.actionableOnly') }}</span>
       </Space>
-    </Space>
+    </div>
 
     <LoadState
       :status="pages.error.value ? 'error' : pages.data.value ? 'ready' : 'loading'"

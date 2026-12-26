@@ -149,6 +149,9 @@ func (e *Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, task moderatio
 	if t.Revision != task.TargetRevision || t.State == "withdrawn" {
 		return 0, "", app.Conflict()
 	}
+	if t.uid == app.Current(ctx).ID && moderation.Favorable(task.ContentKind, d.Action) {
+		return 0, "", app.Forbidden()
+	}
 	notice := app.DecisionNotice{Task: task, Decision: d, OwnerID: t.uid, TargetKind: t.kind(), Revision: t.Revision}
 	state := "hidden"
 	switch d.Action {
@@ -235,17 +238,28 @@ func (e *Extension) admin(a *app.API) {
 				if t.Revision != b.Expected || t.State == "withdrawn" {
 					return CommunityReceipt{}, app.Conflict()
 				}
+				if t.uid == uid && moderation.Favorable(t.kind(), b.Action) {
+					return CommunityReceipt{}, app.Forbidden()
+				}
 				var result CommunityReceipt
 				var err error
+				var decisionID string
 				if state := map[string]string{"hide": "hidden", "remove": "removed", "restore": "published"}[b.Action]; state != "" {
 					if b.Action == "restore" && t.State != "hidden" && t.State != "removed" {
 						return CommunityReceipt{}, app.Conflict()
 					}
+					if err := app.CheckDirectModeration(ctx, tx, e.Module(), t.ID); err != nil {
+						return CommunityReceipt{}, err
+					}
+					task := moderation.Task{Direct: true, SchoolID: t.sid, Module: e.Module(), ContentKind: t.kind(), TargetID: t.ID, TargetRevision: t.Revision}
+					decision := moderation.Decision{Action: b.Action, Reason: b.Reason}
 					result, err = e.moderateTarget(ctx, tx, t, state, "")
 					if err == nil {
+						decisionID, err = moderation.RecordDirect(ctx, tx, task, decision, uid, result.Revision, result.State)
+					}
+					if err == nil {
 						err = e.api.NotifyDecision(ctx, tx, app.DecisionNotice{
-							Task:     moderation.Task{Direct: true, Module: e.Module(), TargetID: t.ID},
-							Decision: moderation.Decision{Action: b.Action}, OwnerID: t.uid, TargetKind: t.kind(), Revision: result.Revision})
+							Task: task, Decision: decision, OwnerID: t.uid, TargetKind: t.kind(), Revision: result.Revision})
 					}
 				} else {
 					if comment {
@@ -261,7 +275,11 @@ func (e *Extension) admin(a *app.API) {
 				if err != nil {
 					return CommunityReceipt{}, err
 				}
-				return result, app.InsertAudit(ctx, tx, uid, app.AuditEvent{Action: moderate, Kind: t.kind(), Target: t.ID, Scope: t.scope(), Reason: b.Reason, After: map[string]any{"action": b.Action, "revision": result.Revision}})
+				after := map[string]any{"action": b.Action, "revision": result.Revision}
+				if decisionID != "" {
+					after["decision_id"] = decisionID
+				}
+				return result, app.InsertAudit(ctx, tx, uid, app.AuditEvent{Action: moderate, Kind: t.kind(), Target: t.ID, Scope: t.scope(), Reason: b.Reason, After: after})
 			}))
 		})
 	}

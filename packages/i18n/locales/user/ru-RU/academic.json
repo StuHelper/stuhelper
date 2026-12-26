@@ -239,5 +239,14 @@
   "academic.offerings.added": "Добавлено в ваше расписание.",
   "academic.offerings.removed": "Удалено из вашего расписания.",
   "academic.offerings.alreadyEnrolled": "Этот курс уже есть в вашем расписании на этот семестр.",
-  "academic.offerings.syncedLocked": "Синхронизированные записи нельзя удалить вручную."
+  "academic.offerings.syncedLocked": "Синхронизированные записи нельзя удалить вручную.",
+  "academic.review.savedWithdrawal": "Изменения сохранены. Отзыв по-прежнему снят с публикации.",
+  "academic.review.verifiedTeacher": "Подтверждённый преподаватель",
+  "academic.review.republish": "Опубликовать снова",
+  "academic.review.requestWithdrawal": "Запросить снятие с публикации",
+  "academic.review.requestWithdrawalConfirm": "Срок самостоятельного снятия отзыва с публикации истёк. Отправить запрос на снятие? До одобрения запроса отзыв останется общедоступным.",
+  "academic.teacherNotes.confirmDelete": "Удалить заметки, которые вы опубликовали как преподаватель этого курса?",
+  "academic.review.saveWithdrawn": "Сохранить снятый с публикации отзыв",
+  "academic.review.republishConfirm": "Отправить снятый с публикации отзыв повторно?",
+  "academic.review.deleteConfirm": "Удалить этот отзыв или ответ?"
 }

@@ -32,6 +32,14 @@ type OverviewResponse struct {
 	Capabilities    []string           `json:"capabilities" nullable:"false"`
 }
 
+func closureCard(count int64) app.OverviewCard {
+	return app.OverviewCard{
+		Key:       "closures.actionable",
+		Count:     count,
+		RoutePath: "/closures",
+	}
+}
+
 func considerOldest(cur **time.Time, candidate *time.Time) {
 	if candidate == nil {
 		return
@@ -99,12 +107,7 @@ func (*Extension) Register(a *app.API) {
 						return err
 					}
 					if canUsers {
-						if err := addCard(app.OverviewCard{
-							Key:       "closures.pending",
-							Count:     counts.ClosingAccounts,
-							RoutePath: "/closures",
-							Danger:    false,
-						}); err != nil {
+						if err := addCard(closureCard(counts.ClosingAccounts)); err != nil {
 							return err
 						}
 						if counts.OldestClosingAt.Valid {

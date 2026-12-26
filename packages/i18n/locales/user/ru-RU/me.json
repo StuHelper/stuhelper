@@ -17,5 +17,9 @@
   "me.reviewTabs.drafts": "Черновики",
   "me.reviewTabs.entries": "Мои отзывы",
   "me.reviews": "Мои отзывы",
-  "me.title": "Личный кабинет"
+  "me.title": "Личный кабинет",
+  "me.reviewVotes": "Мои голоса за и против отзывов",
+  "me.voteUp": "Согласен",
+  "me.voteDown": "Не согласен",
+  "me.viewThread": "Посмотреть открытое обсуждение"
 }

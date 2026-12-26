@@ -184,18 +184,22 @@ FROM platform.feedback_attachments
 WHERE ticket_id = sqlc.arg(ticket_id)::text::uuid
 ORDER BY id ASC;
 
+-- name: FeedbackInboundMessage :one
+SELECT id::text FROM platform.feedback_messages
+WHERE ticket_id=sqlc.arg(ticket)::text::uuid AND id=sqlc.arg(message)::text::uuid AND direction='inbound';
+
 -- name: GetFeedbackAttachmentBlob :one
-SELECT
-    fa.id::text AS id, fa.filename, fa.mime_type, fa.size_bytes, fa.status,
-    b.id::text AS blob_id, b.object_key, b.storage_driver
+SELECT fa.id::text AS id, fa.ticket_id::text AS ticket_id, fa.filename, fa.mime_type, fa.size_bytes,
+       coalesce(b.id::text,'')::text AS blob_id
 FROM platform.feedback_attachments fa
-JOIN core.media_assets ma ON ma.id = fa.media_asset_id
-JOIN core.media_blobs b ON b.id = ma.blob_id
-WHERE fa.ticket_id = sqlc.arg(ticket_id)::text::uuid
-  AND fa.id = sqlc.arg(att_id)::text::uuid
-  AND fa.status = 'stored'
-  AND ma.state = 'active'
-  AND b.state = 'ready';
+JOIN platform.feedback_tickets t ON t.id=fa.ticket_id
+JOIN platform.feedback_messages m ON m.id=fa.message_id AND m.ticket_id=t.id
+LEFT JOIN core.media_assets ma ON ma.id=fa.media_asset_id AND ma.module='feedback'
+    AND ma.target_id=t.id AND ma.purpose='feedback_attachment' AND ma.state='active'
+LEFT JOIN core.media_blobs b ON b.id=ma.blob_id AND b.state='ready'
+WHERE fa.ticket_id=sqlc.arg(ticket_id)::text::uuid AND fa.id=sqlc.arg(att_id)::text::uuid
+  AND fa.status='stored'
+  AND (b.id IS NOT NULL OR (fa.media_asset_id IS NULL AND t.source='email' AND m.direction='inbound'));
 
 -- name: CloseUserFeedbackTickets :exec
 UPDATE platform.feedback_tickets

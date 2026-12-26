@@ -7,6 +7,10 @@
     "./diff": "./src/TextDiffView.vue",
     "./pdf": "./src/pdfCanvas.ts"
   },
+  "scripts": {
+    "test": "pnpm -w exec vitest run packages/vue-core",
+    "typecheck": "vue-tsc --noEmit"
+  },
   "dependencies": {
     "@stuhelper/client-core": "workspace:*",
     "@stuhelper/i18n": "workspace:*",

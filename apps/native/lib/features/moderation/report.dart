@@ -11,13 +11,15 @@ Widget violations(
 
 Widget report(
   BuildContext c,
-  Future<void> Function(String category, String reason) submit,
-) => Run(c.tr('academic.review.report'), () async {
-  ViolationCategory? code;
+  Future<void> Function(String category, String reason) submit, {
+  ViolationCategory? initialCategory,
+  String label = 'academic.review.report',
+}) => Run(c.tr(label), () async {
+  ViolationCategory? code = initialCategory;
   var reason = '';
   await panel(
     c,
-    c.tr('academic.review.report'),
+    c.tr(label),
     StatefulBuilder(
       builder: (context, set) => StackList([
         violations(context, code, (v) => set(() => code = v)),

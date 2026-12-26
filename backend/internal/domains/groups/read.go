@@ -129,6 +129,17 @@ func canReadGroup(g sqlc.GetGroupAccessInfoRow, member sqlc.GetGroupMemberRow, i
 	return isActiveMember && (g.State == "published" || g.State == "archived")
 }
 
+// The caller has already checked visibility and the authoritative school guard.
+// An active membership remains readable independently of campus admission.
+func checkGroupReader(ctx context.Context, a *app.API, operation, school string, active bool) *app.Problem {
+	if active {
+		return nil
+	}
+	return a.CheckEligibility(ctx, app.EligibilityInput{
+		Action: "content.enter", School: school, Principal: app.Current(ctx), Operation: operation,
+	})
+}
+
 func readGroupSubresource[C any, R any, T any](
 	ctx context.Context,
 	a *app.API,
@@ -177,6 +188,9 @@ func readGroupSubresource[C any, R any, T any](
 			if !isActiveMember || (member.Role != "owner" && member.Role != "admin") {
 				return app.Forbidden()
 			}
+		}
+		if prob := checkGroupReader(ctx, a, opID, g.School, isActiveMember); prob != nil {
+			return prob
 		}
 		rows, err := query(q, pos)
 		if err != nil {
@@ -300,6 +314,9 @@ func (e *Extension) registerReads(a *app.API) {
 			r, err := q.GetGroupByCode(ctx, sqlc.GetGroupByCodeParams{Viewer: app.Current(ctx).ID, Code: in.Code})
 			if err != nil {
 				return err
+			}
+			if prob := checkGroupReader(ctx, a, "getGroup", r.School, r.MyRole != ""); prob != nil {
+				return prob
 			}
 			item = toGroup(groupFields{
 				ID: r.ID, ShortCode: r.ShortCode, School: r.School, Campus: r.Campus, Kind: r.Kind,

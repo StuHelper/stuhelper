@@ -110,6 +110,7 @@ func TestModerationModesAndAtomicity(t *testing.T) {
 	m.do("GET", "reviews/"+flagged.ShortCode, "", 404)
 	post := "reviews/" + published.ShortCode
 	reply := decode[reviews.Review](t, m.do("POST", post+"/replies", `{"body":"held reply"}`, 200))
+	f.exec("UPDATE core.reviews SET published_at=now()-interval '1 hour' WHERE id=$1", published.ID)
 	app := decode[reviews.ActionResult](t, m.do("POST", post+"/actions", `{"action":"append","body":"held append"}`, 200))
 	if reply.State != "flagged" || app.State != "pending" || app.TaskID == "" {
 		t.Fatal(reply, app)
@@ -174,7 +175,7 @@ func TestModerationRequestsAndReports(t *testing.T) {
 	f.decision(id, "hide")
 	f.member.do("GET", path, "", 404)
 	id = action(f.member, `{"action":"appeal","reason":"please check"}`)
-	f.decision(id, "restore")
+	f.appealReviewer().decideAppeal(id, "restore")
 	f.member.do("GET", path, "", 200)
 	id = action(f.member, `{"action":"request_edit","body":"proposal"}`)
 	if got := decode[moderation.TaskDetail](t, f.root.do("GET", taskList+"/"+id, "", 200)); got.Preview.ProposedBody != "proposal" {

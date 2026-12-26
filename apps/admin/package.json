@@ -7,6 +7,8 @@
     "./tokens.css": "./src/styles/tokens.css"
   },
   "scripts": {
+    "test": "pnpm -w exec vitest run apps/admin",
+    "typecheck": "vue-tsc --noEmit",
     "build": "vite build",
     "preview": "vite preview"
   },

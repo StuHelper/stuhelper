@@ -7,42 +7,461 @@ package sqlc
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const completeTask = `-- name: CompleteTask :execrows
+const addAppealMessage = `-- name: AddAppealMessage :one
+WITH touched AS (
+ UPDATE platform.moderation_tasks SET revision=revision+1,updated_at=now()
+ WHERE id=$2::text::uuid AND state='waiting' AND appeal_decision_id IS NOT NULL
+ RETURNING id
+)
+INSERT INTO platform.moderation_appeal_messages(task_id,body)
+SELECT id,$1::text FROM touched RETURNING id::text
+`
+
+type AddAppealMessageParams struct {
+	Body string `json:"body"`
+	Task string `json:"task"`
+}
+
+func (q *Queries) AddAppealMessage(ctx context.Context, arg AddAppealMessageParams) (string, error) {
+	row := q.db.QueryRow(ctx, addAppealMessage, arg.Body, arg.Task)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const appealDecision = `-- name: AppealDecision :one
+SELECT id::text FROM platform.moderation_decisions
+WHERE module=$1 AND target_id=$2::text::uuid
+  AND school_id=$3::text::uuid AND adverse AND applied_revision<=$4::int
+ORDER BY applied_revision DESC,id DESC LIMIT 1
+`
+
+type AppealDecisionParams struct {
+	Module   string `json:"module"`
+	Target   string `json:"target"`
+	Sid      string `json:"sid"`
+	Revision int32  `json:"revision"`
+}
+
+// The caller already holds the target lock. A flag or campus change may advance
+// its revision, but only a new adverse decision can grant a second appeal.
+func (q *Queries) AppealDecision(ctx context.Context, arg AppealDecisionParams) (string, error) {
+	row := q.db.QueryRow(ctx, appealDecision,
+		arg.Module,
+		arg.Target,
+		arg.Sid,
+		arg.Revision,
+	)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const appealMessages = `-- name: AppealMessages :many
+SELECT id::text,body,created_at FROM platform.moderation_appeal_messages
+WHERE task_id=$1::text::uuid ORDER BY id
+`
+
+type AppealMessagesRow struct {
+	ID        string             `json:"id"`
+	Body      string             `json:"body"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) AppealMessages(ctx context.Context, task string) ([]AppealMessagesRow, error) {
+	rows, err := q.db.Query(ctx, appealMessages, task)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AppealMessagesRow
+	for rows.Next() {
+		var i AppealMessagesRow
+		if err := rows.Scan(&i.ID, &i.Body, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const completeTask = `-- name: CompleteTask :one
 WITH done AS (
     UPDATE platform.moderation_tasks SET state='decided',revision=revision+1,updated_at=now(),decided_at=now(),
-        decision_action=$2,decision_reason=$3,decided_by=$4::text::uuid
-    WHERE id=$5::text::uuid AND state='waiting' AND revision=$6
-    RETURNING id, search_text, ticket_no, school_id, campus_id, module, content_kind, target_id, target_revision, reporter_id, state, category, reason, payload, decision_action, decision_reason, decided_by, decided_at, revision, created_at, updated_at, group_id
+        decision_action=$4,decision_reason=$5,decided_by=$6::text::uuid
+    WHERE id=$7::text::uuid AND state='waiting' AND revision=$8
+    RETURNING id, search_text, ticket_no, school_id, campus_id, module, content_kind, target_id, target_revision, reporter_id, state, category, reason, payload, decision_action, decision_reason, decided_by, decided_at, revision, created_at, updated_at, appeal_decision_id, group_id
 )
-INSERT INTO platform.moderation_decisions(task_id,school_id,module,content_kind,target_id,target_revision,action,category,reason,actor_id)
+INSERT INTO platform.moderation_decisions(task_id,school_id,module,content_kind,target_id,target_revision,action,category,reason,actor_id,applied_revision,adverse)
 SELECT id,school_id,module,content_kind,target_id,target_revision,decision_action,
- coalesce(nullif($1::text,''),category),decision_reason,decided_by FROM done
+ coalesce(nullif($1::text,''),category),decision_reason,decided_by,
+ $2::int,$3::bool FROM done RETURNING id::text
 `
 
 type CompleteTaskParams struct {
-	Category string `json:"category"`
-	Action   string `json:"action"`
-	Reason   string `json:"reason"`
-	Actor    string `json:"actor"`
-	ID       string `json:"id"`
-	Expected int32  `json:"expected"`
+	Category        string `json:"category"`
+	AppliedRevision int32  `json:"applied_revision"`
+	Adverse         bool   `json:"adverse"`
+	Action          string `json:"action"`
+	Reason          string `json:"reason"`
+	Actor           string `json:"actor"`
+	ID              string `json:"id"`
+	Expected        int32  `json:"expected"`
 }
 
-func (q *Queries) CompleteTask(ctx context.Context, arg CompleteTaskParams) (int64, error) {
-	result, err := q.db.Exec(ctx, completeTask,
+func (q *Queries) CompleteTask(ctx context.Context, arg CompleteTaskParams) (string, error) {
+	row := q.db.QueryRow(ctx, completeTask,
 		arg.Category,
+		arg.AppliedRevision,
+		arg.Adverse,
 		arg.Action,
 		arg.Reason,
 		arg.Actor,
 		arg.ID,
 		arg.Expected,
 	)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const contentPolicy = `-- name: ContentPolicy :many
+SELECT id, school, content_kind, action, term, match_mode, revision FROM (
+ SELECT r.id::text AS id, coalesce(r.school_slug,'*')::text AS school, r.content_kind, r.action,
+        ''::text AS term, ''::text AS match_mode,r.revision
+ FROM platform.moderation_rules r
+ WHERE (r.school_slug IS NULL OR r.school_slug=$1::text)
+   AND r.content_kind IN ('*',$2::text)
+ UNION ALL
+ SELECT t.id::text, coalesce(t.school_slug,'*')::text, t.content_kind, t.action,t.term,t.match_mode,t.revision
+ FROM platform.moderation_terms t
+ WHERE (t.school_slug IS NULL OR t.school_slug=$1::text)
+   AND t.content_kind IN ('*',$2::text)
+) AS entries
+ORDER BY (school='*'),(content_kind='*'),id
+`
+
+type ContentPolicyParams struct {
+	School string `json:"school"`
+	Kind   string `json:"kind"`
+}
+
+type ContentPolicyRow struct {
+	ID          string `json:"id"`
+	School      string `json:"school"`
+	ContentKind string `json:"content_kind"`
+	Action      string `json:"action"`
+	Term        string `json:"term"`
+	MatchMode   string `json:"match_mode"`
+	Revision    int32  `json:"revision"`
+}
+
+// One snapshot for the effective rule and all applicable terms. Terms can only
+// strengthen the outcome, including terms inherited from the global scope.
+func (q *Queries) ContentPolicy(ctx context.Context, arg ContentPolicyParams) ([]ContentPolicyRow, error) {
+	rows, err := q.db.Query(ctx, contentPolicy, arg.School, arg.Kind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ContentPolicyRow
+	for rows.Next() {
+		var i ContentPolicyRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.School,
+			&i.ContentKind,
+			&i.Action,
+			&i.Term,
+			&i.MatchMode,
+			&i.Revision,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const createModerationRule = `-- name: CreateModerationRule :one
+INSERT INTO platform.moderation_rules(school_slug,content_kind,action)
+VALUES (nullif($1::text,'*'),$2,$3)
+RETURNING id::text AS id,coalesce(school_slug,'*')::text AS school,content_kind,action,revision
+`
+
+type CreateModerationRuleParams struct {
+	School string `json:"school"`
+	Kind   string `json:"kind"`
+	Action string `json:"action"`
+}
+
+type CreateModerationRuleRow struct {
+	ID          string `json:"id"`
+	School      string `json:"school"`
+	ContentKind string `json:"content_kind"`
+	Action      string `json:"action"`
+	Revision    int32  `json:"revision"`
+}
+
+func (q *Queries) CreateModerationRule(ctx context.Context, arg CreateModerationRuleParams) (CreateModerationRuleRow, error) {
+	row := q.db.QueryRow(ctx, createModerationRule, arg.School, arg.Kind, arg.Action)
+	var i CreateModerationRuleRow
+	err := row.Scan(
+		&i.ID,
+		&i.School,
+		&i.ContentKind,
+		&i.Action,
+		&i.Revision,
+	)
+	return i, err
+}
+
+const createModerationTerm = `-- name: CreateModerationTerm :one
+INSERT INTO platform.moderation_terms(school_slug,content_kind,action,term,match_mode)
+VALUES (nullif($1::text,'*'),$2,$3,$4,$5)
+RETURNING id::text AS id,coalesce(school_slug,'*')::text AS school,content_kind,action,revision,term,match_mode
+`
+
+type CreateModerationTermParams struct {
+	School    string `json:"school"`
+	Kind      string `json:"kind"`
+	Action    string `json:"action"`
+	Term      string `json:"term"`
+	MatchMode string `json:"match_mode"`
+}
+
+type CreateModerationTermRow struct {
+	ID          string `json:"id"`
+	School      string `json:"school"`
+	ContentKind string `json:"content_kind"`
+	Action      string `json:"action"`
+	Revision    int32  `json:"revision"`
+	Term        string `json:"term"`
+	MatchMode   string `json:"match_mode"`
+}
+
+func (q *Queries) CreateModerationTerm(ctx context.Context, arg CreateModerationTermParams) (CreateModerationTermRow, error) {
+	row := q.db.QueryRow(ctx, createModerationTerm,
+		arg.School,
+		arg.Kind,
+		arg.Action,
+		arg.Term,
+		arg.MatchMode,
+	)
+	var i CreateModerationTermRow
+	err := row.Scan(
+		&i.ID,
+		&i.School,
+		&i.ContentKind,
+		&i.Action,
+		&i.Revision,
+		&i.Term,
+		&i.MatchMode,
+	)
+	return i, err
+}
+
+const deleteModerationRule = `-- name: DeleteModerationRule :execrows
+DELETE FROM platform.moderation_rules WHERE id=$1::text::uuid AND school_slug IS NOT DISTINCT FROM nullif($2::text,'*')
+ AND revision=$3
+`
+
+type DeleteModerationRuleParams struct {
+	ID       string `json:"id"`
+	School   string `json:"school"`
+	Expected int32  `json:"expected"`
+}
+
+func (q *Queries) DeleteModerationRule(ctx context.Context, arg DeleteModerationRuleParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteModerationRule, arg.ID, arg.School, arg.Expected)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const deleteModerationTerm = `-- name: DeleteModerationTerm :execrows
+DELETE FROM platform.moderation_terms WHERE id=$1::text::uuid AND school_slug IS NOT DISTINCT FROM nullif($2::text,'*')
+ AND revision=$3
+`
+
+type DeleteModerationTermParams struct {
+	ID       string `json:"id"`
+	School   string `json:"school"`
+	Expected int32  `json:"expected"`
+}
+
+func (q *Queries) DeleteModerationTerm(ctx context.Context, arg DeleteModerationTermParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteModerationTerm, arg.ID, arg.School, arg.Expected)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const directModerationDecision = `-- name: DirectModerationDecision :one
+INSERT INTO platform.moderation_decisions(school_id,module,content_kind,target_id,target_revision,action,
+ category,reason,actor_id,applied_revision,adverse)
+VALUES ($1::text::uuid,$2,$3,$4::text::uuid,
+ $5,$6,$7,$8,$9::text::uuid,
+ $10::int,$11)
+RETURNING id::text
+`
+
+type DirectModerationDecisionParams struct {
+	Sid             string `json:"sid"`
+	Module          string `json:"module"`
+	Kind            string `json:"kind"`
+	Target          string `json:"target"`
+	Revision        int32  `json:"revision"`
+	Action          string `json:"action"`
+	Category        string `json:"category"`
+	Reason          string `json:"reason"`
+	Actor           string `json:"actor"`
+	AppliedRevision int32  `json:"applied_revision"`
+	Adverse         bool   `json:"adverse"`
+}
+
+func (q *Queries) DirectModerationDecision(ctx context.Context, arg DirectModerationDecisionParams) (string, error) {
+	row := q.db.QueryRow(ctx, directModerationDecision,
+		arg.Sid,
+		arg.Module,
+		arg.Kind,
+		arg.Target,
+		arg.Revision,
+		arg.Action,
+		arg.Category,
+		arg.Reason,
+		arg.Actor,
+		arg.AppliedRevision,
+		arg.Adverse,
+	)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const listModerationRules = `-- name: ListModerationRules :many
+SELECT id::text AS id,coalesce(school_slug,'*')::text AS school,content_kind,action,revision FROM platform.moderation_rules
+WHERE school_slug IS NOT DISTINCT FROM nullif($1::text,'*') ORDER BY content_kind,id
+`
+
+type ListModerationRulesRow struct {
+	ID          string `json:"id"`
+	School      string `json:"school"`
+	ContentKind string `json:"content_kind"`
+	Action      string `json:"action"`
+	Revision    int32  `json:"revision"`
+}
+
+func (q *Queries) ListModerationRules(ctx context.Context, school string) ([]ListModerationRulesRow, error) {
+	rows, err := q.db.Query(ctx, listModerationRules, school)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListModerationRulesRow
+	for rows.Next() {
+		var i ListModerationRulesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.School,
+			&i.ContentKind,
+			&i.Action,
+			&i.Revision,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listModerationTerms = `-- name: ListModerationTerms :many
+SELECT id::text AS id,coalesce(school_slug,'*')::text AS school,content_kind,action,revision,term,match_mode FROM platform.moderation_terms
+WHERE school_slug IS NOT DISTINCT FROM nullif($1::text,'*') ORDER BY content_kind,id
+`
+
+type ListModerationTermsRow struct {
+	ID          string `json:"id"`
+	School      string `json:"school"`
+	ContentKind string `json:"content_kind"`
+	Action      string `json:"action"`
+	Revision    int32  `json:"revision"`
+	Term        string `json:"term"`
+	MatchMode   string `json:"match_mode"`
+}
+
+func (q *Queries) ListModerationTerms(ctx context.Context, school string) ([]ListModerationTermsRow, error) {
+	rows, err := q.db.Query(ctx, listModerationTerms, school)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListModerationTermsRow
+	for rows.Next() {
+		var i ListModerationTermsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.School,
+			&i.ContentKind,
+			&i.Action,
+			&i.Revision,
+			&i.Term,
+			&i.MatchMode,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockModerationRule = `-- name: LockModerationRule :one
+SELECT id::text AS id,coalesce(school_slug,'*')::text AS school,content_kind,action,revision FROM platform.moderation_rules
+WHERE id=$1::text::uuid AND school_slug IS NOT DISTINCT FROM nullif($2::text,'*') FOR UPDATE
+`
+
+type LockModerationRuleParams struct {
+	ID     string `json:"id"`
+	School string `json:"school"`
+}
+
+type LockModerationRuleRow struct {
+	ID          string `json:"id"`
+	School      string `json:"school"`
+	ContentKind string `json:"content_kind"`
+	Action      string `json:"action"`
+	Revision    int32  `json:"revision"`
+}
+
+func (q *Queries) LockModerationRule(ctx context.Context, arg LockModerationRuleParams) (LockModerationRuleRow, error) {
+	row := q.db.QueryRow(ctx, lockModerationRule, arg.ID, arg.School)
+	var i LockModerationRuleRow
+	err := row.Scan(
+		&i.ID,
+		&i.School,
+		&i.ContentKind,
+		&i.Action,
+		&i.Revision,
+	)
+	return i, err
 }
 
 const lockModerationTasks = `-- name: LockModerationTasks :exec
@@ -54,6 +473,65 @@ ORDER BY module,target_id,id FOR UPDATE
 func (q *Queries) LockModerationTasks(ctx context.Context, ids []string) error {
 	_, err := q.db.Exec(ctx, lockModerationTasks, ids)
 	return err
+}
+
+const lockModerationTerm = `-- name: LockModerationTerm :one
+SELECT id::text AS id,coalesce(school_slug,'*')::text AS school,content_kind,action,revision,term,match_mode FROM platform.moderation_terms
+WHERE id=$1::text::uuid AND school_slug IS NOT DISTINCT FROM nullif($2::text,'*') FOR UPDATE
+`
+
+type LockModerationTermParams struct {
+	ID     string `json:"id"`
+	School string `json:"school"`
+}
+
+type LockModerationTermRow struct {
+	ID          string `json:"id"`
+	School      string `json:"school"`
+	ContentKind string `json:"content_kind"`
+	Action      string `json:"action"`
+	Revision    int32  `json:"revision"`
+	Term        string `json:"term"`
+	MatchMode   string `json:"match_mode"`
+}
+
+func (q *Queries) LockModerationTerm(ctx context.Context, arg LockModerationTermParams) (LockModerationTermRow, error) {
+	row := q.db.QueryRow(ctx, lockModerationTerm, arg.ID, arg.School)
+	var i LockModerationTermRow
+	err := row.Scan(
+		&i.ID,
+		&i.School,
+		&i.ContentKind,
+		&i.Action,
+		&i.Revision,
+		&i.Term,
+		&i.MatchMode,
+	)
+	return i, err
+}
+
+const lockOwnedAppeal = `-- name: LockOwnedAppeal :one
+SELECT t.state,coalesce(s.slug,'')::text AS school FROM platform.moderation_tasks t
+LEFT JOIN core.schools s ON s.id=t.school_id
+WHERE t.id=$1::text::uuid AND t.reporter_id=$2::text::uuid
+ AND t.appeal_decision_id IS NOT NULL FOR UPDATE OF t
+`
+
+type LockOwnedAppealParams struct {
+	ID  string `json:"id"`
+	Uid string `json:"uid"`
+}
+
+type LockOwnedAppealRow struct {
+	State  string `json:"state"`
+	School string `json:"school"`
+}
+
+func (q *Queries) LockOwnedAppeal(ctx context.Context, arg LockOwnedAppealParams) (LockOwnedAppealRow, error) {
+	row := q.db.QueryRow(ctx, lockOwnedAppeal, arg.ID, arg.Uid)
+	var i LockOwnedAppealRow
+	err := row.Scan(&i.State, &i.School)
+	return i, err
 }
 
 const moderationSummary = `-- name: ModerationSummary :many
@@ -131,19 +609,33 @@ SELECT (to_jsonb(t)-'reporter_id'-'decided_by'-'payload'-'search_text'||jsonb_bu
  'school',coalesce(s.slug,'*'),
  'campus',CASE WHEN t.school_id IS NULL THEN '*' ELSE coalesce(c.slug,'') END
 ))::jsonb AS task,
- t.payload FROM platform.moderation_tasks t LEFT JOIN core.schools s ON s.id=t.school_id
+ t.payload, coalesce(t.school_id::text,'')::text AS school_id,
+ coalesce(original.actor_id::text,'')::text AS original_actor,
+ coalesce(decision.id::text,'')::text AS decision_id
+ FROM platform.moderation_tasks t
+ LEFT JOIN platform.moderation_decisions original ON original.id=t.appeal_decision_id
+ LEFT JOIN platform.moderation_decisions decision ON decision.task_id=t.id LEFT JOIN core.schools s ON s.id=t.school_id
  LEFT JOIN core.campuses c ON c.id=t.campus_id WHERE t.id=$1::text::uuid
 `
 
 type ModerationTaskRow struct {
-	Task    []byte `json:"task"`
-	Payload []byte `json:"payload"`
+	Task          []byte `json:"task"`
+	Payload       []byte `json:"payload"`
+	SchoolID      string `json:"school_id"`
+	OriginalActor string `json:"original_actor"`
+	DecisionID    string `json:"decision_id"`
 }
 
 func (q *Queries) ModerationTask(ctx context.Context, id string) (ModerationTaskRow, error) {
 	row := q.db.QueryRow(ctx, moderationTask, id)
 	var i ModerationTaskRow
-	err := row.Scan(&i.Task, &i.Payload)
+	err := row.Scan(
+		&i.Task,
+		&i.Payload,
+		&i.SchoolID,
+		&i.OriginalActor,
+		&i.DecisionID,
+	)
 	return i, err
 }
 
@@ -228,29 +720,53 @@ func (q *Queries) ModerationTasks(ctx context.Context, arg ModerationTasksParams
 	return items, nil
 }
 
+const ownDecisionUnderAppeal = `-- name: OwnDecisionUnderAppeal :one
+SELECT EXISTS (
+ SELECT FROM platform.moderation_tasks t
+ JOIN platform.moderation_decisions d ON d.id=t.appeal_decision_id
+ WHERE t.module=$1::text AND t.target_id=$2::text::uuid
+   AND t.state='waiting' AND d.actor_id=$3::text::uuid
+)::bool
+`
+
+type OwnDecisionUnderAppealParams struct {
+	Module string `json:"module"`
+	Target string `json:"target"`
+	Actor  string `json:"actor"`
+}
+
+func (q *Queries) OwnDecisionUnderAppeal(ctx context.Context, arg OwnDecisionUnderAppealParams) (bool, error) {
+	row := q.db.QueryRow(ctx, ownDecisionUnderAppeal, arg.Module, arg.Target, arg.Actor)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const queueTask = `-- name: QueueTask :one
 INSERT INTO platform.moderation_tasks(ticket_no,school_id,campus_id,module,group_id,content_kind,target_id,target_revision,
- reporter_id,category,reason,payload,search_text)
+ reporter_id,category,reason,payload,search_text,appeal_decision_id)
 VALUES ($1,nullif($2::text,'')::uuid,nullif($3::text,'')::uuid,$4,
  coalesce(nullif($5::text,''),'*'),$6,$7::text::uuid,$8,nullif($9::text,'')::uuid,
- $10,$11,$12,$13)
+ $10,$11,$12,$13,
+ nullif($14::text,'')::uuid)
 RETURNING id::text
 `
 
 type QueueTaskParams struct {
-	Ticket     string `json:"ticket"`
-	Sid        string `json:"sid"`
-	Campus     string `json:"campus"`
-	Module     string `json:"module"`
-	GroupID    string `json:"group_id"`
-	Kind       string `json:"kind"`
-	Target     string `json:"target"`
-	Revision   int32  `json:"revision"`
-	Reporter   string `json:"reporter"`
-	Category   string `json:"category"`
-	Reason     string `json:"reason"`
-	Payload    []byte `json:"payload"`
-	SearchText string `json:"search_text"`
+	Ticket           string `json:"ticket"`
+	Sid              string `json:"sid"`
+	Campus           string `json:"campus"`
+	Module           string `json:"module"`
+	GroupID          string `json:"group_id"`
+	Kind             string `json:"kind"`
+	Target           string `json:"target"`
+	Revision         int32  `json:"revision"`
+	Reporter         string `json:"reporter"`
+	Category         string `json:"category"`
+	Reason           string `json:"reason"`
+	Payload          []byte `json:"payload"`
+	SearchText       string `json:"search_text"`
+	AppealDecisionID string `json:"appeal_decision_id"`
 }
 
 func (q *Queries) QueueTask(ctx context.Context, arg QueueTaskParams) (string, error) {
@@ -268,8 +784,101 @@ func (q *Queries) QueueTask(ctx context.Context, arg QueueTaskParams) (string, e
 		arg.Reason,
 		arg.Payload,
 		arg.SearchText,
+		arg.AppealDecisionID,
 	)
 	var id string
 	err := row.Scan(&id)
 	return id, err
+}
+
+const updateModerationRule = `-- name: UpdateModerationRule :one
+UPDATE platform.moderation_rules SET action=$1,content_kind=$2,revision=revision+1
+WHERE id=$3::text::uuid AND school_slug IS NOT DISTINCT FROM nullif($4::text,'*')
+ AND revision=$5
+RETURNING id::text AS id,coalesce(school_slug,'*')::text AS school,content_kind,action,revision
+`
+
+type UpdateModerationRuleParams struct {
+	Action   string `json:"action"`
+	Kind     string `json:"kind"`
+	ID       string `json:"id"`
+	School   string `json:"school"`
+	Expected int32  `json:"expected"`
+}
+
+type UpdateModerationRuleRow struct {
+	ID          string `json:"id"`
+	School      string `json:"school"`
+	ContentKind string `json:"content_kind"`
+	Action      string `json:"action"`
+	Revision    int32  `json:"revision"`
+}
+
+func (q *Queries) UpdateModerationRule(ctx context.Context, arg UpdateModerationRuleParams) (UpdateModerationRuleRow, error) {
+	row := q.db.QueryRow(ctx, updateModerationRule,
+		arg.Action,
+		arg.Kind,
+		arg.ID,
+		arg.School,
+		arg.Expected,
+	)
+	var i UpdateModerationRuleRow
+	err := row.Scan(
+		&i.ID,
+		&i.School,
+		&i.ContentKind,
+		&i.Action,
+		&i.Revision,
+	)
+	return i, err
+}
+
+const updateModerationTerm = `-- name: UpdateModerationTerm :one
+UPDATE platform.moderation_terms SET action=$1,content_kind=$2,revision=revision+1,term=$3,match_mode=$4
+WHERE id=$5::text::uuid AND school_slug IS NOT DISTINCT FROM nullif($6::text,'*')
+ AND revision=$7
+RETURNING id::text AS id,coalesce(school_slug,'*')::text AS school,content_kind,action,revision,term,match_mode
+`
+
+type UpdateModerationTermParams struct {
+	Action    string `json:"action"`
+	Kind      string `json:"kind"`
+	Term      string `json:"term"`
+	MatchMode string `json:"match_mode"`
+	ID        string `json:"id"`
+	School    string `json:"school"`
+	Expected  int32  `json:"expected"`
+}
+
+type UpdateModerationTermRow struct {
+	ID          string `json:"id"`
+	School      string `json:"school"`
+	ContentKind string `json:"content_kind"`
+	Action      string `json:"action"`
+	Revision    int32  `json:"revision"`
+	Term        string `json:"term"`
+	MatchMode   string `json:"match_mode"`
+}
+
+func (q *Queries) UpdateModerationTerm(ctx context.Context, arg UpdateModerationTermParams) (UpdateModerationTermRow, error) {
+	row := q.db.QueryRow(ctx, updateModerationTerm,
+		arg.Action,
+		arg.Kind,
+		arg.Term,
+		arg.MatchMode,
+		arg.ID,
+		arg.School,
+		arg.Expected,
+	)
+	var i UpdateModerationTermRow
+	err := row.Scan(
+		&i.ID,
+		&i.School,
+		&i.ContentKind,
+		&i.Action,
+		&i.Revision,
+		&i.Term,
+		&i.MatchMode,
+	)
+	return i, err
 }

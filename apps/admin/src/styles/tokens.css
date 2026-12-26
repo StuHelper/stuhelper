@@ -8,7 +8,9 @@
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
   --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground, #ffffff);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground, #ffffff);
   --color-accent: var(--accent);
   --color-sidebar: var(--sidebar);
   --color-header: var(--header);

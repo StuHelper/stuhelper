@@ -12,10 +12,21 @@ const { t } = useI18n()
 const categoryLabel = useCategoryLabel()
 const format = useFormat()
 const { data: summary, error, refetch } = useQueueSummary(() => props.scope)
+// Module options cover the entire authorized school and campus, even for a
+// deep link into a single module. Share the query when no filter is applied.
+const choices = useQueueSummary(() =>
+  props.scope.school ? { ...props.scope, module: undefined, group_id: undefined } : props.scope,
+)
+async function reload() {
+  await Promise.all([
+    refetch(),
+    props.scope.school && props.scope.module ? choices.refetch() : undefined,
+  ])
+}
 defineExpose({
-  reload: refetch,
+  reload,
   kinds: computed(() => summary.value?.kinds ?? []),
-  modules: computed(() => summary.value?.modules ?? []),
+  modules: computed(() => choices.data.value?.modules ?? []),
 })
 const rows = computed(() => {
   const counts = summary.value?.by_category ?? {}
@@ -30,9 +41,9 @@ const errorText = useErrorText()
 
 <template>
   <Card :bordered="false" size="small" :title="t('page.moderation.categorySummary')">
-    <p v-if="error" class="text-destructive" role="alert">
-      {{ errorText(error) }}
-      <Button type="link" size="small" @click="refetch()">{{ t('page.common.retry') }}</Button>
+    <p v-if="error || choices.error.value" class="text-destructive" role="alert">
+      {{ errorText(error || choices.error.value) }}
+      <Button type="link" size="small" @click="reload()">{{ t('page.common.retry') }}</Button>
     </p>
     <p v-else-if="!summary" class="text-muted-foreground text-sm" aria-busy="true">
       {{ t('page.common.loading') }}

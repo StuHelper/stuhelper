@@ -149,9 +149,10 @@ WITH hits AS MATERIALIZED (
  - (500*extensions.word_similarity($7,core.join_text(ARRAY[w.short_code,w.title,w.body_text])))::int END::int AS relevance
  FROM core.visible_wiki_search w JOIN core.wiki_sections s ON s.id=w.section_id
  WHERE ($8::text='' OR w.school_slug=$8) AND ($9::text='' OR w.campus_slug=$9)
- AND ($10::text='' OR w.section_id=nullif($10,'')::uuid)
- AND ((w.tokens @> core.search_query_tokens($11::text[])
- AND NOT EXISTS (SELECT FROM unnest($11::text[]) AS term WHERE strpos(lower(core.join_text(ARRAY[w.short_code,w.title,w.body_text])),lower(term))=0))
+ AND (w.school_slug || ':wiki') = ANY($10::text[])
+ AND ($11::text='' OR w.section_id=nullif($11,'')::uuid)
+ AND ((w.tokens @> core.search_query_tokens($12::text[])
+ AND NOT EXISTS (SELECT FROM unnest($12::text[]) AS term WHERE strpos(lower(core.join_text(ARRAY[w.short_code,w.title,w.body_text])),lower(term))=0))
  OR (length($7)>=3 AND $7::text OPERATOR(extensions.<%) core.join_text(ARRAY[w.short_code,w.title,w.body_text]))
  OR w.search_tsv @@ plainto_tsquery('simple',$7))
 )
@@ -160,17 +161,18 @@ ORDER BY relevance,name COLLATE "C",id,kind LIMIT $5::int
 `
 
 type SearchWikiParams struct {
-	LastRank  int32    `json:"last_rank"`
-	LastLabel string   `json:"last_label"`
-	LastID    string   `json:"last_id"`
-	LastKind  string   `json:"last_kind"`
-	PageSize  int32    `json:"page_size"`
-	Locale    string   `json:"locale"`
-	Query     string   `json:"query"`
-	School    string   `json:"school"`
-	Campus    string   `json:"campus"`
-	Section   string   `json:"section"`
-	Words     []string `json:"words"`
+	LastRank      int32    `json:"last_rank"`
+	LastLabel     string   `json:"last_label"`
+	LastID        string   `json:"last_id"`
+	LastKind      string   `json:"last_kind"`
+	PageSize      int32    `json:"page_size"`
+	Locale        string   `json:"locale"`
+	Query         string   `json:"query"`
+	School        string   `json:"school"`
+	Campus        string   `json:"campus"`
+	AllowedScopes []string `json:"allowed_scopes"`
+	Section       string   `json:"section"`
+	Words         []string `json:"words"`
 }
 
 type SearchWikiRow struct {
@@ -200,6 +202,7 @@ func (q *Queries) SearchWiki(ctx context.Context, arg SearchWikiParams) ([]Searc
 		arg.Query,
 		arg.School,
 		arg.Campus,
+		arg.AllowedScopes,
 		arg.Section,
 		arg.Words,
 	)

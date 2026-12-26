@@ -47,5 +47,6 @@
   "common.save": "저장",
   "common.delete": "삭제",
   "common.remove": "제거",
-  "capability.overview": "운영 개요"
+  "capability.overview": "운영 개요",
+  "common.taskReceipt": "위 접수 번호를 보관해 주세요. 심사 결과는 메시지로 알려드립니다."
 }

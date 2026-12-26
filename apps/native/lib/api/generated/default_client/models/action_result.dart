@@ -6,12 +6,20 @@ part 'action_result.g.dart';
 
 @JsonSerializable(explicitToJson: true, includeIfNull: true, disallowUnrecognizedKeys: true)
 class ActionResult {
-  const ActionResult({this.appendId, required this.state, this.taskId});
+  const ActionResult({this.appendId, required this.revision, required this.state, this.taskId});
 
   factory ActionResult.fromJson(Map<String, Object?> json) => _$ActionResultFromJson(json);
 
   @JsonKey(name: "append_id", disallowNullValue: true, includeIfNull: false)
   final String? appendId;
+
+  @JsonKey(
+    required: true,
+    disallowNullValue: true,
+    fromJson: ActionResult._read_revision,
+    toJson: ActionResult._write_revision,
+  )
+  final int revision;
 
   @JsonKey(required: true, disallowNullValue: true)
   final String state;
@@ -19,5 +27,19 @@ class ActionResult {
   @JsonKey(name: "task_id", disallowNullValue: true, includeIfNull: false)
   final String? taskId;
 
+  static int _read_revision(Object? value) => _readJsonInteger(value);
+
+  static Object? _write_revision(int value) => value;
+
   Map<String, Object?> toJson() => _$ActionResultToJson(this);
+}
+
+int _readJsonInteger(Object? value) {
+  if (value is int) {
+    return value;
+  }
+  if (value is double && value.isFinite && value == value.toInt()) {
+    return value.toInt();
+  }
+  throw FormatException('Expected a JSON integer.', value);
 }

@@ -463,8 +463,10 @@ it.each([401, 403] as const)(
     http.cache.set('cached', 'tag', 'data')
     const old = http.api()
     const binary = http.binarySignal
-    const result = http.preview(previewPath, new AbortController().signal)
+    const onForbidden = vi.fn()
+    const result = http.preview(previewPath, new AbortController().signal, onForbidden)
     await started.promise
+    expect(onForbidden).toHaveBeenCalledTimes(status === 403 ? 1 : 0)
     expect(denied).toHaveBeenCalledWith(status)
     expect(http.cache.size).toBe(0)
     expect(binary.aborted).toBe(status === 401)

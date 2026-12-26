@@ -157,7 +157,7 @@ export function useDetail(kind: Kind, code: () => string | undefined) {
 
 export function useRecentCourses(slug: Ref<string | undefined>) {
   return useScopedQuery(
-    'recent-courses',
+    'catalog-recent',
     async (api) => {
       if (!slug.value) return []
       const params = {
@@ -305,7 +305,7 @@ export function useReviewAPI() {
         'directory',
         'department-courses',
         'catalog-detail',
-        'recent-courses',
+        'catalog-recent',
       )
     await Promise.all(names.map((name) => client.invalidateQueries({ queryKey: [name] })))
   }

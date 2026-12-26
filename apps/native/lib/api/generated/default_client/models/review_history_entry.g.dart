@@ -21,6 +21,9 @@ ReviewHistoryEntry _$ReviewHistoryEntryFromJson(Map<String, dynamic> json) {
       'revision',
       'signed',
       'state',
+      'target_id',
+      'teacher_ids',
+      'term_id',
       'title',
     ],
     requiredKeys: const [
@@ -33,6 +36,7 @@ ReviewHistoryEntry _$ReviewHistoryEntryFromJson(Map<String, dynamic> json) {
       'revision',
       'signed',
       'state',
+      'teacher_ids',
       'title',
     ],
     disallowNullValues: const [
@@ -46,6 +50,9 @@ ReviewHistoryEntry _$ReviewHistoryEntryFromJson(Map<String, dynamic> json) {
       'revision',
       'signed',
       'state',
+      'target_id',
+      'teacher_ids',
+      'term_id',
       'title',
     ],
   );
@@ -67,6 +74,11 @@ ReviewHistoryEntry _$ReviewHistoryEntryFromJson(Map<String, dynamic> json) {
     revision: ReviewHistoryEntry._read_revision(json['revision']),
     signed: json['signed'] as bool,
     state: json['state'] as String,
+    targetId: json['target_id'] as String?,
+    teacherIds: (json['teacher_ids'] as List<dynamic>)
+        .map((e) => e as String)
+        .toList(),
+    termId: json['term_id'] as String?,
     title: json['title'] as String,
   );
 }
@@ -87,5 +99,8 @@ Map<String, dynamic> _$ReviewHistoryEntryToJson(ReviewHistoryEntry instance) =>
       'revision': ?ReviewHistoryEntry._write_revision(instance.revision),
       'signed': instance.signed,
       'state': instance.state,
+      'target_id': ?instance.targetId,
+      'teacher_ids': instance.teacherIds,
+      'term_id': ?instance.termId,
       'title': instance.title,
     };

@@ -11,12 +11,13 @@ import AppLayout from './app/layout/AppLayout.vue'
 import { installPageTransition } from './app/transition'
 import { provideAccess } from './features/account/access'
 import ConsentGate from './features/account/ConsentGate.vue'
+import MeLayout from './features/account/MeLayout.vue'
 import RequireSignIn from './features/account/RequireSignIn.vue'
 import NotFoundView from './features/home/NotFoundView.vue'
 import ConfirmHost from './shared/ui/ConfirmHost.vue'
 import ToastHost from './shared/ui/ToastHost.vue'
 
-const { locale } = useI18n()
+const { locale, t } = useI18n()
 const route = useRoute()
 const { sessionEpoch } = useRuntime()
 const { principal, current, ready, loading, logout } = provideAccess()
@@ -41,7 +42,14 @@ installPageTransition(useRouter())
           <RouterView v-else-if="current && !loading" v-slot="{ Component, route: view }">
             <!-- Only list views are retained. Drop all of them on account changes. -->
             <KeepAlive :include="['DirectoryView', 'SearchView']" :max="8">
-              <component :is="Component" :key="view.matched.at(-1)?.path" />
+              <MeLayout
+                v-if="view.meta.layout === 'me'"
+                :title="t(String(view.meta.title))"
+                :require-sign-in="!!view.meta.member"
+              >
+                <component :is="Component" :key="view.matched.at(-1)?.path" />
+              </MeLayout>
+              <component v-else :is="Component" :key="view.matched.at(-1)?.path" />
             </KeepAlive>
           </RouterView>
           <NotFoundView v-else-if="ready && !loading" disabled />

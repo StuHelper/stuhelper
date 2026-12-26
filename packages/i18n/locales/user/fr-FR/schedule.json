@@ -27,5 +27,8 @@
   "schedule.lessonLabel": "{course}, {day} créneaux {start}-{end}, lieu : {location}",
   "schedule.allDays": "Tous",
   "schedule.periodsRange": "Créneaux {start}-{end}",
-  "schedule.weeksLabel": "Semaines {weeks}"
+  "schedule.weeksLabel": "Semaines {weeks}",
+  "schedule.nextClassDay": "Prochain jour de cours",
+  "schedule.noUpcoming": "Aucun cours à venir.",
+  "schedule.nextUnavailable": "Impossible de déterminer votre prochain jour de cours pour le moment. Consultez votre emploi du temps."
 }

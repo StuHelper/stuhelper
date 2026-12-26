@@ -5,17 +5,20 @@ import { useBinaryPreview, useErrorText } from '@stuhelper/vue-core'
 import { useI18n } from 'vue-i18n'
 import type { Schema } from '../../shared/school'
 const props = defineProps<{ file: Schema['ResourceFile']; url: string }>()
+const emit = defineEmits<{ forbidden: [] }>()
 const { t } = useI18n()
 const errorText = useErrorText()
 const supported = computed(
   () => props.file.size_bytes <= PREVIEW_MAX_BYTES && isPreviewableMime(props.file.mime_type),
 )
-const { text, image, failure, page, pages, canvas } = useBinaryPreview(() =>
-  supported.value ? props.url : undefined,
+const { text, image, failure, page, pages, canvas } = useBinaryPreview(
+  () => (supported.value ? props.url : undefined),
+  undefined,
+  () => emit('forbidden'),
 )
 </script>
 <template>
-  <div class="preview">
+  <div class="preview" data-protected-content>
     <p v-if="!supported" role="status">{{ t('resources.downloadOnly') }}</p>
     <p v-else-if="failure" role="status">{{ errorText(failure) }}</p>
     <pre v-else-if="text" dir="auto">{{ text }}</pre>

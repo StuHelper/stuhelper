@@ -1,3 +1,4 @@
+import type { NotificationTarget } from '@stuhelper/client-core'
 import { describe, expect, it } from 'vitest'
 import { targetRoute, type Notification } from './api'
 
@@ -49,4 +50,20 @@ it('only links a visible Wiki notification to its own school', () => {
   expect(targetRoute({ ...item, params: {} })).toBeNull()
   expect(targetRoute({ ...item, target_status: 'unavailable' })).toBeNull()
   expect(targetRoute({ ...item, params: { school: '../west' } })).toBeNull()
+})
+
+it('passes target context to extensions only after the core visibility check', () => {
+  const notification = {
+    target_kind: 'external_event',
+    target_status: 'accessible' as const,
+    target_id: 'example',
+    target_code: '',
+    params: { school: 'east' },
+  }
+  const extension = { id: 'events', notificationRoute: (n: NotificationTarget) =>
+    '/events?school=' + n.params?.school }
+  expect(targetRoute(notification)).toBeNull()
+  expect(targetRoute(notification, [extension])).toBe('/events?school=east')
+  expect(targetRoute({ ...notification, target_status: 'unavailable' }, [extension])).toBeNull()
+  expect(targetRoute({ ...notification, target_kind: 'profile' }, [extension])).toBe('/me/profile')
 })

@@ -8,15 +8,39 @@ part 'review_page.g.dart';
 
 @JsonSerializable(explicitToJson: true, includeIfNull: true, disallowUnrecognizedKeys: true)
 class ReviewPage {
-  const ReviewPage({required this.items, required this.nextCursor});
+  const ReviewPage({required this.items, this.lowScoreFoldThreshold, required this.nextCursor});
 
   factory ReviewPage.fromJson(Map<String, Object?> json) => _$ReviewPageFromJson(json);
 
   @JsonKey(required: true, disallowNullValue: true)
   final List<Review> items;
 
+  @JsonKey(
+    name: "low_score_fold_threshold",
+    disallowNullValue: true,
+    includeIfNull: false,
+    fromJson: ReviewPage._read_lowScoreFoldThreshold,
+    toJson: ReviewPage._write_lowScoreFoldThreshold,
+  )
+  final int? lowScoreFoldThreshold;
+
   @JsonKey(name: "next_cursor", required: true, disallowNullValue: true)
   final String nextCursor;
 
+  static int? _read_lowScoreFoldThreshold(Object? value) =>
+      value == null ? null : _readJsonInteger(value);
+
+  static Object? _write_lowScoreFoldThreshold(int? value) => value;
+
   Map<String, Object?> toJson() => _$ReviewPageToJson(this);
+}
+
+int _readJsonInteger(Object? value) {
+  if (value is int) {
+    return value;
+  }
+  if (value is double && value.isFinite && value == value.toInt()) {
+    return value.toInt();
+  }
+  throw FormatException('Expected a JSON integer.', value);
 }

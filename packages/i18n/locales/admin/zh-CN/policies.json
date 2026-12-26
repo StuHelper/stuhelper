@@ -17,6 +17,8 @@
   "policy.account.closure_cooling_days.description": "账号注销前保留的天数（1 至 90 天）",
   "policy.profile.username_change_cooldown_days.title": "用户名修改间隔",
   "policy.profile.username_change_cooldown_days.description": "两次修改用户名之间的最少天数（0 至 365 天）",
+  "policy.reviews.low_score_fold_threshold.title": "评价低分折叠阈值",
+  "policy.reviews.low_score_fold_threshold.description": "已发布评价的赞同数减去反对数小于或等于该值时，默认折叠评价（-100 至 -1）",
   "policy.reviews.min_reviews_for_rating.title": "推荐等级最低评价数",
   "policy.reviews.min_reviews_for_rating.description": "已发布评价达到该数量后才显示推荐等级（1 至 50 条）",
   "policy.reviews.edit_window_minutes.title": "评价直接编辑时限",

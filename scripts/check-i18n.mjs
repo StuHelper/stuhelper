@@ -63,10 +63,13 @@ export function stripComments(text, filePath = 'source.ts') {
 
 export function extractStaticKeys(source) {
   const keys = new Set()
-  const pattern = /(?:\b(?:msg|i18n)\s*\[|\b(?:t|tr)\s*\(|\$t\s*\(|\b(?:titleKey|title|tab|shortcut|label)\s*:)\s*(['"`])([\w.-]+)\1/g
+  // A metadata field starts an argument or property, unlike the middle of a ternary.
+  const pattern = /(?:\b(?:msg|i18n)\s*\[|\b(?:t|tr)\s*\(|\$t\s*\(|(?:^|[({,])\s*(?:titleKey|title|tab|shortcut|label)\s*:)\s*(['"`])([\w.-]+)\1/g
   for (const [, , key] of source.matchAll(pattern)) {
     if (!key.endsWith('.')) keys.add(key)
   }
+  // Flutter stores module labels in maps and passes the selected key to tr().
+  for (const [, , key] of source.matchAll(/(['"`])(quick\.modules\.[\w-]+)\1/g)) keys.add(key)
   return keys
 }
 
@@ -95,17 +98,75 @@ export function* scanSources(dir) {
 
 const dictionaries = (path) => readdirSync(path).filter((f) => f.endsWith('.json')).sort()
 
-export function localeKeys(path, domains = dictionaries(path)) {
+function localeBundle(path, domains = dictionaries(path)) {
   assert(domains.length, 'No dictionaries in ' + path)
   assert.deepEqual(readdirSync(path).sort(), domains, path)
-  const keys = new Set()
+  const bundle = Object.create(null)
   for (const file of domains) {
     for (const [key, value] of Object.entries(read(path + '/' + file))) {
-      assert(typeof value === 'string' && value.trim() && !keys.has(key), path + ' ' + key)
-      keys.add(key)
+      assert(typeof value === 'string' && value.trim() && !Object.hasOwn(bundle, key), path + ' ' + key)
+      bundle[key] = value
     }
   }
-  return keys
+  return bundle
+}
+
+export function localeKeys(path, domains) {
+  return new Set(Object.keys(localeBundle(path, domains)))
+}
+
+// Only exact brand names, standardized abbreviations and units can stand alone.
+// A token inside a sentence never exempts the rest of that sentence.
+const invariantTokens = new Set([
+  'StuHelper', 'OAuth', 'OIDC', 'PKCE', 'UUID', 'CSV', 'ICS', 'JSON', 'ZIP', 'PDF',
+  'URL', 'API', 'HTTP', 'HTTPS', 'SMTP', 'IMAP', 'TTL', 'RPM', 'SHA-256', 'UTC',
+  'GB', 'GiB', 'MiB', 'KiB', 'ID', 'OK', 'BUAA', 'BIT', 'HIT',
+])
+// Single words with the same spelling and meaning in the translated UI.
+const cognates = {
+  'es-ES': new Set(['General', 'Manual']),
+  'fr-FR': new Set([
+    'Correction', 'Description', 'Discipline', 'Image', 'Interactions', 'Module',
+    'Notifications', 'Points', 'Source', 'Suggestion',
+  ]),
+}
+const scripts = {
+  'ja-JP': /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u,
+  'ko-KR': /\p{Script=Hangul}/u,
+  'ru-RU': /\p{Script=Cyrillic}/u,
+  'ar-EG': /\p{Script=Arabic}/u,
+}
+
+function words(text) {
+  return text.normalize('NFKC').replace(/\{[\w.-]+\}/g, ' ').match(/\p{L}[\p{L}\p{M}\d]*(?:-\d+)?/gu) ?? []
+}
+
+export function checkBareEnglish(locale, bundle, english, path = locale, extraTokens = new Set()) {
+  if (locale === 'en-US' || locale === 'zh-CN') return
+  const script = scripts[locale]
+  assert(script || cognates[locale], 'No language check for ' + locale)
+  for (const [key, value] of Object.entries(bundle)) {
+    const tokens = words(value)
+    if (tokens.every((token) => invariantTokens.has(token) || extraTokens.has(token))) continue
+    if (tokens.length === 1 && cognates[locale]?.has(tokens[0])) continue
+    const label = tokens.join(' ')
+    const reference = english[key]
+    assert(typeof reference === 'string', 'en-US missing ' + key)
+    const unchanged = label.toLowerCase() === words(reference).join(' ').toLowerCase()
+    assert(!unchanged && (!script || script.test(label)), path + ': untranslated English in ' + key)
+  }
+}
+
+// The overview cards and client filters share the server's module identifiers.
+function moderationModules(moderation) {
+  const prefix = 'page.moderation.modules.'
+  const modules = moderation.filter((key) => key.startsWith(prefix))
+  assert(modules.length, 'No moderation modules exported')
+  return modules.map((key) => key.slice(prefix.length))
+}
+
+export function quickModuleKeys(moderation) {
+  return moderationModules(moderation).map((name) => 'quick.modules.' + name)
 }
 
 export function checkStaticKeys(sources, keys, locale) {
@@ -130,6 +191,10 @@ if (import.meta.main) {
     const required = [
       ...(tier === 'user'
         ? [
+            ...quickModuleKeys(dynamic.moderation),
+            ...'approve reject hide remove restore feature unfeature pin unpin lock unlock archive'
+              .split(' ')
+              .map((action) => 'quick.' + action),
             ...dynamic.notifications,
             ...dynamic.violation,
             'profile.show_avatar',
@@ -140,22 +205,45 @@ if (import.meta.main) {
             'search.kinds.resource',
             'search.kinds.school',
             'search.kinds.post',
+            'compare.browseCourses',
+            'compare.browseTeachers',
+            'resources.batchDownload',
           ]
-        : ['scope.school', 'scope.campus', 'scope.module', 'scope.group_id']),
+        : [
+            'scope.school',
+            'scope.campus',
+            'scope.module',
+            'scope.group_id',
+            ...'academic resources community access platform operations extensions'
+              .split(' ')
+              .map((group) => 'shell.groups.' + group),
+            ...'terms privacy review-faq sso-privacy sso-terms upload-license'
+              .split(' ')
+              .map((slug) => 'legal.documents.' + slug),
+            ...moderationModules(dynamic.moderation).map((name) => 'overview.cards.moderation.' + name),
+            'overview.cards.closures.actionable',
+            'overview.cards.feedback.open',
+            'overview.cards.open_platform.pending_apps',
+            'overview.cards.open_platform.overdue_notices',
+            'overview.cards.teacher_homepage.pending_matches',
+          ]),
       ...dynamic.errors,
       ...dynamic.capabilities,
       ...(tier === 'admin'
         ? [...dynamic.moderation, ...dynamic.policies, ...dynamic.permissions]
         : []),
     ]
+    const english = localeBundle(dir + '/en-US', domains)
     for (const locale of locales) {
       const path = dir + '/' + locale
-      const keys = localeKeys(path, domains)
+      const bundle = locale === 'en-US' ? english : localeBundle(path, domains)
+      checkBareEnglish(locale, bundle, english, path)
+      const keys = new Set(Object.keys(bundle))
       checkStaticKeys(relevant, keys, path)
       for (const k of required) assert(keys.has(k), path + ' missing ' + k)
     }
     console.log(tier, locales.length, 'locales OK')
   }
   assert.deepEqual(diff(), [])
-  console.log('Static, dynamic, placeholder and Han checks passed')
+  console.log('Static, dynamic, placeholder, Han and English checks passed')
 }

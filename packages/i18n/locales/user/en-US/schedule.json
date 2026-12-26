@@ -27,5 +27,8 @@
   "schedule.lessonLabel": "{course}, {day} periods {start}-{end}, location: {location}",
   "schedule.allDays": "All",
   "schedule.periodsRange": "Periods {start}-{end}",
-  "schedule.weeksLabel": "Weeks {weeks}"
+  "schedule.weeksLabel": "Weeks {weeks}",
+  "schedule.nextClassDay": "Next day with classes",
+  "schedule.noUpcoming": "No upcoming classes.",
+  "schedule.nextUnavailable": "We can’t determine your next day of classes right now. Check your schedule."
 }

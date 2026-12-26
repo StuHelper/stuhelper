@@ -24,14 +24,7 @@ NewReview _$NewReviewFromJson(Map<String, dynamic> json) {
       'term_id',
       'title',
     ],
-    requiredKeys: const [
-      'body',
-      'kind',
-      'ratings',
-      'target_id',
-      'target_kind',
-      'term_id',
-    ],
+    requiredKeys: const ['body', 'kind', 'target_id', 'target_kind'],
     disallowNullValues: const [
       'assessment_method',
       'body',
@@ -48,11 +41,11 @@ NewReview _$NewReviewFromJson(Map<String, dynamic> json) {
     ],
   );
   return NewReview(
-    assessmentMethod: json['assessment_method'] as String?,
+    assessmentMethod: NewReview._read_assessmentMethod(
+      json['assessment_method'],
+    ),
     body: json['body'] as String,
-    disclosures: (json['disclosures'] as List<dynamic>?)
-        ?.map((e) => e as String)
-        .toList(),
+    disclosures: NewReview._read_disclosures(json['disclosures']),
     enrollmentStatus: NewReview._read_enrollmentStatus(
       json['enrollment_status'],
     ),
@@ -60,33 +53,37 @@ NewReview _$NewReviewFromJson(Map<String, dynamic> json) {
         ? null
         : NewReview._read_grade(json['grade']),
     kind: NewReview._read_kind(json['kind']),
-    ratings: Ratings.fromJson(json['ratings'] as Map<String, dynamic>),
+    ratings: json['ratings'] == null
+        ? null
+        : Ratings.fromJson(json['ratings'] as Map<String, dynamic>),
     signed: json['signed'] as bool?,
     targetId: json['target_id'] as String,
     targetKind: NewReview._read_targetKind(json['target_kind']),
     teacherIds: (json['teacher_ids'] as List<dynamic>?)
         ?.map((e) => e as String)
         .toList(),
-    termId: json['term_id'] as String,
+    termId: json['term_id'] as String?,
     title: json['title'] as String?,
   );
 }
 
 Map<String, dynamic> _$NewReviewToJson(NewReview instance) => <String, dynamic>{
-  'assessment_method': ?instance.assessmentMethod,
+  'assessment_method': ?NewReview._write_assessmentMethod(
+    instance.assessmentMethod,
+  ),
   'body': instance.body,
-  'disclosures': ?instance.disclosures,
+  'disclosures': ?NewReview._write_disclosures(instance.disclosures),
   'enrollment_status': ?NewReview._write_enrollmentStatus(
     instance.enrollmentStatus,
   ),
   if (instance.grade case final $value?)
     'grade': NewReview._write_grade($value),
   'kind': ?NewReview._write_kind(instance.kind),
-  'ratings': instance.ratings.toJson(),
+  'ratings': ?instance.ratings?.toJson(),
   'signed': ?instance.signed,
   'target_id': instance.targetId,
   'target_kind': ?NewReview._write_targetKind(instance.targetKind),
   'teacher_ids': ?instance.teacherIds,
-  'term_id': instance.termId,
+  'term_id': ?instance.termId,
   'title': ?instance.title,
 };

@@ -239,5 +239,14 @@
   "academic.offerings.added": "時間割に追加しました。",
   "academic.offerings.removed": "時間割から削除しました。",
   "academic.offerings.alreadyEnrolled": "この講義は今学期の時間割に既に登録されています。",
-  "academic.offerings.syncedLocked": "自動同期された履修記録は手動で削除できません。"
+  "academic.offerings.syncedLocked": "自動同期された履修記録は手動で削除できません。",
+  "academic.review.savedWithdrawal": "変更を保存しました。評価は取り下げたままです。",
+  "academic.review.verifiedTeacher": "認証済み教員",
+  "academic.review.republish": "再公開する",
+  "academic.review.requestWithdrawal": "取り下げを申請する",
+  "academic.review.requestWithdrawalConfirm": "ご自身で取り下げられる期限を過ぎています。取り下げを申請しますか？承認されるまで評価は公開されます。",
+  "academic.teacherNotes.confirmDelete": "この授業の担当教員として公開した案内を削除しますか？",
+  "academic.review.saveWithdrawn": "取り下げた評価を保存",
+  "academic.review.republishConfirm": "取り下げた評価をもう一度送信しますか？",
+  "academic.review.deleteConfirm": "この評価または返信を削除しますか？"
 }

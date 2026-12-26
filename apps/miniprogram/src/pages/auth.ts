@@ -1,7 +1,8 @@
 import { HttpError } from '@stuhelper/client-core'
 import { screen } from '../runtime/page'
 import { api, login } from '../runtime/http'
-import { go } from '../runtime/routes'
+import { miniProgramExtensions } from '../runtime/extensions'
+import { go, menu } from '../runtime/routes'
 import { session } from '../runtime/session'
 
 Page(
@@ -25,6 +26,9 @@ Page(
       async load() {
         session.capabilities = (await api().GET('/api/v1/system/capabilities')).data?.enabled ?? []
         set({
+          entries: menu(
+            miniProgramExtensions().flatMap((ext) => (ext.authEntries ?? []).map((e) => e.route)),
+          ),
           wechat: session.capabilities.includes('auth.wechat_mp'),
           local: session.capabilities.includes('auth.local'),
         })

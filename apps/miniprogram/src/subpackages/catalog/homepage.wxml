@@ -1,0 +1,36 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <view class="stack" wx:if="{{active}}">
+    <include src="../../components/status.wxml"/>
+    <text wx:if="{{model.schools.length}}">{{msg['catalog.school']}}</text>
+    <t-cell wx:for="{{model.schools}}" wx:key="slug" title="{{item.name}}" arrow data-action="school" data-slug="{{item.slug}}" bind:tap="act"/>
+    <view wx:if="{{model.manage}}" class="card">
+      <text class="title">{{msg['teacherHomepage.manageTitle']}}</text>
+      <text>{{msg['teacherHomepage.manageIntro']}}</text>
+      <t-radio-group options="{{model.kinds}}" value="{{form.kind}}" data-field="kind" bind:change="change"/>
+      <block wx:if="{{form.kind!=='hide'}}">
+        <t-radio-group options="{{model.fields}}" value="{{form.field}}" data-field="field" bind:change="change"/>
+        <t-cell title="{{msg['teacherHomepage.fieldHide']}}"><t-switch slot="note" value="{{flags.hidden}}" data-field="hidden" bind:change="change"/></t-cell>
+        <t-textarea wx:if="{{!flags.hidden}}" autosize value="{{form.value}}" placeholder="{{msg['teacherHomepage.fieldOverride']}}" data-field="value" bind:change="change"/>
+        <t-button data-action="add" bind:tap="act" size="small">{{msg['teacherHomepage.addRule']}}</t-button>
+        <t-cell wx:for="{{model.rules}}" wx:key="index" title="{{msg['teacherHomepage.fields.'+item.field.field]}}" description="{{item.hidden?msg['teacherHomepage.fieldHide']:item.override.text}}" note="{{msg['common.remove']}}" data-action="remove" data-index="{{index}}" bind:tap="act"/>
+        <t-button data-action="photo" bind:tap="act" size="small">{{msg['teacherHomepage.uploadPhoto']}}</t-button>
+        <text wx:if="{{model.photo}}">{{msg['teacherHomepage.photoUploaded']}}</text>
+      </block>
+      <t-textarea autosize maxlength="500" value="{{form.reason}}" placeholder="{{msg['teacherHomepage.reason']}}" data-field="reason" bind:change="change"/>
+      <t-textarea autosize value="{{form.note}}" placeholder="{{msg['teacherHomepage.note']}}" data-field="note" bind:change="change"/>
+      <t-button data-action="apply" bind:tap="act" theme="primary">{{msg['teacherHomepage.submitRequest']}}</t-button>
+      <text class="title">{{msg['teacherHomepage.myRequests']}}</text>
+      <text wx:for="{{model.requests}}" wx:key="id">{{item.ticket_no}} · {{msg['teacherHomepage.requestStates.'+item.state]}} · {{item.decision_reason}}</text>
+    </view>
+    <view wx:if="{{model.visible}}" class="card">
+      <text class="title">{{msg['teacherHomepage.complaintTitle']}}</text>
+      <t-radio-group options="{{model.categories}}" value="{{form.category}}" data-field="category" bind:change="change"/>
+      <t-textarea autosize maxlength="500" value="{{form.complaint}}" placeholder="{{msg['academic.review.reason']}}" data-field="complaint" bind:change="change"/>
+      <t-button data-action="complain" bind:tap="act" size="small">{{msg['teacherHomepage.complaint']}}</t-button>
+    </view>
+    <text wx:if="{{model.visible===false && !model.manage}}">{{msg['teacherHomepage.hiddenNotice']}}</text>
+    <include src="../../components/feedback.wxml"/>
+  </view>
+</view>

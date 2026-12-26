@@ -518,7 +518,7 @@ export class HttpClient {
     if (epoch !== this.sessionEpoch) throw new DOMException('Session changed', 'AbortError')
     return data
   }
-  async preview(path: string, abort: AbortSignal) {
+  async preview(path: string, abort: AbortSignal, onForbidden?: () => void) {
     const session = this.binarySignal
     const signal = AbortSignal.any([abort, session])
     const url = this.safeURL(
@@ -549,6 +549,8 @@ export class HttpClient {
       if (session.aborted) session.throwIfAborted()
       const cancelled = abort.aborted
       const handled = this.handleErrorHeaders(response)
+      // Session recovery can remount the preview before the error body arrives.
+      if (response.status === 403 && !signal.aborted) onForbidden?.()
       // A synchronous consumer may abort its own controller in response to clear().
       const cancelledByClear = !cancelled && abort.aborted
       const code = await problemCode(response)
@@ -697,15 +699,18 @@ export class HttpClient {
         if (read && expectedCache !== this.cacheEpoch)
           throw new DOMException('Session changed', 'AbortError')
       }
-      const baseSignal = querySignal ?? request.signal
       const requestAbort = new AbortController()
       const abortRequest = () =>
         requestAbort.abort(new DOMException('Session changed', 'AbortError'))
       if (sessionSignal.aborted) abortRequest()
       else sessionSignal.addEventListener('abort', abortRequest, { once: true })
       const detachSession = () => sessionSignal.removeEventListener('abort', abortRequest)
-      const signal = baseSignal
-        ? AbortSignal.any([requestAbort.signal, baseSignal])
+      // The query may be cancelled by its own 403 purge. Keep its cancellation
+      // detachable from the session signal until we know the response status.
+      if (querySignal?.aborted) abortRequest()
+      else querySignal?.addEventListener('abort', abortRequest, { once: true })
+      const signal = !querySignal && request.signal
+        ? AbortSignal.any([requestAbort.signal, request.signal])
         : requestAbort.signal
       const send = () => {
         checkEpoch()
@@ -781,20 +786,25 @@ export class HttpClient {
                 .map((c) => c.client.getQueryCache().find({ queryKey: c.queryKey }))
                 .filter((q): q is NonNullable<typeof q> => !!q)
             : []
-        const denial = denied.length ? new HttpError(403, 'forbidden', true) : undefined
-        if (denial)
+        const meta = problemMeta(response)
+        const denial = denied.length ? new HttpError(403, 'forbidden', true, meta) : undefined
+        if (denial) {
+          // Purge immediately, but let the problem body refine the inline error.
+          // Ending the session still aborts the read.
+          querySignal?.removeEventListener('abort', abortRequest)
           for (const q of denied) {
             q.setState({ data: undefined, status: 'error', error: denial })
             const onDenied = q.meta?.onDenied
             if (typeof onDenied === 'function') onDenied(denial, q.queryKey)
           }
+        }
         const handled = this.handleErrorHeaders(response)
         const errorSession = this.sessionEpoch
         const errorCache = this.cacheEpoch
         try {
           const code = await problemCode(response)
-          const meta = problemMeta(response)
-          checkEpoch(errorSession, errorCache)
+          if (denial) checkSession(errorSession)
+          else checkEpoch(errorSession, errorCache)
           const error = new HttpError(response.status, code, handled, meta)
           if (denial)
             for (const q of denied)

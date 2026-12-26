@@ -406,3 +406,65 @@ it('revokes authorized apps with grant_id and retries uncertain failures cleanly
     '01944000-0000-7000-8000-00000000a101',
   ])
 })
+
+it('withdraws one scope without accidentally revoking the whole grant', async () => {
+  const urls: URL[] = []
+  vi.stubGlobal('fetch', async (r: Request) => {
+    const url = new URL(r.url)
+    if (url.pathname.endsWith('/auth/session'))
+      return Response.json({ id: 'u1', username: 'alice', display_name: 'Alice', grants: [], permissions: [] })
+    if (r.method === 'DELETE') {
+      urls.push(url)
+      return new Response(null, { status: 204 })
+    }
+    if (url.pathname.endsWith('/me/oauth-grants'))
+      return Response.json([{ ...makeApp(), app_id: 'app', grant_id: 'grant', app_state: 'active',
+        scopes: urls.length ? ['catalog:read'] : ['profile:read', 'catalog:read'] }])
+    return Response.json({})
+  })
+  const { host } = mountView('/me/apps', '/me/apps', AuthorizedAppsView, 'openPlatform.authorizedApps.title')
+  await vi.waitFor(() => expect(host.querySelectorAll('.tag button')).toHaveLength(2))
+  host.querySelector<HTMLButtonElement>('.tag button')!.click()
+  await vi.waitFor(() => expect(host.querySelectorAll('.tag button')).toHaveLength(0))
+  expect(urls).toHaveLength(1)
+  expect(urls[0].searchParams.get('grant_id')).toBe('grant')
+  expect(urls[0].searchParams.getAll('scopes')).toEqual(['profile:read'])
+})
+
+it.each(['public', 'confidential'])('acknowledges deletion notices for %s clients in order', async (client_type) => {
+  const app = makeApp({ client_type })
+  const notice = {
+    id: 'notice', app_id: app.id, acknowledgement: 'pending', ack_note: '',
+    scopes: ['profile:read'], user_ref: 'pairwise-subject', reason: 'revocation',
+    created_at: '2026-02-01T00:00:00Z',
+  }
+  const transitions: string[] = []
+  vi.stubGlobal('fetch', async (r: Request) => {
+    const { pathname } = new URL(r.url)
+    if (pathname.endsWith('/auth/session'))
+      return Response.json({ id: 'u1', username: 'alice', display_name: 'Alice', grants: [], permissions: [] })
+    if (pathname.endsWith('/me/developer-apps')) return Response.json({ items: [app] })
+    if (pathname.endsWith('/' + app.id + '/notices')) return Response.json({ items: [notice] })
+    if (pathname.endsWith('/' + app.id + '/notices/notice/acknowledge') && r.method === 'POST') {
+      notice.acknowledgement = (await r.json()).acknowledgement
+      transitions.push(notice.acknowledgement)
+      return Response.json(notice)
+    }
+    return Response.json({})
+  })
+  const { host } = mountView('/developers', '/developers', DeveloperAppsView, 'openPlatform.developers.title')
+  await vi.waitFor(() => expect(host.querySelector('article .op-actions button')).toBeTruthy())
+  host.querySelector<HTMLButtonElement>('article .op-actions button')!.click()
+  const actions = () => document.querySelectorAll<HTMLButtonElement>('[role=dialog] article .op-actions button')
+  await vi.waitFor(() => expect(document.body.textContent).toContain('pairwise-subject'))
+  for (const [index, count] of [2, 2, 1].entries()) {
+    await vi.waitFor(() => {
+      expect(actions()).toHaveLength(count)
+      expect(actions()[0].disabled).toBe(false)
+    })
+    actions()[0].click()
+    await vi.waitFor(() => expect(transitions).toHaveLength(index + 1))
+  }
+  await vi.waitFor(() => expect(actions()).toHaveLength(0))
+  expect(transitions).toEqual(['received', 'retention_exception', 'deleted'])
+})

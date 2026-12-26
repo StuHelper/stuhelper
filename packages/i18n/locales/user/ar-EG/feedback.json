@@ -24,5 +24,7 @@
   "feedback.states.new": "جديدة",
   "feedback.states.processing": "قيد المعالجة",
   "feedback.states.resolved": "تم الحل",
-  "feedback.states.spam": "مزعج"
+  "feedback.states.spam": "مزعج",
+  "feedback.attachmentRejected": "لم يجتز المرفق الفحص.",
+  "feedback.attachmentUnavailable": "لا يمكن تنزيل هذا المرفق حاليًا."
 }

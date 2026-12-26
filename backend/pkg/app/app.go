@@ -316,6 +316,13 @@ func ResolveLegalVersion(ctx context.Context, tx Tx, slug string) (EffectiveLega
 	return legal.ResolveLegalVersion(ctx, tx, slug)
 }
 
+// StoreProfileAvatar stages an immutable, user-owned avatar. Call it before
+// opening the transaction that passes the asset ID to ApplyProfileCandidate.
+// Unused assets expire through the normal media cleanup job.
+func StoreProfileAvatar(ctx context.Context, a *API, userID, filename string, data []byte) (string, error) {
+	return appcore.StoreProfileAvatar(ctx, a, userID, filename, data)
+}
+
 func ApplyProfileCandidate(ctx context.Context, tx Tx, userID string, c ProfileCandidate) (int32, error) {
 	return identity.ApplyProfileCandidate(ctx, tx, userID, c)
 }

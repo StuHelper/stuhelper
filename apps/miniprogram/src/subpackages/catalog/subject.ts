@@ -1,9 +1,13 @@
 import { screen, pagination, favorite } from '../../runtime/page'
 import { api, mutation } from '../../runtime/http'
 import type { Schema } from '../../runtime/session'
+import { reviewExpansion } from './actions'
 
 function stripTags(html?: string) {
-  return (html ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+  return (html ?? '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
 }
 
 Page(
@@ -76,7 +80,46 @@ Page(
         v.set({ offerings: [] })
       }
     }
+    const courseParams = () => ({ path: { school, short_code: shortCode } })
+    let editable = false
+    async function loadNotes() {
+      const { data } = await api().GET(
+        '/api/v1/schools/{school}/courses/{short_code}/teacher-notes',
+        { params: courseParams() },
+      )
+      editable = !!data?.can_edit
+      const mine = data?.items.find((n) => n.mine && n.teacher_id === data.editable_teacher_id)
+      v.set({ teacherNotes: data?.items ?? [], editable, hasNote: !!mine })
+      v.fill({
+        assessment: mine?.assessment || '',
+        references: mine?.references_text || '',
+        hours: mine?.office_hours || '',
+      })
+    }
     return {
+      async note() {
+        if (!editable) return
+        if (![v.form.assessment, v.form.references, v.form.hours].some((value) => value?.trim()))
+          return v.done('error.invalid')
+        await api().PUT('/api/v1/schools/{school}/courses/{short_code}/teacher-notes', {
+          params: courseParams(),
+          body: {
+            assessment: v.form.assessment,
+            references_text: v.form.references,
+            office_hours: v.form.hours,
+          },
+        })
+        v.done('academic.teacherNotes.saved')
+        await loadNotes()
+      },
+      async deleteNote() {
+        if (!editable) return
+        await api().DELETE('/api/v1/schools/{school}/courses/{short_code}/teacher-notes', {
+          params: courseParams(),
+        })
+        v.done('academic.teacherNotes.deleted')
+        await loadNotes()
+      },
       async load() {
         const data =
           kind === 'course'
@@ -87,39 +130,32 @@ Page(
         school = data.school.slug
         shortCode = subject.short_code
         revealContacts = false
-        let teacherNotes: {
-          id: string
-          teacher_name: string
-          assessment: string
-          references_text: string
-          office_hours: string
-        }[] = []
         if (kind === 'course') {
-          try {
-            const notesRes = await api().GET(
-              '/api/v1/schools/{school}/courses/{short_code}/teacher-notes',
-              {
-                params: { path: { school, short_code: subject.short_code } },
-              },
-            )
-            teacherNotes = notesRes.data?.items ?? []
-          } catch {
-            teacherNotes = []
-          }
+          await api()
+            .POST('/api/v1/schools/{school}/courses/{short_code}/visit', {
+              params: { path: { school, short_code: shortCode }, ...mutation() },
+              signal: v.signal,
+            })
+            .catch(() => undefined)
         }
         v.set({
           kind,
           subject,
           school: data.school,
-          teacherNotes,
           offerings: [],
           homepage: null,
           homepagePhoto: '',
           links: 'course' in data ? data.teachers : data.courses,
         })
-        await Promise.all([loadOfferings(), loadHomepage(), list()])
+        await Promise.all([
+          loadOfferings(),
+          loadHomepage(),
+          list(),
+          kind === 'course' ? loadNotes() : undefined,
+        ])
       },
       more: () => list(true),
+      toggleReview: reviewExpansion(v),
       async toggleContacts() {
         revealContacts = !revealContacts
         await loadHomepage()

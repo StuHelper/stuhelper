@@ -85,6 +85,7 @@ type CoreCommunityPost struct {
 	PublishedAt        pgtype.Timestamptz `json:"published_at"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+	RemovedAt          pgtype.Timestamptz `json:"removed_at"`
 }
 
 type CoreCommunityPostImage struct {
@@ -541,6 +542,9 @@ type CoreReviewHistory struct {
 	State            string             `json:"state"`
 	ChangeOrigin     string             `json:"change_origin"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	TargetID         pgtype.UUID        `json:"target_id"`
+	TermID           pgtype.UUID        `json:"term_id"`
+	TeacherIds       []pgtype.UUID      `json:"teacher_ids"`
 }
 
 type CoreReviewTargetStat struct {
@@ -549,6 +553,7 @@ type CoreReviewTargetStat struct {
 	TargetID          pgtype.UUID `json:"target_id"`
 	ReviewCount       int32       `json:"review_count"`
 	RecommendationSum int32       `json:"recommendation_sum"`
+	RatedCount        int32       `json:"rated_count"`
 }
 
 type CoreReviewTeacher struct {
@@ -1463,44 +1468,72 @@ type PlatformLegalVariable struct {
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
+type PlatformModerationAppealMessage struct {
+	ID        pgtype.UUID        `json:"id"`
+	TaskID    pgtype.UUID        `json:"task_id"`
+	Body      string             `json:"body"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
 type PlatformModerationDecision struct {
-	ID             pgtype.UUID        `json:"id"`
-	TaskID         pgtype.UUID        `json:"task_id"`
-	SchoolID       pgtype.UUID        `json:"school_id"`
-	Module         string             `json:"module"`
-	ContentKind    string             `json:"content_kind"`
-	TargetID       pgtype.UUID        `json:"target_id"`
-	TargetRevision int32              `json:"target_revision"`
-	Action         string             `json:"action"`
-	Category       string             `json:"category"`
-	Reason         string             `json:"reason"`
-	ActorID        pgtype.UUID        `json:"actor_id"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	ID              pgtype.UUID        `json:"id"`
+	TaskID          pgtype.UUID        `json:"task_id"`
+	SchoolID        pgtype.UUID        `json:"school_id"`
+	Module          string             `json:"module"`
+	ContentKind     string             `json:"content_kind"`
+	TargetID        pgtype.UUID        `json:"target_id"`
+	TargetRevision  int32              `json:"target_revision"`
+	Action          string             `json:"action"`
+	Category        string             `json:"category"`
+	Reason          string             `json:"reason"`
+	ActorID         pgtype.UUID        `json:"actor_id"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	AppliedRevision pgtype.Int4        `json:"applied_revision"`
+	Adverse         bool               `json:"adverse"`
+}
+
+type PlatformModerationRule struct {
+	ID          pgtype.UUID `json:"id"`
+	SchoolSlug  pgtype.Text `json:"school_slug"`
+	ContentKind string      `json:"content_kind"`
+	Action      string      `json:"action"`
+	Revision    int32       `json:"revision"`
 }
 
 type PlatformModerationTask struct {
-	ID             pgtype.UUID        `json:"id"`
-	SearchText     string             `json:"search_text"`
-	TicketNo       string             `json:"ticket_no"`
-	SchoolID       pgtype.UUID        `json:"school_id"`
-	CampusID       pgtype.UUID        `json:"campus_id"`
-	Module         string             `json:"module"`
-	ContentKind    string             `json:"content_kind"`
-	TargetID       pgtype.UUID        `json:"target_id"`
-	TargetRevision int32              `json:"target_revision"`
-	ReporterID     pgtype.UUID        `json:"reporter_id"`
-	State          string             `json:"state"`
-	Category       string             `json:"category"`
-	Reason         string             `json:"reason"`
-	Payload        []byte             `json:"payload"`
-	DecisionAction string             `json:"decision_action"`
-	DecisionReason string             `json:"decision_reason"`
-	DecidedBy      pgtype.UUID        `json:"decided_by"`
-	DecidedAt      pgtype.Timestamptz `json:"decided_at"`
-	Revision       int32              `json:"revision"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
-	GroupID        string             `json:"group_id"`
+	ID               pgtype.UUID        `json:"id"`
+	SearchText       string             `json:"search_text"`
+	TicketNo         string             `json:"ticket_no"`
+	SchoolID         pgtype.UUID        `json:"school_id"`
+	CampusID         pgtype.UUID        `json:"campus_id"`
+	Module           string             `json:"module"`
+	ContentKind      string             `json:"content_kind"`
+	TargetID         pgtype.UUID        `json:"target_id"`
+	TargetRevision   int32              `json:"target_revision"`
+	ReporterID       pgtype.UUID        `json:"reporter_id"`
+	State            string             `json:"state"`
+	Category         string             `json:"category"`
+	Reason           string             `json:"reason"`
+	Payload          []byte             `json:"payload"`
+	DecisionAction   string             `json:"decision_action"`
+	DecisionReason   string             `json:"decision_reason"`
+	DecidedBy        pgtype.UUID        `json:"decided_by"`
+	DecidedAt        pgtype.Timestamptz `json:"decided_at"`
+	Revision         int32              `json:"revision"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+	AppealDecisionID pgtype.UUID        `json:"appeal_decision_id"`
+	GroupID          string             `json:"group_id"`
+}
+
+type PlatformModerationTerm struct {
+	ID          pgtype.UUID `json:"id"`
+	SchoolSlug  pgtype.Text `json:"school_slug"`
+	ContentKind string      `json:"content_kind"`
+	Term        string      `json:"term"`
+	MatchMode   string      `json:"match_mode"`
+	Action      string      `json:"action"`
+	Revision    int32       `json:"revision"`
 }
 
 type PlatformOauthApp struct {

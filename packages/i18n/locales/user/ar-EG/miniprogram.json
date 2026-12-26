@@ -1,5 +1,9 @@
 {
   "mp.bind": "رمز ربط WeChat (اختياري)",
   "mp.previous": "السابق",
-  "mp.skip": "تخطّي"
+  "mp.skip": "تخطّي",
+  "mp.exportFile": "تصدير الملف",
+  "mp.receipt": "الرقم المرجعي لطلب المراجعة",
+  "mp.upvote": "أوافق",
+  "mp.downvote": "لا أوافق"
 }

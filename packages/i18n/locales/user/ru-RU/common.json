@@ -47,5 +47,6 @@
   "common.save": "Сохранить",
   "common.delete": "Удалить",
   "common.remove": "Убрать",
-  "capability.overview": "Обзор"
+  "capability.overview": "Обзор",
+  "common.taskReceipt": "Сохраните указанный выше номер обращения. Результат проверки придёт в сообщении."
 }

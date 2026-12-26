@@ -130,7 +130,7 @@ func (q *Queries) DeleteUserIdentities(ctx context.Context, uid string) error {
 
 const expiredClosures = `-- name: ExpiredClosures :many
 SELECT id::text AS id FROM identity.users
-WHERE status='closing' AND closure_effective_at <= now()
+WHERE status='closing' AND closure_effective_at <= now() AND closure_blocked_at IS NULL
 AND id > $1::text::uuid ORDER BY id LIMIT 50
 `
 

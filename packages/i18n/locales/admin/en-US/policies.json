@@ -17,6 +17,8 @@
   "policy.account.closure_cooling_days.description": "Days before an account is closed (1 to 90)",
   "policy.profile.username_change_cooldown_days.title": "Username change interval",
   "policy.profile.username_change_cooldown_days.description": "Minimum number of days between username changes (0 to 365)",
+  "policy.reviews.low_score_fold_threshold.title": "Low-score review threshold",
+  "policy.reviews.low_score_fold_threshold.description": "Collapse published reviews by default when upvotes minus downvotes are at or below this value (−100 to −1).",
   "policy.reviews.min_reviews_for_rating.title": "Minimum reviews for a recommendation",
   "policy.reviews.min_reviews_for_rating.description": "Show a recommendation once this many reviews are published (1–50).",
   "policy.reviews.edit_window_minutes.title": "Review editing window",

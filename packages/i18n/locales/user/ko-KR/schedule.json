@@ -27,5 +27,8 @@
   "schedule.lessonLabel": "{course}, {day} {start}-{end}교시, 강의실: {location}",
   "schedule.allDays": "전체",
   "schedule.periodsRange": "{start}-{end}교시",
-  "schedule.weeksLabel": "{weeks}주"
+  "schedule.weeksLabel": "{weeks}주",
+  "schedule.nextClassDay": "다음 수업일",
+  "schedule.noUpcoming": "예정된 수업이 없습니다.",
+  "schedule.nextUnavailable": "현재 다음 수업일을 확인할 수 없습니다. 시간표를 확인해 주세요."
 }

@@ -1,6 +1,7 @@
 package feedback
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -278,10 +279,10 @@ func (e *Extension) Register(a *app.API) {
 	app.Register(a, op("POST", "/api/v1/feedback/tickets", "createFeedbackTicket"), memberWrite, func(ctx context.Context, in *struct {
 		Key  string `header:"Idempotency-Key" required:"true" minLength:"1" maxLength:"128"`
 		Body struct {
-			Category       string   `json:"category" enum:"general,bug,suggestion,appeal,abuse,other"`
-			Subject        string   `json:"subject" minLength:"1" maxLength:"200"`
-			Body           string   `json:"body" minLength:"1" maxLength:"20000"`
-			MediaAssetIDs  []string `json:"media_asset_ids,omitempty" maxItems:"5" uniqueItems:"true"`
+			Category      string   `json:"category" enum:"general,bug,suggestion,appeal,abuse,other"`
+			Subject       string   `json:"subject" minLength:"1" maxLength:"200"`
+			Body          string   `json:"body" minLength:"1" maxLength:"20000"`
+			MediaAssetIDs []string `json:"media_asset_ids,omitempty" maxItems:"5" uniqueItems:"true"`
 		}
 	}) (*out[MemberFeedbackDetail], error) {
 		subject := strings.TrimSpace(in.Body.Subject)
@@ -553,12 +554,34 @@ func (e *Extension) Register(a *app.API) {
 		app.ResourceID
 		AttID string `path:"att_id" format:"uuid"`
 	}) (*attachment.StreamResponse, error) {
-		if e.Storage == nil {
-			return nil, app.NotFound()
-		}
-		row, err := a.Queries().GetFeedbackAttachmentBlob(ctx, sqlc.GetFeedbackAttachmentBlobParams{TicketID: in.ID, AttID: in.AttID})
+		var row sqlc.GetFeedbackAttachmentBlobRow
+		var data []byte
+		err := pgx.BeginTxFunc(ctx, a.Pool(), pgx.TxOptions{AccessMode: pgx.ReadOnly, IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
+			if _, err := app.AuthorizeInTx(ctx, tx, readPermission, app.GlobalScope, attOp.OperationID); err != nil {
+				return err
+			}
+			var err error
+			row, err = sqlc.New(tx).GetFeedbackAttachmentBlob(ctx, sqlc.GetFeedbackAttachmentBlobParams{TicketID: in.ID, AttID: in.AttID})
+			if err != nil || row.BlobID != "" {
+				return err
+			}
+			data, err = a.ReadFeedbackAttachment(ctx, tx, row.TicketID, row.ID)
+			if err == nil && int64(len(data)) != row.SizeBytes {
+				return io.ErrUnexpectedEOF
+			}
+			return err
+		})
 		if err != nil {
 			return nil, app.ResourceError(err)
+		}
+		if row.BlobID == "" {
+			return attachment.StreamNoRange(row.Filename, "application/octet-stream", false, row.SizeBytes, func(w io.Writer) error {
+				_, err := io.Copy(w, bytes.NewReader(data))
+				return err
+			}), nil
+		}
+		if e.Storage == nil {
+			return nil, app.NotFound()
 		}
 		f, err := e.Storage.OpenBlob(ctx, a.Pool(), row.BlobID)
 		if errors.Is(err, objectstore.ErrNotFound) {
@@ -649,7 +672,8 @@ func (e *Extension) Register(a *app.API) {
 		app.ResourceID
 		Key  string `header:"Idempotency-Key" required:"true" minLength:"1" maxLength:"128"`
 		Body struct {
-			Body string `json:"body" minLength:"1" maxLength:"20000"`
+			Body             string `json:"body" minLength:"1" maxLength:"20000"`
+			ReplyToMessageID string `json:"reply_to_message_id,omitempty" format:"uuid"`
 			app.ReasonInput
 		}
 	}) (*out[FeedbackMessage], error) {
@@ -697,6 +721,19 @@ func (e *Extension) Register(a *app.API) {
 				return gerr
 			}
 
+			if ticket.State == "spam" {
+				return app.Conflict()
+			}
+			replyTo := ticket.ExternalMessageID
+			if in.Body.ReplyToMessageID != "" {
+				if ticket.Source != "email" {
+					return app.Invalid()
+				}
+				replyTo, err = q.FeedbackInboundMessage(ctx, sqlc.FeedbackInboundMessageParams{Ticket: ticket.ID, Message: in.Body.ReplyToMessageID})
+				if err != nil {
+					return err
+				}
+			}
 			if ticket.Source == "email" && !a.HasFeedbackMailHook() {
 				return app.ServerError(ctx, 503, "feedbackMail", errors.New("feedback mail transport not configured"))
 			}
@@ -756,7 +793,7 @@ func (e *Extension) Register(a *app.API) {
 					MessageID: inserted.ID,
 					ToEmail:   ticket.SenderEmail,
 					Subject:   "Re: [" + ticket.TicketNo + "] " + ticket.Subject,
-					InReplyTo: ticket.ExternalMessageID,
+					InReplyTo: replyTo,
 					Body:      body,
 				}
 			}
@@ -778,7 +815,9 @@ func (e *Extension) Register(a *app.API) {
 					state = "unknown"
 				}
 			}
-			if err := a.Queries().UpdateFeedbackMessageDelivery(ctx, sqlc.UpdateFeedbackMessageDeliveryParams{
+			saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			defer cancel()
+			if err := a.Queries().UpdateFeedbackMessageDelivery(saveCtx, sqlc.UpdateFeedbackMessageDeliveryParams{
 				ID:            outbound.MessageID,
 				DeliveryState: state,
 			}); err != nil {

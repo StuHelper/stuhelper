@@ -43,7 +43,7 @@
   "openPlatform.grantTypes.authorization_code": "認可コード + PKCE (S256)",
   "openPlatform.grantTypes.refresh_token": "リフレッシュトークンローテーション",
   "openPlatform.grantTypes.client_credentials": "クライアントクレデンシャル",
-  "openPlatform.webhooks.title": "Webhook",
+  "openPlatform.webhooks.title": "Webhook通知",
   "openPlatform.webhooks.url": "送信先 URL（HTTPS）",
   "openPlatform.webhooks.events": "購読イベント",
   "openPlatform.webhooks.add": "Webhook を追加",
@@ -82,5 +82,18 @@
   "openPlatform.authorizedApps.empty": "連携済みのサードパーティアプリはありません",
   "openPlatform.authorizedApps.revoke": "アクセスを取り消す",
   "openPlatform.authorizedApps.revoked": "アプリのアクセス権を取り消しました",
-  "openPlatform.scopes.schedule:read": "個人の時間割を閲覧"
+  "openPlatform.scopes.schedule:read": "個人の時間割を閲覧",
+  "openPlatform.authorizedApps.revokeScope": "「{scope}」の権限を取り消す",
+  "openPlatform.authorizedApps.revokeOne": "この権限を取り消す",
+  "openPlatform.authorizedApps.scopeRevoked": "この権限を取り消しました。",
+  "openPlatform.notices.title": "データ削除通知と受領確認",
+  "openPlatform.notices.empty": "データ削除通知はまだありません。",
+  "openPlatform.notices.pending": "確認待ち",
+  "openPlatform.notices.received": "受領済み",
+  "openPlatform.notices.retention_exception": "例外として保持",
+  "openPlatform.notices.deleted": "削除済み",
+  "openPlatform.notices.note": "受領確認の備考（任意）",
+  "openPlatform.authorizedApps.partial": "選択した権限を取り消す",
+  "openPlatform.authorizedApps.partialConfirm": "次の権限だけを取り消しますか？",
+  "openPlatform.authorizedApps.fullConfirm": "このアプリの権限をすべて取り消しますか？"
 }

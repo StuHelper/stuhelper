@@ -23,7 +23,7 @@ type Writer struct {
 
 func (w Writer) Lock(ctx context.Context, id, code string, admin bool) (Review, error) {
 	r, err := decode[Review](w.Q.LockReview(ctx, sqlc.LockReviewParams{Uid: w.UID, Admin: admin, ID: id, Code: code}))
-	if r.Kind == "reply" {
+	if r.Kind != "course" {
 		r.Ratings = nil
 	}
 	return r, err
@@ -50,11 +50,19 @@ func (w Writer) Create(ctx context.Context, school string, in NewReview) (Review
 }
 
 func (w Writer) CreateWithSync(ctx context.Context, school string, in NewReview, syncRes *appcore.EnrollmentSyncResult) (Review, error) {
-	if (in.Kind == "course") != (in.TargetKind == "course") || !in.valid(false) || in.TermID == "" {
+	r, err := w.prepareRoot(ctx, school, in, syncRes)
+	if err != nil {
+		return Review{}, err
+	}
+	return w.insert(ctx, r, in.ReviewContent)
+}
+
+func (w Writer) prepareRoot(ctx context.Context, school string, in NewReview, syncRes *appcore.EnrollmentSyncResult) (Review, error) {
+	if (in.Kind != "course" && in.Kind != "mentor") || (in.Kind == "course") != (in.TargetKind == "course") || !in.valid(in.Kind) || (in.Kind == "course") != (in.TermID != "") {
 		return Review{}, ErrInvalid
 	}
 	if in.Kind != "course" {
-		if in.EnrollmentStatus != "" {
+		if in.EnrollmentStatus != "" || len(in.TeacherIDs) != 0 {
 			return Review{}, ErrInvalid
 		}
 	} else {
@@ -74,8 +82,10 @@ func (w Writer) CreateWithSync(ctx context.Context, school string, in NewReview,
 			return Review{}, prob
 		}
 	}
-	if prob := appcore.CheckReadingRequired(ctx, w.Q, w.UID, "review-faq"); prob != nil {
-		return Review{}, prob
+	if in.Kind == "course" {
+		if prob := appcore.CheckReadingRequired(ctx, w.Q, w.UID, "review-faq"); prob != nil {
+			return Review{}, prob
+		}
 	}
 	if _, err := w.Q.LockSchoolShare(ctx, school); err != nil {
 		return Review{}, err
@@ -87,15 +97,16 @@ func (w Writer) CreateWithSync(ctx context.Context, school string, in NewReview,
 	if err != nil {
 		return Review{}, err
 	}
+	if err := w.checkDisclosure(ctx, target.SchoolID, in.ReviewContent); err != nil {
+		return Review{}, err
+	}
 	if in.TeacherIDs == nil {
 		in.TeacherIDs = []string{}
 	}
-	valid, err := w.Q.ReviewReferences(ctx, sqlc.ReviewReferencesParams{Sid: target.SchoolID, Teachers: in.TeacherIDs, Term: in.TermID})
-	if err != nil {
-		return Review{}, err
-	}
-	if !valid {
-		return Review{}, ErrInvalid
+	if in.Kind == "course" {
+		if err := w.validateOffering(ctx, target.SchoolID, target.ID, in.TermID, in.TeacherIDs); err != nil {
+			return Review{}, err
+		}
 	}
 	var enrollStatus string
 	var enrollVerified bool
@@ -105,8 +116,8 @@ func (w Writer) CreateWithSync(ctx context.Context, school string, in NewReview,
 			return Review{}, err
 		}
 	}
-	return w.insert(ctx, Review{Kind: in.Kind, School: school, SchoolID: target.SchoolID, CampusID: target.CampusID, TargetKind: in.TargetKind,
-		TargetID: target.ID, TeacherIDs: in.TeacherIDs, TermID: in.TermID, EnrollmentStatus: enrollStatus, EnrollmentVerified: enrollVerified}, in.ReviewContent)
+	return Review{Kind: in.Kind, School: school, SchoolID: target.SchoolID, CampusID: target.CampusID, TargetKind: in.TargetKind,
+		TargetID: target.ID, TeacherIDs: in.TeacherIDs, TermID: in.TermID, EnrollmentStatus: enrollStatus, EnrollmentVerified: enrollVerified}, nil
 }
 
 func (w Writer) Reply(ctx context.Context, code string, in ReviewReply) (Review, error) {
@@ -130,76 +141,58 @@ func (w Writer) Reply(ctx context.Context, code string, in ReviewReply) (Review,
 		}
 		parent = child
 	}
-	action := "reply"
-	var teacherID string
-	if in.TeacherReply {
-		action = "reply_teacher"
-		if !in.Signed {
-			return Review{}, ErrInvalid
-		}
-		if w.api == nil {
-			return Review{}, ErrForbidden
-		}
-		info, err := w.api.VerifiedTeacher(ctx, w.Tx, w.UID, parent.SchoolID)
-		if err != nil {
-			return Review{}, err
-		}
-		if !info.Verified || len(info.TeacherIDs) == 0 {
-			return Review{}, ErrForbidden
-		}
-		if parent.TargetKind == "teacher" {
-			if !slices.Contains(info.TeacherIDs, parent.TargetID) {
-				return Review{}, ErrForbidden
-			}
-			teacherID = parent.TargetID
-		} else {
-			matched, err := w.Q.FindVerifiedCourseTeacher(ctx, sqlc.FindVerifiedCourseTeacherParams{
-				CourseID:   parent.TargetID,
-				SchoolID:   parent.SchoolID,
-				TeacherIds: info.TeacherIDs,
-			})
-			if errors.Is(err, pgx.ErrNoRows) {
-				return Review{}, ErrForbidden
-			}
-			if err != nil {
-				return Review{}, err
-			}
-			teacherID = matched
-		}
+	if in.TeacherReply && !in.Signed {
+		return Review{}, ErrInvalid
 	}
-	if w.api != nil {
-		if prob := w.api.CheckEligibility(ctx, appcore.EligibilityInput{
-			Action:    action,
-			School:    parent.School,
-			Principal: appcore.Current(ctx),
-			Operation: "replyToReview",
-		}); prob != nil {
-			return Review{}, prob
-		}
-	}
-	return w.replyToWithTeacher(ctx, parent, ReviewContent{Body: in.Body, Signed: in.Signed}, in.TeacherReply, teacherID)
+	return w.postReply(ctx, parent, ReviewContent{Body: in.Body, Signed: in.Signed}, in.TeacherReply)
 }
 
 func (w Writer) replyTo(ctx context.Context, parent Review, c ReviewContent) (Review, error) {
-	if w.api != nil {
-		if prob := w.api.CheckEligibility(ctx, appcore.EligibilityInput{
-			Action:    "reply",
-			School:    parent.School,
-			Principal: appcore.Current(ctx),
-			Operation: "replyToReview",
-		}); prob != nil {
-			return Review{}, prob
-		}
-	}
-	return w.replyToWithTeacher(ctx, parent, c, false, "")
+	return w.postReply(ctx, parent, c, false)
 }
 
-func (w Writer) replyToWithTeacher(ctx context.Context, parent Review, c ReviewContent, teacherReply bool, teacherID string) (Review, error) {
-	if !c.valid(true) {
+func (w Writer) replyIdentity(ctx context.Context, parent Review, official bool) (replyIdentity, error) {
+	var id replyIdentity
+	if w.projection != nil {
+		var err error
+		id, err = w.projection.identity(ctx, w.Service, parent)
+		if err != nil {
+			return id, err
+		}
+	}
+	if (official || id.teacher != "") && !id.allowed {
+		return id, ErrForbidden
+	}
+	if id.allowed && parent.TargetKind == "course" {
+		if err := w.validateOffering(ctx, parent.SchoolID, parent.TargetID, parent.TermID, []string{id.teacher}); err != nil {
+			return id, err
+		}
+	}
+	action := "reply"
+	if id.allowed {
+		action = "reply_teacher"
+	}
+	if w.api != nil {
+		if prob := w.api.CheckEligibility(ctx, appcore.EligibilityInput{Action: action, School: parent.School, Principal: appcore.Current(ctx), Operation: "replyToReview"}); prob != nil {
+			return id, prob
+		}
+	}
+	return id, nil
+}
+
+func (w Writer) postReply(ctx context.Context, parent Review, c ReviewContent, official bool) (Review, error) {
+	if !c.valid("reply") {
 		return Review{}, ErrInvalid
 	}
 	if err := w.visible(ctx, parent); err != nil {
 		return Review{}, err
+	}
+	id, err := w.replyIdentity(ctx, parent, official)
+	if err != nil {
+		return Review{}, err
+	}
+	if id.allowed {
+		c.Signed = true
 	}
 	root := parent.RootID
 	if root == "" {
@@ -207,7 +200,7 @@ func (w Writer) replyToWithTeacher(ctx context.Context, parent Review, c ReviewC
 	}
 	return w.insert(ctx, Review{Kind: "reply", School: parent.School, SchoolID: parent.SchoolID, CampusID: parent.CampusID,
 		TargetKind: parent.TargetKind, TargetID: parent.TargetID, TermID: parent.TermID, ParentID: parent.ID, RootID: root,
-		TeacherReply: teacherReply, TeacherID: teacherID}, c)
+		TeacherReply: id.allowed, TeacherID: id.teacher}, c)
 }
 
 func encode(r *Ratings, g *Grade) ([]byte, []byte, error) {
@@ -223,6 +216,17 @@ func encode(r *Ratings, g *Grade) ([]byte, []byte, error) {
 	return ratings, grade, err
 }
 
+func (r Review) policyKind() string {
+	switch r.Kind {
+	case "reply":
+		return "review_reply"
+	case "mentor":
+		return "mentor"
+	default:
+		return "review"
+	}
+}
+
 func (w Writer) insert(ctx context.Context, r Review, c ReviewContent) (Review, error) {
 	policy, err := w.Policy(ctx, r.School)
 	if err != nil {
@@ -232,10 +236,10 @@ func (w Writer) insert(ctx context.Context, r Review, c ReviewContent) (Review, 
 	if err != nil {
 		return Review{}, err
 	}
-	if c.Disclosures == nil {
-		c.Disclosures = []string{}
+	r.State, err = appcore.ScreenContent(ctx, w.Tx, r.School, r.policyKind(), policy.Mode, c.Title, c.Body)
+	if err != nil {
+		return Review{}, err
 	}
-	r.State = policy.Mode
 	r.Revision = 1
 	r.ID, err = number.Insert(ctx, w.Tx, "reviews_short_code_key", number.ShortCode, func(sp pgx.Tx, code string) (string, error) {
 		r.ShortCode, r.Title, r.Body = code, c.Title, c.Body
@@ -243,30 +247,18 @@ func (w Writer) insert(ctx context.Context, r Review, c ReviewContent) (Review, 
 			Kind: r.Kind, TargetKind: r.TargetKind, Target: r.TargetID, Root: r.RootID, Parent: r.ParentID, Term: r.TermID, Uid: w.UID,
 			Signed: c.Signed, TeacherReply: r.TeacherReply, TeacherID: r.TeacherID,
 			EnrollmentStatus: r.EnrollmentStatus, EnrollmentVerified: r.EnrollmentVerified,
-			Title: c.Title, Body: c.Body, Ratings: ratings, Grade: grade, Method: c.AssessmentMethod, Disclosures: c.Disclosures, State: r.State})
+			Title: c.Title, Body: c.Body, Ratings: ratings, Grade: grade, Method: c.AssessmentMethod, Disclosures: disclosureStrings(c.Disclosures), State: r.State})
 	})
 	if err != nil {
-		return Review{}, err
-	}
-	if err = w.Q.InsertReviewHistory(ctx, sqlc.InsertReviewHistoryParams{
-		ReviewID:         r.ID,
-		Revision:         1,
-		Title:            c.Title,
-		Body:             c.Body,
-		Ratings:          ratings,
-		Grade:            grade,
-		AssessmentMethod: c.AssessmentMethod,
-		Disclosures:      c.Disclosures,
-		Signed:           c.Signed,
-		State:            r.State,
-		ChangeOrigin:     "create",
-	}); err != nil {
 		return Review{}, err
 	}
 	if len(r.TeacherIDs) > 0 {
 		if err = w.Q.LinkReviewTeachers(ctx, sqlc.LinkReviewTeachersParams{ID: r.ID, Teachers: r.TeacherIDs}); err != nil {
 			return Review{}, err
 		}
+	}
+	if err = w.Q.InsertReviewHistory(ctx, sqlc.InsertReviewHistoryParams{ReviewID: r.ID, Origin: "create"}); err != nil {
+		return Review{}, err
 	}
 	if r.State == "published" {
 		err = w.adjust(ctx, r, "")
@@ -320,35 +312,16 @@ func (w Writer) adjust(ctx context.Context, r Review, old string) error {
 	return w.Q.AdjustReplies(ctx, sqlc.AdjustRepliesParams{ID: r.RootID, Delta: delta})
 }
 
-func (w Writer) save(ctx context.Context, r Review, old, keepTask string) error {
-	return w.saveWithOrigin(ctx, r, old, keepTask, "edit", "")
-}
-
 func (w Writer) saveWithOrigin(ctx context.Context, r Review, old, keepTask, origin, authorID string) error {
 	ratings, grade, err := encode(r.Ratings, r.Grade)
 	if err != nil {
 		return err
 	}
-	if r.Disclosures == nil {
-		r.Disclosures = []string{}
-	}
-	if err = w.Q.UpdateReview(ctx, sqlc.UpdateReviewParams{ID: r.ID, Title: r.Title, Body: r.Body, Signed: r.Signed, Ratings: ratings,
-		Grade: grade, Method: r.AssessmentMethod, Disclosures: r.Disclosures, State: r.State, Featured: r.Featured, ReasonCode: r.ReasonCode}); err != nil {
+	if err = w.Q.UpdateReview(ctx, sqlc.UpdateReviewParams{ID: r.ID, TeacherID: r.TeacherID, TeacherReply: r.TeacherReply, EnrollmentStatus: r.EnrollmentStatus, EnrollmentVerified: r.EnrollmentVerified, Title: r.Title, Body: r.Body, Signed: r.Signed, Ratings: ratings,
+		Grade: grade, Method: r.AssessmentMethod, Disclosures: disclosureStrings(r.Disclosures), State: r.State, Featured: r.Featured, ReasonCode: r.ReasonCode}); err != nil {
 		return err
 	}
-	if err = w.Q.InsertReviewHistory(ctx, sqlc.InsertReviewHistoryParams{
-		ReviewID:         r.ID,
-		Revision:         r.Revision + 1,
-		Title:            r.Title,
-		Body:             r.Body,
-		Ratings:          ratings,
-		Grade:            grade,
-		AssessmentMethod: r.AssessmentMethod,
-		Disclosures:      r.Disclosures,
-		Signed:           r.Signed,
-		State:            r.State,
-		ChangeOrigin:     origin,
-	}); err != nil {
+	if err = w.Q.InsertReviewHistory(ctx, sqlc.InsertReviewHistoryParams{ReviewID: r.ID, Origin: origin}); err != nil {
 		return err
 	}
 	if err = w.adjust(ctx, r, old); err != nil {
@@ -362,7 +335,7 @@ func (w Writer) saveWithOrigin(ctx context.Context, r Review, old, keepTask, ori
 	}
 	if w.api != nil && r.State != old {
 		switch r.State {
-		case "published", "hidden", "removed", "withdrawn":
+		case "published", "hidden", "removed", "withdrawn", "deleted":
 			aid := authorID
 			if aid == "" {
 				aid = w.UID
@@ -382,7 +355,14 @@ func (w Writer) saveWithOrigin(ctx context.Context, r Review, old, keepTask, ori
 	return nil
 }
 
+func (r Review) inEditWindow(policy Settings) bool {
+	return r.PublishedAt != nil && time.Now().Before(r.PublishedAt.Add(time.Duration(policy.EditMinutes)*time.Minute))
+}
+
 func (w Writer) Edit(ctx context.Context, code string, expected int32, edit EditReview) (Review, error) {
+	if err := w.Q.ShareReviewSchool(ctx, code); err != nil {
+		return Review{}, err
+	}
 	r, err := w.Lock(ctx, "", code, false)
 	if err != nil {
 		return Review{}, err
@@ -402,13 +382,19 @@ func (w Writer) Edit(ctx context.Context, code string, expected int32, edit Edit
 	if err != nil {
 		return Review{}, err
 	}
-	if !time.Now().Before(r.CreatedAt.Add(time.Duration(policy.EditMinutes)*time.Minute)) ||
-		(r.State != "published" && r.State != "pending" && r.State != "flagged") {
+	if r.State != "published" || !r.inEditWindow(policy) {
 		return Review{}, ErrForbidden
 	}
 	if edit == (EditReview{}) {
 		return Review{}, ErrInvalid
 	}
+	if err := w.revise(ctx, &r, edit, policy.Mode, "edit"); err != nil {
+		return Review{}, err
+	}
+	return w.One(ctx, "mine", r.ID, "")
+}
+
+func (r *Review) apply(edit EditReview) error {
 	if edit.Body != nil {
 		r.Body = *edit.Body
 	}
@@ -417,7 +403,7 @@ func (w Writer) Edit(ctx context.Context, code string, expected int32, edit Edit
 	}
 	if edit.Signed != nil {
 		if r.TeacherReply && !*edit.Signed {
-			return Review{}, ErrInvalid
+			return ErrInvalid
 		}
 		r.Signed = *edit.Signed
 	}
@@ -433,34 +419,68 @@ func (w Writer) Edit(ctx context.Context, code string, expected int32, edit Edit
 	if edit.Disclosures != nil {
 		r.Disclosures = *edit.Disclosures
 	}
-	content := ReviewContent{Title: r.Title, Body: r.Body, Ratings: r.Ratings, Grade: r.Grade, AssessmentMethod: r.AssessmentMethod, Disclosures: r.Disclosures}
-	if !content.valid(r.Kind == "reply") {
-		return Review{}, ErrInvalid
+	return nil
+}
+
+// Saving a withdrawal keeps attribution immutable and never extends its lifetime.
+// Republish and edit share validation with the direct publication paths.
+func (w Writer) revise(ctx context.Context, r *Review, edit EditReview, state, origin string) error {
+	if err := r.apply(edit); err != nil {
+		return err
 	}
-	old := r.State
-	if old == "published" {
-		r.State = policy.Mode
+	content := ReviewContent{Title: r.Title, Body: r.Body, Signed: r.Signed, Ratings: r.Ratings, Grade: r.Grade, AssessmentMethod: r.AssessmentMethod, Disclosures: r.Disclosures}
+	if !content.valid(r.Kind) {
+		return ErrInvalid
 	}
-	if err = w.save(ctx, r, old, ""); err != nil {
-		return Review{}, err
-	}
-	if r.State != "published" {
-		r.Revision++
-		if err = w.queueContent(ctx, r); err != nil {
-			return Review{}, err
+	if state != "withdrawn" {
+		screened, err := appcore.ScreenContent(ctx, w.Tx, r.School, r.policyKind(), state, r.Title, r.Body)
+		if err != nil {
+			return err
+		}
+		state = screened
+		if r.Kind == "reply" {
+			parent, err := w.Lock(ctx, r.ParentID, "", false)
+			if err != nil {
+				return err
+			}
+			if err := w.visible(ctx, parent); err != nil {
+				return err
+			}
+			id, err := w.replyIdentity(ctx, parent, r.TeacherReply)
+			if err != nil {
+				return err
+			}
+			r.TeacherReply, r.TeacherID = id.allowed, id.teacher
+			r.Signed = r.Signed || id.allowed
+		} else {
+			_, err := w.prepareRoot(ctx, r.School, NewReview{Kind: r.Kind, TargetID: r.TargetID, TargetKind: r.TargetKind, TermID: r.TermID, TeacherIDs: r.TeacherIDs, ReviewContent: content}, nil)
+			if err != nil {
+				return err
+			}
 		}
 	}
-	return w.One(ctx, "mine", r.ID, "")
+	old := r.State
+	r.State = state
+	if err := w.saveWithOrigin(ctx, *r, old, "", origin, ""); err != nil {
+		return err
+	}
+	r.Revision++
+	if state == "pending" || state == "flagged" {
+		return w.queueContent(ctx, *r)
+	}
+	return nil
 }
 
 type ReviewAction struct {
-	Action           string `json:"action" enum:"append,withdraw,request_edit,request_delete,appeal,report"`
-	Body             string `json:"body,omitempty" maxLength:"20000"`
-	Category         string `json:"category,omitempty" maxLength:"80"`
-	Reason           string `json:"reason,omitempty" maxLength:"500"`
-	ExpectedRevision int32  `json:"expected_revision,omitempty" minimum:"1"`
+	Input            *EditReview `json:"input,omitempty"`
+	Action           string      `json:"action" enum:"append,withdraw,delete,save_withdrawn,republish,request_edit,request_delete,appeal,report"`
+	Body             string      `json:"body,omitempty" maxLength:"20000"`
+	Category         string      `json:"category,omitempty" maxLength:"80"`
+	Reason           string      `json:"reason,omitempty" maxLength:"500"`
+	ExpectedRevision int32       `json:"expected_revision,omitempty" minimum:"1"`
 }
 type ActionResult struct {
+	Revision int32  `json:"revision"`
 	State    string `json:"state"`
 	TaskID   string `json:"task_id,omitempty" format:"uuid"`
 	AppendID string `json:"append_id,omitempty" format:"uuid"`
@@ -472,6 +492,9 @@ type proposal struct {
 
 func (w Writer) Act(ctx context.Context, code string, in ReviewAction) (ActionResult, error) {
 	var out ActionResult
+	if err := w.Q.ShareReviewSchool(ctx, code); err != nil {
+		return out, err
+	}
 	r, err := w.Lock(ctx, "", code, false)
 	if err != nil {
 		return out, err
@@ -490,18 +513,72 @@ func (w Writer) Act(ctx context.Context, code string, in ReviewAction) (ActionRe
 	if in.Category != "" && moderation.CategoryCode(in.Category) == "" {
 		return out, ErrInvalid
 	}
-	out.State = r.State
+	out.State, out.Revision = r.State, r.Revision
+	if r.State == "deleted" {
+		return out, ErrConflict
+	}
+	if in.Input != nil && in.Action != "save_withdrawn" && in.Action != "republish" {
+		return out, ErrInvalid
+	}
 	var kind string
 	var p proposal
 	switch in.Action {
-	case "withdraw":
-		if r.State == "withdrawn" || r.State == "removed" {
+	case "withdraw", "delete":
+		if r.State != "published" && r.State != "pending" && r.State != "flagged" && (in.Action != "delete" || r.State != "withdrawn") {
 			return out, ErrConflict
+		}
+		policy, e := w.Policy(ctx, r.School)
+		if e != nil {
+			return out, e
+		}
+		if r.PublishedAt != nil && !r.inEditWindow(policy) && r.State != "withdrawn" {
+			kind = "review_" + in.Action + "_request"
+			break
 		}
 		old := r.State
 		r.State = "withdrawn"
-		out.State = r.State
-		return out, w.save(ctx, r, old, "")
+		if in.Action == "delete" {
+			r.State = "deleted"
+		}
+		out.State, out.Revision = r.State, r.Revision+1
+		return out, w.saveWithOrigin(ctx, r, old, "", in.Action, "")
+	case "save_withdrawn", "republish":
+		if r.State != "withdrawn" {
+			return out, ErrConflict
+		}
+		active, e := w.Q.ReviewWithdrawalActive(ctx, r.ID)
+		if e != nil {
+			return out, e
+		}
+		if !active {
+			return out, ErrConflict
+		}
+		var edit EditReview
+		if in.Input != nil {
+			edit = *in.Input
+		}
+		if in.Body != "" {
+			if edit.Body != nil {
+				return out, ErrInvalid
+			}
+			edit.Body = &in.Body
+		}
+		if in.Action == "save_withdrawn" && edit == (EditReview{}) {
+			return out, ErrInvalid
+		}
+		state := "withdrawn"
+		if in.Action == "republish" {
+			policy, e := w.Policy(ctx, r.School)
+			if e != nil {
+				return out, e
+			}
+			state = policy.Mode
+		}
+		if err := w.revise(ctx, &r, edit, state, in.Action); err != nil {
+			return out, err
+		}
+		out.State, out.Revision = r.State, r.Revision
+		return out, nil
 	case "append":
 		if strings.TrimSpace(in.Body) == "" || r.Kind == "reply" || r.State != "published" {
 			return out, ErrInvalid
@@ -510,7 +587,25 @@ func (w Writer) Act(ctx context.Context, code string, in ReviewAction) (ActionRe
 		if e != nil {
 			return out, e
 		}
-		out.State = policy.Mode
+		if r.PublishedAt == nil || r.inEditWindow(policy) {
+			return out, ErrConflict
+		}
+		allowed, e := w.Q.ReviewAppendAllowed(ctx, sqlc.ReviewAppendAllowedParams{ID: r.ID, Maximum: 5, Cooldown: 3600})
+		if e != nil {
+			return out, e
+		}
+		if !allowed {
+			return out, ErrConflict
+		}
+		if w.api != nil {
+			if prob := w.api.CheckEligibility(ctx, appcore.EligibilityInput{Action: "publish_" + r.Kind, School: r.School, Principal: appcore.Current(ctx), Operation: "actOnReview"}); prob != nil {
+				return out, prob
+			}
+		}
+		out.State, err = appcore.ScreenContent(ctx, w.Tx, r.School, "review_append", policy.Mode, in.Body)
+		if err != nil {
+			return out, err
+		}
 		if out.State == "flagged" {
 			out.State = "pending"
 		}
@@ -538,6 +633,9 @@ func (w Writer) Act(ctx context.Context, code string, in ReviewAction) (ActionRe
 	case "request_edit":
 		if r.State != "published" || strings.TrimSpace(in.Body) == "" {
 			return out, ErrInvalid
+		}
+		if _, err := appcore.ScreenContent(ctx, w.Tx, r.School, r.policyKind(), "pending", r.Title, in.Body); err != nil {
+			return out, err
 		}
 		kind = "review_edit_request"
 		p.Body = in.Body
@@ -569,30 +667,32 @@ type VoteResult struct {
 }
 
 func (w Writer) Vote(ctx context.Context, code string, vote int16) (VoteResult, error) {
-	r, err := w.Lock(ctx, "", code, false)
+	// An existing vote is an owner resource even after the school or thread disappears.
+	r, err := w.Lock(ctx, "", code, vote == 0)
 	if err != nil {
 		return VoteResult{}, err
 	}
-	if w.api != nil {
-		if prob := w.api.CheckGuardScope(ctx, "voteReview", r.School); prob != nil {
-			return VoteResult{}, prob
-		}
-		if prob := w.api.CheckEligibility(ctx, appcore.EligibilityInput{
-			Action:    "vote",
-			School:    r.School,
-			Principal: appcore.Current(ctx),
-			Operation: "voteReview",
-		}); prob != nil {
-			return VoteResult{}, prob
-		}
-	}
-	if err = w.visible(ctx, r); err != nil {
-		return VoteResult{}, err
-	}
-	// The review lock serializes voters, including two concurrent first votes.
 	old, err := w.Q.PreviousVote(ctx, sqlc.PreviousVoteParams{ID: r.ID, Uid: w.UID})
 	if err != nil {
 		return VoteResult{}, err
+	}
+	if vote == 0 && old == 0 {
+		if _, err := w.Lock(ctx, "", code, false); err != nil {
+			return VoteResult{}, err
+		}
+	}
+	if vote != 0 || old == 0 {
+		if w.api != nil {
+			if prob := w.api.CheckGuardScope(ctx, "voteReview", r.School); prob != nil {
+				return VoteResult{}, prob
+			}
+			if prob := w.api.CheckEligibility(ctx, appcore.EligibilityInput{Action: "vote", School: r.School, Principal: appcore.Current(ctx), Operation: "voteReview"}); prob != nil {
+				return VoteResult{}, prob
+			}
+		}
+		if err := w.visible(ctx, r); err != nil {
+			return VoteResult{}, err
+		}
 	}
 	if old == vote {
 		return VoteResult{Vote: vote, Upvotes: r.Upvotes, Downvotes: r.Downvotes}, nil
@@ -608,4 +708,29 @@ func (w Writer) Vote(ctx context.Context, code string, vote int16) (VoteResult, 
 	counts, err := w.Q.AdjustVotes(ctx, sqlc.AdjustVotesParams{ID: r.ID,
 		UpDelta: int32(max(vote, 0) - max(old, 0)), DownDelta: int32(max(-vote, 0) - max(-old, 0))})
 	return VoteResult{Vote: vote, Upvotes: counts.Upvotes, Downvotes: counts.Downvotes}, err
+}
+
+func (w Writer) validateOffering(ctx context.Context, school, course, term string, teachers []string) error {
+	if term == "" {
+		return ErrInvalid
+	}
+	if err := w.Q.LockReviewOffering(ctx, sqlc.LockReviewOfferingParams{Sid: school, Course: course, Term: term, Teachers: teachers}); err != nil {
+		return err
+	}
+	rows, err := w.Q.CourseReviewOptions(ctx, sqlc.CourseReviewOptionsParams{Sid: school, Course: course, Term: term})
+	if err != nil {
+		return err
+	}
+	if len(rows) != 1 {
+		return ErrInvalid
+	}
+	seen := map[string]bool{}
+	for _, id := range teachers {
+		id = strings.ToLower(id)
+		if seen[id] || !slices.Contains(rows[0].Teachers, id) {
+			return ErrInvalid
+		}
+		seen[id] = true
+	}
+	return nil
 }

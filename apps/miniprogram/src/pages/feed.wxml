@@ -16,10 +16,12 @@
           <text class="muted">{{item.author.display_name || item.anonymous_label}} · {{msg['community.'+item.channel]}}</text>
           <sh-mod-action module="community" target="{{item}}"/>
         </view>
-        <text class="title" data-route="post" data-code="{{item.short_code}}" bind:tap="link">{{item.title}}</text>
+        <text class="title" data-route="post" data-code="{{item.short_code}}" data-school="{{item.school}}" data-mine="{{item.mine && item.state!=='published'?'1':'0'}}" bind:tap="link">{{item.title}}</text>
         <text>{{item.body}}</text>
+        <t-cell wx:if="{{item.linked_card.available}}" title="{{item.linked_card.title}}" description="{{item.linked_card.subtitle}}" arrow data-kind="{{item.linked_card.kind}}" data-code="{{item.linked_card.code}}" data-id="{{item.linked_card.id}}" data-school="{{item.school}}" bind:tap="link"/>
+        <text wx:elif="{{item.linked_card}}" class="muted">{{msg['notifications.unavailable']}}</text>
         <view class="row">
-          <t-button data-route="post" bind:tap="link" size="small" variant="outline" data-code="{{item.short_code}}">{{msg['browse.viewDetails']}}</t-button>
+          <t-button data-route="post" bind:tap="link" size="small" variant="outline" data-code="{{item.short_code}}" data-school="{{item.school}}" data-mine="{{item.mine && item.state!=='published'?'1':'0'}}">{{msg['browse.viewDetails']}}</t-button>
           <text class="muted">{{msg['community.like']}} {{item.like_count}} · {{msg['community.comments']}} {{item.comment_count}}</text>
         </view>
       </block>

@@ -96,7 +96,7 @@ extension Rights on CardTarget {
   bool canReveal(Principal? p) =>
       reveal != null && allows(p, '${scope.module}.author.read', scope);
   List<String> get actions => switch (state) {
-    'withdrawn' || 'archived' => [],
+    'withdrawn' || 'deleted' || 'archived' => [],
     'removed' => ['restore'],
     'hidden' => ['restore', 'remove'],
     'published' => ['hide', 'remove', ...extra],

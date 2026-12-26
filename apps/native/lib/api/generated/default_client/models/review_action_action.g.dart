@@ -9,6 +9,9 @@ part of 'review_action_action.dart';
 const _$ReviewActionActionEnumMap = {
   ReviewActionAction.append: 'append',
   ReviewActionAction.withdraw: 'withdraw',
+  ReviewActionAction.delete: 'delete',
+  ReviewActionAction.saveWithdrawn: 'save_withdrawn',
+  ReviewActionAction.republish: 'republish',
   ReviewActionAction.requestEdit: 'request_edit',
   ReviewActionAction.requestDelete: 'request_delete',
   ReviewActionAction.appeal: 'appeal',

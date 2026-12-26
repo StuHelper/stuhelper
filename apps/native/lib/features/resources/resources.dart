@@ -55,11 +55,16 @@ Widget resources(BuildContext c) {
               r.version.title,
               caption: '${r.courseName} · ${r.shortCode}',
               menu: moderationMenu(c, r, refresh),
-              onTap: () => c.visit('resource', {
-                'code': r.shortCode,
-                'school': r.school,
-                if (mine) 'mine': '1',
-              }),
+              onTap: () async {
+                await c.push<void>(
+                  c.route('resource', {
+                    'code': r.shortCode,
+                    'school': r.school,
+                    if (mine) 'mine': '1',
+                  }),
+                );
+                if (mine) refresh();
+              },
             ),
             key: ValueKey((mine, category)),
           ),
@@ -109,6 +114,19 @@ class _ResourceState extends State<ResourceScreen> {
           : await api.resourceDetail(id: code),
       (r, refresh) {
         final version = r.version;
+        Future<void> request(
+          RequestBodyKind kind,
+          String reason, [
+          String? category,
+        ]) async {
+          final receipt = await api.requestResource(
+            id: r.id,
+            idempotencyKey: nonce(),
+            body: RequestBody(kind: kind, reason: reason, category: category),
+          );
+          if (c.mounted) await showTaskReceipt(c, receipt.taskId);
+        }
+
         final banners = [
           for (final ext in c.extensions)
             ?ext.resourceBannerBuilder?.call(c, r, refresh),
@@ -127,35 +145,68 @@ class _ResourceState extends State<ResourceScreen> {
             menu: moderationMenu(c, r, refresh),
             actions: [
               favorite(c, 'resource', r.id),
-              if (!r.mine)
-                report(c, (category, reason) async {
-                  await api.requestResource(
-                    id: r.id,
-                    idempotencyKey: nonce(),
-                    body: RequestBody(
-                      kind: RequestBodyKind.report,
-                      reason: reason,
-                      category: category,
-                    ),
-                  );
-                }),
-              if (r.mine) ...[
-                TextButton(
-                  onPressed: () => c.visit('upload', {'code': code}),
-                  child: Text(c.tr('resources.edit')),
+              if (!r.mine && r.state == 'published')
+                report(
+                  c,
+                  (category, reason) =>
+                      request(RequestBodyKind.report, reason, category),
+                  label: 'resources.report',
                 ),
-                Run(c.tr('resources.withdraw'), () async {
-                  if (!await confirm(c, 'resources.confirmWithdraw') ||
-                      !mounted) {
-                    return;
-                  }
-                  await api.withdrawResource(
-                    id: r.id,
-                    idempotencyKey: nonce(),
-                    body: ExpectedRevision(expectedRevision: r.revision),
-                  );
-                  refresh();
-                }),
+              if (r.mine) ...[
+                if (version.state != 'pending' &&
+                    (r.state == 'draft' || r.state == 'published'))
+                  Run(c.tr('resources.edit'), () async {
+                    await c.push<void>(
+                      c.route('upload', {'code': code, 'school': r.school}),
+                    );
+                    refresh();
+                  }),
+                if (r.state == 'draft')
+                  Run(c.tr('resources.delete'), () async {
+                    if (!await confirm(c, 'resources.confirmDelete') ||
+                        !c.mounted) {
+                      return;
+                    }
+                    await api.deleteResource(
+                      id: r.id,
+                      idempotencyKey: nonce(),
+                      body: ExpectedRevision(expectedRevision: r.revision),
+                    );
+                    if (c.mounted) c.pop();
+                  }),
+                if (const {'published', 'hidden', 'removed'}.contains(r.state))
+                  Run(
+                    c.tr(
+                      r.state == 'published'
+                          ? 'resources.delete_request'
+                          : 'resources.appeal',
+                    ),
+                    () async {
+                      final reason = await prompt(c, c.tr('resources.reason'));
+                      if (reason == null || reason.isEmpty || !c.mounted) {
+                        return;
+                      }
+                      await request(
+                        r.state == 'published'
+                            ? RequestBodyKind.deleteRequest
+                            : RequestBodyKind.appeal,
+                        reason,
+                      );
+                    },
+                  ),
+                if (r.state == 'pending' || r.state == 'published')
+                  Run(c.tr('resources.withdraw'), () async {
+                    if (!await confirm(c, 'resources.confirmWithdraw') ||
+                        !mounted) {
+                      return;
+                    }
+                    await api.withdrawResource(
+                      id: r.id,
+                      idempotencyKey: nonce(),
+                      body: ExpectedRevision(expectedRevision: r.revision),
+                    );
+                    refresh();
+                  }),
               ],
             ],
           ),
@@ -202,11 +253,20 @@ class _ResourceState extends State<ResourceScreen> {
           if (version.files.length > 1)
             Run(c.tr('resources.zip'), () async {
               final active = generation;
+              final selection = fitsPackage(version.files)
+                  ? version.files
+                  : await choosePackageFiles(c, version.files);
+              if (!mounted ||
+                  active != generation ||
+                  selection == null ||
+                  selection.isEmpty) {
+                return;
+              }
               final package = await api.packageResources(
                 school: r.school,
                 idempotencyKey: nonce(),
                 body: PackageInputBody(
-                  fileIds: version.files.map((f) => f.id).toList(),
+                  fileIds: selection.map((f) => f.id).toList(),
                 ),
               );
               if (mounted && active == generation) {
@@ -227,6 +287,9 @@ Widget assetPicker(
   BuildContext c,
   Map<String, String> files, {
   bool image = false,
+  CreateUploadBodyPurpose? purpose,
+  int? maxFiles,
+  String? label,
 }) {
   final s = c.session;
   double? progress;
@@ -241,25 +304,35 @@ Widget assetPicker(
           ),
         ),
       if (progress != null) LinearProgressIndicator(value: progress),
-      Run(image ? c.tr('community.image') : c.tr('resources.files'), () async {
-        final epoch = s.sessionEpoch;
-        final file = await s.picker.pick(image: image);
-        if (file == null || !context.mounted || epoch != s.sessionEpoch) return;
-        try {
-          final id = await s.http.upload(
-            file,
-            image
-                ? CreateUploadBodyPurpose.communityImage
-                : CreateUploadBodyPurpose.resourceFile,
-            progress: (n) {
-              if (context.mounted) set(() => progress = n / file.size);
-            },
-          );
-          if (context.mounted) set(() => files[id] = file.name);
-        } finally {
-          if (context.mounted) set(() => progress = null);
-        }
-      }),
+      Run(
+        c.tr(label ?? (image ? 'community.image' : 'resources.files')),
+        maxFiles != null && files.length >= maxFiles
+            ? null
+            : () async {
+                final epoch = s.sessionEpoch;
+                final file = await s.picker.pick(image: image);
+                if (file == null ||
+                    !context.mounted ||
+                    epoch != s.sessionEpoch) {
+                  return;
+                }
+                try {
+                  final id = await s.http.upload(
+                    file,
+                    purpose ??
+                        (image
+                            ? CreateUploadBodyPurpose.communityImage
+                            : CreateUploadBodyPurpose.resourceFile),
+                    progress: (n) {
+                      if (context.mounted) set(() => progress = n / file.size);
+                    },
+                  );
+                  if (context.mounted) set(() => files[id] = file.name);
+                } finally {
+                  if (context.mounted) set(() => progress = null);
+                }
+              },
+      ),
     ]),
   );
 }
@@ -283,6 +356,9 @@ Widget upload(BuildContext c) {
     var author = version?.originAuthor ?? '',
         source = version?.originSource ?? '',
         license = version?.originLicense ?? '';
+    var access = EditAccess.fromJson(
+      version?.access.value ?? r?.access.value ?? 'public',
+    );
     var accepted = false;
     var baseId = r?.id;
     var baseRevision = r?.revision;
@@ -294,7 +370,11 @@ Widget upload(BuildContext c) {
         if (course == null || category == null || files.isEmpty) {
           throw const FormatException();
         }
+        if (origin == 'original' && (uploadLicense == null || !accepted)) {
+          throw const FormatException();
+        }
         final body = Edit(
+          access: access,
           courseId: course!,
           categoryId: category!,
           title: title,
@@ -388,6 +468,9 @@ Widget upload(BuildContext c) {
             }, (v) => set(() => course = v)),
           ),
         ),
+        Choice(c.tr('resources.access'), access, {
+          for (final a in EditAccess.values) a: c.tr('resources.${a.value}'),
+        }, (value) => set(() => access = value)),
         Choice(
           c.tr('resources.origin'),
           origin,
@@ -445,4 +528,68 @@ Widget upload(BuildContext c) {
 
     return buildForm;
   }, (builder, _) => StatefulBuilder(builder: builder));
+}
+
+bool fitsPackage(Iterable<ResourceFile> files) =>
+    files.length <= 50 &&
+    files.fold<int>(0, (n, f) => n + f.sizeBytes) <= 2 * 1024 * 1024 * 1024;
+
+Future<List<ResourceFile>?> choosePackageFiles(
+  BuildContext c,
+  List<ResourceFile> files,
+) {
+  final selected = <ResourceFile>{};
+  return showDialog<List<ResourceFile>>(
+    context: c,
+    builder: (d) => StatefulBuilder(
+      builder: (d, set) => AlertDialog(
+        title: Text(d.tr('resources.zip')),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(d.tr('resources.selectBatches')),
+              Flexible(
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: files.length,
+                  itemBuilder: (_, index) {
+                    final f = files[index];
+                    final checked = selected.contains(f);
+                    return CheckboxListTile(
+                      value: checked,
+                      title: Text(f.displayName),
+                      subtitle: Text('${f.sizeBytes} B'),
+                      onChanged: !checked && !fitsPackage([...selected, f])
+                          ? null
+                          : (on) => set(() {
+                              if (on == true) {
+                                selected.add(f);
+                              } else {
+                                selected.remove(f);
+                              }
+                            }),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(d),
+            child: Text(d.tr('common.cancel')),
+          ),
+          FilledButton(
+            onPressed: selected.isEmpty
+                ? null
+                : () => Navigator.pop(d, selected.toList()),
+            child: Text(d.tr('resources.download')),
+          ),
+        ],
+      ),
+    ),
+  );
 }

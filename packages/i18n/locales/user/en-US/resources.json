@@ -57,5 +57,11 @@
   "resources.confirmWithdrawWithDraftDetail": "Withdrawing the published resource will also permanently delete the unsent draft of \"{title}\" and its draft-only files.",
   "resources.withdrawEdit": "Cancel edit submission",
   "resources.withdrawPublication": "Withdraw publication",
-  "resources.withdrawWithDraft": "Withdraw & discard draft"
+  "resources.withdrawWithDraft": "Withdraw & discard draft",
+  "resources.access": "Who can access this resource",
+  "resources.public": "Public",
+  "resources.restricted": "Restricted",
+  "resources.selectBatches": "Each archive can contain up to 50 files totaling no more than 2 GiB. Select and download the files in smaller batches.",
+  "resources.receipt": "Submitted. We’ll send you a message with the outcome. Reference number",
+  "resources.batchDownload": "Download in bulk"
 }

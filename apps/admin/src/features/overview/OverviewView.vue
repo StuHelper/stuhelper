@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Alert, Card, Col, Row, Statistic, Table, Tag } from 'ant-design-vue'
+import { useRouter } from 'vue-router'
+import { Alert, Button, Card, Col, Row, Statistic, Table, Tag } from 'ant-design-vue'
 import { errorCode, useFormat, useSchoolScope, useScopedQuery } from '@stuhelper/vue-core'
 import AdminPage from '../../shared/ui/AdminPage.vue'
 import LoadState from '../../shared/ui/LoadState.vue'
@@ -9,6 +10,12 @@ import LoadState from '../../shared/ui/LoadState.vue'
 const { t, te } = useI18n()
 const format = useFormat()
 const school = useSchoolScope()
+const router = useRouter()
+function cardTarget(location: string) {
+  if (!school.value) return location
+  const { path, query, hash } = router.resolve(location)
+  return { path, query: { ...query, school: school.value }, hash }
+}
 
 const query = useScopedQuery(
   'admin-overview',
@@ -32,12 +39,20 @@ const capabilityRows = computed(() =>
 
 function cardTitle(key: string) {
   const i18nKey = 'overview.cards.' + key
-  return te(i18nKey) ? t(i18nKey) : key
+  if (te(i18nKey)) return t(i18nKey)
+  const moduleKey = 'page.moderation.modules.' + key.slice('moderation.'.length)
+  if (key.startsWith('moderation.') && te(moduleKey)) return t(moduleKey)
+  return key.replace(/[._]+/g, ' ')
 }
 </script>
 
 <template>
   <AdminPage :title="t('overview.title')" :description="t('overview.description')">
+    <template #extra>
+      <Button size="small" :loading="query.isFetching.value" @click="query.refetch()">
+        {{ t('page.common.refresh') }}
+      </Button>
+    </template>
     <LoadState
       :status="query.error.value ? 'error' : query.data.value ? 'ready' : 'loading'"
       :error="query.error.value ? errorCode(query.error.value) : ''"
@@ -64,7 +79,7 @@ function cardTitle(key: string) {
             :lg="8"
             :xl="6"
           >
-            <RouterLink :to="card.route_path" class="block">
+            <RouterLink :to="cardTarget(card.route_path)" class="block">
               <Card hoverable size="small" :data-testid="'overview-card-' + card.key">
                 <Statistic
                   :title="cardTitle(card.key)"

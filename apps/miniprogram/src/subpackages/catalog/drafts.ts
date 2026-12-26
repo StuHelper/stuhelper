@@ -1,6 +1,7 @@
 import { screen, pagination } from '../../runtime/page'
 import { api } from '../../runtime/http'
 import type { Schema } from '../../runtime/session'
+import { reviewExpansion } from './actions'
 Page(
   screen('drafts', (v) => {
     v.fill({ section: 'entries' })
@@ -13,6 +14,7 @@ Page(
     return {
       load: () => list(),
       more: () => list(true),
+      toggleReview: reviewExpansion(v),
       async remove({ id }) {
         await api().DELETE('/api/v1/me/review-drafts/{id}', { params: { path: { id } } })
         await list()

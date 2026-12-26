@@ -33,20 +33,20 @@ function apply() {
 </script>
 <template>
   <form
-    class="scope-filter grid grid-cols-2 items-end gap-3 md:flex md:flex-wrap"
+    class="scope-filter grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-4"
     @submit.prevent="apply"
   >
-    <Tag class="flex! min-h-8 items-center" color="blue"
+    <Tag class="col-span-full m-0! w-fit max-w-full whitespace-normal! [overflow-wrap:anywhere]" color="blue"
       >{{ t('scope.school') }} · {{ filter.school }}</Tag
     >
     <label
-      class="grid min-w-0 flex-[1_1_8rem] gap-1 text-muted-foreground"
+      class="grid min-w-0 gap-1 text-muted-foreground"
       v-for="field of fields"
       :key="field"
     >
       {{ t('scope.' + field) }}
       <Input v-model:value="draft[field]" :name="field" :maxlength="100" />
     </label>
-    <Button class="col-span-full" html-type="submit">{{ t('scope.apply') }}</Button>
+    <Button class="w-full" html-type="submit">{{ t('scope.apply') }}</Button>
   </form>
 </template>

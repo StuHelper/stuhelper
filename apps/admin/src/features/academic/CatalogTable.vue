@@ -14,7 +14,7 @@ const columns = computed(() => [
   ...(props.fields.includes('starts_on')
     ? []
     : [{ key: 'updated_at', title: t('catalog.updated') }]),
-  { key: 'actions', title: t('common.actions') },
+  { key: 'actions', title: t('common.actions'), width: 104, fixed: 'right' as const },
 ])
 </script>
 <template>

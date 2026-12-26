@@ -60,8 +60,8 @@ export function queue(v: View, quick = false) {
   }
   function direct() {
     reset()
-    if (!source || !rights?.direct) throw new HttpError(403, 'forbidden')
-    actions = directActions(source.module, source.target)
+    if (!source || (!rights?.direct && !rights?.reveal)) throw new HttpError(403, 'forbidden')
+    actions = rights.direct ? directActions(source.module, source.target) : []
     revealPath = rights.reveal
     v.set({ actions: options('quick.', actions), reveal: !!revealPath })
   }
@@ -159,7 +159,7 @@ export function queue(v: View, quick = false) {
       scope: [filter.school, filter.campus, filter.module, filter.group_id].filter(Boolean).join(' · '),
       modules: [
         { value: '', label: t('common.all') },
-        ...data!.modules.map((value) => ({ label: t('capability.' + value), value })),
+        ...data!.modules.map((value) => ({ label: t('quick.modules.' + value), value })),
       ],
     })
     await fetchPage()
@@ -167,7 +167,8 @@ export function queue(v: View, quick = false) {
   }
   return {
     async load() {
-      if (quick && !rights?.direct && !canDecide) throw new HttpError(403, 'forbidden')
+      if (quick && !rights?.direct && !rights?.reveal && !canDecide)
+        throw new HttpError(403, 'forbidden')
       v.fill({
         filterSchool: filter.school,
         filterCampus: filter.campus || '',
@@ -177,10 +178,11 @@ export function queue(v: View, quick = false) {
       v.set({
         categories: violations(),
         direct: !!rights?.direct,
+        attribution: !!rights?.reveal && !rights.direct,
         decide: canDecide,
         superuser: !!user?.is_super_admin,
       })
-      if (rights?.direct) direct()
+      if (rights?.direct || (rights?.reveal && !canDecide)) direct()
       else await tasks()
     },
     tasks,

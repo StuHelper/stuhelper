@@ -1,4 +1,4 @@
-import { screen, pagination, options } from '../../runtime/page'
+import { screen, pagination, options, violations } from '../../runtime/page'
 import { api, mutation } from '../../runtime/http'
 import { session, type Schema } from '../../runtime/session'
 Page(
@@ -36,6 +36,7 @@ Page(
       const sections = ['announcements', 'members', ...(manager ? ['requests', 'invites'] : [])]
       v.set({
         group,
+        categories: violations(),
         owner,
         manager,
         user: session.principal?.id,
@@ -48,6 +49,21 @@ Page(
       load,
       list: () => list(),
       more: () => list(true),
+      async reportGroup() {
+        const category = v.form.category
+        const reason = v.form.reason?.trim()
+        if (!category || !reason) return v.done('error.invalid')
+        await api().POST('/api/v1/groups/{id}/report', {
+          params: params(),
+          body: { kind: 'report', category, reason },
+        })
+        v.fill({ category: '', reason: '' })
+        v.set({ reporting: false })
+        v.done('groups.reportSubmitted')
+      },
+      report({ value }) {
+        v.set({ reporting: value === 'open' })
+      },
       async join() {
         const { data } = await api().POST('/api/v1/groups/{id}/join', {
           params: params(),

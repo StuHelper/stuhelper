@@ -6,6 +6,8 @@ import 'grade.dart';
 import 'public_author.dart';
 import 'ratings.dart';
 import 'review_append.dart';
+import 'review_assessment_method.dart';
+import 'review_disclosures_item.dart';
 import 'review_enrollment_status.dart';
 import 'review_kind.dart';
 import 'review_state.dart';
@@ -17,11 +19,12 @@ part 'review.g.dart';
 class Review {
   const Review({
     required this.appends,
-    required this.assessmentMethod,
+    this.assessmentMethod,
     this.author,
     required this.body,
     required this.campus,
     this.campusId,
+    required this.canTeacherReply,
     required this.createdAt,
     required this.disclosures,
     required this.downvotes,
@@ -29,9 +32,11 @@ class Review {
     this.enrollmentStatus,
     required this.enrollmentVerified,
     required this.featured,
+    required this.folded,
     this.grade,
     required this.id,
     required this.kind,
+    required this.lowScoreFoldThreshold,
     required this.mine,
     required this.moderationReasonCode,
     required this.myVote,
@@ -45,12 +50,15 @@ class Review {
     required this.school,
     required this.schoolId,
     required this.shortCode,
+    required this.showTeacherBadge,
     required this.signed,
     required this.state,
     required this.targetId,
     required this.targetKind,
     required this.targetName,
     required this.targetShortCode,
+    this.teacherDepartment,
+    this.teacherGender,
     this.teacherId,
     required this.teacherIds,
     this.teacherName,
@@ -68,8 +76,14 @@ class Review {
   @JsonKey(required: true, disallowNullValue: true)
   final List<ReviewAppend> appends;
 
-  @JsonKey(name: "assessment_method", required: true, disallowNullValue: true)
-  final String assessmentMethod;
+  @JsonKey(
+    name: "assessment_method",
+    disallowNullValue: true,
+    includeIfNull: false,
+    fromJson: Review._read_assessmentMethod,
+    toJson: Review._write_assessmentMethod,
+  )
+  final ReviewAssessmentMethod? assessmentMethod;
 
   @JsonKey(includeIfNull: false)
   final PublicAuthor? author;
@@ -83,6 +97,9 @@ class Review {
   @JsonKey(name: "campus_id", disallowNullValue: true, includeIfNull: false)
   final String? campusId;
 
+  @JsonKey(name: "can_teacher_reply", required: true, disallowNullValue: true)
+  final bool canTeacherReply;
+
   @JsonKey(
     name: "created_at",
     required: true,
@@ -92,8 +109,13 @@ class Review {
   )
   final DateTime createdAt;
 
-  @JsonKey(required: true, disallowNullValue: true)
-  final List<String> disclosures;
+  @JsonKey(
+    required: true,
+    disallowNullValue: true,
+    fromJson: Review._read_disclosures,
+    toJson: Review._write_disclosures,
+  )
+  final List<ReviewDisclosuresItem> disclosures;
 
   @JsonKey(
     required: true,
@@ -127,6 +149,9 @@ class Review {
   @JsonKey(required: true, disallowNullValue: true)
   final bool featured;
 
+  @JsonKey(required: true, disallowNullValue: true)
+  final bool folded;
+
   @JsonKey(
     explicitJsonNullWhenNonNullField: true,
     fromJson: Review._read_grade,
@@ -144,6 +169,15 @@ class Review {
     toJson: Review._write_kind,
   )
   final ReviewKind kind;
+
+  @JsonKey(
+    name: "low_score_fold_threshold",
+    required: true,
+    disallowNullValue: true,
+    fromJson: Review._read_lowScoreFoldThreshold,
+    toJson: Review._write_lowScoreFoldThreshold,
+  )
+  final int lowScoreFoldThreshold;
 
   @JsonKey(required: true, disallowNullValue: true)
   final bool mine;
@@ -207,6 +241,9 @@ class Review {
   @JsonKey(name: "short_code", required: true, disallowNullValue: true)
   final String shortCode;
 
+  @JsonKey(name: "show_teacher_badge", required: true, disallowNullValue: true)
+  final bool showTeacherBadge;
+
   @JsonKey(required: true, disallowNullValue: true)
   final bool signed;
 
@@ -235,6 +272,12 @@ class Review {
 
   @JsonKey(name: "target_short_code", required: true, disallowNullValue: true)
   final String targetShortCode;
+
+  @JsonKey(name: "teacher_department", disallowNullValue: true, includeIfNull: false)
+  final String? teacherDepartment;
+
+  @JsonKey(name: "teacher_gender", disallowNullValue: true, includeIfNull: false)
+  final String? teacherGender;
 
   @JsonKey(name: "teacher_id", disallowNullValue: true, includeIfNull: false)
   final String? teacherId;
@@ -277,9 +320,20 @@ class Review {
   )
   final int upvotes;
 
+  static ReviewAssessmentMethod? _read_assessmentMethod(Object? value) =>
+      value == null ? null : ReviewAssessmentMethod.fromJson(value);
+
+  static Object? _write_assessmentMethod(ReviewAssessmentMethod? value) => value?.toJson();
+
   static DateTime _read_createdAt(Object? value) => DateTime.parse(value as String).toUtc();
 
   static Object? _write_createdAt(DateTime value) => value.toUtc().toIso8601String();
+
+  static List<ReviewDisclosuresItem> _read_disclosures(Object? value) =>
+      (value as List<Object?>).map((item) => ReviewDisclosuresItem.fromJson(item)).toList();
+
+  static Object? _write_disclosures(List<ReviewDisclosuresItem> value) =>
+      value.map((item) => item.toJson()).toList();
 
   static int _read_downvotes(Object? value) => _readJsonInteger(value);
 
@@ -302,6 +356,10 @@ class Review {
   static ReviewKind _read_kind(Object? value) => ReviewKind.fromJson(value);
 
   static Object? _write_kind(ReviewKind value) => value.toJson();
+
+  static int _read_lowScoreFoldThreshold(Object? value) => _readJsonInteger(value);
+
+  static Object? _write_lowScoreFoldThreshold(int value) => value;
 
   static int _read_myVote(Object? value) => _readJsonInteger(value);
 

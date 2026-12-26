@@ -76,6 +76,8 @@ export function useResourceOptions(course: () => string) {
   })
   return {
     school,
+    schoolFailure: computed(() => [active.schools, active.profile].find((query) => query.error.value)),
+    schoolPending: computed(() => active.schools.isPending.value || active.profile.isPending.value),
     meta: meta.data,
     search,
     courses: courses.data,
@@ -91,6 +93,10 @@ export function useResourceOptions(course: () => string) {
     },
   }
 }
+export function packageTooLarge(files: Pick<Schema['ResourceFile'], 'size_bytes'>[]) {
+  return files.length > 50 || files.reduce((sum, file) => sum + file.size_bytes, 0) > 2 * 1024 ** 3
+}
+
 export function download(path: string) {
   const link = document.createElement('a')
   link.download = ''

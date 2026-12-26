@@ -47,7 +47,7 @@ func (e *Extension) complete(ctx context.Context, p *pgxpool.Pool, u *Upload, f 
 	}()
 	for {
 		var id, key string
-		// Publish the result only after both the asset and the upload commit.
+		// Publish the result only after the asset and any upload session commit.
 		next := *u
 		attemptCtx := ctx
 		if wait != nil {
@@ -103,15 +103,18 @@ func (e *Extension) complete(ctx context.Context, p *pgxpool.Pool, u *Upload, f 
 			if err = attach(ctx, tx, &next, sqlc.CreateMediaAssetParams{Uid: uid, Purpose: purpose, SchoolID: u.schoolID, Blob: id}); err != nil {
 				return err
 			}
-			next.ID, err = sqlc.New(tx).CompleteMediaUpload(ctx, sqlc.CompleteMediaUploadParams{
-				Sha:   u.SHA,
-				Mime:  u.MIME,
-				Blob:  id,
-				Asset: next.Asset,
-				ID:    u.ID,
-			})
-			if err != nil {
-				return err
+			// Direct imports have no resumable upload session to finalize.
+			if u.ID != "" {
+				next.ID, err = sqlc.New(tx).CompleteMediaUpload(ctx, sqlc.CompleteMediaUploadParams{
+					Sha:   u.SHA,
+					Mime:  u.MIME,
+					Blob:  id,
+					Asset: next.Asset,
+					ID:    u.ID,
+				})
+				if err != nil {
+					return err
+				}
 			}
 			if owned == id && ownedEnv != nil {
 				return e.Storage.EnqueueReplicateBlobTx(ctx, tx, id)

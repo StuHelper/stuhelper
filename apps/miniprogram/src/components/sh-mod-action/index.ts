@@ -10,7 +10,10 @@ Component({
     'target,module'(target: Target, module: Module) {
       if (!target || !module) return
       const rights = access(session.principal, module, target)
-      this.setData({ visible: rights.direct || rights.decide, caption: t('quick.title') })
+      this.setData({
+        visible: rights.direct || rights.decide || !!rights.reveal,
+        caption: t('quick.title'),
+      })
     },
   },
   methods: {

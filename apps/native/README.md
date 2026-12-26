@@ -30,7 +30,9 @@ flutter run --dart-define=API_ORIGIN=https://campus.example.org
 
 ## 契约和生成
 
-`make generate` 先导出 `bin/openapi.json`，再由 `scripts/prepare-flutter-api.mjs` 为 Dart 生成临时视图。Huma 对群组和资料的同形路径分别使用读短码与写 UUID 参数，swagger_parser 校验时要求同形路径共享参数名。临时视图仅合并这两对路径，保留操作、参数约束和响应，GET 的 `id` 仍传短码。原契约和 TS 输入不变。10 个二进制操作生成单独的路径表，由同一个 Dio 处理上传和受限字节流。
+`make generate` 先导出 `bin/openapi.json`，再由 `scripts/prepare-flutter-api.mjs` 为 Dart 生成临时视图。Huma 对群组和资料的同形路径分别使用读短码与写 UUID 参数，swagger_parser 校验时要求同形路径共享参数名。临时视图合并这两对路径，GET 的 ID 仍传短码。通知响应的标题键、类别、收件箱和目标状态保留服务端原始字符串，查询过滤器仍受枚举约束。新增标题缺少译文时显示通知中心标题，未知目标状态不提供跳转。原始 OpenAPI 和 TS 输入不变。
+
+二进制操作由生成脚本提取为独立路径表。公开单文件下载收到 307 时，仅请求一次 HTTPS 签名地址，不转发会话头，也不跟随下一次重定向。工单附件下载沿用服务端全局 feedback.read 权限，工单提交者可查看附件名称和状态。
 
 `swagger_parser.yaml` 使用源契约路径。运行时由 Make 显式传入规范化后的 `.dart_tool/native.json`。JSON DTO 和 Retrofit 接口位于 `lib/api/generated`。设计令牌和消息表来自仓内生成脚本。修改源文件后在仓库根目录重新运行生成并核对漂移。禁止手改生成结果。
 

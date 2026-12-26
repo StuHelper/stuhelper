@@ -5,7 +5,7 @@ import { useAccess } from './access'
 import SignIn from './SignIn.vue'
 
 const { t } = useI18n()
-const { principal, loading, ready, localAuth, oidc, login, returnTo } = useAccess()
+const { principal, loading, ready, signInOptions, localAuth, oidc, login, returnTo } = useAccess()
 </script>
 
 <template>
@@ -19,7 +19,7 @@ const { principal, loading, ready, localAuth, oidc, login, returnTo } = useAcces
     <span class="sign-in-icon" aria-hidden="true"><LockKeyhole /></span>
     <h2>{{ t('account.signInRequired') }}</h2>
     <p class="muted">{{ t('account.signInHint') }}</p>
-    <div v-if="localAuth || oidc" class="stack sign-in-body">
+    <div v-if="localAuth || oidc || signInOptions.length" class="stack sign-in-body">
       <SignIn :local-auth="localAuth" :oidc="oidc" :login="login" :return-to="returnTo" />
     </div>
     <p v-else role="alert">{{ t('error.unauthorized') }}</p>

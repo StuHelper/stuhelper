@@ -96,7 +96,7 @@ func failPending(ctx context.Context, tx pgx.Tx, id, except string) error {
 }
 func publish(ctx context.Context, tx pgx.Tx, r target) error {
 	q := sqlc.New(tx)
-	if _, err := validateVersion(ctx, tx, r.pending); err != nil {
+	if _, err := validateSubmissionVersion(ctx, tx, r.pending); err != nil {
 		return err
 	}
 	if r.active != "" {
@@ -119,7 +119,7 @@ func submit(ctx context.Context, tx pgx.Tx, r target) (receipt, error) {
 	if err != nil {
 		return receipt{}, err
 	}
-	rows, err := validateVersion(ctx, tx, r.pending)
+	rows, err := validateSubmissionVersion(ctx, tx, r.pending)
 	if err != nil {
 		return receipt{}, err
 	}
@@ -132,6 +132,14 @@ func submit(ctx context.Context, tx pgx.Tx, r target) (receipt, error) {
 		}
 	}
 	submitted, err := q.SubmitResourceVersion(ctx, r.pending)
+	if err != nil {
+		return receipt{}, err
+	}
+	fields := []string{submitted.Title, submitted.Description}
+	for _, file := range rows {
+		fields = append(fields, file.Filename)
+	}
+	p.mode, err = app.ScreenContent(ctx, tx, r.school, "resource", p.mode, fields...)
 	if err != nil {
 		return receipt{}, err
 	}
@@ -165,6 +173,9 @@ func (e *Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, t moderation.T
 	}
 	if r.Revision != t.TargetRevision && (t.ContentKind == "resource" || t.ContentKind == "resource_edit") {
 		return 0, "", app.Conflict()
+	}
+	if r.uid == app.Current(ctx).ID && moderation.Favorable(t.ContentKind, d.Action) {
+		return 0, "", app.Forbidden()
 	}
 	rev, state, err := applyDecision(ctx, tx, r, t, d)
 	if err == nil && e.api != nil && state != r.State {
@@ -233,7 +244,7 @@ func applyDecision(ctx context.Context, tx pgx.Tx, r target, t moderation.Task, 
 		if r.active == "" || r.State != "hidden" && r.State != "removed" {
 			return 0, "", app.Conflict()
 		}
-		if _, err := validateVersion(ctx, tx, r.active); err != nil {
+		if err := validateRestoreVersion(ctx, tx, r.active); err != nil {
 			return 0, "", err
 		}
 		r.State = "published"
@@ -261,6 +272,9 @@ func (e *Extension) moderate(a *app.API) {
 			return nil, app.Invalid()
 		}
 		d.Reason = strings.TrimSpace(d.Reason)
+		if d.Reason == "" && !app.Current(ctx).IsSuperAdmin {
+			return nil, app.Invalid()
+		}
 		if !slices.Contains([]string{"hide", "remove", "restore"}, d.Action) {
 			return nil, app.Invalid()
 		}

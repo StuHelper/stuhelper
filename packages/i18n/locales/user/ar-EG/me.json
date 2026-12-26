@@ -17,5 +17,9 @@
   "me.reviewTabs.drafts": "المسودات",
   "me.reviewTabs.entries": "تقييماتي",
   "me.reviews": "تقييماتي",
-  "me.title": "المساحة الشخصية"
+  "me.title": "المساحة الشخصية",
+  "me.reviewVotes": "تصويتاتي على تقييمات المقررات",
+  "me.voteUp": "صوّتُّ بالموافقة",
+  "me.voteDown": "صوّتُّ بالرفض",
+  "me.viewThread": "عرض النقاش العام"
 }

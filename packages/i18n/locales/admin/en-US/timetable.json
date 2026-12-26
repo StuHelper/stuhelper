@@ -32,7 +32,7 @@
   "page.timetable.offerings.capacity": "Capacity",
   "page.timetable.offerings.teachers": "Instructors",
   "page.timetable.offerings.schedules": "Schedules",
-  "page.timetable.offerings.timeText": "Schedule text (e.g., 周一 第1-2节 第1-16周)",
+  "page.timetable.offerings.timeText": "Enter the weekday, periods, and weeks in Chinese (e.g., 周一 第1-2节 第1-16周 for Monday, periods 1–2, weeks 1–16).",
   "page.timetable.offerings.location": "Location",
   "page.timetable.offerings.addSchedule": "Add schedule row",
   "page.timetable.offerings.saveClass": "Save class",
@@ -41,5 +41,11 @@
   "page.timetable.offerings.editSchedules": "Edit schedules",
   "page.timetable.offerings.saved": "Changes saved.",
   "page.timetable.offerings.roleInstructor": "Instructor",
-  "page.timetable.offerings.roleAssistant": "Assistant"
+  "page.timetable.offerings.roleAssistant": "Assistant",
+  "page.timetable.offerings.department_id": "Offering department",
+  "page.timetable.offerings.category_id": "Course category",
+  "page.timetable.offerings.nature_id": "Course type",
+  "page.timetable.offerings.externalRef": "External reference",
+  "page.timetable.offerings.active": "Active",
+  "page.timetable.offerings.inactive": "Inactive"
 }

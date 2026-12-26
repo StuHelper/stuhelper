@@ -24,5 +24,7 @@
   "feedback.states.new": "Nouveau",
   "feedback.states.processing": "En cours",
   "feedback.states.resolved": "Résolu",
-  "feedback.states.spam": "Indésirable"
+  "feedback.states.spam": "Indésirable",
+  "feedback.attachmentRejected": "La pièce jointe n’a pas passé le contrôle.",
+  "feedback.attachmentUnavailable": "Cette pièce jointe ne peut pas être téléchargée pour le moment."
 }

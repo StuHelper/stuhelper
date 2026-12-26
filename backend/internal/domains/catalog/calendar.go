@@ -44,12 +44,13 @@ type ParsedSchedule struct {
 }
 
 type CalendarOccurrence struct {
-	UID         string
-	Start       time.Time
-	End         time.Time
-	Summary     string
-	Location    string
-	Description string
+	StartPeriod, EndPeriod int16
+	UID                    string
+	Start                  time.Time
+	End                    time.Time
+	Summary                string
+	Location               string
+	Description            string
 }
 
 var schedulePattern = regexp.MustCompile(`^周([一二三四五六日天])\s*第([0-9]+)(?:-([0-9]+))?节\s*第([0-9]+(?:-[0-9]+)?(?:,[0-9]+(?:-[0-9]+)?)*)周(?:\(([单双])\)|（([单双])）)?$`)
@@ -262,7 +263,7 @@ func ExpandScheduleItem(userID string, row ScheduleItem) ([]CalendarOccurrence, 
 			}
 			uid := deterministicEventUID(userID, row.Enrollment.SchoolID, row.Enrollment.TermID, classRef, m.ID, strconv.Itoa(int(week)))
 			out = append(out, CalendarOccurrence{
-				UID:         uid,
+				UID: uid, StartPeriod: parsed.StartPeriod, EndPeriod: parsed.EndPeriod,
 				Start:       start.UTC(),
 				End:         end.UTC(),
 				Summary:     row.CourseName,

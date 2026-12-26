@@ -9,6 +9,13 @@
         <sh-mod-action module="groups" target="{{model.group}}"/>
       </view>
       <text>{{model.group.description}}</text>
+      <t-button wx:if="{{model.group.state==='published' && !model.owner && !model.reporting}}" size="small" data-action="report" data-value="open" bind:tap="act">{{msg['groups.report']}}</t-button>
+      <view class="stack" wx:if="{{model.reporting}}">
+        <t-radio-group value="{{form.category}}" options="{{model.categories}}" data-field="category" bind:change="change"/>
+        <t-textarea autosize maxlength="500" value="{{form.reason}}" placeholder="{{msg['academic.review.reason']}}" data-field="reason" bind:change="change"/>
+        <t-button data-action="reportGroup" bind:tap="act" size="small">{{msg['groups.report']}}</t-button>
+        <t-button data-action="report" bind:tap="act" size="small">{{msg['common.cancel']}}</t-button>
+      </view>
       <block wx:if="{{!model.group.my_role && model.group.join_mode!=='invite_only'}}">
         <t-textarea placeholder="{{msg['groups.fields.joinMessage']}}" value="{{form.message}}" data-field="message" bind:change="change" autosize wx:if="{{model.group.join_mode==='approval'}}"/>
         <t-button data-action="join" bind:tap="act" size="small" theme="primary">{{msg['groups.joinAction']}}</t-button>

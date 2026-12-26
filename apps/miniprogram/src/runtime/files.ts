@@ -1,4 +1,5 @@
 import { HttpError, isPreviewableMime, PREVIEW_MAX_BYTES } from '@stuhelper/client-core'
+import { downloadWechatFile } from '@stuhelper/client-core/miniprogram'
 import { extensionRequestHeaders } from './extensions'
 import { ui } from './i18n'
 import { api, http, mutation, onAuthError, origin } from './http'
@@ -81,7 +82,7 @@ const documents = new Map<string, NonNullable<WechatMiniprogram.OpenDocumentOpti
 export class PreviewFiles {
   viewing = false
   private paths = new Set<string>()
-  private downloads = new Set<WechatMiniprogram.DownloadTask>()
+  private downloads = new Set<{ abort(): void }>()
   private generation = 0
   clear() {
     this.viewing = false
@@ -109,17 +110,7 @@ export class PreviewFiles {
       if (noStore) header['Cache-Control'] = 'no-store'
       header.Authorization = 'Bearer ' + token
       header['Accept-Language'] = ui.loadedLocale
-      const { tempFilePath, statusCode } =
-        await new Promise<WechatMiniprogram.DownloadFileSuccessCallbackResult>((resolve, reject) => {
-          const task = wx.downloadFile({
-            url,
-            header,
-            success: resolve,
-            fail: reject,
-            complete: () => this.downloads.delete(task),
-          })
-          this.downloads.add(task)
-        })
+      const { tempFilePath, statusCode } = await downloadWechatFile(wx, url, header, this.downloads)
       if (generation === this.generation && statusCode === 200) {
         this.paths.add(tempFilePath)
         return tempFilePath
@@ -134,6 +125,43 @@ export class PreviewFiles {
       if (statusCode === 401 || statusCode === 403) onAuthError(statusCode)
       throw new HttpError(statusCode, statusCode === 401 ? 'unauthorized' : 'forbidden')
     }
+  }
+  async share(fileName: string, content: string | ArrayBuffer) {
+    const path = wx.env.USER_DATA_PATH + '/' + Date.now() + '-' + fileName
+    wx.getFileSystemManager().writeFileSync(path, content, 'utf8')
+    this.paths.add(path)
+    active.add(this)
+    await this.send(path, fileName)
+  }
+  private async send(filePath: string, fileName: string) {
+    this.viewing = true
+    try {
+      await wx.shareFileMessage({ filePath, fileName })
+    } finally {
+      this.clear()
+    }
+  }
+  async archive(path: string, school: string, id: string) {
+    const url = new URL(path, origin)
+    const expected =
+      '/api/v1/schools/' +
+      encodeURIComponent(school) +
+      '/resources/packages/' +
+      encodeURIComponent(id) +
+      '/download'
+    if (
+      url.origin !== new URL(origin).origin ||
+      url.pathname !== expected ||
+      url.pathname + url.search !== path ||
+      !url.searchParams.get('ticket') ||
+      [...url.searchParams].length !== 1
+    )
+      throw new HttpError(400, 'invalid')
+    active.add(this)
+    const generation = this.generation
+    const filePath = await this.download(url.href, generation, true)
+    if (generation !== this.generation) throw new DOMException('Expired', 'AbortError')
+    await this.send(filePath, 'StuHelper.zip')
   }
   async open(
     path: string,
@@ -159,15 +187,19 @@ export class PreviewFiles {
     const preview = isPreviewableMime(mime)
     const fileType =
       resource && !preview
-        ? documents.get(mime) ??
-          [...documents.values()].find((ext) => resourceName.toLowerCase().endsWith('.' + ext))
+        ? (documents.get(mime) ??
+          [...documents.values()].find((ext) => resourceName.toLowerCase().endsWith('.' + ext)))
         : undefined
-    if (!preview && !fileType) throw new HttpError(415, 'unsupported_media_type')
-    if (size > PREVIEW_MAX_BYTES) throw new HttpError(413, 'payload_too_large')
+    if (!resource && !preview && !fileType) throw new HttpError(415, 'unsupported_media_type')
+    if (!resource && size > PREVIEW_MAX_BYTES) throw new HttpError(413, 'payload_too_large')
     const generation = this.generation
     active.add(this)
     const filePath = await this.download(url.href, generation, noStore)
     if (generation !== this.generation) throw new DOMException('Expired', 'AbortError')
+    if (resource && ((!preview && !fileType) || size > PREVIEW_MAX_BYTES)) {
+      await this.send(filePath, resourceName)
+      return {}
+    }
     if (mime.startsWith('text/') && !fileType) {
       // Bound setData payloads on JSCore. The document itself stays temporary.
       return {

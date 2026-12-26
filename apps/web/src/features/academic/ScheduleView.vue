@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import NextClassDay from './NextClassDay.vue'
 import {
   CalendarDays,
   ChevronLeft,
@@ -220,6 +221,7 @@ const loadErr = computed(() => errorCode(termsQuery.error.value ?? scheduleQuery
       </button>
     </template>
 
+    <NextClassDay v-if="selectedSchool" :school="selectedSchool" />
     <div class="schedule-controls card">
       <div class="controls-row">
         <AppSelect

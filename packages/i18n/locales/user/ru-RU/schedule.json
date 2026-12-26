@@ -27,5 +27,8 @@
   "schedule.lessonLabel": "{course}, {day}, пары {start}-{end}, аудитория: {location}",
   "schedule.allDays": "Все",
   "schedule.periodsRange": "Пары {start}-{end}",
-  "schedule.weeksLabel": "Недели {weeks}"
+  "schedule.weeksLabel": "Недели {weeks}",
+  "schedule.nextClassDay": "Ближайший день с занятиями",
+  "schedule.noUpcoming": "Предстоящих занятий нет.",
+  "schedule.nextUnavailable": "Сейчас не удаётся определить ближайший день с занятиями. Проверьте расписание."
 }

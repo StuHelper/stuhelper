@@ -157,11 +157,11 @@ export function useMyOAuthGrants() {
 
 export function useRevokeMyOAuthGrant() {
   const invalidate = useInvalidateKeys(['openplatform-my-grants'])
-  return useScopedMutation<{ appId: string; grantId: string }, void>(
-    async (http, { appId, grantId }) => {
+  return useScopedMutation<{ appId: string; grantId: string; scope?: string }, void>(
+    async (http, { appId, grantId, scope }) => {
       try {
         await http.api().DELETE('/api/v1/me/oauth-grants/{id}', {
-          params: { path: { id: appId }, query: { grant_id: grantId } },
+          params: { path: { id: appId }, query: { grant_id: grantId, scopes: scope ? [scope] : undefined } },
         })
       } catch (error) {
         if (!(error instanceof HttpError && error.status === 404)) throw error

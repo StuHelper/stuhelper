@@ -16,11 +16,27 @@ export function markNoStore(ctx: QueryFunctionContext) {
     q.options.gcTime = 0
   }
 }
-export function purgeQueryCache(cache: QueryCache) {
+
+// A sibling cancelled by a purge needs a manual retry, but did not itself return 403.
+export class DenialCancellation extends Error {
+  name = 'AbortError'
+}
+
+export function purgeQueryCache(cache: QueryCache, status?: 401 | 403) {
   // Keep mounted observers attached. A cancelled fetch must never restore pre-purge data.
   for (const q of cache.getAll()) {
+    const interrupted =
+      status === 403 &&
+      q.state.fetchStatus !== 'idle' &&
+      q.state.status !== 'error' &&
+      q.meta?.recoverAfterDenial !== undefined
     void q.cancel({ silent: true })
-    q.setState({ data: undefined, dataUpdatedAt: 0, fetchStatus: 'idle' })
+    q.setState({
+      data: undefined,
+      dataUpdatedAt: 0,
+      fetchStatus: 'idle',
+      ...(interrupted && { status: 'error', error: new DenialCancellation('Scoped read cancelled') }),
+    })
     if (!q.getObserversCount()) cache.remove(q)
   }
 }
@@ -32,7 +48,7 @@ export function createScopedQueryClient<T extends QueryClient = QueryClient>(
     if (!error || typeof error !== 'object' || !('status' in error)) return
     if ('handled' in error && error.handled) return
     if (error.status !== 401 && error.status !== 403) return
-    purgeQueryCache(cache)
+    purgeQueryCache(cache, error.status)
     onAuthError?.(error.status)
   }
   const cache = new QueryCache({ onError })

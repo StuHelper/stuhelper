@@ -8,6 +8,9 @@ part 'review_action_action.g.dart';
 enum ReviewActionAction {
   append("append"),
   withdraw("withdraw"),
+  delete("delete"),
+  saveWithdrawn("save_withdrawn"),
+  republish("republish"),
   requestEdit("request_edit"),
   requestDelete("request_delete"),
   appeal("appeal"),

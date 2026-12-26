@@ -29,6 +29,8 @@ class _LoginState extends State<LoginScreen> {
           session.beginOidc,
           filled: true,
         ),
+      for (final extension in context.extensions)
+        ?extension.loginBuilder?.call(context),
       if (session.capabilities.contains('auth.local')) ...[
         Input(context.tr('auth.username'), (v) => name = v),
         Input(context.tr('auth.password'), (v) => password = v, secret: true),

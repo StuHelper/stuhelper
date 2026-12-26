@@ -148,9 +148,10 @@ const states: AdminGroup['state'][] = ['pending', 'published', 'hidden', 'archiv
 
 <template>
   <AdminPage :title="t('groups.title')">
-    <Space wrap class="mb-3">
+    <div class="mb-3 flex flex-wrap items-center gap-2">
       <Input
         v-model:value="q"
+        class="sm:w-56!"
         allow-clear
         :maxlength="128"
         :aria-label="t('page.common.search')"
@@ -158,6 +159,7 @@ const states: AdminGroup['state'][] = ['pending', 'published', 'hidden', 'archiv
       />
       <Input
         v-model:value="campus"
+        class="sm:w-44!"
         :disabled="campusLocked"
         :allow-clear="!campusLocked"
         :aria-label="t('scope.campus')"
@@ -184,7 +186,7 @@ const states: AdminGroup['state'][] = ['pending', 'published', 'hidden', 'archiv
           }))
         "
       />
-    </Space>
+    </div>
 
     <LoadState
       :status="pages.error.value ? 'error' : pages.data.value ? 'ready' : 'loading'"

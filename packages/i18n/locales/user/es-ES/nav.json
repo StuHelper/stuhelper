@@ -1,6 +1,6 @@
 {
   "nav.account": "Menú de la cuenta",
-  "nav.campus": "Campus",
+  "nav.campus": "Vida universitaria",
   "nav.campusSections": "Navegación del campus",
   "nav.courses": "Cursos",
   "nav.discover": "Descubrir",
@@ -10,7 +10,7 @@
   "nav.products": "Productos",
   "nav.teachers": "Profesores",
   "shell.contact": "Contacto y comentarios",
-  "shell.footer": "Cursos y profesores",
+  "shell.footer": "Portal universitario de cursos, reseñas y materiales de estudio",
   "shell.skip": "Ir al contenido principal",
   "shell.themeDark": "Cambiar a apariencia oscura",
   "shell.themeLight": "Cambiar a apariencia clara",

@@ -1,5 +1,9 @@
 {
   "mp.bind": "WeChat binding code (optional)",
   "mp.previous": "Previous",
-  "mp.skip": "Skip"
+  "mp.skip": "Skip",
+  "mp.exportFile": "Export file",
+  "mp.receipt": "Review reference number",
+  "mp.upvote": "Agree",
+  "mp.downvote": "Disagree"
 }

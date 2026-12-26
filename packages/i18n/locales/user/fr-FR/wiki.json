@@ -1,5 +1,5 @@
 {
-  "wiki.title": "Wiki",
+  "wiki.title": "Wiki du campus",
   "wiki.selectSchool": "Choisir un établissement pour consulter son wiki",
   "wiki.directory": "Répertoire des articles",
   "wiki.section": "Rubrique",
@@ -8,7 +8,7 @@
   "wiki.breadcrumbs": "Fil d’Ariane",
   "wiki.toc": "Sur cette page",
   "wiki.anchor": "Lien vers cette section",
-  "wiki.version": "Version {version}",
+  "wiki.version": "Version n° {version}",
   "wiki.unavailable": "Article indisponible",
   "wiki.imageFailed": "Impossible de charger l’image",
   "wiki.backlinks": "Articles liés à cette page",

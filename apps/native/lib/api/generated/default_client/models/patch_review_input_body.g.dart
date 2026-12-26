@@ -31,7 +31,9 @@ PatchReviewInputBody _$PatchReviewInputBodyFromJson(Map<String, dynamic> json) {
     ],
   );
   return PatchReviewInputBody(
-    assessmentMethod: json['assessment_method'] as String?,
+    assessmentMethod: PatchReviewInputBody._read_assessmentMethod(
+      json['assessment_method'],
+    ),
     body: json['body'] as String?,
     disclosures: (json['disclosures'] as List<dynamic>?)
         ?.map((e) => e as String)
@@ -53,7 +55,9 @@ PatchReviewInputBody _$PatchReviewInputBodyFromJson(Map<String, dynamic> json) {
 Map<String, dynamic> _$PatchReviewInputBodyToJson(
   PatchReviewInputBody instance,
 ) => <String, dynamic>{
-  'assessment_method': ?instance.assessmentMethod,
+  'assessment_method': ?PatchReviewInputBody._write_assessmentMethod(
+    instance.assessmentMethod,
+  ),
   'body': ?instance.body,
   'disclosures': ?instance.disclosures,
   'expected_revision': ?PatchReviewInputBody._write_expectedRevision(

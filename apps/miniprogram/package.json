@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "weapp-vite dev",
     "build": "weapp-vite build && node ../../scripts/check-miniprogram.mjs",
+    "test": "pnpm --dir ../.. exec vitest run apps/miniprogram",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

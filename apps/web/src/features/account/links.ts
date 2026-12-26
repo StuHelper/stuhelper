@@ -1,5 +1,6 @@
 import {
   Bell,
+  Blocks,
   Bookmark,
   CalendarDays,
   Code2,
@@ -13,7 +14,8 @@ import {
   UserRound,
   UserRoundCog,
 } from 'lucide-vue-next'
-import type { Component } from 'vue'
+import { computed, type Component } from 'vue'
+import { routeAllowed, useCapabilities, useRuntime } from '@stuhelper/vue-core'
 
 /**
  * Every page of the personal center, listed once. The desktop side navigation shows
@@ -165,3 +167,22 @@ export const meGroups = [
   { id: 'content', title: 'me.content' },
   { id: 'account', title: 'me.groups.account' },
 ] as const
+
+// Both menus use the same destinations and route access decisions.
+export function useMeLinks() {
+  const { extensions, routes, principal } = useRuntime()
+  const { has, data } = useCapabilities()
+  const extra = extensions.flatMap((ext) => ext.meNavItems ?? []).map((item) => ({
+    ...item,
+    icon: item.icon ?? Blocks,
+    tile: item.tile ?? 'var(--c-blue)',
+    group: item.group ?? 'account',
+  }))
+  return computed(() =>
+    [...meLinks, ...extra].filter((link) => {
+      if (link.capability && !has(link.capability)) return false
+      const route = routes.find(({ path }) => path === link.to)
+      return !route || routeAllowed(route.meta, principal.value, data.value?.enabled ?? [])
+    }),
+  )
+}

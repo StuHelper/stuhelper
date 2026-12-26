@@ -8,6 +8,13 @@ import {
 } from './extensions'
 
 const routes = {
+  compare: { title: 'compare.title', root: 'catalog', member: true },
+  recent: { title: 'compare.recentCourses', root: 'catalog', member: true },
+  votes: { title: 'me.reviewVotes', root: 'catalog', member: true },
+  homepage: { title: 'teacherHomepage.title', root: 'catalog', member: true },
+  grants: { title: 'openPlatform.authorizedApps.title', root: 'account', member: true },
+  feedback: { title: 'feedback.title', root: 'account', member: true },
+  developerApps: { title: 'openPlatform.developers.title', root: 'account', member: true },
   discover: { title: 'nav.discover', menu: true, icon: 'home' },
   catalog: { title: 'catalog.directory', menu: true, icon: 'book', member: true },
   feed: { title: 'community.title', menu: true, icon: 'chat', member: true },
@@ -121,10 +128,12 @@ export const targets = {
   wiki: 'wikiPage',
   wiki_page: 'wikiPage',
 } as const
-export function openTarget(kind: string, code: string, school = session.school) {
+export function openTarget(kind: string, code: string, school = session.school, id = '') {
   if ((kind === 'wiki' || kind === 'wiki_page') && (!school || !/^[1-9]\d{9}$/.test(code))) return
   const route =
     (Object.hasOwn(targets, kind) ? targets[kind as keyof typeof targets] : undefined) ??
     extensionTargetRoute(kind)
-  if (route && code) go(route, { kind, code, school })
+  if (!route) return
+  const target = Object.hasOwn(targets, kind) ? code : id || code
+  if (target) go(route, { kind, code: target, school })
 }

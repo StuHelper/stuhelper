@@ -13,11 +13,13 @@
   --muted-foreground: rgba(102, 102, 112, 1);
   --border: rgba(225, 225, 229, 1);
   --primary: rgba(0, 113, 227, 1);
+  --primary-foreground: rgba(255, 255, 255, 1);
   --link: rgba(0, 113, 227, 1);
   --link-hover: rgba(25, 132, 245, 1);
   --link-active: rgba(0, 92, 189, 1);
   --tag-orange: rgba(155, 71, 0, 1);
   --destructive: rgba(220, 35, 35, 1);
+  --destructive-foreground: rgba(255, 255, 255, 1);
   --sidebar: rgba(244, 244, 246, 1);
   --header: rgba(249, 249, 251, 1);
   --accent: rgba(236, 236, 239, 1);
@@ -35,11 +37,13 @@ html.dark, html[data-theme="dark"] {
   --muted-foreground: rgba(158, 158, 168, 1);
   --border: rgba(54, 54, 58, 1);
   --primary: rgba(47, 140, 255, 1);
+  --primary-foreground: rgba(255, 255, 255, 1);
   --link: rgba(125, 183, 255, 1);
   --link-hover: rgba(166, 206, 255, 1);
   --link-active: rgba(96, 159, 234, 1);
   --tag-orange: rgba(250, 158, 71, 1);
   --destructive: rgba(226, 80, 80, 1);
+  --destructive-foreground: rgba(255, 255, 255, 1);
   --sidebar: rgba(20, 20, 21, 1);
   --header: rgba(28, 28, 30, 1);
   --accent: rgba(49, 49, 53, 1);

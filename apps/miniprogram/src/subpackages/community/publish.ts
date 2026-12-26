@@ -1,5 +1,6 @@
 import { screen, options } from '../../runtime/page'
 import { api, mutation } from '../../runtime/http'
+import { myPost } from './owner'
 import { upload } from '../../runtime/files'
 import { t } from '../../runtime/i18n'
 import type { Schema } from '../../runtime/session'
@@ -59,8 +60,11 @@ Page(
             : 'campus'
         v.fill({ channel: initialChannel })
         if (path.short_code) {
-          const p = (await api().GET('/api/v1/community/posts/{short_code}', { params: { path } }))
-            .data!
+          const p =
+            v.query.mine === '1'
+              ? await myPost(path.short_code, v.signal)
+              : (await api().GET('/api/v1/community/posts/{short_code}', { params: { path } }))
+                  .data!
           if (!('body' in p)) return v.back()
           original = { expected_revision: p.revision }
           linkedKind = p.linked_kind || undefined

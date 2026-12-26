@@ -57,5 +57,11 @@
   "resources.confirmWithdrawWithDraftDetail": "公開済み資料を取り下げると同時に、「{title}」の未提出下書きとその専用ファイルも完全に削除されます。",
   "resources.withdrawEdit": "提出を取り消す",
   "resources.withdrawPublication": "公開を取り下げる",
-  "resources.withdrawWithDraft": "取り下げて下書きを破棄"
+  "resources.withdrawWithDraft": "取り下げて下書きを破棄",
+  "resources.access": "公開範囲",
+  "resources.public": "公開",
+  "resources.restricted": "制限付き",
+  "resources.selectBatches": "一度にまとめてダウンロードできるのは最大50ファイル、合計2 GiBまでです。何回かに分けて選択し、ダウンロードしてください。",
+  "resources.receipt": "送信しました。審査結果はメッセージでお知らせします。受付番号",
+  "resources.batchDownload": "一括ダウンロード"
 }

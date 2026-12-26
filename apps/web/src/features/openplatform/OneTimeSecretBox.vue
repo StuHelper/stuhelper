@@ -15,6 +15,7 @@ const toast = useToast()
 
 async function copyText(text: string) {
   try {
+    if (!globalThis.navigator?.clipboard?.writeText) return toast(t('openPlatform.common.copyFailed'))
     await navigator.clipboard.writeText(text)
     toast(t('openPlatform.common.copied'))
   } catch {

@@ -25,7 +25,7 @@ import SessionNotice from '../../shared/ui/SessionNotice.vue'
 import { useLocaleChange } from './localeChange'
 
 const { t, locale } = useI18n()
-const { principal, logout, loading, localAuth, oidc, signInOpen, signInUrl, login, returnTo } =
+const { principal, logout, loading, signInOptions, localAuth, oidc, signInOpen, signInUrl, login, returnTo } =
   useAccess()
 const capabilities = useCapabilities()
 const { themeChoice, setThemeChoice } = useTheme()
@@ -152,7 +152,7 @@ const oidcStart = useOidcLogin()
   >
     {{ t('account.signIn') }}
   </a>
-  <template v-else-if="!loading && localAuth">
+  <template v-else-if="!loading && (localAuth || signInOptions.length)">
     <button
       class="btn btn-sm btn-primary"
       type="button"

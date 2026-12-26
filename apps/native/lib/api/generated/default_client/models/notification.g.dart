@@ -64,10 +64,10 @@ Notification _$NotificationFromJson(Map<String, dynamic> json) {
   );
   return Notification(
     actorCount: Notification._read_actorCount(json['actor_count']),
-    box: Notification._read_box(json['box']),
+    box: json['box'] as String,
     createdAt: Notification._read_createdAt(json['created_at']),
     id: json['id'] as String,
-    kind: Notification._read_kind(json['kind']),
+    kind: json['kind'] as String,
     params: NotificationParams.fromJson(json['params'] as Map<String, dynamic>),
     readAt: Notification._read_readAt(json['read_at']),
     reasonCode: json['reason_code'] as String,
@@ -75,9 +75,9 @@ Notification _$NotificationFromJson(Map<String, dynamic> json) {
     targetCode: json['target_code'] as String,
     targetId: json['target_id'] as String?,
     targetKind: json['target_kind'] as String,
-    targetStatus: Notification._read_targetStatus(json['target_status']),
+    targetStatus: json['target_status'] as String,
     targetTitle: json['target_title'] as String,
-    titleKey: Notification._read_titleKey(json['title_key']),
+    titleKey: json['title_key'] as String,
     updatedAt: Notification._read_updatedAt(json['updated_at']),
   );
 }
@@ -85,10 +85,10 @@ Notification _$NotificationFromJson(Map<String, dynamic> json) {
 Map<String, dynamic> _$NotificationToJson(Notification instance) =>
     <String, dynamic>{
       'actor_count': ?Notification._write_actorCount(instance.actorCount),
-      'box': ?Notification._write_box(instance.box),
+      'box': instance.box,
       'created_at': ?Notification._write_createdAt(instance.createdAt),
       'id': instance.id,
-      'kind': ?Notification._write_kind(instance.kind),
+      'kind': instance.kind,
       'params': instance.params.toJson(),
       'read_at': Notification._write_readAt(instance.readAt),
       'reason_code': instance.reasonCode,
@@ -96,8 +96,8 @@ Map<String, dynamic> _$NotificationToJson(Notification instance) =>
       'target_code': instance.targetCode,
       'target_id': instance.targetId,
       'target_kind': instance.targetKind,
-      'target_status': ?Notification._write_targetStatus(instance.targetStatus),
+      'target_status': instance.targetStatus,
       'target_title': instance.targetTitle,
-      'title_key': ?Notification._write_titleKey(instance.titleKey),
+      'title_key': instance.titleKey,
       'updated_at': ?Notification._write_updatedAt(instance.updatedAt),
     };

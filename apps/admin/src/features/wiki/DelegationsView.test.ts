@@ -169,11 +169,14 @@ it('keeps the form and selects the remaining campus when a denial narrows school
     Response.json({ code: 'forbidden' }, { status: 403 }),
   )
   rt.confirmSession({ ...user, grants: [{ ...user.grants[0], campus: '*' }] }, rt.csrf())
+  // A wider grant invalidates the session's cached school and template queries.
   await nextTick()
+  await vi.waitFor(() => expect(button('新建委派')?.disabled).toBe(false))
+  const beforeDenial = loads()
   await inspect()
   expect(await posts[0].json()).not.toHaveProperty('campus')
   await vi.waitFor(() => expect(host.querySelector('aside')?.textContent).toContain('没有访问权限'))
-  await vi.waitFor(() => expect(loads()).toBeGreaterThan(1))
+  await vi.waitFor(() => expect(loads()).toBeGreaterThan(beforeDenial))
   expect(host.querySelector<HTMLInputElement>('[name=username]')?.value).toBe('reader')
   expect(host.querySelector('[data-testid="delegation-preview"]')).toBeNull()
   await vi.waitFor(() => expect(button('预览生效范围')?.disabled).toBe(false))

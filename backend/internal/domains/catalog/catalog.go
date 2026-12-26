@@ -283,59 +283,63 @@ func (in *adminStructureInput) Restrict(grants []appcore.Grant, permission strin
 	return len(in.campuses) > 0
 }
 
-// Global search has no single school resolver. Check each school represented on
-// the page once, excluding public school listings. A hit can also reveal
-// review text or resource metadata subject to a more specific policy.
-func (a *routes) checkSearchHits(ctx context.Context, f Filter, hits []SearchHit) *appcore.Problem {
+// Resolve all school:kind grants before any provider searches or paginates.
+// A scoped request reports denial. A global or mixed request omits only the
+// denied schools or kinds. Infrastructure errors must never become empty pages.
+func (a *routes) searchScopes(ctx context.Context, f Filter) ([]string, error) {
+	schools := []string{f.School}
+	if f.School == "" {
+		var err error
+		schools, err = a.Queries().ActiveSearchSchools(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
 	operation := "searchSchoolCatalog"
 	if f.IncludeSchools {
 		operation = "searchCatalog"
 	}
-	checked := make(map[string]bool)
-	type scope struct{ school, action string }
-	authorized := make(map[scope]bool)
-	for _, hit := range hits {
-		if hit.Kind == "school" {
-			continue
-		}
-		if !appcore.ValidSchoolSlug(hit.School) || f.School != "" && f.School != hit.School {
-			return appcore.Forbidden()
-		}
-		if f.School == "" && !checked[hit.School] {
-			if prob := a.checkSearchSchool(ctx, hit.School, hit.Kind); prob != nil {
-				return prob
+	check := func(school, action string) *appcore.Problem {
+		return a.CheckEligibility(ctx, appcore.EligibilityInput{
+			School: school, Action: action, Principal: appcore.Current(ctx), Operation: operation,
+		})
+	}
+	var scopes []string
+	for _, school := range schools {
+		// The school-path route has already enforced both gates in Register.
+		if f.IncludeSchools {
+			prob := a.CheckGuardScope(ctx, operation, school)
+			if prob == nil {
+				prob = check(school, "content.enter")
 			}
-			checked[hit.School] = true
-		}
-		var action string
-		switch hit.Kind {
-		case "review":
-			action = "read_full"
-		case "resource":
-			action = "resources.discover"
-		default:
-			continue
-		}
-		key := scope{hit.School, action}
-		if !authorized[key] {
-			if prob := a.CheckEligibility(ctx, appcore.EligibilityInput{
-				School: hit.School, Action: action, Principal: appcore.Current(ctx), Operation: operation,
-			}); prob != nil {
-				return prob
+			if prob != nil {
+				if f.School != "" || prob.Status != 403 {
+					return nil, prob
+				}
+				continue
 			}
-			authorized[key] = true
+		}
+		for _, kind := range []string{"school", "course", "teacher", "post", "review", "resource", "wiki"} {
+			if (f.Kind != "all" && f.Kind != kind) || (kind == "school" && !f.IncludeSchools) {
+				continue
+			}
+			var prob *appcore.Problem
+			switch kind {
+			case "review":
+				prob = check(school, "read_full")
+			case "resource":
+				prob = check(school, "resources.discover")
+			}
+			if prob != nil {
+				if (f.School != "" && f.Kind != "all") || prob.Status != 403 {
+					return nil, prob
+				}
+				continue
+			}
+			scopes = append(scopes, school+":"+kind)
 		}
 	}
-	return nil
-}
-
-func (a *routes) checkSearchSchool(ctx context.Context, school, kind string) *appcore.Problem {
-	if prob := a.CheckGuardScope(ctx, "searchCatalog", school); prob != nil || kind == "school" {
-		return prob
-	}
-	return a.CheckEligibility(ctx, appcore.EligibilityInput{
-		School: school, Action: "content.enter", Principal: appcore.Current(ctx), Operation: "searchCatalog",
-	})
+	return scopes, nil
 }
 
 type SearchExtension struct{}
@@ -346,16 +350,17 @@ func (*SearchExtension) Register(api *appcore.API) {
 	r := Reader{Q: a.Queries()}
 	member := catalogContent(appcore.CachePrivateETag)
 	search := func(ctx context.Context, p paging) (*output[SearchPage], error) {
+		scopes, err := a.searchScopes(ctx, p.filter)
+		if err != nil {
+			return nil, catalogError(err)
+		}
 		codec, pos, err := a.catalogCursor(ctx, p)
 		if err != nil {
 			return nil, err
 		}
-		page, next, err := r.Search(ctx, p.filter, pos, a.Search)
+		page, next, err := r.Search(ctx, p.filter, pos, scopes, a.Search)
 		if err != nil {
 			return nil, catalogError(err)
-		}
-		if prob := a.checkSearchHits(ctx, p.filter, page.Items); prob != nil {
-			return nil, prob
 		}
 		if next != nil {
 			page.NextCursor, err = codec.Encode(*next)
@@ -375,9 +380,6 @@ func (*SearchExtension) Register(api *appcore.API) {
 			}
 			if !exists {
 				return catalogOutput(SearchPage{Items: []SearchHit{}}, nil)
-			}
-			if prob := a.checkSearchSchool(ctx, in.School, in.Kind); prob != nil {
-				return nil, prob
 			}
 		}
 		return search(ctx, paging{"global", in.Cursor, Filter{IncludeSchools: true, School: in.School, Campus: in.Campus, Query: in.Query, Kind: in.Kind, Limit: in.Limit}})

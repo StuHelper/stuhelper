@@ -184,7 +184,9 @@ func (*Extension) taxonomy(a *app.API) {
 	app.Register(a, op("GET", schoolPath+"/meta", "resourceMeta"), read, func(ctx context.Context, i *SchoolPath) (*out[meta], error) {
 		return reply(CurrentCapabilities(ctx, a, i.School))
 	})
-	app.Register(a, op("GET", schoolPath+"/directories", "listPublicResourceDirectories"), read, func(ctx context.Context, i *directoryOptions) (*out[[]TaxonomyItem], error) {
+	discover := read
+	discover.Guard, discover.EligibilityAction = app.Protected, "resources.discover"
+	app.Register(a, op("GET", schoolPath+"/directories", "listPublicResourceDirectories"), discover, func(ctx context.Context, i *directoryOptions) (*out[[]TaxonomyItem], error) {
 		return reply(taxonomyList(ctx, a.Queries(), dirs, i.School, i.Course, false))
 	})
 	const adminTaxonomy = "/api/v1/admin/schools/{school}/resource-"

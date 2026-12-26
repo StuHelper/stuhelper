@@ -34,11 +34,11 @@ DraftPayload _$DraftPayloadFromJson(Map<String, dynamic> json) {
     ],
   );
   return DraftPayload(
-    assessmentMethod: json['assessment_method'] as String?,
+    assessmentMethod: DraftPayload._read_assessmentMethod(
+      json['assessment_method'],
+    ),
     body: json['body'] as String?,
-    disclosures: (json['disclosures'] as List<dynamic>?)
-        ?.map((e) => e as String)
-        .toList(),
+    disclosures: DraftPayload._read_disclosures(json['disclosures']),
     enrollmentStatus: DraftPayload._read_enrollmentStatus(
       json['enrollment_status'],
     ),
@@ -59,9 +59,11 @@ DraftPayload _$DraftPayloadFromJson(Map<String, dynamic> json) {
 
 Map<String, dynamic> _$DraftPayloadToJson(DraftPayload instance) =>
     <String, dynamic>{
-      'assessment_method': ?instance.assessmentMethod,
+      'assessment_method': ?DraftPayload._write_assessmentMethod(
+        instance.assessmentMethod,
+      ),
       'body': ?instance.body,
-      'disclosures': ?instance.disclosures,
+      'disclosures': ?DraftPayload._write_disclosures(instance.disclosures),
       'enrollment_status': ?DraftPayload._write_enrollmentStatus(
         instance.enrollmentStatus,
       ),

@@ -9,7 +9,6 @@ import {
   Drawer,
   Input,
   Select,
-  Space,
   Table,
   Tag,
 } from 'ant-design-vue'
@@ -143,9 +142,10 @@ const statuses: UserItem['status'][] = ['active', 'closing', 'disabled']
 
 <template>
   <AdminPage :title="t('users.title')" :description="t('users.description')">
-    <Space wrap class="mb-3">
+    <div class="mb-3 flex flex-wrap items-center gap-2">
       <Input
         v-model:value="q"
+        class="sm:w-80!"
         allow-clear
         :maxlength="128"
         :placeholder="t('users.searchPlaceholder')"
@@ -158,7 +158,7 @@ const statuses: UserItem['status'][] = ['active', 'closing', 'disabled']
           ...statuses.map((s) => ({ value: s, label: t('users.states.' + s) })),
         ]"
       />
-    </Space>
+    </div>
 
     <LoadState
       :status="pages.error.value ? 'error' : pages.data.value ? 'ready' : 'loading'"

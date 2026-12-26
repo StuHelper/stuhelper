@@ -1,4 +1,5 @@
 import '../../core/ui.dart';
+import '../schedule/schedule.dart';
 
 Widget home(BuildContext c) {
   final s = c.session;
@@ -22,6 +23,7 @@ Widget home(BuildContext c) {
           onTap: () => c.go(c.route('campus', {'school': school.slug})),
         ),
       if (current != null) ...[
+        if (s.capabilities.contains('catalog')) nextClassDay(c),
         Text(current.campuses.map((campus) => campus.name).join(' · ')),
         FilledButton(
           onPressed: () => c.visit('courses'),

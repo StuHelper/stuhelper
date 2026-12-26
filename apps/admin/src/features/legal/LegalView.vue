@@ -38,7 +38,14 @@ type LegalPreview = Schema['LegalPreviewResult']
 
 const ALL_LOCALES = ['zh-CN', 'en-US', 'fr-FR', 'ru-RU', 'ja-JP', 'ko-KR', 'es-ES', 'ar-EG'] as const
 
-const { t } = useI18n()
+const { t, te } = useI18n()
+function documentTitle(slug: string) {
+  const key = 'legal.documents.' + slug
+  return te(key) ? t(key) : ''
+}
+function documentLabel(slug: string) {
+  return [documentTitle(slug), slug].filter(Boolean).join(' · ')
+}
 const format = useFormat()
 const errorText = useErrorText()
 const { client, sessionEpoch, principal } = useRuntime()
@@ -280,14 +287,14 @@ const versionColumns = computed(() => [
   { key: 'status', title: t('page.common.status') },
   { dataIndex: 'effective_date', title: t('legal.effectiveDate') },
   { key: 'published', title: t('legal.publishedAt') },
-  { key: 'actions', title: t('page.common.operation') },
+  { key: 'actions', title: t('page.common.operation'), width: 144, fixed: 'right' as const },
 ])
 
 const varColumns = computed(() => [
   { dataIndex: 'key', title: t('legal.varKey') },
   { dataIndex: 'value', title: t('legal.varValue') },
   { dataIndex: 'description', title: t('legal.varDesc') },
-  { key: 'actions', title: t('page.common.operation') },
+  { key: 'actions', title: t('page.common.operation'), width: 156, fixed: 'right' as const },
 ])
 </script>
 
@@ -295,11 +302,11 @@ const varColumns = computed(() => [
   <AdminPage :title="t('legal.title')" :description="t('legal.description')">
     <Tabs v-model:activeKey="activeTab">
       <TabPane key="documents" :tab="t('legal.documentsTab')">
-        <Space class="mb-3">
+        <div class="mb-3 flex flex-wrap items-center gap-2">
           <Button type="primary" data-testid="legal-new-draft-btn" @click="createOpen = true">
             {{ t('legal.createDraft') }}
           </Button>
-        </Space>
+        </div>
         <LoadState
           :status="docsQuery.error.value ? 'error' : docsQuery.data.value ? 'ready' : 'loading'"
           :error="docsQuery.error.value ? errorCode(docsQuery.error.value) : ''"
@@ -310,8 +317,14 @@ const varColumns = computed(() => [
               v-for="doc in docsQuery.data.value"
               :key="doc.slug"
               size="small"
-              :title="`${doc.slug} (${doc.kind})`"
+              class="wrap-heading"
             >
+              <template #title>
+                <div class="flex flex-wrap items-baseline gap-x-2">
+                  <span v-if="documentTitle(doc.slug)">{{ documentTitle(doc.slug) }}</span>
+                  <code class="text-xs font-normal text-muted-foreground">{{ doc.slug }}</code>
+                </div>
+              </template>
               <template #extra>
                 <Space>
                   <Tag v-if="doc.requires_consent" color="blue">{{ t('legal.requiresConsent') }}</Tag>
@@ -320,6 +333,7 @@ const varColumns = computed(() => [
               </template>
               <Table
                 :columns="versionColumns"
+                :scroll="{ x: 'max-content' }"
                 :data-source="doc.versions"
                 row-key="id"
                 :pagination="false"
@@ -334,6 +348,7 @@ const varColumns = computed(() => [
                   </template>
                   <Button
                     v-else-if="column.key === 'actions'"
+                    class="h-auto! max-w-28 whitespace-normal!"
                     type="link"
                     size="small"
                     @click="selected = { slug: doc.slug, version: record.version }"
@@ -348,7 +363,7 @@ const varColumns = computed(() => [
       </TabPane>
 
       <TabPane key="variables" :tab="t('legal.variablesTab')">
-        <Space class="mb-3">
+        <div class="mb-3 flex flex-wrap items-center gap-2">
           <Button
             type="primary"
             @click="
@@ -365,7 +380,7 @@ const varColumns = computed(() => [
           >
             {{ t('legal.addVariable') }}
           </Button>
-        </Space>
+        </div>
         <LoadState
           :status="varsQuery.error.value ? 'error' : varsQuery.data.value ? 'ready' : 'loading'"
           :error="varsQuery.error.value ? errorCode(varsQuery.error.value) : ''"
@@ -373,6 +388,7 @@ const varColumns = computed(() => [
         >
           <Table
             :columns="varColumns"
+            :scroll="{ x: 'max-content' }"
             :data-source="varsQuery.data.value ?? []"
             row-key="key"
             :pagination="false"
@@ -440,7 +456,7 @@ const varColumns = computed(() => [
             v-model:value="createSlug"
             data-testid="legal-draft-slug"
             :options="
-              (docsQuery.data.value ?? []).map((d) => ({ value: d.slug, label: d.slug }))
+              (docsQuery.data.value ?? []).map((d) => ({ value: d.slug, label: documentLabel(d.slug) }))
             "
           />
         </FormItem>
@@ -468,7 +484,7 @@ const varColumns = computed(() => [
 
     <Drawer
       :open="!!selected"
-      :title="selected ? `${selected.slug} · ${selected.version}` : ''"
+      :title="selected ? `${documentLabel(selected.slug)} · ${selected.version}` : ''"
       :width="760"
       @close="selected = undefined"
     >

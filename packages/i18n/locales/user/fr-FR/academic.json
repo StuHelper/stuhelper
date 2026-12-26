@@ -196,7 +196,7 @@
   "academic.subject.missingHint": "L’adresse est peut-être erronée, ou le contenu a été retiré ou n’est pas visible pour le moment.",
   "academic.subject.noCourses": "Aucun cours enregistré.",
   "academic.subject.noTeachers": "Aucun enseignant enregistré.",
-  "academic.subject.sections": "Sections",
+  "academic.subject.sections": "Rubriques",
   "academic.subject.teacherCourseReviews": "Avis d’enseignement",
   "academic.subject.teacherMissing": "Enseignant introuvable",
   "academic.subject.writeCourse": "Publier un avis de cours",
@@ -239,5 +239,14 @@
   "academic.offerings.added": "Ajouté à votre emploi du temps.",
   "academic.offerings.removed": "Retiré de votre emploi du temps.",
   "academic.offerings.alreadyEnrolled": "Ce cours figure déjà dans votre emploi du temps pour ce semestre.",
-  "academic.offerings.syncedLocked": "Les inscriptions synchronisées ne peuvent pas être supprimées manuellement."
+  "academic.offerings.syncedLocked": "Les inscriptions synchronisées ne peuvent pas être supprimées manuellement.",
+  "academic.review.savedWithdrawal": "Modifications enregistrées. L’avis reste retiré.",
+  "academic.review.verifiedTeacher": "Enseignant vérifié",
+  "academic.review.republish": "Republier",
+  "academic.review.requestWithdrawal": "Demander le retrait",
+  "academic.review.requestWithdrawalConfirm": "Le délai pour retirer vous-même cet avis est dépassé. Envoyer une demande de retrait ? L’avis restera public jusqu’à son approbation.",
+  "academic.teacherNotes.confirmDelete": "Supprimer les notes que vous avez publiées en tant qu’enseignant de ce cours ?",
+  "academic.review.saveWithdrawn": "Enregistrer l’avis retiré",
+  "academic.review.republishConfirm": "Soumettre à nouveau cet avis retiré ?",
+  "academic.review.deleteConfirm": "Supprimer cet avis ou cette réponse ?"
 }

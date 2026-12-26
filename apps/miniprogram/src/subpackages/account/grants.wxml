@@ -1,0 +1,20 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <view class="stack" wx:if="{{active}}">
+    <include src="../../components/status.wxml"/>
+    <text class="muted">{{msg['openPlatform.authorizedApps.subtitle']}}</text>
+    <text wx:if="{{!busy && !model.grants.length}}">{{msg['openPlatform.authorizedApps.empty']}}</text>
+    <view class="card" wx:for="{{model.grants}}" wx:key="grant_id">
+      <text class="title">{{item.name}}</text>
+      <text>{{item.description}}</text>
+      <text class="muted">{{item.client_id}} · {{item.updated_at}}</text>
+      <view class="row" wx:for="{{item.scopes}}" wx:for-item="scope" wx:key="*this">
+        <text>{{msg['openPlatform.scopes.'+scope] || scope}}</text>
+        <t-button wx:if="{{item.scopes.length>1}}" data-action="partial" data-id="{{item.grant_id}}" data-scope="{{scope}}" data-confirm="openPlatform.authorizedApps.revokeOne" bind:tap="act" size="small">{{msg['openPlatform.authorizedApps.revokeOne']}}</t-button>
+      </view>
+      <t-button data-action="full" data-id="{{item.grant_id}}" data-confirm="openPlatform.authorizedApps.fullConfirm" bind:tap="act" theme="danger" size="small">{{msg['openPlatform.authorizedApps.revoke']}}</t-button>
+    </view>
+    <include src="../../components/feedback.wxml"/>
+  </view>
+</view>

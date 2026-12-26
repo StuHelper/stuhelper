@@ -8,12 +8,14 @@ import (
 )
 
 var (
-	ReviewMode  = appcore.StringSpec("reviews.default_moderation_mode", true, "published", "published", "pending", "flagged")
-	MinReviews  = appcore.IntSpec("reviews.min_reviews_for_rating", true, 3, 1, 50)
-	EditMinutes = appcore.IntSpec("reviews.edit_window_minutes", true, 30, 0, 1440)
+	LowScoreFoldThreshold = appcore.IntSpec("reviews.low_score_fold_threshold", true, -10, -100, -1)
+	ReviewMode            = appcore.StringSpec("reviews.default_moderation_mode", true, "published", "published", "pending", "flagged")
+	MinReviews            = appcore.IntSpec("reviews.min_reviews_for_rating", true, 3, 1, 50)
+	EditMinutes           = appcore.IntSpec("reviews.edit_window_minutes", true, 30, 0, 1440)
 )
 
 func (*Extension) RegisterPolicies(r *appcore.Registry) {
+	r.Add(LowScoreFoldThreshold)
 	r.Add(ReviewMode)
 	r.Add(MinReviews)
 	r.Add(EditMinutes)
@@ -30,12 +32,13 @@ func readSettings(ctx context.Context, q *sqlc.Queries, school string) (Settings
 	if err != nil {
 		return Settings{}, err
 	}
-	snapshot, err := appcore.ResolvePolicies(rows, school, []appcore.Definition{ReviewMode, MinReviews, EditMinutes})
+	snapshot, err := appcore.ResolvePolicies(rows, school, []appcore.Definition{ReviewMode, MinReviews, EditMinutes, LowScoreFoldThreshold})
 	if err != nil {
 		return Settings{}, err
 	}
 	mode, _ := appcore.PolicyValue(snapshot, ReviewMode)
 	minCount, _ := appcore.PolicyValue(snapshot, MinReviews)
 	minutes, _ := appcore.PolicyValue(snapshot, EditMinutes)
-	return Settings{Mode: mode, MinReviews: minCount, EditMinutes: minutes}, nil
+	fold, _ := appcore.PolicyValue(snapshot, LowScoreFoldThreshold)
+	return Settings{LowScoreFoldThreshold: fold, Mode: mode, MinReviews: minCount, EditMinutes: minutes}, nil
 }

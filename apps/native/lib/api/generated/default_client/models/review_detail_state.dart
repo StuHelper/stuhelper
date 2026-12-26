@@ -11,7 +11,8 @@ enum ReviewDetailState {
   flagged("flagged"),
   hidden("hidden"),
   removed("removed"),
-  withdrawn("withdrawn");
+  withdrawn("withdrawn"),
+  deleted("deleted");
 
   const ReviewDetailState(this.value);
 

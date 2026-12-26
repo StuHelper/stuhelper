@@ -1,5 +1,6 @@
-import { screen, pagination, favorite, violations } from '../../runtime/page'
+import { screen, pagination, favorite, violations, options } from '../../runtime/page'
 import { api, mutation } from '../../runtime/http'
+import { myPost } from './owner'
 import type { Schema } from '../../runtime/session'
 Page(
   screen('post', (v) => {
@@ -16,11 +17,21 @@ Page(
         ).data!,
     )
     async function load() {
-      const p = (await api().GET('/api/v1/community/posts/{short_code}', { params: { path } }))
-        .data!
+      const p =
+        v.query.mine === '1'
+          ? await myPost(path.short_code, v.signal)
+          : (await api().GET('/api/v1/community/posts/{short_code}', { params: { path } })).data!
       if (!('body' in p)) return v.set({ post: null })
       post = p
-      v.set({ post, categories: violations() })
+      const manageable = p.mine && (p.state === 'published' || p.state === 'pending')
+      v.set({
+        post,
+        categories: violations(),
+        manageable,
+        active: p.state === 'published',
+        statuses: options('community.', ['open', 'in_progress', 'completed', 'closed']),
+      })
+      if (p.state !== 'published') return
       await list()
       const images: string[] = []
       for (const image of p.images) {
@@ -38,6 +49,40 @@ Page(
     return {
       load,
       more: () => list(true),
+      conflict: load,
+      async setStatus({ status }) {
+        if (
+          status !== 'open' &&
+          status !== 'closed' &&
+          status !== 'completed' &&
+          status !== 'in_progress'
+        )
+          return
+        const result = await api().PATCH('/api/v1/community/posts/{short_code}/mutual-aid-status', {
+          params: { path, ...mutation() },
+          body: { status, expected_revision: post.revision },
+        })
+        post = {
+          ...post,
+          revision: result.data!.revision,
+          mutual_aid: { ...post.mutual_aid, status },
+        }
+        v.set({ post })
+      },
+      async withdraw() {
+        await api().DELETE('/api/v1/community/posts/{short_code}', {
+          params: { path, ...mutation() },
+          body: { expected_revision: post.revision },
+        })
+        v.back()
+      },
+      async removeComment({ id, revision }) {
+        await api().DELETE('/api/v1/community/comments/{id}', {
+          params: { path: { id }, ...mutation() },
+          body: { expected_revision: Number(revision) },
+        })
+        await list()
+      },
       target({ id }) {
         v.fill({ parent: id || '' })
       },

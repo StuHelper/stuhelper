@@ -283,6 +283,42 @@ void main() {
     },
   );
 
+  testWidgets(
+    'author-only access opens audited attribution without a task lookup',
+    (tester) async {
+      final session = controller(
+        Transport((o) {
+          expect(o.path, '/api/v1/auth/session');
+          return response(
+            principal(
+              grants: const [Grant(permission: 'community.author.read')],
+            ),
+          );
+        }),
+      );
+      session.http.access = 'demo';
+      await tester.runAsync(session.recheck);
+      await tester.pumpWidget(
+        AppScope(
+          session: session,
+          child: MaterialApp(
+            locale: const Locale('en', 'US'),
+            supportedLocales: dictionaries.keys,
+            localizationsDelegates: const [
+              StuHelperLocalizationsDelegate(),
+              ...GlobalMaterialLocalizations.delegates,
+            ],
+            home: const QuickModerationSheet(target: card),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Reveal author'), findsOneWidget);
+      expect(find.byType(ChoiceChip), findsNothing);
+      expect(find.byType(FilledButton), findsNothing);
+    },
+  );
+
   for (final quick in [false, true]) {
     testWidgets(
       '${quick ? 'QuickModerationSheet' : 'ModerationTriageScreen'}: conflict reload, audited reveal, pause and large text',
@@ -576,6 +612,7 @@ void main() {
                   },
                 ],
                 'teachers': <Object>[],
+                'term_teacher_ids': <String, List<String>>{},
                 'draft_ids': <String>[],
                 'entry_ids': <String>[],
                 'enrolled_teacher_ids': <String>[],

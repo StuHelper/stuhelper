@@ -2,6 +2,8 @@
 
 import 'package:json_annotation/json_annotation.dart';
 
+import 'draft_payload_assessment_method.dart';
+import 'draft_payload_disclosures_item.dart';
 import 'draft_payload_enrollment_status.dart';
 import 'draft_ratings.dart';
 import 'grade.dart';
@@ -25,14 +27,25 @@ class DraftPayload {
 
   factory DraftPayload.fromJson(Map<String, Object?> json) => _$DraftPayloadFromJson(json);
 
-  @JsonKey(name: "assessment_method", disallowNullValue: true, includeIfNull: false)
-  final String? assessmentMethod;
+  @JsonKey(
+    name: "assessment_method",
+    disallowNullValue: true,
+    includeIfNull: false,
+    fromJson: DraftPayload._read_assessmentMethod,
+    toJson: DraftPayload._write_assessmentMethod,
+  )
+  final DraftPayloadAssessmentMethod? assessmentMethod;
 
   @JsonKey(disallowNullValue: true, includeIfNull: false)
   final String? body;
 
-  @JsonKey(disallowNullValue: true, includeIfNull: false)
-  final List<String>? disclosures;
+  @JsonKey(
+    disallowNullValue: true,
+    includeIfNull: false,
+    fromJson: DraftPayload._read_disclosures,
+    toJson: DraftPayload._write_disclosures,
+  )
+  final List<DraftPayloadDisclosuresItem>? disclosures;
 
   @JsonKey(
     name: "enrollment_status",
@@ -64,6 +77,18 @@ class DraftPayload {
 
   @JsonKey(disallowNullValue: true, includeIfNull: false)
   final String? title;
+
+  static DraftPayloadAssessmentMethod? _read_assessmentMethod(Object? value) =>
+      value == null ? null : DraftPayloadAssessmentMethod.fromJson(value);
+
+  static Object? _write_assessmentMethod(DraftPayloadAssessmentMethod? value) => value?.toJson();
+
+  static List<DraftPayloadDisclosuresItem>? _read_disclosures(Object? value) => value == null
+      ? null
+      : (value as List<Object?>).map((item) => DraftPayloadDisclosuresItem.fromJson(item)).toList();
+
+  static Object? _write_disclosures(List<DraftPayloadDisclosuresItem>? value) =>
+      value?.map((item) => item.toJson()).toList();
 
   static DraftPayloadEnrollmentStatus? _read_enrollmentStatus(Object? value) =>
       value == null ? null : DraftPayloadEnrollmentStatus.fromJson(value);

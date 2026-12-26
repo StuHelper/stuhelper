@@ -3,6 +3,7 @@ package reviews
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
@@ -12,14 +13,15 @@ import (
 )
 
 type Settings struct {
-	Mode                    string
-	MinReviews, EditMinutes int
+	Mode                                           string
+	MinReviews, EditMinutes, LowScoreFoldThreshold int
 }
 
 type Service struct {
-	Q      *sqlc.Queries
-	UID    string
-	Policy func(context.Context, string) (Settings, error)
+	projection *teacherProjection
+	Q          *sqlc.Queries
+	UID        string
+	Policy     func(context.Context, string) (Settings, error)
 }
 
 func (s Service) Target(ctx context.Context, school, kind, id, code string) (sqlc.ReviewTargetRow, error) {
@@ -34,19 +36,42 @@ func (s Service) Composer(ctx context.Context, school, kind, id, code string, ap
 	if err != nil {
 		return Composer{}, err
 	}
-	c, err := decode[Composer](s.Q.ComposerInfo(ctx, sqlc.ComposerInfoParams{Sid: target.SchoolID, Kind: kind, Target: target.ID, Uid: s.UID}))
+	terms := []academic.Term{}
+	teachers := []string{}
+	byTerm := map[string][]string{}
+	if kind == "course" {
+		rows, err := s.Q.CourseReviewOptions(ctx, sqlc.CourseReviewOptionsParams{Sid: target.SchoolID, Course: target.ID})
+		if err != nil {
+			return Composer{}, err
+		}
+		for _, row := range rows {
+			term, err := decode[academic.Term](row.Term, nil)
+			if err != nil {
+				return Composer{}, err
+			}
+			terms = append(terms, term)
+			teachers = append(teachers, row.Teachers...)
+			byTerm[term.ID] = row.Teachers
+		}
+	}
+	c, err := decode[Composer](s.Q.ComposerInfo(ctx, sqlc.ComposerInfoParams{Sid: target.SchoolID, Kind: kind, Target: target.ID, Uid: s.UID, Teachers: teachers}))
 	if err != nil {
 		return c, err
 	}
-	c.TargetID = target.ID
+	c.TargetID, c.Terms, c.TermTeacherIDs = target.ID, terms, byTerm
 	c.EnrolledTeacherIDs = []string{}
-	c.Terms, err = academic.Terms(ctx, s.Q, school, false)
-	if err != nil {
-		return c, err
-	}
-	c.Eligible = len(c.Terms) > 0
+	c.Eligible = kind == "teacher" || len(terms) > 0
 	if kind == "course" {
 		err = s.composerEnrollment(ctx, api, school, target, &c)
+		if c.EnrolledTermID != "" {
+			allowed, ok := byTerm[c.EnrolledTermID]
+			if !ok {
+				c.EnrolledTermID = ""
+				c.EnrollmentStatus = "unknown"
+				c.EnrollmentVerified = false
+			}
+			c.EnrolledTeacherIDs = slices.DeleteFunc(c.EnrolledTeacherIDs, func(id string) bool { return !slices.Contains(allowed, id) })
+		}
 	}
 	return c, err
 }
@@ -64,7 +89,15 @@ func (s Service) Browse(ctx context.Context, p sqlc.BrowseReviewsParams) (Review
 	if err != nil {
 		return page, nil, err
 	}
-	editWindows := map[string]time.Duration{}
+	settings := map[string]Settings{}
+	if s.Policy != nil && p.School != "" {
+		policy, e := s.Policy(ctx, p.School)
+		if e != nil {
+			return page, nil, e
+		}
+		settings[p.School] = policy
+		page.LowScoreFoldThreshold = policy.LowScoreFoldThreshold
+	}
 	for i, row := range rows {
 		if i == int(p.PageSize)-1 {
 			return page, &Position{ID: page.Items[i-1].ID, Score: rows[i-1].Score}, nil
@@ -73,21 +106,29 @@ func (s Service) Browse(ctx context.Context, p sqlc.BrowseReviewsParams) (Review
 		if err != nil {
 			return page, nil, err
 		}
-		if v.Kind == "reply" {
+		if v.Kind != "course" {
 			v.Ratings = nil
 		}
-		if v.Mine && (v.State == "published" || v.State == "pending" || v.State == "flagged") {
-			window, ok := editWindows[v.School]
+		if s.Policy != nil {
+			policy, ok := settings[v.School]
 			if !ok {
-				policy, e := s.Policy(ctx, v.School)
-				if e != nil {
-					return page, nil, e
+				policy, err = s.Policy(ctx, v.School)
+				if err != nil {
+					return page, nil, err
 				}
-				window = time.Duration(policy.EditMinutes) * time.Minute
-				editWindows[v.School] = window
+				settings[v.School] = policy
 			}
-			until := v.CreatedAt.Add(window)
-			v.EditUntil = &until
+			v.LowScoreFoldThreshold = policy.LowScoreFoldThreshold
+			v.Folded = v.State == "published" && int(v.Upvotes-v.Downvotes) <= policy.LowScoreFoldThreshold
+			if v.Mine && v.State == "published" && v.PublishedAt != nil {
+				until := v.PublishedAt.Add(time.Duration(policy.EditMinutes) * time.Minute)
+				v.EditUntil = &until
+			}
+		}
+		if s.projection != nil {
+			if err := s.projection.project(ctx, s, &v, row.SignedAuthor); err != nil {
+				return page, nil, err
+			}
 		}
 		page.Items = append(page.Items, v)
 	}
@@ -201,6 +242,7 @@ type ReviewSummary struct {
 	TargetKind        string               `json:"target_kind" enum:"course,teacher"`
 	TargetID          string               `json:"target_id" format:"uuid"`
 	ReviewCount       int64                `json:"review_count"`
+	RatedCount        int64                `json:"rated_count"`
 	Recommendation    string               `json:"recommendation" enum:"unrated,not_recommended,average,recommended,strongly_recommended"`
 	Averages          Dimensions[float64]  `json:"averages"`
 	Distribution      Dimensions[[5]int64] `json:"distribution" doc:"Buckets in ascending order, from 1 through 5."`
@@ -231,12 +273,16 @@ func (s Service) Summaries(ctx context.Context, p sqlc.ReviewStatsParams) ([]Rev
 		if item == nil {
 			return nil, ErrInvalid
 		}
+		item.ReviewCount += row.Samples
+		if row.TermID == "" {
+			continue
+		}
 		if n := len(item.Terms); n == 0 || item.Terms[n-1].TermID != row.TermID {
 			item.Terms = append(item.Terms, ReviewTrend{TermID: row.TermID, TermName: row.TermName})
 		}
 		term := &item.Terms[len(item.Terms)-1]
 		term.ReviewCount += row.Samples
-		item.ReviewCount += row.Samples
+		item.RatedCount += row.Samples
 		if row.AssessmentMethod != "" {
 			item.AssessmentMethods[row.AssessmentMethod] += row.Samples
 		}
@@ -256,14 +302,14 @@ func (s Service) Summaries(ctx context.Context, p sqlc.ReviewStatsParams) ([]Rev
 	}
 	for _, item := range byID {
 		item.Recommendation = "unrated"
-		if item.ReviewCount == 0 {
+		if item.RatedCount == 0 {
 			continue
 		}
-		average(&item.Averages, item.ReviewCount)
+		average(&item.Averages, item.RatedCount)
 		for i := range item.Terms {
 			average(&item.Terms[i].Averages, item.Terms[i].ReviewCount)
 		}
-		if item.ReviewCount >= int64(policy.MinReviews) {
+		if item.RatedCount >= int64(policy.MinReviews) {
 			item.Recommendation = academic.Band(item.Averages.Recommendation)
 		}
 	}

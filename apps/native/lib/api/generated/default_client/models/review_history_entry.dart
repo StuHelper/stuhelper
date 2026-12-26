@@ -22,6 +22,9 @@ class ReviewHistoryEntry {
     required this.revision,
     required this.signed,
     required this.state,
+    this.targetId,
+    required this.teacherIds,
+    this.termId,
     required this.title,
   });
 
@@ -81,6 +84,15 @@ class ReviewHistoryEntry {
 
   @JsonKey(required: true, disallowNullValue: true)
   final String state;
+
+  @JsonKey(name: "target_id", disallowNullValue: true, includeIfNull: false)
+  final String? targetId;
+
+  @JsonKey(name: "teacher_ids", required: true, disallowNullValue: true)
+  final List<String> teacherIds;
+
+  @JsonKey(name: "term_id", disallowNullValue: true, includeIfNull: false)
+  final String? termId;
 
   @JsonKey(required: true, disallowNullValue: true)
   final String title;

@@ -1,5 +1,9 @@
 {
   "mp.bind": "WeChat 連携コード（任意）",
   "mp.previous": "前へ",
-  "mp.skip": "スキップ"
+  "mp.skip": "スキップ",
+  "mp.exportFile": "ファイルを書き出す",
+  "mp.receipt": "審査の受付番号",
+  "mp.upvote": "賛成",
+  "mp.downvote": "反対"
 }

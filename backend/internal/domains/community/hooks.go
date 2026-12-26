@@ -13,7 +13,11 @@ func (*Extension) Search(ctx context.Context, q *sqlc.Queries, p sqlc.SearchCata
 	if p.Department != "" || p.Kind != "post" && p.Kind != "all" {
 		return nil, nil
 	}
-	rows, err := q.SearchPosts(ctx, sqlc.SearchPostsParams{LastRank: p.LastRank, LastLabel: p.LastLabel, LastID: p.LastID, LastKind: p.LastKind, PageSize: p.PageSize, Query: p.Query, Kind: p.Kind, School: p.School, Campus: p.Campus, Department: p.Department, Words: p.Words})
+	rows, err := q.SearchPosts(ctx, sqlc.SearchPostsParams{
+		AllowedScopes: p.AllowedScopes, School: p.School, Campus: p.Campus, Department: p.Department,
+		Query: p.Query, Words: p.Words, Kind: p.Kind, PageSize: p.PageSize,
+		LastRank: p.LastRank, LastLabel: p.LastLabel, LastID: p.LastID, LastKind: p.LastKind,
+	})
 	hits := make([]sqlc.SearchCatalogRow, len(rows))
 	for i, r := range rows {
 		hits[i] = sqlc.SearchCatalogRow(r)

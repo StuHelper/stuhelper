@@ -55,6 +55,7 @@ type API struct {
 	teacherReplyProvider TeacherReplyCapabilityProvider
 	profileFactsProvider PublicProfileFactsProvider
 	attachmentReader     FeedbackAttachmentReader
+	profileAvatarStore   func(context.Context, *API, string, string, []byte) (string, error)
 	communityExtensions []CommunityExtensionHook
 	communityChannels   map[string]CommunityChannelSpec
 	communityLinkKinds  map[string]CommunityExtensionHook

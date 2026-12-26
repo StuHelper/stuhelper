@@ -193,6 +193,7 @@ export function useEnrollmentMutations() {
     Promise.all([
       client.invalidateQueries({ queryKey: ['my-enrollments'] }),
       client.invalidateQueries({ queryKey: ['my-schedule'] }),
+      client.invalidateQueries({ queryKey: ['next-class-day'] }),
       client.invalidateQueries({ queryKey: ['review-composer'] }),
     ])
 

@@ -379,10 +379,17 @@ func TestConformanceSameAdminWrites(t *testing.T) {
 	})
 	t.Run("decide and edit resource", func(t *testing.T) {
 		f := reviewClients(t)
-		path, edit := f.publishedResource(f.root)
+		reviewer := f.appealReviewer()
+		r, body := f.resourceDraft(f.root)
+		path := "resources/" + r.ID
+		pending := decode[resourceResult](t, f.root.do("POST", path+"/submit", rev1, 200))
+		f.root.do("POST", decisionPath(pending.Task), approve, 403)
+		reviewer.decideAppeal(pending.Task, "approve")
+		edit := strings.Replace(body, "{", `{"expected_revision":3,`, 1)
 		report := decode[resourceResult](t, f.member.do("POST", path+"/requests", `{"kind":"report","category":"spam","reason":"test"}`, 200))
 		// Rejecting the report keeps the resource revision valid for the edit.
-		f.blockedWrites(concurrentWrite{f.root, "POST", decisionPath(report.Task), `{"action":"reject","expected_revision":1}`},
+		f.root.do("POST", decisionPath(report.Task), `{"action":"reject","expected_revision":1}`, 403)
+		f.blockedWrites(concurrentWrite{reviewer, "POST", decisionPath(report.Task), `{"action":"reject","reason":"Independent review","expected_revision":1}`},
 			concurrentWrite{f.root, "PUT", path, edit}, "SELECT id FROM platform.moderation_tasks WHERE id=$1 FOR UPDATE", report.Task)
 		f.count(1, "SELECT count(*) FROM platform.moderation_decisions WHERE task_id=$1 AND action='reject'", report.Task)
 		f.count(1, "SELECT count(*) FROM core.resources WHERE id=$1 AND revision=4 AND pending_version_id IS NOT NULL", report.ID)
@@ -567,8 +574,8 @@ func TestConformanceTeacherMergeDuringClosure(t *testing.T) {
 	src := f.course.TeacherIDs[0]
 	dst := decode[catalog.Teacher](t, f.root.do("POST", teachers, `{"name":"Canonical"}`, 200))
 	course := f.post()
-	mentor := decode[reviews.Review](t, f.member.do("POST", reviewList, fmt.Sprintf(`{"kind":"mentor","target_kind":"teacher","target_id":%q,"term_id":%q,%s}`, src, f.terms[0].ID, sampleContent), 200))
-	f.member.do("POST", draftList, fmt.Sprintf(`{"school":"east","kind":"course","target_kind":"course","target_id":%q,"payload":{"teacher_ids":[%q]}}`, f.course.ID, src), 200)
+	mentor := decode[reviews.Review](t, f.member.do("POST", reviewList, fmt.Sprintf(`{"kind":"mentor","target_kind":"teacher","target_id":%q,"body":"Mentor feedback"}`, src), 200))
+	f.member.do("POST", draftList, fmt.Sprintf(`{"school":"east","kind":"course","target_kind":"course","target_id":%q,"payload":{"teacher_ids":[%q],"term_id":%q}}`, f.course.ID, src, f.terms[0].ID), 200)
 	f.member.do("POST", draftList, fmt.Sprintf(`{"school":"east","kind":"mentor","target_kind":"teacher","target_id":%q,"payload":{}}`, src), 200)
 	post := decode[community.CommunityReceipt](t, f.member.do("POST", posts, square+fmt.Sprintf(`,"linked_kind":"teacher","linked_id":%q}`, src), 200))
 	resource, _ := f.resourceDraft(f.member)
@@ -646,6 +653,7 @@ func TestConformanceClosureCleaner(t *testing.T) {
 	m.do("POST", draftList, f.newDraftBody(), 200)
 	f.policy(modePolicy, `"pending"`, 0)
 	pending := f.post()
+	f.exec("UPDATE core.reviews SET published_at=now()-interval '1 hour' WHERE id=$1", published.ID)
 	m.do("POST", path+"/actions", `{"action":"append","body":"held"}`, 200)
 	f.policy(modePolicy, `"flagged"`, 1)
 	m.do("POST", path+"/replies", `{"body":"held reply"}`, 200)
@@ -655,8 +663,10 @@ func TestConformanceClosureCleaner(t *testing.T) {
 	sub := decode[resourceResult](t, m.do("POST", "resources/"+resource.ID+"/submit", rev1, 200))
 	f.decision(sub.Task, "approve")
 	m.do("POST", "resources/"+resource.ID+"/requests", `{"kind":"delete_request","reason":"remove"}`, 200)
-	f.exec(`INSERT INTO platform.moderation_tasks(ticket_no,school_id,module,content_kind,target_id,reporter_id)
- SELECT 'RV900000000001',school_id,'resources','resource_appeal',id,uploader_id FROM core.resources WHERE id=$1`, resource.ID)
+	appealed, _ := f.resourceDraft(f.member)
+	pendingResource := decode[resourceResult](t, m.do("POST", "resources/"+appealed.ID+"/submit", rev1, 200))
+	f.decision(pendingResource.Task, "hide")
+	m.do("POST", "resources/"+appealed.ID+"/requests", `{"kind":"appeal","reason":"Reconsider"}`, 200)
 	f.count(6, "SELECT count(*) FROM platform.moderation_tasks WHERE state='waiting' AND module IN ('reviews','resources')")
 	f.exec("UPDATE identity.users SET status='closing',closure_effective_at=now() WHERE username='member'")
 	if n, err := m.api.FinalizeExpiredClosures(t.Context()); err != nil || n != 1 {
@@ -731,10 +741,17 @@ func TestConformanceModerationCategories(t *testing.T) {
 	const invalid = `{"action":"approve","expected_revision":1,"category":"SECRET-CATEGORY"}`
 	for i, spec := range summary.Kinds {
 		var id string
-		err := f.owner.QueryRow(t.Context(), `INSERT INTO platform.moderation_tasks(ticket_no,school_id,module,content_kind,target_id,group_id,reporter_id,payload)
- SELECT $1,school_id,$2,$3,uuidv7(),CASE WHEN $2='wiki' THEN 'wiki.'||uuidv7() ELSE '*' END,
- CASE WHEN $3='wiki_report' THEN author_id END,CASE WHEN $3='wiki_report' THEN jsonb_build_object('revision_id',uuidv7()) ELSE '{}'::jsonb END
- FROM core.reviews WHERE id=$4 RETURNING id::text`, fmt.Sprintf("RV%012d", i+1), spec.Module, spec.Kind, r.ID).Scan(&id)
+		err := f.owner.QueryRow(t.Context(), `WITH target AS (
+    SELECT school_id,uuidv7() AS id,author_id FROM core.reviews WHERE id=$4
+ ), prior AS (
+    INSERT INTO platform.moderation_decisions(school_id,module,content_kind,target_id,target_revision,action,actor_id,applied_revision,adverse)
+    SELECT school_id,$2,replace($3::text,'_appeal',''),id,1,'hide',author_id,2,true FROM target WHERE right($3::text,7)='_appeal'
+    RETURNING id
+ )
+ INSERT INTO platform.moderation_tasks(ticket_no,school_id,module,content_kind,target_id,target_revision,reporter_id,appeal_decision_id,group_id,payload)
+ SELECT $1,school_id,$2,$3,id,2,author_id,(SELECT id FROM prior),
+ CASE WHEN $2='wiki' THEN 'wiki.'||uuidv7() ELSE '*' END,
+ CASE WHEN $3='wiki_report' THEN jsonb_build_object('revision_id',uuidv7()) ELSE '{}'::jsonb END FROM target RETURNING id::text`, fmt.Sprintf("RV%012d", i+1), spec.Module, spec.Kind, r.ID).Scan(&id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1162,16 +1179,16 @@ func TestConcurrentReviewStatsBatches(t *testing.T) {
 	f.policy(modePolicy, `"pending"`, 0)
 	course := decode[catalog.CourseItem](t, f.root.do("POST", "admin/schools/east/courses", `{"name":"Other"}`, 200))
 	teacher := decode[catalog.Teacher](t, f.root.do("POST", "admin/schools/east/teachers", `{"name":"Other"}`, 200))
+	f.root.do("POST", "admin/schools/east/terms/"+f.terms[0].ID+"/offerings", fmt.Sprintf(`{"course_id":%q}`, course.ID), 200)
 	type target struct{ kind, id string }
 	targets := []target{{"course", f.course.ID}, {"course", course.ID}, {"teacher", f.course.TeacherIDs[0]}, {"teacher", teacher.ID}}
 	batch := func() concurrentWrite {
 		items := make([]string, 0, len(targets))
 		for _, v := range targets {
-			kind := "course"
+			body := fmt.Sprintf(`{"kind":"course","target_kind":"course","target_id":%q,"term_id":%q,%s}`, v.id, f.terms[0].ID, sampleContent)
 			if v.kind == "teacher" {
-				kind = "mentor"
+				body = fmt.Sprintf(`{"kind":"mentor","target_kind":"teacher","target_id":%q,"body":"Mentor feedback"}`, v.id)
 			}
-			body := fmt.Sprintf(`{"kind":%q,"target_kind":%q,"target_id":%q,"term_id":%q,%s}`, kind, v.kind, v.id, f.terms[0].ID, sampleContent)
 			r := decode[reviews.Review](t, f.member.do("POST", reviewList, body, 200))
 			var task string
 			if err := f.owner.QueryRow(t.Context(), "SELECT id::text FROM platform.moderation_tasks WHERE target_id=$1", r.ID).Scan(&task); err != nil {
@@ -1185,7 +1202,11 @@ func TestConcurrentReviewStatsBatches(t *testing.T) {
 	slices.Reverse(targets)
 	f.blockedWrites(first, batch(), "SELECT target_id FROM core.review_target_stats WHERE target_kind='teacher' AND target_id=$1 FOR UPDATE", max(teacher.ID, f.course.TeacherIDs[0]))
 	for _, v := range targets {
-		f.stats(v.kind, v.id, 2, 10)
+		points := 10
+		if v.kind == "teacher" {
+			points = 0
+		}
+		f.stats(v.kind, v.id, 2, points)
 	}
 }
 
