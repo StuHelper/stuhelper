@@ -17,6 +17,7 @@ import { useRuntime, useSchoolScope } from '@stuhelper/vue-core'
 import SchoolSwitcher from './SchoolSwitcher.vue'
 import CommandPalette from './CommandPalette.vue'
 import AdminMenu from './AdminMenu.vue'
+import { useActiveScroll } from './useActiveScroll'
 import { filterFields } from '../shared/scope'
 
 const props = defineProps<{ menus: ClientRoute[]; current?: RouteMeta; ready: boolean }>()
@@ -61,6 +62,11 @@ watchEffect(() => {
 })
 // Keep only applied filter dimensions for each open tab. The school is shared.
 const tabs = ref(new Map<string, LocationQuery>())
+const tabStrip = useTemplateRef('tabStrip')
+useActiveScroll(tabStrip, '.active', 'horizontal')
+const activePath = computed(() =>
+  typeof route.meta.activeMenu === 'string' ? route.meta.activeMenu : route.path,
+)
 const target = (path: string) => ({
   path,
   query: { school: school.value || undefined, ...tabs.value.get(path) },
@@ -89,20 +95,20 @@ watch(
       tabs.value.clear()
       return
     }
-    if (!current?.menu) return
+    if (!current?.menu && !current?.activeMenu) return
     const query: LocationQuery = {}
     for (const key of filterFields) {
       const value = route.query[key]
       if (typeof value === 'string') query[key] = value
     }
-    tabs.value.set(route.path, query)
+    tabs.value.set(activePath.value, query)
   },
   { immediate: true },
 )
 function close(path: string) {
   const paths = visited.value.map((item) => item.path)
   const index = paths.indexOf(path)
-  if (route.path === path) void router.push(target(paths[index + 1] ?? paths[index - 1]))
+  if (activePath.value === path) void router.push(target(paths[index + 1] ?? paths[index - 1]))
   tabs.value.delete(path)
 }
 </script>
@@ -110,20 +116,22 @@ function close(path: string) {
   <Layout v-if="principal" class="min-h-screen! w-full overflow-x-clip bg-background-deep!">
     <LayoutSider
       v-if="!mobile"
-      class="sticky! top-0 h-screen overflow-y-auto border-e border-border bg-sidebar!"
+      class="sticky! top-0 h-screen border-e border-border bg-sidebar!"
       collapsible
       :trigger="null"
       :collapsed="collapsed"
-      :width="240"
+      :width="256"
       :collapsed-width="64"
     >
-      <AdminMenu :items="menus" :target="target" :collapsed="collapsed" />
+      <div class="flex h-full flex-col">
+        <AdminMenu :items="menus" :active-path="activePath" :target="target" :collapsed="collapsed" />
+      </div>
     </LayoutSider>
     <Drawer
       v-else
       v-model:open="drawer"
       placement="left"
-      :width="260"
+      :width="304"
       :closable="false"
       :body-style="{ padding: 0 }"
       destroy-on-close
@@ -138,6 +146,7 @@ function close(path: string) {
         <AdminMenu
           ref="mobileMenu"
           :items="menus"
+          :active-path="activePath"
           :target="target"
           mobile
           @close="drawer = false"
@@ -192,8 +201,8 @@ function close(path: string) {
       >
         <SchoolSwitcher :key="principal.id" />
       </div>
-      <div v-if="visited.length && !compact" class="tabs" data-testid="tabs">
-        <div v-for="item of visited" :key="item.path" :class="{ active: route.path === item.path }">
+      <div v-if="visited.length && !compact" ref="tabStrip" class="tabs" data-testid="tabs">
+        <div v-for="item of visited" :key="item.path" :class="{ active: activePath === item.path }">
           <RouterLink :to="target(item.path)">{{ t(item.meta.title) }}</RouterLink>
           <button
             v-if="visited.length > 1"

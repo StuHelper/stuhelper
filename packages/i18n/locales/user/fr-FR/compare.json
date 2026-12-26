@@ -5,12 +5,17 @@
   "compare.added": "Ajouté",
   "compare.open": "Voir la comparaison",
   "compare.clear": "Tout effacer",
-  "compare.empty": "Aucun élément ajouté. Ouvrez une fiche de cours ou d’enseignant pour l’ajouter.",
+  "compare.empty": "Aucun élément sélectionné pour la comparaison",
   "compare.radarTitle": "Radar à 5 dimensions",
   "compare.tableTitle": "Détail des critères",
   "compare.dimension": "Critère de comparaison",
   "compare.sampleCount": "Nombre d’avis",
   "compare.recentCourses": "Cours récemment consultés",
   "compare.clearRecent": "Effacer les cours consultés récemment",
-  "compare.clearRecentConfirm": "Effacer l’historique des cours consultés dans tous les établissements ?"
+  "compare.clearRecentConfirm": "Effacer l’historique des cours consultés dans tous les établissements ?",
+  "compare.range": "Période d’analyse",
+  "compare.rangeAll": "Toutes les périodes",
+  "compare.emptyHint": "Ajoutez des éléments via la recherche ci-dessus ou choisissez « Comparer » sur la fiche d’un cours ou d’un enseignant.",
+  "compare.browseCourses": "Parcourir les cours",
+  "compare.browseTeachers": "Voir les enseignants"
 }

@@ -52,6 +52,7 @@ func run() error {
 		"reviews-search-compare-feedback.spec.mjs",
 		"schedule-teacher-homepage.spec.mjs",
 		"storage-encryption.spec.mjs",
+		"visual-layout-parity.spec.mjs",
 	} {
 		if !slices.Contains(files, "e2e/"+required) {
 			return fmt.Errorf("missing %s", required)
@@ -190,6 +191,9 @@ func runSpec(spec, grep string) error {
 		"STUHELPER_CURSOR_KEY="+rand.Text()+rand.Text(),
 		"STUHELPER_ORIGINS=http://127.0.0.1:4311,http://127.0.0.1:4312",
 		"STUHELPER_ADDR=127.0.0.1:4310", "API_TARGET=http://127.0.0.1:4310")
+	if spec == "visual-layout-parity.spec.mjs" {
+		browserEnv = append(browserEnv, "STUHELPER_E2E_ADMIN_SUBPATH=1")
+	}
 	if spec == "storage-encryption.spec.mjs" {
 		browserEnv = append(browserEnv,
 			"STUHELPER_STORAGE_CONTENT_KEY=e2e-r5a-active-storage-content-key-v2-0123456789abcdef",

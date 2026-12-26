@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { Alert, Button, Card, Input, Select, Space, Tag } from 'ant-design-vue'
 import { hasGrant, useErrorText, useRuntime, useSchoolScope, useScopedMutation, useScopedQuery } from '@stuhelper/vue-core'
 import type { components } from '@stuhelper/client-core'
+import { useAdminSchools } from '../academic/api'
 import AdminPage from '../../shared/ui/AdminPage.vue'
 import ReasonInput from '../../shared/ui/ReasonInput.vue'
 
@@ -16,6 +17,8 @@ const errorText = useErrorText()
 const { principal, sessionEpoch, denialEpoch } = useRuntime()
 const school = useSchoolScope()
 const scope = computed(() => school.value || '*')
+const { data: schools } = useAdminSchools()
+const schoolName = computed(() => schools.value?.find((item) => item.slug === school.value)?.name)
 const allowed = computed(() => hasGrant(principal.value, 'moderation.configure', { school: scope.value }))
 // Publication kinds accepted by PolicyModule. Queue metadata also includes reports and appeals.
 const kinds = computed(() => ['review', 'mentor', 'review_reply', 'review_append', 'community_post',
@@ -97,7 +100,14 @@ const options = (items: string[]) => items.map((value) => ({ value, label: t('sc
   <AdminPage :title="t('screening.title')" :description="t('screening.intro')">
     <Alert v-if="!allowed" type="warning" :message="t('catalog.chooseSchool')" />
     <div v-else class="grid gap-4">
-      <Card :title="scope === '*' ? t('screening.global') : scope">
+      <Card class="wrap-heading">
+        <template #title>
+          <template v-if="scope === '*'">{{ t('screening.global') }}</template>
+          <template v-else>
+            <div>{{ schoolName || t('scope.school') }}</div>
+            <code class="block text-xs font-normal text-muted-foreground">{{ scope }}</code>
+          </template>
+        </template>
         <Space wrap>
           <Button :disabled="change.isPending.value" v-for="key in (['rules','terms'] as const)" :key="key"
             :type="collection === key ? 'primary' : 'default'" @click="collection = key">{{ t('screening.' + key) }}</Button>
@@ -119,7 +129,7 @@ const options = (items: string[]) => items.map((value) => ({ value, label: t('sc
               <Input v-model:value="term" required :maxlength="100" :disabled="removing" :placeholder="t('screening.terms')" />
               <Select v-model:value="mode" class="w-32" :disabled="removing" :options="options(['contains','exact'])" />
             </template>
-            <Select v-model:value="action" class="w-32" :disabled="removing"
+            <Select v-model:value="action" class="min-w-[180px] w-56" :disabled="removing"
               :options="options(collection === 'terms' ? ['refer','reject'] : ['allow','refer','reject'])" />
           </Space>
           <ReasonInput v-model="reason" />

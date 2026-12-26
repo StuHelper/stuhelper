@@ -32,5 +32,11 @@
   "legal.varDesc": "Description",
   "legal.status.draft": "Draft",
   "legal.status.published": "Published",
-  "legal.status.archived": "Archived"
+  "legal.status.archived": "Archived",
+  "legal.documents.terms": "Terms of Service",
+  "legal.documents.privacy": "Privacy Policy",
+  "legal.documents.review-faq": "Course Review FAQ",
+  "legal.documents.sso-privacy": "Single Sign-On Privacy Policy",
+  "legal.documents.sso-terms": "Single Sign-On Terms of Service",
+  "legal.documents.upload-license": "Upload License Agreement"
 }

@@ -614,12 +614,13 @@ const periodColumns = computed(() => [
                 <Card
                   v-for="off in offerings"
                   :key="off.id"
+                  class="wrap-heading"
                   size="small"
                   :title="`${off.course_name || off.course_id}${off.course_code ? ` (${off.course_code})` : ''}`"
                 >
                   <template #extra>
-                    <Space>
-                      <Tag>{{ off.status }}</Tag>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <Tag>{{ t('page.timetable.offerings.' + off.status) }}</Tag>
                       <Button v-if="canManage" size="small" @click="editOffering(off)">{{ t('page.common.edit') }}</Button>
                       <Button
                         v-if="canManage"
@@ -629,7 +630,7 @@ const periodColumns = computed(() => [
                       >
                         {{ t('page.timetable.offerings.addClass') }}
                       </Button>
-                    </Space>
+                    </div>
                   </template>
 
                   <div v-if="off.classes.length" class="flex flex-col gap-2">
@@ -638,7 +639,7 @@ const periodColumns = computed(() => [
                       :key="cls.id"
                       class="flex flex-wrap items-start justify-between gap-2 rounded border p-2"
                     >
-                      <div class="flex flex-col gap-1">
+                      <div class="min-w-0 flex flex-col gap-1 [overflow-wrap:anywhere]">
                         <strong>
                           {{ cls.name }}{{ cls.class_code ? ` (${cls.class_code})` : '' }}
                         </strong>

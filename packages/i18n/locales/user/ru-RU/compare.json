@@ -5,12 +5,17 @@
   "compare.added": "В сравнении",
   "compare.open": "Перейти к сравнению",
   "compare.clear": "Очистить",
-  "compare.empty": "Список сравнения пуст. Откройте страницу курса или преподавателя и нажмите «Сравнить».",
+  "compare.empty": "Вы ещё ничего не выбрали для сравнения",
   "compare.radarTitle": "Радар по 5 критериям",
   "compare.tableTitle": "Сравнительная таблица",
   "compare.dimension": "Критерий",
   "compare.sampleCount": "Число отзывов",
   "compare.recentCourses": "Недавно просмотренные курсы",
   "compare.clearRecent": "Очистить историю просмотра курсов",
-  "compare.clearRecentConfirm": "Очистить историю просмотра курсов всех учебных заведений?"
+  "compare.clearRecentConfirm": "Очистить историю просмотра курсов всех учебных заведений?",
+  "compare.range": "Период статистики",
+  "compare.rangeAll": "За всё время",
+  "compare.emptyHint": "Добавьте нужные варианты через поиск выше или нажмите «Сравнить» на странице курса или преподавателя.",
+  "compare.browseCourses": "Каталог курсов",
+  "compare.browseTeachers": "Список преподавателей"
 }

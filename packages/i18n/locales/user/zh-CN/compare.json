@@ -5,12 +5,17 @@
   "compare.added": "已加入对比",
   "compare.open": "开始对比",
   "compare.clear": "清空对比",
-  "compare.empty": "尚未加入任何课程或教师，可在课程/教师详情页点击「加入对比」。",
+  "compare.empty": "尚未选择对比项目",
   "compare.radarTitle": "五维雷达图对比",
   "compare.tableTitle": "分项均值明细",
   "compare.dimension": "维度",
   "compare.sampleCount": "评价样本数",
   "compare.recentCourses": "最近浏览课程",
   "compare.clearRecent": "清空最近浏览课程",
-  "compare.clearRecentConfirm": "确定清空所有学校的课程浏览记录吗？"
+  "compare.clearRecentConfirm": "确定清空所有学校的课程浏览记录吗？",
+  "compare.range": "统计范围",
+  "compare.rangeAll": "全部时间",
+  "compare.emptyHint": "在上方搜索并添加，或在课程、教师页面点击“加入对比”。",
+  "compare.browseCourses": "浏览课程",
+  "compare.browseTeachers": "浏览教师"
 }

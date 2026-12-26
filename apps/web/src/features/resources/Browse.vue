@@ -2,7 +2,7 @@
 import FavoriteButton from '../favorites/FavoriteButton.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Files, Download, Plus } from 'lucide-vue-next'
+import { Files, Download, Plus, SlidersHorizontal } from 'lucide-vue-next'
 import {
   useFormat,
   useScopedMutation,
@@ -17,6 +17,7 @@ import SearchField from '../../shared/ui/SearchField.vue'
 import FilterBar from '../../shared/ui/FilterBar.vue'
 import ChipScroller from '../../shared/ui/ChipScroller.vue'
 import PagedState from '../../shared/ui/PagedState.vue'
+import EmptyState from '../../shared/ui/EmptyState.vue'
 import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
 import type { Schema } from '../../shared/school'
 import { packageTooLarge, useResourceOptions, download } from './api'
@@ -32,8 +33,11 @@ const {
   defaults: { sort: 'recent' },
   aliases: { course_id: 'course_id' },
 })
-const { school, meta, courses, selected, search, label, directories, error, retry } =
-  useResourceOptions(() => filters.value.course_id)
+const {
+  school, schoolFailure, schoolPending, meta, courses, selected, search, label, directories, error, retry,
+} = useResourceOptions(() => filters.value.course_id)
+const showFilters = ref(false)
+const selecting = ref(false)
 const chosen = ref<string[]>([])
 const current = computed(() =>
   meta.value?.categories.find((c) => c.id === filters.value.category_id),
@@ -72,8 +76,9 @@ const active = computed(() => {
     })
   return items
 })
-watch([signature, school], () => {
+watch([signature, school, selecting], () => {
   chosen.value = []
+  zip.reset()
 })
 const filterScope = () => {
   const { course_id, directory_id, category_id, field, sort } = filters.value
@@ -113,6 +118,21 @@ const list = useScopedPages<Schema['ResourcesPage']>({
   },
 })
 const rows = computed(() => list.data.value?.pages.flatMap((p) => p.items) ?? [])
+// A list denial can interrupt metadata and school reads. Show one useful notice
+// and retry the affected requests together only on an explicit retry.
+const loadError = computed(() => {
+  const errors = [
+    !rows.value.length && list.error.value,
+    schoolFailure.value?.error.value,
+    error.value,
+  ]
+  return errors.find((e) => errorCode(e) === 'eligibility_required') ?? errors.find(Boolean)
+})
+function retryLoad() {
+  if (schoolFailure.value) void schoolFailure.value.refetch()
+  if (error.value) retry()
+  if (school.value && list.error.value && !rows.value.length) void list.refetch()
+}
 const grouped = computed(() => {
   const key = current.value?.group_by_field
   const groups = new Map<string, Schema['Resource'][]>()
@@ -140,7 +160,7 @@ const zip = useScopedMutation<string[]>(async (http, file_ids, key) => {
 </script>
 <template>
   <div class="resources appear">
-    <PageHeader :title="t('resources.title')">
+    <PageHeader :title="t('resources.title')" :description="t('browse.resourcesDescription')">
       <template #actions>
         <RouterLink class="btn" to="/me/resources">{{ t('resources.mine') }}</RouterLink>
         <RouterLink
@@ -158,6 +178,42 @@ const zip = useScopedMutation<string[]>(async (http, file_ids, key) => {
         >
       </template>
     </PageHeader>
+    <div class="browse-toolbar">
+      <SearchField
+        :model-value="filters.q"
+        :placeholder="t('browse.searchResourcesHint')"
+        :aria-label="t('common.search')"
+        maxlength="150"
+        @update:model-value="replace({ q: $event })"
+      />
+      <AppSelect
+        class="select sort"
+        :model-value="filters.sort"
+        :aria-label="t('browse.sort')"
+        @update:model-value="replace({ sort: $event })"
+      >
+        <option value="recent">{{ t('resources.recent') }}</option>
+        <option value="title">{{ t('resources.name') }}</option>
+      </AppSelect>
+      <button
+        type="button"
+        class="btn btn-sm filter-toggle"
+        :aria-expanded="showFilters"
+        aria-controls="resource-filters"
+        @click="showFilters = !showFilters"
+      >
+        <SlidersHorizontal aria-hidden="true" />{{ t('common.filters') }}
+      </button>
+      <button
+        type="button"
+        class="btn btn-sm"
+        :aria-pressed="selecting"
+        :disabled="zip.isPending.value"
+        @click="selecting = !selecting"
+      >
+        <Download aria-hidden="true" />{{ t(selecting ? 'common.cancel' : 'resources.batchDownload') }}
+      </button>
+    </div>
     <ChipScroller :label="t('resources.category')" :active="filters.category_id">
       <button class="d-chip" :aria-pressed="!filters.category_id" @click="changeCategory('')">
         {{ t('common.all') }}
@@ -173,14 +229,7 @@ const zip = useScopedMutation<string[]>(async (http, file_ids, key) => {
       </button>
     </ChipScroller>
     <div class="columns">
-      <aside class="card stack">
-        <SearchField
-          :model-value="filters.q"
-          :placeholder="t('common.search')"
-          :aria-label="t('common.search')"
-          maxlength="150"
-          @update:model-value="replace({ q: $event })"
-        />
+      <aside id="resource-filters" class="card stack" :class="{ expanded: showFilters }">
         <label class="field"
           >{{ t('academic.course') }}
           <AppSelect
@@ -204,17 +253,6 @@ const zip = useScopedMutation<string[]>(async (http, file_ids, key) => {
           >
             <option value="">{{ t('common.all') }}</option>
             <option v-for="d in directories" :key="d.id" :value="d.id">{{ d.label }}</option>
-          </AppSelect>
-        </label>
-        <label class="field"
-          >{{ t('browse.sort') }}
-          <AppSelect
-            class="select"
-            :model-value="filters.sort"
-            @update:model-value="replace({ sort: $event })"
-          >
-            <option value="recent">{{ t('resources.recent') }}</option>
-            <option value="title">{{ t('resources.name') }}</option>
           </AppSelect>
         </label>
         <template v-if="fields.length">
@@ -247,9 +285,9 @@ const zip = useScopedMutation<string[]>(async (http, file_ids, key) => {
             @input="replace({ value: ($event.target as HTMLInputElement).value })"
           />
         </template>
-        <ErrorNotice v-if="error" :code="errorCode(error)" @retry="retry" />
       </aside>
       <section class="stack">
+        <ErrorNotice v-if="loadError" :code="errorCode(loadError)" @retry="retryLoad" />
         <FilterBar
           :items="active"
           @clear-all="
@@ -273,7 +311,9 @@ const zip = useScopedMutation<string[]>(async (http, file_ids, key) => {
         </button>
         <p v-if="overLimit" class="notice notice-warning" role="alert">{{ t('resources.selectBatches') }}</p>
         <ErrorNotice v-if="zip.error.value" :code="errorCode(zip.error.value)" :retryable="false" />
+        <EmptyState v-if="!school && !schoolPending && !loadError" :text="t('browse.noSchool')" />
         <PagedState
+          v-else-if="rows.length || (!list.error.value && !schoolFailure && (school || schoolPending))"
           :status="list.error.value ? 'error' : list.isPending.value ? 'loading' : 'ready'"
           :error="errorCode(list.error.value)"
           :count="rows.length"
@@ -297,12 +337,15 @@ const zip = useScopedMutation<string[]>(async (http, file_ids, key) => {
                 {{ r.version.tags?.join(' · ') }}</small
               >
               <p v-if="r.version.description">{{ r.version.description.slice(0, 200) }}</p>
-              <label v-for="f in r.version.files" :key="f.id" class="line file"
-                ><input v-model="chosen" type="checkbox" :value="f.id" /><bdi>{{
-                  f.display_name
-                }}</bdi>
-                · {{ format.bytes(f.size_bytes) }}</label
+              <component
+                v-for="f in r.version.files"
+                :is="selecting ? 'label' : 'div'"
+                :key="f.id"
+                class="line file"
               >
+                <input v-if="selecting" v-model="chosen" type="checkbox" :value="f.id" />
+                <bdi>{{ f.display_name }}</bdi> · {{ format.bytes(f.size_bytes) }}
+              </component>
             </article>
           </template>
         </PagedState>
@@ -310,3 +353,14 @@ const zip = useScopedMutation<string[]>(async (http, file_ids, key) => {
     </div>
   </div>
 </template>
+<style scoped>
+.browse-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.browse-toolbar .sort { width: 13rem; max-width: 100%; border-radius: var(--pill); min-height: 44px; }
+.filter-toggle { display: none; }
+@media (max-width: 760px) {
+  .browse-toolbar :deep(.d-search) { flex-basis: 100%; }
+  .browse-toolbar .sort { flex: 1 1 7rem; width: auto; }
+  .filter-toggle { display: inline-flex; }
+  #resource-filters:not(.expanded) { display: none; }
+}
+</style>

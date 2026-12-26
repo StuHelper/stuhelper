@@ -8,6 +8,7 @@ import {
   MessageSquareText,
   GraduationCap,
   Search,
+  SlidersHorizontal,
   X,
 } from 'lucide-vue-next'
 import { computed, ref, watch, type Component } from 'vue'
@@ -60,6 +61,7 @@ function popularRoute(item: { kind: PopularKind; short_code: string }) {
   if (item.kind === 'resource') return '/resources/' + item.short_code
   return (item.kind === 'course' ? '/courses/' : '/teachers/') + item.short_code
 }
+const filtersOpen = ref(Boolean(school.value || campus.value))
 const draft = ref(q.value)
 const filter = computed({
   get: () => kind.value || 'all',
@@ -116,10 +118,20 @@ function clear() {
         <X aria-hidden="true" />
       </button>
     </form>
-    <TabBar v-model="filter" :tabs="tabs" :label="t('search.filter')" id-prefix="search-kind" />
-    <details class="search-filters">
-      <summary>{{ t('common.filters') }}</summary>
-      <div class="filter-options">
+    <div class="search-filters">
+      <div class="filter-row">
+        <TabBar v-model="filter" :tabs="tabs" :label="t('search.filter')" id-prefix="search-kind" />
+        <button
+          type="button"
+          class="btn btn-sm"
+          :aria-expanded="filtersOpen"
+          aria-controls="search-options"
+          @click="filtersOpen = !filtersOpen"
+        >
+          <SlidersHorizontal aria-hidden="true" />{{ t('common.filters') }}
+        </button>
+      </div>
+      <div v-show="filtersOpen" id="search-options" class="filter-options">
         <button v-if="schoolError" class="btn btn-sm" type="button" @click="refetch()">
           {{ t('common.retry') }}
         </button>
@@ -147,7 +159,7 @@ function clear() {
           </AppSelect>
         </label>
       </div>
-    </details>
+    </div>
     <div id="search-kind-panel" role="tabpanel" :aria-labelledby="`search-kind-tab-${filter}`">
       <div v-if="!q" class="stack-lg">
         <p class="muted">
@@ -259,6 +271,12 @@ function clear() {
 .field svg { flex: none; width: 1.125rem; height: 1.125rem; color: var(--label-3); }
 .field input { flex: 1; min-width: 0; height: 40px; border: 0; outline: 0; background: transparent; color: var(--label); font: inherit; }
 .field:focus-within { outline: 2px solid var(--accent-fill); outline-offset: 1px; }
-.search-filters summary { cursor: pointer; }
+.search-filters { min-width: 0; }
+.filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.filter-row :deep(.tabs) { overscroll-behavior-inline: contain; scroll-padding-inline: 1.5rem; }
+@media (max-width: 760px) {
+  .filter-row :deep(.tabs-root) { flex-basis: 100%; grid-template-columns: minmax(0, 1fr); }
+  .filter-row :deep(.tab) { padding-inline: .5rem; }
+}
 .filter-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; margin-block-start: .75rem; }
 </style>

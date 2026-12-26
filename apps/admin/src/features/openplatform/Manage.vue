@@ -129,9 +129,10 @@ const states: AdminOAuthApp['state'][] = ['pending', 'active', 'suspended', 'rev
 
 <template>
   <AdminPage :title="t('openPlatform.title')">
-    <Space wrap class="mb-3">
+    <div class="mb-3 flex flex-wrap items-center gap-2">
       <Input
         v-model:value="q"
+        class="sm:w-56!"
         allow-clear
         :maxlength="128"
         :aria-label="t('page.common.search')"
@@ -148,7 +149,7 @@ const states: AdminOAuthApp['state'][] = ['pending', 'active', 'suspended', 'rev
           }))
         "
       />
-    </Space>
+    </div>
 
     <LoadState
       :status="pages.error.value ? 'error' : pages.data.value ? 'ready' : 'loading'"
@@ -195,7 +196,7 @@ const states: AdminOAuthApp['state'][] = ['pending', 'active', 'suspended', 'rev
       </Button>
     </LoadState>
 
-    <Card size="small" class="mt-4" :title="t('openPlatform.overdueNoticesTitle')">
+    <Card size="small" class="wrap-heading mt-4" :title="t('openPlatform.overdueNoticesTitle')">
       <template #extra>
         <Space>
           <span>{{ t('openPlatform.olderThanDays') }}</span>

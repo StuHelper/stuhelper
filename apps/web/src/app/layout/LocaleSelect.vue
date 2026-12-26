@@ -34,5 +34,6 @@ const { change, localeOptions } = useLocaleChange()
 .locale:focus-within { outline: 3px solid color-mix(in srgb, var(--accent-fill) 55%, transparent); }
 .locale svg { width: 19px; height: 19px; transition: transform .6s var(--ease-out); }
 .locale:hover svg { transform: rotate(30deg); }
-.locale-select { position: absolute; inset: 0; opacity: 0; }
+.locale-select { position: absolute; inset: 0; opacity: 0; border-radius: inherit; }
+.locale-select :deep(.app-select-trigger) { padding: 0; inline-size: 100%; block-size: 100%; cursor: pointer; }
 </style>

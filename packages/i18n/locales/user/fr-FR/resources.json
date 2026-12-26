@@ -62,5 +62,6 @@
   "resources.public": "Accès public",
   "resources.restricted": "Accès restreint",
   "resources.selectBatches": "Chaque archive peut contenir jusqu’à 50 fichiers pour un total de 2 Gio maximum. Sélectionnez et téléchargez les fichiers par petits lots.",
-  "resources.receipt": "Demande envoyée. Vous recevrez le résultat par message. Numéro de référence"
+  "resources.receipt": "Demande envoyée. Vous recevrez le résultat par message. Numéro de référence",
+  "resources.batchDownload": "Télécharger par lot"
 }

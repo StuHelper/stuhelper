@@ -5,12 +5,17 @@
   "compare.added": "비교 담김",
   "compare.open": "비교 보기",
   "compare.clear": "전체 비우기",
-  "compare.empty": "비교할 항목이 없습니다. 과목이나 교수 상세 페이지에서 비교에 추가하세요.",
+  "compare.empty": "아직 비교할 항목을 선택하지 않았습니다",
   "compare.radarTitle": "5개 항목 레이더 차트",
   "compare.tableTitle": "항목별 평균 비교",
   "compare.dimension": "항목",
   "compare.sampleCount": "리뷰 수",
   "compare.recentCourses": "최근 본 과목",
   "compare.clearRecent": "최근 본 강의 기록 지우기",
-  "compare.clearRecentConfirm": "모든 학교의 강의 조회 기록을 지우시겠습니까?"
+  "compare.clearRecentConfirm": "모든 학교의 강의 조회 기록을 지우시겠습니까?",
+  "compare.range": "집계 기간",
+  "compare.rangeAll": "전체 기간",
+  "compare.emptyHint": "위에서 검색해 추가하거나 강의 또는 교수 페이지에서 ‘비교에 추가’를 선택하세요.",
+  "compare.browseCourses": "강의 둘러보기",
+  "compare.browseTeachers": "교수 찾아보기"
 }

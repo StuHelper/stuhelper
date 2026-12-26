@@ -5,12 +5,17 @@
   "compare.added": "مضاف للمقارنة",
   "compare.open": "ابدأ المقارنة",
   "compare.clear": "مسح الكل",
-  "compare.empty": "لم تُضف أي عناصر بعد. افتح صفحة مقرر أو أستاذ واختر أضف للمقارنة.",
+  "compare.empty": "لم تختر أي عناصر للمقارنة بعد",
   "compare.radarTitle": "مخطط رادار الأبعاد الخمسة",
   "compare.tableTitle": "تفصيل متوسطات الأبعاد",
   "compare.dimension": "البُعد",
   "compare.sampleCount": "عدد التقييمات",
   "compare.recentCourses": "المقررات التي تصفحتها مؤخراً",
   "compare.clearRecent": "مسح سجل المقررات التي عرضتها مؤخرًا",
-  "compare.clearRecentConfirm": "هل تريد مسح سجل تصفّح المقررات في جميع الجامعات؟"
+  "compare.clearRecentConfirm": "هل تريد مسح سجل تصفّح المقررات في جميع الجامعات؟",
+  "compare.range": "فترة الإحصاءات",
+  "compare.rangeAll": "كل الفترات",
+  "compare.emptyHint": "ابحث أعلاه وأضف ما تريد مقارنته، أو اختر «أضف للمقارنة» من صفحة المقرر أو الأستاذ.",
+  "compare.browseCourses": "تصفّح المقررات",
+  "compare.browseTeachers": "تصفّح قائمة الأساتذة"
 }

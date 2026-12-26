@@ -86,13 +86,13 @@ it('L1: shows reveal contacts button when contacts only exist in extra_fields/se
       contacts_revealed: reveal,
       can_manage: false,
       profile: {
-        name: '林老师',
+        name: 'Professor Lin',
         email: '',
         phone: '',
         office_location: '',
         supervisors: [],
-        extra_fields: [{ label: '办公邮箱', value: reveal ? 'lin@faculty.example.edu' : '***' }],
-        sections: [{ title: '联系方式', html: reveal ? '<p>010-82317777</p>' : '***' }],
+        extra_fields: [{ label: 'Office email', value: reveal ? 'lin@faculty.example.edu' : '***' }],
+        sections: [{ title: 'Contact details', html: reveal ? '<p>010-82317777</p>' : '***' }],
         body_media: [],
       },
     })
@@ -112,7 +112,7 @@ it('L1: shows reveal contacts button when contacts only exist in extra_fields/se
   try {
     const revealLabel = zh['teacherHomepage.revealContacts']
     await vi.waitFor(() => {
-      expect(host.textContent).toContain('办公邮箱')
+      expect(host.textContent).toContain('Office email')
       const btn = [...host.querySelectorAll('button')].find((b) =>
         b.textContent?.includes(revealLabel),
       )

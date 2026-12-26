@@ -1,11 +1,9 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { Blocks } from 'lucide-vue-next'
-import { useCapabilities, useRuntime } from '@stuhelper/vue-core'
+import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute } from 'vue-router'
 import PageHeader from '../../shared/ui/PageHeader.vue'
-import { meLinks } from './links'
+import { useMeLinks } from './links'
 import RequireSignIn from './RequireSignIn.vue'
 
 // Shared frame of the personal center: one heading, section links and the
@@ -27,25 +25,25 @@ const covers = (to: string) => route.path === to || (to !== '/me' && route.path.
 const current = (to: string) =>
   covers(to) &&
   !links.value.some((link) => link.to !== to && link.to.startsWith(`${to}/`) && covers(link.to))
-const { has } = useCapabilities()
-const { extensions } = useRuntime()
-const links = computed(() => {
-  const extra = extensions.flatMap((ext) => ext.meNavItems ?? []).map((item) => ({
-    to: item.to,
-    label: item.label,
-    capability: item.capability,
-    icon: item.icon ?? Blocks,
-    tile: item.tile ?? 'var(--c-blue)',
-    group: item.group ?? ('account' as const),
-    detail: item.detail,
-  }))
-  return [...meLinks, ...extra].filter((link) => !link.capability || has(link.capability))
-})
+const links = useMeLinks()
+const nav = ref<HTMLElement>()
+watch(
+  [nav, links, () => route.path],
+  ([row]) => {
+    if (!row?.clientHeight) return
+    const active = row.querySelector<HTMLElement>('[aria-current="page"]')
+    if (!active) return
+    if (active.offsetTop < row.scrollTop) row.scrollTop = active.offsetTop
+    else if (active.offsetTop + active.offsetHeight > row.scrollTop + row.clientHeight)
+      row.scrollTop = active.offsetTop + active.offsetHeight - row.clientHeight
+  },
+  { flush: 'post' },
+)
 </script>
 
 <template>
   <div class="me">
-    <nav class="me-nav" :aria-label="t('me.title')">
+    <nav ref="nav" class="me-nav" :aria-label="t('me.title')">
       <p class="me-nav-title">
         {{ t('me.title') }}
       </p>
@@ -81,7 +79,7 @@ const links = computed(() => {
 </template>
 <style scoped>
 .me { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: clamp(1.5rem, 4vw, 3.5rem); align-items: start; }
-.me-nav { grid-template-columns: minmax(0, 1fr); position: sticky; inset-block-start: calc(var(--nav-height) + 1.5rem); display: grid; gap: 2px; }
+.me-nav { grid-template-columns: minmax(0, 1fr); max-block-size: calc(100dvh - var(--nav-height) - 2.5rem); overflow-y: auto; scrollbar-width: thin; position: sticky; inset-block-start: calc(var(--nav-height) + 1.5rem); display: grid; gap: 2px; }
 .me-nav-title { padding: 0 .625rem .625rem; color: var(--label-3); font-size: .8125rem; font-weight: 550; }
 .me-nav a { display: flex; align-items: center; gap: .625rem; min-height: 42px; padding: .375rem .625rem; border-radius: var(--pill); color: var(--label); font-size: .9375rem; transition: background-color .15s; }
 .me-nav .nav-label { overflow-wrap: anywhere; }

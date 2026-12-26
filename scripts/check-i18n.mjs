@@ -157,12 +157,16 @@ export function checkBareEnglish(locale, bundle, english, path = locale, extraTo
   }
 }
 
-// The server exports the same module identifiers used by the client filters.
-export function quickModuleKeys(moderation) {
+// The overview cards and client filters share the server's module identifiers.
+function moderationModules(moderation) {
   const prefix = 'page.moderation.modules.'
   const modules = moderation.filter((key) => key.startsWith(prefix))
   assert(modules.length, 'No moderation modules exported')
-  return modules.map((key) => 'quick.modules.' + key.slice(prefix.length))
+  return modules.map((key) => key.slice(prefix.length))
+}
+
+export function quickModuleKeys(moderation) {
+  return moderationModules(moderation).map((name) => 'quick.modules.' + name)
 }
 
 export function checkStaticKeys(sources, keys, locale) {
@@ -201,8 +205,28 @@ if (import.meta.main) {
             'search.kinds.resource',
             'search.kinds.school',
             'search.kinds.post',
+            'compare.browseCourses',
+            'compare.browseTeachers',
+            'resources.batchDownload',
           ]
-        : ['scope.school', 'scope.campus', 'scope.module', 'scope.group_id']),
+        : [
+            'scope.school',
+            'scope.campus',
+            'scope.module',
+            'scope.group_id',
+            ...'academic resources community access platform operations extensions'
+              .split(' ')
+              .map((group) => 'shell.groups.' + group),
+            ...'terms privacy review-faq sso-privacy sso-terms upload-license'
+              .split(' ')
+              .map((slug) => 'legal.documents.' + slug),
+            ...moderationModules(dynamic.moderation).map((name) => 'overview.cards.moderation.' + name),
+            'overview.cards.closures.actionable',
+            'overview.cards.feedback.open',
+            'overview.cards.open_platform.pending_apps',
+            'overview.cards.open_platform.overdue_notices',
+            'overview.cards.teacher_homepage.pending_matches',
+          ]),
       ...dynamic.errors,
       ...dynamic.capabilities,
       ...(tier === 'admin'

@@ -65,13 +65,7 @@ const introductions = [
     </ul>
   </div>
 
-  <div v-else-if="has('catalog')" class="stack-lg">
-    <CampusDirectory />
-    <div v-if="has('reviews')" class="row">
-      <RouterLink class="btn" to="/me/reviews">{{ t('me.reviews') }}</RouterLink>
-      <RouterLink class="btn" to="/me/votes">{{ t('search.votes.title') }}</RouterLink>
-    </div>
-  </div>
+  <CampusDirectory v-else-if="has('catalog')" />
   <HomeShortcuts v-else />
 </template>
 <style scoped>

@@ -5,8 +5,12 @@ export interface RouteMeta extends Record<PropertyKey, unknown> {
   menu?: boolean
   /** Section of the owning product's landing route. Child views may inherit it by section. */
   product?: string
+  protectedContent?: boolean
+  layout?: 'me'
+  group?: string
   desktopOnly?: boolean
   preserveSchool?: boolean
+  requireSchool?: boolean
   member?: boolean
   permission?: string
   globalScope?: boolean

@@ -704,7 +704,7 @@ const siteColumns = computed(() => [
   { key: 'base_url', title: t('page.teacherHomepage.sites.baseUrl') },
   { key: 'adapter_key', title: t('page.teacherHomepage.sites.adapterKey') },
   { key: 'enabled', title: t('page.common.status') },
-  { key: 'actions', title: t('common.actions') },
+  { key: 'actions', title: t('common.actions'), width: 104, fixed: 'right' as const },
 ])
 
 const matchColumns = computed(() => [
@@ -712,7 +712,7 @@ const matchColumns = computed(() => [
   { key: 'reason', title: t('page.teacherHomepage.matches.reason') },
   { key: 'candidates', title: t('page.teacherHomepage.matches.candidates') },
   { key: 'decision', title: t('page.teacherHomepage.matches.decision') },
-  { key: 'actions', title: t('common.actions') },
+  { key: 'actions', title: t('common.actions'), width: 144, fixed: 'right' as const },
 ])
 
 const runColumns = computed(() => [
@@ -749,6 +749,7 @@ const runColumns = computed(() => [
             >
               <Table
                 :columns="siteColumns"
+                :scroll="{ x: 'max-content' }"
                 :data-source="sitesQuery.data.value?.items ?? []"
                 row-key="id"
                 :pagination="false"
@@ -757,7 +758,9 @@ const runColumns = computed(() => [
                 <template #bodyCell="{ column, record }">
                   <template v-if="column.key === 'code'">{{ record.code }}</template>
                   <template v-else-if="column.key === 'name'">{{ record.name }}</template>
-                  <template v-else-if="column.key === 'base_url'">{{ record.base_url }}</template>
+                  <div v-else-if="column.key === 'base_url'" class="max-w-80 [overflow-wrap:anywhere]">
+                    {{ record.base_url }}
+                  </div>
                   <template v-else-if="column.key === 'adapter_key'">
                     <code>{{ record.adapter_key || '-' }}</code>
                   </template>
@@ -898,6 +901,7 @@ const runColumns = computed(() => [
           >
             <Table
               :columns="matchColumns"
+              :scroll="{ x: 'max-content' }"
               :data-source="matchesQuery.data.value ?? []"
               row-key="id"
               :pagination="false"
@@ -909,17 +913,17 @@ const runColumns = computed(() => [
                   <div class="text-xs text-muted-foreground">
                     {{ [record.unit, record.position].filter(Boolean).join(' · ') }}
                   </div>
-                  <div class="text-xs text-muted-foreground">{{ record.source_url }}</div>
+                  <div class="max-w-72 text-xs text-muted-foreground [overflow-wrap:anywhere]">{{ record.source_url }}</div>
                 </template>
                 <template v-else-if="column.key === 'reason'">
                   <Tag>{{ record.match_reason || 'auto' }}</Tag>
                 </template>
                 <template v-else-if="column.key === 'candidates'">
-                  <Space wrap>
+                  <div class="flex max-w-80 flex-wrap gap-1">
                     <Tag v-for="c in record.candidates" :key="c.id" color="blue">
                       {{ c.name }} ({{ c.short_code }})
                     </Tag>
-                  </Space>
+                  </div>
                 </template>
                 <template v-else-if="column.key === 'decision'">
                   <Tag v-if="record.decision" color="green">
@@ -929,7 +933,7 @@ const runColumns = computed(() => [
                   <span v-else class="text-muted-foreground">-</span>
                 </template>
                 <template v-else-if="column.key === 'actions'">
-                  <Space v-if="canManage" wrap>
+                  <div v-if="canManage" class="flex max-w-28 flex-wrap gap-1">
                     <Button
                       size="small"
                       type="primary"
@@ -951,7 +955,7 @@ const runColumns = computed(() => [
                     >
                       {{ t('page.teacherHomepage.matches.revoke') }}
                     </Button>
-                  </Space>
+                  </div>
                 </template>
               </template>
             </Table>
@@ -1228,6 +1232,7 @@ const runColumns = computed(() => [
 
             <Table
               :columns="runColumns"
+              :scroll="{ x: 'max-content' }"
               :data-source="runsQuery.data.value.items"
               row-key="id"
               :pagination="false"

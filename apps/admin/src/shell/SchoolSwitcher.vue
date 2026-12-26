@@ -53,11 +53,28 @@ const slugOf = (raw: string) => {
 }
 const input = ref(labelOf(school.value))
 const focused = ref(false)
+const hasGlobalSchool = computed(
+  () =>
+    !!principal.value?.is_super_admin ||
+    !!principal.value?.grants.some(
+      (g) => g.permission === route.meta.permission && g.school === '*',
+    ),
+)
+const required = computed(() => {
+  if (route.meta.requireSchool !== true) return false
+  const globalModule = route.meta.globalModule
+  if (typeof globalModule !== 'string') return true
+  if (route.query.module === globalModule) return false
+  return principal.value?.is_super_admin || principal.value?.grants.some(
+    (g) => g.permission === route.meta.permission && g.module !== globalModule,
+  )
+})
+const canClear = computed(() => hasGlobalSchool.value && !required.value)
 watch(
-  [data, () => route.meta.permission, school],
-  () => {
-    if (route.meta.permission === 'catalog.read' && !school.value && data.value?.length)
-      school.value = data.value[0].slug
+  [data, required, school, hasGlobalSchool],
+  ([schools, needsSchool, selected, global]) => {
+    // AdminShell already resolves school-limited grants, including unlisted schools.
+    if (needsSchool && !selected && global && schools?.length) school.value = schools[0].slug
   },
   { immediate: true },
 )
@@ -74,13 +91,6 @@ function filterSchool(term: string, option?: { label?: unknown }) {
   }
   return String(option?.label).toLowerCase().includes(term.toLowerCase())
 }
-const canClear = computed(
-  () =>
-    !!principal.value?.is_super_admin ||
-    !!principal.value?.grants.some(
-      (g) => g.permission === route.meta.permission && g.school === '*',
-    ),
-)
 function resetInput() {
   focused.value = false
   input.value = labelOf(school.value)
@@ -88,7 +98,7 @@ function resetInput() {
 function apply(value: unknown) {
   const raw = typeof value === 'string' ? value.trim() : ''
   const code = slugOf(raw)
-  if (!code && !canClear.value) {
+  if ((!code || code === '*') && !canClear.value) {
     input.value = labelOf(school.value)
     return
   }
@@ -98,7 +108,7 @@ function apply(value: unknown) {
 </script>
 <template>
   <form
-    class="w-32 shrink-0 sm:w-44"
+    class="w-full min-w-0 sm:w-48"
     data-testid="school"
     :title="labelOf(school) || t('shell.switch')"
     @submit.prevent="apply(input)"
@@ -109,7 +119,7 @@ function apply(value: unknown) {
       class="w-full"
       v-model:value="input"
       size="small"
-      :allow-clear="canClear && route.meta.permission !== 'catalog.read'"
+      :allow-clear="canClear"
       :filter-option="filterSchool"
       :default-active-first-option="false"
       :options="options"

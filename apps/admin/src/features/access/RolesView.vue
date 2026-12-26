@@ -53,7 +53,7 @@ function edit(role?: Role, remove = false) {
 const columns = computed(() => [
   { key: 'name', title: t('page.access.role') },
   { key: 'capabilities', title: t('roles.permissions') },
-  ...(manage.value ? [{ key: 'action', title: t('page.common.operation') }] : []),
+  ...(manage.value ? [{ key: 'action', title: t('page.common.operation'), width: 110, fixed: 'right' as const }] : []),
 ])
 function submit() {
   if (!draft.value || save.isPending.value) return
@@ -90,7 +90,7 @@ const errorText = useErrorText()
           :pagination="false"
           row-key="id"
           size="small"
-          :scroll="{ x: 560 }"
+          :scroll="{ x: 'max-content' }"
           :custom-row="(row: Role) => ({ class: 'role-row', 'data-testid': row.code })"
         >
           <template #bodyCell="{ column, record }">
@@ -98,16 +98,17 @@ const errorText = useErrorText()
               ><b>{{ record.code }}</b>
               <Tag v-if="record.is_system" color="blue">{{ t('roles.system') }}</Tag></template
             >
-            <template v-else-if="column.key === 'capabilities'">
+            <div v-else-if="column.key === 'capabilities'" class="flex max-w-[min(52vw,60rem)] flex-wrap gap-y-1">
               <Tag
                 v-for="permission in record.permissions"
                 :key="permission"
-                class="mb-1"
+                class="max-w-full whitespace-normal! [overflow-wrap:anywhere]"
                 :title="permission"
                 >{{ t('permission.' + permission) }}</Tag
               >
-            </template>
-            <template
+            </div>
+            <div
+              class="flex max-w-22 flex-wrap"
               v-else-if="
                 column.key === 'action' &&
                 !record.is_system &&
@@ -122,7 +123,7 @@ const errorText = useErrorText()
               <Button type="link" size="small" danger @click="edit(record as Role, true)">{{
                 t('roles.delete')
               }}</Button>
-            </template>
+            </div>
           </template>
         </Table>
       </LoadState>

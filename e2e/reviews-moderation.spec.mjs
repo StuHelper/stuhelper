@@ -9,6 +9,7 @@ import {
   changeLanguage,
   choose,
   chooseOption,
+  expandAdminMenu,
   field,
   filterBy,
   login,
@@ -427,6 +428,7 @@ test('Moderation • cross-app queue, shortcuts, batch, history, audited reveal 
     expect(windowSaved.status()).toBe(200)
     editWindow.record(await windowSaved.json())
     const nav = page.getByRole('navigation')
+    await expandAdminMenu(page, 'Accounts and permissions')
     await nav.getByText('Roles', { exact: true }).click()
     await button(page, 'New role').click()
     await field(page, 'code').fill('campus_moderator')
@@ -759,6 +761,7 @@ test('Moderation • cross-app queue, shortcuts, batch, history, audited reveal 
     expect(await (await page.request.get(admin + api + adminReview)).text()).not.toContain(
       author.username,
     )
+    await expandAdminMenu(page, 'Storage and auditing')
     await nav.getByText('Audit Logs').click()
     const log = page.getByRole('row').filter({ hasText: 'reviews.author.read' })
     await expect(log).toContainText(review.id)

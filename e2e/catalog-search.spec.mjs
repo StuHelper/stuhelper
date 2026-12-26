@@ -68,7 +68,8 @@ test('Web • campus, directories, detail, search, private cache and Arabic RTL'
   await chooseOption(page, page.locator('.school-picker button'), '西部示例学校')
   await expect(page.locator('.recent-course')).toContainText('基础物理')
   await chooseOption(page, page.locator('.school-picker button'), '东部示例学校')
-  await page.getByRole('link', { name: '课程目录' }).click()
+  await page.locator('.subnav').getByRole('link', { name: '课程', exact: true }).click()
+  await expect(page).toHaveURL(web + '/courses?school=east')
   await expect(page.locator('li.line .name')).toHaveCount(3)
   await expect(page.locator('.subnav')).toBeVisible()
   await page.locator('.d-chip').filter({ hasText: '基础课' }).click()
@@ -162,16 +163,20 @@ test('Web • campus, directories, detail, search, private cache and Arabic RTL'
   await noOverflow(page)
   await webTheme(page).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  await page.locator('.tabbar a[href="/search?school=east"]').click()
-  await expect(page).toHaveURL(web + '/search?school=east')
-  await page.locator('.search-filters summary').click()
-  const schoolFilter = page.locator('.search-filters .app-select-trigger').first()
-  await expect(schoolFilter).toContainText('东部示例学校')
+  await page.getByTestId('search-trigger').click()
+  await paletteInput.fill('MATH101')
+  await button(page.locator('.palette'), 'عرض كل النتائج').click()
+  await expect(page).toHaveURL(web + '/search?q=MATH101')
+  const filters = button(page, 'تصفية')
+  await expect(filters).toHaveAttribute('aria-expanded', 'false')
+  await filters.click()
+  await expect(filters).toHaveAttribute('aria-expanded', 'true')
+  const schoolFilter = page.locator('#search-options .app-select-trigger').first()
   await chooseOption(page, schoolFilter, '西部示例学校')
   await chooseOption(page, schoolFilter, '东部示例学校')
   await chooseOption(
     page,
-    page.locator('.search-filters .app-select-trigger').last(),
+    page.locator('#search-options .app-select-trigger').last(),
     'main campus',
   )
   await input.fill('高数')
@@ -332,11 +337,16 @@ test('Admin • campus-limited teacher editor, required reason and concurrent re
     await expect(editor.locator('.ant-tabs-tabpane-active')).not.toContainText('south campus')
     await expect(button(editor, '新建校区')).toHaveCount(0)
     await expect(button(editor, '新建学校')).toHaveCount(0)
+    const heatRequests = []
+    editor.on('request', (request) => {
+      if (request.url().endsWith('/admin/search/heat-weights')) heatRequests.push(request.url())
+    })
     const list = response(editor, 'GET', 'admin/schools/east/courses')
     await editor.getByRole('navigation').getByText('目录维护').click()
     const result = await list
     expect(result.status()).toBe(200)
     expect(new URL(result.url()).searchParams.get('campus')).toBe('main')
+    expect(heatRequests).toEqual([])
     await editor.locator('.ant-radio-group').getByText('教师').click()
     await button(editor, '新建教师').click()
     const drawer = editor.locator('.ant-drawer-content:visible')

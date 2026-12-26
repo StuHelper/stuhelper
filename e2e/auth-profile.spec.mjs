@@ -10,6 +10,7 @@ import {
   choose,
   chooseOption,
   csrfCookie,
+  expandAdminMenu,
   field,
   filterBy,
   login,
@@ -177,7 +178,8 @@ test('Web • OIDC code flow, consent, private and public profile, closure', asy
   await page.locator('.nav-links a[href="/campus"]').click()
   await expect(page.locator('.hello')).toContainText('Alice Student')
   await expect(page.locator('.recent-course').filter({ hasText: '高等数学' })).toBeVisible()
-  await page.locator('.shortcuts a[href="/me"]').click()
+  await page.getByTestId('account').click()
+  await page.locator('.menu a[href="/me"]').click()
   await expect(page).toHaveURL(web + '/me')
   await page.locator('.profile-head a[href="/me/profile"]').click()
   await expect(field(page, 'username')).toHaveValue('alice_stu')
@@ -401,6 +403,7 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
   const nav = page.getByRole('navigation')
   const tabs = page.getByTestId('tabs')
   await expect(nav.getByRole('link', { name: 'Policy Center' })).toBeVisible()
+  await expandAdminMenu(page, 'Content moderation', 'Accounts and permissions')
   await expect(nav.getByRole('link', { name: 'Moderation queue' })).toHaveAttribute(
     'href',
     '/moderation/queue',
@@ -489,7 +492,8 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
     .locator('.scope-filter :is(.ant-tag, input, button)')
     .evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().top)))
   expect(filterTops).toHaveLength(5)
-  expect(new Set(filterTops).size).toBe(1)
+  expect(filterTops[0]).toBeLessThan(filterTops[1])
+  expect(new Set(filterTops.slice(1)).size).toBe(1)
   const narrow = await bind(page)
   expect(narrow).toMatchObject({
     username: 'member',
@@ -504,6 +508,7 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
   await expect(page).toHaveURL(
     admin + '/bindings?school=east&campus=north&module=reviews&group_id=g1',
   )
+  await expandAdminMenu(page, 'Storage and auditing')
   await nav.getByText('Audit Logs').click()
   await filterBy(page, { campus: 'south', module: '*', group: '*' })
   await tabs.getByText('Role bindings').click()
@@ -548,6 +553,7 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
     const card = member.getByTestId(key)
     await expect(card).toBeVisible()
     expect(reads).toEqual([[200, 'east', null]])
+    await expandAdminMenu(member, 'Accounts and permissions')
     await expect(member.getByRole('navigation').getByText('Roles', { exact: true })).toHaveCount(0)
     await member.getByTestId('shell-command-trigger').click()
     const commands = member.getByTestId('command-palette-modal')
@@ -579,6 +585,7 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
     await expect(card.getByRole('status')).toHaveText('Saved')
     await member.reload()
     await expect(card).toContainText('Pending')
+    await expandAdminMenu(member, 'Storage and auditing', 'Accounts and permissions')
     await member.getByRole('navigation').getByText('Audit Logs').click()
     await expect(member.locator('tr[data-row-key]').filter({ hasText: key }).first()).toContainText(
       'Semester review',
@@ -649,6 +656,7 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
   } finally {
     await member.close()
   }
+  await expandAdminMenu(page, 'Storage and auditing')
   await nav.getByText('Audit Logs').click()
   await expect(page.getByRole('heading', { name: 'Audit Logs' })).toBeVisible()
   await filterBy(page, { campus: 'north', module: 'reviews', group: 'g1' })
@@ -700,6 +708,7 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
   await expect(page).toHaveURL(admin + '/roles')
   await page.setViewportSize({ width: 375, height: 810 })
   await button(page, 'Toggle sidebar').click()
+  await expandAdminMenu(page, 'Platform settings')
   await page.locator('.ant-drawer').getByText('Policy Center').click()
   await expect(page.locator('.ant-drawer nav')).not.toBeVisible()
   await expect(button(page, 'Toggle sidebar')).toHaveAttribute('aria-expanded', 'false')

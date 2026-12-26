@@ -18,7 +18,7 @@ const { text, image, failure, page, pages, canvas } = useBinaryPreview(
 )
 </script>
 <template>
-  <div class="preview">
+  <div class="preview" data-protected-content>
     <p v-if="!supported" role="status">{{ t('resources.downloadOnly') }}</p>
     <p v-else-if="failure" role="status">{{ errorText(failure) }}</p>
     <pre v-else-if="text" dir="auto">{{ text }}</pre>

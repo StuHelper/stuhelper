@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { useScopedQuery, useErrorText, useRuntime } from '@stuhelper/vue-core'
+import { useScopedQuery, errorCode, useRuntime } from '@stuhelper/vue-core'
 import { useI18n } from 'vue-i18n'
+import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
 
 const props = defineProps<{ school: string }>()
 const { t } = useI18n()
 const { locale } = useRuntime()
-const errorText = useErrorText()
 const { data, error, refetch } = useScopedQuery(
   'next-class-day',
   async (api) => (await api().GET('/api/v1/me/next-class-day', {
@@ -24,10 +24,7 @@ function time(value: string) {
 <template>
   <section v-if="data || error" class="card stack">
     <h2 class="d-title">{{ t('schedule.nextClassDay') }} <bdi>{{ data?.date }}</bdi></h2>
-    <p v-if="error" role="alert">
-      {{ errorText(error) }}
-      <button class="btn btn-sm" @click="refetch()">{{ t('common.retry') }}</button>
-    </p>
+    <ErrorNotice v-if="error" :code="errorCode(error)" @retry="refetch()" />
     <ul v-else-if="data?.state === 'available'" class="rows">
       <li v-for="lesson in data.items" :key="lesson.course_id + lesson.starts_at" class="row-item">
         <bdi>{{ time(lesson.starts_at) }} – {{ time(lesson.ends_at) }}</bdi>

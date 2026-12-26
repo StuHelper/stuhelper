@@ -36,7 +36,7 @@ it('waits for the school before requesting the moderation summary', async () => 
   }
 })
 
-it('exposes the global profiles module filter before a school is selected', async () => {
+it('keeps the global profiles option and lets a scoped queue switch modules directly', async () => {
   vi.stubGlobal('matchMedia', () => ({
     matches: false,
     media: '',
@@ -55,9 +55,24 @@ it('exposes the global profiles module filter before a school is selected', asyn
       disconnect() {}
     },
   )
-  vi.stubGlobal('fetch', async () => Response.json({ items: [] }))
+  const summaries: URLSearchParams[] = []
+  let runtime!: ReturnType<typeof useRuntime>
+  vi.stubGlobal('fetch', async (request: Request) => {
+    const { pathname, searchParams } = new URL(request.url)
+    if (pathname.endsWith('/summary')) {
+      summaries.push(searchParams)
+      const selected = searchParams.get('module')
+      return Response.json({
+        waiting: selected ? 2 : 4,
+        kinds: [],
+        modules: selected ? [selected] : ['profiles', 'sample'],
+      })
+    }
+    return Response.json({ items: [] })
+  })
   const page = defineComponent(() => {
     const rt = useRuntime()
+    runtime = rt
     rt.confirmSession(
       {
         id: 'admin-1',
@@ -114,11 +129,33 @@ it('exposes the global profiles module filter before a school is selected', asyn
     }),
   })
   const host = document.createElement('div')
+  document.body.append(host)
   app.mount(host)
   try {
-    await vi.waitFor(() => expect(host.querySelector('#moderationview-field-module')).toBeTruthy())
+    const field = () => host.querySelector('#moderationview-field-module')
+    await vi.waitFor(() => expect(field()).toBeTruthy())
+    await runtime.router.push('/?school=east&campus=north&module=sample')
+    await vi.waitFor(() => {
+      expect(summaries.map((query) => Object.fromEntries(query))).toEqual(expect.arrayContaining([
+        { school: 'east', campus: 'north', module: 'sample' },
+        { school: 'east', campus: 'north' },
+      ]))
+      expect(field()).toBeTruthy()
+    })
+    const selector = field()!.closest('.ant-select-selector')!
+    selector.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    const option = () => [...document.body.querySelectorAll<HTMLElement>('.ant-select-item-option')]
+      .find((item) => item.textContent === admin['zh-CN']['page.moderation.modules.profiles'])
+    await vi.waitFor(() => expect(option()).toBeTruthy())
+    option()!.click()
+    await vi.waitFor(() => expect(runtime.router.currentRoute.value.query).toMatchObject({
+      school: 'east', campus: 'north', module: 'profiles',
+    }))
+    await vi.waitFor(() => expect(summaries.some((query) => query.get('module') === 'profiles')).toBe(true))
   } finally {
     app.unmount()
+    host.remove()
+    history.replaceState({}, '', '/')
     vi.unstubAllGlobals()
   }
 })

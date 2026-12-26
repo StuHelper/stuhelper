@@ -193,30 +193,38 @@ const columns = computed(() => [
 
 <template>
   <AdminPage :title="t('feedback.title')" :description="t('feedback.description')">
-    <Space wrap class="mb-3">
-      <Input v-model:value="q" allow-clear :placeholder="t('page.common.search')" />
-      <Select
-        v-model:value="state"
-        class="min-w-36"
-        :options="[
-          { value: '', label: t('page.common.all') },
-          ...states.map((s) => ({ value: s, label: t('feedback.states.' + s) })),
-        ]"
-      />
-      <Select
-        v-model:value="source"
-        class="min-w-32"
-        :options="[
-          { value: '', label: t('page.common.all') },
-          { value: 'web', label: t('feedback.sources.web') },
-          { value: 'email', label: t('feedback.sources.email') },
-        ]"
-      />
+    <div class="mb-3 flex flex-wrap items-center gap-2">
+      <Input v-model:value="q" class="sm:w-56!" allow-clear :placeholder="t('page.common.search')" />
+      <label class="inline-flex items-center gap-2">
+        <span>{{ t('page.common.status') }}</span>
+        <Select
+          v-model:value="state"
+          :aria-label="t('page.common.status')"
+          class="min-w-36"
+          :options="[
+            { value: '', label: t('page.common.all') },
+            ...states.map((s) => ({ value: s, label: t('feedback.states.' + s) })),
+          ]"
+        />
+      </label>
+      <label class="inline-flex items-center gap-2">
+        <span>{{ t('feedback.source') }}</span>
+        <Select
+          v-model:value="source"
+          :aria-label="t('feedback.source')"
+          class="min-w-36"
+          :options="[
+            { value: '', label: t('page.common.all') },
+            { value: 'web', label: t('feedback.sources.web') },
+            { value: 'email', label: t('feedback.sources.email') },
+          ]"
+        />
+      </label>
       <Space>
-        <Switch v-model:checked="suspicious" />
+        <Switch v-model:checked="suspicious" :aria-label="t('feedback.suspiciousOnly')" />
         <span>{{ t('feedback.suspiciousOnly') }}</span>
       </Space>
-    </Space>
+    </div>
 
     <LoadState
       :status="pages.error.value ? 'error' : pages.data.value ? 'ready' : 'loading'"

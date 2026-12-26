@@ -62,5 +62,6 @@
   "resources.public": "Public",
   "resources.restricted": "Restricted",
   "resources.selectBatches": "Each archive can contain up to 50 files totaling no more than 2 GiB. Select and download the files in smaller batches.",
-  "resources.receipt": "Submitted. We’ll send you a message with the outcome. Reference number"
+  "resources.receipt": "Submitted. We’ll send you a message with the outcome. Reference number",
+  "resources.batchDownload": "Download in bulk"
 }

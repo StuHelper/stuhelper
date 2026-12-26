@@ -180,7 +180,7 @@ async function reload(conflict = false) {
       />
       <Spin v-else-if="rows.isFetching.value || summary.isFetching.value" />
       <Empty v-else :description="t('page.moderation.empty')">
-        <Button @click="reload()">{{ t('page.common.retry') }}</Button>
+        <Button @click="reload()">{{ t('page.common.refresh') }}</Button>
       </Empty>
     </template>
     <Drawer

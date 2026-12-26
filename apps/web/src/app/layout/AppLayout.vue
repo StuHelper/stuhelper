@@ -36,12 +36,15 @@ import ThemeToggle from './ThemeToggle.vue'
 const { t, locale } = useI18n()
 const route = useRoute()
 const { routes, sessionEpoch: accountScope, principal } = useRuntime()
-const section = computed(() => String(route.meta.section ?? 'me'))
+const section = computed(() =>
+  route.meta.layout === 'me' ? 'me' : String(route.meta.section ?? 'me'),
+)
 const capabilities = useCapabilities()
 const sectionProducts = new Map(
   routes.filter(({ meta }) => meta.product).map(({ meta }) => [meta.section, meta.product]),
 )
 const product = computed(() => {
+  if (section.value === 'me') return 'account'
   if (['portal', 'api', 'store'].includes(section.value)) return section.value
   const owner = route.meta.product ?? sectionProducts.get(section.value)
   const landing = owner && routes.find(({ meta }) => meta.section === owner && meta.menu)
@@ -94,14 +97,20 @@ const visibleTabs = computed(() =>
       label: String(meta.tab),
       section: meta.section,
       icon: meta.icon as Component,
-      mobileOnly: meta.mobileOnly,
-      desktopOnly: meta.desktopOnly,
+      campus:
+        meta.product === 'home' && !meta.mobileOnly && meta.section !== 'me' && meta.layout !== 'me',
+      bottomTab: meta.bottomTab && !meta.desktopOnly,
       preserveSchool: Boolean(meta.preserveSchool || meta.product === 'home' || meta.kind),
       active: () => section.value === meta.section,
     })),
 )
-const mobileTabs = computed(() => visibleTabs.value.filter((link) => !link.desktopOnly))
-const visibleSubnav = computed(() => visibleTabs.value.filter((link) => !link.mobileOnly))
+const mobileTabs = computed(() => visibleTabs.value.filter((link) => link.bottomTab))
+const mobileSection = computed(() =>
+  product.value === 'campus' && !mobileTabs.value.some((link) => link.section === section.value)
+    ? 'home'
+    : section.value,
+)
+const visibleSubnav = computed(() => visibleTabs.value.filter((link) => link.campus))
 function destination(link: { to: string; preserveSchool?: boolean }) {
   return route.query.school && link.preserveSchool
     ? { path: link.to, query: { school: route.query.school } }
@@ -143,11 +152,13 @@ function place(row: HTMLElement | undefined, mark: typeof pill) {
   // The first position appears in place; only later changes slide.
   if (mark.shown) mark.ready = true
   mark.shown = true
+  return current
 }
 async function measure() {
   await nextTick()
   place(linksRow.value, pill)
-  place(subnavRow.value, line)
+  const active = place(subnavRow.value, line)
+  if (active?.offsetWidth) active.scrollIntoView({ inline: 'nearest', block: 'nearest' })
 }
 watch([() => route.path, section, locale, activeProduct, visibleSubnav], measure, { flush: 'post' })
 const scrolled = ref(false)
@@ -244,12 +255,12 @@ watch(
               v-if="!promotional && capabilities.has('search') && !principal?.consent_required"
               :key="'search-' + accountScope"
             />
-            <ThemeToggle class="bar-setting" />
-            <LocaleSelect class="bar-setting" />
             <NotificationBell
               v-if="!promotional && principal && !principal.consent_required && capabilities.has('notifications')"
               :key="accountScope"
             />
+            <ThemeToggle class="bar-setting" />
+            <LocaleSelect class="bar-setting" />
             <AccountMenu />
           </div>
         </div>
@@ -295,6 +306,10 @@ watch(
           <RouterLink v-for="link in allProducts" :key="link.product" :to="link.to">
             {{ 'label' in link ? t(link.label) : link.name }}
           </RouterLink>
+          <template v-if="capabilities.has('legal')">
+            <RouterLink to="/legal/terms">{{ t('consent.documents.terms') }}</RouterLink>
+            <RouterLink to="/legal/privacy">{{ t('consent.documents.privacy') }}</RouterLink>
+          </template>
           <a href="mailto:feedback@stuhelper.com">{{ t('shell.contact') }}</a>
         </nav>
         <span class="footer-note">{{ t('shell.footer') }}</span>
@@ -311,11 +326,11 @@ watch(
         :key="tab.to"
         class="tabbar-item"
         :to="destination(tab)"
-        :aria-current="section === tab.section ? 'page' : undefined"
+        :aria-current="mobileSection === tab.section ? 'page' : undefined"
       >
         <component
           :is="tab.icon"
-          :stroke-width="section === tab.section ? 2.3 : 1.8"
+          :stroke-width="mobileSection === tab.section ? 2.3 : 1.8"
           aria-hidden="true"
         />
         <span>{{ t(tab.label) }}</span>
@@ -361,7 +376,7 @@ watch(
 .launcher-phone { display: none; }
 .subnav { margin-block-start: .5rem; animation: subnav-in .45s var(--ease-out) both; }
 @keyframes subnav-in { from { opacity: 0; transform: translateY(-8px) scale(.97); } }
-.subnav-row { position: relative; display: flex; align-items: center; gap: .125rem; width: fit-content; max-width: 100%; height: 40px; padding-inline: .25rem; overflow-x: auto; border-radius: var(--pill); scrollbar-width: none; }
+.subnav-row { position: relative; display: flex; align-items: center; gap: .125rem; width: fit-content; min-width: 0; max-width: 100%; height: 40px; padding-inline: .25rem; overflow-x: auto; border-radius: var(--pill); scrollbar-width: none; }
 .subnav-row a { position: relative; display: inline-flex; flex: none; align-items: center; gap: .375rem; height: 2rem; padding-inline: .75rem; border-radius: var(--pill); color: var(--label-2); font-size: .875rem; white-space: nowrap; transition: color .2s, transform .3s var(--spring); }
 .subnav-row a:hover { color: var(--label); text-decoration: none; }
 .subnav-row a:active { transform: scale(.94); }

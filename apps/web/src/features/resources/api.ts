@@ -76,6 +76,8 @@ export function useResourceOptions(course: () => string) {
   })
   return {
     school,
+    schoolFailure: computed(() => [active.schools, active.profile].find((query) => query.error.value)),
+    schoolPending: computed(() => active.schools.isPending.value || active.profile.isPending.value),
     meta: meta.data,
     search,
     courses: courses.data,

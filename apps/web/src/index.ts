@@ -1,12 +1,14 @@
 import { createShell, type AppOptions } from '@stuhelper/vue-core'
+import type { ProfileSectionSlot } from '@stuhelper/client-core'
 import messages from '@stuhelper/i18n/user'
 import {
   MessagesSquare,
   BookOpen,
   Compass,
+  Flame,
+  FolderOpen,
   GraduationCap,
   Scale,
-  Search,
   UserRound,
   Users,
 } from 'lucide-vue-next'
@@ -17,6 +19,17 @@ import { meLinks } from './features/account/links'
 import './styles/base.css'
 import './styles/components.css'
 import './styles/browse.css'
+
+// Optional web contributions live inside the signed-in overview, separate from public profiles.
+declare module '@stuhelper/client-core' {
+  interface RouteMeta {
+    bottomTab?: boolean
+    homeShortcut?: boolean | 'mobile'
+  }
+  interface ClientExtension {
+    meOverviewSections?: ProfileSectionSlot[]
+  }
+}
 
 const PortalView = () => import('./features/portal/PortalView.vue')
 const ProductView = () => import('./features/portal/ProductView.vue')
@@ -67,6 +80,7 @@ export function createWebApp(options: AppOptions = {}) {
           product: 'home',
           menu: true,
           tab: 'nav.discover',
+          bottomTab: true,
           icon: Compass,
         },
       },
@@ -82,7 +96,7 @@ export function createWebApp(options: AppOptions = {}) {
           capability: 'catalog',
           menu: true,
           tab: 'nav.courses',
-          shortcut: 'catalog.directory',
+          bottomTab: true,
           icon: BookOpen,
         },
       },
@@ -91,6 +105,7 @@ export function createWebApp(options: AppOptions = {}) {
         component: subject,
         meta: {
           title: 'academic.course',
+          protectedContent: true,
           section: 'courses',
           product: 'home',
           kind: 'course',
@@ -110,7 +125,7 @@ export function createWebApp(options: AppOptions = {}) {
           capability: 'catalog',
           menu: true,
           tab: 'nav.teachers',
-          shortcut: 'catalog.people',
+          bottomTab: true,
           icon: GraduationCap,
         },
       },
@@ -119,6 +134,7 @@ export function createWebApp(options: AppOptions = {}) {
         component: subject,
         meta: {
           title: 'academic.teacher',
+          protectedContent: true,
           section: 'teachers',
           product: 'home',
           kind: 'teacher',
@@ -134,12 +150,11 @@ export function createWebApp(options: AppOptions = {}) {
           section: 'resources',
           product: 'home',
           menu: true,
-          tab: 'resources.title',
-          shortcut: 'resources.title',
-          desktopOnly: true,
+          tab: 'browse.resourcesShort',
+          bottomTab: true,
           member: true,
           capability: 'resources',
-          icon: BookOpen,
+          icon: FolderOpen,
         },
       },
       {
@@ -171,6 +186,7 @@ export function createWebApp(options: AppOptions = {}) {
           title: 'resources.title',
           section: 'resources',
           product: 'home',
+          protectedContent: true,
           member: true,
           capability: 'resources',
         },
@@ -182,6 +198,7 @@ export function createWebApp(options: AppOptions = {}) {
           title: 'community.title',
           tab: 'community.title',
           shortcut: 'community.title',
+          homeShortcut: 'mobile',
           section: 'community',
           product: 'home',
           member: true,
@@ -208,7 +225,6 @@ export function createWebApp(options: AppOptions = {}) {
         meta: {
           title: 'groups.title',
           tab: 'groups.title',
-          shortcut: 'groups.title',
           section: 'groups',
           product: 'home',
           member: true,
@@ -239,16 +255,23 @@ export function createWebApp(options: AppOptions = {}) {
           member: true,
           capability: 'search',
           menu: true,
-          tab: 'search.title',
-          shortcut: 'catalog.global',
-          icon: Search,
-          mobileOnly: true,
+          shortcut: 'browse.popular',
+          homeShortcut: true,
+          preserveSchool: true,
+          icon: Flame,
         },
       },
       {
         path: '/reviews/:code([1-9][0-9]{9})',
         component: () => import('./features/academic/ReviewLinkView.vue'),
-        meta: { title: 'browse.reviews', section: 'courses', member: true, capability: 'reviews' },
+        meta: {
+          title: 'browse.reviews',
+          section: 'courses',
+          product: 'home',
+          member: true,
+          capability: 'reviews',
+          protectedContent: true,
+        },
       },
       {
         path: '/me/reviews/:id',
@@ -276,8 +299,8 @@ export function createWebApp(options: AppOptions = {}) {
           menu: true,
           mobileOnly: true,
           icon: link.to === '/me' ? UserRound : link.icon,
-          ...(['/me/posts', '/me/favorites'].includes(link.to) ? { shortcut: link.label } : {}),
-          ...(link.to === '/me' ? { tab: 'nav.me', shortcut: 'me.title' } : {}),
+          ...(link.to === '/me/favorites' ? { shortcut: 'browse.favorites', homeShortcut: true } : {}),
+          ...(link.to === '/me' ? { tab: 'nav.me', bottomTab: true } : {}),
         },
       })),
       {

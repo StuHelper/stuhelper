@@ -1,4 +1,4 @@
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { readStorage, useScopedMutation, useScopedQuery, writeStorage } from '@stuhelper/vue-core'
 
 export interface CompareEntry {
@@ -18,6 +18,7 @@ function loadInitial(): CompareEntry[] {
     if (!raw) return []
     const parsed = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
+    const counts = { course: 0, teacher: 0 }
     return parsed.filter(
       (item): item is CompareEntry =>
         item &&
@@ -26,7 +27,7 @@ function loadInitial(): CompareEntry[] {
         typeof item.short_code === 'string' &&
         typeof item.id === 'string' &&
         typeof item.name === 'string',
-    ).slice(0, MAX_COMPARE)
+    ).filter((item) => ++counts[item.kind] <= MAX_COMPARE)
   } catch {
     return []
   }
@@ -43,6 +44,10 @@ watch(
 )
 
 export function useCompareStore() {
+  const byKind = (kind: CompareEntry['kind']) => entries.value.filter((e) => e.kind === kind)
+  // The tray follows the most recently added kind. Tabs retain separate selections.
+  const tray = computed(() => byKind(entries.value[0]?.kind ?? 'course'))
+
   function has(kind: CompareEntry['kind'], shortCode: string) {
     return entries.value.some((e) => e.kind === kind && e.short_code === shortCode)
   }
@@ -54,9 +59,9 @@ export function useCompareStore() {
       )
       return false
     }
-    const sameKind = entries.value.filter((e) => e.kind === item.kind)
+    const sameKind = byKind(item.kind)
     if (sameKind.length >= MAX_COMPARE) return false
-    entries.value = [...sameKind, item]
+    entries.value = [...sameKind, item, ...entries.value.filter((e) => e.kind !== item.kind)]
     return true
   }
 
@@ -66,11 +71,11 @@ export function useCompareStore() {
     )
   }
 
-  function clear() {
-    entries.value = []
+  function clear(kind: CompareEntry['kind']) {
+    entries.value = entries.value.filter((e) => e.kind !== kind)
   }
 
-  return { entries, has, toggle, remove, clear, max: MAX_COMPARE }
+  return { entries: tray, byKind, has, toggle, remove, clear, max: MAX_COMPARE }
 }
 
 export function useRecentCourses(school: () => string) {

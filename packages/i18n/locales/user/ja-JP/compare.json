@@ -5,12 +5,17 @@
   "compare.added": "比較リスト済",
   "compare.open": "比較を見る",
   "compare.clear": "すべてクリア",
-  "compare.empty": "比較対象がありません。科目または教員ページから「比較に追加」を押してください。",
+  "compare.empty": "比較する項目が選択されていません",
   "compare.radarTitle": "5次元レーダーチャート",
   "compare.tableTitle": "項目別平均スコア",
   "compare.dimension": "評価項目",
   "compare.sampleCount": "レビュー数",
   "compare.recentCourses": "最近閲覧した科目",
   "compare.clearRecent": "最近見た授業の履歴を消去",
-  "compare.clearRecentConfirm": "すべての学校の授業閲覧履歴を消去しますか？"
+  "compare.clearRecentConfirm": "すべての学校の授業閲覧履歴を消去しますか？",
+  "compare.range": "集計期間",
+  "compare.rangeAll": "全期間",
+  "compare.emptyHint": "上の検索欄から追加するか、授業または教員のページで「比較に追加」を選んでください。",
+  "compare.browseCourses": "授業を探す",
+  "compare.browseTeachers": "教員を探す"
 }

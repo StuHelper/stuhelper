@@ -107,15 +107,17 @@ function retryOptions() {
   <div class="community appear">
     <PageHeader :title="t('community.title')">
       <template #actions>
-        <SchoolPicker v-if="school" :school="school" :options="schools.data.value ?? []" />
-        <RouterLink class="btn" to="/me/posts">{{ t('community.mine') }}</RouterLink>
-        <button
-          v-if="meta.data.value?.posts_enabled"
-          class="btn btn-primary"
-          @click="composing = true"
-        >
-          <PenSquare />{{ t('community.new') }}
-        </button>
+        <div class="community-actions">
+          <SchoolPicker v-if="school" :school="school" :options="schools.data.value ?? []" />
+          <RouterLink class="btn" to="/me/posts">{{ t('community.mine') }}</RouterLink>
+          <button
+            v-if="meta.data.value?.posts_enabled"
+            class="btn btn-primary"
+            @click="composing = true"
+          >
+            <PenSquare />{{ t('community.new') }}
+          </button>
+        </div>
       </template>
     </PageHeader>
     <ErrorNotice
@@ -165,6 +167,7 @@ function retryOptions() {
         </button>
       </ChipScroller>
       <LinkedTarget
+        class="linked-filter"
         :school="slug"
         :options="options"
         :kind="linkedKind"
@@ -178,6 +181,7 @@ function retryOptions() {
         "
       />
       <PagedState
+        v-if="!meta.error.value"
         :status="error ? 'error' : isPending ? 'loading' : 'ready'"
         :error="errorCode(error)"
         :count="rows.length"
@@ -210,3 +214,12 @@ function retryOptions() {
     <p v-else-if="!schools.isPending.value && !profile.isPending.value">{{ t('common.empty') }}</p>
   </div>
 </template>
+<style scoped>
+.community-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; max-inline-size: 100%; }
+.community-actions :deep(.school-picker) { flex: 0 1 auto; }
+.community .linked-filter { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 18rem)); }
+@media (max-width: 760px) {
+  .community .linked-filter { grid-template-columns: minmax(0, 1fr); }
+  .community-actions :deep(.school-picker) { flex: 1 1 7rem; }
+}
+</style>

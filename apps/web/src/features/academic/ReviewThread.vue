@@ -151,6 +151,7 @@ function submitted(result: Review) {
 
 <template>
   <section
+    data-protected-content
     ref="element"
     class="thread"
     :class="{ filled: groups.length || composing }"

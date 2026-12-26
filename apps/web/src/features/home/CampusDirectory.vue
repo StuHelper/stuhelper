@@ -21,7 +21,8 @@ const { principal, recent } = useAccess()
 const format = useFormat()
 const { has } = useCapabilities()
 const router = useRouter()
-const { school, schools } = useActiveSchool()
+const { school, schools, profile } = useActiveSchool()
+const schoolFailure = computed(() => [schools, profile].find((item) => item.error.value))
 const slug = computed(() => school.value?.slug)
 const hot = useRecentCourses(slug)
 const structure = useStructure(slug)
@@ -74,9 +75,14 @@ function search() {
     </header>
 
     <HomeShortcuts :school="slug" />
+    <ErrorNotice
+      v-if="schoolFailure"
+      :code="errorCode(schoolFailure.error.value)"
+      @retry="schoolFailure.refetch()"
+    />
     <NextClassDay v-if="principal && slug && has('catalog')" :school="slug" />
 
-    <div class="d-grid">
+    <div v-if="!schoolFailure || school" class="d-grid">
       <section class="d-span-7 stack" style="order: 1" aria-labelledby="h-hot">
         <div class="row-between">
           <h2 id="h-hot" class="d-title row">
@@ -102,24 +108,19 @@ function search() {
             </RouterLink>
           </li>
         </ol>
+        <ErrorNotice
+          v-else-if="hot.error.value"
+          :code="errorCode(hot.error.value)"
+          @retry="hot.refetch()"
+        />
         <div
-          v-else-if="hot.isPending.value || schools.isPending.value"
+          v-else-if="hot.isPending.value || schools.isPending.value || profile.isPending.value"
           class="skeleton block-skeleton"
           aria-busy="true"
         >
           <span class="visually-hidden">{{ t('common.loading') }}</span>
           <span class="block-tall" aria-hidden="true" />
         </div>
-        <p v-else-if="hot.error.value || schools.error.value" class="muted small row">
-          {{ t('browse.blockUnavailable') }}
-          <button
-            class="btn btn-sm btn-ghost"
-            type="button"
-            @click="schools.error.value ? schools.refetch() : hot.refetch()"
-          >
-            {{ t('common.retry') }}
-          </button>
-        </p>
         <p v-else class="muted small">
           {{ t('academic.directory.empty') }}
         </p>
@@ -184,9 +185,9 @@ function search() {
 .d-grid { align-items: start; }
 .d-grid > section { align-content: start; }
 .block-skeleton span.block-tall[aria-hidden] { height: 15rem; }
-.top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .875rem 2rem; }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: .875rem 1rem; }
 .hello { font-size: clamp(1.625rem, 1.3rem + 1.4vw, 2.25rem); }
-.home-search { display: flex; flex: 0 1 26rem; }
+.home-search { display: flex; flex: 0 1 26rem; margin-inline-start: auto; }
 .flame { width: 1.125rem; height: 1.125rem; color: var(--c-flame); }
 .recent-row { min-height: 52px; padding-block: .5rem; }
 /* Phones: greeting and search form one compact title group, blocks sit 12px apart, entries are 40px tall. */

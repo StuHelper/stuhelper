@@ -20,7 +20,10 @@ const canManage = computed(() => hasPermission(principal.value, 'catalog.manage'
 
 const query = useScopedQuery(
   'admin-search-heat',
-  async (api) => (await api().GET('/api/v1/admin/search/heat-weights')).data!,
+  async (api) => {
+    if (!canManage.value) return null
+    return (await api().GET('/api/v1/admin/search/heat-weights')).data!
+  },
   () => canManage.value,
 )
 

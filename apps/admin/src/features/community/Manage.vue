@@ -155,15 +155,17 @@ const errorText = useErrorText()
     <Tabs v-model:active-key="tab"
       ><TabPane v-for="v in ['posts', 'comments']" :key="v" :tab="t('community.' + v)"
     /></Tabs>
-    <Space wrap class="mb-3">
+    <div class="mb-3 flex flex-wrap items-center gap-2">
       <Input
         v-model:value="q"
+        class="sm:w-56!"
         allow-clear
         :maxlength="150"
         :placeholder="t('page.common.search')"
       />
       <Input
         v-model:value="campus"
+        class="sm:w-44!"
         :disabled="campusLocked"
         :allow-clear="!campusLocked"
         :placeholder="t('scope.campus')"
@@ -192,7 +194,7 @@ const errorText = useErrorText()
         :placeholder="t('community.channel')"
         :options="channels.map((value) => ({ value, label: t('community.' + value) }))"
       />
-    </Space>
+    </div>
     <LoadState
       :status="pages.error.value ? 'error' : pages.data.value ? 'ready' : 'loading'"
       :error="errorCode(pages.error.value)"
@@ -243,8 +245,11 @@ const errorText = useErrorText()
         <template v-if="'title' in item"
           ><strong>{{ item.title }}</strong>
           <p>
-            {{ t('community.' + item.zone) }} · {{ t('community.' + item.channel) }} ·
-            {{ item.tags.join(' · ') }}
+            {{
+              [t('community.' + item.zone), t('community.' + item.channel), ...item.tags]
+                .filter((part) => part.trim())
+                .join(' · ')
+            }}
           </p>
           <Tag v-if="item.unavailable_reason" color="warning">{{ t('community.unavailable') }}</Tag>
           <dl v-if="item.mutual_aid" class="grid grid-cols-[auto_1fr] gap-2">

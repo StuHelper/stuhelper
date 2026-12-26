@@ -42,6 +42,18 @@ export async function adminLanguage(page, lang) {
   await expect(page.locator('html')).toHaveAttribute('lang', lang)
 }
 
+export async function expandAdminMenu(page, ...groups) {
+  const titles = page.locator('nav.admin-navigation .ant-menu-submenu-title')
+  await expect(titles.first()).toBeVisible()
+  for (const title of await titles.all()) {
+    if (groups.length && !groups.includes((await title.innerText()).trim())) continue
+    if (await title.getAttribute('aria-expanded') === 'false') {
+      await title.click()
+      await expect(title).toHaveAttribute('aria-expanded', 'true')
+    }
+  }
+}
+
 export async function switchSchool(page, school) {
   const input = page.getByTestId('school').getByRole('combobox')
   await input.fill(school)

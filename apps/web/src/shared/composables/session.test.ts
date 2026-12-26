@@ -74,6 +74,33 @@ it('resolves the preferred school once without re-keying startup queries or losi
   expect(requests.some((r) => r.signal.aborted)).toBe(false)
 })
 
+it('keeps a validated school through a same-session purge and drops it on a school change', async () => {
+  const profile = deferred<Response>()
+  let reads = 0
+  vi.stubGlobal('fetch', async (req: Request) => {
+    if (req.url.endsWith('/profile/me'))
+      return ++reads === 1 ? Response.json({ preferred_school: 'west' }) : profile.promise
+    return Response.json([{ slug: 'east' }, { slug: 'west' }])
+  })
+  const seen: (string | undefined)[] = []
+  const { rt, result } = mount(() => {
+    const active = useActiveSchool()
+    watch(() => active.school.value?.slug, (slug) => seen.push(slug), { flush: 'sync' })
+    return active
+  })
+  await vi.waitFor(() => expect(result.school.value?.slug).toBe('west'))
+  purgeQueryCache(rt.client.getQueryCache(), 403)
+  const pending = result.profile.refetch()
+  await result.schools.refetch()
+  expect(seen).toEqual(['west'])
+  profile.resolve(Response.json({ preferred_school: 'west' }))
+  await pending
+  expect(seen).toEqual(['west'])
+  await rt.router.replace('/?school=east')
+  await vi.waitFor(() => expect(result.school.value?.slug).toBe('east'))
+  expect(rt.activeSchool.value).toBe('east')
+})
+
 it('hides purged content on revocation and reloads it in the same session', async () => {
   const load = vi.fn().mockResolvedValueOnce('private').mockResolvedValueOnce('public')
   const { rt, result } = mount(() => useVisibleContent(useScopedQuery('detail', load)))

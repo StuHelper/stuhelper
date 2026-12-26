@@ -2,6 +2,48 @@
 @import "@stuhelper/design-tokens/admin.css";
 @import "./tokens.css";
 @source "../";
+@source inline("bg-primary text-primary-foreground bg-destructive text-destructive-foreground");
+
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--border);
+  }
+}
+
+/* Solid buttons have white labels. Keep the lighter dark-mode accent
+   colors for text on surfaces, independently of the button fills. */
+:root {
+  --button-primary: var(--primary);
+  --button-danger: var(--destructive);
+  --danger-label: var(--destructive);
+}
+html[data-theme="dark"], html.dark {
+  --button-primary: color-mix(in srgb, var(--primary) 82%, black);
+  --button-danger: color-mix(in srgb, var(--destructive) 86%, black);
+  --danger-label: color-mix(in srgb, var(--destructive) 85%, white);
+}
+
+.bg-primary.text-primary-foreground,
+.ant-btn.ant-btn-primary:enabled {
+  background-color: var(--button-primary);
+  color: var(--primary-foreground);
+}
+
+.bg-destructive.text-destructive-foreground,
+.ant-btn.ant-btn-primary.ant-btn-dangerous:enabled {
+  background-color: var(--button-danger);
+  color: var(--destructive-foreground);
+}
+
+.ant-btn.ant-btn-dangerous:not(.ant-btn-primary):enabled {
+  color: var(--danger-label);
+}
+
+.ant-btn.ant-btn-default.ant-btn-dangerous:enabled {
+  border-color: var(--danger-label);
+}
 
 html,
 body {
@@ -57,10 +99,38 @@ html, body, .ant-typography, .ant-btn, .ant-input, .ant-select, .ant-table, .ant
   font-size: 15px;
 }
 
+.ant-card.wrap-heading .ant-card-head-wrapper {
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block: 10px;
+}
+
+.ant-card.wrap-heading .ant-card-head-title {
+  flex: 1 1 auto;
+  padding: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.ant-card.wrap-heading .ant-card-extra {
+  max-width: 100%;
+  padding: 0;
+}
+
 .ant-table-wrapper {
-  overflow: hidden;
+  min-width: 0;
+  max-width: 100%;
   border-radius: 10px;
   background: var(--background);
+}
+
+.ant-table-wrapper .ant-table-container {
+  overflow: clip;
+  border-radius: 10px;
+}
+
+.ant-table-wrapper .ant-table-content {
+  overflow-x: auto;
 }
 
 .ant-table-thead > tr > th {
@@ -69,6 +139,11 @@ html, body, .ant-typography, .ant-btn, .ant-input, .ant-select, .ant-table, .ant
   color: var(--muted-foreground) !important;
   font-size: 13px;
   font-weight: 500 !important;
+}
+
+.ant-table-thead > tr > th.ant-table-cell-fix-right,
+.ant-table-thead > tr > th.ant-table-cell-fix-left {
+  background: var(--background) !important;
 }
 
 .ant-table-thead > tr > th::before {

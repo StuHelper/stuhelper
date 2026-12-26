@@ -58,7 +58,7 @@ const canModerateProfiles = computed(() => {
 })
 const availableModules = computed(() => {
   const fromSummary = categoryCounts.value?.modules ?? []
-  if (fromSummary.length > 0) return fromSummary
+  if (scope.value.school || fromSummary.length > 0) return fromSummary
   return canModerateProfiles.value ? ['profiles'] : []
 })
 
@@ -121,7 +121,10 @@ function move(step: number) {
   if (row) open(row.id)
 }
 async function search() {
-  await Promise.all([submit(), categoryCounts.value?.reload()])
+  const previous = scope.value.module
+  await submit()
+  // Changing the module already requests its own summary.
+  if (scope.value.module === previous) await categoryCounts.value?.reload()
 }
 async function refreshQueue() {
   await Promise.all([rows.refetch(), categoryCounts.value?.reload()])

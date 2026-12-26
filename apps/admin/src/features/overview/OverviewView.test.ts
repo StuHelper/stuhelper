@@ -24,15 +24,24 @@ it('renders capability health rows as enabled objects and links moderation cards
       disconnect() {}
     },
   )
+  let runtime!: ReturnType<typeof useRuntime>
+  const requests: URL[] = []
   vi.stubGlobal('fetch', async (request: Request) => {
     const path = new URL(request.url).pathname
     if (path === '/api/v1/admin/overview') {
+      requests.push(new URL(request.url))
       return Response.json({
         cards: [
           {
             key: 'moderation.profiles',
             count: 2,
             route_path: '/moderation/queue?module=profiles',
+            danger: false,
+          },
+          {
+            key: 'teacher_homepage.pending_matches',
+            count: 3,
+            route_path: '/teacher-homepage/matching?school=east&tab=matches#results',
             danger: false,
           },
         ],
@@ -44,6 +53,7 @@ it('renders capability health rows as enabled objects and links moderation cards
 
   const root = defineComponent(() => {
     const rt = useRuntime()
+    runtime = rt
     rt.confirmSession(
       {
         id: 'admin-1',
@@ -63,6 +73,7 @@ it('renders capability health rows as enabled objects and links moderation cards
     root,
     [
       { path: '/', component: root, meta: { title: 'overview.title' } },
+      { path: '/teacher-homepage/matching', component: root, meta: { title: 'page.teacherHomepage.matchingTitle' } },
       { path: '/moderation/queue', component: defineComponent(() => () => h('div')), meta: { title: 'page.moderation.queueTitle' } },
     ],
     admin,
@@ -78,8 +89,26 @@ it('renders capability health rows as enabled objects and links moderation cards
     expect(tags).toEqual([admin['zh-CN']['overview.enabled'], admin['zh-CN']['overview.enabled']])
     const cardLink = host.querySelector<HTMLAnchorElement>('a[href*="/moderation/queue?module=profiles"]')
     expect(cardLink).toBeTruthy()
+    expect(new URL(cardLink!.href).searchParams.has('school')).toBe(false)
+    await runtime.router.push('/?school=west')
+    await vi.waitFor(() => expect(requests.at(-1)?.searchParams.get('school')).toBe('west'))
+    const target = (path: string) => new URL(host.querySelector<HTMLAnchorElement>('a[href*="' + path + '"]')!.href)
+    await vi.waitFor(() => {
+      expect(Object.fromEntries(target('/moderation/queue').searchParams)).toEqual({
+        school: 'west', module: 'profiles',
+      })
+      const matching = target('/teacher-homepage/matching')
+      expect(matching.searchParams.getAll('school')).toEqual(['west'])
+      expect(matching.searchParams.get('tab')).toBe('matches')
+      expect(matching.hash).toBe('#results')
+    })
+    const initial = requests.length
+    host.querySelector<HTMLButtonElement>('header button')!.click()
+    await vi.waitFor(() => expect(requests.length).toBe(initial + 1))
+    expect(requests.at(-1)?.searchParams.get('school')).toBe('west')
   } finally {
     app.unmount()
+    history.replaceState({}, '', '/')
     vi.unstubAllGlobals()
   }
 })

@@ -43,12 +43,12 @@ function search() {
 const query = () => ({ ...filter.value, ...applied.value, cursor: cursor.value })
 const { data, error, refetch } = useAudit(query)
 const columns = computed(() => [
-  { key: 'time', title: t('page.audit.time') },
-  { key: 'action', title: t('page.audit.action') },
-  { key: 'actor', title: t('page.audit.actor') },
-  { key: 'target', title: t('page.audit.target') },
-  { key: 'scope', title: t('scope.title') },
-  { key: 'reason', dataIndex: 'reason', title: t('policies.reason') },
+  { key: 'time', title: t('page.audit.time'), width: 178 },
+  { key: 'action', title: t('page.audit.action'), width: 200 },
+  { key: 'actor', title: t('page.audit.actor'), width: 180, ellipsis: true },
+  { key: 'target', title: t('page.audit.target'), width: 216, ellipsis: true },
+  { key: 'scope', title: t('scope.title'), width: 240 },
+  { key: 'reason', dataIndex: 'reason', title: t('policies.reason'), minWidth: 192, width: 216 },
 ])
 </script>
 <template>
@@ -56,14 +56,18 @@ const columns = computed(() => [
     <div class="flex flex-col gap-4">
       <Card :bordered="false">
         <ScopeFilter v-model="filter" />
-        <form data-testid="audit-search" class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" @submit.prevent="search">
+        <form
+          data-testid="audit-search"
+          class="mt-3 grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-4 [&>label]:grid [&>label]:min-w-0 [&>label]:gap-1 [&>label]:text-muted-foreground"
+          @submit.prevent="search"
+        >
           <label v-for="key in fields" :key="key">{{ t('page.audit.' + key) }}
             <Input v-model:value="draft[key]" :name="key" allow-clear />
           </label>
           <label>{{ t('page.audit.from') }}<Input v-model:value="draft.from" name="from" type="datetime-local" /></label>
           <label>{{ t('page.audit.until') }}<Input v-model:value="draft.until" name="until" type="datetime-local" :min="draft.from" /></label>
-          <Button :disabled="invalidRange" type="primary" html-type="submit" class="self-end">{{ t('page.common.search') }}</Button>
-          <span v-if="invalidRange" role="alert">{{ t('page.audit.invalidRange') }}</span>
+          <Button :disabled="invalidRange" type="primary" html-type="submit" class="w-full sm:col-start-2 xl:col-start-4">{{ t('page.common.search') }}</Button>
+          <span v-if="invalidRange" class="col-span-full text-destructive" role="alert">{{ t('page.audit.invalidRange') }}</span>
         </form>
       </Card>
       <Card :bordered="false">
@@ -80,21 +84,26 @@ const columns = computed(() => [
             :pagination="false"
             row-key="id"
             size="small"
-            :scroll="{ x: 900 }"
+            :scroll="{ x: 'max-content' }"
           >
             <template #bodyCell="{ column, record }">
               <template v-if="column.key === 'time'">{{
                 format.dateTime(record.created_at)
               }}</template>
-              <code v-else-if="column.key === 'action'" class="text-xs">{{ record.action }}</code>
-              <bdi v-else-if="column.key === 'actor'" class="break-all">{{ record.actor_id }}</bdi>
-              <bdi v-else-if="column.key === 'target'" class="break-all"
-                >{{ record.target_type }} · {{ record.target_id }}</bdi
-              >
+              <code v-else-if="column.key === 'action'" class="block max-w-56 text-xs [overflow-wrap:anywhere]">{{ record.action }}</code>
+              <bdi v-else-if="column.key === 'actor'" class="block max-w-40 truncate" :title="record.actor_id">{{ record.actor_id }}</bdi>
+              <bdi v-else-if="column.key === 'target'" class="block max-w-48 truncate" :title="`${record.target_type} · ${record.target_id}`">
+                {{ record.target_type }} · {{ record.target_id }}
+              </bdi>
+              <div v-else-if="column.key === 'reason'" class="min-w-48 max-w-80 [overflow-wrap:anywhere]">{{ record.reason }}</div>
               <ScopeTags v-else-if="column.key === 'scope'" :scope="record as Scope" />
             </template>
             <template #expandedRowRender="{ record }">
               <div class="grid gap-3 sm:grid-cols-2" :aria-label="t('audit.change')">
+                <div class="col-span-full flex flex-wrap gap-x-4 [overflow-wrap:anywhere]">
+                  <span>{{ t('page.audit.actor') }} · <bdi>{{ record.actor_id }}</bdi></span>
+                  <span>{{ t('page.audit.target') }} · <bdi>{{ record.target_type }} · {{ record.target_id }}</bdi></span>
+                </div>
                 <div v-for="key in ['before', 'after']" :key="key">
                   <b>{{ t('policyCenter.diffModal.' + key) }}</b>
                   <pre

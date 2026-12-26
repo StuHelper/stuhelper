@@ -1,9 +1,49 @@
+import {
+  BookOpen,
+  Building2,
+  CalendarDays,
+  ClipboardList,
+  ContactRound,
+  FileClock,
+  FileSearch,
+  Files,
+  FolderTree,
+  HardDrive,
+  Inbox,
+  KeyRound,
+  LayoutDashboard,
+  Link2,
+  ListFilter,
+  MessagesSquare,
+  Scale,
+  ShieldCheck,
+  SlidersHorizontal,
+  Smartphone,
+  Tags,
+  UserCheck,
+  UserRoundCog,
+  UserX,
+  Users,
+  UsersRound,
+} from 'lucide-vue-next'
 import { reviewModeration } from './features/academic/reviewModeration'
 import { directModeration } from './features/moderation/api'
 import { createShell, hasSchoolGrant, type AppOptions } from '@stuhelper/vue-core'
 import messages from '@stuhelper/i18n/admin'
 import App from './App.vue'
 import './styles/theme.css'
+export {
+  ShieldAlert,
+  School,
+  BadgeCheck,
+  Link,
+  Server,
+  Wallet,
+  BookMarked,
+  Search,
+  Mail,
+  MessagesSquare,
+} from 'lucide-vue-next'
 export { default as AdminPage } from './shared/ui/AdminPage.vue'
 export { default as LoadState } from './shared/ui/LoadState.vue'
 
@@ -16,6 +56,8 @@ export function createAdminApp(options: AppOptions = {}) {
         component: () => import('./features/overview/OverviewView.vue'),
         meta: {
           title: 'overview.title',
+          group: 'overview',
+          icon: LayoutDashboard,
           permission: 'admin.overview.read',
           menu: true,
           capability: 'overview',
@@ -26,6 +68,8 @@ export function createAdminApp(options: AppOptions = {}) {
         component: () => import('./features/policies/PolicyCenterView.vue'),
         meta: {
           title: 'policies.title',
+          group: 'platform',
+          icon: SlidersHorizontal,
           permission: 'platform.policies.read',
           menu: true,
           capability: 'policies',
@@ -36,6 +80,8 @@ export function createAdminApp(options: AppOptions = {}) {
         component: () => import('./features/users/UsersView.vue'),
         meta: {
           title: 'users.title',
+          group: 'access',
+          icon: UsersRound,
           permission: 'users.read',
           globalScope: true,
           menu: true,
@@ -46,6 +92,8 @@ export function createAdminApp(options: AppOptions = {}) {
         component: () => import('./features/users/ClosuresView.vue'),
         meta: {
           title: 'closures.title',
+          group: 'access',
+          icon: UserX,
           permission: 'users.read',
           globalScope: true,
           menu: true,
@@ -56,6 +104,8 @@ export function createAdminApp(options: AppOptions = {}) {
         component: () => import('./features/users/ProfileScreeningView.vue'),
         meta: {
           title: 'profileScreening.title',
+          group: 'moderation',
+          icon: UserCheck,
           permission: 'profiles.screening.manage',
           globalScope: true,
           menu: true,
@@ -66,6 +116,8 @@ export function createAdminApp(options: AppOptions = {}) {
         component: () => import('./features/legal/LegalView.vue'),
         meta: {
           title: 'legal.title',
+          group: 'platform',
+          icon: Scale,
           permission: 'legal.manage',
           globalScope: true,
           menu: true,
@@ -77,6 +129,8 @@ export function createAdminApp(options: AppOptions = {}) {
         component: () => import('./features/feedback/FeedbackView.vue'),
         meta: {
           title: 'feedback.title',
+          group: 'community',
+          icon: Inbox,
           permission: 'feedback.read',
           globalScope: true,
           menu: true,
@@ -88,6 +142,8 @@ export function createAdminApp(options: AppOptions = {}) {
         component: () => import('./features/community/Manage.vue'),
         meta: {
           title: 'community.title',
+          group: 'community',
+          icon: MessagesSquare,
           permission: 'community.moderate',
           menu: true,
           capability: 'community',
@@ -98,6 +154,8 @@ export function createAdminApp(options: AppOptions = {}) {
         component: () => import('./features/groups/Manage.vue'),
         meta: {
           title: 'groups.title',
+          group: 'community',
+          icon: Users,
           permission: 'groups.moderate',
           menu: true,
           capability: 'groups',
@@ -108,6 +166,8 @@ export function createAdminApp(options: AppOptions = {}) {
         component: () => import('./features/openplatform/Manage.vue'),
         meta: {
           title: 'openPlatform.title',
+          group: 'platform',
+          icon: KeyRound,
           permission: 'open_platform.manage',
           menu: true,
           capability: 'open_platform',
@@ -118,6 +178,8 @@ export function createAdminApp(options: AppOptions = {}) {
         component: () => import('./features/resources/Manage.vue'),
         meta: {
           title: 'resources.title',
+          group: 'resources',
+          icon: Files,
           permission: 'resources.moderate',
           menu: true,
           capability: 'resources',
@@ -128,6 +190,9 @@ export function createAdminApp(options: AppOptions = {}) {
         component: () => import('./features/resources/Taxonomy.vue'),
         meta: {
           title: 'resources.categories',
+          group: 'resources',
+          icon: Tags,
+          requireSchool: true,
           permission: 'resources.manage',
           menu: true,
           capability: 'resources',
@@ -138,6 +203,9 @@ export function createAdminApp(options: AppOptions = {}) {
         component: () => import('./features/resources/Taxonomy.vue'),
         meta: {
           title: 'resources.directories',
+          group: 'resources',
+          icon: FolderTree,
+          requireSchool: true,
           permission: 'resources.manage',
           menu: true,
           capability: 'resources',
@@ -148,6 +216,8 @@ export function createAdminApp(options: AppOptions = {}) {
         component: () => import('./features/resources/Storage.vue'),
         meta: {
           title: 'resources.storage',
+          group: 'operations',
+          icon: HardDrive,
           permission: 'storage.read',
           menu: true,
           capability: 'storage',
@@ -158,6 +228,9 @@ export function createAdminApp(options: AppOptions = {}) {
         component: () => import('./features/academic/SchoolsView.vue'),
         meta: {
           title: 'catalog.schools',
+          group: 'academic',
+          icon: Building2,
+          requireSchool: true,
           permission: 'catalog.read',
           menu: true,
           capability: 'catalog',
@@ -168,6 +241,9 @@ export function createAdminApp(options: AppOptions = {}) {
         component: () => import('./features/academic/CatalogView.vue'),
         meta: {
           title: 'catalog.catalog',
+          group: 'academic',
+          icon: BookOpen,
+          requireSchool: true,
           permission: 'catalog.read',
           menu: true,
           capability: 'catalog',
@@ -178,6 +254,9 @@ export function createAdminApp(options: AppOptions = {}) {
         component: () => import('./features/academic/TimetableView.vue'),
         meta: {
           title: 'page.timetable.title',
+          group: 'academic',
+          icon: CalendarDays,
+          requireSchool: true,
           permission: 'catalog.read',
           menu: true,
           capability: 'catalog',
@@ -188,6 +267,9 @@ export function createAdminApp(options: AppOptions = {}) {
         component: () => import('./features/academic/TeacherHomepageView.vue'),
         meta: {
           title: 'page.teacherHomepage.title',
+          group: 'academic',
+          icon: ContactRound,
+          requireSchool: true,
           permission: 'teacher_homepage.read',
           menu: true,
           capability: 'catalog',
@@ -198,6 +280,10 @@ export function createAdminApp(options: AppOptions = {}) {
         component: () => import('./features/academic/TeacherHomepageView.vue'),
         meta: {
           title: 'page.teacherHomepage.matchingTitle',
+          group: 'academic',
+          icon: Link2,
+          requireSchool: true,
+          activeMenu: '/teacher-homepage',
           permission: 'teacher_homepage.read',
           capability: 'catalog',
         },
@@ -207,6 +293,8 @@ export function createAdminApp(options: AppOptions = {}) {
         component: () => import('./features/policies/ModerationPolicies.vue'),
         meta: {
           title: 'screening.title',
+          group: 'moderation',
+          icon: ListFilter,
           permission: 'moderation.configure',
           authorize: (user: Parameters<typeof hasSchoolGrant>[0]) => hasSchoolGrant(user, 'moderation.configure'),
           capability: 'moderation',
@@ -218,6 +306,8 @@ export function createAdminApp(options: AppOptions = {}) {
         component: () => import('./features/moderation/TriageView.vue'),
         meta: {
           title: 'page.moderation.triageTitle',
+          group: 'moderation',
+          icon: Smartphone,
           permission: 'moderation.decide',
           capability: 'moderation',
           menu: true,
@@ -228,6 +318,10 @@ export function createAdminApp(options: AppOptions = {}) {
         component: () => import('./features/moderation/ModerationWorkbench.vue'),
         meta: {
           title: 'page.moderation.queueTitle',
+          group: 'moderation',
+          icon: ClipboardList,
+          requireSchool: true,
+          globalModule: 'profiles',
           permission: 'moderation.decide',
           capability: 'moderation',
           menu: true,
@@ -238,6 +332,9 @@ export function createAdminApp(options: AppOptions = {}) {
         component: () => import('./features/moderation/ModerationView.vue'),
         meta: {
           title: 'page.moderation.contentTitle',
+          group: 'moderation',
+          icon: FileSearch,
+          requireSchool: true,
           permission: reviewModeration.permission,
           capability: 'moderation',
           menu: true,
@@ -246,18 +343,32 @@ export function createAdminApp(options: AppOptions = {}) {
       {
         path: '/roles',
         component: () => import('./features/access/RolesView.vue'),
-        meta: { title: 'roles.title', permission: 'platform.roles.read', menu: true },
+        meta: {
+          title: 'roles.title',
+          group: 'access',
+          icon: ShieldCheck,
+          permission: 'platform.roles.read',
+          menu: true,
+        },
       },
       {
         path: '/bindings',
         component: () => import('./features/access/BindingsView.vue'),
-        meta: { title: 'bindings.title', permission: 'platform.bindings.read', menu: true },
+        meta: {
+          title: 'bindings.title',
+          group: 'access',
+          icon: UserRoundCog,
+          permission: 'platform.bindings.read',
+          menu: true,
+        },
       },
       {
         path: '/audit',
         component: () => import('./features/access/AuditView.vue'),
         meta: {
           title: 'audit.title',
+          group: 'operations',
+          icon: FileClock,
           permission: 'platform.audit.read',
           menu: true,
           capability: 'audit',

@@ -13,6 +13,7 @@ import {
 import {
   QueryClient,
   focusManager,
+  hashKey,
   VueQueryPlugin,
   useInfiniteQuery,
   useMutation,
@@ -30,6 +31,7 @@ import {
 import { direction, type Bundles, type LocaleBundleSource } from '@stuhelper/i18n'
 import {
   createScopedQueryClient,
+  DenialCancellation,
   purgeQueryCache,
   HttpClient,
   HttpError,
@@ -249,6 +251,12 @@ function privilegesShrank(previous: User, next: User) {
     )
   )
 }
+function blockedByDenial(error: unknown): error is HttpError | DenialCancellation {
+  return error instanceof DenialCancellation || (error instanceof HttpError && error.status === 403)
+}
+function canAutoFetch(query: { state: { error: unknown } }) {
+  return !blockedByDenial(query.state.error)
+}
 function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: readonly string[]) {
   const activeSchool = ref('')
   const principal = shallowRef<User>()
@@ -302,6 +310,7 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
   const authSeq = ref(0)
   const sessionEnabled = ref(true)
   const logoutUnconfirmed = ref(false)
+  const deniedQueries = new Map<string, HttpError | DenialCancellation>()
   function clearSession(refresh: boolean) {
     activeSchool.value = ''
     try {
@@ -316,6 +325,7 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
     http.clear()
     purgeQueryCache(client.getQueryCache())
     client.getQueryCache().clear()
+    deniedQueries.clear()
     client.getMutationCache().clear()
     sessionEnabled.value = refresh
     sessionEpoch.value++
@@ -353,13 +363,22 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
       clearSession(!!user?.id)
       throw new DOMException('Session changed', 'AbortError')
     }
-    const firstConfirmation = !principal.value
-    const switched = !!principal.value && principal.value.id !== user.id
-    const shrank = principal.value && privilegesShrank(principal.value, user)
+    const previous = principal.value
+    const firstConfirmation = !previous
+    const switched = previous && (previous.id !== user.id || token !== observedToken)
+    const shrank = previous && privilegesShrank(previous, user)
+    // Compare grants by coverage, independent of their order in the session response.
+    const gained =
+      previous &&
+      !switched &&
+      (privilegesShrank(user, previous) || (previous.consent_required && !user.consent_required))
     if (switched) clearSession(true)
-    else if (shrank) {
+    else if (shrank || gained) {
       purgeQueryCache(client.getQueryCache())
-      http.clear()
+      deniedQueries.clear()
+      if (shrank) http.clear()
+      else http.purgeCache()
+      if (gained) sessionEpoch.value++
     }
     observedToken = token
     http.bindSession(token)
@@ -367,7 +386,7 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
     authSeq.value++
     // Initial confirmation also covers a return from the OIDC redirect.
     if (firstConfirmation || switched) notifyTabs()
-    if (shrank || recheck?.epoch === sessionEpoch.value) recoverMountedQueries(user.id)
+    if (!gained && (shrank || recheck?.epoch === sessionEpoch.value)) recoverMountedQueries(user.id)
   }
   const denialSeq = ref(0)
   async function refreshSession() {
@@ -409,7 +428,7 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
       return
     }
     // A verified scoped denial keeps the mounted editor and its mutation error.
-    purgeQueryCache(client.getQueryCache())
+    purgeQueryCache(client.getQueryCache(), principal.value ? status : undefined)
     denialSeq.value++
     const epoch = sessionEpoch.value
     const seq = authSeq.value
@@ -428,19 +447,50 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
     if (recheck?.epoch === epoch && recheck.seq === seq) return
     const current = { epoch, seq }
     recheck = current
-    void refreshSession()
+    // Fold denials delivered in the same turn into a single session read.
+    void Promise.resolve()
+      .then(() => {
+        if (seq === authSeq.value && epoch === sessionEpoch.value) return refreshSession()
+      })
       .catch(() => {})
       .finally(() => {
         if (recheck === current) recheck = undefined
       })
   }
-  const client = createScopedQueryClient((config) => new QueryClient(config), handleAuthError)
+  const client = createScopedQueryClient((config) => new QueryClient(config), (status) => {
+    // Errors thrown directly by a query or mutation bypass the HTTP header handler.
+    if (status === 403) http.purgeCache()
+    handleAuthError(status)
+  })
+  // A purge can briefly remove a parent and its children, or change a derived
+  // school key. Carry only the error across that gap, never the response data.
+  const cache = client.getQueryCache()
+  cache.subscribe(({ type, query }) => {
+    if (type !== 'updated' && type !== 'added') return
+    if (!query.meta?.recoverAfterDenial || query.queryKey[1] !== sessionEpoch.value) return
+    const key = query.queryHash
+    if (type === 'added') {
+      const error = deniedQueries.get(key)
+      if (error) query.setState({ status: 'error', error })
+    } else if (cache.get(key) === query) {
+      if (blockedByDenial(query.state.error)) deniedQueries.set(key, query.state.error)
+      else deniedQueries.delete(key)
+    }
+  })
+  function updateDenial(error: HttpError, key: readonly unknown[], previous?: HttpError) {
+    // A delayed problem body may arrive after its original observer detached.
+    if (!previous) return
+    const hash = hashKey(key)
+    if (deniedQueries.get(hash) === previous) deniedQueries.set(hash, error)
+    const current = cache.get(hash)
+    if (current?.state.error === previous) current.setState({ error })
+  }
   const csrf = () =>
     document.cookie
       .split('; ')
       .find((c) => c.startsWith('stuhelper_csrf='))
       ?.split('=')[1] ?? ''
-  // Updating grants alone must keep the same observer keys.
+  // Reconfirming the same access must keep the same observer keys.
   const principalId = computed(() => principal.value?.id ?? '')
   const scope = (includeFallback = true) => ({
     principal: principalId.value,
@@ -512,6 +562,7 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
     csrf,
     notifyTabs,
     refreshSession,
+    updateDenial,
     client,
     extensions,
     routes,
@@ -669,9 +720,9 @@ export function useSchoolScope() {
 // School-specific queries carry the school in their arguments. Resolving the
 // account preference must not invalidate the queries used to resolve it.
 function useQueryScope(name: string, args: () => unknown) {
-  const { http, scope, sessionEpoch } = useRuntime()
-  const queryKey = computed(() => [name, sessionEpoch.value, scope(false), args()])
-  return { http, queryKey }
+  const { http, scope, sessionEpoch, updateDenial } = useRuntime()
+  const queryKey = computed<readonly unknown[]>(() => [name, sessionEpoch.value, scope(false), args()])
+  return { http, queryKey, updateDenial }
 }
 
 export function useScopedQuery<T>(
@@ -687,12 +738,19 @@ export function useScopedQuery<T>(
     onDenied?: (error: HttpError, queryKey: readonly unknown[], previous?: HttpError) => void
   } = {},
 ) {
-  const { http, queryKey } = useQueryScope(name, args)
+  const { http, queryKey, updateDenial } = useQueryScope(name, args)
   const { recoverAfterDenial = () => true, onDenied, ...queryOptions } = options
   const query = useQuery({
     ...queryOptions,
     queryKey,
-    meta: { recoverAfterDenial, onDenied },
+    enabled: canAutoFetch,
+    meta: {
+      recoverAfterDenial,
+      onDenied(error: HttpError, key: readonly unknown[], previous?: HttpError) {
+        updateDenial(error, key, previous)
+        onDenied?.(error, key, previous)
+      },
+    },
     queryFn: (ctx) => fetcher(http.forQuery(ctx), ctx),
   })
   return { ...query, queryKey, error: computed(() => query.error.value ?? undefined) }
@@ -704,15 +762,15 @@ export function useScopedPages<T extends { next_cursor?: string }>(options: {
   enabled?: () => boolean
   load: (api: ReturnType<HttpClient['forQuery']>, cursor?: string) => Promise<T>
 }) {
-  const { http, queryKey } = useQueryScope(options.name, options.args)
-  const query = useInfiniteQuery({
+  const { http, queryKey, updateDenial } = useQueryScope(options.name, options.args)
+  const query = useInfiniteQuery(() => ({
     queryKey,
-    enabled: computed(() => options.enabled?.() ?? true),
+    enabled: (options.enabled?.() ?? true) ? canAutoFetch : false,
     initialPageParam: '',
-    meta: { recoverAfterDenial: () => true },
+    meta: { recoverAfterDenial: () => true, onDenied: updateDenial },
     queryFn: (ctx) => options.load(http.forQuery(ctx), ctx.pageParam || undefined),
     getNextPageParam: (page) => page.next_cursor || undefined,
-  })
+  }))
   return { ...query, queryKey, error: computed(() => query.error.value ?? undefined) }
 }
 export { useScopedPages as useScopedInfiniteQuery }

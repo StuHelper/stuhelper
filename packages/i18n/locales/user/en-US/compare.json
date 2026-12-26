@@ -5,12 +5,17 @@
   "compare.added": "In compare",
   "compare.open": "Compare now",
   "compare.clear": "Clear all",
-  "compare.empty": "No items added yet. Open a course or teacher page and choose Compare.",
+  "compare.empty": "Nothing selected for comparison yet",
   "compare.radarTitle": "5-Dimension Radar",
   "compare.tableTitle": "Dimension Breakdown",
   "compare.dimension": "Dimension",
   "compare.sampleCount": "Review count",
   "compare.recentCourses": "Recently viewed courses",
   "compare.clearRecent": "Clear recently viewed courses",
-  "compare.clearRecentConfirm": "Clear your course browsing history for all schools?"
+  "compare.clearRecentConfirm": "Clear your course browsing history for all schools?",
+  "compare.range": "Time period",
+  "compare.rangeAll": "All time",
+  "compare.emptyHint": "Use the search above to add items, or select “Compare” on a course or teacher page.",
+  "compare.browseCourses": "Browse courses",
+  "compare.browseTeachers": "Browse teachers"
 }

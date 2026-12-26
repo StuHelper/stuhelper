@@ -32,5 +32,11 @@
   "legal.varDesc": "说明",
   "legal.status.draft": "草稿",
   "legal.status.published": "生效中",
-  "legal.status.archived": "已归档"
+  "legal.status.archived": "已归档",
+  "legal.documents.terms": "服务条款",
+  "legal.documents.privacy": "隐私政策",
+  "legal.documents.review-faq": "评课常见问题",
+  "legal.documents.sso-privacy": "统一身份登录隐私政策",
+  "legal.documents.sso-terms": "统一身份登录服务条款",
+  "legal.documents.upload-license": "上传许可协议"
 }

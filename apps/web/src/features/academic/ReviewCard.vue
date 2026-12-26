@@ -117,6 +117,7 @@ const composing = ref(false)
 
 <template>
   <article
+    data-protected-content
     :id="`review-${review.id}`"
     class="card review"
     :class="{ reply: !isRoot && !nested, nested, focused, disputed }"

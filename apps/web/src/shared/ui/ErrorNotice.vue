@@ -23,6 +23,10 @@ const errorText = useErrorText()
     role="alert"
   >
     <span>{{ code === 'not_found' && notFoundRetryMessage ? notFoundRetryMessage : errorText(code) }}</span>
+    <template v-if="code === 'eligibility_required'">
+      <span>{{ t('browse.accessHint') }}</span>
+      <RouterLink class="btn btn-sm" to="/me">{{ t('me.title') }}</RouterLink>
+    </template>
     <RouterLink
       v-if="code === 'not_found'"
       class="btn btn-sm"
