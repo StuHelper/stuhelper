@@ -158,6 +158,20 @@ test('Wiki collaboration • drafts, scoped review, conflicts, patrol and govern
     await page.getByTestId('wiki-proposal').locator('summary').click()
     await waitImage(page.getByTestId('wiki-proposal').locator('img'))
 
+    // The reviewer holds a single board delegation. An unfiltered Wiki queue
+    // must retain its module, while an unauthorized board clears both filters.
+    const triage = desk + 'moderation/triage?school=east&module=wiki'
+    for (const board of ['', '&group_id=wiki.00000000-0000-4000-8000-000000000001']) {
+      const tasks = response(reviewer, 'GET', 'admin/moderation/tasks')
+      await reviewer.goto(triage + board)
+      const res = await tasks
+      const params = new URL(res.url()).searchParams
+      expect(params.get('module')).toBe(board ? null : 'wiki')
+      expect(params.has('group_id')).toBe(false)
+      expect((await ok(res)).items.map((item) => item.id)).toEqual([submission.task_id])
+      await expect(reviewer.getByTestId('triage-card')).toContainText('edited by member')
+    }
+
     await reviewer.goto(queue + '&module=*&group_id=*')
     await pick(reviewer, reviewer.locator('#moderationview-field-module'), '知识库')
     const scoped = (kind) =>

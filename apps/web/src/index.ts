@@ -204,6 +204,7 @@ export function createWebApp(options: AppOptions = {}) {
           menu: true,
           tab: 'wiki.title',
           shortcut: 'wiki.title',
+          homeShortcut: 'mobile',
           desktopOnly: true,
           preserveSchool: true,
           icon: LibraryBig,

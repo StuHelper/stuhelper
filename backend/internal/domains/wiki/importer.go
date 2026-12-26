@@ -68,6 +68,12 @@ func (e *Extension) ImportSnapshot(ctx context.Context, a *app.API, in app.WikiS
 			if err = job.publish(ctx, p, in.MarkChecked); err != nil {
 				return fmt.Errorf("publish wiki source %q: %w", p.SourceKey, err)
 			}
+			if err = a.NotifyContentLifecycle(ctx, tx, app.ContentLifecycleEvent{
+				Module: "wiki", Action: "import", SchoolID: job.school, TargetKind: "wiki_page",
+				TargetID: p.id, RevisionID: p.revision, AuthorID: in.ActorID,
+			}); err != nil {
+				return err
+			}
 		}
 		if job.stats.PagesCreated+job.stats.SectionsCreated > 0 {
 			scope := app.SchoolScope(in.SchoolSlug)

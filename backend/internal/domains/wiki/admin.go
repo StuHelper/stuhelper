@@ -221,6 +221,9 @@ func (r routes) visibility(ctx context.Context, in *visibilityInput) (*output[Wi
 		if err = q.WikiVisibility(ctx, sqlc.WikiVisibilityParams{Page: p.ID, State: result.State, Hold: result.AIHold}); err != nil {
 			return result, err
 		}
+		if err = r.notifyRevision(ctx, tx, p, b.Action, revision); err != nil {
+			return result, err
+		}
 		return result, app.InsertAudit(ctx, tx, uid, app.AuditEvent{Action: "wiki." + b.Action, Kind: "wiki_page", Target: p.ID, Scope: scope(p),
 			Reason: strings.TrimSpace(b.Reason), Before: map[string]any{"state": p.State, "revision": p.Revision, "ai_hold": p.AiHold},
 			After: struct {

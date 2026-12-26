@@ -123,5 +123,25 @@ func (e *Extension) publish(ctx context.Context, tx pgx.Tx, v publication) (stri
 			}
 		}
 	}
-	return id, nil
+	action := "publish"
+	if v.origin == "rollback" {
+		action = "rollback"
+	}
+	return id, e.api.NotifyContentLifecycle(ctx, tx, app.ContentLifecycleEvent{
+		Module: "wiki", Action: action, SchoolID: p.SchoolID, TargetKind: "wiki_page",
+		TargetID: p.ID, RevisionID: id, AuthorID: v.author,
+	})
+}
+
+// Governance acts on a revision, not necessarily the active one. Uncredited
+// imports and revisions whose author closed their account have no author.
+func (e *Extension) notifyRevision(ctx context.Context, tx pgx.Tx, p pageRow, action, revision string) error {
+	author, err := sqlc.New(tx).WikiRevisionAuthor(ctx, revision)
+	if err != nil {
+		return err
+	}
+	return e.api.NotifyContentLifecycle(ctx, tx, app.ContentLifecycleEvent{
+		Module: "wiki", Action: action, SchoolID: p.SchoolID, TargetKind: "wiki_page",
+		TargetID: p.ID, RevisionID: revision, AuthorID: author,
+	})
 }

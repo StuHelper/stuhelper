@@ -27,7 +27,7 @@ async function mountWeb(path: string, respond?: (url: URL) => Response | undefin
       return Response.json({ id: 'member', display_name: 'Student', permissions: [], grants: [] })
     if (endpoint === 'system/capabilities')
       return Response.json({
-        enabled: ['catalog', 'search', 'reviews', 'resources', 'community', 'favorites', 'legal'],
+        enabled: ['catalog', 'search', 'reviews', 'resources', 'wiki', 'community', 'favorites', 'legal'],
       })
     if (endpoint === 'profile/me')
       return Response.json({ display_name: 'Student', username: 'member', preferred_school: 'east' })
@@ -92,9 +92,9 @@ it('keeps personal extensions out of campus navigation and wraps their content o
   }
   expect(router.resolve('/resources/new').meta.protectedContent).toBeUndefined()
   await router.push('/campus')
-  await vi.waitFor(() => expect(links('.shortcuts a')).toEqual(['/community', '/search', '/me/favorites']))
-  expect(links('.subnav-row a')).toEqual(['/campus', '/courses', '/teachers', '/resources', '/community'])
-  expect(links('.shortcuts a.phone-only')).toEqual(['/community'])
+  await vi.waitFor(() => expect(links('.shortcuts a')).toEqual(['/wiki', '/community', '/search', '/me/favorites']))
+  expect(links('.subnav-row a')).toEqual(['/campus', '/courses', '/teachers', '/resources', '/wiki', '/community'])
+  expect(links('.shortcuts a.phone-only')).toEqual(['/wiki', '/community'])
 })
 
 it('counts every page of the personal lists and renders contributed summary cards', async () => {

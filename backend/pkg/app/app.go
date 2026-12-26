@@ -266,7 +266,22 @@ func ReadAccountCoreSummary(ctx context.Context, tx Tx, userID string) (AccountC
 	return appcore.ReadAccountCoreSummary(ctx, tx, userID)
 }
 
+// NewPublishedWikiReader uses the primary runtime pool, independently of any caller transaction.
+func NewPublishedWikiReader(pool *pgxpool.Pool) PublishedWikiReader {
+	return wiki.PublishedReader{Pool: pool}
+}
+
 type (
+	PublishedWikiReader   = appcore.PublishedWikiReader
+	PublishedWikiScope    = appcore.PublishedWikiScope
+	WikiRevisionRef       = appcore.WikiRevisionRef
+	WikiEvidenceRef       = appcore.WikiEvidenceRef
+	PublishedWikiEntry    = appcore.PublishedWikiEntry
+	PublishedWikiPage     = appcore.PublishedWikiPage
+	PublishedWikiNode     = appcore.PublishedWikiNode
+	PublishedWikiHeading  = appcore.PublishedWikiHeading
+	UnverifiedRelatedPage = appcore.UnverifiedRelatedPage
+
 	WikiSnapshotInput   = appcore.WikiSnapshotInput
 	WikiImportSection   = appcore.WikiImportSection
 	WikiImportPage      = appcore.WikiImportPage

@@ -17,6 +17,9 @@ vi.mock('ant-design-vue', async (original) => ({
   }),
 }))
 
+const delegated = 'wiki.12345678-1234-5678-90ab-123456789abc'
+const otherBoard = 'wiki.12345678-1234-5678-90ab-123456789def'
+
 function mountTriage() {
   document.cookie = 'stuhelper_csrf=test; Path=/'
   const permission = 'moderation.decide'
@@ -28,6 +31,7 @@ function mountTriage() {
       { ...schoolScope('denied'), permission, group_id: 'one' },
       { ...schoolScope('east'), permission, [location]: 'north', module: 'sample' },
       { ...schoolScope('west'), permission, module: 'sample' },
+      { ...schoolScope('south'), permission, [location]: 'main', module: 'wiki', group_id: delegated },
       { ...schoolScope(), permission, module: 'profiles' },
     ],
   }
@@ -83,6 +87,38 @@ function mountTriage() {
     vi.waitFor(() => expect(host.querySelector('article strong')?.textContent).toBe(value))
   return { host, rt, requests, server, details, shows, user, location }
 }
+
+it('clears both module and board when a Wiki board is outside the delegation', async () => {
+  const { rt, requests, shows } = mountTriage()
+  await shows('profiles')
+  await rt.router.replace({ query: { school: 'south', module: 'wiki', group_id: otherBoard } })
+  await shows('south')
+  const queue = requests.filter((u) => u.searchParams.get('school') === 'south')
+  for (const endpoint of ['/tasks', '/summary']) {
+    expect(queue.some((u) => u.pathname.endsWith(endpoint))).toBe(true)
+  }
+  for (const { searchParams } of queue) {
+    expect(searchParams.get('campus')).toBe('main')
+    expect(searchParams.has('module')).toBe(false)
+    expect(searchParams.has('group_id')).toBe(false)
+  }
+})
+
+it.each([undefined, '*', delegated])('retains the Wiki queue for a single delegation with board %s', async (group_id) => {
+  const { host, rt, requests, shows, server, user } = mountTriage()
+  await shows('profiles')
+  await rt.router.replace({ query: { school: 'south', module: 'wiki', group_id } })
+  await shows('south')
+  const tasks = requests.find((u) => u.pathname.endsWith('/tasks') && u.searchParams.get('school') === 'south')
+  expect(tasks?.searchParams.get('module')).toBe('wiki')
+  expect(tasks?.searchParams.get('group_id')).toBe(group_id === delegated ? delegated : null)
+  server.user = { ...user, grants: user.grants.map((g) => g.school === 'south' ? { ...g, module: 'sample', group_id: '*' } : g) }
+  await rt.refreshSession()
+  await vi.waitFor(() => {
+    expect(host.querySelector('article')).toBeNull()
+    expect(host.querySelector('[role=alert]')?.textContent).toContain(admin['zh-CN']['error.forbidden'])
+  })
+})
 
 it('limits the queue to authorized locations, refreshes summaries and recovers after denial', async () => {
   const { rt, requests, shows, location } = mountTriage()

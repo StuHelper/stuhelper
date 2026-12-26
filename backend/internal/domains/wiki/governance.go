@@ -179,6 +179,18 @@ func (r routes) govern(ctx context.Context, m pageMutation) (*output[WikiGoverna
 		if err := m.apply(tx, p, &out); err != nil {
 			return out, err
 		}
+		var revision string
+		switch m.action {
+		case "check":
+			revision = strings.ToLower(out.RevisionID)
+		case "move", "remove":
+			revision = p.ActiveRevisionID
+		}
+		if revision != "" {
+			if err := r.notifyRevision(ctx, tx, p, m.action, revision); err != nil {
+				return out, err
+			}
+		}
 		after, err := sqlc.New(tx).WikiAdminPage(ctx, sqlc.WikiAdminPageParams{School: m.School, Code: m.Code})
 		if err != nil {
 			return out, err

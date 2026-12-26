@@ -367,6 +367,80 @@ type OverviewProvider interface {
 	OverviewCards(ctx context.Context, tx pgx.Tx, actor Session, school string) ([]OverviewCard, *time.Time, error)
 }
 
+// PublishedWikiReader reads current, checked revisions. Missing or stale pairs
+// are omitted by Lookup. List and Check always fingerprint the whole school.
+// Check verifies every dependency, or only reads the fingerprint for an empty batch.
+// All UUID fields use canonical lowercase text. UUID inputs are case-insensitive.
+type PublishedWikiReader interface {
+	ListPublishedWiki(ctx context.Context, scope PublishedWikiScope) (entries []PublishedWikiEntry, fingerprint string, err error)
+	LookupPublishedWiki(ctx context.Context, scope PublishedWikiScope, refs []WikiRevisionRef) ([]PublishedWikiPage, error)
+	CheckPublishedWiki(ctx context.Context, scope PublishedWikiScope, refs []WikiEvidenceRef) (valid bool, fingerprint string, err error)
+	ListUnverifiedRelatedPages(ctx context.Context, scope PublishedWikiScope, keyword string) ([]UnverifiedRelatedPage, error)
+}
+
+// PublishedWikiScope requires SchoolID. An empty CampusSlug covers the entire
+// school. A named campus includes both its own pages and school-wide pages
+// (CampusSlug == ""), excluding other campuses. An empty SectionID covers all sections.
+type PublishedWikiScope struct {
+	SchoolID, CampusSlug, SectionID string
+}
+
+type WikiRevisionRef struct {
+	PageID, RevisionID string
+}
+
+// WikiEvidenceRef records the exact placement, including an empty CampusSlug
+// for a school-wide page. Check rejects campus or section changes even within
+// the requested scope and without a new revision. ContentHash is lowercase hex.
+type WikiEvidenceRef struct {
+	WikiRevisionRef
+	ContentHash, CampusSlug, SectionID string
+	ParserVersion                      int32
+}
+
+type PublishedWikiEntry struct {
+	WikiEvidenceRef
+	ShortCode, Title string
+	// ParentID is only a UUID (empty at the root). Resolve parent titles solely
+	// from eligible entries in scope. Never fetch an unchecked or hidden parent.
+	ParentID     string
+	Aliases      []string // The optional revision slug is the only current alias.
+	SectionNames map[string]string
+	PublishedAt  time.Time
+}
+
+type PublishedWikiPage struct {
+	PublishedWikiEntry
+	Nodes []PublishedWikiNode
+	TOC   []PublishedWikiHeading
+}
+
+// PublishedWikiNode preserves literal visible text from the checked revision,
+// including the visible label of an *ast.AutoLink. It omits hidden Href
+// attributes, image asset_id values and internal paths.
+type PublishedWikiNode struct {
+	Index, ParentIndex   int
+	Type, Text           string
+	Level                int
+	Anchor               string
+	Ordered              bool
+	Start                int
+	Checked              *bool
+	Align, Language, Alt string
+	ShortCode, Fragment  string
+}
+
+type PublishedWikiHeading struct {
+	Level        int
+	Anchor, Text string
+}
+
+type UnverifiedRelatedPage struct {
+	ShortCode   string    `json:"short_code"`
+	Title       string    `json:"title"`
+	PublishedAt time.Time `json:"published_at"`
+}
+
 type ContentLifecycleEvent struct {
 	Module     string
 	Action     string
@@ -374,6 +448,7 @@ type ContentLifecycleEvent struct {
 	TargetKind string
 	TargetID   string
 	AuthorID   string
+	RevisionID string // Wiki revision affected by the action, possibly historical.
 }
 
 // ContentEventObserver observes content publication/moderation transitions inside the write transaction.

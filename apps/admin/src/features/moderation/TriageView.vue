@@ -6,7 +6,7 @@ import { Alert, Button, Drawer, Empty, Select, Spin } from 'ant-design-vue'
 import { hasGrant, hasPermission, useErrorText, useRuntime, useScopedQuery } from '@stuhelper/vue-core'
 import { filterFields, useFilter } from '../../shared/scope'
 import { useModerationPages, useQueueSummary, type ModerationScope, type Schema, type Task } from './api'
-import { queueGrant } from '@stuhelper/client-core'
+import { queueGrant, wikiGroup } from '@stuhelper/client-core'
 import WikiSectionFilter from '../wiki/WikiSectionFilter.vue'
 import TriageCard from './TriageCard.vue'
 
@@ -26,22 +26,33 @@ function allowedSites(slug: string) {
   if (principal.value?.is_super_admin) return ['*']
   return grants.value.filter((g) => g.school === '*' || g.school === slug).map((g) => g[siteKey])
 }
+function allowsQueue(target: ModerationScope) {
+  if (target.module !== 'wiki') return hasGrant(principal.value, permission.value, target)
+  const board = target.group_id
+  if (board && wikiGroup(board.slice(5)) !== board) return false
+  // A Wiki collection can intersect a narrower delegation. Match all dimensions on one binding.
+  return principal.value?.is_super_admin || grants.value.some((g) =>
+    (g.school === '*' || g.school === target.school) &&
+    (!target.campus || g.campus === '*' || g.campus === target.campus) &&
+    (g.module === '*' || g.module === 'wiki') &&
+    (!board || g.group_id === '*' || g.group_id === board),
+  )
+}
 function resolve(slug: string, site?: string, category?: string, board?: string): ModerationScope {
   if (!slug) return canProfiles.value ? { school: '', module: 'profiles' } : { school: '' }
   const options = allowedSites(slug)
   if (!options.length) return canProfiles.value ? { school: '', module: 'profiles' } : { school: '' }
   const location = options.includes('*') || options.includes(site ?? '') ? site : options[0]
-  const target = { school: slug, [siteKey]: location, group_id: category === 'wiki' && board ? board : undefined }
-  return {
-    ...target,
-    module: category && category !== 'profiles' && hasGrant(principal.value, permission.value, { ...target, module: category })
-      ? category : undefined,
-  }
+  const base = { school: slug, [siteKey]: location }
+  if (!category || category === 'profiles') return base
+  const target = { ...base, module: category, group_id: category === 'wiki' && board ? board : undefined }
+  return allowsQueue(target) ? target : base
 }
 const requested = computed(() => ({
   school: selected.value.school === '*' ? '' : selected.value.school,
   campus: selected.value.campus === '*' ? undefined : selected.value.campus,
-  group_id: selected.value.module === 'wiki' && selected.value.group_id.startsWith('wiki.') ? selected.value.group_id : undefined,
+  // An omitted board means all delegated boards, even when useFilter defaults to the first grant.
+  group_id: typeof route.query.group_id === 'string' && route.query.group_id !== '*' ? route.query.group_id : undefined,
   module: selected.value.module === '*' ? undefined : selected.value.module,
 }))
 function resolveSelection() {
@@ -57,7 +68,7 @@ watch(authSeq, () => {
 const locked = computed(() => {
   if (!hasPermission(principal.value, permission.value)) return true
   const target = selection.value
-  if (target.module) return !hasGrant(principal.value, permission.value, target)
+  if (target.module) return !allowsQueue(target)
   if (!target.school) return false
   const sites = allowedSites(target.school)
   return !sites.includes('*') && !sites.includes(target[siteKey] ?? '*')

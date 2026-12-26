@@ -131,6 +131,9 @@ func (e *Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, t moderation.T
 			if err = q.WikiVisibility(ctx, sqlc.WikiVisibilityParams{Page: p.ID, State: "hidden", Hold: true}); err != nil {
 				return 0, "", err
 			}
+			if err = e.notifyRevision(ctx, tx, p, "hide", p.ActiveRevisionID); err != nil {
+				return 0, "", err
+			}
 			p.State, p.Revision = "hidden", p.Revision+1
 		}
 		owner, err := q.NotificationReporter(ctx, t.ID)
