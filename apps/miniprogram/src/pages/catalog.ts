@@ -105,7 +105,7 @@ Page(
           next_cursor: data!.next_cursor,
         }
       }
-      if (q) {
+      if (q && has('search')) {
         const { data } = await api().GET('/api/v1/search', {
           params: { query: { q, cursor, kind: 'review', school: v.school } },
           signal,

@@ -39,9 +39,12 @@ Widget settings(BuildContext c) {
       section('me.appearanceLanguage', [
         Padding(
           padding: const EdgeInsets.all(6),
-          child: Choice(c.tr('common.language'), s.locale.value, {
-            for (final l in dictionaries.keys) l: l.toLanguageTag(),
-          }, s.language),
+          child: Choice(
+            c.tr('common.language'),
+            s.locale.value,
+            nativeLanguageNames,
+            s.language,
+          ),
         ),
         Padding(
           padding: const EdgeInsets.all(6),
@@ -62,22 +65,23 @@ Widget settings(BuildContext c) {
           ),
           inset: 0,
         ),
-      section('me.legalPrivacy', [
-        for (final slug in ['terms', 'privacy'])
-          c.routeRow(
-            'legalReading',
-            Icons.article_outlined,
-            label: c.tr('consent.documents.$slug'),
-            params: {'slug': slug},
-          ),
-        if (s.member)
-          c.routeRow(
-            'consent',
-            Icons.done_all,
-            label: c.tr('privacy.agreements'),
-            params: {'tab': 'agreements'},
-          ),
-      ]),
+      if (c.enabled('legalReading'))
+        section('me.legalPrivacy', [
+          for (final slug in ['terms', 'privacy'])
+            c.routeRow(
+              'legalReading',
+              Icons.article_outlined,
+              label: c.tr('consent.documents.$slug'),
+              params: {'slug': slug},
+            ),
+          if (s.member)
+            c.routeRow(
+              'consent',
+              Icons.done_all,
+              label: c.tr('privacy.agreements'),
+              params: {'tab': 'agreements'},
+            ),
+        ]),
       if (c.allowed('feedback'))
         ShCard(
           c.routeRow(

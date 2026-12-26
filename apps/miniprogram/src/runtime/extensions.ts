@@ -17,6 +17,7 @@ export interface MiniProgramRouteMeta {
   permission?: string
   sensitive?: boolean
   requireSchool?: boolean
+  creates?: boolean
   root?: string
   icon?: string
   menu?: boolean
@@ -38,22 +39,15 @@ export const mobileIcons = {
   book: 'book-open',
   users: 'usergroup',
   message: 'chat',
-  sparkles: 'star',
   shield: 'secured',
-  wallet: 'wallet',
+  card: 'creditcard',
   badge: 'certificate',
   link: 'link',
-  file: 'file',
   upload: 'upload',
   edit: 'edit',
-  star: 'star',
-  bell: 'notification',
   settings: 'setting',
-  check: 'check-circle',
   camera: 'camera',
   phone: 'mobile',
-  layers: 'layers',
-  compass: 'compass',
 } as const
 export type MobileIcon = keyof typeof mobileIcons
 export interface MiniProgramSlotEntry {

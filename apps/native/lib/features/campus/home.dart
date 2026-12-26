@@ -17,6 +17,7 @@ class _Home extends StatefulWidget {
 class _HomeState extends State<_Home> {
   late final s = widget.session;
   int revision = 0;
+  bool prompted = false;
   bool picking = false;
   @override
   void initState() {
@@ -38,14 +39,22 @@ class _HomeState extends State<_Home> {
   Widget build(BuildContext c) {
     final school = s.http.school;
     final ready = s.member && school.isNotEmpty;
+    final intent = s.pendingIntent;
     if (s.member &&
         school.isEmpty &&
         !s.loadingSchools &&
         s.schools.length > 1 &&
-        !picking) {
+        !picking &&
+        (!prompted ||
+            intent != null &&
+                c.meta(intent.route).needsSchool(s, intent.school))) {
       picking = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && ModalRoute.of(c)!.isCurrent) ShSchoolPickerSheet.open(c);
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (mounted && ModalRoute.of(c)!.isCurrent) {
+          prompted = true;
+          await ShSchoolPickerSheet.open(c);
+        }
+        picking = false;
       });
     }
     final tiles = [

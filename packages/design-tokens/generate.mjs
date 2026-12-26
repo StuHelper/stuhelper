@@ -284,6 +284,9 @@ writeFileSync(file('../../apps/native/lib/theme/tokens.gen.dart'), tsHeader +
         shape: buttonShape,
       ),
     ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(foregroundColor: accent),
+    ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: accent,

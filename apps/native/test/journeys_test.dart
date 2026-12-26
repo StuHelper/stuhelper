@@ -250,6 +250,50 @@ void main() {
   );
 
   testWidgets(
+    'dismissed school picker reopens for each scoped action and resumes only the last one',
+    (t) async {
+      final f = MobileFixture(school: null);
+      await f.mount(t);
+      final picker = find.byType(ShSchoolPickerSheet);
+      Future<void> dismiss() async {
+        expect(picker, findsOneWidget);
+        await t.tapAt(const Offset(10, 10));
+        await t.pumpAndSettle();
+        expect(picker, findsNothing);
+        expect(f.session.pendingIntent, isNull);
+        expect(f.router(t).canPop(), isFalse);
+      }
+
+      await dismiss();
+      f.session.navigation.value++;
+      await t.pumpAndSettle();
+      expect(picker, findsNothing);
+      await tap(t, find.byIcon(Icons.compare_arrows));
+      expect(f.session.pendingIntent?.route, 'compare');
+      await dismiss();
+      f.router(t).go('/groups');
+      await t.pumpAndSettle();
+      expect(f.session.pendingIntent?.route, 'groups');
+      await dismiss();
+      for (final (route, key) in const [
+        ('publish', 'compose.post'),
+        ('editor', 'compose.review'),
+        ('upload', 'compose.resource'),
+      ]) {
+        await tapKey(t, 'compose');
+        await tap(t, find.text(label(key)));
+        expect(f.session.pendingIntent?.route, route);
+        await dismiss();
+      }
+      await tap(t, find.byIcon(Icons.groups_outlined));
+      expect(picker, findsOneWidget);
+      await tap(t, find.text('WEST University'));
+      expect(f.router(t).state.uri.toString(), '/groups?school=west');
+      expect(f.session.pendingIntent, isNull);
+    },
+  );
+
+  testWidgets(
     'protected destination survives login, consent and first choice exactly once',
     (t) async {
       final f = MobileFixture(guest: true, school: null, consent: true);
@@ -531,6 +575,46 @@ void main() {
   );
 
   testWidgets(
+    'square shows a generic search hint and offers clear only with input',
+    (t) async {
+      final f = MobileFixture();
+      await f.mount(t);
+      await tapKey(t, 'tab-square');
+      final input = find.byType(TextField);
+      final clear = find.byTooltip(label('common.clearSearch'));
+      expect(
+        t.widget<TextField>(input).decoration?.hintText,
+        label('common.search'),
+      );
+      expect(clear, findsNothing);
+      await t.enterText(input, 'Notes');
+      await t.pumpAndSettle();
+      await tap(t, clear);
+      expect(t.widget<TextField>(input).controller!.text, isEmpty);
+      expect(clear, findsNothing);
+    },
+  );
+
+  testWidgets(
+    'without legal, settings omit the whole group and direct reading is disabled',
+    (t) async {
+      final f = MobileFixture()..capabilities.remove('legal');
+      await f.mount(t);
+      final router = f.router(t);
+      router.go('/settings');
+      await t.pumpAndSettle();
+      expect(find.text(label('me.appearanceLanguage')), findsOneWidget);
+      expect(find.text(label('me.legalPrivacy')), findsNothing);
+      expect(find.text(label('consent.documents.privacy')), findsNothing);
+      expect(find.text(label('privacy.agreements')), findsNothing);
+      router.go('/legalReading?slug=privacy');
+      await t.pumpAndSettle();
+      expect(find.text(label('notFound.disabled')), findsOneWidget);
+      expect(f.calls.where((r) => r.path.contains('/legal/')), isEmpty);
+    },
+  );
+
+  testWidgets(
     'guest settings expose language and legal reading without account services',
     (t) async {
       final f = MobileFixture(guest: true);
@@ -538,7 +622,9 @@ void main() {
       await tapKey(t, 'tab-me');
       await tap(t, find.byIcon(Icons.settings_outlined));
       expect(find.text(label('consent.documents.privacy')), findsOneWidget);
-      expect(find.byType(Choice<Locale>), findsOneWidget);
+      final languages = t.widget<Choice<Locale>>(find.byType(Choice<Locale>));
+      expect(languages.options.keys, dictionaries.keys);
+      expect(languages.options[const Locale('en', 'US')], 'English');
       expect(find.byType(Choice<ThemeMode>), findsOneWidget);
       expect(find.text(label('auth.login')), findsOneWidget);
       expect(find.text(label('openPlatform.developers.title')), findsNothing);

@@ -219,7 +219,7 @@ void main() {
           final path = o.uri.path;
           if (path.endsWith('/capabilities')) {
             return response({
-              'enabled': ['auth.local', 'reviews'],
+              'enabled': ['auth.local', 'reviews', 'legal'],
               'version': 'test',
             });
           }

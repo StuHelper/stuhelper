@@ -88,6 +88,7 @@ class MobileFixture {
   String account = 'one';
   List<String> capabilities = [
     'auth.local',
+    'legal',
     'catalog',
     'search',
     'reviews',

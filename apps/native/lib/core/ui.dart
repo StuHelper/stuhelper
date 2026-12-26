@@ -56,7 +56,10 @@ extension CampusContext on BuildContext {
   }
 
   void visit(String name, [Map<String, String> params = const {}]) {
-    if (roots.contains(name)) {
+    // A school redirect must not push another copy of the campus root.
+    if (roots.contains(name) ||
+        session.member &&
+            meta(name).needsSchool(session, params['school'] ?? school)) {
       go(route(name, params));
     } else {
       push<void>(route(name, params));
@@ -444,10 +447,14 @@ Future<String?> prompt(
 }
 
 class Filtered extends StatefulWidget {
-  const Filtered(this.content, {super.key, this.initial = ''}) : sliver = true;
-  const Filtered.form(this.content, {super.key}) : sliver = false, initial = '';
+  const Filtered(this.content, {super.key, this.initial = '', this.hint})
+    : sliver = true;
+  const Filtered.form(this.content, {super.key, this.hint})
+    : sliver = false,
+      initial = '';
   final bool sliver;
   final String initial;
+  final String? hint;
   final Widget Function(String) content;
   @override
   State<Filtered> createState() => _FilteredState();
@@ -459,6 +466,7 @@ class _FilteredState extends State<Filtered> {
   Widget build(BuildContext context) {
     final input = ShSearchField(
       initial: search,
+      hint: widget.hint,
       onSubmit: (v) => setState(() => search = v),
     );
     final results = KeyedSubtree(
@@ -496,33 +504,38 @@ class _ShSearchState extends State<ShSearchField> {
   @override
   Widget build(BuildContext c) => Padding(
     padding: const EdgeInsets.only(bottom: 6),
-    child: TextField(
-      controller: field,
-      textInputAction: TextInputAction.search,
-      decoration: InputDecoration(
-        hintText: widget.hint ?? c.tr('search.placeholderShort'),
-        hintMaxLines: 1,
-        prefixIcon: IconButton(
-          tooltip: c.tr('common.search'),
-          icon: const Icon(Icons.search),
-          onPressed: () => widget.onSubmit(field.text.trim()),
+    child: ValueListenableBuilder(
+      valueListenable: field,
+      builder: (c, value, _) => TextField(
+        controller: field,
+        textInputAction: TextInputAction.search,
+        decoration: InputDecoration(
+          hintText: widget.hint ?? c.tr('common.search'),
+          hintMaxLines: 1,
+          prefixIcon: IconButton(
+            tooltip: c.tr('common.search'),
+            icon: const Icon(Icons.search),
+            onPressed: () => widget.onSubmit(field.text.trim()),
+          ),
+          suffixIcon: value.text.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: c.tr('common.clearSearch'),
+                  icon: const Icon(Icons.close, size: 18),
+                  onPressed: () {
+                    field.clear();
+                    widget.onSubmit('');
+                  },
+                ),
+          filled: true,
+          fillColor: c.surface,
+          border: OutlineInputBorder(
+            borderSide: BorderSide.none,
+            borderRadius: BorderRadius.circular(ShSharedTokens.pill),
+          ),
         ),
-        suffixIcon: IconButton(
-          tooltip: c.tr('common.clearSearch'),
-          icon: const Icon(Icons.close, size: 18),
-          onPressed: () {
-            field.clear();
-            widget.onSubmit('');
-          },
-        ),
-        filled: true,
-        fillColor: c.surface,
-        border: OutlineInputBorder(
-          borderSide: BorderSide.none,
-          borderRadius: BorderRadius.circular(ShSharedTokens.pill),
-        ),
+        onSubmitted: (v) => widget.onSubmit(v.trim()),
       ),
-      onSubmitted: (v) => widget.onSubmit(v.trim()),
     ),
   );
 }

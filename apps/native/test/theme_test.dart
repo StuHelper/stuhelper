@@ -28,6 +28,10 @@ void main() {
       expect(theme.inputDecorationTheme.fillColor, fill);
       expect(theme.dividerTheme.color, separator);
       expect(theme.tabBarTheme.dividerColor, separator);
+      expect(
+        theme.textButtonTheme.style?.foregroundColor?.resolve({}),
+        dark ? ShDarkTokens.accent : ShLightTokens.accent,
+      );
       final filled = theme.filledButtonTheme.style!;
       expect(filled.foregroundColor!.resolve({}), theme.colorScheme.onPrimary);
       expect(filled.backgroundColor!.resolve({}), theme.colorScheme.primary);

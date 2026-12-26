@@ -885,6 +885,28 @@ it('limits note edits to the verified teacher returned for this course', async (
   page.onUnload()
 })
 
+it('uses the school review list for text queries when search is disabled', async () => {
+  const reads: string[] = []
+  const { page, change } = await mount(
+    () => import('../pages/catalog'),
+    (o) => {
+      reads.push(new URL(o.url).pathname)
+      return [200, { items: [] }]
+    },
+    '',
+    { query: { tab: 'review' } },
+  )
+  const { session } = await import('./session')
+  session.capabilities = ['reviews']
+  change('q', 'Physics')
+  await page.perform('load')
+  expect(reads.at(-1)).toBe('/api/v1/schools/east/reviews')
+  session.capabilities.push('search')
+  await page.perform('load')
+  expect(reads.at(-1)).toBe('/api/v1/search')
+  page.onUnload()
+})
+
 it.each(['session', 'school', 'access', 'denied', 'forbidden', 'background'] as const)(
   'keeps a hidden tab alive only until %s',
   async (reason) => {

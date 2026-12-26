@@ -586,6 +586,20 @@ void main() {
       final adapter = Transport((o) {
         if (o.path.endsWith('/tokens')) return response(tokens('tok'));
         if (o.path.endsWith('/session')) return response(principal());
+        if (o.path.endsWith('/community/meta')) {
+          return response({
+            'allow_anonymous': true,
+            'posts_enabled': true,
+            'moderation_mode': 'published',
+            'extension_channels': [
+              {
+                'channel': 'custom',
+                'label_key': 'ext.channel',
+                'zone': 'square',
+              },
+            ],
+          });
+        }
         if (o.path.endsWith('/me/posts')) {
           return response({
             'items': [
@@ -595,7 +609,7 @@ void main() {
                 'school': 'west',
                 'campus': 'north',
                 'zone': 'square',
-                'channel': 'campus',
+                'channel': 'custom',
                 'title': 'West School Post',
                 'body': 'Cross-school body',
                 'tags': <String>[],
@@ -700,7 +714,13 @@ void main() {
             locale: const Locale('en', 'US'),
             supportedLocales: dictionaries.keys,
             localizationsDelegates: const [
-              StuHelperLocalizationsDelegate(),
+              StuHelperLocalizationsDelegate(
+                extraBundles: [
+                  {
+                    'en-US': {'ext.channel': 'Custom channel'},
+                  },
+                ],
+              ),
               ...GlobalMaterialLocalizations.delegates,
             ],
             routerConfig: router,
@@ -712,6 +732,8 @@ void main() {
       // Switch to mine feed while current page school is east.
       await tester.tap(find.byType(SwitchListTile));
       await tester.pumpAndSettle();
+      expect(find.text('Custom channel'), findsNWidgets(2));
+      expect(find.text('community.custom'), findsNothing);
       expect(find.text('Fallback Linked Resource'), findsOneWidget);
       expect(find.text('Non-tappable Linked Card'), findsOneWidget);
 

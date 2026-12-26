@@ -135,5 +135,7 @@ export async function refreshUnread() {
   return data
 }
 export function refreshBadges() {
-  void refreshUnread().catch((error) => console.warn('Unread refresh failed', error))
+  void refreshUnread().catch((error) => {
+    if (error?.name !== 'AbortError') console.warn('Unread refresh failed', error)
+  })
 }

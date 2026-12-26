@@ -40,6 +40,9 @@ class AppRouteMeta {
   bool enabled(SessionController s) =>
       (!creates || !s.closing) &&
       (capability == null || s.capabilities.contains(capability));
+  bool needsSchool(SessionController s, String? requested) =>
+      school && (requested ?? '').isEmpty && s.http.school.isEmpty;
+
   bool allows(SessionController s) {
     final p = s.user;
     if (member && p == null || !enabled(s)) {
@@ -82,6 +85,7 @@ final routes = <String, AppRouteMeta>{
   ),
   'legalReading': AppRouteMeta(
     sensitive: true,
+    capability: 'legal',
     titleKey: 'legal.title',
     member: false,
     view: (c) => LegalReading(
@@ -349,6 +353,7 @@ class NativeRouter {
   final rootNavigatorKey = GlobalKey<NavigatorState>();
   final shellKey = GlobalKey<StatefulNavigationShellState>();
   final meKey = GlobalKey<NavigatorState>();
+  final _schoolRequests = ValueNotifier(0);
   late final config = ValueNotifier(configuration());
   late final router = GoRouter.routingConfig(
     navigatorKey: rootNavigatorKey,
@@ -362,6 +367,7 @@ class NativeRouter {
     s.navigation.removeListener(reconcile);
     router.dispose();
     config.dispose();
+    _schoolRequests.dispose();
   }
 
   void reconcile() {
@@ -432,7 +438,7 @@ class NativeRouter {
         return '/campus';
       }
       final school = intent.school.isNotEmpty ? intent.school : s.http.school;
-      if (target.school && school.isEmpty) {
+      if (target.needsSchool(s, intent.school)) {
         return name == 'campus' ? null : '/campus';
       }
       return Uri(
@@ -443,10 +449,10 @@ class NativeRouter {
         },
       ).toString();
     }
-    if (meta.school &&
-        (params['school'] ?? '').isEmpty &&
-        s.http.school.isEmpty) {
+    if (meta.needsSchool(s, params['school'])) {
       s.remember(name!, params, scoped: true);
+      // Redirecting to the current /campus URI does not rebuild its page.
+      _schoolRequests.value++;
       return '/campus';
     }
     return null;
@@ -527,7 +533,9 @@ class NativeRouter {
                   GoRoute(
                     path: '/$name',
                     builder: (c, state) => ListenableBuilder(
-                      listenable: s.navigation,
+                      listenable: name == 'campus'
+                          ? Listenable.merge([s.navigation, _schoolRequests])
+                          : s.navigation,
                       builder: (context, _) => KeyedSubtree(
                         key: ValueKey((
                           name,

@@ -213,6 +213,7 @@ Widget search(BuildContext c) => Filtered(
           ),
         ]),
   initial: c.param('q'),
+  hint: c.tr('search.placeholderShort'),
 );
 
 String _stripTags(String? html) => (html ?? '')

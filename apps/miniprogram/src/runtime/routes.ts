@@ -7,6 +7,7 @@ import { t } from './i18n'
 import {
   miniProgramExtensions,
   mobileIcons,
+  type MiniProgramRouteMeta,
   type MobileSlot,
   extensionRouteMeta,
   extensionTargetRoute,
@@ -14,18 +15,8 @@ import {
 } from './extensions'
 
 export type AnyRoute = Route | (string & {})
-export interface ResolvedRouteMeta {
-  title: string
-  menu?: boolean
-  member?: boolean
-  permission?: string
-  capability?: string
-  root?: string
-  icon?: string
+export interface ResolvedRouteMeta extends Omit<MiniProgramRouteMeta, 'path'> {
   path?: string
-  sensitive?: boolean
-  requireSchool?: boolean
-  creates?: boolean
 }
 export function meta(route: Route): ResolvedRouteMeta
 export function meta(route: string): ResolvedRouteMeta | undefined
@@ -114,12 +105,21 @@ export function slotEntries(slot: MobileSlot) {
 export function creationActions() {
   if (session.principal?.closure_effective_at) return []
   return [
-    ...(enabled('publish') ? [{ value: 'publish', name: t('compose.post'), icon: 'chat' }] : []),
+    ...(enabled('publish')
+      ? [{ value: 'publish', name: t('compose.post'), icon: mobileIcons.message }]
+      : []),
     ...(enabled('editor') && has('catalog')
-      ? [{ value: 'editor', name: t('compose.review'), icon: 'edit', params: { mode: 'pick' } }]
+      ? [
+          {
+            value: 'editor',
+            name: t('compose.review'),
+            icon: mobileIcons.edit,
+            params: { mode: 'pick' },
+          },
+        ]
       : []),
     ...(enabled('upload')
-      ? [{ value: 'upload', name: t('compose.resource'), icon: 'upload' }]
+      ? [{ value: 'upload', name: t('compose.resource'), icon: mobileIcons.upload }]
       : []),
     ...slotEntries('compose.actions'),
   ]

@@ -677,6 +677,31 @@ it('rejects invalid extension route paths and limits wx.switchTab to core tabs',
   expect(switchTab).not.toHaveBeenCalled()
 })
 
+it('maps a card entry to its glyph and gates creation on both core and extension routes', async () => {
+  const { registerMiniProgramExtensions } = await import('./extensions')
+  const { allowed, slotEntries } = await import('./routes')
+  const { session } = await import('./session')
+  registerMiniProgramExtensions([
+    {
+      id: 'example',
+      routes: {
+        newItem: { title: 'new', path: '/subpackages/sample/new', member: true, creates: true },
+      },
+      entries: [{ slot: 'compose.actions', route: 'newItem', icon: 'card', order: 1 }],
+    },
+  ])
+  session.principal = memberPrincipal
+  session.capabilities = ['reviews']
+  expect(allowed('editor')).toBe(true)
+  expect(allowed('newItem')).toBe(true)
+  expect(slotEntries('compose.actions')).toMatchObject([{ icon: 'creditcard' }])
+  session.principal = { ...memberPrincipal, closure_effective_at: '2030-01-01T00:00:00Z' }
+  expect(allowed('editor')).toBe(false)
+  expect(allowed('newItem')).toBe(false)
+  expect(allowed('drafts')).toBe(true)
+  expect(slotEntries('compose.actions')).toEqual([])
+})
+
 it('derives all eight slot permissions from registered routes and rejects collisions', async () => {
   const { registerMiniProgramExtensions, mobileSlots } = await import('./extensions')
   const { slotEntries } = await import('./routes')

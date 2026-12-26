@@ -51,33 +51,49 @@ class _Feed extends StatefulWidget {
 class _FeedState extends State<_Feed> {
   late bool mine = context.param('mine') == '1';
   String channel = '', query = '';
+  late Future<CommunityMeta> metadata = loadMeta();
+
+  Future<CommunityMeta> loadMeta() =>
+      context.session.api.communityMeta(school: context.school);
+
   @override
-  Widget build(BuildContext c) {
+  Widget build(BuildContext c) =>
+      FutureBuilder(future: metadata, builder: content);
+
+  Widget content(BuildContext c, AsyncSnapshot<CommunityMeta> snapshot) {
     final api = c.session.api, school = c.school;
+    final labels = {
+      for (final name in [
+        'campus',
+        'mutual_aid',
+        'market',
+        'team',
+        'errand',
+        'agency',
+      ])
+        name: c.tr('community.$name'),
+      for (final item
+          in snapshot.data?.extensionChannels ?? const <CommunityChannelSpec>[])
+        item.channel: c.tr(item.labelKey),
+    };
     return slivers([
-      box(
-        Load(
-          () => api.communityMeta(school: school),
-          (meta, _) => ShPillBar(
-            {
-              '': c.tr('common.all'),
-              for (final name in [
-                'campus',
-                'mutual_aid',
-                'market',
-                'team',
-                'errand',
-                'agency',
-              ])
-                name: c.tr('community.$name'),
-              for (final item in meta.extensionChannels)
-                item.channel: c.tr(item.labelKey),
-            },
+      if (snapshot.hasError)
+        box(
+          ShErrorCard(
+            snapshot.error!,
+            () => setState(() => metadata = loadMeta()),
+          ),
+        )
+      else if (!snapshot.hasData)
+        box(const LinearProgressIndicator())
+      else
+        box(
+          ShPillBar(
+            {'': c.tr('common.all'), ...labels},
             channel,
             (v) => setState(() => channel = v),
           ),
         ),
-      ),
       box(
         SwitchListTile(
           dense: true,
@@ -156,13 +172,14 @@ class _FeedState extends State<_Feed> {
                   spacing: 8,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Text(
-                      c.tr('community.${p.channel}'),
-                      style: TextStyle(
-                        fontSize: ShSharedTokens.textSm,
-                        color: c.accent,
+                    if (labels[p.channel] case final label?)
+                      Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: ShSharedTokens.textSm,
+                          color: c.accent,
+                        ),
                       ),
-                    ),
                     Icon(
                       p.liked ? Icons.favorite : Icons.favorite_border,
                       size: 16,

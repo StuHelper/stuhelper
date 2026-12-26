@@ -4,7 +4,8 @@ import { read, root, tiers } from './i18n-diff.mjs'
 const dir = 'apps/native/lib/l10n'
 mkdirSync(dir, { recursive: true })
 const header = '// Generated from packages/i18n/locales/user. Do not edit.\n'
-const imports = [], locales = []
+const nativeNames = read('packages/i18n/src/native-names.json')
+const imports = [], locales = [], labels = []
 for (const tag of tiers.user) {
   const folder = root + '/user/' + tag
   const name = 'messages' + tag.replace('-', '')
@@ -13,7 +14,9 @@ for (const tag of tiers.user) {
   const values = JSON.stringify(dict, Object.keys(dict).sort(), 2).replaceAll('$', '\\$')
   writeFileSync(dir + '/' + filename, header + 'const ' + name + ' = <String, String>' + values + ';\n')
   imports.push("import '" + filename + "';")
-  locales.push("  const Locale('" + tag.replace('-', "', '") + "'): " + name + ',')
+  const locale = "  const Locale('" + tag.replace('-', "', '") + "'): "
+  locales.push(locale + name + ',')
+  labels.push(locale + JSON.stringify(nativeNames[tag]) + ',')
 }
 writeFileSync(dir + '/delegate.gen.dart', header + `import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -22,6 +25,10 @@ ${imports.join('\n')}
 
 final dictionaries = <Locale, Map<String, String>>{
 ${locales.join('\n')}
+};
+
+final nativeLanguageNames = <Locale, String>{
+${labels.join('\n')}
 };
 
 class StuHelperLocalizationsDelegate extends LocalizationsDelegate<Map<String, String>> {
