@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -63,8 +64,8 @@ func (m *mockEntitlementExt) DescribeEntitlements(_ context.Context, _ Principal
 }
 
 type mockVerifiedTeacherExt struct {
-	cap         string
-	byUser      map[string]VerifiedTeacherInfo
+	cap    string
+	byUser map[string]VerifiedTeacherInfo
 }
 
 func (m *mockVerifiedTeacherExt) Capability() string { return m.cap }
@@ -74,6 +75,11 @@ func (m *mockVerifiedTeacherExt) VerifiedTeacher(_ context.Context, _ Tx, userID
 		return info, nil
 	}
 	return VerifiedTeacherInfo{}, nil
+}
+
+func (m *mockVerifiedTeacherExt) CanTeacherReply(_ context.Context, _ Tx, uid, _ string, ids []string) (bool, error) {
+	info := m.byUser[uid]
+	return info.Verified && slices.ContainsFunc(ids, func(id string) bool { return slices.Contains(info.TeacherIDs, id) }), nil
 }
 
 type mockCommunityExt struct {
@@ -163,8 +169,8 @@ type mockOpenDataExt struct {
 	scope OpenScopeSpec
 }
 
-func (m *mockOpenDataExt) Capability() string        { return m.cap }
-func (m *mockOpenDataExt) Register(*API)             {}
+func (m *mockOpenDataExt) Capability() string          { return m.cap }
+func (m *mockOpenDataExt) Register(*API)               {}
 func (m *mockOpenDataExt) OpenScopes() []OpenScopeSpec { return []OpenScopeSpec{m.scope} }
 func (m *mockOpenDataExt) RegisterOpenRoutes(a *API, requireBearer func(context.Context, Tx, string, string) (OpenBearerContext, error)) {
 	Register(a, huma.Operation{Method: "GET", Path: "/api/v1/open/ext-ping", OperationID: "openExtPing"}, RoutePolicy{
@@ -187,14 +193,14 @@ func (m *mockOpenDataExt) RegisterOpenRoutes(a *API, requireBearer func(context.
 
 func TestR1aCorePolicyCountAndSingleInstanceSPIs(t *testing.T) {
 	t.Parallel()
-	// 1. Standalone core policy center count MUST be exactly 21 (legal.current_terms_version removed).
+	// 1. Standalone core policy center count MUST be exactly 22 (legal.current_terms_version removed).
 	api, _ := testAPI(t, Config{DevSeed: true, LocalAuth: true})
 	root := client{t: t, api: api}
 	root.login("admin")
 	root.do("POST", "auth/consents", defaultConsentsBody, 200)
 	policies := decode[[]Policy](t, root.do("GET", "admin/policies", "", 200))
-	if len(policies) != 21 {
-		t.Fatalf("expected exactly 21 core policies, got %d", len(policies))
+	if len(policies) != 22 {
+		t.Fatalf("expected exactly 22 core policies, got %d", len(policies))
 	}
 	for _, p := range policies {
 		if p.Key == "legal.current_terms_version" {
@@ -285,7 +291,9 @@ func TestR1aEligibilityAndEntitlementSPIs(t *testing.T) {
 	det := decode[struct {
 		Entitlement *EntitlementStatus `json:"entitlement"`
 		Version     struct {
-			Files []struct{ ID string `json:"id"` } `json:"files"`
+			Files []struct {
+				ID string `json:"id"`
+			} `json:"files"`
 		} `json:"version"`
 	}](t, member.do("GET", "resources/"+r.Code, "", 200))
 	if det.Entitlement == nil || det.Entitlement.Unlocked || det.Entitlement.PricePoints == nil || *det.Entitlement.PricePoints != 50 {
@@ -350,7 +358,9 @@ func TestR1aVerifiedTeacherNotesAndReplies(t *testing.T) {
 	}
 
 	// Create a course review and post an official teacher_reply (anonymous rejected with 422, signed=true succeeds!).
-	terms := decode[[]struct{ ID string `json:"id"` }](t, member.do("GET", "schools/east/terms", "", 200))
+	terms := decode[[]struct {
+		ID string `json:"id"`
+	}](t, member.do("GET", "schools/east/terms", "", 200))
 	rev := decode[reviews.Review](t, root.do("POST", "schools/east/reviews", fmt.Sprintf(`{"kind":"course","target_kind":"course","target_id":%q,"term_id":%q,"teacher_ids":[%q],"title":"Great","body":"Very clear lectures","ratings":{"recommendation":5,"quality":5,"difficulty":3,"workload":3,"grading":5}}`, course.ID, terms[0].ID, teacherID), 200))
 	member.do("POST", "reviews/"+rev.ShortCode+"/replies", `{"body":"Anonymous official reply forbidden","signed":false,"teacher_reply":true}`, 422)
 	rep := decode[reviews.Review](t, member.do("POST", "reviews/"+rev.ShortCode+"/replies", `{"body":"Thank you for the feedback!","signed":true,"teacher_reply":true}`, 200))

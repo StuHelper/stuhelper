@@ -104,6 +104,7 @@ it('exposes the global profiles module filter before a school is selected', asyn
     }),
     history: async () => ({ items: [] }),
     decide: async () => ({
+      decision_id: 'decision',
       id: '',
       revision: 1,
       state: 'decided',

@@ -64,12 +64,16 @@ func applyProfileChange(ctx context.Context, tx pgx.Tx, args sqlc.UpdateProfileP
 			return 0, appcore.Invalid()
 		}
 		if name != current.DisplayName {
+			policy, err := moderation.EvaluateContentPolicy(ctx, q, "*", "profile_nickname", "published", name)
+			if err != nil {
+				return 0, err
+			}
 			switch {
-			case rules.NicknameEnabled && rules.NicknameRule == "reject":
+			case policy.Action == "reject" || rules.NicknameEnabled && rules.NicknameRule == "reject":
 				if !registration {
 					return 0, appcore.Invalid()
 				}
-			case rules.NicknameEnabled && rules.NicknameRule == "refer":
+			case policy.Action == "refer" || rules.NicknameEnabled && rules.NicknameRule == "refer":
 				args.PendingName = optionalText(&name)
 			default:
 				args.DisplayName = optionalText(&name)

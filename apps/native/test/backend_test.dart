@@ -219,7 +219,32 @@ void main() {
       targetId: course.id,
     );
     expect(composer.targetId, course.id);
-    await phone.api.listSchoolTeachers(school: 'east');
+    expect(
+      composer.termTeacherIds.keys,
+      unorderedEquals(composer.terms.map((term) => term.id)),
+    );
+    final teachers = await phone.api.listSchoolTeachers(school: 'east');
+    final mentor = await phone.api.createReview(
+      school: 'east',
+      idempotencyKey: nonce(),
+      body: NewReview(
+        kind: NewReviewKind.mentor,
+        targetKind: NewReviewTargetKind.teacher,
+        targetId: teachers.items.first.id,
+        body: 'Native mentoring review',
+      ),
+    );
+    expect(mentor.kind, ReviewKind.mentor);
+    expect(mentor.termId, isNull);
+    expect(mentor.ratings, isNull);
+    expect(mentor.assessmentMethod, isNull);
+    final mentorDetail = await phone.api.getReview(shortCode: mentor.shortCode);
+    expect(mentorDetail.folded, isFalse);
+    expect(mentorDetail.lowScoreFoldThreshold, -10);
+    expect(mentorDetail.canTeacherReply, isFalse);
+    expect(mentorDetail.showTeacherBadge, isFalse);
+    expect(mentorDetail.teacherDepartment, isNull);
+    expect(mentorDetail.teacherGender, isNull);
     await phone.api.listReviews(school: 'east');
     await phone.api.listReviewDrafts();
     await phone.api.listFavoriteFolders();

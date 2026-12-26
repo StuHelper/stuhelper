@@ -238,6 +238,10 @@ func (e *Extension) registerWrites(a *app.API) {
 			if err != nil {
 				return GroupReceipt{}, err
 			}
+			mode, err = app.ScreenContent(ctx, tx, in.School, "group_submit", mode, append([]string{name, desc}, tags...)...)
+			if err != nil {
+				return GroupReceipt{}, err
+			}
 			schoolRow, err := q.LockGroupSchool(ctx, sqlc.LockGroupSchoolParams{
 				School: in.School,
 				Campus: in.Body.CampusID,
@@ -384,6 +388,12 @@ func (e *Extension) registerWrites(a *app.API) {
 					limit = in.Body.MemberLimit
 				}
 				textChanged := name != g.Name || desc != g.Description || !slices.Equal(tags, g.Tags)
+				if textChanged {
+					mode, err = app.ScreenContent(ctx, tx, g.School, "group_submit", mode, append([]string{name, desc}, tags...)...)
+					if err != nil {
+						return GroupReceipt{}, err
+					}
+				}
 				nextState := g.State
 				requeue := false
 				if g.State == "published" && mode == "pending" && textChanged {
@@ -1128,6 +1138,9 @@ func (e *Extension) registerWrites(a *app.API) {
 					Reason:     reason,
 					SearchText: g.ShortCode + " " + g.Name + " " + g.Description,
 				})
+				if errors.Is(err, moderation.ErrConflict) {
+					return GroupReceipt{}, app.Conflict()
+				}
 				if err != nil {
 					return GroupReceipt{}, err
 				}

@@ -104,7 +104,8 @@ test('R1b • timetable, offerings, personal schedule, .ics export, review badge
     const offeringsPanel = member.locator('.offerings-panel')
     await expect(offeringsPanel).toContainText('Section A')
     const enrolledReq = response(member, 'POST', 'me/enrollments')
-    await button(offeringsPanel, '加入我的课表').click()
+    const section = offeringsPanel.locator('.class-item').filter({ hasText: 'Section A' })
+    await button(section, '加入我的课表').click()
     expect((await enrolledReq).status()).toBe(200)
     await expect(offeringsPanel).toContainText('已在课表中')
 

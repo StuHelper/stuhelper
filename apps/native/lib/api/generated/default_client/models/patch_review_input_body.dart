@@ -3,6 +3,7 @@
 import 'package:json_annotation/json_annotation.dart';
 
 import 'grade.dart';
+import 'patch_review_input_body_assessment_method.dart';
 import 'ratings.dart';
 
 part 'patch_review_input_body.g.dart';
@@ -23,8 +24,14 @@ class PatchReviewInputBody {
   factory PatchReviewInputBody.fromJson(Map<String, Object?> json) =>
       _$PatchReviewInputBodyFromJson(json);
 
-  @JsonKey(name: "assessment_method", disallowNullValue: true, includeIfNull: false)
-  final String? assessmentMethod;
+  @JsonKey(
+    name: "assessment_method",
+    disallowNullValue: true,
+    includeIfNull: false,
+    fromJson: PatchReviewInputBody._read_assessmentMethod,
+    toJson: PatchReviewInputBody._write_assessmentMethod,
+  )
+  final PatchReviewInputBodyAssessmentMethod? assessmentMethod;
 
   @JsonKey(disallowNullValue: true, includeIfNull: false)
   final String? body;
@@ -56,6 +63,12 @@ class PatchReviewInputBody {
 
   @JsonKey(disallowNullValue: true, includeIfNull: false)
   final String? title;
+
+  static PatchReviewInputBodyAssessmentMethod? _read_assessmentMethod(Object? value) =>
+      value == null ? null : PatchReviewInputBodyAssessmentMethod.fromJson(value);
+
+  static Object? _write_assessmentMethod(PatchReviewInputBodyAssessmentMethod? value) =>
+      value?.toJson();
 
   static int _read_expectedRevision(Object? value) => _readJsonInteger(value);
 

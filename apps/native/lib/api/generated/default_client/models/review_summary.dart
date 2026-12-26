@@ -16,6 +16,7 @@ class ReviewSummary {
     required this.assessmentMethods,
     required this.averages,
     required this.distribution,
+    required this.ratedCount,
     required this.recommendation,
     required this.reviewCount,
     required this.targetId,
@@ -39,6 +40,15 @@ class ReviewSummary {
 
   @JsonKey(required: true, disallowNullValue: true)
   final Dimensions5Int64 distribution;
+
+  @JsonKey(
+    name: "rated_count",
+    required: true,
+    disallowNullValue: true,
+    fromJson: ReviewSummary._read_ratedCount,
+    toJson: ReviewSummary._write_ratedCount,
+  )
+  final int ratedCount;
 
   @JsonKey(
     required: true,
@@ -77,6 +87,10 @@ class ReviewSummary {
 
   static Object? _write_assessmentMethods(Map<String, int> value) =>
       value.map((key, item) => MapEntry(key, item));
+
+  static int _read_ratedCount(Object? value) => _readJsonInteger(value);
+
+  static Object? _write_ratedCount(int value) => value;
 
   static ReviewSummaryRecommendation _read_recommendation(Object? value) =>
       ReviewSummaryRecommendation.fromJson(value);

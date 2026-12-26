@@ -59,6 +59,9 @@ func (*Extension) LockTargets(ctx context.Context, tx pgx.Tx, ids []string) erro
 		return nil
 	}
 	q := sqlc.New(tx)
+	if err := q.ShareHomepageSchools(ctx, ids); err != nil {
+		return err
+	}
 	if err := q.LockTeachersForHomepageModeration(ctx, ids); err != nil {
 		return err
 	}
@@ -100,7 +103,17 @@ func (*Extension) LoadPreview(ctx context.Context, tx pgx.Tx, t moderation.Task)
 			{Key: "reason", Value: t.Reason},
 		}
 		ra, raErr := q.GetTeacherHomepageRequestAsset(ctx, t.ID)
+		if raErr != nil && !errors.Is(raErr, pgx.ErrNoRows) {
+			return moderation.Preview{}, raErr
+		}
 		if raErr == nil {
+			excluded, err := q.TeacherPhotoExcluded(ctx, sqlc.TeacherPhotoExcludedParams{Sid: target.SchoolID, Asset: ra.MediaAssetID})
+			if err != nil {
+				return moderation.Preview{}, err
+			}
+			if excluded {
+				return p, nil
+			}
 			p.Attachments = []moderation.Attachment{{
 				Filename: ra.Filename,
 				MIME:     ra.MimeType,
@@ -207,6 +220,13 @@ func (e *Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, task moderatio
 				}
 				ra, raErr := q.GetTeacherHomepageRequestAsset(ctx, task.ID)
 				if raErr == nil {
+					excluded, err := q.TeacherPhotoExcluded(ctx, sqlc.TeacherPhotoExcludedParams{Sid: target.SchoolID, Asset: ra.MediaAssetID})
+					if err != nil {
+						return 0, "", err
+					}
+					if excluded {
+						return 0, "", appcore.Conflict()
+					}
 					nextPhotoID = ra.MediaAssetID
 					nextPhotoW = pgtype.Int4{Int32: ra.Width, Valid: true}
 					nextPhotoH = pgtype.Int4{Int32: ra.Height, Valid: true}
@@ -224,6 +244,8 @@ func (e *Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, task moderatio
 					}
 				} else if !errors.Is(raErr, pgx.ErrNoRows) {
 					return 0, "", raErr
+				} else if payload.HasPhoto {
+					return 0, "", appcore.Conflict()
 				}
 			default:
 				return 0, "", appcore.Invalid()

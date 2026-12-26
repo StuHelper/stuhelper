@@ -120,6 +120,7 @@ func TestReviewLifecycle(t *testing.T) {
 	if d.ReplyCount != 1 || len(d.Replies) != 1 || len(d.Appends) != 1 || d.Appends[0].Body != "new note" || d.Upvotes != 1 || d.Revision != 2 {
 		t.Fatal(d)
 	}
+	f.policy("edit_window_minutes", "30", 1)
 	other.do("POST", "reviews/"+reply.ShortCode+"/actions", `{"action":"withdraw"}`, 200)
 	if d = decode[reviews.ReviewDetail](t, m.do("GET", path, "", 200)); d.ReplyCount != 0 || len(d.Replies) != 0 {
 		t.Fatal(d)
@@ -238,12 +239,12 @@ func TestReviewSummaryAndCatalog(t *testing.T) {
 			t.Fatal(second)
 		}
 	}
-	mentor := fmt.Sprintf(`{"kind":"mentor","target_kind":"teacher","target_id":%q,"term_id":%q,%s}`, f.course.TeacherIDs[0], f.terms[0].ID, sampleContent)
+	mentor := fmt.Sprintf(`{"kind":"mentor","target_kind":"teacher","target_id":%q,"body":"Mentor feedback"}`, f.course.TeacherIDs[0])
 	m.do("POST", reviewList, mentor, 200)
 	f.policy("min_reviews_for_rating", "1", 1)
 	for _, sort := range []string{"reviews", "recommend"} {
 		teacher := decode[catalog.TeachersPage](t, m.do("GET", "schools/east/teachers?sort="+sort, "", 200)).Items[0]
-		if teacher.ID != f.course.TeacherIDs[0] || teacher.ReviewCount != 1 || teacher.Recommendation != "strongly_recommended" {
+		if teacher.ID != f.course.TeacherIDs[0] || teacher.ReviewCount != 3 || teacher.Recommendation != "strongly_recommended" {
 			t.Fatal(teacher)
 		}
 	}
@@ -334,22 +335,30 @@ func TestReviewCatalogMerge(t *testing.T) {
 	course := decode[catalog.CourseItem](t, f.root.do("POST", admin+"courses", `{"name":"Canonical"}`, 200))
 	teacher := decode[catalog.Teacher](t, f.root.do("POST", admin+"teachers", `{"name":"Canonical"}`, 200))
 	old := f.course.TeacherIDs[0]
+	f.assignInstructor(teacher.ID)
 	linked := fmt.Sprintf(`[%q,%q]`, old, teacher.ID)
 	body := strings.Replace(f.body(), fmt.Sprintf(`[%q]`, old), linked, 1)
 	r := decode[reviews.Review](t, f.member.do("POST", reviewList, body, 200))
 	f.member.do("POST", "reviews/"+r.ShortCode+"/replies", `{"body":"reply"}`, 200)
-	f.member.do("POST", reviewList, fmt.Sprintf(`{"kind":"mentor","target_kind":"teacher","target_id":%q,"term_id":%q,%s}`, old, f.terms[0].ID, sampleContent), 200)
+	f.member.do("POST", reviewList, fmt.Sprintf(`{"kind":"mentor","target_kind":"teacher","target_id":%q,"body":"Mentor feedback"}`, old), 200)
 	draftTeachers := fmt.Sprintf(`[%q,%q]`, strings.ToUpper(old), strings.ToUpper(teacher.ID))
 	for _, tc := range []struct{ kind, review, source, target string }{{"course", "course", f.course.ID, course.ID}, {"teacher", "mentor", old, teacher.ID}} {
 		draft := fmt.Sprintf(`{"school":"east","kind":%q,"target_kind":%q,"target_id":%q,"payload":{"teacher_ids":%s,"term_id":%q,%s}}`, tc.review, tc.kind, tc.source, draftTeachers, f.terms[0].ID, sampleContent)
+		if tc.kind == "teacher" {
+			draft = fmt.Sprintf(`{"school":"east","kind":"mentor","target_kind":"teacher","target_id":%q,"payload":{"body":"Mentor feedback"}}`, tc.source)
+		}
 		f.member.do("POST", draftList, draft, 200)
 		f.root.do("POST", admin+tc.kind+"s/"+tc.source+"/merge", mergeBody(tc.target, 1, 1), 200)
 		url := reviewList + "/summary?target_kind=" + tc.kind + "&target_id=" + tc.target
-		if summary := decode[reviews.ReviewSummary](t, f.member.do("GET", url, "", 200)); summary.ReviewCount != 1 || summary.Recommendation != "strongly_recommended" {
+		count := 1
+		if tc.kind == "teacher" {
+			count = 2
+		}
+		if summary := decode[reviews.ReviewSummary](t, f.member.do("GET", url, "", 200)); summary.ReviewCount != int64(count) || summary.Recommendation != "strongly_recommended" {
 			t.Fatal(summary)
 		}
 		f.stats(tc.kind, tc.source, 0, 0)
-		f.stats(tc.kind, tc.target, 1, 5)
+		f.stats(tc.kind, tc.target, count, 5)
 		f.count(0, "SELECT count(*) FROM core.reviews WHERE target_id=$1", tc.source)
 		f.count(1, "SELECT count(*) FROM core.review_drafts WHERE target_id=$1", tc.target)
 	}
@@ -360,7 +369,7 @@ func TestReviewCatalogMerge(t *testing.T) {
 		t.Fatal(got)
 	}
 	gotTeacher := decode[catalog.TeachersPage](t, f.member.do("GET", "schools/east/teachers?sort=reviews", "", 200)).Items[0]
-	if gotTeacher.ID != teacher.ID || gotTeacher.ReviewCount != 1 || gotTeacher.Recommendation != "strongly_recommended" {
+	if gotTeacher.ID != teacher.ID || gotTeacher.ReviewCount != 2 || gotTeacher.Recommendation != "strongly_recommended" {
 		t.Fatal(gotTeacher)
 	}
 	drafts := decode[reviews.ReviewDraftPage](t, f.member.do("GET", draftList, "", 200)).Items
@@ -369,7 +378,7 @@ func TestReviewCatalogMerge(t *testing.T) {
 	}
 	for _, d := range drafts {
 		f.member.do("PATCH", draftList+"/"+d.ID, `{"expected_revision":1,"withdrawn":true}`, 409)
-		if len(d.Payload.TeacherIDs) != 1 || d.Payload.TeacherIDs[0] != teacher.ID {
+		if d.Kind == "course" && (len(d.Payload.TeacherIDs) != 1 || d.Payload.TeacherIDs[0] != teacher.ID) {
 			t.Fatal(d)
 		}
 		f.member.do("POST", draftList+"/"+d.ID+"/publish", fmt.Sprintf(`{"expected_revision":%d}`, d.Revision), 200)
@@ -605,6 +614,7 @@ func TestReviewDraftCanonicalTeachers(t *testing.T) {
 	f.member.do("POST", path+"/publish", `{"expected_revision":3}`, 200)
 	other := decode[catalog.Teacher](t, f.root.do("POST", teachers, `{"name":"Other"}`, 200))
 	foreign := decode[catalog.Teacher](t, f.root.do("POST", "admin/schools/west/teachers", `{"name":"Foreign"}`, 200))
+	f.assignInstructor(other.ID)
 	ids := fmt.Sprintf(`%q,%q,%q,%q`, other.ID, old, target.ID, other.ID)
 	d = decode[reviews.ReviewDraft](t, f.member.do("POST", draftList, strings.Replace(create, fmt.Sprintf("%q", old), ids, 1), 200))
 	if len(d.Payload.TeacherIDs) != 2 || d.Payload.TeacherIDs[0] != other.ID || d.Payload.TeacherIDs[1] != target.ID {
@@ -615,4 +625,10 @@ func TestReviewDraftCanonicalTeachers(t *testing.T) {
 		mixed := fmt.Sprintf(`%q,%q`, other.ID, invalid)
 		f.member.do("POST", draftList, strings.Replace(create, fmt.Sprintf("%q", old), mixed, 1), 422)
 	}
+}
+
+func (f reviewFixture) assignInstructor(id string) {
+	f.exec(`INSERT INTO core.class_assignments(school_id,class_id,teacher_id)
+ SELECT tc.school_id,cc.id,$1 FROM core.term_courses tc JOIN core.course_classes cc ON cc.term_course_id=tc.id
+ WHERE tc.course_id=$2 AND tc.term_id=$3`, id, f.course.ID, f.terms[0].ID)
 }

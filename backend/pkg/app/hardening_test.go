@@ -213,7 +213,7 @@ func TestReviewCampusMigration(t *testing.T) {
 	for _, kind := range []string{"course", "teacher"} {
 		body := f.body()
 		if kind == "teacher" {
-			body = fmt.Sprintf(`{"kind":"mentor","target_kind":"teacher","target_id":%q,"term_id":%q,%s}`, f.course.TeacherIDs[0], f.terms[0].ID, sampleContent)
+			body = fmt.Sprintf(`{"kind":"mentor","target_kind":"teacher","target_id":%q,"body":"Mentor feedback"}`, f.course.TeacherIDs[0])
 		}
 		r := decode[reviews.Review](t, f.member.do("POST", reviewList, body, 200))
 		for _, task := range f.waiting() {
@@ -467,7 +467,9 @@ func TestModerationSearchTracksEdits(t *testing.T) {
 	r := f.post()
 	f.policy(modePolicy, `"pending"`, 0)
 	path := "reviews/" + r.ShortCode
+	f.policy("edit_window_minutes", "0", 0)
 	f.member.do("POST", path+"/actions", `{"action":"append","body":"held append"}`, 200)
+	f.policy("edit_window_minutes", "30", 1)
 	matches := func(q string) int {
 		return len(decode[appcore.TaskPage](t, f.root.do("GET", taskList+"?state=waiting&q="+q, "", 200)).Items)
 	}

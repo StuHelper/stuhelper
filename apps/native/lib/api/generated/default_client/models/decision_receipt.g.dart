@@ -10,6 +10,7 @@ DecisionReceipt _$DecisionReceiptFromJson(Map<String, dynamic> json) {
   $checkKeys(
     json,
     allowedKeys: const [
+      'decision_id',
       'id',
       'revision',
       'state',
@@ -18,6 +19,7 @@ DecisionReceipt _$DecisionReceiptFromJson(Map<String, dynamic> json) {
       'target_state',
     ],
     requiredKeys: const [
+      'decision_id',
       'id',
       'revision',
       'state',
@@ -26,6 +28,7 @@ DecisionReceipt _$DecisionReceiptFromJson(Map<String, dynamic> json) {
       'target_state',
     ],
     disallowNullValues: const [
+      'decision_id',
       'id',
       'revision',
       'state',
@@ -35,6 +38,7 @@ DecisionReceipt _$DecisionReceiptFromJson(Map<String, dynamic> json) {
     ],
   );
   return DecisionReceipt(
+    decisionId: json['decision_id'] as String,
     id: json['id'] as String,
     revision: DecisionReceipt._read_revision(json['revision']),
     state: json['state'] as String,
@@ -48,6 +52,7 @@ DecisionReceipt _$DecisionReceiptFromJson(Map<String, dynamic> json) {
 
 Map<String, dynamic> _$DecisionReceiptToJson(DecisionReceipt instance) =>
     <String, dynamic>{
+      'decision_id': instance.decisionId,
       'id': instance.id,
       'revision': ?DecisionReceipt._write_revision(instance.revision),
       'state': instance.state,

@@ -43,7 +43,7 @@ function bands(stats: Schema['ReviewSummary'] | Schema['ReviewTrend']) {
         : recommendation.value
           ? Math.round(stats.averages[dim])
           : 0,
-    samples: stats.review_count,
+    samples: 'rated_count' in stats ? stats.rated_count : stats.review_count,
     ratio: (stats.averages[dim] - 1) / 4,
   }))
 }
@@ -139,7 +139,7 @@ const weights = computed(() => {
             <h3 class="d-title">
               {{ t('browse.recommendationDist') }}
             </h3>
-            <RatingDistribution :weights="weights" :samples="reviewCount" :level="recommendation" />
+            <RatingDistribution :weights="weights" :samples="summary.data.value.rated_count" :level="recommendation" />
           </section>
           <section v-if="terms.length" class="stack-sm">
             <h3 class="d-title">

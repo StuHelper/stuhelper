@@ -135,6 +135,14 @@ func submit(ctx context.Context, tx pgx.Tx, r target) (receipt, error) {
 	if err != nil {
 		return receipt{}, err
 	}
+	fields := []string{submitted.Title, submitted.Description}
+	for _, file := range rows {
+		fields = append(fields, file.Filename)
+	}
+	p.mode, err = app.ScreenContent(ctx, tx, r.school, "resource", p.mode, fields...)
+	if err != nil {
+		return receipt{}, err
+	}
 	r.title, r.description = submitted.Title, submitted.Description
 	r.Revision++
 	if p.mode == "published" {
@@ -165,6 +173,9 @@ func (e *Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, t moderation.T
 	}
 	if r.Revision != t.TargetRevision && (t.ContentKind == "resource" || t.ContentKind == "resource_edit") {
 		return 0, "", app.Conflict()
+	}
+	if r.uid == app.Current(ctx).ID && moderation.Favorable(t.ContentKind, d.Action) {
+		return 0, "", app.Forbidden()
 	}
 	rev, state, err := applyDecision(ctx, tx, r, t, d)
 	if err == nil && e.api != nil && state != r.State {

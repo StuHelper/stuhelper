@@ -31,9 +31,13 @@ func (a *routes) reviewSchema() {
 		variant("withdrawn", nil),
 	}}
 	grade.PrecomputeMessages()
-	for _, typ := range []reflect.Type{reflect.TypeFor[NewReview](), reflect.TypeFor[DraftPayload](), reflect.TypeOf(patchReviewInput{}.Body)} {
+	for _, typ := range []reflect.Type{reflect.TypeFor[NewReview](), reflect.TypeFor[DraftPayload](), reflect.TypeOf(patchReviewInput{}.Body), reflect.TypeFor[EditReview](), reflect.TypeFor[Review](), reflect.TypeFor[ReviewDetail]()} {
 		schema := registry.Schema(typ, false, "")
-		schema.Properties["disclosures"].Items.MaxLength = new(DisclosureLimit)
+		items := schema.Properties["disclosures"].Items
+		for _, key := range disclosureKeys {
+			items.Enum = append(items.Enum, string(key))
+		}
+		items.PrecomputeMessages()
 		schema.PrecomputeMessages()
 	}
 }

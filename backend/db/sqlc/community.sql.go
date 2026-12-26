@@ -7,6 +7,8 @@ package sqlc
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const adjustCommentCount = `-- name: AdjustCommentCount :exec
@@ -404,6 +406,35 @@ DELETE FROM core.community_post_images WHERE post_id=$1::text::uuid
 func (q *Queries) DeleteCommunityImages(ctx context.Context, postID string) error {
 	_, err := q.db.Exec(ctx, deleteCommunityImages, postID)
 	return err
+}
+
+const detachExpiredCommunityImages = `-- name: DetachExpiredCommunityImages :many
+DELETE FROM core.community_post_images i
+WHERE i.post_id=ANY($1::text[]::uuid[])
+  AND NOT EXISTS (SELECT FROM platform.moderation_tasks t WHERE t.module='community'
+    AND t.target_id=i.post_id AND t.content_kind='community_post_appeal' AND t.state='waiting')
+RETURNING i.post_id::text
+`
+
+// Check again in a new statement snapshot after taking the same post locks as appeals.
+func (q *Queries) DetachExpiredCommunityImages(ctx context.Context, ids []string) ([]string, error) {
+	rows, err := q.db.Query(ctx, detachExpiredCommunityImages, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var i_post_id string
+		if err := rows.Scan(&i_post_id); err != nil {
+			return nil, err
+		}
+		items = append(items, i_post_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const detachUserCommunityImages = `-- name: DetachUserCommunityImages :exec
@@ -1457,6 +1488,40 @@ func (q *Queries) LockCourseCommunityComments(ctx context.Context, arg LockCours
 	return err
 }
 
+const lockExpiredCommunityImages = `-- name: LockExpiredCommunityImages :many
+SELECT p.id::text AS id FROM core.community_posts p
+WHERE p.state='removed' AND p.removed_at<=now()-$1::interval
+  AND EXISTS (SELECT FROM core.community_post_images i WHERE i.post_id=p.id)
+  AND NOT EXISTS (SELECT FROM platform.moderation_tasks t WHERE t.module='community'
+    AND t.target_id=p.id AND t.content_kind='community_post_appeal' AND t.state='waiting')
+ORDER BY p.removed_at,p.id LIMIT $2 FOR UPDATE OF p SKIP LOCKED
+`
+
+type LockExpiredCommunityImagesParams struct {
+	Retention pgtype.Interval `json:"retention"`
+	BatchSize int32           `json:"batch_size"`
+}
+
+func (q *Queries) LockExpiredCommunityImages(ctx context.Context, arg LockExpiredCommunityImagesParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, lockExpiredCommunityImages, arg.Retention, arg.BatchSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockLinkedCommunityPosts = `-- name: LockLinkedCommunityPosts :one
 WITH locked AS MATERIALIZED (
  SELECT p.id FROM core.community_posts p WHERE p.linked_kind=$1::text AND p.linked_id=$2::text::uuid
@@ -1701,7 +1766,7 @@ WITH posts AS (
  ('8111111111','square','campus',false,'Reading club','Meet on Friday',NULL::jsonb),
  ('8222222222','mutual_aid','errand',false,'Library pickup','Collect a reserved book','{"status":"open"}'::jsonb),
  ('8333333333','square','team',true,'Chess partners','Looking for a practice partner',NULL::jsonb)
- ) v(code,zone,channel,anon,title,body,aid) WHERE s.slug='east' AND u.username='admin' ON CONFLICT DO NOTHING RETURNING id, short_code, school_id, campus_id, zone, channel, author_id, anonymous, state, pinned, locked, title, body, tags, linked_kind, linked_id, linked_ext_available, mutual_aid, like_count, comment_count, search_tsv, revision, published_at, created_at, updated_at)
+ ) v(code,zone,channel,anon,title,body,aid) WHERE s.slug='east' AND u.username='admin' ON CONFLICT DO NOTHING RETURNING id, short_code, school_id, campus_id, zone, channel, author_id, anonymous, state, pinned, locked, title, body, tags, linked_kind, linked_id, linked_ext_available, mutual_aid, like_count, comment_count, search_tsv, revision, published_at, created_at, updated_at, removed_at)
  INSERT INTO core.community_comments(post_id,school_id,author_id,anonymous,state,body,published_at)
  SELECT id,school_id,author_id,anonymous,'published','More details coming soon',now() FROM posts
 `
@@ -1782,7 +1847,9 @@ func (q *Queries) TransitionCommunityComment(ctx context.Context, arg Transition
 }
 
 const transitionCommunityPost = `-- name: TransitionCommunityPost :exec
-UPDATE core.community_posts SET state=$1::text,revision=revision+1,updated_at=now(),published_at=CASE
+UPDATE core.community_posts SET state=$1::text,revision=revision+1,updated_at=now(),
+    removed_at=CASE WHEN $1::text='removed' THEN coalesce(removed_at,now()) END,
+    published_at=CASE
     WHEN $1::text='published' THEN coalesce(published_at,now()) ELSE published_at END WHERE id=$2::text::uuid
 `
 

@@ -101,23 +101,46 @@ it('keeps the login form interactive and preserves the error from each failed at
   page.onUnload()
 })
 
-it('submits an empty assessment when a review radio is unchecked', async () => {
+it('omits the optional assessment when a review radio is unchecked', async () => {
   let submitted
   const { page, state, change } = await mount(
     () => import('../subpackages/catalog/editor'),
     (o) => {
       if (o.data) submitted = JSON.parse(new TextDecoder().decode(o.data))
       return [200, {
-        short_code: 'review', revision: 1, body: 'ok', term_id: 'term', assessment_method: 'mixed',
+        short_code: 'review', target_kind: 'course', revision: 1, body: 'ok', term_id: 'term',
         ratings: { quality: 4, difficulty: 4, grading: 4, workload: 4, recommendation: 4 },
       }]
     },
     'review',
   )
+  change('assessment', 'mixed')
   change('assessment', null)
   expect(state.form).toMatchObject({ assessment: '' })
   await page.perform('publish')
-  expect(submitted).toMatchObject({ assessment_method: '' })
+  expect(submitted).toMatchObject({ body: 'ok', expected_revision: 1 })
+  expect(submitted).not.toHaveProperty('assessment_method')
+  page.onUnload()
+})
+
+it('publishes a mentor review without any course fields', async () => {
+  let submitted
+  const { page, state, change } = await mount(
+    () => import('../subpackages/catalog/editor'),
+    (o) => {
+      if (o.url.includes('/composer')) return [200, { terms: [], teachers: [], term_teacher_ids: {} }]
+      if (o.data) submitted = JSON.parse(new TextDecoder().decode(o.data))
+      return [200, {}]
+    },
+    '', { query: { school: 'east', kind: 'teacher', id: 'supervisor' } },
+  )
+  expect(state.model).toMatchObject({ isCourse: false })
+  change('body', 'Mentoring')
+  await page.perform('publish')
+  expect(submitted).toEqual({
+    kind: 'mentor', target_kind: 'teacher', target_id: 'supervisor',
+    body: 'Mentoring', title: '', signed: false,
+  })
   page.onUnload()
 })
 
@@ -160,6 +183,7 @@ it('M4: locks review enrollment in miniprogram only when enrollment_verified is 
               JSON.stringify({
                 terms: [{ id: 'term-1', name: '2026 Spring' }],
                 teachers: [],
+                term_teacher_ids: { 'term-1': [] },
                 enrolled_teacher_ids: [],
                 enrollment_status: verified ? 'enrolled' : 'unknown',
                 enrollment_verified: verified,
@@ -413,7 +437,7 @@ it('routes reading_required by the response slug and retains the unsent review o
   const { page, state, change } = await mount(
     () => import('../subpackages/catalog/editor'),
     (o) => {
-      if (o.url.includes('/composer')) return [200, { terms: [], teachers: [] }]
+      if (o.url.includes('/composer')) return [200, { terms: [], teachers: [], term_teacher_ids: {} }]
       if (o.url.endsWith('/session')) return [200, {
         id: 'member', username: 'test', display_name: 'test', permissions: [], grants: [],
         closure_effective_at: null, consent_required: false, is_super_admin: false,

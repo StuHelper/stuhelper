@@ -371,20 +371,16 @@ func TestWave1WP04PublicActions(t *testing.T) {
 	t.Setenv("STUHELPER_STORAGE_CONTENT_KEYS_PREV", "")
 	t.Setenv("STUHELPER_STORAGE_RESTRICTED_PURPOSES", "resource_file")
 	t.Setenv("STUHELPER_STORAGE_MANAGED_REPLICAS", "0")
-	f := reviewClients(t)
+	teacher := &mockVerifiedTeacherExt{cap: "test.wp04.teacher", byUser: map[string]VerifiedTeacherInfo{}}
+	f, uid := wp10Fixture(t, teacher)
 	m, root := f.member, f.root
-	uid := decode[Principal](t, m.do("GET", "auth/session", "", 200)).ID
-	teacher := &mockVerifiedTeacherExt{byUser: map[string]VerifiedTeacherInfo{uid: {Verified: true, TeacherIDs: f.course.TeacherIDs}}}
-	if err := m.api.RegisterVerifiedTeacherHook(teacher); err != nil {
-		t.Fatal(err)
-	}
 	rev := decode[reviews.Review](t, root.do("POST", reviewList, f.body(), 200))
 	review := "reviews/" + rev.ShortCode
 	p := decode[community.CommunityReceipt](t, root.do("POST", posts, square+"}", 200))
 	post := "community/posts/" + p.Code
 	const groupBody = `{"kind":"study","name":"Study Group","join_mode":"open","visibility":"school"}`
 	group := decode[groups.GroupReceipt](t, root.do("POST", "schools/east/groups", groupBody, 200))
-	mentor := fmt.Sprintf(`{"kind":"mentor","target_kind":"teacher","target_id":%q,"term_id":%q,%s}`, f.course.TeacherIDs[0], f.terms[0].ID, sampleContent)
+	mentor := fmt.Sprintf(`{"kind":"mentor","target_kind":"teacher","target_id":%q,"body":"Mentor feedback"}`, f.course.TeacherIDs[0])
 	seed := decode[resources.ResourcesPage](t, root.do("GET", resourceList, "", 200)).Items[0]
 	publicPath := "resources/" + seed.Code + "/files/" + seed.Version.Files[0].ID + "/download"
 	upload := uploadResourceAsset(t, m, "example.txt", []byte("Course notes"))
@@ -421,6 +417,9 @@ func TestWave1WP04PublicActions(t *testing.T) {
 			c := m
 			c.t = t
 			gate.deny = tc.action
+			if tc.action == "reply_teacher" {
+				teacher.byUser[uid] = VerifiedTeacherInfo{Verified: true, TeacherIDs: f.course.TeacherIDs, DisplayName: "Instructor", ShowTeacherBadge: true}
+			}
 			w := c.do(tc.method, tc.path, tc.body, 403)
 			if w.Header().Get("X-Eligibility-Missing") != tc.action || decode[Problem](t, w).Code != "eligibility_required" {
 				t.Fatal(tc.action, w.Body.String())
@@ -445,18 +444,19 @@ func TestWave1WP04AuthorAppeals(t *testing.T) {
 	m.do("POST", "reviews/"+rev.ShortCode+"/actions", `{"action":"appeal","reason":"Please check"}`, 200)
 	const appeal = `{"kind":"appeal","reason":"Please check"}`
 	m.do("POST", "groups/"+group.ID+"/report", appeal, 200)
+	reviewer := f.appealReviewer()
 	for _, target := range []string{"community/comments/" + comment.ID, path} {
 		report := decode[community.CommunityReceipt](t, root.do("POST", target+"/requests", `{"kind":"report","reason":"Check content"}`, 200))
 		f.decision(report.Task, "approve")
 		response := decode[community.CommunityReceipt](t, m.do("POST", target+"/requests", appeal, 200))
-		f.decision(response.Task, "approve")
+		reviewer.decideAppeal(response.Task, "approve")
 	}
 }
 
 func TestWave1WP04PartialEnrollment(t *testing.T) {
 	t.Parallel()
 	f := reviewClients(t)
-	offering := decode[catalog.TermOffering](t, f.root.do("POST", "admin/schools/east/terms/"+f.terms[0].ID+"/offerings", fmt.Sprintf(`{"course_id":%q}`, f.course.ID), 200))
+	offering := decode[[]catalog.TermOffering](t, f.member.do("GET", "schools/east/courses/"+f.course.ShortCode+"/offerings?term_id="+f.terms[0].ID, "", 200))[0]
 	teacher := f.course.TeacherIDs[0]
 	class := decode[catalog.CourseClass](t, f.root.do("POST", "admin/schools/east/offerings/"+offering.ID+"/classes", fmt.Sprintf(`{"class_code":"101","name":"Section","assignments":[{"teacher_id":%q,"role":"instructor"}]}`, teacher), 200))
 	syncer := wp04Enrollments(t, f)

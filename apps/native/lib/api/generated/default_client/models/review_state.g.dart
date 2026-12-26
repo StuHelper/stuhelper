@@ -13,4 +13,5 @@ const _$ReviewStateEnumMap = {
   ReviewState.hidden: 'hidden',
   ReviewState.removed: 'removed',
   ReviewState.withdrawn: 'withdrawn',
+  ReviewState.deleted: 'deleted',
 };

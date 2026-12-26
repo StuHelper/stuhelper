@@ -2,6 +2,7 @@
 
 import 'package:json_annotation/json_annotation.dart';
 
+import 'moderation_appeal_message.dart';
 import 'preview.dart';
 import 'task_detail_state.dart';
 
@@ -10,14 +11,17 @@ part 'task_detail.g.dart';
 @JsonSerializable(explicitToJson: true, includeIfNull: true, disallowUnrecognizedKeys: true)
 class TaskDetail {
   const TaskDetail({
+    this.appealDecisionId,
     required this.campus,
     required this.category,
     required this.contentKind,
     required this.createdAt,
     this.decidedAt,
     required this.decisionAction,
+    this.decisionId,
     required this.decisionReason,
     required this.id,
+    this.messages,
     required this.module,
     required this.preview,
     required this.reason,
@@ -31,6 +35,9 @@ class TaskDetail {
   });
 
   factory TaskDetail.fromJson(Map<String, Object?> json) => _$TaskDetailFromJson(json);
+
+  @JsonKey(name: "appeal_decision_id", disallowNullValue: true, includeIfNull: false)
+  final String? appealDecisionId;
 
   @JsonKey(required: true, disallowNullValue: true)
   final String campus;
@@ -62,11 +69,17 @@ class TaskDetail {
   @JsonKey(name: "decision_action", required: true, disallowNullValue: true)
   final String decisionAction;
 
+  @JsonKey(name: "decision_id", disallowNullValue: true, includeIfNull: false)
+  final String? decisionId;
+
   @JsonKey(name: "decision_reason", required: true, disallowNullValue: true)
   final String decisionReason;
 
   @JsonKey(required: true, disallowNullValue: true)
   final String id;
+
+  @JsonKey(includeIfNull: false)
+  final List<ModerationAppealMessage>? messages;
 
   @JsonKey(required: true, disallowNullValue: true)
   final String module;

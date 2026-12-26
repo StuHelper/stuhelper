@@ -526,6 +526,7 @@ func TestCommunityRequestsAndPagination(t *testing.T) {
 	if body := root.do("GET", "admin/community/comments?school=east&post_id="+p.ID, "", 200).Body.String(); !strings.Contains(body, c.ID) {
 		t.Fatal(body)
 	}
+	reviewer := f.appealReviewer()
 	for _, path := range []string{"community/comments/" + c.ID, url} {
 		report := decode[community.CommunityReceipt](t, root.do("POST", path+"/requests", `{"kind":"report","reason":"review"}`, 200))
 		preview := decode[ModerationTaskDetail](t, root.do("GET", taskList+"/"+report.Task, "", 200)).Preview
@@ -537,7 +538,7 @@ func TestCommunityRequestsAndPagination(t *testing.T) {
 		}
 		f.decision(report.Task, "approve")
 		appeal := decode[community.CommunityReceipt](t, m.do("POST", path+"/requests", `{"kind":"appeal","reason":"restore"}`, 200))
-		f.decision(appeal.Task, "approve")
+		reviewer.decideAppeal(appeal.Task, "approve")
 	}
 	m.do("DELETE", "community/comments/"+c.ID, `{"expected_revision":3}`, 200)
 	m.do("DELETE", url, `{"expected_revision":3}`, 200)

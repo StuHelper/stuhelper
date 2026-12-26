@@ -107,6 +107,23 @@ func (q *Queries) DeleteFeedbackTicket(ctx context.Context, id string) error {
 	return err
 }
 
+const feedbackInboundMessage = `-- name: FeedbackInboundMessage :one
+SELECT id::text FROM platform.feedback_messages
+WHERE ticket_id=$1::text::uuid AND id=$2::text::uuid AND direction='inbound'
+`
+
+type FeedbackInboundMessageParams struct {
+	Ticket  string `json:"ticket"`
+	Message string `json:"message"`
+}
+
+func (q *Queries) FeedbackInboundMessage(ctx context.Context, arg FeedbackInboundMessageParams) (string, error) {
+	row := q.db.QueryRow(ctx, feedbackInboundMessage, arg.Ticket, arg.Message)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getAdminFeedbackTicket = `-- name: GetAdminFeedbackTicket :one
 SELECT
     t.id::text AS id, t.ticket_no, t.source,
@@ -178,17 +195,17 @@ func (q *Queries) GetAdminFeedbackTicket(ctx context.Context, id string) (GetAdm
 }
 
 const getFeedbackAttachmentBlob = `-- name: GetFeedbackAttachmentBlob :one
-SELECT
-    fa.id::text AS id, fa.filename, fa.mime_type, fa.size_bytes, fa.status,
-    b.id::text AS blob_id, b.object_key, b.storage_driver
+SELECT fa.id::text AS id, fa.ticket_id::text AS ticket_id, fa.filename, fa.mime_type, fa.size_bytes,
+       coalesce(b.id::text,'')::text AS blob_id
 FROM platform.feedback_attachments fa
-JOIN core.media_assets ma ON ma.id = fa.media_asset_id
-JOIN core.media_blobs b ON b.id = ma.blob_id
-WHERE fa.ticket_id = $1::text::uuid
-  AND fa.id = $2::text::uuid
-  AND fa.status = 'stored'
-  AND ma.state = 'active'
-  AND b.state = 'ready'
+JOIN platform.feedback_tickets t ON t.id=fa.ticket_id
+JOIN platform.feedback_messages m ON m.id=fa.message_id AND m.ticket_id=t.id
+LEFT JOIN core.media_assets ma ON ma.id=fa.media_asset_id AND ma.module='feedback'
+    AND ma.target_id=t.id AND ma.purpose='feedback_attachment' AND ma.state='active'
+LEFT JOIN core.media_blobs b ON b.id=ma.blob_id AND b.state='ready'
+WHERE fa.ticket_id=$1::text::uuid AND fa.id=$2::text::uuid
+  AND fa.status='stored'
+  AND (b.id IS NOT NULL OR (fa.media_asset_id IS NULL AND t.source='email' AND m.direction='inbound'))
 `
 
 type GetFeedbackAttachmentBlobParams struct {
@@ -197,14 +214,12 @@ type GetFeedbackAttachmentBlobParams struct {
 }
 
 type GetFeedbackAttachmentBlobRow struct {
-	ID            string `json:"id"`
-	Filename      string `json:"filename"`
-	MimeType      string `json:"mime_type"`
-	SizeBytes     int64  `json:"size_bytes"`
-	Status        string `json:"status"`
-	BlobID        string `json:"blob_id"`
-	ObjectKey     string `json:"object_key"`
-	StorageDriver string `json:"storage_driver"`
+	ID        string `json:"id"`
+	TicketID  string `json:"ticket_id"`
+	Filename  string `json:"filename"`
+	MimeType  string `json:"mime_type"`
+	SizeBytes int64  `json:"size_bytes"`
+	BlobID    string `json:"blob_id"`
 }
 
 func (q *Queries) GetFeedbackAttachmentBlob(ctx context.Context, arg GetFeedbackAttachmentBlobParams) (GetFeedbackAttachmentBlobRow, error) {
@@ -212,13 +227,11 @@ func (q *Queries) GetFeedbackAttachmentBlob(ctx context.Context, arg GetFeedback
 	var i GetFeedbackAttachmentBlobRow
 	err := row.Scan(
 		&i.ID,
+		&i.TicketID,
 		&i.Filename,
 		&i.MimeType,
 		&i.SizeBytes,
-		&i.Status,
 		&i.BlobID,
-		&i.ObjectKey,
-		&i.StorageDriver,
 	)
 	return i, err
 }

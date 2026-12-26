@@ -20,6 +20,7 @@ Composer _$ComposerFromJson(Map<String, dynamic> json) {
       'entry_ids',
       'target_id',
       'teachers',
+      'term_teacher_ids',
       'terms',
     ],
     requiredKeys: const [
@@ -31,6 +32,7 @@ Composer _$ComposerFromJson(Map<String, dynamic> json) {
       'entry_ids',
       'target_id',
       'teachers',
+      'term_teacher_ids',
       'terms',
     ],
     disallowNullValues: const [
@@ -44,6 +46,7 @@ Composer _$ComposerFromJson(Map<String, dynamic> json) {
       'entry_ids',
       'target_id',
       'teachers',
+      'term_teacher_ids',
       'terms',
     ],
   );
@@ -68,6 +71,10 @@ Composer _$ComposerFromJson(Map<String, dynamic> json) {
     teachers: (json['teachers'] as List<dynamic>)
         .map((e) => ReviewTeacher.fromJson(e as Map<String, dynamic>))
         .toList(),
+    termTeacherIds: (json['term_teacher_ids'] as Map<String, dynamic>).map(
+      (k, e) =>
+          MapEntry(k, (e as List<dynamic>?)?.map((e) => e as String).toList()),
+    ),
     terms: (json['terms'] as List<dynamic>)
         .map((e) => Term.fromJson(e as Map<String, dynamic>))
         .toList(),
@@ -87,5 +94,6 @@ Map<String, dynamic> _$ComposerToJson(Composer instance) => <String, dynamic>{
   'entry_ids': instance.entryIds,
   'target_id': instance.targetId,
   'teachers': instance.teachers.map((e) => e.toJson()).toList(),
+  'term_teacher_ids': instance.termTeacherIds,
   'terms': instance.terms.map((e) => e.toJson()).toList(),
 };

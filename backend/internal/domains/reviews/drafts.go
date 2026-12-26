@@ -22,16 +22,16 @@ type DraftRatings struct {
 // Drafts may lack a term or a complete rating. Publication uses the same
 // validation and policy snapshot as a direct submission.
 type DraftPayload struct {
-	TermID           string        `json:"term_id,omitempty" format:"uuid"`
-	TeacherIDs       []string      `json:"teacher_ids,omitempty" maxItems:"50" nullable:"false"`
-	Title            string        `json:"title,omitempty" maxLength:"200"`
-	Body             string        `json:"body,omitempty" maxLength:"20000"`
-	Signed           bool          `json:"signed,omitempty"`
-	Ratings          *DraftRatings `json:"ratings,omitempty"`
-	Grade            *Grade        `json:"grade,omitempty"`
-	AssessmentMethod string        `json:"assessment_method,omitempty" maxLength:"100"`
-	Disclosures      []string      `json:"disclosures,omitempty" maxItems:"20" nullable:"false"`
-	EnrollmentStatus string        `json:"enrollment_status,omitempty" enum:"enrolled,not_enrolled,unknown"`
+	TermID           string            `json:"term_id,omitempty" format:"uuid"`
+	TeacherIDs       []string          `json:"teacher_ids,omitempty" maxItems:"50" nullable:"false"`
+	Title            string            `json:"title,omitempty" maxLength:"200"`
+	Body             string            `json:"body,omitempty" maxLength:"20000"`
+	Signed           bool              `json:"signed,omitempty"`
+	Ratings          *DraftRatings     `json:"ratings,omitempty"`
+	Grade            *Grade            `json:"grade,omitempty"`
+	AssessmentMethod string            `json:"assessment_method,omitempty" enum:"closed_book,open_book,project_or_paper,presentation,mixed"`
+	Disclosures      []DisclosureField `json:"disclosures,omitempty" maxItems:"5" nullable:"false"`
+	EnrollmentStatus string            `json:"enrollment_status,omitempty" enum:"enrolled,not_enrolled,unknown"`
 }
 type NewDraft struct {
 	School     string       `json:"school" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
@@ -72,8 +72,22 @@ func (w Writer) draft(ctx context.Context, id string) (ReviewDraft, error) {
 	return decode[ReviewDraft](w.Q.LockDraft(ctx, sqlc.LockDraftParams{ID: id, Uid: w.UID}))
 }
 
-func (w Writer) normalizeTeachers(ctx context.Context, schoolID string, payload *DraftPayload) error {
+func (p DraftPayload) valid(kind string) bool {
+	if !validDisclosures(p.Disclosures) || !validAssessment(p.AssessmentMethod) || !p.Grade.valid() {
+		return false
+	}
+	if kind == "course" {
+		return len(p.TeacherIDs) == 0 || p.TermID != ""
+	}
+	return p.TermID == "" && len(p.TeacherIDs) == 0 && p.EnrollmentStatus == "" && p.Ratings == nil && p.Grade == nil && p.AssessmentMethod == "" &&
+		(kind == "mentor" || kind == "reply" && p.Title == "" && len(p.Disclosures) == 0)
+}
+
+func (w Writer) normalizeTeachers(ctx context.Context, schoolID, course string, payload *DraftPayload) error {
 	if len(payload.TeacherIDs) == 0 {
+		if payload.TermID != "" {
+			return w.validateOffering(ctx, schoolID, course, payload.TermID, nil)
+		}
 		return nil
 	}
 	ids, err := w.Q.CanonicalDraftTeachers(ctx, sqlc.CanonicalDraftTeachersParams{SchoolID: schoolID, TeacherIds: payload.TeacherIDs})
@@ -84,11 +98,11 @@ func (w Writer) normalizeTeachers(ctx context.Context, schoolID string, payload 
 		return ErrInvalid
 	}
 	payload.TeacherIDs = ids
-	return nil
+	return w.validateOffering(ctx, schoolID, course, payload.TermID, ids)
 }
 
 func (w Writer) CreateDraft(ctx context.Context, in NewDraft) (ReviewDraft, error) {
-	if !validDisclosures(in.Payload.Disclosures) {
+	if !in.Payload.valid(in.Kind) {
 		return ReviewDraft{}, ErrInvalid
 	}
 	if _, err := w.Q.LockSchoolShare(ctx, in.School); err != nil {
@@ -98,7 +112,7 @@ func (w Writer) CreateDraft(ctx context.Context, in NewDraft) (ReviewDraft, erro
 	if err != nil {
 		return ReviewDraft{}, err
 	}
-	if err := w.normalizeTeachers(ctx, t.SchoolID, &in.Payload); err != nil {
+	if err := w.normalizeTeachers(ctx, t.SchoolID, t.ID, &in.Payload); err != nil {
 		return ReviewDraft{}, err
 	}
 	if in.Kind == "reply" {
@@ -163,11 +177,11 @@ func (w Writer) EditDraft(ctx context.Context, id string, expected int32, payloa
 		return d, ErrInvalid
 	}
 	if payload != nil {
-		if !validDisclosures(payload.Disclosures) {
+		if !payload.valid(d.Kind) {
 			return d, ErrInvalid
 		}
 		d.Payload = *payload
-		if err := w.normalizeTeachers(ctx, schoolID, &d.Payload); err != nil {
+		if err := w.normalizeTeachers(ctx, schoolID, d.TargetID, &d.Payload); err != nil {
 			return d, err
 		}
 	}

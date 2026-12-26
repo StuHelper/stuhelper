@@ -347,7 +347,7 @@ func TestNotificationCommunity(t *testing.T) {
 		t.Fatal(hidden)
 	}
 	appeal := decode[community.CommunityReceipt](t, m.do("POST", path+"/requests", `{"kind":"appeal","reason":"PRIVATE-APPEAL"}`, 200))
-	f.decision(appeal.Task, "reject")
+	f.appealReviewer().decideAppeal(appeal.Task, "reject")
 	findNotice(t, f.notices(m, ""), "appeal.rejected", 1)
 	f.count(0, "SELECT count(*) FROM core.notifications n WHERE n::text LIKE '%PRIVATE-%'")
 	f.exec("UPDATE core.schools SET status='inactive' WHERE slug='east'")
@@ -398,7 +398,7 @@ func TestNotificationResources(t *testing.T) {
 		t.Fatal(n)
 	}
 	appeal := decode[resourceResult](t, m.do("POST", req, `{"kind":"appeal","reason":"example"}`, 200))
-	f.decision(appeal.Task, "approve")
+	f.appealReviewer().decideAppeal(appeal.Task, "approve")
 	if n = findNotice(t, f.notices(m, ""), "appeal.approved", 1); n.TargetStatus != "accessible" {
 		t.Fatal(n)
 	}
@@ -601,9 +601,12 @@ func TestNotificationRoleDeletion(t *testing.T) {
 func TestNotificationReviewDecisions(t *testing.T) {
 	t.Parallel()
 	f := notificationClients(t)
-	path := "reviews/" + f.post().ShortCode
+	r := f.post()
+	path := "reviews/" + r.ShortCode
+	f.exec("UPDATE core.reviews SET published_at=now()-interval '8 hours' WHERE id=$1", r.ID)
 	f.policy(modePolicy, `"pending"`, 0)
 	decide := func(body, action string) {
+		f.exec("UPDATE core.review_appends SET created_at=created_at-interval '61 minutes' WHERE review_id=$1", r.ID)
 		task := decode[reviews.ActionResult](t, f.member.do("POST", path+"/actions", body, 200))
 		f.decision(task.TaskID, action)
 	}
@@ -657,10 +660,10 @@ func TestNotificationFirstPublication(t *testing.T) {
 					direct("restore", 2)
 				} else if kind == "comment" {
 					a := decode[community.CommunityReceipt](t, author.do("POST", appeal+"/requests", `{"kind":"appeal","reason":"review"}`, 200))
-					f.decision(a.Task, "approve")
+					f.appealReviewer().decideAppeal(a.Task, "approve")
 				} else {
 					a := decode[reviews.ActionResult](t, author.do("POST", appeal, `{"action":"appeal","reason":"review"}`, 200))
-					f.decision(a.TaskID, "approve")
+					f.appealReviewer().decideAppeal(a.TaskID, "approve")
 				}
 				first := findNotice(t, f.notices(f.member, ""), "interaction.reply", 1)
 				direct("hide", 3)

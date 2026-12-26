@@ -154,6 +154,8 @@ func ResourceError(err error) error {
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) {
 		switch pg.Code {
+		case "22P02":
+			return Invalid()
 		case "23505":
 			return Conflict()
 		case "23503":

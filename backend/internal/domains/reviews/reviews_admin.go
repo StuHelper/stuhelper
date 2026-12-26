@@ -51,7 +51,7 @@ type adminReviewList struct {
 	ReviewScope
 	ReviewPaging
 	Keyword string `query:"q" maxLength:"160"`
-	State   string `query:"state" enum:"published,pending,flagged,hidden,removed,withdrawn"`
+	State   string `query:"state" enum:"published,pending,flagged,hidden,removed,withdrawn,deleted"`
 }
 type revealAuthorInput struct {
 	appcore.ResourceID
@@ -86,6 +86,7 @@ func (a *routes) adminReviewRoutes() {
 		}
 		return contentOutput(page, err)
 	})
+	appcore.Register(a.API, op("POST", adminReviews+"/{id}/reassign", "reassignReview"), one, a.reassign)
 	appcore.Register(a.API, op("POST", adminReviews+"/{id}/moderate", "moderateReview"), one, func(ctx context.Context, in *appcore.DecideInput) (*output[appcore.DecisionReceipt], error) {
 		return a.moderateReview(ctx, in)
 	})
@@ -188,6 +189,9 @@ func (h *Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, t appcore.Mode
 	subject, err := sqlc.New(tx).NotificationReviewSubject(ctx, t.TargetID)
 	if err != nil {
 		return 0, "", contentError(err)
+	}
+	if subject.Uid == appcore.Current(ctx).ID && moderation.Favorable(t.ContentKind, d.Action) {
+		return 0, "", appcore.Forbidden()
 	}
 	n, s, err := h.Handler.ApplyDecision(ctx, tx, t, d)
 	if err != nil {

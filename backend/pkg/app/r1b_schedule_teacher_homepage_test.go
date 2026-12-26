@@ -83,14 +83,14 @@ func uploadHomepagePhoto(t *testing.T, cli *client, school string, data []byte, 
 
 func TestR1bSPIRegistrationAndPolicyCount(t *testing.T) {
 	t.Parallel()
-	// Policy center strictly stays at 21 (+0).
+	// The review fold threshold is part of the public policy registry.
 	api, _ := testAPI(t, Config{DevSeed: true, LocalAuth: true})
 	root := client{t: t, api: api}
 	root.login("admin")
 	root.do("POST", "auth/consents", defaultConsentsBody, 200)
 	policies := decode[[]Policy](t, root.do("GET", "admin/policies", "", 200))
-	if len(policies) != 21 {
-		t.Fatalf("expected strictly 21 core policies, got %d", len(policies))
+	if len(policies) != 22 {
+		t.Fatalf("expected strictly 22 core policies, got %d", len(policies))
 	}
 
 	// Duplicate single-instance AcademicEnrollmentSyncer MUST fail Build.
@@ -143,7 +143,10 @@ func TestR1bScheduleOfferingsICSOAuthAndReviewEnrollment(t *testing.T) {
 	// Stale revision rejected with 409.
 	root.do("PUT", "admin/schools/east/terms/"+term.ID+"/timetable", tbBody, 409)
 
-	// 2. Admin creates offering, class with assignments & auto-parsed schedule.
+	// Create a fresh offering after clearing the demo section for this term.
+	if _, err := owner.Exec(t.Context(), "DELETE FROM core.term_courses WHERE course_id=$1 AND term_id=$2", course.ID, term.ID); err != nil {
+		t.Fatal(err)
+	}
 	offering := decode[catalog.TermOffering](t, root.do("POST", "admin/schools/east/terms/"+term.ID+"/offerings", fmt.Sprintf(`{"course_id":%q}`, course.ID), 200))
 	clsBody := fmt.Sprintf(`{"class_code":"01","name":"一班","capacity":60,"assignments":[{"teacher_id":%q,"role":"instructor"}],"schedules":[{"time_text":"周一 第1-2节 第1-4周(单)","location":"主楼A101, 东区"}]}`, teacher.ID)
 	cls := decode[catalog.CourseClass](t, root.do("POST", "admin/schools/east/offerings/"+offering.ID+"/classes", clsBody, 200))
@@ -210,7 +213,9 @@ func TestR1bScheduleOfferingsICSOAuthAndReviewEnrollment(t *testing.T) {
 	if tok1Rec.Code != 200 {
 		t.Fatalf("token 1 failed: %d %s", tok1Rec.Code, tok1Rec.Body.String())
 	}
-	var tok1 struct{ AccessToken string `json:"access_token"` }
+	var tok1 struct {
+		AccessToken string `json:"access_token"`
+	}
 	_ = json.Unmarshal(tok1Rec.Body.Bytes(), &tok1)
 	if w := bearerRequest(t, api, "open/schedule?school=east&term_id="+term.ID, tok1.AccessToken); w.Code != 403 {
 		t.Fatalf("expected 403 without schedule:read scope, got %d %s", w.Code, w.Body.String())
@@ -229,7 +234,9 @@ func TestR1bScheduleOfferingsICSOAuthAndReviewEnrollment(t *testing.T) {
 	if tok2Rec.Code != 200 {
 		t.Fatalf("token 2 failed: %d %s", tok2Rec.Code, tok2Rec.Body.String())
 	}
-	var tok2 struct{ AccessToken string `json:"access_token"` }
+	var tok2 struct {
+		AccessToken string `json:"access_token"`
+	}
 	_ = json.Unmarshal(tok2Rec.Body.Bytes(), &tok2)
 	openSchedRec := bearerRequest(t, api, "open/schedule?school=east&term_id="+term.ID, tok2.AccessToken)
 	if openSchedRec.Code != 200 {
@@ -568,7 +575,10 @@ func TestR1bCatalogMergeMigratesScheduleAndHomepageTables(t *testing.T) {
 	srcTeacher, dstTeacher := teachers.Items[0], teachers.Items[1]
 	term := terms[0]
 
-	// Create offering, class, teacher assignment, and manual enrollment on srcCourse + srcTeacher.
+	// Isolate the merge from pre-populated demo sections.
+	if _, err := owner.Exec(t.Context(), "DELETE FROM core.term_courses WHERE school_id=$1", term.SchoolID); err != nil {
+		t.Fatal(err)
+	}
 	off := decode[catalog.TermOffering](t, root.do("POST", "admin/schools/east/terms/"+term.ID+"/offerings", fmt.Sprintf(`{"course_id":%q}`, srcCourse.ID), 200))
 	cls := decode[catalog.CourseClass](t, root.do("POST", "admin/schools/east/offerings/"+off.ID+"/classes", fmt.Sprintf(`{"class_code":"M1","name":"Merge Class","assignments":[{"teacher_id":%q,"role":"instructor"}]}`, srcTeacher.ID), 200))
 	member.do("POST", "me/enrollments", fmt.Sprintf(`{"school":"east","term_id":%q,"course_id":%q,"class_id":%q,"teacher_ids":[%q]}`, term.ID, srcCourse.ID, cls.ID, srcTeacher.ID), 200)
@@ -793,8 +803,8 @@ func TestR1bBatchModerationDuringTeacherCampusMove(t *testing.T) {
 
 	// Create a published mentor review for teacher and report it, plus file a teacher homepage complaint.
 	rev := decode[reviews.Review](t, f.member.do("POST", reviewList, fmt.Sprintf(
-		`{"kind":"mentor","target_kind":"teacher","target_id":%q,"term_id":%q,%s}`,
-		teacher.ID, f.terms[0].ID, sampleContent,
+		`{"kind":"mentor","target_kind":"teacher","target_id":%q,"body":"Mentor feedback"}`,
+		teacher.ID,
 	), 200))
 	f.root.do("POST", "reviews/"+rev.ShortCode+"/actions", `{"action":"report","reason":"review report","category":"spam"}`, 200)
 	var reviewReportTaskID string

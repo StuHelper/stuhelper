@@ -243,6 +243,8 @@ func (a *routes) scheduleRoutes() {
 		return &struct{}{}, catalogError(err)
 	})
 
+	appcore.Register(a.API, op("GET", "/api/v1/me/next-class-day", "getMyNextClassDay"), catalogContent(appcore.CacheNoStore), a.nextClassDay)
+
 	// 3. Personal weekly schedule & RFC 5545 .ics export.
 	appcore.Register(a.API, op("GET", "/api/v1/me/schedule", "getMySchedule"), memberProtected, func(ctx context.Context, in *struct {
 		School string `query:"school" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`

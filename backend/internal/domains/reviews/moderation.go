@@ -14,7 +14,7 @@ type Handler struct{}
 
 func (Handler) Module() string { return "reviews" }
 func (Handler) ContentKinds() []string {
-	return []string{"review", "review_reply", "review_append", "review_report", "review_edit_request", "review_delete_request", "review_appeal"}
+	return []string{"review", "review_reply", "review_append", "review_report", "review_edit_request", "review_delete_request", "review_withdraw_request", "review_appeal"}
 }
 
 func (Handler) LoadPreview(ctx context.Context, tx pgx.Tx, t moderation.Task) (moderation.Preview, error) {
@@ -97,12 +97,14 @@ func (Handler) ApplyDecision(ctx context.Context, tx pgx.Tx, t moderation.Task, 
 		return 0, "", ErrConflict
 	}
 	old := r.State
-	if old == "withdrawn" {
+	if old == "withdrawn" || old == "deleted" {
 		return 0, "", ErrConflict
 	}
 	switch d.Action {
 	case "approve":
 		switch t.ContentKind {
+		case "review_withdraw_request":
+			r.State = "withdrawn"
 		case "review_delete_request":
 			r.State = "removed"
 		case "review_edit_request":
@@ -141,7 +143,11 @@ func (Handler) ApplyDecision(ctx context.Context, tx pgx.Tx, t moderation.Task, 
 			r.ReasonCode = moderation.CategoryCode(t.Category)
 		}
 	}
-	if err = w.saveWithOrigin(ctx, r, old, t.ID, "moderation", ""); err != nil {
+	origin := "moderation"
+	if r.State == "withdrawn" {
+		origin = "withdraw"
+	}
+	if err = w.saveWithOrigin(ctx, r, old, t.ID, origin, ""); err != nil {
 		return 0, "", err
 	}
 	return r.Revision + 1, r.State, nil
@@ -156,7 +162,7 @@ func (h Handler) KindSpecs() []moderation.KindSpec {
 		case "review_report":
 			s.QuickApprove = "reject"
 			s.QuickReject = "hide"
-		case "review_delete_request":
+		case "review_delete_request", "review_withdraw_request":
 			s.QuickApprove = ""
 		case "review_edit_request":
 			s.ProposalMode = "replace"
@@ -182,7 +188,7 @@ func (Handler) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error {
 	if err := q.RemoveUserReviewAppends(ctx, uid); err != nil {
 		return err
 	}
-	if _, err := q.HideClosedTeacherReplies(ctx, uid); err != nil {
+	if err := q.HideClosedTeacherReplies(ctx, uid); err != nil {
 		return err
 	}
 	if err := q.WithdrawUserReviews(ctx, uid); err != nil {

@@ -10,14 +10,17 @@ TaskDetail _$TaskDetailFromJson(Map<String, dynamic> json) {
   $checkKeys(
     json,
     allowedKeys: const [
+      'appeal_decision_id',
       'campus',
       'category',
       'content_kind',
       'created_at',
       'decided_at',
       'decision_action',
+      'decision_id',
       'decision_reason',
       'id',
+      'messages',
       'module',
       'preview',
       'reason',
@@ -49,12 +52,14 @@ TaskDetail _$TaskDetailFromJson(Map<String, dynamic> json) {
       'updated_at',
     ],
     disallowNullValues: const [
+      'appeal_decision_id',
       'campus',
       'category',
       'content_kind',
       'created_at',
       'decided_at',
       'decision_action',
+      'decision_id',
       'decision_reason',
       'id',
       'module',
@@ -70,14 +75,21 @@ TaskDetail _$TaskDetailFromJson(Map<String, dynamic> json) {
     ],
   );
   return TaskDetail(
+    appealDecisionId: json['appeal_decision_id'] as String?,
     campus: json['campus'] as String,
     category: json['category'] as String,
     contentKind: json['content_kind'] as String,
     createdAt: TaskDetail._read_createdAt(json['created_at']),
     decidedAt: TaskDetail._read_decidedAt(json['decided_at']),
     decisionAction: json['decision_action'] as String,
+    decisionId: json['decision_id'] as String?,
     decisionReason: json['decision_reason'] as String,
     id: json['id'] as String,
+    messages: (json['messages'] as List<dynamic>?)
+        ?.map(
+          (e) => ModerationAppealMessage.fromJson(e as Map<String, dynamic>),
+        )
+        .toList(),
     module: json['module'] as String,
     preview: Preview.fromJson(json['preview'] as Map<String, dynamic>),
     reason: json['reason'] as String,
@@ -94,14 +106,17 @@ TaskDetail _$TaskDetailFromJson(Map<String, dynamic> json) {
 Map<String, dynamic> _$TaskDetailToJson(
   TaskDetail instance,
 ) => <String, dynamic>{
+  'appeal_decision_id': ?instance.appealDecisionId,
   'campus': instance.campus,
   'category': instance.category,
   'content_kind': instance.contentKind,
   'created_at': ?TaskDetail._write_createdAt(instance.createdAt),
   'decided_at': ?TaskDetail._write_decidedAt(instance.decidedAt),
   'decision_action': instance.decisionAction,
+  'decision_id': ?instance.decisionId,
   'decision_reason': instance.decisionReason,
   'id': instance.id,
+  'messages': ?instance.messages?.map((e) => e.toJson()).toList(),
   'module': instance.module,
   'preview': instance.preview.toJson(),
   'reason': instance.reason,

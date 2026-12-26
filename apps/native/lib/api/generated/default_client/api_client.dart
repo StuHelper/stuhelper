@@ -51,6 +51,8 @@ import 'models/admin_user_session.dart' as models show AdminUserSession;
 import 'models/appeal_detail.dart' show AppealDetail;
 import 'models/appeal_receipt.dart' show AppealReceipt;
 import 'models/append_account_appeal_request.dart' show AppendAccountAppealRequest;
+import 'models/append_moderation_appeal_message_request.dart'
+    show AppendModerationAppealMessageRequest;
 import 'models/append_my_feedback_message_request.dart' show AppendMyFeedbackMessageRequest;
 import 'models/archive_admin_legal_version_request.dart' show ArchiveAdminLegalVersionRequest;
 import 'models/authorize_decision_body.dart' show AuthorizeDecisionBody;
@@ -76,6 +78,8 @@ import 'models/community_receipt.dart' show CommunityReceipt;
 import 'models/community_request.dart' show CommunityRequest;
 import 'models/composer.dart' as models show Composer;
 import 'models/confirm_legal_reading_request.dart' show ConfirmLegalReadingRequest;
+import 'models/content_policy_decision.dart' show ContentPolicyDecision;
+import 'models/content_policy_entry.dart' show ContentPolicyEntry;
 import 'models/course_class.dart' show CourseClass;
 import 'models/course_detail.dart' show CourseDetail;
 import 'models/course_item.dart' show CourseItem;
@@ -109,6 +113,8 @@ import 'models/decide_input_body.dart' show DecideInputBody;
 import 'models/decide_request_body.dart' show DecideRequestBody;
 import 'models/decision_page.dart' show DecisionPage;
 import 'models/decision_receipt.dart' show DecisionReceipt;
+import 'models/delete_moderation_rule_request.dart' show DeleteModerationRuleRequest;
+import 'models/delete_moderation_term_request.dart' show DeleteModerationTermRequest;
 import 'models/deletion_notice.dart' show DeletionNotice;
 import 'models/deletion_notice_page.dart' as models show DeletionNoticePage;
 import 'models/department.dart' show Department;
@@ -195,12 +201,15 @@ import 'models/member_feedback_detail.dart' show MemberFeedbackDetail;
 import 'models/member_feedback_page.dart' show MemberFeedbackPage;
 import 'models/merge_input_body.dart' show MergeInputBody;
 import 'models/meta.dart' show Meta;
+import 'models/moderation_message_receipt.dart' show ModerationMessageReceipt;
+import 'models/moderation_policy_value.dart' show ModerationPolicyValue;
 import 'models/moderation_summary.dart' show ModerationSummary;
 import 'models/my_teacher_homepage_request_item.dart' as models show MyTeacherHomepageRequestItem;
 import 'models/new_comment.dart' show NewComment;
 import 'models/new_draft.dart' show NewDraft;
 import 'models/new_post.dart' show NewPost;
 import 'models/new_review.dart' show NewReview;
+import 'models/next_class_day.dart' show NextClassDay;
 import 'models/notification_page.dart' as models show NotificationPage;
 import 'models/notification_preferences.dart' show NotificationPreferences;
 import 'models/notification_preferences_input_body.dart' show NotificationPreferencesInputBody;
@@ -246,6 +255,7 @@ import 'models/popular_response.dart' as models show PopularResponse;
 import 'models/preview_admin_legal_version_request.dart'
     as models
     show PreviewAdminLegalVersionRequest;
+import 'models/preview_moderation_policy_request.dart' show PreviewModerationPolicyRequest;
 import 'models/preview_o_auth_authorize_code_challenge_method.dart'
     as models
     show PreviewOAuthAuthorizeCodeChallengeMethod;
@@ -267,6 +277,7 @@ import 'models/put_admin_teacher_homepage_controls_request.dart'
 import 'models/put_timetable_body.dart' show PutTimetableBody;
 import 'models/reading_status.dart' show ReadingStatus;
 import 'models/reason_input.dart' as models show ReasonInput;
+import 'models/reassign_input_body.dart' show ReassignInputBody;
 import 'models/receipt.dart' show Receipt;
 import 'models/recent_course.dart' as models show RecentCourse;
 import 'models/refresh_input_body.dart' show RefreshInputBody;
@@ -355,6 +366,8 @@ import 'models/update_admin_teacher_homepage_site_request.dart'
 import 'models/update_course_class_body.dart' show UpdateCourseClassBody;
 import 'models/update_group_body.dart' show UpdateGroupBody;
 import 'models/update_member_body.dart' show UpdateMemberBody;
+import 'models/update_moderation_rule_request.dart' show UpdateModerationRuleRequest;
+import 'models/update_moderation_term_request.dart' show UpdateModerationTermRequest;
 import 'models/update_o_auth_app_body.dart' show UpdateOAuthAppBody;
 import 'models/update_screening_input_body.dart' show UpdateScreeningInputBody;
 import 'models/update_search_heat_weights_request.dart' show UpdateSearchHeatWeightsRequest;
@@ -423,6 +436,12 @@ abstract class ApiClient {
     String? campus,
     String? module,
     String? groupId,
+    String? actor,
+    String? action,
+    String? targetType,
+    String? targetId,
+    String? from,
+    String? until,
     String? cursor,
   }) async {
     final _options = (options ?? Options()).copyWith(
@@ -439,6 +458,12 @@ abstract class ApiClient {
         if (campus != null) "campus": campus,
         if (module != null) "module": module,
         if (groupId != null) "group_id": groupId,
+        if (actor != null) "actor": actor,
+        if (action != null) "action": action,
+        if (targetType != null) "target_type": targetType,
+        if (targetId != null) "target_id": targetId,
+        if (from != null) "from": from,
+        if (until != null) "until": until,
         if (cursor != null) "cursor": cursor,
       },
       cancelToken: cancelToken,
@@ -455,6 +480,12 @@ abstract class ApiClient {
     @Query('campus') String? campus,
     @Query('module') String? module,
     @Query('group_id') String? groupId,
+    @Query('actor') String? actor,
+    @Query('action') String? action,
+    @Query('target_type') String? targetType,
+    @Query('target_id') String? targetId,
+    @Query('from') String? from,
+    @Query('until') String? until,
     @Query('cursor') String? cursor,
   });
   Future<List<BindingView>?> bindings({
@@ -1582,6 +1613,340 @@ abstract class ApiClient {
     );
   }
 
+  Future<ContentPolicyDecision> _previewModerationPolicyWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String schoolScope,
+    required PreviewModerationPolicyRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/moderation/policies/" + schoolScope.toString() + "/preview",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return ContentPolicyDecision.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/admin/moderation/policies/{school_scope}/preview')
+  @Headers({'Content-Type': 'application/json'})
+  Future<ContentPolicyDecision> previewModerationPolicy({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school_scope') required String schoolScope,
+    @Body() required PreviewModerationPolicyRequest body,
+  });
+  Future<List<ContentPolicyEntry>?> listModerationRules({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String schoolScope,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(schoolScope))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/moderation/policies/" + Uri.encodeComponent(schoolScope) + "/rules",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return response.data == null
+        ? null
+        : (response.data as List<Object?>)
+              .map((item) => ContentPolicyEntry.fromJson(item as Map<String, Object?>))
+              .toList();
+  }
+
+  Future<ContentPolicyEntry> _createModerationRuleWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String schoolScope,
+    required String idempotencyKey,
+    required ModerationPolicyValue body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/moderation/policies/" + schoolScope.toString() + "/rules",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return ContentPolicyEntry.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/admin/moderation/policies/{school_scope}/rules')
+  @Headers({'Content-Type': 'application/json'})
+  Future<ContentPolicyEntry> createModerationRule({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school_scope') required String schoolScope,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required ModerationPolicyValue body,
+  });
+  Future<ContentPolicyEntry> _updateModerationRuleWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String schoolScope,
+    required String idempotencyKey,
+    required String id,
+    required UpdateModerationRuleRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "PUT",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/moderation/policies/" + schoolScope.toString() + "/rules/" + id.toString(),
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return ContentPolicyEntry.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @PUT('/api/v1/admin/moderation/policies/{school_scope}/rules/{id}')
+  @Headers({'Content-Type': 'application/json'})
+  Future<ContentPolicyEntry> updateModerationRule({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school_scope') required String schoolScope,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Path('id') required String id,
+    @Body() required UpdateModerationRuleRequest body,
+  });
+  Future<ContentPolicyEntry> _deleteModerationRuleWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String schoolScope,
+    required String idempotencyKey,
+    required String id,
+    required DeleteModerationRuleRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "DELETE",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/moderation/policies/" + schoolScope.toString() + "/rules/" + id.toString(),
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return ContentPolicyEntry.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @DELETE('/api/v1/admin/moderation/policies/{school_scope}/rules/{id}')
+  @Headers({'Content-Type': 'application/json'})
+  Future<ContentPolicyEntry> deleteModerationRule({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school_scope') required String schoolScope,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Path('id') required String id,
+    @Body() required DeleteModerationRuleRequest body,
+  });
+  Future<List<ContentPolicyEntry>?> listModerationTerms({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String schoolScope,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(schoolScope))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/moderation/policies/" + Uri.encodeComponent(schoolScope) + "/terms",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return response.data == null
+        ? null
+        : (response.data as List<Object?>)
+              .map((item) => ContentPolicyEntry.fromJson(item as Map<String, Object?>))
+              .toList();
+  }
+
+  Future<ContentPolicyEntry> _createModerationTermWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String schoolScope,
+    required String idempotencyKey,
+    required ModerationPolicyValue body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/moderation/policies/" + schoolScope.toString() + "/terms",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return ContentPolicyEntry.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/admin/moderation/policies/{school_scope}/terms')
+  @Headers({'Content-Type': 'application/json'})
+  Future<ContentPolicyEntry> createModerationTerm({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school_scope') required String schoolScope,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required ModerationPolicyValue body,
+  });
+  Future<ContentPolicyEntry> _updateModerationTermWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String schoolScope,
+    required String idempotencyKey,
+    required String id,
+    required UpdateModerationTermRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "PUT",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/moderation/policies/" + schoolScope.toString() + "/terms/" + id.toString(),
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return ContentPolicyEntry.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @PUT('/api/v1/admin/moderation/policies/{school_scope}/terms/{id}')
+  @Headers({'Content-Type': 'application/json'})
+  Future<ContentPolicyEntry> updateModerationTerm({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school_scope') required String schoolScope,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Path('id') required String id,
+    @Body() required UpdateModerationTermRequest body,
+  });
+  Future<ContentPolicyEntry> _deleteModerationTermWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String schoolScope,
+    required String idempotencyKey,
+    required String id,
+    required DeleteModerationTermRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "DELETE",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/moderation/policies/" + schoolScope.toString() + "/terms/" + id.toString(),
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return ContentPolicyEntry.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @DELETE('/api/v1/admin/moderation/policies/{school_scope}/terms/{id}')
+  @Headers({'Content-Type': 'application/json'})
+  Future<ContentPolicyEntry> deleteModerationTerm({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school_scope') required String schoolScope,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Path('id') required String id,
+    @Body() required DeleteModerationTermRequest body,
+  });
   Future<ModerationSummary> _moderationSummaryWithOptions({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -2426,6 +2791,45 @@ abstract class ApiClient {
     @Path('id') required String id,
     @Header('Idempotency-Key') required String idempotencyKey,
     @Body() required DecideInputBody body,
+  });
+  Future<Review> _reassignReviewWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+    required String idempotencyKey,
+    required ReassignInputBody body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/reviews/" + id.toString() + "/reassign",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return Review.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/admin/reviews/{id}/reassign')
+  @Headers({'Content-Type': 'application/json'})
+  Future<Review> reassignReview({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('id') required String id,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required ReassignInputBody body,
   });
   Future<List<RolesRow>?> roles({
     Map<String, Object?> extra = const {},
@@ -7657,6 +8061,34 @@ abstract class ApiClient {
     @Query('cursor') String? cursor,
     @Query('limit') int? limit,
   });
+  Future<NextClassDay> _getMyNextClassDayWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/me/next-class-day",
+      options: _options,
+      queryParameters: <String, Object?>{"school": school},
+      cancelToken: cancelToken,
+    );
+    return NextClassDay.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/me/next-class-day')
+  Future<NextClassDay> getMyNextClassDay({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Query('school') required String school,
+  });
   Future<List<models.AuthorizedGrant>?> listMyOAuthGrants({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -7813,6 +8245,30 @@ abstract class ApiClient {
               .toList();
   }
 
+  Future<void> _clearRecentCoursesWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "DELETE",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    await _transport.request<dynamic>(
+      "/api/v1/me/recent-courses",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+  }
+
+  @DELETE('/api/v1/me/recent-courses')
+  Future<void> clearRecentCourses({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+  });
   Future<ResourcesPage> _myResourcesWithOptions({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -8289,6 +8745,45 @@ abstract class ApiClient {
     @CancelRequest() CancelToken? cancelToken,
     Options? options,
     @Path('id') required String id,
+  });
+  Future<ModerationMessageReceipt> _appendModerationAppealMessageWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+    required String idempotencyKey,
+    required AppendModerationAppealMessageRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/moderation/appeals/" + id.toString() + "/messages",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return ModerationMessageReceipt.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/moderation/appeals/{id}/messages')
+  @Headers({'Content-Type': 'application/json'})
+  Future<ModerationMessageReceipt> appendModerationAppealMessage({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('id') required String id,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required AppendModerationAppealMessageRequest body,
   });
   Future<models.NotificationPage> listNotifications({
     Map<String, Object?> extra = const {},
@@ -11154,6 +11649,12 @@ class _ApiClientWithOptions extends _ApiClient {
     String? campus,
     String? module,
     String? groupId,
+    String? actor,
+    String? action,
+    String? targetType,
+    String? targetId,
+    String? from,
+    String? until,
     String? cursor,
   }) {
     return options == null
@@ -11165,6 +11666,12 @@ class _ApiClientWithOptions extends _ApiClient {
             campus: campus,
             module: module,
             groupId: groupId,
+            actor: actor,
+            action: action,
+            targetType: targetType,
+            targetId: targetId,
+            from: from,
+            until: until,
             cursor: cursor,
           )
         : _auditLogsWithOptions(
@@ -11175,6 +11682,12 @@ class _ApiClientWithOptions extends _ApiClient {
             campus: campus,
             module: module,
             groupId: groupId,
+            actor: actor,
+            action: action,
+            targetType: targetType,
+            targetId: targetId,
+            from: from,
+            until: until,
             cursor: cursor,
           );
   }
@@ -11552,6 +12065,211 @@ class _ApiClientWithOptions extends _ApiClient {
             cancelToken: cancelToken,
             options: options,
             key: key,
+            body: body,
+          );
+  }
+
+  @override
+  Future<ContentPolicyDecision> previewModerationPolicy({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String schoolScope,
+    required PreviewModerationPolicyRequest body,
+  }) {
+    return options == null
+        ? super.previewModerationPolicy(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            schoolScope: schoolScope,
+            body: body,
+          )
+        : _previewModerationPolicyWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            schoolScope: schoolScope,
+            body: body,
+          );
+  }
+
+  @override
+  Future<ContentPolicyEntry> createModerationRule({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String schoolScope,
+    required String idempotencyKey,
+    required ModerationPolicyValue body,
+  }) {
+    return options == null
+        ? super.createModerationRule(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            schoolScope: schoolScope,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _createModerationRuleWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            schoolScope: schoolScope,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
+  Future<ContentPolicyEntry> updateModerationRule({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String schoolScope,
+    required String idempotencyKey,
+    required String id,
+    required UpdateModerationRuleRequest body,
+  }) {
+    return options == null
+        ? super.updateModerationRule(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            schoolScope: schoolScope,
+            idempotencyKey: idempotencyKey,
+            id: id,
+            body: body,
+          )
+        : _updateModerationRuleWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            schoolScope: schoolScope,
+            idempotencyKey: idempotencyKey,
+            id: id,
+            body: body,
+          );
+  }
+
+  @override
+  Future<ContentPolicyEntry> deleteModerationRule({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String schoolScope,
+    required String idempotencyKey,
+    required String id,
+    required DeleteModerationRuleRequest body,
+  }) {
+    return options == null
+        ? super.deleteModerationRule(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            schoolScope: schoolScope,
+            idempotencyKey: idempotencyKey,
+            id: id,
+            body: body,
+          )
+        : _deleteModerationRuleWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            schoolScope: schoolScope,
+            idempotencyKey: idempotencyKey,
+            id: id,
+            body: body,
+          );
+  }
+
+  @override
+  Future<ContentPolicyEntry> createModerationTerm({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String schoolScope,
+    required String idempotencyKey,
+    required ModerationPolicyValue body,
+  }) {
+    return options == null
+        ? super.createModerationTerm(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            schoolScope: schoolScope,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _createModerationTermWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            schoolScope: schoolScope,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
+  Future<ContentPolicyEntry> updateModerationTerm({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String schoolScope,
+    required String idempotencyKey,
+    required String id,
+    required UpdateModerationTermRequest body,
+  }) {
+    return options == null
+        ? super.updateModerationTerm(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            schoolScope: schoolScope,
+            idempotencyKey: idempotencyKey,
+            id: id,
+            body: body,
+          )
+        : _updateModerationTermWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            schoolScope: schoolScope,
+            idempotencyKey: idempotencyKey,
+            id: id,
+            body: body,
+          );
+  }
+
+  @override
+  Future<ContentPolicyEntry> deleteModerationTerm({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String schoolScope,
+    required String idempotencyKey,
+    required String id,
+    required DeleteModerationTermRequest body,
+  }) {
+    return options == null
+        ? super.deleteModerationTerm(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            schoolScope: schoolScope,
+            idempotencyKey: idempotencyKey,
+            id: id,
+            body: body,
+          )
+        : _deleteModerationTermWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            schoolScope: schoolScope,
+            idempotencyKey: idempotencyKey,
+            id: id,
             body: body,
           );
   }
@@ -11942,6 +12660,34 @@ class _ApiClientWithOptions extends _ApiClient {
             body: body,
           )
         : _moderateReviewWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            id: id,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
+  Future<Review> reassignReview({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+    required String idempotencyKey,
+    required ReassignInputBody body,
+  }) {
+    return options == null
+        ? super.reassignReview(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            id: id,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _reassignReviewWithOptions(
             extra: extra,
             cancelToken: cancelToken,
             options: options,
@@ -15012,6 +15758,28 @@ class _ApiClientWithOptions extends _ApiClient {
   }
 
   @override
+  Future<NextClassDay> getMyNextClassDay({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+  }) {
+    return options == null
+        ? super.getMyNextClassDay(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+          )
+        : _getMyNextClassDayWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+          );
+  }
+
+  @override
   Future<CommunityPageCommunityComment> myModeratedComments({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -15037,6 +15805,17 @@ class _ApiClientWithOptions extends _ApiClient {
             limit: limit,
             cursor: cursor,
           );
+  }
+
+  @override
+  Future<void> clearRecentCourses({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+  }) {
+    return options == null
+        ? super.clearRecentCourses(extra: extra, cancelToken: cancelToken, options: options)
+        : _clearRecentCoursesWithOptions(extra: extra, cancelToken: cancelToken, options: options);
   }
 
   @override
@@ -15320,6 +16099,34 @@ class _ApiClientWithOptions extends _ApiClient {
             cancelToken: cancelToken,
             options: options,
             id: id,
+          );
+  }
+
+  @override
+  Future<ModerationMessageReceipt> appendModerationAppealMessage({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+    required String idempotencyKey,
+    required AppendModerationAppealMessageRequest body,
+  }) {
+    return options == null
+        ? super.appendModerationAppealMessage(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            id: id,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _appendModerationAppealMessageWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            id: id,
+            idempotencyKey: idempotencyKey,
+            body: body,
           );
   }
 

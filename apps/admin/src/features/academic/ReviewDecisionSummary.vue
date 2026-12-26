@@ -80,7 +80,7 @@ const historyQuery = useScopedQuery(
           data-testid="review-history-item"
         >
           <div class="mb-1 flex items-center justify-between text-xs text-muted-foreground">
-            <span>v{{ snap.revision }} · {{ snap.change_origin }}</span>
+            <span>v{{ snap.revision }} · {{ t(`page.moderation.changeOrigin.${snap.change_origin}`) }}</span>
             <span>{{ format.dateTime(snap.created_at) }}</span>
           </div>
           <h4 v-if="snap.title" class="mb-1 text-sm font-semibold">{{ snap.title }}</h4>

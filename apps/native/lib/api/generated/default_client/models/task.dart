@@ -9,12 +9,14 @@ part 'task.g.dart';
 @JsonSerializable(explicitToJson: true, includeIfNull: true, disallowUnrecognizedKeys: true)
 class Task {
   const Task({
+    this.appealDecisionId,
     required this.campus,
     required this.category,
     required this.contentKind,
     required this.createdAt,
     this.decidedAt,
     required this.decisionAction,
+    this.decisionId,
     required this.decisionReason,
     required this.id,
     required this.module,
@@ -29,6 +31,9 @@ class Task {
   });
 
   factory Task.fromJson(Map<String, Object?> json) => _$TaskFromJson(json);
+
+  @JsonKey(name: "appeal_decision_id", disallowNullValue: true, includeIfNull: false)
+  final String? appealDecisionId;
 
   @JsonKey(required: true, disallowNullValue: true)
   final String campus;
@@ -59,6 +64,9 @@ class Task {
 
   @JsonKey(name: "decision_action", required: true, disallowNullValue: true)
   final String decisionAction;
+
+  @JsonKey(name: "decision_id", disallowNullValue: true, includeIfNull: false)
+  final String? decisionId;
 
   @JsonKey(name: "decision_reason", required: true, disallowNullValue: true)
   final String decisionReason;

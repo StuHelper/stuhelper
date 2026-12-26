@@ -11,9 +11,9 @@ export const reviewModeration: DirectModerationAdapter = {
     entry.signed ? undefined : '/api/v1/admin/reviews/' + entry.id + '/author-reveal',
   summary: defineAsyncComponent(() => import('./ReviewDecisionSummary.vue')),
   kinds: ['course', 'mentor', 'reply'],
-  states: ['pending', 'published', 'flagged', 'hidden', 'removed', 'withdrawn'],
+  states: ['pending', 'published', 'flagged', 'hidden', 'removed', 'withdrawn', 'deleted'],
   actions(current) {
-    if (current.state === 'withdrawn') return []
+    if (current.state === 'withdrawn' || current.state === 'deleted') return []
     const values: Decision['action'][] = []
     if (current.state === 'pending' || current.state === 'flagged') values.push('approve', 'reject')
     if (current.state === 'published') {

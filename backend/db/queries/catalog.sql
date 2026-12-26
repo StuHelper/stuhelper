@@ -170,8 +170,8 @@ WITH school AS (
                WHEN 'recommend' THEN score ELSE 0 END AS metric
     FROM core.teachers t JOIN school s ON s.id=t.school_id
     LEFT JOIN core.review_target_stats stats ON stats.target_kind='teacher' AND stats.target_id=t.id
-    CROSS JOIN LATERAL (SELECT CASE WHEN stats.review_count > 0 AND stats.review_count >= @minimum_reviews::int
-                THEN stats.recommendation_sum::float8/stats.review_count ELSE 0 END AS score) rating
+    CROSS JOIN LATERAL (SELECT CASE WHEN stats.rated_count > 0 AND stats.rated_count >= @minimum_reviews::int
+                THEN stats.recommendation_sum::float8/stats.rated_count ELSE 0 END AS score) rating
     LEFT JOIN core.campuses p ON p.id=t.campus_id
     WHERE ((NOT @admin::bool AND t.status='active') OR (@admin::bool AND (@status::text IN ('','all') OR t.status = @status)))
       AND (@teacher_id::text='' OR t.id=nullif(@teacher_id,'')::uuid)
@@ -212,6 +212,7 @@ SELECT jsonb_build_object(
                  AND (
                      (
                          ctrl.override_photo_asset_id IS NOT NULL
+                         AND NOT EXISTS (SELECT FROM core.media_assets a WHERE a.id=ctrl.override_photo_asset_id AND a.sha256=ANY(al.excluded_photo_sha256s))
                          AND (
                              coalesce(ctrl.independent, false)
                              OR EXISTS (
@@ -228,6 +229,7 @@ SELECT jsonb_build_object(
                              SELECT 1 FROM core.teacher_homepage_profiles hp
                              LEFT JOIN core.teacher_homepage_match_decisions hmd ON hmd.school_id = hp.school_id AND hmd.profile_id = hp.id
                              WHERE hp.school_id = t.school_id AND hp.present AND hp.photo_asset_id IS NOT NULL
+                               AND NOT EXISTS (SELECT FROM core.media_assets a WHERE a.id=hp.photo_asset_id AND a.sha256=ANY(al.excluded_photo_sha256s))
                                AND ((hmd.action = 'bind' AND hmd.teacher_id = t.id) OR (hmd.profile_id IS NULL AND hp.auto_teacher_id = t.id))
                          )
                      )
@@ -557,3 +559,60 @@ JOIN core.courses c ON c.id = r.course_id
 WHERE r.school_slug = sqlc.arg(school)::text AND pr.target_kind = 'resource'
 ORDER BY pr.score DESC, pr.target_id ASC
 LIMIT sqlc.arg(page_size)::int;
+
+-- name: DetachExcludedTeacherPhotos :many
+WITH profiles AS (
+    UPDATE core.teacher_homepage_profiles p SET photo_asset_id=NULL,photo_width=NULL,photo_height=NULL,
+        revision=p.revision+1,updated_at=now()
+    FROM core.media_assets a WHERE p.school_id = sqlc.arg(sid)::text::uuid AND p.photo_asset_id=a.id AND a.sha256=ANY(sqlc.arg(hashes)::text[])
+    RETURNING a.target_id
+), overrides AS (
+    UPDATE core.teacher_homepage_controls c SET override_photo_asset_id=NULL,override_photo_width=NULL,override_photo_height=NULL,
+        revision=c.revision+1,updated_at=now(),updated_by = sqlc.arg(uid)::text::uuid
+    FROM core.media_assets a WHERE c.school_id = sqlc.arg(sid)::text::uuid AND c.override_photo_asset_id=a.id AND a.sha256=ANY(sqlc.arg(hashes)::text[])
+    RETURNING a.target_id
+), requests AS (
+    DELETE FROM core.teacher_homepage_request_assets ra USING core.media_assets a,platform.moderation_tasks t
+    WHERE t.id=ra.task_id AND t.school_id=sqlc.arg(sid)::text::uuid AND a.id=ra.media_asset_id
+      AND a.sha256=ANY(sqlc.arg(hashes)::text[])
+    RETURNING ra.task_id AS target_id
+)
+SELECT target_id::text AS target FROM profiles UNION SELECT target_id::text FROM overrides
+UNION SELECT target_id::text FROM requests;
+
+-- name: TeacherPhotoExcluded :one
+SELECT EXISTS(SELECT FROM core.media_assets a JOIN core.teacher_homepage_allowlists l ON l.school_id = sqlc.arg(sid)::text::uuid
+    WHERE a.id = sqlc.arg(asset)::text::uuid AND a.sha256=ANY(l.excluded_photo_sha256s))::bool AS excluded;
+
+-- name: SeedCatalogOfferings :exec
+WITH offerings AS (
+    INSERT INTO core.term_courses(school_id,term_id,course_id)
+    SELECT c.school_id,t.id,c.id FROM core.courses c JOIN core.terms t ON t.school_id=c.school_id
+    WHERE c.school_id = sqlc.arg(sid)::text::uuid RETURNING id,school_id,course_id
+), classes AS (
+    INSERT INTO core.course_classes(school_id,term_course_id,name)
+    SELECT school_id,id,'Demo section' FROM offerings RETURNING id,school_id,term_course_id
+)
+INSERT INTO core.class_assignments(school_id,class_id,teacher_id)
+SELECT c.school_id,c.id,ct.teacher_id FROM classes c JOIN offerings o ON o.id=c.term_course_id
+JOIN core.course_teachers ct ON ct.course_id=o.course_id;
+
+-- name: ShareHomepageSchools :exec
+SELECT id FROM core.schools WHERE id IN (
+    SELECT school_id FROM core.teachers WHERE id=ANY(sqlc.arg(ids)::text[]::uuid[])
+) ORDER BY id FOR SHARE;
+
+-- name: NextClassEnrollmentIDs :many
+-- A retained snapshot is not proof that the current provider still permits display.
+SELECT e.id::text FROM core.user_enrollments e
+JOIN core.terms t ON t.id=e.term_id AND t.status='active'
+LEFT JOIN core.timetables tb ON tb.term_id=t.id AND tb.school_id=e.school_id
+WHERE e.school_id=sqlc.arg(sid)::text::uuid AND e.user_id=sqlc.arg(uid)::text::uuid AND e.active
+ AND t.ends_on >= (now() AT TIME ZONE coalesce(tb.timezone,'UTC'))::date
+ AND (e.source='manual' OR (e.source_id=sqlc.arg(provider)::text AND e.source_revision=sqlc.arg(revision)::bigint
+      AND e.external_ref=ANY(sqlc.arg(refs)::text[])))
+ AND (e.class_id IS NULL OR EXISTS (
+     SELECT FROM core.course_classes cc JOIN core.term_courses tc ON tc.id=cc.term_course_id
+     WHERE cc.id=e.class_id AND cc.status='active' AND tc.status='active'
+       AND tc.course_id=e.course_id AND tc.term_id=e.term_id
+ ));

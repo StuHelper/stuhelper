@@ -14,7 +14,7 @@ it('reuses a lost draft creation receipt without duplicating the draft', async (
     if (r.url.endsWith('/me/review-drafts/only')) {
       return Response.json({ id: 'only', revision: 2, payload: { body: 'new version' } })
     }
-    if (r.method === 'GET') return Response.json({ terms: [], teachers: [] })
+    if (r.method === 'GET') return Response.json({ terms: [], teachers: [], term_teacher_ids: {} })
     const key = r.headers.get('Idempotency-Key')
     if (!key) throw new Error('missing key')
     drafts.add(key)
@@ -104,7 +104,7 @@ it('keeps same-principal edits but erases the profile if a subsequent recheck fa
 it('unlocks a canceled publication but keeps a lost receipt available for retry', async () => {
   const keys: string[] = []
   vi.stubGlobal('fetch', async (req: Request) => {
-    if (req.method === 'GET') return Response.json({ terms: [], teachers: [] })
+    if (req.method === 'GET') return Response.json({ terms: [], teachers: [], term_teacher_ids: {} })
     keys.push(req.headers.get('Idempotency-Key')!)
     if (keys.length === 1) throw new DOMException('Canceled', 'AbortError')
     throw new TypeError('response lost')
@@ -189,7 +189,7 @@ it('retains canonical teachers after saving and keeping local draft text on a co
         payload: { body: 'remote', teacher_ids: ['third'] },
       })
     }
-    if (request.method === 'GET') return Response.json({ terms: [], teachers: [] })
+    if (request.method === 'GET') return Response.json({ terms: [], teachers: [], term_teacher_ids: {} })
     const body = await request.json()
     requests.push(body.payload.teacher_ids)
     if (requests.length === 2) return new Response(null, { status: 409 })
@@ -244,7 +244,7 @@ it('preserves intentional local teacher changes and clears across 409 conflicts 
         payload: { body: 'remote text', teacher_ids: ['teacher-A'] },
       })
     }
-    if (request.method === 'GET') return Response.json({ terms: [], teachers: [] })
+    if (request.method === 'GET') return Response.json({ terms: [], teachers: [], term_teacher_ids: {} })
     const body = await request.json()
     requests.push(body.payload.teacher_ids)
     if (requests.length === 1 || requests.length === 3) return new Response(null, { status: 409 })

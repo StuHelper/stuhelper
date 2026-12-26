@@ -26,7 +26,9 @@ Widget reviewTile(
     caption: [
       [
         r.author?.displayName ?? c.tr('academic.author.anonymous'),
-        r.termName,
+        if (r.teacherReply && r.showTeacherBadge)
+          c.tr('academic.review.officialTeacherReply'),
+        if (r.termName.isNotEmpty) r.termName,
         ...r.teacherNames,
         if (r.kind == ReviewKind.course && r.enrollmentStatus != null)
           c.tr(
@@ -74,9 +76,11 @@ Widget reviewTile(
                 multiline: true,
               ),
               SwitchListTile(
-                title: Text(c.tr('academic.editor.signed')),
-                value: signed,
-                onChanged: (v) => set(() => signed = v),
+                title: Text(c.tr(r.canTeacherReply
+                    ? 'academic.editor.officialTeacherReply'
+                    : 'academic.editor.signed')),
+                value: r.canTeacherReply || signed,
+                onChanged: r.canTeacherReply ? null : (v) => set(() => signed = v),
               ),
               Run(c.tr('common.submit'), () async {
                 await api.replyToReview(
@@ -84,7 +88,8 @@ Widget reviewTile(
                   idempotencyKey: nonce(),
                   body: ReviewReply(
                     body: body,
-                    signed: signed,
+                    signed: r.canTeacherReply || signed,
+                    teacherReply: r.canTeacherReply,
                     parentId: r.kind == ReviewKind.reply ? r.id : null,
                   ),
                 );

@@ -116,7 +116,9 @@ SELECT x.title,x.body,x.state,x.short_code,x.anonymous,core.join_text(x.tags)::t
     AND s.slug=sqlc.arg(school)::text AND coalesce(c.slug,'')=sqlc.arg(campus)::text;
 
 -- name: TransitionCommunityPost :exec
-UPDATE core.community_posts SET state=sqlc.arg(state)::text,revision=revision+1,updated_at=now(),published_at=CASE
+UPDATE core.community_posts SET state=sqlc.arg(state)::text,revision=revision+1,updated_at=now(),
+    removed_at=CASE WHEN sqlc.arg(state)::text='removed' THEN coalesce(removed_at,now()) END,
+    published_at=CASE
     WHEN sqlc.arg(state)::text='published' THEN coalesce(published_at,now()) ELSE published_at END WHERE id=sqlc.arg(id)::text::uuid;
 
 -- name: PreviewCommunityComment :one
@@ -604,3 +606,19 @@ SELECT (to_jsonb(x)-'author_id'||jsonb_build_object('school',s.slug,'campus',coa
  AND (sqlc.arg(linked_id)::text='' OR p.linked_id=nullif(sqlc.arg(linked_id)::text,'')::uuid)
 
  AND (sqlc.arg(last_id)::text='' OR x.id>nullif(sqlc.arg(last_id)::text,'')::uuid) ORDER BY x.id ASC LIMIT sqlc.arg(page_size)::int;
+
+-- name: LockExpiredCommunityImages :many
+SELECT p.id::text AS id FROM core.community_posts p
+WHERE p.state='removed' AND p.removed_at<=now()-sqlc.arg(retention)::interval
+  AND EXISTS (SELECT FROM core.community_post_images i WHERE i.post_id=p.id)
+  AND NOT EXISTS (SELECT FROM platform.moderation_tasks t WHERE t.module='community'
+    AND t.target_id=p.id AND t.content_kind='community_post_appeal' AND t.state='waiting')
+ORDER BY p.removed_at,p.id LIMIT sqlc.arg(batch_size) FOR UPDATE OF p SKIP LOCKED;
+
+-- Check again in a new statement snapshot after taking the same post locks as appeals.
+-- name: DetachExpiredCommunityImages :many
+DELETE FROM core.community_post_images i
+WHERE i.post_id=ANY(sqlc.arg(ids)::text[]::uuid[])
+  AND NOT EXISTS (SELECT FROM platform.moderation_tasks t WHERE t.module='community'
+    AND t.target_id=i.post_id AND t.content_kind='community_post_appeal' AND t.state='waiting')
+RETURNING i.post_id::text;

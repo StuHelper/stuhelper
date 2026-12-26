@@ -33,7 +33,6 @@ const props = withDefaults(
     focused?: boolean
     answers?: string
     focusReply?: string
-    lowScoreThreshold?: number
   }>(),
   {
     appendable: false,
@@ -44,7 +43,6 @@ const props = withDefaults(
     focused: false,
     answers: '',
     focusReply: undefined,
-    lowScoreThreshold: -10,
   },
 )
 const emit = defineEmits<{ updated: [review: Review]; removed: [id: string]; reply: [review: Review] }>()
@@ -110,10 +108,7 @@ const overflowing = useOverflow(bodyElement, {
 
 // Votes show as one number: agreements minus disagreements, which can be negative.
 const score = computed(() => props.review.upvotes - props.review.downvotes)
-// Low-score dimming threshold comes from server policy (falling back to -10 when omitted).
-const disputed = computed(
-  () => props.review.state === 'published' && score.value <= props.lowScoreThreshold,
-)
+const disputed = computed(() => props.review.folded)
 // In a list, replies are written in the card, opened only by its "reply" button.
 const composing = ref(false)
 </script>
@@ -146,7 +141,7 @@ const composing = ref(false)
         </h3>
         <p class="review-byline">
           <bdi class="review-name">{{ authorName(review) }}</bdi>
-          <StatusTag v-if="review.teacher_reply" tone="info">
+          <StatusTag v-if="review.teacher_reply && review.show_teacher_badge" tone="info">
             {{ t('academic.review.officialTeacherReply') }}
           </StatusTag>
           <StatusTag v-if="review.featured" tone="success">
@@ -236,7 +231,7 @@ const composing = ref(false)
       </small>
     </section>
     <form
-      v-if="appendable && review.mine && isRoot && published"
+      v-if="appendable && review.mine && isRoot && published && !editCountdownText"
       class="review-followup review-followup-form"
       @submit.prevent="act({ action: 'append', body: appendBody.trim() })"
     >

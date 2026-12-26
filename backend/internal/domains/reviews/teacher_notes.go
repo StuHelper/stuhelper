@@ -39,6 +39,9 @@ type TeacherNoteBody struct {
 }
 
 type ReviewHistoryEntry struct {
+	TargetID         string    `json:"target_id,omitempty" format:"uuid"`
+	TermID           string    `json:"term_id,omitempty" format:"uuid"`
+	TeacherIDs       []string  `json:"teacher_ids" nullable:"false"`
 	ReviewID         string    `json:"review_id" format:"uuid"`
 	Revision         int32     `json:"revision"`
 	Title            string    `json:"title"`
@@ -49,7 +52,7 @@ type ReviewHistoryEntry struct {
 	Disclosures      []string  `json:"disclosures" nullable:"false"`
 	Signed           bool      `json:"signed"`
 	State            string    `json:"state"`
-	ChangeOrigin     string    `json:"change_origin" enum:"create,edit,moderation,closure"`
+	ChangeOrigin     string    `json:"change_origin" enum:"create,edit,moderation,closure,withdraw,save_withdrawn,republish,delete,reassign"`
 	CreatedAt        time.Time `json:"created_at"`
 }
 
@@ -222,7 +225,7 @@ func (a *routes) teacherNotesRoutes() {
 		}
 		items := make([]ReviewHistoryEntry, 0, len(rows))
 		for _, row := range rows {
-			entry := ReviewHistoryEntry{
+			entry := ReviewHistoryEntry{TargetID: row.TargetID, TermID: row.TermID, TeacherIDs: row.TeacherIds,
 				ReviewID:         row.ReviewID,
 				Revision:         row.Revision,
 				Title:            row.Title,

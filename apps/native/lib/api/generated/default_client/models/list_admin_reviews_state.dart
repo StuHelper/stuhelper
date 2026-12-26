@@ -11,7 +11,8 @@ enum ListAdminReviewsState {
   flagged("flagged"),
   hidden("hidden"),
   removed("removed"),
-  withdrawn("withdrawn");
+  withdrawn("withdrawn"),
+  deleted("deleted");
 
   const ListAdminReviewsState(this.value);
 

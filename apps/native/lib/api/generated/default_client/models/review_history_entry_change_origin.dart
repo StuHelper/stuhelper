@@ -9,7 +9,12 @@ enum ReviewHistoryEntryChangeOrigin {
   create("create"),
   edit("edit"),
   moderation("moderation"),
-  closure("closure");
+  closure("closure"),
+  withdraw("withdraw"),
+  saveWithdrawn("save_withdrawn"),
+  republish("republish"),
+  delete("delete"),
+  reassign("reassign");
 
   const ReviewHistoryEntryChangeOrigin(this.value);
 

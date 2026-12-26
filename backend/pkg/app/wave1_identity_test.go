@@ -366,6 +366,7 @@ func TestWave1StoreProfileAvatarInvalid(t *testing.T) {
 		status         int
 	}{
 		{"", "avatar.png", tinyPNG(t), 422},
+		{"invalid-uuid", "avatar.png", tinyPNG(t), 422},
 		{uid, "../avatar.png", tinyPNG(t), 422},
 		{uid, "avatar.png", nil, 422},
 		{uid, "avatar.png", []byte("<html>not an image</html>"), 415},

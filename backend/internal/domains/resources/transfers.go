@@ -630,14 +630,10 @@ func (e *Extension) writeEntry(ctx context.Context, a *app.API, z *zip.Writer, o
 		return err
 	}
 	output.written = 0
-	n, err := io.CopyN(dst, transferReader{ctx, src}, entry.size)
-	entry.written = n
-	if err != nil {
-		return err
+	_, err = io.CopyN(dst, transferReader{ctx, src}, entry.size)
+	if err == nil {
+		err = z.Flush()
 	}
-	if err := z.Flush(); err != nil {
-		entry.written = output.written
-		return err
-	}
-	return nil
+	entry.written = output.written
+	return err
 }

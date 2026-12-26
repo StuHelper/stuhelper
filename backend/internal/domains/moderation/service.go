@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
@@ -14,25 +15,29 @@ import (
 var ErrConflict = errors.New("stale moderation task")
 
 type Task struct {
-	Direct         bool       `json:"-"`
-	ID             string     `json:"id" format:"uuid"`
-	TicketNo       string     `json:"ticket_no" pattern:"^RV[0-9]{12}$"`
-	School         string     `json:"school"`
-	Campus         string     `json:"campus"`
-	Module         string     `json:"module"`
-	ContentKind    string     `json:"content_kind"`
-	TargetID       string     `json:"target_id" format:"uuid"`
-	TargetRevision int32      `json:"target_revision"`
-	State          string     `json:"state" enum:"waiting,decided,failed"`
-	Category       string     `json:"category"`
-	Reason         string     `json:"reason"`
-	DecisionAction string     `json:"decision_action"`
-	DecisionReason string     `json:"decision_reason"`
-	DecidedAt      *time.Time `json:"decided_at,omitempty"`
-	Revision       int32      `json:"revision"`
-	CreatedAt      time.Time  `json:"created_at"`
-	UpdatedAt      time.Time  `json:"updated_at"`
-	Payload        []byte     `json:"-"`
+	SchoolID         string     `json:"-"`
+	OriginalActor    string     `json:"-"`
+	AppealDecisionID string     `json:"appeal_decision_id,omitempty" format:"uuid"`
+	DecisionID       string     `json:"decision_id,omitempty" format:"uuid"`
+	Direct           bool       `json:"-"`
+	ID               string     `json:"id" format:"uuid"`
+	TicketNo         string     `json:"ticket_no" pattern:"^RV[0-9]{12}$"`
+	School           string     `json:"school"`
+	Campus           string     `json:"campus"`
+	Module           string     `json:"module"`
+	ContentKind      string     `json:"content_kind"`
+	TargetID         string     `json:"target_id" format:"uuid"`
+	TargetRevision   int32      `json:"target_revision"`
+	State            string     `json:"state" enum:"waiting,decided,failed"`
+	Category         string     `json:"category"`
+	Reason           string     `json:"reason"`
+	DecisionAction   string     `json:"decision_action"`
+	DecisionReason   string     `json:"decision_reason"`
+	DecidedAt        *time.Time `json:"decided_at,omitempty"`
+	Revision         int32      `json:"revision"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
+	Payload          []byte     `json:"-"`
 }
 
 type Preview struct {
@@ -54,12 +59,31 @@ type Decision struct {
 	Reason   string `json:"reason,omitempty" maxLength:"500"`
 }
 
+type ModerationAppealMessage struct {
+	ID        string    `json:"id" format:"uuid"`
+	Body      string    `json:"body"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 type TaskDetail struct {
 	Task
-	Preview Preview `json:"preview"`
+	Messages []ModerationAppealMessage `json:"messages,omitempty"`
+	Preview  Preview                   `json:"preview"`
 }
 
 func Enqueue(ctx context.Context, tx pgx.Tx, args sqlc.QueueTaskParams) (string, error) {
+	if strings.HasSuffix(args.Kind, "_appeal") {
+		id, err := sqlc.New(tx).AppealDecision(ctx, sqlc.AppealDecisionParams{
+			Module: args.Module, Target: args.Target, Sid: args.Sid, Revision: args.Revision,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", ErrConflict
+		}
+		if err != nil {
+			return "", err
+		}
+		args.AppealDecisionID = id
+	}
 	if args.Payload == nil {
 		args.Payload = []byte("{}")
 	}
@@ -75,6 +99,7 @@ func Get(ctx context.Context, tx pgx.Tx, id string) (Task, error) {
 	if err == nil {
 		err = json.Unmarshal(row.Task, &task)
 		task.Payload = row.Payload
+		task.SchoolID, task.OriginalActor, task.DecisionID = row.SchoolID, row.OriginalActor, row.DecisionID
 	}
 	return task, err
 }
@@ -93,12 +118,39 @@ func List(ctx context.Context, q *sqlc.Queries, args sqlc.ModerationTasksParams)
 	return tasks, nil
 }
 
-func Complete(ctx context.Context, tx pgx.Tx, t Task, d Decision, actor string) error {
-	n, err := sqlc.New(tx).CompleteTask(ctx, sqlc.CompleteTaskParams{ID: t.ID, Expected: t.Revision, Action: d.Action, Reason: d.Reason, Category: d.Category, Actor: actor})
-	if err == nil && n != 1 {
-		return ErrConflict
+// A dismissal never creates another appeal right. Only a decision that
+// actually sanctioned the target can be the subject of an appeal.
+func adverse(t Task, revision int32, state string) bool {
+	return t.AppealDecisionID == "" && revision > t.TargetRevision && (state == "hidden" || state == "removed")
+}
+
+func Complete(ctx context.Context, tx pgx.Tx, t Task, d Decision, actor string, revision int32, state string) (string, error) {
+	id, err := sqlc.New(tx).CompleteTask(ctx, sqlc.CompleteTaskParams{ID: t.ID, Expected: t.Revision, Action: d.Action, Reason: d.Reason, Category: d.Category, Actor: actor, AppliedRevision: revision, Adverse: adverse(t, revision, state)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrConflict
 	}
-	return err
+	return id, err
+}
+
+func RecordDirect(ctx context.Context, tx pgx.Tx, t Task, d Decision, actor string, revision int32, state string) (string, error) {
+	return sqlc.New(tx).DirectModerationDecision(ctx, sqlc.DirectModerationDecisionParams{
+		Sid: t.SchoolID, Module: t.Module, Kind: t.ContentKind, Target: t.TargetID, Revision: t.TargetRevision,
+		Action: d.Action, Category: d.Category, Reason: d.Reason, Actor: actor, AppliedRevision: revision, Adverse: adverse(t, revision, state),
+	})
+}
+
+// Favorable describes the effect on the content owner, not the reporter.
+func Favorable(kind, action string) bool {
+	switch action {
+	case "restore", "feature", "pin", "unlock":
+		return true
+	case "approve":
+		return !strings.HasSuffix(kind, "_report") && !strings.HasSuffix(kind, "_complaint") &&
+			!strings.HasSuffix(kind, "_delete_request") && !strings.HasSuffix(kind, "_withdraw_request")
+	case "reject":
+		return strings.HasSuffix(kind, "_report")
+	}
+	return false
 }
 
 type KindSpec struct {

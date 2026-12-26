@@ -39,7 +39,8 @@ Page(
           body: {
             parent_id: v.form.parent || undefined,
             body: v.form.body,
-            signed: v.flags.signed,
+            signed: review.can_teacher_reply || v.flags.signed,
+            teacher_reply: review.can_teacher_reply || undefined,
           },
         })
         v.fill({ body: '', parent: '' })

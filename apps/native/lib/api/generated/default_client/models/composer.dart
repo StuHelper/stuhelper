@@ -21,6 +21,7 @@ class Composer {
     required this.entryIds,
     required this.targetId,
     required this.teachers,
+    required this.termTeacherIds,
     required this.terms,
   });
 
@@ -61,6 +62,9 @@ class Composer {
 
   @JsonKey(required: true, disallowNullValue: true)
   final List<ReviewTeacher> teachers;
+
+  @JsonKey(name: "term_teacher_ids", required: true, disallowNullValue: true)
+  final Map<String, List<String>?> termTeacherIds;
 
   @JsonKey(required: true, disallowNullValue: true)
   final List<Term> terms;

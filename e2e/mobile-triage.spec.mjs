@@ -71,7 +71,7 @@ test('Portrait triage, revocation, and scoped web actions across all languages',
     permissions: ['moderation.decide', 'community.author.read'],
   })
   const binding = await write('bindings', {
-    username: 'member',
+    username: 'queue_reviewer',
     role_id: role.id,
     school: 'east',
     campus: '*',
@@ -79,7 +79,7 @@ test('Portrait triage, revocation, and scoped web actions across all languages',
     group_id: '*',
   })
   await page.goto(admin + '/moderation/queue?school=east&module=community')
-  await login(page, 'member')
+  await login(page, 'queue_reviewer', 'demo-member')
   await page.getByRole('main').getByRole('link', { name: '竖屏轻审核' }).first().click()
   const card = page.getByTestId('triage-card')
   await expect(card).toContainText('Triage one')

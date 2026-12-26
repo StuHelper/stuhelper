@@ -177,6 +177,7 @@ type batchInput struct {
 	}
 }
 type DecisionReceipt struct {
+	DecisionID     string `json:"decision_id" format:"uuid"`
 	TargetID       string `json:"target_id" format:"uuid"`
 	TargetRevision int32  `json:"target_revision"`
 	TargetState    string `json:"target_state"`
@@ -202,6 +203,8 @@ type ModerationExtension struct{}
 
 func (*ModerationExtension) Capability() string { return "moderation" }
 func (*ModerationExtension) Register(a *API) {
+	registerModerationPolicy(a)
+	registerAppealMessages(a)
 	const tasks = moderationPath + "/tasks"
 	queueList := AdminPolicy(moderationPermission, ScopeScoped)
 	queueOne := AdminPolicy(moderationPermission, ScopeResource)
@@ -242,6 +245,15 @@ func (*ModerationExtension) Register(a *API) {
 				return e
 			}
 			detail.Task = task
+			if task.AppealDecisionID != "" {
+				messages, err := sqlc.New(tx).AppealMessages(ctx, task.ID)
+				if err != nil {
+					return err
+				}
+				for _, m := range messages {
+					detail.Messages = append(detail.Messages, moderation.ModerationAppealMessage{ID: m.ID, Body: m.Body, CreatedAt: m.CreatedAt.Time})
+				}
+			}
 			detail.Preview, e = a.handlers[task.ContentKind].LoadPreview(ctx, tx, task)
 			return e
 		})
@@ -399,24 +411,58 @@ func (a *API) LockTargets(ctx context.Context, tx pgx.Tx, tasks []moderation.Tas
 	return nil
 }
 
+// CheckDirectModeration runs under the content lock. A direct transition
+// must not let the original decision maker close a waiting appeal indirectly.
+func CheckDirectModeration(ctx context.Context, tx pgx.Tx, module, target string) error {
+	conflict, err := sqlc.New(tx).OwnDecisionUnderAppeal(ctx, sqlc.OwnDecisionUnderAppealParams{Module: module, Target: target, Actor: Current(ctx).ID})
+	if err != nil {
+		return err
+	}
+	if conflict {
+		return Forbidden()
+	}
+	return nil
+}
+
 func (a *API) CompleteDecision(ctx context.Context, tx pgx.Tx, t moderation.Task, d moderation.Decision, action string) (DecisionReceipt, error) {
 	if d.Category != "" && moderation.CategoryCode(d.Category) == "" {
 		return DecisionReceipt{}, Invalid()
 	}
 	s := Current(ctx)
+	if t.Direct {
+		if err := CheckDirectModeration(ctx, tx, t.Module, t.TargetID); err != nil {
+			return DecisionReceipt{}, err
+		}
+	}
+	if t.AppealDecisionID != "" && (t.OriginalActor == "" || t.OriginalActor == s.ID) {
+		return DecisionReceipt{}, Forbidden()
+	}
+	if t.Module == "profiles" && s.ID == t.TargetID && moderation.Favorable(t.ContentKind, d.Action) {
+		return DecisionReceipt{}, Forbidden()
+	}
+	if t.Module == "teacher_homepage" && (t.ContentKind == "teacher_homepage_complaint" || moderation.Favorable(t.ContentKind, d.Action)) {
+		teacher, err := a.VerifiedTeacher(ctx, tx, s.ID, t.SchoolID)
+		if err != nil {
+			return DecisionReceipt{}, err
+		}
+		if teacher.Verified && slices.ContainsFunc(teacher.TeacherIDs, func(id string) bool { return strings.EqualFold(id, t.TargetID) }) {
+			return DecisionReceipt{}, Forbidden()
+		}
+	}
 	targetRev, targetState, err := a.handlers[t.ContentKind].ApplyDecision(ctx, tx, t, d)
 	if err != nil {
 		return DecisionReceipt{}, err
 	}
-	if err := moderation.Complete(ctx, tx, t, d, s.ID); err != nil {
+	decisionID, err := moderation.Complete(ctx, tx, t, d, s.ID, targetRev, targetState)
+	if err != nil {
 		return DecisionReceipt{}, err
 	}
 	event := AuditEvent{Action: action, Kind: "moderation_task", Target: t.ID, Scope: ModuleScope(t.School, t.Campus, t.Module), Reason: d.Reason,
-		After: map[string]any{"target_id": t.TargetID, "target_revision": t.TargetRevision, "action": d.Action, "category": d.Category}}
+		After: map[string]any{"decision_id": decisionID, "target_id": t.TargetID, "target_revision": t.TargetRevision, "action": d.Action, "category": d.Category}}
 	if err := InsertAudit(ctx, tx, s.ID, event); err != nil {
 		return DecisionReceipt{}, err
 	}
-	return DecisionReceipt{TargetID: t.TargetID, TargetRevision: targetRev, TargetState: targetState, ID: t.ID, Revision: t.Revision + 1, State: "decided"}, nil
+	return DecisionReceipt{DecisionID: decisionID, TargetID: t.TargetID, TargetRevision: targetRev, TargetState: targetState, ID: t.ID, Revision: t.Revision + 1, State: "decided"}, nil
 }
 
 type ResourceID struct {

@@ -65,6 +65,9 @@ func (t target) scope() app.Scope { return scope(t.school, t.campus) }
 func (t target) queue(ctx context.Context, tx pgx.Tx, suffix, actor, category, reason string) (CommunityReceipt, error) {
 	var err error
 	t.Task, err = moderation.Enqueue(ctx, tx, sqlc.QueueTaskParams{Module: "community", Sid: t.sid, Campus: t.cid, Target: t.ID, Kind: t.kind() + suffix, Revision: t.Revision, Reporter: actor, Category: category, Reason: reason, SearchText: t.Code + " " + t.title + " " + t.body})
+	if errors.Is(err, moderation.ErrConflict) {
+		return CommunityReceipt{}, app.Conflict()
+	}
 	return t.CommunityReceipt, err
 }
 func lock(ctx context.Context, tx pgx.Tx, id, code string, comment bool) (t target, err error) {
@@ -202,9 +205,7 @@ func (t target) save(ctx context.Context, tx pgx.Tx, a *app.API, b CommunityFiel
 	if err != nil {
 		return CommunityReceipt{}, err
 	}
-	if t.State == "pending" {
-		state = "pending"
-	}
+
 	newLink := b.LinkedKind != nil && (*b.LinkedKind != t.linkedKind || !strings.EqualFold(t.linkedID, b.LinkedID))
 	if b.LinkedKind != nil {
 		t.linkedKind, t.linkedID = *b.LinkedKind, b.LinkedID
@@ -270,6 +271,17 @@ func (t target) save(ctx context.Context, tx pgx.Tx, a *app.API, b CommunityFiel
 		if err != nil {
 			return CommunityReceipt{}, err
 		}
+	}
+	fields := append([]string{t.title, t.body}, b.Tags...)
+	if t.aid != nil {
+		fields = append(fields, t.aid.ContactHint, t.aid.Location, t.aid.TimeHint)
+	}
+	state, err = app.ScreenContent(ctx, tx, t.school, "community_post", state, fields...)
+	if err != nil {
+		return CommunityReceipt{}, err
+	}
+	if t.State == "pending" {
+		state = "pending"
 	}
 	if create {
 		if !a.ValidateCommunityChannel(t.zone, channel) {
@@ -395,6 +407,10 @@ func (t target) comment(ctx context.Context, tx pgx.Tx, b NewComment, api *app.A
 	t.body = strings.TrimSpace(b.Body)
 	if t.body == "" {
 		return CommunityReceipt{}, app.Invalid()
+	}
+	state, err = app.ScreenContent(ctx, tx, t.school, "community_comment", state, t.body)
+	if err != nil {
+		return CommunityReceipt{}, err
 	}
 	t.uid, t.post, t.title, t.State, t.Revision = app.Current(ctx).ID, t.ID, "", state, 1
 	t.ID, err = sqlc.New(tx).CreateCommunityComment(ctx, sqlc.CreateCommunityCommentParams{

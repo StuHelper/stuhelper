@@ -23,6 +23,7 @@
     </view>
     <view class="card" wx:for="{{model.items}}" wx:key="id">
       <view class="row"><text>{{item.author.display_name || msg['academic.author.anonymous']}}</text><sh-mod-action module="reviews" target="{{item}}"/></view>
+      <text wx:if="{{item.teacher_reply && item.show_teacher_badge}}">{{msg['academic.review.officialTeacherReply']}}</text>
       <text>{{item.body}}</text>
       <t-button data-action="target" bind:tap="act" size="small" data-id="{{item.id}}">{{msg['academic.review.reply']}}</t-button>
     </view>
@@ -30,7 +31,8 @@
       <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
         <t-button data-action="target" bind:tap="act" size="small" wx:if="{{form.parent}}">{{msg['academic.replies.cancelTarget']}}</t-button>
         <t-textarea placeholder="{{msg['academic.replies.placeholder']}}" value="{{form.body}}" data-field="body" bind:change="change" autosize/>
-        <t-cell title="{{msg['academic.editor.signed']}}"><t-switch slot="note" value="{{flags.signed}}" data-field="signed" bind:change="change"/></t-cell>
+        <text wx:if="{{model.review.can_teacher_reply}}">{{msg['academic.editor.officialTeacherReply']}}</text>
+        <t-cell wx:else title="{{msg['academic.editor.signed']}}"><t-switch slot="note" value="{{flags.signed}}" data-field="signed" bind:change="change"/></t-cell>
         <t-button data-action="reply" bind:tap="act" size="small" theme="primary">{{msg['academic.review.reply']}}</t-button>
       </t-form>
     </view>

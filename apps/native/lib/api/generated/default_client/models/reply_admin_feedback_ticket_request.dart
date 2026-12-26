@@ -6,7 +6,7 @@ part 'reply_admin_feedback_ticket_request.g.dart';
 
 @JsonSerializable(explicitToJson: true, includeIfNull: true, disallowUnrecognizedKeys: true)
 class ReplyAdminFeedbackTicketRequest {
-  const ReplyAdminFeedbackTicketRequest({required this.body, this.reason});
+  const ReplyAdminFeedbackTicketRequest({required this.body, this.reason, this.replyToMessageId});
 
   factory ReplyAdminFeedbackTicketRequest.fromJson(Map<String, Object?> json) =>
       _$ReplyAdminFeedbackTicketRequestFromJson(json);
@@ -16,6 +16,9 @@ class ReplyAdminFeedbackTicketRequest {
 
   @JsonKey(disallowNullValue: true, includeIfNull: false)
   final String? reason;
+
+  @JsonKey(name: "reply_to_message_id", disallowNullValue: true, includeIfNull: false)
+  final String? replyToMessageId;
 
   Map<String, Object?> toJson() => _$ReplyAdminFeedbackTicketRequestToJson(this);
 }

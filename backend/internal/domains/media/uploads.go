@@ -252,7 +252,7 @@ func (e *Extension) storeProfileAvatar(ctx context.Context, a *app.API, userID, 
 		return "", err
 	}
 	if err := e.complete(ctx, a.Pool(), &u, f, userID, purpose); err != nil {
-		return "", err
+		return "", app.ResourceError(err)
 	}
 	return u.Asset, nil
 }

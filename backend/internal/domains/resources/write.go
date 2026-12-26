@@ -3,6 +3,7 @@ package resources
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"regexp"
 	"slices"
 	"strings"
@@ -78,6 +79,9 @@ func lock(ctx context.Context, tx pgx.Tx, id string) (r target, err error) {
 func (r target) queue(ctx context.Context, tx pgx.Tx, kind, actor, category, reason string) (receipt, error) {
 	var err error
 	r.Task, err = moderation.Enqueue(ctx, tx, sqlc.QueueTaskParams{Module: "resources", Sid: r.sid, Campus: r.cid, Target: r.ID, Kind: kind, Revision: r.Revision, Reporter: actor, Category: category, Reason: reason, SearchText: r.Code + " " + r.title + " " + r.description})
+	if errors.Is(err, moderation.ErrConflict) {
+		return receipt{}, app.Conflict()
+	}
 	return r.receipt, err
 }
 

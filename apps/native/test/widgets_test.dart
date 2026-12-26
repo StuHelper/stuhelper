@@ -552,6 +552,7 @@ void main() {
                   },
                 ],
                 'teachers': <Object>[],
+                'term_teacher_ids': <String, List<String>>{},
                 'draft_ids': <String>[],
                 'entry_ids': <String>[],
                 'enrolled_teacher_ids': <String>[],

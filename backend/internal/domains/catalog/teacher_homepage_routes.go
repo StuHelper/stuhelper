@@ -57,8 +57,8 @@ type TeacherHomepageSite struct {
 }
 
 type TeacherHomepageSitesResponse struct {
-	Items               []TeacherHomepageSite `json:"items" nullable:"false"`
-	AvailableAdapters   []string              `json:"available_adapters" nullable:"false"`
+	Items             []TeacherHomepageSite `json:"items" nullable:"false"`
+	AvailableAdapters []string              `json:"available_adapters" nullable:"false"`
 }
 
 type TeacherHomepageAllowlistResponse struct {
@@ -232,6 +232,15 @@ func (a *routes) loadRenderedTeacherHomepage(ctx context.Context, tx pgx.Tx, sch
 		TeacherID: teacher.ID,
 	})
 	if perr == nil {
+		if pRow.PhotoAssetID != "" {
+			excluded, err := q.TeacherPhotoExcluded(ctx, sqlc.TeacherPhotoExcludedParams{Sid: teacher.SchoolID, Asset: pRow.PhotoAssetID})
+			if err != nil {
+				return teacher, ctrl, homepageRenderResult{}, err
+			}
+			if excluded {
+				pRow.PhotoAssetID = ""
+			}
+		}
 		prof = &pRow
 		bodyAssets, err = q.ListTeacherHomepageBodyAssets(ctx, pRow.ID)
 		if err != nil {
@@ -360,6 +369,16 @@ func (a *routes) teacherHomepageRoutes() {
 				if len(r.Payload) > 0 {
 					_ = json.Unmarshal(r.Payload, &p)
 				}
+				if r.PhotoAssetID != "" {
+					excluded, err := q.TeacherPhotoExcluded(ctx, sqlc.TeacherPhotoExcludedParams{Sid: teacher.SchoolID, Asset: r.PhotoAssetID})
+					if err != nil {
+						return err
+					}
+					if excluded {
+						r.PhotoAssetID = ""
+					}
+				}
+				p.HasPhoto = r.PhotoAssetID != ""
 				item := MyTeacherHomepageRequestItem{
 					ID:             r.ID,
 					TicketNo:       r.TicketNo,
@@ -487,7 +506,7 @@ func (a *routes) teacherHomepageRoutes() {
 				return TeacherHomepageSubmissionReceipt{}, err
 			}
 			if b.PhotoAssetID != "" {
-				w, h, verr := a.validateAndBindUploadedPortrait(ctx, tx, uid, b.PhotoAssetID, taskID)
+				w, h, verr := a.validateAndBindUploadedPortrait(ctx, tx, uid, teacher.SchoolID, b.PhotoAssetID, taskID)
 				if verr != nil {
 					return TeacherHomepageSubmissionReceipt{}, verr
 				}
@@ -589,6 +608,17 @@ func (a *routes) teacherHomepageRoutes() {
 			ra, err := sqlc.New(tx).GetTeacherHomepageRequestAsset(ctx, in.TaskID)
 			if err != nil {
 				return err
+			}
+			sid, err := sqlc.New(tx).GetActiveSchoolIDBySlug(ctx, task.School)
+			if err != nil {
+				return err
+			}
+			excluded, err := sqlc.New(tx).TeacherPhotoExcluded(ctx, sqlc.TeacherPhotoExcludedParams{Sid: sid, Asset: ra.MediaAssetID})
+			if err != nil {
+				return err
+			}
+			if excluded {
+				return appcore.NotFound()
 			}
 			assetID = ra.MediaAssetID
 			return nil
@@ -929,7 +959,7 @@ func (a *routes) teacherHomepageRoutes() {
 			Key:     in.Key,
 			Request: b,
 			Authorize: func(tx pgx.Tx) error {
-				s, err := decode[School](sqlc.New(tx).LockSchoolShare(ctx, in.School))
+				s, err := decode[School](sqlc.New(tx).LockSchool(ctx, in.School))
 				if err != nil {
 					return err
 				}
@@ -963,6 +993,17 @@ func (a *routes) teacherHomepageRoutes() {
 			})
 			if err != nil {
 				return TeacherHomepageAllowlistResponse{}, err
+			}
+			if len(excluded) > 0 {
+				targets, err := q.DetachExcludedTeacherPhotos(ctx, sqlc.DetachExcludedTeacherPhotosParams{Sid: schoolID, Hashes: excluded, Uid: uid})
+				if err != nil {
+					return TeacherHomepageAllowlistResponse{}, err
+				}
+				if len(targets) > 0 {
+					if err := attachment.Release(ctx, tx, "", "teacher_homepage", targets...); err != nil {
+						return TeacherHomepageAllowlistResponse{}, err
+					}
+				}
 			}
 			effFields := defaultHomepageAllowedFields()
 			if saved.FieldsCustomized {
@@ -1314,7 +1355,7 @@ func (a *routes) teacherHomepageRoutes() {
 					nextPhotoW = pgtype.Int4{}
 					nextPhotoH = pgtype.Int4{}
 				} else if want != curPhotoID {
-					w, h, verr := a.validateAndBindUploadedPortrait(ctx, tx, uid, want, teacher.ID)
+					w, h, verr := a.validateAndBindUploadedPortrait(ctx, tx, uid, teacher.SchoolID, want, teacher.ID)
 					if verr != nil {
 						return TeacherHomepageControlsState{}, verr
 					}

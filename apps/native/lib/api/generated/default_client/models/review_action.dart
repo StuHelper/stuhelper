@@ -2,6 +2,7 @@
 
 import 'package:json_annotation/json_annotation.dart';
 
+import 'edit_review.dart';
 import 'review_action_action.dart';
 
 part 'review_action.g.dart';
@@ -13,6 +14,7 @@ class ReviewAction {
     this.body,
     this.category,
     this.expectedRevision,
+    this.input,
     this.reason,
   });
 
@@ -40,6 +42,9 @@ class ReviewAction {
     toJson: ReviewAction._write_expectedRevision,
   )
   final int? expectedRevision;
+
+  @JsonKey(disallowNullValue: true, includeIfNull: false)
+  final EditReview? input;
 
   @JsonKey(disallowNullValue: true, includeIfNull: false)
   final String? reason;

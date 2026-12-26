@@ -31,7 +31,8 @@ Widget editor(BuildContext c) {
               payload?.termId ??
               (course ? composer?.enrolledTermId : null),
           signed = review?.signed ?? payload?.signed ?? false;
-      var assessment = review?.assessmentMethod ?? payload?.assessmentMethod;
+      String? assessment =
+          review?.assessmentMethod?.value ?? payload?.assessmentMethod?.value;
       var enrollment =
           payload?.enrollmentStatus?.value ??
           composer?.enrollmentStatus?.value ??
@@ -61,7 +62,7 @@ Widget editor(BuildContext c) {
           (review?.grade ?? payload?.grade)?.toJson() as Map<String, Object?>?;
       var scale = grade?['scale'] as String? ?? 'none',
           score = grade?['value']?.toString() ?? '';
-      Grade? result() => scale == 'none'
+      Grade? result() => !course || scale == 'none'
           ? null
           : Grade.fromJson(<String, Object?>{
               'scale': scale,
@@ -72,12 +73,14 @@ Widget editor(BuildContext c) {
         final fields = DraftPayload(
           title: title,
           body: body,
-          termId: term,
+          termId: course ? term : null,
           signed: signed,
-          teacherIds: teachers.toList(),
-          ratings: DraftRatings.fromJson(ratings),
+          teacherIds: course ? teachers.toList() : null,
+          ratings: course ? DraftRatings.fromJson(ratings) : null,
           grade: result(),
-          assessmentMethod: assessment,
+          assessmentMethod: course && assessment != null
+              ? DraftPayloadAssessmentMethod.fromJson(assessment)
+              : null,
           enrollmentStatus: course
               ? DraftPayloadEnrollmentStatus.fromJson(enrollment)
               : null,
@@ -106,12 +109,18 @@ Widget editor(BuildContext c) {
       var sending = false;
       Widget buildForm(BuildContext context, StateSetter set) {
         return StackList([
-          if (composer != null) ...[
-            Choice(c.tr('academic.editor.term'), term, {
-              for (final t in composer.terms) t.id: t.name,
-            }, (v) => set(() => term = v)),
-            if (course)
-              for (final t in composer.teachers)
+          if (course && composer != null) ...[
+            Choice(
+              c.tr('academic.editor.term'),
+              term,
+              {for (final t in composer.terms) t.id: t.name},
+              (v) => set(() {
+                if (v != term) teachers.clear();
+                term = v;
+              }),
+            ),
+            for (final t in composer.teachers)
+              if (composer.termTeacherIds[term]?.contains(t.id) ?? false)
                 CheckboxListTile(
                   value: teachers.contains(t.id),
                   onChanged: (v) => set(() {
@@ -123,20 +132,19 @@ Widget editor(BuildContext c) {
                   }),
                   title: Text(t.name),
                 ),
-            if (course)
-              if (enrollmentLocked)
-                Text(
-                  '${c.tr('academic.enrollment.status.$enrollment')} · ${c.tr('academic.enrollment.verifiedHint')}',
-                )
-              else
-                Choice(c.tr('academic.enrollment.label'), enrollment, {
-                  for (final s in [
-                    if (canClaimEnrolled) 'enrolled',
-                    'not_enrolled',
-                    'unknown',
-                  ])
-                    s: c.tr('academic.enrollment.status.$s'),
-                }, (v) => set(() => enrollment = v)),
+            if (enrollmentLocked)
+              Text(
+                '${c.tr('academic.enrollment.status.$enrollment')} · ${c.tr('academic.enrollment.verifiedHint')}',
+              )
+            else
+              Choice(c.tr('academic.enrollment.label'), enrollment, {
+                for (final s in [
+                  if (canClaimEnrolled) 'enrolled',
+                  'not_enrolled',
+                  'unknown',
+                ])
+                  s: c.tr('academic.enrollment.status.$s'),
+              }, (v) => set(() => enrollment = v)),
           ],
           Input(
             c.tr('academic.editor.title'),
@@ -154,60 +162,56 @@ Widget editor(BuildContext c) {
             title: Text(c.tr('academic.editor.signed')),
             onChanged: (v) => set(() => signed = v),
           ),
-          for (final name in dimensions)
-            Choice<int>(
-              c.tr('academic.ratings.$name.label'),
-              ratings[name] as int?,
+          if (course) ...[
+            for (final name in dimensions)
+              Choice<int>(
+                c.tr('academic.ratings.$name.label'),
+                ratings[name] as int?,
+                {
+                  for (var i = 1; i <= 5; i++)
+                    i: '$i · ${c.tr('academic.ratings.$name.level$i')}',
+                },
+                (v) => set(() => ratings[name] = v),
+              ),
+            Choice(c.tr('academic.assessment.title'), assessment, {
+              for (final m in NewReviewAssessmentMethod.values)
+                m.value: c.tr('academic.assessment.methods.${m.value}'),
+            }, (v) => set(() => assessment = v)),
+            Choice(
+              c.tr('academic.grade.label'),
+              scale,
               {
-                for (var i = 1; i <= 5; i++)
-                  i: '$i · ${c.tr('academic.ratings.$name.level$i')}',
+                for (final v in [
+                  'none',
+                  'percent',
+                  'two_level',
+                  'five_level',
+                  'withdrawn',
+                ])
+                  v: c.tr('academic.grade.scales.$v'),
               },
-              (v) => set(() => ratings[name] = v),
+              (v) => set(() {
+                scale = v;
+                score = '';
+              }),
             ),
-          Choice(c.tr('academic.assessment.title'), assessment, {
-            for (final m in [
-              'closed_book',
-              'open_book',
-              'presentation',
-              'project_or_paper',
-              'mixed',
-            ])
-              m: c.tr('academic.assessment.methods.$m'),
-          }, (v) => set(() => assessment = v)),
-          Choice(
-            c.tr('academic.grade.label'),
-            scale,
-            {
-              for (final v in [
-                'none',
-                'percent',
-                'two_level',
-                'five_level',
-                'withdrawn',
-              ])
-                v: c.tr('academic.grade.scales.$v'),
-            },
-            (v) => set(() {
-              scale = v;
-              score = '';
-            }),
-          ),
-          if (scale != 'none') Text(c.tr('academic.grade.hint')),
-          if (scale == 'percent')
-            Input(
-              c.tr('academic.grade.percentLabel'),
-              (v) => score = v,
-              initial: score,
-            )
-          else if (scale.endsWith('_level'))
-            Choice(c.tr('academic.grade.levelLabel'), score, {
-              for (final v in [
-                if (scale == 'five_level') ...['excellent', 'good', 'medium'],
-                'pass',
-                'fail',
-              ])
-                v: c.tr('academic.grade.${scale.split('_').first}.$v'),
-            }, (v) => set(() => score = v)),
+            if (scale != 'none') Text(c.tr('academic.grade.hint')),
+            if (scale == 'percent')
+              Input(
+                c.tr('academic.grade.percentLabel'),
+                (v) => score = v,
+                initial: score,
+              )
+            else if (scale.endsWith('_level'))
+              Choice(c.tr('academic.grade.levelLabel'), score, {
+                for (final v in [
+                  if (scale == 'five_level') ...['excellent', 'good', 'medium'],
+                  'pass',
+                  'fail',
+                ])
+                  v: c.tr('academic.grade.${scale.split('_').first}.$v'),
+              }, (v) => set(() => score = v)),
+          ],
           if (review == null)
             Run(
               c.tr('academic.editor.saveDraft'),
@@ -228,14 +232,17 @@ Widget editor(BuildContext c) {
             sending
                 ? null
                 : () async {
-                    if (term == null ||
-                        body.trim().isEmpty ||
-                        !dimensions.every((k) => ratings[k] != null)) {
+                    if (body.trim().isEmpty ||
+                        (course &&
+                            (term == null ||
+                                !dimensions.every(
+                                  (k) => ratings[k] != null,
+                                )))) {
                       throw const FormatException();
                     }
                     set(() => sending = true);
                     try {
-                      final values = Ratings.fromJson(ratings);
+                      final values = course ? Ratings.fromJson(ratings) : null;
                       if (review != null) {
                         await api.editReview(
                           shortCode: code,
@@ -245,7 +252,11 @@ Widget editor(BuildContext c) {
                             title: title,
                             signed: signed,
                             ratings: values,
-                            assessmentMethod: assessment,
+                            assessmentMethod: course && assessment != null
+                                ? PatchReviewInputBodyAssessmentMethod.fromJson(
+                                    assessment,
+                                  )
+                                : null,
                             grade: result(),
                           ),
                         );
@@ -268,14 +279,16 @@ Widget editor(BuildContext c) {
                             body: body,
                             signed: signed,
                             ratings: values,
-                            teacherIds: teachers.toList(),
-                            termId: term!,
+                            teacherIds: course ? teachers.toList() : null,
+                            termId: course ? term : null,
                             kind: course
                                 ? NewReviewKind.course
                                 : NewReviewKind.mentor,
                             targetId: id,
                             targetKind: NewReviewTargetKind.fromJson(kind),
-                            assessmentMethod: assessment,
+                            assessmentMethod: course && assessment != null
+                                ? NewReviewAssessmentMethod.fromJson(assessment)
+                                : null,
                             enrollmentStatus: course
                                 ? NewReviewEnrollmentStatus.fromJson(enrollment)
                                 : null,

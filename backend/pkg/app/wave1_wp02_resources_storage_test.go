@@ -130,7 +130,7 @@ func TestWave1WP02RestoreOriginalAfterLicenseChange(t *testing.T) {
 	m.do("GET", "resources/"+r.Code, "", 200)
 	moderate(5, "remove", 200)
 	appeal := decode[resourceResult](t, m.do("POST", path+"/requests", `{"kind":"appeal","reason":"please review"}`, 200))
-	f.decision(appeal.Task, "approve")
+	f.appealReviewer().decideAppeal(appeal.Task, "approve")
 	f.count(1, `SELECT count(*) FROM core.resources r JOIN core.resource_versions v ON v.id=r.active_version_id
 		WHERE r.id=$1 AND r.state='published' AND v.upload_license_version='v1'
 		AND v.upload_license_digest=$2 AND v.upload_license_confirmed_at IS NOT NULL`, r.ID, digest)
@@ -143,9 +143,16 @@ func TestWave1WP02RestoreOriginalAfterLicenseChange(t *testing.T) {
 	f.count(1, "SELECT count(*) FROM core.resources WHERE id=$1 AND state='hidden' AND revision=8", r.ID)
 }
 
+type wp02ChunkedBody struct{ io.ReadSeekCloser }
+
+func (r wp02ChunkedBody) Read(p []byte) (int, error) {
+	return r.ReadSeekCloser.Read(p[:min(len(p), 1000)])
+}
+
 func TestWave1WP02PartialZIPTransfer(t *testing.T) {
 	db, store := wp02DB(t, false)
-	hook := &stampTransferExt{suffix: strings.Repeat("x", 128<<10)}
+	hook := &wp02Hook{}
+	hook.suffix = strings.Repeat("x", 128<<10)
 	api, _, m := buildStorageTestAPI(t, db, store, hook)
 	var id string
 	if err := db.Owner.QueryRow(t.Context(), `SELECT f.id::text FROM core.resources r
@@ -160,7 +167,9 @@ func TestWave1WP02PartialZIPTransfer(t *testing.T) {
 		t.Fatalf("invalid ZIP fixture: offset=%d outcomes=%+v", offset, hook.outcomes)
 	}
 	// Exercise both a short write inside CopyN and one in the last buffered ZIP flush.
-	for _, partial := range []int64{49157, hook.outcomes[0].BytesWritten - 1} {
+	for _, partial := range []int64{49157, hook.outcomes[0].BytesWritten - 1, 4097} {
+		// Small reads can leave bytes in the ZIP buffer when the writer disconnects.
+		hook.chunked = partial == 4097
 		hook.outcomes = nil
 		fw := &failingResponseWriter{failAfter: int64(offset) + partial}
 		req := httptest.NewRequest(http.MethodGet, pack.Path, nil)
@@ -183,6 +192,7 @@ func TestWave1WP02PartialZIPTransfer(t *testing.T) {
 
 type wp02Hook struct {
 	stampTransferExt
+	chunked bool
 	reject  string
 	pending chan struct{}
 }
@@ -208,7 +218,11 @@ func (h *wp02Hook) TransformFile(ctx context.Context, in FileTransferInput, open
 	if in.InPackage && in.FileID == h.reject {
 		return nil, false, appcore.NewError(429, "rate_limited", "Package allowance exhausted")
 	}
-	return h.stampTransferExt.TransformFile(ctx, in, open)
+	result, handled, err := h.stampTransferExt.TransformFile(ctx, in, open)
+	if h.chunked && result != nil {
+		result.Body = wp02ChunkedBody{result.Body}
+	}
+	return result, handled, err
 }
 
 type wp02BlockedOpen struct {

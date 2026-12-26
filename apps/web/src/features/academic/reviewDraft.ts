@@ -9,6 +9,7 @@ import {
   levels,
   useComposer,
   useReviewAPI,
+  type AssessmentMethod,
   type Draft,
   type Grade,
   type Review,
@@ -22,6 +23,7 @@ export interface ReviewEditorProps {
   targetId: string
   schoolId: string
   parentId?: string
+  canTeacherReply?: boolean
   rootCode?: string
   targetKind?: Schema['Review']['target_kind']
   draft?: Draft
@@ -67,9 +69,13 @@ export function useReviewDraft(
   const termChoices = computed(
     () => activeContext.value?.terms.map((item) => ({ value: item.id, label: item.name })) ?? [],
   )
-  const teacherChoices = computed(
-    () => activeContext.value?.teachers.map((item) => ({ value: item.id, label: item.name })) ?? [],
-  )
+  const teacherChoices = computed(() => {
+    const composer = activeContext.value
+    const allowed = new Set(composer?.term_teacher_ids[term.value])
+    return composer?.teachers
+      .filter((item) => allowed.has(item.id))
+      .map((item) => ({ value: item.id, label: item.name })) ?? []
+  })
   const teacherPlaceholder = computed(() => {
     if (!term.value) return 'academic.editor.teachersPending'
     if (context.isError.value) return 'academic.editor.teachersUnavailable'
@@ -92,7 +98,7 @@ export function useReviewDraft(
     original?.teacher_ids?.slice() ?? props.initialTeacherIds?.slice() ?? [],
   )
   const grade = ref<Grade | undefined>(original?.grade)
-  const assessmentMethod = ref(original?.assessment_method ?? '')
+  const assessmentMethod = ref<AssessmentMethod | ''>(original?.assessment_method ?? '')
   const enrollmentStatus = ref<'enrolled' | 'not_enrolled' | 'unknown'>(
     original?.enrollment_status ?? 'unknown',
   )
@@ -106,10 +112,7 @@ export function useReviewDraft(
   )
   const gradeIncomplete = ref(false)
   const signed = ref(original?.signed ?? false)
-  const teacherReply = ref(false)
-  watch(teacherReply, (v) => {
-    if (v) signed.value = true
-  })
+  const teacherReply = computed(() => props.kind === 'reply' && props.canTeacherReply)
   const readingGateSlug = ref('')
   const ratings = ref<number[]>(levels(original?.ratings))
   const disclosures = ref(original?.disclosures)
@@ -154,9 +157,10 @@ export function useReviewDraft(
   function input(): Schema['DraftPayload'] {
     const payload = { body: body.value, signed: signed.value }
     if (props.kind === 'reply') return payload
+    const review = { ...payload, title: title.value, disclosures: disclosures.value }
+    if (props.kind === 'mentor') return review
     return {
-      ...payload,
-      title: title.value,
+      ...review,
       term_id: term.value || undefined,
       teacher_ids: teachers.value.slice(),
       ratings: Object.fromEntries(
@@ -164,8 +168,7 @@ export function useReviewDraft(
       ),
       grade: grade.value,
       assessment_method: assessmentMethod.value || undefined,
-      enrollment_status: props.kind === 'course' ? enrollmentStatus.value : undefined,
-      disclosures: disclosures.value,
+      enrollment_status: enrollmentStatus.value,
     }
   }
   const baseline = ref(JSON.stringify(input()))
@@ -244,11 +247,11 @@ export function useReviewDraft(
   const expired = computed(() => !!expires.value && Date.parse(expires.value) <= now.value)
   const locked = computed(() => write.isPending.value || uncertain.value || expired.value)
   const ratingsMissing = computed(
-    () => props.kind !== 'reply' && ratings.value.some((level) => !level),
+    () => props.kind === 'course' && ratings.value.some((level) => !level),
   )
   const missing = computed(() => {
     const items: string[] = []
-    if (props.kind !== 'reply' && !term.value) items.push(t('academic.editor.term'))
+    if (props.kind === 'course' && !term.value) items.push(t('academic.editor.term'))
     if (ratingsMissing.value)
       items.push(
         t('academic.editor.ratingsDone', {
@@ -329,8 +332,7 @@ export function useReviewDraft(
           ...target,
           kind: props.kind,
           body: payload.body!,
-          term_id: payload.term_id!,
-          ratings: payload.ratings as Schema['Ratings'],
+          ratings: payload.ratings as Schema['NewReview']['ratings'],
         },
       })
     }

@@ -11,4 +11,9 @@ const _$ReviewHistoryEntryChangeOriginEnumMap = {
   ReviewHistoryEntryChangeOrigin.edit: 'edit',
   ReviewHistoryEntryChangeOrigin.moderation: 'moderation',
   ReviewHistoryEntryChangeOrigin.closure: 'closure',
+  ReviewHistoryEntryChangeOrigin.withdraw: 'withdraw',
+  ReviewHistoryEntryChangeOrigin.saveWithdrawn: 'save_withdrawn',
+  ReviewHistoryEntryChangeOrigin.republish: 'republish',
+  ReviewHistoryEntryChangeOrigin.delete: 'delete',
+  ReviewHistoryEntryChangeOrigin.reassign: 'reassign',
 };

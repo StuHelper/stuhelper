@@ -72,6 +72,9 @@ func (e *Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, t moderation.T
 	if g.Revision != t.TargetRevision {
 		return 0, "", app.Conflict()
 	}
+	if g.OwnerID == app.Current(ctx).ID && moderation.Favorable(t.ContentKind, d.Action) {
+		return 0, "", app.Forbidden()
+	}
 	activeOwner, err := hasActiveOwner(ctx, q, g.ID, g.OwnerID)
 	if err != nil {
 		return 0, "", err
@@ -262,6 +265,12 @@ func (e *Extension) registerAdmin(a *app.API) {
 			if err != nil {
 				return GroupReceipt{}, err
 			}
+			if g.OwnerID == uid && moderation.Favorable("group", in.Body.Action) {
+				return GroupReceipt{}, app.Forbidden()
+			}
+			if err := app.CheckDirectModeration(ctx, tx, e.Module(), g.ID); err != nil {
+				return GroupReceipt{}, err
+			}
 			var tr sqlc.TransitionGroupStateRow
 			if in.Body.Action == "archive" {
 				tr, err = archivePublishedGroup(ctx, q, g)
@@ -307,6 +316,12 @@ func (e *Extension) registerAdmin(a *app.API) {
 					return GroupReceipt{}, err
 				}
 			}
+			task := moderation.Task{Direct: true, SchoolID: g.SchoolID, Module: e.Module(), ContentKind: "group", TargetID: g.ID, TargetRevision: g.Revision}
+			decision := moderation.Decision{Action: in.Body.Action, Category: in.Body.Category, Reason: reason}
+			decisionID, err := moderation.RecordDirect(ctx, tx, task, decision, uid, tr.Revision, tr.State)
+			if err != nil {
+				return GroupReceipt{}, err
+			}
 			if err := app.InsertAudit(ctx, tx, uid, app.AuditEvent{
 				Action: moderate,
 				Kind:   "group",
@@ -314,12 +329,13 @@ func (e *Extension) registerAdmin(a *app.API) {
 				Scope:  groupScope(g.School, g.Campus, g.ID),
 				Reason: reason,
 				After: map[string]any{
-					"short_code": g.ShortCode,
-					"action":     in.Body.Action,
-					"from_state": g.State,
-					"to_state":   tr.State,
-					"revision":   tr.Revision,
-					"category":   in.Body.Category,
+					"decision_id": decisionID,
+					"short_code":  g.ShortCode,
+					"action":      in.Body.Action,
+					"from_state":  g.State,
+					"to_state":    tr.State,
+					"revision":    tr.Revision,
+					"category":    in.Body.Category,
 				},
 			}); err != nil {
 				return GroupReceipt{}, err
@@ -329,8 +345,7 @@ func (e *Extension) registerAdmin(a *app.API) {
 				ownerTarget = g.OwnerID
 			}
 			if err := e.api.NotifyDecision(ctx, tx, app.DecisionNotice{
-				Task:       moderation.Task{Direct: true, Module: "groups", TargetID: g.ID},
-				Decision:   moderation.Decision{Action: in.Body.Action, Category: in.Body.Category},
+				Task: task, Decision: decision,
 				OwnerID:    ownerTarget,
 				TargetKind: "group",
 				Revision:   tr.Revision,

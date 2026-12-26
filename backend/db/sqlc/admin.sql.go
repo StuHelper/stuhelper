@@ -33,28 +33,46 @@ AND ($4::text='*' OR school=$4)
 AND ($5::text='*' OR campus=$5)
 AND ($6::text='*' OR module=$6)
 AND ($7::text='*' OR group_id=$7)
+AND ($8::text='' OR actor_id=nullif($8,'')::uuid)
+AND ($9::text='' OR action=$9)
+AND ($10::text='' OR target_type=$10)
+AND ($11::text='' OR target_id=$11)
+AND ($12::timestamptz IS NULL OR created_at>=$12)
+AND ($13::timestamptz IS NULL OR created_at<$13)
 ORDER BY created_at DESC, id DESC LIMIT $1
 `
 
 type AuditParams struct {
-	Limit   int32              `json:"limit"`
-	Until   pgtype.Timestamptz `json:"until"`
-	LastID  pgtype.UUID        `json:"last_id"`
-	School  string             `json:"school"`
-	Campus  string             `json:"campus"`
-	Module  string             `json:"module"`
-	GroupID string             `json:"group_id"`
+	Limit      int32              `json:"limit"`
+	CursorTime pgtype.Timestamptz `json:"cursor_time"`
+	LastID     pgtype.UUID        `json:"last_id"`
+	School     string             `json:"school"`
+	Campus     string             `json:"campus"`
+	Module     string             `json:"module"`
+	GroupID    string             `json:"group_id"`
+	Actor      string             `json:"actor"`
+	Action     string             `json:"action"`
+	TargetType string             `json:"target_type"`
+	TargetID   string             `json:"target_id"`
+	FromTime   pgtype.Timestamptz `json:"from_time"`
+	UntilTime  pgtype.Timestamptz `json:"until_time"`
 }
 
 func (q *Queries) Audit(ctx context.Context, arg AuditParams) ([]PlatformAuditLog, error) {
 	rows, err := q.db.Query(ctx, audit,
 		arg.Limit,
-		arg.Until,
+		arg.CursorTime,
 		arg.LastID,
 		arg.School,
 		arg.Campus,
 		arg.Module,
 		arg.GroupID,
+		arg.Actor,
+		arg.Action,
+		arg.TargetType,
+		arg.TargetID,
+		arg.FromTime,
+		arg.UntilTime,
 	)
 	if err != nil {
 		return nil, err

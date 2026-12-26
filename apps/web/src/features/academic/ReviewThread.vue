@@ -214,6 +214,7 @@ function submitted(result: Review) {
         :school-id="root.school"
         :root-code="root.short_code"
         :target-kind="root.target_kind"
+        :can-teacher-reply="root.can_teacher_reply"
         :parent-id="target?.id ?? root.id"
         :placeholder="t('academic.replies.placeholder', { name: authorName(target ?? root) })"
         @submitted="submitted"

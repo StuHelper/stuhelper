@@ -17,6 +17,7 @@ import { assessmentMethods } from './assessment'
 
 const props = withDefaults(defineProps<ReviewEditorProps>(), {
   parentId: undefined,
+  canTeacherReply: false,
   draft: undefined,
   initialTermId: undefined,
   initialTeacherIds: undefined,
@@ -128,7 +129,7 @@ watch(
          beside it, in a fixed order. Rows keep their place while data loads, so nothing jumps.
          Narrow forms stack the name above the control. -->
     <fieldset class="editor-body" :disabled="locked">
-      <template v-if="kind !== 'reply'">
+      <template v-if="kind === 'course'">
         <div class="form-row">
           <span class="row-label" aria-hidden="true">{{ t('academic.editor.term') }}</span>
           <div class="row-control">
@@ -157,7 +158,7 @@ watch(
           </div>
         </div>
 
-        <div v-if="kind === 'course'" class="form-row">
+        <div class="form-row">
           <span class="row-label" aria-hidden="true">{{ t('academic.editor.teacher') }}</span>
           <div class="row-control">
             <ChoiceGroup
@@ -326,17 +327,16 @@ watch(
     </p>
     <div class="form-actions">
       <label
-        v-if="inline"
+        v-if="inline && !teacherReply"
         class="check switch inline-identity"
         :title="t('academic.editor.signedHint')"
       >
-        <input v-model="signed" :disabled="locked || teacherReply" type="checkbox" />
+        <input v-model="signed" :disabled="locked" type="checkbox" />
         <span>{{ t('academic.editor.signed') }}</span>
       </label>
-      <label v-if="kind === 'reply'" class="check switch inline-identity">
-        <input v-model="teacherReply" :disabled="locked" type="checkbox" />
-        <span>{{ t('academic.editor.officialTeacherReply') }}</span>
-      </label>
+      <span v-if="teacherReply" class="inline-identity">
+        {{ t('academic.editor.officialTeacherReply') }}
+      </span>
       <button
         class="btn btn-primary"
         type="submit"

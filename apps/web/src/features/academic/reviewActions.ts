@@ -37,7 +37,14 @@ export function useReviewActions(
   const voting = useScopedMutation<-1 | 0 | 1>(async (_, vote) => {
     const review = props.review
     const result = await api.vote(review.short_code, vote)
-    updated({ ...review, upvotes: result.upvotes, downvotes: result.downvotes, my_vote: result.vote })
+    updated({
+      ...review,
+      upvotes: result.upvotes,
+      downvotes: result.downvotes,
+      my_vote: result.vote,
+      folded: review.state === 'published' &&
+        result.upvotes - result.downvotes <= review.low_score_fold_threshold,
+    })
     await api.invalidate()
   })
   type Panel = 'edit' | 'appeal' | '' | 'report' | 'edit_request' | 'delete_request'

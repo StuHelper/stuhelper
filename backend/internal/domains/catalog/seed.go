@@ -80,7 +80,7 @@ func (s demoSchool) seed(ctx context.Context, tx pgx.Tx) error {
 			return err
 		}
 	}
-	return nil
+	return w.q.SeedCatalogOfferings(ctx, w.school.ID)
 }
 
 func (site demoCampus) seed(ctx context.Context, w *Writer, order int32) error {
