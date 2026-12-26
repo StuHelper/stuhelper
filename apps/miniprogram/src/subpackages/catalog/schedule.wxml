@@ -3,9 +3,12 @@
   <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
   <view class="stack" wx:if="{{active}}">
     <include src="../../components/status.wxml"/>
-    <view class="card" wx:if="{{model.next.date}}">
+    <view class="tools" wx:if="{{model.actions.length}}">
+      <view class="chip" wx:for="{{model.actions}}" wx:key="value" data-route="{{item.value}}" data-params="{{item.params}}" bindtap="link"><t-icon name="{{item.icon}}"/>{{item.name}}</view>
+    </view>
+    <view class="hero" wx:if="{{model.next.date}}">
       <text class="title">{{msg['schedule.nextClassDay']}} · {{model.next.date}} · {{model.next.time_zone}}</text>
-      <text wx:for="{{model.next.items}}" wx:key="starts_at">{{item.start_period}}–{{item.end_period}} · {{item.course_name}} · {{item.location}}</text>
+      <text wx:for="{{model.next.items}}" wx:key="starts_at" data-kind="course" data-code="{{item.course_short_code}}" bindtap="link">{{item.start_period}}–{{item.end_period}} · {{item.course_name}} · {{item.location}}</text>
     </view>
     <text wx:elif="{{model.next.state==='empty'}}">{{msg['schedule.noUpcoming']}}</text>
     <text wx:elif="{{model.next.state==='unavailable'}}">{{msg['schedule.nextUnavailable']}}</text>
@@ -31,7 +34,7 @@
       </view>
     </view>
     <text wx:if="{{!busy && (!model.items || !model.items.length)}}">{{msg['schedule.empty']}}</text>
-    <view class="card">
+    <view class="card" wx:if="{{!closing}}">
       <text class="title">{{msg['schedule.addTitle']}}</text>
       <t-input value="{{form.q}}" placeholder="{{msg['schedule.searchCourse']}}" data-field="q" bind:change="change"/>
       <t-button data-action="searchCourses" bind:tap="act" size="small" theme="primary">{{msg['search.title']}}</t-button>

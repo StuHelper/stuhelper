@@ -5,5 +5,6 @@
   "mp.exportFile": "파일 내보내기",
   "mp.receipt": "심사 접수 번호",
   "mp.upvote": "공감",
-  "mp.downvote": "비공감"
+  "mp.downvote": "비공감",
+  "mp.compare": "강의 비교"
 }

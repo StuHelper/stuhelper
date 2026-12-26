@@ -1,4 +1,4 @@
-<t-loading wx:if="{{busy}}" theme="circular" text="{{msg['common.loading']}}"/>
+<t-loading style="direction: {{dir}};" wx:if="{{busy}}" theme="circular" text="{{msg['common.loading']}}"/>
 <view class="card error" wx:if="{{error}}">
   <text>{{error}}</text>
   <view class="row">

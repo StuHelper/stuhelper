@@ -4,7 +4,7 @@
   border-radius: var(--radius);
 }
 #reading-body {
-  padding: 20rpx;
+  padding: var(--space-card);
   line-height: 1.7;
   overflow-wrap: anywhere;
 }

@@ -211,6 +211,7 @@ void main() {
       var consent = false, needsReading = true;
       final browser = TestBrowser();
       final s = SessionController(
+        schoolStore: MemorySchools(),
         vault: MemoryVault(),
         browser: browser,
         receiver: browser,

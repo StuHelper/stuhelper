@@ -28,11 +28,13 @@ const groupCardKeys = [
 Page(
   screen('profile', (v) => {
     let previous = ''
+    let preferred = ''
     let initialAvatarUrl = ''
     let revision: number | undefined
     async function load() {
       revision = undefined
       apply((await api().GET('/api/v1/profile/me', { signal: v.signal })).data!)
+      if (v.query.section === 'closure') wx.pageScrollTo({ selector: '#closure', duration: 0 })
     }
     function apply(p: Schema['Profile']) {
       revision = p.profile_revision
@@ -40,6 +42,7 @@ Page(
       const editableAvatarUrl =
         p.avatar_asset_id || !p.avatar_url || p.avatar_url.startsWith('/') ? '' : p.avatar_url
       previous = username
+      preferred = preferred_school
       initialAvatarUrl = editableAvatarUrl
       const gcFlags = Object.fromEntries(
         groupCardKeys.map((k) => ['gc_' + k, !!p.group_card_consent[k]]),
@@ -79,9 +82,7 @@ Page(
       },
       async save() {
         const { username, display_name, avatar_url, bio, preferred_school } = v.form
-        const privacy_settings = Object.fromEntries(
-          privacyKeys.map((k) => [k, !!v.flags[k]]),
-        )
+        const privacy_settings = Object.fromEntries(privacyKeys.map((k) => [k, !!v.flags[k]]))
         const group_card_consent = Object.fromEntries(
           groupCardKeys.map((k) => [k, !!v.flags['gc_' + k]]),
         )
@@ -91,7 +92,7 @@ Page(
           display_name,
           avatar_url: trimmedAvatarUrl !== initialAvatarUrl ? trimmedAvatarUrl : undefined,
           bio,
-          preferred_school,
+          preferred_school: preferred_school === preferred ? undefined : preferred_school,
           preferred_locale: ui.loadedLocale,
           privacy_settings,
           group_card_consent,
@@ -100,11 +101,13 @@ Page(
       async close() {
         if (v.form.phrase !== t('security.closure.phrase')) return
         await api().POST('/api/v1/profile/closure')
-        await load()
+        await recheck()
+        if (!v.signal.aborted) await load()
       },
       async cancelClose() {
         await api().DELETE('/api/v1/profile/closure')
-        await load()
+        await recheck()
+        if (!v.signal.aborted) await load()
       },
     }
   }),

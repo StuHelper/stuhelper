@@ -1,1 +1,33 @@
-/* Shared layout in app.wxss. */
+.stream {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-item);
+  align-items: start;
+}
+.post {
+  grid-column: span 2;
+}
+.visual {
+  grid-column: span 1;
+}
+.visual .line {
+  flex-wrap: wrap;
+}
+.visual .tag {
+  max-width: 100%;
+}
+.excerpt {
+  -webkit-line-clamp: 4;
+}
+.photos {
+  display: flex;
+  gap: 4px;
+}
+.photos image {
+  width: 0;
+  flex: 1;
+  height: 132px;
+}
+.visual .photos image {
+  height: 150px;
+}

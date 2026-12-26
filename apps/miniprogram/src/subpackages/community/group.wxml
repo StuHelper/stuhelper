@@ -5,10 +5,11 @@
     <include src="../../components/status.wxml"/>
     <view class="hero" wx:if="{{model.group}}">
       <view class="row">
-        <text class="title">{{model.group.name}}</text>
+        <text class="headline grow">{{model.group.name}}</text>
         <sh-mod-action module="groups" target="{{model.group}}"/>
       </view>
-      <text>{{model.group.description}}</text>
+      <view class="row"><text class="tag info">{{msg['groups.kinds.'+model.group.kind]}}</text><text class="tag">{{msg['groups.tabs.members']}} {{model.group.member_count}} / {{model.group.member_limit}}</text></view>
+      <text class="body">{{model.group.description}}</text>
       <t-button wx:if="{{model.group.state==='published' && !model.owner && !model.reporting}}" size="small" data-action="report" data-value="open" bind:tap="act">{{msg['groups.report']}}</t-button>
       <view class="stack" wx:if="{{model.reporting}}">
         <t-radio-group value="{{form.category}}" options="{{model.categories}}" data-field="category" bind:change="change"/>
@@ -16,7 +17,7 @@
         <t-button data-action="reportGroup" bind:tap="act" size="small">{{msg['groups.report']}}</t-button>
         <t-button data-action="report" bind:tap="act" size="small">{{msg['common.cancel']}}</t-button>
       </view>
-      <block wx:if="{{!model.group.my_role && model.group.join_mode!=='invite_only'}}">
+      <block wx:if="{{!closing && !model.group.my_role && model.group.join_mode!=='invite_only'}}">
         <t-textarea placeholder="{{msg['groups.fields.joinMessage']}}" value="{{form.message}}" data-field="message" bind:change="change" autosize wx:if="{{model.group.join_mode==='approval'}}"/>
         <t-button data-action="join" bind:tap="act" size="small" theme="primary">{{msg['groups.joinAction']}}</t-button>
       </block>
@@ -26,7 +27,7 @@
       <t-tabs value="{{form.section}}" data-field="section" bind:change="change" data-action="list">
         <t-tab-panel wx:for="{{model.sections}}" wx:key="value" value="{{item.value}}" label="{{item.label}}"/>
       </t-tabs>
-      <view class="card" wx:if="{{model.manager && form.section==='announcements'}}">
+      <view class="card" wx:if="{{!closing && model.manager && form.section==='announcements'}}">
         <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
           <t-form-item name="title" label="{{msg['groups.fields.announcementTitle']}}"><t-input value="{{form.title}}" data-field="title" bind:change="change"/></t-form-item>
           <t-textarea placeholder="{{msg['groups.fields.announcementBody']}}" value="{{form.body}}" data-field="body" bind:change="change" autosize/>
@@ -34,7 +35,7 @@
           <t-button data-action="announce" bind:tap="act" size="small">{{msg['groups.publishAnnouncement']}}</t-button>
         </t-form>
       </view>
-      <view class="card" wx:if="{{model.manager && form.section==='invites'}}">
+      <view class="card" wx:if="{{!closing && model.manager && form.section==='invites'}}">
         <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
           <t-form-item name="uses" label="{{msg['groups.fields.maxUses']}}"><t-input value="{{form.uses}}" data-field="uses" bind:change="change" type="number"/></t-form-item>
           <t-form-item name="days" label="{{msg['groups.fields.expiresDays']}}"><t-input value="{{form.days}}" data-field="days" bind:change="change" type="number"/></t-form-item>

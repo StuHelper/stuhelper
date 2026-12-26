@@ -1,0 +1,13 @@
+<t-popup visible="{{visible}}" placement="bottom" z-index="{{800}}" bind:visible-change="close">
+  <view class="sheet" style="direction: {{dir}};">
+    <view class="sheet-grip"/>
+    <text class="title">{{title}}</text>
+    <view class="line">
+      <view class="shortcut" wx:for="{{actions}}" wx:key="value" data-index="{{index}}" bindtap="select" aria-role="button">
+        <view class="tile"><t-icon name="{{item.icon}}" size="22px"/></view><text>{{item.name}}</text>
+      </view>
+    </view>
+    <view class="notice" wx:if="{{draft}}" bindtap="resumeDraft" aria-role="button"><t-icon name="edit"/><text class="grow">{{resume}}</text><t-icon class="arrow" name="chevron-right"/></view>
+    <t-button variant="text" block bind:tap="close">{{cancel}}</t-button>
+  </view>
+</t-popup>

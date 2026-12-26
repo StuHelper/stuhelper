@@ -2,6 +2,7 @@ import '../../core/ui.dart';
 import '../favorites/favorites.dart';
 import '../reviews/reviews.dart';
 import 'compare.dart';
+import '../resources/resources.dart';
 import 'teacher_actions.dart';
 
 String? targetPage(String kind) => switch (kind) {
@@ -15,105 +16,185 @@ String? targetPage(String kind) => switch (kind) {
 };
 
 void openTarget(BuildContext c, String kind, String code, String school) {
+  if (kind == 'school') {
+    _openSchool(c, school);
+    return;
+  }
   final page = targetPage(kind);
   if (page != null) {
     c.visit(page, {'school': school, 'kind': kind, 'code': code});
   }
 }
 
-Widget catalog(BuildContext c, {bool teachers = false}) {
-  final api = c.session.api;
-  return Filtered(
-    (q) => teachers
-        ? Pages<TeacherItem>(
-            (cursor) async {
-              final page = await api.listSchoolTeachers(
-                school: c.school,
-                q: q.isEmpty ? null : q,
-                cursor: cursor,
-              );
-              return (items: page.items, next: page.nextCursor);
-            },
-            (t, _) => Tile(
-              t.name,
-              caption: '${t.shortCode} · ${t.title}',
-              onTap: () => openTarget(c, 'teacher', t.shortCode, c.school),
+Future<void> _openSchool(BuildContext c, String slug) async {
+  final s = c.session;
+  try {
+    if (s.schools.isEmpty) await s.loadSchools();
+    if (!c.mounted) return;
+    await s.chooseSchool(slug);
+    if (c.mounted) c.go('/campus');
+  } catch (e) {
+    if (c.mounted) c.toast(problemKey(e));
+  }
+}
+
+Widget catalog(BuildContext c, {bool teachers = false}) => Filtered(
+  (q) => directoryRows(c, teachers: teachers, query: q),
+  initial: c.param('q'),
+);
+
+String _recommendation(BuildContext c, String key) => c.tr(switch (key) {
+  'strongly_recommended' => 'browse.levelStrongly',
+  'recommended' => 'browse.levelRecommended',
+  'average' => 'browse.levelAverage',
+  'not_recommended' => 'browse.levelNotRecommended',
+  _ => 'browse.noReviews',
+});
+
+Widget directoryRows(
+  BuildContext c, {
+  required bool teachers,
+  required String query,
+  String sort = 'name',
+  bool pick = false,
+}) {
+  final api = c.session.api, school = c.school;
+  void open(String kind, String code, String id) {
+    if (pick) {
+      c.pushReplacement(c.route('editor', {'kind': kind, 'id': id}));
+    } else {
+      openTarget(c, kind, code, school);
+    }
+  }
+
+  if (teachers) {
+    return Pages<TeacherItem>(
+      (cursor) async {
+        final page = await api.listSchoolTeachers(
+          school: school,
+          cursor: cursor,
+          q: query.isEmpty ? null : query,
+          sort: ListSchoolTeachersSort.fromJson(sort),
+        );
+        return (items: page.items, next: page.nextCursor);
+      },
+      (t, _) => ShCard(
+        Column(
+          children: [
+            CircleAvatar(
+              backgroundColor: c.soft,
+              foregroundColor: c.accent,
+              child: Text(t.name.characters.first),
             ),
-          )
-        : Pages<CourseItem>(
-            (cursor) async {
-              final page = await api.listSchoolCourses(
-                school: c.school,
-                q: q.isEmpty ? null : q,
-                cursor: cursor,
-              );
-              return (items: page.items, next: page.nextCursor);
-            },
-            (t, _) => Tile(
+            const SizedBox(height: 6),
+            Text(
               t.name,
-              caption: [
-                t.shortCode,
-                t.courseCode,
-                ...t.teachers.map((e) => e.name),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+            Text(
+              [
+                _recommendation(c, t.recommendation.value),
+                c.tr('browse.reviewCount', {'p0': t.reviewCount}),
               ].join(' · '),
-              onTap: () => openTarget(c, 'course', t.shortCode, c.school),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: ShSharedTokens.textSm,
+                color: c.secondary,
+              ),
             ),
-          ),
+          ],
+        ),
+        onTap: () => open('teacher', t.shortCode, t.id),
+      ),
+      columns: 2,
+    );
+  }
+  return Pages<CourseItem>(
+    (cursor) async {
+      final page = await api.listSchoolCourses(
+        school: school,
+        cursor: cursor,
+        q: query.isEmpty ? null : query,
+        sort: ListSchoolCoursesSort.fromJson(sort),
+      );
+      return (items: page.items, next: page.nextCursor);
+    },
+    (x, _) => ShCard(
+      ShCompactRow(
+        x.name,
+        caption: [
+          x.courseCode,
+          x.shortCode,
+          ...x.teachers.map((t) => t.name),
+          _recommendation(c, x.recommendation.value),
+          c.tr('browse.reviewCount', {'p0': x.reviewCount}),
+        ].where((v) => v.isNotEmpty).join(' · '),
+        onTap: () => open('course', x.shortCode, x.id),
+      ),
+      inset: 0,
+    ),
   );
 }
 
 Widget search(BuildContext c) => Filtered(
   (q) => q.isEmpty
-      ? StackList([
-          Text(c.tr('search.typeToSearch')),
-          if (c.school.isNotEmpty)
-            Load(
-              () => c.session.api.listPopularSearch(
-                school: c.school,
-                kind: ListPopularSearchKind.course,
-              ),
-              (pop, _) => StackList([
-                Text(
-                  c.tr('search.popular.title'),
-                  style: Theme.of(c).textTheme.titleMedium,
+      ? box(
+          StackList([
+            Text(c.tr('search.typeToSearch')),
+            if (c.school.isNotEmpty)
+              Load(
+                () => c.session.api.listPopularSearch(
+                  school: c.school,
+                  kind: ListPopularSearchKind.course,
                 ),
-                for (final item in pop.items)
-                  Tile(
-                    item.name,
-                    caption: [
-                      item.code,
-                      item.subtitle,
-                    ].where((s) => s.isNotEmpty).join(' · '),
-                    onTap: () => openTarget(
-                      c,
-                      item.kind.value,
-                      item.shortCode,
-                      c.school,
-                    ),
+                (pop, _) => StackList([
+                  Text(
+                    c.tr('search.popular.title'),
+                    style: Theme.of(c).textTheme.titleMedium,
                   ),
-              ]),
-            ),
-        ])
-      : StackList([
+                  for (final item in pop.items)
+                    Tile(
+                      item.name,
+                      caption: [
+                        item.code,
+                        item.subtitle,
+                      ].where((s) => s.isNotEmpty).join(' · '),
+                      onTap: () => openTarget(
+                        c,
+                        item.kind.value,
+                        item.shortCode,
+                        c.school,
+                      ),
+                    ),
+                ]),
+              ),
+          ]),
+        )
+      : slivers([
           if (RegExp(r'^[1-9]\d{9}$').hasMatch(q))
-            Wrap(
-              children: [
-                for (final kind in [
-                  'course',
-                  'teacher',
-                  'post',
-                  'resource',
-                  'review',
-                ])
-                  TextButton(
-                    onPressed: () => openTarget(c, kind, q, c.school),
-                    child: Text(
-                      kind == 'review'
-                          ? c.tr('browse.reviews')
-                          : c.tr('search.kinds.$kind'),
+            box(
+              Wrap(
+                children: [
+                  for (final kind in [
+                    'course',
+                    'teacher',
+                    'post',
+                    'resource',
+                    'review',
+                  ])
+                    TextButton(
+                      onPressed: () => openTarget(c, kind, q, c.school),
+                      child: Text(
+                        kind == 'review'
+                            ? c.tr('browse.reviews')
+                            : c.tr('search.kinds.$kind'),
+                      ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           Pages<SearchHit>(
             (cursor) async {
@@ -131,6 +212,7 @@ Widget search(BuildContext c) => Filtered(
             ),
           ),
         ]),
+  initial: c.param('q'),
 );
 
 String _stripTags(String? html) => (html ?? '')
@@ -290,7 +372,7 @@ Widget _courseOfferingsCard(
               actions: [
                 if (enrolledTerms.contains(off.termId))
                   Text(c.tr('academic.offerings.inSchedule'))
-                else
+                else if (!c.session.closing)
                   Run(c.tr('academic.offerings.addToSchedule'), () async {
                     await api.createMyEnrollment(
                       idempotencyKey: nonce(),
@@ -320,7 +402,7 @@ Widget _courseOfferingsCard(
                 actions: [
                   if (enrolledTerms.contains(off.termId))
                     Text(c.tr('academic.offerings.inSchedule'))
-                  else
+                  else if (!c.session.closing)
                     Run(c.tr('academic.offerings.addToSchedule'), () async {
                       await api.createMyEnrollment(
                         idempotencyKey: nonce(),
@@ -350,22 +432,90 @@ Widget subject(BuildContext c) {
     String school,
     String description,
     List<Widget> links,
-  ) => StackList([
-    Tile(
-      name,
-      caption: '$code\n$description',
-      actions: [favorite(c, kind, id)],
-    ),
-    ...links,
-    FilledButton(
-      onPressed: () =>
-          c.visit('editor', {'school': school, 'kind': kind, 'id': id}),
-      child: Text(c.tr('academic.launcher.write')),
-    ),
-    reviewList(c, school: school, kind: kind, id: id),
-  ]);
+  ) {
+    final course = kind == 'course';
+    final tabs = {
+      'overview': c.tr('me.overview'),
+      if (c.allowed('reviews')) 'reviews': c.tr('study.reviews'),
+      if (course && c.allowed('resources'))
+        'resources': c.tr('browse.resourcesShort'),
+      'links': c.title(course ? 'teachers' : 'courses'),
+    };
+    var tab = 'overview';
+    return StatefulBuilder(
+      builder: (_, set) => slivers([
+        box(
+          ShCard(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(name, style: Theme.of(c).textTheme.titleLarge),
+                Text(
+                  [code, description].join(' · '),
+                  style: TextStyle(color: c.secondary),
+                ),
+                Wrap(
+                  children: [
+                    if (course && !c.session.closing)
+                      Run(
+                        c.tr('schedule.enroll'),
+                        () => panel(
+                          c,
+                          c.tr('academic.offerings.title'),
+                          _courseOfferingsCard(c, school, id, code),
+                        ),
+                        filled: true,
+                      ),
+                    if (c.allowed('editor'))
+                      TextButton(
+                        onPressed: () => c.visit('editor', {
+                          'id': id,
+                          'kind': kind,
+                          'school': school,
+                        }),
+                        child: Text(c.tr('compose.review')),
+                      ),
+                    if (course && c.allowed('compare'))
+                      compareButton(c, school, id, name),
+                    if (c.allowed('favorites')) favorite(c, kind, id),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        box(ShPillBar(tabs, tab, (v) => set(() => tab = v))),
+        if (tab == 'overview') ...[
+          if (!course) box(_teacherHomepageCard(c, school, code)),
+          if (course) box(_courseOfferingsCard(c, school, id, code)),
+          if (course && c.allowed('reviews'))
+            box(teacherNotes(c, school, code)),
+          if (c.allowed('reviews')) box(_summary(c, school, kind, id)),
+        ],
+        if (tab == 'reviews') reviewList(c, school: school, kind: kind, id: id),
+        if (tab == 'resources') ...[
+          if (c.allowed('upload'))
+            box(
+              TextButton(
+                onPressed: () =>
+                    c.visit('upload', {'school': school, 'course': id}),
+                child: Text(c.title('upload')),
+              ),
+            ),
+          resourceRows(c, school: school, courseId: id),
+        ],
+        if (tab == 'links')
+          box(
+            links.isEmpty
+                ? ShEmptyState(c.tr('common.empty'))
+                : ShCard(Column(children: links), inset: 0),
+          ),
+      ]),
+    );
+  }
+
   if (kind == 'teacher') {
-    return Load(
+    return Load.sliver(
       () => api.getTeacherByShortCode(shortCode: code),
       (data, _) => content(
         data.teacher.name,
@@ -375,31 +525,30 @@ Widget subject(BuildContext c) {
           data.department?.name,
           data.teacher.title,
           data.teacher.bio,
-        ].whereType<String>().join(' · '),
+        ].whereType<String>().where((v) => v.isNotEmpty).join(' · '),
         [
-          _teacherHomepageCard(c, data.school.slug, data.teacher.shortCode),
-          for (final course in data.courses)
-            ListTile(
-              title: Text(course.name),
+          for (final x in data.courses)
+            ShCompactRow(
+              x.name,
               onTap: () =>
-                  openTarget(c, 'course', course.shortCode, data.school.slug),
+                  openTarget(c, 'course', x.shortCode, data.school.slug),
             ),
         ],
       ),
     );
   }
-  return Load(
+  return Load.sliver(
     () async {
       final data = await api.getCourseByShortCode(shortCode: code);
-      if (c.mounted) {
+      if (c.mounted && !c.session.closing) {
         try {
           await api.recordCourseVisit(
             school: data.school.slug,
             shortCode: data.course.shortCode,
             idempotencyKey: nonce(),
           );
-        } catch (_) {
-          // Optional browsing history must not prevent viewing a course.
+        } catch (e) {
+          if (c.mounted) c.toast(problemKey(e));
         }
       }
       return data;
@@ -412,26 +561,66 @@ Widget subject(BuildContext c) {
         data.course.courseCode,
         data.category?.name,
         data.department?.name,
+        ...data.teachers.map((t) => t.name),
         data.course.description,
-      ].whereType<String>().join(' · '),
+      ].whereType<String>().where((v) => v.isNotEmpty).join(' · '),
       [
-        _courseOfferingsCard(
-          c,
-          data.school.slug,
-          data.course.id,
-          data.course.shortCode,
-        ),
-        if (c.session.capabilities.contains('reviews')) ...[
-          compareButton(c, data.school.slug, data.course.id, data.course.name),
-          teacherNotes(c, data.school.slug, data.course.shortCode),
-        ],
-        for (final teacher in data.teachers)
-          ListTile(
-            title: Text(teacher.name),
+        for (final x in data.teachers)
+          ShCompactRow(
+            x.name,
             onTap: () =>
-                openTarget(c, 'teacher', teacher.shortCode, data.school.slug),
+                openTarget(c, 'teacher', x.shortCode, data.school.slug),
           ),
       ],
     ),
   );
 }
+
+Widget _summary(BuildContext c, String school, String kind, String id) => Load(
+  () => c.session.api.getReviewSummary(
+    school: school,
+    targetKind: GetReviewSummaryTargetKind.fromJson(kind),
+    targetId: id,
+  ),
+  (summary, _) => ShCard(
+    Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (kind == 'course') ...[
+          ShSectionHeader(c.tr('study.studentAssessment')),
+          if (summary.assessmentMethods.isEmpty)
+            Text(c.tr('browse.notEnoughData')),
+          for (final method in summary.assessmentMethods.entries)
+            ShCompactRow(
+              c.tr('academic.assessment.methods.${method.key}'),
+              trailing: Text('${method.value}'),
+            ),
+        ],
+        ShSectionHeader(
+          c.tr('academic.stats.reviews', {'count': summary.ratedCount}),
+        ),
+        if (summary.ratedCount > 0)
+          for (final score in summary.averages.toJson().entries)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(c.tr('academic.ratings.${score.key}.label')),
+                  ),
+                  Expanded(
+                    child: LinearProgressIndicator(
+                      value: (score.value as num) / 5,
+                      borderRadius: BorderRadius.circular(5),
+                      minHeight: 6,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text((score.value as num).toStringAsFixed(1)),
+                ],
+              ),
+            ),
+      ],
+    ),
+  ),
+);

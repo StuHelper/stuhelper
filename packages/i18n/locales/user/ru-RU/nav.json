@@ -9,10 +9,17 @@
   "nav.primary": "Основная навигация",
   "nav.products": "Продукты",
   "nav.teachers": "Преподаватели",
+  "nav.create": "Создать",
+  "nav.home": "Главная",
+  "nav.settings": "Настройки",
+  "nav.study": "Учёба",
   "shell.contact": "Связь и отзывы",
   "shell.footer": "Университетский портал с информацией о курсах, отзывами и учебными материалами",
   "shell.skip": "Перейти к основному содержимому",
   "shell.themeDark": "Включить тёмное оформление",
   "shell.themeLight": "Включить светлое оформление",
-  "shell.themeSystem": "Следовать оформлению системы"
+  "shell.themeSystem": "Следовать оформлению системы",
+  "compose.post": "Новая запись",
+  "compose.resource": "Загрузить материал",
+  "compose.review": "Оставить отзыв"
 }

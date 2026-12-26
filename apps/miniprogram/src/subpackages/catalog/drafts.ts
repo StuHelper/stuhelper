@@ -4,7 +4,7 @@ import type { Schema } from '../../runtime/session'
 import { reviewExpansion } from './actions'
 Page(
   screen('drafts', (v) => {
-    v.fill({ section: 'entries' })
+    v.fill({ section: v.query.section === 'drafts' ? 'drafts' : 'entries' })
     const list = pagination<Schema['ReviewDraft'] | Schema['Review']>(v, async (cursor) => {
       const params = { query: { cursor } }
       return v.form.section === 'drafts'

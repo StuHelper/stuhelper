@@ -12,5 +12,9 @@
   "catalog.redirect": "دُمج هذا السجل وانتقلت إلى الصفحة الحالية.",
   "catalog.school": "الجامعة",
   "catalog.shortCode": "الرمز المختصر",
-  "catalog.unassigned": "بلا قسم"
+  "catalog.unassigned": "بلا قسم",
+  "study.pickSubject": "اختر مقررًا أو أستاذًا لتقييمه",
+  "study.reviews": "تقييمات",
+  "study.search": "مقرر أو أستاذ أو ملف أو رمز مختصر",
+  "study.studentAssessment": "طرق التقييم بحسب الطلاب"
 }

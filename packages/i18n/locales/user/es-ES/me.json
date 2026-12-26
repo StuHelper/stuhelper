@@ -21,5 +21,13 @@
   "me.reviewVotes": "Mis votos en reseñas",
   "me.voteUp": "De acuerdo",
   "me.voteDown": "En desacuerdo",
-  "me.viewThread": "Ver el debate público"
+  "me.viewThread": "Ver el debate público",
+  "me.appearanceLanguage": "Apariencia e idioma",
+  "me.helpFeedback": "Ayuda y sugerencias",
+  "me.legalPrivacy": "Condiciones y privacidad",
+  "me.profilePrivacy": "Perfil y privacidad",
+  "me.published": "Publicado",
+  "me.resourceDrafts": "Gestionar borradores de materiales",
+  "me.waiting": "Por revisar: {count}",
+  "me.workbench": "Panel de moderación"
 }

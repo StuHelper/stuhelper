@@ -5,9 +5,9 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: space-around;
-  gap: 12rpx;
-  padding-inline: 12rpx;
-  padding-block: 16rpx calc(16rpx + env(safe-area-inset-bottom));
+  gap: var(--space-item);
+  padding-inline: var(--space-item);
+  padding-block: var(--space-item) calc(var(--space-item) + env(safe-area-inset-bottom));
   background: var(--glass-strong);
   box-shadow: var(--shadow-float);
   z-index: 10;
@@ -15,7 +15,7 @@
 .before,
 .after {
   white-space: pre-wrap;
-  padding: 20rpx;
+  padding: var(--space-card);
   border-radius: var(--radius-sm);
 }
 .before {
@@ -26,6 +26,6 @@
   background: var(--success-soft);
   color: var(--success);
 }
-.stack {
-  padding-block-end: calc(265rpx + env(safe-area-inset-bottom));
+.sh-page > .stack {
+  padding-block-end: calc(var(--dock-height) + var(--subnav-height) + env(safe-area-inset-bottom));
 }

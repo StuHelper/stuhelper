@@ -1,3 +1,4 @@
+import { slotEntries } from '../../runtime/routes'
 import { screen } from '../../runtime/page'
 import { api, mutation } from '../../runtime/http'
 import { t } from '../../runtime/i18n'
@@ -21,10 +22,10 @@ Page(
 
     async function loadSchedule() {
       if (school) {
-        const next = await api()
-          .GET('/api/v1/me/next-class-day', { params: { query: { school } } })
-          .then((result) => result.data)
-          .catch(() => ({ state: 'unavailable' }))
+        const { data: next } = await api().GET('/api/v1/me/next-class-day', {
+          params: { query: { school } },
+          signal: v.signal,
+        })
         v.set({ next })
       }
       if (!school || !termId) {
@@ -54,6 +55,7 @@ Page(
         ]
         v.set({
           school,
+          actions: slotEntries('schedule.actions'),
           terms: termList.map((item) => ({ value: item.id, label: item.name })),
           dayOptions,
           results: [],

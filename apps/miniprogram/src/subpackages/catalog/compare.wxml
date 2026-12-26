@@ -6,8 +6,8 @@
     <view wx:if="{{model.items.length}}" class="card">
       <text class="title">{{msg['compare.tableTitle']}}</text>
       <view class="comparison">
-        <text>{{msg['compare.dimension']}}</text>
-        <text wx:for="{{model.items}}" wx:key="id" data-kind="course" data-code="{{item.short_code}}" bind:tap="link">{{item.name}}</text>
+        <text class="strong">{{msg['compare.dimension']}}</text>
+        <text wx:for="{{model.items}}" wx:key="id" class="link" data-kind="course" data-code="{{item.short_code}}" bind:tap="link">{{item.name}}</text>
       </view>
       <view class="comparison" wx:for="{{model.rows}}" wx:key="label">
         <text>{{item.label}}</text>
@@ -22,7 +22,8 @@
         <text wx:for="{{model.items}}" wx:key="id" data-action="remove" data-id="{{item.id}}" bind:tap="act">{{msg['common.remove']}}</text>
       </view>
     </view>
-    <t-search value="{{form.q}}" data-field="q" bind:change="change" placeholder="{{msg['schedule.searchCourse']}}" data-action="search" bind:submit="act"/>
+    <view class="empty" wx:if="{{!busy && !model.items.length}}">{{msg['compare.emptyHint']}}</view>
+    <t-search shape="round" value="{{form.q}}" data-field="q" bind:change="change" placeholder="{{msg['schedule.searchCourse']}}" data-action="search" bind:submit="act"/>
     <t-button size="small" data-action="search" bind:tap="act">{{msg['common.search']}}</t-button>
     <t-cell wx:for="{{model.courses}}" wx:key="id" title="{{item.name}}" description="{{item.course_code}}">
       <t-button slot="note" size="small" disabled="{{model.items.length>=4}}" data-id="{{item.id}}" data-action="add" bind:tap="act">{{msg['compare.add']}}</t-button>

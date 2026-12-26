@@ -1,14 +1,17 @@
 import '../features/account/account.dart';
 import '../features/account/grants.dart';
-import '../features/catalog/compare.dart';
-import '../features/feedback/tickets.dart';
+import '../features/account/me.dart';
 import '../features/auth/login.dart';
-import '../features/legal/reading.dart';
 import '../features/campus/home.dart';
 import '../features/catalog/catalog.dart';
+import '../features/catalog/compare.dart';
+import '../features/catalog/study.dart';
 import '../features/community/posts.dart';
+import '../features/community/square.dart';
 import '../features/favorites/favorites.dart';
+import '../features/feedback/tickets.dart';
 import '../features/groups/groups.dart';
+import '../features/legal/reading.dart';
 import '../features/moderation/triage.dart';
 import '../features/notifications/inbox.dart';
 import '../features/resources/resources.dart';
@@ -21,7 +24,9 @@ class AppRouteMeta {
   const AppRouteMeta({
     required this.titleKey,
     required this.view,
-    this.menu = false,
+    this.sensitive = false,
+    this.sliver = false,
+    this.creates = false,
     this.member = true,
     this.permission,
     this.globalScope = false,
@@ -30,12 +35,14 @@ class AppRouteMeta {
   });
   final String titleKey;
   final WidgetBuilder view;
-  final bool menu, member, globalScope, school;
+  final bool sensitive, sliver, creates, member, globalScope, school;
   final String? permission, capability;
+  bool enabled(SessionController s) =>
+      (!creates || !s.closing) &&
+      (capability == null || s.capabilities.contains(capability));
   bool allows(SessionController s) {
     final p = s.user;
-    if (member && p == null ||
-        capability != null && !s.capabilities.contains(capability)) {
+    if (member && p == null || !enabled(s)) {
       return false;
     }
     return permits(p, permission, globalScope: globalScope);
@@ -60,6 +67,7 @@ class AppRouteMeta {
 
 final routes = <String, AppRouteMeta>{
   'auth': AppRouteMeta(
+    sensitive: true,
     titleKey: 'auth.login',
     member: false,
     view: (c) => ListenableBuilder(
@@ -67,43 +75,67 @@ final routes = <String, AppRouteMeta>{
       builder: (_, _) => LoginScreen(key: ValueKey(c.session.capabilities)),
     ),
   ),
-  'consent': const AppRouteMeta(titleKey: 'consent.title', view: consent),
+  'consent': const AppRouteMeta(
+    sensitive: true,
+    titleKey: 'consent.title',
+    view: consent,
+  ),
   'legalReading': AppRouteMeta(
+    sensitive: true,
     titleKey: 'legal.title',
+    member: false,
     view: (c) => LegalReading(
       slug: c.param('slug'),
+      readOnly: c.session.user == null,
       key: ValueKey((c.param('slug'), c.session.http.locale)),
     ),
   ),
-  'campus': const AppRouteMeta(titleKey: 'nav.campus', menu: true, view: home),
+  'campus': const AppRouteMeta(titleKey: 'nav.home', member: false, view: home),
+  'study': const AppRouteMeta(
+    titleKey: 'nav.study',
+    member: false,
+    view: study,
+  ),
+  'square': const AppRouteMeta(
+    titleKey: 'community.square',
+    member: false,
+    view: square,
+  ),
+  'me': const AppRouteMeta(titleKey: 'nav.me', member: false, view: me),
+  'developerApps': const AppRouteMeta(
+    titleKey: 'openPlatform.developers.title',
+    capability: 'open_platform',
+    sliver: true,
+    view: developerApps,
+  ),
   'search': const AppRouteMeta(
+    sliver: true,
     titleKey: 'search.title',
-    menu: true,
     view: search,
     capability: 'search',
   ),
   'courses': AppRouteMeta(
+    sliver: true,
     titleKey: 'nav.courses',
-    menu: true,
     school: true,
     capability: 'catalog',
     view: (c) => catalog(c),
   ),
   'teachers': AppRouteMeta(
+    sliver: true,
     titleKey: 'nav.teachers',
-    menu: true,
     school: true,
     capability: 'catalog',
     view: (c) => catalog(c, teachers: true),
   ),
   'schedule': const AppRouteMeta(
     titleKey: 'schedule.title',
-    menu: true,
     school: true,
     capability: 'catalog',
     view: schedule,
   ),
   'subject': const AppRouteMeta(
+    sliver: true,
     titleKey: 'academic.subject.facts',
     capability: 'catalog',
     view: subject,
@@ -114,32 +146,36 @@ final routes = <String, AppRouteMeta>{
     view: teacherHomepage,
   ),
   'reviews': AppRouteMeta(
+    sliver: true,
     titleKey: 'browse.reviews',
-    menu: true,
     school: true,
     capability: 'reviews',
     view: (c) => reviewList(c, school: c.school),
   ),
   'review': const AppRouteMeta(
+    sliver: true,
     titleKey: 'browse.reviews',
     capability: 'reviews',
     view: review,
   ),
   'drafts': const AppRouteMeta(
+    sliver: true,
     titleKey: 'me.reviews',
-    menu: true,
     capability: 'reviews',
     view: drafts,
   ),
   'editor': const AppRouteMeta(
-    titleKey: 'academic.launcher.write',
+    sensitive: true,
+    creates: true,
+    titleKey: 'compose.review',
     school: true,
     capability: 'reviews',
-    view: editor,
+    sliver: true,
+    view: editorScreen,
   ),
   'resources': const AppRouteMeta(
+    sliver: true,
     titleKey: 'resources.title',
-    menu: true,
     school: true,
     capability: 'resources',
     view: resources,
@@ -150,63 +186,67 @@ final routes = <String, AppRouteMeta>{
     view: (_) => const ResourceScreen(),
   ),
   'upload': const AppRouteMeta(
+    sensitive: true,
+    creates: true,
     titleKey: 'resources.new',
     capability: 'resources',
     school: true,
     view: upload,
   ),
   'community': const AppRouteMeta(
+    sliver: true,
     titleKey: 'community.title',
     capability: 'community',
-    menu: true,
     school: true,
     view: feed,
   ),
   'post': const AppRouteMeta(
+    sliver: true,
     titleKey: 'search.kinds.post',
     capability: 'community',
     view: post,
   ),
   'publish': const AppRouteMeta(
+    sensitive: true,
+    creates: true,
     titleKey: 'community.new',
     capability: 'community',
     school: true,
     view: publish,
   ),
   'groups': const AppRouteMeta(
+    sliver: true,
     titleKey: 'groups.title',
     capability: 'groups',
-    menu: true,
     school: true,
     view: groups,
   ),
   'group': const AppRouteMeta(
+    sliver: true,
     titleKey: 'groups.title',
     capability: 'groups',
     view: group,
   ),
   'grants': const AppRouteMeta(
     titleKey: 'openPlatform.authorizedApps.title',
-    menu: true,
     capability: 'open_platform',
     view: grants,
   ),
   'recentCourses': const AppRouteMeta(
     titleKey: 'compare.recentCourses',
-    menu: true,
     capability: 'catalog',
     view: recentCourses,
   ),
   'compare': AppRouteMeta(
-    titleKey: 'compare.title',
-    menu: true,
+    sliver: true,
+    titleKey: 'portal.campus.points.compare.title',
     school: true,
     capability: 'reviews',
     view: (_) => const CourseCompare(),
   ),
   'reviewVotes': const AppRouteMeta(
+    sliver: true,
     titleKey: 'me.reviewVotes',
-    menu: true,
     capability: 'reviews',
     view: reviewVotes,
   ),
@@ -216,8 +256,8 @@ final routes = <String, AppRouteMeta>{
     view: myReview,
   ),
   'feedback': const AppRouteMeta(
+    sliver: true,
     titleKey: 'feedback.title',
-    menu: true,
     capability: 'feedback',
     view: feedbackTickets,
   ),
@@ -227,162 +267,479 @@ final routes = <String, AppRouteMeta>{
     view: feedbackDetail,
   ),
   'favorites': const AppRouteMeta(
+    sliver: true,
     titleKey: 'favorites.title',
-    menu: true,
     capability: 'favorites',
     view: favorites,
   ),
   'notifications': const AppRouteMeta(
+    sliver: true,
+    sensitive: true,
     titleKey: 'notifications.title',
-    menu: true,
     capability: 'notifications',
     view: inbox,
   ),
   'triage': AppRouteMeta(
-    titleKey: 'capability.moderation',
-    menu: true,
+    sensitive: true,
+    titleKey: 'me.workbench',
     capability: 'moderation',
     permission: 'moderation.decide',
     view: (_) => const ModerationTriageScreen(),
   ),
-  'profile': const AppRouteMeta(
-    titleKey: 'profile.title',
-    menu: true,
-    view: profile,
-  ),
-  'devices': const AppRouteMeta(
-    titleKey: 'devices.title',
-    menu: true,
-    view: devices,
-  ),
+  'profile': const AppRouteMeta(titleKey: 'profile.title', view: profile),
+  'devices': const AppRouteMeta(titleKey: 'devices.title', view: devices),
   'settings': const AppRouteMeta(
-    titleKey: 'account.menu.settings',
-    menu: true,
+    titleKey: 'nav.settings',
     member: false,
     view: settings,
   ),
 };
 
-GoRouter createRouter(
-  SessionController s, {
-  List<StuHelperNativeExtension> extensions = const [],
-}) {
-  final allRoutes = <String, AppRouteMeta>{
-    ...routes,
-    for (final ext in extensions) ...ext.routes,
-  };
-  Uri? afterConsent;
-  return GoRouter(
-  initialLocation: '/campus',
-  overridePlatformDefaultLocation: true,
-  refreshListenable: s.navigation,
-  redirect: (context, state) {
-    final name = state.uri.pathSegments.firstOrNull;
-    final meta = allRoutes[name];
-    if (s.user == null) {
-      afterConsent = null;
-      if (meta?.member != false) return '/auth';
+const roots = ['campus', 'study', 'square', 'me'];
+
+Map<String, AppRouteMeta> registerRoutes(
+  List<StuHelperNativeExtension> extensions,
+) {
+  final all = {...routes};
+  final contributions = <(MobileSlot, String)>{};
+  for (final ext in extensions) {
+    for (final e in ext.routes.entries) {
+      if (all.containsKey(e.key) ||
+          !RegExp(r'^[a-zA-Z][a-zA-Z0-9_-]*$').hasMatch(e.key)) {
+        throw StateError('Invalid or duplicate route ${e.key}');
+      }
+      all[e.key] = e.value;
+    }
+  }
+  for (final ext in extensions) {
+    for (final item in ext.entries) {
+      if (!all.containsKey(item.route) ||
+          !contributions.add((item.slot, item.route))) {
+        throw StateError(
+          'Invalid contribution ${item.slot.value}/${item.route}',
+        );
+      }
+      if (item.params.containsKey('school') ||
+          item.params.values.any(
+            (v) => !RegExp(r'^[a-zA-Z0-9_-]{1,80}$').hasMatch(v),
+          )) {
+        throw StateError('Invalid slot parameters');
+      }
+    }
+  }
+  return all;
+}
+
+String routePath(BuildContext c, String name) {
+  final root = GoRouterState.of(c).uri.pathSegments.first;
+  if (!roots.contains(root) || roots.contains(name) || c.meta(name).sensitive) {
+    return '/$name';
+  }
+  return '/$root/$name';
+}
+
+class NativeRouter {
+  NativeRouter(this.s, List<StuHelperNativeExtension> extensions)
+    : all = registerRoutes(extensions) {
+    s.schoolChanges.addListener(switchSchool);
+    s.navigation.addListener(reconcile);
+  }
+  final SessionController s;
+  final Map<String, AppRouteMeta> all;
+  final rootNavigatorKey = GlobalKey<NavigatorState>();
+  final shellKey = GlobalKey<StatefulNavigationShellState>();
+  final meKey = GlobalKey<NavigatorState>();
+  late final config = ValueNotifier(configuration());
+  late final router = GoRouter.routingConfig(
+    navigatorKey: rootNavigatorKey,
+    routingConfig: config,
+    initialLocation: '/campus',
+    overridePlatformDefaultLocation: true,
+  );
+
+  void dispose() {
+    s.schoolChanges.removeListener(switchSchool);
+    s.navigation.removeListener(reconcile);
+    router.dispose();
+    config.dispose();
+  }
+
+  void reconcile() {
+    final uri = router.state.uri;
+    final name = uri.pathSegments.lastOrNull;
+    final meta = all[name];
+    if (s.user?.consentRequired == true &&
+            name != 'consent' &&
+            name != 'legalReading' ||
+        s.member &&
+            (name == 'auth' ||
+                name == 'consent' &&
+                    uri.queryParameters['tab'] != 'agreements' ||
+                name == 'campus' && s.pendingIntent != null) ||
+        s.user != null && meta != null && !meta.allows(s)) {
+      router.go(uri.toString());
+    }
+  }
+
+  void switchSchool() {
+    final branch = router.state.uri.pathSegments.first;
+    if (branch != 'me') {
+      router.go(roots.contains(branch) ? '/$branch' : '/campus');
+    }
+    // New navigator keys discard inactive route matches as well as visible pages.
+    config.value = configuration();
+  }
+
+  String? redirect(BuildContext c, GoRouterState state) {
+    final name = state.uri.pathSegments.lastOrNull;
+    final meta = all[name];
+    if (meta == null) return '/campus';
+    final params = state.uri.queryParameters;
+    if (!meta.enabled(s)) return null;
+    if (s.user == null && meta.member) {
+      if (name != 'consent' && name != 'triage') {
+        s.remember(
+          name!,
+          params,
+          scoped: meta.school || params.containsKey('school'),
+        );
+      }
+      return '/auth';
     }
     if (s.user?.consentRequired == true) {
-      if (name == 'consent' || name == 'legalReading') return null;
-      if (name != 'auth' && meta != null) afterConsent = state.uri;
+      if (name == 'legalReading' || name == 'consent') return null;
+      if (name != 'auth' &&
+          name != 'campus' &&
+          name != 'triage' &&
+          s.pendingIntent == null) {
+        s.remember(
+          name!,
+          params,
+          scoped: meta.school || params.containsKey('school'),
+        );
+      }
       return '/consent';
     }
-    if (s.user != null && (name == 'auth' || name == 'consent')) {
-      final target = afterConsent;
-      afterConsent = null;
-      return target?.toString() ?? '/campus';
+    if (s.member &&
+        (name == 'auth' ||
+            name == 'consent' && params['tab'] != 'agreements' ||
+            name == 'campus' && s.pendingIntent != null)) {
+      final intent = s.pendingIntent;
+      if (intent == null) return '/campus';
+      final target = all[intent.route]!;
+      if (!target.allows(s)) {
+        s.cancelIntent();
+        return '/campus';
+      }
+      final school = intent.school.isNotEmpty ? intent.school : s.http.school;
+      if (target.school && school.isEmpty) {
+        return name == 'campus' ? null : '/campus';
+      }
+      return Uri(
+        path: '/${intent.route}',
+        queryParameters: {
+          ...intent.params,
+          if (school.isNotEmpty) 'school': school,
+        },
+      ).toString();
     }
-    final school = state.uri.queryParameters['school'] ?? '';
-    if (meta == null || !meta.allows(s) || meta.school && school.isEmpty) {
+    if (meta.school &&
+        (params['school'] ?? '').isEmpty &&
+        s.http.school.isEmpty) {
+      s.remember(name!, params, scoped: true);
       return '/campus';
     }
-    s.http.school = school;
     return null;
-  },
-  routes: [
-    for (final entry in allRoutes.entries)
-      GoRoute(
-        path: '/${entry.key}',
+  }
+
+  RoutingConfig configuration() {
+    final branchKeys = [
+      for (int i = 0; i < 3; i++) GlobalKey<NavigatorState>(),
+      meKey,
+    ];
+    GoRoute page(String name, {required bool top}) {
+      final meta = all[name]!;
+      return GoRoute(
+        path: top ? '/$name' : name,
+        parentNavigatorKey: top ? rootNavigatorKey : null,
+        onExit: name == 'auth'
+            ? (_, _) {
+                if (s.user == null) s.cancelIntent();
+                return true;
+              }
+            : null,
         builder: (c, state) {
-          final meta = entry.value;
-          if (entry.key == 'triage') return meta.view(c);
-          final school = state.uri.queryParameters['school'] ?? '';
-          final menu = s.user != null && !s.user!.consentRequired;
-          return Scaffold(
-            key: ValueKey((s.sessionEpoch, state.uri)),
-            appBar: AppBar(
-              title: Text(c.tr(meta.titleKey)),
-              actions: [
-                if (menu && entry.key != 'campus')
-                  IconButton(
-                    icon: const Icon(Icons.home_outlined),
-                    tooltip: c.tr('common.goHome'),
-                    onPressed: () => c.go(c.route('campus')),
+          if (!meta.allows(s)) {
+            return ShPageScaffold(
+              title: c.tr(meta.titleKey),
+              slivers: [
+                box(
+                  ShEmptyState(
+                    c.tr(
+                      meta.enabled(s) ? 'error.forbidden' : 'notFound.disabled',
+                    ),
+                    action: TextButton(
+                      onPressed: () => c.go('/campus'),
+                      child: Text(c.tr('common.goHome')),
+                    ),
                   ),
+                ),
               ],
-            ),
-            drawer: !menu
-                ? null
-                : Drawer(
-                    child: SafeArea(
-                      child: ListView(
-                        children: [
-                          ListTile(
-                            leading: const Icon(Icons.school_outlined),
-                            title: Text(c.tr('brand.name')),
-                            subtitle: Text(school),
-                          ),
-                          const Divider(),
-                          for (final item in allRoutes.entries)
-                            if (item.value.menu &&
-                                item.value.allows(s) &&
-                                (!item.value.school || school.isNotEmpty))
-                              ListTile(
-                                selected: item.key == entry.key,
-                                title: Text(c.tr(item.value.titleKey)),
-                                onTap: () {
-                                  Navigator.of(c).pop();
-                                  if (item.key == 'triage') {
-                                    c.visit(item.key);
-                                  } else {
-                                    c.go(c.route(item.key));
-                                  }
-                                },
-                              ),
-                          for (final ext in extensions)
-                            for (final me in ext.meEntries)
-                              if ((me.capability == null ||
-                                      s.capabilities.contains(me.capability)) &&
-                                  allRoutes[me.routeName]?.menu != true &&
-                                  (allRoutes[me.routeName] == null ||
-                                      (allRoutes[me.routeName]!.allows(s) &&
-                                          (!allRoutes[me.routeName]!.school ||
-                                              school.isNotEmpty))))
-                                ListTile(
-                                  selected: me.routeName == entry.key,
-                                  title: Text(c.tr(me.titleKey)),
-                                  onTap: () {
-                                    Navigator.of(c).pop();
-                                    c.go(c.route(me.routeName));
-                                  },
-                                ),
-                          Run(c.tr('auth.logout'), s.logout),
-                        ],
-                      ),
-                    ),
-                  ),
-            body: SafeArea(
-              child: entry.key == 'legalReading'
-                  ? meta.view(c)
-                  : ListView(
-                      padding: const EdgeInsetsDirectional.all(16),
-                      children: [meta.view(c)],
-                    ),
-            ),
+            );
+          }
+          s.consumeIntent(name);
+          if (name == 'triage') return meta.view(c);
+          if (name == 'legalReading') {
+            return Scaffold(
+              appBar: AppBar(title: Text(c.tr(meta.titleKey))),
+              body: SafeArea(child: meta.view(c)),
+            );
+          }
+          final content = meta.view(c);
+          return ShPageScaffold(
+            key: ValueKey(state.uri),
+            title: c.tr(meta.titleKey),
+            actions: [
+              if (!c.canPop() && name != 'consent')
+                IconButton(
+                  tooltip: c.tr('common.goHome'),
+                  icon: const Icon(Icons.home_outlined),
+                  onPressed: () => c.go('/campus'),
+                ),
+            ],
+            slivers: [meta.sliver ? content : box(content)],
           );
         },
+      );
+    }
+
+    return RoutingConfig(
+      redirect: redirect,
+      routes: [
+        StatefulShellRoute.indexedStack(
+          key: shellKey,
+          builder: (c, state, shell) => _Dock(shell),
+          branches: [
+            for (final (index, name) in roots.indexed)
+              StatefulShellBranch(
+                navigatorKey: branchKeys[index],
+                routes: [
+                  GoRoute(
+                    path: '/$name',
+                    builder: (c, state) => ListenableBuilder(
+                      listenable: s.navigation,
+                      builder: (context, _) => KeyedSubtree(
+                        key: ValueKey((
+                          name,
+                          s.capabilities,
+                          s.user?.id,
+                          name == 'me' ? 0 : s.schoolEpoch,
+                        )),
+                        child: all[name]!.view(context),
+                      ),
+                    ),
+                    routes: [
+                      for (final e in all.entries)
+                        if (!roots.contains(e.key) && !e.value.sensitive)
+                          page(e.key, top: false),
+                    ],
+                  ),
+                ],
+              ),
+          ],
+        ),
+        for (final name in all.keys)
+          if (!roots.contains(name)) page(name, top: true),
+      ],
+    );
+  }
+}
+
+typedef _Action = ({
+  String route,
+  String label,
+  IconData icon,
+  Map<String, String> params,
+});
+
+List<_Action> _actions(BuildContext c) {
+  if (c.session.closing) return [];
+  return [
+    for (final (route, key, icon) in const [
+      ('publish', 'compose.post', Icons.forum_outlined),
+      ('editor', 'compose.review', Icons.rate_review_outlined),
+      ('upload', 'compose.resource', Icons.cloud_upload_outlined),
+    ])
+      if (c.enabled(route))
+        (
+          route: route,
+          label: c.tr(key),
+          icon: icon,
+          params: const <String, String>{},
+        ),
+    for (final e in c.entries(MobileSlot.composeActions))
+      (
+        route: e.route,
+        label: c.slotTitle(e),
+        icon: e.icon.data,
+        params: e.params,
       ),
-  ],
-);
+  ].take(4).toList();
+}
+
+Future<void> compose(BuildContext c) async {
+  final s = c.session;
+  final result = await showModalBottomSheet<_Action>(
+    context: c,
+    useRootNavigator: true,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (d) => SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(ShSharedTokens.spacePage),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ShSectionHeader(c.tr('nav.create')),
+            for (final a in _actions(c))
+              ShCompactRow(
+                a.label,
+                icon: a.icon,
+                onTap: () => Navigator.pop(d, a),
+              ),
+            if (c.allowed('editor'))
+              Load(() => s.api.listReviewDrafts(limit: 1), (page, _) {
+                final draft = page.items.firstOrNull;
+                if (draft == null) return const SizedBox.shrink();
+                return ShCompactRow(
+                  c.tr('me.continueEditing'),
+                  icon: Icons.history,
+                  caption: draft.payload.title ?? '',
+                  onTap: () => Navigator.pop<_Action>(d, (
+                    route: 'editor',
+                    label: '',
+                    icon: Icons.history,
+                    params: {
+                      'draft': draft.id,
+                      'school': draft.school,
+                      'id': draft.targetId,
+                      'kind': draft.targetKind.value,
+                    },
+                  )),
+                );
+              }),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (result != null && c.mounted && !s.closing) {
+    c.visit(result.route, result.params);
+  }
+}
+
+class _Dock extends StatelessWidget {
+  const _Dock(this.shell);
+  final StatefulNavigationShell shell;
+
+  void select(BuildContext c, int i) {
+    final active = shell.currentIndex == i;
+    final nav = shell.route.branches[i].navigatorKey.currentState;
+    if (active && nav?.canPop() == true) {
+      shell.goBranch(i, initialLocation: true);
+    } else if (active) {
+      c.session.scrollTop.value = roots[i];
+      c.session.scrollTop.value = null;
+    } else {
+      shell.goBranch(i);
+      if (i == 0) c.session.homeRefresh.value++;
+    }
+  }
+
+  @override
+  Widget build(BuildContext c) => ListenableBuilder(
+    listenable: c.session.navigation,
+    builder: (c, _) {
+      const icons = [
+        Icons.home_outlined,
+        Icons.menu_book_outlined,
+        Icons.forum_outlined,
+        Icons.person_outline,
+      ];
+      final visible = [0, if (studyEnabled(c)) 1, if (squareEnabled(c)) 2, 3];
+      final create = _actions(c).isNotEmpty;
+      Widget tab(int i) {
+        final active = shell.currentIndex == i;
+        final color = active ? c.accent : c.secondary;
+        final icon = Icon(icons[i], color: color, size: 23);
+        return Expanded(
+          child: Semantics(
+            selected: active,
+            button: true,
+            child: InkWell(
+              key: ValueKey('tab-${roots[i]}'),
+              onTap: () => select(c, i),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (i == 3) ShBadge(child: icon) else icon,
+                  Text(
+                    c.title(roots[i]),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: color,
+                      fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                      fontSize: ShSharedTokens.textXs,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }
+
+      return Scaffold(
+        body: shell,
+        bottomNavigationBar: Material(
+          color: c.surface,
+          child: SafeArea(
+            top: false,
+            child: SizedBox(
+              height:
+                  ShSharedTokens.dockHeight +
+                  (MediaQuery.textScalerOf(c).scale(ShSharedTokens.textXs) -
+                          ShSharedTokens.textXs)
+                      .clamp(0, 48),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final i in visible.where((i) => i < 2)) tab(i),
+                  if (create)
+                    Center(
+                      child: IconButton.filled(
+                        key: const ValueKey('compose'),
+                        tooltip: c.tr('nav.create'),
+                        style: IconButton.styleFrom(
+                          backgroundColor: c.dark
+                              ? ShDarkTokens.buttonFill
+                              : ShLightTokens.buttonFill,
+                          fixedSize: const Size.square(
+                            ShSharedTokens.composeSize,
+                          ),
+                        ),
+                        onPressed: () => compose(c),
+                        icon: const Icon(Icons.add),
+                      ),
+                    ),
+                  for (final i in visible.where((i) => i >= 2)) tab(i),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
 }

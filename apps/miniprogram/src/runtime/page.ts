@@ -1,8 +1,20 @@
 import { HttpError, VIOLATION_CATEGORIES } from '@stuhelper/client-core'
-import { ready } from './boot'
-import { onClear, session } from './session'
+import { ready, retryBoot } from './boot'
+import { observeSession, selectSchool, onClear, session } from './session'
 import { observeUI, t, ui } from './i18n'
-import { allowed, go, meta, openTarget, type AnyRoute } from './routes'
+import { takeTab, cancelIntent, pendingIntent } from './intent'
+import {
+  enabled,
+  has,
+  isTab,
+  restoreIntent,
+  signIn,
+  allowed,
+  go,
+  meta,
+  openTarget,
+  type AnyRoute,
+} from './routes'
 import {
   miniProgramExtensions,
   resolveExtensionHttpError,
@@ -32,16 +44,23 @@ export const violations = () =>
 export const options = (prefix: string, values: readonly string[]) =>
   values.map((value) => ({ value, label: t(prefix + value) }))
 
+interface Retained {
+  scrollTop: number
+  form: Fields
+  flags: Record<string, boolean>
+  memory: Map<string, unknown>
+}
 function view(
   query: Params,
   render: (data: Data, ready?: () => void) => void,
   select: () => WechatMiniprogram.SelectorQuery,
+  saved?: Retained,
 ) {
   const controller = new AbortController()
   const signal = controller.signal
   const files = new PreviewFiles()
-  const form: Fields = {}
-  const flags: Record<string, boolean> = {}
+  const form: Fields = saved?.form ?? {}
+  const flags: Record<string, boolean> = saved?.flags ?? {}
   const set = (data: Data, ready?: () => void) => {
     signal.throwIfAborted()
     render(data, ready)
@@ -53,6 +72,8 @@ function view(
   }
   return {
     query,
+    scrollTop: saved?.scrollTop ?? 0,
+    memory: saved?.memory ?? new Map<string, unknown>(),
     form,
     flags,
     set,
@@ -120,6 +141,9 @@ interface Handlers {
 }
 interface Binding {
   query: Params
+  visible?: boolean
+  offSession?: () => void
+  retained?: Retained
   model?: Data
   context?: View
   handlers?: Handlers
@@ -144,113 +168,259 @@ const blank = () => ({
   confirm: '',
   busy: false,
   active: false,
+  compose: false,
+  selecting: false,
+  unread: 0,
+  unreadLabel: '',
+  caps: {},
+  guest: true,
+  closing: false,
 })
 // Native viewers and pickers temporarily obscure the page without navigating away.
 export function screen(name: AnyRoute, setup: (v: View) => Handlers) {
   const initial = meta(name)
-  function detach(page: Binding) {
-    page.unsubscribe?.()
-    page.unobserve?.()
-    page.unsubscribe = undefined
-    page.reset()
-  }
+  const root = isTab(name)
+  const authentication = () =>
+    name === 'auth' ||
+    miniProgramExtensions().some((ext) => ext.authEntries?.some((e) => e.route === name))
+  const shell = () => ({
+    guest: !session.principal,
+    closing: !!session.principal?.closure_effective_at,
+    schoolName:
+      session.schools.find((s) => s.slug === session.school)?.name || t('home.chooseSchool'),
+    missingSchool: !session.school,
+    bells: has('notifications'),
+    searchable: enabled('search'),
+    scheduleEnabled: enabled('schedule'),
+    unread: session.unreadCount,
+    unreadLabel: t('notifications.unreadCount', { count: session.unreadCount }),
+    caps: Object.fromEntries(session.capabilities.map((key) => [key, true])),
+  })
   return {
-    data: { ...blank(), ...ui, heading: initial ? t(initial.title) : '', home: !!initial?.menu },
+    data: {
+      ...blank(),
+      ...ui,
+      heading: initial ? t(initial.title) : '',
+      home: root,
+      routeName: name,
+    },
     onLoad(this: Binding, query: Params) {
       this.query = Object.fromEntries(Object.entries(query).map(([k, v]) => [k, safeDecode(v)]))
-    },
-    onShow(this: Binding) {
-      this.reading = false
-      if (this.context?.viewing) this.context.files.clear()
-      if (this.unsubscribe) return
       this.unsubscribe = onClear((reason) => {
-        if (
-          name === 'auth' ||
-          miniProgramExtensions().some((ext) =>
-            ext.authEntries?.some((entry) => entry.route === name),
-          )
-        )
-          return
-        const current = meta(name)
+        const sensitive = meta(name)?.sensitive
         if (reason === 'background' || reason === 'forbidden') {
-          if (current?.root === 'moderation') {
-            if (reason === 'background') return detach(this)
-            this.reset()
-            this.setData({ active: true, error: t('error.forbidden') })
+          if (!root && !sensitive && name !== 'notifications') {
+            if (name === 'post' || name === 'resource')
+              this.context?.set({ preview: null, images: [] })
+            if (name === 'subject')
+              this.context?.set({ homepage: null, homepagePhoto: '', revealContacts: false })
             return
           }
-          if (current?.sensitive) {
-            if (reason === 'background') {
-              if (this.context?.picking) return
-              return detach(this)
-            }
-            this.reset()
-            this.setData({ active: true, error: t('error.forbidden') })
-            return
-          }
-          if (name === 'resource' || name === 'post')
-            this.context?.set({ preview: null, images: [] })
-          else if (name === 'subject')
-            this.context?.set({ homepagePhoto: '', homepage: null, revealContacts: false })
+          if (reason === 'background' && this.context?.picking) return
+          this.reset()
+          if (reason === 'forbidden' && this.visible)
+            this.setData({ ...shell(), active: true, error: t('error.forbidden') })
           return
         }
-        if (reason === 'access' && (name === 'consent' || !session.principal?.consent_required))
-          return this.start()
+        if (authentication() && !sensitive) return
+        if (reason === 'school' && !root && meta(name)?.root === 'account') return
+        if (root || reason === 'school') this.query = {}
         this.reset()
-        if (reason === 'denied') go('auth', {}, true)
+        if (!this.visible) return
+        if (
+          reason === 'access' &&
+          session.principal?.consent_required &&
+          name !== 'consent' &&
+          name !== 'legalReading'
+        )
+          return go(name, this.query, true)
+        if (reason === 'access' && name === 'triage' && !allowed(name)) return go('me')
+        if (reason === 'denied' && !root) return go('auth', {}, true)
+        if (reason === 'school' && !root) return
+        if ((root || reason !== 'session') && !(name === 'consent' && reason === 'access'))
+          this.start()
       })
-      this.unobserve = observeUI(() => this.start())
+      this.unobserve = observeUI(() => {
+        if (this.visible) this.start()
+        else this.reset()
+      })
+      if (root || name === 'notifications')
+        this.offSession = observeSession(() => {
+          this.setData({
+            unread: session.unreadCount,
+            unreadLabel: t('notifications.unreadCount', { count: session.unreadCount }),
+          })
+        })
+    },
+    onShow(this: Binding) {
+      this.visible = true
+      this.reading = false
+      if (this.context?.viewing) this.context.files.clear()
+      if (this.context) return
       this.start()
     },
     onHide(this: Binding) {
-      if (this.reading || this.context?.viewing || this.context?.picking) return
-      detach(this)
+      if (this.context?.picking || this.context?.viewing) return
+      this.visible = false
+      if (this.reading) return
+      if (!root || !this.context || !this.model) return this.reset()
+      const { form, flags, memory } = this.context
+      this.retained = {
+        form: { ...form },
+        flags: { ...flags },
+        memory,
+        scrollTop: this.context.scrollTop,
+      }
+      this.context.clear()
+      this.context = this.handlers = this.pending = this.errorAction = undefined
+      this.busy = false
+      Object.assign(this.model, { preview: null, images: {} })
+      this.setData({
+        form: this.retained.form,
+        flags: this.retained.flags,
+        busy: false,
+        confirm: '',
+        compose: false,
+        selecting: false,
+        'model.preview': null,
+        'model.images': {},
+      })
     },
     onUnload(this: Binding) {
+      if (
+        (authentication() && !session.principal) ||
+        (name === 'consent' && session.principal?.consent_required)
+      )
+        cancelIntent()
+      this.visible = false
+      this.unsubscribe?.()
+      this.offSession?.()
+      this.unobserve?.()
+      this.unsubscribe = undefined
       this.query = {}
-      detach(this)
+      this.reset()
     },
     reset(this: Binding) {
       this.reading = false
       this.context?.clear()
-      this.context = this.handlers = this.pending = this.model = this.errorAction = undefined
+      this.retained =
+        this.context =
+        this.handlers =
+        this.pending =
+        this.model =
+        this.errorAction =
+          undefined
       this.busy = false
       this.setData(blank())
     },
     start(this: Binding) {
-      this.reset()
-      const model: Data = {}
+      const target = root ? takeTab(name) : undefined
+      if (target) this.query = target
+      const saved = this.retained
+      if (!saved) this.reset()
+      this.retained = undefined
+      const model = this.model ?? {}
       this.model = model
       const v = view(
         this.query,
         (patch, ready) => {
           const { form, flags, ...data } = patch
           Object.assign(model, data)
-          this.setData(form ? { form, flags } : { model }, ready)
+          if (form) this.setData({ form, flags }, ready)
+          else if (name === 'feed' && Object.hasOwn(data, 'images'))
+            this.setData({ 'model.images': data.images }, ready)
+          else this.setData({ model }, ready)
         },
         () => this.createSelectorQuery?.() ?? wx.createSelectorQuery(),
+        saved,
       )
       this.context = v
-      void ready.then(() => {
-        if (v.signal.aborted) return
-        v.school = v.query.school || session.school
-        if (session.principal?.consent_required && name !== 'consent' && name !== 'legalReading')
-          return go('consent', {}, true)
-        if (!allowed(name)) {
-          if (!session.principal) go('auth', {}, true)
-          else go('me')
-          return
-        }
-        const current = meta(name)
-        this.setData({
-          ...ui,
-          heading: current ? t(current.title) : '',
-          home: !!current?.menu,
-          active: true,
-        })
-        this.handlers = setup(v)
-        void this.perform('load')
+      void ready.then(
+        () => {
+          if (v.signal.aborted) return
+          const current = meta(name)!
+          v.school = v.query.school || session.school
+          this.setData({ ...ui, ...shell(), heading: t(current.title), home: root, active: true })
+          if (!enabled(name)) {
+            this.setData({ error: t('notFound.disabled') })
+            return
+          }
+          if (
+            (current.member && !session.principal) ||
+            (session.principal?.consent_required &&
+              name !== 'consent' &&
+              name !== 'legalReading') ||
+            (current.requireSchool && !v.school)
+          ) {
+            go(name, v.query, true)
+            return
+          }
+          if (!allowed(name, v.school)) return this.setData({ error: t('error.forbidden') })
+          if (
+            root &&
+            !session.school &&
+            session.schools.length > 1 &&
+            name !== 'me' &&
+            (!saved || pendingIntent())
+          )
+            this.setData({ selecting: true })
+          this.handlers = setup(v)
+          void this.perform(
+            saved && Object.hasOwn(this.handlers, 'resume') && !target ? 'resume' : 'load',
+          )
+        },
+        (error) => {
+          if (!v.signal.aborted) {
+            this.reset()
+            this.setData({
+              active: true,
+              error: t('error.' + (error instanceof HttpError ? error.code : 'network')),
+            })
+          }
+        },
+      )
+    },
+    onPageScroll(this: Binding, { scrollTop }: { scrollTop: number }) {
+      if (root && this.context) this.context.scrollTop = scrollTop
+    },
+    async onPullDownRefresh(this: Binding) {
+      try {
+        await this.perform('load')
+      } finally {
+        wx.stopPullDownRefresh()
+      }
+    },
+    onReachBottom(this: Binding) {
+      if (root && this.model?.more) void this.perform('more')
+    },
+    retap(this: Binding) {
+      wx.pageScrollTo({ scrollTop: 0, duration: 180 })
+    },
+    login(this: Binding) {
+      signIn(name, {
+        ...this.query,
+        section: this.context?.form.section ?? '',
+        channel: this.context?.form.channel ?? '',
+        tab: this.context?.form.kind ?? '',
       })
+    },
+    compose(this: Binding) {
+      this.setData({ compose: true, selecting: false })
+    },
+    closeCompose(this: Binding) {
+      this.setData({ compose: false })
+    },
+    chooseSchool(this: Binding) {
+      this.setData({ selecting: true, compose: false })
+    },
+    dismissSchool(this: Binding) {
+      cancelIntent()
+      this.setData({ selecting: false })
+    },
+    schoolSelected(this: Binding, e: WechatMiniprogram.CustomEvent<{ school: string }>) {
+      this.setData({ selecting: false })
+      selectSchool(e.detail.school)
+      if (pendingIntent()) restoreIntent()
     },
     async perform(this: Binding, action: string, data: Params = {}) {
       const v = this.context
@@ -292,22 +462,34 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers) {
           })
         }
         if (v.signal.aborted) {
-          if (this.unsubscribe && !this.context && e instanceof HttpError && e.status === 403) {
+          if (
+            this.visible &&
+            this.unsubscribe &&
+            !this.context &&
+            e instanceof HttpError &&
+            e.status === 403
+          ) {
             renderError(e, true)
           }
           return
         }
-        if (name === 'editor' && e instanceof HttpError && e.code === 'reading_required') {
+        if (
+          name === 'editor' &&
+          e instanceof HttpError &&
+          e.code === 'reading_required' &&
+          e.meta?.readingSlug
+        ) {
           // Keep the review mounted below the reader. Session cleanup still applies.
           this.reading = true
-          go('legalReading', { slug: e.meta?.readingSlug || 'review-faq', school: v.school })
+          go('legalReading', { slug: e.meta.readingSlug, school: v.school })
           return
         }
         if (e instanceof HttpError && e.status === 409 && this.handlers?.conflict) {
           try {
             await this.handlers.conflict({})
-          } catch {
-            /* Keep the conflict visible. */
+          } catch (failure) {
+            if (!v.signal.aborted) renderError(failure)
+            return
           }
         }
         if (!v.signal.aborted) renderError(e)
@@ -347,7 +529,10 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers) {
       this.setData({ confirm: '' })
     },
     retry(this: Binding) {
-      if (!this.context) return this.start()
+      if (!this.context) {
+        retryBoot()
+        return this.start()
+      }
       void this.perform('load')
     },
     runErrorAction(this: Binding) {
@@ -358,11 +543,17 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers) {
       go(action.route, { ...(action.params ?? {}), school })
     },
     link(this: Binding, e: Event) {
-      const { route, kind, code, ...params } = e.currentTarget.dataset
+      const { route, kind, code, params: staticParams, ...params } = e.currentTarget.dataset
       const school = params.school || this.context?.school || session.school
       if (name === 'upload' && route === 'legalReading') this.reading = true
       if (route)
-        go(route, { ...params, school, ...(kind ? { kind } : {}), ...(code ? { code } : {}) })
+        go(route, {
+          ...staticParams,
+          ...params,
+          school,
+          ...(kind ? { kind } : {}),
+          ...(code ? { code } : {}),
+        })
       else openTarget(kind, code, school, params.id)
     },
   }

@@ -12,5 +12,9 @@
   "catalog.redirect": "Cette fiche a été fusionnée. Vous consultez sa version actuelle.",
   "catalog.school": "Établissement",
   "catalog.shortCode": "Code court",
-  "catalog.unassigned": "Sans département"
+  "catalog.unassigned": "Sans département",
+  "study.pickSubject": "Choisissez un cours ou un enseignant à évaluer",
+  "study.reviews": "Avis",
+  "study.search": "Cours, prof, fichier, code",
+  "study.studentAssessment": "Modes d’évaluation selon les étudiants"
 }

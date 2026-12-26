@@ -4,7 +4,7 @@ import { resourceOptions } from './taxonomy'
 import { t } from '../../runtime/i18n'
 Page(
   screen('resources', (v) => {
-    let mine = false
+    let mine = v.query.mine === '1'
     const list = pagination(v, async (cursor) =>
       mine
         ? (await api().GET('/api/v1/me/resources', { params: { query: { cursor } } })).data!
@@ -25,8 +25,12 @@ Page(
     return {
       async load() {
         v.set({
+          mine,
           course: v.query.id || '',
-          categories: [{ label: t('common.all'), value: '' }, ...(await resourceOptions(v.school)).categories],
+          categories: [
+            { label: t('common.all'), value: '' },
+            ...(await resourceOptions(v.school)).categories,
+          ],
         })
         await list()
       },

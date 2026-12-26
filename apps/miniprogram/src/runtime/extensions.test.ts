@@ -1,5 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { createWechatTransport, type WechatRequestOptions } from '@stuhelper/client-core/miniprogram'
+import {
+  createWechatTransport,
+  type WechatRequestOptions,
+} from '@stuhelper/client-core/miniprogram'
 import type { screen } from './page'
 
 afterEach(() => {
@@ -48,7 +51,7 @@ it('keeps core behavior intact when launched with empty extensions', async () =>
           data: new TextEncoder().encode(
             o.url.endsWith('/capabilities')
               ? JSON.stringify({ enabled: [] })
-              : JSON.stringify([{ slug: 'east', name: 'East' }]),
+              : JSON.stringify([{ slug: 'east', name: 'East', status: 'active' }]),
           ).buffer,
         }),
       )
@@ -79,7 +82,7 @@ it('keeps core behavior intact when launched with empty extensions', async () =>
   files.clear()
 })
 
-it('wires extension routes, targets, discover/me entries, and locale bundles including fallback', async () => {
+it('wires extension routes, targets, mobile slots, and locale bundles including fallback', async () => {
   const navigateTo = vi.fn()
   const reLaunch = vi.fn()
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -102,7 +105,7 @@ it('wires extension routes, targets, discover/me entries, and locale bundles inc
               ? JSON.stringify({ enabled: ['ext.sample'] })
               : o.url.endsWith('/unread-count')
                 ? JSON.stringify({ count: 2 })
-                : JSON.stringify([{ slug: 'east', name: 'East' }]),
+                : JSON.stringify([{ slug: 'east', name: 'East', status: 'active' }]),
           ).buffer,
         }),
       )
@@ -132,11 +135,10 @@ it('wires extension routes, targets, discover/me entries, and locale bundles inc
           capability: 'ext.sample',
         },
       },
-      discoverEntries: [
-        { route: 'extHome', label: 'ext.homeTitle', capability: 'ext.sample' },
-        { route: 'extDisabled', label: 'ext.disabled', capability: 'ext.missing' },
+      entries: [
+        { slot: 'home.services', route: 'extHome', icon: 'book', order: 1 },
+        { slot: 'profile.services', route: 'extHome', icon: 'book', order: 2 },
       ],
-      meEntries: [{ route: 'extHome', label: 'ext.homeTitle', capability: 'ext.sample' }],
       targets: { ext_item: 'extDetail' },
       i18nBundles: {
         'zh-CN': {
@@ -393,7 +395,10 @@ it('protects picking, clears sensitive state, wires error actions, headers, and 
   page.onLoad({ school: 'west' })
   page.onShow()
   await vi.waitFor(() =>
-    expect(state.model).toMatchObject({ secretData: 'private-record', preview: '/tmp/preview.png' }),
+    expect(state.model).toMatchObject({
+      secretData: 'private-record',
+      preview: '/tmp/preview.png',
+    }),
   )
   // Custom header attached on both JSON request and downloadFile without overriding built-ins.
   expect(requestHeaders[0]['x-ext-pass']).toBe('pass-initial')
@@ -537,6 +542,7 @@ it('loads dynamic extension_channels and linked query parameters in community pu
   syncExtensionPrimaryLocale()
   session.principal = memberPrincipal
   session.school = 'east'
+  session.capabilities = ['community']
 
   await import('../subpackages/community/publish')
   const state: Record<string, unknown> = {}
@@ -669,4 +675,100 @@ it('rejects invalid extension route paths and limits wx.switchTab to core tabs',
   expect(navigateTo).not.toHaveBeenCalled()
   expect(reLaunch).not.toHaveBeenCalled()
   expect(switchTab).not.toHaveBeenCalled()
+})
+
+it('derives all eight slot permissions from registered routes and rejects collisions', async () => {
+  const { registerMiniProgramExtensions, mobileSlots } = await import('./extensions')
+  const { slotEntries } = await import('./routes')
+  const { session } = await import('./session')
+  const routes = {
+    sample: {
+      title: 'sample',
+      path: '/subpackages/sample/home',
+      member: true,
+      capability: 'sample',
+    },
+  }
+  const entries = mobileSlots.map((slot) => ({
+    slot,
+    route: 'sample',
+    icon: 'book' as const,
+    order: 1,
+  }))
+  const ext = { id: 'example', routes, entries }
+  registerMiniProgramExtensions([ext])
+  expect(entries).toHaveLength(8)
+  session.principal = memberPrincipal
+  for (const slot of mobileSlots) expect(slotEntries(slot)).toEqual([])
+  session.capabilities = ['sample']
+  for (const slot of mobileSlots) expect(slotEntries(slot)[0].value).toBe('sample')
+  for (const entry of [
+    { ...entries[0], slot: 'bad' },
+    { ...entries[0], route: 'missing' },
+    { ...entries[0], permission: 'widen' },
+    { ...entries[0], params: { token: 'secret' } },
+  ]) {
+    expect(() =>
+      registerMiniProgramExtensions([{ ...ext, entries: [entry as (typeof entries)[number]] }]),
+    ).toThrow()
+  }
+  expect(() =>
+    registerMiniProgramExtensions([{ ...ext, entries: [...entries, entries[0]] }]),
+  ).toThrow()
+  expect(() =>
+    registerMiniProgramExtensions([{ id: 'override', routes: { me: routes.sample } }]),
+  ).toThrow()
+  expect(() =>
+    registerMiniProgramExtensions([
+      { id: 'override', routes: { alias: { ...routes.sample, path: '/pages/me' } } },
+    ]),
+  ).toThrow()
+})
+
+it('purges a sensitive extension on ordinary hide and never stages its input for authentication', async () => {
+  vi.stubGlobal('wx', { navigateTo: vi.fn() })
+  const { registerMiniProgramExtensions } = await import('./extensions')
+  registerMiniProgramExtensions([
+    {
+      id: 'sensitive',
+      routes: {
+        sensitive: {
+          title: 'example',
+          path: '/subpackages/example/input',
+          sensitive: true,
+          member: true,
+        },
+      },
+    },
+  ])
+  const { session } = await import('./session')
+  const { go } = await import('./routes')
+  const { pendingIntent } = await import('./intent')
+  go('sensitive', { id: 'private', mode: 'action' })
+  expect(pendingIntent()).toBeUndefined()
+  session.principal = memberPrincipal
+  const { screen } = await import('./page')
+  const state: Record<string, unknown> = {}
+  const page = Object.assign(
+    screen('sensitive', (v) => ({
+      load() {
+        v.set({ secret: 'example' })
+        v.fill({ entry: 'private' })
+      },
+    })),
+    {
+      query: {},
+      busy: false,
+      setData(patch: object) {
+        Object.assign(state, patch)
+      },
+    },
+  )
+  page.onLoad({})
+  page.onShow()
+  await vi.waitFor(() => expect(state.model).toMatchObject({ secret: 'example' }))
+  page.onHide()
+  expect(state.model).toEqual({})
+  expect(state.form).toEqual({})
+  page.onUnload()
 })

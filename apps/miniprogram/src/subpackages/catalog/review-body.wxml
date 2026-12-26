@@ -1,3 +1,3 @@
-<text wx:if="{{item.folded}}" class="muted">{{msg['academic.review.lowScoreWarning']}}</text>
+<text style="direction: {{dir}};" wx:if="{{item.folded}}" class="muted">{{msg['academic.review.lowScoreWarning']}}</text>
 <text wx:if="{{!item.folded || model.expanded[item.id]}}">{{item.payload ? item.payload.body : item.body}}</text>
 <t-button wx:if="{{item.folded}}" size="small" variant="outline" data-action="toggleReview" data-id="{{item.id}}" bind:tap="act">{{model.expanded[item.id]?msg['academic.review.collapse']:msg['academic.review.expand']}}</t-button>

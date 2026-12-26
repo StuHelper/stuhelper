@@ -4,7 +4,7 @@
   <view class="stack" wx:if="{{active}}">
     <include src="../../components/status.wxml"/>
     <view class="row">
-      <t-button data-route="upload" bind:tap="link" size="small" variant="outline" data-id="{{model.course}}">{{msg['resources.new']}}</t-button>
+      <t-button wx:if="{{!closing}}" icon="upload" data-route="upload" bind:tap="link" size="small" variant="outline" data-id="{{model.course}}">{{msg['resources.new']}}</t-button>
       <t-button data-action="mine" bind:tap="act" size="small">{{msg['resources.mine']}}</t-button>
       <t-button data-action="all" bind:tap="act" size="small">{{msg['common.all']}}</t-button>
     </view>
@@ -12,9 +12,10 @@
     <t-radio-group value="{{form.category}}" options="{{model.categories}}" data-field="category" bind:change="change" data-action="load" wx:if="{{!model.mine}}"/>
     <t-button data-action="load" bind:tap="act" size="small" theme="primary">{{msg['common.search']}}</t-button>
     <view wx:for="{{model.items}}" wx:key="id" class="card">
-      <view class="row"><text>{{item.course_name}}</text><sh-mod-action module="resources" target="{{item}}"/></view>
+      <view class="row"><view class="tile"><t-icon name="file"/></view><text class="muted grow">{{item.course_name}}</text><sh-mod-action module="resources" target="{{item}}"/></view>
       <text class="title">{{item.version.title}}</text>
-      <text>{{item.version.description}}</text>
+      <text class="clamp">{{item.version.description}}</text>
+      <view class="row"><text wx:if="{{model.mine}}" class="tag info">{{msg['resources.'+item.state]}}</text><text wx:for="{{item.version.tags}}" wx:key="*this" class="tag">{{item}}</text></view>
       <t-button data-route="resource" bind:tap="link" size="small" variant="outline" data-code="{{item.short_code}}" data-school="{{item.school}}" data-mine="{{model.mine?'1':'0'}}">{{msg['browse.viewDetails']}}</t-button>
     </view>
     <include src="../../components/feedback.wxml"/>

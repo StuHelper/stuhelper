@@ -8,14 +8,19 @@ Widget feedbackTickets(BuildContext c) {
   final api = c.session.api;
   var generation = 0;
   return StatefulBuilder(
-    builder: (context, set) => StackList([
-      Text(c.tr('feedback.description')),
-      Run(c.tr('feedback.newTicket'), () async {
-        final ticket = await _message(c);
-        if (ticket == null || !context.mounted) return;
-        await c.push<void>(c.route('feedbackDetail', {'id': ticket}));
-        if (context.mounted) set(() => generation++);
-      }, filled: true),
+    builder: (context, set) => slivers([
+      box(
+        StackList([
+          Text(c.tr('feedback.description')),
+          if (!c.session.closing)
+            Run(c.tr('feedback.newTicket'), () async {
+              final ticket = await _message(c);
+              if (ticket == null || !context.mounted) return;
+              await c.push<void>(c.route('feedbackDetail', {'id': ticket}));
+              if (context.mounted) set(() => generation++);
+            }, filled: true),
+        ]),
+      ),
       Pages<MemberFeedbackTicket>(
         (cursor) async {
           final page = await api.listMyFeedbackTickets(cursor: cursor);
@@ -68,7 +73,7 @@ Widget feedbackDetail(BuildContext c) {
             for (final file in m.attachments) _attachment(c, t.id, file),
           ],
         ),
-      if (canReplyToTicket(t.state))
+      if (!c.session.closing && canReplyToTicket(t.state))
         Run(c.tr('feedback.sendReply'), () async {
           if (await _message(c, id: id) != null) reload();
         }, filled: true),

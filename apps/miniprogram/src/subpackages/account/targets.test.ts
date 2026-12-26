@@ -35,3 +35,30 @@ it('routes owner-only targets by their contract identifier', () => {
   })
   expect(notificationTarget({ ...owner, target_kind: 'unregistered' })).toBeUndefined()
 })
+
+it('does not convert a missing identifier or an external target into a navigation request', () => {
+  for (const target_kind of [
+    'community_post',
+    'group',
+    'resource',
+    'review',
+    'https://example.org',
+  ]) {
+    expect(
+      notificationTarget({ ...base, target_kind, target_code: '', target_id: null }),
+    ).toBeUndefined()
+  }
+})
+
+it.each(['resource', 'group', 'community_post', 'community_comment', 'review', 'review_reply'])(
+  'keeps the notification school without copying other params for %s',
+  (target_kind) => {
+    const dest = notificationTarget({
+      ...base,
+      target_kind,
+      params: { school: 'west', role_code: 'unrelated' },
+    })
+    expect(dest?.params).toMatchObject({ school: 'west', code: base.target_code })
+    expect(dest?.params).not.toHaveProperty('role_code')
+  },
+)

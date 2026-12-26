@@ -20,21 +20,29 @@ func (in *nextClassDayInput) EligibilitySchool(context.Context, *appcore.API) (s
 }
 
 type NextLesson struct {
-	CourseID    string       `json:"course_id" format:"uuid"`
-	CourseName  string       `json:"course_name"`
-	Teachers    []TeacherRef `json:"teachers" nullable:"false"`
-	Location    string       `json:"location"`
-	StartsAt    time.Time    `json:"starts_at"`
-	EndsAt      time.Time    `json:"ends_at"`
-	StartPeriod int16        `json:"start_period"`
-	EndPeriod   int16        `json:"end_period"`
+	CourseID        string       `json:"course_id" format:"uuid"`
+	CourseShortCode string       `json:"course_short_code"`
+	CourseName      string       `json:"course_name"`
+	Teachers        []TeacherRef `json:"teachers" nullable:"false"`
+	Location        string       `json:"location"`
+	StartsAt        time.Time    `json:"starts_at"`
+	EndsAt          time.Time    `json:"ends_at"`
+	StartPeriod     int16        `json:"start_period"`
+	EndPeriod       int16        `json:"end_period"`
 }
+
+// NextClassDay includes complete school-local days alongside the first day
+// with unfinished lessons. State and Date describe only that last projection.
 type NextClassDay struct {
-	State    string       `json:"state" enum:"available,empty,unavailable"`
-	Reason   string       `json:"reason"`
-	Date     *string      `json:"date" nullable:"true"`
-	TimeZone string       `json:"time_zone"`
-	Items    []NextLesson `json:"items" nullable:"false"`
+	State         string       `json:"state" enum:"available,empty,unavailable"`
+	Reason        string       `json:"reason"`
+	Date          *string      `json:"date" nullable:"true"`
+	TimeZone      string       `json:"time_zone"`
+	Items         []NextLesson `json:"items" nullable:"false"`
+	TodayDate     string       `json:"today_date,omitempty"`
+	TodayItems    []NextLesson `json:"today_items" nullable:"false"`
+	TomorrowDate  string       `json:"tomorrow_date,omitempty"`
+	TomorrowItems []NextLesson `json:"tomorrow_items" nullable:"false"`
 }
 
 func (a *routes) nextClassDay(ctx context.Context, in *nextClassDayInput) (*output[NextClassDay], error) {
@@ -73,7 +81,7 @@ func (a *routes) nextClassDay(ctx context.Context, in *nextClassDayInput) (*outp
 			return err
 		}
 		if len(ids) == 0 && !authorized && a.AcademicEnrollmentSyncer() != nil {
-			day = NextClassDay{State: "unavailable", Reason: "enrollment_unavailable", Items: []NextLesson{}}
+			day = newNextClassDay("unavailable", "enrollment_unavailable")
 			return nil
 		}
 		allowed := map[string]bool{}
@@ -91,13 +99,17 @@ func (a *routes) nextClassDay(ctx context.Context, in *nextClassDayInput) (*outp
 	return catalogOutput(day, err)
 }
 
-func projectNextClassDay(uid string, rows []ScheduleItem, now time.Time) NextClassDay {
-	incomplete := NextClassDay{State: "unavailable", Reason: "schedule_incomplete", Items: []NextLesson{}}
-	type candidate struct {
-		lesson NextLesson
-		zone   string
+func newNextClassDay(state, reason string) NextClassDay {
+	return NextClassDay{
+		State: state, Reason: reason,
+		Items: []NextLesson{}, TodayItems: []NextLesson{}, TomorrowItems: []NextLesson{},
 	}
-	var upcoming []candidate
+}
+
+func projectNextClassDay(uid string, rows []ScheduleItem, now time.Time) NextClassDay {
+	incomplete := newNextClassDay("unavailable", "schedule_incomplete")
+	out := newNextClassDay("empty", "")
+	var lessons []NextLesson
 	seen := map[string]bool{}
 	unscheduled := false
 	for _, row := range rows {
@@ -109,47 +121,66 @@ func projectNextClassDay(uid string, rows []ScheduleItem, now time.Time) NextCla
 		if err != nil {
 			return incomplete
 		}
+		// Ended classes still establish the school day, even on the last evening.
+		if out.TimeZone != "" && out.TimeZone != row.Timetable.Timezone {
+			return incomplete
+		}
+		out.TimeZone = row.Timetable.Timezone
 		for _, event := range events {
-			if !event.End.After(now) || seen[event.UID] {
+			if seen[event.UID] {
 				continue
 			}
-			if len(upcoming) >= maxCalendarEvents {
+			if len(lessons) >= maxCalendarEvents {
 				return incomplete
 			}
 			seen[event.UID] = true
-			upcoming = append(upcoming, candidate{zone: row.Timetable.Timezone, lesson: NextLesson{
-				CourseID: row.Enrollment.CourseID, CourseName: row.CourseName, Teachers: row.Enrollment.Teachers,
-				StartsAt: event.Start, EndsAt: event.End, Location: event.Location, StartPeriod: event.StartPeriod, EndPeriod: event.EndPeriod,
-			}})
+			lessons = append(lessons, NextLesson{
+				CourseID: row.Enrollment.CourseID, CourseShortCode: row.CourseShortCode,
+				CourseName: row.CourseName, Teachers: row.Enrollment.Teachers,
+				StartsAt: event.Start, EndsAt: event.End, Location: event.Location,
+				StartPeriod: event.StartPeriod, EndPeriod: event.EndPeriod,
+			})
 		}
 	}
-	if len(upcoming) == 0 {
+	if out.TimeZone == "" {
 		if unscheduled {
 			return incomplete
 		}
-		return NextClassDay{State: "empty", Items: []NextLesson{}}
+		return out
 	}
-	slices.SortFunc(upcoming, func(a, b candidate) int {
-		if cmp := a.lesson.StartsAt.Compare(b.lesson.StartsAt); cmp != 0 {
-			return cmp
-		}
-		return strings.Compare(a.lesson.CourseID, b.lesson.CourseID)
-	})
-	zone := upcoming[0].zone
-	loc, err := time.LoadLocation(zone)
+	loc, err := time.LoadLocation(out.TimeZone)
 	if err != nil {
 		return incomplete
 	}
-	date := upcoming[0].lesson.StartsAt.In(loc).Format(time.DateOnly)
-	out := NextClassDay{State: "available", Date: &date, TimeZone: zone, Items: []NextLesson{}}
-	for _, v := range upcoming {
-		if v.lesson.StartsAt.In(loc).Format(time.DateOnly) != date {
-			break
+	today := now.In(loc)
+	out.TodayDate = today.Format(time.DateOnly)
+	out.TomorrowDate = today.AddDate(0, 0, 1).Format(time.DateOnly)
+	slices.SortFunc(lessons, func(a, b NextLesson) int {
+		if cmp := a.StartsAt.Compare(b.StartsAt); cmp != 0 {
+			return cmp
 		}
-		if v.zone != zone || len(out.Items) >= 100 {
-			return incomplete
+		return strings.Compare(a.CourseID, b.CourseID)
+	})
+	for _, lesson := range lessons {
+		date := lesson.StartsAt.In(loc).Format(time.DateOnly)
+		switch date {
+		case out.TodayDate:
+			out.TodayItems = append(out.TodayItems, lesson)
+		case out.TomorrowDate:
+			out.TomorrowItems = append(out.TomorrowItems, lesson)
 		}
-		out.Items = append(out.Items, v.lesson)
+		if !lesson.EndsAt.After(now) {
+			continue
+		}
+		if out.Date == nil {
+			out.State, out.Date = "available", &date
+		}
+		if date == *out.Date {
+			out.Items = append(out.Items, lesson)
+		}
+	}
+	if out.Date == nil && unscheduled {
+		out.State, out.Reason = incomplete.State, incomplete.Reason
 	}
 	return out
 }

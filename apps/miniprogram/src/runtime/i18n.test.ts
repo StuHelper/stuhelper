@@ -52,7 +52,7 @@ it('syncs an attached tab bar after cold locale loading and manual theme changes
   await pending
   const value = setData.mock.lastCall?.[0]
   expect(value.dir).toBe('rtl')
-  expect(value.tabs.at(-1).name).toBe(t('nav.me'))
+  expect(value.items.at(-1).name).toBe(t('nav.me'))
   setTheme('dark')
   expect(setData.mock.lastCall?.[0].theme).toBe('dark')
   lifetimes.detached.call(bar)

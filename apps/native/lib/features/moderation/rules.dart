@@ -2,6 +2,27 @@ import '../../api/generated/api.dart';
 
 typedef Scope = ({String school, String campus, String module});
 
+Set<Scope> moderationScopes(Principal? user, String school) {
+  final grants =
+      user?.grants.where(
+        (g) => g.permission == 'moderation.decide' && g.groupId == '*',
+      ) ??
+      <Grant>[];
+  String specific(String v) => v == '*' ? '' : v;
+  return {
+    if (user?.isSuperAdmin == true) (school: school, campus: '', module: ''),
+    for (final g in grants.where((g) => g.school == '*' || g.school == school))
+      (school: school, campus: specific(g.campus), module: specific(g.module)),
+    for (final g in grants)
+      (
+        school: specific(g.school),
+        campus: specific(g.campus),
+        module: specific(g.module),
+      ),
+    if (user?.isSuperAdmin == true) (school: '', campus: '', module: ''),
+  };
+}
+
 bool allows(
   Principal? user,
   String permission,

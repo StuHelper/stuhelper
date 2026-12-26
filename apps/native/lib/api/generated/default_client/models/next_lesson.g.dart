@@ -12,6 +12,7 @@ NextLesson _$NextLessonFromJson(Map<String, dynamic> json) {
     allowedKeys: const [
       'course_id',
       'course_name',
+      'course_short_code',
       'end_period',
       'ends_at',
       'location',
@@ -22,6 +23,7 @@ NextLesson _$NextLessonFromJson(Map<String, dynamic> json) {
     requiredKeys: const [
       'course_id',
       'course_name',
+      'course_short_code',
       'end_period',
       'ends_at',
       'location',
@@ -32,6 +34,7 @@ NextLesson _$NextLessonFromJson(Map<String, dynamic> json) {
     disallowNullValues: const [
       'course_id',
       'course_name',
+      'course_short_code',
       'end_period',
       'ends_at',
       'location',
@@ -43,6 +46,7 @@ NextLesson _$NextLessonFromJson(Map<String, dynamic> json) {
   return NextLesson(
     courseId: json['course_id'] as String,
     courseName: json['course_name'] as String,
+    courseShortCode: json['course_short_code'] as String,
     endPeriod: NextLesson._read_endPeriod(json['end_period']),
     endsAt: NextLesson._read_endsAt(json['ends_at']),
     location: json['location'] as String,
@@ -58,6 +62,7 @@ Map<String, dynamic> _$NextLessonToJson(NextLesson instance) =>
     <String, dynamic>{
       'course_id': instance.courseId,
       'course_name': instance.courseName,
+      'course_short_code': instance.courseShortCode,
       'end_period': ?NextLesson._write_endPeriod(instance.endPeriod),
       'ends_at': ?NextLesson._write_endsAt(instance.endsAt),
       'location': instance.location,

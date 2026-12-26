@@ -16,6 +16,36 @@ import 'transport.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'late school responses cannot refill ETags or expire a new school',
+    () async {
+      for (final code in [200, 401, 403]) {
+        final sent = Completer<void>(), late = Completer<ResponseBody>();
+        final s = controller(
+          Transport((o) {
+            sent.complete();
+            return late.future;
+          }),
+        );
+        s.http
+          ..access = 'active'
+          ..changeSchool('east');
+        final request = expectLater(
+          s.api.listSchoolCourses(school: 'east'),
+          throwsStateError,
+        );
+        await sent.future;
+        s.http.changeSchool('west');
+        late.complete(
+          response({'items': <Object>[]}, status: code, tag: '"east"'),
+        );
+        await request;
+        expect(s.http.access, 'active');
+        expect(s.http.cacheSize, 0);
+        expect(s.denialEpoch, 0);
+      }
+    },
+  );
   const path = '/api/v1/admin/resources/versions/v/files/f/preview';
   test('private validators, LRU eviction, school + locale + principal, no-store and binary', () async {
     final seen = <String?>[];
@@ -52,7 +82,7 @@ void main() {
     Future<SearchPage> get([String q = 'test']) => s.api.searchCatalog(q: q);
     await get();
     expect((await get()).items, isEmpty);
-    h.school = 'east';
+    h.changeSchool('east');
     await get();
     h.principal = 'two';
     await get();
@@ -271,8 +301,14 @@ void main() {
     await s.local('one', 'example');
     final request = expectLater(s.api.listSchools(), throwsA(anything));
     final options = await started.future;
+    s.remember('courses', {'school': 'east'}, scoped: true);
+    final sessionEpoch = s.sessionEpoch;
+    s.unreadCount.value = 7;
     id = 'second';
     await s.local('two', 'example');
+    expect(s.sessionEpoch, sessionEpoch + 1);
+    expect(s.unreadCount.value, 0);
+    expect(s.pendingIntent, isNull);
     expect(options.cancelToken!.isCancelled, isTrue);
     late.complete(response(tokens('stale')));
     await request;
@@ -342,11 +378,15 @@ void main() {
       await s.cleanup;
       expect(await file.exists(), isFalse);
     }
+    s.unreadCount.value = 4;
+    s.remember('reviews', {'school': 'east'}, scoped: true);
     revoked = true;
     final changed = Completer<void>();
     s.navigation.addListener(() => changed.complete());
     s.didChangeAppLifecycleState(AppLifecycleState.resumed);
     await changed.future;
+    expect(s.unreadCount.value, 0);
+    expect(s.pendingIntent, isNull);
     await Future<void>.delayed(Duration.zero);
     expect(s.user, isNull);
     expect(vault.value, isNull);

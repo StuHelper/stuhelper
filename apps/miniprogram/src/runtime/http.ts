@@ -1,9 +1,18 @@
 import './platform'
 import { GuardChallengeCoordinator, HttpClient } from '@stuhelper/client-core'
 import { createWechatTransport } from '@stuhelper/client-core/miniprogram'
-import { clearSession, clearViews, onClear, rotate, session, type Schema } from './session'
+import {
+  clearSession,
+  clearViews,
+  publishSession,
+  onClear,
+  rotate,
+  session,
+  type Schema,
+} from './session'
 import { extensionGuardChallengeHandler, extensionRequestHeaders } from './extensions'
-import { go } from './routes'
+import { beginAttempt, isCurrentAttempt } from './intent'
+import { has } from './routes'
 import { ui } from './i18n'
 
 export const origin = (import.meta.env.VITE_API_ORIGIN || 'http://127.0.0.1:4310').replace(
@@ -22,6 +31,7 @@ export const http: HttpClient = new HttpClient({
   getAccessToken: () => session.access || undefined,
   extraHeaders: extensionRequestHeaders,
   guard: new GuardChallengeCoordinator((res, ctx) => {
+    closeSheets.forEach((close) => close())
     const handler = extensionGuardChallengeHandler()
     return handler ? handler(res, ctx) : Promise.resolve('cancel')
   }),
@@ -40,12 +50,22 @@ export const http: HttpClient = new HttpClient({
   },
 })
 onClear((reason) => {
-  if (reason !== 'background' && reason !== 'forbidden') http.clear()
+  if (reason !== 'school') unreadRequest++
+  if (reason === 'session' || reason === 'denied') http.clear()
+  else if (reason === 'school' || reason === 'access') {
+    http.purgeCache()
+    http.revokeBinaries()
+  }
 })
 export function onAuthError(status: 401 | 403) {
   if (status === 401) return clearSession(true)
   clearViews('forbidden')
-  if (session.principal) void recheck().catch(() => {})
+  const epoch = session.sessionEpoch
+  if (session.principal)
+    void recheck().catch((error) => {
+      if (session.principal && session.sessionEpoch === epoch) clearSession(true)
+      console.warn('Session recheck failed', error)
+    })
 }
 export const api = () => http.api()
 export const mutation = () => ({
@@ -66,11 +86,9 @@ export async function recheck() {
   if (previous && previous.id !== data.id) return clearSession(true)
   session.principal = data
   if (!previous) return
-  if (data.consent_required && !previous.consent_required) {
-    clearViews('access')
-    return go('consent', {}, true)
-  }
   if (
+    previous.closure_effective_at !== data.closure_effective_at ||
+    previous.consent_required !== data.consent_required ||
     JSON.stringify(previous.grants) !== JSON.stringify(data.grants) ||
     previous.is_super_admin !== data.is_super_admin
   )
@@ -78,15 +96,44 @@ export async function recheck() {
 }
 
 export async function login(issue: () => Promise<{ data?: Schema['TokenPair'] }>) {
-  clearSession()
+  if (session.principal || session.refresh) clearSession()
+  else session.sessionEpoch++
   const epoch = session.sessionEpoch
+  const attempt = beginAttempt()
   const { data } = await issue()
-  if (epoch !== session.sessionEpoch || !data) return
+  if (epoch !== session.sessionEpoch || !isCurrentAttempt(attempt) || !data) return
   rotate(data)
   await recheck()
+  if (epoch !== session.sessionEpoch) return
+  if (!isCurrentAttempt(attempt)) return clearSession()
+  publishSession()
 }
 export async function logout() {
   const token = session.refresh
   clearSession()
   if (token) await api().POST('/api/v1/auth/tokens/revoke', { body: { refresh_token: token } })
+}
+
+const closeSheets = new Set<() => void>()
+export function onChallenge(close: () => void) {
+  closeSheets.add(close)
+  return () => closeSheets.delete(close)
+}
+
+let unreadRequest = 0
+export async function refreshUnread() {
+  const request = ++unreadRequest
+  if (!session.principal || session.principal.consent_required || !has('notifications')) {
+    session.unreadCount = 0
+    publishSession()
+    return
+  }
+  const { data } = await api().GET('/api/v1/notifications/unread-count')
+  if (request !== unreadRequest) return
+  session.unreadCount = data!.count
+  publishSession()
+  return data
+}
+export function refreshBadges() {
+  void refreshUnread().catch((error) => console.warn('Unread refresh failed', error))
 }

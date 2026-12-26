@@ -144,6 +144,7 @@ void main() {
         overrides: [
           sessionProvider.overrideWith(
             () => SessionController(
+              schoolStore: MemorySchools(),
               adapter: adapter,
               vault: vault,
               browser: browser,
@@ -167,6 +168,8 @@ void main() {
         contains('auth.local'),
         reason: s.loginError.value,
       );
+      await tester.tap(find.byKey(const ValueKey('sign-in')));
+      await tester.pumpAndSettle();
       expect(dictionaries, hasLength(8));
       for (final entry in dictionaries.entries) {
         s.language(entry.key);
@@ -194,15 +197,17 @@ void main() {
               .join('|'),
         );
       }
-      await tester.runAsync(() => s.local('demo', 'example'));
+      final login = s.local('demo', 'example');
       await tester.pumpAndSettle();
-      expect(find.byIcon(Icons.menu), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.menu));
+      await login;
+      await tester.pumpAndSettle();
+      expect(find.byType(StatefulNavigationShell), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('tab-me')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       await tester.runAsync(s.logout);
       await tester.pumpAndSettle();
-      expect(find.byIcon(Icons.menu), findsNothing);
+      expect(find.byKey(const ValueKey('sign-in')), findsOneWidget);
     },
   );
 
@@ -212,6 +217,7 @@ void main() {
       final finish = Completer<void>();
       final browser = TestBrowser();
       final s = SessionController(
+        schoolStore: MemorySchools(),
         vault: MemoryVault(),
         browser: browser,
         receiver: browser,
@@ -237,6 +243,8 @@ void main() {
           child: const StuHelperApp(),
         ),
       );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('sign-in')));
       await tester.pumpAndSettle();
       final epoch = s.sessionEpoch;
       final button = find.byType(FilledButton);
@@ -372,7 +380,7 @@ void main() {
           }),
         );
         s.http.access = 'test';
-        s.http.school = 'east';
+        s.http.changeSchool('east');
         await tester.runAsync(s.recheck);
         expect(routes['triage']!.allows(s), isFalse);
         s.capabilities = ['moderation'];
@@ -511,6 +519,7 @@ void main() {
         }),
       );
       s.http.access = 'test';
+      s.http.changeSchool('west');
       await tester.runAsync(s.recheck);
       final router = GoRouter(
         routes: [
@@ -548,6 +557,7 @@ void main() {
       await tester.tap(saveBtn);
       await tester.pumpAndSettle();
       expect(patchBody, isNotNull);
+      expect(patchBody!.containsKey('preferred_school'), isFalse);
       expect(patchBody!['bio'], 'Updated bio');
       expect(patchBody!['expected_revision'], 2);
       await tester.tap(saveBtn);

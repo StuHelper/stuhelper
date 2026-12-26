@@ -12,5 +12,9 @@
   "catalog.redirect": "この項目は統合されました。最新のページを表示しています。",
   "catalog.school": "学校",
   "catalog.shortCode": "短縮コード",
-  "catalog.unassigned": "学科未設定"
+  "catalog.unassigned": "学科未設定",
+  "study.pickSubject": "レビューする授業または教員を選択",
+  "study.reviews": "レビュー",
+  "study.search": "授業・教員・資料・短縮コード",
+  "study.studentAssessment": "学生が報告した評価方法"
 }

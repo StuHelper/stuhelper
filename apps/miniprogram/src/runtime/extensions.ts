@@ -1,6 +1,13 @@
+import { routes, targets, corePath, type Route } from './core-routes'
 import type { ChallengeHandler, HttpError, NotificationTarget } from '@stuhelper/client-core'
 
-export type MiniProgramClearReason = 'session' | 'denied' | 'access' | 'forbidden' | 'background'
+export type MiniProgramClearReason =
+  | 'session'
+  | 'school'
+  | 'denied'
+  | 'access'
+  | 'forbidden'
+  | 'background'
 
 export interface MiniProgramRouteMeta {
   path: string
@@ -9,12 +16,55 @@ export interface MiniProgramRouteMeta {
   capability?: string
   permission?: string
   sensitive?: boolean
+  requireSchool?: boolean
   root?: string
   icon?: string
   menu?: boolean
 }
 
-export interface MiniProgramMeEntry {
+export const mobileSlots = [
+  'home.services',
+  'square.sections',
+  'groups.directory',
+  'compose.actions',
+  'schedule.actions',
+  'profile.identity',
+  'profile.services',
+  'settings.sections',
+] as const
+export type MobileSlot = (typeof mobileSlots)[number]
+export const mobileIcons = {
+  calendar: 'calendar',
+  book: 'book-open',
+  users: 'usergroup',
+  message: 'chat',
+  sparkles: 'star',
+  shield: 'secured',
+  wallet: 'wallet',
+  badge: 'certificate',
+  link: 'link',
+  file: 'file',
+  upload: 'upload',
+  edit: 'edit',
+  star: 'star',
+  bell: 'notification',
+  settings: 'setting',
+  check: 'check-circle',
+  camera: 'camera',
+  phone: 'mobile',
+  layers: 'layers',
+  compass: 'compass',
+} as const
+export type MobileIcon = keyof typeof mobileIcons
+export interface MiniProgramSlotEntry {
+  slot: MobileSlot
+  route: string
+  labelKey?: string
+  icon: MobileIcon
+  order: number
+  params?: Readonly<Record<string, string>>
+}
+export interface MiniProgramAuthEntry {
   route: string
   label: string
   capability?: string
@@ -33,12 +83,11 @@ export interface Destination {
   params?: Record<string, string>
 }
 export interface MiniProgramExtension {
-  authEntries?: MiniProgramMeEntry[]
+  authEntries?: MiniProgramAuthEntry[]
   notificationTarget?: (item: NotificationTarget) => Destination | undefined
   id: string
   routes?: Record<string, MiniProgramRouteMeta>
-  meEntries?: MiniProgramMeEntry[]
-  discoverEntries?: MiniProgramMeEntry[]
+  entries?: readonly MiniProgramSlotEntry[]
   targets?: Record<string, string>
   guardChallengeHandler?: ChallengeHandler
   requestHeaders?: () => Record<string, string>
@@ -63,6 +112,10 @@ const registered: MiniProgramExtension[] = []
 
 export function registerMiniProgramExtensions(extensions: readonly MiniProgramExtension[] = []) {
   const next: MiniProgramExtension[] = []
+  const known = new Set(Object.keys(routes))
+  const paths = new Set((Object.keys(routes) as Route[]).map(corePath))
+  const contributions = new Set<string>()
+  const kinds = new Set(Object.keys(targets))
   let guardHandlers = 0
   for (const ext of extensions) {
     if (ext.guardChallengeHandler) {
@@ -73,12 +126,44 @@ export function registerMiniProgramExtensions(extensions: readonly MiniProgramEx
     }
     if (ext.routes) {
       for (const [route, routeMeta] of Object.entries(ext.routes)) {
-        if (!normalizeMiniProgramRoutePath(routeMeta.path)) {
+        const path = normalizeMiniProgramRoutePath(routeMeta.path)
+        if (!path) {
           throw new Error(`Invalid extension route path for ${route}`)
         }
+        if (known.has(route) || paths.has(path)) throw new Error('Duplicate route ' + route)
+        known.add(route)
+        paths.add(path)
       }
     }
     next.push(ext)
+  }
+  for (const ext of next) {
+    for (const [kind, route] of Object.entries(ext.targets ?? {})) {
+      if (kinds.has(kind) || !known.has(route)) throw new Error('Invalid target ' + kind)
+      kinds.add(kind)
+    }
+    for (const entry of ext.entries ?? []) {
+      const { slot, route, order, icon, params } = entry
+      const key = slot + ':' + route
+      if (
+        !mobileSlots.includes(slot) ||
+        !known.has(route) ||
+        !Number.isInteger(order) ||
+        !Object.hasOwn(mobileIcons, icon) ||
+        Object.keys(entry).some(
+          (k) => !['slot', 'route', 'labelKey', 'icon', 'order', 'params'].includes(k),
+        ) ||
+        Object.entries(params ?? {}).some(
+          ([k, v]) =>
+            !['mode', 'section', 'tab', 'kind', 'channel', 'mine'].includes(k) ||
+            typeof v !== 'string' ||
+            !/^[a-zA-Z0-9_-]+$/.test(v),
+        )
+      )
+        throw new Error('Invalid mobile slot entry ' + key)
+      if (contributions.has(key)) throw new Error('Duplicate mobile slot entry ' + key)
+      contributions.add(key)
+    }
   }
   registered.length = 0
   registered.push(...next)
@@ -133,8 +218,8 @@ export function notifyExtensionClear(reason: MiniProgramClearReason) {
   for (const ext of registered) {
     try {
       ext.onClear?.(reason)
-    } catch {
-      /* Extension cleanup must not interrupt session teardown. */
+    } catch (error) {
+      console.error('Extension cleanup failed', ext.id, error)
     }
   }
 }

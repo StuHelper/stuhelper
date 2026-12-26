@@ -1,15 +1,17 @@
+import { finishAuthentication } from '../runtime/boot'
 import { HttpError } from '@stuhelper/client-core'
 import { screen } from '../runtime/page'
 import { api, login } from '../runtime/http'
 import { miniProgramExtensions } from '../runtime/extensions'
-import { go, menu } from '../runtime/routes'
+import { menu } from '../runtime/routes'
 import { session } from '../runtime/session'
 
 Page(
-  screen('auth', ({ set, form }) => {
+  screen('auth', ({ set, form, signal }) => {
     async function authenticate(wechat: boolean) {
       const { username, password, bind } = form
       const code = wechat ? (await wx.login()).code : ''
+      signal.throwIfAborted()
       await login(() =>
         wechat
           ? api().POST('/api/v1/auth/wechat/login', {
@@ -19,8 +21,9 @@ Page(
               body: { username, password, client_kind: 'miniprogram' },
             }),
       )
+      signal.throwIfAborted()
       if (!session.principal) throw new HttpError(401, 'unauthorized')
-      go(session.principal.consent_required ? 'consent' : 'discover', {}, true)
+      await finishAuthentication()
     }
     return {
       async load() {

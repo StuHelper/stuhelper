@@ -9,10 +9,17 @@
   "nav.primary": "التنقل الرئيسي",
   "nav.products": "المنتجات",
   "nav.teachers": "الأساتذة",
+  "nav.create": "نشر",
+  "nav.home": "الرئيسية",
+  "nav.settings": "الإعدادات",
+  "nav.study": "الدراسة",
   "shell.contact": "التواصل والملاحظات",
   "shell.footer": "بوابة جامعية للمقررات والتقييمات والمواد الدراسية",
   "shell.skip": "الانتقال إلى المحتوى الرئيسي",
   "shell.themeDark": "التبديل إلى المظهر الداكن",
   "shell.themeLight": "التبديل إلى المظهر الفاتح",
-  "shell.themeSystem": "اتباع مظهر النظام"
+  "shell.themeSystem": "اتباع مظهر النظام",
+  "compose.post": "إنشاء منشور",
+  "compose.resource": "رفع مادة دراسية",
+  "compose.review": "كتابة تقييم"
 }

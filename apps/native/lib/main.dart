@@ -4,13 +4,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/router.dart';
 import 'core/ui.dart';
-import 'theme/app_theme.dart';
 
 export 'core/extensions.dart'
     show
         NativeBinaryEndpointSpec,
         StuHelperNativeExtension,
-        StuHelperNativeMeEntry,
+        NativeSlotEntry,
+        MobileIcon,
+        MobileSlot,
         createStuHelperApp,
         extensionsProvider;
 
@@ -58,10 +59,8 @@ class _Shell extends StatefulWidget {
 }
 
 class _ShellState extends State<_Shell> {
-  late final router = createRouter(
-    widget.session,
-    extensions: widget.extensions,
-  );
+  late final navigation = NativeRouter(widget.session, widget.extensions);
+  GoRouter get router => navigation.router;
   @override
   void initState() {
     super.initState();
@@ -87,7 +86,7 @@ class _ShellState extends State<_Shell> {
   @override
   void dispose() {
     widget.session.readingRequired.removeListener(openReading);
-    router.dispose();
+    navigation.dispose();
     super.dispose();
   }
 

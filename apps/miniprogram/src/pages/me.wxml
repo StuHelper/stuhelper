@@ -1,15 +1,63 @@
 <page-meta page-style="background-color: var(--bg)"/>
-<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
-  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
-  <view class="stack" wx:if="{{active}}">
+<view style="direction: {{dir}};" class="sh-page root {{theme}} {{dir}}">
+  <include src="../components/root-header.wxml"/>
+  <view wx:if="{{active}}" class="stack">
+    <include src="../components/guest.wxml"/>
+    <block wx:if="{{!guest && model.name}}">
+      <view class="hero">
+        <view class="line">
+          <view class="avatar">{{model.initial}}</view>
+          <view class="column grow">
+            <text class="headline">{{model.name || model.username}}</text>
+            <text class="muted" wx:if="{{model.username}}">@{{model.username}}</text>
+          </view>
+          <text class="chip" data-route="profile" bindtap="link">{{msg['me.profile.edit']}}</text>
+        </view>
+        <view class="tools">
+          <view class="line link" bindtap="chooseSchool">{{schoolName}} <t-icon name="chevron-down"/></view>
+          <view class="chip" wx:for="{{model.identity}}" wx:key="value" data-route="{{item.value}}" data-params="{{item.params}}" bindtap="link"><t-icon name="{{item.icon}}"/>{{item.name}}</view>
+        </view>
+      </view>
+      <view class="group" wx:if="{{model.services.length}}">
+        <view wx:for="{{model.services}}" wx:key="value" class="list-row" data-route="{{item.value}}" data-params="{{item.params}}" bindtap="link" hover-class="pressed">
+          <view class="tile orange"><t-icon name="{{item.icon}}"/></view><text class="strong grow">{{item.name}}</text><t-icon class="arrow" name="chevron-right"/>
+        </view>
+      </view>
+      <view class="notice" wx:if="{{model.workbench}}" data-route="triage" bindtap="link">
+        <t-icon name="secured" size="20px"/><text class="grow">{{msg['me.workbench']}}</text><text>{{model.waiting}}</text><t-icon class="arrow" name="chevron-right"/>
+      </view>
+      <view class="group" wx:if="{{model.sections.length}}">
+        <scroll-view class="strip" scroll-x show-scrollbar="{{false}}">
+          <view class="strip-row"><text wx:for="{{model.sections}}" wx:key="value" class="tab {{form.section===item.value?'selected':''}}" data-action="select" data-value="{{item.value}}" bindtap="act">{{item.name}}</text></view>
+        </scroll-view>
+        <block wx:if="{{form.section==='favorites'}}">
+          <view class="list-row" data-route="favorites" bindtap="link"><t-icon name="star"/><text class="grow strong">{{msg['favorites.title']}}</text><t-icon class="arrow" name="chevron-right"/></view>
+          <view class="list-row" wx:for="{{model.favorites}}" wx:key="id" data-kind="{{item.target_kind}}" data-code="{{item.available?item.target_code:''}}" data-school="{{item.school_slug}}" bindtap="link">
+            <text class="tag">{{msg['search.kinds.'+item.target_kind]}}</text><text class="grow clamp">{{item.title_snapshot}}</text><text class="caption" wx:if="{{!item.available}}">{{msg['favorites.unavailable']}}</text>
+          </view>
+          <view class="empty" wx:if="{{!busy && !model.favorites.length}}">{{msg['common.empty']}}</view>
+        </block>
+        <block wx:elif="{{form.section==='published'}}">
+          <t-cell wx:if="{{caps.reviews}}" title="{{msg['me.reviews']}}" left-icon="edit" arrow data-route="drafts" data-section="entries" bind:tap="link"/>
+          <t-cell wx:if="{{caps.community}}" title="{{msg['community.mine']}}" left-icon="chat" arrow data-route="feed" data-section="posts" data-mine="1" bind:tap="link"/>
+          <t-cell wx:if="{{caps.resources}}" title="{{msg['resources.mine']}}" left-icon="file" arrow data-route="resources" data-mine="1" bind:tap="link"/>
+          <t-cell wx:if="{{caps.reviews}}" title="{{msg['me.reviewVotes']}}" left-icon="thumb-up" arrow data-route="votes" bind:tap="link"/>
+          <view class="list-row" wx:for="{{model.reviews}}" wx:key="id" data-route="review" data-mine="1" data-id="{{item.id}}" data-school="{{item.school}}" bindtap="link">
+            <view class="column grow"><text class="strong">{{item.title || item.target_name}}</text><text class="muted clamp">{{item.body}}</text></view><t-icon class="arrow" name="chevron-right"/>
+          </view>
+        </block>
+        <block wx:elif="{{form.section==='drafts'}}">
+          <t-cell wx:if="{{caps.reviews}}" title="{{msg['me.reviewTabs.drafts']}}" left-icon="edit" arrow data-route="drafts" data-section="drafts" bind:tap="link"/>
+          <t-cell wx:if="{{caps.resources}}" title="{{msg['me.resourceDrafts']}}" left-icon="file" arrow data-route="resources" data-mine="1" bind:tap="link"/>
+          <block wx:if="{{!closing}}">
+            <view wx:for="{{model.drafts}}" wx:key="id" class="list-row" data-route="editor" data-school="{{item.school}}" data-draft="{{item.id}}" bindtap="link">
+              <text class="grow clamp">{{item.payload.title || item.payload.body || msg['academic.editor.untitled']}}</text><text class="link">{{msg['me.continueEditing']}}</text>
+            </view>
+          </block>
+        </block>
+      </view>
+    </block>
     <include src="../components/status.wxml"/>
-    <view class="hero">
-      <text class="headline">{{model.member || msg['nav.me']}}</text>
-      <text>{{model.unread}}</text>
-    </view>
-    <view class="card"><t-cell wx:for="{{model.links}}" wx:key="value" title="{{item.name}}" arrow data-route="{{item.value}}" bind:tap="link"/></view>
-    <t-button data-action="logout" bind:tap="act" size="small" wx:if="{{model.member}}" data-confirm="auth.logout">{{msg['auth.logout']}}</t-button>
-    <t-button data-route="auth" bind:tap="link" size="small" variant="outline" wx:else>{{msg['auth.login']}}</t-button>
     <include src="../components/feedback.wxml"/>
   </view>
 </view>

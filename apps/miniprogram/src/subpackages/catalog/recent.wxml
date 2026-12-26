@@ -7,8 +7,8 @@
     <text wx:if="{{!busy && !model.items.length}}">{{msg['common.empty']}}</text>
     <view wx:for="{{model.items}}" wx:key="course_id" class="card">
       <t-cell title="{{item.name}}" description="{{item.course_code}} · {{item.department}}" arrow data-kind="course" data-code="{{item.short_code}}" data-school="{{item.school}}" bind:tap="link"/>
-      <text class="muted">{{item.visited_at}}</text>
-      <t-button data-route="compare" data-school="{{item.school}}" data-id="{{item.course_id}}" bind:tap="link" size="small">{{msg['compare.add']}}</t-button>
+      <view class="between"><text class="caption">{{item.visited_at}}</text>
+      <t-button wx:if="{{caps.reviews}}" data-route="compare" data-school="{{item.school}}" data-id="{{item.course_id}}" bind:tap="link" size="small">{{msg['compare.add']}}</t-button></view>
     </view>
     <include src="../../components/feedback.wxml"/>
   </view>

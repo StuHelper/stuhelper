@@ -35,7 +35,7 @@ Widget compareButton(BuildContext c, String school, String id, String name) =>
     TextButton(
       onPressed: () =>
           c.visit('compare', {'school': school, 'id': id, 'name': name}),
-      child: Text(c.tr('compare.open')),
+      child: Text(c.tr('compare.add')),
     );
 
 class CourseCompare extends StatefulWidget {
@@ -52,80 +52,85 @@ class _CourseCompareState extends State<CourseCompare> {
   @override
   Widget build(BuildContext c) {
     final school = c.school, api = c.session.api, ids = selected.keys.join(',');
-    return StackList([
-      Text(c.tr('compare.description')),
-      Wrap(
-        spacing: 6,
-        children: [
-          for (final item in selected.entries)
-            InputChip(
-              label: Text(item.value),
-              onDeleted: () => setState(() => selected.remove(item.key)),
-            ),
-          if (selected.isNotEmpty)
-            TextButton(
-              onPressed: () => setState(selected.clear),
-              child: Text(c.tr('compare.clear')),
-            ),
-        ],
-      ),
-      if (selected.isNotEmpty)
-        Load(
-          () => api.getReviewSummaries(
-            school: school,
-            targetKind: GetReviewSummariesTargetKind.course,
-            ids: ids,
+    return slivers([
+      box(
+        StackList([
+          Text(c.tr('compare.description')),
+          Wrap(
+            spacing: 6,
+            children: [
+              for (final item in selected.entries)
+                InputChip(
+                  label: Text(item.value),
+                  onDeleted: () => setState(() => selected.remove(item.key)),
+                ),
+              if (selected.isNotEmpty)
+                TextButton(
+                  onPressed: () => setState(selected.clear),
+                  child: Text(c.tr('compare.clear')),
+                ),
+            ],
           ),
-          (data, _) {
-            final summaries = {
-              for (final item in data.items) item.targetId: item,
-            };
-            return SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: DataTable(
-                columns: [
-                  DataColumn(label: Text(c.tr('compare.dimension'))),
-                  for (final name in selected.values)
-                    DataColumn(label: Text(name)),
-                ],
-                rows: [
-                  DataRow(
-                    cells: [
-                      DataCell(Text(c.tr('compare.sampleCount'))),
-                      for (final id in selected.keys)
-                        DataCell(Text('${summaries[id]?.ratedCount ?? 0}')),
+          if (selected.isNotEmpty)
+            Load(
+              () => api.getReviewSummaries(
+                school: school,
+                targetKind: GetReviewSummariesTargetKind.course,
+                ids: ids,
+              ),
+              (data, _) {
+                final summaries = {
+                  for (final item in data.items) item.targetId: item,
+                };
+                return SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: DataTable(
+                    columns: [
+                      DataColumn(label: Text(c.tr('compare.dimension'))),
+                      for (final name in selected.values)
+                        DataColumn(label: Text(name)),
+                    ],
+                    rows: [
+                      DataRow(
+                        cells: [
+                          DataCell(Text(c.tr('compare.sampleCount'))),
+                          for (final id in selected.keys)
+                            DataCell(Text('${summaries[id]?.ratedCount ?? 0}')),
+                        ],
+                      ),
+                      for (final dimension in const [
+                        'quality',
+                        'difficulty',
+                        'grading',
+                        'workload',
+                        'recommendation',
+                      ])
+                        DataRow(
+                          cells: [
+                            DataCell(
+                              Text(c.tr('academic.ratings.$dimension.label')),
+                            ),
+                            for (final id in selected.keys)
+                              DataCell(
+                                Text(
+                                  (summaries[id]?.ratedCount ?? 0) == 0
+                                      ? '—'
+                                      : (summaries[id]!.averages
+                                                    .toJson()[dimension]
+                                                as num)
+                                            .toStringAsFixed(2),
+                                ),
+                              ),
+                          ],
+                        ),
                     ],
                   ),
-                  for (final dimension in const [
-                    'quality',
-                    'difficulty',
-                    'grading',
-                    'workload',
-                    'recommendation',
-                  ])
-                    DataRow(
-                      cells: [
-                        DataCell(
-                          Text(c.tr('academic.ratings.$dimension.label')),
-                        ),
-                        for (final id in selected.keys)
-                          DataCell(
-                            Text(
-                              (summaries[id]?.ratedCount ?? 0) == 0
-                                  ? '—'
-                                  : (summaries[id]!.averages.toJson()[dimension]
-                                            as num)
-                                        .toStringAsFixed(2),
-                            ),
-                          ),
-                      ],
-                    ),
-                ],
-              ),
-            );
-          },
-          key: ValueKey(ids),
-        ),
+                );
+              },
+              key: ValueKey(ids),
+            ),
+        ]),
+      ),
       Filtered(
         (query) => Pages<CourseItem>(
           (cursor) async {

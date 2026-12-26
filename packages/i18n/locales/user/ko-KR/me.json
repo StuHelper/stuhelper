@@ -21,5 +21,13 @@
   "me.reviewVotes": "강의평 투표 내역",
   "me.voteUp": "공감함",
   "me.voteDown": "비공감함",
-  "me.viewThread": "공개 토론 보기"
+  "me.viewThread": "공개 토론 보기",
+  "me.appearanceLanguage": "화면 및 언어",
+  "me.helpFeedback": "도움말 및 의견 보내기",
+  "me.legalPrivacy": "약관 및 개인정보 보호",
+  "me.profilePrivacy": "프로필 및 개인정보 보호",
+  "me.published": "게시물",
+  "me.resourceDrafts": "자료 초안 관리",
+  "me.waiting": "검토 대기 {count}건",
+  "me.workbench": "검토 관리"
 }

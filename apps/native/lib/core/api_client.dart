@@ -86,7 +86,7 @@ ProblemMeta? problemMeta(Object? error) {
   );
 }
 
-typedef _Scope = (String, String, String, String);
+typedef _Scope = (String, String?, String, String);
 typedef _Entry = ({String tag, Object? data});
 
 class StuHelperApiClient {
@@ -96,6 +96,7 @@ class StuHelperApiClient {
     required this.onDenied,
     required this.onForbidden,
     required this.onSensitiveClear,
+    this.onAuthorizationLost,
     this.onReadingRequired,
     this.onChallenge,
     this.extraHeaders,
@@ -120,6 +121,7 @@ class StuHelperApiClient {
   final Future<void> Function() onForbidden;
   final void Function(String slug)? onReadingRequired;
   final void Function() onSensitiveClear;
+  final void Function()? onAuthorizationLost;
   final Future<bool> Function(DioException error, Dio dio)? onChallenge;
   final Map<String, String> Function()? extraHeaders;
   final List<NativeBinaryEndpointSpec> extraBinaryEndpoints;
@@ -127,9 +129,20 @@ class StuHelperApiClient {
   late final _dio = _SessionDio(this);
   late final api = ApiClient(_dio);
   T createApiClient<T>(T Function(Dio dio) factory) => factory(_dio);
-  String principal = '', school = '', locale = 'zh-CN';
+  String principal = '', _school = '', locale = 'zh-CN';
+  String get school => _school;
   String? access;
-  int sessionEpoch = 0, denialEpoch = 0;
+  int sessionEpoch = 0, schoolEpoch = 0, denialEpoch = 0;
+
+  void changeSchool(String next) {
+    if (school == next) return;
+    schoolEpoch++;
+    _school = next;
+    _cache.removeWhere((key, _) => key.$2 != null);
+    closePreviews();
+    onSensitiveClear();
+  }
+
   final _active = <CancelToken>{};
   final _previews = <CancelToken>{};
   int _previewGeneration = 0;
@@ -160,12 +173,14 @@ class StuHelperApiClient {
     if (denied) denialEpoch++;
     access = null;
     principal = '';
+    _school = '';
     _cancelAll();
     _cache.clear();
     _refreshing = null;
     _confirming = null;
     _activeChallenge = null;
     _activeChallengeMode = null;
+    onAuthorizationLost?.call();
     onSensitiveClear();
     onSessionCleared?.call();
   }
@@ -178,6 +193,7 @@ class StuHelperApiClient {
   void _denyResponse() {
     _cache.clear();
     denialEpoch++;
+    onAuthorizationLost?.call();
     onSensitiveClear();
     onSessionCleared?.call();
   }
@@ -243,11 +259,17 @@ class StuHelperApiClient {
   Future<String> upload(
     PickedFile file,
     CreateUploadBodyPurpose purpose, {
+    String? schoolSlug,
     void Function(int)? progress,
   }) async {
-    final epoch = sessionEpoch;
+    final epoch = sessionEpoch, schoolVersion = schoolEpoch;
+    void checkUpload() {
+      _check(epoch);
+      if (schoolVersion != schoolEpoch) throw StateError('Expired upload');
+    }
+
     var upload = await api.createUpload(
-      school: school.isEmpty ? null : school,
+      school: schoolSlug ?? (school.isEmpty ? null : school),
       idempotencyKey: nonce(),
       body: CreateUploadBody(
         declaredSize: file.size,
@@ -255,12 +277,12 @@ class StuHelperApiClient {
         purpose: purpose,
       ),
     );
-    _check(epoch);
+    checkUpload();
     if (upload.assetId != null) return upload.assetId!;
     var skip = upload.uploadedBytes;
     final buffer = BytesBuilder(copy: false);
     await for (final part in file.bytes) {
-      _check(epoch);
+      checkUpload();
       var index = min(skip, part.length);
       skip -= index;
       while (index < part.length) {
@@ -287,7 +309,7 @@ class StuHelperApiClient {
               headers: {'Upload-Offset': offset},
             ),
           );
-          _check(epoch);
+          checkUpload();
           upload = Upload.fromJson(result.data!);
           if (upload.uploadedBytes != next) throw const FormatException();
           progress?.call(next);
@@ -359,9 +381,16 @@ class StuHelperApiClient {
                 uri.queryParametersAll['ticket']?.length != 1)) {
       throw const FormatException();
     }
-    final epoch = sessionEpoch, previewGeneration = _previewGeneration;
-    Stream<Uint8List> read() async* {
+    final epoch = sessionEpoch,
+        previewGeneration = _previewGeneration,
+        schoolVersion = schoolEpoch;
+    void checkStream() {
       _check(epoch);
+      if (schoolEpoch != schoolVersion) throw StateError('Expired school');
+    }
+
+    Stream<Uint8List> read() async* {
+      checkStream();
       final token = CancelToken();
       if (!download) {
         if (previewGeneration != _previewGeneration) {
@@ -384,7 +413,7 @@ class StuHelperApiClient {
         );
         if (res.statusCode == 307) {
           await res.data!.stream.listen(null).cancel();
-          _check(epoch);
+          checkStream();
           final location = Uri.tryParse(res.headers.value('location') ?? '');
           if (generation != denialEpoch ||
               location == null ||
@@ -421,7 +450,7 @@ class StuHelperApiClient {
         }
         var total = 0;
         await for (final bytes in body.stream) {
-          _check(epoch);
+          checkStream();
           total += bytes.length;
           if (generation != denialEpoch ||
               (!download && total > previewLimit)) {
@@ -536,7 +565,28 @@ class _SessionDio extends DioForNative {
     final inChallenge =
         Zone.current[_inChallengeZone] == true ||
         request.extra[skipChallengeExtraKey] == true;
-    final key = (c.principal, c.school, c.locale, uri.toString());
+    final scoped =
+        !auth &&
+        !session &&
+        uri.path != '/api/v1/schools' &&
+        uri.path != '/api/v1/profile/me' &&
+        !uri.path.startsWith('/api/v1/system/') &&
+        !uri.path.startsWith('/api/v1/legal/') &&
+        !uri.path.startsWith('/api/v1/notifications');
+    final schoolEpoch = c.schoolEpoch;
+    bool current() =>
+        epoch == c.sessionEpoch && (!scoped || schoolEpoch == c.schoolEpoch);
+    void check() {
+      c._check(epoch);
+      if (!current()) throw StateError('Expired school');
+    }
+
+    final key = (
+      c.principal,
+      scoped ? c.school : null,
+      c.locale,
+      uri.toString(),
+    );
     final cacheable =
         request.method == 'GET' &&
         request.responseType == ResponseType.json &&
@@ -555,8 +605,7 @@ class _SessionDio extends DioForNative {
     request.validateStatus = (status) {
       final immediate403 =
           status == 403 && (!inChallenge || session) && c.onChallenge == null;
-      if (epoch == c.sessionEpoch &&
-          (immediate403 || (status == 401 && !canRotate))) {
+      if (current() && (immediate403 || (status == 401 && !canRotate))) {
         deniedInValidate = true;
         c._denyResponse();
         if (request.responseType == ResponseType.stream) {
@@ -569,7 +618,7 @@ class _SessionDio extends DioForNative {
     };
     request.followRedirects = false;
     for (;;) {
-      c._check(epoch);
+      check();
       final token = c.access;
       canRotate = !auth && !rotatedOnce && token != null;
       deniedInValidate = false;
@@ -601,7 +650,7 @@ class _SessionDio extends DioForNative {
       if (entry != null) request.headers['If-None-Match'] = entry.tag;
       try {
         final response = await super.fetch<T>(request);
-        c._check(epoch);
+        check();
         if (generation != c.denialEpoch && !auth && !session) {
           throw StateError('Access changed');
         }
@@ -619,7 +668,7 @@ class _SessionDio extends DioForNative {
         }
         return response;
       } on DioException catch (e) {
-        c._check(epoch);
+        check();
         final status = statusOf(e);
         if (status == 304 &&
             entry != null &&
@@ -654,10 +703,10 @@ class _SessionDio extends DioForNative {
           try {
             retry = await c._resolveChallenge(e, epoch);
           } catch (_) {
-            c._check(epoch);
+            check();
             retry = false;
           }
-          c._check(epoch);
+          check();
           if (retry) continue;
         }
         if (inChallenge && status == 403 && !session) rethrow;
@@ -684,13 +733,13 @@ class _SessionDio extends DioForNative {
           if (token != c.access && c.access != null) continue;
           try {
             final rotated = await (c._refreshing ??= c._rotate(epoch));
-            c._check(epoch);
+            check();
             if (rotated != null) continue;
           } on DioException catch (refreshError) {
             if (!const {401, 403}.contains(statusOf(refreshError))) rethrow;
           }
         }
-        if (epoch == c.sessionEpoch) await c.onDenied();
+        if (current()) await c.onDenied();
         rethrow;
       }
     }

@@ -3,6 +3,24 @@
   <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
   <view class="stack" wx:if="{{active}}">
     <include src="../../components/status.wxml"/>
+    <block wx:if="{{model.picker}}">
+      <view class="card">
+        <text class="title">{{msg['study.pickSubject']}}</text>
+        <t-tabs data-field="pickKind" value="{{form.pickKind}}" bind:change="change" data-action="pick">
+          <t-tab-panel value="course" label="{{msg['nav.courses']}}"/>
+          <t-tab-panel value="teacher" label="{{msg['nav.teachers']}}"/>
+        </t-tabs>
+        <t-search shape="round" placeholder="{{form.pickKind==='course'?msg['browse.searchCourseHint']:msg['browse.searchTeacherName']}}" data-field="q" value="{{form.q}}" bind:change="change" bind:submit="retry"/>
+      </view>
+      <view class="group">
+        <view class="list-row" wx:for="{{model.items}}" wx:key="id" data-route="editor" data-kind="{{form.pickKind}}" data-id="{{item.id}}" bindtap="link" hover-class="pressed">
+          <view class="column grow"><text class="strong">{{item.name}}</text><text class="caption">{{item.course_code || item.title}}</text></view>
+          <t-icon name="edit" class="link"/>
+        </view>
+      </view>
+      <text wx:if="{{!busy && !model.items.length}}" class="empty">{{msg['search.noMatch']}}</text>
+    </block>
+    <block wx:else>
     <view class="card">
       <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
         <text class="title">{{msg['academic.kind.'+model.kind]}}</text>
@@ -47,6 +65,7 @@
       <t-button wx:if="{{model.withdrawn}}" data-action="publish" data-mode="save" bind:tap="act" size="small">{{msg['academic.review.saveWithdrawn']}}</t-button>
       <t-button data-action="publish" bind:tap="act" size="small" theme="primary">{{model.withdrawn?msg['academic.review.republish']:msg['academic.editor.publish']}}</t-button>
     </view>
+    </block>
     <include src="../../components/feedback.wxml"/>
   </view>
 </view>

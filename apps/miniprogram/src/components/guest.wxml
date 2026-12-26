@@ -1,0 +1,6 @@
+<view class="notice" wx:if="{{guest}}" bindtap="login" aria-role="button" style="direction: {{dir}};">
+  <t-icon name="user-circle" size="20px"/><text class="grow">{{msg['account.signInHint']}}</text><text>{{msg['auth.login']}}</text><t-icon class="arrow" name="chevron-right"/>
+</view>
+<view class="notice" wx:elif="{{missingSchool && routeName!=='me'}}" bindtap="chooseSchool" aria-role="button">
+  <text>{{msg['home.chooseSchool']}}</text><t-icon name="chevron-down"/>
+</view>

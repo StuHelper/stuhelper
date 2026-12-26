@@ -1,4 +1,31 @@
 import '../../core/ui.dart';
+import '../catalog/catalog.dart';
+
+Widget editorScreen(BuildContext c) {
+  if (c.param('id').isNotEmpty ||
+      c.param('draft').isNotEmpty ||
+      c.param('reviewId').isNotEmpty) {
+    return box(editor(c));
+  }
+  var tab = 'courses';
+  return StatefulBuilder(
+    builder: (_, set) => slivers([
+      box(ShSectionHeader(c.tr('study.pickSubject'))),
+      box(
+        ShPillBar(
+          {'courses': c.title('courses'), 'teachers': c.title('teachers')},
+          tab,
+          (v) => set(() => tab = v),
+        ),
+      ),
+      Filtered(
+        (q) =>
+            directoryRows(c, teachers: tab == 'teachers', query: q, pick: true),
+        key: ValueKey(tab),
+      ),
+    ]),
+  );
+}
 
 Widget editor(BuildContext c) {
   final api = c.session.api,

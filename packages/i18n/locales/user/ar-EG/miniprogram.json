@@ -5,5 +5,6 @@
   "mp.exportFile": "تصدير الملف",
   "mp.receipt": "الرقم المرجعي لطلب المراجعة",
   "mp.upvote": "أوافق",
-  "mp.downvote": "لا أوافق"
+  "mp.downvote": "لا أوافق",
+  "mp.compare": "مقارنة المقررات"
 }

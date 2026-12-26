@@ -1,3 +1,4 @@
+import { finishAuthentication } from '../runtime/boot'
 import { screen } from '../runtime/page'
 import { api, recheck, logout } from '../runtime/http'
 import { t } from '../runtime/i18n'
@@ -5,7 +6,8 @@ import { go } from '../runtime/routes'
 
 Page(
   screen('consent', ({ set, flags, fill }) => {
-    let documents: { document_key: string; version: string; title: string; accepted: boolean }[] = []
+    let documents: { document_key: string; version: string; title: string; accepted: boolean }[] =
+      []
     async function load() {
       documents = []
       fill({}, { agree: false })
@@ -37,7 +39,7 @@ Page(
             : documents.map((d) => ({ document_key: d.document_key, version: d.version }))
         await api().POST('/api/v1/auth/consents', { body: { documents: payload } })
         await recheck()
-        go('discover')
+        await finishAuthentication()
       },
       async logout() {
         try {

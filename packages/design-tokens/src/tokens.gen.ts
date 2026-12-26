@@ -18,6 +18,18 @@ export const sharedTokens = {
   "ease-out": "cubic-bezier(0.22, 1, 0.36, 1)",
   "control-touch": "40px",
   "subnav-height": "48px",
+  "space-page": "12px",
+  "space-section": "12px",
+  "space-card": "12px",
+  "space-item": "8px",
+  "radius-xs": "8px",
+  "dock-height": "56px",
+  "compose-size": "40px",
+  "text-xs": "11px",
+  "text-sm": "12.5px",
+  "text-body": "14px",
+  "text-title": "16px",
+  "text-headline": "20px",
   "reading": "46rem"
 } as const
 export const lightTokens = {

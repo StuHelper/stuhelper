@@ -3,6 +3,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/localizations.dart';
 import 'api_client.dart';
+import 'surfaces.dart';
+import '../theme/app_theme.dart';
+import 'router.dart';
 import 'extensions.dart';
 import 'session_controller.dart';
 
@@ -13,6 +16,8 @@ export 'package:go_router/go_router.dart';
 export '../api/generated/api.dart' hide Page;
 export '../l10n/localizations.dart';
 export 'api_client.dart';
+export 'surfaces.dart';
+export '../theme/app_theme.dart';
 export 'extensions.dart';
 export 'session_controller.dart';
 
@@ -36,13 +41,28 @@ extension CampusContext on BuildContext {
       getInheritedWidgetOfExactType<AppScope>()?.extensions ?? const [];
   String param(String name) =>
       GoRouterState.of(this).uri.queryParameters[name] ?? '';
-  String get school => param('school');
-  String route(String name, [Map<String, String> params = const {}]) => Uri(
-    path: '/$name',
-    queryParameters: {if (school.isNotEmpty) 'school': school, ...params},
-  ).toString();
-  void visit(String name, [Map<String, String> params = const {}]) =>
+  String get school =>
+      GoRouterState.of(this).uri.queryParameters['school'] ??
+      session.http.school;
+  String route(String name, [Map<String, String> params = const {}]) {
+    final query = {
+      if (school.isNotEmpty && !roots.contains(name)) 'school': school,
+      ...params,
+    };
+    return Uri(
+      path: routePath(this, name),
+      queryParameters: query.isEmpty ? null : query,
+    ).toString();
+  }
+
+  void visit(String name, [Map<String, String> params = const {}]) {
+    if (roots.contains(name)) {
+      go(route(name, params));
+    } else {
       push<void>(route(name, params));
+    }
+  }
+
   void toast(String key) => ScaffoldMessenger.of(this)
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(tr(key))));
@@ -114,7 +134,9 @@ List<Widget> extensionErrorActions(
 ];
 
 class Load<T> extends StatefulWidget {
-  const Load(this.load, this.display, {super.key});
+  const Load(this.load, this.display, {super.key}) : sliver = false;
+  const Load.sliver(this.load, this.display, {super.key}) : sliver = true;
+  final bool sliver;
   final Future<T> Function() load;
   final Widget Function(T, VoidCallback) display;
   @override
@@ -135,20 +157,11 @@ class _LoadState<T> extends State<Load<T>> {
   Widget build(BuildContext context) => FutureBuilder<T>(
     future: future,
     builder: (context, snapshot) {
+      Widget wrap(Widget child) => widget.sliver ? box(child) : child;
       if (snapshot.connectionState != ConnectionState.done) {
-        return const Center(child: CircularProgressIndicator());
+        return wrap(const LinearProgressIndicator());
       }
-      if (snapshot.hasError) {
-        final error = snapshot.error!;
-        return StackList([
-          Text(context.tr(problemKey(error))),
-          ...extensionErrorActions(context, error, refresh),
-          TextButton(
-            onPressed: refresh,
-            child: Text(context.tr('common.retry')),
-          ),
-        ]);
-      }
+      if (snapshot.hasError) return wrap(ShErrorCard(snapshot.error!, refresh));
       return widget.display(snapshot.data as T, refresh);
     },
   );
@@ -157,7 +170,15 @@ class _LoadState<T> extends State<Load<T>> {
 typedef Slice<T> = ({List<T> items, String? next});
 
 class Pages<T> extends StatefulWidget {
-  const Pages(this.fetch, this.tile, {super.key});
+  const Pages(
+    this.fetch,
+    this.tile, {
+    super.key,
+    this.columns = 1,
+    this.emptyKey = 'common.empty',
+  });
+  final int columns;
+  final String emptyKey;
   final Future<Slice<T>> Function(String?) fetch;
   final Widget Function(T, VoidCallback) tile;
   @override
@@ -169,7 +190,6 @@ class _PagesState<T> extends State<Pages<T>> {
   final rows = <T>[];
   String? cursor;
   bool loading = false;
-  String? error;
   Object? rawError;
   @override
   void initState() {
@@ -186,7 +206,6 @@ class _PagesState<T> extends State<Pages<T>> {
         cursor = null;
       }
       loading = true;
-      error = null;
       rawError = null;
     });
     try {
@@ -197,7 +216,6 @@ class _PagesState<T> extends State<Pages<T>> {
       }
     } catch (e) {
       if (mounted && generation == id) {
-        error = problemKey(e);
         rawError = e;
       }
     } finally {
@@ -205,23 +223,45 @@ class _PagesState<T> extends State<Pages<T>> {
     }
   }
 
+  void refresh() {
+    if (mounted) load(reset: true);
+  }
+
   @override
-  Widget build(BuildContext context) => StackList([
-    for (final item in rows)
-      widget.tile(item, () {
-        if (mounted) load(reset: true);
-      }),
-    if (loading)
-      const Center(child: CircularProgressIndicator())
-    else if (error != null) ...[
-      Text(context.tr(error!)),
-      if (rawError != null) ...extensionErrorActions(context, rawError!, load),
-      TextButton(onPressed: load, child: Text(context.tr('common.retry'))),
-    ] else if (cursor?.isNotEmpty ?? false)
-      TextButton(onPressed: load, child: Text(context.tr('common.loadMore')))
-    else if (rows.isEmpty)
-      Text(context.tr('common.empty')),
-  ]);
+  Widget build(BuildContext context) {
+    final columns = widget.columns;
+    final count = (rows.length + columns - 1) ~/ columns;
+    return SliverList.builder(
+      itemCount: count + 1,
+      itemBuilder: (c, index) {
+        if (index < count) {
+          if (columns == 1) return widget.tile(rows[index], refresh);
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: ShSharedTokens.spaceItem,
+            children: [
+              for (int i = index * columns; i < (index + 1) * columns; i++)
+                Expanded(
+                  child: i < rows.length
+                      ? widget.tile(rows[i], refresh)
+                      : const SizedBox.shrink(),
+                ),
+            ],
+          );
+        }
+        if (loading) return const LinearProgressIndicator();
+        if (rawError != null) return ShErrorCard(rawError!, load);
+        if (cursor?.isNotEmpty == true) {
+          return TextButton(
+            onPressed: load,
+            child: Text(c.tr('common.loadMore')),
+          );
+        }
+        if (rows.isEmpty) return ShEmptyState(c.tr(widget.emptyKey));
+        return const SizedBox.shrink();
+      },
+    );
+  }
 }
 
 class StackList extends StatelessWidget {
@@ -233,7 +273,9 @@ class StackList extends StatelessWidget {
     children: [
       for (final child in children)
         Padding(
-          padding: const EdgeInsetsDirectional.only(bottom: 10),
+          padding: const EdgeInsetsDirectional.only(
+            bottom: ShSharedTokens.spaceItem,
+          ),
           child: child,
         ),
     ],
@@ -254,29 +296,45 @@ class Tile extends StatelessWidget {
   final List<Widget> actions;
   final Widget? menu;
   @override
-  Widget build(BuildContext context) => Card(
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 12, 4),
-        child: StackList([
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  title,
-                  style: Theme.of(context).textTheme.titleMedium,
+  Widget build(BuildContext context) => ShCard(
+    Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: ShSharedTokens.textTitle,
                 ),
               ),
-              ?menu,
-            ],
+            ),
+            ?menu,
+          ],
+        ),
+        if (caption.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              caption,
+              style: TextStyle(
+                color: context.secondary,
+                fontSize: ShSharedTokens.textSm,
+                height: 1.45,
+              ),
+            ),
           ),
-          if (caption.isNotEmpty) Text(caption),
-          if (actions.isNotEmpty) Wrap(spacing: 6, children: actions),
-        ]),
-      ),
+        if (actions.isNotEmpty)
+          Wrap(
+            spacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: actions,
+          ),
+      ],
     ),
+    onTap: onTap,
   );
 }
 
@@ -386,27 +444,87 @@ Future<String?> prompt(
 }
 
 class Filtered extends StatefulWidget {
-  const Filtered(this.content, {super.key});
+  const Filtered(this.content, {super.key, this.initial = ''}) : sliver = true;
+  const Filtered.form(this.content, {super.key}) : sliver = false, initial = '';
+  final bool sliver;
+  final String initial;
   final Widget Function(String) content;
   @override
   State<Filtered> createState() => _FilteredState();
 }
 
 class _FilteredState extends State<Filtered> {
-  String search = '', pending = '';
+  late String search = widget.initial;
   @override
-  Widget build(BuildContext context) => StackList([
-    Input(
-      context.tr('search.placeholderShort'),
-      (v) => pending = v,
-      submit: (v) => setState(() => search = v.trim()),
+  Widget build(BuildContext context) {
+    final input = ShSearchField(
+      initial: search,
+      onSubmit: (v) => setState(() => search = v),
+    );
+    final results = KeyedSubtree(
+      key: ValueKey(search),
+      child: widget.content(search),
+    );
+    return widget.sliver
+        ? slivers([box(input), results])
+        : StackList([input, results]);
+  }
+}
+
+class ShSearchField extends StatefulWidget {
+  const ShSearchField({
+    super.key,
+    required this.onSubmit,
+    this.initial = '',
+    this.hint,
+  });
+  final ValueChanged<String> onSubmit;
+  final String initial;
+  final String? hint;
+  @override
+  State<ShSearchField> createState() => _ShSearchState();
+}
+
+class _ShSearchState extends State<ShSearchField> {
+  late final field = TextEditingController(text: widget.initial);
+  @override
+  void dispose() {
+    field.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext c) => Padding(
+    padding: const EdgeInsets.only(bottom: 6),
+    child: TextField(
+      controller: field,
+      textInputAction: TextInputAction.search,
+      decoration: InputDecoration(
+        hintText: widget.hint ?? c.tr('search.placeholderShort'),
+        hintMaxLines: 1,
+        prefixIcon: IconButton(
+          tooltip: c.tr('common.search'),
+          icon: const Icon(Icons.search),
+          onPressed: () => widget.onSubmit(field.text.trim()),
+        ),
+        suffixIcon: IconButton(
+          tooltip: c.tr('common.clearSearch'),
+          icon: const Icon(Icons.close, size: 18),
+          onPressed: () {
+            field.clear();
+            widget.onSubmit('');
+          },
+        ),
+        filled: true,
+        fillColor: c.surface,
+        border: OutlineInputBorder(
+          borderSide: BorderSide.none,
+          borderRadius: BorderRadius.circular(ShSharedTokens.pill),
+        ),
+      ),
+      onSubmitted: (v) => widget.onSubmit(v.trim()),
     ),
-    FilledButton(
-      onPressed: () => setState(() => search = pending.trim()),
-      child: Text(context.tr('common.search')),
-    ),
-    KeyedSubtree(key: ValueKey(search), child: widget.content(search)),
-  ]);
+  );
 }
 
 Future<void> showTaskReceipt(BuildContext c, String? taskId) async {

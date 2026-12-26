@@ -74,6 +74,7 @@ void main() {
         overrides: [
           sessionProvider.overrideWith(
             () => SessionController(
+              schoolStore: MemorySchools(),
               origin: origin,
               vault: vault,
               browser: browser,
@@ -163,7 +164,37 @@ void main() {
       idempotencyKey: nonce(),
       body: const Change(school: 'east', expectedRevision: 0, value: 'pending'),
     );
-    phone.http.school = 'east';
+    await phone.loadSchools();
+    expect(phone.schools.map((s) => s.slug), contains('east'));
+    final access = phone.http.access, refresh = vault.value;
+    final epoch = phone.sessionEpoch;
+    await phone.chooseSchool('west');
+    final westEpoch = phone.schoolEpoch;
+    final westCourses = await phone.api.listSchoolCourses(school: 'west');
+    expect(westCourses.items, isNotEmpty);
+    final beforeSwitch = phone.http.cacheSize;
+    await phone.chooseSchool('east');
+    expect(phone.schoolEpoch, westEpoch + 1);
+    expect(phone.http.cacheSize, lessThan(beforeSwitch));
+    expect(
+      (await phone.api.listSchoolCourses(school: 'east')).items.first.id,
+      isNot(westCourses.items.first.id),
+    );
+    expect(
+      (await phone.api.myProfile()).preferredSchool,
+      profile.preferredSchool,
+    );
+    expect(phone.http.access, access);
+    expect(vault.value, refresh);
+    expect(phone.sessionEpoch, epoch);
+    expect((await phone.api.session()).id, phone.user!.id);
+    expect((await phone.api.listMyDeveloperApps()).items, isEmpty);
+    phone.capabilities = (await phone.api.capabilities()).enabled!;
+    await phone.refreshUnread();
+    expect(
+      phone.unreadCount.value,
+      (await phone.api.getNotificationUnreadCount()).count,
+    );
     final data = Uint8List(chunkBytes + 7)..fillRange(0, chunkBytes + 7, 97);
     final offsets = <int>[];
     final asset = await phone.http.upload(
@@ -253,7 +284,14 @@ void main() {
       )).canEdit,
       isFalse,
     );
-    await phone.api.getMyNextClassDay(school: 'east');
+    final projection = await phone.api.getMyNextClassDay(school: 'east');
+    for (final lesson in [
+      ...projection.todayItems,
+      ...projection.tomorrowItems,
+      ...projection.items,
+    ]) {
+      expect(lesson.courseShortCode, matches(RegExp(r'^[1-9]\d{9}$')));
+    }
     await phone.api.listMyOAuthGrants();
     await phone.api.listMyReviewVotes();
     await phone.api.exportFavorites();

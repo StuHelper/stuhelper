@@ -29,7 +29,12 @@ Widget nextClassDay(BuildContext c) => Load(
   ),
 );
 
-Widget schedule(BuildContext c) => StackList([nextClassDay(c), _terms(c)]);
+Widget schedule(BuildContext c) => StackList([
+  nextClassDay(c),
+  for (final e in c.entries(MobileSlot.scheduleActions))
+    ShCard(c.slotRow(e), inset: 0),
+  _terms(c),
+]);
 
 Widget _terms(BuildContext c) {
   final api = c.session.api;
@@ -77,51 +82,52 @@ Widget _terms(BuildContext c) {
                     );
                     if (c.mounted) c.toast('schedule.exported');
                   }, filled: true),
-                  Run(c.tr('schedule.addCourse'), () async {
-                    var query = '';
-                    await panel(
-                      c,
-                      c.tr('schedule.addTitle'),
-                      StatefulBuilder(
-                        builder: (pCtx, setPanel) => StackList([
-                          Input(
-                            c.tr('schedule.searchCourse'),
-                            (v) => setPanel(() => query = v),
-                            initial: query,
-                          ),
-                          Load(
-                            key: ValueKey('search:$query'),
-                            () => api.listSchoolCourses(
-                              school: school,
-                              q: query.trim().isEmpty ? null : query.trim(),
-                              limit: 10,
+                  if (!c.session.closing)
+                    Run(c.tr('schedule.addCourse'), () async {
+                      var query = '';
+                      await panel(
+                        c,
+                        c.tr('schedule.addTitle'),
+                        StatefulBuilder(
+                          builder: (pCtx, setPanel) => StackList([
+                            Input(
+                              c.tr('schedule.searchCourse'),
+                              (v) => setPanel(() => query = v),
+                              initial: query,
                             ),
-                            (page, _) => StackList([
-                              for (final course in page.items)
-                                Tile(
-                                  course.name,
-                                  caption: course.courseCode,
-                                  actions: [
-                                    Run(c.tr('schedule.enroll'), () async {
-                                      await api.createMyEnrollment(
-                                        idempotencyKey: nonce(),
-                                        body: CreateManualEnrollmentBody(
-                                          school: school,
-                                          termId: selectedTerm,
-                                          courseId: course.id,
-                                        ),
-                                      );
-                                      if (pCtx.mounted) pCtx.pop();
-                                      reloadSchedule();
-                                    }, filled: true),
-                                  ],
-                                ),
-                            ]),
-                          ),
-                        ]),
-                      ),
-                    );
-                  }),
+                            Load(
+                              key: ValueKey('search:$query'),
+                              () => api.listSchoolCourses(
+                                school: school,
+                                q: query.trim().isEmpty ? null : query.trim(),
+                                limit: 10,
+                              ),
+                              (page, _) => StackList([
+                                for (final course in page.items)
+                                  Tile(
+                                    course.name,
+                                    caption: course.courseCode,
+                                    actions: [
+                                      Run(c.tr('schedule.enroll'), () async {
+                                        await api.createMyEnrollment(
+                                          idempotencyKey: nonce(),
+                                          body: CreateManualEnrollmentBody(
+                                            school: school,
+                                            termId: selectedTerm,
+                                            courseId: course.id,
+                                          ),
+                                        );
+                                        if (pCtx.mounted) pCtx.pop();
+                                        reloadSchedule();
+                                      }, filled: true),
+                                    ],
+                                  ),
+                              ]),
+                            ),
+                          ]),
+                        ),
+                      );
+                    }),
                 ],
               ),
               if (resp.timetable == null) Text(c.tr('schedule.noTimetable')),

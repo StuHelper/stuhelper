@@ -12,7 +12,11 @@ class _LoginState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     final session = context.session;
     return StackList([
-      const Icon(Icons.school_outlined, size: 72),
+      CircleAvatar(
+        radius: 32,
+        backgroundColor: context.soft,
+        child: Icon(Icons.school_outlined, size: 36, color: context.accent),
+      ),
       Text(
         context.tr('brand.name'),
         textAlign: TextAlign.center,
@@ -122,7 +126,7 @@ Widget consent(BuildContext c) {
           ),
           Text(c.tr('consent.decline')),
         ],
-        Run(c.tr('auth.logout'), s.logout),
+        if (!terms.accepted) Run(c.tr('auth.logout'), s.logout),
       ]),
     );
   });

@@ -1,1 +1,18 @@
-/* Shared layout in app.wxss. */
+.dimension {
+  width: 32%;
+}
+.track,
+.bar {
+  border-radius: var(--pill);
+  height: 6px;
+}
+.track {
+  background: var(--fill);
+  overflow: hidden;
+}
+.bar {
+  background: linear-gradient(90deg, var(--c-blue), var(--c-purple));
+}
+.hero .chip:not(.selected) {
+  background: var(--surface);
+}

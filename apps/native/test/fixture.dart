@@ -1,3 +1,4 @@
+import 'package:stuhelper_native/platform/school_store.dart';
 import 'package:stuhelper_native/platform/secure_vault.dart';
 import 'package:stuhelper_native/platform/auth_launcher.dart';
 
@@ -26,4 +27,14 @@ class TestBrowser implements ExternalAuthLauncher, DeepLinkReceiver {
 
   @override
   Stream<Uri> get links => const Stream.empty();
+}
+
+class MemorySchools implements SchoolStore {
+  final values = <String, String>{};
+  @override
+  Future<String?> read(String principal) async => values[principal];
+  @override
+  Future<void> write(String principal, String school) async {
+    values[principal] = school;
+  }
 }

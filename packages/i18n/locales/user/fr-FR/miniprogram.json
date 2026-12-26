@@ -5,5 +5,6 @@
   "mp.exportFile": "Exporter le fichier",
   "mp.receipt": "Numéro de suivi de la demande",
   "mp.upvote": "D’accord",
-  "mp.downvote": "Pas d’accord"
+  "mp.downvote": "Pas d’accord",
+  "mp.compare": "Comparer les cours"
 }

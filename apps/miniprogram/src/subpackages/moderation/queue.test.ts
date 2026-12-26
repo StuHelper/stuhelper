@@ -160,6 +160,7 @@ async function mount(triage = false, mime = 'application/pdf') {
   const { http } = await import('../../runtime/http')
   session.principal = principal()
   session.school = 'east'
+  session.capabilities = ['moderation']
   session.access = 'access'
   const state: Record<string, unknown> = {}
   const page = Object.assign(
@@ -206,25 +207,28 @@ async function mount(triage = false, mime = 'application/pdf') {
     details: () => details,
   }
 }
-it.each([false, true])('rechecks a business 403 with consent_required=%s', async (consent_required) => {
-  const { page, state, session, http, unlink, remove, deny } = await mount()
-  session.refresh = 'keep'
-  http.cache.set('one', 'tag', 'data')
-  deny(403, { ...principal(), display_name: 'checked', consent_required })
-  await expect(http.api().GET('/api/v1/profile/me')).rejects.toMatchObject({ status: 403 })
-  expect(http.cache.size).toBe(0)
-  expect(state.model).toEqual({})
-  expect(state.form).toEqual({})
-  expect(unlink).toHaveBeenCalledOnce()
-  expect(session.denialEpoch).toBe(1)
-  await vi.waitFor(() => expect(session.principal?.display_name).toBe('checked'))
-  expect(session.refresh).toBe('keep')
-  expect(remove).not.toHaveBeenCalled()
-  if (consent_required)
-    expect(wx.reLaunch).toHaveBeenCalledWith({ url: expect.stringContaining('/pages/consent?') })
-  else expect(wx.reLaunch).not.toHaveBeenCalled()
-  page.onUnload()
-})
+it.each([false, true])(
+  'rechecks a business 403 with consent_required=%s',
+  async (consent_required) => {
+    const { page, state, session, http, unlink, remove, deny } = await mount()
+    session.refresh = 'keep'
+    http.cache.set('one', 'tag', 'data')
+    deny(403, { ...principal(), display_name: 'checked', consent_required })
+    await expect(http.api().GET('/api/v1/profile/me')).rejects.toMatchObject({ status: 403 })
+    expect(http.cache.size).toBe(0)
+    expect(state.model).toEqual({})
+    expect(state.form).toEqual({})
+    expect(unlink).toHaveBeenCalledOnce()
+    expect(session.denialEpoch).toBe(1)
+    await vi.waitFor(() => expect(session.principal?.display_name).toBe('checked'))
+    expect(session.refresh).toBe('keep')
+    expect(remove).not.toHaveBeenCalled()
+    if (consent_required)
+      expect(wx.reLaunch).toHaveBeenCalledWith({ url: expect.stringContaining('/pages/consent?') })
+    else expect(wx.reLaunch).not.toHaveBeenCalled()
+    page.onUnload()
+  },
+)
 it('updates grants in both directions and leaves triage on revocation without signing out', async () => {
   const { page, state, session, http, remove, deny } = await mount(true)
   const { recheck } = await import('../../runtime/http')
@@ -325,6 +329,7 @@ it('initializes attribution with only author.read and no task list or decision a
   user.grants = user.grants.filter((g) => g.permission === 'community.author.read')
   session.principal = user
   session.school = 'east'
+  session.capabilities = ['moderation']
   const state: Record<string, unknown> = {}
   const page = Object.assign(
     screen('quick', (v) => queue(v, true)),

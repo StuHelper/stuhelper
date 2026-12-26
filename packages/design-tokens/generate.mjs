@@ -156,21 +156,141 @@ writeFileSync(file('../../apps/native/lib/theme/tokens.gen.dart'), tsHeader +
   `ThemeData buildTheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
   final accent = dark ? ShDarkTokens.accent : ShLightTokens.accent;
-  return ThemeData(
+  final accentSoft = dark ? ShDarkTokens.accentSoft : ShLightTokens.accentSoft;
+  final surface = dark ? ShDarkTokens.surface : ShLightTokens.surface;
+  final label = dark ? ShDarkTokens.label : ShLightTokens.label;
+  final secondary = dark ? ShDarkTokens.label2 : ShLightTokens.label2;
+  final fill = dark ? ShDarkTokens.fill : ShLightTokens.fill;
+  final separator = dark ? ShDarkTokens.separator : ShLightTokens.separator;
+  final colors = ColorScheme.fromSeed(
     brightness: brightness,
+    seedColor: accent,
+    surface: surface,
+    onSurface: label,
+    onSurfaceVariant: secondary,
+    primary: dark ? ShDarkTokens.buttonFill : ShLightTokens.buttonFill,
+    onPrimary: dark ? ShDarkTokens.onAccent : ShLightTokens.onAccent,
+    error: dark ? ShDarkTokens.danger : ShLightTokens.danger,
+  );
+  const title = TextStyle(fontSize: ShSharedTokens.textTitle, fontWeight: FontWeight.w600);
+  const body = TextStyle(fontSize: ShSharedTokens.textBody);
+  const small = TextStyle(fontSize: ShSharedTokens.textSm);
+  const buttonShape = RoundedRectangleBorder(
+    borderRadius: BorderRadius.all(Radius.circular(ShSharedTokens.radiusSm)),
+  );
+  const input = OutlineInputBorder(
+    borderRadius: BorderRadius.all(Radius.circular(ShSharedTokens.radius)),
+    borderSide: BorderSide.none,
+  );
+  final errorBorder = input.copyWith(borderSide: BorderSide(color: colors.error));
+  Color destinationColor(Set<WidgetState> states) {
+    if (states.contains(WidgetState.disabled)) {
+      return dark ? ShDarkTokens.label3 : ShLightTokens.label3;
+    }
+    return states.contains(WidgetState.selected) ? accent : secondary;
+  }
+
+  return ThemeData(
+    colorScheme: colors,
     fontFamilyFallback: ShSharedTokens.font,
     scaffoldBackgroundColor: dark ? ShDarkTokens.bg : ShLightTokens.bg,
-    colorScheme: ColorScheme.fromSeed(
-      brightness: brightness, seedColor: accent,
-      surface: dark ? ShDarkTokens.surface : ShLightTokens.surface,
-      onSurface: dark ? ShDarkTokens.label : ShLightTokens.label,
-      primary: dark ? ShDarkTokens.buttonFill : ShLightTokens.buttonFill,
-      onPrimary: dark ? ShDarkTokens.onAccent : ShLightTokens.onAccent,
-      error: dark ? ShDarkTokens.danger : ShLightTokens.danger,
+    textTheme: const TextTheme(
+      titleLarge: TextStyle(fontSize: ShSharedTokens.textHeadline, fontWeight: FontWeight.w700),
+      titleMedium: title,
+      bodyLarge: body,
+      bodyMedium: body,
+      bodySmall: small,
+      labelSmall: TextStyle(fontSize: ShSharedTokens.textXs),
+    ),
+    appBarTheme: AppBarThemeData(
+      backgroundColor: surface,
+      foregroundColor: label,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      titleTextStyle: title.copyWith(color: label),
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      height: ShSharedTokens.dockHeight,
+      backgroundColor: surface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      indicatorColor: accentSoft,
+      labelTextStyle: WidgetStateProperty.resolveWith(
+        (states) => TextStyle(fontSize: ShSharedTokens.textXs, color: destinationColor(states)),
+      ),
+      iconTheme: WidgetStateProperty.resolveWith(
+        (states) => IconThemeData(color: destinationColor(states)),
+      ),
+    ),
+    tabBarTheme: TabBarThemeData(
+      labelColor: accent,
+      unselectedLabelColor: secondary,
+      labelStyle: body.copyWith(fontWeight: FontWeight.w600),
+      unselectedLabelStyle: body,
+      indicatorColor: accent,
+      indicatorSize: TabBarIndicatorSize.label,
+      dividerColor: separator,
+      dividerHeight: 0.5,
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: surface,
+      modalBackgroundColor: surface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      modalElevation: 0,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(ShSharedTokens.radiusLg)),
+      ),
     ),
     cardTheme: CardThemeData(
+      color: surface,
       elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ShSharedTokens.radius)),
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(ShSharedTokens.radius),
+        side: BorderSide(color: separator, width: 0.5),
+      ),
+    ),
+    chipTheme: ChipThemeData(
+      shape: const StadiumBorder(),
+      side: BorderSide.none,
+      backgroundColor: fill,
+      selectedColor: accentSoft,
+      secondarySelectedColor: accentSoft,
+      checkmarkColor: accent,
+      labelStyle: small,
+      labelPadding: const EdgeInsets.symmetric(horizontal: ShSharedTokens.spaceItem),
+      padding: EdgeInsets.zero,
+    ),
+    inputDecorationTheme: InputDecorationThemeData(
+      isDense: true,
+      filled: true,
+      fillColor: fill,
+      contentPadding: const EdgeInsets.symmetric(
+        horizontal: ShSharedTokens.spaceCard, vertical: ShSharedTokens.spaceItem,
+      ),
+      border: input,
+      focusedBorder: input.copyWith(borderSide: BorderSide(color: accent)),
+      errorBorder: errorBorder,
+      focusedErrorBorder: errorBorder,
+    ),
+    dividerTheme: DividerThemeData(color: separator, thickness: 0.5, space: 1),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: colors.primary,
+        foregroundColor: colors.onPrimary,
+        minimumSize: const Size(ShSharedTokens.controlMain, ShSharedTokens.controlMain),
+        shape: buttonShape,
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: accent,
+        side: BorderSide(color: separator),
+        minimumSize: const Size(ShSharedTokens.controlTouch, ShSharedTokens.controlTouch),
+        shape: buttonShape,
+      ),
     ),
   );
 }

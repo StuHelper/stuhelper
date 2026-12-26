@@ -1,0 +1,15 @@
+<t-popup visible="{{visible}}" placement="bottom" z-index="{{800}}" bind:visible-change="close">
+  <view class="sheet" style="direction: {{dir}};">
+    <view class="sheet-grip"/>
+    <view class="between"><text class="title">{{title}}</text><text class="link" bindtap="close">{{cancel}}</text></view>
+    <t-search shape="round" value="{{query}}" placeholder="{{search}}" bind:change="search"/>
+    <scroll-view scroll-y style="max-height: 42vh;">
+      <view class="list-row" wx:for="{{schools}}" wx:key="slug" data-school="{{item.slug}}" bindtap="choose" aria-role="button">
+        <text class="grow">{{item.name}}</text><t-icon wx:if="{{current===item.slug}}" class="link" name="check-circle" size="20px"/>
+      </view>
+      <view class="empty" wx:if="{{!schools.length}}">{{empty}}</view>
+    </scroll-view>
+    <text class="error" wx:if="{{error}}">{{error}}</text>
+    <t-button wx:if="{{member && current}}" loading="{{saving}}" block variant="outline" bind:tap="save">{{defaultLabel}}</t-button>
+  </view>
+</t-popup>

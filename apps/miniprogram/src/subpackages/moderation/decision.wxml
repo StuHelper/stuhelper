@@ -1,5 +1,5 @@
-<view class="card" wx:if="{{model.task}}">
-  <text class="muted">{{model.task.ticket_no}} · {{model.task.school}} · {{model.task.module}}</text>
+<view style="direction: {{dir}};" class="card" wx:if="{{model.task}}">
+  <text class="tag info">{{model.task.ticket_no}} · {{model.task.school}} · {{model.task.module}}</text>
   <text class="title">{{model.task.preview.title}}</text>
   <text class="body">{{model.task.preview.body}}</text>
   <text class="before" wx:if="{{model.task.preview.original_body}}">− {{model.task.preview.original_body}}</text>
@@ -19,7 +19,7 @@
     </block>
     <t-textarea placeholder="{{msg['quick.reason']}}" value="{{form.reason}}" data-field="reason" bind:change="change" autosize maxlength="500"/>
     <t-button data-action="reveal" bind:tap="act" size="small" wx:if="{{model.reveal}}" disabled="{{!model.superuser && !form.reason}}" data-confirm="quick.audit">{{msg['quick.reveal']}}</t-button>
-    <text wx:if="{{model.author}}">{{model.author.display_name}} · @{{model.author.username}} · {{model.author.user_id}}</text>
+    <text class="error" wx:if="{{model.author}}">{{model.author.display_name}} · @{{model.author.username}} · {{model.author.user_id}}</text>
     <t-button wx:if="{{model.actions.length}}" data-action="submit" bind:tap="act" size="small" theme="{{model.destructive?'danger':'primary'}}" disabled="{{busy || !form.decision || (!model.superuser && !form.reason) || (model.destructive && !form.category)}}" data-confirm="common.confirm">{{msg['common.submit']}}</t-button>
   </t-form>
 </view>

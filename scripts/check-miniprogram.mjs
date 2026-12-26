@@ -30,26 +30,58 @@ function scan(dir) {
 }
 scan(root)
 for (const [name, size, limit] of [
-  ['main', main, 2],
+  ['main', main, 1.2],
   ['total', total, 20],
 ]) {
   console.log(name, size, 'bytes', (size / 1024).toFixed(2), 'KiB /', limit, 'MiB')
   assert(size > 0 && size < limit * 1024 * 1024, name + ' exceeds budget')
 }
+const headroom = Math.floor(1.2 * 1024 * 1024) - main
+console.log('Main headroom', headroom, 'bytes', (headroom / 1024).toFixed(2), 'KiB')
+assert(
+  headroom >= 100 * 1024,
+  'Inline resource list needs at least 100 KiB of main package headroom',
+)
 assert(!app.style && app.darkmode && app.lazyCodeLoading === 'requiredComponents')
 assert.equal(app.window.navigationStyle, 'custom')
-assert.equal(app.tabBar.list.length, 4)
+assert.equal(app.tabBar.custom, true)
+const tabs = ['pages/discover', 'pages/catalog', 'pages/feed', 'pages/me']
+assert.deepEqual(
+  app.tabBar.list.map((item) => item.pagePath),
+  tabs,
+)
+assert.notEqual(app.usingComponents['sh-compose-sheet'], app.usingComponents['sh-page-overlay'])
 const paths = [
   ...app.pages,
   ...app.subPackages.flatMap((p) => p.pages.map((page) => p.root + '/' + page)),
 ]
-for (const path of paths) {
+const shell = [
+  'custom-tab-bar/index',
+  ...Object.values(app.usingComponents).map((path) => path.slice(1)),
+]
+function markupWithIncludes(file) {
+  return read(file + '.wxml').replace(/<include src="([^"]+)\.wxml"\s*\/>/g, (_, src) =>
+    markupWithIncludes(resolve(dirname(file), src)),
+  )
+}
+for (const path of [...paths, ...shell]) {
   const file = join(dist, path)
   const config = JSON.parse(read(file + '.json'))
-  const markup = read(file + '.wxml')
+  const markup = markupWithIncludes(file)
+  const source = JSON.parse(read(join(root, 'src', path + '.json')))
+  if (tabs.includes(path)) {
+    assert.equal(config.enablePullDownRefresh, true)
+    for (const name of ['sh-navbar', 'sh-compose-sheet', 'sh-school-sheet', 'sh-page-overlay']) {
+      assert(markup.includes('<' + name), path + ' missing ' + name)
+    }
+  }
   assert.match(markup, /direction: {{dir}}/)
   assert.doesNotMatch(markup, /<(?:button|input|textarea|radio|checkbox|switch|picker|form)\b/)
   for (const [, name] of markup.matchAll(/<(t-[\w-]+)/g)) {
+    assert(
+      source.usingComponents?.[name]?.startsWith('tdesign-miniprogram/'),
+      path + ' missing source registration for ' + name,
+    )
     const component = config.usingComponents[name]
     assert(component?.includes('miniprogram_npm/tdesign-miniprogram/'), path + ' missing ' + name)
     statSync(resolve(dirname(file), component + '.js'))
@@ -80,8 +112,16 @@ function load(file) {
   if (modules.has(file)) return modules.get(file).exports
   const module = { exports: {} }
   modules.set(file, module)
-  const require = (path) => load(resolve(dirname(file), path))
-  require.async = async (path) => require(path)
+  const require = (path) => {
+    const dependency = resolve(dirname(file), path)
+    const subpackage = subpackages.find((prefix) => relative(dist, dependency).startsWith(prefix))
+    assert(
+      !subpackage || relative(dist, file).startsWith(subpackage),
+      relative(dist, file) + ' synchronously requires ' + relative(dist, dependency),
+    )
+    return load(dependency)
+  }
+  require.async = async (path) => load(resolve(dirname(file), path))
   const fn = runInContext('(function(require,module,exports){' + read(file) + '\n})', context, {
     filename: file,
   })
@@ -90,7 +130,7 @@ function load(file) {
 }
 load(join(dist, 'app.js'))
 assert.equal(typeof appInstance.onLaunch, 'function')
-for (const path of paths) load(join(dist, path + '.js'))
+for (const path of [...paths, ...shell]) load(join(dist, path + '.js'))
 const runtime = load(join(dist, 'common.js'))
 assert.equal(runtime.ui.loadedLocale, 'zh-CN')
 assert(![...modules.keys()].some((file) => file.includes('/subpackages/locales/')))

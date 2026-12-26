@@ -21,5 +21,13 @@
   "me.reviewVotes": "評価への投票履歴",
   "me.voteUp": "賛成しました",
   "me.voteDown": "反対しました",
-  "me.viewThread": "公開の議論を見る"
+  "me.viewThread": "公開の議論を見る",
+  "me.appearanceLanguage": "外観と言語",
+  "me.helpFeedback": "ヘルプとフィードバック",
+  "me.legalPrivacy": "利用規約とプライバシー",
+  "me.profilePrivacy": "プロフィールとプライバシー",
+  "me.published": "投稿済み",
+  "me.resourceDrafts": "資料の下書きを管理",
+  "me.waiting": "審査待ち {count} 件",
+  "me.workbench": "審査パネル"
 }

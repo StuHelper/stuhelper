@@ -1,4 +1,4 @@
-import { screen, options } from '../../runtime/page'
+import { screen, pagination, options } from '../../runtime/page'
 import { api, mutation } from '../../runtime/http'
 import type { Schema } from '../../runtime/session'
 import { HttpError } from '@stuhelper/client-core'
@@ -88,8 +88,21 @@ Page(
           ).data!
       return draft
     }
+    const pick = pagination<Schema['CourseItem'] | Schema['TeacherItem']>(v, async (cursor) => {
+      const params = { path: { school }, query: { q: v.form.q || undefined, cursor } }
+      return v.form.pickKind === 'teacher'
+        ? (await api().GET('/api/v1/schools/{school}/teachers', { params, signal: v.signal })).data!
+        : (await api().GET('/api/v1/schools/{school}/courses', { params, signal: v.signal })).data!
+    })
     return {
+      pick: () => pick(),
+      more: () => pick(true),
       async load() {
+        if (v.query.mode === 'pick') {
+          v.set({ picker: true })
+          v.fill({ pickKind: v.form.pickKind || 'course' })
+          return pick()
+        }
         if (v.query.review) {
           review = (
             await api().GET('/api/v1/me/reviews/{id}', {

@@ -21,5 +21,13 @@
   "me.reviewVotes": "我的评课投票",
   "me.voteUp": "已赞同",
   "me.voteDown": "不赞同",
-  "me.viewThread": "查看公开讨论"
+  "me.viewThread": "查看公开讨论",
+  "me.appearanceLanguage": "外观与语言",
+  "me.helpFeedback": "帮助与反馈",
+  "me.legalPrivacy": "协议与隐私",
+  "me.profilePrivacy": "个人资料与隐私",
+  "me.published": "发布",
+  "me.resourceDrafts": "管理资料草稿",
+  "me.waiting": "待审 {count} 项",
+  "me.workbench": "审核工作台"
 }

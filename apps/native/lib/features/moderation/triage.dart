@@ -17,6 +17,7 @@ Widget? moderationMenu(BuildContext c, Object model, VoidCallback reload) {
     onPressed: () async {
       await showModalBottomSheet<void>(
         context: c,
+        useRootNavigator: true,
         isScrollControlled: true,
         useSafeArea: true,
         builder: (_) => QuickModerationSheet(target: target),
@@ -58,34 +59,7 @@ class _TriageState extends State<ModerationTriageScreen> {
   ({Uint8List bytes, String mime})? attachment;
   late Scope scope;
 
-  Set<Scope> get scopes {
-    final user = s.user;
-    final grants =
-        user?.grants.where(
-          (g) => g.permission == 'moderation.decide' && g.groupId == '*',
-        ) ??
-        <Grant>[];
-    String specific(String v) => v == '*' ? '' : v;
-    return {
-      if (user?.isSuperAdmin == true)
-        (school: s.http.school, campus: '', module: ''),
-      for (final g in grants.where(
-        (g) => g.school == '*' || g.school == s.http.school,
-      ))
-        (
-          school: s.http.school,
-          campus: specific(g.campus),
-          module: specific(g.module),
-        ),
-      for (final g in grants)
-        (
-          school: specific(g.school),
-          campus: specific(g.campus),
-          module: specific(g.module),
-        ),
-      if (user?.isSuperAdmin == true) (school: '', campus: '', module: ''),
-    };
-  }
+  Set<Scope> get scopes => moderationScopes(s.user, s.http.school);
 
   @override
   void initState() {
@@ -397,18 +371,17 @@ class _TriageState extends State<ModerationTriageScreen> {
         !locked && !loading && error == null && (direct || data != null);
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          c.tr(target == null ? 'capability.moderation' : 'quick.title'),
-        ),
+        title: Text(c.tr(target == null ? 'me.workbench' : 'quick.title')),
         actions: [
           IconButton(
+            tooltip: c.tr('common.refresh'),
             onPressed: loading ? null : load,
             icon: const Icon(Icons.refresh),
           ),
         ],
       ),
       body: ListView(
-        padding: const EdgeInsetsDirectional.all(16),
+        padding: const EdgeInsetsDirectional.all(ShSharedTokens.spacePage),
         children: [
           if (target != null)
             Wrap(

@@ -2,70 +2,97 @@ import '../../core/ui.dart';
 import '../catalog/catalog.dart';
 
 Widget inbox(BuildContext c) {
-  final api = c.session.api;
-  return Load(api.getNotificationPreferences, (prefs, reload) {
+  final s = c.session, api = s.api;
+  return Load.sliver(api.getNotificationPreferences, (prefs, reload) {
     var like = prefs.likeEnabled,
         reply = prefs.replyEnabled,
         unread = false,
-        box = '';
+        selected = '';
+    final opening = <String>{};
+    Future<void> read(Notification n, VoidCallback refresh) async {
+      if (n.readAt != null) return;
+      await s.acknowledge(
+        api.markNotificationRead(id: n.id, idempotencyKey: nonce()),
+      );
+      refresh();
+    }
+
     return StatefulBuilder(
-      builder: (context, set) => StackList([
-        ExpansionTile(
-          title: Text(c.tr('notifications.preferences.title')),
-          children: [
-            SwitchListTile(
-              value: reply,
-              onChanged: (v) => set(() => reply = v),
-              title: Text(c.tr('notifications.preferences.reply_enabled')),
-            ),
-            SwitchListTile(
-              value: like,
-              onChanged: (v) => set(() => like = v),
-              title: Text(c.tr('notifications.preferences.like_enabled')),
-            ),
-            Run(c.tr('notifications.preferences.save'), () async {
-              try {
-                await api.updateNotificationPreferences(
-                  idempotencyKey: nonce(),
-                  body: NotificationPreferencesInputBody(
-                    expectedRevision: prefs.revision,
-                    likeEnabled: like,
-                    replyEnabled: reply,
+      builder: (context, set) => slivers([
+        box(
+          StackList([
+            ShCard(
+              ExpansionTile(
+                initiallyExpanded: c.param('tab') == 'preferences',
+                title: Text(c.tr('notifications.preferences.title')),
+                children: [
+                  SwitchListTile(
+                    value: reply,
+                    onChanged: (v) => set(() => reply = v),
+                    title: Text(
+                      c.tr('notifications.preferences.reply_enabled'),
+                    ),
                   ),
-                );
-              } finally {
-                reload();
-              }
-            }),
-          ],
-        ),
-        Choice(c.tr('notifications.boxesLabel'), box, {
-          '': c.tr('notifications.boxes.all'),
-          for (final b in ListNotificationsBox.values)
-            b.value: c.tr('notifications.boxes.${b.value}'),
-        }, (v) => set(() => box = v)),
-        SwitchListTile(
-          value: unread,
-          onChanged: (v) => set(() => unread = v),
-          title: Text(c.tr('notifications.unreadOnly')),
-        ),
-        Run(c.tr('notifications.readAll'), () async {
-          await api.markAllNotificationsRead(
-            idempotencyKey: nonce(),
-            body: NotificationReadAllInputBody(
-              box: box.isEmpty
-                  ? null
-                  : NotificationReadAllInputBodyBox.fromJson(box),
+                  SwitchListTile(
+                    value: like,
+                    onChanged: (v) => set(() => like = v),
+                    title: Text(c.tr('notifications.preferences.like_enabled')),
+                  ),
+                  Run(c.tr('notifications.preferences.save'), () async {
+                    try {
+                      await api.updateNotificationPreferences(
+                        idempotencyKey: nonce(),
+                        body: NotificationPreferencesInputBody(
+                          expectedRevision: prefs.revision,
+                          likeEnabled: like,
+                          replyEnabled: reply,
+                        ),
+                      );
+                    } finally {
+                      reload();
+                    }
+                  }),
+                ],
+              ),
+              inset: 0,
             ),
-          );
-          reload();
-        }),
+            ShPillBar(
+              {
+                '': c.tr('notifications.boxes.all'),
+                for (final b in ListNotificationsBox.values)
+                  b.value: c.tr('notifications.boxes.${b.value}'),
+              },
+              selected,
+              (v) => set(() => selected = v),
+            ),
+            SwitchListTile(
+              value: unread,
+              onChanged: (v) => set(() => unread = v),
+              title: Text(c.tr('notifications.unreadOnly')),
+            ),
+            Run(c.tr('notifications.readAll'), () async {
+              await s.acknowledge(
+                api.markAllNotificationsRead(
+                  idempotencyKey: nonce(),
+                  body: NotificationReadAllInputBody(
+                    box: selected.isEmpty
+                        ? null
+                        : NotificationReadAllInputBodyBox.fromJson(selected),
+                  ),
+                ),
+              );
+              reload();
+            }),
+          ]),
+        ),
         Pages<Notification>(
           (cursor) async {
             final page = await api.listNotifications(
               cursor: cursor,
               unreadOnly: unread,
-              box: box.isEmpty ? null : ListNotificationsBox.fromJson(box),
+              box: selected.isEmpty
+                  ? null
+                  : ListNotificationsBox.fromJson(selected),
             );
             return (items: page.items, next: page.nextCursor);
           },
@@ -75,23 +102,37 @@ Widget inbox(BuildContext c) {
               if (n.targetTitle.isNotEmpty) n.targetTitle,
               c.date(n.updatedAt),
             ].join(' · '),
-            onTap: notificationAction(c, n),
+            onTap: () async {
+              if (!opening.add(n.id)) return;
+              try {
+                await read(n, refresh);
+                if (!c.mounted) return;
+                final open = notificationAction(c, n);
+                if (open == null) {
+                  c.toast('notifications.unavailable');
+                  return;
+                }
+                open();
+              } catch (e) {
+                if (c.mounted) c.toast(problemKey(e));
+              } finally {
+                opening.remove(n.id);
+              }
+            },
             actions: [
               if (n.readAt == null)
-                Run(c.tr('notifications.markRead'), () async {
-                  await api.markNotificationRead(
-                    id: n.id,
-                    idempotencyKey: nonce(),
-                  );
-                  refresh();
-                }),
+                Run(c.tr('notifications.markRead'), () => read(n, refresh)),
               Run(c.tr('notifications.delete'), () async {
-                await api.deleteNotification(id: n.id, idempotencyKey: nonce());
+                await s.acknowledge(
+                  api.deleteNotification(id: n.id, idempotencyKey: nonce()),
+                );
+
                 refresh();
               }),
             ],
           ),
-          key: ValueKey((unread, box)),
+          key: ValueKey((unread, selected)),
+          emptyKey: unread ? 'notifications.caughtUp' : 'notifications.empty',
         ),
       ]),
     );
@@ -113,6 +154,8 @@ VoidCallback? notificationAction(BuildContext c, Notification n) {
   final school = n.params.school;
   final scopedSchool = school != null && _slug.hasMatch(school) ? school : '';
   switch (n.targetKind) {
+    case 'oauth_app':
+      return c.allowed('developerApps') ? () => c.visit('developerApps') : null;
     case 'role_binding':
       return () => c.visit('campus');
     case 'account':

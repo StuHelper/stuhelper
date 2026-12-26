@@ -18,6 +18,18 @@
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --control-touch: 40px;
   --subnav-height: 48px;
+  --space-page: 12px;
+  --space-section: 12px;
+  --space-card: 12px;
+  --space-item: 8px;
+  --radius-xs: 8px;
+  --dock-height: 56px;
+  --compose-size: 40px;
+  --text-xs: 11px;
+  --text-sm: 12.5px;
+  --text-body: 14px;
+  --text-title: 16px;
+  --text-headline: 20px;
   --reading: 46rem;
   --spring: linear(0, .009, .035 2.1%, .141 4.4%, .723 12.9%, .938 16.7%, 1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%, 1.129 32.8%, 1.051 39.6%, 1.017 43.1%, .991, .977 51%, .974 53.8%, .975 57.1%, .997 69.8%, 1.003 76.9%, 1);
   --focus-ring: var(--accent);

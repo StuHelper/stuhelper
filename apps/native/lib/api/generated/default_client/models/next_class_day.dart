@@ -15,6 +15,10 @@ class NextClassDay {
     required this.reason,
     required this.state,
     required this.timeZone,
+    this.todayDate,
+    required this.todayItems,
+    this.tomorrowDate,
+    required this.tomorrowItems,
   });
 
   factory NextClassDay.fromJson(Map<String, Object?> json) => _$NextClassDayFromJson(json);
@@ -38,6 +42,18 @@ class NextClassDay {
 
   @JsonKey(name: "time_zone", required: true, disallowNullValue: true)
   final String timeZone;
+
+  @JsonKey(name: "today_date", disallowNullValue: true, includeIfNull: false)
+  final String? todayDate;
+
+  @JsonKey(name: "today_items", required: true, disallowNullValue: true)
+  final List<NextLesson> todayItems;
+
+  @JsonKey(name: "tomorrow_date", disallowNullValue: true, includeIfNull: false)
+  final String? tomorrowDate;
+
+  @JsonKey(name: "tomorrow_items", required: true, disallowNullValue: true)
+  final List<NextLesson> tomorrowItems;
 
   static NextClassDayState _read_state(Object? value) => NextClassDayState.fromJson(value);
 

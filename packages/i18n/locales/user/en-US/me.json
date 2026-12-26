@@ -21,5 +21,13 @@
   "me.reviewVotes": "My votes on reviews",
   "me.voteUp": "Agreed",
   "me.voteDown": "Disagreed",
-  "me.viewThread": "View public discussion"
+  "me.viewThread": "View public discussion",
+  "me.appearanceLanguage": "Appearance & language",
+  "me.helpFeedback": "Help & feedback",
+  "me.legalPrivacy": "Terms & privacy",
+  "me.profilePrivacy": "Profile & privacy",
+  "me.published": "Published",
+  "me.resourceDrafts": "Manage resource drafts",
+  "me.waiting": "Pending review: {count}",
+  "me.workbench": "Moderation"
 }
