@@ -58,5 +58,21 @@
   "wiki.parent": "Parent page",
   "wiki.movingConflict": "The page changed or has pending tasks blocking a section or campus change. Resolve the tasks and look up the page again.",
   "wiki.remove": "Remove permanently",
-  "wiki.permanent": "This cannot be undone. Child pages are retained and pending tasks will be closed."
+  "wiki.permanent": "This cannot be undone. Child pages are retained and pending tasks will be closed.",
+  "wiki.delegationsTitle": "Wiki delegations",
+  "wiki.delegationsIntro": "Delegate fixed permissions to other users. Only selected sections are included. New sections are excluded.",
+  "wiki.delegationSchool": "Select a school at the top of the page.",
+  "wiki.newDelegation": "New delegation",
+  "wiki.template": "Permission template",
+  "wiki.moderatorTemplate": "Section moderator",
+  "wiki.editorTemplate": "Trusted editor",
+  "wiki.pickSections": "Select sections (1–50)",
+  "wiki.previewDelegation": "Preview access",
+  "wiki.toCreate": "New grants",
+  "wiki.alreadyGranted": "Already granted",
+  "wiki.existingBindings": "All current delegations in your scope",
+  "wiki.confirmGrant": "Confirm delegation",
+  "wiki.revoke": "Revoke delegation",
+  "wiki.granted": "Created {count} delegation(s).",
+  "wiki.remaining": "Delegation revoked. {username} still has access to {count} section(s) in your scope."
 }

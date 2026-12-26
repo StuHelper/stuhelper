@@ -1045,6 +1045,39 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/schools/{school}/wiki/delegations": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listAdminWikiDelegations"];
+        put?: never;
+        post: operations["createAdminWikiDelegations"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/schools/{school}/wiki/delegations/preview": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["previewAdminWikiDelegation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/schools/{school}/wiki/delegations/revoke": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["revokeAdminWikiDelegation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/schools/{school}/wiki/pages/{short_code}": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get: operations["getAdminWikiPage"];
@@ -3475,6 +3508,7 @@ export interface components {
         CreateCampusInputBody: { name: string; reason?: string; short_name?: string; slug: string; status: "active" | "inactive"; };
         CreateCourse: { aliases?: string[]; campus_id?: string | null; category_id?: string | null; course_code?: string; credits?: number | null; department_id?: string | null; description?: string; english_name?: string; former_codes?: string[]; former_names?: string[]; hours?: number | null; name: string; nature_id?: string | null; reason?: string; status: "active" | "inactive"; teacher_ids?: string[]; };
         CreateCourseClassBody: { assignments?: components["schemas"]["ClassAssignmentInput"][] | null; campus_id?: string; capacity?: number; class_code?: string; external_ref?: string; name: string; reason?: string; schedules?: components["schemas"]["ClassScheduleInput"][] | null; status: "active" | "inactive"; };
+        CreateDelegationsInputBody: { campus?: string; reason?: string; section_ids: string[]; template: "section_moderator" | "trusted_editor"; username: string; };
         CreateDepartment: { code?: string; name: string; reason?: string; status: "active" | "inactive"; };
         CreateFeedbackTicketRequest: { body: string; category: "general" | "bug" | "suggestion" | "appeal" | "abuse" | "other"; media_asset_ids?: string[] | null; subject: string; };
         CreateGroupBody: { campus_id?: string; description?: string; join_mode: "open" | "approval" | "invite_only"; kind: "study" | "club" | "course" | "project" | "interest"; member_limit?: number; name: string; tags?: string[] | null; visibility: "school" | "members_only"; };
@@ -3755,11 +3789,13 @@ export interface components {
         ReviewTrend: { averages: components["schemas"]["DimensionsFloat64"]; review_count: number; term_id: string; term_name: string; };
         ReviewVotesPage: { items: components["schemas"]["MyReviewVote"][]; next_cursor?: string; };
         Revision: { revision: number; };
+        RevokeDelegationInputBody: { binding_id: string; reason?: string; };
         RevokeInputBody: { access_token?: string; refresh_token?: string; };
         RevokeResult: { revoked: number; };
         RewrapKeysInputBody: { after?: string; limit?: number; reason?: string; };
         RewrapKeysResult: { active_key_id: string; done: boolean; next_after?: string; remaining: number; rewrapped: number; };
         RoleChange: { code: string; permissions: string[]; reason?: string; };
+        RoleView: { code: string; id: string; is_system: boolean; permissions: string[] | null; reserved: boolean; };
         RolesRow: { code: string; id: string; is_system: boolean; permissions: string[] | null; };
         RollbackInputBody: { expected_page_revision: number; reason?: string; summary: string; target_revision_id: string; };
         SaveDraftInputBody: { expected_draft_revision: number; markdown?: string; rebase_revision_id?: string; slug?: string; summary?: string; title?: string; };
@@ -3939,6 +3975,33 @@ export interface components {
         WikiAuthor: { display_name: string; username: string; };
         WikiChange: { page_revision: number; revision_id?: string; state: "published" | "waiting"; submission_id?: string; task_id?: string; };
         WikiCreated: { draft: components["schemas"]["WikiDraft"]; page: components["schemas"]["WikiNewPage"]; };
+        WikiDelegation: {
+            campus: string;
+            can_revoke: boolean;
+            display_name: string;
+            id: string;
+            role_code: string;
+            section_id: string;
+            section_names: { [key: string]: string; };
+            section_slug: string;
+            template: "section_moderator" | "trusted_editor";
+            user_id: string;
+            username: string;
+        };
+        WikiDelegationPreview: { already_granted: components["schemas"]["WikiDelegation"][]; existing_bindings: components["schemas"]["WikiDelegation"][]; target: components["schemas"]["WikiDelegationUser"]; to_create: components["schemas"]["WikiDelegationScope"][]; };
+        WikiDelegationRequest: { campus?: string; section_ids: string[]; template: "section_moderator" | "trusted_editor"; username: string; };
+        WikiDelegationResult: { bindings: components["schemas"]["WikiDelegation"][]; created_bindings: components["schemas"]["WikiDelegation"][]; };
+        WikiDelegationRevoked: { remaining_bindings: components["schemas"]["WikiDelegation"][]; };
+        WikiDelegationScope: {
+            campus: string;
+            role_code: string;
+            section_id: string;
+            section_names: { [key: string]: string; };
+            section_slug: string;
+            template: "section_moderator" | "trusted_editor";
+        };
+        WikiDelegationUser: { display_name: string; user_id: string; username: string; };
+        WikiDelegations: { bindings: components["schemas"]["WikiDelegation"][]; sections: components["schemas"]["WikiSection"][]; templates: components["schemas"]["WikiRoleTemplate"][]; };
         WikiDiff: { added_lines: number | null; from: components["schemas"]["WikiVersionText"]; removed_lines: number | null; to: components["schemas"]["WikiVersionText"]; };
         WikiDraft: { base_revision_id: string | null; expires_at: string; id: string; markdown?: string; page_id: string; page_revision: number; revision: number; short_code: string; slug?: string; summary?: string; title?: string; updated_at: string; };
         WikiEditContext: { can_direct_publish: boolean; can_edit: boolean; can_submit_review: boolean; draft?: components["schemas"]["WikiDraft"]; edit_mode: "read_only" | "review_required" | "trusted_publish"; markdown: string; page_id: string; page_revision: number; pending?: components["schemas"]["WikiSubmission"]; protection: string; revision?: components["schemas"]["WikiVersion"]; };
@@ -3967,6 +4030,7 @@ export interface components {
         WikiResolvedLink: { available: boolean; short_code: string; slug?: string; title?: string; };
         WikiRestrictedHistory: { markdown: string; revision: components["schemas"]["WikiRevision"]; suppressed: boolean; };
         WikiRevision: { added_lines?: number; id: string; origin: string; published_at: string; removed_lines?: number; slug: string; summary: string; title: string; version_no: number; };
+        WikiRoleTemplate: { permissions: string[]; role_code: string; template: "section_moderator" | "trusted_editor"; };
         WikiSearchHit: { id: string; section_id: string; section_name: string; short_code: string; title: string; };
         WikiSearchResults: { items: components["schemas"]["WikiSearchHit"][]; next_cursor?: string; };
         WikiSection: {
@@ -5278,7 +5342,7 @@ export interface operations {
         responses: {
             200: {
                 headers: { [name: string]: unknown; };
-                content: { "application/json": components["schemas"]["RolesRow"][] | null; };
+                content: { "application/json": components["schemas"]["RoleView"][] | null; };
             };
             default: {
                 headers: { [name: string]: unknown; };
@@ -6331,6 +6395,88 @@ export interface operations {
             200: {
                 headers: { [name: string]: unknown; };
                 content: { "application/json": components["schemas"]["Timetable"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listAdminWikiDelegations: {
+        parameters: {
+            query?: { template?: "section_moderator" | "trusted_editor"; section_id?: string; };
+            header?: never;
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["WikiDelegations"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    createAdminWikiDelegations: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["CreateDelegationsInputBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["WikiDelegationResult"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    previewAdminWikiDelegation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["WikiDelegationRequest"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["WikiDelegationPreview"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    revokeAdminWikiDelegation: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["RevokeDelegationInputBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["WikiDelegationRevoked"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };

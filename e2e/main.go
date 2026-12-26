@@ -57,6 +57,7 @@ func run() error {
 		"storage-encryption.spec.mjs",
 		"wiki.spec.mjs",
 		"wiki-collab.spec.mjs",
+		"wiki-delegate.spec.mjs",
 	} {
 		if !slices.Contains(files, "e2e/"+required) {
 			return fmt.Errorf("missing %s", required)
@@ -110,7 +111,8 @@ func runSpec(spec, grep string) error {
 	if err = p.QueryRow(ctx, "SELECT id::text FROM identity.users WHERE username='member'").Scan(&memberID); err != nil {
 		return err
 	}
-	if spec == "wiki.spec.mjs" || spec == "wiki-collab.spec.mjs" {
+	wikiOperators := spec == "wiki-collab.spec.mjs" || spec == "wiki-delegate.spec.mjs"
+	if spec == "wiki.spec.mjs" || wikiOperators {
 		var actor string
 		if err = p.QueryRow(ctx, "SELECT id::text FROM identity.users WHERE username='admin'").Scan(&actor); err != nil {
 			return err
@@ -119,7 +121,7 @@ func runSpec(spec, grep string) error {
 			return err
 		}
 	}
-	if spec == "wiki-collab.spec.mjs" {
+	if wikiOperators {
 		if _, err = p.Exec(ctx, `INSERT INTO identity.users(username,display_name,password_hash)
          SELECT name,name,u.password_hash FROM identity.users u,
            unnest(ARRAY['wiki_reviewer','wiki_manager']) AS name WHERE u.username='member'`); err != nil {

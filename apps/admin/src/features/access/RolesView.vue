@@ -45,7 +45,7 @@ const reason = ref('')
 function edit(role?: Role, remove = false) {
   draft.value = role
     ? { ...role, permissions: [...(role.permissions ?? [])] }
-    : { code: '', permissions: [], is_system: false, id: '' }
+    : { code: '', permissions: [], is_system: false, reserved: false, id: '' }
   deleting.value = remove
   reason.value = ''
   save.reset()
@@ -110,7 +110,7 @@ const errorText = useErrorText()
             <template
               v-else-if="
                 column.key === 'action' &&
-                !record.is_system &&
+                !record.is_system && !record.reserved &&
                 manage &&
                 !draft &&
                 record.permissions?.every((p: string) => options.includes(p))

@@ -91,6 +91,7 @@ import 'models/create_announcement_body.dart' show CreateAnnouncementBody;
 import 'models/create_campus_input_body.dart' show CreateCampusInputBody;
 import 'models/create_course.dart' show CreateCourse;
 import 'models/create_course_class_body.dart' show CreateCourseClassBody;
+import 'models/create_delegations_input_body.dart' show CreateDelegationsInputBody;
 import 'models/create_department.dart' show CreateDepartment;
 import 'models/create_feedback_ticket_request.dart' show CreateFeedbackTicketRequest;
 import 'models/create_group_body.dart' show CreateGroupBody;
@@ -175,6 +176,9 @@ import 'models/list_admin_teacher_homepage_matches_status.dart'
 import 'models/list_admin_teachers_sort.dart' as models show ListAdminTeachersSort;
 import 'models/list_admin_teachers_status.dart' as models show ListAdminTeachersStatus;
 import 'models/list_admin_users_status.dart' as models show ListAdminUsersStatus;
+import 'models/list_admin_wiki_delegations_template.dart'
+    as models
+    show ListAdminWikiDelegationsTemplate;
 import 'models/list_community_posts_zone.dart' as models show ListCommunityPostsZone;
 import 'models/list_developer_app_deletion_notices_status.dart'
     as models
@@ -302,11 +306,13 @@ import 'models/review_summaries.dart' as models show ReviewSummaries;
 import 'models/review_summary.dart' as models show ReviewSummary;
 import 'models/review_votes_page.dart' show ReviewVotesPage;
 import 'models/revision.dart' show Revision;
+import 'models/revoke_delegation_input_body.dart' show RevokeDelegationInputBody;
 import 'models/revoke_input_body.dart' show RevokeInputBody;
 import 'models/revoke_result.dart' as models show RevokeResult;
 import 'models/rewrap_keys_input_body.dart' show RewrapKeysInputBody;
 import 'models/rewrap_keys_result.dart' show RewrapKeysResult;
 import 'models/role_change.dart' show RoleChange;
+import 'models/role_view.dart' as models show RoleView;
 import 'models/roles_row.dart' show RolesRow;
 import 'models/rollback_input_body.dart' show RollbackInputBody;
 import 'models/save_draft_input_body.dart' show SaveDraftInputBody;
@@ -387,6 +393,11 @@ import 'models/wechat_input_body.dart' show WechatInputBody;
 import 'models/wiki_admin_sections.dart' show WikiAdminSections;
 import 'models/wiki_change.dart' show WikiChange;
 import 'models/wiki_created.dart' show WikiCreated;
+import 'models/wiki_delegation_preview.dart' show WikiDelegationPreview;
+import 'models/wiki_delegation_request.dart' show WikiDelegationRequest;
+import 'models/wiki_delegation_result.dart' show WikiDelegationResult;
+import 'models/wiki_delegation_revoked.dart' show WikiDelegationRevoked;
+import 'models/wiki_delegations.dart' as models show WikiDelegations;
 import 'models/wiki_diff.dart' show WikiDiff;
 import 'models/wiki_draft.dart' show WikiDraft;
 import 'models/wiki_edit_context.dart' show WikiEditContext;
@@ -2474,7 +2485,7 @@ abstract class ApiClient {
     @Header('Idempotency-Key') required String idempotencyKey,
     @Body() required DecideInputBody body,
   });
-  Future<List<RolesRow>?> roles({
+  Future<List<models.RoleView>?> roles({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
     Options? options,
@@ -2494,7 +2505,7 @@ abstract class ApiClient {
     return response.data == null
         ? null
         : (response.data as List<Object?>)
-              .map((item) => RolesRow.fromJson(item as Map<String, Object?>))
+              .map((item) => models.RoleView.fromJson(item as Map<String, Object?>))
               .toList();
   }
 
@@ -4429,6 +4440,150 @@ abstract class ApiClient {
     @Path('term_id') required String termId,
     @Header('Idempotency-Key') required String idempotencyKey,
     @Body() required PutTimetableBody body,
+  });
+  Future<models.WikiDelegations> listAdminWikiDelegations({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    models.ListAdminWikiDelegationsTemplate? template,
+    String? sectionId,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(school))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" + Uri.encodeComponent(school) + "/wiki/delegations",
+      options: _options,
+      queryParameters: <String, Object?>{
+        if (template != null) "template": template.toJson(),
+        if (sectionId != null) "section_id": sectionId,
+      },
+      cancelToken: cancelToken,
+    );
+    return models.WikiDelegations.fromJson(response.data as Map<String, Object?>);
+  }
+
+  Future<WikiDelegationResult> _createAdminWikiDelegationsWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String idempotencyKey,
+    required CreateDelegationsInputBody body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" + school.toString() + "/wiki/delegations",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return WikiDelegationResult.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/admin/schools/{school}/wiki/delegations')
+  @Headers({'Content-Type': 'application/json'})
+  Future<WikiDelegationResult> createAdminWikiDelegations({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required CreateDelegationsInputBody body,
+  });
+  Future<WikiDelegationPreview> _previewAdminWikiDelegationWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required WikiDelegationRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" + school.toString() + "/wiki/delegations/preview",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return WikiDelegationPreview.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/admin/schools/{school}/wiki/delegations/preview')
+  @Headers({'Content-Type': 'application/json'})
+  Future<WikiDelegationPreview> previewAdminWikiDelegation({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Body() required WikiDelegationRequest body,
+  });
+  Future<WikiDelegationRevoked> _revokeAdminWikiDelegationWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String idempotencyKey,
+    required RevokeDelegationInputBody body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" + school.toString() + "/wiki/delegations/revoke",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return WikiDelegationRevoked.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/admin/schools/{school}/wiki/delegations/revoke')
+  @Headers({'Content-Type': 'application/json'})
+  Future<WikiDelegationRevoked> revokeAdminWikiDelegation({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required RevokeDelegationInputBody body,
   });
   Future<AdminWikiPage> _getAdminWikiPageWithOptions({
     Map<String, Object?> extra = const {},
@@ -14617,6 +14772,87 @@ class _ApiClientWithOptions extends _ApiClient {
             options: options,
             school: school,
             termId: termId,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
+  Future<WikiDelegationResult> createAdminWikiDelegations({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String idempotencyKey,
+    required CreateDelegationsInputBody body,
+  }) {
+    return options == null
+        ? super.createAdminWikiDelegations(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _createAdminWikiDelegationsWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
+  Future<WikiDelegationPreview> previewAdminWikiDelegation({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required WikiDelegationRequest body,
+  }) {
+    return options == null
+        ? super.previewAdminWikiDelegation(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            body: body,
+          )
+        : _previewAdminWikiDelegationWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            body: body,
+          );
+  }
+
+  @override
+  Future<WikiDelegationRevoked> revokeAdminWikiDelegation({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String idempotencyKey,
+    required RevokeDelegationInputBody body,
+  }) {
+    return options == null
+        ? super.revokeAdminWikiDelegation(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _revokeAdminWikiDelegationWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
             idempotencyKey: idempotencyKey,
             body: body,
           );

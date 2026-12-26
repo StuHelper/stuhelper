@@ -28,20 +28,10 @@ type deleteInput struct {
 	Body *appcore.ReasonInput
 }
 
-// Serialize permission replacement with binding changes for this role.
-func lockRole(ctx context.Context, tx pgx.Tx, id string) (sqlc.RolesRow, error) {
-	q := sqlc.New(tx)
-	var r sqlc.RolesRow
-	row, err := q.LockRole(ctx, id)
-	r.ID, r.Code, r.IsSystem = row.ID, row.Code, row.IsSystem
-	if err != nil {
-		return r, err
-	}
-	r.Permissions, err = q.RolePermissions(ctx, id)
-	return r, err
-}
-
 func (a *routes) saveRole(ctx context.Context, id string, in roleChange) (*output[sqlc.RolesRow], error) {
+	if appcore.ReservedRole(in.Code) {
+		return nil, appcore.Forbidden()
+	}
 	registered := a.Permissions()
 	for _, p := range in.Permissions {
 		if !slices.Contains(registered, p) {
@@ -50,7 +40,7 @@ func (a *routes) saveRole(ctx context.Context, id string, in roleChange) (*outpu
 	}
 	role := sqlc.RolesRow{ID: id, Code: in.Code, Permissions: in.Permissions}
 	actor := appcore.CurrentSession(ctx)
-	if in.Code == "super_admin" || !actor.CanDelegate(role, appcore.GlobalScope) {
+	if !actor.CanDelegate(role, appcore.GlobalScope) {
 		return nil, appcore.Forbidden()
 	}
 	err := a.Audited(ctx, in.Reason, func(tx pgx.Tx) (appcore.AuditEvent, error) {
@@ -58,7 +48,7 @@ func (a *routes) saveRole(ctx context.Context, id string, in roleChange) (*outpu
 		var old sqlc.RolesRow
 		var err error
 		if id != "" {
-			old, err = lockRole(ctx, tx, id)
+			old, err = appcore.LockRoleInTx(ctx, tx, id)
 			if err != nil {
 				return event, err
 			}
@@ -76,7 +66,7 @@ func (a *routes) saveRole(ctx context.Context, id string, in roleChange) (*outpu
 				return event, err
 			}
 		} else {
-			if old.IsSystem || !actor.CanDelegate(old, appcore.GlobalScope) {
+			if old.IsSystem || appcore.ReservedRole(old.Code) || !actor.CanDelegate(old, appcore.GlobalScope) {
 				return event, appcore.Forbidden()
 			}
 			event.Action, event.Before = "role.update", old
@@ -97,7 +87,7 @@ func (a *routes) saveRole(ctx context.Context, id string, in roleChange) (*outpu
 func (a *routes) deleteRole(ctx context.Context, in *deleteInput) (*struct{}, error) {
 	err := a.Audited(ctx, in.Body.Value(), func(tx pgx.Tx) (appcore.AuditEvent, error) {
 		event := appcore.AuditEvent{Action: "role.delete", Kind: "role", Target: in.ID, Scope: appcore.GlobalScope}
-		old, err := lockRole(ctx, tx, in.ID)
+		old, err := appcore.LockRoleInTx(ctx, tx, in.ID)
 		if err != nil {
 			return event, err
 		}
@@ -105,7 +95,7 @@ func (a *routes) deleteRole(ctx context.Context, in *deleteInput) (*struct{}, er
 		if err != nil {
 			return event, err
 		}
-		if old.IsSystem || !actor.CanDelegate(old, appcore.GlobalScope) {
+		if old.IsSystem || appcore.ReservedRole(old.Code) || !actor.CanDelegate(old, appcore.GlobalScope) {
 			return event, appcore.Forbidden()
 		}
 		event.Before = old
@@ -114,8 +104,8 @@ func (a *routes) deleteRole(ctx context.Context, in *deleteInput) (*struct{}, er
 			return event, err
 		}
 		for _, row := range rows {
-			b := BindingRecord{RoleCode: old.Code, ID: row.ID, UserID: row.UserID, School: row.School, Module: row.Module}
-			if err = a.notifyBinding(ctx, tx, b, "system.role_revoked"); err != nil {
+			b := appcore.BindingRecord{RoleCode: old.Code, ID: row.ID, UserID: row.UserID, School: row.School, Module: row.Module}
+			if err = a.NotifyBindingTx(ctx, tx, b, "system.role_revoked"); err != nil {
 				return event, err
 			}
 		}
@@ -143,32 +133,9 @@ type unbindInput struct {
 	Body *appcore.ReasonInput
 }
 
-type BindingRecord struct {
-	ID          string `json:"id"`
-	UserID      string `json:"user_id"`
-	Username    string `json:"username"`
-	DisplayName string `json:"display_name"`
-	RoleID      string `json:"role_id"`
-	RoleCode    string `json:"role_code"`
-	School      string `json:"school"`
-	Campus      string `json:"campus"`
-	Module      string `json:"module"`
-	GroupID     string `json:"group_id"`
-}
-
 type BindingView struct {
-	BindingRecord
+	appcore.BindingRecord
 	CanRevoke bool `json:"can_revoke"`
-}
-
-func bindingScope(b BindingRecord) appcore.Scope {
-	return appcore.Scope{School: b.School, Campus: b.Campus, Module: b.Module, GroupID: b.GroupID}
-}
-
-func (a *routes) notifyBinding(ctx context.Context, tx pgx.Tx, b BindingRecord, key string) error {
-	return a.NotifyTx(ctx, tx, appcore.NotificationEvent{OwnerID: b.UserID, ActorID: appcore.Current(ctx).ID, SourceModule: "platform",
-		TargetKind: "role_binding", TargetID: b.ID, TitleKey: key, DedupKey: "binding:" + b.ID + ":" + key,
-		Params: appcore.NotificationParams{RoleCode: b.RoleCode, School: b.School, Module: b.Module}})
 }
 
 func (a *routes) bind(ctx context.Context, in *bindingInput) (*output[BindingView], error) {
@@ -176,10 +143,10 @@ func (a *routes) bind(ctx context.Context, in *bindingInput) (*output[BindingVie
 	if !appcore.ValidBindingScope(v.Scope) {
 		return nil, appcore.Invalid()
 	}
-	var b BindingRecord
+	var b appcore.BindingRecord
 	err := a.Audited(ctx, v.Reason, func(tx pgx.Tx) (appcore.AuditEvent, error) {
 		event := appcore.AuditEvent{Action: "binding.create", Kind: "binding", Scope: v.Scope}
-		role, err := lockRole(ctx, tx, v.RoleID)
+		role, err := appcore.LockRoleInTx(ctx, tx, v.RoleID)
 		if err != nil {
 			return event, err
 		}
@@ -208,19 +175,10 @@ func (a *routes) bind(ctx context.Context, in *bindingInput) (*output[BindingVie
 		if !user.Active {
 			return event, appcore.Conflict()
 		}
-		row, err := sqlc.New(tx).CreateBinding(ctx, sqlc.CreateBindingParams{
-			Uid:     user.ID,
-			RoleID:  v.RoleID,
-			School:  v.School,
-			Campus:  v.Campus,
-			Module:  v.Module,
-			GroupID: v.GroupID,
+		b, err = a.CreateBindingTx(ctx, tx, sqlc.CreateBindingParams{
+			Uid: user.ID, RoleID: v.RoleID, School: v.School, Campus: v.Campus, Module: v.Module, GroupID: v.GroupID,
 		})
-		b = BindingRecord(row)
 		event.Target, event.After = b.ID, b
-		if err == nil {
-			err = a.notifyBinding(ctx, tx, b, "system.role_granted")
-		}
 		return event, err
 	})
 	return &output[BindingView]{BindingView{BindingRecord: b, CanRevoke: true}}, err
@@ -231,16 +189,16 @@ func (a *routes) unbind(ctx context.Context, in *unbindInput) (*struct{}, error)
 	err := a.Audited(ctx, in.Body.Value(), func(tx pgx.Tx) (appcore.AuditEvent, error) {
 		event := appcore.AuditEvent{Action: "binding.delete", Kind: "binding", Target: in.ID}
 		row, err := sqlc.New(tx).FindBinding(ctx, in.ID)
-		b := BindingRecord(row)
+		b := appcore.BindingRecord(row)
 		if err != nil {
 			return event, err
 		}
-		event.Scope = bindingScope(b)
+		event.Scope = b.Scope()
 		event.Before = b
 		if !actor.Allows("platform.bindings.manage", event.Scope) {
 			return event, appcore.Forbidden()
 		}
-		role, err := lockRole(ctx, tx, b.RoleID)
+		role, err := appcore.LockRoleInTx(ctx, tx, b.RoleID)
 		if err != nil {
 			return event, err
 		}
@@ -256,23 +214,25 @@ func (a *routes) unbind(ctx context.Context, in *unbindInput) (*struct{}, error)
 				return event, err
 			}
 		}
-		affected, err := sqlc.New(tx).DeleteBinding(ctx, b.ID)
-		if err == nil && affected == 0 {
-			return event, appcore.NotFound()
-		}
-		if err == nil {
-			err = a.notifyBinding(ctx, tx, b, "system.role_revoked")
-		}
-		return event, err
+		return event, a.DeleteBindingTx(ctx, tx, b)
 	})
 	return &struct{}{}, err
 }
 
+type RoleView struct {
+	sqlc.RolesRow
+	Reserved bool `json:"reserved"`
+}
+
 func (a *routes) accessRoutes() {
 	const base = "/api/v1/admin/"
-	appcore.Register(a.API, op("GET", base+"roles", "roles"), appcore.AdminPolicy("platform.roles.read", appcore.ScopeGlobal), func(ctx context.Context, _ *struct{}) (*output[[]sqlc.RolesRow], error) {
+	appcore.Register(a.API, op("GET", base+"roles", "roles"), appcore.AdminPolicy("platform.roles.read", appcore.ScopeGlobal), func(ctx context.Context, _ *struct{}) (*output[[]RoleView], error) {
 		roles, err := a.Queries().Roles(ctx)
-		return &output[[]sqlc.RolesRow]{roles}, err
+		views := make([]RoleView, len(roles))
+		for i, role := range roles {
+			views[i] = RoleView{role, appcore.ReservedRole(role.Code)}
+		}
+		return &output[[]RoleView]{views}, err
 	})
 	appcore.Register(a.API, op("GET", base+"assignable-roles", "assignableRoles"), appcore.AdminPolicy("platform.bindings.read", appcore.ScopeScoped), func(ctx context.Context, in *appcore.ScopeFilter) (*output[[]sqlc.RolesRow], error) {
 		scope := in.FilterScope()
@@ -306,13 +266,13 @@ func (a *routes) accessRoutes() {
 		}
 		views := make([]BindingView, 0, len(rows))
 		for _, row := range rows {
-			rec := BindingRecord{
+			rec := appcore.BindingRecord{
 				ID: row.ID, UserID: row.UserID, Username: row.Username, DisplayName: row.DisplayName,
 				RoleID: row.RoleID, RoleCode: row.RoleCode,
 				School: row.School, Campus: row.Campus, Module: row.Module, GroupID: row.GroupID,
 			}
 			role := sqlc.RolesRow{ID: row.RoleID, Code: row.RoleCode, IsSystem: row.RoleIsSystem, Permissions: row.RolePermissions}
-			rowScope := bindingScope(rec)
+			rowScope := rec.Scope()
 			views = append(views, BindingView{
 				BindingRecord: rec,
 				CanRevoke:     actor.Allows("platform.bindings.manage", rowScope) && actor.CanDelegate(role, rowScope),

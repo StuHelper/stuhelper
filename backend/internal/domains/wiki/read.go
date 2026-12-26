@@ -167,6 +167,7 @@ func (e *Extension) Register(api *app.API) {
 	r.registerEditing(read)
 	r.registerAdmin()
 	r.registerGovernance()
+	r.registerDelegations()
 }
 
 func imageOperation(path, id string) app.Operation {

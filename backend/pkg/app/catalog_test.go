@@ -69,8 +69,13 @@ func TestCatalogOpenAPI(t *testing.T) {
 				t.Fatal("missing scope", path)
 			}
 			for _, name := range []string{"school", "short_code", "campus", "id", "kind", "Idempotency-Key"} {
-				// Stateless Markdown preview is a read and has no replay entry.
-				if name == "Idempotency-Key" && op.OperationID == "previewSchoolWikiMarkdown" {
+				// Read-only previews have no replay entry, even though they accept a POST body.
+				if name == "Idempotency-Key" && (op.OperationID == "previewSchoolWikiMarkdown" || op.OperationID == "previewAdminWikiDelegation") {
+					for _, p := range op.Parameters {
+						if p.Name == name {
+							t.Fatalf("unexpected replay key for %s", op.OperationID)
+						}
+					}
 					continue
 				}
 				if !strings.Contains(path, "{"+name+"}") && (method != "post" || name != "Idempotency-Key") {
@@ -86,6 +91,18 @@ func TestCatalogOpenAPI(t *testing.T) {
 					t.Fatalf("missing %s for %s", name, op.OperationID)
 				}
 			}
+		}
+	}
+	const delegationPath = adminSchoolsPath + "/{school}/wiki/delegations"
+	for _, tc := range []struct{ method, suffix, id string }{
+		{"get", "", "listAdminWikiDelegations"},
+		{"post", "/preview", "previewAdminWikiDelegation"},
+		{"post", "", "createAdminWikiDelegations"},
+		{"post", "/revoke", "revokeAdminWikiDelegation"},
+	} {
+		op := spec.Paths[delegationPath+tc.suffix][tc.method]
+		if op.OperationID != tc.id || op.Permission != "wiki.delegate" || op.Scope != "resource" {
+			t.Fatalf("%s: unexpected operation %+v", tc.id, op)
 		}
 	}
 	if count == 0 {

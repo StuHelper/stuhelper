@@ -299,6 +299,16 @@ func (q *Queries) DeleteRolePermissions(ctx context.Context, id string) error {
 	return err
 }
 
+const ensureTemplateRole = `-- name: EnsureTemplateRole :exec
+INSERT INTO platform.roles(code) VALUES ($1::text)
+ON CONFLICT (code) DO UPDATE SET is_system=false WHERE platform.roles.is_system
+`
+
+func (q *Queries) EnsureTemplateRole(ctx context.Context, code string) error {
+	_, err := q.db.Exec(ctx, ensureTemplateRole, code)
+	return err
+}
+
 const findBinding = `-- name: FindBinding :one
 SELECT b.id::text AS id,b.user_id::text AS user_id,u.username,u.display_name,b.role_id::text AS role_id,r.code AS role_code,b.school,
     b.campus,b.module,b.group_id
@@ -417,6 +427,17 @@ func (q *Queries) LockRole(ctx context.Context, id string) (LockRoleRow, error) 
 	var i LockRoleRow
 	err := row.Scan(&i.ID, &i.Code, &i.IsSystem)
 	return i, err
+}
+
+const lockTemplateRole = `-- name: LockTemplateRole :one
+SELECT id::text FROM platform.roles WHERE code=$1::text AND NOT is_system FOR UPDATE
+`
+
+func (q *Queries) LockTemplateRole(ctx context.Context, code string) (string, error) {
+	row := q.db.QueryRow(ctx, lockTemplateRole, code)
+	var id string
+	err := row.Scan(&id)
+	return id, err
 }
 
 const renameRole = `-- name: RenameRole :exec

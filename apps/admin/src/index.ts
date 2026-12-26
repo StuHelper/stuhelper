@@ -94,6 +94,11 @@ export function createAdminApp(options: AppOptions = {}) {
         meta: { title: 'wiki.sections', permission: 'wiki.manage', menu: true, capability: 'wiki' },
       },
       {
+        path: '/wiki/delegations',
+        component: () => import('./features/wiki/DelegationsView.vue'),
+        meta: { title: 'wiki.delegationsTitle', permission: 'wiki.delegate', menu: true, capability: 'wiki' },
+      },
+      {
         path: '/community',
         component: () => import('./features/community/Manage.vue'),
         meta: {

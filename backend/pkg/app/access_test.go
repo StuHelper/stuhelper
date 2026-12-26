@@ -38,7 +38,7 @@ func TestDelegation(t *testing.T) {
 		t.Fatal(user.Grants)
 	}
 	roles := decode[[]sqlc.RolesRow](t, root.do("GET", "admin/roles", "", 200))
-	if len(roles) != 1 || !roles[0].IsSystem || !slices.Equal(roles[0].Permissions, permissions) {
+	if len(roles) != 3 || !roles[0].IsSystem || !slices.Equal(roles[0].Permissions, permissions) {
 		t.Fatal(roles)
 	}
 	// Stale permissions on super_admin are pruned on re-sync.

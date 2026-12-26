@@ -58,5 +58,21 @@
   "wiki.parent": "父页",
   "wiki.movingConflict": "词条状态已变更，或跨板块、跨校区移动前仍有在途工单。请先处理工单并重新查询。",
   "wiki.remove": "永久移除",
-  "wiki.permanent": "此操作无法撤销。子页将保留，相关在途工单会关闭。"
+  "wiki.permanent": "此操作无法撤销。子页将保留，相关在途工单会关闭。",
+  "wiki.delegationsTitle": "知识库委派",
+  "wiki.delegationsIntro": "仅可向其他用户委派固定权限。授权只覆盖选中的板块，新增板块不会自动获得授权。",
+  "wiki.delegationSchool": "请在顶部选择要管理的学校。",
+  "wiki.newDelegation": "新建委派",
+  "wiki.template": "权限模板",
+  "wiki.moderatorTemplate": "板块审核员",
+  "wiki.editorTemplate": "免审编辑",
+  "wiki.pickSections": "选择板块（1 至 50 个）",
+  "wiki.previewDelegation": "预览生效范围",
+  "wiki.toCreate": "将新增",
+  "wiki.alreadyGranted": "已授权",
+  "wiki.existingBindings": "当前可见的全部委派",
+  "wiki.confirmGrant": "确认委派",
+  "wiki.revoke": "撤销委派",
+  "wiki.granted": "已新增 {count} 条委派。",
+  "wiki.remaining": "已撤销委派。{username} 在你可管理的范围内仍有 {count} 个板块获授权。"
 }
