@@ -680,6 +680,7 @@ export function useScopedQuery<T>(
   args: () => unknown = () => null,
   options: {
     staleTime?: number
+    retryOnMount?: boolean
     refetchOnWindowFocus?: boolean
     refetchInterval?: number
     recoverAfterDenial?: (previouslyLoaded: boolean) => boolean

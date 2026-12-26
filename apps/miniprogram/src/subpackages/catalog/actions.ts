@@ -1,4 +1,15 @@
 import type { Schema } from '../../runtime/session'
+import type { View } from '../../runtime/page'
+
+export function reviewExpansion(v: View) {
+  const expanded: Record<string, boolean> = {}
+  v.set({ expanded })
+  return ({ id }: Record<string, string>) => {
+    expanded[id] = !expanded[id]
+    v.set({ expanded })
+  }
+}
+
 export function reviewActions(review: Schema['Review'], now = Date.now()) {
   const { state, mine, kind, edit_until } = review
   const published = state === 'published'

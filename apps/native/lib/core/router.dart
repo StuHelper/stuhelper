@@ -108,6 +108,11 @@ final routes = <String, AppRouteMeta>{
     capability: 'catalog',
     view: subject,
   ),
+  'teacherHomepage': const AppRouteMeta(
+    titleKey: 'teacherHomepage.title',
+    capability: 'catalog',
+    view: teacherHomepage,
+  ),
   'reviews': AppRouteMeta(
     titleKey: 'browse.reviews',
     menu: true,

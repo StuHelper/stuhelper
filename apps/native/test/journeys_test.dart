@@ -9,6 +9,7 @@ import 'package:stuhelper_native/features/catalog/teacher_actions.dart';
 import 'package:stuhelper_native/features/feedback/tickets.dart';
 import 'package:stuhelper_native/features/notifications/inbox.dart';
 import 'package:stuhelper_native/features/resources/resources.dart';
+import 'package:stuhelper_native/features/reviews/reviews.dart';
 import 'package:stuhelper_native/platform/file_bridge.dart';
 
 import 'transport.dart';
@@ -23,10 +24,12 @@ Future<void> mount(
   SessionController s,
   String name, {
   WidgetBuilder? view,
+  String query = 'school=east',
+  Map<String, WidgetBuilder> destinations = const {},
   List<StuHelperNativeExtension> extensions = const [],
 }) async {
   final router = GoRouter(
-    initialLocation: '/$name?school=east',
+    initialLocation: '/$name?$query',
     routes: [
       GoRoute(
         path: '/$name',
@@ -34,6 +37,12 @@ Future<void> mount(
           body: SingleChildScrollView(child: (view ?? routes[name]!.view)(c)),
         ),
       ),
+      for (final e in destinations.entries)
+        GoRoute(
+          path: '/${e.key}',
+          builder: (c, _) =>
+              Scaffold(body: SingleChildScrollView(child: e.value(c))),
+        ),
       GoRoute(
         path: '/compare',
         builder: (c, state) => Text(state.uri.queryParameters['id']!),
@@ -76,6 +85,43 @@ class _Documents extends TemporaryFiles {
   }
 }
 
+Notification notice(
+  String kind, {
+  String code = '',
+  String status = 'accessible',
+  String? school = 'west',
+}) => Notification.fromJson({
+  'id': id,
+  'actor_count': 1,
+  'created_at': stamp,
+  'updated_at': stamp,
+  'box': 'future',
+  'kind': 'new',
+  'source_module': 'example',
+  'target_id': id,
+  'target_kind': kind,
+  'target_code': code,
+  'target_title': 'Example',
+  'target_status': status,
+  'title_key': 'future.item',
+  'read_at': null,
+  'reason_code': '',
+  'params': {'school': ?school},
+});
+
+Map<String, Object> grant(List<String> scopes) => {
+  'app_id': 'app',
+  'grant_id': id,
+  'client_id': 'client',
+  'app_state': 'active',
+  'created_at': stamp,
+  'updated_at': stamp,
+  'description': 'Demo',
+  'name': 'Test App',
+  'homepage_url': '',
+  'scopes': scopes,
+};
+
 void main() {
   testWidgets(
     'an immediate receipt displays a selectable task ID and stays on the same page',
@@ -105,32 +151,16 @@ void main() {
     (tester) async {
       final n = NotificationPage.fromJson({
         'items': [
-          {
-            'id': id,
-            'actor_count': 1,
-            'created_at': stamp,
-            'updated_at': stamp,
-            'box': 'future',
-            'kind': 'new',
-            'source_module': 'example',
-            'target_id': id,
-            'target_kind': 'example',
-            'target_code': 'untrusted',
-            'target_title': 'Example',
-            'target_status': 'future',
-            'title_key': 'future.item',
-            'read_at': null,
-            'reason_code': '',
-            'params': {'school': 'west'},
-          },
+          notice('example', code: 'untrusted', status: 'future').toJson(),
         ],
       }).items.single;
       expect(n.toJson()['title_key'], 'future.item');
       final session = controller(Transport((_) => response({})));
+      Notification? received;
       final ext = StuHelperNativeExtension(
         id: 'example',
-        resolveNotification: (kind, targetId, school) {
-          expect((kind, targetId, school), ('example', id, 'west'));
+        resolveNotification: (notification) {
+          received = notification;
           return null;
         },
       );
@@ -155,41 +185,293 @@ void main() {
           return Text(notificationTitle(c, n));
         },
       );
+      expect(received?.titleKey, 'future.item');
+      expect(received?.targetKind, 'example');
+      expect(received?.targetId, id);
+      expect(received?.params.school, 'west');
+      expect(received?.targetCode, '');
       expect(find.text(label('notifications.title')), findsOneWidget);
       expect(find.textContaining('future.item'), findsNothing);
     },
   );
 
   testWidgets(
+    'routes account notices without short codes and disables unknown targets',
+    (tester) async {
+      final session = controller(
+        Transport((_) => throw StateError('Unexpected HTTP')),
+      );
+      const targets = {
+        'role_binding': 'campus',
+        'account': 'profile',
+        'profile': 'profile',
+      };
+      await mount(
+        tester,
+        session,
+        'test',
+        destinations: {
+          for (final route in targets.values.toSet())
+            route: (c) => Text('Opened $route'),
+        },
+        view: (c) => StackList([
+          for (final kind in targets.keys)
+            Tile(kind, onTap: notificationAction(c, notice(kind))),
+          Tile(
+            'oauth_app',
+            onTap: notificationAction(
+              c,
+              notice('oauth_app', code: 'client', status: 'owner_only'),
+            ),
+          ),
+        ]),
+      );
+      expect(
+        tester.widget<Tile>(find.widgetWithText(Tile, 'oauth_app')).onTap,
+        isNull,
+      );
+      for (final e in targets.entries) {
+        await tap(tester, find.text(e.key));
+        final destination = find.text('Opened ${e.value}');
+        expect(destination, findsOneWidget);
+        GoRouter.of(tester.element(destination)).pop();
+        await tester.pumpAndSettle();
+      }
+    },
+  );
+
+  for (final school in ['west', null]) {
+    testWidgets(
+      'teacher homepage resolves the UUID with projected school $school',
+      (tester) async {
+        final requests = <Uri>[];
+        final session = controller(
+          Transport((o) {
+            requests.add(o.uri);
+            if (o.path.endsWith('/schools')) {
+              return response([
+                {
+                  'id': 'school',
+                  'slug': 'west',
+                  'name': 'West school',
+                  'english_name': '',
+                  'code': 'W',
+                  'short_name': 'W',
+                  'description': '',
+                  'status': 'active',
+                  'campuses': <Object>[],
+                  'revision': 1,
+                  'created_at': stamp,
+                  'updated_at': stamp,
+                },
+              ]);
+            }
+            if (o.path.endsWith('/teachers')) {
+              return response({
+                'total': 1,
+                'next_cursor': '',
+                'facets': {'campuses': <Object>[], 'departments': <Object>[]},
+                'items': [
+                  {
+                    'id': id,
+                    'short_code': 'T1',
+                    'name': 'Teacher',
+                    'title': '',
+                    'avatar_url': '',
+                    'aliases': <String>[],
+                    'bio': '',
+                    'campus_id': null,
+                    'canonical_id': null,
+                    'department_id': null,
+                    'course_count': 0,
+                    'review_count': 0,
+                    'homepage_url': '',
+                    'recommendation': 'unrated',
+                    'created_at': stamp,
+                    'updated_at': stamp,
+                    'revision': 1,
+                    'status': 'active',
+                  },
+                ],
+              });
+            }
+            return response({
+              'can_manage': false,
+              'contacts_available': false,
+              'contacts_revealed': false,
+              'page_visibility': 'hidden',
+              'teacher_id': id,
+              'teacher_short_code': 'T1',
+            });
+          }),
+        );
+        await mount(
+          tester,
+          session,
+          'test',
+          destinations: {
+            'teacherHomepage': (c) => routes['teacherHomepage']!.view(c),
+          },
+          view: (c) => Tile(
+            'Teacher',
+            onTap: notificationAction(
+              c,
+              notice('teacher_homepage', school: school),
+            ),
+          ),
+        );
+        await tap(tester, find.text('Teacher'));
+        if (school == null) {
+          expect(requests.single.path, '/api/v1/schools');
+          requests.clear();
+          await tap(tester, find.text('West school'));
+        }
+        expect(requests.map((u) => u.path), [
+          '/api/v1/schools/west/teachers',
+          '/api/v1/schools/west/teachers/T1/homepage',
+        ]);
+        expect(requests.first.queryParameters['id'], id);
+        expect(
+          find.text(label('teacherHomepage.hiddenNotice')),
+          findsOneWidget,
+        );
+      },
+    );
+  }
+
+  for (final fromInbox in [true, false]) {
+    testWidgets(
+      'opens a non-public post via the owner cursor from ${fromInbox ? "notifications" : "my posts"}',
+      (tester) async {
+        final requests = <Uri>[];
+        final session = controller(
+          Transport((o) {
+            if (o.path.endsWith('/community/posts')) {
+              return response({'items': <Object>[]});
+            }
+            requests.add(o.uri);
+            if (o.path.endsWith('/community/meta')) {
+              return response({
+                'allow_anonymous': true,
+                'posts_enabled': true,
+                'moderation_mode': 'pending',
+                'extension_channels': <Object>[],
+              });
+            }
+            if (o.path != '/api/v1/me/posts') {
+              return response({'code': 'not_found'}, status: 404);
+            }
+            if (o.uri.queryParameters['cursor'] == null) {
+              return response({'items': <Object>[], 'next_cursor': 'next'});
+            }
+            return response({
+              'items': [
+                {
+                  'id': id,
+                  'short_code': 'P1',
+                  'school': 'west',
+                  'campus': 'main',
+                  'zone': 'square',
+                  'channel': 'campus',
+                  'title': 'Owned post',
+                  'body': 'Post text',
+                  'tags': <String>[],
+                  'images': <Object>[],
+                  'author': null,
+                  'anonymous': true,
+                  'like_count': 0,
+                  'comment_count': 0,
+                  'liked': false,
+                  'pinned': false,
+                  'locked': false,
+                  'mine': true,
+                  'state': fromInbox ? 'hidden' : 'pending',
+                  'revision': 1,
+                  'created_at': stamp,
+                  'updated_at': stamp,
+                },
+              ],
+            });
+          }),
+        );
+        await mount(
+          tester,
+          session,
+          'community',
+          destinations: {
+            'post': routes['post']!.view,
+            'publish': routes['publish']!.view,
+          },
+          view: fromInbox
+              ? (c) => Tile(
+                  'Notice',
+                  onTap: notificationAction(
+                    c,
+                    notice('community_post', status: 'owner_only', code: 'P1'),
+                  ),
+                )
+              : null,
+        );
+        if (!fromInbox) {
+          await tap(tester, find.text(label('community.mine')));
+          await tap(tester, find.text(label('common.loadMore')));
+          requests.clear();
+        }
+        await tap(tester, find.text(fromInbox ? 'Notice' : 'Owned post'));
+        expect(requests.map((u) => u.path), [
+          '/api/v1/me/posts',
+          '/api/v1/me/posts',
+        ]);
+        expect(requests.map((u) => u.queryParameters['cursor']), [
+          null,
+          'next',
+        ]);
+        expect(find.text('Owned post'), findsOneWidget);
+        expect(find.text(label('community.comments')), findsNothing);
+        expect(
+          find.text(label('community.edit')),
+          fromInbox ? findsNothing : findsOneWidget,
+        );
+        if (!fromInbox) {
+          requests.clear();
+          await tap(tester, find.text(label('community.edit')));
+          expect(requests.map((u) => u.path), [
+            '/api/v1/me/posts',
+            '/api/v1/me/posts',
+            '/api/v1/schools/west/community/meta',
+          ]);
+          expect(
+            find.widgetWithText(TextFormField, 'Post text'),
+            findsOneWidget,
+          );
+        }
+      },
+    );
+  }
+
+  testWidgets(
     'OAuth scope revocation uses the displayed grant and an explicit nonempty subset, full revocation omits scopes',
     (tester) async {
       final calls = <Uri>[];
+      final scopes = ['profile:read', 'catalog:read', 'schedule:read'];
       final session = controller(
         Transport((o) {
           if (o.method == 'DELETE') {
             calls.add(o.uri);
+            final removed = o.uri.queryParameters['scopes']?.split(',');
+            if (removed == null) {
+              scopes.clear();
+            } else {
+              scopes.removeWhere(removed.contains);
+            }
             return response(null, status: 204);
           }
-          return response([
-            {
-              'app_id': 'app',
-              'grant_id': id,
-              'client_id': 'client',
-              'app_state': 'active',
-              'created_at': stamp,
-              'updated_at': stamp,
-              'description': 'Demo',
-              'name': 'Test App',
-              'homepage_url': '',
-              'scopes': ['profile:read', 'catalog:read', 'schedule:read'],
-            },
-          ]);
+          return response([if (scopes.isNotEmpty) grant(scopes)]);
         }),
       );
       await mount(tester, session, 'grants');
       expect(find.text('Test App'), findsOneWidget);
       await tap(tester, find.text('profile:read'));
-      await tap(tester, find.text('catalog:read'));
       await tap(
         tester,
         find.text(label('openPlatform.authorizedApps.partial')),
@@ -199,13 +481,248 @@ void main() {
       expect(calls.single.path, '/api/v1/me/oauth-grants/app');
       expect(calls.single.queryParameters, {
         'grant_id': id,
-        'scopes': 'profile:read,catalog:read',
+        'scopes': 'profile:read',
       });
+      expect(find.text('profile:read'), findsNothing);
+      expect(find.byType(CheckboxListTile), findsNWidgets(2));
+      await tap(tester, find.text('catalog:read'));
+      await tap(
+        tester,
+        find.text(label('openPlatform.authorizedApps.partial')),
+      );
+      await tap(tester, find.text(label('common.confirm')));
+      expect(calls, hasLength(2));
+      expect(calls.last.queryParameters, {
+        'grant_id': id,
+        'scopes': 'catalog:read',
+      });
+      expect(find.text('catalog:read'), findsNothing);
+      expect(find.text('schedule:read'), findsOneWidget);
       await tap(tester, find.text(label('openPlatform.authorizedApps.revoke')));
       await tap(tester, find.text(label('common.confirm')));
       expect(calls.last.queryParameters, {'grant_id': id});
     },
   );
+
+  testWidgets(
+    'clears a successful subset before reload and prunes external changes on the same card',
+    (tester) async {
+      final calls = <Uri>[];
+      final session = controller(
+        Transport((o) {
+          calls.add(o.uri);
+          return response(null, status: 204);
+        }),
+      );
+      final scopes = ['profile:read', 'catalog:read', 'schedule:read'];
+      late StateSetter update;
+      await mount(
+        tester,
+        session,
+        'grants',
+        view: (c) {
+          final list =
+              routes['grants']!.view(c) as Load<List<AuthorizedGrant>?>;
+          return StatefulBuilder(
+            builder: (_, set) {
+              update = set;
+              return list.display([
+                AuthorizedGrant.fromJson(grant(scopes)),
+              ], () {});
+            },
+          );
+        },
+      );
+      final button = find.widgetWithText(
+        TextButton,
+        label('openPlatform.authorizedApps.partial'),
+      );
+      await tap(tester, find.text('profile:read'));
+      await tap(tester, find.text('catalog:read'));
+      await tap(tester, button);
+      await tap(tester, find.text(label('common.confirm')));
+      expect(calls.single.queryParameters, {
+        'grant_id': id,
+        'scopes': 'profile:read,catalog:read',
+      });
+      expect(tester.widget<TextButton>(button).onPressed, isNull);
+      await tap(tester, find.text('profile:read'));
+      update(() => scopes.removeAt(0));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextButton>(button).onPressed, isNull);
+      await tap(tester, find.text('catalog:read'));
+      expect(tester.widget<TextButton>(button).onPressed, isNotNull);
+    },
+  );
+
+  for (final pending in [false, true]) {
+    testWidgets(
+      'published resource with a restricted ${pending ? "pending" : "draft"} version',
+      (tester) async {
+        Object? edited;
+        final session = controller(
+          Transport((o) {
+            if (o.path.endsWith('/resources/meta')) {
+              return response({
+                'categories': <Object>[],
+                'max_bytes': 1024,
+                'max_files': 3,
+                'upload_enabled': true,
+              });
+            }
+            if (o.path.endsWith('/courses')) {
+              return response({
+                'items': <Object>[],
+                'next_cursor': '',
+                'total': 0,
+                'facets': {
+                  'campuses': <Object>[],
+                  'departments': <Object>[],
+                  'categories': <Object>[],
+                  'natures': <Object>[],
+                },
+              });
+            }
+            if (o.method == 'PUT' || o.method == 'POST') {
+              if (o.method == 'PUT') {
+                edited = o.data is String
+                    ? jsonDecode(o.data as String)
+                    : o.data;
+              }
+              return response({
+                'id': id,
+                'revision': 3,
+                'short_code': 'R1',
+                'state': 'pending',
+              });
+            }
+            expect(o.path, '/api/v1/me/resources');
+            expect(o.uri.queryParameters['short_code'], 'R1');
+            return response({
+              'items': [
+                {
+                  'id': id,
+                  'short_code': 'R1',
+                  'school': 'east',
+                  'campus': 'main',
+                  'course_id': 'course',
+                  'course_name': 'Math',
+                  'uploader': null,
+                  'mine': true,
+                  'state': 'published',
+                  'access': 'public',
+                  'revision': 2,
+                  'version': {
+                    'id': 'version',
+                    'version_no': 2,
+                    'state': pending ? 'pending' : 'draft',
+                    'title': 'Notes',
+                    'origin_kind': 'unknown',
+                    'category_id': 'category',
+                    'access': 'restricted',
+                    'files': [
+                      {
+                        'id': 'file',
+                        'media_asset_id': 'asset',
+                        'display_name': 'notes.bin',
+                        'mime_type': 'application/octet-stream',
+                        'sha256': 'digest',
+                        'size_bytes': 1,
+                      },
+                    ],
+                  },
+                },
+              ],
+            });
+          }),
+        );
+        await mount(
+          tester,
+          session,
+          'resource',
+          query: 'school=east&mine=1&code=R1',
+          destinations: {'upload': routes['upload']!.view},
+        );
+        expect(find.text('Notes'), findsOneWidget);
+        final edit = find.text(label('resources.edit'));
+        if (pending) {
+          expect(edit, findsNothing);
+          return;
+        }
+        await tap(tester, edit);
+        await tap(tester, find.text(label('common.submit')));
+        expect(edited, containsPair('access', 'restricted'));
+        expect(edited, containsPair('expected_revision', 2));
+      },
+    );
+  }
+
+  testWidgets('a folded review hides its body and follow-ups until expanded', (
+    tester,
+  ) async {
+    final s = controller(Transport((_) => throw StateError('Unexpected HTTP')));
+    final review = Review.fromJson({
+      'id': id,
+      'short_code': 'R1',
+      'kind': 'course',
+      'school': 'east',
+      'school_id': 'school',
+      'campus': 'main',
+      'state': 'published',
+      'signed': false,
+      'revision': 1,
+      'can_teacher_reply': false,
+      'created_at': stamp,
+      'updated_at': stamp,
+      'teacher_reply': false,
+      'disclosures': [],
+      'downvotes': 10,
+      'enrollment_verified': false,
+      'featured': false,
+      'folded': true,
+      'low_score_fold_threshold': -5,
+      'mine': false,
+      'moderation_reason_code': '',
+      'my_vote': 0,
+      'reply_count': 0,
+      'show_teacher_badge': false,
+      'target_id': id,
+      'target_kind': 'course',
+      'target_name': 'Math',
+      'target_short_code': 'C1',
+      'teacher_ids': [],
+      'teacher_names': [],
+      'term_name': '',
+      'title': 'Review',
+      'upvotes': 0,
+      'body': 'Folded body',
+      'appends': [
+        {
+          'id': 'append',
+          'state': 'published',
+          'body': 'Extra text',
+          'created_at': stamp,
+        },
+      ],
+    });
+    await mount(
+      tester,
+      s,
+      'test',
+      view: (c) => reviewTile(c, review, () {}, detail: true),
+    );
+    expect(
+      find.textContaining(label('academic.review.lowScoreWarning')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Folded body'), findsNothing);
+    expect(find.textContaining('Extra text'), findsNothing);
+    await tap(tester, find.text(label('academic.review.expand')));
+    expect(find.textContaining('Folded body'), findsOneWidget);
+    expect(find.textContaining('Extra text'), findsOneWidget);
+    await tap(tester, find.text(label('academic.review.collapse')));
+    expect(find.textContaining('Folded body'), findsNothing);
+  });
 
   testWidgets(
     'recent course links to compare and clear requires confirmation',

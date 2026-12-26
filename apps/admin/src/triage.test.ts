@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, nextTick } from 'vue'
 import { RouterView } from 'vue-router'
-import { expect, it, vi } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import { createShell, useRuntime } from '@stuhelper/vue-core'
 import admin from '@stuhelper/i18n/admin'
 import { schoolScope, filterFields } from './shared/scope'
@@ -9,11 +9,16 @@ import { directModeration } from './features/moderation/api'
 import { reviewModeration } from './features/academic/reviewModeration'
 import TriageView from './features/moderation/TriageView.vue'
 
-vi.mock('./features/moderation/TriageCard.vue', () => ({
-  default: defineComponent({ props: { id: String }, setup: (props) => () => h('article', props.id) }),
+vi.mock('ant-design-vue', async (original) => ({
+  ...await original<typeof import('ant-design-vue')>(),
+  Drawer: defineComponent({
+    props: { open: Boolean },
+    setup: (props, { slots }) => () => props.open ? h('aside', slots.default?.()) : null,
+  }),
 }))
 
-it('limits the queue to authorized locations, refreshes summaries and recovers after denial', async () => {
+function mountTriage() {
+  document.cookie = 'stuhelper_csrf=test; Path=/'
   const permission = 'moderation.decide'
   const [location] = filterFields
   const user = {
@@ -28,17 +33,33 @@ it('limits the queue to authorized locations, refreshes summaries and recovers a
   }
   let rt!: ReturnType<typeof useRuntime>
   const requests: URL[] = []
+  const server = { user, denyDetail: false, sessionGate: Promise.resolve() }
+  const denied = () => Response.json({ code: 'forbidden' }, { status: 403 })
+  const details = () => requests.filter((u) => /\/tasks\/[^/]+$/.test(u.pathname))
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   vi.stubGlobal('fetch', async (request: Request) => {
     const url = new URL(request.url)
     requests.push(url)
-    if (url.pathname.endsWith('/auth/session')) return Response.json(user)
+    if (url.pathname.endsWith('/auth/session')) {
+      await server.sessionGate
+      return Response.json(server.user)
+    }
     if (url.pathname.endsWith('/schools')) return Response.json([])
-    if (url.pathname.endsWith('/summary')) return Response.json({ kinds: [{ kind: 'item' }], modules: ['sample'] })
+    if (url.pathname.endsWith('/summary')) return Response.json({ kinds: [{
+      kind: 'review', actions: ['approve', 'reject'], quick_approve: 'approve', quick_reject: 'reject',
+    }], modules: ['sample'] })
     if (url.pathname.endsWith('/tasks')) return Response.json({ items: [{
-      id: url.searchParams.get('school') || url.searchParams.get('module'), ticket_no: 'T1', revision: 1, content_kind: 'item',
+      id: url.searchParams.get('school') || url.searchParams.get('module'), ticket_no: 'T1', revision: 1, content_kind: 'review',
     }] })
-    return Response.json({ code: 'forbidden' }, { status: 403 })
+    if (/\/tasks\/[^/]+$/.test(url.pathname)) {
+      // Bound a regression so a retry loop fails this test without starving the runner.
+      if (server.denyDetail) return details().length === 1 ? denied() : new Response(null, { status: 500 })
+      const id = url.pathname.split('/').at(-1)
+      return Response.json({
+        id, ticket_no: id, revision: 1, content_kind: 'review', state: 'waiting', preview: {},
+      }, { headers: { 'Cache-Control': 'no-store' } })
+    }
+    return denied()
   })
   const root = defineComponent(() => {
     rt = useRuntime()
@@ -52,27 +73,104 @@ it('limits the queue to authorized locations, refreshes summaries and recovers a
   app.provide(directModeration, reviewModeration)
   const host = document.createElement('div')
   app.mount(host)
-  try {
-    const shows = (value: string) => vi.waitFor(() => expect(host.querySelector('article')?.textContent).toBe(value))
-    await shows('profiles')
-    await rt.router.replace({ query: { school: 'denied' } })
-    await shows('profiles')
-    await rt.router.replace({ query: { school: 'east', [location]: 'south' } })
-    await shows('east')
-    const east = requests.filter((url) => url.searchParams.get('school') === 'east')
-    expect(east.some((url) => url.pathname.endsWith('/summary'))).toBe(true)
-    expect(east.every((url) => url.searchParams.get(location) === 'north')).toBe(true)
-    expect(requests.some((url) => url.searchParams.get('school') === 'denied')).toBe(false)
-    await rt.router.replace({ query: { school: 'west' } })
-    await shows('west')
-    const seq = rt.authSeq.value
-    await expect(rt.http.api().GET('/api/v1/admin/audit-logs')).rejects.toMatchObject({ status: 403 })
-    await vi.waitFor(() => expect(rt.authSeq.value).toBeGreaterThan(seq))
-    await shows('west')
-    expect(rt.denialEpoch.value).toBeGreaterThan(0)
-  } finally {
+  onTestFinished(() => {
     app.unmount()
+    document.cookie = 'stuhelper_csrf=; Max-Age=0; Path=/'
     history.replaceState({}, '', '/')
     vi.unstubAllGlobals()
+  })
+  const shows = (value: string) =>
+    vi.waitFor(() => expect(host.querySelector('article strong')?.textContent).toBe(value))
+  return { host, rt, requests, server, details, shows, user, location }
+}
+
+it('limits the queue to authorized locations, refreshes summaries and recovers after denial', async () => {
+  const { rt, requests, shows, location } = mountTriage()
+  await shows('profiles')
+  await rt.router.replace({ query: { school: 'denied' } })
+  await shows('profiles')
+  await rt.router.replace({ query: { school: 'east', [location]: 'south' } })
+  await shows('east')
+  const east = requests.filter((url) => url.searchParams.get('school') === 'east')
+  expect(east.some((url) => url.pathname.endsWith('/summary'))).toBe(true)
+  expect(east.every((url) => url.searchParams.get(location) === 'north')).toBe(true)
+  expect(requests.some((url) => url.searchParams.get('school') === 'denied')).toBe(false)
+  await rt.router.replace({ query: { school: 'west' } })
+  await shows('west')
+  const seq = rt.authSeq.value
+  await expect(rt.http.api().GET('/api/v1/admin/audit-logs')).rejects.toMatchObject({ status: 403 })
+  await vi.waitFor(() => expect(rt.authSeq.value).toBeGreaterThan(seq))
+  await shows('west')
+  expect(rt.denialEpoch.value).toBeGreaterThan(0)
+})
+
+it('leaves a denied task on its inline error until a manual retry', async () => {
+  const { host, rt, server, details, shows, requests } = mountTriage()
+  server.denyDetail = true
+  const seq = rt.authSeq.value
+  await vi.waitFor(() => {
+    expect(rt.authSeq.value).toBeGreaterThan(seq)
+    expect(requests.filter((u) => u.pathname.endsWith('/tasks')).length).toBe(2)
+    expect(rt.client.isFetching()).toBe(0)
+  })
+  expect(details()).toHaveLength(1)
+  const alert = host.querySelector('[role=alert]')!
+  expect(alert.textContent).toContain(admin['zh-CN']['error.forbidden'])
+  const retry = alert.querySelector('button')!
+  expect(retry.textContent?.replace(/\s/g, '')).toBe(admin['zh-CN']['page.common.retry'])
+  server.denyDetail = false
+  retry.click()
+  await shows('profiles')
+  expect(details()).toHaveLength(2)
+})
+
+it('keeps the decision and recusal error after a scoped 403 with unchanged grants', async () => {
+  const { host, rt, shows, requests, server } = mountTriage()
+  await shows('profiles')
+  host.querySelector<HTMLButtonElement>('footer .ant-btn-primary')!.click()
+  await nextTick()
+  const input = host.querySelector<HTMLInputElement>('aside [name=reason]')!
+  input.value = 'Reviewed'
+  input.dispatchEvent(new Event('input'))
+  await nextTick()
+  const seq = rt.authSeq.value
+  let confirm!: () => void
+  server.sessionGate = new Promise<void>((resolve) => { confirm = resolve })
+  host.querySelector('aside form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+  await vi.waitFor(() => expect(rt.denialEpoch.value).toBe(1))
+  expect(host.querySelector('article')).toBeNull()
+  expect(host.querySelector('aside [name=reason]')).toBe(input)
+  expect(host.querySelector<HTMLButtonElement>('aside [type=submit]')?.disabled).toBe(true)
+  confirm()
+  await vi.waitFor(() => expect(rt.authSeq.value).toBeGreaterThan(seq))
+  await shows('profiles')
+  expect(requests.filter((u) => u.pathname.endsWith('/decisions'))).toHaveLength(1)
+  expect(host.querySelector<HTMLInputElement>('aside [name=reason]')?.value).toBe('Reviewed')
+  expect(host.querySelector('aside .ant-alert-error')?.textContent).toContain(admin['zh-CN']['error.forbidden'])
+})
+
+it.each(['school', 'module', 'permission', 'session'])('locks on lost %s and recovers on reauthentication', async (loss) => {
+  const { host, rt, shows, user, server } = mountTriage()
+  await shows('profiles')
+  await rt.router.replace({ query: { school: 'west' } })
+  await shows('west')
+  if (loss === 'session') rt.clearSession(false)
+  else {
+    if (loss === 'permission') server.user = { ...user, permissions: [], grants: [] }
+    else {
+      const grants = user.grants.filter((g) => g.school !== 'west')
+      if (loss === 'module') {
+        grants.push({ ...schoolScope('west'), permission: 'moderation.decide', module: 'other' })
+      }
+      server.user = { ...user, grants }
+    }
+    await rt.refreshSession()
   }
+  await vi.waitFor(() => {
+    expect(host.querySelector('article')).toBeNull()
+    expect(host.querySelector('[role=alert]')?.textContent).toContain(admin['zh-CN']['error.forbidden'])
+  })
+  server.user = user
+  await rt.refreshSession()
+  await shows('west')
 })

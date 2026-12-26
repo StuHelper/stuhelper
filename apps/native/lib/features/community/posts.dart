@@ -12,10 +12,11 @@ Widget _linkedCardWidget(
 }) {
   for (final ext in c.extensions) {
     final builder = ext.communityLinkBuilders[card.kind];
-    if (builder != null) return builder(c, card);
+    if (builder != null) return builder(c, card, school);
   }
-  final targetCode =
-      (card.code != null && card.code!.isNotEmpty) ? card.code! : card.id;
+  final targetCode = (card.code != null && card.code!.isNotEmpty)
+      ? card.code!
+      : card.id;
   return Tile(
     card.title,
     caption: card.subtitle ?? '',
@@ -26,10 +27,8 @@ Widget _linkedCardWidget(
               'code': targetCode,
             };
             final target = switch (card.kind) {
-              'course' || 'teacher' => (
-                'subject',
-                {'kind': card.kind, ...params},
-              ),
+              'course' ||
+              'teacher' => ('subject', {'kind': card.kind, ...params}),
               'resource' => ('resource', params),
               'post' => ('post', params),
               'group' => ('group', params),
@@ -94,6 +93,8 @@ Widget feed(BuildContext c) {
               onTap: () => c.visit('post', {
                 'school': p.school,
                 'code': p.shortCode,
+                if (p.mine && p.state != CommunityPostObjectState.published)
+                  'mine': '1',
               }),
             );
             if (p.linkedCard != null && p.unavailableReason == null) {
@@ -111,10 +112,40 @@ Widget feed(BuildContext c) {
   );
 }
 
+// Non-public posts can only be read through the owner's paginated list.
+Future<CommunityPostObject?> _loadPost(BuildContext c) async {
+  final api = c.session.api, code = c.param('code');
+  if (code.isEmpty) return null;
+  if (c.param('mine') != '1') {
+    final post = await api.getCommunityPost(shortCode: code);
+    return post is CommunityPostObject ? post : null;
+  }
+  final seen = <String>{};
+  String? cursor;
+  do {
+    final page = await api.listMyPosts(cursor: cursor);
+    for (final post in page.items.whereType<CommunityPostObject>()) {
+      if (post.mine && post.shortCode == code) return post;
+    }
+    cursor = page.nextCursor;
+  } while (c.mounted &&
+      cursor != null &&
+      cursor.isNotEmpty &&
+      seen.add(cursor));
+  return null;
+}
+
+bool _editable(CommunityPostObject post) =>
+    post.mine &&
+    (post.state == CommunityPostObjectState.published ||
+        post.state == CommunityPostObjectState.pending);
+
 Widget post(BuildContext c) {
   final s = c.session, api = s.api, code = c.param('code');
-  return Load(() => api.getCommunityPost(shortCode: code), (p, reload) {
-    if (p is! CommunityPostObject) return Text(c.tr('community.unavailable'));
+  return Load(() => _loadPost(c), (p, reload) {
+    if (p == null) return Text(c.tr('community.unavailable'));
+    final published = p.state == CommunityPostObjectState.published;
+    final editable = _editable(p);
     Widget comment(String? parent) => Run(
       c.tr('academic.review.reply'),
       p.locked
@@ -190,32 +221,40 @@ Widget post(BuildContext c) {
         ].whereType<String>().join('\n'),
         menu: moderationMenu(c, p, reload),
         actions: [
-          Run(
-            '${p.liked ? '♥' : '♡'} ${c.tr('community.like')} ${p.likeCount}',
-            () async {
-              if (p.liked) {
-                await api.unlikeCommunityPost(
-                  shortCode: code,
-                  idempotencyKey: nonce(),
-                );
-              } else {
-                await api.likeCommunityPost(
-                  shortCode: code,
-                  idempotencyKey: nonce(),
-                );
-              }
-              reload();
-            },
-          ),
-          favorite(c, 'post', p.id),
-          comment(null),
-          if (!p.mine)
-            flag(null)
-          else ...[
+          if (published) ...[
+            Run(
+              '${p.liked ? '♥' : '♡'} ${c.tr('community.like')} ${p.likeCount}',
+              () async {
+                if (p.liked) {
+                  await api.unlikeCommunityPost(
+                    shortCode: code,
+                    idempotencyKey: nonce(),
+                  );
+                } else {
+                  await api.likeCommunityPost(
+                    shortCode: code,
+                    idempotencyKey: nonce(),
+                  );
+                }
+                reload();
+              },
+            ),
+            favorite(c, 'post', p.id),
+            comment(null),
+            if (!p.mine) flag(null),
+          ],
+          if (editable)
             Run(c.tr('community.edit'), () async {
-              await c.push<void>(c.route('publish', {'code': code}));
+              await c.push<void>(
+                c.route('publish', {
+                  'code': code,
+                  'school': p.school,
+                  if (!published) 'mine': '1',
+                }),
+              );
               reload();
             }),
+          if (p.mine && p.state != CommunityPostObjectState.withdrawn)
             Run(c.tr('academic.review.withdraw'), () async {
               if (!await confirm(c, 'community.withdraw') || !c.mounted) return;
               await api.withdrawCommunityPost(
@@ -225,12 +264,11 @@ Widget post(BuildContext c) {
               );
               if (c.mounted) c.pop();
             }),
-          ],
         ],
       ),
       if (p.linkedCard != null && p.unavailableReason == null)
         _linkedCardWidget(c, p.linkedCard!, school: p.school),
-      if (p.mine && p.mutualAid != null)
+      if (editable && p.mutualAid != null)
         Wrap(
           children: [
             for (final status in StatusChangeBodyStatus.values)
@@ -247,50 +285,52 @@ Widget post(BuildContext c) {
               }),
           ],
         ),
-      for (final image in p.images)
-        if (isPreviewableMime(image.mimeType) &&
-            image.sizeBytes <= previewLimit)
-          Load(
-            () => s.http.preview(
-              '/api/v1/community/posts/$code/images/${image.mediaAssetId}',
-              image.mimeType,
+      if (published) ...[
+        for (final image in p.images)
+          if (isPreviewableMime(image.mimeType) &&
+              image.sizeBytes <= previewLimit)
+            Load(
+              () => s.http.preview(
+                '/api/v1/community/posts/$code/images/${image.mediaAssetId}',
+                image.mimeType,
+              ),
+              (bytes, _) => MemoryPreview(bytes, image.mimeType),
             ),
-            (bytes, _) => MemoryPreview(bytes, image.mimeType),
+        Text(c.tr('community.comments')),
+        Pages<CommunityComment>(
+          (cursor) async {
+            final page = await api.listCommunityComments(
+              shortCode: code,
+              cursor: cursor,
+            );
+            return (items: page.items, next: page.nextCursor);
+          },
+          (item, refresh) => Tile(
+            item.author?.displayName ??
+                item.anonymousLabel ??
+                c.tr('academic.author.anonymous'),
+            menu: moderationMenu(c, item, refresh),
+            caption: item.body,
+            actions: [
+              comment(item.id),
+              if (!item.mine)
+                flag(item.id)
+              else
+                Run(c.tr('academic.review.withdraw'), () async {
+                  if (!await confirm(c, 'community.withdraw') || !c.mounted) {
+                    return;
+                  }
+                  await api.withdrawCommunityComment(
+                    id: item.id,
+                    idempotencyKey: nonce(),
+                    body: ExpectedRevision(expectedRevision: item.revision),
+                  );
+                  refresh();
+                }),
+            ],
           ),
-      Text(c.tr('community.comments')),
-      Pages<CommunityComment>(
-        (cursor) async {
-          final page = await api.listCommunityComments(
-            shortCode: code,
-            cursor: cursor,
-          );
-          return (items: page.items, next: page.nextCursor);
-        },
-        (item, refresh) => Tile(
-          item.author?.displayName ??
-              item.anonymousLabel ??
-              c.tr('academic.author.anonymous'),
-          menu: moderationMenu(c, item, refresh),
-          caption: item.body,
-          actions: [
-            comment(item.id),
-            if (!item.mine)
-              flag(item.id)
-            else
-              Run(c.tr('academic.review.withdraw'), () async {
-                if (!await confirm(c, 'community.withdraw') || !c.mounted) {
-                  return;
-                }
-                await api.withdrawCommunityComment(
-                  id: item.id,
-                  idempotencyKey: nonce(),
-                  body: ExpectedRevision(expectedRevision: item.revision),
-                );
-                refresh();
-              }),
-          ],
         ),
-      ),
+      ],
     ]);
   });
 }
@@ -304,14 +344,15 @@ Widget publish(BuildContext c) {
       linkedIdParam = c.param('linked_id');
   return Load(
     () async {
+      final p = code.isEmpty ? null : await _loadPost(c);
       final meta = await api.communityMeta(school: school);
-      final p = code.isEmpty
-          ? null
-          : await api.getCommunityPost(shortCode: code) as CommunityPostObject;
       return (p: p, meta: meta);
     },
     (data, reload) {
       final p = data.p;
+      if (code.isNotEmpty && (p == null || !_editable(p))) {
+        return Text(c.tr('community.unavailable'));
+      }
       final channelZones = <String, NewPostZone>{
         'campus': NewPostZone.square,
         'market': NewPostZone.mutualAid,
@@ -347,7 +388,8 @@ Widget publish(BuildContext c) {
                   ? channelParam
                   : 'campus');
       final linkedKind =
-          p?.linkedKind ?? (linkedKindParam.isNotEmpty ? linkedKindParam : null);
+          p?.linkedKind ??
+          (linkedKindParam.isNotEmpty ? linkedKindParam : null);
       final linkedId =
           p?.linkedId ?? (linkedIdParam.isNotEmpty ? linkedIdParam : null);
       var location = p?.mutualAid?.location ?? '',

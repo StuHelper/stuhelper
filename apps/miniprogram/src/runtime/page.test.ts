@@ -518,6 +518,23 @@ it('reloads the current terms after a consent conflict and requires a new select
   page.onUnload()
 })
 
+it('expands folded reviews and replies independently and collapses them again', async () => {
+  const { page, state } = await mount(
+    () => import('../subpackages/catalog/review'),
+    (o) => o.url.includes('/replies')
+      ? [200, { items: [{ id: 'reply', folded: true, body: 'Reply' }] }]
+      : [200, { id: 'root', state: 'published', short_code: '123', folded: true, body: 'Body' }],
+    '123',
+  )
+  expect(state.model).toMatchObject({ expanded: {} })
+  await page.perform('toggleReview', { id: 'root' })
+  expect(state.model).toMatchObject({ expanded: { root: true } })
+  await page.perform('toggleReview', { id: 'reply' })
+  await page.perform('toggleReview', { id: 'root' })
+  expect(state.model).toMatchObject({ expanded: { root: false, reply: true } })
+  page.onUnload()
+})
+
 it('loads a withdrawn review only by owner ID and enables editing', async () => {
   const requests: string[] = []
   const { page, state } = await mount(
@@ -625,20 +642,24 @@ it('keeps partial grant removal distinct from full revocation and binds the gran
   page.onUnload()
 })
 
-it('does not submit any reply or attachments on a spam ticket', async () => {
+it.each(['spam', 'resolved'])('blocks replies and file selection on a %s ticket', async (status) => {
   const methods: string[] = []
-  const { page, change } = await mount(
+  const { page, state, change } = await mount(
     () => import('../subpackages/account/feedback'),
     (o) => {
       methods.push(o.method)
-      return [200, { id: 'ticket', state: 'spam', messages: [] }]
+      return [200, { id: 'ticket', state: status, messages: [] }]
     },
     '',
     { query: { id: 'ticket' } },
   )
+  expect(state.model).toMatchObject({ canReply: false })
+  const chooseMessageFile = vi.fn()
+  Object.assign(wx, { chooseMessageFile })
   change('body', 'Follow-up')
   await page.perform('send')
   await page.perform('attach')
+  expect(chooseMessageFile).not.toHaveBeenCalled()
   expect(methods).toEqual(['GET'])
   page.onUnload()
 })

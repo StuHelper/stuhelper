@@ -1,5 +1,5 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/widgets.dart' hide Notification;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/generated/api.dart';
@@ -33,9 +33,7 @@ class StuHelperNativeMeEntry {
 
 typedef NotificationDestination = ({String route, Map<String, String> params});
 typedef NotificationResolver = NotificationDestination? Function(
-  String kind,
-  String id,
-  String? school,
+  Notification notification,
 );
 
 class StuHelperNativeExtension {
@@ -71,7 +69,11 @@ class StuHelperNativeExtension {
   errorActionBuilder;
   final Map<
     String,
-    Widget Function(BuildContext context, CommunityLinkedCard card)
+    Widget Function(
+      BuildContext context,
+      CommunityLinkedCard card,
+      String? school,
+    )
   >
   communityLinkBuilders;
   final Widget Function(

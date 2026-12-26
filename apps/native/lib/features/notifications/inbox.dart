@@ -111,26 +111,34 @@ VoidCallback? notificationAction(BuildContext c, Notification n) {
   if (!const {'accessible', 'owner_only'}.contains(n.targetStatus)) return null;
   final id = n.targetId;
   final school = n.params.school;
+  final scopedSchool = school != null && _slug.hasMatch(school) ? school : '';
+  switch (n.targetKind) {
+    case 'role_binding':
+      return () => c.visit('campus');
+    case 'account':
+    case 'profile':
+      return () => c.visit('profile');
+    case 'teacher_homepage':
+      if (id == null || !_uuid.hasMatch(id)) return null;
+      return () =>
+          c.visit('teacherHomepage', {'id': id, 'school': scopedSchool});
+  }
   if (id != null && _uuid.hasMatch(id)) {
     // Only the notification's server-projected school can scope a UUID.
     // Extension targets have no public short-code visibility projection.
     for (final extension in c.extensions) {
-      final target = extension.resolveNotification?.call(
-        n.targetKind,
-        id,
-        school != null && _slug.hasMatch(school) ? school : null,
-      );
+      final target = extension.resolveNotification?.call(n);
       if (target == null) continue;
       final meta = extension.routes[target.route];
       if (meta == null ||
           !meta.allows(c.session) ||
-          meta.school && (school == null || !_slug.hasMatch(school))) {
+          meta.school && scopedSchool.isEmpty) {
         return null;
       }
       return () => c.visit(target.route, {
         ...target.params,
         'id': id,
-        'school': school != null && _slug.hasMatch(school) ? school : '',
+        'school': scopedSchool,
       });
     }
     if (n.targetKind == 'feedback_ticket') {
@@ -142,21 +150,19 @@ VoidCallback? notificationAction(BuildContext c, Notification n) {
     }
   }
   if (n.targetCode.isEmpty) return null;
-  if (n.targetKind == 'resource' && n.targetStatus == 'owner_only') {
-    return () => c.visit('resource', {
-      'code': n.targetCode,
+  final kind = switch (n.targetKind) {
+    'review_reply' => 'review',
+    'community_post' || 'community_comment' => 'post',
+    _ => n.targetKind,
+  };
+  final page = targetPage(kind);
+  if (page == null) return null;
+  return () => c.visit(page, {
+    'kind': kind,
+    'code': n.targetCode,
+    'school': scopedSchool.isEmpty ? c.school : scopedSchool,
+    if (n.targetStatus == 'owner_only' &&
+        const {'resource', 'community_post'}.contains(n.targetKind))
       'mine': '1',
-      'school': school ?? c.school,
-    });
-  }
-  return () => openTarget(
-    c,
-    switch (n.targetKind) {
-      'review_reply' => 'review',
-      'community_post' || 'community_comment' => 'post',
-      _ => n.targetKind,
-    },
-    n.targetCode,
-    school ?? c.school,
-  );
+  });
 }

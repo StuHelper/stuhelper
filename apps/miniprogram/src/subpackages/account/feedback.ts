@@ -11,6 +11,7 @@ Page(
       allowsModeration(session.principal, 'feedback.read', { school: '*', module: '*' })
     let id = v.query.id
     let ticket: Schema['MemberFeedbackDetail'] | undefined
+    const canReply = () => !!ticket && ticket.state !== 'spam' && ticket.state !== 'resolved'
     const attachments: { id: string; name: string }[] = []
     const list = pagination(
       v,
@@ -27,7 +28,7 @@ Page(
       if (!id) return list()
       ticket = (await api().GET('/api/v1/me/feedback/tickets/{id}', { params: { path: { id } } }))
         .data!
-      v.set({ ticket })
+      v.set({ ticket, canReply: canReply() })
     }
     return {
       load,
@@ -59,7 +60,7 @@ Page(
         await v.files.share(safeName || 'attachment', response.data!)
       },
       async attach() {
-        if (ticket?.state === 'spam' || attachments.length >= 5) return
+        if ((id && !canReply()) || attachments.length >= 5) return
         const file = await v.pick()
         const asset = await upload(file, '', 'feedback_attachment', v.signal, (n) =>
           v.set({ progress: Math.round((n * 100) / file.size) }),
@@ -73,7 +74,7 @@ Page(
       },
       async send() {
         const body = v.form.body?.trim()
-        if (!body || ticket?.state === 'spam') return
+        if (!body || (id && !canReply())) return
         const message = { body, media_asset_ids: attachments.map((a) => a.id) }
         if (id) {
           await api().POST('/api/v1/me/feedback/tickets/{id}/messages', {
@@ -94,7 +95,7 @@ Page(
           ).data!
           id = ticket.id
           reset()
-          v.set({ ticket })
+          v.set({ ticket, canReply: canReply() })
           v.done('feedback.submitted')
         }
       },

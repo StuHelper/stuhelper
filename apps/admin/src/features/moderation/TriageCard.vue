@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useTemplateRef } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useSwipe } from '@vueuse/core'
 import { Alert, Button, Drawer, Select, Spin } from 'ant-design-vue'
@@ -16,7 +16,7 @@ const props = defineProps<{ id: string; spec: Schema['KindSpec']; first: boolean
 const emit = defineEmits<{ move: [step: number]; reload: [conflict: boolean] }>()
 const { t } = useI18n()
 const errorText = useErrorText()
-const { principal } = useRuntime()
+const { principal, denialEpoch } = useRuntime()
 const {
   data: task,
   error,
@@ -27,11 +27,15 @@ const {
     (await api().GET('/api/v1/admin/moderation/tasks/{id}', { params: { path: { id: props.id } } }))
       .data!,
   () => props.id,
-  { recoverAfterDenial: () => false },
+  { retryOnMount: false },
 )
 const showDiff = ref(true)
 const attachment = ref<{ url: string; name: string }>()
 const reveal = ref(false)
+watch(denialEpoch, () => {
+  reveal.value = false
+  attachment.value = undefined
+}, { flush: 'sync' })
 const revealPath = computed(() => {
   const item = task.value
   if (!item?.preview.author_reveal_path || !item.preview.author_reveal_permission) return undefined
@@ -166,59 +170,59 @@ const { lengthX, lengthY } = useSwipe(card, {
     </footer>
     <AttachmentPreviewModal v-if="attachment" v-bind="attachment" @close="attachment = undefined" />
     <AuthorReveal v-if="reveal && revealPath" :path="revealPath" @close="reveal = false" />
-    <Drawer
-      :open="!!action"
-      placement="bottom"
-      height="auto"
-      :title="task.ticket_no"
-      @close="close"
-    >
-      <form v-if="action" class="grid gap-3" @submit.prevent="submit">
-        <Select
-          v-model:value="action"
-          :aria-label="t('page.moderation.action')"
-          :disabled="busy"
-          :options="
-            spec.actions.map((value) => ({ value, label: t('page.moderation.actions.' + value) }))
-          "
-        />
-        <Alert
-          :type="destructive ? 'warning' : 'info'"
-          :message="t('page.moderation.actionHint.' + action)"
-        />
-        <label
-          >{{ t('page.moderation.category') }} ·
-          {{ t(destructive ? 'common.required' : 'common.optional') }}</label
-        >
-        <Select
-          v-model:value="category"
-          allow-clear
-          :aria-label="t('page.moderation.category')"
-          :disabled="busy"
-          :options="
-            VIOLATION_CATEGORIES.map((value) => ({
-              value,
-              label: t('page.moderation.categories.' + value),
-            }))
-          "
-        />
-        <ReasonInput v-model="reason" />
-        <Alert
-          v-if="decision.error.value"
-          type="error"
-          :message="errorText(decision.error.value)"
-        />
-        <Button
-          html-type="submit"
-          type="primary"
-          :danger="destructive"
-          :loading="busy"
-          :disabled="!canSubmit"
-          >{{ t('page.moderation.applyDecision') }}</Button
-        >
-      </form>
-    </Drawer>
   </template>
+  <Drawer
+    :open="!!action && !error && (!task || task.state === 'waiting')"
+    placement="bottom"
+    height="auto"
+    :title="task?.ticket_no"
+    @close="close"
+  >
+    <form v-if="action" class="grid gap-3" @submit.prevent="submit">
+      <Select
+        v-model:value="action"
+        :aria-label="t('page.moderation.action')"
+        :disabled="busy"
+        :options="
+          spec.actions.map((value) => ({ value, label: t('page.moderation.actions.' + value) }))
+        "
+      />
+      <Alert
+        :type="destructive ? 'warning' : 'info'"
+        :message="t('page.moderation.actionHint.' + action)"
+      />
+      <label
+        >{{ t('page.moderation.category') }} ·
+        {{ t(destructive ? 'common.required' : 'common.optional') }}</label
+      >
+      <Select
+        v-model:value="category"
+        allow-clear
+        :aria-label="t('page.moderation.category')"
+        :disabled="busy"
+        :options="
+          VIOLATION_CATEGORIES.map((value) => ({
+            value,
+            label: t('page.moderation.categories.' + value),
+          }))
+        "
+      />
+      <ReasonInput v-model="reason" />
+      <Alert
+        v-if="decision.error.value"
+        type="error"
+        :message="errorText(decision.error.value)"
+      />
+      <Button
+        html-type="submit"
+        type="primary"
+        :danger="destructive"
+        :loading="busy"
+        :disabled="!canSubmit"
+        >{{ t('page.moderation.applyDecision') }}</Button
+      >
+    </form>
+  </Drawer>
 </template>
 <style scoped>
 article {

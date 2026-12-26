@@ -125,7 +125,9 @@ function submit() {
             <span>v{{ snap.revision }} · {{ t(`page.moderation.changeOrigin.${snap.change_origin}`) }}</span>
             <span>{{ format.dateTime(snap.created_at) }}</span>
           </div>
-          <p v-if="snap.target_id">{{ t('reassign.target') }} · {{ snap.target_id }} · {{ snap.term_id }} · {{ snap.teacher_ids?.join(', ') }}</p>
+          <p v-if="snap.target_id">
+            {{ [t('reassign.target'), snap.target_id, snap.term_id, snap.teacher_ids?.join(', ')].filter(Boolean).join(' · ') }}
+          </p>
           <h4 v-if="snap.title" class="mb-1 text-sm font-semibold">{{ snap.title }}</h4>
           <p class="m-0 whitespace-pre-wrap break-words text-sm">{{ snap.body }}</p>
         </section>

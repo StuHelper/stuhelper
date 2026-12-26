@@ -1,7 +1,7 @@
 import { screen, pagination, favorite, violations } from '../../runtime/page'
 import { api, mutation } from '../../runtime/http'
 import type { Schema } from '../../runtime/session'
-import { labels, reviewActions } from './actions'
+import { labels, reviewActions, reviewExpansion } from './actions'
 Page(
   screen('review', (v) => {
     const path = { short_code: v.query.code }
@@ -48,6 +48,7 @@ Page(
     return {
       load,
       more: () => list(true),
+      toggleReview: reviewExpansion(v),
       conflict: load,
       select({ value }) {
         const available = reviewActions(review)

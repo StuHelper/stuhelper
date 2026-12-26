@@ -153,7 +153,8 @@ class _ResourceState extends State<ResourceScreen> {
                   label: 'resources.report',
                 ),
               if (r.mine) ...[
-                if (r.state == 'draft' || r.state == 'published')
+                if (version.state != 'pending' &&
+                    (r.state == 'draft' || r.state == 'published'))
                   Run(c.tr('resources.edit'), () async {
                     await c.push<void>(
                       c.route('upload', {'code': code, 'school': r.school}),
@@ -355,7 +356,9 @@ Widget upload(BuildContext c) {
     var author = version?.originAuthor ?? '',
         source = version?.originSource ?? '',
         license = version?.originLicense ?? '';
-    var access = EditAccess.fromJson(r?.access.value ?? 'public');
+    var access = EditAccess.fromJson(
+      version?.access.value ?? r?.access.value ?? 'public',
+    );
     var accepted = false;
     var baseId = r?.id;
     var baseRevision = r?.revision;

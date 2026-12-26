@@ -26,7 +26,7 @@
           </view>
         </view>
       </block>
-      <view wx:if="{{model.creating || model.ticket.state!=='spam'}}" class="card">
+      <view wx:if="{{model.creating || model.canReply}}" class="card">
         <t-textarea autosize value="{{form.body}}" placeholder="{{model.creating?msg['feedback.body']:msg['feedback.replyPlaceholder']}}" maxlength="20000" data-field="body" bind:change="change"/>
         <t-button size="small" disabled="{{model.attachments.length>=5}}" data-action="attach" bind:tap="act">{{msg['feedback.addAttachment']}}</t-button>
         <text wx:if="{{model.progress}}">{{model.progress}}%</text>

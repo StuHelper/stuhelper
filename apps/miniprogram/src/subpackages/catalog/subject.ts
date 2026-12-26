@@ -1,6 +1,7 @@
 import { screen, pagination, favorite } from '../../runtime/page'
 import { api, mutation } from '../../runtime/http'
 import type { Schema } from '../../runtime/session'
+import { reviewExpansion } from './actions'
 
 function stripTags(html?: string) {
   return (html ?? '')
@@ -154,6 +155,7 @@ Page(
         ])
       },
       more: () => list(true),
+      toggleReview: reviewExpansion(v),
       async toggleContacts() {
         revealContacts = !revealContacts
         await loadHomepage()

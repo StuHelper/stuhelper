@@ -22,6 +22,12 @@ class _GrantCard extends StatefulWidget {
 class _GrantCardState extends State<_GrantCard> {
   final selected = <String>{};
   bool busy = false;
+  @override
+  void didUpdateWidget(_GrantCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    selected.retainAll(widget.grant.scopes);
+  }
+
   Future<void> revoke({required bool partial}) async {
     if (busy) return;
     final g = widget.grant;
@@ -66,6 +72,7 @@ class _GrantCardState extends State<_GrantCard> {
         scopes: scopes,
       );
       if (mounted) {
+        if (partial) setState(selected.clear);
         context.toast(
           partial
               ? 'openPlatform.authorizedApps.scopeRevoked'

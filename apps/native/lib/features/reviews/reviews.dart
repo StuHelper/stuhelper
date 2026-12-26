@@ -12,6 +12,10 @@ Widget reviewTile(
 }) {
   final api = c.session.api;
   final code = r.shortCode;
+  final body = [
+    r.body,
+    for (final append in r.appends) '+ ${append.body}',
+  ].join('\n');
   Future<void> vote(int n) async {
     await api.voteReview(
       shortCode: code,
@@ -58,8 +62,7 @@ Widget reviewTile(
       ].join(' · '),
       if (r.assessmentMethod case final assessment?)
         c.tr('academic.assessment.methods.${assessment.value}'),
-      r.body,
-      for (final append in r.appends) '+ ${append.body}',
+      if (r.folded) c.tr('academic.review.lowScoreWarning') else body,
       if (detail && r.ratings != null)
         for (final score in r.ratings!.toJson().entries)
           '${c.tr('academic.ratings.${score.key}.label')}  ${score.value}/5',
@@ -76,6 +79,7 @@ Widget reviewTile(
           },
     menu: moderationMenu(c, r, reload),
     actions: [
+      if (r.folded) _FoldedBody(body, key: ValueKey(r.id)),
       if (r.state == ReviewState.published && r.kind != ReviewKind.reply) ...[
         Run(
           c.tr('academic.review.upvote', {'count': r.upvotes}),
@@ -145,6 +149,34 @@ Widget reviewTile(
             ),
           );
         }),
+    ],
+  );
+}
+
+class _FoldedBody extends StatefulWidget {
+  const _FoldedBody(this.body, {super.key});
+  final String body;
+
+  @override
+  State<_FoldedBody> createState() => _FoldedBodyState();
+}
+
+class _FoldedBodyState extends State<_FoldedBody> {
+  bool expanded = false;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      if (expanded) Text(widget.body),
+      TextButton(
+        onPressed: () => setState(() => expanded = !expanded),
+        child: Text(
+          context.tr(
+            expanded ? 'academic.review.collapse' : 'academic.review.expand',
+          ),
+        ),
+      ),
     ],
   );
 }

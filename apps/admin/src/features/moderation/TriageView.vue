@@ -1,18 +1,18 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Alert, Button, Drawer, Empty, Select, Spin } from 'ant-design-vue'
-import { hasGrant, useErrorText, useRuntime, useScopedQuery } from '@stuhelper/vue-core'
+import { hasGrant, hasPermission, useErrorText, useRuntime, useScopedQuery } from '@stuhelper/vue-core'
 import { filterFields, useFilter } from '../../shared/scope'
-import { useModerationPages, useQueueSummary, type ModerationScope, type Task } from './api'
+import { useModerationPages, useQueueSummary, type ModerationScope, type Schema, type Task } from './api'
 import TriageCard from './TriageCard.vue'
 
 const { t } = useI18n()
 const errorText = useErrorText()
 const route = useRoute()
 const router = useRouter()
-const { authSeq, sessionEpoch, denialEpoch, principal } = useRuntime()
+const { authSeq, sessionEpoch, principal } = useRuntime()
 const selected = useFilter()
 const permission = computed(() => String(route.meta.permission))
 const [siteKey] = filterFields
@@ -41,12 +41,26 @@ const requested = computed(() => ({
   campus: selected.value.campus === '*' ? undefined : selected.value.campus,
   module: selected.value.module === '*' ? undefined : selected.value.module,
 }))
-const scope = computed(() => {
+function resolveSelection() {
   const value = requested.value
   return resolve(value.school, value[siteKey], value.module)
+}
+// A grants refresh must recheck the selection, not silently switch queues.
+const selection = shallowRef(resolveSelection())
+watch(() => route.query, () => { selection.value = resolveSelection() })
+watch(authSeq, () => {
+  if (!selection.value.school && !selection.value.module) selection.value = resolveSelection()
 })
+const locked = computed(() => {
+  if (!hasPermission(principal.value, permission.value)) return true
+  const target = selection.value
+  if (target.module) return !hasGrant(principal.value, permission.value, target)
+  if (!target.school) return false
+  const sites = allowedSites(target.school)
+  return !sites.includes('*') && !sites.includes(target[siteKey] ?? '*')
+})
+const scope = computed<ModerationScope>(() => locked.value ? { school: '' } : selection.value)
 const ready = computed(() => !!(scope.value.school || scope.value.module))
-const locked = ref(false)
 const filters = ref(false)
 const school = ref('')
 const site = ref<string>()
@@ -90,28 +104,22 @@ const tasks = computed(
 )
 const current = computed(() => tasks.value[index.value])
 const failure = computed(() => rows.error.value || summary.error.value)
-const spec = computed(() =>
-  summary.data.value?.kinds.find((k) => k.kind === current.value?.content_kind),
-)
-watch(
-  [sessionEpoch, denialEpoch],
-  () => {
-    locked.value = true
-    filters.value = false
-    notice.value = ''
-  },
-  { flush: 'sync' },
-)
-watch(authSeq, () => {
-  if (principal.value) locked.value = false
-})
-watch(scope, () => {
+// A 403 purges every query, including the queue and summary. Retain only
+// the editor identity and action schema while the same scope revalidates.
+const card = shallowRef<{ id: string; revision: number; spec: Schema['KindSpec'] }>()
+watch([sessionEpoch, scope], () => {
+  card.value = undefined
   index.value = 0
+  filters.value = false
   notice.value = ''
-})
-watch(tasks, (list) => {
+}, { flush: 'sync' })
+watch([tasks, summary.data, index], ([list, data]) => {
+  if (!rows.data.value || !data) return
   index.value = Math.min(index.value, Math.max(0, list.length - 1))
-})
+  const item = list[index.value]
+  const spec = data.kinds.find((kind) => kind.kind === item?.content_kind)
+  card.value = item && spec ? { id: item.id, revision: item.revision, spec } : undefined
+}, { immediate: true })
 function openFilters() {
   school.value = scope.value.school
   site.value = scope.value[siteKey]
@@ -161,10 +169,10 @@ async function reload(conflict = false) {
         {{ errorText(failure) }} <Button @click="reload()">{{ t('page.common.retry') }}</Button>
       </div>
       <TriageCard
-        v-else-if="current && spec"
-        :key="current.id + ':' + current.revision"
-        :id="current.id"
-        :spec="spec"
+        v-else-if="card"
+        :key="card.id + ':' + card.revision"
+        :id="card.id"
+        :spec="card.spec"
         :first="index === 0"
         :only="tasks.length === 1 && !rows.hasNextPage.value"
         @move="move"

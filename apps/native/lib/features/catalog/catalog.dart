@@ -4,16 +4,18 @@ import '../reviews/reviews.dart';
 import 'compare.dart';
 import 'teacher_actions.dart';
 
+String? targetPage(String kind) => switch (kind) {
+  'school' => 'campus',
+  'course' || 'teacher' => 'subject',
+  'resource' => 'resource',
+  'review' => 'review',
+  'post' => 'post',
+  'group' => 'group',
+  _ => null,
+};
+
 void openTarget(BuildContext c, String kind, String code, String school) {
-  final page = switch (kind) {
-    'school' => 'campus',
-    'course' || 'teacher' => 'subject',
-    'resource' => 'resource',
-    'review' => 'review',
-    'post' => 'post',
-    'group' => 'group',
-    _ => null,
-  };
+  final page = targetPage(kind);
   if (page != null) {
     c.visit(page, {'school': school, 'kind': kind, 'code': code});
   }
@@ -135,6 +137,37 @@ String _stripTags(String? html) => (html ?? '')
     .replaceAll(RegExp(r'<[^>]+>'), ' ')
     .replaceAll(RegExp(r'\s+'), ' ')
     .trim();
+
+// Homepage notifications carry a teacher UUID, not a public short code.
+// Without a projected school let the member choose the directory to search.
+Widget teacherHomepage(BuildContext c) {
+  final api = c.session.api, school = c.school, id = c.param('id');
+  if (id.isEmpty) return Text(c.tr('error.not_found'));
+  Widget chooseSchool() => Load(
+    api.listSchools,
+    (schools, _) => StackList([
+      Text(c.tr('catalog.school')),
+      for (final item in schools ?? const <SchoolSummary>[])
+        ListTile(
+          title: Text(item.name),
+          onTap: () => c.pushReplacement(
+            c.route('teacherHomepage', {'id': id, 'school': item.slug}),
+          ),
+        ),
+    ]),
+  );
+  if (school.isEmpty) return chooseSchool();
+  return Load(() => api.listSchoolTeachers(school: school, id: id), (page, _) {
+    final teacher = page.items.where((t) => t.id == id).firstOrNull;
+    if (teacher == null) {
+      return StackList([Text(c.tr('error.not_found')), chooseSchool()]);
+    }
+    return StackList([
+      Text(teacher.name),
+      _teacherHomepageCard(c, school, teacher.shortCode),
+    ]);
+  });
+}
 
 Widget _teacherHomepageCard(BuildContext c, String school, String shortCode) {
   final api = c.session.api;

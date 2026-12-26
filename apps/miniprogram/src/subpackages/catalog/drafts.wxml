@@ -9,7 +9,7 @@
     </t-tabs>
     <view wx:for="{{model.items}}" wx:key="id" class="card">
       <text class="title">{{item.title || item.target_name || item.payload.title || msg['academic.editor.untitled']}}</text>
-      <text>{{item.body || item.payload.body}}</text>
+      <include src="./review-body.wxml"/>
       <view class="row" wx:if="{{item.payload}}">
         <t-button data-route="editor" bind:tap="link" size="small" variant="outline" data-draft="{{item.id}}">{{msg['me.continueEditing']}}</t-button>
         <t-button data-action="remove" bind:tap="act" size="small" data-id="{{item.id}}" data-confirm="me.deleteDraftConfirm">{{msg['me.deleteDraft']}}</t-button>
