@@ -50,11 +50,17 @@ type resourceCourse struct {
 	CourseCode string `json:"course_code"`
 	Name       string `json:"name"`
 }
+type uploadLicense struct {
+	app.EffectiveLegalVersion
+	Path string `json:"path"`
+}
+
 type meta struct {
-	Categories []TaxonomyItem `json:"categories" nullable:"false"`
-	MaxFiles   int            `json:"max_files"`
-	MaxBytes   int64          `json:"max_bytes"`
-	Enabled    bool           `json:"upload_enabled"`
+	UploadLicense *uploadLicense `json:"upload_license,omitempty"`
+	Categories    []TaxonomyItem `json:"categories" nullable:"false"`
+	MaxFiles      int            `json:"max_files"`
+	MaxBytes      int64          `json:"max_bytes"`
+	Enabled       bool           `json:"upload_enabled"`
 }
 
 var slug = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,47}$`)
@@ -141,22 +147,42 @@ type taxDelete struct {
 	}
 }
 
+// CurrentCapabilities keeps non-original uploads and browsing available while
+// the optional publication slot is empty. Only an effective version is offered.
+func CurrentCapabilities(ctx context.Context, a *app.API, school string) (meta, error) {
+	var m meta
+	var err error
+	if m.Categories, err = taxonomyList(ctx, a.Queries(), cats, school, "", false); err != nil {
+		return m, err
+	}
+	limits, err := attachment.Policy(ctx, a, school, "resource_file")
+	if err != nil {
+		return m, err
+	}
+	m.MaxBytes, m.Enabled = limits.Max, limits.Enabled
+	snapshot, err := a.Store().Snapshot(ctx, school, files)
+	if err != nil {
+		return m, err
+	}
+	m.MaxFiles, _ = app.PolicyValue(snapshot, files)
+	err = pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+		doc, err := app.ResolveLegalDocument(ctx, sqlc.New(tx), "", "upload-license")
+		if err != nil || doc.Version == "" {
+			return err
+		}
+		v, err := app.ResolveLegalVersion(ctx, tx, "upload-license")
+		if err != nil {
+			return err
+		}
+		m.UploadLicense = &uploadLicense{EffectiveLegalVersion: v, Path: "/api/v1/legal/documents/upload-license/versions/" + v.Version}
+		return nil
+	})
+	return m, err
+}
+
 func (*Extension) taxonomy(a *app.API) {
 	app.Register(a, op("GET", schoolPath+"/meta", "resourceMeta"), read, func(ctx context.Context, i *SchoolPath) (*out[meta], error) {
-		var m meta
-		var err error
-		if m.Categories, err = taxonomyList(ctx, a.Queries(), cats, i.School, "", false); err != nil {
-			return nil, err
-		}
-		limits, err := attachment.Policy(ctx, a, i.School, "resource_file")
-		if err != nil {
-			return nil, err
-		}
-		m.MaxBytes = limits.Max
-		m.Enabled = limits.Enabled
-		snapshot, err := a.Store().Snapshot(ctx, i.School, files)
-		m.MaxFiles, _ = app.PolicyValue(snapshot, files)
-		return reply(m, err)
+		return reply(CurrentCapabilities(ctx, a, i.School))
 	})
 	app.Register(a, op("GET", schoolPath+"/directories", "listPublicResourceDirectories"), read, func(ctx context.Context, i *directoryOptions) (*out[[]TaxonomyItem], error) {
 		return reply(taxonomyList(ctx, a.Queries(), dirs, i.School, i.Course, false))

@@ -21,6 +21,7 @@ StorageStatus _$StorageStatusFromJson(Map<String, dynamic> json) {
       'managed_replicas_healthy',
       'pending_rewrap_blobs',
       'restricted_blobs',
+      'under_replicated_blobs',
     ],
     requiredKeys: const [
       'blobs',
@@ -33,6 +34,7 @@ StorageStatus _$StorageStatusFromJson(Map<String, dynamic> json) {
       'managed_replicas_healthy',
       'pending_rewrap_blobs',
       'restricted_blobs',
+      'under_replicated_blobs',
     ],
     disallowNullValues: const [
       'active_key_id',
@@ -46,6 +48,7 @@ StorageStatus _$StorageStatusFromJson(Map<String, dynamic> json) {
       'managed_replicas_healthy',
       'pending_rewrap_blobs',
       'restricted_blobs',
+      'under_replicated_blobs',
     ],
   );
   return StorageStatus(
@@ -69,6 +72,9 @@ StorageStatus _$StorageStatusFromJson(Map<String, dynamic> json) {
     ),
     restrictedBlobs: StorageStatus._read_restrictedBlobs(
       json['restricted_blobs'],
+    ),
+    underReplicatedBlobs: StorageStatus._read_underReplicatedBlobs(
+      json['under_replicated_blobs'],
     ),
   );
 }
@@ -96,5 +102,8 @@ Map<String, dynamic> _$StorageStatusToJson(
   ),
   'restricted_blobs': ?StorageStatus._write_restrictedBlobs(
     instance.restrictedBlobs,
+  ),
+  'under_replicated_blobs': ?StorageStatus._write_underReplicatedBlobs(
+    instance.underReplicatedBlobs,
   ),
 };

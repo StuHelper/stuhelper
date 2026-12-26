@@ -97,7 +97,7 @@ func TestResourceFlow(t *testing.T) {
 	}
 	v = send(root, v.ID, 0, "abcdef", 200)
 	f.count(1, "SELECT count(*) FROM core.media_blobs WHERE sha256=$1 AND ref_count=3", u.SHA)
-	body := fmt.Sprintf(`{"title":"Integral calculus","tags":["Trigonometry"],"origin_kind":"original","category_id":%q,"directory_id":%q,"course_id":%q,"media_asset_ids":[%q]}`, cat.ID, dir.ID, f.course.ID, u.Asset)
+	body := fmt.Sprintf(`{"title":"Integral calculus","tags":["Trigonometry"],"origin_kind":"unknown","category_id":%q,"directory_id":%q,"course_id":%q,"media_asset_ids":[%q]}`, cat.ID, dir.ID, f.course.ID, u.Asset)
 	m.do("POST", path, strings.Replace(body, u.Asset, v.Asset, 1), 404)
 	if bad := decode[struct{ Code string }](t, m.do("POST", path, strings.Replace(body, u.Asset, "malformed", 1), 422)); bad.Code != "invalid" {
 		t.Fatal(bad)
@@ -254,7 +254,7 @@ func TestResourceScopeAndClosure(t *testing.T) {
 	m.headers = map[string]string{"Upload-Offset": "0", "Content-Type": "application/octet-stream"}
 	u = decode[media.Upload](t, m.do("PUT", "media/uploads/"+u.ID+"/content", "hello", 200))
 	m.headers = nil
-	draft := fmt.Sprintf(`{"title":"Draft","origin_kind":"original","category_id":%q,"course_id":%q,"media_asset_ids":[%q],"attributes":{"year":2026}}`, category, f.course.ID, u.Asset)
+	draft := fmt.Sprintf(`{"title":"Draft","origin_kind":"unknown","category_id":%q,"course_id":%q,"media_asset_ids":[%q],"attributes":{"year":2026}}`, category, f.course.ID, u.Asset)
 	teacher := f.course.TeacherIDs[0]
 	draft = strings.Replace(draft, "{", fmt.Sprintf(`{"teacher_id":%q,`, teacher), 1)
 	r := decode[resourceResult](t, m.do("POST", path, draft, 200))
@@ -626,7 +626,11 @@ func TestPackageReplayQuotaAndDisconnect(t *testing.T) {
 			f.exec("UPDATE core.resources SET state='hidden'")
 		}
 	}
-	abort(2, 0)
+	driver.stats, driver.opens = 0, 0
+	resp := m.do("GET", download, "", 404)
+	if driver.stats != 2 || driver.opens != 0 || !strings.HasPrefix(resp.Header().Get("Content-Type"), "application/problem+json") {
+		t.Fatalf("revoked manifest: stats=%d opens=%d headers=%v", driver.stats, driver.opens, resp.Header())
+	}
 }
 
 func TestResourceSearchLocaleAndAvailability(t *testing.T) {

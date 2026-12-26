@@ -190,7 +190,7 @@ SELECT
     state
 FROM core.storage_replicas
 WHERE blob_id = $1::text::uuid
-  AND state <> 'deleted'
+  AND state NOT IN ('deleted','retired_unverified')
 ORDER BY CASE WHEN pool_kind = 'primary' THEN 0 ELSE 1 END, id ASC
 `
 
@@ -387,7 +387,7 @@ SELECT
     r.remote_key
 FROM core.storage_replicas r
 JOIN core.media_blobs b ON b.id = r.blob_id
-WHERE r.state <> 'deleted'
+WHERE r.state NOT IN ('deleted','retired_unverified')
   AND b.state IN ('deleting', 'deleted')
   AND ($1::text = '' OR r.blob_id = nullif($1::text, '')::uuid)
 ORDER BY CASE WHEN r.pool_kind = 'managed' THEN 0 ELSE 1 END, r.id ASC
@@ -623,7 +623,7 @@ UPDATE core.storage_replicas
 SET state = 'deleted',
     last_error_code = '',
     updated_at = now()
-WHERE id = $1::text::uuid
+WHERE id = $1::text::uuid AND state <> 'retired_unverified'
 `
 
 func (q *Queries) MarkStorageReplicaDeleted(ctx context.Context, id string) error {
@@ -636,7 +636,7 @@ UPDATE core.storage_replicas
 SET state = 'deleting',
     updated_at = now()
 WHERE id = $1::text::uuid
-  AND state <> 'deleted'
+  AND state NOT IN ('deleted','retired_unverified')
 `
 
 func (q *Queries) MarkStorageReplicaDeleting(ctx context.Context, id string) error {
@@ -711,6 +711,24 @@ func (q *Queries) ReadStoragePoolSummary(ctx context.Context) (ReadStoragePoolSu
 	return i, err
 }
 
+const retireStorageReplica = `-- name: RetireStorageReplica :exec
+UPDATE core.storage_replicas
+SET state='retired_unverified', last_error_code='retired_unverified',
+    remote_key=$1::text, updated_at=now()
+WHERE id=$2::text::uuid AND pool_kind='managed'
+  AND state NOT IN ('deleted','retired_unverified')
+`
+
+type RetireStorageReplicaParams struct {
+	RemoteKey string `json:"remote_key"`
+	ID        string `json:"id"`
+}
+
+func (q *Queries) RetireStorageReplica(ctx context.Context, arg RetireStorageReplicaParams) error {
+	_, err := q.db.Exec(ctx, retireStorageReplica, arg.RemoteKey, arg.ID)
+	return err
+}
+
 const storageNodeReplicaStats = `-- name: StorageNodeReplicaStats :one
 SELECT
     count(*) FILTER (WHERE state IN ('syncing','healthy'))::bigint AS active_replicas,
@@ -758,6 +776,45 @@ func (q *Queries) StorageUsage(ctx context.Context, driver string) (StorageUsage
 	return i, err
 }
 
+const underReplicatedBlobs = `-- name: UnderReplicatedBlobs :one
+WITH deficient AS (
+    SELECT b.id
+    FROM core.media_blobs b
+    WHERE b.state='ready' AND b.protection_class='restricted'
+      AND b.id > coalesce(nullif($2::text,'')::uuid, '00000000-0000-0000-0000-000000000000'::uuid)
+      AND (
+          NOT EXISTS (SELECT FROM core.storage_replicas r
+                      WHERE r.blob_id=b.id AND r.pool_kind='primary' AND r.state='healthy')
+          OR (SELECT count(*) FROM core.storage_replicas r
+              WHERE r.blob_id=b.id AND r.pool_kind='managed' AND r.state='healthy') < $3::int
+      )
+    ORDER BY b.id LIMIT nullif($1::int,0)
+)
+SELECT count(*)::bigint AS under_replicated_blobs,
+       coalesce(array_agg(id::text ORDER BY id) FILTER (WHERE $1::int>0),'{}')::text[] AS blob_ids
+FROM deficient
+`
+
+type UnderReplicatedBlobsParams struct {
+	BatchLimit    int32  `json:"batch_limit"`
+	AfterID       string `json:"after_id"`
+	ManagedTarget int32  `json:"managed_target"`
+}
+
+type UnderReplicatedBlobsRow struct {
+	UnderReplicatedBlobs int64    `json:"under_replicated_blobs"`
+	BlobIds              []string `json:"blob_ids"`
+}
+
+// Limit zero counts the whole set without materialising IDs. Workers use
+// keyset pages so a blob with no available placement cannot starve later IDs.
+func (q *Queries) UnderReplicatedBlobs(ctx context.Context, arg UnderReplicatedBlobsParams) (UnderReplicatedBlobsRow, error) {
+	row := q.db.QueryRow(ctx, underReplicatedBlobs, arg.BatchLimit, arg.AfterID, arg.ManagedTarget)
+	var i UnderReplicatedBlobsRow
+	err := row.Scan(&i.UnderReplicatedBlobs, &i.BlobIds)
+	return i, err
+}
+
 const updateStorageEnvelopeKey = `-- name: UpdateStorageEnvelopeKey :exec
 UPDATE core.storage_envelopes
 SET key_id = $1::text,
@@ -793,7 +850,7 @@ SELECT
     now()
 FROM core.media_blobs b
 WHERE b.id = $1::text::uuid
-  AND b.protection_class = 'restricted'
+  AND b.protection_class = 'restricted' AND b.state IN ('uploading','ready')
 ON CONFLICT (blob_id, pool_kind, node_id) DO UPDATE SET
     driver_kind = EXCLUDED.driver_kind,
     remote_key = EXCLUDED.remote_key,
@@ -802,6 +859,7 @@ ON CONFLICT (blob_id, pool_kind, node_id) DO UPDATE SET
     verified_at = now(),
     last_error_code = '',
     updated_at = now()
+WHERE core.storage_replicas.state <> 'retired_unverified'
 RETURNING id::text
 `
 

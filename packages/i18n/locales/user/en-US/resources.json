@@ -22,6 +22,8 @@
   "resources.hidden": "Hidden",
   "resources.known": "Known source",
   "resources.license": "License",
+  "resources.uploadLicense": "original work upload license",
+  "resources.uploadLicenseUnavailable": "The upload license has not been published yet. Original works cannot be submitted at this time.",
   "resources.mine": "My resources",
   "resources.name": "Title",
   "resources.new": "Upload resources",

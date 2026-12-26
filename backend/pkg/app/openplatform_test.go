@@ -349,7 +349,7 @@ func TestOpenPlatformOAuth21PKCEReplayRefreshRotationAndOpenAPIs(t *testing.T) {
 	}
 	var openMe openplatform.OpenProfile
 	_ = json.Unmarshal(wMe.Body.Bytes(), &openMe)
-	if openMe.ID != aliceID || openMe.Username != "alice_oauth" || openMe.AvatarURL != "" {
+	if openMe.Sub == "" || openMe.Sub == aliceID || openMe.DisplayName != "Alice OAuth" || strings.Contains(wMe.Body.String(), "alice_oauth") || strings.Contains(wMe.Body.String(), "avatar_url") {
 		t.Fatalf("unexpected open/me response: %+v", openMe)
 	}
 	// Missing Bearer header -> 401.
@@ -377,7 +377,7 @@ func TestOpenPlatformOAuth21PKCEReplayRefreshRotationAndOpenAPIs(t *testing.T) {
 	}
 	var intro map[string]any
 	_ = json.Unmarshal(wIntro.Body.Bytes(), &intro)
-	if intro["active"] != true || intro["sub"] != aliceID {
+	if intro["active"] != true || intro["sub"] != openMe.Sub || intro["username"] != nil {
 		t.Fatalf("unexpected introspect payload: %+v", intro)
 	}
 

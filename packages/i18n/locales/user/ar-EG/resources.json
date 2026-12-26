@@ -22,6 +22,8 @@
   "resources.hidden": "مخفي",
   "resources.known": "مصدر معروف",
   "resources.license": "الترخيص",
+  "resources.uploadLicense": "اتفاقية ترخيص رفع المواد الأصلية",
+  "resources.uploadLicenseUnavailable": "لم يُنشر ترخيص الرفع بعد. لا يمكن إرسال المواد الأصلية حاليًا.",
   "resources.mine": "موادي",
   "resources.name": "العنوان",
   "resources.new": "رفع مواد",

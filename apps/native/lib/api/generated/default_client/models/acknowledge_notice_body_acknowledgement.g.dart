@@ -7,7 +7,8 @@ part of 'acknowledge_notice_body_acknowledgement.dart';
 // **************************************************************************
 
 const _$AcknowledgeNoticeBodyAcknowledgementEnumMap = {
-  AcknowledgeNoticeBodyAcknowledgement.deleted: 'deleted',
+  AcknowledgeNoticeBodyAcknowledgement.received: 'received',
   AcknowledgeNoticeBodyAcknowledgement.retentionException:
       'retention_exception',
+  AcknowledgeNoticeBodyAcknowledgement.deleted: 'deleted',
 };

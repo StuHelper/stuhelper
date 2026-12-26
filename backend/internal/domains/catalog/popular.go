@@ -58,7 +58,7 @@ type VisitReceipt struct {
 }
 
 func (a *routes) popularRoutes() {
-	member := appcore.RoutePolicy{Auth: appcore.Member, Cache: appcore.CachePrivateETag, Guard: appcore.Protected, Consent: appcore.Required}
+	member := catalogContent(appcore.CachePrivateETag)
 	adminRead := appcore.AdminPolicy(catalogManage, appcore.ScopeGlobal)
 	adminRead.Cache = appcore.CachePrivateETag
 	adminWrite := appcore.AdminPolicy(catalogManage, appcore.ScopeGlobal)
@@ -100,6 +100,11 @@ func (a *routes) popularRoutes() {
 				})
 			}
 		case "resource":
+			if prob := a.CheckEligibility(ctx, appcore.EligibilityInput{
+				Action: "resources.discover", School: in.School, Principal: appcore.Current(ctx), Operation: "listPopularSearch",
+			}); prob != nil {
+				return nil, prob
+			}
 			rows, err := a.Queries().ListPopularResources(ctx, sqlc.ListPopularResourcesParams{School: in.School, PageSize: in.Limit})
 			if err != nil {
 				return nil, catalogError(err)

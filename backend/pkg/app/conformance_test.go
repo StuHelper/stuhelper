@@ -53,7 +53,7 @@ func (f reviewFixture) resourceDraft(m client) (resourceResult, string) {
 	if err := f.owner.QueryRow(t.Context(), `SELECT k.id::text FROM core.resource_categories k JOIN core.schools s ON k.school_id=s.id WHERE s.slug='east' AND k.slug='slides'`).Scan(&cat); err != nil {
 		t.Fatal(err)
 	}
-	body := fmt.Sprintf(`{"title":"Notes","origin_kind":"original","category_id":%q,"course_id":%q,"media_asset_ids":[%q]}`, cat, f.course.ID, u.Asset)
+	body := fmt.Sprintf(`{"title":"Notes","origin_kind":"unknown","category_id":%q,"course_id":%q,"media_asset_ids":[%q]}`, cat, f.course.ID, u.Asset)
 	return decode[resourceResult](t, m.do("POST", resourceList, body, 200)), body
 }
 

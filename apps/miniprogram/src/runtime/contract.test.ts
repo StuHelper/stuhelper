@@ -4,12 +4,13 @@ import { createInterface } from 'node:readline'
 import { once } from 'node:events'
 import { it, expect, vi } from 'vitest'
 import { HttpClient } from '@stuhelper/client-core'
+import type { screen } from './page'
 import {
   createWechatTransport,
   type WechatRequestOptions,
 } from '@stuhelper/client-core/miniprogram'
 
-// Simulate only wx's socket API. The Go router, storage, authorization,
+// Simulate the WeChat platform bridge. The Go router, storage, authorization,
 // moderation, PG role and token rotation are real.
 it('binds a WeChat identity, writes, moderates and observes remote revocation on PG18', async () => {
   const child = spawn('go', ['run', './e2e/miniprogram'], { stdio: ['pipe', 'pipe', 'inherit'] })
@@ -27,6 +28,10 @@ it('binds a WeChat identity, writes, moderates and observes remote revocation on
     const chunks: number[] = []
     const block = 4 * 1024 * 1024
     const bridge = {
+      navigateBack: vi.fn(),
+      chooseMessageFile: async () => ({
+        tempFiles: [{ path: 'fixture', size: block + 7, name: 'notes.txt' }],
+      }),
       setStorageSync: vi.fn(),
       removeStorageSync: vi.fn(),
       getFileSystemManager: () => ({
@@ -55,7 +60,6 @@ it('binds a WeChat identity, writes, moderates and observes remote revocation on
     vi.stubGlobal('wx', bridge)
     const { api, http, login, mutation, recheck } = await import('./http')
     const { session } = await import('./session')
-    const { upload } = await import('./files')
     const local = (username: string) =>
       api().POST('/api/v1/auth/tokens', {
         body: { client_kind: 'miniprogram', username, password: 'demo-' + username },
@@ -75,6 +79,39 @@ it('binds a WeChat identity, writes, moderates and observes remote revocation on
     }
     await accept()
     const adminToken = session.access
+    const { languages } = await import('./i18n')
+    const slug = 'review-faq'
+    const version = 'v1'
+    const admin = device(adminToken)
+    async function publish(slug: string, version: string) {
+      const draft = (await admin.api().POST('/api/v1/admin/legal/documents/{slug}/versions', {
+        params: { path: { slug }, ...mutation() },
+        body: {
+          version,
+          reason: 'Reading test fixture',
+          effective_date: '2026-02-01',
+          require_reread: slug === 'review-faq',
+          translations: Object.fromEntries(languages.map(({ value }) => [
+            value, { title: 'Test guide', markdown: '# Test guide' },
+          ])),
+        },
+      })).data!
+      const preview = (await admin.api().POST('/api/v1/admin/legal/documents/{slug}/versions/{version}/preview', {
+        params: { path: { slug, version } },
+      })).data!
+      expect(preview.ready_to_publish).toBe(true)
+      await admin.api().POST('/api/v1/admin/legal/documents/{slug}/versions/{version}/publish', {
+        params: { path: { slug, version } },
+        body: {
+          expected_revision: draft.revision,
+          publication_digest: preview.publication_digest,
+          reason: 'Reading test fixture',
+        },
+      })
+      return preview.publication_digest
+    }
+    const guideDigest = await publish(slug, version)
+    await publish('upload-license', 'v1')
     await api().PUT('/api/v1/admin/policies/{key}', {
       params: { path: { key: 'community.default_moderation_mode' }, ...mutation() },
       body: { school: 'east', expected_revision: 0, value: 'pending' },
@@ -88,16 +125,74 @@ it('binds a WeChat identity, writes, moderates and observes remote revocation on
       api().POST('/api/v1/auth/wechat/login', { body: { code: 'synthetic', bind_code: bind } }),
     )
     expect(session.principal?.id).toBe(member)
+    const params = { path: { slug } }
+    const locale = 'zh-CN'
+    const guide = (await api().GET('/api/v1/legal/documents/{slug}', {
+      params: { ...params, query: { locale } },
+    })).data!
+    expect(guide).toMatchObject({ requires_reading: true, version, digest: guideDigest })
+    const attempt = (await api().POST('/api/v1/legal/reading/{slug}/start', {
+      params, body: { locale },
+    })).data!
+    expect(Date.parse(attempt.available_at!) - Date.parse(attempt.started_at!)).toBe(20000)
+    const body = { locale, version, digest: guide.digest, scrolled_to_end: true }
+    await expect(api().PUT('/api/v1/legal/reading/{slug}/confirm', {
+      params, body,
+    })).rejects.toMatchObject({ status: 422 })
+    await expect(api().PUT('/api/v1/legal/reading/{slug}/confirm', {
+      params, body: { ...body, version: 'obsolete' },
+    })).rejects.toMatchObject({ status: 409 })
     const name = 'Test · العربية'
-    expect(
-      (await api().PATCH('/api/v1/profile/me', { body: { display_name: name } })).data
-        ?.display_name,
-    ).toBe(name)
-    const file = { path: 'fixture', size: block + 7, name: 'notes.txt' }
-    expect(
-      await upload(file, 'east', 'resource_file', new AbortController().signal, vi.fn()),
-    ).toBeTruthy()
+    const before = (await api().GET('/api/v1/profile/me')).data!
+    const updated = (await api().PATCH('/api/v1/profile/me', {
+      body: { expected_revision: before.profile_revision, display_name: name },
+    })).data!
+    expect(updated.display_name).toBe(name)
+    expect(updated.profile_revision).toBeGreaterThan(before.profile_revision)
+    await expect(api().PATCH('/api/v1/profile/me', {
+      body: { expected_revision: before.profile_revision, bio: 'stale' },
+    })).rejects.toMatchObject({ status: 409 })
+    expect((await api().GET('/api/v1/profile/me')).data).toEqual(updated)
+    // Drive the upload screen against PG18. A new publication between selection
+    // and creation must invalidate the old confirmation without losing the file.
+    const register = vi.fn<(options: ReturnType<typeof screen>) => void>()
+    vi.stubGlobal('Page', register)
+    vi.stubGlobal('getCurrentPages', () => [{}, {}])
+    await import('../subpackages/resources/upload')
+    const state: Record<string, unknown> = {}
+    const page = Object.assign(register.mock.calls[0][0], {
+      query: {}, busy: false,
+      setData(patch: Record<string, unknown>) { Object.assign(state, patch) },
+    })
+    page.onLoad({ school: 'east' })
+    page.onShow()
+    await vi.waitFor(() => expect(state).toMatchObject({
+      busy: false, model: { license: { version: 'v1' } },
+    }))
+    const model = state.model as { categories: { value: string }[]; courses: { value: string }[] }
+    function change(field: string, value: string | boolean) {
+      const target = { id: field, dataset: { field }, offsetTop: 0, offsetLeft: 0 }
+      page.change({ type: 'change', timeStamp: 0, target, currentTarget: target, detail: { value } })
+    }
+    change('title', 'Mini Program original')
+    change('course', model.courses[0].value)
+    change('category', model.categories[0].value)
+    await page.perform('choose')
     expect(chunks).toEqual([block, 7])
+    change('accepted', true)
+    const digest = await publish('upload-license', 'v2')
+    await page.perform('submit')
+    expect(state).toMatchObject({
+      flags: { accepted: false },
+      model: { license: { version: 'v2', digest }, files: ['notes.txt'] },
+    })
+    await page.perform('submit')
+    expect(bridge.navigateBack).not.toHaveBeenCalled()
+    change('accepted', true)
+    await page.perform('submit')
+    expect(state.error).toBe('')
+    expect(bridge.navigateBack).toHaveBeenCalledOnce()
+    page.onUnload()
     const post = (
       await api().POST('/api/v1/schools/{school}/community/posts', {
         params: { path: { school: 'east' }, ...mutation() },
@@ -115,7 +210,6 @@ it('binds a WeChat identity, writes, moderates and observes remote revocation on
         onAuthError: vi.fn(),
       })
     }
-    const admin = device(adminToken)
     const task = (
       await admin
         .api()
@@ -130,6 +224,10 @@ it('binds a WeChat identity, writes, moderates and observes remote revocation on
         body: { action: 'approve', expected_revision: task.revision, reason: 'Test approval' },
       })
     expect(result.data?.target_state).toBe('published')
+    // Confirm against the real server clock after the rest of the fixture has run.
+    await new Promise((resolve) => setTimeout(resolve, Math.max(0, Date.parse(attempt.available_at!) - Date.now() + 50)))
+    const confirmed = await api().PUT('/api/v1/legal/reading/{slug}/confirm', { params, body })
+    expect(confirmed.data).toMatchObject({ confirmed: true, version, digest: guide.digest })
     const current = (await api().GET('/api/v1/auth/sessions')).data!.find((s) => s.current)!
     await device(otherToken)
       .api()

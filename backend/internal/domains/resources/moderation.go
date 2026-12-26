@@ -96,6 +96,9 @@ func failPending(ctx context.Context, tx pgx.Tx, id, except string) error {
 }
 func publish(ctx context.Context, tx pgx.Tx, r target) error {
 	q := sqlc.New(tx)
+	if _, err := validateVersion(ctx, tx, r.pending); err != nil {
+		return err
+	}
 	if r.active != "" {
 		if err := q.SupersedeResourceVersion(ctx, r.active); err != nil {
 			return err
@@ -116,15 +119,15 @@ func submit(ctx context.Context, tx pgx.Tx, r target) (receipt, error) {
 	if err != nil {
 		return receipt{}, err
 	}
-	rows, err := q.ResourceSubmissionFiles(ctx, r.pending)
+	rows, err := validateVersion(ctx, tx, r.pending)
 	if err != nil {
 		return receipt{}, err
 	}
-	if len(rows) == 0 || len(rows) > p.count {
+	if len(rows) > p.count {
 		return receipt{}, app.Invalid()
 	}
 	for _, file := range rows {
-		if !p.Allows(file.MimeType, file.Filename) || file.SizeBytes > p.Max || file.State != "active" {
+		if !p.Allows(file.MimeType, file.Filename) || file.SizeBytes > p.Max {
 			return receipt{}, app.Invalid()
 		}
 	}
@@ -229,6 +232,9 @@ func applyDecision(ctx context.Context, tx pgx.Tx, r target, t moderation.Task, 
 	case "restore":
 		if r.active == "" || r.State != "hidden" && r.State != "removed" {
 			return 0, "", app.Conflict()
+		}
+		if _, err := validateVersion(ctx, tx, r.active); err != nil {
+			return 0, "", err
 		}
 		r.State = "published"
 	default:

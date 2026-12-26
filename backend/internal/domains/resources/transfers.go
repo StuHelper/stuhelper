@@ -69,20 +69,18 @@ type downloadTicketResult struct {
 }
 
 type downloadTicketInput struct {
-	ID   string `path:"file_id" format:"uuid"`
+	ID string `path:"file_id" format:"uuid"`
 	Detail
 }
 
 type object struct {
-	blobID, key, name, mime, school, code, driverKind string
-	size                                              int64
+	sqlc.ResolveResourceFileRow
+	id string
 }
 type lookup struct{ id, code, school, version, resource string }
 
-// A version may be withdrawn while earlier ZIP entries are being sent.
-// Check the current grant against the exact immutable object from preflight.
-func checkPackageFile(ctx context.Context, q *sqlc.Queries, id, school string, o object) error {
-	ok, err := q.CheckPackageFile(ctx, sqlc.CheckPackageFileParams{ID: id, School: school, ObjectKey: o.key, Driver: o.driverKind})
+func checkTransferFile(ctx context.Context, q *sqlc.Queries, o object) error {
+	ok, err := q.CheckPackageFile(ctx, sqlc.CheckPackageFileParams{ID: o.id, School: o.Slug, ObjectKey: o.ObjectKey, Driver: o.StorageDriver})
 	if err != nil {
 		return err
 	}
@@ -92,47 +90,131 @@ func checkPackageFile(ctx context.Context, q *sqlc.Queries, id, school string, o
 	return nil
 }
 
-func (e *Extension) resolve(ctx context.Context, a *app.API, i lookup) (object, error) {
-	var o object
-	row, err := a.Queries().ResolveResourceFile(ctx, sqlc.ResolveResourceFileParams{
-		ID:       i.id,
-		Version:  i.version,
-		Code:     i.code,
-		School:   i.school,
-		Resource: i.resource,
+func resolve(ctx context.Context, q *sqlc.Queries, i lookup) (object, error) {
+	row, err := q.ResolveResourceFile(ctx, sqlc.ResolveResourceFileParams{
+		ID: i.id, Version: i.version, Code: i.code, School: i.school, Resource: i.resource,
 	})
-	o.blobID, o.key, o.name, o.mime, o.size = row.BlobID, row.ObjectKey, row.DisplayName, row.MimeType, row.SizeBytes
-	s, c, driver := row.Slug, row.Campus, row.StorageDriver
-	o.school = s
-	o.code = row.ShortCode
-	o.driverKind = driver
 	if err != nil {
-		return o, app.ResourceError(err)
+		return object{}, app.ResourceError(err)
 	}
 	if i.version != "" {
 		permission := "moderation.decide"
 		if i.resource != "" {
 			permission = moderate
 		}
-		if !app.CurrentSession(ctx).Allows(permission, scope(s, c)) {
-			return o, app.Forbidden()
+		if !app.CurrentSession(ctx).Allows(permission, scope(row.Slug, row.Campus)) {
+			return object{}, app.Forbidden()
 		}
 	}
-	if !attachment.ValidName(o.name) {
-		return o, app.NotFound()
+	if !attachment.ValidName(row.DisplayName) {
+		return object{}, app.NotFound()
 	}
-	n, err := e.Storage.StatBlob(ctx, a.Pool(), o.blobID)
-	if errors.Is(err, objectstore.ErrNotFound) {
-		return o, app.NotFound()
-	}
-	if err != nil {
-		return o, err
-	}
-	if n != o.size {
-		return o, objectstore.ErrStorage
-	}
-	return o, nil
+	return object{row, i.id}, nil
 }
+
+const maxPackageBytes int64 = 2 << 30
+
+func packageTooLarge() error { return app.NewError(413, "payload_too_large", "Package exceeds limit") }
+
+// Resolve authoritative scope and access inside the same short transaction.
+// Package rights are evaluated on the entire manifest, including every ID.
+func authorizeResourceTransfer(ctx context.Context, tx pgx.Tx, a *app.API, opID string, files []lookup) ([]object, error) {
+	if len(files) < 1 || len(files) > 50 {
+		return nil, app.Invalid()
+	}
+	q := sqlc.New(tx)
+	pack := opID == "packageResources" || opID == "downloadResourcePackage"
+	objects := make([]object, len(files))
+	principal := app.Current(ctx)
+	grant := app.EntitlementInput{Action: "resource.download", Principal: principal}
+	if pack {
+		grant.Action = "resource.package"
+	} else if opID == "previewResourceFile" {
+		grant.Action = "resource.preview"
+	}
+	levels := map[string]bool{}
+	var total int64
+	for j, i := range files {
+		if !uuidPattern.MatchString(i.id) || i.version != "" {
+			return nil, app.Invalid()
+		}
+		o, err := resolve(ctx, q, i)
+		if err != nil {
+			return nil, err
+		}
+		if j == 0 {
+			grant.School = o.Slug
+			if prob := a.CheckGuardScope(ctx, opID, o.Slug); prob != nil {
+				return nil, prob
+			}
+		} else if grant.School != o.Slug {
+			return nil, app.NotFound()
+		}
+		if !levels[o.Access] {
+			if prob := a.CheckEligibility(ctx, app.EligibilityInput{Action: "resources.download." + o.Access, School: o.Slug, Principal: principal, Operation: opID}); prob != nil {
+				return nil, prob
+			}
+			levels[o.Access] = true
+		}
+		if pack && o.SizeBytes > maxPackageBytes-total {
+			return nil, packageTooLarge()
+		}
+		total += o.SizeBytes
+		objects[j] = o
+		grant.FileIDs = append(grant.FileIDs, i.id)
+		if !pack {
+			grant.ResourceID, grant.ResourceCode = o.ResourceID, o.ShortCode
+		}
+	}
+	if prob := a.CheckEntitlement(ctx, grant); prob != nil {
+		if pack && prob.Code == "entitlement_required" {
+			prob.Status = http.StatusPaymentRequired
+			prob.Title = http.StatusText(prob.Status)
+		}
+		return nil, prob
+	}
+	return objects, nil
+}
+
+func (e *Extension) stat(ctx context.Context, a *app.API, objects []object) error {
+	for _, o := range objects {
+		n, err := e.Storage.StatBlob(ctx, a.Pool(), o.BlobID)
+		if errors.Is(err, objectstore.ErrNotFound) {
+			return app.NotFound()
+		}
+		if err != nil {
+			return err
+		}
+		if n != o.SizeBytes {
+			return objectstore.ErrStorage
+		}
+	}
+	return nil
+}
+
+func (e *Extension) single(ctx context.Context, a *app.API, opID string, i lookup) (object, error) {
+	var o object
+	if i.version != "" {
+		var err error
+		o, err = resolve(ctx, a.Queries(), i)
+		if err != nil {
+			return o, err
+		}
+	} else {
+		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+			objects, err := authorizeResourceTransfer(ctx, tx, a, opID, []lookup{i})
+			if err == nil {
+				o = objects[0]
+			}
+			return err
+		})
+		if err != nil {
+			return o, err
+		}
+	}
+	return o, e.stat(ctx, a, []object{o})
+}
+
 func parseRange(s string, n int64) (int64, int64, error) {
 	if s == "" {
 		return 0, n, nil
@@ -157,97 +239,142 @@ func parseRange(s string, n int64) (int64, int64, error) {
 	return 0, 0, huma.ErrorWithHeaders(app.NewError(416, "range_not_satisfiable", "Invalid byte range"), http.Header{"Content-Range": {fmt.Sprintf("bytes */%d", n)}, "Accept-Ranges": {"bytes"}})
 }
 
+type downloadSigner interface {
+	SignedDownload(context.Context, string, string) (string, error)
+}
+
+func (e *Extension) prepare(ctx context.Context, cancel context.CancelFunc, a *app.API, o object, inline, pack bool) (*app.FileTransferResult, error) {
+	res, _, err := a.TransformFile(ctx, app.FileTransferInput{
+		School:         o.Slug,
+		ResourceCode:   o.ShortCode,
+		FileID:         o.id,
+		FileName:       o.DisplayName,
+		MimeType:       o.MimeType,
+		Size:           o.SizeBytes,
+		Inline:         inline,
+		InPackage:      pack,
+		Principal:      app.Current(ctx),
+		CancelTransfer: cancel,
+	}, func() (io.ReadCloser, error) { return e.Storage.OpenBlob(ctx, a.Pool(), o.BlobID) })
+	return res, err
+}
+
+func finish(ctx context.Context, res *app.FileTransferResult, written int64, err error) {
+	if res == nil {
+		return
+	}
+	_ = res.Body.Close()
+	if res.OnFinish == nil {
+		return
+	}
+	out := app.FileTransferOutcome{Completed: err == nil, BytesWritten: written, Status: http.StatusOK}
+	if err != nil {
+		var status huma.StatusError
+		switch {
+		case errors.As(err, &status):
+			out.Status = status.GetStatus()
+		case ctx.Err() != nil:
+			out.Status, out.Aborted = 499, true
+		default:
+			out.Status = http.StatusInternalServerError
+		}
+	}
+	res.OnFinish(context.WithoutCancel(ctx), out)
+}
+
+// Local and already-transformed readers need not observe the storage context.
+type transferReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (r transferReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	n, err := r.r.Read(p)
+	if cause := r.ctx.Err(); cause != nil {
+		return 0, cause
+	}
+	return n, err
+}
+
 func (e *Extension) serve(ctx context.Context, a *app.API, opID string, i lookup, span string, inline bool) (*huma.StreamResponse, error) {
-	o, err := e.resolve(ctx, a, i)
+	o, err := e.single(ctx, a, opID, i)
 	if err != nil {
 		return nil, err
 	}
-	if i.version == "" {
-		if prob := a.CheckGuardScope(ctx, opID, o.school); prob != nil {
-			return nil, prob
-		}
-		if prob := a.CheckEligibility(ctx, app.EligibilityInput{
-			Action:    "resources.download.public",
-			School:    o.school,
-			Principal: app.Current(ctx),
-			Operation: opID,
-		}); prob != nil {
-			return nil, prob
-		}
-		entAction := "resource.download"
-		if inline {
-			entAction = "resource.preview"
-		}
-		if prob := a.CheckEntitlement(ctx, app.EntitlementInput{
-			Action:       entAction,
-			School:       o.school,
-			ResourceCode: o.code,
-			FileIDs:      []string{i.id},
-			Principal:    app.Current(ctx),
-		}); prob != nil {
-			return nil, prob
-		}
-	}
-	if inline && !attachment.Safe(o.mime) {
+	if inline && !attachment.Safe(o.MimeType) {
 		return nil, app.NewError(415, "unsupported_media_type", "Preview unavailable")
 	}
+	ctx, cancel := context.WithCancel(ctx)
 	if i.version == "" {
-		res, transformed, err := a.TransformFile(ctx, app.FileTransferInput{
-			School:       o.school,
-			ResourceCode: o.code,
-			FileID:       i.id,
-			FileName:     o.name,
-			MimeType:     o.mime,
-			Size:         o.size,
-			Inline:       inline,
-			Principal:    app.Current(ctx),
-		}, func() (io.ReadCloser, error) {
-			return e.Storage.OpenBlob(ctx, a.Pool(), o.blobID)
-		})
+		res, err := e.prepare(ctx, cancel, a, o, inline, false)
+		if err == nil {
+			err = ctx.Err()
+		}
+		if err == nil {
+			err = checkTransferFile(ctx, a.Queries(), o)
+		}
 		if err != nil {
+			finish(ctx, res, 0, err)
+			cancel()
 			return nil, err
 		}
-		if transformed {
-			return attachment.StreamNoRange(o.name, o.mime, inline, res.Size, func(w io.Writer) error {
-				defer func() { _ = res.Body.Close() }()
-				written, copyErr := io.CopyN(w, res.Body, res.Size)
-				if res.OnFinish != nil {
-					outcome := app.FileTransferOutcome{
-						BytesWritten: written,
-						Status:       http.StatusOK,
-					}
-					if copyErr == nil {
-						outcome.Completed = true
-					} else if errors.Is(ctx.Err(), context.Canceled) {
-						outcome.Aborted = true
-						outcome.Status = 499
-					} else {
-						outcome.Status = http.StatusInternalServerError
-					}
-					res.OnFinish(context.WithoutCancel(ctx), outcome)
-				}
-				return copyErr
+		if res != nil {
+			return attachment.StreamNoRange(o.DisplayName, o.MimeType, inline, res.Size, func(w io.Writer) error {
+				defer cancel()
+				n, err := io.CopyN(w, transferReader{ctx, res.Body}, res.Size)
+				finish(ctx, res, n, err)
+				return err
 			}), nil
 		}
 	}
-	start, n, err := parseRange(span, o.size)
+	start, n, err := parseRange(span, o.SizeBytes)
 	if err != nil {
+		cancel()
 		return nil, err
+	}
+	if !inline && o.Access == "public" && o.ProtectionClass == objectstore.ProtectionStandard {
+		driver, _ := e.Storage.ForDriver(o.StorageDriver)
+		if signer, ok := driver.(downloadSigner); ok {
+			location, err := signer.SignedDownload(ctx, o.ObjectKey, o.DisplayName)
+			if err != nil {
+				cancel()
+				return nil, err
+			}
+			if location != "" {
+				cancel()
+				return &huma.StreamResponse{Body: func(c huma.Context) {
+					c.SetHeader("Cache-Control", "no-store")
+					c.SetHeader("Referrer-Policy", "no-referrer")
+					c.SetHeader("Location", location)
+					c.SetStatus(http.StatusTemporaryRedirect)
+				}}, nil
+			}
+		}
 	}
 	var f io.ReadCloser
 	if span != "" {
-		f, err = e.Storage.OpenBlobRange(ctx, a.Pool(), o.blobID, start, n)
+		f, err = e.Storage.OpenBlobRange(ctx, a.Pool(), o.BlobID, start, n)
 	} else {
-		f, err = e.Storage.OpenBlob(ctx, a.Pool(), o.blobID)
-	}
-	if errors.Is(err, objectstore.ErrNotFound) {
-		return nil, app.NotFound()
+		f, err = e.Storage.OpenBlob(ctx, a.Pool(), o.BlobID)
 	}
 	if err != nil {
+		cancel()
+		if errors.Is(err, objectstore.ErrNotFound) {
+			return nil, app.NotFound()
+		}
 		return nil, err
 	}
-	return attachment.Stream(o.name, o.mime, inline, start, n, o.size, span != "", func(w io.Writer) error { defer func() { _ = f.Close() }(); _, err := io.CopyN(w, f, n); return err }), nil
+	return attachment.Stream(o.DisplayName, o.MimeType, inline, start, n, o.SizeBytes, span != "", func(w io.Writer) error {
+		defer cancel()
+		defer func() { _ = f.Close() }()
+		_, err := io.CopyN(w, transferReader{ctx, f}, n)
+		return err
+	}), nil
 }
+
 func streamOp(path, id string) huma.Operation {
 	mime := "application/octet-stream"
 	if id == "downloadResourcePackage" {
@@ -258,32 +385,20 @@ func streamOp(path, id string) huma.Operation {
 		"200":     {Description: "File", Content: content},
 		"default": {Description: "Error", Content: map[string]*huma.MediaType{"application/problem+json": {Schema: &huma.Schema{Ref: "#/components/schemas/Problem"}}}},
 	}
+	if id == "downloadResourceFile" {
+		responses["307"] = &huma.Response{Description: "Short-lived signed download"}
+	}
 	if id != "downloadResourcePackage" {
 		responses["206"] = &huma.Response{Description: "Partial content", Content: content}
 	}
 	return huma.Operation{Method: "GET", Path: path, OperationID: id, MaxBodyBytes: -1, BodyReadTimeout: -1, Responses: responses}
 }
-func (e *Extension) validatePackage(ctx context.Context, a *app.API, school string, ids []string) ([]object, error) {
-	objects := make([]object, 0, len(ids))
-	if len(ids) < 1 || len(ids) > 50 {
-		return nil, app.Invalid()
+func packageLookups(school string, ids []string) []lookup {
+	files := make([]lookup, len(ids))
+	for j, id := range ids {
+		files[j] = lookup{id: id, school: school}
 	}
-	var size int64
-	for _, id := range ids {
-		if !uuidPattern.MatchString(id) {
-			return nil, app.Invalid()
-		}
-		o, err := e.resolve(ctx, a, lookup{id: id, school: school})
-		if err != nil {
-			return nil, err
-		}
-		objects = append(objects, o)
-		size += o.size
-		if size > 2<<30 {
-			return nil, app.NewError(413, "payload_too_large", "Package exceeds limit")
-		}
-	}
-	return objects, nil
+	return files
 }
 func (e *Extension) createPackage(ctx context.Context, a *app.API, i *packageInput) (packageResult, error) {
 	uid := app.Current(ctx).ID
@@ -312,22 +427,14 @@ func (e *Extension) createPackage(ctx context.Context, a *app.API, i *packageInp
 		return p, nil
 	}
 
-	if prob := a.CheckEligibility(ctx, app.EligibilityInput{
-		Action:    "resources.download.public",
-		School:    i.School,
-		Principal: app.Current(ctx),
-		Operation: "packageResources",
-	}); prob != nil {
-		return packageResult{}, prob
+	files := packageLookups(i.School, i.Body.IDs)
+	var objects []object
+	authorize := func(tx pgx.Tx) error {
+		var err error
+		objects, err = authorizeResourceTransfer(ctx, tx, a, "packageResources", files)
+		return err
 	}
-	if prob := a.CheckEntitlement(ctx, app.EntitlementInput{
-		Action:    "resource.package",
-		School:    i.School,
-		FileIDs:   i.Body.IDs,
-		Principal: app.Current(ctx),
-	}); prob != nil {
-		return packageResult{}, prob
-	}
+	opts.AuthorizeReplay = func(tx pgx.Tx, _ []byte) error { return authorize(tx) }
 	// A miss rolls back without saving a receipt. Release the user lock and
 	// connection before the first remote Stat, even for a 50-file manifest.
 	needStat := errors.New("package requires storage preflight")
@@ -335,20 +442,22 @@ func (e *Extension) createPackage(ctx context.Context, a *app.API, i *packageInp
 		if err := checkQuota(tx); err != nil {
 			return packageResult{}, err
 		}
+		if err := authorize(tx); err != nil {
+			return packageResult{}, err
+		}
 		return packageResult{}, needStat
 	})
 	if !errors.Is(err, needStat) {
 		return sign(result, err)
 	}
-	objects, err := e.validatePackage(ctx, a, i.School, i.Body.IDs)
-	if err != nil {
+	if err := e.stat(ctx, a, objects); err != nil {
 		return packageResult{}, err
 	}
 	keys := make([]string, len(objects))
 	drivers := make([]string, len(objects))
 	for j, o := range objects {
-		keys[j] = o.key
-		drivers[j] = o.driverKind
+		keys[j] = o.ObjectKey
+		drivers[j] = o.StorageDriver
 	}
 
 	// Another request may have committed a replay, consumed the quota or
@@ -357,6 +466,9 @@ func (e *Extension) createPackage(ctx context.Context, a *app.API, i *packageInp
 	// mint a fresh short-lived ticket on every authorized response.
 	p, err := app.RunAuthorized(ctx, opts, func(tx pgx.Tx) (packageResult, error) {
 		var p packageResult
+		if err := authorize(tx); err != nil {
+			return p, err
+		}
 		if err := checkQuota(tx); err != nil {
 			return p, err
 		}
@@ -374,23 +486,6 @@ func (e *Extension) createPackage(ctx context.Context, a *app.API, i *packageInp
 	return sign(p, err)
 }
 
-type countingWriter struct {
-	w       io.Writer
-	written int64
-}
-
-func (c *countingWriter) Write(p []byte) (int, error) {
-	n, err := c.w.Write(p)
-	c.written += int64(n)
-	return n, err
-}
-
-type packageEntryFinish struct {
-	onFinish func(context.Context, app.FileTransferOutcome)
-	size     int64
-	flushed  bool
-}
-
 func (e *Extension) transfers(a *app.API) {
 	app.Register(a, streamOp(base+"/{short_code}/files/{file_id}/download", "downloadResourceFile"), write, func(ctx context.Context, i *memberDownloadFile) (*huma.StreamResponse, error) {
 		return e.serve(ctx, a, "downloadResourceFile", lookup{id: i.ID, code: i.Code, school: i.School}, i.Range, false)
@@ -399,12 +494,9 @@ func (e *Extension) transfers(a *app.API) {
 		return e.serve(ctx, a, "previewResourceFile", lookup{id: i.ID, code: i.Code, school: i.School}, i.Range, true)
 	})
 	app.Register(a, op("POST", base+"/{short_code}/files/{file_id}/download-ticket", "createResourceFileDownloadTicket"), write, func(ctx context.Context, i *downloadTicketInput) (*out[downloadTicketResult], error) {
-		o, err := e.resolve(ctx, a, lookup{id: i.ID, code: i.Code, school: i.School})
+		_, err := e.single(ctx, a, "createResourceFileDownloadTicket", lookup{id: i.ID, code: i.Code, school: i.School})
 		if err != nil {
 			return nil, err
-		}
-		if prob := a.CheckGuardScope(ctx, "createResourceFileDownloadTicket", o.school); prob != nil {
-			return nil, prob
 		}
 		dlPath := base + "/" + i.Code + "/files/" + i.ID + "/download"
 		tok, err := a.MintDownloadTicket(app.Current(ctx).ID, dlPath, time.Minute)
@@ -426,101 +518,105 @@ func (e *Extension) transfers(a *app.API) {
 		return reply(e.createPackage(ctx, a, i))
 	})
 	app.Register(a, streamOp(schoolPath+"/packages/{id}/download", "downloadResourcePackage"), write, func(ctx context.Context, i *packageDownload) (*huma.StreamResponse, error) {
-		ids, err := a.Queries().ResourcePackageFiles(ctx, sqlc.ResourcePackageFilesParams{ID: i.ID, Uid: app.Current(ctx).ID, School: i.School})
+		return e.downloadPackage(ctx, a, i)
+	})
+}
+
+type packageEntry struct {
+	object
+	result        *app.FileTransferResult
+	size, written int64
+}
+
+func (e *Extension) downloadPackage(ctx context.Context, a *app.API, i *packageDownload) (*huma.StreamResponse, error) {
+	var objects []object
+	err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+		ids, err := sqlc.New(tx).ResourcePackageFiles(ctx, sqlc.ResourcePackageFilesParams{ID: i.ID, Uid: app.Current(ctx).ID, School: i.School})
 		if err != nil {
-			return nil, app.ResourceError(err)
+			return app.ResourceError(err)
 		}
-		objects, err := e.validatePackage(ctx, a, i.School, ids)
-		if err != nil {
+		objects, err = authorizeResourceTransfer(ctx, tx, a, "downloadResourcePackage", packageLookups(i.School, ids))
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err = e.stat(ctx, a, objects); err != nil {
+		return nil, err
+	}
+
+	// Reserve all entries on the shared request before returning a stream.
+	// Roll back earlier reservations even if a later hook rejects the manifest.
+	ctx, cancel := context.WithCancel(ctx)
+	entries := make([]packageEntry, len(objects))
+	release := func(err error) {
+		defer cancel()
+		for _, entry := range entries {
+			finish(ctx, entry.result, entry.written, err)
+		}
+	}
+	var total int64
+	for j, o := range objects {
+		if err = checkTransferFile(ctx, a.Queries(), o); err != nil {
+			release(err)
 			return nil, err
 		}
-		return attachment.Stream("StuHelper.zip", "application/zip", false, 0, -1, 0, false, func(w io.Writer) (streamErr error) {
-			cw := &countingWriter{w: w}
-			z := zip.NewWriter(cw)
-			principal := app.Current(ctx)
-			var finishes []packageEntryFinish
-			defer func() {
-				for _, entry := range finishes {
-					var delivered int64
-					if entry.flushed && cw.written > 0 {
-						delivered = entry.size
-					}
-					outcome := app.FileTransferOutcome{
-						BytesWritten: delivered,
-						Status:       http.StatusOK,
-					}
-					if streamErr == nil {
-						outcome.Completed = true
-					} else if errors.Is(ctx.Err(), context.Canceled) {
-						outcome.Aborted = true
-						outcome.Status = 499
-					} else {
-						outcome.Status = http.StatusInternalServerError
-					}
-					entry.onFinish(context.WithoutCancel(ctx), outcome)
-				}
-			}()
-			for j, o := range objects {
-				if err := checkPackageFile(ctx, a.Queries(), ids[j], i.School, o); err != nil {
-					return err
-				}
-				var src io.ReadCloser
-				var entrySize int64
-				var onFinish func(context.Context, app.FileTransferOutcome)
-				res, transformed, err := a.TransformFile(ctx, app.FileTransferInput{
-					School:       o.school,
-					ResourceCode: o.code,
-					FileID:       ids[j],
-					FileName:     o.name,
-					MimeType:     o.mime,
-					Size:         o.size,
-					Inline:       false,
-					InPackage:    true,
-					Principal:    principal,
-				}, func() (io.ReadCloser, error) {
-					return e.Storage.OpenBlob(ctx, a.Pool(), o.blobID)
-				})
-				if err != nil {
-					return err
-				}
-				if transformed {
-					src = res.Body
-					entrySize = res.Size
-					onFinish = res.OnFinish
-				} else {
-					src, err = e.Storage.OpenBlob(ctx, a.Pool(), o.blobID)
-					if err != nil {
-						return err
-					}
-					entrySize = o.size
-				}
-				dst, err := z.CreateHeader(&zip.FileHeader{Name: fmt.Sprintf("%02d-%s", j+1, o.name), Method: zip.Store})
-				if err != nil {
-					_ = src.Close()
-					if onFinish != nil {
-						finishes = append(finishes, packageEntryFinish{onFinish: onFinish, size: entrySize})
-					}
-					return err
-				}
-				_, copyErr := io.CopyN(dst, src, entrySize)
-				_ = src.Close()
-				if copyErr != nil {
-					if onFinish != nil {
-						finishes = append(finishes, packageEntryFinish{onFinish: onFinish, size: entrySize})
-					}
-					return copyErr
-				}
-				if err := z.Flush(); err != nil {
-					if onFinish != nil {
-						finishes = append(finishes, packageEntryFinish{onFinish: onFinish, size: entrySize})
-					}
-					return err
-				}
-				if onFinish != nil {
-					finishes = append(finishes, packageEntryFinish{onFinish: onFinish, size: entrySize, flushed: true})
-				}
+		res, err := e.prepare(ctx, cancel, a, o, false, true)
+		entry := packageEntry{object: o, result: res, size: o.SizeBytes}
+		if res != nil {
+			entry.size = res.Size
+		}
+		entries[j] = entry
+		if err == nil {
+			err = ctx.Err()
+		}
+		if err == nil && entry.size > maxPackageBytes-total {
+			err = packageTooLarge()
+		}
+		if err != nil {
+			release(err)
+			return nil, err
+		}
+		total += entry.size
+	}
+	return attachment.Stream("StuHelper.zip", "application/zip", false, 0, -1, 0, false, func(w io.Writer) (streamErr error) {
+		defer func() { release(streamErr) }()
+		z := zip.NewWriter(w)
+		for j := range entries {
+			if err := e.writeEntry(ctx, a, z, j+1, &entries[j]); err != nil {
+				return err
 			}
-			return z.Close()
-		}), nil
-	})
+		}
+		return z.Close()
+	}), nil
+}
+
+func (e *Extension) writeEntry(ctx context.Context, a *app.API, z *zip.Writer, number int, entry *packageEntry) error {
+	// Publication may be withdrawn while earlier entries are being sent.
+	if err := checkTransferFile(ctx, a.Queries(), entry.object); err != nil {
+		return err
+	}
+	var src io.Reader
+	if entry.result != nil {
+		src = entry.result.Body
+	} else {
+		f, err := e.Storage.OpenBlob(ctx, a.Pool(), entry.BlobID)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = f.Close() }()
+		src = f
+	}
+	dst, err := z.CreateHeader(&zip.FileHeader{Name: fmt.Sprintf("%02d-%s", number, entry.DisplayName), Method: zip.Store})
+	if err != nil {
+		return err
+	}
+	if _, err := io.CopyN(dst, transferReader{ctx, src}, entry.size); err != nil {
+		return err
+	}
+	if err := z.Flush(); err != nil {
+		return err
+	}
+	entry.written = entry.size
+	return nil
 }

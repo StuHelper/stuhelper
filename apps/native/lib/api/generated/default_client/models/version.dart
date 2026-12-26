@@ -3,6 +3,7 @@
 import 'package:json_annotation/json_annotation.dart';
 
 import 'resource_file.dart';
+import 'version_access.dart';
 import 'version_origin_kind.dart';
 
 part 'version.g.dart';
@@ -10,6 +11,7 @@ part 'version.g.dart';
 @JsonSerializable(explicitToJson: true, includeIfNull: true, disallowUnrecognizedKeys: true)
 class Version {
   const Version({
+    required this.access,
     this.attributes,
     required this.categoryId,
     this.decisionReason,
@@ -23,10 +25,20 @@ class Version {
     required this.state,
     this.tags,
     required this.title,
+    this.uploadLicenseDigest,
+    this.uploadLicenseVersion,
     required this.versionNo,
   });
 
   factory Version.fromJson(Map<String, Object?> json) => _$VersionFromJson(json);
+
+  @JsonKey(
+    required: true,
+    disallowNullValue: true,
+    fromJson: Version._read_access,
+    toJson: Version._write_access,
+  )
+  final VersionAccess access;
 
   @JsonKey(disallowNullValue: true, includeIfNull: false)
   final Map<String, Object?>? attributes;
@@ -73,6 +85,12 @@ class Version {
   @JsonKey(required: true, disallowNullValue: true)
   final String title;
 
+  @JsonKey(name: "upload_license_digest", disallowNullValue: true, includeIfNull: false)
+  final String? uploadLicenseDigest;
+
+  @JsonKey(name: "upload_license_version", disallowNullValue: true, includeIfNull: false)
+  final String? uploadLicenseVersion;
+
   @JsonKey(
     name: "version_no",
     required: true,
@@ -81,6 +99,10 @@ class Version {
     toJson: Version._write_versionNo,
   )
   final int versionNo;
+
+  static VersionAccess _read_access(Object? value) => VersionAccess.fromJson(value);
+
+  static Object? _write_access(VersionAccess value) => value.toJson();
 
   static VersionOriginKind _read_originKind(Object? value) => VersionOriginKind.fromJson(value);
 

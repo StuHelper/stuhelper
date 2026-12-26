@@ -8,6 +8,7 @@ part of 'deletion_notice_acknowledgement.dart';
 
 const _$DeletionNoticeAcknowledgementEnumMap = {
   DeletionNoticeAcknowledgement.pending: 'pending',
-  DeletionNoticeAcknowledgement.deleted: 'deleted',
+  DeletionNoticeAcknowledgement.received: 'received',
   DeletionNoticeAcknowledgement.retentionException: 'retention_exception',
+  DeletionNoticeAcknowledgement.deleted: 'deleted',
 };

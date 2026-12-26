@@ -397,6 +397,7 @@ type CoreResource struct {
 	PublishedAt      pgtype.Timestamptz `json:"published_at"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+	Access           string             `json:"access"`
 }
 
 type CoreResourceCategory struct {
@@ -443,22 +444,26 @@ type CoreResourcePackage struct {
 }
 
 type CoreResourceVersion struct {
-	ID             pgtype.UUID        `json:"id"`
-	ResourceID     pgtype.UUID        `json:"resource_id"`
-	VersionNo      int32              `json:"version_no"`
-	State          string             `json:"state"`
-	CategoryID     pgtype.UUID        `json:"category_id"`
-	Title          string             `json:"title"`
-	Description    string             `json:"description"`
-	Tags           []string           `json:"tags"`
-	Attributes     []byte             `json:"attributes"`
-	OriginKind     string             `json:"origin_kind"`
-	OriginSource   string             `json:"origin_source"`
-	OriginAuthor   string             `json:"origin_author"`
-	OriginLicense  string             `json:"origin_license"`
-	DecisionReason string             `json:"decision_reason"`
-	SubmittedAt    pgtype.Timestamptz `json:"submitted_at"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	ID                       pgtype.UUID        `json:"id"`
+	ResourceID               pgtype.UUID        `json:"resource_id"`
+	VersionNo                int32              `json:"version_no"`
+	State                    string             `json:"state"`
+	CategoryID               pgtype.UUID        `json:"category_id"`
+	Title                    string             `json:"title"`
+	Description              string             `json:"description"`
+	Tags                     []string           `json:"tags"`
+	Attributes               []byte             `json:"attributes"`
+	OriginKind               string             `json:"origin_kind"`
+	OriginSource             string             `json:"origin_source"`
+	OriginAuthor             string             `json:"origin_author"`
+	OriginLicense            string             `json:"origin_license"`
+	DecisionReason           string             `json:"decision_reason"`
+	SubmittedAt              pgtype.Timestamptz `json:"submitted_at"`
+	CreatedAt                pgtype.Timestamptz `json:"created_at"`
+	Access                   string             `json:"access"`
+	UploadLicenseVersion     string             `json:"upload_license_version"`
+	UploadLicenseDigest      string             `json:"upload_license_digest"`
+	UploadLicenseConfirmedAt pgtype.Timestamptz `json:"upload_license_confirmed_at"`
 }
 
 type CoreReview struct {
@@ -1314,6 +1319,7 @@ type PlatformOauthApp struct {
 	Revision       int32              `json:"revision"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	RpmLimit       int32              `json:"rpm_limit"`
 }
 
 type PlatformOauthCode struct {
@@ -1328,9 +1334,11 @@ type PlatformOauthCode struct {
 }
 
 type PlatformOauthDailyQuota struct {
-	AppID pgtype.UUID `json:"app_id"`
-	Day   pgtype.Date `json:"day"`
-	Used  int32       `json:"used"`
+	AppID     pgtype.UUID        `json:"app_id"`
+	Day       pgtype.Date        `json:"day"`
+	Used      int32              `json:"used"`
+	RpmMinute pgtype.Timestamptz `json:"rpm_minute"`
+	RpmUsed   int32              `json:"rpm_used"`
 }
 
 type PlatformOauthDeletionNotice struct {
@@ -1342,6 +1350,7 @@ type PlatformOauthDeletionNotice struct {
 	AckNote         string             `json:"ack_note"`
 	AcknowledgedAt  pgtype.Timestamptz `json:"acknowledged_at"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	Scopes          []string           `json:"scopes"`
 }
 
 type PlatformOauthPkce struct {
@@ -1374,12 +1383,13 @@ type PlatformOauthToken struct {
 }
 
 type PlatformOauthUserGrant struct {
-	GrantID   pgtype.UUID        `json:"grant_id"`
-	AppID     pgtype.UUID        `json:"app_id"`
-	UserID    pgtype.UUID        `json:"user_id"`
-	Scopes    []string           `json:"scopes"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	GrantID         pgtype.UUID        `json:"grant_id"`
+	AppID           pgtype.UUID        `json:"app_id"`
+	UserID          pgtype.UUID        `json:"user_id"`
+	Scopes          []string           `json:"scopes"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	PairwiseSubject string             `json:"pairwise_subject"`
 }
 
 type PlatformOauthWebhook struct {

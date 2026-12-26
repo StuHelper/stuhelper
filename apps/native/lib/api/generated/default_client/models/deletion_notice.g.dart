@@ -17,6 +17,7 @@ DeletionNotice _$DeletionNoticeFromJson(Map<String, dynamic> json) {
       'created_at',
       'id',
       'reason',
+      'scopes',
       'user_ref',
     ],
     requiredKeys: const [
@@ -26,6 +27,7 @@ DeletionNotice _$DeletionNoticeFromJson(Map<String, dynamic> json) {
       'created_at',
       'id',
       'reason',
+      'scopes',
       'user_ref',
     ],
     disallowNullValues: const [
@@ -36,6 +38,7 @@ DeletionNotice _$DeletionNoticeFromJson(Map<String, dynamic> json) {
       'created_at',
       'id',
       'reason',
+      'scopes',
       'user_ref',
     ],
   );
@@ -51,6 +54,7 @@ DeletionNotice _$DeletionNoticeFromJson(Map<String, dynamic> json) {
     createdAt: DeletionNotice._read_createdAt(json['created_at']),
     id: json['id'] as String,
     reason: json['reason'] as String,
+    scopes: (json['scopes'] as List<dynamic>).map((e) => e as String).toList(),
     userRef: json['user_ref'] as String,
   );
 }
@@ -68,5 +72,6 @@ Map<String, dynamic> _$DeletionNoticeToJson(DeletionNotice instance) =>
       'created_at': ?DeletionNotice._write_createdAt(instance.createdAt),
       'id': instance.id,
       'reason': instance.reason,
+      'scopes': instance.scopes,
       'user_ref': instance.userRef,
     };

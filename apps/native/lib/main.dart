@@ -42,11 +42,8 @@ class _AppState extends ConsumerState<StuHelperApp> {
       extensions: extensions,
       child: ListenableBuilder(
         listenable: Listenable.merge([s.navigation, s.locale, s.theme]),
-        builder: (_, _) => _Shell(
-          s,
-          extensions: extensions,
-          key: ValueKey(s.sessionEpoch),
-        ),
+        builder: (_, _) =>
+            _Shell(s, extensions: extensions, key: ValueKey(s.sessionEpoch)),
       ),
     );
   }
@@ -66,7 +63,30 @@ class _ShellState extends State<_Shell> {
     extensions: widget.extensions,
   );
   @override
+  void initState() {
+    super.initState();
+    widget.session.readingRequired.addListener(openReading);
+  }
+
+  void openReading() {
+    final session = widget.session;
+    final slug = session.readingRequired.value;
+    if (slug == null) return;
+    final school = session.http.school;
+    final target = Uri(
+      path: '/legalReading',
+      queryParameters: {'slug': slug, if (school.isNotEmpty) 'school': school},
+    );
+    unawaited(
+      router.push<void>(target.toString()).whenComplete(() {
+        if (mounted) session.readingRequired.value = null;
+      }),
+    );
+  }
+
+  @override
   void dispose() {
+    widget.session.readingRequired.removeListener(openReading);
     router.dispose();
     super.dispose();
   }

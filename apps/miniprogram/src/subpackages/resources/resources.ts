@@ -1,6 +1,6 @@
 import { screen, pagination } from '../../runtime/page'
 import { api } from '../../runtime/http'
-import { categories } from './taxonomy'
+import { resourceOptions } from './taxonomy'
 import { t } from '../../runtime/i18n'
 Page(
   screen('resources', (v) => {
@@ -26,7 +26,7 @@ Page(
       async load() {
         v.set({
           course: v.query.id || '',
-          categories: [{ label: t('common.all'), value: '' }, ...(await categories(v.school))],
+          categories: [{ label: t('common.all'), value: '' }, ...(await resourceOptions(v.school)).categories],
         })
         await list()
       },

@@ -24,7 +24,6 @@ OauthIntrospectResponse200 _$OauthIntrospectResponse200FromJson(
       'scope',
       'sub',
       'token_type',
-      'username',
     ],
   );
   return OauthIntrospectResponse200(
@@ -39,7 +38,6 @@ OauthIntrospectResponse200 _$OauthIntrospectResponse200FromJson(
     scope: json['scope'] as String?,
     sub: json['sub'] as String?,
     tokenType: json['token_type'] as String?,
-    username: json['username'] as String?,
     additionalProperties:
         OauthIntrospectResponse200._extras(json, 'additionalProperties') == null
         ? const {}
@@ -63,5 +61,4 @@ Map<String, dynamic> _$OauthIntrospectResponse200ToJson(
   'scope': ?instance.scope,
   'sub': ?instance.sub,
   'token_type': ?instance.tokenType,
-  'username': ?instance.username,
 };

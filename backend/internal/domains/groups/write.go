@@ -1094,6 +1094,11 @@ func (e *Extension) registerWrites(a *app.API) {
 						return app.NotFound()
 					}
 				}
+				if prob := a.CheckEligibility(ctx, app.EligibilityInput{
+					Action: "report", School: g.School, Principal: app.Current(ctx), Operation: "reportGroup",
+				}); prob != nil {
+					return prob
+				}
 				return nil
 			},
 			func(tx pgx.Tx, uid string, g sqlc.LockGroupRow) (GroupReceipt, error) {

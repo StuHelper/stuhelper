@@ -2,6 +2,7 @@
 
 import 'package:json_annotation/json_annotation.dart';
 
+import 'edit_input_body_access.dart';
 import 'edit_input_body_origin_kind.dart';
 
 part 'edit_input_body.g.dart';
@@ -9,6 +10,7 @@ part 'edit_input_body.g.dart';
 @JsonSerializable(explicitToJson: true, includeIfNull: true, disallowUnrecognizedKeys: true)
 class EditInputBody {
   const EditInputBody({
+    this.access,
     this.attributes,
     required this.categoryId,
     required this.courseId,
@@ -24,9 +26,19 @@ class EditInputBody {
     this.teacherId,
     this.termId,
     required this.title,
+    this.uploadLicenseDigest,
+    this.uploadLicenseVersion,
   });
 
   factory EditInputBody.fromJson(Map<String, Object?> json) => _$EditInputBodyFromJson(json);
+
+  @JsonKey(
+    disallowNullValue: true,
+    includeIfNull: false,
+    fromJson: EditInputBody._read_access,
+    toJson: EditInputBody._write_access,
+  )
+  final EditInputBodyAccess? access;
 
   @JsonKey(disallowNullValue: true, includeIfNull: false)
   final Map<String, Object?>? attributes;
@@ -84,6 +96,17 @@ class EditInputBody {
 
   @JsonKey(required: true, disallowNullValue: true)
   final String title;
+
+  @JsonKey(name: "upload_license_digest", disallowNullValue: true, includeIfNull: false)
+  final String? uploadLicenseDigest;
+
+  @JsonKey(name: "upload_license_version", disallowNullValue: true, includeIfNull: false)
+  final String? uploadLicenseVersion;
+
+  static EditInputBodyAccess? _read_access(Object? value) =>
+      value == null ? null : EditInputBodyAccess.fromJson(value);
+
+  static Object? _write_access(EditInputBodyAccess? value) => value?.toJson();
 
   static int _read_expectedRevision(Object? value) => _readJsonInteger(value);
 

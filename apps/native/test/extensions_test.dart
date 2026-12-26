@@ -844,6 +844,7 @@ void main() {
           resourceLoads++;
           return response({
             'id': 'res-1',
+            'access': 'public',
             'short_code': '9876543210',
             'school': 'east',
             'campus': 'main',
@@ -855,6 +856,7 @@ void main() {
             'revision': 1,
             'version': {
               'id': 'ver-1',
+              'access': 'public',
               'state': 'published',
               'version_no': 1,
               'title': 'Lecture Notes',

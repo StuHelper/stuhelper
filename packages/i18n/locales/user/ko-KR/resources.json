@@ -22,6 +22,8 @@
   "resources.hidden": "숨김",
   "resources.known": "출처 있음",
   "resources.license": "라이선스",
+  "resources.uploadLicense": "창작 자료 업로드 이용 약관",
+  "resources.uploadLicenseUnavailable": "업로드 이용 약관이 아직 게시되지 않아 지금은 창작 자료를 제출할 수 없습니다.",
   "resources.mine": "내 자료",
   "resources.name": "제목",
   "resources.new": "자료 올리기",

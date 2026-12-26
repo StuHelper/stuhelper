@@ -16,6 +16,7 @@ class DeletionNotice {
     required this.createdAt,
     required this.id,
     required this.reason,
+    required this.scopes,
     required this.userRef,
   });
 
@@ -58,6 +59,9 @@ class DeletionNotice {
 
   @JsonKey(required: true, disallowNullValue: true)
   final String reason;
+
+  @JsonKey(required: true, disallowNullValue: true)
+  final List<String> scopes;
 
   @JsonKey(name: "user_ref", required: true, disallowNullValue: true)
   final String userRef;

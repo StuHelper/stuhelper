@@ -64,14 +64,19 @@ UPDATE core.resource_versions SET state='superseded' WHERE id=sqlc.arg(id)::text
 -- name: PublishResource :execrows
 WITH v AS (UPDATE core.resource_versions SET state='published',decision_reason='',submitted_at=coalesce(submitted_at,now())
     WHERE id=sqlc.arg(version)::text::uuid AND state='pending' RETURNING *)
- UPDATE core.resources r SET active_version_id=v.id,pending_version_id=NULL,title=v.title,description=v.description,tags=v.tags,
+ UPDATE core.resources r SET active_version_id=v.id,pending_version_id=NULL,access=v.access,title=v.title,description=v.description,tags=v.tags,
     category_id=v.category_id,attributes=v.attributes,origin_kind=v.origin_kind,origin_source=v.origin_source,
     origin_author=v.origin_author,origin_license=v.origin_license,state='published',published_at=now(),revision=revision+1,
     updated_at=now() FROM v WHERE r.id=sqlc.arg(id)::text::uuid;
 
 -- name: ResourceSubmissionFiles :many
-SELECT a.mime_type,a.filename,a.size_bytes,a.state FROM core.resource_files f JOIN core.media_assets a ON a.id=f.media_asset_id
-    WHERE f.version_id=sqlc.arg(version)::text::uuid;
+SELECT a.mime_type,a.filename,a.size_bytes,a.state,b.state AS blob_state,b.protection_class,
+    EXISTS(SELECT FROM core.storage_envelopes e WHERE e.blob_id=b.id) AS encrypted,
+    v.access,v.origin_kind,v.upload_license_version,v.upload_license_digest,v.upload_license_confirmed_at
+FROM core.resource_files f JOIN core.resource_versions v ON v.id=f.version_id
+JOIN core.media_assets a ON a.id=f.media_asset_id JOIN core.media_blobs b ON b.id=a.blob_id
+WHERE f.version_id=sqlc.arg(version)::text::uuid
+ORDER BY a.id FOR SHARE OF v,a,b;
 
 -- name: SubmitResourceVersion :one
 UPDATE core.resource_versions SET state='pending',submitted_at=now() WHERE id=sqlc.arg(id)::text::uuid AND state='draft'
@@ -161,20 +166,27 @@ SELECT EXISTS(SELECT 1
  JOIN core.schools s ON s.id=r.school_id LEFT JOIN core.campuses p ON p.id=r.campus_id
  JOIN core.media_assets m ON m.id=f.media_asset_id JOIN core.media_blobs b ON b.id=m.blob_id WHERE f.id=sqlc.arg(id)::text::uuid
     AND m.state='active' AND m.target_id=r.id AND b.state='ready' AND EXISTS(SELECT FROM core.visible_resources vr WHERE vr.id=r.id
-    AND vr.active_version_id=v.id) AND v.state='published' AND s.slug=sqlc.arg(school)::text
+    AND vr.active_version_id=v.id) AND v.state='published' AND r.access=v.access
+    AND (v.access='public' OR (b.protection_class='restricted'
+        AND EXISTS(SELECT FROM core.storage_envelopes e WHERE e.blob_id=b.id))) AND s.slug=sqlc.arg(school)::text
     AND b.object_key=sqlc.arg(object_key)::text AND b.storage_driver=sqlc.arg(driver)::text);
 
 -- name: ResolveResourceFile :one
-SELECT b.id::text AS blob_id,b.object_key,f.display_name,m.mime_type,b.size_bytes,s.slug,coalesce(p.slug,'')::text AS campus,b.storage_driver,r.short_code
+SELECT b.id::text AS blob_id,b.object_key,f.display_name,m.mime_type,b.size_bytes,s.slug,coalesce(p.slug,'')::text AS campus,b.storage_driver,r.short_code,
+    r.id::text AS resource_id,v.access,b.protection_class
  FROM core.resource_files f JOIN core.resource_versions v ON v.id=f.version_id JOIN core.resources r ON r.id=v.resource_id
  JOIN core.schools s ON s.id=r.school_id LEFT JOIN core.campuses p ON p.id=r.campus_id
  JOIN core.media_assets m ON m.id=f.media_asset_id JOIN core.media_blobs b ON b.id=m.blob_id WHERE f.id=sqlc.arg(id)::text::uuid
     AND m.state='active' AND m.target_id=r.id AND b.state='ready'
+    AND (v.access='public' OR (b.protection_class='restricted'
+        AND EXISTS(SELECT FROM core.storage_envelopes e WHERE e.blob_id=b.id)))
  AND ((sqlc.arg(version)::text='' AND (EXISTS(SELECT FROM core.visible_resources vr WHERE vr.id=r.id AND vr.active_version_id=v.id)
-    AND v.state='published') AND (sqlc.arg(code)::text='' OR r.short_code=sqlc.arg(code)::text) AND (sqlc.arg(school)::text=''
+    AND v.state='published' AND r.access=v.access)
+    AND (sqlc.arg(code)::text='' OR r.short_code=sqlc.arg(code)::text) AND (sqlc.arg(school)::text=''
     OR s.slug=sqlc.arg(school)::text))
  OR (sqlc.arg(version)::text<>'' AND v.id=nullif(sqlc.arg(version)::text,'')::uuid AND v.state<>'draft'
- AND (sqlc.arg(resource)::text='' OR (r.id=nullif(sqlc.arg(resource)::text,'')::uuid AND r.state<>'draft'))));
+ AND (sqlc.arg(resource)::text='' OR (r.id=nullif(sqlc.arg(resource)::text,'')::uuid AND r.state<>'draft'))))
+ FOR SHARE OF r,v,m,b;
 
 -- name: CountResourcePackages :one
 SELECT count(*) FROM core.resource_packages WHERE owner_id=sqlc.arg(uid)::text::uuid AND expires_at>now();
@@ -190,7 +202,9 @@ INSERT INTO core.resource_packages(owner_id,school_id,file_ids)
  JOIN core.schools s ON s.id=r.school_id LEFT JOIN core.campuses p ON p.id=r.campus_id
  JOIN core.media_assets m ON m.id=f.media_asset_id JOIN core.media_blobs b ON b.id=m.blob_id WHERE m.state='active'
     AND m.target_id=r.id AND b.state='ready' AND EXISTS(SELECT FROM core.visible_resources vr WHERE vr.id=r.id
-    AND vr.active_version_id=v.id) AND v.state='published'
+    AND vr.active_version_id=v.id) AND v.state='published' AND r.access=v.access
+    AND (v.access='public' OR (b.protection_class='restricted'
+        AND EXISTS(SELECT FROM core.storage_envelopes e WHERE e.blob_id=b.id)))
      AND s.id=school.id AND f.id=wanted.id AND b.object_key=wanted.key AND b.storage_driver=wanted.driver))
  RETURNING id::text;
 
@@ -207,6 +221,12 @@ SELECT r.id::text AS id,r.short_code,r.revision,r.state,r.uploader_id::text AS u
     coalesce(r.term_id::text,'')::text AS term_id
  FROM core.resources r JOIN core.schools s ON s.id=r.school_id LEFT JOIN core.campuses p ON p.id=r.campus_id
     WHERE r.id=sqlc.arg(id)::text::uuid FOR UPDATE OF r;
+
+-- name: ResourceEditAccess :one
+-- Read after LockResource to retain the latest draft's protection on partial edits.
+SELECT coalesce(v.access,r.access)::text AS access
+FROM core.resources r LEFT JOIN core.resource_versions v ON v.id=r.pending_version_id
+WHERE r.id=sqlc.arg(id)::text::uuid;
 
 -- name: LockResourceSchema :one
 SELECT fields_schema FROM core.resource_categories WHERE school_id=sqlc.arg(sid)::text::uuid AND id=sqlc.arg(category)::text::uuid
@@ -229,25 +249,37 @@ INSERT INTO core.resources(short_code,school_id,campus_id,course_id,teacher_id,t
     sqlc.arg(uid)::text::uuid,sqlc.arg(title)::text,sqlc.arg(category)::text::uuid,sqlc.arg(origin)::text) RETURNING id::text;
 
 -- name: CreateResourceVersion :one
-INSERT INTO core.resource_versions(resource_id,version_no,title,description,tags,category_id,attributes,origin_kind,origin_source,origin_author,origin_license)
+INSERT INTO core.resource_versions(resource_id,version_no,title,description,tags,category_id,attributes,origin_kind,origin_source,origin_author,origin_license,
+    access,upload_license_version,upload_license_digest,upload_license_confirmed_at)
  SELECT sqlc.arg(id)::text::uuid,coalesce(max(version_no),0)+1,sqlc.arg(title)::text,sqlc.arg(description)::text,
     sqlc.arg(tags)::text[],sqlc.arg(category)::text::uuid,sqlc.arg(attributes)::jsonb,sqlc.arg(origin)::text,sqlc.arg(source)::text,
-    sqlc.arg(author)::text,sqlc.arg(license)::text FROM core.resource_versions WHERE resource_id=sqlc.arg(id)::text::uuid
+    sqlc.arg(author)::text,sqlc.arg(license)::text,sqlc.arg(access)::text,sqlc.arg(upload_license_version)::text,
+    sqlc.arg(upload_license_digest)::text,CASE WHEN sqlc.arg(origin)::text='original' THEN statement_timestamp() END
+ FROM core.resource_versions WHERE resource_id=sqlc.arg(id)::text::uuid
     RETURNING id::text;
 
 -- name: UpdateResourceVersion :execrows
 UPDATE core.resource_versions SET title=sqlc.arg(title)::text,description=sqlc.arg(description)::text,tags=sqlc.arg(tags)::text[],
     category_id=sqlc.arg(category)::text::uuid,attributes=sqlc.arg(attributes)::jsonb,origin_kind=sqlc.arg(origin)::text,
-    origin_source=sqlc.arg(source)::text,origin_author=sqlc.arg(author)::text,origin_license=sqlc.arg(license)::text
+    origin_source=sqlc.arg(source)::text,origin_author=sqlc.arg(author)::text,origin_license=sqlc.arg(license)::text,
+    access=sqlc.arg(access)::text,upload_license_version=sqlc.arg(upload_license_version)::text,
+    upload_license_digest=sqlc.arg(upload_license_digest)::text,
+    upload_license_confirmed_at=CASE WHEN sqlc.arg(origin)::text='original' THEN statement_timestamp() END
     WHERE resource_id=sqlc.arg(id)::text::uuid AND state='draft';
 
 -- name: DeleteResourceFiles :exec
 DELETE FROM core.resource_files WHERE version_id=sqlc.arg(version)::text::uuid;
 
 -- name: LockResourceAsset :one
-SELECT filename,mime_type,size_bytes FROM core.media_assets WHERE id=sqlc.arg(id)::text::uuid AND owner_id=sqlc.arg(uid)::text::uuid
-    AND purpose='resource_file'
- AND (state='staging' OR (state='active' AND module='resources' AND target_id=sqlc.arg(target)::text::uuid)) FOR UPDATE;
+-- An active or staged asset pins its immutable blob. Lock only the asset here.
+-- ReleaseMediaAssets must acquire overlapping blob locks in UUID order.
+SELECT a.filename,a.mime_type,a.size_bytes,b.protection_class,
+    EXISTS(SELECT FROM core.storage_envelopes e WHERE e.blob_id=b.id) AS encrypted
+ FROM core.media_assets a JOIN core.media_blobs b ON b.id=a.blob_id
+ WHERE a.id=sqlc.arg(id)::text::uuid AND a.owner_id=sqlc.arg(uid)::text::uuid
+    AND a.purpose='resource_file' AND b.state='ready'
+ AND (a.state='staging' OR (a.state='active' AND a.module='resources' AND a.target_id=sqlc.arg(target)::text::uuid))
+ FOR UPDATE OF a;
 
 -- name: ActivateResourceAsset :exec
 UPDATE core.media_assets SET state='active',module='resources',target_id=sqlc.arg(target)::text::uuid,updated_at=now()
@@ -261,6 +293,7 @@ INSERT INTO core.resource_files(version_id,media_asset_id,display_name,sort_orde
 UPDATE core.resources SET pending_version_id=sqlc.arg(pending)::text::uuid,revision=sqlc.arg(revision)::int,updated_at=now(),
     course_id=sqlc.arg(course)::text::uuid,teacher_id=nullif(sqlc.arg(teacher)::text,'')::uuid,
     term_id=nullif(sqlc.arg(term)::text,'')::uuid,directory_id=nullif(sqlc.arg(directory)::text,'')::uuid,
+ access=CASE WHEN active_version_id IS NULL THEN sqlc.arg(access)::text ELSE access END,
  campus_id=CASE WHEN active_version_id IS NULL THEN nullif(sqlc.arg(campus)::text,'')::uuid ELSE campus_id END,
  title=CASE WHEN active_version_id IS NULL THEN sqlc.arg(title)::text ELSE title END,category_id=CASE
     WHEN active_version_id IS NULL THEN sqlc.arg(category)::text::uuid ELSE category_id END

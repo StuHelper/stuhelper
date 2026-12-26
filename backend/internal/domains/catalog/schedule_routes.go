@@ -83,7 +83,7 @@ type createManualEnrollmentBody struct {
 }
 
 func (a *routes) scheduleRoutes() {
-	memberETag := appcore.RoutePolicy{Auth: appcore.Member, Cache: appcore.CachePrivateETag, Guard: appcore.Protected, Consent: appcore.Required}
+	memberETag := catalogContent(appcore.CachePrivateETag)
 	memberNoStore := appcore.RoutePolicy{Auth: appcore.Member, Cache: appcore.CacheNoStore, Guard: appcore.None, Consent: appcore.Required}
 	memberProtected := appcore.RoutePolicy{Auth: appcore.Member, Cache: appcore.CacheNoStore, Guard: appcore.Protected, Consent: appcore.Required}
 	adminRead := appcore.AdminPolicy(catalogRead, appcore.ScopeScoped)
@@ -253,7 +253,9 @@ func (a *routes) scheduleRoutes() {
 			if prob := a.CheckGuardScope(ctx, "getMySchedule", in.School); prob != nil {
 				return nil, prob
 			}
-			syncEnrollmentsBestEffort(ctx, a.API, uid, in.School, in.TermID)
+			if err := refreshEnrollments(ctx, a.API, uid, in.School, in.TermID); err != nil {
+				return nil, catalogError(err)
+			}
 		}
 		resp, err := loadScheduleForUser(ctx, a.Queries(), uid, in.School, in.TermID)
 		return catalogOutput(resp, err)
@@ -293,7 +295,9 @@ func (a *routes) scheduleRoutes() {
 		if prob := a.CheckGuardScope(ctx, "exportMyScheduleIcs", trow.School); prob != nil {
 			return nil, prob
 		}
-		syncEnrollmentsBestEffort(ctx, a.API, uid, trow.School, in.TermID)
+		if err := refreshEnrollments(ctx, a.API, uid, trow.School, in.TermID); err != nil {
+			return nil, catalogError(err)
+		}
 		if trow.Revision == 0 {
 			return nil, appcore.NewError(409, "schedule_incomplete", "Term timetable is not configured")
 		}

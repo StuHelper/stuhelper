@@ -14,7 +14,10 @@ vi.mock('./api', () => ({
     school: ref('east'),
     courses: ref([]),
     directories: ref([]),
-    meta: ref({ categories: [], upload_enabled: true, max_files: 5, max_bytes: 10000 }),
+    meta: ref({
+      categories: [], upload_enabled: true, max_files: 5, max_bytes: 10000,
+      upload_license: { slug: 'upload-license', version: 'v1', digest: 'a'.repeat(64) },
+    }),
   }),
 }))
 
@@ -119,9 +122,16 @@ async function editor(create = false, failure: number | 'network' = 503) {
   stop = () => app.unmount()
   await rt.router.isReady()
   await vi.waitFor(() => expect(getTitle()?.value).toBe(create ? '' : 'title-123'))
-  async function next() {
+  async function acceptLicense() {
+    const checkbox = host.querySelector<HTMLInputElement>('[name=upload-license]')!
+    checkbox.checked = true
+    checkbox.dispatchEvent(new Event('change'))
+    await nextTick()
+  }
+  async function next(accept = true) {
     host.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
     await nextTick()
+    if (accept) await acceptLicense()
   }
   const submit = () => host.querySelector<HTMLButtonElement>('section .btn-primary')!
   async function upload() {
@@ -134,6 +144,7 @@ async function editor(create = false, failure: number | 'network' = 503) {
   return {
     host,
     getTitle,
+    acceptLicense,
     next,
     submit,
     writes,
@@ -144,6 +155,21 @@ async function editor(create = false, failure: number | 'network' = 503) {
     advance: () => revision++,
   }
 }
+
+it('requires confirmation of the displayed license before saving an original edit', async () => {
+  const { host, next, acceptLicense, submit, writes } = await editor()
+  await next(false)
+  expect(host.querySelector('a[target=_blank]')?.getAttribute('href')).toBe('/legal/upload-license/versions/v1')
+  expect(submit().disabled).toBe(true)
+  submit().click()
+  expect(writes).toHaveLength(0)
+  await acceptLicense()
+  submit().click()
+  await vi.waitFor(() => expect(writes).toHaveLength(2))
+  expect(writes[0].body).toMatchObject({
+    origin_kind: 'original', upload_license_version: 'v1', upload_license_digest: 'a'.repeat(64),
+  })
+})
 
 it.each([503, 'network'] as const)(
   'replays only submit after a lost %s receipt despite a locale refresh',

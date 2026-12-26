@@ -3,6 +3,7 @@
 import 'package:json_annotation/json_annotation.dart';
 
 import 'taxonomy_item.dart';
+import 'upload_license.dart';
 
 part 'meta.g.dart';
 
@@ -13,6 +14,7 @@ class Meta {
     required this.maxBytes,
     required this.maxFiles,
     required this.uploadEnabled,
+    this.uploadLicense,
   });
 
   factory Meta.fromJson(Map<String, Object?> json) => _$MetaFromJson(json);
@@ -40,6 +42,9 @@ class Meta {
 
   @JsonKey(name: "upload_enabled", required: true, disallowNullValue: true)
   final bool uploadEnabled;
+
+  @JsonKey(name: "upload_license", disallowNullValue: true, includeIfNull: false)
+  final UploadLicense? uploadLicense;
 
   static int _read_maxBytes(Object? value) => _readJsonInteger(value);
 

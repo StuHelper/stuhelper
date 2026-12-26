@@ -38,7 +38,7 @@ const (
 	reveal      = "community.author.read"
 )
 
-var read = app.RoutePolicy{Auth: app.Member, Cache: app.CachePrivateETag, Guard: app.None, Consent: app.Required}
+var read = app.RoutePolicy{Auth: app.Member, Cache: app.CachePrivateETag, Guard: app.Protected, Consent: app.Required, EligibilityAction: "content.enter"}
 var write = app.RoutePolicy{Auth: app.Member, Cache: app.CacheNoStore, Guard: app.Protected, Consent: app.Required}
 
 func op(m, p, id string) app.Operation { return app.Operation{Method: m, Path: p, OperationID: id} }
@@ -54,6 +54,11 @@ type SchoolPath struct {
 type PostPath struct {
 	Code string `path:"short_code" pattern:"^[1-9][0-9]{9}$"`
 }
+
+func (p PostPath) EligibilitySchool(ctx context.Context, a *app.API) (string, error) {
+	return a.Queries().CommunityTargetSchool(ctx, sqlc.CommunityTargetSchoolParams{Code: p.Code})
+}
+
 type CommunityAuthor struct {
 	Username    string `json:"username"`
 	DisplayName string `json:"display_name"`
@@ -404,21 +409,17 @@ func (e *Extension) Register(a *app.API) {
 	e.api = a
 	e.writes(a)
 	e.admin(a)
-	e.images(a)
+	uncached := read
+	uncached.Cache = app.CacheNoStore
+	e.images(a, uncached)
 	app.Register(a, op("GET", schoolPosts, "listCommunityPosts"), read, func(ctx context.Context, i *struct {
 		SchoolPath
 		Filters
 	}) (*out[CommunityPage[CommunityPost]], error) {
 		return posts(ctx, a, adminList{Filters: i.Filters, School: i.School}, "public")
 	})
-	app.Register(a, op("GET", postPath, "getCommunityPost"), write, func(ctx context.Context, i *PostPath) (*out[CommunityPost], error) {
-		res, err := detail(ctx, a, i.Code, "")
-		if err == nil {
-			if prob := a.CheckGuardScope(ctx, "getCommunityPost", res.Body.School); prob != nil {
-				return nil, prob
-			}
-		}
-		return res, err
+	app.Register(a, op("GET", postPath, "getCommunityPost"), uncached, func(ctx context.Context, i *PostPath) (*out[CommunityPost], error) {
+		return detail(ctx, a, i.Code, "")
 	})
 	app.Register(a, op("GET", postPath+"/comments", "listCommunityComments"), read, func(ctx context.Context, i *struct {
 		PostPath
@@ -426,8 +427,7 @@ func (e *Extension) Register(a *app.API) {
 	}) (*out[CommunityPage[CommunityComment]], error) {
 		return comments(ctx, a, adminList{Filters: Filters{Paging: i.Paging}}, i.Code, false)
 	})
-	private := read
-	private.Cache = app.CacheNoStore
+	private := app.RoutePolicy{Auth: app.Member, Cache: app.CacheNoStore, Guard: app.None, Consent: app.Required}
 	app.Register(a, op("GET", "/api/v1/schools/{school}/community/meta", "communityMeta"), read, func(ctx context.Context, i *SchoolPath) (*out[CommunityMeta], error) {
 		active, err := a.Queries().CommunitySchoolActive(ctx, i.School)
 		if err != nil {

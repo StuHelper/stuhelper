@@ -1016,6 +1016,8 @@ const messagesarEG = <String, String>{
   "resources.tags": "الوسوم",
   "resources.title": "مواد المقرر",
   "resources.unknown": "مصدر مجهول",
+  "resources.uploadLicense": "اتفاقية ترخيص رفع المواد الأصلية",
+  "resources.uploadLicenseUnavailable": "لم يُنشر ترخيص الرفع بعد. لا يمكن إرسال المواد الأصلية حاليًا.",
   "resources.withdraw": "سحب",
   "resources.withdrawEdit": "إلغاء إرسال التعديل",
   "resources.withdrawPublication": "سحب النشر",

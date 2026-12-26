@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -78,13 +80,30 @@ type AuthorizedGrant struct {
 
 type revokeMyGrantInput struct {
 	app.ResourceID
-	GrantID string `query:"grant_id" format:"uuid"`
+	GrantID string   `query:"grant_id" format:"uuid"`
+	Scopes  []string `query:"scopes" minItems:"1" maxItems:"16" doc:"Comma-separated scopes to revoke. Omit to revoke the whole grant."`
+}
+
+// An empty or malformed partial selection must never become a full revocation.
+func (in *revokeMyGrantInput) Resolve(ctx huma.Context) []error {
+	query, err := url.ParseQuery(ctx.URL().RawQuery)
+	if err != nil || (query.Has("scopes") && (len(query["scopes"]) != 1 || len(in.Scopes) == 0)) ||
+		(query.Has("grant_id") && (len(query["grant_id"]) != 1 || in.GrantID == "")) {
+		return []error{app.Invalid()}
+	}
+	return nil
 }
 
 type AdminAppStateBody struct {
 	app.ExpectedRevision
 	app.ReasonInput
 	Action string `json:"action" enum:"approve,suspend,restore,revoke"`
+}
+
+type AdminAppScopesBody struct {
+	app.ExpectedRevision
+	app.ReasonInput
+	AllowedScopes []string `json:"allowed_scopes" minItems:"1" maxItems:"16"`
 }
 
 type AdminAppQuotaBody struct {
@@ -149,7 +168,7 @@ func toOAuthApp(
 		SecretPrefix: secretPrefix, RedirectURIs: nonNilSlice(redirectURIs),
 		AllowedScopes: nonNilSlice(allowedScopes), GrantTypes: nonNilSlice(grantTypes),
 		DailyQuota: dailyQuota,
-		State: state, DecisionReason: decisionReason, Revision: revision,
+		State:      state, DecisionReason: decisionReason, Revision: revision,
 		CreatedAt: createdAt.Time, UpdatedAt: updatedAt.Time,
 	}
 }
@@ -395,31 +414,11 @@ func (e *Extension) registerApps(a *app.API) {
 			if err != nil {
 				return OAuthApp{}, err
 			}
-			// Enforce privilege shrinkage immediately when allowed scopes, grant types, or redirect URIs are removed.
-			if sliceRemoved(locked.AllowedScopes, scopes) {
-				// Delete disjoint user grants FIRST so remaining rows always satisfy cardinality(scopes) >= 1.
-				if err := q.DeleteDisjointOAuthUserGrantsForApp(ctx, sqlc.DeleteDisjointOAuthUserGrantsForAppParams{
-					AppID:         locked.ID,
-					AllowedScopes: scopes,
-				}); err != nil {
-					return OAuthApp{}, err
-				}
-				if err := q.PruneOAuthUserGrantsScopes(ctx, sqlc.PruneOAuthUserGrantsScopesParams{
-					AppID:         locked.ID,
-					AllowedScopes: scopes,
-				}); err != nil {
-					return OAuthApp{}, err
-				}
-				if err := q.RevokeOAuthTokensNotInScopesForApp(ctx, sqlc.RevokeOAuthTokensNotInScopesForAppParams{
-					AppID:         locked.ID,
-					AllowedScopes: scopes,
-				}); err != nil {
-					return OAuthApp{}, err
-				}
-				if err := q.DeleteOAuthCodesForApp(ctx, locked.ID); err != nil {
-					return OAuthApp{}, err
-				}
-				if err := q.DeleteOAuthPKCEForApp(ctx, locked.ID); err != nil {
+			// Removing authorization_code withdraws every user grant, even
+			// when the same scope is still available to a machine client.
+			removeUsers := slices.Contains(locked.GrantTypes, "authorization_code") && !slices.Contains(grants, "authorization_code")
+			if removeUsers || sliceRemoved(locked.AllowedScopes, scopes) {
+				if err := restrictAppScopes(ctx, q, locked.ID, scopes, removeUsers); err != nil {
 					return OAuthApp{}, err
 				}
 			}
@@ -434,20 +433,6 @@ func (e *Extension) registerApps(a *app.API) {
 				}
 				if !slices.Contains(grants, "client_credentials") {
 					if err := q.RevokeOAuthClientCredentialsTokensForApp(ctx, locked.ID); err != nil {
-						return OAuthApp{}, err
-					}
-				}
-				if !slices.Contains(grants, "authorization_code") {
-					if err := q.DeleteAllOAuthGrantsForApp(ctx, locked.ID); err != nil {
-						return OAuthApp{}, err
-					}
-					if err := q.DeleteOAuthCodesForApp(ctx, locked.ID); err != nil {
-						return OAuthApp{}, err
-					}
-					if err := q.DeleteOAuthPKCEForApp(ctx, locked.ID); err != nil {
-						return OAuthApp{}, err
-					}
-					if err := q.RevokeOAuthUserTokensForApp(ctx, locked.ID); err != nil {
 						return OAuthApp{}, err
 					}
 				}
@@ -563,57 +548,62 @@ func (e *Extension) registerApps(a *app.API) {
 		return reply(items, nil)
 	})
 
-	app.Register(a, op("DELETE", "/api/v1/me/oauth-grants/{id}", "revokeMyOAuthGrant"), memberWrite, func(ctx context.Context, in *revokeMyGrantInput) (*struct{}, error) {
+	revokeGrant := op("DELETE", "/api/v1/me/oauth-grants/{id}", "revokeMyOAuthGrant")
+	revokeGrant.RejectUnknownQueryParameters = true
+	app.Register(a, revokeGrant, memberWrite, func(ctx context.Context, in *revokeMyGrantInput) (*struct{}, error) {
 		uid := app.Current(ctx).ID
 		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
 			if err := app.LockUserInTx(ctx, tx, uid, app.UserAllowClosing); err != nil {
 				return err
 			}
 			q := sqlc.New(tx)
-			// Canonical lock order: acquire FOR KEY SHARE on platform.oauth_apps BEFORE mutating grants/codes/tokens/deliveries.
-			if _, err := q.LockOAuthAppShare(ctx, in.ID); err != nil {
-				if errors.Is(err, pgx.ErrNoRows) {
-					return app.NotFound()
-				}
+			// The exclusive app lock serializes the grant change with code
+			// exchange, refresh rotation and changes to the allowed scopes.
+			if _, err := q.LockOAuthApp(ctx, in.ID); err != nil {
 				return err
 			}
-			affected, err := q.DeleteOAuthUserGrant(ctx, sqlc.DeleteOAuthUserGrantParams{
-				AppID:           in.ID,
-				UserID:          uid,
-				ExpectedGrantID: in.GrantID,
-			})
+			grant, err := q.GetOAuthUserGrant(ctx, sqlc.GetOAuthUserGrantParams{AppID: in.ID, UserID: uid})
 			if err != nil {
 				return err
 			}
-			if affected == 0 {
-				if in.GrantID != "" {
-					if _, gerr := q.GetOAuthUserGrant(ctx, sqlc.GetOAuthUserGrantParams{AppID: in.ID, UserID: uid}); gerr == nil {
-						return app.Conflict()
-					} else if !errors.Is(gerr, pgx.ErrNoRows) {
-						return gerr
-					}
+			if in.GrantID != "" && !strings.EqualFold(in.GrantID, grant.GrantID) {
+				return app.Conflict()
+			}
+			retained, removed := []string{}, []string{}
+			for _, scope := range grant.Scopes {
+				if len(in.Scopes) == 0 || slices.Contains(in.Scopes, scope) {
+					removed = append(removed, scope)
+				} else {
+					retained = append(retained, scope)
 				}
-				return app.NotFound()
 			}
-			if err := q.DeleteOAuthCodesForAppUser(ctx, sqlc.DeleteOAuthCodesForAppUserParams{AppID: in.ID, UserID: uid}); err != nil {
+			if len(in.Scopes) != 0 && len(removed) != len(in.Scopes) {
+				return app.Invalid()
+			}
+			if len(retained) == 0 {
+				err = q.DeleteOAuthUserGrant(ctx, grant.GrantID)
+			} else {
+				err = q.ReduceOAuthUserGrant(ctx, sqlc.ReduceOAuthUserGrantParams{GrantID: grant.GrantID, Scopes: retained})
+			}
+			if err != nil {
 				return err
 			}
-			if err := q.DeleteOAuthPKCEForAppUser(ctx, sqlc.DeleteOAuthPKCEForAppUserParams{AppID: in.ID, UserID: uid}); err != nil {
+			if err := q.DeleteOAuthCodesForAppUser(ctx, sqlc.DeleteOAuthCodesForAppUserParams{AppID: in.ID, UserID: uid, Retained: retained}); err != nil {
 				return err
 			}
-			if err := q.RevokeOAuthTokensForAppUser(ctx, sqlc.RevokeOAuthTokensForAppUserParams{AppID: in.ID, UserID: uid}); err != nil {
+			if err := q.DeleteOAuthPKCEForAppUser(ctx, sqlc.DeleteOAuthPKCEForAppUserParams{AppID: in.ID, UserID: uid, Retained: retained}); err != nil {
+				return err
+			}
+			if err := q.RevokeOAuthTokensForAppUser(ctx, sqlc.RevokeOAuthTokensForAppUserParams{AppID: in.ID, UserID: uid, Retained: retained}); err != nil {
 				return err
 			}
 			if err := q.InsertDeletionNotice(ctx, sqlc.InsertDeletionNoticeParams{
-				AppID:   in.ID,
-				UserRef: uid,
-				Reason:  "grant_revoked",
+				AppID: in.ID, UserRef: grant.PairwiseSubject, Scopes: removed,
 			}); err != nil {
 				return err
 			}
 			return e.enqueueAppWebhookEventTx(ctx, tx, in.ID, "oauth.grant.revoked", map[string]any{
-				"app_id":  in.ID,
-				"user_id": uid,
+				"app_id": in.ID, "sub": grant.PairwiseSubject, "scopes": removed,
 			})
 		})
 		return &struct{}{}, app.ResourceError(err)
@@ -678,27 +668,11 @@ func (e *Extension) registerApps(a *app.API) {
 		}
 		var locked sqlc.LockOAuthAppRow
 		opts := app.ReplayOptions{
-			Pool:    a.Pool(),
-			Scope:   "openplatform.admin.state:" + in.ID + ":" + uid,
-			Key:     in.Key,
-			Request: in,
-			Authorize: func(tx pgx.Tx) error {
-				// Canonical lock order: lock actor identity.users row -> lock platform.oauth_apps row ->
-				// re-verify AuthorizeInTx strictly AFTER waiting on the resource lock (covers both writes & replays).
-				if err := app.LockUserInTx(ctx, tx, uid, app.UserActiveOnly); err != nil {
-					return err
-				}
-				var err error
-				locked, err = sqlc.New(tx).LockOAuthApp(ctx, in.ID)
-				if errors.Is(err, pgx.ErrNoRows) {
-					return app.NotFound()
-				}
-				if err != nil {
-					return err
-				}
-				_, err = app.AuthorizeInTx(ctx, tx, managePermission, app.GlobalScope, reason)
-				return err
-			},
+			Pool:      a.Pool(),
+			Scope:     "openplatform.admin.state:" + in.ID + ":" + uid,
+			Key:       in.Key,
+			Request:   in,
+			Authorize: authorizeAppAdmin(ctx, in.ID, reason, &locked),
 		}
 		return reply(app.RunAuthorized(ctx, opts, func(tx pgx.Tx) (OAuthApp, error) {
 			if locked.Revision != in.Body.Expected {
@@ -811,6 +785,55 @@ func (e *Extension) registerApps(a *app.API) {
 		return reply(items, nil)
 	})
 
+	app.Register(a, op("PATCH", "/api/v1/admin/open-platform/apps/{id}/scopes", "restrictAdminOAuthAppScopes"), adminPolicy, func(ctx context.Context, in *struct {
+		app.ResourceID
+		Mutation
+		Body AdminAppScopesBody
+	}) (*out[OAuthApp], error) {
+		uid := app.Current(ctx).ID
+		reason := strings.TrimSpace(in.Body.Reason)
+		if reason == "" && !app.Current(ctx).IsSuperAdmin {
+			return nil, app.Invalid()
+		}
+		var locked sqlc.LockOAuthAppRow
+		opts := app.ReplayOptions{
+			Pool: a.Pool(), Scope: "openplatform.admin.scopes:" + in.ID + ":" + uid,
+			Key: in.Key, Request: in,
+			Authorize: authorizeAppAdmin(ctx, in.ID, reason, &locked),
+		}
+		return reply(app.RunAuthorized(ctx, opts, func(tx pgx.Tx) (OAuthApp, error) {
+			if locked.State == "revoked" || locked.Revision != in.Body.Expected {
+				return OAuthApp{}, app.Conflict()
+			}
+			scopes, err := validateAllowedScopesWith(in.Body.AllowedScopes, locked.ClientType, locked.GrantTypes, locked.AllowedScopes, e.effectiveClientCredentialsScopes())
+			if err != nil || len(scopes) >= len(locked.AllowedScopes) {
+				return OAuthApp{}, app.Invalid()
+			}
+			q := sqlc.New(tx)
+			r, err := q.UpdateOAuthApp(ctx, sqlc.UpdateOAuthAppParams{
+				ID: locked.ID, Expected: in.Body.Expected, Name: locked.Name, Description: locked.Description,
+				HomepageUrl: locked.HomepageUrl, RedirectUris: locked.RedirectUris, AllowedScopes: scopes, GrantTypes: locked.GrantTypes,
+			})
+			if err != nil {
+				return OAuthApp{}, err
+			}
+			if err := restrictAppScopes(ctx, q, locked.ID, scopes, false); err != nil {
+				return OAuthApp{}, err
+			}
+			if err := app.InsertAudit(ctx, tx, uid, app.AuditEvent{
+				Action: "open_platform.app.scopes", Kind: "oauth_app", Target: locked.ID, Scope: app.GlobalScope, Reason: reason,
+				After: map[string]any{"client_id": locked.ClientID, "from_scopes": locked.AllowedScopes, "to_scopes": scopes, "revision": r.Revision},
+			}); err != nil {
+				return OAuthApp{}, err
+			}
+			return toOAuthApp(
+				r.ID, r.OwnerID, "", r.ClientID, r.Name, r.Description, r.HomepageUrl,
+				r.ClientType, r.SecretPrefix, r.RedirectUris, r.AllowedScopes, r.GrantTypes,
+				r.DailyQuota, r.State, r.DecisionReason, r.Revision, r.CreatedAt, r.UpdatedAt,
+			), nil
+		}))
+	})
+
 	app.Register(a, op("PATCH", "/api/v1/admin/open-platform/apps/{id}/quota", "updateAdminOAuthAppQuota"), adminPolicy, func(ctx context.Context, in *struct {
 		app.ResourceID
 		Mutation
@@ -823,25 +846,11 @@ func (e *Extension) registerApps(a *app.API) {
 		}
 		var locked sqlc.LockOAuthAppRow
 		opts := app.ReplayOptions{
-			Pool:    a.Pool(),
-			Scope:   "openplatform.admin.quota:" + in.ID + ":" + uid,
-			Key:     in.Key,
-			Request: in,
-			Authorize: func(tx pgx.Tx) error {
-				if err := app.LockUserInTx(ctx, tx, uid, app.UserActiveOnly); err != nil {
-					return err
-				}
-				var err error
-				locked, err = sqlc.New(tx).LockOAuthApp(ctx, in.ID)
-				if errors.Is(err, pgx.ErrNoRows) {
-					return app.NotFound()
-				}
-				if err != nil {
-					return err
-				}
-				_, err = app.AuthorizeInTx(ctx, tx, managePermission, app.GlobalScope, reason)
-				return err
-			},
+			Pool:      a.Pool(),
+			Scope:     "openplatform.admin.quota:" + in.ID + ":" + uid,
+			Key:       in.Key,
+			Request:   in,
+			Authorize: authorizeAppAdmin(ctx, in.ID, reason, &locked),
 		}
 		return reply(app.RunAuthorized(ctx, opts, func(tx pgx.Tx) (OAuthApp, error) {
 			if locked.Revision != in.Body.Expected {
@@ -877,4 +886,51 @@ func (e *Extension) registerApps(a *app.API) {
 			), nil
 		}))
 	})
+}
+
+// Called under the application lock. Capture the difference before pruning or
+// deleting grants. Unaffected access and refresh tokens remain usable.
+func restrictAppScopes(ctx context.Context, q *sqlc.Queries, appID string, allowed []string, removeUsers bool) error {
+	retained := allowed
+	if removeUsers {
+		retained = []string{}
+	}
+	if err := q.InsertRemovedScopeNotices(ctx, sqlc.InsertRemovedScopeNoticesParams{AppID: appID, Retained: retained}); err != nil {
+		return err
+	}
+	if err := q.DeleteDisjointOAuthUserGrantsForApp(ctx, sqlc.DeleteDisjointOAuthUserGrantsForAppParams{AppID: appID, AllowedScopes: retained}); err != nil {
+		return err
+	}
+	if err := q.PruneOAuthUserGrantsScopes(ctx, sqlc.PruneOAuthUserGrantsScopesParams{AppID: appID, AllowedScopes: retained}); err != nil {
+		return err
+	}
+	if removeUsers {
+		if err := q.RevokeOAuthUserTokensForApp(ctx, appID); err != nil {
+			return err
+		}
+	}
+	if err := q.RevokeOAuthTokensNotInScopesForApp(ctx, sqlc.RevokeOAuthTokensNotInScopesForAppParams{AppID: appID, AllowedScopes: allowed}); err != nil {
+		return err
+	}
+	return q.DeleteOAuthCodesOutsideScopes(ctx, sqlc.DeleteOAuthCodesOutsideScopesParams{AppID: appID, Retained: retained})
+}
+
+// Both writes and idempotent replays recheck permissions after waiting on the
+// app lock. Keep the same actor -> app lock order as developer operations.
+func authorizeAppAdmin(ctx context.Context, appID, reason string, locked *sqlc.LockOAuthAppRow) func(pgx.Tx) error {
+	return func(tx pgx.Tx) error {
+		if err := app.LockUserInTx(ctx, tx, app.Current(ctx).ID, app.UserActiveOnly); err != nil {
+			return err
+		}
+		var err error
+		*locked, err = sqlc.New(tx).LockOAuthApp(ctx, appID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return app.NotFound()
+		}
+		if err != nil {
+			return err
+		}
+		_, err = app.AuthorizeInTx(ctx, tx, managePermission, app.GlobalScope, reason)
+		return err
+	}
 }

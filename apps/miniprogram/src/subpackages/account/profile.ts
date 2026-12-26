@@ -1,6 +1,7 @@
 import { screen } from '../../runtime/page'
 import { api, recheck } from '../../runtime/http'
-import { choose, upload } from '../../runtime/files'
+import type { Schema } from '../../runtime/session'
+import { upload } from '../../runtime/files'
 import { ui, t } from '../../runtime/i18n'
 
 const privacyKeys = [
@@ -28,8 +29,13 @@ Page(
   screen('profile', (v) => {
     let previous = ''
     let initialAvatarUrl = ''
+    let revision: number | undefined
     async function load() {
-      const p = (await api().GET('/api/v1/profile/me')).data!
+      revision = undefined
+      apply((await api().GET('/api/v1/profile/me', { signal: v.signal })).data!)
+    }
+    function apply(p: Schema['Profile']) {
+      revision = p.profile_revision
       const { username, display_name, bio, preferred_school } = p
       const editableAvatarUrl =
         p.avatar_asset_id || !p.avatar_url || p.avatar_url.startsWith('/') ? '' : p.avatar_url
@@ -53,16 +59,23 @@ Page(
         hint: t('security.closure.typeToConfirm', { phrase: t('security.closure.phrase') }),
       })
     }
+    async function patch(changes: Omit<Schema['ProfileInputBody'], 'expected_revision'>) {
+      if (revision === undefined) return load()
+      const { data } = await api().PATCH('/api/v1/profile/me', {
+        signal: v.signal,
+        body: { ...changes, expected_revision: revision },
+      })
+      apply(data!)
+      v.done('profile.saved')
+      await recheck()
+    }
     return {
       load,
+      conflict: load,
       async uploadAvatar() {
-        const file = await choose(true)
-        const ac = new AbortController()
-        const assetId = await upload(file, '', 'profile_avatar', ac.signal, () => {})
-        await api().PATCH('/api/v1/profile/me', { body: { avatar_asset_id: assetId } })
-        v.done('profile.saved')
-        await recheck()
-        await load()
+        const file = await v.pick(true)
+        const assetId = await upload(file, '', 'profile_avatar', v.signal, () => {})
+        await patch({ avatar_asset_id: assetId })
       },
       async save() {
         const { username, display_name, avatar_url, bio, preferred_school } = v.form
@@ -73,21 +86,16 @@ Page(
           groupCardKeys.map((k) => [k, !!v.flags['gc_' + k]]),
         )
         const trimmedAvatarUrl = (avatar_url ?? '').trim()
-        await api().PATCH('/api/v1/profile/me', {
-          body: {
-            username: previous !== username ? username : undefined,
-            display_name,
-            avatar_url: trimmedAvatarUrl !== initialAvatarUrl ? trimmedAvatarUrl : undefined,
-            bio,
-            preferred_school,
-            preferred_locale: ui.loadedLocale,
-            privacy_settings,
-            group_card_consent,
-          },
+        await patch({
+          username: previous !== username ? username : undefined,
+          display_name,
+          avatar_url: trimmedAvatarUrl !== initialAvatarUrl ? trimmedAvatarUrl : undefined,
+          bio,
+          preferred_school,
+          preferred_locale: ui.loadedLocale,
+          privacy_settings,
+          group_card_consent,
         })
-        v.done('profile.saved')
-        await recheck()
-        await load()
       },
       async close() {
         if (v.form.phrase !== t('security.closure.phrase')) return

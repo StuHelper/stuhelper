@@ -56,6 +56,20 @@ const form = reactive(emptyForm())
 const attachments = ref<{ name: string; id: string; duplicate?: string }[]>([])
 const { school, meta, courses, selected, search, directories, label, error, retry } =
   useResourceOptions(() => form.course_id)
+const uploadLicense = computed(() =>
+  form.origin_kind === 'original' ? meta.value?.upload_license : undefined,
+)
+const accepted = ref(false)
+const needsLicense = computed(
+  () => form.origin_kind === 'original' && (!uploadLicense.value || !accepted.value),
+)
+watch(
+  [code, sessionEpoch, school, () => uploadLicense.value?.version, () => uploadLicense.value?.digest],
+  () => {
+    accepted.value = false
+  },
+  { flush: 'sync' },
+)
 const terms = useScopedQuery(
   'resource-terms',
   async (api) =>
@@ -230,6 +244,12 @@ const locked = computed(
     submitMutation.isPending.value ||
     !!pendingSubmit.value,
 )
+function refreshLicenseOnConflict(err: unknown) {
+  if (uploadLicense.value && errorCode(err) === 'conflict') {
+    accepted.value = false
+    void client.invalidateQueries({ queryKey: ['resource-meta'] })
+  }
+}
 async function complete(submission?: Submission) {
   const epoch = sessionEpoch.value
   const editing = code.value
@@ -240,8 +260,10 @@ async function complete(submission?: Submission) {
       try {
         await submitMutation.mutateAsync(submission)
       } catch (err) {
-        if (editing === code.value && epoch === sessionEpoch.value && !isUncertainMutation(err))
+        if (editing === code.value && epoch === sessionEpoch.value && !isUncertainMutation(err)) {
           pendingSubmit.value = undefined
+          refreshLicenseOnConflict(err)
+        }
         return
       }
       if (editing !== code.value || epoch !== sessionEpoch.value) return
@@ -275,7 +297,8 @@ useLeaveGuard(
   { query: ['school', 'course_id', 'directory_id'] },
 )
 async function finish(submit: boolean) {
-  if (locked.value) return
+  if (locked.value || needsLicense.value) return
+  const license = uploadLicense.value
   const epoch = sessionEpoch.value
   const editing = code.value
   submitMutation.reset()
@@ -285,6 +308,8 @@ async function finish(submit: boolean) {
     school: school.value,
     body: {
       ...form,
+      upload_license_version: license?.version,
+      upload_license_digest: license?.digest,
       directory_id: form.directory_id || undefined,
       attributes: Object.fromEntries(
         Object.entries(form.attributes ?? {})
@@ -296,7 +321,10 @@ async function finish(submit: boolean) {
       term_id: form.term_id || undefined,
       media_asset_ids: attachments.value.map((f) => f.id),
     },
-  }).catch(() => undefined)
+  }).catch((err) => {
+    if (editing === code.value && epoch === sessionEpoch.value) refreshLicenseOnConflict(err)
+    return undefined
+  })
   if (!result || editing !== code.value || epoch !== sessionEpoch.value) return
   baseId.value = result.id
   baseRevision.value = result.revision
@@ -461,7 +489,13 @@ const errorText = useErrorText()
         <label class="field"
           >{{ t('resources.license') }}<input class="input" v-model="form.origin_license"
         /></label>
-        <button class="btn btn-primary" :disabled="!meta?.upload_enabled">
+        <p v-if="meta && form.origin_kind === 'original' && !uploadLicense" role="alert">
+          {{ t('resources.uploadLicenseUnavailable') }}
+        </p>
+        <button
+          class="btn btn-primary"
+          :disabled="!meta?.upload_enabled || (form.origin_kind === 'original' && !uploadLicense)"
+        >
           {{ t('common.next') }}
         </button>
       </form>
@@ -487,6 +521,21 @@ const errorText = useErrorText()
             {{ t('resources.delete') }}
           </button>
         </div>
+        <div v-if="uploadLicense" class="line">
+          <label class="check">
+            <input v-model="accepted" name="upload-license" type="checkbox" :disabled="locked" />
+            {{ t('consent.agree', { name: t('resources.uploadLicense') }) }}
+            {{ t('consent.version', { version: uploadLicense.version }) }}
+          </label>
+          <RouterLink
+            :to="`/legal/${uploadLicense.slug}/versions/${encodeURIComponent(uploadLicense.version)}`"
+            target="_blank"
+            rel="noopener"
+          >{{ t('legal.readFull') }}</RouterLink>
+        </div>
+        <p v-else-if="form.origin_kind === 'original'" role="alert">
+          {{ t('resources.uploadLicenseUnavailable') }}
+        </p>
         <div class="line">
           <button class="btn" :disabled="locked" @click="step = 1">{{ t('common.back') }}</button>
           <button
@@ -494,7 +543,7 @@ const errorText = useErrorText()
             :key="String(submit)"
             class="btn"
             :class="{ 'btn-primary': submit }"
-            :disabled="locked || !attachments.length"
+            :disabled="locked || !attachments.length || needsLicense"
             @click="finish(submit)"
           >
             {{ t(submit ? 'common.submit' : 'resources.draft') }}

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
+	"net/http"
 	"net/url"
 	"os"
 	"strconv"
@@ -191,4 +193,29 @@ func (b *bucket) read(ctx context.Context, k, span string) (io.ReadCloser, error
 		return nil, b.cloudError("read", err)
 	}
 	return checkRange(b.Kind(), r.Body, span, aws.ToString(r.ContentRange))
+}
+
+// SignedDownload is an optional driver capability. Bind the attachment
+// disposition and cache policy to the same short-lived GET as the object key.
+func (b *bucket) SignedDownload(ctx context.Context, key, name string) (string, error) {
+	if !valid(key) {
+		return "", ErrKey
+	}
+	disposition := mime.FormatMediaType("attachment", map[string]string{"filename": name})
+	const lifetime = time.Minute
+	if b.c != nil {
+		values := url.Values{"response-content-disposition": {disposition}, "response-cache-control": {"no-store"}}
+		u, err := b.c.Object.GetPresignedURL2(ctx, http.MethodGet, key, lifetime, &cos.PresignedURLOptions{Query: &values})
+		if err != nil {
+			return "", b.cloudError("sign", err)
+		}
+		return u.String(), nil
+	}
+	req, err := s3.NewPresignClient(b.s).PresignGetObject(ctx, &s3.GetObjectInput{
+		Bucket: b.bucket, Key: &key, ResponseContentDisposition: &disposition, ResponseCacheControl: aws.String("no-store"),
+	}, s3.WithPresignExpires(lifetime))
+	if err != nil {
+		return "", b.cloudError("sign", err)
+	}
+	return req.URL, nil
 }

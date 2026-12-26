@@ -62,7 +62,7 @@ func (e *Extension) Seed(ctx context.Context, p *pgxpool.Pool) error {
 		if err != nil {
 			return err
 		}
-		v, err := save(ctx, tx, target{school: "east", sid: sid, uid: uid}, Edit{Metadata: Metadata{Title: "Limits and continuity", Origin: "original", Category: category}, Association: Association{Course: course, Directory: dir}, Assets: []string{asset}})
+		v, err := save(ctx, tx, target{school: "east", sid: sid, uid: uid}, Edit{Access: "public", Metadata: Metadata{Title: "Limits and continuity", Origin: "known", Source: "StuHelper demo", Category: category}, Association: Association{Course: course, Directory: dir}, Assets: []string{asset}})
 		if err != nil {
 			return err
 		}

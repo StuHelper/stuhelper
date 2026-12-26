@@ -22,6 +22,8 @@
   "resources.hidden": "非表示",
   "resources.known": "出典あり",
   "resources.license": "ライセンス",
+  "resources.uploadLicense": "オリジナル資料のアップロード許諾契約",
+  "resources.uploadLicenseUnavailable": "アップロード許諾契約がまだ公開されていないため、オリジナル資料は現在提出できません。",
   "resources.mine": "自分の資料",
   "resources.name": "タイトル",
   "resources.new": "資料をアップロード",

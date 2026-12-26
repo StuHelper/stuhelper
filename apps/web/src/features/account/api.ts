@@ -1,5 +1,5 @@
 import { computed, reactive, ref, watch } from 'vue'
-import type { components } from '@stuhelper/client-core'
+import { HttpError, type components, type HttpClient } from '@stuhelper/client-core'
 import { errorKey, useRuntime, useScopedQuery, useScopedMutation } from '@stuhelper/vue-core'
 
 export function useTerms() {
@@ -113,7 +113,7 @@ export function useProfileEditor() {
     preferred_school: '',
     preferred_locale: '',
   })
-  const { data, error, refetch } = useProfile()
+  const { data, error, refetch, queryKey } = useProfile()
   // Keep the last synced profile across locale refetches and 403 cache purges so drafts and errors remain visible.
   const synced = ref<ProfileData>()
   watch(
@@ -145,42 +145,55 @@ export function useProfileEditor() {
     { immediate: true },
   )
   const activeProfile = computed(() => (principal.value ? synced.value : undefined))
-  const changes = computed<Patch>(() =>
+  const changes = computed<Omit<Patch, 'expected_revision'>>(() =>
     Object.fromEntries(
       fields
         .filter((k) => activeProfile.value && draft[k] !== fieldValue(activeProfile.value, k))
         .map((k) => [k, draft[k]]),
     ),
   )
-  const save = useScopedMutation<Patch>(async (http, body) => {
-    await http.api().PATCH('/api/v1/profile/me', { body })
+  const usernameTaken = ref(false)
+  async function patch(http: HttpClient, body: Patch) {
+    const epoch = sessionEpoch.value
+    const key = queryKey.value
+    let updated: ProfileData
+    try {
+      updated = (await http.api().PATCH('/api/v1/profile/me', { body })).data!
+    } catch (err) {
+      if (err instanceof HttpError && err.status === 409 && epoch === sessionEpoch.value) {
+        const latest = await refetch()
+        // Both duplicate names and stale revisions return the same conflict code.
+        if (body.username && epoch === sessionEpoch.value) {
+          usernameTaken.value = !latest.isError && latest.data?.profile_revision === body.expected_revision
+        }
+      }
+      throw err
+    }
+    if (epoch !== sessionEpoch.value) return
+    void client.cancelQueries({ queryKey: key })
+    client.setQueryData(key, updated)
     client.removeQueries({ queryKey: ['public-profile'] })
-    await refetch({ throwOnError: true })
     if (body.username || body.display_name) await refreshSession()
-  })
+  }
+  const save = useScopedMutation<Patch>(patch)
+  function patchSetting(http: HttpClient, body: Omit<Patch, 'expected_revision'>) {
+    const current = activeProfile.value
+    if (!current) throw new HttpError(409, 'conflict')
+    return patch(http, { ...body, expected_revision: current.profile_revision })
+  }
   const privacySave = useScopedMutation<NonNullable<Patch['privacy_settings']>>(
-    async (http, body) => {
-      await http.api().PATCH('/api/v1/profile/me', { body: { privacy_settings: body } })
-      client.removeQueries({ queryKey: ['public-profile'] })
-      await refetch({ throwOnError: true })
-    },
+    (http, privacy_settings) => patchSetting(http, { privacy_settings }),
   )
   const groupCardSave = useScopedMutation<NonNullable<Patch['group_card_consent']>>(
-    async (http, body) => {
-      await http.api().PATCH('/api/v1/profile/me', { body: { group_card_consent: body } })
-      await refetch({ throwOnError: true })
-    },
+    (http, group_card_consent) => patchSetting(http, { group_card_consent }),
   )
   const avatarSave = useScopedMutation<{ avatar_asset_id?: string; clear_avatar?: boolean }>(
-    async (http, body) => {
-      await http.api().PATCH('/api/v1/profile/me', { body })
-      client.removeQueries({ queryKey: ['public-profile'] })
-      await refetch({ throwOnError: true })
-    },
+    patchSetting,
   )
   function submitProfile() {
     if (!activeProfile.value || busy.value || !Object.keys(changes.value).length) return
-    save.mutate(changes.value)
+    usernameTaken.value = false
+    save.mutate({ ...changes.value, expected_revision: activeProfile.value.profile_revision })
   }
   const busy = computed(
     () =>
@@ -197,6 +210,7 @@ export function useProfileEditor() {
     busy,
     dirty,
     submitProfile,
+    usernameTaken,
     save,
     privacySave,
     groupCardSave,

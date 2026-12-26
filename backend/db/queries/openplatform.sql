@@ -69,7 +69,7 @@ FOR UPDATE OF a;
 -- name: LockOAuthAppShare :one
 SELECT
     a.id::text AS id,
-    a.state,
+    a.state, a.allowed_scopes, a.grant_types,
     (u.status <> 'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now()))::boolean AS owner_enabled
 FROM platform.oauth_apps a
 JOIN identity.users u ON u.id = a.owner_id
@@ -188,22 +188,34 @@ RETURNING
     secret_prefix, redirect_uris, allowed_scopes, grant_types,
     daily_quota, state, decision_reason, revision, created_at, updated_at;
 
--- name: LockUserOwnedOAuthApps :many
-SELECT id::text AS id FROM platform.oauth_apps
-WHERE owner_id = sqlc.arg(owner_id)::text::uuid
-ORDER BY id ASC
-FOR UPDATE;
+-- name: LockOAuthAppsForClosure :many
+SELECT a.id::text AS id, (a.owner_id = sqlc.arg(uid)::text::uuid)::boolean AS owned
+FROM platform.oauth_apps a
+WHERE a.owner_id = sqlc.arg(uid)::text::uuid
+   OR EXISTS (SELECT FROM platform.oauth_user_grants g
+              WHERE g.app_id = a.id AND g.user_id = sqlc.arg(uid)::text::uuid)
+ORDER BY a.id ASC
+FOR UPDATE OF a;
 
 -- name: GetOAuthUserGrant :one
-SELECT grant_id::text AS grant_id, scopes, created_at, updated_at
+SELECT grant_id::text AS grant_id, pairwise_subject, scopes, created_at, updated_at
 FROM platform.oauth_user_grants
 WHERE app_id = sqlc.arg(app_id)::text::uuid AND user_id = sqlc.arg(user_id)::text::uuid;
 
--- name: UpsertOAuthUserGrant :exec
+-- name: UpsertOAuthUserGrant :one
 INSERT INTO platform.oauth_user_grants (app_id, user_id, scopes, created_at, updated_at)
 VALUES (sqlc.arg(app_id)::text::uuid, sqlc.arg(user_id)::text::uuid, sqlc.arg(scopes)::text[], now(), now())
 ON CONFLICT (app_id, user_id) DO UPDATE
-SET scopes = excluded.scopes, updated_at = now();
+SET scopes = excluded.scopes, updated_at = now()
+RETURNING pairwise_subject;
+
+-- name: ResolveOAuthSubject :one
+SELECT u.id::text AS user_id, u.username, u.display_name
+FROM platform.oauth_user_grants g
+JOIN identity.users u ON u.id = g.user_id
+WHERE g.app_id = sqlc.arg(app_id)::text::uuid AND g.pairwise_subject = sqlc.arg(subject)::text
+  AND sqlc.arg(scopes)::text[] <@ g.scopes
+  AND u.status <> 'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now());
 
 -- name: ListMyOAuthGrants :many
 SELECT
@@ -223,14 +235,12 @@ WHERE g.user_id = sqlc.arg(user_id)::text::uuid
   AND a.state <> 'revoked'
 ORDER BY g.updated_at DESC, g.app_id DESC;
 
--- name: DeleteOAuthUserGrant :execrows
-DELETE FROM platform.oauth_user_grants
-WHERE app_id = sqlc.arg(app_id)::text::uuid
-  AND user_id = sqlc.arg(user_id)::text::uuid
-  AND (
-      NULLIF(sqlc.arg(expected_grant_id)::text, '') IS NULL
-      OR grant_id = NULLIF(sqlc.arg(expected_grant_id)::text, '')::uuid
-  );
+-- name: DeleteOAuthUserGrant :exec
+DELETE FROM platform.oauth_user_grants WHERE grant_id = sqlc.arg(grant_id)::text::uuid;
+
+-- name: ReduceOAuthUserGrant :exec
+UPDATE platform.oauth_user_grants SET scopes = sqlc.arg(scopes)::text[], updated_at = now()
+WHERE grant_id = sqlc.arg(grant_id)::text::uuid;
 
 -- name: DeleteAllOAuthGrantsForApp :exec
 DELETE FROM platform.oauth_user_grants WHERE app_id = sqlc.arg(app_id)::text::uuid;
@@ -273,6 +283,8 @@ SELECT c.code_hash, c.request_id, c.app_id::text AS app_id, c.subject_user_id::t
        (u.status <> 'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now()))::boolean AS subject_enabled,
        EXISTS(
            SELECT FROM platform.oauth_user_grants g WHERE g.app_id = c.app_id AND g.user_id = c.subject_user_id
+             AND g.pairwise_subject = c.session_data->>'subject'
+             AND to_jsonb(g.scopes) @> (c.session_data->'granted_scope')
        )::boolean AS grant_active
 FROM platform.oauth_codes c
 JOIN platform.oauth_apps a ON a.id = c.app_id
@@ -292,9 +304,20 @@ WHERE code_hash = sqlc.arg(code_hash)::bytea;
 -- name: DeleteOAuthCodesForApp :exec
 DELETE FROM platform.oauth_codes WHERE app_id = sqlc.arg(app_id)::text::uuid;
 
+-- name: DeleteOAuthCodesOutsideScopes :exec
+WITH removed_codes AS (
+    DELETE FROM platform.oauth_codes
+    WHERE app_id = sqlc.arg(app_id)::text::uuid
+      AND NOT (to_jsonb(sqlc.arg(retained)::text[]) @> (session_data->'granted_scope'))
+)
+DELETE FROM platform.oauth_pkce
+WHERE app_id = sqlc.arg(app_id)::text::uuid
+  AND NOT (to_jsonb(sqlc.arg(retained)::text[]) @> (session_data->'granted_scope'));
+
 -- name: DeleteOAuthCodesForAppUser :exec
 DELETE FROM platform.oauth_codes
-WHERE app_id = sqlc.arg(app_id)::text::uuid AND subject_user_id = sqlc.arg(user_id)::text::uuid;
+WHERE app_id = sqlc.arg(app_id)::text::uuid AND subject_user_id = sqlc.arg(user_id)::text::uuid
+  AND (cardinality(sqlc.arg(retained)::text[]) = 0 OR NOT (to_jsonb(sqlc.arg(retained)::text[]) @> (session_data->'granted_scope')));
 
 -- name: DeleteOAuthCodesForUser :exec
 DELETE FROM platform.oauth_codes WHERE subject_user_id = sqlc.arg(user_id)::text::uuid;
@@ -324,7 +347,8 @@ DELETE FROM platform.oauth_pkce WHERE app_id = sqlc.arg(app_id)::text::uuid;
 
 -- name: DeleteOAuthPKCEForAppUser :exec
 DELETE FROM platform.oauth_pkce
-WHERE app_id = sqlc.arg(app_id)::text::uuid AND subject_user_id = sqlc.arg(user_id)::text::uuid;
+WHERE app_id = sqlc.arg(app_id)::text::uuid AND subject_user_id = sqlc.arg(user_id)::text::uuid
+  AND (cardinality(sqlc.arg(retained)::text[]) = 0 OR NOT (to_jsonb(sqlc.arg(retained)::text[]) @> (session_data->'granted_scope')));
 
 -- name: DeleteOAuthPKCEForUser :exec
 DELETE FROM platform.oauth_pkce WHERE subject_user_id = sqlc.arg(user_id)::text::uuid;
@@ -363,9 +387,10 @@ SELECT
     t.scopes, t.session_data, t.expires_at, t.revoked_at,
     a.state AS app_state,
     (u.id IS NULL OR (u.status <> 'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())))::boolean AS subject_enabled,
-    (t.subject_user_id IS NULL OR EXISTS(
+    (t.scopes <@ a.allowed_scopes AND ((t.subject_user_id IS NULL AND t.session_data->>'subject' = '') OR EXISTS(
         SELECT FROM platform.oauth_user_grants g WHERE g.app_id = t.app_id AND g.user_id = t.subject_user_id
-    ))::boolean AS grant_active
+          AND g.pairwise_subject = t.session_data->>'subject' AND t.scopes <@ g.scopes
+    )))::boolean AS grant_active
 FROM platform.oauth_tokens t
 JOIN platform.oauth_apps a ON a.id = t.app_id
 LEFT JOIN identity.users u ON u.id = t.subject_user_id
@@ -426,25 +451,12 @@ WHERE app_id = sqlc.arg(app_id)::text::uuid
 
 -- name: RevokeOAuthTokensForAppUser :exec
 UPDATE platform.oauth_tokens SET revoked_at = coalesce(revoked_at, now())
-WHERE app_id = sqlc.arg(app_id)::text::uuid AND subject_user_id = sqlc.arg(user_id)::text::uuid AND revoked_at IS NULL;
+WHERE app_id = sqlc.arg(app_id)::text::uuid AND subject_user_id = sqlc.arg(user_id)::text::uuid AND revoked_at IS NULL
+  AND (cardinality(sqlc.arg(retained)::text[]) = 0 OR NOT (scopes <@ sqlc.arg(retained)::text[]));
 
 -- name: RevokeOAuthTokensForUser :exec
 UPDATE platform.oauth_tokens SET revoked_at = coalesce(revoked_at, now())
 WHERE subject_user_id = sqlc.arg(user_id)::text::uuid AND revoked_at IS NULL;
-
--- name: GetOpenProfileByID :one
-SELECT
-    id::text AS id,
-    username,
-    display_name,
-    CASE WHEN coalesce(privacy_settings->>'show_avatar', 'true') = 'true'
-         THEN CASE WHEN avatar_asset_id IS NOT NULL THEN '/api/v1/users/' || username || '/avatar' ELSE avatar_url END
-         ELSE '' END::text AS avatar_url,
-    preferred_school
-FROM identity.users
-WHERE id = sqlc.arg(id)::text::uuid
-  AND status <> 'disabled'
-  AND (closure_effective_at IS NULL OR closure_effective_at > now());
 
 -- name: ListOpenSchoolCourses :many
 SELECT
@@ -643,19 +655,27 @@ DELETE FROM platform.oauth_webhook_deliveries WHERE id IN (
     ORDER BY created_at ASC LIMIT 1000
 );
 
--- name: ConsumeAppDailyQuota :one
+-- name: ConsumeOAuthQuota :one
 WITH app AS (
-    SELECT id, daily_quota FROM platform.oauth_apps WHERE client_id = sqlc.arg(client_id)::text
+    SELECT id, daily_quota, rpm_limit FROM platform.oauth_apps
+    WHERE client_id = sqlc.arg(client_id)::text AND state = 'active'
 ), upserted AS (
-    INSERT INTO platform.oauth_daily_quotas(app_id, day, used)
-    SELECT id, current_date, 1 FROM app
+    INSERT INTO platform.oauth_daily_quotas AS q (app_id, day, used, rpm_minute, rpm_used)
+    SELECT id, current_date, 1, date_trunc('minute', statement_timestamp()), 1 FROM app
     ON CONFLICT (app_id, day) DO UPDATE
-    SET used = platform.oauth_daily_quotas.used + 1
-    WHERE platform.oauth_daily_quotas.used < (SELECT daily_quota FROM app)
+    SET used = q.used + 1,
+        rpm_used = CASE WHEN q.rpm_minute < excluded.rpm_minute THEN 1 ELSE q.rpm_used + 1 END,
+        rpm_minute = greatest(q.rpm_minute, excluded.rpm_minute)
+    WHERE q.used < (SELECT daily_quota FROM app)
+      AND (q.rpm_minute < excluded.rpm_minute OR q.rpm_used < (SELECT rpm_limit FROM app))
     RETURNING used
 )
-SELECT coalesce((SELECT used FROM upserted), -1)::int AS used,
-       coalesce((SELECT daily_quota FROM app), 0)::int AS daily_quota;
+SELECT EXISTS (SELECT FROM upserted)::boolean AS allowed,
+       CASE WHEN EXISTS (
+           SELECT FROM platform.oauth_daily_quotas q JOIN app ON app.id = q.app_id
+           WHERE q.day = current_date AND q.used >= app.daily_quota
+       ) THEN ceil(extract(epoch FROM (current_date + 1)::timestamptz - statement_timestamp()))
+         ELSE 60 - floor(extract(second FROM statement_timestamp())) END::int AS retry_after;
 
 -- name: UpdateAppDailyQuota :one
 UPDATE platform.oauth_apps
@@ -678,24 +698,31 @@ DELETE FROM platform.oauth_daily_quotas WHERE ctid = ANY(ARRAY(
 ));
 
 -- name: InsertDeletionNotice :exec
-INSERT INTO platform.oauth_deletion_notices(app_id, user_ref, reason)
-VALUES (sqlc.arg(app_id)::text::uuid, sqlc.arg(user_ref)::text, sqlc.arg(reason)::text);
+INSERT INTO platform.oauth_deletion_notices(app_id, user_ref, reason, scopes)
+VALUES (sqlc.arg(app_id)::text::uuid, sqlc.arg(user_ref)::text, 'grant_revoked', sqlc.arg(scopes)::text[]);
 
 -- name: InsertDeletionNoticesForUser :exec
-INSERT INTO platform.oauth_deletion_notices(app_id, user_ref, reason)
-SELECT g.app_id, sqlc.arg(user_ref)::text, 'account_closed'
+INSERT INTO platform.oauth_deletion_notices(app_id, user_ref, reason, scopes)
+SELECT g.app_id, g.pairwise_subject, 'account_closed', g.scopes
 FROM platform.oauth_user_grants g
 WHERE g.user_id = sqlc.arg(uid)::text::uuid;
 
 -- name: InsertDeletionNoticesForApp :exec
-INSERT INTO platform.oauth_deletion_notices(app_id, user_ref, reason)
-SELECT g.app_id, g.user_id::text, 'app_revoked'
+INSERT INTO platform.oauth_deletion_notices(app_id, user_ref, reason, scopes)
+SELECT g.app_id, g.pairwise_subject, 'app_revoked', g.scopes
 FROM platform.oauth_user_grants g
 WHERE g.app_id = sqlc.arg(app_id)::text::uuid;
 
+-- name: InsertRemovedScopeNotices :exec
+INSERT INTO platform.oauth_deletion_notices(app_id, user_ref, reason, scopes)
+SELECT g.app_id, g.pairwise_subject, 'grant_revoked',
+       ARRAY(SELECT s FROM unnest(g.scopes) AS s WHERE NOT (s = ANY(sqlc.arg(retained)::text[])))
+FROM platform.oauth_user_grants g
+WHERE g.app_id = sqlc.arg(app_id)::text::uuid AND NOT (g.scopes <@ sqlc.arg(retained)::text[]);
+
 -- name: ListAppDeletionNotices :many
 SELECT
-    id::text AS id, app_id::text AS app_id, user_ref, reason,
+    id::text AS id, app_id::text AS app_id, user_ref, reason, scopes,
     acknowledgement, ack_note, acknowledged_at, created_at
 FROM platform.oauth_deletion_notices
 WHERE app_id = sqlc.arg(app_id)::text::uuid
@@ -706,7 +733,7 @@ LIMIT sqlc.arg(page_size)::int;
 
 -- name: GetDeletionNoticeForApp :one
 SELECT
-    id::text AS id, app_id::text AS app_id, user_ref, reason,
+    id::text AS id, app_id::text AS app_id, user_ref, reason, scopes,
     acknowledgement, ack_note, acknowledged_at, created_at
 FROM platform.oauth_deletion_notices
 WHERE id = sqlc.arg(id)::text::uuid AND app_id = sqlc.arg(app_id)::text::uuid;
@@ -718,8 +745,12 @@ SET acknowledgement = sqlc.arg(acknowledgement)::text,
     acknowledged_at = now()
 WHERE id = sqlc.arg(id)::text::uuid
   AND app_id = sqlc.arg(app_id)::text::uuid
-  AND acknowledgement = 'pending'
-RETURNING id::text AS id, app_id::text AS app_id, user_ref, reason,
+  AND CASE sqlc.arg(acknowledgement)::text
+      WHEN 'received' THEN acknowledgement = 'pending'
+      WHEN 'retention_exception' THEN acknowledgement = 'received'
+      WHEN 'deleted' THEN acknowledgement IN ('pending','received','retention_exception')
+      ELSE false END
+RETURNING id::text AS id, app_id::text AS app_id, user_ref, reason, scopes,
     acknowledgement, ack_note, acknowledged_at, created_at;
 
 -- name: ListOverdueNoticeApps :many

@@ -55,11 +55,8 @@ type AuthorizeDecisionResult struct {
 }
 
 type OpenProfile struct {
-	ID              string `json:"id" format:"uuid"`
-	Username        string `json:"username"`
-	DisplayName     string `json:"display_name"`
-	AvatarURL       string `json:"avatar_url"`
-	PreferredSchool string `json:"preferred_school"`
+	Sub         string `json:"sub"`
+	DisplayName string `json:"display_name,omitempty"`
 }
 
 type OpenCourse struct {
@@ -134,27 +131,6 @@ type OpenReview struct {
 type OpenReviewPage struct {
 	Items      []OpenReview `json:"items" nullable:"false"`
 	NextCursor string       `json:"next_cursor,omitempty"`
-}
-
-type DeletionNotice struct {
-	ID              string     `json:"id" format:"uuid"`
-	AppID           string     `json:"app_id" format:"uuid"`
-	UserRef         string     `json:"user_ref"`
-	Reason          string     `json:"reason"`
-	Acknowledgement string     `json:"acknowledgement" enum:"pending,deleted,retention_exception"`
-	AckNote         string     `json:"ack_note"`
-	AcknowledgedAt  *time.Time `json:"acknowledged_at,omitempty"`
-	CreatedAt       time.Time  `json:"created_at"`
-}
-
-type DeletionNoticePage struct {
-	Items      []DeletionNotice `json:"items" nullable:"false"`
-	NextCursor string           `json:"next_cursor,omitempty"`
-}
-
-type AcknowledgeNoticeBody struct {
-	Acknowledgement string `json:"acknowledgement" enum:"deleted,retention_exception"`
-	AckNote         string `json:"ack_note,omitempty" maxLength:"500"`
 }
 
 func oauthErrorSchema() *huma.Schema {
@@ -263,7 +239,6 @@ func oauthIntrospectOp() huma.Operation {
 						"scope":      {Type: huma.TypeString},
 						"client_id":  {Type: huma.TypeString},
 						"sub":        {Type: huma.TypeString},
-						"username":   {Type: huma.TypeString},
 						"token_type": {Type: huma.TypeString},
 						"exp":        {Type: huma.TypeInteger},
 						"iat":        {Type: huma.TypeInteger},
@@ -323,7 +298,12 @@ func mapOAuthError(err error) error {
 	return err
 }
 
-func (e *Extension) introspectBearerTx(ctx context.Context, tx pgx.Tx, authHeader, requiredScope string) (fosite.AccessRequester, error) {
+type openBearer struct {
+	app.OpenBearerContext
+	principal app.Principal
+}
+
+func (e *Extension) introspectBearerTx(ctx context.Context, tx pgx.Tx, authHeader, requiredScope string) (*openBearer, error) {
 	token := extractBearerToken(authHeader)
 	if token == "" {
 		return nil, app.NewError(401, "unauthorized", "Bearer token required")
@@ -338,21 +318,76 @@ func (e *Extension) introspectBearerTx(ctx context.Context, tx pgx.Tx, authHeade
 	}
 	txCtx := withTx(ctx, tx)
 	sess := &fosite.DefaultSession{}
-	_, ar, err := e.provider.IntrospectToken(txCtx, token, fosite.AccessToken, sess, requiredScope)
+	use, ar, err := e.provider.IntrospectToken(txCtx, token, fosite.AccessToken, sess, requiredScope)
 	if err != nil {
 		if errors.Is(err, fosite.ErrInvalidScope) {
 			return nil, app.Forbidden()
 		}
 		return nil, app.NewError(401, "unauthorized", "Invalid or expired access token")
 	}
-	quota, qerr := q.ConsumeAppDailyQuota(ctx, ar.GetClient().GetID())
-	if qerr != nil {
-		return nil, app.TransientError(ctx, "openPlatformQuota", qerr)
+	client, ok := ar.GetClient().(*oauthClient)
+	if use != fosite.AccessToken || !ok {
+		return nil, app.NewError(401, "unauthorized", "Access token required")
 	}
-	if quota.Used < 0 {
-		return nil, app.NewError(429, "rate_limited", "Daily API quota exceeded")
+	bearer := &openBearer{OpenBearerContext: app.OpenBearerContext{
+		AppID:           client.appID,
+		ClientID:        client.GetID(),
+		PairwiseSubject: ar.GetSession().GetSubject(),
+		Scopes:          ar.GetGrantedScopes(),
+	}}
+	if bearer.PairwiseSubject != "" {
+		user, err := resolveSubject(ctx, q, bearer.AppID, bearer.PairwiseSubject, bearer.Scopes)
+		if errors.Is(err, fosite.ErrNotFound) {
+			return nil, app.NewError(401, "unauthorized", "User grant unavailable")
+		}
+		if err != nil {
+			return nil, app.TransientError(ctx, "openPlatformSubject", err)
+		}
+		bearer.SubjectUserID = user.UserID
+		bearer.principal = app.Principal{ID: user.UserID, Username: user.Username, DisplayName: user.DisplayName}
 	}
-	return ar, nil
+	quota, err := q.ConsumeOAuthQuota(ctx, bearer.ClientID)
+	if err != nil {
+		return nil, app.TransientError(ctx, "openPlatformQuota", err)
+	}
+	if !quota.Allowed {
+		problem := app.NewError(429, "rate_limited", "Application API quota exceeded")
+		problem.Headers.Set("Retry-After", strconv.Itoa(max(1, int(quota.RetryAfter))))
+		return nil, problem
+	}
+	return bearer, nil
+}
+
+func (e *Extension) schoolBearerTx(ctx context.Context, tx pgx.Tx, authHeader, scope, school, operation string) (*openBearer, error) {
+	bearer, err := e.introspectBearerTx(ctx, tx, authHeader, scope)
+	if err != nil {
+		return nil, err
+	}
+	exists, err := sqlc.New(tx).ActiveSchoolExists(ctx, school)
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, app.NotFound()
+	}
+	actions := []string{"content.enter"}
+	if scope == "public_reviews:read" {
+		actions = append(actions, "read_full")
+	}
+	for _, action := range actions {
+		in := app.EligibilityInput{Action: action, School: school, Principal: bearer.principal, Operation: operation}
+		if bearer.SubjectUserID == "" {
+			// Only an affirmative decision for an empty principal establishes
+			// public access. Never substitute the developer or a browser user.
+			decision, err := e.api.EvaluateEligibility(ctx, in)
+			if err != nil || !decision.Allowed {
+				return nil, app.Forbidden()
+			}
+		} else if problem := e.api.CheckEligibility(ctx, in); problem != nil {
+			return nil, problem
+		}
+	}
+	return bearer, nil
 }
 
 func (e *Extension) authenticateConfidentialClient(ctx context.Context, q *sqlc.Queries, authHeader string) (sqlc.GetOAuthAppByClientIDRow, error) {
@@ -477,7 +512,6 @@ func (e *Extension) registerOAuth(a *app.API) {
 		Body AuthorizeDecisionBody
 	}) (*out[AuthorizeDecisionResult], error) {
 		uid := app.Current(ctx).ID
-		cur := app.Current(ctx)
 		var redirectTo string
 		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
 			if err := app.LockUserInTx(ctx, tx, uid, app.UserActiveOnly); err != nil {
@@ -564,16 +598,16 @@ func (e *Extension) registerOAuth(a *app.API) {
 			} else if !errors.Is(gerr, pgx.ErrNoRows) {
 				return gerr
 			}
-			if err := q.UpsertOAuthUserGrant(ctx, sqlc.UpsertOAuthUserGrantParams{
+			sub, err := q.UpsertOAuthUserGrant(ctx, sqlc.UpsertOAuthUserGrantParams{
 				AppID:  lockedApp.ID,
 				UserID: uid,
 				Scopes: merged,
-			}); err != nil {
+			})
+			if err != nil {
 				return err
 			}
 			sess := &fosite.DefaultSession{
-				Subject:  uid,
-				Username: cur.Username,
+				Subject: sub,
 				ExpiresAt: map[fosite.TokenType]time.Time{
 					fosite.AuthorizeCode: time.Now().UTC().Add(5 * time.Minute),
 				},
@@ -696,23 +730,14 @@ func (e *Extension) registerOAuth(a *app.API) {
 			if err != nil {
 				return err
 			}
-			sub := ar.GetSession().GetSubject()
-			if sub == "" {
+			if ar.PairwiseSubject == "" {
 				return app.Forbidden()
 			}
-			row, err := sqlc.New(tx).GetOpenProfileByID(ctx, sub)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return app.NewError(401, "unauthorized", "User account unavailable")
-			}
-			if err != nil {
-				return err
-			}
-			profile = OpenProfile{
-				ID:              row.ID,
-				Username:        row.Username,
-				DisplayName:     row.DisplayName,
-				AvatarURL:       row.AvatarUrl,
-				PreferredSchool: row.PreferredSchool,
+			profile.Sub = ar.PairwiseSubject
+			// A default display name can itself contain the global login.
+			name := strings.ToLower(ar.principal.DisplayName)
+			if !strings.Contains(name, strings.ToLower(ar.principal.Username)) && !strings.Contains(name, ar.SubjectUserID) {
+				profile.DisplayName = ar.principal.DisplayName
 			}
 			return nil
 		})
@@ -728,14 +753,14 @@ func (e *Extension) registerOAuth(a *app.API) {
 	}) (*out[OpenCoursePage], error) {
 		var page OpenCoursePage
 		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
-			ar, err := e.introspectBearerTx(ctx, tx, in.Authorization, "catalog:read")
+			ar, err := e.schoolBearerTx(ctx, tx, in.Authorization, "catalog:read", in.School, "openSchoolCourses")
 			if err != nil {
 				return err
 			}
 			codec := app.Codec[string]{
 				Key:      []byte(a.Config().CursorKey),
 				MaxBytes: 256,
-				Scope:    fmt.Sprintf("open.courses:%s:%s:%d", ar.GetClient().GetID(), in.School, in.Limit),
+				Scope:    fmt.Sprintf("open.courses:%s:%s:%d", ar.ClientID, in.School, in.Limit),
 			}
 			var lastID string
 			if in.Cursor != "" {
@@ -744,13 +769,6 @@ func (e *Extension) registerOAuth(a *app.API) {
 				}
 			}
 			q := sqlc.New(tx)
-			exists, err := q.ActiveSchoolExists(ctx, in.School)
-			if err != nil {
-				return err
-			}
-			if !exists {
-				return pgx.ErrNoRows
-			}
 			rows, err := q.ListOpenSchoolCourses(ctx, sqlc.ListOpenSchoolCoursesParams{
 				School:   in.School,
 				LastID:   lastID,
@@ -800,14 +818,14 @@ func (e *Extension) registerOAuth(a *app.API) {
 		}
 		var page OpenGroupPage
 		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
-			ar, err := e.introspectBearerTx(ctx, tx, in.Authorization, "groups:read")
+			ar, err := e.schoolBearerTx(ctx, tx, in.Authorization, "groups:read", in.School, "openSchoolGroups")
 			if err != nil {
 				return err
 			}
 			codec := app.Codec[timePos]{
 				Key:      []byte(a.Config().CursorKey),
 				MaxBytes: 256,
-				Scope:    fmt.Sprintf("open.groups:%s:%s:%d", ar.GetClient().GetID(), in.School, in.Limit),
+				Scope:    fmt.Sprintf("open.groups:%s:%s:%d", ar.ClientID, in.School, in.Limit),
 			}
 			var pos timePos
 			if in.Cursor != "" {
@@ -816,13 +834,6 @@ func (e *Extension) registerOAuth(a *app.API) {
 				}
 			}
 			q := sqlc.New(tx)
-			exists, err := q.ActiveSchoolExists(ctx, in.School)
-			if err != nil {
-				return err
-			}
-			if !exists {
-				return pgx.ErrNoRows
-			}
 			rows, err := q.ListOpenSchoolGroups(ctx, sqlc.ListOpenSchoolGroupsParams{
 				School:   in.School,
 				LastID:   pos.ID,
@@ -868,14 +879,14 @@ func (e *Extension) registerOAuth(a *app.API) {
 	}) (*out[OpenTeacherPage], error) {
 		var page OpenTeacherPage
 		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
-			ar, err := e.introspectBearerTx(ctx, tx, in.Authorization, "catalog:read")
+			ar, err := e.schoolBearerTx(ctx, tx, in.Authorization, "catalog:read", in.School, "openSchoolTeachers")
 			if err != nil {
 				return err
 			}
 			codec := app.Codec[string]{
 				Key:      []byte(a.Config().CursorKey),
 				MaxBytes: 256,
-				Scope:    fmt.Sprintf("open.teachers:%s:%s:%d", ar.GetClient().GetID(), in.School, in.Limit),
+				Scope:    fmt.Sprintf("open.teachers:%s:%s:%d", ar.ClientID, in.School, in.Limit),
 			}
 			var lastID string
 			if in.Cursor != "" {
@@ -884,13 +895,6 @@ func (e *Extension) registerOAuth(a *app.API) {
 				}
 			}
 			q := sqlc.New(tx)
-			exists, err := q.ActiveSchoolExists(ctx, in.School)
-			if err != nil {
-				return err
-			}
-			if !exists {
-				return pgx.ErrNoRows
-			}
 			rows, err := q.ListOpenSchoolTeachers(ctx, sqlc.ListOpenSchoolTeachersParams{
 				School:   in.School,
 				LastID:   lastID,
@@ -928,14 +932,14 @@ func (e *Extension) registerOAuth(a *app.API) {
 	}) (*out[OpenReviewPage], error) {
 		var page OpenReviewPage
 		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
-			ar, err := e.introspectBearerTx(ctx, tx, in.Authorization, "public_reviews:read")
+			ar, err := e.schoolBearerTx(ctx, tx, in.Authorization, "public_reviews:read", in.School, "openSchoolReviews")
 			if err != nil {
 				return err
 			}
 			codec := app.Codec[string]{
 				Key:      []byte(a.Config().CursorKey),
 				MaxBytes: 256,
-				Scope:    fmt.Sprintf("open.reviews:%s:%s:%d", ar.GetClient().GetID(), in.School, in.Limit),
+				Scope:    fmt.Sprintf("open.reviews:%s:%s:%d", ar.ClientID, in.School, in.Limit),
 			}
 			var lastID string
 			if in.Cursor != "" {
@@ -944,13 +948,6 @@ func (e *Extension) registerOAuth(a *app.API) {
 				}
 			}
 			q := sqlc.New(tx)
-			exists, err := q.ActiveSchoolExists(ctx, in.School)
-			if err != nil {
-				return err
-			}
-			if !exists {
-				return pgx.ErrNoRows
-			}
 			rows, err := q.ListOpenSchoolReviews(ctx, sqlc.ListOpenSchoolReviewsParams{
 				School:   in.School,
 				LastID:   lastID,
@@ -997,143 +994,15 @@ func (e *Extension) registerOAuth(a *app.API) {
 		return reply(page, err)
 	})
 
-	// Confidential client authenticated Open API: data deletion notices.
-	app.Register(a, op("GET", "/api/v1/open/notices", "listOpenDeletionNotices"), oauthPublic, func(ctx context.Context, in *struct {
-		Authorization string `header:"Authorization"`
-		Status        string `query:"status" enum:"pending,deleted,retention_exception"`
-		Cursor        string `query:"cursor" maxLength:"4096"`
-		Limit         int32  `query:"limit" default:"20" minimum:"1" maximum:"100"`
-	}) (*out[DeletionNoticePage], error) {
-		var page DeletionNoticePage
-		err := pgx.BeginTxFunc(ctx, a.Pool(), readOnlySnapshot, func(tx pgx.Tx) error {
-			q := sqlc.New(tx)
-			appRow, err := e.authenticateConfidentialClient(ctx, q, in.Authorization)
-			if err != nil {
-				return err
-			}
-			codec := app.Codec[appCursor]{
-				Key:      []byte(a.Config().CursorKey),
-				MaxBytes: 256,
-				Scope:    timeCursorScope("open.notices", appRow.ID, in.Status, strconv.Itoa(int(in.Limit))),
-			}
-			var pos appCursor
-			if in.Cursor != "" {
-				if pos, err = codec.Decode(in.Cursor); err != nil {
-					return err
-				}
-			}
-			rows, err := q.ListAppDeletionNotices(ctx, sqlc.ListAppDeletionNoticesParams{
-				AppID:    appRow.ID,
-				Status:   in.Status,
-				LastID:   pos.ID,
-				LastTime: pgtype.Timestamptz{Time: pos.At, Valid: pos.ID != ""},
-				PageSize: in.Limit + 1,
-			})
-			if err != nil {
-				return err
-			}
-			page.Items = make([]DeletionNotice, 0, min(len(rows), int(in.Limit)))
-			for i, r := range rows {
-				if i == int(in.Limit) {
-					prev := rows[i-1]
-					page.NextCursor, err = codec.Encode(appCursor{At: prev.CreatedAt.Time, ID: prev.ID})
-					return err
-				}
-				item := DeletionNotice{
-					ID:              r.ID,
-					AppID:           r.AppID,
-					UserRef:         r.UserRef,
-					Reason:          r.Reason,
-					Acknowledgement: r.Acknowledgement,
-					AckNote:         r.AckNote,
-					CreatedAt:       r.CreatedAt.Time,
-				}
-				if r.AcknowledgedAt.Valid {
-					t := r.AcknowledgedAt.Time
-					item.AcknowledgedAt = &t
-				}
-				page.Items = append(page.Items, item)
-			}
-			return nil
-		})
-		return reply(page, err)
-	})
+	e.registerDeletionNotices(a, memberPolicy, oauthPublic)
 
-	app.Register(a, op("POST", "/api/v1/open/notices/{id}/acknowledge", "acknowledgeOpenDeletionNotice"), oauthPublic, func(ctx context.Context, in *struct {
-		app.ResourceID
-		Authorization string `header:"Authorization"`
-		Body          AcknowledgeNoticeBody
-	}) (*out[DeletionNotice], error) {
-		var notice DeletionNotice
-		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
-			q := sqlc.New(tx)
-			appRow, err := e.authenticateConfidentialClient(ctx, q, in.Authorization)
-			if err != nil {
-				return err
-			}
-			existing, err := q.GetDeletionNoticeForApp(ctx, sqlc.GetDeletionNoticeForAppParams{
-				ID:    in.ID,
-				AppID: appRow.ID,
-			})
-			if errors.Is(err, pgx.ErrNoRows) {
-				return app.NotFound()
-			}
-			if err != nil {
-				return err
-			}
-			if existing.Acknowledgement != "pending" {
-				return app.Conflict()
-			}
-			ackRow, err := q.AcknowledgeDeletionNotice(ctx, sqlc.AcknowledgeDeletionNoticeParams{
-				ID:              in.ID,
-				AppID:           appRow.ID,
-				Acknowledgement: in.Body.Acknowledgement,
-				AckNote:         strings.TrimSpace(in.Body.AckNote),
-			})
-			if errors.Is(err, pgx.ErrNoRows) {
-				return app.Conflict()
-			}
-			if err != nil {
-				return err
-			}
-			notice = DeletionNotice{
-				ID:              ackRow.ID,
-				AppID:           ackRow.AppID,
-				UserRef:         ackRow.UserRef,
-				Reason:          ackRow.Reason,
-				Acknowledgement: ackRow.Acknowledgement,
-				AckNote:         ackRow.AckNote,
-				CreatedAt:       ackRow.CreatedAt.Time,
-			}
-			if ackRow.AcknowledgedAt.Valid {
-				t := ackRow.AcknowledgedAt.Time
-				notice.AcknowledgedAt = &t
-			}
-			return nil
-		})
-		return reply(notice, err)
-	})
-
-	// Register extension-provided Open Data routes with shared Bearer + daily quota validation.
+	// Register extension-provided Open Data routes with shared bearer and quota validation.
 	requireBearer := func(ctx context.Context, tx pgx.Tx, authHeader, scope string) (app.OpenBearerContext, error) {
 		ar, err := e.introspectBearerTx(ctx, tx, authHeader, scope)
 		if err != nil {
 			return app.OpenBearerContext{}, err
 		}
-		appID := ""
-		if oc, ok := ar.GetClient().(*oauthClient); ok {
-			appID = oc.appID
-		}
-		sub := ""
-		if sess := ar.GetSession(); sess != nil {
-			sub = sess.GetSubject()
-		}
-		return app.OpenBearerContext{
-			AppID:         appID,
-			ClientID:      ar.GetClient().GetID(),
-			SubjectUserID: sub,
-			Scopes:        []string(ar.GetGrantedScopes()),
-		}, nil
+		return ar.OpenBearerContext, nil
 	}
 	for _, provider := range a.OpenDataProviders() {
 		provider.RegisterOpenRoutes(a, requireBearer)

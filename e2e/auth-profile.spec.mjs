@@ -180,10 +180,29 @@ test('Web • OIDC code flow, consent, private and public profile, closure', asy
   await page.locator('.shortcuts a[href="/me"]').click()
   await expect(page).toHaveURL(web + '/me')
   await page.locator('.profile-head a[href="/me/profile"]').click()
+  await expect(field(page, 'username')).toHaveValue('alice_stu')
+  const initial = await (await page.request.get(web + '/api/v1/profile/me')).json()
+  expect(initial.profile_revision).toEqual(expect.any(Number))
+  const remote = await writeFixture(page, web, 'patch', 'profile/me', {
+    expected_revision: initial.profile_revision, bio: 'Changed on another device',
+  })
+  expect(remote.profile_revision).toBeGreaterThan(initial.profile_revision)
+  // The first name is available. Only the stale revision can cause this conflict.
+  await field(page, 'username').fill('alice_other')
+  const stale = response(page, 'PATCH', 'profile/me')
+  const reload = response(page, 'GET', 'profile/me')
+  await button(page, 'Save').click()
+  const rejected = await stale
+  expect(rejected.status()).toBe(409)
+  expect(await (await reload).json()).toMatchObject({ profile_revision: remote.profile_revision })
+  await expect(page.getByRole('alert')).toContainText('Data changed')
+  await expect(field(page, 'bio')).toHaveValue(remote.bio)
+  await expect(field(page, 'username')).toHaveValue('alice_other')
   await field(page, 'username').fill('member')
   const conflict = response(page, 'PATCH', 'profile/me')
   await button(page, 'Save').click()
-  expect((await conflict).status()).toBe(409)
+  const duplicate = await conflict
+  expect(duplicate.status()).toBe(409)
   await expect(page.getByRole('alert')).toContainText('taken')
   await field(page, 'username').fill('alice_stu')
   await field(page, 'display_name').fill('Alice A.')
@@ -196,7 +215,12 @@ test('Web • OIDC code flow, consent, private and public profile, closure', asy
   await field(page, 'preferred_school').fill('East')
   await field(page, 'preferred_locale').click()
   await page.locator('[role=option][lang="fr-FR"]').click()
+  const savedProfile = response(page, 'PATCH', 'profile/me')
   await button(page, 'Save').click()
+  const saved = await savedProfile
+  expect(saved.status()).toBe(200)
+  const latest = await saved.json()
+  expect(latest.profile_revision).toBeGreaterThan(remote.profile_revision)
   await expect(page.getByRole('status')).toHaveText('Profile saved')
   await expect(page.locator('.me .card').first()).toBeVisible()
   await expect(page.locator('.check.switch').first()).toBeVisible()
@@ -205,7 +229,10 @@ test('Web • OIDC code flow, consent, private and public profile, closure', asy
   await field(page, 'bio').fill('Draft during visibility change')
   const privacy = response(page, 'PATCH', 'profile/me')
   await page.getByTestId('show_avatar').click()
-  expect(await (await privacy).json()).toMatchObject({
+  const visibility = await privacy
+  const afterPrivacy = await visibility.json()
+  expect(afterPrivacy.profile_revision).toBeGreaterThan(latest.profile_revision)
+  expect(afterPrivacy).toMatchObject({
     bio: 'Field notes',
     privacy_settings: { show_avatar: false, show_school: true, show_bio: true },
   })

@@ -1,0 +1,10 @@
+#reading-box {
+  height: 50vh;
+  background: var(--bg);
+  border-radius: var(--radius);
+}
+#reading-body {
+  padding: 20rpx;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}

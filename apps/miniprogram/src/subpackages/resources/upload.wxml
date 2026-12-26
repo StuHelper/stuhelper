@@ -13,7 +13,14 @@
         <text class="title">{{msg['resources.category']}}</text>
         <t-radio-group value="{{form.category}}" options="{{model.categories}}" data-field="category" bind:change="change"/>
         <text class="title">{{msg['resources.origin']}}</text>
-        <t-radio-group value="{{form.origin}}" options="{{model.origins}}" data-field="origin" bind:change="change"/>
+        <t-radio-group value="{{form.origin}}" options="{{model.origins}}" data-field="origin" data-action="changeOrigin" bind:change="change"/>
+        <block wx:if="{{form.origin==='original'}}">
+          <block wx:if="{{model.license}}">
+            <t-button size="small" data-route="legalReading" data-slug="{{model.license.slug}}" bind:tap="link">{{msg['legal.readFull']}} · {{model.version}}</t-button>
+            <t-checkbox label="{{model.agreement}}" checked="{{flags.accepted}}" data-field="accepted" bind:change="change"/>
+          </block>
+          <text wx:else>{{msg['resources.uploadLicenseUnavailable']}}</text>
+        </block>
         <block wx:if="{{form.origin==='known'}}">
           <t-form-item name="author" label="{{msg['resources.author']}}"><t-input value="{{form.author}}" data-field="author" bind:change="change"/></t-form-item>
           <t-form-item name="source" label="{{msg['resources.source']}}"><t-input value="{{form.source}}" data-field="source" bind:change="change"/></t-form-item>
@@ -25,7 +32,7 @@
       <t-button data-action="choose" bind:tap="act" size="small">{{msg['resources.files']}}</t-button>
       <text wx:for="{{model.files}}" wx:key="*this">{{item}}</text>
       <t-progress percentage="{{model.progress || 0}}"/>
-      <t-button data-action="submit" bind:tap="act" size="small" theme="primary" disabled="{{!model.files.length}}">{{msg['common.submit']}}</t-button>
+      <t-button data-action="submit" bind:tap="act" size="small" theme="primary" disabled="{{!model.files.length || (form.origin==='original' && (!model.license || !flags.accepted))}}">{{msg['common.submit']}}</t-button>
     </view>
     <include src="../../components/feedback.wxml"/>
   </view>

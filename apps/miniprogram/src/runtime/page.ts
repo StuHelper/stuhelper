@@ -28,15 +28,19 @@ export const violations = () =>
 export const options = (prefix: string, values: readonly string[]) =>
   values.map((value) => ({ value, label: t(prefix + value) }))
 
-function view(query: Params, render: (data: Data) => void) {
+function view(
+  query: Params,
+  render: (data: Data, ready?: () => void) => void,
+  select: () => WechatMiniprogram.SelectorQuery,
+) {
   const controller = new AbortController()
   const signal = controller.signal
   const files = new PreviewFiles()
   const form: Fields = {}
   const flags: Record<string, boolean> = {}
-  const set = (data: Data) => {
+  const set = (data: Data, ready?: () => void) => {
     signal.throwIfAborted()
-    render(data)
+    render(data, ready)
   }
   const fill = (fields: Fields = {}, checks: Record<string, boolean> = {}) => {
     Object.assign(form, fields)
@@ -48,6 +52,7 @@ function view(query: Params, render: (data: Data) => void) {
     form,
     flags,
     set,
+    select,
     fill,
     files,
     signal,
@@ -122,7 +127,9 @@ interface Binding {
   start(): void
   reset(): void
   perform(name: string, data?: Params): Promise<void>
-  setData(data: Data): void
+  reading?: boolean
+  createSelectorQuery?(): WechatMiniprogram.SelectorQuery
+  setData(data: Data, ready?: () => void): void
 }
 const blank = () => ({
   model: {},
@@ -149,6 +156,7 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers) {
       this.query = Object.fromEntries(Object.entries(query).map(([k, v]) => [k, safeDecode(v)]))
     },
     onShow(this: Binding) {
+      this.reading = false
       if (this.context?.viewing) this.context.files.clear()
       if (this.unsubscribe) return
       this.unsubscribe = onClear((reason) => {
@@ -185,7 +193,7 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers) {
       this.start()
     },
     onHide(this: Binding) {
-      if (this.context?.viewing || this.context?.picking) return
+      if (this.reading || this.context?.viewing || this.context?.picking) return
       detach(this)
     },
     onUnload(this: Binding) {
@@ -193,6 +201,7 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers) {
       detach(this)
     },
     reset(this: Binding) {
+      this.reading = false
       this.context?.clear()
       this.context = this.handlers = this.pending = this.model = this.errorAction = undefined
       this.busy = false
@@ -202,16 +211,20 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers) {
       this.reset()
       const model: Data = {}
       this.model = model
-      const v = view(this.query, (patch) => {
-        const { form, flags, ...data } = patch
-        Object.assign(model, data)
-        this.setData(form ? { form, flags } : { model })
-      })
+      const v = view(
+        this.query,
+        (patch, ready) => {
+          const { form, flags, ...data } = patch
+          Object.assign(model, data)
+          this.setData(form ? { form, flags } : { model }, ready)
+        },
+        () => this.createSelectorQuery?.() ?? wx.createSelectorQuery(),
+      )
       this.context = v
       void ready.then(() => {
         if (v.signal.aborted) return
         v.school = v.query.school || session.school
-        if (session.principal?.consent_required && name !== 'consent')
+        if (session.principal?.consent_required && name !== 'consent' && name !== 'legalReading')
           return go('consent', {}, true)
         if (!allowed(name)) {
           if (!session.principal) go('auth', {}, true)
@@ -239,14 +252,19 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers) {
         await this.handlers[action](data)
       } catch (e) {
         const renderError = (error: unknown, active?: boolean) => {
-          const rawAction =
-            error instanceof HttpError
-              ? resolveExtensionHttpError(error, {
-                  school: v.school,
-                  route: name,
-                  query: v.query,
-                })
-              : undefined
+          let rawAction: MiniProgramErrorAction | undefined
+          if (error instanceof HttpError) {
+            const slug = error.meta?.readingSlug
+            if (error.code === 'reading_required' && slug) {
+              rawAction = { route: 'legalReading', params: { slug }, label: 'legal.readFull' }
+            } else {
+              rawAction = resolveExtensionHttpError(error, {
+                school: v.school,
+                route: name,
+                query: v.query,
+              })
+            }
+          }
           const resolved = rawAction
             ? {
                 ...rawAction,
@@ -267,6 +285,12 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers) {
           if (this.unsubscribe && !this.context && e instanceof HttpError && e.status === 403) {
             renderError(e, true)
           }
+          return
+        }
+        if (name === 'editor' && e instanceof HttpError && e.code === 'reading_required') {
+          // Keep the review mounted below the reader. Session cleanup still applies.
+          this.reading = true
+          go('legalReading', { slug: e.meta?.readingSlug || 'review-faq', school: v.school })
           return
         }
         if (e instanceof HttpError && e.status === 409 && this.handlers?.conflict) {
@@ -326,6 +350,7 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers) {
     link(this: Binding, e: Event) {
       const { route, kind, code, ...params } = e.currentTarget.dataset
       const school = params.school || this.context?.school || session.school
+      if (name === 'upload' && route === 'legalReading') this.reading = true
       if (route)
         go(route, { ...params, school, ...(kind ? { kind } : {}), ...(code ? { code } : {}) })
       else openTarget(kind, code, school)

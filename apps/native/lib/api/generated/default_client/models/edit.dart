@@ -2,6 +2,7 @@
 
 import 'package:json_annotation/json_annotation.dart';
 
+import 'edit_access.dart';
 import 'edit_origin_kind.dart';
 
 part 'edit.g.dart';
@@ -9,6 +10,7 @@ part 'edit.g.dart';
 @JsonSerializable(explicitToJson: true, includeIfNull: true, disallowUnrecognizedKeys: true)
 class Edit {
   const Edit({
+    this.access,
     this.attributes,
     required this.categoryId,
     required this.courseId,
@@ -23,9 +25,19 @@ class Edit {
     this.teacherId,
     this.termId,
     required this.title,
+    this.uploadLicenseDigest,
+    this.uploadLicenseVersion,
   });
 
   factory Edit.fromJson(Map<String, Object?> json) => _$EditFromJson(json);
+
+  @JsonKey(
+    disallowNullValue: true,
+    includeIfNull: false,
+    fromJson: Edit._read_access,
+    toJson: Edit._write_access,
+  )
+  final EditAccess? access;
 
   @JsonKey(disallowNullValue: true, includeIfNull: false)
   final Map<String, Object?>? attributes;
@@ -74,6 +86,17 @@ class Edit {
 
   @JsonKey(required: true, disallowNullValue: true)
   final String title;
+
+  @JsonKey(name: "upload_license_digest", disallowNullValue: true, includeIfNull: false)
+  final String? uploadLicenseDigest;
+
+  @JsonKey(name: "upload_license_version", disallowNullValue: true, includeIfNull: false)
+  final String? uploadLicenseVersion;
+
+  static EditAccess? _read_access(Object? value) =>
+      value == null ? null : EditAccess.fromJson(value);
+
+  static Object? _write_access(EditAccess? value) => value?.toJson();
 
   static EditOriginKind _read_originKind(Object? value) => EditOriginKind.fromJson(value);
 

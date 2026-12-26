@@ -18,8 +18,12 @@ SET acknowledgement = $1::text,
     acknowledged_at = now()
 WHERE id = $3::text::uuid
   AND app_id = $4::text::uuid
-  AND acknowledgement = 'pending'
-RETURNING id::text AS id, app_id::text AS app_id, user_ref, reason,
+  AND CASE $1::text
+      WHEN 'received' THEN acknowledgement = 'pending'
+      WHEN 'retention_exception' THEN acknowledgement = 'received'
+      WHEN 'deleted' THEN acknowledgement IN ('pending','received','retention_exception')
+      ELSE false END
+RETURNING id::text AS id, app_id::text AS app_id, user_ref, reason, scopes,
     acknowledgement, ack_note, acknowledged_at, created_at
 `
 
@@ -35,6 +39,7 @@ type AcknowledgeDeletionNoticeRow struct {
 	AppID           string             `json:"app_id"`
 	UserRef         string             `json:"user_ref"`
 	Reason          string             `json:"reason"`
+	Scopes          []string           `json:"scopes"`
 	Acknowledgement string             `json:"acknowledgement"`
 	AckNote         string             `json:"ack_note"`
 	AcknowledgedAt  pgtype.Timestamptz `json:"acknowledged_at"`
@@ -54,6 +59,7 @@ func (q *Queries) AcknowledgeDeletionNotice(ctx context.Context, arg Acknowledge
 		&i.AppID,
 		&i.UserRef,
 		&i.Reason,
+		&i.Scopes,
 		&i.Acknowledgement,
 		&i.AckNote,
 		&i.AcknowledgedAt,
@@ -88,30 +94,38 @@ func (q *Queries) ClaimOAuthPKCEChallenge(ctx context.Context, arg ClaimOAuthPKC
 	return result.RowsAffected(), nil
 }
 
-const consumeAppDailyQuota = `-- name: ConsumeAppDailyQuota :one
+const consumeOAuthQuota = `-- name: ConsumeOAuthQuota :one
 WITH app AS (
-    SELECT id, daily_quota FROM platform.oauth_apps WHERE client_id = $1::text
+    SELECT id, daily_quota, rpm_limit FROM platform.oauth_apps
+    WHERE client_id = $1::text AND state = 'active'
 ), upserted AS (
-    INSERT INTO platform.oauth_daily_quotas(app_id, day, used)
-    SELECT id, current_date, 1 FROM app
+    INSERT INTO platform.oauth_daily_quotas AS q (app_id, day, used, rpm_minute, rpm_used)
+    SELECT id, current_date, 1, date_trunc('minute', statement_timestamp()), 1 FROM app
     ON CONFLICT (app_id, day) DO UPDATE
-    SET used = platform.oauth_daily_quotas.used + 1
-    WHERE platform.oauth_daily_quotas.used < (SELECT daily_quota FROM app)
+    SET used = q.used + 1,
+        rpm_used = CASE WHEN q.rpm_minute < excluded.rpm_minute THEN 1 ELSE q.rpm_used + 1 END,
+        rpm_minute = greatest(q.rpm_minute, excluded.rpm_minute)
+    WHERE q.used < (SELECT daily_quota FROM app)
+      AND (q.rpm_minute < excluded.rpm_minute OR q.rpm_used < (SELECT rpm_limit FROM app))
     RETURNING used
 )
-SELECT coalesce((SELECT used FROM upserted), -1)::int AS used,
-       coalesce((SELECT daily_quota FROM app), 0)::int AS daily_quota
+SELECT EXISTS (SELECT FROM upserted)::boolean AS allowed,
+       CASE WHEN EXISTS (
+           SELECT FROM platform.oauth_daily_quotas q JOIN app ON app.id = q.app_id
+           WHERE q.day = current_date AND q.used >= app.daily_quota
+       ) THEN ceil(extract(epoch FROM (current_date + 1)::timestamptz - statement_timestamp()))
+         ELSE 60 - floor(extract(second FROM statement_timestamp())) END::int AS retry_after
 `
 
-type ConsumeAppDailyQuotaRow struct {
-	Used       int32 `json:"used"`
-	DailyQuota int32 `json:"daily_quota"`
+type ConsumeOAuthQuotaRow struct {
+	Allowed    bool  `json:"allowed"`
+	RetryAfter int32 `json:"retry_after"`
 }
 
-func (q *Queries) ConsumeAppDailyQuota(ctx context.Context, clientID string) (ConsumeAppDailyQuotaRow, error) {
-	row := q.db.QueryRow(ctx, consumeAppDailyQuota, clientID)
-	var i ConsumeAppDailyQuotaRow
-	err := row.Scan(&i.Used, &i.DailyQuota)
+func (q *Queries) ConsumeOAuthQuota(ctx context.Context, clientID string) (ConsumeOAuthQuotaRow, error) {
+	row := q.db.QueryRow(ctx, consumeOAuthQuota, clientID)
+	var i ConsumeOAuthQuotaRow
+	err := row.Scan(&i.Allowed, &i.RetryAfter)
 	return i, err
 }
 
@@ -509,15 +523,17 @@ func (q *Queries) DeleteOAuthCodesForApp(ctx context.Context, appID string) erro
 const deleteOAuthCodesForAppUser = `-- name: DeleteOAuthCodesForAppUser :exec
 DELETE FROM platform.oauth_codes
 WHERE app_id = $1::text::uuid AND subject_user_id = $2::text::uuid
+  AND (cardinality($3::text[]) = 0 OR NOT (to_jsonb($3::text[]) @> (session_data->'granted_scope')))
 `
 
 type DeleteOAuthCodesForAppUserParams struct {
-	AppID  string `json:"app_id"`
-	UserID string `json:"user_id"`
+	AppID    string   `json:"app_id"`
+	UserID   string   `json:"user_id"`
+	Retained []string `json:"retained"`
 }
 
 func (q *Queries) DeleteOAuthCodesForAppUser(ctx context.Context, arg DeleteOAuthCodesForAppUserParams) error {
-	_, err := q.db.Exec(ctx, deleteOAuthCodesForAppUser, arg.AppID, arg.UserID)
+	_, err := q.db.Exec(ctx, deleteOAuthCodesForAppUser, arg.AppID, arg.UserID, arg.Retained)
 	return err
 }
 
@@ -527,6 +543,27 @@ DELETE FROM platform.oauth_codes WHERE subject_user_id = $1::text::uuid
 
 func (q *Queries) DeleteOAuthCodesForUser(ctx context.Context, userID string) error {
 	_, err := q.db.Exec(ctx, deleteOAuthCodesForUser, userID)
+	return err
+}
+
+const deleteOAuthCodesOutsideScopes = `-- name: DeleteOAuthCodesOutsideScopes :exec
+WITH removed_codes AS (
+    DELETE FROM platform.oauth_codes
+    WHERE app_id = $1::text::uuid
+      AND NOT (to_jsonb($2::text[]) @> (session_data->'granted_scope'))
+)
+DELETE FROM platform.oauth_pkce
+WHERE app_id = $1::text::uuid
+  AND NOT (to_jsonb($2::text[]) @> (session_data->'granted_scope'))
+`
+
+type DeleteOAuthCodesOutsideScopesParams struct {
+	AppID    string   `json:"app_id"`
+	Retained []string `json:"retained"`
+}
+
+func (q *Queries) DeleteOAuthCodesOutsideScopes(ctx context.Context, arg DeleteOAuthCodesOutsideScopesParams) error {
+	_, err := q.db.Exec(ctx, deleteOAuthCodesOutsideScopes, arg.AppID, arg.Retained)
 	return err
 }
 
@@ -551,15 +588,17 @@ func (q *Queries) DeleteOAuthPKCEForApp(ctx context.Context, appID string) error
 const deleteOAuthPKCEForAppUser = `-- name: DeleteOAuthPKCEForAppUser :exec
 DELETE FROM platform.oauth_pkce
 WHERE app_id = $1::text::uuid AND subject_user_id = $2::text::uuid
+  AND (cardinality($3::text[]) = 0 OR NOT (to_jsonb($3::text[]) @> (session_data->'granted_scope')))
 `
 
 type DeleteOAuthPKCEForAppUserParams struct {
-	AppID  string `json:"app_id"`
-	UserID string `json:"user_id"`
+	AppID    string   `json:"app_id"`
+	UserID   string   `json:"user_id"`
+	Retained []string `json:"retained"`
 }
 
 func (q *Queries) DeleteOAuthPKCEForAppUser(ctx context.Context, arg DeleteOAuthPKCEForAppUserParams) error {
-	_, err := q.db.Exec(ctx, deleteOAuthPKCEForAppUser, arg.AppID, arg.UserID)
+	_, err := q.db.Exec(ctx, deleteOAuthPKCEForAppUser, arg.AppID, arg.UserID, arg.Retained)
 	return err
 }
 
@@ -572,28 +611,13 @@ func (q *Queries) DeleteOAuthPKCEForUser(ctx context.Context, userID string) err
 	return err
 }
 
-const deleteOAuthUserGrant = `-- name: DeleteOAuthUserGrant :execrows
-DELETE FROM platform.oauth_user_grants
-WHERE app_id = $1::text::uuid
-  AND user_id = $2::text::uuid
-  AND (
-      NULLIF($3::text, '') IS NULL
-      OR grant_id = NULLIF($3::text, '')::uuid
-  )
+const deleteOAuthUserGrant = `-- name: DeleteOAuthUserGrant :exec
+DELETE FROM platform.oauth_user_grants WHERE grant_id = $1::text::uuid
 `
 
-type DeleteOAuthUserGrantParams struct {
-	AppID           string `json:"app_id"`
-	UserID          string `json:"user_id"`
-	ExpectedGrantID string `json:"expected_grant_id"`
-}
-
-func (q *Queries) DeleteOAuthUserGrant(ctx context.Context, arg DeleteOAuthUserGrantParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteOAuthUserGrant, arg.AppID, arg.UserID, arg.ExpectedGrantID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) DeleteOAuthUserGrant(ctx context.Context, grantID string) error {
+	_, err := q.db.Exec(ctx, deleteOAuthUserGrant, grantID)
+	return err
 }
 
 const deleteOAuthWebhook = `-- name: DeleteOAuthWebhook :execrows
@@ -707,7 +731,7 @@ func (q *Queries) ExpireOAuthWebhookDeliveries(ctx context.Context) (int64, erro
 
 const getDeletionNoticeForApp = `-- name: GetDeletionNoticeForApp :one
 SELECT
-    id::text AS id, app_id::text AS app_id, user_ref, reason,
+    id::text AS id, app_id::text AS app_id, user_ref, reason, scopes,
     acknowledgement, ack_note, acknowledged_at, created_at
 FROM platform.oauth_deletion_notices
 WHERE id = $1::text::uuid AND app_id = $2::text::uuid
@@ -723,6 +747,7 @@ type GetDeletionNoticeForAppRow struct {
 	AppID           string             `json:"app_id"`
 	UserRef         string             `json:"user_ref"`
 	Reason          string             `json:"reason"`
+	Scopes          []string           `json:"scopes"`
 	Acknowledgement string             `json:"acknowledgement"`
 	AckNote         string             `json:"ack_note"`
 	AcknowledgedAt  pgtype.Timestamptz `json:"acknowledged_at"`
@@ -737,6 +762,7 @@ func (q *Queries) GetDeletionNoticeForApp(ctx context.Context, arg GetDeletionNo
 		&i.AppID,
 		&i.UserRef,
 		&i.Reason,
+		&i.Scopes,
 		&i.Acknowledgement,
 		&i.AckNote,
 		&i.AcknowledgedAt,
@@ -872,6 +898,8 @@ SELECT c.code_hash, c.request_id, c.app_id::text AS app_id, c.subject_user_id::t
        (u.status <> 'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now()))::boolean AS subject_enabled,
        EXISTS(
            SELECT FROM platform.oauth_user_grants g WHERE g.app_id = c.app_id AND g.user_id = c.subject_user_id
+             AND g.pairwise_subject = c.session_data->>'subject'
+             AND to_jsonb(g.scopes) @> (c.session_data->'granted_scope')
        )::boolean AS grant_active
 FROM platform.oauth_codes c
 JOIN platform.oauth_apps a ON a.id = c.app_id
@@ -948,9 +976,10 @@ SELECT
     t.scopes, t.session_data, t.expires_at, t.revoked_at,
     a.state AS app_state,
     (u.id IS NULL OR (u.status <> 'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())))::boolean AS subject_enabled,
-    (t.subject_user_id IS NULL OR EXISTS(
+    (t.scopes <@ a.allowed_scopes AND ((t.subject_user_id IS NULL AND t.session_data->>'subject' = '') OR EXISTS(
         SELECT FROM platform.oauth_user_grants g WHERE g.app_id = t.app_id AND g.user_id = t.subject_user_id
-    ))::boolean AS grant_active
+          AND g.pairwise_subject = t.session_data->>'subject' AND t.scopes <@ g.scopes
+    )))::boolean AS grant_active
 FROM platform.oauth_tokens t
 JOIN platform.oauth_apps a ON a.id = t.app_id
 LEFT JOIN identity.users u ON u.id = t.subject_user_id
@@ -999,7 +1028,7 @@ func (q *Queries) GetOAuthToken(ctx context.Context, arg GetOAuthTokenParams) (G
 }
 
 const getOAuthUserGrant = `-- name: GetOAuthUserGrant :one
-SELECT grant_id::text AS grant_id, scopes, created_at, updated_at
+SELECT grant_id::text AS grant_id, pairwise_subject, scopes, created_at, updated_at
 FROM platform.oauth_user_grants
 WHERE app_id = $1::text::uuid AND user_id = $2::text::uuid
 `
@@ -1010,10 +1039,11 @@ type GetOAuthUserGrantParams struct {
 }
 
 type GetOAuthUserGrantRow struct {
-	GrantID   string             `json:"grant_id"`
-	Scopes    []string           `json:"scopes"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	GrantID         string             `json:"grant_id"`
+	PairwiseSubject string             `json:"pairwise_subject"`
+	Scopes          []string           `json:"scopes"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 }
 
 func (q *Queries) GetOAuthUserGrant(ctx context.Context, arg GetOAuthUserGrantParams) (GetOAuthUserGrantRow, error) {
@@ -1021,6 +1051,7 @@ func (q *Queries) GetOAuthUserGrant(ctx context.Context, arg GetOAuthUserGrantPa
 	var i GetOAuthUserGrantRow
 	err := row.Scan(
 		&i.GrantID,
+		&i.PairwiseSubject,
 		&i.Scopes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -1046,61 +1077,25 @@ func (q *Queries) GetOAuthWebhookByIDAndApp(ctx context.Context, arg GetOAuthWeb
 	return id, err
 }
 
-const getOpenProfileByID = `-- name: GetOpenProfileByID :one
-SELECT
-    id::text AS id,
-    username,
-    display_name,
-    CASE WHEN coalesce(privacy_settings->>'show_avatar', 'true') = 'true'
-         THEN CASE WHEN avatar_asset_id IS NOT NULL THEN '/api/v1/users/' || username || '/avatar' ELSE avatar_url END
-         ELSE '' END::text AS avatar_url,
-    preferred_school
-FROM identity.users
-WHERE id = $1::text::uuid
-  AND status <> 'disabled'
-  AND (closure_effective_at IS NULL OR closure_effective_at > now())
-`
-
-type GetOpenProfileByIDRow struct {
-	ID              string `json:"id"`
-	Username        string `json:"username"`
-	DisplayName     string `json:"display_name"`
-	AvatarUrl       string `json:"avatar_url"`
-	PreferredSchool string `json:"preferred_school"`
-}
-
-func (q *Queries) GetOpenProfileByID(ctx context.Context, id string) (GetOpenProfileByIDRow, error) {
-	row := q.db.QueryRow(ctx, getOpenProfileByID, id)
-	var i GetOpenProfileByIDRow
-	err := row.Scan(
-		&i.ID,
-		&i.Username,
-		&i.DisplayName,
-		&i.AvatarUrl,
-		&i.PreferredSchool,
-	)
-	return i, err
-}
-
 const insertDeletionNotice = `-- name: InsertDeletionNotice :exec
-INSERT INTO platform.oauth_deletion_notices(app_id, user_ref, reason)
-VALUES ($1::text::uuid, $2::text, $3::text)
+INSERT INTO platform.oauth_deletion_notices(app_id, user_ref, reason, scopes)
+VALUES ($1::text::uuid, $2::text, 'grant_revoked', $3::text[])
 `
 
 type InsertDeletionNoticeParams struct {
-	AppID   string `json:"app_id"`
-	UserRef string `json:"user_ref"`
-	Reason  string `json:"reason"`
+	AppID   string   `json:"app_id"`
+	UserRef string   `json:"user_ref"`
+	Scopes  []string `json:"scopes"`
 }
 
 func (q *Queries) InsertDeletionNotice(ctx context.Context, arg InsertDeletionNoticeParams) error {
-	_, err := q.db.Exec(ctx, insertDeletionNotice, arg.AppID, arg.UserRef, arg.Reason)
+	_, err := q.db.Exec(ctx, insertDeletionNotice, arg.AppID, arg.UserRef, arg.Scopes)
 	return err
 }
 
 const insertDeletionNoticesForApp = `-- name: InsertDeletionNoticesForApp :exec
-INSERT INTO platform.oauth_deletion_notices(app_id, user_ref, reason)
-SELECT g.app_id, g.user_id::text, 'app_revoked'
+INSERT INTO platform.oauth_deletion_notices(app_id, user_ref, reason, scopes)
+SELECT g.app_id, g.pairwise_subject, 'app_revoked', g.scopes
 FROM platform.oauth_user_grants g
 WHERE g.app_id = $1::text::uuid
 `
@@ -1111,19 +1106,32 @@ func (q *Queries) InsertDeletionNoticesForApp(ctx context.Context, appID string)
 }
 
 const insertDeletionNoticesForUser = `-- name: InsertDeletionNoticesForUser :exec
-INSERT INTO platform.oauth_deletion_notices(app_id, user_ref, reason)
-SELECT g.app_id, $1::text, 'account_closed'
+INSERT INTO platform.oauth_deletion_notices(app_id, user_ref, reason, scopes)
+SELECT g.app_id, g.pairwise_subject, 'account_closed', g.scopes
 FROM platform.oauth_user_grants g
-WHERE g.user_id = $2::text::uuid
+WHERE g.user_id = $1::text::uuid
 `
 
-type InsertDeletionNoticesForUserParams struct {
-	UserRef string `json:"user_ref"`
-	Uid     string `json:"uid"`
+func (q *Queries) InsertDeletionNoticesForUser(ctx context.Context, uid string) error {
+	_, err := q.db.Exec(ctx, insertDeletionNoticesForUser, uid)
+	return err
 }
 
-func (q *Queries) InsertDeletionNoticesForUser(ctx context.Context, arg InsertDeletionNoticesForUserParams) error {
-	_, err := q.db.Exec(ctx, insertDeletionNoticesForUser, arg.UserRef, arg.Uid)
+const insertRemovedScopeNotices = `-- name: InsertRemovedScopeNotices :exec
+INSERT INTO platform.oauth_deletion_notices(app_id, user_ref, reason, scopes)
+SELECT g.app_id, g.pairwise_subject, 'grant_revoked',
+       ARRAY(SELECT s FROM unnest(g.scopes) AS s WHERE NOT (s = ANY($1::text[])))
+FROM platform.oauth_user_grants g
+WHERE g.app_id = $2::text::uuid AND NOT (g.scopes <@ $1::text[])
+`
+
+type InsertRemovedScopeNoticesParams struct {
+	Retained []string `json:"retained"`
+	AppID    string   `json:"app_id"`
+}
+
+func (q *Queries) InsertRemovedScopeNotices(ctx context.Context, arg InsertRemovedScopeNoticesParams) error {
+	_, err := q.db.Exec(ctx, insertRemovedScopeNotices, arg.Retained, arg.AppID)
 	return err
 }
 
@@ -1238,7 +1246,7 @@ func (q *Queries) ListAdminOAuthApps(ctx context.Context, arg ListAdminOAuthApps
 
 const listAppDeletionNotices = `-- name: ListAppDeletionNotices :many
 SELECT
-    id::text AS id, app_id::text AS app_id, user_ref, reason,
+    id::text AS id, app_id::text AS app_id, user_ref, reason, scopes,
     acknowledgement, ack_note, acknowledged_at, created_at
 FROM platform.oauth_deletion_notices
 WHERE app_id = $1::text::uuid
@@ -1261,6 +1269,7 @@ type ListAppDeletionNoticesRow struct {
 	AppID           string             `json:"app_id"`
 	UserRef         string             `json:"user_ref"`
 	Reason          string             `json:"reason"`
+	Scopes          []string           `json:"scopes"`
 	Acknowledgement string             `json:"acknowledgement"`
 	AckNote         string             `json:"ack_note"`
 	AcknowledgedAt  pgtype.Timestamptz `json:"acknowledged_at"`
@@ -1287,6 +1296,7 @@ func (q *Queries) ListAppDeletionNotices(ctx context.Context, arg ListAppDeletio
 			&i.AppID,
 			&i.UserRef,
 			&i.Reason,
+			&i.Scopes,
 			&i.Acknowledgement,
 			&i.AckNote,
 			&i.AcknowledgedAt,
@@ -2080,7 +2090,7 @@ func (q *Queries) LockOAuthApp(ctx context.Context, id string) (LockOAuthAppRow,
 const lockOAuthAppShare = `-- name: LockOAuthAppShare :one
 SELECT
     a.id::text AS id,
-    a.state,
+    a.state, a.allowed_scopes, a.grant_types,
     (u.status <> 'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now()))::boolean AS owner_enabled
 FROM platform.oauth_apps a
 JOIN identity.users u ON u.id = a.owner_id
@@ -2089,15 +2099,23 @@ FOR KEY SHARE OF a
 `
 
 type LockOAuthAppShareRow struct {
-	ID           string `json:"id"`
-	State        string `json:"state"`
-	OwnerEnabled bool   `json:"owner_enabled"`
+	ID            string   `json:"id"`
+	State         string   `json:"state"`
+	AllowedScopes []string `json:"allowed_scopes"`
+	GrantTypes    []string `json:"grant_types"`
+	OwnerEnabled  bool     `json:"owner_enabled"`
 }
 
 func (q *Queries) LockOAuthAppShare(ctx context.Context, id string) (LockOAuthAppShareRow, error) {
 	row := q.db.QueryRow(ctx, lockOAuthAppShare, id)
 	var i LockOAuthAppShareRow
-	err := row.Scan(&i.ID, &i.State, &i.OwnerEnabled)
+	err := row.Scan(
+		&i.ID,
+		&i.State,
+		&i.AllowedScopes,
+		&i.GrantTypes,
+		&i.OwnerEnabled,
+	)
 	return i, err
 }
 
@@ -2155,6 +2173,41 @@ func (q *Queries) LockOAuthAppShareByToken(ctx context.Context, arg LockOAuthApp
 	var i LockOAuthAppShareByTokenRow
 	err := row.Scan(&i.ID, &i.State, &i.OwnerEnabled)
 	return i, err
+}
+
+const lockOAuthAppsForClosure = `-- name: LockOAuthAppsForClosure :many
+SELECT a.id::text AS id, (a.owner_id = $1::text::uuid)::boolean AS owned
+FROM platform.oauth_apps a
+WHERE a.owner_id = $1::text::uuid
+   OR EXISTS (SELECT FROM platform.oauth_user_grants g
+              WHERE g.app_id = a.id AND g.user_id = $1::text::uuid)
+ORDER BY a.id ASC
+FOR UPDATE OF a
+`
+
+type LockOAuthAppsForClosureRow struct {
+	ID    string `json:"id"`
+	Owned bool   `json:"owned"`
+}
+
+func (q *Queries) LockOAuthAppsForClosure(ctx context.Context, uid string) ([]LockOAuthAppsForClosureRow, error) {
+	rows, err := q.db.Query(ctx, lockOAuthAppsForClosure, uid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LockOAuthAppsForClosureRow
+	for rows.Next() {
+		var i LockOAuthAppsForClosureRow
+		if err := rows.Scan(&i.ID, &i.Owned); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lockOAuthCode = `-- name: LockOAuthCode :one
@@ -2246,33 +2299,6 @@ func (q *Queries) LockOAuthWebhook(ctx context.Context, arg LockOAuthWebhookPara
 	return i, err
 }
 
-const lockUserOwnedOAuthApps = `-- name: LockUserOwnedOAuthApps :many
-SELECT id::text AS id FROM platform.oauth_apps
-WHERE owner_id = $1::text::uuid
-ORDER BY id ASC
-FOR UPDATE
-`
-
-func (q *Queries) LockUserOwnedOAuthApps(ctx context.Context, ownerID string) ([]string, error) {
-	rows, err := q.db.Query(ctx, lockUserOwnedOAuthApps, ownerID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const pruneOAuthUserGrantsScopes = `-- name: PruneOAuthUserGrantsScopes :exec
 UPDATE platform.oauth_user_grants
 SET scopes = ARRAY(
@@ -2336,6 +2362,49 @@ func (q *Queries) RecordOAuthWebhookDeliveryAttempt(ctx context.Context, arg Rec
 		arg.ID,
 	)
 	return err
+}
+
+const reduceOAuthUserGrant = `-- name: ReduceOAuthUserGrant :exec
+UPDATE platform.oauth_user_grants SET scopes = $1::text[], updated_at = now()
+WHERE grant_id = $2::text::uuid
+`
+
+type ReduceOAuthUserGrantParams struct {
+	Scopes  []string `json:"scopes"`
+	GrantID string   `json:"grant_id"`
+}
+
+func (q *Queries) ReduceOAuthUserGrant(ctx context.Context, arg ReduceOAuthUserGrantParams) error {
+	_, err := q.db.Exec(ctx, reduceOAuthUserGrant, arg.Scopes, arg.GrantID)
+	return err
+}
+
+const resolveOAuthSubject = `-- name: ResolveOAuthSubject :one
+SELECT u.id::text AS user_id, u.username, u.display_name
+FROM platform.oauth_user_grants g
+JOIN identity.users u ON u.id = g.user_id
+WHERE g.app_id = $1::text::uuid AND g.pairwise_subject = $2::text
+  AND $3::text[] <@ g.scopes
+  AND u.status <> 'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
+`
+
+type ResolveOAuthSubjectParams struct {
+	AppID   string   `json:"app_id"`
+	Subject string   `json:"subject"`
+	Scopes  []string `json:"scopes"`
+}
+
+type ResolveOAuthSubjectRow struct {
+	UserID      string `json:"user_id"`
+	Username    string `json:"username"`
+	DisplayName string `json:"display_name"`
+}
+
+func (q *Queries) ResolveOAuthSubject(ctx context.Context, arg ResolveOAuthSubjectParams) (ResolveOAuthSubjectRow, error) {
+	row := q.db.QueryRow(ctx, resolveOAuthSubject, arg.AppID, arg.Subject, arg.Scopes)
+	var i ResolveOAuthSubjectRow
+	err := row.Scan(&i.UserID, &i.Username, &i.DisplayName)
+	return i, err
 }
 
 const revokeOAuthClientCredentialsTokensForApp = `-- name: RevokeOAuthClientCredentialsTokensForApp :exec
@@ -2411,15 +2480,17 @@ func (q *Queries) RevokeOAuthTokensForApp(ctx context.Context, appID string) err
 const revokeOAuthTokensForAppUser = `-- name: RevokeOAuthTokensForAppUser :exec
 UPDATE platform.oauth_tokens SET revoked_at = coalesce(revoked_at, now())
 WHERE app_id = $1::text::uuid AND subject_user_id = $2::text::uuid AND revoked_at IS NULL
+  AND (cardinality($3::text[]) = 0 OR NOT (scopes <@ $3::text[]))
 `
 
 type RevokeOAuthTokensForAppUserParams struct {
-	AppID  string `json:"app_id"`
-	UserID string `json:"user_id"`
+	AppID    string   `json:"app_id"`
+	UserID   string   `json:"user_id"`
+	Retained []string `json:"retained"`
 }
 
 func (q *Queries) RevokeOAuthTokensForAppUser(ctx context.Context, arg RevokeOAuthTokensForAppUserParams) error {
-	_, err := q.db.Exec(ctx, revokeOAuthTokensForAppUser, arg.AppID, arg.UserID)
+	_, err := q.db.Exec(ctx, revokeOAuthTokensForAppUser, arg.AppID, arg.UserID, arg.Retained)
 	return err
 }
 
@@ -2886,11 +2957,12 @@ func (q *Queries) UpdateOAuthWebhook(ctx context.Context, arg UpdateOAuthWebhook
 	return i, err
 }
 
-const upsertOAuthUserGrant = `-- name: UpsertOAuthUserGrant :exec
+const upsertOAuthUserGrant = `-- name: UpsertOAuthUserGrant :one
 INSERT INTO platform.oauth_user_grants (app_id, user_id, scopes, created_at, updated_at)
 VALUES ($1::text::uuid, $2::text::uuid, $3::text[], now(), now())
 ON CONFLICT (app_id, user_id) DO UPDATE
 SET scopes = excluded.scopes, updated_at = now()
+RETURNING pairwise_subject
 `
 
 type UpsertOAuthUserGrantParams struct {
@@ -2899,7 +2971,9 @@ type UpsertOAuthUserGrantParams struct {
 	Scopes []string `json:"scopes"`
 }
 
-func (q *Queries) UpsertOAuthUserGrant(ctx context.Context, arg UpsertOAuthUserGrantParams) error {
-	_, err := q.db.Exec(ctx, upsertOAuthUserGrant, arg.AppID, arg.UserID, arg.Scopes)
-	return err
+func (q *Queries) UpsertOAuthUserGrant(ctx context.Context, arg UpsertOAuthUserGrantParams) (string, error) {
+	row := q.db.QueryRow(ctx, upsertOAuthUserGrant, arg.AppID, arg.UserID, arg.Scopes)
+	var pairwise_subject string
+	err := row.Scan(&pairwise_subject)
+	return pairwise_subject, err
 }

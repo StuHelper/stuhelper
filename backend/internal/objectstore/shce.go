@@ -14,6 +14,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 )
 
 const (
@@ -536,6 +537,11 @@ func prepareDecryptContext(kr *Keyring, env Envelope) (gcm cipher.AEAD, expected
 }
 
 type decryptReader struct {
+	// Read owns the frame and stream state. Cancel before waiting for mu so
+	// a blocked replica open/read cannot prevent Close from making progress.
+	mu             sync.Mutex
+	cancel         context.CancelFunc
+	release        func()
 	ctx            context.Context
 	gcm            cipher.AEAD
 	expectedHeader [SHCEHeaderSize]byte
@@ -577,7 +583,9 @@ func NewDecryptReader(ctx context.Context, kr *Keyring, env Envelope, start, len
 	if len(candidates) == 0 {
 		return nil, ErrNotFound
 	}
+	ctx, cancel := context.WithCancel(ctx)
 	r := &decryptReader{
+		cancel:         cancel,
 		ctx:            ctx,
 		gcm:            gcm,
 		expectedHeader: expectedHeader,
@@ -607,7 +615,8 @@ func NewDecryptReader(ctx context.Context, kr *Keyring, env Envelope, start, len
 
 func (r *decryptReader) closeStream() {
 	if r.stream != nil {
-		_ = r.stream.Close()
+		r.release()
+		r.release = nil
 		r.stream = nil
 	}
 	r.headerVerified = false
@@ -656,6 +665,11 @@ func (r *decryptReader) loadNextChunk() error {
 				continue
 			}
 			r.stream = rc
+			// Some sources only unblock Read on Close. The callback captures
+			// this stream alone and never touches reader state under mu.
+			closeOnce := sync.OnceFunc(func() { _ = rc.Close() })
+			stop := context.AfterFunc(r.ctx, closeOnce)
+			r.release = func() { stop(); closeOnce() }
 			if needHeader {
 				var hdr [SHCEHeaderSize]byte
 				if _, err := io.ReadFull(r.stream, hdr[:]); err != nil {
@@ -737,6 +751,8 @@ func (r *decryptReader) loadNextChunk() error {
 }
 
 func (r *decryptReader) Read(p []byte) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if r.closed {
 		return 0, io.ErrClosedPipe
 	}
@@ -745,12 +761,18 @@ func (r *decryptReader) Read(p []byte) (int, error) {
 			return 0, err
 		}
 	}
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
 	n := copy(p, r.plain)
 	r.plain = r.plain[n:]
 	return n, nil
 }
 
 func (r *decryptReader) Close() error {
+	r.cancel()
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if r.closed {
 		return nil
 	}

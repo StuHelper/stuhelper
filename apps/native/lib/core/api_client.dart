@@ -97,6 +97,7 @@ class StuHelperApiClient {
     required this.onDenied,
     required this.onForbidden,
     required this.onSensitiveClear,
+    this.onReadingRequired,
     this.onChallenge,
     this.extraHeaders,
     this.extraBinaryEndpoints = const [],
@@ -118,6 +119,7 @@ class StuHelperApiClient {
   final Future<String?> Function(int epoch) refresh;
   final Future<void> Function() onDenied;
   final Future<void> Function() onForbidden;
+  final void Function(String slug)? onReadingRequired;
   final void Function() onSensitiveClear;
   final Future<bool> Function(DioException error, Dio dio)? onChallenge;
   final Map<String, String> Function()? extraHeaders;
@@ -633,6 +635,12 @@ class _SessionDio extends DioForNative {
             await (c._confirming ??= c.onForbidden().whenComplete(() {
               if (epoch == c.sessionEpoch) c._confirming = null;
             }));
+            if (epoch == c.sessionEpoch &&
+                problemKey(e) == 'error.reading_required' &&
+                !uri.path.startsWith('/api/v1/legal/')) {
+              final slug = problemMeta(e)?.readingSlug;
+              if (slug != null) c.onReadingRequired?.call(slug);
+            }
           }
           rethrow;
         }

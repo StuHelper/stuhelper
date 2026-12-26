@@ -1016,6 +1016,8 @@ const messageskoKR = <String, String>{
   "resources.tags": "태그",
   "resources.title": "강의 자료",
   "resources.unknown": "출처 불명",
+  "resources.uploadLicense": "창작 자료 업로드 이용 약관",
+  "resources.uploadLicenseUnavailable": "업로드 이용 약관이 아직 게시되지 않아 지금은 창작 자료를 제출할 수 없습니다.",
   "resources.withdraw": "철회",
   "resources.withdrawEdit": "수정 제출 취소",
   "resources.withdrawPublication": "게시 철회",

@@ -101,7 +101,7 @@ test('M3d-2 • open platform developer portal, admin approval, OAuth 2.1 PKCE c
     await page.goto(web + '/developers')
     await signOutWeb(page)
     await login(page, 'member')
-    await acceptTermsIfRequired(page)
+    const principal = await acceptTermsIfRequired(page)
 
     const verifier = 'e2e-pkce-verifier-000000000000000000000000000000001'
     const challenge = createHash('sha256').update(verifier).digest('base64url')
@@ -154,10 +154,18 @@ test('M3d-2 • open platform developer portal, admin approval, OAuth 2.1 PKCE c
     })
     expect(openMeRes.status()).toBe(200)
     const openMe = await openMeRes.json()
-    expect(openMe.username).toBe('member')
+    expect(openMe.sub).toMatch(/^sub_[0-9a-f-]{36}$/)
+    expect(openMe.sub).not.toBe(principal.id)
+    expect(openMe.sub).not.toBe(principal.username)
+    expect(openMe).not.toHaveProperty('id')
+    expect(openMe).not.toHaveProperty('username')
+    expect(JSON.stringify(openMe).toLowerCase()).not.toContain(principal.username.toLowerCase())
 
     // 5) Member opens /me/apps, verifies authorized app & Arabic RTL zero overflow, then revokes access.
+    const listed = response(page, 'GET', 'me/oauth-grants')
     await page.goto(web + '/me/apps')
+    const grant = (await (await listed).json()).find((item) => item.app_id === appData.id)
+    expect(grant.grant_id).toBeTruthy()
     await expect(page.getByText('E2E Study Bot')).toBeVisible()
     await page.setViewportSize({ width: 360, height: 760 })
     await changeLanguage(page, 'ar-EG')
@@ -167,7 +175,9 @@ test('M3d-2 • open platform developer portal, admin approval, OAuth 2.1 PKCE c
 
     const revoked = response(page, 'DELETE', 'me/oauth-grants/' + appData.id)
     await button(page, '撤销授权').click()
-    expect((await revoked).status()).toBe(204)
+    const revocation = await revoked
+    expect(new URL(revocation.url()).searchParams.get('grant_id')).toBe(grant.grant_id)
+    expect(revocation.status()).toBe(204)
     await expect(page.getByText('你尚未授权任何第三方应用')).toBeVisible()
 
     // 6) Revoked Bearer token immediately fails with 401!

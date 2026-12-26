@@ -10,6 +10,7 @@ Edit _$EditFromJson(Map<String, dynamic> json) {
   $checkKeys(
     json,
     allowedKeys: const [
+      'access',
       'attributes',
       'category_id',
       'course_id',
@@ -24,6 +25,8 @@ Edit _$EditFromJson(Map<String, dynamic> json) {
       'teacher_id',
       'term_id',
       'title',
+      'upload_license_digest',
+      'upload_license_version',
     ],
     requiredKeys: const [
       'category_id',
@@ -33,6 +36,7 @@ Edit _$EditFromJson(Map<String, dynamic> json) {
       'title',
     ],
     disallowNullValues: const [
+      'access',
       'attributes',
       'category_id',
       'course_id',
@@ -46,9 +50,12 @@ Edit _$EditFromJson(Map<String, dynamic> json) {
       'teacher_id',
       'term_id',
       'title',
+      'upload_license_digest',
+      'upload_license_version',
     ],
   );
   return Edit(
+    access: Edit._read_access(json['access']),
     attributes: json['attributes'] as Map<String, dynamic>?,
     categoryId: json['category_id'] as String,
     courseId: json['course_id'] as String,
@@ -65,10 +72,13 @@ Edit _$EditFromJson(Map<String, dynamic> json) {
     teacherId: json['teacher_id'] as String?,
     termId: json['term_id'] as String?,
     title: json['title'] as String,
+    uploadLicenseDigest: json['upload_license_digest'] as String?,
+    uploadLicenseVersion: json['upload_license_version'] as String?,
   );
 }
 
 Map<String, dynamic> _$EditToJson(Edit instance) => <String, dynamic>{
+  'access': ?Edit._write_access(instance.access),
   'attributes': ?instance.attributes,
   'category_id': instance.categoryId,
   'course_id': instance.courseId,
@@ -83,4 +93,6 @@ Map<String, dynamic> _$EditToJson(Edit instance) => <String, dynamic>{
   'teacher_id': ?instance.teacherId,
   'term_id': ?instance.termId,
   'title': instance.title,
+  'upload_license_digest': ?instance.uploadLicenseDigest,
+  'upload_license_version': ?instance.uploadLicenseVersion,
 };

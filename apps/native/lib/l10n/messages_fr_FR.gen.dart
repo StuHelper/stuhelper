@@ -1016,6 +1016,8 @@ const messagesfrFR = <String, String>{
   "resources.tags": "Étiquettes",
   "resources.title": "Ressources de cours",
   "resources.unknown": "Source inconnue",
+  "resources.uploadLicense": "la licence de dépôt de contenus originaux",
+  "resources.uploadLicenseUnavailable": "La licence de dépôt n’a pas encore été publiée. L’envoi de contenus originaux est momentanément indisponible.",
   "resources.withdraw": "Retirer",
   "resources.withdrawEdit": "Annuler l'envoi",
   "resources.withdrawPublication": "Retirer la publication",

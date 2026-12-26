@@ -60,15 +60,17 @@ type resourceFile struct {
 	SHA   string `json:"sha256"`
 }
 type Metadata struct {
-	Title       string         `json:"title" minLength:"1" maxLength:"200"`
-	Description string         `json:"description,omitempty" maxLength:"5000"`
-	Tags        []string       `json:"tags,omitempty" maxItems:"20"`
-	Category    string         `json:"category_id" format:"uuid"`
-	Attributes  map[string]any `json:"attributes,omitempty"`
-	Origin      string         `json:"origin_kind" enum:"original,known,unknown"`
-	Source      string         `json:"origin_source,omitempty" maxLength:"500"`
-	Author      string         `json:"origin_author,omitempty" maxLength:"200"`
-	License     string         `json:"origin_license,omitempty" maxLength:"100"`
+	UploadLicenseVersion string         `json:"upload_license_version,omitempty" maxLength:"64"`
+	UploadLicenseDigest  string         `json:"upload_license_digest,omitempty" pattern:"^[0-9a-f]{64}$"`
+	Title                string         `json:"title" minLength:"1" maxLength:"200"`
+	Description          string         `json:"description,omitempty" maxLength:"5000"`
+	Tags                 []string       `json:"tags,omitempty" maxItems:"20"`
+	Category             string         `json:"category_id" format:"uuid"`
+	Attributes           map[string]any `json:"attributes,omitempty"`
+	Origin               string         `json:"origin_kind" enum:"original,known,unknown"`
+	Source               string         `json:"origin_source,omitempty" maxLength:"500"`
+	Author               string         `json:"origin_author,omitempty" maxLength:"200"`
+	License              string         `json:"origin_license,omitempty" maxLength:"100"`
 }
 type Association struct {
 	Course    string `json:"course_id" format:"uuid"`
@@ -78,6 +80,7 @@ type Association struct {
 }
 type version struct {
 	Metadata
+	Access string         `json:"access" enum:"public,restricted"`
 	ID     string         `json:"id"`
 	Number int            `json:"version_no"`
 	State  string         `json:"state"`
@@ -86,20 +89,21 @@ type version struct {
 }
 type resource struct {
 	Association
-	ID         string    `json:"id"`
-	Code       string    `json:"short_code"`
-	School     string    `json:"school"`
-	Campus     string    `json:"campus"`
-	CourseName string    `json:"course_name"`
-	State      string    `json:"state"`
-	Revision   int32     `json:"revision"`
-	Uploader   *string   `json:"uploader" nullable:"true"`
-	Mine       bool      `json:"mine"`
+	Access      string                 `json:"access" enum:"public,restricted"`
+	ID          string                 `json:"id"`
+	Code        string                 `json:"short_code"`
+	School      string                 `json:"school"`
+	Campus      string                 `json:"campus"`
+	CourseName  string                 `json:"course_name"`
+	State       string                 `json:"state"`
+	Revision    int32                  `json:"revision"`
+	Uploader    *string                `json:"uploader" nullable:"true"`
+	Mine        bool                   `json:"mine"`
 	Version     version                `json:"version"`
 	History     []version              `json:"history,omitempty"`
 	Entitlement *app.EntitlementStatus `json:"entitlement,omitempty"`
 	title       string
-	orderedAt  *time.Time
+	orderedAt   *time.Time
 }
 type ResourcePaging struct {
 	Cursor string `query:"cursor" maxLength:"4096"`
@@ -173,6 +177,7 @@ func decodeResources(history bool, data [][]byte, err error) ([]resource, error)
 		}
 		r := row.resource
 		r.title, r.orderedAt, r.Version = row.Title, row.OrderedAt, row.Versions[0]
+		r.Access = r.Version.Access
 		if history {
 			r.History = row.Versions
 		}

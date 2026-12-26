@@ -6,30 +6,15 @@ part 'open_profile.g.dart';
 
 @JsonSerializable(explicitToJson: true, includeIfNull: true, disallowUnrecognizedKeys: true)
 class OpenProfile {
-  const OpenProfile({
-    required this.avatarUrl,
-    required this.displayName,
-    required this.id,
-    required this.preferredSchool,
-    required this.username,
-  });
+  const OpenProfile({this.displayName, required this.sub});
 
   factory OpenProfile.fromJson(Map<String, Object?> json) => _$OpenProfileFromJson(json);
 
-  @JsonKey(name: "avatar_url", required: true, disallowNullValue: true)
-  final String avatarUrl;
-
-  @JsonKey(name: "display_name", required: true, disallowNullValue: true)
-  final String displayName;
+  @JsonKey(name: "display_name", disallowNullValue: true, includeIfNull: false)
+  final String? displayName;
 
   @JsonKey(required: true, disallowNullValue: true)
-  final String id;
-
-  @JsonKey(name: "preferred_school", required: true, disallowNullValue: true)
-  final String preferredSchool;
-
-  @JsonKey(required: true, disallowNullValue: true)
-  final String username;
+  final String sub;
 
   Map<String, Object?> toJson() => _$OpenProfileToJson(this);
 }

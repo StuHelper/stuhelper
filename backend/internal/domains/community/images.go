@@ -15,9 +15,9 @@ type Asset struct {
 	AssetID string `path:"asset_id" format:"uuid"`
 }
 
-func (e *Extension) images(a *app.API) {
+func (e *Extension) images(a *app.API, policy app.RoutePolicy) {
 	const suffix = "/images/{asset_id}"
-	app.Register(a, attachment.ImageOperation(postPath+suffix, "getCommunityImage"), write, func(ctx context.Context, i *struct {
+	app.Register(a, attachment.ImageOperation(postPath+suffix, "getCommunityImage"), policy, func(ctx context.Context, i *struct {
 		PostPath
 		Asset
 	}) (*attachment.StreamResponse, error) {

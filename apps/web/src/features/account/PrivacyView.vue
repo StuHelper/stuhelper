@@ -9,7 +9,7 @@ import { useProfileEditor, useTerms } from './api'
 const { t } = useI18n()
 const errorText = useErrorText()
 const { data, error, refetch } = useTerms()
-const { activeProfile, privacy, groupCardFields, privacySave, groupCardSave } = useProfileEditor()
+const { activeProfile, busy, privacy, groupCardFields, privacySave, groupCardSave } = useProfileEditor()
 
 function togglePrivacy(key: (typeof privacy)[number], event: Event) {
   const input = event.target as HTMLInputElement
@@ -74,6 +74,7 @@ function toggleGroupCard(key: (typeof groupCardFields)[number], event: Event) {
           <input
             type="checkbox"
             role="switch"
+            :disabled="busy"
             :data-testid="'privacy-' + key"
             :checked="activeProfile.privacy_settings[key]"
             :aria-checked="activeProfile.privacy_settings[key]"
@@ -97,6 +98,7 @@ function toggleGroupCard(key: (typeof groupCardFields)[number], event: Event) {
           <input
             type="checkbox"
             role="switch"
+            :disabled="busy"
             :data-testid="'group-card-' + key"
             :checked="activeProfile.group_card_consent[key]"
             :aria-checked="activeProfile.group_card_consent[key]"

@@ -1,0 +1,24 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <view class="stack" wx:if="{{active}}">
+    <include src="../../components/status.wxml"/>
+    <view wx:if="{{model.doc}}" class="card">
+      <text class="title">{{model.doc.title}}</text>
+      <text class="muted">{{model.version}} · {{model.effective}}</text>
+      <text wx:if="{{model.doc.fallback}}" class="muted">{{msg['legal.fallbackNotice']}}</text>
+      <scroll-view id="reading-box" scroll-y lower-threshold="1" data-action="measure" bindscrolltolower="act">
+        <view id="reading-body" style="direction: {{model.doc.locale === 'ar-EG' ? 'rtl' : 'ltr'}};">
+          <rich-text nodes="{{model.doc.html}}" selectable/>
+        </view>
+      </scroll-view>
+      <block wx:if="{{model.doc.requires_reading}}">
+        <text wx:if="{{form.notice}}">{{form.notice}}</text>
+        <text wx:if="{{!flags.scrolled}}" class="muted">{{msg['legal.readingGate.scrollHint']}}</text>
+        <t-button data-action="confirmReading" bind:tap="act" theme="primary" disabled="{{busy || !flags.ready}}">{{form.label}}</t-button>
+      </block>
+      <t-button wx:else data-action="back" bind:tap="act">{{msg['common.back']}}</t-button>
+    </view>
+    <include src="../../components/feedback.wxml"/>
+  </view>
+</view>

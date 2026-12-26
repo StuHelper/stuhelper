@@ -424,6 +424,45 @@ func mutate(ctx context.Context, a *app.API, key, action string, in any, fn func
 	return mutateScoped(ctx, a, "", key, action, "", "", in, fn)
 }
 func mutateScoped(ctx context.Context, a *app.API, opID, key, action, postCode, commentID string, in any, fn func(pgx.Tx, string) (CommunityReceipt, error)) (*out[CommunityReceipt], error) {
+	return mutateAuthorized(ctx, a, key, action, in, func(tx pgx.Tx) error {
+		if opID == "" {
+			return nil
+		}
+		school, err := sqlc.New(tx).CommunityTargetSchool(ctx, sqlc.CommunityTargetSchoolParams{
+			CommentID: commentID, Code: postCode,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if prob := a.CheckGuardScope(ctx, opID, school); prob != nil {
+			return prob
+		}
+		return nil
+	}, fn)
+}
+
+// Lock once and authorize against the current target before both writes and replays.
+func interact(ctx context.Context, a *app.API, key, action, code, id string, in any, check func(target) *app.Problem, fn func(pgx.Tx, string, target) (CommunityReceipt, error)) (*out[CommunityReceipt], error) {
+	var t target
+	return mutateAuthorized(ctx, a, key, action, in, func(tx pgx.Tx) error {
+		var err error
+		t, err = lock(ctx, tx, id, code, id != "")
+		if err != nil {
+			return err
+		}
+		if prob := check(t); prob != nil {
+			return prob
+		}
+		return nil
+	}, func(tx pgx.Tx, uid string) (CommunityReceipt, error) {
+		return fn(tx, uid, t)
+	})
+}
+
+func mutateAuthorized(ctx context.Context, a *app.API, key, action string, in any, authorize func(pgx.Tx) error, fn func(pgx.Tx, string) (CommunityReceipt, error)) (*out[CommunityReceipt], error) {
 	uid := app.Current(ctx).ID
 	policy := app.UserActiveOnly
 	if strings.HasPrefix(action, "withdraw:") {
@@ -438,21 +477,7 @@ func mutateScoped(ctx context.Context, a *app.API, opID, key, action, postCode, 
 			if err := app.LockUserInTx(ctx, tx, uid, policy); err != nil {
 				return err
 			}
-			if opID != "" {
-				school, err := sqlc.New(tx).CommunityTargetSchool(ctx, sqlc.CommunityTargetSchoolParams{
-					CommentID: commentID,
-					Code:      postCode,
-				})
-				if errors.Is(err, pgx.ErrNoRows) {
-					school = ""
-				} else if err != nil {
-					return err
-				}
-				if prob := a.CheckGuardScope(ctx, opID, school); prob != nil {
-					return prob
-				}
-			}
-			return nil
+			return authorize(tx)
 		},
 	}
 	return reply(app.RunAuthorized(ctx, opts, func(tx pgx.Tx) (CommunityReceipt, error) {

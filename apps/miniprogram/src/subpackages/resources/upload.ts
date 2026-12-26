@@ -2,14 +2,30 @@ import { screen, options } from '../../runtime/page'
 import { api, mutation } from '../../runtime/http'
 import { upload } from '../../runtime/files'
 import type { Schema } from '../../runtime/session'
-import { categories } from './taxonomy'
+import { t } from '../../runtime/i18n'
+import { resourceOptions } from './taxonomy'
 Page(
   screen('upload', (v) => {
     const school = v.school,
       ids: string[] = [],
       files: string[] = []
+    let base: Schema['Receipt'] | undefined
     let draft: Schema['Receipt'] | undefined
-    const submitKey = mutation()
+    let license: Schema['Meta']['upload_license']
+    let submitKey = mutation()
+    async function loadOptions() {
+      v.fill({}, { accepted: false })
+      license = undefined
+      v.set({ license: null })
+      const options = await resourceOptions(school)
+      license = options.uploadLicense
+      v.set({
+        categories: options.categories,
+        license: license ?? null,
+        agreement: t('consent.agree', { name: t('resources.uploadLicense') }),
+        version: license ? t('consent.version', { version: license.version }) : '',
+      })
+    }
     async function search() {
       const { data } = await api().GET('/api/v1/schools/{school}/courses', {
         params: {
@@ -21,12 +37,22 @@ Page(
     }
     return {
       async load() {
-        v.fill({ course: v.query.id || '', origin: 'original' })
-        v.set({
-          origins: options('resources.', ['original', 'known', 'unknown']),
-          categories: await categories(school),
-        })
+        v.fill({ course: v.form.course || v.query.id || '', origin: v.form.origin || 'original' })
+        v.set({ origins: options('resources.', ['original', 'known', 'unknown']) })
+        await loadOptions()
         await search()
+      },
+      async conflict() {
+        // A changed license can also reject submission of an already saved draft.
+        if (draft) {
+          base = draft
+          draft = undefined
+          submitKey = mutation()
+        }
+        await loadOptions()
+      },
+      changeOrigin() {
+        v.fill({}, { accepted: false })
       },
       search,
       async choose() {
@@ -41,22 +67,33 @@ Page(
       },
       async submit() {
         const f = v.form
-        draft ??= (
-          await api().POST('/api/v1/schools/{school}/resources', {
-            params: { path: { school }, ...mutation() },
-            body: {
-              category_id: f.category,
-              course_id: f.course,
-              title: f.title,
-              description: f.description,
-              media_asset_ids: ids,
-              origin_kind: f.origin as Schema['Edit']['origin_kind'],
-              ...(f.origin === 'known'
-                ? { origin_author: f.author, origin_license: f.license, origin_source: f.source }
-                : {}),
-            },
-          })
-        ).data!
+        const original = f.origin === 'original'
+        if (original && (!license || !v.flags.accepted)) return
+        if (!draft) {
+          const body: Schema['Edit'] = {
+            category_id: f.category,
+            course_id: f.course,
+            title: f.title,
+            description: f.description,
+            media_asset_ids: ids,
+            origin_kind: f.origin as Schema['Edit']['origin_kind'],
+            upload_license_version: original ? license?.version : undefined,
+            upload_license_digest: original ? license?.digest : undefined,
+            ...(f.origin === 'known'
+              ? { origin_author: f.author, origin_license: f.license, origin_source: f.source }
+              : {}),
+          }
+          const result = base
+            ? await api().PUT('/api/v1/resources/{id}', {
+                params: { path: { id: base.id }, ...mutation() },
+                body: { ...body, expected_revision: base.revision },
+              })
+            : await api().POST('/api/v1/schools/{school}/resources', {
+                params: { path: { school }, ...mutation() },
+                body,
+              })
+          draft = result.data!
+        }
         v.signal.throwIfAborted()
         await api().POST('/api/v1/resources/{id}/submit', {
           params: { path: { id: draft.id }, ...submitKey },

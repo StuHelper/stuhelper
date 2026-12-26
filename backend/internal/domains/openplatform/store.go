@@ -25,6 +25,7 @@ func withTx(ctx context.Context, tx pgx.Tx) context.Context {
 }
 
 var (
+	_ fosite.IntrospectionClient     = (*oauthClient)(nil)
 	_ fosite.Storage                 = (*pgStore)(nil)
 	_ foauth2.CoreStorage            = (*pgStore)(nil)
 	_ foauth2.TokenRevocationStorage = (*pgStore)(nil)
@@ -44,6 +45,11 @@ func (c *oauthClient) GetResponseTypes() fosite.Arguments {
 	return c.ResponseTypes
 }
 
+// This client may inspect tokens issued to itself only. It is never a
+// resource server serving other clients' audiences.
+func (*oauthClient) GetIntrospectionPermitted() bool    { return false }
+func (*oauthClient) GetIntrospectionAudience() []string { return nil }
+
 type storedRequest struct {
 	ID                string                         `json:"id"`
 	RequestedAt       time.Time                      `json:"requested_at"`
@@ -54,19 +60,17 @@ type storedRequest struct {
 	GrantedAudience   []string                       `json:"granted_audience"`
 	Form              url.Values                     `json:"form"`
 	Subject           string                         `json:"subject"`
-	Username          string                         `json:"username"`
 	ExpiresAt         map[fosite.TokenType]time.Time `json:"expires_at"`
 	Extra             map[string]any                 `json:"extra,omitempty"`
 }
 
 func marshalRequest(req fosite.Requester) ([]byte, string, error) {
 	sess, _ := req.GetSession().(*fosite.DefaultSession)
-	var subject, username string
+	var subject string
 	var expires map[fosite.TokenType]time.Time
 	var extra map[string]any
 	if sess != nil {
 		subject = sess.Subject
-		username = sess.Username
 		expires = sess.ExpiresAt
 		extra = sess.Extra
 	}
@@ -80,7 +84,6 @@ func marshalRequest(req fosite.Requester) ([]byte, string, error) {
 		GrantedAudience:   []string(req.GetGrantedAudience()),
 		Form:              req.GetRequestForm(),
 		Subject:           subject,
-		Username:          username,
 		ExpiresAt:         expires,
 		Extra:             extra,
 	}
@@ -102,7 +105,7 @@ func (s *pgStore) unmarshalRequest(ctx context.Context, raw []byte, session fosi
 		defSess = &fosite.DefaultSession{}
 	}
 	defSess.Subject = data.Subject
-	defSess.Username = data.Username
+	defSess.Username = ""
 	defSess.ExpiresAt = data.ExpiresAt
 	defSess.Extra = data.Extra
 
@@ -245,12 +248,26 @@ func clientAppID(ctx context.Context, s *pgStore, req fosite.Requester) (string,
 	return row.ID, nil
 }
 
+// Keep the database foreign key out of all serialized protocol sessions.
+// A subject only identifies a user in the namespace of the issuing client.
+func resolveSubject(ctx context.Context, q *sqlc.Queries, appID, subject string, scopes []string) (sqlc.ResolveOAuthSubjectRow, error) {
+	row, err := q.ResolveOAuthSubject(ctx, sqlc.ResolveOAuthSubjectParams{AppID: appID, Subject: subject, Scopes: scopes})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return row, fosite.ErrNotFound
+	}
+	return row, err
+}
+
 func (s *pgStore) CreateAuthorizeCodeSession(ctx context.Context, code string, req fosite.Requester) error {
 	raw, subject, err := marshalRequest(req)
 	if err != nil {
 		return err
 	}
 	appID, err := clientAppID(ctx, s, req)
+	if err != nil {
+		return err
+	}
+	user, err := resolveSubject(ctx, s.queries(ctx), appID, subject, req.GetGrantedScopes())
 	if err != nil {
 		return err
 	}
@@ -262,7 +279,7 @@ func (s *pgStore) CreateAuthorizeCodeSession(ctx context.Context, code string, r
 		CodeHash:      sha256Bytes(code),
 		RequestID:     req.GetID(),
 		AppID:         appID,
-		SubjectUserID: subject,
+		SubjectUserID: user.UserID,
 		SessionData:   raw,
 		ExpiresAt:     pgtype.Timestamptz{Time: exp, Valid: true},
 	})
@@ -332,6 +349,10 @@ func (s *pgStore) CreatePKCERequestSession(ctx context.Context, signature string
 	if err != nil {
 		return err
 	}
+	user, err := resolveSubject(ctx, s.queries(ctx), appID, subject, req.GetGrantedScopes())
+	if err != nil {
+		return err
+	}
 	exp := req.GetSession().GetExpiresAt(fosite.AuthorizeCode)
 	if exp.IsZero() {
 		exp = time.Now().UTC().Add(5 * time.Minute)
@@ -340,7 +361,7 @@ func (s *pgStore) CreatePKCERequestSession(ctx context.Context, signature string
 		CodeHash:      sha256Bytes(signature),
 		RequestID:     req.GetID(),
 		AppID:         appID,
-		SubjectUserID: subject,
+		SubjectUserID: user.UserID,
 		SessionData:   raw,
 		ExpiresAt:     pgtype.Timestamptz{Time: exp, Valid: true},
 	})
@@ -383,36 +404,61 @@ func (s *pgStore) SetPKCEChallengeUsed(ctx context.Context, clientID, challenge 
 }
 
 func (s *pgStore) CreateAccessTokenSession(ctx context.Context, signature string, req fosite.Requester) error {
+	return s.createTokenSession(ctx, signature, req, fosite.AccessToken, "access", time.Hour)
+}
+
+func (s *pgStore) CreateRefreshTokenSession(ctx context.Context, signature, _ string, req fosite.Requester) error {
+	return s.createTokenSession(ctx, signature, req, fosite.RefreshToken, "refresh", 30*24*time.Hour)
+}
+
+func (s *pgStore) createTokenSession(ctx context.Context, signature string, req fosite.Requester, kind fosite.TokenType, tokenType string, lifetime time.Duration) error {
 	raw, subject, err := marshalRequest(req)
 	if err != nil {
 		return err
 	}
-	exp := req.GetSession().GetExpiresAt(fosite.AccessToken)
+	exp := req.GetSession().GetExpiresAt(kind)
 	if exp.IsZero() {
-		exp = time.Now().UTC().Add(time.Hour)
+		exp = time.Now().UTC().Add(lifetime)
 	}
 	return s.runInTx(ctx, func(txCtx context.Context, q *sqlc.Queries) error {
 		appID, err := clientAppID(txCtx, s, req)
 		if err != nil {
 			return err
 		}
-		// Canonical lock order: hold FOR KEY SHARE on platform.oauth_apps across oauth_tokens INSERT.
-		appLock, err := q.LockOAuthAppShare(txCtx, appID)
+		// Recheck authorization under the same application lock as the insert.
+		locked, err := q.LockOAuthAppShare(txCtx, appID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fosite.ErrNotFound
 		}
 		if err != nil {
 			return err
 		}
-		if appLock.State != "active" || !appLock.OwnerEnabled {
+		if locked.State != "active" || !locked.OwnerEnabled {
 			return fosite.ErrNotFound
+		}
+		for _, scope := range req.GetGrantedScopes() {
+			if !slices.Contains(locked.AllowedScopes, scope) {
+				return fosite.ErrInvalidScope
+			}
+		}
+		var uid string
+		if subject == "" {
+			if kind != fosite.AccessToken || !slices.Contains(locked.GrantTypes, "client_credentials") {
+				return fosite.ErrInvalidGrant
+			}
+		} else {
+			user, err := resolveSubject(txCtx, q, appID, subject, req.GetGrantedScopes())
+			if err != nil {
+				return err
+			}
+			uid = user.UserID
 		}
 		return q.CreateOAuthToken(txCtx, sqlc.CreateOAuthTokenParams{
 			SignatureHash: sha256Bytes(signature),
-			TokenType:     "access",
+			TokenType:     tokenType,
 			RequestID:     req.GetID(),
 			AppID:         appID,
-			SubjectUserID: subject,
+			SubjectUserID: uid,
 			Scopes:        []string(req.GetGrantedScopes()),
 			SessionData:   raw,
 			ExpiresAt:     pgtype.Timestamptz{Time: exp, Valid: true},
@@ -441,31 +487,6 @@ func (s *pgStore) DeleteAccessTokenSession(ctx context.Context, signature string
 	return s.queries(ctx).RevokeOAuthTokenByHash(ctx, sqlc.RevokeOAuthTokenByHashParams{
 		SignatureHash: sha256Bytes(signature),
 		TokenType:     "access",
-	})
-}
-
-func (s *pgStore) CreateRefreshTokenSession(ctx context.Context, signature, _ string, req fosite.Requester) error {
-	raw, subject, err := marshalRequest(req)
-	if err != nil {
-		return err
-	}
-	appID, err := clientAppID(ctx, s, req)
-	if err != nil {
-		return err
-	}
-	exp := req.GetSession().GetExpiresAt(fosite.RefreshToken)
-	if exp.IsZero() {
-		exp = time.Now().UTC().Add(30 * 24 * time.Hour)
-	}
-	return s.queries(ctx).CreateOAuthToken(ctx, sqlc.CreateOAuthTokenParams{
-		SignatureHash: sha256Bytes(signature),
-		TokenType:     "refresh",
-		RequestID:     req.GetID(),
-		AppID:         appID,
-		SubjectUserID: subject,
-		Scopes:        []string(req.GetGrantedScopes()),
-		SessionData:   raw,
-		ExpiresAt:     pgtype.Timestamptz{Time: exp, Valid: true},
 	})
 }
 

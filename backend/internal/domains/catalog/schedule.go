@@ -74,6 +74,8 @@ type AdminOfferingsPage struct {
 	NextCursor string         `json:"next_cursor,omitempty"`
 }
 
+// UserEnrollment.Source records how the row was added. Retained synced rows
+// are schedule snapshots and do not attest to a current authorization.
 type UserEnrollment struct {
 	ID              string       `json:"id" format:"uuid"`
 	SchoolID        string       `json:"school_id" format:"uuid"`
@@ -220,19 +222,24 @@ func decodeTimetableRow(schoolID, termID string, weekOne pgtype.Date, tz string,
 	}, nil
 }
 
-func syncEnrollmentsBestEffort(ctx context.Context, a *appcore.API, uid, schoolSlug, termID string) {
-	if a == nil || a.AcademicEnrollmentSyncer() == nil || a.Pool() == nil || uid == "" || schoolSlug == "" {
-		return
+// An unavailable provider leaves the personal schedule readable. Once a result
+// is supplied, propagate transaction failures, including a rejected VerifyInTx.
+func refreshEnrollments(ctx context.Context, a *appcore.API, uid, schoolSlug, termID string) error {
+	if a.AcademicEnrollmentSyncer() == nil {
+		return nil
 	}
 	schoolID, err := a.Queries().GetActiveSchoolIDBySlug(ctx, schoolSlug)
-	if err != nil || schoolID == "" {
-		return
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
 	}
 	res, ok, syncErr := a.FetchAcademicEnrollments(ctx, uid, schoolID, termID)
 	if !ok || syncErr != nil || !res.Authorized {
-		return
+		return nil
 	}
-	_ = pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+	return pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
 		if err := appcore.LockUserInTx(ctx, tx, uid, appcore.UserAllowClosing); err != nil {
 			return err
 		}

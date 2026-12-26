@@ -18,7 +18,6 @@ class OauthIntrospectResponse200 {
     this.scope,
     this.sub,
     this.tokenType,
-    this.username,
     this.additionalProperties = const {},
   });
 
@@ -73,9 +72,6 @@ class OauthIntrospectResponse200 {
   @JsonKey(name: "token_type", disallowNullValue: true, includeIfNull: false)
   final String? tokenType;
 
-  @JsonKey(disallowNullValue: true, includeIfNull: false)
-  final String? username;
-
   static const _knownKeys = <String>{
     "active",
     "aud",
@@ -88,7 +84,6 @@ class OauthIntrospectResponse200 {
     "scope",
     "sub",
     "token_type",
-    "username",
   };
 
   @JsonKey(

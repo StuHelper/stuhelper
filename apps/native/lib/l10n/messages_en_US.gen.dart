@@ -1016,6 +1016,8 @@ const messagesenUS = <String, String>{
   "resources.tags": "Tags",
   "resources.title": "Course resources",
   "resources.unknown": "Unknown source",
+  "resources.uploadLicense": "original work upload license",
+  "resources.uploadLicenseUnavailable": "The upload license has not been published yet. Original works cannot be submitted at this time.",
   "resources.withdraw": "Withdraw",
   "resources.withdrawEdit": "Cancel edit submission",
   "resources.withdrawPublication": "Withdraw publication",

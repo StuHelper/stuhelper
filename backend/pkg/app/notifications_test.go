@@ -368,7 +368,7 @@ func TestNotificationResources(t *testing.T) {
 		upload := m
 		upload.headers = map[string]string{"Upload-Offset": "0", "Content-Type": "application/octet-stream"}
 		u = decode[media.Upload](t, upload.do("PUT", "media/uploads/"+u.ID+"/content", title, 200))
-		data := fmt.Sprintf(`{"title":%q,"origin_kind":"original","category_id":%q,"course_id":%q,"media_asset_ids":[%q]}`, title, category.ID, f.course.ID, u.Asset)
+		data := fmt.Sprintf(`{"title":%q,"origin_kind":"unknown","category_id":%q,"course_id":%q,"media_asset_ids":[%q]}`, title, category.ID, f.course.ID, u.Asset)
 		r := decode[resourceResult](t, m.do("POST", "schools/east/resources", data, 200))
 		return decode[resourceResult](t, m.do("POST", "resources/"+r.ID+"/submit", rev1, 200))
 	}

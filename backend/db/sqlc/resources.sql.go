@@ -38,7 +38,7 @@ SELECT jsonb_build_object(
  'media_asset_id',CASE WHEN r.uploader_id=$1::text::uuid THEN a.id END) ORDER BY f.sort_order)
  FROM core.resource_files f JOIN core.media_assets a ON a.id=f.media_asset_id WHERE f.version_id=v.id),'[]'))
     ORDER BY v.version_no DESC),'[]')
- FROM (SELECT v.id, v.resource_id, v.version_no, v.state, v.category_id, v.title, v.description, v.tags, v.attributes, v.origin_kind, v.origin_source, v.origin_author, v.origin_license, v.decision_reason, v.submitted_at, v.created_at FROM core.resource_versions v WHERE v.resource_id=r.id
+ FROM (SELECT v.id, v.resource_id, v.version_no, v.state, v.category_id, v.title, v.description, v.tags, v.attributes, v.origin_kind, v.origin_source, v.origin_author, v.origin_license, v.decision_reason, v.submitted_at, v.created_at, v.access, v.upload_license_version, v.upload_license_digest, v.upload_license_confirmed_at FROM core.resource_versions v WHERE v.resource_id=r.id
  AND v.state NOT IN ('draft','removed') ORDER BY v.version_no DESC) v)
 )::jsonb
 FROM core.resources r JOIN identity.users u ON u.id=r.uploader_id JOIN core.schools s ON s.id=r.school_id
@@ -106,7 +106,7 @@ SELECT jsonb_build_object(
  'media_asset_id',CASE WHEN r.uploader_id=$1::text::uuid THEN a.id END) ORDER BY f.sort_order)
  FROM core.resource_files f JOIN core.media_assets a ON a.id=f.media_asset_id WHERE f.version_id=v.id),'[]'))
     ORDER BY v.version_no DESC),'[]')
- FROM (SELECT v.id, v.resource_id, v.version_no, v.state, v.category_id, v.title, v.description, v.tags, v.attributes, v.origin_kind, v.origin_source, v.origin_author, v.origin_license, v.decision_reason, v.submitted_at, v.created_at FROM core.resource_versions v WHERE v.resource_id=r.id
+ FROM (SELECT v.id, v.resource_id, v.version_no, v.state, v.category_id, v.title, v.description, v.tags, v.attributes, v.origin_kind, v.origin_source, v.origin_author, v.origin_license, v.decision_reason, v.submitted_at, v.created_at, v.access, v.upload_license_version, v.upload_license_digest, v.upload_license_confirmed_at FROM core.resource_versions v WHERE v.resource_id=r.id
  AND v.id=r.active_version_id ORDER BY v.version_no DESC LIMIT 1) v)
 )::jsonb
 FROM core.visible_resources r JOIN identity.users u ON u.id=r.uploader_id JOIN core.schools s ON s.id=r.school_id
@@ -180,7 +180,7 @@ SELECT jsonb_build_object(
  'media_asset_id',CASE WHEN r.uploader_id=$1::text::uuid THEN a.id END) ORDER BY f.sort_order)
  FROM core.resource_files f JOIN core.media_assets a ON a.id=f.media_asset_id WHERE f.version_id=v.id),'[]'))
     ORDER BY v.version_no DESC),'[]')
- FROM (SELECT v.id, v.resource_id, v.version_no, v.state, v.category_id, v.title, v.description, v.tags, v.attributes, v.origin_kind, v.origin_source, v.origin_author, v.origin_license, v.decision_reason, v.submitted_at, v.created_at FROM core.resource_versions v WHERE v.resource_id=r.id
+ FROM (SELECT v.id, v.resource_id, v.version_no, v.state, v.category_id, v.title, v.description, v.tags, v.attributes, v.origin_kind, v.origin_source, v.origin_author, v.origin_license, v.decision_reason, v.submitted_at, v.created_at, v.access, v.upload_license_version, v.upload_license_digest, v.upload_license_confirmed_at FROM core.resource_versions v WHERE v.resource_id=r.id
  AND v.id=r.active_version_id ORDER BY v.version_no DESC LIMIT 1) v)
 )::jsonb
 FROM core.visible_resources r JOIN identity.users u ON u.id=r.uploader_id JOIN core.schools s ON s.id=r.school_id
@@ -262,7 +262,7 @@ SELECT jsonb_build_object(
  'media_asset_id',CASE WHEN r.uploader_id=$1::text::uuid THEN a.id END) ORDER BY f.sort_order)
  FROM core.resource_files f JOIN core.media_assets a ON a.id=f.media_asset_id WHERE f.version_id=v.id),'[]'))
     ORDER BY v.version_no DESC),'[]')
- FROM (SELECT v.id, v.resource_id, v.version_no, v.state, v.category_id, v.title, v.description, v.tags, v.attributes, v.origin_kind, v.origin_source, v.origin_author, v.origin_license, v.decision_reason, v.submitted_at, v.created_at FROM core.resource_versions v WHERE v.resource_id=r.id
+ FROM (SELECT v.id, v.resource_id, v.version_no, v.state, v.category_id, v.title, v.description, v.tags, v.attributes, v.origin_kind, v.origin_source, v.origin_author, v.origin_license, v.decision_reason, v.submitted_at, v.created_at, v.access, v.upload_license_version, v.upload_license_digest, v.upload_license_confirmed_at FROM core.resource_versions v WHERE v.resource_id=r.id
  AND v.id=r.active_version_id ORDER BY v.version_no DESC LIMIT 1) v)
 )::jsonb
 FROM core.visible_resources r JOIN identity.users u ON u.id=r.uploader_id JOIN core.schools s ON s.id=r.school_id
@@ -334,7 +334,7 @@ SELECT jsonb_build_object(
  'media_asset_id',CASE WHEN r.uploader_id=$1::text::uuid THEN a.id END) ORDER BY f.sort_order)
  FROM core.resource_files f JOIN core.media_assets a ON a.id=f.media_asset_id WHERE f.version_id=v.id),'[]'))
     ORDER BY v.version_no DESC),'[]')
- FROM (SELECT v.id, v.resource_id, v.version_no, v.state, v.category_id, v.title, v.description, v.tags, v.attributes, v.origin_kind, v.origin_source, v.origin_author, v.origin_license, v.decision_reason, v.submitted_at, v.created_at FROM core.resource_versions v WHERE v.resource_id=r.id
+ FROM (SELECT v.id, v.resource_id, v.version_no, v.state, v.category_id, v.title, v.description, v.tags, v.attributes, v.origin_kind, v.origin_source, v.origin_author, v.origin_license, v.decision_reason, v.submitted_at, v.created_at, v.access, v.upload_license_version, v.upload_license_digest, v.upload_license_confirmed_at FROM core.resource_versions v WHERE v.resource_id=r.id
  AND v.id=r.active_version_id ORDER BY v.version_no DESC LIMIT 1) v)
 )::jsonb
 FROM core.visible_resources r JOIN identity.users u ON u.id=r.uploader_id JOIN core.schools s ON s.id=r.school_id
@@ -409,7 +409,9 @@ SELECT EXISTS(SELECT 1
  JOIN core.schools s ON s.id=r.school_id LEFT JOIN core.campuses p ON p.id=r.campus_id
  JOIN core.media_assets m ON m.id=f.media_asset_id JOIN core.media_blobs b ON b.id=m.blob_id WHERE f.id=$1::text::uuid
     AND m.state='active' AND m.target_id=r.id AND b.state='ready' AND EXISTS(SELECT FROM core.visible_resources vr WHERE vr.id=r.id
-    AND vr.active_version_id=v.id) AND v.state='published' AND s.slug=$2::text
+    AND vr.active_version_id=v.id) AND v.state='published' AND r.access=v.access
+    AND (v.access='public' OR (b.protection_class='restricted'
+        AND EXISTS(SELECT FROM core.storage_envelopes e WHERE e.blob_id=b.id))) AND s.slug=$2::text
     AND b.object_key=$3::text AND b.storage_driver=$4::text)
 `
 
@@ -613,7 +615,9 @@ INSERT INTO core.resource_packages(owner_id,school_id,file_ids)
  JOIN core.schools s ON s.id=r.school_id LEFT JOIN core.campuses p ON p.id=r.campus_id
  JOIN core.media_assets m ON m.id=f.media_asset_id JOIN core.media_blobs b ON b.id=m.blob_id WHERE m.state='active'
     AND m.target_id=r.id AND b.state='ready' AND EXISTS(SELECT FROM core.visible_resources vr WHERE vr.id=r.id
-    AND vr.active_version_id=v.id) AND v.state='published'
+    AND vr.active_version_id=v.id) AND v.state='published' AND r.access=v.access
+    AND (v.access='public' OR (b.protection_class='restricted'
+        AND EXISTS(SELECT FROM core.storage_envelopes e WHERE e.blob_id=b.id)))
      AND s.id=school.id AND f.id=wanted.id AND b.object_key=wanted.key AND b.storage_driver=wanted.driver))
  RETURNING id::text
 `
@@ -640,24 +644,30 @@ func (q *Queries) CreateResourcePackage(ctx context.Context, arg CreateResourceP
 }
 
 const createResourceVersion = `-- name: CreateResourceVersion :one
-INSERT INTO core.resource_versions(resource_id,version_no,title,description,tags,category_id,attributes,origin_kind,origin_source,origin_author,origin_license)
+INSERT INTO core.resource_versions(resource_id,version_no,title,description,tags,category_id,attributes,origin_kind,origin_source,origin_author,origin_license,
+    access,upload_license_version,upload_license_digest,upload_license_confirmed_at)
  SELECT $1::text::uuid,coalesce(max(version_no),0)+1,$2::text,$3::text,
     $4::text[],$5::text::uuid,$6::jsonb,$7::text,$8::text,
-    $9::text,$10::text FROM core.resource_versions WHERE resource_id=$1::text::uuid
+    $9::text,$10::text,$11::text,$12::text,
+    $13::text,CASE WHEN $7::text='original' THEN statement_timestamp() END
+ FROM core.resource_versions WHERE resource_id=$1::text::uuid
     RETURNING id::text
 `
 
 type CreateResourceVersionParams struct {
-	ID          string   `json:"id"`
-	Title       string   `json:"title"`
-	Description string   `json:"description"`
-	Tags        []string `json:"tags"`
-	Category    string   `json:"category"`
-	Attributes  []byte   `json:"attributes"`
-	Origin      string   `json:"origin"`
-	Source      string   `json:"source"`
-	Author      string   `json:"author"`
-	License     string   `json:"license"`
+	ID                   string   `json:"id"`
+	Title                string   `json:"title"`
+	Description          string   `json:"description"`
+	Tags                 []string `json:"tags"`
+	Category             string   `json:"category"`
+	Attributes           []byte   `json:"attributes"`
+	Origin               string   `json:"origin"`
+	Source               string   `json:"source"`
+	Author               string   `json:"author"`
+	License              string   `json:"license"`
+	Access               string   `json:"access"`
+	UploadLicenseVersion string   `json:"upload_license_version"`
+	UploadLicenseDigest  string   `json:"upload_license_digest"`
 }
 
 func (q *Queries) CreateResourceVersion(ctx context.Context, arg CreateResourceVersionParams) (string, error) {
@@ -672,6 +682,9 @@ func (q *Queries) CreateResourceVersion(ctx context.Context, arg CreateResourceV
 		arg.Source,
 		arg.Author,
 		arg.License,
+		arg.Access,
+		arg.UploadLicenseVersion,
+		arg.UploadLicenseDigest,
 	)
 	var id string
 	err := row.Scan(&id)
@@ -753,7 +766,7 @@ SELECT jsonb_build_object(
  'media_asset_id',CASE WHEN r.uploader_id=$1::text::uuid THEN a.id END) ORDER BY f.sort_order)
  FROM core.resource_files f JOIN core.media_assets a ON a.id=f.media_asset_id WHERE f.version_id=v.id),'[]'))
     ORDER BY v.version_no DESC),'[]')
- FROM (SELECT v.id, v.resource_id, v.version_no, v.state, v.category_id, v.title, v.description, v.tags, v.attributes, v.origin_kind, v.origin_source, v.origin_author, v.origin_license, v.decision_reason, v.submitted_at, v.created_at FROM core.resource_versions v WHERE v.resource_id=r.id
+ FROM (SELECT v.id, v.resource_id, v.version_no, v.state, v.category_id, v.title, v.description, v.tags, v.attributes, v.origin_kind, v.origin_source, v.origin_author, v.origin_license, v.decision_reason, v.submitted_at, v.created_at, v.access, v.upload_license_version, v.upload_license_digest, v.upload_license_confirmed_at FROM core.resource_versions v WHERE v.resource_id=r.id
  AND v.id=r.active_version_id ORDER BY v.version_no DESC LIMIT 1) v)
 )::jsonb
 FROM core.visible_resources r JOIN identity.users u ON u.id=r.uploader_id JOIN core.schools s ON s.id=r.school_id
@@ -852,7 +865,7 @@ SELECT jsonb_build_object(
  'media_asset_id',CASE WHEN r.uploader_id=$1::text::uuid THEN a.id END) ORDER BY f.sort_order)
  FROM core.resource_files f JOIN core.media_assets a ON a.id=f.media_asset_id WHERE f.version_id=v.id),'[]'))
     ORDER BY v.version_no DESC),'[]')
- FROM (SELECT v.id, v.resource_id, v.version_no, v.state, v.category_id, v.title, v.description, v.tags, v.attributes, v.origin_kind, v.origin_source, v.origin_author, v.origin_license, v.decision_reason, v.submitted_at, v.created_at FROM core.resource_versions v WHERE v.resource_id=r.id
+ FROM (SELECT v.id, v.resource_id, v.version_no, v.state, v.category_id, v.title, v.description, v.tags, v.attributes, v.origin_kind, v.origin_source, v.origin_author, v.origin_license, v.decision_reason, v.submitted_at, v.created_at, v.access, v.upload_license_version, v.upload_license_digest, v.upload_license_confirmed_at FROM core.resource_versions v WHERE v.resource_id=r.id
  AND v.state NOT IN ('draft','removed') ORDER BY v.version_no DESC LIMIT 1) v)
 )::jsonb
 FROM core.resources r JOIN identity.users u ON u.id=r.uploader_id JOIN core.schools s ON s.id=r.school_id
@@ -917,7 +930,7 @@ SELECT jsonb_build_object(
  'media_asset_id',CASE WHEN r.uploader_id=$1::text::uuid THEN a.id END) ORDER BY f.sort_order)
  FROM core.resource_files f JOIN core.media_assets a ON a.id=f.media_asset_id WHERE f.version_id=v.id),'[]'))
     ORDER BY v.version_no DESC),'[]')
- FROM (SELECT v.id, v.resource_id, v.version_no, v.state, v.category_id, v.title, v.description, v.tags, v.attributes, v.origin_kind, v.origin_source, v.origin_author, v.origin_license, v.decision_reason, v.submitted_at, v.created_at FROM core.resource_versions v WHERE v.resource_id=r.id AND v.state<>'removed'
+ FROM (SELECT v.id, v.resource_id, v.version_no, v.state, v.category_id, v.title, v.description, v.tags, v.attributes, v.origin_kind, v.origin_source, v.origin_author, v.origin_license, v.decision_reason, v.submitted_at, v.created_at, v.access, v.upload_license_version, v.upload_license_digest, v.upload_license_confirmed_at FROM core.resource_versions v WHERE v.resource_id=r.id AND v.state<>'removed'
  ORDER BY v.version_no DESC LIMIT 1) v)
 )::jsonb
 FROM core.resources r JOIN identity.users u ON u.id=r.uploader_id JOIN core.schools s ON s.id=r.school_id
@@ -1168,9 +1181,13 @@ func (q *Queries) LockResource(ctx context.Context, id string) (LockResourceRow,
 }
 
 const lockResourceAsset = `-- name: LockResourceAsset :one
-SELECT filename,mime_type,size_bytes FROM core.media_assets WHERE id=$1::text::uuid AND owner_id=$2::text::uuid
-    AND purpose='resource_file'
- AND (state='staging' OR (state='active' AND module='resources' AND target_id=$3::text::uuid)) FOR UPDATE
+SELECT a.filename,a.mime_type,a.size_bytes,b.protection_class,
+    EXISTS(SELECT FROM core.storage_envelopes e WHERE e.blob_id=b.id) AS encrypted
+ FROM core.media_assets a JOIN core.media_blobs b ON b.id=a.blob_id
+ WHERE a.id=$1::text::uuid AND a.owner_id=$2::text::uuid
+    AND a.purpose='resource_file' AND b.state='ready'
+ AND (a.state='staging' OR (a.state='active' AND a.module='resources' AND a.target_id=$3::text::uuid))
+ FOR UPDATE OF a
 `
 
 type LockResourceAssetParams struct {
@@ -1180,15 +1197,25 @@ type LockResourceAssetParams struct {
 }
 
 type LockResourceAssetRow struct {
-	Filename  string `json:"filename"`
-	MimeType  string `json:"mime_type"`
-	SizeBytes int64  `json:"size_bytes"`
+	Filename        string `json:"filename"`
+	MimeType        string `json:"mime_type"`
+	SizeBytes       int64  `json:"size_bytes"`
+	ProtectionClass string `json:"protection_class"`
+	Encrypted       bool   `json:"encrypted"`
 }
 
+// An active or staged asset pins its immutable blob. Lock only the asset here.
+// ReleaseMediaAssets must acquire overlapping blob locks in UUID order.
 func (q *Queries) LockResourceAsset(ctx context.Context, arg LockResourceAssetParams) (LockResourceAssetRow, error) {
 	row := q.db.QueryRow(ctx, lockResourceAsset, arg.ID, arg.Uid, arg.Target)
 	var i LockResourceAssetRow
-	err := row.Scan(&i.Filename, &i.MimeType, &i.SizeBytes)
+	err := row.Scan(
+		&i.Filename,
+		&i.MimeType,
+		&i.SizeBytes,
+		&i.ProtectionClass,
+		&i.Encrypted,
+	)
 	return i, err
 }
 
@@ -1411,7 +1438,7 @@ SELECT jsonb_build_object(
  'media_asset_id',CASE WHEN r.uploader_id=$1::text::uuid THEN a.id END) ORDER BY f.sort_order)
  FROM core.resource_files f JOIN core.media_assets a ON a.id=f.media_asset_id WHERE f.version_id=v.id),'[]'))
     ORDER BY v.version_no DESC),'[]')
- FROM (SELECT v.id, v.resource_id, v.version_no, v.state, v.category_id, v.title, v.description, v.tags, v.attributes, v.origin_kind, v.origin_source, v.origin_author, v.origin_license, v.decision_reason, v.submitted_at, v.created_at FROM core.resource_versions v WHERE v.resource_id=r.id
+ FROM (SELECT v.id, v.resource_id, v.version_no, v.state, v.category_id, v.title, v.description, v.tags, v.attributes, v.origin_kind, v.origin_source, v.origin_author, v.origin_license, v.decision_reason, v.submitted_at, v.created_at, v.access, v.upload_license_version, v.upload_license_digest, v.upload_license_confirmed_at FROM core.resource_versions v WHERE v.resource_id=r.id
  AND v.state<>'draft' ORDER BY v.version_no DESC) v)
 )::jsonb
 FROM core.resources r JOIN identity.users u ON u.id=r.uploader_id JOIN core.schools s ON s.id=r.school_id
@@ -1456,7 +1483,7 @@ SELECT jsonb_build_object(
  'media_asset_id',CASE WHEN r.uploader_id=$1::text::uuid THEN a.id END) ORDER BY f.sort_order)
  FROM core.resource_files f JOIN core.media_assets a ON a.id=f.media_asset_id WHERE f.version_id=v.id),'[]'))
     ORDER BY v.version_no DESC),'[]')
- FROM (SELECT v.id, v.resource_id, v.version_no, v.state, v.category_id, v.title, v.description, v.tags, v.attributes, v.origin_kind, v.origin_source, v.origin_author, v.origin_license, v.decision_reason, v.submitted_at, v.created_at FROM core.resource_versions v WHERE v.resource_id=r.id
+ FROM (SELECT v.id, v.resource_id, v.version_no, v.state, v.category_id, v.title, v.description, v.tags, v.attributes, v.origin_kind, v.origin_source, v.origin_author, v.origin_license, v.decision_reason, v.submitted_at, v.created_at, v.access, v.upload_license_version, v.upload_license_digest, v.upload_license_confirmed_at FROM core.resource_versions v WHERE v.resource_id=r.id
  AND v.id=r.active_version_id ORDER BY v.version_no DESC LIMIT 1) v)
 )::jsonb
 FROM core.visible_resources r JOIN identity.users u ON u.id=r.uploader_id JOIN core.schools s ON s.id=r.school_id
@@ -1492,8 +1519,8 @@ func (q *Queries) PublicResource(ctx context.Context, arg PublicResourceParams) 
 
 const publishResource = `-- name: PublishResource :execrows
 WITH v AS (UPDATE core.resource_versions SET state='published',decision_reason='',submitted_at=coalesce(submitted_at,now())
-    WHERE id=$2::text::uuid AND state='pending' RETURNING id, resource_id, version_no, state, category_id, title, description, tags, attributes, origin_kind, origin_source, origin_author, origin_license, decision_reason, submitted_at, created_at)
- UPDATE core.resources r SET active_version_id=v.id,pending_version_id=NULL,title=v.title,description=v.description,tags=v.tags,
+    WHERE id=$2::text::uuid AND state='pending' RETURNING id, resource_id, version_no, state, category_id, title, description, tags, attributes, origin_kind, origin_source, origin_author, origin_license, decision_reason, submitted_at, created_at, access, upload_license_version, upload_license_digest, upload_license_confirmed_at)
+ UPDATE core.resources r SET active_version_id=v.id,pending_version_id=NULL,access=v.access,title=v.title,description=v.description,tags=v.tags,
     category_id=v.category_id,attributes=v.attributes,origin_kind=v.origin_kind,origin_source=v.origin_source,
     origin_author=v.origin_author,origin_license=v.origin_license,state='published',published_at=now(),revision=revision+1,
     updated_at=now() FROM v WHERE r.id=$1::text::uuid
@@ -1560,16 +1587,21 @@ func (q *Queries) ReopenResourceVersion(ctx context.Context, id string) error {
 }
 
 const resolveResourceFile = `-- name: ResolveResourceFile :one
-SELECT b.id::text AS blob_id,b.object_key,f.display_name,m.mime_type,b.size_bytes,s.slug,coalesce(p.slug,'')::text AS campus,b.storage_driver,r.short_code
+SELECT b.id::text AS blob_id,b.object_key,f.display_name,m.mime_type,b.size_bytes,s.slug,coalesce(p.slug,'')::text AS campus,b.storage_driver,r.short_code,
+    r.id::text AS resource_id,v.access,b.protection_class
  FROM core.resource_files f JOIN core.resource_versions v ON v.id=f.version_id JOIN core.resources r ON r.id=v.resource_id
  JOIN core.schools s ON s.id=r.school_id LEFT JOIN core.campuses p ON p.id=r.campus_id
  JOIN core.media_assets m ON m.id=f.media_asset_id JOIN core.media_blobs b ON b.id=m.blob_id WHERE f.id=$1::text::uuid
     AND m.state='active' AND m.target_id=r.id AND b.state='ready'
+    AND (v.access='public' OR (b.protection_class='restricted'
+        AND EXISTS(SELECT FROM core.storage_envelopes e WHERE e.blob_id=b.id)))
  AND (($2::text='' AND (EXISTS(SELECT FROM core.visible_resources vr WHERE vr.id=r.id AND vr.active_version_id=v.id)
-    AND v.state='published') AND ($3::text='' OR r.short_code=$3::text) AND ($4::text=''
+    AND v.state='published' AND r.access=v.access)
+    AND ($3::text='' OR r.short_code=$3::text) AND ($4::text=''
     OR s.slug=$4::text))
  OR ($2::text<>'' AND v.id=nullif($2::text,'')::uuid AND v.state<>'draft'
  AND ($5::text='' OR (r.id=nullif($5::text,'')::uuid AND r.state<>'draft'))))
+ FOR SHARE OF r,v,m,b
 `
 
 type ResolveResourceFileParams struct {
@@ -1581,15 +1613,18 @@ type ResolveResourceFileParams struct {
 }
 
 type ResolveResourceFileRow struct {
-	BlobID        string `json:"blob_id"`
-	ObjectKey     string `json:"object_key"`
-	DisplayName   string `json:"display_name"`
-	MimeType      string `json:"mime_type"`
-	SizeBytes     int64  `json:"size_bytes"`
-	Slug          string `json:"slug"`
-	Campus        string `json:"campus"`
-	StorageDriver string `json:"storage_driver"`
-	ShortCode     string `json:"short_code"`
+	BlobID          string `json:"blob_id"`
+	ObjectKey       string `json:"object_key"`
+	DisplayName     string `json:"display_name"`
+	MimeType        string `json:"mime_type"`
+	SizeBytes       int64  `json:"size_bytes"`
+	Slug            string `json:"slug"`
+	Campus          string `json:"campus"`
+	StorageDriver   string `json:"storage_driver"`
+	ShortCode       string `json:"short_code"`
+	ResourceID      string `json:"resource_id"`
+	Access          string `json:"access"`
+	ProtectionClass string `json:"protection_class"`
 }
 
 func (q *Queries) ResolveResourceFile(ctx context.Context, arg ResolveResourceFileParams) (ResolveResourceFileRow, error) {
@@ -1611,6 +1646,9 @@ func (q *Queries) ResolveResourceFile(ctx context.Context, arg ResolveResourceFi
 		&i.Campus,
 		&i.StorageDriver,
 		&i.ShortCode,
+		&i.ResourceID,
+		&i.Access,
+		&i.ProtectionClass,
 	)
 	return i, err
 }
@@ -1639,6 +1677,20 @@ func (q *Queries) ResourceDirectoryUsed(ctx context.Context, id string) (bool, e
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const resourceEditAccess = `-- name: ResourceEditAccess :one
+SELECT coalesce(v.access,r.access)::text AS access
+FROM core.resources r LEFT JOIN core.resource_versions v ON v.id=r.pending_version_id
+WHERE r.id=$1::text::uuid
+`
+
+// Read after LockResource to retain the latest draft's protection on partial edits.
+func (q *Queries) ResourceEditAccess(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRow(ctx, resourceEditAccess, id)
+	var access string
+	err := row.Scan(&access)
+	return access, err
 }
 
 const resourcePackageFiles = `-- name: ResourcePackageFiles :one
@@ -1697,15 +1749,28 @@ func (q *Queries) ResourceSeedIDs(ctx context.Context) (ResourceSeedIDsRow, erro
 }
 
 const resourceSubmissionFiles = `-- name: ResourceSubmissionFiles :many
-SELECT a.mime_type,a.filename,a.size_bytes,a.state FROM core.resource_files f JOIN core.media_assets a ON a.id=f.media_asset_id
-    WHERE f.version_id=$1::text::uuid
+SELECT a.mime_type,a.filename,a.size_bytes,a.state,b.state AS blob_state,b.protection_class,
+    EXISTS(SELECT FROM core.storage_envelopes e WHERE e.blob_id=b.id) AS encrypted,
+    v.access,v.origin_kind,v.upload_license_version,v.upload_license_digest,v.upload_license_confirmed_at
+FROM core.resource_files f JOIN core.resource_versions v ON v.id=f.version_id
+JOIN core.media_assets a ON a.id=f.media_asset_id JOIN core.media_blobs b ON b.id=a.blob_id
+WHERE f.version_id=$1::text::uuid
+ORDER BY a.id FOR SHARE OF v,a,b
 `
 
 type ResourceSubmissionFilesRow struct {
-	MimeType  string `json:"mime_type"`
-	Filename  string `json:"filename"`
-	SizeBytes int64  `json:"size_bytes"`
-	State     string `json:"state"`
+	MimeType                 string             `json:"mime_type"`
+	Filename                 string             `json:"filename"`
+	SizeBytes                int64              `json:"size_bytes"`
+	State                    string             `json:"state"`
+	BlobState                string             `json:"blob_state"`
+	ProtectionClass          string             `json:"protection_class"`
+	Encrypted                bool               `json:"encrypted"`
+	Access                   string             `json:"access"`
+	OriginKind               string             `json:"origin_kind"`
+	UploadLicenseVersion     string             `json:"upload_license_version"`
+	UploadLicenseDigest      string             `json:"upload_license_digest"`
+	UploadLicenseConfirmedAt pgtype.Timestamptz `json:"upload_license_confirmed_at"`
 }
 
 func (q *Queries) ResourceSubmissionFiles(ctx context.Context, version string) ([]ResourceSubmissionFilesRow, error) {
@@ -1722,6 +1787,14 @@ func (q *Queries) ResourceSubmissionFiles(ctx context.Context, version string) (
 			&i.Filename,
 			&i.SizeBytes,
 			&i.State,
+			&i.BlobState,
+			&i.ProtectionClass,
+			&i.Encrypted,
+			&i.Access,
+			&i.OriginKind,
+			&i.UploadLicenseVersion,
+			&i.UploadLicenseDigest,
+			&i.UploadLicenseConfirmedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1749,10 +1822,11 @@ const saveResource = `-- name: SaveResource :one
 UPDATE core.resources SET pending_version_id=$1::text::uuid,revision=$2::int,updated_at=now(),
     course_id=$3::text::uuid,teacher_id=nullif($4::text,'')::uuid,
     term_id=nullif($5::text,'')::uuid,directory_id=nullif($6::text,'')::uuid,
- campus_id=CASE WHEN active_version_id IS NULL THEN nullif($7::text,'')::uuid ELSE campus_id END,
- title=CASE WHEN active_version_id IS NULL THEN $8::text ELSE title END,category_id=CASE
-    WHEN active_version_id IS NULL THEN $9::text::uuid ELSE category_id END
- WHERE id=$10::text::uuid RETURNING state,revision
+ access=CASE WHEN active_version_id IS NULL THEN $7::text ELSE access END,
+ campus_id=CASE WHEN active_version_id IS NULL THEN nullif($8::text,'')::uuid ELSE campus_id END,
+ title=CASE WHEN active_version_id IS NULL THEN $9::text ELSE title END,category_id=CASE
+    WHEN active_version_id IS NULL THEN $10::text::uuid ELSE category_id END
+ WHERE id=$11::text::uuid RETURNING state,revision
 `
 
 type SaveResourceParams struct {
@@ -1762,6 +1836,7 @@ type SaveResourceParams struct {
 	Teacher   string `json:"teacher"`
 	Term      string `json:"term"`
 	Directory string `json:"directory"`
+	Access    string `json:"access"`
 	Campus    string `json:"campus"`
 	Title     string `json:"title"`
 	Category  string `json:"category"`
@@ -1781,6 +1856,7 @@ func (q *Queries) SaveResource(ctx context.Context, arg SaveResourceParams) (Sav
 		arg.Teacher,
 		arg.Term,
 		arg.Directory,
+		arg.Access,
 		arg.Campus,
 		arg.Title,
 		arg.Category,
@@ -2007,21 +2083,27 @@ func (q *Queries) UpdateResourceDirectory(ctx context.Context, arg UpdateResourc
 const updateResourceVersion = `-- name: UpdateResourceVersion :execrows
 UPDATE core.resource_versions SET title=$1::text,description=$2::text,tags=$3::text[],
     category_id=$4::text::uuid,attributes=$5::jsonb,origin_kind=$6::text,
-    origin_source=$7::text,origin_author=$8::text,origin_license=$9::text
-    WHERE resource_id=$10::text::uuid AND state='draft'
+    origin_source=$7::text,origin_author=$8::text,origin_license=$9::text,
+    access=$10::text,upload_license_version=$11::text,
+    upload_license_digest=$12::text,
+    upload_license_confirmed_at=CASE WHEN $6::text='original' THEN statement_timestamp() END
+    WHERE resource_id=$13::text::uuid AND state='draft'
 `
 
 type UpdateResourceVersionParams struct {
-	Title       string   `json:"title"`
-	Description string   `json:"description"`
-	Tags        []string `json:"tags"`
-	Category    string   `json:"category"`
-	Attributes  []byte   `json:"attributes"`
-	Origin      string   `json:"origin"`
-	Source      string   `json:"source"`
-	Author      string   `json:"author"`
-	License     string   `json:"license"`
-	ID          string   `json:"id"`
+	Title                string   `json:"title"`
+	Description          string   `json:"description"`
+	Tags                 []string `json:"tags"`
+	Category             string   `json:"category"`
+	Attributes           []byte   `json:"attributes"`
+	Origin               string   `json:"origin"`
+	Source               string   `json:"source"`
+	Author               string   `json:"author"`
+	License              string   `json:"license"`
+	Access               string   `json:"access"`
+	UploadLicenseVersion string   `json:"upload_license_version"`
+	UploadLicenseDigest  string   `json:"upload_license_digest"`
+	ID                   string   `json:"id"`
 }
 
 func (q *Queries) UpdateResourceVersion(ctx context.Context, arg UpdateResourceVersionParams) (int64, error) {
@@ -2035,6 +2117,9 @@ func (q *Queries) UpdateResourceVersion(ctx context.Context, arg UpdateResourceV
 		arg.Source,
 		arg.Author,
 		arg.License,
+		arg.Access,
+		arg.UploadLicenseVersion,
+		arg.UploadLicenseDigest,
 		arg.ID,
 	)
 	if err != nil {

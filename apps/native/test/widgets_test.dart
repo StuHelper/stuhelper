@@ -460,7 +460,16 @@ void main() {
           }
           if (path.endsWith('/profile/me') && o.method == 'PATCH') {
             patchBody = Map<String, Object?>.from(o.data as Map);
-            return response({...profileJson, 'bio': patchBody!['bio']});
+            if (patchBody!['expected_revision'] == 3) {
+              profileJson['bio'] = 'Remote edit';
+              profileJson['profile_revision'] = 4;
+              return response({'code': 'conflict'}, status: 409);
+            }
+            return response({
+              ...profileJson,
+              'profile_revision': 3,
+              'bio': patchBody!['bio'],
+            });
           }
           return response({});
         }),
@@ -471,8 +480,9 @@ void main() {
         routes: [
           GoRoute(
             path: '/',
-            builder: (c, _) =>
-                Scaffold(body: SingleChildScrollView(child: account.profile(c))),
+            builder: (c, _) => Scaffold(
+              body: SingleChildScrollView(child: account.profile(c)),
+            ),
           ),
         ],
       );
@@ -503,6 +513,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(patchBody, isNotNull);
       expect(patchBody!['bio'], 'Updated bio');
+      expect(patchBody!['expected_revision'], 2);
+      await tester.tap(saveBtn);
+      await tester.pumpAndSettle();
+      expect(patchBody!['expected_revision'], 3);
+      expect(find.text('Remote edit'), findsOneWidget);
+      expect(find.text('Data changed. Refresh and try again.'), findsOneWidget);
+      await tester.tap(saveBtn);
+      await tester.pumpAndSettle();
+      expect(patchBody!['expected_revision'], 4);
       expect(patchBody!.containsKey('avatar_url'), isFalse);
       expect(tester.takeException(), isNull);
     },
@@ -551,8 +570,9 @@ void main() {
           routes: [
             GoRoute(
               path: '/',
-              builder: (c, _) =>
-                  Scaffold(body: SingleChildScrollView(child: review_editor.editor(c))),
+              builder: (c, _) => Scaffold(
+                body: SingleChildScrollView(child: review_editor.editor(c)),
+              ),
             ),
           ],
         );

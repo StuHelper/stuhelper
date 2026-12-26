@@ -1016,6 +1016,8 @@ const messagesruRU = <String, String>{
   "resources.tags": "Теги",
   "resources.title": "Материалы курса",
   "resources.unknown": "Неизвестный источник",
+  "resources.uploadLicense": "лицензионное соглашение о загрузке авторских материалов",
+  "resources.uploadLicenseUnavailable": "Лицензионное соглашение ещё не опубликовано. Отправка авторских материалов временно недоступна.",
   "resources.withdraw": "Отозвать",
   "resources.withdrawEdit": "Отменить отправку правки",
   "resources.withdrawPublication": "Отозвать публикацию",

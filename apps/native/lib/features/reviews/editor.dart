@@ -8,48 +8,43 @@ Widget editor(BuildContext c) {
       code = c.param('code'),
       draftId = c.param('draft');
   final course = kind == 'course';
-  return Load(
+  return Load<StatefulWidgetBuilder>(
+    // Keep the fields in the loaded result so a session recheck or a visit
+    // to the reading page can rebuild the parent without losing the draft.
     () async {
-      final existing = code.isEmpty
-          ? null
-          : await api.getReview(shortCode: code);
-      final draft = draftId.isEmpty
+      final review = code.isEmpty ? null : await api.getReview(shortCode: code);
+      var draft = draftId.isEmpty
           ? null
           : await api.getReviewDraft(id: draftId);
-      final composer = existing != null
+      final composer = review != null
           ? null
           : await api.getReviewComposer(
               school: school,
               targetKind: GetReviewComposerTargetKind.fromJson(kind),
               targetId: id,
             );
-      return (review: existing, draft: draft, composer: composer);
-    },
-    (data, reload) {
-      final review = data.review, payload = data.draft?.payload;
-      var draft = data.draft;
+      final payload = draft?.payload;
       var title = review?.title ?? payload?.title ?? '',
           body = review?.body ?? payload?.body ?? '';
       var term =
               review?.termId ??
               payload?.termId ??
-              (course ? data.composer?.enrolledTermId : null),
+              (course ? composer?.enrolledTermId : null),
           signed = review?.signed ?? payload?.signed ?? false;
       var assessment = review?.assessmentMethod ?? payload?.assessmentMethod;
       var enrollment =
           payload?.enrollmentStatus?.value ??
-          data.composer?.enrollmentStatus?.value ??
+          composer?.enrollmentStatus?.value ??
           'unknown';
       final enrollmentLocked =
-          course && (data.composer?.enrollmentVerified ?? false);
+          course && (composer?.enrollmentVerified ?? false);
       final canClaimEnrolled =
           course &&
-          (data.composer?.enrollmentStatus ==
-                  ComposerEnrollmentStatus.enrolled ||
-              data.composer?.enrolledTermId != null);
+          (composer?.enrollmentStatus == ComposerEnrollmentStatus.enrolled ||
+              composer?.enrolledTermId != null);
       final teachers = {
         ...?payload?.teacherIds,
-        if (payload == null && course) ...?data.composer?.enrolledTeacherIds,
+        if (payload == null && course) ...?composer?.enrolledTeacherIds,
       };
       final ratings = {
         ...?review?.ratings?.toJson(),
@@ -109,9 +104,9 @@ Widget editor(BuildContext c) {
       }
 
       var sending = false;
-      return StatefulBuilder(
-        builder: (context, set) => StackList([
-          if (data.composer case final composer?) ...[
+      Widget buildForm(BuildContext context, StateSetter set) {
+        return StackList([
+          if (composer != null) ...[
             Choice(c.tr('academic.editor.term'), term, {
               for (final t in composer.terms) t.id: t.name,
             }, (v) => set(() => term = v)),
@@ -134,19 +129,14 @@ Widget editor(BuildContext c) {
                   '${c.tr('academic.enrollment.status.$enrollment')} · ${c.tr('academic.enrollment.verifiedHint')}',
                 )
               else
-                Choice(
-                  c.tr('academic.enrollment.label'),
-                  enrollment,
-                  {
-                    for (final s in [
-                      if (canClaimEnrolled) 'enrolled',
-                      'not_enrolled',
-                      'unknown',
-                    ])
-                      s: c.tr('academic.enrollment.status.$s'),
-                  },
-                  (v) => set(() => enrollment = v),
-                ),
+                Choice(c.tr('academic.enrollment.label'), enrollment, {
+                  for (final s in [
+                    if (canClaimEnrolled) 'enrolled',
+                    'not_enrolled',
+                    'unknown',
+                  ])
+                    s: c.tr('academic.enrollment.status.$s'),
+                }, (v) => set(() => enrollment = v)),
           ],
           Input(
             c.tr('academic.editor.title'),
@@ -300,8 +290,11 @@ Widget editor(BuildContext c) {
                   },
             filled: true,
           ),
-        ]),
-      );
+        ]);
+      }
+
+      return buildForm;
     },
+    (builder, _) => StatefulBuilder(builder: builder),
   );
 }

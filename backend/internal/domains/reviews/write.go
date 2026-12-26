@@ -100,55 +100,9 @@ func (w Writer) CreateWithSync(ctx context.Context, school string, in NewReview,
 	var enrollStatus string
 	var enrollVerified bool
 	if in.Kind == "course" {
-		syncApplied := false
-		if syncRes != nil && syncRes.Authorized {
-			if sub, serr := w.Tx.Begin(ctx); serr == nil {
-				if _, uerr := appcore.SyncUserEnrollments(ctx, sub, w.UID, target.SchoolID, *syncRes); uerr == nil {
-					if cerr := sub.Commit(ctx); cerr == nil {
-						syncApplied = true
-					}
-				} else {
-					_ = sub.Rollback(ctx)
-				}
-			}
-		}
-		chk, cerr := w.Q.CheckUserCourseEnrollment(ctx, sqlc.CheckUserCourseEnrollmentParams{
-			Uid:      w.UID,
-			Sid:      target.SchoolID,
-			CourseID: target.ID,
-			TermID:   in.TermID,
-		})
-		if cerr != nil {
-			return Review{}, cerr
-		}
-		switch {
-		case syncApplied && syncRes.Authorized && syncRes.Complete:
-			enrollVerified = true
-			if chk.HasSynced {
-				enrollStatus = "enrolled"
-			} else {
-				enrollStatus = "not_enrolled"
-			}
-		case chk.HasSynced:
-			enrollStatus = "enrolled"
-			enrollVerified = true
-		default:
-			enrollVerified = false
-			switch in.EnrollmentStatus {
-			case "":
-				if chk.HasManual {
-					enrollStatus = "enrolled"
-				} else {
-					enrollStatus = "unknown"
-				}
-			case "not_enrolled", "unknown":
-				enrollStatus = in.EnrollmentStatus
-			case "enrolled":
-				if !chk.HasManual {
-					return Review{}, ErrInvalid
-				}
-				enrollStatus = "enrolled"
-			}
+		enrollStatus, enrollVerified, err = w.courseEnrollment(ctx, target, in, syncRes)
+		if err != nil {
+			return Review{}, err
 		}
 	}
 	return w.insert(ctx, Review{Kind: in.Kind, School: school, SchoolID: target.SchoolID, CampusID: target.CampusID, TargetKind: in.TargetKind,

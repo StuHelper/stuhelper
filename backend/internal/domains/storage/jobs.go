@@ -27,6 +27,51 @@ type ReplicateBlobArgs struct {
 
 func (ReplicateBlobArgs) Kind() string { return "storage_replicate_blob" }
 
+type BackfillReplicasArgs struct {
+	AfterID string `json:"after_id,omitempty"`
+}
+
+func (BackfillReplicasArgs) Kind() string { return "storage_backfill_replicas" }
+
+type backfillWorker struct {
+	river.WorkerDefaults[BackfillReplicasArgs]
+	ext  *Extension
+	pool *pgxpool.Pool
+}
+
+func (e *Extension) managedTarget() int32 {
+	if e.replicaProvider() == nil {
+		return 0
+	}
+	return int32(e.managedReplicas)
+}
+
+// Bound each scan transaction to one page. Individual copies have independent
+// retries, so one unavailable object cannot stall the rest of the scan.
+func (w *backfillWorker) Work(ctx context.Context, job *river.Job[BackfillReplicasArgs]) error {
+	const pageSize = 100
+	return pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
+		page, err := sqlc.New(tx).UnderReplicatedBlobs(ctx, sqlc.UnderReplicatedBlobsParams{
+			AfterID: job.Args.AfterID, BatchLimit: pageSize, ManagedTarget: w.ext.managedTarget(),
+		})
+		if err != nil {
+			return err
+		}
+		client := w.ext.api.River()
+		for _, id := range page.BlobIds {
+			if _, err = client.InsertTx(ctx, tx, ReplicateBlobArgs{BlobID: id}, &river.InsertOpts{
+				Queue: storageQueue, UniqueOpts: river.UniqueOpts{ByArgs: true, ByPeriod: time.Minute},
+			}); err != nil {
+				return err
+			}
+		}
+		if len(page.BlobIds) == pageSize {
+			_, err = client.InsertTx(ctx, tx, BackfillReplicasArgs{AfterID: page.BlobIds[pageSize-1]}, &river.InsertOpts{Queue: storageQueue})
+		}
+		return err
+	})
+}
+
 type VerifyReplicasArgs struct{}
 
 func (VerifyReplicasArgs) Kind() string { return "storage_verify_replicas" }
@@ -84,6 +129,7 @@ func (w *gcReplicasWorker) Work(ctx context.Context, job *river.Job[GCReplicasAr
 }
 
 func (e *Extension) RegisterWorkers(w *river.Workers, p *pgxpool.Pool) error {
+	river.AddWorker(w, &backfillWorker{ext: e, pool: p})
 	river.AddWorker(w, &replicateWorker{ext: e, pool: p})
 	river.AddWorker(w, &verifyWorker{ext: e, pool: p})
 	river.AddWorker(w, &drainWorker{ext: e, pool: p})
@@ -93,6 +139,9 @@ func (e *Extension) RegisterWorkers(w *river.Workers, p *pgxpool.Pool) error {
 
 func (*Extension) PeriodicJobs() ([]*river.PeriodicJob, map[string]river.QueueConfig) {
 	jobs := []*river.PeriodicJob{
+		river.NewPeriodicJob(river.PeriodicInterval(15*time.Minute), func() (river.JobArgs, *river.InsertOpts) {
+			return BackfillReplicasArgs{}, &river.InsertOpts{Queue: storageQueue, UniqueOpts: river.UniqueOpts{ByPeriod: 15 * time.Minute}}
+		}, &river.PeriodicJobOpts{RunOnStart: true}),
 		river.NewPeriodicJob(
 			river.PeriodicInterval(6*time.Hour),
 			func() (river.JobArgs, *river.InsertOpts) {
@@ -309,13 +358,10 @@ func (e *Extension) openHealthyEncryptedSource(
 	return nil, nil, ErrNotFound
 }
 
-// ReplicateBlob ensures a ready restricted blob has up to managedReplicas
-// healthy managed copies via the registered StorageReplicaProvider.
+// ReplicateBlob repairs the primary and fills the configured managed pool
+// from an authenticated ciphertext copy. Migration drivers remain read-only.
 func (e *Extension) ReplicateBlob(ctx context.Context, pool *pgxpool.Pool, blobID string) error {
 	provider := e.replicaProvider()
-	if provider == nil || e.managedReplicas <= 0 {
-		return nil
-	}
 	q := sqlc.New(pool)
 	row, err := q.GetBlobForRead(ctx, blobID)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && (row.State != "ready" || row.ProtectionClass != objectstore.ProtectionRestricted)) {
@@ -332,11 +378,13 @@ func (e *Extension) ReplicateBlob(ctx context.Context, pool *pgxpool.Pool, blobI
 	if err != nil {
 		return err
 	}
+	primaryHealthy := false
 	healthyManaged := 0
 	exclude := map[string]bool{}
 	excludeList := make([]string, 0, len(active))
 	for _, r := range active {
 		if r.PoolKind != "managed" {
+			primaryHealthy = r.State == "healthy"
 			continue
 		}
 		if r.State != "corrupt" {
@@ -347,17 +395,19 @@ func (e *Extension) ReplicateBlob(ctx context.Context, pool *pgxpool.Pool, blobI
 			healthyManaged++
 		}
 	}
-	needed := e.managedReplicas - healthyManaged
-	if needed <= 0 {
-		return nil
+	needed := int(e.managedTarget()) - healthyManaged
+	repairPrimary := !primaryHealthy && row.StorageDriver == e.Kind()
+	var nodes []app.ReplicaNode
+	var listErr error
+	if needed > 0 && provider != nil {
+		var raw []app.ReplicaNode
+		raw, listErr = provider.ListWritableNodes(ctx, row.StoredSizeBytes, excludeList)
+		if listErr == nil {
+			nodes = sortWritableNodes(raw, row.StoredSizeBytes, exclude)
+		}
 	}
-	rawNodes, err := provider.ListWritableNodes(ctx, row.StoredSizeBytes, excludeList)
-	if err != nil {
-		return err
-	}
-	nodes := sortWritableNodes(rawNodes, row.StoredSizeBytes, exclude)
-	if len(nodes) == 0 {
-		return nil
+	if len(nodes) == 0 && !repairPrimary {
+		return listErr
 	}
 	staged, cleanup, err := e.openHealthyEncryptedSource(ctx, pool, row.ID, row.StorageDriver, row.ObjectKey, env, "")
 	if err != nil {
@@ -365,67 +415,21 @@ func (e *Extension) ReplicateBlob(ctx context.Context, pool *pgxpool.Pool, blobI
 	}
 	defer cleanup()
 
-	var errs []error
-	replicated := 0
+	errs := []error{listErr}
+	if repairPrimary {
+		errs = append(errs, e.restorePrimary(ctx, q, staged, row.ID, row.ObjectKey, row.StoredSizeBytes))
+	}
 	for _, node := range nodes {
-		if replicated >= needed {
+		if needed <= 0 {
 			break
 		}
-		replicaID, err := q.InsertManagedStorageReplica(ctx, sqlc.InsertManagedStorageReplicaParams{
-			NodeID:     node.NodeID,
-			DriverKind: node.DriverKind,
-			RemoteKey:  row.ObjectKey,
-			BlobID:     row.ID,
-		})
-		if errors.Is(err, pgx.ErrNoRows) {
-			continue
-		}
+		ok, err := putManaged(ctx, q, provider, node, staged, row.ID, row.ObjectKey, row.StoredSizeBytes, "")
 		if err != nil {
 			errs = append(errs, err)
-			continue
 		}
-		if _, err := staged.Seek(0, io.SeekStart); err != nil {
-			errs = append(errs, err)
-			continue
+		if ok {
+			needed--
 		}
-		res, err := provider.PutReplica(ctx, node.NodeID, row.ObjectKey, staged, row.StoredSizeBytes)
-		if err != nil {
-			_ = q.MarkStorageReplicaCorrupt(ctx, sqlc.MarkStorageReplicaCorruptParams{ID: replicaID, ErrCode: "put_failed"})
-			errs = append(errs, err)
-			continue
-		}
-		remoteKey := res.RemoteKey
-		if remoteKey == "" {
-			remoteKey = row.ObjectKey
-		}
-		sz, err := provider.StatReplica(ctx, node.NodeID, remoteKey)
-		if err != nil || sz != row.StoredSizeBytes {
-			_ = provider.DeleteReplica(ctx, node.NodeID, remoteKey)
-			_ = q.MarkStorageReplicaCorrupt(ctx, sqlc.MarkStorageReplicaCorruptParams{ID: replicaID, ErrCode: "stat_mismatch"})
-			if err != nil {
-				errs = append(errs, err)
-			} else {
-				errs = append(errs, ErrIntegrity)
-			}
-			continue
-		}
-		affected, err := q.MarkStorageReplicaHealthy(ctx, sqlc.MarkStorageReplicaHealthyParams{
-			ID:             replicaID,
-			RemoteKey:      remoteKey,
-			RemoteRevision: res.RemoteRevision,
-		})
-		if err != nil {
-			_ = provider.DeleteReplica(ctx, node.NodeID, remoteKey)
-			errs = append(errs, err)
-			continue
-		}
-		if affected == 0 {
-			if derr := provider.DeleteReplica(ctx, node.NodeID, remoteKey); derr != nil && !errors.Is(derr, ErrNotFound) {
-				errs = append(errs, derr)
-			}
-			continue
-		}
-		replicated++
 	}
 	return errors.Join(errs...)
 }
@@ -496,7 +500,14 @@ func (e *Extension) VerifyReplicas(ctx context.Context, pool *pgxpool.Pool) erro
 				return drv.OpenRange(ctx, remoteKey, offset, length)
 			}
 		} else {
-			statSize, statErr = provider.StatReplica(ctx, r.NodeID, r.RemoteKey)
+			var retired bool
+			statSize, retired, statErr = statManaged(ctx, q, provider, r.ReplicaID, r.NodeID, r.RemoteKey)
+			if retired {
+				if statErr != nil {
+					return statErr
+				}
+				continue
+			}
 			nodeID, remoteKey := r.NodeID, r.RemoteKey
 			openRange = func(ctx context.Context, offset, length int64) (io.ReadCloser, error) {
 				return provider.OpenReplicaRange(ctx, nodeID, remoteKey, offset, length)
@@ -563,10 +574,7 @@ func (e *Extension) DrainNode(ctx context.Context, pool *pgxpool.Pool, nodeID st
 
 func (e *Extension) drainReplica(ctx context.Context, pool *pgxpool.Pool, provider app.StorageReplicaProvider, q *sqlc.Queries, r sqlc.ListDrainingReplicasRow) error {
 	if r.BlobState == "deleting" || r.BlobState == "deleted" {
-		if err := provider.DeleteReplica(ctx, r.NodeID, r.RemoteKey); err != nil && !errors.Is(err, ErrNotFound) {
-			return err
-		}
-		return q.MarkStorageReplicaDeleted(ctx, r.ReplicaID)
+		return deleteManaged(ctx, q, provider, r.ReplicaID, r.NodeID, r.RemoteKey)
 	}
 	if len(r.NoncePrefix) != 8 || len(r.WrappedDek) != objectstore.SHCEWrappedDEKSize || r.KeyID == "" {
 		return objectstore.ErrIntegrity
@@ -614,7 +622,11 @@ func (e *Extension) drainReplica(ctx context.Context, pool *pgxpool.Pool, provid
 		if a.State == "healthy" {
 			draining, derr := provider.IsNodeDraining(ctx, a.NodeID)
 			if derr == nil && !draining {
-				if sz, serr := provider.StatReplica(ctx, a.NodeID, a.RemoteKey); serr == nil && sz == r.StoredSizeBytes {
+				sz, retired, serr := statManaged(ctx, q, provider, a.ID, a.NodeID, a.RemoteKey)
+				if retired && serr != nil {
+					return serr
+				}
+				if !retired && serr == nil && sz == r.StoredSizeBytes {
 					otherHealthyManaged++
 				}
 			}
@@ -668,19 +680,7 @@ func (e *Extension) drainReplica(ctx context.Context, pool *pgxpool.Pool, provid
 		if err := stageSource(); err != nil {
 			return err
 		}
-		if _, err := staged.Seek(0, io.SeekStart); err != nil {
-			return err
-		}
-		if err := e.Put(ctx, r.ObjectKey, staged); err != nil {
-			return err
-		}
-		if sz, err := e.Stat(ctx, r.ObjectKey); err != nil || sz != r.StoredSizeBytes {
-			if err != nil {
-				return err
-			}
-			return ErrIntegrity
-		}
-		if _, err := q.UpsertPrimaryStorageReplica(ctx, r.BlobID); err != nil {
+		if err := e.restorePrimary(ctx, q, staged, r.BlobID, r.ObjectKey, r.StoredSizeBytes); err != nil {
 			return err
 		}
 		primaryHealthy = true
@@ -701,60 +701,13 @@ func (e *Extension) drainReplica(ctx context.Context, pool *pgxpool.Pool, provid
 					errs = append(errs, err)
 					break
 				}
-				newID, ierr := q.InsertManagedStorageReplica(ctx, sqlc.InsertManagedStorageReplicaParams{
-					NodeID:     target.NodeID,
-					DriverKind: target.DriverKind,
-					RemoteKey:  r.ObjectKey,
-					BlobID:     r.BlobID,
-				})
-				if errors.Is(ierr, pgx.ErrNoRows) {
-					continue
-				}
-				if ierr != nil {
-					errs = append(errs, ierr)
-					continue
-				}
-				if _, err := staged.Seek(0, io.SeekStart); err != nil {
+				ok, err := putManaged(ctx, q, provider, target, staged, r.BlobID, r.ObjectKey, r.StoredSizeBytes, "drain_")
+				if err != nil {
 					errs = append(errs, err)
-					continue
 				}
-				putRes, perr := provider.PutReplica(ctx, target.NodeID, r.ObjectKey, staged, r.StoredSizeBytes)
-				if perr != nil {
-					_ = q.MarkStorageReplicaCorrupt(ctx, sqlc.MarkStorageReplicaCorruptParams{ID: newID, ErrCode: "drain_put_failed"})
-					errs = append(errs, perr)
-					continue
+				if ok {
+					otherHealthyManaged++
 				}
-				remoteKey := putRes.RemoteKey
-				if remoteKey == "" {
-					remoteKey = r.ObjectKey
-				}
-				if sz, serr := provider.StatReplica(ctx, target.NodeID, remoteKey); serr != nil || sz != r.StoredSizeBytes {
-					_ = provider.DeleteReplica(ctx, target.NodeID, remoteKey)
-					_ = q.MarkStorageReplicaCorrupt(ctx, sqlc.MarkStorageReplicaCorruptParams{ID: newID, ErrCode: "drain_stat_mismatch"})
-					if serr != nil {
-						errs = append(errs, serr)
-					} else {
-						errs = append(errs, ErrIntegrity)
-					}
-					continue
-				}
-				affected, herr := q.MarkStorageReplicaHealthy(ctx, sqlc.MarkStorageReplicaHealthyParams{
-					ID:             newID,
-					RemoteKey:      remoteKey,
-					RemoteRevision: putRes.RemoteRevision,
-				})
-				if herr != nil {
-					_ = provider.DeleteReplica(ctx, target.NodeID, remoteKey)
-					errs = append(errs, herr)
-					continue
-				}
-				if affected == 0 {
-					if derr := provider.DeleteReplica(ctx, target.NodeID, remoteKey); derr != nil && !errors.Is(derr, ErrNotFound) {
-						errs = append(errs, derr)
-					}
-					continue
-				}
-				otherHealthyManaged++
 			}
 		}
 	}
@@ -766,13 +719,15 @@ func (e *Extension) drainReplica(ctx context.Context, pool *pgxpool.Pool, provid
 		errs = append(errs, ErrStorage)
 		return errors.Join(errs...)
 	}
-	if err := provider.DeleteReplica(ctx, r.NodeID, r.RemoteKey); err != nil && !errors.Is(err, ErrNotFound) {
-		errs = append(errs, err)
-		return errors.Join(errs...)
+	retired, err := removeRemote(ctx, q, provider, r.ReplicaID, r.NodeID, r.RemoteKey)
+	if retired {
+		return err
+	}
+	if err != nil {
+		return errors.Join(append(errs, err)...)
 	}
 	if err := q.MarkStorageReplicaDeleted(ctx, r.ReplicaID); err != nil {
-		errs = append(errs, err)
-		return errors.Join(errs...)
+		return errors.Join(append(errs, err)...)
 	}
 	if otherHealthyManaged < e.managedReplicas {
 		e.enqueueReplicateBestEffort(ctx, r.BlobID)
@@ -808,12 +763,7 @@ func (e *Extension) GCReplicas(ctx context.Context, pool *pgxpool.Pool, blobID s
 				errs = append(errs, err)
 				continue
 			}
-			if err := provider.DeleteReplica(ctx, r.NodeID, r.RemoteKey); err != nil && !errors.Is(err, ErrNotFound) {
-				blockedBlobs[r.BlobID] = true
-				errs = append(errs, err)
-				continue
-			}
-			if err := q.MarkStorageReplicaDeleted(ctx, r.ReplicaID); err != nil {
+			if err := deleteManaged(ctx, q, provider, r.ReplicaID, r.NodeID, r.RemoteKey); err != nil {
 				blockedBlobs[r.BlobID] = true
 				errs = append(errs, err)
 			}

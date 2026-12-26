@@ -52,6 +52,7 @@ class SessionController extends Notifier<Principal?>
   Future<void> cleanup = Future.value();
   final sensitive = ValueNotifier(0);
   final navigation = ValueNotifier(0);
+  final readingRequired = ValueNotifier<String?>(null);
   final locale = ValueNotifier(const Locale('zh', 'CN'));
   final theme = ValueNotifier(ThemeMode.system);
   int get sessionEpoch => http.sessionEpoch;
@@ -106,6 +107,11 @@ class SessionController extends Notifier<Principal?>
       refresh: _refresh,
       onDenied: () => _reset(denied: true),
       onForbidden: recheck,
+      onReadingRequired: (slug) {
+        if (user?.consentRequired == false && readingRequired.value == null) {
+          readingRequired.value = slug;
+        }
+      },
       onSensitiveClear: clearSensitive,
       onChallenge: challengeHandlers.isEmpty ? null : challengeHandlers.single,
       extraHeaders: hasExtraHeaders ? _mergedExtraHeaders : null,
@@ -121,6 +127,7 @@ class SessionController extends Notifier<Principal?>
       for (final notifier in [
         sensitive,
         navigation,
+        readingRequired,
         locale,
         theme,
         loginError,
@@ -194,6 +201,7 @@ class SessionController extends Notifier<Principal?>
     _authSeq++;
     _flow = null;
     _checkSeq++;
+    readingRequired.value = null;
     http.clear(denied: denied);
     http.school = '';
     state = null;

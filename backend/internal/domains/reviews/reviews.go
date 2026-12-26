@@ -169,6 +169,9 @@ func (a *routes) reviewRoutes() {
 	read := appcore.RoutePolicy{Auth: appcore.Member, Cache: appcore.CachePrivateETag, Guard: appcore.Protected, Consent: appcore.Required}
 	private := read
 	private.Cache = appcore.CacheNoStore
+	read.EligibilityAction = "read_full"
+	composer := read
+	composer.Cache = appcore.CacheNoStore
 
 	appcore.Register(a.API, op("GET", schoolReviews, "listReviews"), read, func(ctx context.Context, in *listReviewsInput) (*output[ReviewPage], error) {
 		if in.TargetCode != "" {
@@ -200,7 +203,7 @@ func (a *routes) reviewRoutes() {
 		items, err := reviewService(ctx, a.Queries()).Summaries(ctx, sqlc.ReviewStatsParams{School: in.School, Kind: in.TargetKind, Ids: ids})
 		return contentOutput(ReviewSummaries{Items: items}, err)
 	})
-	appcore.Register(a.API, op("GET", schoolReviews+"/composer", "getReviewComposer"), private, func(ctx context.Context, in *ReviewTargetInput) (*output[Composer], error) {
+	appcore.Register(a.API, op("GET", schoolReviews+"/composer", "getReviewComposer"), composer, func(ctx context.Context, in *ReviewTargetInput) (*output[Composer], error) {
 		return contentOutput(reviewService(ctx, a.Queries()).Composer(ctx, in.School, in.TargetKind, in.TargetID, in.TargetCode, a.API))
 	})
 	appcore.Register(a.API, op("GET", reviewPath, "getReview"), read, func(ctx context.Context, in *ShortCodeInput) (*output[ReviewDetail], error) {
@@ -210,22 +213,9 @@ func (a *routes) reviewRoutes() {
 			detail, e = reviewService(ctx, sqlc.New(tx)).Detail(ctx, in.Code, a.replyCodec(ctx, in.Code, 20))
 			return e
 		})
-		if err == nil {
-			if prob := a.CheckGuardScope(ctx, "getReview", detail.School); prob != nil {
-				return nil, prob
-			}
-			if prob := a.CheckEligibility(ctx, appcore.EligibilityInput{
-				Action:    "read_full",
-				School:    detail.School,
-				Principal: appcore.Current(ctx),
-				Operation: "getReview",
-			}); prob != nil {
-				return nil, prob
-			}
-		}
 		return contentOutput(detail, err)
 	})
-	appcore.Register(a.API, op("GET", reviewPath+"/replies", "listReviewReplies"), appcore.RoutePolicy{Auth: appcore.Member, Cache: appcore.CachePrivateETag, Guard: appcore.None, Consent: appcore.Required}, func(ctx context.Context, in *struct {
+	appcore.Register(a.API, op("GET", reviewPath+"/replies", "listReviewReplies"), read, func(ctx context.Context, in *struct {
 		ShortCodeInput
 		Cursor string `query:"cursor" maxLength:"4096"`
 		Limit  int32  `query:"limit" default:"20" minimum:"1" maximum:"100"`
@@ -418,6 +408,11 @@ type SchoolPathInput struct {
 type ShortCodeInput struct {
 	Code string `path:"short_code" pattern:"^[1-9][0-9]{9}$"`
 }
+
+func (in ShortCodeInput) EligibilitySchool(ctx context.Context, a *appcore.API) (string, error) {
+	return a.Queries().ReviewSchoolByCode(ctx, in.Code)
+}
+
 type createInput[T any] struct {
 	SchoolPathInput
 	Key  string `header:"Idempotency-Key" required:"true"`

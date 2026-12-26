@@ -54,13 +54,15 @@ Widget consent(BuildContext c) {
     var agree = false;
     return StatefulBuilder(
       builder: (context, set) => StackList([
-        Text(
-          c.tr('consent.title'),
-          style: Theme.of(c).textTheme.titleLarge,
-        ),
+        Text(c.tr('consent.title'), style: Theme.of(c).textTheme.titleLarge),
         for (final doc in terms.documents)
           ListTile(
             contentPadding: EdgeInsets.zero,
+            onTap: () => c.visit('legalReading', {'slug': doc.documentKey}),
+            trailing: Tooltip(
+              message: c.tr('legal.readFull'),
+              child: const Icon(Icons.chevron_right),
+            ),
             title: Text(
               doc.title.isNotEmpty
                   ? doc.title
@@ -100,9 +102,18 @@ Widget consent(BuildContext c) {
                                 version: doc.version,
                               ),
                           ];
-                    await s.api.acceptTerms(
-                      body: AcceptInputBody(documents: items),
-                    );
+                    try {
+                      await s.api.acceptTerms(
+                        body: AcceptInputBody(documents: items),
+                      );
+                    } catch (error) {
+                      if (statusOf(error) != 409) rethrow;
+                      if (context.mounted) {
+                        context.toast('error.conflict');
+                        refresh();
+                      }
+                      return;
+                    }
                     await s.recheck();
                   },
             filled: true,

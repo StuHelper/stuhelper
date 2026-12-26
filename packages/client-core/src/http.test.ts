@@ -226,7 +226,7 @@ it.each(['', 'second'])('aborts before transport if confirmed CSRF becomes "%s"'
   http.bindSession('first')
   http.cache.set('private', 'etag', 'secret')
   await expect(
-    http.api().PATCH('/api/v1/profile/me', { body: { bio: 'old' } }),
+    http.api().PATCH('/api/v1/profile/me', { body: { expected_revision: 3, bio: 'old' } }),
   ).rejects.toMatchObject({ name: 'AbortError' })
   expect(transport).not.toHaveBeenCalled()
   expect(mismatch).toHaveBeenCalledOnce()

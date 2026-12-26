@@ -33,6 +33,29 @@ type ShortCodeInput struct {
 	Code string `path:"short_code" pattern:"^[1-9][0-9]{9}$"`
 }
 
+// Resolve canonical redirects once and return only the exact detail that was authorized.
+type courseLookup struct {
+	ShortCodeInput
+	detail CourseDetail
+}
+
+func (in *courseLookup) EligibilitySchool(ctx context.Context, a *appcore.API) (string, error) {
+	detail, err := (Reader{Q: a.Queries()}).Course(ctx, "", in.Code)
+	in.detail = detail
+	return detail.School.Slug, err
+}
+
+type teacherLookup struct {
+	ShortCodeInput
+	detail TeacherDetail
+}
+
+func (in *teacherLookup) EligibilitySchool(ctx context.Context, a *appcore.API) (string, error) {
+	detail, err := (Reader{Q: a.Queries()}).Teacher(ctx, "", in.Code)
+	in.detail = detail
+	return detail.School.Slug, err
+}
+
 type schoolCodeInput struct {
 	SchoolPathInput
 	ShortCodeInput
@@ -187,10 +210,14 @@ func (a *routes) browseRoutes(r Reader, policy appcore.RoutePolicy, path string)
 	})
 }
 
+func catalogContent(cache appcore.CacheMode) appcore.RoutePolicy {
+	return appcore.RoutePolicy{Auth: appcore.Member, Cache: cache, Guard: appcore.Protected, Consent: appcore.Required, EligibilityAction: "content.enter"}
+}
+
 func (a *routes) catalogRoutes() {
 	r := Reader{Q: a.Queries()}
 	public := appcore.RoutePolicy{Auth: appcore.Public, Cache: appcore.CachePublicETag, Guard: appcore.None, Consent: appcore.Exempt}
-	member := appcore.RoutePolicy{Auth: appcore.Member, Cache: appcore.CachePrivateETag, Guard: appcore.Protected, Consent: appcore.Required}
+	member := catalogContent(appcore.CachePrivateETag)
 	appcore.Register(a.API, op("GET", schoolsPath, "listSchools"), public, func(ctx context.Context, _ *struct{}) (*output[[]SchoolSummary], error) {
 		return catalogOutput(r.Schools(ctx))
 	})
@@ -204,23 +231,11 @@ func (a *routes) catalogRoutes() {
 	appcore.Register(a.API, op("GET", schoolPath+"/teachers/{short_code}", "getSchoolTeacher"), member, func(ctx context.Context, in *schoolCodeInput) (*output[TeacherDetail], error) {
 		return catalogOutput(r.Teacher(ctx, in.School, in.Code))
 	})
-	appcore.Register(a.API, op("GET", "/api/v1/catalog/courses/{short_code}", "getCourseByShortCode"), member, func(ctx context.Context, in *ShortCodeInput) (*output[CourseDetail], error) {
-		course, err := r.Course(ctx, "", in.Code)
-		if err == nil {
-			if prob := a.CheckGuardScope(ctx, "getCourseByShortCode", course.School.Slug); prob != nil {
-				return nil, prob
-			}
-		}
-		return catalogOutput(course, err)
+	appcore.Register(a.API, op("GET", "/api/v1/catalog/courses/{short_code}", "getCourseByShortCode"), member, func(ctx context.Context, in *courseLookup) (*output[CourseDetail], error) {
+		return catalogOutput(in.detail, nil)
 	})
-	appcore.Register(a.API, op("GET", "/api/v1/catalog/teachers/{short_code}", "getTeacherByShortCode"), member, func(ctx context.Context, in *ShortCodeInput) (*output[TeacherDetail], error) {
-		teacher, err := r.Teacher(ctx, "", in.Code)
-		if err == nil {
-			if prob := a.CheckGuardScope(ctx, "getTeacherByShortCode", teacher.School.Slug); prob != nil {
-				return nil, prob
-			}
-		}
-		return catalogOutput(teacher, err)
+	appcore.Register(a.API, op("GET", "/api/v1/catalog/teachers/{short_code}", "getTeacherByShortCode"), member, func(ctx context.Context, in *teacherLookup) (*output[TeacherDetail], error) {
+		return catalogOutput(in.detail, nil)
 	})
 	a.termRoutes(member)
 	read := appcore.AdminPolicy(catalogRead, appcore.ScopeScoped)
@@ -268,19 +283,80 @@ func (in *adminStructureInput) Restrict(grants []appcore.Grant, permission strin
 	return len(in.campuses) > 0
 }
 
+// Global search has no single school resolver. Check each school represented on
+// the page once, excluding public school listings. A hit can also reveal
+// review text or resource metadata subject to a more specific policy.
+func (a *routes) checkSearchHits(ctx context.Context, f Filter, hits []SearchHit) *appcore.Problem {
+	operation := "searchSchoolCatalog"
+	if f.IncludeSchools {
+		operation = "searchCatalog"
+	}
+	checked := make(map[string]bool)
+	type scope struct{ school, action string }
+	authorized := make(map[scope]bool)
+	for _, hit := range hits {
+		if hit.Kind == "school" {
+			continue
+		}
+		if !appcore.ValidSchoolSlug(hit.School) || f.School != "" && f.School != hit.School {
+			return appcore.Forbidden()
+		}
+		if f.School == "" && !checked[hit.School] {
+			if prob := a.checkSearchSchool(ctx, hit.School, hit.Kind); prob != nil {
+				return prob
+			}
+			checked[hit.School] = true
+		}
+		var action string
+		switch hit.Kind {
+		case "review":
+			action = "read_full"
+		case "resource":
+			action = "resources.discover"
+		default:
+			continue
+		}
+		key := scope{hit.School, action}
+		if !authorized[key] {
+			if prob := a.CheckEligibility(ctx, appcore.EligibilityInput{
+				School: hit.School, Action: action, Principal: appcore.Current(ctx), Operation: operation,
+			}); prob != nil {
+				return prob
+			}
+			authorized[key] = true
+		}
+	}
+	return nil
+}
+
+func (a *routes) checkSearchSchool(ctx context.Context, school, kind string) *appcore.Problem {
+	if prob := a.CheckGuardScope(ctx, "searchCatalog", school); prob != nil || kind == "school" {
+		return prob
+	}
+	return a.CheckEligibility(ctx, appcore.EligibilityInput{
+		School: school, Action: "content.enter", Principal: appcore.Current(ctx), Operation: "searchCatalog",
+	})
+}
+
 type SearchExtension struct{}
 
 func (*SearchExtension) Capability() string { return "search" }
 func (*SearchExtension) Register(api *appcore.API) {
 	a := &routes{API: api}
 	r := Reader{Q: a.Queries()}
-	member := appcore.RoutePolicy{Auth: appcore.Member, Cache: appcore.CachePrivateETag, Guard: appcore.Protected, Consent: appcore.Required}
+	member := catalogContent(appcore.CachePrivateETag)
 	search := func(ctx context.Context, p paging) (*output[SearchPage], error) {
 		codec, pos, err := a.catalogCursor(ctx, p)
 		if err != nil {
 			return nil, err
 		}
 		page, next, err := r.Search(ctx, p.filter, pos, a.Search)
+		if err != nil {
+			return nil, catalogError(err)
+		}
+		if prob := a.checkSearchHits(ctx, p.filter, page.Items); prob != nil {
+			return nil, prob
+		}
 		if next != nil {
 			page.NextCursor, err = codec.Encode(*next)
 		}
@@ -289,19 +365,20 @@ func (*SearchExtension) Register(api *appcore.API) {
 	appcore.Register(a.API, op("GET", schoolPath+"/search", "searchSchoolCatalog"), member, func(ctx context.Context, in *schoolSearchInput) (*output[SearchPage], error) {
 		return search(ctx, paging{"school", in.Cursor, Filter{School: in.School, Campus: in.Campus, Department: in.Department, Query: in.Query, Kind: in.Kind, Limit: in.Limit}})
 	})
-	appcore.Register(a.API, op("GET", "/api/v1/search", "searchCatalog"), member, func(ctx context.Context, in *globalSearchInput) (*output[SearchPage], error) {
-		school := ""
+	global := member
+	global.EligibilityAction = ""
+	appcore.Register(a.API, op("GET", "/api/v1/search", "searchCatalog"), global, func(ctx context.Context, in *globalSearchInput) (*output[SearchPage], error) {
 		if in.School != "" {
 			exists, err := a.Queries().ActiveSchoolExists(ctx, in.School)
 			if err != nil {
-				return catalogOutput(SearchPage{}, err)
+				return nil, catalogError(err)
 			}
-			if exists {
-				school = in.School
+			if !exists {
+				return catalogOutput(SearchPage{Items: []SearchHit{}}, nil)
 			}
-		}
-		if prob := a.CheckGuardScope(ctx, "searchCatalog", school); prob != nil {
-			return nil, prob
+			if prob := a.checkSearchSchool(ctx, in.School, in.Kind); prob != nil {
+				return nil, prob
+			}
 		}
 		return search(ctx, paging{"global", in.Cursor, Filter{IncludeSchools: true, School: in.School, Campus: in.Campus, Query: in.Query, Kind: in.Kind, Limit: in.Limit}})
 	})

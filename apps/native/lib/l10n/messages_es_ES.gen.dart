@@ -1016,6 +1016,8 @@ const messagesesES = <String, String>{
   "resources.tags": "Etiquetas",
   "resources.title": "Material del curso",
   "resources.unknown": "Fuente desconocida",
+  "resources.uploadLicense": "la licencia para subir material original",
+  "resources.uploadLicenseUnavailable": "La licencia de subida aún no se ha publicado. Por ahora no se puede enviar material original.",
   "resources.withdraw": "Retirar",
   "resources.withdrawEdit": "Cancelar envío de edición",
   "resources.withdrawPublication": "Retirar publicación",

@@ -151,6 +151,31 @@ export async function writeFixture(page, origin, method, path, data, expected = 
   if (expected !== 204) return result.json()
 }
 
+// Publish only in the isolated spec database, through the real draft and preview flow.
+export async function publishUploadLicense(page) {
+  const base = 'admin/legal/documents/upload-license/versions'
+  const version = 'e2e-1'
+  const reason = 'Synthetic upload license for browser tests'
+  const locales = ['zh-CN', 'en-US', 'fr-FR', 'ru-RU', 'ja-JP', 'ko-KR', 'es-ES', 'ar-EG']
+  const draft = await writeFixture(page, admin, 'post', base, {
+    version,
+    effective_date: '2026-02-01',
+    reason,
+    translations: Object.fromEntries(locales.map((locale) => [
+      locale, { title: 'E2E upload license', markdown: 'Synthetic test document (' + locale + ')' },
+    ])),
+  })
+  const path = base + '/' + version
+  const preview = await writeFixture(page, admin, 'post', path + '/preview')
+  expect(preview.ready_to_publish).toBe(true)
+  await writeFixture(page, admin, 'post', path + '/publish', {
+    expected_revision: draft.revision,
+    publication_digest: preview.publication_digest,
+    reason,
+  })
+  return version
+}
+
 // Capture effective values before API or UI edits. Restore only our own
 // revisions, so a concurrent edit cannot be silently overwritten.
 export async function temporaryPolicy(page, origin, key, school = '') {

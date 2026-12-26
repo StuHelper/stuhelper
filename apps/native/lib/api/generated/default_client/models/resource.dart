@@ -3,6 +3,7 @@
 import 'package:json_annotation/json_annotation.dart';
 
 import 'entitlement_status.dart';
+import 'resource_access.dart';
 import 'version.dart';
 
 part 'resource.g.dart';
@@ -10,6 +11,7 @@ part 'resource.g.dart';
 @JsonSerializable(explicitToJson: true, includeIfNull: true, disallowUnrecognizedKeys: true)
 class Resource {
   const Resource({
+    required this.access,
     required this.campus,
     required this.courseId,
     required this.courseName,
@@ -29,6 +31,14 @@ class Resource {
   });
 
   factory Resource.fromJson(Map<String, Object?> json) => _$ResourceFromJson(json);
+
+  @JsonKey(
+    required: true,
+    disallowNullValue: true,
+    fromJson: Resource._read_access,
+    toJson: Resource._write_access,
+  )
+  final ResourceAccess access;
 
   @JsonKey(required: true, disallowNullValue: true)
   final String campus;
@@ -82,6 +92,10 @@ class Resource {
 
   @JsonKey(required: true, disallowNullValue: true)
   final Version version;
+
+  static ResourceAccess _read_access(Object? value) => ResourceAccess.fromJson(value);
+
+  static Object? _write_access(ResourceAccess value) => value.toJson();
 
   static int _read_revision(Object? value) => _readJsonInteger(value);
 

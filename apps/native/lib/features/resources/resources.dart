@@ -266,114 +266,183 @@ Widget assetPicker(
 
 Widget upload(BuildContext c) {
   final api = c.session.api, school = c.school, code = c.param('code');
-  return Load(
-    () async {
-      final meta = await api.resourceMeta(school: school);
-      final existing = code.isEmpty
-          ? null
-          : (await api.myResources(shortCode: code)).items.first;
-      return (meta: meta, existing: existing);
-    },
-    (data, reload) {
-      final r = data.existing, version = r?.version;
-      final files = {
-        for (final f in version?.files ?? <ResourceFile>[])
-          if (f.mediaAssetId != null) f.mediaAssetId!: f.displayName,
-      };
-      String? category = version?.categoryId, course = r?.courseId;
-      var title = version?.title ?? '',
-          description = version?.description ?? '',
-          origin = version?.originKind.value ?? 'original';
-      var author = version?.originAuthor ?? '',
-          source = version?.originSource ?? '',
-          license = version?.originLicense ?? '';
-      Receipt? saved;
-      final submitKey = nonce();
-      return StatefulBuilder(
-        builder: (context, set) => StackList([
-          Input(c.tr('resources.name'), (v) => title = v, initial: title),
-          Input(
-            c.tr('resources.description'),
-            (v) => description = v,
-            initial: description,
-            multiline: true,
-          ),
-          Choice(
-            c.tr('resources.category'),
-            category,
-            categories(c, data.meta),
-            (v) => set(() => category = v),
-          ),
-          Filtered(
-            (q) => Load(
-              () => api.listSchoolCourses(
-                school: school,
-                q: q.isEmpty ? null : q,
-                id: q.isEmpty ? course : null,
-              ),
-              (page, _) => Choice(c.tr('nav.courses'), course, {
-                for (final item in page.items) item.id: item.name,
-              }, (v) => set(() => course = v)),
+  return Load<StatefulWidgetBuilder>(() async {
+    var meta = await api.resourceMeta(school: school);
+    final r = code.isEmpty
+        ? null
+        : (await api.myResources(shortCode: code)).items.first;
+    final version = r?.version;
+    final files = {
+      for (final f in version?.files ?? <ResourceFile>[])
+        if (f.mediaAssetId != null) f.mediaAssetId!: f.displayName,
+    };
+    String? category = version?.categoryId, course = r?.courseId;
+    var title = version?.title ?? '',
+        description = version?.description ?? '',
+        origin = version?.originKind.value ?? 'original';
+    var author = version?.originAuthor ?? '',
+        source = version?.originSource ?? '',
+        license = version?.originLicense ?? '';
+    var accepted = false;
+    var baseId = r?.id;
+    var baseRevision = r?.revision;
+    Receipt? saved;
+    var submitKey = nonce();
+    Widget buildForm(BuildContext context, StateSetter set) {
+      final uploadLicense = meta.uploadLicense;
+      Future<void> submit() async {
+        if (course == null || category == null || files.isEmpty) {
+          throw const FormatException();
+        }
+        final body = Edit(
+          courseId: course!,
+          categoryId: category!,
+          title: title,
+          description: description,
+          originKind: EditOriginKind.fromJson(origin),
+          uploadLicenseVersion: origin == 'original'
+              ? uploadLicense?.version
+              : null,
+          uploadLicenseDigest: origin == 'original'
+              ? uploadLicense?.digest
+              : null,
+          originAuthor: origin == 'known' ? author : null,
+          originLicense: origin == 'known' ? license : null,
+          originSource: origin == 'known' ? source : null,
+          mediaAssetIds: files.keys.toList(),
+          teacherId: r?.teacherId,
+          termId: r?.termId,
+          directoryId: r?.directoryId,
+          tags: version?.tags,
+          attributes: version?.attributes,
+        );
+        try {
+          saved ??= baseId == null
+              ? await api.createResource(
+                  school: school,
+                  idempotencyKey: nonce(),
+                  body: body,
+                )
+              : await api.editResource(
+                  id: baseId!,
+                  idempotencyKey: nonce(),
+                  body: EditInputBody.fromJson({
+                    ...body.toJson(),
+                    'expected_revision': baseRevision,
+                  }),
+                );
+          if (!context.mounted) return;
+          await api.submitResource(
+            id: saved!.id,
+            idempotencyKey: submitKey,
+            body: ExpectedRevision(expectedRevision: saved!.revision),
+          );
+          if (context.mounted) context.pop();
+        } catch (e) {
+          if (context.mounted &&
+              statusOf(e) == 409 &&
+              body.originKind == EditOriginKind.original) {
+            // Only a definite conflict permits editing the saved revision again.
+            if (saved != null) {
+              baseId = saved!.id;
+              baseRevision = saved!.revision;
+              saved = null;
+              submitKey = nonce();
+            }
+            set(() => accepted = false);
+            final fresh = await api.resourceMeta(school: school);
+            if (context.mounted) {
+              set(() {
+                meta = fresh;
+                accepted = false;
+              });
+            }
+          }
+          rethrow;
+        }
+      }
+
+      return StackList([
+        Input(c.tr('resources.name'), (v) => title = v, initial: title),
+        Input(
+          c.tr('resources.description'),
+          (v) => description = v,
+          initial: description,
+          multiline: true,
+        ),
+        Choice(
+          c.tr('resources.category'),
+          category,
+          categories(c, meta),
+          (v) => set(() => category = v),
+        ),
+        Filtered(
+          (q) => Load(
+            () => api.listSchoolCourses(
+              school: school,
+              q: q.isEmpty ? null : q,
+              id: q.isEmpty ? course : null,
             ),
+            (page, _) => Choice(c.tr('nav.courses'), course, {
+              for (final item in page.items) item.id: item.name,
+            }, (v) => set(() => course = v)),
           ),
-          Choice(c.tr('resources.origin'), origin, {
+        ),
+        Choice(
+          c.tr('resources.origin'),
+          origin,
+          {
             for (final kind in EditOriginKind.values)
               kind.value: c.tr('resources.${kind.value}'),
-          }, (v) => set(() => origin = v)),
-          if (origin == 'known') ...[
-            Input(c.tr('resources.author'), (v) => author = v, initial: author),
-            Input(c.tr('resources.source'), (v) => source = v, initial: source),
-            Input(
-              c.tr('resources.license'),
-              (v) => license = v,
-              initial: license,
+          },
+          (v) => set(() {
+            origin = v;
+            accepted = false;
+          }),
+        ),
+        if (origin == 'original')
+          if (uploadLicense == null)
+            Text(c.tr('resources.uploadLicenseUnavailable'))
+          else ...[
+            ListTile(
+              title: Text(c.tr('legal.readFull')),
+              subtitle: Text(
+                c.tr('consent.version', {'version': uploadLicense.version}),
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () =>
+                  c.visit('legalReading', {'slug': uploadLicense.slug}),
+            ),
+            CheckboxListTile(
+              value: accepted,
+              onChanged: (value) => set(() => accepted = value == true),
+              title: Text(
+                c.tr('consent.agree', {
+                  'name': c.tr('resources.uploadLicense'),
+                }),
+              ),
             ),
           ],
-          assetPicker(c, files),
-          Run(c.tr('common.submit'), () async {
-            if (course == null || category == null || files.isEmpty) {
-              throw const FormatException();
-            }
-            final body = Edit(
-              courseId: course!,
-              categoryId: category!,
-              title: title,
-              description: description,
-              originKind: EditOriginKind.fromJson(origin),
-              originAuthor: origin == 'known' ? author : null,
-              originLicense: origin == 'known' ? license : null,
-              originSource: origin == 'known' ? source : null,
-              mediaAssetIds: files.keys.toList(),
-              teacherId: r?.teacherId,
-              termId: r?.termId,
-              directoryId: r?.directoryId,
-              tags: version?.tags,
-              attributes: version?.attributes,
-            );
-            saved ??= r == null
-                ? await api.createResource(
-                    school: school,
-                    idempotencyKey: nonce(),
-                    body: body,
-                  )
-                : await api.editResource(
-                    id: r.id,
-                    idempotencyKey: nonce(),
-                    body: EditInputBody.fromJson({
-                      ...body.toJson(),
-                      'expected_revision': r.revision,
-                    }),
-                  );
-            if (!context.mounted) return;
-            await api.submitResource(
-              id: saved!.id,
-              idempotencyKey: submitKey,
-              body: ExpectedRevision(expectedRevision: saved!.revision),
-            );
-            if (context.mounted) context.pop();
-          }, filled: true),
-        ]),
-      );
-    },
-  );
+        if (origin == 'known') ...[
+          Input(c.tr('resources.author'), (v) => author = v, initial: author),
+          Input(c.tr('resources.source'), (v) => source = v, initial: source),
+          Input(
+            c.tr('resources.license'),
+            (v) => license = v,
+            initial: license,
+          ),
+        ],
+        assetPicker(c, files),
+        Run(
+          c.tr('common.submit'),
+          origin == 'original' && (uploadLicense == null || !accepted)
+              ? null
+              : submit,
+          filled: true,
+        ),
+      ]);
+    }
+
+    return buildForm;
+  }, (builder, _) => StatefulBuilder(builder: builder));
 }

@@ -3,7 +3,15 @@
 import 'dart:convert' as convert;
 
 import 'package:dio/dio.dart'
-    show Dio, Options, ResponseType, ResponseBody, CancelToken, RequestOptions;
+    show
+        Dio,
+        Options,
+        ResponseType,
+        ResponseBody,
+        CancelToken,
+        RequestOptions,
+        ListParam,
+        ListFormat;
 import 'package:retrofit/retrofit.dart'
     show
         RestApi,
@@ -25,6 +33,7 @@ import 'models/accept_input_body.dart' show AcceptInputBody;
 import 'models/acknowledge_notice_body.dart' show AcknowledgeNoticeBody;
 import 'models/action_result.dart' show ActionResult;
 import 'models/admin_app_quota_body.dart' show AdminAppQuotaBody;
+import 'models/admin_app_scopes_body.dart' show AdminAppScopesBody;
 import 'models/admin_app_state_body.dart' show AdminAppStateBody;
 import 'models/admin_closure_page.dart' as models show AdminClosurePage;
 import 'models/admin_community_comments_zone.dart' as models show AdminCommunityCommentsZone;
@@ -162,6 +171,9 @@ import 'models/list_admin_teachers_sort.dart' as models show ListAdminTeachersSo
 import 'models/list_admin_teachers_status.dart' as models show ListAdminTeachersStatus;
 import 'models/list_admin_users_status.dart' as models show ListAdminUsersStatus;
 import 'models/list_community_posts_zone.dart' as models show ListCommunityPostsZone;
+import 'models/list_developer_app_deletion_notices_status.dart'
+    as models
+    show ListDeveloperAppDeletionNoticesStatus;
 import 'models/list_favorite_items_kind.dart' as models show ListFavoriteItemsKind;
 import 'models/list_favorite_items_sort.dart' as models show ListFavoriteItemsSort;
 import 'models/list_group_join_requests_state.dart' as models show ListGroupJoinRequestsState;
@@ -1823,6 +1835,45 @@ abstract class ApiClient {
     @Path('id') required String id,
     @Header('Idempotency-Key') required String idempotencyKey,
     @Body() required AdminAppQuotaBody body,
+  });
+  Future<OAuthApp> _restrictAdminOAuthAppScopesWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+    required String idempotencyKey,
+    required AdminAppScopesBody body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "PATCH",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/open-platform/apps/" + id.toString() + "/scopes",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return OAuthApp.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @PATCH('/api/v1/admin/open-platform/apps/{id}/scopes')
+  @Headers({'Content-Type': 'application/json'})
+  Future<OAuthApp> restrictAdminOAuthAppScopes({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('id') required String id,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required AdminAppScopesBody body,
   });
   Future<OAuthApp> _updateAdminOAuthAppStateWithOptions({
     Map<String, Object?> extra = const {},
@@ -7020,6 +7071,80 @@ abstract class ApiClient {
     @Header('Idempotency-Key') required String idempotencyKey,
     @Body() required UpdateOAuthAppBody body,
   });
+  Future<models.DeletionNoticePage> listDeveloperAppDeletionNotices({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+    models.ListDeveloperAppDeletionNoticesStatus? status,
+    String? cursor,
+    int? limit,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(id))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/me/developer-apps/" + Uri.encodeComponent(id) + "/notices",
+      options: _options,
+      queryParameters: <String, Object?>{
+        if (status != null) "status": status.toJson(),
+        if (cursor != null) "cursor": cursor,
+        if (limit != null) "limit": limit,
+      },
+      cancelToken: cancelToken,
+    );
+    return models.DeletionNoticePage.fromJson(response.data as Map<String, Object?>);
+  }
+
+  Future<DeletionNotice> _acknowledgeDeveloperAppDeletionNoticeWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+    required String noticeId,
+    required AcknowledgeNoticeBody body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/me/developer-apps/" +
+          id.toString() +
+          "/notices/" +
+          noticeId.toString() +
+          "/acknowledge",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return DeletionNotice.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/me/developer-apps/{id}/notices/{notice_id}/acknowledge')
+  @Headers({'Content-Type': 'application/json'})
+  Future<DeletionNotice> acknowledgeDeveloperAppDeletionNotice({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('id') required String id,
+    @Path('notice_id') required String noticeId,
+    @Body() required AcknowledgeNoticeBody body,
+  });
   Future<OAuthApp> _rotateDeveloperAppSecretWithOptions({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -7556,35 +7681,35 @@ abstract class ApiClient {
               .toList();
   }
 
-  Future<void> _revokeMyOAuthGrantWithOptions({
+  Future<void> revokeMyOAuthGrant({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
     Options? options,
     required String id,
     String? grantId,
+    List<String>? scopes,
   }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(id))) {
+      throw ArgumentError('Invalid path segment.');
+    }
     final _options = (options ?? Options()).copyWith(
       method: "DELETE",
       responseType: ResponseType.json,
       extra: {...?options?.extra, ...extra},
       headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 204),
     );
     await _transport.request<dynamic>(
-      "/api/v1/me/oauth-grants/" + id.toString(),
+      "/api/v1/me/oauth-grants/" + Uri.encodeComponent(id),
       options: _options,
-      queryParameters: <String, Object?>{if (grantId != null) "grant_id": grantId},
+      queryParameters: <String, Object?>{
+        if (grantId != null) "grant_id": grantId,
+        if (scopes != null) "scopes": ListParam(scopes, ListFormat.csv),
+      },
       cancelToken: cancelToken,
     );
   }
 
-  @DELETE('/api/v1/me/oauth-grants/{id}')
-  Future<void> revokeMyOAuthGrant({
-    @Extras() Map<String, Object?> extra = const {},
-    @CancelRequest() CancelToken? cancelToken,
-    Options? options,
-    @Path('id') required String id,
-    @Query('grant_id') String? grantId,
-  });
   Future<models.CommunityPageCommunityPost> listMyPosts({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -11533,6 +11658,34 @@ class _ApiClientWithOptions extends _ApiClient {
   }
 
   @override
+  Future<OAuthApp> restrictAdminOAuthAppScopes({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+    required String idempotencyKey,
+    required AdminAppScopesBody body,
+  }) {
+    return options == null
+        ? super.restrictAdminOAuthAppScopes(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            id: id,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _restrictAdminOAuthAppScopesWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            id: id,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
   Future<OAuthApp> updateAdminOAuthAppState({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -14490,6 +14643,34 @@ class _ApiClientWithOptions extends _ApiClient {
   }
 
   @override
+  Future<DeletionNotice> acknowledgeDeveloperAppDeletionNotice({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+    required String noticeId,
+    required AcknowledgeNoticeBody body,
+  }) {
+    return options == null
+        ? super.acknowledgeDeveloperAppDeletionNotice(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            id: id,
+            noticeId: noticeId,
+            body: body,
+          )
+        : _acknowledgeDeveloperAppDeletionNoticeWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            id: id,
+            noticeId: noticeId,
+            body: body,
+          );
+  }
+
+  @override
   Future<OAuthApp> rotateDeveloperAppSecret({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -14827,31 +15008,6 @@ class _ApiClientWithOptions extends _ApiClient {
             school: school,
             cursor: cursor,
             limit: limit,
-          );
-  }
-
-  @override
-  Future<void> revokeMyOAuthGrant({
-    Map<String, Object?> extra = const {},
-    CancelToken? cancelToken,
-    Options? options,
-    required String id,
-    String? grantId,
-  }) {
-    return options == null
-        ? super.revokeMyOAuthGrant(
-            extra: extra,
-            cancelToken: cancelToken,
-            options: options,
-            id: id,
-            grantId: grantId,
-          )
-        : _revokeMyOAuthGrantWithOptions(
-            extra: extra,
-            cancelToken: cancelToken,
-            options: options,
-            id: id,
-            grantId: grantId,
           );
   }
 

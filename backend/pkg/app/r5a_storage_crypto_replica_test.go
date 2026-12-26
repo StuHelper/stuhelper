@@ -400,7 +400,7 @@ func TestR5aRestrictedEncryptionUploadRangeWatermarkAndKEKRewrap(t *testing.T) {
 	}
 
 	// Create, submit, and approve a resource containing both restricted files.
-	createBody := fmt.Sprintf(`{"title":"Encrypted Calculus","origin_kind":"original","category_id":%q,"course_id":%q,"media_asset_ids":[%q,%q]}`, catID, courseID, bigAsset.Asset, smallAsset.Asset)
+	createBody := fmt.Sprintf(`{"title":"Encrypted Calculus","origin_kind":"unknown","category_id":%q,"course_id":%q,"media_asset_ids":[%q,%q]}`, catID, courseID, bigAsset.Asset, smallAsset.Asset)
 	created := decode[resourceResult](t, member.do("POST", "schools/east/resources", createBody, 200))
 	submitted := decode[resourceResult](t, member.do("POST", "resources/"+created.ID+"/submit", `{"expected_revision":1}`, 200))
 	root.do("POST", decisionPath(submitted.Task), `{"action":"approve","expected_revision":1}`, 200)
@@ -597,7 +597,7 @@ func TestR5aManagedReplicaFailoverVerifyDrainAndGC(t *testing.T) {
 	copy(payload[:32], []byte("PLAINTEXT-MARKER-MUST-NOT-LEAK!!"))
 	asset := uploadResourceAsset(t, member, "replicated.txt", payload)
 
-	createBody := fmt.Sprintf(`{"title":"Replicated File","origin_kind":"original","category_id":%q,"course_id":%q,"media_asset_ids":[%q]}`, catID, courseID, asset.Asset)
+	createBody := fmt.Sprintf(`{"title":"Replicated File","origin_kind":"unknown","category_id":%q,"course_id":%q,"media_asset_ids":[%q]}`, catID, courseID, asset.Asset)
 	created := decode[resourceResult](t, member.do("POST", "schools/east/resources", createBody, 200))
 	submitted := decode[resourceResult](t, member.do("POST", "resources/"+created.ID+"/submit", `{"expected_revision":1}`, 200))
 	root.do("POST", decisionPath(submitted.Task), `{"action":"approve","expected_revision":1}`, 200)

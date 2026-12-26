@@ -21,6 +21,7 @@ type Mutation struct {
 	Key string `header:"Idempotency-Key" required:"true"`
 }
 type Edit struct {
+	Access string `json:"access,omitempty" enum:"public,restricted" doc:"Defaults to public on creation. Omit to retain the current level on edit."`
 	Metadata
 	Association
 	Assets []string `json:"media_asset_ids" nullable:"false" minItems:"1" maxItems:"20" uniqueItems:"true"`
@@ -113,6 +114,18 @@ func save(ctx context.Context, tx pgx.Tx, r target, b Edit) (receipt, error) {
 	if err != nil {
 		return receipt{}, err
 	}
+	if b.Access == "" {
+		b.Access = "public"
+		if r.ID != "" {
+			b.Access, err = q.ResourceEditAccess(ctx, r.ID)
+			if err != nil {
+				return receipt{}, err
+			}
+		}
+	}
+	if err := verifyLicense(ctx, tx, b.Origin, b.UploadLicenseVersion, b.UploadLicenseDigest); err != nil {
+		return receipt{}, err
+	}
 	b.Title = strings.TrimSpace(b.Title)
 	if len(b.Assets) == 0 || len(b.Assets) > policy.count || b.Title == "" || b.Origin == "known" && strings.TrimSpace(b.Source) == "" {
 		return receipt{}, app.Invalid()
@@ -171,29 +184,35 @@ func save(ctx context.Context, tx pgx.Tx, r target, b Edit) (receipt, error) {
 	}
 	if r.pending == "" {
 		r.pending, err = q.CreateResourceVersion(ctx, sqlc.CreateResourceVersionParams{
-			ID:          r.ID,
-			Title:       b.Title,
-			Description: b.Description,
-			Tags:        b.Tags,
-			Category:    b.Category,
-			Attributes:  attributes,
-			Origin:      b.Origin,
-			Source:      b.Source,
-			Author:      b.Author,
-			License:     b.License,
+			ID:                   r.ID,
+			Title:                b.Title,
+			Description:          b.Description,
+			Tags:                 b.Tags,
+			Category:             b.Category,
+			Attributes:           attributes,
+			Origin:               b.Origin,
+			Source:               b.Source,
+			Author:               b.Author,
+			License:              b.License,
+			Access:               b.Access,
+			UploadLicenseVersion: b.UploadLicenseVersion,
+			UploadLicenseDigest:  b.UploadLicenseDigest,
 		})
 	} else {
 		affected, e := q.UpdateResourceVersion(ctx, sqlc.UpdateResourceVersionParams{
-			Title:       b.Title,
-			Description: b.Description,
-			Tags:        b.Tags,
-			Category:    b.Category,
-			Attributes:  attributes,
-			Origin:      b.Origin,
-			Source:      b.Source,
-			Author:      b.Author,
-			License:     b.License,
-			ID:          r.ID,
+			Title:                b.Title,
+			Description:          b.Description,
+			Tags:                 b.Tags,
+			Category:             b.Category,
+			Attributes:           attributes,
+			Origin:               b.Origin,
+			Source:               b.Source,
+			Author:               b.Author,
+			License:              b.License,
+			Access:               b.Access,
+			UploadLicenseVersion: b.UploadLicenseVersion,
+			UploadLicenseDigest:  b.UploadLicenseDigest,
+			ID:                   r.ID,
 		})
 		if e != nil {
 			return receipt{}, e
@@ -217,7 +236,7 @@ func save(ctx context.Context, tx pgx.Tx, r target, b Edit) (receipt, error) {
 		if err != nil {
 			return receipt{}, err
 		}
-		if size > policy.Max || !policy.Allows(mime, name) {
+		if !meetsProtection(b.Access, row.ProtectionClass, row.Encrypted) || size > policy.Max || !policy.Allows(mime, name) {
 			return receipt{}, app.Invalid()
 		}
 		if err = q.ActivateResourceAsset(ctx, sqlc.ActivateResourceAssetParams{Target: r.ID, ID: id}); err != nil {
@@ -232,6 +251,7 @@ func save(ctx context.Context, tx pgx.Tx, r target, b Edit) (receipt, error) {
 	}
 	saved, err := q.SaveResource(ctx, sqlc.SaveResourceParams{
 		Pending:   r.pending,
+		Access:    b.Access,
 		Revision:  r.Revision + 1,
 		Course:    b.Course,
 		Teacher:   b.Teacher,
@@ -269,6 +289,16 @@ func modify(ctx context.Context, a *app.API, action, id, key string, expected in
 		}
 		if action != "request" && uid != r.uid {
 			return app.Forbidden()
+		}
+		if req, ok := body.(*request); ok && req.Body.Kind == "report" {
+			// Rights holders can file IP complaints without campus affiliation.
+			switch req.Body.Category {
+			case "copyright", "other_ip":
+			default:
+				if prob := a.CheckEligibility(ctx, app.EligibilityInput{Action: "report", School: r.school, Principal: app.Current(ctx), Operation: "requestResource"}); prob != nil {
+					return prob
+				}
+			}
 		}
 		if prob := a.CheckGuardScope(ctx, action+"Resource", r.school); prob != nil {
 			return prob

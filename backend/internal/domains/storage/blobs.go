@@ -127,7 +127,13 @@ func (e *Extension) StatBlob(ctx context.Context, db sqlc.DBTX, blobID string) (
 		if provider == nil {
 			continue
 		}
-		n, err := provider.StatReplica(ctx, r.NodeID, r.RemoteKey)
+		n, retired, err := statManaged(ctx, sqlc.New(db), provider, r.ID, r.NodeID, r.RemoteKey)
+		if retired {
+			if err != nil {
+				return 0, err
+			}
+			continue
+		}
 		if err == nil && n == row.StoredSizeBytes {
 			return row.SizeBytes, nil
 		}
@@ -312,10 +318,7 @@ func (e *Extension) DeleteBlob(ctx context.Context, db sqlc.DBTX, blobID, primar
 		if err := q.MarkStorageReplicaDeleting(ctx, r.ID); err != nil {
 			return err
 		}
-		if err := provider.DeleteReplica(ctx, r.NodeID, r.RemoteKey); err != nil && !errors.Is(err, ErrNotFound) {
-			return err
-		}
-		if err := q.MarkStorageReplicaDeleted(ctx, r.ID); err != nil {
+		if err := deleteManaged(ctx, q, provider, r.ID, r.NodeID, r.RemoteKey); err != nil {
 			return err
 		}
 	}

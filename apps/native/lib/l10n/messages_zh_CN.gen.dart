@@ -1016,6 +1016,8 @@ const messageszhCN = <String, String>{
   "resources.tags": "标签",
   "resources.title": "课程资料",
   "resources.unknown": "来源不明",
+  "resources.uploadLicense": "《原创资料上传许可协议》",
+  "resources.uploadLicenseUnavailable": "上传许可协议暂未发布，暂时无法提交原创资料。",
   "resources.withdraw": "撤回",
   "resources.withdrawEdit": "撤销送审",
   "resources.withdrawPublication": "撤回发布",

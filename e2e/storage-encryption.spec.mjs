@@ -6,6 +6,7 @@ import {
   chooseOption,
   field,
   login,
+  publishUploadLicense,
   response,
   web,
   writeFixture,
@@ -28,6 +29,7 @@ test('R5a • restricted SHCE v1 encrypted upload, cross-chunk Range download, p
   try {
     await page.goto(admin + '/storage')
     await login(page, 'admin')
+    await publishUploadLicense(page)
     await expect(page.getByTestId('storage-active-key-id')).toBeVisible()
 
     // Upload a 1.25 MiB (> 1 MiB chunk boundary) text file via real Web UI.
@@ -41,6 +43,7 @@ test('R5a • restricted SHCE v1 encrypted upload, cross-chunk Range download, p
     await member.getByRole('option', { name: '高等数学', exact: true }).click()
     await chooseOption(member, field(member, 'resource-category'), '课件')
     await button(member, '下一页').click()
+    await field(member, 'upload-license').check()
 
     const line = 'ENCRYPTED-CHUNK-LINE-0123456789\n'
     const targetLen = 1048576 + 262144 // 1.25 MiB (spans chunk 0 and chunk 1)
@@ -53,7 +56,9 @@ test('R5a • restricted SHCE v1 encrypted upload, cross-chunk Range download, p
     await expect(member.locator('.file')).toHaveCount(1)
     const createdPromise = response(member, 'POST', 'schools/east/resources')
     await button(member, '提交').click()
-    const created = await (await createdPromise).json()
+    const saved = await createdPromise
+    expect(saved.status()).toBe(200)
+    const created = await saved.json()
 
     // Approve via Admin moderation queue.
     await page.goto(admin + '/moderation/queue?school=east&module=resources')

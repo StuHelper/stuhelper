@@ -1,5 +1,6 @@
 import '../features/account/account.dart';
 import '../features/auth/login.dart';
+import '../features/legal/reading.dart';
 import '../features/campus/home.dart';
 import '../features/catalog/catalog.dart';
 import '../features/community/posts.dart';
@@ -56,6 +57,13 @@ final routes = <String, AppRouteMeta>{
     ),
   ),
   'consent': const AppRouteMeta(titleKey: 'consent.title', view: consent),
+  'legalReading': AppRouteMeta(
+    titleKey: 'legal.title',
+    view: (c) => LegalReading(
+      slug: c.param('slug'),
+      key: ValueKey((c.param('slug'), c.session.http.locale)),
+    ),
+  ),
   'campus': const AppRouteMeta(titleKey: 'nav.campus', menu: true, view: home),
   'search': const AppRouteMeta(
     titleKey: 'search.title',
@@ -206,6 +214,7 @@ GoRouter createRouter(
     ...routes,
     for (final ext in extensions) ...ext.routes,
   };
+  Uri? afterConsent;
   return GoRouter(
   initialLocation: '/campus',
   overridePlatformDefaultLocation: true,
@@ -213,12 +222,19 @@ GoRouter createRouter(
   redirect: (context, state) {
     final name = state.uri.pathSegments.firstOrNull;
     final meta = allRoutes[name];
-    if (s.user == null && meta?.member != false) return '/auth';
+    if (s.user == null) {
+      afterConsent = null;
+      if (meta?.member != false) return '/auth';
+    }
     if (s.user?.consentRequired == true) {
-      return name == 'consent' ? null : '/consent';
+      if (name == 'consent' || name == 'legalReading') return null;
+      if (name != 'auth' && meta != null) afterConsent = state.uri;
+      return '/consent';
     }
     if (s.user != null && (name == 'auth' || name == 'consent')) {
-      return '/campus';
+      final target = afterConsent;
+      afterConsent = null;
+      return target?.toString() ?? '/campus';
     }
     final school = state.uri.queryParameters['school'] ?? '';
     if (meta == null || !meta.allows(s) || meta.school && school.isEmpty) {
@@ -234,6 +250,7 @@ GoRouter createRouter(
         builder: (c, state) {
           final meta = entry.value;
           if (entry.key == 'triage') return meta.view(c);
+          final school = state.uri.queryParameters['school'] ?? '';
           final menu = s.user != null && !s.user!.consentRequired;
           return Scaffold(
             key: ValueKey((s.sessionEpoch, state.uri)),
@@ -257,13 +274,13 @@ GoRouter createRouter(
                           ListTile(
                             leading: const Icon(Icons.school_outlined),
                             title: Text(c.tr('brand.name')),
-                            subtitle: Text(c.school),
+                            subtitle: Text(school),
                           ),
                           const Divider(),
                           for (final item in allRoutes.entries)
                             if (item.value.menu &&
                                 item.value.allows(s) &&
-                                (!item.value.school || c.school.isNotEmpty))
+                                (!item.value.school || school.isNotEmpty))
                               ListTile(
                                 selected: item.key == entry.key,
                                 title: Text(c.tr(item.value.titleKey)),
@@ -284,7 +301,7 @@ GoRouter createRouter(
                                   (allRoutes[me.routeName] == null ||
                                       (allRoutes[me.routeName]!.allows(s) &&
                                           (!allRoutes[me.routeName]!.school ||
-                                              c.school.isNotEmpty))))
+                                              school.isNotEmpty))))
                                 ListTile(
                                   selected: me.routeName == entry.key,
                                   title: Text(c.tr(me.titleKey)),
@@ -299,10 +316,12 @@ GoRouter createRouter(
                     ),
                   ),
             body: SafeArea(
-              child: ListView(
-                padding: const EdgeInsetsDirectional.all(16),
-                children: [meta.view(c)],
-              ),
+              child: entry.key == 'legalReading'
+                  ? meta.view(c)
+                  : ListView(
+                      padding: const EdgeInsetsDirectional.all(16),
+                      children: [meta.view(c)],
+                    ),
             ),
           );
         },

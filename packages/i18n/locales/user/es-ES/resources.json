@@ -22,6 +22,8 @@
   "resources.hidden": "Oculto",
   "resources.known": "Fuente conocida",
   "resources.license": "Licencia",
+  "resources.uploadLicense": "la licencia para subir material original",
+  "resources.uploadLicenseUnavailable": "La licencia de subida aún no se ha publicado. Por ahora no se puede enviar material original.",
   "resources.mine": "Mis materiales",
   "resources.name": "Título",
   "resources.new": "Subir material",

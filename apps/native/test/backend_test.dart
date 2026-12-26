@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:stuhelper_native/api/generated/api.dart';
 import 'package:stuhelper_native/core/api_client.dart';
 import 'package:stuhelper_native/core/session_controller.dart';
+import 'package:stuhelper_native/l10n/localizations.dart';
 
 import 'fixture.dart';
 
@@ -113,6 +114,18 @@ void main() {
     expect(phone.user, isNull);
     expect(vault.value, isNull);
     await signIn(phone);
+    final profile = await phone.api.myProfile();
+    final patch = ProfileInputBody(
+      expectedRevision: profile.profileRevision,
+      bio: 'Native profile update',
+    );
+    final updated = await phone.api.updateProfile(body: patch);
+    expect(updated.profileRevision, greaterThan(profile.profileRevision));
+    await expectLater(
+      phone.api.updateProfile(body: patch),
+      throwsA(predicate<Object>((e) => statusOf(e) == 409)),
+    );
+    expect((await phone.api.myProfile()).profileRevision, updated.profileRevision);
     await admin.local('admin', 'demo-admin');
     if (admin.user!.consentRequired) {
       final terms = await admin.api.consents();
@@ -223,7 +236,42 @@ void main() {
       ),
     );
     expect((await phone.api.getGroup(id: created.shortCode)).id, created.id);
+    const slug = 'upload-license';
+    const reason = 'Synthetic upload license for native tests';
+    final draft = await admin.api.createAdminLegalDraft(
+      slug: slug,
+      idempotencyKey: nonce(),
+      body: CreateAdminLegalDraftRequest(
+        version: 'native-1',
+        reason: reason,
+        effectiveDate: '2026-02-01',
+        translations: {
+          for (final locale in dictionaries.keys)
+            locale.toLanguageTag(): LocaleContent(
+              title: 'Native test license',
+              markdown: 'Synthetic test document ($locale)',
+            ),
+        },
+      ),
+    );
+    final preview = await admin.api.previewAdminLegalVersion(
+      slug: slug,
+      version: draft.version,
+    );
+    expect(preview.readyToPublish, isTrue);
+    await admin.api.publishAdminLegalVersion(
+      slug: slug,
+      version: draft.version,
+      body: PublishAdminLegalVersionRequest(
+        expectedRevision: draft.revision,
+        publicationDigest: preview.publicationDigest,
+        reason: reason,
+      ),
+    );
     final meta = await phone.api.resourceMeta(school: 'east');
+    final license = meta.uploadLicense!;
+    expect(license.version, draft.version);
+    expect(license.digest, preview.publicationDigest);
     final resource = await phone.api.createResource(
       school: 'east',
       idempotencyKey: nonce(),
@@ -233,6 +281,8 @@ void main() {
         title: 'Native notes',
         mediaAssetIds: [asset],
         originKind: EditOriginKind.original,
+        uploadLicenseVersion: license.version,
+        uploadLicenseDigest: license.digest,
       ),
     );
     await phone.api.submitResource(
@@ -259,6 +309,8 @@ void main() {
       );
     }
     final detail = await phone.api.resourceDetail(id: resource.shortCode);
+    expect(detail.access, ResourceAccess.public);
+    expect(detail.version.access, VersionAccess.public);
     final file = detail.version.files.single;
     final bytes = await phone.http.preview(
       '/api/v1/resources/${resource.shortCode}/files/${file.id}/preview',

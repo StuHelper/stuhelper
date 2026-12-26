@@ -9,6 +9,7 @@
         <view wx:for="{{model.documents}}" wx:key="document_key" class="stack">
           <text class="title">{{item.title}}</text>
           <text class="muted">{{item.version}}</text>
+          <t-button size="small" data-route="legalReading" data-slug="{{item.document_key}}" bind:tap="link">{{msg['legal.readFull']}}</t-button>
         </view>
         <text wx:if="{{model.accepted}}">{{msg['consent.allAccepted']}}</text>
         <block wx:else>

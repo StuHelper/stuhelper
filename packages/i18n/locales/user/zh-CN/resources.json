@@ -22,6 +22,8 @@
   "resources.hidden": "已隐藏",
   "resources.known": "已知来源",
   "resources.license": "许可协议",
+  "resources.uploadLicense": "《原创资料上传许可协议》",
+  "resources.uploadLicenseUnavailable": "上传许可协议暂未发布，暂时无法提交原创资料。",
   "resources.mine": "我的资料",
   "resources.name": "标题",
   "resources.new": "上传资料",

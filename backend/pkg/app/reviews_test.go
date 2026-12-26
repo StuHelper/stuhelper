@@ -428,8 +428,14 @@ func TestReviewReplyPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.headers = map[string]string{"X-Second-Guard": "block"}
-	m.do("GET", root, "", 429)
-	page := decode[reviews.ReviewReplyPage](t, m.do("GET", url+"?focus_id="+ids[22], "", 200))
+	focus := url + "?focus_id=" + ids[22]
+	for _, path := range []string{root, focus} {
+		if p := decode[Problem](t, m.do("GET", path, "", 429)); p.Code != "rate_limited" {
+			t.Fatal(path, p)
+		}
+	}
+	m.headers = nil
+	page := decode[reviews.ReviewReplyPage](t, m.do("GET", focus, "", 200))
 	if page.NextCursor != d.RepliesNextCursor || len(page.FocusedChain) != 3 || page.FocusedChain[0].ID != ids[20] || page.FocusedChain[2].ID != ids[22] {
 		t.Fatal(page.FocusedChain)
 	}

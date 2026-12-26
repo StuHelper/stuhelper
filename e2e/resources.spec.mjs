@@ -9,6 +9,7 @@ import {
   field,
   login,
   noOverflow,
+  publishUploadLicense,
   response,
   session,
   web,
@@ -34,6 +35,7 @@ test('M3a • resource taxonomy, uploads, queue, previews, search, ZIP, RTL and 
   try {
     await page.goto(admin + '/resources/categories?school=east')
     await login(page, 'admin')
+    const version = await publishUploadLicense(page)
     const create = (path, data) => writeFixture(page, admin, 'post', 'admin/' + path, data)
     for (let i = 1; i <= 61; i++)
       await create('schools/east/courses', { name: 'Resource lab ' + i })
@@ -111,6 +113,10 @@ test('M3a • resource taxonomy, uploads, queue, previews, search, ZIP, RTL and 
     await year.fill('2026')
     await chooseOption(member, field(member, 'resource-directory'), '期末复习')
     await button(member, '下一页').click()
+    await expect(member.getByRole('link', { name: '阅读正文' })).toHaveAttribute(
+      'href', '/legal/upload-license/versions/' + version,
+    )
+    await expect(field(member, 'upload-license')).not.toBeChecked()
     const text = 'Fundamental theorem of calculus'
     const pdf = await reader.pdf()
     await member.locator('input[type=file]').setInputFiles([
@@ -118,6 +124,8 @@ test('M3a • resource taxonomy, uploads, queue, previews, search, ZIP, RTL and 
       { name: 'notes.pdf', mimeType: 'application/pdf', buffer: pdf },
     ])
     await expect(member.locator('.file')).toHaveCount(2)
+    await expect(button(member, '提交')).toBeDisabled()
+    await field(member, 'upload-license').check()
     const created = response(member, 'POST', 'schools/east/resources')
     await button(member, '提交').click()
     const saved = await created
@@ -188,6 +196,7 @@ test('M3a • resource taxonomy, uploads, queue, previews, search, ZIP, RTL and 
     await expect(field(member, 'resource-course')).toHaveText('高等数学')
     await member.getByLabel('简介').fill('Second edition')
     await button(member, '下一页').click()
+    await field(member, 'upload-license').check()
     await button(member, '提交').click()
     await expect(member).toHaveURL(web + '/me/resources')
     const update = await task('资料更新')
@@ -367,6 +376,7 @@ test('M3a • resource taxonomy, uploads, queue, previews, search, ZIP, RTL and 
     await optional.fill('2025')
     await optional.fill('')
     await button(member, '下一页').click()
+    await field(member, 'upload-license').check()
     await member
       .locator('input[type=file]')
       .setInputFiles({ name: 'draft.txt', mimeType: 'text/plain', buffer: Buffer.from(disposable) })

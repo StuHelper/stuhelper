@@ -418,6 +418,17 @@ export interface paths {
         patch: operations["updateAdminOAuthAppQuota"];
         trace?: never;
     };
+    "/api/v1/admin/open-platform/apps/{id}/scopes": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["restrictAdminOAuthAppScopes"];
+        trace?: never;
+    };
     "/api/v1/admin/open-platform/apps/{id}/state": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get?: never;
@@ -1804,6 +1815,28 @@ export interface paths {
         patch: operations["updateDeveloperApp"];
         trace?: never;
     };
+    "/api/v1/me/developer-apps/{id}/notices": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listDeveloperAppDeletionNotices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/developer-apps/{id}/notices/{notice_id}/acknowledge": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["acknowledgeDeveloperAppDeletionNotice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/developer-apps/{id}/rotate-secret": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get?: never;
@@ -2932,9 +2965,10 @@ export interface components {
     schemas: {
         AcceptConsentItem: { document_key: string; version: string; };
         AcceptInputBody: { document_key?: string; documents?: components["schemas"]["AcceptConsentItem"][] | null; source?: "registration" | "version_update" | "feature"; version?: string; };
-        AcknowledgeNoticeBody: { ack_note?: string; acknowledgement: "deleted" | "retention_exception"; };
+        AcknowledgeNoticeBody: { ack_note?: string; acknowledgement: "received" | "retention_exception" | "deleted"; };
         ActionResult: { append_id?: string; state: string; task_id?: string; };
         AdminAppQuotaBody: { daily_quota: number; expected_revision: number; reason?: string; };
+        AdminAppScopesBody: { allowed_scopes: string[] | null; expected_revision: number; reason?: string; };
         AdminAppStateBody: { action: "approve" | "suspend" | "restore" | "revoke"; expected_revision: number; reason?: string; };
         AdminClosureItem: { actionable: boolean; closure_blocked_at?: string; closure_blocked_reason?: string; closure_effective_at?: string; closure_requested_at?: string; display_name: string; id: string; status: "closing" | "disabled"; updated_at: string; username: string; };
         AdminClosurePage: { items: components["schemas"]["AdminClosureItem"][]; next_cursor?: string; };
@@ -3062,7 +3096,7 @@ export interface components {
         DecideRequestBody: { decision: "approve" | "reject"; note?: string; };
         DecisionPage: { items: components["schemas"]["ReviewDecision"][]; next_id?: string; };
         DecisionReceipt: { id: string; revision: number; state: string; target_id: string; target_revision: number; target_state: string; };
-        DeletionNotice: { ack_note: string; acknowledged_at?: string; acknowledgement: "pending" | "deleted" | "retention_exception"; app_id: string; created_at: string; id: string; reason: string; user_ref: string; };
+        DeletionNotice: { ack_note: string; acknowledged_at?: string; acknowledgement: "pending" | "received" | "retention_exception" | "deleted"; app_id: string; created_at: string; id: string; reason: string; scopes: string[]; user_ref: string; };
         DeletionNoticePage: { items: components["schemas"]["DeletionNotice"][]; next_cursor?: string; };
         Department: { code: string; created_at: string; id: string; name: string; revision: number; status: string; updated_at: string; };
         DeviceSession: { auth_kind: "cookie" | "bearer"; client_kind: "web" | "native" | "miniprogram"; created_at: string; current: boolean; device_label: string; expires_at: string; id: string; };
@@ -3072,6 +3106,7 @@ export interface components {
         DraftPayload: { assessment_method?: string; body?: string; disclosures?: string[]; enrollment_status?: "enrolled" | "not_enrolled" | "unknown"; grade?: components["schemas"]["Grade"]; ratings?: components["schemas"]["DraftRatings"]; signed?: boolean; teacher_ids?: string[]; term_id?: string; title?: string; };
         DraftRatings: { difficulty?: number; grading?: number; quality?: number; recommendation?: number; workload?: number; };
         Edit: {
+            access?: "public" | "restricted";
             attributes?: { [key: string]: unknown; };
             category_id: string;
             course_id: string;
@@ -3086,10 +3121,13 @@ export interface components {
             teacher_id?: string;
             term_id?: string;
             title: string;
+            upload_license_digest?: string;
+            upload_license_version?: string;
         };
         EditDraftInputBody: { expected_revision: number; payload?: components["schemas"]["DraftPayload"]; withdrawn?: boolean; };
         EditFavoriteFolderRequest: { expected_revision: number; name?: string; sort_order?: number; };
         EditInputBody: {
+            access?: "public" | "restricted";
             attributes?: { [key: string]: unknown; };
             category_id: string;
             course_id: string;
@@ -3105,6 +3143,8 @@ export interface components {
             teacher_id?: string;
             term_id?: string;
             title: string;
+            upload_license_digest?: string;
+            upload_license_version?: string;
         };
         EditPost: { anonymous?: boolean; body?: string; expected_revision: number; linked_id?: string; linked_kind?: string; media_asset_ids?: string[] | null; mutual_aid?: components["schemas"]["MutualAid"]; tags?: string[] | null; title?: string; };
         EligibilityBatch: { items: components["schemas"]["EligibilityItem"][]; school: string; };
@@ -3173,7 +3213,7 @@ export interface components {
         MemberFeedbackPage: { items: components["schemas"]["MemberFeedbackTicket"][]; next_cursor?: string; };
         MemberFeedbackTicket: { category: "general" | "bug" | "suggestion" | "appeal" | "abuse" | "other"; closed_at?: string; created_at: string; id: string; received_at: string; revision: number; source: "web" | "email"; state: "new" | "processing" | "resolved" | "spam"; subject: string; ticket_no: string; updated_at: string; };
         MergeInputBody: { reason?: string; source_revision: number; target_id: string; target_revision: number; };
-        Meta: { categories: components["schemas"]["TaxonomyItem"][]; max_bytes: number; max_files: number; upload_enabled: boolean; };
+        Meta: { categories: components["schemas"]["TaxonomyItem"][]; max_bytes: number; max_files: number; upload_enabled: boolean; upload_license?: components["schemas"]["UploadLicense"]; };
         ModerationSummary: {
             by_category: { [key: string]: number; };
             decided: number;
@@ -3205,7 +3245,7 @@ export interface components {
         OpenCoursePage: { items: components["schemas"]["OpenCourse"][]; next_cursor?: string; };
         OpenGroup: { campus: string; description: string; id: string; join_mode: string; kind: string; member_count: number; member_limit: number; name: string; school: string; short_code: string; tags: string[]; updated_at: string; };
         OpenGroupPage: { items: components["schemas"]["OpenGroup"][]; next_cursor?: string; };
-        OpenProfile: { avatar_url: string; display_name: string; id: string; preferred_school: string; username: string; };
+        OpenProfile: { display_name?: string; sub: string; };
         OpenReview: {
             assessment_method: string;
             body: string;
@@ -3273,7 +3313,7 @@ export interface components {
         ReportGroupBody: { category?: string; kind: "report" | "appeal"; reason: string; };
         RequestBody: { category?: string; kind: "report" | "delete_request" | "appeal"; reason: string; };
         RequiredConsent: { accepted: boolean; digest: string; document_key: string; effective_date: string; title: string; version: string; };
-        Resource: { campus: string; course_id: string; course_name: string; directory_id?: string; entitlement?: components["schemas"]["EntitlementStatus"]; history?: components["schemas"]["Version"][] | null; id: string; mine: boolean; revision: number; school: string; short_code: string; state: string; teacher_id?: string; term_id?: string; uploader: string | null; version: components["schemas"]["Version"]; };
+        Resource: { access: "public" | "restricted"; campus: string; course_id: string; course_name: string; directory_id?: string; entitlement?: components["schemas"]["EntitlementStatus"]; history?: components["schemas"]["Version"][] | null; id: string; mine: boolean; revision: number; school: string; short_code: string; state: string; teacher_id?: string; term_id?: string; uploader: string | null; version: components["schemas"]["Version"]; };
         ResourceCourse: { course_code: string; id: string; name: string; short_code: string; };
         ResourceFile: { display_name: string; id: string; media_asset_id?: string; mime_type: string; sha256: string; size_bytes: number; };
         ResourcesPage: { items: components["schemas"]["Resource"][]; next_cursor?: string; };
@@ -3320,7 +3360,7 @@ export interface components {
         SetFavoriteInputBody: { folder_id?: string; target_id: string; target_kind: "course" | "teacher" | "resource" | "post" | "review"; };
         StartLegalReadingRequest: { locale?: string; };
         StatusChangeBody: { expected_revision: number; status: "open" | "in_progress" | "completed" | "closed"; };
-        StorageStatus: { active_key_id?: string; blobs: number; bytes: number; driver: string; encryption_enabled: boolean; healthy: boolean; managed_replicas_corrupt: number; managed_replicas_draining: number; managed_replicas_healthy: number; pending_rewrap_blobs: number; restricted_blobs: number; };
+        StorageStatus: { active_key_id?: string; blobs: number; bytes: number; driver: string; encryption_enabled: boolean; healthy: boolean; managed_replicas_corrupt: number; managed_replicas_draining: number; managed_replicas_healthy: number; pending_rewrap_blobs: number; restricted_blobs: number; under_replicated_blobs: number; };
         Structure: { campuses: components["schemas"]["Campus"][]; categories: components["schemas"]["Taxonomy"][]; code: string; created_at: string; departments: components["schemas"]["Department"][]; description: string; english_name: string; id: string; name: string; natures: components["schemas"]["Taxonomy"][]; revision: number; short_name: string; slug: string; status: string; updated_at: string; };
         SubmitTeacherHomepageComplaintRequest: { category: string; reason: string; };
         SubmitTeacherHomepageRequestRequest: { kind: "hide" | "correction" | "supplement"; note?: string; photo_asset_id?: string; reason: string; rules?: components["schemas"]["HomepageFieldRule"][] | null; };
@@ -3442,9 +3482,11 @@ export interface components {
         UpdateTermCourseBody: { category_id?: string; department_id?: string; expected_revision: number; external_ref?: string; nature_id?: string; reason?: string; status?: "active" | "inactive"; };
         UpdateWebhookBody: { description?: string; enabled?: boolean; events?: string[]; expected_revision: number; };
         Upload: { asset_id?: string; declared_size: number; detected_mime?: string; filename: string; id: string; sha256?: string; state: string; uploaded_bytes: number; };
+        UploadLicense: { digest: string; effective_date: string; path: string; reread_version?: string; slug: string; version: string; };
         UserEnrollment: { class_code: string; class_id?: string; class_name: string; course_code: string; course_id: string; course_name: string; course_short_code: string; created_at: string; external_ref: string; fetched_at?: string; id: string; school: string; school_id: string; source: "manual" | "synced"; teacher_ids: string[]; teachers: components["schemas"]["TeacherRef"][]; term_id: string; term_name: string; updated_at: string; };
         ValidationIssue: { code: string; locale?: string; message: string; };
         Version: {
+            access: "public" | "restricted";
             attributes?: { [key: string]: unknown; };
             category_id: string;
             decision_reason?: string;
@@ -3458,6 +3500,8 @@ export interface components {
             state: string;
             tags?: string[] | null;
             title: string;
+            upload_license_digest?: string;
+            upload_license_version?: string;
             version_no: number;
         };
         ViolationCategory: "illegal_content" | "pornography" | "gambling_drugs" | "fraud" | "violence_threat" | "minors_harm" | "personal_attack" | "harassment_discrimination" | "defamation_rumor" | "privacy_leak" | "impersonation" | "copyright" | "other_ip" | "academic_integrity" | "leaked_exam" | "fake_review" | "wrong_teacher" | "wrong_info" | "spam" | "malware" | "duplicate" | "low_quality" | "author_update" | "other";
@@ -4327,6 +4371,27 @@ export interface operations {
         };
         requestBody: {
             content: { "application/json": components["schemas"]["AdminAppQuotaBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["OAuthApp"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    restrictAdminOAuthAppScopes: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["AdminAppScopesBody"]; };
         };
         responses: {
             200: {
@@ -7329,6 +7394,46 @@ export interface operations {
             };
         };
     };
+    listDeveloperAppDeletionNotices: {
+        parameters: {
+            query?: { status?: "pending" | "received" | "retention_exception" | "deleted"; cursor?: string; limit?: number; };
+            header?: never;
+            path: { id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["DeletionNoticePage"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    acknowledgeDeveloperAppDeletionNotice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { id: string; notice_id: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["AcknowledgeNoticeBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["DeletionNotice"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
     rotateDeveloperAppSecret: {
         parameters: {
             query?: never;
@@ -7638,7 +7743,7 @@ export interface operations {
     };
     revokeMyOAuthGrant: {
         parameters: {
-            query?: { grant_id?: string; };
+            query?: { grant_id?: string; scopes?: string[] | null; };
             header?: never;
             path: { id: string; };
             cookie?: never;
@@ -8220,7 +8325,7 @@ export interface operations {
             200: {
                 headers: { [name: string]: unknown; };
                 content: {
-                    "application/json": { active: boolean; aud?: string[]; client_id?: string; exp?: number; iat?: number; iss?: string; jti?: string; nbf?: number; scope?: string; sub?: string; token_type?: string; username?: string; };
+                    "application/json": { active: boolean; aud?: string[]; client_id?: string; exp?: number; iat?: number; iss?: string; jti?: string; nbf?: number; scope?: string; sub?: string; token_type?: string; };
                 };
             };
             400: {
@@ -8348,7 +8453,7 @@ export interface operations {
     };
     listOpenDeletionNotices: {
         parameters: {
-            query?: { status?: "pending" | "deleted" | "retention_exception"; cursor?: string; limit?: number; };
+            query?: { status?: "pending" | "received" | "retention_exception" | "deleted"; cursor?: string; limit?: number; };
             header?: { Authorization?: string; };
             path?: never;
             cookie?: never;
@@ -8754,6 +8859,10 @@ export interface operations {
             206: {
                 headers: { [name: string]: unknown; };
                 content: { "application/octet-stream": Blob; };
+            };
+            307: {
+                headers: { [name: string]: unknown; };
+                content?: never;
             };
             default: {
                 headers: { [name: string]: unknown; };

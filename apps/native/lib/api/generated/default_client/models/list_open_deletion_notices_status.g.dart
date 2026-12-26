@@ -8,6 +8,7 @@ part of 'list_open_deletion_notices_status.dart';
 
 const _$ListOpenDeletionNoticesStatusEnumMap = {
   ListOpenDeletionNoticesStatus.pending: 'pending',
-  ListOpenDeletionNoticesStatus.deleted: 'deleted',
+  ListOpenDeletionNoticesStatus.received: 'received',
   ListOpenDeletionNoticesStatus.retentionException: 'retention_exception',
+  ListOpenDeletionNoticesStatus.deleted: 'deleted',
 };

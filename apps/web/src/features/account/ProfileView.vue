@@ -28,6 +28,7 @@ const {
   busy,
   dirty,
   submitProfile,
+  usernameTaken,
   save,
   privacySave,
   avatarSave,
@@ -80,7 +81,7 @@ const message = computed(() => {
   const key = errorKey(save.error.value)
   if (save.variables.value?.username) {
     if (key === 'error.rate_limited') return t('profile.cooldown')
-    if (key === 'error.conflict') return t('profile.taken')
+    if (key === 'error.conflict' && usernameTaken.value) return t('profile.taken')
   }
   return errorText(key)
 })
@@ -193,6 +194,9 @@ const errorText = useErrorText()
               </div>
               <p v-if="avatarUploadError" class="notice notice-error small" role="alert">
                 {{ avatarUploadError }}
+              </p>
+              <p v-else-if="avatarSave.error.value" class="notice notice-error small" role="alert">
+                {{ errorText(avatarSave.error.value) }}
               </p>
             </div>
             <label class="field">

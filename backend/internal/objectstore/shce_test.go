@@ -12,13 +12,14 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 const (
-	testKeyV1  = "v1-super-secret-storage-content-key-0123456789abcdef"
-	testKeyV2  = "v2-rotated-secret-storage-content-key-fedcba9876543210"
-	testBlobA  = "01999999-9999-7000-8000-00000000000a"
-	testBlobB  = "01999999-9999-7000-8000-00000000000b"
+	testKeyV1 = "v1-super-secret-storage-content-key-0123456789abcdef"
+	testKeyV2 = "v2-rotated-secret-storage-content-key-fedcba9876543210"
+	testBlobA = "01999999-9999-7000-8000-00000000000a"
+	testBlobB = "01999999-9999-7000-8000-00000000000b"
 )
 
 func memCandidate(data []byte, markCorrupt func(context.Context, string)) ReplicaCandidate {
@@ -463,4 +464,69 @@ func TestSHCEChunk0FailoverReverifiesCandidateHeader(t *testing.T) {
 			t.Fatalf("unexpected corrupt codes: cand0=%q cand1=%q", c0Err, c1Err)
 		}
 	})
+}
+
+// The second frame blocks until its underlying reader is closed. Cancellation
+// must not wait for the lock held by Read to release this I/O.
+type blockedFrame struct {
+	io.Reader
+	reading chan struct{}
+	closed  chan struct{}
+}
+
+func (s *blockedFrame) Read(p []byte) (int, error) {
+	n, err := s.Reader.Read(p)
+	if err != io.EOF {
+		return n, err
+	}
+	close(s.reading)
+	<-s.closed
+	return 0, io.ErrClosedPipe
+}
+func (s *blockedFrame) Close() error { close(s.closed); return nil }
+
+func TestDecryptReaderConcurrentClose(t *testing.T) {
+	kr, err := NewKeyring(testKeyV1, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, env := encryptFixture(t, kr, testBlobA, bytes.Repeat([]byte{42}, int(SHCEChunkSize)+1))
+	s := &blockedFrame{bytes.NewReader(data[:SHCEHeaderSize+SHCEFrameSize]), make(chan struct{}), make(chan struct{})}
+	candidate := ReplicaCandidate{Open: func(context.Context) (io.ReadCloser, error) { return s, nil },
+		MarkCorrupt: func(context.Context, string) { t.Error("close was treated as corruption") }}
+	rc, err := NewDecryptReader(t.Context(), kr, env, 0, env.PlaintextSize, true, []ReplicaCandidate{candidate})
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := rc.(*decryptReader).buf
+	done := make(chan error, 3)
+	go func() { _, err := io.Copy(io.Discard, rc); done <- err }()
+	select {
+	case <-s.reading:
+	case <-time.After(3 * time.Second):
+		t.Fatal("reader did not reach second frame")
+	}
+	for range 2 {
+		go func() { done <- rc.Close() }()
+	}
+	var interrupted bool
+	for range 3 {
+		select {
+		case err := <-done:
+			if err != nil {
+				if !errors.Is(err, context.Canceled) && !errors.Is(err, io.ErrClosedPipe) {
+					t.Fatal(err)
+				}
+				interrupted = true
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("read and close deadlocked")
+		}
+	}
+	if !interrupted || !bytes.Equal(buf, make([]byte, len(buf))) {
+		t.Fatal("reader not interrupted and cleared")
+	}
+	if n, err := rc.Read(make([]byte, 1)); n != 0 || !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatalf("read after close: %d %v", n, err)
+	}
 }

@@ -14,6 +14,7 @@ const routes = {
   me: { title: 'nav.me', menu: true, icon: 'user' },
   auth: { title: 'auth.login' },
   consent: { title: 'consent.title', member: true },
+  legalReading: { title: 'legal.title', root: 'account', member: true },
   subject: { title: 'academic.subject.facts', root: 'catalog', member: true },
   search: { title: 'search.title', root: 'catalog', member: true },
   editor: { title: 'academic.launcher.write', root: 'catalog', member: true },
@@ -87,7 +88,8 @@ export function go(route: AnyRoute, params: Record<string, string> = {}, reset =
   if (!info) return
   const { root, menu, member } = info
   if (member && !session.principal) return go('auth')
-  if (route !== 'consent' && session.principal?.consent_required) return go('consent', {}, true)
+  if (route !== 'consent' && route !== 'legalReading' && session.principal?.consent_required)
+    return go('consent', {}, true)
   if (!allowed(route)) return
   const isCore = Object.hasOwn(routes, route)
   const rawPath = isCore

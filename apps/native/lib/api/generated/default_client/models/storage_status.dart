@@ -18,6 +18,7 @@ class StorageStatus {
     required this.managedReplicasHealthy,
     required this.pendingRewrapBlobs,
     required this.restrictedBlobs,
+    required this.underReplicatedBlobs,
   });
 
   factory StorageStatus.fromJson(Map<String, Object?> json) => _$StorageStatusFromJson(json);
@@ -95,6 +96,15 @@ class StorageStatus {
   )
   final int restrictedBlobs;
 
+  @JsonKey(
+    name: "under_replicated_blobs",
+    required: true,
+    disallowNullValue: true,
+    fromJson: StorageStatus._read_underReplicatedBlobs,
+    toJson: StorageStatus._write_underReplicatedBlobs,
+  )
+  final int underReplicatedBlobs;
+
   static int _read_blobs(Object? value) => _readJsonInteger(value);
 
   static Object? _write_blobs(int value) => value;
@@ -122,6 +132,10 @@ class StorageStatus {
   static int _read_restrictedBlobs(Object? value) => _readJsonInteger(value);
 
   static Object? _write_restrictedBlobs(int value) => value;
+
+  static int _read_underReplicatedBlobs(Object? value) => _readJsonInteger(value);
+
+  static Object? _write_underReplicatedBlobs(int value) => value;
 
   Map<String, Object?> toJson() => _$StorageStatusToJson(this);
 }

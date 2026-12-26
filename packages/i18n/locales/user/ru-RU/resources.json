@@ -22,6 +22,8 @@
   "resources.hidden": "Скрыто",
   "resources.known": "Известный источник",
   "resources.license": "Лицензия",
+  "resources.uploadLicense": "лицензионное соглашение о загрузке авторских материалов",
+  "resources.uploadLicenseUnavailable": "Лицензионное соглашение ещё не опубликовано. Отправка авторских материалов временно недоступна.",
   "resources.mine": "Мои материалы",
   "resources.name": "Название",
   "resources.new": "Загрузить материалы",

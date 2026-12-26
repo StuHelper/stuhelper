@@ -236,6 +236,15 @@ func (e *Extension) ForDriver(kind string) (Driver, bool) {
 
 type readOnly struct{ Driver }
 
+func (r readOnly) SignedDownload(ctx context.Context, key, name string) (string, error) {
+	if signer, ok := r.Driver.(interface {
+		SignedDownload(context.Context, string, string) (string, error)
+	}); ok {
+		return signer.SignedDownload(ctx, key, name)
+	}
+	return "", nil
+}
+
 func (readOnly) Put(context.Context, string, *os.File) error { return ErrStorage }
 func (readOnly) Delete(context.Context, string) error        { return ErrStorage }
 
@@ -257,6 +266,7 @@ func (e *Extension) Staging() string  { return filepath.Join(e.Root, "staging") 
 func (*Extension) Capability() string { return "storage" }
 
 type storageStatus struct {
+	UnderReplicatedBlobs    int64  `json:"under_replicated_blobs"`
 	Driver                  string `json:"driver"`
 	Healthy                 bool   `json:"healthy"`
 	Blobs                   int64  `json:"blobs"`
@@ -313,6 +323,11 @@ func (e *Extension) Register(a *app.API) {
 		s.EncryptionEnabled = e.EncryptionEnabled()
 		s.ActiveKeyID = e.ActiveKeyID()
 		s.RestrictedBlobs = summary.TotalRestrictedBlobs
+		deficit, err := a.Queries().UnderReplicatedBlobs(ctx, sqlc.UnderReplicatedBlobsParams{ManagedTarget: e.managedTarget()})
+		if err != nil {
+			return nil, err
+		}
+		s.UnderReplicatedBlobs = deficit.UnderReplicatedBlobs
 		s.ManagedReplicasHealthy = summary.HealthyManagedReplicas
 		s.ManagedReplicasCorrupt = summary.CorruptManagedReplicas
 		s.ManagedReplicasDraining = summary.DrainingManagedReplicas

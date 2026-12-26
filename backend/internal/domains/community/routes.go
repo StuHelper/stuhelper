@@ -30,11 +30,18 @@ type CommunityRequest struct {
 }
 
 func request(ctx context.Context, a *app.API, opID, key, id, code string, b CommunityRequest) (*out[CommunityReceipt], error) {
-	return mutateScoped(ctx, a, opID, key, "request:"+id+code, code, id, b, func(tx pgx.Tx, uid string) (CommunityReceipt, error) {
-		t, err := lock(ctx, tx, id, code, id != "")
-		if err != nil {
-			return CommunityReceipt{}, err
+	check := func(t target) *app.Problem {
+		if prob := a.CheckGuardScope(ctx, opID, t.school); prob != nil {
+			return prob
 		}
+		if b.Kind == "report" {
+			return a.CheckEligibility(ctx, app.EligibilityInput{
+				Action: "report", School: t.school, Principal: app.Current(ctx), Operation: opID,
+			})
+		}
+		return nil
+	}
+	return interact(ctx, a, key, "request:"+id+code, code, id, b, check, func(tx pgx.Tx, uid string, t target) (CommunityReceipt, error) {
 		if b.Category != "" && moderation.CategoryCode(b.Category) == "" || strings.TrimSpace(b.Reason) == "" {
 			return CommunityReceipt{}, app.Invalid()
 		}
@@ -183,16 +190,23 @@ func (e *Extension) writes(a *app.API) {
 		return request(ctx, a, "requestCommunityComment", i.Key, i.ID, "", i.Body)
 	})
 	for method, action := range map[string]string{"PUT": "likeCommunityPost", "DELETE": "unlikeCommunityPost"} {
-		app.Register(a, op(method, postPath+"/like", action), write, func(ctx context.Context, i *PostMutation) (*out[CommunityReceipt], error) {
-			return mutateScoped(ctx, a, action, i.Key, action, i.Code, "", i, func(tx pgx.Tx, uid string) (CommunityReceipt, error) {
-				t, err := lock(ctx, tx, "", i.Code, false)
-				if err != nil {
-					return CommunityReceipt{}, err
+		policy := write
+		if method == "PUT" {
+			policy.EligibilityAction = "vote"
+		}
+		app.Register(a, op(method, postPath+"/like", action), policy, func(ctx context.Context, i *PostMutation) (*out[CommunityReceipt], error) {
+			check := func(t target) *app.Problem {
+				if method == "PUT" {
+					return a.CheckEligibilityScope(ctx, t.school)
 				}
+				return a.CheckGuardScope(ctx, action, t.school)
+			}
+			return interact(ctx, a, i.Key, action, i.Code, "", i, check, func(tx pgx.Tx, uid string, t target) (CommunityReceipt, error) {
 				if !t.live {
 					return CommunityReceipt{}, app.NotFound()
 				}
 				var affected int64
+				var err error
 				if method == "DELETE" {
 					affected, err = sqlc.New(tx).UnlikeCommunityPost(ctx, sqlc.UnlikeCommunityPostParams{PostID: t.ID, Uid: uid})
 				} else {

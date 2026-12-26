@@ -7,8 +7,9 @@ part 'list_open_deletion_notices_status.g.dart';
 @JsonEnum(alwaysCreate: true, valueField: 'value')
 enum ListOpenDeletionNoticesStatus {
   pending("pending"),
-  deleted("deleted"),
-  retentionException("retention_exception");
+  received("received"),
+  retentionException("retention_exception"),
+  deleted("deleted");
 
   const ListOpenDeletionNoticesStatus(this.value);
 

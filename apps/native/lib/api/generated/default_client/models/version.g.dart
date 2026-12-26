@@ -10,6 +10,7 @@ Version _$VersionFromJson(Map<String, dynamic> json) {
   $checkKeys(
     json,
     allowedKeys: const [
+      'access',
       'attributes',
       'category_id',
       'decision_reason',
@@ -23,9 +24,12 @@ Version _$VersionFromJson(Map<String, dynamic> json) {
       'state',
       'tags',
       'title',
+      'upload_license_digest',
+      'upload_license_version',
       'version_no',
     ],
     requiredKeys: const [
+      'access',
       'category_id',
       'files',
       'id',
@@ -35,6 +39,7 @@ Version _$VersionFromJson(Map<String, dynamic> json) {
       'version_no',
     ],
     disallowNullValues: const [
+      'access',
       'attributes',
       'category_id',
       'decision_reason',
@@ -47,10 +52,13 @@ Version _$VersionFromJson(Map<String, dynamic> json) {
       'origin_source',
       'state',
       'title',
+      'upload_license_digest',
+      'upload_license_version',
       'version_no',
     ],
   );
   return Version(
+    access: Version._read_access(json['access']),
     attributes: json['attributes'] as Map<String, dynamic>?,
     categoryId: json['category_id'] as String,
     decisionReason: json['decision_reason'] as String?,
@@ -66,11 +74,14 @@ Version _$VersionFromJson(Map<String, dynamic> json) {
     state: json['state'] as String,
     tags: (json['tags'] as List<dynamic>?)?.map((e) => e as String).toList(),
     title: json['title'] as String,
+    uploadLicenseDigest: json['upload_license_digest'] as String?,
+    uploadLicenseVersion: json['upload_license_version'] as String?,
     versionNo: Version._read_versionNo(json['version_no']),
   );
 }
 
 Map<String, dynamic> _$VersionToJson(Version instance) => <String, dynamic>{
+  'access': ?Version._write_access(instance.access),
   'attributes': ?instance.attributes,
   'category_id': instance.categoryId,
   'decision_reason': ?instance.decisionReason,
@@ -84,5 +95,7 @@ Map<String, dynamic> _$VersionToJson(Version instance) => <String, dynamic>{
   'state': instance.state,
   'tags': ?instance.tags,
   'title': instance.title,
+  'upload_license_digest': ?instance.uploadLicenseDigest,
+  'upload_license_version': ?instance.uploadLicenseVersion,
   'version_no': ?Version._write_versionNo(instance.versionNo),
 };

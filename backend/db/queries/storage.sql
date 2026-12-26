@@ -81,7 +81,7 @@ SELECT
     now()
 FROM core.media_blobs b
 WHERE b.id = sqlc.arg(blob_id)::text::uuid
-  AND b.protection_class = 'restricted'
+  AND b.protection_class = 'restricted' AND b.state IN ('uploading','ready')
 ON CONFLICT (blob_id, pool_kind, node_id) DO UPDATE SET
     driver_kind = EXCLUDED.driver_kind,
     remote_key = EXCLUDED.remote_key,
@@ -90,6 +90,7 @@ ON CONFLICT (blob_id, pool_kind, node_id) DO UPDATE SET
     verified_at = now(),
     last_error_code = '',
     updated_at = now()
+WHERE core.storage_replicas.state <> 'retired_unverified'
 RETURNING id::text;
 
 -- name: InsertManagedStorageReplica :one
@@ -144,7 +145,7 @@ SELECT
     state
 FROM core.storage_replicas
 WHERE blob_id = sqlc.arg(blob_id)::text::uuid
-  AND state <> 'deleted'
+  AND state NOT IN ('deleted','retired_unverified')
 ORDER BY CASE WHEN pool_kind = 'primary' THEN 0 ELSE 1 END, id ASC;
 
 -- name: MarkStorageReplicaHealthy :execrows
@@ -179,14 +180,21 @@ UPDATE core.storage_replicas
 SET state = 'deleting',
     updated_at = now()
 WHERE id = sqlc.arg(id)::text::uuid
-  AND state <> 'deleted';
+  AND state NOT IN ('deleted','retired_unverified');
 
 -- name: MarkStorageReplicaDeleted :exec
 UPDATE core.storage_replicas
 SET state = 'deleted',
     last_error_code = '',
     updated_at = now()
-WHERE id = sqlc.arg(id)::text::uuid;
+WHERE id = sqlc.arg(id)::text::uuid AND state <> 'retired_unverified';
+
+-- name: RetireStorageReplica :exec
+UPDATE core.storage_replicas
+SET state='retired_unverified', last_error_code='retired_unverified',
+    remote_key=sqlc.arg(remote_key)::text, updated_at=now()
+WHERE id=sqlc.arg(id)::text::uuid AND pool_kind='managed'
+  AND state NOT IN ('deleted','retired_unverified');
 
 -- name: MarkNodeReplicasDraining :execrows
 UPDATE core.storage_replicas
@@ -262,7 +270,7 @@ SELECT
     r.remote_key
 FROM core.storage_replicas r
 JOIN core.media_blobs b ON b.id = r.blob_id
-WHERE r.state <> 'deleted'
+WHERE r.state NOT IN ('deleted','retired_unverified')
   AND b.state IN ('deleting', 'deleted')
   AND (sqlc.arg(blob_id)::text = '' OR r.blob_id = nullif(sqlc.arg(blob_id)::text, '')::uuid)
 ORDER BY CASE WHEN r.pool_kind = 'managed' THEN 0 ELSE 1 END, r.id ASC
@@ -292,3 +300,23 @@ SET key_id = sqlc.arg(key_id)::text,
     wrapped_dek = sqlc.arg(wrapped_dek)::bytea,
     updated_at = now()
 WHERE blob_id = sqlc.arg(blob_id)::text::uuid;
+
+-- name: UnderReplicatedBlobs :one
+-- Limit zero counts the whole set without materialising IDs. Workers use
+-- keyset pages so a blob with no available placement cannot starve later IDs.
+WITH deficient AS (
+    SELECT b.id
+    FROM core.media_blobs b
+    WHERE b.state='ready' AND b.protection_class='restricted'
+      AND b.id > coalesce(nullif(sqlc.arg(after_id)::text,'')::uuid, '00000000-0000-0000-0000-000000000000'::uuid)
+      AND (
+          NOT EXISTS (SELECT FROM core.storage_replicas r
+                      WHERE r.blob_id=b.id AND r.pool_kind='primary' AND r.state='healthy')
+          OR (SELECT count(*) FROM core.storage_replicas r
+              WHERE r.blob_id=b.id AND r.pool_kind='managed' AND r.state='healthy') < sqlc.arg(managed_target)::int
+      )
+    ORDER BY b.id LIMIT nullif(sqlc.arg(batch_limit)::int,0)
+)
+SELECT count(*)::bigint AS under_replicated_blobs,
+       coalesce(array_agg(id::text ORDER BY id) FILTER (WHERE sqlc.arg(batch_limit)::int>0),'{}')::text[] AS blob_ids
+FROM deficient;

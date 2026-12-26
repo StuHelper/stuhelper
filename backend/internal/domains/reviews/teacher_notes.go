@@ -55,7 +55,7 @@ type ReviewHistoryEntry struct {
 
 func (a *routes) teacherNotesRoutes() {
 	const path = "/api/v1/schools/{school}/courses/{short_code}/teacher-notes"
-	read := appcore.RoutePolicy{Auth: appcore.Member, Cache: appcore.CachePrivateETag, Guard: appcore.None, Consent: appcore.Required}
+	read := appcore.RoutePolicy{Auth: appcore.Member, Cache: appcore.CachePrivateETag, Guard: appcore.Protected, Consent: appcore.Required, EligibilityAction: "content.enter"}
 	write := appcore.RoutePolicy{Auth: appcore.Member, Cache: appcore.CacheNoStore, Guard: appcore.Protected, Consent: appcore.Required}
 
 	appcore.Register(a.API, op("GET", path, "listCourseTeacherNotes"), read, func(ctx context.Context, in *struct {

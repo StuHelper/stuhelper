@@ -245,6 +245,7 @@ func (a *routes) loadRenderedTeacherHomepage(ctx context.Context, tx pgx.Tx, sch
 }
 
 func (a *routes) teacherHomepageRoutes() {
+	memberRead := catalogContent(appcore.CacheNoStore)
 	memberProtected := appcore.RoutePolicy{Auth: appcore.Member, Cache: appcore.CacheNoStore, Guard: appcore.Protected, Consent: appcore.Required}
 	memberNoStore := appcore.RoutePolicy{Auth: appcore.Member, Cache: appcore.CacheNoStore, Guard: appcore.None, Consent: appcore.Required}
 	adminRead := appcore.AdminPolicy(teacherHomepageRead, appcore.ScopeScoped)
@@ -255,7 +256,7 @@ func (a *routes) teacherHomepageRoutes() {
 	const adminBase = adminSchoolPath + "/teacher-homepage"
 
 	// 1. Public member read of rendered teacher official homepage (with optional reveal_contacts).
-	appcore.Register(a.API, op("GET", memberBase, "getTeacherHomepage"), memberProtected, func(ctx context.Context, in *struct {
+	appcore.Register(a.API, op("GET", memberBase, "getTeacherHomepage"), memberRead, func(ctx context.Context, in *struct {
 		SchoolPathInput
 		ShortCodeInput
 		RevealContacts bool `query:"reveal_contacts"`
@@ -286,7 +287,7 @@ func (a *routes) teacherHomepageRoutes() {
 	})
 
 	// 2. Binary effective portrait stream.
-	appcore.Register(a.API, attachment.ImageOperation(memberBase+"/photo", "getTeacherHomepagePhoto"), memberProtected, func(ctx context.Context, in *schoolCodeInput) (*attachment.StreamResponse, error) {
+	appcore.Register(a.API, attachment.ImageOperation(memberBase+"/photo", "getTeacherHomepagePhoto"), memberRead, func(ctx context.Context, in *schoolCodeInput) (*attachment.StreamResponse, error) {
 		var assetID string
 		err := pgx.BeginTxFunc(ctx, a.Pool(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 			_, _, rendered, err := a.loadRenderedTeacherHomepage(ctx, tx, in.School, in.Code, false)
@@ -306,7 +307,7 @@ func (a *routes) teacherHomepageRoutes() {
 	})
 
 	// 3. Binary allowed body image stream.
-	appcore.Register(a.API, attachment.ImageOperation(memberBase+"/images/{asset_id}", "getTeacherHomepageBodyImage"), memberProtected, func(ctx context.Context, in *struct {
+	appcore.Register(a.API, attachment.ImageOperation(memberBase+"/images/{asset_id}", "getTeacherHomepageBodyImage"), memberRead, func(ctx context.Context, in *struct {
 		SchoolPathInput
 		ShortCodeInput
 		AssetID string `path:"asset_id" format:"uuid"`

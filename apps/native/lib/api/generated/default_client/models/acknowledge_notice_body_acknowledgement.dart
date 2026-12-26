@@ -6,8 +6,9 @@ part 'acknowledge_notice_body_acknowledgement.g.dart';
 
 @JsonEnum(alwaysCreate: true, valueField: 'value')
 enum AcknowledgeNoticeBodyAcknowledgement {
-  deleted("deleted"),
-  retentionException("retention_exception");
+  received("received"),
+  retentionException("retention_exception"),
+  deleted("deleted");
 
   const AcknowledgeNoticeBodyAcknowledgement(this.value);
 

@@ -1016,6 +1016,8 @@ const messagesjaJP = <String, String>{
   "resources.tags": "タグ",
   "resources.title": "授業資料",
   "resources.unknown": "出典不明",
+  "resources.uploadLicense": "オリジナル資料のアップロード許諾契約",
+  "resources.uploadLicenseUnavailable": "アップロード許諾契約がまだ公開されていないため、オリジナル資料は現在提出できません。",
   "resources.withdraw": "取り下げる",
   "resources.withdrawEdit": "提出を取り消す",
   "resources.withdrawPublication": "公開を取り下げる",

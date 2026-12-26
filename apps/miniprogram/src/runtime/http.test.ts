@@ -66,7 +66,10 @@ it('shares rotation across downloads and JSON, tunnels PATCH and aborts RequestT
   files.clear()
   expect(rotations).toBe(1)
   expect(session.refresh).toBe('rotated-refresh')
-  await api().PATCH('/api/v1/profile/me', { body: { display_name: 'ok' } })
+  await api().PATCH('/api/v1/profile/me', { body: { expected_revision: 3, display_name: 'ok' } })
+  expect(JSON.parse(new TextDecoder().decode(calls.at(-1)?.data))).toMatchObject({
+    expected_revision: 3,
+  })
   expect(calls.at(-1)?.method).toBe('POST')
   expect(calls.at(-1)?.header['X-HTTP-Method-Override']).toBe('PATCH')
   const controller = new AbortController()

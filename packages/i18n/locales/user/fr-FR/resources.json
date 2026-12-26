@@ -22,6 +22,8 @@
   "resources.hidden": "Masqué",
   "resources.known": "Source connue",
   "resources.license": "Licence",
+  "resources.uploadLicense": "la licence de dépôt de contenus originaux",
+  "resources.uploadLicenseUnavailable": "La licence de dépôt n’a pas encore été publiée. L’envoi de contenus originaux est momentanément indisponible.",
   "resources.mine": "Mes ressources",
   "resources.name": "Titre",
   "resources.new": "Déposer des ressources",

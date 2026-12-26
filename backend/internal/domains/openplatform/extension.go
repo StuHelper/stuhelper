@@ -196,11 +196,17 @@ func revokeAppArtifacts(ctx context.Context, q *sqlc.Queries, appID string, full
 // revokes every developer application owned by that user in deterministic lock order.
 func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error {
 	q := sqlc.New(tx)
-	ownedApps, err := q.LockUserOwnedOAuthApps(ctx, uid)
+	// Serialize notices with simultaneous scope reductions on third-party
+	// apps as well as revocation of apps owned by this account.
+	apps, err := q.LockOAuthAppsForClosure(ctx, uid)
 	if err != nil {
 		return err
 	}
-	for _, appID := range ownedApps {
+	for _, client := range apps {
+		if !client.Owned {
+			continue
+		}
+		appID := client.ID
 		if _, err := q.TransitionOAuthAppState(ctx, sqlc.TransitionOAuthAppStateParams{
 			ID:             appID,
 			State:          "revoked",
@@ -212,10 +218,7 @@ func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error
 			return err
 		}
 	}
-	if err := q.InsertDeletionNoticesForUser(ctx, sqlc.InsertDeletionNoticesForUserParams{
-		Uid:     uid,
-		UserRef: uid,
-	}); err != nil {
+	if err := q.InsertDeletionNoticesForUser(ctx, uid); err != nil {
 		return err
 	}
 	if err := q.DeleteAllOAuthGrantsForUser(ctx, uid); err != nil {

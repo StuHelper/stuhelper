@@ -7,8 +7,9 @@ part 'deletion_notice_acknowledgement.g.dart';
 @JsonEnum(alwaysCreate: true, valueField: 'value')
 enum DeletionNoticeAcknowledgement {
   pending("pending"),
-  deleted("deleted"),
-  retentionException("retention_exception");
+  received("received"),
+  retentionException("retention_exception"),
+  deleted("deleted");
 
   const DeletionNoticeAcknowledgement(this.value);
 

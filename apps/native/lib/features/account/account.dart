@@ -16,7 +16,29 @@ Widget settings(BuildContext c) {
 
 Widget profile(BuildContext c) {
   final s = c.session;
-  return Load(s.api.myProfile, (p, reload) {
+  return Load(
+    s.api.myProfile,
+    (p, reload) => _ProfileForm(p, reload, key: ObjectKey(p)),
+  );
+}
+
+class _ProfileForm extends StatefulWidget {
+  const _ProfileForm(this.initial, this.reload, {super.key});
+
+  final Profile initial;
+  final VoidCallback reload;
+
+  @override
+  State<_ProfileForm> createState() => _ProfileFormState();
+}
+
+class _ProfileFormState extends State<_ProfileForm> {
+  late Profile p = widget.initial;
+
+  @override
+  Widget build(BuildContext c) {
+    final s = c.session;
+    final reload = widget.reload;
     final initialAvatar =
         (p.avatarAssetId?.isNotEmpty ?? false) || p.avatarUrl.startsWith('/')
         ? ''
@@ -41,6 +63,7 @@ Widget profile(BuildContext c) {
         gcGender = p.groupCardConsent.gender,
         gcNickname = p.groupCardConsent.nickname;
     return StatefulBuilder(
+      key: ValueKey(p.profileRevision),
       builder: (context, set) => StackList([
         Input(c.tr('auth.username'), (v) => username = v, initial: username),
         Input(c.tr('profile.name'), (v) => name = v, initial: name),
@@ -133,40 +156,54 @@ Widget profile(BuildContext c) {
         ),
         Run(c.tr('profile.save'), () async {
           final trimmedAvatar = avatar.trim();
-          await s.api.updateProfile(
-            body: ProfileInputBody(
-              username: username != p.username ? username : null,
-              displayName: name,
-              bio: bio,
-              avatarUrl: trimmedAvatar != initialAvatar ? trimmedAvatar : null,
-              preferredLocale: ProfileInputBodyPreferredLocale.fromJson(
-                s.http.locale,
+          final Profile updated;
+          try {
+            updated = await s.api.updateProfile(
+              body: ProfileInputBody(
+                expectedRevision: p.profileRevision,
+                username: username != p.username ? username : null,
+                displayName: name,
+                bio: bio,
+                avatarUrl: trimmedAvatar != initialAvatar
+                    ? trimmedAvatar
+                    : null,
+                preferredLocale: ProfileInputBodyPreferredLocale.fromJson(
+                  s.http.locale,
+                ),
+                preferredSchool: c.school.isEmpty ? null : c.school,
+                privacySettings: PrivacyPatch(
+                  showAvatar: showAvatar,
+                  showSchool: showSchool,
+                  showBio: showBio,
+                  showBadge: showBadge,
+                  showDepartment: showDepartment,
+                  showGrade: showGrade,
+                  showReviews: showReviews,
+                  showResources: showResources,
+                ),
+                groupCardConsent: GroupCardConsentPatch(
+                  school: gcSchool,
+                  grade: gcGrade,
+                  department: gcDepartment,
+                  name: gcName,
+                  studentId: gcStudentId,
+                  gender: gcGender,
+                  nickname: gcNickname,
+                ),
               ),
-              preferredSchool: c.school.isEmpty ? null : c.school,
-              privacySettings: PrivacyPatch(
-                showAvatar: showAvatar,
-                showSchool: showSchool,
-                showBio: showBio,
-                showBadge: showBadge,
-                showDepartment: showDepartment,
-                showGrade: showGrade,
-                showReviews: showReviews,
-                showResources: showResources,
-              ),
-              groupCardConsent: GroupCardConsentPatch(
-                school: gcSchool,
-                grade: gcGrade,
-                department: gcDepartment,
-                name: gcName,
-                studentId: gcStudentId,
-                gender: gcGender,
-                nickname: gcNickname,
-              ),
-            ),
-          );
+            );
+          } catch (error) {
+            if (statusOf(error) != 409) rethrow;
+            if (c.mounted) {
+              c.toast('error.conflict');
+              reload();
+            }
+            return;
+          }
+          if (!mounted) return;
+          setState(() => p = updated);
           await s.recheck();
           if (c.mounted) c.toast('profile.saved');
-          reload();
         }, filled: true),
         const Divider(),
         Text(c.tr('security.closure.hint')),
@@ -197,7 +234,7 @@ Widget profile(BuildContext c) {
         Run(c.tr('auth.logout'), s.logout),
       ]),
     );
-  });
+  }
 }
 
 Widget devices(BuildContext c) {

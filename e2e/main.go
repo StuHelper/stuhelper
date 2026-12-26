@@ -211,6 +211,26 @@ func runSpec(spec, grep string) error {
 	if grep != "" {
 		return nil
 	}
+	if spec == "resources.spec.mjs" || spec == "storage-encryption.spec.mjs" {
+		title, versions := "Calculus workbook", 2
+		if spec == "storage-encryption.spec.mjs" {
+			title, versions = "Encrypted Analysis Notes", 1
+		}
+		var confirmed int
+		err = p.QueryRow(ctx, `SELECT count(*) FROM core.resource_versions v
+ JOIN core.resources r ON r.id=v.resource_id
+ JOIN platform.legal_document_versions l ON l.slug='upload-license' AND l.status='published'
+   AND l.version=v.upload_license_version AND l.publication_digest=v.upload_license_digest
+ WHERE r.uploader_id=$1 AND r.title=$2 AND v.origin_kind='original' AND v.upload_license_confirmed_at IS NOT NULL`,
+			memberID, title).Scan(&confirmed)
+		if err != nil {
+			return err
+		}
+		if confirmed != versions {
+			return fmt.Errorf("confirmed upload licenses: got %d versions, want %d", confirmed, versions)
+		}
+		log.Printf("PG18 confirmed upload license evidence for %d version(s)", confirmed)
+	}
 	switch spec {
 	case "multi-client-session.spec.mjs":
 		var complete bool
