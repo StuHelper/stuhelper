@@ -1226,5 +1226,21 @@ const messagesesES = <String, String>{
   "violation.label": "Tipo de infracción",
   "violation.pick": "Elegir tipo de infracción",
   "violation.receipt": "Tipo de infracción: {name}",
-  "violation.required": "Elige un tipo de infracción."
+  "violation.required": "Elige un tipo de infracción.",
+  "wiki.anchor": "Enlace a esta sección",
+  "wiki.backlinks": "Artículos que enlazan aquí",
+  "wiki.breadcrumbs": "Ruta del artículo",
+  "wiki.directory": "Directorio de artículos",
+  "wiki.feedback": "Sugerir una corrección",
+  "wiki.feedbackBody": "Centro {school} · Artículo {code} · Versión {version}\n\nIndica qué se debe corregir y cómo lo cambiarías.",
+  "wiki.feedbackSubject": "Corrección de la wiki · {code}",
+  "wiki.imageFailed": "No se pudo cargar la imagen",
+  "wiki.schoolWide": "Todo el centro",
+  "wiki.search": "Buscar en la wiki del centro",
+  "wiki.section": "Sección",
+  "wiki.selectSchool": "Elige un centro para consultar su wiki",
+  "wiki.title": "Wiki",
+  "wiki.toc": "En esta página",
+  "wiki.unavailable": "Artículo no disponible",
+  "wiki.version": "Versión {version}"
 };

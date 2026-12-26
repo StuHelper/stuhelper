@@ -74,8 +74,8 @@ SELECT id::text FROM core.visible_wiki_pages WHERE school_slug=sqlc.arg(school) 
 -- Rank only matching rows. Inlining would evaluate word_similarity again in the cursor predicate.
 WITH hits AS MATERIALIZED (
  SELECT 'wiki'::text AS kind,w.school_slug AS school,w.page_id::text AS id,w.title AS name,
- coalesce(s.names->>'zh-CN','')::text AS title,w.short_code,''::text AS code,NULL::numeric AS credits,
- ''::text AS department,s.id::text AS category_id,coalesce(s.names->>'zh-CN','')::text AS category,
+ coalesce(s.names->>sqlc.arg(locale)::text,s.names->>'zh-CN','')::text AS title,w.short_code,''::text AS code,NULL::numeric AS credits,
+ ''::text AS department,s.id::text AS category_id,coalesce(s.names->>sqlc.arg(locale)::text,s.names->>'zh-CN','')::text AS category,
  CASE WHEN lower(sqlc.arg(query)::text) IN (lower(w.title),w.short_code) THEN 0
  WHEN starts_with(lower(w.title),lower(sqlc.arg(query))) OR starts_with(w.short_code,sqlc.arg(query)) THEN 1
  WHEN strpos(lower(w.title),lower(sqlc.arg(query)))>0 THEN 2
@@ -120,13 +120,12 @@ WHERE r.page_id=sqlc.arg(page)::text::uuid AND r.id=sqlc.arg(revision)::text::uu
 
 -- name: WikiDescendants :one
 WITH RECURSIVE children AS (
- SELECT p.id,p.school_id,1 AS depth FROM core.wiki_pages p JOIN core.wiki_pages root
- ON p.school_id=root.school_id AND p.parent_id=root.id WHERE root.id=sqlc.arg(page)::text::uuid
+ SELECT v.id,1 AS depth FROM core.visible_wiki_pages v WHERE v.parent_id=sqlc.arg(page)::text::uuid
  UNION ALL
- SELECT p.id,p.school_id,c.depth+1 FROM children c JOIN core.wiki_pages p ON p.school_id=c.school_id AND p.parent_id=c.id WHERE c.depth<5
+ SELECT v.id,c.depth+1 FROM children c JOIN core.visible_wiki_pages v ON v.parent_id=c.id WHERE c.depth<5
 )
-SELECT count(*) FILTER (WHERE c.depth=1)::int AS direct,count(*)::int AS descendants
-FROM children c JOIN core.visible_wiki_pages v ON v.id=c.id;
+SELECT count(*) FILTER (WHERE depth=1)::int AS direct,count(*)::int AS descendants
+FROM children;
 
 -- name: WikiVisibility :exec
 UPDATE core.wiki_pages SET state=sqlc.arg(state),ai_hold=ai_hold OR sqlc.arg(hold)::boolean,revision=revision+1,updated_at=now()

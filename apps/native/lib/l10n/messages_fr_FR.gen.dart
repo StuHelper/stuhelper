@@ -1226,5 +1226,21 @@ const messagesfrFR = <String, String>{
   "violation.label": "Type d’infraction",
   "violation.pick": "Choisir un type d’infraction",
   "violation.receipt": "Type d’infraction : {name}",
-  "violation.required": "Choisissez un type d’infraction."
+  "violation.required": "Choisissez un type d’infraction.",
+  "wiki.anchor": "Lien vers cette section",
+  "wiki.backlinks": "Articles liés à cette page",
+  "wiki.breadcrumbs": "Fil d’Ariane",
+  "wiki.directory": "Répertoire des articles",
+  "wiki.feedback": "Suggérer une correction",
+  "wiki.feedbackBody": "Établissement {school} · Article {code} · Version {version}\n\nIndiquez le passage à corriger et proposez une modification.",
+  "wiki.feedbackSubject": "Correction du wiki · {code}",
+  "wiki.imageFailed": "Impossible de charger l’image",
+  "wiki.schoolWide": "Tout l’établissement",
+  "wiki.search": "Rechercher dans le wiki de cet établissement",
+  "wiki.section": "Rubrique",
+  "wiki.selectSchool": "Choisir un établissement pour consulter son wiki",
+  "wiki.title": "Wiki",
+  "wiki.toc": "Sur cette page",
+  "wiki.unavailable": "Article indisponible",
+  "wiki.version": "Version {version}"
 };

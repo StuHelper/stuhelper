@@ -1,0 +1,18 @@
+{
+  "wiki.title": "Wiki",
+  "wiki.selectSchool": "Choisir un établissement pour consulter son wiki",
+  "wiki.directory": "Répertoire des articles",
+  "wiki.section": "Rubrique",
+  "wiki.schoolWide": "Tout l’établissement",
+  "wiki.search": "Rechercher dans le wiki de cet établissement",
+  "wiki.breadcrumbs": "Fil d’Ariane",
+  "wiki.toc": "Sur cette page",
+  "wiki.anchor": "Lien vers cette section",
+  "wiki.version": "Version {version}",
+  "wiki.unavailable": "Article indisponible",
+  "wiki.imageFailed": "Impossible de charger l’image",
+  "wiki.backlinks": "Articles liés à cette page",
+  "wiki.feedback": "Suggérer une correction",
+  "wiki.feedbackSubject": "Correction du wiki · {code}",
+  "wiki.feedbackBody": "Établissement {school} · Article {code} · Version {version}\n\nIndiquez le passage à corriger et proposez une modification."
+}

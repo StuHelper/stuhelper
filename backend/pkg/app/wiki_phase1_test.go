@@ -32,7 +32,7 @@ func wikiPages(t *testing.T) wikiFixture {
 	}
 	f.in = WikiSnapshotInput{SchoolSlug: "east", ActorID: actor, Reason: "seed wiki", MarkChecked: true,
 		Sections: []WikiImportSection{
-			{Slug: "guide", Names: map[string]string{"zh-CN": "指南"}, SortOrder: 10},
+			{Slug: "guide", Names: map[string]string{"zh-CN": "指南", "en-US": "Guide"}, SortOrder: 10},
 			{Slug: "life", Names: map[string]string{"zh-CN": "生活"}, SortOrder: 5},
 		},
 		Images: map[string]WikiImportImage{"assets/map.png": {Filename: "map.png", Data: testPNGBytes(t, 12, 8, color.RGBA{R: 127, A: 255})}},
@@ -183,6 +183,39 @@ func TestWikiReadAndSearch(t *testing.T) {
 	gate.deny = "content.enter"
 	for _, path := range []string{wikiBase + "sections", wikiBase + "tree", wikiBase + "recent", page, page + "/backlinks", wikiBase + "search?q=abc", img} {
 		cached.do("GET", path, "", 403)
+	}
+}
+
+func TestWikiSectionLocale(t *testing.T) {
+	t.Parallel()
+	f := wikiPages(t)
+	for locale, want := range map[string]string{"en-US": "Guide", "fr-FR": "指南"} {
+		m := f.member
+		m.headers = map[string]string{"Accept-Language": locale}
+		query := "search?q=" + url.QueryEscape(wikiTitle)
+		hits := decode[wiki.WikiSearchResults](t, m.do("GET", wikiBase+query, "", 200))
+		if len(hits.Items) != 1 || hits.Items[0].SectionName != want {
+			t.Errorf("%s wiki: %+v", locale, hits)
+		}
+		global := decode[catalog.SearchPage](t, m.do("GET", query+"&kind=wiki", "", 200))
+		if len(global.Items) != 1 || global.Items[0].Category != want || global.Items[0].Title != want {
+			t.Errorf("%s global: %+v", locale, global)
+		}
+	}
+}
+
+func TestWikiDescendantsStopAtHiddenPage(t *testing.T) {
+	t.Parallel()
+	f := wikiPages(t)
+	f.root.do("POST", "admin/"+wikiBase+"pages/"+f.child.ShortCode+"/visibility",
+		`{"action":"hide","expected_page_revision":1,"reason":"privacy"}`, 200)
+	tree := decode[wiki.WikiTree](t, f.member.do("GET", wikiBase+"tree", "", 200))
+	if len(tree.Pages) != 2 || tree.Pages[1].ParentID != "" || tree.Pages[1].SectionID != f.child.Section.ID {
+		t.Fatal(tree)
+	}
+	info := decode[wiki.AdminWikiPage](t, f.root.do("GET", f.admin(), "", 200))
+	if info.Direct != 0 || info.Descendants != 0 {
+		t.Fatalf("hidden branch counted: %+v", info)
 	}
 }
 

@@ -1226,5 +1226,21 @@ const messageskoKR = <String, String>{
   "violation.label": "위반 유형",
   "violation.pick": "위반 유형 선택",
   "violation.receipt": "위반 유형: {name}",
-  "violation.required": "위반 유형을 선택하세요."
+  "violation.required": "위반 유형을 선택하세요.",
+  "wiki.anchor": "이 단락 링크",
+  "wiki.backlinks": "이 문서를 참조하는 문서",
+  "wiki.breadcrumbs": "문서 경로",
+  "wiki.directory": "문서 목록",
+  "wiki.feedback": "수정 제안",
+  "wiki.feedbackBody": "학교 {school} · 문서 {code} · 버전 {version}\n\n수정할 내용과 제안 사항을 적어 주세요.",
+  "wiki.feedbackSubject": "위키 수정 제안 · {code}",
+  "wiki.imageFailed": "이미지를 불러오지 못했습니다",
+  "wiki.schoolWide": "전교 공통",
+  "wiki.search": "교내 위키 검색",
+  "wiki.section": "분류",
+  "wiki.selectSchool": "학교를 선택하여 위키 보기",
+  "wiki.title": "위키",
+  "wiki.toc": "이 문서의 목차",
+  "wiki.unavailable": "문서를 볼 수 없습니다",
+  "wiki.version": "버전 {version}"
 };

@@ -1226,5 +1226,21 @@ const messagesjaJP = <String, String>{
   "violation.label": "違反の種類",
   "violation.pick": "違反の種類を選択",
   "violation.receipt": "違反の種類：{name}",
-  "violation.required": "違反の種類を選んでください。"
+  "violation.required": "違反の種類を選んでください。",
+  "wiki.anchor": "この見出しへのリンク",
+  "wiki.backlinks": "この記事を参照している記事",
+  "wiki.breadcrumbs": "パンくずリスト",
+  "wiki.directory": "記事一覧",
+  "wiki.feedback": "訂正を提案",
+  "wiki.feedbackBody": "学校 {school} · 記事 {code} · 第 {version} 版\n\n訂正が必要な箇所と修正案を記入してください。",
+  "wiki.feedbackSubject": "Wiki 訂正依頼 · {code}",
+  "wiki.imageFailed": "画像を読み込めませんでした",
+  "wiki.schoolWide": "全学共通",
+  "wiki.search": "学内 Wiki を検索",
+  "wiki.section": "カテゴリ",
+  "wiki.selectSchool": "学校を選択して Wiki を表示",
+  "wiki.title": "Wiki",
+  "wiki.toc": "この記事の目次",
+  "wiki.unavailable": "記事を表示できません",
+  "wiki.version": "第 {version} 版"
 };

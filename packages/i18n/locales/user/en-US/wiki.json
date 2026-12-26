@@ -1,0 +1,18 @@
+{
+  "wiki.title": "Wiki",
+  "wiki.selectSchool": "Select a school to view its wiki",
+  "wiki.directory": "Article directory",
+  "wiki.section": "Section",
+  "wiki.schoolWide": "School-wide",
+  "wiki.search": "Search this school’s wiki",
+  "wiki.breadcrumbs": "Article path",
+  "wiki.toc": "On this page",
+  "wiki.anchor": "Link to this section",
+  "wiki.version": "Version {version}",
+  "wiki.unavailable": "Article unavailable",
+  "wiki.imageFailed": "Could not load image",
+  "wiki.backlinks": "Articles linking here",
+  "wiki.feedback": "Suggest a correction",
+  "wiki.feedbackSubject": "Wiki correction · {code}",
+  "wiki.feedbackBody": "School {school} · Article {code} · Version {version}\n\nDescribe what needs correcting and how you would change it."
+}

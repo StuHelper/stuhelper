@@ -1226,5 +1226,21 @@ const messagesruRU = <String, String>{
   "violation.label": "Тип нарушения",
   "violation.pick": "Выберите тип нарушения",
   "violation.receipt": "Тип нарушения: {name}",
-  "violation.required": "Выберите тип нарушения."
+  "violation.required": "Выберите тип нарушения.",
+  "wiki.anchor": "Ссылка на раздел",
+  "wiki.backlinks": "Статьи со ссылками на эту страницу",
+  "wiki.breadcrumbs": "Путь к статье",
+  "wiki.directory": "Каталог статей",
+  "wiki.feedback": "Предложить исправление",
+  "wiki.feedbackBody": "Учебное заведение {school} · Статья {code} · Версия {version}\n\nОпишите, что и как следует исправить.",
+  "wiki.feedbackSubject": "Исправление вики · {code}",
+  "wiki.imageFailed": "Не удалось загрузить изображение",
+  "wiki.schoolWide": "Для всех кампусов",
+  "wiki.search": "Поиск по вики учебного заведения",
+  "wiki.section": "Раздел",
+  "wiki.selectSchool": "Выберите учебное заведение, чтобы открыть вики",
+  "wiki.title": "Вики",
+  "wiki.toc": "Содержание",
+  "wiki.unavailable": "Статья недоступна",
+  "wiki.version": "Версия {version}"
 };

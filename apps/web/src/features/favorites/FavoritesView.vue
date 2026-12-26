@@ -26,6 +26,7 @@ import {
   type Item,
   type Kind,
 } from './state'
+import { wikiPath } from '../wiki/paths'
 import type { Schema } from '../../shared/school'
 const { t } = useI18n()
 const {
@@ -49,7 +50,7 @@ const searchQuery = useDebouncedValue(() => f.value.q, {
   resetOn: () => [f.value.folder_id, f.value.kind, f.value.sort],
 })
 const requestFilters = computed(() => ({ ...f.value, q: searchQuery.value }))
-const { data, error, isPending, refetch, isFetchingNextPage, fetchNextPage } = useScopedPages<
+const { data, error, isPending, refetch, isRefetching, isRefetchError, isFetchingNextPage, fetchNextPage } = useScopedPages<
   Schema['FavoritePage']
 >({
   name: 'favorite-items',
@@ -72,6 +73,13 @@ const { data, error, isPending, refetch, isFetchingNextPage, fetchNextPage } = u
   },
 })
 const rows = computed(() => data.value?.pages.flatMap((p) => p.items) ?? [])
+// A cached page may predate an emergency hide. Wait for its visibility check.
+function readable(row: Item) {
+  return row.available && (row.target_kind !== 'wiki' || (!isRefetching.value && !isRefetchError.value))
+}
+function itemTitle(row: Item) {
+  return row.target_kind === 'wiki' && !readable(row) ? '' : row.title_snapshot
+}
 const selected = ref<string[]>([])
 const change = useFavoriteChange()
 const removing = ref(false)
@@ -278,25 +286,24 @@ function confirmRemoval() {
               <input
                 v-model="selected"
                 type="checkbox"
-                :aria-label="row.title_snapshot || t('favorites.unavailable')"
+                :aria-label="itemTitle(row) || t('favorites.unavailable')"
                 :value="row.id"
                 :disabled="!selected.includes(row.id) && selected.length >= 100"
               />
               <StatusTag>{{ kindName(row.target_kind) }}</StatusTag>
               <RouterLink
-                v-if="row.available && row.target_kind !== 'wiki'"
+                v-if="readable(row)"
                 class="card-title"
-                :to="paths[row.target_kind] + row.target_code"
+                :to="row.target_kind === 'wiki'
+                  ? wikiPath(row.school_slug, row.target_code)
+                  : paths[row.target_kind] + row.target_code"
                 >{{ row.title_snapshot }}</RouterLink
               >
-              <template v-else-if="row.available">
-                <strong>{{ row.title_snapshot }}</strong>
-                <span class="subtle">{{ t('search.wikiUnavailable') }}</span>
+              <span v-else-if="row.target_kind === 'wiki' && isRefetching" class="subtle">{{ t('common.loading') }}</span>
+              <template v-else>
+                <strong v-if="itemTitle(row)">{{ itemTitle(row) }}</strong>
+                <StatusTag tone="warning">{{ t('favorites.unavailable') }}</StatusTag>
               </template>
-              <template v-else
-                ><strong>{{ row.title_snapshot }}</strong
-                ><StatusTag tone="warning">{{ t('favorites.unavailable') }}</StatusTag></template
-              >
             </div>
             <div class="tools">
               <button

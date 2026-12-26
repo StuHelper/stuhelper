@@ -1226,5 +1226,21 @@ const messagesenUS = <String, String>{
   "violation.label": "Violation type",
   "violation.pick": "Choose a violation type",
   "violation.receipt": "Violation type: {name}",
-  "violation.required": "Choose a violation type."
+  "violation.required": "Choose a violation type.",
+  "wiki.anchor": "Link to this section",
+  "wiki.backlinks": "Articles linking here",
+  "wiki.breadcrumbs": "Article path",
+  "wiki.directory": "Article directory",
+  "wiki.feedback": "Suggest a correction",
+  "wiki.feedbackBody": "School {school} · Article {code} · Version {version}\n\nDescribe what needs correcting and how you would change it.",
+  "wiki.feedbackSubject": "Wiki correction · {code}",
+  "wiki.imageFailed": "Could not load image",
+  "wiki.schoolWide": "School-wide",
+  "wiki.search": "Search this school’s wiki",
+  "wiki.section": "Section",
+  "wiki.selectSchool": "Select a school to view its wiki",
+  "wiki.title": "Wiki",
+  "wiki.toc": "On this page",
+  "wiki.unavailable": "Article unavailable",
+  "wiki.version": "Version {version}"
 };

@@ -40,7 +40,7 @@ const section = computed(() => String(route.meta.section ?? 'me'))
 const capabilities = useCapabilities()
 const product = computed(() => {
   if (['portal', 'api', 'store'].includes(section.value)) return section.value
-  return ['home', 'courses', 'teachers', 'resources', 'community', 'search'].includes(section.value) ? 'campus' : 'account'
+  return ['home', 'courses', 'teachers', 'resources', 'community', 'wiki', 'search'].includes(section.value) ? 'campus' : 'account'
 })
 const canWriteReview = computed(
   () =>
@@ -98,9 +98,10 @@ const visibleTabs = computed(() =>
 const mobileTabs = computed(() => visibleTabs.value.filter((link) => !link.desktopOnly))
 const visibleSubnav = computed(() => visibleTabs.value.filter((link) => !link.mobileOnly))
 function destination(link: { to: string; preserveSchool?: boolean }) {
-  return route.query.school &&
+  const school = route.params.school || route.query.school
+  return school &&
     (link.preserveSchool || ['/campus', '/courses', '/teachers', '/resources', '/community', '/groups'].includes(link.to))
-    ? { path: link.to, query: { school: route.query.school } }
+    ? { path: link.to, query: { school } }
     : link.to
 }
 

@@ -84,6 +84,11 @@ export function createAdminApp(options: AppOptions = {}) {
         },
       },
       {
+        path: '/wiki',
+        component: () => import('./features/wiki/Manage.vue'),
+        meta: { title: 'wiki.title', permission: 'wiki.moderate', menu: true, capability: 'wiki' },
+      },
+      {
         path: '/community',
         component: () => import('./features/community/Manage.vue'),
         meta: {

@@ -1226,5 +1226,21 @@ const messagesarEG = <String, String>{
   "violation.label": "نوع المخالفة",
   "violation.pick": "اختر نوع المخالفة",
   "violation.receipt": "نوع المخالفة: {name}",
-  "violation.required": "اختر نوع المخالفة."
+  "violation.required": "اختر نوع المخالفة.",
+  "wiki.anchor": "رابط هذا القسم",
+  "wiki.backlinks": "مقالات تشير إلى هذه المقالة",
+  "wiki.breadcrumbs": "مسار المقالة",
+  "wiki.directory": "دليل المقالات",
+  "wiki.feedback": "اقترح تصحيحًا",
+  "wiki.feedbackBody": "المؤسسة {school} · المقالة {code} · الإصدار {version}\n\nوضّح ما يحتاج إلى تصحيح واقترح تعديلًا.",
+  "wiki.feedbackSubject": "تصحيح الويكي · {code}",
+  "wiki.imageFailed": "تعذّر تحميل الصورة",
+  "wiki.schoolWide": "كل الفروع",
+  "wiki.search": "ابحث في ويكي المؤسسة",
+  "wiki.section": "القسم",
+  "wiki.selectSchool": "اختر مؤسسة تعليمية لعرض الويكي",
+  "wiki.title": "الويكي",
+  "wiki.toc": "محتويات المقالة",
+  "wiki.unavailable": "المقالة غير متاحة",
+  "wiki.version": "الإصدار {version}"
 };

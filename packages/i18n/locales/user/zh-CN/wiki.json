@@ -1,0 +1,18 @@
+{
+  "wiki.title": "知识库",
+  "wiki.selectSchool": "选择学校后查看知识库",
+  "wiki.directory": "词条目录",
+  "wiki.section": "板块",
+  "wiki.schoolWide": "全校通用",
+  "wiki.search": "搜索校内知识库",
+  "wiki.breadcrumbs": "词条路径",
+  "wiki.toc": "本文大纲",
+  "wiki.anchor": "本节链接",
+  "wiki.version": "第 {version} 版",
+  "wiki.unavailable": "词条不可用",
+  "wiki.imageFailed": "图片加载失败",
+  "wiki.backlinks": "引用本文的词条",
+  "wiki.feedback": "反馈纠错",
+  "wiki.feedbackSubject": "知识库纠错 · {code}",
+  "wiki.feedbackBody": "学校 {school} · 词条 {code} · 第 {version} 版\n\n请说明需要纠正的内容和建议改法。"
+}

@@ -64,12 +64,14 @@ const hits = computed<Hit[]>(() => {
       kind: t('search.recent'),
       icon: History,
     }))
-  if (debounced.value !== query.value) return []
+  if (debounced.value !== query.value || results.isFetching.value || results.error.value) return []
   return (results.data.value ?? []).map((item) => ({
     key: item.kind + ':' + item.id,
     to: targetRoute(item),
     title: item.name,
-    kind: t('search.kinds.' + item.kind),
+    kind: item.kind === 'wiki' && item.category
+      ? [t('search.kinds.wiki'), item.category].join(' · ')
+      : t('search.kinds.' + item.kind),
     icon: icons[item.kind],
     card: item.kind === 'course' ? item : undefined,
   }))

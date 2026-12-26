@@ -1,0 +1,18 @@
+{
+  "wiki.title": "Вики",
+  "wiki.selectSchool": "Выберите учебное заведение, чтобы открыть вики",
+  "wiki.directory": "Каталог статей",
+  "wiki.section": "Раздел",
+  "wiki.schoolWide": "Для всех кампусов",
+  "wiki.search": "Поиск по вики учебного заведения",
+  "wiki.breadcrumbs": "Путь к статье",
+  "wiki.toc": "Содержание",
+  "wiki.anchor": "Ссылка на раздел",
+  "wiki.version": "Версия {version}",
+  "wiki.unavailable": "Статья недоступна",
+  "wiki.imageFailed": "Не удалось загрузить изображение",
+  "wiki.backlinks": "Статьи со ссылками на эту страницу",
+  "wiki.feedback": "Предложить исправление",
+  "wiki.feedbackSubject": "Исправление вики · {code}",
+  "wiki.feedbackBody": "Учебное заведение {school} · Статья {code} · Версия {version}\n\nОпишите, что и как следует исправить."
+}

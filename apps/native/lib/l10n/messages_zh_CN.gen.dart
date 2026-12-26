@@ -1226,5 +1226,21 @@ const messageszhCN = <String, String>{
   "violation.label": "违规类型",
   "violation.pick": "选择违规类型",
   "violation.receipt": "违规类型：{name}",
-  "violation.required": "请选择违规类型。"
+  "violation.required": "请选择违规类型。",
+  "wiki.anchor": "本节链接",
+  "wiki.backlinks": "引用本文的词条",
+  "wiki.breadcrumbs": "词条路径",
+  "wiki.directory": "词条目录",
+  "wiki.feedback": "反馈纠错",
+  "wiki.feedbackBody": "学校 {school} · 词条 {code} · 第 {version} 版\n\n请说明需要纠正的内容和建议改法。",
+  "wiki.feedbackSubject": "知识库纠错 · {code}",
+  "wiki.imageFailed": "图片加载失败",
+  "wiki.schoolWide": "全校通用",
+  "wiki.search": "搜索校内知识库",
+  "wiki.section": "板块",
+  "wiki.selectSchool": "选择学校后查看知识库",
+  "wiki.title": "知识库",
+  "wiki.toc": "本文大纲",
+  "wiki.unavailable": "词条不可用",
+  "wiki.version": "第 {version} 版"
 };

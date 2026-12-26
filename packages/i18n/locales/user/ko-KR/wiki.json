@@ -1,0 +1,18 @@
+{
+  "wiki.title": "위키",
+  "wiki.selectSchool": "학교를 선택하여 위키 보기",
+  "wiki.directory": "문서 목록",
+  "wiki.section": "분류",
+  "wiki.schoolWide": "전교 공통",
+  "wiki.search": "교내 위키 검색",
+  "wiki.breadcrumbs": "문서 경로",
+  "wiki.toc": "이 문서의 목차",
+  "wiki.anchor": "이 단락 링크",
+  "wiki.version": "버전 {version}",
+  "wiki.unavailable": "문서를 볼 수 없습니다",
+  "wiki.imageFailed": "이미지를 불러오지 못했습니다",
+  "wiki.backlinks": "이 문서를 참조하는 문서",
+  "wiki.feedback": "수정 제안",
+  "wiki.feedbackSubject": "위키 수정 제안 · {code}",
+  "wiki.feedbackBody": "학교 {school} · 문서 {code} · 버전 {version}\n\n수정할 내용과 제안 사항을 적어 주세요."
+}

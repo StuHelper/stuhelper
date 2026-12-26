@@ -1,0 +1,18 @@
+{
+  "wiki.title": "Wiki",
+  "wiki.selectSchool": "Elige un centro para consultar su wiki",
+  "wiki.directory": "Directorio de artículos",
+  "wiki.section": "Sección",
+  "wiki.schoolWide": "Todo el centro",
+  "wiki.search": "Buscar en la wiki del centro",
+  "wiki.breadcrumbs": "Ruta del artículo",
+  "wiki.toc": "En esta página",
+  "wiki.anchor": "Enlace a esta sección",
+  "wiki.version": "Versión {version}",
+  "wiki.unavailable": "Artículo no disponible",
+  "wiki.imageFailed": "No se pudo cargar la imagen",
+  "wiki.backlinks": "Artículos que enlazan aquí",
+  "wiki.feedback": "Sugerir una corrección",
+  "wiki.feedbackSubject": "Corrección de la wiki · {code}",
+  "wiki.feedbackBody": "Centro {school} · Artículo {code} · Versión {version}\n\nIndica qué se debe corregir y cómo lo cambiarías."
+}

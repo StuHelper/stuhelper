@@ -163,20 +163,20 @@ func (q *Queries) RevokeWikiChecks(ctx context.Context, arg RevokeWikiChecksPara
 const searchWiki = `-- name: SearchWiki :many
 WITH hits AS MATERIALIZED (
  SELECT 'wiki'::text AS kind,w.school_slug AS school,w.page_id::text AS id,w.title AS name,
- coalesce(s.names->>'zh-CN','')::text AS title,w.short_code,''::text AS code,NULL::numeric AS credits,
- ''::text AS department,s.id::text AS category_id,coalesce(s.names->>'zh-CN','')::text AS category,
- CASE WHEN lower($6::text) IN (lower(w.title),w.short_code) THEN 0
- WHEN starts_with(lower(w.title),lower($6)) OR starts_with(w.short_code,$6) THEN 1
- WHEN strpos(lower(w.title),lower($6))>0 THEN 2
- ELSE 2000-least(1000,(1000*ts_rank_cd(w.search_tsv,plainto_tsquery('simple',$6)))::int)
- - (500*extensions.word_similarity($6,core.join_text(ARRAY[w.short_code,w.title,w.body_text])))::int END::int AS relevance
+ coalesce(s.names->>$6::text,s.names->>'zh-CN','')::text AS title,w.short_code,''::text AS code,NULL::numeric AS credits,
+ ''::text AS department,s.id::text AS category_id,coalesce(s.names->>$6::text,s.names->>'zh-CN','')::text AS category,
+ CASE WHEN lower($7::text) IN (lower(w.title),w.short_code) THEN 0
+ WHEN starts_with(lower(w.title),lower($7)) OR starts_with(w.short_code,$7) THEN 1
+ WHEN strpos(lower(w.title),lower($7))>0 THEN 2
+ ELSE 2000-least(1000,(1000*ts_rank_cd(w.search_tsv,plainto_tsquery('simple',$7)))::int)
+ - (500*extensions.word_similarity($7,core.join_text(ARRAY[w.short_code,w.title,w.body_text])))::int END::int AS relevance
  FROM core.visible_wiki_search w JOIN core.wiki_sections s ON s.id=w.section_id
- WHERE ($7::text='' OR w.school_slug=$7) AND ($8::text='' OR w.campus_slug=$8)
- AND ($9::text='' OR w.section_id=nullif($9,'')::uuid)
- AND ((w.tokens @> core.search_query_tokens($10::text[])
- AND NOT EXISTS (SELECT FROM unnest($10::text[]) AS term WHERE strpos(lower(core.join_text(ARRAY[w.short_code,w.title,w.body_text])),lower(term))=0))
- OR (length($6)>=3 AND $6::text OPERATOR(extensions.<%) core.join_text(ARRAY[w.short_code,w.title,w.body_text]))
- OR w.search_tsv @@ plainto_tsquery('simple',$6))
+ WHERE ($8::text='' OR w.school_slug=$8) AND ($9::text='' OR w.campus_slug=$9)
+ AND ($10::text='' OR w.section_id=nullif($10,'')::uuid)
+ AND ((w.tokens @> core.search_query_tokens($11::text[])
+ AND NOT EXISTS (SELECT FROM unnest($11::text[]) AS term WHERE strpos(lower(core.join_text(ARRAY[w.short_code,w.title,w.body_text])),lower(term))=0))
+ OR (length($7)>=3 AND $7::text OPERATOR(extensions.<%) core.join_text(ARRAY[w.short_code,w.title,w.body_text]))
+ OR w.search_tsv @@ plainto_tsquery('simple',$7))
 )
 SELECT kind, school, id, name, title, short_code, code, credits, department, category_id, category, relevance FROM hits WHERE (relevance,name COLLATE "C",id,kind) > ($1::int,$2::text,$3::text,$4::text)
 ORDER BY relevance,name COLLATE "C",id,kind LIMIT $5::int
@@ -188,6 +188,7 @@ type SearchWikiParams struct {
 	LastID    string   `json:"last_id"`
 	LastKind  string   `json:"last_kind"`
 	PageSize  int32    `json:"page_size"`
+	Locale    string   `json:"locale"`
 	Query     string   `json:"query"`
 	School    string   `json:"school"`
 	Campus    string   `json:"campus"`
@@ -218,6 +219,7 @@ func (q *Queries) SearchWiki(ctx context.Context, arg SearchWikiParams) ([]Searc
 		arg.LastID,
 		arg.LastKind,
 		arg.PageSize,
+		arg.Locale,
 		arg.Query,
 		arg.School,
 		arg.Campus,
@@ -355,13 +357,12 @@ func (q *Queries) WikiAncestors(ctx context.Context, arg WikiAncestorsParams) ([
 
 const wikiDescendants = `-- name: WikiDescendants :one
 WITH RECURSIVE children AS (
- SELECT p.id,p.school_id,1 AS depth FROM core.wiki_pages p JOIN core.wiki_pages root
- ON p.school_id=root.school_id AND p.parent_id=root.id WHERE root.id=$1::text::uuid
+ SELECT v.id,1 AS depth FROM core.visible_wiki_pages v WHERE v.parent_id=$1::text::uuid
  UNION ALL
- SELECT p.id,p.school_id,c.depth+1 FROM children c JOIN core.wiki_pages p ON p.school_id=c.school_id AND p.parent_id=c.id WHERE c.depth<5
+ SELECT v.id,c.depth+1 FROM children c JOIN core.visible_wiki_pages v ON v.parent_id=c.id WHERE c.depth<5
 )
-SELECT count(*) FILTER (WHERE c.depth=1)::int AS direct,count(*)::int AS descendants
-FROM children c JOIN core.visible_wiki_pages v ON v.id=c.id
+SELECT count(*) FILTER (WHERE depth=1)::int AS direct,count(*)::int AS descendants
+FROM children
 `
 
 type WikiDescendantsRow struct {

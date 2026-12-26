@@ -10,7 +10,7 @@ import {
   Search,
   X,
 } from 'lucide-vue-next'
-import { computed, ref, watch, type Component } from 'vue'
+import { computed, onActivated, ref, watch, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { errorCode, useRuntime } from '@stuhelper/vue-core'
 import EmptyState from '../../shared/ui/EmptyState.vue'
@@ -77,7 +77,16 @@ const list = useSearch(() => ({
   school: school.value || undefined,
   campus: campus.value || undefined,
 }))
-const items = computed(() => list.data.value?.pages.flatMap((p) => p.items) ?? [])
+const hits = computed(() => list.data.value?.pages.flatMap((p) => p.items) ?? [])
+// SearchView is kept alive while reading a result. Recheck Wiki visibility on return.
+onActivated(() => {
+  if (!list.isFetching.value && hits.value.some((hit) => hit.kind === 'wiki')) void list.refetch()
+})
+const items = computed(() =>
+  list.isRefetching.value || list.isRefetchError.value
+    ? hits.value.filter((hit) => hit.kind !== 'wiki')
+    : hits.value,
+)
 watch(q, (value) => {
   draft.value = value
 })
@@ -206,7 +215,7 @@ function clear() {
       </div>
       <PagedState
         v-else
-        :status="list.error.value ? 'error' : list.isPending.value ? 'loading' : 'ready'"
+        :status="list.error.value ? 'error' : list.isPending.value || list.isRefetching.value ? 'loading' : 'ready'"
         :error="errorCode(list.error.value)"
         :count="items.length"
         :next="list.data.value?.pages.at(-1)?.next_cursor ?? ''"
@@ -230,14 +239,7 @@ function clear() {
         </template>
         <ul class="group" :aria-label="t('search.results')">
           <li v-for="item in items" :key="`${item.kind}:${item.id}`">
-            <div v-if="item.kind === 'wiki'" class="group-row has-icon">
-              <span class="icon-tile"><BookOpen aria-hidden="true" /></span>
-              <span class="group-body">
-                <span class="group-title">{{ item.name }}</span>
-                <span class="subtle">{{ t('search.kinds.wiki') }} · {{ item.title }} · {{ t('search.wikiUnavailable') }}</span>
-              </span>
-            </div>
-            <RouterLink v-else class="group-row has-icon" :to="targetRoute(item)">
+            <RouterLink class="group-row has-icon" :to="targetRoute(item)">
               <span class="icon-tile"><component :is="icons[item.kind]" aria-hidden="true" /></span>
               <CourseCardLine v-if="item.kind === 'course'" :card="item" />
               <span v-else class="group-body">

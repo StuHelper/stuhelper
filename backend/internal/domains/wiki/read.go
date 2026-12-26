@@ -334,7 +334,7 @@ func (r routes) search(ctx context.Context, in *searchInput) (*output[WikiSearch
 	if err != nil {
 		return nil, err
 	}
-	items, err := r.Queries().SearchWiki(ctx, sqlc.SearchWikiParams{School: in.School, Section: in.Section, Campus: in.Campus,
+	items, err := r.Queries().SearchWiki(ctx, sqlc.SearchWikiParams{Locale: app.RequestLocale(ctx), School: in.School, Section: in.Section, Campus: in.Campus,
 		Query: query, Words: words, LastID: pos.ID, LastKind: "wiki", LastLabel: pos.Label, LastRank: pos.Rank, PageSize: int32(in.Limit + 1)})
 	if err != nil {
 		return nil, err
@@ -354,7 +354,7 @@ func (*Extension) Search(ctx context.Context, q *sqlc.Queries, p sqlc.SearchCata
 	if p.Department != "" || p.Kind != "all" && p.Kind != "wiki" {
 		return nil, nil
 	}
-	rows, err := q.SearchWiki(ctx, sqlc.SearchWikiParams{School: p.School, Campus: p.Campus, Query: p.Query, Words: p.Words,
+	rows, err := q.SearchWiki(ctx, sqlc.SearchWikiParams{Locale: app.RequestLocale(ctx), School: p.School, Campus: p.Campus, Query: p.Query, Words: p.Words,
 		LastID: p.LastID, LastKind: p.LastKind, LastLabel: p.LastLabel, LastRank: p.LastRank, PageSize: p.PageSize})
 	hits := make([]sqlc.SearchCatalogRow, len(rows))
 	for i, v := range rows {

@@ -1,7 +1,9 @@
 import { defineConfig } from '@playwright/test'
 const preview = (name, port) => ({
   command: `exec node ../node_modules/vite/bin/vite.js preview ../apps/${name} --host 127.0.0.1 --port ${port} --strictPort`,
-  url: 'http://127.0.0.1:' + port,
+  // A subpath Admin build must not change the Web app's base.
+  env: { VITE_BASE: name === 'admin' ? process.env.VITE_BASE || '/' : '/' },
+  url: 'http://127.0.0.1:' + port + (name === 'admin' ? process.env.VITE_BASE || '/' : '/'),
 })
 const ssoOnly = process.env.STUHELPER_LOCAL_AUTH === '0'
 export default defineConfig({
