@@ -114,7 +114,7 @@ interface Handlers {
   load: Handler
   [name: string]: Handler
 }
-interface Binding {
+export interface Binding {
   query: Params
   model?: Data
   context?: View
@@ -141,8 +141,34 @@ const blank = () => ({
   busy: false,
   active: false,
 })
+// Long articles can exceed the JSCore bridge's per-call limit. Split only large
+// arrays/objects, and keep subsequent controls independent of the article body.
+function patchModel(page: Binding, patch: Data, ready?: () => void) {
+  let batch: Data = {}
+  let size = 0
+  function add(path: string, value: unknown) {
+    const length = (JSON.stringify(value)?.length ?? 0) + path.length + 5
+    if (size + length > 192000 && size) {
+      page.setData(batch)
+      batch = {}
+      size = 0
+    }
+    if (length > 192000 && value && typeof value === 'object') {
+      const array = Array.isArray(value)
+      page.setData({ [path]: array ? [] : {} })
+      for (const [key, child] of Object.entries(value))
+        add(array ? path + '[' + key + ']' : path + '.' + key, child)
+    } else {
+      batch[path] = value
+      size += length
+    }
+  }
+  for (const [key, value] of Object.entries(patch)) add('model.' + key, value)
+  page.setData(batch, ready)
+}
+
 // Native viewers and pickers temporarily obscure the page without navigating away.
-export function screen(name: AnyRoute, setup: (v: View) => Handlers) {
+export function screen(name: AnyRoute, setup: (v: View) => Handlers, { incremental = false } = {}) {
   const initial = meta(name)
   function detach(page: Binding) {
     page.unsubscribe?.()
@@ -216,7 +242,8 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers) {
         (patch, ready) => {
           const { form, flags, ...data } = patch
           Object.assign(model, data)
-          this.setData(form ? { form, flags } : { model }, ready)
+          if (incremental && !form) patchModel(this, data, ready)
+          else this.setData(form ? { form, flags } : { model }, ready)
         },
         () => this.createSelectorQuery?.() ?? wx.createSelectorQuery(),
       )

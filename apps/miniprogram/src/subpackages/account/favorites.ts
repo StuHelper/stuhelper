@@ -4,15 +4,19 @@ import type { Schema } from '../../runtime/session'
 Page(
   screen('favorites', (v) => {
     let folders: Schema['FavoriteFolder'][] = []
-    const list = pagination(
-      v,
-      async (cursor) =>
-        (
-          await api().GET('/api/v1/favorites/items', {
-            params: { query: { cursor, folder_id: v.form.folder || undefined } },
-          })
-        ).data!,
-    )
+    const list = pagination(v, async (cursor) => {
+      const { data } = await api().GET('/api/v1/favorites/items', {
+        params: { query: { cursor, folder_id: v.form.folder || undefined } },
+      })
+      return {
+        ...data!,
+        items: data!.items.map((item) =>
+          item.target_kind === 'wiki' && !item.available
+            ? { ...item, title_snapshot: '', target_code: '' }
+            : item,
+        ),
+      }
+    })
     async function refresh() {
       v.fill({}, Object.fromEntries(Object.keys(v.flags).map((k) => [k, false])))
       await list()

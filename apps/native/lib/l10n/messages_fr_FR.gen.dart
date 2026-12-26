@@ -1095,7 +1095,6 @@ const messagesfrFR = <String, String>{
   "search.votes.review": "Avis",
   "search.votes.title": "Mes votes",
   "search.votes.up": "Utile",
-  "search.wikiUnavailable": "Cette version ne permet pas encore de lire les articles du wiki.",
   "security.closure.cancel": "Annuler la demande de fermeture",
   "security.closure.cancelled": "Demande de fermeture annulée",
   "security.closure.hint": "La fermeture ne concerne que le compte StuHelper. Votre compte d’authentification unique et les autres applications continuent de fonctionner.",

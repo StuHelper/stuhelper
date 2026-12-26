@@ -92,7 +92,10 @@ export class PreviewFiles {
     this.paths.forEach(unlink)
     this.paths.clear()
   }
-  private async download(url: string, generation: number) {
+  release(path: string) {
+    if (this.paths.delete(path)) unlink(path)
+  }
+  private async download(url: string, generation: number, noStore: boolean) {
     for (let attempt = 0; ; attempt++) {
       if (generation !== this.generation) throw new DOMException('Expired', 'AbortError')
       const token = session.access
@@ -103,6 +106,7 @@ export class PreviewFiles {
           header[name] = value
         }
       }
+      if (noStore) header['Cache-Control'] = 'no-store'
       header.Authorization = 'Bearer ' + token
       header['Accept-Language'] = ui.loadedLocale
       const { tempFilePath, statusCode } =
@@ -135,7 +139,7 @@ export class PreviewFiles {
     path: string,
     mime: string,
     size: number,
-    { inline, resourceName }: { inline?: boolean; resourceName?: string } = {},
+    { inline, resourceName, noStore = false }: { inline?: boolean; resourceName?: string; noStore?: boolean } = {},
   ) {
     const url = new URL(path, origin)
     const download = /^\/api\/v1\/resources\/[\w-]+\/files\/[\w-]+\/download$/.test(url.pathname)
@@ -162,7 +166,7 @@ export class PreviewFiles {
     if (size > PREVIEW_MAX_BYTES) throw new HttpError(413, 'payload_too_large')
     const generation = this.generation
     active.add(this)
-    const filePath = await this.download(url.href, generation)
+    const filePath = await this.download(url.href, generation, noStore)
     if (generation !== this.generation) throw new DOMException('Expired', 'AbortError')
     if (mime.startsWith('text/') && !fileType) {
       // Bound setData payloads on JSCore. The document itself stays temporary.

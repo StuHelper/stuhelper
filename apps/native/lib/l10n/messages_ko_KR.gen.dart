@@ -1095,7 +1095,6 @@ const messageskoKR = <String, String>{
   "search.votes.review": "평가",
   "search.votes.title": "내 투표",
   "search.votes.up": "도움됨",
-  "search.wikiUnavailable": "현재 버전에서는 위키 문서를 열 수 없습니다.",
   "security.closure.cancel": "해지 신청 취소",
   "security.closure.cancelled": "해지 신청을 취소했습니다",
   "security.closure.hint": "해지는 StuHelper 계정에만 적용됩니다. 통합 로그인 계정과 다른 앱은 계속 사용할 수 있습니다.",

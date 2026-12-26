@@ -8,21 +8,19 @@ Page(
   screen('notifications', (v) => {
     let revision = 0
     let box: Box = ''
-    const list = pagination(
-      v,
-      async (cursor) =>
-        (
-          await api().GET('/api/v1/notifications', {
-            params: {
-              query: {
-                cursor,
-                unread_only: v.flags.unread,
-                box: box || undefined,
-              },
-            },
-          })
-        ).data!,
-    )
+    const list = pagination(v, async (cursor) => {
+      const { data } = await api().GET('/api/v1/notifications', {
+        params: { query: { cursor, unread_only: v.flags.unread, box: box || undefined } },
+      })
+      return {
+        ...data!,
+        items: data!.items.map((item) =>
+          item.target_kind === 'wiki_page' && item.target_status !== 'accessible'
+            ? { ...item, target_title: '', target_code: '' }
+            : item,
+        ),
+      }
+    })
     async function load() {
       const [{ data }, { data: unread }] = await Promise.all([
         api().GET('/api/v1/notifications/preferences'),

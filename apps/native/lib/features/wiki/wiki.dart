@@ -1,0 +1,251 @@
+import 'dart:async';
+
+import '../../core/ui.dart';
+import 'ast_renderer.dart';
+import 'reader.dart';
+
+typedef DirectoryRow = ({WikiEntry page, int depth});
+
+List<DirectoryRow> directory(List<WikiEntry> pages) {
+  final groups = <String?, List<WikiEntry>>{};
+  final ids = pages.map((p) => p.id).toSet();
+  for (final p in pages) {
+    (groups[ids.contains(p.parentId) ? p.parentId : null] ??= []).add(p);
+  }
+  final result = <DirectoryRow>[];
+  void walk(String? id, int depth) {
+    final group = groups[id];
+    if (group == null || depth >= 6) return;
+    group.sort((a, b) {
+      final order = a.sortOrder.compareTo(b.sortOrder);
+      return order == 0 ? a.id.compareTo(b.id) : order;
+    });
+    for (final p in group) {
+      result.add((page: p, depth: depth));
+      walk(p.id, depth + 1);
+    }
+  }
+
+  walk(null, 0);
+  return result;
+}
+
+Widget wiki(BuildContext c) {
+  final school = c.school, api = c.session.api;
+  return _WikiScope(() async {
+    try {
+      final (schools, sections) = await (
+        api.listSchools(),
+        api.listSchoolWikiSections(school: school),
+      ).wait;
+      return (schools?.where((s) => s.slug == school).firstOrNull, sections);
+    } on ParallelWaitError<Object, (AsyncError?, AsyncError?)> catch (e) {
+      // A 403 can invalidate its sibling request before recheck finishes.
+      // Prefer the original denial with its eligibility headers.
+      final (schools, sections) = e.errors;
+      final failure = statusOf(schools?.error) == 403
+          ? schools!
+          : sections ?? schools!;
+      Error.throwWithStackTrace(failure.error, failure.stackTrace);
+    }
+  }, (data) => _Directory(school, data.$1, data.$2));
+}
+
+Widget wikiPage(BuildContext c) {
+  final school = c.school, code = c.param('code'), anchor = c.param('anchor');
+  if (!RegExp(r'^[a-z0-9-]+$').hasMatch(school) ||
+      !RegExp(r'^[1-9]\d{9}$').hasMatch(code)) {
+    return Text(c.tr('wiki.unavailable'));
+  }
+  return _WikiScope(() async {
+    final page = await c.session.api.getSchoolWikiPage(
+      school: school,
+      shortCode: code,
+    );
+    if (page.school != school || page.shortCode != code) {
+      throw const FormatException();
+    }
+    return WikiDocument(page);
+  }, (doc) => WikiReader(doc, anchor, key: ValueKey(doc.page.revision.id)));
+}
+
+// Drop the entire Load (including its completed future) on denial/background.
+// A rejected initial request can still supply its own error after the clear.
+class _WikiScope<T> extends StatefulWidget {
+  const _WikiScope(this.load, this.display);
+  final Future<T> Function() load;
+  final Widget Function(T) display;
+  @override
+  State<_WikiScope<T>> createState() => _WikiScopeState<T>();
+}
+
+class _WikiScopeState<T> extends State<_WikiScope<T>> {
+  late final session = context.session;
+  late int generation;
+  Object? denial;
+  @override
+  void initState() {
+    super.initState();
+    generation = session.sensitive.value;
+    session.sensitive.addListener(clear);
+  }
+
+  void clear() => setState(() => denial = null);
+
+  Future<T> load() async {
+    final attempt = generation;
+    try {
+      return await widget.load();
+    } catch (error) {
+      // The client clears sensitive widgets at response headers, before the
+      // decoded 403 reaches this future. Ignore late failures after a retry.
+      if (mounted &&
+          statusOf(error) == 403 &&
+          generation == attempt &&
+          session.sensitive.value == attempt + 1) {
+        setState(() => denial = error);
+      }
+      rethrow;
+    }
+  }
+
+  void retry() {
+    if (!mounted) return;
+    setState(() {
+      denial = null;
+      generation = session.sensitive.value;
+    });
+  }
+
+  @override
+  void dispose() {
+    session.sensitive.removeListener(clear);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!TickerMode.valuesOf(context).enabled) return const SizedBox.shrink();
+    if (generation != session.sensitive.value) {
+      final error = denial;
+      return StackList([
+        Text(context.tr(error == null ? 'error.forbidden' : problemKey(error))),
+        if (error != null) ...extensionErrorActions(context, error, retry),
+        TextButton(onPressed: retry, child: Text(context.tr('common.retry'))),
+      ]);
+    }
+    return Load(load, (value, _) => widget.display(value));
+  }
+}
+
+class _Directory extends StatefulWidget {
+  const _Directory(this.school, this.current, this.sections);
+  final String school;
+  final SchoolSummary? current;
+  final WikiSections sections;
+  @override
+  State<_Directory> createState() => _DirectoryState();
+}
+
+class _DirectoryState extends State<_Directory> {
+  String section = '', campus = '', query = '', pending = '';
+  String get school => widget.school;
+  late final api = context.session.api;
+  void search(String input) => setState(() => query = input.trim());
+  void visit(String code) =>
+      context.visit('wikiPage', {'school': school, 'code': code});
+  @override
+  Widget build(BuildContext context) {
+    final c = context, current = widget.current;
+    final labels = {
+      for (final s in widget.sections.items)
+        s.id: s.names[c.session.http.locale] ?? s.names['zh-CN'] ?? s.slug,
+    };
+    final sectionId = section.isEmpty ? null : section;
+    final campusSlug = campus.isEmpty ? null : campus;
+    final q = query;
+    return StackList([
+      Text(current?.name ?? school, style: Theme.of(c).textTheme.headlineSmall),
+      Input(c.tr('wiki.search'), (v) => pending = v, submit: search),
+      FilledButton(
+        onPressed: () => search(pending),
+        child: Text(c.tr('common.search')),
+      ),
+      Choice(c.tr('wiki.section'), section, {
+        '': c.tr('common.all'),
+        ...labels,
+      }, (v) => setState(() => section = v)),
+      if (current != null && current.campuses.isNotEmpty)
+        Choice(c.tr('catalog.campus'), campus, {
+          '': c.tr('common.all'),
+          for (final campus in current.campuses) campus.slug: campus.name,
+        }, (v) => setState(() => campus = v)),
+      if (q.isEmpty) ...[
+        Text(c.tr('wiki.directory'), style: Theme.of(c).textTheme.titleLarge),
+        Load(
+          () => api.getSchoolWikiTree(
+            school: school,
+            sectionId: sectionId,
+            campus: campusSlug,
+          ),
+          (tree, _) => Column(
+            children: [
+              for (final row in directory(tree.pages))
+                Padding(
+                  padding: EdgeInsetsDirectional.only(start: row.depth * 16.0),
+                  child: ListTile(
+                    leading: const Icon(Icons.article_outlined),
+                    title: Text(row.page.title),
+                    subtitle: Text(labels[row.page.sectionId] ?? ''),
+                    onTap: () => visit(row.page.shortCode),
+                  ),
+                ),
+            ],
+          ),
+          key: ValueKey((section, campus)),
+        ),
+        Text(c.tr('catalog.byRecent'), style: Theme.of(c).textTheme.titleLarge),
+        Pages<WikiEntry>(
+          (cursor) async {
+            final result = await api.listSchoolWikiRecent(
+              school: school,
+              sectionId: sectionId,
+              campus: campusSlug,
+              cursor: cursor,
+            );
+            return (items: result.items, next: result.nextCursor);
+          },
+          (p, _) => Tile(
+            p.title,
+            caption: [
+              labels[p.sectionId],
+              c.date(p.publishedAt),
+            ].whereType<String>().join(' · '),
+            onTap: () => visit(p.shortCode),
+          ),
+          key: ValueKey((section, campus, 'recent')),
+        ),
+      ] else ...[
+        Text(c.tr('search.results'), style: Theme.of(c).textTheme.titleLarge),
+        Pages<WikiSearchHit>(
+          (cursor) async {
+            final result = await api.searchSchoolWiki(
+              school: school,
+              sectionId: sectionId,
+              campus: campusSlug,
+              q: q,
+              cursor: cursor,
+            );
+            return (items: result.items, next: result.nextCursor);
+          },
+          (p, _) => Tile(
+            p.title,
+            caption: p.sectionName,
+            onTap: () => visit(p.shortCode),
+          ),
+          key: ValueKey((section, campus, q)),
+        ),
+      ],
+    ]);
+  }
+}

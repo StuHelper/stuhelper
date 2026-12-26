@@ -22,8 +22,10 @@ Page(
       set({
         schools: data?.map((s) => ({ value: s.slug, label: s.name })),
         member: !!session.principal,
-        links: [...menu(['search', 'resources', 'groups', 'triage', 'settings']), ...extEntries],
-        kinds: options('search.kinds.', ['course', 'teacher', 'post', 'resource']),
+        links: [...menu(['search', 'resources', 'wiki', 'groups', 'triage', 'settings']), ...extEntries],
+        kinds: options('search.kinds.', [
+          'course', 'teacher', 'post', 'resource', ...(allowed('wikiPage') ? ['wiki'] : []),
+        ]),
       })
     },
     choose() {

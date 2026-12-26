@@ -1,6 +1,10 @@
 import '../../core/ui.dart';
 import '../catalog/catalog.dart';
 
+bool _wikiVisible(Notification n) =>
+    n.targetStatus == NotificationTargetStatus.accessible &&
+    n.targetCode.isNotEmpty && (n.params.school?.isNotEmpty ?? false);
+
 Widget inbox(BuildContext c) {
   final api = c.session.api;
   return Load(api.getNotificationPreferences, (prefs, reload) {
@@ -75,17 +79,16 @@ Widget inbox(BuildContext c) {
               'count': n.actorCount,
             }),
             caption: [
-              if (n.targetStatus != NotificationTargetStatus.unavailable)
+              if (n.targetKind == 'wiki_page' && !_wikiVisible(n))
+                c.tr('wiki.unavailable')
+              else if (n.targetStatus != NotificationTargetStatus.unavailable)
                 n.targetTitle,
-              if (n.targetKind == 'wiki_page' &&
-                  n.targetStatus == NotificationTargetStatus.accessible)
-                c.tr('search.wikiUnavailable'),
               c.date(n.updatedAt),
             ].join(' · '),
             onTap:
                 n.targetCode.isEmpty ||
                     n.targetStatus == NotificationTargetStatus.unavailable ||
-                    n.targetKind == 'wiki_page'
+                    (n.targetKind == 'wiki_page' && !_wikiVisible(n))
                 ? null
                 : () => openTarget(
                     c,

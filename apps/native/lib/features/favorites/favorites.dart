@@ -157,10 +157,13 @@ Widget favorites(BuildContext c) {
                 return (items: page.items, next: page.nextCursor);
               },
               (item, refresh) => Tile(
-                item.titleSnapshot.isEmpty
+                item.titleSnapshot.isEmpty ||
+                    (!item.available && item.targetKind == FavoriteItemTargetKind.wiki)
                     ? c.tr('favorites.unavailable')
                     : item.titleSnapshot,
-                onTap: !item.available || item.targetKind == FavoriteItemTargetKind.wiki
+                onTap: !item.available ||
+                    (item.targetKind == FavoriteItemTargetKind.wiki &&
+                        (item.targetCode.isEmpty || item.schoolSlug.isEmpty))
                     ? null
                     : () => openTarget(
                         c,
@@ -173,8 +176,6 @@ Widget favorites(BuildContext c) {
                     c.tr('search.kinds.wiki'),
                   if (!item.available)
                     c.tr('favorites.unavailable')
-                  else if (item.targetKind == FavoriteItemTargetKind.wiki)
-                    c.tr('search.wikiUnavailable')
                   else
                     item.targetCode,
                 ].join(' · '),

@@ -1095,7 +1095,6 @@ const messagesjaJP = <String, String>{
   "search.votes.review": "評価",
   "search.votes.title": "自分の投票",
   "search.votes.up": "役に立った",
-  "search.wikiUnavailable": "このバージョンではWikiの記事を開けません。",
   "security.closure.cancel": "削除申請を取り消す",
   "security.closure.cancelled": "削除申請を取り消しました",
   "security.closure.hint": "削除の対象は StuHelper のアカウントだけです。共通ログインのアカウントと他のアプリは引き続き利用できます。",

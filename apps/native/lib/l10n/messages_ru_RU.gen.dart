@@ -1095,7 +1095,6 @@ const messagesruRU = <String, String>{
   "search.votes.review": "Отзыв",
   "search.votes.title": "Мои голоса",
   "search.votes.up": "Полезно",
-  "search.wikiUnavailable": "Эта версия пока не поддерживает чтение статей вики.",
   "security.closure.cancel": "Отменить заявку на закрытие",
   "security.closure.cancelled": "Заявка на закрытие отменена",
   "security.closure.hint": "Закрывается только аккаунт StuHelper. Единая учётная запись и другие приложения продолжают работать.",

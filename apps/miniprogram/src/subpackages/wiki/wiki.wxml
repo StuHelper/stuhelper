@@ -1,0 +1,34 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <view class="stack" wx:if="{{active}}">
+    <include src="../../components/status.wxml"/>
+    <t-button wx:if="{{model.missingSchool}}" data-route="discover" bind:tap="link">{{msg['wiki.selectSchool']}}</t-button>
+    <block wx:if="{{model.school}}">
+      <view class="card">
+        <text class="title">{{model.school}}</text>
+        <t-search placeholder="{{msg['wiki.search']}}" data-field="q" bind:change="change" bind:submit="retry" value="{{form.q}}"/>
+        <view class="row">
+          <t-button size="small" theme="primary" data-action="browse" bind:tap="act">{{msg['common.search']}}</t-button>
+          <t-button wx:if="{{model.searching}}" size="small" data-action="resetSearch" bind:tap="act">{{msg['wiki.directory']}}</t-button>
+        </view>
+        <text class="muted">{{msg['wiki.section']}}</text>
+        <t-radio-group class="choices" value="{{form.section}}" options="{{model.sections}}" data-field="section" bind:change="change" data-action="browse"/>
+        <block wx:if="{{model.campuses.length > 1}}">
+          <text class="muted">{{msg['catalog.campus']}}</text>
+          <t-radio-group class="choices" value="{{form.campus}}" options="{{model.campuses}}" data-field="campus" bind:change="change" data-action="browse"/>
+        </block>
+      </view>
+      <view class="card" wx:if="{{!model.searching && model.rows.length}}">
+        <text class="title">{{msg['wiki.directory']}}</text>
+        <view wx:for="{{model.rows}}" wx:key="code" class="branch" style="margin-inline-start: {{item.depth * 30}}rpx;" data-kind="wiki" data-code="{{item.code}}" bind:tap="link">
+          <text>{{item.title}}</text><text class="muted">{{model.labels[item.section]}}</text>
+        </view>
+      </view>
+      <text class="title">{{model.searching ? msg['search.results'] : msg['catalog.byRecent']}}</text>
+      <t-cell wx:for="{{model.items}}" wx:key="id" title="{{item.title}}" description="{{model.labels[item.section_id] || item.section_name}} · {{item.published_at || item.short_code}}" data-kind="wiki" data-code="{{item.short_code}}" bind:tap="link" arrow/>
+      <text wx:if="{{!busy && !model.items.length}}">{{msg['common.empty']}}</text>
+    </block>
+    <include src="../../components/feedback.wxml"/>
+  </view>
+</view>

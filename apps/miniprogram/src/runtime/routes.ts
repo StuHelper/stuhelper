@@ -24,6 +24,15 @@ const routes = {
   resources: { title: 'resources.title', root: 'resources', member: true },
   resource: { title: 'search.kinds.resource', root: 'resources', member: true },
   upload: { title: 'resources.new', root: 'resources', member: true },
+  wiki: { title: 'wiki.title', root: 'wiki', member: true, capability: 'wiki', sensitive: true },
+  wikiPage: {
+    title: 'search.kinds.wiki',
+    root: 'wiki',
+    path: '/subpackages/wiki/page',
+    member: true,
+    capability: 'wiki',
+    sensitive: true,
+  },
   post: { title: 'search.kinds.post', root: 'community', member: true },
   publish: { title: 'community.new', root: 'community', member: true },
   groups: { title: 'groups.title', root: 'community', member: true },
@@ -92,9 +101,7 @@ export function go(route: AnyRoute, params: Record<string, string> = {}, reset =
     return go('consent', {}, true)
   if (!allowed(route)) return
   const isCore = Object.hasOwn(routes, route)
-  const rawPath = isCore
-    ? (root ? '/subpackages/' + root + '/' : '/pages/') + route
-    : (info.path ?? '')
+  const rawPath = info.path ?? (root ? '/subpackages/' + root + '/' : '/pages/') + route
   const path = normalizeMiniProgramRoutePath(rawPath)
   if (!path) return
   const query = new URLSearchParams({ ...params, school: params.school || session.school })
@@ -111,12 +118,11 @@ export const targets = {
   resource: 'resource',
   review: 'review',
   group: 'group',
+  wiki: 'wikiPage',
+  wiki_page: 'wikiPage',
 } as const
 export function openTarget(kind: string, code: string, school = session.school) {
-  if (kind === 'wiki') {
-    wx.showToast({ title: t('search.wikiUnavailable'), icon: 'none' })
-    return
-  }
+  if ((kind === 'wiki' || kind === 'wiki_page') && (!school || !/^[1-9]\d{9}$/.test(code))) return
   const route =
     (Object.hasOwn(targets, kind) ? targets[kind as keyof typeof targets] : undefined) ??
     extensionTargetRoute(kind)

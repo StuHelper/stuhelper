@@ -1095,7 +1095,6 @@ const messagesenUS = <String, String>{
   "search.votes.review": "Review",
   "search.votes.title": "My votes",
   "search.votes.up": "Helpful",
-  "search.wikiUnavailable": "Wiki articles can’t be opened in this version.",
   "security.closure.cancel": "Cancel closure request",
   "security.closure.cancelled": "Closure request cancelled",
   "security.closure.hint": "Closing covers only the StuHelper account. Your single sign-on account and other applications keep working.",

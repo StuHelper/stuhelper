@@ -10,6 +10,7 @@ void openTarget(BuildContext c, String kind, String code, String school) {
     'review' => 'review',
     'post' => 'post',
     'group' => 'group',
+    'wiki' || 'wiki_page' when school.isNotEmpty && RegExp(r'^[1-9]\d{9}$').hasMatch(code) => 'wikiPage',
     _ => null,
   };
   if (page != null) {
@@ -95,6 +96,7 @@ Widget search(BuildContext c) => Filtered(
                   'post',
                   'resource',
                   'review',
+                  if (c.school.isNotEmpty && c.session.capabilities.contains('wiki')) 'wiki',
                 ])
                   TextButton(
                     onPressed: () => openTarget(c, kind, q, c.school),
@@ -121,11 +123,8 @@ Widget search(BuildContext c) => Filtered(
                 t.school,
                 t.shortCode ?? '',
                 t.title ?? '',
-                if (t.kind == SearchHitKind.wiki) c.tr('search.wikiUnavailable'),
               ].join(' '),
-              onTap: t.kind == SearchHitKind.wiki
-                  ? null
-                  : () => openTarget(c, t.kind.value, t.shortCode ?? '', t.school),
+              onTap: () => openTarget(c, t.kind.value, t.shortCode ?? '', t.school),
             ),
           ),
         ]),

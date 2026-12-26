@@ -1095,7 +1095,6 @@ const messageszhCN = <String, String>{
   "search.votes.review": "评价",
   "search.votes.title": "我的投票",
   "search.votes.up": "有用",
-  "search.wikiUnavailable": "当前版本暂不支持阅读知识库词条。",
   "security.closure.cancel": "撤销注销申请",
   "security.closure.cancelled": "注销申请已撤销",
   "security.closure.hint": "注销只处理 StuHelper 业务账号，统一身份账号和其他应用照常使用。",

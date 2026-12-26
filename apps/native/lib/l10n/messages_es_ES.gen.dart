@@ -1095,7 +1095,6 @@ const messagesesES = <String, String>{
   "search.votes.review": "Reseña",
   "search.votes.title": "Mis votos",
   "search.votes.up": "Útil",
-  "search.wikiUnavailable": "Esta versión aún no permite abrir artículos de la wiki.",
   "security.closure.cancel": "Cancelar la solicitud de cierre",
   "security.closure.cancelled": "Solicitud de cierre cancelada",
   "security.closure.hint": "El cierre solo afecta a la cuenta de StuHelper. Tu cuenta de inicio de sesión único y otras aplicaciones siguen funcionando.",

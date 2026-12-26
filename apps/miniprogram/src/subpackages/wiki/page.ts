@@ -1,0 +1,257 @@
+import { HttpError } from '@stuhelper/client-core'
+import { api, mutation } from '../../runtime/http'
+import { t, ui } from '../../runtime/i18n'
+import { screen, pagination, violations, type Binding } from '../../runtime/page'
+import { go } from '../../runtime/routes'
+import { article } from './ast'
+
+Page({
+  ...screen(
+    'wikiPage',
+    (v) => {
+      const path = { school: v.school, short_code: v.query.code }
+      const signal = v.signal
+      let body: ReturnType<typeof article> | undefined
+      let images: Record<string, { path?: string; failed?: boolean }> = {}
+      let target = ''
+      let revision = ''
+      let favorite = false
+      let history: { label: string; summary: string; detail: string }[] = []
+      let cursor: string | undefined
+      let reportKey: { input: string; params: ReturnType<typeof mutation> } | undefined
+      let externalLink = ''
+      signal.addEventListener('abort', () => {
+        body = undefined
+        images = {}
+        history = []
+        externalLink = ''
+        reportKey = undefined
+      })
+      const backlinks = pagination(
+        v,
+        async (cursor) =>
+          (
+            await api().GET('/api/v1/schools/{school}/wiki/pages/{short_code}/backlinks', {
+              params: { path, query: { cursor } },
+              signal,
+            })
+          ).data!,
+      )
+
+      function scroll(anchor: string) {
+        const id = body?.headings.get(anchor)?.id
+        if (id && !signal.aborted) wx.pageScrollTo({ selector: '#' + id, offsetTop: -96 })
+      }
+      async function image(id: string) {
+        const current = body
+        const asset = current?.images.get(id)
+        if (!asset || signal.aborted) return
+        images[id] = {}
+        v.set({ images })
+        try {
+          const file = await v.files.open(asset.url, asset.mime_type, asset.size_bytes, {
+            inline: true,
+            noStore: true,
+          })
+          if (signal.aborted || body !== current) return
+          images[id] = file.image ? { path: file.image } : { failed: true }
+        } catch {
+          if (signal.aborted || body !== current) return
+          images[id] = { failed: true }
+        }
+        v.set({ images })
+      }
+      async function loadImages(current: NonNullable<typeof body>) {
+        for (const id of current.images.keys()) {
+          if (signal.aborted || body !== current) return
+          await image(id)
+        }
+      }
+      async function versions(more: boolean) {
+        const { data } = await api().GET(
+          '/api/v1/schools/{school}/wiki/pages/{short_code}/history',
+          {
+            params: { path, query: { cursor: more ? cursor : undefined } },
+            signal,
+          },
+        )
+        history = [
+          ...(more ? history : []),
+          ...data!.items.map((r) => ({
+            label: t('wiki.version', { version: r.version_no }),
+            summary: r.summary,
+            detail: [
+              r.author?.display_name || t('academic.author.anonymous'),
+              r.published_at,
+              ...(r.added_lines != null && r.removed_lines != null
+                ? ['+' + r.added_lines + ' −' + r.removed_lines]
+                : []),
+            ].join(' · '),
+          })),
+        ]
+        cursor = data!.next_cursor
+        v.set({ history, historyMore: !!cursor })
+      }
+      return {
+        async load() {
+          body = undefined
+          v.files.clear()
+          images = {}
+          history = []
+          externalLink = ''
+          v.set({
+            title: '',
+            externalLink,
+            images,
+            blocks: [],
+            items: [],
+            more: false,
+            history: null,
+            showToc: false,
+            flag: false,
+            favoriteReady: false,
+          })
+          if (!/^[a-z0-9-]+$/.test(path.school) || !/^[1-9]\d{9}$/.test(path.short_code))
+            throw new HttpError(400, 'invalid')
+          const page = (
+            await api().GET('/api/v1/schools/{school}/wiki/pages/{short_code}', {
+              params: { path },
+              signal,
+            })
+          ).data!
+          signal.throwIfAborted()
+          if (page.school !== path.school || page.short_code !== path.short_code)
+            throw new HttpError(400, 'invalid')
+          target = page.id
+          revision = page.revision.id
+          body = article(page, t('wiki.unavailable'))
+          const current = body
+          const names = page.section.names
+          const toc = page.toc.flatMap(({ anchor }) => {
+            const heading = current.headings.get(anchor)
+            return heading ? [{ ...heading, anchor }] : []
+          })
+          v.set(
+            {
+              title: page.revision.title,
+              version: t('wiki.version', { version: page.revision.version_no }),
+              section: names[ui.loadedLocale] || names['zh-CN'] || page.section.slug,
+              date: page.revision.published_at,
+              breadcrumbs: page.breadcrumbs,
+              toc,
+              blocks: body.blocks,
+              categories: violations(),
+            },
+            () => {
+              if (!signal.aborted && current === body) scroll(v.query.anchor)
+            },
+          )
+          void loadImages(body)
+          await Promise.all([
+            backlinks(),
+            api()
+              .GET('/api/v1/favorites/items', {
+                params: { query: { kind: 'wiki', target_ids: target } },
+                signal,
+              })
+              .then(({ data }) => {
+                if (current !== body) return
+                favorite = data!.items.some(
+                  (i) => i.target_id === target && i.target_kind === 'wiki',
+                )
+                v.set({ favorite, favoriteReady: true })
+              }),
+          ])
+        },
+        more: () => backlinks(true),
+        toggleToc({ open }) {
+          v.set({ showToc: !!open })
+        },
+        jump({ anchor }) {
+          v.set({ showToc: false }, () => scroll(anchor))
+        },
+        follow({ index }) {
+          const action = body?.actions.get(Number(index))
+          if (!action) return
+          if ('href' in action) {
+            externalLink = action.href
+            v.set({ externalLink })
+          } else if (action.code === path.short_code && action.anchor) scroll(action.anchor)
+          else go('wikiPage', { ...action, school: path.school })
+        },
+        closeLink() {
+          externalLink = ''
+          v.set({ externalLink })
+        },
+        async copy() {
+          if (!externalLink) return
+          await wx.setClipboardData({ data: externalLink })
+          externalLink = ''
+          v.set({ externalLink })
+        },
+        failed({ id, src }) {
+          if (!src || images[id]?.path !== src) return
+          v.files.release(src)
+          images[id] = { failed: true }
+          v.set({ images })
+        },
+        retryImage({ id }) {
+          if (images[id]?.failed) void image(id)
+        },
+        async favorite() {
+          const body = { target_kind: 'wiki' as const, target_id: target }
+          const options = { params: mutation(), body, signal }
+          if (favorite) await api().POST('/api/v1/favorites/targets/remove', options)
+          else await api().POST('/api/v1/favorites/targets/set', options)
+          favorite = !favorite
+          v.set({ favorite })
+        },
+        history: () => versions(false),
+        older: () => versions(true),
+        hideHistory() {
+          v.set({ history: null })
+        },
+        flag() {
+          v.set({ flag: true })
+        },
+        cancelFlag() {
+          v.set({ flag: false })
+        },
+        async report() {
+          const reason = v.form.reason?.trim()
+          const category = v.form.category
+          if (!reason || !violations().some((c) => c.value === category))
+            return v.done('error.invalid')
+          const body = { category, reason, revision_id: revision }
+          const input = JSON.stringify(body)
+          if (reportKey?.input !== input) reportKey = { input, params: mutation() }
+          try {
+            await api().POST('/api/v1/schools/{school}/wiki/pages/{short_code}/reports', {
+              params: { path, ...reportKey.params },
+              body,
+              signal,
+            })
+          } catch (error) {
+            if (error instanceof HttpError && error.status >= 400 && error.status < 500)
+              reportKey = undefined
+            throw error
+          }
+          reportKey = undefined
+          v.fill({ category: '', reason: '' })
+          v.set({ flag: false })
+          v.done('academic.review.reportSent')
+        },
+      }
+    },
+    { incremental: true },
+  ),
+  cancelLink(this: Binding) {
+    void this.perform('closeLink')
+  },
+  cancelReport(this: Binding) {
+    void this.perform('cancelFlag')
+  },
+  imageError(this: Binding, event: WechatMiniprogram.CustomEvent) {
+    this.handlers?.failed(event.currentTarget.dataset)
+  },
+})

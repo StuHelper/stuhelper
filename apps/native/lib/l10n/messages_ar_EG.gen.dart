@@ -1095,7 +1095,6 @@ const messagesarEG = <String, String>{
   "search.votes.review": "تقييم",
   "search.votes.title": "تصويتاتي",
   "search.votes.up": "مفيد",
-  "search.wikiUnavailable": "لا يمكن فتح مقالات الويكي في هذا الإصدار.",
   "security.closure.cancel": "إلغاء طلب الإغلاق",
   "security.closure.cancelled": "تم إلغاء طلب الإغلاق",
   "security.closure.hint": "يقتصر الإغلاق على حساب StuHelper، ويستمر حساب الدخول الموحد والتطبيقات الأخرى في العمل.",

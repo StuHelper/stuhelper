@@ -13,6 +13,7 @@ import '../features/resources/resources.dart';
 import '../features/reviews/editor.dart';
 import '../features/reviews/reviews.dart';
 import '../features/schedule/schedule.dart';
+import '../features/wiki/wiki.dart';
 import 'ui.dart';
 
 class AppRouteMeta {
@@ -121,6 +122,19 @@ final routes = <String, AppRouteMeta>{
     school: true,
     capability: 'reviews',
     view: editor,
+  ),
+  'wiki': const AppRouteMeta(
+    titleKey: 'wiki.title',
+    menu: true,
+    school: true,
+    capability: 'wiki',
+    view: wiki,
+  ),
+  'wikiPage': const AppRouteMeta(
+    titleKey: 'search.kinds.wiki',
+    school: true,
+    capability: 'wiki',
+    view: wikiPage,
   ),
   'resources': const AppRouteMeta(
     titleKey: 'resources.title',

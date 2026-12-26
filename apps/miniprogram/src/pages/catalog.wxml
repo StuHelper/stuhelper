@@ -3,6 +3,7 @@
   <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
   <view class="stack" wx:if="{{active}}">
     <include src="../components/status.wxml"/>
+    <t-cell wx:for="{{model.links}}" wx:key="value" title="{{item.name}}" data-route="{{item.value}}" bind:tap="link" arrow/>
     <t-tabs data-field="kind" value="{{form.kind}}" bind:change="change" data-action="load">
       <t-tab-panel value="course" label="{{msg['nav.courses']}}"/>
       <t-tab-panel value="teacher" label="{{msg['nav.teachers']}}"/>
