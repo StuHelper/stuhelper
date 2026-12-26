@@ -116,9 +116,16 @@ Widget search(BuildContext c) => Filtered(
             },
             (t, _) => Tile(
               t.name,
-              caption: [t.school, t.shortCode ?? '', t.title ?? ''].join(' '),
-              onTap: () =>
-                  openTarget(c, t.kind.value, t.shortCode ?? '', t.school),
+              caption: [
+                if (t.kind == SearchHitKind.wiki) c.tr('search.kinds.wiki'),
+                t.school,
+                t.shortCode ?? '',
+                t.title ?? '',
+                if (t.kind == SearchHitKind.wiki) c.tr('search.wikiUnavailable'),
+              ].join(' '),
+              onTap: t.kind == SearchHitKind.wiki
+                  ? null
+                  : () => openTarget(c, t.kind.value, t.shortCode ?? '', t.school),
             ),
           ),
         ]),

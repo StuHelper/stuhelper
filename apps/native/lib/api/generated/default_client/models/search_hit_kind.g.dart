@@ -13,4 +13,5 @@ const _$SearchHitKindEnumMap = {
   SearchHitKind.resource: 'resource',
   SearchHitKind.post: 'post',
   SearchHitKind.review: 'review',
+  SearchHitKind.wiki: 'wiki',
 };

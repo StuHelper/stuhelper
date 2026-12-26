@@ -113,6 +113,10 @@ export const targets = {
   group: 'group',
 } as const
 export function openTarget(kind: string, code: string, school = session.school) {
+  if (kind === 'wiki') {
+    wx.showToast({ title: t('search.wikiUnavailable'), icon: 'none' })
+    return
+  }
   const route =
     (Object.hasOwn(targets, kind) ? targets[kind as keyof typeof targets] : undefined) ??
     extensionTargetRoute(kind)

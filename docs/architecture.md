@@ -8,8 +8,8 @@
 
 ### 后端分层
 
-- 领域实现统一放在 `backend/internal/domains/`。14 个领域为 `admin`、`auth`、`identity`、`catalog`、`moderation`、`reviews`、`storage`、`media`、`resources`、`community`、`groups`、`favorites`、`notifications` 和 `openplatform`。同级 `system` 服务提供能力列表和就绪检查。搜索由目录域的 `SearchExtension` 汇集各域结果。
-- `pkg/app` 只负责组装和公开 SDK。`app.New` 传入的 `builtins` 工厂为每次构建创建 18 个内建扩展实例，其中 8 个实现 `CloseAccount`。同一次构建的路由、审核、任务和清理共用这些实例。目录通过注入函数取得评课阈值。存储实例由媒体、资料和社区共用。
+- 领域实现统一放在 `backend/internal/domains/`。18 个领域为 `admin`、`auth`、`identity`、`catalog`、`moderation`、`reviews`、`storage`、`media`、`resources`、`community`、`groups`、`wiki`、`favorites`、`notifications`、`openplatform`、`legal`、`feedback` 和 `overview`。同级 `system` 服务提供能力列表和就绪检查。搜索由目录域的 `SearchExtension` 汇集各域结果。
+- `pkg/app` 只负责组装和公开 SDK。`app.New` 传入的 `builtins` 工厂为每次构建创建 22 个内建扩展实例，其中 11 个实现 `CloseAccount`。同一次构建的路由、审核、任务和清理共用这些实例。目录通过注入函数取得评课阈值。媒体、资料、社区和 Wiki 等领域共用存储实例。
 - `internal/appcore` 处理注册、会话、协议、授权、策略、审核调度、幂等、审计与 River 任务。`GuardHook` 按注册顺序执行。学期、评分、附件规则和对象接口等共享代码放在独立的内部包。
 - `.golangci.yml` 的 6 条 depguard 规则约束依赖方向。数据层不能依赖上层，内部包不能反向导入 SDK，内核只可引用指定的平台域，SDK 不写业务查询，共享包不引用领域，业务域之间通过组合根注入依赖。精确例外以配置为准。
 - `testpg.Run` 在每个 Go 测试进程内管理 PostgreSQL 18 实例。相同迁移与种子共用模板，支持并行克隆。每个用例独享数据库、运行角色和存储目录，验证真实迁移对象与受限权限。
@@ -108,7 +108,15 @@ M6 正式迁入存量数据前，开发期结构调整合并到初始迁移。�
 
 PostgreSQL 18 的 `core.visible_*` 视图统一定义公开可见性，收藏通过 `core.visible_targets` 查询各类目标。目录评分读取物化统计表 `core.review_target_stats`。课程和教师创建时初始化零值，评价表的语句级触发器按目标聚合已发布非回复评价的数量和推荐分净变动，按 `(target_kind, target_id)` 升序更新，跳过零变动。
 
-收藏覆盖课程、教师、资料、帖子和评价。列表可按同一类型批量查询收藏状态，收藏夹支持批量移动和移除。课程或教师合并时迁移收藏。失效条目保留标题快照并标记不可用，读取详情仍需通过当前权限检查。
+收藏覆盖课程、教师、资料、帖子、评价和 Wiki 词条。列表可按同一类型批量查询收藏状态，收藏夹支持批量移动和移除。课程或教师合并时迁移收藏。Wiki 收藏在筛选、排序、分页和导出前取当前可见标题，失效时清空显示标题，幂等回放也要核对标题。其他失效条目保留标题快照并标记不可用。读取详情仍需通过当前权限检查。
+
+### Wiki 阅读与紧急治理
+
+成员通过 `content.enter` 校验后读取学校 Wiki。目录只连接筛选结果中的可见父页。正文由服务端解析为带 `parent_index` 的扁平节点，客户端按节点类型渲染，站内链接以当前可见性解析，图片只从同校、同页、同修订的绑定读取。图片流与管理响应强制 `no-store`。
+
+`wiki.moderate` 按学校、校区、模块和 `wiki.<板块 UUID>` 校验。隐藏或封存当前版时清空搜索与出链，保留子页。恢复重建投影并保留 AI 暂停状态。受限历史每次读取都复核授权并写审计，幂等记录只存修订 ID。
+
+离线工具通过 `app.ImportWikiSnapshot` 提供校内板块、来源标识、相对路径与图片字节。导入前校验六层目录、链接和图片，事务中锁定学校并先分配全部短码，再写首版、媒体绑定与投影。同来源同摘要跳过，摘要变化时整批回滚。调用方需提供真实审计主体和原因。校级映射和原始语料留在核心仓外。
 
 ### 开放平台
 

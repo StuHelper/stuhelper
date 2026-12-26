@@ -16,8 +16,9 @@
     </view>
     <view class="card" wx:for="{{model.items}}" wx:key="id">
       <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
-        <t-checkbox data-field="{{item.id}}" checked="{{flags[item.id]}}" label="{{item.title_snapshot}}" bind:change="change"/>
-        <t-button wx:if="{{item.available}}" size="small" variant="text" data-kind="{{item.target_kind}}" data-school="{{item.school_slug}}" data-code="{{item.target_code}}" bind:tap="link">{{msg['browse.viewDetails']}}</t-button>
+        <t-checkbox data-field="{{item.id}}" checked="{{flags[item.id]}}" label="{{item.title_snapshot || msg['favorites.unavailable']}}" bind:change="change"/>
+        <text wx:if="{{item.target_kind === 'wiki'}}">{{msg['search.kinds.wiki']}} · {{item.available ? msg['search.wikiUnavailable'] : msg['favorites.unavailable']}}</text>
+        <t-button wx:elif="{{item.available}}" size="small" variant="text" data-kind="{{item.target_kind}}" data-school="{{item.school_slug}}" data-code="{{item.target_code}}" bind:tap="link">{{msg['browse.viewDetails']}}</t-button>
       </t-form>
     </view>
     <view wx:if="{{model.items.length}}" class="card">

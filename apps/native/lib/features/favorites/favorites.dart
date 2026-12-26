@@ -157,8 +157,10 @@ Widget favorites(BuildContext c) {
                 return (items: page.items, next: page.nextCursor);
               },
               (item, refresh) => Tile(
-                item.titleSnapshot,
-                onTap: !item.available
+                item.titleSnapshot.isEmpty
+                    ? c.tr('favorites.unavailable')
+                    : item.titleSnapshot,
+                onTap: !item.available || item.targetKind == FavoriteItemTargetKind.wiki
                     ? null
                     : () => openTarget(
                         c,
@@ -166,9 +168,16 @@ Widget favorites(BuildContext c) {
                         item.targetCode,
                         item.schoolSlug,
                       ),
-                caption: item.available
-                    ? item.targetCode
-                    : c.tr('favorites.unavailable'),
+                caption: [
+                  if (item.targetKind == FavoriteItemTargetKind.wiki)
+                    c.tr('search.kinds.wiki'),
+                  if (!item.available)
+                    c.tr('favorites.unavailable')
+                  else if (item.targetKind == FavoriteItemTargetKind.wiki)
+                    c.tr('search.wikiUnavailable')
+                  else
+                    item.targetCode,
+                ].join(' · '),
                 menu: Checkbox(
                   value: selected.contains(item.id),
                   onChanged: (v) => set(() {

@@ -25,6 +25,8 @@
   "search.votes.title": "Mes votes",
   "search.votes.up": "Utile",
   "search.kinds.review": "Avis",
+  "search.kinds.wiki": "Wiki",
+  "search.wikiUnavailable": "Cette version ne permet pas encore de lire les articles du wiki.",
   "search.popular.title": "Tendances du campus",
   "search.popular.empty": "Pas encore assez d’activité pour un classement."
 }

@@ -48,6 +48,7 @@ import 'models/admin_offerings_page.dart' show AdminOfferingsPage;
 import 'models/admin_user_detail.dart' show AdminUserDetail;
 import 'models/admin_user_page.dart' as models show AdminUserPage;
 import 'models/admin_user_session.dart' as models show AdminUserSession;
+import 'models/admin_wiki_page.dart' show AdminWikiPage;
 import 'models/appeal_detail.dart' show AppealDetail;
 import 'models/appeal_receipt.dart' show AppealReceipt;
 import 'models/append_account_appeal_request.dart' show AppendAccountAppealRequest;
@@ -145,6 +146,7 @@ import 'models/group_join_request_page.dart' as models show GroupJoinRequestPage
 import 'models/group_member_page.dart' show GroupMemberPage;
 import 'models/group_page.dart' show GroupPage;
 import 'models/group_receipt.dart' show GroupReceipt;
+import 'models/history_input_body.dart' show HistoryInputBody;
 import 'models/identity_summary_row.dart' as models show IdentitySummaryRow;
 import 'models/join_by_invite_body.dart' show JoinByInviteBody;
 import 'models/join_group_body.dart' show JoinGroupBody;
@@ -363,6 +365,7 @@ import 'models/update_term_course_body.dart' show UpdateTermCourseBody;
 import 'models/update_webhook_body.dart' show UpdateWebhookBody;
 import 'models/upload.dart' show Upload;
 import 'models/user_enrollment.dart' show UserEnrollment;
+import 'models/visibility_input_body.dart' show VisibilityInputBody;
 import 'models/visit_receipt.dart' show VisitReceipt;
 import 'models/vote_input_body.dart' show VoteInputBody;
 import 'models/vote_result.dart' show VoteResult;
@@ -370,6 +373,13 @@ import 'models/webhook_delivery.dart' show WebhookDelivery;
 import 'models/webhook_delivery_page.dart' show WebhookDeliveryPage;
 import 'models/wechat_bind_code.dart' show WechatBindCode;
 import 'models/wechat_input_body.dart' show WechatInputBody;
+import 'models/wiki_entries.dart' show WikiEntries;
+import 'models/wiki_page.dart' show WikiPage;
+import 'models/wiki_restricted_history.dart' show WikiRestrictedHistory;
+import 'models/wiki_search_results.dart' show WikiSearchResults;
+import 'models/wiki_sections.dart' show WikiSections;
+import 'models/wiki_tree.dart' show WikiTree;
+import 'models/wiki_visibility.dart' show WikiVisibility;
 
 part 'api_client.g.dart';
 
@@ -4389,6 +4399,125 @@ abstract class ApiClient {
     @Path('term_id') required String termId,
     @Header('Idempotency-Key') required String idempotencyKey,
     @Body() required PutTimetableBody body,
+  });
+  Future<AdminWikiPage> _getAdminWikiPageWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" + school.toString() + "/wiki/pages/" + shortCode.toString(),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return AdminWikiPage.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/admin/schools/{school}/wiki/pages/{short_code}')
+  Future<AdminWikiPage> getAdminWikiPage({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('short_code') required String shortCode,
+  });
+  Future<WikiRestrictedHistory> _readAdminWikiRestrictedHistoryWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    required String idempotencyKey,
+    required HistoryInputBody body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" +
+          school.toString() +
+          "/wiki/pages/" +
+          shortCode.toString() +
+          "/history-access",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return WikiRestrictedHistory.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/admin/schools/{school}/wiki/pages/{short_code}/history-access')
+  @Headers({'Content-Type': 'application/json'})
+  Future<WikiRestrictedHistory> readAdminWikiRestrictedHistory({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('short_code') required String shortCode,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required HistoryInputBody body,
+  });
+  Future<WikiVisibility> _updateAdminWikiPageVisibilityWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    required String idempotencyKey,
+    required VisibilityInputBody body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" +
+          school.toString() +
+          "/wiki/pages/" +
+          shortCode.toString() +
+          "/visibility",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return WikiVisibility.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/admin/schools/{school}/wiki/pages/{short_code}/visibility')
+  @Headers({'Content-Type': 'application/json'})
+  Future<WikiVisibility> updateAdminWikiPageVisibility({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('short_code') required String shortCode,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required VisibilityInputBody body,
   });
   Future<SearchHeatSettings> _getSearchHeatWeightsWithOptions({
     Map<String, Object?> extra = const {},
@@ -10997,6 +11126,262 @@ abstract class ApiClient {
               .toList();
   }
 
+  Future<WikiPage> _getSchoolWikiPageWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" + school.toString() + "/wiki/pages/" + shortCode.toString(),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return WikiPage.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/schools/{school}/wiki/pages/{short_code}')
+  Future<WikiPage> getSchoolWikiPage({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('short_code') required String shortCode,
+  });
+  Future<WikiEntries> _listSchoolWikiBacklinksWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    String? cursor,
+    int? limit,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" + school.toString() + "/wiki/pages/" + shortCode.toString() + "/backlinks",
+      options: _options,
+      queryParameters: <String, Object?>{
+        if (cursor != null) "cursor": cursor,
+        if (limit != null) "limit": limit,
+      },
+      cancelToken: cancelToken,
+    );
+    return WikiEntries.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/schools/{school}/wiki/pages/{short_code}/backlinks')
+  Future<WikiEntries> listSchoolWikiBacklinks({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('short_code') required String shortCode,
+    @Query('cursor') String? cursor,
+    @Query('limit') int? limit,
+  });
+  Future<List<int>> getSchoolWikiRevisionImage({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    required String revisionId,
+    required String assetId,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(school))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(shortCode))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(revisionId))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(assetId))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.stream,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "image/jpeg"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" +
+          Uri.encodeComponent(school) +
+          "/wiki/pages/" +
+          Uri.encodeComponent(shortCode) +
+          "/revisions/" +
+          Uri.encodeComponent(revisionId) +
+          "/images/" +
+          Uri.encodeComponent(assetId),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return await (response.data as ResponseBody).stream.expand((chunk) => chunk).toList();
+  }
+
+  Future<WikiEntries> _listSchoolWikiRecentWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    String? sectionId,
+    String? campus,
+    String? cursor,
+    int? limit,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" + school.toString() + "/wiki/recent",
+      options: _options,
+      queryParameters: <String, Object?>{
+        if (sectionId != null) "section_id": sectionId,
+        if (campus != null) "campus": campus,
+        if (cursor != null) "cursor": cursor,
+        if (limit != null) "limit": limit,
+      },
+      cancelToken: cancelToken,
+    );
+    return WikiEntries.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/schools/{school}/wiki/recent')
+  Future<WikiEntries> listSchoolWikiRecent({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Query('section_id') String? sectionId,
+    @Query('campus') String? campus,
+    @Query('cursor') String? cursor,
+    @Query('limit') int? limit,
+  });
+  Future<WikiSearchResults> _searchSchoolWikiWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    String? sectionId,
+    String? campus,
+    String? cursor,
+    int? limit,
+    required String q,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" + school.toString() + "/wiki/search",
+      options: _options,
+      queryParameters: <String, Object?>{
+        if (sectionId != null) "section_id": sectionId,
+        if (campus != null) "campus": campus,
+        if (cursor != null) "cursor": cursor,
+        if (limit != null) "limit": limit,
+        "q": q,
+      },
+      cancelToken: cancelToken,
+    );
+    return WikiSearchResults.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/schools/{school}/wiki/search')
+  Future<WikiSearchResults> searchSchoolWiki({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Query('section_id') String? sectionId,
+    @Query('campus') String? campus,
+    @Query('cursor') String? cursor,
+    @Query('limit') int? limit,
+    @Query('q') required String q,
+  });
+  Future<WikiSections> _listSchoolWikiSectionsWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" + school.toString() + "/wiki/sections",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return WikiSections.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/schools/{school}/wiki/sections')
+  Future<WikiSections> listSchoolWikiSections({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+  });
+  Future<WikiTree> _getSchoolWikiTreeWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    String? sectionId,
+    String? campus,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" + school.toString() + "/wiki/tree",
+      options: _options,
+      queryParameters: <String, Object?>{
+        if (sectionId != null) "section_id": sectionId,
+        if (campus != null) "campus": campus,
+      },
+      cancelToken: cancelToken,
+    );
+    return WikiTree.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/schools/{school}/wiki/tree')
+  Future<WikiTree> getSchoolWikiTree({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Query('section_id') String? sectionId,
+    @Query('campus') String? campus,
+  });
   Future<models.SearchPage> searchCatalog({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -13124,6 +13509,93 @@ class _ApiClientWithOptions extends _ApiClient {
             options: options,
             school: school,
             termId: termId,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
+  Future<AdminWikiPage> getAdminWikiPage({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+  }) {
+    return options == null
+        ? super.getAdminWikiPage(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+          )
+        : _getAdminWikiPageWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+          );
+  }
+
+  @override
+  Future<WikiRestrictedHistory> readAdminWikiRestrictedHistory({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    required String idempotencyKey,
+    required HistoryInputBody body,
+  }) {
+    return options == null
+        ? super.readAdminWikiRestrictedHistory(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _readAdminWikiRestrictedHistoryWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
+  Future<WikiVisibility> updateAdminWikiPageVisibility({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    required String idempotencyKey,
+    required VisibilityInputBody body,
+  }) {
+    return options == null
+        ? super.updateAdminWikiPageVisibility(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _updateAdminWikiPageVisibilityWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
             idempotencyKey: idempotencyKey,
             body: body,
           );
@@ -16585,6 +17057,183 @@ class _ApiClientWithOptions extends _ApiClient {
             shortCode: shortCode,
             idempotencyKey: idempotencyKey,
             body: body,
+          );
+  }
+
+  @override
+  Future<WikiPage> getSchoolWikiPage({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+  }) {
+    return options == null
+        ? super.getSchoolWikiPage(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+          )
+        : _getSchoolWikiPageWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+          );
+  }
+
+  @override
+  Future<WikiEntries> listSchoolWikiBacklinks({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String shortCode,
+    String? cursor,
+    int? limit,
+  }) {
+    return options == null
+        ? super.listSchoolWikiBacklinks(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            cursor: cursor,
+            limit: limit,
+          )
+        : _listSchoolWikiBacklinksWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            shortCode: shortCode,
+            cursor: cursor,
+            limit: limit,
+          );
+  }
+
+  @override
+  Future<WikiEntries> listSchoolWikiRecent({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    String? sectionId,
+    String? campus,
+    String? cursor,
+    int? limit,
+  }) {
+    return options == null
+        ? super.listSchoolWikiRecent(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            sectionId: sectionId,
+            campus: campus,
+            cursor: cursor,
+            limit: limit,
+          )
+        : _listSchoolWikiRecentWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            sectionId: sectionId,
+            campus: campus,
+            cursor: cursor,
+            limit: limit,
+          );
+  }
+
+  @override
+  Future<WikiSearchResults> searchSchoolWiki({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    String? sectionId,
+    String? campus,
+    String? cursor,
+    int? limit,
+    required String q,
+  }) {
+    return options == null
+        ? super.searchSchoolWiki(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            sectionId: sectionId,
+            campus: campus,
+            cursor: cursor,
+            limit: limit,
+            q: q,
+          )
+        : _searchSchoolWikiWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            sectionId: sectionId,
+            campus: campus,
+            cursor: cursor,
+            limit: limit,
+            q: q,
+          );
+  }
+
+  @override
+  Future<WikiSections> listSchoolWikiSections({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+  }) {
+    return options == null
+        ? super.listSchoolWikiSections(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+          )
+        : _listSchoolWikiSectionsWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+          );
+  }
+
+  @override
+  Future<WikiTree> getSchoolWikiTree({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    String? sectionId,
+    String? campus,
+  }) {
+    return options == null
+        ? super.getSchoolWikiTree(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            sectionId: sectionId,
+            campus: campus,
+          )
+        : _getSchoolWikiTreeWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            sectionId: sectionId,
+            campus: campus,
           );
   }
 

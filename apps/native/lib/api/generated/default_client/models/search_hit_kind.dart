@@ -11,7 +11,8 @@ enum SearchHitKind {
   teacher("teacher"),
   resource("resource"),
   post("post"),
-  review("review");
+  review("review"),
+  wiki("wiki");
 
   const SearchHitKind(this.value);
 

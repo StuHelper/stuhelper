@@ -10,7 +10,8 @@ enum FavoriteTargetTargetKind {
   teacher("teacher"),
   resource("resource"),
   post("post"),
-  review("review");
+  review("review"),
+  wiki("wiki");
 
   const FavoriteTargetTargetKind(this.value);
 

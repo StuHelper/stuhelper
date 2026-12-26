@@ -25,6 +25,8 @@
   "search.votes.title": "내 투표",
   "search.votes.up": "도움됨",
   "search.kinds.review": "리뷰",
+  "search.kinds.wiki": "위키",
+  "search.wikiUnavailable": "현재 버전에서는 위키 문서를 열 수 없습니다.",
   "search.popular.title": "캠퍼스 인기 순위",
   "search.popular.empty": "인기 순위를 집계할 데이터가 아직 부족합니다."
 }

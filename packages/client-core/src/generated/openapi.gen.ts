@@ -1045,6 +1045,39 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/schools/{school}/wiki/pages/{short_code}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["getAdminWikiPage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/schools/{school}/wiki/pages/{short_code}/history-access": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["readAdminWikiRestrictedHistory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/schools/{school}/wiki/pages/{short_code}/visibility": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put?: never;
+        post: operations["updateAdminWikiPageVisibility"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/search/heat-weights": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get: operations["getSearchHeatWeights"];
@@ -2893,6 +2926,83 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/schools/{school}/wiki/pages/{short_code}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["getSchoolWikiPage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schools/{school}/wiki/pages/{short_code}/backlinks": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listSchoolWikiBacklinks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schools/{school}/wiki/pages/{short_code}/revisions/{revision_id}/images/{asset_id}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["getSchoolWikiRevisionImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schools/{school}/wiki/recent": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listSchoolWikiRecent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schools/{school}/wiki/search": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["searchSchoolWiki"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schools/{school}/wiki/sections": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listSchoolWikiSections"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schools/{school}/wiki/tree": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["getSchoolWikiTree"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/search": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get: operations["searchCatalog"];
@@ -3000,6 +3110,7 @@ export interface components {
         AdminUserItem: { active_session_count: number; avatar_review_state: string; closure_effective_at?: string; closure_requested_at?: string; created_at: string; display_name: string; display_name_review_state: string; id: string; preferred_school: string; role_codes: string[]; status: "active" | "closing" | "disabled"; updated_at: string; username: string; };
         AdminUserPage: { items: components["schemas"]["AdminUserItem"][]; next_cursor?: string; };
         AdminUserSession: { auth_kind: "cookie" | "bearer"; client_kind: "web" | "miniprogram" | "native"; created_at: string; device_label: string; expires_at: string; id: string; };
+        AdminWikiPage: { active_revision_id?: string; ai_hold: boolean; campus: string; id: string; protection: string; revision: number; revisions: components["schemas"]["WikiHistoryEntry"][]; school: string; section_id: string; short_code: string; state: string; visible_descendants: number; visible_direct_children: number; };
         AppealDetail: { id: string; messages: components["schemas"]["AppealMessage"][]; state: string; subject: string; ticket_no: string; };
         AppealMessage: { body: string; created_at: string; direction: string; };
         AppealReceipt: { id: string; ticket_no: string; };
@@ -3160,11 +3271,11 @@ export interface components {
         FavoriteFolder: { id: string; is_default: boolean; name: string; revision: number; sort_order: number; };
         FavoriteFolderFields: { name: string; sort_order?: number; };
         FavoriteFolders: { items: components["schemas"]["FavoriteFolder"][]; next_cursor?: string; };
-        FavoriteItem: { available: boolean; folder_id: string; id: string; revision: number; school_slug: string; target_code: string; target_id: string; target_kind: "course" | "teacher" | "resource" | "post" | "review"; title_snapshot: string; };
+        FavoriteItem: { available: boolean; folder_id: string; id: string; revision: number; school_slug: string; target_code: string; target_id: string; target_kind: "course" | "teacher" | "resource" | "post" | "review" | "wiki"; title_snapshot: string; };
         FavoriteMove: { folder_id: string; item_ids: string[]; };
         FavoritePage: { items: components["schemas"]["FavoriteItem"][]; next_cursor?: string; };
         FavoriteSelection: { item_ids: string[]; };
-        FavoriteTarget: { target_id: string; target_kind: "course" | "teacher" | "resource" | "post" | "review"; };
+        FavoriteTarget: { target_id: string; target_kind: "course" | "teacher" | "resource" | "post" | "review" | "wiki"; };
         FeedbackAttachment: { created_at: string; filename: string; id: string; message_id: string; mime_type: string; size_bytes: number; status: "stored" | "rejected"; };
         FeedbackMessage: { attachments: components["schemas"]["FeedbackAttachment"][]; author_name: string; body: string; created_at: string; delivery_state: "delivered" | "sending" | "sent" | "failed" | "unknown"; direction: "inbound" | "outbound"; id: string; };
         Field: { key: string; value: string; };
@@ -3183,6 +3294,7 @@ export interface components {
         GroupMemberPage: { items: components["schemas"]["GroupMember"][]; next_cursor?: string; };
         GroupPage: { items: components["schemas"]["Group"][]; next_cursor?: string; };
         GroupReceipt: { id: string; revision: number; short_code: string; state: string; task_id?: string; };
+        HistoryInputBody: { reason?: string; revision_id: string; };
         HomepageBodyMediaItem: { asset_url?: string; field: "biography" | "research" | "sections"; height?: number; id: string; kind: "image" | "video" | "attachment"; link_url: string; section_title?: string; title?: string; width?: number; };
         HomepageFieldOverride: { fields?: components["schemas"]["TeacherHomepageField"][]; sections?: components["schemas"]["TeacherHomepageSection"][]; supervisors?: string[]; text?: string; };
         HomepageFieldRule: { field: components["schemas"]["HomepageFieldSelector"]; hidden: boolean; override?: components["schemas"]["HomepageFieldOverride"]; };
@@ -3355,9 +3467,9 @@ export interface components {
         School: { code: string; created_at: string; description: string; english_name: string; id: string; name: string; revision: number; short_name: string; slug: string; status: string; updated_at: string; };
         SchoolSummary: { campuses: components["schemas"]["Campus"][]; code: string; created_at: string; description: string; english_name: string; id: string; name: string; revision: number; short_name: string; slug: string; status: string; updated_at: string; };
         SearchHeatSettings: { favorite_weight: number; interaction_weight: number; min_samples: number; review_weight: number; revision: number; updated_at: string; view_weight: number; window_days: number; };
-        SearchHit: { category?: string; category_id?: string; code?: string; credits?: number; department?: string; id: string; kind: "school" | "course" | "teacher" | "resource" | "post" | "review"; name: string; school: string; short_code?: string; title?: string; };
+        SearchHit: { category?: string; category_id?: string; code?: string; credits?: number; department?: string; id: string; kind: "school" | "course" | "teacher" | "resource" | "post" | "review" | "wiki"; name: string; school: string; short_code?: string; title?: string; };
         SearchPage: { items: components["schemas"]["SearchHit"][]; next_cursor: string; };
-        SetFavoriteInputBody: { folder_id?: string; target_id: string; target_kind: "course" | "teacher" | "resource" | "post" | "review"; };
+        SetFavoriteInputBody: { folder_id?: string; target_id: string; target_kind: "course" | "teacher" | "resource" | "post" | "review" | "wiki"; };
         StartLegalReadingRequest: { locale?: string; };
         StatusChangeBody: { expected_revision: number; status: "open" | "in_progress" | "completed" | "closed"; };
         StorageStatus: { active_key_id?: string; blobs: number; bytes: number; driver: string; encryption_enabled: boolean; healthy: boolean; managed_replicas_corrupt: number; managed_replicas_draining: number; managed_replicas_healthy: number; pending_rewrap_blobs: number; restricted_blobs: number; under_replicated_blobs: number; };
@@ -3505,6 +3617,7 @@ export interface components {
             version_no: number;
         };
         ViolationCategory: "illegal_content" | "pornography" | "gambling_drugs" | "fraud" | "violence_threat" | "minors_harm" | "personal_attack" | "harassment_discrimination" | "defamation_rumor" | "privacy_leak" | "impersonation" | "copyright" | "other_ip" | "academic_integrity" | "leaked_exam" | "fake_review" | "wrong_teacher" | "wrong_info" | "spam" | "malware" | "duplicate" | "low_quality" | "author_update" | "other";
+        VisibilityInputBody: { action: "hide" | "restore" | "suppress"; expected_page_revision: number; reason?: string; revision_id?: string; };
         VisitReceipt: { course_id: string; };
         VoteInputBody: { vote: -1 | 0 | 1; };
         VoteResult: { downvotes: number; upvotes: number; vote: number; };
@@ -3512,6 +3625,37 @@ export interface components {
         WebhookDeliveryPage: { items: components["schemas"]["WebhookDelivery"][]; next_cursor?: string; };
         WechatBindCode: { bind_code: string; expires_in: number; };
         WechatInputBody: { bind_code?: string; code: string; device_label?: string; };
+        WikiEntries: { items: components["schemas"]["WikiEntry"][]; next_cursor?: string; };
+        WikiEntry: { campus: string; id: string; parent_id?: string; published_at: string; section_id: string; short_code: string; slug: string; sort_order: number; title: string; };
+        WikiHeading: { anchor: string; level: number; text: string; };
+        WikiHistoryEntry: { checked_at?: string; checked_from_revision_id?: string; id: string; origin: string; published_at: string; suppressed: boolean; title: string; version_no: number; };
+        WikiImage: { asset_id: string; filename: string; mime_type: string; size_bytes: number; url: string; };
+        WikiNode: { align?: string; alt?: string; anchor?: string; asset_id?: string; checked?: boolean; fragment?: string; href?: string; index: number; language?: string; level?: number; ordered?: boolean; parent_index: number; short_code?: string; start?: number; text?: string; type: "document" | "heading" | "paragraph" | "text" | "line_break" | "emphasis" | "strong" | "strikethrough" | "blockquote" | "list" | "list_item" | "task" | "code" | "code_block" | "rule" | "table" | "table_header" | "table_row" | "table_cell" | "link" | "wiki_link" | "image"; };
+        WikiPage: { ai_hold: boolean; breadcrumbs: components["schemas"]["WikiReference"][]; campus: string; id: string; images: components["schemas"]["WikiImage"][]; nodes: components["schemas"]["WikiNode"][]; parent_id?: string; protection: string; resolved_links: components["schemas"]["WikiResolvedLink"][]; revision: components["schemas"]["WikiRevision"]; school: string; section: components["schemas"]["WikiSection"]; short_code: string; toc: components["schemas"]["WikiHeading"][]; };
+        WikiReference: { id: string; short_code: string; slug: string; title: string; };
+        WikiResolvedLink: { available: boolean; short_code: string; slug?: string; title?: string; };
+        WikiRestrictedHistory: { markdown: string; revision: components["schemas"]["WikiRevision"]; suppressed: boolean; };
+        WikiRevision: { added_lines?: number; id: string; origin: string; published_at: string; removed_lines?: number; slug: string; summary: string; title: string; version_no: number; };
+        WikiSearchHit: { id: string; section_id: string; section_name: string; short_code: string; title: string; };
+        WikiSearchResults: { items: components["schemas"]["WikiSearchHit"][]; next_cursor?: string; };
+        WikiSection: {
+            id: string;
+            names: { [key: string]: string; };
+            nav_group: string;
+            slug: string;
+            sort_order: number;
+        };
+        WikiSectionCount: {
+            id: string;
+            names: { [key: string]: string; };
+            nav_group: string;
+            page_count: number;
+            slug: string;
+            sort_order: number;
+        };
+        WikiSections: { items: components["schemas"]["WikiSectionCount"][]; };
+        WikiTree: { pages: components["schemas"]["WikiEntry"][]; sections: components["schemas"]["WikiSectionCount"][]; };
+        WikiVisibility: { ai_hold: boolean; revision: number; state: string; visible_descendants: number; visible_direct_children: number; };
     };
     responses: never;
     parameters: never;
@@ -5841,6 +5985,67 @@ export interface operations {
             };
         };
     };
+    getAdminWikiPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { school: string; short_code: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["AdminWikiPage"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    readAdminWikiRestrictedHistory: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { school: string; short_code: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["HistoryInputBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["WikiRestrictedHistory"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    updateAdminWikiPageVisibility: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { school: string; short_code: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["VisibilityInputBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["WikiVisibility"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
     getSearchHeatWeights: {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         requestBody?: never;
@@ -6716,7 +6921,7 @@ export interface operations {
     };
     listFavoriteItems: {
         parameters: {
-            query?: { folder_id?: string; kind?: "course" | "teacher" | "resource" | "post" | "review"; q?: string; sort?: "newest" | "name"; target_ids?: string; cursor?: string; limit?: number; };
+            query?: { folder_id?: string; kind?: "course" | "teacher" | "resource" | "post" | "review" | "wiki"; q?: string; sort?: "newest" | "name"; target_ids?: string; cursor?: string; limit?: number; };
             header?: never;
             path?: never;
             cookie?: never;
@@ -9556,7 +9761,7 @@ export interface operations {
     };
     searchSchoolCatalog: {
         parameters: {
-            query: { q: string; campus?: string; cursor?: string; limit?: number; department_id?: string; kind?: "all" | "course" | "teacher" | "resource" | "post" | "review"; };
+            query: { q: string; campus?: string; cursor?: string; limit?: number; department_id?: string; kind?: "all" | "course" | "teacher" | "resource" | "post" | "review" | "wiki"; };
             header?: never;
             path: { school: string; };
             cookie?: never;
@@ -9767,9 +9972,142 @@ export interface operations {
             };
         };
     };
+    getSchoolWikiPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { school: string; short_code: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["WikiPage"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listSchoolWikiBacklinks: {
+        parameters: {
+            query?: { cursor?: string; limit?: number; };
+            header?: never;
+            path: { school: string; short_code: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["WikiEntries"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    getSchoolWikiRevisionImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { school: string; short_code: string; revision_id: string; asset_id: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "image/jpeg": Blob; "image/png": Blob; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listSchoolWikiRecent: {
+        parameters: {
+            query?: { section_id?: string; campus?: string; cursor?: string; limit?: number; };
+            header?: never;
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["WikiEntries"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    searchSchoolWiki: {
+        parameters: {
+            query: { section_id?: string; campus?: string; cursor?: string; limit?: number; q: string; };
+            header?: never;
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["WikiSearchResults"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listSchoolWikiSections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["WikiSections"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    getSchoolWikiTree: {
+        parameters: {
+            query?: { section_id?: string; campus?: string; };
+            header?: never;
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["WikiTree"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
     searchCatalog: {
         parameters: {
-            query: { q: string; campus?: string; cursor?: string; limit?: number; school?: string; kind?: "all" | "school" | "course" | "teacher" | "resource" | "post" | "review"; };
+            query: { q: string; campus?: string; cursor?: string; limit?: number; school?: string; kind?: "all" | "school" | "course" | "teacher" | "resource" | "post" | "review" | "wiki"; };
             header?: never;
             path?: never;
             cookie?: never;

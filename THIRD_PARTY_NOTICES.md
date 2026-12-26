@@ -4,7 +4,8 @@
 
 | 用途 | 组件 | 许可证 |
 | --- | --- | --- |
-| Go 与标准扩展 | Go、`golang.org/x/crypto`、`golang.org/x/oauth2` | BSD-3-Clause |
+| Go 与标准扩展 | Go、`golang.org/x/crypto`、`golang.org/x/oauth2`、`golang.org/x/image` | BSD-3-Clause |
+| Markdown 解析 | `github.com/yuin/goldmark` | MIT |
 | HTTP、数据库、依赖注入 | `huma/v2`、`chi/v5`、`pgx/v5`、`goose/v3`、`go.uber.org/fx` | MIT |
 | 身份认证 | `go-oidc/v3`、`go-jose/v4` | Apache-2.0 |
 | 对象存储 | `aws-sdk-go-v2`、`aws-sdk-go-v2/credentials`、`aws-sdk-go-v2/service/s3` | Apache-2.0 |

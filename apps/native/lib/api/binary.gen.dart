@@ -16,6 +16,7 @@ enum BinaryEndpoint {
   downloadResourcePackage('GET', '/api/v1/schools/{school}/resources/packages/{id}/download'),
   getTeacherHomepageBodyImage('GET', '/api/v1/schools/{school}/teachers/{short_code}/homepage/images/{asset_id}'),
   getTeacherHomepagePhoto('GET', '/api/v1/schools/{school}/teachers/{short_code}/homepage/photo'),
+  getSchoolWikiRevisionImage('GET', '/api/v1/schools/{school}/wiki/pages/{short_code}/revisions/{revision_id}/images/{asset_id}'),
   getUserAvatar('GET', '/api/v1/users/{username}/avatar');
 
   const BinaryEndpoint(this.method, this.template);

@@ -36,7 +36,7 @@ const {
 const { move, invalidate } = useFavorites()
 const folders = useFolders()
 const folder = computed(() => folders.folders.value.find((x) => x.id === f.value.folder_id))
-const kinds: Kind[] = ['course', 'teacher', 'resource', 'post', 'review']
+const kinds: Kind[] = ['course', 'teacher', 'resource', 'post', 'review', 'wiki']
 const kindName = (k: Kind) => t(k === 'review' ? 'browse.reviews' : 'search.kinds.' + k)
 const paths = {
   course: '/courses/',
@@ -278,17 +278,21 @@ function confirmRemoval() {
               <input
                 v-model="selected"
                 type="checkbox"
-                :aria-label="row.title_snapshot"
+                :aria-label="row.title_snapshot || t('favorites.unavailable')"
                 :value="row.id"
                 :disabled="!selected.includes(row.id) && selected.length >= 100"
               />
               <StatusTag>{{ kindName(row.target_kind) }}</StatusTag>
               <RouterLink
-                v-if="row.available"
+                v-if="row.available && row.target_kind !== 'wiki'"
                 class="card-title"
                 :to="paths[row.target_kind] + row.target_code"
                 >{{ row.title_snapshot }}</RouterLink
               >
+              <template v-else-if="row.available">
+                <strong>{{ row.title_snapshot }}</strong>
+                <span class="subtle">{{ t('search.wikiUnavailable') }}</span>
+              </template>
               <template v-else
                 ><strong>{{ row.title_snapshot }}</strong
                 ><StatusTag tone="warning">{{ t('favorites.unavailable') }}</StatusTag></template

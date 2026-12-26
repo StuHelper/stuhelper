@@ -11,6 +11,7 @@
   "permission.platform.audit.read": "View audit logs",
   "permission.profiles.pii.read": "View sensitive identity information",
   "permission.reviews.moderate": "Moderate reviews",
+  "permission.wiki.moderate": "Manage wiki visibility and restricted history",
   "permission.moderation.decide": "Decide moderation tasks",
   "permission.reviews.author.read": "Reveal anonymous review authors",
   "permission.admin.overview.read": "View admin overview dashboard",

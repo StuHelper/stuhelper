@@ -33,7 +33,7 @@ import CourseCardLine from '../academic/CourseCardLine.vue'
 
 const { t } = useI18n()
 const page = usePageFilters(['q', 'kind', 'school', 'campus'] as const)
-const kinds: readonly SearchKind[] = ['school', 'course', 'teacher', 'resource', 'post', 'review']
+const kinds: readonly SearchKind[] = ['school', 'course', 'teacher', 'resource', 'post', 'review', 'wiki']
 const icons: Record<SearchKind, Component> = {
   school: Building2,
   course: BookOpen,
@@ -41,6 +41,7 @@ const icons: Record<SearchKind, Component> = {
   resource: FileText,
   post: MessagesSquare,
   review: MessageSquareText,
+  wiki: BookOpen,
 }
 const { activeSchool } = useRuntime()
 const { data: schools, error: schoolError, refetch } = useSchools()
@@ -229,7 +230,14 @@ function clear() {
         </template>
         <ul class="group" :aria-label="t('search.results')">
           <li v-for="item in items" :key="`${item.kind}:${item.id}`">
-            <RouterLink class="group-row has-icon" :to="targetRoute(item)">
+            <div v-if="item.kind === 'wiki'" class="group-row has-icon">
+              <span class="icon-tile"><BookOpen aria-hidden="true" /></span>
+              <span class="group-body">
+                <span class="group-title">{{ item.name }}</span>
+                <span class="subtle">{{ t('search.kinds.wiki') }} · {{ item.title }} · {{ t('search.wikiUnavailable') }}</span>
+              </span>
+            </div>
+            <RouterLink v-else class="group-row has-icon" :to="targetRoute(item)">
               <span class="icon-tile"><component :is="icons[item.kind]" aria-hidden="true" /></span>
               <CourseCardLine v-if="item.kind === 'course'" :card="item" />
               <span v-else class="group-body">

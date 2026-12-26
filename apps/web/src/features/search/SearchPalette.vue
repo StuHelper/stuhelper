@@ -38,6 +38,7 @@ const icons: Record<SearchKind, Component> = {
   resource: FileText,
   post: MessagesSquare,
   review: MessageSquareText,
+  wiki: BookOpen,
 }
 const allowed = computed(() => !!access.principal.value && !access.principal.value.consent_required)
 // Key names are not translated; they match the keyboard.

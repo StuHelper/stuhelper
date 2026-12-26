@@ -10,7 +10,8 @@ enum SetFavoriteInputBodyTargetKind {
   teacher("teacher"),
   resource("resource"),
   post("post"),
-  review("review");
+  review("review"),
+  wiki("wiki");
 
   const SetFavoriteInputBodyTargetKind(this.value);
 

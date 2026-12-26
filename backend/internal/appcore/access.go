@@ -74,7 +74,7 @@ func ValidBindingScope(s Scope) bool {
 	if !s.Valid() {
 		return false
 	}
-	if strings.HasPrefix(s.GroupID, "wiki.") || (s.Module == "wiki" && s.GroupID != "*") {
+	if strings.HasPrefix(strings.ToLower(s.GroupID), "wiki.") || (s.Module == "wiki" && s.GroupID != "*") {
 		return s.Module == "wiki" && s.School != "*" && wikiGroup.MatchString(s.GroupID)
 	}
 	return true

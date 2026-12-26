@@ -12,4 +12,5 @@ const _$ListFavoriteItemsKindEnumMap = {
   ListFavoriteItemsKind.resource: 'resource',
   ListFavoriteItemsKind.post: 'post',
   ListFavoriteItemsKind.review: 'review',
+  ListFavoriteItemsKind.wiki: 'wiki',
 };

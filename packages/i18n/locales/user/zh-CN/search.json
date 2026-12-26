@@ -25,6 +25,8 @@
   "search.votes.title": "我的投票",
   "search.votes.up": "有用",
   "search.kinds.review": "评价",
+  "search.kinds.wiki": "知识库",
+  "search.wikiUnavailable": "当前版本暂不支持阅读知识库词条。",
   "search.popular.title": "校园热门榜",
   "search.popular.empty": "暂无足够样本生成热门榜单"
 }

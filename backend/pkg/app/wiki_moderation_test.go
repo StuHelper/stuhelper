@@ -148,6 +148,7 @@ func TestWikiBindingShape(t *testing.T) {
 		`,"module":"reviews","school":"east","group_id":"` + wikiA + `"`,
 		`,"module":"*","school":"east","group_id":"` + wikiA + `"`,
 		`,"module":"groups","school":"east","group_id":"wiki.bad"`,
+		`,"module":"groups","school":"east","group_id":"WIKI.12345678-1234-5678-90ab-123456789abc"`,
 	} {
 		f.root.do("POST", "admin/bindings", fmt.Sprintf(`{"username":"member","role_id":%q%s}`, role, scope), 422)
 	}

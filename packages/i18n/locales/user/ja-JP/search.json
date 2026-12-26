@@ -25,6 +25,8 @@
   "search.votes.title": "自分の投票",
   "search.votes.up": "役に立った",
   "search.kinds.review": "レビュー",
+  "search.kinds.wiki": "Wiki",
+  "search.wikiUnavailable": "このバージョンではWikiの記事を開けません。",
   "search.popular.title": "キャンパス人気ランキング",
   "search.popular.empty": "ランキングを作成するためのデータがまだ不足しています。"
 }

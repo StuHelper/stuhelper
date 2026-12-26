@@ -10,7 +10,8 @@ enum ListFavoriteItemsKind {
   teacher("teacher"),
   resource("resource"),
   post("post"),
-  review("review");
+  review("review"),
+  wiki("wiki");
 
   const ListFavoriteItemsKind(this.value);
 
